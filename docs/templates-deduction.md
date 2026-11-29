@@ -70,7 +70,7 @@ int (*z)(void) = zero;          // zero<int>: T comes from the return type
 int r = call_int(twice, 21);    // int call_int(int (*f)(int), int x): a target too
 ```
 
-The name converts in an initializer, an assignment, a cast, a `return` and a function argument. Anywhere else (`twice + 1`, `void *p = twice;`, a variadic argument) it is an error: `'twice' is a template; instantiate it as 'twice<args>' or '@inst(args) twice'`. A pointee never gains a qualifier, so `int (*)(int *)` does not name `f(const T *)`. When the name also has `overloadable` functions, one of the target's type wins ([attributes-overloadable.md](attributes-overloadable.md#templates)).
+The name converts in an initializer, an assignment, a cast, a `return` and a function argument. Anywhere else (`twice + 1`, `void *p = twice;`, a variadic argument) it is an error: `'twice' is a template; instantiate it as 'twice<args>' or '@inst(args) twice'`. A pointee never gains a qualifier, so `int (*)(int *)` does not name `f(const T *)`.
 
 ## Parameter packs
 
@@ -135,6 +135,6 @@ A defaulted parameter that is skipped while a later one is deduced is an error: 
 | A bare template name passed to a parameter that is itself deduced (`apply(twice, 21)` with `T (*f)(T)`) | `this type cannot be a template argument`; use `@inst` ([#2137](https://todo.sr.ht/~takeiteasy/cccc/2137)) |
 | A shape that does not fit | `cannot deduce the arguments of 'f': argument 1 ('int') does not match its parameter` |
 
-Two function templates cannot share a name. A template that shares its name with an [overload set](attributes-overloadable.md#templates) is ranked with the set's functions, so a call takes the best of them.
+Two function templates cannot share a name.
 
 An error inside the instance carries the usual `in instantiation of` note at the call.

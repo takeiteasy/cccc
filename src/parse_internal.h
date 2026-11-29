@@ -112,7 +112,6 @@ typedef struct VarAttr {
     bool           is_pure;
     bool           is_func_const;
     bool           is_gnu_inline;
-    bool           is_overloadable;
     bool           is_trusted;
     char          *deprecated_msg;
     char          *nodiscard_msg;
@@ -130,9 +129,6 @@ typedef struct VarAttr {
     int format_string_index;  // 1-based index of format string arg
     int format_fmt_first_arg; // 1-based index of first variadic arg to check
 
-    FnCond *fn_conds;             // enable_if/diagnose_if
-    uint8_t objsize_kind;         // pass_object_size: OBJSIZE_*
-    uint8_t objsize_type;
 
     // Nonnull argument / return checking
     bool     nonnull_all;
@@ -569,56 +565,10 @@ Node *new_call(VirtualMachine *vm, Node *fn, Node **args, int nargs,
 Node *addr_of_operand(VirtualMachine *vm, Node *n, Token *tok);
 void mark_function_referenced(VirtualMachine *vm, Obj *fn);
 
-// Function overloading (src/overload.c). The overload sets of the program
-// being parsed: the comptime program has its own.
-typedef struct OverloadSet OverloadSet;
-static inline HashMap *overload_sets(VirtualMachine *vm) {
-    return vm->compiler.in_macro_mode ? &vm->compiler.ct_overload_sets
-                                      : &vm->compiler.overload_sets;
-}
-static inline HashMap *file_overload_sets(VirtualMachine *vm) {
-    return vm->compiler.in_macro_mode ? &vm->compiler.ct_file_overload_sets
-                                      : &vm->compiler.file_overload_sets;
-}
-static inline bool *saw_overloads(VirtualMachine *vm) {
-    return vm->compiler.in_macro_mode ? &vm->compiler.ct_saw_overloads
-                                      : &vm->compiler.saw_overloads;
-}
-typedef struct {
-    char  *name; // the name the function's Obj carries
-    int    len;
-    Token *tok;  // a token spelling `name`, for creating the Obj
-} OverloadName;
-char *cc_mangle_overload(VirtualMachine *vm, Token *site, const char *name,
-                         int name_len, Type *fn);
-OverloadName cc_overload_decl_name(VirtualMachine *vm, Type *ty, Token *tok,
-                                   bool defines_body);
-void cc_overload_declared(VirtualMachine *vm, Obj *fn, Type *ty, Token *src);
-OverloadSet *cc_overload_find(VirtualMachine *vm, Token *name_tok);
-bool cc_overload_hides_templates(OverloadSet *set);
-bool cc_overload_has(OverloadSet *set, Obj *fn);
-int cc_overload_count(OverloadSet *set);
-Obj *cc_overload_first(OverloadSet *set);
+// A function template named without a call (src/overload.c).
 Node *cc_overload_take_address(VirtualMachine *vm, Node *ph, Type *target);
 Node *cc_overload_convert(VirtualMachine *vm, Node *expr, Type *target);
 void cc_overload_reject(VirtualMachine *vm, Node *expr);
-Obj *cc_overload_resolve(VirtualMachine *vm, Token *site, OverloadSet *set,
-                         Node *args, TemplateCall *tmpl);
-
-// A function the arguments are ranked against, and the parameter types they
-// are matched to (for a bound operator, the operand types). A function
-// template's deduced call is `tmpl`, with no `fn`.
-typedef struct {
-    Obj          *fn;
-    Type         *params;
-    TemplateCall *tmpl;
-} OverloadCand;
-
-// The index of the candidate the arguments select, -1 when none fits and
-// `required` is false; an ambiguous call is an error.
-int cc_overload_pick(VirtualMachine *vm, Token *site, const char *name,
-                     const OverloadCand *cands, int n, Node **args, int npos,
-                     bool required);
 bool arith_operand_ok(Type *ty, bool integer_only);
 Obj *new_anon_gvar(VirtualMachine *vm, Type *ty);
 Node *new_binary(VirtualMachine *vm, NodeKind kind, Node *lhs, Node *rhs,
@@ -685,23 +635,6 @@ void cc_check_checked_scope_compound_literal(VirtualMachine *vm, Type *ty,
 void resolve_param_checked_bounds(VirtualMachine *vm, Type *fn_ty);
 void resolve_type_checked_bounds(VirtualMachine *vm, Type *ty);
 void walk_to_file_scope(VirtualMachine *vm);
-// enable_if, diagnose_if and pass_object_size (src/fn_cond.c).
-FnCond *cc_fn_conds_concat(VirtualMachine *vm, FnCond *a, FnCond *b);
-int cc_fn_hidden_params(Type *fn);
-int cc_fn_enable_if_count(Type *fn);
-bool cc_fn_enable_ifs_extend(Type *a, Type *b);
-bool cc_has_param_placeholder(Node *n);
-void cc_fn_conds_resolve(VirtualMachine *vm, Type *fn);
-void cc_fn_declared(VirtualMachine *vm, Type *fn, Token *name);
-bool cc_fn_objsize_agree(Type *a, Type *b);
-FnCond *cc_fn_failed_enable_if(VirtualMachine *vm, Type *fn, Node **args,
-                               int nargs);
-void cc_fn_check_call(VirtualMachine *vm, Type *fn, Node *args, Token *site,
-                      const char *name);
-void cc_fn_check_reference(VirtualMachine *vm, Obj *fn, Token *tok);
-void cc_fn_objsize_args(VirtualMachine *vm, Type *fn, Node *args, Token *tok);
-Obj *cc_fn_objsize_param(VirtualMachine *vm, Type *param);
-Obj *cc_fn_objsize_hidden(Node *ptr, int64_t type);
 Node *cc_objsize_query(VirtualMachine *vm, Node *ptr, int64_t type,
                        bool dynamic, Token *start);
 void merge_checked_interface(VirtualMachine *vm, Obj *fn, Type *ty,

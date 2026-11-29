@@ -212,11 +212,8 @@ static void create_param_lvars(VirtualMachine *vm, Type *param) {
         // (function(), src/parse_decl.c).
         cc_check_checked_scope_decl(vm, param, param->param_name, "parameter");
         drop_cleanup_attr(vm, param, NULL, param->param_name);
-        Obj *size     = cc_fn_objsize_param(vm, param);
         Obj *var      = new_lvar_at(vm, param->param_name, param);
         var->is_param = true;
-        if (size)
-            obj_size_mut(vm, var)->objsize_hidden = size;
     }
 }
 
@@ -448,8 +445,6 @@ static bool adopt_hidden_builtin(VirtualMachine *vm, Obj *fn, Type *ty,
 // following an unprototyped `()` declaration then becomes the function's type
 // (C17 6.2.7p3 composite), keeping the attributes the `()` declaration carried.
 static void merge_fn_type_attrs(VirtualMachine *vm, Type *dst, Type *src) {
-    if (type_attrs(src)->fn_conds && !type_attrs(dst)->fn_conds)
-        type_attrs_mut(vm, dst)->fn_conds = type_attrs(src)->fn_conds;
     if (type_attrs(src)->format_style) {
         type_attrs_mut(vm, dst)->format_style = type_attrs(src)->format_style;
         type_attrs_mut(vm, dst)->format_string_index =
@@ -493,11 +488,6 @@ static void check_fn_redecl(VirtualMachine *vm, Obj *fn, Type *old_ty,
     // The respelled prototype of a generated function drops qualifiers.
     bool synthesized =
         name && name->file && !strcmp(name->file->name, "<inline-macro-fwd>");
-    if (old_ty && old_ty->kind == TY_FUNC && !cc_fn_objsize_agree(old_ty, ty))
-        error_tok(vm, name,
-                  "conflicting pass_object_size attributes on the parameters "
-                  "of '%s'",
-                  obj_display_name(fn));
     if (synthesized || !old_ty || old_ty->kind != TY_FUNC ||
         is_error_type(old_ty) ||
         is_compatible_fn_redecl(old_ty, old_def, ty, new_def,
@@ -567,8 +557,7 @@ static Obj *declare_function_prototype(VirtualMachine *vm, Type *ty,
     if (!dn.tok)
         error_tok(vm, dn.pos, "function name omitted");
 
-    OverloadName on       = cc_overload_decl_name(vm, ty, dn.tok, false);
-    char        *name_str = on.name;
+    char *name_str = get_ident(vm, dn.tok);
     check_sentinel_variadic(vm, ty, dn.tok);
     resolve_type_checked_bounds(vm, ty);
 
@@ -584,7 +573,8 @@ static Obj *declare_function_prototype(VirtualMachine *vm, Type *ty,
     // because the current parse happens to be inside another function's
     // body (see the matching, larger comment in function()).
     bool   scoped = vm->compiler.current_fn && !attr->is_static;
-    FnDecl found   = find_fn_decl(vm, name_str, on.len, attr->is_static, tok);
+    FnDecl found =
+        find_fn_decl(vm, name_str, dn.tok->len, attr->is_static, tok);
     Obj *fn      = found.fn;
     bool adopted = adopt_hidden_builtin(vm, fn, ty, dn.tok, attr);
     if (fn) {
@@ -621,13 +611,13 @@ static Obj *declare_function_prototype(VirtualMachine *vm, Type *ty,
         if (type_attrs(ty)->deprecated_msg)
             obj_set_deprecated_msg(vm, fn, type_attrs(ty)->deprecated_msg);
         merge_redeclared_fn_type(vm, fn, found.visible_ty, ty, scoped, name_str,
-                                 on.len);
+                                 dn.tok->len);
     } else if (attr->is_static &&
                (fn = generated_static_for_decl(vm, dn.tok, true,
                                                "<inline-macro-fwd>"))) {
-        push_scope(vm, name_str, on.len)->var = fn;
+        push_scope(vm, name_str, dn.tok->len)->var = fn;
     } else {
-        fn                = new_gvar_at(vm, on.tok, ty);
+        fn                = new_gvar_at(vm, dn.tok, ty);
         fn->is_function   = true;
         fn->is_definition = false;
         fn->is_static =
@@ -637,7 +627,6 @@ static Obj *declare_function_prototype(VirtualMachine *vm, Type *ty,
         if (scoped)
             hashmap_put(&vm->compiler.global_decl_map, name_str, fn);
     }
-    cc_overload_declared(vm, fn, ty, dn.tok);
 
     apply_checked_libc_bounds(vm, fn, dn.tok);
     fn->is_root = !obj_is_inline_only(fn);
@@ -804,8 +793,7 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
     ty          = apply_var_attrs_to_type(vm, ty, attr);
     if (!dn.tok)
         error_tok(vm, dn.pos, "function name omitted");
-    OverloadName on       = cc_overload_decl_name(vm, ty, dn.tok, !equal(tok, ";"));
-    char        *name_str = on.name;
+    char *name_str = get_ident(vm, dn.tok);
 
     // `void f(void) _Checked { ... }`
     CheckedScope suffix_scope = cc_checked_scope_keyword(tok);
@@ -855,7 +843,7 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
     if (is_nested && defines_body)
         warn_target_syntax(vm, dn.tok, "nested functions", ATTR_CC_GCC);
     FnDecl found =
-        find_fn_decl(vm, name_str, on.len,
+        find_fn_decl(vm, name_str, dn.tok->len,
                      attr->is_static || (is_nested && defines_body), dn.tok);
     Obj *fn           = found.fn;
     bool adopted      = adopt_hidden_builtin(vm, fn, ty, dn.tok, attr);
@@ -882,7 +870,7 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
                       "redefinition of '%s' with a different signature",
                       name_str);
         Obj *replaced     = fn;
-        fn                = new_gvar_at(vm, on.tok, ty);
+        fn                = new_gvar_at(vm, dn.tok, ty);
         fn->is_function   = true;
         fn->is_definition = true;
         fn->is_static     = new_static;
@@ -944,13 +932,13 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
         if (type_attrs(ty)->deprecated_msg)
             obj_set_deprecated_msg(vm, fn, type_attrs(ty)->deprecated_msg);
         merge_redeclared_fn_type(vm, fn, found.visible_ty, ty, scoped, name_str,
-                                 on.len);
+                                 dn.tok->len);
     } else if (!defines_body && attr->is_static &&
                (fn = generated_static_for_decl(vm, dn.tok, true,
                                                "<inline-macro-fwd>"))) {
-        push_scope(vm, name_str, on.len)->var = fn;
+        push_scope(vm, name_str, dn.tok->len)->var = fn;
     } else {
-        fn                = new_gvar_at(vm, on.tok, ty);
+        fn                = new_gvar_at(vm, dn.tok, ty);
         fn->is_function   = true;
         fn->is_definition = equal(tok, "{");
         fn->is_static =
@@ -960,7 +948,6 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
         if (scoped)
             hashmap_put(&vm->compiler.global_decl_map, name_str, fn);
     }
-    cc_overload_declared(vm, fn, ty, dn.tok);
     merge_param_names(fn, ty);
     claim_param_attrs(vm, fn, ty);
 
@@ -1255,7 +1242,6 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
         // ...and the parser state an error can leave mid-change.
         Scope *body_scope      = vm->compiler.scope;
         bool   body_lookahead  = vm->compiler.in_type_lookahead;
-        bool   body_in_fn_cond = vm->compiler.in_fn_cond;
 
         if (setjmp(neg_jmp_buf) == 0) {
             obj_fn_mut(vm, fn)->body = compound_stmt(vm, &tok, tok, &close_brace);
@@ -1281,7 +1267,6 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
             // body — start at depth 1.
             vm->compiler.scope             = body_scope;
             vm->compiler.in_type_lookahead = body_lookahead;
-            vm->compiler.in_fn_cond        = body_in_fn_cond;
             leave_scope(vm);
             int depth = 1;
             for (Token *t = body_start; t && t->kind != TK_EOF; t = t->next) {
@@ -2642,11 +2627,6 @@ Obj *parse(VirtualMachine *vm, Token *tok) {
     hashmap_deinit(&vm->compiler.global_decl_map);
     memset(&vm->compiler.global_decl_map, 0,
            sizeof(vm->compiler.global_decl_map));
-    hashmap_deinit(overload_sets(vm));
-    memset(overload_sets(vm), 0, sizeof(HashMap));
-    hashmap_deinit(file_overload_sets(vm));
-    memset(file_overload_sets(vm), 0, sizeof(HashMap));
-    *saw_overloads(vm) = false;
     // Each program has its own template registry: the comptime program is
     // parsed in the middle of the runtime parse and must not discard the
     // runtime program's templates.

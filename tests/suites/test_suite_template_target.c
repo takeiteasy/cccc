@@ -2,8 +2,6 @@
 // Suite: a bare function template name converted to a function pointer
 // deduces the template from the pointer type.
 
-#define OVL __attribute__((overloadable))
-
 @template(T) static T twice(T x) {
     return x + x;
 }
@@ -79,49 +77,4 @@ void test_pack(void) {
     int (*z)(void)      = count;
     AssertEq(c(1, 2L), 2);
     AssertEq(z(), 0);
-}
-
-// With an overload set, a function of the target's type wins and the template
-// answers a target no function has.
-static int OVL pick_one(int x) {
-    return 1;
-}
-static int OVL pick_one(char *s) {
-    return 2;
-}
-@template(T) static int pick_one(T x) {
-    return 3;
-}
-
-[[cccc::test]]
-void test_set_function_wins(void) {
-    int (*fi)(int)    = pick_one;
-    int (*fs)(char *) = pick_one;
-    AssertEq(fi(0), 1);
-    AssertEq(fs(0), 2);
-}
-
-[[cccc::test]]
-void test_template_when_no_function_matches(void) {
-    int (*fd)(double) = pick_one;
-    int (*fl)(long)   = pick_one;
-    AssertEq(fd(0.0), 3);
-    AssertEq(fl(0), 3);
-}
-
-// A set of one function and a template still needs a target type.
-static int OVL lone(int x) {
-    return 1;
-}
-@template(T) static int lone(T x) {
-    return 2;
-}
-
-[[cccc::test]]
-void test_one_function_and_template(void) {
-    int (*a)(int)    = lone;
-    int (*b)(double) = lone;
-    AssertEq(a(0), 1);
-    AssertEq(b(0), 2);
-    AssertEq(lone(0), 1);
 }

@@ -72,7 +72,6 @@ A `@template` is written once and instantiated per type (`Vec2<int>`). See [docs
 | **Compile-time macros** | `@comptime` functions run during compilation: rewrite call sites, generate functions, globals and types ([macros.md](docs/macros.md)) |
 | **Templates** | `@template(T, int N = 8)` structs, unions, enums, typedefs and functions, instantiated as `Name<Type, 16>` and specialised per argument list with `@specialize`, with parameter packs (`@template(Ts...)`) ([templates.md](docs/templates.md)) |
 | **Attributes** | GNU `__attribute__`, C23 `[[...]]` and the `@name` shorthand ([attributes.md](docs/attributes.md)) |
-| **Function overloading** | Clang's `__attribute__((overloadable))` shares one name among functions that differ by parameter types, with Clang's ranking and Itanium names, plus `enable_if`, `diagnose_if` and `pass_object_size` ([attributes-overloadable.md](docs/attributes-overloadable.md)) |
 | **C23 and extensions** | C89 through C23, GNU and MS extensions ([coverage.md](docs/coverage.md)) |
 | **Decimal floating point** | `_Decimal32/64/128` via the Intel BID library, opt-in ([install.md](docs/install.md)) |
 
@@ -277,6 +276,11 @@ Options:
 	-L/--library-path <path> Add <path> to dynamic library search paths
 	-l/--library <name>      Link dynamic library by name or path
 	   --link-arg <arg>      With -c=native: pass <arg> verbatim to the host cc link line (repeatable; e.g. -framework X, a .o)
+	   --url-cache-dir <path> Directory for caching #include/#embed <https://...> fetches
+	   --url-cache-clear     Clear the URL fetch cache and exit
+	   --allow-url           Let #include/#embed <https://...> download files that are not already cached
+	   --url-timeout=SECONDS Set URL fetch timeout in seconds (default: 30)
+	   --url-max-size=SIZE   Cap fetched URL payload size (e.g., 50MB, default: 10MB)
 	-D/--define <name>[(params)][=def] Define a macro
 	-U/--undef <macro>       Undefine a macro
 	-a/--ast                 Dump AST

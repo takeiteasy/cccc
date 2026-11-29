@@ -235,22 +235,10 @@ static Node *dynamic_objsize(VirtualMachine *vm, Node *ptr, long long type_arg,
 }
 
 // __builtin_object_size(ptr, type), or __builtin_dynamic_object_size when
-// `dynamic`. Inside an enable_if/diagnose_if condition a query on a parameter
-// waits for the call's argument; on a pass_object_size parameter it reads the
-// hidden size the caller passed.
+// `dynamic`.
 Node *cc_objsize_query(VirtualMachine *vm, Node *ptr, int64_t type,
                        bool dynamic, Token *start) {
     add_type(vm, ptr);
-    if (vm->compiler.in_fn_cond && cc_has_param_placeholder(ptr)) {
-        Node *q = new_node(vm, ND_PARAM_QUERY, start);
-        q->lhs  = ptr;
-        q->val  = type | (dynamic ? 4 : 0);
-        q->ty   = ty_ulong;
-        return q;
-    }
-    Obj *hidden = cc_fn_objsize_hidden(ptr, type);
-    if (hidden)
-        return new_var_node(vm, hidden, start);
     return dynamic ? dynamic_objsize(vm, ptr, type, start)
                    : static_objsize(vm, ptr, type, start);
 }
@@ -553,7 +541,6 @@ bool is_compound_literal_head(VirtualMachine *vm, Token *tok) {
 static Node *funcall(VirtualMachine *vm, Token **rest, Token *tok, Node *fn);
 static Node *funcall_parsed(VirtualMachine *vm, Token **rest, Token *close,
                             Node *fn, Node *args);
-static Token *parse_call_args(VirtualMachine *vm, Token *lparen, Node **args);
 static Node *primary(VirtualMachine *vm, Token **rest, Token *tok);
 static Node *check_call_arg(VirtualMachine *vm, CheckedCallWatch *watch,
                             Type *ty, Type **param_ty_p, int *index, Node *arg,
@@ -1458,14 +1445,9 @@ static Node *finish_call(VirtualMachine *vm, Node *fn, Type *ty,
     // itself is deferred.
     Node *prelude = NULL;
     if (!deferred_splice) {
-        cc_fn_check_call(vm, ty, head_next, fn->tok,
-                         fn->kind == ND_VAR && fn->var
-                             ? obj_display_name(fn->var)
-                             : "function");
         resolve_param_checked_bounds(vm, ty);
         cc_check_checked_call(vm, watch, ty, fn->tok);
         prelude = rewrite_checked_call_args(vm, ty, head_next, tok);
-        cc_fn_objsize_args(vm, ty, head_next, tok);
     }
 
     Node *node           = new_unary(vm, ND_FUNCALL, fn, tok);
@@ -1474,7 +1456,7 @@ static Node *finish_call(VirtualMachine *vm, Node *fn, Type *ty,
     node->args           = head_next;
     node->has_splice_arg = deferred_splice;
     if (ty->is_variadic || ty->is_unprototyped) {
-        int fixed = cc_fn_hidden_params(ty);
+        int fixed = 0;
         for (Type *p = ty->params; p; p = p->next)
             fixed++;
         int i = 0;
@@ -1616,44 +1598,6 @@ static Node *deduced_call(VirtualMachine *vm, Token **rest, Token *tok,
     mark_function_referenced(vm, inst->fn);
     return funcall_parsed(vm, rest, p, new_var_node(vm, inst->fn, site),
                           head.next);
-}
-
-// The arguments of the call whose `(` is `lparen`, typed. Returns the closing
-// `)`.
-static Token *parse_call_args(VirtualMachine *vm, Token *lparen, Node **args) {
-    Token *p    = lparen->next;
-    Node   head = {};
-    Node  *cur  = &head;
-    while (!equal(p, ")")) {
-        if (cur != &head)
-            p = skip(vm, p, ",");
-        Node *arg = assign(vm, &p, p);
-        add_type(vm, arg);
-        if (arg->kind == ND_VAR && arg->var && arg->var->is_splice_placeholder)
-            error_tok(vm, arg->tok,
-                      "a call of an overloaded function cannot take a splice "
-                      "placeholder");
-        cur = cur->next = arg;
-    }
-    *args = head.next;
-    return p;
-}
-
-// The call `name(args)` of an overload set: the member the arguments select,
-// or the instance of function template `tmpl` of the same name when that
-// ranks better.
-static Node *overloaded_call(VirtualMachine *vm, Token **rest, Token *lparen,
-                             OverloadSet *set, Template *tmpl, Token *site) {
-    Node         *args = NULL;
-    Token        *p    = parse_call_args(vm, lparen, &args);
-    TemplateCall *call =
-        tmpl ? cc_template_call_candidate(vm, tmpl, args, site) : NULL;
-    Obj *fn = cc_overload_resolve(vm, site, set, args, call);
-    if (!fn)
-        fn = cc_template_call_instantiate(vm, call, site)->fn;
-    mark_function_referenced(vm, fn);
-    fn->is_used = true;
-    return funcall_parsed(vm, rest, p, new_var_node(vm, fn, site), args);
 }
 
 // #1224: whether two _Generic association type-names collide under C23
@@ -3648,12 +3592,6 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         Node *expr = assign(vm, &tok, tok);
         *rest      = skip(vm, tok, ")");
         add_type(vm, expr);
-        if (vm->compiler.in_fn_cond && cc_has_param_placeholder(expr)) {
-            Node *q = new_unary(vm, ND_PARAM_QUERY, expr, start);
-            q->val  = -1;
-            q->ty   = ty_int;
-            return q;
-        }
         // Casts of a string literal stay constant, as in gcc and clang.
         Node *lit = expr;
         while (lit->kind == ND_CAST)
@@ -4176,35 +4114,6 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
             cc_comptime_resolve_var(vm, tok))
             sc = find_var(vm, tok);
 
-        // A name that carries an overload set: a call picks a member.
-        if (*saw_overloads(vm)) {
-            OverloadSet *set = cc_overload_find(vm, tok);
-            if (set) {
-                Template *t = vm->compiler.saw_templates &&
-                                      !cc_overload_hides_templates(set)
-                                  ? cc_find_template(vm, tok)
-                                  : NULL;
-                if (t && t->kind != TMPL_FUNC)
-                    t = NULL;
-                if (equal(tok->next, "("))
-                    return overloaded_call(vm, rest, tok->next, set, t, tok);
-                if (t || cc_overload_count(set) > 1) {
-                    Node *ph = new_node(vm, ND_OVERLOAD, tok);
-                    node_misc_mut(vm, ph)->overload_set = set;
-                    ph->ty                              = ty_overload;
-                    *rest                               = tok->next;
-                    return ph;
-                }
-                if (!(sc && sc->var && sc->var->is_function &&
-                      cc_overload_has(set, sc->var))) {
-                    Obj *only = cc_overload_first(set);
-                    mark_function_referenced(vm, only);
-                    only->is_used = true;
-                    return new_var_node(vm, only, tok);
-                }
-            }
-        }
-
         // A function template named without a call: the target type deduces it.
         if (!sc && vm->compiler.saw_templates && !equal(tok->next, "(")) {
             Template *t = cc_find_template(vm, tok);
@@ -4225,8 +4134,6 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
                 if (sc->var->is_deprecated)
                     warn_deprecated_use(vm, tok, obj_display_name(sc->var),
                                         obj_attr(sc->var)->deprecated_msg);
-                if (sc->var->is_function && !equal(tok->next, "("))
-                    cc_fn_check_reference(vm, sc->var, tok);
                 // #1242: a $k placeholder whose argument was a QuoteLazy()
                 // fragment materialises here, in expression position --
                 // inside this parse's own live scope chain -- instead of

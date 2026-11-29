@@ -741,20 +741,12 @@ declspec_done:
 
 // func-params = ("void" | param ("," param)* ("," "...")?)? ")"
 // param       = declspec declarator
-// `T * __attribute__((overloadable)) f(...)`: the attribute written after the
-// return type's `*` belongs to the function.
-static Type *func_of(VirtualMachine *vm, Type *return_ty) {
-    Type *fn = func_type(vm, return_ty);
-    if (return_ty->kind == TY_PTR && return_ty->is_overloadable)
-        fn->is_overloadable = true;
-    return fn;
-}
 
 static Type *func_params(VirtualMachine *vm, Token **rest, Token *tok,
                          Type *ty) {
     if (equal(tok, "void") && equal(tok->next, ")")) {
         *rest = tok->next->next;
-        return func_of(vm, ty);
+        return func_type(vm, ty);
     }
 
     Type   head        = {};
@@ -913,7 +905,7 @@ static Type *func_params(VirtualMachine *vm, Token **rest, Token *tok,
         // C23: empty () is a prototype accepting no args, identical to (void).
     }
 
-    ty                  = func_of(vm, ty);
+    ty                  = func_type(vm, ty);
     ty->params      = head.next;
     ty->is_variadic     = is_variadic;
     ty->is_unprototyped = is_unprototyped;
@@ -1133,8 +1125,7 @@ static Type *pointers(VirtualMachine *vm, Token **rest, Token *tok, Type *ty,
                 ty->is_restrict = true;
             }
             tok = tok->next;
-            // GNU attributes may follow a qualifier too: the macOS SDK writes
-            // `void *const __attribute__((pass_object_size(0))) dst`.
+            // GNU attributes may follow a qualifier too.
             tok = attribute_list(vm, tok, ty, cleanup_fn ? &ptr_attr : NULL);
             if (ptr_attr.cleanup_fn)
                 *cleanup_fn = ptr_attr.cleanup_fn;
@@ -2662,13 +2653,12 @@ Type *apply_var_attrs_to_type(VirtualMachine *vm, Type *ty, VarAttr *attr) {
     if (!attr ||
         (!attr->is_maybe_unused && !attr->is_deprecated && !attr->is_noreturn &&
          !attr->is_nodiscard && !attr->is_pure && !attr->is_func_const &&
-         !attr->is_gnu_inline && !attr->is_overloadable && !attr->is_trusted &&
-         !attr->format_style && !attr->cleanup_fn && !attr->attr_error_msg &&
+         !attr->is_gnu_inline && !attr->is_trusted && !attr->format_style &&
+         !attr->cleanup_fn && !attr->attr_error_msg &&
          !attr->attr_warning_msg && !attr->nonnull_all && !attr->nonnull_mask &&
          !attr->returns_nonnull && !attr->is_constructor &&
          !attr->is_destructor && !attr->is_sentinel && !attr->alloc_size_idx &&
-         !attr->is_malloc && !attr->has_vector_size && !attr->fn_conds &&
-         !attr->objsize_kind))
+         !attr->is_malloc && !attr->has_vector_size))
         return ty;
 
     if (attr->has_vector_size)
@@ -2687,8 +2677,6 @@ Type *apply_var_attrs_to_type(VirtualMachine *vm, Type *ty, VarAttr *attr) {
         ty->is_func_const = true;
     if (attr->is_gnu_inline && ty->kind == TY_FUNC)
         ty->is_gnu_inline = true;
-    if (attr->is_overloadable && ty->kind == TY_FUNC)
-        ty->is_overloadable = true;
     if (attr->is_trusted && ty->kind == TY_FUNC)
         ty->is_trusted = true;
     if (attr->format_style && ty->kind == TY_FUNC) {
@@ -2705,17 +2693,6 @@ Type *apply_var_attrs_to_type(VirtualMachine *vm, Type *ty, VarAttr *attr) {
         type_attrs_mut(vm, ty)->attr_error_msg = attr->attr_error_msg;
     if (attr->attr_warning_msg && ty->kind == TY_FUNC)
         type_attrs_mut(vm, ty)->attr_warning_msg = attr->attr_warning_msg;
-    if (attr->fn_conds && ty->kind == TY_FUNC)
-        type_attrs_mut(vm, ty)->fn_conds =
-            cc_fn_conds_concat(vm, type_attrs(ty)->fn_conds, attr->fn_conds);
-    if (attr->objsize_kind) {
-        if (type_attrs(ty)->objsize_kind)
-            error_tok(vm, attr->attribute_tok,
-                      "only one pass_object_size attribute is allowed per "
-                      "parameter");
-        type_attrs_mut(vm, ty)->objsize_kind = attr->objsize_kind;
-        type_attrs_mut(vm, ty)->objsize_type = attr->objsize_type;
-    }
     if (ty->kind == TY_FUNC) {
         if (attr->nonnull_all)
             ty->nonnull_all = true;
@@ -2754,7 +2731,6 @@ static void inherit_semantic_attrs(VirtualMachine *vm, Type *dst, Type *src) {
     dst->is_pure         |= src->is_pure;
     dst->is_func_const   |= src->is_func_const;
     dst->is_gnu_inline   |= src->is_gnu_inline;
-    dst->is_overloadable |= src->is_overloadable;
     dst->is_trusted      |= src->is_trusted;
     // Writes allocate dst's attrs group, so only write what src actually sets:
     // dst may be a shared singleton such as ty_int.
@@ -2767,8 +2743,6 @@ static void inherit_semantic_attrs(VirtualMachine *vm, Type *dst, Type *src) {
         type_attrs_mut(vm, dst)->attr_error_msg = sa->attr_error_msg;
     if (sa->attr_warning_msg && !type_attrs(dst)->attr_warning_msg)
         type_attrs_mut(vm, dst)->attr_warning_msg = sa->attr_warning_msg;
-    if (sa->fn_conds && !type_attrs(dst)->fn_conds)
-        type_attrs_mut(vm, dst)->fn_conds = sa->fn_conds;
     if (sa->format_style) {
         TypeAttrs *da            = type_attrs_mut(vm, dst);
         da->format_style         = sa->format_style;
@@ -3347,112 +3321,6 @@ Token *attr_unavailable(VirtualMachine *vm, Token *tok, const AttrSite *site,
                         Type *ty, VarAttr *attr) {
     (void)site;
     return diag_attr(vm, tok, ty, attr, true, "function is unavailable");
-}
-
-Token *attr_overloadable(VirtualMachine *vm, Token *tok, const AttrSite *site,
-                         Type *ty, VarAttr *attr) {
-    (void)vm;
-    (void)site;
-    if (ty && (is_func_type(ty) || ty->kind == TY_PTR))
-        ty->is_overloadable = true;
-    if (attr)
-        attr->is_overloadable = true;
-    return skip_optional_args(tok);
-}
-
-// enable_if(cond, "msg") / diagnose_if(cond, "msg", "error"|"warning"). The
-// condition is kept as tokens: the parameters it names are out of scope until
-// the declaration is complete (cc_fn_declared).
-static Token *fn_cond_attr(VirtualMachine *vm, Token *tok, const AttrSite *site,
-                           Type *ty, VarAttr *attr, bool diagnose) {
-    FnCond *c = arena_alloc(&vm->compiler.parser_arena, sizeof *c);
-    memset(c, 0, sizeof *c);
-    tok     = skip(vm, tok, "(");
-    c->expr = tok;
-    for (int depth = 0; depth || (!equal(tok, ",") && !equal(tok, ")"));
-         tok       = tok->next) {
-        if (tok->kind == TK_EOF)
-            error_tok(vm, site->name_tok, "unterminated '%s' attribute",
-                      site->def->name);
-        if (equal(tok, "(") || equal(tok, "[") || equal(tok, "{"))
-            depth++;
-        else if (equal(tok, ")") || equal(tok, "]") || equal(tok, "}"))
-            depth--;
-    }
-    if (tok == c->expr)
-        error_tok(vm, tok, "expected a condition");
-    c->end = tok;
-    tok    = skip(vm, tok, ",");
-    if (tok->kind != TK_STR)
-        error_tok(vm, tok, "expected a string literal message");
-    c->msg  = tok_lit(tok)->str;
-    tok     = tok->next;
-    c->kind = FN_COND_ENABLE_IF;
-    if (diagnose) {
-        tok = skip(vm, tok, ",");
-        if (tok->kind == TK_STR && !strcmp(tok_lit(tok)->str, "error"))
-            c->kind = FN_COND_DIAG_ERROR;
-        else if (tok->kind == TK_STR && !strcmp(tok_lit(tok)->str, "warning"))
-            c->kind = FN_COND_DIAG_WARNING;
-        else
-            error_tok(vm, tok,
-                      "diagnose_if's severity must be \"error\" or "
-                      "\"warning\"");
-        tok = tok->next;
-    }
-    tok = skip(vm, tok, ")");
-    if (vm->compiler.in_type_lookahead)
-        return tok;
-    if (attr)
-        attr->fn_conds = cc_fn_conds_concat(vm, attr->fn_conds, c);
-    else if (ty && is_func_type(ty))
-        type_attrs_mut(vm, ty)->fn_conds =
-            cc_fn_conds_concat(vm, type_attrs(ty)->fn_conds, c);
-    vm->compiler.saw_diag_attr = true;
-    return tok;
-}
-
-Token *attr_enable_if(VirtualMachine *vm, Token *tok, const AttrSite *site,
-                      Type *ty, VarAttr *attr) {
-    return fn_cond_attr(vm, tok, site, ty, attr, false);
-}
-
-Token *attr_diagnose_if(VirtualMachine *vm, Token *tok, const AttrSite *site,
-                        Type *ty, VarAttr *attr) {
-    return fn_cond_attr(vm, tok, site, ty, attr, true);
-}
-
-// pass_object_size(type) / pass_dynamic_object_size(type) on a pointer
-// parameter; cc_fn_declared checks where it was written.
-Token *attr_pass_object_size(VirtualMachine *vm, Token *tok,
-                             const AttrSite *site, Type *ty, VarAttr *attr) {
-    tok          = skip(vm, tok, "(");
-    Token  *at   = tok;
-    int64_t type = const_expr(vm, &tok, tok);
-    tok          = skip(vm, tok, ")");
-    uint8_t kind = strcmp(site->def->name, "pass_dynamic_object_size")
-                       ? OBJSIZE_STATIC
-                       : OBJSIZE_DYNAMIC;
-    if (type < 0 || type > 3)
-        error_tok(vm, at, "'%s' type must be between 0 and 3", site->def->name);
-    if (vm->compiler.in_type_lookahead)
-        return tok;
-    // After a `*` the attribute qualifies that pointer, `ty`.
-    uint8_t *have_kind = ty     ? &type_attrs_mut(vm, ty)->objsize_kind
-                         : attr ? &attr->objsize_kind
-                                : NULL;
-    if (!have_kind)
-        return tok;
-    if (*have_kind)
-        error_tok(vm, site->name_tok,
-                  "only one pass_object_size attribute is allowed per "
-                  "parameter");
-    *have_kind = kind;
-    if (ty)
-        type_attrs_mut(vm, ty)->objsize_type = (uint8_t)type;
-    else
-        attr->objsize_type = (uint8_t)type;
-    return tok;
 }
 
 // GNU equivalent of [[nodiscard]].

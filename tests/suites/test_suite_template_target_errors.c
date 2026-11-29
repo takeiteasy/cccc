@@ -5,8 +5,6 @@
 
 #include <stdio.h>
 
-#define OVL __attribute__((overloadable))
-
 @template(T) static T twice(T x) {
     return x + x;
 }
@@ -68,29 +66,29 @@ void test_variadic_argument(void) {
 }
 
 [[cccc::test(
-    error = "no overloaded function 'constp' matches the target type")]]
+    error = "no instance of function template 'constp' matches the target type")]]
 void test_no_added_qualifier(void) {
     int (*p)(int *) = constp;
 }
 
-[[cccc::test(error = "no overloaded function 'mixed' matches the target type")]]
+[[cccc::test(error = "no instance of function template 'mixed' matches the target type")]]
 void test_fixed_parameter_differs(void) {
     int (*p)(int, int) = mixed;
 }
 
 [[cccc::test(
-    error = "no overloaded function 'fixed1' matches the target type")]]
+    error = "no instance of function template 'fixed1' matches the target type")]]
 void test_parameter_count(void) {
     int (*p)(int, int) = fixed1;
 }
 
 [[cccc::test(
-    error = "no overloaded function 'vararg' matches the target type")]]
+    error = "no instance of function template 'vararg' matches the target type")]]
 void test_variadic_mismatch(void) {
     int (*p)(int) = vararg;
 }
 
-[[cccc::test(error = "no overloaded function 'twice' matches the target type")]]
+[[cccc::test(error = "no instance of function template 'twice' matches the target type")]]
 void test_return_mismatch(void) {
     int (*p)(double) = twice;
 }
@@ -98,22 +96,4 @@ void test_return_mismatch(void) {
 [[cccc::test(error = "this type cannot be a template argument")]]
 void test_template_argument_is_not_deduced(void) {
     apply(twice, 21);
-}
-
-// A set of one function and a template has no target-less use.
-static int OVL one(int x) {
-    return 1;
-}
-@template(T) static int one(T x) {
-    return 2;
-}
-
-[[cccc::test(error = "no overloaded function 'one' matches the target type")]]
-void test_one_function_and_template_untargeted(void) {
-    void *p = one;
-}
-
-[[cccc::test(error = "candidate template: one")]]
-void test_no_match_lists_template(void) {
-    int (*p)(void) = one;
 }

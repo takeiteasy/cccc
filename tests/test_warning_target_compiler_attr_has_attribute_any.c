@@ -2,7 +2,7 @@
 // CCCC_EXPECT_STDOUT: ^int a = 1;
 // CCCC_EXPECT_STDOUT: ^int b = 1;
 // CCCC_EXPECT_STDOUT: ^int c = 1;
-int a = __has_attribute(overloadable);
+int a = __has_attribute(unavailable);
 int b = __has_attribute(optimize);
 int c = __has_attribute(designated_init);
 int main(void) {

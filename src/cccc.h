@@ -1568,8 +1568,8 @@ typedef enum {
     // widen it through a double (H2FR) and round back (FR2H), and add_type
     // lowers its arithmetic to float operations.
     TY_FLOAT16 = 26,
-    // The type of a bare overload-set name, `f` of several `overloadable`
-    // functions, until a target type picks one. Never reaches codegen.
+    // The type of a bare function template name until a target type picks
+    // an instance. Never reaches codegen.
     TY_OVERLOAD = 27,
 } TypeKind;
 
@@ -1699,30 +1699,7 @@ typedef struct TypeAttrs {
     int alloc_size_idx2; // second factor (calloc-style product), 0 if 1-arg
     int init_priority; // CCCC_NO_INIT_PRIORITY unless an explicit priority was
                        // given
-    struct FnCond *fn_conds;     // enable_if/diagnose_if, in source order
-    uint8_t        objsize_kind; // a parameter's OBJSIZE_* (pass_object_size)
-    uint8_t        objsize_type; // ...and its __builtin_object_size type, 0-3
 } TypeAttrs;
-
-// pass_object_size / pass_dynamic_object_size on a pointer parameter: the
-// caller passes the argument's object size as a hidden size_t after it.
-enum { OBJSIZE_NONE, OBJSIZE_STATIC, OBJSIZE_DYNAMIC };
-
-typedef enum {
-    FN_COND_ENABLE_IF,
-    FN_COND_DIAG_ERROR,
-    FN_COND_DIAG_WARNING,
-} FnCondKind;
-
-// An enable_if or diagnose_if condition over the function's parameters.
-typedef struct FnCond {
-    struct FnCond *next;
-    FnCondKind     kind;
-    Token         *expr; // first token of the condition
-    Token         *end;  // the `,` after it
-    char          *msg;
-    struct Node   *tmpl; // resolved against parameter placeholders
-} FnCond;
 
 // Array, vector and variable-length-array extras.
 typedef struct TypeArr {
@@ -1825,8 +1802,6 @@ struct Type {
     bool is_trusted    : 1; // [[cccc::trusted]]: exempt from -Wchecked-calls
     bool is_gnu_inline : 1; // __attribute__((gnu_inline)): `extern inline` is
                             // inline-only, never an external definition
-    bool is_overloadable : 1; // __attribute__((overloadable)): overload set
-                              // member, named by its Itanium mangling
     bool nonnull_all   : 1; // bare nonnull: every pointer parameter is non-null
     bool returns_nonnull : 1;
     bool is_sentinel     : 1; // the function requires a NULL sentinel arg
@@ -2077,17 +2052,10 @@ typedef enum {
             // codegen replaces with the length of the enclosing function's
             // parameter list -- resolved there, not at parse time, so it is
             // right under quote templates and reflection-built bodies.
-    ND_OVERLOAD =
-        67, // a bare overload-set name (NodeMisc.overload_set), typed
-            // TY_OVERLOAD. An initializer, assignment, cast, call argument or
-            // return converts it to the member its target type names; any
-            // other use is an error, so it never reaches codegen.
-    ND_PARAM_QUERY =
-        68, // __builtin_constant_p (val = -1) or __builtin_object_size (val =
-            // type, +4 for the dynamic form) of lhs, an expression over
-            // parameter placeholders. Only in an enable_if/diagnose_if
-            // template, which substitutes the call's arguments and answers it
-            // before evaluating, so it never reaches codegen.
+    ND_OVERLOAD = 67, // a bare function template name, typed TY_OVERLOAD. An
+                      // initializer, assignment, cast, call argument or return
+                      // converts it to the instance its target type names; any
+                      // other use is an error, so it never reaches codegen.
 } NodeKind;
 
 // Linked list of locals with __attribute__((cleanup(fn))) in one block scope.
@@ -2273,7 +2241,6 @@ typedef struct NodeLit {
 // Everything else that is set on a few node kinds.
 typedef struct NodeMisc {
     Obj          *ret_buffer;    // call: struct-return slot
-    struct OverloadSet *overload_set;  // ND_OVERLOAD: the set the name spells
     SwizzleStore *swizzle_store; // ext_vector_type multi-lane swizzle that
                                  // can be assigned to
     // ND_NUM folded from sizeof/_Alignof of this type: -c=native re-emits the
@@ -2553,8 +2520,6 @@ typedef struct ObjSize {
     // initializer's ND_ASSIGN node when one exists (the in-place declaration
     // anchor); NULL otherwise.
     Node *deferred_vla_ptr_init;
-    // A pass_object_size parameter's hidden size parameter.
-    struct Obj *objsize_hidden;
 } ObjSize;
 
 // Global variable initializer data.
@@ -3195,7 +3160,6 @@ struct Scope {
     TagScopeNode *tags; // Linked list (kept for relfection.c iteration)
     HashMap var_map;    // O(1) name lookup; NULL buckets = use linear fallback
     HashMap tag_map;
-    HashMap overloads; // source name -> the OverloadSet declared in this block
     struct Scope *owned_next; // Compiler.all_scopes chain; see new_scope()
 };
 
@@ -4121,18 +4085,6 @@ typedef struct Compiler {
     // Preprocessor state
     bool         skip_preprocess; // Skip preprocessing step
     bool         saw_templates;   // `@template`/`@inst` appeared in the input
-    bool         saw_overloads;   // an `overloadable` function was declared
-    // Every declaration of an overloadable name, whatever its scope: source
-    // name -> OverloadSet *. Checks the marking rules.
-    HashMap overload_sets;
-    // What a name denotes at file scope; a block scope's own sets are in
-    // Scope.overloads.
-    HashMap file_overload_sets;
-    // The comptime program's own (the three above are the runtime program's);
-    // the overload accessors pick one by in_macro_mode.
-    bool    ct_saw_overloads;
-    HashMap ct_overload_sets;
-    HashMap ct_file_overload_sets;
     bool         saw_variadic_aggregate; // a variadic struct was defined
     HashMap      member_pack_names;      // `Ts... name;` in a variadic struct
     HashMap      templates;       // name -> Template *
@@ -4444,7 +4396,6 @@ typedef struct Compiler {
     bool  saw_diag_attr;   // true once any error/warning attribute is seen in
                            // this TU; gates all deadness computation so normal
                            // compiles pay no extra overhead
-    bool  in_fn_cond;      // resolving an enable_if/diagnose_if condition
     Node *gotos;           // Goto statements in current function
     Node *labels;          // Labels in current function
     struct DeferredUnusedLabel

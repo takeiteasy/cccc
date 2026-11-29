@@ -122,17 +122,18 @@ static const AttrDef attr_table[] = {
     GNU_ROW("constructor", 0, attr_constructor),
     GNU_ROW("destructor", 0, attr_destructor),
     // Clang's: `[[clang::x]]` or `__attribute__((x))`.
-    CLANG_ROW("overloadable", 0, attr_overloadable),
     // gcc has it too, as `__attribute__` and `[[gnu::unavailable]]`.
     {"unavailable", ATTR_GNU, true, 0, 0, ATTR_NS_GNU, ATTR_NS_CLANG,
      ATTR_CC_BOTH, 0, attr_unavailable},
-    CLANG_ROW("pass_object_size", 0, attr_pass_object_size),
-    CLANG_ROW("pass_dynamic_object_size", 0, attr_pass_object_size),
-    CLANG_GNU_ROW("enable_if", 0, attr_enable_if),
-    CLANG_GNU_ROW("diagnose_if", 0, attr_diagnose_if),
     CLANG_ROW("ext_vector_type", 0, attr_ext_vector_type),
     CLANG_ROW("neon_vector_type", 0, attr_neon_vector_type),
     CLANG_ROW("neon_polyvector_type", 0, attr_neon_polyvector_type),
+    // Cut with the overloading it served; reported, never applied.
+    CLANG_GNU_REPORT_ROW("overloadable"),
+    CLANG_GNU_REPORT_ROW("enable_if"),
+    CLANG_GNU_REPORT_ROW("diagnose_if"),
+    CLANG_GNU_REPORT_ROW("pass_object_size"),
+    CLANG_GNU_REPORT_ROW("pass_dynamic_object_size"),
     // TODO #2168: matrix_type
     CLANG_GNU_REPORT_ROW("matrix_type"),
     // No RISC-V target.

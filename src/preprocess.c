@@ -1874,10 +1874,6 @@ static bool is_has_feature_supported(VirtualMachine *vm, char *name) {
         !strcmp(name, "c_static_assert"))
         return vm->compiler.c_std >= CCCC_STD_C11;
 
-    if (!strcmp(name, "attribute_overloadable") ||
-        !strcmp(name, "overloadable_unmarked"))
-        return true;
-
     return false;
 }
 

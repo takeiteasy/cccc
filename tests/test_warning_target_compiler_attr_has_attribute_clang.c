@@ -4,11 +4,11 @@
 // CCCC_EXPECT_STDOUT: ^int c = 1;
 // CCCC_EXPECT_STDOUT: ^int d = 0;
 // CCCC_EXPECT_STDOUT: ^int e = 1;
-int a = __has_attribute(overloadable);
+int a = __has_attribute(unavailable);
 int b = __has_attribute(optimize);
-int c = __has_attribute(enable_if);
+int c = __has_attribute(noinline);
 int d = __has_attribute(designated_init);
-int e = __has_c_attribute(clang::overloadable);
+int e = __has_c_attribute(clang::unavailable);
 int main(void) {
     return 42;
 }

@@ -1,6 +1,6 @@
 # GNU Function and Allocation Attributes
 
-Purity, optimization, sentinel, allocation and designated-init attributes.
+Purity, optimization, sentinel, allocation, designated-init and unavailable attributes.
 
 | Attribute | VM effect | Native effect | Diagnostic |
 |---|---|---|---|
@@ -11,6 +11,7 @@ Purity, optimization, sentinel, allocation and designated-init attributes.
 | `alloc_size(n)`, `alloc_size(n,m)` | Marks heap allocators for `__builtin_object_size` | | |
 | `malloc` | Informational | Forwarded | |
 | `designated_init` | Parse-time check | | `-Wdesignated-init` (opt-in) |
+| `unavailable`, `unavailable("msg")` | A call is an error | | |
 
 `__has_attribute` returns 1 for `pure`/`__pure__` and `const`/`__const__`; for `optimize` both `__has_attribute` and `__has_c_attribute` return 1.
 
@@ -93,3 +94,7 @@ struct point e = {};                // ok: no elements
 ```
 
 A braceless copy (`struct S a = b;`) is never flagged. Unlike GCC the warning is opt-in: pass `-Wdesignated-init`, or `-Werror=designated-init`.
+
+## `unavailable`
+
+`__attribute__((unavailable))` or `unavailable("message")` makes a call to the function an error, unless the call is in a statically dead branch. The address of an unavailable function can be taken.

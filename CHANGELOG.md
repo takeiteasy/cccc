@@ -13,6 +13,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 - Removed: struct methods and operator overloading (`[[cccc::method]]`, `[[cccc::static_method]]`, `[[cccc::operator]]`, methods and operators written in a struct body, `s.f()`, `T.f()`, `T(args)`, `RegisterMethod` and `RegisterStaticMethod`), the `<=>` operator, keyed arguments (`f(.name = v)`), `@default` on parameters and members, and member initializers in a struct body.
 
+- Removed: Clang function overloading (`overloadable`, Clang's ranking, Itanium-mangled names), `enable_if`, `diagnose_if` and `pass_object_size`. The attributes are reported by `__has_attribute` under `--output-compiler=clang` and otherwise ignored. A bare function template name still converts to a function pointer from its target type.
+
 - Fixed: `/` and `%` on unsigned vectors divide their lanes unsigned; they used to divide signed, so `0x80000000u / 2` in an `unsigned` vector gave a wrong lane.
 
 - Fixed: arithmetic, bitwise and comparison operators accept two vectors that differ only in signedness (`int4 + unsigned4`), as gcc and clang do; the result takes the left operand's type. A comparison runs unsigned under `--compiler-family=gcc` and in the left operand's type under `clang`, and `?:` accepts such arms under `clang`. OpenCL C still rejects the pair. See [attributes-vectors.md](docs/attributes-vectors.md#vector-operators).

@@ -33,7 +33,7 @@ Custom comptime attributes run on file-scope declarations (types, typedefs, func
 
 ## Output
 
-`-E` prints each attribute in its home spelling and drops CCCC-only attributes and route markers. Other attributes pass through, so by default Clang-only ones such as `overloadable`, `enable_if` and `pass_object_size` need Clang to compile the output. Name the compiler with `--output-compiler` to check the output against it ([below](#checking-against-a-compiler)). `-m`, `-c=generated` and `-c=native` lower those attributes (mangled names, hidden size arguments) and print only the attributes the output needs, in GNU spelling[^serializer].
+`-E` prints each attribute in its home spelling and drops CCCC-only attributes and route markers. Other attributes pass through, so by default Clang-only ones such as `overloadable`, `enable_if` and `pass_object_size` need Clang to compile the output. Name the compiler with `--output-compiler` to check the output against it ([below](#checking-against-a-compiler)). `-m`, `-c=generated` and `-c=native` print only the attributes the output needs, in GNU spelling[^serializer].
 
 | Home | `-E` prints | Examples |
 |---|---|---|
@@ -112,8 +112,6 @@ In `[[ ]]` form each attribute takes only the namespaces it has, as in GCC and C
 | `optimize` | `cccc::`, none, `gnu::` | `[[gnu::optimize("O2")]]` |
 | CCCC | `cccc::`, none | `[[cccc::single]]`, `[[kernel]]` |
 | OpenCL address spaces (`global`, `local`, `constant`, `private`, `generic`) | `cccc::` | `[[cccc::global]]` |
-| Clang (`overloadable`, `pass_object_size`, `pass_dynamic_object_size`) | `clang::` | `[[clang::overloadable]]` ([attributes-overloadable.md](attributes-overloadable.md)) |
-| Clang `enable_if`, `diagnose_if` | none: `__attribute__` only | `__attribute__((enable_if(n > 0, "")))` ([attributes-overloadable-call-site.md](attributes-overloadable-call-site.md)) |
 
 `__gnu__::` and `__clang__::` equal `gnu::` and `clang::`. `__attribute__((name))` and `@name` need no namespace.
 

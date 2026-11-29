@@ -25,12 +25,6 @@
     __has_c_attribute(gnu::trusted)
 #error cccc
 #endif
-#if !__has_c_attribute(clang::overloadable) ||                                 \
-    !__has_c_attribute(__clang__::overloadable) ||                             \
-    __has_c_attribute(gnu::overloadable) || __has_c_attribute(overloadable)
-#error clang
-#endif
-
 int main(void) {
     return 42;
 }
