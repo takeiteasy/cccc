@@ -126,7 +126,7 @@ These calls do nothing without `--watch`.
 
 ## Limits
 
-`--watch` cannot be combined with `--testing`, `--test-run`, `-c`, `-d`, `-E`,
+`--watch` cannot be combined with `--testing`, `-c`, `-d`, `-E`,
 `-m`, `-p`, `--ast`, `--vm-profile` or `-o`, and cannot read standard input.
 
 A reload follows the rules in [debugger.md](debugger-edit.md#reloading-a-file): no

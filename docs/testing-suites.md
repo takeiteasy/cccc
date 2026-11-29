@@ -114,7 +114,6 @@ area:
 | `test_warnings` | `test_warning_*` |
 | `test_serialize` | `test_serialize_*`, `test_native_*` |
 | `test_build_mode` | `test_build_*` |
-| `test_safety` | `test_dangling_*`, `test_heap_*` |
 | `test_parallel` | `test_kernel_*`, `test_opencl_*`, `test_openmp_*` |
 | `test_macros` | `tests/macros/` |
 | `test_misc` | everything else |
@@ -130,7 +129,7 @@ Directives, one per comment line, anchored as the first token:
 | Directive | Meaning |
 |---|---|
 | `EXPECT_COMPILE_ERROR` | `cccc` must fail with a diagnostic (see [Negative Tests](testing-negative.md#negative-tests)). |
-| `EXPECT_RUNTIME_ERROR` | The program must exit 255 via the runtime-safety trap (see [Runtime Safety Violations](testing-negative.md#runtime-safety-violations)). |
+| `EXPECT_RUNTIME_ERROR` | The program must exit 255 via a VM runtime-error trap (see [Runtime Errors](testing-negative.md#runtime-errors)). |
 | `CCCC_FLAGS: <flags>` | Extra `cccc` flags. |
 | `CCCC_RUN_ARGS: <args>` | Arguments for the program, after `--`. |
 | `CCCC_EXPECT_STDOUT: <regex>` | stdout must match. |
@@ -148,7 +147,7 @@ Example:
 ```
 
 A directive can repeat; every line applies. `EXPECT_*_ERROR` may share a line
-with one following directive (`// EXPECT_RUNTIME_ERROR CCCC_FLAGS: -2`). A
+with one following directive (`// EXPECT_RUNTIME_ERROR CCCC_FLAGS: --trap-fp-divzero`). A
 `--testing` test also passes on exit 0, and a test with `CCCC_EXPECT_STDOUT`
 on exit 0 or 42. A `--testing` or `--build` test with `CCCC_EXPECT_STDERR`
 may exit non-zero.[^regex]

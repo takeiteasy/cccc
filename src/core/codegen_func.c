@@ -58,7 +58,7 @@ Pc cc_intrinsic_stub_addr(VirtualMachine *vm, Obj *target) {
         if (!st->addr) {
             st->addr = vm->text_ptr + 1;
             emit(vm, ENT3);
-            emit_i64(vm, 2); // empty frame; keeps the canary slot
+            emit_i64(vm, 2); // empty frame
             emit_i64(vm, 0);
             emit(vm, st->op);
             if (st->returns_zero)
@@ -110,10 +110,6 @@ void gen_function(VirtualMachine *vm, Obj *fn) {
 
     vm->compiler.ent3_extra_stack = 0;
 
-    // Reset lazy frame-epoch tracking for this function (#703).
-    vm->compiler.frame_has_esc_agg    = false;
-    vm->compiler.frame_has_esc_scalar = false;
-
     // Reset label tracking for this function
     reset_labels();
 
@@ -151,14 +147,8 @@ void gen_function(VirtualMachine *vm, Obj *fn) {
         }
     }
 
-    // Assign a function-level scope ID for stack instrumentation.
-    int fn_scope_id               = vm->current_scope_id++;
-    vm->current_function_scope_id = fn_scope_id;
-
-    // Register all params and locals in the variable metadata map.
+    // Register all params and locals as debug symbols.
     for (Obj *param = obj_fn(fn)->params; param; param = param->next) {
-        add_stack_var_meta(vm, param->name, param->offset, param->ty,
-                           fn_scope_id);
         add_debug_symbol(vm, param->name, param->offset, param->ty, 1, fn,
                          local_align_log(param));
     }
@@ -171,8 +161,6 @@ void gen_function(VirtualMachine *vm, Obj *fn) {
             }
         bool is_builtin = (var == obj_fn(fn)->va_area) || (var == obj_fn(fn)->alloca_bottom);
         if (!is_param && !is_builtin) {
-            add_stack_var_meta(vm, var->name, var->offset, var->ty,
-                               fn_scope_id);
             add_debug_symbol(vm, var->name, var->offset, var->ty, 1, fn,
                              local_align_log(var));
         }
@@ -185,19 +173,9 @@ void gen_function(VirtualMachine *vm, Obj *fn) {
         (long long)float_param_mask | ((long long)f32_param_mask << 32);
     emit(vm, ENT3);
     vm->compiler.ent3_stack_loc   = emit_i64(vm, ent3_operand);
-    vm->compiler.ent3_masks_loc   = emit_i64(vm, ent3_masks);
+    emit_i64(vm, ent3_masks);
     vm->compiler.ent3_base_stack  = stack_size;
     vm->compiler.ent3_extra_stack = 0;
-
-    // Activate function-level scope (marks params/locals as alive).
-    if (vm->flags & CCCC_STACK_INSTR)
-        emit_scopein(vm, fn_scope_id);
-
-    // Mark parameters initialized (they arrive via registers).
-    if (vm->flags & CCCC_UNINIT_DETECTION) {
-        for (Obj *param = obj_fn(fn)->params; param; param = param->next)
-            emit_marki(vm, param->offset);
-    }
 
     // Allocate heap storage for __block variables
     // Each __block variable gets heap allocation of its type's size
@@ -217,8 +195,8 @@ void gen_function(VirtualMachine *vm, Obj *fn) {
             // Store the heap pointer in the variable's stack slot
             int r_addr = alloc_temp_reg();
             // Slot address only feeds the immediate store below (#676).
-            emit_lea3_internal(vm, r_addr,
-                               var->offset);    // Address of stack slot
+            emit_lea3(vm, r_addr,
+                      var->offset);             // Address of stack slot
             emit_rr(vm, STR_D, REG_A0, r_addr); // Store heap pointer in slot
             free_temp_reg(r_addr);
         }
@@ -229,15 +207,15 @@ void gen_function(VirtualMachine *vm, Obj *fn) {
     // 8-aligned. assign_stack_offsets gave it a padded slot (param->offset);
     // copy the spilled value there so &param is correctly aligned.
     {
-        int spill_off = -1 - ((vm->flags & CCCC_STACK_CANARIES) ? 1 : 0);
+        int spill_off = -1;
         for (Obj *param = obj_fn(fn)->params; param; param = param->next, spill_off--) {
             if (!local_align_log(param))
                 continue;
             int r_val = alloc_temp_reg();
             int r_dst = alloc_temp_reg();
-            emit_lea3_internal(vm, r_val, spill_off);
+            emit_lea3(vm, r_val, spill_off);
             emit_rr(vm, LDR_D, r_val, r_val);
-            emit_lea3_var_internal(vm, r_dst, param);
+            emit_lea3_var(vm, r_dst, param);
             emit_rr(vm, STR_D, r_val, r_dst);
             free_temp_reg(r_dst);
             free_temp_reg(r_val);
@@ -255,7 +233,7 @@ void gen_function(VirtualMachine *vm, Obj *fn) {
     // vector/decimal shape): copy each struct/union param into a fresh
     // frame-local scratch slot and rebind the param's own slot to point at
     // the copy instead of the caller's object. Every downstream reader
-    // (gen_addr's by-pointer param branch, addr_is_local_frame, the
+    // (gen_addr's by-pointer param branch, the
     // serializer, debug metadata) already treats the slot as "a pointer to
     // the value" and is unaffected -- only the pointee moves into this
     // frame. Safe to clobber A0-A2 for the MCPY here: ENT3 has already
@@ -278,35 +256,20 @@ void gen_function(VirtualMachine *vm, Obj *fn) {
             alloc_aligned_temp(vm, param->ty->size, copy_align_log);
         int r_src = alloc_temp_reg();
         // Slot address only feeds the immediate pointer load below (#676).
-        emit_lea3_internal(vm, r_src, param->offset);
+        emit_lea3(vm, r_src, param->offset);
         emit_rr(vm, LDR_D, r_src, r_src);         // caller's object address
-        emit_lea3_aligned(vm, REG_A0, copy_off, copy_align_log,
-                          false);                 // copy dest
+        emit_lea3_aligned(vm, REG_A0, copy_off, copy_align_log); // copy dest
         emit_mov3(vm, REG_A1, r_src);             // copy src
         emit_li3(vm, REG_A2, param->ty->size);    // copy count
         emit(vm, MCPY);                           // clobbers A0-A2
         free_temp_reg(r_src);
-        // The copy is a genuine new object living at [copy_off,
-        // copy_off+size) in this frame -- if the original param's address
-        // was ever observed to escape (Obj->addr_escapes, set by
-        // mark_addr_escapes() over the whole function body before codegen
-        // runs, params included), mirror emit_lea3_var's own STKTAG
-        // treatment of an escaping aggregate local so an interior pointer
-        // derived from &param (e.g. __builtin_dynamic_object_size, #648) can
-        // still resolve against this frame's epoch. Without this, the copy
-        // is invisible to stack_interval_stab even though &param now points
-        // squarely inside it.
-        if (param->addr_escapes) {
-            emit_stktag(vm, copy_off, param->ty->size, copy_align_log);
-            vm->compiler.frame_has_esc_agg = true;
-        }
         // Rebind the param's slot to point at the copy, not the caller's
-        // object. emit_lea3_internal(copy_off) is recomputed since MCPY
+        // object. emit_lea3(copy_off) is recomputed since MCPY
         // clobbered A0.
         int r_dst = alloc_temp_reg();
-        emit_lea3_aligned(vm, r_dst, copy_off, copy_align_log, false);
+        emit_lea3_aligned(vm, r_dst, copy_off, copy_align_log);
         int r_slot = alloc_temp_reg();
-        emit_lea3_internal(vm, r_slot, param->offset);
+        emit_lea3(vm, r_slot, param->offset);
         emit_rr(vm, STR_D, r_dst, r_slot);
         free_temp_reg(r_slot);
         free_temp_reg(r_dst);
@@ -323,7 +286,7 @@ void gen_function(VirtualMachine *vm, Obj *fn) {
                 continue;
             int r_addr = alloc_temp_reg();
             int r_val  = alloc_temp_reg();
-            emit_lea3_internal(vm, r_addr, param->offset);
+            emit_lea3(vm, r_addr, param->offset);
             emit_rr(vm, LDR_W, r_val, r_addr);
             emit_rrr(vm, SNE3, r_val, r_val, REG_ZERO);
             emit_rr(vm, STR_B, r_val, r_addr);
@@ -349,28 +312,6 @@ void gen_function(VirtualMachine *vm, Obj *fn) {
         vm->text_seg[vm->compiler.ent3_stack_loc + 1] = cc_i64_hi(new_operand);
     }
 
-    // Patch ENT3 masks with lazy frame-epoch push bits (#703), now that the
-    // whole body has been generated and emit_lea3_var has recorded whether
-    // this function owns an escaping local/param.
-    if (vm->compiler.frame_has_esc_agg || vm->compiler.frame_has_esc_scalar) {
-        // Pack into an unsigned long long: ENT3_PUSH_EPOCH_AGG/SCALAR both
-        // carry bit 31 set (0x80000000), and shifting that into a *signed*
-        // long long's top half is UB (signed-left-shift-into-sign-bit).
-        // Compute unsigned, cast to long long only at the end -- same bit
-        // pattern, no UB (#739).
-        unsigned long long new_masks =
-            (unsigned long long)float_param_mask |
-            ((unsigned long long)f32_param_mask << 32);
-        if (vm->compiler.frame_has_esc_agg)
-            new_masks |= (unsigned long long)ENT3_PUSH_EPOCH_AGG;
-        if (vm->compiler.frame_has_esc_scalar)
-            new_masks |= ((unsigned long long)ENT3_PUSH_EPOCH_SCALAR << 32);
-        vm->text_seg[vm->compiler.ent3_masks_loc] =
-            cc_i64_lo((long long)new_masks);
-        vm->text_seg[vm->compiler.ent3_masks_loc + 1] =
-            cc_i64_hi((long long)new_masks);
-    }
-
     // Patch all forward jumps (break/continue/goto)
     patch_labels(vm);
 
@@ -380,9 +321,6 @@ void gen_function(VirtualMachine *vm, Obj *fn) {
     if (strncmp(fn->name, entry_fn, strlen(entry_fn) + 1) == 0) {
         emit_li3(vm, REG_A0, 0);
     }
-    // Deactivate function scope (for fall-through returns).
-    if (vm->flags & CCCC_STACK_INSTR)
-        emit_scopeout(vm, fn_scope_id);
     emit_restore_promoted_registers(vm);
     emit(vm, LEV3);
     cg_peep_function(vm, fn, peep_mark);
@@ -999,9 +937,7 @@ static void forget_data_range(VirtualMachine *vm, char *start, char *end) {
     }
     vm->dbg.num_debug_symbols = kept;
 
-    size_t len                = (size_t)(end - start);
-    memset(start, 0, len);
-    cc_type_shadow_clear_range(vm, start, len);
+    memset(start, 0, (size_t)(end - start));
 }
 
 static void add_data_hole(VirtualMachine *vm, char *start, char *end) {

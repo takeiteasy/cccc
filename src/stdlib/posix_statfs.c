@@ -10,7 +10,7 @@
 // strings and per-platform extras) versus the guest's ~56-byte struct.
 // Registering the real statfs()/fstatfs() directly against a pointer to
 // the guest struct would have the host write far past the end of it,
-// corrupting adjacent guest memory (confirmed empirically: a canary
+// corrupting adjacent guest memory (confirmed empirically: a sentinel
 // written just past a malloc'd guest-sized buffer gets clobbered). So
 // these translate through a host-sized local and copy only the documented
 // fields across, the same host-numbering-translation shape as

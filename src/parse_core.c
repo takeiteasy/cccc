@@ -870,7 +870,6 @@ Node *new_node(VirtualMachine *vm, NodeKind kind, Token *tok) {
         return n->field;                                                       \
     }
 NODE_GROUP_MUT(node_ctl_mut, ctl, NodeCtl)
-NODE_GROUP_MUT(node_chk_mut, chk, NodeChk)
 NODE_GROUP_MUT(node_atom_mut, atom, NodeAtom)
 NODE_GROUP_MUT(node_asm_mut, asmx, NodeAsm)
 NODE_GROUP_MUT(node_lit_mut, lit, NodeLit)
@@ -886,7 +885,6 @@ void node_assign(VirtualMachine *vm, Node *dst, const Node *src) {
         *mut(vm, dst) = *src->field;                                           \
     }
     DUP(ctl, node_ctl_mut)
-    DUP(chk, node_chk_mut)
     DUP(atom, node_atom_mut)
     DUP(asmx, node_asm_mut)
     DUP(lit, node_lit_mut)
@@ -1398,7 +1396,7 @@ bool node_has_side_effects(Node *n) {
 // abort with an opaque "unsupported expression node kind N").
 //
 // Invariant: this set is exactly the node kinds gen_stmt() handles in
-// src/codegen_stmt.c -- a kind that codegen treats as a statement is one
+// src/core/codegen_stmt.c -- a kind that codegen treats as a statement is one
 // this classifier must recognise. Keep the two in sync: adding a statement
 // kind to gen_stmt() means adding it here too.
 //

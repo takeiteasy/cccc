@@ -1,5 +1,5 @@
-// CCCC_NATIVE_SKIP: --format-string-checks is VM-only
-// CCCC_FLAGS: --format-string-checks
+// CCCC_NATIVE_SKIP: -Wformat is VM-only
+// CCCC_FLAGS: -Wformat
 // CCCC_EXPECT_STDERR: expected type 'long'
 // CCCC_EXPECT_STDERR: expected type 'unsigned long'
 /*

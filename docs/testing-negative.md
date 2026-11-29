@@ -136,22 +136,21 @@ expected exit_code 139, got 0
 - Global state changes made inside an `exit_code` test are not visible to subsequent tests (the child process exits and the parent restores its own snapshot as usual).
 - `exit_code` tests are skipped on non-POSIX platforms where `fork` is unavailable.
 
-## Runtime Safety Violations
+## Runtime Errors
 
-A runtime safety violation inside an ordinary (non-`exit_code`) `[[cccc::test]]`
-body — an uninitialized read, a bounds error, use-after-free, and the other
-checks documented in [safety.md](safety.md) — aborts the test function
-mid-body and reports `not ok`, with a message naming the opcode that
-aborted:
+A VM runtime error inside an ordinary (non-`exit_code`) `[[cccc::test]]`
+body — a division by zero, an invalid call target, a double free — aborts the
+test function mid-body and reports `not ok`, with a message naming the opcode
+that aborted:
 
 ```
-not ok 1 - test_reads_uninitialized_local
+not ok 1 - test_divides_by_zero
   ---
-  message: runtime safety violation (CHKI at pc 9) -- see the diagnostic above
+  message: VM runtime error (DIV3 at pc 9) -- see the diagnostic above
   ...
 ```
 
-The violation's own diagnostic banner (e.g. `UNINITIALIZED VARIABLE READ`)
+The error's own diagnostic banner (e.g. `DIVISION BY ZERO`)
 is printed directly above this message, since it comes from the same
 mechanism used outside `--testing` mode. Code after the trap point —
 including any `Assert*` call or `printf` meant to prove non-completion —

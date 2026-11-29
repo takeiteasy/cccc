@@ -68,8 +68,7 @@ Wait with a mutex and condition variable, or call `thrd_yield()` in the loop.
 
 - Blocking and wakeup behave as POSIX describes: `pthread_join` waits,
   `pthread_cond_wait` wakes on a signal, a recursive mutex counts its locks.
-- Each thread has its own stack, stack canaries and dangling-pointer
-  bookkeeping.[^4]
+- Each thread has its own stack and VM execution state.
 - Atomic operations stay atomic. `atomic_fetch_add`, `atomic_load` and the rest
   are real atomic operations on both back ends, with no lock needed.
 - There is no parallel speed-up. Use `-c=native` for that.
@@ -83,13 +82,29 @@ with the usual destructors.
 
 ## Race and deadlock checks
 
-`--thread-safety` turns on VM diagnostics for double-locks, lock-order
-inversion, unsynchronised access from two threads and mixing atomic with plain
-access. See [safety.md](safety-threads.md#threads).
+`--thread-safety` (`-T`) turns on VM diagnostics. It is off by default.
+
+| Check | Reported as |
+|---|---|
+| A thread locks a non-recursive mutex it already holds | `====== DEADLOCK: double-lock detected ======` |
+| Locks acquired in the opposite order to one seen before | `====== LOCK ORDER INVERSION detected ======` |
+| Two threads access an address without a mutex (pointer dereference and indexed array access; globals are not tracked yet) | `====== DATA RACE DETECTED ======` |
+| A cast strips `_Atomic` from a pointer | Compile-time: `warning: cast discards '_Atomic' qualifier from pointer type; non-atomic access to atomic object may cause data races` |
+| A plain access to an address another thread accessed atomically, without a mutex | `====== MIXED ATOMIC/NON-ATOMIC ACCESS DETECTED ======` |
+
+Mixed-access detection is forward-only: the atomic access must come first. `atomic_load`, `atomic_store` and the `_explicit` forms tag the address, as do `atomic_fetch_add/sub/or/xor/and` and `atomic_exchange` / `atomic_compare_exchange`.
 
 The VM hides many races because only one thread runs at a time. Code that
 passes in the VM can still race under `-c=native`. Build the native output with
 `-fsanitize=thread` to find them.
+
+## Blocking calls
+
+`read`, `write`, `pread`, `pwrite`, `readv`, `writev`, `preadv`, `pwritev`, `poll`, `accept`, `connect`, `wait`, `waitpid`, `sleep` and `usleep` release the lock while blocked. Non-blocking calls (`close`, `lseek`, `stat`, `open`, most socket control calls) hold it.
+
+## Float division by zero
+
+Float and double division follows IEEE-754 by default: a finite value over `0.0` gives a correctly signed infinity (and raises `FE_DIVBYZERO`), `0.0/0.0` gives NaN (and raises `FE_INVALID`). `--trap-fp-divzero` makes a zero divisor abort with the `DIVISION BY ZERO` diagnostic integer division uses.
 
 ## Other threading features
 
@@ -112,5 +127,3 @@ passes in the VM can still race under `-c=native`. Build the native output with
 [^3]: Signal handlers and `SIGEV_THREAD` notifications (`<aio.h>`, `<mqueue.h>`)
     run on a VM thread at a safe point in the dispatch loop. They never start a
     guest-visible pthread.
-[^4]: A pointer to one thread's local that another thread dereferences after the
-    first has exited is not detected by `--dangling-pointers`.

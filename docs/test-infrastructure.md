@@ -115,7 +115,6 @@ A test that passes `--timeout` (600s by default) is killed together with every p
 | `test_warnings` | `test_warning_*` |
 | `test_serialize` | `test_serialize_*`, `test_native_*` |
 | `test_build_mode` | `test_build_*` |
-| `test_safety` | `test_dangling_*`, `test_heap_*` |
 | `test_parallel` | `test_kernel_*`, `test_opencl_*`, `test_openmp_*` |
 | `test_macros` | `tests/macros/` |
 | `test_misc` | everything else |
@@ -159,7 +158,7 @@ the pass because `error()` exits without teardown. cccc frees its own
 exit-time state through `free_compiler_exit_state` in `src/main.c`.
 
 Guest `malloc` is made visible to the tool with `-V`, except for tests that
-use `--testing`, a safety flag, or carry `CCCC_LEAKS_KEEP_VM_HEAP`.
+use `--testing`, `-V`, or carry `CCCC_LEAKS_KEEP_VM_HEAP`.
 
 | Directive | Effect |
 |---|---|
@@ -240,7 +239,7 @@ sourced declarations must not get a serialized prototype (the replayed
 and helpers (`expect_exit`, `expect_fail`, `logging_wrapper`, `find_family`).
 The scripts cover what one `testcheck` run cannot: the argv handed to the host
 compiler through a `CCCC_NATIVE_CC` wrapper, artifacts written or refused by
-`--test-run`/`--testing`, default output names (`a.out`, `a.gen.c`), linking
+`--testing`, default output names (`a.out`, `a.gen.c`), linking
 `-c=generated` output, and the width-0 bit-field layout guard against a real
 clang and gcc. `find_family` skips a compiler that cannot build a program that
 includes `<stdio.h>`, such as a Homebrew llvm clang with no matching SDK.

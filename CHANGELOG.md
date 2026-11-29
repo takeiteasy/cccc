@@ -19,6 +19,12 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 - Removed: checked pointers (`[[cccc::single]]`, `array`, `ntarray`, `count`, `byte_count`, `bounds`, the `assume` and `dynamic` bounds casts, `_Checked`/`_Nt_checked` arrays and regions, `[[cccc::checked]]`, `[[cccc::unchecked]]`, `[[cccc::trusted]]`, `#pragma cccc checked`, `#pragma CHECKED_SCOPE`, `_Dynamic_check`), `--checked-pointers`, `-Wchecked-regions`, `-Wchecked-calls`, the `checked_pointers` config key, the built-in libc bounds table and the `CHKR`, `CHKNT`, `CHKAB` and `CHKDC` opcode families. `[[gnu::assume(e)]]` stays.
 
+- Removed: the safety levels `-0` to `-3` and `--safety=`, the detectors (`--bounds-checks`, `--uaf-detection`, `--type-checks`, `--uninitialized-detection`, `--overflow-checks`, `--dangling-pointers`, `--alignment-checks`, `--provenance-tracking`, `--invalid-arithmetic`, `--stack-instrumentation`, `--stack-errors`, `--pointer-sanitizer`, `--memory-tagging`), stack and heap canaries (`--stack-canaries`, `--heap-canaries`, `--random-canaries`), `--memory-poisoning`, `--memory-leak-detection`, `--control-flow-integrity`, `--test-run`, `--format-string-checks`, `#pragma cccc config`, the `-C` and `-b` test-flag spellings and the `test_safety` test area. The VM heap (`-V`), `--thread-safety`, `--trap-fp-divzero`, double-free detection and `__builtin_*_overflow` stay. `__builtin_dynamic_object_size` answers only for heap and `alloca`/VLA storage; a stack object seen through an opaque pointer gives the conservative value.
+
+- Changed: `printf`/`scanf` format checking, including the `format` attribute, follows `-Wformat` (and so `-Wall`).
+
+- Changed: `-P` is accepted and ignored (`-E` never prints line markers). The docs for `-V`, the VM heap and `--thread-safety` moved to [vm-heap.md](docs/vm-heap.md), [threading.md](docs/threading.md) and [ffi.md](docs/ffi.md).
+
 - Fixed: `/` and `%` on unsigned vectors divide their lanes unsigned; they used to divide signed, so `0x80000000u / 2` in an `unsigned` vector gave a wrong lane.
 
 - Fixed: arithmetic, bitwise and comparison operators accept two vectors that differ only in signedness (`int4 + unsigned4`), as gcc and clang do; the result takes the left operand's type. A comparison runs unsigned under `--compiler-family=gcc` and in the left operand's type under `clang`, and `?:` accepts such arms under `clang`. OpenCL C still rejects the pair. See [attributes-vectors.md](docs/attributes-vectors.md#vector-operators).

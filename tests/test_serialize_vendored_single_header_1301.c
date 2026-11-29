@@ -17,7 +17,7 @@
 // with the #include. fixtures/vendored_1301_b.c (this test's own
 // CCCC_FLAGS-listed second TU) never re-includes the header at all --
 // only a plain declaration -- and calls v1301_add() through it, mirroring
-// src/codegen_addr.c's own relationship to src/vm.c's ops.c-defined
+// src/core/codegen_addr.c's own relationship to src/vm.c's ops.c-defined
 // functions via src/internal.h. Before the fix, v1301_add() was
 // re-serialized independently in THIS TU's own output on top of the
 // replayed #include, a host "redefinition of 'v1301_add'" error --

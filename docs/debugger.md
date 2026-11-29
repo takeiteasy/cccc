@@ -104,7 +104,6 @@ A function stopped at `break <function>` has no frame yet: `restart` jumps to it
 | Limit | |
 |---|---|
 | Side effects of popped frames (output, heap and global writes) | Stay |
-| Handlers | Run without dangling-pointer checks (`-3`) |
 | A frame that replaced its caller by a tail call | Appears once |
 | Frames | Stop at the root of the run: `main`, a host callback or a signal handler |
 | After a host signal | The debugger is inspection-only; both commands are rejected |

@@ -55,7 +55,7 @@ No host libc formats decimals (checked against glibc 2.39), so a `CCCC_HAS_DECIM
 
 ### Variadic ABI
 
-A decimal in a variadic tail is passed **by pointer** to a caller-frame scratch copy (`gen_decimal_arg_ptr`, `src/codegen_emit.c`), like vectors. Decimals have no default promotion, which is why three length modifiers exist, and the by-pointer form keeps all three widths distinct in one 8-byte slot. `<stdarg.h>`'s `va_arg` finds the case through `__builtin_classify_type`, with `CCCC_DECIMAL_TYPE_CLASS = 98` beside vector's `99`.
+A decimal in a variadic tail is passed **by pointer** to a caller-frame scratch copy (`gen_decimal_arg_ptr`, `src/core/codegen_emit.c`), like vectors. Decimals have no default promotion, which is why three length modifiers exist, and the by-pointer form keeps all three widths distinct in one 8-byte slot. `<stdarg.h>`'s `va_arg` finds the case through `__builtin_classify_type`, with `CCCC_DECIMAL_TYPE_CLASS = 98` beside vector's `99`.
 
 | Mismatch | Result |
 |---|---|
@@ -115,4 +115,4 @@ Not yet folded: decimal comparisons in an integer constant expression (`_Static_
 | Variadic tail | By pointer ([above](#variadic-abi)) |
 | Fixed parameter or return through a native FFI call | Rejected with a diagnostic: `libffi` has no decimal `ffi_type`, so there is no by-value marshalling yet |
 
-[^reset]: `emit_wide_op` (`src/codegen_emit.c`) no longer calls `reset_temp_regs()`. No `op_*_fn` handler for a `D*` or `WIDE_*` opcode (`src/ops.c`) touches a `REG_T*` slot, and the reset was unsound: it silently freed a live temp belonging to an enclosing expression still in progress.
+[^reset]: `emit_wide_op` (`src/core/codegen_emit.c`) no longer calls `reset_temp_regs()`. No `op_*_fn` handler for a `D*` or `WIDE_*` opcode (`src/ops.c`) touches a `REG_T*` slot, and the reset was unsound: it silently freed a live temp belonging to an enclosing expression still in progress.

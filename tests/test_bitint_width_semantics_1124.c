@@ -4,7 +4,7 @@
 // serialize_type's TY_BITINT case (src/serialize.c) picks a container
 // purely from ty->size (a plain char/short/int/long/__int128), and nothing
 // re-masked a computed value back down to N bits the way the VM's own
-// emit_bitint_trunc (src/codegen_emit.c) does. Every width below is chosen
+// emit_bitint_trunc (src/core/codegen_emit.c) does. Every width below is chosen
 // so N != the container's own bit width (5, 7, 9, 17, 100), so a masking
 // bug here would silently diverge between the VM and -c=native/-m instead
 // of merely being redundant with the container's own truncation.

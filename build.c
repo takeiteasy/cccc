@@ -21,7 +21,7 @@
 //   test / test_vm /
 //   test_native / test_ouroboros / test_release / test_msan / test_ubsan /
 //   test_asan / test_tsan; test_extra (the loose tests) = test_warnings /
-//   test_serialize / test_build_mode / test_safety / test_macros / test_misc /
+//   test_serialize / test_build_mode / test_macros / test_misc /
 //   test_native_loose (the loose tests under -c=native) docs Doxygen HTML API
 //   docs for include/cccc/*.h (needs doxygen) build_cache_toolchain_smoke #1198
 //   regression guard (same-arch, different-compiler-family --build-cache reuse;
@@ -880,7 +880,6 @@ static const Area AREAS[] = {
     {"test_warnings", "test_warning_"},
     {"test_serialize", "test_serialize_ test_native_"},
     {"test_build_mode", "test_build_"},
-    {"test_safety", "test_dangling_ test_heap_"},
     {"test_macros", NULL}, // tests/macros/
     {"test_misc", NULL},   // everything else
 };
@@ -994,18 +993,13 @@ BuildTarget *test_build_mode(Builder *ctx) {
 }
 
 [[cccc::build_target]]
-BuildTarget *test_safety(Builder *ctx) {
+BuildTarget *test_macros(Builder *ctx) {
     return area_tests(ctx, 3);
 }
 
 [[cccc::build_target]]
-BuildTarget *test_macros(Builder *ctx) {
-    return area_tests(ctx, 4);
-}
-
-[[cccc::build_target]]
 BuildTarget *test_misc(Builder *ctx) {
-    return area_tests(ctx, 5);
+    return area_tests(ctx, 4);
 }
 
 [[cccc::build_target]]

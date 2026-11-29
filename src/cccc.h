@@ -100,22 +100,6 @@ extern "C" {
     X(DLSYM, 0)                                                                      \
     X(DLCLOSE, 0)                                                                    \
     X(DLERROR, 0)                                                                    \
-    /* Memory safety opcodes (keep legacy for instrumentation) */                    \
-    X(CHKB, 1)  /* Check array bounds */                                             \
-    X(CHKI, 2)  /* Check initialization */                                           \
-    X(MARKI, 2) /* Mark as initialized */                                            \
-    X(CHKPA, 1) /* Check pointer arithmetic (invalid arithmetic detection) */        \
-    X(MARKP, 4) /* Mark provenance (track pointer origin) */                         \
-    /* Stack instrumentation opcodes */                                              \
-    X(SCOPEIN, 1)  /* Mark scope entry (allocate/activate variables) */              \
-    X(SCOPEOUT, 1) /* Mark scope exit (invalidate variables, detect dangling         \
-                   pointers) */                                                      \
-    X(CHKL, 3)     /* Check variable liveness before access: [offset:i64]            \
-                   [scope_id] -- liveness itself is keyed by runtime address         \
-                   (bp+offset); scope_id only names the variable in the error        \
-                   message on failure (#671) */                                      \
-    X(MARKR, 2)    /* Mark variable read access: [offset:i64] */                     \
-    X(MARKW, 2)    /* Mark variable write access: [offset:i64] */                    \
     /* Non-local jump instructions (setjmp/longjmp) */                               \
     X(SETJMP, 0)  /* Save execution context to jmp_buf, return 0 */                  \
     X(LONGJMP, 0) /* Restore execution context from jmp_buf, return val */           \
@@ -124,10 +108,6 @@ extern "C" {
     X(SUB3, 1)  /* rd = rs1 - rs2 */                                                 \
     X(MUL3, 1)  /* rd = rs1 * rs2 */                                                 \
     X(DIV3, 1)  /* rd = rs1 / rs2 (signed) */                                        \
-    X(ADDC, 1)  /* checked signed add, traps outside the width byte */               \
-    X(SUBC, 1)  /* checked signed sub, traps outside the width byte */               \
-    X(MULC, 1)  /* checked signed mul, traps outside the width byte */               \
-    X(DIVC, 1)  /* checked signed div, traps outside the width byte */               \
     X(UDIV3, 1) /* rd = rs1 / rs2 (unsigned) */                                      \
     X(MOD3, 1)  /* rd = rs1 % rs2 (signed) */                                        \
     X(UMOD3, 1) /* rd = rs1 % rs2 (unsigned) */                                      \
@@ -169,12 +149,6 @@ extern "C" {
     X(BNOT3, 1)  /* rd = ~rs (bitwise not) */                                        \
     X(ADDI3, 3)  /* rd = rs1 + immediate */                                          \
     X(LEA3, 3)   /* rd = bp + immediate (local variable address) */                  \
-    X(STKTAG,                                                                        \
-      5) /* Tag an aggregate local's [bp+offset, bp+offset+size) extent              \
-            with the current frame's liveness epoch, for interior                    \
-            dangling-pointer resolution (#675). Emitted immediately                  \
-            after the LEA3 base of an escaping array/struct local.                   \
-            Format: [STKTAG][unused:32][offset:i64][size:i64] */                     \
     /* Register-based control flow */                                                \
     X(JZ3, 2)  /* if (regs[rs] == 0) pc = target */                                  \
     X(JNZ3, 2) /* if (regs[rs] != 0) pc = target */                                  \
@@ -244,10 +218,6 @@ extern "C" {
     X(R2FR_F32, 1)  /* fregs[rd] = raw float payload bits from regs[rs] */           \
     X(H2FR, 1)      /* fregs[rd] = (double)_Float16 bits in regs[rs] */              \
     X(FR2H, 1)      /* regs[rd] = _Float16 bits of fregs[rs], zero-extended */       \
-    /* Register-based safety opcodes */                                              \
-    X(CHKP3, 1) /* Check pointer validity: regs[rs] */                               \
-    X(CHKA3, 3) /* Check alignment: regs[rs], immediate alignment */                 \
-    X(CHKT3, 3) /* Check type: regs[rs], immediate TypeKind */                       \
     /* Struct return buffer support */                                               \
     X(RETBUF, 0)   /* Get next return buffer: REG_A0 = rotating pool buffer */       \
     X(FLDR_F32, 1) /* fregs[rd] = *(float*)regs[rs] (widened to double) */           \
@@ -493,69 +463,15 @@ extern "C" {
     X(DFMT,                                                                          \
       0)       /* buf(A0), n(A1), val(A2)=addr, width(A3)                            \
                    -> A0 = bytes that would have been written (snprintf contract) */ \
-    /* #982: appended (never interleaved)                                            \
-       so no existing opcode renumbers. */                                           \
-    X(CHKBN, 1) /* Check array bounds, subtracting form: CHKB's sibling for          \
-                   pointer SUBTRACTION (`p - n`). Same operand format as CHKB        \
-                   ([rs1:base, rs2:scaled_offset], RR operand word), but the         \
-                   scaled offset is subtracted from, not added to, the base          \
-                   pointer's offset into its allocation before the bounds            \
-                   test. CHKB unconditionally added `scaled_offset`, which           \
-                   was correct for `p + n` but wrong for `p - n` (new_sub            \
-                   hands it a *positive* scaled magnitude, not a negative            \
-                   one) -- `p - n` therefore checked `base_off + n` instead          \
-                   of `base_off - n`, tripping a false ARRAY BOUNDS ERROR            \
-                   whenever `n` was large enough to sail past the                    \
-                   allocation's own size. Could not be folded into CHKB by           \
-                   reusing one of the operand word's two free bytes:                 \
-                   copy-prop sub-pass A's generic decode (src/optimize.c)            \
-                   reads bytes 1-2 as rs1/rs2 sources and rewrites them in           \
-                   place, and marking the word immediate-only (the escape            \
-                   hatch op_operand_word_is_immediate uses for e.g. CHKI's           \
-                   bp-relative offset) would stop sub-pass B from crediting          \
-                   CHKB's real base-pointer/offset register reads, risking           \
-                   the exact dead-MOV3 hazard #755 fixed for CHKB itself. A          \
-                   separate opcode needs zero new optimizer register-shape           \
-                   handling beyond joining it to CHKB's existing case arms,          \
-                   the same property that made #979's ALCA opcode safe.              \
-                   Gated on CCCC_BOUNDS_CHECKS, same as CHKB. */                     \
-    X(ALCB, 0)  /* __block variable heap box: size=A0, result=A0; identical          \
-                   register shape to ALCA/MALC. Split out of ALCA (#981's            \
-                   prerequisite) so a __block box gets its own                       \
-                   AllocHeader.kind=ALLOC_KIND_BLOCK_BOX, distinguishable            \
-                   from alloca/VLA's ALLOC_KIND_FRAME -- Block_copy is               \
-                   expected to let a __block box legitimately outlive its            \
-                   declaring frame, so any future reclamation pass targeting         \
-                   frame-scoped storage (#981) must never sweep this kind.           \
-                   CHKB/CHKBN/CHKP3/DYNOBJSZ are unaffected, same as ALCA. */        \
-    /* #983: appended (never interleaved)                                            \
-       so no existing opcode renumbers. */                                           \
-    X(CHKD, 3) /* Check bounds at DEREFERENCE time (the other half of the            \
-                   #983 formation-vs-dereference split). CHKB/CHKBN (below)          \
-                   check a pointer *value* when it is formed by `p + n` /            \
-                   `p - n` and now deliberately allow it to land exactly             \
-                   one past an allocation's end (`eff == size`), since that          \
-                   is legal C to form and only illegal to dereference.               \
-                   CHKD is the check that catches the dereference itself:            \
-                   emitted at every load/store site CHKB used to indirectly          \
-                   guard via the ADD/SUB that computed the address (scalar           \
-                   loads/stores, struct/union/wide-_BitInt/_Decimal MCPY             \
-                   copies, vector VLDR/VSTR) -- NOT the atomic ops                   \
-                   (ALDR/ASTR/AXCHG/ACAS), which are deliberately left               \
-                   uninstrumented (a documented residual, tracked as a               \
-                   follow-up ticket) since their operand words already               \
-                   carry the #497 aliasing hazard.                                   \
-                   Format: [CHKD] [rs_addr:8|unused:8] [access_size:i64]             \
-                   (RR operand word + i64 immediate, identical shape to              \
-                   CHKT3 -- see emit_rri). Resolves rs_addr's containing             \
-                   allocation via heap_alloc_for_ptr/sorted_allocs, same as          \
-                   CHKB, and traps unless                                            \
-                   `off + access_size <= header->size`. A NULL pointer is            \
-                   not checked here (CHKP3's job); an address                        \
-                   heap_alloc_for_ptr can't resolve (stack/global storage)           \
-                   is not checked either -- the same "no bound known for a           \
-                   non-heap base" limitation CHKB/CHKBN already document.            \
-                   Gated on CCCC_BOUNDS_CHECKS, same as CHKB/CHKBN. */               \
+    X(ALCB, 0) /* __block variable heap box: size=A0, result=A0; identical           \
+                  register shape to ALCA/MALC. Split out of ALCA (#981's             \
+                  prerequisite) so a __block box gets its own                        \
+                  AllocHeader.kind=ALLOC_KIND_BLOCK_BOX, distinguishable             \
+                  from alloca/VLA's ALLOC_KIND_FRAME -- Block_copy is                \
+                  expected to let a __block box legitimately outlive its             \
+                  declaring frame, so any future reclamation pass targeting          \
+                  frame-scoped storage (#981) must never sweep this kind.            \
+                  CHKB/CHKBN/CHKP3/DYNOBJSZ are unaffected, same as ALCA. */         \
     /* #981: appended (never interleaved)                                            \
        so no existing opcode renumbers. */                                           \
     X(ALCV, 0) /* VLA storage: size=A0, result=A0; identical register shape          \
@@ -611,26 +527,13 @@ extern "C" {
                   frame's own LEV3, truncates the orphaned entry. A missed           \
                   HREL only forfeits reclamation for that one exit path, it          \
                   can never over-reclaim. */                                         \
-    /* #1452: appended (never interleaved)                                           \
-       so no existing opcode renumbers. */                                           \
-    X(CHKBS, 3) /* Static-size array bounds check: traps unless                      \
-                   0 <= regs[rs_off] <= limit. limit is known at compile             \
-                   time from the fixed-size array the pointer is formed              \
-                   over (its byte size, less the bytes accessed when the             \
-                   result is dereferenced at once), so no allocation                 \
-                   lookup is needed -- CHKB/CHKD cannot resolve stack or             \
-                   global storage.                                                   \
-                   Format: [CHKBS][rs_off:8|unused:8][limit:i64] (RR operand         \
-                   word + i64 immediate, same shape as CHKD -- see emit_rri).        \
-                   Gated on CCCC_BOUNDS_CHECKS, same as CHKB. */                     \
     /* Appended (never interleaved) so no                                            \
        existing opcode renumbers. */                                                 \
     X(HOLE, 0) /* Fills reclaimed text inside live code so instruction walkers       \
                   stay aligned; executing it is a runtime error. */                  \
     X(LDHA3, 3) /* rd = address of host data object #idx (cc_register_cdata);        \
                    Format: [LDHA3][rd:8][idx:i64], same shape as LDA3. */            \
-    /* Fused indexed load/store: base + index * scale + byte offset. Emitted         \
-       only when no safety flag in CCCC_FUSION_UNSAFE_FLAGS is set. */               \
+    /* Fused indexed load/store: base + index * scale + byte offset. */              \
     X(LDR_INDEX_B, 3)    /* regs[rd] = *(signed char*)(base+idx*scale+off) */        \
     X(LDR_INDEX_H, 3)    /* regs[rd] = *(short*)(base+idx*scale+off) */              \
     X(LDR_INDEX_W, 3)    /* regs[rd] = *(int*)(base+idx*scale+off) */                \
@@ -750,84 +653,14 @@ typedef enum {
         OP_COUNT,
 } CCCC_OP;
 
-// CHKT3's mode operand (#653): widened from a plain load/store bool to a
-// 3-way mode since union member accesses need a "clear" behavior distinct
-// from both check (load) and stamp (store). Shared between codegen.c
-// (emission) and ops.c (op_CHKT3_fn, interpretation).
-typedef enum {
-    CHKT3_MODE_CHECK = 0,
-    CHKT3_MODE_STAMP = 1,
-    CHKT3_MODE_CLEAR = 2
-} CHKT3Mode;
-
-// One CHKT3 type shadow instance (#653, page-chunked #753), covering a
-// single VM segment. `pages` is a sparse page table of TYPE_SHADOW_PAGE_SIZE-
-// byte chunks (NULL entries read back as all TY_VOID -- "no info" -- at
-// zero host cost); `page_count` is the length of `pages`. See
-// type_shadow_ensure/type_shadow_for in ops.c for how a segment's base
-// pointer and committed size pick which instance a given address maps to.
-// vm->heap_shadow covers vm->heap_seg; vm->data_shadow covers vm->data_seg
-// (globals, #752) -- data_seg entries are never reused, so unlike the heap
-// this instance is only ever grown/stamped, never explicitly cleared aside
-// from the struct-return buffer pool (see op_RETBUF_fn).
-//
-// #767: a page is freed the instant a single clear zeroes it in full (see
-// type_shadow_fill in ops.c), but a page that only ever gets partially
-// zeroed across several separate clears -- the edge pages of a multi-page
-// freed allocation, chiefly -- stays allocated holding nothing. `cand` is a
-// small fixed-size list of page indices that were partially zeroed since
-// the last sweep (deliberately a bounded inline array, not a growable
-// vector: a free pushes at most ~2 edge pages, and dropping a candidate
-// when the list is full is sound, just a missed optimization -- the page
-// simply stays allocated as it does today). `next_sweep_cycle` rate-limits
-// type_shadow_sweep (ops.c) against vm->cycle, charged proportional to
-// pages actually scanned so the bound holds regardless of how often a
-// workload re-dirties the same pages.
-#define TYPE_SHADOW_CAND_MAX 32
-typedef struct TypeShadowSeg {
-    unsigned char **pages;
-    size_t          page_count;
-    size_t    cand[TYPE_SHADOW_CAND_MAX]; // page indices partially zeroed since
-                                          // last sweep
-    size_t    cand_count;
-    long long next_sweep_cycle; // deadline; 0-init => first sweep is free
-} TypeShadowSeg;
-
 /*!
- @brief Bitwise flags for CCCC runtime features and safety checks.
+ @brief Bitwise flags for CCCC runtime features.
  @details
- These flags control memory safety features, debugging, and runtime behavior.
- Flags can be combined with bitwise OR. Some flags are convenience constants
- that represent multiple underlying flags.
+ These flags control debugging and runtime behavior.
+ Flags can be combined with bitwise OR.
 */
 typedef enum {
-    // Memory safety flags (bits 0-19)
-    CCCC_BOUNDS_CHECKS = (1 << 0), // 0x00000001 - Array bounds checking
-    CCCC_UAF_DETECTION = (1 << 1), // 0x00000002 - Use-after-free detection
-    CCCC_TYPE_CHECKS   = (1 << 2), // 0x00000004 - Runtime type checking
-    CCCC_UNINIT_DETECTION =
-        (1 << 3), // 0x00000008 - Uninitialized variable detection
-    CCCC_OVERFLOW_CHECKS = (1 << 4), // 0x00000010 - Integer overflow detection
-    CCCC_STACK_CANARIES  = (1 << 5), // 0x00000020 - Stack canary protection
-    CCCC_HEAP_CANARIES   = (1 << 6), // 0x00000040 - Heap canary protection
-    CCCC_MEMORY_LEAK_DETECT = (1 << 7), // 0x00000080 - Memory leak detection
-    CCCC_STACK_INSTR = (1 << 8), // 0x00000100 - Stack variable instrumentation
-    CCCC_DANGLING_DETECT = (1 << 9), // 0x00000200 - Dangling pointer detection
-    CCCC_ALIGNMENT_CHECKS =
-        (1 << 10),                   // 0x00000400 - Pointer alignment checking
-    CCCC_PROVENANCE_TRACK =
-        (1 << 11),                   // 0x00000800 - Pointer provenance tracking
-    CCCC_INVALID_ARITH =
-        (1 << 12), // 0x00001000 - Invalid pointer arithmetic detection
-    CCCC_FORMAT_STR_CHECKS = (1 << 13), // 0x00002000 - Format string validation
-    CCCC_RANDOM_CANARIES   = (1 << 14), // 0x00004000 - Random canary values
-    CCCC_MEMORY_POISONING =
-        (1 << 15), // 0x00008000 - Poison allocated/freed memory
-    CCCC_MEMORY_TAGGING = (1 << 16), // 0x00010000 - Temporal memory tagging
-    CCCC_VM_HEAP        = (1 << 17), // 0x00020000 - Force VM-managed heap
-    CCCC_CFI            = (1 << 18), // 0x00040000 - Control flow integrity
-    CCCC_STACK_INSTR_ERRORS =
-        (1 << 19), // 0x00080000 - Stack instrumentation errors
+    CCCC_VM_HEAP         = (1 << 17), // 0x00020000 - Force VM-managed heap
     CCCC_ENABLE_DEBUGGER = (1 << 20), // 0x00100000 - Interactive debugger
     CCCC_THREAD_SAFETY = (1 << 21), // 0x00200000 - Threading safety diagnostics
     CCCC_NO_DEBUG_ON_CRASH =
@@ -838,100 +671,26 @@ typedef enum {
     CCCC_TRAP_FP_DIVZERO =
         (1 << 25),        // 0x02000000 - Abort on float division by zero
                           // (--trap-fp-divzero); IEEE-754 semantics (+-Inf/NaN)
-                   // are the default and are not UB, so this is opt-in and
-                   // deliberately outside CCCC_ALL_SAFETY -- no -S0..-S3
-                   // tier enables it.
-    CCCC_POSIX_EMULATION = (
-        1 << 26), // 0x04000000 - Enable lossy/approximate emulation of
-                  // POSIX functions the host doesn't natively support
-                  // (--posix-emulation). Off by default: such functions
-                  // are simply undeclared/unregistered, matching what a
-                  // native compiler on the same host would do. Also
-                  // restores raw ioctl() passthrough for request codes
-                  // outside wrap_ioctl's layout-verified allowlist (#795,
-                  // src/stdlib/posix_io.c) -- off by default there too, for
-                  // the same "don't risk an unverified host ABI without
-                  // being asked" reason. Honoured under -c=native too
-                  // (#1140): serialize_posix_compat_shims
-                  // (src/serialize_shims.c) ports the same ppoll/sched_*
-                  // emulation the VM uses into the emitted C on a host lacking
-                  // the real symbol. The ioctl-passthrough use above stays
-                  // VM-only -- the host ioctl() -c=native calls directly has no
-                  // allowlist either way, so there is nothing for the
-                  // flag to restore there.
-
-    // Convenience flag combinations
-    CCCC_POINTER_SANITIZER =
-        (CCCC_BOUNDS_CHECKS | CCCC_UAF_DETECTION | CCCC_TYPE_CHECKS),
-    CCCC_ALL_SAFETY = 0x000FFFFF, // All safety features (bits 0-19)
-
-    // Preset safety levels (use with -S0/-S1/-S2/-S3 or
-    // --safety=none/basic/standard/max)
-    CCCC_SAFETY_BASIC =
-        (CCCC_STACK_CANARIES | CCCC_HEAP_CANARIES | CCCC_MEMORY_LEAK_DETECT |
-         CCCC_OVERFLOW_CHECKS | CCCC_FORMAT_STR_CHECKS | CCCC_VM_HEAP),
-    CCCC_SAFETY_STANDARD = (
-        CCCC_POINTER_SANITIZER | CCCC_STACK_CANARIES | CCCC_HEAP_CANARIES |
-        CCCC_MEMORY_LEAK_DETECT | CCCC_OVERFLOW_CHECKS | CCCC_UNINIT_DETECTION |
-        CCCC_FORMAT_STR_CHECKS | CCCC_MEMORY_POISONING | CCCC_VM_HEAP),
-    CCCC_SAFETY_MAX =
-        (CCCC_ALL_SAFETY | CCCC_RANDOM_CANARIES | CCCC_STACK_INSTR_ERRORS),
-
-    // Union of every bit any safety preset (BASIC/STANDARD/MAX) can touch.
-    // Used by `#pragma cccc config(safety = N)` to know which bits it is
-    // allowed to clear/set without disturbing unrelated flags.
-    CCCC_SAFETY_PRESET_BITS =
-        (CCCC_SAFETY_BASIC | CCCC_SAFETY_STANDARD | CCCC_SAFETY_MAX),
-
-    // VM heap is auto-enabled when any of these flags are set
-    CCCC_VM_HEAP_TRIGGERS =
-        (CCCC_VM_HEAP | CCCC_HEAP_CANARIES | CCCC_MEMORY_LEAK_DETECT |
-         CCCC_UAF_DETECTION | CCCC_POINTER_SANITIZER | CCCC_BOUNDS_CHECKS |
-         CCCC_MEMORY_TAGGING),
-
-    // Pointer validity checks
-    CCCC_POINTER_CHECKS = (CCCC_UAF_DETECTION | CCCC_BOUNDS_CHECKS |
-                           CCCC_DANGLING_DETECT | CCCC_MEMORY_TAGGING),
+                          // are the default and are not UB, so this is opt-in
+    CCCC_POSIX_EMULATION =
+        (1 << 26),        // 0x04000000 - Enable lossy/approximate emulation of
+                          // POSIX functions the host doesn't natively support
+                          // (--posix-emulation). Off by default: such functions
+                          // are simply undeclared/unregistered, matching what a
+                          // native compiler on the same host would do. Also
+                          // restores raw ioctl() passthrough for request codes
+    // outside wrap_ioctl's layout-verified allowlist (#795,
+    // src/stdlib/posix_io.c) -- off by default there too, for
+    // the same "don't risk an unverified host ABI without
+    // being asked" reason. Honoured under -c=native too
+    // (#1140): serialize_posix_compat_shims
+    // (src/serialize_shims.c) ports the same ppoll/sched_*
+    // emulation the VM uses into the emitted C on a host lacking
+    // the real symbol. The ioctl-passthrough use above stays
+    // VM-only -- the host ioctl() -c=native calls directly has no
+    // allowlist either way, so there is nothing for the
+    // flag to restore there.
 } CCCCFlags;
-
-// #981: the flag-only portion of the heap-reclamation gate. Reclaiming
-// alloca/VLA storage means an address CAN be handed out again by a later
-// allocation, which every one of these features relies on never happening:
-// UAF/bounds/dangling-pointer detection and memory tagging (CCCC_POINTER_
-// CHECKS) all resolve a pointer's provenance through sorted_allocs/
-// AllocHeader, the effective-type shadow (CCCC_TYPE_CHECKS) and the
-// uninitialized-read tracker (CCCC_UNINIT_DETECTION) are both keyed by
-// address, CCCC_MEMORY_LEAK_DETECT's report would misattribute a reused
-// address's still-live allocation to a stale alloc_pc, and CCCC_HEAP_
-// CANARIES' front/rear guard values are meaningless once the bytes they
-// guarded can belong to a different, later allocation. Returns true only
-// when none of them are enabled -- true at -0 (and any explicit
-// combination of flags that happens not to set these bits), false at
-// -1/-2/-3.
-//
-// This is necessary but NOT sufficient for reclamation to actually run:
-// the full gate also requires !vm->dynobjsz_present (DYNOBJSZ resolves
-// interior pointers through sorted_allocs regardless of which flags are
-// set, so it has the identical address-reuse hazard) and no thread ever
-// having been created (the VM heap is a single global arena, not
-// per-thread -- see HeapMarks' own comment). dynobjsz_present is only
-// known once a full text-segment scan has run (cc_scan_dynobjsz, vm.c),
-// which can't happen until codegen has finished -- so THIS function alone
-// is what codegen.c uses to decide whether emitting HMRK/HREL for a given
-// VLA-declaring block is even worth it (skipping them entirely whenever
-// any of these flags is set, the common case at -1/-2/-3), while the full
-// runtime gate, vm->heap_reclaim_enabled (computed once in vm.c right
-// after the dynobjsz scan, folding in dynobjsz_present and reread at every
-// ENT3/LEV3/HMRK/HREL/CALLT/LONGJMP site in src/ops.c), is the actual
-// authority on whether a rewind happens. A block whose HMRK/HREL were
-// pruned here purely on flags can never wrongly skip a reclaim it should
-// have done -- it only ever forfeits one it was allowed to do, same as
-// any other missed-HREL case (see HREL's own comment above).
-static inline bool cc_heap_reclaim_flags_ok(uint32_t flags) {
-    return !(flags &
-             (CCCC_POINTER_CHECKS | CCCC_TYPE_CHECKS | CCCC_UNINIT_DETECTION |
-              CCCC_MEMORY_LEAK_DETECT | CCCC_HEAP_CANARIES));
-}
 
 /*!
  @brief Bitwise flags for compiler warning categories.
@@ -1866,13 +1625,6 @@ typedef struct NodeCtl {
     int          init_start_index; // positional field/element index
 } NodeCtl;
 
-// On the synthesized `*tmp` derefs of to_assign()'s RMW desugar: the original
-// lvalue, so addr_is_local_frame() classifies by what the user wrote rather
-// than by the opaque temp.
-typedef struct NodeChk {
-    struct Node *rmw_lvalue;
-} NodeChk;
-
 // Atomic compare-and-swap and `op=` operators.
 typedef struct NodeAtom {
     struct Node *cas_addr;
@@ -1991,10 +1743,6 @@ struct Node {
     bool dbg_frame_local     : 1; // ND_DEREF the debugger builds for a
                                   // paused-frame local: skips the dangling
                                   // check a stale tag would trip
-    // Static array bounds check: an ND_DEREF under `&` only forms an address
-    // (no_deref_access); otherwise its pointer-add records the bytes accessed
-    // (deref_bytes) so the check rejects the one-past-the-end element.
-    bool no_deref_access : 1;
     // Serializer-only annotations on desugared nodes
     bool is_inc_dec_result : 1; // outer ND_CAST of a postfix `A++`/`A--`: a
                                 // discard context peels it
@@ -2008,7 +1756,6 @@ struct Node {
     // the op (0 = not one). The VM runs the CAS loop; the serializer emits the
     // host builtin instead when it accepts the operand.
     NodeKind     atomic_fetch_op;
-    int          deref_bytes;
 
     struct Node *next; // Next node
     Type  *ty;  /**< Resolved type of this node (after semantic analysis). */
@@ -2034,7 +1781,6 @@ struct Node {
     Type     *enum_source_ty;
 
     NodeCtl  *ctl;
-    NodeChk  *chk;
     NodeAtom *atom;
     NodeAsm  *asmx;
     NodeLit  *lit;
@@ -2042,11 +1788,10 @@ struct Node {
 };
 
 _Static_assert(sizeof(Node) <= 168,
-               "Node grew: put cold fields in a NodeCtl/NodeChk/NodeAtom/"
+               "Node grew: put cold fields in a NodeCtl/NodeAtom/"
                "NodeAsm/NodeLit/NodeMisc group");
 
 static const NodeCtl  node_ctl_none  = {0};
-static const NodeChk  node_chk_none  = {0};
 static const NodeAtom node_atom_none = {0};
 static const NodeAsm  node_asm_none  = {0};
 static const NodeLit  node_lit_none  = {0};
@@ -2057,14 +1802,12 @@ static const NodeMisc node_misc_none = {0};
         return n->field ? n->field : &fn##_none;                               \
     }
 NODE_GROUP_READER(node_ctl, ctl, NodeCtl)
-NODE_GROUP_READER(node_chk, chk, NodeChk)
 NODE_GROUP_READER(node_atom, atom, NodeAtom)
 NODE_GROUP_READER(node_asm, asmx, NodeAsm)
 NODE_GROUP_READER(node_lit, lit, NodeLit)
 NODE_GROUP_READER(node_misc, misc, NodeMisc)
 #undef NODE_GROUP_READER
 NodeCtl *node_ctl_mut(VirtualMachine *vm, Node *n);
-NodeChk *node_chk_mut(VirtualMachine *vm, Node *n);
 NodeAtom *node_atom_mut(VirtualMachine *vm, Node *n);
 NodeAsm *node_asm_mut(VirtualMachine *vm, Node *n);
 NodeLit *node_lit_mut(VirtualMachine *vm, Node *n);
@@ -2957,30 +2700,19 @@ typedef enum {
 typedef struct AllocHeader {
     size_t size; /**< Size of allocation (excluding header), rounded up for
                     alignment */
-    size_t requested_size; /**< Original requested size (for bounds checking) */
+    size_t   requested_size; /**< Original requested size (DYNOBJSZ bound) */
     int    magic;   /**< Magic number (0xDEADBEEF) for detecting corruption. */
     unsigned owner; /**< Heap owner id of the allocating thread
                        (vm->heap_owner); a reclamation rewind never sweeps
                        another thread's storage. */
-    long long canary; /**< Front canary value for heap overflow detection (when
-                         enabled) */
-    int freed;        /**< Flag indicating if this block has been freed (for UAF
-                         detection) */
-    int generation;   /**< Generation counter incremented on each free (for UAF
-                         detection) */
-    AllocKind kind;   /**< What kind of storage this is -- see AllocKind.
-                            Still tracked by sorted_allocs/CHKB/CHKBN/CHKP3/
-                            DYNOBJSZ like any other allocation regardless of
-                            kind; only leak detection and #981's
-                            reclamation distinguish them. The 4 bytes after
-                            it are padding, free for the next field without
-                            growing sizeof(AllocHeader). */
+    int      freed; /**< Flag indicating if this block has been freed (double
+                       free detection) */
+    AllocKind kind; /**< What kind of storage this is -- see AllocKind.
+                          Still tracked by sorted_allocs/DYNOBJSZ like any
+                          other allocation regardless of kind; only #981's
+                          reclamation distinguishes them. */
     long long
         alloc_pc;     /**< Program counter at allocation site (for debugging) */
-    // Per-allocation type_kind was removed (#653): type tracking now lives
-    // in a byte-granular shadow (vm->type_shadow_pages) so member/interior
-    // accesses can be checked too, not just the base pointer. See CHKT3
-    // in ops.c.
 } AllocHeader;
 
 // The default (malloc) allocation path assumes 8-byte alignment introduces
@@ -2989,68 +2721,6 @@ typedef struct AllocHeader {
 _Static_assert(sizeof(AllocHeader) % 8 == 0,
                "AllocHeader size must be a multiple of 8 for the default "
                "malloc alignment path to introduce zero padding");
-
-/*!
- @brief Free list node for tracking freed memory blocks.
-*/
-typedef struct FreeBlock {
-    struct FreeBlock *next; /**< Pointer to next free block in the list. */
-    size_t            size; /**< Size of this free block (excluding header). */
-} FreeBlock;
-
-/*!
- @brief Tracks an active heap allocation for leak detection.
-*/
-typedef struct AllocRecord {
-    struct AllocRecord *next; /**< Pointer to next record in the list. */
-    void     *address;  /**< Address of the allocated memory (user pointer). */
-    size_t    size;     /**< Size of the allocation in bytes. */
-    long long alloc_pc; /**< Program counter at allocation site. */
-} AllocRecord;
-
-/*!
- @brief Unified metadata for stack variable instrumentation.
-*/
-typedef struct StackVarMeta {
-    char     *name;   /**< Variable name (for debugging/reporting). */
-    long long bp;     /**< Base pointer value when variable is active. */
-    long long offset; /**< Offset from BP (negative for locals, positive for
-                         params). */
-    Type *ty;         /**< Type information for the variable. */
-    int   scope_id;   /**< Unique identifier for the scope where variable was
-                         declared. */
-    int is_alive;     /**< 1 if variable is in scope, 0 if out of scope. */
-    int initialized;  /**< 1 if variable has been initialized, 0 if
-                         uninitialized. */
-    long long read_count;  /**< Number of read accesses to this variable. */
-    long long write_count; /**< Number of write accesses to this variable. */
-} StackVarMeta;
-
-/*!
- @brief Linked list node for tracking variables within a scope.
-*/
-typedef struct ScopeVarNode {
-    StackVarMeta *meta; /**< Pointer to the variable's metadata. */
-    struct ScopeVarNode
-        *next;          /**< Pointer to the next variable in the scope. */
-} ScopeVarNode;
-
-/*!
- @brief Linked list of variables belonging to a specific scope.
-*/
-typedef struct ScopeVarList {
-    ScopeVarNode *head; /**< Head of the linked list. */
-    ScopeVarNode *tail; /**< Tail for efficient O(1) append operations. */
-} ScopeVarList;
-
-/*!
- @brief Tracks pointer provenance (origin) for validation.
-*/
-typedef struct ProvenanceInfo {
-    int       origin_type; /**< Type of origin: 0=HEAP, 1=STACK, 2=GLOBAL. */
-    long long base;        /**< Base address of the original object. */
-    size_t    size;        /**< Size of the original object. */
-} ProvenanceInfo;
 
 /*!
  @brief Maps bytecode offsets to source file locations for debugger support.
@@ -3307,8 +2977,6 @@ typedef struct FrameRecord {
     long long *bp;        /**< The frame's bp (its saved-bp slot). */
     long long  regs[8];   /**< REG_A0..A7 on entry. */
     FReg       fregs[8];  /**< FREG_A0..A7 on entry. */
-    long long *shadow_sp; /**< CFI shadow stack top on entry (own return
-                               address already pushed). */
 } FrameRecord;
 
 /*! Frame operation scheduled by the debugger, applied at the next dispatch
@@ -3335,7 +3003,6 @@ typedef struct DebuggerState {
     FrameOp      pending_op;
     long long   *pending_bp;       // Target frame; NULL = paused at its entry
     Pc           pending_entry;    // restart: canonical entry to re-enter
-    int          pending_shadow_pops; // return: CFI entries to drop
     bool         pending_has_value;
     long long    pending_a0;
     double       pending_fa0;
@@ -4119,13 +3786,7 @@ typedef struct Compiler {
     int macro_gensym_counter; // Counter for __cccc_gensym()
     int counter_macro_value;  // __COUNTER__ macro value
 
-    // #pragma cccc config(...) support
-    uint32_t cli_flags_mask; // CCCCFlags bits explicitly set on the CLI; these
-                             // win over `#pragma cccc config(...)` (#357)
-    bool     native_mode;    // True when compile_format == COMPILE_NATIVE
-    const char *vm_flags_ignored_in; // "-c=native", "-m" or "-c=generated":
-                                     // the mode that drops VM-only flags, so
-                                     // config()'s flag effects are skipped
+    bool        native_mode;       // True when compile_format == COMPILE_NATIVE
     bool        serializes_output; // -c=native, -m or -c=generated: the AST is
                                    // emitted as C, not run by the VM
     int   unevaluated;    // inside sizeof/_Alignof/typeof operand
@@ -4144,17 +3805,6 @@ typedef struct Compiler {
     int ent3_base_stack;  // Original stack_size before inlining additions
     int ent3_extra_stack; // Additional scratch stack slots
 
-    // ENT3 masks patching for lazy frame-epoch activation (#703). Tracked
-    // while generating one function's body: set by emit_lea3_var whenever it
-    // emits a recorded LEA3/STKTAG for an escaping local or param of that
-    // function, then OR'd into the ENT3 masks word (bits 31 of each half,
-    // beyond the param-count-capped float/f32 masks) once the body is done.
-    // See ENT3_PUSH_EPOCH_AGG/SCALAR in internal.h and op_ENT3_fn.
-    Pc   ent3_masks_loc;       // PC of ENT3 masks word (for patching)
-    bool frame_has_esc_agg;    // body emits STKTAG for an escaping aggregate
-    bool frame_has_esc_scalar; // body emits a recorded LEA3 for an escaping
-                               // scalar
-
     // Scalar local promotion: the hottest loop locals of the function being
     // generated live in callee-saved S0-S3 / FS0-FS3 instead of their frame
     // slot. The prologue saves the registers, the epilogue restores them.
@@ -4168,16 +3818,6 @@ typedef struct Compiler {
     int  fp_promoted_regs[PROMOTE_MAX_FP];
     int  fp_promoted_save_offsets[PROMOTE_MAX_FP];
     int  fp_promoted_count;
-
-    // True while gen_expr/gen_addr are emitting a load or store through a
-    // union member access (#653). Threaded as compiler-scoped state rather
-    // than a parameter on emit_load_ex/emit_store_ex (mirroring
-    // in_const_gvar_init's parser-side pattern, #720) since only a handful
-    // of the ~16 call sites need it. Consumed by emit_load_ex/emit_store_ex
-    // to keep CHKT3 from false-positiving on legal union member punning:
-    // a union load skips the type check entirely, a union store clears the
-    // accessed range's effective-type shadow instead of stamping it.
-    bool in_union_member_access;
 
     // C language standard selection
     CStdVersion    c_std; // Selected standard version (default: CCCC_STD_C23)
@@ -4220,37 +3860,15 @@ typedef struct Compiler {
                                 // definition reloads the first
 } Compiler;
 
-// Named (rather than anonymous) so ExecState (internal.h) can hold its own
-// per-thread copy of the same shape -- see the frame_epochs/stack_intervals
-// fields below and #866 (this dangling-detector bookkeeping used to be
-// VM-wide only, desyncing across a worker-thread's separate stack).
-typedef struct {
-    long long         **bps;    // parallel array: bp at push time
-    unsigned long long *epochs; // parallel array: epoch assigned
-    int                 count;
-    int                 capacity;
-} FrameEpochs;
-
-typedef struct {
-    struct {
-        long long          lo, hi; // [lo, hi) byte range, raw host addrs
-        unsigned long long epoch;  // creating frame's epoch
-    }  *iv;
-    int count;
-    int capacity;
-} StackIntervals;
-
 // Heap-reclamation mark stack (#981): one entry per HMRK (block-scoped VLA
 // storage) or ENT3 (frame-scoped, depth == -1), truncated/rewound by HREL,
-// LEV3, and LONGJMP. Per-thread like FrameEpochs/StackIntervals above
-// (ExecState carries each thread's copy), while the heap it guards
-// (vm->heap_ptr) is one VM-wide arena: threads' allocations interleave in
-// it, so heap_rewind_to only sweeps storage tagged with the rewinding
-// thread's AllocHeader.owner. Indexed by (bp, depth) rather than a plain
-// parallel-to-FrameEpochs stack because a block's mark must survive
-// sibling blocks at the same depth within one frame (loop iterations,
-// re-entry via a backward goto) without being confused for each other --
-// see heap_marks_push's truncate-then-push behavior in src/ops.c.
+// LEV3, and LONGJMP. Per-thread (ExecState carries each thread's copy), while
+// the heap it guards (vm->heap_ptr) is one VM-wide arena: threads' allocations
+// interleave in it, so heap_rewind_to only sweeps storage tagged with the
+// rewinding thread's AllocHeader.owner. Indexed by (bp, depth) because a
+// block's mark must survive sibling blocks at the same depth within one frame
+// (loop iterations, re-entry via a backward goto) without being confused for
+// each other -- see heap_marks_push's truncate-then-push behavior in src/ops.c.
 typedef struct {
     long long **bps;    // parallel array: bp identifying the owning frame
     int        *depths; // parallel array: -1 == the frame's own ENT3 entry;
@@ -4320,71 +3938,7 @@ struct VirtualMachine {
     char  *heap_seg;          // Heap segment (for VM malloc/free)
     char  *heap_ptr;          // Current allocation pointer (bump allocator)
     char  *heap_end;          // End of heap segment
-    FreeBlock *free_list;     // Head of free blocks list (for memory reuse)
 
-    // Byte-granular subobject type shadow for CHKT3 (#653), one instance
-    // per tracked segment: heap_shadow covers [heap_seg, heap_seg +
-    // heap_committed) (the original #653 scope), data_shadow covers
-    // [data_seg, data_seg + data_committed) -- globals (#752). Logically
-    // one TypeKind byte per segment byte (TY_VOID == 0 means "no effective
-    // type established"), physically a sparse page table (#753): see
-    // TypeShadowSeg's doc comment above. Both are lazily grown/populated
-    // by type_shadow_ensure/type_shadow_for in ops.c, so they stay in sync
-    // even if CCCC_TYPE_CHECKS is toggled on mid-run by
-    // #pragma cccc config(safety=N). Replaces the old single
-    // AllocHeader.type_kind-per-allocation model, which only supported
-    // checking at a heap allocation's offset 0 and didn't cover globals at
-    // all. Stack subobjects remain untracked (deferred: stack-slot reuse
-    // across frames needs its own liveness bookkeeping, mirroring the
-    // false-positive history behind frame_epochs/stack_intervals).
-    TypeShadowSeg heap_shadow;
-    TypeShadowSeg data_shadow;
-    // #767: sweep stats, incremented only inside type_shadow_sweep (ops.c)
-    // -- cold path, zero cost while --type-checks traffic never partially
-    // clears a page. Surfaced via --vm-profile (cc_vm_profile_print/
-    // cc_vm_profile_write_json, vm.c) as shadow_sweeps/shadow_pages_swept;
-    // shadow_pages_live is derived at print time, not tracked here.
-    uint64_t type_shadow_sweeps;
-    uint64_t type_shadow_pages_swept;
-
-    // Segregated free lists for optimized allocation
-    // Size classes: 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, LARGE
-    // (>8192)
-    FreeBlock *
-        size_class_lists[12]; // One free list per size class (NUM_SIZE_CLASSES)
-    FreeBlock *large_list;    // For allocations > MAX_SMALL_ALLOC (8192)
-
-    // Memory safety tracking
-    AllocRecord *alloc_list; // List of active allocations (for leak detection)
-    HashMap init_state; // Track initialization state of stack variables (for
-                        // uninitialized detection)
-    HashMap provenance; // Track pointer provenance for stack/global (ptr ->
-                        // {origin_type, base, size})
-    HashMap stack_var_meta; // Declaration-level stack variable metadata,
-                            // one persistent entry per (scope_id, offset) --
-                            // see stack_var_meta_key(). Read/write counts and
-                            // name/type info live here, aggregated across all
-                            // activations of a variable (including recursion).
-    HashMap stack_var_active; // Runtime liveness set: currently-live stack
-                              // slots, keyed by actual address (bp+offset) ->
-                              // StackVarMeta*. One entry per activation, so
-                              // recursive calls of the same function don't
-                              // collide the way a single scope_id-keyed bp
-                              // field would (#671).
-    HashMap ptr_tags; // ptr address → tag generation (CCCC_MEMORY_TAGGING)
-
-    // Per-frame liveness epochs for dangling-stack-pointer detection through
-    // a deeper call (#673). Mirrors the heap temporal-safety scheme (ptr_tags
-    // vs AllocHeader.generation) but for stack frames: each activation gets a
-    // monotonic epoch at ENT3; every `&local` (LEA3) records the creating
-    // frame's epoch; CHKP3 flags a deref iff that epoch is no longer live.
-    //
-    // Population (ENT3/LEV3 push/pop, STKTAG recording, longjmp truncate) is
-    // gated on stack_extents_enabled() below: either CCCC_DANGLING_DETECT, or
-    // the program contains a DYNOBJSZ opcode (#648), which also consults
-    // stack_intervals/live_epochs to size escaping fixed-size stack buffers.
-    // Consumption sites specific to dangling detection (stack_ptr_epochs
-    // exact-address recording, CHKP3) stay gated on CCCC_DANGLING_DETECT only.
     bool dynobjsz_present; // set by an incremental text-segment scan (#648)
                            // iff any DYNOBJSZ opcode appears; survives .c4
                            // round-trip because it's derived from the
@@ -4394,37 +3948,6 @@ struct VirtualMachine {
                                 // (comptime macros, --build factories), so
                                 // each call scans only the newly-appended
                                 // words rather than a fixed one-shot prefix.
-    // frame_epoch_counter/frame_epochs/live_epochs/stack_ptr_epochs/
-    // stack_intervals (below) are the CURRENTLY ACTIVE thread's dangling-
-    // detector state -- ExecState (internal.h) holds each thread's own copy,
-    // swapped in/out by cccc_exec_state_save/restore at every thread switch
-    // (full thread start/exit via vm_thread_start, and the save/release-GIL/
-    // reacquire/restore dance around any blocking pthread call), exactly
-    // like regs/pc/sp/bp already are (#866 -- this used to be genuinely
-    // VM-wide, comparing one thread's bp against another's stale entries
-    // since each thread's stack lives at a disjoint address range).
-    unsigned long long frame_epoch_counter; // monotonic, bumped per ENT3
-    FrameEpochs
-        frame_epochs;    // mirrors the saved-bp chain, for ordered pop/truncate
-    HashMap live_epochs; // epoch -> present; O(1) liveness membership
-    HashMap stack_ptr_epochs; // &local address -> creating frame's epoch
-
-    // Retained address intervals for interior stack-pointer resolution
-    // (#675), the stack analogue of sorted_allocs below. STKTAG, emitted
-    // immediately after the LEA3 base of an escaping array/struct local,
-    // records [bp+offset, bp+offset+size) tagged with the creating frame's
-    // epoch. Unlike sorted_allocs (a bump allocator, so bases are globally
-    // ordered and never reused), stack addresses ARE reused across frames,
-    // so intervals from dead frames are retained rather than pruned: a dead
-    // frame's extent and a later live frame's extent can overlap at the
-    // same addresses. Recency is resolved by epoch order (strictly
-    // increasing per activation), so "the interval that currently owns this
-    // address" is simply the max-epoch interval containing it -- see
-    // stack_interval_stab in ops.c. Exact-address hits are already covered
-    // by stack_ptr_epochs above; this table is consulted by CHKP3 only when
-    // that lookup misses (i.e. only for interior addresses).
-    StackIntervals stack_intervals;
-
     // Sorted allocation array for O(log n) base-address range queries.
     // Populated by MALC (CALC/REALC delegate to MALC) as a simple append —
     // the VM heap is a bump allocator so heap_ptr only grows *between
@@ -4481,20 +4004,10 @@ struct VirtualMachine {
 
     // Runtime flags (bitwise combination of CCCCFlags)
     uint32_t  flags; // CCCCFlags bitfield for all safety and runtime features
-    long long stack_canary; // Stack canary value (random if
-                            // CCCC_RANDOM_CANARIES set, else fixed)
     int in_vm_alloc; // Reentrancy guard: prevents HashMap from triggering VM
                      // heap recursion
 
-    // Control Flow Integrity (shadow stack)
-    long long *shadow_stack; // Shadow stack for return addresses (CFI)
-    long long *shadow_sp;    // Shadow stack pointer
-
-    // Stack instrumentation state
-    int       current_scope_id;          // Incremented for each scope entry
-    int       current_function_scope_id; // Scope ID of current function being
-                                         // generated
-    long long stack_high_water;          // Maximum stack usage tracking
+    long long stack_high_water; // Maximum stack usage tracking
 
     // #981: codegen-time nesting counter for HMRK/HREL depth immediates.
     // Incremented immediately before recursing into a VLA-declaring
@@ -4514,8 +4027,6 @@ struct VirtualMachine {
     // only increments under that flag, whereas HMRK/HREL need to work at
     // -0, where CCCC_STACK_INSTR is typically off.
     int           heap_mark_nest_depth;
-    ScopeVarList *scope_vars;          // Array of per-scope variable lists
-    int           scope_vars_capacity; // Capacity of scope_vars array
 
     // Struct return buffer runtime state (runtime rotation for clean chained
     // calls)
@@ -4757,7 +4268,6 @@ void cc_print_all_errors(VirtualMachine *vm);
              when stack instrumentation is enabled.
  @param vm The CCCC instance.
 */
-void cc_print_stack_report(VirtualMachine *vm);
 
 /*!
  @brief Add a directory to the compiler's header search paths.
@@ -5871,7 +5381,6 @@ void init_mode_macros(VirtualMachine *vm);
 void cc_vm_profile_print(VirtualMachine *vm, FILE *f, bool include_run);
 int cc_vm_profile_write_json(VirtualMachine *vm, FILE *f, const char *mode,
                              const char *input_name, bool include_run);
-long long generate_random_canary(void);
 
 // host_backtrace.c
 /*!

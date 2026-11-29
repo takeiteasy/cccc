@@ -17,8 +17,7 @@
  * [0] - saved pc (program counter)
  * [1] - saved sp (stack pointer)
  * [2] - saved bp (base pointer)
- * [3] - CFI shadow-stack offset: (char*)shadow_sp - (char*)shadow_stack, or -1
- * if CFI disabled
+ * [3] - reserved
  * [4..11] - callee-saved registers S0-S7 (a promoted local may live in one)
  * [12..15] - callee-saved float registers FS0-FS3
  * [16..] - reserved for future use / native-backend headroom (see below)

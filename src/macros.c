@@ -1631,14 +1631,12 @@ static Obj *make_comptime_shadow_obj(VirtualMachine *vm, Obj *src) {
 // of them with the debugger left out of it.
 typedef struct {
     FReg       fregs[NUM_REGS];
-    long long *shadow_sp;
     uint32_t   flags;
     int        single_step, step_over, step_out, attached;
 } LiveStackSave;
 
 static void live_stack_enter(VirtualMachine *vm, LiveStackSave *s) {
     memcpy(s->fregs, vm->fregs, sizeof(s->fregs));
-    s->shadow_sp               = vm->shadow_sp;
     s->flags                   = vm->flags;
     s->single_step             = vm->dbg.single_step;
     s->step_over               = vm->dbg.step_over;
@@ -1649,14 +1647,11 @@ static void live_stack_enter(VirtualMachine *vm, LiveStackSave *s) {
     vm->dbg.step_over          = 0;
     vm->dbg.step_out           = 0;
     vm->dbg.debugger_attached  = 0;
-    if (vm->flags & CCCC_CFI)
-        *--vm->shadow_sp = 0;
     vm->dbg.cond_depth++;
 }
 
 static void live_stack_leave(VirtualMachine *vm, const LiveStackSave *s) {
     memcpy(vm->fregs, s->fregs, sizeof(s->fregs));
-    vm->shadow_sp             = s->shadow_sp;
     vm->flags                 = s->flags;
     vm->dbg.single_step       = s->single_step;
     vm->dbg.step_over         = s->step_over;
@@ -1969,11 +1964,11 @@ static int rebuild_macro_globals(VirtualMachine *vm, Obj *new_prog,
     return n_kept;
 }
 
-// Defined in src/codegen_regalloc.c (declared in codegen_internal.h for the
-// codegen TU group, which this file is not part of). Used below to bind an
+// Defined in src/core/codegen_regalloc.c (declared in codegen_internal.h for
+// the codegen TU group, which this file is not part of). Used below to bind an
 // unresolved comptime CALL / function-address / relocation to an FFI-
 // registered host symbol, exactly as the runtime patcher does
-// (src/codegen_func.c, src/codegen_regalloc.c). Not taken from internal.h
+// (src/codegen_func.c, src/core/codegen_regalloc.c). Not taken from internal.h
 // because main.c has its own file-static obj_external_name.
 int find_ffi_function(VirtualMachine *vm, const char *name);
 int ffi_index_for_obj(VirtualMachine *vm, Obj *obj);
@@ -2014,7 +2009,7 @@ static void apply_macro_global_relocations(VirtualMachine *vm,
                     // (CCCC_FFI_TOKEN_BASE - idx) so a call through the
                     // pointer resolves via CALLN, mirroring the runtime
                     // static-initializer path (apply_global_relocations,
-                    // src/codegen_regalloc.c). The token is segment-
+                    // src/core/codegen_regalloc.c). The token is segment-
                     // independent, so no data reloc is recorded.
                     int ffi_idx = ffi_index_for_obj(vm, target);
                     if (ffi_idx < 0)

@@ -1175,9 +1175,8 @@ static void objsize_poison_scan(Node *node) {
 // LEA3 actually materializes, and mark it addr_taken (always) and
 // addr_escapes (only when `escaping` is true). Interior-aware: &arr[i] and
 // &s.field descend through the runtime-offset / member chain to arr / s,
-// the variable whose *base* LEA3 is what op_LEA3_fn actually tags in
-// stack_ptr_epochs (see #675's interior resolution, which depends on that
-// base still being recorded whenever it escapes). Purely additive: if the
+// the variable whose *base* LEA3 the resulting address is built from.
+// Purely additive: if the
 // chain bottoms out in something other than a plain local var (e.g. a
 // global, or an address computed off an unrelated pointer parameter),
 // there's no Obj to mark here and we simply do nothing -- safe, since no
@@ -1286,15 +1285,11 @@ static void find_and_mark_escaping_addr(Node *n) {
 
 // #676: post-parse pass marking which locals' addresses provably escape
 // their creating frame (call argument, return operand, or stored into a
-// pointer/aggregate lvalue), so op_LEA3_fn (#673) can skip recording
-// vm->stack_ptr_epochs entries for addresses that never leave their own
-// frame -- the overwhelming majority of `&local` sites in ordinary code
-// (loop counters, in-place accumulators). Mirrors objsize_poison_scan's
-// structure: iterate the statement-chain via `next`, recurse into every
-// expression-tree field. Default (addr_escapes left false, from Obj's
-// zero-init) is "record" -- this pass only ever adds escaping marks, never
-// removes the safe default, so a pattern this scan doesn't recognize is
-// merely a missed pruning opportunity, not a #673 regression.
+// pointer/aggregate lvalue), so CALLT and -Wnonnull can tell which `&local`
+// sites stay in their own frame. Mirrors objsize_poison_scan's structure:
+// iterate the statement-chain via `next`, recurse into every expression-tree
+// field. Default (addr_escapes left false, from Obj's zero-init) is "does not
+// escape" only after this pass has run, and it only ever adds escaping marks.
 static bool var_in_fn_locals(Obj *fn, Obj *var);
 extern bool param_slot_holds_pointer(Type *ty); // codegen_emit.c
 
@@ -1764,21 +1759,11 @@ static NNState *nn_env_slot(NNEnv *env, Obj *v) {
     return NULL;
 }
 
-// Peels casts and a `(tmp = E, tmp)` comma down to `E`.
+// Peels casts down to the underlying expression.
 static Node *nn_strip_cast(Node *node) {
-    for (;;) {
-        if (node && node->kind == ND_CAST) {
-            node = node->lhs;
-        } else if (node && node->kind == ND_COMMA && node->lhs &&
-                   node->lhs->kind == ND_ASSIGN && node->lhs->lhs &&
-                   node->lhs->lhs->kind == ND_VAR && node->rhs &&
-                   node->rhs->kind == ND_VAR &&
-                   node->lhs->lhs->var == node->rhs->var) {
-            node = node->lhs->rhs;
-        } else {
-            return node;
-        }
-    }
+    while (node && node->kind == ND_CAST)
+        node = node->lhs;
+    return node;
 }
 
 static NNState nn_state_of_expr(VirtualMachine *vm, NNEnv *env, Node *node) {

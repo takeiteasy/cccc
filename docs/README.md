@@ -30,13 +30,14 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [repl.md](repl.md) | The interactive read-eval-print loop |
 | [debugger.md](debugger.md) | *hub* — the source-level debugger, crash handling, the source-map API |
 
-**Runtime safety**
+**Runtime**
 
 | Guide | Covers |
 |---|---|
-| [safety.md](safety.md) | *hub* — safety levels `-0`…`-3` and the individual detectors |
+| [vm-heap.md](vm-heap.md) | The VM heap, `alloca`/VLA reclamation, `-V` |
+| [ffi.md](ffi.md) | `--ffi-allow`, `--ffi-deny`, `--disable-ffi`, FFI error handling |
 | [warnings.md](warnings.md) | `-W` categories, `-Werror`, pragma suppression |
-| [threading.md](threading.md) | Threads, the global lock, `<pthread.h>`, `<threads.h>`, atomics |
+| [threading.md](threading.md) | Threads, the global lock, `--thread-safety`, `<pthread.h>`, `<threads.h>`, atomics |
 
 **Native output and headers**
 
@@ -74,5 +75,4 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [vm.md](vm.md) | *hub* — VM architecture, encoding, execution model, opcode reference |
 | [comptime-builtins.md](comptime-builtins.md) | Declaring and registering comptime builtins |
 | [macros-impl.md](macros-impl.md) | Comptime visibility and forwarding rules |
-| [safety-impl.md](safety-impl.md) | Dangling-pointer, type-shadow and bounds-check internals |
 | [native-impl.md](native-impl.md) | Replayed includes, host-owned layouts, shared runtimes |

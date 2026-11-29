@@ -82,12 +82,12 @@ int main(void) {
 | **URL includes** | `#include <https://...>` and `#embed <https://...>`, opt-in ([headers-native.md](docs/headers-native.md)) |
 | **JSON reflection** | `--ffi-decls` dumps declarations for FFI wrapper generators |
 
-### Safety
+### Runtime
 
 | Feature | Details |
 |---|---|
-| **Safety levels** | `-0` to `-3`, from zero overhead to maximum checking ([safety.md](docs/safety.md)) |
-| **Detectors** | Use-after-free, overflows, dangling pointers, uninitialized reads, integer overflow, CFI ([safety-memory.md](docs/safety-memory.md), [safety-pointers.md](docs/safety-pointers.md)) |
+| **VM heap** | `malloc`/`free` on a VM-managed heap with double-free detection and `alloca`/VLA reclamation ([vm-heap.md](docs/vm-heap.md)) |
+| **Thread checks** | Double-lock, lock-order, data-race and mixed atomic access diagnostics with `--thread-safety` ([threading.md](docs/threading.md#race-and-deadlock-checks)) |
 | **Sandboxing** | `--sandbox` and comptime policy for untrusted code ([security.md](docs/security.md), [comptime-policy.md](docs/comptime-policy.md)) |
 
 ### Output
@@ -140,16 +140,6 @@ All four work on the same file: tests, build recipes and `main()` live side by s
 
 A function marked `@comptime` is ordinary C that runs *while compiling*. Call sites can be rewritten, and whole declarations generated. See [macros.md](docs/macros.md).
 
-### Safety checks
-
-Runtime checks are on a scale from `-0` (none) to `-3` (maximum):
-
-```sh
-./cccc -2 file.c       # use-after-free, overflows, uninitialized reads, ...
-```
-
-See [safety.md](docs/safety.md).
-
 ### Next
 
 | To... | Read |
@@ -195,13 +185,14 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [repl.md](docs/repl.md) | The interactive read-eval-print loop |
 | [debugger.md](docs/debugger.md) | *hub* — the source-level debugger, crash handling, the source-map API |
 
-**Runtime safety**
+**Runtime**
 
 | Guide | Covers |
 |---|---|
-| [safety.md](docs/safety.md) | *hub* — safety levels `-0`…`-3` and the individual detectors |
+| [vm-heap.md](docs/vm-heap.md) | The VM heap, `alloca`/VLA reclamation, `-V` |
+| [ffi.md](docs/ffi.md) | `--ffi-allow`, `--ffi-deny`, `--disable-ffi`, FFI error handling |
 | [warnings.md](docs/warnings.md) | `-W` categories, `-Werror`, pragma suppression |
-| [threading.md](docs/threading.md) | Threads, the global lock, `<pthread.h>`, `<threads.h>`, atomics |
+| [threading.md](docs/threading.md) | Threads, the global lock, `--thread-safety`, `<pthread.h>`, `<threads.h>`, atomics |
 
 **Native output and headers**
 
@@ -239,7 +230,6 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [vm.md](docs/vm.md) | *hub* — VM architecture, encoding, execution model, opcode reference |
 | [comptime-builtins.md](docs/comptime-builtins.md) | Declaring and registering comptime builtins |
 | [macros-impl.md](docs/macros-impl.md) | Comptime visibility and forwarding rules |
-| [safety-impl.md](docs/safety-impl.md) | Dangling-pointer, type-shadow and bounds-check internals |
 | [native-impl.md](docs/native-impl.md) | Replayed includes, host-owned layouts, shared runtimes |
 
 ## Usage
@@ -314,13 +304,6 @@ Options:
 	                         to PATH, for a build system to track header deps.
 	   --run                 Run main() in the VM (the default); after --testing or
 	                         --build, runs only if they succeed.
-	   --test-run[=LEVEL]    Run the program under the VM (safety=max by default; LEVEL
-	                         accepts none/basic/standard/max or 0/1/2/3, same as --safety=)
-	                         before compiling. Refuses to compile (nonzero exit, no
-	                         artifact written) if the run crashes, hits a VM-detected
-	                         safety violation, or hangs; the exit code itself is not
-	                         checked. Implies -c=native when no -c is given; an
-	                         explicit -c=FMT still picks the format
 	-o/--out <file>          Output file. For -c=native, defaults to ./a.out if omitted.
 	                         For -c=generated, defaults to ./a.gen.c if omitted.
 	-d/--disassemble         Disassemble compiled bytecode to stdout
@@ -397,42 +380,10 @@ Warning Options:
 	-w/--Werror         Treat enabled warnings as errors
 	-Werror=<name>      Treat one warning category as an error
 	-Wno-error=<name>   Do not promote one warning category
-
-Safety Levels (preset flag combinations):
-	-0/--safety=none     No safety checks (VM heap stays on by default; add -V to also use the host allocator)
-	-1/--safety=basic    Essential low-overhead checks (~5-10% overhead)
-	-2/--safety=standard Comprehensive development safety (~20-40% overhead)
-	-3/--safety=max      All safety features for deep debugging (~60-100%+ overhead)
-
-Memory Safety Options (can be combined with safety levels):
-	-B/--bounds-checks           Runtime array bounds checking
-	   --uaf-detection           Use-after-free detection
-	   --control-flow-integrity  Control-flow integrity (indirect call validation)
-	   --type-checks             Runtime type checking on pointer dereferences
-	   --uninitialized-detection Uninitialized variable detection
-	   --overflow-checks         Detect signed integer overflow
-	   --stack-canaries          Stack overflow protection
-	   --heap-canaries           Heap overflow protection
-	-M/--memory-leak-detection   Track allocations and report leaks at exit
-	   --stack-instrumentation   Track stack variable lifetimes and accesses
-	   --stack-errors            Enable runtime errors for stack instrumentation
-	-P/--pointer-sanitizer       Enable all pointer checks (bounds, UAF, type)
-	   --dangling-pointers       Detect use of stack pointers after function return
-	   --alignment-checks        Validate pointer alignment for type
-	   --provenance-tracking     Track pointer origin and validate operations
-	   --invalid-arithmetic      Detect pointer arithmetic outside object bounds
-	   --format-string-checks    Validate format strings in printf-family functions
-	   --random-canaries         Use random stack canaries (prevents predictable bypass)
-	   --memory-poisoning        Poison allocated/freed memory (0xCD/0xDD patterns)
-	   --memory-tagging          Temporal memory tagging (track pointer generation tags)
 	-T/--thread-safety           Threading safety diagnostics: race detection, lock-order
 	                             inversion, double-lock, and atomic cast warnings
 	-V/--no-vm-heap             VM heap is on by default; pass -V to route malloc/free
-	                             through the host allocator instead. Not compatible with
-	                             -1/-2/-3 (or --safety=basic/standard/max), or with
-	                             --bounds-checks/--uaf-detection/--type-checks/
-	                             --heap-canaries/--memory-leak-detection/--memory-tagging,
-	                             which require it
+	                             through the host allocator instead
 
 FFI Safety Options:
 	   --ffi-allow=list       Allow only comma-separated native function names

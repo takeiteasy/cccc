@@ -1,5 +1,5 @@
 // CCCC_FLAGS: --testing
-// Suite: per-test warning and safety flags (#612), plus parse-and-ignore
+// Suite: per-test warning and VM flags, plus parse-and-ignore
 // coverage for the per-function optimize attribute (the VM has no optimiser).
 
 #pragma cccc suite begin "per_test_flags"
@@ -54,39 +54,37 @@ int test_enum_name_return_operand(void) {
 
 #pragma cccc suite end
 
-// [from test_attr_flags_bounds.c]
-// Per-test bounds-checking via flags= attribute (ticket #356).
-#pragma cccc suite begin "per_test_flags/bounds"
+// Per-test VM flags via the flags= attribute.
+#pragma cccc suite begin "per_test_flags/vm_flags"
 
-[[cccc::test(flags = "--bounds-checks", return = 6)]]
-int test_bounds_in_bounds(void) {
+[[cccc::test(flags = "--thread-safety", return = 6)]]
+int test_vm_flag_long(void) {
     int arr[4] = {1, 2, 3, 6};
     return arr[3];
 }
 
-[[cccc::test(flags = "-b", return = 10)]]
-int test_bounds_short_flag(void) {
+[[cccc::test(flags = "--trap-fp-divzero", return = 10)]]
+int test_vm_flag_trap_fp(void) {
     int arr[3] = {10, 20, 30};
     return arr[0];
 }
 
 [[cccc::test(return = 99)]]
-int test_bounds_after_flagged(void) {
+int test_vm_flag_after_flagged(void) {
     return 99;
 }
 
 #pragma cccc suite end
 
-// [from test_attr_flags_mixed.c]
-// Lazy recompile with mixed flagged/unflagged tests (ticket #356).
+// Lazy recompile with mixed flagged/unflagged tests.
 #pragma cccc suite begin "per_test_flags/mixed"
 
-[[cccc::test(flags = "--bounds-checks --overflow-checks", return = 7)]]
+[[cccc::test(flags = "--thread-safety --trap-fp-divzero", return = 7)]]
 int test_shared_flags_first(void) {
     return 3 + 4;
 }
 
-[[cccc::test(flags = "--bounds-checks --overflow-checks", return = 12)]]
+[[cccc::test(flags = "--thread-safety --trap-fp-divzero", return = 12)]]
 int test_shared_flags_second(void) {
     return 12;
 }
@@ -96,7 +94,7 @@ int test_unflagged_between(void) {
     return 1;
 }
 
-[[cccc::test(flags = "--safety=basic", return = 9)]]
+[[cccc::test(flags = "--thread-safety", return = 9)]]
 int test_different_flags(void) {
     return 9;
 }
@@ -108,18 +106,17 @@ int test_unflagged_at_end(void) {
 
 #pragma cccc suite end
 
-// [from test_attr_flags_optimise.c]
-// Per-test safety and combined flags (ticket #356).
-#pragma cccc suite begin "per_test_flags/safety"
+// Per-test combined flags.
+#pragma cccc suite begin "per_test_flags/combined"
 
-[[cccc::test(flags = "--safety=standard", return = 3)]]
-int test_safety_standard(void) {
+[[cccc::test(flags = "--thread-safety --trap-fp-divzero", return = 3)]]
+int test_combined_flags(void) {
     int a = 1, b = 2;
     return a + b;
 }
 
-[[cccc::test(flags = "-2", return = 100)]]
-int test_safety_short(void) {
+[[cccc::test(return = 100)]]
+int test_plain_after_combined(void) {
     return 100;
 }
 

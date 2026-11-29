@@ -284,23 +284,6 @@ void cc_vm_profile_enable(VirtualMachine *vm) {
             calloc((size_t)OP_COUNT * OP_COUNT * OP_COUNT, sizeof(uint64_t));
 }
 
-// #767: number of currently-allocated (non-NULL) CHKT3 shadow pages across
-// both segments -- derived on demand rather than tracked incrementally, so
-// it costs nothing on the hot alloc/stamp/clear paths. Counts pages
-// type_shadow_sweep hasn't (yet, or ever needed to) reclaim; a healthy
-// --type-checks run's live count tracks stamped footprint, not segment
-// reservation.
-static size_t type_shadow_pages_live(VirtualMachine *vm) {
-    size_t live = 0;
-    for (size_t i = 0; i < vm->heap_shadow.page_count; i++)
-        if (vm->heap_shadow.pages[i])
-            live++;
-    for (size_t i = 0; i < vm->data_shadow.page_count; i++)
-        if (vm->data_shadow.pages[i])
-            live++;
-    return live;
-}
-
 static void print_profile_counts(FILE *f, const VmProfileCounts *p) {
     if (p->total == 0)
         return;
@@ -371,12 +354,6 @@ void cc_vm_profile_print(VirtualMachine *vm, FILE *f, bool include_run) {
     fprintf(f, "\nVM opcode profile\n");
     fprintf(f, "total_opcodes: %llu\n",
             (unsigned long long)vm->vm_profile_run.total);
-    fprintf(f, "shadow_sweeps: %llu\n",
-            (unsigned long long)vm->type_shadow_sweeps);
-    fprintf(f, "shadow_pages_swept: %llu\n",
-            (unsigned long long)vm->type_shadow_pages_swept);
-    fprintf(f, "shadow_pages_live: %llu\n",
-            (unsigned long long)type_shadow_pages_live(vm));
     print_profile_counts(f, &vm->vm_profile_run);
 }
 
@@ -529,12 +506,7 @@ int cc_vm_profile_write_json(VirtualMachine *vm, FILE *f, const char *mode,
     json_escape(f, input_name ? input_name : "");
     fprintf(f, "\"");
     if (include_run) {
-        fprintf(f, ",\n  \"shadow_sweeps\": %llu,\n",
-                (unsigned long long)vm->type_shadow_sweeps);
-        fprintf(f, "  \"shadow_pages_swept\": %llu,\n",
-                (unsigned long long)vm->type_shadow_pages_swept);
-        fprintf(f, "  \"shadow_pages_live\": %llu,\n",
-                (unsigned long long)type_shadow_pages_live(vm));
+        fprintf(f, ",\n");
         write_profile_counts_json(f, &vm->vm_profile_run, "  ");
     }
     if (vm->vm_profile_comptime) {
@@ -650,8 +622,6 @@ dispatch:
                 if (check_stack_overflow(vm, 1))
                     VM_TRAP_OR_RETURN(-1);
                 *--vm->sp = (long long)vm->pc;
-                if (vm->flags & CCCC_CFI)
-                    *--vm->shadow_sp = (long long)vm->pc;
                 /* Snapshot the interrupted registers before REG_A0 carries
                    the signal number, or the handler's return would restore
                    the clobbered value (e.g. the result of a call that had
@@ -725,8 +695,6 @@ dispatch:
             if (check_stack_overflow(vm, 1))
                 VM_TRAP_OR_RETURN(-1);
             *--vm->sp = (long long)vm->pc;
-            if (vm->flags & CCCC_CFI)
-                *--vm->shadow_sp = (long long)vm->pc;
             cccc_signal_push_async_frame(
                 vm); /* snapshot regs before REG_A0 is clobbered below */
             /* union sigval is passed by reference (struct/union-by-value
@@ -889,7 +857,6 @@ void vm_alloc_segments(VirtualMachine *vm) {
     vm->data_ptr     = vm->data_seg;
     vm->heap_ptr     = vm->heap_seg;
     vm->heap_end     = vm->heap_seg + vm->heap_committed;
-    vm->free_list    = NULL;
 
     // Stack: sp/bp at top of reservation; stack_base = bottom of committed
     // region
@@ -898,17 +865,6 @@ void vm_alloc_segments(VirtualMachine *vm) {
     vm->stack_base = (long long *)((char *)vm->stack_seg + stack_top_off);
     vm->initial_sp = vm->sp;
     vm->initial_bp = vm->bp;
-
-    // CFI shadow stack mirrors the main stack layout
-    if (vm->flags & CCCC_CFI) {
-        vm->shadow_stack = (long long *)cccc_vm_reserve(reserved_stack);
-        if (!vm->shadow_stack)
-            error("could not reserve shadow stack");
-        if (cccc_vm_commit(vm->shadow_stack, stack_top_off, initial_stack) != 0)
-            error("could not commit shadow stack");
-        vm->shadow_sp =
-            (long long *)((char *)vm->shadow_stack + reserved_stack);
-    }
 }
 
 void cccc_exec_state_save(VirtualMachine *vm, ExecState *state) {
@@ -924,20 +880,8 @@ void cccc_exec_state_save(VirtualMachine *vm, ExecState *state) {
     state->stack_seg       = vm->stack_seg;
     state->stack_base      = vm->stack_base;
     state->stack_committed = vm->stack_committed;
-    state->shadow_stack    = vm->shadow_stack;
-    state->shadow_sp       = vm->shadow_sp;
-    state->init_state      = vm->init_state;
-    // #866: dangling-detector bookkeeping is per-thread, same as everything
-    // else above -- must move with the rest of this thread's execution
-    // state, not stay behind as VM-wide state another thread would then
-    // desync against.
-    state->frame_epoch_counter = vm->frame_epoch_counter;
-    state->frame_epochs        = vm->frame_epochs;
-    state->live_epochs         = vm->live_epochs;
-    state->stack_ptr_epochs    = vm->stack_ptr_epochs;
-    state->stack_intervals     = vm->stack_intervals;
-    state->heap_marks          = vm->heap_marks;
-    state->heap_owner          = vm->heap_owner;
+    state->heap_marks      = vm->heap_marks;
+    state->heap_owner      = vm->heap_owner;
 }
 
 void cccc_exec_state_restore(VirtualMachine *vm, const ExecState *state) {
@@ -953,17 +897,8 @@ void cccc_exec_state_restore(VirtualMachine *vm, const ExecState *state) {
     vm->stack_seg       = state->stack_seg;
     vm->stack_base      = state->stack_base;
     vm->stack_committed = state->stack_committed;
-    vm->shadow_stack    = state->shadow_stack;
-    vm->shadow_sp       = state->shadow_sp;
-    vm->init_state      = state->init_state;
-    // #866: see the matching comment in cccc_exec_state_save above.
-    vm->frame_epoch_counter = state->frame_epoch_counter;
-    vm->frame_epochs        = state->frame_epochs;
-    vm->live_epochs         = state->live_epochs;
-    vm->stack_ptr_epochs    = state->stack_ptr_epochs;
-    vm->stack_intervals     = state->stack_intervals;
-    vm->heap_marks          = state->heap_marks;
-    vm->heap_owner          = state->heap_owner;
+    vm->heap_marks      = state->heap_marks;
+    vm->heap_owner      = state->heap_owner;
 }
 
 int cccc_exec_state_alloc_stack(VirtualMachine *vm, ExecState *state) {
@@ -989,21 +924,6 @@ int cccc_exec_state_alloc_stack(VirtualMachine *vm, ExecState *state) {
     state->initial_sp = state->sp;
     state->initial_bp = state->bp;
 
-    if (vm->flags & CCCC_CFI) {
-        state->shadow_stack = (long long *)cccc_vm_reserve(reserved_stack);
-        if (!state->shadow_stack) {
-            cccc_exec_state_release_stack(vm, state);
-            return -1;
-        }
-        if (cccc_vm_commit(state->shadow_stack, stack_top_off, initial_stack) !=
-            0) {
-            cccc_exec_state_release_stack(vm, state);
-            return -1;
-        }
-        state->shadow_sp =
-            (long long *)((char *)state->shadow_stack + reserved_stack);
-    }
-
     return 0;
 }
 
@@ -1013,36 +933,11 @@ void cccc_exec_state_release_stack(VirtualMachine *vm, ExecState *state) {
     size_t reserved_stack = (size_t)vm->poolsize_max * sizeof(long long);
     if (state->stack_seg)
         cccc_vm_release(state->stack_seg, reserved_stack);
-    if (state->shadow_stack)
-        cccc_vm_release(state->shadow_stack, reserved_stack);
-    hashmap_deinit(&state->init_state);
-    // #866: mirrors the vm-level dangling-detector cleanup in cc_destroy --
-    // now needed here too since this state is a thread's own copy rather
-    // than an alias of the VM-wide fields. By the time a thread's ExecState
-    // reaches here (via free_thread_record, after cccc_exec_state_save has
-    // captured its final state), frame_epochs/live_epochs/stack_ptr_epochs
-    // should already be logically empty (the thread's own call chain fully
-    // unwound), but stack_intervals retains dead-frame entries by design
-    // (#675) and the hashmaps/arrays themselves still own allocated storage
-    // either way.
-    hashmap_deinit(&state->live_epochs);
-    hashmap_deinit(&state->stack_ptr_epochs);
-    free(state->frame_epochs.bps);
-    free(state->frame_epochs.epochs);
-    free(state->stack_intervals.iv);
     free(state->heap_marks.bps);
     free(state->heap_marks.depths);
     free(state->heap_marks.marks);
-    state->frame_epochs.bps         = NULL;
-    state->frame_epochs.epochs      = NULL;
-    state->frame_epochs.count       = 0;
-    state->frame_epochs.capacity    = 0;
-    state->stack_intervals.iv       = NULL;
-    state->stack_intervals.count    = 0;
-    state->stack_intervals.capacity = 0;
-    state->heap_marks               = (HeapMarks){0};
-    state->stack_seg                = NULL;
-    state->shadow_stack             = NULL;
+    state->heap_marks = (HeapMarks){0};
+    state->stack_seg  = NULL;
 }
 
 void cccc_heap_marks_unwind_thread(VirtualMachine *vm) {
@@ -1066,9 +961,6 @@ void cccc_exec_state_prepare_call(VirtualMachine *vm, ExecState *state,
                                       reserved_stack - initial_stack);
     state->initial_sp = state->sp;
     state->initial_bp = state->bp;
-    if (vm->flags & CCCC_CFI)
-        state->shadow_sp =
-            (long long *)((char *)state->shadow_stack + reserved_stack);
     state->regs[REG_A0] = arg;
     *--state->sp        = 0;
 }
@@ -1230,30 +1122,6 @@ void cc_init(VirtualMachine *vm, uint32_t flags) {
     // first)
     arena_init(&vm->compiler.parser_arena, 0); // 0 = use default (1MB)
 
-    // Initialize init_state HashMap for uninitialized variable detection
-    vm->init_state.capacity =
-        0; // Will be allocated on first use by hashmap_put
-    vm->init_state.buckets = NULL;
-    vm->init_state.used    = 0;
-
-    // Initialize provenance HashMap for provenance tracking
-    vm->provenance.capacity = 0;
-    vm->provenance.buckets  = NULL;
-    vm->provenance.used     = 0;
-
-    // Initialize stack_var_meta HashMap for stack instrumentation
-    vm->stack_var_meta.capacity = 0;
-    vm->stack_var_meta.buckets  = NULL;
-    vm->stack_var_meta.used     = 0;
-
-    // Initialize stack_var_active HashMap (runtime liveness set, #671)
-    vm->stack_var_active.capacity = 0;
-    vm->stack_var_active.buckets  = NULL;
-    vm->stack_var_active.used     = 0;
-
-    // Note: alloc_map and ptr_tags removed - now using sorted_allocs for heap
-    // tracking
-
     // Initialize included_headers HashMap for header-based stdlib loading
     vm->compiler.included_headers.capacity = 0;
     vm->compiler.included_headers.buckets  = NULL;
@@ -1306,29 +1174,8 @@ void cc_init(VirtualMachine *vm, uint32_t flags) {
     vm->heap_marks.capacity  = 0;
     vm->heap_reclaim_enabled = false;
 
-    // Initialize CFI shadow stack (will be allocated if enable_cfi is set)
-    vm->shadow_stack = NULL;
-    vm->shadow_sp    = NULL;
-
-    // Initialize segregated free lists
-    for (int i = 0; i < 12; i++) { // NUM_SIZE_CLASSES
-        vm->size_class_lists[i] = NULL;
-    }
-    vm->large_list = NULL;
-
-    // Initialize stack instrumentation state
-    vm->current_scope_id          = 0;
-    vm->current_function_scope_id = 0;
-    vm->stack_high_water          = 0;
+    vm->stack_high_water     = 0;
     vm->heap_mark_nest_depth = 0; // #981 HMRK/HREL codegen-time nesting counter
-    vm->scope_vars           = NULL;
-    vm->scope_vars_capacity  = 0;
-
-    // Initialize stack canary (will be set to random or fixed value based on
-    // flag) The flag CCCC_RANDOM_CANARIES will trigger regeneration in main.c
-    // For now, initialize to fixed value; it will be regenerated if random
-    // canaries enabled
-    vm->stack_canary    = STACK_CANARY;
 
     vm->dynlibs         = NULL;
     vm->dynlib_count    = 0;
@@ -1582,26 +1429,6 @@ void cc_destroy(VirtualMachine *vm) {
     cccc_comptime_registry_free(vm);
 
     // Report memory leaks before releasing segments
-    if ((vm->flags & CCCC_MEMORY_LEAK_DETECT) && vm->alloc_list) {
-        int count = 0;
-        for (AllocRecord *r = vm->alloc_list; r; r = r->next)
-            count++;
-        printf("\n========== MEMORY LEAK DETECTED ==========\n");
-        printf("%d allocation(s) not freed:\n", count);
-        for (AllocRecord *r = vm->alloc_list; r; r = r->next) {
-            printf("  0x%llx  %zu bytes  (alloc PC: %lld)\n",
-                   (long long)r->address, r->size, r->alloc_pc);
-        }
-        printf("==========================================\n");
-        AllocRecord *r = vm->alloc_list;
-        while (r) {
-            AllocRecord *next = r->next;
-            free(r);
-            r = next;
-        }
-        vm->alloc_list = NULL;
-    }
-
     // Release reserved virtual ranges (base pointers never moved)
     if (vm->text_seg)
         cccc_vm_release(vm->text_seg,
@@ -1613,9 +1440,6 @@ void cc_destroy(VirtualMachine *vm) {
                         (size_t)vm->poolsize_max * sizeof(long long));
     if (vm->heap_seg)
         cccc_vm_release(vm->heap_seg, (size_t)vm->poolsize_max);
-    if (vm->shadow_stack)
-        cccc_vm_release(vm->shadow_stack,
-                        (size_t)vm->poolsize_max * sizeof(long long));
     // TLS template and main-thread TLS copy (simple malloc, not mmap'd)
     free(vm->tls_template);
     vm->tls_template      = NULL;
@@ -1640,64 +1464,10 @@ void cc_destroy(VirtualMachine *vm) {
 
     // Free VM runtime HashMaps. Integer keys (keylen == -1) are skipped by
     // hashmap_deinit. Heap-allocated values must be freed first.
-    // Free init_state HashMap (integer keys, no values to free)
-    hashmap_deinit(&vm->init_state);
-    // Free ptr_tags HashMap (integer keys, integer values cast to void*)
-    hashmap_deinit(&vm->ptr_tags);
     // Free race_shadow HashMap (thread-safety write-tracking, integer keys)
     hashmap_deinit(&vm->race_shadow);
     // Free atomic_shadow HashMap (mixed atomic/non-atomic detection)
     hashmap_deinit(&vm->atomic_shadow);
-
-    // Free provenance HashMap (integer keys + ProvenanceInfo values)
-    if (vm->provenance.buckets) {
-        for (int i = 0; i < vm->provenance.capacity; i++) {
-            HashEntry *entry = &vm->provenance.buckets[i];
-            if (entry->key && entry->key != (void *)-1 && entry->val)
-                free(entry->val);
-        }
-        hashmap_deinit(&vm->provenance);
-    }
-
-    // Free stack_var_meta HashMap (integer keys + StackVarMeta values)
-    if (vm->stack_var_meta.buckets) {
-        for (int i = 0; i < vm->stack_var_meta.capacity; i++) {
-            HashEntry *entry = &vm->stack_var_meta.buckets[i];
-            if (entry->key && entry->key != (void *)-1 && entry->val)
-                free(entry->val);
-        }
-        hashmap_deinit(&vm->stack_var_meta);
-    }
-
-    // Free stack_var_active HashMap. Values are StackVarMeta* borrowed from
-    // stack_var_meta (freed just above) -- do not free them again here.
-    if (vm->stack_var_active.buckets)
-        hashmap_deinit(&vm->stack_var_active);
-
-    // Free frame-epoch liveness state (#673: dangling deref through a
-    // deeper call). live_epochs/stack_ptr_epochs are integer-keyed with no
-    // heap-allocated values to free; frame_epochs is a plain parallel array.
-    hashmap_deinit(&vm->live_epochs);
-    hashmap_deinit(&vm->stack_ptr_epochs);
-    free(vm->frame_epochs.bps);
-    free(vm->frame_epochs.epochs);
-    free(vm->stack_intervals.iv); // #675: retained interior-pointer intervals
-
-    // Free scope variable lists
-    if (vm->scope_vars) {
-        for (int i = 0; i < vm->scope_vars_capacity; i++) {
-            ScopeVarNode *node = vm->scope_vars[i].head;
-            while (node) {
-                ScopeVarNode *next = node->next;
-                free(node);
-                node = next;
-            }
-        }
-        free(vm->scope_vars);
-    }
-
-    // Note: alloc_map and ptr_tags removed - now using sorted_allocs for heap
-    // tracking
 
     // Free compiler HashMaps. Keys are owned by the HashMap (copied on
     // insert); values are integers, arena-allocated, or freed separately.
@@ -1716,24 +1486,6 @@ void cc_destroy(VirtualMachine *vm) {
         free(vm->heap_marks.depths);
     if (vm->heap_marks.marks)
         free(vm->heap_marks.marks);
-
-    // Free the heap and data (globals, #752) type shadows (#653;
-    // page-chunked #753 -- lazily allocated/grown by type_shadow_ensure in
-    // ops.c)
-    if (vm->heap_shadow.pages) {
-        for (size_t i = 0; i < vm->heap_shadow.page_count; i++)
-            free(vm->heap_shadow.pages[i]);
-        free(vm->heap_shadow.pages);
-    }
-    vm->heap_shadow.pages      = NULL;
-    vm->heap_shadow.page_count = 0;
-    if (vm->data_shadow.pages) {
-        for (size_t i = 0; i < vm->data_shadow.page_count; i++)
-            free(vm->data_shadow.pages[i]);
-        free(vm->data_shadow.pages);
-    }
-    vm->data_shadow.pages      = NULL;
-    vm->data_shadow.page_count = 0;
 
     // Free macros HashMap (Macro values are arena-allocated; do not free them)
     hashmap_deinit(&vm->compiler.macros);
@@ -2057,40 +1809,6 @@ void cc_destroy(VirtualMachine *vm) {
 
     // Destroy parser arena (frees all tokens, AST nodes, preprocessor state)
     arena_destroy(&vm->compiler.parser_arena);
-}
-
-void cc_print_stack_report(VirtualMachine *vm) {
-    if (!vm || !(vm->flags & CCCC_STACK_INSTR)) {
-        printf("Stack instrumentation not enabled.\n");
-        return;
-    }
-
-    printf("\n========== STACK INSTRUMENTATION REPORT ==========\n");
-    printf("Stack high water mark: %lld bytes\n", vm->stack_high_water);
-    printf("Total scopes created: %d\n", vm->current_scope_id);
-    printf("\n");
-
-    // Collect and display variable statistics
-    printf("Variable Access Statistics:\n");
-    printf("%-20s %10s %10s %10s %10s\n", "Variable", "Scope", "Reads",
-           "Writes", "Status");
-    printf("%-20s %10s %10s %10s %10s\n", "--------", "-----", "-----",
-           "------", "------");
-
-    for (int i = 0; i < vm->stack_var_meta.capacity; i++) {
-        if (vm->stack_var_meta.buckets[i].key != NULL) {
-            StackVarMeta *meta =
-                (StackVarMeta *)vm->stack_var_meta.buckets[i].val;
-            if (meta) {
-                const char *status = meta->is_alive ? "alive" : "dead";
-                printf("%-20s %10d %10lld %10lld %10s\n",
-                       meta->name ? meta->name : "<unknown>", meta->scope_id,
-                       meta->read_count, meta->write_count, status);
-            }
-        }
-    }
-
-    printf("=================================================\n\n");
 }
 
 void cc_include(VirtualMachine *vm, const char *path) {
@@ -2666,10 +2384,9 @@ void cc_load_stdlib(VirtualMachine *vm) {
     }
 }
 
-// Incremental text-segment scan (#648): set vm->dynobjsz_present the first
-// time a DYNOBJSZ opcode is seen, so stack_extents_enabled() (ops.c) knows
-// to populate frame_epochs/stack_intervals for programs that use
-// __builtin_dynamic_object_size, even with dangling-pointer detection off.
+// Incremental text-segment scan: set vm->dynobjsz_present the first time a
+// DYNOBJSZ opcode is seen, which switches off heap reclamation (DYNOBJSZ
+// resolves interior pointers through sorted_allocs).
 // Scanning the serialized opcode stream (rather than latching a codegen-time
 // flag) keeps this correct across a .c4 save/reload round-trip. Resumes from
 // vm->dynobjsz_scan_pc rather than rescanning from the top, since text_seg
@@ -2712,24 +2429,15 @@ static int cc_run_at_regs(VirtualMachine *vm, Pc entry, long long a0,
     }
     cccc_thread_exit_end();
     cc_scan_dynobjsz(vm);
-    // #981: (re)compute the full heap-reclamation gate now that
-    // dynobjsz_present is resolved for whatever bytecode exists so far --
-    // cc_heap_reclaim_flags_ok (cccc.h) is the flags-only half codegen.c
-    // used to decide whether HMRK/HREL were worth emitting at all; ANDing
-    // in !dynobjsz_present here is the other half, only knowable after a
-    // full text-segment scan (which can't happen until codegen has
-    // finished for whatever's been compiled so far -- see cc_scan_dynobjsz
-    // above). Recomputed on every top-level call, not just once, since
-    // vm->flags can change between calls (a #pragma or per-test
-    // CCCC_FLAGS override, testing.c's one-cc_run_at-per-test-function
-    // model) and dynobjsz_present can flip from false to true if a later-
-    // compiled function introduces a DYNOBJSZ opcode.
+    // #981: (re)compute the heap-reclamation gate now that dynobjsz_present
+    // is resolved for whatever bytecode exists so far. Recomputed on every
+    // top-level call, since dynobjsz_present can flip from false to true if a
+    // later-compiled function introduces a DYNOBJSZ opcode.
     cc_running_vm = vm;
     cccc_gil_acquire(vm);
     if (vm->gil_depth == 1)
         cccc_pthread_main_reclaim(vm);
-    vm->heap_reclaim_enabled =
-        cc_heap_reclaim_flags_ok(vm->flags) && !vm->dynobjsz_present;
+    vm->heap_reclaim_enabled  = !vm->dynobjsz_present;
     vm->dbg.host_fault_signal = 0;
     // #1013: clear the previous run's fault marker so each cc_run_at cycle
     // starts clean -- otherwise a fault from an earlier call (e.g. a prior
@@ -2748,56 +2456,17 @@ static int cc_run_at_regs(VirtualMachine *vm, Pc entry, long long a0,
         vm->bp         = vm->sp; // Initialize base pointer to top of stack
         vm->stack_base = (long long *)((char *)vm->stack_seg + reserved_stack -
                                        initial_stack);
-
-        // Shadow stack for CFI — lazily allocated here to handle per-test -C
-        // flag changes where vm_alloc_segments ran before CCCC_CFI was set
-        // (#605).
-        if (vm->flags & CCCC_CFI) {
-            if (!vm->shadow_stack) {
-                size_t stack_top_off = reserved_stack - initial_stack;
-                vm->shadow_stack = (long long *)cccc_vm_reserve(reserved_stack);
-                if (!vm->shadow_stack)
-                    error("could not reserve shadow stack");
-                if (cccc_vm_commit(vm->shadow_stack, stack_top_off,
-                                   initial_stack) != 0)
-                    error("could not commit shadow stack");
-            }
-            vm->shadow_sp =
-                (long long *)((char *)vm->shadow_stack + reserved_stack);
-        }
     }
 
     // Save initial stack/base pointers for exit detection in vm_eval
     vm->initial_sp = vm->sp;
     vm->initial_bp = vm->bp;
 
-    // Reset per-call-stack liveness bookkeeping (#648). A fresh top-level
-    // call means a fresh guest call stack -- but a *previous* call can leave
-    // this state non-empty: the test harness's __builtin_assert failure path
-    // (testing.c) does a host-level longjmp straight back to the harness's
-    // setjmp, abandoning the guest call stack without ever running the
-    // aborted frames' LEV3 (so their frame_epochs/stack_intervals/
-    // stack_ptr_epochs entries are never retired). Previously this was inert
-    // dead weight (CCCC_DANGLING_DETECT test files aren't expected to fail
-    // assertions), but with DYNOBJSZ able to activate the same bookkeeping,
-    // any assertion failure in a dynobjsz-using test file would leave stale
-    // epochs that desync the NEXT call's LEV3 tripwire assert. Pop down to
-    // empty (rather than a raw memset) so frame_epochs and live_epochs empty
-    // together and frame_epoch_counter is deliberately left untouched --
-    // resetting the counter while it's still monotonic across calls is what
-    // keeps a new call's epoch N from ever colliding with a stale retained
-    // interval also tagged N.
-    while (vm->frame_epochs.count > 0)
-        frame_epoch_pop(vm);
-    hashmap_deinit(&vm->live_epochs);
-    hashmap_deinit(&vm->stack_ptr_epochs);
-    vm->stack_intervals.count = 0;
-
-    // #981: same abandoned-call-stack problem as frame_epochs just above,
-    // for the heap-reclamation mark stack -- a host-level longjmp out of a
-    // failed __builtin_assert skips every abandoned frame's LEV3, so their
-    // heap_marks entries (and the VLA/alloca storage they were tracking)
-    // are never retired. vm->bp already sits at this fresh call's initial
+    // #981: a fresh top-level call means a fresh guest call stack, but a
+    // *previous* call can leave heap marks behind: a host-level longjmp out of
+    // a failed __builtin_assert skips every abandoned frame's LEV3, so their
+    // heap_marks entries (and the VLA/alloca storage they were tracking) are
+    // never retired. vm->bp already sits at this fresh call's initial
     // (shallowest) value from the stack setup above, so every leftover
     // entry -- belonging exclusively to frames deeper than that -- gets
     // reclaimed by the same heap_marks_truncate_to LONGJMP already uses,
@@ -2933,7 +2602,6 @@ int cccc_call_guest_callback(VirtualMachine *vm, long long fn_value,
     Pc         saved_pc                    = vm->pc;
     long long *saved_bp                    = vm->bp;
     long long *saved_sp                    = vm->sp;
-    long long *saved_shadow_sp             = vm->shadow_sp;
     uint32_t   saved_flags                 = vm->flags;
     int        saved_single_step           = vm->dbg.single_step;
     int        saved_step_over             = vm->dbg.step_over;
@@ -2960,8 +2628,6 @@ int cccc_call_guest_callback(VirtualMachine *vm, long long fn_value,
     for (int i = 0; i < nargs; i++)
         vm->regs[REG_A0 + i] = args[i];
 
-    if (vm->flags & CCCC_CFI)
-        *--vm->shadow_sp = 0;
     *--vm->sp = 0; // sentinel return address, recognized by op_LEV3_fn
     vm->pc    = entry;
     vm_eval(vm);
@@ -2990,7 +2656,6 @@ int cccc_call_guest_callback(VirtualMachine *vm, long long fn_value,
     vm->pc                        = saved_pc;
     vm->bp                        = saved_bp;
     vm->sp                        = saved_sp;
-    vm->shadow_sp                 = saved_shadow_sp;
     vm->flags                     = saved_flags;
     vm->dbg.single_step           = saved_single_step;
     vm->dbg.step_over             = saved_step_over;

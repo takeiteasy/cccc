@@ -117,7 +117,6 @@ Found while cutting; each is settled by the step named, or at close-out.
 
 | Item | Settled by |
 |---|---|
-| `NodeChk` holds only `rmw_lvalue`, and `nn_strip_cast` still peels a `(tmp = E, tmp)` comma that no desugar builds; both are left from checked pointers | Step 7 |
 | `compile_flags.txt` names the removed `MacOSX15.sdk` | Step 11 |
 | Ouroboros targets use `UseSystemHeaders` | Step 11 |
 | `cc_overload_pick` and other helpers left non-static or unused | Step 16 |

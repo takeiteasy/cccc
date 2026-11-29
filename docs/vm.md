@@ -6,7 +6,7 @@ Contributor notes: architecture, encoding, execution model and performance.
 
 ## Overview
 
-CCCC's C frontend produces a portable, register-based bytecode that runs on a built-in interpreter (the **VM**).  The VM is the runtime that powers `[[cccc::comptime]]` execution and doubles as a self-contained, introspectable runtime for the memory-safety suite, the debugger, the profiler, and any program run without `-c=native`.  It is intentionally not a JIT-to-machine-code backend: every opcode is interpreted, which keeps the same binary that parses C also able to execute it (or to hand macro-expanded C off to `cc` / `clang` / `gcc` via `-c=native` — see the [README](../README.md)).  This design trades raw execution speed for portability and deep runtime instrumentation in a single self-contained binary. VM pointers are host pointers, so the VM is not a sandbox; comptime alone confines its memory accesses to VM memory (`COMPTIME_CONTAIN` in `src/ops.c`).
+CCCC's C frontend produces a portable, register-based bytecode that runs on a built-in interpreter (the **VM**).  The VM is the runtime that powers `[[cccc::comptime]]` execution and doubles as a self-contained, introspectable runtime for the debugger, the profiler, and any program run without `-c=native`.  It is intentionally not a JIT-to-machine-code backend: every opcode is interpreted, which keeps the same binary that parses C also able to execute it (or to hand macro-expanded C off to `cc` / `clang` / `gcc` via `-c=native` — see the [README](../README.md)).  This design trades raw execution speed for portability and deep runtime instrumentation in a single self-contained binary. VM pointers are host pointers, so the VM is not a sandbox; comptime alone confines its memory accesses to VM memory (`COMPTIME_CONTAIN` in `src/ops.c`).
 
 Key properties:
 
@@ -14,7 +14,6 @@ Key properties:
 * **Threaded dispatch** — The main interpreter loop uses computed-goto (`goto *op_table[op]`) with opcode bodies inlined at each label.
 * **32-bit instruction words** — Opcodes and operands are stored as 32-bit little-endian words.  64-bit immediates consume two consecutive words.
 * **Segmented memory** — Text, data, stack, and heap live in separate reserved virtual ranges that grow on demand.
-* **Safety-aware opcodes** — Bounds checks, UAF detection, CFI, stack instrumentation, and provenance tracking are implemented as first-class instructions rather than external hooks.
 * **GIL-serialized VM threads** — POSIX `pthread` wrappers can run VM entry functions on host pthreads, but bytecode execution is serialized by a recursive VM global interpreter lock. Blocking pthread calls release the GIL while waiting.
 
 ## Architecture
@@ -50,7 +49,7 @@ A third register file, `vregs[32]` (`VReg`, see [SIMD / Vector Operations](vm-op
 
 All segments are reserved upfront as large virtual ranges and committed in `poolsize` chunks (default 256 KiB elements, max 64 MiB elements).  This gives the VM stable base pointers while keeping resident memory modest.
 
-A global (and TLS, see below) object is placed at its own **declared alignment**, not a hardcoded 8 bytes: an explicit `_Alignas(N)` overrides the type's own alignment, capped at `CCCC_MAX_DATA_ALIGN` (64 bytes — the widest alignment any type requests today, a 512-bit vector). `_Alignas(N)` with `N > 64` is accepted but only gets 64-byte placement, a known limitation ([#1902](https://todo.sr.ht/~takeiteasy/cccc/1902)). `cc_effective_align()` (`src/codegen_emit.c`) computes this for every data-segment/TLS-template allocation site. **Local** (stack-frame) variables get the same alignment and cap through a different mechanism — see [Function Frame](vm-opcodes.md#function-frame).
+A global (and TLS, see below) object is placed at its own **declared alignment**, not a hardcoded 8 bytes: an explicit `_Alignas(N)` overrides the type's own alignment, capped at `CCCC_MAX_DATA_ALIGN` (64 bytes — the widest alignment any type requests today, a 512-bit vector). `_Alignas(N)` with `N > 64` is accepted but only gets 64-byte placement, a known limitation ([#1902](https://todo.sr.ht/~takeiteasy/cccc/1902)). `cc_effective_align()` (`src/core/codegen_emit.c`) computes this for every data-segment/TLS-template allocation site. **Local** (stack-frame) variables get the same alignment and cap through a different mechanism — see [Function Frame](vm-opcodes.md#function-frame).
 
 ### Thread-Local Storage (TLS)
 
@@ -78,9 +77,9 @@ TLS variable assignment (`vm->tls_template` write) happens in `gen()` at compile
   separate temp register for the address rather than reusing the destination
   register.
 
-The `ENT3` opcode builds the stack frame, copies register arguments and stack-passed fixed arguments to their callee-local parameter slots, and optionally writes a stack canary. For variadic functions, `ENT3` still reserves and spills the first 8 argument slots so `va_arg` can consume any register-passed variadic tail; variadic arguments beyond those slots remain in the caller's stack area. `LEV3` restores `bp`, checks the canary, pops the return address, and resumes at the caller.
+The `ENT3` opcode builds the stack frame, copies register arguments and stack-passed fixed arguments to their callee-local parameter slots. For variadic functions, `ENT3` still reserves and spills the first 8 argument slots so `va_arg` can consume any register-passed variadic tail; variadic arguments beyond those slots remain in the caller's stack area. `LEV3` restores `bp`, pops the return address, and resumes at the caller.
 
-A nested function's synthesized `__static_link` parameter is always the first param (prepended at declaration, `src/parse_decl.c`), so under the ordinary layout it lives at `bp[-1]`; `--stack-canaries`/`-3` reserves `bp[-1]` for the canary word instead and shifts every param one slot lower, to `bp[-2]` (`canary_bias`, `assign_lvar_offsets`, `src/codegen_stmt.c`). A multi-hop static-link chase (a nested function reading a variable owned by an ancestor two or more levels up, `emit_static_chain_var_addr`/the sibling-call walk in `codegen_expr.c`) must apply that same canary-aware hop distance at *every* link, not just the first — `static_link_hop_bytes()` (`src/codegen_addr.c`) is the single source of truth both call sites share, after each was found to have independently hardcoded the no-canary distance and silently walked into the wrong slot (SIGSEGV) the moment a chain reached depth 2 under either flag.
+A nested function's synthesized `__static_link` parameter is always the first param (prepended at declaration, `src/parse_decl.c`), so it lives at `bp[-1]`. A multi-hop static-link chase (a nested function reading a variable owned by an ancestor two or more levels up, `emit_static_chain_var_addr` and the sibling-call walk in `codegen_expr.c`) applies the same hop distance at every link; `static_link_hop_bytes()` (`src/core/codegen_addr.c`) is the single source of truth both call sites share.
 
 ### Tail-Call Optimisation
 
@@ -127,7 +126,7 @@ More generally, a level-`n` `__builtin_return_address` walk counts only the fram
 
 ### VM Threads
 
-Both the POSIX `<pthread.h>` and C11 `<threads.h>` layers map thread creation to host pthreads while keeping VM execution correctness-first. Each VM thread receives an independent VM stack/register snapshot and enters the requested VM function with the `void *` argument in `REG_A0`. The VM's text, data, heap, globals, FFI registrations, and safety metadata remain shared by the `CCCC` instance.
+Both the POSIX `<pthread.h>` and C11 `<threads.h>` layers map thread creation to host pthreads while keeping VM execution correctness-first. Each VM thread receives an independent VM stack/register snapshot and enters the requested VM function with the `void *` argument in `REG_A0`. The VM's text, data, heap, globals, and FFI registrations remain shared by the `CCCC` instance.
 
 A recursive global interpreter lock protects the interpreter state. The lock is held while bytecode executes and is released around blocking wrappers such as `pthread_join`, `mtx_lock`, and `cnd_wait`. This gives C code real blocking/wakeup semantics and prevents the interpreter state from racing, but it does not provide parallel bytecode execution.
 
@@ -196,23 +195,6 @@ Because delivery isn't pinned to a call boundary, the normal caller-saved callin
 
 `VRAISE` (synchronous `raise()`) does not use this machinery: it always runs at a call boundary, where the ordinary calling convention already protects the caller, so no snapshot is taken.
 
-## Safety Integration
-
-The VM does not rely on external sanitizer libraries.  Instead, the compiler injects safety opcodes at compile time and the interpreter implements the checks inline:
-
-* **Bounds checks** — `CHKB` (pointer/subscript addition) and `CHKBN` (pointer subtraction) at pointer *formation*, plus `CHKD` at the *dereference* site, before every array-subscript or pointer-dereference that the compiler can annotate with a size; resolves interior heap pointers via `vm->sorted_allocs`, not just exact base pointers. `CHKB`/`CHKBN` deliberately allow a pointer to land exactly one past its allocation's end (legal C to *form*); `CHKD` is what still traps if that pointer is actually dereferenced.
-* **UAF detection** — `CHKP3` consults `AllocHeader` metadata (magic `0xDEADBEEF`, `freed` bit, generation counter); also resolves interior heap pointers via `vm->sorted_allocs`.
-* **Uninitialised reads** — `CHKI` / `MARKI` maintain a per-address hash map of initialised stack slots.
-* **Stack canaries** — `ENT3` writes a canary word; `LEV3` validates it before returning.
-* **CFI** — A shadow stack mirrors the real stack; `CALL` pushes to both. `CALLT` leaves both the real and shadow return-address entries untouched — the tail call reuses the current frame but does not consume the return address it will eventually return through, so its shadow twin must stay in lockstep too. `LEV3` is what pops (and compares) one entry from each stack, whether it belongs to the frame that pushed it or a tail-called frame further down the chain.
-* **Provenance tracking** — `MARKP` records `(origin, base, size)`; `CHKPA` rejects arithmetic that leaves the object.
-* **Dangling pointers** — three layers in `CHKP3`. (1) A range check against `[vm->stack_seg, vm->sp)`; since the stack grows downward, an address in that range belongs to a frame that has already returned. (2) Per-frame epoch liveness: `ENT3` assigns each activation a monotonic epoch (`vm->frame_epoch_counter`, tracked in the `vm->frame_epochs` push/pop stack and `vm->live_epochs` membership set); `LEA3` tags the resulting `&local` address with the current frame's epoch in `vm->stack_ptr_epochs` (the stack analogue of `ptr_tags` recording a heap allocation's creation generation) unless `LEA3_NO_RECORD` proves it never escapes; `CHKP3` flags a dereference whose tagged epoch is no longer live, catching the case the range check alone misses — a dangling pointer passed *deeper* into another call and dereferenced there. (3) Interior interval-stabbing: `STKTAG` retains `[base, base+size)` for an escaping array/struct local, tagged with the same epoch, in `vm->stack_intervals`; consulted only when layer 2's exact lookup misses, `CHKP3` resolves an interior address to the max-epoch containing interval (epoch order is recency order, so this is correct even when a live frame has reused a dead frame's address range) and flags it the same way. `LEV3`, the tail-call unwind path, and `LONGJMP` (which can retire several epochs in one jump) all keep `frame_epochs`/`live_epochs` in sync with the real call stack; `stack_intervals` entries are retained rather than pruned on frame death — see `docs/safety.md` for what's caught. This same bookkeeping is a second, independent consumer for `DYNOBJSZ`'s stack-buffer sizing — see `STKTAG`/`DYNOBJSZ` above and `docs/safety.md`. Because a fresh top-level `cc_run_at` call means a fresh guest call stack, it resets `frame_epochs`/`live_epochs`/`stack_ptr_epochs`/`stack_intervals` to empty before running (without touching the monotonic `frame_epoch_counter`) — this also fixed a latent desync: the test framework's assertion-failure path does a host-level `longjmp` that abandons the guest call stack without running the aborted frames' `LEV3`, which previously left stale epochs to trip the *next* call's `LEV3` tripwire.
-
-  **Lazy per-function activation.** `ENT3`'s epoch push is conditional, not universal: only STKTAG and a recorded LEA3 ever read the *current top* epoch, and both are emitted only for a local or parameter whose address escapes its creating frame — so a function whose body proves it has none of those contributes nothing to liveness and skips the push entirely. Codegen tracks, while generating one function's body, whether `emit_lea3_var` emitted `STKTAG` for an escaping aggregate (`ENT3_PUSH_EPOCH_AGG`, bit 31 of the float-mask half — needed in both `--dangling-detection` and dynobjsz-only mode) or a recorded `LEA3` for an escaping scalar (`ENT3_PUSH_EPOCH_SCALAR`, bit 31 of the f32-mask half — needed only under `--dangling-detection`, since a scalar's recorded `LEA3` write is itself gated on that flag), then patches the two bits into the already-emitted `ENT3` masks word once the body is done (mirroring the existing inlined-locals stack-size patch). `op_ENT3_fn` masks these bits back out before treating the rest as real float-param masks, then pushes only when the relevant bit (and mode) is set. Because `vm->frame_epochs.bps[]` is monotonic (deeper calls pushed later, at strictly smaller `bp`), `LEV3`/`CALLT` no longer assume the top entry belongs to the frame currently unwinding — they pop it only when `bps[count-1] == vm->bp`, a self-synchronizing check that is a no-op for a frame that never pushed. `LONGJMP`'s `frame_epoch_truncate_to` was already `bp`-driven and needs no change. The original `chain_depth == frame_epochs.count` tripwire (which assumed every frame pushes) is replaced by an always-on O(1) guard (`bps[count-1] >= vm->bp`) plus, under `#ifndef NDEBUG`, a walk asserting `frame_epochs` is an in-order subsequence of the live saved-`bp` chain.
-* **Use-after-scope / use-after-return** — `CHKL`, keyed by a variable's actual runtime address (bp+offset) via `vm->stack_var_active`, populated by `SCOPEIN`/`SCOPEOUT` per activation.
-
-Because every check is guarded by a runtime flag, the same bytecode can run with full safety or with zero overhead simply by changing the active `CCCCFlags` mask.
-
 ## Opcode Profiling
 
 The VM can collect dynamic execution statistics:
@@ -227,7 +209,7 @@ Comptime execution (`execute_macro_fn_ex`, `__builtin_comptime_init`) is counted
 
 ## Performance Notes
 
-The VM is the runtime for compile-time macro bodies and for VM-only workflows (the safety suite, the debugger, the profiler, quick iteration without a system compiler).  For production code, `-c=native` hands macro-expanded C to `cc` / `clang` / `gcc` and skips the VM entirely, so the interpreter cost only matters for the things that *run on it*.
+The VM is the runtime for compile-time macro bodies and for VM-only workflows (the debugger, the profiler, quick iteration without a system compiler).  For production code, `-c=native` hands macro-expanded C to `cc` / `clang` / `gcc` and skips the VM entirely, so the interpreter cost only matters for the things that *run on it*.
 
 **VM execution speed is an explicit non-goal.** There are no optimisation
 levels or per-pass flags: the VM compiles C to bytecode and interprets it.
@@ -263,6 +245,6 @@ The guest reads and writes `counter` in place. An owned slot is VM-allocated and
 | Page | Covers |
 |---|---|
 | [vm-opcodes.md](vm-opcodes.md) | Core opcodes |
-| [vm-opcodes-safety.md](vm-opcodes-safety.md) | Memory management and safety opcodes |
+| [vm-opcodes-memory.md](vm-opcodes-memory.md) | Memory management opcodes |
 | [vm-opcodes-misc.md](vm-opcodes-misc.md) | Non-local jumps, FFI and misc opcodes |
 | [vm-decimal.md](vm-decimal.md) | Decimal floating-point |

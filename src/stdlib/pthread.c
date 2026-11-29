@@ -120,16 +120,6 @@ bool cccc_pthread_should_abandon(VirtualMachine *vm) {
     return true;
 }
 
-static void enable_pthread_runtime(VirtualMachine *vm) {
-    if (!vm)
-        return;
-    // The canary frame-layout shift is baked into stack offsets at compile time
-    // (see assign_stack_offsets, #445), so the CCCC_STACK_CANARIES flag must
-    // not be toggled at runtime — doing so would desync ENT3 from the baked
-    // offsets. Stack canaries are therefore supported during threading.
-    (void)vm;
-}
-
 static PthreadState *pthread_state(VirtualMachine *vm) {
     if (!vm->pthread_state) {
         vm->pthread_state = calloc(1, sizeof(PthreadState));
@@ -407,9 +397,6 @@ static void *vm_thread_start(void *arg) {
         vm->regs[REG_A0] = 0;
         vm->pc           = CCCC_INVALID_PC;
     }
-    // Stack canaries stay enabled in threads: the frame-layout shift is baked
-    // into stack offsets at compile time, so the flag must match what codegen
-    // assumed (#445).
     // vm_eval's value is the start function's own return (REG_A0) on a clean
     // return; only reaching the sentinel pc says the thread did not trap.
     int rc      = vm_eval(vm);
@@ -457,7 +444,6 @@ static long long wrap_pthread_create(long long threadp, long long attrp,
     if (entry == CCCC_INVALID_PC || entry > vm->text_ptr)
         return EINVAL;
 
-    enable_pthread_runtime(vm);
 
     ThreadRecord *rec = calloc(1, sizeof(*rec));
     if (!rec)
@@ -516,7 +502,6 @@ static long long wrap_pthread_create(long long threadp, long long attrp,
     }
 
     *(void **)threadp = rec;
-    hashmap_put_int(&vm->init_state, threadp, (void *)1);
     return 0;
 }
 
@@ -537,7 +522,6 @@ static long long wrap_pthread_join(long long thread, long long retvalp) {
     rec->joined = 1;
     if (retvalp) {
         *(void **)retvalp = rec->retval ? rec->retval : retval;
-        hashmap_put_int(&vm->init_state, retvalp, (void *)1);
     }
     unlink_thread(vm, rec);
     free_thread_record(rec);
@@ -855,7 +839,6 @@ static long long wrap_pthread_key_create(long long keyp, long long destructor) {
     rec->next             = vm->pthread_keys;
     vm->pthread_keys      = rec;
     *(unsigned int *)keyp = (unsigned int)rec->key;
-    hashmap_put_int(&vm->init_state, keyp, (void *)1);
     return 0;
 }
 
@@ -1035,11 +1018,9 @@ static long long wrap_pthread_attr_getstack(long long attrp,
         return EINVAL;
     if (stackaddrp) {
         *(void **)stackaddrp = attr->stack_addr;
-        hashmap_put_int(&vm->init_state, stackaddrp, (void *)1);
     }
     if (stacksizep) {
         *(size_t *)stacksizep = attr->stack_size;
-        hashmap_put_int(&vm->init_state, stacksizep, (void *)1);
     }
     return 0;
 }

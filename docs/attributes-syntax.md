@@ -82,7 +82,7 @@ A function attribute on a function-pointer declarator applies to the function it
 
 ```c
 void (*log_fn)(const char *, ...) __attribute__((format(printf, 1, 2)));
-log_fn("%d", "x");  // -Wformat warning under --format-string-checks
+log_fn("%d", "x");  // -Wformat warning under -Wformat
 ```
 
 Covered: `format`, `nonnull`, `returns_nonnull`, `sentinel`, `noreturn`, `warn_unused_result`/`nodiscard`, `pure`, `const`, `malloc`, `alloc_size`, `error`, `warning`, in the GNU or `[[gnu::...]]` spelling.

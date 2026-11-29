@@ -25,7 +25,7 @@ int main(void) {
 
 ## Auto-debug-on-crash
 
-CCCC drops into the debugger when a program hits a fatal VM error or a host `SIGSEGV`, `SIGBUS`, `SIGFPE`, `SIGILL` or `SIGABRT`: unchecked NULL or out-of-bounds accesses, checked memory errors, stack overflow, invalid control-flow targets and unknown instructions. Runtime and comptime execution use the same path. You do not need `-g`.
+CCCC drops into the debugger when a program hits a fatal VM error or a host `SIGSEGV`, `SIGBUS`, `SIGFPE`, `SIGILL` or `SIGABRT`: NULL or out-of-bounds accesses the VM traps, double frees, stack overflow, invalid control-flow targets and unknown instructions. Runtime and comptime execution use the same path. You do not need `-g`.
 
 | Cause | What the debugger offers |
 |---|---|

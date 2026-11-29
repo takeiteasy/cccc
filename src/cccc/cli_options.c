@@ -20,7 +20,7 @@
 #include "config.h"
 
 const char *const cccc_optstring =
-    "0123haI:L:D:U:o:c::dvgi:PEMXSjJVCl:W:e:O::F:bt::Tmpn:rs:ABwx:";
+    "haI:L:D:U:o:c::dvgi:PEXSjJVCl:W:e:O::F:bt::Tmpn:rs:Awx:";
 
 const struct option cccc_long_options[] = {
     {"help", no_argument, 0, 'h'},
@@ -37,33 +37,11 @@ const struct option cccc_long_options[] = {
     {"ffi-decls", no_argument, 0, 'J'},
     {"compile", optional_argument, 0, 'c'},
     {"debug", no_argument, 0, 'g'},
-    {"safety", required_argument, 0, 1012},
-    {"bounds-checks", no_argument, 0, 'B'},
     {"emit-cccc", no_argument, 0, 1120},
-    {"test-run", optional_argument, 0, 1121},
     {"no-layout-guards", no_argument, 0, 1122},
     {"compiler-family", required_argument, 0, 1123},
     {"deps-file", required_argument, 0, 1124},
-    {"uaf-detection", no_argument, 0, 1078},
-    {"type-checks", no_argument, 0, 1079},
-    {"uninitialized-detection", no_argument, 0, 1038},
-    {"overflow-checks", no_argument, 0, 1034},
-    {"stack-canaries", no_argument, 0, 1039},
-    {"heap-canaries", no_argument, 0, 1080},
-    {"pointer-sanitizer", no_argument, 0, 'P'},
-    {"memory-leak-detection", no_argument, 0, 'M'},
-    {"stack-instrumentation", no_argument, 0, 1043},
-    {"stack-errors", no_argument, 0, 1005},
-    {"dangling-pointers", no_argument, 0, 1001},
-    {"alignment-checks", no_argument, 0, 1002},
-    {"provenance-tracking", no_argument, 0, 1003},
-    {"invalid-arithmetic", no_argument, 0, 1004},
-    {"format-string-checks", no_argument, 0, 1044},
-    {"random-canaries", no_argument, 0, 1081},
-    {"memory-poisoning", no_argument, 0, 1007},
-    {"memory-tagging", no_argument, 0, 1045},
     {"no-vm-heap", no_argument, 0, 'V'},
-    {"control-flow-integrity", no_argument, 0, 1111},
     {"no-comptime", no_argument, 0, 'C'},
     {"thread-safety", no_argument, 0, 'T'},
     {"include", required_argument, 0, 'I'},

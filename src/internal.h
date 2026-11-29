@@ -66,10 +66,6 @@
 #define CCCC_GIT_DESC ""
 #endif
 
-// Stack canary constant for detecting stack overflows (used when random
-// canaries disabled)
-#define STACK_CANARY 0xDEADBEEFCAFEBABELL
-
 // A function whose body is emitted only when something calls it: `static
 // inline`, or a GNU `extern inline` definition (see Obj.is_gnu_inline).
 static inline bool obj_is_inline_only(const Obj *fn) {
@@ -98,7 +94,7 @@ static inline bool obj_is_inline_only(const Obj *fn) {
 // the TLS per-thread/per-copy base allocation) will honour -- the widest
 // alignment any type requests today (64-byte vectors, #722). An explicit
 // _Alignas(N) with N > this is placed at this alignment, not N; see
-// cc_effective_align() (src/codegen_emit.c) and docs/vm.md.
+// cc_effective_align() (src/core/codegen_emit.c) and docs/vm.md.
 #define CCCC_MAX_DATA_ALIGN 64
 
 #define REG_ZERO            0 // Always zero (writes discarded)
@@ -212,34 +208,15 @@ static inline bool obj_is_inline_only(const Obj *fn) {
         rd = (operands) & 0xFF;                                                \
     } while (0)
 
-// LEA3-only flag (#676): set in the unused bits above rd (DECODE_R only
-// reads the low 8 bits, so this doesn't disturb ordinary RI decoding) to
-// suppress vm->stack_ptr_epochs recording for this LEA3's result. Set only
-// when codegen has proven the address never escapes its creating frame.
-#define LEA3_NO_RECORD ((InstrWord)(1 << 8))
-
-// LEA3/STKTAG alignment field (#1137): log2(A/8) of the alignment the address
-// is rounded up to (0 = none, 1..3 = 16/32/64). Lives above LEA3_NO_RECORD in
-// LEA3's operand word and in STKTAG's otherwise-unused first word.
+// LEA3 alignment field (#1137): log2(A/8) of the alignment the address is
+// rounded up to (0 = none, 1..3 = 16/32/64), above the rd byte of LEA3's
+// operand word.
 #define LEA3_ALIGN_SHIFT 9
 #define LEA3_ALIGN_MASK  7
 
 static inline long long cc_align_up_ll(long long v, long long a) {
     return (v + a - 1) & ~(a - 1);
 }
-
-// ENT3 masks-word flags (#703): float_param_mask/f32_param_mask only ever
-// set bits 0-7 (register params are capped at 8, see gen_function), so bit
-// 31 of each half is free. Set by codegen (patched post-body, mirroring the
-// existing ent3_stack_loc patch) when this function's body proved it needs
-// its own frame-epoch pushed -- ENT3_PUSH_EPOCH_AGG when it emits STKTAG for
-// an escaping aggregate local/param (needed in both --dangling-detection and
-// dynobjsz-only mode), ENT3_PUSH_EPOCH_SCALAR when it emits a recorded LEA3
-// for an escaping scalar (needed only under --dangling-detection, since
-// op_LEA3_fn's stack_ptr_epochs recording is itself gated on that flag).
-// See op_ENT3_fn.
-#define ENT3_PUSH_EPOCH_AGG    ((InstrWord)(1u << 31))
-#define ENT3_PUSH_EPOCH_SCALAR ((InstrWord)(1u << 31))
 
 static inline uint64_t cc_make_u64(InstrWord lo, InstrWord hi) {
     return (uint64_t)lo | ((uint64_t)hi << 32);
@@ -251,17 +228,6 @@ static inline long long cc_make_i64(InstrWord lo, InstrWord hi) {
 
 static inline InstrWord cc_i64_lo(long long val) {
     return (InstrWord)((uint64_t)val & 0xFFFFFFFFu);
-}
-
-// Composite key for vm->stack_var_meta. Two different functions whose
-// locals happen to land at the same compile-time bp-relative offset (the
-// common case, e.g. each function's first local) must not share a table
-// entry, or SCOPEIN/CHKL/MARKR/MARKW end up reading one function's variable
-// metadata while executing another's (#671). Folding the declaring
-// function's unique scope_id into the key keeps lookups O(1) via the
-// existing flat HashMap instead of falling back to a linear scan.
-static inline long long stack_var_meta_key(int scope_id, long long offset) {
-    return ((int64_t)scope_id << 32) | (uint32_t)offset;
 }
 
 static inline InstrWord cc_i64_hi(long long val) {
@@ -1407,20 +1373,6 @@ typedef struct ExecState {
     long long *stack_seg;
     long long *stack_base;
     size_t     stack_committed;
-    long long *shadow_stack;
-    long long *shadow_sp;
-    HashMap    init_state;
-    // Per-thread dangling-detector state (#866) -- see the comment above
-    // VirtualMachine's own copy of these fields in cccc.h. frame_epoch_counter
-    // starts at 0 for a brand-new thread (via cccc_exec_state_alloc_stack's
-    // memset) and is safe to do so: it only needs to be monotonic *within*
-    // one stack's address range to disambiguate a reused address's old vs.
-    // new occupant, and no two threads ever share a stack allocation.
-    unsigned long long frame_epoch_counter;
-    FrameEpochs        frame_epochs;
-    HashMap            live_epochs;
-    HashMap            stack_ptr_epochs;
-    StackIntervals     stack_intervals;
     HeapMarks          heap_marks;
     unsigned           heap_owner;
     // Set by the POSIX blocking helpers (posix_util.c) so a thread resuming
@@ -1656,27 +1608,6 @@ extern VirtualMachine *cc_running_vm;
 // cc_destroy. Every comptime __builtin_* reads this instead of taking an
 // explicit VirtualMachine* parameter.
 extern VirtualMachine *__builtin_current_vm;
-
-// ops.c (included into vm.c) — propagate the #653 heap type shadow from
-// src to dst, exposed for the memcpy/memmove shims in stdlib/string.c
-// (host-function writes to guest heap memory have no other VM hook). A
-// no-op when --type-checks is off or either range isn't in the tracked
-// heap; see type_shadow_copy's doc comment in ops.c for full semantics.
-void cc_type_shadow_copy(VirtualMachine *vm, void *dst, const void *src,
-                         size_t len);
-
-// ops.c (included into vm.c) -- #769: exposed for wrap_qsort's shim in
-// stdlib/stdlib.c, so a host qsort() call can preserve the #653 type shadow
-// across the sort instead of clearing it. cc_type_shadow_elements_uniform
-// returns true iff every `size`-byte element in [base, base+nmemb*size)
-// carries the same shadow byte pattern as element 0 (see its doc comment in
-// ops.c) -- a permutation of such an array can't change what's caught, so
-// wrap_qsort skips the clear when this holds both before and after the
-// underlying host qsort() runs. cc_type_shadow_clear_range is a plain
-// segment-agnostic clear (heap or globals) for when it doesn't.
-bool cc_type_shadow_elements_uniform(VirtualMachine *vm, const void *base,
-                                     size_t nmemb, size_t size);
-void cc_type_shadow_clear_range(VirtualMachine *vm, void *p, size_t len);
 
 // Preprocess include/cccc/testing.h and register CCCC_ASSERT* macros; see
 // cc_inject_test_header's definition (src/testing.c) for the full contract.

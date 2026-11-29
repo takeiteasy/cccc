@@ -18,8 +18,7 @@
 */
 
 // Host-side test for cc_debug_reload: a file loaded into a REPL session is
-// edited on disk and reloaded. Runs under CFI, stack canaries and
-// dangling-pointer detection so a desynced stack or stale frame tag fails.
+// edited on disk and reloaded.
 
 #include "internal.h"
 
@@ -208,7 +207,7 @@ static void test_running_program(void) {
                           "plain();\n"
                           "}\n");
 
-    cc_init(&vm, CCCC_CFI | CCCC_STACK_CANARIES | CCCC_DANGLING_DETECT);
+    cc_init(&vm, 0);
     vm.compiler.compiler_family = CCCC_COMPILER_FAMILY_GCC;
     init_mode_macros(&vm);
     register_stdlib_functions(&vm);
@@ -416,7 +415,7 @@ static void test_comptime(void) {
     write_ct("@comptime Node *val(void) { return MakeIntLiteral(42); }",
              "val()", "1", "");
 
-    cc_init(&vm, CCCC_CFI | CCCC_STACK_CANARIES | CCCC_DANGLING_DETECT);
+    cc_init(&vm, 0);
     vm.collect_errors           = true;
     vm.compiler.compiler_family = CCCC_COMPILER_FAMILY_GCC;
     init_mode_macros(&vm);
@@ -480,7 +479,7 @@ static void test_comptime_state(void) {
         "  return a() + b() + c() + r + keep;\n"
         "}\n");
 
-    cc_init(&vm, CCCC_CFI | CCCC_STACK_CANARIES | CCCC_DANGLING_DETECT);
+    cc_init(&vm, 0);
     vm.collect_errors           = true;
     vm.compiler.compiler_family = CCCC_COMPILER_FAMILY_GCC;
     init_mode_macros(&vm);
@@ -507,8 +506,7 @@ int main(void) {
         fprintf(stderr, "FAIL: mkdtemp\n");
         return 1;
     }
-    cc_init(&vm, CCCC_ENABLE_DEBUGGER | CCCC_CFI | CCCC_STACK_CANARIES |
-                     CCCC_DANGLING_DETECT);
+    cc_init(&vm, CCCC_ENABLE_DEBUGGER);
     vm.compiler.compiler_family = CCCC_COMPILER_FAMILY_GCC;
     init_mode_macros(&vm);
     register_stdlib_functions(&vm);

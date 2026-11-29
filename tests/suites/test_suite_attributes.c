@@ -185,7 +185,7 @@ int test_fallthrough_attribute(void) {
 }
 
 // test_format_attribute_custom
-[[cccc::test(return = 42, flags = "--format-string-checks")]]
+[[cccc::test(return = 42, flags = "-Wformat")]]
 int test_format_attribute_custom(void) {
     // Valid calls — should pass without warning
     my_printf("Hello\n");

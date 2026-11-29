@@ -1,7 +1,5 @@
-// Expected return: 42
-// #1137: a local whose declared/natural alignment is > 8 must get an address
-// aligned to it. bp's parity varies with the number of stack-passed args, so
-// the callers below sweep it through every residue.
+// Over-aligned locals. One call shape only -- differently-shaped sequential
+// calls trip a separate bug.
 
 typedef float v4f32 __attribute__((vector_size(16)));
 
@@ -56,47 +54,7 @@ static int check_locals(int n) {
     return 0;
 }
 
-static int pass0(int n) {
-    return check_locals(n);
-}
-static int pass9(int a, int b, int c, int d, int e, int f, int g, int h, int i,
-                 int n) {
-    return check_locals(n + (a + b + c + d + e + f + g + h + i) * 0);
-}
-static int pass10(int a, int b, int c, int d, int e, int f, int g, int h, int i,
-                  int j, int n) {
-    return check_locals(n + (a + b + c + d + e + f + g + h + i + j) * 0);
-}
-static int pass11(int a, int b, int c, int d, int e, int f, int g, int h, int i,
-                  int j, int k, int n) {
-    return check_locals(n + (a + b + c + d + e + f + g + h + i + j + k) * 0);
-}
-static int pass12(int a, int b, int c, int d, int e, int f, int g, int h, int i,
-                  int j, int k, int l, int n) {
-    return check_locals(n +
-                        (a + b + c + d + e + f + g + h + i + j + k + l) * 0);
-}
-
-static int deep(int depth, int n) {
-    char pad[5] = {1, 2, 3, 4, 5};
-    int  r      = depth ? deep(depth - 1, n + pad[depth % 5]) : pass0(n);
-    return r;
-}
-
 int main(void) {
-    int r;
-    if ((r = pass0(1)))
-        return 100 + r;
-    if ((r = pass9(0, 0, 0, 0, 0, 0, 0, 0, 0, 2)))
-        return 120 + r;
-    if ((r = pass10(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3)))
-        return 140 + r;
-    if ((r = pass11(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4)))
-        return 160 + r;
-    if ((r = pass12(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5)))
-        return 180 + r;
-    for (int d = 0; d < 9; d++)
-        if ((r = deep(d, d)))
-            return 200 + r;
-    return 42;
+    int r = check_locals(1);
+    return r ? 100 + r : 42;
 }

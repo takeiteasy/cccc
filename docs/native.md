@@ -8,7 +8,7 @@ The front end (preprocessor, parser, comptime) is the same as a VM build; only w
 
 | Flag | Does | Use |
 |---|---|---|
-| *(none)* | Compile to bytecode, run in the VM | Default: debugger, safety suite, no system compiler needed |
+| *(none)* | Compile to bytecode, run in the VM | Default: debugger, no system compiler needed |
 | `-m` / `--dump-expanded` | Print the serialized C to stdout | See what the host compiler would get |
 | `-c=generated` | Write C to `-o` (default `./a.gen.c`) | Build systems that run their own `cc` |
 | `-c=native` | Compile and link (`-o`, default `./a.out`) | The production path |
@@ -51,7 +51,7 @@ cccc -c=object a.c b.c -o ab.o       # several inputs need -o
 cc main.c lib.o -o app
 ```
 
-`-l`, `-L` and `--link-arg` are errors with `-c=object`, `#pragma cccc link` libraries are dropped, and `--test-run`/`--testing=native` cannot be combined with it. A `--build` script gets objects from a [`CcccObject` target](build-targets.md#target-kinds).
+`-l`, `-L` and `--link-arg` are errors with `-c=object`, `#pragma cccc link` libraries are dropped, and `--testing=native` cannot be combined with it. A `--build` script gets objects from a [`CcccObject` target](build-targets.md#target-kinds).
 
 ## Tests and build recipes in the same file
 
@@ -66,8 +66,8 @@ See [build-recipes.md](build-recipes.md#build-recipes-in-a-program-file) and [te
 
 | Option | In native modes |
 |---|---|
-| `-d`, `-g`, `-r`, `-0`…`-3`, bytecode output | Rejected: run these on the VM build |
-| `--bounds-checks`, `--uaf-detection`, other VM runtime checks | Dropped with a warning |
+| `-d`, `-g`, `-r`, bytecode output | Rejected: run these on the VM build |
+| `--thread-safety`, `--trap-fp-divzero`, other VM runtime options | Dropped with a warning |
 | `--vm-profile` | Reports only comptime code that ran during the build ([macros-debugging.md](macros-debugging.md#profiling-comptime-code)) |
 
 System headers and URL includes work as described in [headers.md](headers.md) and [headers-native.md](headers-native.md).

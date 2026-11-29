@@ -140,19 +140,16 @@ typedef struct __cccc_va_list va_list;
  * - stack_ptr: address of the first stack variadic arg
  * - reg_count: how many varargs fit in the remaining register spill slots
  *
- * Stack geometry: ENT3 spills the 8 argument registers to bp[-1-canary]
- * downward, so named parameter i lives at bp[-(i+1)-canary] and the first
- * variadic one at bp[-(N+1)-canary] for N named parameters. Params past the
+ * Stack geometry: ENT3 spills the 8 argument registers to bp[-1]
+ * downward, so named parameter i lives at bp[-(i+1)] and the first
+ * variadic one at bp[-(N+1)] for N named parameters. Params past the
  * eighth are copied into local slots by ENT3; the first stack variadic arg
  * follows them in the caller's frame.
  *
  * N comes from __cccc_va_named_count(), which codegen replaces with the length
  * of the enclosing function's parameter list (the list ENT3 spills), so the
  * geometry never depends on where `last` itself ended up.
- * __builtin_frame_address compiles to LEA 0, which gives bp. Under
- * --stack-canaries, ENT3 reserves bp[-1] for the canary and shifts everything
- * one slot lower (#445);
- * __CCCC_STACK_CANARIES__ is 1 when canaries are on, else 0.
+ * __builtin_frame_address compiles to LEA 0, which gives bp.
  *
  * -c=native: __cccc_va_start() (src/parse_postfix.c) wraps this expansion as
  * its trailing argument and stamps `ap`/`last` onto it as serializer
@@ -164,7 +161,7 @@ typedef struct __cccc_va_list va_list;
     ({                                                                           \
         long long *__bp    = (long long *)__builtin_frame_address(0);            \
         int        __named = __cccc_va_named_count();                            \
-        (ap).reg_ptr   = (char *)(__bp - __named - 1 - __CCCC_STACK_CANARIES__); \
+        (ap).reg_ptr   = (char *)(__bp - __named - 1);                           \
         (ap).reg_count = __named < 8 ? 8 - __named : 0;                          \
         (ap).stack_ptr = (char *)(__bp + 2 + (__named > 8 ? __named - 8 : 0));   \
         (void)0;                                                                 \

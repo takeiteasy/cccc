@@ -371,8 +371,8 @@ double eval_double(VirtualMachine *vm, Node *node);
 // receive the two parts as host doubles (a `long double _Complex` element
 // carries only 8 meaningful bytes everywhere in this compiler, matching
 // eval_double for TY_LDOUBLE). Mirrors gen_complex_expr's naive textbook
-// arithmetic (src/codegen_addr.c) so a global initializer and the identical
-// expression in a local fold to the same bits.
+// arithmetic (src/core/codegen_addr.c) so a global initializer and the
+// identical expression in a local fold to the same bits.
 void eval_complex(VirtualMachine *vm, Node *node, double *re, double *im);
 // True if a constant expression is nonzero (a float or complex one by value,
 // not truncated to an integer first).

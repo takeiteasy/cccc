@@ -67,7 +67,6 @@ expect_exit 42 "$CCCC" $FLAGS streams.c
 grep -q to-stdout out.txt || fail "stdout missing"
 grep -q to-stderr err.txt || fail "stderr missing"
 expect_exit 42 "$CCCC" $FLAGS getopt_env.c
-expect_exit 42 "$CCCC" $FLAGS -3 getopt_env.c
 expect_exit 42 "$CCCC" $FLAGS defines_main.c defines_other.c
 
 expect_exit 0 "$CCCC" $FLAGS -c=native -o streams_native streams.c

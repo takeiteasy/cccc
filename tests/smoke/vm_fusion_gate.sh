@@ -1,5 +1,4 @@
-# The fused indexed load/store and multiply-add opcodes are emitted by default
-# and never under a flag whose checks they would skip.
+# The fused indexed load/store and multiply-add opcodes are emitted by default.
 . "$(dirname "$0")/lib.sh"
 
 cat >prog.c <<'EOF'
@@ -26,21 +25,3 @@ expect_exit 0 "$CCCC" -d prog.c
 for op in LDR_INDEX_W STR_INDEX_W FLDR_INDEX MULADD3 MULADDI3 MULI3 FMADD3; do
     grep -q "$op" out.txt || fail "$op not emitted by default"
 done
-
-for flag in -B --uaf-detection --type-checks \
-    --uninitialized-detection --overflow-checks --stack-instrumentation \
-    --dangling-pointers --provenance-tracking --invalid-arithmetic -1 -2 -3; do
-    expect_exit 42 "$CCCC" "$flag" prog.c
-    expect_exit 0 "$CCCC" "$flag" -d prog.c
-    ! grep -Eq "$FUSED" out.txt || fail "$flag still emits a fused opcode"
-done
-
-cat >oob.c <<'EOF'
-int main(void) {
-    int a[4] = {1, 2, 3, 4};
-    volatile int i = 9;
-    a[i] = 1;
-    return a[i] + 42;
-}
-EOF
-expect_fail "$CCCC" -B oob.c

@@ -341,9 +341,8 @@ int test_wchar_uchar_headers(void) {
 }
 
 // [from test_format_string_valid]
-// Format string validation: valid printf/sprintf calls with
-// --format-string-checks.
-[[cccc::test(return = 42, flags = "--format-string-checks")]]
+// Format string validation: valid printf/sprintf calls with -Wformat.
+[[cccc::test(return = 42, flags = "-Wformat")]]
 int test_format_string_valid(void) {
     char buf[100];
     printf("Number: %d\n", 42);
@@ -357,7 +356,7 @@ int test_format_string_valid(void) {
 
 // [from test_format_string_complex]
 // Format string validation: * width/precision specifiers, length modifiers.
-[[cccc::test(return = 42, flags = "--format-string-checks")]]
+[[cccc::test(return = 42, flags = "-Wformat")]]
 int test_format_string_complex(void) {
     printf("Width from arg: %*d\n", 10, 42);
     printf("Precision from arg: %.*f\n", 2, 3.14159);
@@ -369,7 +368,7 @@ int test_format_string_complex(void) {
 
 // [from test_format_length_modifier_valid]
 // Format string validation: length modifiers with correct types.
-[[cccc::test(return = 42, flags = "--format-string-checks")]]
+[[cccc::test(return = 42, flags = "-Wformat")]]
 int test_format_length_modifier_valid(void) {
     long          l  = 42L;
     unsigned long ul = 100UL;

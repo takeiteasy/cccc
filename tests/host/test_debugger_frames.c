@@ -19,8 +19,7 @@
 
 // Host-side test for the debugger's frame control: guest code calls a host
 // hook, which schedules cc_debug_return()/cc_debug_restart() on a frame of the
-// running program. Runs under CFI, stack canaries and dangling-pointer
-// detection so a desynced shadow stack, canary or frame epoch fails the test.
+// running program.
 
 #include "internal.h"
 
@@ -154,7 +153,7 @@ static void test_return(void) {
     arm(0, "-1");
     CHECK(eval("outer()") == 99, "negative return value");
 
-    // Later calls still pass CFI, canary and liveness checks.
+    // Later calls still work.
     plan.fire = 0;
     CHECK(eval("outer()") == 101, "state consistent afterwards");
 }
@@ -1015,8 +1014,7 @@ static void test_many_symbols(void) {
 }
 
 int main(void) {
-    cc_init(&vm, CCCC_ENABLE_DEBUGGER | CCCC_CFI | CCCC_STACK_CANARIES |
-                     CCCC_DANGLING_DETECT);
+    cc_init(&vm, CCCC_ENABLE_DEBUGGER);
     vm.compiler.compiler_family = CCCC_COMPILER_FAMILY_GCC;
     init_mode_macros(&vm);
     register_stdlib_functions(&vm);

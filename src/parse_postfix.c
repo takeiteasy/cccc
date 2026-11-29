@@ -1362,8 +1362,8 @@ static Node *finish_call(VirtualMachine *vm, Node *fn, Type *ty,
         warn_tok(vm, fn->tok, CCCC_WARN_ATTRIBUTES, "%s",
                  type_attrs(ty)->attr_warning_msg);
 
-    // Validate format string arguments when -F is active
-    if (!deferred_splice && (vm->flags & CCCC_FORMAT_STR_CHECKS))
+    // Validate printf-style format strings under -Wformat
+    if (!deferred_splice && (vm->compiler.warnings & CCCC_WARN_FORMAT))
         validate_format_call(vm, tok, ty, head_next);
 
     // __attribute__((nonnull)): warn on statically-provable-null arguments.

@@ -9,7 +9,7 @@
 // --leaks reruns a passing test under `leaks -atExit` (macOS) or valgrind
 // (elsewhere) and fails on a leak in cccc itself; --testing children are not
 // followed. Guest malloc is made visible with -V unless the test needs the VM
-// heap (a safety flag, --testing, or CCCC_LEAKS_KEEP_VM_HEAP). An
+// heap (-V, --testing, or CCCC_LEAKS_KEEP_VM_HEAP). An
 // EXPECT_COMPILE_ERROR test is not rerun: error() exits without teardown.
 //
 // --native builds the test with -c=native and runs the binary (a --testing
@@ -815,23 +815,7 @@ static int lint(char **files, int n) {
 // ---- --leaks ---------------------------------------------------------------
 
 static int uses_vm_heap(const Header *h) {
-    static const char *const flags[] = {"--bounds-checks",
-                                        "-B",
-                                        "--uaf-detection",
-                                        "--type-checks",
-                                        "--heap-canaries",
-                                        "-M",
-                                        "--memory-leak-detection",
-                                        "--memory-tagging",
-                                        "-P",
-                                        "--pointer-sanitizer",
-                                        "-1",
-                                        "-2",
-                                        "-3",
-                                        "--safety=basic",
-                                        "--safety=standard",
-                                        "--safety=max",
-                                        "-V"};
+    static const char *const flags[] = {"-V"};
     for (int i = 0; i < h->nflags; i++)
         for (size_t j = 0; j < sizeof(flags) / sizeof(*flags); j++)
             if (!strcmp(h->flags[i], flags[j]))

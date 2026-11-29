@@ -149,7 +149,7 @@ static int push_input_dir_i(char *key, int keylen, void *val, void *user_data) {
     return 0;
 }
 
-// Defined in src/codegen_regalloc.c, declared in codegen_internal.h.
+// Defined in src/core/codegen_regalloc.c, declared in codegen_internal.h.
 int find_ffi_function(VirtualMachine *vm, const char *name);
 
 // #1065: argv_push() (src/exec.c) stores the pointer it's given, it does
@@ -716,20 +716,6 @@ static void usage(const char *argv0, int exit_code) {
         "\t   --run                 Run main() in the VM (the default); after "
         "--testing or\n");
     printf("\t                         --build, runs only if they succeed.\n");
-    printf("\t   --test-run[=LEVEL]    Run the program under the VM "
-           "(safety=max by default; LEVEL\n");
-    printf("\t                         accepts none/basic/standard/max or "
-           "0/1/2/3, same as --safety=)\n");
-    printf("\t                         before compiling. Refuses to compile "
-           "(nonzero exit, no\n");
-    printf("\t                         artifact written) if the run crashes, "
-           "hits a VM-detected\n");
-    printf("\t                         safety violation, or hangs; the exit "
-           "code itself is not\n");
-    printf("\t                         checked. Implies -c=native when no -c "
-           "is given; an\n");
-    printf(
-        "\t                         explicit -c=FMT still picks the format\n");
     printf("\t-o/--out <file>          Output file. For -c=native, defaults to "
            "./a.out if omitted.\n");
     printf("\t                         For -c=generated, defaults to "
@@ -854,66 +840,14 @@ static void usage(const char *argv0, int exit_code) {
     printf("\t-w/--Werror         Treat enabled warnings as errors\n");
     printf("\t-Werror=<name>      Treat one warning category as an error\n");
     printf("\t-Wno-error=<name>   Do not promote one warning category\n");
-    printf("\nSafety Levels (preset flag combinations):\n");
-    printf("\t-0/--safety=none     No safety checks (VM heap stays on by "
-           "default; add -V to also "
-           "use the host allocator)\n");
-    printf("\t-1/--safety=basic    Essential low-overhead checks (~5-10%% "
-           "overhead)\n");
-    printf("\t-2/--safety=standard Comprehensive development safety (~20-40%% "
-           "overhead)\n");
-    printf("\t-3/--safety=max      All safety features for deep debugging "
-           "(~60-100%%+ overhead)\n");
-    printf("\nMemory Safety Options (can be combined with safety levels):\n");
-    printf("\t-B/--bounds-checks           Runtime array bounds checking\n");
-    printf("\t   --uaf-detection           Use-after-free detection\n");
-    printf("\t   --control-flow-integrity  Control-flow integrity (indirect "
-           "call validation)\n");
-    printf("\t   --type-checks             Runtime type checking on pointer "
-           "dereferences\n");
-    printf("\t   --uninitialized-detection Uninitialized variable detection\n");
-    printf("\t   --overflow-checks         Detect signed integer overflow\n");
-    printf("\t   --stack-canaries          Stack overflow protection\n");
-    printf("\t   --heap-canaries           Heap overflow protection\n");
-    printf("\t-M/--memory-leak-detection   Track allocations and report leaks "
-           "at exit\n");
-    printf("\t   --stack-instrumentation   Track stack variable lifetimes and "
-           "accesses\n");
-    printf("\t   --stack-errors            Enable runtime errors for stack "
-           "instrumentation\n");
-    printf("\t-P/--pointer-sanitizer       Enable all pointer checks (bounds, "
-           "UAF, type)\n");
-    printf("\t   --dangling-pointers       Detect use of stack pointers after "
-           "function return\n");
-    printf(
-        "\t   --alignment-checks        Validate pointer alignment for type\n");
-    printf("\t   --provenance-tracking     Track pointer origin and validate "
-           "operations\n");
-    printf("\t   --invalid-arithmetic      Detect pointer arithmetic outside "
-           "object bounds\n");
-    printf("\t   --format-string-checks    Validate format strings in "
-           "printf-family functions\n");
-    printf("\t   --random-canaries         Use random stack canaries (prevents "
-           "predictable bypass)\n");
-    printf("\t   --memory-poisoning        Poison allocated/freed memory "
-           "(0xCD/0xDD patterns)\n");
-    printf("\t   --memory-tagging          Temporal memory tagging (track "
-           "pointer generation tags)\n");
     printf("\t-T/--thread-safety           Threading safety diagnostics: race "
            "detection, lock-order\n"
            "\t                             inversion, double-lock, and atomic "
            "cast warnings\n");
     printf("\t-V/--no-vm-heap             VM heap is on by default; pass -V to "
            "route malloc/free\n");
-    printf("\t                             through the host allocator instead. "
-           "Not compatible with\n");
-    printf("\t                             -1/-2/-3 (or "
-           "--safety=basic/standard/max), or with\n");
-    printf("\t                             "
-           "--bounds-checks/--uaf-detection/--type-checks/\n");
-    printf("\t                             "
-           "--heap-canaries/--memory-leak-detection/--memory-tagging,\n");
-    printf("\t                             which require it\n");
+    printf("\t                             through the host allocator "
+           "instead\n");
     printf("\nFFI Safety Options:\n");
     printf("\t   --ffi-allow=list       Allow only comma-separated native "
            "function names\n");
@@ -1397,7 +1331,7 @@ static char **build_source_argv(int *prog_argc, int argc, const char *argv[],
     return prog_argv;
 }
 
-// VM-only runtime flags (safety instrumentation + debug support) and their
+// VM-only runtime flags (debug and trap options) and their
 // CLI spelling, for the "-c=native"/"-m"/"-c=generated ignores these" warning
 // below (#924). Deliberately excludes
 // CCCC_VM_HEAP (forcing the VM-managed heap allocator is meaningless outside
@@ -1410,32 +1344,13 @@ static const struct {
     uint32_t    bit;
     const char *name;
 } ignored_vm_flag_names[] = {
-    {CCCC_BOUNDS_CHECKS, "--bounds-checks"},
-    {CCCC_UAF_DETECTION, "--uaf-detection"},
-    {CCCC_TYPE_CHECKS, "--type-checks"},
-    {CCCC_UNINIT_DETECTION, "--uninitialized-detection"},
-    {CCCC_OVERFLOW_CHECKS, "--overflow-checks"},
-    {CCCC_STACK_CANARIES, "--stack-canaries"},
-    {CCCC_HEAP_CANARIES, "--heap-canaries"},
-    {CCCC_MEMORY_LEAK_DETECT, "--memory-leak-detection"},
-    {CCCC_STACK_INSTR, "--stack-instrumentation"},
-    {CCCC_DANGLING_DETECT, "--dangling-pointers"},
-    {CCCC_ALIGNMENT_CHECKS, "--alignment-checks"},
-    {CCCC_PROVENANCE_TRACK, "--provenance-tracking"},
-    {CCCC_INVALID_ARITH, "--invalid-arithmetic"},
-    {CCCC_STACK_INSTR_ERRORS, "--stack-errors"},
-    {CCCC_FORMAT_STR_CHECKS, "--format-string-checks"},
-    {CCCC_RANDOM_CANARIES, "--random-canaries"},
-    {CCCC_MEMORY_POISONING, "--memory-poisoning"},
-    {CCCC_MEMORY_TAGGING, "--memory-tagging"},
-    {CCCC_CFI, "--control-flow-integrity"},
     {CCCC_ENABLE_DEBUGGER, "--debug"},
     {CCCC_THREAD_SAFETY, "--thread-safety"},
     {CCCC_NO_DEBUG_ON_CRASH, "--no-debug-on-crash"},
     {CCCC_TRAP_FP_DIVZERO, "--trap-fp-divzero"},
 };
 
-// Prints "warning: <context> ignores VM runtime safety/debug options
+// Prints "warning: <context> ignores VM runtime options
 // (--a, --b, ...): they are enforced by the CCCC VM only" for every bit of
 // `flags` that names a VM-only feature, then returns `flags` with those
 // bits cleared -- the caller passes the result on instead of the flags
@@ -1450,8 +1365,7 @@ static uint32_t warn_ignored_vm_flags(uint32_t flags, const char *context) {
         relevant |= ignored_vm_flag_names[i].bit;
     if (!(flags & relevant))
         return flags;
-    fprintf(stderr, "warning: %s ignores VM runtime safety/debug options (",
-            context);
+    fprintf(stderr, "warning: %s ignores VM runtime options (", context);
     bool first = true;
     for (size_t i = 0;
          i < sizeof(ignored_vm_flag_names) / sizeof(ignored_vm_flag_names[0]);
@@ -1556,11 +1470,6 @@ int main(int argc, const char *argv[]) {
     int          verbose             = 0;    // -v
     uint32_t flags = CCCC_VM_HEAP; // CCCCFlags bitfield for runtime features;
                                    // VM heap is on by default (#665)
-    uint32_t cli_flags_mask = 0;   // Bits explicitly set via CLI; wins over
-                                   // #pragma cccc config(...) (#357)
-    bool safety_level_gt0 =
-        false; // True if -1/-2/-3 or --safety=basic/standard/max was requested
-               // (#665)
     bool vm_heap_disable_requested =
         false; // True if -V/--no-vm-heap was passed (now toggles the heap off)
                // (#665)
@@ -1593,10 +1502,7 @@ int main(int argc, const char *argv[]) {
     int      x86_isa               = 0; // -mavx / -mavx2 / -mavx512f (1/2/3)
     int      emit_cccc_mode        = 0;                     // --emit-cccc
     int      no_layout_guards_mode = 0; // --no-layout-guards (#1172)
-    int      test_run_mode         = 0; // --test-run[=LEVEL]
     int      run_mode              = 0; // --run
-    uint64_t test_run_flags =
-        0;                // safety preset bits for --test-run's VM smoke test
     int native_object = 0; // -c=object: native compile, stop before linking
     int compile_only = 0; // -c (set whenever -c/--compile is given; semantics:
                           //   "compile, do not execute". -c=native hands off to
@@ -1746,60 +1652,6 @@ int main(int argc, const char *argv[]) {
             case 1118: // --version
                 print_version();
                 exit(0);
-            case '0':
-                // Safety level 0: None - explicitly clear all safety flags, but
-                // VM heap stays on by default (#665); use -V to turn it off
-                // too.
-                flags             = CCCC_VM_HEAP;
-                safety_level_gt0  = false;
-                cli_flags_mask   |= CCCC_SAFETY_PRESET_BITS;
-                break;
-            case '1':
-                // Safety level 1: Basic - essential low-overhead checks
-                flags            |= CCCC_SAFETY_BASIC;
-                safety_level_gt0  = true;
-                cli_flags_mask   |= CCCC_SAFETY_PRESET_BITS;
-                break;
-            case '2':
-                // Safety level 2: Standard - comprehensive development safety
-                flags            |= CCCC_SAFETY_STANDARD;
-                safety_level_gt0  = true;
-                cli_flags_mask   |= CCCC_SAFETY_PRESET_BITS;
-                break;
-            case '3':
-                // Safety level 3: Maximum - all safety features
-                flags            |= CCCC_SAFETY_MAX;
-                safety_level_gt0  = true;
-                cli_flags_mask   |= CCCC_SAFETY_PRESET_BITS;
-                break;
-            case 1012:
-                // --safety=<level> flag
-                if (strncmp(optarg, "none", sizeof("none")) == 0 ||
-                    strncmp(optarg, "0", sizeof("0")) == 0) {
-                    flags            = CCCC_VM_HEAP;
-                    safety_level_gt0 = false;
-                } else if (strncmp(optarg, "basic", sizeof("basic")) == 0 ||
-                           strncmp(optarg, "1", sizeof("1")) == 0) {
-                    flags            |= CCCC_SAFETY_BASIC;
-                    safety_level_gt0  = true;
-                } else if (strncmp(optarg, "standard", sizeof("standard")) ==
-                               0 ||
-                           strncmp(optarg, "2", sizeof("2")) == 0) {
-                    flags            |= CCCC_SAFETY_STANDARD;
-                    safety_level_gt0  = true;
-                } else if (strncmp(optarg, "max", sizeof("max")) == 0 ||
-                           strncmp(optarg, "3", sizeof("3")) == 0) {
-                    flags            |= CCCC_SAFETY_MAX;
-                    safety_level_gt0  = true;
-                } else {
-                    fprintf(stderr,
-                            "error: invalid safety level '%s' (use "
-                            "none/basic/standard/max or 0/1/2/3)\n",
-                            optarg);
-                    usage(argv[0], 1);
-                }
-                cli_flags_mask |= CCCC_SAFETY_PRESET_BITS;
-                break;
             case 'o':
                 if (out_file) {
                     fprintf(stderr, "error: only one -o/--out allowed\n");
@@ -1851,88 +1703,17 @@ int main(int argc, const char *argv[]) {
                 undefs = realloc(undefs, sizeof(*undefs) * (undefs_count + 1));
                 undefs[undefs_count++] = strdup(optarg);
                 break;
-            case 'B': // --bounds-checks
-                flags          |= CCCC_BOUNDS_CHECKS;
-                cli_flags_mask |= CCCC_BOUNDS_CHECKS;
-                break;
-            case 1078: // --uaf-detection
-                flags          |= CCCC_UAF_DETECTION;
-                cli_flags_mask |= CCCC_UAF_DETECTION;
-                break;
-            case 1079: // --type-checks
-                flags          |= CCCC_TYPE_CHECKS;
-                cli_flags_mask |= CCCC_TYPE_CHECKS;
-                break;
-            case 1038: // --uninitialized-detection
-                flags |= CCCC_UNINIT_DETECTION;
-                break;
-            case 1034: // --overflow-checks
-                flags          |= CCCC_OVERFLOW_CHECKS;
-                cli_flags_mask |= CCCC_OVERFLOW_CHECKS;
-                break;
-
-            case 1039: // --stack-canaries
-                flags          |= CCCC_STACK_CANARIES;
-                cli_flags_mask |= CCCC_STACK_CANARIES;
-                break;
-            case 1080: // --heap-canaries
-                flags          |= CCCC_HEAP_CANARIES;
-                cli_flags_mask |= CCCC_HEAP_CANARIES;
-                break;
-            case 'P': // --pointer-sanitizer
-                flags          |= CCCC_POINTER_SANITIZER;
-                cli_flags_mask |= CCCC_POINTER_SANITIZER;
-                break;
-            case 'M': // --memory-leak-detection
-                flags          |= CCCC_MEMORY_LEAK_DETECT;
-                cli_flags_mask |= CCCC_MEMORY_LEAK_DETECT;
-                break;
-            case 1043: // --stack-instrumentation
-                flags |= CCCC_STACK_INSTR;
-                break;
-            case 1001:
-                flags |= CCCC_DANGLING_DETECT;
-                break;
-            case 1002:
-                flags |= CCCC_ALIGNMENT_CHECKS;
-                break;
-            case 1003:
-                flags |= CCCC_PROVENANCE_TRACK;
-                break;
-            case 1004:
-                flags |= CCCC_INVALID_ARITH;
-                break;
-            case 1005:
-                flags |= CCCC_STACK_INSTR_ERRORS;
-                break;
-            case 1044: // --format-string-checks
-                flags    |= CCCC_FORMAT_STR_CHECKS;
-                warnings |= CCCC_WARN_FORMAT;
-                break;
-            case 1081: // --random-canaries
-                flags |= CCCC_RANDOM_CANARIES;
-                break;
-            case 1007:
-                flags |= CCCC_MEMORY_POISONING;
-                break;
-            case 1045: // --memory-tagging
-                flags          |= CCCC_MEMORY_TAGGING;
-                cli_flags_mask |= CCCC_MEMORY_TAGGING;
-                break;
             case 'T': // --thread-safety
                 flags |= CCCC_THREAD_SAFETY;
                 break;
             case 'V':
-                // VM heap is on by default (#665); -V/--no-vm-heap now toggles
-                // it off. Resolved after the option loop since it must see the
-                // final safety level regardless of flag order.
+                // VM heap is on by default; -V/--no-vm-heap toggles it off.
                 vm_heap_disable_requested = true;
                 break;
             case 'C':
                 no_comptime = 1;
                 break;
-            case 1111: // --control-flow-integrity (long form only)
-                flags |= CCCC_CFI;
+            case 'P': // gcc's -P: -E never prints line markers
                 break;
             case 'p':
                 print_tokens = 1;
@@ -2164,8 +1945,7 @@ int main(int argc, const char *argv[]) {
                 flags            |= CCCC_FFI_ERRORS_FATAL;
                 break;
             case 1116: // --trap-fp-divzero
-                flags          |= CCCC_TRAP_FP_DIVZERO;
-                cli_flags_mask |= CCCC_TRAP_FP_DIVZERO;
+                flags |= CCCC_TRAP_FP_DIVZERO;
                 break;
             case 1024:
                 enable_ffi_type_checking = 1;
@@ -2281,32 +2061,6 @@ int main(int argc, const char *argv[]) {
                 free(deps_file);
                 deps_file = strdup(optarg);
                 break;
-            case 1121: { // --test-run[=LEVEL]
-                test_run_mode     = 1;
-                const char *level = optarg;
-                if (level && level[0] == '=')
-                    level++;
-                if (!level || !*level || strcmp(level, "max") == 0 ||
-                    strcmp(level, "3") == 0) {
-                    test_run_flags = CCCC_SAFETY_MAX;
-                } else if (strcmp(level, "none") == 0 ||
-                           strcmp(level, "0") == 0) {
-                    test_run_flags = CCCC_VM_HEAP;
-                } else if (strcmp(level, "basic") == 0 ||
-                           strcmp(level, "1") == 0) {
-                    test_run_flags = CCCC_SAFETY_BASIC;
-                } else if (strcmp(level, "standard") == 0 ||
-                           strcmp(level, "2") == 0) {
-                    test_run_flags = CCCC_SAFETY_STANDARD;
-                } else {
-                    fprintf(stderr,
-                            "error: invalid --test-run level '%s' (use "
-                            "none/basic/standard/max or 0/1/2/3)\n",
-                            level);
-                    usage(argv[0], 1);
-                }
-                break;
-            }
             case 1071: // --no-debug-on-crash
                 flags |= CCCC_NO_DEBUG_ON_CRASH;
                 break;
@@ -2503,38 +2257,8 @@ int main(int argc, const char *argv[]) {
         }
     }
 
-    // Resolve -V/--no-vm-heap now that the final safety level is known (#665).
-    // VM heap is required by -1/-2/-3, so disabling it there is a hard error;
-    // at level 0 (default or explicit -0) -V just turns the default off.
-    //
-    // It is also required by any individual flag in CCCC_VM_HEAP_TRIGGERS
-    // (bounds/UAF/type checks, heap canaries, leak detection, memory
-    // tagging): all of them key off AllocHeader metadata that only exists
-    // for VM-heap allocations. Without this check, -V + one of these flags
-    // silently produces a program where the requested check never fires
-    // instead of an error -- e.g. -V --bounds-checks segfaults on the exact
-    // out-of-bounds write it was asked to catch, rather than trapping it
-    // (#845).
-    if (vm_heap_disable_requested) {
-        if (safety_level_gt0) {
-            fprintf(stderr,
-                    "error: -V/--no-vm-heap cannot be combined with -1/-2/-3 "
-                    "(or --safety=basic/standard/max); those levels require "
-                    "the VM heap\n");
-            usage(argv[0], 1);
-        }
-        uint32_t vm_heap_dependent =
-            flags & (CCCC_VM_HEAP_TRIGGERS & ~(uint32_t)CCCC_VM_HEAP);
-        if (vm_heap_dependent) {
-            fprintf(stderr, "error: -V/--no-vm-heap cannot be combined with "
-                            "--bounds-checks/--uaf-detection/--type-checks/"
-                            "--heap-canaries/--memory-leak-detection or memory "
-                            "tagging; those checks require the VM heap\n");
-            usage(argv[0], 1);
-        }
-        flags          &= ~CCCC_VM_HEAP;
-        cli_flags_mask |= CCCC_VM_HEAP;
-    }
+    if (vm_heap_disable_requested)
+        flags &= ~CCCC_VM_HEAP;
 
     /* Remaining arguments are input files (positional, up to "--" if present)
      */
@@ -2557,12 +2281,12 @@ int main(int argc, const char *argv[]) {
     }
 
     if (run_mode) {
-        if (repl_mode || test_run_mode || compile_format != COMPILE_NONE ||
+        if (repl_mode || compile_format != COMPILE_NONE ||
             testing_backend == TESTING_BACKEND_NATIVE || disassemble ||
             preprocess_only || dump_expanded_only || print_tokens ||
             output_json || output_ffi_decls || dump_ast) {
             fprintf(stderr, "error: --run runs the program in the VM; it "
-                            "cannot be combined with --repl, --test-run, -c, "
+                            "cannot be combined with --repl, -c, "
                             "--testing=native, -d, -E, -m, -p, --ast, -j or "
                             "-J\n");
             usage(argv[0], 1);
@@ -2574,47 +2298,19 @@ int main(int argc, const char *argv[]) {
         }
     }
 
-    if (test_run_mode) {
-        // --test-run runs a VM smoke test before compiling, so it needs a
-        // real compile/run pipeline to slot into -- reject every mode that
-        // has no such pipeline (mirrors the --repl/--build validation
-        // blocks). --testing is its own compile-then-run-tests pipeline;
-        // combining the two is redundant, so it's rejected too rather than
-        // silently picking one.
-        if (repl_mode || build_mode || testing_mode || disassemble ||
-            preprocess_only || dump_expanded_only || print_tokens ||
-            output_json || output_ffi_decls || dump_ast) {
-            fprintf(stderr, "error: --test-run cannot be combined with --repl, "
-                            "--build, --testing, -d, "
-                            "-E, -m, --ast, -j, -J, or other output modes\n");
-            usage(argv[0], 1);
-        }
-        // Bare -c already means native; --test-run mirrors that default
-        // when no explicit -c=FMT was given.
-        if (compile_format == COMPILE_NONE)
-            compile_format = COMPILE_NATIVE;
-        compile_only = 1;
-        // These bits must survive into cc_init() below so the VM smoke-test
-        // phase actually runs with the requested safety instrumentation
-        // baked into codegen -- unlike a plain -c=native, whose serializer
-        // reconstructs C from the AST and never looks at vm.flags, so
-        // carrying these bits costs the eventual native artifact nothing.
-        flags |= test_run_flags;
-    }
-
     if (testing_backend == TESTING_BACKEND_NATIVE) {
         // --testing=native serializes the [[cccc::test]] harness itself and
         // hands off to the host toolchain (#1033) -- it's a compile-then-run
-        // pipeline in the same spirit as --test-run/-c=native, not the
+        // pipeline in the same spirit as -c=native, not the
         // in-process cc_run_tests path --testing=vm uses.
-        if (build_mode || repl_mode || test_run_mode ||
+        if (build_mode || repl_mode ||
             (compile_format != COMPILE_NONE &&
              compile_format != COMPILE_NATIVE) ||
             disassemble || preprocess_only || dump_expanded_only ||
             print_tokens || output_json || output_ffi_decls || dump_ast) {
             fprintf(stderr,
                     "error: --testing=native cannot be combined with "
-                    "--build, --repl, --test-run, -c=generated, "
+                    "--build, --repl, -c=generated, "
                     "-d, -E, -m, --ast, -j, -J, or other output modes\n");
             usage(argv[0], 1);
         }
@@ -2631,13 +2327,13 @@ int main(int argc, const char *argv[]) {
                                           &wants_build);
             build_mode = wants_build;
         }
-        if (testing_mode || test_run_mode || compile_format != COMPILE_NONE ||
-            disassemble || preprocess_only || dump_expanded_only ||
-            print_tokens || output_json || output_ffi_decls || dump_ast ||
-            vm_profile || out_file) {
+        if (testing_mode || compile_format != COMPILE_NONE || disassemble ||
+            preprocess_only || dump_expanded_only || print_tokens ||
+            output_json || output_ffi_decls || dump_ast || vm_profile ||
+            out_file) {
             fprintf(stderr,
                     "error: --watch runs or builds the program; it cannot be "
-                    "combined with --testing, --test-run, -c, -d, -E, -m, -p, "
+                    "combined with --testing, -c, -d, -E, -m, -p, "
                     "--ast, --vm-profile or -o\n");
             usage(argv[0], 1);
         }
@@ -2742,14 +2438,9 @@ int main(int argc, const char *argv[]) {
                             "bytecode options\n");
             usage(argv[0], 1);
         }
-        // #924: VM-only safety/debug flags used to be a hard error here.
-        // -c=native hands off to the host toolchain and cannot enforce them
-        // -- warn and drop the bits instead of refusing to compile, consistent
-        // with 1b/1c below. Skipped under --test-run: those bits are for the VM
-        // smoke-test phase, and the warning would be spurious noise about a
-        // flag that's genuinely in effect.
-        if (!test_run_mode)
-            flags = warn_ignored_vm_flags(flags, "-c=native");
+        // -c=native hands off to the host toolchain and cannot enforce the
+        // VM-only flags -- warn and drop the bits instead of refusing.
+        flags = warn_ignored_vm_flags(flags, "-c=native");
         if (ffi_allow_args_count || ffi_deny_args_count || disable_all_ffi ||
             ffi_errors_fatal || enable_ffi_type_checking) {
             fprintf(stderr, "error: -c=native cannot be combined with CCCC FFI "
@@ -2757,10 +2448,9 @@ int main(int argc, const char *argv[]) {
             usage(argv[0], 1);
         }
         if (native_object) {
-            if (test_run_mode || testing_backend == TESTING_BACKEND_NATIVE) {
+            if (testing_backend == TESTING_BACKEND_NATIVE) {
                 fprintf(stderr, "error: -c=object produces no executable; it "
-                                "cannot be combined with --test-run or "
-                                "--testing=native\n");
+                                "cannot be combined with --testing=native\n");
                 usage(argv[0], 1);
             }
             if (libs_count || lib_paths_count || link_args_count) {
@@ -2824,12 +2514,7 @@ int main(int argc, const char *argv[]) {
         vm.dbg.crash_debug_auto = true;
         vm.dbg.frame_records_on = false; // restart/return need an explicit -g
     }
-    vm.compiler.cli_flags_mask          = cli_flags_mask;
     vm.compiler.native_mode             = (compile_format == COMPILE_NATIVE);
-    vm.compiler.vm_flags_ignored_in =
-        compile_format == COMPILE_NATIVE ? "-c=native"
-        : dump_expanded_only ? (emit_generated_only ? "-c=generated" : "-m")
-                             : NULL;
     // As GCC/clang: -O1 and above define __OPTIMIZE__, which fortified glibc
     // headers require before they route calls to __*_chk.
     if (opt_level > 0)
@@ -3057,11 +2742,6 @@ int main(int argc, const char *argv[]) {
         vm.compiler.c_std     = ver;
         vm.compiler.c_std_gnu = is_gnu;
         define_std_macros(&vm);
-    }
-
-    // If random canaries are enabled, regenerate the stack canary
-    if (vm.flags & CCCC_RANDOM_CANARIES) {
-        vm.stack_canary = generate_random_canary();
     }
 
     // Enable error collection for better error reporting
@@ -3609,92 +3289,6 @@ int main(int argc, const char *argv[]) {
         cc_print_all_errors(&vm);
         exit_code = 1;
         goto BAIL;
-    }
-
-    // --test-run: smoke-test the compiled program in the VM before
-    // proceeding to the compile step below. Runs in a forked child so the
-    // parent's vm (text/data segments) and merged_prog stay pristine for
-    // the compile step that follows -- cc_run() below mutates guest globals
-    // in place, so running in-process here would silently bake the test
-    // run's post-execution global values into the program's real initial
-    // state. The native path doesn't share this hazard (run_native_backend
-    // re-derives C from the untouched AST), but forking unconditionally
-    // keeps one code path for both.
-    if (test_run_mode) {
-#if defined(_WIN32)
-        fprintf(stderr,
-                "error: --test-run is not supported on this platform\n");
-        exit_code = 1;
-        goto BAIL;
-#else
-        int    prog_argc = 0;
-        char **prog_argv =
-            build_source_argv(&prog_argc, argc, argv, optind, dashdash);
-        pid_t pid = fork();
-        if (pid < 0) {
-            fprintf(stderr, "error: --test-run: fork failed: %s\n",
-                    strerror(errno));
-            exit_code = 1;
-            goto BAIL;
-        }
-        if (pid == 0) {
-            // Child: cap the smoke test so a hang can't wedge the build
-            // (reuses --test-timeout's default when the user didn't set
-            // one explicitly).
-            alarm(test_timeout > 0 ? (unsigned)test_timeout : 30);
-            int rc = cc_run(&vm, prog_argc, prog_argv);
-            // _exit() skips stdio flushing (unlike exit()/a normal return
-            // from main, which is how every other cc_run() call site in
-            // this file gets its diagnostics out) -- without this, a VM
-            // safety violation's printf() diagnostic (src/ops.c) is silently
-            // dropped. Pass rc through as-is: the OS truncates it to the low
-            // 8 bits on the way out, the same -1-becomes-255 conversion the
-            // normal `return exit_code;` path at the bottom of main() gets
-            // for free, so the 255 check below sees it identically.
-            fflush(NULL);
-            _exit(rc);
-        }
-        int status = 0;
-        bool waited = cc_wait_resume(pid, &status, 0) >= 0;
-        bool test_run_ok;
-        if (!waited) {
-            fprintf(stderr,
-                    "error: --test-run: lost the VM smoke test process -- "
-                    "refusing to compile\n");
-            test_run_ok = false;
-        } else if (WIFSIGNALED(status)) {
-            fprintf(stderr,
-                    "error: --test-run: program terminated by signal %d "
-                    "(%s) under the VM smoke test -- refusing to compile\n",
-                    WTERMSIG(status), strsignal(WTERMSIG(status)));
-            test_run_ok = false;
-        } else if (WIFEXITED(status) && WEXITSTATUS(status) == 255) {
-            // 255 is CCCC's own runtime/safety-error exit convention (see
-            // docs/testing.md's EXPECT_RUNTIME_ERROR), delivered as a normal
-            // process exit rather than a host signal -- a VM-detected
-            // safety violation (bounds/UAF/CFI/uninit/etc.) reaches here,
-            // not WIFSIGNALED above, so it needs its own check.
-            fprintf(stderr,
-                    "error: --test-run: safety violation detected under the "
-                    "VM smoke test -- refusing to compile\n");
-            test_run_ok = false;
-        } else {
-            // Otherwise success = "ran to completion without a crash/safety
-            // violation/hang" -- any other exit code is deliberately not
-            // checked, since a program that legitimately returns nonzero
-            // (e.g. a CLI reporting bad input) is not a --test-run failure.
-            test_run_ok = WIFEXITED(status);
-            if (!test_run_ok)
-                fprintf(stderr,
-                        "error: --test-run: program did not exit cleanly "
-                        "under the VM smoke test -- refusing to compile\n");
-        }
-        free(prog_argv);
-        if (!test_run_ok) {
-            exit_code = 1;
-            goto BAIL;
-        }
-#endif
     }
 
     // -c/--compile: hand off to native (or serialize generated C) and exit.

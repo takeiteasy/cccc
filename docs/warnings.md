@@ -85,7 +85,7 @@ Group: **A** is in `-Wall`, **E** in `-Wextra`, **D** on by default, blank is st
 | `implicit-int` | A | Implicit `int` |
 | `return-type` | A | Missing or mismatched return |
 | `shadow` | A E | A declaration shadows another |
-| `format` | A | Format string problems (see also `--format-string-checks`) |
+| `format` | A | Format string problems in `printf`/`scanf`-family calls ([attributes-format.md](attributes-format.md)) |
 | `conversion` | A E | Narrowing integer conversion; umbrella for the next two |
 | `sign-conversion`, `float-conversion` | | Implied by `conversion` |
 | `sign-compare` | A E | Signed/unsigned comparison |
@@ -141,6 +141,6 @@ Group: **A** is in `-Wall`, **E** in `-Wextra`, **D** on by default, blank is st
 | `designated-init` | | Positional initializer for a `designated_init` struct ([attributes-gnu.md](attributes-gnu.md#designated_init)) |
 | `native-name-collision` | A | `-m`/`-c=native`/`-c=generated`: a header-exposed enumerator collides with a file-scope identifier in a unit that does not include that header. Points at the declaration and the header, since the host compiler's own message names a deleted temp file |
 
-Registered but emitting no compile-time diagnostic (runtime `-2`/`-3` safety covers them): `null-dereference`, `restrict`, `array-bounds`, `stringop-overflow`, `stringop-truncation`.
+Registered but emitting no compile-time diagnostic (a later release adds passes for them): `null-dereference`, `restrict`, `array-bounds`, `stringop-overflow`, `stringop-truncation`.
 
 [^implicit]: A hard, unsuppressible error at `--std=c99` and later (and the `gnu` forms), as ISO C99 6.5.2.2p1 requires; `-Wno-implicit-function-declaration` only silences it at `--std=c89`/`gnu89`, where the call resolves as a variadic `int f(...)`. Under `-c=native` it is always a hard error, because the guessed signature is never emitted into the generated C.

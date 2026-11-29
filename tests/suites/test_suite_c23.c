@@ -165,11 +165,7 @@ static void fill_box(struct Box *b, _BitInt(128) x) {
 }
 
 // [from test_c23_bitint_wide_safety]
-// Test wide _BitInt(N>64) arithmetic under safety instrumentation (#457).
-// Regression: --safety=standard/-2/-3 previously tripped the
-// "UNINITIALIZED VARIABLE READ" trap on all wide _BitInt locals because the
-// ND_VAR scalar instrumentation guard did not exclude wide _BitInt (address-
-// based storage), while the write path correctly never emitted MARKI/MARKW.
+// Test wide _BitInt(N>64) arithmetic.
 
 // [from test_c23_bool_keywords]
 // Test C23 bool/true/false as keywords, without <stdbool.h>

@@ -5886,7 +5886,6 @@ typedef struct {
     X(cond) X(then) X(els) X(init) X(inc) X(static_assert_cond)
 #define COPY_NODE_ATOM(X) X(cas_addr) X(cas_old) X(cas_new) X(atomic_expr)
 #define COPY_NODE_MISC(X) X(va_ap) X(va_last) X(va_src)
-#define COPY_NODE_CHK(X)  X(rmw_lvalue)
 
 static long long copy_key(const void *p) {
     return (long long)(uintptr_t)p;
@@ -6042,9 +6041,6 @@ static void copy_node_check(CopyCtx *cx, Node *n) {
 #undef X
 #define X(f) copy_node_check(cx, node_misc(n)->f);
     COPY_NODE_MISC(X)
-#undef X
-#define X(f) copy_node_check(cx, node_chk(n)->f);
-    COPY_NODE_CHK(X)
 #undef X
     copy_node_check_chain(cx, n->body);
     copy_node_check_chain(cx, n->args);
@@ -6247,11 +6243,6 @@ static Node *copy_node_tree(CopyCtx *cx, Node *n) {
     if (node_misc(n)->f)                                                       \
         node_misc_mut(cx->vm, c)->f = copy_node_tree(cx, node_misc(n)->f);
     COPY_NODE_MISC(X)
-#undef X
-#define X(f)                                                                   \
-    if (node_chk(n)->f)                                                        \
-        node_chk_mut(cx->vm, c)->f = copy_node_tree(cx, node_chk(n)->f);
-    COPY_NODE_CHK(X)
 #undef X
     c->body = copy_node_chain(cx, n->body);
     c->args = copy_node_chain(cx, n->args);

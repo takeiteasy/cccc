@@ -38,7 +38,7 @@ expect_exit 42 "$CCCC" --build --run build.c
 expect_fail "$CCCC" --build --run build_fail.c
 ! grep -q ran out.txt || fail "main ran after a failed build"
 
-for opt in -c=native -c=generated --testing=native --repl --test-run -d -E -m; do
+for opt in -c=native -c=generated --testing=native --repl -d -E -m; do
     expect_fail "$CCCC" --run "$opt" plain.c
 done
 expect_fail "$CCCC" --build --run --watch build.c

@@ -1,6 +1,6 @@
 # `format`
 
-`__attribute__((format(printf|scanf, fmt_index, first_arg)))` makes calls type-check their format strings at compile time. It needs `--format-string-checks` (part of `-1` and above), and the `printf`/`scanf` families in the bundled headers are already annotated ([safety-pointers.md](safety-pointers.md#--format-string-checks)).
+`__attribute__((format(printf|scanf, fmt_index, first_arg)))` makes calls type-check their format strings at compile time. It needs `-Wformat` (part of `-Wall`), and the `printf`/`scanf` families in the bundled headers are already annotated.
 
 | Archetype | Checked |
 |---|---|

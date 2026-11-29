@@ -5648,26 +5648,6 @@ static Token *handle_gcc_diagnostic(VirtualMachine *vm, Token *tok) {
     return skip_line(vm, tok->next);
 }
 
-// Boolean-valued options accepted by #pragma cccc config(...) (#357). A bare
-// key (no "= value") is shorthand for "= true", mirroring the no-argument
-// individual pragmas these keys would otherwise correspond to.
-typedef struct {
-    const char *name;
-    uint32_t    bit;
-} PragmaConfigFlag;
-
-static const PragmaConfigFlag pragma_config_flags[] = {
-    {"bounds_checks", CCCC_BOUNDS_CHECKS},
-    {"uaf_detection", CCCC_UAF_DETECTION},
-    {"type_checks", CCCC_TYPE_CHECKS},
-    {"overflow_checks", CCCC_OVERFLOW_CHECKS},
-    {"stack_canaries", CCCC_STACK_CANARIES},
-    {"heap_canaries", CCCC_HEAP_CANARIES},
-    {"memory_leak_detection", CCCC_MEMORY_LEAK_DETECT},
-    {"pointer_sanitizer", CCCC_POINTER_SANITIZER},
-    {"memory_tagging", CCCC_MEMORY_TAGGING},
-};
-
 // Reads an integer literal token's text into *out. Returns false if tok is
 // not a numeric token or contains non-digit characters.
 static bool pragma_config_read_int(Token *tok, long *out) {
@@ -5683,135 +5663,6 @@ static bool pragma_config_read_int(Token *tok, long *out) {
         return false;
     *out = v;
     return true;
-}
-
-// Reads a boolean value: `true`/`false` identifiers or `1`/`0` literals.
-static bool pragma_config_read_bool(Token *tok, bool *out) {
-    if (!tok)
-        return false;
-    if (tok->kind == TK_IDENT) {
-        if (equal(tok, "true")) {
-            *out = true;
-            return true;
-        }
-        if (equal(tok, "false")) {
-            *out = false;
-            return true;
-        }
-        return false;
-    }
-    long v;
-    if (pragma_config_read_int(tok, &v) && (v == 0 || v == 1)) {
-        *out = (v != 0);
-        return true;
-    }
-    return false;
-}
-
-// Sets or clears a single CCCCFlags bit for `#pragma cccc config(...)`,
-// respecting CLI precedence (#357: CLI-set bits always win) and skipping
-// the change in serialized-output modes for a flag only the VM enforces.
-static void pragma_config_set_flag(VirtualMachine *vm, uint32_t bit,
-                                   bool enable) {
-    if (vm->compiler.vm_flags_ignored_in)
-        return;
-    if (vm->compiler.cli_flags_mask & bit)
-        return;
-    if (enable)
-        vm->flags |= bit;
-    else
-        vm->flags &= ~bit;
-}
-
-// Applies `safety = N` (0..3): clears/sets exactly the bits the corresponding
-// -0/-1/-2/-3 preset would touch, except bits the CLI already pinned.
-static void pragma_config_set_safety(VirtualMachine *vm, int level) {
-    if (vm->compiler.vm_flags_ignored_in)
-        return;
-    uint32_t preset    = level == 0   ? 0u
-                         : level == 1 ? (uint32_t)CCCC_SAFETY_BASIC
-                         : level == 2 ? (uint32_t)CCCC_SAFETY_STANDARD
-                                      : (uint32_t)CCCC_SAFETY_MAX;
-    uint32_t touchable = CCCC_SAFETY_PRESET_BITS & ~vm->compiler.cli_flags_mask;
-    vm->flags          = (vm->flags & ~touchable) | (preset & touchable);
-}
-
-// Applies a single `key [= value]` pair from #pragma cccc config(...).
-// `value` is NULL for a bare key. Unknown keys and invalid values are hard
-// errors, matching existing #pragma cccc diagnostic style.
-static void pragma_config_apply(VirtualMachine *vm, Token *key, Token *value) {
-    // Every key only configures the VM, so the pragma is a no-op in a
-    // serialized-output mode; say so, matching main.c's warn_ignored_vm_flags
-    // for the CLI spelling. Fires before key validation: even a malformed
-    // value is still a no-op here.
-    if (vm->compiler.vm_flags_ignored_in)
-        warn_tok(
-            vm, key, CCCC_WARN_IGNORED_FEATURES,
-            "#pragma cccc config(%.*s) has no effect in %s mode "
-            "-- it configures VM bytecode generation/runtime behavior only",
-            (int)key->len, key->loc, vm->compiler.vm_flags_ignored_in);
-    if (equal(key, "safety")) {
-        long level = 0;
-        if (!value || !pragma_config_read_int(value, &level) || level < 0 ||
-            level > 3)
-            error_tok(
-                vm, value ? value : key,
-                "#pragma cccc config: 'safety' requires an integer value 0..3");
-        pragma_config_set_safety(vm, (int)level);
-        return;
-    }
-    for (size_t i = 0;
-         i < sizeof(pragma_config_flags) / sizeof(pragma_config_flags[0]);
-         i++) {
-        if (!equal(key, (char *)pragma_config_flags[i].name))
-            continue;
-        bool enable = true; // bare key == "= true"
-        if (value && !pragma_config_read_bool(value, &enable))
-            error_tok(vm, value,
-                      "#pragma cccc config: '%.*s' requires a boolean value "
-                      "(true/false)",
-                      (int)key->len, key->loc);
-        pragma_config_set_flag(vm, pragma_config_flags[i].bit, enable);
-        return;
-    }
-    error_tok(vm, key, "#pragma cccc config: unknown option '%.*s'",
-              (int)key->len, key->loc);
-}
-
-// Parses `config ( key [= value] (, key [= value])* )` and applies each
-// option via pragma_config_apply(). `sub` is the "config" token itself.
-static Token *handle_pragma_config(VirtualMachine *vm, Token *sub) {
-    Token *p = sub->next;
-    if (!p || p->at_bol || !equal(p, "("))
-        error_tok(vm, p && !p->at_bol && p->kind != TK_EOF ? p : sub,
-                  "expected '(' after '#pragma cccc config'");
-    p = p->next;
-    if (equal(p, ")"))
-        error_tok(vm, p, "#pragma cccc config requires at least one option");
-    for (;;) {
-        if (!p || p->kind != TK_IDENT)
-            error_tok(vm, p && p->kind != TK_EOF ? p : sub,
-                      "expected an option name in '#pragma cccc config'");
-        Token *key   = p;
-        p            = p->next;
-        Token *value = NULL;
-        if (equal(p, "=")) {
-            value = p->next;
-            p     = value ? value->next : NULL;
-        }
-        pragma_config_apply(vm, key, value);
-        if (equal(p, ",")) {
-            p = p->next;
-            continue;
-        }
-        if (equal(p, ")")) {
-            p = p->next;
-            break;
-        }
-        error_tok(vm, p && p->kind != TK_EOF ? p : key,
-                  "expected ',' or ')' in '#pragma cccc config'");
-    }
-    return skip_line(vm, p);
 }
 
 // Parses `link ( "name" (, "name")* )` and queues each string for FFI
@@ -6085,8 +5936,6 @@ static Token *handle_pragma_body(VirtualMachine *vm, Token *tok) {
                     vm, after && after->kind != TK_EOF ? after : sub,
                     "expected 'begin' or 'end' after '#pragma cccc suite'");
             }
-        } else if (equal(sub, "config")) {
-            return handle_pragma_config(vm, sub);
         } else if (equal(sub, "link")) {
             return handle_pragma_link(vm, sub);
         } else if (equal(sub, "diagnostic")) {
@@ -7830,11 +7679,6 @@ void init_macros(VirtualMachine *vm) {
     define_macro(vm, "__volatile__", "volatile");
     define_macro(vm, "__CCCC__", "1");
 
-    // Expose whether stack canaries are enabled so stdarg.h can correct the
-    // va_start register-slot count for the reserved canary slot (#445).
-    define_macro(vm, "__CCCC_STACK_CANARIES__",
-                 (vm->flags & CCCC_STACK_CANARIES) ? "1" : "0");
-
     // Expose whether --posix-emulation is set so headers can guard the
     // declarations of POSIX functions that only exist on this host via a
     // lossy/approximate emulation (e.g. ppoll()/sched_setscheduler() family
@@ -8277,9 +8121,8 @@ Token *cc_expand_macros_only(VirtualMachine *vm, Token *tok) {
 // cc_parse_test_flags — parse a whitespace-separated CLI-flag string from
 // [[cccc::test(flags = "...")]] into a CcTestFlagsDelta for per-test
 // recompilation.  Supports:
-//   safety presets (-0/-1/-2/-3, --safety=N)
 //   optimisation levels (-O/-On/--optimize=N)
-//   individual CCCCFlags check flags (--bounds-checks, -b, etc.)
+//   individual CCCCFlags runtime flags (--thread-safety, -V, -g, etc.)
 //   warning flags (-W*, -Wno-*, -Werror, -Werror=*, -Wno-error=*)   [#612]
 //   optimisation-pass flags (-f<pass>, -fno-<pass>)                  [#612]
 //
@@ -8311,87 +8154,12 @@ void cc_parse_test_flags(VirtualMachine *vm, Token *src_tok,
         if (*p)
             *p++ = '\0';
 
-        // --- safety presets ---
-        if (strcmp(tok, "-0") == 0 ||
-            (strncmp(tok, "--safety=", 9) == 0 &&
-             (strcmp(tok + 9, "none") == 0 || strcmp(tok + 9, "0") == 0))) {
-            out->or_bits   = out->or_bits & ~(uint32_t)CCCC_SAFETY_PRESET_BITS;
-            out->set_mask |= (uint32_t)CCCC_SAFETY_PRESET_BITS;
-        } else if (strcmp(tok, "-1") == 0 ||
-                   (strncmp(tok, "--safety=", 9) == 0 &&
-                    (strcmp(tok + 9, "basic") == 0 ||
-                     strcmp(tok + 9, "1") == 0))) {
-            out->or_bits = (out->or_bits & ~(uint32_t)CCCC_SAFETY_PRESET_BITS) |
-                           (uint32_t)CCCC_SAFETY_BASIC;
-            out->set_mask |= (uint32_t)CCCC_SAFETY_PRESET_BITS;
-        } else if (strcmp(tok, "-2") == 0 ||
-                   (strncmp(tok, "--safety=", 9) == 0 &&
-                    (strcmp(tok + 9, "standard") == 0 ||
-                     strcmp(tok + 9, "2") == 0))) {
-            out->or_bits = (out->or_bits & ~(uint32_t)CCCC_SAFETY_PRESET_BITS) |
-                           (uint32_t)CCCC_SAFETY_STANDARD;
-            out->set_mask |= (uint32_t)CCCC_SAFETY_PRESET_BITS;
-        } else if (strcmp(tok, "-3") == 0 ||
-                   (strncmp(tok, "--safety=", 9) == 0 &&
-                    (strcmp(tok + 9, "max") == 0 ||
-                     strcmp(tok + 9, "3") == 0))) {
-            out->or_bits = (out->or_bits & ~(uint32_t)CCCC_SAFETY_PRESET_BITS) |
-                           (uint32_t)CCCC_SAFETY_MAX;
-            out->set_mask |= (uint32_t)CCCC_SAFETY_PRESET_BITS;
-
-            // --- individual check flags (matching long_options names in
-            // main.c) ---
 #define SET_FLAG(bit)                                                          \
     do {                                                                       \
         out->or_bits  |= (uint32_t)(bit);                                      \
         out->set_mask |= (uint32_t)(bit);                                      \
     } while (0)
-        } else if (strcmp(tok, "-b") == 0 ||
-                   strcmp(tok, "--bounds-checks") == 0) {
-            SET_FLAG(CCCC_BOUNDS_CHECKS);
-        } else if (strcmp(tok, "-u") == 0 ||
-                   strcmp(tok, "--uaf-detection") == 0) {
-            SET_FLAG(CCCC_UAF_DETECTION);
-        } else if (strcmp(tok, "-T") == 0 ||
-                   strcmp(tok, "--type-checks") == 0) {
-            SET_FLAG(CCCC_TYPE_CHECKS);
-        } else if (strcmp(tok, "--overflow-checks") == 0) {
-            SET_FLAG(CCCC_OVERFLOW_CHECKS);
-        } else if (strcmp(tok, "--uninitialized-detection") == 0) {
-            SET_FLAG(CCCC_UNINIT_DETECTION);
-        } else if (strcmp(tok, "--stack-canaries") == 0) {
-            SET_FLAG(CCCC_STACK_CANARIES);
-        } else if (strcmp(tok, "-H") == 0 ||
-                   strcmp(tok, "--heap-canaries") == 0) {
-            SET_FLAG(CCCC_HEAP_CANARIES);
-        } else if (strcmp(tok, "-p") == 0 ||
-                   strcmp(tok, "--pointer-sanitizer") == 0) {
-            SET_FLAG(CCCC_POINTER_SANITIZER);
-        } else if (strcmp(tok, "-m") == 0 ||
-                   strcmp(tok, "--memory-leak-detection") == 0) {
-            SET_FLAG(CCCC_MEMORY_LEAK_DETECT);
-        } else if (strcmp(tok, "--stack-instrumentation") == 0) {
-            SET_FLAG(CCCC_STACK_INSTR);
-        } else if (strcmp(tok, "--stack-errors") == 0) {
-            SET_FLAG(CCCC_STACK_INSTR_ERRORS);
-        } else if (strcmp(tok, "--dangling-pointers") == 0) {
-            SET_FLAG(CCCC_DANGLING_DETECT);
-        } else if (strcmp(tok, "--alignment-checks") == 0) {
-            SET_FLAG(CCCC_ALIGNMENT_CHECKS);
-        } else if (strcmp(tok, "--provenance-tracking") == 0) {
-            SET_FLAG(CCCC_PROVENANCE_TRACK);
-        } else if (strcmp(tok, "--invalid-arithmetic") == 0) {
-            SET_FLAG(CCCC_INVALID_ARITH);
-        } else if (strcmp(tok, "--format-string-checks") == 0) {
-            SET_FLAG(CCCC_FORMAT_STR_CHECKS);
-        } else if (strcmp(tok, "-R") == 0 ||
-                   strcmp(tok, "--random-canaries") == 0) {
-            SET_FLAG(CCCC_RANDOM_CANARIES);
-        } else if (strcmp(tok, "--memory-poisoning") == 0) {
-            SET_FLAG(CCCC_MEMORY_POISONING);
-        } else if (strcmp(tok, "--memory-tagging") == 0) {
-            SET_FLAG(CCCC_MEMORY_TAGGING);
-        } else if (strcmp(tok, "--thread-safety") == 0) {
+        if (strcmp(tok, "--thread-safety") == 0) {
             SET_FLAG(CCCC_THREAD_SAFETY);
         } else if (strcmp(tok, "-V") == 0 ||
                    strcmp(tok, "--require-vm-heap") == 0) {
@@ -8401,9 +8169,6 @@ void cc_parse_test_flags(VirtualMachine *vm, Token *src_tok,
             // accepting it here would silently force the heap on for a test
             // that asked to disable it.
             SET_FLAG(CCCC_VM_HEAP);
-        } else if (strcmp(tok, "-C") == 0 ||
-                   strcmp(tok, "--control-flow-integrity") == 0) {
-            SET_FLAG(CCCC_CFI);
         } else if (strcmp(tok, "-g") == 0 || strcmp(tok, "--debug") == 0) {
             SET_FLAG(CCCC_ENABLE_DEBUGGER);
         } else if (strcmp(tok, "--ffi-errors-fatal") == 0) {

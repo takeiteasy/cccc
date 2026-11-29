@@ -298,16 +298,11 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
                 Initializer *init = initializer(vm, &tok, tok, ty, &new_ty);
                 Node *init_node = create_vla_init(vm, init, ty, var, tok_local);
                 if (init_node) {
-                    // #982 (defect D): a partial VLA brace initializer
-                    // (fewer elements/rows than the array's own dimensions)
-                    // leaves the unspecified elements relying on the fresh
-                    // alloca block already being zero -- true by
-                    // construction at the default safety level, but not
-                    // under -2/-3's CCCC_MEMORY_POISONING, which fills
-                    // every fresh heap block with 0xCD before use
-                    // (vm_heap_bump_alloc_ex, src/ops.c). Every other
-                    // partial-initializer path pre-zeroes the object first
-                    // for exactly this reason (lvar_initializer, below in
+                    // A partial VLA brace initializer (fewer elements/rows
+                    // than the array's own dimensions) must zero the
+                    // unspecified elements: every other partial-initializer
+                    // path pre-zeroes the object first (lvar_initializer,
+                    // below in
                     // this file); the VLA path bypasses lvar_initializer
                     // entirely (create_vla_init can't use ty->array_len --
                     // see its own comment) and never got the same

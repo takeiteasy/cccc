@@ -89,74 +89,6 @@ static inline int op_DIV3_fn(VirtualMachine *vm) {
     return 0;
 }
 
-// Signed range of a `width`-bit operation (width 64 is the full register).
-static inline bool fits_signed_width(long long v, int width) {
-    if (width <= 0 || width >= 64)
-        return true;
-    int shift = 64 - width;
-    return (long long)((unsigned long long)v << shift) >> shift == v;
-}
-
-static int report_checked_overflow(VirtualMachine *vm, const char *what,
-                                   long long a, char op, long long b,
-                                   int width) {
-    printf("\n========== INTEGER OVERFLOW ==========\n");
-    printf("%s overflow detected\n", what);
-    printf("Operands: %lld %c %lld (%d-bit)\n", a, op, b, width);
-    printf("PC:       0x%llx (offset: %lld)\n", (long long)vm->pc,
-           (long long)vm->pc);
-    printf("======================================\n");
-    return -1;
-}
-
-// ADDC/SUBC/MULC/DIVC: [rd:8|rs1:8|rs2:8|width:8], width = signed bits of the
-// operation's type; the result must fit it.
-#define CHECKED_ARITH_OP(NAME, WHAT, SYM, BUILTIN)                             \
-    static inline int op_##NAME##_fn(VirtualMachine *vm) {                     \
-        long long operands = cc_read_word(vm);                                 \
-        int       rd, rs1, rs2, width;                                         \
-        DECODE_RRRS(operands, rd, rs1, rs2, width);                            \
-        long long a = vm->regs[rs1];                                           \
-        long long b = vm->regs[rs2];                                           \
-        long long result;                                                      \
-        if (BUILTIN(a, b, &result) || !fits_signed_width(result, width))       \
-            return report_checked_overflow(vm, WHAT, a, SYM, b, width);        \
-        if (rd != REG_ZERO)                                                    \
-            vm->regs[rd] = result;                                             \
-        return 0;                                                              \
-    }
-
-CHECKED_ARITH_OP(ADDC, "Addition", '+', __builtin_add_overflow)
-CHECKED_ARITH_OP(SUBC, "Subtraction", '-', __builtin_sub_overflow)
-CHECKED_ARITH_OP(MULC, "Multiplication", '*', __builtin_mul_overflow)
-
-static inline int op_DIVC_fn(VirtualMachine *vm) {
-    long long operands = cc_read_word(vm);
-    int       rd, rs1, rs2, width;
-    DECODE_RRRS(operands, rd, rs1, rs2, width);
-    long long a = vm->regs[rs1];
-    long long b = vm->regs[rs2];
-
-    if (b == 0) {
-        printf("\n========== DIVISION BY ZERO ==========\n");
-        printf("Attempted division by zero\n");
-        printf("Operands: %lld / 0\n", a);
-        printf("PC:       0x%llx (offset: %lld)\n", (long long)vm->pc,
-               (long long)vm->pc);
-        printf("======================================\n");
-        return -1;
-    }
-
-    // MIN / -1 does not fit: LLONG_MIN at 64 bits, -(2^(width-1)) narrower.
-    if (b == -1 &&
-        (a == LLONG_MIN || (width < 64 && !fits_signed_width(-a, width))))
-        return report_checked_overflow(vm, "Division", a, '/', b, width);
-
-    if (rd != REG_ZERO)
-        vm->regs[rd] = a / b;
-    return 0;
-}
-
 static inline int op_MOD3_fn(VirtualMachine *vm) {
     long long operands = cc_read_word(vm);
     int       rd, rs1, rs2;
@@ -594,134 +526,16 @@ static inline int op_MOV3_fn(VirtualMachine *vm) {
 
 // ========== Register-Based Calling Convention ==========
 
-// Whether the epoch/interval bookkeeping below (frame_epochs, live_epochs,
-// stack_intervals) should be populated. True for CCCC_DANGLING_DETECT
-// (original #673/#675 purpose), and also when the program contains a
-// DYNOBJSZ opcode (#648) -- DYNOBJSZ stabs stack_intervals + live_epochs to
-// size escaping fixed-size stack buffers reached through an opaque pointer.
-// vm->dynobjsz_present is set once, by a text-segment scan before execution
-// starts (see cccc_vm_scan_dynobjsz in vm.c), so this stays cheap per call.
-static inline bool stack_extents_enabled(VirtualMachine *vm) {
-    return (vm->flags & CCCC_DANGLING_DETECT) || vm->dynobjsz_present;
-}
-
-// Frame-epoch liveness stack for dangling-stack-pointer detection through a
-// deeper call (#673). Mirrors the saved-bp chain: one entry is pushed per
-// ENT3 and popped by whichever teardown path leaves that frame (normal
-// return, tail call, or a longjmp that unwinds past it). Kept as a plain
-// parallel array (not just the live_epochs set) so frame identity and push
-// order are available for the multi-frame longjmp truncation below.
-
-static void frame_epoch_push(VirtualMachine *vm, long long *bp,
-                             unsigned long long epoch) {
-    if (vm->frame_epochs.count == vm->frame_epochs.capacity) {
-        int new_cap =
-            vm->frame_epochs.capacity ? vm->frame_epochs.capacity * 2 : 64;
-        long long **new_bps = realloc(vm->frame_epochs.bps,
-                                      (size_t)new_cap * sizeof(long long *));
-        if (new_bps)
-            vm->frame_epochs.bps = new_bps;
-        unsigned long long *new_epochs =
-            realloc(vm->frame_epochs.epochs,
-                    (size_t)new_cap * sizeof(unsigned long long));
-        if (new_epochs)
-            vm->frame_epochs.epochs = new_epochs;
-        if (!new_bps || !new_epochs) {
-            // Internal bookkeeping OOM: skip tracking this frame. Its
-            // pointers will simply never match in stack_ptr_epochs, so the
-            // epoch check silently falls back to the (still-precise) range
-            // check for them -- no false positives, only a missed catch.
-            return;
-        }
-        vm->frame_epochs.capacity = new_cap;
-    }
-    vm->frame_epochs.bps[vm->frame_epochs.count]    = bp;
-    vm->frame_epochs.epochs[vm->frame_epochs.count] = epoch;
-    vm->frame_epochs.count++;
-    hashmap_put_int(&vm->live_epochs, (long long)epoch, (void *)1);
-}
-
-// Pop exactly the top frame (normal return / tail-call unwind).
-static void frame_epoch_pop(VirtualMachine *vm) {
-    if (vm->frame_epochs.count == 0)
-        return;
-    vm->frame_epochs.count--;
-    unsigned long long epoch = vm->frame_epochs.epochs[vm->frame_epochs.count];
-    hashmap_delete_int(&vm->live_epochs, (long long)epoch);
-}
-
-// Pop this activation's epoch iff it pushed one (#703). Since #703 makes
-// ENT3's push conditional (only frames that own an escaping local/param push
-// at all), a teardown path can no longer assume the top frame_epochs entry
-// belongs to the frame currently unwinding -- LEV3/CALLT run on *every*
-// return, pushing or not. frame_epochs.bps[] is monotonic (deeper calls
-// pushed later, at higher indices, with strictly smaller bp -- stack grows
-// down), so the top entry belongs to this activation iff its bp matches
-// exactly; a non-pushing frame simply isn't in the array and this is a
-// no-op for it. This is the self-synchronizing analog of #673's original
-// "frame_epochs depth == live saved-bp chain depth" tripwire, adapted so it
-// still holds when not every frame pushes.
-static inline void frame_epoch_pop_if_owner(VirtualMachine *vm) {
-    // Always-on O(1) guard: the top entry, if any, can never belong to a
-    // shallower (larger-bp) frame than the one currently unwinding -- that
-    // would mean some teardown path failed to pop an inner frame's epoch.
-    assert(vm->frame_epochs.count == 0 ||
-           vm->frame_epochs.bps[vm->frame_epochs.count - 1] >= vm->bp);
-#ifndef NDEBUG
-    // Strong check: frame_epochs must be an in-order subsequence of the live
-    // saved-bp chain (same bounded walk/bounds check as op_RETADDR_fn) --
-    // every pushed entry must correspond to some frame still on the real
-    // call stack, in the same order. A mismatch means frame_epochs desynced
-    // from the real call stack (the #669-style bug #673's design must
-    // avoid). Walked here (rather than unconditionally, as #673 originally
-    // did) because it costs O(chain depth) per return; the O(1) guard above
-    // catches the same class of desync cheaply for release builds.
-    {
-        int ei = vm->frame_epochs.count - 1;
-        for (long long *frame = vm->bp;
-             ei >= 0 && frame >= vm->sp && frame < vm->initial_sp;) {
-            if (vm->frame_epochs.bps[ei] == frame)
-                ei--;
-            long long *next = (long long *)frame[0];
-            if (next < vm->sp || next >= vm->initial_sp)
-                break;
-            frame = next;
-        }
-        assert(ei < 0 &&
-               "frame_epochs is not a subsequence of the live saved-bp "
-               "chain (#703)");
-    }
-#endif
-    if (vm->frame_epochs.count > 0 &&
-        vm->frame_epochs.bps[vm->frame_epochs.count - 1] == vm->bp)
-        frame_epoch_pop(vm);
-}
-
-// Pop every frame above (and not equal to) new_bp -- used by longjmp, which
-// can unwind several frames at once. The target frame (bp == new_bp) stays.
-static void frame_epoch_truncate_to(VirtualMachine *vm, long long *new_bp) {
-    while (vm->frame_epochs.count > 0 &&
-           vm->frame_epochs.bps[vm->frame_epochs.count - 1] < new_bp) {
-        vm->frame_epochs.count--;
-        unsigned long long epoch =
-            vm->frame_epochs.epochs[vm->frame_epochs.count];
-        hashmap_delete_int(&vm->live_epochs, (long long)epoch);
-    }
-}
-
 // ---- #981 heap-reclamation mark stack ----
 //
-// Mirrors the frame_epoch_* helpers above in spirit (push at ENT3, pop at
-// LEV3/CALLT, truncate at LONGJMP) but tracks vm->heap_ptr watermarks
-// instead of dangling-pointer liveness epochs, and additionally supports a
-// per-block entry (HMRK/HREL) alongside the per-frame one (ENT3/LEV3) --
+// Tracks vm->heap_ptr watermarks (push at ENT3, pop at LEV3/CALLT, truncate at
+// LONGJMP) with a per-block entry (HMRK/HREL) alongside the per-frame one --
 // see HeapMarks' own comment (src/cccc.h) for why. Defined here
 // (self-contained, touching only vm->heap_marks/vm->heap_ptr) so ENT3/LEV3/
 // CALLT below can call them directly; heap_rewind_to itself -- the part
 // that actually sweeps sorted_allocs and rewinds heap_ptr -- needs
-// type_shadow_clear and AllocHeader field access that aren't available
-// until much later in this file (near vm_heap_bump_alloc_ex), hence the
-// forward declaration.
+// AllocHeader field access that isn't available until much later in this file
+// (near vm_heap_bump_alloc_ex), hence the forward declaration.
 typedef enum {
     HEAP_SWEEP_VLA_ONLY,         // HREL: ALLOC_KIND_FRAME only (a VLA's own
                                  // storage dies at its declaring block's exit;
@@ -866,16 +680,13 @@ static void frame_record_push(VirtualMachine *vm) {
     }
     FrameRecord *r = &d->frame_records[d->num_frame_records++];
     r->bp          = vm->bp;
-    r->shadow_sp   = vm->shadow_sp;
     memcpy(r->regs, &vm->regs[REG_A0], sizeof(r->regs));
     memcpy(r->fregs, &vm->fregs[FREG_A0], sizeof(r->fregs));
 }
 
-// Retire every per-frame record of frames below `new_bp`: liveness epochs and
-// heap watermarks (what longjmp does when it discards frames).
+// Retire every per-frame record of frames below `new_bp`: heap watermarks (what
+// longjmp does when it discards frames).
 static void vm_unwind_frames(VirtualMachine *vm, long long *new_bp) {
-    if (stack_extents_enabled(vm))
-        frame_epoch_truncate_to(vm, new_bp);
     if (vm->heap_reclaim_enabled)
         heap_marks_truncate_to(vm, new_bp);
 }
@@ -907,8 +718,6 @@ void cc_apply_frame_op(VirtualMachine *vm) {
             vm_unwind_frames(vm, t + 1);
             memcpy(&vm->regs[REG_A0], r->regs, sizeof(r->regs));
             memcpy(&vm->fregs[FREG_A0], r->fregs, sizeof(r->fregs));
-            if (vm->flags & CCCC_CFI)
-                vm->shadow_sp = r->shadow_sp;
         }
         vm->pc = d->pending_entry;
     } else if (op == CC_FRAME_OP_RETURN) {
@@ -920,8 +729,6 @@ void cc_apply_frame_op(VirtualMachine *vm) {
         } else {
             vm->sp++;
         }
-        if (vm->flags & CCCC_CFI)
-            vm->shadow_sp += d->pending_shadow_pops;
         if (d->pending_has_value) {
             vm->regs[REG_A0]       = d->pending_a0;
             vm->fregs[FREG_A0].f64 = d->pending_fa0;
@@ -980,21 +787,9 @@ static inline int op_ENT3_fn(VirtualMachine *vm) {
     int                stack_size        = (int)(operands & 0xFFFFFFFF);
     int                spill_param_count = (int)((operands >> 32) & 0xFFFFFFFF);
     unsigned long long masks             = (unsigned long long)cc_read_i64(vm);
-    // Bit 31 of each half carries #703's lazy epoch-push flags, not a param
-    // mask bit (register params are capped at 8) -- pull those out first,
-    // then mask them off so float_param_mask/f32_param_mask below only ever
-    // see real param bits.
-    bool push_epoch_agg =
-        (masks & (unsigned long long)ENT3_PUSH_EPOCH_AGG) != 0;
-    bool push_epoch_scalar =
-        (masks & (((unsigned long long)ENT3_PUSH_EPOCH_SCALAR) << 32)) != 0;
-    masks &= ~((unsigned long long)ENT3_PUSH_EPOCH_AGG |
-               (((unsigned long long)ENT3_PUSH_EPOCH_SCALAR) << 32));
     unsigned int float_param_mask = (unsigned int)(masks & 0xFFFFFFFFu);
     unsigned int f32_param_mask   = (unsigned int)(masks >> 32);
 
-    // The canary slot (when enabled) is already included in stack_size by
-    // assign_stack_offsets, which reserves bp[-1] for it (#445).
     int total_slots = stack_size + 1;
     if (check_stack_overflow(vm, total_slots))
         return -1;
@@ -1010,61 +805,25 @@ static inline int op_ENT3_fn(VirtualMachine *vm) {
         frame_record_push(vm);
 
     // #981: record this frame's own heap-reclamation watermark (depth -1)
-    // unconditionally -- unlike frame_epoch_push above, there's no #703-
-    // style "only if a local escapes" pruning available here, since any
-    // VLA-declaring block anywhere in this frame's body needs a target to
-    // rewind to at LEV3/HREL. Gated on the VM-wide reclaim gate
-    // (vm->heap_reclaim_enabled, which folds in whether any address-keyed
-    // safety feature is on) -- a single field read.
+    // unconditionally: any VLA-declaring block anywhere in this frame's body
+    // needs a target to rewind to at LEV3/HREL. Gated on the VM-wide reclaim
+    // gate (vm->heap_reclaim_enabled) -- a single field read.
     if (vm->heap_reclaim_enabled)
         heap_marks_push(vm, vm->bp, -1);
-
-    // Assign this activation a fresh liveness epoch (#673, and #648 for
-    // DYNOBJSZ stack-buffer sizing) -- but only when this function's body
-    // actually needs one (#703). Only STKTAG and a recording LEA3 ever read
-    // the *current top* epoch (frame_epochs.epochs[count-1]), and both are
-    // emitted (via emit_lea3_var) only for a local/param whose address
-    // escapes -- so a frame with no such local contributes nothing to
-    // liveness and can skip the push/pop entirely. This is a pure recording
-    // optimization, not a correctness relaxation, in the same spirit as
-    // #676's LEA3-recording prune: under-recording *what gets pushed* is
-    // safe here because push/pop stay self-synchronized on vm->bp (see
-    // op_LEV3_fn/op_CALLT_fn) -- unlike #669's mistake of under-recording
-    // *liveness itself*.
-    //
-    // ENT3_PUSH_EPOCH_AGG covers an escaping aggregate (STKTAG) and is
-    // needed in both --dangling-detection and dynobjsz-only mode.
-    // ENT3_PUSH_EPOCH_SCALAR covers an escaping scalar's recorded LEA3,
-    // which op_LEA3_fn itself only performs under CCCC_DANGLING_DETECT, so
-    // it's only checked in that mode here.
-    if (stack_extents_enabled(vm) &&
-        (push_epoch_agg ||
-         (push_epoch_scalar && (vm->flags & CCCC_DANGLING_DETECT))))
-        frame_epoch_push(vm, vm->bp, ++vm->frame_epoch_counter);
 
     // Allocate space for local variables AND parameters
     // Parameters are now stored at negative offsets like locals.
     vm->sp = vm->sp - stack_size;
 
-    // If stack canaries are enabled, write the canary into its reserved slot at
-    // bp[-1]; params/locals live at bp[-2] and below.
-    if (vm->flags & CCCC_STACK_CANARIES) {
-        vm->bp[-1] = vm->stack_canary;
-    }
-
     // Copy arguments to their stack slots.
-    // Parameters are at bp[-1], bp[-2], ... bp[-spill_param_count]
-    // (shifted one slot lower to bp[-2], bp[-3], ... when canaries reserve
-    // bp[-1]). Slots 0-7 come from REG_Ai/FREG_Ai depending on
+    // Parameters are at bp[-1], bp[-2], ... bp[-spill_param_count].
+    // Slots 0-7 come from REG_Ai/FREG_Ai depending on
     // float_param_mask. Slots 8+ were pushed by the caller and are visible at
     // bp[+2], bp[+3], ... We need separate int and float register indices
     int int_reg_idx   = 0;
     int float_reg_idx = 0;
     for (int i = 0; i < spill_param_count; i++) {
         long long *param_slot = vm->bp - 1 - i;
-        if (vm->flags & CCCC_STACK_CANARIES) {
-            param_slot--; // Account for canary slot
-        }
 
         if (i >= 8) {
             *param_slot = vm->bp[2 + (i - 8)];
@@ -1084,26 +843,6 @@ static inline int op_ENT3_fn(VirtualMachine *vm) {
         }
     }
 
-    // Stack overflow checking (for stack instrumentation)
-    if (vm->flags & CCCC_STACK_INSTR) {
-        long long stack_used = (char *)vm->initial_sp - (char *)vm->sp;
-        if (stack_used >
-            (long long)(vm->poolsize * sizeof(long long) * 3 / 4)) {
-            if (vm->flags & CCCC_STACK_INSTR_ERRORS) {
-                printf("\n===========================================\n");
-                printf("STACK OVERFLOW: Stack usage exceeded 75%% threshold\n");
-                printf("  Stack used: %lld bytes\n", stack_used);
-                printf("  Stack size: %lld bytes\n",
-                       (long long)(vm->poolsize * sizeof(long long)));
-                printf("===========================================\n");
-                return -1;
-            } else if (vm->debug_vm) {
-                printf("WARNING: Stack usage %lld bytes exceeds threshold\n",
-                       stack_used);
-            }
-        }
-    }
-
     return 0;
 }
 
@@ -1118,31 +857,9 @@ static inline int op_LEV3_fn(VirtualMachine *vm) {
         comptime_frame_check(vm))
         return -1;
 
-    // If stack canaries are enabled, check canary
-    if (vm->flags & CCCC_STACK_CANARIES) {
-        long long canary = vm->sp[-1];
-        if (canary != vm->stack_canary) {
-            printf("\n========== STACK OVERFLOW DETECTED ==========\n");
-            printf("Stack canary corrupted!\n");
-            printf("Expected: 0x%llx\n", vm->stack_canary);
-            printf("Found:    0x%llx\n", canary);
-            printf("PC:       0x%llx (offset: %lld)\n", (long long)vm->pc,
-                   (long long)vm->pc);
-            printf("This indicates a stack buffer overflow.\n");
-            printf("=============================================\n");
-            return -1;
-        }
-    }
-
-    // Retire this activation's liveness epoch, if it pushed one (#673, #648,
-    // #703), before the bp that identifies it is overwritten below.
-    if (stack_extents_enabled(vm))
-        frame_epoch_pop_if_owner(vm);
-
     // #981: reclaim this frame's alloca/VLA storage (and any of its
     // blocks' storage a skipped HREL left behind) before bp is
-    // overwritten below, same ordering reason as frame_epoch_pop_if_owner
-    // just above.
+    // overwritten below.
     if (vm->heap_reclaim_enabled) {
         char *target;
         if (heap_marks_pop_frame(vm, &target))
@@ -1159,23 +876,6 @@ static inline int op_LEV3_fn(VirtualMachine *vm) {
     if (ret_addr == 0) {
         vm->pc = CCCC_INVALID_PC; // Signal end of execution
         return 0;
-    }
-
-    // CFI validation. main() starts from a synthetic return address instead of
-    // a CALL instruction, so the ret_addr == 0 sentinel above has no shadow
-    // entry.
-    if (vm->flags & CCCC_CFI) {
-        long long shadow_ret_addr = *vm->shadow_sp++;
-        if (shadow_ret_addr != ret_addr) {
-            printf("\n========== CFI VIOLATION ==========\n");
-            printf("Control flow integrity violation detected!\n");
-            printf("Expected return address: 0x%llx\n", shadow_ret_addr);
-            printf("Actual return address:   0x%llx\n", ret_addr);
-            printf("Current PC offset:       %lld\n", (long long)vm->pc);
-            printf("This indicates a ROP attack or stack corruption.\n");
-            printf("====================================\n");
-            return -1;
-        }
     }
 
     vm->pc = (Pc)ret_addr;
@@ -1931,11 +1631,10 @@ static inline int op_FROUND_F32_fn(VirtualMachine *vm) {
 
 static inline int op_LEA3_fn(VirtualMachine *vm) {
     // Load effective address: regs[rd] = bp + immediate
-    // Format: [LEA3] [rd:8|LEA3_NO_RECORD:1|unused:55] [immediate:64]
+    // Format: [LEA3] [rd:8|align_log:3|unused] [immediate:64]
     long long operands = cc_read_word(vm);
     int       rd;
     DECODE_R(operands, rd);
-    bool      no_record = (operands & LEA3_NO_RECORD) != 0;
     int align_log = (int)((operands >> LEA3_ALIGN_SHIFT) & LEA3_ALIGN_MASK);
     long long offset    = cc_read_i64(vm);
 
@@ -1943,145 +1642,7 @@ static inline int op_LEA3_fn(VirtualMachine *vm) {
         long long addr = (long long)(vm->bp + offset);
         if (align_log)
             addr = cc_align_up_ll(addr, 8LL << align_log);
-        vm->regs[rd]   = addr;
-
-        // Tag this &local with the current frame's liveness epoch (#673),
-        // the stack analogue of ptr_tags recording a heap allocation's
-        // creation generation. Recorded whenever codegen hasn't proven the
-        // address stays confined to its creating frame (#676) -- escape
-        // analysis at *record* time is safe here (unlike the #669 postmortem
-        // in op_ENT3_fn, which was about escape analysis deciding
-        // *correctness*, i.e. whether to flag a dangling deref at all; here
-        // it only ever prunes a redundant hashmap write, never the epoch
-        // check itself, so under-pruning costs perf, never correctness).
-        if (vm->flags & CCCC_DANGLING_DETECT) {
-            if (!no_record) {
-                if (vm->frame_epochs.count > 0)
-                    hashmap_put_int(&vm->stack_ptr_epochs, addr,
-                                    (void *)(intptr_t)vm->frame_epochs
-                                        .epochs[vm->frame_epochs.count - 1]);
-            } else if (vm->stack_ptr_epochs.used > 0) {
-                // A live frame owns addr now, so a tag left by a dead frame
-                // there is stale (#1447). Interior hits are skipped at
-                // codegen instead (addr_is_local_frame, #1449).
-                hashmap_delete_int(&vm->stack_ptr_epochs, addr);
-            }
-        }
-    }
-    return 0;
-}
-
-// Insert (or refresh) a retained stack address interval (#675). Stack
-// addresses are reused across frames -- unlike sorted_allocs' bump-allocated
-// heap addresses -- so intervals are never dropped on frame death; only an
-// exact [lo,hi) repeat (the common same-slot/same-size reuse case) is
-// deduped by overwriting its epoch in place, keeping the array from growing
-// unboundedly for a tight loop that repeatedly re-enters the same frame
-// shape. Partial overlaps are retained as distinct entries -- correctness
-// (not dropping a dead frame's extent just because a later frame reused
-// part of it) depends on that; see stack_interval_stab below.
-static void stack_interval_insert(VirtualMachine *vm, long long lo,
-                                  long long hi, unsigned long long epoch) {
-    for (int i = 0; i < vm->stack_intervals.count; i++) {
-        if (vm->stack_intervals.iv[i].lo == lo &&
-            vm->stack_intervals.iv[i].hi == hi) {
-            vm->stack_intervals.iv[i].epoch = epoch;
-            return;
-        }
-    }
-    if (vm->stack_intervals.count == vm->stack_intervals.capacity) {
-        int   new_cap = vm->stack_intervals.capacity
-                            ? vm->stack_intervals.capacity * 2
-                            : 64;
-        void *new_iv =
-            realloc(vm->stack_intervals.iv,
-                    (size_t)new_cap * sizeof(*vm->stack_intervals.iv));
-        if (!new_iv)
-            return; // OOM: skip tracking this interval -- falls back to the
-                    // (still-precise) range check for it, no false positives
-        vm->stack_intervals.iv       = new_iv;
-        vm->stack_intervals.capacity = new_cap;
-    }
-    vm->stack_intervals.iv[vm->stack_intervals.count].lo    = lo;
-    vm->stack_intervals.iv[vm->stack_intervals.count].hi    = hi;
-    vm->stack_intervals.iv[vm->stack_intervals.count].epoch = epoch;
-    vm->stack_intervals.count++;
-}
-
-// Resolve an interior stack address to the retained interval that currently
-// owns it (#675, prefer-live resolution added for #727). Epoch order is
-// recency order -- later activations always get strictly higher epochs
-// (vm->frame_epoch_counter is monotonic) -- but recency alone is unsound
-// when two *sibling* frames' tagged extents spatially overlap: a dead
-// frame's STKTAG range can outlive its frame and still have a higher epoch
-// than a live frame's own range that currently occupies (part of) the same
-// addresses (e.g. a live frame's escaping-vector scratch sits inside a
-// stale, already-returned sibling's escaping-aggregate range at the same
-// stack depth -- #727). Preferring the max-epoch *live* containing interval
-// when one exists fixes this: only when every containing interval is dead
-// do we fall back to the plain max-epoch (dead) interval, which still
-// reports a genuine dangling deref correctly. Returns false if no interval
-// contains ptr. *out_hi (optional, may be NULL) receives the matched
-// interval's upper bound, so a caller like DYNOBJSZ (#648) can compute
-// remaining bytes (hi - ptr) without a second lookup.
-// PLACEHOLDER: linear scan over all retained intervals. Fine for the
-// small, mostly-distinct working set typical programs produce; if a hot
-// loop retains many intervals this should become an interval tree.
-// Ticket: https://todo.sr.ht/~takeiteasy/cccc/677
-static bool stack_interval_stab(VirtualMachine *vm, long long ptr,
-                                unsigned long long *out_epoch,
-                                long long          *out_hi) {
-    bool               found = false, found_live = false;
-    unsigned long long best_epoch = 0, best_live_epoch = 0;
-    long long          best_hi = 0, best_live_hi = 0;
-    for (int i = 0; i < vm->stack_intervals.count; i++) {
-        if (ptr >= vm->stack_intervals.iv[i].lo &&
-            ptr < vm->stack_intervals.iv[i].hi) {
-            unsigned long long epoch = vm->stack_intervals.iv[i].epoch;
-            if (!found || epoch > best_epoch) {
-                best_epoch = epoch;
-                best_hi    = vm->stack_intervals.iv[i].hi;
-                found      = true;
-            }
-            if (hashmap_get_int(&vm->live_epochs, (long long)epoch) &&
-                (!found_live || epoch > best_live_epoch)) {
-                best_live_epoch = epoch;
-                best_live_hi    = vm->stack_intervals.iv[i].hi;
-                found_live      = true;
-            }
-        }
-    }
-    if (found_live) {
-        *out_epoch = best_live_epoch;
-        if (out_hi)
-            *out_hi = best_live_hi;
-        return true;
-    }
-    if (found) {
-        *out_epoch = best_epoch;
-        if (out_hi)
-            *out_hi = best_hi;
-    }
-    return found;
-}
-
-static inline int op_STKTAG_fn(VirtualMachine *vm) {
-    // Tag an escaping aggregate local's [bp+offset, bp+offset+size) extent
-    // with the current frame's epoch, for interior dangling-pointer
-    // resolution (#675) and DYNOBJSZ stack-buffer sizing (#648).
-    // Format: [STKTAG] [unused:32] [offset:i64] [size:i64]
-    long long operands = cc_read_word(vm); // align field only (#1137)
-    int align_log    = (int)((operands >> LEA3_ALIGN_SHIFT) & LEA3_ALIGN_MASK);
-    long long offset = cc_read_i64(vm);
-    long long size   = cc_read_i64(vm);
-
-    if (stack_extents_enabled(vm) && vm->frame_epochs.count > 0) {
-        long long          lo = (long long)(vm->bp + offset);
-        if (align_log)
-            lo = cc_align_up_ll(lo, 8LL << align_log);
-        unsigned long long epoch =
-            vm->frame_epochs.epochs[vm->frame_epochs.count - 1];
-        stack_interval_insert(vm, lo, lo + size, epoch);
+        vm->regs[rd] = addr;
     }
     return 0;
 }
@@ -2333,7 +1894,7 @@ static inline int op_BNOT3_fn(VirtualMachine *vm) {
     return 0;
 }
 
-// ========== Register-Based Safety Opcodes ==========
+// ========== Heap Allocation Lookup ==========
 
 // Binary search for the allocation with the largest base address <= ptr.
 // Returns its index, or -1 if ptr is below every tracked base address.
@@ -2352,839 +1913,6 @@ static int sorted_allocs_find(VirtualMachine *vm, void *ptr) {
     return result;
 }
 
-// Resolve the tracked heap allocation containing `ptr` (base or interior),
-// via sorted_allocs_find — the same range query DYNOBJSZ uses (#647).
-// Returns the AllocHeader*, or NULL if ptr is outside the VM heap or not
-// within any tracked allocation. On success *out_offset = ptr - base.
-// Does NOT filter freed allocations — callers that need UAF detection
-// (CHKP3) must inspect header->freed themselves. Containment bound is
-// header->size (the aligned/usable size), consistent with CHKB's existing
-// `>= size` comparison — do NOT use requested_size here, that is DYNOBJSZ's
-// bound and would tighten CHKB's semantics.
-static AllocHeader *heap_alloc_for_ptr(VirtualMachine *vm, long long ptr,
-                                       size_t *out_offset) {
-    if (ptr < (long long)vm->heap_seg || ptr >= (long long)vm->heap_end)
-        return NULL;
-    int idx = sorted_allocs_find(vm, (void *)ptr);
-    if (idx < 0)
-        return NULL;
-    AllocHeader *h = vm->sorted_allocs.headers[idx];
-    size_t       off =
-        (size_t)((char *)ptr - (char *)vm->sorted_allocs.addresses[idx]);
-    if (h->magic != 0xDEADBEEF || off > h->size)
-        return NULL;
-    if (out_offset)
-        *out_offset = off;
-    return h;
-}
-
-// ---- Byte-granular subobject type shadow (#653), page-chunked (#753), ----
-// ---- heap + globals (#752)                                            ----
-//
-// Logically one TypeKind byte per tracked segment byte (TY_VOID == 0 means
-// "no effective type established"), indexed relative to the segment's own
-// base pointer. Physically a sparse page table per segment (TypeShadowSeg,
-// src/cccc.h) rather than one flat array: a page is allocated on first
-// stamp into its range and freed back to NULL the instant a clear zeroes
-// it in full, so a program with a large peak-then-shrink allocation
-// pattern doesn't keep paying host memory for heap regions nothing lives
-// in anymore -- cost tracks the live stamped footprint, not the segment's
-// reservation. An absent page reads back as all TY_VOID, identical to an
-// allocated all-zero page.
-//
-// Two segments are tracked: vm->heap_shadow (the original #653 scope) and
-// vm->data_shadow (globals, #752). Stack subobjects remain untracked --
-// unlike the heap and data segments, stack addresses are reused across
-// frames/recursion, which would need its own liveness bookkeeping (mirror
-// frame_epochs/stack_intervals) to avoid reopening the class of
-// false-positive that #673/#675/#727/#740 fixed in the dangling-pointer
-// detector; deferred as a follow-up.
-#define TYPE_SHADOW_PAGE_SHIFT 16
-#define TYPE_SHADOW_PAGE_SIZE  (1u << TYPE_SHADOW_PAGE_SHIFT)
-
-// #767: a 64 KiB word-compare with early exit is ~1000 dispatch-steps' worth
-// of work, so charging this many cycles of silence per page actually
-// scanned bounds type_shadow_sweep's worst-case amortized cost at ~0.5
-// bytes scanned per VM cycle (well under 1% overhead), independent of how
-// productive any individual sweep turns out to be -- see type_shadow_sweep.
-#define TYPE_SHADOW_SWEEP_CYCLES_PER_PAGE (1 << 17)
-
-// Grows `seg`'s page *vector* (not the pages themselves) so it covers
-// `committed` bytes. Lazily called here (rather than in vm_heap_grow) so
-// it stays in sync even if --type-checks is toggled on mid-run by #pragma
-// cccc config(safety=N); every heap-mutating opcode
-// (MALC/CALC/MALCA/REALC/MFRE/MCPY/MSET), RETBUF, and CHKT3 itself call
-// this (via type_shadow_locate) before touching a segment's shadow.
-static bool type_shadow_ensure(VirtualMachine *vm, TypeShadowSeg *seg,
-                               size_t committed) {
-    if (!(vm->flags & CCCC_TYPE_CHECKS))
-        return seg->pages != NULL;
-    size_t need =
-        (committed + TYPE_SHADOW_PAGE_SIZE - 1) >> TYPE_SHADOW_PAGE_SHIFT;
-    if (seg->page_count >= need)
-        return seg->pages != NULL;
-    unsigned char **np = realloc(seg->pages, need * sizeof(*np));
-    if (!np)
-        return seg->pages != NULL;
-    for (size_t i = seg->page_count; i < need; i++)
-        np[i] = NULL;
-    seg->pages      = np;
-    seg->page_count = need;
-    return true;
-}
-
-// Validates [p, p+len) lies within [base, base+committed) and, on success,
-// writes the byte offset from base to *out_off. Does not touch the page
-// table.
-static bool type_shadow_bounds(const char *base, size_t committed,
-                               const void *p, size_t len, size_t *out_off) {
-    if (len == 0 || (const char *)p < base)
-        return false;
-    size_t off = (size_t)((const char *)p - base);
-    if (off > committed || len > committed - off)
-        return false;
-    *out_off = off;
-    return true;
-}
-
-// Resolves which tracked segment [p, p+len) falls wholly within -- heap or
-// data (globals) -- and writes its byte offset from that segment's base to
-// *out_off. Returns NULL (leaving *out_off unset) if the range doesn't fit
-// wholly inside either tracked segment, e.g. a stack address, a wild
-// pointer, or a range straddling a segment boundary.
-static TypeShadowSeg *type_shadow_locate(VirtualMachine *vm, const void *p,
-                                         size_t len, size_t *out_off) {
-    if (type_shadow_bounds(vm->heap_seg, vm->heap_committed, p, len, out_off))
-        return &vm->heap_shadow;
-    if (type_shadow_bounds(vm->data_seg, vm->data_committed, p, len, out_off))
-        return &vm->data_shadow;
-    return NULL;
-}
-
-// Sets len shadow bytes of `seg` starting at absolute segment-byte offset
-// `off` to the constant `val`. val == 0 (clear) frees a page the moment
-// this call zeroes it in full (page_off == 0 and the whole page-sized
-// chunk), rather than scanning for an all-zero page on every partial clear
-// -- interior pages of a large cleared range are freed exactly, edge pages
-// that only got partially zeroed stay allocated (harmless: at most two
-// stray pages per clear). val != 0 (stamp) allocates a page on demand.
-// #767: records that `idx` was partially zeroed (not fully reclaimed) so a
-// later sweep can check whether it has since gone all-zero. O(1): a linear
-// dedup scan over at most TYPE_SHADOW_CAND_MAX entries. Dropping a push
-// when the list is full is sound -- the page just stays allocated, exactly
-// today's behavior -- and stays rare in practice, since a free of an N-page
-// block pushes at most its two edge pages.
-static void type_shadow_cand_push(TypeShadowSeg *seg, size_t idx) {
-    for (size_t i = 0; i < seg->cand_count; i++)
-        if (seg->cand[i] == idx)
-            return;
-    if (seg->cand_count == TYPE_SHADOW_CAND_MAX)
-        return;
-    seg->cand[seg->cand_count++] = idx;
-}
-
-// #767: reclaims candidate pages (partially zeroed since the last sweep)
-// that have since gone all-zero, freeing host memory type_shadow_fill's
-// exact-full-page-clear reclaim rule alone would leave stranded. Freeing a
-// verified all-zero page is observationally identical to leaving it
-// allocated -- every reader already treats a NULL page as all TY_VOID -- so
-// this cannot change what any caller sees, only how much host memory is
-// held.
-//
-// Must only be called at a statement boundary in a wrapper (type_shadow_clear,
-// type_shadow_copy), never from inside type_shadow_fill/scatter/gather/
-// check_uniform: each of those holds a raw `page` pointer live across a
-// memset/memcpy, and a reentrant sweep freeing that exact page would be a
-// use-after-free. Must never free `seg->pages` itself or shrink
-// `seg->page_count` -- op_CALLF_fn/op_CALLN_fn's ffi_shadow_backstop gates
-// the entire FFI-clear backstop on `heap_shadow.pages || data_shadow.pages`
-// being non-NULL; nulling the vector here would silently disable that
-// backstop and let a later unshimmed host write leave a stale stamp behind
-// -- a false CHKT3 positive on correct guest code, not just a missed one.
-static void type_shadow_sweep(VirtualMachine *vm, TypeShadowSeg *seg) {
-    if (seg->cand_count == 0 || vm->cycle < seg->next_sweep_cycle)
-        return;
-    size_t scanned = 0;
-    for (size_t i = 0; i < seg->cand_count; i++) {
-        size_t idx = seg->cand[i];
-        if (idx >= seg->page_count)
-            continue;
-        unsigned char *page = seg->pages[idx];
-        if (!page)
-            continue;
-        scanned++;
-        const uint64_t *w    = (const uint64_t *)page; // calloc'd: max-aligned
-        bool            zero = true;
-        for (size_t j = 0; j < TYPE_SHADOW_PAGE_SIZE / sizeof(*w); j++) {
-            if (w[j]) {
-                zero = false;
-                break;
-            }
-        }
-        if (zero) {
-            free(page);
-            seg->pages[idx] = NULL;
-            vm->type_shadow_pages_swept++;
-        }
-    }
-    seg->cand_count = 0;
-    vm->type_shadow_sweeps++;
-    // Charged forward by pages actually scanned (not a flat threshold): a
-    // sweep that only checked 2 edge pages gets a much sooner deadline than
-    // one that checked all 32, so worst-case scan work stays bounded by
-    // construction regardless of how many pages a given sweep reclaims.
-    seg->next_sweep_cycle =
-        vm->cycle + (long long)scanned * TYPE_SHADOW_SWEEP_CYCLES_PER_PAGE;
-}
-
-static void type_shadow_fill(TypeShadowSeg *seg, size_t off, size_t len,
-                             unsigned char val) {
-    size_t end = off + len;
-    while (off < end) {
-        size_t page_idx = off >> TYPE_SHADOW_PAGE_SHIFT;
-        size_t page_off = off & (TYPE_SHADOW_PAGE_SIZE - 1);
-        size_t chunk    = TYPE_SHADOW_PAGE_SIZE - page_off;
-        if (chunk > end - off)
-            chunk = end - off;
-        if (page_idx >= seg->page_count)
-            return; // shouldn't happen after type_shadow_ensure, stay safe
-        unsigned char *page = seg->pages[page_idx];
-        if (!page) {
-            if (val == 0) {
-                off += chunk;
-                continue; // already no-info, nothing to clear
-            }
-            page = calloc(1, TYPE_SHADOW_PAGE_SIZE);
-            if (!page)
-                return; // OOM: leave this and remaining chunks as no-info
-            seg->pages[page_idx] = page;
-        }
-        memset(page + page_off, val, chunk);
-        if (val == 0 && page_off == 0 && chunk == TYPE_SHADOW_PAGE_SIZE) {
-            free(page);
-            seg->pages[page_idx] = NULL;
-        } else if (val == 0) {
-            // #767: zeroed part of an already-allocated page, but not the
-            // whole page in one call -- queue it as a sweep candidate
-            // rather than leaving it allocated indefinitely.
-            type_shadow_cand_push(seg, page_idx);
-        }
-        off += chunk;
-    }
-}
-
-// Establish `kind` as the effective type for every byte in [p, p+len).
-static void type_shadow_stamp(VirtualMachine *vm, void *p, size_t len,
-                              int kind) {
-    size_t         off;
-    TypeShadowSeg *seg = type_shadow_locate(vm, p, len, &off);
-    if (!seg)
-        return;
-    size_t committed =
-        (seg == &vm->heap_shadow) ? vm->heap_committed : vm->data_committed;
-    if (type_shadow_ensure(vm, seg, committed))
-        type_shadow_fill(seg, off, len, (unsigned char)kind);
-}
-
-// Erase effective-type info for every byte in [p, p+len) (back to "no
-// effective type established"). Calls type_shadow_ensure so the page
-// vector stays grown to cover the segment even when the only mutating
-// traffic through a range is clears (e.g. malloc immediately followed by a
-// memset(0), or every fresh MALC below).
-static void type_shadow_clear(VirtualMachine *vm, void *p, size_t len) {
-    size_t         off;
-    TypeShadowSeg *seg = type_shadow_locate(vm, p, len, &off);
-    if (!seg)
-        return;
-    size_t committed =
-        (seg == &vm->heap_shadow) ? vm->heap_committed : vm->data_committed;
-    if (type_shadow_ensure(vm, seg, committed)) {
-        type_shadow_fill(seg, off, len, 0);
-        // #767: this is the single choke point every clear path runs
-        // through (MFRE, MSET, the CALLF/CALLN backstop, RETBUF, realloc),
-        // so hooking it here services every segment's candidate list
-        // without needing a separate hook at each individual clear site.
-        type_shadow_sweep(vm, seg);
-    }
-}
-
-// Returns true and writes the shared TypeKind to *out_kind iff every byte
-// in [p, p+len) carries the same non-TY_VOID stamp -- i.e. there is
-// unambiguous effective-type info for the whole range. A missing page, a
-// TY_VOID byte, or a range straddling two different stamps (e.g. the tail
-// of one stamp and the head of another) all collapse to "no info" (false)
-// rather than a guess. Never allocates.
-static bool type_shadow_check_uniform(VirtualMachine *vm, const void *p,
-                                      size_t len, unsigned char *out_kind) {
-    size_t         off;
-    TypeShadowSeg *seg = type_shadow_locate(vm, p, len, &off);
-    if (!seg || !seg->pages)
-        return false;
-    size_t        end       = off + len;
-    bool          have_kind = false;
-    unsigned char kind      = 0;
-    while (off < end) {
-        size_t page_idx = off >> TYPE_SHADOW_PAGE_SHIFT;
-        size_t page_off = off & (TYPE_SHADOW_PAGE_SIZE - 1);
-        size_t chunk    = TYPE_SHADOW_PAGE_SIZE - page_off;
-        if (chunk > end - off)
-            chunk = end - off;
-        unsigned char *page =
-            (page_idx < seg->page_count) ? seg->pages[page_idx] : NULL;
-        for (size_t i = 0; i < chunk; i++) {
-            unsigned char b = page ? page[page_off + i] : 0;
-            if (b == TY_VOID)
-                return false;
-            if (!have_kind) {
-                kind      = b;
-                have_kind = true;
-            } else if (b != kind) {
-                return false;
-            }
-        }
-        off += chunk;
-    }
-    if (!have_kind)
-        return false;
-    *out_kind = kind;
-    return true;
-}
-
-// Copies len shadow bytes of `seg` into `out`, starting at absolute
-// segment-byte offset `off`. A missing page reads back as TY_VOID. Never
-// allocates.
-static void type_shadow_gather(TypeShadowSeg *seg, size_t off, size_t len,
-                               unsigned char *out) {
-    size_t end = off + len, pos = 0;
-    while (off < end) {
-        size_t page_idx = off >> TYPE_SHADOW_PAGE_SHIFT;
-        size_t page_off = off & (TYPE_SHADOW_PAGE_SIZE - 1);
-        size_t chunk    = TYPE_SHADOW_PAGE_SIZE - page_off;
-        if (chunk > end - off)
-            chunk = end - off;
-        unsigned char *page =
-            (page_idx < seg->page_count) ? seg->pages[page_idx] : NULL;
-        if (page)
-            memcpy(out + pos, page + page_off, chunk);
-        else
-            memset(out + pos, 0, chunk);
-        off += chunk;
-        pos += chunk;
-    }
-}
-
-// Writes len shadow bytes of `seg` from `in`, starting at absolute
-// segment-byte offset `off`. Allocates pages on demand, but skips
-// allocating a page purely to write all-zero bytes into it (an absent
-// page already reads back as TY_VOID); frees a page it writes an all-zero
-// full-page chunk into, mirroring type_shadow_fill's reclaim rule.
-static void type_shadow_scatter(TypeShadowSeg *seg, size_t off, size_t len,
-                                const unsigned char *in) {
-    size_t end = off + len, pos = 0;
-    while (off < end) {
-        size_t page_idx = off >> TYPE_SHADOW_PAGE_SHIFT;
-        size_t page_off = off & (TYPE_SHADOW_PAGE_SIZE - 1);
-        size_t chunk    = TYPE_SHADOW_PAGE_SIZE - page_off;
-        if (chunk > end - off)
-            chunk = end - off;
-        if (page_idx >= seg->page_count)
-            return; // shouldn't happen after type_shadow_ensure, stay safe
-
-        bool all_zero = true;
-        for (size_t i = 0; i < chunk; i++) {
-            if (in[pos + i]) {
-                all_zero = false;
-                break;
-            }
-        }
-
-        unsigned char *page = seg->pages[page_idx];
-        if (!page && all_zero) {
-            off += chunk;
-            pos += chunk;
-            continue;
-        }
-        if (!page) {
-            page = calloc(1, TYPE_SHADOW_PAGE_SIZE);
-            if (!page)
-                return; // OOM: leave this and remaining chunks as no-info
-            seg->pages[page_idx] = page;
-        }
-        memcpy(page + page_off, in + pos, chunk);
-        if (all_zero && page_off == 0 && chunk == TYPE_SHADOW_PAGE_SIZE) {
-            free(page);
-            seg->pages[page_idx] = NULL;
-        } else if (all_zero) {
-            // #767: this chunk was all-zero but didn't reclaim the whole
-            // page (either a partial chunk, or a full-page chunk into a
-            // page whose other bytes are nonzero) -- queue it, mirroring
-            // type_shadow_fill's candidate push. The `!page && all_zero`
-            // skip-alloc case above never reaches here (page stays NULL,
-            // nothing to reclaim).
-            type_shadow_cand_push(seg, page_idx);
-        }
-        off += chunk;
-        pos += chunk;
-    }
-}
-
-// Propagate effective-type info from [src, src+len) to [dst, dst+len)
-// (mirrors memcpy copying the effective type along with the bytes, C11
-// §6.5p6) -- either range may be in the heap or in globals; a copy between
-// the two segments (e.g. a global struct assigned into a malloc'd one) is
-// tracked the same as a same-segment copy. If src isn't inside a tracked
-// segment (e.g. a stack source), conservatively clear dst instead of
-// leaving it stale.
-static void type_shadow_copy(VirtualMachine *vm, void *dst, const void *src,
-                             size_t len) {
-    size_t         dst_off;
-    TypeShadowSeg *dst_seg = type_shadow_locate(vm, dst, len, &dst_off);
-    if (!dst_seg)
-        return; // dst outside tracked segments: nothing to propagate to
-    size_t dst_committed =
-        (dst_seg == &vm->heap_shadow) ? vm->heap_committed : vm->data_committed;
-    if (!type_shadow_ensure(vm, dst_seg, dst_committed))
-        return;
-
-    size_t         src_off;
-    TypeShadowSeg *src_seg = type_shadow_locate(vm, src, len, &src_off);
-    if (!src_seg || !src_seg->pages) {
-        type_shadow_fill(dst_seg, dst_off, len,
-                         0); // OOM/untracked src: don't risk a stale stamp
-        return;
-    }
-
-    // Gather the whole source range into a temporary buffer before
-    // scattering it to dst. src and dst can overlap (mirrors memmove) when
-    // they're the same segment; gather-then-scatter of the *whole* range
-    // is trivially correct for that, whereas chunk-by-chunk in place, with
-    // src/dst potentially at different page offsets, is easy to get subtly
-    // wrong. Correctness over micro-optimizing an opt-in safety check.
-    unsigned char  stack_buf[4096];
-    unsigned char *buf = len <= sizeof(stack_buf) ? stack_buf : malloc(len);
-    if (!buf) {
-        type_shadow_fill(dst_seg, dst_off, len,
-                         0); // OOM: don't risk a stale stamp
-        return;
-    }
-    type_shadow_gather(src_seg, src_off, len, buf);
-    type_shadow_scatter(dst_seg, dst_off, len, buf);
-    if (buf != stack_buf)
-        free(buf);
-    // #767: service candidates type_shadow_scatter just queued. Placed
-    // after the buf free (not interleaved with gather/scatter above) --
-    // see type_shadow_sweep's doc comment for why it may never run
-    // reentrant with those.
-    type_shadow_sweep(vm, dst_seg);
-}
-
-// Non-static entry point for the memcpy/memmove shims in stdlib/string.c
-// (a separate translation unit -- ops.c is #include'd into vm.c, so its
-// static helpers aren't visible there). Declared in internal.h.
-void cc_type_shadow_copy(VirtualMachine *vm, void *dst, const void *src,
-                         size_t len) {
-    if (!vm)
-        return;
-    type_shadow_copy(vm, dst, src, len);
-}
-
-// #769: true iff every element in [base, base + nmemb*size) carries the
-// same shadow *byte pattern* as element 0 -- i.e. the shadow is invariant
-// under any permutation of whole elements. Strictly more general than
-// type_shadow_check_uniform (which demands one uniform non-TY_VOID byte
-// across the *whole* range): this is element-pattern uniformity, so a
-// struct array (mixed member types, TY_VOID padding between members) still
-// qualifies as long as every element matches element 0 byte-for-byte,
-// including any TY_VOID bytes. An all-TY_VOID range is trivially uniform
-// (nothing to lose by skipping the clear).
-//
-// This is what lets wrap_qsort (src/stdlib/stdlib.c) skip clearing the
-// shadow across a host qsort() call: qsort only reorders whole elements, it
-// never rewrites their bytes, so if the shadow pattern repeats identically
-// per element going in, it still does coming out, regardless of which
-// permutation qsort's host C implementation happened to apply.
-//
-// Bails to false (caller falls back to the whole-range clear) whenever the
-// range can't be proven uniform cheaply and safely: size == 0 or too large
-// to fit the stack scratch buffer, nmemb*size overflow, or the range isn't
-// wholly inside one tracked segment (type_shadow_locate). nmemb <= 1 is
-// vacuously true (qsort/bsearch are no-ops on 0 or 1 elements). Never
-// allocates a shadow page -- type_shadow_gather reads absent pages back as
-// all TY_VOID.
-bool cc_type_shadow_elements_uniform(VirtualMachine *vm, const void *base,
-                                     size_t nmemb, size_t size) {
-    if (!vm || !(vm->flags & CCCC_TYPE_CHECKS))
-        return false;
-    if (nmemb <= 1)
-        return true;
-    if (size == 0 || size > 4096)
-        return false;
-    if (nmemb > SIZE_MAX / size)
-        return false; // overflow
-    size_t         len = nmemb * size;
-
-    size_t         off;
-    TypeShadowSeg *seg = type_shadow_locate(vm, base, len, &off);
-    if (!seg)
-        return false;
-
-    unsigned char elem0[4096];
-    type_shadow_gather(seg, off, size, elem0);
-
-    unsigned char elem[4096];
-    for (size_t i = 1; i < nmemb; i++) {
-        type_shadow_gather(seg, off + i * size, size, elem);
-        if (memcmp(elem, elem0, size) != 0)
-            return false;
-    }
-    return true;
-}
-
-// #769: non-static wrapper over type_shadow_clear for wrap_qsort (separate
-// translation unit, same rationale as cc_type_shadow_copy above).
-// Segment-agnostic (goes through type_shadow_locate inside
-// type_shadow_clear), so it covers a global array too, not just heap.
-void cc_type_shadow_clear_range(VirtualMachine *vm, void *p, size_t len) {
-    if (!vm)
-        return;
-    type_shadow_clear(vm, p, len);
-}
-
-static inline int op_CHKP3_fn(VirtualMachine *vm) {
-    // Check pointer validity (register-based version of CHKP)
-    // Format: [CHKP3] [rs:8|unused:56]
-    long long operands = cc_read_word(vm);
-    int       rs;
-    DECODE_R(operands, rs);
-    long long ptr = vm->regs[rs];
-
-    if (!(vm->flags & CCCC_POINTER_CHECKS)) {
-        return 0;
-    }
-
-    if (ptr == 0) {
-        printf("\n========== NULL POINTER DEREFERENCE ==========\n");
-        printf("Attempted to dereference NULL pointer\n");
-        printf("PC: 0x%llx (offset: %lld)\n", (long long)vm->pc,
-               (long long)vm->pc);
-        printf("============================================\n");
-        return -1;
-    }
-
-    // Dangling stack pointer detection: two layers.
-    //
-    // 1) Cheap range check (#670, use-based / dereference-time design --
-    //    replaces the neutered scope-exit check removed in #669). The VM
-    //    stack grows downward: vm->sp is the current top-of-stack, and every
-    //    *live* local sits at an address >= vm->sp. A pointer obtained from
-    //    &local (see op_LEA3_fn: regs[rd] = (long long)(vm->bp + offset), a
-    //    raw host address) whose target frame has since returned therefore
-    //    satisfies stack_seg <= ptr < vm->sp -- the slot has been reclaimed
-    //    by sp rising back above it. Precise by construction, but has a
-    //    known gap: if the pointer is passed *deeper* into another call and
-    //    dereferenced there, that deeper call's own frame re-covers the dead
-    //    address (ptr >= sp again), and this check alone misses it.
-    //
-    // 2) Frame-epoch liveness check (#673, closes the gap above). Every
-    //    &local (LEA3) is tagged in stack_ptr_epochs with the epoch of the
-    //    frame that created it; live_epochs holds the epochs of every frame
-    //    currently on the call stack. A pointer to a local is valid iff the
-    //    frame that created it is still live -- so if the tagged epoch isn't
-    //    in live_epochs, the pointer is dangling regardless of where the
-    //    address now sits relative to sp. This mirrors the heap temporal-
-    //    safety scheme (ptr_tags vs AllocHeader.generation) one layer down.
-    //    Pointers layer 1 already caught are not re-tagged here.
-    //
-    // 3) Interior interval-stabbing (#675, closes layer 2's own residual
-    //    gap). Interior stack pointers with a runtime-computed offset (e.g.
-    //    &arr[i] for non-constant i) never pass through LEA3 with a single
-    //    recorded address, so they're never found in stack_ptr_epochs above
-    //    -- but STKTAG (emitted right after the LEA3 base of any *escaping*
-    //    array/struct local) retains [base, base+size) tagged with the same
-    //    epoch in vm->stack_intervals. Consulted only when the exact lookup
-    //    misses. Resolves by max-epoch containing interval (recency), so a
-    //    live frame that has reused a dead frame's address range still
-    //    resolves correctly -- see stack_interval_stab's own comment.
-    if (vm->flags & CCCC_DANGLING_DETECT) {
-        uintptr_t p              = (uintptr_t)ptr;
-        uintptr_t lo             = (uintptr_t)vm->stack_seg;
-        uintptr_t cur            = (uintptr_t)vm->sp;
-        bool      range_dangling = (p >= lo && p < cur);
-
-        bool      epoch_dangling = false;
-        bool      interior       = false;
-        if (!range_dangling) {
-            void *tagged = hashmap_get_int(&vm->stack_ptr_epochs, ptr);
-            if (tagged) {
-                if (!hashmap_get_int(&vm->live_epochs,
-                                     (long long)(intptr_t)tagged)) {
-                    // Stack addresses are reused; a returned sibling's
-                    // exact-recorded escaping local can leave a stale tag at
-                    // an address a *live* frame now legitimately owns (#740,
-                    // e.g. a stack-spilled variadic vector arg's va_arg slot
-                    // colliding with a dead sibling's va_list base). Prefer a
-                    // live containing interval before concluding dangling,
-                    // exactly as stack_interval_stab does within layer 3
-                    // (#727) -- if only dead intervals (or none) cover ptr,
-                    // this is still a genuine dangling deref (#673).
-                    unsigned long long iv_epoch;
-                    if (!(stack_interval_stab(vm, ptr, &iv_epoch, NULL) &&
-                          hashmap_get_int(&vm->live_epochs,
-                                          (long long)iv_epoch)))
-                        epoch_dangling = true;
-                }
-            } else {
-                unsigned long long iv_epoch;
-                if (stack_interval_stab(vm, ptr, &iv_epoch, NULL) &&
-                    !hashmap_get_int(&vm->live_epochs, (long long)iv_epoch)) {
-                    epoch_dangling = true;
-                    interior       = true;
-                }
-            }
-        }
-
-        if (range_dangling || epoch_dangling) {
-            printf("\n========== DANGLING STACK POINTER ==========\n");
-            printf("Dereferenced a pointer into a stack frame that has already "
-                   "returned\n");
-            printf("Address:    0x%llx\n", (unsigned long long)p);
-            if (range_dangling) {
-                printf("Current SP: 0x%llx (address is below live stack -> "
-                       "frame is dead)\n",
-                       (unsigned long long)cur);
-            } else if (interior) {
-                printf("Creating frame's epoch is no longer live (dereferenced "
-                       "through an "
-                       "interior pointer into a deeper call, #675)\n");
-            } else {
-                printf("Creating frame's epoch is no longer live (dereferenced "
-                       "through a "
-                       "deeper call, #673)\n");
-            }
-            printf("Current PC: 0x%llx (offset: %lld)\n", (long long)vm->pc,
-                   (long long)vm->pc);
-            printf("============================================\n");
-            return -1;
-        }
-    }
-
-    // Resolve the containing allocation — handles base pointers and
-    // interior pointers (p + k) alike via sorted_allocs_find (#650).
-    {
-        AllocHeader *header = heap_alloc_for_ptr(vm, ptr, NULL);
-
-        if (header) {
-            // Temporal memory tagging: detect stale pointers via side table
-            if (vm->flags & CCCC_MEMORY_TAGGING) {
-                intptr_t stored_gen =
-                    (intptr_t)hashmap_get_int(&vm->ptr_tags, ptr);
-                if (stored_gen != (intptr_t)header->generation) {
-                    printf(
-                        "\n========== TEMPORAL SAFETY VIOLATION ==========\n");
-                    printf("Stale pointer access detected\n");
-                    printf("Address:           0x%llx\n", ptr);
-                    printf("Pointer generation: %ld\n", (long)stored_gen);
-                    printf("Current generation: %d\n", header->generation);
-                    printf("Allocated at PC offset: %lld\n", header->alloc_pc);
-                    printf("Current PC:        0x%llx (offset: %lld)\n",
-                           (long long)vm->pc, (long long)vm->pc);
-                    printf(
-                        "================================================\n");
-                    return -1;
-                }
-            }
-
-            // Check if freed (UAF detection)
-            if ((vm->flags & CCCC_UAF_DETECTION) && header->freed) {
-                printf("\n========== USE-AFTER-FREE DETECTED ==========\n");
-                printf("Attempted to access freed memory\n");
-                printf("Address:     0x%llx\n", ptr);
-                printf("Size:        %zu bytes\n", header->size);
-                printf("Allocated at PC offset: %lld\n", header->alloc_pc);
-                printf("Generation:  %d (freed)\n", header->generation);
-                printf("Current PC:  0x%llx (offset: %lld)\n",
-                       (long long)vm->pc, (long long)vm->pc);
-                printf("============================================\n");
-                return -1;
-            }
-        }
-    }
-
-    return 0;
-}
-
-static inline int op_CHKA3_fn(VirtualMachine *vm) {
-    // Check pointer alignment (register-based version of CHKA)
-    // Format: [CHKA3] [rs:8|unused:56] [alignment:64]
-    long long operands = cc_read_word(vm);
-    int       rs;
-    DECODE_R(operands, rs);
-    size_t    alignment = (size_t)cc_read_i64(vm);
-    long long ptr       = vm->regs[rs];
-
-    if (!(vm->flags & CCCC_ALIGNMENT_CHECKS)) {
-        return 0;
-    }
-
-    if (ptr == 0) {
-        return 0; // NULL will be caught by CHKP3
-    }
-
-    if (alignment > 1 && (ptr % alignment) != 0) {
-        printf("\n========== ALIGNMENT ERROR ==========\n");
-        printf("Pointer is misaligned for type\n");
-        printf("Address:       0x%llx\n", ptr);
-        printf("Required alignment: %zu bytes\n", alignment);
-        printf("Current PC:    0x%llx (offset: %lld)\n", (long long)vm->pc,
-               (long long)vm->pc);
-        printf("=====================================\n");
-        return -1;
-    }
-
-    return 0;
-}
-
-static inline int op_CHKT3_fn(VirtualMachine *vm) {
-    // Check type on dereference (register-based version of CHKT).
-    // Effective-type model (#651), extended to per-offset byte granularity
-    // (#653 -- subobject/member accesses are now tracked, not just base
-    // pointers) and to globals (#752 -- vm->data_shadow): a store through
-    // any address stamps the owning segment's shadow across the accessed
-    // byte range ("establishes" the effective type, mirroring C11 6.5p6);
-    // a load checks the pointer's static type against the shadow. TY_VOID
-    // (0) means "no effective type established yet" (the state a fresh
-    // allocation, a fresh global, or type_shadow_clear leaves bytes in) —
-    // never an error to load through.
-    // Format: [CHKT3] [rs:8|mode:8|unused:48] [(size<<8)|expected_type:64]
-    long long operands = cc_read_word(vm);
-    int       rs, mode;
-    DECODE_RR(operands, rs, mode);
-    long long imm           = cc_read_i64(vm);
-    int       expected_type = (int)(imm & 0xFF);
-    size_t    size          = (size_t)(imm >> 8);
-    long long ptr           = vm->regs[rs];
-
-    if (!(vm->flags & CCCC_TYPE_CHECKS)) {
-        return 0;
-    }
-
-    if (ptr == 0) {
-        return 0; // NULL will be caught by CHKP3
-    }
-
-    // Dispatch on address class before touching the shadow. An address
-    // inside the heap segment keeps the exact #653 gate: it must resolve
-    // to a live allocation via heap_alloc_for_ptr (base pointers and
-    // interior pointers alike, #650's resolver) or this opcode says
-    // nothing at all -- a heap-range address that ISN'T inside any live
-    // allocation (a gap, header bytes, past sorted_allocs) is left to
-    // CHKP3 to report. Widening CHKT3's reporting domain to those
-    // addresses would risk a new class of false positive, so this must not
-    // change just because global tracking (#752) is being added below.
-    //
-    // An address outside the heap segment skips allocation resolution
-    // entirely: type_shadow_locate (called from the type_shadow_* helpers
-    // below) is what decides whether it's an untracked address (e.g. the
-    // stack -- no report, ever) or falls inside vm->data_seg (globals).
-    AllocHeader *header = NULL;
-    size_t       off    = 0;
-    if ((const char *)ptr >= vm->heap_seg && (const char *)ptr < vm->heap_end) {
-        header = heap_alloc_for_ptr(vm, ptr, &off);
-        if (!header) {
-            return 0; // heap-range but untracked — CHKP3's job, not ours
-        }
-        if (header->freed) {
-            return 0; // UAF is CHKP3's job; don't double-report here
-        }
-    }
-
-    if (mode == CHKT3_MODE_CLEAR) {
-        // Union member access: erase any stamped type for this range so a
-        // later non-union access through the same bytes starts fresh
-        // rather than false-positiving against whichever member the union
-        // was last written through. A no-op for any address outside a
-        // tracked segment (e.g. the stack).
-        type_shadow_clear(vm, (void *)ptr, size);
-        return 0;
-    }
-
-    // Skip check for void* (TY_VOID) and generic pointers (TY_PTR)
-    if (expected_type == TY_VOID || expected_type == TY_PTR) {
-        return 0;
-    }
-
-    // Any object's representation is always legally accessible as
-    // character type (C11 6.5p7): never flag a char load, and a char
-    // store clears the range rather than stamping it "char", so a
-    // hand-rolled byte-copy loop erases the destination's prior effective
-    // type instead of mis-stamping it.
-    if (expected_type == TY_CHAR) {
-        if (mode == CHKT3_MODE_STAMP)
-            type_shadow_clear(vm, (void *)ptr, size);
-        return 0;
-    }
-
-    if (mode == CHKT3_MODE_STAMP) {
-        // Establish (or re-establish) the effective type for this range.
-        type_shadow_stamp(vm, (void *)ptr, size, expected_type);
-        return 0;
-    }
-
-    unsigned char actual_type;
-    if (!type_shadow_check_uniform(vm, (void *)ptr, size, &actual_type)) {
-        // No unambiguous effective type for this range: either nothing has
-        // been stamped yet, or the range straddles more than one stamp
-        // (e.g. the tail of one stamp and the head of another) -- treat
-        // both as no info rather than guessing which stamp applies.
-        return 0;
-    }
-
-    if (actual_type != (unsigned char)expected_type) {
-        // Positional, indexed by TypeKind -- must stay in exact sync with
-        // the enum in cccc.h. TY_VECTOR (22) was missing here before #402
-        // (a pre-existing overflow: this diagnostic's expected/actual name
-        // silently fell to "unknown" for any vector-typed CHKT3 mismatch);
-        // fixed in passing alongside appending the three decimal kinds.
-        static const char *type_names[] = {
-            "void",        "bool",     "char",   "short",       "int",
-            "long",        "float",    "double", "long double", "enum",
-            "pointer",     "function", "array",  "vla",         "struct",
-            "union",       "error",    "block",  "complex",     "nullptr_t",
-            "_BitInt",     "auto",     "vector", "_Decimal32",  "_Decimal64",
-            "_Decimal128", "_Float16"};
-        const int n_type_names =
-            (int)(sizeof(type_names) / sizeof(type_names[0]));
-
-        const char *expected_name =
-            (expected_type >= 0 && expected_type < n_type_names)
-                ? type_names[expected_type]
-                : "unknown";
-        const char *actual_name =
-            (actual_type < n_type_names) ? type_names[actual_type] : "unknown";
-
-        printf("\n========== TYPE MISMATCH DETECTED ==========\n");
-        printf("Pointer type mismatch on dereference\n");
-        printf("Address:          0x%llx\n", ptr);
-        // header is only resolved for a heap address (#752): a global has
-        // no AllocHeader/alloc_pc to report.
-        if (header) {
-            printf("Offset in alloc:  %zu (allocation size: %zu)\n", off,
-                   header->size);
-        }
-        printf("Expected type:    %s\n", expected_name);
-        printf("Actual type:      %s\n", actual_name);
-        if (header) {
-            printf("Allocated at PC offset: %lld\n", header->alloc_pc);
-        }
-        printf("Current PC:    0x%llx (offset: %lld)\n", (long long)vm->pc,
-               (long long)vm->pc);
-        printf("============================================\n");
-        return -1;
-    }
-
-    return 0;
-}
-
 // ========== Control Flow Opcodes ==========
 
 static inline int op_JMP_fn(VirtualMachine *vm) {
@@ -3193,16 +1921,13 @@ static inline int op_JMP_fn(VirtualMachine *vm) {
 }
 
 static inline int op_CALL_fn(VirtualMachine *vm) {
-    // Call subroutine: push return address to main stack and shadow stack
+    // Call subroutine: push the return address
     Pc        target   = cc_read_word(vm);
     long long ret_addr = (long long)vm->pc;
 
     if (check_stack_overflow(vm, 1))
         return -1;
     *--vm->sp = ret_addr;
-    if (vm->flags & CCCC_CFI) {
-        *--vm->shadow_sp = ret_addr; // Also push to shadow stack for CFI
-    }
     vm->pc = target;
     return 0;
 }
@@ -3220,26 +1945,6 @@ static inline int op_CALLT_fn(VirtualMachine *vm) {
         comptime_frame_check(vm))
         return -1;
 
-    if (vm->flags & CCCC_STACK_CANARIES) {
-        long long canary = vm->sp[-1];
-        if (canary != vm->stack_canary) {
-            printf("\n========== STACK OVERFLOW DETECTED ==========\n");
-            printf("Stack canary corrupted!\n");
-            printf("Expected: 0x%llx\n", vm->stack_canary);
-            printf("Found:    0x%llx\n", canary);
-            printf("PC:       0x%llx (offset: %lld)\n", (long long)vm->pc,
-                   (long long)vm->pc);
-            printf("This indicates a stack buffer overflow.\n");
-            printf("=============================================\n");
-            return -1;
-        }
-    }
-
-    // Retire this activation's liveness epoch, if it pushed one (#673, #648,
-    // #703). The tail-callee's own ENT3 will push a fresh one if it needs
-    // one; nothing here should stay live under it.
-    if (stack_extents_enabled(vm))
-        frame_epoch_pop_if_owner(vm);
 
     // #981: drop (never rewind) every heap_marks entry for this bp --
     // both the frame's own ENT3 entry and any surviving block-level HMRK
@@ -3261,17 +1966,6 @@ static inline int op_CALLT_fn(VirtualMachine *vm) {
     vm->bp = (long long *)*vm->sp++;
 
     // sp now points at the return address — leave it in place.
-    //
-    // CFI: the original CALL's return address stays on the main stack (see
-    // above), so its shadow-stack twin must stay too -- do NOT pop it here.
-    // The tail-callee's own LEV3 is what eventually consumes both entries
-    // together when it actually returns. Popping the shadow entry here
-    // (#756) desynchronised the two stacks by one slot per tail call: with
-    // one CALL feeding N chained CALLTs, the shadow stack would underflow
-    // (or, for a deeper call graph, walk into unrelated memory) well before
-    // the matching LEV3, corrupting subsequent CALL/LEV3 shadow bookkeeping
-    // and eventually faulting with a host SIGSEGV instead of the intended
-    // controlled CFI/UAF trap.
 
     vm->pc = target;
     return 0;
@@ -3289,9 +1983,6 @@ static inline int op_CALLI_fn(VirtualMachine *vm) {
     if (check_stack_overflow(vm, 1))
         return -1;
     *--vm->sp = ret_addr;
-    if (vm->flags & CCCC_CFI) {
-        *--vm->shadow_sp = ret_addr;
-    }
     Pc target = cc_byte_offset_to_pc(vm->regs[rs]);
     if (target == CCCC_INVALID_PC || target > vm->text_ptr) {
         printf("error: invalid indirect call target: %lld\n", vm->regs[rs]);
@@ -3300,16 +1991,6 @@ static inline int op_CALLI_fn(VirtualMachine *vm) {
     vm->pc = target;
     return 0;
 }
-
-// Forward declaration: full definition (and the #751/#768 classification
-// table it drives off) lives below, near op_CALLF_fn, its original and
-// still-primary call site. op_CALLN_fn (indirect calls through a function
-// pointer or dlsym'd symbol) shares it so it isn't a soundness gap relative
-// to CALLF -- see the call site below for why that mattered.
-static void ffi_shadow_backstop(VirtualMachine *vm, const char *name,
-                                const long long *args, int actual_nargs,
-                                uint64_t double_arg_mask,
-                                uint64_t float_arg_mask);
 
 static inline int op_CALLN_fn(VirtualMachine *vm) {
     long long operands       = cc_read_word(vm);
@@ -3389,16 +2070,6 @@ static inline int op_CALLN_fn(VirtualMachine *vm) {
         // ABI (variadic-ness, fixed arg count for ffi_prep_cif_var) comes
         // from the registration when we have one; a dlsym'd symbol has no
         // registration, so it falls back to what the callsite declared.
-        // #768: CALLN previously had no FFI-clear backstop at all -- an
-        // unclassified/unshimmed host function reached through a function
-        // pointer or dlsym'd symbol could write heap bytes with no VM hook
-        // and leave a stale shadow stamp behind. Same backstop as CALLF
-        // (see its call site for the full rationale); classification is by
-        // name, so a `ff` (registered FFI symbol) with a known name gets
-        // real classification, and a bare `sym` (dlsym, name usually
-        // unrecognised) falls through to the sound default clear.
-        ffi_shadow_backstop(vm, ff ? ff->name : sym->name, args, actual_nargs,
-                            double_arg_mask, float_arg_mask);
 
         int rc;
         if (ff) {
@@ -3429,9 +2100,6 @@ static inline int op_CALLN_fn(VirtualMachine *vm) {
     if (check_stack_overflow(vm, 1))
         return -1;
     *--vm->sp = ret_addr;
-    if (vm->flags & CCCC_CFI) {
-        *--vm->shadow_sp = ret_addr;
-    }
     Pc target = cc_byte_offset_to_pc(target_value);
     if (target == CCCC_INVALID_PC || target > vm->text_ptr) {
         printf("error: invalid indirect call target: %lld\n", target_value);
@@ -3633,12 +2301,9 @@ static void heap_rewind_to(VirtualMachine *vm, char *target,
 
     char *effective_target = target;
     if (stop > 0) {
-        // End of the kept entry: its size plus the trailing heap-canary word
-        // when enabled (mirrors vm_heap_bump_alloc_ex's total_size).
+        // End of the kept entry.
         AllocHeader *h    = vm->sorted_allocs.headers[stop - 1];
         size_t       foot = h->size;
-        if (vm->flags & CCCC_HEAP_CANARIES)
-            foot += sizeof(long long);
         char *kept_end = (char *)vm->sorted_allocs.addresses[stop - 1] + foot;
         if (kept_end > effective_target)
             effective_target = kept_end;
@@ -3647,20 +2312,12 @@ static void heap_rewind_to(VirtualMachine *vm, char *target,
     if (effective_target >= (char *)vm->heap_ptr)
         return; // fully pinned: nothing left to reclaim after all
 
-    // The gate above (vm->heap_reclaim_enabled) already guarantees no
-    // effective type is stamped over the reclaimed range (CCCC_TYPE_CHECKS
-    // is one of the flags that disables reclamation), so this is belt-and-
-    // braces, not load-bearing -- and a no-op in practice, since no shadow
-    // page was ever touched.
-    type_shadow_clear(vm, effective_target,
-                      (size_t)((char *)vm->heap_ptr - effective_target));
-
     vm->sorted_allocs.count = stop;
     vm->heap_ptr            = effective_target;
 }
 
 // Records a new heap allocation in vm->sorted_allocs for O(log n) interior-
-// pointer lookups (DYNOBJSZ, and future CHKB/CHKP3 provenance checks).
+// pointer lookups (DYNOBJSZ).
 // The VM heap is a pure bump allocator — heap_ptr only ever grows *between
 // reclamations* (#981: HREL/LEV3/LONGJMP can rewind it back down again,
 // via heap_rewind_to just above, but always truncate this array's tail to
@@ -3668,10 +2325,8 @@ static void heap_rewind_to(VirtualMachine *vm, char *target,
 // address is higher than every earlier entry still present in this array,
 // and a plain append preserves sorted order without a search. Reclamation
 // itself only ever runs when vm->heap_reclaim_enabled is set, which
-// requires every address-keyed safety feature (UAF/bounds/dangling/
-// tagging/type-checks/uninit-detection/leak-detection/heap-canaries) to be
-// off -- so under any of those features, addresses genuinely are never
-// reused, exactly as this comment used to say unconditionally.
+// requires !dynobjsz_present (DYNOBJSZ resolves interior pointers through
+// this array, so a reused address would be ambiguous) and no threads.
 static void sorted_allocs_insert(VirtualMachine *vm, void *user_ptr,
                                  AllocHeader *header) {
     if (vm->sorted_allocs.count == vm->sorted_allocs.capacity) {
@@ -3713,7 +2368,7 @@ static void sorted_allocs_insert(VirtualMachine *vm, void *user_ptr,
 //
 // For larger alignments, padding is inserted *before* the header (never
 // between the header and the user pointer), so every consumer that recovers
-// the header via `((AllocHeader*)ptr) - 1` — MFRE, REALC, DYNOBJSZ, CHKB,
+// the header via `((AllocHeader*)ptr) - 1` — MFRE, REALC, DYNOBJSZ and
 // heap_alloc_for_ptr — keeps working unmodified. The pad bytes are simply
 // wasted (never reclaimed), consistent with this being a bump/mark-freed
 // allocator with no free-list reuse.
@@ -3725,11 +2380,9 @@ static void sorted_allocs_insert(VirtualMachine *vm, void *user_ptr,
 // other than ALLOC_KIND_USER is compiler-internal automatic storage
 // (alloca/VLA via ALCA, or a __block box via ALCB) rather than a plain
 // `malloc`-family call. It still gets a full AllocHeader/sorted_allocs
-// entry like any other allocation (CHKB/CHKBN/CHKP3/DYNOBJSZ all keep
-// working on it unchanged) but is never appended to vm->alloc_list, so it
-// never appears in a MEMORY LEAK DETECTED report. ALLOC_KIND_FRAME and
-// ALLOC_KIND_BLOCK_BOX are kept as distinct values (not folded back into a
-// single bool) specifically so a future reclamation pass (#981) can target
+// entry like any other allocation (DYNOBJSZ keeps working on it unchanged).
+// ALLOC_KIND_FRAME and ALLOC_KIND_BLOCK_BOX are kept as distinct values (not
+// folded back into a single bool) so #981's reclamation pass can target
 // frame-scoped storage alone without ever sweeping a __block box, which
 // Block_copy is expected to let legitimately outlive its declaring frame.
 static inline void *vm_heap_bump_alloc_ex(VirtualMachine *vm,
@@ -3749,10 +2402,6 @@ static inline void *vm_heap_bump_alloc_ex(VirtualMachine *vm,
 
     size_t total_size = pad + sizeof(AllocHeader) + size;
 
-    // Reserve space for rear heap canary when enabled
-    if (vm->flags & CCCC_HEAP_CANARIES)
-        total_size += sizeof(long long);
-
     // Check for OOM — try to grow the heap before giving up
     size_t available = (size_t)(vm->heap_end - vm->heap_ptr);
     if (total_size > available) {
@@ -3771,10 +2420,8 @@ static inline void *vm_heap_bump_alloc_ex(VirtualMachine *vm,
     header->requested_size      = requested_size;
     header->magic               = 0xDEADBEEF;
     header->freed               = 0;
-    header->generation          = 0;
     header->owner               = vm->heap_owner;
     header->kind                = kind;
-    header->canary              = 0;
     header->alloc_pc            = vm->text_seg ? (long long)vm->pc : 0;
 
     vm->heap_ptr                = vm->heap_ptr + total_size;
@@ -3782,44 +2429,6 @@ static inline void *vm_heap_bump_alloc_ex(VirtualMachine *vm,
 
     // Track base address -> header for O(log n) interior-pointer lookups.
     sorted_allocs_insert(vm, user_ptr, header);
-
-    // Fresh allocation: no effective type established yet. Nothing to do
-    // here for the shadow itself (#653/#753) -- the bump allocator never
-    // reuses bytes, and with the page-chunked shadow a page that was never
-    // allocated already reads back as all TY_VOID ("no info"), so there's
-    // no growth to force and eagerly touching a page here would just
-    // undermine #753's goal of costing memory only for what's actually
-    // stamped.
-
-    // Heap canaries: write front + rear guard values
-    if (vm->flags & CCCC_HEAP_CANARIES) {
-        header->canary                          = vm->stack_canary;
-        *(long long *)((char *)user_ptr + size) = vm->stack_canary;
-    }
-
-    // Memory poisoning: fill with 0xCD ("clean memory") pattern
-    if (vm->flags & CCCC_MEMORY_POISONING)
-        memset(user_ptr, 0xCD, size);
-
-    // Leak detection: track active allocation. Compiler-internal automatic
-    // storage (alloca/VLA, __block box) is deliberately excluded -- it is
-    // never meant to be user-freed, so it would otherwise be reported as a
-    // leak on every single execution (#979).
-    if (kind == ALLOC_KIND_USER && (vm->flags & CCCC_MEMORY_LEAK_DETECT)) {
-        AllocRecord *rec = (AllocRecord *)malloc(sizeof(AllocRecord));
-        if (rec) {
-            rec->address   = user_ptr;
-            rec->size      = requested_size;
-            rec->alloc_pc  = header->alloc_pc;
-            rec->next      = vm->alloc_list;
-            vm->alloc_list = rec;
-        }
-    }
-
-    // Memory tagging: register pointer→generation in side table
-    if (vm->flags & CCCC_MEMORY_TAGGING)
-        hashmap_put_int(&vm->ptr_tags, (long long)user_ptr,
-                        (void *)(intptr_t)0);
 
     return user_ptr;
 }
@@ -4030,7 +2639,7 @@ static inline int is_vm_heap_ptr(VirtualMachine *vm, void *ptr) {
 // to the raw host free(), which aborts when handed a VM-heap pointer (the
 // bytes preceding it are cccc's own AllocHeader, not a real libmalloc
 // chunk). Returns 0 on success, -1 if a fatal heap-safety violation
-// (double-free, canary corruption) was detected and already reported via
+// (double free) was detected and already reported via
 // printf above -- op_MFRE_fn propagates that through the opcode dispatch's
 // normal VM_TRAP_OR_RETURN/auto-debug-on-crash path; cccc_ffi_free (which
 // has no such path available several C frames deep in a native call) instead
@@ -4070,63 +2679,7 @@ int cccc_vm_heap_free(VirtualMachine *vm, void *ptr) {
         return -1;
     }
 
-    // Heap canary check: verify front and rear guard values
-    if (vm->flags & CCCC_HEAP_CANARIES) {
-        if (header->canary != vm->stack_canary) {
-            printf("\n========== HEAP CANARY CORRUPTED ==========\n");
-            printf("Front canary overwritten at 0x%llx\n", (long long)ptr);
-            printf("Expected: 0x%llx\n", vm->stack_canary);
-            printf("Found:    0x%llx\n", header->canary);
-            printf("===========================================\n");
-            return -1;
-        }
-        long long rear = *(long long *)((char *)ptr + header->size);
-        if (rear != vm->stack_canary) {
-            printf("\n========== HEAP CANARY CORRUPTED ==========\n");
-            printf("Rear canary overwritten: heap overflow past allocation at "
-                   "0x%llx\n",
-                   (long long)ptr);
-            printf("Allocation size: %zu bytes\n", header->size);
-            printf("Expected: 0x%llx\n", vm->stack_canary);
-            printf("Found:    0x%llx\n", rear);
-            printf("===========================================\n");
-            return -1;
-        }
-    }
-
     header->freed = 1;
-    header->generation++;
-
-    // Type shadow: a freed allocation has no effective type (#653);
-    // clearing also stops a later, unrelated CHKT3 through a stale
-    // interior pointer into this range from reporting a mismatch instead
-    // of leaving detection to CHKP3's UAF check.
-    type_shadow_clear(vm, ptr, header->size);
-
-    // Memory poisoning: fill with 0xDD ("dead memory") pattern
-    if (vm->flags & CCCC_MEMORY_POISONING)
-        memset(ptr, 0xDD, header->size);
-
-    // Memory tagging: side table is NOT updated on free — the stored generation
-    // (set at malloc time) stays so stale pointers still fail the CHKP3 check.
-
-    // Leak detection: remove from active allocation list
-    if (vm->flags & CCCC_MEMORY_LEAK_DETECT) {
-        AllocRecord *prev = NULL;
-        AllocRecord *cur  = vm->alloc_list;
-        while (cur) {
-            if (cur->address == ptr) {
-                if (prev)
-                    prev->next = cur->next;
-                else
-                    vm->alloc_list = cur->next;
-                free(cur);
-                break;
-            }
-            prev = cur;
-            cur  = cur->next;
-        }
-    }
 
     if (vm->debug_vm) {
         printf("MFRE: freed pointer 0x%llx\n", (long long)ptr);
@@ -4148,12 +2701,6 @@ static inline int op_MCPY_fn(VirtualMachine *vm) {
     COMPTIME_CONTAIN(vm, src, count, false);
     COMPTIME_CONTAIN(vm, dest, count, true);
     memmove(dest, src, count); // self-assignment passes dest == src
-    // Propagate effective type along with the bytes (C11 6.5p6): backs
-    // struct/union assignment and the restrict memcpy-loop lowering, so
-    // e.g. `struct S a = b;` keeps both members' shadow entries correct
-    // (#653). type_shadow_copy clears dest when src isn't a tracked heap
-    // range, rather than leaving it stale.
-    type_shadow_copy(vm, dest, src, count);
     return 0;
 }
 
@@ -4165,9 +2712,6 @@ static inline int op_MSET_fn(VirtualMachine *vm) {
     size_t count = (size_t)vm->regs[REG_A2];
     COMPTIME_CONTAIN(vm, dest, count, true);
     memset(dest, 0, count);
-    // dest may be a stack or heap address; type_shadow_clear is a no-op
-    // outside the tracked heap range, so this is safe either way (#653).
-    type_shadow_clear(vm, dest, count);
     return 0;
 }
 
@@ -4315,9 +2859,8 @@ static inline int op_WIDE_USHR_fn(VirtualMachine *vm) {
 // ========== C23 _Decimal32/64/128 (#402) ==========
 // Thin dispatch into src/stdlib/decimal.c's BID-backed shim. Same
 // zero-operand, fixed-A-register shape as WIDE_* above -- see the OPS_X
-// comment in cccc.h for why. Guest-pointer validation (CHKP3) for the
-// address operands is emitted by codegen before these ops, exactly like
-// the WIDE_* arithmetic ops; the handlers here just dereference directly.
+// comment in cccc.h for why. The handlers dereference the address
+// operands directly, exactly like the WIDE_* arithmetic ops.
 static inline int op_DADD_fn(VirtualMachine *vm) {
     COMPTIME_DEC(vm, (int)vm->regs[REG_A3], (int)vm->regs[REG_A3],
                  (int)vm->regs[REG_A3]);
@@ -4481,10 +3024,6 @@ static inline int op_REALC_fn(VirtualMachine *vm) {
         old_size < (size_t)new_size ? old_size : (size_t)new_size;
     COMPTIME_CONTAIN(vm, ptr, copy_size, false);
     memcpy(new_ptr, ptr, copy_size);
-    // realloc is always a fresh bump allocation here (never in-place), so
-    // carry the old block's effective type across the same way MCPY does
-    // (#653) -- must run before op_MFRE_fn below clears the old range.
-    type_shadow_copy(vm, new_ptr, ptr, copy_size);
 
     // Free old block through op_MFRE_fn so all free-path checks run
     vm->regs[REG_A0] = (long long)ptr;
@@ -4505,7 +3044,7 @@ static inline int op_CALC_fn(VirtualMachine *vm) {
 
 // reallocarray(ptr, nmemb, size) (#699): routes through the VM heap the same
 // way malloc/calloc/realloc/aligned_alloc do, giving it full heap-safety
-// coverage (AllocHeader tracking, sorted_allocs, bounds/UAF checks). Unlike
+// coverage (AllocHeader tracking, sorted_allocs). Unlike
 // CALC's plain nmemb*size, this checks for multiplication overflow before
 // delegating to op_REALC_fn -- overflow detection is the entire reason to
 // call reallocarray instead of realloc(ptr, nmemb*size), so silently
@@ -4579,11 +3118,6 @@ void *cccc_vm_heap_realloc(VirtualMachine *vm, void *ptr, long long new_size) {
     size_t copy_size =
         old_size < (size_t)new_size ? old_size : (size_t)new_size;
     memcpy(new_ptr, ptr, copy_size);
-    // realloc is always a fresh bump allocation here (never in-place), so
-    // carry the old block's effective type across the same way MCPY/op_REALC_fn
-    // do (#653) -- must run before cccc_vm_heap_free below clears the old
-    // range.
-    type_shadow_copy(vm, new_ptr, ptr, copy_size);
     cccc_vm_heap_free(vm, ptr);
     return new_ptr;
 }
@@ -4632,8 +3166,7 @@ static inline int op_DYNOBJSZ_fn(VirtualMachine *vm) {
     long long ptr  = vm->regs[rs];
 
     // Conservative fallback depends on the type argument (bit 1).
-    size_t result   = (type & 2) && !sub ? 0 : (size_t)-1;
-    bool   resolved = false;
+    size_t result = (type & 2) && !sub ? 0 : (size_t)-1;
 
     // Only VM heap pointers have a tracked allocation.
     if (ptr != 0 && ptr >= (long long)vm->heap_seg &&
@@ -4645,28 +3178,8 @@ static inline int op_DYNOBJSZ_fn(VirtualMachine *vm) {
             size_t       offset = (size_t)((char *)ptr - (char *)base);
             if (h->magic == 0xDEADBEEF && !h->freed &&
                 offset <= h->requested_size) {
-                result   = h->requested_size - offset;
-                resolved = true;
+                result = h->requested_size - offset;
             }
-        }
-    }
-
-    // Fixed-size stack arrays/structs/unions whose address escapes (so their
-    // provenance is opaque by the time DYNOBJSZ sees the pointer -- e.g.
-    // `char buf[16]` passed through a function parameter) are recorded by
-    // STKTAG into vm->stack_intervals as [base, base+size) tagged with their
-    // creating frame's epoch (#675's mechanism, extended by #648). Resolve
-    // ptr via the same max-epoch stab CHKP3 uses for interior dangling-
-    // pointer resolution, but only trust the match while its frame's epoch
-    // is still live: a match whose epoch has retired means the owning frame
-    // already returned (the pointer is dangling), and the conservative
-    // fallback -- not a stale size -- is the correct answer there.
-    if (!resolved && ptr != 0) {
-        unsigned long long iv_epoch;
-        long long          hi;
-        if (stack_interval_stab(vm, ptr, &iv_epoch, &hi) &&
-            hashmap_get_int(&vm->live_epochs, (long long)iv_epoch)) {
-            result = (size_t)(hi - ptr);
         }
     }
 
@@ -5233,450 +3746,10 @@ static inline int op_VCVT_F64_I64_fn(VirtualMachine *vm) {
     return 0;
 }
 
-// ========== Safety Opcodes ==========
-
-// Shared body for CHKB/CHKBN (#982): `is_sub` selects CHKBN's semantics
-// (the effective offset is base_off - scaled_offset, for `p - n`) versus
-// CHKB's (base_off + scaled_offset, for `p + n` and, via subscript
-// desugaring `*(a+i)`, for `a[i]` too). Pulled into one function so the two
-// opcodes can never drift apart on the actual violation test, only on the
-// sign of the offset.
-//
-// Before #982, op_CHKB_fn unconditionally added scaled_offset regardless of
-// whether the original expression was `p + n` or `p - n`; codegen always
-// hands CHKB a *positive* scaled magnitude for `p - n` (new_sub, src/
-// parse.c), so `base_off + n` was checked instead of `base_off - n`,
-// tripping a false ARRAY BOUNDS ERROR whenever `n` was large enough to
-// sail past the allocation's own size. CHKBN fixes this by subtracting.
-//
-// #983: this is the pointer-*formation* half of the bounds check --
-// `eff == header->size` (exactly one past the allocation's end) is
-// deliberately allowed here, since forming such a pointer (`p + n` where
-// `p` points at an n-element array) is legal C, only *dereferencing* it is
-// undefined. CHKD (op_CHKD_fn, below) is the other half: it runs at every
-// load/store site and traps on the dereference CHKB now lets through --
-// this is why `off > h->size` (not `off >= h->size`, i.e. the same
-// one-past-inclusive bound) is `heap_alloc_for_ptr`'s existing resolution
-// rule, which is what lets CHKD reliably resolve the allocation an
-// exactly-one-past address belongs to.
-static inline int chkb_common(VirtualMachine *vm, int rs1, int rs2,
-                              bool is_sub) {
-    if (!(vm->flags & CCCC_BOUNDS_CHECKS))
-        return 0;
-
-    long long base          = vm->regs[rs1];
-    long long scaled_offset = vm->regs[rs2];
-
-    // Resolve the containing allocation — handles base pointers and
-    // interior pointers (base = q + k) alike via sorted_allocs_find (#650).
-    // The bound is checked against the *effective* offset from the
-    // allocation's own base, not against `base` itself, so a negative
-    // scaled_offset is only an error if it steps before the allocation
-    // start (e.g. p = q+2; p[-1] is valid; p[-3] is not).
-    size_t       base_off;
-    AllocHeader *header = heap_alloc_for_ptr(vm, base, &base_off);
-    if (header) {
-        long long eff = is_sub ? (long long)base_off - scaled_offset
-                               : (long long)base_off + scaled_offset;
-        // #983: `eff > size` (not `>=`) -- forming a one-past-the-end
-        // pointer is legal C. CHKD catches the dereference.
-        if (eff < 0 || eff > (long long)header->size) {
-            printf("\n========== ARRAY BOUNDS ERROR ==========\n");
-            printf("Array index out of bounds\n");
-            printf("Scaled offset: %lld bytes (base offset %zu)\n",
-                   scaled_offset, base_off);
-            printf("Array size:    %zu bytes\n", header->size);
-            printf("Base address:  0x%llx\n", base);
-            printf("Allocated at PC offset: %lld\n", header->alloc_pc);
-            printf("PC: 0x%llx (offset: %lld)\n", (long long)vm->pc,
-                   (long long)vm->pc);
-            printf("=========================================\n");
-            return -1;
-        }
-        return 0;
-    }
-
-    // Non-heap or untracked base: no bound is known here. A subscript
-    // directly over a fixed-size array is checked statically by CHKBS (#1452);
-    // a negative offset from an arbitrary interior pointer is legal (`p--`).
-    return 0;
-}
-
-static inline int op_CHKB_fn(VirtualMachine *vm) {
-    // Check array bounds (ADD form: `p + n`, and via subscript desugaring
-    // `*(a+i)`, `a[i]` too).
-    // Format: [CHKB] [rs1:base, rs2:scaled_offset] (RR operand word)
-    // rs1 = base pointer, rs2 = scaled byte offset (index * element_size)
-    long long operands = cc_read_word(vm);
-    int       rs1, rs2;
-    DECODE_RR(operands, rs1, rs2);
-    return chkb_common(vm, rs1, rs2, false);
-}
-
-static inline int op_CHKBN_fn(VirtualMachine *vm) {
-    // Check array bounds (SUB form: `p - n`). See chkb_common's comment.
-    // Format: [CHKBN] [rs1:base, rs2:scaled_offset] (RR operand word)
-    long long operands = cc_read_word(vm);
-    int       rs1, rs2;
-    DECODE_RR(operands, rs1, rs2);
-    return chkb_common(vm, rs1, rs2, true);
-}
-
-// #983: dereference-time bounds check -- the other half of the formation
-// (CHKB/CHKBN) vs dereference split. chkb_common now deliberately lets a
-// pointer land exactly one past its allocation's end (legal C to *form*);
-// this is the check that traps when such a pointer (or any other
-// out-of-bounds address) is actually dereferenced through a load/store,
-// struct/union copy, or vector load/store.
-//
-// Deliberately silent (returns 0) for a NULL pointer -- CHKP3 already
-// reports NULL dereferences with its own, more specific banner -- and for
-// an address heap_alloc_for_ptr can't resolve to a live allocation: a
-// stack or global array has no AllocHeader, so there is no upper bound to
-// check here at all (the same limitation CHKB/CHKBN already have for
-// non-heap bases).
-static inline int op_CHKD_fn(VirtualMachine *vm) {
-    // Check bounds at dereference time.
-    // Format: [CHKD] [rs_addr:8|unused:8] (RR operand word) [access_size:i64]
-    long long operands = cc_read_word(vm);
-    int       rs_addr, unused;
-    DECODE_RR(operands, rs_addr, unused);
-    (void)unused;
-    long long access_size = cc_read_i64(vm);
-
-    if (!(vm->flags & CCCC_BOUNDS_CHECKS))
-        return 0;
-
-    long long ptr = vm->regs[rs_addr];
-    if (ptr == 0)
-        return 0; // NULL is CHKP3's job.
-
-    size_t       base_off;
-    AllocHeader *header = heap_alloc_for_ptr(vm, ptr, &base_off);
-    if (!header)
-        return 0; // Non-heap base: no upper bound known here.
-
-    if ((long long)base_off + access_size > (long long)header->size) {
-        printf("\n========== ARRAY BOUNDS ERROR ==========\n");
-        printf("Dereference out of bounds\n");
-        printf("Access offset: %zu bytes (accessing %lld bytes)\n", base_off,
-               access_size);
-        printf("Array size:    %zu bytes\n", header->size);
-        printf("Base address:  0x%llx\n", ptr);
-        printf("Allocated at PC offset: %lld\n", header->alloc_pc);
-        printf("PC: 0x%llx (offset: %lld)\n", (long long)vm->pc,
-               (long long)vm->pc);
-        printf("=========================================\n");
-        return -1;
-    }
-    return 0;
-}
-
-static inline int op_CHKBS_fn(VirtualMachine *vm) {
-    // Format: [CHKBS] [rs_off:8|unused:8] (RR operand word) [limit:i64]
-    long long operands = cc_read_word(vm);
-    int       rs_off, unused;
-    DECODE_RR(operands, rs_off, unused);
-    (void)unused;
-    long long limit = cc_read_i64(vm);
-
-    if (!(vm->flags & CCCC_BOUNDS_CHECKS))
-        return 0;
-
-    long long off = vm->regs[rs_off];
-    if (off < 0 || off > limit) {
-        printf("\n========== ARRAY BOUNDS ERROR ==========\n");
-        printf("Array index out of bounds\n");
-        printf("Scaled offset: %lld bytes\n", off);
-        printf("Largest valid offset: %lld bytes\n", limit);
-        printf("PC: 0x%llx (offset: %lld)\n", (long long)vm->pc,
-               (long long)vm->pc);
-        printf("=========================================\n");
-        return -1;
-    }
-    return 0;
-}
-
 static inline int op_HOLE_fn(VirtualMachine *vm) {
     printf("\nError: executed reclaimed code at PC %lld\n",
            (long long)vm->pc - 1);
     return -1;
-}
-
-static inline int op_CHKI_fn(VirtualMachine *vm) {
-    // Check initialization: fail if variable at bp+offset has not been written.
-    // Format: [CHKI] [offset:i64]
-    long long offset = cc_read_i64(vm);
-
-    if (!(vm->flags & CCCC_UNINIT_DETECTION))
-        return 0;
-
-    long long addr = (long long)(vm->bp + offset);
-    if (!hashmap_get_int(&vm->init_state, addr)) {
-        printf("\n========== UNINITIALIZED VARIABLE READ ==========\n");
-        printf("Attempted to read uninitialized variable\n");
-        printf("Stack offset: %lld\n", offset);
-        printf("Address:      0x%llx\n", addr);
-        printf("BP:           0x%llx\n", (long long)vm->bp);
-        printf("PC:           0x%llx (offset: %lld)\n", (long long)vm->pc,
-               (long long)vm->pc);
-        printf("================================================\n");
-        return -1;
-    }
-    return 0;
-}
-
-static inline int op_MARKI_fn(VirtualMachine *vm) {
-    // Mark variable at bp+offset as initialized.
-    // Format: [MARKI] [offset:i64]
-    long long offset = cc_read_i64(vm);
-
-    if (!(vm->flags & CCCC_UNINIT_DETECTION))
-        return 0;
-
-    long long addr = (long long)(vm->bp + offset);
-    hashmap_put_int(&vm->init_state, addr, (void *)1);
-    return 0;
-}
-
-static inline int op_CHKPA_fn(VirtualMachine *vm) {
-    // Check pointer arithmetic result against its recorded provenance.
-    // Format: [CHKPA] [rs:ptr_result]
-    long long operands = cc_read_word(vm);
-    int       rs;
-    DECODE_R(operands, rs);
-
-    if (!(vm->flags & CCCC_INVALID_ARITH) ||
-        !(vm->flags & CCCC_PROVENANCE_TRACK))
-        return 0;
-
-    long long ptr = vm->regs[rs];
-    if (ptr == 0)
-        return 0;
-
-    ProvenanceInfo *info =
-        (ProvenanceInfo *)hashmap_get_int(&vm->provenance, ptr);
-    if (info) {
-        long long end = info->base + (long long)info->size;
-        if (ptr < info->base || ptr > end) {
-            const char *origins[] = {"HEAP", "STACK", "GLOBAL"};
-            printf("\n========== INVALID POINTER ARITHMETIC ==========\n");
-            printf("Pointer arithmetic result outside object bounds\n");
-            printf("Origin:      %s\n", origins[info->origin_type]);
-            printf("Object base: 0x%llx\n", info->base);
-            printf("Object size: %zu bytes\n", info->size);
-            printf("Result ptr:  0x%llx\n", ptr);
-            printf("Offset:      %lld bytes from base\n", ptr - info->base);
-            printf("PC:          0x%llx (offset: %lld)\n", (long long)vm->pc,
-                   (long long)vm->pc);
-            printf("===============================================\n");
-            return -1;
-        }
-    }
-    return 0;
-}
-
-static inline int op_MARKP_fn(VirtualMachine *vm) {
-    // Record provenance for a pointer (origin, base, size).
-    // Format: [MARKP] [rs_ptr:8 | rs_base:8] [origin_type:i64] [size:i64]
-    long long operands = cc_read_word(vm);
-    int       rs_ptr, rs_base;
-    DECODE_RR(operands, rs_ptr, rs_base);
-    int    origin_type = (int)cc_read_word(vm);
-    size_t size        = (size_t)cc_read_i64(vm);
-
-    if (!(vm->flags & CCCC_PROVENANCE_TRACK))
-        return 0;
-
-    long long       ptr  = vm->regs[rs_ptr];
-    long long       base = vm->regs[rs_base];
-
-    ProvenanceInfo *info = hashmap_get_int(&vm->provenance, ptr);
-    if (!info)
-        info = malloc(sizeof(ProvenanceInfo));
-    if (!info)
-        return 0;
-    info->origin_type = origin_type;
-    info->base        = base;
-    info->size        = size;
-    hashmap_put_int(&vm->provenance, ptr, info);
-    return 0;
-}
-
-static inline int op_SCOPEIN_fn(VirtualMachine *vm) {
-    // Activate all stack variables belonging to scope_id.
-    // Format: [SCOPEIN] [scope_id:i64]
-    int scope_id = (int)cc_read_word(vm);
-
-    if (!(vm->flags & CCCC_STACK_INSTR))
-        return 0;
-
-    if (vm->debug_vm)
-        printf("SCOPEIN: entering scope %d (bp=0x%llx)\n", scope_id,
-               (long long)vm->bp);
-
-    // PLACEHOLDER: O(capacity) full hashmap scan on every scope entry. The
-    // VM already maintains vm->scope_vars per-scope linked lists during
-    // codegen; iterate that list (scope_vars[scope_id].head) for O(vars in
-    // scope) instead of O(total tracked vars).
-    // Ticket: https://todo.sr.ht/~takeiteasy/cccc/159
-    for (int i = 0; i < vm->stack_var_meta.capacity; i++) {
-        HashEntry *ent = &vm->stack_var_meta.buckets[i];
-        if (!ent->key || ent->key == (char *)-1)
-            continue;
-        StackVarMeta *meta = (StackVarMeta *)ent->val;
-        if (meta && meta->scope_id == scope_id) {
-            meta->is_alive = 1;
-            meta->bp       = (long long)vm->bp;
-            // Record this specific activation's liveness by its actual
-            // runtime address (bp+offset), not just the declaration-level
-            // scope_id/bp pair -- recursive calls of the same function
-            // enter this scope_id multiple times with different bp values,
-            // and meta->bp above can only remember the most recent one
-            // (#671).
-            hashmap_put_int(&vm->stack_var_active,
-                            (long long)vm->bp + meta->offset, meta);
-            if (vm->debug_vm)
-                printf("  Activated '%s' at bp%+lld\n", meta->name,
-                       meta->offset);
-        }
-    }
-    return 0;
-}
-
-static inline int op_SCOPEOUT_fn(VirtualMachine *vm) {
-    // Deactivate variables in scope_id and detect dangling pointers.
-    // Format: [SCOPEOUT] [scope_id:i64]
-    int scope_id = (int)cc_read_word(vm);
-
-    if (!(vm->flags & CCCC_STACK_INSTR))
-        return 0;
-
-    if (vm->debug_vm)
-        printf("SCOPEOUT: exiting scope %d (bp=0x%llx)\n", scope_id,
-               (long long)vm->bp);
-
-    // PLACEHOLDER: O(capacity) full hashmap scan on every scope exit; same
-    // fix as SCOPEIN — walk vm->scope_vars[scope_id] directly.
-    // Ticket: https://todo.sr.ht/~takeiteasy/cccc/159
-    for (int i = 0; i < vm->stack_var_meta.capacity; i++) {
-        HashEntry *ent = &vm->stack_var_meta.buckets[i];
-        if (!ent->key || ent->key == (char *)-1)
-            continue;
-        StackVarMeta *meta = (StackVarMeta *)ent->val;
-        if (meta && meta->scope_id == scope_id) {
-            // Clear this exact activation's liveness entry. This uses the
-            // current (exiting) frame's own bp, not meta->bp -- correct
-            // regardless of whether a recursive call already overwrote
-            // meta->bp with a deeper activation's value (#671).
-            hashmap_delete_int(&vm->stack_var_active,
-                               (long long)vm->bp + meta->offset);
-            if (meta->bp == (long long)vm->bp) {
-                meta->is_alive = 0;
-                if (vm->debug_vm)
-                    printf("  Deactivated '%s' at bp%+lld (reads=%lld "
-                           "writes=%lld)\n",
-                           meta->name, meta->offset, meta->read_count,
-                           meta->write_count);
-            }
-        }
-    }
-
-    // NOTE (#669/#670): this used to hard-error here whenever a still-tracked
-    // MARKA-recorded pointer matched the exiting scope/bp. That conflated
-    // "address-taken" with "escaped" -- MARKA tracked *every* `&local`,
-    // always tagged with the function's own top-level scope_id, so the check
-    // only ever fired at *function* exit, where the whole frame dies
-    // together and nothing can actually dangle. It had zero true-positive
-    // capability and aborted on fully benign code. Real enforcement is now a
-    // precise dereference-time range check in op_CHKP3_fn (#670); the
-    // MARKA opcode and vm->stack_ptrs tracking it depended on have been
-    // removed as dead placeholder infrastructure.
-    return 0;
-}
-
-static inline int op_CHKL_fn(VirtualMachine *vm) {
-    // Check variable liveness before access (use-after-scope /
-    // use-after-return). Format: [CHKL] [offset:i64] [scope_id]
-    long long offset   = cc_read_i64(vm);
-    int       scope_id = (int)cc_read_word(vm);
-
-    if (!(vm->flags & CCCC_STACK_INSTR))
-        return 0;
-
-    // Liveness is keyed by actual runtime address (bp+offset), not by a
-    // single scope_id/bp pair on the declaration record -- recursive calls
-    // of the same function have multiple simultaneous activations sharing
-    // one scope_id, and a single "current bp" field on the declaration
-    // can't represent "is *this* activation still live" (#671). Each
-    // activation gets its own entry in stack_var_active via SCOPEIN/SCOPEOUT.
-    long long addr = (long long)vm->bp + offset;
-    if (hashmap_get_int(&vm->stack_var_active, addr))
-        return 0;
-
-    // Not live. scope_id (unused for the liveness decision above) resolves
-    // the declaration record purely for the error message.
-    StackVarMeta *meta = (StackVarMeta *)hashmap_get_int(
-        &vm->stack_var_meta, stack_var_meta_key(scope_id, offset));
-    if (!meta)
-        return 0;
-
-    if (vm->flags & CCCC_STACK_INSTR_ERRORS) {
-        printf("\n========== USE AFTER SCOPE/RETURN DETECTED ==========\n");
-        printf("Variable '%s' at bp%+lld accessed while not live (its scope "
-               "has exited or its function has returned)\n",
-               meta->name, meta->offset);
-        printf("PC: 0x%llx (offset: %lld)\n", (long long)vm->pc,
-               (long long)vm->pc);
-        printf("=======================================================\n");
-        return -1;
-    } else if (vm->debug_vm) {
-        printf("WARNING: Variable '%s' accessed while not live\n", meta->name);
-    }
-    return 0;
-}
-
-static inline int op_MARKR_fn(VirtualMachine *vm) {
-    // Record a read access to the variable at bp+offset.
-    // Format: [MARKR] [offset:i64]
-    long long offset = cc_read_i64(vm);
-
-    if (!(vm->flags & CCCC_STACK_INSTR))
-        return 0;
-
-    // Looked up by actual runtime address, which yields the correct
-    // declaration record directly regardless of recursion (#671) -- see
-    // op_CHKL_fn.
-    StackVarMeta *meta = (StackVarMeta *)hashmap_get_int(
-        &vm->stack_var_active, (long long)vm->bp + offset);
-    if (meta) {
-        meta->read_count++;
-        if (vm->debug_vm)
-            printf("MARKR: '%s' read (count=%lld)\n", meta->name,
-                   meta->read_count);
-    }
-    return 0;
-}
-
-static inline int op_MARKW_fn(VirtualMachine *vm) {
-    // Record a write access to the variable at bp+offset; marks it initialized.
-    // Format: [MARKW] [offset:i64]
-    long long offset = cc_read_i64(vm);
-
-    if (!(vm->flags & CCCC_STACK_INSTR))
-        return 0;
-
-    StackVarMeta *meta = (StackVarMeta *)hashmap_get_int(
-        &vm->stack_var_active, (long long)vm->bp + offset);
-    if (meta) {
-        meta->write_count++;
-        if (!meta->initialized)
-            meta->initialized = 1;
-        if (vm->debug_vm)
-            printf("MARKW: '%s' write (count=%lld)\n", meta->name,
-                   meta->write_count);
-    }
-    return 0;
 }
 
 // ========== Setjmp/Longjmp ==========
@@ -5702,11 +3775,7 @@ static inline int op_SETJMP_fn(VirtualMachine *vm) {
     jmp_buf[0]         = (long long)vm->pc;
     jmp_buf[1]         = (long long)vm->sp;
     jmp_buf[2]         = (long long)vm->bp;
-    if (vm->flags & CCCC_CFI)
-        jmp_buf[3] =
-            (long long)((char *)vm->shadow_sp - (char *)vm->shadow_stack);
-    else
-        jmp_buf[3] = -1;
+    jmp_buf[3]         = -1; // reserved
     for (int i = 0; i < 8; i++)
         jmp_buf[JMP_SAVED_REGS + i] = vm->regs[REG_S0 + i];
     for (int i = 0; i < 4; i++)
@@ -5734,21 +3803,11 @@ static inline int op_LONGJMP_fn(VirtualMachine *vm) {
         memcpy(&vm->fregs[FREG_S0 + i].f64, &jmp_buf[JMP_SAVED_FREGS + i],
                sizeof(long long));
 
-    // longjmp can unwind several frames at once (#673, #648): retire every
-    // activation's liveness epoch above the target frame. The target frame
-    // itself (bp == vm->bp) keeps its epoch -- it's still live.
-    // #981: also reclaims every discarded frame's alloca/VLA storage -- those
-    // frames never ran their own LEV3, so nothing else would rewind heap_ptr.
+    // longjmp can unwind several frames at once: reclaim every discarded
+    // frame's alloca/VLA storage -- those frames never ran their own LEV3, so
+    // nothing else would rewind heap_ptr.
     vm_unwind_frames(vm, vm->bp);
 
-    if (vm->flags & CCCC_CFI) {
-        long long saved_offset   = jmp_buf[3];
-        size_t    reserved_stack = (size_t)vm->poolsize_max * sizeof(long long);
-        if (saved_offset < 0 || (size_t)saved_offset > reserved_stack ||
-            saved_offset % (long long)sizeof(long long) != 0)
-            return -1; // corrupted or non-CFI jmp_buf used under CFI
-        vm->shadow_sp = (long long *)((char *)vm->shadow_stack + saved_offset);
-    }
     vm->regs[REG_A0] = val ? val : 1; // Return value (never 0)
 
     // The target may be outside the guest callback this ran in (a qsort
@@ -6496,19 +4555,13 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
     return 0;
 }
 
-// ---- #751: host-function classification for the CALLF shadow backstop ----
+#ifdef CCCC_MSAN
+// ---- host-function write extents for the MSAN unpoison pass ----
 //
-// op_CALLF_fn's generic backstop (below) must clear the shadow of any heap
-// allocation reachable through an unshimmed host call, since the VM can't
-// observe what the call actually wrote. That's sound (no false positives)
-// but lossy: for a read-only function (strlen, memcmp, ...) nothing was
-// written at all, and for a function with a statically-known write extent
-// (fread, snprintf, ...) only a sub-range of the allocation was. This
-// table recovers that coverage for a handful of common libc/POSIX names
-// without weakening the backstop's guarantee for anything else -- an
-// unclassified name keeps today's whole-allocation clear exactly as
-// before, so the no-false-positive property can only ever be preserved or
-// improved by adding an entry here, never regressed.
+// A host call may write guest memory with no VM hook. Under MSAN each such
+// range is unpoisoned after the call; unclassified names fall back to the
+// whole allocation each pointer argument reaches.
+
 typedef enum {
     FFI_SHADOW_DEFAULT = 0, // unclassified: today's whole-allocation clear
     FFI_SHADOW_HANDLED,     // memcpy/memmove: the shim already propagated; skip
@@ -6674,10 +4727,10 @@ static const FfiShadowRule *ffi_shadow_classify(const char *name) {
 // inside any segment the VM knows the extent of. CCCC has no guest/host
 // address translation -- a guest pointer already *is* a host pointer (see
 // heap_alloc_for_ptr above) -- so this is a plain range check, mirroring
-// is_valid_vm_address (src/debugger.c) and type_shadow_bounds's segment
-// checks. Checked in likely-hit order: data segment (string literals),
-// heap, then stack (a %s/vararg buffer could technically be a local, though
-// a *format string* living on the stack is rare).
+// is_valid_vm_address (src/debugger.c). Checked in likely-hit order: data
+// segment (string literals), heap, then stack (a %s/vararg buffer could
+// technically be a local, though a *format string* living on the stack is
+// rare).
 static size_t fmt_readable_bound(VirtualMachine *vm, const char *p) {
     if (p >= vm->data_seg && p < vm->data_ptr)
         return (size_t)(vm->data_ptr - p);
@@ -6745,6 +4798,27 @@ static bool fmt_may_write_via_percent_n(VirtualMachine *vm, const char *fmt) {
     }
     return true; // ran off the readable bound without a NUL: bail
                  // conservatively
+}
+
+// Resolve the tracked heap allocation containing `ptr` (base or interior),
+// via sorted_allocs_find. Returns the AllocHeader*, or NULL if ptr is outside
+// the VM heap or not within any tracked allocation. On success
+// *out_offset = ptr - base. Does not filter freed allocations.
+static AllocHeader *heap_alloc_for_ptr(VirtualMachine *vm, long long ptr,
+                                       size_t *out_offset) {
+    if (ptr < (long long)vm->heap_seg || ptr >= (long long)vm->heap_end)
+        return NULL;
+    int idx = sorted_allocs_find(vm, (void *)ptr);
+    if (idx < 0)
+        return NULL;
+    AllocHeader *h = vm->sorted_allocs.headers[idx];
+    size_t       off =
+        (size_t)((char *)ptr - (char *)vm->sorted_allocs.addresses[idx]);
+    if (h->magic != 0xDEADBEEF || off > h->size)
+        return NULL;
+    if (out_offset)
+        *out_offset = off;
+    return h;
 }
 
 // #914: resolves the clear extent for a pointer-shaped FFI argument across
@@ -6888,22 +4962,6 @@ static void ffi_for_written_ranges(VirtualMachine *vm, const char *name,
     }
 }
 
-static void ffi_shadow_clear_range(VirtualMachine *vm, void *ptr, size_t len) {
-    type_shadow_clear(vm, ptr, len);
-}
-
-static void ffi_shadow_backstop(VirtualMachine *vm, const char *name,
-                                const long long *args, int actual_nargs,
-                                uint64_t double_arg_mask,
-                                uint64_t float_arg_mask) {
-    if (!(vm->flags & CCCC_TYPE_CHECKS) ||
-        !(vm->heap_shadow.pages || vm->data_shadow.pages))
-        return;
-    ffi_for_written_ranges(vm, name, args, actual_nargs, double_arg_mask,
-                           float_arg_mask, ffi_shadow_clear_range, false);
-}
-
-#ifdef CCCC_MSAN
 static void ffi_msan_unpoison_range(VirtualMachine *vm, void *ptr, size_t len) {
     (void)vm;
     __msan_unpoison(ptr, len);
@@ -6976,22 +5034,6 @@ static inline int op_CALLF_fn(VirtualMachine *vm) {
                                                                  : "int");
     }
 
-    // FFI-clear backstop (#653), classified per host function (#751/#768):
-    // guest memcpy/memmove get shadow-aware shims (cccc_shim_memcpy/
-    // cccc_shim_memmove in src/stdlib/string.c) that propagate effective
-    // type from src to dst; every other host function may write heap bytes
-    // with no VM hook at all (fread, read, recv, scanf, sprintf, any
-    // third-party FFI library, ...), so this backstop clears shadow state
-    // before the call runs rather than after -- see ffi_shadow_classify
-    // above for how much of a given allocation gets cleared. This is what
-    // makes byte-granular CHKT3 sound against host writes the VM can't
-    // observe: a real type-confusion bug that happens to route through an
-    // unclassified/unshimmed host function is missed (accepted for
-    // unclassified names, tracked as a follow-up), but no host write can
-    // ever leave a stale stamp that later false-positives.
-    ffi_shadow_backstop(vm, ff->name, args, actual_nargs, double_arg_mask,
-                        float_arg_mask);
-
     int rc = cccc_call_native_function(
         vm, ff->func_ptr, ff->name, args, actual_nargs, double_arg_mask,
         float_arg_mask, ff->returns_double, ff->returns_float, ff->is_variadic,
@@ -7017,15 +5059,6 @@ static inline int op_RETBUF_fn(VirtualMachine *vm) {
         return -1;
     }
     vm->runtime_return_buffer_index = (idx + 1) % count;
-    // return_buffer_pool entries live in data_seg and are reused by every
-    // struct-returning call (#752): without clearing, a buffer would carry
-    // a stale stamp from whichever struct type was returned through it
-    // last, and false-positive against a later call that returns a
-    // different type through the same rotating slot. A freshly handed-out
-    // return buffer has no effective type, same as any other fresh
-    // allocation.
-    type_shadow_clear(vm, vm->compiler.return_buffer_pool[idx],
-                      (size_t)vm->compiler.return_buffer_size);
     vm->regs[REG_A0] = (long long)vm->compiler.return_buffer_pool[idx];
     return 0;
 }
@@ -7148,8 +5181,6 @@ static inline int op_VRAISE_fn(VirtualMachine *vm) {
             if (check_stack_overflow(vm, 1))
                 return -1;
             *--vm->sp = (long long)vm->pc;
-            if (vm->flags & CCCC_CFI)
-                *--vm->shadow_sp = (long long)vm->pc;
             vm->regs[REG_A0] = (long long)sig;
             int flags =
                 cccc_signal_prepare_delivery(vm, sig, slot, /*async=*/false);

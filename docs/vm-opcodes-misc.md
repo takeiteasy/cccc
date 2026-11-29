@@ -1,16 +1,6 @@
 # Misc Opcodes
 
-Stack instrumentation, jumps, linking, FFI and traps.
-
-## Stack Instrumentation Opcodes
-
-| Opcode | Description |
-|--------|-------------|
-| `SCOPEIN` | Activate variables belonging to a lexical scope; records each variable's runtime liveness by actual address (bp+offset), not just its declaration record |
-| `SCOPEOUT` | Deactivate variables (it no longer aborts on tracked stack addresses: that check is detection-only, see [safety-dangling.md](safety-dangling.md)) |
-| `CHKL` | Check variable liveness before access (use-after-scope / use-after-return), keyed by runtime address so cross-function offset collisions and recursive re-entry don't produce false positives |
-| `MARKR` | Record a read access to a stack variable |
-| `MARKW` | Record a write access; marks variable as initialised |
+Jumps, linking, FFI and traps.
 
 ## Non-Local Jumps
 
@@ -82,12 +72,11 @@ so re-stating it as a pragma in the temporary source would be redundant.
 | `FFS` | Find first set bit (0 → 0) |
 | `BSWAP` | Byte swap (`operand2` = 2, 4, or 8) |
 
-## Checked Arithmetic
+## Overflow-Checked Arithmetic
 
 | Opcode | Description |
 |--------|-------------|
-| `ADDC` / `SUBC` / `MULC` / `DIVC` | Trapping signed arithmetic emitted for `+`, `-`, `*`, `/` and unary `-` when `--overflow-checks` is enabled. The fourth operand byte is the operation type's signed bit width. |
-| `IOVFL` | Overflow-checked `add`/`sub`/`mul`.  Inputs in `REG_A0`/`REG_A1`, result pointer in `REG_A2`; overflow boolean returned in `REG_A0`.  Operand encodes `op_type`, width, and signedness. |
+| `IOVFL` | Overflow-checked `add`/`sub`/`mul` behind `__builtin_*_overflow` and `ckd_*`.  Inputs in `REG_A0`/`REG_A1`, result pointer in `REG_A2`; overflow boolean returned in `REG_A0`.  Operand encodes `op_type`, width, and signedness. |
 
 ## Struct Return Buffers
 

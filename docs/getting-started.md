@@ -41,16 +41,6 @@ All four work on the same file: tests, build recipes and `main()` live side by s
 
 A function marked `@comptime` is ordinary C that runs *while compiling*. Call sites can be rewritten, and whole declarations generated. See [macros.md](macros.md).
 
-## Safety checks
-
-Runtime checks are on a scale from `-0` (none) to `-3` (maximum):
-
-```sh
-./cccc -2 file.c       # use-after-free, overflows, uninitialized reads, ...
-```
-
-See [safety.md](safety.md).
-
 ## Next
 
 | To... | Read |

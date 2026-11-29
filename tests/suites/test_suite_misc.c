@@ -808,7 +808,7 @@ int test_coalesce(void) {
 // [from test_block_partial_init]
 // Regression #473: __block aggregate partial-init must zero unspecified
 // elements.
-[[cccc::test(return = 42, flags = "--memory-poisoning")]]
+[[cccc::test(return = 42)]]
 int test_block_partial_init(void) {
     struct BpS {
         int  a;

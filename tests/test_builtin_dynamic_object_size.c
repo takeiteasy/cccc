@@ -2,10 +2,7 @@
 // CCCC_NATIVE_SKIP: __builtin_dynamic_object_size reads the VM allocation header (native.md divergences)
 // CCCC_FLAGS: --testing
 // Not run natively: __builtin_dynamic_object_size lowers to clang's own
-// builtin natively, which lacks CCCC's VM-level frame-epoch/AllocHeader
-// tracking (escaping-aggregate-param and cross-longjmp liveness); found
-// while fixing #1155, tracked separately, not fixable by that ticket's
-// serializer changes
+// builtin natively, which lacks CCCC's VM-level AllocHeader tracking.
 // Tests for __builtin_dynamic_object_size(ptr, type).
 //
 // type bits (same encoding as __builtin_object_size):
@@ -23,25 +20,11 @@
 // allocation containing the pointer (base or interior) and returns
 // AllocHeader.requested_size - offset.  alloca()/VLA buffers also resolve
 // through this path: both lower to ALCA (a VM heap bump allocation with the
-// same AllocHeader/sorted_allocs shape as MALC, just tagged
-// AllocHeader.is_internal so leak detection skips it -- #979), so they carry
-// a full AllocHeader with no separate mechanism needed (#648).
+// same AllocHeader/sorted_allocs shape as MALC), so they carry a full
+// AllocHeader with no separate mechanism needed.
 //
-// Runtime path, stack: fixed-size stack arrays/structs/unions whose address
-// escapes (e.g. passed through a function parameter, so the pointer's
-// provenance is opaque by the time DYNOBJSZ sees it) resolve via
-// vm->stack_intervals, the stack analogue of sorted_allocs (#675, extended
-// by #648). The compiler emits STKTAG right after any escaping aggregate
-// local's address is materialized, recording [base, base+size) tagged with
-// the creating frame's epoch; DYNOBJSZ stabs that table and trusts the
-// match only while its frame's epoch is still live.  Using this builtin at
-// all (regardless of --dangling-detection) is what activates the epoch/
-// interval bookkeeping needed for this path -- but only for the functions
-// that actually need it: a function's ENT3 pushes its own frame epoch only
-// when its body emits STKTAG (an escaping aggregate local/param) or a
-// recorded LEA3 (an escaping scalar, under --dangling-detection); a frame
-// with no escaping local/param of its own pushes nothing and is simply
-// absent from vm->frame_epochs for its entire activation.
+// Runtime path, stack: a stack object seen through an opaque pointer has no
+// recorded extent, so it takes the conservative fallback.
 //
 // Conservative fallback: freed pointers, out-of-bounds interior pointers
 // (past requested_size, e.g. into alignment padding), dangling pointers into
@@ -194,11 +177,9 @@ void test_dynobj_heap_reallocarray(void) {
 }
 
 // ---------------------------------------------------------------------------
-// Runtime stack path (#648): a fixed-size stack array whose address escapes
-// through a function parameter resolves via vm->stack_intervals (STKTAG),
-// not the conservative fallback -- the escaping local's extent was tagged
-// with its creating frame's epoch, and that frame is still live here.
-// These do not require the VM heap: the stack path is independent of it.
+// Stack objects seen through an opaque pointer: the VM records no stack
+// extents, so the answer is the conservative fallback (type 0/1: (size_t)-1,
+// type 2/3: 0).
 // ---------------------------------------------------------------------------
 
 // Helper: function-parameter pointer has no statically-known backing object,
@@ -210,11 +191,8 @@ static size_t param_obj_size(void *dst) {
 [[cccc::test]]
 void test_dynobj_param_ptr_type0(void) {
     char buf[8];
-    // Stack address passed through a function parameter. Not in the VM
-    // heap, but buf's [base, base+8) extent is tracked in stack_intervals
-    // (STKTAG) and buf's frame is still live → resolves to the real size.
     size_t sz = param_obj_size(buf);
-    AssertEq((unsigned long long)sz, 8ULL);
+    AssertEq((unsigned long long)sz, (unsigned long long)(size_t)-1);
 }
 
 static size_t param_obj_size_type2(void *dst) {
@@ -224,11 +202,8 @@ static size_t param_obj_size_type2(void *dst) {
 [[cccc::test]]
 void test_dynobj_param_ptr_type2(void) {
     char buf[8];
-    // type 2 (min fallback 0 on failure) still resolves to the real size
-    // when the stack path succeeds -- the fallback direction only matters
-    // for pointers DYNOBJSZ cannot resolve at all.
     size_t sz = param_obj_size_type2(buf);
-    AssertEq((unsigned long long)sz, 8ULL);
+    AssertEq((unsigned long long)sz, 0ULL);
 }
 
 // ---------------------------------------------------------------------------
@@ -386,11 +361,6 @@ void test_dynobj_vla_base_and_interior(void) {
     AssertEq((unsigned long long)vla_dynobjsize_interior(10, 3), 7ULL);
 }
 
-// ---------------------------------------------------------------------------
-// Escaping fixed-size stack aggregates (#648): resolved via
-// vm->stack_intervals (STKTAG), not sorted_allocs -- these are real stack
-// memory, never routed through MALC.
-// ---------------------------------------------------------------------------
 
 typedef struct {
     int a[4];
@@ -404,14 +374,10 @@ static size_t struct_obj_size(void *dst) {
 void test_dynobj_stack_struct_via_param(void) {
     DynobjStruct16 s;
     size_t         sz = struct_obj_size(&s);
-    AssertEq((unsigned long long)sz,
-             (unsigned long long)sizeof(DynobjStruct16));
+    AssertEq((unsigned long long)sz, (unsigned long long)(size_t)-1);
 }
 
-// A pointer into a frame that has already returned must NOT resolve to a
-// stale size: stack_intervals retains dead-frame entries (addresses are
-// reused, never pruned, #675), so DYNOBJSZ must reject a match whose epoch
-// is no longer in vm->live_epochs and fall back to conservative.
+// A pointer into a frame that has already returned takes the fallback too.
 static char *dangling_stack_ptr(void) {
     char buf[24];
     return buf; // returning address of a local -- the pointer outlives it
@@ -422,185 +388,6 @@ void test_dynobj_stack_dangling_conservative(void) {
     char  *p  = dangling_stack_ptr();
     size_t sz = __builtin_dynamic_object_size(p, 0);
     AssertEq((unsigned long long)sz, (unsigned long long)(size_t)-1);
-}
-
-// ---------------------------------------------------------------------------
-// Activation without --dangling-detection (#648): using the builtin at all
-// turns on the same frame_epochs/stack_intervals bookkeeping #673/#675 use,
-// independently of -1/-2/-3. These exercise that mode specifically (no
-// CCCC_FLAGS safety level set) through recursion and a multi-frame longjmp,
-// to prove ENT3/LEV3 push/pop stays symmetric and the LEV3 tripwire
-// (chain_depth == frame_epochs.count) holds when this is the only consumer.
-// ---------------------------------------------------------------------------
-
-// Routed through param_obj_size (declared above) rather than calling
-// __builtin_dynamic_object_size(buf, 0) directly: a directly-named local
-// array statically folds (same resolver __builtin_object_size uses) and
-// never reaches the DYNOBJSZ opcode at all. Passing through an opaque
-// pointer parameter is what forces the runtime stack path.
-//
-// The base case deliberately assigns param_obj_size(buf)'s result to a local
-// before returning it, rather than `return param_obj_size(buf);` directly:
-// that tail-call shape lets the optimizer lower it to CALLT, which retires
-// *this* frame's epoch before the callee runs (correct: TCO hands this
-// frame's stack memory to the callee immediately, so a still-live epoch
-// here would be a lie -- see docs/safety.md's #675 interval note). A
-// non-tail-call keeps this frame nested and its epoch live for the
-// duration of the call, which is what this test means to exercise.
-static size_t recurse_and_size(int depth) {
-    char buf[8];
-    if (depth == 0) {
-        size_t sz = param_obj_size(buf);
-        return sz;
-    }
-    size_t inner = recurse_and_size(depth - 1);
-    // Also size this frame's own buffer on the way back out, after several
-    // inner frames have pushed and popped their epochs.
-    size_t mine = param_obj_size(buf);
-    return (mine == 8 && inner == 8) ? 8 : 0;
-}
-
-[[cccc::test]]
-void test_dynobj_stack_recursion_activation(void) {
-    AssertEq((unsigned long long)recurse_and_size(20), 8ULL);
-}
-
-// ---------------------------------------------------------------------------
-// #703: lazy per-function frame-epoch activation. A function's ENT3 now
-// pushes a frame epoch only when its own body emits STKTAG (an escaping
-// aggregate local/param) or a recorded LEA3 (an escaping scalar, under
-// --dangling-detection) -- not unconditionally for every call once DYNOBJSZ
-// is present anywhere. A frame that pushes nothing simply isn't in
-// vm->frame_epochs; op_LEV3_fn's bp-matched pop then no-ops for it. These
-// lock that behavior directly: an escaping struct *parameter* (which lives
-// on fn->params, not fn->locals -- the case a locals-only scan would have
-// missed), and a call chain mixing pushing and non-pushing frames.
-// ---------------------------------------------------------------------------
-
-typedef struct {
-    int a[4];
-} DynobjParamStruct;
-
-// s is a parameter of this function, not a local -- its address escaping
-// here (via struct_obj_size(&s), an ND_FUNCALL argument) must still mark
-// s->addr_escapes and emit STKTAG for it, and this function's ENT3 must
-// push its own epoch as a result.
-static size_t escaping_param_size(DynobjParamStruct s) {
-    return struct_obj_size(&s);
-}
-
-[[cccc::test]]
-void test_dynobj_escaping_aggregate_param(void) {
-    DynobjParamStruct s  = {{1, 2, 3, 4}};
-    size_t            sz = escaping_param_size(s);
-    AssertEq((unsigned long long)sz,
-             (unsigned long long)sizeof(DynobjParamStruct));
-}
-
-// Plain pass-through wrappers: none takes the address of any local/param of
-// its own, so none of them emits STKTAG or a recorded LEA3 -- none pushes a
-// frame epoch (#703). The escaping buffer's *owner* frame (whichever caller
-// actually took &buf) is what the DYNOBJSZ resolution inside chain_c relies
-// on staying live; the non-pushing frames in between are simply absent from
-// vm->frame_epochs throughout.
-static size_t chain_a(void *p);
-static size_t chain_b(void *p);
-static size_t chain_c(void *p);
-
-static size_t chain_a(void *p) {
-    return chain_b(p);
-}
-static size_t chain_b(void *p) {
-    return chain_c(p);
-}
-static size_t chain_c(void *p) {
-    return __builtin_dynamic_object_size(p, 0);
-}
-
-[[cccc::test]]
-void test_dynobj_mixed_chain_owner_alive(void) {
-    char buf[12];
-    // buf's address escapes into chain_a -- this test function's frame
-    // pushes an epoch; chain_a/b/c push none of their own.
-    size_t sz = chain_a(buf);
-    AssertEq((unsigned long long)sz, 12ULL);
-}
-
-static char *chain_owner_returns(void) {
-    char buf[12];
-    (void)chain_a(buf); // buf's frame pushes; chain_a/b/c do not
-    return buf;         // now dangling -- its owner frame is about to retire
-}
-
-[[cccc::test]]
-void test_dynobj_mixed_chain_owner_stale_conservative(void) {
-    char *p = chain_owner_returns();
-    // The owner frame (chain_owner_returns) has returned and its epoch
-    // retired; a stale match must be rejected even though the intermediate
-    // non-pushing frames (chain_a/b/c) never touched live_epochs at all.
-    size_t sz = __builtin_dynamic_object_size(p, 0);
-    AssertEq((unsigned long long)sz, (unsigned long long)(size_t)-1);
-}
-
-#include <setjmp.h>
-
-static jmp_buf dynobj_jmp_env;
-
-static void dynobj_jmp_level3(void) {
-    char buf[8];
-    (void)param_obj_size(buf);  // opaque call -- forces the runtime path
-    longjmp(dynobj_jmp_env, 1); // unwinds level3 + level2 in one jump
-}
-
-static void dynobj_jmp_level2(void) {
-    char buf[16];
-    (void)param_obj_size(buf);
-    dynobj_jmp_level3();
-}
-
-[[cccc::test]]
-void test_dynobj_stack_longjmp_activation(void) {
-    char buf[32];
-    if (setjmp(dynobj_jmp_env) == 0) {
-        dynobj_jmp_level2();
-        Assert(0); // unreachable
-    }
-    // Back in the test function after the multi-frame unwind. buf must
-    // still resolve correctly -- proves frame_epoch_truncate_to retired
-    // exactly the unwound frames and left this one's epoch live.
-    size_t sz = param_obj_size(buf);
-    AssertEq((unsigned long long)sz, 32ULL);
-}
-
-// #703: the same multi-frame longjmp, but with non-pushing wrapper frames
-// (no address-of-local of their own) interleaved between the pushing ones.
-// frame_epoch_truncate_to is bp-driven, so it must unwind exactly the
-// pushing frames it finds among them (dynobj_jmp_leaf) and land cleanly on
-// the setjmp frame, without needing every intermediate frame to have pushed.
-static jmp_buf dynobj_jmp_env2;
-
-static void dynobj_jmp_leaf(void) {
-    char buf[8];
-    (void)param_obj_size(buf); // this frame pushes (owns an escaping local)
-    longjmp(dynobj_jmp_env2, 1);
-}
-
-static void dynobj_jmp_wrapper2(void) {
-    dynobj_jmp_leaf();
-}
-static void dynobj_jmp_wrapper1(void) {
-    dynobj_jmp_wrapper2();
-}
-
-[[cccc::test]]
-void test_dynobj_longjmp_across_nonpushing_frames(void) {
-    char buf[40];
-    if (setjmp(dynobj_jmp_env2) == 0) {
-        dynobj_jmp_wrapper1();
-        Assert(0); // unreachable
-    }
-    size_t sz = param_obj_size(buf);
-    AssertEq((unsigned long long)sz, 40ULL);
 }
 
 // ---------------------------------------------------------------------------

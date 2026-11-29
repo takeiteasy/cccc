@@ -199,8 +199,6 @@ static void *debugger_symbol_address(VirtualMachine *vm, DebugSymbol *sym) {
     if (!sym)
         return NULL;
     if (sym->is_local) {
-        // The canary one-slot shift is already baked into sym->offset by
-        // assign_stack_offsets (#445), so no extra adjustment is needed here.
         long long *frame_bp;
         debugger_active_frame(vm, &frame_bp, NULL);
         void *addr = (void *)(frame_bp + sym->offset);
@@ -1877,7 +1875,6 @@ static int debugger_run_wrapper(VirtualMachine *vm, Obj *fn, long long *ival,
     Pc         saved_pc                     = vm->pc;
     long long *saved_bp                     = vm->bp;
     long long *saved_sp                     = vm->sp;
-    long long *saved_shadow_sp              = vm->shadow_sp;
     uint32_t   saved_flags                  = vm->flags;
     int        saved_single_step            = vm->dbg.single_step;
     int        saved_step_over              = vm->dbg.step_over;
@@ -1893,8 +1890,6 @@ static int debugger_run_wrapper(VirtualMachine *vm, Obj *fn, long long *ival,
     vm->dbg.debugger_attached               = 0;
     if (a0)
         vm->regs[REG_A0] = *a0;
-    if (vm->flags & CCCC_CFI)
-        *--vm->shadow_sp = 0;
     *--vm->sp      = 0; // sentinel return address
     vm->pc         = (Pc)obj_fn(fn)->code_addr;
     // vm_eval returns the wrapper's value on success, so a negative value is
@@ -1911,7 +1906,6 @@ static int debugger_run_wrapper(VirtualMachine *vm, Obj *fn, long long *ival,
     vm->pc                        = saved_pc;
     vm->bp                        = saved_bp;
     vm->sp                        = saved_sp;
-    vm->shadow_sp                 = saved_shadow_sp;
     vm->flags                     = saved_flags;
     vm->dbg.single_step           = saved_single_step;
     vm->dbg.step_over             = saved_step_over;
@@ -1971,8 +1965,8 @@ static bool debugger_frame_op_allowed(VirtualMachine *vm, const char *what) {
     return true;
 }
 
-static int debugger_frame_by_index(VirtualMachine *vm, int frame, DbgFrame *out,
-                                   int *shadow_pops) {
+static int debugger_frame_by_index(VirtualMachine *vm, int frame,
+                                   DbgFrame *out) {
     DbgFrame frames[DBG_MAX_FRAMES];
     int      n = debugger_collect_frames(vm, frames, DBG_MAX_FRAMES);
     if (frame < 0 || frame >= n) {
@@ -1980,12 +1974,6 @@ static int debugger_frame_by_index(VirtualMachine *vm, int frame, DbgFrame *out,
         return -1;
     }
     *out = frames[frame];
-    if (shadow_pops) {
-        *shadow_pops = 0;
-        for (int i = 0; i <= frame; i++)
-            if (frames[i].ret != 0)
-                (*shadow_pops)++;
-    }
     return 0;
 }
 
@@ -2061,15 +2049,9 @@ static int debugger_run_owed(VirtualMachine *vm, const DbgOwed *o) {
     Obj *def = debugger_handler_definition(vm, obj_attr(var)->cleanup_fn);
     if (!def)
         return -1;
-    // The handler gets a raw address into a frame the program still owns, which
-    // carries no live epoch tag.
     long long ival;
     double    fval;
-    uint32_t  saved_flags  = vm->flags;
-    vm->flags             &= ~CCCC_DANGLING_DETECT;
-    int rc                 = debugger_run_wrapper(vm, def, &ival, &fval, &arg);
-    vm->flags              = saved_flags;
-    return rc;
+    return debugger_run_wrapper(vm, def, &ival, &fval, &arg);
 }
 
 // Frames 0..last_frame are about to be popped. Runs the handlers they owe, or
@@ -2110,7 +2092,7 @@ int cc_debug_frame_count(VirtualMachine *vm) {
 
 int cc_debug_select_frame(VirtualMachine *vm, int frame) {
     DbgFrame f;
-    if (debugger_frame_by_index(vm, frame, &f, NULL))
+    if (debugger_frame_by_index(vm, frame, &f))
         return -1;
     vm->dbg.selected_frame = frame;
     return 0;
@@ -2121,8 +2103,7 @@ int cc_debug_return(VirtualMachine *vm, int frame, const char *expr,
     if (!debugger_frame_op_allowed(vm, "return"))
         return -1;
     DbgFrame f;
-    int      pops;
-    if (debugger_frame_by_index(vm, frame, &f, &pops))
+    if (debugger_frame_by_index(vm, frame, &f))
         return -1;
 
     bool        has_value = false;
@@ -2163,7 +2144,6 @@ int cc_debug_return(VirtualMachine *vm, int frame, const char *expr,
         return -1;
     vm->dbg.pending_op          = CC_FRAME_OP_RETURN;
     vm->dbg.pending_bp          = f.bp;
-    vm->dbg.pending_shadow_pops = pops;
     vm->dbg.pending_has_value   = has_value;
     vm->dbg.pending_a0          = ival;
     vm->dbg.pending_fa0         = fval;
@@ -2174,7 +2154,7 @@ int cc_debug_restart(VirtualMachine *vm, int frame, bool run_cleanups) {
     if (!debugger_frame_op_allowed(vm, "restart"))
         return -1;
     DbgFrame f;
-    if (debugger_frame_by_index(vm, frame, &f, NULL))
+    if (debugger_frame_by_index(vm, frame, &f))
         return -1;
     if (!f.fn) {
         fprintf(stderr, "error: frame %d is not in a known function\n", frame);
@@ -2608,8 +2588,6 @@ int debugger_check_watchpoint(VirtualMachine *vm, void *addr, int size,
     return -1;
 }
 
-// ========== Random Canary Generation ==========
-
 // ============================================================================
 // Symbolize runtime registration
 // Register the FFI shims so that __builtin_pc_function_name /
@@ -2629,27 +2607,3 @@ void cc_load_symbolize_runtime(VirtualMachine *vm) {
                       0);
 }
 
-long long generate_random_canary(void) {
-    long long canary = 0;
-
-#if defined(_WIN32) || defined(_WIN64)
-    srand((unsigned int)time(NULL));
-    canary = ((long long)rand() << 32) | rand();
-#else
-    FILE *f = fopen("/dev/urandom", "rb");
-    if (f) {
-        if (fread(&canary, sizeof(canary), 1, f) != 1) {
-            canary = STACK_CANARY ^ (long long)time(NULL);
-        }
-        fclose(f);
-    } else {
-        canary = STACK_CANARY ^ (long long)time(NULL);
-    }
-#endif
-
-    // Ensure canary has null bytes to make exploitation harder
-    canary &= ~0xFF00000000000000LL;
-    canary |= 0x00FF000000000000LL;
-
-    return canary;
-}

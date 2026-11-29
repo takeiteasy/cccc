@@ -708,19 +708,6 @@ static void repl_init_stack(VirtualMachine *vm) {
     vm->stack_base =
         (long long *)((char *)vm->stack_seg + reserved_stack - initial_stack);
 
-    if (vm->flags & CCCC_CFI) {
-        if (!vm->shadow_stack) {
-            size_t stack_top_off = reserved_stack - initial_stack;
-            vm->shadow_stack     = (long long *)cccc_vm_reserve(reserved_stack);
-            if (!vm->shadow_stack)
-                error("could not reserve shadow stack");
-            if (cccc_vm_commit(vm->shadow_stack, stack_top_off,
-                               initial_stack) != 0)
-                error("could not commit shadow stack");
-        }
-        vm->shadow_sp =
-            (long long *)((char *)vm->shadow_stack + reserved_stack);
-    }
 
     vm->initial_sp = vm->sp;
     vm->initial_bp = vm->bp;

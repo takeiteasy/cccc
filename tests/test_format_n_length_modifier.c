@@ -1,11 +1,11 @@
-// CCCC_NATIVE_SKIP: --format-string-checks is VM-only
-// CCCC_FLAGS: --format-string-checks
+// CCCC_NATIVE_SKIP: -Wformat is VM-only
+// CCCC_FLAGS: -Wformat
 // CCCC_EXPECT_STDERR: expected type 'char \*'
 // CCCC_EXPECT_STDERR: expected type 'short \*'
 // CCCC_EXPECT_STDERR: expected type 'long \*'
 // CCCC_REJECT_STDERR: expected type 'unsigned long \*'
 /*
- * #1230: the --format-string-checks format checker's `case 'n'` arm hardcoded
+ * #1230: the -Wformat format checker's `case 'n'` arm hardcoded
  * FMT_EXPECT_INT_PTR for every length-modifier spelling, so `%ln` accepted `int
  * *` and `%hhn` accepted `int *`. It now mirrors the modifier-aware `%d`/`%u`
  * arms -- with one difference: `%n` has no signed/unsigned conversion split, so

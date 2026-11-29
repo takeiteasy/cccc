@@ -143,7 +143,7 @@ double eval_double(VirtualMachine *vm, Node *node) {
 // #1208: compile-time fold of a _Complex constant expression. Mirrors
 // eval_double's node-kind table, but carries both parts. The arithmetic here
 // is deliberately bit-for-bit identical to gen_complex_expr()
-// (src/codegen_addr.c) -- the VM's own runtime complex path -- so a global
+// (src/core/codegen_addr.c) -- the VM's own runtime complex path -- so a global
 // initializer folded here and the same expression evaluated in a local agree
 // exactly. gen_complex_expr uses the naive textbook formulas (no Smith
 // scaling); so does this.
@@ -609,13 +609,11 @@ static Node *to_assign_impl(VirtualMachine *vm, Node *binary, bool yield_old) {
             vm, ND_MEMBER,
             new_unary(vm, ND_DEREF, new_var_node(vm, var, tok), tok), tok);
         expr2->member          = binary->lhs->member;
-        node_chk_mut(vm, expr2->lhs)->rmw_lvalue = binary->lhs->lhs;
 
         Node *expr3            = new_unary(
             vm, ND_MEMBER,
             new_unary(vm, ND_DEREF, new_var_node(vm, var, tok), tok), tok);
         expr3->member          = binary->lhs->member;
-        node_chk_mut(vm, expr3->lhs)->rmw_lvalue = binary->lhs->lhs;
 
         Node *expr4            = new_binary(
             vm, ND_ASSIGN, expr2,
@@ -635,10 +633,8 @@ static Node *to_assign_impl(VirtualMachine *vm, Node *binary, bool yield_old) {
 
     Node *store_deref =
         new_unary(vm, ND_DEREF, new_var_node(vm, var, tok), tok);
-    node_chk_mut(vm, store_deref)->rmw_lvalue = binary->lhs;
 
     Node *load_deref = new_unary(vm, ND_DEREF, new_var_node(vm, var, tok), tok);
-    node_chk_mut(vm, load_deref)->rmw_lvalue = binary->lhs;
 
     Node *expr2            = new_binary(
         vm, ND_ASSIGN, store_deref,

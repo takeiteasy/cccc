@@ -4,7 +4,7 @@
 // A program that compiles against the real libc headers
 // (--use-system-headers) already holds the host's numbers and layouts, so its
 // calls bind to the plain host passthrough registered as
-// `__cccc_host_<name>` (ffi_name_for_callee, src/codegen_regalloc.c). Each
+// `__cccc_host_<name>` (ffi_name_for_callee, src/core/codegen_regalloc.c). Each
 // stdlib file that owns a translator registers its passthroughs beside it;
 // tests/host/test_host_ffi_family.c checks every row has one.
 

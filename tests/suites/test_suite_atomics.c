@@ -158,23 +158,6 @@ int test_atomic_fence(void) {
     return 42;
 }
 
-// #985: re-run the two functional cases above at -2 here (pinned via the
-// per-test flags = "-2" attribute, not a header CCCC_FLAGS directive, so
-// only these two get bounds checks) as a
-// false-positive canary across the whole atomic surface -- proof that
-// adding CHKD to ALDR/ASTR/AXCHG/ACAS doesn't false-positive on any of
-// their legitimate, in-bounds uses (stack locals, atomic_flag, all four
-// fetch_* ops, both compare_exchange forms).
-[[cccc::test(return = 42, flags = "-2")]]
-int test_atomic_fetch_ops_bounds_checked(void) {
-    return test_atomic_fetch_ops();
-}
-
-[[cccc::test(return = 42, flags = "-2")]]
-int test_atomic_ops_functional_bounds_checked(void) {
-    return test_atomic_ops_functional();
-}
-
 // A call inside an operand of an atomic store/exchange/CAS must not clobber
 // the other operand.
 static unsigned call_id(unsigned v) {

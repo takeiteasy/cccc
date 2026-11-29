@@ -574,22 +574,6 @@ int test_blocks_large_capture(void) {
     return 42;
 }
 
-// #994/#982 pattern: a `-2`-flagged duplicate of the large-capture MCPY
-// path (test 1 above) as a CHKD false-positive canary -- the new MCPY
-// site introduced by #994's fix is exactly the kind of "did the bounds
-// check move to the correct side" question #982/#983 raised for the
-// struct-assignment MCPY site.
-[[cccc::test(return = 42, flags = "-2")]]
-int test_blocks_large_capture_bounds_checked(void) {
-    struct BigS t;
-    t.a            = 1;
-    t.b            = 41;
-    int (^r)(void) = ^{
-      return (int)(t.a + t.b);
-    };
-    return r() == 42 ? 42 : 1;
-}
-
 // A block call converts each argument to the parameter type.
 [[cccc::test(return = 42)]]
 int test_blocks_call_converts_args(void) {

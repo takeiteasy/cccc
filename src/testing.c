@@ -650,15 +650,15 @@ static bool suite_matches(const char *suite, const char *filter) {
     return strncmp(s, filter, n) == 0 && (s[n] == '\0' || s[n] == '/');
 }
 
-// #1013: a runtime safety violation (uninitialized read, bounds error,
-// UAF, ...) inside a [[cccc::test]] body silently aborted the test --
+// A VM runtime error (division by zero, invalid call target, double free,
+// ...) inside a [[cccc::test]] body silently aborted the test --
 // cc_run_at's return value was discarded entirely, so execution simply
 // stopped mid-body and TAP still reported "ok". Checked immediately after
 // every in-process cc_run_at call, before anything else (a return-value
 // capture, teardown hooks) can run and clobber vm->runtime_fault via a
 // nested cc_run_at of its own. On a fault, formats a message naming the
-// opcode that aborted -- the violation's own diagnostic banner (printed by
-// the op handler itself, e.g. "UNINITIALIZED VARIABLE READ") already
+// opcode that aborted -- the error's own diagnostic banner (printed by
+// the op handler itself, e.g. "DIVISION BY ZERO") already
 // reached stdout directly above wherever this message surfaces. Also
 // reports a host signal (vm->dbg.host_fault_signal), the same discard site
 // previously swallowing that too.
@@ -670,7 +670,7 @@ static bool test_took_runtime_fault(VirtualMachine *vm, char *buf, size_t n) {
     }
     if (vm->runtime_fault) {
         snprintf(buf, n,
-                 "runtime safety violation (%s at pc %lld) -- see the "
+                 "VM runtime error (%s at pc %lld) -- see the "
                  "diagnostic above",
                  vm->runtime_fault_op ? vm->runtime_fault_op : "<unknown>",
                  (long long)vm->runtime_fault_pc);
@@ -1502,7 +1502,7 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
 
         // --- Lazy recompile for per-test flags (#356, #612) ---
         // flags= on the test attribute may specify a different codegen config
-        // (safety level, individual checks, warning flags).  Since those are
+        // (VM runtime options, warning flags).  Since those are
         // baked in at cc_compile() time, we recompile the whole program
         // whenever the required config differs from what is currently
         // compiled. Adjacent tests sharing the same flags share one compile;
@@ -1891,7 +1891,7 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
         if (jval == 0) {
             run_hooks(vm, prog, setups, false, false, cur_suite, disp);
             cc_run_at(vm, (Pc)obj_fn(fn)->code_addr, 0, NULL);
-            // #1013: check for a runtime safety violation / host signal
+            // Check for a VM runtime error / host signal
             // before anything else -- a return-value capture below reads
             // REG_A0 regardless of whether the body actually completed, and
             // teardown hooks (run below) make their own nested cc_run_at

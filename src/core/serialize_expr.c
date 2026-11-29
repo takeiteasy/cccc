@@ -3468,12 +3468,12 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
 // operation under -c=native/-m? serialize_type's TY_BITINT case (above)
 // picks a container purely from ty->size -- signed char/short/int/long/
 // __int128 -- and nowhere re-masks a computed value back down to
-// ty->bit_width the way the VM's own emit_bitint_trunc (src/codegen_emit.c)
-// does. The host container only truncates for free when its own width
-// exactly matches the declared _BitInt(N) width (N in {8,16,32,64,128});
-// every other N needs the mask this wrapper emits. ty->size > 16 already
-// hard-errors at serialize_type (#1121/#1123), so this never fires for
-// those.
+// ty->bit_width the way the VM's own emit_bitint_trunc
+// (src/core/codegen_emit.c) does. The host container only truncates for free
+// when its own width exactly matches the declared _BitInt(N) width (N in
+// {8,16,32,64,128}); every other N needs the mask this wrapper emits. ty->size
+// > 16 already hard-errors at serialize_type (#1121/#1123), so this never fires
+// for those.
 static bool bitint_needs_mask(Type *ty) {
     return ty && ty->kind == TY_BITINT && ty->size <= 16 &&
            ty->bit_width != ty->size * 8;

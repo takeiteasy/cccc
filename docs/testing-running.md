@@ -147,7 +147,7 @@ runs only if every test passes.
 
 A failing gate exits nonzero without running `main()`. `--list-tests --run`
 lists the tests and stops. `--run` cannot be combined with `-c`,
-`--testing=native`, `--repl`, `--test-run`, `-d`, `-E`, `-m`, `-p`, `--ast`,
+`--testing=native`, `--repl`, `-d`, `-E`, `-m`, `-p`, `--ast`,
 `-j` or `-J`, and `--build --run` cannot be combined with `--watch`.
 
 `--testing=native` is unaffected by all this (that combination is
@@ -158,21 +158,6 @@ before the test dispatch (the serialized output is emitted regardless of
 the suite's result) — the combination exists so tooling can inspect
 generated output with `--testing`-active preprocessing, e.g. the `@test`
 route-token leak check.
-
-### `--test-run[=LEVEL]`: smoke-test the program itself before compiling
-
-Where `--testing -c=native` guards compilation behind a passing `[[cccc::test]]` suite, `--test-run[=LEVEL]` guards it behind a single VM execution of the program's own `main()` under safety instrumentation -- a "does this crash under CCCC's safety checks" smoke test, with no test functions involved.
-
-```
-./cccc --test-run program.c                          # VM run at safety=max, then compile native
-./cccc --test-run=basic program.c                     # VM run at a lower safety preset
-```
-
-- `LEVEL` accepts the same values as `--safety=`: `none`/`basic`/`standard`/`max` or `0`/`1`/`2`/`3`. Bare `--test-run` (no `=LEVEL`) is `max`.
-- The smoke-test run happens in a forked child process, so it never touches the compiled program's actual global/heap state -- the eventual native artifact still starts from the source's real compile-time initializers, not whatever the smoke test's `main()` left them as.
-- Success is "ran to completion without a VM-detected safety violation (bounds/UAF/CFI/uninitialized-read/etc.), a real crash (signal), or a hang" -- capped at `--test-timeout` seconds (default 30s when unset). The program's own exit code is **not** checked: a CLI that legitimately returns nonzero on bad input is not a `--test-run` failure. A safety violation alone (no accompanying crash) still refuses to compile; a bare memory leak with no other violation does not.
-- Implies `-c=native` when no `-c=FMT` is given (matching bare `-c`'s own default); an explicit `-c=native` still picks the format. `-o`'s default-filename behavior (`./a.out`) applies the same as plain `-c`.
-- Not compatible with `--repl`, `--build`, `--testing`, `-d`, or the frontend output modes (`-E`/`-M`/`--ast`/`-j`/`-J`) -- none of these have a compile step for `--test-run` to guard.
 
 ## Filtering Tests
 

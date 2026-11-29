@@ -7,7 +7,7 @@
 // than as host pointers.
 #include "../cccc.h"
 #include "../internal.h"
-#include "../codegen_internal.h"
+#include "../core/codegen_internal.h"
 
 #ifdef __GLIBC__
 #include <obstack.h>

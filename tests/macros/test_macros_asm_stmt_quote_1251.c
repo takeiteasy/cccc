@@ -1,6 +1,6 @@
 // A comptime function returning an `asm(...)` statement via Quote() must
 // splice in as a statement. node_is_stmt_kind() now classifies ND_ASM as a
-// statement (matching gen_stmt() in src/codegen_stmt.c); quote_is_stmt()
+// statement (matching gen_stmt() in src/core/codegen_stmt.c); quote_is_stmt()
 // recognises the `asm` / `__asm__` / `__asm` spellings so a semicolon-less
 // template still routes to statement parsing; and asm_stmt() consumes its
 // trailing `;` so `Quote("asm(\"...\");")` leaves no stray tokens behind.
