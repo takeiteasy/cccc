@@ -165,8 +165,6 @@ void test_has_attribute_handled_names(void) {
     AssertTrue(__has_attribute(vector_size));
     AssertTrue(__has_attribute(designated_init));
     AssertTrue(__has_attribute(__malloc__));
-    AssertTrue(__has_c_attribute(cccc::operator));
-    AssertTrue(__has_c_attribute(cccc::method));
 }
 
 // The three spellings of a handled name reach the same handler.

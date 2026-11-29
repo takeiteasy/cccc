@@ -104,11 +104,6 @@ void test_more_pack_elements_named_than_arguments(void) {
     int x = @inst(int, long) sum(5);
 }
 
-[[cccc::test(error = "takes positional arguments")]]
-void test_keyed_argument(void) {
-    int x = maxof(1, .b = 2);
-}
-
 [[cccc::test(error = "too few arguments")]]
 void test_too_few_arguments(void) {
     int x = maxof(1);

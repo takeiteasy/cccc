@@ -594,24 +594,6 @@ static void note_member_packs(VirtualMachine *vm, const Template *t) {
         }
 }
 
-// The `sym` of a `[[cccc::operator(sym)]]` on function template `t`, or NULL.
-static const char *operator_sym_of(const Template *t) {
-    for (Token *p = t->start; p->kind != TK_EOF && p != t->name_tok;
-         p        = p->next) {
-        if (p == t->marker)
-            p = t->marker_end;
-        if (p == t->name_tok)
-            break;
-        Token *after;
-        if (equal(p, "operator") && equal(p->next, "(")) {
-            const char *sym = overloadable_operator(p->next->next, &after);
-            if (sym)
-                return sym;
-        }
-    }
-    return NULL;
-}
-
 Token *cc_template_capture(VirtualMachine *vm, Token *tok) {
     Template    scan;
     const char *err     = NULL;
@@ -627,8 +609,6 @@ Token *cc_template_capture(VirtualMachine *vm, Token *tok) {
     t->name     = arena_strndup(vm, t->name_tok->loc, t->name_tok->len);
     t->name_len = t->name_tok->len;
     note_member_packs(vm, t);
-    if (t->kind == TMPL_FUNC && (t->op_sym = operator_sym_of(t)))
-        vm->compiler.saw_operator_templates = true;
     // A file-scope call that ran before the parse registered it already.
     if (t->pattern) {
         Template *primary = cc_find_template(vm, t->name_tok);
@@ -1996,11 +1976,10 @@ typedef struct {
     CleanupChainNode *cur_cleanup_chain;
     int          fn_nesting_depth, unevaluated, dead_code_depth, proto_params;
     CheckedScope checked_scope_attr;
-    bool         in_param_default, in_const_gvar_init, in_bitfield_width,
-        in_type_lookahead, in_generic_assoc;
+    bool              in_const_gvar_init, in_bitfield_width, in_type_lookahead,
+        in_generic_assoc;
     Obj                *initializing_var;
     PendingMemberAttrs *pma, *pma_tail;
-    PendingMethod      *pm, *pm_tail;
     PendingParamAttrs  *ppa;
     Scope              *bindings, *anchor;
     Template           *pattern;
@@ -2027,7 +2006,6 @@ typedef struct {
     X(dead_code_depth, dead_code_depth)                                        \
     X(proto_params, proto_params)                                              \
     X(checked_scope_attr, checked_scope_attr)                                  \
-    X(in_param_default, in_param_default)                                      \
     X(in_const_gvar_init, in_const_gvar_init)                                  \
     X(in_bitfield_width, in_bitfield_width)                                    \
     X(in_type_lookahead, in_type_lookahead)                                    \
@@ -2035,8 +2013,6 @@ typedef struct {
     X(initializing_var, initializing_var)                                      \
     X(pma, pending_member_attrs)                                               \
     X(pma_tail, pending_member_attrs_tail)                                     \
-    X(pm, pending_methods)                                                     \
-    X(pm_tail, pending_methods_tail)                                           \
     X(ppa, pending_param_attrs)                                                \
     X(bindings, tmpl_bindings)                                                 \
     X(anchor, tmpl_anchor)                                                     \
@@ -3512,10 +3488,8 @@ static void in_pattern_scope(VirtualMachine *vm, Template *t,
     vm->error_jmp_buf = saved_jb;
 }
 
-// Creates the placeholder of each type parameter, once, and binds it. With
-// `integers_only`, a constant parameter must be an integer that does not
-// depend on another parameter.
-static void pattern_vars(VirtualMachine *vm, Template *t, bool integers_only) {
+// Creates the placeholder of each type parameter, once, and binds it.
+static void pattern_vars(VirtualMachine *vm, Template *t) {
     if (!t->vars) {
         t->vars = arena_alloc(&vm->compiler.parser_arena,
                               sizeof(Type *) * t->nparams);
@@ -3523,14 +3497,8 @@ static void pattern_vars(VirtualMachine *vm, Template *t, bool integers_only) {
     }
     for (int k = 0; k < t->nparams; k++) {
         TemplateParam *p = &t->params[k];
-        if (p->type_start) {
-            if (integers_only &&
-                (p->dependent || !is_integer(param_type(vm, t, k))))
-                error_tok(vm, p->name,
-                          "an operator template deduces type and integer "
-                          "parameters only");
+        if (p->type_start)
             continue;
-        }
         if (!t->vars[k]) {
             Type *ph                         = struct_type(vm);
             ph->size                         = 1;
@@ -3586,123 +3554,6 @@ static Type *pattern_signature(VirtualMachine *vm, Template *t,
     Type    *ty = declspec(vm, &rest, head.next, NULL);
     DeclName dn;
     return declarator(vm, &rest, rest, ty, &dn);
-}
-
-static void operator_body(VirtualMachine *vm, Template *t) {
-    pattern_vars(vm, t, true);
-    Type *ty = pattern_signature(vm, t, false, NULL, NULL);
-    int   n  = 0;
-    for (Type *prm = ty->kind == TY_FUNC ? ty->params : NULL; prm;
-         prm       = prm->next, n++) {
-        if (n == 2)
-            error_tok(vm, t->name_tok,
-                      "an operator template takes one or two parameters");
-        Type *pointee = prm->kind == TY_PTR ? unqualified(vm, prm->base) : NULL;
-        bool  by_addr =
-            pointee && (pointee->kind == TY_STRUCT || pointee->kind == TY_UNION);
-        t->op_pat[n] = unqualified(vm, by_addr ? prm->base : prm);
-    }
-    if (!n)
-        error_tok(vm, t->name_tok,
-                  "an operator template takes one or two parameters");
-    t->op_n = n;
-
-    bool used[TMPL_MAX_ARGS] = {};
-    for (int i = 0; i < (strcmp(t->op_sym, "[]") ? n : 1); i++)
-        pattern_mark_vars(t, t->op_pat[i], used, true);
-    for (int k = 0; k < t->nparams; k++)
-        if (!used[k] && !t->params[k].def)
-            error_tok(vm, t->params[k].name,
-                      "operator template parameter '%.*s' is not deduced by "
-                      "its operands",
-                      (int)t->params[k].name->len, t->params[k].name->loc);
-    t->op_ready = true;
-}
-
-// Parses the operand types of operator template `t` as patterns, once: each
-// type parameter stands for a placeholder, and `@inst(T) Vec2` for an instance
-// pattern, as in a partial specialization.
-static void operator_prepare(VirtualMachine *vm, Template *t) {
-    if (t->op_ready)
-        return;
-    if (tmpl_has_pack(t))
-        error_tok(vm, t->name_tok,
-                  "an operator template cannot have a parameter pack");
-    if (t->nparams > TMPL_MAX_ARGS)
-        error_tok(vm, t->name_tok,
-                  "an operator template takes at most %d parameters",
-                  TMPL_MAX_ARGS);
-    in_pattern_scope(vm, t, operator_body);
-}
-
-typedef struct {
-    VirtualMachine *vm;
-    const char     *sym;
-    Type           *lhs, *rhs;
-    bool            unary;
-    Token          *tok;
-    Template       *found[2];
-    Deduced         deduced; // of found[0]
-    int             nfound;
-} OperatorQuery;
-
-static void operator_candidate(void *val, void *ctx) {
-    OperatorQuery *q = ctx;
-    Template      *t = val;
-    if (t->kind != TMPL_FUNC || !t->op_sym || strcmp(t->op_sym, q->sym))
-        return;
-    operator_prepare(q->vm, t);
-    if (t->op_n != (q->unary ? 1 : 2))
-        return;
-    Deduced d = {};
-    Matcher m = {q->vm, t, NULL, &d, q->tok};
-    if (!match_type(&m, t->op_pat[0], q->lhs))
-        return;
-    if (!q->unary && strcmp(q->sym, "[]") &&
-        !match_type(&m, t->op_pat[1], q->rhs))
-        return;
-    if (q->nfound < 2)
-        q->found[q->nfound] = t;
-    if (!q->nfound)
-        q->deduced = d;
-    q->nfound++;
-}
-
-// Instantiates the operator template for `sym` whose operand patterns match
-// these operand types, so the operator lookup finds the instance; false when no
-// template matches. `rhs` is unused for a unary operator and for `[]`.
-bool cc_instantiate_operator_template(VirtualMachine *vm, const char *sym,
-                                      Type *lhs, Type *rhs, bool unary,
-                                      Token *tok) {
-    if (!vm->compiler.saw_operator_templates)
-        return false;
-    OperatorQuery q = {.vm = vm, .sym = sym, .lhs = lhs, .rhs = rhs,
-                       .unary = unary, .tok = tok};
-    hashmap_each(tmpl_templates(vm), operator_candidate, &q);
-    if (!q.nfound)
-        return false;
-    if (q.nfound > 1)
-        error_tok(vm, tok, "ambiguous operator templates for '%s' ('%s', '%s')",
-                  sym, q.found[0]->name, q.found[1]->name);
-
-    Template   *t = q.found[0];
-    TemplateArg args[TMPL_MAX_ARGS];
-    memset(args, 0, sizeof(args));
-    int given = 0;
-    for (; given < t->nparams; given++) {
-        TemplateArg *a = &args[given];
-        if (t->params[given].type_start) {
-            if (!q.deduced.set[given])
-                break;
-            a->expr = new_long(vm, q.deduced.cv[given].val, tok);
-        } else {
-            if (!q.deduced.ty[given])
-                break;
-            a->ty = q.deduced.ty[given];
-        }
-    }
-    instantiate_template(vm, t, args, given, tok);
-    return true;
 }
 
 // Parses argument `n` of `t` at `tok`: a type, or a constant expression where
@@ -3936,7 +3787,7 @@ static Type *call_return_pattern(VirtualMachine *vm, Template *t) {
 }
 
 static void call_body(VirtualMachine *vm, Template *t) {
-    pattern_vars(vm, t, false);
+    pattern_vars(vm, t);
     Token *from = NULL, *to = NULL, *dots = NULL, *first = NULL;
     int pack_at = tmpl_has_pack(t)
                       ? call_pack_item(vm, t, true, &from, &to, &dots, &first)

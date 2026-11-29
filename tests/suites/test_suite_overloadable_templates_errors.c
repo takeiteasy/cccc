@@ -48,11 +48,6 @@ static int OVL k(int a) {
     return 10;
 }
 
-[[cccc::test(error = "no matching function for call to 'k'")]]
-void test_keyed_argument_skips_template(void) {
-    k(.b = 2.0);
-}
-
 [[cccc::test(error = "no overloaded function 'f' matches the target type")]]
 void test_bare_name_is_not_a_template_instance(void) {
     void *p = f;

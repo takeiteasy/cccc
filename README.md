@@ -59,9 +59,9 @@ int main(void) {
 
 `cccc comptime.c` runs `main()` on the VM, `cccc -c=native -o demo comptime.c` builds a native binary, `cccc --testing comptime.c` runs the `@test`, and `cccc --build comptime.c` runs the `@build_target`. See [docs/macros.md](docs/macros.md), [docs/testing.md](docs/testing.md) and [docs/build.md](docs/build.md).
 
-### Templates and operators
+### Templates
 
-A `@template` is written once and instantiated per type (`Vec2<int>`), and `[[cccc::operator]]` and `[[cccc::method]]` bind operators and `s.f(x)` calls to functions. See [docs/templates.md](docs/templates.md), [docs/operators.md](docs/operators.md) and [docs/methods.md](docs/methods.md).
+A `@template` is written once and instantiated per type (`Vec2<int>`). See [docs/templates.md](docs/templates.md).
 
 ## Features
 
@@ -73,9 +73,6 @@ A `@template` is written once and instantiated per type (`Vec2<int>`), and `[[cc
 | **Templates** | `@template(T, int N = 8)` structs, unions, enums, typedefs and functions, instantiated as `Name<Type, 16>` and specialised per argument list with `@specialize`, with parameter packs (`@template(Ts...)`) ([templates.md](docs/templates.md)) |
 | **Attributes** | GNU `__attribute__`, C23 `[[...]]` and the `@name` shorthand ([attributes.md](docs/attributes.md)) |
 | **Function overloading** | Clang's `__attribute__((overloadable))` shares one name among functions that differ by parameter types, with Clang's ranking and Itanium names, plus `enable_if`, `diagnose_if` and `pass_object_size` ([attributes-overloadable.md](docs/attributes-overloadable.md)) |
-| **Operators and methods** | `[[cccc::operator(+)]]` and `[[cccc::method(T)]]` bind operators and `s.f(x)` calls to functions on structs, written free or in the struct body ([operators.md](docs/operators.md), [methods.md](docs/methods.md)) |
-| **Syntax extensions** | `@name` attributes, struct-body methods and operators, `Name<T>` instances, `T.f()` static methods, `T(args)` constructor calls, `<=>`, `^^name` reflection, quasi-quotes ([syntax.md](docs/syntax.md)) |
-| **C++ comparison** | How templates, operators, methods and comptime relate to their C++ counterparts ([cpp.md](docs/cpp.md)) |
 | **C23 and extensions** | C89 through C23, GNU and MS extensions ([coverage.md](docs/coverage.md)) |
 | **Decimal floating point** | `_Decimal32/64/128` via the Intel BID library, opt-in ([install.md](docs/install.md)) |
 
@@ -196,7 +193,6 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [templates.md](docs/templates.md) | `@template`, `@inst` and `@specialize`: generic structs, unions and functions |
 | [templates-deduction.md](docs/templates-deduction.md) | Calling a function template without `@inst`: argument types give the template arguments |
 | [templates-variadic.md](docs/templates-variadic.md) | Template parameter packs: `Ts...`, `sizeof...`, pattern expansion and folds |
-| [cpp.md](docs/cpp.md) | CCCC and C++: how templates, operators, methods and compile-time code are alike and differ |
 | [comptime-policy.md](docs/comptime-policy.md) | What comptime code may call, and `--comptime-allow` |
 | [comptime-limits.md](docs/comptime-limits.md) | Memory confinement and node-list checks for comptime code |
 | [security.md](docs/security.md) | What runs or downloads while compiling, `--sandbox`, untrusted code |
@@ -238,9 +234,6 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 |---|---|
 | [attributes.md](docs/attributes.md) | *hub* — `__attribute__`, `[[...]]` and `@name` support |
 | [output-compiler.md](docs/output-compiler.md) | `-E --output-compiler`: attributes, builtins, nested functions and blocks a gcc or clang dump lacks |
-| [syntax.md](docs/syntax.md) | CCCC-only syntax at a glance: `@name`, struct-body methods and operators, `<=>`, `^^`, quasi-quotes |
-| [methods.md](docs/methods.md) | `[[cccc::method(T)]]` struct methods: `s.f(x)` call-site lowering |
-| [operators.md](docs/operators.md) | `[[cccc::operator(...)]]` operator overloading for structs |
 | [types.md](docs/types.md) | Type compatibility, `_Generic`, `--compiler-family` |
 | [coverage.md](docs/coverage.md) | C89–C23 and extension support table |
 | [stdlib.md](docs/stdlib.md) | Standard-library and POSIX header support table |
@@ -284,11 +277,6 @@ Options:
 	-L/--library-path <path> Add <path> to dynamic library search paths
 	-l/--library <name>      Link dynamic library by name or path
 	   --link-arg <arg>      With -c=native: pass <arg> verbatim to the host cc link line (repeatable; e.g. -framework X, a .o)
-	   --url-cache-dir <path> Directory for caching #include/#embed <https://...> fetches
-	   --url-cache-clear     Clear the URL fetch cache and exit
-	   --allow-url           Let #include/#embed <https://...> download files that are not already cached
-	   --url-timeout=SECONDS Set URL fetch timeout in seconds (default: 30)
-	   --url-max-size=SIZE   Cap fetched URL payload size (e.g., 50MB, default: 10MB)
 	-D/--define <name>[(params)][=def] Define a macro
 	-U/--undef <macro>       Undefine a macro
 	-a/--ast                 Dump AST

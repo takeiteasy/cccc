@@ -18,9 +18,6 @@ Status: **yes** has full semantics, **~** is parsed and mostly informational.
 | `noreturn` | C23, GNU | yes | `BTRAP` after calls; warns on returns |
 | `error("msg")`, `warning("msg")` | GNU | yes | Compile-time error or warning when called, suppressed in statically dead code (dead `if`/`else` branches, `while(0)` bodies, short-circuit operands, ternary and elvis branches), which enables the `_FORTIFY_SOURCE` `__chk_fail` idiom |
 | `nonnull`, `returns_nonnull` | GNU, C23 | yes | [attributes-nonnull.md](attributes-nonnull.md) |
-| `method(T[, name])` | CCCC | yes | Struct methods called as `s.f(x)` ([methods.md](methods.md)) |
-| `static_method(T[, name])` | CCCC | yes | Static methods called as `T.f(x)` ([methods.md](methods.md#static-methods)) |
-| `operator(sym)` | CCCC | yes | Operator overloading for structs ([operators.md](operators.md)) |
 | `overloadable`, `unavailable` | GNU, `clang::` | yes | Functions overloaded by parameter types ([attributes-overloadable.md](attributes-overloadable.md)) |
 | `enable_if`, `diagnose_if` | GNU | yes | Conditions on a call's arguments ([attributes-overloadable-call-site.md](attributes-overloadable-call-site.md)) |
 | `pass_object_size`, `pass_dynamic_object_size` | GNU, `clang::` | yes | The caller passes each pointer argument's object size ([attributes-overloadable-call-site.md](attributes-overloadable-call-site.md#pass_object_size)) |

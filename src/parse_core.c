@@ -493,11 +493,6 @@ Token *parse_custom_attr_args(VirtualMachine *vm, Token *name_tok, Token *tok,
         return skip_paren_group(vm, tok);
 
     tok = tok->next;
-    // A parameter's default is re-parsed at each call, where the earlier
-    // parameters do not exist.
-    bool saved_in_default = vm->compiler.in_param_default;
-    vm->compiler.in_param_default =
-        vm->compiler.proto_params > 0 && equal(name_tok, "default");
     Node  head = {};
     Node *cur  = &head;
     while (!equal(tok, ")")) {
@@ -507,7 +502,6 @@ Token *parse_custom_attr_args(VirtualMachine *vm, Token *name_tok, Token *tok,
         cur = cur->next = arg;
         (*arg_count)++;
     }
-    vm->compiler.in_param_default = saved_in_default;
     *args = head.next;
     return tok->next;
 }
@@ -529,8 +523,6 @@ static void run_custom_attrs(VirtualMachine *vm, CustomAttrUse *attrs,
                 break;
             }
         }
-        if (!pm && !strcmp(use->name, "default"))
-            continue;
         if (!pm)
             error_tok(vm, use->tok, "undefined custom attribute '%s'",
                       use->name);
@@ -558,8 +550,6 @@ bool has_custom_attrs(Type *ty, VarAttr *attr) {
 void run_decl_custom_attrs(VirtualMachine *vm, Type *ty, VarAttr *attr,
                            AttrTargetKind kind, char *name, Type *target_ty,
                            Obj *obj, Token *tok) {
-    reject_member_initializers(vm, ty ? ty : target_ty,
-                               attr ? attr->custom_attrs : NULL);
     run_pending_member_attrs(vm);
     if (attr && attr->custom_attrs)
         run_custom_attrs(vm, attr->custom_attrs, kind, name, target_ty, obj,
@@ -623,7 +613,12 @@ void run_pending_member_attrs(VirtualMachine *vm) {
     vm->compiler.draining_member_attrs = false;
 }
 
-static bool attrs_have(CustomAttrUse *list, const char *name);
+static bool attrs_have(CustomAttrUse *list, const char *name) {
+    for (; list; list = list->next)
+        if (!strcmp(list->name, name))
+            return true;
+    return false;
+}
 
 void queue_param_attrs(VirtualMachine *vm, Type *params, Token *tok) {
     PendingParamAttrs *p =
@@ -723,72 +718,6 @@ bool attribute_handler_exists(VirtualMachine *vm, const char *name) {
     return false;
 }
 
-void append_member_init_attr(VirtualMachine *vm, CustomAttrUse **list,
-                             Token *eq_tok, Node *value) {
-    CustomAttrUse *use =
-        arena_alloc(&vm->compiler.parser_arena, sizeof(CustomAttrUse));
-    memset(use, 0, sizeof(CustomAttrUse));
-    use->name      = "default";
-    use->tok       = eq_tok;
-    use->args      = value;
-    use->arg_count = 1;
-    append_custom_attr_list(list, use);
-}
-
-void error_member_init_needs_ctor(VirtualMachine *vm, Token *eq_tok,
-                                  Type *owner) {
-    const char *kind = owner->kind == TY_UNION ? "union" : "struct";
-    Token      *tag  = type_agg(owner)->struct_tag;
-    if (tag)
-        error_tok(vm, eq_tok,
-                  "member initializer needs @ctor on %s '%.*s' (add @ctor, or "
-                  "use @default only with @ctor)",
-                  kind, tag->len, tag->loc);
-    error_tok(vm, eq_tok,
-              "member initializer needs @ctor on an anonymous %s (add @ctor, "
-              "or use @default only with @ctor)",
-              kind);
-}
-
-static bool attrs_have(CustomAttrUse *list, const char *name) {
-    for (; list; list = list->next)
-        if (!strcmp(list->name, name))
-            return true;
-    return false;
-}
-
-// Whether `owner` is `target` or an anonymous struct/union flattened into it.
-static bool owner_reaches(Type *target, Type *owner) {
-    if (target == owner ||
-        (type_agg(target)->members &&
-         type_agg(target)->members == type_agg(owner)->members))
-        return true;
-    if (target->kind != TY_STRUCT && target->kind != TY_UNION)
-        return false;
-    for (Member *m = type_agg(target)->members; m; m = m->next)
-        if (!m->name && (m->ty->kind == TY_STRUCT || m->ty->kind == TY_UNION) &&
-            owner_reaches(m->ty, owner))
-            return true;
-    return false;
-}
-
-// A member initializer stands for @default, which only `@ctor` on the owning
-// struct gives a meaning to. `target` is the declaration being finished
-// (NULL when it carries no attributes), `decl_attrs` the attributes written
-// on it.
-void reject_member_initializers(VirtualMachine *vm, Type *target,
-                                CustomAttrUse *decl_attrs) {
-    if (vm->compiler.in_macro_mode || vm->compiler.draining_member_attrs)
-        return;
-    bool has_ctor =
-        target && (attrs_have(decl_attrs, "ctor") ||
-                   attrs_have(type_attrs(target)->custom_attrs, "ctor"));
-    for (PendingMemberAttrs *p = vm->compiler.pending_member_attrs; p;
-         p                     = p->next)
-        if (p->mem->init_tok && !(has_ctor && owner_reaches(target, p->owner)))
-            error_member_init_needs_ctor(vm, p->mem->init_tok, p->owner);
-}
-
 // Ticket #619: generic programmatic attribute application for AST-generated
 // Objs. Parses attr_text as though it appeared in [[attr_text]] in source and
 // applies it to fn. Handles mode attrs (test/build/build_target/…), standard
@@ -842,7 +771,7 @@ void cc_apply_attr_to_fn(VirtualMachine *vm, Obj *fn, const char *attr_text,
     bool has_std = attr.is_maybe_unused || attr.is_deprecated ||
                    attr.is_noreturn || attr.is_nodiscard || attr.is_pure ||
                    attr.is_func_const || attr.format_style || attr.cleanup_fn ||
-                   attr.align > 0 || attr.operator_sym || attr.method_of;
+                   attr.align > 0;
     bool has_custom = attr.custom_attrs != NULL;
 
     if (!has_std && !has_custom)
@@ -853,10 +782,6 @@ void cc_apply_attr_to_fn(VirtualMachine *vm, Obj *fn, const char *attr_text,
         fn->ty = apply_var_attrs_to_type(vm, fn->ty, &attr);
         if (attr.align > 0)
             fn->align = attr.align;
-        if (type_attrs(fn->ty)->operator_sym)
-            register_operator(vm, fn, fn->ty, site_tok);
-        if (type_attrs(fn->ty)->method_of)
-            register_method(vm, fn, fn->ty, site_tok);
     }
     if (has_custom)
         run_decl_custom_attrs(vm, NULL, &attr, ATTR_TARGET_FUNCTION, fn->name,

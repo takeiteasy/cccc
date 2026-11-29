@@ -898,24 +898,6 @@ static Type *func_params(VirtualMachine *vm, Token **rest, Token *tok,
             type_attrs_mut(vm, cur)->custom_attrs = param_uses;
     }
 
-    int pos = 1;
-    for (Type *p = head.next; p; p = p->next, pos++)
-        for (CustomAttrUse *use = type_attrs(p)->custom_attrs; use;
-             use                = use->next) {
-            if (strcmp(use->name, "default"))
-                continue;
-            use->params = head.next;
-            Token *bad;
-            int    bad_index;
-            param_default_scan(use, head.next, pos, &bad, &bad_index, NULL);
-            if (bad)
-                error_tok(vm, bad,
-                          bad_index == pos
-                              ? "a @default cannot name its own parameter"
-                              : "a @default can only name an earlier "
-                                "parameter");
-        }
-
     vm->compiler.proto_params--;
     leave_scope(vm);
 
@@ -1578,30 +1560,8 @@ Type *abstract_declarator(VirtualMachine *vm, Token **rest, Token *tok,
 }
 
 // type-name = declspec abstract-declarator
-// `T(args)` where a type name is expected reads as the function type `T(...)`;
-// when T has a `new` method and the argument cannot start a parameter, the
-// call was meant.
-static void hint_constructor_call(VirtualMachine *vm, Token *tname, Type *ty,
-                                  Token *tok) {
-    if (vm->compiler.in_type_lookahead || !equal(tok, "(") ||
-        (ty->kind != TY_STRUCT && ty->kind != TY_UNION))
-        return;
-    Token *arg = tok->next;
-    bool   expr_arg =
-        arg->kind == TK_NUM || arg->kind == TK_PP_NUM || arg->kind == TK_STR ||
-        (arg->kind == TK_IDENT && !find_typedef(vm, arg) &&
-         !equal(arg, "__attribute__") && !equal(arg, "__extension__"));
-    if (expr_arg && find_constructor(vm, ty, tname, tok, NULL))
-        error_tok(vm, tname,
-                  "'%.*s(...)' is read as a type here; write %.*s.new(...) to "
-                  "construct",
-                  tname->len, tname->loc, tname->len, tname->loc);
-}
-
 Type *typename(VirtualMachine *vm, Token **rest, Token *tok) {
-    Token *tname = tok;
-    Type  *ty    = declspec(vm, &tok, tok, NULL);
-    hint_constructor_call(vm, tname, ty, tok);
+    Type *ty = declspec(vm, &tok, tok, NULL);
     return abstract_declarator(vm, rest, tok, ty);
 }
 
@@ -1847,12 +1807,6 @@ static Type *install_body_tag(VirtualMachine *vm, Token *body, Token *tag,
     if (body && body->origin && vm->compiler.in_index_splice)
         hashmap_put_int(&vm->compiler.spliced_aggs, (long long)body->origin,
                         result);
-    // Completing a forward declaration copies `ty` into it; methods queued
-    // while the body was parsed belong to the completed type.
-    if (result != ty)
-        for (PendingMethod *m = vm->compiler.pending_methods; m; m = m->next)
-            if (m->owner == ty)
-                m->owner = result;
     return result;
 }
 
@@ -2389,135 +2343,6 @@ static void collect_member_attrs(VirtualMachine *vm, Member *mem, VarAttr *attr,
 }
 
 // struct-members = (declspec declarator (","  declarator)* ";")*
-static Token *skip_balanced(Token *tok, const char *open, const char *close) {
-    int depth = 0;
-    for (; tok->kind != TK_EOF; tok = tok->next) {
-        if (equal(tok, open))
-            depth++;
-        else if (equal(tok, close) && --depth == 0)
-            return tok->next;
-    }
-    return tok;
-}
-
-static bool is_attribute_start(Token *tok) {
-    return equal(tok, "__attribute__") || equal(tok, "__attribute") ||
-           (equal(tok, "[") && equal(tok->next, "["));
-}
-
-static Token *skip_attribute(Token *tok) {
-    if (equal(tok, "["))
-        return skip_balanced(tok, "[", "]");
-    return skip_balanced(tok->next, "(", ")");
-}
-
-// Operator spellings `operator` cannot name, so `operator&&(` is diagnosed
-// rather than parsed as a member.
-// Whether the declaration specifiers from `start` up to the name carry
-// `overloadable`.
-static bool declared_overloadable(Token *start, Token *name) {
-    for (Token *t = start; t != name; t = t->next)
-        if (equal(t, "overloadable") || equal(t, "__overloadable__"))
-            return true;
-    return false;
-}
-
-static bool is_unoverloadable_operator(Token *tok) {
-    static const char *const ops[] = {"&&", "||", "=",  "++", "--", "->",
-                                      "+=", "-=", "*=", "/=", "%=", "&=",
-                                      "|=", "^=", "<<=", ">>="};
-    for (size_t i = 0; i < sizeof(ops) / sizeof(*ops); i++)
-        if (equal(tok, ops[i]))
-            return true;
-    return false;
-}
-
-// Whether the `operator` token at name is followed by exactly one parameter.
-static bool operator_has_one_param(Token *name) {
-    Token *params;
-    overloadable_operator(name->next, &params);
-    Token *close = skip_balanced(params, "(", ")");
-    if (equal(params->next, ")") ||
-        (equal(params->next, "void") && equal(params->next->next, ")")))
-        return false;
-    int depth = 0;
-    for (Token *t = params; t != close; t = t->next) {
-        if (equal(t, "(") || equal(t, "[") || equal(t, "{"))
-            depth++;
-        else if (equal(t, ")") || equal(t, "]") || equal(t, "}"))
-            depth--;
-        else if (depth == 1 && equal(t, ","))
-            return false;
-    }
-    return true;
-}
-
-// A function declaration or definition in a struct body: `... name(...) ;` or
-// `... name(...) { ... }`. A member never has that shape. On a match, *name is
-// the function's name, *end the token after the declaration. An operator
-// `... operator+(...)` has *name at `operator` and *op set to the symbol.
-static bool member_is_method(VirtualMachine *vm, Token *tok, Token **name,
-                             Token **end, bool *has_body, const char **op) {
-    Token *prev = NULL;
-    *op         = NULL;
-    for (Token *t = tok; t->kind != TK_EOF;) {
-        if (equal(t, ";") || equal(t, "{") || equal(t, "}"))
-            return false;
-        if (equal(t, "operator") && t->next->kind == TK_PUNCT) {
-            Token      *after = NULL;
-            const char *sym   = overloadable_operator(t->next, &after);
-            if (!sym && equal(t->next->next, "(") &&
-                is_unoverloadable_operator(t->next))
-                error_tok(vm, t->next, "cannot overload '%.*s'", t->next->len,
-                          t->next->loc);
-            if (sym && equal(after, "(")) {
-                *op  = sym;
-                prev = t;
-                t    = after;
-                continue;
-            }
-        }
-        if (equal(t, "="))
-            return false;
-        if (cc_checked_bounds_start(t)) {
-            t    = skip_balanced(t->next->next, "(", ")");
-            prev = NULL;
-            continue;
-        }
-        if (is_attribute_start(t)) {
-            t    = skip_attribute(t);
-            prev = NULL;
-            continue;
-        }
-        if (!equal(t, "(")) {
-            prev = t;
-            t    = t->next;
-            continue;
-        }
-        if (!prev || prev->kind != TK_IDENT || (!*op && equal(t->next, "*")) ||
-            equal(t->next, "^") || equal(prev, "static_assert") ||
-            equal(prev, "_Static_assert") || equal(prev, "alignas") ||
-            equal(prev, "_Alignas"))
-            return false;
-        Token *after = skip_balanced(t, "(", ")");
-        while (is_attribute_start(after))
-            after = skip_attribute(after);
-        if (equal(after, ";")) {
-            *name     = prev;
-            *end      = after->next;
-            *has_body = false;
-            return true;
-        }
-        if (!equal(after, "{"))
-            return false;
-        *name     = prev;
-        *end      = skip_balanced(after, "{", "}");
-        *has_body = true;
-        return true;
-    }
-    return false;
-}
-
 static void struct_members(VirtualMachine *vm, Token **rest, Token *tok,
                            Type *ty) {
     Member  head = {};
@@ -2546,49 +2371,6 @@ static void struct_members(VirtualMachine *vm, Token **rest, Token *tok,
                                           &rec->msg_len);
             *asserts = rec;
             asserts  = &rec->next;
-            continue;
-        }
-
-        Token *method_name, *method_end;
-        bool   method_body;
-        const char *method_op;
-        if (member_is_method(vm, tok, &method_name, &method_end, &method_body,
-                             &method_op)) {
-            if (vm->compiler.current_fn)
-                error_tok(vm, method_name,
-                          "%s are only allowed in file-scope structs and "
-                          "unions",
-                          method_op ? "operators" : "methods");
-            bool method_unary = method_op && operator_has_one_param(method_name);
-            bool method_static = false;
-            for (Token *t = tok; !method_op && t != method_name; t = t->next)
-                method_static |= equal(t, "static");
-            bool method_overloadable = declared_overloadable(tok, method_name);
-            if (method_op)
-                for (PendingMethod *q = vm->compiler.pending_methods; q;
-                     q                = q->next)
-                    if (q->owner == ty && q->operator_sym == method_op &&
-                        q->operator_unary == method_unary &&
-                        !(method_overloadable &&
-                          declared_overloadable(q->start, q->name)))
-                        error_tok(vm, method_name,
-                                  "operator '%s' is already defined in this "
-                                  "struct; use [[cccc::operator]] on a free "
-                                  "function for more operand types",
-                                  method_op);
-            PendingMethod *m =
-                arena_alloc(&vm->compiler.parser_arena, sizeof(PendingMethod));
-            *m = (PendingMethod){.owner          = ty,
-                                 .tag            = type_agg(ty)->struct_tag,
-                                 .start          = tok,
-                                 .name           = method_name,
-                                 .end            = method_end,
-                                 .has_body       = method_body,
-                                 .is_static      = method_static,
-                                 .operator_sym   = method_op,
-                                 .operator_unary = method_unary};
-            queue_method(vm, m);
-            tok = method_end;
             continue;
         }
 
@@ -2701,50 +2483,7 @@ static void struct_members(VirtualMachine *vm, Token **rest, Token *tok,
 
                 mem->ty = apply_var_attrs_to_type(vm, mem->ty, &bf_attr);
             }
-            if (equal(tok, "=")) {
-                Token *eq = tok;
-                if (mem->ty->kind == TY_ARRAY)
-                    error_tok(vm, eq,
-                              "@default does not apply to an array member");
-                if (equal(eq->next, "{"))
-                    error_tok(vm, eq,
-                              "a member initializer is an expression, not a "
-                              "brace list");
-                tok = eq->next;
-                if (vm->compiler.in_type_lookahead) {
-                    for (int depth = 0; tok->kind != TK_EOF; tok = tok->next) {
-                        if (equal(tok, "(") || equal(tok, "[") ||
-                            equal(tok, "{"))
-                            depth++;
-                        else if (equal(tok, ")") || equal(tok, "]") ||
-                                 equal(tok, "}"))
-                            depth--;
-                        else if (depth == 0 &&
-                                 (equal(tok, ",") || equal(tok, ";")))
-                            break;
-                    }
-                } else {
-                    if (!vm->compiler.in_macro_mode &&
-                        !attribute_handler_exists(vm, "default"))
-                        error_member_init_needs_ctor(vm, eq, ty);
-                    Node *value = assign(vm, &tok, tok);
-                    if (!vm->compiler.in_macro_mode) {
-                        mem->init_tok = eq;
-                        append_member_init_attr(vm, &mem_extra_attrs, eq,
-                                                value);
-                    }
-                }
-            }
             collect_member_attrs(vm, mem, &attr, mem_extra_attrs, ty, false);
-            if (mem->init_tok) {
-                int defaults = 0;
-                for (CustomAttrUse *u = mem->custom_attrs; u; u = u->next)
-                    defaults += !strcmp(u->name, "default");
-                if (defaults > 1)
-                    error_tok(vm, mem->init_tok,
-                              "a member initializer and @default cannot "
-                              "share a member");
-            }
             drop_cleanup_attr(vm, mem->ty, &attr, mem->name);
 
             cur = cur->next = mem;
@@ -2924,8 +2663,7 @@ Type *apply_var_attrs_to_type(VirtualMachine *vm, Type *ty, VarAttr *attr) {
         (!attr->is_maybe_unused && !attr->is_deprecated && !attr->is_noreturn &&
          !attr->is_nodiscard && !attr->is_pure && !attr->is_func_const &&
          !attr->is_gnu_inline && !attr->is_overloadable && !attr->is_trusted &&
-         !attr->operator_sym && !attr->method_of && !attr->format_style &&
-         !attr->cleanup_fn && !attr->attr_error_msg &&
+         !attr->format_style && !attr->cleanup_fn && !attr->attr_error_msg &&
          !attr->attr_warning_msg && !attr->nonnull_all && !attr->nonnull_mask &&
          !attr->returns_nonnull && !attr->is_constructor &&
          !attr->is_destructor && !attr->is_sentinel && !attr->alloc_size_idx &&
@@ -2953,13 +2691,6 @@ Type *apply_var_attrs_to_type(VirtualMachine *vm, Type *ty, VarAttr *attr) {
         ty->is_overloadable = true;
     if (attr->is_trusted && ty->kind == TY_FUNC)
         ty->is_trusted = true;
-    if (attr->operator_sym && ty->kind == TY_FUNC)
-        type_attrs_mut(vm, ty)->operator_sym = attr->operator_sym;
-    if (attr->method_of && ty->kind == TY_FUNC) {
-        type_attrs_mut(vm, ty)->method_of     = attr->method_of;
-        type_attrs_mut(vm, ty)->method_name   = attr->method_name;
-        type_attrs_mut(vm, ty)->method_static = attr->method_static;
-    }
     if (attr->format_style && ty->kind == TY_FUNC) {
         type_attrs_mut(vm, ty)->format_style        = attr->format_style;
         type_attrs_mut(vm, ty)->format_string_index = attr->format_string_index;
@@ -3028,13 +2759,6 @@ static void inherit_semantic_attrs(VirtualMachine *vm, Type *dst, Type *src) {
     // Writes allocate dst's attrs group, so only write what src actually sets:
     // dst may be a shared singleton such as ty_int.
     const TypeAttrs *sa = type_attrs(src);
-    if (sa->operator_sym)
-        type_attrs_mut(vm, dst)->operator_sym = sa->operator_sym;
-    if (sa->method_of) {
-        type_attrs_mut(vm, dst)->method_of     = sa->method_of;
-        type_attrs_mut(vm, dst)->method_name   = sa->method_name;
-        type_attrs_mut(vm, dst)->method_static = sa->method_static;
-    }
     if (sa->deprecated_msg && !type_attrs(dst)->deprecated_msg)
         type_attrs_mut(vm, dst)->deprecated_msg = sa->deprecated_msg;
     if (sa->nodiscard_msg && !type_attrs(dst)->nodiscard_msg)
@@ -3542,62 +3266,6 @@ Token *attr_destructor(VirtualMachine *vm, Token *tok, const AttrSite *site,
     return ctor_dtor(vm, tok, ty, attr, false);
 }
 
-// operator(+)
-Token *attr_operator(VirtualMachine *vm, Token *tok, const AttrSite *site,
-                     Type *ty, VarAttr *attr) {
-    (void)site;
-    tok               = skip(vm, tok, "(");
-    Token      *after = NULL;
-    const char *sym   = overloadable_operator(tok, &after);
-    if (!sym)
-        error_tok(vm, tok, "cannot overload '%.*s'", tok->len, tok->loc);
-    tok = skip(vm, after, ")");
-    if (is_func_type(ty))
-        type_attrs_mut(vm, ty)->operator_sym = sym;
-    if (attr)
-        attr->operator_sym = sym;
-    return tok;
-}
-
-// method(T) or method(T, name); static_method takes the same arguments.
-static Token *method_attr(VirtualMachine *vm, Token *tok, Type *ty,
-                          VarAttr *attr, bool is_static) {
-    tok              = skip(vm, tok, "(");
-    Type       *recv = typename(vm, &tok, tok);
-    const char *name = NULL;
-    if (equal(tok, ",")) {
-        tok = tok->next;
-        if (tok->kind != TK_IDENT)
-            error_tok(vm, tok, "expected a method name");
-        name = get_ident(vm, tok);
-        tok  = tok->next;
-    }
-    tok = skip(vm, tok, ")");
-    if (is_func_type(ty)) {
-        type_attrs_mut(vm, ty)->method_of     = recv;
-        type_attrs_mut(vm, ty)->method_name   = name;
-        type_attrs_mut(vm, ty)->method_static = is_static;
-    }
-    if (attr) {
-        attr->method_of     = recv;
-        attr->method_name   = name;
-        attr->method_static = is_static;
-    }
-    return tok;
-}
-
-Token *attr_method(VirtualMachine *vm, Token *tok, const AttrSite *site,
-                   Type *ty, VarAttr *attr) {
-    (void)site;
-    return method_attr(vm, tok, ty, attr, false);
-}
-
-Token *attr_static_method(VirtualMachine *vm, Token *tok, const AttrSite *site,
-                          Type *ty, VarAttr *attr) {
-    (void)site;
-    return method_attr(vm, tok, ty, attr, true);
-}
-
 // format(archetype, string-index, first-to-check)
 Token *attr_format(VirtualMachine *vm, Token *tok, const AttrSite *site,
                    Type *ty, VarAttr *attr) {
@@ -3970,9 +3638,7 @@ static Token *apply_attr(VirtualMachine *vm, Token *tok, const AttrSite *site,
         site->ns)
         return skip_optional_args(tok);
 
-    // A parameter's `default` is read by the call checker and needs no handler.
-    if (find_attribute_macro(vm, name_tok) ||
-        (vm->compiler.proto_params > 0 && equal(name_tok, "default"))) {
+    if (find_attribute_macro(vm, name_tok)) {
         Node *args      = NULL;
         int   arg_count = 0;
         if (equal(tok, "("))

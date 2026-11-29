@@ -114,10 +114,6 @@ typedef struct VarAttr {
     bool           is_gnu_inline;
     bool           is_overloadable;
     bool           is_trusted;
-    const char    *operator_sym;
-    Type          *method_of;
-    const char    *method_name;
-    bool           method_static;
     char          *deprecated_msg;
     char          *nodiscard_msg;
     char          *attr_error_msg;   // __attribute__((error("msg")))
@@ -339,15 +335,6 @@ void claim_param_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty);
 void run_param_custom_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty);
 void reject_stray_param_attrs(VirtualMachine *vm);
 bool attribute_handler_exists(VirtualMachine *vm, const char *name);
-void append_member_init_attr(VirtualMachine *vm, CustomAttrUse **list,
-                             Token *eq_tok, Node *value);
-void error_member_init_needs_ctor(VirtualMachine *vm, Token *eq_tok,
-                                  Type *owner);
-void reject_member_initializers(VirtualMachine *vm, Type *target,
-                                CustomAttrUse *decl_attrs);
-void queue_method(VirtualMachine *vm, PendingMethod *m);
-void name_pending_methods(VirtualMachine *vm, Type *basety, Token *declarator);
-void run_pending_methods(VirtualMachine *vm);
 Token *apply_checked_ptr_attr(VirtualMachine *vm, Token *name_tok, Token *tok,
                               Type *ty, const char *name);
 // #485: effective checked-region state at `tok` -- see cc_checked_scope_at()'s
@@ -571,7 +558,6 @@ bool is_function(VirtualMachine *vm, Token *tok, Type *basety);
 bool is_function_decl_list(VirtualMachine *vm, Token *tok, Type *basety);
 bool is_typename(VirtualMachine *vm, Token *tok);
 bool is_typename_ex(VirtualMachine *vm, Token *tok, bool allow_splice);
-bool static_call_ahead(VirtualMachine *vm, Token *tok);
 void leave_scope(VirtualMachine *vm);
 void free_scope_maps(Scope *sc); // buckets only; the Scope is arena-owned
 Node *lvar_initializer(VirtualMachine *vm, Token **rest, Token *tok, Obj *var);
@@ -582,15 +568,6 @@ Node *new_call(VirtualMachine *vm, Node *fn, Node **args, int nargs,
                Token *tok);
 Node *addr_of_operand(VirtualMachine *vm, Node *n, Token *tok);
 void mark_function_referenced(VirtualMachine *vm, Obj *fn);
-
-// A keyed argument `.name = value` of a call, waiting for its parameter.
-typedef struct KeyedArg {
-    struct KeyedArg *next;
-    Token           *key;
-    Node            *value;
-} KeyedArg;
-bool token_is_name(Token *tok, Token *name);
-CustomAttrUse *param_default_use(Type *param);
 
 // Function overloading (src/overload.c). The overload sets of the program
 // being parsed: the comptime program has its own.
@@ -626,7 +603,7 @@ Node *cc_overload_take_address(VirtualMachine *vm, Node *ph, Type *target);
 Node *cc_overload_convert(VirtualMachine *vm, Node *expr, Type *target);
 void cc_overload_reject(VirtualMachine *vm, Node *expr);
 Obj *cc_overload_resolve(VirtualMachine *vm, Token *site, OverloadSet *set,
-                         Node *args, KeyedArg *keyed, TemplateCall *tmpl);
+                         Node *args, TemplateCall *tmpl);
 
 // A function the arguments are ranked against, and the parameter types they
 // are matched to (for a bound operator, the operand types). A function
@@ -641,27 +618,8 @@ typedef struct {
 // `required` is false; an ambiguous call is an error.
 int cc_overload_pick(VirtualMachine *vm, Token *site, const char *name,
                      const OverloadCand *cands, int n, Node **args, int npos,
-                     KeyedArg *keyed, bool required);
-void register_method(VirtualMachine *vm, Obj *fn, Type *ty, Token *tok);
-MethodEntry *find_method(VirtualMachine *vm, Type *recv, Token *name);
-MethodEntry *find_constructor(VirtualMachine *vm, Type *ty, Token *tok,
-                              Token *lparen, Token **name_out);
-const char *overloadable_operator(Token *tok, Token **rest);
-const char *operator_name(const char *sym, bool unary);
-void register_operator(VirtualMachine *vm, Obj *fn, Type *ty, Token *tok);
-void rewind_bindings(VirtualMachine *vm, int nops, int nmeths);
-bool cc_instantiate_operator_template(VirtualMachine *vm, const char *sym,
-                                      Type *lhs, Type *rhs, bool unary,
-                                      Token *tok);
-Node *try_overloaded_op(VirtualMachine *vm, const char *sym, Node *lhs,
-                        Node *rhs, Token *tok);
-Node *try_bound_operator(VirtualMachine *vm, const char *sym, Node *lhs,
-                         Node *rhs, Token *tok, bool ranked);
-Node *overloaded_subscript(VirtualMachine *vm, Node *base, Node *idx,
-                           Token *tok);
+                     bool required);
 bool arith_operand_ok(Type *ty, bool integer_only);
-Node *overloaded_unary(VirtualMachine *vm, const char *sym, Node *operand,
-                       Token *tok);
 Obj *new_anon_gvar(VirtualMachine *vm, Type *ty);
 Node *new_binary(VirtualMachine *vm, NodeKind kind, Node *lhs, Node *rhs,
                  Token *tok);
@@ -703,8 +661,6 @@ bool objsize_peel_offset_chain(VirtualMachine *vm, Node *node, Obj **out_base,
 bool objsize_resolve_ptr(VirtualMachine *vm, Node *node, ObjSizeInfo *r);
 bool objsize_resolve_subobject(VirtualMachine *vm, Node *node, Member **mem,
                                Node **base, Node **offset);
-int param_default_scan(CustomAttrUse *use, Type *params, int pos, Token **bad,
-                       int *bad_index, bool *named);
 Token *parse_custom_attr_args(VirtualMachine *vm, Token *name_tok, Token *tok,
                               Node **args, int *arg_count);
 void merge_param_names(Obj *fn, Type *decl_ty);

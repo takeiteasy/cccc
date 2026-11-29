@@ -16,12 +16,6 @@
 @template(T, int N) struct Arr {
     T v[N];
 };
-@template(T) struct Box {
-    T v;
-    static Box wrap(T v) {
-        return (Box){v};
-    }
-};
 @template(T) @specialize(T *) struct Vec {
     char tag[7];
 };
@@ -111,11 +105,6 @@ void cast_and_sizeof(void) {
     void    *p = &v;
     AssertEq(((Vec<int> *)p)->y, 2);
     AssertEq((int)sizeof(Vec<int>), (int)sizeof(int) * 2);
-}
-
-[[cccc::test]]
-void static_method_through_instance(void) {
-    AssertEq(Box<int>.wrap(5).v, 5);
 }
 
 [[cccc::test]]

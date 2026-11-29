@@ -88,9 +88,6 @@ static const AttrDef attr_table[] = {
     CCCC_ROW("checked", 0, attr_checked),
     CCCC_ROW("unchecked", 0, attr_unchecked),
     CCCC_ROW("trusted", 0, attr_trusted),
-    CCCC_ROW("operator", 0, attr_operator),
-    CCCC_ROW("method", 0, attr_method),
-    CCCC_ROW("static_method", 0, attr_static_method),
     // Standard C23 ([[name]]); the date is N3220 section 6.10.10.2's
     STD_ROW("maybe_unused", false, 0, attr_unused, .gnu_name = "unused"),
     STD_ROW("deprecated", true, 0, attr_deprecated, .msvc_name = "deprecated"),

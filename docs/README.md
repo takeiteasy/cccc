@@ -19,7 +19,6 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [templates.md](templates.md) | `@template`, `@inst` and `@specialize`: generic structs, unions and functions |
 | [templates-deduction.md](templates-deduction.md) | Calling a function template without `@inst`: argument types give the template arguments |
 | [templates-variadic.md](templates-variadic.md) | Template parameter packs: `Ts...`, `sizeof...`, pattern expansion and folds |
-| [cpp.md](cpp.md) | CCCC and C++: how templates, operators, methods and compile-time code are alike and differ |
 | [comptime-policy.md](comptime-policy.md) | What comptime code may call, and `--comptime-allow` |
 | [comptime-limits.md](comptime-limits.md) | Memory confinement and node-list checks for comptime code |
 | [security.md](security.md) | What runs or downloads while compiling, `--sandbox`, untrusted code |
@@ -61,9 +60,6 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 |---|---|
 | [attributes.md](attributes.md) | *hub* — `__attribute__`, `[[...]]` and `@name` support |
 | [output-compiler.md](output-compiler.md) | `-E --output-compiler`: attributes, builtins, nested functions and blocks a gcc or clang dump lacks |
-| [syntax.md](syntax.md) | CCCC-only syntax at a glance: `@name`, struct-body methods and operators, `<=>`, `^^`, quasi-quotes |
-| [methods.md](methods.md) | `[[cccc::method(T)]]` struct methods: `s.f(x)` call-site lowering |
-| [operators.md](operators.md) | `[[cccc::operator(...)]]` operator overloading for structs |
 | [types.md](types.md) | Type compatibility, `_Generic`, `--compiler-family` |
 | [coverage.md](coverage.md) | C89–C23 and extension support table |
 | [stdlib.md](stdlib.md) | Standard-library and POSIX header support table |

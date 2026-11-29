@@ -935,52 +935,21 @@ typedef struct {
     Type *fn; // a function's type, for its enable_if and pass_object_size
 } Candidate;
 
-static Type *param_named(Type *params, Token *key) {
-    for (Type *p = params; p; p = p->next)
-        if (token_is_name(key, p->param_name))
-            return p;
-    return NULL;
-}
-
-// Whether `fty` can take the arguments: the positional ones, then the keyed
-// ones by name, with every other parameter defaulted.
-static bool arguments_fit(Type *params, bool variadic, int npos,
-                          KeyedArg *keyed) {
+// Whether `fty` can take `npos` arguments.
+static bool arguments_fit(Type *params, bool variadic, int npos) {
     int np = 0;
     for (Type *p = params; p; p = p->next)
         np++;
-    if (npos > np && !variadic)
-        return false;
-    for (KeyedArg *k = keyed; k; k = k->next) {
-        Type *p = param_named(params, k->key);
-        if (!p)
-            return false;
-        int index = 0;
-        for (Type *q = params; q != p; q = q->next)
-            index++;
-        if (index < npos)
-            return false;
-    }
-    int index = 0;
-    for (Type *p = params; p; p = p->next, index++) {
-        if (index < npos)
-            continue;
-        bool keyed_here = false;
-        for (KeyedArg *k = keyed; k && !keyed_here; k = k->next)
-            keyed_here = token_is_name(k->key, p->param_name);
-        if (!keyed_here && !param_default_use(p))
-            return false;
-    }
-    return true;
+    return npos >= np && (npos == np || variadic);
 }
 
-// Ranks are indexed by argument: the positional ones, then the keyed ones in
-// the order written. An omitted defaulted parameter has no rank.
+// Ranks are indexed by argument. A parameter beyond the arguments of a
+// variadic call has no rank.
 static bool rank_candidate(VirtualMachine *vm, Candidate *c, Type *params,
                            bool variadic, Node **args, int npos,
-                           KeyedArg *keyed, bool allow_incompatible) {
+                           bool allow_incompatible) {
     c->viable = false;
-    if (!arguments_fit(params, variadic, npos, keyed))
+    if (!arguments_fit(params, variadic, npos))
         return false;
     Type *p = params;
     for (int i = 0; i < npos; i++) {
@@ -1000,17 +969,6 @@ static bool rank_candidate(VirtualMachine *vm, Candidate *c, Type *params,
             c->r[i] = r;
         if (p)
             p = p->next;
-    }
-    int i = npos;
-    for (KeyedArg *k = keyed; k; k = k->next, i++) {
-        Rank r = conversion_rank(vm, k->value, k->value->ty,
-                                 param_named(params, k->key));
-        if (r == R_PTR_INCOMPATIBLE && !allow_incompatible)
-            return false;
-        if (r == R_NONE)
-            return false;
-        if (i < MAX_RANKED_ARGS)
-            c->r[i] = r;
     }
     c->viable = true;
     return true;
@@ -1098,29 +1056,6 @@ static void describe(Buf *out, Type *t) {
     }
 }
 
-// The source text of a parameter's @default value, or NULL.
-static const char *default_text(VirtualMachine *vm, Type *param, int *len) {
-    CustomAttrUse *use = param_default_use(param);
-    if (!use)
-        return NULL;
-    Token *first = use->tok->next->next, *last = first;
-    int    depth = 0;
-    for (Token *t = first; t->kind != TK_EOF; t = t->next) {
-        if (equal(t, "("))
-            depth++;
-        else if (equal(t, ")") && depth-- == 0)
-            break;
-        last = t;
-    }
-    const char *end = last->loc + last->len;
-    if (end < first->loc || end - first->loc > 64) {
-        *len = 3;
-        return "...";
-    }
-    *len = (int)(end - first->loc);
-    return first->loc;
-}
-
 static char *signature_of(VirtualMachine *vm, const char *name, Type *params,
                           bool variadic) {
     Buf out = {0};
@@ -1132,12 +1067,6 @@ static char *signature_of(VirtualMachine *vm, const char *name, Type *params,
             if (out.p[out.len - 1] != '*')
                 buf_puts(&out, " ");
             buf_putn(&out, p->param_name->loc, p->param_name->len);
-        }
-        int         len;
-        const char *def = default_text(vm, p, &len);
-        if (def) {
-            buf_puts(&out, " = ");
-            buf_putn(&out, def, len);
         }
         if (p->next || variadic)
             buf_puts(&out, ", ");
@@ -1218,15 +1147,12 @@ static bool wins_over(const Candidate *a, const Candidate *b, int nargs) {
     return cc_fn_hidden_params(a->fn) && !cc_fn_hidden_params(b->fn);
 }
 
-// The index of the candidate a call with `npos` positional and the keyed
-// arguments selects. -1 when none fits and `required` is false; an ambiguous
-// call is an error.
+// The index of the candidate a call with `npos` arguments selects. -1 when
+// none fits and `required` is false; an ambiguous call is an error.
 int cc_overload_pick(VirtualMachine *vm, Token *site, const char *name,
                      const OverloadCand *cands, int n, Node **args, int npos,
-                     KeyedArg *keyed, bool required) {
+                     bool required) {
     int nargs = npos;
-    for (KeyedArg *k = keyed; k; k = k->next)
-        nargs++;
     Candidate *ranked    = calloc((size_t)n, sizeof *ranked);
     FnCond   **disabled  = calloc((size_t)n, sizeof *disabled);
     int        best      = -1;
@@ -1240,10 +1166,9 @@ int cc_overload_pick(VirtualMachine *vm, Token *site, const char *name,
             bool variadic =
                 c->tmpl ? c->tmpl->variadic : c->fn->ty->is_variadic;
             if (!rank_candidate(vm, &ranked[i], c->params, variadic, args, npos,
-                                keyed, pass == 1))
+                                pass == 1))
                 continue;
-            // A bound operator or method ranks other than the parameters.
-            if (c->fn && c->params == c->fn->ty->params) {
+            if (c->fn) {
                 ranked[i].fn = c->fn->ty;
                 disabled[i] = cc_fn_failed_enable_if(vm, c->fn->ty, args, npos);
                 ranked[i].viable = !disabled[i];
@@ -1286,7 +1211,7 @@ int cc_overload_pick(VirtualMachine *vm, Token *site, const char *name,
 // The member of `set` a call with `args` (typed) selects, or NULL when
 // function template `tmpl`, if given, is the better candidate.
 Obj *cc_overload_resolve(VirtualMachine *vm, Token *site, OverloadSet *set,
-                         Node *args, KeyedArg *keyed, TemplateCall *tmpl) {
+                         Node *args, TemplateCall *tmpl) {
     int npos = 0;
     for (Node *a = args; a; a = a->next)
         npos++;
@@ -1301,8 +1226,8 @@ Obj *cc_overload_resolve(VirtualMachine *vm, Token *site, OverloadSet *set,
                                   .params = set->m[i].fn->ty->params};
     if (tmpl)
         cands[set->n] = (OverloadCand){.params = tmpl->params, .tmpl = tmpl};
-    int  best = cc_overload_pick(vm, site, set->name, cands, n, array, npos,
-                                 keyed, true);
+    int best =
+        cc_overload_pick(vm, site, set->name, cands, n, array, npos, true);
     Obj *fn   = best >= 0 ? cands[best].fn : NULL;
     free(cands);
     free(array);

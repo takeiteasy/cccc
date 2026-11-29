@@ -638,10 +638,6 @@ static Obj *declare_function_prototype(VirtualMachine *vm, Type *ty,
             hashmap_put(&vm->compiler.global_decl_map, name_str, fn);
     }
     cc_overload_declared(vm, fn, ty, dn.tok);
-    if (type_attrs(ty)->operator_sym)
-        register_operator(vm, fn, ty, tok);
-    if (type_attrs(ty)->method_of)
-        register_method(vm, fn, ty, tok);
 
     apply_checked_libc_bounds(vm, fn, dn.tok);
     fn->is_root = !obj_is_inline_only(fn);
@@ -967,10 +963,6 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
     cc_overload_declared(vm, fn, ty, dn.tok);
     merge_param_names(fn, ty);
     claim_param_attrs(vm, fn, ty);
-    if (type_attrs(ty)->operator_sym)
-        register_operator(vm, fn, ty, tok);
-    if (type_attrs(ty)->method_of)
-        register_method(vm, fn, ty, tok);
 
     // GNU89 `extern inline`, or C99 with gnu_inline: an inline-only
     // definition, never emitted as an external symbol. Judged per definition,
@@ -2398,226 +2390,6 @@ static Token *file_scope_asm(VirtualMachine *vm, Token *tok) {
 
 static Token *parse_file_scope_decls(VirtualMachine *vm, Token *tok);
 
-void queue_method(VirtualMachine *vm, PendingMethod *m) {
-    if (vm->compiler.pending_methods_tail)
-        vm->compiler.pending_methods_tail->next = m;
-    else
-        vm->compiler.pending_methods = m;
-    vm->compiler.pending_methods_tail = m;
-}
-
-static bool same_tag_type(Type *a, Type *b) {
-    for (; a; a = a->origin)
-        for (Type *x = b; x; x = x->origin)
-            if (a == x)
-                return true;
-    return false;
-}
-
-// `typedef struct {...} Vec2;`: Vec2 names the methods defined in the body.
-void name_pending_methods(VirtualMachine *vm, Type *basety, Token *declarator) {
-    if (declarator->kind != TK_IDENT)
-        return;
-    for (PendingMethod *m = vm->compiler.pending_methods; m; m = m->next)
-        if (!m->typedef_name && same_tag_type(m->owner, basety))
-            m->typedef_name = declarator;
-}
-
-static Token *method_token(VirtualMachine *vm, const char *text) {
-    Token *t = tokenize_string(vm, "<method>", arena_strdup(vm, text));
-    convert_pp_tokens(vm, t);
-    Token *copy = arena_alloc(&vm->compiler.parser_arena, sizeof(Token));
-    token_assign(vm, copy, t);
-    copy->next  = NULL;
-    return copy;
-}
-
-static Token *method_copy(VirtualMachine *vm, Token *t) {
-    Token *copy = arena_alloc(&vm->compiler.parser_arena, sizeof(Token));
-    token_assign(vm, copy, t);
-    copy->next  = NULL;
-    return copy;
-}
-
-// The token after the balanced `open`..`close` group starting at tok. Sets
-// *has_default when a token inside is `default`.
-static Token *skip_group_for_default(Token *tok, const char *open,
-                                     const char *close, bool *has_default) {
-    int depth = 0;
-    for (; tok->kind != TK_EOF; tok = tok->next) {
-        *has_default |= equal(tok, "default");
-        if (equal(tok, open))
-            depth++;
-        else if (equal(tok, close) && --depth == 0)
-            return tok->next;
-    }
-    return tok;
-}
-
-// The token after a `@default(...)` attribute at tok, or NULL when tok starts
-// something else. The attribute may also be spelled `[[default(...)]]` or
-// `__attribute__((default(...)))`.
-static Token *skip_param_default(Token *tok) {
-    bool   has_default = false;
-    Token *after;
-    if (equal(tok, "@") && equal(tok->next, "default") &&
-        equal(tok->next->next, "("))
-        return skip_group_for_default(tok->next->next, "(", ")", &has_default);
-    if (equal(tok, "[") && equal(tok->next, "["))
-        after = skip_group_for_default(tok, "[", "]", &has_default);
-    else if (equal(tok, "__attribute__") || equal(tok, "__attribute"))
-        after = skip_group_for_default(tok->next, "(", ")", &has_default);
-    else
-        return NULL;
-    return has_default ? after : NULL;
-}
-
-// The method as a file-scope declaration of `fname`, bound to `recv` by
-// [[cccc::method]]. A prototype ends after the parameter list; a bare `inline`
-// becomes `static inline` so the hoisted function links from a shared header.
-// The `static` of a static method marks it receiver-less, not internal.
-static Token *method_decl(VirtualMachine *vm, PendingMethod *m,
-                          const char *attr_text, const char *fname,
-                          bool prototype) {
-    Token head = {};
-    Token *cur = &head;
-
-    Token *attr = tokenize_string(vm, "<method>", attr_text);
-    convert_pp_tokens(vm, attr);
-    Token *eof = attr;
-    while (eof->kind != TK_EOF) {
-        cur = cur->next = method_copy(vm, eof);
-        eof = eof->next;
-    }
-
-    bool has_inline = false, has_linkage = false;
-    for (Token *t = m->start; t != m->name; t = t->next) {
-        has_inline  |= equal(t, "inline") || equal(t, "__inline") ||
-                       equal(t, "__inline__");
-        has_linkage |=
-            (equal(t, "static") && !m->is_static) || equal(t, "extern");
-    }
-    if (has_inline && !has_linkage)
-        cur = cur->next = method_token(vm, "static");
-
-    for (Token *t = m->start; t != m->name; t = t->next)
-        if (!(m->is_static && equal(t, "static")))
-            cur = cur->next = method_copy(vm, t);
-
-    Token *name = method_token(vm, fname);
-    name->file     = m->name->file;
-    name->filename = m->name->filename;
-    name->line_no  = m->name->line_no;
-    name->col_no   = m->name->col_no;
-    tok_rare_mut(vm, name)->src_site = m->name;
-    cur = cur->next = name;
-
-    Token *params   = m->name->next;
-    if (m->operator_sym)
-        overloadable_operator(m->name->next, &params);
-    Token *stop     = m->end;
-    if (prototype && m->has_body) {
-        stop      = params;
-        int depth = 0;
-        for (; stop->kind != TK_EOF; stop = stop->next) {
-            depth += equal(stop, "(") - equal(stop, ")");
-            if (depth == 0) {
-                stop = stop->next;
-                break;
-            }
-        }
-    }
-    // The prototype pass declared the parameter defaults; a definition
-    // repeating one is an error.
-    bool strip_defaults = !prototype && m->has_body;
-    int  depth          = 0;
-    for (Token *t = params; t != stop;) {
-        Token *after =
-            strip_defaults && depth > 0 ? skip_param_default(t) : NULL;
-        if (after) {
-            t = after;
-            continue;
-        }
-        depth += equal(t, "(") - equal(t, ")");
-        cur = cur->next = method_copy(vm, t);
-        t               = t->next;
-    }
-    if (prototype && m->has_body)
-        cur = cur->next = method_token(vm, ";");
-
-    cur->next = eof;
-    return head.next;
-}
-
-// An operator written in a struct must take that struct as an operand.
-// parse_file_scope_decls has just registered it, as the newest table entry.
-static void check_operator_owner(VirtualMachine *vm, PendingMethod *m,
-                                 const char *bname) {
-    Compiler      *c = &vm->compiler;
-    OperatorEntry *e = c->noperators ? &c->operators[c->noperators - 1] : NULL;
-    bool           subscript = !strcmp(m->operator_sym, "[]");
-    if (e && (same_tag_type(e->lhs, m->owner) ||
-              (!subscript && e->rhs && same_tag_type(e->rhs, m->owner))))
-        return;
-    error_tok(vm, m->name, "operator '%s' in %s needs a %s or %s * operand",
-              m->operator_sym, bname, bname, bname);
-}
-
-// Declares every function written in a struct body as `T_f`, once the
-// declaration holding the struct is complete so `T` is nameable. Prototypes
-// first, so a body can call a method defined after it.
-void run_pending_methods(VirtualMachine *vm) {
-    Compiler *c = &vm->compiler;
-    if (!c->pending_methods || c->in_macro_mode || c->draining_methods)
-        return;
-    PendingMethod *list = c->pending_methods;
-    c->pending_methods = c->pending_methods_tail = NULL;
-    c->draining_methods                          = true;
-
-    for (int pass = 0; pass < 2; pass++) {
-        for (PendingMethod *m = list; m; m = m->next) {
-            if (pass == 1 && !m->has_body)
-                continue;
-            Token *base = m->typedef_name ? m->typedef_name : m->tag;
-            const char *what = m->operator_sym ? "operators" : "methods";
-            if (!base)
-                error_tok(vm, m->name,
-                          "a struct with %s needs a tag or a typedef name",
-                          what);
-            char *bname = arena_strndup(vm, base->loc, base->len);
-            const char *kw = m->owner->kind == TY_UNION ? "union" : "struct";
-            const char *recv =
-                m->typedef_name ? bname : arena_format(vm, "%s %s", kw, bname);
-            const char *attr_text, *fname;
-            if (m->operator_sym) {
-                attr_text =
-                    arena_format(vm, "[[cccc::operator(%s)]]", m->operator_sym);
-                fname = arena_format(vm, "%s_operator_%s", bname,
-                                     operator_name(m->operator_sym, m->operator_unary));
-            } else {
-                Token *params = m->name->next->next;
-                if (!m->is_static &&
-                    (equal(params, ")") ||
-                     (equal(params, "void") && equal(params->next, ")"))))
-                    error_tok(vm, m->name,
-                              "method '%.*s' must take the receiver type as "
-                              "its first parameter",
-                              m->name->len, m->name->loc);
-                char *mname = arena_strndup(vm, m->name->loc, m->name->len);
-                attr_text =
-                    arena_format(vm, "[[cccc::%smethod(%s, %s)]]",
-                                 m->is_static ? "static_" : "", recv, mname);
-                fname = arena_format(vm, "%s_%s", bname, mname);
-            }
-            Token *chain = method_decl(vm, m, attr_text, fname, pass == 0);
-            parse_file_scope_decls(vm, chain);
-            if (m->operator_sym && pass == 0)
-                check_operator_owner(vm, m, bname);
-        }
-    }
-    c->draining_methods = false;
-}
-
 static char *type_tag_name(VirtualMachine *vm, Type *ty) {
     Token *tag = type_tag_token(ty);
     return tag ? arena_strndup(vm, tag->loc, tag->len) : NULL;
@@ -2625,10 +2397,8 @@ static char *type_tag_name(VirtualMachine *vm, Type *ty) {
 
 static Token *parse_file_scope_decls(VirtualMachine *vm, Token *tok) {
     while (tok->kind != TK_EOF) {
-        reject_member_initializers(vm, NULL, NULL);
         reject_stray_param_attrs(vm);
         run_pending_member_attrs(vm);
-        run_pending_methods(vm);
         if (vm->compiler.saw_templates) {
             Token *after = cc_template_capture(vm, tok);
             if (!after)
@@ -2712,7 +2482,6 @@ static Token *parse_file_scope_decls(VirtualMachine *vm, Token *tok) {
 
         // Typedef
         if (attr.is_typedef) {
-            name_pending_methods(vm, basety, tok);
             tok = parse_typedef(vm, tok, basety, &attr, NULL);
             continue;
         }
@@ -2750,10 +2519,8 @@ static Token *parse_file_scope_decls(VirtualMachine *vm, Token *tok) {
         // Global variable
         tok = global_variable(vm, tok, basety, &attr);
     }
-    reject_member_initializers(vm, NULL, NULL);
     reject_stray_param_attrs(vm);
     run_pending_member_attrs(vm);
-    run_pending_methods(vm);
     return tok;
 }
 

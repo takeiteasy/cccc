@@ -274,9 +274,6 @@ Node *unary(VirtualMachine *vm, Token **rest, Token *tok) {
 
     if (equal(tok, "+")) {
         Node *operand = cast(vm, rest, tok->next);
-        Node *ov      = overloaded_unary(vm, "+", operand, tok);
-        if (ov)
-            return ov;
         check_unary_operand(vm, "+", operand, false, tok);
         Node *promoted = promote_operand(vm, operand);
         // The result is a value, never an lvalue, even when no promotion
@@ -288,9 +285,6 @@ Node *unary(VirtualMachine *vm, Token **rest, Token *tok) {
 
     if (equal(tok, "-")) {
         Node *operand = cast(vm, rest, tok->next);
-        Node *ov      = overloaded_unary(vm, "-", operand, tok);
-        if (ov)
-            return ov;
         check_unary_operand(vm, "-", operand, false, tok);
         return new_unary(vm, ND_NEG, operand, tok);
     }
@@ -329,15 +323,11 @@ Node *unary(VirtualMachine *vm, Token **rest, Token *tok) {
 
     if (equal(tok, "!")) {
         Node *operand = cast(vm, rest, tok->next);
-        Node *ov      = overloaded_unary(vm, "!", operand, tok);
-        return ov ? ov : new_unary(vm, ND_NOT, operand, tok);
+        return new_unary(vm, ND_NOT, operand, tok);
     }
 
     if (equal(tok, "~")) {
         Node *operand = cast(vm, rest, tok->next);
-        Node *ov      = overloaded_unary(vm, "~", operand, tok);
-        if (ov)
-            return ov;
         add_type(vm, operand);
         if (is_complex(operand->ty)) {
             Node *conj = new_unary(vm, ND_COMPLEX, operand, tok);
@@ -560,17 +550,11 @@ bool is_compound_literal_head(VirtualMachine *vm, Token *tok) {
     return false;
 }
 
-static Node *funcall(VirtualMachine *vm, Token **rest, Token *tok, Node *fn,
-                     Node *recv);
+static Node *funcall(VirtualMachine *vm, Token **rest, Token *tok, Node *fn);
 static Node *funcall_parsed(VirtualMachine *vm, Token **rest, Token *close,
-                            Node *fn, Node *args, KeyedArg *keyed);
-static Node *method_funcall_parsed(VirtualMachine *vm, Token **rest,
-                                   Token *close, Node *fn, Node *recv,
-                                   Node *args, KeyedArg *keyed);
-static Token *parse_call_args(VirtualMachine *vm, Token *lparen, Node **args,
-                              KeyedArg **keyed);
+                            Node *fn, Node *args);
+static Token *parse_call_args(VirtualMachine *vm, Token *lparen, Node **args);
 static Node *primary(VirtualMachine *vm, Token **rest, Token *tok);
-static bool is_keyed_arg(Token *tok);
 static Node *check_call_arg(VirtualMachine *vm, CheckedCallWatch *watch,
                             Type *ty, Type **param_ty_p, int *index, Node *arg,
                             Token *tok);
@@ -595,218 +579,6 @@ void mark_function_referenced(VirtualMachine *vm, Obj *fn) {
         arena_strarray_push(vm, &obj_fn_mut(vm, vm->compiler.current_fn)->refs, fn->name);
     else
         fn->is_root = true;
-}
-
-// The overload of the method `head` heads that the arguments select; an
-// instance method's receiver, when `skip_recv`, is not one of them.
-static MethodEntry *pick_method(VirtualMachine *vm, Token *name,
-                                MethodEntry *head, bool skip_recv, Node *args,
-                                KeyedArg *keyed) {
-    Compiler *c = &vm->compiler;
-    int       n = 0;
-    for (MethodEntry *e = head;; e = &c->methods[e->next - 1]) {
-        n++;
-        if (!e->next)
-            break;
-    }
-    OverloadCand *cands = calloc((size_t)n, sizeof *cands);
-    int           k     = n;
-    for (MethodEntry *e = head;; e = &c->methods[e->next - 1]) {
-        Type *params = e->fn->ty->params;
-        cands[--k] = (OverloadCand){e->fn, skip_recv && !e->is_static && params
-                                               ? params->next
-                                               : params};
-        if (!e->next)
-            break;
-    }
-    int npos = 0;
-    for (Node *a = args; a; a = a->next)
-        npos++;
-    Node **array = calloc((size_t)npos + 1, sizeof *array);
-    int    i     = 0;
-    for (Node *a = args; a; a = a->next)
-        array[i++] = a;
-    int at = cc_overload_pick(vm, name, arena_strndup(vm, name->loc, name->len),
-                              cands, n, array, npos, keyed, true);
-    Obj *fn = at < 0 ? NULL : cands[at].fn;
-    free(array);
-    free(cands);
-    for (MethodEntry *e = head;; e = &c->methods[e->next - 1]) {
-        if (e->fn == fn)
-            return e;
-        if (!e->next)
-            return head;
-    }
-}
-
-// `base.name(...)` or `base->name(...)` where name is a method of base's type
-// and not a member: the call `fn(&base, ...)`. tok is the `.` or `->`. Returns
-// NULL when this is not a method call.
-static Node *method_call(VirtualMachine *vm, Token **rest, Node *base,
-                         Token *tok) {
-    Token *name = tok->next;
-    if (!vm->compiler.nmethods || name->kind != TK_IDENT)
-        return NULL;
-    bool arrow = equal(tok, "->");
-    add_type(vm, base);
-    Type *ty = base->ty;
-    if (arrow) {
-        if (ty->kind != TY_PTR)
-            return NULL;
-        ty = ty->base;
-    }
-    if (ty->kind != TY_STRUCT && ty->kind != TY_UNION)
-        return NULL;
-    while (ty->size < 0 && ty->origin &&
-           (ty->origin->kind == TY_STRUCT || ty->origin->kind == TY_UNION))
-        ty = ty->origin;
-    if (get_struct_member(ty, name))
-        return NULL;
-    MethodEntry *m = find_method(vm, ty, name);
-    if (!m)
-        return NULL;
-    if (m->is_static)
-        error_tok(vm, name, "'%.*s' is a static method; call it as T.%.*s(...)",
-                  name->len, name->loc, name->len, name->loc);
-    if (!equal(name->next, "("))
-        error_tok(vm, name,
-                  "'%.*s' is a method; call it as a method or name the "
-                  "function directly",
-                  name->len, name->loc);
-
-    Node     *args  = NULL;
-    KeyedArg *keyed = NULL;
-    Token    *close = NULL;
-    if (m->next) {
-        close = parse_call_args(vm, name->next, &args, &keyed);
-        m     = pick_method(vm, name, m, true, args, keyed);
-    }
-    Node *recv = base;
-    if (arrow && !m->recv_ptr) {
-        recv = new_unary(vm, ND_DEREF, base, tok);
-        set_checked_deref_bounds(vm, recv, base, tok);
-    } else if (!arrow && m->recv_ptr) {
-        recv = addr_of_operand(vm, base, tok);
-    }
-    mark_function_referenced(vm, m->fn);
-    Node *fn = new_var_node(vm, m->fn, name);
-    if (close)
-        return method_funcall_parsed(vm, rest, close, fn, recv, args, keyed);
-    return funcall(vm, rest, name->next->next, fn, recv);
-}
-
-// `T.f(...)` at tok: a struct or union type, spelled as a typedef name, `struct
-// S`, `union U` or a template instance, then `.` and a name. It is a call of
-// the function bound to (T, f), not a declaration or a cast.
-bool static_call_ahead(VirtualMachine *vm, Token *tok) {
-    Token *dot;
-    if (equal(tok, "struct") || equal(tok, "union")) {
-        if (tok->next->kind != TK_IDENT)
-            return false;
-        dot = tok->next->next;
-    } else if (vm->compiler.saw_templates && equal(tok, "__cccc_inst")) {
-        if (!equal(tok->next, "("))
-            return false;
-        Template *t = cc_find_template(vm, tok->next->next);
-        if (!t || t->kind == TMPL_FUNC)
-            return false;
-        dot = tok->next;
-        for (int depth = 0; dot->kind != TK_EOF;) {
-            depth += equal(dot, "(") - equal(dot, ")");
-            dot    = dot->next;
-            if (!depth)
-                break;
-        }
-    } else if (tok->kind == TK_IDENT && equal(tok->next, ".") &&
-               find_typedef(vm, tok)) {
-        dot = tok->next;
-    } else {
-        return false;
-    }
-    return equal(dot, ".") && dot->next->kind == TK_IDENT;
-}
-
-static Node *call_type_method(VirtualMachine *vm, Token **rest, Token *name,
-                              MethodEntry *m, bool ctor);
-
-// `T.f(...)` for the type ending at `dot`: the call fn(...) with no receiver
-// added, so an instance method takes its receiver as the first argument.
-static Node *type_method_call(VirtualMachine *vm, Token **rest, Type *ty,
-                              Token *dot) {
-    Token *name = dot->next;
-    if (ty->kind != TY_STRUCT && ty->kind != TY_UNION)
-        error_tok(vm, dot, "'.' after a type needs a struct or union");
-    while (ty->size < 0 && ty->origin &&
-           (ty->origin->kind == TY_STRUCT || ty->origin->kind == TY_UNION))
-        ty = ty->origin;
-    MethodEntry *m = find_method(vm, ty, name);
-    if (!m)
-        error_tok(vm, name, "no method '%.*s' for this type", name->len,
-                  name->loc);
-    return call_type_method(vm, rest, name, m, false);
-}
-
-static Node *call_type_method(VirtualMachine *vm, Token **rest, Token *name,
-                              MethodEntry *m, bool ctor) {
-    if (!equal(name->next, "("))
-        error_tok(vm, name, "'%.*s' is a method; call it as T.%.*s(...)",
-                  name->len, name->loc, name->len, name->loc);
-    Node     *args  = NULL;
-    KeyedArg *keyed = NULL;
-    Token    *close = NULL;
-    if (m->next) {
-        close = parse_call_args(vm, name->next, &args, &keyed);
-        m     = pick_method(vm, name, m, false, args, keyed);
-    }
-    if (ctor && !m->is_static)
-        error_tok(vm, name,
-                  "'new' is not a static method, so it cannot construct");
-    mark_function_referenced(vm, m->fn);
-    Node *fn = new_var_node(vm, m->fn, name);
-    if (close)
-        return funcall_parsed(vm, rest, close, fn, args, keyed);
-    return funcall(vm, rest, name->next->next, fn, NULL);
-}
-
-// The `new` method of struct or union `ty`, looked up through a name token
-// spelled at `tok` and followed by `lparen`; *name_out receives that token.
-MethodEntry *find_constructor(VirtualMachine *vm, Type *ty, Token *tok,
-                              Token *lparen, Token **name_out) {
-    while (ty->size < 0 && ty->origin &&
-           (ty->origin->kind == TY_STRUCT || ty->origin->kind == TY_UNION))
-        ty = ty->origin;
-    static char new_name[] = "new";
-    Token      *name = arena_alloc(&vm->compiler.parser_arena, sizeof(Token));
-    token_assign(vm, name, tok);
-    name->loc                        = new_name;
-    name->len                        = (int)sizeof(new_name) - 1;
-    name->next                       = lparen;
-    tok_rare_mut(vm, name)->src_site = tok;
-    if (name_out)
-        *name_out = name;
-    return find_method(vm, ty, name);
-}
-
-// `T(...)` where T names a struct or union: the call `T.new(...)`. `tok` is
-// the `T` the call is spelled at and `lparen` the `(` after it.
-static Node *constructor_call(VirtualMachine *vm, Token **rest, Type *ty,
-                              Token *tok, Token *lparen) {
-    if (ty->kind != TY_STRUCT && ty->kind != TY_UNION)
-        error_tok(vm, tok,
-                  "'%.*s' is not a struct or union; it has no "
-                  "constructor",
-                  tok->len, tok->loc);
-    Token       *name;
-    MethodEntry *m = find_constructor(vm, ty, tok, lparen, &name);
-    if (!m)
-        error_tok(vm, tok,
-                  "'%.*s' has no constructor; add @ctor or write (%.*s){...}",
-                  tok->len, tok->loc, tok->len, tok->loc);
-    warn_tok(vm, tok, CCCC_WARN_PEDANTIC,
-             "'%.*s(...)' as a constructor call is a CCCC extension; write "
-             "%.*s.new(...)",
-             tok->len, tok->loc, tok->len, tok->loc);
-    return call_type_method(vm, rest, name, m, true);
 }
 
 static Node *postfix(VirtualMachine *vm, Token **rest, Token *tok) {
@@ -887,10 +659,6 @@ static Node *postfix(VirtualMachine *vm, Token **rest, Token *tok) {
                     if (parsed_arg)
                         tok = skip(vm, tok, ",");
                     parsed_arg = true;
-                    if (is_keyed_arg(tok))
-                        error_tok(vm, tok->next,
-                                  "keyed arguments need a direct call to a "
-                                  "function");
                     Node *arg = assign(vm, &tok, tok);
                     add_type(vm, arg);
                     arg = check_call_arg(vm, &watch, node->ty, &param_ty,
@@ -910,7 +678,7 @@ static Node *postfix(VirtualMachine *vm, Token **rest, Token *tok) {
                                  : ty_void;
                 node     = call;
             } else {
-                node = funcall(vm, &tok, tok->next, node, NULL);
+                node = funcall(vm, &tok, tok->next, node);
             }
             continue;
         }
@@ -971,12 +739,6 @@ static Node *postfix(VirtualMachine *vm, Token **rest, Token *tok) {
                 continue;
             }
 
-            Node *ov = overloaded_subscript(vm, node, idx, start);
-            if (ov) {
-                node = ov;
-                continue;
-            }
-
             {
                 Node *base_addr = node;
                 Node *deref = new_unary(vm, ND_DEREF,
@@ -993,11 +755,6 @@ static Node *postfix(VirtualMachine *vm, Token **rest, Token *tok) {
                 type_arr(node->ty)->vec_ext) {
                 node = vector_swizzle(vm, node, tok->next);
             } else {
-                Node *call = method_call(vm, &tok, node, tok);
-                if (call) {
-                    node = call;
-                    continue;
-                }
                 node = struct_ref(vm, node, tok->next);
             }
             tok = tok->next->next;
@@ -1005,11 +762,6 @@ static Node *postfix(VirtualMachine *vm, Token **rest, Token *tok) {
         }
 
         if (equal(tok, "->")) {
-            Node *call = method_call(vm, &tok, node, tok);
-            if (call) {
-                node = call;
-                continue;
-            }
             // x->y is short for (*x).y
             Node *base_addr = node;
             Node *deref     = new_unary(vm, ND_DEREF, node, tok);
@@ -1773,434 +1525,10 @@ Node *new_call(VirtualMachine *vm, Node *fn, Node **args, int nargs,
     return finish_call(vm, fn, ty, head.next, param_ty, tok, false, &watch);
 }
 
-static bool is_keyed_arg(Token *tok) {
-    return equal(tok, ".") && tok->next->kind == TK_IDENT &&
-           equal(tok->next->next, "=");
-}
-
-bool token_is_name(Token *tok, Token *name) {
-    return name && tok->len == name->len &&
-           !strncmp(tok->loc, name->loc, tok->len);
-}
-
-CustomAttrUse *param_default_use(Type *param) {
-    for (CustomAttrUse *use = type_attrs(param)->custom_attrs; use;
-         use                = use->next)
-        if (!strcmp(use->name, "default"))
-            return use;
-    return NULL;
-}
-
-// Scans a parameter's @default tokens for names of `params`, skipping member
-// names. Returns the highest 1-based index named and marks each one in `named`;
-// `bad` and `bad_index` take the first token naming parameter `pos` or a later
-// one (NULL/0 when none).
-int param_default_scan(CustomAttrUse *use, Type *params, int pos, Token **bad,
-                       int *bad_index, bool *named) {
-    int highest = 0;
-    if (bad)
-        *bad = NULL;
-    if (bad_index)
-        *bad_index = 0;
-    if (!params)
-        return 0;
-    Token *prev  = use->tok->next;
-    int    depth = 0;
-    for (Token *tok = prev->next; tok->kind != TK_EOF;
-         prev = tok, tok = tok->next) {
-        if (equal(tok, "("))
-            depth++;
-        else if (equal(tok, ")") && depth-- == 0)
-            break;
-        if (tok->kind != TK_IDENT || equal(prev, ".") || equal(prev, "->"))
-            continue;
-        int i = 1;
-        for (Type *p = params; p; p = p->next, i++) {
-            if (!token_is_name(tok, p->param_name))
-                continue;
-            if (i > highest)
-                highest = i;
-            if (named)
-                named[i] = true;
-            if (i >= pos && bad && !*bad) {
-                *bad = tok;
-                if (bad_index)
-                    *bad_index = i;
-            }
-            break;
-        }
-    }
-    return highest;
-}
-
-// The earlier parameters named by the defaults a call will use, as the highest
-// 1-based position: those arguments are bound to temporaries.
-static int default_hoist_extent(KeyedArg *keyed, Type *param, int pos,
-                                bool *named) {
-    int extent = 0;
-    for (; param; param = param->next, pos++) {
-        KeyedArg *k = keyed;
-        while (k && !token_is_name(k->key, param->param_name))
-            k = k->next;
-        if (k)
-            continue;
-        CustomAttrUse *use = param_default_use(param);
-        if (!use)
-            break;
-        int highest =
-            param_default_scan(use, use->params, pos, NULL, NULL, named);
-        if (highest > extent)
-            extent = highest;
-    }
-    return extent;
-}
-
-static Obj *default_temp(VirtualMachine *vm, Type *ty, Token *tok) {
-    if (vm->compiler.current_fn)
-        return new_lvar(vm, "", 0, ty);
-    if (!vm->compiler.unevaluated)
-        error_tok(vm, tok,
-                  "a @default that names a parameter needs a call inside a "
-                  "function");
-    Obj *obj = arena_alloc(&vm->compiler.parser_arena, sizeof(Obj));
-    memset(obj, 0, sizeof(Obj));
-    obj->ty       = ty;
-    obj->align    = ty->align;
-    obj->is_local = true;
-    return obj;
-}
-
-// Binds an argument to a temporary that the call's defaults read by name.
-// settle_temps then stores the argument in it ahead of the call, or drops the
-// temporary when the argument can stand in for it.
-static void bind_temp(VirtualMachine *vm, Obj **temp, Node *arg, Token *tok) {
-    add_type(vm, arg);
-    Type *ty        = copy_type(vm, arg->ty);
-    ty->is_const    = false;
-    ty->is_volatile = false;
-    *temp           = default_temp(vm, ty, tok);
-}
-
-// Whether every temporary read in `n` can be replaced by the argument it holds.
-// Only plain arithmetic qualifies: a default that assigns to a parameter, takes
-// its address or sizes a VLA from it keeps the temporary.
-static bool temp_reads_replaceable(const Node *n) {
-    if (!n)
-        return true;
-    switch (n->kind) {
-        case ND_NUM:
-        case ND_VAR:
-        case ND_CAST:
-        case ND_NEG:
-        case ND_NOT:
-        case ND_BITNOT:
-        case ND_ADD:
-        case ND_SUB:
-        case ND_MUL:
-        case ND_DIV:
-        case ND_MOD:
-        case ND_BITAND:
-        case ND_BITOR:
-        case ND_BITXOR:
-        case ND_SHL:
-        case ND_SHR:
-        case ND_EQ:
-        case ND_NE:
-        case ND_LT:
-        case ND_LE:
-        case ND_LOGAND:
-        case ND_LOGOR:
-        case ND_COND:
-        case ND_COMMA:
-            break;
-        default:
-            return false;
-    }
-    for (const Type *t = n->ty; t; t = t->base)
-        if (t->kind == TY_VLA)
-            return false;
-    const NodeCtl *ctl = node_ctl((Node *)n);
-    return temp_reads_replaceable(n->lhs) && temp_reads_replaceable(n->rhs) &&
-           temp_reads_replaceable(ctl->cond) &&
-           temp_reads_replaceable(ctl->then) &&
-           temp_reads_replaceable(ctl->els);
-}
-
-// A copy of an argument that stands in for a temporary: conversions over one
-// leaf.
-static Node *clone_stand_in(VirtualMachine *vm, const Node *n) {
-    Node *copy = node_clone(vm, n);
-    copy->next = NULL;
-    if (n->kind == ND_CAST)
-        copy->lhs = clone_stand_in(vm, n->lhs);
-    return copy;
-}
-
-// Replaces the reads of temporaries that have a stand-in (`with[k]` for the
-// temporary of parameter k) and returns the new root.
-static Node *replace_temp_reads(VirtualMachine *vm, Node *n, Obj **temps,
-                                Node **with, int count) {
-    if (!n)
-        return NULL;
-    if (n->kind == ND_VAR) {
-        for (int k = 1; k < count; k++)
-            if (with[k] && temps[k] == n->var)
-                return clone_stand_in(vm, with[k]);
-        return n;
-    }
-    n->lhs             = replace_temp_reads(vm, n->lhs, temps, with, count);
-    n->rhs             = replace_temp_reads(vm, n->rhs, temps, with, count);
-    const NodeCtl *ctl = node_ctl(n);
-    Node          *c   = replace_temp_reads(vm, ctl->cond, temps, with, count);
-    Node          *t   = replace_temp_reads(vm, ctl->then, temps, with, count);
-    Node          *e   = replace_temp_reads(vm, ctl->els, temps, with, count);
-    if (c != ctl->cond || t != ctl->then || e != ctl->els) {
-        NodeCtl *w = node_ctl_mut(vm, n);
-        w->cond    = c;
-        w->then    = t;
-        w->els     = e;
-    }
-    return n;
-}
-
-// A literal, or a plain local when the call has no side effects, reads the same
-// where the default is evaluated.
-static bool arg_stands_in(const Node *arg, Obj **temps, int count, bool pure) {
-    const Node *leaf = arg;
-    while (leaf->kind == ND_CAST)
-        leaf = leaf->lhs;
-    if (leaf->kind == ND_NUM)
-        return true;
-    if (!pure || leaf->kind != ND_VAR)
-        return false;
-    const Obj *v = leaf->var;
-    if (!v || !v->is_local || v->is_static || v->is_function)
-        return false;
-    if (v->ty->is_volatile || v->ty->is_atomic)
-        return false;
-    if (v->ty->kind < TY_BOOL || v->ty->kind > TY_PTR)
-        return false;
-    for (int k = 1; k < count; k++)
-        if (temps[k] == v)
-            return false;
-    return true;
-}
-
-static void unlink_local(VirtualMachine *vm, Obj *temp) {
-    Obj **link = &vm->compiler.locals;
-    while (*link && *link != temp)
-        link = &(*link)->next;
-    if (*link)
-        *link = temp->next;
-}
-
-// Settles the temporaries bound for a call's defaults. An argument that can
-// stand in for its temporary is read in place of it; the others are stored in
-// their temporary ahead of the call (`*prelude`), in parameter order.
-// `first_omitted` is the position of the first argument a default or keyed
-// value supplied.
-static void settle_temps(VirtualMachine *vm, Node *head, Obj **temps,
-                         int nparams, int extent, int first_omitted,
-                         Node **prelude, Token *tok) {
-    int     count = nparams + 2;
-    Node ***slot  = arena_alloc(&vm->compiler.parser_arena,
-                                sizeof(Node **) * (size_t)(count + 1));
-    Node  **with =
-        arena_alloc(&vm->compiler.parser_arena, sizeof(Node *) * (size_t)count);
-    memset(with, 0, sizeof(Node *) * (size_t)count);
-    static Node *none = NULL;
-    for (int i = 0; i <= count; i++)
-        slot[i] = &none;
-    slot[1] = &head->next;
-    for (int pos = 1; pos <= nparams && *slot[pos]; pos++)
-        slot[pos + 1] = &(*slot[pos])->next;
-
-    bool pure = true;
-    for (Node *a = head->next; a; a = a->next)
-        pure = pure && !node_has_side_effects(a);
-    bool replaceable = true;
-    for (int pos = first_omitted; pos <= nparams && *slot[pos]; pos++)
-        replaceable = replaceable && temp_reads_replaceable(*slot[pos]);
-
-    for (int pos = 1; pos <= nparams && *slot[pos]; pos++) {
-        Node *arg = *slot[pos];
-        if (replaceable && pos >= first_omitted) {
-            Node *replaced = replace_temp_reads(vm, arg, temps, with, count);
-            replaced->next = arg->next;
-            *slot[pos] = arg = replaced;
-            slot[pos + 1]    = &arg->next;
-        }
-        Obj *temp = pos <= extent ? temps[pos] : NULL;
-        if (!temp)
-            continue;
-        if (replaceable && arg_stands_in(arg, temps, count, pure)) {
-            with[pos] = arg;
-            if (vm->compiler.current_fn)
-                unlink_local(vm, temp);
-            continue;
-        }
-        Node *next = arg->next;
-        arg->next  = NULL;
-        Node *store =
-            new_binary(vm, ND_ASSIGN, new_var_node(vm, temp, tok), arg, tok);
-        *prelude =
-            *prelude ? new_binary(vm, ND_COMMA, *prelude, store, tok) : store;
-        Node *read = new_var_node(vm, temp, tok);
-        add_type(vm, read);
-        read->next    = next;
-        *slot[pos]    = read;
-        slot[pos + 1] = &read->next;
-    }
-}
-
-// A checked pointer argument stays in the call, where its bounds are verified,
-// so a default cannot name one.
-static bool hoists_param(VirtualMachine *vm, Type *param, bool named,
-                         Token *tok) {
-    if (param->checked_kind == CHECKED_NONE)
-        return true;
-    if (named)
-        error_tok(vm, tok,
-                  "a @default cannot name the checked pointer parameter "
-                  "'%.*s'",
-                  param->param_name->len, param->param_name->loc);
-    return false;
-}
-
-// Re-parses a parameter's @default argument for a call that omits it. Names
-// resolve at file scope, so a local of the caller cannot change the value; a
-// compound literal gets its storage in the caller. The parameters before `pos`
-// that were bound to `temps` are visible by name.
-static Node *parse_param_default(VirtualMachine *vm, CustomAttrUse *use,
-                                 Obj **temps, int pos) {
-    Scope *saved = vm->compiler.scope;
-    Scope *file  = saved;
-    while (file->next)
-        file = file->next;
-    bool in_function = saved->next != NULL;
-    bool bound       = false;
-    int  i           = 1;
-    for (Type *p = use->params; p && i < pos; p = p->next, i++)
-        bound |= p->param_name && temps[i];
-    vm->compiler.scope = file;
-    if (in_function || bound)
-        enter_scope(vm);
-    i = 1;
-    for (Type *p = use->params; p && i < pos; p = p->next, i++)
-        if (p->param_name && temps[i])
-            push_scope(vm, p->param_name->loc, p->param_name->len)->var =
-                temps[i];
-
-    Token *tok = use->tok->next->next;
-    Node  *arg = assign(vm, &tok, tok);
-    if (!equal(tok, ")"))
-        error_tok(vm, tok, "@default takes one default value expression");
-
-    if (in_function || bound)
-        leave_scope(vm);
-    vm->compiler.scope = saved;
-    add_type(vm, arg);
-    return arg;
-}
-
-// Supplies the parameters a call leaves out from its keyed arguments and from
-// the parameters' @default values, checking each against its parameter.
-// Stops at the first parameter with neither, which finish_call reports. The
-// arguments up to the last parameter a default names go through temporaries
-// (`*prelude`), in parameter order.
-static void fill_omitted_args(VirtualMachine *vm, CheckedCallWatch *watch,
-                              Type *ty, Type **param_ty, int *index, Node *head,
-                              Node **cur, KeyedArg *keyed, bool direct,
-                              Token *tok, Node **prelude) {
-    if (keyed && !direct)
-        error_tok(vm, keyed->key,
-                  "keyed arguments need a direct call to a function");
-
-    for (KeyedArg *k = keyed; k; k = k->next) {
-        int   pos = 0;
-        Type *p   = ty->params;
-        for (; p && !token_is_name(k->key, p->param_name); p = p->next)
-            pos++;
-        if (!p)
-            error_tok(vm, k->key, "no parameter named '%.*s'", k->key->len,
-                      k->key->loc);
-        if (pos < *index - 1)
-            error_tok(vm, k->key,
-                      "parameter '%.*s' already has a positional argument",
-                      k->key->len, k->key->loc);
-        for (KeyedArg *prev = keyed; prev != k; prev = prev->next)
-            if (token_is_name(k->key, prev->key))
-                error_tok(vm, k->key, "parameter '%.*s' is given twice",
-                          k->key->len, k->key->loc);
-    }
-
-    int nparams = 0;
-    for (Type *p = ty->params; p; p = p->next)
-        nparams++;
-    Obj **temps =
-        arena_alloc(&vm->compiler.parser_arena, sizeof(Obj *) * (nparams + 2));
-    bool *named =
-        arena_alloc(&vm->compiler.parser_arena, sizeof(bool) * (nparams + 2));
-    memset(temps, 0, sizeof(Obj *) * (nparams + 2));
-    memset(named, 0, sizeof(bool) * (nparams + 2));
-    int extent =
-        direct ? default_hoist_extent(keyed, *param_ty, *index, named) : 0;
-    int first_omitted = *index;
-    if (extent) {
-        Node *arg = head->next;
-        Type *p   = ty->params;
-        for (int pos = 1; arg && pos < *index && pos <= extent;
-             pos++, p = p->next, arg = arg->next)
-            if (hoists_param(vm, p, named[pos], tok))
-                bind_temp(vm, &temps[pos], arg, tok);
-    }
-
-    while (*param_ty) {
-        int   pos = *index;
-        Node *arg = NULL;
-        for (KeyedArg *k = keyed; k && !arg; k = k->next)
-            if (token_is_name(k->key, (*param_ty)->param_name))
-                arg = k->value;
-        if (!arg && direct) {
-            CustomAttrUse *use = param_default_use(*param_ty);
-            if (use)
-                arg = parse_param_default(vm, use, temps, pos);
-        }
-        if (!arg)
-            break;
-        Type *param = *param_ty;
-        arg         = check_call_arg(vm, watch, ty, param_ty, index, arg, tok);
-        if (arg && pos <= extent && hoists_param(vm, param, named[pos], tok))
-            bind_temp(vm, &temps[pos], arg, tok);
-        if (arg)
-            *cur = (*cur)->next = arg;
-    }
-    if (extent)
-        settle_temps(vm, head, temps, nparams, extent, first_omitted, prelude,
-                     tok);
-}
-
-// Puts `prelude` ahead of a call, in the call's own argument prelude when it
-// has one.
-static Node *prepend_call_prelude(VirtualMachine *vm, Node *call, Node *prelude,
-                                  Token *tok) {
-    if (call->kind == ND_COMMA && call->call_prelude) {
-        call->lhs = new_binary(vm, ND_COMMA, prelude, call->lhs, tok);
-        add_type(vm, call);
-        return call;
-    }
-    Node *wrapped         = new_binary(vm, ND_COMMA, prelude, call, tok);
-    wrapped->call_prelude = true;
-    add_type(vm, wrapped);
-    return wrapped;
-}
-
-// `recv`, when set, is an already-built first argument (a method receiver).
 // `pre`, when set, is the list of arguments already parsed, and `tok` the
 // closing `)`.
 static Node *funcall_impl(VirtualMachine *vm, Token **rest, Token *tok,
-                          Node *fn, Node *recv, Node *pre,
-                          KeyedArg *pre_keyed) {
+                          Node *fn, Node *pre) {
     add_type(vm, fn);
 
     if (fn->ty->kind != TY_FUNC &&
@@ -2214,18 +1542,8 @@ static Node *funcall_impl(VirtualMachine *vm, Token **rest, Token *tok,
     Node *cur             = &head;
     bool  deferred_splice = false;
     bool  parsed_arg      = false;
-    bool       direct = fn->kind == ND_VAR && fn->var && fn->var->is_function;
-    KeyedArg        *keyed  = pre_keyed;
-    KeyedArg **keyed_tail            = &keyed;
     CheckedCallWatch watch           = cc_checked_call_watch(vm, fn, tok);
     int              index           = 1;
-
-    if (recv) {
-        add_type(vm, recv);
-        recv = check_call_arg(vm, &watch, ty, &param_ty, &index, recv, tok);
-        if (recv)
-            cur = cur->next = recv;
-    }
 
     Node *next_pre = pre;
     while (pre ? next_pre != NULL : !equal(tok, ")")) {
@@ -2238,21 +1556,6 @@ static Node *funcall_impl(VirtualMachine *vm, Token **rest, Token *tok,
             if (parsed_arg)
                 tok = skip(vm, tok, ",");
             parsed_arg = true;
-
-            if (!deferred_splice && is_keyed_arg(tok)) {
-                KeyedArg *k =
-                    arena_alloc(&vm->compiler.parser_arena, sizeof(KeyedArg));
-                k->key   = tok->next;
-                tok      = tok->next->next->next;
-                k->value = assign(vm, &tok, tok);
-                add_type(vm, k->value);
-                *keyed_tail = k;
-                keyed_tail  = &k->next;
-                continue;
-            }
-            if (keyed && !equal(tok, ")"))
-                error_tok(vm, tok,
-                          "positional argument after a keyed argument");
 
             arg = assign(vm, &tok, tok);
             add_type(vm, arg);
@@ -2273,27 +1576,19 @@ static Node *funcall_impl(VirtualMachine *vm, Token **rest, Token *tok,
         cur = cur->next = arg;
     }
 
-    Node *hoisted = NULL;
-    if (!deferred_splice && (keyed || (param_ty && direct)))
-        fill_omitted_args(vm, &watch, ty, &param_ty, &index, &head, &cur, keyed,
-                          direct, tok, &hoisted);
-
     Node *node = finish_call(vm, fn, ty, head.next, param_ty, tok,
                              deferred_splice, &watch);
-    if (hoisted)
-        node = prepend_call_prelude(vm, node, hoisted, tok);
     *rest = skip(vm, tok, ")");
     return node;
 }
 
-static Node *funcall(VirtualMachine *vm, Token **rest, Token *tok, Node *fn,
-                     Node *recv) {
-    return funcall_impl(vm, rest, tok, fn, recv, NULL, NULL);
+static Node *funcall(VirtualMachine *vm, Token **rest, Token *tok, Node *fn) {
+    return funcall_impl(vm, rest, tok, fn, NULL);
 }
 
 static Node *funcall_parsed(VirtualMachine *vm, Token **rest, Token *close,
-                            Node *fn, Node *args, KeyedArg *keyed) {
-    return funcall_impl(vm, rest, close, fn, NULL, args, keyed);
+                            Node *fn, Node *args) {
+    return funcall_impl(vm, rest, close, fn, args);
 }
 
 // The call `Name(args)` of function template `t` whose arguments are deduced:
@@ -2307,11 +1602,6 @@ static Node *deduced_call(VirtualMachine *vm, Token **rest, Token *tok,
     while (!equal(p, ")")) {
         if (cur != &head)
             p = skip(vm, p, ",");
-        if (is_keyed_arg(p))
-            error_tok(vm, p,
-                      "a call of template '%s' that deduces its arguments "
-                      "takes positional arguments; write '@inst(...)'",
-                      t->name);
         Node *arg = assign(vm, &p, p);
         add_type(vm, arg);
         if (arg->kind == ND_VAR && arg->var && arg->var->is_splice_placeholder)
@@ -2325,38 +1615,18 @@ static Node *deduced_call(VirtualMachine *vm, Token **rest, Token *tok,
         cc_deduce_call(vm, t, expl, nexplicit, head.next, site);
     mark_function_referenced(vm, inst->fn);
     return funcall_parsed(vm, rest, p, new_var_node(vm, inst->fn, site),
-                          head.next, NULL);
+                          head.next);
 }
 
-// The arguments of the call whose `(` is `lparen`, typed: the positional ones
-// in `*args` and the keyed ones in `*keyed`. Returns the closing `)`.
-static Token *parse_call_args(VirtualMachine *vm, Token *lparen, Node **args,
-                              KeyedArg **keyed) {
-    Token     *p          = lparen->next;
-    Node       head       = {};
-    Node      *cur        = &head;
-    KeyedArg **keyed_tail = keyed;
-    *keyed                = NULL;
+// The arguments of the call whose `(` is `lparen`, typed. Returns the closing
+// `)`.
+static Token *parse_call_args(VirtualMachine *vm, Token *lparen, Node **args) {
+    Token *p    = lparen->next;
+    Node   head = {};
+    Node  *cur  = &head;
     while (!equal(p, ")")) {
-        if (cur != &head || *keyed)
+        if (cur != &head)
             p = skip(vm, p, ",");
-        if (is_keyed_arg(p)) {
-            KeyedArg *k =
-                arena_alloc(&vm->compiler.parser_arena, sizeof(KeyedArg));
-            k->key = p->next;
-            for (KeyedArg *prev = *keyed; prev; prev = prev->next)
-                if (token_is_name(k->key, prev->key))
-                    error_tok(vm, k->key, "parameter '%.*s' is given twice",
-                              k->key->len, k->key->loc);
-            p        = p->next->next->next;
-            k->value = assign(vm, &p, p);
-            add_type(vm, k->value);
-            *keyed_tail = k;
-            keyed_tail  = &k->next;
-            continue;
-        }
-        if (*keyed)
-            error_tok(vm, p, "positional argument after a keyed argument");
         Node *arg = assign(vm, &p, p);
         add_type(vm, arg);
         if (arg->kind == ND_VAR && arg->var && arg->var->is_splice_placeholder)
@@ -2369,30 +1639,21 @@ static Token *parse_call_args(VirtualMachine *vm, Token *lparen, Node **args,
     return p;
 }
 
-// A method call whose arguments are parsed: `recv` is the first argument.
-static Node *method_funcall_parsed(VirtualMachine *vm, Token **rest,
-                                   Token *close, Node *fn, Node *recv,
-                                   Node *args, KeyedArg *keyed) {
-    return funcall_impl(vm, rest, close, fn, recv, args, keyed);
-}
-
 // The call `name(args)` of an overload set: the member the arguments select,
 // or the instance of function template `tmpl` of the same name when that
 // ranks better.
 static Node *overloaded_call(VirtualMachine *vm, Token **rest, Token *lparen,
                              OverloadSet *set, Template *tmpl, Token *site) {
-    Node     *args  = NULL;
-    KeyedArg *keyed = NULL;
-    Token    *p     = parse_call_args(vm, lparen, &args, &keyed);
-    TemplateCall *call  = tmpl && !keyed
-                              ? cc_template_call_candidate(vm, tmpl, args, site)
-                              : NULL;
-    Obj          *fn    = cc_overload_resolve(vm, site, set, args, keyed, call);
+    Node         *args = NULL;
+    Token        *p    = parse_call_args(vm, lparen, &args);
+    TemplateCall *call =
+        tmpl ? cc_template_call_candidate(vm, tmpl, args, site) : NULL;
+    Obj *fn = cc_overload_resolve(vm, site, set, args, call);
     if (!fn)
         fn = cc_template_call_instantiate(vm, call, site)->fn;
     mark_function_referenced(vm, fn);
     fn->is_used = true;
-    return funcall_parsed(vm, rest, p, new_var_node(vm, fn, site), args, keyed);
+    return funcall_parsed(vm, rest, p, new_var_node(vm, fn, site), args);
 }
 
 // #1224: whether two _Generic association type-names collide under C23
@@ -4515,7 +3776,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
     if (fwd) {
         Token *name_tok = tok;
         return funcall(vm, rest, skip(vm, tok->next, "("),
-                       new_var_node(vm, fwd, name_tok), NULL);
+                       new_var_node(vm, fwd, name_tok));
     }
 
     // __builtin_fabs/sqrt/floor/... (+ f/l): forward to libm like the mem*
@@ -4806,15 +4067,6 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         (equal(tok, "__cccc_template") || equal(tok, "__cccc_specialize")))
         cc_template_misplaced(vm, tok);
 
-    if (static_call_ahead(vm, tok)) {
-        Token *dot;
-        Token *saved                 = vm->compiler.static_call_tok;
-        vm->compiler.static_call_tok = tok;
-        Type *ty                     = typename(vm, &dot, tok);
-        vm->compiler.static_call_tok = saved;
-        return type_method_call(vm, rest, ty, dot);
-    }
-
     if (vm->compiler.saw_templates && equal(tok, "__cccc_inst")) {
         TemplateArg expl[TMPL_MAX_ARGS];
         int         nexplicit;
@@ -4825,9 +4077,6 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
             return deduced_call(vm, rest, after, deduced, expl, nexplicit, tok);
         TemplateInstance *inst = cc_parse_template_inst(vm, rest, tok);
         if (inst->tmpl->kind != TMPL_FUNC) {
-            if (equal(*rest, "("))
-                return constructor_call(vm, rest, inst->ty, tok->next->next,
-                                        *rest);
             error_tok(vm, tok, "template '%s' is a type, not a function",
                       inst->tmpl->name);
         }
@@ -4841,16 +4090,6 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
     if (tok->kind == TK_IDENT) {
         // Variable or enum constant
         VarScope *sc = find_var(vm, tok);
-        if (vm->compiler.in_param_default && sc && sc->enum_ty) {
-            Scope *file = vm->compiler.scope;
-            while (file->next)
-                file = file->next;
-            if (scope_find_var(file, tok->loc, tok->len) != sc)
-                error_tok(vm, tok,
-                          "a @default cannot use a name declared in the "
-                          "parameter list");
-        }
-
         *rest        = tok->next;
 
         // #887 repro 2: compile_macro_program isolates the comptime compile
@@ -5060,12 +4299,6 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
             }
         }
 
-        if (equal(tok->next, "(")) {
-            Type *ctor_ty = find_typedef(vm, tok);
-            if (ctor_ty)
-                return constructor_call(vm, rest, ctor_ty, tok, tok->next);
-        }
-
         // A function template named by a bare call: its arguments are deduced.
         if (!sc && vm->compiler.saw_templates && equal(tok->next, "(")) {
             Template *t = cc_find_template(vm, tok);
@@ -5091,10 +4324,6 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
                 while (!equal(tok, ")")) {
                     if (cur != &head)
                         tok = skip(vm, tok, ",");
-                    if (is_keyed_arg(tok))
-                        error_tok(vm, tok->next,
-                                  "keyed arguments do not apply to a "
-                                  "@comptime function");
                     Node *arg = assign(vm, &tok, tok);
                     cur = cur->next = arg;
                     arg_count++;

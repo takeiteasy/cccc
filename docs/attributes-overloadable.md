@@ -83,30 +83,7 @@ f(s);        // f(int): promotion beats conversion
 f(1.0f);     // f(double)
 ```
 
-A call with no viable candidate is `no matching function for call to 'f'`, and one with several best candidates is `call to 'f' is ambiguous`; both list the candidates with their parameter names and defaults. A string literal ranks as `char *`.
-
-## Defaults and keyed arguments
-
-A parameter with `@default` is optional, and `.name = value` gives an argument by parameter name, as for any function ([methods.md](methods.md)). Both take part in choosing the function.
-
-```c
-int __attribute__((overloadable)) area(int w, int h @default(24));
-int __attribute__((overloadable)) area(double r);
-
-area(5);            // area(int, int), h = 24
-area(.h = 2, .w = 5);
-area(2.0);          // area(double)
-```
-
-| Rule | Example |
-|---|---|
-| A function is a candidate when every parameter has an argument or a default | `area()` matches neither function above |
-| A key matches parameters by name; a function without that name is not a candidate | `area(.r = 1.0)` is `area(double)` |
-| A key cannot name a parameter that already has a positional argument | `area(1, .w = 2)` has no candidate |
-| An omitted default has no rank, so only the arguments given are compared | `f(1)` with `f(int)` and `f(int, int b @default(0))` is ambiguous |
-| Positional arguments come first, then keyed ones | `area(.w = 1, 2)` is an error |
-
-The unmarked function of a name takes defaults and keys too. An argument is checked against its parameter once the function is chosen.
+A call with no viable candidate is `no matching function for call to 'f'`, and one with several best candidates is `call to 'f' is ambiguous`; both list the candidates with their parameter names. A string literal ranks as `char *`.
 
 ## Taking the address
 
@@ -159,45 +136,6 @@ f(2.0);    // f<double>: its parameter matches exactly
 | A set with a template always needs a target type | `void *p = f;` is an error even when the set has one function |
 
 An error lists the template with the parameter types its arguments deduced: `candidate template: f(int *)`.
-
-## Methods and operators
-
-Overloadable functions can share a method name or an operator. The call picks among them as it does for a function call.
-
-```c
-typedef struct { int x, y; } Vec;
-
-[[cccc::method(Vec, scale)]]
-__attribute__((overloadable))
-Vec vec_scale_int(Vec *self, int k);
-
-[[cccc::method(Vec, scale)]]
-__attribute__((overloadable))
-Vec vec_scale_dbl(Vec *self, double k);
-
-[[cccc::operator(*)]]
-__attribute__((overloadable))
-Vec vec_mul_dbl(Vec a, double k);
-
-v.scale(2);        // vec_scale_int
-Vec.scale(&v, 2.0);  // vec_scale_dbl
-v * 2.5;           // vec_mul_dbl
-```
-
-| Rule | Behavior |
-|---|---|
-| Who may share a method name | Overloadable functions only; two plain functions for one (`T`, name) are an error |
-| Static and instance | One name is all static or all instance: `method 'f' cannot be both static and an instance method` |
-| `s.f(args)` | The receiver is not ranked; the arguments after it are |
-| `T.f(args)` | Every parameter is ranked, the receiver of an instance method included |
-| Operators | An exact match on the operand types wins, then an operator template, then the overloadable functions are ranked on the operands |
-| `a != b`, `a < b` | An exact function for the operator, `==` or `<=>` is tried before any ranked one |
-| `a[i]` | An overloadable `[]` function takes the index types it names exactly, then ranked |
-| Plain function of the set | The unmarked function of a name keeps its plain name and cannot be a method of the same name |
-| In a block | A method or operator declared in a block belongs to its type and outlives the block, unlike a block's overload set ([methods.md](methods.md#declaring)) |
-| In a struct body | `@overloadable` on an in-struct method or operator ([methods.md](methods.md#defining-in-the-struct)) |
-
-A call with no match is `no matching function for call to 'f'`, and one with several best candidates is `call to 'f' is ambiguous`, as for a function. For an operator the candidates are named `operator*`; an operator with no matching function is still `invalid operands to *`.
 
 ## Names in the output
 

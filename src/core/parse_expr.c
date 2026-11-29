@@ -1075,32 +1075,12 @@ static Node *relational(VirtualMachine *vm, Token **rest, Token *tok);
 
 static bool is_aggregate(Type *ty);
 
-// A comparison of lhs and rhs: the bound operator, `!(a == b)` for an unbound
-// `!=`, `cmp(a, b) <op> 0` for an unbound relational operator with a `<=>`
-// function, else the built-in node. A struct or union operand has no built-in
+// A comparison of lhs and rhs. A struct or union operand has no built-in
 // comparison. `swap` stores `a > b` as `b < a`.
 static Node *new_comparison(VirtualMachine *vm, const char *sym, NodeKind kind,
                             bool swap, Node *lhs, Node *rhs, Token *tok) {
     add_type(vm, lhs);
     add_type(vm, rhs);
-    for (int ranked = 0; ranked < 2; ranked++) {
-        Node *ov = try_bound_operator(vm, sym, lhs, rhs, tok, ranked);
-        if (!ov && !strcmp(sym, "!=")) {
-            Node *eq = try_bound_operator(vm, "==", lhs, rhs, tok, ranked);
-            if (eq)
-                ov = new_unary(vm, ND_NOT, eq, tok);
-        }
-        if (ov)
-            return ov;
-        if (sym[0] == '<' || sym[0] == '>') {
-            Node *cmp = try_bound_operator(vm, "<=>", lhs, rhs, tok, ranked);
-            if (cmp) {
-                Node *zero = new_num(vm, 0, tok);
-                return swap ? new_binary(vm, kind, zero, cmp, tok)
-                            : new_binary(vm, kind, cmp, zero, tok);
-            }
-        }
-    }
     if (is_aggregate(lhs->ty) || is_aggregate(rhs->ty))
         error_tok(vm, tok, "invalid operands to %s", sym);
     unify_vector_sign(vm, &lhs, &rhs);
@@ -1186,62 +1166,15 @@ static Node *equality(VirtualMachine *vm, Token **rest, Token *tok) {
 
 static Node *shift(VirtualMachine *vm, Token **rest, Token *tok);
 
-static bool at_threeway(Token *tok) {
-    return equal(tok, "<=") && equal(tok->next, ">") && !tok->next->has_space;
-}
-
-// `a <=> b`: the bound `<=>` function for struct or union operands, else -1, 0
-// or 1 as `(a > b) - (a < b)` over temporaries so each operand is evaluated
-// once. A NaN operand gives 0.
-static Node *new_threeway(VirtualMachine *vm, Node *lhs, Node *rhs,
-                          Token *tok) {
-    add_type(vm, lhs);
-    add_type(vm, rhs);
-    Node *ov = try_overloaded_op(vm, "<=>", lhs, rhs, tok);
-    if (ov)
-        return ov;
-    bool lscalar = is_numeric(lhs->ty) || lhs->ty->kind == TY_PTR;
-    bool rscalar = is_numeric(rhs->ty) || rhs->ty->kind == TY_PTR;
-    if (!lscalar || !rscalar)
-        error_tok(vm, tok, "invalid operands to <=>");
-    Obj  *a   = new_lvar(vm, "", 0, unqualified(vm, lhs->ty));
-    Obj  *b   = new_lvar(vm, "", 0, unqualified(vm, rhs->ty));
-    Node *set = new_binary(
-        vm, ND_COMMA,
-        new_binary(vm, ND_ASSIGN, new_var_node(vm, a, tok), lhs, tok),
-        new_binary(vm, ND_ASSIGN, new_var_node(vm, b, tok), rhs, tok), tok);
-    Node *gt = new_binary(vm, ND_LT, new_var_node(vm, b, tok),
-                          new_var_node(vm, a, tok), tok);
-    Node *lt = new_binary(vm, ND_LT, new_var_node(vm, a, tok),
-                          new_var_node(vm, b, tok), tok);
-    return new_binary(vm, ND_COMMA, set, new_binary(vm, ND_SUB, gt, lt, tok),
-                      tok);
-}
-
-// threeway = shift ("<=>" shift)?
-// TODO(#1781): a declared operator symbol at the shift level.
-static Node *threeway(VirtualMachine *vm, Token **rest, Token *tok) {
-    Node *node = shift(vm, &tok, tok);
-    if (at_threeway(tok)) {
-        Token *start = tok;
-        Node  *rhs   = shift(vm, &tok, tok->next->next);
-        node         = new_threeway(vm, node, rhs, start);
-        if (at_threeway(tok))
-            error_tok(vm, tok, "<=> does not associate; parenthesize");
-    }
-    *rest = tok;
-    return node;
-}
-
-// relational = threeway ("<" threeway | "<=" shift | ">" shift | ">=" shift)*
+// relational = shift ("<" shift | "<=" shift | ">" shift | ">=" shift)*
 static Node *relational(VirtualMachine *vm, Token **rest, Token *tok) {
-    Node *node = threeway(vm, &tok, tok);
+    Node *node = shift(vm, &tok, tok);
 
     for (;;) {
         Token *start = tok;
 
         if (equal(tok, "<")) {
-            Node *rhs = threeway(vm, &tok, tok->next);
+            Node *rhs = shift(vm, &tok, tok->next);
             if (vm->compiler.warnings & CCCC_WARN_TAUTOLOGICAL_COMPARE) {
                 add_type(vm, node);
                 add_type(vm, rhs);
@@ -1273,7 +1206,7 @@ static Node *relational(VirtualMachine *vm, Token **rest, Token *tok) {
         }
 
         if (equal(tok, "<=")) {
-            Node *rhs = threeway(vm, &tok, tok->next);
+            Node *rhs = shift(vm, &tok, tok->next);
             if (vm->compiler.warnings & CCCC_WARN_TAUTOLOGICAL_COMPARE) {
                 add_type(vm, node);
                 add_type(vm, rhs);
@@ -1300,7 +1233,7 @@ static Node *relational(VirtualMachine *vm, Token **rest, Token *tok) {
         }
 
         if (equal(tok, ">")) {
-            Node *rhs = threeway(vm, &tok, tok->next);
+            Node *rhs = shift(vm, &tok, tok->next);
             if (vm->compiler.warnings & CCCC_WARN_TAUTOLOGICAL_COMPARE) {
                 add_type(vm, node);
                 add_type(vm, rhs);
@@ -1333,7 +1266,7 @@ static Node *relational(VirtualMachine *vm, Token **rest, Token *tok) {
         }
 
         if (equal(tok, ">=")) {
-            Node *rhs = threeway(vm, &tok, tok->next);
+            Node *rhs = shift(vm, &tok, tok->next);
             if (vm->compiler.warnings & CCCC_WARN_TAUTOLOGICAL_COMPARE) {
                 add_type(vm, node);
                 add_type(vm, rhs);
@@ -1496,480 +1429,8 @@ static Node *sequence_after(VirtualMachine *vm, Node *prefix, Node *result,
     return prefix ? new_binary(vm, ND_COMMA, prefix, result, tok) : result;
 }
 
-static const char *const overloadable_ops[] = {
-    "+",  "-",  "*",  "/",  "%", "&",  "|", "^",
-    "<<", ">>", "==", "!=", "<", "<=", ">", ">=", "~", "!"};
-
-// The operator [[cccc::operator(...)]] names at tok, or NULL if it cannot be
-// overloaded. *rest is the token after it. `<=>` is the two tokens `<=` `>`,
-// `[]` the two tokens `[` `]`.
-const char *overloadable_operator(Token *tok, Token **rest) {
-    if (equal(tok, "<=") && equal(tok->next, ">") && !tok->next->has_space) {
-        *rest = tok->next->next;
-        return "<=>";
-    }
-    if (equal(tok, "[") && equal(tok->next, "]")) {
-        *rest = tok->next->next;
-        return "[]";
-    }
-    for (size_t i = 0; i < sizeof(overloadable_ops) / sizeof(*overloadable_ops);
-         i++)
-        if (equal(tok, overloadable_ops[i])) {
-            *rest = tok->next;
-            return overloadable_ops[i];
-        }
-    return NULL;
-}
-
-// The name an in-struct `operator+` is mangled with: T_operator_add.
-const char *operator_name(const char *sym, bool unary) {
-    static const char *const names[][2] = {
-        {"+", "add"},   {"-", "sub"},   {"*", "mul"}, {"/", "div"},
-        {"%", "mod"},   {"&", "and"},   {"|", "or"},  {"^", "xor"},
-        {"<<", "shl"},  {">>", "shr"},  {"==", "eq"}, {"!=", "ne"},
-        {"<", "lt"},    {"<=", "le"},   {">", "gt"},  {">=", "ge"},
-        {"<=>", "cmp"}, {"[]", "index"}};
-    static const char *const unary_names[][2] = {
-        {"-", "neg"}, {"+", "pos"}, {"!", "not"}, {"~", "compl"}};
-    if (unary)
-        for (size_t i = 0; i < sizeof(unary_names) / sizeof(*unary_names); i++)
-            if (!strcmp(sym, unary_names[i][0]))
-                return unary_names[i][1];
-    for (size_t i = 0; i < sizeof(names) / sizeof(*names); i++)
-        if (!strcmp(sym, names[i][0]))
-            return names[i][1];
-    return NULL;
-}
-
 static bool is_aggregate(Type *ty) {
     return ty->kind == TY_STRUCT || ty->kind == TY_UNION;
-}
-
-// A pointer-to-aggregate parameter takes its operand by address.
-static Type *operator_operand(VirtualMachine *vm, Type *param, bool *by_addr) {
-    *by_addr =
-        param->kind == TY_PTR && is_aggregate(unqualified(vm, param->base));
-    return unqualified(vm, *by_addr ? param->base : param);
-}
-
-// Bindings are bucketed by the root of the aggregate's `origin` chain: two
-// struct/union types are compatible only when those roots are the same Type.
-static Type *aggregate_root(Type *ty) {
-    while (ty->origin)
-        ty = ty->origin;
-    return ty;
-}
-
-typedef struct {
-    char  stack[192];
-    char *data;
-    int   len;
-} BindingKey;
-
-static void binding_key(BindingKey *k, Type *agg, char space, const char *name,
-                        int name_len) {
-    Type *root = aggregate_root(agg);
-    k->len     = (int)sizeof(root) + 1 + name_len;
-    k->data    = k->len <= (int)sizeof(k->stack) ? k->stack : malloc(k->len);
-    memcpy(k->data, &root, sizeof(root));
-    k->data[sizeof(root)] = space;
-    memcpy(k->data + sizeof(root) + 1, name, name_len);
-}
-
-static void binding_key_free(BindingKey *k) {
-    if (k->data != k->stack)
-        free(k->data);
-}
-
-// The newest entry index + 1 for (agg, space, name), or 0.
-static int binding_head(Compiler *c, Type *agg, char space, const char *name,
-                        int name_len) {
-    BindingKey k;
-    binding_key(&k, agg, space, name, name_len);
-    int head = (int)(intptr_t)hashmap_get2(&c->binding_index, k.data, k.len);
-    binding_key_free(&k);
-    return head;
-}
-
-static void binding_set_head(Compiler *c, Type *agg, char space,
-                             const char *name, int name_len, int head) {
-    BindingKey k;
-    binding_key(&k, agg, space, name, name_len);
-    hashmap_put2(&c->binding_index, k.data, k.len, (void *)(intptr_t)head);
-    binding_key_free(&k);
-}
-
-// Operators are bucketed by their aggregate operand, lhs first.
-static Type *operator_bucket_type(Type *lhs, Type *rhs) {
-    return is_aggregate(lhs) ? lhs : rhs;
-}
-
-void register_operator(VirtualMachine *vm, Obj *fn, Type *ty, Token *tok) {
-    Compiler *c = &vm->compiler;
-    Type     *lp = ty->params;
-    Type     *rp = lp ? lp->next : NULL;
-    const char *sym        = type_attrs(ty)->operator_sym;
-    bool unary_only = !strcmp(sym, "~") || !strcmp(sym, "!");
-    bool either     = !strcmp(sym, "+") || !strcmp(sym, "-");
-    bool unary      = lp && !rp && (unary_only || either);
-    if (!unary && (!rp || rp->next || ty->is_variadic || unary_only))
-        error_tok(vm, tok,
-                  unary_only ? "operator function '%s' must take one parameter"
-                  : either   ? "operator function '%s' must take one or two "
-                               "parameters"
-                             : "operator function '%s' must take two "
-                               "parameters",
-                  obj_display_name(fn));
-
-    OperatorEntry e = {.sym = sym, .fn = fn};
-    e.lhs           = operator_operand(vm, lp, &e.lhs_ptr);
-    if (unary) {
-        if (ty->is_variadic || !is_aggregate(e.lhs))
-            error_tok(vm, tok,
-                      "operator function '%s' needs a struct or union "
-                      "operand",
-                      obj_display_name(fn));
-        if (sym[0] == '!' && !is_integer(ty->return_ty) &&
-            !is_flonum(ty->return_ty) && ty->return_ty->kind != TY_PTR)
-            error_tok(vm, tok, "operator function '%s' must return a scalar",
-                      obj_display_name(fn));
-    } else {
-        e.rhs = operator_operand(vm, rp, &e.rhs_ptr);
-    }
-    bool subscript = !strcmp(sym, "[]");
-    if (subscript && !is_aggregate(e.lhs))
-        error_tok(vm, tok,
-                  "subscript operator function '%s' needs a struct or union "
-                  "first operand",
-                  obj_display_name(fn));
-    if (!unary && !is_aggregate(e.lhs) && !is_aggregate(e.rhs))
-        error_tok(vm, tok,
-                  "operator function '%s' needs a struct or union operand",
-                  obj_display_name(fn));
-    if (subscript &&
-        (ty->return_ty->kind != TY_PTR || ty->return_ty->base->kind == TY_VOID))
-        error_tok(vm, tok,
-                  "subscript operator function '%s' must return a pointer to "
-                  "an object",
-                  obj_display_name(fn));
-
-    bool shift      = !strcmp(sym, "<<") || !strcmp(sym, ">>");
-    bool comparison = !unary && !shift &&
-                      (sym[0] == '=' || sym[0] == '!' || sym[0] == '<' ||
-                       sym[0] == '>');
-    if (comparison && !is_integer(ty->return_ty))
-        error_tok(vm, tok,
-                  "comparison operator function '%s' must return an integer "
-                  "or bool",
-                  obj_display_name(fn));
-
-    Type *bucket  = unary ? e.lhs : operator_bucket_type(e.lhs, e.rhs);
-    int   sym_len = (int)strlen(e.sym);
-    int   head    = binding_head(c, bucket, 'o', e.sym, sym_len);
-    for (int i = head; i; i = c->operators[i - 1].next) {
-        OperatorEntry *o = &c->operators[i - 1];
-        if (o->fn == fn)
-            return;
-        bool overloads = ty->is_overloadable && o->fn->ty->is_overloadable;
-        if (!o->rhs == unary && is_compatible(o->lhs, e.lhs) &&
-            (unary || (subscript && !overloads) ||
-             is_compatible(o->rhs, e.rhs)))
-            error_tok(vm, tok,
-                      "operator '%s' is already defined for these "
-                      "operand types (by '%s')",
-                      e.sym, obj_display_name(o->fn));
-    }
-
-    if (c->noperators == c->operators_cap) {
-        int            cap = c->operators_cap ? c->operators_cap * 2 : 8;
-        OperatorEntry *n   = arena_alloc(&c->parser_arena, cap * sizeof(*n));
-        if (c->noperators)
-            memcpy(n, c->operators, c->noperators * sizeof(*n));
-        c->operators     = n;
-        c->operators_cap = cap;
-    }
-    e.next                        = head;
-    c->operators[c->noperators++] = e;
-    binding_set_head(c, bucket, 'o', e.sym, sym_len, c->noperators);
-}
-
-// Drops the operator and method entries registered after the first `nops` and
-// `nmeths`. A bucket or method head returns to the entry before it.
-void rewind_bindings(VirtualMachine *vm, int nops, int nmeths) {
-    Compiler *c = &vm->compiler;
-    while (c->noperators > nops) {
-        OperatorEntry *e = &c->operators[--c->noperators];
-        Type *bucket = !e->rhs ? e->lhs : operator_bucket_type(e->lhs, e->rhs);
-        binding_set_head(c, bucket, 'o', e->sym, (int)strlen(e->sym), e->next);
-    }
-    while (c->nmethods > nmeths) {
-        MethodEntry *e = &c->methods[--c->nmethods];
-        binding_set_head(c, e->recv, 'm', e->name, (int)strlen(e->name),
-                         e->next);
-    }
-}
-
-void register_method(VirtualMachine *vm, Obj *fn, Type *ty, Token *tok) {
-    Compiler *c    = &vm->compiler;
-    Type     *recv = unqualified(vm, type_attrs(ty)->method_of);
-    if (!is_aggregate(recv))
-        error_tok(vm, tok, "method receiver type must be a struct or union");
-    MethodEntry e = {.recv      = recv,
-                     .name      = type_attrs(ty)->method_name
-                                      ? type_attrs(ty)->method_name
-                                      : obj_display_name(fn),
-                     .is_static = type_attrs(ty)->method_static,
-                     .fn        = fn};
-    if (!e.is_static) {
-        Type *self = ty->params;
-        if (!self)
-            error_tok(vm, tok,
-                      "method '%s' must take the receiver type as its first "
-                      "parameter",
-                      obj_display_name(fn));
-        Type *operand = operator_operand(vm, self, &e.recv_ptr);
-        if (!is_compatible(operand, recv))
-            error_tok(vm, tok,
-                      "method '%s' must take the receiver type as its first "
-                      "parameter",
-                      obj_display_name(fn));
-    }
-
-    int name_len = (int)strlen(e.name);
-    int head     = binding_head(c, recv, 'm', e.name, name_len);
-    for (int i = head; i; i = c->methods[i - 1].next) {
-        MethodEntry *o = &c->methods[i - 1];
-        if (o->fn == fn)
-            return;
-        if (!ty->is_overloadable || !o->fn->ty->is_overloadable ||
-            is_compatible(o->fn->ty, ty))
-            error_tok(vm, tok, "method '%s' is already defined for this type",
-                      e.name);
-        if (o->is_static != e.is_static)
-            error_tok(vm, tok,
-                      "method '%s' cannot be both static and an instance "
-                      "method",
-                      e.name);
-    }
-    e.next = head;
-
-    if (c->nmethods == c->methods_cap) {
-        int          cap = c->methods_cap ? c->methods_cap * 2 : 8;
-        MethodEntry *n   = arena_alloc(&c->parser_arena, cap * sizeof(*n));
-        if (c->nmethods)
-            memcpy(n, c->methods, c->nmethods * sizeof(*n));
-        c->methods     = n;
-        c->methods_cap = cap;
-    }
-    c->methods[c->nmethods++] = e;
-    binding_set_head(c, recv, 'm', e.name, name_len, c->nmethods);
-}
-
-// The method called `name` of struct/union type recv, or NULL.
-MethodEntry *find_method(VirtualMachine *vm, Type *recv, Token *name) {
-    if (!vm->compiler.nmethods)
-        return NULL;
-    recv     = unqualified(vm, recv);
-    int head = binding_head(&vm->compiler, recv, 'm', name->loc, name->len);
-    return head ? &vm->compiler.methods[head - 1] : NULL;
-}
-
-// The call fn(args[0], args[1]). When an operand has side effects, args[0] is
-// stored in a temporary first: the host compiler picks the order of call
-// arguments, but operands evaluate left to right.
-static Node *new_operator_call(VirtualMachine *vm, Obj *fn, Node **args,
-                               bool ordered, Token *tok) {
-    Node *set = NULL;
-    if (ordered) {
-        add_type(vm, args[0]);
-        Obj *tmp = new_lvar(vm, "", 0, unqualified(vm, args[0]->ty));
-        set = new_binary(vm, ND_ASSIGN, new_var_node(vm, tmp, tok), args[0],
-                         tok);
-        args[0] = new_var_node(vm, tmp, tok);
-    }
-    Node *call = new_call(vm, new_var_node(vm, fn, tok), args, 2, tok);
-    if (!ordered)
-        return call;
-    Node *seq        = new_binary(vm, ND_COMMA, set, call, tok);
-    seq->is_operator_seq = true;
-    return seq;
-}
-
-// The overloadable operator functions bound to `sym` for this bucket whose
-// operand count is `n`, ranked against `ops`. The operands of a struct or union
-// type rank by value, whatever their qualifiers. NULL when none fits; an
-// ambiguous pick is an error.
-static OperatorEntry *pick_ranked_operator(VirtualMachine *vm, Token *tok,
-                                           Type *bucket, const char *sym,
-                                           Node **ops, int n) {
-    Compiler *c       = &vm->compiler;
-    int       sym_len = (int)strlen(sym);
-    int       head    = binding_head(c, bucket, 'o', sym, sym_len);
-    int       count   = 0;
-    for (int i = head; i; i = c->operators[i - 1].next) {
-        OperatorEntry *e  = &c->operators[i - 1];
-        count            += e->fn->ty->is_overloadable && (!e->rhs == (n == 1));
-    }
-    if (!count)
-        return NULL;
-
-    OverloadCand *cands = calloc((size_t)count, sizeof *cands);
-    int           k     = count;
-    for (int i = head; i; i = c->operators[i - 1].next) {
-        OperatorEntry *e = &c->operators[i - 1];
-        if (!e->fn->ty->is_overloadable || (!e->rhs != (n == 1)))
-            continue;
-        Type *l = copy_type(vm, e->lhs);
-        l->next = NULL;
-        if (e->rhs) {
-            l->next       = copy_type(vm, e->rhs);
-            l->next->next = NULL;
-        }
-        cands[--k] = (OverloadCand){e->fn, l};
-    }
-
-    Node  stubs[2];
-    Node *args[2];
-    for (int i = 0; i < n; i++) {
-        args[i] = ops[i];
-        if (is_aggregate(ops[i]->ty)) {
-            stubs[i]    = *ops[i];
-            stubs[i].ty = unqualified(vm, ops[i]->ty);
-            args[i]     = &stubs[i];
-        }
-    }
-    int  at = cc_overload_pick(vm, tok, arena_format(vm, "operator%s", sym),
-                               cands, count, args, n, NULL, false);
-    Obj *fn = at < 0 ? NULL : cands[at].fn;
-    free(cands);
-    for (int i = head; fn && i; i = c->operators[i - 1].next)
-        if (c->operators[i - 1].fn == fn)
-            return &c->operators[i - 1];
-    return NULL;
-}
-
-// A call to the function bound to sym for these operands, or NULL when neither
-// operand is a struct/union or none matches. An exact match comes first, then
-// an operator template; `ranked` instead ranks the overloadable functions.
-Node *try_bound_operator(VirtualMachine *vm, const char *sym, Node *lhs,
-                         Node *rhs, Token *tok, bool ranked) {
-    if (!vm->compiler.noperators && !vm->compiler.saw_operator_templates)
-        return NULL;
-    add_type(vm, lhs);
-    add_type(vm, rhs);
-    if (!is_aggregate(lhs->ty) && !is_aggregate(rhs->ty))
-        return NULL;
-    Type *lt = unqualified(vm, lhs->ty);
-    Type *rt = unqualified(vm, rhs->ty);
-    OperatorEntry *e  = NULL;
-    if (ranked) {
-        Node *ops[2] = {lhs, rhs};
-        e = pick_ranked_operator(vm, tok, operator_bucket_type(lt, rt), sym,
-                                 ops, 2);
-    }
-    for (int pass = 0; !ranked && !e && pass < 2; pass++) {
-        int head = binding_head(&vm->compiler, operator_bucket_type(lt, rt),
-                                'o', sym, (int)strlen(sym));
-        for (int i = head; i; i = vm->compiler.operators[i - 1].next) {
-            OperatorEntry *o = &vm->compiler.operators[i - 1];
-            if (o->rhs && is_compatible(o->lhs, lt) &&
-                is_compatible(o->rhs, rt)) {
-                e = o;
-                break;
-            }
-        }
-        if (e || pass ||
-            !cc_instantiate_operator_template(vm, sym, lt, rt, false, tok))
-            break;
-    }
-    if (!e)
-        return NULL;
-    Node *args[2] = {
-        e->lhs_ptr ? addr_of_operand(vm, lhs, tok) : lhs,
-        e->rhs_ptr ? addr_of_operand(vm, rhs, tok) : rhs,
-    };
-    mark_function_referenced(vm, e->fn);
-    return new_operator_call(
-        vm, e->fn, args,
-        node_has_side_effects(lhs) || node_has_side_effects(rhs), tok);
-}
-
-Node *try_overloaded_op(VirtualMachine *vm, const char *sym, Node *lhs,
-                        Node *rhs, Token *tok) {
-    Node *ov = try_bound_operator(vm, sym, lhs, rhs, tok, false);
-    return ov ? ov : try_bound_operator(vm, sym, lhs, rhs, tok, true);
-}
-
-// `sym operand` for a struct or union operand: a call to the one-parameter
-// function bound to sym. NULL when the operand is not a struct or union.
-Node *overloaded_unary(VirtualMachine *vm, const char *sym, Node *operand,
-                       Token *tok) {
-    add_type(vm, operand);
-    if (!is_aggregate(operand->ty))
-        return NULL;
-    Type *ty = unqualified(vm, operand->ty);
-    OperatorEntry *e  = NULL;
-    for (int pass = 0; !e && pass < 2; pass++) {
-        int head =
-            binding_head(&vm->compiler, ty, 'o', sym, (int)strlen(sym));
-        for (int i = head; i; i = vm->compiler.operators[i - 1].next) {
-            OperatorEntry *o = &vm->compiler.operators[i - 1];
-            if (!o->rhs && is_compatible(o->lhs, ty)) {
-                e = o;
-                break;
-            }
-        }
-        if (e || pass ||
-            !cc_instantiate_operator_template(vm, sym, ty, NULL, true, tok))
-            break;
-    }
-    if (!e)
-        e = pick_ranked_operator(vm, tok, ty, sym, &operand, 1);
-    if (!e)
-        error_tok(vm, tok, "invalid operand to unary %s", sym);
-    Node *arg = e->lhs_ptr ? addr_of_operand(vm, operand, tok) : operand;
-    mark_function_referenced(vm, e->fn);
-    return new_call(vm, new_var_node(vm, e->fn, tok), &arg, 1, tok);
-}
-
-// `base[idx]` for a struct or union base: `*f(&base, idx)` through the `[]`
-// function, whose result is an lvalue. NULL when base is not an aggregate. An
-// overloadable `[]` function takes only the index type it names before ranking.
-Node *overloaded_subscript(VirtualMachine *vm, Node *base, Node *idx,
-                           Token *tok) {
-    add_type(vm, base);
-    if (!is_aggregate(base->ty))
-        return NULL;
-    add_type(vm, idx);
-    Type *bt = unqualified(vm, base->ty);
-    Type          *it = unqualified(vm, idx->ty);
-    OperatorEntry *e  = NULL;
-    for (int pass = 0; !e && pass < 2; pass++) {
-        int head = binding_head(&vm->compiler, bt, 'o', "[]", 2);
-        for (int i = head; i; i = vm->compiler.operators[i - 1].next) {
-            OperatorEntry *o = &vm->compiler.operators[i - 1];
-            if (is_compatible(o->lhs, bt) &&
-                (!o->fn->ty->is_overloadable || is_compatible(o->rhs, it))) {
-                e = o;
-                break;
-            }
-        }
-        if (e || pass ||
-            !cc_instantiate_operator_template(vm, "[]", bt, NULL, false, tok))
-            break;
-    }
-    if (!e) {
-        Node *ops[2] = {base, idx};
-        e            = pick_ranked_operator(vm, tok, bt, "[]", ops, 2);
-    }
-    if (!e)
-        error_tok(vm, tok, "invalid operands to []");
-    Node *args[2] = {e->lhs_ptr ? addr_of_operand(vm, base, tok) : base, idx};
-    mark_function_referenced(vm, e->fn);
-    Node *call = new_operator_call(
-        vm, e->fn, args,
-        node_has_side_effects(base) || node_has_side_effects(idx), tok);
-    return new_unary(vm, ND_DEREF, call, tok);
 }
 
 // C requires arithmetic operands to `* /` and unary `+ -`, and integer
@@ -1985,9 +1446,6 @@ bool arith_operand_ok(Type *ty, bool integer_only) {
 // an error.
 static Node *binary_op(VirtualMachine *vm, NodeKind kind, const char *sym,
                        Node *lhs, Node *rhs, Token *tok) {
-    Node *ov = try_overloaded_op(vm, sym, lhs, rhs, tok);
-    if (ov)
-        return ov;
     add_type(vm, lhs);
     add_type(vm, rhs);
     if (is_aggregate(lhs->ty) || is_aggregate(rhs->ty) ||
@@ -2007,10 +1465,6 @@ Node *new_add(VirtualMachine *vm, Node *lhs, Node *rhs, Token *tok) {
         node->ty   = ty_error;
         return node;
     }
-
-    Node *ov = try_overloaded_op(vm, "+", lhs, rhs, tok);
-    if (ov)
-        return ov;
 
     // Checked C-style checked-pointer arithmetic rule (#770/#482-484): a
     // [[cccc::single]] pointer represents exactly one object and rejects all
@@ -2092,10 +1546,6 @@ Node *new_sub(VirtualMachine *vm, Node *lhs, Node *rhs, Token *tok) {
         node->ty   = ty_error;
         return node;
     }
-
-    Node *ov = try_overloaded_op(vm, "-", lhs, rhs, tok);
-    if (ov)
-        return ov;
 
     // Checked-pointer arithmetic rule -- see the matching comment in
     // new_add() above.

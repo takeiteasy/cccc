@@ -46,8 +46,6 @@ bool is_typename_ex(VirtualMachine *vm, Token *tok, bool allow_splice) {
     cc_rewrite_angle_inst(vm, tok);
     if (cc_checked_ptr_spelling(tok) != CHECKED_NONE)
         return true;
-    if (tok != vm->compiler.static_call_tok && static_call_ahead(vm, tok))
-        return false;
 
     if (vm->compiler.saw_templates && equal(tok, "__cccc_inst")) {
         // A function template is an expression; an unknown name is left to

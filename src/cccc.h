@@ -1681,11 +1681,6 @@ typedef struct TypeAgg {
 // Declaration attributes carrying a payload.
 typedef struct TypeAttrs {
     char *asm_label;        // GNU asm("symbol") label for function declarations
-    const char
-        *operator_sym;      // [[cccc::operator(+)]]: the operator it implements
-    struct Type *method_of; // [[cccc::method(T)]]: the receiver type T
-    const char  *method_name; // ...and the name s.name() calls it by
-    bool         method_static; // [[cccc::static_method(T)]]: no receiver
     char        *deprecated_msg;
     char        *nodiscard_msg;
     char *attr_error_msg;     // __attribute__((error("msg"))): error if called
@@ -1956,10 +1951,6 @@ typedef struct Member {
     // Custom comptime attributes written on this member (@name / [[name]]).
     // Read through the Member* query builtins; run by the attribute handlers.
     struct CustomAttrUse *custom_attrs;
-
-    // The `=` of a member initializer (`int x = 1;`), which stands for
-    // @default(1) and needs @ctor on the owning struct. NULL when absent.
-    Token *init_tok;
 } Member;
 
 /*!
@@ -2836,7 +2827,6 @@ struct CustomAttrUse {
     Token         *tok;
     Node          *args;
     int            arg_count;
-    Type          *params; // a parameter @default: the list it was written in
     CustomAttrUse *next;
 };
 
@@ -2878,22 +2868,6 @@ typedef struct PendingMemberAttrs {
     Member                    *mem;
     Type                      *owner;
 } PendingMemberAttrs;
-
-// A function written in a struct/union body, kept as tokens until the
-// enclosing file-scope declaration is complete (see run_pending_methods).
-typedef struct PendingMethod {
-    struct PendingMethod *next;
-    Type                 *owner;
-    Token                *tag;            // the owner's tag, or NULL
-    Token                *typedef_name;   // set by the typedef naming the owner
-    Token                *start;          // first token of the declaration
-    Token                *name;           // the function's name
-    Token                *end;            // token after the closing `;` or `}`
-    const char           *operator_sym;   // set for `operator+(...)`, else NULL
-    bool                  operator_unary; // one-parameter operator
-    bool                  has_body;
-    bool                  is_static;      // `static`: called as T.f(...)
-} PendingMethod;
 
 /*!
  @brief Represents a compile-time macro function.
@@ -3989,28 +3963,6 @@ typedef struct {
     int       seq;       // Declaration order, for a stable sort tie-break
 } CCCCInitEntry;
 
-// A function bound to a built-in operator by [[cccc::operator(sym)]]. The
-// operand types are the parameter types, minus the pointer when a parameter is
-// taken by address. A unary operator has rhs == NULL.
-typedef struct {
-    const char *sym;
-    Type       *lhs, *rhs;
-    bool        lhs_ptr, rhs_ptr;
-    Obj        *fn;
-    int         next; // Next entry in the same bucket, index + 1; 0 ends it
-} OperatorEntry;
-
-// A function bound to s.name(...) by [[cccc::method(T)]], or to T.name(...) by
-// [[cccc::static_method(T)]].
-typedef struct {
-    Type       *recv;
-    const char *name;
-    bool        recv_ptr;
-    bool        is_static; // called as T.name(...), has no receiver
-    Obj        *fn;
-    int         next; // Next overload of the same name, index + 1; 0 ends it
-} MethodEntry;
-
 typedef struct MemberAlias {
     struct MemberAlias *next;
     char               *name;
@@ -4114,12 +4066,6 @@ typedef struct Template {
     struct TemplateInstance *insts; // primary: the instances made from it
     struct Template         *specs; // primary: its full specializations
     struct Template         *next_spec;
-    // A function template with [[cccc::operator(sym)]]: its operand patterns
-    // (a pointer to an aggregate stripped), parsed on first use.
-    const char   *op_sym;
-    bool          op_ready;
-    int           op_n;
-    struct Type  *op_pat[2];
     // A function template called without `@inst`: the function's parameter
     // types as patterns, parsed on first use.
     bool          call_ready;
@@ -4187,7 +4133,6 @@ typedef struct Compiler {
     bool    ct_saw_overloads;
     HashMap ct_overload_sets;
     HashMap ct_file_overload_sets;
-    bool         saw_operator_templates; // a function template carries [[cccc::operator]]
     bool         saw_variadic_aggregate; // a variadic struct was defined
     HashMap      member_pack_names;      // `Ts... name;` in a variadic struct
     HashMap      templates;       // name -> Template *
@@ -4482,22 +4427,12 @@ typedef struct Compiler {
     Obj   *current_fn;         // Function being parsed
     int    proto_params; // >0 while parsing a parameter list (`[*]` is legal)
     PendingMemberAttrs *pending_member_attrs; // FIFO head; tail via _tail
-    OperatorEntry      *operators;
-    int                 noperators, operators_cap;
-    MethodEntry        *methods;
-    int                 nmethods, methods_cap;
-    HashMap             binding_index;   // (aggregate, symbol|name) -> entry
     PendingMemberAttrs *pending_member_attrs_tail;
     PendingParamAttrs  *pending_param_attrs;
-    PendingMethod      *pending_methods; // FIFO head; tail via _tail
-    PendingMethod      *pending_methods_tail;
-    bool                draining_methods;
-    Token *static_call_tok; // the `T` of a `T.f(...)` being parsed as a type
     Token *type_name_candidate; // an identifier shaped like a type name
     bool                draining_member_attrs;
     int  fn_nesting_depth;  // Current function nesting depth (0 = top-level)
     bool in_type_lookahead; // Parsing a declarator only to classify it
-    bool in_param_default;  // Parsing a parameter's @default argument
     bool  in_generic_assoc;     // Parsing the type-name of a _Generic
                                 // association: a C23 `enum E : T` underlying
                                 // type may not be spelled here -- the `:`

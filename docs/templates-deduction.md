@@ -131,7 +131,7 @@ A defaulted parameter that is skipped while a later one is deduced is an error: 
 | A pack before C `...` (`Ts... xs, ...`) | `cannot deduce the pack of 'f' before '...'`; use `@inst` |
 | A pack that is not a function parameter | `template parameter 'Ts' is not deduced by the arguments`; use `@inst` |
 | A defaulted parameter before a deduced pack | `template parameter 'U' has a default but a later parameter is deduced`; give it in `@inst` |
-| A keyed (`.b = 2`) argument or a splice placeholder | Positional arguments only; use `@inst` |
+| A splice placeholder | Positional arguments only; use `@inst` |
 | A bare template name passed to a parameter that is itself deduced (`apply(twice, 21)` with `T (*f)(T)`) | `this type cannot be a template argument`; use `@inst` ([#2137](https://todo.sr.ht/~takeiteasy/cccc/2137)) |
 | A shape that does not fit | `cannot deduce the arguments of 'f': argument 1 ('int') does not match its parameter` |
 
