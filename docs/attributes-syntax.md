@@ -13,8 +13,6 @@ Attribute spellings (`@`, `[[...]]`, `__attribute__`), where attributes may appe
 | 3 | Custom comptime | The handler registered by `@comptime(attribute("name"))` | `@serialize struct Point { ... };` |
 | 4 | GNU or unknown | `__attribute__((name))` | `@packed`, `@aligned(16)` |
 
-`@template`, `@specialize` and `@inst` are not attributes: the compiler handles them before this table applies, and each has spellings without `@` ([below](#template-marker-spellings), [templates.md](templates.md#marker-spellings)).
-
 ```c
 @comptime
 Node *make_answer(void) { return MakeIntLiteral(42); }
@@ -125,19 +123,7 @@ struct [[cccc::packed]] S { char c; int x; };
 
 An unknown name in a namespace is ignored with a `-Wattributes` warning too. `__has_c_attribute(ns::name)` follows the same table: `__has_c_attribute(gnu::packed)` is 1, `__has_c_attribute(packed)` and `__has_c_attribute(cccc::packed)` are 0. With `--output-compiler` set, only that compiler's namespaces count: `__has_c_attribute(gnu::unavailable)` is 1 under `gcc` and 0 under `clang`.
 
-The structural markers `comptime`, `test`, `test_setup`, `test_teardown`, `build`, `build_target`, `template` and `specialize` take `cccc::` or no namespace. In any other namespace they are an error: `[[gnu::test]]` reports `'test' is a cccc attribute; write [[cccc::test]]`. <!-- attr-ns: ok -->
-
-### Template marker spellings
-
-The template markers have spellings without `@`, for sources where `@` is taken:
-
-| Marker | `@` | Attribute | Keyword |
-|---|---|---|---|
-| Template definition | `@template(T)` | `[[cccc::template(T)]]` | `__template(T)` |
-| Specialization | `@specialize(T)` | `[[cccc::specialize(T)]]` | `__specialize(T)` |
-| Instance | `@inst(T) Name` | | `__inst(T) Name` |
-
-The attribute form takes `cccc::` or no namespace, and `__attribute__((template(T)))`; any other namespace is an error. It must be the only attribute in its list. `__template__`, `__specialize__` and `__inst__` are accepted too. The angle instance `Name<T>` has no attribute or keyword form.
+The structural markers `comptime`, `test`, `test_setup`, `test_teardown`, `build` and `build_target` take `cccc::` or no namespace. In any other namespace they are an error: `[[gnu::test]]` reports `'test' is a cccc attribute; write [[cccc::test]]`. <!-- attr-ns: ok -->
 
 ## `asm("symbol")` labels
 

@@ -926,7 +926,6 @@ extern Type *ty_decimal64;
 extern Type *ty_decimal128;
 
 extern Type *ty_auto; // C23 type-inference sentinel
-extern Type *ty_overload; // type of a bare overload-set name
 
 extern Type *ty_error;
 
@@ -1084,7 +1083,6 @@ bool types_same_layout(Type *a, Type *b);
 Type *copy_type(VirtualMachine *vm, Type *ty);
 // The tag identifier of a struct, union or enum Type, else NULL.
 Token *type_tag_token(const Type *ty);
-void assign_scope_ord(VirtualMachine *vm, Type *ty);
 void type_assign(VirtualMachine *vm, Type *dst, const Type *src);
 void node_assign(VirtualMachine *vm, Node *dst, const Node *src);
 Node *node_clone(VirtualMachine *vm, const Node *src);

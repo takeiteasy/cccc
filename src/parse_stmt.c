@@ -43,16 +43,8 @@ static bool decl_shaped(Token *tok) {
 bool is_typename_ex(VirtualMachine *vm, Token *tok, bool allow_splice) {
     pthread_once(&typename_map_once, init_typename_map);
 
-    cc_rewrite_angle_inst(vm, tok);
     if (cc_checked_ptr_spelling(tok) != CHECKED_NONE)
         return true;
-
-    if (vm->compiler.saw_templates && equal(tok, "__cccc_inst")) {
-        // A function template is an expression; an unknown name is left to
-        // the type path so it reports "not a template".
-        Template *t = cc_find_template(vm, tok->next->next);
-        return !t || t->kind != TMPL_FUNC;
-    }
 
     if (hashmap_get2(&typename_map, tok->loc, tok->len) ||
         find_typedef(vm, tok))
@@ -636,8 +628,6 @@ static void warn_switch_fallthrough(VirtualMachine *vm, Node *sw);
 //      | "{" compound-stmt
 //      | expr-stmt
 Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
-    if (vm->compiler.saw_variadic_aggregate)
-        tok = cc_expand_member_packs(vm, tok);
     if (equal(tok, "_Static_assert") || equal(tok, "static_assert")) {
         Node *cond    = NULL;
         char *msg     = NULL;
@@ -703,7 +693,6 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
                 warn_tok(vm, node->tok, CCCC_WARN_RETURN_TYPE,
                          "void function should not return a value");
             } else if (ty->kind != TY_STRUCT && ty->kind != TY_UNION) {
-                exp = cc_overload_convert(vm, exp, ty);
                 check_vector_conversion(vm, exp, ty, "returning", node->tok);
                 warn_implicit_conversion(vm, exp, ty, node->tok);
                 cc_check_checked_scope_conv(vm, exp, ty, node->tok);
@@ -1332,8 +1321,6 @@ Node *compound_stmt(VirtualMachine *vm, Token **rest, Token *tok,
     bool scope_has_cleanup =
         false; // true once first cleanup var is seen in this scope
     while (!equal(tok, "}")) {
-        if (vm->compiler.saw_variadic_aggregate)
-            tok = cc_expand_member_packs(vm, tok);
         if ((is_decl_start(vm, tok) || cc_checked_spec_start(vm, tok)) &&
             !equal(tok->next, ":")) {
             if (seen_stmt && vm->compiler.c_std < CCCC_STD_C99)

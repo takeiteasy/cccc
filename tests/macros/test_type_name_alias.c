@@ -16,10 +16,6 @@ typedef long   mylong;
 typedef mylong mylong2;
 typedef int   *IntPtr;
 
-@template(T) struct Box {
-    T value;
-};
-
 int use(Point p, Color c, TagAlias t, mylong m, mylong2 m2, IntPtr ip, int i,
         long l, unsigned long ul, long long ll) {
     return p.a + c + t.a + (int)m + (int)m2 + (ip ? *ip : 0) + i + (int)l +
@@ -55,8 +51,7 @@ int use(Point p, Color c, TagAlias t, mylong m, mylong2 m2, IntPtr ip, int i,
 }
 
 int main(void) {
-    Box<Point> box          = {{1, 2}};
-    int n            = 0;
-    return 42 + check() + box.value.a - 1 +
+    int n = 0;
+    return 42 + check() +
            use((Point){0, 0}, RED, (TagAlias){0}, 0, 0, &n, 0, 0, 0, 0);
 }

@@ -280,8 +280,6 @@ Node *unary(VirtualMachine *vm, Token **rest, Token *tok) {
     if (equal(tok, "&")) {
         Node *lhs = cast(vm, rest, tok->next);
         add_type(vm, lhs);
-        if (lhs->kind == ND_OVERLOAD)
-            return lhs;
         reject_rvalue(vm, lhs, "cannot take the address of an rvalue");
         if (lhs->kind == ND_MEMBER && !is_error_type(lhs->ty) && lhs->member &&
             lhs->member->is_bitfield) {
@@ -363,17 +361,6 @@ Node *unary(VirtualMachine *vm, Token **rest, Token *tok) {
 // member "a" of the anonymous struct as "x.a".
 //
 // This function takes care of anonymous structs.
-// `Ts... name;` declared by a variadic template instance: only name0, name1,
-// ... are members.
-static bool is_member_pack(Type *ty, Token *tok) {
-    while (ty->origin)
-        ty = ty->origin;
-    for (const MemberPack *mp = type_agg(ty)->member_packs; mp; mp = mp->next)
-        if (mp->len == tok->len && !strncmp(mp->name, tok->loc, mp->len))
-            return true;
-    return false;
-}
-
 static Node *struct_ref(VirtualMachine *vm, Node *node, Token *tok) {
     add_type(vm, node);
 
@@ -409,10 +396,7 @@ static Node *struct_ref(VirtualMachine *vm, Node *node, Token *tok) {
     for (;;) {
         Member *mem = get_struct_member(ty, tok);
         if (!mem) {
-            char *what = is_member_pack(ty, tok)
-                             ? "member pack '%.*s' must be expanded with "
-                               "'...'"
-                             : "no such member '%.*s'";
+            char *what = "no such member '%.*s'";
             if (vm->collect_errors &&
                 error_tok_recover(vm, tok, what, tok->len, tok->loc)) {
                 Node *err_node = new_node(vm, ND_MEMBER, tok);
@@ -539,8 +523,6 @@ bool is_compound_literal_head(VirtualMachine *vm, Token *tok) {
 }
 
 static Node *funcall(VirtualMachine *vm, Token **rest, Token *tok, Node *fn);
-static Node *funcall_parsed(VirtualMachine *vm, Token **rest, Token *close,
-                            Node *fn, Node *args);
 static Node *primary(VirtualMachine *vm, Token **rest, Token *tok);
 static Node *check_call_arg(VirtualMachine *vm, CheckedCallWatch *watch,
                             Type *ty, Type **param_ty_p, int *index, Node *arg,
@@ -1329,7 +1311,6 @@ static Node *check_call_arg(VirtualMachine *vm, CheckedCallWatch *watch,
                      type_arr(param_ty)->static_min);
         }
 
-        arg = cc_overload_convert(vm, arg, param_ty);
         if (param_ty->kind != TY_STRUCT && param_ty->kind != TY_UNION) {
             check_vector_conversion(vm, arg, param_ty, "passing an argument",
                                     tok);
@@ -1341,7 +1322,6 @@ static Node *check_call_arg(VirtualMachine *vm, CheckedCallWatch *watch,
         param_ty = param_ty->next;
         ++*index;
     } else {
-        cc_overload_reject(vm, arg);
         // If parameter type is omitted (e.g. in "..."), float
         // arguments are promoted to double.
         if (arg->ty->kind == TY_FLOAT)
@@ -1507,10 +1487,7 @@ Node *new_call(VirtualMachine *vm, Node *fn, Node **args, int nargs,
     return finish_call(vm, fn, ty, head.next, param_ty, tok, false, &watch);
 }
 
-// `pre`, when set, is the list of arguments already parsed, and `tok` the
-// closing `)`.
-static Node *funcall_impl(VirtualMachine *vm, Token **rest, Token *tok,
-                          Node *fn, Node *pre) {
+static Node *funcall(VirtualMachine *vm, Token **rest, Token *tok, Node *fn) {
     add_type(vm, fn);
 
     if (fn->ty->kind != TY_FUNC &&
@@ -1527,21 +1504,13 @@ static Node *funcall_impl(VirtualMachine *vm, Token **rest, Token *tok,
     CheckedCallWatch watch           = cc_checked_call_watch(vm, fn, tok);
     int              index           = 1;
 
-    Node *next_pre = pre;
-    while (pre ? next_pre != NULL : !equal(tok, ")")) {
-        Node *arg;
-        if (pre) {
-            arg       = next_pre;
-            next_pre  = arg->next;
-            arg->next = NULL;
-        } else {
-            if (parsed_arg)
-                tok = skip(vm, tok, ",");
-            parsed_arg = true;
+    while (!equal(tok, ")")) {
+        if (parsed_arg)
+            tok = skip(vm, tok, ",");
+        parsed_arg = true;
 
-            arg = assign(vm, &tok, tok);
-            add_type(vm, arg);
-        }
+        Node *arg  = assign(vm, &tok, tok);
+        add_type(vm, arg);
 
         // Detect $@k splice placeholder: defer all arity/cast checks from here
         // on.
@@ -1562,42 +1531,6 @@ static Node *funcall_impl(VirtualMachine *vm, Token **rest, Token *tok,
                              deferred_splice, &watch);
     *rest = skip(vm, tok, ")");
     return node;
-}
-
-static Node *funcall(VirtualMachine *vm, Token **rest, Token *tok, Node *fn) {
-    return funcall_impl(vm, rest, tok, fn, NULL);
-}
-
-static Node *funcall_parsed(VirtualMachine *vm, Token **rest, Token *close,
-                            Node *fn, Node *args) {
-    return funcall_impl(vm, rest, close, fn, args);
-}
-
-// The call `Name(args)` of function template `t` whose arguments are deduced:
-// `tok` is the `(`, `expl` the `nexplicit` arguments the call gave.
-static Node *deduced_call(VirtualMachine *vm, Token **rest, Token *tok,
-                          Template *t, const TemplateArg *expl, int nexplicit,
-                          Token *site) {
-    Token *p    = tok->next;
-    Node   head = {};
-    Node  *cur  = &head;
-    while (!equal(p, ")")) {
-        if (cur != &head)
-            p = skip(vm, p, ",");
-        Node *arg = assign(vm, &p, p);
-        add_type(vm, arg);
-        if (arg->kind == ND_VAR && arg->var && arg->var->is_splice_placeholder)
-            error_tok(vm, arg->tok,
-                      "a call of template '%s' that deduces its arguments "
-                      "cannot take a splice placeholder; write '@inst(...)'",
-                      t->name);
-        cur = cur->next = arg;
-    }
-    TemplateInstance *inst =
-        cc_deduce_call(vm, t, expl, nexplicit, head.next, site);
-    mark_function_referenced(vm, inst->fn);
-    return funcall_parsed(vm, rest, p, new_var_node(vm, inst->fn, site),
-                          head.next);
 }
 
 // #1224: whether two _Generic association type-names collide under C23
@@ -1645,7 +1578,6 @@ static Node *generic_selection(VirtualMachine *vm, Token **rest, Token *tok) {
     vm->compiler.unevaluated++;
     Node *ctrl = assign(vm, &tok, tok);
     add_type(vm, ctrl);
-    cc_overload_reject(vm, ctrl);
     vm->compiler.unevaluated--;
 
     Type *t1 = ctrl->ty;
@@ -2185,7 +2117,6 @@ static Node *stmt_expr_body(VirtualMachine *vm, Node *blk) {
 }
 
 static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
-    cc_rewrite_angle_inst(vm, tok);
     Token *start = tok;
 
     if (tok->kind == TK_BACKTICK_STR)
@@ -2254,7 +2185,6 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         vm->compiler.unevaluated++;
         Node *node = unary(vm, rest, tok->next);
         add_type(vm, node);
-        cc_overload_reject(vm, node);
         vm->compiler.unevaluated--;
         if (node->ty->kind == TY_VLA) {
             Node *size = new_var_node(vm, type_arr(node->ty)->vla_size, tok);
@@ -2290,7 +2220,6 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         vm->compiler.unevaluated++;
         Node *node = unary(vm, rest, tok->next);
         add_type(vm, node);
-        cc_overload_reject(vm, node);
         vm->compiler.unevaluated--;
         int align = type_alignof(node->ty);
         if (node->kind == ND_VAR && node->var && node->var->align > align)
@@ -2346,7 +2275,6 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         Node *operand = assign(vm, &tok, tok);
         *rest         = skip(vm, tok, ")");
         add_type(vm, operand);
-        cc_overload_reject(vm, operand);
         return new_num(vm, classify_type_code(operand->ty), start);
     }
 
@@ -4001,30 +3929,6 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         return call;
     }
 
-    if (vm->compiler.saw_templates &&
-        (equal(tok, "__cccc_template") || equal(tok, "__cccc_specialize")))
-        cc_template_misplaced(vm, tok);
-
-    if (vm->compiler.saw_templates && equal(tok, "__cccc_inst")) {
-        TemplateArg expl[TMPL_MAX_ARGS];
-        int         nexplicit;
-        Token      *after;
-        Template   *deduced =
-            cc_parse_partial_inst(vm, &after, tok, expl, &nexplicit);
-        if (deduced)
-            return deduced_call(vm, rest, after, deduced, expl, nexplicit, tok);
-        TemplateInstance *inst = cc_parse_template_inst(vm, rest, tok);
-        if (inst->tmpl->kind != TMPL_FUNC) {
-            error_tok(vm, tok, "template '%s' is a type, not a function",
-                      inst->tmpl->name);
-        }
-        if ((*rest)->kind == TK_IDENT)
-            error_tok(vm, tok, "template '%s' is a function, not a type",
-                      inst->tmpl->name);
-        mark_function_referenced(vm, inst->fn);
-        return new_var_node(vm, inst->fn, tok);
-    }
-
     if (tok->kind == TK_IDENT) {
         // Variable or enum constant
         VarScope *sc = find_var(vm, tok);
@@ -4114,17 +4018,6 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
             cc_comptime_resolve_var(vm, tok))
             sc = find_var(vm, tok);
 
-        // A function template named without a call: the target type deduces it.
-        if (!sc && vm->compiler.saw_templates && !equal(tok->next, "(")) {
-            Template *t = cc_find_template(vm, tok);
-            if (t && t->kind == TMPL_FUNC) {
-                Node *ph = new_node(vm, ND_OVERLOAD, tok);
-                ph->ty   = ty_overload;
-                *rest    = tok->next;
-                return ph;
-            }
-        }
-
         if (sc && sc->var)
             mark_function_referenced(vm, sc->var);
 
@@ -4204,13 +4097,6 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
                 }
                 return num;
             }
-        }
-
-        // A function template named by a bare call: its arguments are deduced.
-        if (!sc && vm->compiler.saw_templates && equal(tok->next, "(")) {
-            Template *t = cc_find_template(vm, tok);
-            if (t && t->kind == TMPL_FUNC)
-                return deduced_call(vm, rest, tok->next, t, NULL, 0, tok);
         }
 
         // Check if this is a macro call. When parsing macro bytecode itself,
@@ -4367,12 +4253,6 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
                                "must be followed by a compound statement "
                                "'{ ... }')",
                                tok->len, tok->loc, tok->len, tok->loc);
-        } else if (vm->compiler.saw_templates && cc_find_template(vm, tok)) {
-            msg = arena_format(vm,
-                               "'%.*s' is a template; instantiate it as "
-                               "'%.*s<args>' or '@inst(args) %.*s'",
-                               tok->len, tok->loc, tok->len, tok->loc, tok->len,
-                               tok->loc);
         } else if (tok == vm->compiler.type_name_candidate) {
             error_tok(vm, tok, "unknown type name '%.*s'", tok->len, tok->loc);
         } else {

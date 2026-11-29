@@ -12,12 +12,12 @@ Targets **macOS** (aarch64) and **Linux** (aarch64/x86_64). Release builds: [git
 
 ### Compile-time macros, tests and build recipes
 
-A `@comptime` function is ordinary C that CCCC runs *during* compilation. It can fold constants, build AST fragments with `Quote(...)` templates (`$1` splices an argument in), instantiate a `@template` and emit whole declarations into the program. Tests and build recipes live in the same file.
+A `@comptime` function is ordinary C that CCCC runs *during* compilation. It can fold constants, build AST fragments with `Quote(...)` templates (`$1` splices an argument in), emit whole declarations into the program. Tests and build recipes live in the same file.
 
 ```c
 #include <stdio.h>
 
-@template(T) struct Vec2 { T x, y; };
+typedef struct { int x, y; } Vec2;
 
 // A call-site macro: the call is replaced by the returned template.
 @comptime Node *square(Node *x) { return Quote("($1) * ($1)", x); }
@@ -25,27 +25,25 @@ A `@comptime` function is ordinary C that CCCC runs *during* compilation. It can
 // A comptime function in a global initializer folds to a constant.
 @comptime Node *pow2(Node *k) { return Quote("1 << ($1)", k); }
 
-// A file-scope macro that instantiates the template and emits a function over
-// the instance.
-@comptime Node *emit_vec2_int(void) {
-    InstantiateType("Vec2", "int");
-    return Quote("{ int vec2_dot(struct Vec2_int a, struct Vec2_int b) {"
+// A file-scope macro that emits a function over the struct.
+@comptime Node *emit_vec2_dot(void) {
+    return Quote("{ int vec2_dot(Vec2 a, Vec2 b) {"
                  "      return a.x * b.x + a.y * b.y; } }");
 }
-emit_vec2_int();
+emit_vec2_dot();
 
 int TABLE_SIZE = pow2(8);                  // 256, computed at compile time
 
 int main(void) {
-    Vec2<int> a = { 3, 4 };
-    Vec2<int> b = { square(2), 5 };                  // square(2) -> (2) * (2)
+    Vec2 a = { 3, 4 };
+    Vec2 b = { square(2), 5 };                  // square(2) -> (2) * (2)
     printf("%d %d\n", TABLE_SIZE, vec2_dot(a, b));   // 256 32
     return 0;
 }
 
 // Discovered and run by `cccc --testing comptime.c`.
 @test void dot_product(void) {
-    Vec2<int> a = { 3, 4 }, b = { square(2), 5 };
+    Vec2 a = { 3, 4 }, b = { square(2), 5 };
     AssertEq(vec2_dot(a, b), 32);
 }
 
@@ -59,10 +57,6 @@ int main(void) {
 
 `cccc comptime.c` runs `main()` on the VM, `cccc -c=native -o demo comptime.c` builds a native binary, `cccc --testing comptime.c` runs the `@test`, and `cccc --build comptime.c` runs the `@build_target`. See [docs/macros.md](docs/macros.md), [docs/testing.md](docs/testing.md) and [docs/build.md](docs/build.md).
 
-### Templates
-
-A `@template` is written once and instantiated per type (`Vec2<int>`). See [docs/templates.md](docs/templates.md).
-
 ## Features
 
 ### Language
@@ -70,7 +64,6 @@ A `@template` is written once and instantiated per type (`Vec2<int>`). See [docs
 | Feature | Details |
 |---|---|
 | **Compile-time macros** | `@comptime` functions run during compilation: rewrite call sites, generate functions, globals and types ([macros.md](docs/macros.md)) |
-| **Templates** | `@template(T, int N = 8)` structs, unions, enums, typedefs and functions, instantiated as `Name<Type, 16>` and specialised per argument list with `@specialize`, with parameter packs (`@template(Ts...)`) ([templates.md](docs/templates.md)) |
 | **Attributes** | GNU `__attribute__`, C23 `[[...]]` and the `@name` shorthand ([attributes.md](docs/attributes.md)) |
 | **C23 and extensions** | C89 through C23, GNU and MS extensions ([coverage.md](docs/coverage.md)) |
 | **Decimal floating point** | `_Decimal32/64/128` via the Intel BID library, opt-in ([install.md](docs/install.md)) |
@@ -189,9 +182,6 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | Guide | Covers |
 |---|---|
 | [macros.md](docs/macros.md) | *hub* — `@comptime` functions, the return model, AST building and quoting |
-| [templates.md](docs/templates.md) | `@template`, `@inst` and `@specialize`: generic structs, unions and functions |
-| [templates-deduction.md](docs/templates-deduction.md) | Calling a function template without `@inst`: argument types give the template arguments |
-| [templates-variadic.md](docs/templates-variadic.md) | Template parameter packs: `Ts...`, `sizeof...`, pattern expansion and folds |
 | [comptime-policy.md](docs/comptime-policy.md) | What comptime code may call, and `--comptime-allow` |
 | [comptime-limits.md](docs/comptime-limits.md) | Memory confinement and node-list checks for comptime code |
 | [security.md](docs/security.md) | What runs or downloads while compiling, `--sandbox`, untrusted code |

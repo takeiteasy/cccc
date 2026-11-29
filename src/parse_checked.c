@@ -5690,6 +5690,32 @@ CheckedKind cc_checked_ptr_spelling(Token *tok) {
     return CHECKED_NONE;
 }
 
+static Token *copy_tok(VirtualMachine *vm, Token *src) {
+    Token *copy = arena_alloc(&vm->compiler.parser_arena, sizeof(Token));
+    token_assign(vm, copy, src);
+    copy->next = NULL;
+    return copy;
+}
+
+// Splits the leading `>` off `>>`, `>=` or `>>=` in place, so a nested list
+// closes one level at a time. True when `tok` is a lone `>` afterwards.
+static bool cc_split_close_angle(VirtualMachine *vm, Token *tok) {
+    if (tok->kind != TK_PUNCT || tok->len < 1 || tok->loc[0] != '>')
+        return false;
+    if (tok->len > 1) {
+        Token *rest = copy_tok(vm, tok);
+        rest->loc   = tok->loc + 1;
+        rest->len   = tok->len - 1;
+        rest->col_no++;
+        rest->has_space = false;
+        rest->at_bol    = false;
+        rest->next      = tok->next;
+        tok->len        = 1;
+        tok->next       = rest;
+    }
+    return true;
+}
+
 // `_Ptr<T>` and its siblings: the checked pointer to `T`.
 Type *cc_checked_ptr_type(VirtualMachine *vm, Token **rest, Token *tok) {
     CheckedKind kind = cc_checked_ptr_spelling(tok);

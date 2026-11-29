@@ -25,10 +25,6 @@ Lookup tables for the comptime API.
 | `TypeName(ty)` | Get a type name when available — for a tagged struct/union/enum, always the tag (never a typedef alias spelling, even when looked up by one); otherwise the typedef name (`mylong`), else the spelling of a builtin scalar (`unsigned long`), else `NULL` (pointers, arrays, untagged aggregates with no typedef) |
 | `MakePointer(base)` | Create pointer type |
 | `MakeArray(base, len)` | Create array type |
-| `InstantiateType(name, args)` | Instantiate a struct, union, enum or typedef [template](macros-templates.md#instantiating-from-a-handler); `args` is the text inside `@inst(...)` |
-| `InstantiateFunction(name, args)` | Instantiate a function template; returns the instance's `Obj *` |
-| `InstantiateTypeWith(name, args, n)` | Like `InstantiateType`, with an array of `TemplateArgument`: `TypeArg(type)` or `ValueArg(node)` per [parameter](macros-templates.md#from-type-handles) |
-| `InstantiateFunctionWith(name, args, n)` | Like `InstantiateFunction`, with `TemplateArgument`s |
 
 ### Enum APIs
 

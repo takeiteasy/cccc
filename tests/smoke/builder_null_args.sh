@@ -12,7 +12,6 @@ typedef struct { int x; } P;
 typedef enum { A, B } E;
 @comptime int cv = 1;
 @comptime struct { int w; } cs = { 2 };
-@template(T) T twice(T a) { return a + a; }
 @comptime void gen(void) {
     Obj *fn = MakeFunction("f", GetType("int"));
     FunctionAddParam(fn, "p", GetType("int"));
@@ -129,7 +128,3 @@ bad 'GetComptimePtr("nope");' "GetComptimePtr: no comptime variable 'nope'"
 bad 'GetComptimeMember("cs", "zz");' "GetComptimeMember: 'cs' has no member 'zz'"
 bad 'GetComptimeMember("cv", "w");' "GetComptimeMember: 'cv' is not a struct; use GetComptimeVar"
 bad 'GetConstexprValue("nope");' "GetConstexprValue: 'nope' is not a constexpr global"
-bad 'InstantiateType(NULL, "int");' 'InstantiateType: name is NULL'
-bad 'InstantiateFunction(NULL, "int");' 'InstantiateFunction: name is NULL'
-bad 'InstantiateTypeWith(NULL, NULL, 0);' 'InstantiateTypeWith: name is NULL'
-bad 'InstantiateFunctionWith(NULL, NULL, 0);' 'InstantiateFunctionWith: name is NULL'

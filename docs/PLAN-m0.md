@@ -110,3 +110,15 @@ A gap found while cutting goes in [PLAN-m1.md](PLAN-m1.md#deferred-from-m0); an 
 - **Understood and lowered.** A construct the VM does not run (`_Decimal*`, `_BitInt` over 128) gets a compile error naming `-c=native` when the VM would have to execute it.
 - **Model it or reject it.** An attribute that changes a type or layout and is not modelled is an error, never silently ignored: `vector_size`, `ext_vector_type`, `mode`, `transparent_union`, `may_alias` (sr.ht #2177).
 - **Constant folding** stops at 128-bit integers; decimal and wider constants are lowered as written.
+
+## Carried cleanups
+
+Found while cutting; each is settled by the step named, or at close-out.
+
+| Item | Settled by |
+|---|---|
+| `call_prelude` on `ND_COMMA` has no producer; checked pointers and reflection still read it | Step 6 or 14 |
+| `compile_flags.txt` names the removed `MacOSX15.sdk` | Step 11 |
+| Ouroboros targets use `UseSystemHeaders` | Step 11 |
+| `cc_overload_pick` and other helpers left non-static or unused | Step 16 |
+| Trunk's OpenCL test failure has no sr.ht ticket | Ask at close-out |

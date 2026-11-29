@@ -132,7 +132,6 @@ Token *parse_typedef(VirtualMachine *vm, Token *tok, Type *basety,
         else if (ty->kind != TY_STRUCT && ty->kind != TY_UNION &&
                  ty->kind != TY_ENUM)
             type_agg_mut(vm, ty)->typedef_name = dn.tok;
-        assign_scope_ord(vm, ty);
         char *name = get_ident(vm, dn.tok);
         check_typedef_redefinition(vm, ty, dn.tok, name);
         VarScope *sc       = push_scope(vm, name, dn.tok->len);
@@ -2384,27 +2383,6 @@ static Token *parse_file_scope_decls(VirtualMachine *vm, Token *tok) {
     while (tok->kind != TK_EOF) {
         reject_stray_param_attrs(vm);
         run_pending_member_attrs(vm);
-        if (vm->compiler.saw_templates) {
-            Token *after = cc_template_capture(vm, tok);
-            if (!after)
-                after = cc_specialize_capture(vm, tok);
-            if (!after)
-                after = cc_template_force_inst(vm, tok);
-            if (after) {
-                tok = after;
-                continue;
-            }
-            if (tok->kind == TK_IDENT && cc_find_template(vm, tok) &&
-                !is_typename_ex(vm, tok, false))
-                error_tok(vm, tok,
-                          "'%.*s' is a template; instantiate it as "
-                          "'%.*s<args>' or '@inst(args) %.*s'",
-                          tok->len, tok->loc, tok->len, tok->loc, tok->len,
-                          tok->loc);
-        }
-
-        if (vm->compiler.saw_variadic_aggregate)
-            tok = cc_expand_member_packs(vm, tok);
 
         // _Static_assert or static_assert (C23) - check before declspec
         if (equal(tok, "_Static_assert") || equal(tok, "static_assert")) {
@@ -2627,25 +2605,7 @@ Obj *parse(VirtualMachine *vm, Token *tok) {
     hashmap_deinit(&vm->compiler.global_decl_map);
     memset(&vm->compiler.global_decl_map, 0,
            sizeof(vm->compiler.global_decl_map));
-    // Each program has its own template registry: the comptime program is
-    // parsed in the middle of the runtime parse and must not discard the
-    // runtime program's templates.
-    HashMap *registry[] = {tmpl_templates(vm), tmpl_insts(vm), tmpl_aggs(vm),
-                           tmpl_scope_ords(vm)};
-    for (size_t i = 0; i < sizeof registry / sizeof *registry; i++) {
-        hashmap_deinit(registry[i]);
-        memset(registry[i], 0, sizeof *registry[i]);
-    }
-    // The file-scope calls that ran before this parse left their templates and
-    // instances behind.
-    if (seed) {
-        *registry[0] = seed->templates;
-        *registry[1] = seed->insts;
-        *registry[2] = seed->aggs;
-        *registry[3] = seed->scope_ords;
-        memset(seed, 0, sizeof *seed);
-        vm->compiler.parse_seed = NULL;
-    }
+    vm->compiler.parse_seed = NULL;
 
     tok = parse_file_scope_decls(vm, tok);
 

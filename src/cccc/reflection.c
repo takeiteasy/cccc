@@ -510,41 +510,6 @@ Type *__builtin_ast_get_type(const char *name) {
           name);
 }
 
-CC_BUILTIN(__builtin_ast_instantiate_type, 2);
-Type *__builtin_ast_instantiate_type(const char *name, const char *args) {
-    VirtualMachine *vm = __builtin_current_vm;
-    if (!vm)
-        return NULL;
-    return cc_instantiate_type_text(vm, name, args);
-}
-
-CC_BUILTIN(__builtin_ast_instantiate_function, 2);
-Obj *__builtin_ast_instantiate_function(const char *name, const char *args) {
-    VirtualMachine *vm = __builtin_current_vm;
-    if (!vm)
-        return NULL;
-    return cc_instantiate_function_text(vm, name, args);
-}
-
-CC_BUILTIN(__builtin_ast_instantiate_type_with, 3);
-Type *__builtin_ast_instantiate_type_with(const char             *name,
-                                          const TemplateArgument *args, int n) {
-    VirtualMachine *vm = __builtin_current_vm;
-    if (!vm)
-        return NULL;
-    return cc_instantiate_type_args(vm, name, args, n);
-}
-
-CC_BUILTIN(__builtin_ast_instantiate_function_with, 3);
-Obj *__builtin_ast_instantiate_function_with(const char             *name,
-                                             const TemplateArgument *args,
-                                             int                     n) {
-    VirtualMachine *vm = __builtin_current_vm;
-    if (!vm)
-        return NULL;
-    return cc_instantiate_function_args(vm, name, args, n);
-}
-
 CC_BUILTIN(__builtin_ast_type_kind, 1);
 TypeKind __builtin_ast_type_kind(Type *ty) {
     return ty ? ty->kind : TY_VOID;
@@ -5392,7 +5357,6 @@ static Node *quote_core(VirtualMachine *vm, const char *tmpl, Node **nodes,
         return NULL;
     convert_pp_tokens(vm, toks);
     cc_reject_pragma_operators(vm, toks);
-    toks = cc_rewrite_template_markers(vm, toks);
 
     // 1b. #955: a template with more than one top-level statement used to
     // silently drop everything after the first one unless the caller wrapped
@@ -5409,7 +5373,6 @@ static Node *quote_core(VirtualMachine *vm, const char *tmpl, Node **nodes,
         if (!toks)
             return NULL;
         convert_pp_tokens(vm, toks);
-        toks = cc_rewrite_template_markers(vm, toks);
     }
 
     // 2. Scan, validate mixing, rewrite $$ / $@ / $@N

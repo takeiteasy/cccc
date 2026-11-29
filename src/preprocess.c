@@ -45,7 +45,7 @@
 // https://github.com/rui314/chibicc/wiki/cpp.algo.pdf
 
 #include "./internal.h"
-#include "./parse_internal.h" // cc_template_scan
+#include "./parse_internal.h"
 #include <fenv.h>  // host <fenv.h>, for init_fenv_macros() (#771)
 #include <errno.h> // host <errno.h>, for init_errno_macros() (#813)
 #if !defined(_WIN32) && !defined(_WIN64)
@@ -4230,249 +4230,6 @@ static bool try_rewrite_at_directive(VirtualMachine *vm, Token **tok_ptr) {
     return true;
 }
 
-// Tokens of `text` (a synthetic file) without the EOF; `*last` is the final
-// one.
-static Token *synth_tokens(VirtualMachine *vm, Token *at, const char *text,
-                           Token **last) {
-    Token *toks = tokenize(
-        vm, new_file(vm, at->file->name, at->file->file_no, (char *)text));
-    Token *l = toks;
-    while (l->next && l->next->kind != TK_EOF)
-        l = l->next;
-    *last = l;
-    return toks;
-}
-
-// The `)` matching the `(` at `open`, or NULL.
-static Token *matching_paren(Token *open) {
-    int depth = 0;
-    for (Token *p = open; p && p->kind != TK_EOF; p = p->next) {
-        if (equal(p, "("))
-            depth++;
-        else if (equal(p, ")") && --depth == 0)
-            return p;
-    }
-    return NULL;
-}
-
-typedef enum { TM_NONE, TM_TEMPLATE, TM_SPECIALIZE, TM_INST } TemplateMarker;
-
-// The marker `kw` names: `template`/`specialize`/`inst` after an `@`, or the
-// `__template`/`__template__`... keyword aliases on their own.
-static TemplateMarker template_marker_kind(const char *loc, size_t len,
-                                           bool after_at) {
-    static const struct {
-        const char    *name;
-        TemplateMarker kind;
-    } names[] = {{"template", TM_TEMPLATE},
-                 {"specialize", TM_SPECIALIZE},
-                 {"inst", TM_INST}};
-    for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
-        size_t n = strlen(names[i].name);
-        if (after_at) {
-            if (len == n && !strncmp(loc, names[i].name, n))
-                return names[i].kind;
-        } else if ((len == n + 2 || len == n + 4) && !strncmp(loc, "__", 2) &&
-                   !strncmp(loc + 2, names[i].name, n) &&
-                   (len == n + 2 || !strncmp(loc + 2 + n, "__", 2))) {
-            return names[i].kind;
-        }
-    }
-    return TM_NONE;
-}
-
-// Replaces `tok` .. `rest` (exclusive) with `__cccc_template` or
-// `__cccc_specialize` followed by `body_first`..`body_last`, copied.
-static Token *splice_definition_marker(VirtualMachine *vm, Token *tok,
-                                       Token *site, TemplateMarker kind,
-                                       Token *body_first, Token *body_last,
-                                       Token *rest) {
-    Token *last;
-    Token *new_toks = synth_tokens(
-        vm, tok,
-        kind == TM_TEMPLATE ? "__cccc_template " : "__cccc_specialize ", &last);
-    for (Token *p = new_toks; p != last->next; p = p->next)
-        tok_rare_mut(vm, p)->src_site = site;
-    Token *cur = last;
-    if (body_first) {
-        for (Token *p = body_first;; p = p->next) {
-            cur = cur->next = copy_token(vm, p);
-            if (p == body_last)
-                break;
-        }
-    }
-    cur->next                  = rest;
-    new_toks->at_bol           = tok->at_bol;
-    new_toks->has_space        = tok->has_space;
-    vm->compiler.saw_templates = true;
-    mark_cccc_only_file(vm, tok->file->name);
-    return new_toks;
-}
-
-// `[[template(T)]]`, `[[ns::template(T)]]` and `__attribute__((template(T)))`
-// (and `specialize`) as `@template(T)`. The marker is the only attribute in
-// its list.
-static bool try_rewrite_template_attr(VirtualMachine *vm, Token **tok_ptr) {
-    Token *tok = *tok_ptr;
-    bool   gnu = equal(tok, "__attribute__") && tok->next &&
-                 equal(tok->next, "(") && tok->next->next &&
-                 equal(tok->next->next, "(");
-    bool   c23 = equal(tok, "[") && tok->next && equal(tok->next, "[");
-    if (!gnu && !c23)
-        return false;
-
-    Token         *marker      = NULL;
-    Token         *marker_ns   = NULL;
-    TemplateMarker kind        = TM_NONE;
-    Token         *list_end    = NULL; // first of the two closing tokens
-    int            entries     = 0;
-    int            depth       = 0;
-    bool           entry_start = true;
-    for (Token *p = gnu ? tok->next->next->next : tok->next->next;
-         p && p->kind != TK_EOF; p = p->next) {
-        if (depth == 0) {
-            if (equal(p, gnu ? ")" : "]")) {
-                list_end = p;
-                break;
-            }
-            if (equal(p, ";") || equal(p, "{") || equal(p, "}"))
-                return false;
-            if (equal(p, ",")) {
-                entry_start = true;
-                continue;
-            }
-        }
-        if (equal(p, "(") || equal(p, "["))
-            depth++;
-        else if (equal(p, ")") || equal(p, "]"))
-            depth--;
-        if (!entry_start)
-            continue;
-        entry_start = false;
-        entries++;
-        Token *name = p;
-        Token *ns   = NULL;
-        if (c23 && p->kind == TK_IDENT && p->next && equal(p->next, ":") &&
-            p->next->next && equal(p->next->next, ":") && p->next->next->next) {
-            ns   = p;
-            name = p->next->next->next;
-        }
-        TemplateMarker k = TM_NONE;
-        if (name->kind == TK_IDENT) {
-            // `template` / `specialize`, plain or as `__x__`
-            bool wrapped = name->len > 4 && !strncmp(name->loc, "__", 2) &&
-                           !strncmp(name->loc + name->len - 2, "__", 2);
-            k = wrapped
-                    ? template_marker_kind(name->loc + 2, name->len - 4, true)
-                    : template_marker_kind(name->loc, name->len, true);
-        }
-        if ((k == TM_TEMPLATE || k == TM_SPECIALIZE) && !marker) {
-            marker    = name;
-            marker_ns = ns;
-            kind      = k;
-        }
-    }
-    if (!marker || !list_end || !list_end->next ||
-        !equal(list_end->next, gnu ? ")" : "]"))
-        return false;
-
-    const char *spell = kind == TM_TEMPLATE ? "template" : "specialize";
-    if (marker_ns && !equal(marker_ns, "cccc"))
-        error_tok(vm, marker_ns, "'%s' is a cccc attribute; write [[cccc::%s]]",
-                  spell, spell);
-    if (entries != 1)
-        error_tok(vm, marker, "'%s' must be the only attribute in its list",
-                  spell);
-    if (!marker->next || !equal(marker->next, "("))
-        error_tok(vm, marker, "'%s' needs a parameter list: %s(T)", spell,
-                  spell);
-    Token *close = matching_paren(marker->next);
-    if (!close || close->next != list_end)
-        error_tok(vm, marker, "malformed '%s' attribute", spell);
-
-    *tok_ptr = splice_definition_marker(vm, tok, marker, kind, marker->next,
-                                        close, list_end->next->next);
-    return true;
-}
-
-// Rewrites the template markers in their `@` and keyword spellings
-//   @inst(Args) Name      @inst Name      __inst(Args) Name
-// into `__cccc_inst ( Name , Args )`, the form the parser handles, and
-// `@template` / `__template` into `__cccc_template`, `@specialize` /
-// `__specialize` into `__cccc_specialize`.
-static bool try_rewrite_template_marker(VirtualMachine *vm, Token **tok_ptr) {
-    Token      *tok       = *tok_ptr;
-    Token      *args_open = NULL; // `(` of the argument list, if any
-    Token      *name      = NULL;
-    Token      *after     = NULL; // first token after the construct
-    const char *spell     = "@inst";
-
-    bool        at        = equal(tok, "@") && tok->next;
-    Token      *kw        = at ? tok->next : tok;
-    if (kw->kind != TK_IDENT)
-        return false;
-    TemplateMarker kind = template_marker_kind(kw->loc, kw->len, at);
-    if (kind == TM_NONE)
-        return false;
-    // glibc names parameters `__template` (`mkstemp (char *__template)`).
-    if (!at && kind != TM_INST && !(kw->next && equal(kw->next, "(")))
-        return false;
-    spell = arena_format(vm, "%s%.*s", at ? "@" : "", (int)kw->len, kw->loc);
-    if (kind != TM_INST) {
-        *tok_ptr =
-            splice_definition_marker(vm, tok, kw, kind, NULL, NULL, kw->next);
-        return true;
-    }
-    Token *site = kw; // token the instantiation is reported at
-    if (kw->next && equal(kw->next, "(")) {
-        args_open    = kw->next;
-        Token *close = matching_paren(args_open);
-        if (!close)
-            error_tok(vm, tok, "unterminated '%s('", spell);
-        name = close->next;
-    } else {
-        name = kw->next;
-    }
-
-    if (ctx_top(vm) && ctx_top(vm)->type == CTX_COMPTIME)
-        error_tok(vm, tok,
-                  "%s cannot start a declaration in a comptime block; use it "
-                  "inside a function",
-                  spell);
-
-    Token *close = args_open ? matching_paren(args_open) : NULL;
-    if (!name || name->kind != TK_IDENT)
-        error_tok(vm, name ? name : tok, "%s needs a template name", spell);
-    after = close ? close->next->next : name->next;
-
-    Token *last;
-    Token *new_toks = synth_tokens(vm, tok, "__cccc_inst ( ", &last);
-    for (Token *p = new_toks; p != last->next; p = p->next)
-        tok_rare_mut(vm, p)->src_site = site;
-    Token *cur = last;
-    cur = cur->next = copy_token(vm, name);
-    bool has_args   = args_open && args_open->next != close;
-    if (has_args) {
-        Token *comma;
-        cur->next = synth_tokens(vm, tok, ",", &comma);
-        comma->at_bol = false;
-        cur           = comma;
-        for (Token *p = args_open->next; p != close; p = p->next)
-            cur = cur->next = copy_token(vm, p);
-    }
-    Token *rparen;
-    cur->next                  = synth_tokens(vm, tok, ")", &rparen);
-    rparen->at_bol             = false;
-    rparen->next               = after;
-
-    new_toks->at_bol           = tok->at_bol;
-    new_toks->has_space        = tok->has_space;
-    vm->compiler.saw_templates = true;
-    mark_cccc_only_file(vm, tok->file->name);
-    *tok_ptr = new_toks;
-    return true;
-}
-
 // Rewrite @identifier or @identifier(args) into the equivalent attribute form
 // before try_extract_attr_macro runs. The target form depends on the attribute
 // registry: ATTR_CCCC -> [[cccc::name(args)]], ATTR_STD -> [[name(args)]],
@@ -4573,9 +4330,7 @@ static bool try_rewrite_cccc_keyword_attr(VirtualMachine *vm, Token **tok_ptr);
 
 // The @-spelling rewrites that apply to ordinary tokens (not @directive).
 static bool try_rewrite_at_markers(VirtualMachine *vm, Token **tok_ptr) {
-    return try_rewrite_template_marker(vm, tok_ptr) ||
-           try_rewrite_template_attr(vm, tok_ptr) ||
-           try_rewrite_at_attr(vm, tok_ptr) ||
+    return try_rewrite_at_attr(vm, tok_ptr) ||
            try_rewrite_cccc_keyword_attr(vm, tok_ptr);
 }
 
@@ -6332,23 +6087,6 @@ static Token *handle_pragma_pack(VirtualMachine *vm, Token *tok) {
 // Dispatch the body of a #pragma directive or a _Pragma() operator.
 // tok is the first content token (after "#pragma" / after the destringized
 // string).
-// Rewrites the `@inst` spellings in a Quote() template to the parser's form.
-Token *cc_rewrite_template_markers(VirtualMachine *vm, Token *toks) {
-    Token *prev = NULL;
-    for (Token *tok = toks; tok && tok->kind != TK_EOF; tok = tok->next) {
-        Token *cur = tok;
-        if (try_rewrite_template_marker(vm, &cur)) {
-            if (prev)
-                prev->next = cur;
-            else
-                toks = cur;
-            tok = cur;
-        }
-        prev = tok;
-    }
-    return toks;
-}
-
 // A Quote() template is parsed without preprocessing, so `_Pragma` cannot
 // take effect in it.
 void cc_reject_pragma_operators(VirtualMachine *vm, Token *toks) {
@@ -6597,59 +6335,6 @@ static void queue_comptime_directive(VirtualMachine *vm, char *line) {
         strarray_push(&vm->compiler.comptime_pending_includes, line);
 }
 
-// A `@template` / `@specialize` definition inside a comptime block belongs to
-// the comptime program. Its source is queued for the comptime pass, which
-// registers it in the comptime program's own template registry, instead of
-// reaching the runtime stream.
-static bool try_capture_comptime_template(VirtualMachine *vm, Token **tok_ptr) {
-    ComptimeCtxEntry *top = ctx_top(vm);
-    Token            *tok = *tok_ptr;
-    if (!top || top->type != CTX_COMPTIME || tok->file != top->file ||
-        vm->compiler.pp_const_expr_depth)
-        return false;
-
-    // Rewrite the run of markers (`@template(T) @specialize(T *)`) so the
-    // scanner finds the definition's end.
-    Token  *def  = NULL;
-    Token **link = &def;
-    for (Token *p = tok;;) {
-        Token *q = p;
-        if (!try_rewrite_template_marker(vm, &q) &&
-            !try_rewrite_template_attr(vm, &q))
-            break;
-        if (!equal(q, "__cccc_template") && !equal(q, "__cccc_specialize"))
-            return false;
-        Token *close = matching_paren(q->next);
-        *link        = q;
-        link         = &close->next;
-        p            = close->next;
-    }
-    if (!def)
-        return false;
-
-    Template    scan;
-    const char *err     = NULL;
-    Token      *err_tok = NULL;
-    int         r = equal(def, "__cccc_specialize")
-                        ? cc_specialize_scan(vm, def, &scan, &err, &err_tok)
-                        : cc_template_scan(vm, def, &scan, &err, &err_tok);
-    if (r < 0)
-        error_tok(vm, err_tok, "%s", err);
-    if (r == 0)
-        return false;
-
-    Token *last = def;
-    while (last->next != scan.end)
-        last = last->next;
-    char *text = arena_format(
-        vm, "#line %d \"%s\"\n%.*s", tok->line_no + tok->file->line_delta,
-        tok->filename ? tok->filename : tok->file->name,
-        (int)(last->loc + last->len - tok->loc), tok->loc);
-    queue_comptime_directive(vm, text);
-    *tok_ptr = scan.end;
-    return true;
-}
-
 // Visit all tokens in `tok` while evaluating preprocessing
 // macros and directives.
 static Token *preprocess2(VirtualMachine *vm, Token *tok) {
@@ -6839,12 +6524,6 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
             // @name / @name(args) is rewritten to the canonical attribute form
             // so that try_extract_attr_macro sees [[cccc::name(...)]] as usual.
             if (try_rewrite_at_directive(vm, &tok))
-                continue;
-            if (try_capture_comptime_template(vm, &tok))
-                continue;
-            if (try_rewrite_template_marker(vm, &tok))
-                continue;
-            if (try_rewrite_template_attr(vm, &tok))
                 continue;
             if (try_rewrite_at_attr(vm, &tok))
                 continue;

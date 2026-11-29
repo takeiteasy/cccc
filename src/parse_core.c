@@ -347,10 +347,7 @@ VarScope *scope_find_var(Scope *sc, char *name, int name_len) {
 VarScope *find_var(VirtualMachine *vm, Token *tok) {
     for (Scope *sc = vm->compiler.scope; sc; sc = sc->next) {
         VarScope *vs = NULL;
-        if (sc == vm->compiler.tmpl_anchor && vm->compiler.tmpl_bindings)
-            vs = scope_find_var(vm->compiler.tmpl_bindings, tok->loc, tok->len);
-        if (!vs)
-            vs = scope_find_var(sc, tok->loc, tok->len);
+        vs           = scope_find_var(sc, tok->loc, tok->len);
         if (vs)
             return vs;
     }
@@ -1031,7 +1028,6 @@ void require_value(VirtualMachine *vm, Node *node) {
 
 Node *new_cast(VirtualMachine *vm, Node *expr, Type *ty) {
     add_type(vm, expr);
-    cc_overload_reject(vm, expr);
     if (expr->ty && expr->ty->kind == TY_VOID && ty && ty->kind != TY_VOID)
         error_tok(vm, expr->tok, "void value not ignored as it ought to be");
     // A scalar splats in the vector's element type, so `float4 + 1` converts

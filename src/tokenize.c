@@ -285,11 +285,6 @@ static char *format_expansion_frame(VirtualMachine *vm, ExpansionFrame *fr) {
             return arena_format(vm,
                                 "in file-scope generation by '%s' at %s:%d:%d",
                                 name, fname, line_no, col_no);
-        case EXPANSION_TEMPLATE_INST:
-            return arena_format(vm,
-                                "in instantiation of template '%s' (%s) at "
-                                "%s:%d:%d",
-                                name, fr->target_desc, fname, line_no, col_no);
         case EXPANSION_MACRO_BODY:
             return arena_format(vm, "expanded from macro '%s' at %s:%d:%d",
                                 name, fname, line_no, col_no);
@@ -2575,70 +2570,24 @@ static bool output_attr(FILE *f, VirtualMachine *vm, Token **tok_ptr) {
     return true;
 }
 
-static void output_tokens(FILE *f, VirtualMachine *vm, Token *t, Token *stop,
-                          bool one_line, int *at_bol_io);
-
-// The template markers the preprocessor rewrites to its internal spelling,
-// printed as the source forms `@template(T)`, `@specialize(A)` and
-// `@inst(Args) Name`. An instance is `__cccc_inst ( Name [, Args] )`; its
-// arguments print through the main loop, so a nested instance prints too.
-static bool output_template_marker(FILE *f, VirtualMachine *vm,
-                                   Token **tok_ptr) {
-    Token *t = *tok_ptr;
-    if (t->kind != TK_IDENT)
-        return false;
-    if (equal(t, "__cccc_template") || equal(t, "__cccc_specialize")) {
-        fputs(equal(t, "__cccc_template") ? "@template" : "@specialize", f);
-        *tok_ptr = t->next;
-        return true;
-    }
-    if (!equal(t, "__cccc_inst") || !t->next || !equal(t->next, "(") ||
-        !t->next->next || t->next->next->kind != TK_IDENT)
-        return false;
-    Token *name = t->next->next;
-    Token *args  = name->next;
-    int    depth = 0;
-    Token *close = args;
-    while (close->kind != TK_EOF && !(depth == 0 && equal(close, ")"))) {
-        depth += equal(close, "(");
-        depth -= equal(close, ")");
-        close  = close->next;
-    }
-    if (equal(args, ",")) {
-        fputs("@inst(", f);
-        int at_bol = 0;
-        output_tokens(f, vm, args->next, close, true, &at_bol);
-        fputc(')', f);
-    } else {
-        fputs("@inst", f);
-    }
-    fprintf(f, " %.*s", name->len, name->loc);
-    *tok_ptr = close->next;
-    return true;
-}
-
-// Prints the tokens from `t` up to `stop` (or the EOF), as source. `one_line`
-// keeps them on the line they start on, for the arguments of an `@inst`.
-static void output_tokens(FILE *f, VirtualMachine *vm, Token *t, Token *stop,
-                          bool one_line, int *at_bol_io) {
+// Prints the tokens from `t` up to the EOF, as source.
+static void output_tokens(FILE *f, VirtualMachine *vm, Token *t,
+                          int *at_bol_io) {
     int at_bol = *at_bol_io;
-    for (; t && t != stop && t->kind != TK_EOF;) {
+    for (; t && t->kind != TK_EOF;) {
         // Handle line breaks
-        if (one_line) {
-            at_bol = 0;
-        } else if (at_bol && !t->at_bol) {
+        if (at_bol && !t->at_bol) {
             // Continue on same line
         } else if (t->at_bol && !at_bol) {
             fprintf(f, "\n");
         }
-        if (!one_line)
-            at_bol = t->at_bol;
+        at_bol = t->at_bol;
 
         // Handle spacing
         if (t->has_space && !at_bol)
             fprintf(f, " ");
 
-        if (output_attr(f, vm, &t) || output_template_marker(f, vm, &t)) {
+        if (output_attr(f, vm, &t)) {
             at_bol = 0;
             continue;
         }
@@ -2718,7 +2667,7 @@ void cc_output_preprocessed(FILE *f, VirtualMachine *vm, Token *tok) {
     }
 
     int at_bol = 1;
-    output_tokens(f, vm, tok, NULL, false, &at_bol);
+    output_tokens(f, vm, tok, &at_bol);
     fprintf(f, "\n");
 }
 

@@ -94,9 +94,8 @@ int main(void) {
         return 1;
 
     NameSet spelled    = {0};
-    char    overload[] = "src/overload.c";
-    for (size_t i = 0; i <= g.gl_pathc; i++) {
-        const char *path = i < g.gl_pathc ? g.gl_pathv[i] : overload;
+    for (size_t i = 0; i < g.gl_pathc; i++) {
+        const char *path = g.gl_pathv[i];
         char       *src  = slurp(path);
         CHECK(src, "cannot read %s", path);
         if (src)

@@ -518,9 +518,6 @@ Type *declspec(VirtualMachine *vm, Token **rest, Token *tok, VarAttr *attr) {
                 } else if (dk == DK_NONE &&
                            cc_checked_ptr_spelling(tok) != CHECKED_NONE) {
                     ty = cc_checked_ptr_type(vm, &tok, tok);
-                } else if (dk == DK_NONE && vm->compiler.saw_templates &&
-                           equal(tok, "__cccc_inst")) {
-                    ty = cc_template_inst_type(vm, &tok, tok);
                 } else {
                     VarScope *sc = find_var(vm, tok);
                     if (!vm->compiler.in_type_lookahead && sc &&
@@ -966,16 +963,6 @@ static Type *array_dimensions(VirtualMachine *vm, Token **rest, Token *tok,
         if (saw_atomic)
             arr->is_atomic = true;
         return arr;
-    }
-
-    if (vm->compiler.tmpl_pattern) {
-        int var = cc_template_pattern_length_var(vm, tok);
-        if (var >= 0) {
-            ty        = type_suffix(vm, rest, tok->next->next, ty);
-            Type *arr = array_of(vm, ty, -1);
-            cc_template_pattern_array(vm, arr, var);
-            return arr;
-        }
     }
 
     Token *expr_tok = tok;
@@ -1808,10 +1795,11 @@ static Type *install_body_tag(VirtualMachine *vm, Token *body, Token *tag,
 //
 // C23: optional ": integer-type" specifies the underlying type.
 // C23: "enum tag : underlying-type ;" is a forward declaration (complete type).
-// Template instance names tell a function's own aggregates from file-scope
-// ones.
 static void mark_block_scope(VirtualMachine *vm, Type *ty) {
-    if (!vm->compiler.scope->next || vm->compiler.scope == tmpl_file_scope(vm))
+    Scope *file_scope = vm->compiler.in_macro_mode
+                            ? vm->compiler.macro_file_scope
+                            : vm->compiler.runtime_file_scope;
+    if (!vm->compiler.scope->next || vm->compiler.scope == file_scope)
         return;
     TypeAgg *agg     = type_agg_mut(vm, ty);
     agg->block_scope = true;
@@ -1821,35 +1809,6 @@ static void mark_block_scope(VirtualMachine *vm, Type *ty) {
             fn = obj_fn(fn)->parent_fn;
         agg->scope_fn = fn;
     }
-    assign_scope_ord(vm, ty);
-}
-
-// Numbers a block-scope aggregate among the same-spelled ones of its function
-// in declaration order. An untagged one is spelled by its typedef name, so it
-// is numbered when that is attached.
-void assign_scope_ord(VirtualMachine *vm, Type *ty) {
-    if (!vm->compiler.saw_templates ||
-        (ty->kind != TY_STRUCT && ty->kind != TY_UNION && ty->kind != TY_ENUM))
-        return;
-    const TypeAgg *agg = type_agg(ty);
-    if (!agg->block_scope || agg->scope_ord || !agg->scope_fn)
-        return;
-    Token *tag    = ty->kind == TY_ENUM ? agg->enum_tag : agg->struct_tag;
-    bool   tagged = tag;
-    if (!tag)
-        tag = agg->typedef_name;
-    if (!tag)
-        return;
-    const char *kw  = !tagged                ? "typedef"
-                      : ty->kind == TY_ENUM  ? "enum"
-                      : ty->kind == TY_UNION ? "union"
-                                             : "struct";
-    char       *key = arena_format(vm, "%p/%s_%.*s", (void *)agg->scope_fn, kw,
-                                   (int)tag->len, tag->loc);
-    size_t      len = strlen(key);
-    uintptr_t   n   = (uintptr_t)hashmap_get2(tmpl_scope_ords(vm), key, len);
-    hashmap_put2(tmpl_scope_ords(vm), key, len, (void *)(n + 1));
-    type_agg_mut(vm, ty)->scope_ord = (unsigned)(n + 1);
 }
 
 static Type *enum_specifier(VirtualMachine *vm, Token **rest, Token *tok,
@@ -2159,7 +2118,6 @@ static Type *typeof_specifier(VirtualMachine *vm, Token **rest, Token *tok) {
         vm->compiler.unevaluated++;
         Node *node = expr(vm, &tok, tok);
         add_type(vm, node);
-        cc_overload_reject(vm, node);
         vm->compiler.unevaluated--;
         ty = node->ty;
     }
@@ -2352,8 +2310,6 @@ static void struct_members(VirtualMachine *vm, Token **rest, Token *tok,
             error_tok(vm, tok,
                       "#pragma pack changed inside a struct/union body is "
                       "not supported -- move it outside the declaration");
-        if (vm->compiler.saw_variadic_aggregate)
-            tok = cc_expand_member_packs(vm, tok);
         if (equal(tok, "_Static_assert") || equal(tok, "static_assert")) {
             StaticAssertRecord *rec = arena_alloc(&vm->compiler.parser_arena,
                                                   sizeof(StaticAssertRecord));

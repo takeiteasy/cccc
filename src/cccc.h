@@ -1507,8 +1507,6 @@ typedef enum {
     EXPANSION_ATTR_HANDLER, // @attr handler running against a decl
     EXPANSION_FILE_SCOPE,   // pre-parse file-scope generation
     EXPANSION_MACRO_BODY,   // preprocessor macro: call_tok is in the macro body
-    EXPANSION_TEMPLATE_INST, // @inst: name is the template, target_desc the
-                             // instance
 } ExpansionKind;
 
 /*!
@@ -1568,9 +1566,6 @@ typedef enum {
     // widen it through a double (H2FR) and round back (FR2H), and add_type
     // lowers its arithmetic to float operations.
     TY_FLOAT16 = 26,
-    // The type of a bare function template name until a target type picks
-    // an instance. Never reaches codegen.
-    TY_OVERLOAD = 27,
 } TypeKind;
 
 /*!
@@ -1652,17 +1647,8 @@ typedef struct VirtualMachine VirtualMachine;
 // every allocated group, so a copy never shares a group with its original.
 
 // struct/union/enum definition data
-// A `Ts... name;` member of a template instance: its elements are name0, name1,
-// ... and `count` of them were declared (0 when the pack was empty).
-typedef struct MemberPack {
-    const char        *name;
-    int                len, count;
-    struct MemberPack *next;
-} MemberPack;
-
 typedef struct TypeAgg {
     struct Member *members;
-    MemberPack    *member_packs;
     // `_Static_assert` written in the member list, in source order, for native
     // re-emission inside the struct body.
     struct StaticAssertRecord *member_asserts;
@@ -1673,9 +1659,7 @@ typedef struct TypeAgg {
     Token      *typedef_name; // first typedef naming an untagged aggregate; the
                               // typedef a non-aggregate alias copy belongs to
     bool   block_scope;  // declared inside a function
-    bool   local_inst;   // template instance over a block_scope type
     struct Obj *scope_fn; // block_scope: the named function it is declared in
-    unsigned scope_ord;   // block_scope: 1-based among same-spelled types there
 } TypeAgg;
 
 // Declaration attributes carrying a payload.
@@ -2052,10 +2036,6 @@ typedef enum {
             // codegen replaces with the length of the enclosing function's
             // parameter list -- resolved there, not at parse time, so it is
             // right under quote templates and reflection-built bodies.
-    ND_OVERLOAD = 67, // a bare function template name, typed TY_OVERLOAD. An
-                      // initializer, assignment, cast, call argument or return
-                      // converts it to the instance its target type names; any
-                      // other use is an error, so it never reaches codegen.
 } NodeKind;
 
 // Linked list of locals with __attribute__((cleanup(fn))) in one block scope.
@@ -2481,7 +2461,6 @@ typedef struct ObjFn {
     Token    *gen_site; // file-scope comptime call that generated this Obj
     int       gen_input;   // index of the input whose call generated this Obj
     Token    *attr_origin; // the attribute use whose handler generated this Obj
-    Token    *tmpl_origin; // is_tmpl_inst: start of the @template/@specialize
     // Hot reload (REPL / cc_redefine_function): a redefinition is a fresh Obj
     // whose reload_of is the Obj it replaces. The oldest Obj stays the
     // canonical entry; its ENT3 is overwritten with a JMP to the newest body.
@@ -2644,9 +2623,6 @@ struct Obj {
     bool is_trusted      : 1; // [[cccc::trusted]] on any declaration
     bool is_gnu_inline   : 1; // GNU extern-inline definition: emitted only if
                               // called
-    bool is_tmpl_inst    : 1; // function template instance (ObjFn.tmpl_origin)
-    bool is_tmpl_hidden  : 1; // constexpr object of a bound float/pointer
-                              // template parameter
     bool may_return_null     : 1; // function has a provable null-returning path
                                   // (whole-TU summary)
     bool always_returns_null : 1; // every reachable return is provably null
@@ -3932,170 +3908,15 @@ typedef struct MemberAlias {
     char               *name;
 } MemberAlias;
 
-typedef enum {
-    TMPL_STRUCT,
-    TMPL_UNION,
-    TMPL_FUNC,
-    TMPL_ENUM,
-    TMPL_TYPEDEF
-} TemplateKind;
-
-// One `@template` parameter: a type name, or a constant (`int N`,
-// `double D`, `int (*F)(int)`) declared by the tokens `[type_start, decl_end)`.
-// A default is the tokens `[def, def_end)`.
-typedef struct TemplateParam {
-    Token *name;
-    Token *type_start; // NULL for a type parameter
-    Token *decl_end;   // end of a constant's declaration
-    Token *def, *def_end; // NULL without a default
-    Type  *ty; // a constant's type, parsed on the first @inst unless dependent
-    bool   dependent; // its type names an earlier parameter
-    bool   needed;    // a later type or default names this parameter
-    bool   is_pack;   // `Ts...` or `int... Ns`: takes any number of arguments
-    Token *dots;      // a constant pack's `...`, left out of its declaration
-} TemplateParam;
-
-// One `@inst` argument: a type, or a constant. A constant is parsed into
-// `expr` and bound to its parameter's type once that type is known.
-typedef struct TemplateArg {
-    Type   *ty;
-    Type   *cty; // a constant's parameter type, set with its value
-    Node   *expr;
-    int64_t val;
-    bool    val_unsigned;
-    double  fval; // float and double parameters
-    Obj    *sym;  // pointer parameters; NULL is a null pointer
-} TemplateArg;
-
-// The comptime builtins' argument (include/cccc/reflection.h): a type or a
-// constant expression, exactly one set.
-typedef struct TemplateArgument {
-    Type *type;
-    Node *value;
-} TemplateArgument;
-
-// The argument patterns of a partial specialization or of an instance in its
-// pattern: `n` leading entries, then, with `tail >= 0`, the pack variable that
-// takes every argument after them (`Ts...`). Entry `i` of a variadic template
-// beyond its fixed parameters is an element of its pack. `tail_pat` is the
-// pattern each of those arguments must match (`Ts *...`), NULL for a bare
-// `Ts...`.
-typedef struct PatList {
-    TemplateArg *pat;
-    int         *pat_var; // constant variable an entry binds, else -1
-    int          n;
-    int          tail;
-    struct Type *tail_pat;
-} PatList;
-
-// In a partial specialization's pattern, a template instance that names a
-// variable (`Pair<T, U>`): the placeholder type standing for it and its
-// argument patterns.
-typedef struct InstPat {
-    struct InstPat  *next;
-    struct Type     *ty;
-    struct Template *tmpl;
-    PatList          pl;
-} InstPat;
-
-// In a pattern, an array whose length is a constant variable (`T[N]`).
-typedef struct ArrPat {
-    struct ArrPat *next;
-    struct Type   *ty;
-    int            var;
-} ArrPat;
-
-// A `@template(P...)` definition, kept as unparsed tokens until `@inst`.
-typedef struct Template {
-    char          *name;
-    int            name_len;
-    TemplateKind   kind;
-    TemplateParam *params;
-    int          nparams;
-    Token       *start, *end;         // captured [start, end), marker included
-    Token       *marker, *marker_end; // `__cccc_template ( ... )` to strip
-    Token       *body_open;           // functions: the body's `{`
-    Token       *name_tok;
-    // A partial specialization (`@template(T) @specialize(T *) ...`) is a
-    // Template of its own, hung on the template it specializes.
-    Token *pattern, *pattern_end; // `__cccc_specialize ( ... )` to strip
-    struct Template *primary;     // partial: the template it specializes
-    struct Template *partials;    // primary: its partial specializations
-    struct Template *next_partial;
-    PatList          pl;          // partial: the pattern's arguments
-    struct Type **vars; // partial: the placeholder type of each type variable
-    InstPat      *inst_pats; // partial: instances its pattern names
-    ArrPat       *arr_pats;  // partial: arrays its pattern binds a length of
-    bool             pat_elem; // partial: parsing the element pattern of a pack
-    struct TemplateInstance *insts; // primary: the instances made from it
-    struct Template         *specs; // primary: its full specializations
-    struct Template         *next_spec;
-    // A function template called without `@inst`: the function's parameter
-    // types as patterns, parsed on first use.
-    bool          call_ready;
-    bool          call_variadic;
-    int           call_n;
-    struct Type **call_pat;
-    struct Type  *call_ret; // the return type as a pattern
-    // A pack parameter among them (`Ts... xs`, not counted in call_n): its
-    // position and element pattern; call_pack_at is -1 when there is none.
-    int          call_pack_at;
-    struct Type *call_pack_pat;
-} Template;
-
-// A template definition found by the comptime index, kept so a file-scope call
-// that runs before the parse can register the input's templates.
-typedef struct PreparseTemplate {
-    Token                   *start;
-    int                      file; // index into the input token streams
-    struct Template         *tmpl; // what registering it made
-    struct PreparseTemplate *next;
-} PreparseTemplate;
-
 // What an input's file-scope calls left behind: the scope their names were
-// declared in and the runtime template registry. The parse of the same input
-// adopts both, so the names and instances those calls made are kept.
+// declared in. The parse of the same input adopts it.
 typedef struct PreparseSeed {
-    Scope  *scope;
-    HashMap templates, insts, aggs, scope_ords;
+    Scope *scope;
 } PreparseSeed;
-
-typedef enum {
-    TI_SPECIALIZED, // hand-written, parsed on first use
-    TI_IN_PROGRESS,
-    TI_DONE,
-    TI_FAILED
-} TemplateInstState;
-
-typedef struct TemplateInstance {
-    Template         *tmpl;
-    char             *mangled;
-    TemplateInstState state;
-    Type             *ty; // struct, union, enum and typedef instances
-    Obj              *fn; // function instances
-    TemplateArg      *args; // resolved arguments, to detect name clashes
-    int               nargs; // length of `args`; a parameter pack varies it
-    Template         *spec; // TI_SPECIALIZED: the hand-written definition
-    char             *failure; // TI_FAILED: the first error its body reported
-    struct TemplateInstance *next_inst; // the template's other instances
-    bool from_preparse; // made by a file-scope call, before the parse
-} TemplateInstance;
 
 typedef struct Compiler {
     // Preprocessor state
     bool         skip_preprocess; // Skip preprocessing step
-    bool         saw_templates;   // `@template`/`@inst` appeared in the input
-    bool         saw_variadic_aggregate; // a variadic struct was defined
-    HashMap      member_pack_names;      // `Ts... name;` in a variadic struct
-    HashMap      templates;       // name -> Template *
-    HashMap      template_insts;  // mangled name -> TemplateInstance *
-    HashMap      template_aggs; // block-scope aggregate spelling -> root Type *
-    HashMap      scope_ords;    // owner function + spelling -> types numbered
-    // The comptime program's own template registry (the four maps above are
-    // the runtime program's); template_registry() picks one by in_macro_mode.
-    HashMap ct_templates, ct_template_insts, ct_template_aggs, ct_scope_ords;
-    PreparseTemplate *preparse_templates, **preparse_templates_tail;
-    Template         *captured; // the template the last capture registered
     bool              in_preparse_calls; // file-scope calls are running
     bool              in_index_splice;   // a declaration is being spliced in
     HashMap spliced_aggs; // `{` token of an aggregate spliced in -> its Type
@@ -4107,12 +3928,6 @@ typedef struct Compiler {
     int              cur_input;  // input whose calls run or whose text parses
     Scope       *runtime_file_scope;
     Scope       *all_scopes; // every new_scope(), whose maps cc_destroy frees
-    Scope       *tmpl_bindings;   // detached scope holding the type parameters
-    Scope       *tmpl_anchor;     // scope in which tmpl_bindings is consulted
-    struct Template *tmpl_pattern;    // partial whose pattern is being parsed
-    struct TmplPackSet *tmpl_packs; // template packs of the function instance
-                                    // being parsed
-    int          tmpl_depth;
     HashMap      macros;          // Macro definitions
     MemberAlias *member_aliases;  // see note_member_alias_macro(); survives TUs
     CondIncl    *cond_incl;       // Conditional inclusion stack
@@ -5813,20 +5628,8 @@ char *find_cccc_bundled_header_path(VirtualMachine *vm,
 bool cc_file_is_command_line_input(VirtualMachine *vm,
                                    const char     *name);  // #1006
 void cc_reject_pragma_operators(VirtualMachine *vm, Token *toks);
-Token *cc_rewrite_template_markers(VirtualMachine *vm, Token *toks);
-// parse_template.c: the instance of template `name` for the argument text
-// `args` (`int, 4`); the instance's type, or its function for a function
-// template.
-Type *cc_instantiate_type_text(VirtualMachine *vm, const char *name,
-                               const char *args);
-Obj *cc_instantiate_function_text(VirtualMachine *vm, const char *name,
-                                  const char *args);
 // macros.c: the registry seed for input `fi`, or NULL when none was made.
 PreparseSeed *cc_preparse_seed(VirtualMachine *vm, int fi);
-Type *cc_instantiate_type_args(VirtualMachine *vm, const char *name,
-                               const TemplateArgument *args, int n);
-Obj *cc_instantiate_function_args(VirtualMachine *vm, const char *name,
-                                  const TemplateArgument *args, int n);
 // #1292: realpath()-canonicalizes a path key (falls back to the literal
 // string when realpath() can't resolve it, e.g. a synthetic "<embedded>/..."
 // path). Originally private to preprocess.c's `#pragma once`/include-guard

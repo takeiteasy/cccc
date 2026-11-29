@@ -96,17 +96,6 @@ static bool decl_written_in_input(VirtualMachine *vm, Obj *obj) {
            cc_file_is_command_line_input(vm, obj->tok->file->name);
 }
 
-// Whether two template instances were generated from the same definition.
-// The TUs may spell the header's path differently.
-static bool same_template_origin(VirtualMachine *vm, Obj *a, Obj *b) {
-    Token *ta = obj_fn(a)->tmpl_origin, *tb = obj_fn(b)->tmpl_origin;
-    if (!ta || !tb || !ta->file || !tb->file)
-        return ta == tb;
-    return ta->line_no == tb->line_no &&
-           !strcmp(cc_canonical_path_key(vm, ta->file->name),
-                   cc_canonical_path_key(vm, tb->file->name));
-}
-
 // Whether two generated definitions come from one attribute use, as when a
 // header's derived struct reaches two inputs.
 static bool same_attr_origin(VirtualMachine *vm, Obj *a, Obj *b) {
@@ -172,13 +161,7 @@ Obj *cc_link_progs(VirtualMachine *vm, Obj **progs, int count) {
                     (!existing->is_function && existing->init_data);
 
                 bool both_def = obj_is_def && existing_is_def;
-                if (both_def && obj->is_tmpl_inst && existing->is_tmpl_inst) {
-                    // One instance per program, however many TUs made it.
-                    if (!same_template_origin(vm, obj, existing))
-                        link_error_obj(vm, obj,
-                                       "conflicting definitions of template "
-                                       "instance '%s'");
-                } else if (both_def && same_attr_origin(vm, obj, existing)) {
+                if (both_def && same_attr_origin(vm, obj, existing)) {
                     // One copy per program, however many inputs derived it.
                 } else if (both_def && obj->is_function && obj->is_gnu_inline &&
                            existing->is_function) {

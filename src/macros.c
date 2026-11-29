@@ -304,8 +304,7 @@ static Token *find_matching_brace(Token *tok) {
 }
 
 static bool starts_file_scope_call(Token *tok) {
-    return tok && tok->kind == TK_IDENT && tok->next && equal(tok->next, "(") &&
-           !equal(tok, "__cccc_inst");
+    return tok && tok->kind == TK_IDENT && tok->next && equal(tok->next, "(");
 }
 
 // #890: a file-scope declaration is forwarded to the comptime pass if it
@@ -818,16 +817,6 @@ static void index_declaration(VirtualMachine *vm, Token *start, Token *semi,
     }
 }
 
-static void note_preparse_template(VirtualMachine *vm, int fi, Token *start) {
-    PreparseTemplate *n =
-        arena_alloc(&vm->compiler.parser_arena, sizeof(PreparseTemplate));
-    *n = (PreparseTemplate){.start = start, .file = fi};
-    if (!vm->compiler.preparse_templates_tail)
-        vm->compiler.preparse_templates_tail = &vm->compiler.preparse_templates;
-    *vm->compiler.preparse_templates_tail = n;
-    vm->compiler.preparse_templates_tail  = &n->next;
-}
-
 // Build the comptime declaration index over all input streams. Idempotent
 // per compile (has_comptime_decl_index guards re-entry). The
 // declaration-boundary scan (file-scope call skip, function-body skip via
@@ -844,19 +833,6 @@ static void cc_comptime_index_build(VirtualMachine *vm, Token **input_tokens,
         Token *tok             = input_tokens[fi];
         while (tok && tok->kind != TK_EOF) {
             Token *start = tok;
-
-            // A template is unparsed tokens, not a declaration.
-            if (vm->compiler.saw_templates) {
-                Template    tmpl;
-                const char *err;
-                Token      *err_tok;
-                if (cc_template_scan(vm, tok, &tmpl, &err, &err_tok) > 0 ||
-                    cc_specialize_scan(vm, tok, &tmpl, &err, &err_tok) > 0) {
-                    note_preparse_template(vm, fi, tok);
-                    tok = tmpl.end;
-                    continue;
-                }
-            }
 
             if (starts_file_scope_call(tok)) {
                 while (tok && tok->kind != TK_EOF && !equal(tok, ";"))
@@ -4146,9 +4122,6 @@ Token *cc_find_comptime_call(VirtualMachine *vm, Token *from, Token *to) {
     return NULL;
 }
 
-static void preparse_tokens_replaced(VirtualMachine *vm, Token *removed,
-                                     Token *replacement);
-
 // Scan a single token stream for file-scope calls to non-inline macros,
 // execute them, collect generated definitions, and remove the call tokens.
 // Newly generated Obj definitions are drained into vm->compiler.macro_globals
@@ -4188,7 +4161,6 @@ static void scan_and_execute_global_calls(VirtualMachine *vm,
             equal(tok->next->next->next->next, ";")) {
             Token *next_tok = tok->next->next->next->next->next;
             cc_record_emit_source(vm, tok_lit(tok->next->next)->str);
-            preparse_tokens_replaced(vm, tok, next_tok);
             if (prev)
                 prev->next = next_tok;
             else
@@ -4427,7 +4399,6 @@ static void scan_and_execute_global_calls(VirtualMachine *vm,
                             if (body_last) {
                                 vm->compiler.globals = globals_before;
                                 body_last->next      = next_tok;
-                                preparse_tokens_replaced(vm, tok, body_first);
                                 if (prev)
                                     prev->next = body_first;
                                 else
@@ -4455,7 +4426,6 @@ static void scan_and_execute_global_calls(VirtualMachine *vm,
                         vm->compiler.globals = globals_before;
 
                         // Remove the call tokens from the stream
-                        preparse_tokens_replaced(vm, tok, next_tok);
                         if (prev) {
                             prev->next = next_tok;
                         } else {
@@ -4585,40 +4555,6 @@ Obj *cc_run_file_scope_calls(VirtualMachine *vm, Token **tok) {
     longjmp(*saved_jb, 1);
 }
 
-static void register_input_templates(VirtualMachine *vm, int fi) {
-    bool saved_splice                   = vm->compiler.comptime_splice_active;
-    vm->compiler.comptime_splice_active = true;
-    for (PreparseTemplate *p = vm->compiler.preparse_templates; p; p = p->next)
-        if (p->file == fi) {
-            vm->compiler.captured = NULL;
-            if (!cc_template_capture(vm, p->start))
-                cc_specialize_capture(vm, p->start);
-            p->tmpl = vm->compiler.captured;
-        }
-    vm->compiler.comptime_splice_active = saved_splice;
-}
-
-// A template registered before the calls ran may end at a call that is now
-// gone from the stream.
-static void preparse_tokens_replaced(VirtualMachine *vm, Token *removed,
-                                     Token *replacement) {
-    for (PreparseTemplate *p = vm->compiler.preparse_templates; p; p = p->next)
-        if (p->tmpl && p->tmpl->end == removed)
-            p->tmpl->end = replacement;
-}
-
-static void stash_input_templates(VirtualMachine *vm, int fi) {
-    PreparseSeed *seed   = &vm->compiler.preparse_seeds[fi];
-    HashMap      *maps[] = {&seed->templates, &seed->insts, &seed->aggs,
-                            &seed->scope_ords};
-    HashMap      *live[] = {tmpl_templates(vm), tmpl_insts(vm), tmpl_aggs(vm),
-                            tmpl_scope_ords(vm)};
-    for (size_t i = 0; i < sizeof maps / sizeof *maps; i++) {
-        *maps[i] = *live[i];
-        memset(live[i], 0, sizeof *live[i]);
-    }
-}
-
 PreparseSeed *cc_preparse_seed(VirtualMachine *vm, int fi) {
     return vm->compiler.preparse_seeds ? &vm->compiler.preparse_seeds[fi]
                                        : NULL;
@@ -4746,9 +4682,7 @@ void cc_execute_inline_macros(VirtualMachine *vm, Token **input_tokens,
     //
     // Each input's calls run in a scope of their own under the common root,
     // so the types, instances and functions one input's calls declare stay out
-    // of the others. The parse of that input adopts the scope and the runtime
-    // templates registered for its calls (cc_preparse_seed), so
-    // InstantiateType() and `@inst` in a generator find the input's templates.
+    // of the others. The parse of that input adopts the scope.
     Scope *root                 = vm->compiler.scope;
     vm->compiler.preparse_seeds = arena_alloc(
         &vm->compiler.parser_arena, sizeof(PreparseSeed) * (count ? count : 1));
@@ -4765,11 +4699,7 @@ void cc_execute_inline_macros(VirtualMachine *vm, Token **input_tokens,
         vm->compiler.runtime_file_scope = seed->scope;
         vm->compiler.cur_input          = fi;
         Obj *generated_before           = vm->compiler.macro_globals;
-        if (vm->compiler.saw_templates)
-            register_input_templates(vm, fi);
         scan_and_execute_global_calls(vm, &input_tokens[fi]);
-        if (vm->compiler.saw_templates)
-            stash_input_templates(vm, fi);
         prepend_generated_decls(vm, vm->compiler.macro_globals,
                                 generated_before, &input_tokens[fi], 1);
     }

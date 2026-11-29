@@ -16,9 +16,6 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | Guide | Covers |
 |---|---|
 | [macros.md](macros.md) | *hub* — `@comptime` functions, the return model, AST building and quoting |
-| [templates.md](templates.md) | `@template`, `@inst` and `@specialize`: generic structs, unions and functions |
-| [templates-deduction.md](templates-deduction.md) | Calling a function template without `@inst`: argument types give the template arguments |
-| [templates-variadic.md](templates-variadic.md) | Template parameter packs: `Ts...`, `sizeof...`, pattern expansion and folds |
 | [comptime-policy.md](comptime-policy.md) | What comptime code may call, and `--comptime-allow` |
 | [comptime-limits.md](comptime-limits.md) | Memory confinement and node-list checks for comptime code |
 | [security.md](security.md) | What runs or downloads while compiling, `--sandbox`, untrusted code |

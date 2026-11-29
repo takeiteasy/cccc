@@ -404,76 +404,8 @@ void check_kernel_subset(VirtualMachine *vm);
 void claim_kernel_local(VirtualMachine *vm, Obj *var, Token *tok);
 // A nested function a directive or builtin outlines its body into: the
 // enclosing function's locals are captured by reference through the env.
-// parse_template.c: `@template` / `@inst` / `@specialize`.
-// The registry and file scope of the program being parsed: the comptime
-// program has its own, apart from the runtime program's.
-static inline HashMap *tmpl_templates(VirtualMachine *vm) {
-    return vm->compiler.in_macro_mode ? &vm->compiler.ct_templates
-                                      : &vm->compiler.templates;
-}
-static inline HashMap *tmpl_insts(VirtualMachine *vm) {
-    return vm->compiler.in_macro_mode ? &vm->compiler.ct_template_insts
-                                      : &vm->compiler.template_insts;
-}
-static inline HashMap *tmpl_aggs(VirtualMachine *vm) {
-    return vm->compiler.in_macro_mode ? &vm->compiler.ct_template_aggs
-                                      : &vm->compiler.template_aggs;
-}
-static inline HashMap *tmpl_scope_ords(VirtualMachine *vm) {
-    return vm->compiler.in_macro_mode ? &vm->compiler.ct_scope_ords
-                                      : &vm->compiler.scope_ords;
-}
-static inline Scope *tmpl_file_scope(VirtualMachine *vm) {
-    return vm->compiler.in_macro_mode ? vm->compiler.macro_file_scope
-                                      : vm->compiler.runtime_file_scope;
-}
-int cc_template_scan(VirtualMachine *vm, Token *start, Template *t,
-                     const char **err, Token **err_tok);
-int cc_specialize_scan(VirtualMachine *vm, Token *start, Template *t,
-                       const char **err, Token **err_tok);
-Token *cc_template_capture(VirtualMachine *vm, Token *tok);
-Token *cc_specialize_capture(VirtualMachine *vm, Token *tok);
-Token *cc_template_force_inst(VirtualMachine *vm, Token *tok);
-Template *cc_find_template(VirtualMachine *vm, Token *name);
-void cc_template_misplaced(VirtualMachine *vm, Token *tok);
-TemplateInstance *instantiate_template(VirtualMachine *vm, Template *t,
-                                       TemplateArg *args, int nargs,
-                                       Token *site);
-TemplateInstance *cc_parse_template_inst(VirtualMachine *vm, Token **rest,
-                                         Token *tok);
-bool cc_split_close_angle(VirtualMachine *vm, Token *tok);
-void cc_rewrite_angle_inst(VirtualMachine *vm, Token *tok);
-// The most parameters a function template can have when called without
-// `@inst`, and the most a partial specialization or operator can bind.
-#define TMPL_MAX_ARGS 16
-TemplateInstance *cc_deduce_call(VirtualMachine *vm, Template *t,
-                                 const TemplateArg *expl, int nexplicit,
-                                 Node *args, Token *site);
-
-// A function template that a call deduces, ranked against the functions of an
-// overload set of its name. `params` are the types it would take.
-typedef struct {
-    Template    *tmpl;
-    TemplateArg *args;
-    int          given;
-    Type        *params;
-    bool         variadic;
-    TemplateArg  stack[TMPL_MAX_ARGS];
-} TemplateCall;
-TemplateCall *cc_template_call_candidate(VirtualMachine *vm, Template *t,
-                                         Node *args, Token *site);
-TemplateInstance *cc_template_call_instantiate(VirtualMachine *vm,
-                                               TemplateCall *c, Token *site);
-TemplateCall *cc_template_target_candidate(VirtualMachine *vm, Template *t,
-                                           Type *target, Token *site);
-Template *cc_parse_partial_inst(VirtualMachine *vm, Token **rest, Token *tok,
-                                TemplateArg *out, int *n);
 void cc_parse_file_scope_chain(VirtualMachine *vm, Token *tok);
-Type *cc_template_inst_type(VirtualMachine *vm, Token **rest, Token *tok);
-int cc_template_pattern_length_var(VirtualMachine *vm, Token *tok);
-Token *cc_expand_member_packs(VirtualMachine *vm, Token *tok);
 void cc_drop_nested_bodies(VirtualMachine *vm, Obj *fn);
-void cc_template_pattern_array(VirtualMachine *vm, Type *arr, int var);
 int64_t classify_type_code(Type *ty);
 Node *clone_bounds_node(VirtualMachine *vm, Node *n);
 Node *compound_stmt(VirtualMachine *vm, Token **rest, Token *tok,
@@ -565,10 +497,6 @@ Node *new_call(VirtualMachine *vm, Node *fn, Node **args, int nargs,
 Node *addr_of_operand(VirtualMachine *vm, Node *n, Token *tok);
 void mark_function_referenced(VirtualMachine *vm, Obj *fn);
 
-// A function template named without a call (src/overload.c).
-Node *cc_overload_take_address(VirtualMachine *vm, Node *ph, Type *target);
-Node *cc_overload_convert(VirtualMachine *vm, Node *expr, Type *target);
-void cc_overload_reject(VirtualMachine *vm, Node *expr);
 bool arith_operand_ok(Type *ty, bool integer_only);
 Obj *new_anon_gvar(VirtualMachine *vm, Type *ty);
 Node *new_binary(VirtualMachine *vm, NodeKind kind, Node *lhs, Node *rhs,
