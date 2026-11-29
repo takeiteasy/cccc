@@ -96,8 +96,7 @@ A walker sees the tree code generation sees, not the source text.
 | `for (int i = ...)` | the declaration inside the `NK_FOR` init |
 
 `StripImplicit(n)` peels the casts the compiler inserted and keeps a cast
-written in the source. It also unwraps a call whose arguments were hoisted
-into temporaries, so `CallCallee` and `CallArgAt` work on either form.[^wrap]
+written in the source.
 
 ## Jumps, asm, atomics and bit operations
 
@@ -204,5 +203,3 @@ The helper is a comptime function too, so it can name `Node`. A plain
 `#define` belongs to the runtime code; write `#define @comptime NAME` for a
 macro that comptime code uses ([routing directives](macros-emit.md#routing-directives)).
 
-[^wrap]: With checked pointers, a call whose checked arguments need temporaries
-    is an `NK_COMMA` node holding the temporaries and the call.

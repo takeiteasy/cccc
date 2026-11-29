@@ -150,7 +150,7 @@ Wide immediates (64-bit) are stored little-endian across **two consecutive** 32-
   Used by three-register arithmetic, comparisons, and FP ops.
 
 * **RRRS** — `[opcode] [rd:8 | base:8 | index:8 | scale:8] [offset:64]`
-  Used by the fused indexed load/store opcodes and the checked-access opcodes (`CHKR`, `CHKNT`, `CHKAB`, …).
+  Used by the fused indexed load/store opcodes and the checked-access opcodes.
 
 * **RR** — `[opcode] [rd:8 | rs1:8 | unused:16]`  
   Used by moves, negations, loads, stores, and conversions.

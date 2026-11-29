@@ -177,54 +177,6 @@ static void suite_pop(VirtualMachine *vm) {
     }
 }
 
-// #485: push a #pragma cccc checked/unchecked begin region, mirroring
-// suite_push()'s shape immediately above -- a stack entry remembering the
-// state to restore on `end`, so regions nest correctly (an `unchecked begin`
-// nested inside a `checked begin` restores to CHECKED_SCOPE_ON on its own
-// `end`, not to UNSET).
-static void checked_scope_push(VirtualMachine *vm, CheckedScope state,
-                               Token *open_tok, bool is_push) {
-    if (vm->compiler.checked_scope_stack_len ==
-        vm->compiler.checked_scope_stack_cap) {
-        vm->compiler.checked_scope_stack_cap =
-            vm->compiler.checked_scope_stack_cap
-                ? vm->compiler.checked_scope_stack_cap * 2
-                : 4;
-        vm->compiler.checked_scope_stack =
-            realloc(vm->compiler.checked_scope_stack,
-                    vm->compiler.checked_scope_stack_cap *
-                        sizeof(*vm->compiler.checked_scope_stack));
-    }
-    vm->compiler.checked_scope_stack[vm->compiler.checked_scope_stack_len++] =
-        (struct CheckedScopeEntry){vm->compiler.checked_scope_pp, state,
-                                   open_tok, is_push};
-    vm->compiler.checked_scope_pp = state;
-}
-
-// Pop the innermost checked-region level. Must only be called when
-// checked_scope_stack_len > 0.
-static void checked_scope_pop(VirtualMachine *vm) {
-    vm->compiler.checked_scope_pp =
-        vm->compiler.checked_scope_stack[--vm->compiler.checked_scope_stack_len]
-            .prev;
-}
-
-// #485: the checked-region state to stamp onto `tok`, mirroring pack_align's
-// "read the compiler's current value" stamp -- but ONLY for a token whose
-// file is a command-line input (cc_file_is_command_line_input(),
-// src/preprocess.c). A region opened in the primary .c file must never
-// apply to tokens from a #included header: every libc prototype is an
-// unchecked pointer, and there are no annotated headers to fall back on.
-// The vm->compiler.checked_scope_pp != UNSET short-circuit keeps the
-// hashmap lookup off the hot path for every TU that opens no region at all.
-static CheckedScope checked_scope_for_stamp(VirtualMachine *vm, Token *tok) {
-    if (vm->compiler.checked_scope_pp == CHECKED_SCOPE_UNSET)
-        return CHECKED_SCOPE_UNSET;
-    if (!tok->file || !cc_file_is_command_line_input(vm, tok->file->name))
-        return CHECKED_SCOPE_UNSET;
-    return vm->compiler.checked_scope_pp;
-}
-
 // Stack of vm->compiler.macros snapshots used to isolate #define/#undef
 // directives inside individual [[cccc::comptime]] function bodies from each
 // other (#283). Pushed/popped by TK_MACRO_SCOPE_PUSH/POP marker tokens
@@ -917,12 +869,6 @@ void cc_reset_preprocessor_state_for_next_tu(VirtualMachine *vm) {
 
     vm->compiler.cond_incl = NULL;
 
-    // #485: a #pragma cccc checked/unchecked region must not leak from one
-    // command-line input file into the next. (pack_cur has this same latent
-    // gap and is not reset here either -- pre-existing, not fixed by this
-    // change; filed separately.)
-    vm->compiler.checked_scope_pp        = CHECKED_SCOPE_UNSET;
-    vm->compiler.checked_scope_stack_len = 0;
 }
 
 static int drop_source_macro_iter(char *key, int keylen, void *val,
@@ -5720,7 +5666,6 @@ static const PragmaConfigFlag pragma_config_flags[] = {
     {"memory_leak_detection", CCCC_MEMORY_LEAK_DETECT},
     {"pointer_sanitizer", CCCC_POINTER_SANITIZER},
     {"memory_tagging", CCCC_MEMORY_TAGGING},
-    {"checked_pointers", CCCC_CHECKED_BOUNDS}, // #770/#482-484
 };
 
 // Reads an integer literal token's text into *out. Returns false if tok is
@@ -5763,20 +5708,12 @@ static bool pragma_config_read_bool(Token *tok, bool *out) {
     return false;
 }
 
-// True when a serialized-output mode honours `bit`: -c=native and -m lower
-// checked-pointer checks into the emitted C (main.c's warn_ignored_vm_flags).
-static bool pragma_config_serialized_keeps(VirtualMachine *vm, uint32_t bit) {
-    return bit == CCCC_CHECKED_BOUNDS &&
-           strcmp(vm->compiler.vm_flags_ignored_in, "-c=generated");
-}
-
 // Sets or clears a single CCCCFlags bit for `#pragma cccc config(...)`,
 // respecting CLI precedence (#357: CLI-set bits always win) and skipping
 // the change in serialized-output modes for a flag only the VM enforces.
 static void pragma_config_set_flag(VirtualMachine *vm, uint32_t bit,
                                    bool enable) {
-    if (vm->compiler.vm_flags_ignored_in &&
-        !pragma_config_serialized_keeps(vm, bit))
+    if (vm->compiler.vm_flags_ignored_in)
         return;
     if (vm->compiler.cli_flags_mask & bit)
         return;
@@ -5803,13 +5740,11 @@ static void pragma_config_set_safety(VirtualMachine *vm, int level) {
 // `value` is NULL for a bare key. Unknown keys and invalid values are hard
 // errors, matching existing #pragma cccc diagnostic style.
 static void pragma_config_apply(VirtualMachine *vm, Token *key, Token *value) {
-    // Every key but checked_pointers only configures the VM, so the pragma is
-    // a no-op in a serialized-output mode; say so, matching main.c's
-    // warn_ignored_vm_flags for the CLI spelling. Fires before key
-    // validation: even a malformed value is still a no-op here.
-    if (vm->compiler.vm_flags_ignored_in &&
-        !(equal(key, "checked_pointers") &&
-          pragma_config_serialized_keeps(vm, CCCC_CHECKED_BOUNDS)))
+    // Every key only configures the VM, so the pragma is a no-op in a
+    // serialized-output mode; say so, matching main.c's warn_ignored_vm_flags
+    // for the CLI spelling. Fires before key validation: even a malformed
+    // value is still a no-op here.
+    if (vm->compiler.vm_flags_ignored_in)
         warn_tok(
             vm, key, CCCC_WARN_IGNORED_FEATURES,
             "#pragma cccc config(%.*s) has no effect in %s mode "
@@ -5936,52 +5871,6 @@ static int read_pack_align(VirtualMachine *vm, Token *tok) {
     return (int)v;
 }
 
-static bool token_is_ci(Token *tok, const char *word) {
-    if (tok->len != (int)strlen(word))
-        return false;
-    for (int i = 0; i < tok->len; i++)
-        if ((tok->loc[i] | 0x20) != word[i])
-            return false;
-    return true;
-}
-
-// Checked C's `#pragma CHECKED_SCOPE on|off|push|pop`. `on`/`off` set the
-// region state for the rest of the file; `push`/`pop` save and restore it.
-// Only meaningful at file scope: the preprocessor does not track blocks.
-static Token *handle_pragma_checked_scope(VirtualMachine *vm, Token *tok) {
-    Token *op = tok->next;
-    if (!op || op->kind == TK_EOF || op->at_bol)
-        error_tok(vm, tok,
-                  "expected 'on', 'off', 'push' or 'pop' after "
-                  "'#pragma CHECKED_SCOPE'");
-    if (token_is_ci(op, "on") || token_is_ci(op, "off")) {
-        vm->compiler.checked_scope_pp =
-            token_is_ci(op, "on") ? CHECKED_SCOPE_ON : CHECKED_SCOPE_OFF;
-    } else if (equal(op, "push")) {
-        checked_scope_push(vm, vm->compiler.checked_scope_pp, tok, true);
-    } else if (equal(op, "pop")) {
-        if (vm->compiler.checked_scope_stack_len == 0)
-            error_tok(vm, tok,
-                      "stray #pragma CHECKED_SCOPE pop without matching push");
-        struct CheckedScopeEntry *top =
-            &vm->compiler.checked_scope_stack
-                 [vm->compiler.checked_scope_stack_len - 1];
-        if (!top->is_push)
-            error_tok(vm, tok,
-                      "#pragma CHECKED_SCOPE pop does not match "
-                      "'#pragma cccc checked/unchecked begin' at line %d",
-                      top->open_tok->line_no + top->open_tok->file->line_delta);
-        checked_scope_pop(vm);
-    } else if (equal(op, "_Bounds_only")) {
-        error_tok(vm, op,
-                  "#pragma CHECKED_SCOPE _Bounds_only is not supported");
-    } else {
-        error_tok(vm, op,
-                  "expected 'on', 'off', 'push' or 'pop' after "
-                  "'#pragma CHECKED_SCOPE'");
-    }
-    return skip_line(vm, op->next);
-}
 
 // Parses `pack(N)`, `pack()`, `pack(push[, ident][, N])`, and
 // `pack(pop[, ident])` -- the GCC/MSVC-compatible subset (#1173). `tok` is
@@ -6196,53 +6085,6 @@ static Token *handle_pragma_body(VirtualMachine *vm, Token *tok) {
                     vm, after && after->kind != TK_EOF ? after : sub,
                     "expected 'begin' or 'end' after '#pragma cccc suite'");
             }
-        } else if (equal(sub, "checked") || equal(sub, "unchecked")) {
-            // #485: #pragma cccc checked/unchecked begin|end -- a positional
-            // TU default, deliberately NOT a `config()` option: config() is
-            // resolved for the whole file before parsing begins (see
-            // docs/safety.md's checked_pointers section), so it has no
-            // lexical position and could never express a region. Modelled
-            // on the `suite begin`/`suite end` shape just above.
-            bool   is_checked = equal(sub, "checked");
-            Token *after      = sub->next;
-            if (equal(after, "begin")) {
-                checked_scope_push(
-                    vm, is_checked ? CHECKED_SCOPE_ON : CHECKED_SCOPE_OFF, tok,
-                    false);
-                return skip_line(vm, after->next);
-            } else if (equal(after, "end")) {
-                if (vm->compiler.checked_scope_stack_len == 0)
-                    error_tok(vm, tok,
-                              "stray #pragma cccc %s end without matching "
-                              "begin",
-                              is_checked ? "checked" : "unchecked");
-                struct CheckedScopeEntry *top =
-                    &vm->compiler.checked_scope_stack
-                         [vm->compiler.checked_scope_stack_len - 1];
-                CheckedScope want =
-                    is_checked ? CHECKED_SCOPE_ON : CHECKED_SCOPE_OFF;
-                if (top->is_push)
-                    error_tok(vm, tok,
-                              "#pragma cccc %s end does not match "
-                              "'#pragma CHECKED_SCOPE push' at line %d",
-                              is_checked ? "checked" : "unchecked",
-                              top->open_tok->line_no +
-                                  top->open_tok->file->line_delta);
-                if (top->opened != want)
-                    error_tok(vm, tok,
-                              "#pragma cccc %s end does not match "
-                              "'#pragma cccc %s begin' at line %d",
-                              is_checked ? "checked" : "unchecked",
-                              is_checked ? "unchecked" : "checked",
-                              top->open_tok->line_no +
-                                  top->open_tok->file->line_delta);
-                checked_scope_pop(vm);
-                return skip_line(vm, after->next);
-            } else {
-                error_tok(vm, after && after->kind != TK_EOF ? after : sub,
-                          "expected 'begin' or 'end' after '#pragma cccc %s'",
-                          is_checked ? "checked" : "unchecked");
-            }
         } else if (equal(sub, "config")) {
             return handle_pragma_config(vm, sub);
         } else if (equal(sub, "link")) {
@@ -6256,8 +6098,6 @@ static Token *handle_pragma_body(VirtualMachine *vm, Token *tok) {
     } else if ((equal(tok, "GCC") || equal(tok, "clang")) &&
                equal(tok->next, "diagnostic")) {
         return handle_gcc_diagnostic(vm, tok->next->next);
-    } else if (equal(tok, "CHECKED_SCOPE")) {
-        return handle_pragma_checked_scope(vm, tok);
     } else if (equal(tok, "pack")) {
         return handle_pragma_pack(vm, tok);
     } else if (equal(tok, "omp")) {
@@ -6388,8 +6228,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                     while (tok != after) {
                         tok->line_delta    = tok->file->line_delta;
                         tok->filename      = tok->file->display_name;
-                        cc_stamp_token_state(vm, tok,
-                                             checked_scope_for_stamp(vm, tok));
+                        cc_stamp_token_state(vm, tok);
                         cur = cur->next = tok;
                         tok             = tok->next;
                     }
@@ -6434,7 +6273,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                 first_token        = false;
                 tok->line_delta    = tok->file->line_delta;
                 tok->filename      = tok->file->display_name;
-                cc_stamp_token_state(vm, tok, checked_scope_for_stamp(vm, tok));
+                cc_stamp_token_state(vm, tok);
                 track_brace_depth(&brace_depth, tok);
                 cur = cur->next = tok;
                 tok             = tok->next;
@@ -6587,8 +6426,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                         while (tok != passthrough_end) {
                             tok->line_delta = tok->file->line_delta;
                             tok->filename   = tok->file->display_name;
-                            cc_stamp_token_state(
-                                vm, tok, checked_scope_for_stamp(vm, tok));
+                            cc_stamp_token_state(vm, tok);
                             track_brace_depth(&brace_depth, tok);
                             cur = cur->next = tok;
                             tok             = tok->next;
@@ -6602,10 +6440,9 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
 
             tok->line_delta = tok->file->line_delta;
             tok->filename   = tok->file->display_name;
-            // Stamp the diagnostic state warn_tok uses, the #pragma pack cap
-            // struct_union_decl reads, and the #pragma cccc checked region
-            // (command-line-input tokens only).
-            cc_stamp_token_state(vm, tok, checked_scope_for_stamp(vm, tok));
+            // Stamp the diagnostic state warn_tok uses and the #pragma pack
+            // cap struct_union_decl reads.
+            cc_stamp_token_state(vm, tok);
             track_brace_depth(&brace_depth, tok);
             cur = cur->next = tok;
             tok             = tok->next;
@@ -8400,13 +8237,6 @@ Token *preprocess(VirtualMachine *vm, Token *tok) {
     if (vm->compiler.suite_stack_len > 0)
         error_tok(vm, vm->compiler.suite_len_stack[0].open_tok,
                   "unclosed #pragma cccc suite begin");
-    // #485: same shape as the suite check just above -- points at the
-    // outermost opener.
-    if (vm->compiler.checked_scope_stack_len > 0)
-        error_tok(vm, vm->compiler.checked_scope_stack[0].open_tok,
-                  vm->compiler.checked_scope_stack[0].is_push
-                      ? "unclosed #pragma CHECKED_SCOPE push"
-                      : "unclosed #pragma cccc checked/unchecked begin");
     if (vm->compiler.cond_incl) {
         Token      *ci_tok = vm->compiler.cond_incl->tok;
         const char *hint   = "";

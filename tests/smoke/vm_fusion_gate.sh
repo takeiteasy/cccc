@@ -27,7 +27,7 @@ for op in LDR_INDEX_W STR_INDEX_W FLDR_INDEX MULADD3 MULADDI3 MULI3 FMADD3; do
     grep -q "$op" out.txt || fail "$op not emitted by default"
 done
 
-for flag in -B --checked-pointers --uaf-detection --type-checks \
+for flag in -B --uaf-detection --type-checks \
     --uninitialized-detection --overflow-checks --stack-instrumentation \
     --dangling-pointers --provenance-tracking --invalid-arithmetic -1 -2 -3; do
     expect_exit 42 "$CCCC" "$flag" prog.c

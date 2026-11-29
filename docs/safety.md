@@ -34,7 +34,7 @@ Each level adds checks and cost. **`-2` is the recommended default for developme
 | Stack instrumentation | | | | yes |
 | Random canaries | | | | yes |
 
-The VM heap is on at every level; `-V`/`--no-vm-heap` turns it off ([safety-vm-heap.md](safety-vm-heap.md)). Level 1 catches stack overruns that reach the canary or return address (reported when the function returns); level 3 also catches dereferences of pointers into returned frames, including interior pointers with runtime offsets ([safety-dangling.md](safety-dangling.md)). Checked pointers are opt-in at every level.
+The VM heap is on at every level; `-V`/`--no-vm-heap` turns it off ([safety-vm-heap.md](safety-vm-heap.md)). Level 1 catches stack overruns that reach the canary or return address (reported when the function returns); level 3 also catches dereferences of pointers into returned frames, including interior pointers with runtime offsets ([safety-dangling.md](safety-dangling.md)).
 
 ### Adding single flags
 
@@ -63,14 +63,14 @@ Levels are additive:
 | Key | Values | Same as |
 |---|---|---|
 | `safety` | `0` to `3` | `-0` to `-3` |
-| `bounds_checks`, `uaf_detection`, `type_checks`, `overflow_checks`, `stack_canaries`, `heap_canaries`, `memory_leak_detection`, `pointer_sanitizer`, `memory_tagging`, `checked_pointers` | `true`/`false` (or `1`/`0`) | `--` followed by the name with `-` |
+| `bounds_checks`, `uaf_detection`, `type_checks`, `overflow_checks`, `stack_canaries`, `heap_canaries`, `memory_leak_detection`, `pointer_sanitizer`, `memory_tagging` | `true`/`false` (or `1`/`0`) | `--` followed by the name with `-` |
 
 Several keys can share one pragma and the pragma can repeat; the last write to a key wins.
 
 | Precedence rule | |
 |---|---|
 | Command-line flags win | An explicit `-N`, `--safety=` or individual flag silently overrides `config(...)` for that setting |
-| Native and serialized output | Under `-c=native`, `-m` and `-c=generated`, `config(...)` does not change VM flags (the C is built by `cc`, which has its own sanitizers) and prints a `-Wignored-features` warning. `checked_pointers` is the exception: `-c=native` and `-m` enforce it ([safety-checked-interfaces.md](safety-checked-interfaces.md#native-output)) |
+| Native and serialized output | Under `-c=native`, `-m` and `-c=generated`, `config(...)` does not change VM flags (the C is built by `cc`, which has its own sanitizers) and prints a `-Wignored-features` warning. |
 | Unknown keys, out-of-range values | Always hard errors, in every mode |
 
 ## Pages
@@ -84,11 +84,6 @@ Several keys can share one pragma and the pragma can repeat; the last write to a
 | [safety-threads.md](safety-threads.md) | Thread safety, floating-point traps |
 | [safety-dangling.md](safety-dangling.md) | Dangling stack pointers |
 | [safety-pointers.md](safety-pointers.md) | Alignment, provenance, tagging, format strings, CFI |
-| [safety-checked-pointers.md](safety-checked-pointers.md) | Checked-pointer declarations and bounds |
-| [safety-checked-propagation.md](safety-checked-propagation.md) | Bounds following assignments |
-| [safety-checked-interfaces.md](safety-checked-interfaces.md) | Annotated parameters, bounds casts |
-| [safety-checked-types.md](safety-checked-types.md) | Terminator guard, checked arrays |
-| [safety-checked-regions.md](safety-checked-regions.md) | `_Checked` / `_Unchecked` regions |
 | [safety-vm-heap.md](safety-vm-heap.md) | The VM heap allocator |
 | [safety-ffi.md](safety-ffi.md) | FFI allow/deny lists and type checking |
 | [safety-impl.md](safety-impl.md) | Implementation notes for contributors |

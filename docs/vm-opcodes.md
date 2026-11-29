@@ -230,7 +230,7 @@ Sizes: **B** = byte, **H** = half-word (16-bit), **W** = word (32-bit), **D** = 
 
 `LDR_INDEX_{B,H,W,D}`, `STR_INDEX_{B,H,W,D}`, `FLDR_INDEX{,_F32}` and `FSTR_INDEX{,_F32}` access `base + index * scale + offset` in one instruction. They are `RRRS`-encoded (`[rd:8|base:8|index:8|scale:8]`) followed by a 64-bit byte offset, and check exactly what the matching plain `LDR_*`/`STR_*` opcode checks. A constant index uses `REG_ZERO` as the index register.
 
-Codegen emits them for `*(base + index * k + c)` with `k` in 1..255 and a constant `c` (`a[i]`, `a[i + 1]`, `s->arr[i]`), unless the base or index contains a call. A constant added to or subtracted from a signed (or 64-bit) index, and the offset of an array member, fold into the offset field. They are not emitted when any of `CCCC_FUSION_UNSAFE_FLAGS` is set (pointer, bounds, UAF, dangling, type, uninitialised, overflow, stack-instrumentation, provenance, invalid-arithmetic and checked-pointer checks), because those checks are emitted around the plain access.
+Codegen emits them for `*(base + index * k + c)` with `k` in 1..255 and a constant `c` (`a[i]`, `a[i + 1]`, `s->arr[i]`), unless the base or index contains a call. A constant added to or subtracted from a signed (or 64-bit) index, and the offset of an array member, fold into the offset field. They are not emitted when any of `CCCC_FUSION_UNSAFE_FLAGS` is set (pointer, bounds, UAF, dangling, type, uninitialised, overflow, stack-instrumentation, provenance and invalid-arithmetic checks), because those checks are emitted around the plain access.
 
 | Opcode | Description |
 |--------|-------------|

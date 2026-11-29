@@ -95,7 +95,7 @@ extern CleanupScopeEntry *g_cleanup_scope;
 #define CCCC_FUSION_UNSAFE_FLAGS                                               \
     (CCCC_POINTER_CHECKS | CCCC_TYPE_CHECKS | CCCC_OVERFLOW_CHECKS |           \
      CCCC_UNINIT_DETECTION | CCCC_STACK_INSTR | CCCC_PROVENANCE_TRACK |        \
-     CCCC_INVALID_ARITH | CCCC_CHECKED_BOUNDS)
+     CCCC_INVALID_ARITH)
 
 // Registers of a fused indexed access: base + index * scale + offset.
 typedef struct {
@@ -187,7 +187,6 @@ void cc_reset_intrinsic_stubs(void);
 Pc cc_intrinsic_stub_addr(VirtualMachine *vm, Obj *target);
 void cc_reject_setjmp_address(VirtualMachine *vm, Node *node);
 int fop_for_type(Type *ty, int f64_op);
-int gen_checked_nt_hi(VirtualMachine *vm, Node *deref);
 int gen_flonum_arg_to_scratch(VirtualMachine *vm, Node *arg);
 int temp_regs_free(void);
 long long alloc_decimal_temp(VirtualMachine *vm, int bytes);
@@ -255,15 +254,8 @@ void define_label(VirtualMachine *vm, char *name);
 void emit_bitint_trunc(VirtualMachine *vm, Type *ty, int reg);
 void emit_int32_wrap(VirtualMachine *vm, Type *ty, int reg);
 int checked_width(Type *ty);
-void emit_chkab(VirtualMachine *vm, int rs_val, int rs_slo, int rs_shi,
-                bool is_hi, bool optional);
-void emit_chkdc(VirtualMachine *vm, int rs_val, long long line);
 void emit_chki(VirtualMachine *vm, long long offset);
 void emit_chkl(VirtualMachine *vm, long long offset);
-void emit_chknt(VirtualMachine *vm, int rs_addr, int rs_hi, int rs_val,
-                long long elem_size);
-void emit_chkntz(VirtualMachine *vm, int rs_addr, int rs_hi, int rs_src,
-                 long long elem_size, long long scan_size);
 void emit_cleanups_to_depth(VirtualMachine *vm, int target_depth,
                             int seq_limit);
 void emit_bitfield_load(VirtualMachine *vm, Member *mem, int dest, int r_addr,

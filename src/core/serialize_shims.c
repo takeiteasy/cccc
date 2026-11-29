@@ -1648,16 +1648,3 @@ void serialize_wide_bitint_preamble(FILE *f, Obj *prog) {
     fprintf(f, "%s", CCCC_SHIM_wide_bitint_runtime);
     fprintf(f, "\n");
 }
-
-bool serialize_lowers_checks(VirtualMachine *vm) {
-    return (vm->flags & CCCC_CHECKED_BOUNDS) && !vm->compiler.emit_cccc;
-}
-
-// --checked-pointers: the helpers serialize_expr.c's lowered checks call.
-// Emitted without a usage scan; unused static inline functions don't warn.
-void serialize_checked_shims(FILE *f, VirtualMachine *vm) {
-    if (!serialize_lowers_checks(vm))
-        return;
-    fprintf(f, "%s", CCCC_SHIM_checked_includes);
-    fprintf(f, "%s", CCCC_SHIM_checked_runtime);
-}

@@ -158,10 +158,6 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
                       "'_Thread_local'",
                       (int)dn.tok->len, dn.tok->loc);
 
-        // #485: reject an unchecked pointer local in a checked region.
-        cc_check_checked_scope_decl(vm, ty, dn.tok, "local variable");
-        resolve_type_checked_bounds(vm, ty);
-
         if (attr && attr->is_constexpr && ty->kind == TY_VLA)
             error_tok(
                 vm, dn.tok,
@@ -203,9 +199,6 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
                           (int)name_tok->len, name_tok->loc,
                           decl_depth > 0 ? " " : "", stars);
             }
-
-            cc_check_checked_scope_decl(vm, deduced, name_tok,
-                                        "local variable");
 
             if (attr->is_static) {
                 warn_if_shadowing(vm, name_tok);
@@ -265,8 +258,6 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
             var->is_deprecated   = ty->is_deprecated;
             obj_set_deprecated_msg(vm, var, type_attrs(ty)->deprecated_msg);
             push_scope(vm, get_ident(vm, dn.tok), dn.tok->len)->var = var;
-            if (var->checked_kind != CHECKED_NONE)
-                resolve_checked_bounds(vm, var);
             if (equal(tok, "="))
                 gvar_initializer(vm, &tok, tok->next, var);
             else if (attr->is_constexpr)
@@ -288,8 +279,6 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
             Obj *var = new_lvar_at(vm, dn.tok, ty);
             decl_vars_add(vm, &dv, var);
             claim_cleanup(vm, var, attr);
-            if (var->checked_kind != CHECKED_NONE)
-                resolve_checked_bounds(vm, var);
             Token *tok_local = dn.tok;
             Node  *expr      = new_binary(
                 vm, ND_ASSIGN, new_vla_ptr(vm, var, tok_local),
@@ -362,30 +351,6 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
         Node *marker = NULL;
         if (obj_attr(var)->cleanup_fn)
             marker = cur = cur->next = new_cleanup_decl(vm, var, dn.tok);
-        // Resolve checked-pointer bounds (#770/#483) now that this local is
-        // itself in scope, so a bound may reference any prior sibling local.
-        if (var->checked_kind != CHECKED_NONE)
-            resolve_checked_bounds(vm, var);
-
-        // #919/#942: candidate registration for checked-pointer bounds
-        // propagation across assignment. An unchecked pointer local (a
-        // checked_kind != CHECKED_NONE pointer already has its own declared
-        // bounds and never needs propagation) is a candidate whether or not
-        // it has an initializer -- #942 extended this from #919's
-        // initializer-only registration so `int *q; if (c) q = p;` can be
-        // tracked too, with the phase-B' entry sentinel init (see
-        // propagate_checked_bounds()) covering the "no rooted value yet"
-        // state for the no-initializer case. Whether any particular store
-        // (including the initializer, if present) is actually checked-rooted
-        // is decided later by propagate_checked_bounds()'s classifier scan,
-        // which is also what actually reads checked_prop_candidate. Registered
-        // whether or not --checked-pointers is on: a `dynamic` cast from a
-        // candidate is validated in every mode (resolve_pending_dynamic_casts(),
-        // src/parse_checked.c), which needs the classifier; the rewrites stay
-        // gated on the flag.
-        if (var->ty->kind == TY_PTR && var->checked_kind == CHECKED_NONE)
-            var->checked_prop_candidate = true;
-
         if (equal(tok, "=")) {
             // Mark this variable as being initialized (allows const
             // initialization) NOTE: Don't clear this until after add_type is
@@ -466,17 +431,6 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
                 }
             }
 
-            // #919: records the ND_ASSIGN this candidate's declaration
-            // initializer built, so checked_prop_poison_scan() can find and
-            // classify it exactly like any other store to the candidate (the
-            // registration itself, checked_prop_candidate, already happened
-            // above regardless of whether an initializer is even present --
-            // see #942's comment there). Same shape-check as the objsize
-            // tracking just above: only the plain `var = init_expr` shape
-            // (not the ND_COMMA-wrapped aggregate-initializer shape) counts.
-            if (var->checked_prop_candidate && expr->kind == ND_ASSIGN &&
-                expr->lhs->kind == ND_VAR && expr->lhs->var == var)
-                obj_chk_mut(vm, var)->checked_prop_init_assign = expr;
         } else if (var->is_constexpr) {
             error_tok(vm, dn.tok, "constexpr object requires an initializer");
         }
@@ -540,13 +494,6 @@ static void string_initializer(VirtualMachine *vm, Token **rest, Token *tok,
                  "initializer-string for array is too long (%d chars into "
                  "%d available)",
                  tok_lit(tok)->ty->array_len - 1, init->ty->array_len);
-
-    if (init->ty->checked_kind == CHECKED_NTARRAY &&
-        tok_lit(tok)->ty->array_len - 1 >= init->ty->array_len)
-        error_tok(vm, tok,
-                  "initializer-string leaves no room for the '_Nt_checked' "
-                  "null-terminator slot (%d chars into %d elements)",
-                  tok_lit(tok)->ty->array_len - 1, init->ty->array_len);
 
     int len = MIN(init->ty->array_len, tok_lit(tok)->ty->array_len);
 
@@ -1681,32 +1628,10 @@ static bool build_deferred_init_splice(VirtualMachine *vm, Initializer *init,
     return true;
 }
 
-// The initializer of `int a _Checked[] = {...}` replaces the array type with a
-// fresh complete one that carries no checked fields; put them back and
-// resolve the bounds now that the extent is known.
-static void restore_checked_array(VirtualMachine *vm, Obj *var) {
-    if (var->checked_kind == CHECKED_NONE || var->ty->kind != TY_ARRAY ||
-        var->ty->checked_kind != CHECKED_NONE)
-        return;
-    if (var->checked_kind == CHECKED_NTARRAY && var->ty->array_len < 1)
-        error_tok(vm, var->tok,
-                  "an '_Nt_checked' array must declare at least 1 element -- "
-                  "the last element is reserved for the null-terminator slot");
-    Type *ty                = copy_type(vm, var->ty);
-    ty->checked_kind        = var->checked_kind;
-    type_chk_mut(vm, ty)->form = obj_chk(var)->checked_bounds_form;
-    type_chk_mut(vm, ty)->checked_array_extent =
-        var->checked_kind == CHECKED_NTARRAY ? ty->array_len - 1
-                                             : ty->array_len;
-    var->ty = ty;
-    resolve_checked_bounds(vm, var);
-}
-
 Node *lvar_initializer(VirtualMachine *vm, Token **rest, Token *tok, Obj *var) {
     bool inferred_array = var->ty->kind == TY_ARRAY && var->ty->size < 0;
     Type        *declared_ty    = var->ty;
     Initializer *init   = initializer(vm, rest, tok, var->ty, &var->ty);
-    restore_checked_array(vm, var);
 
     if (declared_ty != var->ty &&
         (declared_ty->kind == TY_STRUCT || declared_ty->kind == TY_UNION) &&
@@ -2012,7 +1937,6 @@ void gvar_initializer(VirtualMachine *vm, Token **rest, Token *tok, Obj *var) {
     bool prev_in_const_gvar_init    = vm->compiler.in_const_gvar_init;
     vm->compiler.in_const_gvar_init = true;
     Initializer *init = initializer(vm, rest, tok, var->ty, &var->ty);
-    restore_checked_array(vm, var);
     vm->compiler.in_const_gvar_init = prev_in_const_gvar_init;
 
     // For constexpr variables, save the initializer expression for compile-time
@@ -2040,7 +1964,6 @@ void gvar_initializer(VirtualMachine *vm, Token **rest, Token *tok, Obj *var) {
     write_gvar_data(vm, &head, init, var->ty, buf, 0);
     var->init_data = buf;
     obj_set_rel(vm, var, head.next);
-    check_static_checked_init(vm, var, init);
 }
 
 // Gives `var` the scalar constexpr value `expr` without gvar_initializer's
@@ -2083,7 +2006,6 @@ void cc_finalize_macro_gvar_inits(VirtualMachine *vm, Obj *prog) {
         write_gvar_data(vm, &head, init, var->ty, buf, 0);
         var->init_data = buf;
         obj_set_rel(vm, var, head.next);
-        check_static_checked_init(vm, var, init);
         // Clear the temporary storage.
         var->has_pending_macro_init = false;
         if (obj_init(var)->constexpr_init)

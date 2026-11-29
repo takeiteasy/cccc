@@ -937,92 +937,6 @@ void emit_markp(VirtualMachine *vm, int rs_ptr, int rs_base, int origin_type,
     emit_i64(vm, (long long)size);
 }
 
-// Emit CHKR (checked-pointer range check, #770/#482-484), or CHKRO (#942)
-// when `optional` -- identical wire format, CHKRO just treats the
-// [lo=-1, hi=0) sentinel as a no-op instead of a violation. `optional` comes
-// straight from the deref node's checked_bounds_optional flag (true only for
-// a checked-bounds-propagation candidate that's checked-rooted on some but
-// not all paths, per src/parse.c's propagate_checked_bounds()) -- a direct
-// declared-checked access or a fully-rooted (#919/#941) propagation
-// candidate always passes false here, so its codegen is unchanged from
-// before #942.
-// rs_addr/rs_lo/rs_hi are caller-computed registers: the accessed address and
-// the checked pointer's declared bounds (from its count()/byte_count()/
-// bounds() attribute, desugared to [lo, hi) by the caller). access_size is
-// the size in bytes of the access being checked (sizeof of the pointee for a
-// scalar deref). No-op at runtime unless CCCC_CHECKED_BOUNDS is set -- callers
-// gate emission on that flag so the default build never emits this opcode.
-static void emit_chkr(VirtualMachine *vm, int rs_addr, int rs_lo, int rs_hi,
-                      long long access_size, bool optional) {
-    emit_rrrs_i(vm, optional ? CHKRO : CHKR, rs_addr, rs_lo, rs_hi, 0,
-                access_size);
-}
-
-// Emit CHKNT (checked-pointer null-terminator guard, #923).
-// rs_addr/rs_hi/rs_val are caller-computed registers: the stored-to address,
-// the checked pointer's own already-widened upper bound (the same rs_hi CHKR
-// just range-checked addr against), and the value being stored. elem_size is
-// the pointee's size in bytes. Traps iff addr == hi - elem_size && val != 0
-// -- a non-null write into the terminator slot CHKR's +1 widening opened up.
-// No-op at runtime unless CCCC_CHECKED_BOUNDS is set, same as CHKR; callers
-// gate emission on that flag (and on node->checked_nt_terminator) so the
-// default build never emits this opcode.
-void emit_chknt(VirtualMachine *vm, int rs_addr, int rs_hi, int rs_val,
-                long long elem_size) {
-    emit_rrrs_i(vm, CHKNT, rs_addr, rs_hi, rs_val, 0, elem_size);
-}
-
-// Emit CHKNTZ (checked-pointer null-terminator guard for memcpy-lowered
-// pointees, #939). Same shape as emit_chknt() above, but rs_src is the
-// SOURCE ADDRESS being memcpy'd from (not a value register) -- struct/union
-// and wide _BitInt/_Decimal ntarray stores never hold their value in a
-// single register, so CHKNT itself cannot check them. Emitted before the
-// MCPY it guards. No-op at runtime unless CCCC_CHECKED_BOUNDS is set, same
-// as CHKNT; callers gate emission on that flag (and on
-// node->checked_nt_terminator) so the default build never emits this
-// opcode.
-void emit_chkntz(VirtualMachine *vm, int rs_addr, int rs_hi, int rs_src,
-                 long long elem_size, long long scan_size) {
-    emit_rrrs_i(vm, CHKNTZ, rs_addr, rs_hi, rs_src, 0, elem_size);
-    emit_i64(vm, scan_size);
-}
-
-// #945/#939: every CHKNT/CHKNTZ emission site needs `deref`'s own
-// already-widened upper bound in a fresh register, re-running the
-// object-expression hoist init first (idempotent even if some other site
-// already ran it for this same access -- see the #945 comments at each call
-// site). Shared here so the three sites (ND_ASSIGN's scalar CHKNT guard,
-// ND_ASSIGN's memcpy-path CHKNTZ guard, and ND_CAS's CHKNT guard) don't each
-// carry their own copy. Caller owns freeing the returned register.
-int gen_checked_nt_hi(VirtualMachine *vm, Node *deref) {
-    int r_hi = alloc_temp_reg();
-    if (node_chk(deref)->bounds_obj_init)
-        gen_expr(vm, node_chk(deref)->bounds_obj_init, r_hi);
-    gen_expr(vm, node_chk(deref)->bounds_hi, r_hi);
-    return r_hi;
-}
-
-// Emit CHKAB (checked-pointer assignment-time bounds implication, #944).
-// rs_val is the target's own declared bound being checked (lo when
-// `is_hi` is false, hi when true); rs_slo/rs_shi are the source's snapshot
-// bounds, already evaluated into registers by the caller. Traps unless
-// rs_slo <= rs_val <= rs_shi. No-op at runtime unless CCCC_CHECKED_BOUNDS is
-// set, same as CHKR/CHKNT; callers gate emission on that flag. `optional`
-// emits CHKABO, which no-ops on the [-1, 0) sentinel source range.
-void emit_chkab(VirtualMachine *vm, int rs_val, int rs_slo, int rs_shi,
-                bool is_hi, bool optional) {
-    emit_rrrs_i(vm, optional ? CHKABO : CHKAB, rs_val, rs_slo, rs_shi, 0,
-                is_hi ? 1 : 0);
-}
-
-// Emit CHKDC (dynamic_check(cond), #486). rs_val is the already-evaluated
-// condition; `line` is carried through only for the trap's diagnostic
-// banner, not part of the test. No-op at runtime unless CCCC_CHECKED_BOUNDS
-// is set, same as CHKR/CHKAB; caller gates emission on that flag.
-void emit_chkdc(VirtualMachine *vm, int rs_val, long long line) {
-    emit_rri(vm, CHKDC, rs_val, 0, line);
-}
-
 // ========== Address Generation ==========
 
 // Generate address of an lvalue into dest_reg
@@ -1148,38 +1062,6 @@ void gen_addr(VirtualMachine *vm, Node *node, int dest_reg) {
                 mark_row_accesses(node->lhs);
             }
             gen_expr(vm, node->lhs, dest_reg);
-            // Checked-pointer bounds check (#770/#484). Runs on both the load
-            // and the store path -- both reach the accessed address through
-            // this single site (x = p[i] via gen_expr's ND_DEREF load case
-            // calling gen_addr, p[i] = x via the store path doing the same) --
-            // and even when dest_reg == REG_ZERO (a discarded-value deref must
-            // still trap, matching emit_load_safety_checks's convention above).
-            // Gated on CCCC_CHECKED_BOUNDS so the default build emits nothing;
-            // node->checked_bounds_lo/hi are only non-NULL when
-            // set_checked_deref_bounds() (parse.c) found a checked pointer with
-            // resolvable bounds at this access site, so no per-access flag
-            // check is needed beyond the one on CCCC_CHECKED_BOUNDS itself.
-            if ((vm->flags & CCCC_CHECKED_BOUNDS) &&
-                !node->checked_range_proven && node_chk(node)->bounds_lo &&
-                node_chk(node)->bounds_hi) {
-                mark_temp_reg_used(
-                    dest_reg); // protect the just-computed address
-                int r_lo = alloc_temp_reg();
-                int r_hi = alloc_temp_reg();
-                // #945: re-run the member-access object-expression hoist init
-                // (if any) before reading lo/hi -- they may read it back
-                // through
-                // `*t`. Result discarded (r_lo is free scratch); only the store
-                // to `t` matters.
-                if (node_chk(node)->bounds_obj_init)
-                    gen_expr(vm, node_chk(node)->bounds_obj_init, r_lo);
-                gen_expr(vm, node_chk(node)->bounds_lo, r_lo);
-                gen_expr(vm, node_chk(node)->bounds_hi, r_hi);
-                emit_chkr(vm, dest_reg, r_lo, r_hi, node_chk(node)->access_size,
-                          node->checked_bounds_optional);
-                free_temp_reg(r_hi);
-                free_temp_reg(r_lo);
-            }
             return;
 
         case ND_MEMBER:

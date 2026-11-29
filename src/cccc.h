@@ -379,8 +379,8 @@ extern "C" {
     X(VMOD_I32, 1) /* ditto, i32 lanes */                                            \
     X(VMOD_I16, 1) /* ditto, i16 lanes */                                            \
     X(VMOD_I8, 1)  /* ditto, i8 lanes */                                             \
-    /* Unsigned lanes: the same, over the unsigned view; only a zero divisor        \
-       traps. */                                                                    \
+    /* Unsigned lanes: the same, over the unsigned view; only a zero divisor         \
+       traps. */                                                                     \
     X(VDIVU_I64, 1) /* vregs[rd].i64[i] = (uint64_t)vregs[rs1].i64[i] /              \
                        (uint64_t)vregs[rs2].i64[i], traps on 0, i<count */           \
     X(VDIVU_I32, 1) /* ditto, u32 lanes */                                           \
@@ -493,110 +493,7 @@ extern "C" {
     X(DFMT,                                                                          \
       0)       /* buf(A0), n(A1), val(A2)=addr, width(A3)                            \
                    -> A0 = bytes that would have been written (snprintf contract) */ \
-    /* Checked-pointer bounds enforcement (Checked C-style spatial safety).          \
-       Appended at the end of OPS_X per the same rule as everything above --         \
-       the opcode's enum value is baked into .c4 files, never interleave. */         \
-    X(CHKR, 3)   /* Checked-pointer range check: traps unless                        \
-                     addr != 0 && lo <= addr && addr + size <= hi.                   \
-                     Format: [CHKR][rs_addr:8|rs_lo:8|rs_hi:8|unused:8]              \
-                     [access_size:i64] (RRR operand word + i64 immediate).           \
-                     Bounds are caller-supplied registers, computed from the         \
-                     checked pointer's declared count/byte_count/bounds              \
-                     expression at the AST level (src/parse.c) and passed in         \
-                     fresh at every checked access -- never derived from             \
-                     sorted_allocs/heap_alloc_for_ptr the way CHKB/CHKP3 are.        \
-                     That is what makes it work uniformly across heap, stack         \
-                     and global storage, which CHKB cannot do (its bound is          \
-                     AllocHeader.size, so a non-heap base gets no upper bound        \
-                     at all). Gated on CCCC_CHECKED_BOUNDS, not on any               \
-                     -S0..-S3 preset -- see that flag's comment above. */            \
-    X(CHKNT, 3)  /* Checked-pointer null-terminator guard (#923): traps a            \
-                    store of a non-zero value into a [[cccc::ntarray]] +             \
-                    count(n) pointer's widened terminator slot -- the one            \
-                    element CHKR's +1 widening (src/parse.c) makes writable.         \
-                    Format: [CHKNT][rs_addr:8|rs_hi:8|rs_val:8|unused:8]             \
-                    [elem_size:i64] (RRR operand word + i64 immediate).              \
-                    Traps iff addr >= hi - elem_size && val != 0, where hi is        \
-                    the already-widened upper bound CHKR itself just checked         \
-                    addr against -- CHKNT does no range check of its own.            \
-                    This only enforces the store half of the nt invariant            \
-                    (the terminator slot must stay null unless/until legally         \
-                    overwritten); it does NOT scan for or require a null             \
-                    terminator to be present anywhere, which is unsound to           \
-                    check from the declaration alone (count(n) is a lower            \
-                    bound in Checked C -- count(0) is a legal, terminator-           \
-                    free declaration; scanning [lo,hi) would false-positive          \
-                    on it, and finding the *real* terminator requires                \
-                    reading past hi, the exact unbounded read this feature           \
-                    exists to prevent). See docs/safety.md's Checked Pointers        \
-                    section. Gated on CCCC_CHECKED_BOUNDS, same as CHKR. */          \
-    X(CHKNTZ, 5) /* Checked-pointer null-terminator guard for the                    \
-                   memcpy-lowered [[cccc::ntarray]] pointees CHKNT cannot            \
-                   reach -- struct/union and wide _BitInt/_Decimal (#939),           \
-                   which store via MCPY rather than through an integer or            \
-                   flat-double register. Same terminator-slot semantics as           \
-                   CHKNT, but scans scan_size bytes at a source ADDRESS              \
-                   (rs_src) instead of reading one value register, and runs          \
-                   before the MCPY it guards -- the slot is never actually           \
-                   clobbered when this traps.                                        \
-                   Format: [CHKNTZ][rs_addr:8|rs_hi:8|rs_src:8|unused:8]             \
-                   [slot_size:i64][scan_size:i64] (RRR operand word + two            \
-                   i64 immediates).                                                  \
-                   Traps iff addr >= hi - slot_size && any of the                    \
-                   scan_size bytes at rs_src is non-zero. A whole-element            \
-                   store has scan_size == slot_size; a struct-typed member           \
-                   store (#950) scans only its own bytes. The aggregate              \
-                   analogue of CHKNT's "all zero bytes" rule, satisfied by           \
-                   `= {0}`/compound-literal sources (which zero the whole            \
-                   object including padding, src/parse.c's                           \
-                   lvar_initializer()) but not by a struct assembled                 \
-                   field-by-field with stale padding. float/double ntarray           \
-                   pointees are still guarded by CHKNT itself (their bits            \
-                   are transferred into an int reg first, src/codegen.c);            \
-                   TY_LDOUBLE and vector/_Complex pointees remain                    \
-                   unguarded (see checked_nt_pointee_supported(),                    \
-                   src/parse.c). Gated on CCCC_CHECKED_BOUNDS, same as               \
-                   CHKNT. */                                                         \
-    X(CHKRO, 3)  /* Optional checked-pointer range check (#942): identical to        \
-                    CHKR except a sentinel range (lo == (char*)-1 &&                 \
-                    hi == (char*)0) is a no-op instead of a violation. Used          \
-                    for a checked-bounds-propagation candidate (src/parse.c's        \
-                    propagate_checked_bounds()) that is only rooted in a             \
-                    checked source on SOME paths -- the sentinel is stored           \
-                    into the snapshot temps at function entry and at every           \
-                    non-checked-rooted store, so at runtime the check is live        \
-                    exactly on the paths where the snapshot is actually a            \
-                    real range, deciding path-sensitivity as a runtime value         \
-                    instead of a static join. Format identical to CHKR:              \
-                    [CHKRO][rs_addr:8|rs_lo:8|rs_hi:8|unused:8]                      \
-                    [access_size:i64]. A fully checked-rooted candidate (every       \
-                    assignment checked-rooted, #919/#941's original rule)            \
-                    still emits plain CHKR, unchanged -- CHKRO only appears          \
-                    for a partially-rooted candidate. Gated on                       \
-                    CCCC_CHECKED_BOUNDS, same as CHKR. */                            \
-    X(CHKAB, 3)  /* Checked-pointer assignment-time bounds implication               \
-                    (#944): traps unless slo <= val && val <= shi.                   \
-                    Format: [CHKAB][rs_val:8|rs_slo:8|rs_shi:8|unused:8]             \
-                    [is_hi:i64] (RRR operand word + i64 immediate; is_hi is          \
-                    only a diagnostic-wording selector, not part of the              \
-                    check itself). Emitted twice per checked assignment              \
-                    `q = E` where both `q` (the lhs) and `E` (the rhs) are           \
-                    declared-checked with a statically resolvable bounds             \
-                    form -- once with rs_val/is_hi bound to q's own declared         \
-                    lo and is_hi=0, once to q's own declared hi and is_hi=1          \
-                    -- against rs_slo/rs_shi, the RHS's [lo, hi) bounds              \
-                    snapshotted into compiler-generated temps BEFORE the             \
-                    store (the rhs may itself be `q`-derived or otherwise            \
-                    overwritten by the store). Together the two checks               \
-                    enforce [dlo, dhi) subset-of [slo, shi], i.e. that the           \
-                    value just stored into q actually satisfies every bound          \
-                    q's own declaration promises. q's own lo/hi are                  \
-                    evaluated AFTER the store (self-referencing on q's own,          \
-                    now-updated, value) -- the inverse ordering from CHKR's          \
-                    snapshot-before-store propagation temps. Emitted for a           \
-                    declared-checked or propagated rhs (CHKABO when it is            \
-                    OPT). Gated on CCCC_CHECKED_BOUNDS, same as CHKR. */             \
-    /* #982: appended (never interleaved -- see the rule stated above CHKR)          \
+    /* #982: appended (never interleaved)                                            \
        so no existing opcode renumbers. */                                           \
     X(CHKBN, 1) /* Check array bounds, subtracting form: CHKB's sibling for          \
                    pointer SUBTRACTION (`p - n`). Same operand format as CHKB        \
@@ -631,7 +528,7 @@ extern "C" {
                    declaring frame, so any future reclamation pass targeting         \
                    frame-scoped storage (#981) must never sweep this kind.           \
                    CHKB/CHKBN/CHKP3/DYNOBJSZ are unaffected, same as ALCA. */        \
-    /* #983: appended (never interleaved -- see the rule stated above CHKR)          \
+    /* #983: appended (never interleaved)                                            \
        so no existing opcode renumbers. */                                           \
     X(CHKD, 3) /* Check bounds at DEREFERENCE time (the other half of the            \
                    #983 formation-vs-dereference split). CHKB/CHKBN (below)          \
@@ -659,7 +556,7 @@ extern "C" {
                    is not checked either -- the same "no bound known for a           \
                    non-heap base" limitation CHKB/CHKBN already document.            \
                    Gated on CCCC_BOUNDS_CHECKS, same as CHKB/CHKBN. */               \
-    /* #981: appended (never interleaved -- see the rule stated above CHKR)          \
+    /* #981: appended (never interleaved)                                            \
        so no existing opcode renumbers. */                                           \
     X(ALCV, 0) /* VLA storage: size=A0, result=A0; identical register shape          \
                   to ALCA/MALC/ALCB, tagged AllocHeader.kind=ALLOC_KIND_FRAME        \
@@ -673,7 +570,7 @@ extern "C" {
                   set only by new_alloca() (src/parse.c), never by the two           \
                   explicit `__builtin_alloca`/`__builtin_alloca_with_align`          \
                   call-construction sites in primary()/unary(). */                   \
-    /* #981: appended (never interleaved -- see the rule stated above CHKR)          \
+    /* #981: appended (never interleaved)                                            \
        so no existing opcode renumbers. */                                           \
     X(HMRK, 1) /* Heap mark: push a reclamation watermark for the current            \
                   block. Format: [HMRK] [depth:i32], mirrors SCOPEIN's               \
@@ -714,19 +611,7 @@ extern "C" {
                   frame's own LEV3, truncates the orphaned entry. A missed           \
                   HREL only forfeits reclamation for that one exit path, it          \
                   can never over-reclaim. */                                         \
-    /* #486: appended (never interleaved -- see the rule stated above CHKR)          \
-       so no existing opcode renumbers. */                                           \
-    X(CHKDC, 3) /* dynamic_check(cond) (#486, __builtin_cccc_dynamic_check /         \
-                   _Dynamic_check): traps unless regs[rs_val] != 0 -- a              \
-                   programmer bounds assertion the checked-pointer analysis          \
-                   may (in a later follow-up) use as a proven fact for               \
-                   CHKR elision, enforced here as a runtime check in the             \
-                   meantime. Format: [CHKDC][rs_val:8|unused:8][line:i64]            \
-                   (RR operand word + i64 immediate, same shape as CHKD --           \
-                   see emit_rri). The immediate carries the source line for          \
-                   the diagnostic banner only, it is not part of the test.           \
-                   Gated on CCCC_CHECKED_BOUNDS, same as CHKR/CHKAB. */              \
-    /* #1452: appended (never interleaved -- see the rule stated above CHKR)         \
+    /* #1452: appended (never interleaved)                                           \
        so no existing opcode renumbers. */                                           \
     X(CHKBS, 3) /* Static-size array bounds check: traps unless                      \
                    0 <= regs[rs_off] <= limit. limit is known at compile             \
@@ -738,19 +623,12 @@ extern "C" {
                    Format: [CHKBS][rs_off:8|unused:8][limit:i64] (RR operand         \
                    word + i64 immediate, same shape as CHKD -- see emit_rri).        \
                    Gated on CCCC_BOUNDS_CHECKS, same as CHKB. */                     \
-    /* Appended (never interleaved -- see the rule stated above CHKR) so no          \
+    /* Appended (never interleaved) so no                                            \
        existing opcode renumbers. */                                                 \
     X(HOLE, 0) /* Fills reclaimed text inside live code so instruction walkers       \
                   stay aligned; executing it is a runtime error. */                  \
-    /* Appended (never interleaved -- see the rule stated above CHKR) so no          \
-       existing opcode renumbers. */                                                 \
-    X(CHKABO, 3) /* Optional CHKAB: identical operand format and test, but a         \
-                    source range of [slo=-1, shi=0) -- the propagation               \
-                    pass's "not rooted on this path" sentinel -- is a no-op          \
-                    instead of a violation. Emitted when the assignment's            \
-                    source is an OPT propagated local (see CHKRO). */                \
-    X(LDHA3, 3)  /* rd = address of host data object #idx (cc_register_cdata);       \
-                    Format: [LDHA3][rd:8][idx:i64], same shape as LDA3. */           \
+    X(LDHA3, 3) /* rd = address of host data object #idx (cc_register_cdata);        \
+                   Format: [LDHA3][rd:8][idx:i64], same shape as LDA3. */            \
     /* Fused indexed load/store: base + index * scale + byte offset. Emitted         \
        only when no safety flag in CCCC_FUSION_UNSAFE_FLAGS is set. */               \
     X(LDR_INDEX_B, 3)    /* regs[rd] = *(signed char*)(base+idx*scale+off) */        \
@@ -981,17 +859,6 @@ typedef enum {
                   // VM-only -- the host ioctl() -c=native calls directly has no
                   // allowlist either way, so there is nothing for the
                   // flag to restore there.
-    CCCC_CHECKED_BOUNDS =
-        (1 << 27), // 0x08000000 - Enable runtime enforcement (CHKR) of
-                   // Checked C-style checked-pointer declared bounds
-                   // (--checked-pointers). Deliberately outside
-                   // CCCC_ALL_SAFETY/bits 0-19 and not included in any
-                   // -S0..-S3 tier: writing a checked-pointer annotation is
-                   // itself the opt-in, and this flag only gates whether
-                   // that annotation's bound is enforced at runtime -- the
-                   // type-level rules (e.g. no arithmetic on a
-                   // [[cccc::single]] pointer) are a parse/type-check
-                   // diagnostic and stay on unconditionally.
 
     // Convenience flag combinations
     CCCC_POINTER_SANITIZER =
@@ -1117,13 +984,6 @@ typedef enum {
     CCCC_WARN_STRINGOP_TRUNCATION = CCCC_WARN_NULL_DEREFERENCE,
     // An unregistered @name attribute (on by default)
     CCCC_WARN_UNKNOWN_ATTRIBUTES = (1ULL << 26),
-    // A checked-region violation. An error unless demoted with
-    // -Wno-error=checked-regions or #pragma GCC diagnostic warning; ignoring
-    // it never silences the violation.
-    CCCC_WARN_CHECKED_REGIONS = (1ULL << 28),
-    // A call across the checked/unchecked boundary from a checked region
-    // (opt-in)
-    CCCC_WARN_CHECKED_CALLS       = (1ULL << 29),
     CCCC_WARN_DUPLICATED_BRANCHES = (1ULL << 30), // identical then/else bodies
     CCCC_WARN_DUPLICATED_COND =
         (1ULL << 31), // same condition repeated in if/else-if chain
@@ -1379,23 +1239,6 @@ typedef enum {
 
 typedef struct Type Type;
 
-// Checked-region state (#485): whether [[cccc::checked]]/[[cccc::unchecked]]
-// or a #pragma cccc checked/unchecked begin/end region is in effect at a
-// given point. A tri-state, not a bool+depth: an unchecked region must be
-// able to turn OFF a surrounding checked region, and a nested checked region
-// must turn it back ON -- only the innermost enclosing region ever matters,
-// so a single scalar save/restore per construct is sufficient. UNSET (0) is
-// "no region in effect", matching every other checked-pointer field's
-// zero-is-default convention. See cc_checked_scope_at() (src/parse_checked.c)
-// for how the two independent sources (a stamped Token.checked_scope from the
-// preprocessor, and Compiler.checked_scope_attr from an enclosing attribute)
-// compose -- nothing else should read either field directly.
-typedef enum {
-    CHECKED_SCOPE_UNSET = 0, // no region in effect
-    CHECKED_SCOPE_ON,        // [[cccc::checked]] / #pragma cccc checked begin
-    CHECKED_SCOPE_OFF, // [[cccc::unchecked]] / #pragma cccc unchecked begin
-} CheckedScope;
-
 /*!
  @brief Token produced by the lexer or by macro expansion.
 */
@@ -1423,7 +1266,7 @@ typedef struct TokenLit {
     char *dec_digits;
 } TokenLit;
 
-// Diagnostic, pack and checked-region state stamped by the preprocessor.
+// Diagnostic and pack state stamped by the preprocessor.
 // Immutable once stamped and shared by the tokens of a run
 // (cc_stamp_token_state).
 typedef struct TokenState {
@@ -1435,10 +1278,6 @@ typedef struct TokenState {
     // Effective #pragma pack(N) alignment cap. 0 means "no pack in effect".
     // Read off the `struct`/`union` keyword token by struct_union_decl.
     int pack_align;
-    // Effective #pragma cccc checked/unchecked begin/end region, stamped only
-    // for tokens of a command-line input file, never a #included header. Read
-    // via cc_checked_scope_at() (src/parse_checked.c), never directly.
-    CheckedScope checked_scope;
 } TokenState;
 
 typedef struct TokenRare {
@@ -1568,57 +1407,6 @@ typedef enum {
     TY_FLOAT16 = 26,
 } TypeKind;
 
-/*!
- @brief Checked C-style checked-pointer kind (Checked C spatial-safety
-        series). Attached to a `TY_PTR` `Type` as a qualifier -- exactly the
-        same footing as `is_const`/`is_volatile`/`is_restrict` -- not a
-        distinct `TypeKind`, so a checked pointer stays ABI-identical to a
-        plain pointer (single machine word, unchanged struct layout,
-        unchanged `-E`/`-c=generated` native output).
-*/
-typedef enum {
-    CHECKED_NONE = 0, // plain, unchecked pointer (default)
-    CHECKED_SINGLE,   // [[cccc::single]]  -- ~ Checked C _Ptr<T>: no
-                      // pointer arithmetic, null-checked on deref
-    CHECKED_ARRAY,    // [[cccc::array]]   -- ~ Checked C _Array_ptr<T>:
-                      // arithmetic allowed, every access bounds-checked
-                      // against a declared count()/byte_count()/bounds()
-    CHECKED_NTARRAY,  // [[cccc::ntarray]] -- ~ Checked C _Nt_array_ptr<T>:
-                      // like CHECKED_ARRAY, bounds implicitly widened by
-                      // one element for the null terminator
-} CheckedKind;
-
-// Which bounds form a CHECKED_ARRAY/CHECKED_NTARRAY pointer's declaration
-// used, all desugared to a single [lo, hi) range at the checked-access site
-// (src/parse.c) -- see docs/safety.md for the desugaring table. CB_UNKNOWN is
-// the bounds(unknown) escape hatch: the checked kind is recorded but no
-// runtime check is ever emitted for it.
-typedef enum {
-    CB_NONE = 0,   // no bounds declared yet (still CHECKED_NONE, or the
-                   // bounds token span hasn't been resolved -- see
-                   // Obj.checked_bounds_start)
-    CB_COUNT,      // count(n): hi = p + n * sizeof(T)
-    CB_BYTE_COUNT, // byte_count(n): hi = p + n
-    CB_RANGE,      // bounds(lo, hi): explicit [lo, hi)
-    CB_UNKNOWN,    // bounds(unknown): checked type, no runtime check
-} CheckedBoundsForm;
-
-// #486: which bounds cast, if any, a checked-pointer TY_PTR was annotated
-// with -- only meaningful on the type-name of an explicit cast expression
-// (a declarator with a non-CC_NONE kind is a compile error, caught in
-// declarator()'s post-pointers() check, src/parse_types.c). Both are
-// the sanctioned way to move an unchecked pointer into the checked world;
-// see docs/safety.md's "Bounds casts" section for the full semantics.
-typedef enum {
-    CC_NONE = 0, // not a bounds cast (the ordinary case)
-    CC_ASSUME,   // [[cccc::assume]]  -- take the claimed bounds on trust,
-                 // no runtime check of the claim itself (accesses through
-                 // the result are still CHKR-checked against it)
-    CC_DYNAMIC,  // [[cccc::dynamic]] -- verify at runtime, via CHKAB, that
-                 // the claimed bounds are implied by the source's own
-                 // declared-checked bounds
-} CheckedCastKind;
-
 typedef struct Node             Node;
 typedef struct Obj              Obj;
 typedef struct Scope            Scope;
@@ -1708,37 +1496,6 @@ typedef struct TypeArr {
     Token *vla_len_tok;
 } TypeArr;
 
-// Checked C-style bounds (#770/#482-488). The bounds expression can reference
-// sibling parameters not yet in scope when the attribute is parsed, so the raw
-// token span is captured and re-parsed once the scope exists (see
-// resolve_checked_bounds(), src/parse.c).
-typedef struct TypeChecked {
-    // Which of count()/byte_count()/bounds()/bounds(unknown) was written, and
-    // the *unresolved* token spans (arg2 is bounds(., hi) only).
-    CheckedBoundsForm form;
-    Token            *arg1;
-    Token            *arg2;
-    // [[cccc::assume]]/[[cccc::dynamic]]: only on the type-name of a cast.
-    CheckedCastKind cast_kind;
-    // Resolved element count of a checked ARRAY declaration (one less for
-    // _Nt_checked, reserving the terminator slot); 0 otherwise. Also copied to
-    // the TY_PTR a checked array parameter decays to.
-    int checked_array_extent;
-    // Variable-length checked array: first token of the extent expression.
-    Token *vla_extent_tok;
-    // A parameter's declared bounds as a template over its siblings
-    // (Obj.checked_self_param_idx placeholders), resolved once per function
-    // type; param_tmpl_done lives on the TY_FUNC and marks the list resolved.
-    struct Node *param_bounds_lo;
-    struct Node *param_bounds_hi;
-    bool         param_tmpl_done;
-    // On a TY_FUNC: the return type's bounds as a template over its
-    // parameters. Not on return_ty, since a typedef'd return type can be shared
-    // by functions whose parameters sit at different indices.
-    struct Node *ret_bounds_lo;
-    struct Node *ret_bounds_hi;
-} TypeChecked;
-
 /*!
  @brief Central representation of a C type in the compiler.
 */
@@ -1757,10 +1514,6 @@ struct Type {
     bool is_volatile  : 1; // true if volatile-qualified
     bool is_restrict  : 1; // true if restrict-qualified
     bool is_flexible  : 1;
-    // Array typedef declared in a header (`jmp_buf`): exempt from the
-    // checked-region array rule, since `_Checked` cannot be written on a
-    // typedef'd array.
-    bool header_array_typedef : 1;
     bool is_packed            : 1;
     bool designated_init      : 1; // __attribute__((designated_init)): all
                                    // initializers must be designated
@@ -1783,7 +1536,6 @@ struct Type {
                             // globals
     bool is_func_const : 1; // __attribute__((const)): no side effects, no
                             // global reads
-    bool is_trusted    : 1; // [[cccc::trusted]]: exempt from -Wchecked-calls
     bool is_gnu_inline : 1; // __attribute__((gnu_inline)): `extern inline` is
                             // inline-only, never an external definition
     bool nonnull_all   : 1; // bare nonnull: every pointer parameter is non-null
@@ -1812,7 +1564,6 @@ struct Type {
     TypeAgg     *agg;
     TypeAttrs   *attrs;
     TypeArr     *arr;
-    TypeChecked *chk;
 
     int          array_len;
     int          bit_width; // _BitInt(N): bit width for TY_BITINT types
@@ -1823,20 +1574,15 @@ struct Type {
     // `#pragma pack(N)` cap in effect when this struct/union was defined (0 =
     // none). Unlike `is_packed`, it caps a member's implicit alignment at N.
     int pack_align;
-    // Checked C-style checked-pointer qualifier on a TY_PTR (or a checked
-    // array), exactly like is_const: not a distinct TypeKind, so a checked
-    // pointer is ABI-identical to a plain one.
-    CheckedKind checked_kind;
 };
 
 _Static_assert(sizeof(Type) <= 128,
-               "Type grew: put cold fields in a TypeAgg/TypeAttrs/TypeArr/"
-               "TypeChecked group");
+               "Type grew: put cold fields in a TypeAgg/TypeAttrs/TypeArr "
+               "group");
 
 static const TypeAgg     type_agg_none   = {0};
 static const TypeAttrs   type_attrs_none = {0};
 static const TypeArr     type_arr_none   = {0};
-static const TypeChecked type_chk_none   = {0};
 
 static inline const TypeAgg *type_agg(const Type *t) {
     return t->agg ? t->agg : &type_agg_none;
@@ -1847,13 +1593,9 @@ static inline const TypeAttrs *type_attrs(const Type *t) {
 static inline const TypeArr *type_arr(const Type *t) {
     return t->arr ? t->arr : &type_arr_none;
 }
-static inline const TypeChecked *type_chk(const Type *t) {
-    return t->chk ? t->chk : &type_chk_none;
-}
 TypeAgg *type_agg_mut(VirtualMachine *vm, Type *t);
 TypeAttrs *type_attrs_mut(VirtualMachine *vm, Type *t);
 TypeArr *type_arr_mut(VirtualMachine *vm, Type *t);
-TypeChecked *type_chk_mut(VirtualMachine *vm, Type *t);
 
 // Sentinel meaning "no explicit constructor/destructor priority given" — such
 // functions form the default-priority group, which GCC runs last for
@@ -1877,25 +1619,6 @@ typedef struct Member {
     bool is_bitfield;
     int  bit_offset;
     int  bit_width;
-
-    // Checked C-style checked-pointer bounds on a struct/union member
-    // (#770/#483/#921). Resolved once, at struct-definition time, by
-    // resolve_member_checked_bounds() (src/parse.c) into a *template* AST:
-    // a sibling-field reference inside the bounds expression survives as an
-    // ND_VAR node pointing at a throwaway placeholder Obj (see
-    // Obj.checked_self_member below), not as a real member access -- there
-    // is no struct instance yet at resolution time. At each access site,
-    // compute_checked_bounds() clones the template and substitutes each
-    // placeholder with a real ND_MEMBER over a clone of that access's own
-    // object expression (`s`, `*sp`, ...). Same stored-meaning split as
-    // Obj.checked_bounds_lo/hi: for CB_COUNT/CB_BYTE_COUNT, checked_bounds_hi
-    // holds the resolved count/byte-count expression and checked_bounds_lo
-    // stays NULL (the base address is the member's own live value at each
-    // access, not fixed here); CB_RANGE stores genuine absolute lo/hi
-    // templates. NULL/NULL for CB_NONE/CB_UNKNOWN -- checked_kind/
-    // checked_bounds_form live on mem->ty, not duplicated here.
-    Node *checked_bounds_lo;
-    Node *checked_bounds_hi;
 
     // #1163: an *explicit* aligned(N)/_Alignas(N) request on this member's
     // own declarator (0 if none). `align` above already folds this in for
@@ -2023,16 +1746,8 @@ typedef enum {
             // serialize/codegen or the __builtin_ast_* re-emitter
             // (reflection.c dump_node_as_builder_calls-style switch) --
             // those raise "QuoteLazy fragment was never spliced".
-    ND_DYNAMIC_CHECK =
-        65, // __builtin_cccc_dynamic_check(cond) / _Dynamic_check(cond)
-            // (#486): a programmer bounds assertion, checked at runtime.
-            // lhs = cond (side-effect-free, checked at parse time); ty =
-            // void. Built only when CCCC_CHECKED_BOUNDS is set -- with the
-            // flag off, parsing yields plain ND_NULL_EXPR instead (same
-            // convention as __builtin_assume). Lowers to CHKDC, or to
-            // __cccc_chkdc() in -c=native/-m output.
     ND_VA_NAMED_COUNT =
-        66, // __cccc_va_named_count() (<stdarg.h>'s va_start): int leaf that
+        65, // __cccc_va_named_count() (<stdarg.h>'s va_start): int leaf that
             // codegen replaces with the length of the enclosing function's
             // parameter list -- resolved there, not at parse time, so it is
             // right under quote templates and reflection-built bodies.
@@ -2151,42 +1866,10 @@ typedef struct NodeCtl {
     int          init_start_index; // positional field/element index
 } NodeCtl;
 
-// Checked-pointer bounds. Set on an ND_DEREF built at a `*p` or `p[i]` site
-// whose base is a checked pointer with resolvable bounds (not a wrapper node
-// kind, since addr_is_local_frame() and the restrict deref cache pattern-match
-// on the address node's kind). bounds_lo/hi are absolute address expressions,
-// cloned per deref site so each access re-evaluates them independently; also
-// copied onto the synthesized `*tmp` store and ND_CAS that to_assign() builds
-// for `A op= B`/`A++`/`A--`.
+// On the synthesized `*tmp` derefs of to_assign()'s RMW desugar: the original
+// lvalue, so addr_is_local_frame() classifies by what the user wrote rather
+// than by the opaque temp.
 typedef struct NodeChk {
-    struct Node *bounds_lo;
-    struct Node *bounds_hi;
-    // `t = &obj` hoisting a member access's object expression into one temp
-    // when it is non-trivial, so bounds_lo/hi read it back through the temp
-    // instead of re-evaluating it. Emitted before every consumer of
-    // bounds_lo/hi; idempotent because `obj` is side-effect-free by
-    // construction.
-    struct Node *bounds_obj_init;
-    int64_t      access_size; // sizeof of the value actually accessed
-    // Terminator-slot size when the access is a sub-object of an ntarray
-    // element; 0 means access_size is the whole element.
-    int64_t nt_slot;
-    // On the original deref of an RMW desugar: the synthesized node that does
-    // the store, so propagate_checked_bounds() can stamp it too.
-    struct Node *rmw_mirror;
-    // On an ND_ASSIGN whose lhs and rhs are both declared-checked: the four
-    // expressions CHKAB needs. dst_lo/hi are the target's own bounds, re-read
-    // after the store; src_lo/hi are snapshot temps taken before it.
-    struct Node *assign_dst_lo;
-    struct Node *assign_dst_hi;
-    // `t = &obj` hoist for the target's member-access object, re-run just
-    // before dst_lo/hi at the post-store check site.
-    struct Node *assign_dst_obj_init;
-    struct Node *assign_src_lo;
-    struct Node *assign_src_hi;
-    // On the synthesized `*tmp` derefs of to_assign()'s RMW desugar: the
-    // original lvalue, so addr_is_local_frame() classifies by what the user
-    // wrote rather than by the opaque temp.
     struct Node *rmw_lvalue;
 } NodeChk;
 
@@ -2280,9 +1963,6 @@ struct Node {
     bool pass_by_stack  : 1;
     bool has_splice_arg : 1; // deferred arity/cast check needed after
                              // quote_substitute
-    bool call_prelude   : 1; // ND_COMMA `(hoisted argument temps, call)` built
-                             // by rewrite_checked_call_args(); ->rhs is the
-                             // ND_FUNCALL
     // True only for the alloca(...) ND_FUNCALL synthesized by new_alloca() to
     // back a VLA declaration, not for an explicit __builtin_alloca call: lets
     // codegen choose ALCV (block-scoped) over ALCA (frame-scoped).
@@ -2301,16 +1981,6 @@ struct Node {
     bool is_decl_group       : 1;
     bool init_inferred_array : 1; // array length must be finalized post-splice
 
-    // Checked-pointer annotations (see NodeChk)
-    bool checked_bounds_optional : 1; // bounds attached for a candidate that is
-                                      // only checked-rooted on some paths:
-                                      // emit CHKRO instead of CHKR
-    bool checked_range_proven : 1;    // an identical earlier check covers this
-                                      // access: skip CHKR, keep the bounds for
-                                      // CHKNT
-    bool checked_assign_src_optional : 1; // source is an OPT propagated local,
-                                          // whose snapshot may hold the
-                                          // [-1, 0) sentinel: emit CHKABO
     bool is_rmw_temp_addr    : 1; // the `&A` of to_assign()'s generic RMW
                                   // desugar: it never leaves the comma
                                   // expression, so it does not poison A's
@@ -2334,9 +2004,6 @@ struct Node {
     bool is_user_comma   : 1; // ND_COMMA written as `a, b` in source: an rvalue
     bool is_operator_seq : 1; // ND_COMMA `(t = lhs, f(t, rhs))` that fixes a
                               // bound operator's operand order
-    // True when this ND_DEREF is a [[cccc::ntarray]] access to the widened
-    // terminator slot, through a pointee CHKNT/CHKNTZ can guard.
-    bool checked_nt_terminator;
     // ND_STMT_EXPR built by build_atomic_fetch_op() for a fetch-and-op builtin:
     // the op (0 = not one). The VM runs the CAS loop; the serializer emits the
     // host builtin instead when it accepts the operand.
@@ -2526,70 +2193,6 @@ typedef struct ObjBlk {
     Obj *block_desc_of;
 } ObjBlk;
 
-// Checked-pointer bounds and bounds propagation.
-typedef struct ObjChk {
-    // checked_kind/checked_bounds_form mirror ty->checked_kind/
-    // checked_bounds_form (copied by new_var()). The bounds expression needs
-    // deferred resolution, so resolve_checked_bounds() fills checked_bounds_lo/
-    // hi in once the right scope exists. Left NULL for a prototype-only
-    // declaration, which has no body scope to resolve into.
-    CheckedBoundsForm checked_bounds_form;
-    Node             *checked_bounds_lo; // resolved expression, or NULL
-    Node             *checked_bounds_hi;
-    // Non-NULL marks a throwaway placeholder standing in for a struct/union
-    // member during resolve_member_checked_bounds()'s re-parse of a member's
-    // bounds expression. Never joins vm->compiler.locals or ->globals, and
-    // compute_checked_bounds() substitutes every ND_VAR referencing one with a
-    // real ND_MEMBER before returning.
-    Member *checked_self_member;
-    // Non-zero (1-based): a throwaway placeholder for a function PARAMETER
-    // during resolve_param_checked_bounds()'s re-parse; substituted by
-    // clone_param_bounds_node() with the call's actual argument expression.
-    int checked_self_param_idx;
-    // Bounds propagation across assignment for an *unchecked* pointer local
-    // whose value is snapshotted from a checked-rooted source at every
-    // assignment (see propagate_checked_bounds()). checked_prop_lo/hi are
-    // compiler-generated pointer_to(char) locals holding the absolute
-    // snapshotted [lo, hi) range; NULL until the pass decides this candidate
-    // propagates.
-    Node *checked_prop_init_assign; // the initializer ND_ASSIGN node, or NULL
-                                    // for an uninitialized candidate
-    Obj  *checked_prop_lo;
-    Obj  *checked_prop_hi;
-    // Non-zero iff every checked-rooted store into this candidate is rooted at
-    // an [[cccc::ntarray]] source's widened terminator slot with this same
-    // pointee element size, so checked_prop_hi can guard the terminator slot.
-    // Frozen per round; zero means no NT fact to propagate.
-    int64_t checked_prop_nt_elem;
-    // Round-local scratch: the ntarray element size seen so far this round.
-    int64_t checked_prop_scan_nt_elem;
-    // A survivor that holds both plain-array and checked-rooted values, or
-    // chains from one: checked_prop_src_lo/hi keep the plain array's range and
-    // are read only when the local is a source for a checked target.
-    Obj *checked_prop_src_lo;
-    Obj *checked_prop_src_hi;
-    // Non-CC_NONE only for the compiler-generated local a bounds cast's desugar
-    // declares; mirrors ty->checked_cast_kind. A CC_ASSUME temp takes the
-    // claimed bounds on trust, so its initializer is never an assignment
-    // needing implication-checked.
-    CheckedCastKind checked_cast_kind;
-    // On a function Obj: bit i set when parameter i's bounds came from the
-    // built-in libc table (src/checked_libc.c), so a later user declaration
-    // that spells its own bounds replaces them instead of conflicting.
-    unsigned checked_libc_mask;
-    // On a function Obj: the `dynamic` casts whose source is a propagation
-    // candidate, resolved once propagate_checked_bounds() has classified it.
-    struct CheckedDynPending *checked_dynamic_pending;
-    // On a function Obj: the compiler-generated local `return E` is assigned
-    // through when the return type is a checked pointer with a bounds form
-    // (rewrite_checked_return()).
-    Obj *checked_ret_var;
-    // On a function Obj: `__rp_k = param_k` entry stores for the parameters
-    // checked_ret_var's bounds name, so `return` is verified against the values
-    // a caller sees (declare_checked_return_var()).
-    struct Node *checked_ret_entry;
-} ObjChk;
-
 /*!
  @brief Represents a C object: either a variable (global/local) or a
            function. The parser and code generator use Obj for symbol
@@ -2605,7 +2208,6 @@ struct Obj {
     char       *init_data;    // global: initial bytes
     int         align;        // alignment
     int         offset;       /**< For local variables: stack offset. */
-    CheckedKind checked_kind;
 
     bool        is_local
         : 1; /**< True for local (stack) variables; false for globals. */
@@ -2620,7 +2222,6 @@ struct Obj {
     bool is_nodiscard    : 1;
     bool is_pure         : 1;
     bool is_func_const   : 1;
-    bool is_trusted      : 1; // [[cccc::trusted]] on any declaration
     bool is_gnu_inline   : 1; // GNU extern-inline definition: emitted only if
                               // called
     bool may_return_null     : 1; // function has a provable null-returning path
@@ -2690,48 +2291,23 @@ struct Obj {
     bool is_destructor           : 1;
     bool local_set_built         : 1;
 
-    // Bounds propagation state (see ObjChk). The scan flags are round-local
-    // scratch reset by propagate_checked_bounds(); the others are frozen per
-    // round.
-    bool checked_prop_unsafe    : 1; // a non-checked-rooted store or escape was
-                                     // seen
-    bool checked_prop_candidate : 1; // TY_PTR, CHECKED_NONE local registered as
-                                     // a propagation candidate
-    bool checked_prop_optional  : 1; // trustworthy only on SOME paths: derefs
-                                     // emit CHKRO
-    bool checked_prop_scan_saw_rooted   : 1;
-    bool checked_prop_scan_saw_unrooted : 1;
-    bool checked_prop_scan_src_optional : 1;
-    bool checked_prop_chain_src : 1; // frozen snapshot: a valid chained source
-    bool checked_prop_scan_saw_non_nt  : 1;
-    bool checked_prop_scan_nt_conflict : 1;
-    bool checked_prop_plain : 1; // every rooted store is a plain array's own
-                                 // extent
-    bool checked_prop_scan_saw_plain : 1;
-    bool checked_prop_mixed          : 1;
-    bool checked_prop_scan_src_mixed : 1;
-    // Marks the compiler-generated local a call to a checked-return function is
-    // assigned through (split_checked_call_result()).
-    bool     checked_call_result : 1;
 
     ObjAttr *ext_attr;
     ObjFn   *ext_fn;
     ObjSize *ext_size;
     ObjInit *ext_init;
     ObjBlk  *ext_blk;
-    ObjChk  *ext_chk;
 };
 
 _Static_assert(sizeof(Obj) <= 120,
                "Obj grew: put cold fields in an ObjAttr/ObjFn/ObjSize/ObjInit/"
-               "ObjBlk/ObjChk group");
+               "ObjBlk group");
 
 static const ObjAttr obj_attr_none = {0};
 static const ObjFn   obj_fn_none   = {0};
 static const ObjSize obj_size_none = {0};
 static const ObjInit obj_init_none = {0};
 static const ObjBlk  obj_blk_none  = {0};
-static const ObjChk  obj_chk_none  = {0};
 
 #define OBJ_GROUP_READER(fn, field, T)                                         \
     static inline const T *fn(const Obj *o) {                                  \
@@ -2742,14 +2318,12 @@ OBJ_GROUP_READER(obj_fn, ext_fn, ObjFn)
 OBJ_GROUP_READER(obj_size, ext_size, ObjSize)
 OBJ_GROUP_READER(obj_init, ext_init, ObjInit)
 OBJ_GROUP_READER(obj_blk, ext_blk, ObjBlk)
-OBJ_GROUP_READER(obj_chk, ext_chk, ObjChk)
 #undef OBJ_GROUP_READER
 ObjAttr *obj_attr_mut(VirtualMachine *vm, Obj *o);
 ObjFn *obj_fn_mut(VirtualMachine *vm, Obj *o);
 ObjSize *obj_size_mut(VirtualMachine *vm, Obj *o);
 ObjInit *obj_init_mut(VirtualMachine *vm, Obj *o);
 ObjBlk *obj_blk_mut(VirtualMachine *vm, Obj *o);
-ObjChk *obj_chk_mut(VirtualMachine *vm, Obj *o);
 
 /*!
  @brief Stack entry used to track nested #if/#elif/#else processing
@@ -3968,33 +3542,6 @@ typedef struct Compiler {
     }  *suite_len_stack; // Stack entry per open suite begin block
     int suite_stack_len; // Number of currently open suite begin blocks
     int suite_stack_cap; // Allocated capacity of suite_len_stack
-
-    // #pragma cccc checked/unchecked begin/end stack (#485), mirroring
-    // suite_len_stack's shape immediately above: each entry remembers the
-    // region state in effect *before* this begin was pushed, so `end`
-    // restores the enclosing state (rather than resetting to UNSET) and
-    // regions nest correctly. checked_scope_pp is the current top-of-stack
-    // value (or UNSET if the stack is empty) -- what preprocess() stamps onto
-    // each command-line-input token's Token.checked_scope, alongside
-    // pack_cur below. Never read directly outside the stamp sites and
-    // cc_checked_scope_at() (src/parse_checked.c).
-    struct CheckedScopeEntry {
-        CheckedScope prev;     // region state before this begin was pushed
-        CheckedScope opened;   // state this begin pushed (its keyword)
-        Token       *open_tok; // token of the #pragma cccc checked/unchecked
-                               // begin (for "unclosed" diagnostics)
-        bool         is_push;  // #pragma CHECKED_SCOPE push, not a begin
-    }           *checked_scope_stack;
-    int          checked_scope_stack_len;
-    int          checked_scope_stack_cap;
-    CheckedScope checked_scope_pp; // current #pragma-introduced region state
-
-    // [[cccc::checked]]/[[cccc::unchecked]] region state introduced by an
-    // attribute on a function definition or compound statement (#485).
-    // Saved/restored around each such body by the parser; overrides
-    // checked_scope_pp (via Token.checked_scope) for its lexical extent --
-    // see cc_checked_scope_at()'s composition rule.
-    CheckedScope checked_scope_attr;
 
     bool in_macro_mode;      // True when compiling/executing a macro function
     bool in_macro_expansion; // True during macro AST expansion pass

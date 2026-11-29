@@ -20,12 +20,6 @@ void test_assume_needs_argument(void) {
     [[clang::assume]];
 }
 
-[[cccc::test(error = "is cccc's bounds cast")]]
-void test_bare_assume_statement_hint(void) {
-    int x = 1;
-    [[assume(x)]];
-}
-
 [[cccc::test(error = "requires an expression argument")]]
 void test_vendor_assume_is_not_a_cast(void) {
     int *p                 = 0;

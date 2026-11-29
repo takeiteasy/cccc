@@ -239,8 +239,7 @@ typedef enum {
     NK_DECIMAL_TO_CHARS = 62,
     NK_FENCE            = 63,
     NK_QUOTE_LAZY       = 64,
-    NK_DYNAMIC_CHECK    = 65,
-    NK_VA_NAMED_COUNT   = 66,
+    NK_VA_NAMED_COUNT   = 65,
 } NodeKind;
 
 /*! @brief Which statement an NK_GOTO node came from, returned by
@@ -398,8 +397,7 @@ Node *__builtin_ast_copy_location(Node *dst, Node *src);
  * variables and the temporaries of compound assignments and struct-returning
  * calls (so it needs a function context). A goto to a label outside the copy
  * is bound again by name where the copy lands. Cleanup variables and VLAs get
- * their own handler and size. Static locals and checked-pointer declarations
- * are rejected.
+ * their own handler and size. Static locals are rejected.
  */
 Node *__builtin_ast_copy_node(Node *n);
 

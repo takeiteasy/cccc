@@ -39,7 +39,7 @@ Counts of loose tests are rough (`grep` over `tests/test_*.c` and `tests/macros/
 | Methods, operators, sugar, `<=>` | method/operator paths in `parse_postfix.c`, `parse_expr.c`, `parse_decl.c` | — | `methods.md`, `operators.md`, `syntax.md`, `cpp.md` | `methods*`, `operator*`, `operators_struct`, `ctor_call*`, `param_defaults` | ~38 |
 | Overloading | `overload.c`, `fn_cond.c` | — | `attributes-overloadable*.md` | `overloadable*`, `enable_if*`, `pass_object_size` | ~48 |
 | Templates | `parse_template.c`, `same_template_origin` in `linker.c`; smoke `generated_template_instances`, `template_instance_weak`, `template_preprocess_roundtrip`, `instantiate_two_inputs`, `emit_block_template_roundtrip` | — | `templates*.md`, `macros-templates.md` | `template*` | ~105 |
-| Checked pointers | `parse_checked.c`, `checked_libc.c`, shims `checked/`, `[[cccc::assume]]` | — | `safety-checked-*.md`, `checked-interfaces-impl.md`, `safety-bounds.md`, `attributes-bounds.md` | `checked_*` | ~196 |
+| Checked pointers | `parse_checked.c`, `checked_libc.c`, shims `checked/`, the `assume` bounds cast | — | `safety-checked-*.md`, `checked-interfaces-impl.md`, `attributes-bounds.md` | `checked_*` | ~196 |
 | VM safety | safety opcodes in `ops.c`/`vm.c`, CHKP/canary/epoch paths in `codegen_*.c` and the peephole pass, `--test-run`, `test_safety` area | — | `safety*.md` (after `safety-vm-heap.md`, `safety-threads.md` and `safety-ffi.md` move to kept names), `vm-opcodes-safety.md`, `debugger-crash.md` (narrowed), `attributes-format.md` (runtime check part) | `*_checked`, `canary_variadic`, `stack_safety`, `overflow` (review) | ~63 by flags |
 | SIMD vectors | vector paths in parser, codegen, VM (`VReg`); `neon_vector_type`, `neon_polyvector_type` | — | `attributes-vectors.md` | `ext_vector*`, `vector_*` | ~71 |
 | Apple blocks | `parse_blocks.c`, `__block` | — | coverage rows | `blocks`, `overloadable_block*` | ~50 |
@@ -117,7 +117,7 @@ Found while cutting; each is settled by the step named, or at close-out.
 
 | Item | Settled by |
 |---|---|
-| `call_prelude` on `ND_COMMA` has no producer; checked pointers and reflection still read it | Step 6 or 14 |
+| `NodeChk` holds only `rmw_lvalue`, and `nn_strip_cast` still peels a `(tmp = E, tmp)` comma that no desugar builds; both are left from checked pointers | Step 7 |
 | `compile_flags.txt` names the removed `MacOSX15.sdk` | Step 11 |
 | Ouroboros targets use `UseSystemHeaders` | Step 11 |
 | `cc_overload_pick` and other helpers left non-static or unused | Step 16 |

@@ -12,7 +12,7 @@
 // Filed with a wrong root cause (CHKP3/dangling-pointer stack-liveness
 // bookkeeping) -- it's neither: --stack-canaries alone reproduces with every
 // other safety flag (--dangling-pointers, --bounds-checks, --uaf-detection,
-// --stack-instrumentation, --checked-pointers) passing clean. Fixed by
+// --stack-instrumentation) passing clean. Fixed by
 // static_link_hop_bytes(vm), a single canary-aware hop distance shared by
 // both call sites instead of two independent hardcodes.
 

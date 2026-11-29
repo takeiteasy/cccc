@@ -267,7 +267,6 @@ Node *block_literal(VirtualMachine *vm, Token **rest, Token *tok) {
 
                 VarAttr attr     = {};
                 Type   *param_ty = declspec(vm, &tok, tok, &attr);
-                cc_reject_checked_scope_here(vm, &attr);
                 DeclName dn;
                 param_ty         = declarator(vm, &tok, tok, param_ty, &dn);
                 param_ty         = apply_var_attrs_to_type(vm, param_ty, &attr);
@@ -380,7 +379,6 @@ Node *block_literal(VirtualMachine *vm, Token **rest, Token *tok) {
     leave_scope(vm);
     resolve_objsize_queries(vm, obj_fn(block_fn)->body);
     mark_addr_escapes(obj_fn(block_fn)->body, block_fn);
-    checked_tail_passes(vm, block_fn);
 
     // #965: infer the block's return type from its own `return` statements
     // when it wasn't written explicitly. The VM never needed this -- a

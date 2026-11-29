@@ -151,8 +151,8 @@ typedef struct {
     // and must still be serialized. Only skip has_include gates when this
     // is false.
     bool emit_strict;
-    bool emit_cccc; // --emit-cccc: serialize checked-pointer qualifiers instead
-                    // of dropping them
+    bool emit_cccc; // --emit-cccc: serialize cccc dialect syntax instead of
+                    // dropping it
     // #1172: mirrors !vm->compiler.no_layout_guards -- true unless
     // --no-layout-guards was given. Read by serialize_layout_guards() (which
     // also independently bails under emit_cccc/emit_strict; see its own
@@ -320,7 +320,6 @@ typedef struct {
     // shadowing -- same reasoning as va_fwd_seq above, and for the same
     // reason (these constructs nest: e.g. a masked cast of a binop result).
     int wide_bitint_seq;
-    int checked_seq; // names lowered checked-store temps, which nest
     // Pointer relocations of the global being printed that
     // serialize_opaque_init could not place in an initializer;
     // serialize_var_definition emits a startup constructor storing them.
@@ -497,9 +496,6 @@ typedef void (*AsmOperandWriter)(FILE *f, Node *arg, int idx, void *ud);
 void serialize_asm_stmt(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                         Node *node, AsmOperandWriter writer, void *ud);
 void serialize_threads_shims(FILE *f, VirtualMachine *vm, Obj *prog);
-// True when --checked-pointers checks are lowered into the emitted C.
-bool serialize_lowers_checks(VirtualMachine *vm);
-void serialize_checked_shims(FILE *f, VirtualMachine *vm);
 void serialize_type(FILE *f, SerializeContext *ctx, Type *ty);
 // #1283: dumps same_type_or_origin() call-cost counters to stderr when
 // CCCC_TYPE_STATS is set; no-op otherwise. Called once at the end of

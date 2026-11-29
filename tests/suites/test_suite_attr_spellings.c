@@ -88,16 +88,16 @@ void test_cleanup_spellings(void) {
 void test_has_attribute_spellings(void) {
     AssertTrue(__has_attribute(aligned));
     AssertTrue(__has_attribute(__aligned__));
-    AssertTrue(__has_attribute(single));
+    AssertTrue(__has_attribute(comptime));
     AssertTrue(__has_c_attribute(gnu::aligned));
     AssertTrue(__has_c_attribute(__gnu__::aligned));
-    AssertTrue(__has_c_attribute(cccc::single));
+    AssertTrue(__has_c_attribute(cccc::comptime));
     AssertTrue(__has_c_attribute(deprecated));
-    AssertTrue(__has_c_attribute(single));
+    AssertTrue(__has_c_attribute(comptime));
     AssertFalse(__has_c_attribute(cccc::aligned));
     AssertFalse(__has_c_attribute(clang::aligned));
     AssertFalse(__has_c_attribute(aligned));
-    AssertFalse(__has_c_attribute(gnu::single));
+    AssertFalse(__has_c_attribute(gnu::comptime));
     AssertFalse(__has_c_attribute(cccc::no_such_attribute));
 }
 

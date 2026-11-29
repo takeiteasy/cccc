@@ -16,7 +16,6 @@
 //   posix_compat     --posix-emulation: ppoll, sched_*, gethostbyname_r, aio_fsync, in6_pktinfo
 //   canonical_const  canonical-to-host constants: nl_langinfo, setlocale, sched_*, sysconf, pathconf
 //   dlfcn            <dlfcn.h> over the VM's library registry
-//   checked          --checked-pointers checks (CHKR/CHKNT/CHKAB/CHKDC)
 //
 // wide_bitint, c23_math, c23_mem and c23_strtol each have one chunk,
 // src/stdlib/<group>/runtime.c,
@@ -129,9 +128,7 @@
     X(dlfcn, dlopen)                                                           \
     X(dlfcn, dlsym)                                                            \
     X(dlfcn, dlclose)                                                          \
-    X(dlfcn, dlerror)                                                          \
-    X(checked, includes)                                                       \
-    X(checked, runtime)
+    X(dlfcn, dlerror)
 
 #define CCCC_SHIM_DECL(group, name)                                            \
     extern const char CCCC_SHIM_##group##_##name[]                             \

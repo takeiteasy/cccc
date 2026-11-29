@@ -111,7 +111,6 @@
     X(DECIMAL_TO_CHARS)                                                        \
     X(FENCE)                                                                   \
     X(QUOTE_LAZY)                                                              \
-    X(DYNAMIC_CHECK)                                                           \
     X(VA_NAMED_COUNT)
 
 int main(void) {

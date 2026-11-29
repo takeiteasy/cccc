@@ -114,8 +114,6 @@ static const WarningInfo warning_infos[] = {
     {"native-name-collision", CCCC_WARN_NATIVE_NAME_COLLISION, false},
     {"excess-init", CCCC_WARN_EXCESS_INIT, false},
     {"auto-declarator", CCCC_WARN_AUTO_DECLARATOR, false},
-    {"checked-regions", CCCC_WARN_CHECKED_REGIONS, false},
-    {"checked-calls", CCCC_WARN_CHECKED_CALLS, false},
     {"target-compiler", CCCC_WARN_TARGET_COMPILER, false},
     {"all", CCCC_WARN_ALL, true},
     {"extra", CCCC_WARN_EXTRA, true},
@@ -905,23 +903,20 @@ void token_assign(VirtualMachine *vm, Token *dst, const Token *src) {
     }
 }
 
-// Stamps tok with the current diagnostic, pack and checked-region state,
-// sharing one TokenState across the run of tokens that see the same state.
-void cc_stamp_token_state(VirtualMachine *vm, Token *tok,
-                          CheckedScope checked_scope) {
+// Stamps tok with the current diagnostic and pack state, sharing one
+// TokenState across the run of tokens that see the same state.
+void cc_stamp_token_state(VirtualMachine *vm, Token *tok) {
     uint64_t          warnings = vm->compiler.warnings;
     uint64_t          werror   = vm->compiler.warning_errors;
     const TokenState *cur      = vm->compiler.token_state_cur;
     if (!cur || cur->diag_warnings != warnings || cur->diag_werror != werror ||
-        cur->pack_align != vm->compiler.pack_cur ||
-        cur->checked_scope != checked_scope) {
+        cur->pack_align != vm->compiler.pack_cur) {
         TokenState *fresh =
             arena_alloc(&vm->compiler.parser_arena, sizeof(TokenState));
         fresh->diag_warnings         = warnings;
         fresh->diag_werror           = werror;
         fresh->diag_stamped          = true;
         fresh->pack_align            = vm->compiler.pack_cur;
-        fresh->checked_scope         = checked_scope;
         cur                          = fresh;
         vm->compiler.token_state_cur = cur;
     }

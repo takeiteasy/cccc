@@ -62,15 +62,15 @@ static int count_defined(void) {
 
 // The documented guard: valid where the operator doesn't exist too.
 #if defined(__has_c_attribute)
-#if __has_c_attribute(cccc::trusted)
-#define TRUSTED_CHECK [[cccc::trusted]]
+#if __has_c_attribute(gnu::unused)
+#define GUARDED_ATTR [[gnu::unused]]
 #endif
 #endif
-#ifndef TRUSTED_CHECK
-#define TRUSTED_CHECK
+#ifndef GUARDED_ATTR
+#define GUARDED_ATTR
 #endif
 
-TRUSTED_CHECK static int trusted_add(int a, int b) {
+GUARDED_ATTR static int guarded_add(int a, int b) {
     return a + b;
 }
 
@@ -91,7 +91,7 @@ TRUSTED_CHECK static int trusted_add(int a, int b) {
 void test_pp_has_defined(void) {
     AssertEq(count_ifdef(), 11);
     AssertEq(count_defined(), 2);
-    AssertEq(trusted_add(1, 2), 3);
+    AssertEq(guarded_add(1, 2), 3);
     AssertEq(REVEALED, 1);
 }
 
@@ -100,7 +100,7 @@ void test_pp_has_outside_if(void) {
     AssertEq(__has_builtin(__builtin_expect), 1);
     AssertEq(__has_builtin(__not_a_builtin_xyz), 0);
     AssertEq(__has_attribute(noreturn), 1);
-    AssertEq(__has_c_attribute(cccc::trusted) != 0, 1);
+    AssertEq(__has_c_attribute(gnu::unused) != 0, 1);
     AssertEq(__has_c_attribute(nodiscard) != 0, 1);
     AssertEq(__has_cpp_attribute(nodiscard), 0);
     AssertEq(__has_feature(c_static_assert), 1);

@@ -36,7 +36,7 @@ Current PC:    0x8c5400140 (offset: 40)
 | Pointer difference (`&a - &b`) | Never checked |
 | Fixed-size arrays | `buf[k]`, `m[i][j]`, `s.arr[k]` over a local or global array are checked at compile time, including a nonexistent row (`m[rows][0]`). `&a[size]` and `a + size` are allowed |
 | Not checked | An array reached through a pointer or passed as a parameter, and a struct's trailing array (`char data[1]`, treated as flexible) |
-| Stack and global arrays through a pointer | No bound to check against; use [checked pointers](safety-checked-pointers.md) |
+| Stack and global arrays through a pointer | No bound to check against |
 
 Under `-2` and `-3` a scalar heap access does two allocation lookups (formation and dereference) instead of one.[^ops]
 

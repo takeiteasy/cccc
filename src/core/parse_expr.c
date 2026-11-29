@@ -556,51 +556,6 @@ static Node *to_assign_impl(VirtualMachine *vm, Node *binary, bool yield_old) {
         node_atom_mut(vm, cas)->cas_new = new_var_node(vm, new, tok);
         node_ctl_mut(vm, loop)->cond    = new_unary(vm, ND_NOT, cas, tok);
 
-        // #937: an `_Atomic` ntarray element's `+=`/`++`/`--` takes this
-        // CAS-loop desugar rather than the plain ND_ASSIGN one above -- the
-        // actual store is `cas`, an ND_CAS the ND_ASSIGN-only CHKNT emission
-        // site (src/codegen.c) never sees. Copy hi/access-size/nt-terminator
-        // from the original `binary->lhs` deref (e.g. `s[n]` in
-        // `s[n] += 1`) onto `cas` itself so its own codegen case can emit
-        // CHKNT against `desired` (cas_new, staged into REG_A2) the same way
-        // ND_ASSIGN does. checked_bounds_lo is deliberately NOT copied here:
-        // ND_CAS has no gen_addr-driven CHKR path to feed it, and cas_addr
-        // (`&A`, via the `addr` local above) was already range-checked by
-        // CHKR when `&binary->lhs` was evaluated -- the lo/hi-must-be-paired
-        // invariant documented on Node.checked_bounds_lo/hi only applies to
-        // an ND_DEREF's own CHKR check, not to this reuse. The guard fires
-        // on the *attempted* desired value, so a CAS iteration that would
-        // have failed the compare still traps -- correct, since the program
-        // is still trying to write a non-null byte into the terminator slot.
-        // #950: a member of the element (`tbl[n].a += 1`) takes the element's
-        // hi and slot size from the root deref instead.
-        Node *nt_root = checked_nt_store_root(binary->lhs);
-        if (nt_root && node_chk(nt_root)->bounds_hi) {
-            node_chk_mut(vm, cas)->bounds_hi =
-                clone_bounds_node(vm, node_chk(nt_root)->bounds_hi);
-            node_chk_mut(vm, cas)->access_size = node_chk(nt_root)->access_size;
-            node_chk_mut(vm, cas)->nt_slot     = checked_nt_slot_size(nt_root);
-            cas->checked_nt_terminator = true;
-            // #945: carry the object-expression hoist init across too (if
-            // any) -- `hi` above may read `*t`, so codegen's CHKNT site for
-            // `cas` must re-run the same `t = &obj` init immediately before
-            // it, exactly like every other checked_bounds_hi consumer.
-            if (node_chk(nt_root)->bounds_obj_init)
-                node_chk_mut(vm, cas)->bounds_obj_init =
-                    clone_bounds_node(vm, node_chk(nt_root)->bounds_obj_init);
-        }
-        // #943: back-link so propagate_checked_bounds()'s walk 3
-        // (checked_prop_attach_scan(), which runs after to_assign() has
-        // already desugared and discarded any other way to reach `cas`) can
-        // mirror a PROPAGATED terminator-slot fact onto `cas` too -- the
-        // copy immediately above only ever sees a DIRECT-access
-        // checked_nt_terminator, already resolved at this parse-time point.
-        // Unconditional (not gated on checked_bounds_hi/checked_nt_terminator
-        // being set yet): binary->lhs may be an as-yet-unresolved propagated
-        // deref at this point in parsing.
-        if (binary->lhs->kind == ND_DEREF)
-            node_chk_mut(vm, binary->lhs)->rmw_mirror = cas;
-
         cur = cur->next = loop;
         // The result goes through a plain-typed temporary: Apple clang
         // rejects assigning an `_Atomic T` statement-expression result to a
@@ -672,11 +627,6 @@ static Node *to_assign_impl(VirtualMachine *vm, Node *binary, bool yield_old) {
     // Convert `A op= B` to ``tmp = &A, *tmp = *tmp op B`.
     Obj *var = new_lvar(vm, "", 0, pointer_to(vm, binary->lhs->ty));
 
-    // #919: if `A` is itself a checked-pointer-propagation candidate (`q +=
-    // k`/`q++`/`q--`), this `&A` must not be treated as an address-escape by
-    // propagate_checked_bounds()'s poison scan -- it never leaves the comma
-    // expression built below, so it can't actually alias `q` anywhere. See
-    // Node.is_rmw_temp_addr's comment.
     Node *addr_of_lhs             = new_unary(vm, ND_ADDR, binary->lhs, tok);
     addr_of_lhs->is_rmw_temp_addr = true;
     addr_of_lhs->rmw_addr_feeds_temp = true;
@@ -686,70 +636,6 @@ static Node *to_assign_impl(VirtualMachine *vm, Node *binary, bool yield_old) {
     Node *store_deref =
         new_unary(vm, ND_DEREF, new_var_node(vm, var, tok), tok);
     node_chk_mut(vm, store_deref)->rmw_lvalue = binary->lhs;
-
-    // #937: `binary->lhs` (the original `*p`/`p[i]`/`p->x` deref, e.g. `s[n]`
-    // in `s[n] += 1`) already carries checked-pointer bounds if
-    // set_checked_deref_bounds() populated them at its own parse site, but
-    // `store_deref` (`*tmp` above) is a synthesized ND_DEREF over an unnamed
-    // compiler temp -- find_checked_base() sees only the temp, which is
-    // never itself declared checked, so it would get no bounds of its own.
-    // Without this, CHKNT (#923's terminator guard) never sees the actual
-    // store, only CHKR on `&binary->lhs` (via addr_of_lhs above) -- the exact
-    // bypass #937 reports. Copy lo/hi/access-size/nt-terminator across so the
-    // store is checked exactly as if it had been written `s[n] = *tmp op B`
-    // directly. Clone (not alias) the bounds expressions, same reasoning as
-    // every other per-deref-site copy (clone_bounds_node()'s comment in
-    // parse_checked.c): each access site owns its own Node objects. Both lo
-    // and hi must be copied together, never just the nt flag alone -- the
-    // ND_ASSIGN codegen guard (src/codegen.c) only routes a store off the
-    // promoted-local fast path (which never reaches CHKNT) when both are
-    // non-NULL, so a hi-only copy would silently reintroduce the bypass.
-    // Gated on ND_DEREF: `p += k`/`p++` (lhs is ND_VAR, #919's
-    // is_rmw_temp_addr path) is untouched, matching checked_prop_attach_scan's
-    // own propagation model, which only ever attaches bounds to ND_DEREF.
-    // `&s[n]` and this `*tmp` store both range-check the same address;
-    // mark_rmw_mirror() (parse_checked.c) drops the second CHKR.
-    Node *nt_root_rmw = checked_nt_store_root(binary->lhs);
-    if (binary->lhs->kind == ND_DEREF && node_chk(binary->lhs)->bounds_lo &&
-        node_chk(binary->lhs)->bounds_hi) {
-        node_chk_mut(vm, store_deref)->bounds_lo =
-            clone_bounds_node(vm, node_chk(binary->lhs)->bounds_lo);
-        node_chk_mut(vm, store_deref)->bounds_hi =
-            clone_bounds_node(vm, node_chk(binary->lhs)->bounds_hi);
-        node_chk_mut(vm, store_deref)->access_size =
-            node_chk(binary->lhs)->access_size;
-        store_deref->checked_nt_terminator = binary->lhs->checked_nt_terminator;
-        // #945: see the ND_CAS branch above -- same reasoning, this is the
-        // non-atomic RMW desugar's synthesized store.
-        if (node_chk(binary->lhs)->bounds_obj_init)
-            node_chk_mut(vm, store_deref)->bounds_obj_init =
-                clone_bounds_node(vm, node_chk(binary->lhs)->bounds_obj_init);
-    } else if (nt_root_rmw && node_chk(nt_root_rmw)->bounds_lo &&
-               node_chk(nt_root_rmw)->bounds_hi) {
-        // #950: `tbl[n].a += 1` stores into a member of the element; carry
-        // the element's bounds and slot size, with the member's own size as
-        // the range-checked access.
-        node_chk_mut(vm, store_deref)->bounds_lo =
-            clone_bounds_node(vm, node_chk(nt_root_rmw)->bounds_lo);
-        node_chk_mut(vm, store_deref)->bounds_hi =
-            clone_bounds_node(vm, node_chk(nt_root_rmw)->bounds_hi);
-        node_chk_mut(vm, store_deref)->access_size =
-            get_vm_size(binary->lhs->ty);
-        store_deref->checked_nt_terminator = true;
-        node_chk_mut(vm, store_deref)->nt_slot =
-            checked_nt_slot_size(nt_root_rmw);
-        if (node_chk(nt_root_rmw)->bounds_obj_init)
-            node_chk_mut(vm, store_deref)->bounds_obj_init =
-                clone_bounds_node(vm, node_chk(nt_root_rmw)->bounds_obj_init);
-    }
-    // #943: back-link so propagate_checked_bounds()'s walk 3
-    // (checked_prop_attach_scan()) can mirror a PROPAGATED terminator-slot
-    // fact -- not yet resolved at this parse-time point -- onto
-    // `store_deref` too, the same way the direct-access copy immediately
-    // above already does for an already-resolved one. Unconditional, same
-    // reasoning as the ND_CAS branch above.
-    if (binary->lhs->kind == ND_DEREF)
-        node_chk_mut(vm, binary->lhs)->rmw_mirror = store_deref;
 
     Node *load_deref = new_unary(vm, ND_DEREF, new_var_node(vm, var, tok), tok);
     node_chk_mut(vm, load_deref)->rmw_lvalue = binary->lhs;
@@ -880,12 +766,9 @@ Node *conditional(VirtualMachine *vm, Token **rest, Token *tok) {
         // re-readable operand -- ND_VAR/ND_NUM, and not volatile/_Atomic
         // (where two reads could legitimately observe different values) --
         // skip the temp and build `cond ? clone(cond) : b` directly instead.
-        // This keeps a *pure* elvis expression, e.g. a checked-pointer
-        // bounds declaration `count(n ?: 8)`, side-effect-free per
-        // node_has_side_effects(): the temp form's ND_ASSIGN would
-        // otherwise always trip that check, and is also unsound at file
-        // scope, where a bounds expression may be resolved with no current
-        // function to host the temp local (see resolve_bounds_tokens()).
+        // This keeps a *pure* elvis expression side-effect-free per
+        // node_has_side_effects(): the temp form's ND_ASSIGN would otherwise
+        // always trip that check.
         // Anything else keeps the temp desugar unchanged.
         bool cheap_reread =
             (cond->kind == ND_VAR || cond->kind == ND_NUM) &&
@@ -894,7 +777,7 @@ Node *conditional(VirtualMachine *vm, Token **rest, Token *tok) {
         if (cheap_reread) {
             Node *rhs = new_node(vm, ND_COND, tok);
             node_ctl_mut(vm, rhs)->cond = cond;
-            node_ctl_mut(vm, rhs)->then = clone_bounds_node(vm, cond);
+            node_ctl_mut(vm, rhs)->then = clone_expr_node(vm, cond);
             if (elvis_els_dead)
                 vm->compiler.dead_code_depth++;
             node_ctl_mut(vm, rhs)->els = conditional(vm, rest, tok->next->next);
@@ -1462,19 +1345,6 @@ Node *new_add(VirtualMachine *vm, Node *lhs, Node *rhs, Token *tok) {
         return node;
     }
 
-    // Checked C-style checked-pointer arithmetic rule (#770/#482-484): a
-    // [[cccc::single]] pointer represents exactly one object and rejects all
-    // pointer arithmetic (matches Checked C's _Ptr<T>); [[cccc::array]]/
-    // [[cccc::ntarray]] pointers allow it, same as a plain pointer. This is
-    // a parse/type-check diagnostic, always on regardless of
-    // --checked-pointers (the flag only gates runtime CHKR emission) -- see
-    // CheckedKind's comment in cccc.h.
-    if ((lhs->ty->kind == TY_PTR && lhs->ty->checked_kind == CHECKED_SINGLE) ||
-        (rhs->ty->kind == TY_PTR && rhs->ty->checked_kind == CHECKED_SINGLE))
-        error_tok(vm, tok,
-                  "pointer arithmetic on a [[cccc::single]] pointer is not "
-                  "allowed -- it refers to exactly one object");
-
     // num + num
     if ((is_numeric(lhs->ty) || is_float16(lhs->ty)) &&
         (is_numeric(rhs->ty) || is_float16(rhs->ty)))
@@ -1542,14 +1412,6 @@ Node *new_sub(VirtualMachine *vm, Node *lhs, Node *rhs, Token *tok) {
         node->ty   = ty_error;
         return node;
     }
-
-    // Checked-pointer arithmetic rule -- see the matching comment in
-    // new_add() above.
-    if ((lhs->ty->kind == TY_PTR && lhs->ty->checked_kind == CHECKED_SINGLE) ||
-        (rhs->ty->kind == TY_PTR && rhs->ty->checked_kind == CHECKED_SINGLE))
-        error_tok(vm, tok,
-                  "pointer arithmetic on a [[cccc::single]] pointer is not "
-                  "allowed -- it refers to exactly one object");
 
     // num - num
     if ((is_numeric(lhs->ty) || is_float16(lhs->ty)) &&
@@ -1810,30 +1672,6 @@ Node *cast(VirtualMachine *vm, Token **rest, Token *tok) {
             warn_tok(vm, start, CCCC_WARN_CAST_ALIGN,
                      "cast increases required alignment of target type");
 
-        // #485: checked-region cast ban (v1 ban list, item 2 of 2). Hooked
-        // here in cast() -- the explicit "(" type-name ")" grammar
-        // production -- and NOT in new_cast() (src/parse_core.c), which is
-        // also the implicit-conversion constructor used for return-value
-        // coercion, usual arithmetic conversions, assignment conversion and
-        // similar compiler-internal conversions that must stay unaffected.
-        // Guarded on !in_type_lookahead like the -Wcast-qual/-Wcast-align
-        // checks just above, for the same reason: is_typename()'s
-        // speculative probes must never fire a fatal error_tok() for a cast
-        // that is ultimately discarded. A function-pointer destination is
-        // exempt, mirroring cc_check_checked_scope_decl()'s own exemption --
-        // there is no bounds form that applies to it.
-        // #486: a bounds cast ([[cccc::assume]]/[[cccc::dynamic]]) is the
-        // sanctioned way to change a pointer's checked kind inside a checked
-        // region, so it is exempt from the bans rather than needing an
-        // [[cccc::unchecked]] { ... } escape too.
-        if (!vm->compiler.in_type_lookahead &&
-            cc_checked_scope_at(vm, start) == CHECKED_SCOPE_ON &&
-            (!ty || type_chk(ty)->cast_kind == CC_NONE)) {
-            add_type(vm, expr);
-            if (ty)
-                cc_check_checked_scope_cast(vm, expr, ty, start);
-        }
-
         // type cast
         Node *node             = new_cast(vm, expr, unqualified(vm, ty));
         node->tok              = start;
@@ -1842,26 +1680,6 @@ Node *cast(VirtualMachine *vm, Token **rest, Token *tok) {
         // aligned(N) (visible to _Alignof(expr)).
         if (vm->compiler.compiler_family == CCCC_COMPILER_FAMILY_GCC)
             node->ty->decl_align = 0;
-
-        // #486: assume/dynamic bounds casts. !in_type_lookahead guards both
-        // calls below for the same reason as the #485 ban arms above --
-        // is_typename()'s speculative probes must never fire a fatal
-        // error_tok() (or, for the desugar, allocate a stray local) for a
-        // cast that is ultimately discarded.
-        if (!vm->compiler.in_type_lookahead && ty &&
-            type_chk(ty)->cast_kind != CC_NONE) {
-            // Always on, independent of --checked-pointers -- a 'dynamic'
-            // cast with no verifiable claim is a compile-time defect
-            // regardless of whether runtime enforcement is even built.
-            check_checked_cast_dynamic_source(vm, node, ty, start);
-            // The desugar itself is gated on CCCC_CHECKED_BOUNDS, same as
-            // #919/#944's own rewrites: with the flag off there is no
-            // runtime machinery for the temp to feed, so the cast stays a
-            // plain cast and -c=native/-m/-c=generated output is
-            // byte-identical to today's.
-            if (vm->flags & CCCC_CHECKED_BOUNDS)
-                node = checked_cast_desugar(vm, node, ty, start);
-        }
 
         // A cast to a variably modified type evaluates its lengths when
         // reached, before the operand.

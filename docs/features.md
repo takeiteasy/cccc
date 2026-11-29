@@ -31,7 +31,6 @@ CCCC is a C23 compiler that runs programs on a built-in bytecode VM or lowers th
 |---|---|
 | **Safety levels** | `-0` to `-3`, from zero overhead to maximum checking ([safety.md](safety.md)) |
 | **Detectors** | Use-after-free, overflows, dangling pointers, uninitialized reads, integer overflow, CFI ([safety-memory.md](safety-memory.md), [safety-pointers.md](safety-pointers.md)) |
-| **Checked pointers** | Bounds carried by the pointer declaration ([safety-checked-pointers.md](safety-checked-pointers.md)) |
 | **Sandboxing** | `--sandbox` and comptime policy for untrusted code ([security.md](security.md), [comptime-policy.md](comptime-policy.md)) |
 
 ## Output

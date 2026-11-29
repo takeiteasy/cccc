@@ -303,7 +303,6 @@ Node *unary(VirtualMachine *vm, Token **rest, Token *tok) {
         if (node->ty->kind == TY_FUNC)
             return node;
         Node *deref = new_unary(vm, ND_DEREF, node, tok);
-        set_checked_deref_bounds(vm, deref, node, tok);
         return deref;
     }
 
@@ -524,9 +523,8 @@ bool is_compound_literal_head(VirtualMachine *vm, Token *tok) {
 
 static Node *funcall(VirtualMachine *vm, Token **rest, Token *tok, Node *fn);
 static Node *primary(VirtualMachine *vm, Token **rest, Token *tok);
-static Node *check_call_arg(VirtualMachine *vm, CheckedCallWatch *watch,
-                            Type *ty, Type **param_ty_p, int *index, Node *arg,
-                            Token *tok);
+static Node *check_call_arg(VirtualMachine *vm, Type *ty, Type **param_ty_p,
+                            int *index, Node *arg, Token *tok);
 static void report_missing_args(VirtualMachine *vm, Token *tok, Type *param_ty,
                                 Node *cur);
 
@@ -561,7 +559,6 @@ static Node *postfix(VirtualMachine *vm, Token **rest, Token *tok) {
                      "compound literals are a C99 extension");
         VarAttr attr = {};
         Type   *ty   = compound_literal_type(vm, &tok, tok->next, &attr);
-        cc_check_checked_scope_compound_literal(vm, ty, start);
         tok          = skip(vm, tok, ")");
 
         // A compound literal used inside a global/static initializer must
@@ -580,14 +577,10 @@ static Node *postfix(VirtualMachine *vm, Token **rest, Token *tok) {
             var->is_tls              = attr.is_tls;
             var->is_local_symbol     = vm->compiler.scope->next != NULL;
             var->is_compound_literal = true;
-            if (var->checked_kind != CHECKED_NONE)
-                resolve_checked_bounds(vm, var);
             gvar_initializer(vm, rest, tok, var);
             node = new_var_node(vm, var, start);
         } else {
             Obj *var = new_lvar(vm, "", 0, ty);
-            if (var->checked_kind != CHECKED_NONE)
-                resolve_checked_bounds(vm, var);
             Node *lhs = lvar_initializer(vm, rest, tok, var);
             if (type_contains_vla(ty))
                 lhs = new_binary(vm, ND_COMMA, compute_vla_size(vm, ty, start),
@@ -620,7 +613,6 @@ static Node *postfix(VirtualMachine *vm, Token **rest, Token *tok) {
                 // Parse arguments
                 Node             head       = {};
                 Node            *cur        = &head;
-                CheckedCallWatch watch      = {0};
                 Type            *param_ty   = node->ty->params;
                 int              index      = 1;
                 bool             parsed_arg = false;
@@ -630,8 +622,8 @@ static Node *postfix(VirtualMachine *vm, Token **rest, Token *tok) {
                     parsed_arg = true;
                     Node *arg = assign(vm, &tok, tok);
                     add_type(vm, arg);
-                    arg = check_call_arg(vm, &watch, node->ty, &param_ty,
-                                         &index, arg, tok);
+                    arg = check_call_arg(vm, node->ty, &param_ty, &index, arg,
+                                         tok);
                     if (arg)
                         cur = cur->next = arg;
                 }
@@ -708,13 +700,8 @@ static Node *postfix(VirtualMachine *vm, Token **rest, Token *tok) {
                 continue;
             }
 
-            {
-                Node *base_addr = node;
-                Node *deref = new_unary(vm, ND_DEREF,
-                                        new_add(vm, node, idx, start), start);
-                set_checked_deref_bounds(vm, deref, base_addr, start);
-                node = deref;
-            }
+            node =
+                new_unary(vm, ND_DEREF, new_add(vm, node, idx, start), start);
             continue;
         }
 
@@ -732,10 +719,8 @@ static Node *postfix(VirtualMachine *vm, Token **rest, Token *tok) {
 
         if (equal(tok, "->")) {
             // x->y is short for (*x).y
-            Node *base_addr = node;
-            Node *deref     = new_unary(vm, ND_DEREF, node, tok);
-            set_checked_deref_bounds(vm, deref, base_addr, tok);
-            node = struct_ref(vm, deref, tok->next);
+            Node *deref = new_unary(vm, ND_DEREF, node, tok);
+            node        = struct_ref(vm, deref, tok->next);
             tok  = tok->next->next;
             continue;
         }
@@ -1285,9 +1270,8 @@ static void validate_format_call(VirtualMachine *vm, Token *tok, Type *func_ty,
 // Checks one call argument against the next parameter and returns it converted
 // to that parameter's type, or NULL to drop it (too many arguments under error
 // recovery). Advances *param_ty.
-static Node *check_call_arg(VirtualMachine *vm, CheckedCallWatch *watch,
-                            Type *ty, Type **param_ty_p, int *index, Node *arg,
-                            Token *tok) {
+static Node *check_call_arg(VirtualMachine *vm, Type *ty, Type **param_ty_p,
+                            int *index, Node *arg, Token *tok) {
     Type *param_ty = *param_ty_p;
     if (!param_ty && !ty->is_variadic) {
         if (vm->collect_errors &&
@@ -1315,8 +1299,6 @@ static Node *check_call_arg(VirtualMachine *vm, CheckedCallWatch *watch,
             check_vector_conversion(vm, arg, param_ty, "passing an argument",
                                     tok);
             warn_implicit_conversion(vm, arg, param_ty, tok);
-            cc_check_checked_scope_conv(vm, arg, param_ty, tok);
-            cc_check_checked_call_arg(vm, watch, arg, param_ty, *index, tok);
             arg = new_cast(vm, arg, param_ty);
         }
         param_ty = param_ty->next;
@@ -1355,7 +1337,7 @@ static void report_missing_args(VirtualMachine *vm, Token *tok, Type *param_ty,
 // builds the ND_FUNCALL.
 static Node *finish_call(VirtualMachine *vm, Node *fn, Type *ty,
                          Node *head_next, Type *param_ty, Token *tok,
-                         bool deferred_splice, CheckedCallWatch *watch) {
+                         bool deferred_splice) {
     Node  head = {.next = head_next};
     Node *cur  = &head;
     while (cur->next)
@@ -1415,21 +1397,6 @@ static Node *finish_call(VirtualMachine *vm, Node *fn, Type *ty,
         }
     }
 
-    // #488: bounds-safe interfaces -- caller-side verification of a checked
-    // pointer parameter's declared bounds against the actual argument
-    // expressions. Must run after every other argument-list validation
-    // above (which all expect the plain, unwrapped argument nodes they were
-    // written against) and before ND_FUNCALL is built. Skipped for a
-    // deferred splice ($@k) the same as every other per-argument check
-    // above -- positional param<->arg pairing is meaningless once arity
-    // itself is deferred.
-    Node *prelude = NULL;
-    if (!deferred_splice) {
-        resolve_param_checked_bounds(vm, ty);
-        cc_check_checked_call(vm, watch, ty, fn->tok);
-        prelude = rewrite_checked_call_args(vm, ty, head_next, tok);
-    }
-
     Node *node           = new_unary(vm, ND_FUNCALL, fn, tok);
     node->func_ty        = ty;
     node->ty             = unqualified(vm, ty->return_ty);
@@ -1453,12 +1420,6 @@ static Node *finish_call(VirtualMachine *vm, Node *fn, Type *ty,
         node_misc_mut(vm, node)->ret_buffer = new_lvar(vm, "", 0, node->ty);
         node_misc(node)->ret_buffer->is_ret_buffer = true;
     }
-    if (prelude) {
-        Node *wrapped         = new_binary(vm, ND_COMMA, prelude, node, tok);
-        wrapped->call_prelude = true;
-        add_type(vm, wrapped);
-        return wrapped;
-    }
     return node;
 }
 
@@ -1475,16 +1436,15 @@ Node *new_call(VirtualMachine *vm, Node *fn, Node **args, int nargs,
     Type *param_ty = ty->params;
     Node  head     = {};
     Node *cur      = &head;
-    CheckedCallWatch watch    = cc_checked_call_watch(vm, fn, tok);
-    int              index    = 1;
+    int   index    = 1;
     for (int i = 0; i < nargs; i++) {
         Node *arg = args[i];
         add_type(vm, arg);
-        arg = check_call_arg(vm, &watch, ty, &param_ty, &index, arg, tok);
+        arg = check_call_arg(vm, ty, &param_ty, &index, arg, tok);
         if (arg)
             cur = cur->next = arg;
     }
-    return finish_call(vm, fn, ty, head.next, param_ty, tok, false, &watch);
+    return finish_call(vm, fn, ty, head.next, param_ty, tok, false);
 }
 
 static Node *funcall(VirtualMachine *vm, Token **rest, Token *tok, Node *fn) {
@@ -1501,8 +1461,7 @@ static Node *funcall(VirtualMachine *vm, Token **rest, Token *tok, Node *fn) {
     Node *cur             = &head;
     bool  deferred_splice = false;
     bool  parsed_arg      = false;
-    CheckedCallWatch watch           = cc_checked_call_watch(vm, fn, tok);
-    int              index           = 1;
+    int   index           = 1;
 
     while (!equal(tok, ")")) {
         if (parsed_arg)
@@ -1519,7 +1478,7 @@ static Node *funcall(VirtualMachine *vm, Token **rest, Token *tok, Node *fn) {
             deferred_splice = true;
 
         if (!deferred_splice) {
-            arg = check_call_arg(vm, &watch, ty, &param_ty, &index, arg, tok);
+            arg = check_call_arg(vm, ty, &param_ty, &index, arg, tok);
             if (!arg)
                 continue;
         }
@@ -1527,8 +1486,8 @@ static Node *funcall(VirtualMachine *vm, Token **rest, Token *tok, Node *fn) {
         cur = cur->next = arg;
     }
 
-    Node *node = finish_call(vm, fn, ty, head.next, param_ty, tok,
-                             deferred_splice, &watch);
+    Node *node =
+        finish_call(vm, fn, ty, head.next, param_ty, tok, deferred_splice);
     *rest = skip(vm, tok, ")");
     return node;
 }
@@ -1921,10 +1880,7 @@ static uint8_t atomic_load_order(uint8_t mo) {
 // __atomic_*_fetch builtin family (primary()'s "__atomic_fetch_{add,sub,and,
 // or,xor,nand}"/"__atomic_{add,sub,and,or,xor,nand}_fetch" arms below). Same
 // shape as to_assign()'s `_Atomic x op= y` desugar (src/parse_expr.c), minus
-// that desugar's lvalue-specific checked-pointer (CHKR/CHKNT) propagation --
-// deliberately not reused here since it doesn't apply: `obj` is a plain
-// pointer expression, not a checked-pointer lvalue, exactly like every other
-// __atomic_*/__builtin_atomic_* builtin beside this one.
+// that desugar's lvalue handling -- `obj` is a plain pointer expression.
 //
 //   ({ T *addr = (obj); T val = (valexpr); T old = atomic_load(addr); T new;
 //      do { new = is_nand ? ~(old & val) : (old op_kind val); }
@@ -3006,10 +2962,8 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
     // OLD value) and __atomic_{add,sub,and,or,xor,nand}_fetch (op-then-fetch,
     // returns the NEW value) -- a CAS retry loop, same shape as
     // to_assign()'s `_Atomic x op= y` desugar (src/parse_expr.c) minus that
-    // desugar's lvalue-specific checked-pointer (CHKR/CHKNT) propagation,
-    // which doesn't apply here: these builtins take a plain pointer
-    // expression, not a checked-pointer lvalue, exactly like every other
-    // __atomic_*/__builtin_atomic_* builtin beside them.
+    // desugar's lvalue handling: these builtins take a plain pointer
+    // expression.
     // The legacy __sync_fetch_and_OP / __sync_OP_and_fetch spellings are the
     // same operations without the order argument.
     {
@@ -3474,46 +3428,6 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         return node;
     }
 
-    // __builtin_cccc_dynamic_check(cond) / _Dynamic_check(cond) (#486): a
-    // programmer bounds assertion, checked at runtime under
-    // --checked-pointers (lowers to the CHKDC opcode) and a no-op otherwise
-    // -- same "flag off -> ND_NULL_EXPR" convention as __builtin_assume
-    // above, so -c=native/-m/-c=generated never see ND_DYNAMIC_CHECK at
-    // all. `_Dynamic_check` is recognized positionally: an identifier NOT
-    // currently in scope, immediately followed by '('. Unlike #1331's
-    // `_Checked`/`{` lookahead, `IDENT` followed by `(` is exactly an
-    // ordinary call, so claiming it unconditionally would shadow any user
-    // function of that name -- the find_var() check below is what makes
-    // this only apply when no such symbol exists; a real `_Dynamic_check`
-    // function is called normally, ordinary function-call parsing
-    // untouched.
-    if (equal(tok, "__builtin_cccc_dynamic_check") ||
-        (equal(tok, "_Dynamic_check") && equal(tok->next, "(") &&
-         !find_var(vm, tok))) {
-        tok        = skip(vm, tok->next, "(");
-        Node *cond = assign(vm, &tok, tok);
-        *rest      = skip(vm, tok, ")");
-        add_type(vm, cond);
-        // The condition is re-evaluated at every access under
-        // --checked-pointers and (per a filed follow-up) may in future be
-        // consumed as a static-elision fact without ever being evaluated
-        // at all -- both require it to be pure, same rationale as a
-        // count()/byte_count()/bounds() expression.
-        if (node_has_side_effects(cond))
-            error_tok(vm, start,
-                      "dynamic_check() condition must not have side "
-                      "effects -- it is only evaluated under "
-                      "--checked-pointers");
-        if (!(vm->flags & CCCC_CHECKED_BOUNDS)) {
-            Node *node = new_node(vm, ND_NULL_EXPR, start);
-            node->ty   = ty_void;
-            return node;
-        }
-        Node *node = new_unary(vm, ND_DYNAMIC_CHECK, cond, start);
-        node->ty   = ty_void;
-        return node;
-    }
-
     // __builtin_constant_p(expr) -> 1 if compile-time constant, 0 otherwise
     if (equal(tok, "__builtin_constant_p")) {
         tok        = skip(vm, tok->next, "(");
@@ -3618,7 +3532,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
     // pattern as __builtin_strlen/__builtin_strcmp above (a private stub Obj,
     // not in global scope, so this doesn't need -- or conflict with -- the
     // user's own <string.h> declaration on the VM path). Built as an ordinary
-    // call, so checked-pointer bounds apply as they do to the libc function.
+    // call.
     //
     // `__builtin___X_chk(..., object_size)` takes the same route, through the
     // `__X_chk` stub of chk_builtin_stub().
@@ -3950,11 +3864,9 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         // let it fall through to the ordinary undefined-variable path below.
         // The ^^symbol reflection path (reflect_name()) is deliberately exempt:
         // reaching into the runtime Obj table for its address is that path's
-        // entire purpose. Bounds-template placeholders (a parameter or member
-        // named in a checked bound) are not globals and are exempt.
+        // entire purpose.
         if (vm->compiler.in_macro_mode && sc && sc->var && !sc->var->is_local &&
-            !sc->var->is_function && !obj_chk(sc->var)->checked_self_param_idx &&
-            !obj_chk(sc->var)->checked_self_member) {
+            !sc->var->is_function) {
             bool in_macro_program = false;
             for (Obj *o = vm->compiler.globals; o; o = o->next) {
                 if (o == sc->var) {
@@ -4247,12 +4159,6 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
                 "name, because file-scope comptime generation runs before "
                 "the runtime translation unit is parsed)",
                 tok->len, tok->loc, tok->len, tok->loc);
-        } else if (cc_checked_scope_keyword(tok) != CHECKED_SCOPE_UNSET) {
-            msg = arena_format(vm,
-                               "undefined variable '%.*s' (a '%.*s' region "
-                               "must be followed by a compound statement "
-                               "'{ ... }')",
-                               tok->len, tok->loc, tok->len, tok->loc);
         } else if (tok == vm->compiler.type_name_candidate) {
             error_tok(vm, tok, "unknown type name '%.*s'", tok->len, tok->loc);
         } else {

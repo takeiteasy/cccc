@@ -132,7 +132,6 @@ static const struct {
     {"S", CFG_FREE},
     {"bounds-checks", CFG_FREE},
     {"B", CFG_FREE},
-    {"checked-pointers", CFG_FREE},
     {"no-layout-guards", CFG_FREE},
     {"compiler-family", CFG_FREE},
     {"uaf-detection", CFG_FREE},

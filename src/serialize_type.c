@@ -2172,79 +2172,6 @@ unsigned __int128 decode_wide_digits(const char *digits, int base) {
     return v;
 }
 
-// --emit-cccc: the [[cccc::count()/byte_count()/bounds()]] form of a checked
-// type, appended to `buf` (which already holds `n` bytes). Writes nothing for
-// a type with no bounds form.
-static void format_checked_bounds_attr(char *buf, size_t cap, size_t n,
-                                       Type *ty) {
-    switch (type_chk(ty)->form) {
-        case CB_COUNT:
-        case CB_BYTE_COUNT:
-            if (type_chk(ty)->arg1)
-                snprintf(buf + n, cap - n, " [[cccc::%s(%.*s)]]",
-                         type_chk(ty)->form == CB_COUNT ? "count"
-                                                        : "byte_count",
-                         type_chk(ty)->arg1->len, type_chk(ty)->arg1->loc);
-            break;
-        case CB_RANGE:
-            if (type_chk(ty)->arg1 && type_chk(ty)->arg2)
-                snprintf(buf + n, cap - n, " [[cccc::bounds(%.*s, %.*s)]]",
-                         type_chk(ty)->arg1->len, type_chk(ty)->arg1->loc,
-                         type_chk(ty)->arg2->len, type_chk(ty)->arg2->loc);
-            break;
-        case CB_UNKNOWN:
-            snprintf(buf + n, cap - n, " [[cccc::bounds(unknown)]]");
-            break;
-        case CB_NONE:
-        default:
-            break;
-    }
-}
-
-// --emit-cccc: format a checked pointer's [[cccc::single/array/ntarray]]
-// (+ count()/byte_count()/bounds() bounds form, if any) qualifier for
-// re-emission in the post-'*' declarator position it was originally written
-// in. Returns "" for an unchecked pointer.
-static void format_checked_ptr_qualifier(char *buf, size_t cap, Type *ty) {
-    buf[0] = '\0';
-    if (!ty || ty->checked_kind == CHECKED_NONE)
-        return;
-    const char *kind_name = ty->checked_kind == CHECKED_SINGLE  ? "single"
-                            : ty->checked_kind == CHECKED_ARRAY ? "array"
-                                                                : "ntarray";
-    int         n         = snprintf(buf, cap, " [[cccc::%s]]", kind_name);
-    if (n < 0 || (size_t)n >= cap)
-        return;
-    format_checked_bounds_attr(buf, cap, (size_t)n, ty);
-}
-
-// --emit-cccc: the `_Checked`/`_Nt_checked` keyword that re-declares the
-// checked array `ty` (outermost dimension only; a row carries it implicitly).
-// NULL where the keyword would not re-parse: the declarator must be a bare
-// identifier or empty, not `(*p)` or an already-extended `a[3]`.
-static const char *checked_array_keyword(SerializeContext *ctx, Type *ty,
-                                         const char *name) {
-    if (!ctx->emit_cccc || ty->checked_kind == CHECKED_NONE)
-        return NULL;
-    for (const char *c = name; c && *c; c++)
-        if (!isalnum((unsigned char)*c) && *c != '_')
-            return NULL;
-    Type *innermost = ty;
-    while (innermost->base && (innermost->base->kind == TY_ARRAY ||
-                               innermost->base->kind == TY_VLA))
-        innermost = innermost->base;
-    return innermost->checked_kind == CHECKED_NTARRAY ? "_Nt_checked"
-                                                      : "_Checked";
-}
-
-// `name` followed by the checked-array keyword, if there is one.
-static void checked_array_head(char *buf, size_t cap, const char *kw,
-                               const char *name) {
-    bool named = name && *name;
-    snprintf(buf, cap, "%s%s%s", named ? name : "", named && kw ? " " : "",
-             kw ? kw : "");
-}
-
 // Forward declaration -- defined below (near type_layout_is_host_owned,
 // which shares its logic); serialize_type_decl's TY_PTR case (#1145 fix
 // just below) needs it ahead of that definition.
@@ -2309,9 +2236,7 @@ void serialize_type_decl(FILE *f, SerializeContext *ctx, Type *ty,
                 type_arr(ty)->array_len_layout_is_align);
             fclose(df);
         }
-        char head[512];
-        checked_array_head(head, sizeof(head),
-                           checked_array_keyword(ctx, ty, name), name);
+        const char *head = name ? name : "";
         if (ty->array_len < 0)
             snprintf(buf, sizeof(buf), "%s[]", head);
         else if (wrote_layout)
@@ -2350,10 +2275,8 @@ void serialize_type_decl(FILE *f, SerializeContext *ctx, Type *ty,
         fclose(lf);
 
         char buf[1024];
-        char head[512];
-        checked_array_head(head, sizeof(head),
-                           checked_array_keyword(ctx, ty, name), name);
-        snprintf(buf, sizeof(buf), "%s[%s]", head, lenbuf ? lenbuf : "");
+        snprintf(buf, sizeof(buf), "%s[%s]", name ? name : "",
+                 lenbuf ? lenbuf : "");
         free(lenbuf);
         serialize_type_decl(f, ctx, ty->base, buf);
         return;
@@ -2411,10 +2334,7 @@ void serialize_type_decl(FILE *f, SerializeContext *ctx, Type *ty,
         if (ty->is_atomic && has_name)
             APPEND_QUALWORD("_Atomic");
 #undef APPEND_QUALWORD
-        char qual[256] = "";
-        if (ctx->emit_cccc)
-            format_checked_ptr_qualifier(qual, sizeof(qual), ty);
-        const char *sep = (has_name && (qualwords[0] || qual[0])) ? " " : "";
+        const char *sep = (has_name && qualwords[0]) ? " " : "";
         // #971: TY_VLA is an array type for declarator-parenthesization
         // purposes, same as TY_ARRAY -- pointer-to-VLA (the row type of a
         // multi-dimensional VLA, `int (*)[m]`) needs the same `(*name)`
@@ -2422,10 +2342,10 @@ void serialize_type_decl(FILE *f, SerializeContext *ctx, Type *ty,
         // element type and mis-spells it as `int *[m]` (array of pointers).
         if (ty->base && (ty->base->kind == TY_ARRAY ||
                          ty->base->kind == TY_VLA || ty->base->kind == TY_FUNC))
-            snprintf(buf, sizeof(buf), "(*%s%s%s%s)", qualwords, qual, sep,
+            snprintf(buf, sizeof(buf), "(*%s%s%s)", qualwords, sep,
                      has_name ? name : "");
         else
-            snprintf(buf, sizeof(buf), "*%s%s%s%s", qualwords, qual, sep,
+            snprintf(buf, sizeof(buf), "*%s%s%s", qualwords, sep,
                      has_name ? name : "");
         // A pointer to a from_include pointer typedef (`pthread_t *`) keeps
         // the alias: decomposed to `void **`, it no longer matches the host's
@@ -2791,17 +2711,8 @@ static void serialize_aggregate_members(FILE *f, SerializeContext *ctx,
                 serialize_anon_aggregate(f, ctx, m->ty);
             } else if (ty->is_flexible && !m->next && m->ty->kind == TY_ARRAY &&
                        m->ty->array_len == 0) {
-                const char *kw = checked_array_keyword(ctx, m->ty, name);
-                if (kw)
-                    snprintf(name + strlen(name), sizeof(name) - strlen(name),
-                             " %s", kw);
                 strncat(name, "[]", sizeof(name) - strlen(name) - 1);
                 serialize_type_decl(f, ctx, m->ty->base, name);
-                if (kw) {
-                    char attr[256] = "";
-                    format_checked_bounds_attr(attr, sizeof(attr), 0, m->ty);
-                    fputs(attr, f);
-                }
             } else {
                 serialize_type_decl(f, ctx, m->ty, name);
             }
@@ -2928,17 +2839,6 @@ void serialize_type(FILE *f, SerializeContext *ctx, Type *ty) {
     // global pass, and the definition site).
     if (ty->is_volatile && !suppress_ptr_qual)
         fprintf(f, "volatile ");
-
-    // Deliberately no output for ty->checked_kind (#770/#482-484): a
-    // checked pointer's [[cccc::single/array/ntarray]] qualifier is not a
-    // real C construct -- gcc/clang would reject the attribute names
-    // outright, and #488 requires a checked declaration's ABI to be
-    // unchanged. --checked-pointers lowers the checks at the access sites
-    // instead (serialize_expr.c). This isn't affected by #1295's
-    // const/volatile/restrict/_Atomic generalization below/above -- the
-    // checked-pointer attribute is printed by
-    // format_checked_ptr_qualifier(), a separate --emit-cccc-gated function,
-    // never by the plain-qualifier logic here.
 
     // #999: a scalar (non-aggregate) typedef -- e.g. `typedef unsigned long
     // DyValue;` -- previously always spelled as its canonical underlying

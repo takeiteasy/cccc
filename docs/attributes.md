@@ -23,10 +23,7 @@ Status: **yes** has full semantics, **~** is parsed and mostly informational.
 | `sentinel`, `alloc_size`, `designated_init` | GNU | yes | [attributes-gnu.md](attributes-gnu.md) |
 | `pure`, `const`, `malloc` | GNU | ~ | Informational in the VM, forwarded under `-c=native` ([attributes-gnu.md](attributes-gnu.md)) |
 | `optimize(...)` | GNU, CCCC | ~ | Syntax-checked, then ignored with a warning |
-| `single`, `array`, `ntarray`, `count`, `byte_count`, `bounds` | CCCC (after `*`) | yes | Checked pointers ([attributes-bounds.md](attributes-bounds.md)) |
-| `assume`, `dynamic` | CCCC (cast type name) | yes | Bounds casts |
 | `assume(e)` | GNU, `gnu::`, `clang::` | yes | Optimizer hint: `[[gnu::assume(n > 0)]];` type-checks `e` and does not evaluate it |
-| `checked`, `unchecked` | CCCC (function or block) | yes | Regions that ban unchecked pointers, always on |
 | `vector_size(N)` | GNU | yes | Vectors ([attributes-vectors.md](attributes-vectors.md#vector-size)) |
 | `ext_vector_type(N)`, `neon_vector_type(N)`, `neon_polyvector_type(N)` | clang | yes | Vectors by lane count, with component selectors ([attributes-vectors.md](attributes-vectors.md#ext-vectors)) |
 | everything else | both | ~ | Parsed and ignored ([attributes-ignored.md](attributes-ignored.md)) |
@@ -42,7 +39,6 @@ Status: **yes** has full semantics, **~** is parsed and mostly informational.
 | [attributes-gnu.md](attributes-gnu.md) | `pure`, `const`, `optimize`, `sentinel`, `alloc_size`, `malloc`, `designated_init`, `unavailable` |
 | [attributes-cleanup.md](attributes-cleanup.md) | `cleanup`, `constructor`, `destructor` |
 | [attributes-nonnull.md](attributes-nonnull.md) | `nonnull`, `returns_nonnull` |
-| [attributes-bounds.md](attributes-bounds.md) | Pointer bounds, casts, regions |
 | [attributes-vectors.md](attributes-vectors.md) | `vector_size`, `ext_vector_type`, NEON vectors |
 | [attributes-syntax.md](attributes-syntax.md) | `@` shorthand, grammar position, `asm` labels |
 | [attributes-ignored.md](attributes-ignored.md) | Parsed and ignored attributes |

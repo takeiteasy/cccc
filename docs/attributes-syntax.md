@@ -8,7 +8,7 @@ Attribute spellings (`@`, `[[...]]`, `__attribute__`), where attributes may appe
 
 | Order | Kind | Rewrites to | Examples |
 |---|---|---|---|
-| 1 | CCCC-specific | `[[cccc::name]]` | `@comptime`, `@test`, `@test_setup`, `@single`, `@array`, `@ntarray`, `@count(n)`, `@byte_count(n)`, `@bounds(lo,hi)`, `@assume` (the bounds cast), `@dynamic`, `@checked`, `@unchecked` |
+| 1 | CCCC-specific | `[[cccc::name]]` | `@comptime`, `@test`, `@test_setup` |
 | 2 | Standard C23 | `[[name]]` | `@nodiscard`, `@maybe_unused` |
 | 3 | Custom comptime | The handler registered by `@comptime(attribute("name"))` | `@serialize struct Point { ... };` |
 | 4 | GNU or unknown | `__attribute__((name))` | `@packed`, `@aligned(16)` |
@@ -35,7 +35,7 @@ Custom comptime attributes run on file-scope declarations (types, typedefs, func
 
 | Home | `-E` prints | Examples |
 |---|---|---|
-| CCCC | Nothing (`[[cccc::name]]` with `--emit-cccc`) | `[[single]]`, `[[cccc::test]]`, a `@comptime(attribute("name"))` name |
+| CCCC | Nothing (`[[cccc::name]]` with `--emit-cccc`) | `[[cccc::test]]`, a `@comptime(attribute("name"))` name |
 | Standard C23 | `[[name]]` in C23 mode, else the GNU spelling[^stdgnu] | `[[nodiscard]]` prints `[[nodiscard]]`; with `--std=c17` it prints `__attribute__((warn_unused_result))` |
 | GNU | `__attribute__((name))` | `[[gnu::packed]]` prints `__attribute__((packed))` |
 | Unknown name in a namespace, or a known name in a namespace it lacks | `[[ns::name]]` as written; nothing under `cccc::` | `[[acme::foo(1)]]`, `[[acme::packed]]` <!-- attr-ns: ok --> |
@@ -46,7 +46,7 @@ A list that mixes homes prints one group per spelling, `[[...]]` first.
 |---|---|
 | `--attr-target=auto\|c23\|gnu\|msvc\|strip` | How `-E` prints the remaining attributes. `auto` is the table above; `c23` prints GNU ones as `[[gnu::name]]` and Clang ones as `[[clang::name]]` (`enable_if` and `diagnose_if`, which have no `[[ ]]` form, stay `__attribute__`); `gnu` always uses `__attribute__`; `msvc` prints the few attributes MSVC has as `__declspec`[^msvc] and drops the rest; `strip` drops them. Without `-E` it warns on the command line |
 | `--output-compiler=any\|gcc\|clang` | The compiler `-E` output is for. `any` (the default) checks nothing ([output-compiler.md](output-compiler.md)) |
-| `--emit-cccc` | Keep `[[cccc::...]]` attributes and route markers, re-emit cccc-only includes, print checked-pointer qualifiers after the `*`, and keep `_Checked[N]`/`_Nt_checked[N]` array declarators[^emit] |
+| `--emit-cccc` | Keep `[[cccc::...]]` attributes and route markers, and re-emit cccc-only includes[^emit] |
 
 ### Checking against a compiler
 
@@ -108,7 +108,7 @@ In `[[ ]]` form each attribute takes only the namespaces it has, as in GCC and C
 | `always_inline`, `noinline` | `gnu::`, `clang::` | `[[clang::noinline]]` |
 | `unavailable` | `gnu::` in gcc, `clang::` in clang | `[[gnu::unavailable]]`, `[[clang::unavailable]]` |
 | `optimize` | `cccc::`, none, `gnu::` | `[[gnu::optimize("O2")]]` |
-| CCCC | `cccc::`, none | `[[cccc::single]]`, `[[kernel]]` |
+| CCCC | `cccc::`, none | `[[cccc::optimize]]`, `[[cccc::comptime]]` |
 | OpenCL address spaces (`global`, `local`, `constant`, `private`, `generic`) | `cccc::` | `[[cccc::global]]` |
 
 `__gnu__::` and `__clang__::` equal `gnu::` and `clang::`. `__attribute__((name))` and `@name` need no namespace.

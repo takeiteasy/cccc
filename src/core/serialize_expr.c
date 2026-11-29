@@ -222,8 +222,7 @@ static const char *get_unary_op_str(NodeKind kind) {
 // (`rhs *= sizeof(*ptr)`) is only recoverable by peeling back to the
 // *pre-cast* operand -- these three helpers do that peeling and classify
 // what's underneath. Do not rely on operand position (new_add() canonicalizes
-// pointer-to-lhs, but set_checked_deref_bounds() in parse.c builds ND_ADD via
-// new_binary() directly, which does not canonicalize).
+// pointer-to-lhs).
 // #1300: peels exactly ONE cast layer, not an unbounded
 // chain -- usual_arith_conv()'s own bogus pointer-typed wrap (the one this
 // helper exists to see past) is applied exactly once, directly around the
@@ -756,14 +755,6 @@ static const char *atomic_fetch_builtin(VirtualMachine *vm, Node *n, Node **obj,
                                         Node **val, long long *scale) {
     if (!n->atomic_fetch_op || !n->body || !n->body->next)
         return NULL;
-    // An `_Atomic` ntarray element's update keeps the loop: its compare-
-    // exchange carries the terminator check.
-    for (Node *s = n->body; s; s = s->next)
-        if (s->kind == ND_DO && node_ctl(s)->cond && node_ctl(s)->cond->lhs &&
-            node_ctl(s)->cond->lhs->checked_nt_terminator &&
-            node_chk(node_ctl(s)->cond->lhs)->bounds_hi &&
-            serialize_lowers_checks(vm))
-            return NULL;
     *obj = n->body->lhs->rhs;
     *val = n->body->next->lhs->rhs;
     if (!(*obj)->ty || (*obj)->ty->kind != TY_PTR || !(*obj)->ty->base)
@@ -1760,188 +1751,6 @@ static void serialize_assign_target(FILE *f, VirtualMachine *vm,
                    parent_prec);
 }
 
-// --checked-pointers lowering: each check codegen emits as a CHK* opcode is
-// emitted as a call into the checked shims (src/shims/checked/runtime.c),
-// from the same parse-time Node fields.
-
-static void serialize_checked_ptr(FILE *f, VirtualMachine *vm,
-                                  SerializeContext *ctx, Node *e) {
-    fprintf(f, "(const volatile void *)(");
-    serialize_expr(f, vm, ctx, e, 0);
-    fprintf(f, ")");
-}
-
-// The checked upper bound, preceded by the member-object hoist it may read
-// through (gen_checked_nt_hi's counterpart).
-static void serialize_checked_hi(FILE *f, VirtualMachine *vm,
-                                 SerializeContext *ctx, Node *n) {
-    if (!node_chk(n)->bounds_obj_init) {
-        serialize_checked_ptr(f, vm, ctx, node_chk(n)->bounds_hi);
-        return;
-    }
-    fprintf(f, "((void)(");
-    serialize_expr(f, vm, ctx, node_chk(n)->bounds_obj_init, 0);
-    fprintf(f, "), ");
-    serialize_checked_ptr(f, vm, ctx, node_chk(n)->bounds_hi);
-    fprintf(f, ")");
-}
-
-// CHKR/CHKRO: `*p` -> `(*(P)(__cccc_chkr(p, lo, hi, size, optional)))`, still
-// an lvalue, with the address evaluated once. An address with side effects
-// (a propagation snapshot assigns a temp lo/hi read back) is evaluated first
-// in a statement expression, since call arguments are unsequenced.
-static void serialize_checked_deref(FILE *f, VirtualMachine *vm,
-                                    SerializeContext *ctx, Node *node) {
-    Type *pty       = node->lhs->ty && node->lhs->ty->kind == TY_PTR
-                          ? node->lhs->ty
-                          : pointer_to(vm, node->ty);
-    bool  sequenced = node_has_side_effects(node->lhs);
-    int   seq       = sequenced ? ctx->checked_seq++ : 0;
-    if (sequenced) {
-        fprintf(f, "(*({ __typeof__(");
-        serialize_type(f, ctx, pty);
-        fprintf(f, ") __cccc_chka%d = ", seq);
-        serialize_expr(f, vm, ctx, node->lhs, 2);
-        fprintf(f, "; ");
-    }
-    fprintf(f, sequenced ? "(" : "(*(");
-    serialize_type(f, ctx, pty);
-    fprintf(f, ")(");
-    if (node_chk(node)->bounds_obj_init) {
-        fprintf(f, "(void)(");
-        serialize_expr(f, vm, ctx, node_chk(node)->bounds_obj_init, 0);
-        fprintf(f, "), ");
-    }
-    fprintf(f, "__cccc_chkr(");
-    if (sequenced)
-        fprintf(f, "__cccc_chka%d", seq);
-    else
-        serialize_expr(f, vm, ctx, node->lhs, 2);
-    fprintf(f, ", ");
-    serialize_checked_ptr(f, vm, ctx, node_chk(node)->bounds_lo);
-    fprintf(f, ", ");
-    serialize_checked_ptr(f, vm, ctx, node_chk(node)->bounds_hi);
-    fprintf(f, ", %lldLL, %d))%s", (long long)node_chk(node)->access_size,
-            node->checked_bounds_optional ? 1 : 0, sequenced ? "; }))" : ")");
-}
-
-static bool checked_deref_lowered(VirtualMachine *vm, Node *node) {
-    return node->kind == ND_DEREF && !node->checked_range_proven &&
-           node_chk(node)->bounds_lo && node_chk(node)->bounds_hi &&
-           serialize_lowers_checks(vm);
-}
-
-// The ntarray element deref whose terminator slot a store to `lhs` can hit.
-static Node *checked_nt_store(Node *lhs) {
-    Node *root = checked_nt_store_root(lhs);
-    return root && node_chk(root)->bounds_hi ? root : NULL;
-}
-
-static bool checked_assign_lowered(VirtualMachine *vm, Node *node) {
-    return (checked_nt_store(node->lhs) || node_chk(node)->assign_dst_lo) &&
-           serialize_lowers_checks(vm);
-}
-
-// CHKNT/CHKNTZ run before the store (the terminator slot must never hold a
-// non-zero value), CHKAB after it (the target's bounds read the stored
-// value), so the assignment becomes a statement expression yielding the
-// stored value (none when `discard`, so no unused-value warning).
-static void serialize_checked_assign(FILE *f, VirtualMachine *vm,
-                                     SerializeContext *ctx, Node *node,
-                                     bool discard) {
-    int   seq = ctx->checked_seq++;
-    Node *lhs = node->lhs;
-    Node *nt_root = checked_nt_store(lhs);
-    bool  nt      = nt_root != NULL;
-    fprintf(f, "({ ");
-    if (nt || !discard) {
-        fprintf(f, "__typeof__(");
-        serialize_type(f, ctx, lhs->ty);
-        fprintf(f, ") __cccc_chkv%d = ", seq);
-    }
-    if (nt && lhs->kind == ND_MEMBER && lhs->member->is_bitfield) {
-        // A bit-field has no address: guard the value truncated to its width
-        // against the enclosing struct, then store through that pointer.
-        Member *m = lhs->member;
-        serialize_value_expr(f, vm, ctx, node->rhs, 2);
-        fprintf(f, "; __typeof__(");
-        serialize_type(f, ctx, pointer_to(vm, lhs->lhs->ty));
-        fprintf(f, ") __cccc_chka%d = &", seq);
-        serialize_expr(f, vm, ctx, lhs->lhs, 14);
-        fprintf(f,
-                "; unsigned long long __cccc_chkm%d = (unsigned long long)"
-                "__cccc_chkv%d & %lluULL; __cccc_chknt(__cccc_chka%d, ",
-                seq, seq,
-                m->bit_width >= 64 ? ~0ULL : (1ULL << m->bit_width) - 1, seq);
-        serialize_checked_hi(f, vm, ctx, nt_root);
-        fprintf(f,
-                ", &__cccc_chkm%d, %lldLL, 8LL, 1); __cccc_chka%d->%.*s = "
-                "__cccc_chkv%d; ",
-                seq, (long long)checked_nt_slot_size(nt_root), seq,
-                m->name->len, m->name->loc, seq);
-        if (!discard)
-            fprintf(f, "__cccc_chkv%d = __cccc_chka%d->%.*s; ", seq, seq,
-                    m->name->len, m->name->loc);
-    } else if (nt) {
-        Type *ty = lhs->ty;
-        bool  scalar =
-            ty->kind != TY_STRUCT && ty->kind != TY_UNION && ty->size <= 8;
-        serialize_value_expr(f, vm, ctx, node->rhs, 2);
-        fprintf(f, "; __typeof__(");
-        serialize_type(f, ctx, pointer_to(vm, ty));
-        fprintf(f, ") __cccc_chka%d = &", seq);
-        serialize_expr(f, vm, ctx, lhs, 14);
-        fprintf(f, "; __cccc_chknt(__cccc_chka%d, ", seq);
-        serialize_checked_hi(f, vm, ctx, nt_root);
-        fprintf(f,
-                ", &__cccc_chkv%d, %lldLL, %lldLL, %d); *__cccc_chka%d = "
-                "__cccc_chkv%d; ",
-                seq, (long long)checked_nt_slot_size(nt_root),
-                (long long)ty->size, scalar ? 1 : 0, seq, seq);
-    } else {
-        fprintf(f, "(");
-        serialize_assign_target(f, vm, ctx, lhs, 2);
-        fprintf(f, " = ");
-        serialize_value_expr(f, vm, ctx, node->rhs, 2);
-        fprintf(f, "); ");
-    }
-    if (node_chk(node)->assign_dst_lo) {
-        if (node_chk(node)->assign_dst_obj_init) {
-            serialize_expr(f, vm, ctx, node_chk(node)->assign_dst_obj_init, 0);
-            fprintf(f, "; ");
-        }
-        Node *dst[2] = {node_chk(node)->assign_dst_lo,
-                        node_chk(node)->assign_dst_hi};
-        for (int is_hi = 0; is_hi < 2; is_hi++) {
-            fprintf(f, "__cccc_chkab(");
-            serialize_checked_ptr(f, vm, ctx, dst[is_hi]);
-            fprintf(f, ", ");
-            serialize_checked_ptr(f, vm, ctx, node_chk(node)->assign_src_lo);
-            fprintf(f, ", ");
-            serialize_checked_ptr(f, vm, ctx, node_chk(node)->assign_src_hi);
-            fprintf(f, ", %d, %d); ", is_hi,
-                    node->checked_assign_src_optional ? 1 : 0);
-        }
-    }
-    if (discard)
-        fprintf(f, "})");
-    else
-        fprintf(f, "__cccc_chkv%d; })", seq);
-}
-
-// True when `node` is a lowered checked store, or a compiler comma chain with
-// one, whose value serialize_discard_expr() can drop.
-static bool has_discardable_checked_store(VirtualMachine *vm, Node *node) {
-    if (!node)
-        return false;
-    if (node->kind == ND_ASSIGN)
-        return checked_assign_lowered(vm, node);
-    return node->kind == ND_COMMA && !is_noop_expr(node->lhs) &&
-           !is_noop_expr(node->rhs) &&
-           (has_discardable_checked_store(vm, node->lhs) ||
-            has_discardable_checked_store(vm, node->rhs));
-}
-
 // Serialize an expression
 static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                                SerializeContext *ctx, Node *node,
@@ -2384,8 +2193,8 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
 
             if (node->kind == ND_ADD && rhs_ptr && lhs_int) {
                 // num + ptr: new_add() canonicalizes this to ptr + num, but
-                // set_checked_deref_bounds() builds ND_ADD via new_binary()
-                // directly and does not canonicalize -- handle it defensively.
+                // new_add() already canonicalizes this -- handle it
+                // defensively.
                 // Print lhs_inner for the same reason as above.
                 // #928: same array-cast fix as the ptr+num arm above; #964
                 // extends it to TY_VLA (a cast to `int[n]` is equally invalid
@@ -2438,10 +2247,6 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             break;
 
         case ND_ASSIGN:
-            if (checked_assign_lowered(vm, node)) {
-                serialize_checked_assign(f, vm, ctx, node, false);
-                break;
-            }
             serialize_assign_target(f, vm, ctx, node->lhs, node_prec);
             fprintf(f, " %s ", get_binary_op_str(node->kind));
             serialize_value_expr(f, vm, ctx, node->rhs, node_prec + 1);
@@ -2473,8 +2278,6 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                 if (opaque_bitfield_assign(node->lhs)) // value is discarded
                     serialize_opaque_bitfield_write(f, vm, ctx, node->lhs,
                                                     true);
-                else if (has_discardable_checked_store(vm, node->lhs))
-                    serialize_discard_expr(f, vm, ctx, node->lhs, node_prec);
                 else
                     serialize_expr(f, vm, ctx, node->lhs, node_prec);
                 fprintf(f, " , ");
@@ -2487,10 +2290,6 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
         case ND_BITNOT:
         case ND_ADDR:
         case ND_DEREF: {
-            if (checked_deref_lowered(vm, node)) {
-                serialize_checked_deref(f, vm, ctx, node);
-                break;
-            }
             // #1102: & never distributes over a comma chain -- C's comma
             // operator yields an rvalue even when its last operand is an
             // lvalue, so the naive spelling of `&(struct P){30, 12}`
@@ -3162,18 +2961,6 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             fprintf(f, "__builtin_return_address(%lld)", (long long)node->val);
             break;
 
-        case ND_DYNAMIC_CHECK:
-            // Only built under --checked-pointers; --emit-cccc keeps the
-            // checks out of its output.
-            if (!serialize_lowers_checks(vm)) {
-                fprintf(f, "((void)0)");
-                break;
-            }
-            fprintf(f, "__cccc_chkdc(!!(");
-            serialize_expr(f, vm, ctx, node->lhs, 0);
-            fprintf(f, "), %dLL)", node->tok->line_no);
-            break;
-
         case ND_UNREACHABLE:
             // __builtin_unreachable, __builtin_trap and __builtin_debugtrap all
             // lower to the same BTRAP opcode, so the VM traps for all three and
@@ -3353,25 +3140,6 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             // (obj, *expected, desired) -> bool, matching codegen's ACAS
             // contract: cas_old is a *pointer* to the expected value, as
             // __atomic_compare_ exchange_n also takes.
-            // An _Atomic ntarray element's RMW store checks its terminator
-            // slot first (CHKNT); cas_addr is to_assign()'s side-effect-free
-            // temp, so reading it twice is safe.
-            bool nt  = node->checked_nt_terminator &&
-                       node_chk(node)->bounds_hi && serialize_lowers_checks(vm);
-            int  seq = nt ? ctx->checked_seq++ : 0;
-            if (nt) {
-                fprintf(f, "({ __typeof__(");
-                serialize_type(f, ctx, node_atom(node)->cas_new->ty);
-                fprintf(f, ") __cccc_chkv%d = ", seq);
-                serialize_expr(f, vm, ctx, node_atom(node)->cas_new, 2);
-                fprintf(f, "; __cccc_chknt(");
-                serialize_checked_ptr(f, vm, ctx, node_atom(node)->cas_addr);
-                fprintf(f, ", ");
-                serialize_checked_hi(f, vm, ctx, node);
-                fprintf(f, ", &__cccc_chkv%d, %lldLL, %lldLL, 1); ", seq,
-                        (long long)checked_nt_slot_size(node),
-                        (long long)node_atom(node)->cas_new->ty->size);
-            }
             fprintf(f, "__atomic_compare_exchange_n(");
             // #1101: strip _Atomic from both pointer operands' static types
             // (the address, and the pointer to the expected value -- the
@@ -3380,15 +3148,10 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             fprintf(f, ", ");
             serialize_atomic_addr(f, vm, ctx, node_atom(node)->cas_old);
             fprintf(f, ", ");
-            if (nt)
-                fprintf(f, "__cccc_chkv%d", seq);
-            else
-                serialize_expr(f, vm, ctx, node_atom(node)->cas_new, 2);
+            serialize_expr(f, vm, ctx, node_atom(node)->cas_new, 2);
             const char *succ, *fail;
             atomic_cas_mo_names(node, &succ, &fail);
             fprintf(f, ", %d, %s, %s)", node->atomic_weak ? 1 : 0, succ, fail);
-            if (nt)
-                fprintf(f, "; })");
             break;
         }
 
@@ -3834,23 +3597,6 @@ void serialize_discard_expr(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
     }
     if (opaque_bitfield_assign(node)) {
         serialize_opaque_bitfield_write(f, vm, ctx, node, true);
-        return;
-    }
-    if (node && node->kind == ND_ASSIGN && checked_assign_lowered(vm, node)) {
-        serialize_checked_assign(f, vm, ctx, node, true);
-        return;
-    }
-    if (node && node->kind == ND_COMMA &&
-        has_discardable_checked_store(vm, node)) {
-        bool parens = parent_prec > get_precedence(ND_COMMA);
-        if (parens)
-            fprintf(f, "(");
-        serialize_discard_expr(f, vm, ctx, node->lhs, get_precedence(ND_COMMA));
-        fprintf(f, " , ");
-        serialize_discard_expr(f, vm, ctx, node->rhs,
-                               get_precedence(ND_COMMA) + 1);
-        if (parens)
-            fprintf(f, ")");
         return;
     }
     // Both operands of a source-level `a, b` are discarded here.

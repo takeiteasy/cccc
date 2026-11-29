@@ -14,7 +14,7 @@ The front end (preprocessor, parser, comptime) is the same as a VM build; only w
 | `-c=native` | Compile and link (`-o`, default `./a.out`) | The production path |
 | `-c=object` | Compile to an object (`-o`, default `<input>.o`) | Libraries, custom linking |
 
-The serializing modes all follow the rules on this page and in [native-differences.md](native-differences.md). `--emit-cccc` keeps CCCC-only syntax (`@` shorthand, checked-pointer qualifiers) instead of lowering it, which needs `CCCC_NATIVE_CC` set to a `cccc`-aware compiler.
+The serializing modes all follow the rules on this page and in [native-differences.md](native-differences.md). `--emit-cccc` keeps CCCC-only syntax (`@` shorthand) instead of lowering it, which needs `CCCC_NATIVE_CC` set to a `cccc`-aware compiler.
 
 ## Invoking
 
@@ -68,7 +68,6 @@ See [build-recipes.md](build-recipes.md#build-recipes-in-a-program-file) and [te
 |---|---|
 | `-d`, `-g`, `-r`, `-0`…`-3`, bytecode output | Rejected: run these on the VM build |
 | `--bounds-checks`, `--uaf-detection`, other VM runtime checks | Dropped with a warning |
-| `--checked-pointers` | Enforced in the emitted C ([safety-checked-interfaces.md](safety-checked-interfaces.md#native-output)) |
 | `--vm-profile` | Reports only comptime code that ran during the build ([macros-debugging.md](macros-debugging.md#profiling-comptime-code)) |
 
 System headers and URL includes work as described in [headers.md](headers.md) and [headers-native.md](headers-native.md).

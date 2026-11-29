@@ -112,7 +112,6 @@ typedef struct VarAttr {
     bool           is_pure;
     bool           is_func_const;
     bool           is_gnu_inline;
-    bool           is_trusted;
     char          *deprecated_msg;
     char          *nodiscard_msg;
     char          *attr_error_msg;   // __attribute__((error("msg")))
@@ -160,19 +159,6 @@ typedef struct VarAttr {
     int        vector_lanes;
     VectorAttr vector_attr;
     Token *vector_size_tok; // for diagnostics
-
-    // [[cccc::checked]] / [[cccc::unchecked]] (#485): the checked-region this
-    // attribute introduces for a function definition or compound statement.
-    // CHECKED_SCOPE_UNSET if neither attribute was seen. See
-    // cc_checked_scope_at() (src/parse_checked.c) for how this composes with
-    // a #pragma cccc checked/unchecked region.
-    CheckedScope checked_scope;
-    Token       *checked_spec_tok; // `_Checked`/`_Unchecked` written as a specifier
-    Token       *checked_attr_tok; // `[[cccc::checked]]`/`unchecked` attribute name
-
-    // A checked array declarator's type while its bounds attribute after the
-    // `[]` is parsed (`int d _Checked[] [[cccc::count(n)]]`).
-    Type  *checked_array;
 
     Token *decl_start; // first token of the declaration (function source span)
 
@@ -331,59 +317,6 @@ void claim_param_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty);
 void run_param_custom_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty);
 void reject_stray_param_attrs(VirtualMachine *vm);
 bool attribute_handler_exists(VirtualMachine *vm, const char *name);
-Token *apply_checked_ptr_attr(VirtualMachine *vm, Token *name_tok, Token *tok,
-                              Type *ty, const char *name);
-// #485: effective checked-region state at `tok` -- see cc_checked_scope_at()'s
-// own comment (src/parse_checked.c) for the composition rule.
-CheckedScope cc_checked_scope_at(VirtualMachine *vm, Token *tok);
-// `_Checked`/`_Unchecked` spelled as an identifier, else CHECKED_SCOPE_UNSET.
-CheckedScope cc_checked_scope_keyword(Token *tok);
-bool cc_checked_spec_start(VirtualMachine *vm, Token *tok);
-CheckedKind cc_checked_ptr_spelling(Token *tok);
-Type *cc_checked_ptr_type(VirtualMachine *vm, Token **rest, Token *tok);
-bool cc_checked_bounds_start(Token *tok);
-Type *cc_checked_bounds_decl(VirtualMachine *vm, Token **rest, Token *tok,
-                             Type *ty);
-void cc_checked_bounds_consistency(VirtualMachine *vm, Token *tok, Type *ty);
-void cc_reject_checked_specifier(VirtualMachine *vm, Token *tok, Type *basety,
-                                 VarAttr *attr);
-// For declspec() sites that never start a function definition (parameters,
-// members, `for` initialisers).
-void cc_reject_checked_scope_here(VirtualMachine *vm, VarAttr *attr);
-// Records `want` on `attr`, rejecting a checked/unchecked conflict.
-void cc_set_checked_scope(VirtualMachine *vm, VarAttr *attr, CheckedScope want,
-                          Token *tok);
-void cc_check_checked_scope_decl(VirtualMachine *vm, Type *ty, Token *name_tok,
-                                 const char *what);
-void cc_check_checked_scope_cast(VirtualMachine *vm, Node *expr, Type *ty,
-                                 Token *tok);
-void cc_check_checked_scope_conv(VirtualMachine *vm, Node *src, Type *to,
-                                 Token *tok);
-
-// -Wchecked-calls state for one call: `on` when the call is inside a checked
-// region and the callee is not trusted; `arg_warned` once a checked argument
-// has been reported, so the prototype-level warning stays quiet.
-typedef struct {
-    bool        on;
-    bool        arg_warned;
-    const char *callee;
-} CheckedCallWatch;
-
-CheckedCallWatch cc_checked_call_watch(VirtualMachine *vm, Node *fn,
-                                       Token *tok);
-void cc_check_checked_call_arg(VirtualMachine *vm, CheckedCallWatch *w,
-                               Node *arg, Type *param_ty, int index,
-                               Token *tok);
-void cc_check_checked_call(VirtualMachine *vm, CheckedCallWatch *w, Type *fn_ty,
-                           Token *tok);
-// #486: desugars a checked-annotated cast into `(__cv = (T)expr, __cv)` --
-// see checked_cast_desugar()'s own comment (src/parse_checked.c).
-Node *checked_cast_desugar(VirtualMachine *vm, Node *cast_node, Type *ty,
-                           Token *tok);
-// #486: validates a [[cccc::dynamic]] cast's source has verifiable bounds --
-// see its own comment (src/parse_checked.c). No-op for CC_ASSUME/CC_NONE.
-void check_checked_cast_dynamic_source(VirtualMachine *vm, Node *cast_node,
-                                       Type *ty, Token *tok);
 Type *apply_var_attrs_to_type(VirtualMachine *vm, Type *ty, VarAttr *attr);
 Token *asm_label(VirtualMachine *vm, Token *tok, char **label);
 Node *assign(VirtualMachine *vm, Token **rest, Token *tok);
@@ -407,11 +340,9 @@ void claim_kernel_local(VirtualMachine *vm, Obj *var, Token *tok);
 void cc_parse_file_scope_chain(VirtualMachine *vm, Token *tok);
 void cc_drop_nested_bodies(VirtualMachine *vm, Obj *fn);
 int64_t classify_type_code(Type *ty);
-Node *clone_bounds_node(VirtualMachine *vm, Node *n);
 Node *compound_stmt(VirtualMachine *vm, Token **rest, Token *tok,
                     Token **close_tok);
 Node *compute_vla_size(VirtualMachine *vm, Type *ty, Token *tok);
-Node *checked_vla_extent(VirtualMachine *vm, Type *ty, Token *tok);
 Node *conditional(VirtualMachine *vm, Token **rest, Token *tok);
 Node *constexpr_expr_for_node(Node *node);
 bool consume_end(Token **rest, Token *tok);
@@ -531,6 +462,7 @@ Node *new_cleanup_decl(VirtualMachine *vm, Obj *var, Token *tok);
 void cleanup_open_after(VirtualMachine *vm, Obj *var, Node *marker, Node *last);
 Node *new_vla_ptr(VirtualMachine *vm, Obj *var, Token *tok);
 bool node_has_side_effects(Node *n);
+Node *clone_expr_node(VirtualMachine *vm, Node *n);
 bool nodes_structurally_equal(Node *a, Node *b);
 char *obj_display_name(Obj *var);
 bool objsize_alloc_from_call(VirtualMachine *vm, Node *rhs, int *out);
@@ -545,46 +477,19 @@ void merge_param_names(Obj *fn, Type *decl_ty);
 bool   node_assigns(const Node *n);
 Token *parse_typedef(VirtualMachine *vm, Token *tok, Type *basety,
                      VarAttr *attr, Node **cur);
-void propagate_checked_bounds(VirtualMachine *vm, Obj *fn);
-void checked_tail_passes(VirtualMachine *vm, Obj *fn);
-void declare_checked_return_var(VirtualMachine *vm, Obj *fn);
-Node *rewrite_checked_return(VirtualMachine *vm, Obj *fn, Node *exp,
-                             Token *tok);
-void check_static_checked_init(VirtualMachine *vm, Obj *var, Initializer *init);
 VarScope *push_scope(VirtualMachine *vm, char *name, int name_len);
 void push_tag_scope(VirtualMachine *vm, Token *tok, Type *ty);
 void record_type_name(VirtualMachine *vm, Type *ty, char *name, int name_len,
                       bool is_tag, Token *decl_tok);
 void mark_last_type_name_as_definition(VirtualMachine *vm, Type *ty); // #1010
-void resolve_checked_bounds(VirtualMachine *vm, Obj *var);
-void resolve_member_checked_bounds(VirtualMachine *vm, Member *members);
-void cc_check_checked_scope_compound_literal(VirtualMachine *vm, Type *ty,
-                                             Token *tok);
-void resolve_param_checked_bounds(VirtualMachine *vm, Type *fn_ty);
-void resolve_type_checked_bounds(VirtualMachine *vm, Type *ty);
 void walk_to_file_scope(VirtualMachine *vm);
 Node *cc_objsize_query(VirtualMachine *vm, Node *ptr, int64_t type,
                        bool dynamic, Token *start);
-void merge_checked_interface(VirtualMachine *vm, Obj *fn, Type *ty,
-                             Token *new_tok);
-void merge_checked_interface_defaults(VirtualMachine *vm, Obj *fn, Type *ty);
-unsigned adopt_checked_definition_bounds(VirtualMachine *vm, Obj *fn,
-                                         Type *def_ty);
-void resolve_checked_template_bounds(VirtualMachine *vm, Obj **params,
-                                     int nparams, Node *lo_tmpl, Node *hi_tmpl,
-                                     int self_idx, Node **out_lo,
-                                     Node **out_hi);
-void apply_checked_libc_bounds(VirtualMachine *vm, Obj *fn, Token *decl_tok);
-void apply_checked_libc_builtin_bounds(VirtualMachine *vm, Obj *fn);
 Obj *chk_builtin_stub(VirtualMachine *vm, const char *name, int len);
 void resolve_objsize_queries(VirtualMachine *vm, Node *body);
-Node *rewrite_checked_call_args(VirtualMachine *vm, Type *fn_ty, Node *args,
-                                Token *tok);
 void run_decl_custom_attrs(VirtualMachine *vm, Type *ty, VarAttr *attr,
                            AttrTargetKind kind, char *name, Type *target_ty,
                            Obj *obj, Token *tok);
-void set_checked_deref_bounds(VirtualMachine *vm, Node *deref, Node *addr,
-                              Token *tok);
 Token *skip_to_decl_boundary(VirtualMachine *vm, Token *tok);
 Token *skip_to_stmt_end(VirtualMachine *vm, Token *tok);
 Token *static_assert_decl(VirtualMachine *vm, Token *tok, Node **out_cond,
@@ -612,7 +517,6 @@ struct SwizzleStore {
 Node *vector_swizzle(VirtualMachine *vm, Node *vec, Token *sel);
 Node *vector_swizzle_assign(VirtualMachine *vm, Node *lhs, Node *rhs,
                             Token *tok);
-void verify_checked_assign_bounds(VirtualMachine *vm, Obj *fn);
 void warn_deprecated_use(VirtualMachine *vm, Token *tok, char *name,
                          char *message);
 void warn_if_shadowing(VirtualMachine *vm, Token *tok);

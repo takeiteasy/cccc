@@ -655,8 +655,8 @@ static void usage(const char *argv0, int exit_code) {
            "to -c=native's cc\n");
     printf("\t   --emit-cccc           Preserve CCCC dialect syntax "
            "([[cccc::...]], @-attrs, "
-           "checked-pointer\n");
-    printf("\t                         qualifiers, cccc-only #includes) in "
+           "\n");
+    printf("\t                         cccc-only #includes) in "
            "-E/-m/-c=native/"
            "-c=generated output\n");
     printf("\t                         instead of stripping it to portable C. "
@@ -866,10 +866,6 @@ static void usage(const char *argv0, int exit_code) {
            "(~60-100%%+ overhead)\n");
     printf("\nMemory Safety Options (can be combined with safety levels):\n");
     printf("\t-B/--bounds-checks           Runtime array bounds checking\n");
-    printf("\t   --checked-pointers        Runtime range checks for "
-           "checked-pointer\n"
-           "\t                             ([[cccc::single/array/ntarray]]) "
-           "accesses\n");
     printf("\t   --uaf-detection           Use-after-free detection\n");
     printf("\t   --control-flow-integrity  Control-flow integrity (indirect "
            "call validation)\n");
@@ -1403,8 +1399,7 @@ static char **build_source_argv(int *prog_argc, int argc, const char *argv[],
 
 // VM-only runtime flags (safety instrumentation + debug support) and their
 // CLI spelling, for the "-c=native"/"-m"/"-c=generated ignores these" warning
-// below (#924). --checked-pointers is only VM-only for -c=generated, which
-// emits no user functions to lower the checks into. Deliberately excludes
+// below (#924). Deliberately excludes
 // CCCC_VM_HEAP (forcing the VM-managed heap allocator is meaningless outside
 // the VM -- it was never one of these bits) and CCCC_FFI_ERRORS_FATAL (already
 // has its own dedicated hard error in the "-c=native cannot be combined with
@@ -1416,7 +1411,6 @@ static const struct {
     const char *name;
 } ignored_vm_flag_names[] = {
     {CCCC_BOUNDS_CHECKS, "--bounds-checks"},
-    {CCCC_CHECKED_BOUNDS, "--checked-pointers"},
     {CCCC_UAF_DETECTION, "--uaf-detection"},
     {CCCC_TYPE_CHECKS, "--type-checks"},
     {CCCC_UNINIT_DETECTION, "--uninitialized-detection"},
@@ -1454,8 +1448,6 @@ static uint32_t warn_ignored_vm_flags(uint32_t flags, const char *context) {
          i < sizeof(ignored_vm_flag_names) / sizeof(ignored_vm_flag_names[0]);
          i++)
         relevant |= ignored_vm_flag_names[i].bit;
-    if (strcmp(context, "-c=generated"))
-        relevant &= ~(uint32_t)CCCC_CHECKED_BOUNDS;
     if (!(flags & relevant))
         return flags;
     fprintf(stderr, "warning: %s ignores VM runtime safety/debug options (",
@@ -1611,10 +1603,9 @@ int main(int argc, const char *argv[]) {
                           //   the system compiler.)
     int      max_errors         = 20; // --max-errors (default: 20)
     int      warnings_as_errors = 0;  // -Werror / --Werror
-    uint64_t warnings = CCCC_WARN_UNKNOWN_ATTRIBUTES |
-                        CCCC_WARN_CHECKED_REGIONS | CCCC_WARN_TARGET_COMPILER;
-    uint64_t warning_errors =
-        CCCC_WARN_CHECKED_REGIONS | CCCC_WARN_TARGET_COMPILER;
+    uint64_t warnings =
+        CCCC_WARN_UNKNOWN_ATTRIBUTES | CCCC_WARN_TARGET_COMPILER;
+    uint64_t warning_errors     = CCCC_WARN_TARGET_COMPILER;
     uint64_t warning_no_errors  = 0;
     uint64_t warning_sticky_errors =
         0; // bits pinned by -Werror=<name>; resist -Wno-error=<name>
@@ -1863,17 +1854,6 @@ int main(int argc, const char *argv[]) {
             case 'B': // --bounds-checks
                 flags          |= CCCC_BOUNDS_CHECKS;
                 cli_flags_mask |= CCCC_BOUNDS_CHECKS;
-                break;
-            case 1119: // --checked-pointers (#770/#482-484)
-                // Deliberately not "--checked-bounds" -- too easily confused
-                // with -B/--bounds-checks above, which is a different,
-                // allocation-size-derived check (CHKB). Deliberately not in
-                // CCCC_ALL_SAFETY/any -0.._3 preset either (see
-                // CCCC_CHECKED_BOUNDS's comment in cccc.h): checked-pointer
-                // types and their compile-time arithmetic rules are always on,
-                // but CHKR is opt-in only.
-                flags          |= CCCC_CHECKED_BOUNDS;
-                cli_flags_mask |= CCCC_CHECKED_BOUNDS;
                 break;
             case 1078: // --uaf-detection
                 flags          |= CCCC_UAF_DETECTION;
@@ -2764,9 +2744,8 @@ int main(int argc, const char *argv[]) {
         }
         // #924: VM-only safety/debug flags used to be a hard error here.
         // -c=native hands off to the host toolchain and cannot enforce them
-        // (--checked-pointers excepted, which the serializer lowers) -- warn
-        // and drop the bits instead of refusing to compile, consistent with
-        // 1b/1c below. Skipped under --test-run: those bits are for the VM
+        // -- warn and drop the bits instead of refusing to compile, consistent
+        // with 1b/1c below. Skipped under --test-run: those bits are for the VM
         // smoke-test phase, and the warning would be spurious noise about a
         // flag that's genuinely in effect.
         if (!test_run_mode)
@@ -2821,9 +2800,7 @@ int main(int argc, const char *argv[]) {
         }
     }
 
-    // Dropped before parse, as for -c=native: -c=generated's --checked-pointers
-    // parse-time rewrites would otherwise leak their temporaries into the
-    // output.
+    // Dropped before parse, as for -c=native.
     if (dump_expanded_only)
         flags = warn_ignored_vm_flags(
             flags, emit_generated_only ? "-c=generated" : "-m");

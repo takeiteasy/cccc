@@ -880,7 +880,7 @@ static const Area AREAS[] = {
     {"test_warnings", "test_warning_"},
     {"test_serialize", "test_serialize_ test_native_"},
     {"test_build_mode", "test_build_"},
-    {"test_safety", "test_checked_ test_dangling_ test_heap_"},
+    {"test_safety", "test_dangling_ test_heap_"},
     {"test_macros", NULL}, // tests/macros/
     {"test_misc", NULL},   // everything else
 };

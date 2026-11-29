@@ -508,17 +508,6 @@ static inline int cc_opcode_operand_words(int op) {
     return operand_words[op];
 }
 
-// #950: the ntarray element deref (checked_nt_terminator set) whose
-// terminator slot a store to `lhs` can land in, or NULL (parse_checked.c).
-Node *checked_nt_store_root(Node *lhs);
-
-// Terminator-slot size of an ntarray deref that checked_nt_store_root()
-// returned (see Node.checked_nt_slot).
-static inline int64_t checked_nt_slot_size(const Node *root) {
-    return node_chk(root)->nt_slot ? node_chk(root)->nt_slot
-                                   : node_chk(root)->access_size;
-}
-
 static inline int cc_instr_words(int op) {
     int operands = cc_opcode_operand_words(op);
     return operands < 0 ? -1 : operands + 1;
@@ -557,16 +546,12 @@ static inline bool node_is_vla_ptr_assign(Node *n) {
 // Obj.deferred_vla_ptr_init, cccc.h and the matching ND_EXPR_STMT case in
 // serialize_stmt()) -- the same "must stay in scope past this block" shape
 // as node_is_vla_ptr_assign, just for `int (*p)[n] = &v;` instead of a VLA's
-// own `v = alloca(...)`. A checked-pointer bounds snapshot wraps the assign
-// in place as `ND_COMMA(snapshot, assign)`; this returns the inner assign
-// for either shape, NULL when `n` is not the recorded initializer.
+// own `v = alloca(...)`. Returns the assign, NULL when `n` is not the
+// recorded initializer.
 static inline Node *deferred_vla_ptr_init_of(Node *n) {
-    Node *a = n;
-    while (a && a->kind == ND_COMMA)
-        a = a->rhs;
-    if (a && a->kind == ND_ASSIGN && a->lhs && a->lhs->kind == ND_VAR &&
-        obj_size(a->lhs->var)->deferred_vla_ptr_init == n)
-        return a;
+    if (n && n->kind == ND_ASSIGN && n->lhs && n->lhs->kind == ND_VAR &&
+        obj_size(n->lhs->var)->deferred_vla_ptr_init == n)
+        return n;
     return NULL;
 }
 
@@ -773,15 +758,14 @@ typedef struct AttrDef {
     const char  *msvc_name; // the __declspec name; NULL: no MSVC form
 } AttrDef;
 // The parse-time handlers the registry rows name (src/parse_types.c).
-AttrApplyFn attr_checked_ptr, attr_checked, attr_unchecked, attr_optimize,
-    attr_cleanup, attr_packed, attr_aligned, attr_nonnull, attr_returns_nonnull,
-    attr_sentinel, attr_alloc_size, attr_vector_size, attr_ext_vector_type,
-    attr_neon_vector_type, attr_neon_polyvector_type, attr_malloc,
-    attr_constructor, attr_destructor, attr_format, attr_error, attr_warning,
-    attr_warn_unused_result, attr_noreturn, attr_nodiscard, attr_fallthrough,
-    attr_no_unique_address, attr_pure, attr_trusted, attr_const,
-    attr_gnu_inline, attr_designated_init, attr_unused, attr_deprecated,
-    attr_unavailable, attr_assume;
+AttrApplyFn attr_optimize, attr_cleanup, attr_packed, attr_aligned,
+    attr_nonnull, attr_returns_nonnull, attr_sentinel, attr_alloc_size,
+    attr_vector_size, attr_ext_vector_type, attr_neon_vector_type,
+    attr_neon_polyvector_type, attr_malloc, attr_constructor, attr_destructor,
+    attr_format, attr_error, attr_warning, attr_warn_unused_result,
+    attr_noreturn, attr_nodiscard, attr_fallthrough, attr_no_unique_address,
+    attr_pure, attr_const, attr_gnu_inline, attr_designated_init, attr_unused,
+    attr_deprecated, attr_unavailable, attr_assume;
 // The attribute `name` (or its `__name__` spelling), or NULL.
 const AttrDef *lookup_attr(const char *name, size_t len);
 // True when `[[ns::name]]` names `a` in some compiler; `ns` NULL is the
@@ -1088,8 +1072,7 @@ void node_assign(VirtualMachine *vm, Node *dst, const Node *src);
 Node *node_clone(VirtualMachine *vm, const Node *src);
 void obj_assign(VirtualMachine *vm, Obj *dst, const Obj *src);
 void token_assign(VirtualMachine *vm, Token *dst, const Token *src);
-void cc_stamp_token_state(VirtualMachine *vm, Token *tok,
-                          CheckedScope checked_scope);
+void cc_stamp_token_state(VirtualMachine *vm, Token *tok);
 void obj_set_asm_label(VirtualMachine *vm, Obj *o, char *value);
 void obj_set_deprecated_msg(VirtualMachine *vm, Obj *o, char *value);
 void obj_set_rel(VirtualMachine *vm, Obj *o, Relocation *value);

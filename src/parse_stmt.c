@@ -43,9 +43,6 @@ static bool decl_shaped(Token *tok) {
 bool is_typename_ex(VirtualMachine *vm, Token *tok, bool allow_splice) {
     pthread_once(&typename_map_once, init_typename_map);
 
-    if (cc_checked_ptr_spelling(tok) != CHECKED_NONE)
-        return true;
-
     if (hashmap_get2(&typename_map, tok->loc, tok->len) ||
         find_typedef(vm, tok))
         return true;
@@ -556,7 +553,6 @@ static Node *stmt_or_decl(VirtualMachine *vm, Token **rest, Token *tok) {
                       "(use --std=c23 or later)");
         VarAttr attr   = {};
         Type   *basety = declspec(vm, &tok, tok, &attr);
-        cc_reject_checked_scope_here(vm, &attr);
         return declaration(vm, rest, tok, basety, &attr);
     }
     return stmt(vm, rest, tok);
@@ -695,10 +691,7 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
             } else if (ty->kind != TY_STRUCT && ty->kind != TY_UNION) {
                 check_vector_conversion(vm, exp, ty, "returning", node->tok);
                 warn_implicit_conversion(vm, exp, ty, node->tok);
-                cc_check_checked_scope_conv(vm, exp, ty, node->tok);
                 exp = new_cast(vm, exp, ty);
-                exp = rewrite_checked_return(vm, vm->compiler.current_fn, exp,
-                                             node->tok);
             }
             if (vm->compiler.current_fn->ty->returns_nonnull &&
                 (vm->compiler.warnings & CCCC_WARN_NONNULL) &&
@@ -991,7 +984,6 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
             VarAttr       attr        = {};
             Token        *decl_tok    = tok;
             Type         *basety      = declspec(vm, &tok, tok, &attr);
-            cc_reject_checked_scope_here(vm, &attr);
             for_init_declaration(vm, &tok, decl_tok, basety, &attr, node,
                                  vars_before, tags_before);
             init_has_cleanup = declared_cleanup_var(vm, vars_before);
@@ -1230,29 +1222,7 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
         return new_node(vm, ND_BLOCK, tok);
     }
 
-    // Checked C keyword spellings of [[cccc::checked]] / [[cccc::unchecked]],
-    // recognized by position (a name followed by '{') rather than as
-    // tokenizer keywords, so an identifier of either spelling stays usable.
-    CheckedScope want = cc_checked_scope_keyword(tok);
-    if (want != CHECKED_SCOPE_UNSET && equal(tok->next, "{")) {
-        cc_set_checked_scope(vm, &label_attr, want, tok);
-        CheckedScope saved              = vm->compiler.checked_scope_attr;
-        vm->compiler.checked_scope_attr = want;
-        Node *n = compound_stmt(vm, rest, tok->next->next, NULL);
-        vm->compiler.checked_scope_attr = saved;
-        return n;
-    }
-
     if (tok->kind == TK_IDENT && equal(tok->next, ":")) {
-        // #485: a region attribute written before the label name itself
-        // (`[[cccc::checked]] foo: ...;`) would otherwise be silently
-        // dropped -- label_attr is reused below for the label-body
-        // attributes, and nothing here ever consumes checked_scope for a
-        // bare ND_LABEL node.
-        if (label_attr.checked_scope != CHECKED_SCOPE_UNSET)
-            error_tok(vm, tok,
-                      "'checked'/'unchecked' is not allowed on a label; "
-                      "write it on the compound statement instead");
         Node *node         = new_node(vm, ND_LABEL, tok);
         node_ctl_mut(vm, node)->label = arena_strndup(vm, tok->loc, tok->len);
         node_ctl_mut(vm, node)->unique_label = new_unique_name(vm);
@@ -1267,43 +1237,15 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
         body_tok = attribute_list(vm, body_tok, NULL, &label_attr);
         body_tok = c23_attribute_list(vm, body_tok, NULL, &label_attr);
         node->label_maybe_unused = label_attr.is_maybe_unused;
-        if (label_attr.checked_scope != CHECKED_SCOPE_UNSET) {
-            if (!equal(body_tok, "{"))
-                error_tok(vm, body_tok,
-                          "'checked'/'unchecked' must be followed by a "
-                          "compound statement '{ ... }'");
-            CheckedScope saved              = vm->compiler.checked_scope_attr;
-            vm->compiler.checked_scope_attr = label_attr.checked_scope;
-            node->lhs                       = stmt_or_decl(vm, rest, body_tok);
-            vm->compiler.checked_scope_attr = saved;
-        } else {
-            node->lhs = stmt_or_decl(vm, rest, body_tok);
-        }
+        node->lhs                         = stmt_or_decl(vm, rest, body_tok);
         node_ctl_mut(vm, node)->goto_next = vm->compiler.labels;
         vm->compiler.labels = node;
         return node;
     }
 
     if (equal(tok, "{")) {
-        if (label_attr.checked_scope != CHECKED_SCOPE_UNSET) {
-            // #485: [[cccc::checked]] { ... } / [[cccc::unchecked]] { ... }
-            // -- innermost wins, restored on exit so it never leaks past
-            // this block's closing '}'. See cc_checked_scope_at()
-            // (src/parse_checked.c) for the composition rule against a
-            // surrounding #pragma cccc checked/unchecked region.
-            CheckedScope saved              = vm->compiler.checked_scope_attr;
-            vm->compiler.checked_scope_attr = label_attr.checked_scope;
-            Node *n = compound_stmt(vm, rest, tok->next, NULL);
-            vm->compiler.checked_scope_attr = saved;
-            return n;
-        }
         return compound_stmt(vm, rest, tok->next, NULL);
     }
-
-    if (label_attr.checked_scope != CHECKED_SCOPE_UNSET)
-        error_tok(vm, tok,
-                  "'checked'/'unchecked' must be followed by a compound "
-                  "statement '{ ... }'");
 
     return expr_stmt(vm, rest, tok);
 }
@@ -1321,14 +1263,12 @@ Node *compound_stmt(VirtualMachine *vm, Token **rest, Token *tok,
     bool scope_has_cleanup =
         false; // true once first cleanup var is seen in this scope
     while (!equal(tok, "}")) {
-        if ((is_decl_start(vm, tok) || cc_checked_spec_start(vm, tok)) &&
-            !equal(tok->next, ":")) {
+        if (is_decl_start(vm, tok) && !equal(tok->next, ":")) {
             if (seen_stmt && vm->compiler.c_std < CCCC_STD_C99)
                 warn_tok(vm, tok, CCCC_WARN_PEDANTIC,
                          "mixing declarations and code is a C99 extension");
             VarAttr attr   = {};
             Type   *basety = declspec(vm, &tok, tok, &attr);
-            cc_reject_checked_specifier(vm, tok, basety, &attr);
 
             if (attr.is_typedef) {
                 if (has_custom_attrs(basety, &attr))

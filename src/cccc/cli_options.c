@@ -39,7 +39,6 @@ const struct option cccc_long_options[] = {
     {"debug", no_argument, 0, 'g'},
     {"safety", required_argument, 0, 1012},
     {"bounds-checks", no_argument, 0, 'B'},
-    {"checked-pointers", no_argument, 0, 1119},
     {"emit-cccc", no_argument, 0, 1120},
     {"test-run", optional_argument, 0, 1121},
     {"no-layout-guards", no_argument, 0, 1122},

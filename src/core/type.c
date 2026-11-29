@@ -580,7 +580,6 @@ bool types_same_layout(Type *a, Type *b) {
 TYPE_EXT_MUT(type_agg_mut, agg, TypeAgg)
 TYPE_EXT_MUT(type_attrs_mut, attrs, TypeAttrs)
 TYPE_EXT_MUT(type_arr_mut, arr, TypeArr)
-TYPE_EXT_MUT(type_chk_mut, chk, TypeChecked)
 #undef TYPE_EXT_MUT
 
 // Copies *src over *dst, giving dst its own copy of every extension group.
@@ -592,11 +591,9 @@ void type_assign(VirtualMachine *vm, Type *dst, const Type *src) {
     dst->agg   = NULL;
     dst->attrs = NULL;
     dst->arr   = NULL;
-    dst->chk   = NULL;
     DUP(agg, type_agg_mut)
     DUP(attrs, type_attrs_mut)
     DUP(arr, type_arr_mut)
-    DUP(chk, type_chk_mut)
 #undef DUP
 }
 
@@ -1721,8 +1718,6 @@ void add_type(VirtualMachine *vm, Node *node) {
                 node->lhs->ty->kind != TY_UNION) {
                 warn_implicit_conversion(vm, node->rhs, node->lhs->ty,
                                          node->lhs->tok);
-                cc_check_checked_scope_conv(vm, node->rhs, node->lhs->ty,
-                                            node->lhs->tok);
                 node->rhs = new_cast(vm, node->rhs, node->lhs->ty);
             }
             node->ty = unqualified(vm, node->lhs->ty);

@@ -308,14 +308,7 @@ Type *declspec(VirtualMachine *vm, Token **rest, Token *tok, VarAttr *attr) {
     // and redeclaring its enumerators.
     while (is_typename_ex(vm, tok, /*allow_splice=*/counter == 0) ||
            equal(tok, "__attribute__") ||
-           (equal(tok, "[") && equal(tok->next, "[")) ||
-           (attr && cc_checked_spec_start(vm, tok))) {
-        if (attr && cc_checked_spec_start(vm, tok)) {
-            cc_set_checked_scope(vm, attr, cc_checked_scope_keyword(tok), tok);
-            attr->checked_spec_tok = tok;
-            tok                    = tok->next;
-            continue;
-        }
+           (equal(tok, "[") && equal(tok->next, "["))) {
         if (equal(tok, "__attribute__")) {
             tok = attribute_list(vm, tok, NULL, vs_attr);
             continue;
@@ -515,9 +508,6 @@ Type *declspec(VirtualMachine *vm, Token **rest, Token *tok, VarAttr *attr) {
                 } else if (dk == DK_FLOAT16) {
                     ty  = ty_float16;
                     tok = tok->next;
-                } else if (dk == DK_NONE &&
-                           cc_checked_ptr_spelling(tok) != CHECKED_NONE) {
-                    ty = cc_checked_ptr_type(vm, &tok, tok);
                 } else {
                     VarScope *sc = find_var(vm, tok);
                     if (!vm->compiler.in_type_lookahead && sc &&
@@ -781,7 +771,6 @@ static Type *func_params(VirtualMachine *vm, Token **rest, Token *tok,
         VarAttr attr      = {};
         Token  *param_tok = tok;
         Type   *ty2       = declspec(vm, &tok, tok, &attr);
-        cc_reject_checked_scope_here(vm, &attr);
         DeclName dn;
         ty2 = declarator(vm, &tok, tok, ty2, &dn);
         // A @comptime body is captured unrewritten, so `@name` stays an `@`.
@@ -819,28 +808,12 @@ static Type *func_params(VirtualMachine *vm, Token **rest, Token *tok,
             bool saved_is_volatile = ty2->is_volatile;
             bool saved_is_restrict = ty2->is_restrict;
             bool saved_is_atomic   = ty2->is_atomic;
-            // #487: a checked array parameter (`void f(int a _Checked[10])`)
-            // carries its checked_kind/checked_bounds_form/checked_array_
-            // extent across this same adjustment, same as static_min/const/
-            // volatile/restrict above -- so it lands on the resulting TY_PTR
-            // as an ordinary declared-checked pointer (CHECKED_ARRAY/
-            // CHECKED_NTARRAY + CB_COUNT), and resolve_checked_bounds()
-            // (src/parse_core.c) seeds its bounds from checked_array_extent
-            // exactly like the array itself would have. A plain (non-
-            // checked) array parameter has checked_kind == CHECKED_NONE, so
-            // this is a no-op for every existing declaration.
-            CheckedKind       saved_checked_kind = ty2->checked_kind;
-            CheckedBoundsForm saved_bounds_form  = type_chk(ty2)->form;
-            int saved_array_extent = type_chk(ty2)->checked_array_extent;
-            ty2                                  = pointer_to(vm, ty2->base);
-            type_arr_mut(vm, ty2)->static_min    = saved_static_min;
-            ty2->is_const                        = saved_is_const;
-            ty2->is_volatile                     = saved_is_volatile;
-            ty2->is_restrict                     = saved_is_restrict;
-            ty2->is_atomic                       = saved_is_atomic;
-            ty2->checked_kind                    = saved_checked_kind;
-            type_chk_mut(vm, ty2)->form          = saved_bounds_form;
-            type_chk_mut(vm, ty2)->checked_array_extent = saved_array_extent;
+            ty2                               = pointer_to(vm, ty2->base);
+            type_arr_mut(vm, ty2)->static_min = saved_static_min;
+            ty2->is_const                     = saved_is_const;
+            ty2->is_volatile                  = saved_is_volatile;
+            ty2->is_restrict                  = saved_is_restrict;
+            ty2->is_atomic                    = saved_is_atomic;
         } else if (ty2->kind == TY_VLA) {
             // VLA parameters also adjust to pointer-to-element (C99
             // §6.7.6.3p7). Qualifiers from the brackets transfer to the
@@ -848,19 +821,10 @@ static Type *func_params(VirtualMachine *vm, Token **rest, Token *tok,
             bool saved_is_const    = ty2->is_const;
             bool saved_is_volatile = ty2->is_volatile;
             bool saved_is_restrict = ty2->is_restrict;
-            // A checked VLA parameter becomes `count(extent)`, re-parsed in
-            // the body scope like any checked pointer's bound.
-            CheckedKind       saved_checked_kind = ty2->checked_kind;
-            CheckedBoundsForm saved_bounds_form  = type_chk(ty2)->form;
-            Token            *saved_extent_tok = type_chk(ty2)->vla_extent_tok;
             ty2                    = pointer_to(vm, ty2->base);
             ty2->is_const          = saved_is_const;
             ty2->is_volatile       = saved_is_volatile;
             ty2->is_restrict       = saved_is_restrict;
-            ty2->checked_kind                    = saved_checked_kind;
-            type_chk_mut(vm, ty2)->form           = saved_bounds_form;
-            type_chk_mut(vm, ty2)->arg1           = saved_extent_tok;
-            type_chk_mut(vm, ty2)->vla_extent_tok = saved_extent_tok;
         } else if (ty2->kind == TY_FUNC) {
             // Likewise, a function is converted to a pointer to a function
             // only in the parameter context.
@@ -1038,7 +1002,7 @@ Token *asm_label(VirtualMachine *vm, Token *tok, char **label) {
 }
 
 // pointers = ("*" ("const" | "volatile" | "restrict" | "_Atomic" |
-//                   checked-pointer-attribute)*)*
+//                   attribute)*)*
 // A GNU cleanup after a `*` is the declared variable's, handed back through
 // `cleanup_fn` (NULL for a type-name, where it warns instead).
 static Type *pointers(VirtualMachine *vm, Token **rest, Token *tok, Type *ty,
@@ -1046,49 +1010,11 @@ static Type *pointers(VirtualMachine *vm, Token **rest, Token *tok, Type *ty,
     while (consume(vm, &tok, tok, "*")) {
         ty = pointer_to(vm, ty);
 
-        // Checked-pointer attributes (#770/#482-484) attach here, in the
-        // same grammar position as const/volatile/restrict below -- the only
-        // spelling that unambiguously qualifies the pointer just built
-        // rather than its pointee (see the CheckedKind comment in cccc.h).
-        // Both dispatchers no-op (return tok unchanged) when nothing of
-        // theirs is present, so calling them unconditionally is cheap; the
-        // recognized names are only handled here since this is the only
-        // call site that passes a TY_PTR ty, and apply_checked_ptr_attr()
-        // errors on any other position.
         VarAttr ptr_attr = {};
         tok = attribute_list(vm, tok, ty, cleanup_fn ? &ptr_attr : NULL);
         tok = c23_attribute_list(vm, tok, ty, NULL);
         if (ptr_attr.cleanup_fn)
             *cleanup_fn = ptr_attr.cleanup_fn;
-
-        // Checked here rather than in apply_checked_ptr_attr() itself so
-        // attribute order within the bracket list doesn't matter
-        // (`[[cccc::count(n), cccc::array]]` is as valid as the more natural
-        // `[[cccc::array, cccc::count(n)]]`).
-        cc_checked_bounds_consistency(vm, tok, ty);
-
-        // #486: assume/dynamic bounds-cast consistency, checked here for the
-        // same order-independence reason as the bounds-form check above.
-        if (type_chk(ty)->cast_kind != CC_NONE) {
-            if (ty->checked_kind == CHECKED_NONE)
-                error_tok(vm, tok,
-                          "'assume'/'dynamic' require the pointer to also be "
-                          "declared [[cccc::single]], [[cccc::array]] or "
-                          "[[cccc::ntarray]]");
-            if ((ty->checked_kind == CHECKED_ARRAY ||
-                 ty->checked_kind == CHECKED_NTARRAY) &&
-                type_chk(ty)->form == CB_NONE)
-                error_tok(vm, tok,
-                          "'assume'/'dynamic' on an [[cccc::array]]/"
-                          "[[cccc::ntarray]] pointer requires a bounds "
-                          "declaration (count/byte_count/bounds)");
-            if (type_chk(ty)->cast_kind == CC_DYNAMIC &&
-                type_chk(ty)->form == CB_UNKNOWN)
-                error_tok(vm, tok,
-                          "'dynamic' cannot be combined with "
-                          "bounds(unknown) -- there is nothing to verify; "
-                          "use 'assume' instead");
-        }
 
         // Handle const/volatile qualification on the pointer itself
         // Example: "int *const p" makes the pointer const, not the pointee
@@ -1203,24 +1129,8 @@ static Type *declarator_suffix(VirtualMachine *vm, Token **rest, Token *tok,
     for (;;) {
         Token  *before      = tok;
         VarAttr suffix_attr = {};
-        // A bound after a checked array's `[]` (flexible array member) lands
-        // on a private copy.
-        if (ty->kind == TY_ARRAY && ty->checked_kind != CHECKED_NONE &&
-            type_chk(ty)->form == CB_COUNT && !type_chk(ty)->arg1)
-            suffix_attr.checked_array = copy_type(vm, ty);
         tok                 = attribute_list(vm, tok, NULL, &suffix_attr);
         tok                 = c23_attribute_list(vm, tok, NULL, &suffix_attr);
-        if (suffix_attr.checked_array &&
-            (type_chk(suffix_attr.checked_array)->arg1 ||
-             type_chk(suffix_attr.checked_array)->form == CB_UNKNOWN))
-            ty = suffix_attr.checked_array;
-        if (suffix_attr.checked_attr_tok && !vm->compiler.in_type_lookahead)
-            error_tok(vm, suffix_attr.checked_attr_tok,
-                      "'%.*s' applies to a function definition or a compound "
-                      "statement, not after a declarator (write `_Checked` "
-                      "there, or put the attribute before the declaration)",
-                      suffix_attr.checked_attr_tok->len,
-                      suffix_attr.checked_attr_tok->loc);
         ty = with_custom_attrs(vm, ty, suffix_attr.custom_attrs);
         ty = apply_var_attrs_to_type(vm, ty, &suffix_attr);
         forward_fn_attrs_to_pointee(vm, ty, &suffix_attr);
@@ -1256,105 +1166,6 @@ static Type *with_cleanup(VirtualMachine *vm, Type *ty, Obj *cleanup_fn) {
 
 // declarator = attribute? pointers ("(" ident ")" | "(" declarator ")" | ident)
 // type-suffix attribute?
-// Every dimension of a checked array is itself a checked array, so a row
-// (`a[i]` of `int a _Checked[3][5]`) is checked against its own extent.
-static Type *checked_array_rows(VirtualMachine *vm, Type *ty) {
-    if (!ty || (ty->kind != TY_ARRAY && ty->kind != TY_VLA))
-        return ty;
-    ty       = copy_type(vm, ty);
-    ty->base = checked_array_rows(vm, ty->base);
-    if (ty->checked_kind == CHECKED_NONE) {
-        ty->checked_kind        = CHECKED_ARRAY;
-        type_chk_mut(vm, ty)->form = CB_COUNT;
-        if (ty->kind == TY_VLA)
-            type_chk_mut(vm, ty)->vla_extent_tok = type_arr(ty)->vla_len_tok;
-        else
-            type_chk_mut(vm, ty)->checked_array_extent = ty->array_len;
-    }
-    return ty;
-}
-
-// #487: Checked C-style checked array declarator suffix -- `int a
-// _Checked[10]` / `char s _Nt_checked[11]`, or `int _Checked[10]` in an
-// abstract declarator. Recognized *positionally* (the keyword in the
-// declarator-name position), exactly the convention #1331 uses for
-// `_Checked { ... }` region blocks -- so `_Checked`/`_Nt_checked` are never
-// reserved words and stay ordinary identifiers everywhere else.
-static CheckedKind checked_array_keyword(VirtualMachine *vm, Token **tok,
-                                         Token **kw_tok) {
-    Token *t = *tok;
-    if (t->kind != TK_IDENT || !(equal(t, "_Checked") || equal(t, "_Nt_checked")))
-        return CHECKED_NONE;
-    *kw_tok = t;
-    if (!vm->compiler.in_type_lookahead && !equal(t->next, "["))
-        error_tok(vm, t,
-                  "'%.*s' must be followed by an array declarator, "
-                  "e.g. 'int a %.*s[10]'",
-                  t->len, t->loc, t->len, t->loc);
-    *tok = t->next;
-    return equal(t, "_Checked") ? CHECKED_ARRAY : CHECKED_NTARRAY;
-}
-
-// Marks the array `ty` that followed the keyword as a checked array.
-static Type *apply_checked_array(VirtualMachine *vm, Type *ty,
-                                 CheckedKind checked_array_kind,
-                                 Token *checked_array_tok) {
-    if (ty->kind != TY_ARRAY && ty->kind != TY_VLA)
-        error_tok(vm, checked_array_tok,
-                  "'%.*s' must be followed by an array declarator",
-                  checked_array_tok->len, checked_array_tok->loc);
-    Type *innermost = ty;
-    for (Type *row = ty->base; row; row = row->base) {
-        if (row->kind != TY_ARRAY && row->kind != TY_VLA)
-            break;
-        innermost = row;
-    }
-    // Only the innermost row of a multidimensional '_Nt_checked' array holds
-    // a terminator; the outer dimensions are plain checked arrays.
-    bool nt_rows = checked_array_kind == CHECKED_NTARRAY && innermost != ty;
-    if (nt_rows && innermost->checked_kind != CHECKED_NONE)
-        error_tok(vm, checked_array_tok,
-                  "'_Nt_checked' rows must be plain arrays: the row type "
-                  "is already a checked array");
-    if (checked_array_kind == CHECKED_NTARRAY && innermost->kind == TY_ARRAY &&
-        innermost->array_len >= 0 && innermost->array_len < 1)
-        error_tok(vm, checked_array_tok,
-                  "an '_Nt_checked' array must declare at least 1 "
-                  "element -- the last element is reserved for the "
-                  "null-terminator slot");
-
-    // Mirrors the checked-pointer attribute path: this array's checked
-    // kind/bounds-form is a qualifier on its own type, exactly like
-    // const/volatile (see the CheckedKind/checked_bounds_form fields'
-    // comments in src/cccc.h) -- copy_type() so it never leaks onto a
-    // sibling declarator sharing this basety, the same reason
-    // declarator()'s gnu_align handling above copies. #919's
-    // propagation pass and #944's assignment-bounds-implication pass
-    // then treat this exactly like any other declared-checked base --
-    // no new machinery.
-    ty                       = copy_type(vm, ty);
-    ty->base                 = checked_array_rows(vm, ty->base);
-    if (nt_rows) {
-        Type *row = ty->base;
-        while (row->base &&
-               (row->base->kind == TY_ARRAY || row->base->kind == TY_VLA))
-            row = row->base;
-        row->checked_kind = CHECKED_NTARRAY;
-        if (row->kind == TY_ARRAY)
-            type_chk_mut(vm, row)->checked_array_extent = row->array_len - 1;
-        checked_array_kind = CHECKED_ARRAY;
-    }
-    ty->checked_kind        = checked_array_kind;
-    type_chk_mut(vm, ty)->form = CB_COUNT;
-    if (ty->kind == TY_VLA)
-        type_chk_mut(vm, ty)->vla_extent_tok = checked_array_tok->next->next;
-    else
-        type_chk_mut(vm, ty)->checked_array_extent =
-            checked_array_kind == CHECKED_NTARRAY ? ty->array_len - 1
-                                                  : ty->array_len;
-    return ty;
-}
-
 Type *declarator(VirtualMachine *vm, Token **rest, Token *tok, Type *ty,
                  DeclName *dn) {
     if (dn)
@@ -1371,17 +1182,6 @@ Type *declarator(VirtualMachine *vm, Token **rest, Token *tok, Type *ty,
     ty                     = apply_var_attrs_to_type(vm, ty, &prefix_attr);
 
     ty                     = pointers(vm, &tok, tok, ty, &cleanup_fn);
-
-    // #486: assume/dynamic are cast-only -- declarator() (unlike
-    // abstract_declarator(), typename()'s helper for a cast/sizeof
-    // type-name) is reached only for a real declaration, so a checked_kind
-    // annotation ending up here means the attribute was written on a
-    // declarator instead of a cast's type-name.
-    if (type_chk(ty)->cast_kind != CC_NONE)
-        error_tok(vm, tok,
-                  "'assume'/'dynamic' may only be used in a cast's "
-                  "type-name (e.g. (int * [[cccc::array, cccc::count(n), "
-                  "cccc::assume]])raw), not on a declaration");
 
     // A declarator name that was macro-expanded from a bundled host-accessor
     // macro (`optind`, `errno`, `stdin`, ...) lands here as the `(` of the
@@ -1453,15 +1253,9 @@ Type *declarator(VirtualMachine *vm, Token **rest, Token *tok, Type *ty,
         tok  = tok->next;
     }
 
-    Token      *checked_array_tok  = NULL;
-    CheckedKind checked_array_kind = checked_array_keyword(vm, &tok, &checked_array_tok);
-
     Type *inner_ty = ty;
     ty             = type_suffix(vm, rest, tok, ty);
     inherit_semantic_attrs(vm, ty, inner_ty);
-
-    if (checked_array_kind != CHECKED_NONE && !vm->compiler.in_type_lookahead)
-        ty = apply_checked_array(vm, ty, checked_array_kind, checked_array_tok);
 
     // Propagate noreturn from prefix __attribute__ to function type
     if (prefix_attr.is_noreturn && ty->kind == TY_FUNC)
@@ -1475,7 +1269,6 @@ Type *declarator(VirtualMachine *vm, Token **rest, Token *tok, Type *ty,
     }
 
     ty           = declarator_suffix(vm, &tok, *rest, ty);
-    ty           = cc_checked_bounds_decl(vm, &tok, tok, ty);
     ty           = with_cleanup(vm, ty, cleanup_fn);
 
     if (dn)
@@ -1528,13 +1321,7 @@ Type *abstract_declarator(VirtualMachine *vm, Token **rest, Token *tok,
         return abstract_declarator(vm, &tok, start->next, ty);
     }
 
-    Token      *checked_array_tok = NULL;
-    CheckedKind checked_array_kind =
-        checked_array_keyword(vm, &tok, &checked_array_tok);
-    ty = type_suffix(vm, rest, tok, ty);
-    if (checked_array_kind != CHECKED_NONE && !vm->compiler.in_type_lookahead)
-        ty = apply_checked_array(vm, ty, checked_array_kind, checked_array_tok);
-    return ty;
+    return type_suffix(vm, rest, tok, ty);
 }
 
 // type-name = declspec abstract-declarator
@@ -1579,8 +1366,7 @@ static bool same_type_exact(Type *a, Type *b) {
         return true;
     if (!a || !b || a->kind != b->kind || a->is_unsigned != b->is_unsigned ||
         a->is_atomic != b->is_atomic || a->is_const != b->is_const ||
-        a->is_volatile != b->is_volatile || a->is_restrict != b->is_restrict ||
-        a->checked_kind != b->checked_kind)
+        a->is_volatile != b->is_volatile || a->is_restrict != b->is_restrict)
         return false;
 
     switch (a->kind) {
@@ -2323,7 +2109,6 @@ static void struct_members(VirtualMachine *vm, Token **rest, Token *tok,
 
         VarAttr attr   = {.in_member_list = true};
         Type   *basety = declspec(vm, &tok, tok, &attr);
-        cc_reject_checked_scope_here(vm, &attr);
         bool first = true;
 
         // Anonymous struct member
@@ -2364,10 +2149,6 @@ static void struct_members(VirtualMachine *vm, Token **rest, Token *tok,
             mem->idx  = idx++;
             CustomAttrUse *mem_extra_attrs = NULL;
 
-            // #485: reject an unchecked pointer member in a checked region.
-            cc_check_checked_scope_decl(vm, mem->ty, mem->name,
-                                        "struct member");
-            resolve_type_checked_bounds(vm, mem->ty);
             mem->explicit_align = explicit_decl_align(
                 vm, mem->name ? mem->name : tok, mem->ty, &attr);
             mem->align = mem->explicit_align > mem->ty->align
@@ -2446,24 +2227,11 @@ static void struct_members(VirtualMachine *vm, Token **rest, Token *tok,
                       "flexible array members are not available before C99");
         Type *declared = cur->ty;
         cur->ty        = array_of(vm, declared->base, 0);
-        if (declared->checked_kind != CHECKED_NONE) {
-            if (type_chk(declared)->form == CB_COUNT &&
-                !type_chk(declared)->arg1)
-                error_tok(vm, cur->name ? cur->name : *rest,
-                          "a checked flexible array member needs a bound "
-                          "(e.g. int data _Checked[] [[cccc::count(n)]];), "
-                          "or bounds(unknown) to opt out");
-            cur->ty->checked_kind         = declared->checked_kind;
-            type_chk_mut(vm, cur->ty)->form = type_chk(declared)->form;
-            type_chk_mut(vm, cur->ty)->arg1 = type_chk(declared)->arg1;
-            type_chk_mut(vm, cur->ty)->arg2 = type_chk(declared)->arg2;
-        }
         ty->is_flexible = true;
     }
 
     *rest       = tok->next;
     type_agg_mut(vm, ty)->members = head.next;
-    resolve_member_checked_bounds(vm, type_agg(ty)->members);
 }
 
 static void apply_semantic_attr(VirtualMachine *vm, Type *ty, VarAttr *attr,
@@ -2609,12 +2377,11 @@ Type *apply_var_attrs_to_type(VirtualMachine *vm, Type *ty, VarAttr *attr) {
     if (!attr ||
         (!attr->is_maybe_unused && !attr->is_deprecated && !attr->is_noreturn &&
          !attr->is_nodiscard && !attr->is_pure && !attr->is_func_const &&
-         !attr->is_gnu_inline && !attr->is_trusted && !attr->format_style &&
-         !attr->cleanup_fn && !attr->attr_error_msg &&
-         !attr->attr_warning_msg && !attr->nonnull_all && !attr->nonnull_mask &&
-         !attr->returns_nonnull && !attr->is_constructor &&
-         !attr->is_destructor && !attr->is_sentinel && !attr->alloc_size_idx &&
-         !attr->is_malloc && !attr->has_vector_size))
+         !attr->is_gnu_inline && !attr->format_style && !attr->cleanup_fn &&
+         !attr->attr_error_msg && !attr->attr_warning_msg &&
+         !attr->nonnull_all && !attr->nonnull_mask && !attr->returns_nonnull &&
+         !attr->is_constructor && !attr->is_destructor && !attr->is_sentinel &&
+         !attr->alloc_size_idx && !attr->is_malloc && !attr->has_vector_size))
         return ty;
 
     if (attr->has_vector_size)
@@ -2633,8 +2400,6 @@ Type *apply_var_attrs_to_type(VirtualMachine *vm, Type *ty, VarAttr *attr) {
         ty->is_func_const = true;
     if (attr->is_gnu_inline && ty->kind == TY_FUNC)
         ty->is_gnu_inline = true;
-    if (attr->is_trusted && ty->kind == TY_FUNC)
-        ty->is_trusted = true;
     if (attr->format_style && ty->kind == TY_FUNC) {
         type_attrs_mut(vm, ty)->format_style        = attr->format_style;
         type_attrs_mut(vm, ty)->format_string_index = attr->format_string_index;
@@ -2687,7 +2452,6 @@ static void inherit_semantic_attrs(VirtualMachine *vm, Type *dst, Type *src) {
     dst->is_pure         |= src->is_pure;
     dst->is_func_const   |= src->is_func_const;
     dst->is_gnu_inline   |= src->is_gnu_inline;
-    dst->is_trusted      |= src->is_trusted;
     // Writes allocate dst's attrs group, so only write what src actually sets:
     // dst may be a shared singleton such as ty_int.
     const TypeAttrs *sa = type_attrs(src);
@@ -2790,33 +2554,13 @@ static Token *parse_optimize_attr(VirtualMachine *vm, Token *tok, Type *ty,
     return tok;
 }
 
-// Shared body for [[cccc::checked]] / [[cccc::unchecked]] and their
-// __attribute__((checked))/((unchecked)) and __checked__/__unchecked__
-// spellings (#485). Unlike the six checked-*pointer* attributes
-// (apply_checked_ptr_attr(), src/parse_checked.c), these attach to a
-// declaration or statement -- a function definition or a compound
-// statement -- not to a TY_PTR, so they are recorded on VarAttr rather than
-// on a Type. `attr` is NULL when the attribute appears somewhere it cannot
-// take effect (e.g. post-'*' position, where pointers() passes ty but not
-// attr); that is a compile error here, matching apply_checked_ptr_attr()'s
-// own out-of-position diagnostic style. Neither attribute takes an argument
-// list. Returns the token past the attribute name.
-static Token *apply_checked_scope_attr(VirtualMachine *vm, Token *name_tok,
-                                       Token *tok, VarAttr *attr,
-                                       bool is_checked) {
-    const char *name = is_checked ? "checked" : "unchecked";
-    if (equal(tok, "("))
-        error_tok(vm, name_tok, "'%s' takes no arguments", name);
-    if (!attr)
-        error_tok(vm, name_tok,
-                  "'%s' applies to a function definition or a compound "
-                  "statement, not to this position",
-                  name);
-    cc_set_checked_scope(vm, attr,
-                         is_checked ? CHECKED_SCOPE_ON : CHECKED_SCOPE_OFF,
-                         name_tok);
-    attr->checked_attr_tok = name_tok;
-    return tok;
+bool is_attr_name(Token *tok, char *name) {
+    if (equal(tok, name))
+        return true;
+    int len = strlen(name);
+    return tok->len == len + 4 && !memcmp(tok->loc, "__", 2) &&
+           !memcmp(tok->loc + 2, name, len) &&
+           !memcmp(tok->loc + 2 + len, "__", 2);
 }
 
 // An unknown @name is its own on-by-default category; the other spellings
@@ -2889,22 +2633,10 @@ static Token *skip_optional_args(Token *tok) {
     return equal(tok, "(") ? skip_attr_args(tok, NULL) : tok;
 }
 
-// Checked-pointer attributes; only meaningful right after '*' in pointers() --
-// see apply_checked_ptr_attr()'s comment.
-Token *attr_checked_ptr(VirtualMachine *vm, Token *tok, const AttrSite *site,
-                        Type *ty, VarAttr *attr) {
-    return apply_checked_ptr_attr(vm, site->attr_tok, tok,
-                                  ty ? ty : attr->checked_array,
-                                  site->def->name);
-}
-
-// `[[gnu::assume(e)]];` is an optimizer hint; the bare and `cccc::` names are
-// the bounds cast.
+// `[[gnu::assume(e)]];` is an optimizer hint.
 Token *attr_assume(VirtualMachine *vm, Token *tok, const AttrSite *site,
                    Type *ty, VarAttr *attr) {
-    if (!attr_is_vendor_spelling(site->c23, site->ns ? site->ns->loc : NULL,
-                                 site->ns ? (size_t)site->ns->len : 0))
-        return attr_checked_ptr(vm, tok, site, ty, attr);
+    (void)ty;
     if (!equal(tok, "(")) {
         if (!vm->compiler.in_type_lookahead)
             error_tok(vm, site->name_tok,
@@ -2918,27 +2650,6 @@ Token *attr_assume(VirtualMachine *vm, Token *tok, const AttrSite *site,
                  "'assume' attribute ignored: it applies to an empty "
                  "statement");
     return skip_optional_args(tok);
-}
-
-static Token *checked_scope(VirtualMachine *vm, Token *tok,
-                            const AttrSite *site, VarAttr *attr,
-                            bool is_checked) {
-    tok = apply_checked_scope_attr(vm, site->attr_tok, tok, attr, is_checked);
-    if (attr)
-        attr->checked_attr_tok = site->name_tok;
-    return tok;
-}
-
-Token *attr_checked(VirtualMachine *vm, Token *tok, const AttrSite *site,
-                    Type *ty, VarAttr *attr) {
-    (void)ty;
-    return checked_scope(vm, tok, site, attr, true);
-}
-
-Token *attr_unchecked(VirtualMachine *vm, Token *tok, const AttrSite *site,
-                      Type *ty, VarAttr *attr) {
-    (void)ty;
-    return checked_scope(vm, tok, site, attr, false);
 }
 
 Token *attr_optimize(VirtualMachine *vm, Token *tok, const AttrSite *site,
@@ -3358,17 +3069,6 @@ Token *attr_pure(VirtualMachine *vm, Token *tok, const AttrSite *site, Type *ty,
         ty->is_pure = true;
     if (attr)
         attr->is_pure = true;
-    return skip_optional_args(tok);
-}
-
-Token *attr_trusted(VirtualMachine *vm, Token *tok, const AttrSite *site,
-                    Type *ty, VarAttr *attr) {
-    (void)vm;
-    (void)site;
-    if (ty)
-        ty->is_trusted = true;
-    if (attr)
-        attr->is_trusted = true;
     return skip_optional_args(tok);
 }
 

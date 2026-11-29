@@ -71,23 +71,9 @@ static const AttrDef attr_table[] = {
     CCCC_ROW("test_setup", ATTR_KEYWORD_ALIAS, NULL, ATTR_MARK_TEST_SETUP),
     CCCC_ROW("test_teardown", ATTR_KEYWORD_ALIAS, NULL,
              ATTR_MARK_TEST_TEARDOWN),
-    // Checked-pointer qualifiers, valid after a `*`; bounds casts, valid only
-    // in a cast
-    CCCC_ROW("single", 0, attr_checked_ptr),
-    CCCC_ROW("array", 0, attr_checked_ptr),
-    CCCC_ROW("ntarray", 0, attr_checked_ptr),
-    CCCC_ROW("count", 0, attr_checked_ptr),
-    CCCC_ROW("byte_count", 0, attr_checked_ptr),
-    CCCC_ROW("bounds", 0, attr_checked_ptr),
-    // The bare and `cccc::` names are the bounds cast; gcc's and clang's
-    // statement assumption takes the vendor spellings.
-    {"assume", ATTR_CCCC, true, 1, CCCC_NS, ATTR_NS_GNU, ATTR_NS_CLANG,
-     ATTR_CC_BOTH, ATTR_OUT_GNU_VENDOR, attr_assume},
-    CCCC_ROW("dynamic", 0, attr_checked_ptr),
-    // Checked regions: a declaration or a compound statement
-    CCCC_ROW("checked", 0, attr_checked),
-    CCCC_ROW("unchecked", 0, attr_unchecked),
-    CCCC_ROW("trusted", 0, attr_trusted),
+    // gcc's and clang's statement assumption
+    {"assume", ATTR_CCCC, true, 1, 0, ATTR_NS_GNU, ATTR_NS_CLANG, ATTR_CC_BOTH,
+     ATTR_OUT_GNU_VENDOR, attr_assume},
     // Standard C23 ([[name]]); the date is N3220 section 6.10.10.2's
     STD_ROW("maybe_unused", false, 0, attr_unused, .gnu_name = "unused"),
     STD_ROW("deprecated", true, 0, attr_deprecated, .msvc_name = "deprecated"),

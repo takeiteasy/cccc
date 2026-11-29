@@ -592,18 +592,6 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
             emit(vm, BTRAP);
             return;
 
-        case ND_DYNAMIC_CHECK: {
-            // dynamic_check(cond) (#486): only ever built when
-            // CCCC_CHECKED_BOUNDS was set at parse time (see parse_postfix.c
-            // -- the flag off case parses to plain ND_NULL_EXPR instead), so
-            // no runtime flag check is needed here.
-            int r_cond = alloc_temp_reg();
-            gen_expr(vm, node->lhs, r_cond);
-            emit_chkdc(vm, r_cond, (long long)node->tok->line_no);
-            free_temp_reg(r_cond);
-            return;
-        }
-
         case ND_DECIMAL_TO_CHARS: {
             // __builtin_decimal_to_chars(buf, n, decimal_val) (#402): lowers
             // directly to DFMT. buf(A0), n(A1), val(A2)=address, width(A3).
@@ -858,10 +846,6 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                 free_indexed_regs(&ix);
                 return;
             }
-            // Routed through gen_addr() (rather than gen_expr(node->lhs, ...)
-            // directly, which computes the identical address) so the checked-
-            // pointer bounds check (#770/#484) in gen_addr's own ND_DEREF case
-            // runs on this load path too, not just the store/address-of paths.
             gen_addr(vm, node, dest_reg);
             // TY_FUNC: dereferencing a function pointer is a no-op in C — *f
             // and f are interchangeable when f has pointer-to-function type. Do
@@ -1729,32 +1713,6 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                     r_src = r_reload;
                 }
 
-                // #939: a store through a [[cccc::ntarray]] + count(n)
-                // pointer's widened terminator slot must stay all-zero-bytes
-                // for the struct/union/wide-_BitInt/_Decimal pointees that
-                // lower to this memcpy path -- CHKNT (the scalar guard below)
-                // can't check these, since their value never passes through a
-                // single register. CHKNTZ scans r_src (the RHS address, already
-                // computed above) BEFORE the MCPY runs, so the slot is never
-                // actually clobbered when this traps. node->ty->size (MCPY's
-                // count) and node->lhs->checked_access_size are structurally
-                // the same number here -- both are get_vm_size() of the same
-                // pointee type (src/parse.c's get_vm_size() is just ty->size)
-                // -- so no CHKR/CHKNT-widened-hi vs. MCPY-size mismatch is
-                // possible.
-                Node *nt_root = (vm->flags & CCCC_CHECKED_BOUNDS)
-                                    ? checked_nt_store_root(node->lhs)
-                                    : NULL;
-                if (nt_root) {
-                    mark_temp_reg_used(r_dest);
-                    mark_temp_reg_used(r_src);
-                    int r_hi = gen_checked_nt_hi(vm, nt_root);
-                    emit_chkntz(vm, r_dest, r_hi, r_src,
-                                checked_nt_slot_size(nt_root),
-                                node->lhs->ty->size);
-                    free_temp_reg(r_hi);
-                }
-
                 // #983: struct/union/wide-_BitInt/_Decimal assignment reaches
                 // memory purely through this MCPY, bypassing emit_load_ex/
                 // emit_store_ex entirely -- so it needs its own CHKD pair,
@@ -1849,62 +1807,6 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                 need_free = true;
             }
 
-            // #923: a store through a [[cccc::ntarray]] + count(n) pointer's
-            // widened terminator slot must stay null -- CHKR (emitted by
-            // gen_addr above, inside the r_addr computation) already
-            // range-checked r_addr; this only re-checks the stored *value*,
-            // which gen_addr has no access to. Runs on the ND_DEREF-lhs store
-            // path only: lhs_fused is ND_VAR-only, so an ND_DEREF checked store
-            // always has r_addr >= 0 and reaches the standard emit_store_ex
-            // below.
-            Node *nt_root = (vm->flags & CCCC_CHECKED_BOUNDS) && r_addr >= 0
-                                ? checked_nt_store_root(node->lhs)
-                                : NULL;
-            if (nt_root) {
-                mark_temp_reg_used(r_addr);
-                mark_temp_reg_used(r_val);
-                // #939: a float/double r_val is a FReg index, not an int one --
-                // CHKNT's value operand is read as an integer register, so
-                // transfer the raw bits into a fresh int temp first (same
-                // FR2R/FR2R_F32 idiom used elsewhere for a flat-double value
-                // that needs to cross into an int register). TY_LDOUBLE never
-                // reaches here with checked_nt_terminator set (the parse-time
-                // gate excludes it, src/parse.c's
-                // checked_nt_pointee_supported())
-                // -- an 8-byte FR2R read would silently ignore its other 8
-                // bytes.
-                int  r_ntval    = r_val;
-                bool free_ntval = false;
-                if (is_flonum(node->lhs->ty)) {
-                    r_ntval = alloc_temp_reg();
-                    emit_rr(vm, fop_for_type(node->lhs->ty, FR2R), r_ntval,
-                            r_val);
-                    free_ntval = true;
-                } else if (node->lhs->kind == ND_MEMBER &&
-                           node->lhs->member->is_bitfield) {
-                    r_ntval    = alloc_temp_reg();
-                    free_ntval = true;
-                    int r_mask = alloc_temp_reg();
-                    emit_mov3(vm, r_ntval, r_val);
-                    emit_li3(vm, r_mask, bitfield_mask(node->lhs->member));
-                    emit_rrr(vm, AND3, r_ntval, r_ntval, r_mask);
-                    free_temp_reg(r_mask);
-                }
-                // #945: gen_checked_nt_hi() re-runs the object-expression hoist
-                // init before reading `hi` -- see the gen_addr ND_DEREF CHKR
-                // site's identical comment. r_addr's own CHKR (emitted by
-                // gen_addr while computing it) already ran this same init once;
-                // re-running it here is idempotent, not redundant work that
-                // could be skipped -- this site must not assume gen_addr's CHKR
-                // always fires first.
-                int r_hi = gen_checked_nt_hi(vm, nt_root);
-                emit_chknt(vm, r_addr, r_hi, r_ntval,
-                           checked_nt_slot_size(nt_root));
-                free_temp_reg(r_hi);
-                if (free_ntval)
-                    free_temp_reg(r_ntval);
-            }
-
             // #653: a store through a union member must clear (not stamp) the
             // type shadow for the accessed range -- see emit_store_ex's doc
             // comment and is_union_member_access above.
@@ -1927,56 +1829,6 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                               !addr_is_local_frame(vm, node->lhs));
             }
             vm->compiler.in_union_member_access = lhs_saved_union_flag;
-
-            // #944: assignment-time bounds implication -- verify the value
-            // just stored into a declared-checked lhs actually satisfies
-            // the lhs's OWN
-            // declared bounds, given a declared-checked rhs. Must run AFTER the
-            // store above: checked_assign_dst_lo/hi are the lhs's own bounds
-            // expressions, deliberately left unevaluated by
-            // verify_checked_assign_rewrite() (src/parse.c) so gen_expr reads
-            // the lhs's just-written value here, not its pre-assignment one --
-            // the inverse ordering from checked_assign_src_lo/hi, which were
-            // already snapshotted into temps BEFORE the store by that same
-            // rewrite (the source may alias or be overwritten by the store
-            // itself). r_val/r_addr are marked in-use first since dest_reg's
-            // final mov and the r_addr free below both still need them live
-            // across this block's own temp allocations.
-            if ((vm->flags & CCCC_CHECKED_BOUNDS) &&
-                node_chk(node)->assign_dst_lo) {
-                mark_temp_reg_used(r_val);
-                if (r_addr >= 0)
-                    mark_temp_reg_used(r_addr);
-                int r_slo = alloc_temp_reg();
-                gen_expr(vm, node_chk(node)->assign_src_lo, r_slo);
-                mark_temp_reg_used(r_slo);
-                int r_shi = alloc_temp_reg();
-                gen_expr(vm, node_chk(node)->assign_src_hi, r_shi);
-                mark_temp_reg_used(r_shi);
-
-                int r_dlo = alloc_temp_reg();
-                // #947: re-run the target's object-expression hoist init (if
-                // any) before reading dst_lo/hi -- they may read it back
-                // through `*t`. Result discarded (r_dlo is free scratch); only
-                // the store to `t` matters. Must happen here, after the store
-                // above, not folded into the pre-store src snapshot -- see
-                // Node.checked_assign_dst_obj_init's comment (src/cccc.h).
-                if (node_chk(node)->assign_dst_obj_init)
-                    gen_expr(vm, node_chk(node)->assign_dst_obj_init, r_dlo);
-                gen_expr(vm, node_chk(node)->assign_dst_lo, r_dlo);
-                emit_chkab(vm, r_dlo, r_slo, r_shi, false,
-                           node->checked_assign_src_optional);
-                free_temp_reg(r_dlo);
-
-                int r_dhi = alloc_temp_reg();
-                gen_expr(vm, node_chk(node)->assign_dst_hi, r_dhi);
-                emit_chkab(vm, r_dhi, r_slo, r_shi, true,
-                           node->checked_assign_src_optional);
-                free_temp_reg(r_dhi);
-
-                free_temp_reg(r_shi);
-                free_temp_reg(r_slo);
-            }
 
             // Stack instrumentation: record write and mark initialized (scalars
             // only). A VLA declaration's lhs is ND_VLA_PTR, not ND_VAR (its
@@ -3959,45 +3811,11 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                                                 node_atom(node)->cas_new},
                                      3);
 
-            // #937: an `_Atomic` [[cccc::ntarray]] element's `+=`/`++`/`--`
-            // desugars (to_assign(), src/parse.c) into this ND_CAS rather than
-            // an ND_ASSIGN, so it needs its own CHKNT emission -- the ND_ASSIGN
-            // site below never sees this store. checked_nt_terminator/
-            // checked_bounds_hi/checked_access_size are populated on `node`
-            // itself by to_assign()'s atomic branch when the original lvalue
-            // deref (`s[n]` in `s[n] += 1`) had them set. r_hi is a fresh T-reg
-            // (alloc_temp_reg(), disjoint from REG_A0-A2), and
-            // checked_bounds_hi is guaranteed call-free (side-effect-free
-            // bounds expression), so evaluating it here cannot clobber the
-            // just-staged REG_A0/A2 this check (and the ACAS call right after)
-            // both still need.
-            if ((vm->flags & CCCC_CHECKED_BOUNDS) &&
-                node->checked_nt_terminator) {
-                // #939: no float/aggregate handling needed here -- the
-                // unsupported-type check above (is_flonum(base_ty) / sz not in
-                // {1,2,4,8}) already rejects every pointee CHKNT can't guard
-                // before this point is ever reached.
-                // #945: gen_checked_nt_hi() is the same object-expression hoist
-                // re-init as the other two CHKR/CHKNT sites (gen_addr's
-                // ND_DEREF case and the ND_ASSIGN store guard above) -- also
-                // call-free by the same reasoning as checked_bounds_hi itself
-                // (node_has_side_effects() already declined the hoist candidate
-                // otherwise), so it's just as safe to evaluate here without
-                // disturbing the just-staged REG_A0-A2 this check and the ACAS
-                // call right after both need.
-                int r_hi = gen_checked_nt_hi(vm, node);
-                emit_chknt(vm, REG_A0, r_hi, REG_A2,
-                           checked_nt_slot_size(node));
-                free_temp_reg(r_hi);
-            }
-
             // #985: two CHKDs ahead of ACAS -- obj (REG_A0) and expected
             // (REG_A1). ACAS reads *and writes* through expected on failure,
             // so guarding only the object pointer would leave half the
             // dereference surface unchecked. Same unconditional/no-gate and
-            // #497-safety reasoning as the ALDR/ASTR/AXCHG sites above; mirrors
-            // the CHKNT emission just above, which already proved staging
-            // extra checks here doesn't disturb REG_A0-A2.
+            // #497-safety reasoning as the ALDR/ASTR/AXCHG sites above.
             if (vm->flags & CCCC_BOUNDS_CHECKS) {
                 emit_rri(vm, CHKD, REG_A0, 0, (long long)sz);
                 emit_rri(vm, CHKD, REG_A1, 0, (long long)sz);

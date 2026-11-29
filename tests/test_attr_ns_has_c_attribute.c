@@ -21,8 +21,8 @@
     __has_c_attribute(clang::packed)
 #error gnu
 #endif
-#if !__has_c_attribute(cccc::trusted) || !__has_c_attribute(trusted) ||        \
-    __has_c_attribute(gnu::trusted)
+#if !__has_c_attribute(cccc::comptime) || !__has_c_attribute(comptime) ||      \
+    __has_c_attribute(gnu::comptime)
 #error cccc
 #endif
 int main(void) {

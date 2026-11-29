@@ -7,7 +7,7 @@
 int a = __has_builtin(__builtin_nans);
 int b = __has_builtin(__builtin_atomic_thread_fence);
 int c = __has_builtin(__c11_atomic_fetch_add);
-int d = __has_builtin(__builtin_setjmp);
+int d = __has_builtin(__builtin_unreachable);
 int e = __has_builtin(__builtin_no_such_builtin);
 int main(void) {
     return 42;

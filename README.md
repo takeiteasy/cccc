@@ -88,7 +88,6 @@ int main(void) {
 |---|---|
 | **Safety levels** | `-0` to `-3`, from zero overhead to maximum checking ([safety.md](docs/safety.md)) |
 | **Detectors** | Use-after-free, overflows, dangling pointers, uninitialized reads, integer overflow, CFI ([safety-memory.md](docs/safety-memory.md), [safety-pointers.md](docs/safety-pointers.md)) |
-| **Checked pointers** | Bounds carried by the pointer declaration ([safety-checked-pointers.md](docs/safety-checked-pointers.md)) |
 | **Sandboxing** | `--sandbox` and comptime policy for untrusted code ([security.md](docs/security.md), [comptime-policy.md](docs/comptime-policy.md)) |
 
 ### Output
@@ -239,9 +238,8 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [fuzzing.md](docs/fuzzing.md) | AFL++ and libFuzzer harnesses |
 | [vm.md](docs/vm.md) | *hub* — VM architecture, encoding, execution model, opcode reference |
 | [comptime-builtins.md](docs/comptime-builtins.md) | Declaring and registering comptime builtins |
-| [checked-interfaces-impl.md](docs/checked-interfaces-impl.md) | How checked-pointer call checks and bounds casts are implemented |
 | [macros-impl.md](docs/macros-impl.md) | Comptime visibility and forwarding rules |
-| [safety-impl.md](docs/safety-impl.md) | Bounds propagation, `CHKAB` and dangling-pointer internals |
+| [safety-impl.md](docs/safety-impl.md) | Dangling-pointer, type-shadow and bounds-check internals |
 | [native-impl.md](docs/native-impl.md) | Replayed includes, host-owned layouts, shared runtimes |
 
 ## Usage
@@ -286,8 +284,8 @@ Options:
 	                         gcc (default), clang, auto (probe CCCC_NATIVE_CC)
 	   -mavx, -mavx2, -mavx512f  x86_64 only: define __AVX__ et al, raise gcc's C11
 	                         _Alignof(vector) cap to 32/64, forward to -c=native's cc
-	   --emit-cccc           Preserve CCCC dialect syntax ([[cccc::...]], @-attrs, checked-pointer
-	                         qualifiers, cccc-only #includes) in -E/-m/-c=native/-c=generated output
+	   --emit-cccc           Preserve CCCC dialect syntax ([[cccc::...]], @-attrs, 
+	                         cccc-only #includes) in -E/-m/-c=native/-c=generated output
 	                         instead of stripping it to portable C. With -c=native, the usual
 	                         cc/clang/gcc PATH search is disabled -- CCCC_NATIVE_CC must name a
 	                         compiler that understands the dialect explicitly
@@ -408,8 +406,6 @@ Safety Levels (preset flag combinations):
 
 Memory Safety Options (can be combined with safety levels):
 	-B/--bounds-checks           Runtime array bounds checking
-	   --checked-pointers        Runtime range checks for checked-pointer
-	                             ([[cccc::single/array/ntarray]]) accesses
 	   --uaf-detection           Use-after-free detection
 	   --control-flow-integrity  Control-flow integrity (indirect call validation)
 	   --type-checks             Runtime type checking on pointer dereferences

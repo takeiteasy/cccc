@@ -282,13 +282,6 @@ void serialize_stmt(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
             if (node_is_deferred_vla_ptr_init(node->lhs)) {
                 Node *init = deferred_vla_ptr_init_of(node->lhs);
                 Obj  *var  = init->lhs->var;
-                // A checked-pointer bounds snapshot wrapped around the
-                // initializer reads only the source, so it runs first.
-                for (Node *c = node->lhs; c != init; c = c->rhs) {
-                    print_indent_level(f, indent);
-                    serialize_discard_expr(f, vm, ctx, c->lhs, 0);
-                    fprintf(f, ";\n");
-                }
                 print_indent_level(f, indent);
                 serialize_type_decl(f, ctx, var->ty, var->name);
                 serialize_cleanup_attr(f, vm, ctx, var);

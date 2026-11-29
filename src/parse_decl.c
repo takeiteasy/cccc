@@ -118,11 +118,7 @@ Token *parse_typedef(VirtualMachine *vm, Token *tok, Type *basety,
         if (ty->kind != TY_STRUCT && ty->kind != TY_UNION &&
             ty->kind != TY_ENUM)
             ty = copy_type(vm, ty);
-        if (ty->kind == TY_ARRAY && dn.tok->file &&
-            !cc_file_is_command_line_input(vm, dn.tok->file->name))
-            ty->header_array_typedef = true;
         drop_cleanup_attr(vm, ty, attr, dn.tok);
-        resolve_type_checked_bounds(vm, ty);
         if ((ty->kind == TY_STRUCT || ty->kind == TY_UNION) &&
             !type_agg(ty)->struct_tag && !type_agg(ty)->typedef_name)
             type_agg_mut(vm, ty)->typedef_name = dn.tok;
@@ -205,11 +201,6 @@ static void create_param_lvars(VirtualMachine *vm, Type *param) {
         create_param_lvars(vm, param->next);
         if (!param->param_name)
             error_tok(vm, param->param_name_pos, "parameter name omitted");
-        // #485: reject an unchecked pointer parameter in a checked region.
-        // vm->compiler.checked_scope_attr was already seeded from this
-        // function's own attribute by the time create_param_lvars() runs
-        // (function(), src/parse_decl.c).
-        cc_check_checked_scope_decl(vm, param, param->param_name, "parameter");
         drop_cleanup_attr(vm, param, NULL, param->param_name);
         Obj *var      = new_lvar_at(vm, param->param_name, param);
         var->is_param = true;
@@ -524,16 +515,6 @@ static void merge_redeclared_fn_type(VirtualMachine *vm, Obj *fn, Type *visible,
         obj_fn_mut(vm, fn)->link_ty = new_link == fn->ty ? NULL : new_link;
 }
 
-// merge_checked_interface() may swap fn->ty for a copy that adopted bounds;
-// the visible type follows it.
-static void merge_fn_checked_interface(VirtualMachine *vm, Obj *fn, Type *ty,
-                                       Token *name, FnDecl *found) {
-    Type *before = fn->ty;
-    merge_checked_interface(vm, fn, ty, name);
-    if (found->visible_ty == before)
-        found->visible_ty = fn->ty;
-}
-
 // The prototype or declaration synthesized for a static object this input's
 // call generated names that object itself: a static is not found by name once
 // another input generated one too.
@@ -558,7 +539,6 @@ static Obj *declare_function_prototype(VirtualMachine *vm, Type *ty,
 
     char *name_str = get_ident(vm, dn.tok);
     check_sentinel_variadic(vm, ty, dn.tok);
-    resolve_type_checked_bounds(vm, ty);
 
     if (attr->is_noreturn && ty->kind == TY_FUNC)
         ty->is_noreturn = true;
@@ -588,8 +568,6 @@ static Obj *declare_function_prototype(VirtualMachine *vm, Type *ty,
             found.visible_ty = ty;
             if (obj_fn(fn)->link_ty)
                 obj_fn_mut(vm, fn)->link_ty = NULL;
-        } else if (!adopted) {
-            merge_fn_checked_interface(vm, fn, ty, dn.tok, &found);
         }
         if (!fn->is_static && attr->is_static)
             error_tok(vm, tok,
@@ -604,7 +582,6 @@ static Obj *declare_function_prototype(VirtualMachine *vm, Type *ty,
         fn->is_noreturn     |= ty->is_noreturn;
         fn->is_pure         |= ty->is_pure;
         fn->is_func_const   |= ty->is_func_const;
-        fn->is_trusted      |= ty->is_trusted;
         if (type_attrs(ty)->asm_label)
             obj_set_asm_label(vm, fn, type_attrs(ty)->asm_label);
         if (type_attrs(ty)->deprecated_msg)
@@ -627,7 +604,6 @@ static Obj *declare_function_prototype(VirtualMachine *vm, Type *ty,
             hashmap_put(&vm->compiler.global_decl_map, name_str, fn);
     }
 
-    apply_checked_libc_bounds(vm, fn, dn.tok);
     fn->is_root = !obj_is_inline_only(fn);
     merge_param_names(fn, ty);
     claim_param_attrs(vm, fn, ty);
@@ -652,8 +628,6 @@ Token *function_declaration_list(VirtualMachine *vm, Token *tok, Type *basety,
         if (ty->kind != TY_FUNC)
             error_tok(vm, dn.tok ? dn.tok : tok,
                       "expected function declaration");
-        cc_check_checked_scope_decl(vm, ty->return_ty, dn.tok,
-                                    "return type of function");
         declare_function_prototype(vm, ty, dn, attr, tok);
     }
 
@@ -794,12 +768,6 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
         error_tok(vm, dn.pos, "function name omitted");
     char *name_str = get_ident(vm, dn.tok);
 
-    // `void f(void) _Checked { ... }`
-    CheckedScope suffix_scope = cc_checked_scope_keyword(tok);
-    if (suffix_scope != CHECKED_SCOPE_UNSET && equal(tok->next, "{")) {
-        cc_set_checked_scope(vm, attr, suffix_scope, tok);
-        tok = tok->next;
-    }
     check_sentinel_variadic(vm, ty, dn.tok);
 
     // Propagate noreturn from attribute to function type
@@ -898,8 +866,6 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
             found.visible_ty = ty;
             if (obj_fn(fn)->link_ty)
                 obj_fn_mut(vm, fn)->link_ty = NULL;
-        } else if (!adopted) {
-            merge_fn_checked_interface(vm, fn, ty, dn.tok, &found);
         }
         // GNU lets a non-inline definition replace a gnu_inline one.
         bool replaces_gnu_inline = fn->is_definition && fn->is_gnu_inline &&
@@ -925,7 +891,6 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
         fn->is_noreturn     |= ty->is_noreturn;
         fn->is_pure         |= ty->is_pure;
         fn->is_func_const   |= ty->is_func_const;
-        fn->is_trusted       |= ty->is_trusted;
         if (type_attrs(ty)->asm_label)
             obj_set_asm_label(vm, fn, type_attrs(ty)->asm_label);
         if (type_attrs(ty)->deprecated_msg)
@@ -958,24 +923,12 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
                             (ty->is_gnu_inline || attr->is_gnu_inline ||
                              vm->compiler.c_std < CCCC_STD_C99);
 
-    apply_checked_libc_bounds(vm, fn, dn.tok);
     fn->is_root = !obj_is_inline_only(fn);
 
     if (fn->ty && dn.tok && dn.tok->file)
         cccc_builtin_note_signature(name_str, fn->ty, dn.tok->file->name);
 
     if (consume(vm, &tok, tok, ";")) {
-        resolve_type_checked_bounds(vm, ty);
-        // #485: [[cccc::checked]]/[[cccc::unchecked]] applies to a
-        // function's *body* -- a bodyless declaration has nothing for it to
-        // take effect over.
-        if (attr->checked_scope != CHECKED_SCOPE_UNSET)
-            error_tok(vm, dn.tok,
-                      "'checked'/'unchecked' on a function declaration has "
-                      "no effect -- it applies to a function definition's "
-                      "body");
-        cc_check_checked_scope_decl(vm, ty->return_ty, dn.tok,
-                                    "return type of function");
         run_param_custom_attrs(vm, fn, ty);
         run_decl_custom_attrs(vm, ty, attr, ATTR_TARGET_FUNCTION, fn->name,
                               fn->ty, fn, fn->tok);
@@ -1056,25 +1009,6 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
 
     enter_scope(vm);
 
-    // Checked-region attribute (#485): a function body is a hard boundary,
-    // never inherited from whatever region was in effect at the call site
-    // that parsed this function() -- unconditionally seed from attr's own
-    // checked_scope (UNSET if neither [[cccc::checked]] nor
-    // [[cccc::unchecked]] was written on this definition), not from the
-    // outer vm->compiler.checked_scope_attr. Set before create_param_lvars()
-    // below so a checked function's parameters are covered too, and this is
-    // also what matters for demand-driven body splicing
-    // (splice_missing_macro_fn_bodies()/comptime_index_splice(),
-    // #894/#1243/#1267), which can parse an unrelated function's body
-    // mid-parse of this one -- without the reset, a splice firing inside a
-    // [[cccc::checked]] body would silently make the spliced function
-    // checked too. Restored once, after the body is fully parsed (see the
-    // single restore point below, after the neg_rec/normal if/else merges).
-    CheckedScope saved_checked_scope_attr = vm->compiler.checked_scope_attr;
-    vm->compiler.checked_scope_attr       = attr->checked_scope;
-    cc_check_checked_scope_decl(vm, ty->return_ty, dn.tok,
-                                "return type of function");
-
     // K&R declaration-list: type declarations between ')' and '{' that give
     // explicit types to the parameter names.  Update ty->params *before*
     // create_param_lvars so that stack-slot sizes are derived from the correct
@@ -1089,7 +1023,6 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
     while (!equal(tok, "{") && tok->kind != TK_EOF && is_typename(vm, tok)) {
         VarAttr knr_attr = {};
         Type   *basety   = declspec(vm, &tok, tok, &knr_attr);
-        cc_reject_checked_scope_here(vm, &knr_attr);
         for (;;) {
             DeclName knr_dn;
             Type    *decl_ty = declarator(vm, &tok, tok, basety, &knr_dn);
@@ -1128,35 +1061,7 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
                       "star modifier used outside of function prototype");
 
     validate_main_signature(vm, fn);
-    unsigned body_adopted = adopt_checked_definition_bounds(vm, fn, ty);
     create_param_lvars(vm, ty->params);
-
-    // Resolve checked-pointer bounds expressions for every checked param
-    // (#770/#483) now that ALL params are in scope -- a bound may reference
-    // a later parameter, e.g. `count(n)` before `int n`. vm->compiler.locals
-    // was reset to NULL immediately before create_param_lvars() above (see
-    // the assignment a few lines up), so at this point it holds exactly the
-    // params just installed and nothing else.
-    int nparams = 0;
-    for (Obj *p = vm->compiler.locals; p; p = p->next)
-        nparams++;
-    Obj **param_objs = arena_alloc(&vm->compiler.parser_arena,
-                                   sizeof(Obj *) * (nparams + 1));
-    int   pidx       = 0;
-    for (Obj *p = vm->compiler.locals; p; p = p->next)
-        param_objs[pidx++] = p;
-    for (int i = 0; i < nparams; i++) {
-        Obj *p = param_objs[i];
-        if (p->checked_kind == CHECKED_NONE)
-            continue;
-        if (i < 32 && (body_adopted & (1u << i)))
-            resolve_checked_template_bounds(
-                vm, param_objs, nparams, type_chk(p->ty)->param_bounds_lo,
-                type_chk(p->ty)->param_bounds_hi, i + 1, &obj_chk_mut(vm, p)->checked_bounds_lo,
-                &obj_chk_mut(vm, p)->checked_bounds_hi);
-        else
-            resolve_checked_bounds(vm, p);
-    }
 
     // For nested functions, create a hidden __static_link parameter
     // This holds a pointer to the parent function's stack frame (bp)
@@ -1175,7 +1080,6 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
     //     new_lvar(vm, "", pointer_to(rty));
 
     obj_fn_mut(vm, fn)->params = vm->compiler.locals;
-    declare_checked_return_var(vm, fn);
 
     if (ty->is_variadic)
         obj_fn_mut(vm, fn)->va_area =
@@ -1251,7 +1155,6 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
             resolve_goto_labels(vm, /*defer_unused=*/false);
             resolve_objsize_queries(vm, obj_fn(fn)->body);
             mark_addr_escapes(obj_fn(fn)->body, fn);
-            checked_tail_passes(vm, fn);
             // check_nonnull_flow() runs post-parse now (#688) -- see the
             // loop in parse() -- so a forward-referenced callee's summary
             // is available. This negative-test path nulls fn->body below
@@ -1361,11 +1264,6 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
         resolve_goto_labels(vm, vm->compiler.macro_fns != NULL);
         resolve_objsize_queries(vm, obj_fn(fn)->body);
         mark_addr_escapes(obj_fn(fn)->body, fn);
-        // #919: any nested function textually inside `fn` has already run
-        // its own mark_nested_captures() call (inside the compound_stmt()
-        // above) and set is_captured on whichever of `fn`'s own locals it
-        // touches, so propagate_checked_bounds() sees a complete picture.
-        checked_tail_passes(vm, fn);
         // #836: mark this nested function's captures on whichever enclosing
         // function(s) they belong to, so later analyses over those functions
         // see a complete picture of which locals a nested function mutates.
@@ -1375,12 +1273,6 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
         // in parse() -- so a caller of a later-defined function still sees
         // that callee's may-return-null summary.
     }
-
-    // Restore the checked-region boundary set before "{" above. One restore
-    // point for both branches (the neg_rec negative-test path above has its
-    // own nested setjmp/longjmp with two exits of its own) rather than one
-    // per body-exit, so a longjmp out of a negative test can't skip it.
-    vm->compiler.checked_scope_attr = saved_checked_scope_attr;
 
     // Restore parent function context if this was a nested function
     if (is_nested) {
@@ -1481,12 +1373,6 @@ static void merge_global_decl(VirtualMachine *vm, Obj *prev, Type *ty,
                       prev->name);
     }
 
-    if (ty->checked_kind != CHECKED_NONE) {
-        prev->checked_kind        = ty->checked_kind;
-        obj_chk_mut(vm, prev)->checked_bounds_form = type_chk(ty)->form;
-        resolve_checked_bounds(vm, prev);
-    }
-
     prev->is_maybe_unused |= ty->is_maybe_unused;
     prev->is_deprecated   |= ty->is_deprecated;
     if (!obj_attr(prev)->deprecated_msg)
@@ -1531,10 +1417,7 @@ Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
         char *var_name     = get_ident(vm, dn.tok);
         int   var_name_len = (int)dn.tok->len;
 
-        // #485: reject an unchecked pointer global in a checked region.
-        cc_check_checked_scope_decl(vm, ty, dn.tok, "global variable");
         drop_cleanup_attr(vm, ty, attr, attr->is_extern ? NULL : dn.tok);
-        resolve_type_checked_bounds(vm, ty);
 
         if (type_has_vla(ty))
             error_tok(vm, dn.tok, "variably modified '%s' at file scope",
@@ -1589,8 +1472,6 @@ Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
                 var->is_static = attr->is_static;
                 // #1160: also honor GNU aligned(N), not just _Alignas.
                 var->align = effective_decl_align(vm, dn.tok, deduced, attr);
-                if (var->checked_kind != CHECKED_NONE)
-                    resolve_checked_bounds(vm, var);
                 hashmap_put(&vm->compiler.global_decl_map, var_name, var);
             }
             var->is_definition = true;
@@ -1672,8 +1553,6 @@ Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
             var->is_constexpr  = attr->is_constexpr;
             // #1160: also honor GNU aligned(N), not just _Alignas.
             var->align = effective_decl_align(vm, dn.tok, ty, attr);
-            if (var->checked_kind != CHECKED_NONE)
-                resolve_checked_bounds(vm, var);
 
             if (var->is_constexpr) {
                 if (attr->is_extern || attr->is_tls)
@@ -2073,7 +1952,6 @@ Obj *chk_builtin_stub(VirtualMachine *vm, const char *name, int len) {
     Obj *stub = new_private_func_obj(vm, fn_name, ty);
     obj_attr_mut(vm, stub)->builtin_spelling =
         arena_format(vm, "__builtin___%s_chk", CHK_ROWS[row].suffix);
-    apply_checked_libc_builtin_bounds(vm, stub);
     vm->compiler.builtin_chk[row] = stub;
     return stub;
 }
@@ -2150,9 +2028,6 @@ static void declare_builtin_functions(VirtualMachine *vm) {
     memcmp_ty->params->next->base->is_const = true;
     memcmp_ty->params->next->next           = copy_type(vm, ty_long);
     vm->compiler.builtin_memcmp = new_private_func_obj(vm, "memcmp", memcmp_ty);
-    apply_checked_libc_builtin_bounds(vm, vm->compiler.builtin_memset);
-    apply_checked_libc_builtin_bounds(vm, vm->compiler.builtin_memcpy);
-    apply_checked_libc_builtin_bounds(vm, vm->compiler.builtin_memmove);
 
     Type *malloc_ty             = func_type(vm, pointer_to(vm, ty_void));
     malloc_ty->params           = copy_type(vm, ty_long);
@@ -2167,7 +2042,6 @@ static void declare_builtin_functions(VirtualMachine *vm) {
     bzero_ty->params->next = copy_type(vm, ty_long);
     vm->compiler.builtin_bzero = new_private_func_obj(vm, "bzero", bzero_ty);
     obj_attr_mut(vm, vm->compiler.builtin_bzero)->builtin_spelling = "__builtin_bzero";
-    apply_checked_libc_builtin_bounds(vm, vm->compiler.builtin_bzero);
 
     // __builtin_fabs/sqrt/... forward to the libm function of the same name
     // (private stub, spelled __builtin_* by the serializer).
@@ -2441,7 +2315,6 @@ static Token *parse_file_scope_decls(VirtualMachine *vm, Token *tok) {
         VarAttr attr   = {};
         attr.decl_start = tok;
         Type   *basety = declspec(vm, &tok, tok, &attr);
-        cc_reject_checked_specifier(vm, tok, basety, &attr);
 
         // Typedef
         if (attr.is_typedef) {

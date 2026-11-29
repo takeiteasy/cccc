@@ -1244,24 +1244,8 @@ static void find_and_mark_escaping_addr(Node *n) {
                 n = n->rhs;
                 continue;
             case ND_COMMA:
-                // #488: was `n = n->rhs; continue;` (comma-tail only, same as
-                // ND_ASSIGN above). A checked-pointer call-argument desugar
-                // (`(__ca = arg, __ca)`, rewrite_checked_call_args(), src/
-                // parse_checked.c) has the actual frame-address-carrying
-                // expression on the ASSIGN's rhs (inside the comma's lhs), but
-                // the comma's own rhs is just a plain ND_VAR read of `__ca` --
-                // following only the comma's rhs walks straight past `arg` and
-                // never marks its root escaping, the same latent gap this
-                // ticket's TCO fix (tail_arg_carries_frame_addr(),
-                // src/codegen_call.c) closes for CALLT specifically. Left
-                // unfixed here, a frame-local array/struct passed through this
-                // desugar would wrongly keep addr_escapes false, which feeds
-                // op_LEA3_fn's stack_ptr_epochs recording decision (#673/#676)
-                // -- a real, if narrower, dangling-pointer-detection gap, not
-                // just a TCO one. The comma's lhs can be an ND_ASSIGN (this
-                // desugar's own shape) or, in general, anything else a comma
-                // might wrap -- recurse into it with the same walk rather than
-                // assuming ND_ASSIGN specifically.
+                // The lhs can hold the frame-address-carrying expression too
+                // (`(tmp = &local, tmp)`), so walk it as well.
                 find_and_mark_escaping_addr(n->lhs);
                 n = n->rhs;
                 continue;
@@ -1425,7 +1409,7 @@ static bool var_in_fn_locals(Obj *fn, Obj *var) {
 // stack slot) without ever taking its address -- collect_captures_in_node
 // only marks is_captured for Apple block literals, so a plain nested
 // function's captures went unmarked, leaving downstream analyses (e.g.
-// checked-bounds propagation) with an incomplete picture of which of an
+// escape analysis) with an incomplete picture of which of an
 // enclosing function's locals a nested function mutates (#836). Any is_local
 // ND_VAR reached from `fn`'s body
 // that is not in `fn`'s own locals list must belong to some enclosing
@@ -1780,8 +1764,7 @@ static NNState *nn_env_slot(NNEnv *env, Obj *v) {
     return NULL;
 }
 
-// Peels casts and the checked-pointer `(tmp = E, tmp)` call-argument/return
-// desugar down to `E`.
+// Peels casts and a `(tmp = E, tmp)` comma down to `E`.
 static Node *nn_strip_cast(Node *node) {
     for (;;) {
         if (node && node->kind == ND_CAST) {

@@ -1041,11 +1041,7 @@ static int ast_list_count(Node *head) {
     return n;
 }
 
-// A call whose arguments were hoisted into temporaries is an ND_COMMA wrapper
-// around the ND_FUNCALL.
 static Node *ast_call_of(Node *n) {
-    if (n && n->kind == ND_COMMA && n->call_prelude)
-        n = n->rhs;
     return n && n->kind == ND_FUNCALL ? n : NULL;
 }
 
@@ -1300,8 +1296,6 @@ Node *__builtin_ast_node_strip_implicit(Node *node) {
     while (node) {
         if (node->kind == ND_CAST && !node->is_explicit_cast && node->lhs)
             node = node->lhs;
-        else if (node->kind == ND_COMMA && node->call_prelude && node->rhs)
-            node = node->rhs;
         else
             break;
     }
@@ -5892,11 +5886,7 @@ typedef struct {
     X(cond) X(then) X(els) X(init) X(inc) X(static_assert_cond)
 #define COPY_NODE_ATOM(X) X(cas_addr) X(cas_old) X(cas_new) X(atomic_expr)
 #define COPY_NODE_MISC(X) X(va_ap) X(va_last) X(va_src)
-#define COPY_NODE_CHK(X)                                                       \
-    X(rmw_lvalue)                                                              \
-    X(rmw_mirror) X(bounds_lo) X(bounds_hi) X(bounds_obj_init)                 \
-        X(assign_dst_lo) X(assign_dst_hi) X(assign_dst_obj_init)               \
-            X(assign_src_lo) X(assign_src_hi)
+#define COPY_NODE_CHK(X)  X(rmw_lvalue)
 
 static long long copy_key(const void *p) {
     return (long long)(uintptr_t)p;
@@ -5935,7 +5925,6 @@ static bool copy_node_kind_ok(const Node *n) {
         case ND_CAS:
         case ND_EXCH:
         case ND_QUOTE_LAZY:
-        case ND_DYNAMIC_CHECK:
             return true;
         default:
             return false;
@@ -5973,8 +5962,6 @@ static void copy_node_check_decls(CopyCtx *cx, Node *n) {
                 cx->cvars[j] = cx->cvars[j - 1];
             cx->cvars[j] = v;
         }
-        if (v->checked_kind != CHECKED_NONE)
-            copy_node_refuse(cx, n, "checked-pointer declaration");
     }
     if (node_ctl(n)->decl_var_count)
         cx->needs_fn = true;
@@ -6096,9 +6083,6 @@ static Obj *copy_node_obj(CopyCtx *cx, Obj *o) {
         obj_size_mut(vm, c)->objsize_init_assign  = NULL;
         obj_size_mut(vm, c)->objsize_derived_from = NULL;
     }
-    c->checked_prop_candidate = false;
-    if (obj_chk(c)->checked_prop_init_assign)
-        obj_chk_mut(vm, c)->checked_prop_init_assign = NULL;
     if (obj_attr(c)->cleanup_cur)
         obj_attr_mut(vm, c)->cleanup_cur = NULL;
     c->next                     = vm->compiler.locals;
