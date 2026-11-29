@@ -92,7 +92,7 @@ Constant folding covers integers up to 128 bits. Wider and decimal constant expr
 | Parse-site hooks | The parser calls comptime for a construct it cannot resolve (`docs/PLAN-hooks.md` at `bf1220f1`) |
 | Syntax macros and readers | Tokens in, tokens out; raw text in |
 | Operator definitions | Infix and prefix, with a precedence; `^^` and `<=>` are the first users |
-| Namespaced attribute definitions | Handlers keyed by namespace and name, `[[cccc::comptime(attribute("ns", "name"))]]` for `[[ns::name]]`, so libraries cannot collide with each other or with built-ins; today's lookup (`find_attribute_macro`) matches the bare name only |
+| Namespaced attribute definitions | Handlers keyed by namespace and name, `[[cccc::comptime(attribute("ns", "name"))]]` for `[[ns::name]]`, so libraries cannot collide with each other or with built-ins; a handler that names no namespace is `cccc`; today's lookup (`find_attribute_macro`) matches the bare name only |
 | Pragma definitions | `[[cccc::comptime(pragma("ns", "name"))]]` handlers for line pragmas and `begin`/`end` blocks, defined before use; `_Pragma` works through them |
 | Driver API | `CompileFile`, `AddPass`, `RunVM`, `RunNative`, `Spawn` |
 | CLI for libraries | Subcommands own their argv (`cccc test`, `cccc build`); add-ons load with `--use=lib` and read `-X key=value`. Project commands in `.cccc.toml` are trust class |
@@ -114,5 +114,4 @@ Rebuilt on m1, roughly in order: methods and operators, derive, templates, safet
 |---|---|
 | When to rewrite the preprocessor, parser and AST | Decided per subsystem by the size of the rewrite: small ones during m1 alongside the seams, large ones after m1 |
 | Readers and the preprocessor | Before or after preprocessing; how a reader's text ends |
-| Default namespace for attribute definitions | Require one (C23 reserves unprefixed names for the standard) · default to `cccc` · default to the library's own |
 | Diagnostics on lowered output | `#line` mapping, or cccc's own checks |
