@@ -45,6 +45,7 @@ Counts of loose tests are rough (`grep` over `tests/test_*.c` and `tests/macros/
 | Decimal (VM side) | `stdlib/decimal.c`, `stdlib/decimal_math.c`, BID build hooks | `decimal_math.h` | `vm-decimal.md` | `decimal` (rewritten as lowering-only) | ~7 |
 | Wide `_BitInt` runtime | `stdlib/wide_bitint*` VM side, the `wide_bitint` shim | — | `native-differences.md` rows | review | — |
 | Old spellings | `@name` rewrite, `^^`, backticks in `tokenize.c`/`preprocess.c`/`macros.c` | — | `syntax.md`, `macros-quoting.md`, `attributes-syntax.md` | converted | ~242 `@`, ~479 backtick (review) |
+| Directive routes | route detection in `preprocess.c`, `route` column of `attr_registry.c`, per-body macro isolation, `--allow-comptime-pp-bleed`, `--comptime-include-all`, `--emit-only` | — | `macros-includes.md`, route sections of `attributes-cccc.md`, `macros-emit.md`, `macros-execution.md#macro-isolation` | converted | ~68 files |
 | Compiler personas | `--output-compiler`, masks in `attr_registry.c`/`builtin_registry.c`, `-E` re-spelling, `--compiler-family` | — | `output-compiler.md`, `headers-sdk.md`, `headers-native.md` (system-header parts) | `attr_spellings` (review), `predefined_macros` (review) | ~42 |
 | System headers | `--use-system-headers`, `--sysroot`, `host_shadow_macros.h`, POSIX parts of `host_values.c` | — | `headers-sdk.md` | `frameworks`, `chk_glibc_entry_points` | — |
 | Fortify | `stdlib/fortify.c`, `_chk` builtin tables in `parse_decl.c` | — | `attributes-*` rows | `builtin_chk*`, `libc_fortify_extras`, `wide_fortify_extras` | ~2 |
@@ -81,7 +82,7 @@ Leaves first, so each step deletes code nothing else still needs.
 | 7 | VM safety | Opcodes, levels and detectors; prune optimiser paths that only served them. Debug-on-crash now fires only on VM-detected faults that remain (traps, aborts, signals) |
 | 8 | SIMD vectors, Apple blocks | `vector_size` and `ext_vector_type` become errors; drop the vector arm of `va_arg` in `include/stdarg.h` |
 | 9 | Numerics | Delete BID and the VM's wide runtime; add the VM refusals; folding capped at 128 bits |
-| 10 | Spellings | Add `__cccc_reflect(name)`; convert kept tests, examples and `include/cccc/*.h`; then delete `@name`, `^^` and backticks |
+| 10 | Spellings and directive routes | Add `__cccc_reflect(name)` and `#pragma cccc shared begin`/`end`; make file-scope macros visible to comptime bodies; convert kept tests, examples and `include/cccc/*.h` (routes to pragma blocks and mode macros); then delete `@name`, `^^`, backticks and directive routes |
 | 11 | Personas, system headers, fortify | Builtin and attribute rows lose their gcc/clang masks; `__has_*` answers what cccc supports |
 | 12 | POSIX runtime | Guest `<threads.h>` stays on the VM's pthread-based implementation |
 | 13 | Header prune | Keep the C23 set: `assert` `complex` `ctype` `errno` `fenv` `float` `inttypes` `iso646` `limits` `locale` `math` `setjmp` `signal` `stdalign` `stdarg` `stdatomic` `stdbit` `stdbool` `stdckdint` `stddef` `stdint` `stdio` `stdlib` `stdnoreturn` `string` `tgmath` `threads` `time` `uchar` `wchar` `wctype`, plus `dlfcn.h` and `include/cccc/` |

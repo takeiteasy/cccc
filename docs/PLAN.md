@@ -30,6 +30,8 @@ The comptime engine lives in cccc: the core offers mid-parse callbacks and a "ru
 | `@name` shorthand | Cut; `[[cccc::name]]` only | Syntax macro (m1) |
 | `^^name` | Becomes the keyword builtin `__cccc_reflect(name)` | Prefix operator definition (m1) |
 | Backtick templates | Cut | Reader (m1) |
+| Directive routes (`@comptime`, `@shared`, `@emit`, `@build`, `@test` on `#include`, `#define`, `#ifdef`, ...) | Cut for good. Comptime-only includes go in `#pragma cccc comptime begin`/`end`, emitted ones in `#pragma cccc emit begin`/`end`, mode gates use `__CCCC_BUILD_MODE__`/`__CCCC_TEST_MODE__`. File-scope macros are visible to comptime; `#pragma cccc shared begin`/`end` sends an include in a comptime block or extra input to runtime code too | — |
+| `#pragma cccc` set | Kept built in: `comptime`, `emit`, `shared`, `suite`, `config`, `link` (`checked` goes with checked pointers) | Pragma definitions (m1); all but `comptime` move to libraries (m2+) |
 | Templates, `@specialize`, packs | Cut | Hooks + passes (m2+) |
 | Methods, `[[cccc::operator]]`, struct-body forms, `<=>` | Cut | Hooks, operator definitions, syntax macros (m2+) |
 | `T.f()`, `T(args)`, keyed args, `@ctor`/`@default` | Cut | Syntax macros + hooks (m2+) |
@@ -90,6 +92,7 @@ Constant folding covers integers up to 128 bits. Wider and decimal constant expr
 | Parse-site hooks | The parser calls comptime for a construct it cannot resolve (`docs/PLAN-hooks.md` at `bf1220f1`) |
 | Syntax macros and readers | Tokens in, tokens out; raw text in |
 | Operator definitions | Infix and prefix, with a precedence; `^^` and `<=>` are the first users |
+| Pragma definitions | `[[cccc::comptime(pragma("ns", "name"))]]` handlers for line pragmas and `begin`/`end` blocks, defined before use; `_Pragma` works through them |
 | Driver API | `CompileFile`, `AddPass`, `RunVM`, `RunNative`, `Spawn` |
 | CLI for libraries | Subcommands own their argv (`cccc test`, `cccc build`); add-ons load with `--use=lib` and read `-X key=value`. Project commands in `.cccc.toml` are trust class |
 | Comptime API redesign | Around passes and hooks |
