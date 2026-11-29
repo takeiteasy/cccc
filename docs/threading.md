@@ -95,13 +95,8 @@ passes in the VM can still race under `-c=native`. Build the native output with
 
 | Feature | Guide |
 |---|---|
-| `#pragma omp` parallel regions | [openmp.md](openmp.md) |
-| `[[cccc::kernel]]` work-items | [kernels.md](kernels.md) |
 | `<pthread.h>`, `<threads.h>` and `<stdatomic.h>` coverage | [stdlib.md](stdlib.md) |
 | `_Thread_local`, `_Atomic` coverage | [coverage.md](coverage.md) |
-
-OpenMP regions and kernel launches run on one thread in the VM. Native output
-runs them on its own thread pool.
 
 ## Limitations
 

@@ -722,7 +722,7 @@ static void mb_put_fn_chain(MangleBuf *mb, Obj *fn) {
     Obj *chain[16];
     int  n = 0;
     for (Obj *o = fn; o && n < 16; o = obj_fn(o)->parent_fn)
-        if (!o->is_block && !o->is_omp_region && !o->is_omp_task)
+        if (!o->is_block)
             chain[n++] = o;
     while (n--) {
         mb_puts(mb, chain[n]->name);
@@ -779,20 +779,6 @@ static void mangle_tag(MangleBuf *mb, Type *ty, Token *tag, const char *kw,
                   mb->p);
 }
 
-static const char *addr_space_spelling(AddrSpace space) {
-    switch (space) {
-        case AS_GLOBAL:
-            return "global";
-        case AS_LOCAL:
-            return "local";
-        case AS_CONSTANT:
-            return "constant";
-        case AS_GENERIC:
-            return "generic";
-        default:
-            return "private";
-    }
-}
 
 static const char *checked_spelling(CheckedKind kind) {
     switch (kind) {
@@ -915,10 +901,6 @@ static void mangle_type(MangleBuf *mb, Type *ty, Token *site) {
     if (ty->kind == TY_PTR) {
         mangle_base(mb, ty, site);
         mb_puts(mb, checked_spelling(ty->checked_kind));
-        if (ty->addr_space != AS_NONE) {
-            mb_puts(mb, "_");
-            mb_puts(mb, addr_space_spelling(ty->addr_space));
-        }
         if (ty->is_const)
             mb_puts(mb, "_const");
         if (ty->is_volatile)
@@ -928,10 +910,6 @@ static void mangle_type(MangleBuf *mb, Type *ty, Token *site) {
         if (ty->is_atomic)
             mb_puts(mb, "_atomic");
         return;
-    }
-    if (ty->addr_space != AS_NONE) {
-        mb_puts(mb, addr_space_spelling(ty->addr_space));
-        mb_puts(mb, "_");
     }
     if (ty->is_const)
         mb_puts(mb, "const_");
@@ -2012,7 +1990,7 @@ typedef struct {
     Scope *scope;
     Obj   *current_fn, *locals;
     Node  *gotos, *labels, *current_switch;
-    void  *deferred_unused_labels, *objsize_queries, *omp_frames;
+    void             *deferred_unused_labels, *objsize_queries;
     char  *brk_label, *cont_label;
     int    brk_cleanup_depth, cont_cleanup_depth, cleanup_scope_depth;
     CleanupChainNode *cur_cleanup_chain;
@@ -2021,7 +1999,6 @@ typedef struct {
     bool         in_param_default, in_const_gvar_init, in_bitfield_width,
         in_type_lookahead, in_generic_assoc;
     Obj                *initializing_var;
-    AddrSpace          *addr_space_sink;
     PendingMemberAttrs *pma, *pma_tail;
     PendingMethod      *pm, *pm_tail;
     PendingParamAttrs  *ppa;
@@ -2039,7 +2016,6 @@ typedef struct {
     X(current_switch, current_switch)                                          \
     X(deferred_unused_labels, deferred_unused_labels)                          \
     X(objsize_queries, objsize_queries)                                        \
-    X(omp_frames, omp_frames)                                                  \
     X(brk_label, brk_label)                                                    \
     X(cont_label, cont_label)                                                  \
     X(brk_cleanup_depth, brk_cleanup_depth)                                    \
@@ -2057,7 +2033,6 @@ typedef struct {
     X(in_type_lookahead, in_type_lookahead)                                    \
     X(in_generic_assoc, in_generic_assoc)                                      \
     X(initializing_var, initializing_var)                                      \
-    X(addr_space_sink, addr_space_sink)                                        \
     X(pma, pending_member_attrs)                                               \
     X(pma_tail, pending_member_attrs_tail)                                     \
     X(pm, pending_methods)                                                     \
@@ -3047,7 +3022,7 @@ static bool match_args(Matcher *m, const Template *t, const PatList *pl,
 // Matches `arg` against the instance pattern `ip`: another pattern naming the
 // same template, or an instance of it made earlier.
 static bool match_inst(Matcher *m, Type *pat, InstPat *ip, Type *arg) {
-    if (!quals_equal(pat, arg) || pat->addr_space != arg->addr_space)
+    if (!quals_equal(pat, arg))
         return false;
     InstPat *other = inst_pat_of(m->arg_pt, arg);
     if (other)
@@ -3104,8 +3079,7 @@ static bool match_type(Matcher *m, Type *pat, Type *arg) {
         return match_inst(m, pat, ip, arg);
     if (!pattern_has_var(m->pt, pat))
         return same_arg_type(vm, pat, arg, m->site);
-    if (pat->kind != arg->kind || !quals_equal(pat, arg) ||
-        pat->addr_space != arg->addr_space)
+    if (pat->kind != arg->kind || !quals_equal(pat, arg))
         return false;
     switch (pat->kind) {
         case TY_PTR:

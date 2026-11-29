@@ -990,8 +990,8 @@ static Node *postfix(VirtualMachine *vm, Token **rest, Token *tok) {
         if (equal(tok, ".")) {
             add_type(vm, node);
             if (node->ty && is_vector(node->ty) &&
-                (vm->compiler.opencl || type_arr(node->ty)->vec_ext)) {
-                node = opencl_swizzle(vm, node, tok->next);
+                type_arr(node->ty)->vec_ext) {
+                node = vector_swizzle(vm, node, tok->next);
             } else {
                 Node *call = method_call(vm, &tok, node, tok);
                 if (call) {
@@ -2395,311 +2395,6 @@ static Node *overloaded_call(VirtualMachine *vm, Token **rest, Token *lparen,
     return funcall_parsed(vm, rest, p, new_var_node(vm, fn, site), args, keyed);
 }
 
-// __builtin_kernel_launch(kernel, global, local, args...) (cccc_launch in
-// <cccc/kernel.h>). The trailing arguments are checked and converted by
-// funcall() against the kernel's parameters; each is then packed into an
-// integer or float slot and handed to the __cccc_launch host function
-// (stdlib/kernel.c), which sets the argument registers for every work-item.
-// Under -c=native and -m the arguments go into temporaries instead and the
-// launch is outlined into a thunk that calls the kernel, which the C runtime
-// in src/shims/kernel/ runs once per work-item.
-// TODO: struct/union/vector arguments and more than 8 integer or 8 float
-// arguments need a generated per-launch thunk instead of register packing.
-// Copies a range into a temporary ahead of the call (struct copies clobber the
-// argument registers) and returns the temporary's address.
-static Node *kernel_launch_range(VirtualMachine *vm, Node *range, Token *tok,
-                                 const char *what, Node **seq) {
-    add_type(vm, range);
-    if (range->ty->kind != TY_STRUCT || range->ty->size != 32)
-        error_tok(vm, tok,
-                  "cccc_launch: %s range must be a cccc_range (include "
-                  "<cccc/kernel.h>)",
-                  what);
-    Obj  *tmp = new_lvar(vm, "", 0, range->ty);
-    Node *save =
-        new_binary(vm, ND_ASSIGN, new_var_node(vm, tmp, tok), range, tok);
-    *seq = *seq ? new_binary(vm, ND_COMMA, *seq, save, tok) : save;
-    return new_cast(vm, new_unary(vm, ND_ADDR, new_var_node(vm, tmp, tok), tok),
-                    ty_long);
-}
-
-static Node *kernel_launch_slot(VirtualMachine *vm, Obj *slots, int index,
-                                Node *value, Token *tok) {
-    Node *dst = new_unary(
-        vm, ND_DEREF,
-        new_add(vm, new_var_node(vm, slots, tok), new_num(vm, index, tok), tok),
-        tok);
-    return new_binary(vm, ND_ASSIGN, dst, value, tok);
-}
-
-static Node *find_kernel_local_marker(Node *node) {
-    for (; node && node->kind == ND_CAST; node = node->lhs)
-        if (node->is_kernel_local_arg)
-            return node;
-    return NULL;
-}
-
-// -c=native/-m: stores a converted argument in a temporary of its own type, so
-// the thunk can pass it on without the register packing the VM launcher uses.
-static Node *kernel_launch_arg_tmp(VirtualMachine *vm, Node *arg, Obj **tmp,
-                                   Token *tok) {
-    Type *ty        = copy_type(vm, arg->ty);
-    ty->is_const    = false;
-    ty->is_volatile = false;
-    *tmp            = new_lvar(vm, "", 0, ty);
-    return new_binary(vm, ND_ASSIGN, new_var_node(vm, *tmp, tok), arg, tok);
-}
-
-static Node *kernel_runtime_call(VirtualMachine *vm, const char *name,
-                                 const char *proto, Node *args, Type *ret,
-                                 Token *tok) {
-    Obj  *fn      = declare_runtime_fn(vm, name, proto);
-    Node *call    = new_unary(vm, ND_FUNCALL, new_var_node(vm, fn, tok), tok);
-    call->func_ty = fn->ty;
-    call->ty      = ret;
-    call->args    = args;
-    for (Node *arg = args; arg; arg = arg->next)
-        add_type(vm, arg);
-    return call;
-}
-
-// Outlines the launch into a nested function that calls the kernel with the
-// saved arguments. A call to it serializes as __cccc_kernel_launch(), which
-// runs it once per work-item.
-static Node *kernel_launch_thunk(VirtualMachine *vm, Token *start, Node *kernel,
-                                 Type *kernel_ty, Node *call, Obj **arg_tmp,
-                                 int *local_index, int nlocal, Obj *sizes,
-                                 Node *global, Node *local, Node *seq) {
-    Type *kernel_ptr = pointer_to(vm, kernel_ty);
-    Obj  *ktmp       = new_lvar(vm, "", 0, kernel_ptr);
-    Node *save_k     = new_binary(vm, ND_ASSIGN, new_var_node(vm, ktmp, start),
-                                  new_cast(vm, kernel, kernel_ptr), start);
-    seq = seq ? new_binary(vm, ND_COMMA, save_k, seq, start) : save_k;
-    Node         *gptr = kernel_launch_range(vm, global, start, "global", &seq);
-    Node         *lptr = kernel_launch_range(vm, local, start, "local", &seq);
-
-    OutlineRegion r =
-        outline_begin(vm, start,
-                      arena_format(vm, "__kernel_launch_%d",
-                                   vm->compiler.unique_name_counter++));
-    r.fn->is_kernel_thunk = true;
-    if (vm->compiler.kernel_test_run)
-        obj_attr_mut(vm, r.fn)->kernel_vm_launch = declare_runtime_fn(
-            vm, "__cccc_kernel_launch_vm",
-            "void __cccc_kernel_launch_vm(void *, void *, void *, void *, "
-            "void *, long, void *);");
-    Node  head            = {};
-    Node *cur             = &head;
-    int   i               = 0;
-    for (Node *arg = call->args; arg; arg = arg->next, i++) {
-        Node *value;
-        if (local_index[i] >= 0) {
-            Node *idx = new_num(vm, local_index[i], start);
-            Node *ptr =
-                kernel_runtime_call(vm, "__cccc_kernel_local_arg",
-                                    "void *__cccc_kernel_local_arg(long);", idx,
-                                    pointer_to(vm, ty_void), start);
-            value = new_cast(vm, ptr, arg->ty);
-        } else {
-            value = new_var_node(vm, arg_tmp[i], start);
-        }
-        cur = cur->next = value;
-    }
-    Node *invoke =
-        new_unary(vm, ND_FUNCALL, new_var_node(vm, ktmp, start), start);
-    invoke->func_ty = kernel_ty;
-    invoke->ty      = kernel_ty->return_ty;
-    invoke->args    = head.next;
-    add_type(vm, invoke->lhs);
-    for (Node *arg = invoke->args; arg; arg = arg->next)
-        add_type(vm, arg);
-    Node *body = new_node(vm, ND_BLOCK, start);
-    body->body = new_unary(vm, ND_EXPR_STMT, invoke, start);
-    outline_end(vm, &r, body);
-
-    Type  *thunk_ty = func_type(vm, ty_void);
-    Type  *void_ptr = pointer_to(vm, ty_void);
-    Type **tail     = &thunk_ty->params;
-    for (int k = 0; k < 5; k++) {
-        *tail = copy_type(vm, k == 3 ? ty_long : void_ptr);
-        tail  = &(*tail)->next;
-    }
-    Node args = {};
-    cur       = &args;
-    cur = cur->next = new_cast(vm, new_var_node(vm, ktmp, start), void_ptr);
-    cur = cur->next = new_cast(vm, gptr, void_ptr);
-    cur = cur->next = new_cast(vm, lptr, void_ptr);
-    cur = cur->next = new_num(vm, nlocal, start);
-    cur->next       = new_cast(vm, new_var_node(vm, sizes, start), void_ptr);
-    for (Node *arg = args.next; arg; arg = arg->next)
-        add_type(vm, arg);
-    Node *launch =
-        new_unary(vm, ND_FUNCALL, new_var_node(vm, r.fn, start), start);
-    launch->func_ty          = thunk_ty;
-    launch->ty               = ty_void;
-    launch->args             = args.next;
-    vm->compiler.kernel_used = true;
-    Node *result             = new_binary(vm, ND_COMMA, seq, launch, start);
-    add_type(vm, result);
-    return result;
-}
-
-static Node *kernel_launch(VirtualMachine *vm, Token **rest, Token *tok) {
-    Token *start = tok;
-    tok          = skip(vm, tok->next, "(");
-
-    Node *kernel = assign(vm, &tok, tok);
-    add_type(vm, kernel);
-    // A named function must be a kernel. A function pointer's type does not
-    // carry [[cccc::kernel]], so the launcher checks the target at run time.
-    Type *kernel_ty = kernel->ty;
-    while (kernel_ty->kind == TY_PTR)
-        kernel_ty = kernel_ty->base;
-    Node *named = kernel;
-    while (named->kind == ND_ADDR || named->kind == ND_CAST)
-        named = named->lhs;
-    bool named_non_kernel = named->kind == ND_VAR && named->var->is_function &&
-                            !named->var->is_kernel;
-    if (kernel_ty->kind != TY_FUNC || named_non_kernel)
-        error_tok(vm, start,
-                  "cccc_launch requires a [[cccc::kernel]] function");
-    // `&kernel` is typed as a pointer to a pointer; funcall() wants one level.
-    if (kernel->ty->kind == TY_PTR && kernel->ty->base->kind != TY_FUNC)
-        kernel = new_cast(vm, kernel, pointer_to(vm, kernel_ty));
-
-    tok          = skip(vm, tok, ",");
-    Node *global = assign(vm, &tok, tok);
-    tok          = skip(vm, tok, ",");
-    Node *local  = assign(vm, &tok, tok);
-    if (!equal(tok, ")"))
-        tok = skip(vm, tok, ",");
-
-    vm->compiler.kernel_launch_depth++;
-    Node *call = funcall(vm, rest, tok, kernel, NULL);
-    vm->compiler.kernel_launch_depth--;
-
-    bool native = vm->compiler.kernel_native;
-    Obj *islots = new_lvar(vm, "", 0, array_of(vm, ty_long, 8));
-    Obj *fslots =
-        native ? NULL : new_lvar(vm, "", 0, array_of(vm, ty_double, 8));
-    Obj  *arg_tmp[16] = {};
-    int   local_index[16];
-    Node *seq    = NULL;
-    int   nint = 0, nflt = 0, nlocal = 0, nargs = 0;
-    long  local_mask = 0;
-
-    Type *param      = kernel_ty->params;
-    for (Node *arg = call->args; arg; arg = arg->next, param = param->next) {
-        Node *store;
-        Node *local_marker = find_kernel_local_marker(arg);
-        local_index[nargs] = -1;
-        if (local_marker) {
-            if (!param || param->kind != TY_PTR ||
-                param->base->addr_space != AS_LOCAL)
-                error_tok(vm, arg->tok,
-                          "CCCC_LOCAL is only valid for a [[cccc::local]] "
-                          "pointer parameter");
-            local_mask |= 1L << nint;
-            if (native) {
-                local_index[nargs] = nlocal;
-                store = kernel_launch_slot(vm, islots, nlocal++,
-                                           local_marker->lhs, start);
-                nint++;
-            } else {
-                store = kernel_launch_slot(vm, islots, nint++,
-                                           local_marker->lhs, start);
-            }
-        } else if (param && param->kind == TY_PTR &&
-                   param->base->addr_space == AS_LOCAL) {
-            error_tok(vm, arg->tok,
-                      "a [[cccc::local]] pointer parameter needs a "
-                      "CCCC_LOCAL(bytes) argument");
-        } else if (is_flonum(arg->ty) && arg->ty->kind != TY_LDOUBLE) {
-            if (nflt == 8)
-                error_tok(vm, arg->tok,
-                          "cccc_launch takes at most 8 float arguments");
-            if (native)
-                store = kernel_launch_arg_tmp(vm, arg, &arg_tmp[nargs], start),
-                nflt++;
-            else
-                store = kernel_launch_slot(vm, fslots, nflt++,
-                                           new_cast(vm, arg, ty_double), start);
-        } else if (is_integer(arg->ty) || arg->ty->kind == TY_PTR ||
-                   arg->ty->kind == TY_BOOL || arg->ty->kind == TY_ENUM) {
-            if (nint == 8)
-                error_tok(vm, arg->tok,
-                          "cccc_launch takes at most 8 integer or pointer "
-                          "arguments");
-            if (native)
-                store = kernel_launch_arg_tmp(vm, arg, &arg_tmp[nargs], start),
-                nint++;
-            else
-                store = kernel_launch_slot(vm, islots, nint++,
-                                           new_cast(vm, arg, ty_long), start);
-        } else {
-            error_tok(vm, arg->tok,
-                      "cccc_launch does not support this kernel argument "
-                      "type");
-        }
-        seq = seq ? new_binary(vm, ND_COMMA, seq, store, start) : store;
-        nargs++;
-    }
-
-    if (native)
-        return kernel_launch_thunk(vm, start, kernel, kernel_ty, call, arg_tmp,
-                                   local_index, nlocal, islots, global, local,
-                                   seq);
-
-    Type  *launch_ty = func_type(vm, ty_long);
-    Type **tail      = &launch_ty->params;
-    for (int i = 0; i < 8; i++) {
-        *tail = copy_type(vm, ty_long);
-        tail  = &(*tail)->next;
-    }
-    Obj  *launch_fn = new_private_func_obj(vm, "__cccc_launch", launch_ty);
-
-    Node  head      = {};
-    Node *cur       = &head;
-    Node *fn_value =
-        new_cast(vm, new_cast(vm, kernel, pointer_to(vm, ty_void)), ty_long);
-    cur = cur->next = fn_value;
-    cur = cur->next = kernel_launch_range(vm, global, start, "global", &seq);
-    cur = cur->next = kernel_launch_range(vm, local, start, "local", &seq);
-    cur = cur->next = new_cast(vm, new_var_node(vm, islots, start), ty_long);
-    cur = cur->next = new_cast(vm, new_var_node(vm, fslots, start), ty_long);
-    cur = cur->next = new_num(vm, nint, start);
-    cur = cur->next = new_num(vm, nflt, start);
-    cur->next       = new_num(vm, local_mask, start);
-
-    for (Node *arg = head.next; arg; arg = arg->next)
-        add_type(vm, arg);
-    Node *launch =
-        new_unary(vm, ND_FUNCALL, new_var_node(vm, launch_fn, start), start);
-    launch->func_ty = launch_ty;
-    launch->ty      = launch_ty->return_ty;
-    launch->args    = head.next;
-    Node *result = seq ? new_binary(vm, ND_COMMA, seq, launch, start) : launch;
-    add_type(vm, result);
-    return result;
-}
-
-// __builtin_kernel_local(bytes) (CCCC_LOCAL): the size of a [[cccc::local]]
-// pointer parameter's memory, only meaningful as a cccc_launch argument.
-static Node *kernel_local_arg(VirtualMachine *vm, Token **rest, Token *tok) {
-    Token *start = tok;
-    if (!vm->compiler.kernel_launch_depth)
-        error_tok(vm, start,
-                  "CCCC_LOCAL is only valid as a cccc_launch "
-                  "argument");
-    tok         = skip(vm, tok->next, "(");
-    Node *bytes = assign(vm, &tok, tok);
-    *rest       = skip(vm, tok, ")");
-    Node *ptr =
-        new_cast(vm, new_cast(vm, bytes, ty_long), pointer_to(vm, ty_void));
-    ptr->is_kernel_local_arg = true;
-    return ptr;
-}
-
 // #1224: whether two _Generic association type-names collide under C23
 // 6.7.11p2 ("no two ... shall specify compatible types"). Two caveats over
 // a bare is_compatible():
@@ -3113,8 +2808,7 @@ static Node *build_atomic_fetch_op(VirtualMachine *vm, Token *tok, Node *obj,
         error_tok(vm, tok, "atomic builtin: first argument must be a pointer");
     // A typedef spelling such as atomic_char would keep _Atomic on the
     // temporaries.
-    Type *pointee =
-        copy_type(vm, unqualified(vm, without_addr_space(vm, obj->ty->base)));
+    Type *pointee   = copy_type(vm, unqualified(vm, obj->ty->base));
     pointee->origin = NULL;
     bool  is_ptr    = pointee->kind == TY_PTR;
     Type *val_ty    = is_ptr ? ty_long : pointee;
@@ -3213,7 +2907,7 @@ static Node *build_sync_cas(VirtualMachine *vm, Token *tok, Node *obj,
     add_type(vm, obj);
     if (!obj->ty || obj->ty->kind != TY_PTR)
         error_tok(vm, tok, "__sync builtin: first argument must be a pointer");
-    Type *pointee = unqualified(vm, without_addr_space(vm, obj->ty->base));
+    Type *pointee = unqualified(vm, obj->ty->base);
 
     Node  head    = {};
     Node *cur     = &head;
@@ -3441,10 +3135,6 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
     // typeclass.h where a matching CCCC type exists; TY_VECTOR has no gcc
     // counterpart so it gets a CCCC-specific code (used by <stdarg.h>'s
     // va_arg to detect a by-pointer variadic vector argument, ticket #721).
-    if (equal(tok, "__builtin_kernel_launch"))
-        return kernel_launch(vm, rest, tok);
-    if (equal(tok, "__builtin_kernel_local"))
-        return kernel_local_arg(vm, rest, tok);
 
     if (equal(tok, "__builtin_classify_type")) {
         tok           = skip(vm, tok->next, "(");
@@ -5160,8 +4850,6 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
                           "a @default cannot use a name declared in the "
                           "parameter list");
         }
-        if (vm->compiler.omp_frames && !vm->compiler.unevaluated)
-            sc = omp_note_use(vm, tok, sc);
 
         *rest        = tok->next;
 
@@ -5311,8 +4999,6 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
                 if (obj_init(sc->var)->lazy_quote)
                     return cc_quote_expand_lazy(vm, obj_init(sc->var)->lazy_quote,
                                                 /*want_stmt=*/false);
-                if (sc->var->is_kernel_local_obj)
-                    return kernel_local_ref(vm, sc->var, tok);
                 Node *var_node = new_var_node(vm, sc->var, tok);
                 if (sc->fn_ty)
                     var_node->ty = pointer_to(vm, sc->fn_ty);

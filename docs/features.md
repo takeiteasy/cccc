@@ -16,7 +16,6 @@ CCCC is a C23 compiler that runs programs on a built-in bytecode VM or lowers th
 | **C++ comparison** | How templates, operators, methods and comptime relate to their C++ counterparts ([cpp.md](cpp.md)) |
 | **C23 and extensions** | C89 through C23, GNU and MS extensions ([coverage.md](coverage.md)) |
 | **Decimal floating point** | `_Decimal32/64/128` via the Intel BID library, opt-in ([install.md](install.md)) |
-| **Kernels** | `[[cccc::kernel]]` and OpenCL C 1.2 over a grid of work-items; `-fopenmp` ([kernels.md](kernels.md), [opencl.md](opencl.md), [openmp.md](openmp.md)) |
 
 ## Tooling
 

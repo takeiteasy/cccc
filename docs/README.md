@@ -55,9 +55,6 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 
 | Guide | Covers |
 |---|---|
-| [kernels.md](kernels.md) | `[[cccc::kernel]]` over a grid of work-items |
-| [opencl.md](opencl.md) | Reading OpenCL C 1.2 kernels |
-| [openmp.md](openmp.md) | `-fopenmp` directives and `<omp.h>` |
 
 **Reference**
 

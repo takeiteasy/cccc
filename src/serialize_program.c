@@ -762,7 +762,7 @@ static bool any_real_include_replayed(VirtualMachine *vm) {
     return false;
 }
 
-// A captured `#include` of a cccc-only header (omp.h, stdbit.h, ...) names a
+// A captured `#include` of a cccc-only header (stdbit.h, uchar.h, ...) names a
 // file the host compiler cannot find, so -c=generated never replays it.
 static bool replay_is_cccc_only_include(VirtualMachine *vm,
                                         const char     *source) {
@@ -6049,7 +6049,6 @@ void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
 
         serialize_synth_f2i_helpers(f, &ctx, prog, true);
         serialize_type_defs_for_owner(f, &ctx, NULL);
-        serialize_threaded_shims(f, vm, prog, true); // #1368, #1394
         serialize_block_preamble(f, vm, &ctx, prog);
         serialize_nested_preamble(f, vm, &ctx, prog);      // #1074
         hoist_compiler_temp_anon_types(f, vm, &ctx, prog); // #1186
@@ -6217,7 +6216,6 @@ void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
             if (inst->is_function && obj_fn(inst)->body)
                 serialize_function(f, vm, &ctx, inst);
         }
-        serialize_omp_lock_shims(f, vm, prog, true); // #1368
         serialize_type_stats_report(&ctx);           // #1283
         serialize_type_index_reset();                // #1283
         same_type_memo_end();                        // #1283
@@ -6757,7 +6755,6 @@ void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
     // neighbours; also skips --emit-cccc internally (see its own comment).
     if (!generated_only)
         serialize_threads_shims(f, vm, prog);
-    serialize_threaded_shims(f, vm, prog, false); // #1368, #1394
     serialize_checked_shims(f, vm);
 
     // #1141: real definitions for <uchar.h>'s mbrtoc16/c16rtomb/mbrtoc32/
@@ -7082,8 +7079,6 @@ void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
 
     serialize_init_dispatchers(f, vm, &ctx, prog, generated_only,
                                no_emit_tests);
-    serialize_omp_lock_shims(f, vm, prog, false); // #1368
-    serialize_kernel_meta(f, vm, prog);    // #1394
 
     serialize_type_stats_report(
         &ctx);                    // #1283: no-op unless CCCC_TYPE_STATS set

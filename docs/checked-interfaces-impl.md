@@ -86,7 +86,7 @@ A plain array is also a propagation source. `Obj.checked_prop_plain` marks a loc
 | Another anchor on the same object with a shared sibling | Joins the group |
 | Anything else | Ends the group |
 
-With at least one sibling write, `group_move_stamp()` moves each anchor's five `checked_assign_*` fields onto a carrier `__cg = 0` wrapped after the last sibling write (`group_wrap_leaf()` rewrites that leaf in place into a comma). The source snapshot stays ahead of the pointer store. Codegen (`src/codegen_expr.c`) and `serialize_checked_assign()` read the stamp off any `ND_ASSIGN`, so `-c=native` needs no change. The last leaf of an expression-level comma chain never takes a carrier, since it carries the chain's value.
+With at least one sibling write, `group_move_stamp()` moves each anchor's five `checked_assign_*` fields onto a carrier `__cg = 0` wrapped after the last sibling write (`group_wrap_leaf()` rewrites that leaf in place into a comma). The source snapshot stays ahead of the pointer store. Codegen (`src/core/codegen_expr.c`) and `serialize_checked_assign()` read the stamp off any `ND_ASSIGN`, so `-c=native` needs no change. The last leaf of an expression-level comma chain never takes a carrier, since it carries the chain's value.
 
 ### Tracked rechecks
 

@@ -924,15 +924,6 @@ void test_checked_array_arguments(void) {
 }
 
 [[cccc::test]]
-void test_address_space_arguments(void) {
-    int n = 9;
-    [[cccc::global]] int *g = &n;
-    @inst(typeof(g), int) Pair a = {g, 1};
-    struct Pair_global_int_ptr_int b = a;
-    AssertEq(*b.first, 9);
-}
-
-[[cccc::test]]
 void test_block_argument(void) {
     int (^twice_it)(int) = ^(int x) { return x * 2; };
     @inst(int (^)(int), int) Pair a = {twice_it, 1};

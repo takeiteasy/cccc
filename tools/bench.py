@@ -463,7 +463,7 @@ def run_selfhost(args, root, log):
     log("  cccc -c=object per source...")
     worst = (0.0, "")
     for src in srcs:
-        if src == "src/main.c":
+        if src == "src/cccc/main.c":
             continue
         mb, code = peak_footprint_mb(
             [args.cccc, *cccc_flags, "-c=object", "-o", os.devnull, src], root

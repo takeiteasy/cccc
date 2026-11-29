@@ -1006,8 +1006,8 @@ static bool is_pragma_pack(Token *hash) {
     return tok && equal(tok, "pragma") && equal(tok->next, "pack");
 }
 
-// Returns true for `#pragma omp ...`. It is either lowered in place or
-// ignored, so replaying it at file scope is never right.
+// Returns true for `#pragma omp ...`. It is ignored, and replaying it at file
+// scope would hoist a statement pragma out of its function.
 static bool is_pragma_omp(Token *hash) {
     Token *tok = hash->next;
     return tok && equal(tok, "pragma") && equal(tok->next, "omp");
@@ -2977,16 +2977,6 @@ bool is_compiler_owned_header(const char *name) {
 // neither necessary nor sufficient here (stdckdint.h is owned and header-only,
 // so suppressing its replay alone is enough; stdbit.h is not owned but still
 // needs this).
-// <cccc/opencl.h>'s #defines are OpenCL spellings that only mean something to
-// cccc: replayed into -c=native output they rewrite the shim's own `global` and
-// `local` members. Its types are still re-derived like any cccc-only header's.
-static bool is_opencl_prelude_file(const char *name) {
-    static const char suffix[] = "cccc/opencl.h";
-    size_t            len      = name ? strlen(name) : 0;
-    return len >= sizeof(suffix) - 1 &&
-           !strcmp(name + len - (sizeof(suffix) - 1), suffix);
-}
-
 static bool is_cccc_supplied_only_header(const char *name) {
     static const char *cccc_only[] = {
         "stdbit.h",
@@ -2995,9 +2985,6 @@ static bool is_cccc_supplied_only_header(const char *name) {
         "uchar.h",
         "Availability.h",
         "decimal_math.h",
-        "omp.h",
-        "cccc/kernel.h",
-        "cccc/opencl.h",
         "cccc/derive.h",
         "cccc/json.h",
         "cccc/text.h",
@@ -3572,12 +3559,6 @@ static void register_stdlib_for_header(VirtualMachine *vm,
     if (hashmap_get(&vm->compiler.included_headers, header_name))
         return;
     hashmap_put(&vm->compiler.included_headers, header_name, (void *)1);
-
-    // Public cccc/ headers are disk-only, so they have no embedded-table entry.
-    if (!strcmp(header_name, "cccc/kernel.h")) {
-        register_kernel_functions(vm);
-        return;
-    }
 
     const char *fn_name = get_stdlib_reg_fn_name(header_name);
     if (!fn_name)
@@ -6380,45 +6361,6 @@ static Token *handle_pragma_pack(VirtualMachine *vm, Token *tok) {
 // Dispatch the body of a #pragma directive or a _Pragma() operator.
 // tok is the first content token (after "#pragma" / after the destringized
 // string).
-// `#pragma omp <directive...>` reaches the parser as the ordinary token
-// sequence `__cccc_omp ( <directive...> )` spliced in place of the line, so
-// clause arguments macro-expand and the parser needs no pragma token kind.
-// Returns the new head; *tail is the closing ")" whose next is whatever
-// followed the line.
-static Token *splice_omp_pragma(VirtualMachine *vm, Token *omp, Token **tail) {
-    Token *last = omp;
-    while (last->next->kind != TK_EOF && !last->next->at_bol)
-        last = last->next;
-
-    Token *head  = copy_token(vm, omp);
-    head->kind   = TK_IDENT;
-    head->loc    = "__cccc_omp";
-    head->len    = 10;
-    head->at_bol = false;
-    Token *lp    = copy_token(vm, omp);
-    lp->kind     = TK_PUNCT;
-    lp->loc      = "(";
-    lp->len      = 1;
-    lp->at_bol   = false;
-    Token *rp    = copy_token(vm, omp);
-    rp->kind     = TK_PUNCT;
-    rp->loc      = ")";
-    rp->len      = 1;
-    rp->at_bol   = false;
-
-    Token *first = omp->next;
-    rp->next     = last->next;
-    if (last == omp) {
-        lp->next = rp;
-    } else {
-        lp->next   = first;
-        last->next = rp;
-    }
-    head->next = lp;
-    *tail      = rp;
-    return head;
-}
-
 // Rewrites the `@inst` spellings in a Quote() template to the parser's form.
 Token *cc_rewrite_template_markers(VirtualMachine *vm, Token *toks) {
     Token *prev = NULL;
@@ -6436,39 +6378,12 @@ Token *cc_rewrite_template_markers(VirtualMachine *vm, Token *toks) {
     return toks;
 }
 
-// Rewrites each `_Pragma("omp ...")` in a Quote() template into the token
-// sequence `#pragma omp` produces, or drops it without -fopenmp.
-Token *cc_rewrite_pragma_operators(VirtualMachine *vm, Token *toks) {
-    Token  head = {};
-    Token *prev = &head;
-    head.next   = toks;
-    while (prev->next->kind != TK_EOF) {
-        Token *tok = prev->next;
-        if (!equal(tok, "_Pragma") || !equal(tok->next, "(")) {
-            prev = tok;
-            continue;
-        }
-        Token *str = tok->next->next;
-        if (str->kind != TK_STR || !equal(str->next, ")"))
-            error_tok(vm, tok, "_Pragma requires a string literal");
-        Token *after = str->next->next;
-        Token *body  = tokenize(
-            vm, new_file(vm, str->file->name, str->file->file_no,
-                         arena_format(vm, "%s\n", tok_lit(str)->str)));
-        if (!equal(body, "omp"))
-            error_tok(vm, tok,
-                      "only _Pragma(\"omp ...\") is supported in a Quote "
-                      "template");
-        if (vm->flags & CCCC_OPENMP) {
-            Token *tail;
-            prev->next = splice_omp_pragma(vm, body, &tail);
-            tail->next = after;
-            prev       = tail;
-        } else {
-            prev->next = after;
-        }
-    }
-    return head.next;
+// A Quote() template is parsed without preprocessing, so `_Pragma` cannot
+// take effect in it.
+void cc_reject_pragma_operators(VirtualMachine *vm, Token *toks) {
+    for (Token *tok = toks; tok->kind != TK_EOF; tok = tok->next)
+        if (equal(tok, "_Pragma"))
+            error_tok(vm, tok, "_Pragma is not supported in a Quote template");
 }
 
 static Token *handle_pragma_body(VirtualMachine *vm, Token *tok) {
@@ -6636,11 +6551,7 @@ static Token *handle_pragma_body(VirtualMachine *vm, Token *tok) {
         return handle_pragma_checked_scope(vm, tok);
     } else if (equal(tok, "pack")) {
         return handle_pragma_pack(vm, tok);
-    } else if (equal(tok, "omp") && (vm->flags & CCCC_OPENMP)) {
-        Token *tail;
-        return splice_omp_pragma(vm, tok, &tail);
-    } else if (equal(tok, "omp") ||
-               (equal(tok, "OPENCL") && vm->compiler.opencl)) {
+    } else if (equal(tok, "omp")) {
         do {
             tok = tok->next;
         } while (!tok->at_bol && tok->kind != TK_EOF);
@@ -6807,11 +6718,10 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                     continue;
                 }
                 // A `#pragma omp` inside a function body is a statement,
-                // not a file-scope directive: splice it to `__cccc_omp(...)`
-                // (or drop it without -fopenmp) exactly as in ordinary
-                // source, rather than hoisting it as an emit marker that
-                // would land a __builtin_emit_line__ call in the body. The
-                // raw line is still recorded so serialized output keeps it.
+                // not a file-scope directive: it is dropped as in ordinary
+                // source rather than hoisted as an emit marker, which would
+                // land a __builtin_emit_line__ call in the body. The raw line
+                // is still recorded so serialized output keeps it.
                 if (brace_depth > 0 && is_pragma_omp(start)) {
                     cc_record_emit_source(vm,
                                           copy_raw_directive_line(vm, start));
@@ -6984,13 +6894,6 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                                           tok->file->file_no, content));
                 tok = tok->next;
                 tok = skip(vm, tok, ")");
-                if (equal(pragma_toks, "omp") && (vm->flags & CCCC_OPENMP)) {
-                    Token *tail;
-                    Token *head = splice_omp_pragma(vm, pragma_toks, &tail);
-                    tail->next  = tok;
-                    tok         = head;
-                    continue;
-                }
                 handle_pragma_body(vm, pragma_toks);
                 continue;
             }
@@ -7277,7 +7180,6 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                 !_ac_generated_nonprimary && !_ac_in_function_include &&
                 // a #warning was already reported (or silenced) here
                 pp_directive(tok) != PP_WARNING && start->file &&
-                !is_opencl_prelude_file(start->file->name) &&
                 (cc_file_is_command_line_input(vm, start->file->name) ||
                  cc_file_is_cccc_only(vm, start->file->name)) &&
                 !(_ac && _ac->type == CTX_COMPTIME) && !is_pragma_cccc(start) &&
@@ -8454,9 +8356,6 @@ void init_macros(VirtualMachine *vm) {
     // what a native compiler on the same host would do (#824).
     if (vm->flags & CCCC_POSIX_EMULATION)
         define_macro(vm, "__CCCC_POSIX_EMULATION__", "1");
-
-    if (vm->flags & CCCC_OPENMP)
-        define_macro(vm, "_OPENMP", "201511");
 
     // Republish the host-side CCCC_HAS_NDBM build knob into the guest macro
     // namespace so include/ndbm.h can guard itself on Linux (#871).

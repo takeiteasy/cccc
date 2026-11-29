@@ -16,9 +16,6 @@
 //   posix_compat     --posix-emulation: ppoll, sched_*, gethostbyname_r, aio_fsync, in6_pktinfo
 //   canonical_const  canonical-to-host constants: nl_langinfo, setlocale, sched_*, sysconf, pathconf
 //   dlfcn            <dlfcn.h> over the VM's library registry
-//   pool             thread pool and barrier shared by omp and kernel
-//   omp              OpenMP runtime on the pool
-//   kernel           cccc_* work-item builtins and launcher on the pool
 //   checked          --checked-pointers checks (CHKR/CHKNT/CHKAB/CHKDC)
 //
 // wide_bitint, c23_math, c23_mem and c23_strtol each have one chunk,
@@ -133,18 +130,6 @@
     X(dlfcn, dlsym)                                                            \
     X(dlfcn, dlclose)                                                          \
     X(dlfcn, dlerror)                                                          \
-    X(pool, includes)                                                          \
-    X(pool, runtime)                                                           \
-    X(omp, includes)                                                           \
-    X(omp, tasks)                                                              \
-    X(omp, runtime)                                                            \
-    X(omp, lock_core)                                                          \
-    X(omp, locks)                                                              \
-    X(omp, nest_locks)                                                         \
-    X(omp, schedule)                                                           \
-    X(omp, api)                                                                \
-    X(kernel, includes)                                                        \
-    X(kernel, runtime)                                                         \
     X(checked, includes)                                                       \
     X(checked, runtime)
 

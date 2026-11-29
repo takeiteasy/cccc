@@ -21,12 +21,9 @@
     __has_c_attribute(clang::packed)
 #error gnu
 #endif
-#if !__has_c_attribute(cccc::kernel) || !__has_c_attribute(kernel) ||          \
-    __has_c_attribute(gnu::kernel)
+#if !__has_c_attribute(cccc::trusted) || !__has_c_attribute(trusted) ||        \
+    __has_c_attribute(gnu::trusted)
 #error cccc
-#endif
-#if !__has_c_attribute(cccc::global) || __has_c_attribute(global)
-#error address space
 #endif
 #if !__has_c_attribute(clang::overloadable) ||                                 \
     !__has_c_attribute(__clang__::overloadable) ||                             \

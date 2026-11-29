@@ -1,0 +1,2054 @@
+/*
+ CCCC: Comprehensiev C Compensation Compiler
+
+ Copyright (C) 2025 George Watson
+
+ This program is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+
+ This program is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+ This file was original part of chibicc by Rui Ueyama (MIT)
+ https://github.com/rui314/chibicc
+*/
+
+#include "internal.h"
+#include "parse_internal.h"
+
+#if defined(__aarch64__) || defined(__APPLE__)
+#define CCCC_HOST_FULL_WIDTH_VECTORS 0
+#else
+#define CCCC_HOST_FULL_WIDTH_VECTORS 1
+#endif
+
+// Type sizes now match standard C sizes with proper VM instruction support:
+// char=1, short=2, int=4, long=8
+Type *ty_void      = &(Type){TY_VOID, 1, 1};
+Type *ty_bool      = &(Type){TY_BOOL, 1, 1};
+Type *ty_nullptr_t = &(Type){TY_NULLPTR_T, 8, 8, true};
+
+Type *ty_char      = &(Type){TY_CHAR, 1, 1};
+Type *ty_short     = &(Type){TY_SHORT, 2, 2};
+Type *ty_int       = &(Type){TY_INT, 4, 4};
+Type *ty_long      = &(Type){TY_LONG, 8, 8};
+
+Type *ty_uchar     = &(Type){TY_CHAR, 1, 1, true};
+Type *ty_ushort    = &(Type){TY_SHORT, 2, 2, true};
+Type *ty_uint      = &(Type){TY_INT, 4, 4, true};
+Type *ty_ulong     = &(Type){TY_LONG, 8, 8, true};
+
+// Same size as ty_long/ty_ulong (TY_LONG, 8/8), distinct by is_long_long.
+Type *ty_llong = &(Type){TY_LONG, 8, 8, .is_long_long = true};
+Type *ty_ullong =
+    &(Type){TY_LONG, 8, 8, .is_unsigned = true, .is_long_long = true};
+
+Type *ty_float  = &(Type){TY_FLOAT, 4, 4};
+Type *ty_double = &(Type){TY_DOUBLE, 8, 8};
+
+// #1174: `long double`'s size/align is NOT the same across every supported
+// platform, unlike every other scalar type declared in this file. On macOS
+// arm64 `long double` IS `double` (8/8, verified against gcc-16 and clang);
+// macOS x86_64 and Linux x86_64 give it the 80-bit x87 extended format
+// (16/16 storage) and Linux aarch64 gives it IEEE binary128 (16/16) -- three
+// different *representations* that happen to share a size, which is why only
+// the size/align constant is branched here, not anything about how the VM
+// computes with it (the VM still always models long double arithmetic as a
+// plain 64-bit double on every platform -- a separate, pre-existing
+// precision gap tracked by #491, not introduced or fixed by this). Before
+// this fix the hardcoded 16/16 was silently wrong on macOS arm64 only,
+// reproduced as a real out-of-bounds write on every folded long-double
+// stride/offset under -c=native/-m (#1174).
+#if defined(__APPLE__) && defined(__aarch64__)
+Type *ty_ldouble = &(Type){TY_LDOUBLE, 8, 8};
+#else
+Type *ty_ldouble = &(Type){TY_LDOUBLE, 16, 16};
+#endif
+
+Type *ty_fcomplex = &(Type){
+    .kind = TY_COMPLEX, .size = 8, .align = 4, .base = &(Type){TY_FLOAT, 4, 4}};
+Type *ty_dcomplex = &(Type){.kind  = TY_COMPLEX,
+                            .size  = 16,
+                            .align = 8,
+                            .base  = &(Type){TY_DOUBLE, 8, 8}};
+// #1174: mirrors ty_ldouble's platform split -- a long double _Complex is
+// two long doubles back to back, so its size/align/base all move together.
+#if defined(__APPLE__) && defined(__aarch64__)
+Type *ty_ldcomplex = &(Type){.kind  = TY_COMPLEX,
+                             .size  = 16,
+                             .align = 8,
+                             .base  = &(Type){TY_LDOUBLE, 8, 8}};
+#else
+Type *ty_ldcomplex = &(Type){.kind  = TY_COMPLEX,
+                             .size  = 32,
+                             .align = 16,
+                             .base  = &(Type){TY_LDOUBLE, 16, 16}};
+#endif
+
+// C23 decimal floating-point: real IEEE-754-2008 decimal encoding (Intel BID)
+// when built with CCCC_HAS_DECIMAL=1. Declarations, sizeof, struct layout,
+// etc. work unconditionally; decimal literals/arithmetic are a compile
+// error without the library (see cccc_dec_encode_literal / gen_decimal_expr).
+Type *ty_decimal32  = &(Type){.kind = TY_DECIMAL32, .size = 4, .align = 4};
+Type *ty_decimal64  = &(Type){.kind = TY_DECIMAL64, .size = 8, .align = 8};
+Type *ty_decimal128 = &(Type){.kind = TY_DECIMAL128, .size = 16, .align = 16};
+
+Type       *ty_float16    = &(Type){.kind = TY_FLOAT16, .size = 2, .align = 2};
+
+static Type ty_error_obj = {TY_ERROR, 0, 1};
+Type       *ty_error     = &ty_error_obj;
+
+// C23 auto type-inference sentinel; never reaches codegen
+static Type ty_auto_obj = {TY_AUTO, 0, 0};
+Type       *ty_auto     = &ty_auto_obj;
+
+static Type ty_overload_obj = {TY_OVERLOAD, 0, 1};
+Type       *ty_overload     = &ty_overload_obj;
+
+static Type *new_type(VirtualMachine *vm, TypeKind kind, int size, int align) {
+    Type *ty = arena_alloc(&vm->compiler.parser_arena, sizeof(Type));
+    memset(ty, 0, sizeof(Type));
+    ty->kind  = kind;
+    ty->size  = size;
+    ty->align = align;
+    return ty;
+}
+
+// C23 _BitInt(N): bit-precise integer type, N in [1,65535] (BITINT_MAXWIDTH).
+// Container is the smallest of {1,2,4,8} bytes covering N bits for N<=64.
+// N>64 uses multi-word (address-based) storage; see src/stdlib/wide_bitint.c.
+// Values are truncated to N bits after arithmetic via mask/shift.
+Type *bitint_type(VirtualMachine *vm, Token *tok, int width, bool is_unsigned) {
+    if (width < 1)
+        error_tok(vm, tok, "_BitInt width must be at least 1, got %d", width);
+    if (!is_unsigned && width < 2)
+        error_tok(
+            vm, tok,
+            "signed _BitInt requires at least 2 bits (sign + value), got %d",
+            width);
+    if (width > 65535)
+        error_tok(vm, tok,
+                  "_BitInt width %d exceeds maximum 65535 (BITINT_MAXWIDTH)",
+                  width);
+
+    int sz;
+    if (width <= 8)
+        sz = 1;
+    else if (width <= 16)
+        sz = 2;
+    else if (width <= 32)
+        sz = 4;
+    else if (width <= 64)
+        sz = 8;
+    else
+        sz = (width + 63) / 64 * 8; // ceil to 8-byte word boundary
+    // #1135: alignment for the sz>8 containers. clang/gcc are NOT
+    // self-consistent across targets here, so "match clang" cannot be the
+    // rule -- verified via _Static_assert cross-checks (Homebrew clang 22
+    // darwin + Ubuntu clang 18 linux, all four supported host targets):
+    //   target            _BitInt(65..128) align   __int128 align
+    //   x86_64 (any OS)   8                        16
+    //   aarch64 (any OS)  16                       16
+    // The rule adopted instead: match the layout of the C that cccc itself
+    // *emits*. serialize_type.c's TY_BITINT arm lowers every 16-byte container
+    // (whether spelled _BitInt(65..128) or __int128) to host __int128 /
+    // unsigned __int128 on every target -- the only size==16 emission path,
+    // confirmed no native_resolve_std_ladder rung passes _BitInt(N) through
+    // directly. So giving every 16-byte container align 16 here keeps
+    // parse-time sizeof/_Alignof (folded at guest parse time, e.g. into a
+    // malloc() argument -- see #1127) matching what -c=native/-m's host
+    // compiler actually lays out on all four targets, closing the VM<->
+    // native split that was #1127's whole failure mode. The cost is a
+    // deliberate divergence from clang's own native _BitInt(65..128) on
+    // x86_64 (align 8 there); __int128 -- the spelling that actually shows
+    // up in real code and FFI-visible layouts -- is correct everywhere.
+    // sz>16 (N>128) stays at 8: sizeof(_BitInt(129))==24 and 24%16!=0, so
+    // 16-alignment isn't representable without inventing size padding that
+    // would break the word-count assumptions in src/stdlib/wide_bitint.c.
+    // No host compiler defines _BitInt(N>128) on any supported target
+    // anyway (#1121), so there's nothing to match.
+    int al;
+    if (sz <= 8)
+        al = sz;
+    else if (sz == 16)
+        al = 16;
+    else
+        al = 8;
+    Type *ty        = new_type(vm, TY_BITINT, sz, al);
+    ty->is_unsigned = is_unsigned;
+    ty->bit_width   = width;
+    return ty;
+}
+
+bool is_integer(Type *ty) {
+    if (!ty)
+        return false;
+    TypeKind k = ty->kind;
+    return k == TY_BOOL || k == TY_CHAR || k == TY_SHORT || k == TY_INT ||
+           k == TY_LONG || k == TY_ENUM || k == TY_BITINT;
+}
+
+// A _Bool bit-field zero-extends even though ty_bool is not is_unsigned.
+bool bitfield_is_unsigned(Type *ty) {
+    return ty->is_unsigned || ty->kind == TY_BOOL;
+}
+
+bool is_flonum(Type *ty) {
+    if (!ty)
+        return false;
+    return ty->kind == TY_FLOAT || ty->kind == TY_DOUBLE ||
+           ty->kind == TY_LDOUBLE;
+}
+
+// _Decimal32/64/128. Deliberately NOT is_flonum: a decimal value is
+// address-based (like a small struct / wide _BitInt), never routed through
+// the FReg/fregs[] file, so callers that gate on is_flonum() must not treat
+// decimal as flonum, or they'd force a 4/8/16-byte decimal value through a
+// flat 64-bit double register -- lossy for d32/d64, impossible for d128.
+bool is_float16(Type *ty) {
+    return ty && ty->kind == TY_FLOAT16;
+}
+
+bool is_decimal(Type *ty) {
+    if (!ty)
+        return false;
+    return ty->kind == TY_DECIMAL32 || ty->kind == TY_DECIMAL64 ||
+           ty->kind == TY_DECIMAL128;
+}
+
+// 0/1/2 for _Decimal32/64/128, or -1 for a non-decimal type.
+int dec_width_code(Type *ty) {
+    if (!ty)
+        return -1;
+    switch (ty->kind) {
+        case TY_DECIMAL32:
+            return 0;
+        case TY_DECIMAL64:
+            return 1;
+        case TY_DECIMAL128:
+            return 2;
+        default:
+            return -1;
+    }
+}
+
+bool is_complex(Type *ty) {
+    if (!ty)
+        return false;
+    return ty->kind == TY_COMPLEX;
+}
+
+bool is_numeric(Type *ty) {
+    if (!ty)
+        return false;
+    return is_integer(ty) || is_flonum(ty) || is_complex(ty) || is_decimal(ty);
+}
+
+bool is_vector(Type *ty) {
+    if (!ty)
+        return false;
+    return ty->kind == TY_VECTOR;
+}
+
+bool is_error_type(Type *ty) {
+    return ty && ty->kind == TY_ERROR;
+}
+
+// #1223: an enumerated type is compatible with the implementation-defined
+// integer type it was given (C17/C23 6.7.2.2), which is what gcc/clang
+// report from __builtin_types_compatible_p and match in a _Generic arm.
+// enum_specifier() (parse_types.c) already stamps size/align/is_unsigned
+// from that choice, so this reads them back rather than re-deriving. No
+// VirtualMachine is in scope here, so only the pre-built singletons may
+// be returned -- never a freshly constructed Type.
+static Type *enum_compat_type(Type *ty) {
+    if (type_agg(ty)->enum_base_type)
+        return type_agg(ty)->enum_base_type;
+    if (ty->size == 8)
+        return ty->is_unsigned ? ty_ulong : ty_long;
+    return ty->is_unsigned ? ty_uint : ty_int;
+}
+
+// Two spellings of "compatible types". The default (`strict` false, reached
+// via is_compatible()) is deliberately qualifier-*insensitive* -- C
+// 6.5.16.1/6.5.9p2 let a `char *` and a `const char *` be assigned and
+// compared, so the pointer-conversion and vector-operand diagnostics that
+// call is_compatible() must not fire on a qualifier mismatch. The strict
+// spelling keeps qualifiers, which is the C notion the _Generic arm match
+// and __builtin_types_compatible_p want.
+//
+// Because `_Atomic` is significant at nested positions (`_Atomic int *` and
+// `int *` are incompatible under both gcc and clang) but NOT at the top
+// level under gcc (`__builtin_types_compatible_p(_Atomic int, int)` is 1
+// under gcc, 0 under clang), one comparator is not enough. Four recursion
+// helpers, each naming exactly which top-level state it drops:
+//
+//   helper           drops cvr   drops _Atomic
+//   compat_body      yes         yes
+//   compat_adjusted  yes         no     (a function's adjusted param/return)
+//   compat_q         no          yes
+//   compat_nested    no          no     (every position below the top level)
+//
+// `family` selects the gcc vs clang reading at the three positions where the
+// two disagree (the is_compatible_qualified entry, a function's return type,
+// and an array's element type -- see the switch below). It is threaded
+// through every helper so the recursion composes; helpers that never branch
+// on it still forward it. is_compatible() and is_compatible_qualified_strict()
+// pin it to gcc, so only __builtin_types_compatible_p is policy-sensitive.
+static bool quals_match(Type *a, Type *b) {
+    // cvr only. `_Atomic` significance rides the compat_adjusted /
+    // compat_nested split above, never this function -- so _Generic arm
+    // selection (which strips the controlling type's own _Atomic first,
+    // parse_postfix.c) keeps matching a plain `int:` arm correctly.
+    return a->is_const == b->is_const && a->is_volatile == b->is_volatile &&
+           a->is_restrict == b->is_restrict;
+}
+
+static bool compat_body(Type *t1, Type *t2, bool strict,
+                        CCCCCompilerFamily family);
+
+static bool compat_q(Type *t1, Type *t2, bool strict,
+                     CCCCCompilerFamily family) {
+    if (strict && !quals_match(t1, t2))
+        return false;
+    return compat_body(t1, t2, strict, family);
+}
+
+// drops top-level cvr but keeps _Atomic -- the adjusted-type rule at a
+// function's parameter and (gcc) return positions.
+static bool compat_adjusted(Type *t1, Type *t2, bool strict,
+                            CCCCCompilerFamily family) {
+    if (strict && t1->is_atomic != t2->is_atomic)
+        return false;
+    return compat_body(t1, t2, strict, family);
+}
+
+// keeps cvr AND _Atomic -- every position below the top level.
+static bool compat_nested(Type *t1, Type *t2, bool strict,
+                          CCCCCompilerFamily family) {
+    if (strict && t1->is_atomic != t2->is_atomic)
+        return false;
+    return compat_q(t1, t2, strict, family);
+}
+
+static bool token_text_equal(const Token *a, const Token *b);
+
+static bool compat_body(Type *t1, Type *t2, bool strict,
+                        CCCCCompilerFamily family) {
+    if (t1 == t2)
+        return true;
+
+    // #1225: unwrap `origin` into compat_body, never compat_q. copy_type()
+    // sets origin, and a qualified Type is a copy-with-flag of its
+    // unqualified original -- re-running the qualifier check after the
+    // unwrap would compare against the stripped original and always fail.
+    // Any top-level _Atomic that mattered was already checked by
+    // compat_adjusted/compat_nested before control reached here.
+    if (t1->origin)
+        return compat_body(t1->origin, t2, strict, family);
+
+    if (t2->origin)
+        return compat_body(t1, t2->origin, strict, family);
+
+    // #1223: enum-vs-enum stays incompatible (two separately-declared enums
+    // are distinct types even at identical width/signedness -- verified
+    // against gcc-16/clang); only enum-vs-integer maps through its
+    // underlying type. The `kind != TY_ENUM` guards keep enum-vs-enum
+    // falling through to the switch's `default: false`; no recursion risk
+    // since an enum underlying type can never itself be TY_ENUM
+    // (parse_types.c rejects that).
+    if (t1->kind == TY_ENUM && t2->kind != TY_ENUM)
+        return compat_body(enum_compat_type(t1), t2, strict, family);
+    if (t2->kind == TY_ENUM && t1->kind != TY_ENUM)
+        return compat_body(t1, enum_compat_type(t2), strict, family);
+
+    // A variable length array is compatible with an array or another VLA of a
+    // compatible element type (C17 6.7.6.2p6).
+    if ((t1->kind == TY_VLA && (t2->kind == TY_VLA || t2->kind == TY_ARRAY)) ||
+        (t2->kind == TY_VLA && t1->kind == TY_ARRAY))
+        return compat_nested(t1->base, t2->base, strict, family);
+
+    if (t1->kind != t2->kind)
+        return false;
+
+    switch (t1->kind) {
+        case TY_CHAR:
+        case TY_SHORT:
+        case TY_INT:
+            return t1->is_unsigned == t2->is_unsigned;
+        case TY_LONG:
+            return t1->is_unsigned == t2->is_unsigned &&
+                   t1->is_long_long == t2->is_long_long;
+        case TY_BOOL:
+        case TY_FLOAT:
+        case TY_DOUBLE:
+        case TY_LDOUBLE:
+        case TY_DECIMAL32:
+        case TY_DECIMAL64:
+        case TY_DECIMAL128:
+        case TY_FLOAT16:
+            return true;
+        case TY_COMPLEX:
+            return compat_nested(t1->base, t2->base, strict, family);
+        case TY_PTR:
+            // #1225: the pointee's qualifiers count under `strict` -- this
+            // is where `char *` and `const char *` diverge. A pointee
+            // `_Atomic` counts too (`_Atomic int *` / `int *` incompatible
+            // under both gcc and clang), hence compat_nested.
+            return compat_nested(t1->base, t2->base, strict, family);
+        case TY_FUNC: {
+            // A function's return and parameter types are compared after
+            // adjustment, which drops their top-level cvr qualifiers (C:
+            // `void(const int)` and `void(int)` are compatible). `_Atomic`
+            // at those positions is significant under both families for a
+            // parameter, and under clang for the return type -- gcc drops
+            // it there too. compat_adjusted keeps _Atomic and drops cvr;
+            // compat_nested keeps both.
+            bool ret_ok = family == CCCC_COMPILER_FAMILY_CLANG
+                              ? compat_nested(t1->return_ty, t2->return_ty,
+                                              strict, family)
+                              : compat_adjusted(t1->return_ty, t2->return_ty,
+                                                strict, family);
+            if (!ret_ok)
+                return false;
+            if (t1->is_variadic != t2->is_variadic)
+                return false;
+
+            Type *p1 = t1->params;
+            Type *p2 = t2->params;
+            for (; p1 && p2; p1 = p1->next, p2 = p2->next)
+                if (!compat_adjusted(p1, p2, strict, family))
+                    return false;
+            return p1 == NULL && p2 == NULL;
+        }
+        case TY_ARRAY: {
+            // A qualifier on the element type qualifies the array itself,
+            // i.e. it is top-level: `char[3]` and `const char[3]` are
+            // compatible (verified against gcc-16/clang). `_Atomic` on the
+            // element is top-level too -- significant under clang, dropped
+            // under gcc, same split as the is_compatible_qualified entry.
+            bool elem_ok =
+                family == CCCC_COMPILER_FAMILY_CLANG
+                    ? compat_adjusted(t1->base, t2->base, strict, family)
+                    : compat_body(t1->base, t2->base, strict, family);
+            if (!elem_ok)
+                return false;
+            // Compatible when both element types match AND either length is
+            // unspecified (`-1`, the array_of() sentinel) or the two lengths
+            // are equal -- `int[3]`/`int[3]` and `int[3]`/`int[]` are
+            // compatible, `int[3]`/`int[4]` is not (all verified against
+            // gcc-16/clang).
+            return t1->array_len < 0 || t2->array_len < 0 ||
+                   t1->array_len == t2->array_len;
+        }
+        case TY_BITINT:
+            return t1->is_unsigned == t2->is_unsigned &&
+                   t1->bit_width == t2->bit_width;
+        case TY_NULLPTR_T:
+            return true;
+        case TY_VECTOR:
+            return type_arr(t1)->vec_len == type_arr(t2)->vec_len &&
+                   type_arr(t1)->vec_visible == type_arr(t2)->vec_visible &&
+                   compat_nested(t1->base, t2->base, strict, family);
+        case TY_STRUCT:
+        case TY_UNION: {
+            // Each translation unit of a multi-file run has its own Type for
+            // a tag, complete in one and opaque in another.
+            Token *tag1 = type_agg(t1)->struct_tag;
+            Token *tag2 = type_agg(t2)->struct_tag;
+            if (!tag1 || !tag2 || !token_text_equal(tag1, tag2))
+                return false;
+            return t1->size < 0 || t2->size < 0 || types_same_layout(t1, t2);
+        }
+        default:
+            return false;
+    }
+}
+
+bool is_compatible(Type *t1, Type *t2) {
+    // Qualifier-lax; never policy-sensitive.
+    return compat_body(t1, t2, false, CCCC_COMPILER_FAMILY_GCC);
+}
+
+// #1225: compatible with pointee (and deeper) qualifiers honored, but
+// top-level cvr qualifiers ignored -- the rule __builtin_types_compatible_p
+// follows. `family` selects whether top-level `_Atomic` (and array-element
+// `_Atomic`, and a function's return-type cvr) is significant: gcc drops it,
+// clang keeps it (--compiler-family, see docs/types.md). The _Generic
+// collision path passes gcc explicitly -- that construct is not
+// policy-sensitive.
+bool is_compatible_qualified(Type *t1, Type *t2, CCCCCompilerFamily family) {
+    if (family == CCCC_COMPILER_FAMILY_CLANG)
+        return compat_adjusted(t1, t2, true, family);
+    return compat_body(t1, t2, true, family);
+}
+
+// #1225: as is_compatible_qualified() but also compares the top-level cvr
+// qualifiers, and top-level `_Atomic` (both families agree here -- an
+// `_Atomic int:` and a plain `int:` _Generic association are distinct, and a
+// controlling expression whose own `_Atomic` was stripped by lvalue
+// conversion matches the plain arm). Used for _Generic arm selection /
+// collision.
+bool is_compatible_qualified_strict(Type *t1, Type *t2) {
+    return compat_nested(t1, t2, true, CCCC_COMPILER_FAMILY_GCC);
+}
+
+static bool token_text_equal(const Token *a, const Token *b) {
+    if (!a || !b)
+        return a == b;
+    return a->len == b->len && !memcmp(a->loc, b->loc, (size_t)a->len);
+}
+
+// Layout equality of two types that may come from different parses: a struct
+// is never `==` across them, so members are compared by name, offset and type.
+// A pointer compares its pointee's tag only, so recursive types terminate.
+bool types_same_layout(Type *a, Type *b) {
+    if (a == b)
+        return true;
+    if (!a || !b || a->kind != b->kind || a->size != b->size ||
+        a->align != b->align || a->is_unsigned != b->is_unsigned)
+        return false;
+    switch (a->kind) {
+        case TY_PTR: {
+            Type *pa = a->base, *pb = b->base;
+            if (pa && pb && pa->kind == pb->kind &&
+                (pa->kind == TY_STRUCT || pa->kind == TY_UNION))
+                return token_text_equal(type_agg(pa)->struct_tag,
+                                        type_agg(pb)->struct_tag);
+            return types_same_layout(pa, pb);
+        }
+        case TY_ARRAY:
+        case TY_VECTOR:
+            return a->array_len == b->array_len &&
+                   type_arr(a)->vec_len == type_arr(b)->vec_len &&
+                   types_same_layout(a->base, b->base);
+        case TY_FUNC: {
+            if (a->is_variadic != b->is_variadic ||
+                !types_same_layout(a->return_ty, b->return_ty))
+                return false;
+            Type *pa = a->params, *pb = b->params;
+            for (; pa && pb; pa = pa->next, pb = pb->next)
+                if (!types_same_layout(pa, pb))
+                    return false;
+            return !pa && !pb;
+        }
+        case TY_STRUCT:
+        case TY_UNION: {
+            if (!token_text_equal(type_agg(a)->struct_tag,
+                                  type_agg(b)->struct_tag) ||
+                a->is_flexible != b->is_flexible ||
+                a->is_packed != b->is_packed)
+                return false;
+            Member *ma = type_agg(a)->members, *mb = type_agg(b)->members;
+            for (; ma && mb; ma = ma->next, mb = mb->next) {
+                if (!token_text_equal(ma->name, mb->name) ||
+                    ma->offset != mb->offset ||
+                    ma->is_bitfield != mb->is_bitfield ||
+                    ma->bit_offset != mb->bit_offset ||
+                    ma->bit_width != mb->bit_width ||
+                    !types_same_layout(ma->ty, mb->ty))
+                    return false;
+            }
+            return !ma && !mb;
+        }
+        case TY_ENUM: {
+            EnumConstant *ea = type_agg(a)->enum_constants,
+                         *eb = type_agg(b)->enum_constants;
+            for (; ea && eb; ea = ea->next, eb = eb->next)
+                if (strcmp(ea->name, eb->name) || ea->value != eb->value)
+                    return false;
+            return !ea && !eb;
+        }
+        default:
+            return true;
+    }
+}
+
+#define TYPE_EXT_MUT(fn, field, T)                                             \
+    T *fn(VirtualMachine *vm, Type *t) {                                       \
+        if (!t->field) {                                                       \
+            t->field = arena_alloc(&vm->compiler.parser_arena, sizeof(T));     \
+            memset(t->field, 0, sizeof(T));                                    \
+        }                                                                      \
+        return t->field;                                                       \
+    }
+TYPE_EXT_MUT(type_agg_mut, agg, TypeAgg)
+TYPE_EXT_MUT(type_attrs_mut, attrs, TypeAttrs)
+TYPE_EXT_MUT(type_arr_mut, arr, TypeArr)
+TYPE_EXT_MUT(type_chk_mut, chk, TypeChecked)
+#undef TYPE_EXT_MUT
+
+// Copies *src over *dst, giving dst its own copy of every extension group.
+void type_assign(VirtualMachine *vm, Type *dst, const Type *src) {
+    *dst = *src;
+#define DUP(field, mut)                                                        \
+    if (src->field)                                                            \
+        *mut(vm, dst) = *src->field;
+    dst->agg   = NULL;
+    dst->attrs = NULL;
+    dst->arr   = NULL;
+    dst->chk   = NULL;
+    DUP(agg, type_agg_mut)
+    DUP(attrs, type_attrs_mut)
+    DUP(arr, type_arr_mut)
+    DUP(chk, type_chk_mut)
+#undef DUP
+}
+
+Token *type_tag_token(const Type *ty) {
+    switch (ty->kind) {
+        case TY_ENUM:
+            return type_agg(ty)->enum_tag;
+        case TY_STRUCT:
+        case TY_UNION:
+            return type_agg(ty)->struct_tag;
+        default:
+            return NULL;
+    }
+}
+
+Type *copy_type(VirtualMachine *vm, Type *ty) {
+    Type *ret = arena_alloc(&vm->compiler.parser_arena, sizeof(Type));
+    type_assign(vm, ret, ty);
+    ret->origin = ty;
+    return ret;
+}
+
+int vector_lanes(Type *ty) {
+    return type_arr(ty)->vec_visible ? type_arr(ty)->vec_visible
+                                     : type_arr(ty)->vec_len;
+}
+
+Type *unqualified(VirtualMachine *vm, Type *ty) {
+    if (!ty || ty->kind == TY_ERROR || ty->kind == TY_ARRAY)
+        return ty;
+    if (ty->is_const || ty->is_volatile || ty->is_restrict || ty->is_atomic) {
+        ty              = copy_type(vm, ty);
+        ty->is_const    = false;
+        ty->is_volatile = false;
+        ty->is_restrict = false;
+        ty->is_atomic   = false;
+    }
+    return ty;
+}
+
+Type *pointer_to(VirtualMachine *vm, Type *base) {
+    Type *ty        = new_type(vm, TY_PTR, 8, 8);
+    ty->base        = base;
+    ty->is_unsigned = true;
+    return ty;
+}
+
+Type *func_type(VirtualMachine *vm, Type *return_ty) {
+    // The C spec disallows sizeof(<function type>), but
+    // GCC allows that and the expression is evaluated to 1.
+    Type *ty      = new_type(vm, TY_FUNC, 1, 1);
+    ty->return_ty = return_ty;
+    return ty;
+}
+
+Type *array_of(VirtualMachine *vm, Type *base, int len) {
+    int sz;
+    if (len > 0 && __builtin_mul_overflow(base->size, len, &sz))
+        error("array size overflow: element size %d times length %d exceeds "
+              "INT_MAX",
+              base->size, len);
+    else
+        sz = base->size * len;
+    Type *ty      = new_type(vm, TY_ARRAY, sz, base->align);
+    ty->base      = base;
+    ty->array_len = len;
+    return ty;
+}
+
+// GNU __attribute__((vector_size(N))) type: `base` must be an arithmetic
+// scalar (int/float family), `bytes` is the total vector byte size (must be
+// an exact multiple of base->size). The VM substrate (tracker #72/#463,
+// widened by #722) supports power-of-two widths from 1 to 64 bytes.
+// The caller is expected to have already validated divisibility/size/width
+// via the vector_size attribute check in parse.c.
+Type *vector_of(VirtualMachine *vm, Type *base, int bytes) {
+    // Alignment follows the host ABI so -c=native, struct layout and FFI
+    // agree with the VM: aarch64 and macOS cap vector_size alignment at 16,
+    // Linux x86_64 aligns to the full width.
+    int align =
+        CCCC_HOST_FULL_WIDTH_VECTORS ? bytes : (bytes < 16 ? bytes : 16);
+    Type *ty    = new_type(vm, TY_VECTOR, bytes, align);
+    ty->base    = base;
+    type_arr_mut(vm, ty)->vec_len = bytes / base->size;
+    return ty;
+}
+
+// True if `ty`, or something it holds by value, carries an aligned(N) /
+// _Alignas(N) request rather than only a natural alignment.
+static bool type_has_user_align(Type *ty, int depth) {
+    if (!ty || depth > 32)
+        return false;
+    if (ty->user_align || ty->decl_align)
+        return true;
+    if (ty->kind == TY_ARRAY)
+        return type_has_user_align(ty->base, depth + 1);
+    if (ty->kind == TY_STRUCT || ty->kind == TY_UNION)
+        for (Member *m = type_agg(ty)->members; m; m = m->next)
+            if (m->explicit_align || type_has_user_align(m->ty, depth + 1))
+                return true;
+    return false;
+}
+
+// `_Alignof`/`__alignof__` of a type: its natural alignment, raised by an
+// aligned(N) written on the type itself (`typedef int i64 aligned(64)`).
+int type_alignof(Type *ty) {
+    return ty->decl_align > ty->align ? ty->decl_align : ty->align;
+}
+
+// The value of C11 `_Alignof(type)` / `_Alignas(type)`. gcc on x86_64 caps it
+// at 16 for a wide vector (and anything holding one) unless the alignment was
+// user-specified; -mavx / -mavx512f raise the cap to 32 / 64. Layout,
+// `__alignof__` and `_Alignof expr` keep the uncapped value. clang never caps.
+int c11_alignof(VirtualMachine *vm, Type *ty) {
+    int align = type_alignof(ty);
+    if (!CCCC_HOST_FULL_WIDTH_VECTORS)
+        return align;
+    int cap = vm->compiler.x86_isa >= 3   ? 64
+              : vm->compiler.x86_isa >= 1 ? 32
+                                          : 16;
+    if (align > cap &&
+        vm->compiler.compiler_family == CCCC_COMPILER_FAMILY_GCC &&
+        !type_has_user_align(ty, 0))
+        return cap;
+    return align;
+}
+
+// GNU vector comparison result type (tracker #715): same lane count/total
+// size as `vecty`, but with a same-width SIGNED integer element type
+// regardless of the operand's element type or signedness (GCC semantics --
+// verified against real gcc/clang: `v4sf == v4sf` yields a `v4si` mask, not
+// a float or unsigned result).
+Type *vector_mask_type(VirtualMachine *vm, Type *vecty) {
+    Type *base;
+    switch (vecty->base->size) {
+        case 1:
+            base = ty_char;
+            break;
+        case 2:
+            base = ty_short;
+            break;
+        case 4:
+            base = ty_int;
+            break;
+        default:
+            base = ty_long;
+            break;
+    }
+    return vector_of(vm, base, vecty->size);
+}
+
+Type *vla_of(VirtualMachine *vm, Type *base, Node *len) {
+    Type *ty    = new_type(vm, TY_VLA, 8, 8);
+    ty->base    = base;
+    type_arr_mut(vm, ty)->vla_len = len;
+    return ty;
+}
+
+// #973 follow-up: see the prototype comment (internal.h) and
+// Obj.deferred_vla_ptr_init (cccc.h). Only chases TY_PTR/TY_ARRAY -- a VLA
+// reached through a struct/union member or function return type can't
+// appear in a local's own declarator the way `int (*p)[n]` can, so those
+// chains are deliberately not walked.
+bool type_contains_vla(Type *ty) {
+    for (Type *t = ty; t; t = t->base) {
+        if (t->kind == TY_VLA)
+            return true;
+        if (t->kind != TY_PTR && t->kind != TY_ARRAY)
+            return false;
+    }
+    return false;
+}
+
+static bool node_has_side_effect(Node *n, int depth) {
+    if (!n || depth > 32)
+        return false;
+    switch (n->kind) {
+        case ND_FUNCALL:
+        case ND_ASSIGN:
+        case ND_STMT_EXPR:
+        case ND_CAS:
+        case ND_EXCH:
+        case ND_ASTORE:
+            return true;
+        default:
+            break;
+    }
+    return node_has_side_effect(n->lhs, depth + 1) ||
+           node_has_side_effect(n->rhs, depth + 1) ||
+           node_has_side_effect(node_ctl(n)->cond, depth + 1) ||
+           node_has_side_effect(node_ctl(n)->then, depth + 1) ||
+           node_has_side_effect(node_ctl(n)->els, depth + 1);
+}
+
+// True when `ty` has a `[*]` extent (a VLA row with no length expression).
+bool type_has_unspecified_vla(Type *ty) {
+    for (Type *t = ty; t; t = t->base)
+        if (t->kind == TY_VLA && !type_arr(t)->vla_len)
+            return true;
+    return false;
+}
+
+// True when evaluating a VLA extent in `ty` could be observed (a call, a
+// store).
+bool type_vla_extent_impure(Type *ty) {
+    for (Type *t = ty; t; t = t->base)
+        if (t->kind == TY_VLA && node_has_side_effect(type_arr(t)->vla_len, 0))
+            return true;
+    return false;
+}
+
+Type *enum_type(VirtualMachine *vm) {
+    return new_type(vm, TY_ENUM, 4, 4); // enums are int-sized (4 bytes)
+}
+
+Type *struct_type(VirtualMachine *vm) {
+    return new_type(vm, TY_STRUCT, 0, 1);
+}
+
+Type *union_type(VirtualMachine *vm) {
+    return new_type(vm, TY_UNION, 0, 1);
+}
+
+Type *block_type(VirtualMachine *vm, Type *return_ty, Type *params) {
+    Type *ty      = new_type(vm, TY_BLOCK, 8, 8); // Block pointers are 8 bytes
+    ty->return_ty = return_ty;
+    vm->compiler.any_block_type = true;
+    ty->params    = params;
+    return ty;
+}
+
+Type *complex_type_for(VirtualMachine *vm, Type *base) {
+    (void)vm;
+    if (!base || base->kind == TY_DOUBLE)
+        return ty_dcomplex;
+    if (base->kind == TY_FLOAT)
+        return ty_fcomplex;
+    if (base->kind == TY_LDOUBLE)
+        return ty_ldcomplex;
+    return ty_dcomplex;
+}
+
+// Integer promotion: Convert types smaller than int to int (C99 6.3.1.1)
+// char, short, and bit-fields promote to int if all values fit, else unsigned
+// int
+static Type *integer_promotion(Type *ty) {
+    // Don't promote error types or NULL
+    if (!ty || ty->kind == TY_ERROR)
+        return ty;
+
+    if (!is_integer(ty))
+        return ty;
+
+    // C23: _BitInt types are exempt from integer promotion (C23 6.3.1.1p2)
+    if (ty->kind == TY_BITINT)
+        return ty;
+
+    // Types smaller than int promote to int
+    if (ty->size < 4) {
+        // If it's unsigned and all values don't fit in int, promote to unsigned
+        // int But for char and short, int can hold all values of unsigned
+        // char/short Only need unsigned int if original type was already
+        // unsigned AND larger than what int can hold In our case, unsigned
+        // short max (65535) fits in int, so always promote to int
+        return ty_int;
+    }
+
+    return ty;
+}
+
+// Integer promotion of a unary +, ~ or shift operand. Qualifiers and a
+// typedef's aligned(N) are dropped too: the promoted result is plain `int`.
+Node *promote_operand(VirtualMachine *vm, Node *n) {
+    add_type(vm, n);
+    if (!is_integer(n->ty))
+        return n;
+    Type *promoted = unqualified(vm, integer_promotion(n->ty));
+    return promoted == n->ty ? n : new_cast(vm, n, promoted);
+}
+
+Type *default_promoted(Type *p) {
+    return p->kind == TY_FLOAT ? ty_double : integer_promotion(p);
+}
+
+// A K&R definition receives its arguments as the caller passes them: after the
+// default promotions, or as an earlier prototype declared them. Returns that
+// type when it differs from the declared parameter type, else NULL.
+Type *knr_param_passed_type(Obj *fn, Type *def_ty, Obj *param,
+                            Type *call_param) {
+    if (!def_ty || !def_ty->is_knr_def)
+        return NULL;
+    Type *passed = default_promoted(param->ty);
+    if (fn->ty != def_ty && !fn->ty->is_knr_def && call_param)
+        passed = call_param;
+    return is_compatible(passed, param->ty) ? NULL : passed;
+}
+
+// An identifier-list definition (`int f(a) char a; {}`) is compatible with a
+// prototype whose parameters are its parameters' promoted types; against `()`
+// only the return type matters. A definition following the prototype is also
+// accepted with its parameters as written, as gcc does.
+static bool knr_params_compatible(Type *old_ty, Type *new_ty) {
+    if (old_ty->is_unprototyped || new_ty->is_unprototyped)
+        return true;
+    if (old_ty->is_variadic != new_ty->is_variadic)
+        return false;
+    Type *po = old_ty->params;
+    Type *pn = new_ty->params;
+    for (; po && pn; po = po->next, pn = pn->next) {
+        Type *to = old_ty->is_knr_def ? default_promoted(po) : po;
+        Type *tn = new_ty->is_knr_def ? default_promoted(pn) : pn;
+        bool  ok = is_compatible(to, tn);
+        if (!ok && new_ty->is_knr_def && !old_ty->is_knr_def)
+            ok = is_compatible(po, pn);
+        if (!ok)
+            return false;
+    }
+    return !po && !pn;
+}
+
+// A parameter an unprototyped declaration can be paired with: its type must
+// survive the default argument promotions unchanged (C17 6.7.6.3p15).
+static bool survives_default_promotion(Type *p) {
+    return default_promoted(p) == p;
+}
+
+static bool fn_return_compatible(Type *a, Type *b, CCCCCompilerFamily family) {
+    return family == CCCC_COMPILER_FAMILY_CLANG
+               ? is_compatible_qualified_strict(a, b)
+               : is_compatible_qualified(a, b, family);
+}
+
+// Whether a function redeclaration agrees with the earlier declaration
+// (C17 6.2.7, 6.7.6.3p15). `()` before C23 is compatible with any
+// non-variadic prototype whose parameters are unchanged by the default
+// argument promotions; an unprototyped definition takes no parameters.
+bool is_compatible_fn_redecl(Type *old_ty, bool old_def, Type *new_ty,
+                             bool new_def, CCCCCompilerFamily family) {
+    if (!fn_return_compatible(old_ty->return_ty, new_ty->return_ty, family))
+        return false;
+    if (old_ty->is_unprototyped && new_ty->is_unprototyped)
+        return true;
+    if (old_ty->is_knr_def || new_ty->is_knr_def)
+        return knr_params_compatible(old_ty, new_ty);
+    if (!old_ty->is_unprototyped && !new_ty->is_unprototyped) {
+        // Not is_compatible_qualified(old_ty, new_ty): a function type copied
+        // to apply an attribute compares against its pre-attribute origin.
+        if (old_ty->is_variadic != new_ty->is_variadic)
+            return false;
+        Type *po = old_ty->params;
+        Type *pn = new_ty->params;
+        for (; po && pn; po = po->next, pn = pn->next)
+            if (!is_compatible_qualified(po, pn, family))
+                return false;
+        return !po && !pn;
+    }
+
+    Type *proto       = old_ty->is_unprototyped ? new_ty : old_ty;
+    bool  unproto_def = old_ty->is_unprototyped ? old_def : new_def;
+    if (proto->is_variadic)
+        return false;
+    if (unproto_def && proto->params)
+        return false;
+    for (Type *p = proto->params; p; p = p->next)
+        if (!survives_default_promotion(p))
+            return false;
+    return true;
+}
+
+// Whether `n` names storage whose address can be taken. A member chain is
+// judged by its root; an error-typed node passes so one error does not cascade.
+bool node_is_lvalue(Node *n, int flags) {
+    if (n->ty && is_error_type(n->ty))
+        return true;
+    Node *root = n;
+    while (root->kind == ND_MEMBER && root->lhs) {
+        if ((flags & LV_NO_BITFIELD) && root->member &&
+            root->member->is_bitfield)
+            return false;
+        root = root->lhs;
+    }
+    if ((flags & LV_NO_ARRAY) && n->ty && n->ty->kind == TY_ARRAY)
+        return false;
+    switch (root->kind) {
+        case ND_VAR:
+        case ND_DEREF:
+        case ND_VLA_PTR:
+            return true;
+        case ND_COMMA:
+            return (flags & LV_TEMP_COMMA) && !root->is_user_comma &&
+                   !root->is_operator_seq;
+        default:
+            return false;
+    }
+}
+
+void reject_rvalue(VirtualMachine *vm, Node *n, const char *msg) {
+    if (!node_is_lvalue(n, LV_TEMP_COMMA))
+        error_tok(vm, n->tok, "%s", msg);
+}
+
+// Integer conversion rank (C99 6.3.1.1): long > int > short > char
+// Approximation for C23 _BitInt: rank = bit_width, sufficient for N<=64.
+static int get_integer_rank(Type *ty) {
+    switch (ty->kind) {
+        case TY_LONG:
+            return ty->is_long_long ? 65 : 64;
+        case TY_INT:
+            return 32;
+        case TY_SHORT:
+            return 16;
+        case TY_CHAR:
+            return 8;
+        case TY_BOOL:
+            return 1;
+        case TY_ENUM:
+            if (type_agg(ty)->enum_base_type)
+                return get_integer_rank(type_agg(ty)->enum_base_type);
+            return 32; // default: int rank
+        case TY_BITINT:
+            return ty->bit_width;
+        default:
+            return -1;
+    }
+}
+
+// A typedef's aligned(N) rides on its Type (Type.decl_align). The common type
+// keeps it only when an operand's own type is the common type; two operands of
+// the same type with different requests yield the plain type, as in gcc/clang.
+// A fresh copy, so the operand's qualifiers don't leak into the result.
+static Type *common_keeping_align(VirtualMachine *vm, Type *plain, Type *a,
+                                  Type *b) {
+    bool ma = a->kind == plain->kind, mb = b->kind == plain->kind;
+    int  align = 0;
+    if (ma && mb)
+        align = a->decl_align == b->decl_align ? a->decl_align : 0;
+    else if (ma)
+        align = a->decl_align;
+    else if (mb)
+        align = b->decl_align;
+    if (!align)
+        return plain;
+    Type *ty       = copy_type(vm, plain);
+    ty->decl_align = align;
+    return ty;
+}
+
+static Type *arith_common_type(VirtualMachine *vm, Type *ty1, Type *ty2);
+
+// Usual arithmetic conversions (C99 6.3.1.8). The result is an rvalue type, so
+// it carries no qualifiers.
+static Type *get_common_type(VirtualMachine *vm, Type *ty1, Type *ty2) {
+    return unqualified(vm, arith_common_type(vm, ty1, ty2));
+}
+
+// Same-shape integer vectors that differ only in signedness: gcc and clang
+// accept them in operators.
+static bool vectors_differ_in_sign(VirtualMachine *vm, Type *a, Type *b) {
+    if (!is_vector(a) || !is_vector(b) || !is_integer(a->base) ||
+        !is_integer(b->base))
+        return false;
+    return a->size == b->size && a->base->size == b->base->size &&
+           type_arr(a)->vec_len == type_arr(b)->vec_len &&
+           type_arr(a)->vec_visible == type_arr(b)->vec_visible &&
+           a->base->is_unsigned != b->base->is_unsigned;
+}
+
+static Type *arith_common_type(VirtualMachine *vm, Type *ty1, Type *ty2) {
+    // Handle error types - propagate error
+    if (!ty1 || !ty2 || ty1->kind == TY_ERROR || ty2->kind == TY_ERROR)
+        return ty_error;
+
+    if (is_complex(ty1) || is_complex(ty2)) {
+        Type *base1 = is_complex(ty1) ? ty1->base : ty1;
+        Type *base2 = is_complex(ty2) ? ty2->base : ty2;
+        return complex_type_for(vm, get_common_type(vm, base1, base2));
+    }
+
+    // GNU vector_size vectors (tracker #72): must go before the `ty1->base`
+    // pointer-arithmetic check below, since a vector's `base` is its element
+    // type (mirroring array/pointer duality), not a pointee to decay to.
+    // vec op vec requires compatible vector types, or ones differing only in
+    // signedness (the result takes the left type); vec op scalar broadcasts
+    // the scalar (the caller inserts the splat cast via usual_arith_conv ->
+    // new_cast -> ND_CAST).
+    if (is_vector(ty1) || is_vector(ty2)) {
+        if (is_vector(ty1) && is_vector(ty2))
+            return is_compatible(ty1, ty2) ||
+                           vectors_differ_in_sign(vm, ty1, ty2)
+                       ? ty1
+                       : ty_error;
+        return is_vector(ty1) ? ty1 : ty2;
+    }
+
+    // C23 nullptr_t vs. pointer (or function, which decays to a pointer):
+    // the result is the pointer type, e.g. `ptr == nullptr`.
+    if (ty1->kind == TY_NULLPTR_T && (ty2->base || ty2->kind == TY_FUNC))
+        return ty2->base ? pointer_to(vm, ty2->base) : pointer_to(vm, ty2);
+    if (ty2->kind == TY_NULLPTR_T && (ty1->base || ty1->kind == TY_FUNC))
+        return ty1->base ? pointer_to(vm, ty1->base) : pointer_to(vm, ty1);
+
+    // Handle pointer arithmetic
+    if (ty1->base)
+        return pointer_to(vm, ty1->base);
+
+    // Handle function pointers
+    if (ty1->kind == TY_FUNC)
+        return pointer_to(vm, ty1);
+    if (ty2->kind == TY_FUNC)
+        return pointer_to(vm, ty2);
+
+    // C23 decimal floating types (#402): per the standard, mixing a decimal
+    // type with a standard (binary) floating type in an operation is a
+    // constraint violation, not an implicit conversion -- unlike int<->float,
+    // there's no common representation to convert through. Decimal<->decimal
+    // ranks _Decimal128 > _Decimal64 > _Decimal32 (by size, like the binary
+    // float steps below); decimal<->integer converts the integer operand to
+    // the decimal type. An explicit cast (DF2D3/DD2F3-backed) is always
+    // legal regardless of this rule -- it just isn't reached via
+    // usual_arith_conv/get_common_type.
+    if (is_decimal(ty1) || is_decimal(ty2)) {
+        if (is_flonum(ty1) || is_flonum(ty2))
+            return ty_error; // caller (usual_arith_conv) reports the diagnostic
+        if (is_decimal(ty1) && is_decimal(ty2))
+            return ty1->size >= ty2->size ? ty1 : ty2;
+        return is_decimal(ty1) ? ty1 : ty2;
+    }
+
+    // Step 1: If either operand has type long double, the other is converted to
+    // long double
+    if (ty1->kind == TY_LDOUBLE || ty2->kind == TY_LDOUBLE)
+        return common_keeping_align(vm, ty_ldouble, ty1, ty2);
+
+    // Step 2: Otherwise, if either operand has type double, the other is
+    // converted to double
+    if (ty1->kind == TY_DOUBLE || ty2->kind == TY_DOUBLE)
+        return common_keeping_align(vm, ty_double, ty1, ty2);
+
+    // Step 3: Otherwise, if either operand has type float, the other is
+    // converted to float
+    if (ty1->kind == TY_FLOAT || ty2->kind == TY_FLOAT)
+        return common_keeping_align(vm, ty_float, ty1, ty2);
+
+    if (ty1->kind == TY_FLOAT16 || ty2->kind == TY_FLOAT16)
+        return common_keeping_align(vm, ty_float16, ty1, ty2);
+
+    // Step 4: Otherwise, integer promotions are performed on both operands
+    ty1 = integer_promotion(ty1);
+    ty2 = integer_promotion(ty2);
+
+    // Step 5: If both operands have the same type, no further conversion is
+    // needed. For _BitInt, also require matching bit_width (different widths go
+    // to step 6).
+    if (ty1->kind == ty2->kind && ty1->is_unsigned == ty2->is_unsigned &&
+        ty1->is_long_long == ty2->is_long_long &&
+        (ty1->kind != TY_BITINT || ty1->bit_width == ty2->bit_width)) {
+        if (ty1->decl_align == ty2->decl_align)
+            return ty1;
+        // Two aligned(N) variants of one type: gcc takes the right operand's
+        // request, clang drops both.
+        Type *ty       = copy_type(vm, ty1);
+        ty->decl_align = vm->compiler.compiler_family == CCCC_COMPILER_FAMILY_GCC
+                             ? ty2->decl_align
+                             : 0;
+        return ty;
+    }
+
+    // Step 6: If both operands have signed integer types or both have unsigned
+    // integer types, the operand with lesser integer conversion rank is
+    // converted to the type of the operand with greater rank
+    if (ty1->is_unsigned == ty2->is_unsigned) {
+        return (get_integer_rank(ty1) >= get_integer_rank(ty2)) ? ty1 : ty2;
+    }
+
+    // Step 7: Otherwise, if the type of the operand with unsigned integer type
+    // has rank greater than or equal to the rank of the type of the other
+    // operand, the operand with signed integer type is converted to the type of
+    // the operand with unsigned integer type
+    Type *unsigned_ty = ty1->is_unsigned ? ty1 : ty2;
+    Type *signed_ty   = ty1->is_unsigned ? ty2 : ty1;
+
+    if (get_integer_rank(unsigned_ty) >= get_integer_rank(signed_ty))
+        return unsigned_ty;
+
+    // Step 8: Otherwise, if the type of the operand with signed integer type
+    // can represent all values of the type of the operand with unsigned integer
+    // type, the operand with unsigned integer type is converted to the type of
+    // the operand with signed integer type
+    if (signed_ty->size > unsigned_ty->size)
+        return signed_ty;
+
+    // Step 9: Otherwise, both operands are converted to the unsigned integer
+    // type corresponding to the type of the operand with signed integer type
+    // A copy's `origin` is the signed type, which compatibility unwraps to.
+    if (signed_ty->kind == TY_LONG)
+        return signed_ty->is_long_long ? ty_ullong : ty_ulong;
+    Type *result        = copy_type(vm, signed_ty);
+    result->is_unsigned = true;
+    result->decl_align  = 0;
+    return result;
+}
+
+// For many binary operators, we implicitly promote operands so that
+// both operands have the same type. Any integral type smaller than
+// int is always promoted to int. If the type of one operand is larger
+// than the other's (e.g. "long" vs. "int"), the smaller operand will
+// be promoted to match with the other.
+//
+// This operation is called the "usual arithmetic conversion".
+static void usual_arith_conv(VirtualMachine *vm, Node **lhs, Node **rhs) {
+    // #402: decimal<->binary-float mixing is a real diagnostic, not silent
+    // error-type propagation -- checked here (not left to get_common_type's
+    // ty_error return) because that return value is shared with genuine
+    // upstream-error propagation and must not be conflated with it.
+    if ((is_decimal((*lhs)->ty) && is_flonum((*rhs)->ty)) ||
+        (is_flonum((*lhs)->ty) && is_decimal((*rhs)->ty))) {
+        error_tok(vm, (*lhs)->tok,
+                  "operands of type '_Decimal' and a standard floating type "
+                  "may not be mixed implicitly; use an explicit cast");
+        return;
+    }
+    Type *ty = get_common_type(vm, (*lhs)->ty, (*rhs)->ty);
+    // Skip casting if we have error types - they propagate automatically
+    if (ty->kind == TY_ERROR)
+        return;
+    *lhs = new_cast(vm, *lhs, ty);
+    *rhs = new_cast(vm, *rhs, ty);
+}
+
+// Emit a -Wconversion / -Wsign-conversion / -Wfloat-conversion warning if the
+// implicit conversion from expr->ty to `to` is lossy.  Call this BEFORE
+// new_cast() so expr->ty is still the source type.
+//
+// Categories:
+//   -Wconversion      integer -> narrower integer (by size)
+//   -Wsign-conversion integer -> same-or-narrower integer with differing
+//   signedness -Wfloat-conversion float -> integer, integer -> float, or float
+//   -> narrower float
+//
+// Integer cases are suppressed when the source is a constant that fits in the
+// destination type (e.g. `char c = 0;` is silent).
+static void describe_conv_type(Type *ty, char *buf, size_t n) {
+    if (!is_vector(ty)) {
+        snprintf(buf, n, "scalar");
+        return;
+    }
+    int lanes = type_arr(ty)->vec_visible ? type_arr(ty)->vec_visible
+                                          : type_arr(ty)->vec_len;
+    snprintf(buf, n, "vector of %d %d-byte %s", lanes, ty->base->size,
+             is_flonum(ty->base)     ? "float"
+             : ty->base->is_unsigned ? "unsigned int"
+                                     : "int");
+}
+
+// gcc's vector comparison result converts to any vector of its size.
+static bool is_vector_compare(Node *expr) {
+    return expr->kind == ND_EQ || expr->kind == ND_NE || expr->kind == ND_LT ||
+           expr->kind == ND_LE;
+}
+
+// Implicit conversion involving a vector. gcc accepts only compatible
+// vectors; clang also accepts any same-size pair unless both are ext vectors.
+// Returns false when an error was recovered from.
+bool check_vector_conversion(VirtualMachine *vm, Node *expr, Type *to,
+                             const char *ctx, Token *tok) {
+    Type *from = expr ? expr->ty : NULL;
+    if (!from || !to || is_error_type(from) || is_error_type(to) ||
+        (!is_vector(from) && !is_vector(to)))
+        return true;
+
+    bool ok;
+    if (is_vector(from) != is_vector(to))
+        ok = false;
+    else if (is_vector_compare(expr))
+        ok = from->size == to->size;
+    else if (vm->compiler.compiler_family == CCCC_COMPILER_FAMILY_GCC ||
+             (type_arr(from)->vec_ext && type_arr(to)->vec_ext))
+        ok = is_compatible(from, to);
+    else
+        ok = from->size == to->size;
+    if (ok)
+        return true;
+
+    char fb[64], tb[64];
+    describe_conv_type(from, fb, sizeof fb);
+    describe_conv_type(to, tb, sizeof tb);
+    if (vm->collect_errors &&
+        error_tok_recover(vm, tok,
+                          "incompatible types when %s: cannot convert %s to %s",
+                          ctx, fb, tb))
+        return false;
+    error_tok(vm, tok, "incompatible types when %s: cannot convert %s to %s",
+              ctx, fb, tb);
+}
+
+void warn_implicit_conversion(VirtualMachine *vm, Node *expr, Type *to,
+                              Token *tok) {
+    if (!vm || !expr || !to || !expr->ty)
+        return;
+    Type *from = expr->ty;
+    // Skip error types and identical types.
+    if (from->kind == TY_ERROR || to->kind == TY_ERROR)
+        return;
+
+    // Check for discarded qualifiers in pointer assignments (e.g. const char*
+    // -> char*). This must come before the early return for same-kind types
+    // below.
+    if (from->kind == TY_PTR && to->kind == TY_PTR) {
+        Type *from_base = from->base;
+        Type *to_base   = to->base;
+        if (from_base && to_base) {
+            char buf[128];
+            buf[0] = '\0';
+            if (from_base->is_const && !to_base->is_const)
+                strcat(buf, "'const'");
+            if (from_base->is_volatile && !to_base->is_volatile) {
+                if (buf[0])
+                    strcat(buf, ", ");
+                strcat(buf, "'volatile'");
+            }
+            if (from_base->is_restrict && !to_base->is_restrict) {
+                if (buf[0])
+                    strcat(buf, ", ");
+                strcat(buf, "'restrict'");
+            }
+            if (buf[0]) {
+                int count = (from_base->is_const && !to_base->is_const) +
+                            (from_base->is_volatile && !to_base->is_volatile) +
+                            (from_base->is_restrict && !to_base->is_restrict);
+                warn_tok(vm, tok, CCCC_WARN_DISCARDED_QUALIFIERS,
+                         "assignment discards %s qualifier%s from pointer "
+                         "target type",
+                         buf, count > 1 ? "s" : "");
+            }
+        }
+        // -Wincompatible-pointer-types: non-void pointee type mismatch
+        if ((vm->compiler.warnings & CCCC_WARN_INCOMPATIBLE_POINTER_TYPES) &&
+            from_base && to_base && from_base->kind != TY_VOID &&
+            to_base->kind != TY_VOID && !is_compatible(from_base, to_base))
+            warn_tok(vm, tok, CCCC_WARN_INCOMPATIBLE_POINTER_TYPES,
+                     "incompatible pointer types");
+        return;
+    }
+
+    // -Wint-conversion: implicit integer <-> pointer conversion with no cast
+    // (e.g. `const char *p = 'a';` or `int n = some_ptr;`). Suppressed when
+    // the source is the null pointer constant `0`, matching the standard
+    // exemption for `T *p = 0;`.
+    if ((vm->compiler.warnings & CCCC_WARN_INT_CONVERSION) &&
+        ((to->kind == TY_PTR && is_integer(from)) ||
+         (from->kind == TY_PTR && is_integer(to)))) {
+        bool is_null_const =
+            to->kind == TY_PTR && expr->kind == ND_NUM && expr->val == 0;
+        if (!is_null_const)
+            warn_tok(vm, tok, CCCC_WARN_INT_CONVERSION,
+                     to->kind == TY_PTR
+                         ? "incompatible integer to pointer conversion"
+                         : "incompatible pointer to integer conversion");
+        return;
+    }
+
+    if (from->kind == to->kind && from->is_unsigned == to->is_unsigned)
+        return;
+
+    if (is_integer(from) && is_integer(to)) {
+        // Constant-fit suppression: if the value is known to fit, stay silent.
+        if (node_int_const_fits(vm, expr, to))
+            return;
+        if (from->size > to->size) {
+            // Narrowing: integer -> smaller integer.
+            warn_tok(
+                vm, tok, CCCC_WARN_CONVERSION,
+                "implicit conversion loses integer precision: %s%s to %s%s",
+                from->is_unsigned ? "unsigned " : "",
+                (from->kind == TY_LONG)    ? "long"
+                : (from->kind == TY_INT)   ? "int"
+                : (from->kind == TY_SHORT) ? "short"
+                                           : "char",
+                to->is_unsigned ? "unsigned " : "",
+                (to->kind == TY_LONG)    ? "long"
+                : (to->kind == TY_INT)   ? "int"
+                : (to->kind == TY_SHORT) ? "short"
+                                         : "char");
+        } else if (from->is_unsigned != to->is_unsigned) {
+            // Same-size (or widening) but signedness change.
+            warn_tok(vm, tok, CCCC_WARN_SIGN_CONVERSION,
+                     "implicit conversion changes signedness");
+        }
+        return;
+    }
+
+    if (is_flonum(from) || is_flonum(to)) {
+        if (is_integer(to)) {
+            // float -> integer (value always truncated).
+            warn_tok(vm, tok, CCCC_WARN_FLOAT_CONVERSION,
+                     "implicit conversion from floating-point to integer");
+        } else if (is_integer(from)) {
+            // integer -> float (may lose precision for large integers).
+            warn_tok(vm, tok, CCCC_WARN_FLOAT_CONVERSION,
+                     "implicit conversion from integer to floating-point");
+        } else if (is_flonum(from) && is_flonum(to) && from->size > to->size) {
+            // float narrowing: double -> float, long double -> double/float.
+            warn_tok(vm, tok, CCCC_WARN_FLOAT_CONVERSION,
+                     "implicit conversion loses floating-point precision");
+        }
+    }
+}
+
+// Check for a signed/unsigned comparison mismatch BEFORE usual_arith_conv
+// normalises signedness away.  Both operands must be integers after promotion.
+// Constant non-negative operands are exempted (e.g. `x < 5` is quiet).
+static void check_sign_compare(VirtualMachine *vm, Node *lhs, Node *rhs,
+                               Token *tok) {
+    if (!is_integer(lhs->ty) || !is_integer(rhs->ty))
+        return;
+    // Apply integer promotion to reflect what the comparison actually uses.
+    bool lhs_unsigned = integer_promotion(lhs->ty)->is_unsigned;
+    bool rhs_unsigned = integer_promotion(rhs->ty)->is_unsigned;
+    if (lhs_unsigned == rhs_unsigned)
+        return;
+    // Suppress when one operand is a non-negative integer constant.
+    if (lhs->kind == ND_NUM && lhs->val >= 0)
+        return;
+    if (rhs->kind == ND_NUM && rhs->val >= 0)
+        return;
+    warn_tok(vm, tok, CCCC_WARN_SIGN_COMPARE,
+             "comparison of integers with different signs");
+}
+
+static bool lhs_targets_initializing_var(Node *node, Obj *var) {
+    if (!node || !var)
+        return false;
+    switch (node->kind) {
+        case ND_VAR:
+        case ND_VLA_PTR:
+            return node->var == var;
+        case ND_MEMBER:
+        case ND_DEREF:
+            return lhs_targets_initializing_var(node->lhs, var);
+        case ND_ADD:
+        case ND_SUB:
+            return lhs_targets_initializing_var(node->lhs, var) ||
+                   lhs_targets_initializing_var(node->rhs, var);
+        case ND_CAST:
+            return lhs_targets_initializing_var(node->lhs, var);
+        default:
+            return false;
+    }
+}
+
+Type *flexible_declared_type(Type *ty) {
+    while (ty->origin && (ty->kind == TY_STRUCT || ty->kind == TY_UNION) &&
+           ty->is_flexible) {
+        Member *last = type_agg(ty)->members;
+        while (last && last->next)
+            last = last->next;
+        if (!last || last->ty->kind != TY_ARRAY || last->ty->array_len <= 0)
+            break;
+        ty = ty->origin;
+    }
+    return ty;
+}
+
+// A _Float16 value is its 16-bit pattern, so arithmetic and comparisons run in
+// float and the result is rounded back to _Float16: each operation rounds once.
+static Node *float16_to_float(VirtualMachine *vm, Node *n) {
+    return is_float16(n->ty) ? new_cast(vm, n, ty_float) : n;
+}
+
+static bool float16_operand_ok(Type *ty) {
+    return is_float16(ty) || is_numeric(ty) || is_complex(ty);
+}
+
+// Convert the operands of a binary node for evaluation. Returns true when the
+// result type is _Float16, so the caller rounds the float result back.
+static bool float16_binary_operands(VirtualMachine *vm, Node *node) {
+    Type *lt = node->lhs->ty;
+    Type *rt = node->rhs->ty;
+    if (!float16_operand_ok(lt) || !float16_operand_ok(rt))
+        error_tok(vm, node->tok,
+                  "invalid operands to binary expression (_Float16)");
+    bool half = !is_complex(lt) && !is_complex(rt) &&
+                is_float16(get_common_type(vm, lt, rt));
+    if (half) {
+        if (!is_float16(lt))
+            node->lhs = new_cast(vm, node->lhs, ty_float16);
+        if (!is_float16(rt))
+            node->rhs = new_cast(vm, node->rhs, ty_float16);
+    }
+    node->lhs = float16_to_float(vm, node->lhs);
+    node->rhs = float16_to_float(vm, node->rhs);
+    return half;
+}
+
+// The node becomes `(_Float16)(<its float form>)`; parents keep their pointer.
+static void float16_round_result(VirtualMachine *vm, Node *node) {
+    Node *inner = node_clone(vm, node);
+    inner->ty   = ty_float;
+    node->kind  = ND_CAST;
+    node->lhs   = inner;
+    node->rhs   = NULL;
+    node->ty    = copy_type(vm, ty_float16);
+}
+
+// Rewrites a node with a _Float16 operand into float arithmetic. True when the
+// node is fully typed and add_type is done with it.
+static bool lower_float16_operands(VirtualMachine *vm, Node *node) {
+    Node *c = node_ctl(node)->cond;
+    if (c && is_float16(c->ty) && node->kind != ND_SWITCH)
+        node_ctl_mut(vm, node)->cond = new_cast(vm, c, ty_bool);
+
+    bool l = node->lhs && is_float16(node->lhs->ty);
+    bool r = node->rhs && is_float16(node->rhs->ty);
+    if (!l && !r)
+        return false;
+
+    switch (node->kind) {
+        case ND_ADD:
+        case ND_SUB:
+        case ND_MUL:
+        case ND_DIV:
+            if (float16_binary_operands(vm, node)) {
+                node->ty = ty_float;
+                float16_round_result(vm, node);
+            } else {
+                usual_arith_conv(vm, &node->lhs, &node->rhs);
+                node->ty = node->lhs->ty;
+            }
+            return true;
+        case ND_EQ:
+        case ND_NE:
+        case ND_LT:
+        case ND_LE:
+            float16_binary_operands(vm, node);
+            usual_arith_conv(vm, &node->lhs, &node->rhs);
+            node->ty = ty_int;
+            return true;
+        case ND_NEG:
+            node->lhs = float16_to_float(vm, node->lhs);
+            node->ty  = ty_float;
+            float16_round_result(vm, node);
+            return true;
+        case ND_NOT:
+        case ND_LOGAND:
+        case ND_LOGOR:
+            if (l)
+                node->lhs = new_cast(vm, node->lhs, ty_bool);
+            if (r)
+                node->rhs = new_cast(vm, node->rhs, ty_bool);
+            node->ty = ty_int;
+            return true;
+        case ND_ASSIGN:
+        case ND_COMMA:
+        case ND_RETURN:
+        case ND_CAST:
+        case ND_EXPR_STMT:
+        case ND_ADDR:
+            return false;
+        default:
+            error_tok(vm, node->tok, "invalid operand of type _Float16");
+    }
+    return false;
+}
+
+// A scalar compared with a vector is splatted to the vector's type.
+static void splat_scalar_operand(VirtualMachine *vm, Node *node) {
+    bool lv = is_vector(node->lhs->ty), rv = is_vector(node->rhs->ty);
+    if (lv != rv && is_numeric(lv ? node->rhs->ty : node->lhs->ty))
+        usual_arith_conv(vm, &node->lhs, &node->rhs);
+}
+
+// A vector comparison of operands differing only in signedness runs in one
+// type: gcc's unsigned one when either side is unsigned, clang's left type.
+void unify_vector_sign(VirtualMachine *vm, Node **lhs, Node **rhs) {
+    if (!vectors_differ_in_sign(vm, (*lhs)->ty, (*rhs)->ty))
+        return;
+    if (vm->compiler.compiler_family == CCCC_COMPILER_FAMILY_CLANG ||
+        (*lhs)->ty->base->is_unsigned)
+        *rhs = new_cast(vm, *rhs, (*lhs)->ty);
+    else
+        *lhs = new_cast(vm, *lhs, (*rhs)->ty);
+}
+
+void add_type(VirtualMachine *vm, Node *node) {
+    if (!node || (node->ty && node->kind != ND_COMPLEX))
+        return;
+
+    add_type(vm, node->lhs);
+    add_type(vm, node->rhs);
+    add_type(vm, node_ctl(node)->cond);
+    add_type(vm, node_ctl(node)->then);
+    add_type(vm, node_ctl(node)->els);
+    add_type(vm, node_ctl(node)->init);
+    add_type(vm, node_ctl(node)->inc);
+
+    for (Node *n = node->body; n; n = n->next)
+        add_type(vm, n);
+    for (Node *n2 = node->args; n2; n2 = n2->next)
+        add_type(vm, n2);
+
+    // Propagate error type from operands - prevents cascading errors
+    if ((node->lhs && node->lhs->ty && is_error_type(node->lhs->ty)) ||
+        (node->rhs && node->rhs->ty && is_error_type(node->rhs->ty)) ||
+        (node_ctl(node)->cond && node_ctl(node)->cond->ty &&
+         is_error_type(node_ctl(node)->cond->ty))) {
+        node->ty = ty_error;
+        return;
+    }
+
+    cc_overload_reject(vm, node->lhs);
+    cc_overload_reject(vm, node->rhs);
+    cc_overload_reject(vm, node_ctl(node)->cond);
+    cc_overload_reject(vm, node_ctl(node)->then);
+    cc_overload_reject(vm, node_ctl(node)->els);
+    for (Node *n2 = node->args; n2; n2 = n2->next)
+        cc_overload_reject(vm, n2);
+
+    if (lower_float16_operands(vm, node))
+        return;
+
+    switch (node->kind) {
+        case ND_NUM:
+            // Parser already sets the correct type from token (ty_double
+            // for 3.14, etc.) Don't override it here!
+            return;
+        case ND_COMPLEX:
+            if (node->val == 0) {
+                node->ty =
+                    complex_type_for(vm, node->ty ? node->ty->base : ty_double);
+                if (node->lhs)
+                    node->lhs = new_cast(vm, node->lhs, node->ty->base);
+                if (node->rhs)
+                    node->rhs = new_cast(vm, node->rhs, node->ty->base);
+            } else if (node->val == 1 || node->val == 2) {
+                if (!is_complex(node->lhs->ty))
+                    node->lhs =
+                        new_cast(vm, node->lhs, complex_type_for(vm, node->ty));
+            } else if (node->val == 3) {
+                if (!is_complex(node->lhs->ty))
+                    node->lhs = new_cast(vm, node->lhs, node->ty);
+            }
+            return;
+        case ND_ADD:
+        case ND_SUB:
+        case ND_MUL:
+        case ND_DIV:
+        case ND_MOD:
+        case ND_BITAND:
+        case ND_BITOR:
+        case ND_BITXOR:
+            // GNU vector_size vectors (tracker #72, #715): element-wise
+            // +,-,*,/ (float and, as of #715, integer lanes), %, &, |, ^
+            // (integer lanes only -- GCC rejects these on float vectors too)
+            // and unary - are supported (see gen_vector_expr in codegen.c).
+            // Integer division/modulo trap per-lane on a zero divisor or
+            // MIN/-1 overflow (see op_DIVC_fn-style traps in ops.c).
+            if (is_vector(node->lhs->ty) || is_vector(node->rhs->ty)) {
+                if (is_vector(node->lhs->ty) && is_vector(node->rhs->ty) &&
+                    !is_compatible(node->lhs->ty, node->rhs->ty) &&
+                    !vectors_differ_in_sign(vm, node->lhs->ty, node->rhs->ty))
+                    error_tok(vm, node->tok,
+                              "vector types do not match in binary expression");
+                Type *elem = is_vector(node->lhs->ty) ? node->lhs->ty->base
+                                                      : node->rhs->ty->base;
+                if ((node->kind == ND_MOD || node->kind == ND_BITAND ||
+                     node->kind == ND_BITOR || node->kind == ND_BITXOR) &&
+                    !is_integer(elem))
+                    error_tok(
+                        vm, node->tok,
+                        "'%s' is not supported on floating-point vector types",
+                        node->kind == ND_MOD      ? "%"
+                        : node->kind == ND_BITAND ? "&"
+                        : node->kind == ND_BITOR  ? "|"
+                                                  : "^");
+            }
+            usual_arith_conv(vm, &node->lhs, &node->rhs);
+            node->ty = node->lhs->ty;
+            return;
+        case ND_NEG: {
+            Type *ty = get_common_type(vm, ty_int, node->lhs->ty);
+            if (node->lhs->ty->decl_align)
+                ty = get_common_type(vm, node->lhs->ty, node->lhs->ty);
+            node->lhs = new_cast(vm, node->lhs, ty);
+            node->ty  = ty;
+            return;
+        }
+        case ND_ASSIGN:
+            // #974: a TY_VLA lvalue is rejected the same way TY_ARRAY is
+            // above (e.g. `v[1] = w[2];` where each side is itself a VLA row
+            // in a multi-dimensional VLA -- whole-row assignment must error
+            // "not an lvalue", matching the TY_ARRAY case). ND_VLA_PTR is
+            // excluded: it carries its variable's own TY_VLA type (see the
+            // ND_VLA_PTR case below in this same function) and every VLA
+            // declaration lowers to `ND_ASSIGN(new_vla_ptr(var), alloca(...))`
+            // (parse.c) -- without this exclusion every VLA declaration
+            // would become a compile error.
+            if (node->lhs->ty->kind == TY_ARRAY ||
+                (node->lhs->ty->kind == TY_VLA &&
+                 node->lhs->kind != ND_VLA_PTR)) {
+                if (vm->collect_errors &&
+                    error_tok_recover(vm, node->lhs->tok, "not an lvalue")) {
+                    node->ty = ty_error;
+                    return;
+                }
+                error_tok(vm, node->lhs->tok, "not an lvalue");
+            }
+            // Check for const-correctness
+            // Allow initialization (when initializing_var is set and matches)
+            bool is_initialization = lhs_targets_initializing_var(
+                node->lhs, vm->compiler.initializing_var);
+
+            if (node->lhs->ty->is_const && !is_initialization) {
+                if (vm->collect_errors &&
+                    error_tok_recover(
+                        vm, node->lhs->tok,
+                        "cannot assign to const-qualified variable")) {
+                    node->ty = ty_error;
+                    return;
+                }
+                error_tok(vm, node->lhs->tok,
+                          "cannot assign to const-qualified variable");
+            }
+            if (!is_initialization &&
+                !check_vector_conversion(vm, node->rhs, node->lhs->ty,
+                                         "assigning", node->tok)) {
+                node->ty = ty_error;
+                return;
+            }
+            if (node->lhs->ty->kind != TY_STRUCT &&
+                node->lhs->ty->kind != TY_UNION) {
+                warn_implicit_conversion(vm, node->rhs, node->lhs->ty,
+                                         node->lhs->tok);
+                cc_check_checked_scope_conv(vm, node->rhs, node->lhs->ty,
+                                            node->lhs->tok);
+                node->rhs = new_cast(vm, node->rhs, node->lhs->ty);
+            }
+            node->ty = unqualified(vm, node->lhs->ty);
+            return;
+        case ND_EQ:
+        case ND_NE:
+            if (is_complex(node->lhs->ty) || is_complex(node->rhs->ty)) {
+                usual_arith_conv(vm, &node->lhs, &node->rhs);
+                node->ty = ty_int;
+                return;
+            }
+            // GNU vector_size vectors (tracker #715): a vector comparison
+            // yields a per-lane all-ones(-1)/all-zero mask in a same-width
+            // SIGNED integer vector (GCC semantics, verified against real
+            // gcc/clang), not a scalar int.
+            if (is_vector(node->lhs->ty) || is_vector(node->rhs->ty)) {
+                splat_scalar_operand(vm, node);
+                if (is_vector(node->lhs->ty) && is_vector(node->rhs->ty))
+                    unify_vector_sign(vm, &node->lhs, &node->rhs);
+                if (!is_vector(node->lhs->ty) || !is_vector(node->rhs->ty) ||
+                    !is_compatible(node->lhs->ty, node->rhs->ty))
+                    error_tok(vm, node->tok,
+                              "vector types do not match in comparison");
+                node->ty = vector_mask_type(vm, node->lhs->ty);
+                return;
+            }
+            check_sign_compare(vm, node->lhs, node->rhs, node->tok);
+            usual_arith_conv(vm, &node->lhs, &node->rhs);
+            node->ty = ty_int;
+            return;
+        case ND_LT:
+        case ND_LE:
+            if (is_complex(node->lhs->ty) || is_complex(node->rhs->ty))
+                error_tok(
+                    vm, node->tok,
+                    "ordered comparison of complex values is not supported");
+            if (is_vector(node->lhs->ty) || is_vector(node->rhs->ty)) {
+                splat_scalar_operand(vm, node);
+                if (is_vector(node->lhs->ty) && is_vector(node->rhs->ty))
+                    unify_vector_sign(vm, &node->lhs, &node->rhs);
+                if (!is_vector(node->lhs->ty) || !is_vector(node->rhs->ty) ||
+                    !is_compatible(node->lhs->ty, node->rhs->ty))
+                    error_tok(vm, node->tok,
+                              "vector types do not match in comparison");
+                node->ty = vector_mask_type(vm, node->lhs->ty);
+                return;
+            }
+            check_sign_compare(vm, node->lhs, node->rhs, node->tok);
+            usual_arith_conv(vm, &node->lhs, &node->rhs);
+            node->ty = ty_int;
+            return;
+        case ND_FUNCALL:
+            node->ty = unqualified(vm, node->func_ty->return_ty);
+            return;
+        case ND_NOT:
+        case ND_LOGOR:
+        case ND_LOGAND:
+            require_value(vm, node->lhs);
+            if (node->rhs)
+                require_value(vm, node->rhs);
+            node->ty = ty_int;
+            return;
+        case ND_BITNOT:
+            // GNU vector_size vectors (tracker #715): ~v is supported on
+            // integer-lane vectors only (matches & | ^).
+            if (is_vector(node->lhs->ty) && !is_integer(node->lhs->ty->base))
+                error_tok(
+                    vm, node->tok,
+                    "'~' is not supported on floating-point vector types");
+            node->lhs = promote_operand(vm, node->lhs);
+            node->ty  = unqualified(vm, node->lhs->ty);
+            return;
+        case ND_SHL:
+        case ND_SHR:
+            node->lhs = promote_operand(vm, node->lhs);
+            node->ty  = unqualified(vm, node->lhs->ty);
+            return;
+        case ND_VAR:
+        case ND_VLA_PTR:
+            node->ty = flexible_declared_type(node->var->ty);
+            // Function-to-pointer decay: when a function name is used as a
+            // value, it decays to a pointer to that function
+            if (node->var->ty->kind == TY_FUNC) {
+                node->ty = pointer_to(vm, node->var->ty);
+            }
+            return;
+        case ND_COND: {
+            require_value(vm, node_ctl(node)->cond);
+            Type *t = node_ctl(node)->then->ty;
+            Type *e = node_ctl(node)->els->ty;
+            // Vector arms in '?:' (tracker #715): must be checked before the
+            // pointer-arm logic below, since TY_VECTOR also sets `base` (to
+            // the element type) and would otherwise be misrouted into the
+            // t_ptr/e_ptr pointer-conditional branch. Two distinct forms:
+            //   - GNU per-lane select (a GCC extension): the CONDITION is
+            //     itself a vector (typically a comparison result), and each
+            //     lane of the result independently picks then/els.
+            //   - Ordinary C ternary with vector arms: the condition is an
+            //     ordinary scalar, and the *whole* vector value is selected
+            //     by a runtime branch, same as any other non-arithmetic
+            //     result type (struct, etc.) -- standard C, not a GNU
+            //     extension, verified against real clang.
+            // gen_vector_expr's ND_COND case dispatches between the two by
+            // re-checking is_vector(node->cond->ty) at codegen time.
+            if (is_vector(t) || is_vector(e)) {
+                if (vm->compiler.compiler_family ==
+                        CCCC_COMPILER_FAMILY_CLANG &&
+                    vectors_differ_in_sign(vm, t, e)) {
+                    node_ctl_mut(vm, node)->els =
+                        new_cast(vm, node_ctl(node)->els, t);
+                    e = t;
+                }
+                if (!is_vector(t) || !is_vector(e) || !is_compatible(t, e))
+                    error_tok(vm, node->tok,
+                              "vector types do not match in '?:' select");
+                if (is_vector(node_ctl(node)->cond->ty)) {
+                    Type *c = node_ctl(node)->cond->ty;
+                    if (type_arr(c)->vec_len != type_arr(t)->vec_len ||
+                        c->base->size != t->base->size)
+                        error_tok(vm, node->tok,
+                                  "vector '?:' condition must be a vector with "
+                                  "the same lane count and lane width as the "
+                                  "result (e.g. the result of a comparison on "
+                                  "the same vector type)");
+                }
+                node->ty = unqualified(vm, t);
+                return;
+            }
+            bool t_ptr = (t->base != NULL) || t->kind == TY_FUNC;
+            bool e_ptr = (e->base != NULL) || e->kind == TY_FUNC;
+            if (t->kind == TY_VOID || e->kind == TY_VOID) {
+                node->ty = ty_void;
+            } else if (t_ptr || e_ptr) {
+                // C11 6.5.15p6/7: when one arm is a pointer and the other is a
+                // null pointer constant (or nullptr_t), or both arms are
+                // pointers, the conditional has a pointer type.  Resolve to
+                // that pointer type and cast both arms to it, so codegen never
+                // integer-truncates a 64-bit pointer down to int (#591).
+                Type *tp = !t_ptr                ? NULL
+                           : t->kind == TY_ARRAY ? pointer_to(vm, t->base)
+                           : t->kind == TY_FUNC  ? pointer_to(vm, t)
+                                                 : t;
+                Type *ep = !e_ptr                ? NULL
+                           : e->kind == TY_ARRAY ? pointer_to(vm, e->base)
+                           : e->kind == TY_FUNC  ? pointer_to(vm, e)
+                                                 : e;
+                Type *pty;
+                if (tp && ep)
+                    pty = (tp->base && tp->base->kind == TY_VOID)   ? tp
+                          : (ep->base && ep->base->kind == TY_VOID) ? ep
+                                                                    : tp;
+                else
+                    pty = tp ? tp : ep;
+                pty        = unqualified(vm, pty);
+                node_ctl_mut(vm, node)->then =
+                    new_cast(vm, node_ctl(node)->then, pty);
+                node_ctl_mut(vm, node)->els =
+                    new_cast(vm, node_ctl(node)->els, pty);
+                node->ty   = pty;
+            } else {
+                usual_arith_conv(vm, &node_ctl_mut(vm, node)->then,
+                                 &node_ctl_mut(vm, node)->els);
+                node->ty = node_ctl(node)->then->ty;
+            }
+            return;
+        }
+        case ND_COMMA:
+            node->ty = unqualified(vm, node->rhs->ty);
+            return;
+        case ND_MEMBER:
+            node->ty = node->member->ty;
+            // If the struct/union is const, propagate const to member access
+            if (node->lhs && node->lhs->ty && node->lhs->ty->is_const) {
+                node->ty           = copy_type(vm, node->ty);
+                node->ty->is_const = true;
+            }
+            return;
+        case ND_ADDR: {
+            Type *ty = node->lhs->ty;
+            // #973/#975: neither TY_ARRAY nor TY_VLA decays here --
+            // `pointer_to(ty)` is the standard `T (*)[N]`/`int (*)[n]` shape
+            // (verified against real gcc/clang: `&a+1`/`&v+1` strides the
+            // whole array/row, and `sizeof(*p)` is the array/row size), not
+            // `pointer_to(ty->base)`. This used to decay TY_ARRAY the way an
+            // ordinary array-to-pointer decay does elsewhere -- chibicc
+            // legacy, non-standard, and unrelated to that decay (which
+            // happens for a *bare* array name, not for `&a`; see ND_VAR in
+            // codegen.c). `&a` producing `T *` instead of `T (*)[N]` made
+            // `&a+1` stride one element instead of the whole array (measured:
+            // 4 instead of 12 for `int a[3]`) -- found alongside #973/#974,
+            // fixed here as its own ticket. The value side needed no change:
+            // gen_addr's ND_VAR case already returns the array's own base
+            // address (arrays don't have a separate frame-slot-holds-a-
+            // pointer indirection the way a VLA's alloca'd pointer does).
+            node->ty = pointer_to(vm, ty);
+            return;
+        }
+        case ND_DEREF:
+            if (!node->lhs->ty->base) {
+                if (vm->collect_errors &&
+                    error_tok_recover(vm, node->tok,
+                                      "invalid pointer dereference")) {
+                    node->ty = ty_error;
+                    return;
+                }
+                error_tok(vm, node->tok, "invalid pointer dereference");
+            }
+            if (node->lhs->ty->base->kind == TY_VOID) {
+                if (vm->collect_errors &&
+                    error_tok_recover(vm, node->tok,
+                                      "dereferencing a void pointer")) {
+                    node->ty = ty_error;
+                    return;
+                }
+                error_tok(vm, node->tok, "dereferencing a void pointer");
+            }
+
+            // Dereferencing preserves the const-ness of the pointee
+            node->ty = node->lhs->ty->base;
+            return;
+        case ND_STMT_EXPR:
+            node->ty = ty_void;
+            if (node->body) {
+                Node *stmt = node->body;
+                while (stmt->next)
+                    stmt = stmt->next;
+                if (stmt->kind == ND_EXPR_STMT)
+                    node->ty = unqualified(vm, stmt->lhs->ty);
+            }
+            return;
+        case ND_LABEL_VAL:
+            node->ty = pointer_to(vm, ty_void);
+            return;
+        case ND_CAS:
+            add_type(vm, node_atom(node)->cas_addr);
+            add_type(vm, node_atom(node)->cas_old);
+            add_type(vm, node_atom(node)->cas_new);
+            node->ty = ty_bool;
+
+            if (node_atom(node)->cas_addr->ty->kind != TY_PTR)
+                error_tok(vm, node_atom(node)->cas_addr->tok,
+                          "pointer expected");
+            if (node_atom(node)->cas_old->ty->kind != TY_PTR)
+                error_tok(vm, node_atom(node)->cas_old->tok,
+                          "pointer expected");
+            return;
+        case ND_EXCH:
+            if (node->lhs->ty->kind != TY_PTR)
+                error_tok(vm, node->lhs->tok, "pointer expected");
+            node->ty = node->lhs->ty->base;
+            return;
+        case ND_ALOAD:
+            add_type(vm, node->lhs);
+            if (node->lhs->ty->kind != TY_PTR)
+                error_tok(vm, node->lhs->tok,
+                          "__builtin_atomic_load: pointer expected");
+            node->ty = node->lhs->ty->base;
+            return;
+        case ND_ASTORE:
+            add_type(vm, node->lhs);
+            add_type(vm, node->rhs);
+            if (node->lhs->ty->kind != TY_PTR)
+                error_tok(vm, node->lhs->tok,
+                          "__builtin_atomic_store: pointer expected");
+            node->ty = node->lhs->ty->base;
+            return;
+        case ND_FENCE:
+            add_type(vm, node->lhs);
+            if (!is_integer(node->lhs->ty))
+                error_tok(vm, node->lhs->tok,
+                          "%s: memory order must be an integer expression",
+                          node->val ? "__builtin_atomic_signal_fence"
+                                    : "__builtin_atomic_thread_fence");
+            node->ty = ty_void;
+            return;
+        case ND_BLOCK_LITERAL:
+            // Block literal type is already set during parsing (TY_BLOCK)
+            // If not set, infer from block_fn
+            if (!node->ty && node_misc(node)->block_fn &&
+                node_misc(node)->block_fn->ty) {
+                node->ty =
+                    block_type(vm, node_misc(node)->block_fn->ty->return_ty,
+                               node_misc(node)->block_fn->ty->params);
+            }
+            return;
+        case ND_BLOCK_CALL:
+            // Block call returns the block's return type
+            add_type(vm, node->lhs);
+            if (node->lhs->ty && node->lhs->ty->kind == TY_BLOCK) {
+                node->ty = node->lhs->ty->return_ty ? node->lhs->ty->return_ty
+                                                    : ty_void;
+            } else {
+                node->ty = ty_int; // Fallback
+            }
+            return;
+        case ND_QUOTE_LAZY:
+            // #1242: a QuoteLazy()/QuoteLazyN() fragment is only ever
+            // legitimately consumed by cc_quote_expand_lazy() (splice-site
+            // materialization in stmt()/primary()/FunctionSetBody), which
+            // replaces it before add_type ever runs over the surrounding
+            // tree. Reaching here means the fragment was used somewhere
+            // that never spliced it in -- e.g. returned directly from a
+            // comptime function into ordinary expression position.
+            if (node->tok)
+                error_tok(vm, node->tok,
+                          "QuoteLazy fragment was never spliced; a "
+                          "QuoteLazy() template only expands at a $N splice "
+                          "point inside another Quote()/QuoteLazy() "
+                          "template, or via FunctionSetBody");
+            else
+                error("QuoteLazy fragment was never spliced; a QuoteLazy() "
+                      "template only expands at a $N splice point inside "
+                      "another Quote()/QuoteLazy() template, or via "
+                      "FunctionSetBody");
+            return;
+        default:
+            return;
+    }
+}

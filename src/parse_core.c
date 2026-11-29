@@ -1300,7 +1300,6 @@ static Obj *new_var_impl(VirtualMachine *vm, char *name, int name_len,
     var->is_noreturn     = ty->is_noreturn;
     var->is_pure         = ty->is_pure;
     var->is_func_const   = ty->is_func_const;
-    var->is_kernel       = ty->is_kernel;
     var->is_trusted      = ty->is_trusted;
     var->is_constructor  = ty->is_constructor;
     var->is_destructor   = ty->is_destructor;

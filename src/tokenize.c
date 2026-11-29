@@ -114,7 +114,6 @@ static const WarningInfo warning_infos[] = {
     {"native-name-collision", CCCC_WARN_NATIVE_NAME_COLLISION, false},
     {"excess-init", CCCC_WARN_EXCESS_INIT, false},
     {"auto-declarator", CCCC_WARN_AUTO_DECLARATOR, false},
-    {"openmp", CCCC_WARN_OPENMP, false},
     {"checked-regions", CCCC_WARN_CHECKED_REGIONS, false},
     {"checked-calls", CCCC_WARN_CHECKED_CALLS, false},
     {"target-compiler", CCCC_WARN_TARGET_COMPILER, false},

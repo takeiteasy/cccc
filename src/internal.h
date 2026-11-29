@@ -777,17 +777,17 @@ typedef struct AttrDef {
     const char  *msvc_name; // the __declspec name; NULL: no MSVC form
 } AttrDef;
 // The parse-time handlers the registry rows name (src/parse_types.c).
-AttrApplyFn attr_checked_ptr, attr_checked, attr_unchecked, attr_addr_space,
-    attr_optimize, attr_cleanup, attr_packed, attr_aligned, attr_nonnull,
-    attr_returns_nonnull, attr_sentinel, attr_alloc_size, attr_visible_lanes,
-    attr_vector_size, attr_ext_vector_type, attr_neon_vector_type,
-    attr_neon_polyvector_type, attr_malloc, attr_constructor, attr_destructor,
-    attr_operator, attr_method, attr_static_method, attr_format, attr_error,
-    attr_warning, attr_warn_unused_result, attr_noreturn, attr_nodiscard,
-    attr_fallthrough, attr_no_unique_address, attr_pure, attr_kernel,
-    attr_trusted, attr_const, attr_gnu_inline, attr_designated_init,
-    attr_unused, attr_deprecated, attr_overloadable, attr_unavailable,
-    attr_pass_object_size, attr_enable_if, attr_diagnose_if, attr_assume;
+AttrApplyFn attr_checked_ptr, attr_checked, attr_unchecked, attr_optimize,
+    attr_cleanup, attr_packed, attr_aligned, attr_nonnull, attr_returns_nonnull,
+    attr_sentinel, attr_alloc_size, attr_vector_size, attr_ext_vector_type,
+    attr_neon_vector_type, attr_neon_polyvector_type, attr_malloc,
+    attr_constructor, attr_destructor, attr_operator, attr_method,
+    attr_static_method, attr_format, attr_error, attr_warning,
+    attr_warn_unused_result, attr_noreturn, attr_nodiscard, attr_fallthrough,
+    attr_no_unique_address, attr_pure, attr_trusted, attr_const,
+    attr_gnu_inline, attr_designated_init, attr_unused, attr_deprecated,
+    attr_overloadable, attr_unavailable, attr_pass_object_size, attr_enable_if,
+    attr_diagnose_if, attr_assume;
 // The attribute `name` (or its `__name__` spelling), or NULL.
 const AttrDef *lookup_attr(const char *name, size_t len);
 // True when `[[ns::name]]` names `a` in some compiler; `ns` NULL is the
@@ -1105,7 +1105,6 @@ void obj_set_deprecated_msg(VirtualMachine *vm, Obj *o, char *value);
 void obj_set_rel(VirtualMachine *vm, Obj *o, Relocation *value);
 // `ty` without its address space: the type of a private temporary that holds a
 // value read from global/local/constant memory.
-Type *without_addr_space(VirtualMachine *vm, Type *ty);
 // The type of an rvalue: `ty` without const/volatile/restrict/_Atomic or an
 // address space. NULL, error and array types come back unchanged.
 Type *unqualified(VirtualMachine *vm, Type *ty);
@@ -1264,26 +1263,6 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
 VirtualMachine *cccc_current_ffi_vm(void);
 void cccc_ffi_vm_reset(void);
 
-// Kernel launch support (stdlib/pthread.c, used by stdlib/kernel.c).
-// The work-item the current guest thread runs, or NULL.
-void *cccc_thread_kernel_item(VirtualMachine *vm);
-// Runs fn(ctx) with the GIL released, then restores this thread's VM context.
-void cccc_without_gil(VirtualMachine *vm, void (*fn)(void *), void *ctx);
-// Runs `count` guest threads of the guest function `fn_value` to completion,
-// thread i carrying items[i]; on_exit(item) runs as each thread finishes.
-int cccc_run_kernel_threads(VirtualMachine *vm, long long fn_value,
-                            const long long *iargs, int nint,
-                            const double *fargs, int nfargs, void **items,
-                            int count, void (*on_exit)(void *item));
-
-typedef struct {
-    bool uses_barrier;
-    int  local_bytes;
-} KernelMeta;
-void cccc_kernel_register_meta(VirtualMachine *vm, long long fn_value,
-                               bool uses_barrier, int local_bytes);
-void register_kernel_functions(VirtualMachine *vm);
-bool is_kernel_builtin(const char *name);
 // Returns the number of mutexes currently held by the active VM thread.
 // Used by race detection in ops.c; implemented in stdlib/pthread.c.
 int cccc_thread_held_lock_count(VirtualMachine *vm);
@@ -1316,13 +1295,6 @@ void cccc_msan_unpoison_callback_args(const long long *args, int nargs);
 int cccc_call_guest_callback(VirtualMachine *vm, long long fn_value,
                              const long long *args, int nargs,
                              long long *out_ival);
-
-// As above, plus up to 8 float/double arguments in FREG_A0.. (a float is
-// passed as the double it widens to). Used by the kernel launcher.
-int cccc_call_guest_callback_ex(VirtualMachine *vm, long long fn_value,
-                                const long long *args, int nargs,
-                                const double *fargs, int nfargs,
-                                long long *out_ival);
 
 // Runs `entry` as a complete, non-nested top-level VM execution cycle (same
 // machinery as cc_run_at) with a single pointer argument in REG_A0 --
@@ -1848,7 +1820,7 @@ extern volatile sig_atomic_t _cccc_watch_pending;
 void cc_watch_notify(void);
 void cc_watch_apply(VirtualMachine *vm);
 
-// Include graph (src/preprocess.c): cc_preprocess_ex records the files each
+// Include graph (src/preprocess.c): cc_preprocess records the files each
 // root reads in vm->compiler.tu_deps. A re-preprocess of the same root keeps
 // the set it replaced until it is committed or rolled back.
 HashMap *cc_deps_begin(VirtualMachine *vm, const char *root);

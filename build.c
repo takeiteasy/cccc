@@ -19,14 +19,13 @@
 //   clean, host_tests (also run by test), fuzz_replay, test_smoke,
 //   test_leaks,
 //   test / test_vm /
-//   test_native / test_ouroboros / test_release / test_msan / test_ubsan / test_asan /
-//   test_tsan; test_extra (the loose tests) =
-//   test_warnings / test_serialize / test_build_mode / test_safety /
-//   test_parallel / test_macros / test_misc / test_native_loose (the loose
-//   tests under -c=native) docs                Doxygen HTML
-//   API docs for include/cccc/*.h (needs doxygen) build_cache_toolchain_smoke
-//   #1198 regression guard (same-arch, different-compiler-family --build-cache
-//   reuse; skips if only one compiler family is on PATH) linux_amd64_build /
+//   test_native / test_ouroboros / test_release / test_msan / test_ubsan /
+//   test_asan / test_tsan; test_extra (the loose tests) = test_warnings /
+//   test_serialize / test_build_mode / test_safety / test_macros / test_misc /
+//   test_native_loose (the loose tests under -c=native) docs Doxygen HTML API
+//   docs for include/cccc/*.h (needs doxygen) build_cache_toolchain_smoke #1198
+//   regression guard (same-arch, different-compiler-family --build-cache reuse;
+//   skips if only one compiler family is on PATH) linux_amd64_build /
 //   linux_aarch64_build    build the Colima container image linux_amd64_smoke /
 //   linux_aarch64_smoke    + container arch/exit-42 sanity check
 //   linux_amd64_test / linux_aarch64_test      + the suites
@@ -471,7 +470,7 @@ BuildTarget *fuzz_harness(Builder *ctx) {
     BuildTarget *t  = Executable(ctx, "fuzz_harness");
     SetOutput(t, "fuzz_harness");
     add_cccc_sources(ctx, t);
-    ExcludeSource(t, "src/main.c");
+    ExcludeSource(t, "src/cccc/main.c");
     add_cccc_flags(ctx, t, bt);
     AddCFlag(t, "-fsanitize=fuzzer,address");
     AddLdFlag(t, "-fsanitize=fuzzer,address");
@@ -483,7 +482,7 @@ BuildTarget *libcccc(Builder *ctx) {
     BuildTarget *bt = make_libbacktrace(ctx);
     BuildTarget *t  = DynamicLib(ctx, "cccc"); // -> lib/libcccc.{dylib,so}
     add_cccc_sources(ctx, t);
-    ExcludeSource(t, "src/main.c");            // no main() in a shared library
+    ExcludeSource(t, "src/cccc/main.c");       // no main() in a shared library
     add_cccc_flags(ctx, t, bt);
     AddCFlag(t, "-fPIC");
     return t;
@@ -720,7 +719,7 @@ static BuildTarget *make_host_tests(Builder *ctx, BuildTarget *bt,
         SetOutput(t, name);
         AddSource(t, path);
         add_cccc_sources(ctx, t);
-        ExcludeSource(t, "src/main.c");
+        ExcludeSource(t, "src/cccc/main.c");
         add_cccc_flags(ctx, t, bt);
 
         if (n > 0)
@@ -882,7 +881,6 @@ static const Area AREAS[] = {
     {"test_serialize", "test_serialize_ test_native_"},
     {"test_build_mode", "test_build_"},
     {"test_safety", "test_checked_ test_dangling_ test_heap_"},
-    {"test_parallel", "test_kernel_ test_opencl_ test_openmp_"},
     {"test_macros", NULL}, // tests/macros/
     {"test_misc", NULL},   // everything else
 };
@@ -1001,18 +999,13 @@ BuildTarget *test_safety(Builder *ctx) {
 }
 
 [[cccc::build_target]]
-BuildTarget *test_parallel(Builder *ctx) {
+BuildTarget *test_macros(Builder *ctx) {
     return area_tests(ctx, 4);
 }
 
 [[cccc::build_target]]
-BuildTarget *test_macros(Builder *ctx) {
-    return area_tests(ctx, 5);
-}
-
-[[cccc::build_target]]
 BuildTarget *test_misc(Builder *ctx) {
-    return area_tests(ctx, 6);
+    return area_tests(ctx, 5);
 }
 
 [[cccc::build_target]]
@@ -1398,8 +1391,8 @@ BuildTarget *linux_amd64_msan_test(Builder *ctx) {
 // ---- ouroboros: cccc built by cccc ---------------------------------------
 // `ouroboros` compiles each source to its own object (`cccc --compile=object`,
 // 95 to 158 MB per file) and links them into a CcccExecutable that holds
-// src/main.c. `ouroboros_single` is the whole-program `cccc -c=native` build
-// of every source in one front end. See docs/selfhosting.md. Run from the
+// src/cccc/main.c. `ouroboros_single` is the whole-program `cccc -c=native`
+// build of every source in one front end. See docs/selfhosting.md. Run from the
 // repository root: src/std_table.c's `.incbin` paths are cwd-relative.
 
 // Adds the -I/-L entries `pkg-config <flag> libffi` prints. CcccExecutable
@@ -1495,7 +1488,7 @@ static void ouroboros_object_name(const char *src, char *out, size_t cap) {
 static void ouroboros_link_objects(Builder *ctx, BuildTarget *exe,
                                    const char *pattern) {
     for (const char **f = GlobFiles(ctx, pattern); *f; f++) {
-        if (!strcmp(*f, "src/ops.c") || !strcmp(*f, "src/main.c"))
+        if (!strcmp(*f, "src/ops.c") || !strcmp(*f, "src/cccc/main.c"))
             continue;
         char name[256];
         ouroboros_object_name(*f, name, sizeof(name));
@@ -1509,7 +1502,7 @@ static void ouroboros_link_objects(Builder *ctx, BuildTarget *exe,
 static BuildTarget *ouroboros_exe(Builder *ctx) {
     BuildTarget *t = CcccExecutable(ctx, "cccc-ouroboros");
     SetOutput(t, "cccc-ouroboros");
-    AddSource(t, "src/main.c");
+    AddSource(t, "src/cccc/main.c");
     ouroboros_compile_flags(ctx, t);
     ouroboros_link_flags(ctx, t);
     for (int i = 0; cccc_source_globs[i]; i++)

@@ -294,7 +294,6 @@ Type *declspec(VirtualMachine *vm, Token **rest, Token *tok, VarAttr *attr) {
     bool      is_atomic    = false;
     bool      is_const     = false;
     bool      is_volatile  = false;
-    AddrSpace addr_space   = AS_NONE;
 
     // #1267: once a type specifier is already established (counter != 0), the
     // token being probed here can only be this declaration's own declarator
@@ -322,12 +321,9 @@ Type *declspec(VirtualMachine *vm, Token **rest, Token *tok, VarAttr *attr) {
             continue;
         }
         if (equal(tok, "[") && equal(tok->next, "[")) {
-            AddrSpace *saved_sink        = vm->compiler.addr_space_sink;
-            vm->compiler.addr_space_sink = &addr_space;
-            Obj   *saved_cleanup         = attr ? attr->cleanup_fn : NULL;
-            Token *attr_tok              = tok;
+            Obj   *saved_cleanup = attr ? attr->cleanup_fn : NULL;
+            Token *attr_tok      = tok;
             tok = c23_attribute_list(vm, tok, NULL, vs_attr);
-            vm->compiler.addr_space_sink = saved_sink;
             // After a type specifier, a C23 attribute appertains to the type.
             if (counter && attr && attr->cleanup_fn != saved_cleanup) {
                 attr->cleanup_fn = saved_cleanup;
@@ -707,7 +703,6 @@ declspec_done:
         ty                       = apply_vector_size(vm, ty, vs_attr);
         vs_attr->has_vector_size = false;
         vs_attr->vector_lanes    = 0;
-        vs_attr->vec_visible     = 0;
     }
 
     if (!attr && type_name_attr.cleanup_fn)
@@ -733,11 +728,6 @@ declspec_done:
     if (is_volatile) {
         ty              = copy_type(vm, ty);
         ty->is_volatile = true;
-    }
-
-    if (addr_space != AS_NONE) {
-        ty             = copy_type(vm, ty);
-        ty->addr_space = addr_space;
     }
 
     if (attr && attr->is_constexpr) {
@@ -1882,7 +1872,7 @@ static void mark_block_scope(VirtualMachine *vm, Type *ty) {
     agg->block_scope = true;
     if (!agg->scope_fn) {
         Obj *fn = vm->compiler.current_fn;
-        while (fn && (fn->is_block || fn->is_omp_region || fn->is_omp_task))
+        while (fn && fn->is_block)
             fn = obj_fn(fn)->parent_fn;
         agg->scope_fn = fn;
     }
@@ -2242,7 +2232,7 @@ static Type *typeof_unqual_specifier(VirtualMachine *vm, Token **rest,
     ty->is_volatile = false;
     ty->is_restrict = false;
     ty->is_atomic   = false;
-    return without_addr_space(vm, ty);
+    return ty;
 }
 
 // C23 auto type inference: given an initializer expression type, return the
@@ -2844,7 +2834,7 @@ static int next_pow2(int n) {
 
 // The byte size and visible lane count of an `attr->vector_lanes`-lane vector
 // of `ty`; ext_vector_type stores a non-power-of-two count in the next power
-// of two, like OpenCL's float3.
+// of two.
 static int lane_vector_bytes(VirtualMachine *vm, Type *ty, VarAttr *attr,
                              int *visible) {
     int         lanes = attr->vector_lanes;
@@ -2872,7 +2862,7 @@ static int lane_vector_bytes(VirtualMachine *vm, Type *ty, VarAttr *attr,
 
 static Type *apply_vector_size(VirtualMachine *vm, Type *ty, VarAttr *attr) {
     int         bytes   = attr->vector_size_bytes;
-    int         visible = attr->vec_visible;
+    int         visible = 0;
     const char *name    = vector_attr_name(attr->vector_attr);
     bool        elem_size_ok =
         ty->size == 1 || ty->size == 2 || ty->size == 4 || ty->size == 8;
@@ -2933,14 +2923,14 @@ Type *apply_var_attrs_to_type(VirtualMachine *vm, Type *ty, VarAttr *attr) {
     if (!attr ||
         (!attr->is_maybe_unused && !attr->is_deprecated && !attr->is_noreturn &&
          !attr->is_nodiscard && !attr->is_pure && !attr->is_func_const &&
-         !attr->is_gnu_inline && !attr->is_overloadable && !attr->is_kernel &&
-         !attr->is_trusted && !attr->operator_sym && !attr->method_of &&
-         !attr->format_style && !attr->cleanup_fn && !attr->attr_error_msg &&
+         !attr->is_gnu_inline && !attr->is_overloadable && !attr->is_trusted &&
+         !attr->operator_sym && !attr->method_of && !attr->format_style &&
+         !attr->cleanup_fn && !attr->attr_error_msg &&
          !attr->attr_warning_msg && !attr->nonnull_all && !attr->nonnull_mask &&
          !attr->returns_nonnull && !attr->is_constructor &&
          !attr->is_destructor && !attr->is_sentinel && !attr->alloc_size_idx &&
-         !attr->is_malloc && !attr->has_vector_size && !attr->vec_visible &&
-         !attr->fn_conds && !attr->objsize_kind))
+         !attr->is_malloc && !attr->has_vector_size && !attr->fn_conds &&
+         !attr->objsize_kind))
         return ty;
 
     if (attr->has_vector_size)
@@ -2961,8 +2951,6 @@ Type *apply_var_attrs_to_type(VirtualMachine *vm, Type *ty, VarAttr *attr) {
         ty->is_gnu_inline = true;
     if (attr->is_overloadable && ty->kind == TY_FUNC)
         ty->is_overloadable = true;
-    if (attr->is_kernel && ty->kind == TY_FUNC)
-        ty->is_kernel = true;
     if (attr->is_trusted && ty->kind == TY_FUNC)
         ty->is_trusted = true;
     if (attr->operator_sym && ty->kind == TY_FUNC)
@@ -3036,7 +3024,6 @@ static void inherit_semantic_attrs(VirtualMachine *vm, Type *dst, Type *src) {
     dst->is_func_const   |= src->is_func_const;
     dst->is_gnu_inline   |= src->is_gnu_inline;
     dst->is_overloadable |= src->is_overloadable;
-    dst->is_kernel       |= src->is_kernel;
     dst->is_trusted      |= src->is_trusted;
     // Writes allocate dst's attrs group, so only write what src actually sets:
     // dst may be a shared singleton such as ty_int.
@@ -3178,10 +3165,6 @@ static Token *apply_checked_scope_attr(VirtualMachine *vm, Token *name_tok,
     return tok;
 }
 
-// [[cccc::global]] / local / constant / private / generic. Qualifies the
-// pointed-to type like const does, so it is collected by declspec() through
-// addr_space_sink and is an error anywhere else.
-// Work-group hints that OpenCL sources carry; nothing here uses them.
 // A derive.h attribute name with no registered handler means the program did
 // not #include <cccc/derive.h>; ignoring it would only fail later at the first
 // use of the function it should have generated.
@@ -3199,46 +3182,6 @@ static void error_if_derive_attr_not_included(VirtualMachine *vm, Token *name) {
 static CCCCWarning unknown_attr_warning(Token *name_tok) {
     return tok_rare(name_tok)->src_site ? CCCC_WARN_UNKNOWN_ATTRIBUTES
                               : CCCC_WARN_ATTRIBUTES;
-}
-
-static bool is_opencl_hint_attr(VirtualMachine *vm, Token *tok) {
-    return vm->compiler.opencl &&
-           (equal(tok, "reqd_work_group_size") ||
-            equal(tok, "work_group_size_hint") || equal(tok, "vec_type_hint"));
-}
-
-static AddrSpace addr_space_named(const char *name) {
-    return !strcmp(name, "global")     ? AS_GLOBAL
-           : !strcmp(name, "local")    ? AS_LOCAL
-           : !strcmp(name, "constant") ? AS_CONSTANT
-           : !strcmp(name, "private")  ? AS_PRIVATE
-                                       : AS_GENERIC;
-}
-
-Token *attr_addr_space(VirtualMachine *vm, Token *tok, const AttrSite *site,
-                       Type *ty, VarAttr *attr) {
-    (void)attr;
-    Token *name_tok = site->name_tok;
-    if (equal(tok, "("))
-        error_tok(vm, name_tok, "'%.*s' takes no arguments", name_tok->len,
-                  name_tok->loc);
-    if (ty && ty->kind == TY_PTR)
-        error_tok(vm, name_tok,
-                  "an address space qualifies the pointed-to type; write "
-                  "'%.*s' before the '*'",
-                  name_tok->len, name_tok->loc);
-    AddrSpace *sink = vm->compiler.addr_space_sink;
-    if (ty || !sink)
-        error_tok(vm, name_tok,
-                  "'%.*s' belongs in the declaration specifiers, e.g. "
-                  "[[cccc::%.*s]] int *p",
-                  name_tok->len, name_tok->loc, name_tok->len, name_tok->loc);
-    AddrSpace space = addr_space_named(site->def->name);
-    if (*sink != AS_NONE && *sink != space)
-        error_tok(vm, name_tok,
-                  "conflicting address spaces on one declaration");
-    *sink = space;
-    return tok;
 }
 
 // Archetype of format(<archetype>, i, j), with or without __x__ decoration.
@@ -3511,18 +3454,6 @@ Token *attr_alloc_size(VirtualMachine *vm, Token *tok, const AttrSite *site,
         attr->alloc_size_idx  = idx1;
         attr->alloc_size_idx2 = idx2;
     }
-    return tok;
-}
-
-Token *attr_visible_lanes(VirtualMachine *vm, Token *tok, const AttrSite *site,
-                          Type *ty, VarAttr *attr) {
-    (void)site;
-    (void)ty;
-    tok       = skip(vm, tok, "(");
-    int lanes = const_expr(vm, &tok, tok);
-    tok       = skip(vm, tok, ")");
-    if (attr)
-        attr->vec_visible = lanes;
     return tok;
 }
 
@@ -3950,17 +3881,6 @@ Token *attr_pure(VirtualMachine *vm, Token *tok, const AttrSite *site, Type *ty,
     return skip_optional_args(tok);
 }
 
-Token *attr_kernel(VirtualMachine *vm, Token *tok, const AttrSite *site,
-                   Type *ty, VarAttr *attr) {
-    (void)vm;
-    (void)site;
-    if (ty)
-        ty->is_kernel = true;
-    if (attr)
-        attr->is_kernel = true;
-    return skip_optional_args(tok);
-}
-
 Token *attr_trusted(VirtualMachine *vm, Token *tok, const AttrSite *site,
                     Type *ty, VarAttr *attr) {
     (void)vm;
@@ -4074,8 +3994,7 @@ static Token *apply_attr(VirtualMachine *vm, Token *tok, const AttrSite *site,
 
     if (name_tok->kind == TK_IDENT && !vm->compiler.in_type_lookahead) {
         bool known = site->quiet_if_known &&
-                     (cc_has_attribute(name_tok->loc, name_tok->len) ||
-                      is_opencl_hint_attr(vm, name_tok));
+                     cc_has_attribute(name_tok->loc, name_tok->len);
         error_if_derive_attr_not_included(vm, name_tok);
         if (!known)
             warn_tok(

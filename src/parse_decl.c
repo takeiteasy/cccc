@@ -615,7 +615,6 @@ static Obj *declare_function_prototype(VirtualMachine *vm, Type *ty,
         fn->is_noreturn     |= ty->is_noreturn;
         fn->is_pure         |= ty->is_pure;
         fn->is_func_const   |= ty->is_func_const;
-        fn->is_kernel       |= ty->is_kernel;
         fn->is_trusted      |= ty->is_trusted;
         if (type_attrs(ty)->asm_label)
             obj_set_asm_label(vm, fn, type_attrs(ty)->asm_label);
@@ -943,7 +942,6 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
         fn->is_noreturn     |= ty->is_noreturn;
         fn->is_pure         |= ty->is_pure;
         fn->is_func_const   |= ty->is_func_const;
-        fn->is_kernel       |= ty->is_kernel;
         fn->is_trusted       |= ty->is_trusted;
         if (type_attrs(ty)->asm_label)
             obj_set_asm_label(vm, fn, type_attrs(ty)->asm_label);
@@ -2631,11 +2629,6 @@ static Token *parse_file_scope_decls(VirtualMachine *vm, Token *tok) {
         reject_stray_param_attrs(vm);
         run_pending_member_attrs(vm);
         run_pending_methods(vm);
-        if (equal(tok, "__cccc_omp")) {
-            tok = omp_file_scope(vm, tok);
-            continue;
-        }
-
         if (vm->compiler.saw_templates) {
             Token *after = cc_template_capture(vm, tok);
             if (!after)
@@ -2928,7 +2921,6 @@ Obj *parse(VirtualMachine *vm, Token *tok) {
     for (Obj *fn = vm->compiler.globals; fn; fn = fn->next)
         if (fn->is_function && obj_fn(fn)->body)
             check_nonnull_flow(vm, fn);
-    check_kernel_subset(vm);
 
     return vm->compiler.globals;
 }

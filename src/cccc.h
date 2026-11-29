@@ -992,9 +992,6 @@ typedef enum {
                    // type-level rules (e.g. no arithmetic on a
                    // [[cccc::single]] pointer) are a parse/type-check
                    // diagnostic and stay on unconditionally.
-    CCCC_OPENMP = (1 << 28), // 0x10000000 - Honour #pragma omp, define _OPENMP,
-                             // expose <omp.h> (-fopenmp). Opt-in, outside
-                             // CCCC_ALL_SAFETY.
 
     // Convenience flag combinations
     CCCC_POINTER_SANITIZER =
@@ -1120,9 +1117,6 @@ typedef enum {
     CCCC_WARN_STRINGOP_TRUNCATION = CCCC_WARN_NULL_DEREFERENCE,
     // An unregistered @name attribute (on by default)
     CCCC_WARN_UNKNOWN_ATTRIBUTES = (1ULL << 26),
-    // A doacross `sink` that waits on the current or a later iteration, or on
-    // one outside the loop (on by default)
-    CCCC_WARN_OPENMP = (1ULL << 27),
     // A checked-region violation. An error unless demoted with
     // -Wno-error=checked-regions or #pragma GCC diagnostic warning; ignoring
     // it never silences the violation.
@@ -1384,15 +1378,6 @@ typedef enum {
 } TokenKind;
 
 typedef struct Type Type;
-
-typedef enum {
-    AS_NONE, // unmarked: inferred, else private
-    AS_PRIVATE,
-    AS_GLOBAL,
-    AS_LOCAL,
-    AS_CONSTANT,
-    AS_GENERIC,
-} AddrSpace;
 
 // Checked-region state (#485): whether [[cccc::checked]]/[[cccc::unchecked]]
 // or a #pragma cccc checked/unchecked begin/end region is in effect at a
@@ -1754,8 +1739,8 @@ typedef struct TypeArr {
     // GNU vector_size vector (TY_VECTOR): lane count. `base` is the element
     // type, `size` is the total byte size (element size * vec_len).
     int vec_len;
-    // Lanes a program may name (swizzles, literals) when fewer than vec_len: an
-    // OpenCL float3 is stored as four lanes. 0 means all of them.
+    // Lanes a program may name (swizzles) when fewer than vec_len: a three-lane
+    // vector is stored as four lanes. 0 means all of them.
     int   vec_visible;
     // Clang ext_vector_type: component selectors (`v.xyzw`) apply in C. Not
     // part of type compatibility.
@@ -1842,7 +1827,6 @@ struct Type {
                             // globals
     bool is_func_const : 1; // __attribute__((const)): no side effects, no
                             // global reads
-    bool is_kernel     : 1; // [[cccc::kernel]]: GPU-safe subset
     bool is_trusted    : 1; // [[cccc::trusted]]: exempt from -Wchecked-calls
     bool is_gnu_inline : 1; // __attribute__((gnu_inline)): `extern inline` is
                             // inline-only, never an external definition
@@ -1889,9 +1873,6 @@ struct Type {
     // array), exactly like is_const: not a distinct TypeKind, so a checked
     // pointer is ABI-identical to a plain one.
     CheckedKind checked_kind;
-    // [[cccc::global]] etc: space of the pointed-to or declared object;
-    // ignored outside kernel checks.
-    AddrSpace addr_space;
 };
 
 _Static_assert(sizeof(Type) <= 128,
@@ -2147,143 +2128,6 @@ typedef struct CleanupChainNode {
         *parent; // enclosing cleanup scope (NULL at fn level)
 } CleanupChainNode;
 
-// #pragma omp directive attached to the ND_BLOCK its serial lowering is built
-// into (see parse_omp.c). Clause variables are listed by name and original Obj.
-typedef enum {
-    OMP_PARALLEL,
-    OMP_FOR,
-    OMP_PARALLEL_FOR,
-    OMP_CRITICAL,
-    OMP_ATOMIC,
-    OMP_BARRIER,
-    OMP_SINGLE,
-    OMP_MASTER,
-    OMP_MASKED,
-    OMP_SIMD,
-    OMP_ORDERED,
-    OMP_TASK,
-    OMP_TASKWAIT,
-    OMP_TASKGROUP,
-    OMP_TASKYIELD,
-    OMP_SECTIONS,
-    OMP_PARALLEL_SECTIONS,
-} OmpKind;
-
-typedef enum {
-    OMP_CLAUSE_PRIVATE,
-    OMP_CLAUSE_FIRSTPRIVATE,
-    OMP_CLAUSE_SHARED,
-    OMP_CLAUSE_REDUCTION,
-    OMP_CLAUSE_LASTPRIVATE,
-    OMP_CLAUSE_COPYPRIVATE,
-    OMP_CLAUSE_LINEAR,
-    OMP_CLAUSE_COPYIN,
-} OmpClauseKind;
-
-typedef struct OmpClause OmpClause;
-struct OmpClause {
-    OmpClauseKind kind;
-    char         *name;
-    Obj          *orig;
-    char         *reduction_op; // "+", "-", "*", "&", "|", "^", "&&", "||",
-                                // "max", "min"; NULL for other clauses
-    char         *step;         // linear: step expression text
-    bool          snap; // threaded parallel: read the original before the fork
-    OmpClause    *next;
-};
-
-// One loop of an `ordered(n)` nest, in the form the threaded lowering needs.
-typedef struct OmpLoopLevel {
-    char *name;
-    Type *ty;
-    bool  declared; // `for (int i = ...)` rather than an existing variable
-    bool  up;
-    bool  ptr; // a pointer variable: counted in elements from a base pointer
-    char *lb, *ub, *step, *rel;
-} OmpLoopLevel;
-
-// A doacross `sink` vector: one `name [+-] constant` element per loop, or
-// `omp_cur_iteration - constant` (prev) over the flattened iteration space.
-typedef struct OmpSink {
-    struct OmpSink *next;
-    Token          *tok;
-    bool            prev;
-    int             n;
-    char           *name[8];
-    long            off[8];
-} OmpSink;
-
-// A task's copy of an outer variable, kept in the payload the task is spawned
-// with (threaded lowering).
-typedef struct OmpTaskCopy {
-    struct OmpTaskCopy *next;
-    char               *name;
-    int                 off;
-    int  dims; // variable-length array: `off` is an {extent per level,
-               // data offset} slot and the data follows; 0 otherwise
-    bool copy; // the data is copied in (firstprivate)
-} OmpTaskCopy;
-
-// One address a task depends on.
-typedef struct OmpDepend {
-    struct OmpDepend *next;
-    char             *addr; // expression for the address
-    bool              write;
-} OmpDepend;
-
-typedef struct OmpDirective {
-    OmpKind       kind;
-    char         *critical_name; // critical(name); NULL when anonymous
-    OmpClause    *clauses;
-    int           collapse;      // loop depth the directive covers (default 1)
-    bool          nowait;
-    bool          ordered;       // the `ordered` clause on a loop
-    int           ordered_n;     // `ordered(n)`: doacross loops covered, else 0
-    OmpLoopLevel *levels;        // ordered_n: the loops of the nest
-    OmpSink      *sinks;         // `ordered` with sink clauses
-    bool          source;        // `ordered` with a source clause
-    int           omp_id; // threaded lowering: number in __omp<id>_ names
-    bool          default_none;
-    bool          default_shared;       // task default(shared)
-    bool          default_firstprivate; // task default(firstprivate)
-    bool          default_private;      // task default(private)
-    int           atomic_kind;          // 0 update, 1 read, 2 write, 3 capture
-    bool          atomic_compare;       // atomic compare clause
-    bool          atomic_weak;          // atomic weak clause
-    int           atomic_order; // resolved memory order (__ATOMIC_* numbering)
-    int           atomic_fail;  // compare: failure order
-    char         *num_threads_text; // threaded lowering: clause expressions
-    char         *if_text;
-    int        sched_kind;  // schedule kind (omp_sched_t, 0x10 runtime); 0 none
-    char      *sched_chunk; // threaded lowering: the chunk expression, or NULL
-    Obj       *region_fn;   // threaded parallel: the outlined region function
-    char      *final_text;  // threaded task: clause expressions
-    char      *priority_text;
-    OmpDepend *depends;     // threaded task: depend clause addresses
-    bool       task_outlined;  // threaded task: copies live in the payload
-    bool       task_data_decl; // the task function has read its payload
-    int        task_size;      // payload bytes
-    OmpTaskCopy *copies;
-} OmpDirective;
-
-// Outer variable used inside a default(none) region without a clause.
-typedef struct OmpViolation {
-    struct OmpViolation *next;
-    Obj                 *var;
-    Token               *tok;
-} OmpViolation;
-
-// An active default(none) directive while its body is parsed (parse_omp.c).
-typedef struct OmpFrame {
-    struct OmpFrame *next;
-    OmpDirective    *dir;
-    Scope           *boundary; // the directive's own scope; outer is beyond it
-    Scope           *parallel; // task: innermost enclosing parallel, or NULL
-    Obj             *fn;       // task: the function the task is parsed in
-    void            *body;     // task: where implicit-firstprivate copies go
-    OmpViolation    *violations;
-} OmpFrame;
-
 typedef struct SwizzleStore SwizzleStore;
 
 /*! @brief One operand of a GNU extended asm statement. */
@@ -2439,9 +2283,8 @@ typedef struct NodeLit {
 typedef struct NodeMisc {
     Obj          *ret_buffer;    // call: struct-return slot
     struct OverloadSet *overload_set;  // ND_OVERLOAD: the set the name spells
-    SwizzleStore *swizzle_store; // OpenCL multi-lane swizzle that can be
-                                 // assigned to
-    OmpDirective *omp;           // ND_BLOCK built for a #pragma omp directive
+    SwizzleStore *swizzle_store; // ext_vector_type multi-lane swizzle that
+                                 // can be assigned to
     // ND_NUM folded from sizeof/_Alignof of this type: -c=native re-emits the
     // operator when the type's layout is host-owned.
     Type    *layout_ty;
@@ -2507,9 +2350,6 @@ struct Node {
     // codegen choose ALCV (block-scoped) over ALCA (frame-scoped).
     bool is_vla_alloca_call  : 1;
     bool is_explicit_cast    : 1; // ND_CAST written as `(T)expr` in source
-    bool is_kernel_local_arg : 1; // CCCC_LOCAL(n) argument of cccc_launch, or
-                                  // the cast typing a [[cccc::local]] object's
-                                  // address
 
     bool label_used          : 1;
     bool label_maybe_unused  : 1;
@@ -2650,13 +2490,6 @@ typedef struct ObjAttr {
     CleanupRange *cleanup_cur;    // cleanup local: its open range in codegen
     int cleanup_fp_retval_offset; // stack offset for float retval save slot
                                   // (set by assign_stack_offsets)
-    // OpenCL-style kernels
-    struct Obj *kernel_vm_launch; // --test-run: the VM cfunc a call to this
-                                  // thunk is routed to (codegen_expr.c)
-    int kernel_local_off;   // [[cccc::local]] object's offset in work-group
-                            // memory
-    int kernel_local_id;    // per-TU number of the [[cccc::local]] object
-    int kernel_local_bytes; // size of the entry's [[cccc::local]] objects
 } ObjAttr;
 
 // Function definition, nesting and code-generation state.
@@ -2680,8 +2513,6 @@ typedef struct ObjFn {
     // collecting its transitive captures (block_literal(), parse_blocks.c).
     struct Obj *nested_children;
     struct Obj *next_nested_sibling;
-    struct Obj *omp_nt_var; // is_omp_region: local holding the team size
-                            // passed to the fork
     // Static inline function
     StringArray refs;
     // Code generation (for VM)
@@ -2854,19 +2685,12 @@ struct Obj {
     bool is_nodiscard    : 1;
     bool is_pure         : 1;
     bool is_func_const   : 1;
-    bool is_kernel       : 1;
     bool is_trusted      : 1; // [[cccc::trusted]] on any declaration
     bool is_gnu_inline   : 1; // GNU extern-inline definition: emitted only if
                               // called
     bool is_tmpl_inst    : 1; // function template instance (ObjFn.tmpl_origin)
     bool is_tmpl_hidden  : 1; // constexpr object of a bound float/pointer
                               // template parameter
-    bool is_kernel_thunk : 1; // outlined cccc_launch body; a call to it
-                              // serializes as __cccc_kernel_launch
-    bool is_kernel_local_obj : 1; // [[cccc::local]] object in a kernel entry's
-                                  // body, stored in work-group memory
-    bool kernel_uses_barrier : 1; // kernel entry (or a callee) calls
-                                  // cccc_barrier
     bool may_return_null     : 1; // function has a provable null-returning path
                                   // (whole-TU summary)
     bool always_returns_null : 1; // every reachable return is provably null
@@ -2923,8 +2747,6 @@ struct Obj {
                                       // ND_MACRO_CALL
     bool is_inline               : 1;
     bool is_nested               : 1; // defined inside another function
-    bool is_omp_task             : 1; // outlined #pragma omp task body
-    bool is_omp_region           : 1; // outlined #pragma omp parallel body
     bool is_block                : 1; // a block's synthetic function
     bool is_block_var            : 1; // declared with __block storage qualifier
     bool block_return_ty_pending : 1; // while parsing a block literal whose
@@ -4678,7 +4500,6 @@ typedef struct Compiler {
     int  fn_nesting_depth;  // Current function nesting depth (0 = top-level)
     bool in_type_lookahead; // Parsing a declarator only to classify it
     bool in_param_default;  // Parsing a parameter's @default argument
-    AddrSpace *addr_space_sink; // declspec(): where [[cccc::global]] etc land
     bool  in_generic_assoc;     // Parsing the type-name of a _Generic
                                 // association: a C23 `enum E : T` underlying
                                 // type may not be spelled here -- the `:`
@@ -5061,24 +4882,7 @@ typedef struct Compiler {
                                      // config()'s flag effects are skipped
     bool        serializes_output; // -c=native, -m or -c=generated: the AST is
                                    // emitted as C, not run by the VM
-    bool        omp_threaded;    // -fopenmp with -c=native, -m or -c=generated:
-                                 // regions are outlined onto the thread pool
-    bool        omp_used;        // a threaded OpenMP directive was lowered
-    struct OmpFrame *omp_frames; // active default(none) and task directives
-    Scope           *omp_parallel; // scope of the innermost enclosing parallel
-    struct OmpDirective
-        *omp_enclosing;            // innermost directive whose body is open
-    int  omp_sections;    // inside a sections body: `section` ends a block
-    int  omp_assoc_loops; // for loops of the open `omp for` still to be entered
-    char *omp_loop_brk;   // break label of the innermost associated loop, which
-                          // `break` may not target
     int   unevaluated;    // inside sizeof/_Alignof/typeof operand
-    bool  kernel_native;  // -c=native or -m: cccc_launch lowers to C
-    bool  kernel_used;    // a native kernel launch or builtin was lowered
-    bool  opencl;         // the translation unit in flight is OpenCL C
-    bool  kernel_test_run;  // --test-run: a launch thunk is also routed
-                            // to the VM launcher
-    int   kernel_local_ids; // per-TU counter naming [[cccc::local]] objects
 
     // Tail-call context (used during codegen for return f(args) TCO)
     bool tail_calls;          // Emit CALLT for eligible return f(args). Always
@@ -5157,10 +4961,6 @@ typedef struct Compiler {
     // entry's code_addr indexes vm->text_seg once codegen completes.
     // Populated by gen(); consumed by cc_run() in vm.c.
     CCCCInitEntry *ctor_list;
-    int            kernel_launch_depth; // inside cccc_launch arguments
-    HashMap kernel_direct_local; // [[cccc::local]] storage for kernels called
-                                 // outside cccc_launch
-    HashMap kernel_meta; // kernel byte offset -> KernelMeta* (stdlib/kernel.c)
     int     ctor_count;
     int     ctor_capacity;
     CCCCInitEntry *dtor_list;
@@ -5582,8 +5382,6 @@ struct VirtualMachine {
     void *gil_mutex;
     int   gil_initialized;
     int   gil_depth;        // recursive levels held by the GIL owner
-    void *kernel_loop_item; // work-item of a barrier-free cccc_launch loop
-    int   kernel_max_group; // --kernel-max-group-size (0 = default 256)
     ThreadRecord     *active_thread;
     ThreadRecord     *thread_records;
     SyncHandle       *sync_handles; // live host mutex/cond handles
@@ -5978,13 +5776,6 @@ int cc_load_libc(VirtualMachine *vm);
 Token *cc_preprocess(VirtualMachine *vm, const char *path);
 
 /*!
- @brief Like cc_preprocess(), for a source in the given dialect.
- @param opencl True to read the file as OpenCL C: the OpenCL prelude is
-        prepended and the OpenCL pragmas and attributes are accepted.
-*/
-Token *cc_preprocess_ex(VirtualMachine *vm, const char *path, bool opencl);
-
-/*!
  @brief Parse a preprocessed token stream into an AST and produce
            a linked list of top-level Obj declarations.
  @param vm The CCCC instance.
@@ -6137,7 +5928,7 @@ char *find_cccc_bundled_header_path(VirtualMachine *vm,
                                     const char *basename); // #1143 regression
 bool cc_file_is_command_line_input(VirtualMachine *vm,
                                    const char     *name);  // #1006
-Token *cc_rewrite_pragma_operators(VirtualMachine *vm, Token *toks);
+void cc_reject_pragma_operators(VirtualMachine *vm, Token *toks);
 Token *cc_rewrite_template_markers(VirtualMachine *vm, Token *toks);
 // parse_template.c: the instance of template `name` for the argument text
 // `args` (`int, 4`); the instance's type, or its function for a function

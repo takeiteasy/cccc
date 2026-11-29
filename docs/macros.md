@@ -109,8 +109,7 @@ The same rule applies to `QuoteLazy()`/`QuoteLazyN()` fragments spliced in
 expression position — see
 [Deferred templates with `QuoteLazy`](macros-templates.md#deferred-templates-quotelazy).
 
-A template can hold `_Pragma("omp ...")` to build an OpenMP region; see
-[OpenMP](openmp.md#generated-code).
+A template cannot hold `_Pragma`: it is parsed without preprocessing.
 
 ## Guide pages
 

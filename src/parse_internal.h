@@ -113,7 +113,6 @@ typedef struct VarAttr {
     bool           is_func_const;
     bool           is_gnu_inline;
     bool           is_overloadable;
-    bool           is_kernel;
     bool           is_trusted;
     const char    *operator_sym;
     Type          *method_of;
@@ -169,7 +168,6 @@ typedef struct VarAttr {
     int        vector_lanes;
     VectorAttr vector_attr;
     Token *vector_size_tok; // for diagnostics
-    int    vec_visible;     // __attribute__((cccc_visible_lanes(N)))
 
     // [[cccc::checked]] / [[cccc::unchecked]] (#485): the checked-region this
     // attribute introduces for a function definition or compound statement.
@@ -423,25 +421,6 @@ void check_kernel_subset(VirtualMachine *vm);
 void claim_kernel_local(VirtualMachine *vm, Obj *var, Token *tok);
 // A nested function a directive or builtin outlines its body into: the
 // enclosing function's locals are captured by reference through the env.
-typedef struct {
-    Obj                 *fn, *parent;
-    int                  saved_depth;
-    struct ObjSizeQuery *saved_queries;
-    char                *saved_brk, *saved_cont;
-    Node                *saved_switch, *saved_gotos, *saved_labels;
-    CleanupChainNode    *saved_chain;
-    CheckedScope         saved_checked;
-} OutlineRegion;
-OutlineRegion outline_begin(VirtualMachine *vm, Token *tok, const char *name);
-void outline_end(VirtualMachine *vm, OutlineRegion *r, Node *body);
-Obj *declare_runtime_fn(VirtualMachine *vm, const char *name,
-                        const char *proto);
-
-Node *omp_directive(VirtualMachine *vm, Token **rest, Token *tok);
-VarScope *omp_note_use(VirtualMachine *vm, Token *tok, VarScope *sc);
-bool omp_at_section(VirtualMachine *vm, Token *tok);
-Token *omp_file_scope(VirtualMachine *vm, Token *tok);
-
 // parse_template.c: `@template` / `@inst` / `@specialize`.
 // The registry and file scope of the program being parsed: the comptime
 // program has its own, apart from the runtime program's.
@@ -512,7 +491,6 @@ int cc_template_pattern_length_var(VirtualMachine *vm, Token *tok);
 Token *cc_expand_member_packs(VirtualMachine *vm, Token *tok);
 void cc_drop_nested_bodies(VirtualMachine *vm, Obj *fn);
 void cc_template_pattern_array(VirtualMachine *vm, Type *arr, int var);
-Node *kernel_local_ref(VirtualMachine *vm, Obj *var, Token *tok);
 int64_t classify_type_code(Type *ty);
 Node *clone_bounds_node(VirtualMachine *vm, Node *n);
 Node *compound_stmt(VirtualMachine *vm, Token **rest, Token *tok,
@@ -808,17 +786,15 @@ void validate_sentinel_call(VirtualMachine *vm, Token *tok, Type *func_ty,
                             Node *args);
 Node *vector_lane_ref(VirtualMachine *vm, Node *vec_expr, Type *elem_ty,
                       Node *index, Token *tok);
-// OpenCL C vector swizzle `vec.sel` and literal `(vty)(...)` (parse_opencl.c)
+// ext_vector_type swizzle `vec.sel` (parse_swizzle.c)
 struct SwizzleStore {
     Node *stores;  // v[lane_i] = value[i], reading the swizzle's own temporary
     bool  repeats; // a lane is named twice, which cannot be assigned to
-    bool  read_only; // the vector is const or in constant memory
+    bool  read_only; // the vector is const
 };
-Node *opencl_swizzle(VirtualMachine *vm, Node *vec, Token *sel);
-Node *opencl_swizzle_assign(VirtualMachine *vm, Node *lhs, Node *rhs,
+Node *vector_swizzle(VirtualMachine *vm, Node *vec, Token *sel);
+Node *vector_swizzle_assign(VirtualMachine *vm, Node *lhs, Node *rhs,
                             Token *tok);
-Node *opencl_vector_literal(VirtualMachine *vm, Token **rest, Token *tok,
-                            Type *vty, Token *start);
 void verify_checked_assign_bounds(VirtualMachine *vm, Obj *fn);
 void warn_deprecated_use(VirtualMachine *vm, Token *tok, char *name,
                          char *message);

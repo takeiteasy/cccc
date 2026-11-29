@@ -39,7 +39,7 @@ The comptime engine lives in cccc: the core offers mid-parse callbacks and a "ru
 | Derive, `json.h`, `text.h` | Cut | Comptime library (m2+) |
 | Checked pointers | Cut | Comptime library on passes (m2+) |
 | Kernels, OpenCL, OpenMP | Cut | — |
-| Statement expressions, labels as values, inline asm, case ranges, `int a[0]`, empty structs | Kept (inline asm: understood and lowered, the VM refuses; `-A/--asm-passthru` is cut) | — |
+| Statement expressions, labels as values, inline asm, case ranges, `int a[0]`, empty structs | Kept; inline asm is a no-op with a warning in the VM unless `-A/--asm-passthru` compiles it with the host cc | — |
 | Nested functions | Kept | — |
 | MS extensions | The few that exist are kept | — |
 | Apple blocks | Cut | Syntax macro / comptime (m2+) |

@@ -186,7 +186,7 @@ field spans, one byte at a time:
   bitfield packed into the same bytes must survive).
 
 Codegen reaches these from two places: the ordinary member-read path
-(`ND_MEMBER`, `src/codegen_expr.c`) for `extract`, and — since a bitfield's
+(`ND_MEMBER`, `src/core/codegen_expr.c`) for `extract`, and — since a bitfield's
 assignment type is its container type, which would otherwise route through
 the generic struct/union/wide-`_BitInt` `MCPY` fast path in `ND_ASSIGN` —
 a dedicated bitfield-aware arm ahead of that fast path for `insert`. The

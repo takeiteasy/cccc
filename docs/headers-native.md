@@ -63,7 +63,7 @@ Saved output that includes a cached path only works while that cache entry exist
 
 ## Bundled headers
 
-`cccc/kernel.h` (see [kernels.md](kernels.md)) and `cccc/opencl.h` ([opencl.md](opencl.md)) resolve with no `-I`. `reflection.h`, `testing.h` and `building.h` are injected implicitly for comptime, test and build files; `#include <reflection.h>` in user code does not resolve, and the public spelling is `<cccc/reflection.h>`.
+`reflection.h`, `testing.h` and `building.h` are injected implicitly for comptime, test and build files; `#include <reflection.h>` in user code does not resolve, and the public spelling is `<cccc/reflection.h>`.
 
 [^generated]: Other inputs under `-c=generated` are comptime-support modules whose runtime code never reaches the output. Route one directive with `@emit` or `@shared` to opt it in.
 [^impl]: Details, and the host-layout rule for self-hosting: [native-impl.md](native-impl.md#replayed-includes).

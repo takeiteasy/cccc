@@ -85,7 +85,7 @@ Entry points that can round or raise take a trailing `env` (`src/internal.h`):
 | `env` | Policy | Used by |
 |---|---|---|
 | `CCCC_DEC_ENV_DYNAMIC` | Host rounding mode; flags raised | Every `src/ops.c` `D*` handler and the runtime `strtod`/scanf paths |
-| `CCCC_DEC_ENV_STATIC` | Round to nearest; flags discarded | The compile-time folder (`eval_decimal`, `src/parse_expr.c`), which runs in the compiler process and must not perturb its FP environment |
+| `CCCC_DEC_ENV_STATIC` | Round to nearest; flags discarded | The compile-time folder (`eval_decimal`, `src/core/parse_expr.c`), which runs in the compiler process and must not perturb its FP environment |
 
 `cccc_dec_neg` and `cccc_dec_cmp` take no `env` (exact and quiet). `cccc_dec_to_int` truncates (C cast semantics) but raises flags. `cccc_dec_format` and `_ex` stay nearest-rounding and flag-free: `printf` need not raise, and its precision rounding is specified half-even.
 
@@ -100,7 +100,7 @@ The barriers save and restore only the rounding mode and then `feclearexcept()`;
 
 ## Constant folding
 
-`eval_decimal` (`src/parse_expr.c`) folds `+ - * /`, unary `-`, `?:`, `,`, decimal-to-decimal casts and casts to and from integer and binary float, so `static _Decimal64 x = 1.1dd + 2.2dd;` works, mirroring `eval_double` and `eval2`. Each call takes its width from the *node's* type (`dec_width_code`); `usual_arith_conv` should have inserted a cast wherever widths meet, so a mismatch means a missing cast.
+`eval_decimal` (`src/core/parse_expr.c`) folds `+ - * /`, unary `-`, `?:`, `,`, decimal-to-decimal casts and casts to and from integer and binary float, so `static _Decimal64 x = 1.1dd + 2.2dd;` works, mirroring `eval_double` and `eval2`. Each call takes its width from the *node's* type (`dec_width_code`); `usual_arith_conv` should have inserted a cast wherever widths meet, so a mismatch means a missing cast.
 
 Folding decimal-to-integer casts makes `(int)1.5dd` valid in array bounds and case labels. `(int)(1.1dd + 2.2dd)` also folds, a GCC-compatible extension: strict C allows a floating constant only as a cast's immediate operand.
 

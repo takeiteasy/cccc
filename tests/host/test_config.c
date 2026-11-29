@@ -252,13 +252,15 @@ static void test_values(const char *proj) {
     r = RUN(proj, "--show-config", "answer.c");
     CHECK(strstr(r.out, "--max-errors=5 -O2"), "integers: %s", r.out);
 
-    write_file(proj, ".cccc.toml", "openmp = true\n");
+    write_file(proj, ".cccc.toml", "trap-fp-divzero = true\n");
     r = RUN(proj, "--show-config", "answer.c");
-    CHECK(strstr(r.out, "options: --openmp"), "a true flag: %s", r.out);
+    CHECK(strstr(r.out, "options: --trap-fp-divzero"), "a true flag: %s",
+          r.out);
 
-    write_file(proj, ".cccc.toml", "openmp = false\n");
+    write_file(proj, ".cccc.toml", "trap-fp-divzero = false\n");
     r = RUN(proj, "--show-config", "answer.c");
-    CHECK(!strstr(r.out, "--openmp"), "a false flag adds nothing: %s", r.out);
+    CHECK(!strstr(r.out, "--trap-fp-divzero"), "a false flag adds nothing: %s",
+          r.out);
 
     char g[PATH_MAX + 32];
     snprintf(g, sizeof g, "%s/home/xdg/cccc", root);
@@ -298,8 +300,8 @@ static void test_bad_input(const char *proj) {
     expect_error(proj, "[section]\n", ".cccc.toml:1: tables are not supported");
     expect_error(proj, "D.x = \"1\"\n",
                  ".cccc.toml:1: tables are not supported");
-    expect_error(proj, "openmp = \"maybe\"\n", "is a flag");
-    expect_error(proj, "openmp = 1\n", "is a flag");
+    expect_error(proj, "trap-fp-divzero = \"maybe\"\n", "is a flag");
+    expect_error(proj, "trap-fp-divzero = 1\n", "is a flag");
     expect_error(proj, "std = true\n", ".cccc.toml:1: 'std' needs a value");
     expect_error(proj, "std = \"\"\n", ".cccc.toml:1: 'std' needs a value");
     expect_error(proj, "std = [\"c17\"]\n", "takes one value, not a list");

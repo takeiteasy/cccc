@@ -640,9 +640,6 @@ static void warn_switch_fallthrough(VirtualMachine *vm, Node *sw);
 Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
     if (vm->compiler.saw_variadic_aggregate)
         tok = cc_expand_member_packs(vm, tok);
-    if (equal(tok, "__cccc_omp"))
-        return omp_directive(vm, rest, tok);
-
     if (equal(tok, "_Static_assert") || equal(tok, "static_assert")) {
         Node *cond    = NULL;
         char *msg     = NULL;
@@ -659,12 +656,6 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
     }
 
     if (equal(tok, "return")) {
-        if (vm->compiler.current_fn &&
-            (vm->compiler.current_fn->is_omp_region ||
-             vm->compiler.current_fn->is_omp_task))
-            error_tok(vm, tok,
-                      "'return' is not allowed inside an OpenMP parallel "
-                      "region or task");
         Node *node              = new_node(vm, ND_RETURN, tok);
         node_ctl_mut(vm, node)->cleanup_seq_limit =
             vm->compiler.cleanup_seq + 1;
@@ -1000,10 +991,6 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
             new_unique_name(vm);
         vm->compiler.cont_label = node_ctl_mut(vm, node)->cont_label =
             new_unique_name(vm);
-        char *saved_omp_brk                        = vm->compiler.omp_loop_brk;
-        if (vm->compiler.omp_assoc_loops > 0 &&
-            --vm->compiler.omp_assoc_loops == 0)
-            vm->compiler.omp_loop_brk = node_ctl(node)->brk_label;
         int saved_brk_cld_for  = vm->compiler.brk_cleanup_depth;
         int saved_cont_cld_for = vm->compiler.cont_cleanup_depth;
 
@@ -1063,7 +1050,6 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
         if (init_has_cleanup)
             node = wrap_for_cleanup_scope(vm, node);
         leave_scope(vm);
-        vm->compiler.omp_loop_brk       = saved_omp_brk;
         vm->compiler.brk_label          = brk;
         vm->compiler.cont_label         = cont;
         vm->compiler.brk_cleanup_depth  = saved_brk_cld_for;
@@ -1190,9 +1176,6 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
             *rest = tok;
             return new_node(vm, ND_NULL_EXPR, tok);
         }
-        if (vm->compiler.omp_loop_brk &&
-            vm->compiler.brk_label == vm->compiler.omp_loop_brk)
-            error_tok(vm, tok, "break statement used with OpenMP for loop");
         Node *node                 = new_node(vm, ND_GOTO, tok);
         node->jump_kind                      = JUMP_BREAK;
         node_ctl_mut(vm, node)->unique_label = vm->compiler.brk_label;
@@ -1350,7 +1333,7 @@ Node *compound_stmt(VirtualMachine *vm, Token **rest, Token *tok,
     bool seen_stmt = false;
     bool scope_has_cleanup =
         false; // true once first cleanup var is seen in this scope
-    while (!equal(tok, "}") && !omp_at_section(vm, tok)) {
+    while (!equal(tok, "}")) {
         if (vm->compiler.saw_variadic_aggregate)
             tok = cc_expand_member_packs(vm, tok);
         if ((is_decl_start(vm, tok) || cc_checked_spec_start(vm, tok)) &&

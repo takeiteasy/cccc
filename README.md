@@ -124,7 +124,6 @@ See [docs/templates.md](docs/templates.md), [docs/operators.md](docs/operators.m
 | **C++ comparison** | How templates, operators, methods and comptime relate to their C++ counterparts ([cpp.md](docs/cpp.md)) |
 | **C23 and extensions** | C89 through C23, GNU and MS extensions ([coverage.md](docs/coverage.md)) |
 | **Decimal floating point** | `_Decimal32/64/128` via the Intel BID library, opt-in ([install.md](docs/install.md)) |
-| **Kernels** | `[[cccc::kernel]]` and OpenCL C 1.2 over a grid of work-items; `-fopenmp` ([kernels.md](docs/kernels.md), [opencl.md](docs/opencl.md), [openmp.md](docs/openmp.md)) |
 
 ### Tooling
 
@@ -280,9 +279,6 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 
 | Guide | Covers |
 |---|---|
-| [kernels.md](docs/kernels.md) | `[[cccc::kernel]]` over a grid of work-items |
-| [opencl.md](docs/opencl.md) | Reading OpenCL C 1.2 kernels |
-| [openmp.md](docs/openmp.md) | `-fopenmp` directives and `<omp.h>` |
 
 **Reference**
 
@@ -325,7 +321,7 @@ Usage: ./cccc [options] file...
 Options:
 	-h/--help                Show this message
 	   --version             Print version, git describe, host triple, and enabled features
-	-x <lang>               Read every input as <lang>: cl (OpenCL C) or c; default is by extension (.cl is OpenCL C)
+	-x c                    Read every input as C (accepted for cc compatibility)
 	-I/--include <path>      Add <path> to include search paths
 	-i/--isystem <path>      Add <path> to system include paths (for non-standard headers)
 	-F/--framework-path <path> Add <path> to framework search paths (<Name/X.h> -> Name.framework/Headers/X.h)
@@ -425,10 +421,6 @@ Testing Options:
 	   --test-format=FMT     Output format for test results: tap (default), plain, json
 	   --no-emit-tests       -c=native/-c=generated: drop [[cccc::test]] bodies from the
 	                         output instead of emitting them inert
-
-Kernel Options:
-	   --kernel-max-group-size=N
-	                         Largest work-group cccc_launch accepts (default 256)
 
 Build Options:
 	-b/--build               Run the input as a build script (declares native targets)
@@ -563,7 +555,6 @@ Optimization:
 	                             Under -c=native it is forwarded verbatim as -O<n>
 	                             to the host cc. LEVEL: 0..4.
 	--trap-fp-divzero            Abort on float division by zero instead of IEEE +-Inf/NaN
-	-fopenmp, --openmp           Honour #pragma omp (one thread in the VM, real threads with -c=native)
 	--posix-emulation            Enable lossy/approximate emulation of POSIX functions the
 	                             host doesn't natively support (e.g. ppoll() on macOS). Off
 	                             by default: such functions are undeclared/unregistered,

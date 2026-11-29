@@ -500,11 +500,6 @@ typedef void (*AsmOperandWriter)(FILE *f, Node *arg, int idx, void *ud);
 void serialize_asm_stmt(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                         Node *node, AsmOperandWriter writer, void *ud);
 void serialize_threads_shims(FILE *f, VirtualMachine *vm, Obj *prog);
-void serialize_threaded_shims(FILE *f, VirtualMachine *vm, Obj *prog,
-                              bool generated_only);
-void serialize_kernel_meta(FILE *f, VirtualMachine *vm, Obj *prog);
-void serialize_omp_lock_shims(FILE *f, VirtualMachine *vm, Obj *prog,
-                              bool generated_only);
 // True when --checked-pointers checks are lowered into the emitted C.
 bool serialize_lowers_checks(VirtualMachine *vm);
 void serialize_checked_shims(FILE *f, VirtualMachine *vm);

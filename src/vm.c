@@ -1207,9 +1207,9 @@ void cc_init(VirtualMachine *vm, uint32_t flags) {
     vm->compiler.tail_calls            = true;
 
     vm->compiler.macro_recursion_limit = 256;
-    vm->compiler.warnings = CCCC_WARN_UNKNOWN_ATTRIBUTES | CCCC_WARN_OPENMP |
-                            CCCC_WARN_CHECKED_REGIONS |
-                            CCCC_WARN_TARGET_COMPILER;
+    vm->compiler.warnings              = CCCC_WARN_UNKNOWN_ATTRIBUTES |
+                                         CCCC_WARN_CHECKED_REGIONS |
+                                         CCCC_WARN_TARGET_COMPILER;
     vm->compiler.warning_errors =
         CCCC_WARN_CHECKED_REGIONS | CCCC_WARN_TARGET_COMPILER;
     vm->compiler.warning_no_errors     = 0;
@@ -1557,11 +1557,6 @@ int cccc_callback_longjmp_leave(VirtualMachine *vm, long long *target_bp) {
     cccc_unwind_point_restore_state(vm, &outer->unwind);
     t_callback_frame = outer->previous;
     cccc_eval_landing_jump(outer->landing);
-}
-
-static int free_value_iter(char *key, int keylen, void *val, void *user_data) {
-    free(val);
-    return 0;
 }
 
 void cc_destroy(VirtualMachine *vm) {
@@ -1965,9 +1960,6 @@ void cc_destroy(VirtualMachine *vm) {
         hashmap_deinit(&seed->aggs);
         hashmap_deinit(&seed->scope_ords);
     }
-    hashmap_foreach(&c->kernel_meta, free_value_iter, NULL);
-    hashmap_deinit(&c->kernel_meta);
-    hashmap_deinit(&c->kernel_direct_local);
     free(c->checked_scope_stack);
     for (FileAsmRecord *a = c->file_asms, *next; a; a = next) {
         next = a->next;
@@ -2682,7 +2674,6 @@ void cc_load_stdlib(VirtualMachine *vm) {
     register_time_functions(vm);
     register_wide_functions(vm);
     register_wide_bitint_functions(vm);
-    register_kernel_functions(vm);
 
     // Mark all headers as included
     for (int i = 0;; i++) {
@@ -2913,15 +2904,7 @@ int cc_run_at1(VirtualMachine *vm, Pc entry, void *arg) {
 int cccc_call_guest_callback(VirtualMachine *vm, long long fn_value,
                              const long long *args, int nargs,
                              long long *out_ival) {
-    return cccc_call_guest_callback_ex(vm, fn_value, args, nargs, NULL, 0,
-                                       out_ival);
-}
-
-int cccc_call_guest_callback_ex(VirtualMachine *vm, long long fn_value,
-                                const long long *args, int nargs,
-                                const double *fargs, int nfargs,
-                                long long *out_ival) {
-    if (!vm || nargs < 0 || nargs > 8 || nfargs < 0 || nfargs > 8)
+    if (!vm || nargs < 0 || nargs > 8)
         return -1;
 
     if (fn_value <= CCCC_FFI_TOKEN_BASE) {
@@ -2946,8 +2929,8 @@ int cccc_call_guest_callback_ex(VirtualMachine *vm, long long fn_value,
     if (entry == 0 || entry == CCCC_INVALID_PC || entry > vm->text_ptr)
         return -1;
 
-    // The thread is ending: report a clean return so the caller (qsort,
-    // a kernel loop) carries on without a spurious fault, and keep the thread
+    // The thread is ending: report a clean return so the caller (qsort)
+    // carries on without a spurious fault, and keep the thread
     // unwinding.
     if (cccc_thread_exiting()) {
         *out_ival = 0;
@@ -2994,8 +2977,6 @@ int cccc_call_guest_callback_ex(VirtualMachine *vm, long long fn_value,
 
     for (int i = 0; i < nargs; i++)
         vm->regs[REG_A0 + i] = args[i];
-    for (int i = 0; i < nfargs; i++)
-        vm->fregs[FREG_A0 + i].f64 = fargs[i];
 
     if (vm->flags & CCCC_CFI)
         *--vm->shadow_sp = 0;
