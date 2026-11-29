@@ -3,7 +3,7 @@
 // CCCC_EXPECT_STDOUT: -DX=1
 // CCCC_EXPECT_STDOUT: build succeeded \(1 target, 0 errors\)
 // CCCC_REJECT_STDOUT: --compile=native
-// CCCC_REJECT_STDOUT:  -l
+// CCCC_REJECT_STDOUT: [[:space:]]-l
 //
 // A CcccObject lowers to one `cccc --compile=object` step that carries the
 // compile-side options only.

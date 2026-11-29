@@ -20,7 +20,7 @@
  https://github.com/rui314/chibicc
 */
 
-#include "./internal.h"
+#include "internal.h"
 
 // Initial hash bucket size
 #define INIT_SIZE 16

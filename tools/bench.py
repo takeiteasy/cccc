@@ -400,8 +400,9 @@ def render_speedup_table(records, cccc_configs, gcc_configs):
 
 def selfhost_flags(root):
     """The cccc flags and gcc include flags the ouroboros target uses."""
-    cccc = ["--use-system-headers", "-I", "include", "-I", "src"]
-    gcc = ["-I", "include", "-I", "src"]
+    roots = ["-I", "src", "-I", "src/core", "-I", "src/cccc"]
+    cccc = ["--use-system-headers", "-I", "include", *roots]
+    gcc = ["-I", "include", *roots]
     if sys.platform == "darwin":
         sdk = subprocess.run(
             ["xcrun", "--show-sdk-path"], capture_output=True, text=True
@@ -439,7 +440,8 @@ def run_selfhost(args, root, log):
     translation unit of gcc -c."""
     srcs = sorted(
         str(p.relative_to(root))
-        for p in [*root.glob("src/*.c"), *root.glob("src/stdlib/*.c")]
+        for d in ("src", "src/stdlib", "src/core", "src/cccc")
+        for p in root.glob(f"{d}/*.c")
         if p.name != "ops.c"
     )
     cccc_flags, gcc_flags = selfhost_flags(root)

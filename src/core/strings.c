@@ -20,7 +20,7 @@
  https://github.com/rui314/chibicc
 */
 
-#include "./internal.h"
+#include "internal.h"
 
 void strarray_push(StringArray *arr, char *s) {
     if (!arr->data) {

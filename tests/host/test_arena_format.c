@@ -17,9 +17,10 @@
  along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-// arena_format (src/strings.c) formats through a stack buffer and falls back to
-// an arena allocation when the result does not fit: short results, the exact
-// buffer boundary and long results all come back whole and NUL-terminated.
+// arena_format (src/core/strings.c) formats through a stack buffer and falls
+// back to an arena allocation when the result does not fit: short results, the
+// exact buffer boundary and long results all come back whole and
+// NUL-terminated.
 
 #include "internal.h"
 

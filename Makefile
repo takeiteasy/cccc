@@ -27,7 +27,8 @@ UNAME_S := $(shell uname -s)
 # (src/std_table.c, src/shim_table.c), so an edit to any of them relinks.
 HEADERS := $(wildcard include/*.h include/*/*.h)
 SHIMS := $(wildcard src/shims/*/*.c src/stdlib/wide_bitint/*.c src/stdlib/c23_math/*.c src/stdlib/c23_mem/*.c src/stdlib/c23_strtol/*.c)
-SRCS := $(filter-out src/ops.c, $(wildcard src/*.c src/stdlib/*.c))
+SRC_DIRS := src src/stdlib src/core src/cccc
+SRCS := $(filter-out src/ops.c, $(wildcard $(addsuffix /*.c,$(SRC_DIRS))))
 
 # MODE=release optimizes the binary itself (mirrors build.c's release target).
 MODE ?= debug
@@ -78,6 +79,7 @@ ifeq ($(strip $(LIBFFI_LDFLAGS)),)
 	endif
 endif
 CFLAGS += $(LIBFFI_CFLAGS)
+CFLAGS += -Isrc -Isrc/core -Isrc/cccc
 LDFLAGS += $(LIBFFI_LDFLAGS)
 
 # Optional readline for the REPL (-r); falls back to plain fgets when absent.
@@ -157,7 +159,7 @@ endif
 .PHONY: default
 default: cccc$(EXE)
 
-cccc$(EXE): $(SRCS) src/ops.c $(wildcard src/*.h src/stdlib/*.h) $(HEADERS) $(SHIMS) $(BT_LIB)
+cccc$(EXE): $(SRCS) src/ops.c $(wildcard $(addsuffix /*.h,$(SRC_DIRS))) $(HEADERS) $(SHIMS) $(BT_LIB)
 	$(CC) $(CFLAGS) -o $@ $(SRCS) $(BT_LIB) $(LDFLAGS)
 
 $(BT_OUT)/%.o: $(BT_DIR)/%.c

@@ -87,8 +87,9 @@ static void scrape(const char *src, NameSet *out) {
 
 int main(void) {
     glob_t g;
-    CHECK(!glob("src/parse*.c", 0, NULL, &g) && g.gl_pathc,
-          "no src/parse*.c (run from the repo root)");
+    glob("src/parse*.c", 0, NULL, &g);
+    glob("src/core/parse*.c", GLOB_APPEND, NULL, &g);
+    CHECK(g.gl_pathc, "no src/parse*.c (run from the repo root)");
     if (failed)
         return 1;
 

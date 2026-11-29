@@ -268,8 +268,18 @@ static BuildTarget *make_libbacktrace(Builder *ctx) {
 static bool building_embed_lib;
 static BuildTarget *embed_lib(Builder *ctx, BuildTarget *bt);
 
+static const char *const cccc_source_globs[] = {
+    "src/*.c", "src/stdlib/*.c", "src/core/*.c", "src/cccc/*.c", NULL};
+
+static void add_cccc_includes(BuildTarget *t) {
+    AddInclude(t, "src");
+    AddInclude(t, "src/core");
+    AddInclude(t, "src/cccc");
+}
+
 static void add_cccc_flags_opt(Builder *ctx, BuildTarget *t, BuildTarget *bt,
                                const char *opt_flag) {
+    add_cccc_includes(t);
     AddCFlag(t, "-Wall");
     AddCFlag(t, opt_flag);
     AddCFlag(t, "-g");
@@ -370,8 +380,8 @@ static BuildTarget *embed_lib(Builder *ctx, BuildTarget *bt) {
 // ---- Source glob shared by all cccc executable targets -------------------
 
 static void add_cccc_sources(Builder *ctx, BuildTarget *t) {
-    AddSourcesGlob(t, "src/*.c");
-    AddSourcesGlob(t, "src/stdlib/*.c");
+    for (int i = 0; cccc_source_globs[i]; i++)
+        AddSourcesGlob(t, cccc_source_globs[i]);
     ExcludeSource(t, "src/ops.c");
     ExcludeSource(t, "src/std_table.c"); // linked via embed_lib()
     ExcludeSource(t, "src/shim_table.c");
@@ -709,7 +719,6 @@ static BuildTarget *make_host_tests(Builder *ctx, BuildTarget *bt,
         BuildTarget *t = Executable(ctx, name);
         SetOutput(t, name);
         AddSource(t, path);
-        AddInclude(t, "src");
         add_cccc_sources(ctx, t);
         ExcludeSource(t, "src/main.c");
         add_cccc_flags(ctx, t, bt);
@@ -1415,7 +1424,7 @@ static void ouroboros_pkg_flags(Builder *ctx, BuildTarget *t, const char *cmd,
 // these but no link options.
 static void ouroboros_compile_flags(Builder *ctx, BuildTarget *t) {
     AddInclude(t, "include");
-    AddInclude(t, "src");
+    add_cccc_includes(t);
     if (strcmp(BuildHost(ctx), "darwin") == 0) {
         // CoreServices' SDK headers cannot share a unit with cccc's bundled
         // <signal.h> and <sys/*.h>.
@@ -1503,8 +1512,8 @@ static BuildTarget *ouroboros_exe(Builder *ctx) {
     AddSource(t, "src/main.c");
     ouroboros_compile_flags(ctx, t);
     ouroboros_link_flags(ctx, t);
-    ouroboros_link_objects(ctx, t, "src/*.c");
-    ouroboros_link_objects(ctx, t, "src/stdlib/*.c");
+    for (int i = 0; cccc_source_globs[i]; i++)
+        ouroboros_link_objects(ctx, t, cccc_source_globs[i]);
     return t;
 }
 
@@ -1523,8 +1532,8 @@ BuildTarget *test_ouroboros(Builder *ctx) {
 BuildTarget *ouroboros_single(Builder *ctx) {
     BuildTarget *t = CcccExecutable(ctx, "cccc-ouroboros-single");
     SetOutput(t, "cccc-ouroboros-single");
-    AddSourcesGlob(t, "src/*.c");
-    AddSourcesGlob(t, "src/stdlib/*.c");
+    for (int i = 0; cccc_source_globs[i]; i++)
+        AddSourcesGlob(t, cccc_source_globs[i]);
     ExcludeSource(t, "src/ops.c");
     ouroboros_compile_flags(ctx, t);
     ouroboros_link_flags(ctx, t);

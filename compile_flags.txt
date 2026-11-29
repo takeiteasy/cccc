@@ -6,6 +6,9 @@
 -std=c23
 -DHAVE_READLINE
 -DCCCC_HAS_BACKTRACE=1
+-Isrc
+-Isrc/core
+-Isrc/cccc
 -Isrc/backtrace
 -Ivendor/libbacktrace
 -include

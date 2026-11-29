@@ -319,8 +319,8 @@ static char *repl_read_unit(LineSource *src, bool interactive,
 // or roll back on failure.
 // ---------------------------------------------------------------------
 
-// hashmap_snapshot/hashmap_restore (src/hashmap.c) assume an *owning* map --
-// they deep-copy and later free each entry's key. The global scope's
+// hashmap_snapshot/hashmap_restore (src/core/hashmap.c) assume an *owning* map
+// -- they deep-copy and later free each entry's key. The global scope's
 // var_map/tag_map are populated via hashmap_put_borrowed/hashmap_put2_borrowed
 // (see push_scope/push_tag_scope, src/parse.c), whose keys are arena pointers
 // with the same borrowed-and-never-freed convention as leave_scope's
