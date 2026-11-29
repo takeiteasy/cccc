@@ -32,7 +32,6 @@ The attribute works on structs and unions you do not own. The function is declar
 
 A method belongs to its type, not to a scope: one declared inside a block can be called after the block ends. The same holds for an operator.
 
-The functions [derive attributes](derive.md#methods) generate are registered as methods of their struct.
 
 ## Defining in the struct
 
@@ -57,7 +56,7 @@ Vec2_len(&v);    // the same function, callable and addressable by name
 | Bodies | parsed after the declaration, so they can use `sizeof(T)`, members and methods defined later |
 | `static` | makes a [static method](#static-methods); linkage stays external |
 | `inline` | becomes `static inline`, so a struct in a shared header links |
-| Parameter defaults | `@default` on a parameter works as on a free function, on the declaration or the definition ([derive.md](derive.md#parameter-defaults)) |
+| Parameter defaults | `@default` on a parameter works as on a free function, on the declaration or the definition  |
 | Block scope | not allowed: `methods are only allowed in file-scope structs and unions` |
 | No name | `a struct with methods needs a tag or a typedef name` |
 
@@ -85,7 +84,7 @@ float n = Vec2.len(&a);     // Vec2_len(&a): any method, arguments passed as wri
 | Rule | Behavior |
 |---|---|
 | `T` | a typedef name, `struct S`, `union U` or a template instance (`Box<int>.wrap(7)`) |
-| `T(args)` | in an expression, a typedef name or template instance followed by `(` is `T.new(args)`; see [derive.md](derive.md#calling-it-as-t) |
+| `T(args)` | in an expression, a typedef name or template instance followed by `(` is `T.new(args)` |
 | `static` in the body | marks the method even when its first parameter is `T *`; `static inline` is still `static inline` |
 | `T.f` | calls the function bound to (`T`, `f`), static or not; the arguments are not changed |
 | `v.f()` / `p->f()` | an error for a static method |

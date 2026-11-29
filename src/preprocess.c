@@ -1221,10 +1221,9 @@ static Token *extract_macro_function(VirtualMachine *vm, Token *tok,
     // If another macro function has already claimed this attribute name (e.g.
     // a user-defined handler registered earlier in the main translation
     // unit), register this one as a plain comptime function instead. The
-    // user's handler keeps precedence over the built-in derive.h one, and
-    // derive.h's other handlers can still call this one by name. A function
-    // already registered under this name (derive.h preprocessed twice) is
-    // skipped.
+    // user's handler keeps precedence over the built-in one, and other
+    // handlers can still call this one by name. A function already registered
+    // under this name is skipped.
     if (attribute_name) {
         bool claimed = false;
         for (MacroFn *existing = vm->compiler.macro_fns; existing;
@@ -2985,9 +2984,6 @@ static bool is_cccc_supplied_only_header(const char *name) {
         "uchar.h",
         "Availability.h",
         "decimal_math.h",
-        "cccc/derive.h",
-        "cccc/json.h",
-        "cccc/text.h",
         NULL,
     };
     for (int i = 0; cccc_only[i]; i++)
@@ -3339,27 +3335,6 @@ void cc_scan_source_for_mode_attrs(const char *path, bool *wants_test,
     *wants_build  = false;
     ModeScan scan = {wants_test, wants_build};
     scan_source_attr_names(path, mode_attr_name, &scan);
-}
-
-static void derive_attr_name(const char *name, size_t len, void *ud) {
-    int *needs = ud;
-    if (!is_derive_builtin_attr(name, (int)len))
-        return;
-    *needs                          |= DERIVE_NEEDS_DERIVE;
-    static const char *const json[]  = {"to_json", "from_json", "json", NULL};
-    static const char *const text[]  = {"from_string", "text", NULL};
-    for (int i = 0; json[i]; i++)
-        if (strlen(json[i]) == len && !strncmp(json[i], name, len))
-            *needs |= DERIVE_NEEDS_JSON;
-    for (int i = 0; text[i]; i++)
-        if (strlen(text[i]) == len && !strncmp(text[i], name, len))
-            *needs |= DERIVE_NEEDS_TEXT;
-}
-
-int cc_scan_source_for_derive_attrs(const char *path) {
-    int needs = 0;
-    scan_source_attr_names(path, derive_attr_name, &needs);
-    return needs;
 }
 
 // Splits `Name/rest` for framework lookup; false for any other spelling.

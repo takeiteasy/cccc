@@ -1,7 +1,6 @@
 // CCCC_FLAGS: --testing
 // Suite: a partial specialization matches a pattern of template arguments.
 
-#include <cccc/derive.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
@@ -66,11 +65,11 @@
 @template(T) typedef T Alias;
 @template(T) @specialize(T *) typedef long Alias;
 
-@template(T) @equals struct Cell {
+@template(T) struct Cell {
     T a;
     T b;
 };
-@template(T) @equals @specialize(T *) struct Cell {
+@template(T) @specialize(T *) struct Cell {
     T  *a;
     T  *b;
     int extra;
@@ -153,12 +152,12 @@ void test_enum_and_typedef_partials(void) {
 }
 
 [[cccc::test]]
-void test_partial_carries_its_own_attributes(void) {
+void test_partial_instances_keep_their_members(void) {
     @inst(int) Cell   x = {1, 2}, y = {1, 2};
     int               z = 1;
     @inst(int *) Cell p = {&z, &z, 0}, q = {&z, &z, 0};
-    AssertTrue(Cell_int_equals(&x, &y));
-    AssertTrue(Cell_int_ptr_equals(&p, &q));
+    AssertEq(x.a, y.a);
+    AssertTrue(p.a == q.a);
 }
 
 [[cccc::test]]

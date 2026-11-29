@@ -3165,18 +3165,6 @@ static Token *apply_checked_scope_attr(VirtualMachine *vm, Token *name_tok,
     return tok;
 }
 
-// A derive.h attribute name with no registered handler means the program did
-// not #include <cccc/derive.h>; ignoring it would only fail later at the first
-// use of the function it should have generated.
-static void error_if_derive_attr_not_included(VirtualMachine *vm, Token *name) {
-    if (!vm->compiler.in_type_lookahead &&
-        is_derive_builtin_attr(name->loc, name->len))
-        error_tok(vm, name,
-                  "undefined custom attribute '%.*s' (#include "
-                  "<cccc/derive.h> for the built-in attributes)",
-                  name->len, name->loc);
-}
-
 // An unknown @name is its own on-by-default category; the other spellings
 // stay under -Wattributes.
 static CCCCWarning unknown_attr_warning(Token *name_tok) {
@@ -3982,7 +3970,9 @@ static Token *apply_attr(VirtualMachine *vm, Token *tok, const AttrSite *site,
         site->ns)
         return skip_optional_args(tok);
 
-    if (find_attribute_macro(vm, name_tok)) {
+    // A parameter's `default` is read by the call checker and needs no handler.
+    if (find_attribute_macro(vm, name_tok) ||
+        (vm->compiler.proto_params > 0 && equal(name_tok, "default"))) {
         Node *args      = NULL;
         int   arg_count = 0;
         if (equal(tok, "("))
@@ -3995,7 +3985,6 @@ static Token *apply_attr(VirtualMachine *vm, Token *tok, const AttrSite *site,
     if (name_tok->kind == TK_IDENT && !vm->compiler.in_type_lookahead) {
         bool known = site->quiet_if_known &&
                      cc_has_attribute(name_tok->loc, name_tok->len);
-        error_if_derive_attr_not_included(vm, name_tok);
         if (!known)
             warn_tok(
                 vm, attr_tok, unknown_attr_warning(name_tok),

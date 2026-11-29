@@ -59,54 +59,9 @@ int main(void) {
 
 `cccc comptime.c` runs `main()` on the VM, `cccc -c=native -o demo comptime.c` builds a native binary, `cccc --testing comptime.c` runs the `@test`, and `cccc --build comptime.c` runs the `@build_target`. See [docs/macros.md](docs/macros.md), [docs/testing.md](docs/testing.md) and [docs/build.md](docs/build.md).
 
-### Templates, derived code and operators
+### Templates and operators
 
-A `@template` is written once and instantiated per type (`Vec2<int>`). Attributes on it generate functions for every instance, and `[[cccc::operator]]` and `[[cccc::method]]` bind operators and `s.f(x)` calls to functions:
-
-```c
-#include <stdio.h>
-
-// Derive attributes run on every instance of a template, and the functions
-// they generate are methods of the struct.
-@template(T)
-@equals
-@compare
-@to_json
-@ctor
-struct Vec2 {
-    T x, y;
-    T dot(const struct Vec2 *self, const struct Vec2 *o) { return self->x * o->x + self->y * o->y; }
-};
-
-// A method lives in the struct; an operator is a function template, deduced
-// from its operands.
-@template(T)
-[[cccc::operator(+)]]
-@inst(T) Vec2 vec2_add(@inst(T) Vec2 a, @inst(T) Vec2 b) {
-    return (@inst(T) Vec2){a.x + b.x, a.y + b.y};
-}
-
-int main(void) {
-    Vec2<int> a = Vec2<int>.new(3, 4), b = Vec2<int>.new(1, 2);
-    Vec2<int> c = a + b;                        // vec2_add_int(a, b)
-
-    char buf[64];
-    c.to_json(buf, sizeof buf);                 // also callable as Vec2_int_to_json
-    puts(buf);                                  // {"x":4,"y":6}
-
-    printf("%d %d\n", a.dot(&b), a < c);        // 11 1
-    return c.equals(&(Vec2<int>){4, 6}) ? 42 : 1;   // == and < come from @equals, @compare
-}
-```
-
-Output:
-
-```text
-{"x":4,"y":6}
-11 1
-```
-
-See [docs/templates.md](docs/templates.md), [docs/operators.md](docs/operators.md) and [docs/methods.md](docs/methods.md). More attributes (`@serialize`, `@accessors`, `@hash`, `@bitflags`, ...) are in [docs/derive.md](docs/derive.md).
+A `@template` is written once and instantiated per type (`Vec2<int>`), and `[[cccc::operator]]` and `[[cccc::method]]` bind operators and `s.f(x)` calls to functions. See [docs/templates.md](docs/templates.md), [docs/operators.md](docs/operators.md) and [docs/methods.md](docs/methods.md).
 
 ## Features
 
@@ -115,7 +70,6 @@ See [docs/templates.md](docs/templates.md), [docs/operators.md](docs/operators.m
 | Feature | Details |
 |---|---|
 | **Compile-time macros** | `@comptime` functions run during compilation: rewrite call sites, generate functions, globals and types ([macros.md](docs/macros.md)) |
-| **Derive attributes** | `@serialize`, `@to_json`, `@to_string`, `@equals`, ... generate code for a type ([derive.md](docs/derive.md)) |
 | **Templates** | `@template(T, int N = 8)` structs, unions, enums, typedefs and functions, instantiated as `Name<Type, 16>` and specialised per argument list with `@specialize`, with parameter packs (`@template(Ts...)`) ([templates.md](docs/templates.md)) |
 | **Attributes** | GNU `__attribute__`, C23 `[[...]]` and the `@name` shorthand ([attributes.md](docs/attributes.md)) |
 | **Function overloading** | Clang's `__attribute__((overloadable))` shares one name among functions that differ by parameter types, with Clang's ranking and Itanium names, plus `enable_if`, `diagnose_if` and `pass_object_size` ([attributes-overloadable.md](docs/attributes-overloadable.md)) |
@@ -212,7 +166,6 @@ See [safety.md](docs/safety.md).
 
 | To... | Read |
 |---|---|
-| Generate code from a type definition | [derive.md](docs/derive.md) |
 | Write tests | [testing.md](docs/testing.md) |
 | Replace `make` for your project | [build.md](docs/build.md) |
 | Explore interactively | [repl.md](docs/repl.md), [debugger.md](docs/debugger.md) |
@@ -240,11 +193,10 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | Guide | Covers |
 |---|---|
 | [macros.md](docs/macros.md) | *hub* — `@comptime` functions, the return model, AST building and quoting |
-| [derive.md](docs/derive.md) | *hub* — attributes that generate code for a type: `@serialize`, `@to_json`, `@to_string`, ... |
 | [templates.md](docs/templates.md) | `@template`, `@inst` and `@specialize`: generic structs, unions and functions |
 | [templates-deduction.md](docs/templates-deduction.md) | Calling a function template without `@inst`: argument types give the template arguments |
 | [templates-variadic.md](docs/templates-variadic.md) | Template parameter packs: `Ts...`, `sizeof...`, pattern expansion and folds |
-| [cpp.md](docs/cpp.md) | CCCC and C++: how templates, operators, methods, compile-time code and derived members are alike and differ |
+| [cpp.md](docs/cpp.md) | CCCC and C++: how templates, operators, methods and compile-time code are alike and differ |
 | [comptime-policy.md](docs/comptime-policy.md) | What comptime code may call, and `--comptime-allow` |
 | [comptime-limits.md](docs/comptime-limits.md) | Memory confinement and node-list checks for comptime code |
 | [security.md](docs/security.md) | What runs or downloads while compiling, `--sandbox`, untrusted code |
@@ -327,7 +279,6 @@ Options:
 	-F/--framework-path <path> Add <path> to framework search paths (<Name/X.h> -> Name.framework/Headers/X.h)
 	   --iframework <path>   Add <path> to system framework search paths
 	   --use-system-headers  Prefer SDK headers over CCCC polyfills for non-owned standard headers
-	   --no-implicit-derive  Do not load <cccc/derive.h>, <cccc/json.h> and <cccc/text.h> for the built-in derive attributes used (only reflection.h stays implicit)
 	   --no-builtin-includes Do not fall back to CCCC's own bundled headers for non-owned standard headers (requires --use-system-headers)
 	   --sysroot <path>      Set SDK root; adds <path>/usr/include to system include paths (and <path>/System/Library/Frameworks to system framework paths) and implies --use-system-headers
 	-L/--library-path <path> Add <path> to dynamic library search paths

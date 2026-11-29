@@ -55,7 +55,6 @@ See [safety.md](safety.md).
 
 | To... | Read |
 |---|---|
-| Generate code from a type definition | [derive.md](derive.md) |
 | Write tests | [testing.md](testing.md) |
 | Replace `make` for your project | [build.md](build.md) |
 | Explore interactively | [repl.md](repl.md), [debugger.md](debugger.md) |

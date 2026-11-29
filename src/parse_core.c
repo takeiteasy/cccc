@@ -529,6 +529,8 @@ static void run_custom_attrs(VirtualMachine *vm, CustomAttrUse *attrs,
                 break;
             }
         }
+        if (!pm && !strcmp(use->name, "default"))
+            continue;
         if (!pm)
             error_tok(vm, use->tok, "undefined custom attribute '%s'",
                       use->name);

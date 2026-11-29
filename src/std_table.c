@@ -21,9 +21,6 @@
       "register_posix_net_functions")                                          \
     X(std_assert_h, "assert.h", "include/assert.h", 0)                         \
     X(std_building_h, "building.h", "include/cccc/building.h", 0)              \
-    X(std_cccc_derive_h, "cccc/derive.h", "include/cccc/derive.h", 0)          \
-    X(std_cccc_json_h, "cccc/json.h", "include/cccc/json.h", 0)                \
-    X(std_cccc_text_h, "cccc/text.h", "include/cccc/text.h", 0)                \
     X(std_complex_h, "complex.h", "include/complex.h",                         \
       "register_complex_functions")                                            \
     X(std_cpio_h, "cpio.h", "include/cpio.h", 0)                               \

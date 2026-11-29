@@ -87,7 +87,7 @@ A call with no viable candidate is `no matching function for call to 'f'`, and o
 
 ## Defaults and keyed arguments
 
-A parameter with `@default` is optional, and `.name = value` gives an argument by parameter name, as for any function ([derive.md](derive.md#parameter-defaults)). Both take part in choosing the function.
+A parameter with `@default` is optional, and `.name = value` gives an argument by parameter name, as for any function ([methods.md](methods.md)). Both take part in choosing the function.
 
 ```c
 int __attribute__((overloadable)) area(int w, int h @default(24));

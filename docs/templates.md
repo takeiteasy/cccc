@@ -21,7 +21,7 @@ int main(void) {
 | Parameters | One or more type names (`@template(K, V)`) or constants (`@template(T, int N)`, `@template(double D)`, `@template(int (*F)(int))`), optionally with defaults, and a last [parameter pack](templates-variadic.md) (`Ts...`, `int... Ns`, `double... Ds`) |
 | Allowed on | A struct, union, enum, typedef or function definition at file scope |
 | Not allowed on | Prototypes, `extern`, a struct or enum that declares variables, a typedef that declares more than one name, anything inside a function |
-| Attributes | Other attributes on the declaration stay with it and apply to every instance: `@template(T) @equals struct Cell { T a; T b; };`. A struct, union or enum may also carry them between the keyword and the tag or after the closing brace: `@template(T) struct [[gnu::aligned(16)]] Slot { T v; };` |
+| Attributes | Other attributes on the declaration stay with it and apply to every instance: `@template(T) struct [[gnu::packed]] Cell { T a; T b; };`. A struct, union or enum may also carry them between the keyword and the tag or after the closing brace: `@template(T) struct [[gnu::aligned(16)]] Slot { T v; };` |
 | Name | One template per name; a second definition is an error |
 
 ## Constant parameters
@@ -183,7 +183,7 @@ The attribute form takes `cccc::` or no namespace (`[[template(T)]]`, `[[cccc::t
 
 ### Pre-defining and aliasing
 
-At file scope, `@inst(Type, ...) Name;` creates the instance without using it. This is how a derive attribute's functions come into existence when nothing else names the instance. A `typedef` or `#define` shortens repeated uses:
+At file scope, `@inst(Type, ...) Name;` creates the instance without using it. A `typedef` or `#define` shortens repeated uses:
 
 ```c
 @inst(int) Cell;                   // Cell_int and Cell_int_equals exist
@@ -211,7 +211,7 @@ typedef @inst(int) Vec IntVec;     // type alias
 | Order | The template comes first; a specialization comes before the first `@inst` of its argument list |
 | Kind | Matches the template: a struct template takes a struct specialization |
 | Body | Plain C. The template's parameter names are not visible, and the template's own name stands for the instance as it does in a template body |
-| Attributes | Only those written on the specialization: `@specialize(int) @equals struct Cell {...}` generates `Cell_int_equals` |
+| Attributes | Only those written on the specialization |
 | Signature | A function specialization is not checked against the template's signature |
 | Unused | A specialization nobody instantiates is never compiled |
 | Where | File scope only, in runtime code or [comptime code](macros-templates.md#templates-in-comptime-code) |
@@ -345,21 +345,6 @@ A function instance is shared: the program has one copy, and a pointer to it com
 Two translation units whose templates of the same name produce the same instance are an error (`conflicting definitions of template instance 'max_int'`), as is an ordinary function with the instance's mangled name.
 
 A function instance whose arguments include a type declared inside a function is private to its translation unit, like a `static` template: two files that each declare their own local `struct S` get two instances.
-
-## Derive attributes
-
-Attributes written on a template run on each instance, after instantiation. The generated functions carry the mangled name:
-
-```c
-@template(T)
-@equals
-struct Cell { T a; T b; };
-
-@inst(int) Cell x = {1, 2}, y = {1, 2};
-_Bool same = Cell_int_equals(&x, &y);
-```
-
-With `@ctor`, an instance is constructed as `Cell<int>(1, 2)`, the same call as `Cell<int>.new(1, 2)` ([derive.md](derive.md#calling-it-as-t)).
 
 ## Limits
 

@@ -6,8 +6,8 @@
 # block (clang) dump compiles under its compiler, and a <stdatomic.h> dump
 # runs under it.
 SRC=$(cd "$(dirname "$0")/../../src" && pwd)
-REGISTRY=$SRC/attr_registry.c
-BUILTIN_REGISTRY=$SRC/builtin_registry.c
+REGISTRY=$SRC/core/attr_registry.c
+BUILTIN_REGISTRY=$SRC/core/builtin_registry.c
 . "$(dirname "$0")/lib.sh"
 
 cat >in.c <<'EOS'

@@ -8,13 +8,13 @@ Syntax that standard C does not have. Each section is a summary with a link to t
 | `Name<T>`, `f<T>(...)` | template instance | [templates.md](templates.md#instantiating) |
 | `T f(T *self) {...}` in a struct body | method, called as `s.f()` | [methods.md](methods.md) |
 | `T.f(args)` | static method, called through the type | [methods.md](methods.md#static-methods) |
-| `T(args)` | constructor call, the same as `T.new(args)` | [derive.md](derive.md#calling-it-as-t) |
+| `T(args)` | constructor call, the same as `T.new(args)` | [methods.md](methods.md) |
 | `T operator+(T a, T b)` in a struct body | operator overload | [operators.md](operators.md) |
 | `a <=> b` | three-way comparison | [operators.md](operators.md) |
 | `^^name` | compile-time `Type *` / `Obj *` for a name | [macros-reflection.md](macros-reflection.md) |
 | `` `return ${x} + 1;` `` | quasi-quote with `${...}` splices | [macros-quoting.md](macros-quoting.md) |
-| `@default(expr)` | member value used by a derived constructor, or the value of an omitted argument | [derive.md](derive.md) |
-| `f(.name = v)` | keyed argument, matched to the parameter by name | [derive.md](derive.md#parameter-defaults) |
+| `@default(expr)` | the value of an omitted argument | [methods.md](methods.md) |
+| `f(.name = v)` | keyed argument, matched to the parameter by name | [methods.md](methods.md) |
 | `_Ptr<T>`, `_Array_ptr<T> a : count(n)` | Checked C pointer types with bounds | [safety-checked-pointers.md](safety-checked-pointers.md) |
 
 `$` is an ordinary identifier character (`int $x;`) except inside quasi-quote templates.
@@ -71,11 +71,14 @@ Vec2 v = Vec2.make(3, 4);    // Vec2_make(3, 4)
 
 ## Constructor calls
 
-A typedef name or template instance followed by `(` calls the type's `new` method, which `@ctor` or a static `new` supplies.
+A typedef name or template instance followed by `(` calls the type's static `new` method.
 
 ```c
-@ctor
 typedef struct Point { int x, y; } Point;
+
+[[cccc::static_method(Point, new)]] Point make_point(int x, int y) {
+    return (Point){x, y};
+}
 
 Point p = Point(3, 4);       // Point.new(3, 4)
 ```
@@ -123,20 +126,9 @@ A backtick template is C source that becomes a `Node *`. `${expr}` splices a `No
 Node *add_one(Node *x) { return `return ${x} + 1;`; }
 ```
 
-## Member defaults
+## Parameter defaults
 
-`@default(expr)` on a member removes it from the `@ctor` constructor's parameters and assigns `expr` instead. A member initializer, `T m = expr;`, is the same thing written in C++ style.
-
-```c
-@ctor struct Server {
-    int   port  @default(8080);
-    char *label = "untitled"; // same as @default("untitled")
-};
-
-struct Server s = Server_new();
-```
-
-On a function parameter, `@default(expr)` is the value of an omitted argument, and `.name = value` gives an argument by name (`area(.h = 10)` for `int area(int w @default(80), int h @default(24));`); see [derive.md](derive.md#parameter-defaults).
+On a function parameter, `@default(expr)` is the value of an omitted argument, and `.name = value` gives an argument by name (`area(.h = 10)` for `int area(int w @default(80), int h @default(24));`); see [methods.md](methods.md).
 
 ## Checked C pointers
 

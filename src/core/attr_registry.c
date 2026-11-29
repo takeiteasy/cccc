@@ -166,35 +166,6 @@ static const AttrDef attr_table[] = {
     {NULL},
 };
 
-// Attribute names handled by derive.h's @comptime(attribute(...)) handlers.
-// Used to hint at the missing #include when one is used without it, and by
-// the attribute registry (__has_c_attribute, @name routing). Keep in sync with
-// that header (tests/host/test_derive_attr_list.c checks it).
-static const char *const derive_attr_names[] = {
-    "serialize",      "deserialize",  "to_string", "from_string",
-    "to_string_skip", "getters",      "setters",   "accessors",
-    "ctor",           "default",      "to_json",   "from_json",
-    "json_skip",      "json_name",    "equals",    "hash",
-    "dump",           "equals_skip",  "dump_skip", "serialize_skip",
-    "accessor_skip",  "ctor_skip",    "bitflags",  "compare",
-    "compare_order",  "compare_desc", "range",     "validate",
-    "clamp",          "owned",        "clone",     "destroy",
-    "json",           "text",         "binary",    "lifecycle",
-    "hashable",       "ordered",      NULL,
-};
-
-const char *const *derive_builtin_attr_names(void) {
-    return derive_attr_names;
-}
-
-bool is_derive_builtin_attr(const char *name, int len) {
-    for (int i = 0; derive_attr_names[i]; i++)
-        if ((int)strlen(derive_attr_names[i]) == len &&
-            !strncmp(derive_attr_names[i], name, len))
-            return true;
-    return false;
-}
-
 static const AttrDef *lookup_exact(const char *name, size_t len) {
     for (int i = 0; attr_table[i].name; i++)
         if (attr_table[i].name[0] == name[0] &&
@@ -202,10 +173,6 @@ static const AttrDef *lookup_exact(const char *name, size_t len) {
             !strncmp(attr_table[i].name, name, len))
             return &attr_table[i];
 
-    static const AttrDef derive_def = {
-        .cat = ATTR_CCCC, .has_attr = true, .date = 1, .ns = CCCC_NS};
-    if (is_derive_builtin_attr(name, (int)len))
-        return &derive_def;
     return NULL;
 }
 

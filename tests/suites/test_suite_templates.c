@@ -1,7 +1,6 @@
 // CCCC_FLAGS: --testing
 // Suite: @template definitions and @inst instantiation.
 
-#include <cccc/derive.h>
 #include <stddef.h>
 
 @template(T) struct Vec { T *data; size_t len, cap; };
@@ -18,7 +17,7 @@
     @inst(T, int) Pair inner;
 };
 @template(T) static inline T twice(T x) { return x + x; }
-@template(T) @equals struct Cell { T a; T b; };
+@template(T) struct Cell { T a; T b; };
 @template(T) union Bits { T value; unsigned char raw[sizeof(T)]; };
 @template(T) struct [[gnu::aligned(16)]] AlignedStd { T a; };
 @template(T) struct __attribute__((aligned(16))) AlignedGnu { T a; };
@@ -82,7 +81,7 @@ static int double_it(int x) {
 @template(unsigned long N) unsigned long big_n(void) {
     return N;
 }
-@template(T, int N) @equals struct Pad {
+@template(T, int N) struct Pad {
     T v[N];
 };
 @template(T, int N) struct Outer {
@@ -254,12 +253,12 @@ void test_static_inline_template(void) {
 }
 
 [[cccc::test]]
-void test_derive_runs_on_the_instance(void) {
+void test_instance_members(void) {
     @inst(int) Cell a = {1, 2};
     @inst(int) Cell b = {1, 2};
     @inst(int) Cell c = {1, 3};
-    AssertTrue(Cell_int_equals(&a, &b));
-    AssertFalse(Cell_int_equals(&a, &c));
+    AssertTrue(a.a == b.a && a.b == b.b);
+    AssertFalse(a.b == c.b);
 }
 
 [[cccc::test]]
@@ -282,7 +281,7 @@ void test_pointer_parameter_in_function_template(void) {
 [[cccc::test]]
 void test_forced_instance_exists(void) {
     struct Cell_long a = {1, 2}, b = {1, 2};
-    AssertTrue(Cell_long_equals(&a, &b));
+    AssertTrue(a.a == b.a && a.b == b.b);
     AssertEq(twice_long(21), 42);
 }
 
@@ -355,9 +354,9 @@ void test_nested_instance_uses_constant_expression(void) {
 @inst(int, 2) Pad;
 
 [[cccc::test]]
-void test_derive_on_constant_template(void) {
+void test_constant_template_instance(void) {
     struct Pad_int_2 a = {{1, 2}}, b = {{1, 2}};
-    AssertTrue(Pad_int_2_equals(&a, &b));
+    AssertTrue(a.v[0] == b.v[0] && a.v[1] == b.v[1]);
 }
 
 [[cccc::test]]

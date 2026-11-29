@@ -1,7 +1,6 @@
 // CCCC_FLAGS: --testing
 // Suite: default and keyed arguments at the call site.
 
-#include <cccc/derive.h>
 
 typedef struct {
     int a, b;

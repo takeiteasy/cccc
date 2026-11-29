@@ -1,7 +1,6 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDERR: too few arguments
 
-#include <cccc/derive.h>
 
 int f(int a, int b @ default(2));
 

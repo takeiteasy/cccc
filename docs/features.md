@@ -7,7 +7,6 @@ CCCC is a C23 compiler that runs programs on a built-in bytecode VM or lowers th
 | Feature | Details |
 |---|---|
 | **Compile-time macros** | `@comptime` functions run during compilation: rewrite call sites, generate functions, globals and types ([macros.md](macros.md)) |
-| **Derive attributes** | `@serialize`, `@to_json`, `@to_string`, `@equals`, ... generate code for a type ([derive.md](derive.md)) |
 | **Templates** | `@template(T, int N = 8)` structs, unions, enums, typedefs and functions, instantiated as `Name<Type, 16>` and specialised per argument list with `@specialize`, with parameter packs (`@template(Ts...)`) ([templates.md](templates.md)) |
 | **Attributes** | GNU `__attribute__`, C23 `[[...]]` and the `@name` shorthand ([attributes.md](attributes.md)) |
 | **Function overloading** | Clang's `__attribute__((overloadable))` shares one name among functions that differ by parameter types, with Clang's ranking and Itanium names, plus `enable_if`, `diagnose_if` and `pass_object_size` ([attributes-overloadable.md](attributes-overloadable.md)) |

@@ -1,7 +1,6 @@
 // CCCC_FLAGS: --testing
 // Suite: @specialize replaces a template's body for one argument list.
 
-#include <cccc/derive.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -53,11 +52,11 @@
     char tag;
 };
 
-@template(T) @equals struct Cell {
+@template(T) struct Cell {
     T a;
     T b;
 };
-@specialize(int) @equals struct Cell {
+@specialize(int) struct Cell {
     int a;
     int b;
     int c;
@@ -174,11 +173,11 @@ void test_specialization_reached_through_a_default(void) {
 }
 
 [[cccc::test]]
-void test_specialization_has_its_own_attributes(void) {
+void test_specialization_keeps_its_own_members(void) {
     @inst(int) Cell  x = {1, 2, 3}, y = {1, 2, 4};
     @inst(long) Cell z = {1, 1};
-    AssertTrue(Cell_int_equals(&x, &x));
-    AssertTrue(Cell_long_equals(&z, &z));
+    AssertEq(x.a, 1);
+    AssertEq(z.a, 1);
 }
 
 [[cccc::test]]

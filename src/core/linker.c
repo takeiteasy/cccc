@@ -63,23 +63,7 @@ Token *cc_preprocess(VirtualMachine *vm, const char *path) {
     Token *tok2 = must_tokenize_file(vm, (char *)path);
     if (!vm->compiler.primary_file && tok2)
         vm->compiler.primary_file = tok2->file;
-    // json.h and text.h go first so their runtime helpers precede the
-    // generated code. derive.h goes last: the first handler registered for an
-    // attribute wins, so the program's own handlers keep precedence over the
-    // built-in ones.
-    int needs = 0;
-    if (!vm->compiler.no_implicit_derive && tok2)
-        needs = cc_scan_source_for_derive_attrs(path);
-    if (needs & DERIVE_NEEDS_JSON)
-        tok = append_tokens(tok, tokenize_string(vm, "<implicit-json.h>",
-                                                 "#include <cccc/json.h>\n"));
-    if (needs & DERIVE_NEEDS_TEXT)
-        tok = append_tokens(tok, tokenize_string(vm, "<implicit-text.h>",
-                                                 "#include <cccc/text.h>\n"));
     tok = append_tokens(tok, tok2);
-    if (needs & DERIVE_NEEDS_DERIVE)
-        tok = append_tokens(tok, tokenize_string(vm, "<implicit-derive.h>",
-                                                 "#include <cccc/derive.h>\n"));
     if (!vm->compiler.skip_preprocess) {
         tok = preprocess(vm, tok);
     }

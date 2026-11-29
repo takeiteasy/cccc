@@ -9,7 +9,6 @@
 // argument directly; a volatile local, or any argument in a call with side
 // effects, goes through a temporary.
 
-#include <cccc/derive.h>
 
 enum { K = 7 };
 

@@ -1,7 +1,6 @@
 // CCCC_FLAGS: --testing
 // Suite: template parameter packs (`Ts...`, `int... Ns`) and their expansions.
 
-#include <cccc/derive.h>
 #include <stdarg.h>
 #include <stddef.h>
 
@@ -18,7 +17,7 @@
 @template(Ts...) struct Ptrs {
     Ts *...p;
 };
-@template(Ts...) @equals struct Cell {
+@template(Ts...) struct Cell {
     Ts... v;
 };
 @template(T, Ts...) struct Wrap {
@@ -163,10 +162,10 @@ void test_pointer_pattern_member(void) {
 }
 
 [[cccc::test]]
-void test_derive_attribute_sees_the_members(void) {
+void test_pack_members_are_visible(void) {
     @inst(int, int) Cell a = {1, 2}, b = {1, 2}, c = {1, 3};
-    AssertTrue(Cell_int_int_equals(&a, &b));
-    AssertFalse(Cell_int_int_equals(&a, &c));
+    AssertTrue(a.v0 == b.v0 && a.v1 == b.v1);
+    AssertFalse(a.v1 == c.v1);
 }
 
 [[cccc::test]]

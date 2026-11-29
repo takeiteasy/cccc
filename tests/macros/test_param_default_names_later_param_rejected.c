@@ -1,7 +1,6 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDERR: a @default can only name an earlier parameter
 
-#include <cccc/derive.h>
 
 int b = 3;
 

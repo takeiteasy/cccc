@@ -119,10 +119,8 @@ bool zero = !a;       // vec2_is_zero(&a)
 - `a != b` calls the `!=` function when one exists, else `!(a == b)` through the `==` function.
 - `a < b`, `a <= b`, `a > b` and `a >= b` call their own function when one exists, else the `<=>` function and compare its result with 0. `==` and `!=` never use `<=>`.
 - `a <=> b` binds between shift and relational and does not chain (`a <=> b <=> c` is an error). On struct or union operands it calls the `<=>` function; on integers, floats and pointers it is `-1`, `0` or `1`, and a `NaN` operand gives `0`. It is written without a space.
-- `@compare` binds its `T_compare` as `<=>` for `(T, T)` (see [derive-equality.md](derive-equality.md#ordering)).
-- `@equals` binds its `T_equals` as `==` for `(T, T)` (see [derive-equality.md](derive-equality.md#equality-hashing-and-dumping)).
 - The function is declared before the expression that uses it.
-- Two functions for the same operator and operand types are an error, including a hand-written `==` on a type with `@equals`.
+- Two functions for the same operator and operand types are an error.
 - `a += b` needs the operator to return the type of `a`.
 
 ## Errors

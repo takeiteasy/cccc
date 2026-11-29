@@ -1,7 +1,6 @@
 // CCCC_FLAGS: --testing
 // Suite: custom comptime attributes on function parameters.
 
-#include <cccc/derive.h>
 #include <string.h>
 
 // A parameter handler sees its parameter, position and function type.
@@ -136,40 +135,4 @@ void test_attribute_stays_on_parameter(void) {
 [[cccc::test]]
 void test_repeated_attribute(void) {
     AssertEq(repeated(7), 7);
-}
-
-// @default on trailing parameters, read back through reflection.
-@comptime(attribute("defaults")) void defaults_fn(AttrTarget *target) {
-    Type *ty = AttrTargetType(target);
-    int   n  = 0;
-    for (int i = 0; i < TypeParamCount(ty); i++)
-        if (ParamHasAttr(TypeParamAt(ty, i), "default") &&
-            ParamAttrArgCount(TypeParamAt(ty, i), "default") == 1)
-            n++;
-    char fname[128];
-    strcpy(fname, "defaults_");
-    strcat(fname, AttrTargetName(target));
-    Obj *fn = MakeFunction(fname, GetType("int"));
-    WithFn(fn) {
-        FunctionSetBody(fn, MakeReturn(MakeIntLiteral(n)));
-    }
-    PublishNode(fn);
-}
-
-int area(int w @ default(80), int h @ default(24));
-
-@defaults int area(int w, int h) {
-    return w * h;
-}
-
-@defaults int offset(int base, int by @ default(2)) {
-    return base + by;
-}
-
-[[cccc::test]]
-void test_default_attribute_on_parameters(void) {
-    AssertEq(area(6, 7), 42);
-    AssertEq(defaults_area(), 2);
-    AssertEq(offset(40, 2), 42);
-    AssertEq(defaults_offset(), 1);
 }

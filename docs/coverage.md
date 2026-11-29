@@ -276,11 +276,6 @@ groups from that ticket.
 Attribute support (`__attribute__((...))`, `[[...]]`, and the `@name`
 shorthand) has its own reference: [attributes.md](attributes.md).
 
-The built-in comptime attributes (`@serialize`, `@deserialize`,
-`@to_string`, `@from_string`, `@getters`,
-`@setters`, `@accessors`, `@ctor`,
-`@to_json`, `@from_json`, `@equals`, `@hash`, `@dump`, `@compare`, `@clone`, `@destroy`, `@default`, `@validate`, `@clamp`, `@bitflags`, `@json`, `@text`, `@binary`, `@lifecycle`, `@hashable`, `@ordered`) are CCCC extensions with no standard counterpart; see [derive.md](derive.md).
-
 ## See also
 
 - [native.md](native.md) — `-c=native`/`-m`/`-c=generated` serializer scope:

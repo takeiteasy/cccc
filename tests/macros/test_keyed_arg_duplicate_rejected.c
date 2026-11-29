@@ -1,7 +1,6 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDERR: parameter 'x' is given twice
 
-#include <cccc/derive.h>
 
 int f(int x @ default(1));
 
