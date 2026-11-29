@@ -1,0 +1,43 @@
+# m1: extension points
+
+**Status: not started; collecting deferrals from m0.** Part of [PLAN.md](PLAN.md). m1 adds the seams the m2+ libraries are built on and makes the core its own library target.
+
+## Done when
+
+- Every row of [Items](#items) is in place.
+- The core builds as its own library target and an include-direction check keeps `src/core/` from including `src/cccc/`.
+- Test mode and the build tool run as comptime libraries; the `--build` scaffolding is gone.
+- The suites run on the comptime test library.
+
+## Items
+
+| Item | Notes |
+|---|---|
+| Shared call checker | Parsed and built code checked by one function (P1a of `docs/PLAN-hooks.md` at `bf1220f1`) |
+| Typed passes | Rewrite a typed function body or the whole unit after checking |
+| Parse-site hooks | The parser calls comptime for a construct it cannot resolve (`docs/PLAN-hooks.md` at `bf1220f1`) |
+| Syntax macros and readers | Tokens in, tokens out; raw text in. `examples/ccccl/` (cut in m0) returns as the first reader test |
+| Operator definitions | Infix and prefix, with a precedence; `^^` and `<=>` are the first users |
+| Namespaced attribute definitions | Handlers keyed by namespace and name, `[[cccc::comptime(attribute("ns", "name"))]]` for `[[ns::name]]`, so libraries cannot collide with each other or with built-ins; a handler that names no namespace is `cccc`; today's lookup (`find_attribute_macro`) matches the bare name only |
+| Pragma definitions | `[[cccc::comptime(pragma("ns", "name"))]]` handlers for line pragmas and `begin`/`end` blocks, defined before use; `_Pragma` works through them |
+| Driver API | `CompileFile`, `AddPass`, `RunVM`, `RunNative`, `Spawn` |
+| CLI for libraries | Subcommands own their argv (`cccc test`, `cccc build`); add-ons load with `--use=lib` and read `-X key=value`. Project commands in `.cccc.toml` are trust class |
+| Comptime API redesign | Around passes and hooks |
+| Test mode and build as libraries | Test mode as an `after_unit` pass; `--build` scaffolding removed once `cccc build` runs `build.c` |
+| Test suite rewrite | The suites rewritten on the comptime test library |
+| Threading rework | The VM's thread support rebuilt around the C11 `<threads.h>` model |
+| Core/cccc boundary | Core library target and include-direction check, starting from the [seam inventory](#seam-inventory) |
+| Header rewrite | Fresh C23 set matching each host's ABI |
+| Attribute pass-through | Opaque slots for unknown attributes, `__declspec`, asm labels, pragmas |
+
+## Deferred from m0
+
+m0 only deletes. Gaps found while cutting are recorded here instead of being filled.
+
+| Gap | Notes |
+|---|---|
+| C23 `[[unsequenced]]` and `[[reproducible]]` | Missing from `attr_registry.c`; `__has_c_attribute` reports 0 for both |
+
+## Seam inventory
+
+Filled by m0 step 15: every place a `src/core/` file still reaches into `src/cccc/`.

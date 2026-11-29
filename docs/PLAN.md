@@ -7,7 +7,7 @@
 | Milestone | Goal | Page |
 |---|---|---|
 | **m0** | Cut down: every feature outside the kept set removed, core suites green | [PLAN-m0.md](PLAN-m0.md) |
-| **m1** | Extension points: passes, hooks, syntax macros, readers, operator definitions, driver API; core/cccc boundary enforced | [m1](#m1-extension-points) |
+| **m1** | Extension points: passes, hooks, syntax macros, readers, operator definitions, driver API; core/cccc boundary enforced | [PLAN-m1.md](PLAN-m1.md) |
 | **m2+** | Rebuild the cut features as comptime libraries | [m2+](#m2-libraries) |
 
 ## Shape of the result
@@ -39,13 +39,13 @@ The comptime engine lives in cccc: the core offers mid-parse callbacks and a "ru
 | Derive, `json.h`, `text.h` | Cut | Comptime library (m2+) |
 | Checked pointers | Cut | Comptime library on passes (m2+) |
 | Kernels, OpenCL, OpenMP | Cut | — |
-| Statement expressions, labels as values, inline asm, case ranges, `int a[0]`, empty structs | Kept (inline asm: understood and lowered, the VM refuses) | — |
+| Statement expressions, labels as values, inline asm, case ranges, `int a[0]`, empty structs | Kept (inline asm: understood and lowered, the VM refuses; `-A/--asm-passthru` is cut) | — |
 | Nested functions | Kept | — |
 | MS extensions | The few that exist are kept | — |
 | Apple blocks | Cut | Syntax macro / comptime (m2+) |
-| SIMD vectors | Cut; `vector_size` and friends are errors | — |
+| SIMD vectors | Cut; `vector_size`, `ext_vector_type`, `neon_vector_type` and `neon_polyvector_type` are errors | — |
 | `__builtin_*`, `__atomic_*`, `__sync_*` | Only what the kept headers and C23 need | — |
-| Attributes | C23 standard + layout ones; unknown ones dropped | Pass-through to lowered output (m1) |
+| Attributes | C23 standard, layout, and the GNU ones cccc implements (`cleanup`, `constructor`/`destructor`, `alias`, `weak`, `section`, `visibility`, `used`, `format`, `nonnull`, `returns_nonnull`, `sentinel`, `warn_unused_result`, `alloc_size`, `malloc`, `error`/`warning`, `unavailable`, `designated_init`). Advisory no-ops (`pure`, `const`, `cold`, `hot`, `always_inline`, `noinline`, `flatten`, `target`, `gnu_inline`) and unknown ones are dropped | Pass-through to lowered output (m1) |
 
 ### Numeric types
 
@@ -70,43 +70,24 @@ Constant folding covers integers up to 128 bits. Wider and decimal constant expr
 | Locale and wide characters | Kept, forwarded to host libc |
 | Generic FFI to host libraries | Kept, including guest `<dlfcn.h>` (`dlopen`, `dlsym`, `dlclose`, `dlerror`) as the one POSIX exception |
 | Headers | Pruned to the C23 set in m0; rewritten fresh in m1 |
-| VM safety (`-0`..`-3`, detectors, canaries, CFI) | Cut; bounds, overflow and heap tracking return as passes (m2+); stack-dangling, uninitialised reads and CFI are left to host sanitizers |
+| VM safety (`-0`..`-3`, detectors, canaries, CFI, `--test-run`) | Cut; bounds, overflow and heap tracking return as passes (m2+); stack-dangling, uninitialised reads and CFI are left to host sanitizers |
+| VM heap (`-V`), `-T/--thread-safety`, `--trap-fp-divzero` | Kept |
 | Optimiser | Kept; safety-only paths pruned |
 | `-c=native`, `-m`, `-c=generated` | Kept; one portable dialect (C23 + kept GNU subset) |
-| `--output-compiler`, per-compiler masks, `-E` re-spelling | Cut; gcc/clang layer returns as a `--use` library (m2+) |
-| `--use-system-headers`, `--sysroot`, fortify `_chk` builtins, libc bounds table | Cut |
+| `--output-compiler`, per-compiler masks, `-E` re-spelling, `--attr-target`, `--emit-cccc` | Cut; gcc/clang layer returns as a `--use` library (m2+) |
+| `--use-system-headers`, `--sysroot`, `-F`/`--iframework`, `-i`/`--isystem`, `--no-layout-guards`, `--no-builtin-includes`, fortify `_chk` builtins, libc bounds table | Cut |
+| `-c=object`, `-O`, `-j`, `-a`, `-p`, `-d`, `-X`, `-S`, `-C`, `-e`, `-n`, `--vm-profile`, `--run`, `--ffi-*` | Kept |
 | Test mode (`[[cccc::test]]`) | Built in for m0; becomes a comptime library (m1) |
 | `--build` | Frozen scaffolding: it runs the suites, CI and benchmarks until the m1 build library replaces it |
 | Debugger, REPL, watch, reload, source maps | Kept |
-| Config + trust, sandbox + comptime policy, URL includes, fuzzing | Kept |
+| Config + trust, sandbox + comptime policy, URL includes (`CCCC_HAS_CURL`), fuzzing, libbacktrace crash traces | Kept; comptime policy classes list only functions the kept runtime registers |
 | `-W` warnings, `--ffi-decls`, cc drop-in flags | Kept |
 | Self-hosting | After m0, once a POSIX header layer or host-header parsing exists |
 | Platforms | macOS arm64, Linux arm64 and x86_64 |
 
-## m1: extension points
-
-| Item | Notes |
-|---|---|
-| Shared call checker | Parsed and built code checked by one function (P1a of `docs/PLAN-hooks.md` at `bf1220f1`) |
-| Typed passes | Rewrite a typed function body or the whole unit after checking |
-| Parse-site hooks | The parser calls comptime for a construct it cannot resolve (`docs/PLAN-hooks.md` at `bf1220f1`) |
-| Syntax macros and readers | Tokens in, tokens out; raw text in |
-| Operator definitions | Infix and prefix, with a precedence; `^^` and `<=>` are the first users |
-| Namespaced attribute definitions | Handlers keyed by namespace and name, `[[cccc::comptime(attribute("ns", "name"))]]` for `[[ns::name]]`, so libraries cannot collide with each other or with built-ins; a handler that names no namespace is `cccc`; today's lookup (`find_attribute_macro`) matches the bare name only |
-| Pragma definitions | `[[cccc::comptime(pragma("ns", "name"))]]` handlers for line pragmas and `begin`/`end` blocks, defined before use; `_Pragma` works through them |
-| Driver API | `CompileFile`, `AddPass`, `RunVM`, `RunNative`, `Spawn` |
-| CLI for libraries | Subcommands own their argv (`cccc test`, `cccc build`); add-ons load with `--use=lib` and read `-X key=value`. Project commands in `.cccc.toml` are trust class |
-| Comptime API redesign | Around passes and hooks |
-| Test mode and build as libraries | Test mode as an `after_unit` pass; `--build` scaffolding removed once `cccc build` runs `build.c` |
-| Test suite rewrite | The suites rewritten on the comptime test library |
-| Threading rework | The VM's thread support rebuilt around the C11 `<threads.h>` model |
-| Core/cccc boundary | Core library target and include-direction check |
-| Header rewrite | Fresh C23 set matching each host's ABI |
-| Attribute pass-through | Opaque slots for unknown attributes, `__declspec`, asm labels, pragmas |
-
 ## m2+: libraries
 
-Rebuilt on m1, roughly in order: methods and operators, derive, templates, safety passes, checked pointers, overloading, blocks, the gcc/clang layer, a `dec64`/`dec128` library type, self-hosting. Then: decide on a separate core repository, merge `lean` into trunk, migrate the sr.ht tickets. Trunk's tracking ticket (sr.ht #2178) stays open until the merge.
+Rebuilt on [m1](PLAN-m1.md), roughly in order: methods and operators, derive, templates, safety passes, checked pointers, overloading, blocks, the gcc/clang layer, a `dec64`/`dec128` library type, self-hosting. Then: decide on a separate core repository, merge `lean` into trunk, migrate the sr.ht tickets. Trunk's tracking ticket (sr.ht #2178) stays open until the merge.
 
 ## Open questions
 
