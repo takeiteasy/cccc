@@ -208,7 +208,6 @@ static void test_running_program(void) {
                           "}\n");
 
     cc_init(&vm, 0);
-    vm.compiler.compiler_family = CCCC_COMPILER_FAMILY_GCC;
     init_mode_macros(&vm);
     register_stdlib_functions(&vm);
     cc_register_cfunc(&vm, "reload_hook", (void *)hook, 0, 0);
@@ -424,7 +423,6 @@ static void test_comptime(void) {
 
     cc_init(&vm, 0);
     vm.collect_errors           = true;
-    vm.compiler.compiler_family = CCCC_COMPILER_FAMILY_GCC;
     init_mode_macros(&vm);
     register_stdlib_functions(&vm);
     cc_register_cfunc(&vm, "reload_hook", (void *)ct_hook, 0, 0);
@@ -489,7 +487,6 @@ static void test_comptime_state(void) {
 
     cc_init(&vm, 0);
     vm.collect_errors           = true;
-    vm.compiler.compiler_family = CCCC_COMPILER_FAMILY_GCC;
     init_mode_macros(&vm);
     register_stdlib_functions(&vm);
     cc_register_cfunc(&vm, "reload_hook", (void *)state_hook, 0, 0);
@@ -515,7 +512,6 @@ int main(void) {
         return 1;
     }
     cc_init(&vm, CCCC_ENABLE_DEBUGGER);
-    vm.compiler.compiler_family = CCCC_COMPILER_FAMILY_GCC;
     init_mode_macros(&vm);
     register_stdlib_functions(&vm);
     cc_repl_init(&vm);

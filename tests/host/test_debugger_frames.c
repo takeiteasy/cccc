@@ -977,7 +977,6 @@ static void test_many_symbols(void) {
 
 int main(void) {
     cc_init(&vm, CCCC_ENABLE_DEBUGGER);
-    vm.compiler.compiler_family = CCCC_COMPILER_FAMILY_GCC;
     init_mode_macros(&vm);
     register_stdlib_functions(&vm);
     cc_register_cfunc(&vm, "hook", (void *)hook, 0, 0);

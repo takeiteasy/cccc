@@ -114,7 +114,6 @@ static const WarningInfo warning_infos[] = {
     {"native-name-collision", CCCC_WARN_NATIVE_NAME_COLLISION, false},
     {"excess-init", CCCC_WARN_EXCESS_INIT, false},
     {"auto-declarator", CCCC_WARN_AUTO_DECLARATOR, false},
-    {"target-compiler", CCCC_WARN_TARGET_COMPILER, false},
     {"all", CCCC_WARN_ALL, true},
     {"extra", CCCC_WARN_EXTRA, true},
 };
@@ -677,17 +676,6 @@ bool error_tok_recover(VirtualMachine *vm, Token *tok, char *fmt, ...) {
     exit(1);
 }
 
-void warn_target_syntax(VirtualMachine *vm, Token *tok, const char *what,
-                        unsigned cc) {
-    if (!vm->compiler.target_check)
-        return;
-    bool gcc = vm->compiler.output_compiler == CCCC_OUTPUT_COMPILER_GCC;
-    if (cc & (gcc ? ATTR_CC_GCC : ATTR_CC_CLANG))
-        return;
-    warn_tok(vm, tok, CCCC_WARN_TARGET_COMPILER, "%s are not supported by %s",
-             what, gcc ? "gcc" : "clang");
-}
-
 void warn_tok(VirtualMachine *vm, Token *tok, CCCCWarning category, char *fmt,
               ...) {
     uint64_t mask = (uint64_t)category;
@@ -702,8 +690,7 @@ void warn_tok(VirtualMachine *vm, Token *tok, CCCCWarning category, char *fmt,
                             : vm    ? vm->compiler.warning_errors
                                     : 0;
 
-    if (!vm || !(eff_warnings & mask) ||
-        (vm->compiler.target_check && category != CCCC_WARN_TARGET_COMPILER))
+    if (!vm || !(eff_warnings & mask))
         return;
 
     Token      *site      = diag_site(tok);
@@ -2239,7 +2226,7 @@ static void print_attr_payload(FILE *f, Token *start, Token *end) {
     }
 }
 
-typedef enum { OUT_DROP, OUT_GNU, OUT_C23, OUT_MSVC } AttrOutKind;
+typedef enum { OUT_DROP, OUT_GNU, OUT_C23 } AttrOutKind;
 
 // One `[ns::]name[(args)]` item of an attribute list; `end` is the following
 // ',' or the list's closing token.
@@ -2251,12 +2238,8 @@ typedef struct {
 
 typedef struct {
     AttrOutKind kind;
-    const char *prefix; // C23 namespace for a known home, else NULL
     Token      *ns;     // foreign namespace, spelled as written
     const char *rename; // name replacing the written one
-    bool        keep_args; // print the written arguments after `rename`
-    const char *warn;      // reported once per attribute when it is dropped
-    bool        target_miss; // dropped: the --output-compiler compiler lacks it
 } AttrOut;
 
 static bool attr_ns_is(Token *ns, const char *name) {
@@ -2295,54 +2278,27 @@ static bool next_attr_item(Token **cur, Token *close, AttrItem *it) {
     return true;
 }
 
-// MSVC has __declspec forms for a few attributes. The rest are dropped; a name
-// the registry does not know is kept as written.
-static AttrOut classify_msvc_attr(const AttrItem *it, const char *name) {
-    const AttrDef *def = lookup_attr(name, strlen(name));
-    if (!def)
-        return (AttrOut){.kind = OUT_MSVC};
-    if (!strcmp(def->name, "packed"))
-        return (AttrOut){
-            .kind = OUT_DROP,
-            .warn = "'packed' has no __declspec form under "
-                    "--attr-target=msvc and is dropped; use #pragma pack"};
-    if (!def->msvc_name)
-        return (AttrOut){.kind = OUT_DROP};
-    bool has_args = it->name->next != it->end && equal(it->name->next, "(");
-    if (!strcmp(def->msvc_name, "align") && !has_args)
-        return (AttrOut){.kind = OUT_DROP};
-    return (AttrOut){
-        .kind = OUT_MSVC, .rename = def->msvc_name, .keep_args = true};
-}
-
-// Each attribute prints in its home namespace whatever it was written in:
-// cccc attributes are dropped (kept as [[cccc::...]] under --emit-cccc), the
-// rest follow --attr-target. An unknown name in a vendor namespace, or a known
-// one written in a namespace it lacks, is kept as written.
-static AttrOut classify_home_attr(VirtualMachine *vm, const AttrItem *it,
-                                  bool bracketed) {
+// Each attribute prints in its home spelling whatever it was written in:
+// cccc attributes are dropped, standard ones follow --std, the rest print as
+// `__attribute__`. An unknown name in a vendor namespace, or a known one
+// written in a namespace it lacks, is kept as written.
+static AttrOut classify_attr(VirtualMachine *vm, const AttrItem *it,
+                             bool bracketed) {
     char name[128] = "";
     copy_attr_name(it->name, name, sizeof(name));
 
-    CCCCAttrTarget target =
-        vm ? vm->compiler.attr_target : CCCC_ATTR_TARGET_AUTO;
-    bool emit_cccc = vm && vm->compiler.emit_cccc;
-
-    const AttrDef *known     = lookup_attr(name, strlen(name));
+    const AttrDef *known = lookup_attr(name, strlen(name));
     if (known && bracketed &&
         !attr_in_ns(known, it->ns ? it->ns->loc : NULL,
-                    it->ns ? (size_t)it->ns->len : 0)) {
-        bool dropped = attr_ns_is(it->ns, "cccc")
-                           ? !emit_cccc
-                           : target == CCCC_ATTR_TARGET_STRIP;
-        return (AttrOut){dropped ? OUT_DROP : OUT_C23, NULL, it->ns};
-    }
-    int  home      = attr_output_home(name, strlen(name));
+                    it->ns ? (size_t)it->ns->len : 0))
+        return (AttrOut){attr_ns_is(it->ns, "cccc") ? OUT_DROP : OUT_C23,
+                         it->ns};
+    int home = attr_output_home(name, strlen(name));
     if (known && (known->flags & ATTR_OUT_GNU_VENDOR) &&
         attr_is_vendor_spelling(bracketed, it->ns ? it->ns->loc : NULL,
                                 it->ns ? (size_t)it->ns->len : 0))
         home = ATTR_GNU;
-    bool foreign   = false;
+    bool foreign = false;
     if (home < 0) {
         if (attr_ns_is(it->ns, "cccc") ||
             (vm && find_attribute_macro(vm, it->name)))
@@ -2354,54 +2310,25 @@ static AttrOut classify_home_attr(VirtualMachine *vm, const AttrItem *it,
     }
 
     if (home == ATTR_CCCC && !foreign)
-        return (AttrOut){emit_cccc ? OUT_C23 : OUT_DROP, "cccc::", NULL};
-    if (target == CCCC_ATTR_TARGET_STRIP)
-        return (AttrOut){OUT_DROP, NULL, NULL};
+        return (AttrOut){OUT_DROP};
     if (foreign)
-        return (AttrOut){OUT_C23, NULL, it->ns};
-
-    if (target == CCCC_ATTR_TARGET_MSVC)
-        return classify_msvc_attr(it, name);
+        return (AttrOut){OUT_C23, it->ns};
     if (home == ATTR_STD) {
-        bool c23 = target == CCCC_ATTR_TARGET_C23 ||
-                   (target == CCCC_ATTR_TARGET_AUTO && vm &&
-                    vm->compiler.c_std >= CCCC_STD_C23);
-        if (c23)
-            return (AttrOut){OUT_C23, NULL, NULL, NULL};
+        if (vm && vm->compiler.c_std >= CCCC_STD_C23)
+            return (AttrOut){OUT_C23};
         if (known->flags & ATTR_OUT_NO_GNU)
-            return (AttrOut){OUT_DROP, NULL, NULL, NULL};
-        return (AttrOut){OUT_GNU, NULL, NULL, known->gnu_name};
+            return (AttrOut){OUT_DROP};
+        return (AttrOut){OUT_GNU, NULL, known->gnu_name};
     }
-    const char *ns_prefix = known ? attr_output_ns(vm, known) : "gnu::";
-    if (target != CCCC_ATTR_TARGET_C23 || !ns_prefix)
-        return (AttrOut){OUT_GNU, NULL, NULL};
-    return (AttrOut){OUT_C23, ns_prefix, NULL};
-}
-
-// classify_home_attr, then a known attribute printed in its home spelling is
-// dropped when the --output-compiler compiler lacks it.
-static AttrOut classify_attr(VirtualMachine *vm, const AttrItem *it,
-                             bool bracketed) {
-    AttrOut out = classify_home_attr(vm, it, bracketed);
-    if (out.kind == OUT_DROP || out.ns || !vm)
-        return out;
-    char name[128] = "";
-    copy_attr_name(it->name, name, sizeof(name));
-    const AttrDef *known = lookup_attr(name, strlen(name));
-    if (known && !attr_on_output_compiler(vm, known))
-        return (AttrOut){.kind = OUT_DROP, .target_miss = true};
-    return out;
+    return (AttrOut){OUT_GNU};
 }
 
 static void open_attr_group(FILE *f, AttrOutKind kind) {
-    fputs(kind == OUT_C23    ? "[["
-          : kind == OUT_MSVC ? "__declspec("
-                             : "__attribute__((",
-          f);
+    fputs(kind == OUT_C23 ? "[[" : "__attribute__((", f);
 }
 
 static void close_attr_group(FILE *f, AttrOutKind kind) {
-    fputs(kind == OUT_C23 ? "]]" : kind == OUT_MSVC ? ")" : "))", f);
+    fputs(kind == OUT_C23 ? "]]" : "))", f);
 }
 
 static bool output_attr(FILE *f, VirtualMachine *vm, Token **tok_ptr) {
@@ -2418,24 +2345,13 @@ static bool output_attr(FILE *f, VirtualMachine *vm, Token **tok_ptr) {
 
     // One group per spelling, [[...]] first: gcc rejects it after
     // __attribute__.
-    static const AttrOutKind order[] = {OUT_C23, OUT_GNU, OUT_MSVC};
+    static const AttrOutKind order[] = {OUT_C23, OUT_GNU};
     bool                     any     = false;
-    for (int k = 0; k < 3; k++) {
+    for (int k = 0; k < 2; k++) {
         bool     open = false;
         AttrItem it;
         for (Token *cur = payload; next_attr_item(&cur, close, &it);) {
             AttrOut out = classify_attr(vm, &it, c23);
-            if (k == 0 && out.warn)
-                warn_tok(vm, it.name, CCCC_WARN_UNKNOWN_ATTRIBUTES, "%s",
-                         out.warn);
-            if (k == 0 && out.target_miss)
-                warn_tok(vm, it.name, CCCC_WARN_TARGET_COMPILER,
-                         "'%.*s' is not supported by %s and is dropped",
-                         it.name->len, it.name->loc,
-                         vm->compiler.output_compiler ==
-                                 CCCC_OUTPUT_COMPILER_GCC
-                             ? "gcc"
-                             : "clang");
             if (out.kind != order[k])
                 continue;
             if (!open) {
@@ -2444,19 +2360,13 @@ static bool output_attr(FILE *f, VirtualMachine *vm, Token **tok_ptr) {
                 open_attr_group(f, out.kind);
                 open = any = true;
             } else {
-                fputs(out.kind == OUT_MSVC ? " " : ", ", f);
+                fputs(", ", f);
             }
-            if (out.kind == OUT_C23) {
-                if (out.prefix)
-                    fputs(out.prefix, f);
-                else if (out.ns)
-                    fprintf(f, "%.*s::", out.ns->len, out.ns->loc);
-            }
-            if (out.rename) {
+            if (out.kind == OUT_C23 && out.ns)
+                fprintf(f, "%.*s::", out.ns->len, out.ns->loc);
+            if (out.rename)
                 fputs(out.rename, f);
-                if (out.keep_args)
-                    print_attr_payload(f, it.name->next, it.end);
-            } else
+            else
                 print_attr_payload(f, it.name, it.end);
         }
         if (open)
@@ -2492,15 +2402,6 @@ static void output_tokens(FILE *f, VirtualMachine *vm, Token *t,
         // Output token based on kind
         switch (t->kind) {
             case TK_IDENT:
-                if (vm &&
-                    vm->compiler.output_compiler != CCCC_OUTPUT_COMPILER_ANY &&
-                    !builtin_on_output_compiler(vm, t->loc, t->len))
-                    warn_tok(vm, t, CCCC_WARN_TARGET_COMPILER,
-                             "'%.*s' is not supported by %s", t->len, t->loc,
-                             vm->compiler.output_compiler ==
-                                     CCCC_OUTPUT_COMPILER_GCC
-                                 ? "gcc"
-                                 : "clang");
                 fprintf(f, "%.*s", t->len, t->loc);
                 break;
             case TK_PP_NUM:
@@ -2591,28 +2492,6 @@ void cc_clear_errors(VirtualMachine *vm) {
     vm->error_count   = 0;
     vm->warning_count = 0;
     vm->error_message = NULL;
-}
-
-// Drops the diagnostics recorded after `last` (NULL: all of them) that are not
-// -Wtarget-compiler, so a check parse of text that is not valid C reports
-// nothing but the target findings.
-void cc_keep_target_diagnostics(VirtualMachine *vm, CompileError *last) {
-    CompileError **link = last ? &last->next : &vm->errors;
-    CompileError  *tail = last;
-    while (*link) {
-        CompileError *e = *link;
-        if (e->warn_name && !strcmp(e->warn_name, "target-compiler")) {
-            tail = e;
-            link = &e->next;
-            continue;
-        }
-        *link = e->next;
-        if (e->severity == 1)
-            vm->warning_count--;
-        else
-            vm->error_count--;
-    }
-    vm->errors_tail = tail;
 }
 
 void cc_print_all_errors(VirtualMachine *vm) {

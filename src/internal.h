@@ -586,10 +586,6 @@ unsigned char *read_binary_file(VirtualMachine *vm, char *path,
 
 char *cccc_path_find_executable(const char *name);
 char *cccc_find_native_cc(void);
-// Probe CCCC_NATIVE_CC's compiler family for --compiler-family=auto. Returns
-// CCCC_COMPILER_FAMILY_GCC or _CLANG (never _AUTO); falls back to gcc when no
-// compiler is found or the probe fails. Result cached.
-CCCCCompilerFamily cccc_detect_native_cc_family(void);
 char *cccc_find_build_cc(
     void); // #1198: --build's own compiler, separate from -c=native's
 void define_std_macros(VirtualMachine *vm);
@@ -629,21 +625,12 @@ enum {
                               // spellings print as GNU; the cccc ones stay
                               // cccc
 };
-// The `[[ns::name]]` namespaces a row accepts (`ns | ns_gcc | ns_clang`);
-// `__attribute__` needs none.
+// The `[[ns::name]]` namespaces a row accepts; `__attribute__` needs none.
 enum {
     ATTR_NS_NONE  = 1, // unscoped `[[name]]`
     ATTR_NS_GNU   = 2, // `gnu::` / `__gnu__::`
     ATTR_NS_CLANG = 4, // `clang::` / `__clang__::`
     ATTR_NS_CCCC  = 8, // `cccc::`
-};
-// The compilers whose `-E` output accepts a row (--output-compiler), from each
-// compiler's own __has_attribute. CCCC-home rows are dropped from the output
-// and carry none, except an ATTR_OUT_GNU row.
-enum {
-    ATTR_CC_GCC   = 1,
-    ATTR_CC_CLANG = 2,
-    ATTR_CC_BOTH  = ATTR_CC_GCC | ATTR_CC_CLANG,
 };
 // A name the preprocessor consumes structurally instead of the parser.
 typedef enum {
@@ -678,67 +665,43 @@ typedef struct AttrDef {
     AttrCategory cat;
     bool         has_attr;
     long         date; // __has_c_attribute value
-    unsigned     ns;        // ATTR_NS_* cccc accepts that neither compiler does
-    unsigned     ns_gcc;    // ATTR_NS_* gcc's __has_c_attribute accepts
-    unsigned     ns_clang;  // ATTR_NS_* clang's __has_c_attribute accepts
-    unsigned     cc;        // ATTR_CC_* mask
+    unsigned     ns;   // ATTR_NS_* accepted
+    const char  *out_ns; // "gnu::" or "clang::": the `[[ ]]` spelling suggested
     unsigned     flags;
     AttrApplyFn *apply; // NULL: not applied by the parser
     AttrMarker   marker;
     const char  *gnu_name; // a standard attribute's GNU name, when it differs
-    const char  *msvc_name; // the __declspec name; NULL: no MSVC form
 } AttrDef;
 // The parse-time handlers the registry rows name (src/core/parse_types.c).
 AttrApplyFn attr_optimize, attr_cleanup, attr_packed, attr_aligned,
     attr_nonnull, attr_returns_nonnull, attr_sentinel, attr_alloc_size,
-    attr_unsupported_vector, attr_malloc, attr_constructor, attr_destructor,
+    attr_unsupported, attr_malloc, attr_constructor, attr_destructor,
     attr_format, attr_error, attr_warning, attr_warn_unused_result,
     attr_noreturn, attr_nodiscard, attr_fallthrough, attr_no_unique_address,
     attr_pure, attr_const, attr_gnu_inline, attr_designated_init, attr_unused,
     attr_deprecated, attr_unavailable, attr_assume;
 // The attribute `name` (or its `__name__` spelling), or NULL.
 const AttrDef *lookup_attr(const char *name, size_t len);
-// True when `[[ns::name]]` names `a` in some compiler; `ns` NULL is the
-// unscoped form.
+// True when `[[ns::name]]` names `a`; `ns` NULL is the unscoped form.
 bool attr_in_ns(const AttrDef *a, const char *ns, size_t len);
 // True for a vendor spelling: `__attribute__` (`bracketed` false) or a
 // `gnu::`/`clang::` namespace.
 bool attr_is_vendor_spelling(bool bracketed, const char *ns, size_t len);
-// As attr_in_ns, but under --output-compiler only that compiler's namespaces
-// (and cccc's own) count.
-bool attr_in_ns_for(const VirtualMachine *vm, const AttrDef *a, const char *ns,
-                    size_t len);
 // True when `a` has a `[[ ]]` spelling in some namespace.
 bool attr_has_c23_spelling(const AttrDef *a);
-// The namespace `-E` prints a non-CCCC `a` in: "gnu::", "clang::", or NULL
-// when it has no `[[ ]]` form.
-const char *attr_output_ns(const VirtualMachine *vm, const AttrDef *a);
 // The namespace a warning suggests for `a`: "cccc::", "gnu::", "clang::" or
 // "" (standard).
 const char *attr_spelling_ns(const AttrDef *a);
 // True when __has_attribute(name) reports the GNU attribute as recognized.
 bool cc_has_attribute(const char *name, int len);
-// False when --output-compiler names a compiler whose `-E` output lacks `a`;
-// CCCC-home rows, which `-E` drops, are always true.
-bool attr_on_output_compiler(const VirtualMachine *vm, const AttrDef *a);
-// A parser builtin and the compilers whose __has_builtin reports it
-// (ATTR_CC_*; 0 when only cccc has it).
+// A builtin name the parser accepts.
 typedef struct {
     const char *name;
-    unsigned    cc;
 } BuiltinDef;
-// True when __has_builtin(name) is supported by cccc, whatever the compiler.
+// True when __has_builtin(name) is supported by cccc.
 bool cc_has_builtin(const char *name, size_t len);
 // The sorted builtin table, for tests.
 const BuiltinDef *builtin_table(size_t *n);
-// False when --output-compiler names a compiler lacking the builtin `name`.
-bool builtin_on_output_compiler(const VirtualMachine *vm, const char *name,
-                                size_t len);
-// -E parse pass: -Wtarget-compiler when --output-compiler's compiler is not in
-// `cc` (ATTR_CC_*), for syntax the parser sees (`what` is plural).
-void warn_target_syntax(VirtualMachine *vm, Token *tok, const char *what,
-                        unsigned cc);
-void cc_keep_target_diagnostics(VirtualMachine *vm, CompileError *last);
 // The AttrCategory whose spelling preprocessed output uses, or -1 if unknown.
 int attr_output_home(const char *name, size_t len);
 
@@ -919,10 +882,11 @@ void __cccc_bitfield_insert(unsigned char *base, const uint64_t *src,
                             long long bit_off, int width);
 
 bool is_compatible(Type *t1, Type *t2);
-bool is_compatible_qualified(Type *t1, Type *t2, CCCCCompilerFamily family);
+bool is_compatible_qualified(Type *t1, Type *t2);
+bool is_compatible_ignoring_atomic(Type *t1, Type *t2);
 bool is_compatible_qualified_strict(Type *t1, Type *t2);
 bool is_compatible_fn_redecl(Type *old_ty, bool old_def, Type *new_ty,
-                             bool new_def, CCCCCompilerFamily family);
+                             bool new_def);
 bool token_is_from_include(VirtualMachine *vm, Token *tok);
 bool types_same_layout(Type *a, Type *b);
 Type *copy_type(VirtualMachine *vm, Type *ty);

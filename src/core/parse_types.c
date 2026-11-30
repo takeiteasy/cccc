@@ -736,12 +736,8 @@ static Type *func_params(VirtualMachine *vm, Token **rest, Token *tok,
             if (cur == &head && vm->compiler.c_std < CCCC_STD_C23 &&
                 !vm->compiler.in_type_lookahead &&
                 !vm->compiler.in_macro_mode) {
-                const char *msg =
-                    "ISO C requires a named parameter before '...'";
-                if (vm->compiler.compiler_family == CCCC_COMPILER_FAMILY_GCC)
-                    warn_tok(vm, tok, CCCC_WARN_PEDANTIC, "%s", msg);
-                else
-                    error_tok(vm, tok, "%s", msg);
+                error_tok(vm, tok,
+                          "ISO C requires a named parameter before '...'");
             }
             is_variadic = true;
             tok         = tok->next;
@@ -1895,8 +1891,7 @@ int count_auto_ptr_depth(Type *ty) {
 // Validates an inferred (`auto`/`__auto_type`) declarator and returns its
 // pointer depth. The standard leaves a pointer declarator and several
 // declarators undefined; both are accepted, each declarator inferring its own
-// type. gcc rejects them, so -Wauto-declarator flags them unless
-// --compiler-family=clang.
+// type. gcc rejects them, so -Wauto-declarator flags them.
 int check_auto_declarator(VirtualMachine *vm, VarAttr *attr, Type *ty,
                           Token *name, bool is_extra_declarator) {
     const char *spelling = attr->is_gnu_auto_type ? "__auto_type" : "auto";
@@ -1904,8 +1899,6 @@ int check_auto_declarator(VirtualMachine *vm, VarAttr *attr, Type *ty,
     if (depth < 0)
         error_tok(vm, name, "cannot use '%s' with array or function declarator",
                   spelling);
-    if (vm->compiler.compiler_family != CCCC_COMPILER_FAMILY_GCC)
-        return depth;
     if (is_extra_declarator)
         warn_tok(vm, name, CCCC_WARN_AUTO_DECLARATOR,
                  "'%s' may only be used with a single declarator in gcc",
@@ -2621,10 +2614,10 @@ Token *attr_alloc_size(VirtualMachine *vm, Token *tok, const AttrSite *site,
     return tok;
 }
 
-// Vectors are not supported; an error beats silently dropping an attribute
-// that changes the type's layout.
-Token *attr_unsupported_vector(VirtualMachine *vm, Token *tok,
-                               const AttrSite *site, Type *ty, VarAttr *attr) {
+// An attribute that changes a type's layout or representation and is not
+// modelled: an error beats silently dropping it.
+Token *attr_unsupported(VirtualMachine *vm, Token *tok, const AttrSite *site,
+                        Type *ty, VarAttr *attr) {
     (void)ty;
     (void)attr;
     if (!vm->compiler.in_type_lookahead)

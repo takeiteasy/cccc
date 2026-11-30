@@ -34,7 +34,6 @@ PublishNode(fn);
 #pragma cccc emit end
 ```
 
-`--emit-cccc` is unrelated: it keeps CCCC dialect syntax in the output ([coverage.md](coverage.md#attributes)).
 
 ## Emit blocks
 

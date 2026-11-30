@@ -601,11 +601,7 @@ typedef enum {
     CCCC_WARN_AUTO_DECLARATOR =
         (1ULL << 62), // `auto`/`__auto_type` with a pointer declarator or
                       // several declarators: accepted, but gcc rejects it;
-                      // silent under --compiler-family=clang; part of -Wall
-    // -E --output-compiler: an attribute, builtin, nested function or block
-    // the named compiler lacks. An error unless demoted (on by default).
-    // TODO(#2159): the last free bit; a new category needs a wider mask.
-    CCCC_WARN_TARGET_COMPILER = (1ULL << 63),
+                      // part of -Wall
 
     // Umbrella for all three conversion sub-types; -Wconversion enables this
     // group.
@@ -2782,48 +2778,6 @@ typedef enum {
     CCCC_STD_C23, // C23/C2x / GNU23/GNU2x — __STDC_VERSION__ 202311L
 } CStdVersion;
 
-/*!
- @brief Attribute spelling used when CCCC emits generated C source.
- @details Controls how non-CCCC attributes are printed for frontend output
- modes such as -E, -m, -c=generated, and native compilation.
-*/
-typedef enum {
-    CCCC_ATTR_TARGET_AUTO,
-    CCCC_ATTR_TARGET_C23,
-    CCCC_ATTR_TARGET_GNU,
-    CCCC_ATTR_TARGET_MSVC,
-    CCCC_ATTR_TARGET_STRIP,
-} CCCCAttrTarget;
-
-/*!
- @brief The compiler -E output is checked against (--output-compiler).
- @details Under GCC or CLANG, an attribute, builtin, nested function or block
- that compiler lacks is reported with -Wtarget-compiler (an attribute is also
- dropped from the -E output), and __has_attribute and __has_builtin answer as
- that compiler. ANY checks nothing.
-*/
-typedef enum {
-    CCCC_OUTPUT_COMPILER_ANY,
-    CCCC_OUTPUT_COMPILER_GCC,
-    CCCC_OUTPUT_COMPILER_CLANG,
-} CCCCOutputCompiler;
-
-/*!
- @brief Which host compiler family CCCC's own front end models where gcc and
- clang genuinely disagree.
- @details Currently the only consumers are __builtin_types_compatible_p's
- treatment of a top-level `_Atomic` and of a function type's own top-level
- qualifiers (see is_compatible_qualified(), src/type.c). Default is gcc --
- today's behaviour, unchanged for anyone who does nothing. `AUTO` is resolved
- before parsing (from CCCC_NATIVE_CC's family) and never stored. See
- docs/types.md.
-*/
-typedef enum {
-    CCCC_COMPILER_FAMILY_GCC,
-    CCCC_COMPILER_FAMILY_CLANG,
-    CCCC_COMPILER_FAMILY_AUTO,
-} CCCCCompilerFamily;
-
 typedef enum { CTX_COMPTIME, CTX_EMIT, CTX_SHARED } ComptimeCtxType;
 
 typedef struct {
@@ -3490,15 +3444,6 @@ typedef struct Compiler {
     // C language standard selection
     CStdVersion    c_std; // Selected standard version (default: CCCC_STD_C23)
     bool           c_std_gnu;   // True for gnuXX variants (gnu17, gnu11, …)
-    CCCCAttrTarget attr_target; // Generated/preprocessed attribute spelling
-    CCCCOutputCompiler output_compiler; // -E attribute check target
-    bool target_check; // -E parse pass: only -Wtarget-compiler is reported
-    CCCCCompilerFamily compiler_family; // --compiler-family: gcc vs clang
-                                        // reading of front-end type-compat
-                                        // divergences (never AUTO here --
-                                        // resolved in main.c). Default gcc.
-    bool emit_cccc;        // --emit-cccc: preserve CCCC dialect syntax in
-                           // -E/-m/-c=generated/-c=native output
 
     // Custom entry point name (NULL means "main")
     char *entry_name;

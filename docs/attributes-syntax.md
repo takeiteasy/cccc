@@ -27,31 +27,19 @@ Custom comptime attributes run on file-scope declarations (types, typedefs, func
 
 ## Output
 
-`-E` prints each attribute in its home spelling and drops CCCC-only attributes. Other attributes pass through, so by default Clang-only ones such as `overloadable`, `enable_if` and `pass_object_size` need Clang to compile the output. Name the compiler with `--output-compiler` to check the output against it ([below](#checking-against-a-compiler)). `-m`, `-c=generated` and `-c=native` print only the attributes the output needs, in GNU spelling[^serializer].
+`-E` prints each attribute in its home spelling and drops CCCC-only attributes. Other attributes pass through. `-m`, `-c=generated` and `-c=native` print only the attributes the output needs, in GNU spelling[^serializer].
 
 | Home | `-E` prints | Examples |
 |---|---|---|
-| CCCC | Nothing (`[[cccc::name]]` with `--emit-cccc`) | `[[cccc::test]]`, a `[[cccc::comptime(attribute("name"))]]` name |
+| CCCC | Nothing | `[[cccc::test]]`, a `[[cccc::comptime(attribute("name"))]]` name |
 | Standard C23 | `[[name]]` in C23 mode, else the GNU spelling[^stdgnu] | `[[nodiscard]]` prints `[[nodiscard]]`; with `--std=c17` it prints `__attribute__((warn_unused_result))` |
 | GNU | `__attribute__((name))` | `[[gnu::packed]]` prints `__attribute__((packed))` |
 | Unknown name in a namespace, or a known name in a namespace it lacks | `[[ns::name]]` as written; nothing under `cccc::` | `[[acme::foo(1)]]`, `[[acme::packed]]` <!-- attr-ns: ok --> |
 
 A list that mixes homes prints one group per spelling, `[[...]]` first.
 
-| Flag | Effect |
-|---|---|
-| `--attr-target=auto\|c23\|gnu\|msvc\|strip` | How `-E` prints the remaining attributes. `auto` is the table above; `c23` prints GNU ones as `[[gnu::name]]` and Clang ones as `[[clang::name]]` (`enable_if` and `diagnose_if`, which have no `[[ ]]` form, stay `__attribute__`); `gnu` always uses `__attribute__`; `msvc` prints the few attributes MSVC has as `__declspec`[^msvc] and drops the rest; `strip` drops them. Without `-E` it warns on the command line |
-| `--output-compiler=any\|gcc\|clang` | The compiler `-E` output is for. `any` (the default) checks nothing ([output-compiler.md](output-compiler.md)) |
-| `--emit-cccc` | Keep `[[cccc::...]]` attributes, and re-emit cccc-only includes[^emit] |
-
-### Checking against a compiler
-
-`--output-compiler=gcc` or `=clang` drops and reports the attributes the compiler lacks; see [output-compiler.md](output-compiler.md).
-
 [^stdgnu]: A standard attribute takes its GNU name when it has one: `nodiscard` (its message is dropped) becomes `warn_unused_result` and `maybe_unused` becomes `unused`. `no_unique_address` has no GNU form and is dropped. `deprecated`, `noreturn` and `fallthrough` keep their names.
-[^msvc]: `aligned(N)` prints as `align(N)`, `malloc` as `restrict`, and `deprecated`, `noreturn` and `noinline` keep their names; each is its own `__declspec(...)`, written where the attribute stood. `packed` has no `__declspec` form: it is dropped with a `-Wunknown-attributes` warning, so a packed struct needs `#pragma pack` in the output. A name cccc does not know is kept as written.
-[^serializer]: `--attr-target` does not change them: a packed struct is `} __attribute__((packed));` whichever namespace it was written in.
-[^emit]: `test`, `comptime`, `test_setup`, `test_teardown` and `build` are consumed structurally during preprocessing whatever the flag says; `--emit-cccc` only affects attributes that would be stripped cosmetically, such as `[[cccc::emit]]`. With `-c=native` it disables the `PATH` search, so `CCCC_NATIVE_CC` must name a compiler, since a plain `cc` is not guaranteed to tolerate `[[cccc::...]]`. A checked array keeps its keyword only where it can be spelled again, as a plain declared name (`int a _Checked[4]`); in other positions, such as a pointer to a checked array, it prints as a plain array.
+[^serializer]: A packed struct is `} __attribute__((packed));` whichever namespace it was written in.
 
 ## Where attributes may appear
 
@@ -117,7 +105,7 @@ struct [[cccc::packed]] S { char c; int x; };
 // warning: 'packed' is not a 'cccc' attribute; write [[gnu::packed]] [-Wunknown-attributes]
 ```
 
-An unknown name in a namespace is ignored with a `-Wattributes` warning too. `__has_c_attribute(ns::name)` follows the same table: `__has_c_attribute(gnu::packed)` is 1, `__has_c_attribute(packed)` and `__has_c_attribute(cccc::packed)` are 0. With `--output-compiler` set, only that compiler's namespaces count: `__has_c_attribute(gnu::unavailable)` is 1 under `gcc` and 0 under `clang`.
+An unknown name in a namespace is ignored with a `-Wattributes` warning too. `__has_c_attribute(ns::name)` follows the same table: `__has_c_attribute(gnu::packed)` is 1, `__has_c_attribute(packed)` and `__has_c_attribute(cccc::packed)` are 0.
 
 The structural markers `comptime`, `test`, `test_setup`, `test_teardown`, `build` and `build_target` take `cccc::` or no namespace. In any other namespace they are an error: `[[gnu::test]]` reports `'test' is a cccc attribute; write [[cccc::test]]`. <!-- attr-ns: ok -->
 

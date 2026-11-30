@@ -57,8 +57,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | Guide | Covers |
 |---|---|
 | [attributes.md](attributes.md) | *hub* — `__attribute__` and `[[...]]` support |
-| [output-compiler.md](output-compiler.md) | `-E --output-compiler`: attributes, builtins and nested functions a gcc or clang dump lacks |
-| [types.md](types.md) | Type compatibility, `_Generic`, `--compiler-family` |
+| [types.md](types.md) | Type compatibility, `_Generic` |
 | [coverage.md](coverage.md) | C89–C23 and extension support table |
 | [stdlib.md](stdlib.md) | Standard-library and POSIX header support table |
 | [benchmarks.md](benchmarks.md) | Compile speed and VM run speed against a host compiler |

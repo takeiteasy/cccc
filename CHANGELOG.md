@@ -17,7 +17,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 - Removed: struct methods and operator overloading (`[[cccc::method]]`, `[[cccc::static_method]]`, `[[cccc::operator]]`, methods and operators written in a struct body, `s.f()`, `T.f()`, `T(args)`, `RegisterMethod` and `RegisterStaticMethod`), the `<=>` operator, keyed arguments (`f(.name = v)`), `@default` on parameters and members, and member initializers in a struct body.
 
-- Removed: Clang function overloading (`overloadable`, Clang's ranking, Itanium-mangled names), `enable_if`, `diagnose_if` and `pass_object_size`. The attributes are reported by `__has_attribute` under `--output-compiler=clang` and otherwise ignored. A bare function template name still converts to a function pointer from its target type.
+- Removed: Clang function overloading (`overloadable`, Clang's ranking, Itanium-mangled names), `enable_if`, `diagnose_if` and `pass_object_size`. The attributes are ignored with an `unknown attribute` warning. A bare function template name still converts to a function pointer from its target type.
 
 - Removed: templates (`@template`, `@inst`, `@specialize`, `Name<T>`, parameter packs, `[[template]]`, `__template`, deduced function calls), the `InstantiateType`, `InstantiateFunction`, `InstantiateTypeWith` and `InstantiateFunctionWith` comptime builtins, and `-E` printing of the template markers.
 
@@ -31,23 +31,23 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 - Removed: reading the host's system headers (`--use-system-headers`, `--sysroot`, `--no-builtin-includes`, `-i`/`--isystem`, `-F`/`--framework-path`, `--iframework`, framework includes, `--no-layout-guards`), the `__cccc_host_*` passthroughs and `<Availability.h>`. Includes resolve through `-I` and the bundled headers. The `UseSystemHeaders`, `AddSystemInclude` and `AddFrameworkPath` build calls, the `ouroboros` and `bench_memory` build targets and `tools/bench.py --selfhost` are gone, so cccc no longer builds itself.
 
+- Removed: `--output-compiler`, `--compiler-family`, `--attr-target`, `--emit-cccc` and `-Wtarget-compiler`, and the gcc and clang columns of `__has_attribute`, `__has_c_attribute` and `__has_builtin`, which answer for what cccc supports. `-E` prints cccc attributes as nothing, standard attributes as `[[name]]` in C23 and as GNU attributes before it, and other attributes as `__attribute__`.
+
+- Changed: where gcc and clang disagree, cccc now takes one reading. `__builtin_types_compatible_p(_Atomic int, int)` and an `_Atomic` array element are `0`; a cast to an `aligned(N)` typedef keeps `N`; two `aligned(N)` variants meet at the plain type; `int f(...)` before C23 is an error. `__CCCC_COMPILER_FAMILY__` is gone.
+
+- Changed: `mode`, `transparent_union` and `may_alias` are errors, and `__has_attribute` reports 0 for them.
+
 - Changed: `printf`/`scanf` format checking, including the `format` attribute, follows `-Wformat` (and so `-Wall`).
 
 - Changed: `-P` is accepted and ignored (`-E` never prints line markers). The docs for `-V`, the VM heap and `--thread-safety` moved to [vm-heap.md](docs/vm-heap.md), [threading.md](docs/threading.md) and [ffi.md](docs/ffi.md).
 
-- Fixed: `-E --output-compiler=gcc` reports `matrix_type`, `riscv_rvv_vector_bits`, `address_space` and `noderef`, which only clang has. cccc still ignores them with an `unknown attribute` warning.
-
-- Fixed: `__has_builtin` is 1 for every builtin cccc accepts, including `__builtin_nans`, `__builtin_atomic_thread_fence` and `__c11_atomic_fetch_add`; it was 0 for those. Under `--output-compiler`, a builtin that neither compiler has, such as `__builtin_quote`, or only one has, such as `__c11_atomic_fetch_add` under gcc, is a `-Wtarget-compiler` error and `__has_builtin` is 0 for it. A `<stdatomic.h>` dump uses `__atomic_thread_fence` and scaled `__atomic_fetch_add` under `--output-compiler=gcc`, so it builds with gcc. See [output-compiler.md](docs/output-compiler.md).
+- Fixed: `__has_builtin` is 1 for every builtin cccc accepts, including `__builtin_nans`, `__builtin_atomic_thread_fence` and `__c11_atomic_fetch_add`; it was 0 for those.
 
 - Added: gcc's and clang's statement assumption, `[[gnu::assume(e)]];`, `[[clang::assume(e)]];` and `__attribute__((assume(e)));`. The expression is type-checked and not evaluated. `__attribute__((assume(e)))` was an error. `-E` prints the vendor spellings as written, and `assume` anywhere but an empty statement is ignored with a `-Wunknown-attributes` warning. See [attributes.md](docs/attributes.md).
 
-- Added: `--output-compiler=gcc|clang|any` checks `-E` output against a compiler. An attribute, builtin or nested function that compiler lacks, such as `overloadable` under gcc or a nested function under clang, is a `-Wtarget-compiler` error, on by default; `-Wno-error=target-compiler` makes it a warning and `-Wno-target-compiler` silences it. `__has_attribute`, `__has_c_attribute` and `__has_builtin` answer as that compiler, and `__has_builtin` knows the decimal `inf`/`nan` builtins. See [output-compiler.md](docs/output-compiler.md).
-
-- Fixed: `-E --attr-target=c23` prints Clang attributes as `[[clang::name]]` instead of `[[gnu::name]]`, which Clang ignored, and keeps `enable_if` and `diagnose_if`, which have no `[[ ]]` form, as `__attribute__`.
-
 - Changed: a `[[ns::name]]` attribute applies only in the namespaces it has: standard ones unscoped or under `gnu::`, GNU ones under `gnu::`, cccc ones under `cccc::` or unscoped, and Clang ones under `clang::`. A known name elsewhere, such as `[[cccc::packed]]`, `[[acme::packed]]` or `[[aligned(16)]]`, is ignored with a `-Wunknown-attributes` warning, on by default, that names its spelling (`write [[gnu::packed]]`), and `-E` prints it as written. `__has_c_attribute(ns::name)` follows the same rule, so `__has_c_attribute(packed)` is 0. `__attribute__((name))` and `@name` are unchanged. See [attributes-syntax.md](docs/attributes-syntax.md#namespaces).
 
-- Fixed: attribute namespaces follow each compiler. `[[gnu::unavailable]]` and `[[gnu::optimize(...)]]` (gcc's spellings) and `[[clang::always_inline]]` and `[[clang::noinline]]` (Clang's) apply instead of being ignored, so `-E --attr-target=c23 --output-compiler=gcc` output reads back; `[[gnu::nodiscard]]`, `[[gnu::maybe_unused]]` and `[[gnu::no_unique_address]]`, which neither compiler has, are ignored with a warning. `__has_c_attribute(ns::name)` answers as the `--output-compiler` compiler, and `__deprecated__` is the standard attribute. See [attributes-syntax.md](docs/attributes-syntax.md#namespaces).
+- Fixed: attribute namespaces follow each compiler. `[[gnu::unavailable]]` and `[[gnu::optimize(...)]]` (gcc's spellings) and `[[clang::always_inline]]` and `[[clang::noinline]]` (Clang's) apply instead of being ignored; `[[gnu::nodiscard]]`, `[[gnu::maybe_unused]]` and `[[gnu::no_unique_address]]`, which neither compiler has, are ignored with a warning. `__deprecated__` is the standard attribute. See [attributes-syntax.md](docs/attributes-syntax.md#namespaces).
 
 - Added: Clang's `enable_if(cond, "msg")`, `diagnose_if(cond, "msg", "error"|"warning")`, `pass_object_size(type)` and `pass_dynamic_object_size(type)`. A condition is evaluated with each call's arguments: a failed `enable_if` takes the function out of the call's candidates, with `candidate disabled: msg` when none is left, and a `diagnose_if` that holds reports its message (warnings under `-Wuser-defined-warnings`, an alias of `-Wattributes`). A `pass_object_size` call passes each annotated argument's object size as a hidden `size_t`, which `__builtin_object_size` reads in the callee, with Clang's calling convention and Itanium names, so code built by Clang links either way. See [attributes-overloadable-call-site.md](docs/attributes-overloadable-call-site.md).
 

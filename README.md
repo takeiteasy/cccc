@@ -216,8 +216,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | Guide | Covers |
 |---|---|
 | [attributes.md](docs/attributes.md) | *hub* — `__attribute__` and `[[...]]` support |
-| [output-compiler.md](docs/output-compiler.md) | `-E --output-compiler`: attributes, builtins and nested functions a gcc or clang dump lacks |
-| [types.md](docs/types.md) | Type compatibility, `_Generic`, `--compiler-family` |
+| [types.md](docs/types.md) | Type compatibility, `_Generic` |
 | [coverage.md](docs/coverage.md) | C89–C23 and extension support table |
 | [stdlib.md](docs/stdlib.md) | Standard-library and POSIX header support table |
 | [benchmarks.md](docs/benchmarks.md) | Compile speed and VM run speed against a host compiler |
@@ -252,28 +251,12 @@ Options:
 	-L/--library-path <path> Add <path> to dynamic library search paths
 	-l/--library <name>      Link dynamic library by name or path
 	   --link-arg <arg>      With -c=native: pass <arg> verbatim to the host cc link line (repeatable; e.g. -framework X, a .o)
-	   --url-cache-dir <path> Directory for caching #include/#embed <https://...> fetches
-	   --url-cache-clear     Clear the URL fetch cache and exit
-	   --allow-url           Let #include/#embed <https://...> download files that are not already cached
-	   --url-timeout=SECONDS Set URL fetch timeout in seconds (default: 30)
-	   --url-max-size=SIZE   Cap fetched URL payload size (e.g., 50MB, default: 10MB)
 	-D/--define <name>[(params)][=def] Define a macro
 	-U/--undef <macro>       Undefine a macro
 	-a/--ast                 Dump AST
 	-p/--print-tokens        Print preprocessed tokens to stdout
 	-E/--preprocess          Output preprocessed source code (traditional C -E)
 	-m/--dump-expanded       Output macro-expanded source code (for gcc compatibility)
-	   --attr-target=TARGET  Attribute spelling in -E output: auto, c23, gnu, msvc, strip
-	   --output-compiler=CC  Check -E output against a compiler: any (default),
-	                         gcc, clang
-	   --compiler-family=FAM  Host family CCCC's front end models where gcc/clang
-	                         disagree (__builtin_types_compatible_p, -Wauto-declarator):
-	                         gcc (default), clang, auto (probe CCCC_NATIVE_CC)
-	   --emit-cccc           Preserve CCCC dialect syntax ([[cccc::...]], @-attrs, 
-	                         cccc-only #includes) in -E/-m/-c=native/-c=generated output
-	                         instead of stripping it to portable C. With -c=native, the usual
-	                         cc/clang/gcc PATH search is disabled -- CCCC_NATIVE_CC must name a
-	                         compiler that understands the dialect explicitly
 	-j/--json                Emit JSON for all eligible output (diagnostics, header declarations, etc.)
 	-J/--ffi-decls           Emit parsed function/struct/enum declarations as JSON (for FFI wrapper generation)
 	-X/--no-preprocess       Disable preprocessing step

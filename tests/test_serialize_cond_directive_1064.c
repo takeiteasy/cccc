@@ -18,7 +18,7 @@
 // Fixed by dropping conditional-group directive lines from
 // cc_serialize_program()'s emit_directives replay loop (src/serialize.c),
 // alongside the two existing per-line filters there (cccc-only headers,
-// setjmp.h), gated off under --emit-cccc the same way.
+// setjmp.h).
 //
 // This is a serializer-only fix -- nothing here changes on the plain VM
 // path, so this file's only job is to keep exiting 42 there while giving

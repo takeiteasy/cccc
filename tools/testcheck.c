@@ -15,7 +15,7 @@
 // --native builds the test with -c=native and runs the binary (a --testing
 // test runs as --testing=native). It skips tests that expect a compile error,
 // carry CCCC_NATIVE_SKIP, or pick their own output mode (-c, -m, -o, -E,
-// --build*, --watch, --emit-cccc).
+// --build*, --watch).
 //
 // The test's leading comment block carries the directives:
 //   CCCC_FLAGS: <flags>            extra cccc arguments (whitespace split)
@@ -277,7 +277,7 @@ static char *apply_directive(Header *h, char *p, const char *file) {
 
 static int drives_output(const char *f) {
     static const char *const exact[] = {
-        "-c", "-m", "-o", "-E", "--dump-expanded", "--watch", "--emit-cccc"};
+        "-c", "-m", "-o", "-E", "--dump-expanded", "--watch"};
     static const char *const prefix[] = {"-c=", "--build"};
     for (size_t i = 0; i < sizeof(exact) / sizeof(*exact); i++)
         if (!strcmp(f, exact[i]))

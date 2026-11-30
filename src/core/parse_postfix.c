@@ -1423,13 +1423,11 @@ static bool assoc_types_collide(Type *a, Type *b) {
         return assoc_types_collide(a->base, b->base);
     if (a->kind == TY_LONG && b->kind == TY_LONG)
         return false;
-    // #1225: is_compatible_qualified() honors pointee qualifiers, so the
-    // explicit TY_PTR recursion above is what still lets the long/long-long
-    // guard reach every pointer level (`long *:` / `long long *:`). A
-    // _Generic association-type collision is not compiler-family-sensitive
-    // (both gcc and clang accept `_Atomic int:` next to `int:` and pick the
-    // plain arm) -- pass gcc explicitly.
-    return is_compatible_qualified(a, b, CCCC_COMPILER_FAMILY_GCC);
+    // #1225: honors pointee qualifiers, so the explicit TY_PTR recursion
+    // above is what still lets the long/long-long guard reach every pointer
+    // level (`long *:` / `long long *:`). Both gcc and clang accept
+    // `_Atomic int:` next to `int:` and pick the plain arm.
+    return is_compatible_ignoring_atomic(a, b);
 }
 
 // generic-selection = "(" assign "," generic-assoc ("," generic-assoc)* ")"
@@ -1897,13 +1895,10 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         *rest    = skip(vm, tok, ")");
         // #1225: honors pointee (and deeper) qualifiers -- `char *` and
         // `const char *` are not compatible -- but ignores top-level cvr
-        // qualifiers, matching gcc/clang. Top-level `_Atomic`, a function
-        // return type's own cvr, and an array element's `_Atomic` are where
-        // gcc and clang genuinely disagree; --compiler-family picks the
-        // reading (see docs/types.md).
-        return new_num(
-            vm, is_compatible_qualified(t1, t2, vm->compiler.compiler_family),
-            start);
+        // qualifiers, matching gcc/clang. Top-level `_Atomic` and an array
+        // element's `_Atomic` are significant, as in clang (see
+        // docs/types.md).
+        return new_num(vm, is_compatible_qualified(t1, t2), start);
     }
 
     // __builtin_classify_type(expr) (GCC extension): returns a small integer

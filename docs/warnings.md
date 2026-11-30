@@ -1,6 +1,6 @@
 # Warnings and Diagnostics
 
-gcc/clang-style warning categories. Everything is off by default except `-Wunknown-attributes` and `-Wtarget-compiler`.
+gcc/clang-style warning categories. Everything is off by default except `-Wunknown-attributes`.
 
 ## Controls
 
@@ -101,7 +101,6 @@ Group: **A** is in `-Wall`, **E** in `-Wextra`, **D** on by default, blank is st
 | `attributes` | A | Unknown attribute names (names `__has_attribute` knows are silent), misuse such as `sentinel` on a non-variadic function, and the messages of `warning("msg")` |
 | `user-defined-warnings` | A | Alias of `attributes`, Clang's name for user-defined warnings |
 | `unknown-attributes` | D | An unknown `[[cccc::name]]` with no registered handler. `[[name]]` and `__attribute__((name))` report under `attributes`. Silence with `-Wno-unknown-attributes` |
-| `target-compiler` | D | `-E --output-compiler=gcc\|clang` prints an attribute, builtin, nested function or block that compiler lacks ([output-compiler.md](output-compiler.md)). An error by default; `-Wno-error=target-compiler` makes it a warning and `-Wno-target-compiler` silences it (an attribute is then dropped without a report) |
 | `nodiscard` | A | Discarding a `nodiscard` result |
 | `fallthrough` | E | Implicit switch fallthrough |
 | `strict-prototypes` | E | A function declared without a prototype |
@@ -133,7 +132,7 @@ Group: **A** is in `-Wall`, **E** in `-Wextra`, **D** on by default, blank is st
 | `missing-declarations` | | A non-static, non-inline function is defined without any prior declaration |
 | `override-init` | A | A later designator overrides an earlier one (`{.x=1, .x=2}`); also a different union member, and fields through anonymous or named nested members. Also an assignment to a variable named like a member in place of a designator (`{.a = 1, b = 3}`); write `(b = 3)` to keep it |
 | `excess-init` | A | A brace initializer has more elements than the target holds (array, struct, vector, or an over-long string). Warns once per list. Flexible arrays and VLAs are never flagged |
-| `auto-declarator` | A | `auto *p = &x;` or several `auto` declarators; silent under `--compiler-family=clang` ([types.md](types.md#inferred-declarations)) |
+| `auto-declarator` | A | `auto *p = &x;` or several `auto` declarators ([types.md](types.md#inferred-declarations)) |
 | `unused-macros` | | A non-system `#define` is never expanded |
 | `nonnull` | A | A null argument to a `nonnull` parameter, or null returned from `returns_nonnull` ([attributes-nonnull.md](attributes-nonnull.md)) |
 | `maybe-nonnull` | | The same, but only on some paths or via a function that may return null; higher false-positive rate |

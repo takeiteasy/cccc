@@ -182,31 +182,19 @@ static void push_owned_flag(ArgVec *cc_args, StringArray *owned,
 #define NATIVE_STD_PROBE_FLAGS                                                 \
     (CCCC_STD_PROBE_PREFER_GNU | CCCC_STD_PROBE_C11_FLOOR)
 
-static int
-run_native_backend(VirtualMachine *vm, Obj *prog, const char *out_file,
-                   const char **inc_paths, int inc_paths_count,
-                   const char **lib_paths, int lib_paths_count,
-                   const char **libs, int libs_count, const char **link_args,
-                   int link_args_count, const char **defines, int defines_count,
-                   const char **undefs, int undefs_count, const char *std_arg,
-                   bool emit_cccc, bool emit_test_harness, bool no_emit_tests,
-                   int opt_level, bool object_only) {
+static int run_native_backend(VirtualMachine *vm, Obj *prog,
+                              const char *out_file, const char **inc_paths,
+                              int inc_paths_count, const char **lib_paths,
+                              int lib_paths_count, const char **libs,
+                              int libs_count, const char **link_args,
+                              int link_args_count, const char **defines,
+                              int defines_count, const char **undefs,
+                              int undefs_count, const char *std_arg,
+                              bool emit_test_harness, bool no_emit_tests,
+                              int opt_level, bool object_only) {
     if (!out_file) {
         fprintf(stderr,
                 "error: -c=native requires -o <file> (no output path given)\n");
-        return 1;
-    }
-
-    if (emit_cccc && !getenv("CCCC_NATIVE_CC")) {
-        // --emit-cccc's output carries CCCC-only dialect syntax (@-attrs,
-        // [[cccc::...]], etc.) that a plain cc/clang/gcc cannot parse, so
-        // the usual cc/clang/gcc PATH search is not offered as a silent
-        // default here -- the caller must name a compiler that understands
-        // the dialect explicitly via CCCC_NATIVE_CC.
-        fprintf(stderr,
-                "error: -c=native --emit-cccc requires CCCC_NATIVE_CC to be "
-                "set explicitly (no default compiler can consume CCCC "
-                "dialect output)\n");
         return 1;
     }
 
@@ -600,31 +588,6 @@ static void usage(const char *argv0, int exit_code) {
     printf(
         "\t-m/--dump-expanded       Output macro-expanded source code (for gcc "
         "compatibility)\n");
-    printf("\t   --attr-target=TARGET  Attribute spelling in -E output: "
-           "auto, c23, gnu, msvc, strip\n");
-    printf("\t   --output-compiler=CC  Check -E output against a compiler: "
-           "any (default),\n"
-           "\t                         gcc, clang\n");
-    printf("\t   --compiler-family=FAM  Host family CCCC's front end models "
-           "where gcc/clang\n"
-           "\t                         disagree (__builtin_types_compatible_p, "
-           "-Wauto-declarator):\n"
-           "\t                         gcc (default), clang, auto (probe "
-           "CCCC_NATIVE_CC)\n");
-    printf("\t   --emit-cccc           Preserve CCCC dialect syntax "
-           "([[cccc::...]], @-attrs, "
-           "\n");
-    printf("\t                         cccc-only #includes) in "
-           "-E/-m/-c=native/"
-           "-c=generated output\n");
-    printf("\t                         instead of stripping it to portable C. "
-           "With -c=native, "
-           "the usual\n");
-    printf("\t                         cc/clang/gcc PATH search is disabled -- "
-           "CCCC_NATIVE_CC "
-           "must name a\n");
-    printf("\t                         compiler that understands the dialect "
-           "explicitly\n");
     printf("\t-j/--json                Emit JSON for all eligible output "
            "(diagnostics, header declarations, etc.)\n");
     printf("\t-J/--ffi-decls           Emit parsed function/struct/enum "
@@ -1424,11 +1387,6 @@ int main(int argc, const char *argv[]) {
     int    url_timeout     = 0;       // --url-timeout (0 = use default)
     size_t url_max_size    = 0;       // --url-max-size (0 = use default)
 #endif
-    CCCCAttrTarget     attr_target = CCCC_ATTR_TARGET_AUTO; // --attr-target
-    CCCCOutputCompiler output_compiler = CCCC_OUTPUT_COMPILER_ANY;
-    CCCCCompilerFamily compiler_family =
-        CCCC_COMPILER_FAMILY_GCC;                           // --compiler-family
-    int      emit_cccc_mode        = 0;                     // --emit-cccc
     int      run_mode              = 0; // --run
     int native_object = 0; // -c=object: native compile, stop before linking
     int compile_only = 0; // -c (set whenever -c/--compile is given; semantics:
@@ -1436,9 +1394,8 @@ int main(int argc, const char *argv[]) {
                           //   the system compiler.)
     int      max_errors         = 20; // --max-errors (default: 20)
     int      warnings_as_errors = 0;  // -Werror / --Werror
-    uint64_t warnings =
-        CCCC_WARN_UNKNOWN_ATTRIBUTES | CCCC_WARN_TARGET_COMPILER;
-    uint64_t warning_errors     = CCCC_WARN_TARGET_COMPILER;
+    uint64_t warnings           = CCCC_WARN_UNKNOWN_ATTRIBUTES;
+    uint64_t warning_errors     = 0;
     uint64_t warning_no_errors  = 0;
     uint64_t warning_sticky_errors =
         0; // bits pinned by -Werror=<name>; resist -Wno-error=<name>
@@ -1516,14 +1473,6 @@ int main(int argc, const char *argv[]) {
 
     const struct option *long_options = cccc_long_options;
     const char         **orig_argv = argv; // watch restarts re-read the config
-    bool                 attr_target_on_cmdline     = false;
-    bool                 output_compiler_on_cmdline = false;
-    for (int i = 1; i < argc && strcmp(argv[i], "--"); i++) {
-        if (!strncmp(argv[i], "--attr-target", 13))
-            attr_target_on_cmdline = true;
-        if (!strncmp(argv[i], "--output-compiler", 17))
-            output_compiler_on_cmdline = true;
-    }
     argv                           = cccc_config_expand(&argc, argv);
 
     // Find "--" separator: args after it are forwarded to the compiled program
@@ -1870,58 +1819,6 @@ int main(int argc, const char *argv[]) {
             case 1065: // --test-timeout=N
                 test_timeout = atoi(optarg);
                 testing_mode = 1;
-                break;
-            case 1153: // --output-compiler=any|gcc|clang
-                if (strcmp(optarg, "any") == 0) {
-                    output_compiler = CCCC_OUTPUT_COMPILER_ANY;
-                } else if (strcmp(optarg, "gcc") == 0) {
-                    output_compiler = CCCC_OUTPUT_COMPILER_GCC;
-                } else if (strcmp(optarg, "clang") == 0) {
-                    output_compiler = CCCC_OUTPUT_COMPILER_CLANG;
-                } else {
-                    fprintf(stderr,
-                            "error: invalid --output-compiler '%s' "
-                            "(use 'any', 'gcc', or 'clang')\n",
-                            optarg);
-                    usage(argv[0], 1);
-                }
-                break;
-            case 1069: // --attr-target=auto|c23|gnu|msvc|strip
-                if (strcmp(optarg, "auto") == 0) {
-                    attr_target = CCCC_ATTR_TARGET_AUTO;
-                } else if (strcmp(optarg, "c23") == 0) {
-                    attr_target = CCCC_ATTR_TARGET_C23;
-                } else if (strcmp(optarg, "gnu") == 0) {
-                    attr_target = CCCC_ATTR_TARGET_GNU;
-                } else if (strcmp(optarg, "msvc") == 0) {
-                    attr_target = CCCC_ATTR_TARGET_MSVC;
-                } else if (strcmp(optarg, "strip") == 0) {
-                    attr_target = CCCC_ATTR_TARGET_STRIP;
-                } else {
-                    fprintf(stderr,
-                            "error: invalid --attr-target '%s' "
-                            "(use 'auto', 'c23', 'gnu', 'msvc', or 'strip')\n",
-                            optarg);
-                    usage(argv[0], 1);
-                }
-                break;
-            case 1120: // --emit-cccc
-                emit_cccc_mode = 1;
-                break;
-            case 1123: // --compiler-family=gcc|clang|auto
-                if (strcmp(optarg, "gcc") == 0) {
-                    compiler_family = CCCC_COMPILER_FAMILY_GCC;
-                } else if (strcmp(optarg, "clang") == 0) {
-                    compiler_family = CCCC_COMPILER_FAMILY_CLANG;
-                } else if (strcmp(optarg, "auto") == 0) {
-                    compiler_family = CCCC_COMPILER_FAMILY_AUTO;
-                } else {
-                    fprintf(stderr,
-                            "error: invalid --compiler-family '%s' "
-                            "(use 'gcc', 'clang', or 'auto')\n",
-                            optarg);
-                    usage(argv[0], 1);
-                }
                 break;
             case 1124: // --deps-file=PATH (#1308)
                 free(deps_file);
@@ -2371,30 +2268,6 @@ int main(int argc, const char *argv[]) {
     vm.compiler.asm_passthru            = asm_passthru;
     vm.compiler.no_comptime             = no_comptime;
     vm.compiler.emit_generated_only     = (bool)emit_generated_only;
-    vm.compiler.attr_target             = attr_target;
-    // Only the command line: a project .cccc.toml may set it for -E use.
-    if (attr_target_on_cmdline && !preprocess_only)
-        fprintf(stderr, "warning: --attr-target only affects -E output\n");
-    if (output_compiler_on_cmdline && !preprocess_only)
-        fprintf(stderr, "warning: --output-compiler only affects -E output\n");
-    if (output_compiler != CCCC_OUTPUT_COMPILER_ANY &&
-        attr_target == CCCC_ATTR_TARGET_MSVC) {
-        fprintf(stderr,
-                "error: --output-compiler=%s conflicts with "
-                "--attr-target=msvc\n",
-                output_compiler == CCCC_OUTPUT_COMPILER_GCC ? "gcc" : "clang");
-        return 1;
-    }
-    vm.compiler.output_compiler =
-        preprocess_only ? output_compiler : CCCC_OUTPUT_COMPILER_ANY;
-    // Resolve --compiler-family=auto now, before any parsing -- the
-    // front-end type-compat helpers (src/type.c) and __CCCC_COMPILER_FAMILY__
-    // both need a settled value, never AUTO. `auto` probes CCCC_NATIVE_CC's
-    // family; anything unresolvable falls back to gcc with a warning.
-    vm.compiler.compiler_family  = compiler_family == CCCC_COMPILER_FAMILY_AUTO
-                                       ? cccc_detect_native_cc_family()
-                                       : compiler_family;
-    vm.compiler.emit_cccc        = (bool)emit_cccc_mode;
     vm.compiler.entry_name       = (char *)entry_name;
     vm.compiler.testing_mode     = (bool)testing_mode;
     vm.compiler.build_mode       = (bool)build_mode;
@@ -2759,24 +2632,6 @@ int main(int argc, const char *argv[]) {
             cc_output_preprocessed(f, &vm, input_tokens[i]);
             if (f != stdout)
                 fclose(f);
-        }
-        // Nested functions and blocks need the parser to spot.
-        if (vm.compiler.output_compiler != CCCC_OUTPUT_COMPILER_ANY) {
-            CompileError *before    = vm.errors_tail;
-            jmp_buf      *saved_jmp = vm.error_jmp_buf;
-            jmp_buf       check_buf;
-            vm.error_jmp_buf         = &check_buf;
-            vm.compiler.target_check = true;
-            if (!setjmp(check_buf))
-                for (int i = 0; i < input_files_count; i++) {
-                    if (i > 0)
-                        cc_leave_top_file_scope(&vm);
-                    vm.compiler.cur_input = i;
-                    cc_parse(&vm, input_tokens[i]);
-                }
-            vm.error_jmp_buf         = saved_jmp;
-            vm.compiler.target_check = false;
-            cc_keep_target_diagnostics(&vm, before);
         }
         cc_print_all_errors(&vm);
         if (vm.error_count > 0)
@@ -3257,8 +3112,8 @@ int main(int argc, const char *argv[]) {
             &vm, merged_prog, out_file, inc_paths, inc_paths_count, lib_paths,
             lib_paths_count, libs, libs_count, link_args, link_args_count,
             defines, defines_count, undefs, undefs_count, std_arg,
-            (bool)emit_cccc_mode, testing_backend == TESTING_BACKEND_NATIVE,
-            (bool)no_emit_tests, opt_level, (bool)native_object);
+            testing_backend == TESTING_BACKEND_NATIVE, (bool)no_emit_tests,
+            opt_level, (bool)native_object);
         if (exit_code == 0 && testing_backend == TESTING_BACKEND_NATIVE) {
             // execvp searches PATH for a slash-less name.
             size_t exe_len = strlen(out_file) + 3;

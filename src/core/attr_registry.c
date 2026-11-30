@@ -24,64 +24,51 @@
 #include "internal.h"
 
 // `apply` is the parse-time handler; `marker` names the preprocessor's
-// structural use. A row with neither is recognized and ignored.
+// structural use. A row with neither is recognized and ignored. `out_ns` is
+// the `[[ ]]` namespace a warning suggests.
 #define CCCC_NS          (ATTR_NS_NONE | ATTR_NS_CCCC)
-#define CCCC_ROW(n, ...) {n, ATTR_CCCC, true, 1, CCCC_NS, 0, 0, 0, __VA_ARGS__}
-// The standard attributes with a `gnu::` twin in both compilers.
+#define CCCC_ROW(n, ...) {n, ATTR_CCCC, true, 1, CCCC_NS, NULL, __VA_ARGS__}
+// The standard attributes, which also have a `gnu::` twin when `has`.
 #define STD_GNU_NS (ATTR_NS_NONE | ATTR_NS_GNU)
 #define STD_ROW(n, has, ...)                                                   \
     {n,                                                                        \
      ATTR_STD,                                                                 \
      has,                                                                      \
      202311L,                                                                  \
-     0,                                                                        \
      (has) ? STD_GNU_NS : ATTR_NS_NONE,                                        \
-     (has) ? STD_GNU_NS : ATTR_NS_NONE,                                        \
-     ATTR_CC_BOTH,                                                             \
+     (has) ? "gnu::" : NULL,                                                   \
      __VA_ARGS__}
 #define GNU_ROW(n, ...)                                                        \
-    {n,           ATTR_GNU,    true,         0,          0,                    \
-     ATTR_NS_GNU, ATTR_NS_GNU, ATTR_CC_BOTH, __VA_ARGS__}
-#define GCC_ROW(n, ...)                                                        \
-    {n, ATTR_GNU, true, 0, 0, ATTR_NS_GNU, 0, ATTR_CC_GCC, __VA_ARGS__}
-#define CLANG_ROW(n, ...)                                                      \
-    {n, ATTR_GNU, true, 0, 0, 0, ATTR_NS_CLANG, ATTR_CC_CLANG, __VA_ARGS__}
-// Clang's `__attribute__`-only attributes: no `[[ ]]` spelling.
-#define CLANG_GNU_ROW(n, ...)                                                  \
-    {n, ATTR_GNU, true, 0, 0, 0, 0, ATTR_CC_CLANG, __VA_ARGS__}
-// A clang-only attribute cccc does not implement: __has_attribute reports 0
-// and the parser warns it is unknown, but `-E --output-compiler` knows gcc
-// lacks it.
-#define CLANG_GNU_REPORT_ROW(n) {n, ATTR_GNU, false, 0, 0, 0, 0, ATTR_CC_CLANG}
+    {n, ATTR_GNU, true, 0, ATTR_NS_GNU, "gnu::", __VA_ARGS__}
 
 static const AttrDef attr_table[] = {
     // CCCC-specific (cccc:: scoped); vendor attributes report 1, not a date
     CCCC_ROW("comptime", ATTR_KEYWORD_ALIAS, NULL, ATTR_MARK_COMPTIME),
     CCCC_ROW("build", 0, NULL, ATTR_MARK_BUILD),
     CCCC_ROW("build_target", 0, NULL, ATTR_MARK_BUILD_TARGET),
-    {"optimize", ATTR_CCCC, true, 1, CCCC_NS, ATTR_NS_GNU, 0, ATTR_CC_GCC,
-     ATTR_OUT_GNU, attr_optimize},
+    {"optimize", ATTR_CCCC, true, 1, CCCC_NS | ATTR_NS_GNU,
+     "gnu::", ATTR_OUT_GNU, attr_optimize},
     CCCC_ROW("test", ATTR_KEYWORD_ALIAS, NULL, ATTR_MARK_TEST),
     CCCC_ROW("test_setup", ATTR_KEYWORD_ALIAS, NULL, ATTR_MARK_TEST_SETUP),
     CCCC_ROW("test_teardown", ATTR_KEYWORD_ALIAS, NULL,
              ATTR_MARK_TEST_TEARDOWN),
     // gcc's and clang's statement assumption
-    {"assume", ATTR_CCCC, true, 1, 0, ATTR_NS_GNU, ATTR_NS_CLANG, ATTR_CC_BOTH,
-     ATTR_OUT_GNU_VENDOR, attr_assume},
+    {"assume", ATTR_CCCC, true, 1, ATTR_NS_GNU | ATTR_NS_CLANG,
+     "clang::", ATTR_OUT_GNU_VENDOR, attr_assume},
     // Standard C23 ([[name]]); the date is N3220 section 6.10.10.2's
     STD_ROW("maybe_unused", false, 0, attr_unused, .gnu_name = "unused"),
-    STD_ROW("deprecated", true, 0, attr_deprecated, .msvc_name = "deprecated"),
-    STD_ROW("noreturn", true, 0, attr_noreturn, .msvc_name = "noreturn"),
+    STD_ROW("deprecated", true, 0, attr_deprecated),
+    STD_ROW("noreturn", true, 0, attr_noreturn),
     STD_ROW("nodiscard", false, 0, attr_nodiscard,
             .gnu_name = "warn_unused_result"),
     // fallthrough also has a GNU `__attribute__` form, so __has_attribute
     // reports it
     STD_ROW("fallthrough", true, 0, attr_fallthrough),
     // Neither gcc nor clang has it in C.
-    {"no_unique_address", ATTR_STD, false, 202311L, ATTR_NS_NONE, 0, 0, 0,
+    {"no_unique_address", ATTR_STD, false, 202311L, ATTR_NS_NONE, NULL,
      ATTR_OUT_NO_GNU, attr_no_unique_address},
     // GNU (`__attribute__((name))`)
-    GNU_ROW("aligned", 0, attr_aligned, .msvc_name = "align"),
+    GNU_ROW("aligned", 0, attr_aligned),
     GNU_ROW("packed", 0, attr_packed),
     GNU_ROW("unused", 0, attr_unused),
     GNU_ROW("format", 0, attr_format),
@@ -95,57 +82,45 @@ static const AttrDef attr_table[] = {
     GNU_ROW("warn_unused_result", 0, attr_warn_unused_result),
     GNU_ROW("sentinel", 0, attr_sentinel),
     GNU_ROW("alloc_size", 0, attr_alloc_size),
-    GNU_ROW("malloc", 0, attr_malloc, .msvc_name = "restrict"),
-    GCC_ROW("designated_init", 0, attr_designated_init),
+    GNU_ROW("malloc", 0, attr_malloc),
+    GNU_ROW("designated_init", 0, attr_designated_init),
     GNU_ROW("gnu_inline", 0, attr_gnu_inline),
     GNU_ROW("constructor", 0, attr_constructor),
     GNU_ROW("destructor", 0, attr_destructor),
     // Clang's: `[[clang::x]]` or `__attribute__((x))`.
     // gcc has it too, as `__attribute__` and `[[gnu::unavailable]]`.
-    {"unavailable", ATTR_GNU, true, 0, 0, ATTR_NS_GNU, ATTR_NS_CLANG,
-     ATTR_CC_BOTH, 0, attr_unavailable},
-    // Vectors are cut: __has_attribute reports 0 and use is an error.
-    {"vector_size", ATTR_GNU, false, 0, 0, ATTR_NS_GNU, ATTR_NS_GNU,
-     ATTR_CC_BOTH, 0, attr_unsupported_vector},
-    {"ext_vector_type", ATTR_GNU, false, 0, 0, 0, ATTR_NS_CLANG, ATTR_CC_CLANG,
-     0, attr_unsupported_vector},
-    {"neon_vector_type", ATTR_GNU, false, 0, 0, 0, ATTR_NS_CLANG, ATTR_CC_CLANG,
-     0, attr_unsupported_vector},
-    {"neon_polyvector_type", ATTR_GNU, false, 0, 0, 0, ATTR_NS_CLANG,
-     ATTR_CC_CLANG, 0, attr_unsupported_vector},
-    // Cut with the overloading it served; reported, never applied.
-    CLANG_GNU_REPORT_ROW("overloadable"),
-    CLANG_GNU_REPORT_ROW("enable_if"),
-    CLANG_GNU_REPORT_ROW("diagnose_if"),
-    CLANG_GNU_REPORT_ROW("pass_object_size"),
-    CLANG_GNU_REPORT_ROW("pass_dynamic_object_size"),
-    // TODO #2168: matrix_type
-    CLANG_GNU_REPORT_ROW("matrix_type"),
-    // No RISC-V target.
-    CLANG_GNU_REPORT_ROW("riscv_rvv_vector_bits"),
-    // TODO #2169: address_space(N) and noderef
-    CLANG_GNU_REPORT_ROW("address_space"),
-    CLANG_GNU_REPORT_ROW("noderef"),
+    {"unavailable", ATTR_GNU, true, 0, ATTR_NS_GNU | ATTR_NS_CLANG,
+     "clang::", 0, attr_unavailable},
+    // An attribute that changes a type's layout or representation and is not
+    // modelled is an error: __has_attribute reports 0.
+    {"vector_size", ATTR_GNU, false, 0, ATTR_NS_GNU, "gnu::", 0,
+     attr_unsupported},
+    {"ext_vector_type", ATTR_GNU, false, 0, ATTR_NS_CLANG, "clang::", 0,
+     attr_unsupported},
+    {"neon_vector_type", ATTR_GNU, false, 0, ATTR_NS_CLANG, "clang::", 0,
+     attr_unsupported},
+    {"neon_polyvector_type", ATTR_GNU, false, 0, ATTR_NS_CLANG, "clang::", 0,
+     attr_unsupported},
+    {"mode", ATTR_GNU, false, 0, ATTR_NS_GNU, "gnu::", 0, attr_unsupported},
+    {"transparent_union", ATTR_GNU, false, 0, ATTR_NS_GNU, "gnu::", 0,
+     attr_unsupported},
+    {"may_alias", ATTR_GNU, false, 0, ATTR_NS_GNU, "gnu::", 0,
+     attr_unsupported},
     // Recognized and ignored: there is no linker, per-function ISA, inliner,
-    // branch layout, symbol-level DCE, strict-aliasing optimizer or machine
-    // mode.
+    // branch layout, symbol-level DCE or strict-aliasing optimizer.
     GNU_ROW("visibility", 0),
     GNU_ROW("section", 0),
     GNU_ROW("weak", 0),
     GNU_ROW("alias", 0),
     GNU_ROW("target", 0),
     // clang spells these `[[clang::x]]` too, not only `[[gnu::x]]`
-    {"always_inline", ATTR_GNU, true, 0, 0, ATTR_NS_GNU,
-     ATTR_NS_GNU | ATTR_NS_CLANG, ATTR_CC_BOTH, 0},
-    {"noinline", ATTR_GNU, true, 0, 0, ATTR_NS_GNU, ATTR_NS_GNU | ATTR_NS_CLANG,
-     ATTR_CC_BOTH, 0, 0, .msvc_name = "noinline"},
+    {"always_inline", ATTR_GNU, true, 0, ATTR_NS_GNU | ATTR_NS_CLANG,
+     "gnu::", 0},
+    {"noinline", ATTR_GNU, true, 0, ATTR_NS_GNU | ATTR_NS_CLANG, "gnu::", 0},
     GNU_ROW("flatten", 0),
     GNU_ROW("cold", 0),
     GNU_ROW("hot", 0),
     GNU_ROW("used", 0),
-    GNU_ROW("may_alias", 0),
-    GNU_ROW("mode", 0),
-    GNU_ROW("transparent_union", 0),
     {NULL},
 };
 
@@ -187,70 +162,24 @@ static unsigned ns_bit(const char *ns, size_t len) {
                                                  : 0;
 }
 
-static unsigned ns_all(const AttrDef *a) {
-    return a->ns | a->ns_gcc | a->ns_clang;
-}
-
 bool attr_in_ns(const AttrDef *a, const char *ns, size_t len) {
-    return ns_all(a) & ns_bit(ns, len);
+    return a->ns & ns_bit(ns, len);
 }
 
 bool attr_is_vendor_spelling(bool bracketed, const char *ns, size_t len) {
     return !bracketed || (ns_bit(ns, len) & (ATTR_NS_GNU | ATTR_NS_CLANG));
 }
 
-bool attr_in_ns_for(const VirtualMachine *vm, const AttrDef *a, const char *ns,
-                    size_t len) {
-    unsigned mask = a->ns;
-    switch (vm ? vm->compiler.output_compiler : CCCC_OUTPUT_COMPILER_ANY) {
-        case CCCC_OUTPUT_COMPILER_GCC:
-            mask |= a->ns_gcc;
-            break;
-        case CCCC_OUTPUT_COMPILER_CLANG:
-            mask |= a->ns_clang;
-            break;
-        default:
-            mask |= a->ns_gcc | a->ns_clang;
-    }
-    return mask & ns_bit(ns, len);
-}
-
 bool attr_has_c23_spelling(const AttrDef *a) {
-    return ns_all(a) != 0;
-}
-
-const char *attr_output_ns(const VirtualMachine *vm, const AttrDef *a) {
-    unsigned gcc = a->ns_gcc, clang = a->ns_clang;
-    switch (vm ? vm->compiler.output_compiler : CCCC_OUTPUT_COMPILER_ANY) {
-        case CCCC_OUTPUT_COMPILER_GCC:
-            clang = 0;
-            break;
-        case CCCC_OUTPUT_COMPILER_CLANG:
-            gcc = 0;
-            break;
-        default:
-            // `gnu::` when both compilers take it, else clang's own
-            // namespace over gcc's.
-            if ((gcc & ATTR_NS_GNU) && (clang & ATTR_NS_GNU))
-                return "gnu::";
-            if (clang & ATTR_NS_CLANG)
-                return "clang::";
-    }
-    if (gcc & ATTR_NS_GNU)
-        return "gnu::";
-    if (clang & ATTR_NS_GNU)
-        return "gnu::";
-    if (clang & ATTR_NS_CLANG)
-        return "clang::";
-    return NULL;
+    return a->ns != 0;
 }
 
 const char *attr_spelling_ns(const AttrDef *a) {
     if (a->ns & ATTR_NS_CCCC)
         return "cccc::";
-    if (ns_all(a) & ATTR_NS_NONE)
+    if (a->ns & ATTR_NS_NONE)
         return "";
-    return attr_output_ns(NULL, a);
+    return a->out_ns;
 }
 
 bool cc_has_attribute(const char *name, int len) {
@@ -267,17 +196,4 @@ int attr_output_home(const char *name, size_t len) {
     if (!a)
         return -1;
     return (a->flags & ATTR_OUT_GNU) ? ATTR_GNU : (int)a->cat;
-}
-
-bool attr_on_output_compiler(const VirtualMachine *vm, const AttrDef *a) {
-    if (a->cat == ATTR_CCCC && !(a->flags & ATTR_OUT_GNU))
-        return true;
-    switch (vm->compiler.output_compiler) {
-        case CCCC_OUTPUT_COMPILER_GCC:
-            return a->cc & ATTR_CC_GCC;
-        case CCCC_OUTPUT_COMPILER_CLANG:
-            return a->cc & ATTR_CC_CLANG;
-        default:
-            return true;
-    }
 }

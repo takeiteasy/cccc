@@ -4,8 +4,8 @@ Two C types are *compatible* when the language treats them as the same type
 for a given purpose — assigning through a pointer, selecting a `_Generic`
 arm, answering `__builtin_types_compatible_p`. ISO C leaves some of the
 details implementation-defined, and where it does, **gcc and clang genuinely
-disagree**. This guide covers what CCCC computes, and the `--compiler-family`
-switch that picks which of the two host families CCCC's front end models.
+disagree**. This guide covers what CCCC computes, and which of the two
+readings it takes.
 
 ## The everyday rules
 
@@ -70,56 +70,30 @@ plain one.
 
 The strip is unconditional, so a non-lvalue controlling expression such as
 `(_Atomic int)0` also matches the plain `int:` arm. gcc agrees; clang keeps the
-`_Atomic` there and selects `default`, whatever `--compiler-family` says.
+`_Atomic` there and selects `default`.
 
 A top-level-qualified arm (`const int:`) is likewise unreachable from an
 unqualified control, for the same reason.
 
-## The `--compiler-family` switch
+## Where gcc and clang disagree
 
-Three constructs are where gcc and clang disagree outright, all reached only
-through `__builtin_types_compatible_p`:
+CCCC takes one reading wherever the two compilers differ:
 
-| construct | gcc | clang |
-|---|---|---|
-| `__builtin_types_compatible_p(_Atomic int, int)` | `1` | `0` |
-| an array element's `_Atomic` (`_Atomic int[3]` vs `int[3]`) | `1` | `0` |
-| a function type's own return-type `const`/`volatile` (`volatile int(void)` vs `int(void)`) | `1` | `0` |
-
-gcc drops a *top-level* `_Atomic` and a function's own return-type
-qualifiers when deciding compatibility; clang keeps them. (Both families
-agree everywhere else, including on a function *parameter*'s `_Atomic`,
-which is significant, and its `const`, which is not.)
-
-`--compiler-family` does not change the predefined macro set (see
-[headers.md](headers.md)).
-
-`--compiler-family=FAM` selects the reading:
-
-- **`gcc`** — the default. Today's behaviour; nothing changes for anyone who
-  does not pass the flag.
-- **`clang`** — the three constructs above answer `0`. Matches a stock
-  clang install, so `-c=native` under macOS's default `cc` round-trips
-  these shapes with no `CCCC_NATIVE_CC` override.
-- **`auto`** — probe the compiler `-c=native` would use (`CCCC_NATIVE_CC`,
-  else `cc`) via its predefined macros and pick `gcc` or `clang` to match.
-  Falls back to `gcc` with a warning if no compiler is found or its family
-  is unrecognized. `auto` spawns one short compiler process at startup, so
-  it is opt-in rather than the default.
+| construct | CCCC |
+|---|---|
+| `__builtin_types_compatible_p(_Atomic int, int)` | `0`: `_Atomic` is significant |
+| an array element's `_Atomic` (`_Atomic int[3]` vs `int[3]`) | `0` |
+| a function type's own return-type `const`/`volatile` (`volatile int(void)` vs `int(void)`) | `1`: dropped |
+| `__builtin_types_compatible_p` on a function parameter's `_Atomic` | significant; its `const` is not |
+| `_Alignof((i64)x)` for a typedef `i64` with `aligned(N)` | `N`: a cast keeps the typedef's alignment |
+| `_Alignof(x + g)` for `int x` and an aligned `i64 g` | the plain type's alignment: two `aligned(N)` variants meet at the plain type |
+| `int f(...)` before C23 | an error |
+| `auto *p = &x;`, `auto a = 1, b = 2.0;` | accepted, with `-Wauto-declarator` |
 
 The policy is a **parse-time** decision: it feeds folded `sizeof`, member
-offsets, and `_Static_assert` constants that the VM and both native
-backends must all agree on. There is no "VM assumes gcc, native emits
-clang" split.
-
-One more family-dependent answer is not a `__builtin_types_compatible_p` one:
-a cast to a typedef with `aligned(N)`: `_Alignof((i64)x)` is the
-plain type's alignment under `gcc` and `N` under `clang`.
-Likewise `x + g` for `int x` and an aligned `i64 g` is `N` under `gcc` (the
-right operand's type wins) and plain under `clang`.
-
-Before C23, a parameter list that starts with `...` (`int f(...)`) is a
-`-Wpedantic` warning under `gcc` and an error under `clang`.
+offsets, and `_Static_assert` constants that the VM and the native backends
+must all agree on. A host compiler of the other family can answer a
+`__builtin_types_compatible_p` differently under `-c=native`.
 
 A function redeclaration must agree with the earlier declaration, otherwise
 it is an error (`conflicting types for 'g'`): `int g(int); int g(double);`
@@ -145,23 +119,23 @@ A block-scope prototype sets the type only inside its block, so after
 an unprototyped call. A block-scope `extern int q;` followed by a file-scope
 function `q` is an error (`redeclared as a different kind of symbol`).
 
-`_Generic` arm selection is **not** affected by `--compiler-family` — its
-behaviour is the one both families already agree on.
+`_Generic` arm selection ignores a top-level `_Atomic` on the controlling
+expression, as both compilers do.
 
 ### Inferred declarations
 
 `auto` (C23) and GNU `__auto_type` infer a variable's type from its
 initializer. ISO C leaves a pointer declarator and several declarators in one
 declaration undefined, gcc rejects both, and clang accepts both. CCCC accepts
-them, each declarator inferring its own type, and the family decides whether
-`-Wauto-declarator` (part of `-Wall`) flags the gcc-rejected forms:
+them, each declarator inferring its own type, and `-Wauto-declarator` (part
+of `-Wall`) flags the gcc-rejected forms:
 
-| declaration | `gcc` | `clang` |
-|---|---|---|
-| `auto x = 1;` / `__auto_type x = 1;` | ✓ | ✓ |
-| `auto x __attribute__((unused)) = 1;` | ✓ | ✓ |
-| `auto *p = &x;` / `__auto_type *p = &x;` | warns | ✓ |
-| `auto a = 1, b = 2.0;` | warns | ✓ |
+| declaration | |
+|---|---|
+| `auto x = 1;` / `__auto_type x = 1;` | ✓ |
+| `auto x __attribute__((unused)) = 1;` | ✓ |
+| `auto *p = &x;` / `__auto_type *p = &x;` | warns |
+| `auto a = 1, b = 2.0;` | warns |
 
 `-Werror=auto-declarator` turns the warning into an error, for code that must
 also build with gcc.
@@ -169,23 +143,3 @@ also build with gcc.
 `__auto_type` is a keyword in every `--std`; `auto` inference needs
 `--std=c23` or later. Both need an initializer, and declarator attributes
 (including `cleanup`) apply to the variable as for any other declaration.
-
-### Branching in source
-
-The front end defines `__CCCC_COMPILER_FAMILY__` as `0` for the gcc policy
-and `1` for clang, so a translation unit can adapt:
-
-```c
-#if __CCCC_COMPILER_FAMILY__ == 1
-/* clang reading in effect */
-#endif
-```
-
-## Known residual
-
-For a `_Generic` controlling expression that is a **cast to an `_Atomic`
-type** rather than an lvalue — `_Generic((_Atomic int)0, int: ...)` — gcc
-still strips the `_Atomic` (so the `int:` arm matches) while clang keeps it
-(so it does not). CCCC has no general lvalue predicate and strips
-unconditionally, i.e. follows gcc here regardless of `--compiler-family`.
-This shape does not arise in practice.

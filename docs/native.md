@@ -14,7 +14,7 @@ The front end (preprocessor, parser, comptime) is the same as a VM build; only w
 | `-c=native` | Compile and link (`-o`, default `./a.out`) | The production path |
 | `-c=object` | Compile to an object (`-o`, default `<input>.o`) | Libraries, custom linking |
 
-The serializing modes all follow the rules on this page and in [native-differences.md](native-differences.md). `--emit-cccc` keeps CCCC-only syntax (`@` shorthand) instead of lowering it, which needs `CCCC_NATIVE_CC` set to a `cccc`-aware compiler.
+The serializing modes all follow the rules on this page and in [native-differences.md](native-differences.md).
 
 ## Invoking
 

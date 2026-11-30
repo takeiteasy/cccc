@@ -122,6 +122,16 @@ void test_has_attribute_vectors_absent(void) {
     AssertFalse(__has_builtin(__builtin_convertvector));
 }
 
+// Attributes that change a type's layout or representation and are not
+// modelled are errors, so feature tests report them absent.
+[[cccc::test]]
+void test_has_attribute_unmodelled_absent(void) {
+    AssertFalse(__has_attribute(mode));
+    AssertFalse(__has_attribute(transparent_union));
+    AssertFalse(__has_attribute(may_alias));
+    AssertFalse(__has_c_attribute(gnu::mode));
+}
+
 // The three spellings of a handled name reach the same handler.
 [[gnu::sentinel]] int sentinel_gnu(const char *fmt, ...);
 [[__gnu__::__malloc__]] void *malloc_gnu(int n);

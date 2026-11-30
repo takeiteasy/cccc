@@ -134,7 +134,7 @@ test's patterns. It skips (prints `SKIP`, passes) a test that:
   with its open ticket;
 - expects a compile error (the front end is shared, so it adds nothing);
 - picks its own output mode: `-c`, `-m`/`--dump-expanded`, `-o`, `-E`,
-  `--build*`, `--watch`, `--emit-cccc`.
+  `--build*`, `--watch`.
 
 ### Leak pass
 

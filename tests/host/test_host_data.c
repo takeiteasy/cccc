@@ -55,7 +55,6 @@ static char *write_source(const char *src) {
 
 static void build(VirtualMachine *vm) {
     cc_init(vm, 0);
-    vm->compiler.compiler_family = CCCC_COMPILER_FAMILY_GCC;
     init_mode_macros(vm);
     register_stdlib_functions(vm);
 }

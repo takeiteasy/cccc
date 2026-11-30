@@ -133,8 +133,6 @@ typedef struct {
     Obj      *current_fn;
     bool generated_only; // skip header typedefs; output is consumed alongside
                          // normal headers
-    bool emit_cccc; // --emit-cccc: serialize cccc dialect syntax instead of
-                    // dropping it
     int  anon_local_counter; // names compiler-synthesized temps (e.g. ++/--
                              // desugaring)
     int anon_global_counter; // names non-string-literal `.L..N` globals (#925)

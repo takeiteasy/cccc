@@ -923,7 +923,7 @@ int test_has_attribute_builtins(void) {
 }
 
 // [ticket #657] Architecturally inert GCC attributes (no ELF/linker/inliner/
-// TBAA/machine-mode in a bytecode VM) are still parsed-and-ignored and
+// TBAA in a bytecode VM) are still parsed-and-ignored and
 // should report as recognized by __has_attribute, matching real GCC/Clang.
 #if !__has_attribute(visibility)
 #error expected __has_attribute(visibility)
@@ -957,15 +957,6 @@ int test_has_attribute_builtins(void) {
 #endif
 #if !__has_attribute(used)
 #error expected __has_attribute(used)
-#endif
-#if !__has_attribute(may_alias)
-#error expected __has_attribute(may_alias)
-#endif
-#if !__has_attribute(mode)
-#error expected __has_attribute(mode)
-#endif
-#if !__has_attribute(transparent_union)
-#error expected __has_attribute(transparent_union)
 #endif
 #if !__has_attribute(constructor)
 #error expected __has_attribute(constructor)

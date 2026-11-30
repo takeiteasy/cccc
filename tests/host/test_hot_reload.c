@@ -178,7 +178,6 @@ static void test_mid_recursion(void) {
 
 int main(void) {
     cc_init(&vm, 0);
-    vm.compiler.compiler_family = CCCC_COMPILER_FAMILY_GCC;
     init_mode_macros(&vm);
     register_stdlib_functions(&vm);
     cc_register_cfunc(&vm, "hook_reload_rec", (void *)hook_reload_rec, 0, 0);

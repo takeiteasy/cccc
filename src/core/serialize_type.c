@@ -3915,8 +3915,6 @@ static bool type_contains_compiler_owned_layout(SerializeContext *ctx, Type *ty,
 // *which* name was chosen when both a tag and an alias exist).
 //
 // Exclusions, in order:
-//   - ctx->emit_cccc: this output is CCCC dialect fed back into CCCC's own
-//     front end, not a real host compiler -- the guard would be tautological.
 //   - No name to write the assert with at all (neither tag nor alias).
 //   - type_layout_is_host_owned(): `ty` defers to the host's own real
 //     layout already (an ordinary from_include struct/union/enum) -- no
@@ -3926,8 +3924,6 @@ static bool type_contains_compiler_owned_layout(SerializeContext *ctx, Type *ty,
 static void serialize_layout_guards(FILE *f, SerializeContext *ctx, Type *ty,
                                     TypeName *tag, TypeName *alias,
                                     int indent) {
-    if (ctx->emit_cccc)
-        return;
     if (!tag && !alias)
         return;
     if (type_layout_is_host_owned(ctx, ty, 0) ||

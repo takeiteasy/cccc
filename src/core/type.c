@@ -288,12 +288,11 @@ static Type *enum_compat_type(Type *ty) {
 //   compat_q         no          yes
 //   compat_nested    no          no     (every position below the top level)
 //
-// `family` selects the gcc vs clang reading at the three positions where the
-// two disagree (the is_compatible_qualified entry, a function's return type,
-// and an array's element type -- see the switch below). It is threaded
-// through every helper so the recursion composes; helpers that never branch
-// on it still forward it. is_compatible() and is_compatible_qualified_strict()
-// pin it to gcc, so only __builtin_types_compatible_p is policy-sensitive.
+// `atomic_strict` is the clang reading of top-level `_Atomic` at the two
+// positions where gcc and clang disagree (the is_compatible_qualified entry
+// and an array's element type); gcc drops it there. It is threaded through
+// every helper so the recursion composes. Only __builtin_types_compatible_p
+// sets it; _Generic and redeclarations use the gcc reading.
 static bool quals_match(Type *a, Type *b) {
     // cvr only. `_Atomic` significance rides the compat_adjusted /
     // compat_nested split above, never this function -- so _Generic arm
@@ -303,37 +302,33 @@ static bool quals_match(Type *a, Type *b) {
            a->is_restrict == b->is_restrict;
 }
 
-static bool compat_body(Type *t1, Type *t2, bool strict,
-                        CCCCCompilerFamily family);
+static bool compat_body(Type *t1, Type *t2, bool strict, bool atomic_strict);
 
-static bool compat_q(Type *t1, Type *t2, bool strict,
-                     CCCCCompilerFamily family) {
+static bool compat_q(Type *t1, Type *t2, bool strict, bool atomic_strict) {
     if (strict && !quals_match(t1, t2))
         return false;
-    return compat_body(t1, t2, strict, family);
+    return compat_body(t1, t2, strict, atomic_strict);
 }
 
 // drops top-level cvr but keeps _Atomic -- the adjusted-type rule at a
 // function's parameter and (gcc) return positions.
 static bool compat_adjusted(Type *t1, Type *t2, bool strict,
-                            CCCCCompilerFamily family) {
+                            bool atomic_strict) {
     if (strict && t1->is_atomic != t2->is_atomic)
         return false;
-    return compat_body(t1, t2, strict, family);
+    return compat_body(t1, t2, strict, atomic_strict);
 }
 
 // keeps cvr AND _Atomic -- every position below the top level.
-static bool compat_nested(Type *t1, Type *t2, bool strict,
-                          CCCCCompilerFamily family) {
+static bool compat_nested(Type *t1, Type *t2, bool strict, bool atomic_strict) {
     if (strict && t1->is_atomic != t2->is_atomic)
         return false;
-    return compat_q(t1, t2, strict, family);
+    return compat_q(t1, t2, strict, atomic_strict);
 }
 
 static bool token_text_equal(const Token *a, const Token *b);
 
-static bool compat_body(Type *t1, Type *t2, bool strict,
-                        CCCCCompilerFamily family) {
+static bool compat_body(Type *t1, Type *t2, bool strict, bool atomic_strict) {
     if (t1 == t2)
         return true;
 
@@ -344,10 +339,10 @@ static bool compat_body(Type *t1, Type *t2, bool strict,
     // Any top-level _Atomic that mattered was already checked by
     // compat_adjusted/compat_nested before control reached here.
     if (t1->origin)
-        return compat_body(t1->origin, t2, strict, family);
+        return compat_body(t1->origin, t2, strict, atomic_strict);
 
     if (t2->origin)
-        return compat_body(t1, t2->origin, strict, family);
+        return compat_body(t1, t2->origin, strict, atomic_strict);
 
     // #1223: enum-vs-enum stays incompatible (two separately-declared enums
     // are distinct types even at identical width/signedness -- verified
@@ -357,15 +352,15 @@ static bool compat_body(Type *t1, Type *t2, bool strict,
     // since an enum underlying type can never itself be TY_ENUM
     // (parse_types.c rejects that).
     if (t1->kind == TY_ENUM && t2->kind != TY_ENUM)
-        return compat_body(enum_compat_type(t1), t2, strict, family);
+        return compat_body(enum_compat_type(t1), t2, strict, atomic_strict);
     if (t2->kind == TY_ENUM && t1->kind != TY_ENUM)
-        return compat_body(t1, enum_compat_type(t2), strict, family);
+        return compat_body(t1, enum_compat_type(t2), strict, atomic_strict);
 
     // A variable length array is compatible with an array or another VLA of a
     // compatible element type (C17 6.7.6.2p6).
     if ((t1->kind == TY_VLA && (t2->kind == TY_VLA || t2->kind == TY_ARRAY)) ||
         (t2->kind == TY_VLA && t1->kind == TY_ARRAY))
-        return compat_nested(t1->base, t2->base, strict, family);
+        return compat_nested(t1->base, t2->base, strict, atomic_strict);
 
     if (t1->kind != t2->kind)
         return false;
@@ -388,27 +383,21 @@ static bool compat_body(Type *t1, Type *t2, bool strict,
         case TY_FLOAT16:
             return true;
         case TY_COMPLEX:
-            return compat_nested(t1->base, t2->base, strict, family);
+            return compat_nested(t1->base, t2->base, strict, atomic_strict);
         case TY_PTR:
             // #1225: the pointee's qualifiers count under `strict` -- this
             // is where `char *` and `const char *` diverge. A pointee
             // `_Atomic` counts too (`_Atomic int *` / `int *` incompatible
             // under both gcc and clang), hence compat_nested.
-            return compat_nested(t1->base, t2->base, strict, family);
+            return compat_nested(t1->base, t2->base, strict, atomic_strict);
         case TY_FUNC: {
             // A function's return and parameter types are compared after
             // adjustment, which drops their top-level cvr qualifiers (C:
             // `void(const int)` and `void(int)` are compatible). `_Atomic`
-            // at those positions is significant under both families for a
-            // parameter, and under clang for the return type -- gcc drops
-            // it there too. compat_adjusted keeps _Atomic and drops cvr;
-            // compat_nested keeps both.
-            bool ret_ok = family == CCCC_COMPILER_FAMILY_CLANG
-                              ? compat_nested(t1->return_ty, t2->return_ty,
-                                              strict, family)
-                              : compat_adjusted(t1->return_ty, t2->return_ty,
-                                                strict, family);
-            if (!ret_ok)
+            // at those positions is significant. compat_adjusted keeps
+            // _Atomic and drops cvr.
+            if (!compat_adjusted(t1->return_ty, t2->return_ty, strict,
+                                 atomic_strict))
                 return false;
             if (t1->is_variadic != t2->is_variadic)
                 return false;
@@ -416,7 +405,7 @@ static bool compat_body(Type *t1, Type *t2, bool strict,
             Type *p1 = t1->params;
             Type *p2 = t2->params;
             for (; p1 && p2; p1 = p1->next, p2 = p2->next)
-                if (!compat_adjusted(p1, p2, strict, family))
+                if (!compat_adjusted(p1, p2, strict, atomic_strict))
                     return false;
             return p1 == NULL && p2 == NULL;
         }
@@ -424,12 +413,11 @@ static bool compat_body(Type *t1, Type *t2, bool strict,
             // A qualifier on the element type qualifies the array itself,
             // i.e. it is top-level: `char[3]` and `const char[3]` are
             // compatible (verified against gcc-16/clang). `_Atomic` on the
-            // element is top-level too -- significant under clang, dropped
-            // under gcc, same split as the is_compatible_qualified entry.
+            // element is top-level too -- significant when `atomic_strict`.
             bool elem_ok =
-                family == CCCC_COMPILER_FAMILY_CLANG
-                    ? compat_adjusted(t1->base, t2->base, strict, family)
-                    : compat_body(t1->base, t2->base, strict, family);
+                atomic_strict
+                    ? compat_adjusted(t1->base, t2->base, strict, atomic_strict)
+                    : compat_body(t1->base, t2->base, strict, atomic_strict);
             if (!elem_ok)
                 return false;
             // Compatible when both element types match AND either length is
@@ -462,20 +450,21 @@ static bool compat_body(Type *t1, Type *t2, bool strict,
 
 bool is_compatible(Type *t1, Type *t2) {
     // Qualifier-lax; never policy-sensitive.
-    return compat_body(t1, t2, false, CCCC_COMPILER_FAMILY_GCC);
+    return compat_body(t1, t2, false, false);
 }
 
 // #1225: compatible with pointee (and deeper) qualifiers honored, but
 // top-level cvr qualifiers ignored -- the rule __builtin_types_compatible_p
-// follows. `family` selects whether top-level `_Atomic` (and array-element
-// `_Atomic`, and a function's return-type cvr) is significant: gcc drops it,
-// clang keeps it (--compiler-family, see docs/types.md). The _Generic
-// collision path passes gcc explicitly -- that construct is not
-// policy-sensitive.
-bool is_compatible_qualified(Type *t1, Type *t2, CCCCCompilerFamily family) {
-    if (family == CCCC_COMPILER_FAMILY_CLANG)
-        return compat_adjusted(t1, t2, true, family);
-    return compat_body(t1, t2, true, family);
+// follows. Top-level `_Atomic` (and array-element `_Atomic`) is significant,
+// as in clang. See docs/types.md.
+bool is_compatible_qualified(Type *t1, Type *t2) {
+    return compat_adjusted(t1, t2, true, true);
+}
+
+// As is_compatible_qualified(), but a top-level `_Atomic` is dropped, as in
+// gcc: the rule _Generic association collisions and redeclarations follow.
+bool is_compatible_ignoring_atomic(Type *t1, Type *t2) {
+    return compat_body(t1, t2, true, false);
 }
 
 // #1225: as is_compatible_qualified() but also compares the top-level cvr
@@ -485,7 +474,7 @@ bool is_compatible_qualified(Type *t1, Type *t2, CCCCCompilerFamily family) {
 // conversion matches the plain arm). Used for _Generic arm selection /
 // collision.
 bool is_compatible_qualified_strict(Type *t1, Type *t2) {
-    return compat_nested(t1, t2, true, CCCC_COMPILER_FAMILY_GCC);
+    return compat_nested(t1, t2, true, false);
 }
 
 static bool token_text_equal(const Token *a, const Token *b) {
@@ -819,19 +808,13 @@ static bool survives_default_promotion(Type *p) {
     return default_promoted(p) == p;
 }
 
-static bool fn_return_compatible(Type *a, Type *b, CCCCCompilerFamily family) {
-    return family == CCCC_COMPILER_FAMILY_CLANG
-               ? is_compatible_qualified_strict(a, b)
-               : is_compatible_qualified(a, b, family);
-}
-
 // Whether a function redeclaration agrees with the earlier declaration
 // (C17 6.2.7, 6.7.6.3p15). `()` before C23 is compatible with any
 // non-variadic prototype whose parameters are unchanged by the default
 // argument promotions; an unprototyped definition takes no parameters.
 bool is_compatible_fn_redecl(Type *old_ty, bool old_def, Type *new_ty,
-                             bool new_def, CCCCCompilerFamily family) {
-    if (!fn_return_compatible(old_ty->return_ty, new_ty->return_ty, family))
+                             bool new_def) {
+    if (!is_compatible_ignoring_atomic(old_ty->return_ty, new_ty->return_ty))
         return false;
     if (old_ty->is_unprototyped && new_ty->is_unprototyped)
         return true;
@@ -845,7 +828,7 @@ bool is_compatible_fn_redecl(Type *old_ty, bool old_def, Type *new_ty,
         Type *po = old_ty->params;
         Type *pn = new_ty->params;
         for (; po && pn; po = po->next, pn = pn->next)
-            if (!is_compatible_qualified(po, pn, family))
+            if (!is_compatible_ignoring_atomic(po, pn))
                 return false;
         return !po && !pn;
     }
@@ -1023,12 +1006,9 @@ static Type *arith_common_type(VirtualMachine *vm, Type *ty1, Type *ty2) {
         (ty1->kind != TY_BITINT || ty1->bit_width == ty2->bit_width)) {
         if (ty1->decl_align == ty2->decl_align)
             return ty1;
-        // Two aligned(N) variants of one type: gcc takes the right operand's
-        // request, clang drops both.
+        // Two aligned(N) variants of one type: the result drops both.
         Type *ty       = copy_type(vm, ty1);
-        ty->decl_align = vm->compiler.compiler_family == CCCC_COMPILER_FAMILY_GCC
-                             ? ty2->decl_align
-                             : 0;
+        ty->decl_align = 0;
         return ty;
     }
 

@@ -436,15 +436,6 @@ static bool rename_bundled_extern_for_native_shim(VirtualMachine *vm, Obj *prog,
 }
 
 void serialize_threads_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
-    // #1088's own --emit-cccc exemption: under --emit-cccc the cccc-only
-    // suppression above is exempted (see the include-replay loop's own
-    // gate, cc_serialize_program) so `#include <threads.h>` IS replayed,
-    // reaching a consumer cccc that already has the real cfuncs registered
-    // -- emitting definitions here would shadow them with a second,
-    // divergent implementation. Same gating as serialize_synth_setjmp_decls.
-    if (vm->compiler.emit_cccc)
-        return;
-
     bool use_thrd_create =
         shim_fn_is_used(vm, prog, "thrd_create", "threads.h");
     bool use_thrd_join = shim_fn_is_used(vm, prog, "thrd_join", "threads.h");
@@ -732,8 +723,6 @@ void serialize_threads_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
 // their declarations/typedefs are already visible in the output by the
 // time this runs.
 void serialize_uchar_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
-    if (vm->compiler.emit_cccc)
-        return;
 
     bool use_mbrtoc16 = shim_fn_is_used(vm, prog, "mbrtoc16", "uchar.h");
     bool use_c16rtomb = shim_fn_is_used(vm, prog, "c16rtomb", "uchar.h");
@@ -797,7 +786,7 @@ void serialize_uchar_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
 // serialize_threads_shims/serialize_uchar_shims above: only emitted where
 // the VM's own equivalent (src/stdlib/posix_poll.c, posix_sched.c,
 // posix_net.c) isn't a passthrough to a real host symbol, gated to
-// !generated_only by the caller and !emit_cccc here, and each body wrapped
+// !generated_only by the caller, and each body wrapped
 // in `#if !defined(__linux__)` in the *emitted* output (not a host #ifdef
 // in this function) so a real host cc on Linux -- where every one of these
 // is a genuine libc symbol -- drops the shim entirely and keeps calling the
@@ -816,8 +805,6 @@ void serialize_uchar_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
 // CCCC's bundled copies have no #include_next hand-off and would shadow the
 // real ones reached via <pthread.h>'s own hand-off (#1022).
 void serialize_posix_compat_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
-    if (vm->compiler.emit_cccc)
-        return;
 
     bool use_poll  = bundled_shim_fn_is_used(vm, prog, "poll", "poll.h");
     bool use_ppoll = bundled_shim_fn_is_used(vm, prog, "ppoll", "poll.h");
@@ -1088,8 +1075,6 @@ void serialize_posix_compat_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
 // output host-portable too, just pushed inside the function body here
 // since the wrapper itself must exist unconditionally).
 void serialize_canonical_const_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
-    if (vm->compiler.emit_cccc)
-        return;
 
     bool use_nl_langinfo =
         bundled_shim_fn_is_used(vm, prog, "nl_langinfo", "langinfo.h");
@@ -1318,13 +1303,6 @@ void serialize_canonical_const_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
 // src/core/preprocess.c), not hand-transcribed, so `mode` already carries
 // values the host's own dlopen() understands (#1152).
 void serialize_dlfcn_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
-    // #1088-style --emit-cccc exemption: a consumer cccc already has the
-    // real DLOPEN/DLSYM/DLCLOSE/DLERROR opcodes, so emitting shim
-    // definitions here would shadow them with a second, divergent
-    // implementation.
-    if (vm->compiler.emit_cccc)
-        return;
-
     bool use_dlopen  = bundled_shim_fn_is_used(vm, prog, "dlopen", "dlfcn.h");
     bool use_dlsym   = bundled_shim_fn_is_used(vm, prog, "dlsym", "dlfcn.h");
     bool use_dlclose = bundled_shim_fn_is_used(vm, prog, "dlclose", "dlfcn.h");
@@ -1381,8 +1359,6 @@ void serialize_c23_math_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
     };
     // clang-format on
     static const char *const suffixes[] = {"", "f", "l"};
-    if (vm->compiler.emit_cccc)
-        return;
 
     bool any = false;
     for (size_t i = 0; i < sizeof(families) / sizeof(families[0]); i++)
@@ -1400,8 +1376,6 @@ void serialize_c23_math_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
 // (src/stdlib/c23_mem/runtime.c) the VM also runs, emitted on every host since
 // macOS declares none of them and glibc only from 2.43.
 void serialize_c23_mem_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
-    if (vm->compiler.emit_cccc)
-        return;
     bool any = rename_bundled_extern_for_native_shim(
         vm, prog, "memset_explicit", "string.h");
     any |= rename_bundled_extern_for_native_shim(vm, prog, "memalignment",
@@ -1420,8 +1394,6 @@ void serialize_c23_mem_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
 // Also renames declarations from the host's own headers (--use-system-headers),
 // where the SDK may declare them outside stdlib.h (macOS: _stdlib.h).
 void serialize_c23_strtol_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
-    if (vm->compiler.emit_cccc)
-        return;
     // Self-hosting: src/stdlib/stdlib.c is part of the program and already
     // defines the runtime.
     for (Obj *obj = prog; obj; obj = obj->next)

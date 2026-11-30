@@ -11,7 +11,7 @@
 // Fixed by dropping #define/#undef lines whose macro name starts with a
 // non-ASCII byte from ordinary replay (line_macro_name_is_non_ascii,
 // src/serialize.c), beside the existing per-line filters (#1003/#1054/
-// #1064/#1114), gated off under --emit-cccc the same way. No known consumer
+// #1064/#1114). No known consumer
 // of define replay remains post-#1114, and no other replayed directive text
 // can legally reference a name the host rejects anyway.
 //

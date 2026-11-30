@@ -1460,10 +1460,6 @@ Node *cast(VirtualMachine *vm, Token **rest, Token *tok) {
         Node *node             = new_cast(vm, expr, unqualified(vm, ty));
         node->tok              = start;
         node->is_explicit_cast = true;
-        // gcc's cast result is the plain type; clang's keeps a typedef's
-        // aligned(N) (visible to _Alignof(expr)).
-        if (vm->compiler.compiler_family == CCCC_COMPILER_FAMILY_GCC)
-            node->ty->decl_align = 0;
 
         // A cast to a variably modified type evaluates its lengths when
         // reached, before the operand.

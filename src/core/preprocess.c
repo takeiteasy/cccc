@@ -1698,8 +1698,7 @@ static bool is_has_feature_supported(VirtualMachine *vm, char *name) {
 static long is_has_c_attribute_supported(VirtualMachine *vm, char *name,
                                          const char *vendor) {
     const AttrDef *a = lookup_attr(name, strlen(name));
-    if (!a || !attr_in_ns_for(vm, a, vendor, vendor ? strlen(vendor) : 0) ||
-        !attr_on_output_compiler(vm, a))
+    if (!a || !attr_in_ns(a, vendor, vendor ? strlen(vendor) : 0))
         return 0;
     return a->cat == ATTR_GNU || (vendor && a->cat == ATTR_STD) ? a->has_attr
                                                                 : a->date;
@@ -1731,11 +1730,10 @@ static int eval_has_name(VirtualMachine *vm, Token **rest, Token *tok,
         return is_has_feature_supported(vm, name);
     if (!strcmp(kind, "__has_attribute")) {
         const AttrDef *a = lookup_attr(name, strlen(name));
-        return a && a->has_attr && attr_on_output_compiler(vm, a);
+        return a && a->has_attr;
     }
     if (!strcmp(kind, "__has_builtin"))
-        return cc_has_builtin(name, strlen(name)) &&
-               builtin_on_output_compiler(vm, name, strlen(name));
+        return cc_has_builtin(name, strlen(name));
     if (!strcmp(kind, "__has_c_attribute"))
         return is_has_c_attribute_supported(vm, name, vendor);
     if (!strcmp(kind, "__has_declspec_attribute"))
@@ -7223,12 +7221,6 @@ void init_mode_macros(VirtualMachine *vm) {
         define_macro(vm, "__CCCC_TEST_MODE__", "1");
     if (!vm->compiler.build_mode && !vm->compiler.testing_mode)
         define_macro(vm, "__CCCC_COMP_MODE__", "1");
-    // Which host compiler family the front end models where gcc and clang
-    // genuinely disagree (--compiler-family). 0 = gcc (default), 1 = clang.
-    // Always defined and never AUTO here (main.c resolves it).
-    define_macro(
-        vm, "__CCCC_COMPILER_FAMILY__",
-        vm->compiler.compiler_family == CCCC_COMPILER_FAMILY_CLANG ? "1" : "0");
 }
 
 typedef enum {

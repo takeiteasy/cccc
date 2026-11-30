@@ -481,8 +481,7 @@ static void check_fn_redecl(VirtualMachine *vm, Obj *fn, Type *old_ty,
         name && name->file && !strcmp(name->file->name, "<inline-macro-fwd>");
     if (synthesized || !old_ty || old_ty->kind != TY_FUNC ||
         is_error_type(old_ty) ||
-        is_compatible_fn_redecl(old_ty, old_def, ty, new_def,
-                                vm->compiler.compiler_family))
+        is_compatible_fn_redecl(old_ty, old_def, ty, new_def))
         return;
     error_tok(vm, name, "conflicting types for '%s'", obj_display_name(fn));
 }
@@ -808,8 +807,6 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
     // lesson, called out in #1056's own comment on this same function).
     bool   defines_body = !equal(tok, ";");
     bool   scoped       = is_nested && !defines_body && !attr->is_static;
-    if (is_nested && defines_body)
-        warn_target_syntax(vm, dn.tok, "nested functions", ATTR_CC_GCC);
     FnDecl found =
         find_fn_decl(vm, name_str, dn.tok->len,
                      attr->is_static || (is_nested && defines_body), dn.tok);

@@ -37,8 +37,6 @@ const struct option cccc_long_options[] = {
     {"ffi-decls", no_argument, 0, 'J'},
     {"compile", optional_argument, 0, 'c'},
     {"debug", no_argument, 0, 'g'},
-    {"emit-cccc", no_argument, 0, 1120},
-    {"compiler-family", required_argument, 0, 1123},
     {"deps-file", required_argument, 0, 1124},
     {"no-vm-heap", no_argument, 0, 'V'},
     {"no-comptime", no_argument, 0, 'C'},
@@ -83,8 +81,6 @@ const struct option cccc_long_options[] = {
     {"test-timeout", required_argument, 0, 1065},
     {"test-format", required_argument, 0, 1066},
     {"no-emit-tests", no_argument, 0, 1125}, // #1272
-    {"attr-target", required_argument, 0, 1069},
-    {"output-compiler", required_argument, 0, 1153},
     {"no-debug-on-crash", no_argument, 0, 1071},
     {"build", no_argument, 0, 'b'},
     {"build-entry", required_argument, 0, 1074},
