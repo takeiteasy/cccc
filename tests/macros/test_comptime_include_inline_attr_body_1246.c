@@ -7,7 +7,9 @@
 // desyncing the macro scope stack ("internal error: unbalanced compile-time
 // macro scope stack").
 
-#include @comptime <glob.h>
+#pragma cccc comptime begin
+#include <glob.h>
+#pragma cccc comptime end
 
 [[cccc::comptime]] int glob_type_size(void)
 {

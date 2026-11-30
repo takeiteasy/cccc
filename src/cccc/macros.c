@@ -377,12 +377,8 @@ static bool initializer_is_self_contained(Token *eq, Token *semi) {
 // to what comptime code actually references, and a third file that defines
 // no comptime code of its own no longer needs @shared just to be visible.
 //
-// System headers are excluded from the index by default (matching the old
-// prelude's "system headers need @shared/@comptime/--comptime-include-all"
-// behavior for #551/#552 isolation) and join it only under
-// --comptime-include-all, which now widens the index in addition to its
-// existing job of forwarding all #define macros (isolate_comptime_macros,
-// below). See docs/macros.md's "Pre-parse macro declaration context".
+// System headers are excluded from the index: comptime sees one only through
+// an include inside a comptime or shared block.
 // ---------------------------------------------------------------------
 
 typedef enum {
@@ -650,7 +646,7 @@ static void index_declaration(VirtualMachine *vm, Token *start, Token *semi,
     if (!start->filename)
         return;
     File *file = start->file;
-    if (file && file->is_system_header && !vm->compiler.comptime_include_all)
+    if (file && file->is_system_header)
         return;
 
     bool saw_typedef = false;
@@ -1004,7 +1000,7 @@ static bool comptime_index_splice(VirtualMachine *vm, HashMap *map,
 
     // #890/#893 object-splice gate: types, prototypes, and enum constants
     // splice freely once indexed (index-build time already excluded system
-    // headers unless --comptime-include-all), but a plain OBJECT declarator
+    // headers), but a plain OBJECT declarator
     // is real storage -- init_macro_globals zero-fills the macro program's
     // data segment for it, so an ungated splice would let a comptime body
     // silently read back 0 for a global it should never have been able to
@@ -1518,13 +1514,11 @@ static Token *build_combined_macro_tokens(VirtualMachine *vm,
     for (int i = 0; i < count; i++)
         cur = append_macro_prototype(vm, cur, macros[i]);
     for (int i = 0; i < count; i++) {
-        if (!vm->compiler.allow_comptime_pp_bleed)
-            cur = cur->next = new_macro_scope_marker(vm, TK_MACRO_SCOPE_PUSH,
-                                                     macros[i]->body_tokens);
+        cur = cur->next = new_macro_scope_marker(vm, TK_MACRO_SCOPE_PUSH,
+                                                 macros[i]->body_tokens);
         cur = append_macro_definition(vm, cur, macros[i]);
-        if (!vm->compiler.allow_comptime_pp_bleed)
-            cur = cur->next = new_macro_scope_marker(vm, TK_MACRO_SCOPE_POP,
-                                                     macros[i]->body_tokens);
+        cur = cur->next = new_macro_scope_marker(vm, TK_MACRO_SCOPE_POP,
+                                                 macros[i]->body_tokens);
     }
 
     // Synthesized init function: runs after bytecode is compiled to evaluate
@@ -2047,7 +2041,7 @@ static void patch_macro_call_addresses(VirtualMachine *vm, Obj *macro_prog) {
                   "code calls it but no body is available to the comptime "
                   "pass; define it in a source file cccc is given, or pull "
                   "the definition in textually with "
-                  "'#include @comptime \"file.c\"'",
+                  "'#include \"file.c\"' inside a comptime block",
                   fn->name);
         }
         vm->text_seg[loc] = (Pc)obj_fn(fn_def)->code_addr;
@@ -2076,7 +2070,7 @@ static void patch_macro_call_addresses(VirtualMachine *vm, Obj *macro_prog) {
                   "comptime code takes its address but no body is available "
                   "to the comptime pass; define it in a source file cccc is "
                   "given, or pull the definition in textually with "
-                  "'#include @comptime \"file.c\"'",
+                  "'#include \"file.c\"' inside a comptime block",
                   fn->name);
         }
         cc_write_i64_at(vm, loc, cc_pc_to_byte_offset((Pc)obj_fn(fn_def)->code_addr));
@@ -2309,7 +2303,7 @@ static void splice_missing_macro_fn_bodies(VirtualMachine *vm,
 
 // hashmap_foreach callback: delete the key from the macros table so that
 // include guard macros are not visible during the comptime preprocessing pass.
-// This allows @shared headers (and their transitive includes) to be fully
+// This allows shared-block headers (and their transitive includes) to be fully
 // re-included in the comptime context. The macro table is already snapshotted
 // before compile_macro_program runs and is restored afterward.
 static int undefine_guard_macro_iter(char *key, int keylen, void *val,
@@ -2485,19 +2479,6 @@ static bool compile_macro_program_ex(VirtualMachine    *vm,
     vm->compiler.macro_snapshot_backup = hashmap_snapshot(&vm->compiler.macros);
     vm->compiler.has_macro_snapshot    = true;
     HashMap saved_macros               = vm->compiler.macro_snapshot_backup;
-
-    // Isolate the comptime macro state: strip ALL source-file #define macros
-    // (primary file and any included headers), keeping only CCCC builtins and
-    // command-line -D defines (define_tok == NULL). This gives the comptime
-    // pass a clean context where primary-file user #defines are NOT visible.
-    // Users who need a #define in comptime code must put it in an @shared
-    // header. @shared / @comptime macros removed here are re-added when their
-    // queued re-includes are re-preprocessed below. Must run before
-    // implicit_reflection_tokens() so that reflection.h macros (added
-    // afterward) are not deleted. --comptime-include-all disables isolation
-    // entirely (legacy: forward everything). (tickets #552, #627)
-    if (!vm->compiler.comptime_include_all)
-        isolate_comptime_macros(vm);
 
     // Suppress user-defined TK_*/NK_* macros for the ENTIRE comptime preprocess
     // pass (both implicit_reflection_tokens and the second preprocess below).

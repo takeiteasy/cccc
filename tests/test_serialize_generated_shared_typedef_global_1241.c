@@ -3,8 +3,12 @@
 // CCCC_HOST_CC: -Itests
 // -c=generated output places the shared header include ahead of the global that
 // uses its typedef.
-#include @shared "fixtures/shared_typedef_1241.h"
-#include @comptime < stdio.h>
+#pragma cccc shared begin
+#include "fixtures/shared_typedef_1241.h"
+#pragma cccc shared end
+#pragma cccc comptime begin
+#include <stdio.h>
+#pragma cccc comptime end
 [[cccc::comptime]]
 void gen(void) {
     Type *byte_ty = GetType("MyByte1241");

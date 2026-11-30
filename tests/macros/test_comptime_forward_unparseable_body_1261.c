@@ -9,7 +9,9 @@
 // degrade to the ordinary "no body available" diagnostic, not a crash.
 //
 // CCCC_FLAGS: tests/macros/comptime_shared_rt_1261.c
-#include @shared "comptime_shared_rt_1261.h"
+#pragma cccc shared begin
+#include "comptime_shared_rt_1261.h"
+#pragma cccc shared end
 
 [[cccc::comptime]]
 void gen(void) {

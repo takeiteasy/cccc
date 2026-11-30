@@ -15,61 +15,63 @@ Preprocessor directives in the primary file's runtime code (outside comptime blo
 
 | Case | Behaviour |
 |---|---|
-| Extra input files | Contribute no directives: they are comptime-support modules. Route one with `@emit`, or a needed header with `@shared`. |
-| `--emit-only` | Capture only directives tagged `[[cccc::emit]]`, `@emit` or `__attribute__((emit))` |
+| Extra input files | Contribute no directives: they are comptime-support modules. Put a directive in an [emit block](#emit-blocks), or a needed header in a `shared` block. |
 | Repeated emitted `#include` | Deduplicated; other emitted directives keep source order |
 | Plain unconditional directive | Always ahead of every generated declaration |
 | Directive in a conditional shell | Keeps its interleaved position; an emptied shell is dropped |
-| Header reached only via `#include @comptime/@build/@test` | Never replayed: an error names the type. Use `#include @shared`. |
+| Header reached only through a `comptime` block | Never replayed: an error names the type. Include it in a `shared` block. |
 | Nothing published, no ordinary function | `-c=generated` writes a near-empty file; without it: `input defines no functions or variables` |
 
-```c
-#include [[cccc::emit]] <string.h>
-#include @emit <stdint.h>
-#ifdef @emit _WIN32
-gen_windows_helpers();
-#endif @emit
-```
-
-Inside comptime blocks auto-capture does not apply, so mark escapes explicitly:
+Inside comptime blocks auto-capture does not apply, so use an emit block for what must reach the output:
 
 ```c
 #pragma cccc comptime begin
-#include [[cccc::emit]] <platform.h>   // escapes into output
 PublishNode(fn);
 #pragma cccc comptime end
+
+#pragma cccc emit begin
+#include <platform.h>   // escapes into output
+#pragma cccc emit end
 ```
 
-`--emit-only` and `[[cccc::emit]]` choose *which* directives are captured. `--emit-cccc` is unrelated: it keeps CCCC dialect syntax in the output ([coverage.md](coverage.md#attributes)).
+`--emit-cccc` is unrelated: it keeps CCCC dialect syntax in the output ([coverage.md](coverage.md#attributes)).
 
 ## Emit blocks
 
-Several raw directives, plus ordinary declarations that are compiled into the runtime program *and* copied to the output:
+Raw directives, plus ordinary declarations that are compiled into the runtime program *and* copied to the output. Directives in the block are recorded, not run:
 
 ```c
-#pragma cccc comptime begin
 #pragma cccc emit begin
+#include <string.h>
 #ifdef _WIN32
 #define CCCC_PLATFORM_WINDOWS 1
 #endif
 int win_init(void);            // compiled and emitted
 #pragma cccc emit end
-#pragma cccc comptime end
 ```
 
-An emit block needs an enclosing comptime context, a comptime block may hold several, and nesting a block in one of its own kind is an error. Macros such as `AssertEq` or `Executable` are **not** expanded inside, so use the `__builtin_*` functions directly.
+An emit block works at file scope and inside a comptime block; nesting a block in one of its own kind is an error. A directive between generated declarations keeps its position:
+
+```c
+#pragma cccc emit begin
+#ifdef _WIN32
+#pragma cccc emit end
+gen_windows_helpers();
+#pragma cccc emit begin
+#endif
+#pragma cccc emit end
+```
+ Macros such as `AssertEq` or `Executable` are **not** expanded inside, so use the `__builtin_*` functions directly.
 
 The `@name` attribute spellings work as in ordinary code. `-c=generated` replays the lines as written.
 
 Functions in an emit block may carry `[[cccc::test]]`, `[[cccc::build]]`, `[[cccc::build_target]]`, `[[cccc::test_setup]]` and `[[cccc::test_teardown]]` (or `@test`, `@build`, ...); they register as in normal source:
 
 ```c
-#pragma cccc comptime begin
 #pragma cccc emit begin
 [[cccc::test]]  void generated_test(void) { }                     // runs under --testing
 [[cccc::build]] int generated_build(Builder *ctx) { return 42; }  // runs under --build
 #pragma cccc emit end
-#pragma cccc comptime end
 ```
 
 ## Attributes on generated functions
@@ -107,31 +109,3 @@ AddAttribute(fn, "@myattr");           // custom attribute handler
     EmitDirective("#endif");
 }
 ```
-
-## Routing directives
-
-An attribute after a directive keyword sends it to the comptime stream:
-
-```c
-#define @comptime CT_VALUE 42
-#ifdef @comptime CT_VALUE
-#define @comptime CT_SEEN 1
-#endif @comptime
-```
-
-Writing `@directive` sends it to the *opposite* context:
-
-| Written in | `@define FOO` becomes |
-|---|---|
-| Runtime code | `#define @comptime FOO` |
-| Comptime block | `#define @emit FOO` |
-| Emit block | `#define @comptime FOO` |
-
-```c
-@define CT_VALUE 42      // #define @comptime CT_VALUE 42
-@ifdef CT_VALUE
-@define CT_SEEN 1
-@endif
-```
-
-Works with `define`, `undef`, `if`, `ifdef`, `ifndef`, `elif`, `else`, `endif`, `include`, `pragma`, `error`, `warning` and `line`.

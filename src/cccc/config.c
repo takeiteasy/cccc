@@ -81,7 +81,6 @@ static const struct {
     {"ffi-decls", CFG_CLI_ONLY},
     {"J", CFG_CLI_ONLY},
     {"emit-cccc", CFG_CLI_ONLY},
-    {"emit-only", CFG_CLI_ONLY},
     {"entry", CFG_CLI_ONLY},
     {"e", CFG_CLI_ONLY},
     {"no-config", CFG_CLI_ONLY},
@@ -94,7 +93,6 @@ static const struct {
 
     // Widen what runs or where cccc writes.
     {"comptime-allow", CFG_TRUST},
-    {"comptime-include-all", CFG_TRUST},
     {"library", CFG_TRUST},
     {"l", CFG_TRUST},
     {"library-path", CFG_TRUST},
@@ -163,7 +161,6 @@ static const struct {
     {"ffi-errors-fatal", CFG_FREE},
     {"ffi-type-checking", CFG_FREE},
     {"vm-profile", CFG_FREE},
-    {"allow-comptime-pp-bleed", CFG_FREE},
     {"asm-passthru", CFG_TRUST},
     {"A", CFG_TRUST},
     {"fail-fast", CFG_FREE},

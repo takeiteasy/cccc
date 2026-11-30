@@ -14,8 +14,12 @@
 // declaration block runs, rather than interleaved with it. Asserts the
 // #include now precedes both forward declarations; the REJECT pattern
 // pins the original (broken) order so a regression is caught either way.
-#include @shared "test_serialize_shared_typedef_1241.h"
-#include @comptime < stdio.h>
+#pragma cccc shared begin
+#include "test_serialize_shared_typedef_1241.h"
+#pragma cccc shared end
+#pragma cccc comptime begin
+#include <stdio.h>
+#pragma cccc comptime end
 
 [[cccc::comptime]]
 void gen_typedef_global(void) {

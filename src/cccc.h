@@ -2481,7 +2481,7 @@ typedef struct TypeNameRecord {
     // generated_only path (-c=generated) tell a from_include type whose
     // header was actually auto-captured into the output (safe to skip
     // re-deriving) apart from one reached only via a never-captured
-    // `#include @comptime`/`@shared`/`@build`/`@test` route, which has
+    // include inside a comptime block, which has
     // nothing else to supply its definition.
     const char *file_path;
     // #1010: true only for a tag record created at a struct/union/enum
@@ -2825,7 +2825,7 @@ typedef enum {
     CCCC_COMPILER_FAMILY_AUTO,
 } CCCCCompilerFamily;
 
-typedef enum { CTX_COMPTIME, CTX_EMIT } ComptimeCtxType;
+typedef enum { CTX_COMPTIME, CTX_EMIT, CTX_SHARED } ComptimeCtxType;
 
 typedef struct {
     ComptimeCtxType type;
@@ -2926,17 +2926,10 @@ typedef struct Compiler {
     HashMap macro_snapshot_backup;
     bool    no_comptime; // --no-comptime: skip entire comptime/macro phase (for
                          // TUs that don't use comptime)
-    bool    comptime_include_all; // --comptime-include-all: forward all #define
-                                  // macros to the comptime pass, and widen the
-                                  // demand-driven declaration index (#894) to
-                                  // include system headers
     HashMap *macro_scope_stack;   // Snapshot stack for per-comptime-fn macro
                                   // isolation (#283)
     int      macro_scope_stack_len;
     int      macro_scope_stack_cap;
-    bool
-        allow_comptime_pp_bleed; // --allow-comptime-pp-bleed: restore pre-#283
-                                 // shared macro table across comptime fn bodies
     // #889: depth counter incremented around the recursive preprocess2() call
     // eval_const_expr makes to evaluate a #if/#elif expression. defined(...)
     // and __has_include(...) splice in synthetic tokens minted via a fresh
@@ -2945,12 +2938,9 @@ typedef struct Compiler {
     // mistakes the fresh File for "the block's file has ended" and silently
     // auto-closes an open #pragma cccc comptime/emit block.
     int     pp_const_expr_depth;
-    HashMap cli_macro_snapshot; // #888: -D/-U state snapshotted after CLI
-                                // processing, before the primary file is
-                                // preprocessed; re-applied after
-                                // isolate_comptime_macros strips a same-named
-                                // source #define that shadowed a -D value in
-                                // the live table
+    HashMap cli_macro_snapshot;     // -D/-U state before the primary file is
+                                    // preprocessed; each later translation unit
+                                    // starts from it
     bool    has_cli_macro_snapshot; // True once cli_macro_snapshot has been
                                     // initialized
     int     macro_recursion_limit;  // 0 = unlimited, default = 256
@@ -3225,17 +3215,15 @@ typedef struct Compiler {
                                     // program.c, #1306) to resolve any index
                                     // to its owning TU.
     int  emit_directives_tu_starts_count;
-    int  emit_strict; // --emit-only: suppress auto-capture; only explicitly
-                      // tagged content appears in -c=generated output
-    bool emit_generated_only; // -c=generated (not -m alone): narrows
+    bool emit_generated_only;       // -c=generated (not -m alone): narrows
                               // auto-capture so only the primary input's own
                               // unrouted directives are replayed. Additional
                               // command-line inputs are comptime-support
                               // modules whose runtime code never reaches the
                               // output, so neither does their scaffolding --
-                              // route a directive with @emit/@shared to opt
-                              // one in from such a file.
-    StringArray comptime_pending_includes; // #include [[cccc::comptime]]
+                              // put a directive in an emit or shared block
+                              // to opt one in from such a file.
+    StringArray comptime_pending_includes; // includes in comptime/shared blocks
                                            // filenames queued for comptime pass
     StringArray
         pragma_link_libs; // Library names queued by #pragma cccc link(...)
@@ -3245,15 +3233,14 @@ typedef struct Compiler {
                           // that spelling is emit-only, re-emitted from this
                           // array as "#pragma cccc link(...)" instead (#1149)
 
-    // #896: files whose contents use cccc-only preprocessor routing syntax
-    // (@comptime/@shared/@emit/@build/@test, or the [[cccc::...]] spellings)
-    // -- never valid to hand to a downstream system compiler as raw text --
-    // plus the plain #include edges needed to find such a file transitively
-    // (a re-emitted #include of an untainted file that itself #includes a
-    // tainted one has the same problem once the system compiler opens it).
-    // See cc_file_is_cccc_only() / mark_cccc_only_file() /
-    // record_include_edge() in preprocess.c and run_native_backend's
-    // re-emission filter (main.c).
+    // #896: files whose contents use cccc-only pragma blocks
+    // (#pragma cccc comptime/shared/emit) -- never valid to hand to a
+    // downstream system compiler as raw text -- plus the plain #include edges
+    // needed to find such a file transitively (a re-emitted #include of an
+    // untainted file that itself #includes a tainted one has the same problem
+    // once the system compiler opens it). See cc_file_is_cccc_only() /
+    // mark_cccc_only_file() / record_include_edge() in preprocess.c and
+    // run_native_backend's re-emission filter (main.c).
     HashMap cccc_only_files;  // filename -> (void*)1
     HashMap include_children; // filename -> StringArray* of #include'd child
     HashMap cccc_only_cache;  // filename -> 1 (no) / 2 (yes); see
@@ -4359,7 +4346,6 @@ ReplUnitKind cc_parse_repl_unit(VirtualMachine *vm, Token *tok,
 */
 void cc_execute_inline_macros(VirtualMachine *vm, Token **input_tokens,
                               int count);
-bool cc_is_source_define_name(VirtualMachine *vm, const char *name, int len);
 bool cc_is_dropped_comptime_global(VirtualMachine *vm, const char *name,
                                    int len);                         // #893
 bool cc_file_is_cccc_only(VirtualMachine *vm, const char *filename); // #896

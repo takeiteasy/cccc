@@ -1,7 +1,9 @@
 // Search-table entries and tree nodes libc owns are readable at comptime.
-#include[[cccc::comptime]] < search.h>
-#include[[cccc::comptime]] < stdlib.h>
-#include[[cccc::comptime]] < string.h>
+#pragma cccc comptime begin
+#include <search.h>
+#include <stdlib.h>
+#include <string.h>
+#pragma cccc comptime end
 
 [[cccc::comptime]]
 static int cmp_int(const void *a, const void *b) {

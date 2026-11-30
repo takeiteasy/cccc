@@ -1,9 +1,11 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDOUT: call to 'iconv' argument 1 \[0\]: Read of 2 byte\(s\) at .* is outside VM memory
 // CCCC_EXPECT_STDERR: compile-time macro 'probe' aborted
-#include[[cccc::comptime]] < iconv.h>
-#include[[cccc::comptime]] < stdlib.h>
-#include[[cccc::comptime]] < string.h>
+#pragma cccc comptime begin
+#include <iconv.h>
+#include <stdlib.h>
+#include <string.h>
+#pragma cccc comptime end
 
 [[cccc::comptime]]
 Node *probe(void) {

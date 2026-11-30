@@ -185,6 +185,6 @@ void test_add_commutative(void) {
 | [testing-returns.md](testing-returns.md) | `return = value` assertions |
 | [testing-asserts.md](testing-asserts.md) | Assertion macros, and asserts in threads and callbacks |
 | [testing-hooks.md](testing-hooks.md) | Setup/teardown hooks and global state reset |
-| [testing-conditional.md](testing-conditional.md) | Mode macros, `@test` directives and the feature build matrix |
+| [testing-conditional.md](testing-conditional.md) | Mode macros |
 | [testing-running.md](testing-running.md) | Output formats, backends, filtering, timeouts |
 | [testing-flags.md](testing-flags.md) | Per-test compiler flags and output assertions |

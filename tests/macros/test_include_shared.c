@@ -1,6 +1,8 @@
 // #include @shared makes a header available in both runtime and comptime.
 // glob_t must be usable in comptime AND in the runtime TU.
-#include @shared < glob.h>
+#pragma cccc shared begin
+#include <glob.h>
+#pragma cccc shared end
 
 [[cccc::comptime]]
 int glob_struct_nonempty(void) {

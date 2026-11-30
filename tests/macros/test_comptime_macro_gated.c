@@ -1,12 +1,9 @@
-// EXPECT_COMPILE_ERROR
-// #define macros from a plain (runtime-only) #include must NOT be visible
-// to the comptime pass. COMPTIME_SECRET from comptime_macro_header.h must
-// be an undefined identifier inside the comptime function body.
+// A #define from a plain #include is visible to comptime function bodies.
 #include "comptime_macro_header.h"
 
 [[cccc::comptime]]
 int get_secret(void) {
-    return COMPTIME_SECRET; // must be undefined — gated by runtime-only scoping
+    return COMPTIME_SECRET;
 }
 
 [[cccc::comptime]]
@@ -16,6 +13,8 @@ void generate_result(void) {
 }
 
 generate_result();
+
+int result(void);
 
 int main(void) {
     return result();

@@ -18,15 +18,14 @@
 */
 
 // The attribute registry: one table of every attribute cccc knows by name,
-// read by the attribute parser, the preprocessor's structural markers and
-// include routes, __has_attribute, __has_c_attribute, the `@name` rewrite and
-// the preprocessed-output re-spelling.
+// read by the attribute parser, the preprocessor's structural markers,
+// __has_attribute, __has_c_attribute, the `@name` rewrite and the
+// preprocessed-output re-spelling.
 
 #include "internal.h"
 
-// `apply` is the parse-time handler; `marker` and `route` name the
-// preprocessor's structural uses. A row with none of them is recognized and
-// ignored.
+// `apply` is the parse-time handler; `marker` names the preprocessor's
+// structural use. A row with neither is recognized and ignored.
 #define CCCC_NS          (ATTR_NS_NONE | ATTR_NS_CCCC)
 #define CCCC_ROW(n, ...) {n, ATTR_CCCC, true, 1, CCCC_NS, 0, 0, 0, __VA_ARGS__}
 // The standard attributes with a `gnu::` twin in both compilers.
@@ -58,16 +57,12 @@
 
 static const AttrDef attr_table[] = {
     // CCCC-specific (cccc:: scoped); vendor attributes report 1, not a date
-    CCCC_ROW("comptime", ATTR_KEYWORD_ALIAS, NULL, ATTR_MARK_COMPTIME,
-             INCLUDE_ROUTE_COMPTIME),
-    CCCC_ROW("emit", 0, NULL, ATTR_MARK_NONE, INCLUDE_ROUTE_EMIT),
-    CCCC_ROW("shared", 0, NULL, ATTR_MARK_NONE, INCLUDE_ROUTE_SHARED),
-    CCCC_ROW("build", 0, NULL, ATTR_MARK_BUILD, INCLUDE_ROUTE_BUILD),
+    CCCC_ROW("comptime", ATTR_KEYWORD_ALIAS, NULL, ATTR_MARK_COMPTIME),
+    CCCC_ROW("build", 0, NULL, ATTR_MARK_BUILD),
     CCCC_ROW("build_target", 0, NULL, ATTR_MARK_BUILD_TARGET),
     {"optimize", ATTR_CCCC, true, 1, CCCC_NS, ATTR_NS_GNU, 0, ATTR_CC_GCC,
      ATTR_OUT_GNU, attr_optimize},
-    CCCC_ROW("test", ATTR_KEYWORD_ALIAS, NULL, ATTR_MARK_TEST,
-             INCLUDE_ROUTE_TEST),
+    CCCC_ROW("test", ATTR_KEYWORD_ALIAS, NULL, ATTR_MARK_TEST),
     CCCC_ROW("test_setup", ATTR_KEYWORD_ALIAS, NULL, ATTR_MARK_TEST_SETUP),
     CCCC_ROW("test_teardown", ATTR_KEYWORD_ALIAS, NULL,
              ATTR_MARK_TEST_TEARDOWN),

@@ -7,7 +7,9 @@
 // tests/test_serialize_opaque_handles_shared_m.c, since the serializer never
 // runs for a plain VM-executed program like this one.
 
-#include @shared "comptime_opaque_typedef_892.h"
+#pragma cccc shared begin
+#include "comptime_opaque_typedef_892.h"
+#pragma cccc shared end
 
 [[cccc::comptime]]
 Node *check_892(void) {

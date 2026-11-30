@@ -3,7 +3,7 @@
 // needing to move it into a separate @shared-included header. This is the
 // ticket's exact repro shape: a #define used as a local array size inside a
 // [[cccc::comptime]] function body.
-#define @shared AOT_MAX_SCOPE 64
+#define AOT_MAX_SCOPE 64
 
 [[cccc::comptime]]
 Node *gen(void) {

@@ -1,9 +1,11 @@
 // Libc calls on VM memory and on host pointers libc returns stay allowed.
-#include[[cccc::comptime]] < math.h>
-#include[[cccc::comptime]] < stdio.h>
-#include[[cccc::comptime]] < stdlib.h>
-#include[[cccc::comptime]] < string.h>
-#include[[cccc::comptime]] < time.h>
+#pragma cccc comptime begin
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#pragma cccc comptime end
 
 [[cccc::comptime]] static int cmp_int(const void *a, const void *b) {
     return *(const int *)a - *(const int *)b;

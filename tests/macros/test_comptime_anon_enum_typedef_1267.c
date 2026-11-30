@@ -9,7 +9,9 @@
 // enum_specifier's duplicate suppression to key on -- tripped.
 //
 // CCCC_FLAGS: tests/fixtures/comptime_anon_enum_1267_mod.c
-#include @comptime "tests/fixtures/comptime_anon_enum_1267.h"
+#pragma cccc comptime begin
+#include "tests/fixtures/comptime_anon_enum_1267.h"
+#pragma cccc comptime end
 
 [[cccc::comptime]]
 void gen(void) {

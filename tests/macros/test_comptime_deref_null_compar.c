@@ -1,9 +1,11 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDOUT: call to 'tsearch' argument 2: function pointer is NULL
 // CCCC_EXPECT_STDERR: compile-time macro 'probe' aborted
-#include[[cccc::comptime]] < search.h>
-#include[[cccc::comptime]] < stdlib.h>
-#include[[cccc::comptime]] < string.h>
+#pragma cccc comptime begin
+#include <search.h>
+#include <stdlib.h>
+#include <string.h>
+#pragma cccc comptime end
 
 [[cccc::comptime]]
 Node *probe(void) {

@@ -630,9 +630,6 @@ static void usage(const char *argv0, int exit_code) {
     printf(
         "\t-m/--dump-expanded       Output macro-expanded source code (for gcc "
         "compatibility)\n");
-    printf("\t   --emit-only           With -c=generated: only emit explicitly "
-           "tagged "
-           "content ([[cccc::emit]])\n");
     printf("\t   --attr-target=TARGET  Attribute spelling in -E output: "
            "auto, c23, gnu, msvc, strip\n");
     printf("\t   --output-compiler=CC  Check -E output against a compiler: "
@@ -899,22 +896,6 @@ static void usage(const char *argv0, int exit_code) {
            "entirely (for\n");
     printf("\t                              large TUs that don't use "
            "[[cccc::comptime]])\n");
-    printf("\t   --comptime-include-all     Forward all #define macros to the "
-           "comptime pass,\n");
-    printf("\t                              and widen the declaration index to "
-           "include\n");
-    printf("\t                              system headers (both default off; "
-           "declarations\n");
-    printf("\t                              from non-system headers already "
-           "resolve\n");
-    printf("\t                              on demand without this flag)\n");
-    printf("\t   --allow-comptime-pp-bleed  Allow #define/#undef inside one\n");
-    printf("\t                              [[cccc::comptime]] function body "
-           "to remain\n");
-    printf("\t                              visible to other comptime function "
-           "bodies\n");
-    printf("\t                              (pre-#283 behavior; default is "
-           "isolated)\n");
     printf("\nOptimization:\n");
     printf("\t-O/--optimize[=LEVEL]        No effect in VM mode (the VM does "
            "not optimise).\n");
@@ -1468,7 +1449,6 @@ int main(int argc, const char *argv[]) {
     int   preprocess_only     = 0;    // -E
     int   dump_expanded_only  = 0;    // -m
     int   emit_generated_only = 0;    // -c=generated
-    int   emit_only           = 0;    // --emit-only
     int   skip_preprocess     = 0;    // -X
     int   skip_stdlib         = 0;    // -S
     int   output_json         = 0;    // -j (general "emit JSON" flag)
@@ -1531,8 +1511,6 @@ int main(int argc, const char *argv[]) {
         COMPILE_GENERATED
     } compile_format            = COMPILE_NONE;
     int no_comptime             = 0; // --no-comptime / -C
-    int comptime_include_all    = 0; // --comptime-include-all
-    int allow_comptime_pp_bleed = 0; // --allow-comptime-pp-bleed
     int testing_mode = 0; // any --testing[=...]/--test*/--list-tests flag
     // --testing[=vm|native]: bare -t/--testing defaults to VM (today's
     // behaviour, unchanged); =native drives a serialized-harness -c=native
@@ -1917,9 +1895,6 @@ int main(int argc, const char *argv[]) {
                 vm_profile      = 1;
                 vm_profile_text = 1;
                 break;
-            case 1050: // --comptime-include-all
-                comptime_include_all = 1;
-                break;
             case 'A':  // --asm-passthru
                 asm_passthru = 1;
                 break;
@@ -1958,12 +1933,6 @@ int main(int argc, const char *argv[]) {
             case 1065: // --test-timeout=N
                 test_timeout = atoi(optarg);
                 testing_mode = 1;
-                break;
-            case 1067: // --emit-only
-                emit_only = 1;
-                break;
-            case 1068: // --allow-comptime-pp-bleed
-                allow_comptime_pp_bleed = 1;
                 break;
             case 1153: // --output-compiler=any|gcc|clang
                 if (strcmp(optarg, "any") == 0) {
@@ -2488,9 +2457,6 @@ int main(int argc, const char *argv[]) {
     vm.compiler.compile_only            = compile_only;
     vm.compiler.asm_passthru            = asm_passthru;
     vm.compiler.no_comptime             = no_comptime;
-    vm.compiler.comptime_include_all    = comptime_include_all;
-    vm.compiler.allow_comptime_pp_bleed = allow_comptime_pp_bleed;
-    vm.compiler.emit_strict             = emit_only;
     vm.compiler.emit_generated_only     = (bool)emit_generated_only;
     vm.compiler.attr_target             = attr_target;
     // Only the command line: a project .cccc.toml may set it for -E use.
@@ -2822,15 +2788,7 @@ int main(int argc, const char *argv[]) {
     for (int i = 0; i < undefs_count; i++)
         cc_undef(&vm, (char *)undefs[i]);
 
-    // #888: snapshot the macro table here, right after -D/-U processing and
-    // before the primary file is preprocessed. A same-named source #define
-    // later overwrites the -D entry in vm.compiler.macros;
-    // isolate_comptime_macros then strips it (define_tok != NULL) and the -D
-    // value is gone from the comptime pass. This snapshot lets
-    // isolate_comptime_macros re-apply any -D that got shadowed that way.
-    // macro_snapshot_backup (macros.c) is taken later, after the runtime
-    // preprocess, so it is already polluted with source #defines and cannot be
-    // reused for this.
+    // Baseline for each translation unit's macro table (-D/-U only).
     vm.compiler.cli_macro_snapshot     = hashmap_snapshot(&vm.compiler.macros);
     vm.compiler.has_cli_macro_snapshot = true;
 

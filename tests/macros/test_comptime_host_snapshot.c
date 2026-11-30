@@ -1,11 +1,13 @@
 // CCCC_FLAGS: --comptime-allow=fs,env
 // Static buffers and caller-owned results libc returns are readable at
 // comptime.
-#include[[cccc::comptime]] < locale.h>
-#include[[cccc::comptime]] < pwd.h>
-#include[[cccc::comptime]] < stdlib.h>
-#include[[cccc::comptime]] < string.h>
-#include[[cccc::comptime]] < unistd.h>
+#pragma cccc comptime begin
+#include <locale.h>
+#include <pwd.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#pragma cccc comptime end
 
 [[cccc::comptime]]
 int probe(void) {

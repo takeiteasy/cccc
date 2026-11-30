@@ -6,7 +6,9 @@
 // CCCC_NO_INCLUDE_DIR
 // -c=generated for an embedded standard header both @comptime-routed and
 // plainly included has no duplicate struct tm.
-#include @comptime < time.h>
+#pragma cccc comptime begin
+#include <time.h>
+#pragma cccc comptime end
 #include <time.h>
 [[cccc::comptime]]
 void gen(void) {

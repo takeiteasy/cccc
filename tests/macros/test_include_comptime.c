@@ -1,7 +1,9 @@
 // Test #include [[cccc::comptime]]: glob.h is visible only during the comptime
 // pass. The runtime translation unit never sees glob_t or glob().
 
-#include[[cccc::comptime]] < glob.h>
+#pragma cccc comptime begin
+#include <glob.h>
+#pragma cccc comptime end
 
 [[cccc::comptime]]
 int glob_type_size(void) {

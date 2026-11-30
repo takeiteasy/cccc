@@ -2,7 +2,9 @@
 // CCCC_FLAGS: --disable-ffi
 // CCCC_EXPECT_STDOUT: Error type: FFI Disabled
 // A libc call at comptime is still refused under --disable-ffi (it yields 0).
-#include[[cccc::comptime]] <stdlib.h>
+#pragma cccc comptime begin
+#include <stdlib.h>
+#pragma cccc comptime end
 
 [[cccc::comptime]]
 Node *probe(void) {

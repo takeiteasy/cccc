@@ -1,9 +1,11 @@
 // CCCC_FLAGS: --comptime-allow=fs
 // Directory and glob results libc keeps owning are readable until released.
-#include[[cccc::comptime]] < dirent.h>
-#include[[cccc::comptime]] < glob.h>
-#include[[cccc::comptime]] < stdlib.h>
-#include[[cccc::comptime]] < string.h>
+#pragma cccc comptime begin
+#include <dirent.h>
+#include <glob.h>
+#include <stdlib.h>
+#include <string.h>
+#pragma cccc comptime end
 
 [[cccc::comptime]]
 static int only_null(const struct dirent *e) {

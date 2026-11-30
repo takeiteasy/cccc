@@ -1,9 +1,11 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDOUT: call to 'regfree' argument 0: not a regex_t compiled by regcomp
 // CCCC_EXPECT_STDERR: compile-time macro 'probe' aborted
-#include[[cccc::comptime]] < regex.h>
-#include[[cccc::comptime]] < stdlib.h>
-#include[[cccc::comptime]] < string.h>
+#pragma cccc comptime begin
+#include <regex.h>
+#include <stdlib.h>
+#include <string.h>
+#pragma cccc comptime end
 
 [[cccc::comptime]]
 Node *probe(void) {

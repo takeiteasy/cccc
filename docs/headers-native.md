@@ -21,7 +21,7 @@ CCCC re-emits the source's top-level `#include` lines into the generated C and f
 | Function an input declares before a replayed `#include`, called by that header's bodies | Prototyped ahead of the `#include` |
 | Header that uses the `@attribute` spelling, or includes a CCCC-only header | Not replayed; its types and functions come from the generated C |
 
-A comptime-generated declaration must use a type from a header that is captured into the output. `#include @shared` qualifies; `@comptime`, `@build` and `@test` do not, and `-c=generated` reports an error rather than write C nothing declares the type in. See [macros-global.md](macros-emit.md#what--cgenerated-captures).
+A comptime-generated declaration must use a type from a header that is captured into the output. An include in a `shared` block qualifies; one in a `comptime` block does not, and `-c=generated` reports an error rather than write C nothing declares the type in. See [macros-global.md](macros-emit.md#what--cgenerated-captures).
 
 ### Single-header libraries
 
@@ -65,5 +65,5 @@ Saved output that includes a cached path only works while that cache entry exist
 
 `reflection.h`, `testing.h` and `building.h` are injected implicitly for comptime, test and build files; `#include <reflection.h>` in user code does not resolve, and the public spelling is `<cccc/reflection.h>`.
 
-[^generated]: Other inputs under `-c=generated` are comptime-support modules whose runtime code never reaches the output. Route one directive with `@emit` or `@shared` to opt it in.
+[^generated]: Other inputs under `-c=generated` are comptime-support modules whose runtime code never reaches the output. Put a directive in an emit block, or an include in a `shared` block, to opt it in.
 [^impl]: Details, and the host-layout rule for self-hosting: [native-impl.md](native-impl.md#replayed-includes).

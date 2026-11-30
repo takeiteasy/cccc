@@ -5,7 +5,9 @@
 // forwarded into the comptime program on demand.
 //
 // CCCC_FLAGS: tests/fixtures/comptime_cross_file_1243_helper.c
-#include @comptime "tests/fixtures/comptime_cross_file_1243_helper.h"
+#pragma cccc comptime begin
+#include "tests/fixtures/comptime_cross_file_1243_helper.h"
+#pragma cccc comptime end
 
 [[cccc::comptime]]
 void gen(void) {

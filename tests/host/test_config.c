@@ -169,7 +169,8 @@ static const char ANSWER_C[] = "int main(void) {\n"
 
 // Reads /dev/null from comptime, which needs --comptime-allow=fs.
 static const char FS_C[] =
-    "#include[[cccc::comptime]] <stdio.h>\n"
+    "#pragma cccc comptime begin\n#include <stdio.h>\n#pragma cccc comptime "
+    "end\n"
     "[[cccc::comptime]]\n"
     "int probe(void) {\n"
     "    FILE *f = fopen(\"/dev/null\", \"r\");\n"

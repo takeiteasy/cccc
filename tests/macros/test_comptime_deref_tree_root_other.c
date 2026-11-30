@@ -1,9 +1,11 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDOUT: call to 'tsearch' argument 1: the tree root is not a node libc returned
 // CCCC_EXPECT_STDERR: compile-time macro 'probe' aborted
-#include[[cccc::comptime]] < search.h>
-#include[[cccc::comptime]] < stdlib.h>
-#include[[cccc::comptime]] < string.h>
+#pragma cccc comptime begin
+#include <search.h>
+#include <stdlib.h>
+#include <string.h>
+#pragma cccc comptime end
 
 [[cccc::comptime]] static int cmp_int(const void *a, const void *b) {
     return *(const int *)a - *(const int *)b;

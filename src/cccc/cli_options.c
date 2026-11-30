@@ -78,8 +78,6 @@ const struct option cccc_long_options[] = {
     {"ffi-type-checking", no_argument, 0, 1024},
     {"vm-profile", no_argument, 0, 1056},
     {"entry", required_argument, 0, 'e'},
-    {"comptime-include-all", no_argument, 0, 1050},
-    {"allow-comptime-pp-bleed", no_argument, 0, 1068},
     {"asm-passthru", no_argument, 0, 'A'},
     {"testing", optional_argument, 0, 't'},
     {"test", required_argument, 0, 1061},
@@ -89,7 +87,6 @@ const struct option cccc_long_options[] = {
     {"test-timeout", required_argument, 0, 1065},
     {"test-format", required_argument, 0, 1066},
     {"no-emit-tests", no_argument, 0, 1125}, // #1272
-    {"emit-only", no_argument, 0, 1067},
     {"attr-target", required_argument, 0, 1069},
     {"output-compiler", required_argument, 0, 1153},
     {"no-debug-on-crash", no_argument, 0, 1071},

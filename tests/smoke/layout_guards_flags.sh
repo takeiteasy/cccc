@@ -1,5 +1,5 @@
 # --no-layout-guards output is the default -m output with only the guard lines
-# removed, and --emit-only output carries no guards.
+# removed.
 . "$(dirname "$0")/lib.sh"
 
 cat >prog.c <<'EOS'
@@ -22,6 +22,4 @@ cmp -s expected.txt noguards.txt || {
     diff expected.txt noguards.txt >&2
     fail "--no-layout-guards differs from -m with only the guard lines removed"
 }
-"$CCCC" --emit-only -m prog.c >strict.txt 2>/dev/null || fail "--emit-only -m failed"
-grep -q '_Static_assert' strict.txt && fail "--emit-only output has a layout guard"
 exit 0

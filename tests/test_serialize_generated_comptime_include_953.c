@@ -5,7 +5,9 @@
 // CCCC_HOST_CC
 // -c=generated output for a struct reached only through #include @comptime
 // still emits its definition and does not leak the include.
-#include @comptime "fixtures/lobj_types_953b.h"
+#pragma cccc comptime begin
+#include "fixtures/lobj_types_953b.h"
+#pragma cccc comptime end
 [[cccc::comptime]]
 void gen(void) {
     Type *t  = GetType("LObj");

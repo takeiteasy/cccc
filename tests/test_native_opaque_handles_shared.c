@@ -1,6 +1,8 @@
 // @shared opaque-handle idiom: two distinct opaque types next to a comptime
 // function.
-#include @shared "fixtures/opaque_handles.h"
+#pragma cccc shared begin
+#include "fixtures/opaque_handles.h"
+#pragma cccc shared end
 struct Alpha {
     int tag;
 };

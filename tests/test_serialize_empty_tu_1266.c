@@ -12,7 +12,9 @@
 // stdout ("42") is not asserted here since it interleaves with the
 // serialized output written to the same fd.
 
-#include @comptime <stdio.h>
+#pragma cccc comptime begin
+#include <stdio.h>
+#pragma cccc comptime end
 
 [[cccc::comptime]]
 int helper_1266(int x) {

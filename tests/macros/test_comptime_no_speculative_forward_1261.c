@@ -12,7 +12,9 @@
 // program must compile and f() must fold to 42 at compile time.
 //
 // CCCC_FLAGS: tests/macros/comptime_shared_rt_1261.c
-#include @shared "comptime_shared_rt_1261.h"
+#pragma cccc shared begin
+#include "comptime_shared_rt_1261.h"
+#pragma cccc shared end
 
 [[cccc::comptime]]
 void gen(void) {

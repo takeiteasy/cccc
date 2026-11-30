@@ -1,8 +1,10 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDOUT: call to 'qsort' argument 3: function pointer is NULL
 // CCCC_EXPECT_STDERR: compile-time macro 'probe' aborted
-#include[[cccc::comptime]] < stdlib.h>
-#include[[cccc::comptime]] < string.h>
+#pragma cccc comptime begin
+#include <stdlib.h>
+#include <string.h>
+#pragma cccc comptime end
 
 [[cccc::comptime]]
 Node *probe(void) {

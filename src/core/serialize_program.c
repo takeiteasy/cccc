@@ -3364,14 +3364,14 @@ static bool emit_url_include_rewrite(FILE *f, VirtualMachine *vm,
         return false;
     char *resolved = hashmap_get(&vm->compiler.emit_include_paths, line);
     if (!resolved)
-        // #1324: not necessarily a failed fetch -- an `#include @emit
-        // "https://..."` (preprocess.c's INCLUDE_ROUTE_EMIT branch) pushes
-        // its line into the replay stream and returns before the URL fetch
-        // branch (and its emit_include_paths registration) ever runs, so
-        // this can also mean "never fetched at all".
+        // #1324: not necessarily a failed fetch -- an `#include
+        // "https://..."` in an emit block pushes its line into the replay
+        // stream and returns before the URL fetch branch (and its
+        // emit_include_paths registration) ever runs, so this can also mean
+        // "never fetched at all".
         error("cccc: URL #include was never resolved to a cache entry "
               "(fetch failed, or the directive bypassed the normal fetch "
-              "path, e.g. #include @emit): %s",
+              "path, e.g. an include in an emit block): %s",
               line);
     fprintf(f, "#include \"%s\"\n", resolved);
     return true;
@@ -5408,7 +5408,6 @@ void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
         return;
 
     SerializeContext ctx = {.generated_only = generated_only,
-                            .emit_strict    = vm->compiler.emit_strict != 0,
                             .emit_cccc      = vm->compiler.emit_cccc,
                             .emit_layout_guards =
                                 !vm->compiler.no_layout_guards,
@@ -5544,7 +5543,7 @@ void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
             fprintf(f, "\n");
     }
 
-    // #1241: an @shared-included header's typedef/tag can be referenced by a
+    // #1241: a shared-block header's typedef/tag can be referenced by a
     // *published global's* forward declaration (the #928 loop just below) or
     // by serialize_type_defs_for_owner/serialize_nested_preamble themselves,
     // all of which run ahead of this
@@ -5558,7 +5557,7 @@ void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
     // that leading run now, before any of the passes below, and resume the
     // main replay loop from where it left off (replay_start) so nothing is
     // printed twice. Stop at the first conditional-compilation shell
-    // (#ifdef @emit and friends, test_emit_ordered_ifdef.c) -- that one
+    // (an #ifdef in an emit block, test_emit_ordered_ifdef.c) -- that one
     // must stay interleaved at its pinned position, matching #953.
     EmitEvent *replay_start = vm->compiler.emit_events_head;
     if (generated_only && vm->compiler.emit_events_head) {
@@ -5639,8 +5638,8 @@ void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
                 continue;
             // #1241: this global's own type is a header typedef that
             // nothing in the generated output ever declares (the header
-            // was reached only via a route -- @comptime/@build/@test --
-            // that's never replayed into -c=generated output). Ordering
+            // was reached only inside a comptime block, which is never
+            // replayed into -c=generated output). Ordering
             // can't fix this the way the leading-directive hoist above
             // fixes a merely-late #include; fail loudly instead of writing
             // C the host compiler will reject with "unknown type name".
@@ -5656,9 +5655,9 @@ void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
                 error_tok(vm, obj->tok ? obj->tok : vm->compiler.macro_call_tok,
                           "generated global '%s' uses type '%.*s' from a "
                           "header that is not included in the generated "
-                          "output; route the header with `#include @shared` "
-                          "instead of `@comptime`/`@build`/`@test` so it is "
-                          "emitted too",
+                          "output; include the header inside "
+                          "`#pragma cccc shared begin`/`end` instead of a "
+                          "comptime block so it is emitted too",
                           obj->name, uncaptured->name_len, uncaptured->name);
             fprintf(f, obj->is_static ? "static " : "extern ");
             if (obj->is_tls) // #1022: see serialize_global_var's own comment
@@ -5684,7 +5683,7 @@ void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
         // defines one of its struct-tag types gets function-prototype
         // scope for that tag, conflicting with the type's real,
         // later-in-scope definition (#953); and a function generated
-        // inside a preprocessor-routed `#ifdef` block (test_emit_ordered_
+        // inside an emit-block `#ifdef` (test_emit_ordered_
         // ifdef.c) needs its prototype to stay inside that block, not
         // float above it. Doing this on demand, scanning each function's
         // body for calls to not-yet-declared generated functions right
@@ -5779,10 +5778,9 @@ void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
     // Prepend preprocessor directives routed to generated output.
     // #896: an auto-captured #include line whose resolved file (directly, or
     // transitively through its own plain #includes) contains cccc-only
-    // routing syntax (@comptime/@shared/@emit/@build/@test, or the
-    // [[cccc::...]] spellings) is never re-emitted here -- a downstream
-    // system compiler opening that file directly would choke on syntax it
-    // doesn't understand (see run_native_backend, main.c).
+    // pragma blocks (#pragma cccc comptime/shared/emit) is never re-emitted
+    // here -- a downstream system compiler opening that file directly would
+    // choke on syntax it doesn't understand (see run_native_backend, main.c).
     // serialize_typedef_alias / serialize_type_defs_for_owner compensate by no
     // longer treating that file's types as from_include, so their definitions
     // are still emitted below instead of being silently dropped.

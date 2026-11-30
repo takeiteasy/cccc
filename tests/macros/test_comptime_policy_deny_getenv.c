@@ -1,8 +1,10 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDERR: comptime call to 'getenv' denied \(class env\); pass --comptime-allow=env
-#include[[cccc::comptime]] <stdio.h>
-#include[[cccc::comptime]] <stdlib.h>
-#include[[cccc::comptime]] <string.h>
+#pragma cccc comptime begin
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#pragma cccc comptime end
 
 [[cccc::comptime]]
 int probe(void) {

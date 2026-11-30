@@ -154,7 +154,7 @@ wrote*, not serializer output — there is no fixed dialect floor to protect, so
 
 | Page | Covers |
 |---|---|
-| [build-recipes.md](build-recipes.md) | The build entry, recipes in a program file, `@build` directives |
+| [build-recipes.md](build-recipes.md) | The build entry, recipes in a program file, build-mode directives |
 | [build-targets.md](build-targets.md) | Factory functions, target kinds and the start of the builder API |
 | [build-sources.md](build-sources.md) | Target outputs and source-set helpers |
 | [build-incremental.md](build-incremental.md) | Parallel and incremental builds, header dependencies |

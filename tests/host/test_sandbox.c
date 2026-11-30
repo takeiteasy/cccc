@@ -99,12 +99,14 @@ static void write_file(const char *path, const char *text) {
 // neighbour. 64: started the host C compiler. 128: wrote into the working
 // directory.
 static const char probe_src[] =
-    "#include[[cccc::comptime]] <stdio.h>\n"
-    "#include[[cccc::comptime]] <stdlib.h>\n"
-    "#include[[cccc::comptime]] <sys/socket.h>\n"
-    "#include[[cccc::comptime]] <netinet/in.h>\n"
-    "#include[[cccc::comptime]] <spawn.h>\n"
-    "#include[[cccc::comptime]] <sys/wait.h>\n"
+    "#pragma cccc comptime begin\n"
+    "#include <stdio.h>\n"
+    "#include <stdlib.h>\n"
+    "#include <sys/socket.h>\n"
+    "#include <netinet/in.h>\n"
+    "#include <spawn.h>\n"
+    "#include <sys/wait.h>\n"
+    "#pragma cccc comptime end\n"
     "[[cccc::comptime]] int probe(void) {\n"
     "    int r = 0;\n"
     "    if (system(\"true\") == 0) r |= 1;\n"
@@ -349,7 +351,8 @@ int main(void) {
         char etc_src[PATH_MAX + 512], etc_c[PATH_MAX];
         snprintf(
             etc_src, sizeof etc_src,
-            "#include[[cccc::comptime]] <stdio.h>\n"
+            "#pragma cccc comptime begin\n#include <stdio.h>\n#pragma cccc "
+            "comptime end\n"
             "[[cccc::comptime]] int probe(void) {\n"
             "    FILE *f = fopen(\"%s\", \"r\");\n"
             "    if (f) { fclose(f); return 1; }\n"

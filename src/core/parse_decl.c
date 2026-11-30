@@ -2338,17 +2338,15 @@ void cc_parse_file_scope_chain(VirtualMachine *vm, Token *tok) {
 // (vm->compiler.macro_file_scope), regardless of where in the comptime
 // parse the miss that triggered this happened.
 //
-// Contained: a malformed splice (most plausibly reachable only via
-// --comptime-include-all widening the index into an exotic system-header
-// declaration cccc can't parse in isolation) degrades to returning false --
-// an ordinary "not found" at the use site -- instead of the longjmp/exit an
-// uncontained error_tok()/error_at() would perform out of the whole
-// compile. Not fully transactional: a declaration that fails partway
-// through may leave an inert (never looked up again) partial Obj in
-// vm->compiler.globals or a partial scope registration. Accepted as a
-// bounded, one-shot cost -- the caller marks the failing entry CD_FAILED
-// and never retries it -- rather than adding a full scope/globals
-// snapshot-restore for what should be a rare path.
+// Contained: a malformed splice (most plausibly an exotic declaration cccc
+// can't parse in isolation) degrades to returning false -- an ordinary "not
+// found" at the use site -- instead of the longjmp/exit an uncontained
+// error_tok()/error_at() would perform out of the whole compile. Not fully
+// transactional: a declaration that fails partway through may leave an inert
+// (never looked up again) partial Obj in vm->compiler.globals or a partial
+// scope registration. Accepted as a bounded, one-shot cost -- the caller marks
+// the failing entry CD_FAILED and never retries it -- rather than adding a full
+// scope/globals snapshot-restore for what should be a rare path.
 bool cc_parse_splice_range(VirtualMachine *vm, Token *tok) {
     Obj     *saved_locals        = vm->compiler.locals;
     Obj     *saved_current_fn    = vm->compiler.current_fn;

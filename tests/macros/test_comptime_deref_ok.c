@@ -1,12 +1,14 @@
 // Libc calls that follow pointers stored in their arguments accept valid ones.
-#include[[cccc::comptime]] < dirent.h>
-#include[[cccc::comptime]] < getopt.h>
-#include[[cccc::comptime]] < iconv.h>
-#include[[cccc::comptime]] < regex.h>
-#include[[cccc::comptime]] < search.h>
-#include[[cccc::comptime]] < stdlib.h>
-#include[[cccc::comptime]] < string.h>
-#include[[cccc::comptime]] < wchar.h>
+#pragma cccc comptime begin
+#include <dirent.h>
+#include <getopt.h>
+#include <iconv.h>
+#include <regex.h>
+#include <search.h>
+#include <stdlib.h>
+#include <string.h>
+#include <wchar.h>
+#pragma cccc comptime end
 
 [[cccc::comptime]]
 static int cmp_int(const void *a, const void *b) {

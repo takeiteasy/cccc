@@ -613,7 +613,6 @@ char *cc_object_macro_text(VirtualMachine *vm, const char *name);
 char **cc_member_alias_macro_names(VirtualMachine *vm);
 Token *preprocess(VirtualMachine *vm, Token *tok);
 bool is_compiler_owned_header(const char *name);
-void isolate_comptime_macros(VirtualMachine *vm);
 void drop_system_function_macros(VirtualMachine *vm);
 bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
                             bool emit_scan);
@@ -658,15 +657,6 @@ typedef enum {
     ATTR_MARK_BUILD,
     ATTR_MARK_BUILD_TARGET,
 } AttrMarker;
-// Where `#include [[cccc::name]]` sends the included file.
-typedef enum {
-    INCLUDE_ROUTE_NORMAL,
-    INCLUDE_ROUTE_COMPTIME,
-    INCLUDE_ROUTE_EMIT,
-    INCLUDE_ROUTE_SHARED,
-    INCLUDE_ROUTE_BUILD,
-    INCLUDE_ROUTE_TEST,
-} IncludeRoute;
 typedef struct VarAttr VarAttr;
 struct AttrDef;
 // Where an attribute was written.
@@ -697,7 +687,6 @@ typedef struct AttrDef {
     unsigned     flags;
     AttrApplyFn *apply; // NULL: not applied by the parser
     AttrMarker   marker;
-    IncludeRoute route; // INCLUDE_ROUTE_NORMAL: not an include route
     const char  *gnu_name; // a standard attribute's GNU name, when it differs
     const char  *msvc_name; // the __declspec name; NULL: no MSVC form
 } AttrDef;

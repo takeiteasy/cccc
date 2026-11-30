@@ -1,6 +1,10 @@
 // A global of a shared header typedef round-trips under -c=native.
-#include @shared "fixtures/shared_typedef_1241.h"
-#include @comptime < stdio.h>
+#pragma cccc shared begin
+#include "fixtures/shared_typedef_1241.h"
+#pragma cccc shared end
+#pragma cccc comptime begin
+#include <stdio.h>
+#pragma cccc comptime end
 [[cccc::comptime]]
 void gen(void) {
     Type *byte_ty = GetType("MyByte1241");

@@ -15,7 +15,9 @@
 // (every generated body is Quote() text referencing `ccccl_nil` / `ccccl_t`
 // from an @shared header) is examples/ccccl, exercised by its own `make
 // check` / `make native`.
-#include @shared "quote_shared_extern_global_1258.h"
+#pragma cccc shared begin
+#include "quote_shared_extern_global_1258.h"
+#pragma cccc shared end
 
 int shared_base_1258 = 40;
 int shared_bump_1258 = 2;

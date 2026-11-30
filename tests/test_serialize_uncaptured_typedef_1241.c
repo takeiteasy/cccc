@@ -10,7 +10,9 @@
 // (test_serialize_shared_typedef_1241.c) exercises, cc_serialize_program
 // now fails loudly (find_generated_uncaptured_typedef, serialize_type.c)
 // instead of silently writing C the host compiler will reject.
-#include @comptime "test_serialize_shared_typedef_1241.h"
+#pragma cccc comptime begin
+#include "test_serialize_shared_typedef_1241.h"
+#pragma cccc comptime end
 
 [[cccc::comptime]]
 void gen_typedef_global(void) {

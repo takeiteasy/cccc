@@ -1,8 +1,10 @@
 // Test #include [[cccc::emit]]: the directive is routed to serialized output
 // without entering the runtime translation unit.
 
-#include[[cccc::emit]] < stddef.h>
-#include[[cccc::emit]] < stddef.h>
+#pragma cccc emit begin
+#include <stddef.h>
+#include <stddef.h>
+#pragma cccc emit end
 
 [[cccc::comptime]]
 void gen_answer(void) {

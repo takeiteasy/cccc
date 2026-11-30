@@ -7,7 +7,9 @@
 // callees, or the chain stops being forwarded partway through.
 //
 // CCCC_FLAGS: tests/fixtures/comptime_deep_chain_1257.c
-#include @comptime "tests/fixtures/comptime_deep_chain_1257.h"
+#pragma cccc comptime begin
+#include "tests/fixtures/comptime_deep_chain_1257.h"
+#pragma cccc comptime end
 
 [[cccc::comptime]]
 void gen(void) {

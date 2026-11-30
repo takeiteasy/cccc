@@ -1,8 +1,10 @@
 // CCCC_FLAGS: --comptime-allow=fs
 // getline/getdelim loops at comptime reuse and grow the guest buffer.
-#include[[cccc::comptime]] < stdio.h>
-#include[[cccc::comptime]] < stdlib.h>
-#include[[cccc::comptime]] < string.h>
+#pragma cccc comptime begin
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#pragma cccc comptime end
 
 [[cccc::comptime]]
 int probe(void) {

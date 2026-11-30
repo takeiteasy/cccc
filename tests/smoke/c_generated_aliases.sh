@@ -1,5 +1,5 @@
 # -c=generated with no -o writes ./a.gen.c; -cgen, -cg and --compile=generated
-# alias it; -G is gone; --emit-only and --attr-target are accepted.
+# alias it; -G is gone; --attr-target is accepted.
 . "$(dirname "$0")/lib.sh"
 
 cat >gen.c <<'EOS'
@@ -24,4 +24,4 @@ for alias in -cgen -cg --compile=generated; do
 done
 
 expect_fail "$CCCC" -G gen.c
-expect_exit 0 "$CCCC" -c=generated --attr-target=gnu --emit-only -o attr.c gen.c
+expect_exit 0 "$CCCC" -c=generated --attr-target=gnu -o attr.c gen.c

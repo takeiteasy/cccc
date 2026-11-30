@@ -1,4 +1,6 @@
-#include @shared < glob.h>
+#pragma cccc shared begin
+#include <glob.h>
+#pragma cccc shared end
 
 [[cccc::comptime]]
 int glob_type_size(void) {

@@ -45,11 +45,11 @@ The `glob` call reads the filesystem, so it needs `--comptime-allow=fs` ([compti
 | Function definitions | `[[cccc::comptime]]` |
 | Variable and struct declarations | Comptime variables |
 | `#include` | Comptime-only, invisible to runtime code |
-| Directives marked `@emit` | Copied to generated output |
-| `#pragma cccc emit begin ... end` | A runtime escape sub-block; several allowed ([macros-emit.md](macros-emit.md#emit-blocks)) |
+| Directives in an emit block | Copied to generated output |
+| `#pragma cccc emit begin ... end` | A runtime escape block, at file scope or inside a comptime block ([macros-emit.md](macros-emit.md#emit-blocks)) |
 | Explicit `[[cccc::comptime]]` | Respected; explicit attributes win |
 
-Comptime and emit contexts may alternate, but a second `comptime begin` inside a comptime context (or `emit begin` inside emit) is an error, and an emit context needs an enclosing comptime one.
+Comptime and emit contexts may alternate, but a second `comptime begin` inside a comptime context (or `emit begin` inside emit) is an error.
 
 ### Bare form
 

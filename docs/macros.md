@@ -4,13 +4,6 @@ Compile-time macros are C functions that CCCC compiles and runs during
 compilation. They can inspect compile-time types, build AST nodes, generate
 functions and global variables, and replace macro call sites with generated code.
 
-A worked, real-world use of the comptime pass — a small Lisp compiler that
-runs entirely inside a comptime function, lowering a `.lisp` source file to
-plain generated C — lives in
-[`examples/ccccl/`](../examples/ccccl); its README covers the
-`-c=generated`/`-c=native` invocation shapes and the AST-building patterns
-used to get there.
-
 A macro function is declared by annotating it with `[[cccc::comptime]]` (C23
 attribute syntax), `__attribute__((comptime))` (GNU attribute syntax), or the
 concise `@comptime` shorthand. The `__comptime` and `__comptime__` keyword
@@ -121,7 +114,7 @@ A template cannot hold `_Pragma`: it is parsed without preprocessing.
 | [macros-emit.md](macros-emit.md) | Emitting directives, emit blocks, attributes on generated functions |
 | [macros-call-site.md](macros-call-site.md) | Call-site expansion with `Node *` macros |
 | [macros-helpers.md](macros-helpers.md) | Helper functions and comptime blocks |
-| [macros-includes.md](macros-includes.md) | Include routing (`@comptime`, `@shared`) and `@build`/`@test` directives |
+| [macros-includes.md](macros-includes.md) | Include blocks (`comptime`, `shared`, `emit`) and mode macros |
 | [macros-variables.md](macros-variables.md) | Comptime variables and `constexpr` readback |
 | [macros-quoting.md](macros-quoting.md) | `Quote`, `QuoteN` and splicing |
 | [macros-templates.md](macros-templates.md) | Templates in generated bodies, `QuoteLazy`, labels |

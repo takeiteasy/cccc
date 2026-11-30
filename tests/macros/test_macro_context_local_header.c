@@ -1,4 +1,6 @@
-#include @shared "macro_context_local.h"
+#pragma cccc shared begin
+#include "macro_context_local.h"
+#pragma cccc shared end
 
 [[cccc::comptime]]
 int local_header_type_size(void) {

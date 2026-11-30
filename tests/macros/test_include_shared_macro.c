@@ -1,6 +1,8 @@
 // #include @shared makes header #defines visible to both runtime and comptime.
 // COMPTIME_SECRET must be usable inside a comptime function body.
-#include @shared "comptime_macro_header.h"
+#pragma cccc shared begin
+#include "comptime_macro_header.h"
+#pragma cccc shared end
 
 [[cccc::comptime]]
 int get_secret(void) {

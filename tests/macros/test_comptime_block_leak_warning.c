@@ -4,7 +4,7 @@
 // CCCC_EXPECT_STDERR: warning:.*unclosed #pragma cccc comptime
 // begin.*\[-Wcomptime-block-leak\]
 
-#include @shared "comptime_block_leak.h"
+#include "comptime_block_leak.h"
 
 [[cccc::comptime]]
 void generate_result(void) {

@@ -1,9 +1,11 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_FLAGS: --comptime-allow=bogus
 // CCCC_EXPECT_STDERR: --comptime-allow: unknown class 'bogus'
-#include[[cccc::comptime]] <stdio.h>
-#include[[cccc::comptime]] <stdlib.h>
-#include[[cccc::comptime]] <string.h>
+#pragma cccc comptime begin
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#pragma cccc comptime end
 
 [[cccc::comptime]]
 int probe(void) {

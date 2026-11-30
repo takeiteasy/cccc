@@ -1,9 +1,11 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDOUT: call to 'wcsrtombs' argument 1 \[0\]: Read of 4 byte\(s\) at .* is outside VM memory
 // CCCC_EXPECT_STDERR: compile-time macro 'probe' aborted
-#include[[cccc::comptime]] < stdlib.h>
-#include[[cccc::comptime]] < string.h>
-#include[[cccc::comptime]] < wchar.h>
+#pragma cccc comptime begin
+#include <stdlib.h>
+#include <string.h>
+#include <wchar.h>
+#pragma cccc comptime end
 
 [[cccc::comptime]]
 Node *probe(void) {

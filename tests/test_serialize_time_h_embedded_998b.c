@@ -5,7 +5,9 @@
 // CCCC_NO_INCLUDE_DIR
 // -c=generated for an embedded standard header reached only through #include
 // @comptime still derives its definition.
-#include @comptime < time.h>
+#pragma cccc comptime begin
+#include <time.h>
+#pragma cccc comptime end
 [[cccc::comptime]]
 void gen(void) {
     Obj *fn = MakeFunction("use_it", GetType("int"));

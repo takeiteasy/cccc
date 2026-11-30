@@ -1,7 +1,7 @@
 // EXPECT_COMPILE_ERROR
-// Regular #include declarations are NOT forwarded to comptime by default.
+// Regular #include declarations are NOT forwarded to comptime.
 // glob_t from <glob.h> must be unavailable inside the comptime function
-// unless the include is annotated @shared or @comptime.
+// unless the include is inside a comptime or shared block.
 
 #include <glob.h>
 

@@ -1,6 +1,8 @@
 // Every surviving tsearch node stays readable while tdelete removes keys in a
 // scrambled order (nodes with two children included).
-#include[[cccc::comptime]] < search.h>
+#pragma cccc comptime begin
+#include <search.h>
+#pragma cccc comptime end
 
 [[cccc::comptime]]
 static int cmp_int(const void *a, const void *b) {

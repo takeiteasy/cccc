@@ -3633,7 +3633,7 @@ static bool typedef_name_is_header_supplied(SerializeContext *ctx,
 
 static bool type_def_is_from_include_suppressed(SerializeContext *ctx,
                                                 Type             *ty) {
-    if (!ty || ctx->emit_strict)
+    if (!ty)
         return false;
     TypeName *tag   = find_tag_name(ctx, ty);
     TypeName *alias = find_typedef_name(ctx, ty);
@@ -3701,7 +3701,7 @@ static bool type_def_is_from_include_suppressed(SerializeContext *ctx,
 // that really is a copy_type() of the named typedef (parse_typedef()'s own
 // discipline for a non-aggregate alias), so a plain builtin never matches.
 TypeName *find_generated_uncaptured_typedef(SerializeContext *ctx, Type *ty) {
-    if (!ty || !ctx->generated_only || ctx->emit_strict)
+    if (!ty || !ctx->generated_only)
         return NULL;
     // Peel down to the named type a published global's own declaration
     // would reference -- an array-of-typedef or pointer-to-typedef global
@@ -3918,16 +3918,6 @@ static bool type_contains_compiler_owned_layout(SerializeContext *ctx, Type *ty,
 //   - !ctx->emit_layout_guards: --no-layout-guards.
 //   - ctx->emit_cccc: this output is CCCC dialect fed back into CCCC's own
 //     front end, not a real host compiler -- the guard would be tautological.
-//   - ctx->emit_strict (--emit-only): type_def_is_from_include_suppressed()
-//     returns false unconditionally under emit_strict (see its own comment),
-//     which collapses both host-owned exclusions below to false too. A
-//     from_include struct's body IS emitted under emit_strict (no auto-
-//     captured #include to defer to), but CCCC's bundled headers already
-//     carry their own per-platform _Static_asserts for exactly these types
-//     (include/sys/stat.h, signal.h, fts.h, aio.h, mqueue.h, ndbm.h --
-//     same trap serialize_static_assert()'s own doc comment warns about);
-//     re-deriving a second, unconditional guard here would duplicate or
-//     conflict with those. Documented residual, docs/native.md.
 //   - No name to write the assert with at all (neither tag nor alias).
 //   - type_layout_is_host_owned(): `ty` defers to the host's own real
 //     layout already (an ordinary from_include struct/union/enum) -- no
@@ -3937,7 +3927,7 @@ static bool type_contains_compiler_owned_layout(SerializeContext *ctx, Type *ty,
 static void serialize_layout_guards(FILE *f, SerializeContext *ctx, Type *ty,
                                     TypeName *tag, TypeName *alias,
                                     int indent) {
-    if (!ctx->emit_layout_guards || ctx->emit_cccc || ctx->emit_strict)
+    if (!ctx->emit_layout_guards || ctx->emit_cccc)
         return;
     if (!tag && !alias)
         return;
@@ -4155,7 +4145,7 @@ static bool aggregate_typedef_is_definition(SerializeContext *ctx,
 // on the exact same rule -- a divergent copy here is how #892's AttrTarget
 // regression happened.
 bool typedef_alias_header_suppressed(SerializeContext *ctx, TypeName *alias) {
-    if (ctx->generated_only || ctx->emit_strict || alias->always_emit)
+    if (ctx->generated_only || alias->always_emit)
         return false;
     if (alias->from_include)
         return true;

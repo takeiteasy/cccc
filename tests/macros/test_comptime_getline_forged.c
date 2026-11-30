@@ -1,7 +1,9 @@
 // CCCC_FLAGS: --comptime-allow=fs
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDERR: compile-time macro 'probe' aborted
-#include[[cccc::comptime]] < stdio.h>
+#pragma cccc comptime begin
+#include <stdio.h>
+#pragma cccc comptime end
 
 [[cccc::comptime]]
 Node *probe(void) {

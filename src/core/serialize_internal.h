@@ -133,17 +133,11 @@ typedef struct {
     Obj      *current_fn;
     bool generated_only; // skip header typedefs; output is consumed alongside
                          // normal headers
-    // #891: --emit-only suppresses auto-capture (preprocess.c), so under it
-    // the primary file's own #include directives are NOT re-emitted -- a
-    // header-sourced typedef/tag has no re-emitted #include to collide with
-    // and must still be serialized. Only skip has_include gates when this
-    // is false.
-    bool emit_strict;
     bool emit_cccc; // --emit-cccc: serialize cccc dialect syntax instead of
                     // dropping it
     // #1172: mirrors !vm->compiler.no_layout_guards -- true unless
     // --no-layout-guards was given. Read by serialize_layout_guards() (which
-    // also independently bails under emit_cccc/emit_strict; see its own
+    // also independently bails under emit_cccc; see its own
     // comment) so a single flag check at each aggregate-def call site covers
     // every guard-emission path.
     bool emit_layout_guards;

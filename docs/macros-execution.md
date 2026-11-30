@@ -20,8 +20,8 @@ Global generation compiles before the main parse. Declarations resolve **on dema
 | Function definitions | By signature; the body is pulled in only if comptime code calls it or takes its address[^body] |
 | Uninitialized global object | From the main file, or a file that defines comptime code |
 | Initialized global object | Only from the main file, with a literal-only initializer[^snapshot] |
-| `#define` macros | Only `-D`, `@shared` and `reflection.h` macros |
-| System headers (`<glob.h>`) | Only with `--comptime-include-all`, or `@shared`/`@comptime` routing |
+| `#define` macros | Every file-scope `#define`, `-D` and `reflection.h` macros |
+| System headers (`<glob.h>`) | Only through a `comptime` or `shared` block ([macros-includes.md](macros-includes.md)) |
 
 ```c
 static const char *g_name = "widget";   // visible: literal initializer
@@ -46,13 +46,14 @@ What a file-scope call declares belongs to its own input file: the types and typ
 
 Generated names follow C linkage. A generated `static` function or variable (`FunctionSetStatic()`, `GlobalVarSetStatic()`) is private to its input, so each input generates its own `helper` and calls reach their own. Two inputs that each generate an external name stop at link time with `redefinition of 'helper'`. One input cannot generate a name twice: `MakeFunction()` and `GlobalVar()` report `expected unique generated function name` (or `global name`).
 
-A header's `@comptime` functions and variables are shared by every input that includes it. Two inputs may define the same name only with identical text; a different definition stops with `comptime function 'k' is already defined differently at a.c:1` (`comptime variable` for a variable).
+A header's comptime functions and variables are shared by every input that includes it. Two inputs may define the same name only with identical text; a different definition stops with `comptime function 'k' is already defined differently at a.c:1` (`comptime variable` for a variable).
 
-### Sharing `#define` macros
+### Macros
+
+A file-scope `#define` is visible to every comptime body, and `-D` macros too:
 
 ```c
-#define @shared AOT_MAX_SCOPE 64   // comptime and runtime
-#define AOT_OTHER 1                // runtime only
+#define AOT_MAX_SCOPE 64
 
 @comptime Node *gen(void) {
     int floats[AOT_MAX_SCOPE];     // fine
@@ -60,14 +61,7 @@ A header's `@comptime` functions and variables are shared by every input that in
 }
 ```
 
-| To share | Use |
-|---|---|
-| One macro | `#define @shared NAME ...` |
-| A whole header | `#include @shared "h.h"` |
-| Everything, including system headers | `--comptime-include-all` |
-| From the command line | `-D` (survives a later `#define` of the same name) |
-
-`[[cccc::shared]]` and `__attribute__((shared))` are equivalent to `@shared`.
+A `#define` inside one comptime body stays local to it ([macro isolation](#macro-isolation)).
 
 ## Calling code across files
 
@@ -80,7 +74,9 @@ Comptime code can call an ordinary function declared in a header, provided its d
 
 ```c
 /* main.c */
-#include @comptime "helper.h"
+#pragma cccc comptime begin
+#include "helper.h"
+#pragma cccc comptime end
 
 @comptime void gen(void) {
     Obj *fn = MakeFunction("f", GetType("int"));
@@ -99,7 +95,7 @@ cccc main.c helper.c
 |---|---|
 | Function defined in an input file | Its declaration visible, and the `.c` on the command line |
 | Function in a separately compiled object | Not callable: `undefined function in macro bytecode` |
-| Host libc / FFI function | A declaration that reaches comptime (explicit prototype, or `@comptime`/`@shared` header); a plain `#include` does not route it |
+| Host libc / FFI function | A declaration that reaches comptime (explicit prototype, or an include in a `comptime`/`shared` block); a plain `#include` does not route it |
 
 Callees are pulled in transitively. A forwarded body that cannot compile in the isolated comptime context is dropped silently unless comptime code calls it, which is then an error.
 
@@ -118,7 +114,7 @@ Each comptime function body gets its own macro table, so a `#define` in one body
 }
 ```
 
-`reflection.h`, comptime include/pragma blocks, `@shared` headers and `-D` macros are visible to every body. `--allow-comptime-pp-bleed` makes all bodies share one table.
+File-scope macros, `reflection.h`, comptime include blocks and `-D` macros are visible to every body.
 
 ## Comptime calling comptime
 
@@ -133,4 +129,4 @@ A bodyless `@comptime int f(void);` is a no-op; if no definition appears, it is 
 
 [^block]: See [macros-global.md](macros-global.md#returning-a-block). A `Node *`-returning call inside a global's scalar initializer is evaluated after the main parse instead; see [macros-global.md](macros-global.md#comptime-in-global-initializers).
 [^body]: A definition resolves by signature like a prototype. This holds wherever the definition lives: the main file, another input, or a file reached through a declaration-only header. Unused declarations cost nothing, however large; a struct pulls in exactly the types it names.
-[^snapshot]: Comptime code sees a snapshot of the value; writes do not reach the runtime program, and a `Quote` template cannot name the global (it would refer to the comptime copy). Use the return value, an out parameter, or [comptime variables](macros-variables.md#comptime-variables). A declaration-only `extern` brought in with `#include @shared` has no storage in either program, so a template may name it and the linker resolves it. Rationale: [macros-impl.md](macros-impl.md#visibility-of-globals).
+[^snapshot]: Comptime code sees a snapshot of the value; writes do not reach the runtime program, and a `Quote` template cannot name the global (it would refer to the comptime copy). Use the return value, an out parameter, or [comptime variables](macros-variables.md#comptime-variables). A declaration-only `extern` brought in by an include in a `shared` block has no storage in either program, so a template may name it and the linker resolves it. Rationale: [macros-impl.md](macros-impl.md#visibility-of-globals).

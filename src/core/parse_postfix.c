@@ -3622,27 +3622,9 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
             return new_var_node(vm, fn, tok);
         }
 
-        // #887: an identifier that's undefined here only because it's a
-        // #define from the runtime translation unit -- isolate_comptime_macros
-        // strips those before the comptime preprocess/parse, so ordinary
-        // preprocessing has NOT already substituted it, unlike in the rest of
-        // the file. Point at the actual cause and the supported fixes rather
-        // than leaving the reporter to conclude preprocessing is broken.
-        // #888: #define @shared NAME is the closest fix to what a reporter in
-        // this situation usually wants (opt the one macro in, in place,
-        // without moving it to a header) -- list it first.
         char *msg;
         if (vm->compiler.in_macro_mode &&
-            cc_is_source_define_name(vm, tok->loc, tok->len)) {
-            msg = arena_format(
-                vm,
-                "undefined variable '%.*s' (it is a #define from the "
-                "runtime translation unit; #defines are not forwarded into "
-                "comptime bodies -- add @shared to its #define, route the "
-                "header with @shared, pass -D, or use --comptime-include-all)",
-                tok->len, tok->loc);
-        } else if (vm->compiler.in_macro_mode &&
-                   cc_is_dropped_comptime_global(vm, tok->loc, tok->len)) {
+            cc_is_dropped_comptime_global(vm, tok->loc, tok->len)) {
             // #893: an initialized global that the demand-driven declaration
             // index (src/cccc/macros.c, #894) declined to splice in -- either
             // its initializer isn't a self-contained constant, or it isn't
@@ -3653,7 +3635,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
                 "the runtime translation unit; only constant-initialized "
                 "globals declared directly in the main source file are "
                 "forwarded to comptime bodies -- mark it [[cccc::comptime]] "
-                "(see #188), or route its value through a #define @shared)",
+                "(see #188), or route its value through a #define)",
                 tok->len, tok->loc);
         } else if (hid_macro_program_global) {
             // #1250: see the guard's own comment above.

@@ -83,8 +83,6 @@ struct Macro {
     bool              is_pp_operator; // __has_*: evaluated by eval_pp_operator
     int               use_count; // number of times this macro has been expanded
     Token *define_tok; // token at the #define site (the macro name token)
-    bool   is_shared;  // #888: #define @shared NAME -- survives
-                       // isolate_comptime_macros
 };
 
 static Token *preprocess2(VirtualMachine *vm, Token *tok);
@@ -304,41 +302,6 @@ static char *copy_raw_directive_line(VirtualMachine *vm, Token *start) {
     return line;
 }
 
-static char *copy_routed_directive_line(VirtualMachine *vm, Token *hash,
-                                        Token *route_start, Token *route_end) {
-    (void)route_start;
-    Token *directive = hash->next;
-    size_t cap       = 64;
-    size_t len       = 0;
-    char  *line      = arena_alloc(&vm->compiler.parser_arena, cap);
-#define APPEND_BYTES(ptr, n)                                                   \
-    do {                                                                       \
-        size_t need = len + (size_t)(n) + 1;                                   \
-        if (need > cap) {                                                      \
-            char *next = arena_alloc(&vm->compiler.parser_arena, need * 2);    \
-            memcpy(next, line, len);                                           \
-            line = next;                                                       \
-            cap  = need * 2;                                                   \
-        }                                                                      \
-        memcpy(line + len, (ptr), (size_t)(n));                                \
-        len       += (size_t)(n);                                              \
-        line[len]  = '\0';                                                     \
-    } while (0)
-    APPEND_BYTES("#", 1);
-    APPEND_BYTES(directive->loc, directive->len);
-    bool wrote_space = false;
-    for (Token *t = route_end; t && t->kind != TK_EOF && !t->at_bol;
-         t        = t->next) {
-        if (!wrote_space || t->has_space)
-            APPEND_BYTES(" ", 1);
-        APPEND_BYTES(t->loc, t->len);
-        wrote_space = true;
-    }
-#undef APPEND_BYTES
-    normalize_include_operand_spacing(line);
-    return line;
-}
-
 // #1287: a `{`/`}` seen while streaming ordinary tokens through preprocess2()
 // bumps/drops *depth (a local to preprocess2(), threaded through every
 // token-append site so it stays valid across an #include's spliced-in
@@ -466,61 +429,6 @@ static void push_emit_directive(VirtualMachine *vm, char *line, bool dedup) {
         }
     }
     strarray_push(arr, strdup(line));
-}
-
-// The include route attribute `name` selects, or INCLUDE_ROUTE_NORMAL.
-static IncludeRoute route_of(Token *name) {
-    if (name->kind != TK_IDENT)
-        return INCLUDE_ROUTE_NORMAL;
-    const AttrDef *def = lookup_attr(name->loc, name->len);
-    return def ? def->route : INCLUDE_ROUTE_NORMAL;
-}
-
-static bool is_c23_route_attr(Token *tok, IncludeRoute *route, Token **rest) {
-    if (!equal(tok, "[") || !tok->next || !equal(tok->next, "["))
-        return false;
-    Token *p = tok->next->next;
-    if (!equal(p, "cccc") || !p->next || !equal(p->next, ":") ||
-        !p->next->next || !equal(p->next->next, ":") || !p->next->next->next)
-        return false;
-    p              = p->next->next->next;
-    IncludeRoute r = route_of(p);
-    if (r == INCLUDE_ROUTE_NORMAL)
-        return false;
-    if (!p->next || !equal(p->next, "]") || !p->next->next ||
-        !equal(p->next->next, "]"))
-        return false;
-    *route = r;
-    *rest  = p->next->next->next;
-    return true;
-}
-
-static bool is_at_route_attr(Token *tok, IncludeRoute *route, Token **rest) {
-    if (!equal(tok, "@") || !tok->next)
-        return false;
-    IncludeRoute r = route_of(tok->next);
-    if (r == INCLUDE_ROUTE_NORMAL)
-        return false;
-    *route = r;
-    *rest  = tok->next->next;
-    return true;
-}
-
-static bool is_gnu_route_attr(Token *tok, IncludeRoute *route, Token **rest) {
-    if (!equal(tok, "__attribute__") || !tok->next || !equal(tok->next, "(") ||
-        !tok->next->next || !equal(tok->next->next, "(") ||
-        !tok->next->next->next)
-        return false;
-    Token       *p = tok->next->next->next;
-    IncludeRoute r = route_of(p);
-    if (r == INCLUDE_ROUTE_NORMAL)
-        return false;
-    if (!p->next || !equal(p->next, ")") || !p->next->next ||
-        !equal(p->next->next, ")"))
-        return false;
-    *route = r;
-    *rest  = p->next->next->next;
-    return true;
 }
 
 // #1048: true for one of tokenize_private_header()'s own synthetic file
@@ -915,24 +823,6 @@ void cc_preprocessor_end_reload(VirtualMachine *vm, CcPreprocessorState saved) {
     hashmap_restore(&vm->compiler.included_headers, saved.included_headers);
     hashmap_restore(&vm->compiler.guard_macros, saved.guard_macros);
     vm->compiler.cond_incl = saved.cond_incl;
-}
-
-static IncludeRoute read_include_route(Token **tok_ptr) {
-    IncludeRoute route = INCLUDE_ROUTE_NORMAL;
-    Token       *rest  = NULL;
-    Token       *tok   = *tok_ptr;
-    // Route attributes must appear on the same line as the directive. A token
-    // with at_bol=true starts a new line and cannot be part of the current
-    // directive — so it is never a route attribute. Without this guard,
-    // [[cccc::comptime]] at the start of the next line after a #endif would
-    // be misidentified as a routing attribute, leaving cond_incl unpopped.
-    if (tok->at_bol)
-        return INCLUDE_ROUTE_NORMAL;
-    if (is_c23_route_attr(tok, &route, &rest) ||
-        is_at_route_attr(tok, &route, &rest) ||
-        is_gnu_route_attr(tok, &route, &rest))
-        *tok_ptr = rest;
-    return route;
 }
 
 // Returns true for any #pragma cccc directive. Used to route context-control
@@ -2187,22 +2077,6 @@ static Macro *find_macro(VirtualMachine *vm, Token *tok) {
     return hashmap_get2(&vm->compiler.macros, tok->loc, tok->len);
 }
 
-// #887: used by parse.c's undefined-variable diagnostic (in_macro_mode only)
-// to tell a genuinely undefined identifier apart from one that's only
-// invisible because isolate_comptime_macros stripped it before the comptime
-// preprocess/parse (source-file #defines are never forwarded into comptime
-// bodies -- see docs/macros.md). Looks the name up in the pre-isolation
-// snapshot taken by compile_macro_program (macro_snapshot_backup), which
-// stays populated for the lifetime of that compile. define_tok is non-NULL
-// only for a #define with a real source site (NULL for CCCC builtins and
-// -D command-line defines, which the comptime pass forwards anyway).
-bool cc_is_source_define_name(VirtualMachine *vm, const char *name, int len) {
-    if (!vm->compiler.has_macro_snapshot)
-        return false;
-    Macro *m = hashmap_get2(&vm->compiler.macro_snapshot_backup, name, len);
-    return m && m->define_tok != NULL;
-}
-
 static Macro *add_macro(VirtualMachine *vm, char *name, int name_len,
                         bool is_objlike, Token *body, Token *define_tok) {
     Macro *m = arena_alloc(&vm->compiler.parser_arena, sizeof(Macro));
@@ -2316,19 +2190,6 @@ static MacroParam *read_macro_params(VirtualMachine *vm, Token **rest,
 
 static void read_macro_definition(VirtualMachine *vm, Token **rest,
                                   Token *tok) {
-    // #888: #define @shared NAME ... opts this one macro into visibility
-    // during the isolated comptime preprocessing pass (isolate_comptime_macros
-    // keeps entries with is_shared set even though define_tok != NULL). Any
-    // other route attribute on #define is rejected by the caller before this
-    // function is reached, so the only route possible here is SHARED or NORMAL.
-    bool         is_shared  = false;
-    Token       *route_rest = tok;
-    IncludeRoute route      = read_include_route(&route_rest);
-    if (route == INCLUDE_ROUTE_SHARED) {
-        is_shared = true;
-        tok       = route_rest;
-    }
-
     if (tok->kind != TK_IDENT)
         error_tok(vm, tok, "macro name must be an identifier");
     char  *name     = arena_strndup(vm, tok->loc, tok->len);
@@ -2353,7 +2214,6 @@ static void read_macro_definition(VirtualMachine *vm, Token **rest,
                       name_tok);
         note_member_alias_macro(vm, name_tok, m->body);
     }
-    m->is_shared = is_shared;
     // The macro keeps name_tok (define_tok) and copies of its body; the rest
     // of the line is dead.
     release_skipped(vm, name_tok, name_tok->next, *rest);
@@ -4133,46 +3993,6 @@ static PPDir pp_directive(Token *tok) {
     return PP_NONE;
 }
 
-static bool is_pp_directive_kw(Token *tok) {
-    static const char *kws[] = {
-        "define", "undef",   "if",     "ifdef", "ifndef",  "elif", "else",
-        "endif",  "include", "pragma", "error", "warning", "line", NULL,
-    };
-    for (int i = 0; kws[i]; i++)
-        if (equal(tok, (char *)kws[i]))
-            return true;
-    return false;
-}
-
-// Rewrite @<ppkeyword> rest-of-line to #<ppkeyword> @<opposite_route>
-// rest-of-line. Opposite route: CTX_COMPTIME -> "emit"; all other contexts ->
-// "comptime". Returns false (tok_ptr unchanged) if the current token is not
-// @<ppkeyword>. Must be called before try_rewrite_at_attr to prevent @define
-// etc. from being mangled into __attribute__((define)).
-static bool try_rewrite_at_directive(VirtualMachine *vm, Token **tok_ptr) {
-    Token *tok = *tok_ptr;
-    if (!equal(tok, "@") || !tok->next || tok->next->kind != TK_IDENT)
-        return false;
-    Token *kw = tok->next;
-    if (!is_pp_directive_kw(kw))
-        return false;
-    ComptimeCtxEntry *top = ctx_top(vm);
-    const char       *route =
-        (top && top->type == CTX_COMPTIME) ? "emit" : "comptime";
-    char  *src = arena_format(vm, "#%.*s @%s ", (int)kw->len, kw->loc, route);
-    Token *new_toks =
-        tokenize(vm, new_file(vm, tok->file->name, tok->file->file_no, src));
-    Token *last = new_toks;
-    while (last->next && last->next->kind != TK_EOF) {
-        tok_rare_mut(vm, last)->src_site = kw;
-        last           = last->next;
-    }
-    tok_rare_mut(vm, last)->src_site = kw;
-    last->next     = kw->next;
-    *tok_ptr   = new_toks;
-    return true;
-}
-
 // Rewrite @identifier or @identifier(args) into the equivalent attribute form
 // before try_extract_attr_macro runs. The target form depends on the attribute
 // registry: ATTR_CCCC -> [[cccc::name(args)]], ATTR_STD -> [[name(args)]],
@@ -5890,11 +5710,30 @@ static Token *handle_pragma_body(VirtualMachine *vm, Token *tok) {
             if (top && top->type == CTX_EMIT)
                 error_tok(vm, tok,
                           "#pragma cccc emit: blocks cannot be nested");
-            if (!top || top->type != CTX_COMPTIME)
-                error_tok(
-                    vm, tok,
-                    "#pragma cccc emit requires an active comptime context");
             ctx_push(vm, CTX_EMIT, true, tok->file, tok);
+            return skip_line(vm, after->next);
+        } else if (equal(sub, "shared")) {
+            Token *after = sub->next;
+            if (after && equal(after, "end")) {
+                ComptimeCtxEntry *top = ctx_top(vm);
+                if (!top || top->type != CTX_SHARED)
+                    error_tok(
+                        vm, tok,
+                        "stray #pragma cccc shared end without matching begin");
+                ctx_pop(vm);
+                return skip_line(vm, after->next);
+            }
+            if (!after || after->kind == TK_EOF || after->at_bol ||
+                !equal(after, "begin"))
+                error_tok(
+                    vm,
+                    after && !after->at_bol && after->kind != TK_EOF ? after
+                                                                     : tok,
+                    "expected 'begin' or 'end' after '#pragma cccc shared'");
+            if (ctx_top(vm))
+                error_tok(vm, tok,
+                          "#pragma cccc shared: blocks cannot be nested");
+            ctx_push(vm, CTX_SHARED, true, tok->file, tok);
             return skip_line(vm, after->next);
         } else if (equal(sub, "end")) {
             ComptimeCtxEntry *top = ctx_top(vm);
@@ -6016,11 +5855,6 @@ static char *resolve_comptime_include_path(VirtualMachine *vm, Token *start_tok,
     return resolved;
 }
 
-static void queue_comptime_directive(VirtualMachine *vm, char *line) {
-    if (line && *line)
-        strarray_push(&vm->compiler.comptime_pending_includes, line);
-}
-
 // Visit all tokens in `tok` while evaluating preprocessing
 // macros and directives.
 static Token *preprocess2(VirtualMachine *vm, Token *tok) {
@@ -6052,8 +5886,6 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
 
         if (ctx_top(vm) && ctx_top(vm)->type == CTX_EMIT) {
             Token *start = tok;
-            if (try_rewrite_at_directive(vm, &tok))
-                continue;
             if (is_hash(start)) {
                 if (is_pragma_cccc(start)) {
                     tok = handle_pragma_body(vm, tok->next->next);
@@ -6080,20 +5912,9 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                     }
                     continue;
                 }
-                {
-                    Token *route_start = start->next->next;
-                    Token *route_after = route_start;
-                    if (route_start && read_include_route(&route_after) ==
-                                           INCLUDE_ROUTE_COMPTIME) {
-                        char *line = copy_routed_directive_line(
-                            vm, start, route_start, route_after);
-                        queue_comptime_directive(vm, line);
-                        tok = skip_line(vm, route_after);
-                        continue;
-                    }
-                }
                 char *line = copy_raw_directive_line(vm, start);
-                push_emit_directive(vm, line, false);
+                push_emit_directive(vm, line,
+                                    pp_directive(start->next) == PP_INCLUDE);
                 cur = append_emit_marker_tokens(vm, cur, start, line);
                 tok = skip_line(vm, tok->next);
                 continue;
@@ -6205,11 +6026,8 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
             // attribute blocks before they reach the parser. On a match,
             // the definition is extracted into the MacroFn/ComptimeVar list
             // and tok is advanced past it; nothing is added to the output.
-            // @<ppkeyword> is rewritten to #<keyword> @<opposite_route> before
             // @name / @name(args) is rewritten to the canonical attribute form
             // so that try_extract_attr_macro sees [[cccc::name(...)]] as usual.
-            if (try_rewrite_at_directive(vm, &tok))
-                continue;
             if (try_rewrite_at_attr(vm, &tok))
                 continue;
             if (try_rewrite_cccc_keyword_attr(vm, &tok))
@@ -6303,116 +6121,17 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
             continue;
         }
 
-        Token       *route_start     = tok->next;
-        Token       *route_after     = route_start;
-        IncludeRoute directive_route = read_include_route(&route_after);
-        // #896: a directive using any cccc-only routing taints its own file
-        // -- that syntax is never valid to a downstream system compiler, so
-        // the file can't be re-emitted as a raw #include for -c=native. This
-        // applies regardless of which file the directive is in, not just the
-        // primary file (see run_native_backend's re-emission filter).
-        if (directive_route != INCLUDE_ROUTE_NORMAL && start->file)
+        // Directives inside a comptime or shared block are never valid to a
+        // downstream system compiler, so their file can't be re-emitted as a
+        // raw #include for -c=native (see run_native_backend's re-emission
+        // filter).
+        ComptimeCtxEntry *dir_ctx   = ctx_top(vm);
+        bool              in_shared = dir_ctx && dir_ctx->type == CTX_SHARED &&
+                                      start->file == dir_ctx->file;
+        if (start->file &&
+            (in_shared || (dir_ctx && dir_ctx->type == CTX_COMPTIME &&
+                           pp_directive(tok) == PP_INCLUDE)))
             mark_cccc_only_file(vm, start->file->name);
-        if (directive_route == INCLUDE_ROUTE_EMIT) {
-            char *line =
-                copy_routed_directive_line(vm, start, route_start, route_after);
-            push_emit_directive(vm, line, pp_directive(tok) == PP_INCLUDE);
-            cur = append_emit_marker_tokens(vm, cur, start, line);
-            tok = skip_line(vm, route_after);
-            continue;
-        }
-        if (directive_route == INCLUDE_ROUTE_COMPTIME) {
-            // #include @comptime "local.h" needs its relative path resolved
-            // here — the generic copy_routed_directive_line text path below
-            // would otherwise replay the raw quoted filename under the
-            // synthetic <comptime-include> file, which has no directory of
-            // its own to resolve against (ticket #684). Other directives
-            // routed with @comptime (#define, #if, ...) don't reference a
-            // filesystem path, so they keep the original text-copy path.
-            if (pp_directive(tok) == PP_INCLUDE) {
-                bool   is_dquote;
-                int    filename_len;
-                Token *rest     = route_after;
-                char  *filename = read_include_filename(
-                    vm, &rest, route_after, &is_dquote, &filename_len);
-                char *resolved = resolve_comptime_include_path(
-                    vm, start, filename, filename_len, is_dquote);
-                queue_comptime_include(vm, resolved ? resolved : filename,
-                                       resolved ? false : is_dquote);
-                tok = skip_line(vm, rest);
-                continue;
-            }
-            char *line =
-                copy_routed_directive_line(vm, start, route_start, route_after);
-            queue_comptime_directive(vm, line);
-            tok = skip_line(vm, route_after);
-            continue;
-        }
-        // @build / @test gate: mode-conditional directive routing.
-        // When the mode is active the route token is stripped and the directive
-        // falls through to the switch for normal processing.
-        // When inactive:
-        //   - if/ifdef/ifndef/elif/elifdef/elifndef → rewrite as #if 0 / #elif
-        //   0
-        //     so the conditional is always false while keeping nesting balanced
-        //   - else/endif → strip route and process normally (must run to
-        //   balance)
-        //   - all other directives (define, undef, include, ...) → silently
-        //   drop
-        if (directive_route == INCLUDE_ROUTE_BUILD ||
-            directive_route == INCLUDE_ROUTE_TEST) {
-            bool  active = (directive_route == INCLUDE_ROUTE_BUILD)
-                               ? vm->compiler.build_mode
-                               : vm->compiler.testing_mode;
-            PPDir d      = pp_directive(tok);
-            if (active) {
-                // Strip the route token; directive falls through to the switch.
-                tok->next = route_after;
-            } else {
-                switch (d) {
-                    case PP_IF:
-                    case PP_IFDEF:
-                    case PP_IFNDEF:
-                    case PP_ELIF:
-                    case PP_ELIFDEF:
-                    case PP_ELIFNDEF: {
-                        // Push a false conditional to maintain nesting balance.
-                        const char *kw  = (d == PP_ELIF || d == PP_ELIFDEF ||
-                                           d == PP_ELIFNDEF)
-                                              ? "elif"
-                                              : "if";
-                        char       *src = arena_format(vm, "#%s 0\n", kw);
-                        Token      *nt =
-                            tokenize(vm, new_file(vm, start->file->name,
-                                                  start->file->file_no, src));
-                        Token *last = nt;
-                        while (last->next && last->next->kind != TK_EOF)
-                            last = last->next;
-                        last->next = skip_line(vm, route_after);
-                        tok        = nt;
-                        continue;
-                    }
-                    case PP_ELSE:
-                    case PP_ENDIF:
-                        // Must run so the conditional stack stays balanced.
-                        tok->next = route_after;
-                        break;
-                    default:
-                        // Silently drop mode-inactive directives.
-                        tok = skip_line(vm, route_after);
-                        continue;
-                }
-            }
-        }
-        // @shared / [[cccc::shared]] is only meaningful on #include and
-        // #define (#888 -- per-macro opt-in into the isolated comptime macro
-        // table); reject it on any other directive before falling into the
-        // switch.
-        if (directive_route == INCLUDE_ROUTE_SHARED &&
-            pp_directive(tok) != PP_INCLUDE && pp_directive(tok) != PP_DEFINE) {
-            error_tok(vm, route_start,
-                      "@shared is only valid on #include or #define");
-        }
 
         // Auto-capture: when not using --emit-only, record directives from any
         // command-line input file (not just input_files[0]) that are outside
@@ -6473,8 +6192,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
             // applies); an @emit/@shared route still opts a directive in
             // from any file.
             bool _ac_generated_nonprimary =
-                vm->compiler.emit_generated_only &&
-                directive_route == INCLUDE_ROUTE_NORMAL && start->file &&
+                vm->compiler.emit_generated_only && !in_shared && start->file &&
                 start->file != vm->compiler.primary_file &&
                 cc_file_is_command_line_input(vm, start->file->name) &&
                 !cc_file_is_cccc_only(vm, start->file->name);
@@ -6509,20 +6227,15 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
             // must not widen to suppress it.
             bool _ac_in_function_include =
                 brace_depth > 0 && pp_directive(tok) == PP_INCLUDE;
-            if (!vm->compiler.emit_strict && !vm->compiler.in_macro_mode &&
-                !_ac_generated_nonprimary && !_ac_in_function_include &&
+            if (!vm->compiler.in_macro_mode && !_ac_generated_nonprimary &&
+                !_ac_in_function_include &&
                 // a #warning was already reported (or silenced) here
                 pp_directive(tok) != PP_WARNING && start->file &&
                 (cc_file_is_command_line_input(vm, start->file->name) ||
                  cc_file_is_cccc_only(vm, start->file->name)) &&
                 !(_ac && _ac->type == CTX_COMPTIME) && !is_pragma_cccc(start) &&
                 !is_pragma_pack(start) && !is_pragma_omp(start)) {
-                char *_ac_line = (directive_route == INCLUDE_ROUTE_SHARED ||
-                                  directive_route == INCLUDE_ROUTE_BUILD ||
-                                  directive_route == INCLUDE_ROUTE_TEST)
-                                     ? copy_routed_directive_line(
-                                           vm, start, route_start, route_after)
-                                     : copy_raw_directive_line(vm, start);
+                char *_ac_line = copy_raw_directive_line(vm, start);
                 push_emit_directive(vm, _ac_line,
                                     pp_directive(tok) == PP_INCLUDE);
                 // A cccc-only header's own guard and #defines mean nothing to
@@ -6533,8 +6246,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                     cc_record_emit_source(vm, _ac_line);
                 if (pp_directive(tok) == PP_INCLUDE)
                     ac_include_line = _ac_line;
-            } else if (!vm->compiler.emit_strict &&
-                       !vm->compiler.in_macro_mode &&
+            } else if (!vm->compiler.in_macro_mode &&
                        !_ac_in_function_include &&
                        pp_directive(tok) == PP_INCLUDE && start->file &&
                        !(_ac && _ac->type == CTX_COMPTIME) &&
@@ -6563,20 +6275,15 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
             case PP_INCLUDE: {
                 bool         is_dquote;
                 int          filename_len;
-                Token       *filename_start = tok->next;
-                IncludeRoute include_route =
-                    read_include_route(&filename_start);
-                char *filename = read_include_filename(
-                    vm, &tok, filename_start, &is_dquote, &filename_len);
+                char        *filename = read_include_filename(
+                    vm, &tok, tok->next, &is_dquote, &filename_len);
                 // Comptime includes and ordinary includes inside a comptime
                 // block are queued for the comptime pass only; they never reach
                 // the runtime TU. Resolve the absolute path before queueing so
                 // that quoted relative includes like #include @comptime
                 // "local.h" can be found from the synthetic comptime
                 // preprocessing context (ticket #684).
-                if (include_route == INCLUDE_ROUTE_COMPTIME ||
-                    (include_route == INCLUDE_ROUTE_NORMAL && ctx_top(vm) &&
-                     ctx_top(vm)->type == CTX_COMPTIME)) {
+                if (dir_ctx && dir_ctx->type == CTX_COMPTIME) {
                     tok            = skip_line(vm, tok);
                     char *resolved = resolve_comptime_include_path(
                         vm, start, filename, filename_len, is_dquote);
@@ -6592,7 +6299,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                 // absolute path before queueing so that quoted relative
                 // includes like #include @shared "local.h" can be found from
                 // the synthetic comptime preprocessing context.
-                if (include_route == INCLUDE_ROUTE_SHARED) {
+                if (in_shared) {
                     char *shared_path = resolve_comptime_include_path(
                         vm, start, filename, filename_len, is_dquote);
                     // Queue as an angle-bracket include so the absolute path is
@@ -6600,14 +6307,6 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                     // context).
                     queue_comptime_include(
                         vm, shared_path ? shared_path : filename, false);
-                }
-                if (include_route == INCLUDE_ROUTE_EMIT) {
-                    char *line = arena_format(
-                        vm, is_dquote ? "#include \"%s\"" : "#include <%s>",
-                        filename);
-                    tok = skip_line(vm, tok);
-                    push_emit_directive(vm, line, true);
-                    break;
                 }
                 // Gate standard headers that require a minimum C version.
                 {
@@ -7961,66 +7660,11 @@ static void join_adjacent_string_literals(VirtualMachine *vm, Token *tok) {
     }
 }
 
-// hashmap_foreach callback used by isolate_comptime_macros.
-static int isolate_comptime_macro_iter(char *key, int keylen, void *val,
-                                       void *user_data) {
-    (void)key;
-    (void)keylen;
-    HashMap *macros = (HashMap *)user_data;
-    Macro   *m      = (Macro *)val;
-    // Keep only command-line and builtin macros (define_tok == NULL), plus
-    // per-macro #define @shared opt-ins (#888).
-    // All other source-file #defines — whether from the primary file or any
-    // included header — are removed so they are not visible during the
-    // comptime preprocessing pass. @shared / @comptime header macros are
-    // removed here but re-added when their queued re-includes are
-    // re-processed by the comptime pass. (tickets #552, #627)
-    if (m->define_tok && !m->is_shared)
-        hashmap_delete2(macros, key, keylen);
-    return 0; // continue
-}
-
-// hashmap_foreach callback used by isolate_comptime_macros to re-apply a -D
-// that a same-named source #define shadowed in the live macro table before
-// the strip pass above ran. (#888)
-static int reapply_cli_define_iter(char *key, int keylen, void *val,
-                                   void *user_data) {
-    HashMap *macros = (HashMap *)user_data;
-    if (!hashmap_get2(macros, key, keylen))
-        hashmap_put2(macros, key, keylen, val);
-    return 0; // continue
-}
-
-// Strip all source-file #define macros from vm->compiler.macros so that the
-// comptime preprocessing pass starts with an isolated macro state containing
-// only CCCC builtins, command-line -D defines (define_tok == NULL), and
-// #define @shared opt-ins (m->is_shared, #888).
-// Primary-file user #defines are NOT forwarded; users opt macros into the
-// comptime context via @shared includes/defines. @shared / @comptime header
-// macros are removed here but re-added when their queued re-includes are
-// re-preprocessed.
-// Safe to call while compile_macro_program holds a snapshot: hashmap_delete2
-// writes a TOMBSTONE and hashmap_foreach iterates by bucket index, matching the
-// pattern in undefine_guard_macro_iter. (ticket #627)
-void isolate_comptime_macros(VirtualMachine *vm) {
-    hashmap_foreach(&vm->compiler.macros, isolate_comptime_macro_iter,
-                    &vm->compiler.macros);
-    // #888: a same-named source #define may have overwritten a -D value in
-    // vm->compiler.macros before the strip pass above ran (the hashmap holds
-    // one entry per name, and the source #define wins the last write). That
-    // shadowed -D never gets deleted by the loop above -- it's simply gone,
-    // taking the -D value down with it. Re-apply anything from the
-    // pre-preprocessing CLI snapshot that isn't present now.
-    if (vm->compiler.has_cli_macro_snapshot)
-        hashmap_foreach(&vm->compiler.cli_macro_snapshot,
-                        reapply_cli_define_iter, &vm->compiler.macros);
-}
-
 static int drop_system_fn_macro_iter(char *key, int keylen, void *val,
                                      void *user_data) {
     Macro *m = (Macro *)val;
-    if (!m->is_objlike && !m->handler && !m->is_shared && m->define_tok &&
-        m->define_tok->file && m->define_tok->file->is_system_header)
+    if (!m->is_objlike && !m->handler && m->define_tok && m->define_tok->file &&
+        m->define_tok->file->is_system_header)
         hashmap_delete2((HashMap *)user_data, key, keylen);
     return 0;
 }
@@ -8057,8 +7701,9 @@ Token *preprocess(VirtualMachine *vm, Token *tok) {
     if (vm->compiler.ctx_stack_len > 0) {
         ComptimeCtxEntry *top = ctx_top(vm);
         error_tok(vm, top->open_tok,
-                  top->type == CTX_EMIT
-                      ? "unclosed #pragma cccc emit begin"
+                  top->type == CTX_EMIT ? "unclosed #pragma cccc emit begin"
+                  : top->type == CTX_SHARED
+                      ? "unclosed #pragma cccc shared begin"
                       : "unclosed #pragma cccc comptime begin");
     }
     if (vm->compiler.suite_stack_len > 0)

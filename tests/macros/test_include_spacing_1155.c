@@ -10,8 +10,12 @@
 // (also copy_routed_directive_line, but through a different call site).
 // Must compile and pass under both the VM run and --native.
 
-#include @emit < stddef.h>
-#include @shared < time.h>
+#pragma cccc emit begin
+#include <stddef.h>
+#pragma cccc emit end
+#pragma cccc shared begin
+#include <time.h>
+#pragma cccc shared end
 
 [[cccc::comptime]]
 int time_type_size(void) {

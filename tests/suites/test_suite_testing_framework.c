@@ -455,7 +455,9 @@ int test_segfault(void) {
 // #include [[cccc::test]] routes the include only in testing mode.
 #pragma cccc suite begin "framework/include_route"
 
-#include[[cccc::test]] "../fixtures/test_only.h"
+#ifdef __CCCC_TEST_MODE__
+#include "../fixtures/test_only.h"
+#endif
 
 [[cccc::test]]
 void test_include_loaded(void) {

@@ -1,7 +1,9 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDERR: comptime call to 'dlopen' denied \(class dlopen\); pass --comptime-allow=dlopen
 
-#include[[cccc::comptime]] <dlfcn.h>
+#pragma cccc comptime begin
+#include <dlfcn.h>
+#pragma cccc comptime end
 
 [[cccc::comptime]]
 int probe(void) {

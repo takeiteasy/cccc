@@ -200,6 +200,5 @@ A handler that rejects `==` and `!=` on floating-point values:
 ```
 
 The helper is a comptime function too, so it can name `Node`. A plain
-`#define` belongs to the runtime code; write `#define @comptime NAME` for a
-macro that comptime code uses ([routing directives](macros-emit.md#routing-directives)).
+`#define` is visible to comptime code too ([macros-includes.md](macros-includes.md#macros)).
 

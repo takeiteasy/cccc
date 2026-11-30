@@ -3,7 +3,9 @@
 // include was replayed under a synthetic filename with no directory context,
 // so relative resolution always failed with "cannot open file".
 
-#include @comptime "comptime_relative_include.h"
+#pragma cccc comptime begin
+#include "comptime_relative_include.h"
+#pragma cccc comptime end
 
 [[cccc::comptime]]
 void generate_result(void) {
