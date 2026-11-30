@@ -47,9 +47,8 @@ enum { K };
 typedef int K;           // error: 'K' redeclared as a different kind of symbol
 ```
 
-When both declarations come from system headers (a bundled header and the
-SDK's under `--use-system-headers`), the conflict is a warning and the later
-one wins. A nested scope may give the name any type.
+When both declarations come from system headers, the conflict is a warning and
+the later one wins. A nested scope may give the name any type.
 
 ## `_Generic` arm selection
 
@@ -93,7 +92,7 @@ agree everywhere else, including on a function *parameter*'s `_Atomic`,
 which is significant, and its `const`, which is not.)
 
 `--compiler-family` does not change the predefined macro set (see
-[headers.md](headers-sdk.md)).
+[headers.md](headers.md)).
 
 `--compiler-family=FAM` selects the reading:
 

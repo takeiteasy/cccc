@@ -2361,12 +2361,8 @@ static void serialize_synth_complex_decls(FILE *f, VirtualMachine *vm,
 // leaving a bare, undeclared name. Scoped to the trio verified to match the
 // real host's own typedef on every supported combo (LP64 macOS/Linux x
 // aarch64/x86_64): long/unsigned long/int respectively (include/stddef.h),
-// plus stdint.h's fixed-width names (#1318): the real SDK's <unistd.h>
-// declares functions like setattrlistat/getattrlistbulk whose parameter
-// types are uint32_t/uint64_t, and under --use-system-headers those
-// declarations reach -c=native output the same "header-supplied, no
-// replayed #include" way. nullptr_t excluded (C23-only, typeof(nullptr)-
-// defined, no repro).
+// plus stdint.h's fixed-width names, spliced the same way. nullptr_t excluded
+// (C23-only, typeof(nullptr)-defined, no repro).
 static const struct {
     const char *name;
     const char *header;
@@ -5409,8 +5405,6 @@ void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
 
     SerializeContext ctx = {.generated_only = generated_only,
                             .emit_cccc      = vm->compiler.emit_cccc,
-                            .emit_layout_guards =
-                                !vm->compiler.no_layout_guards,
                             .vm = vm};
     // #1096: populated unconditionally now, not only under generated_only --
     // the bodiless-declaration prototype pass below needs path_is_captured()

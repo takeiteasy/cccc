@@ -25,5 +25,5 @@ int main(void) {
 }
 C
 
-expect_exit 0 "$CCCC" -i inc --use-system-headers -c=native -o prog prog.c
+expect_exit 0 "$CCCC" -I inc -c=native -o prog prog.c
 expect_exit 42 ./prog

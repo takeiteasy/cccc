@@ -48,12 +48,12 @@ Counts of loose tests are rough (`grep` over `tests/test_*.c` and `tests/macros/
 | Old spellings | `@name` rewrite, `^^`, backticks in `tokenize.c`/`preprocess.c`/`macros.c` | — | `syntax.md`, `macros-quoting.md`, `attributes-syntax.md` | converted | ~242 `@`, ~479 backtick (review) |
 | Directive routes | `examples/ccccl/` (deleted, returns as an m1 reader test), route detection in `preprocess.c`, `route` column of `attr_registry.c`, per-body macro isolation, `--allow-comptime-pp-bleed`, `--comptime-include-all`, `--emit-only` | — | `macros-includes.md`, route sections of `attributes-cccc.md`, `macros-emit.md`, `macros-execution.md#macro-isolation` | converted | ~68 files |
 | Compiler personas | `--output-compiler`, masks in `attr_registry.c`/`builtin_registry.c`, clang report-only attribute rows, `-E` re-spelling, `--attr-target`, `--emit-cccc`, `--compiler-family`; smoke `output_compiler`, `compiler_family_auto`, `attr_output_home_ns`, `emit_cccc` | — | `output-compiler.md`, `headers-sdk.md`, `headers-native.md` (system-header parts) | `compat_family*`, `attr_spellings` (review), `predefined_macros` (review) | ~42 |
-| System headers | `--use-system-headers`, `--sysroot`, `-F`/`--iframework`, `-i`/`--isystem`, `--no-layout-guards`, `--no-builtin-includes`, `host_shadow_macros.h`, POSIX parts of `host_values.c`, `bench.py --selfhost`; host test `test_sdk_headers`; smoke `system_headers_canonical`, `os_log_sysroot`, `host_headers_vm`, `layout_guards_*` | `Availability.h` | `headers-sdk.md` | `frameworks`, `chk_glibc_entry_points` | — |
+| System headers | `--use-system-headers`, `--sysroot`, `-F`/`--iframework`, `-i`/`--isystem`, `--no-layout-guards`, `--no-builtin-includes`, `host_shadow_macros.h`, `host_values.c`, `host_ffi_family.h` and the `__cccc_host_*` passthroughs, the ouroboros and `bench_memory` build targets, the `building.h` system-header calls, `bench.py --selfhost`; host test `test_sdk_headers`; smoke `system_headers_canonical`, `os_log_sysroot`, `host_headers_vm`, `layout_guards_*` | `Availability.h` | `headers-sdk.md` | `frameworks`, `chk_glibc_entry_points` | — |
 | Fortify | `stdlib/fortify.c`, `_chk` builtin tables in `parse_decl.c`; smoke `fortified_headers` | — | `attributes-*` rows | `builtin_chk*`, `libc_fortify_extras`, `wide_fortify_extras` | ~2 |
-| POSIX runtime | `stdlib/posix*.c` (dlfcn registration split out first), `obstack.c`, guest pthread API in `pthread.c` (the C11 threads layer stays), `host_ffi_family.h`, `CCCC_HAS_NDBM`, shims `posix_compat/`, `reallocarray/`, most of `canonical_const/`, POSIX names in the comptime policy classes; smoke `glibc_obstack`, `host_globals` | `sys/`, `arpa/`, `net/`, `netinet/`, `unistd.h`, `pthread.h`, `poll.h`, `termios.h`, `getopt.h`, `xlocale.h`, `iconv.h`, … | POSIX rows in `stdlib.md`, `threading.md` (rewritten for C11) | `posix`, `threads` (rewritten for `<threads.h>`) | ~110 |
+| POSIX runtime | `stdlib/posix*.c` (dlfcn registration split out first), `obstack.c`, guest pthread API in `pthread.c` (the C11 threads layer stays), `CCCC_HAS_NDBM`, shims `posix_compat/`, `reallocarray/`, most of `canonical_const/`, POSIX names in the comptime policy classes| `sys/`, `arpa/`, `net/`, `netinet/`, `unistd.h`, `pthread.h`, `poll.h`, `termios.h`, `getopt.h`, `xlocale.h`, `iconv.h`, … | POSIX rows in `stdlib.md`, `threading.md` (rewritten for C11) | `posix`, `threads` (rewritten for `<threads.h>`) | ~110 |
 | Comptime builtins for cut features | `reflection.c`, `macros.c`, `comptime_args.c`, `comptime_policy.c` rows | `cccc/reflection.h` | `macros-*.md`, `comptime-builtins.md` | — | — |
 
-Every removal also deletes its smoke scripts (`tests/smoke/`), loose area targets, and rows in `std_table.c`, `shims.h`, `config.c`, `builtin_registry.c`, `attr_registry.c` and `comptime_policy.c`, and its host tests (`tests/host/`): `test_derive_attr_list` goes with derive, `test_host_ffi_family` with the POSIX runtime; `test_builtin_list` and `test_config` shrink.
+Every removal also deletes its smoke scripts (`tests/smoke/`), loose area targets, and rows in `std_table.c`, `shims.h`, `config.c`, `builtin_registry.c`, `attr_registry.c` and `comptime_policy.c`, and its host tests (`tests/host/`): `test_derive_attr_list` goes with derive, `test_host_ffi_family` with the system headers; `test_builtin_list` and `test_config` shrink.
 
 Kept files that touch cut features (`parse_types.c`, `parse_postfix.c`, `type.c`, `serialize_*.c`, `codegen_*.c`) lose those paths in the row's step.
 
@@ -70,7 +70,7 @@ Kept files that touch cut features (`parse_types.c`, `parse_postfix.c`, `type.c`
 | GNU attributes cccc implements | `cleanup`, `constructor`/`destructor`, `alias`, `weak`, `section`, `visibility`, `used`, `format`, `nonnull` (and its flow checker), `returns_nonnull`, `sentinel`, `warn_unused_result`, `alloc_size`, `malloc`, `error`/`warning`, `unavailable`, `designated_init`; `[[cccc::optimize]]` |
 | `-c=object`, debug and driver flags | `-O`, `-j`, `-a`, `-p`, `-d`, `-X`, `-S`, `-C`, `-e`, `-n`, `--vm-profile`, `--run`, `--ffi-*` |
 | `CCCC_HAS_CURL`, libbacktrace | URL includes and crash traces |
-| `build.c` and `include/cccc/building.h` | Frozen; `build.c` uses only `<stdio.h>`, `<stdlib.h>` and `<string.h>`, so it survives the POSIX and header cuts |
+| `build.c` and `include/cccc/building.h` | Frozen, minus the system-header calls (`UseSystemHeaders`, `AddSystemInclude`, `AddFrameworkPath`); `build.c` uses only `<stdio.h>`, `<stdlib.h>` and `<string.h>`, so it survives the POSIX and header cuts |
 
 ## Steps
 
@@ -117,7 +117,5 @@ Found while cutting; each is settled by the step named, or at close-out.
 
 | Item | Settled by |
 |---|---|
-| `compile_flags.txt` names the removed `MacOSX15.sdk` | Step 11 |
-| Ouroboros targets use `UseSystemHeaders` | Step 11 |
 | `cc_overload_pick` and other helpers left non-static or unused | Step 16 |
 | Trunk's OpenCL test failure has no sr.ht ticket | Ask at close-out |

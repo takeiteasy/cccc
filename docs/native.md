@@ -30,7 +30,7 @@ The program is whole: all inputs are linked into one AST, serialized to one temp
 
 | Flag | Effect |
 |---|---|
-| `-I`, `-i`/`--isystem`, `-F`, `--iframework`, `-D`, `-U`, `-L`, `-l`, `-O<n>` | Forwarded to the host compiler |
+| `-I`, `-D`, `-U`, `-L`, `-l`, `-O<n>` | Forwarded to the host compiler |
 | `--std=` | Only picks the `-std=` spelling forwarded ([native-std.md](native-std.md)); the output is always GNU C11 |
 | `--link-arg=ARG` | Appended verbatim to the link line (repeatable; `-c=native` only) |
 | `--deps-file=PATH` | Writes a make-style dependency rule for every file the front end opened[^deps] |

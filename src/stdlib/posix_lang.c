@@ -115,29 +115,6 @@ static char *wrap_nl_langinfo_l(nl_item guest_item, locale_t loc) {
     return nl_langinfo_l(host_item, loc);
 }
 
-// Host-numbered passthroughs (host_ffi_family.h) for programs built against
-// the real <langinfo.h>.
-static char *host_nl_langinfo(nl_item item) {
-    return nl_langinfo(item);
-}
-
-static char *host_nl_langinfo_l(nl_item item, locale_t loc) {
-    return nl_langinfo_l(item, loc);
-}
-
-// ---------------------------------------------------------------------------
-// vsyslog() (#803) -- forwards a captured cccc va_list to the host's real
-// variadic syslog() via ffi_prep_cif_var, same technique as
-// format_printf.c's wrap_cccc_vprintf family (#407). Unlike a plain printf
-// forward, syslog's "%m" conversion (strerror(errno)) consumes zero
-// variadic args -- the shared cccc_parse_printf_fmt classifies unknown
-// conversions as taking one INT arg, which would misalign extraction here,
-// so this uses its own parser that special-cases 'm' as a no-arg literal.
-// va_ffi_helper.h's __attribute__((unused)) markers rely on __attribute__
-// actually expanding; internal.h (included above) #defines __attribute__(x)
-// to nothing for this TU, so cccc_parse_printf_fmt/cccc_parse_scanf_fmt
-// (unused here -- this file only needs cccc_va_extract/cccc_ffi_call_variadic
-// and its own syslog-specific parser below) would otherwise warn.
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-function"
 #include "va_ffi_helper.h"
@@ -265,10 +242,6 @@ void register_posix_lang_functions(VirtualMachine *vm) {
     cc_register_cfunc(vm, "iconv_open", (void *)iconv_open, 2, 0);
     cc_register_cfunc(vm, "iconv", (void *)iconv, 5, 0);
     cc_register_cfunc(vm, "iconv_close", (void *)iconv_close, 1, 0);
-    cc_register_cfunc(vm, "__cccc_host_nl_langinfo", (void *)host_nl_langinfo,
-                      1, 0);
-    cc_register_cfunc(vm, "__cccc_host_nl_langinfo_l",
-                      (void *)host_nl_langinfo_l, 2, 0);
     cc_register_cfunc(vm, "nl_langinfo", (void *)wrap_nl_langinfo, 1, 0);
     cc_register_cfunc(vm, "nl_langinfo_l", (void *)wrap_nl_langinfo_l, 2, 0);
     cc_register_cfunc(vm, "catopen", (void *)catopen, 2, 0);

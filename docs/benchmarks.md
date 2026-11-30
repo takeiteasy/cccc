@@ -9,8 +9,6 @@ Building cccc's own sources (about 100 files) on an Apple M1, 8 cores, macOS 15.
 | Build | Wall time | Notes |
 |---|---|---|
 | Host `cc -O2` via `./cccc --build build.c --build-target=release` | 6 s | Parallel, one `cc` per file |
-| `cccc --compile=object` per file ([`ouroboros`](selfhosting.md#recipe)) | 7 s | One cccc process per file, parallel |
-| `cccc -c=native` ([`ouroboros_single`](selfhosting.md#recipe)) | 22 s | One merged unit, single thread front end |
 | `cccc -m` over the 103 sources (the front end and serializer, no host compiler) | 15 s | Single thread |
 
 `cccc -c=native` over every file parses them into one program and writes it as C before the host compiler runs, so the frontend does not scale with `--build-jobs`; per-file objects do.
@@ -81,7 +79,6 @@ The VM's baseline is about 7 MB, so it stays within a few megabytes of `gcc` on 
 ```sh
 ./cccc --build build.c --build-target=bench_compare   # builds the release binary, runs everything
 python3 tools/bench.py --cccc build/cccc-release --filter fib.c   # one benchmark
-./cccc --build build.c --build-target=bench_memory   # peak memory, including compiling cccc itself
 ```
 
 The C programs are in `tests/benchmarks/` and the Lua ports in `tests/benchmarks/lua/`. `tools/bench.py` pins `-ffp-contract=off -std=c11` for GCC so floating-point results match the VM, and checks that every configuration prints the same output. The Lua column is skipped when `lua` is not installed (`--lua PATH` picks another interpreter).

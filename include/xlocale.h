@@ -37,7 +37,7 @@
  * Neither Makefile nor build.c puts ./include on the host cc's own search
  * path, so this branch only fires if some other -I does; it's defensive,
  * not load-bearing for the ordinary build. Guarded on __has_include_next
- * (the same pattern Availability.h already uses) because glibc dropped its
+ * because glibc dropped its
  * own <xlocale.h> in 2.26 -- an unconditional #include_next would hard-error
  * there. serialize_program.c's own emit-directives loop additionally never
  * replays a captured `#include <xlocale.h>` line outside __APPLE__, so a

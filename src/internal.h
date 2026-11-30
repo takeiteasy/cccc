@@ -602,8 +602,6 @@ Token *tokenize_private_header(VirtualMachine *vm, char *name, char *tag);
 void cc_scan_source_for_mode_attrs(const char *path, bool *wants_test,
                                    bool *wants_build); // #1272
 void init_macros(VirtualMachine *vm);
-void cccc_init_host_shadow_macros(
-    VirtualMachine *vm); // src/host_values.c, #1315
 void define_macro(VirtualMachine *vm, char *name, char *buf);
 void undef_macro(VirtualMachine *vm, char *name);
 // Replacement text of the defined object-like macro `name`, or NULL.

@@ -1185,11 +1185,11 @@ void cc_init(VirtualMachine *vm, uint32_t flags) {
 
     // CCCC's own header directory, used only as an on-disk fallback for
     // standard headers (search_include_paths tries the embedded
-    // src/std_table.c table first). Deliberately not pushed into include_paths or
-    // system_include_paths: standard headers no longer need a search-path
-    // entry to resolve (see docs/headers.md), and keeping this out of both
-    // lists means a user -I always wins, and -c=native never forwards
-    // CCCC's polyfill headers to the native compiler.
+    // src/std_table.c table first). Deliberately not pushed into
+    // include_paths: standard headers need no search-path entry to resolve
+    // (see docs/headers.md), and keeping it out means a user -I always wins,
+    // and -c=native never forwards CCCC's polyfill headers to the native
+    // compiler.
     vm->compiler.builtin_include_dir = "./include";
 
     cc_define(vm, "CCCC_HAS_FFI", "1");
@@ -1604,25 +1604,6 @@ void cc_destroy(VirtualMachine *vm) {
         free(vm->compiler.include_paths.data);
     }
 
-    // Free system include paths
-    if (vm->compiler.system_include_paths.data) {
-        for (int i = 0; i < vm->compiler.system_include_paths.len; i++)
-            free(vm->compiler.system_include_paths.data[i]);
-        free(vm->compiler.system_include_paths.data);
-    }
-
-    StringArray *framework_dirs[] = {&vm->compiler.framework_paths,
-                                     &vm->compiler.system_framework_paths};
-    for (int k = 0; k < 2; k++) {
-        for (int i = 0; i < framework_dirs[k]->len; i++)
-            free(framework_dirs[k]->data[i]);
-        free(framework_dirs[k]->data);
-    }
-
-    for (int i = 0; i < vm->compiler.framework_hit_paths.len; i++)
-        free(vm->compiler.framework_hit_paths.data[i]);
-    free(vm->compiler.framework_hit_paths.data);
-
     // Free input files array
     if (vm->compiler.input_files)
         free(vm->compiler.input_files);
@@ -1810,18 +1791,6 @@ void cc_destroy(VirtualMachine *vm) {
 
 void cc_include(VirtualMachine *vm, const char *path) {
     strarray_push(&vm->compiler.include_paths, strdup(path));
-}
-
-void cc_system_include(VirtualMachine *vm, const char *path) {
-    strarray_push(&vm->compiler.system_include_paths, strdup(path));
-}
-
-void cc_framework_path(VirtualMachine *vm, const char *path) {
-    strarray_push(&vm->compiler.framework_paths, strdup(path));
-}
-
-void cc_system_framework_path(VirtualMachine *vm, const char *path) {
-    strarray_push(&vm->compiler.system_framework_paths, strdup(path));
 }
 
 void cc_define(VirtualMachine *vm, char *name, char *buf) {

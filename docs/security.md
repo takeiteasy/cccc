@@ -40,7 +40,7 @@ The allowlist prevents accidents. It is not a sandbox:
 
 | Allowed | Denied |
 |---|---|
-| Reading the inputs and their directories, the working directory, `-I`/`-isystem`/`-F`/`-L`/`--sysroot` paths, `--sandbox-read` paths, the cccc config, and the system and toolchain directories | Reading anything else, such as `~/.ssh` |
+| Reading the inputs and their directories, the working directory, `-I`/`-L` paths, `--sandbox-read` paths, the cccc config, and the system and toolchain directories | Reading anything else, such as `~/.ssh` |
 | | Network access |
 | Writing the `-o` directory (or the working directory when `-o` is omitted in a compile mode), `--deps-file`, `--url-cache-dir`, `--build-out-dir`, `--build-cache`, `/tmp` and `$TMPDIR` | Writing anywhere else |
 | Running cccc itself, the `--sandbox-exec` programs and, in `-c=native`, `--build` and `--asm-passthru` runs, the exact programs the host C compiler runs | Running anything else, including the C compiler in every other run |

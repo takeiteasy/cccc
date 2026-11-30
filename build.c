@@ -15,11 +15,11 @@
 //   fuzz_harness       libFuzzer + ASan harness         → fuzz_harness
 //   afl / afl_asan     AFL++ builds (needs afl-clang-fast/afl-clang)
 //   bench              hyperfine benchmark
-//   bench_compare{,_quick,_json}, bench_memory, profile_cpu, profile_mem, dsym
+//   bench_compare{,_quick,_json}, profile_cpu, profile_mem, dsym
 //   clean, host_tests (also run by test), fuzz_replay, test_smoke,
 //   test_leaks,
 //   test / test_vm /
-//   test_native / test_ouroboros / test_release / test_msan / test_ubsan /
+//   test_native / test_release / test_msan / test_ubsan /
 //   test_asan / test_tsan; test_extra (the loose tests) = test_warnings /
 //   test_serialize / test_build_mode / test_macros / test_misc /
 //   test_native_loose (the loose tests under -c=native) docs Doxygen HTML API
@@ -1097,13 +1097,6 @@ BuildTarget *bench_compare_json(Builder *ctx) {
                               "--format json --runs 3 --warmup 1");
 }
 
-// Peak memory per benchmark plus compiling cccc's own sources (cccc and gcc).
-[[cccc::build_target]]
-BuildTarget *bench_memory(Builder *ctx) {
-    return make_bench_compare(ctx, "bench-memory",
-                              "--runs 1 --warmup 0 --selfhost");
-}
-
 // ---- profile-cpu / profile-mem (Makefile:566-599) --------------------------
 
 [[cccc::build_target]]
@@ -1350,151 +1343,6 @@ BuildTarget *linux_amd64_msan_test(Builder *ctx) {
                                   "cccc-linux-amd64 cccc-linux-amd64 8");
     DependsOn(step, linux_amd64_build(ctx));
     return step;
-}
-
-// ---- ouroboros: cccc built by cccc ---------------------------------------
-// `ouroboros` compiles each source to its own object (`cccc --compile=object`,
-// 95 to 158 MB per file) and links them into a CcccExecutable that holds
-// src/cccc/main.c. `ouroboros_single` is the whole-program `cccc -c=native`
-// build of every source in one front end. See docs/selfhosting.md. Run from the
-// repository root: src/std_table.c's `.incbin` paths are cwd-relative.
-
-// Adds the -I/-L entries `pkg-config <flag> libffi` prints. CcccExecutable
-// takes no PkgConfig() or AddCFlag(), so the flags are split by hand.
-static void ouroboros_pkg_flags(Builder *ctx, BuildTarget *t, const char *cmd,
-                                bool include) {
-    const char *out = CaptureCommand(ctx, cmd);
-    if (!out)
-        return;
-    char *copy = strdup(out);
-    for (char *tok = strtok(copy, " \t\n\r"); tok;
-         tok       = strtok(NULL, " \t\n\r")) {
-        if (include && strncmp(tok, "-I", 2) == 0)
-            AddInclude(t, tok + 2);
-        else if (!include && strncmp(tok, "-L", 2) == 0)
-            AddLibPath(t, tok + 2);
-    }
-    free(copy);
-}
-
-// Include and header flags every ouroboros unit needs; a CcccObject takes
-// these but no link options.
-static void ouroboros_compile_flags(Builder *ctx, BuildTarget *t) {
-    AddInclude(t, "include");
-    add_cccc_includes(t);
-    if (strcmp(BuildHost(ctx), "darwin") == 0) {
-        // CoreServices' SDK headers cannot share a unit with cccc's bundled
-        // <signal.h> and <sys/*.h>.
-        UseSystemHeaders(t);
-        const char *sdk = CaptureCommand(ctx, "xcrun --show-sdk-path");
-        char        path[1024];
-        snprintf(path, sizeof(path), "%s/usr/include", sdk);
-        AddSystemInclude(t, path);
-        snprintf(path, sizeof(path), "%s/usr/include/ffi", sdk);
-        AddInclude(t, path);
-        snprintf(path, sizeof(path), "%s/System/Library/Frameworks", sdk);
-        AddFrameworkPath(t, path);
-    } else if (HaveTool(ctx, "pkg-config") && libffi_pkg_config_usable(ctx)) {
-        ouroboros_pkg_flags(ctx, t, "pkg-config --cflags-only-I libffi", true);
-    }
-    if (strcmp(BuildHost(ctx), "linux") == 0) {
-        // glibc's real headers, as on macOS: cccc's bundled ones lack POSIX
-        // functions its own sources call (strnlen, stpcpy, ...). The multiarch
-        // directory holds libffi's ffi.h and asm/*.h.
-        UseSystemHeaders(t);
-        const char **ffi = GlobFiles(ctx, "/usr/include/*/ffi.h");
-        if (ffi[0]) {
-            char dir[256];
-            snprintf(dir, sizeof(dir), "%s", ffi[0]);
-            *strrchr(dir, '/') = '\0';
-            AddSystemInclude(t, dir);
-        }
-        AddSystemInclude(t, "/usr/include");
-    }
-}
-
-// Link options of the executable: libraries and frameworks.
-static void ouroboros_link_flags(Builder *ctx, BuildTarget *t) {
-    AddLib(t, "pthread");
-    AddLib(t, "ffi");
-    if (strcmp(BuildHost(ctx), "darwin") == 0) {
-        AddFramework(t, "CoreServices");
-        AddLib(t, "iconv");
-        AddLibPath(t, "/opt/homebrew/opt/libffi/lib");
-        AddLibPath(t, "/usr/local/opt/libffi/lib");
-    } else if (HaveTool(ctx, "pkg-config")) {
-        ouroboros_pkg_flags(ctx, t, "pkg-config --libs-only-L libffi", false);
-    }
-}
-
-// Runs `<exe> --version` once the executable is built.
-static BuildTarget *ouroboros_smoke(Builder *ctx, BuildTarget *t,
-                                    const char *name) {
-    char cmd[1100];
-    snprintf(cmd, sizeof(cmd), "%s --version", TargetOutput(t));
-    BuildTarget *smoke = RunCustom(ctx, name, cmd);
-    DependsOn(smoke, t);
-    return smoke;
-}
-
-// "src/stdlib/ctype.c" -> "ouroboros-stdlib-ctype"
-static void ouroboros_object_name(const char *src, char *out, size_t cap) {
-    const char *rel = strncmp(src, "src/", 4) == 0 ? src + 4 : src;
-    snprintf(out, cap, "ouroboros-%s", rel);
-    char *dot = strrchr(out, '.');
-    if (dot)
-        *dot = '\0';
-    for (char *c = out; *c; c++)
-        if (*c == '/')
-            *c = '-';
-}
-
-static void ouroboros_link_objects(Builder *ctx, BuildTarget *exe,
-                                   const char *pattern) {
-    for (const char **f = GlobFiles(ctx, pattern); *f; f++) {
-        if (!strcmp(*f, "src/core/ops.c") || !strcmp(*f, "src/cccc/main.c"))
-            continue;
-        char name[256];
-        ouroboros_object_name(*f, name, sizeof(name));
-        BuildTarget *obj = CcccObject(ctx, name);
-        AddSource(obj, *f);
-        ouroboros_compile_flags(ctx, obj);
-        LinkWith(exe, obj);
-    }
-}
-
-static BuildTarget *ouroboros_exe(Builder *ctx) {
-    BuildTarget *t = CcccExecutable(ctx, "cccc-ouroboros");
-    SetOutput(t, "cccc-ouroboros");
-    AddSource(t, "src/cccc/main.c");
-    ouroboros_compile_flags(ctx, t);
-    ouroboros_link_flags(ctx, t);
-    for (int i = 0; cccc_source_globs[i]; i++)
-        ouroboros_link_objects(ctx, t, cccc_source_globs[i]);
-    return t;
-}
-
-[[cccc::build_target]]
-BuildTarget *ouroboros(Builder *ctx) {
-    return ouroboros_smoke(ctx, ouroboros_exe(ctx), "ouroboros-smoke");
-}
-
-// The suites against the self-hosted binary.
-[[cccc::build_target]]
-BuildTarget *test_ouroboros(Builder *ctx) {
-    return make_test_step(ctx, ouroboros_exe(ctx), "test-ouroboros");
-}
-
-[[cccc::build_target]]
-BuildTarget *ouroboros_single(Builder *ctx) {
-    BuildTarget *t = CcccExecutable(ctx, "cccc-ouroboros-single");
-    SetOutput(t, "cccc-ouroboros-single");
-    for (int i = 0; cccc_source_globs[i]; i++)
-        AddSourcesGlob(t, cccc_source_globs[i]);
-    ExcludeSource(t, "src/core/ops.c");
-    ouroboros_compile_flags(ctx, t);
-    ouroboros_link_flags(ctx, t);
-    return ouroboros_smoke(ctx, t, "ouroboros-single-smoke");
 }
 
 [[cccc::build_target]]

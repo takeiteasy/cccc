@@ -29,6 +29,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 - Removed: decimal floating point in the VM (`CCCC_HAS_DECIMAL`, the Intel BID library and `tools/fetch_intel_bid.sh`, `<decimal_math.h>`, `strtod32/64/128`, `%Hf`/`%Df`/`%DDf` in `printf`/`scanf`, `__builtin_decimal_to_chars`, `__builtin_infd*`/`__builtin_nand*`, the `DEC*` macros and `__STDC_IEC_60559_DFP__`) and the multi-word `_BitInt` runtime in the VM. `_Decimal32/64/128` and `_BitInt(N>128)` parse, type-check and lower to `-c=native`/`-m`/`-c=generated` output; the VM refuses them with an error naming `-c=native`. The VM runs `_BitInt(N<=128)` and `__int128` on the host's `__int128`. Constants are folded up to 128 bits: a decimal is lowered as written and an integer constant expression that needs a wider value is an error. A `_BitInt(N>128)` static initializer must be a constant that fits in 128 bits.
 
+- Removed: reading the host's system headers (`--use-system-headers`, `--sysroot`, `--no-builtin-includes`, `-i`/`--isystem`, `-F`/`--framework-path`, `--iframework`, framework includes, `--no-layout-guards`), the `__cccc_host_*` passthroughs and `<Availability.h>`. Includes resolve through `-I` and the bundled headers. The `UseSystemHeaders`, `AddSystemInclude` and `AddFrameworkPath` build calls, the `ouroboros` and `bench_memory` build targets and `tools/bench.py --selfhost` are gone, so cccc no longer builds itself.
+
 - Changed: `printf`/`scanf` format checking, including the `format` attribute, follows `-Wformat` (and so `-Wall`).
 
 - Changed: `-P` is accepted and ignored (`-E` never prints line markers). The docs for `-V`, the VM heap and `--thread-safety` moved to [vm-heap.md](docs/vm-heap.md), [threading.md](docs/threading.md) and [ffi.md](docs/ffi.md).

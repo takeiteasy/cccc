@@ -20,10 +20,14 @@ A `[[cccc::comptime]]` function is ordinary C that CCCC runs *during* compilatio
 typedef struct { int x, y; } Vec2;
 
 // A call-site macro: the call is replaced by the returned template.
-[[cccc::comptime]] Node *square(Node *x) { return Quote("($1) * ($1)", x); }
+[[cccc::comptime]] Node *square(Node *x) {
+    return Quote("($1) * ($1)", x);
+}
 
 // A comptime function in a global initializer folds to a constant.
-[[cccc::comptime]] Node *pow2(Node *k) { return Quote("1 << ($1)", k); }
+[[cccc::comptime]] Node *pow2(Node *k) {
+    return Quote("1 << ($1)", k);
+}
 
 // A file-scope macro that emits a function over the struct.
 [[cccc::comptime]] Node *emit_vec2_dot(void) {
@@ -245,12 +249,6 @@ Options:
 	   --version             Print version, git describe, host triple, and enabled features
 	-x c                    Read every input as C (accepted for cc compatibility)
 	-I/--include <path>      Add <path> to include search paths
-	-i/--isystem <path>      Add <path> to system include paths (for non-standard headers)
-	-F/--framework-path <path> Add <path> to framework search paths (<Name/X.h> -> Name.framework/Headers/X.h)
-	   --iframework <path>   Add <path> to system framework search paths
-	   --use-system-headers  Prefer SDK headers over CCCC polyfills for non-owned standard headers
-	   --no-builtin-includes Do not fall back to CCCC's own bundled headers for non-owned standard headers (requires --use-system-headers)
-	   --sysroot <path>      Set SDK root; adds <path>/usr/include to system include paths (and <path>/System/Library/Frameworks to system framework paths) and implies --use-system-headers
 	-L/--library-path <path> Add <path> to dynamic library search paths
 	-l/--library <name>      Link dynamic library by name or path
 	   --link-arg <arg>      With -c=native: pass <arg> verbatim to the host cc link line (repeatable; e.g. -framework X, a .o)
@@ -276,9 +274,6 @@ Options:
 	                         instead of stripping it to portable C. With -c=native, the usual
 	                         cc/clang/gcc PATH search is disabled -- CCCC_NATIVE_CC must name a
 	                         compiler that understands the dialect explicitly
-	   --no-layout-guards    Suppress the _Static_assert layout guards emitted next to
-	                         every aggregate definition in -m/-c=generated/-c=native
-	                         output (see docs/native.md); on by default
 	-j/--json                Emit JSON for all eligible output (diagnostics, header declarations, etc.)
 	-J/--ffi-decls           Emit parsed function/struct/enum declarations as JSON (for FFI wrapper generation)
 	-X/--no-preprocess       Disable preprocessing step

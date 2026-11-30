@@ -97,8 +97,6 @@ static char *read_include_filename(VirtualMachine *vm, Token **rest, Token *tok,
                                    bool *is_dquote, int *out_len);
 char *search_include_paths(VirtualMachine *vm, char *filename, int filename_len,
                            bool is_system);
-static char *search_framework_paths(VirtualMachine *vm, const char *filename,
-                                    const char *includer);
 static long eval_const_expr(VirtualMachine *vm, Token **rest, Token *tok);
 static long pp_const_expr(VirtualMachine *vm, Token **rest, Token *expr);
 static Token *rewrite_pp_operators(VirtualMachine *vm, Token *tok);
@@ -610,8 +608,8 @@ static void mark_transitive_include_target(VirtualMachine *vm,
         vm->compiler.setjmp_h_reached_transitively = true;
 }
 
-// #1143: mark `dir` (one of vm->compiler.include_paths/system_include_paths'
-// own stored strings -- cc_include()/cc_system_include(), src/core/vm.c) as an
+// #1143: mark `dir` (one of vm->compiler.include_paths' own stored strings --
+// cc_include(), src/core/vm.c) as an
 // entry that resolved one of CCCC's own bundled std headers
 // (search_include_paths()'s is_std hit, below). See
 // Compiler.cccc_bundled_include_dirs' own comment (src/cccc.h) for why
@@ -684,15 +682,6 @@ char *find_cccc_bundled_header_path(VirtualMachine *vm, const char *basename) {
         return NULL;
     for (int i = 0; i < vm->compiler.include_paths.len; i++) {
         char *dir = vm->compiler.include_paths.data[i];
-        if (!cc_include_dir_is_cccc_bundled(vm, dir))
-            continue;
-        char *path = format("%s/%s", dir, basename);
-        if (file_exists(path))
-            return canonicalize_and_free(path);
-        free(path);
-    }
-    for (int i = 0; i < vm->compiler.system_include_paths.len; i++) {
-        char *dir = vm->compiler.system_include_paths.data[i];
         if (!cc_include_dir_is_cccc_bundled(vm, dir))
             continue;
         char *path = format("%s/%s", dir, basename);
@@ -1646,10 +1635,6 @@ static char *resolve_include_probe(VirtualMachine *vm, Token *start,
 
     if (!path && is_dquote)
         path = search_include_paths(vm, filename, filename_len, true);
-
-    if (!path)
-        path = search_framework_paths(vm, filename,
-                                      start->file ? start->file->name : NULL);
 
     return path;
 }
@@ -2756,8 +2741,7 @@ bool is_compiler_owned_header(const char *name) {
 // is_compiler_owned_header's ABI-coupled list above) but is the **only**
 // implementation likely to exist at all on a typical host -- a C23/C11
 // header some platforms haven't shipped yet (stdbit.h, stdckdint.h,
-// threads.h, uchar.h), an Apple-only compatibility shim whose CCCC copy is
-// a deliberate stub (Availability.h), or a CCCC-specific extension header
+// threads.h, uchar.h), or a CCCC-specific extension header
 // with no standard name to collide with in the first place.
 // `-c=native`/`-m`/`-c=generated` auto-capture a plain #include and replay
 // it verbatim into the generated C (see docs/headers.md) -- correct for a
@@ -2780,7 +2764,6 @@ static bool is_cccc_supplied_only_header(const char *name) {
         "stdckdint.h",
         "threads.h",
         "uchar.h",
-        "Availability.h",
         NULL,
     };
     for (int i = 0; cccc_only[i]; i++)
@@ -2790,8 +2773,8 @@ static bool is_cccc_supplied_only_header(const char *name) {
 }
 
 // True if the file at `path` is CCCC's own bundled copy of `name`. A header
-// found on disk under the same name (e.g. the SDK's real Availability.h under
-// --sysroot) is a host header and must be replayed like any other.
+// found on disk under the same name (e.g. a user's own -I header) is a host
+// header and must be replayed like any other.
 static bool path_is_cccc_copy(const char *name, const char *path) {
     const char *own = get_std_header(name);
     if (!own || !path)
@@ -2810,74 +2793,6 @@ static bool path_is_cccc_copy(const char *name, const char *path) {
     return same;
 }
 
-// Whether CCCC's own copy of a standard header — the embedded src/std_table.c
-// table (tried by the PP_INCLUDE handler before ever calling this function;
-// see docs/headers.md) or the on-disk builtin_include_dir fallback below —
-// should be considered at all for this header name: always for owned
-// headers (no valid SDK substitute exists for them), and for other known-std
-// headers unless --no-builtin-includes was passed (which asks to fail
-// outright, rather than silently fall back, once the SDK copy is missing).
-static bool wants_builtin_header(VirtualMachine *vm, bool is_std, bool owned) {
-    return owned || (is_std && !vm->compiler.no_builtin_includes);
-}
-
-static char *probe_framework_dir(VirtualMachine *vm, const char *dir,
-                                 const char *name, int name_len,
-                                 const char *rest) {
-    static const char *const subdirs[] = {"Headers", "PrivateHeaders"};
-    for (int i = 0; i < 2; i++) {
-        char *path = format("%s/%.*s.framework/%s/%s", dir, name_len, name,
-                            subdirs[i], rest);
-        if (file_exists(path)) {
-            strarray_push(&vm->compiler.framework_hit_paths, path);
-            return path;
-        }
-        free(path);
-    }
-    return NULL;
-}
-
-// Resolves `Name/rest` to `<dir>/Name.framework/{Headers,PrivateHeaders}/rest`
-// for each -F then --iframework directory. A header inside a framework also
-// sees that framework's bundled sub-frameworks
-// (`X.framework/Frameworks/Name.framework`), which is how CoreServices.h
-// reaches CarbonCore, AE, FSEvents and the rest. The result depends on
-// `includer`, so it is not memoised in include_cache.
-static char *search_framework_paths(VirtualMachine *vm, const char *filename,
-                                    const char *includer) {
-    const char *slash = strchr(filename, '/');
-    if (filename[0] == '/' || !slash || slash == filename)
-        return NULL;
-    int         name_len = slash - filename;
-    const char *rest     = slash + 1;
-
-    if (includer) {
-        static const char suffix[] = ".framework";
-        for (const char *p = strstr(includer, ".framework/"); p;
-             p             = strstr(p + 1, ".framework/")) {
-            char *dir =
-                format("%.*s/Frameworks",
-                       (int)(p - includer) + (int)sizeof(suffix) - 1, includer);
-            char *path = probe_framework_dir(vm, dir, filename, name_len, rest);
-            free(dir);
-            if (path)
-                return path;
-        }
-    }
-
-    StringArray *lists[] = {&vm->compiler.framework_paths,
-                            &vm->compiler.system_framework_paths};
-    for (int k = 0; k < 2; k++) {
-        for (int i = 0; i < lists[k]->len; i++) {
-            char *path = probe_framework_dir(vm, lists[k]->data[i], filename,
-                                             name_len, rest);
-            if (path)
-                return path;
-        }
-    }
-    return NULL;
-}
-
 char *search_include_paths(VirtualMachine *vm, char *filename, int filename_len,
                            bool is_system) {
     if (filename[0] == '/')
@@ -2888,53 +2803,16 @@ char *search_include_paths(VirtualMachine *vm, char *filename, int filename_len,
     if (cached)
         return cached;
 
-    // Determine how aggressively we force CCCC's own headers.
-    //
-    // Default mode (use_system_headers=false):
-    //   All headers known to CCCC (get_std_header != NULL) are forced to
-    //   resolve from CCCC's own copies rather than any system directory.
-    //
-    // --use-system-headers mode:
-    //   Headers in is_compiler_owned_header() are still forced to CCCC.
-    //   All other std headers prefer system_include_paths first, then fall
-    //   back to CCCC's own copy (unless --no-builtin-includes is also set).
-    //
-    // --no-builtin-includes (requires --use-system-headers):
-    //   Non-owned std headers do NOT fall back to CCCC's own copy; if
-    //   missing from system paths the include fails with "cannot open file".
     bool is_std = get_std_header(filename) != NULL;
     // `owned` must NOT be gated on is_std (#842): is_std reflects whatever
     // subset of headers happens to be in the embedded get_std_header table
     // (e.g. a near-empty stage0 seed table), but is_compiler_owned_header()
     // is a fixed, VM-ABI-driven list (stdarg.h, stdint.h, ...) that must
     // stay force-resolved to CCCC's own copies regardless of what the table
-    // currently knows about — otherwise a reduced table silently
-    // de-protects them under --use-system-headers.
-    bool owned       = is_compiler_owned_header(filename);
-    bool force_cccc  = owned || (!vm->compiler.use_system_headers && is_std);
-    bool try_builtin = wants_builtin_header(vm, is_std, owned);
+    // currently knows about.
+    bool owned = is_compiler_owned_header(filename);
 
-    if (vm->compiler.use_system_headers && is_std && !owned && is_system) {
-        // In system-header mode, try SDK directories before CCCC's own copy.
-        // CCCC's own builtin include dir is never registered in
-        // system_include_paths (see cc_init), so no skip is needed here.
-        for (int i = 0; i < vm->compiler.system_include_paths.len; i++) {
-            const char *dir  = vm->compiler.system_include_paths.data[i];
-            char       *path = format("%s/%s", dir, filename);
-            if (file_exists(path)) {
-                hashmap_put2(&vm->compiler.include_cache, filename,
-                             filename_len, path);
-                return path;
-            }
-            free(path);
-        }
-        // SDK copy not found. If --no-builtin-includes, do not fall back.
-        if (!try_builtin)
-            return NULL;
-    }
-
-    // For <...> includes, search -I paths first and then --isystem paths.
-    // For "..." includes, the caller handles current-file-relative lookup and
+    // For "..." includes the caller handles current-file-relative lookup and
     // this helper searches -I paths.
     for (int i = 0; i < vm->compiler.include_paths.len; i++) {
         char *path =
@@ -2959,32 +2837,12 @@ char *search_include_paths(VirtualMachine *vm, char *filename, int filename_len,
     // PP_INCLUDE handler tries the embedded src/std_table.c table first,
     // which covers standard headers without touching the filesystem (see
     // docs/headers.md).
-    if (try_builtin && vm->compiler.builtin_include_dir) {
+    if ((owned || is_std) && vm->compiler.builtin_include_dir) {
         char *path =
             format("%s/%s", vm->compiler.builtin_include_dir, filename);
         if (file_exists(path)) {
             hashmap_put2(&vm->compiler.include_cache, filename, filename_len,
                          path);
-            return path;
-        }
-        free(path);
-    }
-
-    if (force_cccc || !is_system)
-        return NULL;
-
-    for (int i = 0; i < vm->compiler.system_include_paths.len; i++) {
-        char *path = format("%s/%s", vm->compiler.system_include_paths.data[i],
-                            filename);
-        if (file_exists(path)) {
-            hashmap_put2(&vm->compiler.include_cache, filename, filename_len,
-                         path);
-            // #1143: same reasoning as the include_paths loop above, for a
-            // user `-isystem` entry that happens to also hold one of
-            // CCCC's own bundled std headers.
-            if (is_std)
-                mark_cccc_bundled_include_dir(
-                    vm, vm->compiler.system_include_paths.data[i]);
             return path;
         }
         free(path);
@@ -3132,52 +2990,14 @@ void cc_scan_source_for_mode_attrs(const char *path, bool *wants_test,
     scan_source_attr_names(path, mode_attr_name, &scan);
 }
 
-// Splits `Name/rest` for framework lookup; false for any other spelling.
-static bool split_framework_name(const char *filename, int *name_len,
-                                 const char **rest) {
-    const char *slash = strchr(filename, '/');
-    if (filename[0] == '/' || !slash || slash == filename)
-        return false;
-    *name_len = (int)(slash - filename);
-    *rest     = slash + 1;
-    return true;
-}
-
-// Searches include_paths, system_include_paths, then the -F and --iframework
-// framework directories (#include's own order) from index `start`, the
-// entries being numbered consecutively across the four lists.
+// Searches include_paths from index `start`, for #include_next.
 static char *search_include_next(VirtualMachine *vm, char *filename,
                                  int start) {
-    int npaths = vm->compiler.include_paths.len;
-    for (int i = start; i < npaths; i++) {
+    for (int i = start; i < vm->compiler.include_paths.len; i++) {
         char *path = arena_format(vm, "%s/%s",
                                   vm->compiler.include_paths.data[i], filename);
         if (file_exists(path))
             return path;
-    }
-    for (int i = start > npaths ? start - npaths : 0;
-         i < vm->compiler.system_include_paths.len; i++) {
-        char *path = arena_format(
-            vm, "%s/%s", vm->compiler.system_include_paths.data[i], filename);
-        if (file_exists(path))
-            return path;
-    }
-
-    int         name_len;
-    const char *rest;
-    if (!split_framework_name(filename, &name_len, &rest))
-        return NULL;
-    StringArray *lists[] = {&vm->compiler.framework_paths,
-                            &vm->compiler.system_framework_paths};
-    int          base    = npaths + vm->compiler.system_include_paths.len;
-    for (int k = 0; k < 2; k++) {
-        for (int i = start > base ? start - base : 0; i < lists[k]->len; i++) {
-            char *path = probe_framework_dir(vm, lists[k]->data[i], filename,
-                                             name_len, rest);
-            if (path)
-                return path;
-        }
-        base += lists[k]->len;
     }
     return NULL;
 }
@@ -3188,7 +3008,6 @@ static int include_next_start_for(VirtualMachine *vm, const char *path,
                                   const char *filename) {
     size_t plen = strlen(path), flen = strlen(filename);
     int    npaths = vm->compiler.include_paths.len;
-    int    nsys   = vm->compiler.system_include_paths.len;
 
     if (plen > flen + 1 && !strcmp(path + plen - flen, filename) &&
         path[plen - flen - 1] == '/') {
@@ -3197,38 +3016,6 @@ static int include_next_start_for(VirtualMachine *vm, const char *path,
             const char *d = vm->compiler.include_paths.data[i];
             if (strlen(d) == dlen && !strncmp(d, path, dlen))
                 return i + 1;
-        }
-        for (int i = 0; i < nsys; i++) {
-            const char *d = vm->compiler.system_include_paths.data[i];
-            if (strlen(d) == dlen && !strncmp(d, path, dlen))
-                return npaths + i + 1;
-        }
-    }
-
-    // `dir/Name.framework/{Headers,PrivateHeaders}/rest` for `Name/rest`.
-    int         name_len;
-    const char *rest;
-    if (!split_framework_name(filename, &name_len, &rest))
-        return 0;
-    StringArray *lists[] = {&vm->compiler.framework_paths,
-                            &vm->compiler.system_framework_paths};
-    for (int h = 0; h < 2; h++) {
-        char  *tail = format("/%.*s.framework/%s/%s", name_len, filename,
-                             h ? "PrivateHeaders" : "Headers", rest);
-        size_t tlen = strlen(tail);
-        bool   hit  = plen > tlen && !strcmp(path + plen - tlen, tail);
-        free(tail);
-        if (!hit)
-            continue;
-        size_t dlen = plen - tlen;
-        int    base = npaths + nsys;
-        for (int k = 0; k < 2; k++) {
-            for (int i = 0; i < lists[k]->len; i++) {
-                const char *d = lists[k]->data[i];
-                if (strlen(d) == dlen && !strncmp(d, path, dlen))
-                    return base + i + 1;
-            }
-            base += lists[k]->len;
         }
     }
     return 0;
@@ -3565,17 +3352,13 @@ static bool is_private_embedded_header(const char *name) {
 // search_include_paths() has already come up empty (both the -I search and the
 // on-disk builtin_include_dir fallback), so an on-disk copy always wins when
 // one is reachable. Returns NULL for anything not a known *public* standard
-// header, or when wants_builtin_header() says CCCC's own copy shouldn't be
-// considered here (--no-builtin-includes on a non-owned header).
+// header.
 static const char *try_embedded_std_header(VirtualMachine *vm,
                                            char          *filename) {
     if (is_private_embedded_header(filename))
         return NULL;
     const char *src = get_std_header(filename);
     if (!src)
-        return NULL;
-    bool owned = is_compiler_owned_header(filename);
-    if (!wants_builtin_header(vm, /*is_std=*/true, owned))
         return NULL;
     return src;
 }
@@ -5336,11 +5119,9 @@ static Token *handle_gcc_diagnostic(VirtualMachine *vm, Token *tok) {
         uint64_t mask = cccc_warning_mask_for_name(name);
         if (!mask) {
             // Suppress the "unknown warning" diagnostic when compiling a system
-            // header or when --use-system-headers is active: SDK headers
-            // routinely suppress Clang-specific warnings that CCCC does not
-            // recognise, and these would just be noise.
-            bool in_sys = (tok->file && tok->file->is_system_header) ||
-                          vm->compiler.use_system_headers;
+            // header: they routinely suppress Clang-specific warnings that
+            // CCCC does not recognise, and these would just be noise.
+            bool in_sys = tok->file && tok->file->is_system_header;
             if (!in_sys)
                 warn_tok(
                     vm, tok, CCCC_WARN_CPP,
@@ -5699,8 +5480,7 @@ static Token *handle_pragma_body(VirtualMachine *vm, Token *tok) {
         // assume_nonnull, and various other pragmas that CCCC does not
         // implement. These are informational hints to the SDK compiler and
         // not relevant to CCCC's VM execution.
-        bool in_sys = (tok->file && tok->file->is_system_header) ||
-                      vm->compiler.use_system_headers;
+        bool in_sys = tok->file && tok->file->is_system_header;
         if (!in_sys)
             warn_tok(vm, tok, CCCC_WARN_CPP, "unknown pragma ignored");
         do {
@@ -5752,9 +5532,6 @@ static char *resolve_comptime_include_path(VirtualMachine *vm, Token *start_tok,
         resolved = search_include_paths(vm, filename, filename_len, !is_dquote);
     if (!resolved && is_dquote)
         resolved = search_include_paths(vm, filename, filename_len, true);
-    if (!resolved)
-        resolved = search_framework_paths(
-            vm, filename, start_tok->file ? start_tok->file->name : NULL);
     return resolved;
 }
 
@@ -6097,7 +5874,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                 !cc_file_is_cccc_only(vm, start->file->name);
             // #1022 (found closing #1022's own pthread.h work): a
             // cccc-only header's (is_cccc_supplied_only_header --
-            // stdbit.h/uchar.h/threads.h/Availability.h)
+            // stdbit.h/uchar.h/threads.h)
             // #include line is deliberately suppressed by serialize_program.c's
             // replay loop (cc_file_is_cccc_only), and its own type/function
             // definitions are re-derived to compensate (#896) -- but a
@@ -6377,24 +6154,15 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                     }
                 }
 
-                // Search include paths (for quoted includes) or system paths
-                // (for angle bracket)
                 char *path = search_include_paths(vm, filename, filename_len,
                                                   !is_dquote);
 
-                // For quoted includes, if not found in include_paths, also try
-                // system_include_paths This is needed for system headers that
-                // use quoted includes for internal files
                 bool found_in_sys = false;
                 if (!path && is_dquote) {
                     path =
                         search_include_paths(vm, filename, filename_len, true);
                     found_in_sys = (path != NULL);
                 }
-
-                if (!path)
-                    path = search_framework_paths(
-                        vm, filename, start->file ? start->file->name : NULL);
 
                 if (!path) {
                     // Nothing on disk (no -I hit, no CCCC ./include fallback —
@@ -7216,7 +6984,6 @@ void init_macros(VirtualMachine *vm) {
     init_errno_macros(vm);
     init_dlfcn_macros(vm);
     init_time_macros(vm);
-    cccc_init_host_shadow_macros(vm); // src/host_values.c, #1315
     define_macro(vm, "__C99_MACRO_WITH_VA_ARGS", "1");
     define_macro(vm, "__SIZEOF_DOUBLE__", "8");
     define_macro(vm, "__SIZEOF_FLOAT__", "4");

@@ -40,6 +40,7 @@ m0 only deletes. Gaps found while cutting are recorded here instead of being fil
 | `@name` and backtick templates | Gone in m0, with `^^name` (now `__cccc_reflect(name)`). `@name` returns as a syntax macro or reader; backtick quasi-quotes as a reader over `Quote()` |
 | Directive routes | Gone in m0 (`@comptime`, `@shared`, `@emit`, `@build`, `@test` on directives, `@define` and friends). Comptime-only and shared includes, emitted directives and mode gates use `#pragma cccc` blocks and the mode macros; a comptime block's `#define` is now an ordinary file-scope macro |
 | System headers in comptime | `--comptime-include-all` is gone; a system header reaches comptime only through a `comptime` or `shared` block |
+| Self-hosting | Gone in m0 with `--use-system-headers`: cccc no longer compiles itself. Returns when the bundled C23 header set is complete enough to build cccc's own sources (`docs/selfhosting.md` is a stub until then) |
 | Per-file macro isolation | Gone: every file-scope `#define` reaches comptime. A macro that collides with `reflection.h` names is not hidden; per-body isolation stays |
 
 ## Seam inventory

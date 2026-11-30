@@ -36,9 +36,9 @@ Options apply in the order user, project, command line. A single-value option ta
 | `I = "include"` | a relative path is taken from the config file's directory, so it works from any subdirectory |
 | `# note` | comment |
 
-A key is any long option name, or a one-letter option such as `D`, `I`, `W`, `f`. List keys are `D`, `U`, `I`, `isystem`, `library`, `library-path`, `framework-path`, `iframework`, `W`, `f`, `comptime-allow`, `ffi-allow`, `ffi-deny`, `watch-path`, `watch-ignore`, `build-tool-allow`, `build-option` and `link-arg`. Any other key takes one value.
+A key is any long option name, or a one-letter option such as `D`, `I`, `W`, `f`. List keys are `D`, `U`, `I`, `library`, `library-path`, `W`, `f`, `comptime-allow`, `ffi-allow`, `ffi-deny`, `watch-path`, `watch-ignore`, `build-tool-allow`, `build-option` and `link-arg`. Any other key takes one value.
 
-Relative values of `include`, `isystem`, `library-path`, `framework-path`, `iframework`, `out`, `deps-file`, `url-cache-dir`, `sysroot`, `build-out-dir` and `watch-path` are resolved against the file's directory; command-line paths stay relative to where you run cccc.
+Relative values of `include`, `library-path`, `out`, `deps-file`, `url-cache-dir`, `build-out-dir` and `watch-path` are resolved against the file's directory; command-line paths stay relative to where you run cccc.
 
 Only strings, integers, booleans and arrays of strings are accepted. Tables (`[name]`, `a.b = 1`), floats, dates, a repeated key and control characters in any key or string are errors that name the file and line:[^1]
 
@@ -50,8 +50,8 @@ error: /work/proj/.cccc.toml:2: 'repl' cannot be set in a config file
 
 | Class | Options | Rule |
 |---|---|---|
-| Free | `std`, `D`, `U`, `I`, `isystem`, `W`, `f`, `O`, `thread-safety`, `ffi-deny`, `disable-ffi`, `sandbox`, `test-timeout`, `max-errors`, ... | always applied |
-| Trust | `comptime-allow`, `ffi-allow`, `asm-passthru`, `allow-url`, `library`, `library-path`, `framework-path`, `iframework`, `link-arg`, `out`, `deps-file`, `url-cache-dir`, `sysroot`, `use-system-headers`, `compile`, `build-cc`, `build-tool-allow`, `build-option`, `build-out-dir`, `build-cache`, `sandbox-read`, `sandbox-exec` | applied from the user file; from a project file only once approved |
+| Free | `std`, `D`, `U`, `I`, `W`, `f`, `O`, `thread-safety`, `ffi-deny`, `disable-ffi`, `sandbox`, `test-timeout`, `max-errors`, ... | always applied |
+| Trust | `comptime-allow`, `ffi-allow`, `asm-passthru`, `allow-url`, `library`, `library-path`, `link-arg`, `out`, `deps-file`, `url-cache-dir`, `compile`, `build-cc`, `build-tool-allow`, `build-option`, `build-out-dir`, `build-cache`, `sandbox-read`, `sandbox-exec` | applied from the user file; from a project file only once approved |
 | User config only | `trust-hash` | applied from the user file and the command line; an error in a project file |
 | Command line only | `help`, `version`, `repl`, `debug`, `build`, `test`, `watch`, `entry`, the dump modes (`ast`, `preprocess`, `json`, ...), `trust`, `untrust`, `show-config`, `no-config` | an error in a config |
 

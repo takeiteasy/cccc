@@ -15,7 +15,6 @@
 #include <string.h>
 
 #define STD_HEADERS(X)                                                         \
-    X(std_Availability_h, "Availability.h", "include/Availability.h", 0)       \
     X(std_aio_h, "aio.h", "include/aio.h", "register_posix_aio_functions")     \
     X(std_arpa_inet_h, "arpa/inet.h", "include/arpa/inet.h",                   \
       "register_posix_net_functions")                                          \
@@ -98,7 +97,6 @@
       "register_string_functions")                                             \
     X(std_strings_h, "strings.h", "include/strings.h",                         \
       "register_posix_functions")                                              \
-    X(std_sys_cdefs_h, "sys/cdefs.h", "include/sys/cdefs.h", 0)                \
     X(std_sys_file_h, "sys/file.h", "include/sys/file.h",                      \
       "register_posix_io_functions")                                           \
     X(std_sys_ioctl_h, "sys/ioctl.h", "include/sys/ioctl.h",                   \

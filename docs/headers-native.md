@@ -14,7 +14,7 @@ CCCC re-emits the source's top-level `#include` lines into the generated C and f
 | Situation | Result |
 |---|---|
 | `#include` inside a function body | Stays in place; never hoisted to file scope |
-| User `-I`/`-isystem` directory that also holds CCCC's bundled headers | Demoted to `-idirafter`, so the host's real headers win |
+| User `-I` directory that also holds CCCC's bundled headers | Demoted to `-idirafter`, so the host's real headers win |
 | `--std=` | Only probes the flag spelling; output is a fixed GNU C11 floor ([native.md](native.md)) |
 | Header reached through a chain of ordinary `#include`s | Treated as captured however long the chain |
 | `extern inline __attribute__((gnu_inline))` function called from a user header | Also gets a weak out-of-line definition |

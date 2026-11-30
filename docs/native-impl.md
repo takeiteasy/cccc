@@ -12,7 +12,7 @@ Contributor notes behind [native.md](native.md) and [headers-native.md](headers-
 
 When cccc compiles its own `src/stdlib/*.c` as guest input, a bundled header whose real host layout differs from CCCC's projection (`sys/mount.h` `struct statfs`, `sys/statvfs.h` `struct statvfs`, `fenv.h` `fenv_t`) needs a `#ifdef __CCCC__` / `#include_next` hand-off. The `-idirafter` demotion covers user `-I` entries only.
 
-Type layout re-materializes as source text (`sizeof(struct statfs)`) and the host compiler resolves it, so it self-corrects. A numeric macro value (`_SC_PAGESIZE`, `POLLWRBAND`) is folded into the AST at preprocess time and needs the `__CCCC_HOSTV_<NAME>__` mechanism in `src/host_shadow_macros.h`. `fenv_t` is host-sized (`__CCCC_SIZEOF_FENV_T__`), and `FE_DFL_ENV`, an opaque host address, is re-emitted as the bare identifier by `serialize_expr.c`.
+Type layout re-materializes as source text (`sizeof(struct statfs)`) and the host compiler resolves it, so it self-corrects. `fenv_t` is host-sized (`__CCCC_SIZEOF_FENV_T__`), and `FE_DFL_ENV`, an opaque host address, is re-emitted as the bare identifier by `serialize_expr.c`.
 
 Check `-m` or the `-c=native` output when debugging this class: `-E` shows pre-serialization text, where a correct sentinel can look wrong.
 

@@ -2,12 +2,6 @@
 #include "../cccc.h"
 #include <locale.h>
 
-// #1315: restore the real host's LC_*/LC_*_MASK values for
-// guest_to_host_lc/guest_to_host_lc_mask below when this file is itself
-// compiled as guest input under self-hosting and CCCC's own bundled
-// <locale.h> shadowed those names above. No-op under a real host compiler.
-#include "../host_shadow_macros.h"
-
 // setlocale() (fix for #819) -- CCCC's guest-visible LC_* numbering
 // (include/locale.h) doesn't match either host's real numbering (macOS
 // happens to use 0-5 in ALL/COLLATE/CTYPE/MONETARY/NUMERIC/TIME order;
@@ -91,21 +85,7 @@ static void wrap_freelocale(locale_t locobj) {
 #endif
 }
 
-// Host-numbered passthroughs (host_ffi_family.h) for programs built against
-// the real <locale.h>.
-static char *host_setlocale(int category, const char *locale) {
-    return setlocale(category, locale);
-}
-
-static locale_t host_newlocale(int mask, const char *locale, locale_t base) {
-    return newlocale(mask, locale, base);
-}
-
 void register_locale_functions(VirtualMachine *vm) {
-    cc_register_cfunc(vm, "__cccc_host_setlocale", (void *)host_setlocale, 2,
-                      0);
-    cc_register_cfunc(vm, "__cccc_host_newlocale", (void *)host_newlocale, 3,
-                      0);
     cc_register_cfunc(vm, "setlocale", (void *)wrap_setlocale, 2, 0);
     cc_register_cfunc(vm, "localeconv", (void *)localeconv, 0, 0);
     cc_register_cfunc(vm, "newlocale", (void *)wrap_newlocale, 3, 0);

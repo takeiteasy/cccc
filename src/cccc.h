@@ -3029,14 +3029,7 @@ typedef struct Compiler {
     // Diagnostic output format
     bool diagnostic_json; // --json (general JSON output flag)
 
-    // System-header mode (--use-system-headers / --no-builtin-includes /
-    // --sysroot)
-    bool use_system_headers;  // Prefer SDK headers over CCCC polyfills for
-                              // non-owned std headers
-    bool no_builtin_includes; // Do not fall back to ./include for non-owned std
-                              // headers
-    const char *builtin_include_dir; // Path of CCCC's own header dir; excluded
-                                     // from SDK-first search
+    const char *builtin_include_dir; // Path of CCCC's own header dir
 
     // Tokenization state
     File  *current_file; // Input file
@@ -3173,10 +3166,6 @@ typedef struct Compiler {
     const TokenState *token_state_cur; // state the last stamped token shares
 
     StringArray       include_paths;   // Quote include search paths
-    StringArray system_include_paths;  // System header search paths for <...>
-    StringArray framework_paths; // -F: <Name/X.h> -> Name.framework/Headers
-    StringArray system_framework_paths; // --iframework, --sysroot: as above
-    StringArray framework_hit_paths;    // resolved framework headers (owned)
     HashMap     include_cache;          // Cache for search_include_paths
     StringArray file_buffers; // Track allocated file buffers for cleanup
 
@@ -3510,9 +3499,6 @@ typedef struct Compiler {
                                         // resolved in main.c). Default gcc.
     bool emit_cccc;        // --emit-cccc: preserve CCCC dialect syntax in
                            // -E/-m/-c=generated/-c=native output
-    bool no_layout_guards; // --no-layout-guards: suppress the _Static_assert
-                           // layout guards (#1172) next to emitted aggregate
-                           // definitions in -m/-c=generated/-c=native output
 
     // Custom entry point name (NULL means "main")
     char *entry_name;
@@ -3950,35 +3936,6 @@ void cc_print_all_errors(VirtualMachine *vm);
  @param path Filesystem path to add to include search.
 */
 void cc_include(VirtualMachine *vm, const char *path);
-
-/*!
- @brief Add a directory to the compiler's system header search paths.
- @details This adds the path to the list of directories searched for
-             <...> includes (angle bracket includes). System include paths
-             are searched after regular include paths for "..." includes.
- @param vm The CCCC instance.
- @param path Filesystem path to add to system include search.
-*/
-void cc_system_include(VirtualMachine *vm, const char *path);
-
-/*!
- @brief Add a directory searched for macOS framework headers.
- @details `<Name/X.h>` resolves to `<path>/Name.framework/Headers/X.h`, then
-             `Name.framework/PrivateHeaders/X.h`. Searched after the regular
-             include paths.
- @param vm The CCCC instance.
- @param path Directory holding `*.framework` bundles.
-*/
-void cc_framework_path(VirtualMachine *vm, const char *path);
-
-/*!
- @brief Add a directory searched for system framework headers.
- @details Like cc_framework_path(), searched after the system include paths;
-             headers found here are treated as system headers.
- @param vm The CCCC instance.
- @param path Directory holding `*.framework` bundles.
-*/
-void cc_system_framework_path(VirtualMachine *vm, const char *path);
 
 /*!
  @brief Define or override a preprocessor macro for the given VM.
@@ -5095,8 +5052,6 @@ char *make_tmp_path(const char *suffix);
 typedef struct {
     const char **inc_paths;
     int          inc_paths_count;
-    const char **sys_inc_paths;
-    int          sys_inc_paths_count;
     const char **lib_paths;
     int          lib_paths_count;
     const char **libs;

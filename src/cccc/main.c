@@ -185,7 +185,6 @@ static void push_owned_flag(ArgVec *cc_args, StringArray *owned,
 static int
 run_native_backend(VirtualMachine *vm, Obj *prog, const char *out_file,
                    const char **inc_paths, int inc_paths_count,
-                   const char **sys_inc_paths, int sys_inc_paths_count,
                    const char **lib_paths, int lib_paths_count,
                    const char **libs, int libs_count, const char **link_args,
                    int link_args_count, const char **defines, int defines_count,
@@ -379,19 +378,6 @@ run_native_backend(VirtualMachine *vm, Obj *prog, const char *out_file,
         bool bundled = cc_include_dir_is_cccc_bundled(vm, inc_paths[i]);
         argv_push(&cc_args, bundled ? "-idirafter" : "-I");
         argv_push(&cc_args, inc_paths[i]);
-    }
-    for (int i = 0; i < sys_inc_paths_count; i++) {
-        bool bundled = cc_include_dir_is_cccc_bundled(vm, sys_inc_paths[i]);
-        argv_push(&cc_args, bundled ? "-idirafter" : "-isystem");
-        argv_push(&cc_args, sys_inc_paths[i]);
-    }
-    for (int i = 0; i < vm->compiler.framework_paths.len; i++) {
-        argv_push(&cc_args, "-F");
-        argv_push(&cc_args, vm->compiler.framework_paths.data[i]);
-    }
-    for (int i = 0; i < vm->compiler.system_framework_paths.len; i++) {
-        argv_push(&cc_args, "-iframework");
-        argv_push(&cc_args, vm->compiler.system_framework_paths.data[i]);
     }
     // #1324: a URL #include reached only through an ordinary project header
     // (not a command-line input, not one of CCCC's own bundled/cccc-only
@@ -588,22 +574,6 @@ static void usage(const char *argv0, int exit_code) {
     printf("\t-x c                    Read every input as C (accepted for cc "
            "compatibility)\n");
     printf("\t-I/--include <path>      Add <path> to include search paths\n");
-    printf("\t-i/--isystem <path>      Add <path> to system include paths (for "
-           "non-standard headers)\n");
-    printf("\t-F/--framework-path <path> Add <path> to framework search paths "
-           "(<Name/X.h> -> Name.framework/Headers/X.h)\n");
-    printf("\t   --iframework <path>   Add <path> to system framework search "
-           "paths\n");
-    printf(
-        "\t   --use-system-headers  Prefer SDK headers over CCCC polyfills for "
-        "non-owned standard headers\n");
-    printf("\t   --no-builtin-includes Do not fall back to CCCC's own bundled "
-           "headers for non-owned standard headers (requires "
-           "--use-system-headers)\n");
-    printf(
-        "\t   --sysroot <path>      Set SDK root; adds <path>/usr/include to "
-        "system include paths (and <path>/System/Library/Frameworks to "
-        "system framework paths) and implies --use-system-headers\n");
     printf("\t-L/--library-path <path> Add <path> to dynamic library search "
            "paths\n");
     printf("\t-l/--library <name>      Link dynamic library by name or path\n");
@@ -655,12 +625,6 @@ static void usage(const char *argv0, int exit_code) {
            "must name a\n");
     printf("\t                         compiler that understands the dialect "
            "explicitly\n");
-    printf("\t   --no-layout-guards    Suppress the _Static_assert layout "
-           "guards emitted next to\n");
-    printf("\t                         every aggregate definition in "
-           "-m/-c=generated/-c=native\n");
-    printf("\t                         output (see docs/native.md); on by "
-           "default\n");
     printf("\t-j/--json                Emit JSON for all eligible output "
            "(diagnostics, header declarations, etc.)\n");
     printf("\t-J/--ffi-decls           Emit parsed function/struct/enum "
@@ -1419,12 +1383,6 @@ int main(int argc, const char *argv[]) {
     Token **volatile input_tokens    = NULL;
     const char **inc_paths           = NULL; // -I
     int          inc_paths_count     = 0;
-    const char **sys_inc_paths       = NULL; // -isystem
-    int          sys_inc_paths_count = 0;
-    const char **fw_paths            = NULL; // -F
-    int          fw_paths_count      = 0;
-    const char **sys_fw_paths        = NULL; // --iframework
-    int          sys_fw_paths_count  = 0;
     const char **lib_paths           = NULL; // -L / --library-path
     int          lib_paths_count     = 0;
     const char **libs                = NULL; // --library
@@ -1471,7 +1429,6 @@ int main(int argc, const char *argv[]) {
     CCCCCompilerFamily compiler_family =
         CCCC_COMPILER_FAMILY_GCC;                           // --compiler-family
     int      emit_cccc_mode        = 0;                     // --emit-cccc
-    int      no_layout_guards_mode = 0; // --no-layout-guards (#1172)
     int      run_mode              = 0; // --run
     int native_object = 0; // -c=object: native compile, stop before linking
     int compile_only = 0; // -c (set whenever -c/--compile is given; semantics:
@@ -1553,9 +1510,6 @@ int main(int argc, const char *argv[]) {
     int          watch_paths_count      = 0;
     const char **watch_ignores          = NULL;  // --watch-ignore=GLOB
     int          watch_ignores_count    = 0;
-    bool         use_system_headers  = false; // --use-system-headers
-    bool         no_builtin_includes = false; // --no-builtin-includes
-    const char  *sysroot             = NULL;  // --sysroot <path>
 
     if (argc <= 1)
         usage(argv[0], 1);
@@ -1624,12 +1578,6 @@ int main(int argc, const char *argv[]) {
                 lib_paths = realloc(lib_paths,
                                     sizeof(*lib_paths) * (lib_paths_count + 1));
                 lib_paths[lib_paths_count++] = strdup(optarg);
-                break;
-            case 'i': // --isystem
-                sys_inc_paths =
-                    realloc(sys_inc_paths,
-                            sizeof(*sys_inc_paths) * (sys_inc_paths_count + 1));
-                sys_inc_paths[sys_inc_paths_count++] = strdup(optarg);
                 break;
             case 'l': // --library
                 libs = realloc(libs, sizeof(*libs) * (libs_count + 1));
@@ -1865,21 +1813,10 @@ int main(int argc, const char *argv[]) {
                 }
                 break;
             }
-            case 'F':  // --framework-path
-                fw_paths =
-                    realloc(fw_paths, sizeof(*fw_paths) * (fw_paths_count + 1));
-                fw_paths[fw_paths_count++] = strdup(optarg);
-                break;
             case 1136: // --link-arg
                 link_args = realloc(link_args,
                                     sizeof(*link_args) * (link_args_count + 1));
                 link_args[link_args_count++] = strdup(optarg);
-                break;
-            case 1135: // --iframework
-                sys_fw_paths =
-                    realloc(sys_fw_paths,
-                            sizeof(*sys_fw_paths) * (sys_fw_paths_count + 1));
-                sys_fw_paths[sys_fw_paths_count++] = strdup(optarg);
                 break;
             case 1055: // --ffi-errors-fatal
                 ffi_errors_fatal  = 1;
@@ -1970,9 +1907,6 @@ int main(int argc, const char *argv[]) {
                 break;
             case 1120: // --emit-cccc
                 emit_cccc_mode = 1;
-                break;
-            case 1122: // --no-layout-guards (#1172)
-                no_layout_guards_mode = 1;
                 break;
             case 1123: // --compiler-family=gcc|clang|auto
                 if (strcmp(optarg, "gcc") == 0) {
@@ -2162,16 +2096,6 @@ int main(int argc, const char *argv[]) {
             case 'J':
                 output_ffi_decls = 1;
                 break;
-            case 1112:
-                use_system_headers = true;
-                break; // --use-system-headers
-            case 1113:
-                no_builtin_includes = true;
-                break; // --no-builtin-includes
-            case 1114:
-                sysroot            = optarg;
-                use_system_headers = true;
-                break; // --sysroot
             case '?':
                 if (optopt)
                     fprintf(stderr, "error: option -%c requires an argument\n",
@@ -2343,17 +2267,6 @@ int main(int argc, const char *argv[]) {
         usage(argv[0], 1);
     }
 
-    // #1320: documented (usage text above, docs/headers.md) but never
-    // enforced -- --no-builtin-includes alone silently did a partial,
-    // confusing thing (search_include_paths()'s force_cccc still won for std
-    // headers) instead of the clear failure the docs promise.
-    if (no_builtin_includes && !use_system_headers) {
-        fprintf(stderr, "error: --no-builtin-includes requires "
-                        "--use-system-headers (or --sysroot, which implies "
-                        "it)\n");
-        usage(argv[0], 1);
-    }
-
     if (compile_format == COMPILE_NATIVE) {
         if (preprocess_only || dump_expanded_only || print_tokens ||
             output_json || output_ffi_decls || dump_ast) {
@@ -2482,7 +2395,6 @@ int main(int argc, const char *argv[]) {
                                        ? cccc_detect_native_cc_family()
                                        : compiler_family;
     vm.compiler.emit_cccc        = (bool)emit_cccc_mode;
-    vm.compiler.no_layout_guards = (bool)no_layout_guards_mode;
     vm.compiler.entry_name       = (char *)entry_name;
     vm.compiler.testing_mode     = (bool)testing_mode;
     vm.compiler.build_mode       = (bool)build_mode;
@@ -2500,11 +2412,6 @@ int main(int argc, const char *argv[]) {
         int          sb_nreads = 0;
         sandbox_collect_reads(&sb_reads, &sb_nreads, inc_paths,
                               inc_paths_count);
-        sandbox_collect_reads(&sb_reads, &sb_nreads, sys_inc_paths,
-                              sys_inc_paths_count);
-        sandbox_collect_reads(&sb_reads, &sb_nreads, fw_paths, fw_paths_count);
-        sandbox_collect_reads(&sb_reads, &sb_nreads, sys_fw_paths,
-                              sys_fw_paths_count);
         sandbox_collect_reads(&sb_reads, &sb_nreads, lib_paths,
                               lib_paths_count);
         for (int i = 0; i < sandbox_reads_count; i++)
@@ -2513,7 +2420,6 @@ int main(int argc, const char *argv[]) {
                         sandbox_reads[i], strerror(errno));
         sandbox_collect_reads(&sb_reads, &sb_nreads, sandbox_reads,
                               sandbox_reads_count);
-        sandbox_collect_reads(&sb_reads, &sb_nreads, &sysroot, sysroot ? 1 : 0);
         for (int i = 0; i < sandbox_execs_count; i++)
             if (access(sandbox_execs[i], F_OK) != 0)
                 fprintf(stderr, "warning: --sandbox-exec: %s: %s\n",
@@ -2722,66 +2628,6 @@ int main(int argc, const char *argv[]) {
     // Add user-specified include paths (these take precedence via search order)
     for (int i = 0; i < inc_paths_count; i++)
         cc_include(&vm, inc_paths[i]);
-
-    // Add system include paths (for non-standard headers with angle brackets)
-    for (int i = 0; i < sys_inc_paths_count; i++)
-        cc_system_include(&vm, sys_inc_paths[i]);
-
-    for (int i = 0; i < fw_paths_count; i++)
-        cc_framework_path(&vm, fw_paths[i]);
-    for (int i = 0; i < sys_fw_paths_count; i++)
-        cc_system_framework_path(&vm, sys_fw_paths[i]);
-
-    // --sysroot: auto-configure system include paths from the SDK root.
-    // Implies --use-system-headers.
-    //
-    // #1329: on a Debian/Ubuntu-style multiarch Linux distro, usr/include
-    // alone isn't enough -- a chunk of glibc's own headers -- notably
-    // bits/wordsize.h, transitively pulled in by features-time64.h from an
-    // ordinary #include <unistd.h>/<pthread.h> -- live under the
-    // architecture-triplet subdirectory (/usr/include/x86_64-linux-gnu on
-    // amd64, /usr/include/aarch64-linux-gnu on arm64) instead. CCCC_HOST_ARCH
-    // (defined above in print_version -- #define isn't function-scoped, so
-    // it's already visible here) matches the two Linux targets CLAUDE.md
-    // documents as supported (aarch64/x86_64); there's no cross-sysroot
-    // story today (--sysroot always targets the arch cccc itself is running
-    // as), so deriving the triplet from the running binary's own arch is
-    // exactly right, not a guess. Same stat()-gated optional-directory
-    // pattern as usr/local/include below -- confirmed via
-    // tools/header_resolution_smoke.py's cases 15/16 in the
-    // cccc-linux-amd64 Colima container.
-#ifdef __linux__
-#define CCCC_SYSROOT_MULTIARCH_TRIPLET CCCC_HOST_ARCH "-linux-gnu"
-#endif
-    if (sysroot) {
-        struct stat _st;
-        char        sysroot_inc[4096];
-        snprintf(sysroot_inc, sizeof(sysroot_inc), "%s/usr/include", sysroot);
-        if (!stat(sysroot_inc, &_st))
-            cc_system_include(&vm, sysroot_inc);
-#ifdef __linux__
-        char sysroot_multiarch_inc[4096];
-        snprintf(sysroot_multiarch_inc, sizeof(sysroot_multiarch_inc),
-                 "%s/usr/include/%s", sysroot, CCCC_SYSROOT_MULTIARCH_TRIPLET);
-        if (!stat(sysroot_multiarch_inc, &_st))
-            cc_system_include(&vm, sysroot_multiarch_inc);
-#endif
-        char sysroot_local_inc[4096];
-        snprintf(sysroot_local_inc, sizeof(sysroot_local_inc),
-                 "%s/usr/local/include", sysroot);
-        if (!stat(sysroot_local_inc, &_st))
-            cc_system_include(&vm, sysroot_local_inc);
-
-        char sysroot_frameworks[4096];
-        snprintf(sysroot_frameworks, sizeof(sysroot_frameworks),
-                 "%s/System/Library/Frameworks", sysroot);
-        if (!stat(sysroot_frameworks, &_st))
-            cc_system_framework_path(&vm, sysroot_frameworks);
-    }
-
-    // Propagate system-header mode flags to the compiler state.
-    vm.compiler.use_system_headers  = use_system_headers;
-    vm.compiler.no_builtin_includes = no_builtin_includes;
 
     for (int i = 0; i < defines_count; i++)
         parse_define(&vm, (char *)defines[i]);
@@ -3273,8 +3119,6 @@ int main(int argc, const char *argv[]) {
         CcNativeCompileArgs build_defaults = {
             .inc_paths           = inc_paths,
             .inc_paths_count     = inc_paths_count,
-            .sys_inc_paths       = sys_inc_paths,
-            .sys_inc_paths_count = sys_inc_paths_count,
             .lib_paths           = lib_paths,
             .lib_paths_count     = lib_paths_count,
             .libs                = libs,
@@ -3410,12 +3254,11 @@ int main(int argc, const char *argv[]) {
         // -c=native defaults out_file to "a.out" above, so exe_path is
         // always a non-NULL path here.
         exit_code = run_native_backend(
-            &vm, merged_prog, out_file, inc_paths, inc_paths_count,
-            sys_inc_paths, sys_inc_paths_count, lib_paths, lib_paths_count,
-            libs, libs_count, link_args, link_args_count, defines,
-            defines_count, undefs, undefs_count, std_arg, (bool)emit_cccc_mode,
-            testing_backend == TESTING_BACKEND_NATIVE, (bool)no_emit_tests,
-            opt_level, (bool)native_object);
+            &vm, merged_prog, out_file, inc_paths, inc_paths_count, lib_paths,
+            lib_paths_count, libs, libs_count, link_args, link_args_count,
+            defines, defines_count, undefs, undefs_count, std_arg,
+            (bool)emit_cccc_mode, testing_backend == TESTING_BACKEND_NATIVE,
+            (bool)no_emit_tests, opt_level, (bool)native_object);
         if (exit_code == 0 && testing_backend == TESTING_BACKEND_NATIVE) {
             // execvp searches PATH for a slash-less name.
             size_t exe_len = strlen(out_file) + 3;
@@ -3584,11 +3427,6 @@ BAIL:
             free((void *)ffi_deny_args[i]);
         free(ffi_deny_args);
     }
-    if (sys_inc_paths) {
-        for (int i = 0; i < sys_inc_paths_count; i++)
-            free((void *)sys_inc_paths[i]);
-        free(sys_inc_paths);
-    }
     if (defines) {
         for (int i = 0; i < defines_count; i++)
             free((void *)defines[i]);
@@ -3610,11 +3448,5 @@ BAIL:
             free((void *)build_tool_allow[i]);
         free(build_tool_allow);
     }
-    for (int i = 0; i < fw_paths_count; i++)
-        free((void *)fw_paths[i]);
-    free(fw_paths);
-    for (int i = 0; i < sys_fw_paths_count; i++)
-        free((void *)sys_fw_paths[i]);
-    free(sys_fw_paths);
     return exit_code;
 }

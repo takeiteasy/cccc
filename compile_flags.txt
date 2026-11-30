@@ -14,7 +14,6 @@
 -include
 include/cccc/testing.h
 -pthread
--I/Library/Developer/CommandLineTools/SDKs/MacOSX15.sdk/usr/include/ffi
 -I/opt/homebrew/opt/libffi/include
 -I/usr/local/opt/libffi/include
 -I/opt/homebrew/opt/readline/include

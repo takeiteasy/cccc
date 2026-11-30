@@ -18,7 +18,6 @@
 */
 
 #include "./codegen_internal.h"
-#include "./host_ffi_family.h"
 
 // ========== FFI Helper ==========
 
@@ -55,18 +54,6 @@ const char *obj_external_name(Obj *obj) {
     return obj && obj_attr(obj)->asm_label ? obj_attr(obj)->asm_label : obj ? obj->name : NULL;
 }
 
-static bool is_host_family_name(const char *name) {
-    static const char *const family[] = {
-#define ROW(n) #n,
-        CCCC_HOST_FFI_FAMILY(ROW) CCCC_HOST_FFI_FAMILY_LINUX(ROW)
-#undef ROW
-    };
-    for (size_t i = 0; i < sizeof family / sizeof *family; i++)
-        if (strcmp(name, family[i]) == 0)
-            return true;
-    return false;
-}
-
 // The registered native an asm label (`__asm("...")` in a real header) stands
 // for: the Mach-O underscore and `$DARWIN_EXTSN`-style variant suffixes on
 // macOS, glibc's `__isoc99_`/`__isoc23_` scanf and strtol redirects on Linux.
@@ -92,12 +79,7 @@ static const char *asm_label_base_name(const char *name, char *buf,
     return name;
 }
 
-// FFI slot a call to `obj` binds to. Under --use-system-headers a translated
-// native (host_ffi_family.h) declared by a real, non-bundled header binds to
-// its `__cccc_host_` passthrough, since that program already holds the host's
-// numbers. The first declaration decides (Obj.tok), so a user prototype ahead
-// of the header counts as non-bundled. Name-only lookups (find_ffi_function)
-// stay canonical.
+// FFI slot a call to `obj` binds to, honouring its asm label.
 int ffi_index_for_obj(VirtualMachine *vm, Obj *obj) {
     const char *name = obj_external_name(obj);
     if (!name)
@@ -105,13 +87,6 @@ int ffi_index_for_obj(VirtualMachine *vm, Obj *obj) {
     char base[64];
     if (obj_attr(obj)->asm_label && find_ffi_function(vm, name) < 0)
         name = asm_label_base_name(name, base, sizeof base);
-    if (vm->compiler.use_system_headers && obj->tok && obj->tok->file &&
-        is_host_family_name(name) &&
-        !cc_file_is_cccc_bundled(vm, obj->tok->file->name)) {
-        char host_name[64];
-        snprintf(host_name, sizeof host_name, CCCC_HOST_FFI_PREFIX "%s", name);
-        return find_ffi_function(vm, host_name);
-    }
     return find_ffi_function(vm, name);
 }
 

@@ -20,7 +20,7 @@
 #include "config.h"
 
 const char *const cccc_optstring =
-    "haI:L:D:U:o:c::dvgi:PEXSjJVCl:W:e:O::F:bt::Tmpn:rs:Awx:";
+    "haI:L:D:U:o:c::dvgPEXSjJVCl:W:e:O::bt::Tmpn:rs:Awx:";
 
 const struct option cccc_long_options[] = {
     {"help", no_argument, 0, 'h'},
@@ -38,14 +38,12 @@ const struct option cccc_long_options[] = {
     {"compile", optional_argument, 0, 'c'},
     {"debug", no_argument, 0, 'g'},
     {"emit-cccc", no_argument, 0, 1120},
-    {"no-layout-guards", no_argument, 0, 1122},
     {"compiler-family", required_argument, 0, 1123},
     {"deps-file", required_argument, 0, 1124},
     {"no-vm-heap", no_argument, 0, 'V'},
     {"no-comptime", no_argument, 0, 'C'},
     {"thread-safety", no_argument, 0, 'T'},
     {"include", required_argument, 0, 'I'},
-    {"isystem", required_argument, 0, 'i'},
     {"library-path", required_argument, 0, 'L'},
     {"library", required_argument, 0, 'l'},
     {"link-arg", required_argument, 0, 1136},
@@ -72,8 +70,6 @@ const struct option cccc_long_options[] = {
     {"ffi-deny", required_argument, 0, 1053},
     {"disable-ffi", no_argument, 0, 1134},
     {"comptime-allow", required_argument, 0, 1141},
-    {"framework-path", required_argument, 0, 'F'},
-    {"iframework", required_argument, 0, 1135},
     {"ffi-errors-fatal", no_argument, 0, 1055},
     {"ffi-type-checking", no_argument, 0, 1024},
     {"vm-profile", no_argument, 0, 1056},
@@ -115,9 +111,6 @@ const struct option cccc_long_options[] = {
     {"watch-restart", no_argument, 0, 1133},
     {"run", no_argument, 0, 1151},
     // System-header mode
-    {"use-system-headers", no_argument, 0, 1112},
-    {"no-builtin-includes", no_argument, 0, 1113},
-    {"sysroot", required_argument, 0, 1114},
     {"trap-fp-divzero", no_argument, 0, 1116},
     {"version", no_argument, 0, 1118},
     {"no-config", no_argument, 0, 1142},

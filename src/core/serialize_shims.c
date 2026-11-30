@@ -414,10 +414,9 @@ static bool bundled_shim_fn_is_used(VirtualMachine *vm, Obj *prog,
 // renamed Obj's definition is supplied right here, and the real host
 // symbol under the original name is left completely untouched for the
 // shim body to call.
-static bool rename_extern_for_native_shim(VirtualMachine *vm, Obj *prog,
-                                          const char *name,
-                                          const char *header_basename,
-                                          bool        any_system_header) {
+static bool rename_bundled_extern_for_native_shim(VirtualMachine *vm, Obj *prog,
+                                                  const char *name,
+                                                  const char *header_basename) {
     Obj *obj;
     FOR_SHIM_FN(obj, prog, name) {
         if (!obj->is_used || obj_fn(obj)->body)
@@ -427,20 +426,13 @@ static bool rename_extern_for_native_shim(VirtualMachine *vm, Obj *prog,
             continue;
         bool bundled = cc_file_is_cccc_bundled(vm, t->file->name) &&
                        path_basename_is(t->file->name, header_basename);
-        if (!bundled && !(any_system_header && t->file->is_system_header))
+        if (!bundled)
             continue;
         serialize_rename_global(obj,
                                 arena_format(vm, "__cccc_native_%s", name));
         return true;
     }
     return false;
-}
-
-static bool rename_bundled_extern_for_native_shim(VirtualMachine *vm, Obj *prog,
-                                                  const char *name,
-                                                  const char *header_basename) {
-    return rename_extern_for_native_shim(vm, prog, name, header_basename,
-                                         false);
 }
 
 void serialize_threads_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
@@ -1440,8 +1432,8 @@ void serialize_c23_strtol_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
     static const char *const names[] = {"strtol", "strtoll", "strtoul",
                                         "strtoull"};
     for (size_t i = 0; i < sizeof(names) / sizeof(*names); i++)
-        any |= rename_extern_for_native_shim(vm, prog, names[i], "stdlib.h",
-                                             true);
+        any |= rename_bundled_extern_for_native_shim(vm, prog, names[i],
+                                                     "stdlib.h");
     if (any)
         fprintf(f, "%s\n", CCCC_SHIM_c23_strtol_runtime);
 }
