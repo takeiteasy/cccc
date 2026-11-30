@@ -156,7 +156,7 @@ front of a separate `-c=native`). `-c=generated` also combines with
 `--testing`, but is *not* suite-guarded: its portable-C serialization runs
 before the test dispatch (the serialized output is emitted regardless of
 the suite's result) — the combination exists so tooling can inspect
-generated output with `--testing`-active preprocessing, e.g. the `@test`
+generated output with `--testing`-active preprocessing, e.g. the `[[cccc::test]]`
 route-token leak check.
 
 ## Filtering Tests

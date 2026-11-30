@@ -273,8 +273,7 @@ groups from that ticket.
 
 ## Attributes
 
-Attribute support (`__attribute__((...))`, `[[...]]`, and the `@name`
-shorthand) has its own reference: [attributes.md](attributes.md).
+Attribute support (`__attribute__((...))` and `[[...]]`) has its own reference: [attributes.md](attributes.md).
 
 ## See also
 

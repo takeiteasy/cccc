@@ -526,8 +526,8 @@ typedef enum {
     CCCC_WARN_ARRAY_BOUNDS        = CCCC_WARN_NULL_DEREFERENCE,
     CCCC_WARN_STRINGOP_OVERFLOW   = CCCC_WARN_NULL_DEREFERENCE,
     CCCC_WARN_STRINGOP_TRUNCATION = CCCC_WARN_NULL_DEREFERENCE,
-    // An unregistered @name attribute (on by default)
-    CCCC_WARN_UNKNOWN_ATTRIBUTES = (1ULL << 26),
+    // An unregistered [[cccc::name]] attribute (on by default)
+    CCCC_WARN_UNKNOWN_ATTRIBUTES  = (1ULL << 26),
     CCCC_WARN_DUPLICATED_BRANCHES = (1ULL << 30), // identical then/else bodies
     CCCC_WARN_DUPLICATED_COND =
         (1ULL << 31), // same condition repeated in if/else-if chain
@@ -772,7 +772,6 @@ typedef enum {
     TK_PUNCT,            // Punctuators
     TK_KEYWORD,          // Keywords
     TK_STR,              // String literals
-    TK_BACKTICK_STR,     // Raw quasi-quote fragment between ` / ${ / }
     TK_NUM,              // Numeric literals
     TK_PP_NUM,           // Preprocessing numbers
     TK_MACRO_SCOPE_PUSH, // Synthetic: push macro-table snapshot (#283); never
@@ -825,9 +824,8 @@ typedef struct TokenState {
 } TokenState;
 
 typedef struct TokenRare {
-    struct Token *src_site; // Token synthesized from source text (an @name
-                            // rewritten to an attribute): the source token
-                            // diagnostics point at
+    struct Token *src_site; // Token synthesized from source text: the source
+                            // token diagnostics point at
     // Comptime expansion-origin chain stamped when this token is created by
     // (or attached to a node created by) comptime code. Set on an
     // arena-allocated *copy* of the call-site token in execute_macro_fn and on
@@ -1156,7 +1154,7 @@ typedef struct Member {
     // (parse_types.c) and struct_decl()/union_decl()'s mem_align locals.
     int explicit_align;
 
-    // Custom comptime attributes written on this member (@name / [[name]]).
+    // Custom comptime attributes written on this member ([[cccc::name]]).
     // Read through the Member* query builtins; run by the attribute handlers.
     struct CustomAttrUse *custom_attrs;
 } Member;
@@ -1868,7 +1866,8 @@ typedef struct MacroFn {
     bool is_void_macro; /**< True if declared with void return type
                            (definition-only). */
     bool is_variadic;   // True if declaration has a trailing ...
-    bool is_attribute_handler; // True for @comptime(attribute("name")) handlers
+    bool is_attribute_handler; // True for [[cccc::comptime(attribute("name"))]]
+                               // handlers
     char           *attribute_name;    // Registered custom attribute name
     int             fixed_param_count; // Number of named parameters before ...
     struct MacroFn *next; /**< Pointer to next macro in linked list. */

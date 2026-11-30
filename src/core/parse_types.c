@@ -299,8 +299,8 @@ Type *declspec(VirtualMachine *vm, Token **rest, Token *tok, VarAttr *attr) {
     // demand-driven splice in that case cannot change any accepted/rejected
     // program; it only stops a bare declarator name that happens to be in the
     // comptime declaration index (e.g. an anonymous `typedef enum { ... }
-    // Name;` in a header reached both `#include @comptime` and via a
-    // #1243-forwarded second input) from re-splicing its whole declaration
+    // Name;` in a header reached both `an include in a comptime block` and via
+    // a #1243-forwarded second input) from re-splicing its whole declaration
     // and redeclaring its enumerators.
     while (is_typename_ex(vm, tok, /*allow_splice=*/counter == 0) ||
            equal(tok, "__attribute__") ||
@@ -754,13 +754,6 @@ static Type *func_params(VirtualMachine *vm, Token **rest, Token *tok,
         Type   *ty2       = declspec(vm, &tok, tok, &attr);
         DeclName dn;
         ty2 = declarator(vm, &tok, tok, ty2, &dn);
-        // A @comptime body is captured unrewritten, so `@name` stays an `@`.
-        if (vm->compiler.in_macro_mode && equal(tok, "@") &&
-            tok->next->kind != TK_EOF)
-            error_tok(vm, tok,
-                      "@%.*s does not apply to a parameter of a @comptime "
-                      "function",
-                      tok->next->len, tok->next->loc);
         ty2 = apply_var_attrs_to_type(vm, ty2, &attr);
         drop_cleanup_attr(vm, ty2, &attr, dn.tok ? dn.tok : param_tok);
         CustomAttrUse *param_uses = NULL;
@@ -2100,7 +2093,8 @@ static void struct_members(VirtualMachine *vm, Token **rest, Token *tok,
                 // Attributes after the width, in either spelling and any
                 // order (`int b : 5 __attribute__((aligned(16)));` -- gcc
                 // honors aligned(N) on a bit-field). `[[...]]` here is a cccc
-                // extension (gcc rejects it); it is what `@name` rewrites to.
+                // extension (gcc rejects it); it is what `[[cccc::name]]`
+                // rewrites to.
                 Token  *bf_tok  = tok;
                 VarAttr bf_attr = {};
                 for (Token *prev = NULL; prev != tok;) {
@@ -2381,11 +2375,11 @@ bool is_attr_name(Token *tok, char *name) {
            !memcmp(tok->loc + 2 + len, "__", 2);
 }
 
-// An unknown @name is its own on-by-default category; the other spellings
-// stay under -Wattributes.
-static CCCCWarning unknown_attr_warning(Token *name_tok) {
-    return tok_rare(name_tok)->src_site ? CCCC_WARN_UNKNOWN_ATTRIBUTES
-                              : CCCC_WARN_ATTRIBUTES;
+// An unknown `[[cccc::name]]` is its own on-by-default category; the other
+// spellings stay under -Wattributes.
+static CCCCWarning unknown_attr_warning(const AttrSite *site) {
+    return site->ns && equal(site->ns, "cccc") ? CCCC_WARN_UNKNOWN_ATTRIBUTES
+                                               : CCCC_WARN_ATTRIBUTES;
 }
 
 // Archetype of format(<archetype>, i, j), with or without __x__ decoration.
@@ -2895,8 +2889,8 @@ static Token *apply_attr(VirtualMachine *vm, Token *tok, const AttrSite *site,
     Token         *name_tok = site->name_tok;
     const AttrDef *def      = lookup_attr(name_tok->loc, name_tok->len);
 
-    // A user @comptime(attribute(...)) handler may take a name the registry
-    // only ignores.
+    // A user [[cccc::comptime(attribute(...))]] handler may take a name the
+    // registry only ignores.
     if (def && site->c23 &&
         (def->apply || !find_attribute_macro(vm, name_tok)) &&
         !attr_in_ns(def, site->ns ? site->ns->loc : NULL,
@@ -2959,7 +2953,7 @@ static Token *apply_attr(VirtualMachine *vm, Token *tok, const AttrSite *site,
                      cc_has_attribute(name_tok->loc, name_tok->len);
         if (!known)
             warn_tok(
-                vm, attr_tok, unknown_attr_warning(name_tok),
+                vm, attr_tok, unknown_attr_warning(site),
                 "unknown attribute '%.*s' ignored",
                 (int)(name_tok->loc + name_tok->len - site->shown_tok->loc),
                 site->shown_tok->loc);

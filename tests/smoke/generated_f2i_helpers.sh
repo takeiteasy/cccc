@@ -19,7 +19,7 @@ check() {
 MAIN='int main(void) { return conv(21.0) + 0; }'
 
 cat >f64.c <<'EOF2'
-@comptime void gen(void) {
+[[cccc::comptime]] void gen(void) {
     Obj *fn = MakeFunction("conv", GetType("int"));
     FunctionAddParam(fn, "x", GetType("double"));
     WithFn(fn) {
@@ -34,7 +34,7 @@ check f64 __cccc_f2i64
 
 MAIN='int main(void) { return conv(42.0f); }'
 cat >f32.c <<'EOF2'
-@comptime void gen(void) {
+[[cccc::comptime]] void gen(void) {
     Obj *fn = MakeFunction("conv", GetType("int"));
     FunctionAddParam(fn, "x", GetType("float"));
     WithFn(fn) {
@@ -49,7 +49,7 @@ check f32 __cccc_f2i64_f32
 
 MAIN='int main(void) { return (int)conv(21.0); }'
 cat >u64.c <<'EOF2'
-@comptime void gen(void) {
+[[cccc::comptime]] void gen(void) {
     Obj *fn = MakeFunction("conv", GetType("unsigned long long"));
     FunctionAddParam(fn, "x", GetType("double"));
     WithFn(fn) {
@@ -64,7 +64,7 @@ check u64 __cccc_f2u64
 
 # A float cast only in user code is not generated output: no helper.
 cat >user_only.c <<'EOF2'
-@comptime void gen(void) {
+[[cccc::comptime]] void gen(void) {
     Obj *fn = MakeFunction("conv", GetType("int"));
     FunctionSetBody(fn, MakeReturn(MakeIntLiteral(42)));
 }

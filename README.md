@@ -4,7 +4,7 @@
 
 `CCCC` (**C**omprehensive **C** **C**ompensation **C**ompiler) is a C23 compiler. It compiles C to custom bytecode and runs it in a built-in VM, or lowers the program to portable C for a native compiler (`cc` / `clang` / `gcc`) to build. CCCC is not designed to be a replacement for those compilers, instead it's a drop-in frontend for them.
 
-CCCC adds compile-time macro expansion and AST building on top of the existing toolchain: functions marked `@comptime` run inside the VM during compilation, and the result can be lowered to C and forwarded to your native compiler. A test framework and a build system are built in, so a project needs no external test runner or build tool.
+CCCC adds compile-time macro expansion and AST building on top of the existing toolchain: functions marked `[[cccc::comptime]]` run inside the VM during compilation, and the result can be lowered to C and forwarded to your native compiler. A test framework and a build system are built in, so a project needs no external test runner or build tool.
 
 Targets **macOS** (aarch64) and **Linux** (aarch64/x86_64). Release builds: [github.com/takeiteasy/cccc/releases](https://github.com/takeiteasy/cccc/releases). Issue tracker: [todo.sr.ht/~takeiteasy/cccc](https://todo.sr.ht/~takeiteasy/cccc). Generated API docs for the public headers: [takeiteasy.github.io/cccc](https://takeiteasy.github.io/cccc/).
 
@@ -12,7 +12,7 @@ Targets **macOS** (aarch64) and **Linux** (aarch64/x86_64). Release builds: [git
 
 ### Compile-time macros, tests and build recipes
 
-A `@comptime` function is ordinary C that CCCC runs *during* compilation. It can fold constants, build AST fragments with `Quote(...)` templates (`$1` splices an argument in), emit whole declarations into the program. Tests and build recipes live in the same file.
+A `[[cccc::comptime]]` function is ordinary C that CCCC runs *during* compilation. It can fold constants, build AST fragments with `Quote(...)` templates (`$1` splices an argument in), emit whole declarations into the program. Tests and build recipes live in the same file.
 
 ```c
 #include <stdio.h>
@@ -20,13 +20,13 @@ A `@comptime` function is ordinary C that CCCC runs *during* compilation. It can
 typedef struct { int x, y; } Vec2;
 
 // A call-site macro: the call is replaced by the returned template.
-@comptime Node *square(Node *x) { return Quote("($1) * ($1)", x); }
+[[cccc::comptime]] Node *square(Node *x) { return Quote("($1) * ($1)", x); }
 
 // A comptime function in a global initializer folds to a constant.
-@comptime Node *pow2(Node *k) { return Quote("1 << ($1)", k); }
+[[cccc::comptime]] Node *pow2(Node *k) { return Quote("1 << ($1)", k); }
 
 // A file-scope macro that emits a function over the struct.
-@comptime Node *emit_vec2_dot(void) {
+[[cccc::comptime]] Node *emit_vec2_dot(void) {
     return Quote("{ int vec2_dot(Vec2 a, Vec2 b) {"
                  "      return a.x * b.x + a.y * b.y; } }");
 }
@@ -42,20 +42,20 @@ int main(void) {
 }
 
 // Discovered and run by `cccc --testing comptime.c`.
-@test void dot_product(void) {
+[[cccc::test]] void dot_product(void) {
     Vec2 a = { 3, 4 }, b = { square(2), 5 };
     AssertEq(vec2_dot(a, b), 32);
 }
 
 // Run by `cccc --build comptime.c`.
-@build_target BuildTarget *demo(Builder *ctx) {
+[[cccc::build_target]] BuildTarget *demo(Builder *ctx) {
     BuildTarget *t = CcccExecutable(ctx, "demo");
     AddSource(t, "comptime.c");
     return t;
 }
 ```
 
-`cccc comptime.c` runs `main()` on the VM, `cccc -c=native -o demo comptime.c` builds a native binary, `cccc --testing comptime.c` runs the `@test`, and `cccc --build comptime.c` runs the `@build_target`. See [docs/macros.md](docs/macros.md), [docs/testing.md](docs/testing.md) and [docs/build.md](docs/build.md).
+`cccc comptime.c` runs `main()` on the VM, `cccc -c=native -o demo comptime.c` builds a native binary, `cccc --testing comptime.c` runs the `[[cccc::test]]`, and `cccc --build comptime.c` runs the `[[cccc::build_target]]`. See [docs/macros.md](docs/macros.md), [docs/testing.md](docs/testing.md) and [docs/build.md](docs/build.md).
 
 ## Features
 
@@ -63,16 +63,16 @@ int main(void) {
 
 | Feature | Details |
 |---|---|
-| **Compile-time macros** | `@comptime` functions run during compilation: rewrite call sites, generate functions, globals and types ([macros.md](docs/macros.md)) |
-| **Attributes** | GNU `__attribute__`, C23 `[[...]]` and the `@name` shorthand ([attributes.md](docs/attributes.md)) |
+| **Compile-time macros** | `[[cccc::comptime]]` functions run during compilation: rewrite call sites, generate functions, globals and types ([macros.md](docs/macros.md)) |
+| **Attributes** | GNU `__attribute__` and C23 `[[...]]` ([attributes.md](docs/attributes.md)) |
 | **C23 and extensions** | C89 through C23, GNU and MS extensions ([coverage.md](docs/coverage.md)) |
-| **Decimal floating point** | `_Decimal32/64/128` via the Intel BID library, opt-in ([install.md](docs/install.md)) |
+| **Decimal floating point** | `_Decimal32/64/128` parse, type-check and lower to `-c=native`/`-m` output; the VM does not run them |
 
 ### Tooling
 
 | Feature | Details |
 |---|---|
-| **Testing** | `@test` and `Assert*` in the same file as `main()`, TAP output ([testing.md](docs/testing.md)) |
+| **Testing** | `[[cccc::test]]` and `Assert*` in the same file as `main()`, TAP output ([testing.md](docs/testing.md)) |
 | **Build system** | `--build` scripts written in C, with targets, profiles, cross-compilation and caching ([build.md](docs/build.md)) |
 | **Debugger** | GDB-like breakpoints, watchpoints, edit-and-continue, debug-on-crash ([debugger.md](docs/debugger.md)) |
 | **REPL** | Declarations persist across the session; expressions print a typed result ([repl.md](docs/repl.md)) |
@@ -131,14 +131,14 @@ int main(void) { puts("hello"); return 0; }
 |---|---|
 | `cccc file.c` | Run `main()` on the VM |
 | `cccc -c=native -o out file.c` | Lower to C and build a native binary with `cc` ([native.md](docs/native.md)) |
-| `cccc --testing file.c` | Run the `@test` functions ([testing.md](docs/testing.md)) |
-| `cccc --build file.c` | Run the `@build_target` recipes ([build.md](docs/build.md)) |
+| `cccc --testing file.c` | Run the `[[cccc::test]]` functions ([testing.md](docs/testing.md)) |
+| `cccc --build file.c` | Run the `[[cccc::build_target]]` recipes ([build.md](docs/build.md)) |
 
 All four work on the same file: tests, build recipes and `main()` live side by side. `--run` runs `main()` after a passing `--testing` or `--build`.
 
 ### Compile-time code
 
-A function marked `@comptime` is ordinary C that runs *while compiling*. Call sites can be rewritten, and whole declarations generated. See [macros.md](docs/macros.md).
+A function marked `[[cccc::comptime]]` is ordinary C that runs *while compiling*. Call sites can be rewritten, and whole declarations generated. See [macros.md](docs/macros.md).
 
 ### Next
 
@@ -170,7 +170,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 
 | Guide | Covers |
 |---|---|
-| [macros.md](docs/macros.md) | *hub* — `@comptime` functions, the return model, AST building and quoting |
+| [macros.md](docs/macros.md) | *hub* — `[[cccc::comptime]]` functions, the return model, AST building and quoting |
 | [comptime-policy.md](docs/comptime-policy.md) | What comptime code may call, and `--comptime-allow` |
 | [comptime-limits.md](docs/comptime-limits.md) | Memory confinement and node-list checks for comptime code |
 | [security.md](docs/security.md) | What runs or downloads while compiling, `--sandbox`, untrusted code |
@@ -179,7 +179,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 
 | Guide | Covers |
 |---|---|
-| [testing.md](docs/testing.md) | *hub* — `@test`, suites, assertions, hooks, filtering |
+| [testing.md](docs/testing.md) | *hub* — `[[cccc::test]]`, suites, assertions, hooks, filtering |
 | [build.md](docs/build.md) | *hub* — `--build` scripts: targets, profiles, cross-compilation |
 | [watch.md](docs/watch.md) | `--watch`: reload a program or rebuild when a file is saved |
 | [repl.md](docs/repl.md) | The interactive read-eval-print loop |
@@ -211,7 +211,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 
 | Guide | Covers |
 |---|---|
-| [attributes.md](docs/attributes.md) | *hub* — `__attribute__`, `[[...]]` and `@name` support |
+| [attributes.md](docs/attributes.md) | *hub* — `__attribute__` and `[[...]]` support |
 | [output-compiler.md](docs/output-compiler.md) | `-E --output-compiler`: attributes, builtins and nested functions a gcc or clang dump lacks |
 | [types.md](docs/types.md) | Type compatibility, `_Generic`, `--compiler-family` |
 | [coverage.md](docs/coverage.md) | C89–C23 and extension support table |
@@ -265,7 +265,6 @@ Options:
 	-p/--print-tokens        Print preprocessed tokens to stdout
 	-E/--preprocess          Output preprocessed source code (traditional C -E)
 	-m/--dump-expanded       Output macro-expanded source code (for gcc compatibility)
-	   --emit-only           With -c=generated: only emit explicitly tagged content ([[cccc::emit]])
 	   --attr-target=TARGET  Attribute spelling in -E output: auto, c23, gnu, msvc, strip
 	   --output-compiler=CC  Check -E output against a compiler: any (default),
 	                         gcc, clang
@@ -418,15 +417,6 @@ Preprocessor Options:
 	-n/--max-errors=N             Cap diagnostics at N (default: 20)
 	-C/--no-comptime              Skip the comptime/macro phase entirely (for
 	                              large TUs that don't use [[cccc::comptime]])
-	   --comptime-include-all     Forward all #define macros to the comptime pass,
-	                              and widen the declaration index to include
-	                              system headers (both default off; declarations
-	                              from non-system headers already resolve
-	                              on demand without this flag)
-	   --allow-comptime-pp-bleed  Allow #define/#undef inside one
-	                              [[cccc::comptime]] function body to remain
-	                              visible to other comptime function bodies
-	                              (pre-#283 behavior; default is isolated)
 
 Optimization:
 	-O/--optimize[=LEVEL]        No effect in VM mode (the VM does not optimise).

@@ -4,12 +4,14 @@
 // CCCC_EXPECT_STDOUT: __declspec\(dllexport\) int h;
 // CCCC_REJECT_STDOUT: nodiscard|cold|unused|packed
 // CCCC_EXPECT_STDERR: 'packed' has no __declspec form
-@aligned(8) @noreturn void f(void);
-@deprecated("x") int g;
-@nodiscard @cold int k(void);
+__attribute__((aligned(8))) [[noreturn]] void f(void);
+[[deprecated("x")]] int g;
+[[nodiscard]]
+__attribute__((cold))
+int k(void);
 [[gnu::unused]] int u;
 __attribute__((dllexport)) int h;
-@packed struct S {
+__attribute__((packed)) struct S {
     int x;
 };
 int main(void) {

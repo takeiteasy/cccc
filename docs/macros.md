@@ -5,26 +5,21 @@ compilation. They can inspect compile-time types, build AST nodes, generate
 functions and global variables, and replace macro call sites with generated code.
 
 A macro function is declared by annotating it with `[[cccc::comptime]]` (C23
-attribute syntax), `__attribute__((comptime))` (GNU attribute syntax), or the
-concise `@comptime` shorthand. The `__comptime` and `__comptime__` keyword
-aliases are accepted as the same CCCC-specific marker. All forms are equivalent
-and accepted
-everywhere:
+attribute syntax) or `__attribute__((comptime))` (GNU attribute syntax). The
+`__comptime` and `__comptime__` keyword aliases are accepted as the same
+CCCC-specific marker. All forms are equivalent and accepted everywhere:
 
 ```c
 // All forms are identical:
 [[cccc::comptime]]        int helper(int n) { return n * 2; }
 __attribute__((comptime)) int helper(int n) { return n * 2; }
-@comptime                 int helper(int n) { return n * 2; }
 __comptime                int helper(int n) { return n * 2; }
 
 // Expression-position (call-site) macro — returns Node*:
 [[cccc::comptime]]  Node *make_val(void) { return MakeIntLiteral(42); }
-@comptime           Node *make_val(void) { return MakeIntLiteral(42); }
 ```
 
-The old `[[cccc::macro]]` / `__attribute__((macro))` aliases (and the `@macro`
-shorthand) are no longer accepted — using any of them is a compile error
+The old `[[cccc::macro]]` / `__attribute__((macro))` aliases are no longer accepted — using any of them is a compile error
 directing you to `[[cccc::comptime]]`. See the [Attribute Syntax](macros-api.md#attribute-syntax) note below.
 
 
@@ -118,7 +113,7 @@ A template cannot hold `_Pragma`: it is parsed without preprocessing.
 | [macros-variables.md](macros-variables.md) | Comptime variables and `constexpr` readback |
 | [macros-quoting.md](macros-quoting.md) | `Quote`, `QuoteN` and splicing |
 | [macros-templates.md](macros-templates.md) | Templates in generated bodies, `QuoteLazy`, labels |
-| [macros-reflection.md](macros-reflection.md) | Type and symbol reflection, `^^identifier` |
+| [macros-reflection.md](macros-reflection.md) | Type and symbol reflection, `__cccc_reflect(identifier)` |
 | [macros-ast-walk.md](macros-ast-walk.md) | Walking function bodies: node kinds, operands, calls, switch cases |
 | [macros-builders.md](macros-builders.md) | Function, global, local and initializer builders |
 | [macros-stdlib.md](macros-stdlib.md) | The bundled macro standard library |

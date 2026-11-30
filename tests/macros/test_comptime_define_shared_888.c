@@ -1,4 +1,4 @@
-// Ticket #888: #define @shared NAME opts a single object-like macro into
+// Ticket #888: a #define NAME opts a single object-like macro into
 // visibility during the isolated comptime preprocessing pass, without
 // needing to move it into a separate @shared-included header. This is the
 // ticket's exact repro shape: a #define used as a local array size inside a

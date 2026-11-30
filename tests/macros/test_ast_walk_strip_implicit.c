@@ -6,7 +6,7 @@
         MacroErrorAt(0, "expectation failed at test line %d", line);
 }
 
-@comptime(attribute("inspect")) void inspect(AttrTarget *target) {
+[[cccc::comptime(attribute("inspect"))]] void inspect(AttrTarget *target) {
     Node *body   = FnBody(AttrTargetObj(target));
     Node *first  = 0;
     Node *second = 0;
@@ -44,7 +44,7 @@
     PublishNode(r);
 }
 
-@inspect int casts(int a) {
+__attribute__((inspect)) int casts(int a) {
     long r;
     r = (long)a;
     r = a + 1;

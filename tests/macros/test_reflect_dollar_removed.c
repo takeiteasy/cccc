@@ -1,5 +1,6 @@
 // EXPECT_COMPILE_ERROR
-// `$Name` no longer reflects; it is an undeclared identifier. Use `^^Name`.
+// `$Name` no longer reflects; it is an undeclared identifier. Use
+// `__cccc_reflect(Name)`.
 typedef struct {
     int x;
 } Point;

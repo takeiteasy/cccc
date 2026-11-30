@@ -1,10 +1,11 @@
-// Test ^^identifier reflect operator: ^^some_var yields a non-NULL Obj*
+// Test __cccc_reflect(identifier) reflect operator: __cccc_reflect(some_var)
+// yields a non-NULL Obj*
 
 int counter = 0;
 
 [[cccc::comptime]]
 Node *reflect_var(void) {
-    Obj *obj = ^^counter;
+    Obj *obj = __cccc_reflect(counter);
     if (!obj)
         return MakeIntLiteral(1);
     return MakeIntLiteral(42);

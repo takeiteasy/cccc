@@ -1,5 +1,5 @@
-// #include @shared makes a header available in both runtime and comptime.
-// glob_t must be usable in comptime AND in the runtime TU.
+// an include in a shared block makes a header available in both runtime and
+// comptime. glob_t must be usable in comptime AND in the runtime TU.
 #pragma cccc shared begin
 #include <glob.h>
 #pragma cccc shared end

@@ -1,6 +1,6 @@
 # Attributes
 
-GNU `__attribute__`, C23 `[[...]]` and the `@name` shorthand. The common diagnostic and layout attributes are implemented; the rest are parsed and ignored.
+GNU `__attribute__` and C23 `[[...]]`. The common diagnostic and layout attributes are implemented; the rest are parsed and ignored.
 
 Status: **yes** has full semantics, **~** is parsed and mostly informational.
 

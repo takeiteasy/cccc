@@ -9,7 +9,7 @@
 //       the name -- this is the path __builtin_ensure_string_h_decls()
 //       takes, but that's only reached from ensure_reflection_attrs_
 //       registered(), itself only triggered by custom-attribute usage
-//       (@serialize/@deserialize et al).
+//       (__attribute__((serialize))/__attribute__((deserialize)) et al).
 //   (2) reflection.h's own internal `#include <string.h>` (added so
 //       Memcpy()/Strlen()/Strcmp() "just work" without the TU writing its
 //       own #include) gets parsed for real by compile_macro_program()'s
@@ -24,7 +24,7 @@
 // unconditional). This file exercises shape (2) directly: no custom
 // attribute anywhere, just plain [[cccc::comptime]] functions calling
 // Memcpy()/Strcmp() -- test_custom_attributes_serialize_235.c (via
-// @serialize) covers shape (1).
+// __attribute__((serialize))) covers shape (1).
 //
 // Fixed by register_synth_libc_call() (src/reflection.c), reached
 // centrally from var_ref_lookup() (both the scope-hit and globals-hit

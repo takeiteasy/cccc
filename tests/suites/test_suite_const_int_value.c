@@ -4,10 +4,11 @@
 
 enum { N = 4 };
 
-@comptime(attribute("weight")) void define_weight(AttrTarget *target, ...) {
+[[cccc::comptime(attribute("weight"))]] void define_weight(AttrTarget *target,
+                                                           ...) {
     int64_t w = 0;
     if (VarargCount() != 1 || !ConstIntValue(VarargAt(0), &w))
-        MacroErrorAt(MakeIntLiteral(0), "@weight expects an integer constant");
+        MacroErrorAt(MakeIntLiteral(0), "weight expects an integer constant");
     char name[64];
     strcpy(name, "weight_of_");
     strcat(name, AttrTargetName(target));
@@ -18,17 +19,17 @@ enum { N = 4 };
     PublishNode(fn);
 }
 
-@comptime Node *plus_one(Node *a) {
+[[cccc::comptime]] Node *plus_one(Node *a) {
     int64_t v = 0;
     if (!ConstIntValue(a, &v))
         MacroErrorAt(a, "plus_one expects an integer constant");
     return MakeIntLiteral(v + 1);
 }
 
-@weight(3) int w3;
-@weight(-2) int w_neg;
-@weight(N * 2) int w_expr;
-@weight((int)5) int w_cast;
+__attribute__((weight(3))) int      w3;
+__attribute__((weight(-2))) int     w_neg;
+__attribute__((weight(N * 2))) int  w_expr;
+__attribute__((weight((int)5))) int w_cast;
 
 [[cccc::test]] void test_literal(void) {
     AssertEq(weight_of_w3(), 3);

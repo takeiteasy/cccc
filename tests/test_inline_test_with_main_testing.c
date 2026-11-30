@@ -8,8 +8,8 @@
 // the assert-runtime-links coverage instead.
 //
 // #1272: same file as test_inline_test_with_main.c, run under --testing:
-// the inline @test is discovered and actually executed (TAP "ok 1"), proving
-// auto-injection is not merely cosmetic -- the test really runs.
+// the inline [[cccc::test]] is discovered and actually executed (TAP "ok 1"),
+// proving auto-injection is not merely cosmetic -- the test really runs.
 
 #include <stdio.h>
 
@@ -22,6 +22,6 @@ int main(void) {
     return 42;
 }
 
-@test void add_works(void) {
+[[cccc::test]] void add_works(void) {
     AssertEq(add(2, 3), 5);
 }

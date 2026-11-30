@@ -14,7 +14,7 @@ struct [[__gnu__::aligned(16)]] AlignGnuU {
 struct __attribute__((aligned(16))) AlignAttr {
     char c;
 };
-struct @aligned(16) AlignAt {
+struct __attribute__((aligned(16))) AlignAt {
     char c;
 };
 struct __attribute__((__aligned__(16))) AlignAttrU {
@@ -33,7 +33,7 @@ struct __attribute__((packed)) PackAttr {
     char c;
     int  i;
 };
-struct @packed PackAt {
+struct __attribute__((packed)) PackAt {
     char c;
     int  i;
 };
@@ -74,7 +74,7 @@ void test_cleanup_spellings(void) {
     {
         [[gnu::cleanup(note_clean)]] int         a = 1;
         __attribute__((cleanup(note_clean))) int b = 2;
-        @cleanup(note_clean) int                 c = 4;
+        __attribute__((cleanup(note_clean))) int c = 4;
         (void)a;
         (void)b;
         (void)c;

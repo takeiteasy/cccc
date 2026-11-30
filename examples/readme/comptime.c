@@ -3,13 +3,17 @@
 typedef struct { int x, y; } Vec2;
 
 // A call-site macro: the call is replaced by the returned template.
-@comptime Node *square(Node *x) { return Quote("($1) * ($1)", x); }
+[[cccc::comptime]] Node *square(Node *x) {
+    return Quote("($1) * ($1)", x);
+}
 
 // A comptime function in a global initializer folds to a constant.
-@comptime Node *pow2(Node *k) { return Quote("1 << ($1)", k); }
+[[cccc::comptime]] Node *pow2(Node *k) {
+    return Quote("1 << ($1)", k);
+}
 
 // A file-scope macro that emits a function over the struct.
-@comptime Node *emit_vec2_dot(void) {
+[[cccc::comptime]] Node *emit_vec2_dot(void) {
     return Quote("{ int vec2_dot(Vec2 a, Vec2 b) {"
                  "      return a.x * b.x + a.y * b.y; } }");
 }
@@ -25,13 +29,13 @@ int main(void) {
 }
 
 // Discovered and run by `cccc --testing comptime.c`.
-@test void dot_product(void) {
+[[cccc::test]] void dot_product(void) {
     Vec2 a = { 3, 4 }, b = { square(2), 5 };
     AssertEq(vec2_dot(a, b), 32);
 }
 
 // Run by `cccc --build comptime.c`.
-@build_target BuildTarget *demo(Builder *ctx) {
+[[cccc::build_target]] BuildTarget *demo(Builder *ctx) {
     BuildTarget *t = CcccExecutable(ctx, "demo");
     AddSource(t, "comptime.c");
     return t;

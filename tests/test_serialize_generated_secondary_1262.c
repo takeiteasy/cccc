@@ -13,7 +13,7 @@
 // This file is the non-primary input. Its `#include <iso646.h>` and
 // `#define` below must be absent from the generated output; the primary
 // fixture's own `#include <wctype.h>` and its generated `answer_1262`
-// function must be present. An @emit/@shared route would still opt a
+// function must be present. An shared block would still opt a
 // directive in from here -- these are deliberately plain.
 #include <iso646.h>
 #define CCCC_1262_SECONDARY_LEAK 1

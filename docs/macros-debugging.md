@@ -68,12 +68,12 @@ not just point at an anonymous `<cccc macro: ...>` location:
 <quote>:1: undefined_thing
            ^ error: undefined variable 'undefined_thing'
   note: in expansion of macro 'inner' at foo.c:12:5
-  note: while handling attribute '@serialize' on 'struct Point' at foo.c:4:1
+  note: while handling attribute 'serialize' on 'struct Point' at foo.c:4:1
 ```
 
 Each frame names one of: an ordinary macro call (`in expansion of macro
-'NAME'`), an `@attr` handler running against its target decl (`while
-handling attribute '@NAME' on 'DESC'`), or pre-parse file-scope generation
+'NAME'`), an attribute handler running against its target decl (`while
+handling attribute 'NAME' on 'DESC'`), or pre-parse file-scope generation
 (`in file-scope generation by 'NAME'`) — reported innermost call first. The
 chain is capped at 8 frames; a deeper stack (e.g. one that hit
 `macro_recursion_limit`) prints a `... N more expansion frames` summary

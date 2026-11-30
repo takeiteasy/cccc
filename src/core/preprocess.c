@@ -237,9 +237,7 @@ static Token *skip_line(VirtualMachine *vm, Token *tok) {
 // whitespace immediately inside the two delimiters, in place -- a header
 // name can never legally contain a space itself (POSIX/C), so this can't
 // be over-eager. Applied to the fully-assembled line so it covers both
-// copiers below (a routed line's route-qualifier tokens, e.g. `@shared`,
-// never themselves contain `<`/`"`, so the first delimiter found here is
-// always the operand's own).
+// copiers below (the first delimiter found here is always the operand's own).
 static void normalize_include_operand_spacing(char *line) {
     if (!line || line[0] != '#')
         return;
@@ -463,9 +461,8 @@ static bool is_private_header_tag(const char *filename) {
     return false;
 }
 
-// #896: mark `filename` as containing cccc-only preprocessor routing syntax
-// (@comptime/@shared/@emit/@build/@test, or the [[cccc::...]]/
-// __attribute__((...)) spellings) -- never valid to hand to a downstream
+// #896: mark `filename` as containing cccc-only syntax (pragma blocks, comptime
+// attributes) -- never valid to hand to a downstream
 // system compiler as raw text. See run_native_backend's re-emission filter
 // (main.c) and cc_file_is_cccc_only below.
 static void mark_cccc_only_file(VirtualMachine *vm, const char *filename) {
@@ -2772,11 +2769,11 @@ bool is_compiler_owned_header(const char *name) {
 // (cc_file_is_cccc_only, serialize_program.c's #include loop) and the header's
 // own content is re-derived into the output instead (record_type_name's
 // from_include check, parse.c; function_is_header_supplied,
-// serialize_program.c) -- the same two mechanisms a @comptime-routed include
-// already gets. This is distinct from "owned": is_compiler_owned_header is
-// neither necessary nor sufficient here (stdckdint.h is owned and header-only,
-// so suppressing its replay alone is enough; stdbit.h is not owned but still
-// needs this).
+// serialize_program.c) -- the same two mechanisms an include in a comptime
+// block already gets. This is distinct from "owned": is_compiler_owned_header
+// is neither necessary nor sufficient here (stdckdint.h is owned and
+// header-only, so suppressing its replay alone is enough; stdbit.h is not owned
+// but still needs this).
 static bool is_cccc_supplied_only_header(const char *name) {
     static const char *cccc_only[] = {
         "stdbit.h",
@@ -3010,8 +3007,8 @@ Token *tokenize_private_header(VirtualMachine *vm, char *name, char *tag) {
 
 // #1272: cheap pre-parse scan deciding whether a TU that did NOT ask for
 // --testing/--build should still get testing.h/building.h auto-injected,
-// because it carries its own [[cccc::test]]/[[cccc::build]] (or @test/
-// @build, or __attribute__((test))/((build))) attribute. Deliberately a raw
+// because it carries its own [[cccc::test]]/[[cccc::build]] (or
+// __attribute__((test))/((build))) attribute. Deliberately a raw
 // byte scan, not a real tokenize_file() pass -- calling tokenize_file() here
 // would register a second File/input_files entry for the same path (it bumps
 // vm->compiler.file_no as a side effect) ahead of the real per-TU
@@ -3020,7 +3017,7 @@ Token *tokenize_private_header(VirtualMachine *vm, char *name, char *tag) {
 // never on a mention in a comment or diagnostic string.
 //
 // A name counts only in an attribute position: immediately preceded (modulo
-// whitespace) by '@', by "cccc::", or by "((" whose own preceding identifier
+// whitespace) by "cccc::", or by "((" whose own preceding identifier
 // is "__attribute__". This deliberately does NOT match a bare `build_main`
 // function definition -- see cc_scan_source_for_mode_attrs's caller for why
 // (a bare identifier in ordinary code position is exactly the collision this
@@ -3082,15 +3079,13 @@ static void scan_source_attr_names(const char *path, AttrNameFn fn, void *ud) {
             while (isalnum((unsigned char)*p) || *p == '_')
                 p++;
 
-            // Look backward (skipping whitespace) for '@', "::" preceded by
+            // Look backward (skipping whitespace) for "::" preceded by
             // "cccc", or "((" preceded by "__attribute__".
             const char *q = start;
             while (q > buf && isspace((unsigned char)q[-1]))
                 q--;
             bool in_attr_pos = false;
-            if (q > buf && q[-1] == '@') {
-                in_attr_pos = true;
-            } else if (q - buf >= 2 && q[-1] == ':' && q[-2] == ':') {
+            if (q - buf >= 2 && q[-1] == ':' && q[-2] == ':') {
                 const char *r = q - 2;
                 while (r > buf && isspace((unsigned char)r[-1]))
                     r--;
@@ -3993,89 +3988,6 @@ static PPDir pp_directive(Token *tok) {
     return PP_NONE;
 }
 
-// Rewrite @identifier or @identifier(args) into the equivalent attribute form
-// before try_extract_attr_macro runs. The target form depends on the attribute
-// registry: ATTR_CCCC -> [[cccc::name(args)]], ATTR_STD -> [[name(args)]],
-// ATTR_GNU / unknown -> __attribute__((name(args))). Returns false (tok
-// unchanged) if tok is not "@" or is not followed by an identifier.
-static bool try_rewrite_at_attr(VirtualMachine *vm, Token **tok_ptr) {
-    Token *tok = *tok_ptr;
-    if (!equal(tok, "@") || !tok->next || tok->next->kind != TK_IDENT)
-        return false;
-
-    Token *name_tok = tok->next;
-    char  *name     = arena_strndup(vm, name_tok->loc, name_tok->len);
-    Token *after    = name_tok->next;
-    // The host compiler cannot read the @ spelling in a replayed file.
-    mark_cccc_only_file(vm, tok->file->name);
-
-    // Build the args text "(arg1, arg2, ...)" by re-emitting raw source text
-    // for each token inside the parens, separated by spaces.
-    char *args_text = "";
-    if (after && equal(after, "(")) {
-        int    depth = 0;
-        char  *buf   = arena_format(vm, "(");
-        Token *p     = after->next; // first token inside "("
-        while (p && p->kind != TK_EOF) {
-            if (equal(p, "(")) {
-                depth++;
-                buf = arena_format(vm, "%s(", buf);
-                p   = p->next;
-                continue;
-            }
-            if (equal(p, ")")) {
-                if (depth == 0) {
-                    after = p->next; // advance past closing ")"
-                    break;
-                }
-                depth--;
-                buf = arena_format(vm, "%s)", buf);
-                p   = p->next;
-                continue;
-            }
-            buf = arena_format(vm, "%s%.*s", buf, (int)p->len, p->loc);
-            p   = p->next;
-            if (p && !equal(p, ")") && !equal(p, "("))
-                buf = arena_format(vm, "%s ", buf);
-        }
-        if (!p || p->kind == TK_EOF)
-            error_tok(vm, tok, "unterminated '@%s(' attribute", name);
-        args_text = arena_format(vm, "%s)", buf);
-    }
-
-    const AttrDef  *info = lookup_attr(name, strlen(name));
-    AttrCategory    cat  = info ? info->cat : ATTR_GNU;
-
-    char           *src;
-    switch (cat) {
-        case ATTR_CCCC:
-            src = arena_format(vm, "[[cccc::%s%s]]\n", name, args_text);
-            break;
-        case ATTR_STD:
-            src = arena_format(vm, "[[%s%s]]\n", name, args_text);
-            break;
-        default:
-            src = arena_format(vm, "__attribute__((%s%s))\n", name, args_text);
-            break;
-    }
-
-    Token *new_toks =
-        tokenize(vm, new_file(vm, tok->file->name, tok->file->file_no, src));
-    new_toks->at_bol    = tok->at_bol;
-    new_toks->has_space = tok->has_space;
-    // Strip trailing TK_EOF and splice new tokens before `after`.
-    Token *last = new_toks;
-    while (last->next && last->next->kind != TK_EOF) {
-        tok_rare_mut(vm, last)->src_site = name_tok;
-        last           = last->next;
-    }
-    tok_rare_mut(vm, last)->src_site = name_tok;
-    last->next     = after;
-
-    *tok_ptr   = new_toks;
-    return true;
-}
-
 // The attribute `__name` / `__name__` is a keyword spelling of, or NULL.
 static const char *cccc_keyword_alias_name(Token *tok) {
     if (tok->kind != TK_IDENT || tok->len < 4 || tok->loc[0] != '_' ||
@@ -4087,14 +3999,6 @@ static const char *cccc_keyword_alias_name(Token *tok) {
         len -= 2;
     const AttrDef *def = lookup_attr(name, len);
     return def && (def->flags & ATTR_KEYWORD_ALIAS) ? def->name : NULL;
-}
-
-static bool try_rewrite_cccc_keyword_attr(VirtualMachine *vm, Token **tok_ptr);
-
-// The @-spelling rewrites that apply to ordinary tokens (not @directive).
-static bool try_rewrite_at_markers(VirtualMachine *vm, Token **tok_ptr) {
-    return try_rewrite_at_attr(vm, tok_ptr) ||
-           try_rewrite_cccc_keyword_attr(vm, tok_ptr);
 }
 
 static bool try_rewrite_cccc_keyword_attr(VirtualMachine *vm, Token **tok_ptr) {
@@ -4657,12 +4561,11 @@ static void parse_test_setup_args(Token **p_ptr, TestSetupArgs *out) {
 // Scan the attribute argument list of a GNU __attribute__(( ... )) or C23
 // [[ ... ]] block for [[cccc::comptime]], __attribute__((comptime)), and the
 // inline modifier. The old [[cccc::macro]] / __attribute__((macro)) spellings
-// (and the @macro shorthand, which rewrites to __attribute__((macro))) are
-// rejected with a deprecation error directing the user to [[cccc::comptime]].
-// If a comptime marker is found, extract
-// the following function or variable definition from the token stream, register
-// it as a MacroFn or ComptimeVar, update *tok_ptr to the token
-// after the extracted definition, and return true.
+// are rejected with a deprecation error directing the user to
+// [[cccc::comptime]]. If a comptime marker is found, extract the following
+// function or variable definition from the token stream, register it as a
+// MacroFn or ComptimeVar, update *tok_ptr to the token after the extracted
+// definition, and return true.
 //
 // If the attribute block contains no macro/comptime marker (e.g. [[nodiscard]],
 // __attribute__((unused))), *tok_ptr is left unchanged and the function returns
@@ -4930,7 +4833,7 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
     // extraction below removes it from the normal token stream entirely,
     // and any comptime *body* can reference reflection-API constructs
     // (Obj/MakeFunction/GetType/...) with no meaning to a host compiler.
-    // Unlike #896's directive-level routing (`#include @comptime "x.h"`,
+    // Unlike #896's block-level marking (an include in a comptime block,
     // marked where the *directive* is written), there was previously no
     // marking at all for this attribute form, so a header reached only via
     // a plain `#include` -- never routed -- but containing its own
@@ -5920,9 +5823,8 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                 continue;
             }
             // The line's head is rewritten first so the scan below sees
-            // [[cccc::test]] for @test too. The raw line is recorded from the
-            // original token, so serialized output keeps the @ spelling.
-            while (try_rewrite_at_markers(vm, &tok)) {
+            // [[cccc::test]] for the `__test` keyword spelling too.
+            while (try_rewrite_cccc_keyword_attr(vm, &tok)) {
             }
             // Scan for [[cccc::test]]/[[cccc::build]]/[[cccc::build_target]] in
             // emitted tokens so comptime emit blocks can generate
@@ -5935,7 +5837,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
             cc_record_emit_source(vm, copy_raw_directive_line(vm, start));
             bool first_token = true;
             while (tok->kind != TK_EOF && (first_token || !tok->at_bol)) {
-                if (try_rewrite_at_markers(vm, &tok))
+                if (try_rewrite_cccc_keyword_attr(vm, &tok))
                     continue;
                 first_token        = false;
                 tok->line_delta    = tok->file->line_delta;
@@ -6026,10 +5928,9 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
             // attribute blocks before they reach the parser. On a match,
             // the definition is extracted into the MacroFn/ComptimeVar list
             // and tok is advanced past it; nothing is added to the output.
-            // @name / @name(args) is rewritten to the canonical attribute form
-            // so that try_extract_attr_macro sees [[cccc::name(...)]] as usual.
-            if (try_rewrite_at_attr(vm, &tok))
-                continue;
+            // A `__comptime`-style keyword is rewritten to the canonical
+            // attribute form so that try_extract_attr_macro sees
+            // [[cccc::name(...)]] as usual.
             if (try_rewrite_cccc_keyword_attr(vm, &tok))
                 continue;
             if (try_extract_attr_macro(vm, &tok, false))
@@ -6141,8 +6042,6 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
         // Skip during the macro-compilation preprocessing pass (in_macro_mode)
         // since those token streams re-use primary_file pointers but are not
         // part of the user-visible source.
-        // For @shared includes, emit a clean line (route stripped) so generated
-        // output contains a plain #include rather than #include @shared.
         // #1006: was `vm->compiler.primary_file && start->file ==
         // vm->compiler.primary_file` -- primary_file only ever names
         // input_files[0] (cc_preprocess/linker.c pin it to the *first* input
@@ -6189,7 +6088,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
             // either, and a downstream `cc` should not need the extra -I to
             // resolve a leaked quoted include. -c=native/-m are unaffected
             // (the whole program is emitted there, so #1006's widening still
-            // applies); an @emit/@shared route still opts a directive in
+            // applies); a shared block still opts a directive in
             // from any file.
             bool _ac_generated_nonprimary =
                 vm->compiler.emit_generated_only && !in_shared && start->file &&
@@ -6280,8 +6179,8 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                 // Comptime includes and ordinary includes inside a comptime
                 // block are queued for the comptime pass only; they never reach
                 // the runtime TU. Resolve the absolute path before queueing so
-                // that quoted relative includes like #include @comptime
-                // "local.h" can be found from the synthetic comptime
+                // that quoted relative includes like #include "local.h"
+                // in a comptime block can be found from the synthetic comptime
                 // preprocessing context (ticket #684).
                 if (dir_ctx && dir_ctx->type == CTX_COMPTIME) {
                     tok            = skip_line(vm, tok);
@@ -6297,8 +6196,8 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                 // Shared includes go to both contexts: queue for comptime, then
                 // fall through to the normal runtime splice below. Resolve the
                 // absolute path before queueing so that quoted relative
-                // includes like #include @shared "local.h" can be found from
-                // the synthetic comptime preprocessing context.
+                // includes like #include "local.h" in a shared block can be
+                // found from the synthetic comptime preprocessing context.
                 if (in_shared) {
                     char *shared_path = resolve_comptime_include_path(
                         vm, start, filename, filename_len, is_dquote);
@@ -6511,11 +6410,11 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                     if (embedded_src) {
                         // #998: register this include's provenance BEFORE the
                         // splice below -- the same header may already have been
-                        // seen once (e.g. routed @comptime earlier in this same
-                        // TU), in which case include_embedded_header() early-
-                        // returns on its #pragma once/include-guard check
-                        // without reaching any registration of its own. The
-                        // #include line is still replayed verbatim into
+                        // seen once (e.g. in a comptime block earlier in this
+                        // same TU), in which case include_embedded_header()
+                        // early- returns on its #pragma once/include-guard
+                        // check without reaching any registration of its own.
+                        // The #include line is still replayed verbatim into
                         // -c=generated output regardless (emit_directives,
                         // above), so path_is_captured() (serialize_type.c)
                         // needs to know this key is supplied by it -- otherwise

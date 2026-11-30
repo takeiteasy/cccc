@@ -16,7 +16,7 @@ order:
    the union of their declared targets is built — equivalent to calling
    `BuildAll(ctx)` from an entry that did nothing but invoke each factory.
    This is what makes `cccc --build demo.c` work on a file whose only build
-   recipe is an inline `@build_target` next to `main()` — see
+   recipe is an inline `[[cccc::build_target]]` next to `main()` — see
    [Discoverable factory functions](build-targets.md#discoverable-factory-functions) below.
 
 A `[[cccc::build]]`-tagged function can be named anything — the tag alone
@@ -72,7 +72,7 @@ int main(void) {
 
 `building.h` (the `Builder`/`BuildTarget` types and every `Build*`/`Executable`/
 etc. macro) is injected automatically whenever the file's own source carries a
-`[[cccc::build]]`/`[[cccc::build_target]]` attribute (`@build`/`@build_target`,
+`[[cccc::build]]`/`[[cccc::build_target]]` attribute (`[[cccc::build]]`/`[[cccc::build_target]]`,
 `[[cccc::build...]]`, or `__attribute__((build...))`) — you don't need
 `--build` just to get the file to parse. This is demand-driven, not
 unconditional: a file with no such attribute anywhere sees none of

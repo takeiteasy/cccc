@@ -1,5 +1,5 @@
-// A user @comptime(attribute("tag")) name is a cccc attribute: -E drops it
-// whatever namespace it was written in.
+// A user [[cccc::comptime(attribute("tag"))]] name is a cccc attribute: -E
+// drops it whatever namespace it was written in.
 // CCCC_FLAGS: -E
 // CCCC_EXPECT_STDOUT: struct +A \{
 // CCCC_EXPECT_STDOUT: struct +B \{
@@ -7,7 +7,7 @@
 // CCCC_EXPECT_STDOUT: \[\[nodiscard\]\] int f\(void\);
 // CCCC_REJECT_STDOUT: tag
 // CCCC_REJECT_STDOUT: __attribute__
-@comptime(attribute("tag")) void tag_handler(AttrTarget *t) {
+[[cccc::comptime(attribute("tag"))]] void tag_handler(AttrTarget *t) {
     (void)t;
 }
 struct [[tag]] A {

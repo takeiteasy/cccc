@@ -3,7 +3,7 @@
 // unresolved function-address reference to the FFI dispatch token -- the same
 // fallback the runtime patcher (src/codegen_func.c) already has. The
 // declaration must reach the comptime pass; an explicit prototype in the
-// primary file suffices (so does @comptime / @shared header routing).
+// primary file suffices (so does [[cccc::comptime]] / @shared header routing).
 
 unsigned long strlen(const char *s);
 

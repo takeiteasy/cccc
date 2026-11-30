@@ -235,15 +235,15 @@ void test_enum_attribute_positions(void) {
 // Tests for @identifier attribute syntax (ticket #234).
 #pragma cccc suite begin "attributes/at_syntax"
 
-@comptime int at_double_val(int x) {
+[[cccc::comptime]] int at_double_val(int x) {
     return x * 2;
 }
 
-@comptime Node *at_make_doubled_42(void) {
+[[cccc::comptime]] Node *at_make_doubled_42(void) {
     return MakeIntLiteral(at_double_val(21));
 }
 
-@comptime Node *at_add_one(Node *x) {
+[[cccc::comptime]] Node *at_add_one(Node *x) {
     return MakeBinary(NK_ADD, x, MakeIntLiteral(1));
 }
 
@@ -259,11 +259,11 @@ void test_at_macro_inline(void) {
     AssertEq(v, 11);
 }
 
-@test void test_at_test_bare(void) {
+[[cccc::test]] void test_at_test_bare(void) {
     AssertEq(1 + 1, 2);
 }
 
-@test(suite = "at_suite") void test_at_test_with_suite(void) {
+[[cccc::test(suite = "at_suite")]] void test_at_test_with_suite(void) {
     AssertEq(6 * 7, 42);
 }
 

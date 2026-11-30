@@ -2383,8 +2383,8 @@ bool cc_parse_splice_range(VirtualMachine *vm, Token *tok) {
     // would silently skip real work.
     vm->compiler.in_type_lookahead = false;
     // Suppress warnings for the duration -- a spliced header declaration
-    // (e.g. -Wredundant-decls on a struct also visible via @shared) is not
-    // something the user can act on from here.
+    // (e.g. -Wredundant-decls on a struct also visible via a shared block) is
+    // not something the user can act on from here.
     vm->compiler.warnings       = 0;
     vm->compiler.warning_errors = 0;
     vm->error_jmp_buf           = &local;

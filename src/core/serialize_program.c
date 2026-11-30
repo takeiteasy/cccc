@@ -3230,7 +3230,7 @@ bool global_is_header_supplied(VirtualMachine *vm, SerializeContext *ctx,
 }
 
 // #1064: classify `line` (a raw captured directive line, `#...`, from
-// copy_raw_directive_line()/copy_routed_directive_line() in preprocess.c) as
+// copy_raw_directive_line() in preprocess.c) as
 // a conditional-group directive -- see the call site in
 // cc_serialize_program()'s emit_directives loop for why these are dropped
 // from ordinary replay. Matches on the directive word after `#` and
@@ -3418,7 +3418,7 @@ static EmitEvent *empty_conditional_span_end(EmitEvent *open) {
 }
 
 // #1118: true if `line` (a raw captured directive line, `#...`, from
-// copy_raw_directive_line()/copy_routed_directive_line() in preprocess.c) is
+// copy_raw_directive_line() in preprocess.c) is
 // a #define or #undef whose macro NAME starts with a non-ASCII byte (UTF-8
 // lead/continuation bytes -- emoji and other non-ASCII identifiers, a CCCC
 // extension the host preprocessor rejects outright: "macro name must be an
@@ -6549,8 +6549,8 @@ void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
     if (!generated_only && emit_test_harness)
         serialize_test_harness(f, vm, prog);
     // #1272: [[cccc::test]] bodies reaching this native/generated output
-    // with no harness driving them (an inline @test alongside main(), or
-    // -c=native with no --testing=native) still call __builtin_assert_* --
+    // with no harness driving them (an inline [[cccc::test]] alongside main(),
+    // or -c=native with no --testing=native) still call __builtin_assert_* --
     // emit just that runtime, not the fork-per-test TAP harness, so the call
     // sites link. With no __cccc_s_run installed each assert prints "...
     // called outside a test run" and returns, i.e. the test is inert. Every

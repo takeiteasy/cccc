@@ -22,7 +22,7 @@ int use(Point p, Color c, TagAlias t, mylong m, mylong2 m2, IntPtr ip, int i,
            (int)ul + (int)ll;
 }
 
-@comptime Node *check(void) {
+[[cccc::comptime]] Node *check(void) {
     if (strcmp(TypeName(GetType("Point")), "Point") != 0)
         return MakeIntLiteral(1);
     if (strcmp(TypeName(GetType("Color")), "Color") != 0)

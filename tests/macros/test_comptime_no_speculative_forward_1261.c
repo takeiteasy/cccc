@@ -1,5 +1,5 @@
-// #1261: `#include @shared` of a runtime-only module leaves its prototypes
-// bodyless in the comptime program. The #1243 body-forwarder used to
+// #1261: `an include in a shared block` of a runtime-only module leaves its
+// prototypes bodyless in the comptime program. The #1243 body-forwarder used to
 // speculatively splice a definition for *every* bodyless prototype, not just
 // the ones comptime code calls -- and rt_log's body cannot parse in the
 // isolated comptime context (it calls into <stdio.h>, never routed to

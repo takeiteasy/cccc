@@ -1,5 +1,5 @@
-// Test ^^identifier reflect operator: ^^SomeStruct as a direct call argument
-// to a comptime macro.
+// Test __cccc_reflect(identifier) reflect operator: __cccc_reflect(SomeStruct)
+// as a direct call argument to a comptime macro.
 
 typedef struct {
     float r;
@@ -16,7 +16,7 @@ Node *check_is_struct(Type *ty) {
 
 [[cccc::comptime]]
 Node *test_reflect_arg(void) {
-    return check_is_struct(^^Color);
+    return check_is_struct(__cccc_reflect(Color));
 }
 
 int main(void) {

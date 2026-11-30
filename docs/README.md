@@ -15,7 +15,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 
 | Guide | Covers |
 |---|---|
-| [macros.md](macros.md) | *hub* — `@comptime` functions, the return model, AST building and quoting |
+| [macros.md](macros.md) | *hub* — `[[cccc::comptime]]` functions, the return model, AST building and quoting |
 | [comptime-policy.md](comptime-policy.md) | What comptime code may call, and `--comptime-allow` |
 | [comptime-limits.md](comptime-limits.md) | Memory confinement and node-list checks for comptime code |
 | [security.md](security.md) | What runs or downloads while compiling, `--sandbox`, untrusted code |
@@ -24,7 +24,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 
 | Guide | Covers |
 |---|---|
-| [testing.md](testing.md) | *hub* — `@test`, suites, assertions, hooks, filtering |
+| [testing.md](testing.md) | *hub* — `[[cccc::test]]`, suites, assertions, hooks, filtering |
 | [build.md](build.md) | *hub* — `--build` scripts: targets, profiles, cross-compilation |
 | [watch.md](watch.md) | `--watch`: reload a program or rebuild when a file is saved |
 | [repl.md](repl.md) | The interactive read-eval-print loop |
@@ -56,7 +56,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 
 | Guide | Covers |
 |---|---|
-| [attributes.md](attributes.md) | *hub* — `__attribute__`, `[[...]]` and `@name` support |
+| [attributes.md](attributes.md) | *hub* — `__attribute__` and `[[...]]` support |
 | [output-compiler.md](output-compiler.md) | `-E --output-compiler`: attributes, builtins and nested functions a gcc or clang dump lacks |
 | [types.md](types.md) | Type compatibility, `_Generic`, `--compiler-family` |
 | [coverage.md](coverage.md) | C89–C23 and extension support table |

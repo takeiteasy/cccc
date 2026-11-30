@@ -14,6 +14,6 @@
 // the test driver's own is_testing_mode check, which only recognizes an
 // exact "--testing" token, see this as the testing-mode CLI test it is.)
 
-@test void t(void) {
+[[cccc::test]] void t(void) {
     AssertTrue(1);
 }

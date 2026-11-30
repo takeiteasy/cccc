@@ -18,8 +18,7 @@
 */
 
 // Postfix, unary, and primary expressions: struct/array/function-call
-// postfix operators, _Generic, format-string validation, the backtick
-// quasi-quote lexer, and primary() itself.
+// postfix operators, _Generic, format-string validation, and primary() itself.
 
 #include "./parse_internal.h"
 
@@ -32,16 +31,13 @@ static void check_unary_operand(VirtualMachine *vm, const char *sym,
         error_tok(vm, tok, "invalid operand to unary %s", sym);
 }
 
-// `^^name` is two adjacent `^` tokens followed by an identifier.
-static bool is_reflect_op(Token *tok) {
-    return equal(tok, "^") && equal(tok->next, "^") && !tok->next->has_space &&
-           tok->next->next->kind == TK_IDENT;
-}
-
-// ^^name: a typedef or tag becomes a `Type *`, a variable or function an
-// `Obj *`, both resolved at parse time to a pointer constant.
+// __cccc_reflect(name): a typedef or tag becomes a `Type *`, a variable or
+// function an `Obj *`, both resolved at parse time to a pointer constant.
 static Node *reflect_name(VirtualMachine *vm, Token **rest, Token *tok) {
-    Token *name = tok->next->next;
+    Token *name = skip(vm, tok->next, "(");
+    if (name->kind != TK_IDENT)
+        error_tok(vm, name, "__cccc_reflect expects a name");
+    Token *close = skip(vm, name->next, ")");
 
     // Look up the handle typedefs from reflection.h; fall back to void *.
     Token type_name = {.kind = TK_IDENT, .loc = "Type", .len = 4};
@@ -55,7 +51,7 @@ static Node *reflect_name(VirtualMachine *vm, Token **rest, Token *tok) {
         Node *node = new_ulong(vm, (uint64_t)(uintptr_t)found_ty, tok);
         Type *meta = find_typedef(vm, &type_name);
         node->ty   = meta ? pointer_to(vm, meta) : pointer_to(vm, ty_void);
-        *rest      = name->next;
+        *rest      = close;
         return node;
     }
 
@@ -65,11 +61,12 @@ static Node *reflect_name(VirtualMachine *vm, Token **rest, Token *tok) {
         Node *node = new_ulong(vm, (uint64_t)(uintptr_t)vs->var, tok);
         Type *meta = find_typedef(vm, &obj_name);
         node->ty   = meta ? pointer_to(vm, meta) : pointer_to(vm, ty_void);
-        *rest      = name->next;
+        *rest      = close;
         return node;
     }
 
-    error_tok(vm, name, "^^%.*s: unknown name", name->len, name->loc);
+    error_tok(vm, name, "__cccc_reflect(%.*s): unknown name", name->len,
+              name->loc);
 }
 
 static Node *static_objsize(VirtualMachine *vm, Node *ptr, long long type_arg,
@@ -246,10 +243,10 @@ Node *cc_objsize_query(VirtualMachine *vm, Node *ptr, int64_t type,
 // unary = ("+" | "-" | "*" | "&" | "!" | "~") cast
 //       | ("++" | "--") unary
 //       | "&&" ident
-//       | "^^" ident  (reflect)
+//       | "__cccc_reflect" "(" ident ")"
 //       | postfix
 Node *unary(VirtualMachine *vm, Token **rest, Token *tok) {
-    if (is_reflect_op(tok))
+    if (equal(tok, "__cccc_reflect"))
         return reflect_name(vm, rest, tok);
 
     if (equal(tok, "+")) {
@@ -1545,221 +1542,9 @@ static Node *generic_selection(VirtualMachine *vm, Token **rest, Token *tok) {
 //         | "_Generic" generic-selection
 //         | "__builtin_types_compatible_p" "(" type-name, type-name, ")"
 //         | "__builtin_reg_class" "(" type-name ")"
-//         | backtick-quasi-quote
 //         | ident
 //         | str
 //         | num
-typedef enum {
-    BT_LEX_NORMAL,
-    BT_LEX_SQUOTE,
-    BT_LEX_DQUOTE,
-    BT_LEX_LINE_COMMENT,
-    BT_LEX_BLOCK_COMMENT,
-} BacktickLexState;
-
-static void validate_backtick_fragment(VirtualMachine *vm, Token *fragment,
-                                       BacktickLexState *state) {
-    char *p = tok_lit(fragment)->str;
-
-    while (*p) {
-        if (*state == BT_LEX_LINE_COMMENT) {
-            if (*p++ == '\n')
-                *state = BT_LEX_NORMAL;
-            continue;
-        }
-
-        if (*state == BT_LEX_BLOCK_COMMENT) {
-            if (p[0] == '*' && p[1] == '/') {
-                *state  = BT_LEX_NORMAL;
-                p      += 2;
-            } else {
-                p++;
-            }
-            continue;
-        }
-
-        if (*state == BT_LEX_SQUOTE || *state == BT_LEX_DQUOTE) {
-            char quote = (*state == BT_LEX_SQUOTE) ? '\'' : '"';
-            if (*p == '\\' && p[1]) {
-                p += 2;
-            } else if (*p++ == quote) {
-                *state = BT_LEX_NORMAL;
-            }
-            continue;
-        }
-
-        if (p[0] == '/' && p[1] == '/') {
-            *state  = BT_LEX_LINE_COMMENT;
-            p      += 2;
-            continue;
-        }
-        if (p[0] == '/' && p[1] == '*') {
-            *state  = BT_LEX_BLOCK_COMMENT;
-            p      += 2;
-            continue;
-        }
-        if (*p == '\'') {
-            *state = BT_LEX_SQUOTE;
-            p++;
-            continue;
-        }
-        if (*p == '"') {
-            *state = BT_LEX_DQUOTE;
-            p++;
-            continue;
-        }
-
-        if (*p == '$' &&
-            (isdigit((unsigned char)p[1]) || p[1] == '$' || p[1] == '@'))
-            error_tok(vm, fragment,
-                      "legacy Quote placeholders are not allowed in backtick "
-                      "quasi-quotes; use ${...} or Quote(...)");
-        p++;
-    }
-}
-
-static Token *new_backtick_synthetic_token(VirtualMachine *vm, TokenKind kind,
-                                           char *text, Token *origin) {
-    Token *tok = arena_alloc(&vm->compiler.parser_arena, sizeof(Token));
-    memset(tok, 0, sizeof(Token));
-    tok->kind     = kind;
-    tok->loc      = text;
-    tok->len      = (int)strlen(text);
-    tok->file     = origin->file;
-    tok->filename = origin->filename;
-    tok->line_no  = origin->line_no;
-    tok->col_no   = origin->col_no;
-    tok->origin   = origin;
-    return tok;
-}
-
-static Token *copy_backtick_expr_token(VirtualMachine *vm, Token *src) {
-    Token *tok = arena_alloc(&vm->compiler.parser_arena, sizeof(Token));
-    token_assign(vm, tok, src);
-    tok->next  = NULL;
-    return tok;
-}
-
-static bool backtick_fragment_has_splice(Token *fragment) {
-    return fragment->next && equal(fragment->next, "$") &&
-           fragment->next->next && equal(fragment->next->next, "{");
-}
-
-static Token *backtick_splice_end(VirtualMachine *vm, Token *fragment,
-                                  Token **begin) {
-    *begin     = fragment->next->next->next;
-    Token *end = *begin;
-    while (
-        end && end->kind != TK_EOF &&
-        !(equal(end, "}") && end->next && end->next->kind == TK_BACKTICK_STR))
-        end = end->next;
-
-    if (!end || end->kind == TK_EOF)
-        error_tok(vm, fragment->next,
-                  "unterminated backtick interpolation; expected '}'");
-    if (*begin == end)
-        error_tok(vm, fragment->next,
-                  "empty backtick interpolation is not allowed");
-    return end;
-}
-
-// Lower `fragment ${expr} fragment` to the parser-visible equivalent of
-// __builtin_quote("fragment $1 fragment", expr).
-// Interpolation tokens have already passed through the preprocessor, so this
-// preserves macro expansion inside ${...}.
-static Node *backtick_quasi_quote(VirtualMachine *vm, Token **rest,
-                                  Token *tok) {
-    if (!vm->compiler.in_macro_mode)
-        error_tok(vm, tok,
-                  "backtick quasi-quotes are only valid in comptime functions");
-
-    int              fragment_count = 0;
-    int              splice_count   = 0;
-    size_t           template_len   = 0;
-    BacktickLexState lex_state      = BT_LEX_NORMAL;
-    Token           *fragment       = tok;
-
-    // First pass: validate the stream and determine exact storage/template
-    // sizes. Quote's FFI path supports overflow arguments on the VM stack, so
-    // the parser does not impose an argument-register-derived splice limit.
-    for (;;) {
-        fragment_count++;
-        template_len += strlen(tok_lit(fragment)->str);
-        validate_backtick_fragment(vm, fragment, &lex_state);
-
-        if (!backtick_fragment_has_splice(fragment))
-            break;
-
-        Token *begin;
-        Token *end = backtick_splice_end(vm, fragment, &begin);
-        splice_count++;
-        template_len += (size_t)snprintf(NULL, 0, " $%d ", splice_count);
-        fragment      = end->next;
-    }
-
-    Token **fragments  = arena_alloc(&vm->compiler.parser_arena,
-                                     sizeof(*fragments) * fragment_count);
-    Token **expr_begin = NULL;
-    Token **expr_end   = NULL;
-    if (splice_count > 0) {
-        expr_begin = arena_alloc(&vm->compiler.parser_arena,
-                                 sizeof(*expr_begin) * splice_count);
-        expr_end   = arena_alloc(&vm->compiler.parser_arena,
-                                 sizeof(*expr_end) * splice_count);
-    }
-
-    // Second pass: retain fragment and interpolation ranges for lowering.
-    fragment = tok;
-    for (int i = 0; i < fragment_count; i++) {
-        fragments[i] = fragment;
-        if (i < splice_count) {
-            Token *begin;
-            Token *end    = backtick_splice_end(vm, fragment, &begin);
-            expr_begin[i] = begin;
-            expr_end[i]   = end;
-            fragment      = end->next;
-        }
-    }
-
-    char *template = arena_alloc(&vm->compiler.parser_arena, template_len + 1);
-    char *out      = template;
-    for (int i = 0; i < fragment_count; i++) {
-        size_t len = strlen(tok_lit(fragments[i])->str);
-        memcpy(out, tok_lit(fragments[i])->str, len);
-        out += len;
-        if (i < splice_count)
-            out += sprintf(out, " $%d ", i + 1);
-    }
-    *out        = '\0';
-
-    Token  head = {};
-    Token *cur  = &head;
-#define APPEND_BT_TOKEN(kind, text)                                            \
-    (cur = cur->next = new_backtick_synthetic_token(vm, kind, text, tok))
-    APPEND_BT_TOKEN(TK_IDENT, "__builtin_quote");
-    APPEND_BT_TOKEN(TK_PUNCT, "(");
-
-    Token *template_tok =
-        new_backtick_synthetic_token(vm, TK_STR, tok->loc, tok);
-    template_tok->len = tok->len;
-    tok_lit_mut(vm, template_tok)->str = template;
-    Type *elem        = copy_type(vm, ty_char);
-    elem->is_const    = true;
-    tok_lit_mut(vm, template_tok)->ty  = array_of(vm, elem, (int)template_len + 1);
-    cur = cur->next = template_tok;
-
-    for (int i = 0; i < splice_count; i++) {
-        APPEND_BT_TOKEN(TK_PUNCT, ",");
-        for (Token *src = expr_begin[i]; src != expr_end[i]; src = src->next)
-            cur = cur->next = copy_backtick_expr_token(vm, src);
-    }
-    APPEND_BT_TOKEN(TK_PUNCT, ")");
-#undef APPEND_BT_TOKEN
-
-    cur->next = fragments[fragment_count - 1]->next;
-    return postfix(vm, rest, head.next);
-}
-
 // A constant memory-order argument as order + 1; 0 (seq_cst) when it is
 // computed or out of range.
 static uint8_t atomic_order_arg(VirtualMachine *vm, Token **rest, Token *tok) {
@@ -1984,8 +1769,6 @@ static Node *stmt_expr_body(VirtualMachine *vm, Node *blk) {
 static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
     Token *start = tok;
 
-    if (tok->kind == TK_BACKTICK_STR)
-        return backtick_quasi_quote(vm, rest, tok);
 
     // C23 true/false/nullptr - only when actually classified as keywords
     // (pre-C23 these are downgraded to TK_IDENT and may be used as
@@ -3410,11 +3193,11 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
             // #1258: only hide a global the comptime program actually
             // *defines* (storage in its own data segment) -- that is the
             // shadowing hazard #1250 guards against. A declaration-only
-            // extern brought in via `#include @shared` (e.g. `extern LObj
-            // *ccccl_nil;`) has no storage of its own in either program;
-            // codegen emits a plain symbol reference the system linker
+            // extern brought in via `an include in a shared block` (e.g.
+            // `extern LObj *ccccl_nil;`) has no storage of its own in either
+            // program; codegen emits a plain symbol reference the system linker
             // resolves, so naming it from a Quote() template is legitimate
-            // (that is the entire purpose of @shared) and must still
+            // (that is the entire purpose of shared blocks) and must still
             // resolve here.
             sc                       = NULL;
             hid_macro_program_global = true;

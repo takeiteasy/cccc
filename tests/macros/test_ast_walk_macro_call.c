@@ -10,7 +10,7 @@
     return MakeIntLiteral(a);
 }
 
-@comptime(attribute("inspect")) void inspect(AttrTarget *target) {
+[[cccc::comptime(attribute("inspect"))]] void inspect(AttrTarget *target) {
     Node *body  = FnBody(AttrTargetObj(target));
     Node *found = 0;
     for (int i = 0; i < BlockCount(body); i++) {
@@ -36,7 +36,7 @@
     PublishNode(r);
 }
 
-@inspect int uses_macro(void) {
+__attribute__((inspect)) int uses_macro(void) {
     return answer(42);
 }
 

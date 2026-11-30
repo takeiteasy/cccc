@@ -63,9 +63,9 @@ gen_windows_helpers();
 ```
  Macros such as `AssertEq` or `Executable` are **not** expanded inside, so use the `__builtin_*` functions directly.
 
-The `@name` attribute spellings work as in ordinary code. `-c=generated` replays the lines as written.
+`-c=generated` replays the lines as written.
 
-Functions in an emit block may carry `[[cccc::test]]`, `[[cccc::build]]`, `[[cccc::build_target]]`, `[[cccc::test_setup]]` and `[[cccc::test_teardown]]` (or `@test`, `@build`, ...); they register as in normal source:
+Functions in an emit block may carry `[[cccc::test]]`, `[[cccc::build]]`, `[[cccc::build_target]]`, `[[cccc::test_setup]]` and `[[cccc::test_teardown]]`; they register as in normal source:
 
 ```c
 #pragma cccc emit begin
@@ -79,7 +79,7 @@ Functions in an emit block may carry `[[cccc::test]]`, `[[cccc::build]]`, `[[ccc
 `AddAttribute(fn, "...")` accepts any attribute spelling, parsed like source:
 
 ```c
-@comptime void gen_tests(void) {
+[[cccc::comptime]] void gen_tests(void) {
     Obj *fn = MakeFunction("my_generated_test", GetType("void"));
     WithFn(fn) { FunctionSetBody(fn, Quote("return;")); }
     PublishNode(fn);
@@ -93,7 +93,7 @@ AddAttribute(fn, "cccc::build");
 AddAttribute(fn, "cccc::build_target(kind=native)");
 AddAttribute(fn, "nodiscard(\"check return value\")");
 AddAttribute(fn, "__attribute__((noreturn))");
-AddAttribute(fn, "@myattr");           // custom attribute handler
+AddAttribute(fn, "__attribute__((myattr))");           // custom attribute handler
 ```
 
 `MarkAsTest(fn)`, `MarkAsBuild(fn)` and `MarkAsBuildTarget(fn, kind)` are shorthands; use `AddAttribute` for test options or standard attributes.
@@ -101,7 +101,7 @@ AddAttribute(fn, "@myattr");           // custom attribute handler
 ## Directives while a macro runs
 
 ```c
-@comptime void gen(void) {
+[[cccc::comptime]] void gen(void) {
     EmitDirective("#ifdef _WIN32");
     Obj *fn = MakeFunction("win_helper", GetType("int"));
     FunctionSetBody(fn, Quote("return 42;"));

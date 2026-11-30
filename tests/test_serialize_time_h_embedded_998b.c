@@ -4,7 +4,7 @@
 // CCCC_HOST_CC
 // CCCC_NO_INCLUDE_DIR
 // -c=generated for an embedded standard header reached only through #include
-// @comptime still derives its definition.
+// [[cccc::comptime]] still derives its definition.
 #pragma cccc comptime begin
 #include <time.h>
 #pragma cccc comptime end

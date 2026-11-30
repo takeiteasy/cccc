@@ -153,7 +153,7 @@ static const char *LOOP_F = "#include <stdio.h>\n#include <unistd.h>\n"
 static void test_comptime_reload(const char *dir) {
     static const char *FMT =
         "#include <stdio.h>\n#include <unistd.h>\n"
-        "@comptime Node *val(void) { return MakeIntLiteral(%d); }\n"
+        "[[cccc::comptime]] Node *val(void) { return MakeIntLiteral(%d); }\n"
         "int f(void) { return %s; }\n"
         "int main(void) {\n"
         "    for (int i = 0; i < 400; i++) {\n"

@@ -1,5 +1,5 @@
 // A generated function returning long long agrees with a later prototype.
-@comptime void gen(void) {
+[[cccc::comptime]] void gen(void) {
     Obj *fn = MakeFunction("big", GetType("unsigned long long"));
     FunctionAddParam(fn, "x", GetType("double"));
     FunctionSetBody(fn, MakeReturn(MakeIntLiteral(41)));

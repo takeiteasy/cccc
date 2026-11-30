@@ -3,13 +3,13 @@
 
 int marked_count;
 
-@comptime(attribute("mark")) void define_mark(AttrTarget *target) {
+[[cccc::comptime(attribute("mark"))]] void define_mark(AttrTarget *target) {
     if (strcmp(AttrTargetName(target), "x") &&
         strcmp(AttrTargetName(target), "w"))
         MacroErrorAt(0, "mark leaked onto '%s'", AttrTargetName(target));
 }
 
-int x @mark, y;
+int x __attribute__((mark)), y;
 int z;
 int w __attribute__((mark));
 

@@ -30,7 +30,7 @@ example, and its `docs` target builds this site.
 ## Example
 
 ```c
-@comptime Node *square(Node *x) { return Quote("($1) * ($1)", x); }
+[[cccc::comptime]] Node *square(Node *x) { return Quote("($1) * ($1)", x); }
 
 int main(void) { return square(6); }   // 36, folded at compile time
 ```

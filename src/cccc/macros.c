@@ -322,8 +322,8 @@ static bool starts_file_scope_call(Token *tok) {
 // #include is textual, so a call to it made from a file that #includes it
 // must behave identically to one appended directly to that file. This is
 // deliberately narrower than "any non-system header": declarations in a
-// third file that defines no comptime code of its own still need @shared to
-// reach the comptime pass, matching #551/#552's isolation intent.
+// third file that defines no comptime code of its own still need a shared block
+// to reach the comptime pass, matching #551/#552's isolation intent.
 static bool comptime_ctx_file_allowed(VirtualMachine *vm,
                                       const char     *filename) {
     if (!filename)
@@ -375,7 +375,8 @@ static bool initializer_is_self_contained(Token *eq, Token *semi) {
 // can't find (is_typename/find_tag/primary()'s hooks in src/parse.c, via
 // cc_comptime_resolve_typename/_tag/_var below). Cost is now proportional
 // to what comptime code actually references, and a third file that defines
-// no comptime code of its own no longer needs @shared just to be visible.
+// no comptime code of its own no longer needs a shared block just to be
+// visible.
 //
 // System headers are excluded from the index: comptime sees one only through
 // an include inside a comptime or shared block.
@@ -1438,7 +1439,7 @@ static Token *implicit_reflection_tokens(VirtualMachine *vm) {
     }
 
     // Preprocessing reflection.h can trigger lookahead declaration-parsing
-    // (e.g. while scanning @comptime bodies for locals) over expanded VM/$...
+    // (e.g. while scanning comptime bodies for locals) over expanded VM/$...
     // tokens, which spuriously warns about CCCC's own internal API surface.
     // Suppress all warnings/werrors for the duration of this internal
     // preprocess pass; restore afterwards so the user's TU is unaffected.
@@ -2510,11 +2511,11 @@ static bool compile_macro_program_ex(VirtualMachine    *vm,
     vm->compiler.warnings       = 0;
     vm->compiler.warning_errors = 0;
     // Isolate the comptime preprocessing from the runtime's include guard state
-    // so that @shared headers (and any transitive dependencies) can be fully
-    // re-included in the comptime context. The runtime preprocessing is already
-    // complete at this point, so modifying these maps does not affect runtime
-    // code. The macro table is already snapshotted (line above) and will be
-    // restored, so undeclaring guard macros here is safe.
+    // so that shared-block headers (and any transitive dependencies) can be
+    // fully re-included in the comptime context. The runtime preprocessing is
+    // already complete at this point, so modifying these maps does not affect
+    // runtime code. The macro table is already snapshotted (line above) and
+    // will be restored, so undeclaring guard macros here is safe.
     HashMap saved_pragma_once    = vm->compiler.pragma_once;
     HashMap saved_include_guards = vm->compiler.include_guards;
     vm->compiler.pragma_once     = (HashMap){};

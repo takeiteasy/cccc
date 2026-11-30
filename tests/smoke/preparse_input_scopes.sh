@@ -5,7 +5,7 @@
 
 # A type a call makes is not visible in another input.
 cat >g.c <<'EOS'
-@comptime void gen_g(void) { MakeTypedef("MyInt", GetType("int")); }
+[[cccc::comptime]] void gen_g(void) { MakeTypedef("MyInt", GetType("int")); }
 gen_g();
 int from_h(void);
 int main(void) { MyInt x = 40; return x + from_h(); }
@@ -22,7 +22,7 @@ grep -q "MyInt" err.txt || fail "MyInt not reported: $(cat err.txt)"
 
 # A generated function is declared in the input whose call made it only.
 cat >k.c <<'EOS'
-@comptime void gen_k(void) {
+[[cccc::comptime]] void gen_k(void) {
     Obj *fn = MakeFunction("made_in_k", GetType("int"));
     FunctionSetBody(fn, MakeReturn(MakeIntLiteral(40)));
 }
@@ -45,7 +45,7 @@ expect_exit 42 "$CCCC" k.c l_proto.c
 # A generated signature naming the generator's own typedef is not prepended to
 # an input that cannot spell it.
 cat >m.c <<'EOS'
-@comptime void gen_m(void) {
+[[cccc::comptime]] void gen_m(void) {
     Type *t = MakeTypedef("MyLong", GetType("long"));
     Obj *fn = MakeFunction("make_m", t);
     FunctionSetBody(fn, MakeReturn(MakeIntLiteral(40)));
@@ -62,7 +62,7 @@ expect_exit 42 "$CCCC" m.c n.c
 # Both inputs generate `helper`.
 for x in p q; do
     {
-        echo "@comptime void gen_$x(void) {"
+        echo "[[cccc::comptime]] void gen_$x(void) {"
         echo '    Obj *fn = MakeFunction("helper", GetType("int"));'
         [ $x = p ] && echo '    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(40)));'
         [ $x = q ] && echo '    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(2)));'
@@ -80,7 +80,7 @@ grep -q "redefinition of 'helper'" err.txt ||
 # Two external globals of one name are a link error as well.
 for x in p q; do
     cat >dupg_$x.c <<EOS
-@comptime void gen_$x(void) { GlobalVar("counter", GetType("int")); }
+[[cccc::comptime]] void gen_$x(void) { GlobalVar("counter", GetType("int")); }
 gen_$x();
 EOS
 done
@@ -91,8 +91,8 @@ grep -q "redefinition of 'counter'" err.txt ||
 
 # One input cannot generate a name twice.
 cat >twice.c <<'EOS'
-@comptime void gen1(void) { MakeFunction("dup", GetType("int")); }
-@comptime void gen2(void) { MakeFunction("dup", GetType("int")); }
+[[cccc::comptime]] void gen1(void) { MakeFunction("dup", GetType("int")); }
+[[cccc::comptime]] void gen2(void) { MakeFunction("dup", GetType("int")); }
 gen1();
 gen2();
 int main(void) { return 0; }
@@ -101,8 +101,8 @@ expect_fail "$CCCC" twice.c
 grep -q "expected unique generated function name" err.txt ||
     fail "no same-input duplicate error: $(cat err.txt)"
 cat >twiceg.c <<'EOS'
-@comptime void gen1(void) { GlobalVar("g", GetType("int")); }
-@comptime void gen2(void) { GlobalVar("g", GetType("int")); }
+[[cccc::comptime]] void gen1(void) { GlobalVar("g", GetType("int")); }
+[[cccc::comptime]] void gen2(void) { GlobalVar("g", GetType("int")); }
 gen1();
 gen2();
 int main(void) { return 0; }
@@ -113,7 +113,7 @@ grep -q "expected unique generated global name" err.txt ||
 
 # A generated static is private to the input whose call made it.
 cat >s_one.c <<'EOS'
-@comptime void gen(void) {
+[[cccc::comptime]] void gen(void) {
     Obj *fn = MakeFunction("helper", GetType("int"));
     FunctionSetStatic(fn, true);
     FunctionSetBody(fn, MakeReturn(MakeIntLiteral(42)));
@@ -126,7 +126,7 @@ for x in p q; do
     v=40
     [ $x = q ] && v=2
     cat >st_$x.c <<EOS
-@comptime void gen_$x(void) {
+[[cccc::comptime]] void gen_$x(void) {
     Obj *fn = MakeFunction("helper", GetType("int"));
     FunctionSetStatic(fn, true);
     FunctionSetBody(fn, MakeReturn(MakeIntLiteral($v)));
@@ -144,7 +144,7 @@ expect_exit 80 ./st_out
 
 # An external generated function and a static one of the same name.
 cat >mx_p.c <<'EOS'
-@comptime void gen_p(void) {
+[[cccc::comptime]] void gen_p(void) {
     Obj *fn = MakeFunction("helper", GetType("int"));
     FunctionSetBody(fn, MakeReturn(MakeIntLiteral(40)));
 }
@@ -153,7 +153,7 @@ int from_q(void);
 int main(void) { return helper() + from_q(); }
 EOS
 cat >mx_q.c <<'EOS'
-@comptime void gen_q(void) {
+[[cccc::comptime]] void gen_q(void) {
     Obj *fn = MakeFunction("helper", GetType("int"));
     FunctionSetStatic(fn, true);
     FunctionSetBody(fn, MakeReturn(MakeIntLiteral(2)));
@@ -174,7 +174,7 @@ int twice(int);
 EOS
 cat >fn_a.c <<'EOS'
 #include "fn_h.h"
-@comptime void gen_fa(void) {
+[[cccc::comptime]] void gen_fa(void) {
     Obj *fn = MakeFunction("fa", GetType("int"));
     FunctionSetBody(fn, MakeReturn(MakeFuncCall(MakeVarRef("twice"), (Node *[]){MakeIntLiteral(20)}, 1)));
 }
@@ -185,7 +185,7 @@ int main(void) { return fa() + fb() + 2 - 40; }
 EOS
 cat >fn_b.c <<'EOS'
 #include "fn_h.h"
-@comptime void gen_fb(void) {
+[[cccc::comptime]] void gen_fb(void) {
     Obj *fn = MakeFunction("fb", GetType("int"));
     FunctionSetBody(fn, MakeReturn(MakeFuncCall(MakeVarRef("twice"), (Node *[]){MakeIntLiteral(20)}, 1)));
 }

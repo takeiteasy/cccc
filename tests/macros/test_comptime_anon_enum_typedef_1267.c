@@ -1,7 +1,7 @@
 // #1267: a header defining an *anonymous* `typedef enum { ... } EKind;` that
-// is reached BOTH by `#include @comptime` in this primary input AND (its
-// helper's body, on demand) by a second command-line .c that #includes it the
-// ordinary way (#1243). cccc used to report a spurious "redeclaration of
+// is reached BOTH by `#include [[cccc::comptime]]` in this primary input AND
+// (its helper's body, on demand) by a second command-line .c that #includes it
+// the ordinary way (#1243). cccc used to report a spurious "redeclaration of
 // enumerator 'V_A'" and emit nothing: declspec's continuation probe on the
 // `EKind` declarator name fired the #894 demand-driven splice, re-parsing the
 // second file's identical copy of the statement. A tagged enum deduped fine;

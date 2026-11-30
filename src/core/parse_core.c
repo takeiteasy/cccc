@@ -660,7 +660,7 @@ void claim_param_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty) {
         for (CustomAttrUse *use = uses; use; use = use->next)
             if (attrs_have(type_attrs(cp)->custom_attrs, use->name))
                 error_tok(vm, use->tok,
-                          "parameter attribute '@%s' is already given on an "
+                          "parameter attribute '%s' is already given on an "
                           "earlier declaration of '%s'",
                           use->name, fn->name);
         if (uses)

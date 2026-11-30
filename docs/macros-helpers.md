@@ -4,19 +4,19 @@ Helper functions and comptime blocks. Routing headers and mode-conditional direc
 
 ## Helpers
 
-Every `@comptime` function is callable from user code; a plain helper used only by other comptime functions takes the same attribute. All of them compile together, so they can call each other whatever the order. `__attribute__((comptime))` is the GNU spelling.
+Every `[[cccc::comptime]]` function is callable from user code; a plain helper used only by other comptime functions takes the same attribute. All of them compile together, so they can call each other whatever the order. `__attribute__((comptime))` is the GNU spelling.
 
 ```c
-@comptime int plus_one(int n) { return n + 1; }
+[[cccc::comptime]] int plus_one(int n) { return n + 1; }
 
-@comptime Node *make_value(void) {
+[[cccc::comptime]] Node *make_value(void) {
     return MakeIntLiteral(plus_one(41));
 }
 
 int main(void) { return make_value(); }
 ```
 
-The old `[[cccc::macro]]`, `__attribute__((macro))` and `@macro` are errors that point to `comptime`.
+The old `[[cccc::macro]]` and `__attribute__((macro))` are errors that point to `comptime`.
 
 ## Comptime blocks
 

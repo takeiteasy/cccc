@@ -5,7 +5,7 @@
 //
 // Ticket #1241: `cccc -c=generated` exited 0 and wrote C that does not
 // compile when a published global's element type came from an
-// `#include @shared`-included header -- the auto-generated forward-
+// shared-block header -- the auto-generated forward-
 // declaration block (the #928 loop, cc_serialize_program) was written
 // ahead of the replayed `#include` that supplies the type, for both a
 // typedef alias (MyByte1241) and a tagged struct (MyPair1241). Fixed by

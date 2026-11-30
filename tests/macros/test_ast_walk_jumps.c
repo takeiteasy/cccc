@@ -29,7 +29,7 @@
     return 0;
 }
 
-@comptime(attribute("inspect")) void inspect(AttrTarget *target) {
+[[cccc::comptime(attribute("inspect"))]] void inspect(AttrTarget *target) {
     Node *seen[256];
     int   nseen = 0;
     collect(FnBody(AttrTargetObj(target)), seen, &nseen);
@@ -79,7 +79,7 @@
     PublishNode(r);
 }
 
-@inspect int jumps(int n) {
+__attribute__((inspect)) int jumps(int n) {
     int   i = 0;
     void *t = &&second;
     for (i = 0; i < n; i++) {

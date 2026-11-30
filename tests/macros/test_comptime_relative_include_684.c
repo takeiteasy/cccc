@@ -1,4 +1,4 @@
-// Ticket #684: #include @comptime "relative.h" must resolve a quoted,
+// Ticket #684: #include [[cccc::comptime]] "relative.h" must resolve a quoted,
 // relative-to-this-file header path. Before the fix, the comptime-routed
 // include was replayed under a synthetic filename with no directory context,
 // so relative resolution always failed with "cannot open file".

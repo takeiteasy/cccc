@@ -21,7 +21,7 @@
     return 0;
 }
 
-@comptime(attribute("inspect")) void inspect(AttrTarget *target) {
+[[cccc::comptime(attribute("inspect"))]] void inspect(AttrTarget *target) {
     Node *sw = find_switch(FnBody(AttrTargetObj(target)));
     expect(__LINE__, sw);
     expect(__LINE__, SwitchCaseCount(sw) == 3);
@@ -43,7 +43,7 @@
     PublishNode(r);
 }
 
-@inspect int classify(int v) {
+__attribute__((inspect)) int classify(int v) {
     int out = 0;
     switch (v) {
         case 1:

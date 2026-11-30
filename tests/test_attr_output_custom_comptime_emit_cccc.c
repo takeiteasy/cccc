@@ -4,7 +4,7 @@
 // CCCC_EXPECT_STDOUT: struct \[\[cccc::tag\]\] B \{
 // CCCC_REJECT_STDOUT: __attribute__\(\(tag
 // CCCC_REJECT_STDOUT: gnu::
-@comptime(attribute("tag")) void tag_handler(AttrTarget *t) {
+[[cccc::comptime(attribute("tag"))]] void tag_handler(AttrTarget *t) {
     (void)t;
 }
 struct [[tag]] A {

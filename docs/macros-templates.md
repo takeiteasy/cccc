@@ -7,7 +7,7 @@ Using `Quote` inside generated bodies, deferred templates, loops and labels.
 `Quote("return x;")` needs the enclosing function's return type to apply the implicit cast. Wrap the call in `WithFn(fn)` to provide it:
 
 ```c
-@comptime void generate_answer(void) {
+[[cccc::comptime]] void generate_answer(void) {
     Obj *fn = MakeFunction("answer", GetType("int"));
     WithFn(fn) {
         FunctionSetBody(fn, Quote("return 42;"));
@@ -23,7 +23,7 @@ generate_answer();
 | Comptime macro running inside another function's body, building a different function | Required: otherwise the locals cannot be told apart from the caller's, and `FunctionSetBody` reports a compile error naming the missing wrapper[^with] |
 
 ```c
-@comptime Node *gen(void) {
+[[cccc::comptime]] Node *gen(void) {
     Obj *fn = MakeFunction("helper", GetType("int"));
     WithFn(fn) {   // required: gen() is running inside main()
         FunctionSetBody(fn, Quote("{ int a = 40; int b = 2; return a + b; }"));
@@ -49,7 +49,7 @@ Node *body = Quote("if (i == 3) break;");   // fails: no loop, no `i` yet
 `QuoteLazy(tmpl, ...)` and `QuoteLazyN(tmpl, nodes, count)` capture the text and parse it only when spliced, in the splice site's scope and loop labels:
 
 ```c
-@comptime void gen(void) {
+[[cccc::comptime]] void gen(void) {
     Obj *fn = MakeFunction("f", GetType("int"));
     WithFn(fn) {
         Node *body = QuoteLazy("if (i == 3) break;");

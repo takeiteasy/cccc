@@ -32,14 +32,14 @@ int main(void) { puts("hello"); return 0; }
 |---|---|
 | `cccc file.c` | Run `main()` on the VM |
 | `cccc -c=native -o out file.c` | Lower to C and build a native binary with `cc` ([native.md](native.md)) |
-| `cccc --testing file.c` | Run the `@test` functions ([testing.md](testing.md)) |
-| `cccc --build file.c` | Run the `@build_target` recipes ([build.md](build.md)) |
+| `cccc --testing file.c` | Run the `[[cccc::test]]` functions ([testing.md](testing.md)) |
+| `cccc --build file.c` | Run the `[[cccc::build_target]]` recipes ([build.md](build.md)) |
 
 All four work on the same file: tests, build recipes and `main()` live side by side. `--run` runs `main()` after a passing `--testing` or `--build`.
 
 ## Compile-time code
 
-A function marked `@comptime` is ordinary C that runs *while compiling*. Call sites can be rewritten, and whole declarations generated. See [macros.md](macros.md).
+A function marked `[[cccc::comptime]]` is ordinary C that runs *while compiling*. Call sites can be rewritten, and whole declarations generated. See [macros.md](macros.md).
 
 ## Next
 

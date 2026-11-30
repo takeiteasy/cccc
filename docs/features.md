@@ -6,8 +6,8 @@ CCCC is a C23 compiler that runs programs on a built-in bytecode VM or lowers th
 
 | Feature | Details |
 |---|---|
-| **Compile-time macros** | `@comptime` functions run during compilation: rewrite call sites, generate functions, globals and types ([macros.md](macros.md)) |
-| **Attributes** | GNU `__attribute__`, C23 `[[...]]` and the `@name` shorthand ([attributes.md](attributes.md)) |
+| **Compile-time macros** | `[[cccc::comptime]]` functions run during compilation: rewrite call sites, generate functions, globals and types ([macros.md](macros.md)) |
+| **Attributes** | GNU `__attribute__` and C23 `[[...]]` ([attributes.md](attributes.md)) |
 | **C23 and extensions** | C89 through C23, GNU and MS extensions ([coverage.md](coverage.md)) |
 | **Decimal floating point** | `_Decimal32/64/128` parse, type-check and lower to `-c=native`/`-m` output; the VM does not run them |
 
@@ -15,7 +15,7 @@ CCCC is a C23 compiler that runs programs on a built-in bytecode VM or lowers th
 
 | Feature | Details |
 |---|---|
-| **Testing** | `@test` and `Assert*` in the same file as `main()`, TAP output ([testing.md](testing.md)) |
+| **Testing** | `[[cccc::test]]` and `Assert*` in the same file as `main()`, TAP output ([testing.md](testing.md)) |
 | **Build system** | `--build` scripts written in C, with targets, profiles, cross-compilation and caching ([build.md](build.md)) |
 | **Debugger** | GDB-like breakpoints, watchpoints, edit-and-continue, debug-on-crash ([debugger.md](debugger.md)) |
 | **REPL** | Declarations persist across the session; expressions print a typed result ([repl.md](repl.md)) |

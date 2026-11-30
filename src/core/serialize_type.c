@@ -3675,12 +3675,12 @@ static bool type_def_is_from_include_suppressed(SerializeContext *ctx,
 // #1241: `-c=generated` skips header typedefs unconditionally under
 // generated_only ("output is consumed alongside normal headers",
 // SerializeContext.generated_only's own comment) -- fine when the header
-// really is replayed into the output (an @shared include reaches
+// really is replayed into the output (an include in a shared block reaches
 // cc_serialize_program's leading directive replay, see the #1241 comment
 // there), but silent when it isn't: a typedef reached only via a
-// never-captured route (`#include @comptime`) has nothing anywhere in the
-// generated file that declares it, yet nothing previously noticed. Tags are
-// deliberately excluded here -- a struct/union/enum from a non-captured
+// never-captured route (`an include in a comptime block`) has nothing anywhere
+// in the generated file that declares it, yet nothing previously noticed. Tags
+// are deliberately excluded here -- a struct/union/enum from a non-captured
 // header is re-derived (its full definition serialized, with layout
 // guards), so it's never left dangling the way a typedef *alias* is;
 // type_def_is_from_include_suppressed()'s own tag-priority ordering just
@@ -4527,8 +4527,8 @@ void serialize_type_defs_for_owner(FILE *f, SerializeContext *ctx,
         // generated_only branch replays it verbatim -- so re-deriving the
         // same struct/enum here produces a hard "redefinition" error. That
         // only holds when the include was actually captured, though: a type
-        // reached solely via `#include @comptime "x.h"` (never captured --
-        // its whole point is to stay invisible to the runtime TU) has
+        // reached solely via `an include in a comptime block` (never captured
+        // -- its whole point is to stay invisible to the runtime TU) has
         // nothing else to supply the definition, so it must still be
         // re-derived. path_is_captured() distinguishes the two by checking
         // whether provenance_source's declaring file is one of the

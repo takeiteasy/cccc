@@ -1,41 +1,37 @@
 # Attribute Syntax
 
-Attribute spellings (`@`, `[[...]]`, `__attribute__`), where attributes may appear, and `asm` labels.
+Attribute spellings (`[[...]]`, `__attribute__`), where attributes may appear, and `asm` labels.
 
-## `@` prefix
+## Spellings
 
-`@name` and `@name(args)` rewrite to the canonical attribute form before parsing. Resolution is in this order:
-
-| Order | Kind | Rewrites to | Examples |
-|---|---|---|---|
-| 1 | CCCC-specific | `[[cccc::name]]` | `@comptime`, `@test`, `@test_setup` |
-| 2 | Standard C23 | `[[name]]` | `@nodiscard`, `@maybe_unused` |
-| 3 | Custom comptime | The handler registered by `@comptime(attribute("name"))` | `@serialize struct Point { ... };` |
-| 4 | GNU or unknown | `__attribute__((name))` | `@packed`, `@aligned(16)` |
+| Kind | Spelling | Examples |
+|---|---|---|
+| CCCC-specific | `[[cccc::name]]` | `[[cccc::comptime]]`, `[[cccc::test]]`, `[[cccc::test_setup]]` |
+| Standard C23 | `[[name]]` | `[[nodiscard]]`, `[[maybe_unused]]` |
+| Custom comptime | The handler registered by `[[cccc::comptime(attribute("name"))]]`, written in any namespace | `__attribute__((serialize))` |
+| GNU | `__attribute__((name))` | `__attribute__((packed))`, `__attribute__((aligned(16)))` |
 
 ```c
-@comptime
+[[cccc::comptime]]
 Node *make_answer(void) { return MakeIntLiteral(42); }
 
-@test(suite = "math")
+[[cccc::test(suite = "math")]]
 void test_add(void) { AssertEq(1 + 1, 2); }
 
-struct @packed point { char x; int y; };
+struct __attribute__((packed)) point { char x; int y; };
 ```
-
-`@` is accepted wherever the canonical form is.
 
 CCCC-specific attributes also accept `__comptime`, `__comptime__`, `__test`, `__test__`, `__test_setup`, `__test_setup__`, `__test_teardown` and `__test_teardown__`. The plain names stay ordinary identifiers.
 
-Custom comptime attributes run on file-scope declarations (types, typedefs, functions, globals) and on members of file-scope structs and unions. Their arguments arrive as expression nodes after the target is built; read them with `StringLiteralValue` and `ConstIntValue` ([macros-attributes.md](macros-attributes.md#custom-attributes), [members](macros-attributes.md#member-attributes)). An `@name` with no handler is dropped with `-Wunknown-attributes`, on by default ([warnings.md](warnings.md)). `__declspec` is reserved as a future fourth fallback.
+Custom comptime attributes run on file-scope declarations (types, typedefs, functions, globals) and on members of file-scope structs and unions. Their arguments arrive as expression nodes after the target is built; read them with `StringLiteralValue` and `ConstIntValue` ([macros-attributes.md](macros-attributes.md#custom-attributes), [members](macros-attributes.md#member-attributes)). An unknown `[[cccc::name]]` with no handler is dropped with `-Wunknown-attributes`, on by default ([warnings.md](warnings.md)). `__declspec` is reserved as a future fourth fallback.
 
 ## Output
 
-`-E` prints each attribute in its home spelling and drops CCCC-only attributes and route markers. Other attributes pass through, so by default Clang-only ones such as `overloadable`, `enable_if` and `pass_object_size` need Clang to compile the output. Name the compiler with `--output-compiler` to check the output against it ([below](#checking-against-a-compiler)). `-m`, `-c=generated` and `-c=native` print only the attributes the output needs, in GNU spelling[^serializer].
+`-E` prints each attribute in its home spelling and drops CCCC-only attributes. Other attributes pass through, so by default Clang-only ones such as `overloadable`, `enable_if` and `pass_object_size` need Clang to compile the output. Name the compiler with `--output-compiler` to check the output against it ([below](#checking-against-a-compiler)). `-m`, `-c=generated` and `-c=native` print only the attributes the output needs, in GNU spelling[^serializer].
 
 | Home | `-E` prints | Examples |
 |---|---|---|
-| CCCC | Nothing (`[[cccc::name]]` with `--emit-cccc`) | `[[cccc::test]]`, a `@comptime(attribute("name"))` name |
+| CCCC | Nothing (`[[cccc::name]]` with `--emit-cccc`) | `[[cccc::test]]`, a `[[cccc::comptime(attribute("name"))]]` name |
 | Standard C23 | `[[name]]` in C23 mode, else the GNU spelling[^stdgnu] | `[[nodiscard]]` prints `[[nodiscard]]`; with `--std=c17` it prints `__attribute__((warn_unused_result))` |
 | GNU | `__attribute__((name))` | `[[gnu::packed]]` prints `__attribute__((packed))` |
 | Unknown name in a namespace, or a known name in a namespace it lacks | `[[ns::name]]` as written; nothing under `cccc::` | `[[acme::foo(1)]]`, `[[acme::packed]]` <!-- attr-ns: ok --> |
@@ -46,7 +42,7 @@ A list that mixes homes prints one group per spelling, `[[...]]` first.
 |---|---|
 | `--attr-target=auto\|c23\|gnu\|msvc\|strip` | How `-E` prints the remaining attributes. `auto` is the table above; `c23` prints GNU ones as `[[gnu::name]]` and Clang ones as `[[clang::name]]` (`enable_if` and `diagnose_if`, which have no `[[ ]]` form, stay `__attribute__`); `gnu` always uses `__attribute__`; `msvc` prints the few attributes MSVC has as `__declspec`[^msvc] and drops the rest; `strip` drops them. Without `-E` it warns on the command line |
 | `--output-compiler=any\|gcc\|clang` | The compiler `-E` output is for. `any` (the default) checks nothing ([output-compiler.md](output-compiler.md)) |
-| `--emit-cccc` | Keep `[[cccc::...]]` attributes and route markers, and re-emit cccc-only includes[^emit] |
+| `--emit-cccc` | Keep `[[cccc::...]]` attributes, and re-emit cccc-only includes[^emit] |
 
 ### Checking against a compiler
 
@@ -111,7 +107,7 @@ In `[[ ]]` form each attribute takes only the namespaces it has, as in GCC and C
 | CCCC | `cccc::`, none | `[[cccc::optimize]]`, `[[cccc::comptime]]` |
 | OpenCL address spaces (`global`, `local`, `constant`, `private`, `generic`) | `cccc::` | `[[cccc::global]]` |
 
-`__gnu__::` and `__clang__::` equal `gnu::` and `clang::`. `__attribute__((name))` and `@name` need no namespace.
+`__gnu__::` and `__clang__::` equal `gnu::` and `clang::`. `__attribute__((name))` needs no namespace.
 
 A known name in a namespace it lacks is ignored with a `-Wunknown-attributes` warning, on by default, that names its spelling:
 

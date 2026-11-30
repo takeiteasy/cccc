@@ -5,7 +5,7 @@ Hooks that run around tests, suites and the whole run.
 ## Setup and Teardown
 
 The framework supports lifecycle hooks that run before and/or after tests. Use
-`[[cccc::test_setup]]`, `__attribute__((test_setup))`, or `@test_setup` to mark
+`[[cccc::test_setup]]`, `__attribute__((test_setup))`, or `[[cccc::test_setup]]` to mark
 setup hooks (and the equivalent `test_teardown` forms for teardown). Hook
 functions must have signature `void name(void)`.
 

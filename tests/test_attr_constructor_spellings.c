@@ -9,7 +9,7 @@ static int ran;
 __attribute__((__constructor__)) static void c3(void) {
     ran |= 4;
 }
-@constructor static void c4(void) {
+__attribute__((constructor)) static void c4(void) {
     ran |= 8;
 }
 

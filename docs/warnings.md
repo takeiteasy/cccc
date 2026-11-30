@@ -100,7 +100,7 @@ Group: **A** is in `-Wall`, **E** in `-Wextra`, **D** on by default, blank is st
 | `ignored-features` | A | A construct the VM does not honour: `_Atomic`, ignored attributes, file-scope `asm`, extended `asm` with outputs or `goto` labels (not raised under `-c=native`/`-m`/`-c=generated`, where the asm runs) |
 | `attributes` | A | Unknown attribute names (names `__has_attribute` knows are silent), misuse such as `sentinel` on a non-variadic function, and the messages of `warning("msg")` |
 | `user-defined-warnings` | A | Alias of `attributes`, Clang's name for user-defined warnings |
-| `unknown-attributes` | D | An `@name` with no registered handler (`@json_skp`). `[[name]]` and `__attribute__((name))` report under `attributes`. Silence with `-Wno-unknown-attributes` |
+| `unknown-attributes` | D | An unknown `[[cccc::name]]` with no registered handler. `[[name]]` and `__attribute__((name))` report under `attributes`. Silence with `-Wno-unknown-attributes` |
 | `target-compiler` | D | `-E --output-compiler=gcc\|clang` prints an attribute, builtin, nested function or block that compiler lacks ([output-compiler.md](output-compiler.md)). An error by default; `-Wno-error=target-compiler` makes it a warning and `-Wno-target-compiler` silences it (an attribute is then dropped without a report) |
 | `nodiscard` | A | Discarding a `nodiscard` result |
 | `fallthrough` | E | Implicit switch fallthrough |

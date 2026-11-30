@@ -8,7 +8,7 @@
 [[gnu::nonnull]] void n1(int *p);
 [[__gnu__::__nonnull__]] void n2(int *p);
 __attribute__((nonnull)) void n3(int *p);
-@nonnull void n4(int *p);
+__attribute__((nonnull)) void n4(int *p);
 void n1(int *p) {}
 void n2(int *p) {}
 void n3(int *p) {}
@@ -17,7 +17,7 @@ void n4(int *p) {}
 [[gnu::returns_nonnull]] int *r1(void);
 [[__gnu__::__returns_nonnull__]] int *r2(void);
 __attribute__((returns_nonnull)) int *r3(void);
-@returns_nonnull int *r4(void);
+__attribute__((returns_nonnull)) int *r4(void);
 int *r1(void) {
     return 0;
 }
@@ -34,7 +34,7 @@ int *r4(void) {
 [[gnu::sentinel]] void s1(int a, ...);
 [[__gnu__::__sentinel__]] void s2(int a, ...);
 __attribute__((sentinel)) void s3(int a, ...);
-@sentinel void s4(int a, ...);
+__attribute__((sentinel)) void s4(int a, ...);
 void s1(int a, ...) {}
 void s2(int a, ...) {}
 void s3(int a, ...) {}
@@ -49,7 +49,7 @@ struct [[__gnu__::__designated_init__]] D2 {
 struct __attribute__((designated_init)) D3 {
     int a, b;
 };
-struct @designated_init D4 {
+struct __attribute__((designated_init)) D4 {
     int a, b;
 };
 

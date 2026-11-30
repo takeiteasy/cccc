@@ -10,9 +10,9 @@ bad() {
     cat >"bad$n.c" <<EOF2
 typedef struct { int x; } P;
 typedef enum { A, B } E;
-@comptime int cv = 1;
-@comptime struct { int w; } cs = { 2 };
-@comptime void gen(void) {
+[[cccc::comptime]] int cv = 1;
+[[cccc::comptime]] struct { int w; } cs = { 2 };
+[[cccc::comptime]] void gen(void) {
     Obj *fn = MakeFunction("f", GetType("int"));
     FunctionAddParam(fn, "p", GetType("int"));
     Type *it = GetType("int");

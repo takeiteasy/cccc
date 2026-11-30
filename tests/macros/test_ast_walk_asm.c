@@ -26,7 +26,7 @@
     return 0;
 }
 
-@comptime(attribute("inspect")) void inspect(AttrTarget *target) {
+[[cccc::comptime(attribute("inspect"))]] void inspect(AttrTarget *target) {
     Node *seen[256];
     int   nseen = 0;
     collect(FnBody(AttrTargetObj(target)), seen, &nseen);
@@ -86,7 +86,7 @@
     PublishNode(r);
 }
 
-@inspect void asms(int *out, int in) {
+__attribute__((inspect)) void asms(int *out, int in) {
     int io = 0;
     asm volatile("nop"
                  : "=r"(*out), [acc] "+r"(io)

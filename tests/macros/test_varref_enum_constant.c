@@ -9,7 +9,7 @@ static int pick(int a, int b, int c, int d) {
     return a + b + (c == 200 ? 20 : 0) + d - 10;
 }
 
-@comptime void gen(void) {
+[[cccc::comptime]] void gen(void) {
     Obj  *fn      = MakeFunction("made", GetType("int"));
     Node *args[4] = {MakeVarRef("ANON"), MakeVarRef("TAG"), MakeVarRef("FIX"),
                      MakeVarRef("TD_B")};

@@ -2825,7 +2825,7 @@ int main(int argc, const char *argv[]) {
             cc_reset_preprocessor_state_for_next_tu(&vm);
 
         // #1272: a TU that didn't ask for --testing/--build may still carry
-        // its own [[cccc::test]]/[[cccc::build]] (or @test/@build,
+        // its own [[cccc::test]]/[[cccc::build]] (or
         // __attribute__((test))/((build))) attribute alongside main() --
         // scan the raw source for one so the header injection below still
         // fires for it. Deliberately demand-driven, not unconditional:

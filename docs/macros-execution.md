@@ -8,7 +8,7 @@ When comptime functions run, and what they can see.
 |---|---|---|---|
 | Global generation | `void gen(char *a1, ...)`, called at file scope | Before the main parse | Side effects only; a block splices its declarations into file scope[^block]. Arguments arrive stringified. |
 | Call-site expansion | `Node *gen(Node *a1, ...)`, called in code | During macro expansion, after parsing | Replaces the call |
-| Custom attribute | `void gen(AttrTarget *t, ...)`, used as `@name` | During the parse, after the target is built | Ignored; generated declarations are side effects |
+| Custom attribute | `void gen(AttrTarget *t, ...)`, written as an attribute (`[[cccc::name]]`) | During the parse, after the target is built | Ignored; generated declarations are side effects |
 
 ## What comptime code can see
 
@@ -27,7 +27,7 @@ Global generation compiles before the main parse. Declarations resolve **on dema
 static const char *g_name = "widget";   // visible: literal initializer
 static const int g_max = 64;            // visible
 
-@comptime Node *gen(void) {
+[[cccc::comptime]] Node *gen(void) {
     return MakeIntLiteral((int)strlen(g_name) + g_max);
 }
 ```
@@ -55,7 +55,7 @@ A file-scope `#define` is visible to every comptime body, and `-D` macros too:
 ```c
 #define AOT_MAX_SCOPE 64
 
-@comptime Node *gen(void) {
+[[cccc::comptime]] Node *gen(void) {
     int floats[AOT_MAX_SCOPE];     // fine
     return MakeIntLiteral(0);
 }
@@ -78,7 +78,7 @@ Comptime code can call an ordinary function declared in a header, provided its d
 #include "helper.h"
 #pragma cccc comptime end
 
-@comptime void gen(void) {
+[[cccc::comptime]] void gen(void) {
     Obj *fn = MakeFunction("f", GetType("int"));
     FunctionSetBody(fn, MakeReturn(MakeIntLiteral(helper_double(21))));
 }
@@ -104,12 +104,12 @@ Callees are pulled in transitively. A forwarded body that cannot compile in the 
 Each comptime function body gets its own macro table, so a `#define` in one body is invisible to the others:
 
 ```c
-@comptime int helper(void) {
+[[cccc::comptime]] int helper(void) {
 #define LOCAL 1
     return LOCAL;
 }
 
-@comptime void generate(void) {
+[[cccc::comptime]] void generate(void) {
     // LOCAL is not visible here
 }
 ```
@@ -121,11 +121,11 @@ File-scope macros, `reflection.h`, comptime include blocks and `-D` macros are v
 Every comptime function has a prototype before any definition, so mutual recursion needs no forward declaration:
 
 ```c
-@comptime int is_even(int n) { return n == 0 ? 1 : is_odd(n - 1); }
-@comptime int is_odd(int n)  { return n == 0 ? 0 : is_even(n - 1); }
+[[cccc::comptime]] int is_even(int n) { return n == 0 ? 1 : is_odd(n - 1); }
+[[cccc::comptime]] int is_odd(int n)  { return n == 0 ? 0 : is_even(n - 1); }
 ```
 
-A bodyless `@comptime int f(void);` is a no-op; if no definition appears, it is the error `comptime function 'f' declared but never defined`. To forward-declare *generated runtime* functions, see [macros-builders.md](macros-builders.md#function-generation).
+A bodyless `[[cccc::comptime]] int f(void);` is a no-op; if no definition appears, it is the error `comptime function 'f' declared but never defined`. To forward-declare *generated runtime* functions, see [macros-builders.md](macros-builders.md#function-generation).
 
 [^block]: See [macros-global.md](macros-global.md#returning-a-block). A `Node *`-returning call inside a global's scalar initializer is evaluated after the main parse instead; see [macros-global.md](macros-global.md#comptime-in-global-initializers).
 [^body]: A definition resolves by signature like a prototype. This holds wherever the definition lives: the main file, another input, or a file reached through a declaration-only header. Unused declarations cost nothing, however large; a struct pulls in exactly the types it names.

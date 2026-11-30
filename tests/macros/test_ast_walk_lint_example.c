@@ -23,11 +23,12 @@
     check(NodeRhs(n));
 }
 
-@comptime(attribute("no_float_eq")) void no_float_eq(AttrTarget *target) {
+[[cccc::comptime(attribute("no_float_eq"))]] void
+no_float_eq(AttrTarget *target) {
     check(FnBody(AttrTargetObj(target)));
 }
 
-@no_float_eq int clamp(int a, int b) {
+__attribute__((no_float_eq)) int clamp(int a, int b) {
     if (a == b)
         return 0;
     return a < b ? a : b;

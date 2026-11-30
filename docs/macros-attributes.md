@@ -7,7 +7,7 @@ Comptime functions that run when a declaration carries a user-defined attribute.
 Comptime macros can register declaration attributes for file-scope declarations:
 
 ```c
-@comptime(attribute("serialize"))
+[[cccc::comptime(attribute("serialize"))]]
 void define_serializer(AttrTarget *target) {
     Type *ty = $ATTR_TARGET_TYPE(target);
     const char *name = AttrTargetName(target);
@@ -20,16 +20,16 @@ void define_serializer(AttrTarget *target) {
     PublishNode(fn);
 }
 
-@serialize
+__attribute__((serialize))
 struct Point { int x; int y; };
 ```
 
 The handler's first parameter is always `AttrTarget *`. Fixed parameters
 after that receive attribute arguments as `Node *` expression nodes, so
-`@answer(123)` calls a handler shaped like:
+`__attribute__((answer(123)))` calls a handler shaped like:
 
 ```c
-@comptime(attribute("answer"))
+[[cccc::comptime(attribute("answer"))]]
 void answer_attr(AttrTarget *target, Node *value) { ... }
 ```
 
@@ -39,11 +39,11 @@ constant expression (`3`, `-1`, `N * 2`, an enum constant) and returns false for
 anything else:
 
 ```c
-@comptime(attribute("weight"))
+[[cccc::comptime(attribute("weight"))]]
 void weight_attr(AttrTarget *target, Node *value) {
     int64_t w;
     if (!ConstIntValue(value, &w))
-        MacroErrorAt(value, "@weight expects an integer constant");
+        MacroErrorAt(value, "__attribute__((weight)) expects an integer constant");
 }
 ```
 
@@ -66,11 +66,11 @@ Applying a custom attribute to a local variable is a compile error.
 
 An attribute written after the tag or the closing brace of a `struct`, `union`
 or `enum` that is defined together with variables
-(`struct S { ... } @attr g;`) runs once as an `ATTR_TARGET_TYPE` target. A
-leading attribute (`@attr struct S { ... } g;`) targets the variables as
+(`struct S { ... } __attribute__((attr)) g;`) runs once as an `ATTR_TARGET_TYPE` target. A
+leading attribute (`__attribute__((attr)) struct S { ... } g;`) targets the variables as
 `ATTR_TARGET_GLOBAL`.
 
-An attribute on a typedef (`typedef struct { ... } T @attr;`) runs once as an
+An attribute on a typedef (`typedef struct { ... } T __attribute__((attr));`) runs once as an
 `ATTR_TARGET_TYPEDEF` target. Variables declared with `T` do not run it again.
 
 ## Member attributes
@@ -80,9 +80,9 @@ position:
 
 ```c
 struct Account {
-    int id @column("account_id");   // after the declarator
-    @column("tag") int a, b;        // before the type: a and b both carry it
-    int flags : 3 @column("flags"); // after a bit-field width
+    int id __attribute__((column("account_id")));   // after the declarator
+    __attribute__((column("tag"))) int a, b;        // before the type: a and b both carry it
+    int flags : 3 __attribute__((column("flags"))); // after a bit-field width
 };
 ```
 
@@ -94,7 +94,7 @@ struct/union member takes attributes from the declaration specifiers only.
 A struct-level handler reads the attributes while it walks the members:
 
 ```c
-@comptime(attribute("columns")) void columns(AttrTarget *target) {
+[[cccc::comptime(attribute("columns"))]] void columns(AttrTarget *target) {
     Type *ty = AttrTargetType(target);
     for (int i = 0; i < StructMemberCount(ty); i++) {
         Member *m = StructMemberAt(ty, i);
@@ -128,7 +128,7 @@ A custom attribute can sit on a parameter of a function declared at file
 scope, before the type or after the declarator:
 
 ```c
-int area(int w @default(80), @weight("2") int h);
+int area(int w __attribute__((default(80))), __attribute__((weight("2"))) int h);
 ```
 
 A handler registered for the name runs once per attributed parameter with an
@@ -136,7 +136,7 @@ A handler registered for the name runs once per attributed parameter with an
 handler reads the attributes by walking the function type:
 
 ```c
-@comptime(attribute("describe")) void describe(AttrTarget *target) {
+[[cccc::comptime(attribute("describe"))]] void describe(AttrTarget *target) {
     Type *fn = AttrTargetType(target);
     for (int i = 0; i < TypeParamCount(fn); i++)
         if (ParamHasAttr(TypeParamAt(fn, i), "weight"))
@@ -161,7 +161,7 @@ declarations of the function, including the definition, inherit it, and
 repeating the same attribute name on the same parameter is a compile error. A
 later declaration may add an attribute to a parameter that has none.
 
-`ParamAttrArg` on a `@default` that names an earlier parameter returns a node
+`ParamAttrArg` on a `__attribute__((default))` that names an earlier parameter returns a node
 that reads that parameter; use it to inspect the default, not to splice it into
 a body.
 

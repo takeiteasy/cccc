@@ -13,7 +13,7 @@ struct Pair {
 
 int helper(int a, int b);
 
-@comptime(attribute("inspect")) void inspect(AttrTarget *target) {
+[[cccc::comptime(attribute("inspect"))]] void inspect(AttrTarget *target) {
     Obj *fn = AttrTargetObj(target);
     expect(__LINE__, ObjIsFunction(fn));
 
@@ -93,7 +93,7 @@ int helper(int a, int b);
     PublishNode(r);
 }
 
-@inspect int sample(struct Pair *p, long n) {
+__attribute__((inspect)) int sample(struct Pair *p, long n) {
     int x = 1;
     int r;
     if (3 < x)

@@ -4,7 +4,8 @@
 #include <string.h>
 
 // A parameter handler sees its parameter, position and function type.
-@comptime(attribute("track")) void track_param(AttrTarget *target, ...) {
+[[cccc::comptime(attribute("track"))]] void track_param(AttrTarget *target,
+                                                        ...) {
     if (GetAttrTargetKind(target) != ATTR_TARGET_PARAM)
         MacroErrorAt(0, "track expected a parameter target");
     Type *fn = AttrTargetOwner(target);
@@ -18,7 +19,7 @@
 }
 
 // A function-level handler reads the parameter attributes.
-@comptime(attribute("describe")) void describe_fn(AttrTarget *target) {
+[[cccc::comptime(attribute("describe"))]] void describe_fn(AttrTarget *target) {
     Type *ty  = AttrTargetType(target);
     int   sum = 0, tracked = 0, uses = 0;
     for (int i = 0; i < TypeParamCount(ty); i++) {
@@ -41,19 +42,22 @@
     PublishNode(fn);
 }
 
-@comptime(attribute("weight")) void weight_param(AttrTarget *target, Node *w) {
+[[cccc::comptime(attribute("weight"))]] void weight_param(AttrTarget *target,
+                                                          Node       *w) {
     if (!StringLiteralValue(w)[0])
         MacroErrorAt(0, "weight must be non-empty");
 }
 
 // Prefix and suffix positions, and an array parameter adjusted to a pointer.
-@describe int mixed(int a @weight("xxx") @track, @track int b, int c[] @track,
-                    int d) {
+__attribute__((describe)) int mixed(int a __attribute__((weight("xxx")))
+                                    __attribute__((track)),
+                                    __attribute__((track)) int b,
+                                    int c[] __attribute__((track)), int d) {
     return a + b + c[0] + d;
 }
 
 // An unnamed parameter in a prototype.
-@describe int unnamed(int @weight("xx"), int);
+__attribute__((describe)) int unnamed(int __attribute__((weight("xx"))), int);
 
 [[cccc::test]]
 void test_every_position_is_recorded(void) {
@@ -66,9 +70,9 @@ void test_every_position_is_recorded(void) {
 
 // A bodyless declaration and its definition: the attributes are written once
 // and the definition inherits them.
-int inherited(int w @weight("xx"), int h);
+int inherited(int w __attribute__((weight("xx"))), int h);
 
-@describe int inherited(int w, int h) {
+__attribute__((describe)) int inherited(int w, int h) {
     return w * h;
 }
 
@@ -79,10 +83,10 @@ void test_definition_inherits_declaration(void) {
 }
 
 // A later declaration may add an attribute to another parameter.
-int accumulate(int a, int b @weight("x"));
-int accumulate(int a @weight("yy"), int b);
+int accumulate(int a, int b __attribute__((weight("x"))));
+int accumulate(int a __attribute__((weight("yy"))), int b);
 
-@describe int accumulate(int a, int b) {
+__attribute__((describe)) int accumulate(int a, int b) {
     return a + b;
 }
 
@@ -93,7 +97,7 @@ void test_declarations_accumulate_attributes(void) {
 }
 
 // A suffix attribute does not leak onto a sibling parameter.
-@comptime(attribute("probe")) void probe_fn(AttrTarget *target) {
+[[cccc::comptime(attribute("probe"))]] void probe_fn(AttrTarget *target) {
     Type *ty = AttrTargetType(target);
     if (!ParamHasAttr(TypeParamAt(ty, 0), "weight"))
         MacroErrorAt(0, "a lost its attribute");
@@ -102,7 +106,8 @@ void test_declarations_accumulate_attributes(void) {
         MacroErrorAt(0, "attribute leaked onto a sibling parameter");
 }
 
-@probe int probed(int a @weight("xx"), int b, int c) {
+__attribute__((probe)) int probed(int a __attribute__((weight("xx"))), int b,
+                                  int c) {
     return a + b + c;
 }
 
@@ -112,7 +117,8 @@ void test_attribute_stays_on_parameter(void) {
 }
 
 // Name-based queries find the first use; iteration sees every use.
-@comptime(attribute("check_repeat")) void check_repeat(AttrTarget *target) {
+[[cccc::comptime(attribute("check_repeat"))]] void
+check_repeat(AttrTarget *target) {
     Type *p = TypeParamAt(AttrTargetType(target), 0);
     if (ParamAttrCount(p) != 3)
         MacroErrorAt(0, "expected three uses");
@@ -128,7 +134,10 @@ void test_attribute_stays_on_parameter(void) {
         MacroErrorAt(0, "out of range should be NULL");
 }
 
-@check_repeat int repeated(int v @weight("first") @track @weight("last")) {
+__attribute__((check_repeat)) int repeated(int v
+                                           __attribute__((weight("first")))
+                                           __attribute__((track))
+                                           __attribute__((weight("last")))) {
     return v;
 }
 

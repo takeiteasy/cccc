@@ -20,7 +20,7 @@ the tree.
 
 | Task | API |
 |------|-----|
-| Find a function | `FindGlobal(name)`, `^^name`, `AttrTargetObj(target)` |
+| Find a function | `FindGlobal(name)`, `__cccc_reflect(name)`, `AttrTargetObj(target)` |
 | Body block (`NULL` for a declaration) | `FnBody(fn)` |
 | Parameters, in declaration order | `FnParamCount(fn)`, `FnParamAt(fn, i)` |
 | Locals, in declaration order | `FnLocalCount(fn)`, `FnLocalAt(fn, i)` |
@@ -147,7 +147,7 @@ comptime calls in it are expanded. Each such call is an `NK_MACRO_CALL` node
 with a name and arguments.
 
 ```c
-@comptime(attribute("inspect")) void inspect(AttrTarget *target) {
+[[cccc::comptime(attribute("inspect"))]] void inspect(AttrTarget *target) {
     Node *ret = BlockAt(FnBody(AttrTargetObj(target)), 0);
     Node *call = StripImplicit(NodeLhs(ret));   // answer(42)
     // GetNodeKind(call) == NK_MACRO_CALL, MacroCallName(call) is "answer"
@@ -190,11 +190,11 @@ A handler that rejects `==` and `!=` on floating-point values:
     check(NodeRhs(n));
 }
 
-@comptime(attribute("no_float_eq")) void no_float_eq(AttrTarget *target) {
+[[cccc::comptime(attribute("no_float_eq"))]] void no_float_eq(AttrTarget *target) {
     check(FnBody(AttrTargetObj(target)));
 }
 
-@no_float_eq int same(double a, double b) {
+__attribute__((no_float_eq)) int same(double a, double b) {
     return a == b;   // compile error: use a tolerance
 }
 ```

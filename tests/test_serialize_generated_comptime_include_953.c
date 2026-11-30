@@ -1,10 +1,10 @@
 // CCCC_FLAGS: -c=generated -o /dev/stdout
 // CCCC_EXPECT_STDOUT: struct LObj \{
-// CCCC_REJECT_STDOUT: #include @comptime
+// CCCC_REJECT_STDOUT: #include [[cccc::comptime]]
 // CCCC_REJECT_STDOUT: #include "fixtures/lobj_types_953b\.h"
 // CCCC_HOST_CC
-// -c=generated output for a struct reached only through #include @comptime
-// still emits its definition and does not leak the include.
+// -c=generated output for a struct reached only through #include
+// [[cccc::comptime]] still emits its definition and does not leak the include.
 #pragma cccc comptime begin
 #include "fixtures/lobj_types_953b.h"
 #pragma cccc comptime end

@@ -1,6 +1,6 @@
 # Testing
 
-Write tests in C with `@test` and run them with `cccc --testing`.
+Write tests in C with `[[cccc::test]]` and run them with `cccc --testing`.
 
 CCCC includes a built-in test framework for writing tests directly in C,
 using the `[[cccc::test]]` attribute to mark test functions and `Assert*`
@@ -9,7 +9,7 @@ macros for assertions. This is a guide to writing and running them.
 ## Writing Tests
 
 Mark a function as a test with `[[cccc::test]]`, `__attribute__((test))`,
-`@test`, `__test`, or `__test__`. Test functions must take no arguments; they may return `void`, `int`,
+`[[cccc::test]]`, `__test`, or `__test__`. Test functions must take no arguments; they may return `void`, `int`,
 `double`, `float`, or `char *`:
 
 ```c
@@ -22,7 +22,7 @@ void test_addition(void) {
 __attribute__((test))
 void test_with_gnu_attr(void) { AssertEq(2 * 3, 6); }
 
-@test
+[[cccc::test]]
 void test_with_at_prefix(void) { AssertEq(10 - 8, 2); }
 ```
 
@@ -41,7 +41,7 @@ void test_pointers(void) {
 }
 ```
 
-No `#include` is required — the assertion macros and their backing declarations are injected automatically when running with `--testing`, or when the file's own source carries a `[[cccc::test]]`/`@test`/`__attribute__((test))` attribute even without `--testing` (see [Tests alongside `main()`](#tests-alongside-main) below). Outside `--testing` the test functions still compile, but nothing calls them.
+No `#include` is required — the assertion macros and their backing declarations are injected automatically when running with `--testing`, or when the file's own source carries a `[[cccc::test]]`/`[[cccc::test]]`/`__attribute__((test))` attribute even without `--testing` (see [Tests alongside `main()`](#tests-alongside-main) below). Outside `--testing` the test functions still compile, but nothing calls them.
 
 ### Multi-file `--testing` invocations
 
@@ -65,7 +65,7 @@ A file does not need `--testing` to compile a `[[cccc::test]]` function next
 to `main()` — `testing.h` (the `Assert*` macros and their
 `__builtin_assert_*` backing declarations) is injected automatically whenever
 the file's own source carries a `[[cccc::test]]`/`[[cccc::test_setup]]`/
-`[[cccc::test_teardown]]` attribute (`@test`, `[[cccc::test]]`, or
+`[[cccc::test_teardown]]` attribute (`[[cccc::test]]`, `[[cccc::test]]`, or
 `__attribute__((test))`, all recognized), the same way it always is under
 `--testing`:
 
@@ -74,7 +74,7 @@ int main(void) {
     return 0;
 }
 
-@test void it_works(void) {
+[[cccc::test]] void it_works(void) {
     AssertEq(1 + 1, 2);
 }
 ```
@@ -87,7 +87,7 @@ What each invocation does with that file:
 | `cccc -c=native -o demo demo.c` | Native binary of `main()`. `it_works` is emitted (inert) alongside the assert runtime — see [native.md](native.md). |
 | `cccc --testing demo.c` | Discovers and runs `it_works`, exactly as if it were the whole file. |
 
-This is demand-driven, not unconditional: a file with no `@test`/
+This is demand-driven, not unconditional: a file with no `[[cccc::test]]`/
 `[[cccc::test...]]` attribute anywhere sees none of `testing.h`'s `Assert*`
 macros, so an ordinary program is free to define its own function named
 `Assert` (or any other assertion-macro name) without a collision. The scan

@@ -141,7 +141,7 @@ typedef struct __CCCC_TAG(Token) Token;
 /*! @brief Opaque handle to the declaration a custom @c \@attribute handler
  *           was invoked on. Inspected with the @c AttrTarget* family of
  *           macros inside a function registered via
- *           @c \@comptime(attribute("...")). */
+ *           @c [[cccc::comptime(attribute("..."))]]. */
 typedef struct __CCCC_TAG(AttrTarget) AttrTarget;
 
 #ifndef CCCC_REFLECTION_PROTOTYPES_ONLY
@@ -1921,7 +1921,7 @@ Obj *__builtin_ast_function_prototype(const char *name, Type *return_type);
  * @details Parses attr_text through the existing attribute pipeline and applies
  *             the result to fn.  Supports mode attrs (test/build/build_target/
  *             test_setup/test_teardown), standard C23/GNU attrs (nodiscard,
- * noreturn, pure, aligned, …), and custom `@attribute` handlers. cccc::comptime
+ * noreturn, pure, aligned, …), and custom attribute handlers. cccc::comptime
  * cannot be applied this way and will error. Convenience wrapper:
  * AddAttribute(fn, text).
  */
@@ -3575,7 +3575,7 @@ Node *__builtin_ast_deserialize(Type *ty, Node *buf);
 // elem_ty's spelling (via TypeCName, since builtin scalar types have no
 // TypeName): sum_<T>, map_<T>, reduce_<T>, filter_<T>. Implemented as plain
 // C functions in reflection.c (registered via cc_register_cfunc) rather than
-// @comptime functions, so they're callable from any [[cccc::comptime]] context,
+// comptime functions, so they're callable from any [[cccc::comptime]] context,
 // not just from within reflection.h's own macro program.
 
 /*! @brief Publish `T sum_T(T *arr, size_t n)` summing all elements.

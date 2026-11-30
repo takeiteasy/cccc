@@ -1330,7 +1330,7 @@ int test_varargs_widening_cast_kept(void) {
     return 42;
 }
 
-@comptime Node *varargs_cast_arg(Node *buf, Node *v) {
+[[cccc::comptime]] Node *varargs_cast_arg(Node *buf, Node *v) {
     Node *args[4] = {buf, MakeStringLiteral("%lld"),
                      MakeCast(v, GetType("long long")), NULL};
     return MakeFuncCall(MakeVarRef("sprintf"), args, 3);

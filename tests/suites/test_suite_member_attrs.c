@@ -7,7 +7,8 @@ int member_log[32];
 int member_log_n;
 
 // A member handler sees its member, owner and final layout.
-@comptime(attribute("track")) void track_member(AttrTarget *target, ...) {
+[[cccc::comptime(attribute("track"))]] void track_member(AttrTarget *target,
+                                                         ...) {
     if (GetAttrTargetKind(target) != ATTR_TARGET_MEMBER)
         MacroErrorAt(0, "track expected a member target");
     Member *m = AttrTargetMember(target);
@@ -18,7 +19,8 @@ int member_log_n;
 }
 
 // A struct-level handler publishes a function reading member attributes.
-@comptime(attribute("describe")) void describe_struct(AttrTarget *target) {
+[[cccc::comptime(attribute("describe"))]] void
+describe_struct(AttrTarget *target) {
     Type *ty  = AttrTargetType(target);
     int   sum = 0, tracked = 0, uses = 0;
     for (int i = 0; i < StructMemberCount(ty); i++) {
@@ -41,16 +43,18 @@ int member_log_n;
     PublishNode(fn);
 }
 
-@comptime(attribute("weight")) void weight_member(AttrTarget *target, Node *w) {
+[[cccc::comptime(attribute("weight"))]] void weight_member(AttrTarget *target,
+                                                           Node       *w) {
     if (!StringLiteralValue(w)[0])
         MacroErrorAt(0, "weight must be non-empty");
 }
 
-@describe struct Positions {
-    int        a @track;
-    int        b @weight("xxx") @track, c @weight("xxxx");
-    @track int d, e;
-    int        f : 3 @track;
+__attribute__((describe)) struct Positions {
+    int a __attribute__((track));
+    int b __attribute__((weight("xxx"))) __attribute__((track)),
+        c __attribute__((weight("xxxx")));
+    __attribute__((track)) int d, e;
+    int                        f : 3 __attribute__((track));
 };
 
 [[cccc::test]]
@@ -59,18 +63,18 @@ void test_every_position_is_recorded(void) {
     AssertEq(describe_Positions(), 70507);
 }
 
-@describe struct Outer {
+__attribute__((describe)) struct Outer {
     struct Inner {
-        int x @track;
+        int x __attribute__((track));
     } in;
-    int y @track;
+    int y __attribute__((track));
 };
 
-@describe typedef struct {
-    int z @weight("x");
+__attribute__((describe)) typedef struct {
+    int z __attribute__((weight("x")));
 } Typedefed;
 
-@describe struct Plain {
+__attribute__((describe)) struct Plain {
     int unmarked;
 };
 
@@ -82,7 +86,7 @@ void test_nested_typedef_and_plain(void) {
 }
 
 // A suffix attribute does not leak to a sibling or to later uses of the type.
-@comptime(attribute("probe")) void probe_attr(AttrTarget *target) {
+[[cccc::comptime(attribute("probe"))]] void probe_attr(AttrTarget *target) {
     Type *ty = AttrTargetType(target);
     if (!MemberHasAttr(StructMemberFind(ty, "marked"), "weight"))
         MacroErrorAt(0, "marked lost its attribute");
@@ -91,8 +95,8 @@ void test_nested_typedef_and_plain(void) {
         MacroErrorAt(0, "attribute leaked onto a sibling member");
 }
 
-@probe struct Probed {
-    int marked @weight("xx"), unmarked;
+__attribute__((probe)) struct Probed {
+    int marked __attribute__((weight("xx"))), unmarked;
     int later;
 };
 
@@ -103,7 +107,8 @@ void test_attribute_stays_on_member(void) {
 }
 
 // Name-based queries find the first use; iteration sees every use.
-@comptime(attribute("check_repeat")) void check_repeat(AttrTarget *target) {
+[[cccc::comptime(attribute("check_repeat"))]] void
+check_repeat(AttrTarget *target) {
     Member *m = StructMemberFind(AttrTargetType(target), "v");
     if (MemberAttrCount(m) != 3)
         MacroErrorAt(0, "expected three uses");
@@ -119,8 +124,9 @@ void test_attribute_stays_on_member(void) {
         MacroErrorAt(0, "out of range should be NULL");
 }
 
-@check_repeat struct Repeated {
-    int v @weight("first") @track @weight("last");
+__attribute__((check_repeat)) struct Repeated {
+    int v __attribute__((weight("first"))) __attribute__((track))
+    __attribute__((weight("last")));
 };
 
 [[cccc::test]]

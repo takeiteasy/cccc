@@ -32,7 +32,7 @@ Syntax-checked, then ignored with `-Wignored-features`, because there is no opti
 |---|---|
 | `__attribute__((optimize("O2")))` | `"O0"` to `"O4"`, optional leading `-` |
 | `[[cccc::optimize(3)]]` | Integer 0 to 4 |
-| `@optimize(2)` | Shorthand |
+| `[[cccc::optimize(2)]]` | Shorthand |
 
 ## `sentinel`
 

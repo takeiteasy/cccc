@@ -31,7 +31,7 @@
         MacroErrorAt(0, "bitop wrong at test line %d", line);
 }
 
-@comptime(attribute("inspect")) void inspect(AttrTarget *target) {
+[[cccc::comptime(attribute("inspect"))]] void inspect(AttrTarget *target) {
     Node *seen[256];
     int   nseen = 0;
     collect(FnBody(AttrTargetObj(target)), seen, &nseen);
@@ -83,7 +83,7 @@
     PublishNode(r);
 }
 
-@inspect int bits(unsigned a, unsigned long long b) {
+__attribute__((inspect)) int bits(unsigned a, unsigned long long b) {
     int x  = 0;
     x     += __builtin_clz(a) + __builtin_clzll(b);
     x     += __builtin_ctz(a) + __builtin_ctzll(b);

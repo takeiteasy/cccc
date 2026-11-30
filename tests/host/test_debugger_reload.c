@@ -247,7 +247,7 @@ static void write_ct(const char *comptime, const char *f, const char *g,
 }
 
 #define VAL(n)                                                                 \
-    "@comptime Node *val(void) { return MakeIntLiteral(" #n "); }\n"
+    "[[cccc::comptime]] Node *val(void) { return MakeIntLiteral(" #n "); }\n"
 
 static long long ct_hook(void) {
     const char *val42 = VAL(42);
@@ -275,25 +275,27 @@ static long long ct_hook(void) {
     CHECK(eval("f()") == 42, "an unchanged caller expands again");
 
     char both[512];
-    snprintf(both, sizeof(both),
-             "%s@comptime Node *extra(void) { return MakeIntLiteral(1); }",
-             val42);
+    snprintf(
+        both, sizeof(both),
+        "%s[[cccc::comptime]] Node *extra(void) { return MakeIntLiteral(1); }",
+        val42);
     write_ct(both, "val() + extra()", "3", "");
     CHECK(cc_debug_reload(&vm, ct_path) == 0, "new comptime function");
     CHECK(eval("f()") == 43, "f calls the new function");
 
     char tick[512];
     snprintf(tick, sizeof(tick),
-             "%s@comptime Node *tick(void) { static int n = 10; "
+             "%s[[cccc::comptime]] Node *tick(void) { static int n = 10; "
              "return MakeIntLiteral(n++); }",
              val42);
     write_ct(tick, "tick()", "3", "");
     CHECK(cc_debug_reload(&vm, ct_path) == 0, "new comptime static");
     CHECK(eval("f()") == 10, "a new static is initialized");
-    snprintf(tick, sizeof(tick),
-             "%s@comptime Node *tick(void) { static int n = 10; n += 5; "
-             "return MakeIntLiteral(n); }",
-             val42);
+    snprintf(
+        tick, sizeof(tick),
+        "%s[[cccc::comptime]] Node *tick(void) { static int n = 10; n += 5; "
+        "return MakeIntLiteral(n); }",
+        val42);
     write_ct(tick, "tick()", "3", "");
     CHECK(cc_debug_reload(&vm, ct_path) == 0, "changed comptime static");
     CHECK(eval("f()") == 16, "a static keeps its value: %lld", eval("f()"));
@@ -301,7 +303,7 @@ static long long ct_hook(void) {
     char var[512];
     snprintf(var, sizeof(var),
              "%s[[cccc::comptime]] int base = 100;\n"
-             "@comptime Node *getbase(void) { return "
+             "[[cccc::comptime]] Node *getbase(void) { return "
              "MakeIntLiteral(GetComptimeInt(\"base\")); }",
              val42);
     write_ct(var, "getbase()", "3", "");
@@ -309,24 +311,26 @@ static long long ct_hook(void) {
     CHECK(eval("f()") == 100, "a new variable is initialized");
     snprintf(var, sizeof(var),
              "%s[[cccc::comptime]] int base = 200;\n"
-             "@comptime Node *getbase(void) { return "
+             "[[cccc::comptime]] Node *getbase(void) { return "
              "MakeIntLiteral(GetComptimeInt(\"base\")); }",
              val42);
     write_ct(var, "getbase()", "3", "");
     CHECK(cc_debug_reload(&vm, ct_path) == 0, "changed comptime variable");
     CHECK(eval("f()") == 200, "an edited variable is initialized again");
 
-    snprintf(var, sizeof(var),
-             "%s[[cccc::comptime]] int th = 42;\n"
-             "@comptime Node *thp(void) { return GetComptimePtr(\"th\"); }",
-             val42);
+    snprintf(
+        var, sizeof(var),
+        "%s[[cccc::comptime]] int th = 42;\n"
+        "[[cccc::comptime]] Node *thp(void) { return GetComptimePtr(\"th\"); }",
+        val42);
     write_ct(var, "*(int *)thp()", "3", "");
     CHECK(cc_debug_reload(&vm, ct_path) == 0, "comptime pointer reloads");
     CHECK(eval("f()") == 42, "a new variable has a shadow");
 
     char gen[1024];
     snprintf(gen, sizeof(gen),
-             "%s@comptime void mk(void) { Obj *fn = MakeFunction(\"gen_v\", "
+             "%s[[cccc::comptime]] void mk(void) { Obj *fn = "
+             "MakeFunction(\"gen_v\", "
              "GetType(\"int\")); WithFn(fn) { FunctionSetBody(fn, MakeReturn("
              "MakeIntLiteral(%%d))); } PublishNode(fn); }\n",
              val42);
@@ -334,7 +338,8 @@ static long long ct_hook(void) {
     snprintf(gen7, sizeof(gen7), gen, 7);
     snprintf(gen8, sizeof(gen8), gen, 8);
     snprintf(genbad, sizeof(genbad),
-             "%s@comptime void mk(void) { Obj *fn = MakeFunction(\"gen_v\", "
+             "%s[[cccc::comptime]] void mk(void) { Obj *fn = "
+             "MakeFunction(\"gen_v\", "
              "GetType(\"long\")); WithFn(fn) { FunctionSetBody(fn, MakeReturn("
              "MakeIntLiteral(1))); } PublishNode(fn); }\n",
              val42);
@@ -354,8 +359,8 @@ static long long ct_hook(void) {
     // Pointers comptime code stored while running follow the regenerated code.
     char ptr[1024], ptr2[1100];
     snprintf(ptr, sizeof(ptr),
-             "%s@comptime int helper(void) { return 21; }\n"
-             "@comptime Node *viaptr(void) {\n"
+             "%s[[cccc::comptime]] int helper(void) { return 21; }\n"
+             "[[cccc::comptime]] Node *viaptr(void) {\n"
              "  static int (*hp)(void);\n"
              "  static struct { int (*fn)(void); } b;\n"
              "  static int (*arr[2])(void);\n"
@@ -372,8 +377,8 @@ static long long ct_hook(void) {
     CHECK(cc_debug_reload(&vm, ct_path) == 0, "regenerated code moved");
     CHECK(eval("f()") == 64, "stored pointers follow a regeneration: %lld",
           eval("f()"));
-    snprintf(ptr2, sizeof(ptr2), "%s@comptime int noise(void) { return 0; }\n",
-             ptr);
+    snprintf(ptr2, sizeof(ptr2),
+             "%s[[cccc::comptime]] int noise(void) { return 0; }\n", ptr);
     write_ct(ptr2, "viaptr() + 2", "3", pad);
     CHECK(cc_debug_reload(&vm, ct_path) == 0, "comptime rebuilt");
     CHECK(eval("f()") == 65, "stored pointers follow a rebuild: %lld",
@@ -381,7 +386,8 @@ static long long ct_hook(void) {
 
     char quote[1024];
     snprintf(quote, sizeof(quote),
-             "%s@comptime Node *mkq(void) { return Quote(\"{ int qv(void) { "
+             "%s[[cccc::comptime]] Node *mkq(void) { return Quote(\"{ int "
+             "qv(void) { "
              "return %%d; } }\"); }\n",
              val42);
     char quote5[1024], quote6[1024];
@@ -397,7 +403,7 @@ static long long ct_hook(void) {
     CHECK(cc_debug_reload(&vm, ct_path) != 0, "parse error refused");
     CHECK(vm.error_count == 0, "diagnostics are cleared");
     snprintf(both, sizeof(both),
-             "%s@comptime Node *bad(void) { return +; }", val42);
+             "%s[[cccc::comptime]] Node *bad(void) { return +; }", val42);
     write_ct(both, "val()", "3", "");
     CHECK(cc_debug_reload(&vm, ct_path) != 0, "broken comptime refused");
     CHECK(vm.error_count == 0, "diagnostics are cleared");
@@ -412,8 +418,9 @@ static long long ct_hook(void) {
 
 static void test_comptime(void) {
     ct_path = write_file("ct.c", "");
-    write_ct("@comptime Node *val(void) { return MakeIntLiteral(42); }",
-             "val()", "1", "");
+    write_ct(
+        "[[cccc::comptime]] Node *val(void) { return MakeIntLiteral(42); }",
+        "val()", "1", "");
 
     cc_init(&vm, 0);
     vm.collect_errors           = true;
@@ -462,11 +469,12 @@ static long long state_hook(void) {
 static void test_comptime_state(void) {
     state_path = write_file(
         "state.c",
-        "@comptime Node *next(void) { static int n = 100; "
+        "[[cccc::comptime]] Node *next(void) { static int n = 100; "
         "return MakeIntLiteral(n++); }\n"
-        "@comptime Node *one(void) { return MakeIntLiteral(1); }\n"
-        "@comptime Node *bad(void) { return 0; }\n"
-        "@comptime Node *viaptr(void) { static Node *(*t[1])(void) = { one }; "
+        "[[cccc::comptime]] Node *one(void) { return MakeIntLiteral(1); }\n"
+        "[[cccc::comptime]] Node *bad(void) { return 0; }\n"
+        "[[cccc::comptime]] Node *viaptr(void) { static Node *(*t[1])(void) = "
+        "{ one }; "
         "return t[0](); }\n"
         "int a(void) { return next(); }\n"
         "int b(void) { return 0; }\n"

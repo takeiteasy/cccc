@@ -4,7 +4,7 @@
 //
 // Ticket #1241 follow-up: when a published global's element type comes
 // from a typedef reached only via a never-captured route (here
-// `#include @comptime`, never replayed into `-c=generated` output), no
+// `#include [[cccc::comptime]]`, never replayed into `-c=generated` output), no
 // reordering can help -- nothing in the generated file ever declares the
 // type. Unlike the ordering bug this file's sibling
 // (test_serialize_shared_typedef_1241.c) exercises, cc_serialize_program
