@@ -72,7 +72,7 @@ extern int *__cccc_errno_ptr(void);
 
 /* POSIX error codes that differ across platforms. Values come from the
  * real host <errno.h> this binary was compiled against (see
- * init_errno_macros() in src/preprocess.c), not a hand-maintained
+ * init_errno_macros() in src/core/preprocess.c), not a hand-maintained
  * per-platform table -- #779 was a hardcoded-value bug in exactly that
  * kind of table (EDEADLK/EAGAIN swapped between macOS/glibc); #813
  * eliminates the table entirely so a future transcription slip can't

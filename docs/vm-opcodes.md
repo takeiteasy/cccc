@@ -33,7 +33,7 @@ Opcodes are grouped by function.  Operands are shown as `rd = destination`, `rs 
 
 Local/parameter offsets (`assign_stack_offsets`, `src/core/codegen_stmt.c`) are word slots counted down from `bp`. `bp`'s absolute parity varies from call to call (the calling convention pins `bp[+1]` to the return address and `bp[+2..]` to stack-passed arguments), so no constant offset can be aligned. A local whose declared or natural alignment is `> 8` (an `_Alignas(16)+` local, `__int128`/wide `_BitInt`, a 16/32/64-byte vector, a struct with an over-aligned member) instead gets a **padded slot** of `size + (A − 8)` bytes, and its address is `align_up(bp + offset*8, A)`, computed wherever the address is formed. `A` is `cc_effective_align()`'s result, so the same 64-byte cap applies as for globals.
 
-The rounding lives in `LEA3` (a 3-bit `log2(A/8)` field, see below), so ENT3, LEV3 and the frame layout are unchanged. Codegen must never address an over-aligned local as plain `bp + offset`: use `emit_lea3_var` (`local_align_log(var)` gives the field), and `is_simple_local_scalar` excludes such locals from the fused `LDR_LOCAL`/`STR_LOCAL` opcodes, so `__int128` and a 16-byte `long double` local use `LEA3` + `LDR`/`STR`. Other places that follow the same rule: `emit_static_chain_var_addr` (nested-function access rounds up from the owner's `bp`), the debugger (`DebugSymbol.align_log`, `debugger_rewrite_locals`), and the scratch pool's `alloc_aligned_temp` (vector-argument temporaries and the by-value struct/union parameter copy). A slot-resident over-aligned scalar parameter (a 16-byte-aligned `long double` on Linux) keeps its positional `ENT3` spill slot; the prologue copies the value into a padded slot. Compiler-internal wide `_BitInt`/decimal result temporaries are not aligned: they are only reached by runtime helpers, never by user code.
+The rounding lives in `LEA3` (a 3-bit `log2(A/8)` field, see below), so ENT3, LEV3 and the frame layout are unchanged. Codegen must never address an over-aligned local as plain `bp + offset`: use `emit_lea3_var` (`local_align_log(var)` gives the field), and `is_simple_local_scalar` excludes such locals from the fused `LDR_LOCAL`/`STR_LOCAL` opcodes, so `__int128` and a 16-byte `long double` local use `LEA3` + `LDR`/`STR`. Other places that follow the same rule: `emit_static_chain_var_addr` (nested-function access rounds up from the owner's `bp`), the debugger (`DebugSymbol.align_log`, `debugger_rewrite_locals`), and the scratch pool's `alloc_aligned_temp` (vector-argument temporaries and the by-value struct/union parameter copy). A slot-resident over-aligned scalar parameter (a 16-byte-aligned `long double` on Linux) keeps its positional `ENT3` spill slot; the prologue copies the value into a padded slot. Compiler-internal wide `_BitInt` result temporaries are not aligned: they are only reached by runtime helpers, never by user code.
 
 ### Integer Arithmetic (3-Register)
 
@@ -139,9 +139,9 @@ The register forms are `[op][rs1|rs2][target]`; `a > b` is `BLT3 b, a`. The imme
 
 The wide forms are `[op][rs | imm hi24 << 8][target][imm lo32]`, four words, the width of the `SLTI3` family. The constant is a signed 56-bit value (`-2^55` to `2^55 - 1`), sign-extended to 64 bits. A wide branch takes the place of the compare, so it is used only when the compare is the instruction directly before its jump. A compare against a constant outside 56 bits, or one with another instruction before the jump, stays a compare and a `JZ3`.
 
-### Wide _BitInt Operations (N > 64)
+### Wide _BitInt Operations (64 < N ≤ 128)
 
-Multi-word arithmetic and shift opcodes for `_BitInt(N)` types wider than 64 bits. All are operand-free — source and destination registers are read from the fixed argument register block (REG_A0–REG_A5):
+Multi-word arithmetic and shift opcodes for `_BitInt(N)` types of 65 to 128 bits (and `__int128`); a wider type is refused by the VM with an error naming `-c=native`. They call the helpers in `src/stdlib/wide_bitint.c`, which compute on the host's `__int128`. All are operand-free — source and destination registers are read from the fixed argument register block (REG_A0–REG_A5):
 
 - **Arithmetic:** `REG_A0` = dst, `REG_A1` = a, `REG_A2` = b, `REG_A3` = word-count, `REG_A4` = bit-width
 - **Division/remainder:** additionally `REG_A5` = is_signed flag
@@ -161,11 +161,11 @@ Multi-word arithmetic and shift opcodes for `_BitInt(N)` types wider than 64 bit
 #### Wide _BitInt bitfields
 
 A bitfield whose *declared type* is itself a wide `_BitInt` (`T f : W;`,
-`T`'s width over 64 bits) is not accessed through either the ordinary
+`T`'s width 65 to 128 bits) is not accessed through either the ordinary
 scalar-register shift/mask idiom (the value doesn't fit one register) or a
 whole-container load/store CALLF (the *bit packing* within the struct is
-compact regardless of container width — `struct { _BitInt(256) f : 193; }`
-packs `f` into bits `[0,193)`, though its container spans 32 bytes; the
+compact regardless of container width — `struct { _BitInt(128) f : 100; }`
+packs `f` into bits `[0,100)`, though its container spans 16 bytes; the
 struct itself is 32 bytes, not just enough to cover those bits, since the layout fix
 made a named bitfield member's declared type also set the struct's own
 size/alignment floor to its storage unit — so nothing guarantees the full

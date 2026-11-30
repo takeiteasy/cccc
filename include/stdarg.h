@@ -193,20 +193,16 @@ typedef struct __cccc_va_list va_list;
  * and mistype the result (e.g. typing va_arg(ap,int*) as double), which then
  * breaks a dereference or member access on the result.
  *
- * _Decimal32/64/128 (#829) and _Complex values are a third case, checked via
- * __builtin_classify_type(*(type *)0) == 98 (CCCC_DECIMAL_TYPE_CLASS, see
- * src/core/parse_expr.c) or == 9 (complex). The operand is never evaluated --
+ * A _Complex value is a third case, checked via
+ * __builtin_classify_type(*(type *)0) == 9. The operand is never evaluated --
  * like sizeof(expr), only its type is inspected -- so the null dereference is
- * compile-time only. Unlike a scalar, such an argument does NOT live directly
- * in its 8-byte slot: the call site always passes it BY POINTER to a
- * caller-frame scratch copy (see gen_decimal_arg_ptr in
- * src/core/codegen_emit.c), so it always occupies exactly one slot and never
+ * compile-time only. Unlike a scalar, a complex argument does NOT live
+ * directly in its 8-byte slot: the call site always passes it BY POINTER to a
+ * caller-frame scratch copy (see gen_complex_arg_ptr in
+ * src/core/codegen_addr.c), so it always occupies exactly one slot and never
  * straddles the register/stack boundary. The arm therefore reads the slot as
  * a pointer and derefs it, one extra level of indirection versus the scalar
- * arms. A decimal's scratch slot is always 16 bytes regardless of the
- * argument's actual 4/8/16-byte width, since the reading side's width comes
- * from the %Hf/%Df/%DDf modifier in a format string the compiler generally
- * can't correlate with the argument's declared type.
+ * arms.
  *
  * #1018: __cccc_va_arg() (src/core/parse_postfix.c) parses `ap` and `type` a
  * second, independent time to stamp them as serializer annotation onto
@@ -229,8 +225,7 @@ typedef struct __cccc_va_list va_list;
                  : (*(double *)(((ap).stack_ptr) += 8,                         \
                                 ((ap).stack_ptr) - 8))),                       \
             __builtin_choose_expr(                                             \
-                __builtin_classify_type(*(type *)0) == 98 ||                   \
-                    __builtin_classify_type(*(type *)0) == 9,                  \
+                __builtin_classify_type(*(type *)0) == 9,                      \
                 (((ap).reg_count > 0)                                          \
                      ? (--((ap).reg_count),                                    \
                         (*(type *)(*(void **)(((ap).reg_ptr) -= 8,             \

@@ -3721,7 +3721,7 @@ TypeName *find_generated_uncaptured_typedef(SerializeContext *ctx, Type *ty) {
 
 // #1031: true when `ty`'s from_include-suppressed definition is owned by
 // one of is_compiler_owned_header()'s fixed list (stdarg.h/setjmp.h/etc,
-// src/preprocess.c) -- excluded from type_layout_is_host_owned() below
+// src/core/preprocess.c) -- excluded from type_layout_is_host_owned() below
 // even though its body IS suppressed the same way an ordinary from_include
 // type's is (confirmed: `struct va_list`'s body does not appear in -m
 // output either). stdarg.h's va_list and setjmp.h's jmp_buf specifically

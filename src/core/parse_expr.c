@@ -18,11 +18,10 @@
 */
 
 // Expression grammar: the full C precedence chain from expr() down through
-// cast(), plus constant-expression evaluation helpers (eval_double/
-// eval_decimal) and pointer arithmetic (new_add/new_sub).
+// cast(), plus constant-expression evaluation helpers (eval_double) and
+// pointer arithmetic (new_add/new_sub).
 
 #include "parse_internal.h"
-#include <fenv.h> // host fenv.h -- #832 eval_decimal's fenv barrier
 
 // expr = assign ("," expr)?
 Node *expr(VirtualMachine *vm, Token **rest, Token *tok) {
@@ -44,16 +43,10 @@ double eval_double(VirtualMachine *vm, Node *node) {
 
     // _Decimal32/64/128: node->fval is never populated for these -- the
     // ND_NUM case below would otherwise silently return 0.0 for any decimal
-    // constant expression. A node whose *own* type is decimal only reaches
-    // here through a decimal comparison used directly in a floating
-    // constant-expression context (e.g. as a controlling condition), not
-    // through the ND_CAST arm below (which now folds a decimal-to-binary-
-    // float cast via eval_decimal, #832) -- so this is still a diagnostic,
-    // not silent 0.
+    // constant expression. Decimals are not folded; they are lowered as
+    // written.
     if (is_decimal(node->ty))
-        error_tok(
-            vm, node->tok,
-            "_Decimal constant expressions are not supported in this context");
+        error_tok(vm, node->tok, "not a compile-time constant");
 
     if (is_integer(node->ty)) {
         if (node->ty->is_unsigned)
@@ -80,30 +73,6 @@ double eval_double(VirtualMachine *vm, Node *node) {
             require_const_comma_lhs(vm, node);
             return eval_double(vm, node->rhs);
         case ND_CAST:
-            // #832: a decimal-to-binary-float cast (e.g. `(double)(1.1dd +
-            // 2.2dd)`) folds via eval_decimal + cccc_dec_to_bin instead of
-            // recursing into eval_double, which would just hit this function's
-            // own is_decimal(node->ty) guard above on the recursive call.
-            if (is_decimal(node->lhs->ty)) {
-                int           w = dec_width_code(node->lhs->ty);
-                unsigned char tmp[16];
-                eval_decimal(vm, node->lhs, w, tmp);
-                uint64_t bits       = 0;
-                bool     dst_is_f32 = (node->ty->kind == TY_FLOAT);
-                if (!cccc_dec_to_bin(w, tmp, dst_is_f32, &bits,
-                                     CCCC_DEC_ENV_STATIC))
-                    error_tok(vm, node->tok,
-                              "_Decimal literals require a build with "
-                              "CCCC_HAS_DECIMAL=1");
-                if (dst_is_f32) {
-                    float fv;
-                    memcpy(&fv, &bits, 4);
-                    return (double)fv;
-                }
-                double dv;
-                memcpy(&dv, &bits, 8);
-                return dv;
-            }
             // #780: route through eval_double unconditionally, even for an
             // integer operand -- its is_integer() head above applies the
             // correct unsigned widening (unsigned long long, not a bare
@@ -253,163 +222,6 @@ void eval_complex(VirtualMachine *vm, Node *node, double *re, double *im) {
         *re = (float)*re;
         *im = (float)*im;
     }
-}
-
-// #832: fold a decimal-typed constant expression at compile time into a
-// 4/8/16-byte BID buffer. Mirrors eval_double's node-kind table above, but
-// for decimal arithmetic (which eval_double explicitly refuses via its own
-// is_decimal(node->ty) guard).
-//
-// Width discipline: each recursive call derives its own width from the
-// *node's* type (dec_width_code(node->ty)), never trusts the caller's `w`
-// beyond the final store -- usual_arith_conv is expected to have inserted
-// ND_CAST nodes wherever two different decimal widths meet, so a mismatch
-// between a node's own width and the width the caller asked for indicates a
-// missing cast rather than something safe to paper over with the caller's
-// value.
-//
-// Always CCCC_DEC_ENV_STATIC (round-to-nearest, flags discarded) -- this
-// runs inside the *compiler* process, not the guest VM, so it must never
-// observe or perturb the host FP environment. The outermost call wraps the
-// whole recursive fold in a save/restore fenv barrier (mirroring
-// src/cccc/macros.c's fenv_barrier_begin/end around comptime vm_eval()); nested
-// recursive calls skip the barrier since it's already in effect.
-static void eval_decimal_rec(VirtualMachine *vm, Node *node, int w, void *out) {
-    add_type(vm, node);
-
-    int node_w = dec_width_code(node->ty);
-    if (node_w < 0 || node_w != w)
-        error_tok(vm, node->tok,
-                  "internal error: decimal constant-folding width mismatch "
-                  "(missing usual-arithmetic-conversion cast?)");
-
-    switch (node->kind) {
-        case ND_NUM:
-            if (!node_lit(node)->dec_digits)
-                error_tok(vm, node->tok, "not a compile-time constant");
-            if (!cccc_dec_encode_literal(node_lit(node)->dec_digits, w, out))
-                error_tok(vm, node->tok,
-                          "_Decimal literals require a build with "
-                          "CCCC_HAS_DECIMAL=1");
-            return;
-        case ND_CAST: {
-            Type *src_ty = node->lhs->ty;
-            if (is_decimal(src_ty)) {
-                int           src_w = dec_width_code(src_ty);
-                unsigned char tmp[16];
-                eval_decimal_rec(vm, node->lhs, src_w, tmp);
-                if (!cccc_dec_convert(w, src_w, out, tmp, CCCC_DEC_ENV_STATIC))
-                    error_tok(vm, node->tok,
-                              "_Decimal literals require a build with "
-                              "CCCC_HAS_DECIMAL=1");
-                return;
-            }
-            if (is_integer(src_ty)) {
-                int64_t v = eval(vm, node->lhs);
-                if (!cccc_dec_from_int(w, out, v, src_ty->is_unsigned,
-                                       CCCC_DEC_ENV_STATIC))
-                    error_tok(vm, node->tok,
-                              "_Decimal literals require a build with "
-                              "CCCC_HAS_DECIMAL=1");
-                return;
-            }
-            if (is_flonum(src_ty)) {
-                double   d = eval_double(vm, node->lhs);
-                uint64_t bits;
-                bool     src_is_f32 = (src_ty->kind == TY_FLOAT);
-                if (src_is_f32) {
-                    float    fv = (float)d;
-                    uint32_t b32;
-                    memcpy(&b32, &fv, 4);
-                    bits = b32;
-                } else {
-                    memcpy(&bits, &d, 8);
-                }
-                if (!cccc_dec_from_bin(w, out, bits, src_is_f32,
-                                       CCCC_DEC_ENV_STATIC))
-                    error_tok(vm, node->tok,
-                              "_Decimal literals require a build with "
-                              "CCCC_HAS_DECIMAL=1");
-                return;
-            }
-            error_tok(vm, node->tok, "not a compile-time constant");
-            return;
-        }
-        case ND_ADD:
-        case ND_SUB:
-        case ND_MUL:
-        case ND_DIV: {
-            unsigned char a[16], b[16];
-            eval_decimal_rec(vm, node->lhs, w, a);
-            eval_decimal_rec(vm, node->rhs, w, b);
-            int op = node->kind == ND_ADD   ? '+'
-                     : node->kind == ND_SUB ? '-'
-                     : node->kind == ND_MUL ? '*'
-                                            : '/';
-            if (!cccc_dec_binop(op, w, out, a, b, CCCC_DEC_ENV_STATIC))
-                error_tok(vm, node->tok,
-                          "_Decimal literals require a build with "
-                          "CCCC_HAS_DECIMAL=1");
-            return;
-        }
-        case ND_NEG: {
-            unsigned char a[16];
-            eval_decimal_rec(vm, node->lhs, w, a);
-            if (!cccc_dec_neg(w, out, a))
-                error_tok(vm, node->tok,
-                          "_Decimal literals require a build with "
-                          "CCCC_HAS_DECIMAL=1");
-            return;
-        }
-        case ND_COND:
-            // Mirrors eval_double's ND_COND handling: the condition itself is
-            // never decimal-typed in practice (C's ?: condition is an ordinary
-            // scalar test), so eval_double's own int/flonum handling covers it.
-            if (eval_double(vm, node_ctl(node)->cond))
-                eval_decimal_rec(vm, node_ctl(node)->then, w, out);
-            else
-                eval_decimal_rec(vm, node_ctl(node)->els, w, out);
-            return;
-        case ND_COMMA:
-            require_const_comma_lhs(vm, node);
-            eval_decimal_rec(vm, node->rhs, w, out);
-            return;
-        case ND_VAR:
-        case ND_MEMBER: {
-            Node *expr = constexpr_expr_for_node(node);
-            if (!expr)
-                error_tok(vm, node->tok, "not a compile-time constant");
-            eval_decimal_rec(vm, expr, w, out);
-            return;
-        }
-        default:
-            error_tok(vm, node->tok, "not a compile-time constant");
-            return;
-    }
-}
-
-void eval_decimal(VirtualMachine *vm, Node *node, int w, void *out) {
-    // #832: restore only the *rounding mode* on the way out, not the whole
-    // fenv_t (in particular, NOT the exception-flag state). Pre-existing,
-    // independently-verified issue: the compile phase can leave host FP
-    // exception flags dirty before this ever runs -- e.g. tokenize.c's
-    // convert_pp_number scans every floating/decimal literal's extent via a
-    // host strtold() call whose value is discarded but whose side effect
-    // isn't (strtold("1.1", NULL) alone sets FE_UNDERFLOW on at least one
-    // verified platform). Round-tripping that dirty state through
-    // fegetenv()/fesetenv() here would silently reintroduce it after our
-    // own feclearexcept() below. The guest program's actual clean-start
-    // guarantee comes from cc_run() (src/core/vm.c) resetting the host FP
-    // environment exactly once, immediately before the compiled program
-    // begins executing -- this function only needs to (a) fold under a
-    // fixed, known rounding mode regardless of ambient state, and (b) not
-    // leave *new* dirty flags of its own behind for whatever compiles next.
-    int saved_round = fegetround();
-    fesetround(FE_TONEAREST);
-    feclearexcept(FE_ALL_EXCEPT);
-    eval_decimal_rec(vm, node, w, out);
-    feclearexcept(FE_ALL_EXCEPT);
-    fesetround(saved_round);
 }
 
 // Convert op= operators to expressions containing an assignment.
@@ -1676,11 +1488,10 @@ Node *cast(VirtualMachine *vm, Token **rest, Token *tok) {
 
 // __builtin_classify_type's result: gcc's typeclass.h codes, reused where a
 // CCCC type maps directly onto one. Only the exact numeric value of
-// CCCC_DECIMAL_TYPE_CLASS is load-bearing (the discriminant <stdarg.h>'s
-// va_arg uses to detect a by-pointer variadic decimal argument -- see the
-// predicate in include/stdarg.h's va_arg macro);
-// the rest exist for __has_builtin/gcc-compatibility and are not otherwise
-// consumed by CCCC itself.
+// CCCC_COMPLEX_TYPE_CLASS is load-bearing (the discriminant <stdarg.h>'s
+// va_arg uses to detect a by-pointer variadic complex argument); the rest
+// exist for __has_builtin/gcc-compatibility and are not otherwise consumed by
+// CCCC itself.
 enum {
     CCCC_VOID_TYPE_CLASS     = 0,
     CCCC_INTEGER_TYPE_CLASS  = 1,
@@ -1694,18 +1505,11 @@ enum {
     CCCC_RECORD_TYPE_CLASS   = 12,
     CCCC_UNION_TYPE_CLASS    = 13,
     CCCC_ARRAY_TYPE_CLASS    = 14,
-    // No gcc equivalent -- _Decimal32/64/128 (#829) isn't in gcc's
-    // typeclass.h either (gcc classifies it as REAL_TYPE_CLASS, but CCCC's
-    // va_arg needs a distinct discriminant since decimal, unlike binary
-    // float, is read back by pointer).
-    CCCC_DECIMAL_TYPE_CLASS = 98,
 };
 
 int64_t classify_type_code(Type *ty) {
     if (!ty)
         return -1; // no_type_class
-    if (is_decimal(ty))
-        return CCCC_DECIMAL_TYPE_CLASS;
     switch (ty->kind) {
         case TY_VOID:
             return CCCC_VOID_TYPE_CLASS;
@@ -1720,6 +1524,9 @@ int64_t classify_type_code(Type *ty) {
         case TY_FLOAT:
         case TY_DOUBLE:
         case TY_LDOUBLE:
+        case TY_DECIMAL32:
+        case TY_DECIMAL64:
+        case TY_DECIMAL128:
             return CCCC_REAL_TYPE_CLASS;
         case TY_COMPLEX:
             return CCCC_COMPLEX_TYPE_CLASS;

@@ -2,7 +2,7 @@
 // src/host_shadow_macros.h restores under self-hosting (#1315).
 //
 // Same transitive-injection pattern as init_errno_macros()/init_time_macros()
-// (src/preprocess.c, #779/#813/#1282): this TU is compiled by the real host
+// (src/core/preprocess.c, #779/#813/#1282): this TU is compiled by the real host
 // compiler against the real system headers, so a plain `#ifdef`/reference to
 // one of these names here already sees the host's real value. That value is
 // defined as a `__CCCC_HOSTV_<NAME>__` macro visible to CCCC's own guest

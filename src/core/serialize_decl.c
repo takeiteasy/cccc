@@ -1299,6 +1299,13 @@ static void serialize_init_bytes(FILE *f, VirtualMachine *vm,
               "mode: unknown type",
               var->name);
 
+    // A decimal is not folded; its initializer is printed as written.
+    if (offset == 0 && ty == var->ty && obj_init(var)->init_expr &&
+        is_decimal(ty)) {
+        serialize_expr(f, vm, ctx, obj_init(var)->init_expr, 2);
+        return;
+    }
+
     if (ty->kind == TY_PTR || ty->kind == TY_NULLPTR_T) {
         Relocation *rel = serialize_find_reloc(var, offset);
         if (rel) {
@@ -1421,17 +1428,10 @@ static void serialize_init_bytes(FILE *f, VirtualMachine *vm,
     }
 
     if (is_decimal(ty)) {
-        // #402: raw BID bytes in init_data -> C source text. Requires
-        // CCCC_HAS_DECIMAL=1 (the same build that could have produced
-        // these bytes in the first place); cccc_dec_format returns -1
-        // in the off build, which can't happen here.
-        char        buf[80];
-        int         w      = dec_width_code(ty);
-        const char *suffix = w == 0 ? "df" : w == 1 ? "dd" : "dl";
-        if (cccc_dec_format(buf, sizeof buf, var->init_data + offset, w) >= 0)
-            fprintf(f, "%s%s", buf, suffix);
-        else
-            fprintf(f, "0%s", suffix);
+        // Only an unset member reaches here: a decimal initializer is
+        // printed as written above.
+        int w = dec_width_code(ty);
+        fprintf(f, "0%s", w == 0 ? "df" : w == 1 ? "dd" : "dl");
         return;
     }
 

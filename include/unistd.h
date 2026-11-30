@@ -241,7 +241,7 @@ extern long syscall(long number, ...);
 
 /* POSIX/X\/Open version this CCCC targets (VM-model constants, not derived
  * from the host). Kept in sync with the feature-test macros predefined by
- * the compiler (see init_macros in src/preprocess.c). */
+ * the compiler (see init_macros in src/core/preprocess.c). */
 #define _POSIX_VERSION  200809L
 #define _POSIX2_VERSION 200809L
 #define _XOPEN_VERSION  700

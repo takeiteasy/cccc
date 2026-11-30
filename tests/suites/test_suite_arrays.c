@@ -772,7 +772,7 @@ int test_assign_index_clobbers_temps(void) {
     if (a[0] != 0 || a[1] != 0 || a[2] != 0x55)
         return 1;
 
-    _BitInt(256) w          = 2;
+    _BitInt(120) w          = 2;
     a[(int)(w * w - w) - 1] = ident(7);
     if (a[1] != 7)
         return 2;

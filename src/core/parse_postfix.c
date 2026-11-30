@@ -2258,40 +2258,6 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         return new_num(vm, 2, start);
     }
 
-    // __builtin_decimal_to_chars(buf, n, decimal_val) (#402): phase-1
-    // decimal formatting entry point (printf/scanf %Hf/%Df/%DDf integration
-    // is deferred to the follow-up ticket). Returns the number of bytes
-    // that would have been written, snprintf-style.
-    if (equal(tok, "__builtin_decimal_to_chars")) {
-        tok       = skip(vm, tok->next, "(");
-        Node *buf = assign(vm, &tok, tok);
-        tok       = skip(vm, tok, ",");
-        Node *n   = assign(vm, &tok, tok);
-        tok       = skip(vm, tok, ",");
-        Node *val = assign(vm, &tok, tok);
-        *rest     = skip(vm, tok, ")");
-
-        // add_type() short-circuits as soon as it sees node->ty already set
-        // (see its guard: "node->ty && node->kind != ND_COMPLEX"), and this
-        // node's ty is preset to ty_int below -- so the later whole-tree
-        // add_type walk will never descend into lhs/rhs/cond through THIS
-        // node. Each child must be add_type'd explicitly here first.
-        add_type(vm, buf);
-        add_type(vm, n);
-        add_type(vm, val);
-        if (!is_decimal(val->ty))
-            error_tok(vm, start,
-                      "__builtin_decimal_to_chars: third argument must have a "
-                      "_Decimal32/64/128 type");
-
-        Node *node = new_node(vm, ND_DECIMAL_TO_CHARS, start);
-        node->lhs  = buf;
-        node->rhs  = n;
-        node_ctl_mut(vm, node)->cond = val;
-        node->ty   = ty_int;
-        return node;
-    }
-
     if (equal(tok, "__builtin_compare_and_swap")) {
         Node *node     = new_node(vm, ND_CAS, tok);
         tok            = skip(vm, tok->next, "(");
@@ -2851,43 +2817,6 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         Node *node = new_node(vm, ND_NUM, start);
         node_lit_mut(vm, node)->fval = HUGE_VAL;
         node->ty   = ty_ldouble;
-        return node;
-    }
-
-    // __builtin_infd32/64/128() -> _Decimal infinity (#402, backs
-    // <float.h>'s DEC_INFINITY). Unlike __builtin_inf's binary-float family
-    // below, a decimal value's ND_NUM node carries its digit text in
-    // dec_digits rather than a host `double` in fval -- BID's own
-    // from_string accepts "Inf"/"NaN" directly (verified), so that text is
-    // exactly what a decimal literal's dec_digits would already contain.
-    if (equal(tok, "__builtin_infd32") || equal(tok, "__builtin_infd64") ||
-        equal(tok, "__builtin_infd128")) {
-        Type *ty         = equal(tok, "__builtin_infd32")    ? ty_decimal32
-                           : equal(tok, "__builtin_infd128") ? ty_decimal128
-                                                             : ty_decimal64;
-        tok              = skip(vm, tok->next, "(");
-        *rest            = skip(vm, tok, ")");
-        Node *node       = new_node(vm, ND_NUM, start);
-        node_lit_mut(vm, node)->dec_digits = "Inf";
-        node->ty         = ty;
-        return node;
-    }
-
-    // __builtin_nand32/64/128("tag") -> _Decimal quiet NaN (#402, backs
-    // <float.h>'s DEC_NAN). The tag argument is parsed and discarded, same
-    // as __builtin_nan's binary-float family below.
-    if (equal(tok, "__builtin_nand32") || equal(tok, "__builtin_nand64") ||
-        equal(tok, "__builtin_nand128")) {
-        Type *ty  = equal(tok, "__builtin_nand32")    ? ty_decimal32
-                    : equal(tok, "__builtin_nand128") ? ty_decimal128
-                                                      : ty_decimal64;
-        tok       = skip(vm, tok->next, "(");
-        Node *tag = assign(vm, &tok, tok);
-        (void)tag;
-        *rest            = skip(vm, tok, ")");
-        Node *node       = new_node(vm, ND_NUM, start);
-        node_lit_mut(vm, node)->dec_digits = "NaN";
-        node->ty         = ty;
         return node;
     }
 
@@ -3775,9 +3704,9 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
                 printf("  primary: created flonum node, fval=%Lf\n",
                        node_lit(node)->fval);
         } else if (is_decimal(tok_lit(tok)->ty)) {
-            // _Decimal32/64/128 literal (#402): node->fval stays 0.0 (never
+            // _Decimal32/64/128 literal: node->fval stays 0.0 (never
             // populated for these -- see tokenize.c); node->dec_digits below
-            // is the sole source of truth, encoded to BID bits at codegen.
+            // is the sole source of truth, printed as written.
             node = new_node(vm, ND_NUM, tok);
         } else {
             node = new_num(vm, tok_lit(tok)->val, tok);

@@ -1,3 +1,4 @@
+// CCCC_VM_SKIP: _BitInt wider than 128 bits runs only under -c=native
 // A global initializer holding pointers inside a struct with a _BitInt(N>128)
 // bit-field keeps the relocations.
 int x;

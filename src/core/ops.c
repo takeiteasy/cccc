@@ -384,7 +384,7 @@ static void check_atomic_access(VirtualMachine *vm, void *addr) {
 // FLDR/FSTR, VLDR/VSTR, ALDR/ASTR/AXCHG/ACAS, MCPY, MSET. bp-relative
 // LDR_LOCAL/STR_LOCAL use compiler-chosen frame offsets and are not checked;
 // LEV3/CALLT instead verify the saved bp and return address (comptime_frame_*).
-// MFRE/REALC (heap pointers), SETJMP/LONGJMP, the wide-bitint, decimal and
+// MFRE/REALC (heap pointers), SETJMP/LONGJMP, the wide-bitint and
 // overflow ops are checked too; libc pointer arguments are checked at the
 // native-call boundary (comptime_args.c).
 static bool comptime_addr_in(const void *p, size_t n, const void *base,
@@ -2695,7 +2695,7 @@ static inline int op_MSET_fn(VirtualMachine *vm) {
 // internal.h (shared with parse_analysis.c's compile-time wide-const folder,
 // #1122).
 
-// Comptime operand checks for the wide-bitint and decimal ops, whose operand
+// Comptime operand checks for the wide-bitint ops, whose operand
 // sizes ride in registers.
 static int comptime_wide_check(VirtualMachine *vm, bool b_is_ptr) {
     long long words = vm->regs[REG_A3];
@@ -2720,33 +2720,6 @@ static int comptime_wide_check(VirtualMachine *vm, bool b_is_ptr) {
     do {                                                                       \
         if (__builtin_expect((vm)->comptime_depth != 0, 0) &&                  \
             comptime_wide_check((vm), (b_is_ptr)))                             \
-            return -1;                                                         \
-    } while (0)
-
-// Decimal width codes 0, 1, 2 are _Decimal32/64/128. A negative size skips
-// the operand.
-static int comptime_dec_check(VirtualMachine *vm, int dst_w, int a_w, int b_w) {
-    const struct {
-        int       w;
-        long long reg;
-        bool      write;
-    } ops[] = {
-        {dst_w, REG_A0, true}, {a_w, REG_A1, false}, {b_w, REG_A2, false}};
-    for (int i = 0; i < 3; i++) {
-        if (ops[i].w == -1)
-            continue;
-        size_t n = ops[i].w >= 0 && ops[i].w <= 2 ? (size_t)4 << ops[i].w : 0;
-        void  *p = (void *)vm->regs[ops[i].reg];
-        if (n == 0 || !cccc_comptime_addr_ok(vm, p, n, ops[i].write))
-            return cccc_comptime_fault(vm, "decimal", p, n, ops[i].write);
-    }
-    return 0;
-}
-
-#define COMPTIME_DEC(vm, dst_w, a_w, b_w)                                      \
-    do {                                                                       \
-        if (__builtin_expect((vm)->comptime_depth != 0, 0) &&                  \
-            comptime_dec_check((vm), (dst_w), (a_w), (b_w)))                   \
             return -1;                                                         \
     } while (0)
 
@@ -2826,117 +2799,6 @@ static inline int op_WIDE_USHR_fn(VirtualMachine *vm) {
     __cccc_bitint_ushr((uint64_t *)vm->regs[REG_A0],
                        (uint64_t *)vm->regs[REG_A1], vm->regs[REG_A2],
                        (int)vm->regs[REG_A3], (int)vm->regs[REG_A4]);
-    return 0;
-}
-
-// ========== C23 _Decimal32/64/128 (#402) ==========
-// Thin dispatch into src/stdlib/decimal.c's BID-backed shim. Same
-// zero-operand, fixed-A-register shape as WIDE_* above -- see the OPS_X
-// comment in cccc.h for why. The handlers dereference the address
-// operands directly, exactly like the WIDE_* arithmetic ops.
-static inline int op_DADD_fn(VirtualMachine *vm) {
-    COMPTIME_DEC(vm, (int)vm->regs[REG_A3], (int)vm->regs[REG_A3],
-                 (int)vm->regs[REG_A3]);
-    cccc_dec_binop('+', (int)vm->regs[REG_A3], (void *)vm->regs[REG_A0],
-                   (const void *)vm->regs[REG_A1],
-                   (const void *)vm->regs[REG_A2], CCCC_DEC_ENV_DYNAMIC);
-    return 0;
-}
-
-static inline int op_DSUB_fn(VirtualMachine *vm) {
-    COMPTIME_DEC(vm, (int)vm->regs[REG_A3], (int)vm->regs[REG_A3],
-                 (int)vm->regs[REG_A3]);
-    cccc_dec_binop('-', (int)vm->regs[REG_A3], (void *)vm->regs[REG_A0],
-                   (const void *)vm->regs[REG_A1],
-                   (const void *)vm->regs[REG_A2], CCCC_DEC_ENV_DYNAMIC);
-    return 0;
-}
-
-static inline int op_DMUL_fn(VirtualMachine *vm) {
-    COMPTIME_DEC(vm, (int)vm->regs[REG_A3], (int)vm->regs[REG_A3],
-                 (int)vm->regs[REG_A3]);
-    cccc_dec_binop('*', (int)vm->regs[REG_A3], (void *)vm->regs[REG_A0],
-                   (const void *)vm->regs[REG_A1],
-                   (const void *)vm->regs[REG_A2], CCCC_DEC_ENV_DYNAMIC);
-    return 0;
-}
-
-static inline int op_DDIV_fn(VirtualMachine *vm) {
-    COMPTIME_DEC(vm, (int)vm->regs[REG_A3], (int)vm->regs[REG_A3],
-                 (int)vm->regs[REG_A3]);
-    cccc_dec_binop('/', (int)vm->regs[REG_A3], (void *)vm->regs[REG_A0],
-                   (const void *)vm->regs[REG_A1],
-                   (const void *)vm->regs[REG_A2], CCCC_DEC_ENV_DYNAMIC);
-    return 0;
-}
-
-static inline int op_DNEG_fn(VirtualMachine *vm) {
-    COMPTIME_DEC(vm, (int)vm->regs[REG_A2], (int)vm->regs[REG_A2], -1);
-    cccc_dec_neg((int)vm->regs[REG_A2], (void *)vm->regs[REG_A0],
-                 (const void *)vm->regs[REG_A1]);
-    return 0;
-}
-
-static inline int op_DCMP_fn(VirtualMachine *vm) {
-    COMPTIME_DEC(vm, -1, (int)vm->regs[REG_A2], (int)vm->regs[REG_A2]);
-    int w            = (int)vm->regs[REG_A2];
-    int result       = cccc_dec_cmp(w, (const void *)vm->regs[REG_A0],
-                                    (const void *)vm->regs[REG_A1]);
-    vm->regs[REG_A0] = result;
-    return 0;
-}
-
-static inline int op_DFROMI_fn(VirtualMachine *vm) {
-    COMPTIME_DEC(vm, (int)vm->regs[REG_A2], -1, -1);
-    cccc_dec_from_int((int)vm->regs[REG_A2], (void *)vm->regs[REG_A0],
-                      (long long)vm->regs[REG_A1], vm->regs[REG_A3] != 0,
-                      CCCC_DEC_ENV_DYNAMIC);
-    return 0;
-}
-
-static inline int op_DTOI_fn(VirtualMachine *vm) {
-    COMPTIME_DEC(vm, -1, (int)vm->regs[REG_A1], -1);
-    long long out = 0;
-    cccc_dec_to_int((int)vm->regs[REG_A1], (const void *)vm->regs[REG_A0], &out,
-                    vm->regs[REG_A2] != 0, CCCC_DEC_ENV_DYNAMIC);
-    vm->regs[REG_A0] = out;
-    return 0;
-}
-
-static inline int op_DFROMBITS_fn(VirtualMachine *vm) {
-    COMPTIME_DEC(vm, (int)vm->regs[REG_A2], -1, -1);
-    cccc_dec_from_bin((int)vm->regs[REG_A2], (void *)vm->regs[REG_A0],
-                      (uint64_t)vm->regs[REG_A1], vm->regs[REG_A3] != 0,
-                      CCCC_DEC_ENV_DYNAMIC);
-    return 0;
-}
-
-static inline int op_DTOBITS_fn(VirtualMachine *vm) {
-    COMPTIME_DEC(vm, -1, (int)vm->regs[REG_A1], -1);
-    uint64_t bits = 0;
-    cccc_dec_to_bin((int)vm->regs[REG_A1], (const void *)vm->regs[REG_A0],
-                    vm->regs[REG_A2] != 0, &bits, CCCC_DEC_ENV_DYNAMIC);
-    vm->regs[REG_A0] = (long long)bits;
-    return 0;
-}
-
-static inline int op_DCVT_fn(VirtualMachine *vm) {
-    COMPTIME_DEC(vm, (int)vm->regs[REG_A2], (int)vm->regs[REG_A3], -1);
-    cccc_dec_convert((int)vm->regs[REG_A2], (int)vm->regs[REG_A3],
-                     (void *)vm->regs[REG_A0], (const void *)vm->regs[REG_A1],
-                     CCCC_DEC_ENV_DYNAMIC);
-    return 0;
-}
-
-static inline int op_DFMT_fn(VirtualMachine *vm) {
-    COMPTIME_DEC(vm, -1, (int)vm->regs[REG_A3], -1);
-    COMPTIME_CONTAIN(vm, vm->regs[REG_A0], (size_t)vm->regs[REG_A1], true);
-    char       *buf     = (char *)vm->regs[REG_A0];
-    size_t      n       = (size_t)vm->regs[REG_A1];
-    const void *val     = (const void *)vm->regs[REG_A2];
-    int         w       = (int)vm->regs[REG_A3];
-    int         written = cccc_dec_format(buf, n, val, w);
-    vm->regs[REG_A0]    = written;
     return 0;
 }
 
@@ -4095,13 +3957,6 @@ static const FfiShadowRule ffi_shadow_rules[] = {
     {"wcstoll", FFI_SHADOW_BOUNDED, 1, -1, -1, sizeof(char *), -1, true},
     {"wcstoul", FFI_SHADOW_BOUNDED, 1, -1, -1, sizeof(char *), -1, true},
     {"wcstoull", FFI_SHADOW_BOUNDED, 1, -1, -1, sizeof(char *), -1, true},
-    // __cccc_dec_strtod(w, dst, s, endp) -- #832's strtod32/64/128 shim
-    // (src/stdlib/stdlib.c). `endp` is arg index 3 here, not 1, since `dst`
-    // (the decimal out-param) occupies index 1. `dst`'s own write still
-    // falls through to the default whole-allocation clear below -- its
-    // width varies with `w` (4/8/16 bytes), which this table has no way to
-    // express, so it's conservative rather than unsafe.
-    {"__cccc_dec_strtod", FFI_SHADOW_BOUNDED, 3, -1, -1, sizeof(char *), -1},
 
     // #768: printf family. Every argument other than the designated output
     // buffer (if any) is read-only UNLESS the format string contains a %n

@@ -47,7 +47,7 @@ A builtin the compiler lacks is reported where it is written, and still printed.
 |---|---|---|
 | `__builtin_infd32/64/128`, `__builtin_nand32/64/128` | Yes | No |
 | `__builtin_assume`, `__builtin_debugtrap`, `__builtin_os_log_format`, `__builtin_os_log_format_buffer_size`, `__c11_atomic_fetch_add/sub/and/or/xor` | No | Yes |
-| `__builtin_atomic_thread_fence`, `__builtin_atomic_signal_fence`, `__builtin_atomic_load/store/exchange`, `__builtin_compare_and_swap`, `__builtin_reg_class`, `__builtin_quote`, `__builtin_kernel_launch`, `__builtin_kernel_local`, `__builtin_decimal_to_chars`, `__builtin_pc_function_name`, `__builtin_pc_source_location` | No | No |
+| `__builtin_atomic_thread_fence`, `__builtin_atomic_signal_fence`, `__builtin_atomic_load/store/exchange`, `__builtin_compare_and_swap`, `__builtin_reg_class`, `__builtin_quote`, `__builtin_kernel_launch`, `__builtin_kernel_local`, `__builtin_pc_function_name`, `__builtin_pc_source_location` | No | No |
 
 `__has_builtin` answers as the named compiler, so guarded code takes the compiler's own branch. Every other builtin cccc has is in both.
 

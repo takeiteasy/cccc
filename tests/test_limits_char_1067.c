@@ -11,7 +11,7 @@
 //
 // This file deliberately does NOT assert a specific MB_LEN_MAX value.
 // limits.h is on neither is_compiler_owned_header nor
-// is_cccc_supplied_only_header (src/preprocess.c), so under -c=native the
+// is_cccc_supplied_only_header (src/core/preprocess.c), so under -c=native the
 // captured `#include <limits.h>` replays verbatim and resolves to the
 // *host*'s own header at native-compile time -- macOS's MB_LEN_MAX is 6,
 // glibc's is 16. Asserting CCCC's own chosen value (16, sized to cover

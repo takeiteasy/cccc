@@ -9,7 +9,6 @@ Constructs with VM-only semantics are a compile error rather than divergent C:
 | Construct | Notes |
 |---|---|
 | Pointer in a union, or at a misaligned offset, of a `_Thread_local` or function-local global with a wide `_BitInt` bit-field | See [wide bit-fields](#wide-_bitint-bit-fields) |
-| `__builtin_decimal_to_chars`, `<decimal_math.h>`, any decimal construct without `CCCC_HAS_DECIMAL` | |
 | `__builtin_pc_function_name`, `__builtin_pc_source_location` | VM source-map builtins |
 
 `_Decimal32/64/128` pass through as GNU decimal syntax: gcc accepts it, and clang gets a guarded `#error` with a clear message.
@@ -60,7 +59,7 @@ The emitted C behaves as the VM does, except:
 | Feature | Emitted as |
 |---|---|
 | `_BitInt(65..128)` | Aligned 16 on every target (like `__int128`); differs from clang/gcc on x86_64, so do not share such objects |
-| `_BitInt(N>128)` | A `struct { unsigned long long w[K]; }` plus the VM's own helper functions; size and alignment match the VM |
+| `_BitInt(N>128)` | A `struct { unsigned long long w[K]; }` plus emitted helper functions (the VM does not run it); size and alignment match the VM. A static initializer must be a constant that fits in 128 bits |
 | C23 `<math.h>` functions host libms lack (`exp10`, `sinpi` family, `fmaximum` family, `totalorder`, `canonicalize`, payload and `fromfp` families) | `static __cccc_native_<name>`, the same code the VM runs; `l` variants compute in `double` |
 | `memset_explicit`, `memalignment`, `free_sized`, `free_aligned_sized` | Static functions from the same shared runtime |
 

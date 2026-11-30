@@ -32,7 +32,7 @@ typedef void        *pthread_t;
 typedef unsigned int pthread_key_t;
 
 /* pthread_once: declared so CCCC's own frontend can parse its own source
- * (src/tokenize.c and src/core/parse_init.c hold
+ * (src/core/tokenize.c and src/core/parse_init.c hold
  * `static pthread_once_t ... = PTHREAD_ONCE_INIT` for their lazy
  * keyword/typename maps and call pthread_once() on them) and so a
  * -c=native re-emission's replayed `#include <pthread.h>` binds these

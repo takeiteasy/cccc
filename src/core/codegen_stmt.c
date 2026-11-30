@@ -297,13 +297,7 @@ void gen_stmt(VirtualMachine *vm, Node *node) {
                 // pointer into the callee's torn-down frame once LEV3 runs.
                 if (node->lhs->ty && (node->lhs->ty->kind == TY_STRUCT ||
                                       node->lhs->ty->kind == TY_UNION ||
-                                      is_wide_bitint(node->lhs->ty) ||
-                                      is_decimal(node->lhs->ty))) {
-                    // #402: _Decimal32/64/128 is address-based, same dangling-
-                    // frame hazard as struct/union/wide-_BitInt above -- the
-                    // value's alloc_decimal_temp scratch slot lives in THIS
-                    // (callee) frame, so it must be copied into the RETBUF
-                    // pool before LEV3 tears the frame down.
+                                      is_wide_bitint(node->lhs->ty))) {
                     // Evaluate source (struct address) into a temp register
                     // first
                     int r_src = alloc_temp_reg();
@@ -809,10 +803,7 @@ int assign_stack_offsets(VirtualMachine *vm, Obj *fn) {
             } else if (var->ty->kind == TY_STRUCT ||
                        var->ty->kind == TY_UNION ||
                        var->ty->kind == TY_COMPLEX ||
-                       (var->ty->kind == TY_BITINT && var->ty->size > 8) ||
-                       (is_decimal(var->ty) && var->ty->size > 8)) {
-                // #402: _Decimal128 is 16 bytes (2 words) -- _Decimal32/64
-                // fit the default 1-word slot, same as float/double do.
+                       (var->ty->kind == TY_BITINT && var->ty->size > 8)) {
                 var_size = (var->ty->size + 7) / 8;
             }
             // #1137: over-aligned locals carry up to A-8 bytes of slack so

@@ -1,3 +1,4 @@
+// CCCC_VM_SKIP: _BitInt wider than 128 bits runs only under -c=native
 // A flexible array member of a struct with a _BitInt(N>128) bit-field is
 // indexed past the aggregate's own bytes.
 #include <stdlib.h>

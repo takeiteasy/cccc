@@ -1771,18 +1771,13 @@ static Relocation *write_gvar_data(VirtualMachine *vm, Relocation *cur,
         return cur;
     }
 
-    if (is_decimal(ty)) {
-        // #832: fold arbitrary decimal constant arithmetic (literals, casts,
-        // +-*/, unary -, ?:, comma), not just a bare literal or a cast of
-        // one -- eval_decimal walks the same node shapes eval_double does.
-        // Always CCCC_DEC_ENV_STATIC internally (round-to-nearest, flags
-        // discarded, host fenv untouched -- see eval_decimal's own comment).
-        eval_decimal(vm, init->expr, dec_width_code(ty), buf + offset);
-        return cur;
-    }
+    if (is_decimal(ty))
+        error_tok(vm, init->expr->tok,
+                  "a _Decimal initializer is lowered as written, so it is only "
+                  "supported on a variable of that type");
 
     if (is_integer(ty) && ty->size > 8) {
-        // #1122: __int128 / _BitInt(65..65535). A relocation (the address
+        // #1122: __int128 / _BitInt(65..128). A relocation (the address
         // of a global +/- an offset) can't be represented in a wide integer
         // slot; eval_wide_node has no ND_ADDR/ND_LABEL_VAL arm, so an
         // attempt to initialize a wide integer that way falls through to
@@ -1857,9 +1852,15 @@ void gvar_initializer(VirtualMachine *vm, Token **rest, Token *tok, Obj *var) {
     Relocation head = {};
     char      *buf  = arena_alloc(&vm->compiler.parser_arena, var->ty->size);
     memset(buf, 0, var->ty->size);
-    write_gvar_data(vm, &head, init, var->ty, buf, 0);
+    // A decimal is not folded: the serializer prints the initializer
+    // expression as written.
+    if (is_decimal(var->ty) && init->expr) {
+        obj_init_mut(vm, var)->init_expr = init->expr;
+    } else {
+        write_gvar_data(vm, &head, init, var->ty, buf, 0);
+        obj_set_rel(vm, var, head.next);
+    }
     var->init_data = buf;
-    obj_set_rel(vm, var, head.next);
 }
 
 // Gives `var` the scalar constexpr value `expr` without gvar_initializer's

@@ -27,9 +27,6 @@
 // a raw MCPY) that clobbers REG_A0-A7, just like a real function call — so
 // callers that decide whether to save argument registers around a
 // subexpression (contains_funcall) must treat these the same way.
-// _Decimal32/64/128 (#402) arithmetic/comparisons/casts clobber REG_A0-A3
-// via the same opaque-opcode convention (DADD/DCMP/DFROMI/...), so they
-// need identical treatment here.
 static bool is_wide_bitint_helper_op(Node *node) {
     if (!node)
         return false;
@@ -52,12 +49,9 @@ static bool is_wide_bitint_helper_op(Node *node) {
         case ND_NEG:
         case ND_BITNOT:
             return node->lhs &&
-                   (is_wide_bitint(node->lhs->ty) || is_wide_bitint(node->ty) ||
-                    is_decimal(node->lhs->ty) || is_decimal(node->ty));
+                   (is_wide_bitint(node->lhs->ty) || is_wide_bitint(node->ty));
         case ND_ASSIGN:
-            return is_wide_bitint(node->ty) || is_decimal(node->ty);
-        case ND_DECIMAL_TO_CHARS:
-            return true;
+            return is_wide_bitint(node->ty);
         default:
             return false;
     }
@@ -197,7 +191,7 @@ static bool tail_arg_carries_frame_addr(Obj *fn, Node *n) {
 static long long return_repr_key(Type *ty) {
     if (!ty)
         return -1;
-    if (is_complex(ty) || is_wide_bitint(ty) || is_decimal(ty))
+    if (is_complex(ty) || is_wide_bitint(ty))
         return -1;
     switch (ty->kind) {
         case TY_STRUCT:
@@ -287,23 +281,19 @@ bool can_emit_tail_call(VirtualMachine *vm, Node *expr) {
     // explicitly so the invariant holds even if the strip logic changes.
     if (expr->ty && is_wide_bitint(expr->ty))
         return false;
-    // _Decimal32/64/128 (#402): same frame-reuse hazard and same
-    // return_repr_key() negative-key argument as wide _BitInt above -- a
-    // decimal return also materialises into a frame-local scratch slot
-    // (alloc_decimal_temp), so CALLT is excluded explicitly here too.
-    if (expr->ty && (is_decimal(expr->ty) || is_complex(expr->ty)))
+    if (expr->ty && is_complex(expr->ty))
         return false;
     int nargs = 0;
     for (Node *a = expr->args; a; a = a->next) {
         nargs++;
-        // #402: a decimal arg's address is a compiler-synthesized scratch
-        // slot in *this* frame (gen_decimal_arg_ptr), invisible to
+        // A complex arg's address is a compiler-synthesized scratch slot in
+        // *this* frame (gen_complex_arg_ptr), invisible to
         // tail_arg_carries_frame_addr/addr_escapes below since it never
         // appears as such in the AST. CALLT reuses the caller's frame, so
         // that address would dangle the instant the callee's prologue
         // overwrites the slot -- same hazard class as #716/#718. Reject
         // outright rather than trying to teach the escape scan about it.
-        if (is_decimal(a->ty) || is_complex(a->ty))
+        if (is_complex(a->ty))
             return false;
     }
     if (nargs > 8)

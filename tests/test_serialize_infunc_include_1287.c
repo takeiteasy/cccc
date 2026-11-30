@@ -1,7 +1,7 @@
 // Ticket #1287: an `#include` written *inside a function body* (not a
 // header, a bare statement fragment spliced in textually) was hoisted to
 // file scope AND duplicated under -c=native / -c=generated. The
-// preprocessor's auto-capture gate (preprocess2(), src/preprocess.c) only
+// preprocessor's auto-capture gate (preprocess2(), src/core/preprocess.c) only
 // ever tested routing/mode/file identity, never lexical position, so the
 // directive line was captured for verbatim file-scope replay exactly like
 // a real top-level `#include <header.h>` -- even though the `.inc`

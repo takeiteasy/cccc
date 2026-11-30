@@ -23,13 +23,15 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 - Removed: SIMD vectors (`vector_size`, `ext_vector_type`, `neon_vector_type`, `neon_polyvector_type`, component selectors, `__builtin_shuffle`, `__builtin_convertvector`, the vector registers and opcodes, `-mavx`, `-mavx2`, `-mavx512f`) and Apple blocks (`^{ ... }`, block types, `__block`, `Block_copy`, `Block_release`, the debugger's block captures). The four vector attributes are errors and `__has_attribute` is 0 for them. A block is a syntax error.
 
+- Removed: decimal floating point in the VM (`CCCC_HAS_DECIMAL`, the Intel BID library and `tools/fetch_intel_bid.sh`, `<decimal_math.h>`, `strtod32/64/128`, `%Hf`/`%Df`/`%DDf` in `printf`/`scanf`, `__builtin_decimal_to_chars`, `__builtin_infd*`/`__builtin_nand*`, the `DEC*` macros and `__STDC_IEC_60559_DFP__`) and the multi-word `_BitInt` runtime in the VM. `_Decimal32/64/128` and `_BitInt(N>128)` parse, type-check and lower to `-c=native`/`-m`/`-c=generated` output; the VM refuses them with an error naming `-c=native`. The VM runs `_BitInt(N<=128)` and `__int128` on the host's `__int128`. Constants are folded up to 128 bits: a decimal is lowered as written and an integer constant expression that needs a wider value is an error. A `_BitInt(N>128)` static initializer must be a constant that fits in 128 bits.
+
 - Changed: `printf`/`scanf` format checking, including the `format` attribute, follows `-Wformat` (and so `-Wall`).
 
 - Changed: `-P` is accepted and ignored (`-E` never prints line markers). The docs for `-V`, the VM heap and `--thread-safety` moved to [vm-heap.md](docs/vm-heap.md), [threading.md](docs/threading.md) and [ffi.md](docs/ffi.md).
 
-- Fixed: `__has_builtin` is 1 for every builtin cccc accepts, including `__builtin_nans`, `__builtin_atomic_thread_fence`, `__builtin_decimal_to_chars` and `__c11_atomic_fetch_add`; it was 0 for those. Under `--output-compiler`, a builtin that neither compiler has, such as `__builtin_quote`, or only one has, such as `__c11_atomic_fetch_add` under gcc, is a `-Wtarget-compiler` error and `__has_builtin` is 0 for it. A `<stdatomic.h>` dump uses `__atomic_thread_fence` and scaled `__atomic_fetch_add` under `--output-compiler=gcc`, so it builds with gcc. See [output-compiler.md](docs/output-compiler.md).
-
 - Fixed: `-E --output-compiler=gcc` reports `matrix_type`, `riscv_rvv_vector_bits`, `address_space` and `noderef`, which only clang has. cccc still ignores them with an `unknown attribute` warning.
+
+- Fixed: `__has_builtin` is 1 for every builtin cccc accepts, including `__builtin_nans`, `__builtin_atomic_thread_fence` and `__c11_atomic_fetch_add`; it was 0 for those. Under `--output-compiler`, a builtin that neither compiler has, such as `__builtin_quote`, or only one has, such as `__c11_atomic_fetch_add` under gcc, is a `-Wtarget-compiler` error and `__has_builtin` is 0 for it. A `<stdatomic.h>` dump uses `__atomic_thread_fence` and scaled `__atomic_fetch_add` under `--output-compiler=gcc`, so it builds with gcc. See [output-compiler.md](docs/output-compiler.md).
 
 - Added: gcc's and clang's statement assumption, `[[gnu::assume(e)]];`, `[[clang::assume(e)]];` and `__attribute__((assume(e)));`. The expression is type-checked and not evaluated. `__attribute__((assume(e)))` was an error. `-E` prints the vendor spellings as written, and `assume` anywhere but an empty statement is ignored with a `-Wunknown-attributes` warning. See [attributes.md](docs/attributes.md).
 

@@ -3,7 +3,7 @@
 // vendored_1304_lib.h -- the *same* #include spelling TU A (the test file
 // itself, command-line input 0) already captured without the
 // IMPLEMENTATION macro defined. Before the fix, push_emit_directive's
-// identical-text dedup (src/preprocess.c) kept TU A's #include position
+// identical-text dedup (src/core/preprocess.c) kept TU A's #include position
 // permanently, so this TU's own `#define VENDORED_1304_IMPLEMENTATION`
 // line -- captured after it -- never actually configured the header by the
 // time it was replayed, and v1304_add()'s body never reached the host

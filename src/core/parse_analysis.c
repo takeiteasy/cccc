@@ -67,11 +67,11 @@ static int64_t eval_rval(VirtualMachine *vm, Node *node, char ***label);
 // / 3)` -- eval2 would fold the wide subexpression in 64 bits and get a
 // wrong answer with no diagnostic at all).
 //
-// Rather than a bespoke 128-bit evaluator, this reuses the arbitrary-width
-// word-array helpers in src/stdlib/wide_bitint.c (declared in internal.h)
-// that the VM itself uses for runtime _BitInt(>64) arithmetic -- so a global
-// initializer folds to exactly the same bytes a local variable would compute
-// at runtime, and arbitrary width (up to BITINT_MAXWIDTH) comes for free.
+// Rather than a bespoke 128-bit evaluator, this reuses the word-array helpers
+// in src/stdlib/wide_bitint.c (declared in internal.h) that the VM itself uses
+// for runtime _BitInt(65..128) arithmetic -- so a global initializer folds to
+// exactly the same bytes a local variable would compute at runtime. A wider
+// type is never folded.
 
 // words/width for a wide-or-narrow integer type's own storage. Narrow types
 // (<=8 bytes) are treated as a single 64-bit word for extension purposes --
@@ -97,6 +97,10 @@ static void eval_wide_node(VirtualMachine *vm, Node *node, uint64_t *dst);
 // 64-bit word is exact for them (see wide_words_of above).
 static WideVal eval_wide_operand(VirtualMachine *vm, Node *node) {
     add_type(vm, node);
+    if (type_native_only(node->ty))
+        error_tok(vm, node->tok,
+                  "a _BitInt wider than 128 bits is not a compile-time "
+                  "constant");
     WideVal v;
     v.is_unsigned = node->ty && node->ty->is_unsigned;
     if (is_wide_bitint(node->ty)) {
@@ -304,8 +308,33 @@ static void eval_wide_node(VirtualMachine *vm, Node *node, uint64_t *dst) {
 void eval_wide(VirtualMachine *vm, Node *node, Type *ty, uint64_t *dst) {
     int words, width;
     wide_words_of(ty, &words, &width);
+    // Only a value that fits in 128 bits is folded, so a wider operand type is
+    // peeled off: a widening cast, and the negation of a signed value.
+    bool negate = false;
+    for (;; node = node->lhs) {
+        add_type(vm, node);
+        if (!type_native_only(node->ty))
+            break;
+        if (node->kind == ND_NEG && !node->ty->is_unsigned)
+            negate = !negate;
+        else if (node->kind != ND_CAST)
+            break;
+    }
     WideVal v = eval_wide_operand(vm, node);
-    wide_extend_into(v, words, width, dst);
+    // The value is computed in at most 128 bits; a wider target takes it
+    // sign- or zero-extended.
+    wide_extend_into(v, words > 2 ? 2 : words, width > 128 ? 128 : width, dst);
+    if (negate)
+        __cccc_bitint_neg(dst, dst, words > 2 ? 2 : words,
+                          width > 128 ? 128 : width);
+    if (words > 2) {
+        bool     neg  = (negate || !v.is_unsigned) && (dst[1] >> 63);
+        uint64_t fill = neg ? ~(uint64_t)0 : 0;
+        for (int i = 2; i < words; i++)
+            dst[i] = fill;
+        if (width & 63)
+            dst[words - 1] &= ((uint64_t)1 << (width & 63)) - 1;
+    }
 }
 
 // #1122: compare two (possibly mixed narrow/wide) operands at their common
@@ -357,17 +386,7 @@ static int64_t wrap_to_int_type(Type *ty, int64_t v) {
 int64_t eval2(VirtualMachine *vm, Node *node, char ***label) {
     add_type(vm, node);
 
-    // _Decimal32/64/128: a node whose *own* type is decimal (as opposed to
-    // an ND_CAST *of* a decimal operand, handled in the ND_CAST arm below
-    // via eval_decimal, #832) can only reach here through a decimal
-    // comparison or equality operator (e.g. `1.1dd == 1.1dd` used directly
-    // in an integer constant expression) -- that's still rejected; folding
-    // it needs decimal arms in ND_EQ/ND_NE/ND_LT/ND_LE, deferred to a
-    // follow-up ticket. This message is imprecise for that specific case
-    // (it reads like decimal is categorically unusable in an ICE, when only
-    // decimal *comparisons* are), but reject explicitly either way rather
-    // than falling through to a switch arm that reads node->val (always 0
-    // for a decimal literal -- see tokenize.c).
+    // _Decimal32/64/128 are lowered as written, not folded.
     if (is_decimal(node->ty))
         error_tok(vm, node->tok,
                   "_Decimal is not valid in an integer constant expression");
@@ -479,26 +498,6 @@ int64_t eval2(VirtualMachine *vm, Node *node, char ***label) {
         case ND_LOGOR:
             return eval_truthy(vm, node->lhs) || eval_truthy(vm, node->rhs);
         case ND_CAST: {
-            // #832: a decimal-to-integer cast (e.g. `(int)1.5dd`, legal in an
-            // ICE since 1.5dd is the cast's immediate operand) folds via
-            // eval_decimal + cccc_dec_to_int instead of recursing into eval2,
-            // which would just hit this function's own is_decimal(node->ty)
-            // guard above on the recursive call. `(int)(1.1dd + 2.2dd)` also
-            // reaches here and folds -- a GCC-compatible extension beyond
-            // strict C, which only permits a floating constant as the cast's
-            // *immediate* operand.
-            if (is_decimal(node->lhs->ty)) {
-                int           w = dec_width_code(node->lhs->ty);
-                unsigned char tmp[16];
-                eval_decimal(vm, node->lhs, w, tmp);
-                long long out = 0;
-                if (!cccc_dec_to_int(w, tmp, &out, node->ty->is_unsigned,
-                                     CCCC_DEC_ENV_STATIC))
-                    error_tok(vm, node->tok,
-                              "_Decimal literals require a build with "
-                              "CCCC_HAS_DECIMAL=1");
-                return wrap_to_int_type(node->ty, out);
-            }
             if (node->ty->kind == TY_BOOL &&
                 (is_flonum(node->lhs->ty) || is_complex(node->lhs->ty)))
                 return eval_truthy(vm, node->lhs);

@@ -2901,8 +2901,7 @@ bool is_compiler_owned_header(const char *name) {
 // header some platforms haven't shipped yet (stdbit.h, stdckdint.h,
 // threads.h, uchar.h), an Apple-only compatibility shim whose CCCC copy is
 // a deliberate stub (Availability.h), or a CCCC-specific extension header
-// with no standard name to collide with in the first place (decimal_math.h,
-// gated on CCCC_HAS_DECIMAL and declaring VM-only __cccc_dec_* symbols).
+// with no standard name to collide with in the first place.
 // `-c=native`/`-m`/`-c=generated` auto-capture a plain #include and replay
 // it verbatim into the generated C (see docs/headers.md) -- correct for a
 // header the host is expected to have, but for one of these it produces an
@@ -2925,7 +2924,6 @@ static bool is_cccc_supplied_only_header(const char *name) {
         "threads.h",
         "uchar.h",
         "Availability.h",
-        "decimal_math.h",
         NULL,
     };
     for (int i = 0; cccc_only[i]; i++)
@@ -3487,7 +3485,6 @@ static void register_stdlib_for_header(VirtualMachine *vm,
     } fns[] = {
         {"register_complex_functions", register_complex_functions},
         {"register_ctype_functions", register_ctype_functions},
-        {"register_decimal_math_functions", register_decimal_math_functions},
         {"register_fenv_functions", register_fenv_functions},
         {"register_locale_functions", register_locale_functions},
         {"register_math_functions", register_math_functions},
@@ -6483,7 +6480,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                 !cc_file_is_cccc_only(vm, start->file->name);
             // #1022 (found closing #1022's own pthread.h work): a
             // cccc-only header's (is_cccc_supplied_only_header --
-            // stdbit.h/uchar.h/threads.h/Availability.h/decimal_math.h)
+            // stdbit.h/uchar.h/threads.h/Availability.h)
             // #include line is deliberately suppressed by serialize_program.c's
             // replay loop (cc_file_is_cccc_only), and its own type/function
             // definitions are re-derived to compensate (#896) -- but a
@@ -7647,14 +7644,6 @@ void init_macros(VirtualMachine *vm) {
     define_macro(vm, "__SIZE_TYPE__", "unsigned long");
     define_macro(vm, "__STDC_HOSTED__", "1");
     define_macro(vm, "__STDC_NO_COMPLEX__", "1");
-#ifdef CCCC_HAS_DECIMAL
-    // #402: real IEEE-754-2008 decimal FP via Intel BID. This is the
-    // predefine a guest program checks to tell the two build configurations
-    // apart -- decimal literals/arithmetic are a compile error without it.
-    // __STDC_DEC_FP__ is the older TS 18661-2 spelling some code still checks.
-    define_macro(vm, "__STDC_IEC_60559_DFP__", "202311L");
-    define_macro(vm, "__STDC_DEC_FP__", "202311L");
-#endif
     define_macro(vm, "__STDC_UTF_16__", "1");
     define_macro(vm, "__STDC_UTF_32__", "1");
     // GCC's real __ATOMIC_* memory-order values, so a guest that compares them

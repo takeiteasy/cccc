@@ -86,10 +86,9 @@ Type *ty_ldcomplex = &(Type){.kind  = TY_COMPLEX,
                              .base  = &(Type){TY_LDOUBLE, 16, 16}};
 #endif
 
-// C23 decimal floating-point: real IEEE-754-2008 decimal encoding (Intel BID)
-// when built with CCCC_HAS_DECIMAL=1. Declarations, sizeof, struct layout,
-// etc. work unconditionally; decimal literals/arithmetic are a compile
-// error without the library (see cccc_dec_encode_literal / gen_decimal_expr).
+// C23 decimal floating-point. Declarations, sizeof, struct layout, literals
+// and arithmetic type-check and lower to -c=native/-m/-c=generated output;
+// the VM does not run them and nothing is folded.
 Type *ty_decimal32  = &(Type){.kind = TY_DECIMAL32, .size = 4, .align = 4};
 Type *ty_decimal64  = &(Type){.kind = TY_DECIMAL64, .size = 8, .align = 8};
 Type *ty_decimal128 = &(Type){.kind = TY_DECIMAL128, .size = 16, .align = 16};
@@ -213,6 +212,13 @@ bool is_decimal(Type *ty) {
         return false;
     return ty->kind == TY_DECIMAL32 || ty->kind == TY_DECIMAL64 ||
            ty->kind == TY_DECIMAL128;
+}
+
+// _Decimal32/64/128 and _BitInt(N>128): parsed, type-checked and lowered by
+// -c=native, -m and -c=generated, but never folded and never run by the VM.
+bool type_native_only(Type *ty) {
+    return ty &&
+           (is_decimal(ty) || (ty->kind == TY_BITINT && ty->bit_width > 128));
 }
 
 // 0/1/2 for _Decimal32/64/128, or -1 for a non-decimal type.

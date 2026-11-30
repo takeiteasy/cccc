@@ -64,13 +64,11 @@ static void serialize_asm_prefix_preamble(FILE *f, Obj *prog) {
 }
 
 // #1113(a): _Decimal32/64/128 declarations, literals (the `df`/`dd`/`dl`
-// suffix, serialize_expr.c's ND_NUM arm) and global-initializer BID bytes
+// suffix, serialize_expr.c's ND_NUM arm) and global initializers
 // (serialize_decl.c's serialize_init_bytes()) all pass through to native/-m
-// output as plain GNU decimal syntax -- there is no other option, since
-// unlike __builtin_decimal_to_chars/<decimal_math.h> (which hard-error at
-// cccc's own compile time, no host equivalent exists at all) a decimal
-// declaration or literal genuinely does compile on SOME hosts. Confirmed
-// directly: gcc implements the GNU decimal extension and predefines
+// output as plain GNU decimal syntax -- there is no other option, since a
+// decimal declaration or literal genuinely does compile on SOME hosts.
+// Confirmed directly: gcc implements the GNU decimal extension and predefines
 // __DEC64_MAX__ (both macOS gcc-16 and Linux gcc 15.2); clang implements
 // neither, on either platform, and rejects the syntax outright ("GNU
 // decimal type extension not supported"). test_suite_decimal.c already
@@ -2986,9 +2984,9 @@ static bool file_is_command_line_input(VirtualMachine *vm, const char *name) {
 }
 
 // #1301: Token.origin (src/cccc.h) links a macro-expanded token back to the
-// token that invoked the macro -- expand_macro() (src/preprocess.c) stamps
+// token that invoked the macro -- expand_macro() (src/core/preprocess.c) stamps
 // it on every token of a macro body, `##`-pasted declarator names included,
-// specifically so file_macro()/line_macro() (src/preprocess.c) can walk it
+// specifically so file_macro()/line_macro() (src/core/preprocess.c) can walk it
 // to the root and make __FILE__/__LINE__ name the *expansion* site (where
 // the macro was written) rather than the *spelling* site (t->file, where
 // the macro body/definition lives) -- the exact distinction #1298 filed as
@@ -3005,8 +3003,8 @@ static bool file_is_command_line_input(VirtualMachine *vm, const char *name) {
 // writers past preprocessing too (macros.c's comptime expansion,
 // parse_postfix.c), so this must never become an unbounded chase. Only
 // ->file->name is read off the result, never line/col -- paste()'s output
-// (src/preprocess.c) carries a fresh synthetic File with the right name but
-// meaningless line numbers for a `##`-pasted token.
+// (src/core/preprocess.c) carries a fresh synthetic File with the right name
+// but meaningless line numbers for a `##`-pasted token.
 static Token *token_expansion_site(Token *t) {
     for (int hop = 0; t && t->origin && hop < 8; t = t->origin, hop++)
         ;
@@ -5528,7 +5526,7 @@ void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
     // spelling, so the queue round-trips if this output is ever re-fed to
     // cccc itself (#1149). The previous "#pragma comment(lib, ...)" spelling
     // looked portable but wasn't an input form cccc understood either --
-    // handle_pragma_body (src/preprocess.c) has no `comment` branch, so a
+    // handle_pragma_body (src/core/preprocess.c) has no `comment` branch, so a
     // round-trip silently dropped the library requirement. gcc/clang ignore
     // "#pragma cccc link(...)" exactly as harmlessly as they ignored
     // "#pragma comment(lib, ...)" -- neither is a pragma either compiler
@@ -5978,22 +5976,6 @@ void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
         // expected to understand the routing syntax those files carry.
         if (!vm->compiler.emit_cccc && resolved &&
             cc_file_is_cccc_only(vm, resolved)) {
-            // #1003: <decimal_math.h>'s static inline wrappers all bottom
-            // out in `extern __cccc_dec_*` symbols that exist only inside
-            // the VM's FFI runtime (src/stdlib/decimal_math.c) -- unlike
-            // every other header this loop suppresses (whose content the
-            // type/function-definition passes below can genuinely
-            // re-derive as real, linkable C), there is no host definition
-            // to link against here. Re-deriving would only trade "file not
-            // found" for "undefined symbol"; hard error instead, matching
-            // the existing _Decimal serialization refusal
-            // (__builtin_decimal_to_chars, serialize_expr.c -- moved there
-            // by the b1c3d21 serialize.c split, "above in this file" is
-            // stale post-split).
-            if (path_basename_is(resolved, "decimal_math.h"))
-                error("cccc: <decimal_math.h> is not supported in "
-                      "native/serialized output (__cccc_dec_* helpers have "
-                      "no host definition)");
             continue;
         }
         // #1054/#1030: setjmp.h is *owned* (VM-specific jmp_buf ABI), not
@@ -6075,7 +6057,7 @@ void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
         // #1143 regression: math.h/float.h are complete, self-contained
         // polyfills with no #include_next hand-off of their own (unlike
         // pthread.h/errno.h/etc, or sched.h/locale.h -- see
-        // find_cccc_bundled_header_path's own comment, src/preprocess.c),
+        // find_cccc_bundled_header_path's own comment, src/core/preprocess.c),
         // so a replayed bare `#include <math.h>`/`<float.h>` must never be
         // allowed to resolve to the real host's copy the way #1143's
         // directory-wide -idirafter demotion otherwise lets it -- the real

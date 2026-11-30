@@ -1,3 +1,4 @@
+// CCCC_VM_SKIP: _BitInt wider than 128 bits runs only under -c=native
 // CCCC_FLAGS: --testing
 //
 // #1123: multi-word _BitInt(N>128) lowering for -c=native/-m/-c=generated.
@@ -37,7 +38,7 @@ struct HasWide1123 {
     char c;
 };
 
-static _BitInt(300) g_g300_1123 = ((_BitInt(300))1 << 250) + 7;
+static _BitInt(300) g_g300_1123 = -7wb;
 static unsigned _BitInt(4096)
     g_g4096_1123 = (unsigned _BitInt(4096))123456789wb;
 
@@ -49,7 +50,7 @@ int test_wide_bitint_literal_and_sizeof(void) {
     _BitInt(300) w300 = 0;
     if (sizeof(w300) != 40)
         return 2;
-    if (g_g300_1123 != (((_BitInt(300))1 << 250) + 7))
+    if (g_g300_1123 != -7wb)
         return 3;
     if (g_g4096_1123 != 123456789wb)
         return 4;

@@ -1,6 +1,6 @@
 // CCCC_FLAGS: --testing
 //
-// #1323: rewrite_pp_operators() (src/preprocess.c) only recognised a fixed,
+// #1323: rewrite_pp_operators() (src/core/preprocess.c) only recognised a fixed,
 // named set of preprocessor operators (defined, __has_include,
 // __has_feature, __has_extension, __has_attribute, __has_builtin,
 // __has_c_attribute, __has_cpp_attribute, __has_embed). An operator-shaped
@@ -13,7 +13,7 @@
 // Fixed by (1) recognising __has_declspec_attribute/__has_warning/
 // __has_include_next as real operators (all conservatively evaluate to 0 --
 // see the comments at eval_has_name()/rewrite_pp_operators() in
-// src/preprocess.c for why __has_include_next in particular can't safely
+// src/core/preprocess.c for why __has_include_next in particular can't safely
 // answer 1), and (2) a fallback arm catching any *other* unrecognised
 // __has_*(...) the same way, so it degrades to 0 instead of corrupting into
 // a bogus function call. The warning that fallback emits is pinned by a
@@ -68,7 +68,7 @@
 // Same shape, reached through a macro expansion rather than literally --
 // exercises rewrite_pp_operators()'s post-expansion pass and
 // pp_operand_protect's generic __has_*-prefix guard (both in
-// src/preprocess.c), same as #1319/#1318 did for the named operators.
+// src/core/preprocess.c), same as #1319/#1318 did for the named operators.
 #define PP_1323_PROBE() __has_another_unknown_1323(y)
 #if PP_1323_PROBE()
 #define PP_1323_TAKEN_5 1

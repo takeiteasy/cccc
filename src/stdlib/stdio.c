@@ -206,7 +206,7 @@ static long long wrap_getline(char **lineptr, size_t *n, FILE *stream) {
 // `__*_chk` entry points behind __builtin___*_chk and fortified headers. The
 // printf family takes a `flag` (ignored) and the destination's object size;
 // the output goes through the same engine as the plain function.
-#if defined(CCCC_HAVE_NATIVE_PCT_B) && !defined(CCCC_HAS_DECIMAL)
+#if defined(CCCC_HAVE_NATIVE_PCT_B)
 #define CHK_VSNPRINTF      vsnprintf
 #define CHK_VSPRINTF       vsprintf
 #define CHK_VFPRINTF       vfprintf
@@ -513,19 +513,7 @@ void register_stdio_functions(VirtualMachine *vm) {
 #endif
 
     // Variadic printf family
-    //
-    // #829: even on glibc >= 2.35, host printf has no IEEE 754-2008 decimal
-    // floating-point support -- verified against a real glibc 2.39 build:
-    // printf("%Df"/"%Hf"/"%DDf", ...) prints the length modifier and
-    // conversion character literally rather than formatting the argument.
-    // No libc on any of this project's target platforms implements DFP
-    // printf (that lives in the separate libdfp in the GNU world, via
-    // register_printf_specifier, and isn't something CCCC links against).
-    // So a CCCC_HAS_DECIMAL build always routes through the custom engine,
-    // the same way the scanf family already does unconditionally for %B
-    // just below (#728) -- CCCC_HAVE_NATIVE_PCT_B's fast host path is only
-    // safe to use when the guest program can never pass a decimal argument.
-#if defined(CCCC_HAVE_NATIVE_PCT_B) && !defined(CCCC_HAS_DECIMAL)
+#if defined(CCCC_HAVE_NATIVE_PCT_B)
     cc_register_variadic_cfunc(vm, "printf", (void *)printf, 1, 0);
     cc_register_variadic_cfunc(vm, "fprintf", (void *)fprintf, 2, 0);
     cc_register_variadic_cfunc(vm, "sprintf", (void *)sprintf, 2, 0);

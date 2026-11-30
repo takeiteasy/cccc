@@ -3,12 +3,9 @@
 // CCCC_EXPECT_STDERR: expected type '_Decimal64'
 // CCCC_EXPECT_STDERR: does not accept a decimal length modifier
 /*
- * Format string validation for the #829 decimal length modifiers
- * (%Hf/%Df/%DDf). Both calls below use ordinary (non-decimal) arguments, so
- * this test runs identically whether or not the binary was built with
- * CCCC_HAS_DECIMAL=1 -- the format checker itself only inspects declared
- * types, which always exist (see docs/coverage.md: "declarations/sizeof/
- * struct layout always work" regardless of the flag).
+ * Format string validation for the decimal length modifiers (%Hf/%Df/%DDf).
+ * Both calls below use ordinary (non-decimal) arguments; the format checker
+ * only inspects declared types.
  *
  * A %Df/%Hf/%DDf argument is passed *by pointer*, unlike every other
  * printf conversion this project's -Wformat already covers (all int-vs-

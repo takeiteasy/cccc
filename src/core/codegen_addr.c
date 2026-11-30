@@ -639,8 +639,7 @@ bool is_simple_local_scalar(VirtualMachine *vm, Node *node) {
         return false;
     return node->ty->kind != TY_ARRAY && node->ty->kind != TY_STRUCT &&
            node->ty->kind != TY_UNION && node->ty->kind != TY_COMPLEX &&
-           !is_wide_bitint(node->ty) &&
-           !is_decimal(node->ty); // #402: address-based, same as wide _BitInt
+           !is_wide_bitint(node->ty);
 }
 
 // Emit HMRK for a VLA-declaring block's heap-reclamation watermark (#981).

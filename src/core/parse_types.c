@@ -3072,7 +3072,7 @@ static Type *struct_union_decl(VirtualMachine *vm, Token **rest, Token *tok,
     ty->kind       = kind;
     // #1173: the #pragma pack(N) alignment cap in effect at the
     // struct/union keyword, stamped by the preprocessor onto every token
-    // (src/preprocess.c). `tok` here is the token immediately after that
+    // (src/core/preprocess.c). `tok` here is the token immediately after that
     // keyword; no pragma can appear between the keyword and this token, so
     // its stamp is identical to the keyword's own.
     ty->pack_align = tok_state(tok)->pack_align;

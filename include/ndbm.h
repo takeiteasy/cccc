@@ -8,7 +8,7 @@
  * for a legacy interface most guest code doesn't need. That's why it's
  * opt-in rather than probed-for-and-silently-enabled: pass
  * CCCC_HAS_NDBM=1 to build.c or the Makefile, which republishes the knob
- * as the guest macro __CCCC_HAS_NDBM__ (see src/preprocess.c). Without the
+ * as the guest macro __CCCC_HAS_NDBM__ (see src/core/preprocess.c). Without the
  * knob this header exists on Linux but declares nothing, matching what a
  * native compiler on that host does (#824's no-lossy-emulation policy).
  *

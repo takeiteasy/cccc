@@ -1,4 +1,4 @@
-// #1305 (follow-up to #1304): push_emit_directive()'s (src/preprocess.c)
+// #1305 (follow-up to #1304): push_emit_directive()'s (src/core/preprocess.c)
 // #1304 dedup-relocation fix scanned for a #define/#undef captured
 // ANYWHERE between the two occurrences of an identical #include line, not
 // just ones the SECOND occurrence's own TU captured. A totally unrelated

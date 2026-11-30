@@ -6,7 +6,7 @@
 // their own compat macros (pthread.h's
 // _PTHREAD_SWIFT_IMPORTER_NULLABILITY_COMPAT(), secure/_string.h's
 // __is_modern_darwin()). The #if evaluator's defined/__has_* rewrite pass
-// (read_const_expr(), src/preprocess.c) used to run once, before macro
+// (read_const_expr(), src/core/preprocess.c) used to run once, before macro
 // expansion -- an operator that only appeared *after* expansion fell
 // through to the generic identifier -> "0" rule and corrupted
 // `defined(FOO)` into `0(0)`, which the parser rejected with a bare
@@ -15,7 +15,7 @@
 // Fixed by (1) protecting a defined/__has_*'s operand from expansion while
 // preprocess2() is evaluating a #if/#elif expression, and (2) re-running
 // the rewrite pass on preprocess2()'s output before the generic identifier
-// fallback. Both directions are needed -- see src/preprocess.c's
+// fallback. Both directions are needed -- see src/core/preprocess.c's
 // rewrite_pp_operators()/eval_const_expr() comments.
 //
 // This file must actually compile (a #error below would abort compilation)

@@ -34,7 +34,7 @@ int main(void) {
         return 5;
 
     // clock_gettime/clock_getres -- CLOCK_REALTIME/CLOCK_MONOTONIC are
-    // host-derived (src/preprocess.c's init_time_macros), so this just
+    // host-derived (src/core/preprocess.c's init_time_macros), so this just
     // needs to actually resolve and return real, moving time.
     struct timespec t1, t2, res;
     if (clock_gettime(CLOCK_REALTIME, &t1) != 0)

@@ -25,8 +25,6 @@
       "register_complex_functions")                                            \
     X(std_cpio_h, "cpio.h", "include/cpio.h", 0)                               \
     X(std_ctype_h, "ctype.h", "include/ctype.h", "register_ctype_functions")   \
-    X(std_decimal_math_h, "decimal_math.h", "include/decimal_math.h",          \
-      "register_decimal_math_functions")                                       \
     X(std_dirent_h, "dirent.h", "include/dirent.h",                            \
       "register_posix_dir_functions")                                          \
     X(std_dlfcn_h, "dlfcn.h", "include/dlfcn.h", "register_posix_functions")   \

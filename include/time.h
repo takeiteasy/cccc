@@ -12,7 +12,7 @@ typedef long time_t;
 #define CLOCKS_PER_SEC 1000000
 
 /* #1282: CLOCK_* ids, injected as __CCCC_CLOCK_*__ by this binary's own
- * compile-time <time.h> (src/preprocess.c's init_time_macros) rather than
+ * compile-time <time.h> (src/core/preprocess.c's init_time_macros) rather than
  * hand-transcribed -- their numeric values are a real cross-platform skew
  * (Darwin vs. glibc number them differently), the same class of bug #779
  * already fixed for errno codes. Linux-only ids are only defined when the

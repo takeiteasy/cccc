@@ -258,38 +258,6 @@ extern "C" {
                       Format: [DYNOBJSZ][rd:8|rs:8|roff:8|unused:8][type:i64];       \
                       DYNOBJSZ_SUBOBJECT in type caps the result at                  \
                       (type >> 8) - regs[roff], the rest of a member. */             \
-    /* C23 _Decimal32/64/128 (real IEEE-754-2008 decimal via Intel BID,              \
-       tracker #402). Only the ops.c *handler bodies* are #ifdef'd on                \
-       CCCC_HAS_DECIMAL; these opcode slots and their operand-word counts            \
-       always exist.                                                                 \
-       \                                                                             \
-       Zero-operand, fixed-A-register convention -- identical shape to               \
-       WIDE_ADD/WIDE_SUB/etc (#456) -- because a decimal value is                    \
-       address-based (a pointer to a 4/8/16-byte BID buffer), never a                \
-       fregs[] value: d128 doesn't fit a flat-double FReg, so                        \
-       every width uses the same memory-based convention. `width` is                 \
-       0=_Decimal32, 1=_Decimal64, 2=_Decimal128. Optimizer treatment:               \
-       fully opaque (op_implicit_abi_regs, src/optimize.c), matching                 \
-       WIDE_* / CALLF -- correct and sufficient since no decimal op reads            \
-       or writes an FReg or the RRRS-decoded operand word. */                        \
-    X(DADD, 0)   /* dst(A0)=addr, a(A1)=addr, b(A2)=addr, width(A3) */               \
-    X(DSUB, 0)   /* ditto, - */                                                      \
-    X(DMUL, 0)   /* ditto, * */                                                      \
-    X(DDIV, 0)   /* ditto, / */                                                      \
-    X(DNEG, 0)   /* dst(A0)=addr, a(A1)=addr, width(A2) */                           \
-    X(DCMP, 0)   /* a(A0)=addr, b(A1)=addr, width(A2) -> A0 =                        \
-                    0=EQ/1=LT/2=GT/3=UNORDERED */                                    \
-    X(DFROMI, 0) /* dst(A0)=addr, val(A1)=int64, width(A2), is_unsigned(A3) */       \
-    X(DTOI, 0)   /* src(A0)=addr, width(A1), is_unsigned(A2) -> A0 = int64           \
-                    (truncating) */                                                  \
-    X(DFROMBITS, 0) /* dst(A0)=addr, bits(A1)=raw f32/f64 bit pattern (via           \
-                       FR2R), width(A2), src_is_f32(A3) */                           \
-    X(DTOBITS, 0)   /* src(A0)=addr, width(A1), dst_is_f32(A2)                       \
-                        -> A0 = raw f32/f64 bit pattern (caller does R2FR) */        \
-    X(DCVT, 0) /* dst(A0)=addr, src(A1)=addr, dst_width(A2), src_width(A3) */        \
-    X(DFMT,                                                                          \
-      0)       /* buf(A0), n(A1), val(A2)=addr, width(A3)                            \
-                   -> A0 = bytes that would have been written (snprintf contract) */ \
     /* #981: appended (never interleaved)                                            \
        so no existing opcode renumbers. */                                           \
     X(ALCV, 0) /* VLA storage: size=A0, result=A0; identical register shape          \
@@ -836,9 +804,9 @@ typedef struct TokenLit {
     int   wide_base;   // base (2/8/10/16) for wide_digits, else unused
     // C23 _Decimal32/64/128 literal (df/dd/dl suffix): verbatim,
     // separator-stripped, suffix-stripped digit text. It must NOT go through
-    // strtold (that binary-rounds it before BID ever sees it), so `fval` is
-    // left at 0.0 for a decimal-typed token and this is the only source of
-    // truth -- encoded to BID bits at codegen time via cccc_dec_encode_literal.
+    // strtold (that binary-rounds it), so `fval` is left at 0.0 for a
+    // decimal-typed token and this is the only source of truth -- printed as
+    // written by the lowered output.
     char *dec_digits;
 } TokenLit;
 
@@ -966,9 +934,8 @@ typedef enum {
     TY_BITINT =
         19,       // C23 _BitInt(N), N in [1,256]; N>64 uses multi-word storage
     TY_AUTO = 20, // C23 auto type-inference sentinel (never reaches codegen)
-    // C23 _Decimal32/64/128: real IEEE-754-2008 decimal encoding (BID) when
-    // built with CCCC_HAS_DECIMAL=1; otherwise decimal literals/arithmetic
-    // are a compile error (declarations/sizeof/etc. always work).
+    // C23 _Decimal32/64/128: lowered by -c=native/-m/-c=generated, never run
+    // by the VM.
     TY_DECIMAL32  = 21,
     TY_DECIMAL64  = 22,
     TY_DECIMAL128 = 23,
@@ -1270,20 +1237,16 @@ typedef enum {
             // ty = size_t (ulong).  Emits DYNOBJSZ opcode. For a type 1/3
             // query into a member, member is set and lhs is evaluated as
             // cond (the member's address) + rhs (byte offset into it).
-    ND_DECIMAL_TO_CHARS = 59, // __builtin_decimal_to_chars(buf, n, decimal_val)
-                              // (#402): lhs=buf, rhs=n, cond=the decimal-typed
-                              // value expr; ty=int (bytes-written result,
-                              // snprintf contract). Lowers to DFMT.
-    ND_FENCE = 60,            // __builtin_atomic_thread_fence(order) /
+    ND_FENCE = 59, // __builtin_atomic_thread_fence(order) /
                    // __builtin_atomic_signal_fence(order) (#1188). lhs = the
                    // memory-order expr (evaluated for side effects only,
                    // never read by the VM); val = 1 for the signal fence, 0
                    // for the thread fence; ty = void. No opcode -- see
                    // codegen_expr.c's ND_FENCE case for why.
     ND_QUOTE_LAZY =
-        61, // Deferred (unparsed) Quote()/QuoteN() template, produced by
-            // QuoteLazy()/QuoteLazyN() (#1242). quote_tmpl = the raw
-            // template string (arena copy); lazy_args/lazy_arg_count =
+        60,        // Deferred (unparsed) Quote()/QuoteN() template, produced by
+                   // QuoteLazy()/QuoteLazyN() (#1242). quote_tmpl = the raw
+                   // template string (arena copy); lazy_args/lazy_arg_count =
             // the caller's splice-argument Node* array, captured verbatim
             // (never ->next-linked -- a $@N argument is itself a
             // ->next-linked chain and must not be disturbed). Parsed by
@@ -1297,7 +1260,7 @@ typedef enum {
             // (reflection.c dump_node_as_builder_calls-style switch) --
             // those raise "QuoteLazy fragment was never spliced".
     ND_VA_NAMED_COUNT =
-        62, // __cccc_va_named_count() (<stdarg.h>'s va_start): int leaf that
+        61, // __cccc_va_named_count() (<stdarg.h>'s va_start): int leaf that
             // codegen replaces with the length of the enclosing function's
             // parameter list -- resolved there, not at parse time, so it is
             // right under quote templates and reflection-built bodies.
@@ -1964,7 +1927,7 @@ struct TestRetField {
 
 // Recursively frees a TestRetField list (including nested `val.sub` chains).
 // Single shared implementation -- called from both the parser's error-recovery
-// path (src/preprocess.c) and TestFnRecord teardown (src/core/vm.c).
+// path (src/core/preprocess.c) and TestFnRecord teardown (src/core/vm.c).
 void cc_free_ret_fields(TestRetField *f);
 
 // True when any field of the list (or a nested child list) is still

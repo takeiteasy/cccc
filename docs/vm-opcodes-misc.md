@@ -89,7 +89,7 @@ The pool itself (`alloc_return_buffer_pool`, `src/core/codegen_func.c`) is alloc
 A registered FFI cfunc (`cc_register_cfunc`) must honor this convention on
 both ends, not just the host C ABI's own: a struct/union argument arrives as
 a pointer to the *caller's own* storage (no scratch copy is
-made for a struct/union the way there is for a vector/decimal arg, see the
+made for a struct/union the way there is for a complex arg, see the
 by-value ABI writeups above), and a struct/union return must go back as a
 pointer, not the host ABI's in-register struct return. Registering a raw
 host symbol whose own C ABI takes or returns an aggregate by value (rather

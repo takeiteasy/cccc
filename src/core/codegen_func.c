@@ -18,6 +18,49 @@
 */
 
 #include "codegen_internal.h"
+#include "serialize_internal.h"
+
+// ========== Types the VM does not run ==========
+
+typedef struct {
+    Token *tok;
+    Type  *ty;
+} NativeOnlyUse;
+
+static void note_native_only(NativeOnlyUse *use, Token *tok, Type *ty) {
+    if (!use->ty && type_native_only(ty))
+        *use = (NativeOnlyUse){tok, ty};
+}
+
+static void note_native_only_node(Node *n, void *ctx) {
+    note_native_only(ctx, n->tok, n->ty);
+}
+
+// The first use in `fn` of a type only the lowered output computes with.
+static NativeOnlyUse find_native_only_use(Obj *fn) {
+    NativeOnlyUse use = {0};
+    note_native_only(&use, fn->tok, fn->ty->return_ty);
+    for (Obj *p = obj_fn(fn)->params; p; p = p->next)
+        note_native_only(&use, p->tok ? p->tok : fn->tok, p->ty);
+    for (Obj *v = obj_fn(fn)->locals; v; v = v->next)
+        note_native_only(&use, v->tok ? v->tok : fn->tok, v->ty);
+    serialize_ast_walk(obj_fn(fn)->body, note_native_only_node, &use);
+    return use;
+}
+
+// Names the type in the refusal the VM gives for a use of it.
+static void refuse_native_only(VirtualMachine *vm, NativeOnlyUse use) {
+    char name[32];
+    if (is_decimal(use.ty))
+        snprintf(name, sizeof name, "%s",
+                 use.ty->kind == TY_DECIMAL32   ? "_Decimal32"
+                 : use.ty->kind == TY_DECIMAL64 ? "_Decimal64"
+                                                : "_Decimal128");
+    else
+        snprintf(name, sizeof name, "_BitInt(%d)", use.ty->bit_width);
+    error_tok(vm, use.tok,
+              "%s is not supported in the VM; compile with -c=native", name);
+}
 
 // ========== Intrinsic address stubs ==========
 
@@ -99,6 +142,15 @@ void gen_function(VirtualMachine *vm, Obj *fn) {
     // Set current function context for nested function checks (e.g. in
     // gen_addr)
     vm->compiler.current_fn = fn;
+
+    // -c=native compiles the program for the VM too but never runs it, so a
+    // function using such a type is left without code there.
+    NativeOnlyUse native_only = find_native_only_use(fn);
+    if (native_only.ty) {
+        if (vm->compiler.native_mode)
+            return;
+        refuse_native_only(vm, native_only);
+    }
 
     // Reset cleanup scope stack for this function
     g_cleanup_scope = NULL;
@@ -204,8 +256,8 @@ void gen_function(VirtualMachine *vm, Obj *fn) {
     // caller's argument for this function's whole lifetime. Every real
     // host C compiler, and -c=native, copies the argument; only the VM's
     // own calling convention didn't. Fixed here, once, in the callee's own
-    // prologue (rather than at each caller-side arg-passing site, as for
-    // decimal): copy each struct/union param into a fresh
+    // prologue (rather than at each caller-side arg-passing site): copy each
+    // struct/union param into a fresh
     // frame-local scratch slot and rebind the param's own slot to point at
     // the copy instead of the caller's object. Every downstream reader
     // (gen_addr's by-pointer param branch, the
@@ -214,11 +266,11 @@ void gen_function(VirtualMachine *vm, Obj *fn) {
     // frame. Safe to clobber A0-A2 for the MCPY here: ENT3 has already
     // spilled every argument register into its own slot by this point.
     for (Obj *param = obj_fn(fn)->params; param; param = param->next) {
-        // #1137: a wide _BitInt/decimal param is by-pointer too, but into the
+        // #1137: a wide _BitInt param is by-pointer too, but into the
         // caller's (unaligned) scratch temp; only worth the copy when the
         // param's address is observable and its type wants > 8 alignment.
         bool wants_aligned_copy =
-            (is_wide_bitint(param->ty) || is_decimal(param->ty)) &&
+            is_wide_bitint(param->ty) &&
             (param->addr_taken || param->addr_escapes) &&
             cc_effective_align(param->align, param->ty->align) > 8;
         if ((param->ty->kind != TY_STRUCT && param->ty->kind != TY_UNION &&
@@ -397,6 +449,10 @@ void gen(VirtualMachine *vm, Obj *prog) {
     if (vm->tls_template_cap > 0)
         memset(vm->tls_template, 0, vm->tls_template_cap);
     vm->tls_template_size = 0;
+    for (Obj *var = prog; var && !vm->compiler.native_mode; var = var->next)
+        if (!var->is_function && var->is_definition &&
+            type_native_only(var->ty))
+            refuse_native_only(vm, (NativeOnlyUse){var->tok, var->ty});
     for (Obj *var = prog; var; var = var->next) {
         if (!var->is_function) {
             if (var->is_tls) {

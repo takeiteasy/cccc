@@ -23,7 +23,6 @@ Everything else is optional and probed at build time:
 | **libbacktrace** | symbolic host C stack traces on a crash | git submodule at `vendor/libbacktrace`, **on by default** when the submodule is initialised |
 | **libcurl** | URL `#include`/`#embed` and URL-aware `__has_include`/`__has_embed` | off by default |
 | **doxygen** (+ graphviz) | the HTML API docs (`docs` target) | off by default, never part of a normal build |
-| Intel **BID** library | `_Decimal32/64/128` decimal floating-point | never vendored; fetch first (see below) |
 
 ## Quick build
 
@@ -54,13 +53,11 @@ by the `Makefile` and `build.c`:
 | Env var | Feature | Extra dependency |
 |---|---|---|
 | `CCCC_HAS_CURL=1` | URL-based `#include`/`#embed` directives and URL-aware `__has_include()`/`__has_embed()` probes; fetch knobs `--url-cache-dir`, `--url-cache-clear`, `--url-timeout`, `--url-max-size` | `libcurl` |
-| `CCCC_HAS_DECIMAL=1` | `_Decimal32/64/128` via the Intel BID library | never vendored — run `tools/fetch_intel_bid.sh` first |
 | `CCCC_HAS_NDBM=1` | `<ndbm.h>` on Linux (macOS/BSD have it natively) | `libgdbm-compat-dev` (links `-lgdbm_compat`) |
 | `CCCC_HAS_BACKTRACE=0` | opts *out* of the vendored libbacktrace | on by default |
 
 ```sh
 CCCC_HAS_CURL=1 make
-tools/fetch_intel_bid.sh && CCCC_HAS_DECIMAL=1 make
 ```
 
 ## Selecting the toolchain

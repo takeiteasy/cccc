@@ -218,7 +218,7 @@ int align_log_of(int align) {
 // value itself (see gen_addr's by-pointer param arm).
 bool param_slot_holds_pointer(Type *ty) {
     return ty->kind == TY_STRUCT || ty->kind == TY_UNION ||
-           ty->kind == TY_COMPLEX || is_wide_bitint(ty) || is_decimal(ty);
+           ty->kind == TY_COMPLEX || is_wide_bitint(ty);
 }
 
 // Alignment field for a user local's address (#1137); 0 when 8-byte slots
@@ -397,67 +397,6 @@ long long alloc_aligned_temp(VirtualMachine *vm, int bytes, int align_log) {
     return alloc_wide_bitint_temp(vm, words);
 }
 
-// Allocate a fresh stack slot for a _Decimal32/64/128 intermediate result
-// (#402). Reuses alloc_wide_bitint_temp's per-function scratch pool,
-// rounding up to whole 64-bit words (4 bytes for _Decimal32 still costs a
-// full word -- same tradeoff wide _BitInt already makes for narrow widths).
-// Same address-based rationale applies: written via DADD/DSUB/... or the
-// BID shim, never through STR_LOCAL, so no MARKI/MARKW mark is emitted and
-// the ND_VAR read-side uninit guard must exclude decimal (see is_decimal
-// checks alongside is_wide_bitint below).
-long long alloc_decimal_temp(VirtualMachine *vm, int bytes) {
-    return alloc_wide_bitint_temp(vm, (bytes + 7) / 8);
-}
-
-// Pass a _Decimal32/64/128 variadic argument by pointer to a caller-frame
-// scratch copy -- exactly one 8-byte slot regardless of the value's 4/8/16 byte
-// width, which <stdarg.h>'s va_arg dereferences via __builtin_classify_type. A
-// FIXED decimal param doesn't need this: gen_expr already yields the address of
-// the source value directly (decimal is address-based throughout codegen --
-// see alloc_decimal_temp's comment), and the callee only ever reads back
-// exactly the declared width. A variadic reader, though, picks its load
-// width from the %Hf/%Df/%DDf modifier in a printf-style format string,
-// which the compiler cannot generally correlate with the argument's actual
-// width (validate_format_call only catches a literal-format-string mismatch,
-// and only warns). So this always allocates and copies the full 16 bytes,
-// independent of arg->ty->size: a width mismatch then reads uninitialized-
-// but-in-bounds bytes from a fully-sized scratch object, never past it.
-void gen_decimal_arg_ptr(VirtualMachine *vm, Node *arg, int addr_reg) {
-    int r_src = alloc_temp_reg();
-    gen_expr(vm, arg, r_src);       // decimal value -> address of source
-    mark_temp_reg_used(r_src);
-    long long off =
-        alloc_decimal_temp(vm, 16); // always full width, not arg->ty->size
-    emit_lea3(vm, addr_reg, off);
-    // Raw word-at-a-time copy of arg->ty->size bytes (4, 8, or 16), NOT
-    // MCPY: MCPY hard-codes REG_A0/A1/A2, which this function runs
-    // interleaved with the call's own argument-register evaluation loop and
-    // would clobber earlier-placed argument registers.
-    int r_tmp = alloc_temp_reg();
-    int r_s   = alloc_temp_reg();
-    int r_d   = alloc_temp_reg();
-    emit_mov3(vm, r_s, r_src);
-    emit_mov3(vm, r_d, addr_reg);
-    if (arg->ty->size == 4) {
-        emit_rr(vm, LDR_W, r_tmp, r_s);
-        emit_rr(vm, STR_W, r_tmp, r_d);
-    } else {
-        int words = arg->ty->size / 8;
-        for (int i = 0; i < words; i++) {
-            emit_rr(vm, LDR_D, r_tmp, r_s);
-            emit_rr(vm, STR_D, r_tmp, r_d);
-            if (i + 1 < words) {
-                emit_addi3(vm, r_s, r_s, 8);
-                emit_addi3(vm, r_d, r_d, 8);
-            }
-        }
-    }
-    free_temp_reg(r_d);
-    free_temp_reg(r_s);
-    free_temp_reg(r_tmp);
-    free_temp_reg(r_src);
-}
-
 void gen_zero_size_arg(VirtualMachine *vm, Node *arg, int dest_reg) {
     gen_expr(vm, arg, REG_ZERO);
     emit_li3(vm, dest_reg, 0);
@@ -488,11 +427,9 @@ void gen_wide_bitint_unary(VirtualMachine *vm, Node *node, int dest_reg,
 // Generate `node` as a scalar 0/1 truth value in dest_reg for boolean contexts
 // (if/while/for/?: conditions, &&, ||, casts to _Bool). For ordinary scalars
 // the value the branch ops test is already correct; wide _BitInt operands are
-// address-based, so OR-reduce their words to a single 0/1 via the runtime.
-// _Decimal32/64/128 (#402) is likewise address-based -- test != 0 via DCMP
-// against a zero literal of the same width (C truthiness: nonzero is true,
-// including -0, which DCMP's quiet_equal already treats as == 0). A float is
-// tested with FNZ3 (NaN is true); a complex is true if either part is.
+// address-based, so OR-reduce their words to a single 0/1 via the runtime. A
+// float is tested with FNZ3 (NaN is true); a complex is true if either part
+// is.
 void gen_cond_expr(VirtualMachine *vm, Node *node, int dest_reg) {
     if (is_complex(node->ty)) {
         int imag_reg = (dest_reg == FREG_A7) ? FREG_A6 : FREG_A7;
@@ -513,31 +450,6 @@ void gen_cond_expr(VirtualMachine *vm, Node *node, int dest_reg) {
         emit_li3(vm, REG_A1, node->ty->size / 8);
         emit_wide_helper(vm, "__cccc_bitint_nonzero", 2);
         emit_mov3(vm, dest_reg, REG_A0);
-    } else if (is_decimal(node->ty)) {
-        int           w             = dec_width_code(node->ty);
-        unsigned char zero_bits[16] = {0};
-        long long     offset        = vm->data_ptr - vm->data_seg;
-        offset                      = (offset + (node->ty->align - 1)) &
-                                      ~(long long)(node->ty->align - 1);
-        vm->data_ptr                = vm->data_seg + offset;
-        check_data_capacity(vm, offset + node->ty->size);
-        if (!cccc_dec_encode_literal("0", w, zero_bits))
-            error_tok(vm, node->tok,
-                      "_Decimal requires a build with CCCC_HAS_DECIMAL=1");
-        memcpy(vm->data_ptr, zero_bits, (size_t)node->ty->size);
-        vm->data_ptr += node->ty->size;
-
-        int r_zero    = alloc_temp_reg();
-        emit_lda3(vm, r_zero, offset);
-        emit_mov3(vm, REG_A0, dest_reg);
-        emit_mov3(vm, REG_A1, r_zero);
-        emit_li3(vm, REG_A2, w);
-        emit_wide_op(vm, DCMP); // A0 = 0=EQ/1=LT/2=GT/3=UNORDERED
-        int tmp = alloc_temp_reg();
-        emit_li3(vm, tmp, 0);
-        emit_rrr(vm, SNE3, dest_reg, REG_A0, tmp); // nonzero iff code != EQ(0)
-        free_temp_reg(tmp);
-        free_temp_reg(r_zero);
     }
 }
 
@@ -631,11 +543,6 @@ static void emit_load_impl(VirtualMachine *vm, Type *ty, int rd, int rs_addr,
         }
         if (!is_wide_bitint(ty))
             emit_bitint_trunc(vm, ty, rd);
-    } else if (is_decimal(ty)) {
-        // _Decimal32/64/128 (#402): address-based, same as wide _BitInt.
-        // rd already holds the address (rs_addr); no value load needed.
-        if (rd != rs_addr)
-            emit_mov3(vm, rd, rs_addr);
     } else if (is_flonum(ty)) {
         emit_mem_rr(vm, ty->kind == TY_FLOAT ? FLDR_F32 : FLDR, rd, rs_addr,
                     ix);
@@ -776,13 +683,6 @@ static void emit_store_impl(VirtualMachine *vm, Type *ty, int rd_val,
         } else {
             emit_mem_rr(vm, STR_D, rd_val, rs_addr, ix);
         }
-    } else if (is_decimal(ty)) {
-        // _Decimal32/64/128 (#402): rd_val holds the source address (like
-        // wide _BitInt); rs_addr is the destination. Plain memcpy.
-        emit_mov3(vm, REG_A0, rs_addr);
-        emit_mov3(vm, REG_A1, rd_val);
-        emit_li3(vm, REG_A2, ty->size);
-        emit(vm, MCPY);
     } else if (is_flonum(ty)) {
         emit_mem_rr(vm, ty->kind == TY_FLOAT ? FSTR_F32 : FSTR, rd_val, rs_addr,
                     ix);
@@ -1041,7 +941,7 @@ static bool const_operand(Node *node, long long *value) {
 static bool int_constant(Node *node, long long *value);
 
 static bool indexed_type_ok(Type *ty) {
-    if (!ty || is_wide_bitint(ty) || is_decimal(ty))
+    if (!ty || is_wide_bitint(ty))
         return false;
     switch (ty->kind) {
         case TY_ARRAY:
@@ -1560,7 +1460,7 @@ void gen_branch(VirtualMachine *vm, Node *cond, bool when, int scratch,
             return;
         }
         case ND_NOT:
-            if (!is_wide_bitint(cond->lhs->ty) && !is_decimal(cond->lhs->ty)) {
+            if (!is_wide_bitint(cond->lhs->ty)) {
                 gen_branch(vm, cond->lhs, !when, scratch, to);
                 return;
             }

@@ -2,7 +2,7 @@
 // non-IMPLEMENTATION TU's line for a vendored single-header library
 // #include'd identically by two TUs -- one of them, but not necessarily the
 // first one captured, defines the IMPLEMENTATION-style macro ahead of its
-// own #include. push_emit_directive() (src/preprocess.c) deduped an
+// own #include. push_emit_directive() (src/core/preprocess.c) deduped an
 // identical #include line text first-wins, permanently -- so if the
 // non-defining TU's own #include was captured first (this file is command-
 // line input 0, and never defines VENDORED_1304_IMPLEMENTATION), its

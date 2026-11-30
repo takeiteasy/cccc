@@ -22,4 +22,4 @@ Check `-m` or the `-c=native` output when debugging this class: `-E` shows pre-s
 
 ## Shared runtimes
 
-`wide_bitint`, `c23_math`, `c23_mem` and `c23_strtol` each have one `runtime.c` that is both compiled into the VM and emitted verbatim as the native shim, so both agree by construction.
+`c23_math`, `c23_mem` and `c23_strtol` each have one `runtime.c` that is both compiled into the VM and emitted verbatim as the native shim, so both agree by construction. `wide_bitint/runtime.c` is shim text only: the multi-word runtime for `_BitInt(N>128)`, which the VM refuses. The VM's own `_BitInt(65..128)` helpers are `src/stdlib/wide_bitint.c`.

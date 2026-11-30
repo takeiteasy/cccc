@@ -175,7 +175,6 @@ void cc_reject_setjmp_address(VirtualMachine *vm, Node *node);
 int fop_for_type(Type *ty, int f64_op);
 int gen_flonum_arg_to_scratch(VirtualMachine *vm, Node *arg);
 int temp_regs_free(void);
-long long alloc_decimal_temp(VirtualMachine *vm, int bytes);
 long long alloc_wide_bitint_temp(VirtualMachine *vm, int words);
 Obj *find_function_definition_for_patch(HashMap *fn_defs, HashMap *static_defs,
                                         Obj *target);
@@ -293,7 +292,6 @@ void gen_addr(VirtualMachine *vm, Node *node, int dest_reg);
 void gen_complex_expr(VirtualMachine *vm, Node *node, int real_reg,
                       int imag_reg);
 void gen_cond_expr(VirtualMachine *vm, Node *node, int dest_reg);
-void gen_decimal_arg_ptr(VirtualMachine *vm, Node *arg, int addr_reg);
 void gen_expr(VirtualMachine *vm, Node *node, int dest_reg);
 void gen_stmt(VirtualMachine *vm, Node *node);
 void gen_complex_arg_ptr(VirtualMachine *vm, Node *arg, int addr_reg);

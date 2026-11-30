@@ -1323,7 +1323,7 @@ void serialize_canonical_const_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
 // VM's own behaviour byte-for-byte. This is correct on every platform:
 // the guest's RTLD_* macros (include/dlfcn.h) are derived from the real
 // host <dlfcn.h> this cccc binary was built against (init_dlfcn_macros(),
-// src/preprocess.c), not hand-transcribed, so `mode` already carries
+// src/core/preprocess.c), not hand-transcribed, so `mode` already carries
 // values the host's own dlopen() understands (#1152).
 void serialize_dlfcn_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
     // #1088-style --emit-cccc exemption: a consumer cccc already has the

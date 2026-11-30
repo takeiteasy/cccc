@@ -13,7 +13,7 @@
  * (a native round-trip test does exactly this; see docs/headers.md's "Passing
  * -I at CCCC's own bundled headers" section), but a real host compiler
  * reprocessing the CCCC-flavored content below has never heard of the
- * __CCCC_RTLD_*__ macros init_dlfcn_macros() (src/preprocess.c) injects.
+ * __CCCC_RTLD_*__ macros init_dlfcn_macros() (src/core/preprocess.c) injects.
  * __CCCC__ is absent only when a genuine host compiler is reading this
  * physical file, which only happens during serializer replay -- hand off to
  * #include_next for the host's own, self-contained <dlfcn.h> in that case.
@@ -26,7 +26,7 @@
 /* RTLD_LAZY/RTLD_NOW/RTLD_LOCAL/RTLD_GLOBAL, and any of RTLD_NOLOAD/
  * RTLD_NODELETE/RTLD_FIRST/RTLD_DEEPBIND/RTLD_BINDING_MASK the host libdl
  * has, are derived from the real host <dlfcn.h> this cccc binary was built
- * against (init_dlfcn_macros(), src/preprocess.c) rather than hand-
+ * against (init_dlfcn_macros(), src/core/preprocess.c) rather than hand-
  * transcribed here -- #1152 was exactly a hand-transcription bug: glibc's
  * RTLD_GLOBAL (0x100) was used unconditionally, but 0x100 is RTLD_FIRST on
  * macOS, a different flag entirely. A flag the host libdl doesn't have is

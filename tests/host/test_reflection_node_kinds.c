@@ -105,7 +105,6 @@
     X(ASTORE)                                                                  \
     X(RETURN_ADDR)                                                             \
     X(DYNOBJ_SIZE)                                                             \
-    X(DECIMAL_TO_CHARS)                                                        \
     X(FENCE)                                                                   \
     X(QUOTE_LAZY)                                                              \
     X(VA_NAMED_COUNT)

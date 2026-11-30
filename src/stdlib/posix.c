@@ -2,7 +2,7 @@
 //
 // This file is a thin aggregator: register_posix_functions() is the one
 // externally-referenced entry point (looked up by name in
-// src/preprocess.c's fns[] table), and it dispatches to each domain
+// src/core/preprocess.c's fns[] table), and it dispatches to each domain
 // file's own register_posix_*_functions(). The domain files themselves
 // (posix_io.c, posix_net.c, posix_poll.c, posix_wait.c, posix_dir.c,
 // posix_search.c, posix_sched.c, posix_statfs.c, posix_ipc.c,

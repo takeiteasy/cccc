@@ -3,7 +3,7 @@
 // src/stdlib/fenv.c's wrap_fe*() functions were compiled against, so every
 // guest call into <fenv.h> silently passed the wrong bit pattern through to
 // the real host function. FE_* is now injected from the actual host
-// <fenv.h> at compile time (see init_fenv_macros() in src/preprocess.c),
+// <fenv.h> at compile time (see init_fenv_macros() in src/core/preprocess.c),
 // so it is correct on whatever platform this test runs on.
 #include <fenv.h>
 #include <float.h>

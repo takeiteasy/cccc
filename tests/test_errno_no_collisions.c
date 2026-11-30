@@ -1,5 +1,5 @@
 // #813: errno.h's platform-varying codes are now derived from the real
-// host <errno.h> (see init_errno_macros() in src/preprocess.c) instead of
+// host <errno.h> (see init_errno_macros() in src/core/preprocess.c) instead of
 // a hand-maintained #ifdef __APPLE__ table. If that derivation ever
 // produced a wrong or duplicate value for two different codes, this test
 // catches it -- an O(n^2) runtime distinctness check, since these values

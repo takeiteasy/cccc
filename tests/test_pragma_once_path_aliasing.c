@@ -11,7 +11,7 @@
 // ("src/././internal.h" vs "src/./internal.h").
 //
 // Fixed by canonicalizing the map key with realpath() (pragma_once_key,
-// src/preprocess.c) on every get and put, falling back to the literal
+// src/core/preprocess.c) on every get and put, falling back to the literal
 // string for synthetic/embedded paths.
 #include "pragma_once_alias_1277.h"
 #include "pragma_once_alias_1277_via.h"

@@ -13,7 +13,7 @@ release process gates on.
 (`CCCC_GIT_DESC`, stamped in by `build.c`/`Makefile` from `git describe
 --tags --always --dirty` whenever a `.git` directory is present — absent
 from release tarballs, which have no `.git`), the host triple, and which
-optional features (`backtrace`, `decimal`, `curl`) this binary was built
+optional features (`backtrace`, `curl`) this binary was built
 with.
 
 ```

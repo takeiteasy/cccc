@@ -8,11 +8,11 @@
  * -I./include straight through to the host cc, and -I paths are searched
  * ahead of system directories) -- but the content below needs
  * __CCCC_SIZEOF_FENV_T__/__CCCC_FE_*, macros only CCCC's OWN preprocessor
- * (init_fenv_macros(), src/preprocess.c) ever injects. A real host compiler
+ * (init_fenv_macros(), src/core/preprocess.c) ever injects. A real host compiler
  * reprocessing this text from scratch has never heard of them and fails
  * outright ("use of undeclared identifier '__CCCC_SIZEOF_FENV_T__'").
  * __CCCC__ is defined unconditionally by CCCC's own preprocessor
- * (init_macros(), src/preprocess.c) before any header is ever read, so its
+ * (init_macros(), src/core/preprocess.c) before any header is ever read, so its
  * absence here means this exact physical file is being read by a genuine
  * host compiler instead -- during -c=native/-c=generated serializer
  * replay, which is the only way a non-CCCC compiler ever sees this path at
@@ -26,7 +26,7 @@
 /* fexcept_t/fenv_t are sized from the real host <fenv.h> that
  * src/stdlib/fenv.c's wrap_fe*() functions were compiled against
  * (__CCCC_SIZEOF_FEXCEPT_T__/__CCCC_SIZEOF_FENV_T__, injected by
- * init_fenv_macros() in src/preprocess.c). This matters: on macOS/arm64,
+ * init_fenv_macros() in src/core/preprocess.c). This matters: on macOS/arm64,
  * fexcept_t is 2 bytes, not the 4-byte `unsigned int` this header used to
  * assume, so fegetexceptflag() left half of the guest's output object
  * uninitialized. fenv_t is opaque either way -- guest code never inspects

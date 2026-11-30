@@ -1,6 +1,6 @@
 // #1143 regression (the same fix as test_native_bundled_include_1143.c):
 // forcing CCCC's own math.h/float.h via an absolute-path #include
-// substitution (find_cccc_bundled_header_path(), src/preprocess.c) is only
+// substitution (find_cccc_bundled_header_path(), src/core/preprocess.c) is only
 // safe when nothing else in the TU already activated the real host's own
 // <tgmath.h> type-generic macros first. Real <tgmath.h> pulls in the real
 // host's own <math.h> internally (sharing that header's own include guard)

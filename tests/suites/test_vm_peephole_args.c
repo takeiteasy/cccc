@@ -35,7 +35,7 @@ long ld_then(long double x, long after) {
 long struct_then(Triple t, long after) {
     return t.a * 1000 + t.b * 100 + t.c * 10 + after;
 }
-long bitint_then(_BitInt(200) w, long after) {
+long bitint_then(_BitInt(120) w, long after) {
     return (long)(w >> 100) * 10 + after;
 }
 // Seven live values in registers around a one-argument call.
@@ -89,7 +89,7 @@ int test_multi_register_arguments_then_another(void) {
         return 2;
     if (struct_then((Triple){1, 2, 3}, 4) != 1234)
         return 4;
-    if (bitint_then(((_BitInt(200))9 << 100) | 1, 2) != 92)
+    if (bitint_then(((_BitInt(120))9 << 100) | 1, 2) != 92)
         return 6;
     return 42;
 }

@@ -177,46 +177,6 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
             emit(vm, BTRAP);
             return;
 
-        case ND_DECIMAL_TO_CHARS: {
-            // __builtin_decimal_to_chars(buf, n, decimal_val) (#402): lowers
-            // directly to DFMT. buf(A0), n(A1), val(A2)=address, width(A3).
-            //
-            // node->cond (the decimal value) is evaluated FIRST, before buf/n:
-            // any decimal subexpression (e.g. `x - y`) emits an opaque DADD/
-            // DSUB/... op, and emit_wide_op's reset_temp_regs() call marks
-            // every temp register "free" again for the *next* allocation --
-            // exactly like is_wide_bitint_helper_op's callers already have to
-            // account for. Evaluating it last, after buf/n were already parked
-            // in T-registers, let a later gen_expr()-internal alloc_temp_reg()
-            // legally reclaim one of those "freed" T-registers mid-evaluation
-            // and silently clobber buf/n's value (caught empirically: buf's
-            // address arrived 48 bytes off at runtime). Evaluating the risky
-            // operand first sidesteps the whole hazard rather than requiring
-            // a push/pop spill for buf/n.
-            int r_val = alloc_temp_reg();
-            gen_expr(vm, node_ctl(node)->cond,
-                     r_val); // decimal operand -> its address
-            mark_temp_reg_used(r_val);
-            int r_buf = alloc_temp_reg();
-            gen_expr(vm, node->lhs, r_buf);
-            mark_temp_reg_used(r_buf);
-            int r_n = alloc_temp_reg();
-            gen_expr(vm, node->rhs, r_n);
-            mark_temp_reg_used(r_n);
-
-            emit_mov3(vm, REG_A0, r_buf);
-            emit_mov3(vm, REG_A1, r_n);
-            emit_mov3(vm, REG_A2, r_val);
-            emit_li3(vm, REG_A3, dec_width_code(node_ctl(node)->cond->ty));
-            emit_wide_op(vm, DFMT);
-            if (dest_reg != REG_ZERO)
-                emit_mov3(vm, dest_reg, REG_A0);
-            free_temp_reg(r_n);
-            free_temp_reg(r_buf);
-            free_temp_reg(r_val);
-            return;
-        }
-
         case ND_NUM:
             if (is_float16(node->ty)) {
                 if (dest_reg != REG_ZERO)
@@ -243,38 +203,6 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                 emit_rr(vm, node->ty->kind == TY_FLOAT ? FLDR_F32 : FLDR,
                         dest_reg, temp);
                 free_temp_reg(temp);
-            } else if (is_decimal(node->ty)) {
-                // _Decimal32/64/128 literal (#402): encoded to BID bits at
-                // COMPILE time (unlike the wide-_BitInt literal below, which
-                // resolves at runtime) -- there is no runtime global-init path
-                // for a static/global decimal initializer to hook into, so the
-                // bytes must already be correct in the data segment. A decimal
-                // value is address-based (never loaded into an FReg/int reg),
-                // so dest_reg receives the literal's address, not a loaded
-                // value.
-                if (!node_lit(node)->dec_digits)
-                    error_tok(
-                        vm, node->tok,
-                        "internal error: _Decimal literal missing digit text");
-
-                unsigned char bits[16];
-                if (!cccc_dec_encode_literal(node_lit(node)->dec_digits,
-                                             dec_width_code(node->ty), bits))
-                    error_tok(vm, node->tok,
-                              "_Decimal literals require a build with "
-                              "CCCC_HAS_DECIMAL=1 "
-                              "(run tools/fetch_intel_bid.sh, then `make "
-                              "CCCC_HAS_DECIMAL=1`)");
-
-                long long offset = vm->data_ptr - vm->data_seg;
-                offset           = (offset + (node->ty->align - 1)) &
-                                   ~(long long)(node->ty->align - 1);
-                vm->data_ptr     = vm->data_seg + offset;
-                check_data_capacity(vm, offset + node->ty->size);
-                memcpy(vm->data_ptr, bits, (size_t)node->ty->size);
-                vm->data_ptr += node->ty->size;
-
-                emit_lda3(vm, dest_reg, offset);
             } else if (is_wide_bitint(node->ty)) {
                 // wb/uwb literal wider than 64 bits: materialize at runtime via
                 // __cccc_bitint_from_str, reading the full-precision digit text
@@ -362,12 +290,12 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                     free_temp_reg(r_addr);
                 } else {
                     gen_addr(vm, node, dest_reg);
-                    // For scalars, load the value (wide _BitInt/_Decimal stay
-                    // as address)
+                    // For scalars, load the value (a wide _BitInt stays as
+                    // address)
                     if (node->ty->kind != TY_ARRAY &&
                         node->ty->kind != TY_STRUCT &&
                         node->ty->kind != TY_UNION &&
-                        !is_wide_bitint(node->ty) && !is_decimal(node->ty)) {
+                        !is_wide_bitint(node->ty)) {
                         emit_load(vm, node->ty, dest_reg, dest_reg);
                     }
                 }
@@ -397,8 +325,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
             // reached by pointer arithmetic is not.
             if (node->ty->kind != TY_ARRAY && node->ty->kind != TY_STRUCT &&
                 node->ty->kind != TY_UNION && node->ty->kind != TY_FUNC &&
-                node->ty->kind != TY_VLA && !is_wide_bitint(node->ty) &&
-                !is_decimal(node->ty)) {
+                node->ty->kind != TY_VLA && !is_wide_bitint(node->ty)) {
                 emit_load(vm, node->ty, dest_reg, dest_reg);
             }
             return;
@@ -428,22 +355,6 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                 gen_wide_bitint_unary(vm, node, dest_reg, "__cccc_bitint_neg");
                 return;
             }
-            if (is_decimal(node->ty)) {
-                int r_src = alloc_temp_reg();
-                gen_expr(vm, node->lhs, r_src);
-                mark_temp_reg_used(r_src);
-                long long dst_offset =
-                    node_misc(node)->ret_buffer
-                        ? (long long)node_misc(node)->ret_buffer->offset
-                        : alloc_decimal_temp(vm, node->ty->size);
-                emit_lea3(vm, REG_A0, dst_offset);
-                emit_mov3(vm, REG_A1, r_src);
-                emit_li3(vm, REG_A2, dec_width_code(node->ty));
-                emit_wide_op(vm, DNEG);
-                emit_lea3(vm, dest_reg, dst_offset);
-                free_temp_reg(r_src);
-                return;
-            }
             gen_expr(vm, node->lhs, dest_reg);
             if (is_flonum(node->ty)) {
                 emit_frr(vm, fop_for_type(node->ty, FNEG3), dest_reg, dest_reg);
@@ -455,8 +366,8 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
 
         case ND_NOT:
             if (node->lhs &&
-                (is_wide_bitint(node->lhs->ty) || is_decimal(node->lhs->ty) ||
-                 is_flonum(node->lhs->ty) || is_complex(node->lhs->ty))) {
+                (is_wide_bitint(node->lhs->ty) || is_flonum(node->lhs->ty) ||
+                 is_complex(node->lhs->ty))) {
                 gen_cond_expr(vm, node->lhs, dest_reg); // 0/1
                 emit_rr(vm, NOT3, dest_reg, dest_reg);  // logical negate of 0/1
                 return;
@@ -619,120 +530,6 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                 emit_frrr(vm, fop_for_type(node->lhs->ty, fop), dest_reg,
                           r_lhs_op, r_rhs_op);
                 free_temp_reg(r_free);
-            } else if (is_decimal(node->lhs->ty) || is_decimal(node->ty)) {
-                // _Decimal32/64/128 (#402): address-based like wide _BitInt,
-                // but dispatches to the dedicated DADD/DSUB/DMUL/DDIV/DCMP
-                // opcodes (fixed A-register convention, fully opaque to the
-                // optimizer -- see the OPS_X comment in cccc.h) instead of a
-                // CALLF helper. usual_arith_conv already rejected mixing
-                // decimal with a binary float or _BitInt operand, so
-                // node->lhs->ty == node->rhs->ty (modulo decimal-vs-decimal
-                // rank) here.
-                Type *operand_ty = node->lhs->ty;
-                int   w          = dec_width_code(operand_ty);
-                bool  is_cmp = (node->kind == ND_EQ || node->kind == ND_NE ||
-                                node->kind == ND_LT || node->kind == ND_LE);
-
-                // dest_reg may be REG_ZERO (a discarded-value expression
-                // statement, e.g. `(void)(a+b);`): REG_ZERO is hardwired to
-                // always read back 0, so staging an address through it here
-                // would silently produce a null pointer. Fall back to a fresh
-                // temp in that case -- everything else still writes the final
-                // result to dest_reg, which is the correct discard target.
-                int work_reg =
-                    (dest_reg == REG_ZERO) ? alloc_temp_reg() : dest_reg;
-                gen_expr(vm, node->lhs,
-                         work_reg); // decimal operand -> its address
-                emit_psh3(vm, work_reg);
-                gen_expr(vm, node->rhs, work_reg); // temp pool is empty here
-                // The RHS recursion may contain a call whose emit_wide_helper
-                // CALLF resets the whole temp-reg bitmap, marking work_reg's
-                // bit free again even though it still holds the live RHS value.
-                // Re-mark it used so alloc_temp_reg() below can't hand out the
-                // same register for r_rhs (which would then get silently
-                // clobbered once r_lhs is popped into that same slot).
-                mark_temp_reg_used(work_reg);
-                int r_rhs = alloc_temp_reg();
-                emit_mov3(vm, r_rhs, work_reg);
-                if (work_reg != dest_reg)
-                    free_temp_reg(work_reg);
-                int r_lhs = alloc_temp_reg();
-                emit_pop3(vm, r_lhs);
-
-                if (is_cmp) {
-                    emit_mov3(vm, REG_A0, r_lhs);
-                    emit_mov3(vm, REG_A1, r_rhs);
-                    emit_li3(vm, REG_A2, w);
-                    emit_wide_op(vm, DCMP); // A0 = 0=EQ/1=LT/2=GT/3=UNORDERED
-                    int code = alloc_temp_reg();
-                    emit_mov3(vm, code, REG_A0);
-                    int tmp = alloc_temp_reg();
-                    switch (node->kind) {
-                        case ND_EQ:
-                            emit_li3(vm, tmp, 0);
-                            emit_rrr(vm, SEQ3, dest_reg, code, tmp);
-                            break;
-                        case ND_NE:
-                            emit_li3(vm, tmp, 0);
-                            emit_rrr(vm, SNE3, dest_reg, code, tmp);
-                            break;
-                        case ND_LT:
-                            emit_li3(vm, tmp, 1);
-                            emit_rrr(vm, SEQ3, dest_reg, code, tmp);
-                            break;
-                        case ND_LE: {
-                            // LE is EQ(0) or LT(1) -- i.e. code <= 1, which
-                            // also correctly excludes GT(2) and UNORDERED(3).
-                            // code is always in [0,3], so plain signed SLE3 is
-                            // exact here.
-                            int lim = alloc_temp_reg();
-                            emit_li3(vm, lim, 1);
-                            emit_rrr(vm, SLE3, dest_reg, code, lim);
-                            free_temp_reg(lim);
-                            break;
-                        }
-                        default:
-                            break;
-                    }
-                    free_temp_reg(tmp);
-                    free_temp_reg(code);
-                } else {
-                    long long dst_offset;
-                    if (node_misc(node)->ret_buffer)
-                        dst_offset =
-                            (long long)node_misc(node)->ret_buffer->offset;
-                    else
-                        dst_offset = alloc_decimal_temp(vm, operand_ty->size);
-
-                    int decimal_op;
-                    switch (node->kind) {
-                        case ND_ADD:
-                            decimal_op = DADD;
-                            break;
-                        case ND_SUB:
-                            decimal_op = DSUB;
-                            break;
-                        case ND_MUL:
-                            decimal_op = DMUL;
-                            break;
-                        case ND_DIV:
-                            decimal_op = DDIV;
-                            break;
-                        default:
-                            error_tok(vm, node->tok,
-                                      "unsupported _Decimal operator");
-                            decimal_op = DADD;
-                    }
-
-                    emit_lea3(vm, REG_A0, dst_offset);
-                    emit_mov3(vm, REG_A1, r_lhs);
-                    emit_mov3(vm, REG_A2, r_rhs);
-                    emit_li3(vm, REG_A3, w);
-                    emit_wide_op(vm, decimal_op);
-                    emit_lea3(vm, dest_reg, dst_offset);
-                }
-                free_temp_reg(r_rhs);
-                free_temp_reg(r_lhs);
             } else if (is_wide_bitint(node->lhs->ty) ||
                        is_wide_bitint(node->ty)) {
                 // Wide _BitInt operations: delegate to runtime helpers.
@@ -741,18 +538,18 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                 Type *operand_ty = node->lhs->ty;
                 bool  wide_op    = is_wide_bitint(operand_ty);
 
-                // See the matching decimal-binop REG_ZERO note above: dest_reg
-                // may be a discarded-value expression statement, so stage
-                // through a fresh temp in that case rather than REG_ZERO.
+                // dest_reg may be REG_ZERO (a discarded-value expression
+                // statement, e.g. `(void)(a+b);`), which always reads back 0,
+                // so stage through a fresh temp in that case.
                 int work_reg =
                     (dest_reg == REG_ZERO) ? alloc_temp_reg() : dest_reg;
                 gen_expr(vm, node->lhs, work_reg);
                 emit_psh3(vm, work_reg);
                 gen_expr(vm, node->rhs, work_reg); // temp pool is empty here
-                // See the decimal-binop comment above: a CALLF inside the RHS
-                // (emit_wide_helper, e.g. a bitwise/comparison wide-_BitInt op)
-                // resets the temp-reg bitmap, so re-mark work_reg used before
-                // anything else can be allocated over it.
+                // A CALLF inside the RHS (emit_wide_helper, e.g. a
+                // bitwise/comparison wide-_BitInt op) resets the temp-reg
+                // bitmap, so re-mark work_reg used before anything else can be
+                // allocated over it.
                 mark_temp_reg_used(work_reg);
                 int r_rhs = alloc_temp_reg();
                 emit_mov3(vm, r_rhs, work_reg);
@@ -1111,9 +908,9 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
             // are addresses)
             if (node->ty &&
                 (node->ty->kind == TY_STRUCT || node->ty->kind == TY_UNION ||
-                 is_wide_bitint(node->ty) || is_decimal(node->ty))) {
-                // Struct/union/wide-_BitInt/_Decimal assignment: memcpy from
-                // RHS to LHS (#402: decimal is address-based, same as these)
+                 is_wide_bitint(node->ty))) {
+                // Struct/union/wide-_BitInt assignment: memcpy from RHS to
+                // LHS
                 int r_src = alloc_temp_reg();
                 gen_expr(vm, node->rhs, r_src); // RHS is address
                 mark_temp_reg_used(r_src);
@@ -1366,7 +1163,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                 return;
             }
             // C truthiness, not truncation: (_Bool)0.5 is 1.
-            if (node->ty->kind == TY_BOOL && !is_decimal(node->lhs->ty) &&
+            if (node->ty->kind == TY_BOOL &&
                 (is_flonum(node->lhs->ty) || is_complex(node->lhs->ty))) {
                 if (dest_reg == REG_ZERO)
                     gen_expr(vm, node->lhs, REG_ZERO);
@@ -1489,170 +1286,6 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                     emit_li3(vm, REG_A6, !src->is_unsigned);
                     emit_wide_helper(vm, "__cccc_bitint_extend", 7);
                     emit_lea3(vm, dest_reg, dst_offset);
-                    return;
-                }
-            }
-            // _Decimal32/64/128 conversion handling (#402): address-based, like
-            // wide _BitInt above, but dispatches to DFROMI/DTOI/DFROMBITS/
-            // DTOBITS/DCVT instead of a bitint runtime helper.
-            if (is_decimal(node->lhs->ty) || is_decimal(node->ty)) {
-                Type *src = node->lhs->ty;
-                Type *dst = node->ty;
-                if (is_decimal(dst) && !is_decimal(src)) {
-                    long long dst_offset =
-                        node_misc(node)->ret_buffer
-                            ? (long long)node_misc(node)->ret_buffer->offset
-                            : alloc_decimal_temp(vm, dst->size);
-                    emit_lea3(vm, REG_A0, dst_offset);
-                    if (is_flonum(src)) {
-                        // binary float/double -> decimal: bit-reinterpret via
-                        // FR2R/FR2R_F32 (float reg's raw bits -> int reg), then
-                        // DFROMBITS. FR2R_F32 for an f32 source packs just the
-                        // 32-bit float pattern (not a misread of the full
-                        // 64-bit double pattern FReg would otherwise hold it
-                        // as).
-                        int r_tmp = alloc_temp_reg();
-                        gen_expr(vm, node->lhs, r_tmp); // src in a float reg
-                        emit_rr(vm, src->kind == TY_FLOAT ? FR2R_F32 : FR2R,
-                                REG_A1, r_tmp);
-                        free_temp_reg(r_tmp);
-                        emit_lea3(vm, REG_A0, dst_offset);
-                        emit_li3(vm, REG_A2, dec_width_code(dst));
-                        emit_li3(vm, REG_A3, src->kind == TY_FLOAT ? 1 : 0);
-                        emit_wide_op(vm, DFROMBITS);
-                    } else {
-                        // int -> decimal
-                        gen_expr(vm, node->lhs, REG_A1);
-                        emit_lea3(vm, REG_A0,
-                                  dst_offset); // REG_A1 may share REG_A0's
-                                               // slot; reload
-                        emit_li3(vm, REG_A2, dec_width_code(dst));
-                        emit_li3(vm, REG_A3, src->is_unsigned ? 1 : 0);
-                        emit_wide_op(vm, DFROMI);
-                    }
-                    emit_lea3(vm, dest_reg, dst_offset);
-                    return;
-                } else if (!is_decimal(dst) && is_decimal(src)) {
-                    // dest_reg holds the source address directly (#838): no
-                    // fresh temp is held across anything here, matching the
-                    // O(1)-per-level discipline the binop branches use, so a
-                    // decimal cast nested in a deep operand chain costs no
-                    // extra register. dest_reg is written last in every arm
-                    // below (result overwrites the address it started with).
-                    // Exception: dest_reg may be REG_ZERO (discarded-value
-                    // statement, e.g. `(void)(_Decimal64)d;`) -- REG_ZERO
-                    // always reads back 0, so staging the source address
-                    // through it would hand DTOI/DTOBITS/DCMP a null pointer.
-                    // Use a fresh temp in that case instead.
-                    int r_src =
-                        (dest_reg == REG_ZERO) ? alloc_temp_reg() : dest_reg;
-                    gen_expr(vm, node->lhs, r_src); // address of decimal value
-                    // node->lhs may be a call (e.g. a decimal-returning FFI
-                    // function) whose CALLF resets the temp-reg bitmap. The
-                    // TY_BOOL arm below allocates r_zero before r_src is fully
-                    // consumed -- re-mark r_src used so that alloc can't hand
-                    // out the same register out from under it.
-                    mark_temp_reg_used(r_src);
-                    if (is_flonum(dst)) {
-                        emit_mov3(vm, REG_A0, r_src);
-                        emit_li3(vm, REG_A1, dec_width_code(src));
-                        emit_li3(vm, REG_A2, dst->kind == TY_FLOAT ? 1 : 0);
-                        emit_wide_op(vm, DTOBITS); // A0 = raw f32/f64 bits
-                        // R2FR reinterprets the full 64 bits of A0 as a double
-                        // bit pattern -- wrong for an f32 destination, where
-                        // cccc_dec_to_bin packed only a 32-bit float pattern
-                        // into the low half of A0 (upper bits zero). R2FR_F32
-                        // is the f32-specific counterpart that does this
-                        // correctly (same convention I2F3_F32/FR2R_F32 use
-                        // elsewhere for float-reg bit transfers).
-                        emit_rr(vm, dst->kind == TY_FLOAT ? R2FR_F32 : R2FR,
-                                dest_reg, REG_A0);
-                    } else if (dst->kind == TY_BOOL) {
-                        // (_Bool) is a truthiness test (nonzero -> 1): DCMP
-                        // against a zero literal of src's width, same test as
-                        // gen_cond_expr's decimal branch, but reusing r_src
-                        // (already evaluated above) instead of re-evaluating
-                        // node->lhs, which could duplicate side effects.
-                        int           w             = dec_width_code(src);
-                        unsigned char zero_bits[16] = {0};
-                        long long     zoff = vm->data_ptr - vm->data_seg;
-                        zoff               = (zoff + (src->align - 1)) &
-                                             ~(long long)(src->align - 1);
-                        vm->data_ptr       = vm->data_seg + zoff;
-                        check_data_capacity(vm, zoff + src->size);
-                        if (!cccc_dec_encode_literal("0", w, zero_bits))
-                            error_tok(vm, node->tok,
-                                      "_Decimal requires a build with "
-                                      "CCCC_HAS_DECIMAL=1");
-                        memcpy(vm->data_ptr, zero_bits, (size_t)src->size);
-                        vm->data_ptr += src->size;
-
-                        int r_zero    = alloc_temp_reg();
-                        emit_lda3(vm, r_zero, zoff);
-                        emit_mov3(vm, REG_A0, r_src);
-                        emit_mov3(vm, REG_A1, r_zero);
-                        emit_li3(vm, REG_A2, w);
-                        emit_wide_op(vm, DCMP);
-                        int tmp = alloc_temp_reg();
-                        emit_li3(vm, tmp, 0);
-                        emit_rrr(vm, SNE3, dest_reg, REG_A0, tmp);
-                        free_temp_reg(tmp);
-                        free_temp_reg(r_zero);
-                    } else {
-                        // decimal -> int (truncating, C semantics)
-                        emit_mov3(vm, REG_A0, r_src);
-                        emit_li3(vm, REG_A1, dec_width_code(src));
-                        emit_li3(vm, REG_A2, dst->is_unsigned ? 1 : 0);
-                        emit_wide_op(vm, DTOI);
-                        emit_mov3(vm, dest_reg, REG_A0);
-                        if (dst->kind == TY_CHAR)
-                            emit_rr(vm, dst->is_unsigned ? ZX1 : SX1, dest_reg,
-                                    dest_reg);
-                        else if (dst->kind == TY_SHORT)
-                            emit_rr(vm, dst->is_unsigned ? ZX2 : SX2, dest_reg,
-                                    dest_reg);
-                        else if (dst->kind == TY_INT ||
-                                 (dst->kind == TY_ENUM && dst->size == 4))
-                            emit_rr(vm, dst->is_unsigned ? ZX4 : SX4, dest_reg,
-                                    dest_reg);
-                        else if (dst->kind == TY_BITINT && !is_wide_bitint(dst))
-                            emit_bitint_trunc(vm, dst, dest_reg);
-                    }
-                    if (r_src != dest_reg)
-                        free_temp_reg(r_src);
-                    return;
-                } else if (is_decimal(src) && is_decimal(dst)) {
-                    // Same dest_reg discipline (and REG_ZERO exception) as the
-                    // decimal->non-decimal arm above -- with one more wrinkle:
-                    // a fixed decimal FFI/native argument in register position
-                    // evaluates its expression with dest_reg == REG_A0+i
-                    // directly (see the "generic branch" callers of gen_expr
-                    // with REG_A0+int_arg_idx for a decimal arg). So r_src can
-                    // legitimately alias REG_A0 here. emit_mov3(REG_A1, r_src)
-                    // MUST run before emit_lea3(REG_A0, dst_offset) clobbers it
-                    // -- reading r_src first makes the sequence correct
-                    // regardless of which register it aliases.
-                    int r_src =
-                        (dest_reg == REG_ZERO) ? alloc_temp_reg() : dest_reg;
-                    gen_expr(vm, node->lhs, r_src);
-                    // node->lhs may be a call; re-mark r_src used in case its
-                    // CALLF reset the temp-reg bitmap (matches the cast arm
-                    // above -- alloc_decimal_temp itself never allocates a
-                    // temp reg, but this keeps the two arms' discipline
-                    // identical and independent of that implementation detail).
-                    mark_temp_reg_used(r_src);
-                    long long dst_offset =
-                        node_misc(node)->ret_buffer
-                            ? (long long)node_misc(node)->ret_buffer->offset
-                            : alloc_decimal_temp(vm, dst->size);
-                    emit_mov3(vm, REG_A1, r_src);
-                    emit_lea3(vm, REG_A0, dst_offset);
-                    emit_li3(vm, REG_A2, dec_width_code(dst));
-                    emit_li3(vm, REG_A3, dec_width_code(src));
-                    emit_wide_op(vm, DCVT);
-                    emit_lea3(vm, dest_reg, dst_offset);
-                    if (r_src != dest_reg)
-                        free_temp_reg(r_src);
                     return;
                 }
             }
@@ -1843,8 +1476,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                 // it -- then the env address last, so a savemask expression
                 // containing a call can't clobber the register the env
                 // address lands in (a CALL clobbers caller-saved temps
-                // regardless of the temp-reg allocator's bookkeeping; see the
-                // decimal-op case earlier in this file for the same hazard).
+                // regardless of the temp-reg allocator's bookkeeping).
                 reset_temp_regs();
                 if (is_sig && node->args->next) {
                     int r_mask = alloc_temp_reg();
@@ -2096,23 +1728,6 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                 // Slots 0-7 use REG_A0-A7; slots 8+ are pushed on the VM stack.
                 reset_temp_regs();
 
-                // #402/#830: libffi has no decimal ffi_type, so a _Decimal
-                // return through
-                // FFI would be mis-marshalled as a 64-bit int/double slot
-                // rather than rejected. Remains out of scope here; see #830.
-                if (is_decimal(node->ty))
-                    error_tok(
-                        vm, node->tok,
-                        "_Decimal return values through FFI calls are not "
-                        "supported");
-
-                // #829: a decimal argument in the *variadic tail* of an FFI
-                // call (our own cccc_printf/cccc_fprintf/... engine, which
-                // expects a pointer for %Hf/%Df/%DDf) is passed by pointer --
-                // see gen_decimal_arg_ptr. A FIXED decimal FFI parameter has no
-                // such convention to lean on (no libffi decimal ffi_type
-                // exists), so it stays rejected; that by-value FFI case is
-                // #830's scope.
                 bool ffi_is_variadic_call =
                     node->func_ty && node->func_ty->is_variadic;
                 int ffi_fixed_param_count = 0;
@@ -2169,11 +1784,6 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                         error_tok(vm, arg->tok,
                                   "complex arguments through variadic FFI "
                                   "calls are not supported");
-                    } else if (is_decimal(arg->ty) && !ffi_arg_is_vararg) {
-                        error_tok(
-                            vm, arg->tok,
-                            "_Decimal arguments through FFI calls are not "
-                            "supported");
                     }
                     nargs++;
                 }
@@ -2203,10 +1813,6 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                         free_temp_reg(fs);
                     } else if (is_complex(arg->ty)) {
                         gen_complex_arg_ptr(vm, arg, REG_T0);
-                    } else if (is_decimal(arg->ty)) {
-                        // #829: only reachable here for a variadic-tail decimal
-                        // arg -- a fixed one already errored out above.
-                        gen_decimal_arg_ptr(vm, arg, REG_T0);
                     } else {
                         gen_expr(vm, arg, REG_T0);
                     }
@@ -2250,10 +1856,6 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                         free_temp_reg(fs);
                     } else if (is_complex(arg->ty)) {
                         gen_complex_arg_ptr(vm, arg, REG_A0 + i);
-                    } else if (is_decimal(arg->ty)) {
-                        // #829: only reachable here for a variadic-tail decimal
-                        // arg -- a fixed one already errored out above.
-                        gen_decimal_arg_ptr(vm, arg, REG_A0 + i);
                     } else {
                         gen_expr(vm, arg, REG_A0 + i);
                     }
@@ -2430,16 +2032,6 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                     } else if (is_complex(arg->ty)) {
                         gen_complex_arg_ptr(vm, arg, REG_T0);
                         emit_psh3(vm, REG_T0);
-                    } else if (is_decimal(arg->ty) && is_variadic_call &&
-                               j >= fixed_param_count) {
-                        // Decimal variadic tail arg (#829), stack-passed: same
-                        // padded-scratch-copy rationale as
-                        // gen_decimal_arg_ptr's comment below. A fixed decimal
-                        // param at a stack position instead falls to the
-                        // generic branch, matching #402's existing
-                        // address-passthrough ABI.
-                        gen_decimal_arg_ptr(vm, arg, REG_T0);
-                        emit_psh3(vm, REG_T0);
                     } else {
                         // Integer/pointer arg: evaluate to temp reg, push
                         gen_expr(vm, arg, REG_T0);
@@ -2540,19 +2132,6 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                                 arg->ty->kind == TY_FLOAT;
                             float_arg_idx++;
                         }
-                    }
-                } else if (is_decimal(arg->ty) && is_vararg) {
-                    // Decimal variadic tail arg (#829, follow-up to #402's
-                    // "deferred" rejection): pass by pointer to a fresh,
-                    // width-independent scratch copy -- see
-                    // gen_decimal_arg_ptr's comment. A FIXED decimal param
-                    // falls through to the generic branch below instead,
-                    // unchanged from #402: gen_expr's address-based decimal
-                    // representation already gives the right by-address ABI
-                    // with no extra copy needed.
-                    if (int_arg_idx < 8) {
-                        gen_decimal_arg_ptr(vm, arg, REG_A0 + int_arg_idx);
-                        int_arg_idx++;
                     }
                 } else if (is_complex(arg->ty)) {
                     if (int_arg_idx < 8) {

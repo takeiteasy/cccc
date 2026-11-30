@@ -1,3 +1,4 @@
+// CCCC_VM_SKIP: _BitInt wider than 128 bits runs only under -c=native
 // #1121 previously made -c=native/-m hard-error on any _BitInt(N>128)
 // ("exceeds 128 bits, which has no native/-m lowering") rather than silently
 // truncate into the wrong-width container (the #824 no-lossy-emulation

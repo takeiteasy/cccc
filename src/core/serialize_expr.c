@@ -2982,15 +2982,6 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             break;
         }
 
-        case ND_DECIMAL_TO_CHARS:
-            // #402, CCCC_HAS_DECIMAL builds only. Unlike every other builtin
-            // here there is no host equivalent to lower to -- clang and gcc
-            // have no _Decimal support at all -- so this fails loudly rather
-            // than fabricating a call that would not link.
-            error("cccc: _Decimal is not supported in native/serialized output "
-                  "(__builtin_decimal_to_chars has no host equivalent)");
-            break;
-
         case ND_MACRO_CALL:
         case ND_INIT_SPLICE:
         case ND_QUOTE_LAZY:

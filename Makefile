@@ -9,8 +9,8 @@
 # Optional features are detected here:
 #   libbacktrace   vendor/libbacktrace submodule (CCCC_HAS_BACKTRACE=0 opts out)
 #   readline       REPL line editing (pkg-config, then Homebrew keg paths)
-#   curl, decimal, ndbm   opt-in: CCCC_HAS_CURL=1, CCCC_HAS_DECIMAL=1,
-#                         CCCC_HAS_NDBM=1 (same variables as build.c)
+#   curl, ndbm            opt-in: CCCC_HAS_CURL=1, CCCC_HAS_NDBM=1 (same
+#                         variables as build.c)
 # A fresh clone with a system `cc` and libffi always produces a working
 # compiler.
 
@@ -108,17 +108,6 @@ endif
 ifneq ($(filter-out 0,$(CCCC_HAS_CURL)),)
 	CFLAGS += -DCCCC_HAS_CURL=1 $(shell $(PKG_CONFIG) --cflags libcurl 2>/dev/null)
 	LDFLAGS += $(or $(shell $(PKG_CONFIG) --libs libcurl 2>/dev/null),-lcurl)
-endif
-
-# Opt-in Intel BID decimal FP (tools/fetch_intel_bid.sh builds it).
-ifneq ($(filter-out 0,$(CCCC_HAS_DECIMAL)),)
-	CCCC_BID_PREFIX ?= build/intel-bid
-	ifneq ($(wildcard $(CCCC_BID_PREFIX)/lib/libbid.a),)
-		CFLAGS += -DCCCC_HAS_DECIMAL=1 -I$(CCCC_BID_PREFIX)/src
-		LDFLAGS += $(CCCC_BID_PREFIX)/lib/libbid.a
-	else
-		$(warning CCCC_HAS_DECIMAL=1 but $(CCCC_BID_PREFIX)/lib/libbid.a is missing; run tools/fetch_intel_bid.sh. Building without decimal FP.)
-	endif
 endif
 
 # Opt-in ndbm on Linux (libgdbm-compat); macOS ships ndbm in libc.

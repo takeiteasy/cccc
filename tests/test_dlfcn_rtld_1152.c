@@ -5,7 +5,7 @@
 // flag -- so a guest asking for RTLD_GLOBAL on macOS actually passed
 // RTLD_FIRST to the real host dlopen(). Fixed by deriving every RTLD_*
 // value from the real host <dlfcn.h> this cccc binary was built against
-// (init_dlfcn_macros(), src/preprocess.c) instead of hand-transcribing
+// (init_dlfcn_macros(), src/core/preprocess.c) instead of hand-transcribing
 // them, the same pattern init_errno_macros() uses for errno.h (#779/#813).
 //
 // This test pins the host's real numbers per platform, which is what
@@ -13,7 +13,7 @@
 // bundled header out of date) now that the values themselves are no longer
 // hand-transcribed. Deliberately no bare #else arm on the platform split:
 // CCCC also predefines __FreeBSD__/__NetBSD__/__sun for guests
-// (src/preprocess.c), and a fallback arm here would just reintroduce, in
+// (src/core/preprocess.c), and a fallback arm here would just reintroduce, in
 // the test, the transcribed table the header itself stopped carrying.
 #include <dlfcn.h>
 #include <stdio.h>

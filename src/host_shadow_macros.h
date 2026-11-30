@@ -11,7 +11,7 @@
 // `#include <unistd.h>`/`<poll.h>`/`<sched.h>`/`<locale.h>` always resolves
 // to the real system header. Under self-hosting (`cccc -c=native src/*.c
 // ...`), those same files are guest input, and search_include_paths()'s
-// force_cccc policy (src/preprocess.c) resolves every standard header CCCC
+// force_cccc policy (src/core/preprocess.c) resolves every standard header CCCC
 // knows about to CCCC's own bundled, canonically-numbered copy instead --
 // so the translation tables collapse to identity and an untranslated
 // canonical constant reaches the real host libc.

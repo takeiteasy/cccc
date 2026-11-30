@@ -1593,11 +1593,10 @@ static void convert_pp_number(VirtualMachine *vm, Token *tok) {
     // still used to locate where the numeric text ends (a plain decimal
     // digit sequence like "1" in "1dd" is valid strtold() syntax too), but
     // its *value* is discarded for a decimal literal: strtold() would
-    // binary-round the value before BID ever saw the digit text, defeating
-    // the entire point of a decimal type. tok->fval is left at 0.0 and
-    // tok->dec_digits carries the verbatim (separator-stripped) digit text
-    // instead, encoded to BID bits at codegen time (compile-time only,
-    // requires CCCC_HAS_DECIMAL). A hex-float mantissa never takes a
+    // binary-round the value, defeating the point of a decimal type.
+    // tok->fval is left at 0.0 and tok->dec_digits carries the verbatim
+    // (separator-stripped) digit text instead, which the lowered output
+    // spells as written. A hex-float mantissa never takes a
     // decimal suffix -- decimal-floating-constant is a distinct grammar
     // production from hexadecimal-floating-constant -- so "0x1p3df" is
     // rejected below exactly like today's "0x1p3d" would be.
@@ -2645,7 +2644,7 @@ void cc_output_preprocessed(FILE *f, VirtualMachine *vm, Token *tok) {
     // Re-emit any libraries queued via #pragma cccc link() using CCCC's own
     // spelling (#1149, resolved: emit the round-tripping form rather than
     // "#pragma comment(lib, ...)"). That prior spelling wasn't an alternate
-    // input syntax either -- handle_pragma_body (src/preprocess.c) has no
+    // input syntax either -- handle_pragma_body (src/core/preprocess.c) has no
     // `comment` branch, so it's silently ignored on input and never reaches
     // pragma_link_libs. "#pragma cccc link(...)" IS parsed back on input by
     // the same handler, so re-feeding this -E output to cccc preserves the

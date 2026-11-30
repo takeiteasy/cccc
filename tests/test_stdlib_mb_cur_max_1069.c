@@ -13,7 +13,7 @@
 //
 // This file deliberately does NOT assert a specific MB_CUR_MAX value.
 // stdlib.h is on neither is_compiler_owned_header nor
-// is_cccc_supplied_only_header (src/preprocess.c), so under -c=native the
+// is_cccc_supplied_only_header (src/core/preprocess.c), so under -c=native the
 // captured `#include <stdlib.h>` replays verbatim and resolves to the
 // *host*'s own header at native-compile time -- only what C itself
 // guarantees (1 <= MB_CUR_MAX <= MB_LEN_MAX, and MB_CUR_MAX == 1 in the
