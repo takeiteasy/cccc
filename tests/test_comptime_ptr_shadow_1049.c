@@ -1,5 +1,5 @@
 // Ticket #1049: GetComptimePtr()'s shadow Obj (make_comptime_shadow_obj,
-// src/macros.c) used to be linked onto vm->compiler.globals -- a scratch
+// src/cccc/macros.c) used to be linked onto vm->compiler.globals -- a scratch
 // per-TU list -- rather than the merged program (macro_globals/prog), and
 // only *after* main.c had already snapshotted merged_prog. The shadow never
 // reached codegen_func.c's data-segment offset-allocation loop, so its

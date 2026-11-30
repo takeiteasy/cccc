@@ -7,7 +7,7 @@
 // __attribute__-bearing declaration under --use-system-headers) expands to
 // exactly this shape: `name proto __asm__ ("realname") __THROW`, i.e. the
 // asm-label comes BEFORE the trailing attribute, not after. declarator()
-// (src/parse_types.c) only ever looked for one attribute-list pass followed
+// (src/core/parse_types.c) only ever looked for one attribute-list pass followed
 // by one asm_label() call -- an attribute list AFTER the asm-label was never
 // consumed, and the leftover "__attribute__" token where a ';' or '{' was
 // expected produced the misleading "expected '{'" diagnostic. Fixed by

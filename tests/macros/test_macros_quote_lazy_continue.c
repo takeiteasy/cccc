@@ -1,5 +1,5 @@
 // Ticket #1242: `continue` is checked against vm->compiler.cont_label, a
-// separate code path from `break`'s brk_label check (src/parse_stmt.c) --
+// separate code path from `break`'s brk_label check (src/core/parse_stmt.c) --
 // verify it independently, composed the same way as the break test (a
 // QuoteLazy() loop body spliced into an outer Quote()-built for loop), and
 // also verify the lazy fragment can reference the outer accumulator (`sum`)

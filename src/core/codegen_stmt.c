@@ -337,7 +337,7 @@ void gen_stmt(VirtualMachine *vm, Node *node) {
                 } else if (is_complex(node->lhs->ty)) {
                     // A complex value lives in two float registers; store
                     // both halves into a fresh RETBUF buffer and return its
-                    // address, as for a vector.
+                    // address.
                     int br = alloc_temp_reg();
                     int bi = alloc_temp_reg();
                     gen_complex_expr(vm, node->lhs, br, bi);
@@ -352,29 +352,6 @@ void gen_stmt(VirtualMachine *vm, Node *node) {
 
                     free_temp_reg(bi);
                     free_temp_reg(br);
-                    free_temp_reg(r_dest);
-                } else if (is_vector(node->lhs->ty)) {
-                    // Vector return (#714): unlike struct/union, the value
-                    // lives in a vregs[] register (gen_vector_expr), not memory
-                    // -- there is no source address to MCPY from. Materialize
-                    // the value into a vreg, then VSTR it into a fresh RETBUF
-                    // buffer and return that buffer's address, mirroring the
-                    // struct path.
-                    int v_src = alloc_temp_reg();
-                    gen_expr(vm, node->lhs,
-                             v_src); // vector value -> vregs[v_src]
-                    // Belt-and-suspenders as with the struct/wide-_BitInt path
-                    // above: node->lhs may contain a nested call that resets
-                    // the temp allocator's free list.
-                    mark_temp_reg_used(v_src);
-
-                    emit(vm, RETBUF);              // buffer address -> REG_A0
-                    int r_dest = alloc_temp_reg();
-                    emit_mov3(vm, r_dest, REG_A0); // Save buffer address
-                    emit_rrs(vm, VSTR, v_src, r_dest, node->lhs->ty->size);
-                    emit_mov3(vm, REG_A0, r_dest); // Return buffer address
-
-                    free_temp_reg(v_src);
                     free_temp_reg(r_dest);
                 } else if (is_flonum(node->lhs->ty)) {
                     gen_expr(vm, node->lhs, FREG_A0);
@@ -832,7 +809,6 @@ int assign_stack_offsets(VirtualMachine *vm, Obj *fn) {
             } else if (var->ty->kind == TY_STRUCT ||
                        var->ty->kind == TY_UNION ||
                        var->ty->kind == TY_COMPLEX ||
-                       var->ty->kind == TY_VECTOR ||
                        (var->ty->kind == TY_BITINT && var->ty->size > 8) ||
                        (is_decimal(var->ty) && var->ty->size > 8)) {
                 // #402: _Decimal128 is 16 bytes (2 words) -- _Decimal32/64

@@ -1,6 +1,6 @@
 // #981: a genuine user allocation (malloc & co, ALLOC_KIND_USER) sitting
 // above a heap-reclamation watermark must pin the bump pointer at its own
-// end -- heap_rewind_to (src/ops.c) must never sweep past it. Declares a
+// end -- heap_rewind_to (src/core/ops.c) must never sweep past it. Declares a
 // VLA, then mallocs (landing above the VLA in the bump allocator), then
 // lets the VLA's block exit, then does substantial further VLA churn (many
 // more block-exit reclamations). If the malloc'd block were not pinned,

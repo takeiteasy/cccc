@@ -2,12 +2,12 @@
 // (`T *x = &(T){...};`) whose type T is declared in an *included* header,
 // not the primary file, lost its anonymous backing global entirely under
 // -c=native -- the compound literal's synthesized storage
-// (rename_anon_globals(), src/serialize_program.c) inherits obj->tok from
-// the *type*'s name/tag token (new_var(), src/parse_core.c), and
+// (rename_anon_globals(), src/core/serialize_program.c) inherits obj->tok from
+// the *type*'s name/tag token (new_var(), src/core/parse_core.c), and
 // global_is_header_supplied() misread that as "this global is already
 // supplied by the header's own replayed #include", suppressing both its
 // forward declaration and its definition while the reference to it
-// (serialize_reloc_init(), src/serialize_decl.c) was still emitted --
+// (serialize_reloc_init(), src/core/serialize_decl.c) was still emitted --
 // producing a real host compiler's "use of undeclared identifier
 // '__cccc_TypeName_N'". Reproduced directly against src/type.c's own
 // scalar-type singleton pattern (`Type *ty_decimal64 = &(Type){...};`).

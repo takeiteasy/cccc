@@ -10,8 +10,6 @@ typedef struct {
     long a, b, c;
 } Triple;
 
-typedef int V4 __attribute__((vector_size(16)));
-
 long take8(long a, long b, long c, long d, long e, long f, long g, long h) {
     return a + 2 * b + 3 * c + 4 * d + 5 * e + 6 * f + 7 * g + 8 * h;
 }
@@ -36,9 +34,6 @@ long ld_then(long double x, long after) {
 }
 long struct_then(Triple t, long after) {
     return t.a * 1000 + t.b * 100 + t.c * 10 + after;
-}
-long vec_then(V4 v, long after) {
-    return v[0] * 1000 + v[3] * 10 + after;
 }
 long bitint_then(_BitInt(200) w, long after) {
     return (long)(w >> 100) * 10 + after;
@@ -94,8 +89,6 @@ int test_multi_register_arguments_then_another(void) {
         return 2;
     if (struct_then((Triple){1, 2, 3}, 4) != 1234)
         return 4;
-    if (vec_then((V4){1, 2, 3, 4}, 5) != 1045)
-        return 5;
     if (bitint_then(((_BitInt(200))9 << 100) | 1, 2) != 92)
         return 6;
     return 42;

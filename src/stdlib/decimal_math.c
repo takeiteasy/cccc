@@ -1,7 +1,7 @@
 // _Decimal32/64/128 <math.h> transcendentals (tracker #828, phase 2 of #402):
 // bid{32,64,128}_{sqrt,exp,log,pow,sin,cos,...} exposed as a real stdlib
 // module (unlike src/stdlib/decimal.c's arithmetic shim, which is called
-// directly from src/ops.c's D* opcodes and is NOT FFI-registered). Every
+// directly from src/core/ops.c's D* opcodes and is NOT FFI-registered). Every
 // entry point here goes through the ordinary cc_register_cfunc() path: a
 // guest calls a typed wrapper (sqrtd64(), powd128(), ...) declared in
 // include/decimal_math.h, which forwards to one of the six op-dispatch

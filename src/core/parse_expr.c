@@ -272,7 +272,7 @@ void eval_complex(VirtualMachine *vm, Node *node, double *re, double *im) {
 // runs inside the *compiler* process, not the guest VM, so it must never
 // observe or perturb the host FP environment. The outermost call wraps the
 // whole recursive fold in a save/restore fenv barrier (mirroring
-// src/macros.c's fenv_barrier_begin/end around comptime vm_eval()); nested
+// src/cccc/macros.c's fenv_barrier_begin/end around comptime vm_eval()); nested
 // recursive calls skip the barrier since it's already in effect.
 static void eval_decimal_rec(VirtualMachine *vm, Node *node, int w, void *out) {
     add_type(vm, node);
@@ -399,7 +399,7 @@ void eval_decimal(VirtualMachine *vm, Node *node, int w, void *out) {
     // verified platform). Round-tripping that dirty state through
     // fegetenv()/fesetenv() here would silently reintroduce it after our
     // own feclearexcept() below. The guest program's actual clean-start
-    // guarantee comes from cc_run() (src/vm.c) resetting the host FP
+    // guarantee comes from cc_run() (src/core/vm.c) resetting the host FP
     // environment exactly once, immediately before the compiled program
     // begins executing -- this function only needs to (a) fold under a
     // fixed, known rounding mode regardless of ambient state, and (b) not
@@ -672,17 +672,6 @@ static bool is_compound_assign(Token *tok) {
 
 Node *assign(VirtualMachine *vm, Token **rest, Token *tok) {
     Node *node = conditional(vm, &tok, tok);
-
-    if (node_misc(node)->swizzle_store) {
-        if (equal(tok, "="))
-            return vector_swizzle_assign(vm, node, assign(vm, rest, tok->next),
-                                         tok);
-        // TODO: only '=' stores through a swizzle; #1412
-        if (is_compound_assign(tok))
-            error_tok(vm, tok,
-                      "a compound assignment to a multi-lane swizzle is not "
-                      "supported; write v.lo = v.lo + x");
-    }
 
     if (equal(tok, "=") || is_compound_assign(tok))
         reject_rvalue(vm, node, "expression is not assignable");
@@ -958,7 +947,6 @@ static Node *new_comparison(VirtualMachine *vm, const char *sym, NodeKind kind,
     add_type(vm, rhs);
     if (is_aggregate(lhs->ty) || is_aggregate(rhs->ty))
         error_tok(vm, tok, "invalid operands to %s", sym);
-    unify_vector_sign(vm, &lhs, &rhs);
     return swap ? new_binary(vm, kind, rhs, lhs, tok)
                 : new_binary(vm, kind, lhs, rhs, tok);
 }
@@ -1309,9 +1297,9 @@ static bool is_aggregate(Type *ty) {
 }
 
 // C requires arithmetic operands to `* /` and unary `+ -`, and integer
-// operands to `% & | ^ << >>` and `~`. Vector operands are checked in add_type.
+// operands to `% & | ^ << >>` and `~`.
 bool arith_operand_ok(Type *ty, bool integer_only) {
-    if (is_vector(ty) || is_error_type(ty))
+    if (is_error_type(ty))
         return true;
     return integer_only ? is_integer(ty) : is_numeric(ty) || is_float16(ty);
 }
@@ -1344,13 +1332,6 @@ Node *new_add(VirtualMachine *vm, Node *lhs, Node *rhs, Token *tok) {
     // num + num
     if ((is_numeric(lhs->ty) || is_float16(lhs->ty)) &&
         (is_numeric(rhs->ty) || is_float16(rhs->ty)))
-        return new_binary(vm, ND_ADD, lhs, rhs, tok);
-
-    // vec + vec / vec + scalar (element-wise; GNU vector extension,
-    // tracker #72). Must come before the `->base` pointer checks below: a
-    // vector's `base` is its element type (array/pointer-duality field),
-    // not something to decay through pointer arithmetic.
-    if (is_vector(lhs->ty) || is_vector(rhs->ty))
         return new_binary(vm, ND_ADD, lhs, rhs, tok);
 
     if (lhs->ty->base && rhs->ty->base)
@@ -1412,11 +1393,6 @@ Node *new_sub(VirtualMachine *vm, Node *lhs, Node *rhs, Token *tok) {
     // num - num
     if ((is_numeric(lhs->ty) || is_float16(lhs->ty)) &&
         (is_numeric(rhs->ty) || is_float16(rhs->ty)))
-        return new_binary(vm, ND_SUB, lhs, rhs, tok);
-
-    // vec - vec / vec - scalar (element-wise; GNU vector extension,
-    // tracker #72). See the matching comment in new_add() above.
-    if (is_vector(lhs->ty) || is_vector(rhs->ty))
         return new_binary(vm, ND_SUB, lhs, rhs, tok);
 
     if (!lhs->ty->base)
@@ -1698,29 +1674,11 @@ Node *cast(VirtualMachine *vm, Token **rest, Token *tok) {
     return node;
 }
 
-// GNU vector_size lane lvalue helper (tracker #715, used by __builtin_shuffle):
-// builds `vec_expr[index]` the same way the `[` postfix subscript parse site
-// lowers a vector subscript -- &vec_expr cast to an element-pointer, then
-// ordinary pointer-offset + deref. `vec_expr` must not yet have ->ty set
-// (e.g. a fresh new_var_node) since new_cast() below type-checks it. `index`
-// may be a compile-time constant (new_num) or, since #723, a runtime
-// expression (e.g. a masked/wrapped lane index) -- the lowering is identical
-// either way because vector subscripting already supports a runtime index
-// (verified: `a[i]` / `r[j] = ...` with a variable `i`/`j` compiles and runs
-// correctly through this same ND_ADDR/ND_DEREF path).
-Node *vector_lane_ref(VirtualMachine *vm, Node *vec_expr, Type *elem_ty,
-                      Node *index, Token *tok) {
-    Node *addr = new_unary(vm, ND_ADDR, vec_expr, tok);
-    addr       = new_cast(vm, addr, pointer_to(vm, elem_ty));
-    return new_unary(vm, ND_DEREF, new_add(vm, addr, index, tok), tok);
-}
-
-// __builtin_classify_type's result (ticket #721, extended by #829): gcc's
-// typeclass.h codes, reused where a CCCC type maps directly onto one. Only
-// the exact numeric values of CCCC_VECTOR_TYPE_CLASS and
-// CCCC_DECIMAL_TYPE_CLASS are load-bearing (they're the discriminants
-// <stdarg.h>'s va_arg uses to detect a by-pointer variadic vector/decimal
-// argument -- see the widened predicate in include/stdarg.h's va_arg macro);
+// __builtin_classify_type's result: gcc's typeclass.h codes, reused where a
+// CCCC type maps directly onto one. Only the exact numeric value of
+// CCCC_DECIMAL_TYPE_CLASS is load-bearing (the discriminant <stdarg.h>'s
+// va_arg uses to detect a by-pointer variadic decimal argument -- see the
+// predicate in include/stdarg.h's va_arg macro);
 // the rest exist for __has_builtin/gcc-compatibility and are not otherwise
 // consumed by CCCC itself.
 enum {
@@ -1739,17 +1697,13 @@ enum {
     // No gcc equivalent -- _Decimal32/64/128 (#829) isn't in gcc's
     // typeclass.h either (gcc classifies it as REAL_TYPE_CLASS, but CCCC's
     // va_arg needs a distinct discriminant since decimal, unlike binary
-    // float, is read back by pointer -- see CCCC_VECTOR_TYPE_CLASS below).
+    // float, is read back by pointer).
     CCCC_DECIMAL_TYPE_CLASS = 98,
-    // No gcc equivalent -- vector_size vectors aren't in gcc's typeclass.h.
-    CCCC_VECTOR_TYPE_CLASS = 99,
 };
 
 int64_t classify_type_code(Type *ty) {
     if (!ty)
         return -1; // no_type_class
-    if (is_vector(ty))
-        return CCCC_VECTOR_TYPE_CLASS;
     if (is_decimal(ty))
         return CCCC_DECIMAL_TYPE_CLASS;
     switch (ty->kind) {

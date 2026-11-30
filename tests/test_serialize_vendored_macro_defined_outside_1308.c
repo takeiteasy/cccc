@@ -1,5 +1,5 @@
 // #1308 (residual of #1301): function_is_header_supplied()'s
-// (src/serialize_program.c) EARLY gate tested `obj->tok`'s raw file
+// (src/core/serialize_program.c) EARLY gate tested `obj->tok`'s raw file
 // identity directly, unconditionally, ahead of EITHER the is_static or
 // external-linkage branch below it -- including the external-linkage
 // branch, which only ever consults `obj->body->tok`'s own expansion site

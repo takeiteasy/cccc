@@ -23,12 +23,6 @@
 #include "internal.h"
 #include "parse_internal.h"
 
-#if defined(__aarch64__) || defined(__APPLE__)
-#define CCCC_HOST_FULL_WIDTH_VECTORS 0
-#else
-#define CCCC_HOST_FULL_WIDTH_VECTORS 1
-#endif
-
 // Type sizes now match standard C sizes with proper VM instruction support:
 // char=1, short=2, int=4, long=8
 Type *ty_void      = &(Type){TY_VOID, 1, 1};
@@ -249,12 +243,6 @@ bool is_numeric(Type *ty) {
     return is_integer(ty) || is_flonum(ty) || is_complex(ty) || is_decimal(ty);
 }
 
-bool is_vector(Type *ty) {
-    if (!ty)
-        return false;
-    return ty->kind == TY_VECTOR;
-}
-
 bool is_error_type(Type *ty) {
     return ty && ty->kind == TY_ERROR;
 }
@@ -451,10 +439,6 @@ static bool compat_body(Type *t1, Type *t2, bool strict,
                    t1->bit_width == t2->bit_width;
         case TY_NULLPTR_T:
             return true;
-        case TY_VECTOR:
-            return type_arr(t1)->vec_len == type_arr(t2)->vec_len &&
-                   type_arr(t1)->vec_visible == type_arr(t2)->vec_visible &&
-                   compat_nested(t1->base, t2->base, strict, family);
         case TY_STRUCT:
         case TY_UNION: {
             // Each translation unit of a multi-file run has its own Type for
@@ -523,9 +507,7 @@ bool types_same_layout(Type *a, Type *b) {
             return types_same_layout(pa, pb);
         }
         case TY_ARRAY:
-        case TY_VECTOR:
             return a->array_len == b->array_len &&
-                   type_arr(a)->vec_len == type_arr(b)->vec_len &&
                    types_same_layout(a->base, b->base);
         case TY_FUNC: {
             if (a->is_variadic != b->is_variadic ||
@@ -616,11 +598,6 @@ Type *copy_type(VirtualMachine *vm, Type *ty) {
     return ret;
 }
 
-int vector_lanes(Type *ty) {
-    return type_arr(ty)->vec_visible ? type_arr(ty)->vec_visible
-                                     : type_arr(ty)->vec_len;
-}
-
 Type *unqualified(VirtualMachine *vm, Type *ty) {
     if (!ty || ty->kind == TY_ERROR || ty->kind == TY_ARRAY)
         return ty;
@@ -663,86 +640,10 @@ Type *array_of(VirtualMachine *vm, Type *base, int len) {
     return ty;
 }
 
-// GNU __attribute__((vector_size(N))) type: `base` must be an arithmetic
-// scalar (int/float family), `bytes` is the total vector byte size (must be
-// an exact multiple of base->size). The VM substrate (tracker #72/#463,
-// widened by #722) supports power-of-two widths from 1 to 64 bytes.
-// The caller is expected to have already validated divisibility/size/width
-// via the vector_size attribute check in parse.c.
-Type *vector_of(VirtualMachine *vm, Type *base, int bytes) {
-    // Alignment follows the host ABI so -c=native, struct layout and FFI
-    // agree with the VM: aarch64 and macOS cap vector_size alignment at 16,
-    // Linux x86_64 aligns to the full width.
-    int align =
-        CCCC_HOST_FULL_WIDTH_VECTORS ? bytes : (bytes < 16 ? bytes : 16);
-    Type *ty    = new_type(vm, TY_VECTOR, bytes, align);
-    ty->base    = base;
-    type_arr_mut(vm, ty)->vec_len = bytes / base->size;
-    return ty;
-}
-
-// True if `ty`, or something it holds by value, carries an aligned(N) /
-// _Alignas(N) request rather than only a natural alignment.
-static bool type_has_user_align(Type *ty, int depth) {
-    if (!ty || depth > 32)
-        return false;
-    if (ty->user_align || ty->decl_align)
-        return true;
-    if (ty->kind == TY_ARRAY)
-        return type_has_user_align(ty->base, depth + 1);
-    if (ty->kind == TY_STRUCT || ty->kind == TY_UNION)
-        for (Member *m = type_agg(ty)->members; m; m = m->next)
-            if (m->explicit_align || type_has_user_align(m->ty, depth + 1))
-                return true;
-    return false;
-}
-
 // `_Alignof`/`__alignof__` of a type: its natural alignment, raised by an
 // aligned(N) written on the type itself (`typedef int i64 aligned(64)`).
 int type_alignof(Type *ty) {
     return ty->decl_align > ty->align ? ty->decl_align : ty->align;
-}
-
-// The value of C11 `_Alignof(type)` / `_Alignas(type)`. gcc on x86_64 caps it
-// at 16 for a wide vector (and anything holding one) unless the alignment was
-// user-specified; -mavx / -mavx512f raise the cap to 32 / 64. Layout,
-// `__alignof__` and `_Alignof expr` keep the uncapped value. clang never caps.
-int c11_alignof(VirtualMachine *vm, Type *ty) {
-    int align = type_alignof(ty);
-    if (!CCCC_HOST_FULL_WIDTH_VECTORS)
-        return align;
-    int cap = vm->compiler.x86_isa >= 3   ? 64
-              : vm->compiler.x86_isa >= 1 ? 32
-                                          : 16;
-    if (align > cap &&
-        vm->compiler.compiler_family == CCCC_COMPILER_FAMILY_GCC &&
-        !type_has_user_align(ty, 0))
-        return cap;
-    return align;
-}
-
-// GNU vector comparison result type (tracker #715): same lane count/total
-// size as `vecty`, but with a same-width SIGNED integer element type
-// regardless of the operand's element type or signedness (GCC semantics --
-// verified against real gcc/clang: `v4sf == v4sf` yields a `v4si` mask, not
-// a float or unsigned result).
-Type *vector_mask_type(VirtualMachine *vm, Type *vecty) {
-    Type *base;
-    switch (vecty->base->size) {
-        case 1:
-            base = ty_char;
-            break;
-        case 2:
-            base = ty_short;
-            break;
-        case 4:
-            base = ty_int;
-            break;
-        default:
-            base = ty_long;
-            break;
-    }
-    return vector_of(vm, base, vecty->size);
 }
 
 Type *vla_of(VirtualMachine *vm, Type *base, Node *len) {
@@ -815,14 +716,6 @@ Type *struct_type(VirtualMachine *vm) {
 
 Type *union_type(VirtualMachine *vm) {
     return new_type(vm, TY_UNION, 0, 1);
-}
-
-Type *block_type(VirtualMachine *vm, Type *return_ty, Type *params) {
-    Type *ty      = new_type(vm, TY_BLOCK, 8, 8); // Block pointers are 8 bytes
-    ty->return_ty = return_ty;
-    vm->compiler.any_block_type = true;
-    ty->params    = params;
-    return ty;
 }
 
 Type *complex_type_for(VirtualMachine *vm, Type *base) {
@@ -1049,18 +942,6 @@ static Type *get_common_type(VirtualMachine *vm, Type *ty1, Type *ty2) {
     return unqualified(vm, arith_common_type(vm, ty1, ty2));
 }
 
-// Same-shape integer vectors that differ only in signedness: gcc and clang
-// accept them in operators.
-static bool vectors_differ_in_sign(VirtualMachine *vm, Type *a, Type *b) {
-    if (!is_vector(a) || !is_vector(b) || !is_integer(a->base) ||
-        !is_integer(b->base))
-        return false;
-    return a->size == b->size && a->base->size == b->base->size &&
-           type_arr(a)->vec_len == type_arr(b)->vec_len &&
-           type_arr(a)->vec_visible == type_arr(b)->vec_visible &&
-           a->base->is_unsigned != b->base->is_unsigned;
-}
-
 static Type *arith_common_type(VirtualMachine *vm, Type *ty1, Type *ty2) {
     // Handle error types - propagate error
     if (!ty1 || !ty2 || ty1->kind == TY_ERROR || ty2->kind == TY_ERROR)
@@ -1070,22 +951,6 @@ static Type *arith_common_type(VirtualMachine *vm, Type *ty1, Type *ty2) {
         Type *base1 = is_complex(ty1) ? ty1->base : ty1;
         Type *base2 = is_complex(ty2) ? ty2->base : ty2;
         return complex_type_for(vm, get_common_type(vm, base1, base2));
-    }
-
-    // GNU vector_size vectors (tracker #72): must go before the `ty1->base`
-    // pointer-arithmetic check below, since a vector's `base` is its element
-    // type (mirroring array/pointer duality), not a pointee to decay to.
-    // vec op vec requires compatible vector types, or ones differing only in
-    // signedness (the result takes the left type); vec op scalar broadcasts
-    // the scalar (the caller inserts the splat cast via usual_arith_conv ->
-    // new_cast -> ND_CAST).
-    if (is_vector(ty1) || is_vector(ty2)) {
-        if (is_vector(ty1) && is_vector(ty2))
-            return is_compatible(ty1, ty2) ||
-                           vectors_differ_in_sign(vm, ty1, ty2)
-                       ? ty1
-                       : ty_error;
-        return is_vector(ty1) ? ty1 : ty2;
     }
 
     // C23 nullptr_t vs. pointer (or function, which decays to a pointer):
@@ -1235,60 +1100,6 @@ static void usual_arith_conv(VirtualMachine *vm, Node **lhs, Node **rhs) {
 //
 // Integer cases are suppressed when the source is a constant that fits in the
 // destination type (e.g. `char c = 0;` is silent).
-static void describe_conv_type(Type *ty, char *buf, size_t n) {
-    if (!is_vector(ty)) {
-        snprintf(buf, n, "scalar");
-        return;
-    }
-    int lanes = type_arr(ty)->vec_visible ? type_arr(ty)->vec_visible
-                                          : type_arr(ty)->vec_len;
-    snprintf(buf, n, "vector of %d %d-byte %s", lanes, ty->base->size,
-             is_flonum(ty->base)     ? "float"
-             : ty->base->is_unsigned ? "unsigned int"
-                                     : "int");
-}
-
-// gcc's vector comparison result converts to any vector of its size.
-static bool is_vector_compare(Node *expr) {
-    return expr->kind == ND_EQ || expr->kind == ND_NE || expr->kind == ND_LT ||
-           expr->kind == ND_LE;
-}
-
-// Implicit conversion involving a vector. gcc accepts only compatible
-// vectors; clang also accepts any same-size pair unless both are ext vectors.
-// Returns false when an error was recovered from.
-bool check_vector_conversion(VirtualMachine *vm, Node *expr, Type *to,
-                             const char *ctx, Token *tok) {
-    Type *from = expr ? expr->ty : NULL;
-    if (!from || !to || is_error_type(from) || is_error_type(to) ||
-        (!is_vector(from) && !is_vector(to)))
-        return true;
-
-    bool ok;
-    if (is_vector(from) != is_vector(to))
-        ok = false;
-    else if (is_vector_compare(expr))
-        ok = from->size == to->size;
-    else if (vm->compiler.compiler_family == CCCC_COMPILER_FAMILY_GCC ||
-             (type_arr(from)->vec_ext && type_arr(to)->vec_ext))
-        ok = is_compatible(from, to);
-    else
-        ok = from->size == to->size;
-    if (ok)
-        return true;
-
-    char fb[64], tb[64];
-    describe_conv_type(from, fb, sizeof fb);
-    describe_conv_type(to, tb, sizeof tb);
-    if (vm->collect_errors &&
-        error_tok_recover(vm, tok,
-                          "incompatible types when %s: cannot convert %s to %s",
-                          ctx, fb, tb))
-        return false;
-    error_tok(vm, tok, "incompatible types when %s: cannot convert %s to %s",
-              ctx, fb, tb);
-}
-
 void warn_implicit_conversion(VirtualMachine *vm, Node *expr, Type *to,
                               Token *tok) {
     if (!vm || !expr || !to || !expr->ty)
@@ -1558,25 +1369,6 @@ static bool lower_float16_operands(VirtualMachine *vm, Node *node) {
     return false;
 }
 
-// A scalar compared with a vector is splatted to the vector's type.
-static void splat_scalar_operand(VirtualMachine *vm, Node *node) {
-    bool lv = is_vector(node->lhs->ty), rv = is_vector(node->rhs->ty);
-    if (lv != rv && is_numeric(lv ? node->rhs->ty : node->lhs->ty))
-        usual_arith_conv(vm, &node->lhs, &node->rhs);
-}
-
-// A vector comparison of operands differing only in signedness runs in one
-// type: gcc's unsigned one when either side is unsigned, clang's left type.
-void unify_vector_sign(VirtualMachine *vm, Node **lhs, Node **rhs) {
-    if (!vectors_differ_in_sign(vm, (*lhs)->ty, (*rhs)->ty))
-        return;
-    if (vm->compiler.compiler_family == CCCC_COMPILER_FAMILY_CLANG ||
-        (*lhs)->ty->base->is_unsigned)
-        *rhs = new_cast(vm, *rhs, (*lhs)->ty);
-    else
-        *lhs = new_cast(vm, *lhs, (*rhs)->ty);
-}
-
 void add_type(VirtualMachine *vm, Node *node) {
     if (!node || (node->ty && node->kind != ND_COMPLEX))
         return;
@@ -1636,31 +1428,6 @@ void add_type(VirtualMachine *vm, Node *node) {
         case ND_BITAND:
         case ND_BITOR:
         case ND_BITXOR:
-            // GNU vector_size vectors (tracker #72, #715): element-wise
-            // +,-,*,/ (float and, as of #715, integer lanes), %, &, |, ^
-            // (integer lanes only -- GCC rejects these on float vectors too)
-            // and unary - are supported (see gen_vector_expr in codegen.c).
-            // Integer division/modulo trap per-lane on a zero divisor or
-            // MIN/-1 overflow (see op_DIVC_fn-style traps in ops.c).
-            if (is_vector(node->lhs->ty) || is_vector(node->rhs->ty)) {
-                if (is_vector(node->lhs->ty) && is_vector(node->rhs->ty) &&
-                    !is_compatible(node->lhs->ty, node->rhs->ty) &&
-                    !vectors_differ_in_sign(vm, node->lhs->ty, node->rhs->ty))
-                    error_tok(vm, node->tok,
-                              "vector types do not match in binary expression");
-                Type *elem = is_vector(node->lhs->ty) ? node->lhs->ty->base
-                                                      : node->rhs->ty->base;
-                if ((node->kind == ND_MOD || node->kind == ND_BITAND ||
-                     node->kind == ND_BITOR || node->kind == ND_BITXOR) &&
-                    !is_integer(elem))
-                    error_tok(
-                        vm, node->tok,
-                        "'%s' is not supported on floating-point vector types",
-                        node->kind == ND_MOD      ? "%"
-                        : node->kind == ND_BITAND ? "&"
-                        : node->kind == ND_BITOR  ? "|"
-                                                  : "^");
-            }
             usual_arith_conv(vm, &node->lhs, &node->rhs);
             node->ty = node->lhs->ty;
             return;
@@ -1708,12 +1475,6 @@ void add_type(VirtualMachine *vm, Node *node) {
                 error_tok(vm, node->lhs->tok,
                           "cannot assign to const-qualified variable");
             }
-            if (!is_initialization &&
-                !check_vector_conversion(vm, node->rhs, node->lhs->ty,
-                                         "assigning", node->tok)) {
-                node->ty = ty_error;
-                return;
-            }
             if (node->lhs->ty->kind != TY_STRUCT &&
                 node->lhs->ty->kind != TY_UNION) {
                 warn_implicit_conversion(vm, node->rhs, node->lhs->ty,
@@ -1729,21 +1490,6 @@ void add_type(VirtualMachine *vm, Node *node) {
                 node->ty = ty_int;
                 return;
             }
-            // GNU vector_size vectors (tracker #715): a vector comparison
-            // yields a per-lane all-ones(-1)/all-zero mask in a same-width
-            // SIGNED integer vector (GCC semantics, verified against real
-            // gcc/clang), not a scalar int.
-            if (is_vector(node->lhs->ty) || is_vector(node->rhs->ty)) {
-                splat_scalar_operand(vm, node);
-                if (is_vector(node->lhs->ty) && is_vector(node->rhs->ty))
-                    unify_vector_sign(vm, &node->lhs, &node->rhs);
-                if (!is_vector(node->lhs->ty) || !is_vector(node->rhs->ty) ||
-                    !is_compatible(node->lhs->ty, node->rhs->ty))
-                    error_tok(vm, node->tok,
-                              "vector types do not match in comparison");
-                node->ty = vector_mask_type(vm, node->lhs->ty);
-                return;
-            }
             check_sign_compare(vm, node->lhs, node->rhs, node->tok);
             usual_arith_conv(vm, &node->lhs, &node->rhs);
             node->ty = ty_int;
@@ -1754,17 +1500,6 @@ void add_type(VirtualMachine *vm, Node *node) {
                 error_tok(
                     vm, node->tok,
                     "ordered comparison of complex values is not supported");
-            if (is_vector(node->lhs->ty) || is_vector(node->rhs->ty)) {
-                splat_scalar_operand(vm, node);
-                if (is_vector(node->lhs->ty) && is_vector(node->rhs->ty))
-                    unify_vector_sign(vm, &node->lhs, &node->rhs);
-                if (!is_vector(node->lhs->ty) || !is_vector(node->rhs->ty) ||
-                    !is_compatible(node->lhs->ty, node->rhs->ty))
-                    error_tok(vm, node->tok,
-                              "vector types do not match in comparison");
-                node->ty = vector_mask_type(vm, node->lhs->ty);
-                return;
-            }
             check_sign_compare(vm, node->lhs, node->rhs, node->tok);
             usual_arith_conv(vm, &node->lhs, &node->rhs);
             node->ty = ty_int;
@@ -1781,12 +1516,6 @@ void add_type(VirtualMachine *vm, Node *node) {
             node->ty = ty_int;
             return;
         case ND_BITNOT:
-            // GNU vector_size vectors (tracker #715): ~v is supported on
-            // integer-lane vectors only (matches & | ^).
-            if (is_vector(node->lhs->ty) && !is_integer(node->lhs->ty->base))
-                error_tok(
-                    vm, node->tok,
-                    "'~' is not supported on floating-point vector types");
             node->lhs = promote_operand(vm, node->lhs);
             node->ty  = unqualified(vm, node->lhs->ty);
             return;
@@ -1808,44 +1537,6 @@ void add_type(VirtualMachine *vm, Node *node) {
             require_value(vm, node_ctl(node)->cond);
             Type *t = node_ctl(node)->then->ty;
             Type *e = node_ctl(node)->els->ty;
-            // Vector arms in '?:' (tracker #715): must be checked before the
-            // pointer-arm logic below, since TY_VECTOR also sets `base` (to
-            // the element type) and would otherwise be misrouted into the
-            // t_ptr/e_ptr pointer-conditional branch. Two distinct forms:
-            //   - GNU per-lane select (a GCC extension): the CONDITION is
-            //     itself a vector (typically a comparison result), and each
-            //     lane of the result independently picks then/els.
-            //   - Ordinary C ternary with vector arms: the condition is an
-            //     ordinary scalar, and the *whole* vector value is selected
-            //     by a runtime branch, same as any other non-arithmetic
-            //     result type (struct, etc.) -- standard C, not a GNU
-            //     extension, verified against real clang.
-            // gen_vector_expr's ND_COND case dispatches between the two by
-            // re-checking is_vector(node->cond->ty) at codegen time.
-            if (is_vector(t) || is_vector(e)) {
-                if (vm->compiler.compiler_family ==
-                        CCCC_COMPILER_FAMILY_CLANG &&
-                    vectors_differ_in_sign(vm, t, e)) {
-                    node_ctl_mut(vm, node)->els =
-                        new_cast(vm, node_ctl(node)->els, t);
-                    e = t;
-                }
-                if (!is_vector(t) || !is_vector(e) || !is_compatible(t, e))
-                    error_tok(vm, node->tok,
-                              "vector types do not match in '?:' select");
-                if (is_vector(node_ctl(node)->cond->ty)) {
-                    Type *c = node_ctl(node)->cond->ty;
-                    if (type_arr(c)->vec_len != type_arr(t)->vec_len ||
-                        c->base->size != t->base->size)
-                        error_tok(vm, node->tok,
-                                  "vector '?:' condition must be a vector with "
-                                  "the same lane count and lane width as the "
-                                  "result (e.g. the result of a comparison on "
-                                  "the same vector type)");
-                }
-                node->ty = unqualified(vm, t);
-                return;
-            }
             bool t_ptr = (t->base != NULL) || t->kind == TY_FUNC;
             bool e_ptr = (e->base != NULL) || e->kind == TY_FUNC;
             if (t->kind == TY_VOID || e->kind == TY_VOID) {
@@ -1992,26 +1683,6 @@ void add_type(VirtualMachine *vm, Node *node) {
                           node->val ? "__builtin_atomic_signal_fence"
                                     : "__builtin_atomic_thread_fence");
             node->ty = ty_void;
-            return;
-        case ND_BLOCK_LITERAL:
-            // Block literal type is already set during parsing (TY_BLOCK)
-            // If not set, infer from block_fn
-            if (!node->ty && node_misc(node)->block_fn &&
-                node_misc(node)->block_fn->ty) {
-                node->ty =
-                    block_type(vm, node_misc(node)->block_fn->ty->return_ty,
-                               node_misc(node)->block_fn->ty->params);
-            }
-            return;
-        case ND_BLOCK_CALL:
-            // Block call returns the block's return type
-            add_type(vm, node->lhs);
-            if (node->lhs->ty && node->lhs->ty->kind == TY_BLOCK) {
-                node->ty = node->lhs->ty->return_ty ? node->lhs->ty->return_ty
-                                                    : ty_void;
-            } else {
-                node->ty = ty_int; // Fallback
-            }
             return;
         case ND_QUOTE_LAZY:
             // #1242: a QuoteLazy()/QuoteLazyN() fragment is only ever

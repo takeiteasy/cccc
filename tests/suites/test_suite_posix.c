@@ -3835,7 +3835,7 @@ int test_sigevent_layout(void) {
 // #877 regression: waits for *flag to go non-zero while carrying a live
 // checksum across a TIGHT bytecode loop with no host calls in its body --
 // no usleep(), no GIL-releasing call anywhere. Async SIGEV_THREAD delivery
-// (the VM dispatch loop's safe point, src/vm.c) can then only land
+// (the VM dispatch loop's safe point, src/core/vm.c) can then only land
 // between two ordinary arithmetic instructions inside the loop, not at a
 // call boundary -- exactly the adversarial case that used to corrupt
 // REG_A0 mid-loop before #877's register-snapshot fix (previously worked
@@ -3949,7 +3949,7 @@ static void aio_sigev_notify_fn(union sigval sv) {
 // test_aio_sigev_thread (#870) -- aio_write() with SIGEV_THREAD: the guest
 // sigev_notify_function runs from the VM dispatch loop's safe point once
 // the host's real notification thread fires the async-safe trampoline
-// (sigevent_prepare() in src/stdlib/posix.c, polled by src/vm.c) -- this
+// (sigevent_prepare() in src/stdlib/posix.c, polled by src/core/vm.c) -- this
 // is deferred delivery on the VM thread, not concurrent execution on the
 // notification thread. First retries transient EAGAIN via aio_write_retry
 // (#929, e.g. a loaded host temporarily out of aio slots); if it's still

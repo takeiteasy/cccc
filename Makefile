@@ -28,7 +28,7 @@ UNAME_S := $(shell uname -s)
 HEADERS := $(wildcard include/*.h include/*/*.h)
 SHIMS := $(wildcard src/shims/*/*.c src/stdlib/wide_bitint/*.c src/stdlib/c23_math/*.c src/stdlib/c23_mem/*.c src/stdlib/c23_strtol/*.c)
 SRC_DIRS := src src/stdlib src/core src/cccc
-SRCS := $(filter-out src/ops.c, $(wildcard $(addsuffix /*.c,$(SRC_DIRS))))
+SRCS := $(filter-out src/core/ops.c, $(wildcard $(addsuffix /*.c,$(SRC_DIRS))))
 
 # MODE=release optimizes the binary itself (mirrors build.c's release target).
 MODE ?= debug
@@ -159,7 +159,7 @@ endif
 .PHONY: default
 default: cccc$(EXE)
 
-cccc$(EXE): $(SRCS) src/ops.c $(wildcard $(addsuffix /*.h,$(SRC_DIRS))) $(HEADERS) $(SHIMS) $(BT_LIB)
+cccc$(EXE): $(SRCS) src/core/ops.c $(wildcard $(addsuffix /*.h,$(SRC_DIRS))) $(HEADERS) $(SHIMS) $(BT_LIB)
 	$(CC) $(CFLAGS) -o $@ $(SRCS) $(BT_LIB) $(LDFLAGS)
 
 $(BT_OUT)/%.o: $(BT_DIR)/%.c

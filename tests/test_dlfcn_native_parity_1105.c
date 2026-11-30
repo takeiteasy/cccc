@@ -1,6 +1,6 @@
 // Ticket #1105: -c=native's dlopen/dlsym/dlclose/dlerror shim
 // (serialize_dlfcn_shims, src/serialize_shims.c) must reproduce the VM's own
-// dynamic-library registry policy (cccc_rt_dlclose, src/vm.c) rather than
+// dynamic-library registry policy (cccc_rt_dlclose, src/core/vm.c) rather than
 // forwarding straight to the host's libdl -- in particular, a handle with
 // any still-"live" dlsym'd symbol must refuse to dlclose, exactly as the VM
 // refuses it. Regression-tests VM-vs-native parity directly (runs through

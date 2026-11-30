@@ -70,7 +70,7 @@ typedef unsigned long  uintmax_t;
  * (include/stddef.h: `unsigned long`/`long` on every CCCC target), so these
  * two are unconditional -- unlike wchar_t/wint_t below, there is no
  * per-platform width to track. #1282: SIZE_MAX is used by cccc's own
- * src/stdlib/stdlib.c and src/ops.c (overflow checks ahead of a malloc), a
+ * src/stdlib/stdlib.c and src/core/ops.c (overflow checks ahead of a malloc), a
  * bundled-header gap the self-hosting spike hit; PTRDIFF_MIN/MAX are added
  * alongside as the obvious sibling (same #1275/#1277/#1279/#1282 pattern of
  * one round finding a symbol and the next finding its neighbour). */

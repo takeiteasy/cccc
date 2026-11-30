@@ -319,7 +319,7 @@ STBSP__PUBLICDEF void STB_SPRINTF_DECORATE(set_separators)(char pcomma,
 // float conversion arms to fetch a real `long double` off the varargs
 // frame. CCCC's VM widens its 8-byte `long double` (modeled at `double`
 // precision, #491) to the host representation at the FFI boundary
-// (src/ops.c), and for -c=native glibc's own printf receives a genuine
+// (src/core/ops.c), and for -c=native glibc's own printf receives a genuine
 // `long double` -- either way `%Lf` must pull the wider slot here or the
 // argument frame desyncs. The value is then narrowed back to the `double`
 // this engine formats in.

@@ -2,7 +2,7 @@
 // Test: an UNNAMED bit-field carrying an explicit
 // __attribute__((aligned(N))) raises the enclosing struct's own alignment
 // (and, through it, its size) only under real AAPCS64, the same
-// CCCC_ALIGN_ANON_BITFIELDS split (src/parse_types.c) governing every
+// CCCC_ALIGN_ANON_BITFIELDS split (src/core/parse_types.c) governing every
 // other unnamed-bit-field shape -- not a gcc-vs-clang split as #1165
 // originally concluded. A named bit-field's explicit alignment always
 // raises it, on every target (see test_suite_attributes_layout_1129.c's

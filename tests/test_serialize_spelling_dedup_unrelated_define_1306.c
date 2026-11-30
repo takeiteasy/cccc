@@ -1,4 +1,4 @@
-// #1306 (sibling to #1305): cc_serialize_program()'s (src/serialize_program.c)
+// #1306 (sibling to #1305): cc_serialize_program()'s (src/core/serialize_program.c)
 // own #1292 canonical-path dedup -- which collapses TWO DIFFERENT literal
 // spellings of one on-disk header to a single replayed #include -- had the
 // identical flaw #1305 fixed in push_emit_directive()'s sibling (identical-
@@ -12,7 +12,7 @@
 // Found via #1132's self-hosting spike round 14, right after #1305 landed:
 // src/internal.h is reached under three different spellings --
 // "internal.h" (src/arena.c and others), "./internal.h" (most of
-// src/*.c, including src/macros.c and src/reflection.c, both of which
+// src/*.c, including src/cccc/macros.c and src/reflection.c, both of which
 // need internal.h's Node/Type/Obj/Token typedefs before their own
 // #include of include/cccc/reflection.h), and "../internal.h" (every
 // src/stdlib/*.c file, processed only after ALL of src/*.c). The old dedup

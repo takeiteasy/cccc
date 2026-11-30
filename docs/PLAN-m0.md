@@ -70,7 +70,7 @@ Kept files that touch cut features (`parse_types.c`, `parse_postfix.c`, `type.c`
 | GNU attributes cccc implements | `cleanup`, `constructor`/`destructor`, `alias`, `weak`, `section`, `visibility`, `used`, `format`, `nonnull` (and its flow checker), `returns_nonnull`, `sentinel`, `warn_unused_result`, `alloc_size`, `malloc`, `error`/`warning`, `unavailable`, `designated_init`; `[[cccc::optimize]]` |
 | `-c=object`, debug and driver flags | `-O`, `-j`, `-a`, `-p`, `-d`, `-X`, `-S`, `-C`, `-e`, `-n`, `--vm-profile`, `--run`, `--ffi-*` |
 | `CCCC_HAS_CURL`, libbacktrace | URL includes and crash traces |
-| `build.c` and `include/cccc/building.h` | Frozen; `build.c` uses only `<stdio.h>` and `<string.h>`, so it survives the POSIX and header cuts |
+| `build.c` and `include/cccc/building.h` | Frozen; `build.c` uses only `<stdio.h>`, `<stdlib.h>` and `<string.h>`, so it survives the POSIX and header cuts |
 
 ## Steps
 

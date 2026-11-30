@@ -66,7 +66,7 @@ struct tc_bf1127_after_array {
 // (true on AArch64 everywhere except Darwin, false on x86_64 and
 // Darwin/arm64 clang; macOS/arm64 gcc-16 is a WONT_FIX outlier that
 // still gives the "contributes" answer -- see CCCC_ALIGN_ANON_BITFIELDS,
-// src/parse_types.c). A *packed* struct still keeps cccc's compact layout
+// src/core/parse_types.c). A *packed* struct still keeps cccc's compact layout
 // regardless of target (verified both compiler families, all archs).
 struct tc_bf1176_unnamed {
     char c;
@@ -1116,7 +1116,7 @@ int test_bitfield_storage_unit_layout(void) {
     // (and, for a union, size) is not a gcc-vs-clang split as #1176
     // originally concluded -- it is the real AAPCS64 rule, true on AArch64
     // everywhere except Darwin (see the CCCC_ALIGN_ANON_BITFIELDS comment,
-    // src/parse_types.c). macOS/arm64 gcc-16 is the one WONT_FIX outlier
+    // src/core/parse_types.c). macOS/arm64 gcc-16 is the one WONT_FIX outlier
     // that still gives the "contributes" answer despite being Darwin (gcc
     // never implemented Apple's AAPCS64 deviation) -- pinned here to
     // cccc's own target-ABI rule, which matches the real host `cc`

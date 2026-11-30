@@ -33,12 +33,10 @@
 // resolves to one of the five known names. serialize_synth_libc_includes()
 // (src/serialize.c) then emits `#include <string.h>` once, only if some
 // emitted function's body actually calls one of the registered Objs
-// (node_calls_obj(), the same identity-match helper the Block_copy/free
-// shim check already uses) -- deliberately not a printed prototype, since
-// the synthesized signatures are looser than the real ones and a printed
-// prototype could conflict with <string.h>'s own declaration if it's also
-// reached some other way in the same TU.
-
+// (node_calls_obj(), an identity-match helper) -- deliberately not a
+// printed prototype, since the synthesized signatures are looser than the
+// real ones and a printed prototype could conflict with <string.h>'s own
+// declaration if it's also reached some other way in the same TU.
 
 [[cccc::comptime]]
 void generate_stdlib_wrappers_1050(void) {

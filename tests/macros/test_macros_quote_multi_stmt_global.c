@@ -1,6 +1,6 @@
 // Ticket #955: an unbraced multi-statement Quote() template returned from a
 // file-scope macro call exercises the token-level re-injection in
-// src/macros.c (which splices a returned ND_BLOCK's body tokens into the
+// src/cccc/macros.c (which splices a returned ND_BLOCK's body tokens into the
 // stream) against a block synthesized by wrapping the template in braces,
 // rather than one the caller wrote braces around directly. Companion of
 // tests/macros/test_global_block_expansion.c, which covers the

@@ -1,4 +1,4 @@
-// a GetComptimePtr() shadow Obj (make_comptime_shadow_obj, src/macros.c) used
+// a GetComptimePtr() shadow Obj (make_comptime_shadow_obj, src/cccc/macros.c) used
 // to be linked onto vm->compiler.globals -- a scratch per-TU list -- by
 // link_comptime_shadow_objs(), running *after* main.c had already snapshotted
 // merged_prog. The shadow never reached codegen_func.c's data-segment

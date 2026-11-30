@@ -421,23 +421,6 @@ void test_object_size_malloc_nested_fn_reassign_conservative(void) {
 }
 
 [[cccc::test]]
-void test_object_size_malloc_block_reassign_conservative(void) {
-    // Same hazard via an Apple block literal capturing a __block (by
-    // reference) variable — plain by-value block captures can't alias the
-    // outer pointer, but __block ones share the same Obj.
-    __block char *p        = malloc(128);
-    char         *orphaned = p;
-    void (^reassign)(void) = ^{
-      p = malloc(4);
-    };
-    reassign();
-    AssertEq((unsigned long long)__builtin_object_size(p, 0),
-             (unsigned long long)(size_t)-1);
-    free(orphaned);
-    free(p);
-}
-
-[[cccc::test]]
 void test_object_size_malloc_query_in_nested_fn_conservative(void) {
     // The query itself sits inside a nested function, on an enclosing-scope
     // pointer that is reassigned *after* the nested function is defined (but

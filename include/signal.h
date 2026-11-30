@@ -209,7 +209,7 @@ _Static_assert(offsetof(struct sigevent, sigev_notify_attributes) == 24,
    the same offset via an anonymous union, exactly like the real host
    struct sigaction, so the struct's size/layout is unchanged. Which
    spelling is active is determined purely by whether SA_SIGINFO is set in
-   sa_flags at delivery time (src/vm.c and src/ops.c's VRAISE handler both
+   sa_flags at delivery time (src/core/vm.c and src/core/ops.c's VRAISE handler both
    check it before deciding which argument registers to populate). */
 struct sigaction {
     union {
@@ -249,7 +249,7 @@ extern int sigprocmask(int how, const sigset_t *set, sigset_t *oldset);
    Verified against real macOS and Linux x86_64/aarch64 headers (Linux
    values match across x86_64/aarch64). These flags are stored per-slot and
    round-tripped through sigaction()'s oact faithfully, but only
-   SA_SIGINFO is enforced at dispatch (see src/vm.c, src/ops.c); the rest
+   SA_SIGINFO is enforced at dispatch (see src/core/vm.c, src/core/ops.c); the rest
    remain inert -- not passed to the host sigaction(). */
 #ifdef __APPLE__
 #define SA_RESTART   0x0002

@@ -2,7 +2,7 @@
 // enumerators of the same enum* whose values need more than 32 bits used
 // to truncate each earlier reference to `int`.
 //
-// enum_specifier (src/parse_types.c) picks the enum's underlying type from
+// enum_specifier (src/core/parse_types.c) picks the enum's underlying type from
 // the enumerator values only after the whole body is parsed (#1175/#1205).
 // While the body is still open the enum Type keeps its default `int` size,
 // so a reference to an earlier enumerator was typed `int`,

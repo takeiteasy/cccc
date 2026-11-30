@@ -8,7 +8,7 @@
 // yields that buffer's ADDRESS for a struct/union return -- the same
 // by-reference convention every aggregate value uses -- so gen_addr just
 // needed to run the call and reuse that address. Surfaced by the
-// self-hosting spike (src/macros.c: `comptime_aggregate_cast(cv).kind`).
+// self-hosting spike (src/cccc/macros.c: `comptime_aggregate_cast(cv).kind`).
 struct Pair {
     int a;
     int b;

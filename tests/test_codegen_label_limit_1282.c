@@ -3,7 +3,7 @@
 // label table could hold used to hard-error ("codegen: too many labels"),
 // surfaced by the self-hosting spike (a huge NodeKind/opcode-switch
 // function somewhere in cccc's own source). CG_MAX_LABELS/
-// CG_MAX_LABEL_PATCHES (src/codegen_call.c) were raised 256/1024 ->
+// CG_MAX_LABEL_PATCHES (src/core/codegen_call.c) were raised 256/1024 ->
 // 4096/16384; this generates a function with several hundred goto labels
 // to exercise the raised ceiling.
 int main(void) {

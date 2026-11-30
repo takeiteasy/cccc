@@ -9,7 +9,7 @@
 //
 // Fixed by wrapping each macro's existing VM-ABI expansion (unchanged) as
 // the trailing argument to a new internal __cccc_va_start/_arg/_copy/_end
-// builtin (src/parse_postfix.c) that parses ap/last/type/src a second,
+// builtin (src/core/parse_postfix.c) that parses ap/last/type/src a second,
 // independent time purely to stamp them as serializer annotation
 // (Node.va_form, src/cccc.h) on the returned, otherwise-identical impl
 // node. VM codegen/comptime/reflection/inlining see byte-identical AST

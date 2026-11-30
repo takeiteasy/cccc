@@ -67,8 +67,7 @@ void check_data_capacity(VirtualMachine *vm, long long needed) {
 // this also guards against obj_align/ty_align == 0 (extern/incomplete/
 // tentative decls can plausibly carry either as unset), which would
 // otherwise collapse the round-up mask to 0 and clobber offset 0. Capped at
-// CCCC_MAX_DATA_ALIGN (64), the widest alignment any *type* requests today
-// (64-byte vectors, #722). An explicit _Alignas(N) with N > 64 is accepted
+// CCCC_MAX_DATA_ALIGN (64). An explicit _Alignas(N) with N > 64 is accepted
 // by the parser but only gets 64-byte placement from this allocator, not
 // the full N -- a documented limitation (see docs/vm.md), not a silent
 // truncation bug: the object is still more correctly placed than the
@@ -82,7 +81,7 @@ int cc_effective_align(int obj_align, int ty_align) {
     if (a > CCCC_MAX_DATA_ALIGN)
         a = CCCC_MAX_DATA_ALIGN;
     // A well-formed _Alignas is always a power of two (C11 6.7.5p6), but
-    // parse_types.c's DK_ALIGNAS arm (src/parse_types.c) never validates
+    // parse_types.c's DK_ALIGNAS arm (src/core/parse_types.c) never validates
     // that -- a pre-existing parser gap, not introduced here, out of this
     // ticket's scope to fix. Round up to the next power of two defensively
     // rather than feeding a non-power-of-two mask into the round-up below:
@@ -145,25 +144,6 @@ void emit_bfi(VirtualMachine *vm, int rd, int rs1, int rs2, int off, int w) {
     emit_word(vm, BFI);
     emit_word(vm, ENCODE_RRR(rd, rs1, rs2));
     emit_word(vm, ENCODE_BFW(off, w));
-}
-
-// 3-register + 8-bit "scale" ops: [OP] [rd:8|rs1:8|rs2:8|scale:8|unused:32].
-// Used by the wide-vector opcodes (#722) to carry a runtime lane count/byte
-// width alongside up to 3 register operands -- see the SIMD opcode block in
-// cccc.h for which family uses which field.
-void emit_rrrs(VirtualMachine *vm, int op, int rd, int rs1, int rs2,
-               int scale) {
-    emit_word(vm, op);
-    emit_word(vm, ENCODE_RRRS(rd, rs1, rs2, scale));
-}
-
-// 2-register + 8-bit "scale" ops: rs2 is unused (0) -- the vector ops that
-// only take one source register (VLDR/VSTR/VSPLAT/VNEG/VNOT/VCVT) still need
-// the scale byte, so they reuse the RRRS encoding with rs2 left unread by
-// the VM handler (mirrors how VEXTRACT_*/VINSERT_* already ignore rs2).
-void emit_rrs(VirtualMachine *vm, int op, int rd, int rs1, int scale) {
-    emit_word(vm, op);
-    emit_word(vm, ENCODE_RRRS(rd, rs1, 0, scale));
 }
 
 // 1-register + immediate: [OP] [rd:8|unused:24] [imm:64]
@@ -238,8 +218,7 @@ int align_log_of(int align) {
 // value itself (see gen_addr's by-pointer param arm).
 bool param_slot_holds_pointer(Type *ty) {
     return ty->kind == TY_STRUCT || ty->kind == TY_UNION ||
-           ty->kind == TY_VECTOR || ty->kind == TY_COMPLEX ||
-           is_wide_bitint(ty) || is_decimal(ty);
+           ty->kind == TY_COMPLEX || is_wide_bitint(ty) || is_decimal(ty);
 }
 
 // Alignment field for a user local's address (#1137); 0 when 8-byte slots
@@ -247,7 +226,7 @@ bool param_slot_holds_pointer(Type *ty) {
 // via the prologue copy); a slot-resident over-aligned scalar param gets a
 // padded slot that gen_function's prologue copies the spilled value into.
 int local_align_log(Obj *var) {
-    if (var->is_block_var || var->ty->kind == TY_VLA)
+    if (var->ty->kind == TY_VLA)
         return 0;
     if (var->is_param && param_slot_holds_pointer(var->ty))
         return 0;
@@ -372,30 +351,6 @@ bool is_wide_bitint(Type *ty) {
     return ty && ty->kind == TY_BITINT && ty->bit_width > 64;
 }
 
-// #994: true when a block capture of this type needs a multi-word MCPY
-// copy into its descriptor slot rather than a single 8-byte load+store.
-// Any aggregate kind is routed through MCPY even when size <= 8 -- an
-// 8-byte LDR_D of a smaller struct/array sitting at the very end of an
-// allocation can still trip CHKD/bounds, which a same-size MCPY does not
-// (it copies exactly ty->size bytes). is_block_var/TY_VLA captures never
-// reach this check: both always copy a fixed 8-byte pointer (the heap
-// box, or the VLA's own placeholder pointer) regardless of the pointee's
-// real size -- see the caller in gen_expr's ND_BLOCK_LITERAL case.
-bool block_capture_needs_mcpy(Type *ty) {
-    if (ty->size > 8)
-        return true;
-    switch (ty->kind) {
-        case TY_STRUCT:
-        case TY_UNION:
-        case TY_ARRAY:
-        case TY_COMPLEX:
-        case TY_VECTOR:
-            return true;
-        default:
-            return is_wide_bitint(ty) || is_decimal(ty);
-    }
-}
-
 // Emit CALLF for a named wide-bitint helper with `nargs` integer args already
 // loaded into REG_A0..REG_A{nargs-1}.  Returns false if function not found.
 bool emit_wide_helper(VirtualMachine *vm, const char *name, int nargs) {
@@ -454,32 +409,10 @@ long long alloc_decimal_temp(VirtualMachine *vm, int bytes) {
     return alloc_wide_bitint_temp(vm, (bytes + 7) / 8);
 }
 
-// Materialize a vector-typed argument into a fresh frame scratch slot sized
-// to the argument's own width and load its address into addr_reg, ready to
-// pass like a struct-by-value arg (#714). Unlike a struct arg -- whose
-// address is the caller's own addressable storage -- a vector expression is
-// a value living in a vregs[] register (gen_vector_expr), so it must be
-// copied out to memory before its address can be handed to the callee.
-// Reuses alloc_wide_bitint_temp's per-function scratch allocator (same ENT3
-// extra-stack pool as wide _BitInt temporaries), sized to arg->ty->size/8
-// words, rounded up -- 1 to 8 words for the 1..64-byte vectors.
-void gen_vector_arg_ptr(VirtualMachine *vm, Node *arg, int addr_reg) {
-    int v = alloc_temp_reg();
-    gen_expr(vm, arg, v); // vector value -> vregs[v]
-    mark_temp_reg_used(v);
-    int       bytes     = arg->ty->size;
-    int       align_log = align_log_of(cc_effective_align(0, arg->ty->align));
-    long long off       = alloc_aligned_temp(vm, bytes, align_log);
-    emit_lea3_aligned(vm, addr_reg, off, align_log);
-    emit_rrs(vm, VSTR, v, addr_reg, bytes);
-    free_temp_reg(v);
-}
-
 // Pass a _Decimal32/64/128 variadic argument by pointer to a caller-frame
-// scratch copy, mirroring gen_vector_arg_ptr just above (#714/#721) --
-// exactly one 8-byte slot regardless of the value's 4/8/16 byte width, which
-// <stdarg.h>'s va_arg dereferences via __builtin_classify_type. A FIXED
-// decimal param doesn't need this: gen_expr already yields the address of
+// scratch copy -- exactly one 8-byte slot regardless of the value's 4/8/16 byte
+// width, which <stdarg.h>'s va_arg dereferences via __builtin_classify_type. A
+// FIXED decimal param doesn't need this: gen_expr already yields the address of
 // the source value directly (decimal is address-based throughout codegen --
 // see alloc_decimal_temp's comment), and the callee only ever reads back
 // exactly the declared width. A variadic reader, though, picks its load
@@ -1117,7 +1050,6 @@ static bool indexed_type_ok(Type *ty) {
         case TY_UNION:
         case TY_COMPLEX:
         case TY_FUNC:
-        case TY_VECTOR:
         case TY_VOID:
             return false;
         default:

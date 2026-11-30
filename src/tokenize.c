@@ -1056,9 +1056,8 @@ static void init_keyword_map(void) {
         "_Static_assert",
         "static_assert",
         "constexpr",
-        "__block",
         "_Complex",
-        "_Imaginary", // Apple Blocks extension and C99 complex
+        "_Imaginary", // C99 complex
         "bool",
         "true",
         "false",

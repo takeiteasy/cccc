@@ -5,7 +5,7 @@
 // was never compiled to expect gets loaded into REG_A0, shifting every
 // ordinary argument by one slot.
 //
-// Root cause: src/parse_decl.c's "Set up nested function tracking" block
+// Root cause: src/core/parse_decl.c's "Set up nested function tracking" block
 // (shared by function() and declare_function_prototype()) ran on whatever
 // Obj find_func() returned *before* checking whether a body actually
 // follows -- so `int helper(int); return helper(41);` inside another

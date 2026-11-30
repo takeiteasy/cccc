@@ -74,10 +74,7 @@ extern "C" {
                   #981's block-exit reclamation pass must be able to sweep           \
                   the former without ever touching the latter -- so they             \
                   need distinguishable AllocKinds, and hence distinguishable         \
-                  opcodes. __block boxes use the separate ALCB opcode below          \
-                  (#981's prerequisite) for the same reason: a __block box           \
-                  legitimately outlives its declaring frame (Block_copy)             \
-                  while alloca/VLA storage does not. */                              \
+                  opcodes. */                                                        \
     X(MFRE, 0)                                                                       \
     X(MCPY, 0)                                                                       \
     X(MSET, 0) /* memset to 0: dest=REG_A0, count=REG_A2; backs ND_MEMZERO */        \
@@ -261,190 +258,20 @@ extern "C" {
                       Format: [DYNOBJSZ][rd:8|rs:8|roff:8|unused:8][type:i64];       \
                       DYNOBJSZ_SUBOBJECT in type caps the result at                  \
                       (type >> 8) - regs[roff], the rest of a member. */             \
-    /* SIMD vector registers, 1..64 bytes (tracker #72/#463, widened by              \
-       #722). The lane type is carried by the opcode, mirroring the                  \
-       FADD3/FADD3_F32 scalar split; the register itself (VReg) is a raw             \
-       union sized to the widest supported vector (64 bytes). The active             \
-       WIDTH (byte count for VLDR/VSTR) or LANE COUNT (for every other op)           \
-       rides in the operand word's otherwise-unused "scale" byte -- all such         \
-       ops are encoded/decoded with ENCODE_RRRS/DECODE_RRRS (2-register ops          \
-       like VLDR/VSTR/VSPLAT/VNEG/VNOT/VCVT set rs2 to 0 and leave it unread,        \
-       exactly like the existing VEC_EXTRACT_* handlers already ignore rs2).         \
-       RRRS-encoded extract/insert instead put the LANE INDEX in "scale"             \
-       (unchanged from #72). Opcode names below no longer carry a fixed              \
-       lane count suffix (that was true only while                                   \
-       every vector was exactly 128 bits); one opcode per element family             \
-       now serves every width. */                                                    \
-    X(VLDR,                                                                          \
-      1) /* vregs[rd] = <width> raw bytes at regs[rs] (unaligned-safe) */            \
-    X(VSTR, 1) /* <width> raw bytes at regs[rs] = vregs[rd] */                       \
-    X(VMOV3,                                                                         \
-      1)       /* vregs[rd] = vregs[rs1] (full-register copy, all 64 bytes) */       \
-    X(VSPLAT_F64, 1)   /* vregs[rd].f64[0..count-1] = fregs[rs1] */                  \
-    X(VSPLAT_F32, 1)   /* vregs[rd].f32[0..count-1] = (float)fregs[rs1] */           \
-    X(VSPLAT_I64, 1)   /* vregs[rd].i64[0..count-1] = regs[rs1] */                   \
-    X(VSPLAT_I32, 1)   /* vregs[rd].i32[0..count-1] = (int32_t)regs[rs1] */          \
-    X(VSPLAT_I16, 1)   /* vregs[rd].i16[0..count-1] = (int16_t)regs[rs1] */          \
-    X(VSPLAT_I8, 1)    /* vregs[rd].i8[0..count-1] = (int8_t)regs[rs1] */            \
-    X(VEXTRACT_F64, 1) /* fregs[rd] = vregs[rs1].f64[lane] */                        \
-    X(VEXTRACT_F32, 1) /* fregs[rd] = (double)vregs[rs1].f32[lane] */                \
-    X(VEXTRACT_I64, 1) /* regs[rd] = vregs[rs1].i64[lane] */                         \
-    X(VEXTRACT_I32, 1) /* regs[rd] = (long long)vregs[rs1].i32[lane] */              \
-    X(VEXTRACT_I16, 1) /* regs[rd] = (long long)vregs[rs1].i16[lane] */              \
-    X(VEXTRACT_I8, 1)  /* regs[rd] = (long long)vregs[rs1].i8[lane] */               \
-    X(VINSERT_F64, 1)  /* vregs[rd].f64[lane] = fregs[rs1] */                        \
-    X(VINSERT_F32, 1)  /* vregs[rd].f32[lane] = (float)fregs[rs1] */                 \
-    X(VINSERT_I64, 1)  /* vregs[rd].i64[lane] = regs[rs1] */                         \
-    X(VINSERT_I32, 1)  /* vregs[rd].i32[lane] = (int32_t)regs[rs1] */                \
-    X(VINSERT_I16, 1)  /* vregs[rd].i16[lane] = (int16_t)regs[rs1] */                \
-    X(VINSERT_I8, 1)   /* vregs[rd].i8[lane] = (int8_t)regs[rs1] */                  \
-    X(VADD_F64, 1)     /* vregs[rd].f64[i] = vregs[rs1].f64[i] +                     \
-                          vregs[rs2].f64[i], i<count */                              \
-    X(VSUB_F64, 1)     /* ditto, - */                                                \
-    X(VMUL_F64, 1)     /* ditto, * */                                                \
-    X(VDIV_F64, 1)     /* ditto, / */                                                \
-    X(VNEG_F64, 1)     /* vregs[rd].f64[i] = -vregs[rs1].f64[i], i<count */          \
-    X(VADD_F32, 1)     /* vregs[rd].f32[i] = vregs[rs1].f32[i] +                     \
-                          vregs[rs2].f32[i], i<count */                              \
-    X(VSUB_F32, 1)     /* ditto, - */                                                \
-    X(VMUL_F32, 1)     /* ditto, * */                                                \
-    X(VDIV_F32, 1)     /* ditto, / */                                                \
-    X(VNEG_F32, 1)     /* vregs[rd].f32[i] = -vregs[rs1].f32[i], i<count */          \
-    X(VADD_I64, 1)     /* vregs[rd].i64[i] = vregs[rs1].i64[i] +                     \
-                          vregs[rs2].i64[i], i<count */                              \
-    X(VSUB_I64, 1)     /* ditto, - */                                                \
-    X(VMUL_I64, 1)     /* ditto, * */                                                \
-    X(VNEG_I64, 1)     /* vregs[rd].i64[i] = -vregs[rs1].i64[i], i<count */          \
-    X(VADD_I32, 1)     /* vregs[rd].i32[i] = vregs[rs1].i32[i] +                     \
-                          vregs[rs2].i32[i], i<count */                              \
-    X(VSUB_I32, 1)     /* ditto, - */                                                \
-    X(VMUL_I32, 1)     /* ditto, * */                                                \
-    X(VNEG_I32, 1)     /* vregs[rd].i32[i] = -vregs[rs1].i32[i], i<count */          \
-    X(VADD_I16, 1)     /* vregs[rd].i16[i] = vregs[rs1].i16[i] +                     \
-                          vregs[rs2].i16[i], i<count */                              \
-    X(VSUB_I16, 1)     /* ditto, - */                                                \
-    X(VMUL_I16, 1)     /* ditto, * */                                                \
-    X(VNEG_I16, 1)     /* vregs[rd].i16[i] = -vregs[rs1].i16[i], i<count */          \
-    X(VADD_I8,                                                                       \
-      1) /* vregs[rd].i8[i] = vregs[rs1].i8[i] + vregs[rs2].i8[i], i<count */        \
-    X(VSUB_I8, 1) /* ditto, - */                                                     \
-    X(VMUL_I8, 1) /* ditto, * */                                                     \
-    X(VNEG_I8, 1) /* vregs[rd].i8[i] = -vregs[rs1].i8[i], i<count */                 \
-    /* Bitwise (tracker #715): width-agnostic, over i64[0..words-1] where            \
-       words = <width bytes>/8 rounded up (rides in the operand). */                 \
-    X(VAND, 1) /* vregs[rd].i64[i] = vregs[rs1].i64[i] & vregs[rs2].i64[i],          \
-                  i<words */                                                         \
-    X(VOR, 1)  /* ditto, | */                                                        \
-    X(VXOR, 1) /* ditto, ^ */                                                        \
-    X(VNOT, 1) /* vregs[rd].i64[i] = ~vregs[rs1].i64[i], i<words */                  \
-    /* Integer lane division/modulo (tracker #715): traps on divide-by-zero          \
-       and INT_MIN/-1 overflow, same policy as scalar DIVC/MODC. */                  \
-    X(VDIV_I64, 1) /* vregs[rd].i64[i] = vregs[rs1].i64[i] /                         \
-                      vregs[rs2].i64[i], traps on 0 or overflow, i<count */          \
-    X(VDIV_I32, 1) /* ditto, i32 lanes */                                            \
-    X(VDIV_I16, 1) /* ditto, i16 lanes */                                            \
-    X(VDIV_I8, 1)  /* ditto, i8 lanes */                                             \
-    X(VMOD_I64, 1) /* vregs[rd].i64[i] = vregs[rs1].i64[i] %                         \
-                      vregs[rs2].i64[i], traps on 0 or overflow, i<count */          \
-    X(VMOD_I32, 1) /* ditto, i32 lanes */                                            \
-    X(VMOD_I16, 1) /* ditto, i16 lanes */                                            \
-    X(VMOD_I8, 1)  /* ditto, i8 lanes */                                             \
-    /* Unsigned lanes: the same, over the unsigned view; only a zero divisor         \
-       traps. */                                                                     \
-    X(VDIVU_I64, 1) /* vregs[rd].i64[i] = (uint64_t)vregs[rs1].i64[i] /              \
-                       (uint64_t)vregs[rs2].i64[i], traps on 0, i<count */           \
-    X(VDIVU_I32, 1) /* ditto, u32 lanes */                                           \
-    X(VDIVU_I16, 1) /* ditto, u16 lanes */                                           \
-    X(VDIVU_I8, 1)  /* ditto, u8 lanes */                                            \
-    X(VMODU_I64, 1) /* ditto, % */                                                   \
-    X(VMODU_I32, 1) /* ditto, u32 lanes */                                           \
-    X(VMODU_I16, 1) /* ditto, u16 lanes */                                           \
-    X(VMODU_I8, 1)  /* ditto, u8 lanes */                                            \
-    /* Comparisons (tracker #715): GCC semantics -- per-lane all-ones (-1) if        \
-       true, all-zero if false, written into a same-width SIGNED integer lane.       \
-       VCLT/VCLE compare the signed view; VCLTU/VCLEU compare the unsigned           \
-       view (int lanes only -- float lanes are always signed-ordered).               \
-       `>`/`>=` are parsed as swapped-operand `<`/`<=`, so no separate opcodes       \
-       are needed. */                                                                \
-    X(VCEQ_F64, 1)  /* vregs[rd].i64[i] = (vregs[rs1].f64[i] ==                      \
-                       vregs[rs2].f64[i]) ? -1 : 0, i<count */                       \
-    X(VCNE_F64, 1)  /* ditto, != */                                                  \
-    X(VCLT_F64, 1)  /* ditto, < */                                                   \
-    X(VCLE_F64, 1)  /* ditto, <= */                                                  \
-    X(VCEQ_F32, 1)  /* vregs[rd].i32[i] = (vregs[rs1].f32[i] ==                      \
-                       vregs[rs2].f32[i]) ? -1 : 0, i<count */                       \
-    X(VCNE_F32, 1)  /* ditto, != */                                                  \
-    X(VCLT_F32, 1)  /* ditto, < */                                                   \
-    X(VCLE_F32, 1)  /* ditto, <= */                                                  \
-    X(VCEQ_I64, 1)  /* vregs[rd].i64[i] = (vregs[rs1].i64[i] ==                      \
-                       vregs[rs2].i64[i]) ? -1 : 0, i<count */                       \
-    X(VCNE_I64, 1)  /* ditto, != */                                                  \
-    X(VCLT_I64, 1)  /* ditto, signed < */                                            \
-    X(VCLE_I64, 1)  /* ditto, signed <= */                                           \
-    X(VCLTU_I64, 1) /* ditto, unsigned < */                                          \
-    X(VCLEU_I64, 1) /* ditto, unsigned <= */                                         \
-    X(VCEQ_I32, 1)  /* vregs[rd].i32[i] = (vregs[rs1].i32[i] ==                      \
-                       vregs[rs2].i32[i]) ? -1 : 0, i<count */                       \
-    X(VCNE_I32, 1)  /* ditto, != */                                                  \
-    X(VCLT_I32, 1)  /* ditto, signed < */                                            \
-    X(VCLE_I32, 1)  /* ditto, signed <= */                                           \
-    X(VCLTU_I32, 1) /* ditto, unsigned < */                                          \
-    X(VCLEU_I32, 1) /* ditto, unsigned <= */                                         \
-    X(VCEQ_I16, 1)  /* vregs[rd].i16[i] = (vregs[rs1].i16[i] ==                      \
-                       vregs[rs2].i16[i]) ? -1 : 0, i<count */                       \
-    X(VCNE_I16, 1)  /* ditto, != */                                                  \
-    X(VCLT_I16, 1)  /* ditto, signed < */                                            \
-    X(VCLE_I16, 1)  /* ditto, signed <= */                                           \
-    X(VCLTU_I16, 1) /* ditto, unsigned < */                                          \
-    X(VCLEU_I16, 1) /* ditto, unsigned <= */                                         \
-    X(VCEQ_I8, 1)  /* vregs[rd].i8[i] = (vregs[rs1].i8[i] == vregs[rs2].i8[i])       \
-                      ? -1 : 0, i<count */                                           \
-    X(VCNE_I8, 1)  /* ditto, != */                                                   \
-    X(VCLT_I8, 1)  /* ditto, signed < */                                             \
-    X(VCLE_I8, 1)  /* ditto, signed <= */                                            \
-    X(VCLTU_I8, 1) /* ditto, unsigned < */                                           \
-    X(VCLEU_I8, 1) /* ditto, unsigned <= */                                          \
-    /* Select (tracker #715): GCC vector ?: -- nonzero-per-lane condition.           \
-       rd is pre-loaded with the else-arm by codegen; VSEL then overwrites           \
-       only the lanes where cond is nonzero, leaving the rest (the else values       \
-       already in rd) untouched -- a read-modify-write on rd, like VINSERT_*.        \
-       Still keyed by lane BYTE WIDTH (8/16/32/64), not opcode-family -- that        \
-       determines the mask shape, independent of element family; the lane            \
-       COUNT (2/4/8/.../64) rides in the operand as with every other op. */          \
-    X(VSEL_8, 1)  /* vregs[rd].i8[i]  = vregs[rcond].i8[i]  ?                        \
-                     vregs[rthen].i8[i]  : vregs[rd].i8[i], i<count */               \
-    X(VSEL_16, 1) /* ditto, i16 lanes */                                             \
-    X(VSEL_32, 1) /* ditto, i32 lanes */                                             \
-    X(VSEL_64, 1) /* ditto, i64 lanes */                                             \
-    /* __builtin_convertvector (tracker #715): same lane count on both sides,        \
-       element size changes (i32<->f32, i64<->f64). Lane count rides in the          \
-       operand as with every other op. Integer conversion truncates toward           \
-       zero (C cast semantics). */                                                   \
-    X(VCVT_I32_F32, 1) /* vregs[rd].i32[i] = (int32_t)vregs[rs1].f32[i],             \
-                          truncating, i<count */                                     \
-    X(VCVT_F32_I32,                                                                  \
-      1) /* vregs[rd].f32[i] = (float)vregs[rs1].i32[i], i<count */                  \
-    X(VCVT_I64_F64, 1) /* vregs[rd].i64[i] = (int64_t)vregs[rs1].f64[i],             \
-                          truncating, i<count */                                     \
-    X(VCVT_F64_I64,                                                                  \
-      1) /* vregs[rd].f64[i] = (double)vregs[rs1].i64[i], i<count */                 \
-                                                                                     \
     /* C23 _Decimal32/64/128 (real IEEE-754-2008 decimal via Intel BID,              \
-       tracker #402). Appended here, never interleaved with earlier                  \
-       opcodes, so TypeKind/opcode numbering never shifts regardless of              \
-       whether the build has CCCC_HAS_DECIMAL=1 (only the ops.c *handler             \
-       bodies* are #ifdef'd;                                                         \
-       these opcode slots and their operand-word counts always exist).               \
+       tracker #402). Only the ops.c *handler bodies* are #ifdef'd on                \
+       CCCC_HAS_DECIMAL; these opcode slots and their operand-word counts            \
+       always exist.                                                                 \
        \                                                                             \
        Zero-operand, fixed-A-register convention -- identical shape to               \
        WIDE_ADD/WIDE_SUB/etc (#456) -- because a decimal value is                    \
        address-based (a pointer to a 4/8/16-byte BID buffer), never a                \
-       fregs[]/vregs[] value: d128 doesn't fit a flat-double FReg, so                \
+       fregs[] value: d128 doesn't fit a flat-double FReg, so                        \
        every width uses the same memory-based convention. `width` is                 \
        0=_Decimal32, 1=_Decimal64, 2=_Decimal128. Optimizer treatment:               \
        fully opaque (op_implicit_abi_regs, src/optimize.c), matching                 \
        WIDE_* / CALLF -- correct and sufficient since no decimal op reads            \
-       or writes an FReg/vreg or the RRRS-decoded operand word. */                   \
+       or writes an FReg or the RRRS-decoded operand word. */                        \
     X(DADD, 0)   /* dst(A0)=addr, a(A1)=addr, b(A2)=addr, width(A3) */               \
     X(DSUB, 0)   /* ditto, - */                                                      \
     X(DMUL, 0)   /* ditto, * */                                                      \
@@ -463,19 +290,10 @@ extern "C" {
     X(DFMT,                                                                          \
       0)       /* buf(A0), n(A1), val(A2)=addr, width(A3)                            \
                    -> A0 = bytes that would have been written (snprintf contract) */ \
-    X(ALCB, 0) /* __block variable heap box: size=A0, result=A0; identical           \
-                  register shape to ALCA/MALC. Split out of ALCA (#981's             \
-                  prerequisite) so a __block box gets its own                        \
-                  AllocHeader.kind=ALLOC_KIND_BLOCK_BOX, distinguishable             \
-                  from alloca/VLA's ALLOC_KIND_FRAME -- Block_copy is                \
-                  expected to let a __block box legitimately outlive its             \
-                  declaring frame, so any future reclamation pass targeting          \
-                  frame-scoped storage (#981) must never sweep this kind.            \
-                  CHKB/CHKBN/CHKP3/DYNOBJSZ are unaffected, same as ALCA. */         \
     /* #981: appended (never interleaved)                                            \
        so no existing opcode renumbers. */                                           \
     X(ALCV, 0) /* VLA storage: size=A0, result=A0; identical register shape          \
-                  to ALCA/MALC/ALCB, tagged AllocHeader.kind=ALLOC_KIND_FRAME        \
+                  to ALCA/MALC, tagged AllocHeader.kind=ALLOC_KIND_FRAME             \
                   instead of ALCA's ALLOC_KIND_ALLOCA (see ALCA's own                \
                   comment above for why the two are not interchangeable).            \
                   A VLA's own lowered `alloca(...)` call (parse.c's                  \
@@ -502,7 +320,7 @@ extern "C" {
                   op_byte0_is_int_src/op_implicit_abi_regs entry in                  \
                   src/optimize.c -- only op_operand_word_is_immediate, same          \
                   as SCOPEIN. See HeapMarks (src/cccc.h) and                         \
-                  heap_rewind_to (src/ops.c) for the full #981 reclamation           \
+                  heap_rewind_to (src/core/ops.c) for the full #981 reclamation           \
                   design: gated off whenever any address-keyed side table            \
                   (UAF/bounds/dangling/tagging/type-checks/uninit-detection/         \
                   leak-detection/heap-canaries) could go stale from address          \
@@ -511,12 +329,11 @@ extern "C" {
     X(HREL, 1) /* Heap release: the matching block-exit half of HMRK.                \
                   Format: [HREL] [depth:i32]. Finds the {vm->bp, D} entry            \
                   HMRK pushed and rewinds vm->heap_ptr back to its recorded          \
-                  mark via heap_rewind_to (src/ops.c), sweeping only                 \
+                  mark via heap_rewind_to (src/core/ops.c), sweeping only                 \
                   ALLOC_KIND_FRAME (VLA/ALCV) allocations above the mark --          \
                   never ALLOC_KIND_ALLOCA (a bare alloca outlives its                \
-                  enclosing block, only its frame) or ALLOC_KIND_BLOCK_BOX           \
-                  (a __block box may outlive its frame via Block_copy) --            \
-                  and never anything at all if a genuine ALLOC_KIND_USER             \
+                  enclosing block, only its frame) -- and never anything             \
+                  at all if a genuine ALLOC_KIND_USER                                \
                   allocation (malloc & co) sits above the mark, which pins           \
                   the bump pointer at that allocation's end instead.                 \
                   Emitted at the end of the same ND_BLOCK that emitted the           \
@@ -642,7 +459,7 @@ typedef uint32_t Pc;
  The VM is stack-based with an accumulator `ax`. These opcodes are
  emitted by the code generator and interpreted by the VM executor.
 */
-// Rows in the libm_builtins table (src/parse_decl.c).
+// Rows in the libm_builtins table (src/core/parse_decl.c).
 #define CCCC_LIBM_BUILTINS 22
 #define CCCC_CHK_BUILTINS  17
 
@@ -924,7 +741,7 @@ typedef struct StringArray {
         captured user #include either way). Both shapes are registered
         centrally by register_synth_libc_call() (reflection.c), reached
         via var_ref_lookup(), so -c=native can emit the real header on
-        demand (src/serialize_program.c) instead of printing a prototype that
+        demand (src/core/serialize_program.c) instead of printing a prototype that
  could collide with the real one. See vm->compiler.synth_libc_decls.
 */
 typedef struct SynthLibcDecl {
@@ -944,7 +761,7 @@ typedef struct SynthLibcDeclArray {
 */
 // #1031: which operator a folded layout constant re-materializes as.
 // LAYOUT_ALIGN is C11 `_Alignof(type)`; LAYOUT_ALIGN_GNU is `__alignof__`
-// and `_Alignof expr`, which gcc never caps (see c11_alignof(), type.c).
+// and `_Alignof expr`.
 typedef enum {
     LAYOUT_SIZEOF,
     LAYOUT_ALIGN,
@@ -1144,26 +961,21 @@ typedef enum {
     TY_STRUCT    = 14,
     TY_UNION     = 15,
     TY_ERROR     = 16, // error type for recovery
-    TY_BLOCK     = 17, // Apple blocks (closures)
-    TY_COMPLEX   = 18, // C99 complex scalar, base is float/double/long double
-    TY_NULLPTR_T = 19, // C23 nullptr_t
+    TY_COMPLEX   = 17, // C99 complex scalar, base is float/double/long double
+    TY_NULLPTR_T = 18, // C23 nullptr_t
     TY_BITINT =
-        20, // C23 _BitInt(N), N in [1,256]; N>64 uses multi-word storage
-    TY_AUTO   = 21, // C23 auto type-inference sentinel (never reaches codegen)
-    TY_VECTOR = 22, // GNU __attribute__((vector_size(N))); base=element type,
-                    // vec_len=lane count, size=N bytes (tracker #72)
+        19,       // C23 _BitInt(N), N in [1,256]; N>64 uses multi-word storage
+    TY_AUTO = 20, // C23 auto type-inference sentinel (never reaches codegen)
     // C23 _Decimal32/64/128: real IEEE-754-2008 decimal encoding (BID) when
     // built with CCCC_HAS_DECIMAL=1; otherwise decimal literals/arithmetic
-    // are a compile error (declarations/sizeof/etc. always work). Appended
-    // here rather than interleaved with the binary-float kinds above so
-    // existing bytecode's TypeKind numbering never shifts.
-    TY_DECIMAL32  = 23,
-    TY_DECIMAL64  = 24,
-    TY_DECIMAL128 = 25,
+    // are a compile error (declarations/sizeof/etc. always work).
+    TY_DECIMAL32  = 21,
+    TY_DECIMAL64  = 22,
+    TY_DECIMAL128 = 23,
     // _Float16 travels as its 16-bit pattern in an integer register; casts
     // widen it through a double (H2FR) and round back (FR2H), and add_type
     // lowers its arithmetic to float operations.
-    TY_FLOAT16 = 26,
+    TY_FLOAT16 = 24,
 } TypeKind;
 
 typedef struct Node             Node;
@@ -1232,22 +1044,13 @@ typedef struct TypeAttrs {
                        // given
 } TypeAttrs;
 
-// Array, vector and variable-length-array extras.
+// Array and variable-length-array extras.
 typedef struct TypeArr {
     // Set alongside array_len when the dimension was a bare sizeof/_Alignof of
     // a from_include type; only the serializer reads them.
     Type    *array_len_layout_ty;
     LayoutOp array_len_layout_is_align;
     int      static_min; // [static N] minimum required elements; 0 = none
-    // GNU vector_size vector (TY_VECTOR): lane count. `base` is the element
-    // type, `size` is the total byte size (element size * vec_len).
-    int vec_len;
-    // Lanes a program may name (swizzles) when fewer than vec_len: a three-lane
-    // vector is stored as four lanes. 0 means all of them.
-    int   vec_visible;
-    // Clang ext_vector_type: component selectors (`v.xyzw`) apply in C. Not
-    // part of type compatibility.
-    bool  vec_ext;
     Node *vla_len;  // # of elements
     Obj  *vla_size; // sizeof() value
     // TY_VLA: first token of the length expression, so a function definition
@@ -1303,9 +1106,6 @@ struct Type {
     bool is_malloc       : 1; // __attribute__((malloc)): informational
     bool is_constructor  : 1; // run before main(), ordered by init_priority
     bool is_destructor : 1; // run after main() returns normally, reverse order
-    // aligned(N) written on this type itself (struct/union tag or typedef'd
-    // vector), as opposed to the natural alignment. See c11_alignof().
-    bool         user_align : 1;
 
     struct Type *origin; // for type compatibility check
     // Pointer-to or array-of type. The same member represents the pointer/array
@@ -1398,99 +1198,90 @@ typedef struct Member {
  @brief Kinds of AST nodes produced by the parser.
 */
 typedef enum {
-    ND_NULL_EXPR     = 0,  // Do nothing
-    ND_ADD           = 1,  // +
-    ND_SUB           = 2,  // -
-    ND_MUL           = 3,  // *
-    ND_DIV           = 4,  // /
-    ND_NEG           = 5,  // unary -
-    ND_MOD           = 6,  // %
-    ND_BITAND        = 7,  // &
-    ND_BITOR         = 8,  // |
-    ND_BITXOR        = 9,  // ^
-    ND_SHL           = 10, // <<
-    ND_SHR           = 11, // >>
-    ND_EQ            = 12, // ==
-    ND_NE            = 13, // !=
-    ND_LT            = 14, // <
-    ND_LE            = 15, // <=
-    ND_ASSIGN        = 16, // =
-    ND_COND          = 17, // ?:
-    ND_COMMA         = 18, // ,
-    ND_MEMBER        = 19, // . (struct member access)
-    ND_ADDR          = 20, // unary &
-    ND_DEREF         = 21, // unary *
-    ND_NOT           = 22, // !
-    ND_BITNOT        = 23, // ~
-    ND_LOGAND        = 24, // &&
-    ND_LOGOR         = 25, // ||
-    ND_RETURN        = 26, // "return"
-    ND_IF            = 27, // "if"
-    ND_FOR           = 28, // "for" or "while"
-    ND_DO            = 29, // "do"
-    ND_SWITCH        = 30, // "switch"
-    ND_CASE          = 31, // "case"
-    ND_BLOCK         = 32, // { ... }
-    ND_GOTO          = 33, // "goto"
-    ND_GOTO_EXPR     = 34, // "goto" labels-as-values
-    ND_LABEL         = 35, // Labeled statement
-    ND_LABEL_VAL     = 36, // [GNU] Labels-as-values
-    ND_FUNCALL       = 37, // Function call
-    ND_EXPR_STMT     = 38, // Expression statement
-    ND_STMT_EXPR     = 39, // Statement expression
-    ND_VAR           = 40, // Variable
-    ND_VLA_PTR       = 41, // VLA designator
-    ND_NUM           = 42, // Integer
-    ND_CAST          = 43, // Type cast
-    ND_MEMZERO       = 44, // Zero-clear a stack variable
-    ND_ASM           = 45, // "asm"
-    ND_CAS           = 46, // Atomic compare-and-swap
-    ND_EXCH          = 47, // Atomic exchange
-    ND_FRAME_ADDR    = 48, // __builtin_frame_address(0) - returns base pointer
-    ND_BLOCK_LITERAL = 49, // Block literal ^{ ... }
-    ND_BLOCK_CALL    = 50, // Block invocation
-    ND_MACRO_CALL = 51, // Pragma macro invocation (deferred until macro pass)
-    ND_COMPLEX    = 52, // Native complex construction/projection helper
+    ND_NULL_EXPR  = 0,  // Do nothing
+    ND_ADD        = 1,  // +
+    ND_SUB        = 2,  // -
+    ND_MUL        = 3,  // *
+    ND_DIV        = 4,  // /
+    ND_NEG        = 5,  // unary -
+    ND_MOD        = 6,  // %
+    ND_BITAND     = 7,  // &
+    ND_BITOR      = 8,  // |
+    ND_BITXOR     = 9,  // ^
+    ND_SHL        = 10, // <<
+    ND_SHR        = 11, // >>
+    ND_EQ         = 12, // ==
+    ND_NE         = 13, // !=
+    ND_LT         = 14, // <
+    ND_LE         = 15, // <=
+    ND_ASSIGN     = 16, // =
+    ND_COND       = 17, // ?:
+    ND_COMMA      = 18, // ,
+    ND_MEMBER     = 19, // . (struct member access)
+    ND_ADDR       = 20, // unary &
+    ND_DEREF      = 21, // unary *
+    ND_NOT        = 22, // !
+    ND_BITNOT     = 23, // ~
+    ND_LOGAND     = 24, // &&
+    ND_LOGOR      = 25, // ||
+    ND_RETURN     = 26, // "return"
+    ND_IF         = 27, // "if"
+    ND_FOR        = 28, // "for" or "while"
+    ND_DO         = 29, // "do"
+    ND_SWITCH     = 30, // "switch"
+    ND_CASE       = 31, // "case"
+    ND_BLOCK      = 32, // { ... }
+    ND_GOTO       = 33, // "goto"
+    ND_GOTO_EXPR  = 34, // "goto" labels-as-values
+    ND_LABEL      = 35, // Labeled statement
+    ND_LABEL_VAL  = 36, // [GNU] Labels-as-values
+    ND_FUNCALL    = 37, // Function call
+    ND_EXPR_STMT  = 38, // Expression statement
+    ND_STMT_EXPR  = 39, // Statement expression
+    ND_VAR        = 40, // Variable
+    ND_VLA_PTR    = 41, // VLA designator
+    ND_NUM        = 42, // Integer
+    ND_CAST       = 43, // Type cast
+    ND_MEMZERO    = 44, // Zero-clear a stack variable
+    ND_ASM        = 45, // "asm"
+    ND_CAS        = 46, // Atomic compare-and-swap
+    ND_EXCH       = 47, // Atomic exchange
+    ND_FRAME_ADDR = 48, // __builtin_frame_address(0) - returns base pointer
+    ND_MACRO_CALL = 49, // Pragma macro invocation (deferred until macro pass)
+    ND_COMPLEX    = 50, // Native complex construction/projection helper
     ND_UNREACHABLE =
-        53, // __builtin_unreachable() - code path that must not execute
+        51, // __builtin_unreachable() - code path that must not execute
     ND_BITOP =
-        54, // Bit-manipulation builtins; val = (op<<8)|bit_width, lhs = arg
-    ND_OVERFLOW_ARITH = 55, // Checked arithmetic; val = 0/1/2 (add/sub/mul),
+        52, // Bit-manipulation builtins; val = (op<<8)|bit_width, lhs = arg
+    ND_OVERFLOW_ARITH = 53, // Checked arithmetic; val = 0/1/2 (add/sub/mul),
                             // lhs=a, rhs=b, cas_addr=ptr
     ND_INIT_SPLICE =
-        56,                 // Deferred compound-literal $@k splice; expanded by
+        54,                 // Deferred compound-literal $@k splice; expanded by
             // quote_substitute var=lvar, lhs=ND_VAR($@k placeholder)
-    ND_ALOAD = 57, // Atomic load via __builtin_atomic_load; lhs=addr ptr
+    ND_ALOAD = 55, // Atomic load via __builtin_atomic_load; lhs=addr ptr
     ND_ASTORE =
-        58, // Atomic store via __builtin_atomic_store; lhs=addr ptr, rhs=value
+        56, // Atomic store via __builtin_atomic_store; lhs=addr ptr, rhs=value
     ND_RETURN_ADDR =
-        59, // __builtin_return_address(n) - returns return address n frames up
+        57, // __builtin_return_address(n) - returns return address n frames up
             // val = level (compile-time constant); ty = void*
     ND_DYNOBJ_SIZE =
-        60, // __builtin_dynamic_object_size(ptr, type) — runtime heap size.
+        58, // __builtin_dynamic_object_size(ptr, type) — runtime heap size.
             // lhs = ptr expr (evaluated at runtime); val = type arg (0-3);
             // ty = size_t (ulong).  Emits DYNOBJSZ opcode. For a type 1/3
             // query into a member, member is set and lhs is evaluated as
             // cond (the member's address) + rhs (byte offset into it).
-    ND_CONVERTVECTOR = 61, // __builtin_convertvector(expr, type) (tracker
-                           // #715). lhs = source vector expr (already
-                           // add_type'd at parse time); ty = target vector type
-                           // (preset at parse time, like ND_CAST via new_cast)
-                           // -- cross-lane-family element conversion (e.g.
-                           // int32 lanes <-> float32 lanes), NOT a
-                           // bit-reinterpret cast.
-    ND_DECIMAL_TO_CHARS = 62, // __builtin_decimal_to_chars(buf, n, decimal_val)
+    ND_DECIMAL_TO_CHARS = 59, // __builtin_decimal_to_chars(buf, n, decimal_val)
                               // (#402): lhs=buf, rhs=n, cond=the decimal-typed
                               // value expr; ty=int (bytes-written result,
                               // snprintf contract). Lowers to DFMT.
-    ND_FENCE = 63,            // __builtin_atomic_thread_fence(order) /
+    ND_FENCE = 60,            // __builtin_atomic_thread_fence(order) /
                    // __builtin_atomic_signal_fence(order) (#1188). lhs = the
                    // memory-order expr (evaluated for side effects only,
                    // never read by the VM); val = 1 for the signal fence, 0
                    // for the thread fence; ty = void. No opcode -- see
                    // codegen_expr.c's ND_FENCE case for why.
     ND_QUOTE_LAZY =
-        64, // Deferred (unparsed) Quote()/QuoteN() template, produced by
+        61, // Deferred (unparsed) Quote()/QuoteN() template, produced by
             // QuoteLazy()/QuoteLazyN() (#1242). quote_tmpl = the raw
             // template string (arena copy); lazy_args/lazy_arg_count =
             // the caller's splice-argument Node* array, captured verbatim
@@ -1506,7 +1297,7 @@ typedef enum {
             // (reflection.c dump_node_as_builder_calls-style switch) --
             // those raise "QuoteLazy fragment was never spliced".
     ND_VA_NAMED_COUNT =
-        65, // __cccc_va_named_count() (<stdarg.h>'s va_start): int leaf that
+        62, // __cccc_va_named_count() (<stdarg.h>'s va_start): int leaf that
             // codegen replaces with the length of the enclosing function's
             // parameter list -- resolved there, not at parse time, so it is
             // right under quote templates and reflection-built bodies.
@@ -1540,8 +1331,6 @@ typedef struct CleanupChainNode {
     struct CleanupChainNode
         *parent; // enclosing cleanup scope (NULL at fn level)
 } CleanupChainNode;
-
-typedef struct SwizzleStore SwizzleStore;
 
 /*! @brief One operand of a GNU extended asm statement. */
 typedef struct AsmOperand {
@@ -1655,9 +1444,7 @@ typedef struct NodeLit {
 
 // Everything else that is set on a few node kinds.
 typedef struct NodeMisc {
-    Obj          *ret_buffer;    // call: struct-return slot
-    SwizzleStore *swizzle_store; // ext_vector_type multi-lane swizzle that
-                                 // can be assigned to
+    Obj *ret_buffer; // call: struct-return slot
     // ND_NUM folded from sizeof/_Alignof of this type: -c=native re-emits the
     // operator when the type's layout is host-owned.
     Type    *layout_ty;
@@ -1668,11 +1455,6 @@ typedef struct NodeMisc {
     char         *quote_tmpl;
     struct Node **lazy_args;
     int           lazy_arg_count;
-    // Block literal (Apple blocks extension)
-    Obj  *block_fn;           // Synthetic function for block's body
-    Obj **block_captures;     // Array of captured variables
-    int   num_block_captures; // Number of captured variables
-    Obj *block_desc_var; // Stack slot in enclosing frame for descriptor storage
     // Pragma macro call (ND_MACRO_CALL)
     char  *macro_name;      // Name of pragma macro to invoke
     int    macro_arg_count; // Number of arguments
@@ -1923,19 +1705,6 @@ typedef struct ObjInit {
                       // node to parse at this placeholder's splice site
 } ObjInit;
 
-// Block support (Apple blocks extension)
-typedef struct ObjBlk {
-    Obj **captures;     // Array of captured outer variables
-    int   num_captures; // Number of captured variables
-    // Parent scope's locals at definition time (for transitive capture). Set
-    // for block literals and for genuine nested functions, so a block inside a
-    // nested function can reach a variable owned by that function's ancestor.
-    struct Obj *block_outer_locals;
-    // For a block literal's descriptor local (Node.block_desc_var), the block
-    // function it describes. Serializer only.
-    Obj *block_desc_of;
-} ObjBlk;
-
 /*!
  @brief Represents a C object: either a variable (global/local) or a
            function. The parser and code generator use Obj for symbol
@@ -2023,11 +1792,6 @@ struct Obj {
                                       // ND_MACRO_CALL
     bool is_inline               : 1;
     bool is_nested               : 1; // defined inside another function
-    bool is_block                : 1; // a block's synthetic function
-    bool is_block_var            : 1; // declared with __block storage qualifier
-    bool block_return_ty_pending : 1; // while parsing a block literal whose
-                                      // return type wasn't written: the type
-                                      // is not final yet
     bool is_live                 : 1;
     bool is_root                 : 1;
     bool is_constructor          : 1;
@@ -2039,18 +1803,16 @@ struct Obj {
     ObjFn   *ext_fn;
     ObjSize *ext_size;
     ObjInit *ext_init;
-    ObjBlk  *ext_blk;
 };
 
 _Static_assert(sizeof(Obj) <= 120,
-               "Obj grew: put cold fields in an ObjAttr/ObjFn/ObjSize/ObjInit/"
-               "ObjBlk group");
+               "Obj grew: put cold fields in an ObjAttr/ObjFn/ObjSize/ObjInit "
+               "group");
 
 static const ObjAttr obj_attr_none = {0};
 static const ObjFn   obj_fn_none   = {0};
 static const ObjSize obj_size_none = {0};
 static const ObjInit obj_init_none = {0};
-static const ObjBlk  obj_blk_none  = {0};
 
 #define OBJ_GROUP_READER(fn, field, T)                                         \
     static inline const T *fn(const Obj *o) {                                  \
@@ -2060,13 +1822,11 @@ OBJ_GROUP_READER(obj_attr, ext_attr, ObjAttr)
 OBJ_GROUP_READER(obj_fn, ext_fn, ObjFn)
 OBJ_GROUP_READER(obj_size, ext_size, ObjSize)
 OBJ_GROUP_READER(obj_init, ext_init, ObjInit)
-OBJ_GROUP_READER(obj_blk, ext_blk, ObjBlk)
 #undef OBJ_GROUP_READER
 ObjAttr *obj_attr_mut(VirtualMachine *vm, Obj *o);
 ObjFn *obj_fn_mut(VirtualMachine *vm, Obj *o);
 ObjSize *obj_size_mut(VirtualMachine *vm, Obj *o);
 ObjInit *obj_init_mut(VirtualMachine *vm, Obj *o);
-ObjBlk *obj_blk_mut(VirtualMachine *vm, Obj *o);
 
 /*!
  @brief Stack entry used to track nested #if/#elif/#else processing
@@ -2204,7 +1964,7 @@ struct TestRetField {
 
 // Recursively frees a TestRetField list (including nested `val.sub` chains).
 // Single shared implementation -- called from both the parser's error-recovery
-// path (src/preprocess.c) and TestFnRecord teardown (src/vm.c).
+// path (src/preprocess.c) and TestFnRecord teardown (src/core/vm.c).
 void cc_free_ret_fields(TestRetField *f);
 
 // True when any field of the list (or a nested child list) is still
@@ -2513,7 +2273,7 @@ typedef struct {
 #define CCCC_SIG_FRAME_MAX 8
 
 /* #877: async delivery (the dispatch loop's pending-signal poll and
-   SIGEV_THREAD poll, src/vm.c) can land between ANY two bytecode
+   SIGEV_THREAD poll, src/core/vm.c) can land between ANY two bytecode
    instructions, not just at a call boundary -- unlike a real hardware
    interrupt, it wrote straight into REG_A0 (an ordinary caller-saved
    general-purpose register, live across many instructions, e.g. inside a
@@ -2550,27 +2310,10 @@ typedef struct {
     double f64;
 } FReg;
 
-/* Up-to-512-bit SIMD vector register: a lane-type-agnostic raw container,
- * sized to the widest currently-supported vector_size (64 bytes). The active
- * lane view AND the active width are determined entirely by the opcode/
- * operand that touches it (mirrors the FReg design: the opcode carries the
- * type, not the register) -- a value narrower than 64 bytes only occupies a
- * prefix of the union; handlers loop up to the operand-carried lane count, not
- * sizeof(VReg). Backs GCC vector_size(N) types (tracker #72, widened to
- * 256/512-bit by #722) and the autovectorizer (#463). */
-typedef union {
-    double  f64[8];
-    float   f32[16];
-    int64_t i64[8];
-    int32_t i32[16];
-    int16_t i16[32];
-    int8_t  i8[64];
-} VReg;
-
 /* #877: one slot's worth of register-file snapshot for async signal/
    SIGEV_THREAD delivery (see the SigFrame comment above). 32 matches
    NUM_REGS (src/internal.h) -- duplicated as a literal here the same way
-   VirtualMachine::regs[32]/fregs[32]/vregs[32] already are, since
+   VirtualMachine::regs[32]/fregs[32] already are, since
    internal.h includes this header rather than the reverse. The array of
    CCCC_SIG_FRAME_MAX slots is lazily malloc'd on a VM's first async
    delivery (VirtualMachine is stack-allocated in main.c/fuzzing.c -- a
@@ -2579,7 +2322,6 @@ typedef union {
 typedef struct {
     long long regs[32];
     FReg      fregs[32];
-    VReg      vregs[32];
 } AsyncRegSave;
 
 /*!
@@ -2659,11 +2401,10 @@ typedef struct DynamicSymbol {
  @brief Kind of storage an AllocHeader backs (#979/#981).
  @details
  ALLOC_KIND_USER is the default (MALC/REALC/aligned_alloc/... -- ordinary
- user-visible heap memory). ALLOC_KIND_FRAME, ALLOC_KIND_ALLOCA, and
- ALLOC_KIND_BLOCK_BOX all originate from ALCA-family opcodes rather than
- MALC and are excluded from the leak-detection AllocRecord list (#979)
- since none of them is ever meant to be user-freed, but they are NOT
- interchangeable:
+ user-visible heap memory). ALLOC_KIND_FRAME and ALLOC_KIND_ALLOCA
+ originate from ALCA-family opcodes rather than MALC and are excluded
+ from the leak-detection AllocRecord list (#979) since neither is ever
+ meant to be user-freed, but they are NOT interchangeable:
    - ALLOC_KIND_FRAME is a VLA's alloca-backed storage. Its lifetime ends
      at the end of the *block* that declared it (C11 6.8.3), so #981's
      reclamation sweeps it at both block exit (HREL) and frame exit
@@ -2676,22 +2417,16 @@ typedef struct DynamicSymbol {
      shared ALLOC_KIND_FRAME; sweeping that kind at block exit would have
      reclaimed a still-live alloca'd block stashed past the end of its
      enclosing block, a real miscompile rather than a missed optimization.
-   - ALLOC_KIND_BLOCK_BOX is a `__block` variable's heap box (backed by
-     ALCB), which `Block_copy` is expected to let legitimately outlive its
-     declaring frame -- #981's reclamation must never sweep it, at either
-     block or frame exit.
  Splitting what used to be a single `is_internal` bool into this enum is
  the prerequisite #981 itself names for adding any reclamation logic at
  all.
 */
 typedef enum {
     ALLOC_KIND_USER = 0, /**< Ordinary user-visible allocation (malloc & co). */
-    ALLOC_KIND_FRAME = 1,     /**< VLA backing storage (ALCA); block-scoped --
-                                 reclaimed at HREL and LEV3. */
-    ALLOC_KIND_BLOCK_BOX = 2, /**< __block variable's heap box (ALCB); may
-                                 outlive its frame -- never reclaimed. */
-    ALLOC_KIND_ALLOCA = 3,    /**< Bare __builtin_alloca storage (ALCA);
-                                 frame-scoped -- reclaimed at LEV3 only. */
+    ALLOC_KIND_FRAME = 1,  /**< VLA backing storage (ALCA); block-scoped --
+                              reclaimed at HREL and LEV3. */
+    ALLOC_KIND_ALLOCA = 2, /**< Bare __builtin_alloca storage (ALCA);
+                              frame-scoped -- reclaimed at LEV3 only. */
 } AllocKind;
 
 /*!
@@ -2788,14 +2523,14 @@ typedef struct TypeNameRecord {
     const char *file_path;
     // #1010: true only for a tag record created at a struct/union/enum
     // *definition* (install_tag_definition's two record_type_name call
-    // sites, src/parse_types.c) -- never for a forward-declaration's
+    // sites, src/core/parse_types.c) -- never for a forward-declaration's
     // push_tag_scope record. record_type_name() prepends, so with more than
     // one command-line input file a later TU's own forward declaration of
     // an already-completed tag (from re-parsing a shared header, #1001's
     // per-TU preprocessor isolation) can end up ahead of the completing
     // record in scan order; same_type_or_origin() also deliberately treats
     // a tagged incomplete aggregate as equal to the tagged complete one
-    // (src/serialize_type.c), so a naive first-match scan could pick the
+    // (src/core/serialize_type.c), so a naive first-match scan could pick the
     // forward-declaration's from_include=true record and wrongly suppress
     // the only definition available. serialize_type.c's
     // find_tag_name_for_provenance() prefers a defines_type record over a
@@ -3226,7 +2961,6 @@ typedef struct Compiler {
     // call hashmap_restore and clear the flag before returning.
     bool    has_macro_snapshot;
     HashMap macro_snapshot_backup;
-    bool    any_block_type; // Set by block_type(); never cleared
     bool    no_comptime; // --no-comptime: skip entire comptime/macro phase (for
                          // TUs that don't use comptime)
     bool    comptime_include_all; // --comptime-include-all: forward all #define
@@ -3260,7 +2994,7 @@ typedef struct Compiler {
     Token  *macro_call_tok;         // Active macro invocation token
     ExpansionFrame
           *expansion_stack;         // Live comptime expansion backtrace (#966);
-                            // pushed/popped by execute_macro_fn (src/macros.c)
+                            // pushed/popped by execute_macro_fn (src/cccc/macros.c)
     Node **macro_vararg_nodes;     // Active inline macro variadic AST args
     char **macro_vararg_strs;      // Active global macro variadic string args
     int    macro_vararg_count;     // Number of active variadic args
@@ -3280,7 +3014,7 @@ typedef struct Compiler {
     // streams; entries are token ranges, resolved into the comptime program
     // lazily on a lookup miss during the comptime parse (is_typename/
     // find_tag/primary()'s hooks in src/parse.c, calling back into
-    // src/macros.c's cc_comptime_index_* / cc_comptime_resolve_* functions).
+    // src/cccc/macros.c's cc_comptime_index_* / cc_comptime_resolve_* functions).
     HashMap
         comptime_decl_index; // name (ordinary namespace) -> ComptimeDecl* chain
     HashMap comptime_tag_index; // name (tag namespace: struct/union/enum) ->
@@ -3366,7 +3100,7 @@ typedef struct Compiler {
     // "was this Obj written in one of the files the user asked to compile,
     // as opposed to a header any of them #included" actually needs to ask
     // (see file_is_command_line_input,
-    // src/serialize_program.c). Keys are borrowed --
+    // src/core/serialize_program.c). Keys are borrowed --
     // main.c's input_files[] strings outlive the VM, so no copy is taken and
     // no separate teardown beyond hashmap_deinit_borrowed is required.
     HashMap command_line_inputs;
@@ -3475,10 +3209,6 @@ typedef struct Compiler {
     Obj  *builtin_dlsym;      // VM-managed dlsym
     Obj  *builtin_dlclose;    // VM-managed dlclose
     Obj  *builtin_dlerror;    // VM-managed dlerror
-    Obj  *builtin_block_copy; // Block_copy() heap-duplication helper
-                              // (__cccc_block_copy_impl)
-    Obj  *builtin_free; // free() prototype so Block_release always resolves
-                        // (#458)
     Obj  *builtin_pc_to_name;   // __builtin_pc_function_name: (void*) -> const
                                 // char*
     Obj  *builtin_pc_to_source; // __builtin_pc_source_location: (void*, const
@@ -3512,7 +3242,7 @@ typedef struct Compiler {
     // project header (never auto-captured, so #1313's emit_include_paths
     // rewrite never sees it) still resolve as-written against a forwarded
     // `-idirafter <url_cache_dir>` (src/main.c) / a banner naming that flag
-    // (-m/-c=generated, src/serialize_program.c).
+    // (-m/-c=generated, src/core/serialize_program.c).
     bool        url_mirror_used;
     StringArray emit_directives;    // Preprocessor directives to prepend to
                                     // serialized output
@@ -3829,10 +3559,6 @@ typedef struct Compiler {
                                         // reading of front-end type-compat
                                         // divergences (never AUTO here --
                                         // resolved in main.c). Default gcc.
-    // -mavx/-mavx2/-mavx512f on x86_64 (0 = none, else 1/2/3 in that order).
-    // Defines __AVX__ et al, is forwarded to -c=native's cc, and sets gcc's
-    // cap on C11 _Alignof(type) of a wide vector (see c11_alignof()).
-    int  x86_isa;
     bool emit_cccc;        // --emit-cccc: preserve CCCC dialect syntax in
                            // -E/-m/-c=generated/-c=native output
     bool no_layout_guards; // --no-layout-guards: suppress the _Static_assert
@@ -3868,7 +3594,7 @@ typedef struct Compiler {
 // rewinding thread's AllocHeader.owner. Indexed by (bp, depth) because a
 // block's mark must survive sibling blocks at the same depth within one frame
 // (loop iterations, re-entry via a backward goto) without being confused for
-// each other -- see heap_marks_push's truncate-then-push behavior in src/ops.c.
+// each other -- see heap_marks_push's truncate-then-push behavior in src/core/ops.c.
 typedef struct {
     long long **bps;    // parallel array: bp identifying the owning frame
     int        *depths; // parallel array: -1 == the frame's own ENT3 entry;
@@ -3907,8 +3633,6 @@ struct VirtualMachine {
     // VM Registers (pure register-based architecture)
     long long regs[32];  // General-purpose register file (NUM_REGS)
     FReg      fregs[32]; // Flat-double floating-point register file
-    VReg      vregs[32]; // Up-to-512-bit SIMD vector register file (see tracker
-                         // #72/#463/#722)
     Pc        pc;        // Program counter (instruction index)
     long long *bp;       // Base pointer (frame pointer)
     long long *sp;       // Stack pointer
@@ -3961,7 +3685,7 @@ struct VirtualMachine {
     // provenance checks (follow-up).
     //
     // #981 exception: HREL/LEV3's heap reclamation *does* truncate the tail
-    // of this array (heap_rewind_to, src/ops.c) when it rewinds heap_ptr,
+    // of this array (heap_rewind_to, src/core/ops.c) when it rewinds heap_ptr,
     // specifically to preserve the "append order == address order" append-
     // only invariant this comment used to state unconditionally -- without
     // truncating, a later allocation reusing a reclaimed address would
@@ -3985,7 +3709,7 @@ struct VirtualMachine {
     // heap_reclaim_enabled is computed once,
     // right after cccc_vm_scan_dynobjsz sets dynobjsz_present (vm.c), and
     // re-read (never recomputed) at every ENT3/LEV3/HMRK/HREL/CALLT/
-    // LONGJMP site -- see heap_rewind_to and its callers in src/ops.c.
+    // LONGJMP site -- see heap_rewind_to and its callers in src/core/ops.c.
     HeapMarks heap_marks;
     unsigned  heap_owner;
     unsigned  next_heap_owner;
@@ -4016,7 +3740,7 @@ struct VirtualMachine {
     // actually get an HMRK/HREL pair bump this, so it tracks "how many
     // enclosing VLA-declaring blocks are currently open on this lexical
     // path", not overall block nesting. That's exactly the ordering
-    // heap_marks_push's truncate-before-push rule (src/ops.c) needs: any
+    // heap_marks_push's truncate-before-push rule (src/core/ops.c) needs: any
     // genuinely nested pair of VLA-declaring blocks gets strictly
     // increasing depths (so a descendant's HMRK can never truncate an
     // still-open ancestor's mark), while two sibling VLA-declaring blocks
@@ -4710,14 +4434,14 @@ Token *cc_expand_macros_only(VirtualMachine *vm, Token *tok);
 void cc_record_emit_source(VirtualMachine *vm, const char *source);
 void cc_record_emit_object(VirtualMachine *vm, Obj *obj);
 
-// #1249: exposed here (defined in src/parse_core.c, otherwise declared only
-// in the parse_*.c-private src/parse_internal.h) so src/reflection.c's
+// #1249: exposed here (defined in src/core/parse_core.c, otherwise declared only
+// in the parse_*.c-private src/core/parse_internal.h) so src/reflection.c's
 // MakeWhile/MakeFor/MakeDoWhile builders can hand a builder loop node the
 // same kind of unique brk_label/cont_label pointer the ordinary parser path
 // does.
 char *new_unique_name(VirtualMachine *vm);
 
-// #894: demand-driven comptime declaration index. Defined in src/macros.c
+// #894: demand-driven comptime declaration index. Defined in src/cccc/macros.c
 // (which owns the index's data structures); cc_parse_splice_range is
 // defined in src/parse.c (which owns the reentrant declaration parser) and
 // called back into from macros.c's resolvers below. See "Pre-parse macro
@@ -5048,7 +4772,7 @@ void cc_expr_snapshot_restore(VirtualMachine *vm, CcExprSnapshot *snap);
 /*!
  @brief Run a compiled zero-argument wrapper function once on the
            persistent VM and read its result, mirroring the save/reset/run/
-           restore pattern execute_macro_fn (src/macros.c) uses for comptime
+           restore pattern execute_macro_fn (src/cccc/macros.c) uses for comptime
            macro bodies -- but reading the *runtime* return registers
            (REG_A0 / FREG_A0) rather than a comptime AST-node result.
  @param vm The CCCC instance.

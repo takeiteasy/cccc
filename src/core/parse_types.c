@@ -1,0 +1,3418 @@
+/*
+ CCCC: Comprehensiev C Compensation Compiler
+
+ Copyright (C) 2025 George Watson
+
+ This program is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+
+ This program is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+// Declarator and type grammar: declaration specifiers, pointers,
+// declarators, array/function suffixes, struct/union/enum declarations,
+// and the __attribute__/[[...]] attribute-application subsystem that
+// declarator parsing drives.
+
+#include "./parse_internal.h"
+
+DeclKw declspec_kw(Token *tok) {
+    const char *s = tok->loc;
+    switch (tok->len) {
+        case 3: // int
+            if (s[0] == 'i' && s[1] == 'n' && s[2] == 't')
+                return DK_INT;
+            break;
+        case 4: // auto, bool, char, enum, long, void
+            switch (s[0]) {
+                case 'a':
+                    if (s[1] == 'u' && s[2] == 't' && s[3] == 'o')
+                        return DK_AUTO;
+                    break;
+                // bool is only a keyword in C23; below C23 it is downgraded to
+                // TK_IDENT in convert_pp_tokens so it can be used as an
+                // identifier.
+                case 'b':
+                    if (s[1] == 'o' && s[2] == 'o' && s[3] == 'l')
+                        return tok->kind == TK_KEYWORD ? DK_BOOL : DK_NONE;
+                    break;
+                case 'c':
+                    if (s[1] == 'h' && s[2] == 'a' && s[3] == 'r')
+                        return DK_CHAR;
+                    break;
+                case 'e':
+                    if (s[1] == 'n' && s[2] == 'u' && s[3] == 'm')
+                        return DK_ENUM;
+                    break;
+                case 'l':
+                    if (s[1] == 'o' && s[2] == 'n' && s[3] == 'g')
+                        return DK_LONG;
+                    break;
+                case 'v':
+                    if (s[1] == 'o' && s[2] == 'i' && s[3] == 'd')
+                        return DK_VOID;
+                    break;
+            }
+            break;
+        case 5: // _Bool, const, float, short, union
+            switch (s[0]) {
+                case '_':
+                    if (memcmp(s + 1, "Bool", 4) == 0)
+                        return DK_BOOL;
+                    break;
+                case 'c':
+                    if (memcmp(s + 1, "onst", 4) == 0)
+                        return DK_CONST;
+                    break;
+                case 'f':
+                    if (memcmp(s + 1, "loat", 4) == 0)
+                        return DK_FLOAT;
+                    break;
+                case 's':
+                    if (memcmp(s + 1, "hort", 4) == 0)
+                        return DK_SHORT;
+                    break;
+                case 'u':
+                    if (memcmp(s + 1, "nion", 4) == 0)
+                        return DK_UNION;
+                    break;
+            }
+            break;
+        case 6: // double, extern, inline, signed, static, struct, typeof
+            switch (s[0]) {
+                case 'd':
+                    if (memcmp(s + 1, "ouble", 5) == 0)
+                        return DK_DOUBLE;
+                    break;
+                case 'e':
+                    if (memcmp(s + 1, "xtern", 5) == 0)
+                        return DK_EXTERN;
+                    break;
+                case 'i':
+                    if (memcmp(s + 1, "nline", 5) == 0)
+                        return DK_INLINE;
+                    break;
+                case 's':
+                    if (memcmp(s + 1, "igned", 5) == 0)
+                        return DK_SIGNED;
+                    if (memcmp(s + 1, "tatic", 5) == 0)
+                        return DK_STATIC;
+                    if (memcmp(s + 1, "truct", 5) == 0)
+                        return DK_STRUCT;
+                    break;
+                case 't':
+                    if (memcmp(s + 1, "ypeof", 5) == 0)
+                        return DK_TYPEOF;
+                    break;
+            }
+            break;
+        case 7: // _Atomic, _BitInt, typedef
+            if (s[0] == '_') {
+                if (s[1] == 'A' && memcmp(s + 2, "tomic", 5) == 0)
+                    return DK_ATOMIC;
+                if (s[1] == 'B' && memcmp(s + 2, "itInt", 5) == 0)
+                    return DK_BITINT;
+            } else if (s[0] == 't' && memcmp(s + 1, "ypedef", 6) == 0) {
+                return DK_TYPEDEF;
+            }
+            break;
+        case 8: // _Alignas, _Complex, __thread, register, restrict, unsigned,
+                // volatile
+            switch (s[0]) {
+                case '_':
+                    switch (s[1]) {
+                        case 'A':
+                            if (memcmp(s + 2, "lignas", 6) == 0)
+                                return DK_ALIGNAS;
+                            break;
+                        case 'C':
+                            if (memcmp(s + 2, "omplex", 6) == 0)
+                                return DK_COMPLEX;
+                            break;
+                        case 'F':
+                            if (memcmp(s + 2, "loat16", 6) == 0)
+                                return DK_FLOAT16;
+                            break;
+                        case '_':
+                            if (memcmp(s + 2, "thread", 6) == 0)
+                                return DK_TLS;
+                            break;
+                    }
+                    break;
+                case 'r':
+                    if (memcmp(s + 1, "egister", 7) == 0)
+                        return DK_REGISTER;
+                    if (memcmp(s + 1, "estrict", 7) == 0)
+                        return DK_RESTRICT;
+                    break;
+                case 'u':
+                    if (memcmp(s + 1, "nsigned", 7) == 0)
+                        return DK_UNSIGNED;
+                    break;
+                case 'v':
+                    if (memcmp(s + 1, "olatile", 7) == 0)
+                        return DK_VOLATILE;
+                    break;
+            }
+            // __int128 — GNU 128-bit signed integer (combines with
+            // signed/unsigned)
+            if (memcmp(s, "__int128", 8) == 0)
+                return DK_INT128;
+            break;
+        case 9: // _Noreturn, constexpr
+            switch (s[0]) {
+                case '_':
+                    if (memcmp(s + 1, "Noreturn", 8) == 0)
+                        return DK_NORETURN;
+                    break;
+                // constexpr is only a keyword in C23; below C23 it is
+                // downgraded to TK_IDENT in convert_pp_tokens so it can be used
+                // as an identifier.
+                case 'c':
+                    if (memcmp(s + 1, "onstexpr", 8) == 0)
+                        return tok->kind == TK_KEYWORD ? DK_CONSTEXPR : DK_NONE;
+                    break;
+            }
+            break;
+        case 10: // __restrict, _Imaginary, _Decimal32, _Decimal64, __int128_t
+            if (s[0] == '_') {
+                if (s[1] == '_' && memcmp(s + 2, "restrict", 8) == 0)
+                    return DK_RESTRICT;
+                if (s[1] == 'I' && memcmp(s + 2, "maginary", 8) == 0)
+                    return DK_IMAGINARY;
+                if (s[1] == 'D' && memcmp(s + 2, "ecimal32", 8) == 0)
+                    return DK_DECIMAL32;
+                if (s[1] == 'D' && memcmp(s + 2, "ecimal64", 8) == 0)
+                    return DK_DECIMAL64;
+                if (s[1] == '_' && memcmp(s + 2, "int128_t", 8) == 0)
+                    return DK_INT128;
+            }
+            break;
+        case 11: // _Decimal128, __uint128_t, __auto_type
+            if (memcmp(s, "__auto_type", 11) == 0)
+                return DK_AUTO_TYPE;
+            if (s[0] == '_' && s[1] == 'D' &&
+                memcmp(s + 2, "ecimal128", 9) == 0)
+                return DK_DECIMAL128;
+            if (s[0] == '_' && s[1] == '_' &&
+                memcmp(s + 2, "uint128_t", 9) == 0)
+                return DK_INT128;
+            break;
+        case 12: // __restrict__, thread_local
+            if (memcmp(s, "__restrict__", 12) == 0)
+                return DK_RESTRICT;
+            if (memcmp(s, "thread_local", 12) == 0)
+                return tok->kind == TK_KEYWORD ? DK_TLS : DK_NONE;
+            break;
+        case 13: // _Thread_local, typeof_unqual
+            switch (s[0]) {
+                case '_':
+                    if (memcmp(s + 1, "Thread_local", 12) == 0)
+                        return DK_TLS;
+                    break;
+                case 't':
+                    if (memcmp(s + 1, "ypeof_unqual", 12) == 0)
+                        return DK_TYPEOF_UNQUAL;
+                    break;
+            }
+            break;
+    }
+    return DK_NONE;
+}
+
+static Type *enum_specifier(VirtualMachine *vm, Token **rest, Token *tok,
+                            bool *defined);
+static Type *struct_decl(VirtualMachine *vm, Token **rest, Token *tok,
+                         bool bare_decl, bool *defined);
+static Type *typeof_specifier(VirtualMachine *vm, Token **rest, Token *tok);
+static Type *typeof_unqual_specifier(VirtualMachine *vm, Token **rest,
+                                     Token *tok);
+static Type *union_decl(VirtualMachine *vm, Token **rest, Token *tok,
+                        bool bare_decl, bool *defined);
+
+// declspec = ("void" | "_Bool" | "char" | "short" | "int" | "long"
+//             | "typedef" | "static" | "extern" | "inline"
+//             | "_Thread_local" | "__thread"
+//             | "signed" | "unsigned"
+//             | struct-decl | union-decl | typedef-name
+//             | enum-specifier | typeof-specifier
+//             | "const" | "volatile" | "auto" | "register" | "restrict"
+//             | "__restrict" | "__restrict__" | "_Noreturn")+
+//
+// The order of typenames in a type-specifier doesn't matter. For
+// example, `int long static` means the same as `static long int`.
+// That can also be written as `static long` because you can omit
+// `int` if `long` or `short` are specified. However, something like
+// `char int` is not a valid type specifier. We have to accept only a
+// limited combinations of the typenames.
+//
+// In this function, we count the number of occurrences of each typename
+// while keeping the "current" type object that the typenames up
+// until that point represent. When we reach a non-typename token,
+// we returns the current type object.
+Type *declspec(VirtualMachine *vm, Token **rest, Token *tok, VarAttr *attr) {
+    Token *start = tok;
+    // A type-name has no VarAttr, but its cleanup attribute still applies.
+    VarAttr  type_name_attr = {};
+    VarAttr *spec_attr      = attr ? attr : &type_name_attr;
+
+    // We use a single integer as counters for all typenames.
+    // For example, bits 0 and 1 represents how many times we saw the
+    // keyword "void" so far. With this, we can use a switch statement
+    // as you can see below.
+    enum {
+        VOID      = 1 << 0,
+        BOOL      = 1 << 2,
+        CHAR      = 1 << 4,
+        SHORT     = 1 << 6,
+        INT       = 1 << 8,
+        LONG      = 1 << 10,
+        FLOAT     = 1 << 12,
+        DOUBLE    = 1 << 14,
+        OTHER     = 1 << 16,
+        SIGNED    = 1 << 17,
+        UNSIGNED  = 1 << 18,
+        COMPLEX   = 1 << 19,
+        IMAGINARY = 1 << 20,
+    };
+
+    Type     *ty           = ty_int;
+    int       counter      = 0;
+    int       bitint_width = 0;
+    bool      is_atomic    = false;
+    bool      is_const     = false;
+    bool      is_volatile  = false;
+
+    // #1267: once a type specifier is already established (counter != 0), the
+    // token being probed here can only be this declaration's own declarator
+    // name -- and if it is a plain identifier, declspec_kw() returns DK_NONE
+    // and that branch's first act is `if (counter) goto declspec_done;`, so
+    // the lookup's result is discarded unconditionally. Suppressing the #894
+    // demand-driven splice in that case cannot change any accepted/rejected
+    // program; it only stops a bare declarator name that happens to be in the
+    // comptime declaration index (e.g. an anonymous `typedef enum { ... }
+    // Name;` in a header reached both `#include @comptime` and via a
+    // #1243-forwarded second input) from re-splicing its whole declaration
+    // and redeclaring its enumerators.
+    while (is_typename_ex(vm, tok, /*allow_splice=*/counter == 0) ||
+           equal(tok, "__attribute__") ||
+           (equal(tok, "[") && equal(tok->next, "["))) {
+        if (equal(tok, "__attribute__")) {
+            tok = attribute_list(vm, tok, NULL, spec_attr);
+            continue;
+        }
+        if (equal(tok, "[") && equal(tok->next, "[")) {
+            Obj   *saved_cleanup = attr ? attr->cleanup_fn : NULL;
+            Token *attr_tok      = tok;
+            tok                  = c23_attribute_list(vm, tok, NULL, spec_attr);
+            // After a type specifier, a C23 attribute appertains to the type.
+            if (counter && attr && attr->cleanup_fn != saved_cleanup) {
+                attr->cleanup_fn = saved_cleanup;
+                cleanup_on_type(vm, attr_tok);
+            }
+            continue;
+        }
+
+        DeclKw dk = declspec_kw(tok);
+        switch (dk) {
+            case DK_TYPEDEF:
+            case DK_STATIC:
+            case DK_EXTERN:
+            case DK_INLINE:
+            case DK_TLS:
+            case DK_CONSTEXPR:
+                if (!attr)
+                    error_tok(vm, tok,
+                              "storage class specifier is not allowed in this "
+                              "context");
+                if (dk == DK_TYPEDEF)
+                    attr->is_typedef = true;
+                else if (dk == DK_STATIC)
+                    attr->is_static = true;
+                else if (dk == DK_EXTERN)
+                    attr->is_extern = true;
+                else if (dk == DK_INLINE) {
+                    if (vm->compiler.c_std < CCCC_STD_C99 &&
+                        !vm->compiler.c_std_gnu && !tok->origin)
+                        error_tok(vm, tok,
+                                  "'inline' is not available before C99");
+                    attr->is_inline = true;
+                } else if (dk == DK_CONSTEXPR)
+                    attr->is_constexpr = true;
+                else {
+                    attr->is_tls = true;
+                }
+                if (attr->is_typedef && attr->is_static + attr->is_extern +
+                                                attr->is_inline + attr->is_tls >
+                                            1)
+                    error_tok(vm, tok,
+                              "typedef may not be used together with static,"
+                              " extern, inline, __thread or _Thread_local");
+                if (attr->is_typedef && attr->is_constexpr)
+                    error_tok(
+                        vm, tok,
+                        "typedef may not be used together with constexpr");
+                tok = tok->next;
+                continue;
+            case DK_CONST:
+                is_const = true;
+                tok      = tok->next;
+                continue;
+            case DK_VOLATILE:
+                is_volatile = true;
+                tok         = tok->next;
+                continue;
+            case DK_AUTO:
+                if (vm->compiler.c_std >= CCCC_STD_C23) {
+                    if (counter != 0)
+                        error_tok(
+                            vm, tok,
+                            "cannot combine 'auto' with other type specifiers");
+                    if (attr)
+                        attr->is_auto = true;
+                    ty      = ty_auto;
+                    counter = OTHER;
+                }
+                tok = tok->next;
+                continue;
+            case DK_AUTO_TYPE:
+                if (counter != 0)
+                    error_tok(
+                        vm, tok,
+                        "cannot combine '__auto_type' with other type "
+                        "specifiers");
+                if (attr) {
+                    attr->is_auto          = true;
+                    attr->is_gnu_auto_type = true;
+                }
+                ty      = ty_auto;
+                counter = OTHER;
+                tok     = tok->next;
+                continue;
+            case DK_REGISTER:
+            case DK_RESTRICT:
+                tok = tok->next;
+                continue;
+            case DK_NORETURN:
+                attr->is_noreturn = true;
+                tok               = tok->next;
+                continue;
+            case DK_ATOMIC:
+                warn_tok(vm, tok, CCCC_WARN_IGNORED_FEATURES,
+                         "'_Atomic' is parsed but non-atomic — "
+                         "loads and stores are not atomic");
+                tok = tok->next;
+                if (equal(tok, "(")) {
+                    ty      = typename(vm, &tok, tok->next);
+                    tok     = skip(vm, tok, ")");
+                    counter = OTHER;
+                }
+                is_atomic = true;
+                continue;
+            case DK_ALIGNAS:
+                if (!attr)
+                    error_tok(vm, tok,
+                              "_Alignas is not allowed in this context");
+                tok = skip(vm, tok->next, "(");
+                if (is_typename(vm, tok))
+                    attr->align = type_alignof(typename(vm, &tok, tok));
+                else
+                    attr->align = const_expr(vm, &tok, tok);
+                tok = skip(vm, tok, ")");
+                continue;
+            case DK_BITINT: {
+                // _BitInt(N) — must be C23; unsigned/signed must precede
+                // _BitInt
+                Token *bitint_tok = tok;
+                tok               = tok->next; // consume _BitInt
+                tok               = skip(vm, tok, "(");
+                bitint_width      = const_expr(vm, &tok, tok);
+                tok               = skip(vm, tok, ")");
+                ty                = bitint_type(vm, bitint_tok, bitint_width,
+                                                (bool)(counter & UNSIGNED));
+                counter           = OTHER;
+                continue;
+            }
+            case DK_INT128: {
+                // GNU __int128 / __int128_t / __uint128_t, mapped onto
+                // _BitInt(128).
+                // __uint128_t is always unsigned; __int128 honours a preceding
+                // signed/unsigned specifier; __int128_t is always signed.
+                bool is_unsigned;
+                if (tok->len == 11)      // __uint128_t
+                    is_unsigned = true;
+                else if (tok->len == 10) // __int128_t
+                    is_unsigned = false;
+                else                     // __int128 [+ signed/unsigned]
+                    is_unsigned = (counter & UNSIGNED) != 0;
+                ty      = bitint_type(vm, tok, 128, is_unsigned);
+                tok     = tok->next;
+                counter = OTHER;
+                continue;
+            }
+            case DK_STRUCT:
+            case DK_UNION:
+            case DK_ENUM:
+            case DK_TYPEOF:
+            case DK_TYPEOF_UNQUAL:
+            case DK_NONE:
+            case DK_DECIMAL32:
+            case DK_DECIMAL64:
+            case DK_DECIMAL128:
+            case DK_FLOAT16: {
+                Type *ty2 = (dk == DK_NONE) ? find_typedef(vm, tok) : NULL;
+                if (counter)
+                    goto declspec_done;
+                // C11 6.7.2.3p7: a lone `struct S;` declares S in this scope.
+                bool bare_decl = attr && !attr->in_member_list && tok == start;
+                bool defined   = false;
+                if (dk == DK_STRUCT)
+                    ty = struct_decl(vm, &tok, tok->next, bare_decl, &defined);
+                else if (dk == DK_UNION)
+                    ty = union_decl(vm, &tok, tok->next, bare_decl, &defined);
+                else if (dk == DK_ENUM)
+                    ty = enum_specifier(vm, &tok, tok->next, &defined);
+                else if (dk == DK_TYPEOF)
+                    ty = typeof_specifier(vm, &tok, tok->next);
+                else if (dk == DK_TYPEOF_UNQUAL)
+                    ty = typeof_unqual_specifier(vm, &tok, tok->next);
+                else if (dk == DK_DECIMAL32) {
+                    ty  = ty_decimal32;
+                    tok = tok->next;
+                } else if (dk == DK_DECIMAL64) {
+                    ty  = ty_decimal64;
+                    tok = tok->next;
+                } else if (dk == DK_DECIMAL128) {
+                    ty  = ty_decimal128;
+                    tok = tok->next;
+                } else if (dk == DK_FLOAT16) {
+                    ty  = ty_float16;
+                    tok = tok->next;
+                } else {
+                    VarScope *sc = find_var(vm, tok);
+                    if (!vm->compiler.in_type_lookahead && sc &&
+                        sc->is_deprecated)
+                        warn_deprecated_use(
+                            vm, tok, arena_strndup(vm, tok->loc, tok->len),
+                            sc->deprecated_msg);
+                    ty  = sc && sc->is_deprecated
+                              ? type_after_deprecated_use(vm, ty2)
+                              : ty2;
+                    tok = tok->next;
+                }
+                if (defined && attr)
+                    attr->defines_tag = true;
+                counter += OTHER;
+                continue;
+            }
+            case DK_VOID:
+                counter += VOID;
+                break;
+            case DK_BOOL:
+                counter += BOOL;
+                break;
+            case DK_CHAR:
+                counter += CHAR;
+                break;
+            case DK_SHORT:
+                counter += SHORT;
+                break;
+            case DK_INT:
+                counter += INT;
+                break;
+            case DK_LONG:
+                if ((counter & LONG) && vm->compiler.c_std < CCCC_STD_C99 &&
+                    !vm->compiler.in_type_lookahead)
+                    warn_tok(vm, tok, CCCC_WARN_PEDANTIC,
+                             "'long long' is a C99 extension");
+                counter += LONG;
+                break;
+            case DK_FLOAT:
+                counter += FLOAT;
+                break;
+            case DK_DOUBLE:
+                counter += DOUBLE;
+                break;
+            case DK_COMPLEX:
+                counter += COMPLEX;
+                break;
+            case DK_IMAGINARY:
+                counter += IMAGINARY;
+                break;
+            case DK_SIGNED:
+                counter |= SIGNED;
+                break;
+            case DK_UNSIGNED:
+                counter |= UNSIGNED;
+                break;
+            default:
+                unreachable();
+        }
+
+        switch (counter) {
+            case VOID:
+                ty = ty_void;
+                break;
+            case BOOL:
+                ty = ty_bool;
+                break;
+            case CHAR:
+            case SIGNED + CHAR:
+                ty = ty_char;
+                break;
+            case UNSIGNED + CHAR:
+                ty = ty_uchar;
+                break;
+            case SHORT:
+            case SHORT + INT:
+            case SIGNED + SHORT:
+            case SIGNED + SHORT + INT:
+                ty = ty_short;
+                break;
+            case UNSIGNED + SHORT:
+            case UNSIGNED + SHORT + INT:
+                ty = ty_ushort;
+                break;
+            case INT:
+            case SIGNED:
+            case SIGNED + INT:
+                ty = ty_int;
+                break;
+            case UNSIGNED:
+            case UNSIGNED + INT:
+                ty = ty_uint;
+                break;
+            case LONG:
+            case LONG + INT:
+            case SIGNED + LONG:
+            case SIGNED + LONG + INT:
+                ty = ty_long;
+                break;
+            // `long long` is its own type (the LONG carry trick above makes
+            // these case constants distinct from the single-`long` ones).
+            case LONG + LONG:
+            case LONG + LONG + INT:
+            case SIGNED + LONG + LONG:
+            case SIGNED + LONG + LONG + INT:
+                ty = ty_llong;
+                break;
+            case UNSIGNED + LONG:
+            case UNSIGNED + LONG + INT:
+                ty = ty_ulong;
+                break;
+            case UNSIGNED + LONG + LONG:
+            case UNSIGNED + LONG + LONG + INT:
+                ty = ty_ullong;
+                break;
+            case FLOAT:
+                ty = ty_float;
+                break;
+            case FLOAT + COMPLEX:
+            case FLOAT + IMAGINARY:
+                ty = ty_fcomplex;
+                break;
+            case DOUBLE:
+                ty = ty_double;
+                break;
+            case DOUBLE + COMPLEX:
+            case DOUBLE + IMAGINARY:
+            case COMPLEX:
+            case IMAGINARY:
+                ty = ty_dcomplex;
+                break;
+            case LONG + DOUBLE:
+                ty = ty_ldouble;
+                break;
+            case COMPLEX + LONG:
+            case IMAGINARY + LONG:
+                // #1227: `_Complex`/`_Imaginary` seen before `double`.
+                // C23 6.7.2p2 makes specifier order irrelevant, so this is
+                // just `long double _Complex` mid-parse -- defer, exactly as
+                // the `LONG + DOUBLE` case above defers the mirror order.
+                // `ty` keeps its previous value; the concrete type is set
+                // when `double` arrives (`LONG + DOUBLE + COMPLEX` below).
+                // If `double` never arrives, the check at `declspec_done:`
+                // rejects it: `_Complex long` with no `double` is GNU's
+                // complex-integer extension, which cccc does not support.
+                break;
+            case LONG + DOUBLE + COMPLEX:
+            case LONG + DOUBLE + IMAGINARY:
+                ty = ty_ldcomplex;
+                break;
+            default:
+                error_tok(vm, tok, "invalid type");
+        }
+
+        tok = tok->next;
+    }
+declspec_done:
+    if (counter == 0 && tok->kind == TK_IDENT &&
+        (tok->next->kind == TK_IDENT || equal(tok->next, "*")))
+        error_tok(vm, tok, "unknown type name '%.*s'", tok->len, tok->loc);
+    if (counter == 0 && !vm->compiler.in_type_lookahead)
+        warn_tok(vm, start, CCCC_WARN_IMPLICIT_INT,
+                 "type specifier missing, defaults to 'int'");
+
+    // #1227: `COMPLEX + LONG` / `IMAGINARY + LONG` is deferred above so
+    // `_Complex long double` parses regardless of specifier order. A bare
+    // `_Complex long` / `_Imaginary long` that never reached `double` is
+    // GNU's complex-integer extension -- cccc has no complex-integer type,
+    // so reject it here rather than let `ty` keep the stale scalar/complex
+    // value the last resolved token left. (LONG's carry trick means
+    // `long long` clears the LONG bit, so this never fires for `long long`
+    // forms, which the switch's own `default` already rejects with `_Complex`.)
+    if ((counter & (COMPLEX | IMAGINARY)) && (counter & LONG) &&
+        !(counter & DOUBLE))
+        error_tok(vm, start, "invalid type");
+
+    if (!attr && type_name_attr.cleanup_fn)
+        cleanup_on_type(vm, type_name_attr.cleanup_tok);
+
+    if (attr && (attr->is_maybe_unused || attr->is_deprecated)) {
+        ty                  = copy_type(vm, ty);
+        ty->is_maybe_unused = attr->is_maybe_unused;
+        ty->is_deprecated   = attr->is_deprecated;
+        type_attrs_mut(vm, ty)->deprecated_msg = attr->deprecated_msg;
+    }
+
+    if (is_atomic) {
+        ty            = copy_type(vm, ty);
+        ty->is_atomic = true;
+    }
+
+    if (is_const) {
+        ty           = copy_type(vm, ty);
+        ty->is_const = true;
+    }
+
+    if (is_volatile) {
+        ty              = copy_type(vm, ty);
+        ty->is_volatile = true;
+    }
+
+    if (attr && attr->is_constexpr) {
+        ty           = copy_type(vm, ty);
+        ty->is_const = true;
+    }
+
+    *rest = tok;
+    return ty;
+}
+
+// func-params = ("void" | param ("," param)* ("," "...")?)? ")"
+// param       = declspec declarator
+
+static Type *func_params(VirtualMachine *vm, Token **rest, Token *tok,
+                         Type *ty) {
+    if (equal(tok, "void") && equal(tok->next, ")")) {
+        *rest = tok->next->next;
+        return func_type(vm, ty);
+    }
+
+    Type   head        = {};
+    Type  *cur         = &head;
+    bool   is_variadic = false;
+    Token *attrs_tok   = NULL;
+
+    // Open a temporary prototype scope so that each parameter is visible to
+    // subsequent parameters' VLA size expressions (C99 §6.7.6.3p12).
+    // e.g. void f(int n, int a[n]) — 'n' must be in scope when parsing a[n].
+    enter_scope(vm);
+    vm->compiler.proto_params++;
+
+    while (!equal(tok, ")")) {
+        if (cur != &head)
+            tok = skip(vm, tok, ",");
+
+        if (equal(tok, "...")) {
+            if (cur == &head && vm->compiler.c_std < CCCC_STD_C23 &&
+                !vm->compiler.in_type_lookahead &&
+                !vm->compiler.in_macro_mode) {
+                const char *msg =
+                    "ISO C requires a named parameter before '...'";
+                if (vm->compiler.compiler_family == CCCC_COMPILER_FAMILY_GCC)
+                    warn_tok(vm, tok, CCCC_WARN_PEDANTIC, "%s", msg);
+                else
+                    error_tok(vm, tok, "%s", msg);
+            }
+            is_variadic = true;
+            tok         = tok->next;
+            skip(vm, tok, ")");
+            break;
+        }
+
+        VarAttr attr      = {};
+        Token  *param_tok = tok;
+        Type   *ty2       = declspec(vm, &tok, tok, &attr);
+        DeclName dn;
+        ty2 = declarator(vm, &tok, tok, ty2, &dn);
+        // A @comptime body is captured unrewritten, so `@name` stays an `@`.
+        if (vm->compiler.in_macro_mode && equal(tok, "@") &&
+            tok->next->kind != TK_EOF)
+            error_tok(vm, tok,
+                      "@%.*s does not apply to a parameter of a @comptime "
+                      "function",
+                      tok->next->len, tok->next->loc);
+        ty2 = apply_var_attrs_to_type(vm, ty2, &attr);
+        drop_cleanup_attr(vm, ty2, &attr, dn.tok ? dn.tok : param_tok);
+        CustomAttrUse *param_uses = NULL;
+        if (has_custom_attrs(ty2, &attr) && !vm->compiler.in_type_lookahead) {
+            if (vm->compiler.current_fn)
+                error_tok(vm, dn.tok ? dn.tok : tok,
+                          "custom attributes on parameters are only supported "
+                          "on a function declaration at file scope");
+            param_uses = clone_custom_attr_list(vm, attr.custom_attrs);
+            append_custom_attr_list(
+                &param_uses,
+                clone_custom_attr_list(vm, type_attrs(ty2)->custom_attrs));
+            if (!attrs_tok)
+                attrs_tok = param_uses->tok;
+        }
+
+        Token *name = dn.tok;
+
+        if (ty2->kind == TY_ARRAY) {
+            // "array of T" is converted to "pointer to T" only in the parameter
+            // context. For example, *argv[] is converted to **argv by this.
+            // Qualifiers inside [...] apply to the resulting pointer per C99
+            // §6.7.6.3p7.
+            int  saved_static_min  = type_arr(ty2)->static_min;
+            bool saved_is_const    = ty2->is_const;
+            bool saved_is_volatile = ty2->is_volatile;
+            bool saved_is_restrict = ty2->is_restrict;
+            bool saved_is_atomic   = ty2->is_atomic;
+            ty2                               = pointer_to(vm, ty2->base);
+            type_arr_mut(vm, ty2)->static_min = saved_static_min;
+            ty2->is_const                     = saved_is_const;
+            ty2->is_volatile                  = saved_is_volatile;
+            ty2->is_restrict                  = saved_is_restrict;
+            ty2->is_atomic                    = saved_is_atomic;
+        } else if (ty2->kind == TY_VLA) {
+            // VLA parameters also adjust to pointer-to-element (C99
+            // §6.7.6.3p7). Qualifiers from the brackets transfer to the
+            // resulting pointer.
+            bool saved_is_const    = ty2->is_const;
+            bool saved_is_volatile = ty2->is_volatile;
+            bool saved_is_restrict = ty2->is_restrict;
+            ty2                    = pointer_to(vm, ty2->base);
+            ty2->is_const          = saved_is_const;
+            ty2->is_volatile       = saved_is_volatile;
+            ty2->is_restrict       = saved_is_restrict;
+        } else if (ty2->kind == TY_FUNC) {
+            // Likewise, a function is converted to a pointer to a function
+            // only in the parameter context.
+            ty2 = pointer_to(vm, ty2);
+        }
+
+        // Register this parameter in the prototype scope so subsequent
+        // parameters can reference it in VLA dimension expressions.
+        if (name) {
+            Obj *dummy = arena_alloc(&vm->compiler.parser_arena, sizeof(Obj));
+            memset(dummy, 0, sizeof(Obj));
+            dummy->ty                                 = ty2;
+            dummy->align                              = ty2->align;
+            dummy->is_local                           = true;
+            dummy->is_proto_param                     = true;
+            dummy->name = arena_strndup(vm, name->loc, name->len);
+            push_scope(vm, name->loc, name->len)->var = dummy;
+        }
+
+        cur = cur->next = copy_type(vm, ty2);
+        cur->param_name     = dn.tok;
+        cur->param_name_pos = dn.pos;
+        if (param_uses)
+            type_attrs_mut(vm, cur)->custom_attrs = param_uses;
+    }
+
+    vm->compiler.proto_params--;
+    leave_scope(vm);
+
+    bool is_unprototyped = false;
+    if (cur == &head && !is_variadic) {
+        if (vm->compiler.c_std < CCCC_STD_C23) {
+            is_unprototyped = !is_variadic;
+            is_variadic     = true;
+            if (!vm->compiler.in_type_lookahead)
+                warn_tok(vm, tok, CCCC_WARN_STRICT_PROTOTYPES,
+                         "function declaration is not a prototype");
+        }
+        // C23: empty () is a prototype accepting no args, identical to (void).
+    }
+
+    ty                  = func_type(vm, ty);
+    ty->params      = head.next;
+    ty->is_variadic     = is_variadic;
+    ty->is_unprototyped = is_unprototyped;
+    if (attrs_tok)
+        queue_param_attrs(vm, ty->params, attrs_tok);
+    *rest = tok->next;
+    return ty;
+}
+
+static Type *type_suffix(VirtualMachine *vm, Token **rest, Token *tok,
+                         Type *ty);
+
+static bool is_restrict_keyword(Token *tok) {
+    return equal(tok, "restrict") || equal(tok, "__restrict") ||
+           equal(tok, "__restrict__");
+}
+
+// array-dimensions = ("static" | "restrict" | "const" | "volatile" |
+// "_Atomic")* const-expr? "]" type-suffix
+static Type *array_dimensions(VirtualMachine *vm, Token **rest, Token *tok,
+                              Type *ty) {
+    bool saw_static   = false;
+    bool saw_const    = false;
+    bool saw_volatile = false;
+    bool saw_restrict = false;
+    bool saw_atomic   = false;
+    while (equal(tok, "static") || is_restrict_keyword(tok) ||
+           equal(tok, "const") || equal(tok, "volatile") ||
+           equal(tok, "_Atomic")) {
+        if (equal(tok, "static"))
+            saw_static = true;
+        if (equal(tok, "const"))
+            saw_const = true;
+        if (equal(tok, "volatile"))
+            saw_volatile = true;
+        if (is_restrict_keyword(tok))
+            saw_restrict = true;
+        if (equal(tok, "_Atomic"))
+            saw_atomic = true;
+        tok = tok->next;
+    }
+
+    // `[*]`: a prototype's unspecified extent (C99 6.7.6.2).
+    if (vm->compiler.proto_params && equal(tok, "*") && equal(tok->next, "]")) {
+        ty = type_suffix(vm, rest, tok->next->next, ty);
+        return vla_of(vm, ty, NULL);
+    }
+
+    if (equal(tok, "]")) {
+        ty        = type_suffix(vm, rest, tok->next, ty);
+        Type *arr = array_of(vm, ty, -1);
+        if (saw_const)
+            arr->is_const = true;
+        if (saw_volatile)
+            arr->is_volatile = true;
+        if (saw_restrict)
+            arr->is_restrict = true;
+        if (saw_atomic)
+            arr->is_atomic = true;
+        return arr;
+    }
+
+    Token *expr_tok = tok;
+    Node  *expr     = conditional(vm, &tok, tok);
+    // File-scope lengths must be constant; a block-scope call may be a VLA
+    // length and keeps the post-parse expansion.
+    if (!vm->compiler.current_fn)
+        expr = cc_expand_const_macro_calls(vm, expr);
+    tok = skip(vm, tok, "]");
+    ty  = type_suffix(vm, rest, tok, ty);
+
+    if (ty->kind == TY_VLA || !is_const_expr(vm, expr)) {
+        if (vm->compiler.c_std < CCCC_STD_C99)
+            warn_tok(vm, expr_tok, CCCC_WARN_PEDANTIC,
+                     "variable-length arrays are a C99 extension");
+        ty              = vla_of(vm, ty, expr);
+        type_arr_mut(vm, ty)->vla_len_tok = expr_tok;
+        return ty;
+    }
+    // #1095: capture layout provenance from the *unfolded* node before
+    // array_of()'s own eval(vm, expr) discards it -- see
+    // node_layout_const()'s own comment (parse_analysis.c). Serialization-
+    // only: arr->array_len below is still the plain folded int, unchanged.
+    Type *layout_ty       = NULL;
+    LayoutOp layout_is_align = LAYOUT_SIZEOF;
+    node_layout_const(expr, &layout_ty, &layout_is_align);
+    Type *arr                      = array_of(vm, ty, eval(vm, expr));
+    type_arr_mut(vm, arr)->array_len_layout_ty = layout_ty;
+    type_arr_mut(vm, arr)->array_len_layout_is_align = layout_is_align;
+    if (saw_static)
+        type_arr_mut(vm, arr)->static_min = arr->array_len;
+    if (saw_const)
+        arr->is_const = true;
+    if (saw_volatile)
+        arr->is_volatile = true;
+    if (saw_restrict)
+        arr->is_restrict = true;
+    if (saw_atomic)
+        arr->is_atomic = true;
+    return arr;
+}
+
+// type-suffix = "(" func-params
+//             | "[" array-dimensions
+//             | ε
+static Type *type_suffix(VirtualMachine *vm, Token **rest, Token *tok,
+                         Type *ty) {
+    if (equal(tok, "("))
+        return func_params(vm, rest, tok->next, ty);
+
+    if (equal(tok, "[") && !equal(tok->next, "["))
+        return array_dimensions(vm, rest, tok->next, ty);
+
+    *rest = tok;
+    return ty;
+}
+
+static bool is_asm_label_tok(Token *tok) {
+    return equal(tok, "asm") || equal(tok, "__asm") || equal(tok, "__asm__");
+}
+
+Token *asm_label(VirtualMachine *vm, Token *tok, char **label) {
+    if (!is_asm_label_tok(tok))
+        return tok;
+
+    tok = skip(vm, tok->next, "(");
+    if (tok->kind != TK_STR || !tok_lit(tok)->ty || !tok_lit(tok)->ty->base ||
+        tok_lit(tok)->ty->base->kind != TY_CHAR)
+        error_tok(vm, tok, "expected string literal in asm label");
+    if (label)
+        *label = arena_strdup(vm, tok_lit(tok)->str);
+    return skip(vm, tok->next, ")");
+}
+
+// pointers = ("*" ("const" | "volatile" | "restrict" | "_Atomic" |
+//                   attribute)*)*
+// A GNU cleanup after a `*` is the declared variable's, handed back through
+// `cleanup_fn` (NULL for a type-name, where it warns instead).
+static Type *pointers(VirtualMachine *vm, Token **rest, Token *tok, Type *ty,
+                      Obj **cleanup_fn) {
+    while (consume(vm, &tok, tok, "*")) {
+        ty = pointer_to(vm, ty);
+
+        VarAttr ptr_attr = {};
+        tok = attribute_list(vm, tok, ty, cleanup_fn ? &ptr_attr : NULL);
+        tok = c23_attribute_list(vm, tok, ty, NULL);
+        if (ptr_attr.cleanup_fn)
+            *cleanup_fn = ptr_attr.cleanup_fn;
+
+        // Handle const/volatile qualification on the pointer itself
+        // Example: "int *const p" makes the pointer const, not the pointee
+        // Example: "int *volatile p" makes the pointer volatile
+        // `_Atomic (` is the type-specifier form, never a qualifier.
+        while (equal(tok, "const") || equal(tok, "volatile") ||
+               equal(tok, "restrict") || equal(tok, "__restrict") ||
+               equal(tok, "__restrict__") ||
+               (equal(tok, "_Atomic") && !equal(tok->next, "("))) {
+            if (equal(tok, "const")) {
+                ty           = copy_type(vm, ty);
+                ty->is_const = true;
+            } else if (equal(tok, "_Atomic")) {
+                ty            = copy_type(vm, ty);
+                ty->is_atomic = true;
+            } else if (equal(tok, "volatile")) {
+                ty              = copy_type(vm, ty);
+                ty->is_volatile = true;
+            } else {
+                ty              = copy_type(vm, ty);
+                ty->is_restrict = true;
+            }
+            tok = tok->next;
+            // GNU attributes may follow a qualifier too.
+            tok = attribute_list(vm, tok, ty, cleanup_fn ? &ptr_attr : NULL);
+            if (ptr_attr.cleanup_fn)
+                *cleanup_fn = ptr_attr.cleanup_fn;
+        }
+    }
+    *rest = tok;
+    return ty;
+}
+
+static void inherit_semantic_attrs(VirtualMachine *vm, Type *dst, Type *src);
+
+// Several bundled system headers define an ordinarily-a-variable name as an
+// object-like accessor macro that expands to a call:
+//   <getopt.h>  optarg optind opterr optopt optreset  (#736)
+//   <errno.h>   errno
+//   <stdio.h>   stdin stdout stderr                    (#1040)
+// (kept in sync with native_accessor_shims[] in src/serialize_shims.c). CCCC's
+// preprocessor expands these everywhere the token appears -- including in
+// declarator position -- so a parameter, local, or struct member named `optind`
+// silently parses as `int (*__cccc_optind_ptr)(void)`, a bogus function
+// pointer. This only bites when CCCC compiles code with `-I include` and
+// __CCCC__ defined (self-hosting): a normal build sees the real system headers.
+// Diagnose it here rather than let it become a SIGBUS / "invalid indirect call
+// target" at run time. `environ` is deliberately absent: its own bundled-header
+// contract (include/unistd.h) documents `extern char **environ;` re-expanding
+// into the accessor declaration as a supported spelling.
+static bool tok_is_host_accessor_macro_name(Token *tok) {
+    if (!tok || tok->kind != TK_IDENT)
+        return false;
+    static const char *const names[] = {
+        "optarg", "optind", "opterr", "optopt", "optreset",
+        "errno",  "stdin",  "stdout", "stderr",
+    };
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
+        if (equal(tok, (char *)names[i]))
+            return true;
+    return false;
+}
+
+// A function attribute on a pointer-to-function declarator describes the
+// pointee, which is the type funcall() checks a call through the pointer
+// against.
+static void forward_fn_attrs_to_pointee(VirtualMachine *vm, Type *ty,
+                                        VarAttr *attr) {
+    if (ty->kind != TY_PTR || !ty->base || ty->base->kind != TY_FUNC)
+        return;
+    VarAttr fn = {
+        .is_noreturn          = attr->is_noreturn,
+        .is_nodiscard         = attr->is_nodiscard,
+        .nodiscard_msg        = attr->nodiscard_msg,
+        .is_pure              = attr->is_pure,
+        .is_func_const        = attr->is_func_const,
+        .attr_error_msg       = attr->attr_error_msg,
+        .attr_warning_msg     = attr->attr_warning_msg,
+        .attribute_tok        = attr->attribute_tok,
+        .format_style         = attr->format_style,
+        .format_string_index  = attr->format_string_index,
+        .format_fmt_first_arg = attr->format_fmt_first_arg,
+        .nonnull_all          = attr->nonnull_all,
+        .nonnull_mask         = attr->nonnull_mask,
+        .returns_nonnull      = attr->returns_nonnull,
+        .is_sentinel          = attr->is_sentinel,
+        .sentinel_pos         = attr->sentinel_pos,
+        .alloc_size_idx       = attr->alloc_size_idx,
+        .alloc_size_idx2      = attr->alloc_size_idx2,
+        .is_malloc            = attr->is_malloc,
+    };
+    ty->base = apply_var_attrs_to_type(vm, ty->base, &fn);
+}
+
+// Base types are shared singletons: attributes land on a copy.
+static Type *with_custom_attrs(VirtualMachine *vm, Type *ty,
+                               CustomAttrUse *list) {
+    if (!list)
+        return ty;
+    ty               = copy_type(vm, ty);
+    type_attrs_mut(vm, ty)->custom_attrs =
+        clone_custom_attr_list(vm, type_attrs(ty)->custom_attrs);
+    append_custom_attr_list(&type_attrs_mut(vm, ty)->custom_attrs, list);
+    return ty;
+}
+
+// The attribute-lists and asm-label after a declarator. GNU C allows them in
+// either order (glibc's __REDIRECT_NTH puts the asm-label first), so loop
+// until a pass consumes nothing.
+static Type *declarator_suffix(VirtualMachine *vm, Token **rest, Token *tok,
+                               Type *ty) {
+    for (;;) {
+        Token  *before      = tok;
+        VarAttr suffix_attr = {};
+        tok                 = attribute_list(vm, tok, NULL, &suffix_attr);
+        tok                 = c23_attribute_list(vm, tok, NULL, &suffix_attr);
+        ty = with_custom_attrs(vm, ty, suffix_attr.custom_attrs);
+        ty = apply_var_attrs_to_type(vm, ty, &suffix_attr);
+        forward_fn_attrs_to_pointee(vm, ty, &suffix_attr);
+
+        // copy_type() keeps the alignment off a sibling declarator sharing
+        // this basety (`int b __attribute__((aligned(16))), c;`).
+        if (suffix_attr.gnu_align) {
+            ty = copy_type(vm, ty);
+            if (suffix_attr.gnu_align > ty->decl_align)
+                ty->decl_align = suffix_attr.gnu_align;
+        }
+
+        char *label = NULL;
+        tok         = asm_label(vm, tok, &label);
+        if (label) {
+            ty                                = copy_type(vm, ty);
+            type_attrs_mut(vm, ty)->asm_label = label;
+        }
+        if (tok == before)
+            break;
+    }
+    *rest = tok;
+    return ty;
+}
+
+static Type *with_cleanup(VirtualMachine *vm, Type *ty, Obj *cleanup_fn) {
+    if (!cleanup_fn)
+        return ty;
+    ty             = copy_type(vm, ty);
+    type_attrs_mut(vm, ty)->cleanup_fn = cleanup_fn;
+    return ty;
+}
+
+// declarator = attribute? pointers ("(" ident ")" | "(" declarator ")" | ident)
+// type-suffix attribute?
+Type *declarator(VirtualMachine *vm, Token **rest, Token *tok, Type *ty,
+                 DeclName *dn) {
+    if (dn)
+        *dn = (DeclName){};
+    // Handle __attribute__ before declarator
+    VarAttr prefix_attr = {};
+    tok                 = attribute_list(vm, tok, NULL, &prefix_attr);
+    tok                 = c23_attribute_list(vm, tok, NULL, &prefix_attr);
+    ty                  = with_custom_attrs(vm, ty, prefix_attr.custom_attrs);
+    // The cleanup belongs to the declared variable, not to the base type that
+    // `*`/`[]` wrap (`int a, __attribute__((cleanup(f))) *p;`).
+    Obj *cleanup_fn        = prefix_attr.cleanup_fn;
+    prefix_attr.cleanup_fn = NULL;
+    ty                     = apply_var_attrs_to_type(vm, ty, &prefix_attr);
+
+    ty                     = pointers(vm, &tok, tok, ty, &cleanup_fn);
+
+    // A declarator name that was macro-expanded from a bundled host-accessor
+    // macro (`optind`, `errno`, `stdin`, ...) lands here as the `(` of the
+    // expansion `(*__cccc_optind_ptr())`, with tok->origin pointing back at the
+    // source identifier. Catch it with a clear message instead of silently
+    // building a function-pointer declarator that crashes when called.
+    if (tok && tok->origin && tok_is_host_accessor_macro_name(tok->origin))
+        error_tok(vm, tok->origin,
+                  "'%.*s' is defined as a macro by a bundled system header and "
+                  "cannot be used as a declarator name; rename this parameter, "
+                  "variable, or member",
+                  tok->origin->len, tok->origin->loc);
+
+    if (equal(tok, "(")) {
+        Token *start = tok;
+        Type   dummy = {};
+        declarator(vm, &tok, start->next, &dummy, NULL);
+        tok = skip(vm, tok, ")");
+        ty  = type_suffix(vm, rest, tok, ty);
+
+        // A C23 attribute directly after the type-suffix appertains to that
+        // type (gcc ignores `int (*fp)(void) [[gnu::aligned(16)]]`); the rest
+        // of the suffix belongs to the declared entity.
+        VarAttr type_attr = {};
+        Token  *after     = c23_attribute_list(vm, *rest, NULL, &type_attr);
+        ty = with_custom_attrs(vm, ty, type_attr.custom_attrs);
+        ty = apply_var_attrs_to_type(vm, ty, &type_attr);
+
+        ty                = declarator(vm, &tok, start->next, ty, dn);
+        ty = declarator_suffix(vm, rest, after, ty);
+        return with_cleanup(vm, ty, cleanup_fn);
+    }
+
+    Token *name     = NULL;
+    Token *name_pos = tok;
+
+    if (tok->kind == TK_IDENT) {
+        name = tok;
+        tok  = tok->next;
+    }
+
+    Type *inner_ty = ty;
+    ty             = type_suffix(vm, rest, tok, ty);
+    inherit_semantic_attrs(vm, ty, inner_ty);
+
+    // Propagate noreturn from prefix __attribute__ to function type
+    if (prefix_attr.is_noreturn && ty->kind == TY_FUNC)
+        ty->is_noreturn = true;
+
+    // Propagate nodiscard from prefix [[nodiscard]] to function type
+    if (prefix_attr.is_nodiscard && ty->kind == TY_FUNC) {
+        ty->is_nodiscard = true;
+        if (prefix_attr.nodiscard_msg)
+            type_attrs_mut(vm, ty)->nodiscard_msg = prefix_attr.nodiscard_msg;
+    }
+
+    ty           = declarator_suffix(vm, &tok, *rest, ty);
+    ty           = with_cleanup(vm, ty, cleanup_fn);
+
+    if (dn)
+        *dn = (DeclName){name, name_pos};
+    *rest = tok;
+    return ty;
+}
+
+// abstract-declarator = attribute? pointers ("(" abstract-declarator ")")?
+// type-suffix attribute?
+Type *abstract_declarator(VirtualMachine *vm, Token **rest, Token *tok,
+                          Type *ty) {
+    // Handle __attribute__ before abstract declarator
+    VarAttr prefix_attr = {};
+    tok                 = attribute_list(vm, tok, NULL, &prefix_attr);
+    tok                 = c23_attribute_list(vm, tok, NULL, &prefix_attr);
+    if (prefix_attr.cleanup_fn) {
+        cleanup_on_type(vm, prefix_attr.cleanup_tok);
+        prefix_attr.cleanup_fn = NULL;
+    }
+    ty = apply_var_attrs_to_type(vm, ty, &prefix_attr);
+
+    ty = pointers(vm, &tok, tok, ty, NULL);
+
+    // `(` opens a nested declarator unless a parameter list follows:
+    // `int(void)`
+    if (equal(tok, "(") && !equal(tok->next, ")") && !equal(tok->next, "...") &&
+        !is_typename_ex(vm, tok->next, false)) {
+        Token *start = tok;
+        Type   dummy = {};
+        abstract_declarator(vm, &tok, start->next, &dummy);
+        tok = skip(vm, tok, ")");
+        ty  = type_suffix(vm, rest, tok, ty);
+        return abstract_declarator(vm, &tok, start->next, ty);
+    }
+
+    return type_suffix(vm, rest, tok, ty);
+}
+
+// type-name = declspec abstract-declarator
+Type *typename(VirtualMachine *vm, Token **rest, Token *tok) {
+    Type *ty = declspec(vm, &tok, tok, NULL);
+    return abstract_declarator(vm, rest, tok, ty);
+}
+
+// A type name without a function suffix, so `^double(int n)` leaves the
+// parameter list for the caller.
+Type *return_typename(VirtualMachine *vm, Token **rest, Token *tok) {
+    Type *ty = declspec(vm, &tok, tok, NULL);
+    return pointers(vm, rest, tok, ty, NULL);
+}
+
+bool is_end(Token *tok) {
+    return equal(tok, "}") || (equal(tok, ",") && equal(tok->next, "}"));
+}
+
+bool consume_end(Token **rest, Token *tok) {
+    if (equal(tok, "}")) {
+        *rest = tok->next;
+        return true;
+    }
+
+    if (equal(tok, ",") && equal(tok->next, "}")) {
+        *rest = tok->next->next;
+        return true;
+    }
+
+    return false;
+}
+
+static bool same_optional_name(Token *a, Token *b) {
+    if (!a || !b)
+        return a == b;
+    return a->len == b->len && strncmp(a->loc, b->loc, a->len) == 0;
+}
+
+static bool same_type_exact(Type *a, Type *b) {
+    if (a == b)
+        return true;
+    if (!a || !b || a->kind != b->kind || a->is_unsigned != b->is_unsigned ||
+        a->is_atomic != b->is_atomic || a->is_const != b->is_const ||
+        a->is_volatile != b->is_volatile || a->is_restrict != b->is_restrict)
+        return false;
+
+    switch (a->kind) {
+        case TY_PTR:
+            return same_type_exact(a->base, b->base);
+        case TY_ARRAY:
+            return a->array_len == b->array_len &&
+                   same_type_exact(a->base, b->base);
+        case TY_FUNC: {
+            if (!same_type_exact(a->return_ty, b->return_ty) ||
+                a->is_variadic != b->is_variadic)
+                return false;
+            Type *pa = a->params;
+            Type *pb = b->params;
+            for (; pa && pb; pa = pa->next, pb = pb->next)
+                if (!same_type_exact(pa, pb))
+                    return false;
+            return !pa && !pb;
+        }
+        case TY_STRUCT:
+        case TY_UNION:
+        case TY_ENUM:
+            return a == b ||
+                   (type_tag_token(a) && type_tag_token(b) &&
+                    same_optional_name(type_tag_token(a), type_tag_token(b)));
+        case TY_COMPLEX:
+            return same_type_exact(a->base, b->base);
+        case TY_BITINT:
+            return a->bit_width == b->bit_width;
+        default:
+            return true;
+    }
+}
+
+static bool same_member_shape(Member *a, Member *b) {
+    if (!same_optional_name(a->name, b->name) || a->align != b->align ||
+        a->is_bitfield != b->is_bitfield || a->bit_width != b->bit_width ||
+        !same_type_exact(a->ty, b->ty))
+        return false;
+    return true;
+}
+
+static bool same_struct_members(Type *a, Type *b) {
+    Member *ma = type_agg(a)->members;
+    Member *mb = type_agg(b)->members;
+    for (; ma && mb; ma = ma->next, mb = mb->next)
+        if (!same_member_shape(ma, mb))
+            return false;
+    return !ma && !mb;
+}
+
+static Member *find_union_member_by_name(Type *ty, Member *needle) {
+    for (Member *mem = type_agg(ty)->members; mem; mem = mem->next) {
+        if (!needle->name || !mem->name) {
+            if (needle->name == mem->name)
+                return mem;
+            continue;
+        }
+        if (same_optional_name(needle->name, mem->name))
+            return mem;
+    }
+    return NULL;
+}
+
+static bool same_union_members(Type *a, Type *b) {
+    int count_a = 0;
+    int count_b = 0;
+    for (Member *ma = type_agg(a)->members; ma; ma = ma->next) {
+        count_a++;
+        Member *mb = find_union_member_by_name(b, ma);
+        if (!mb || !same_member_shape(ma, mb))
+            return false;
+    }
+    for (Member *mb = type_agg(b)->members; mb; mb = mb->next)
+        count_b++;
+    return count_a == count_b;
+}
+
+static EnumConstant *find_enum_constant(Type *ty, char *name) {
+    for (EnumConstant *ec = type_agg(ty)->enum_constants; ec; ec = ec->next)
+        if (!strcmp(ec->name, name))
+            return ec;
+    return NULL;
+}
+
+static bool same_enum_constants(Type *a, Type *b) {
+    int count_a = 0;
+    int count_b = 0;
+    for (EnumConstant *ea = type_agg(a)->enum_constants; ea; ea = ea->next) {
+        count_a++;
+        EnumConstant *eb = find_enum_constant(b, ea->name);
+        if (!eb || eb->value != ea->value)
+            return false;
+    }
+    for (EnumConstant *eb = type_agg(b)->enum_constants; eb; eb = eb->next)
+        count_b++;
+    return count_a == count_b;
+}
+
+static bool compatible_tag_redeclaration(Type *old, Type *new) {
+    if (!old || !new || old->kind != new->kind)
+        return false;
+    if (old->kind == TY_ENUM) {
+        if (!same_type_exact(type_agg(old)->enum_base_type,
+                             type_agg(new)->enum_base_type))
+            return false;
+        return same_enum_constants(old, new);
+    }
+    if (old->kind == TY_STRUCT)
+        return same_struct_members(old, new);
+    if (old->kind == TY_UNION)
+        return same_union_members(old, new);
+    return false;
+}
+
+static Type *install_tag_definition(VirtualMachine *vm, Token *tag, Type *ty,
+                                    char *kind_name) {
+    if (!tag)
+        return ty;
+
+    Type *existing = find_tag_in_current_scope(vm, tag);
+    if (!existing) {
+        push_tag_scope(vm, tag, ty);
+        // #1010: this call site is only reached from struct_decl/union_decl/
+        // enum_specifier's `{ ... }` (definition) path -- a bare forward
+        // reference (`struct Foo;`) never calls install_tag_definition at
+        // all (see struct_union_decl/enum_specifier's own push_tag_scope
+        // calls). Mark the record push_tag_scope just created as a real
+        // definition so serialize_type.c's find_tag_name_for_provenance() can
+        // prefer it over an unrelated forward declaration recorded later.
+        mark_last_type_name_as_definition(vm, ty);
+        return ty;
+    }
+
+    if (existing->kind != ty->kind)
+        error_tok(vm, tag, "tag redeclared as different kind");
+
+    if (existing->size < 0 ||
+        (existing->kind == TY_ENUM && !type_agg(existing)->enum_constants &&
+         type_agg(ty)->enum_constants)) {
+        *existing = *ty;
+        // #906: completing a forward-declared tag (e.g. `typedef struct
+        // Alpha Alpha;` in a header, `struct Alpha { ... };` in the primary
+        // file) must re-record the tag with the *definition's* declaration
+        // token. The forward declaration's record -- created by
+        // push_tag_scope with the header token -- has from_include true, so
+        // serialize_type.c's #891 filter (serialize_type_defs_for_owner) would
+        // suppress the standalone definition from -m/-c=native output on the
+        // assumption the re-emitted #include supplies the header. Provenance
+        // belongs to the definition, not the first mention (the same rule
+        // Type.struct_tag was added for in #892/#897).
+        record_type_name(vm, existing, tag->loc, tag->len, true, tag);
+        mark_last_type_name_as_definition(vm, existing); // #1010
+        return existing;
+    }
+
+    if (vm->compiler.c_std < CCCC_STD_C23)
+        error_tok(vm, tag, "redefinition of %s '%.*s'", kind_name, tag->len,
+                  tag->loc);
+
+    if (!compatible_tag_redeclaration(existing, ty))
+        error_tok(vm, tag, "incompatible redeclaration of %s '%.*s'", kind_name,
+                  tag->len, tag->loc);
+
+    return existing;
+}
+
+// A file-scope call that ran before the parse spliced this file's declarations
+// in, so an aggregate it declared is a Type of its own. The parse of the same
+// declaration (the same `{` token) installs that Type instead of a second one,
+// so an instance the call made over it is the file's own.
+static Type *spliced_aggregate(VirtualMachine *vm, Token *body, TypeKind kind) {
+    if (!body || vm->compiler.in_index_splice || vm->compiler.in_macro_mode ||
+        !vm->compiler.spliced_aggs.capacity)
+        return NULL;
+    Type *ty = hashmap_get_int(&vm->compiler.spliced_aggs, (long long)body);
+    return ty && ty->kind == kind && ty->size >= 0 ? ty : NULL;
+}
+
+// Installs the spliced Type as the tag before the members are parsed, so a
+// member that points back at the tag points at it.
+static void install_spliced_tag(VirtualMachine *vm, Token *body, Token *tag,
+                                TypeKind kind) {
+    Type *spliced = spliced_aggregate(vm, body, kind);
+    if (!spliced || !tag || find_tag_in_current_scope(vm, tag))
+        return;
+    push_tag_scope(vm, tag, spliced);
+    mark_last_type_name_as_definition(vm, spliced);
+}
+
+static Type *install_body_tag(VirtualMachine *vm, Token *body, Token *tag,
+                              Type *ty, char *kind_name) {
+    Type *spliced = spliced_aggregate(vm, body, ty->kind);
+    if (spliced && !types_same_layout(spliced, ty))
+        spliced = NULL;
+    Type *in_scope = tag ? find_tag_in_current_scope(vm, tag) : NULL;
+    Type *result =
+        spliced && in_scope == spliced
+            ? spliced
+            : install_tag_definition(
+                  vm, tag, spliced && !in_scope ? spliced : ty, kind_name);
+    if (body && body->origin && vm->compiler.in_index_splice)
+        hashmap_put_int(&vm->compiler.spliced_aggs, (long long)body->origin,
+                        result);
+    return result;
+}
+
+// enum-specifier = ident? (":" typename)? "{" enum-list? "}"
+//                | ident (":" typename)?
+//
+// enum-list      = ident ("=" num)? ("," ident ("=" num)?)* ","?
+//
+// C23: optional ": integer-type" specifies the underlying type.
+// C23: "enum tag : underlying-type ;" is a forward declaration (complete type).
+static void mark_block_scope(VirtualMachine *vm, Type *ty) {
+    Scope *file_scope = vm->compiler.in_macro_mode
+                            ? vm->compiler.macro_file_scope
+                            : vm->compiler.runtime_file_scope;
+    if (!vm->compiler.scope->next || vm->compiler.scope == file_scope)
+        return;
+    TypeAgg *agg     = type_agg_mut(vm, ty);
+    agg->block_scope = true;
+    if (!agg->scope_fn)
+        agg->scope_fn = vm->compiler.current_fn;
+}
+
+static Type *enum_specifier(VirtualMachine *vm, Token **rest, Token *tok,
+                            bool *defined) {
+    Type *ty = enum_type(vm);
+
+    tok      = attribute_list(vm, tok, ty, NULL);
+    tok      = c23_attribute_list(vm, tok, ty, NULL);
+
+    // Read a tag.
+    Token *tag = NULL;
+    if (tok->kind == TK_IDENT) {
+        tag          = tok;
+        type_agg_mut(vm, ty)->enum_tag = tag;
+        tok          = tok->next;
+    }
+
+    // C23: optional underlying type `: integer-type`.
+    bool parse_enum_base = equal(tok, ":");
+    // #1223: inside a _Generic association the `:` after a bare `enum Tag`
+    // is the association colon, not an underlying-type introducer -- an
+    // enum *reference* may not restate its underlying type there (gcc/clang:
+    // "'enum' underlying type may not be specified here"). A braced
+    // *definition* (`enum Tag : T { ... }`) is still fine -- the `{`
+    // disambiguates. Distinguish by scanning past the prospective base type
+    // for a `{` (definition, keep parsing the base) vs a `:` or association
+    // terminator (reference -- leave the colon for the association parse; a
+    // second `:` is the diagnosed error).
+    if (parse_enum_base && vm->compiler.in_generic_assoc) {
+        if (!is_typename(vm, tok->next)) {
+            // bare `enum Tag :` -- the colon is the association's; leave it
+            // unconsumed. (A value expression can never start with a
+            // typename token, so this can't misfire on `enum G: (expr)`.)
+            parse_enum_base = false;
+        } else {
+            Token *scan = tok->next;
+            while (scan && !equal(scan, "{") && !equal(scan, ":") &&
+                   !equal(scan, ";") && !equal(scan, ")") && !equal(scan, ","))
+                scan = scan->next;
+            if (!scan || !equal(scan, "{")) {
+                if (scan && equal(scan, ":"))
+                    error_tok(
+                        vm, tok,
+                        "'enum' underlying type may not be specified here");
+                parse_enum_base = false;
+            }
+        }
+    }
+    if (parse_enum_base) {
+        tok             = tok->next;
+        Token *base_tok = tok;
+        Type  *base_ty  = typename(vm, &tok, tok);
+        if (!is_integer(base_ty) || base_ty->kind == TY_BOOL ||
+            base_ty->kind == TY_ENUM)
+            error_tok(vm, base_tok,
+                      "enum underlying type must be a non-bool integer type");
+        type_agg_mut(vm, ty)->enum_base_type = base_ty;
+        ty->size           = base_ty->size;
+        ty->align          = base_ty->align;
+        ty->is_unsigned    = base_ty->is_unsigned;
+    }
+
+    if (tag && !equal(tok, "{")) {
+        Type *existing = find_tag(vm, tag);
+        if (existing) {
+            if (existing->kind != TY_ENUM)
+                error_tok(vm, tag, "not an enum tag");
+            if (existing->is_deprecated)
+                warn_deprecated_use(vm, tag, get_ident(vm, tag),
+                                    type_attrs(existing)->deprecated_msg);
+            *rest = tok;
+            return existing->is_deprecated
+                       ? type_after_deprecated_use(vm, existing)
+                       : existing;
+        }
+        // Forward declaration requires an underlying type (C23 §6.7.2.2)
+        if (!type_agg(ty)->enum_base_type)
+            error_tok(vm, tag,
+                      "enum forward declaration requires an underlying type");
+        mark_block_scope(vm, ty);
+        push_tag_scope(vm, tag, ty);
+        *rest = tok;
+        return ty;
+    }
+
+    Type *existing_tag = tag ? find_tag_in_current_scope(vm, tag) : NULL;
+    if (existing_tag && existing_tag->kind != TY_ENUM)
+        error_tok(vm, tag, "not an enum tag");
+
+    Token *body = tok;
+    tok         = skip(vm, tok, "{");
+    *defined    = true;
+    mark_block_scope(vm, ty);
+
+    // Read an enum-list.
+    int                  i         = 0;
+    int64_t              val       = 0;
+    struct EnumConstant *enum_tail = NULL;
+    // #1175: widest/narrowest enumerator values seen, used below to select
+    // ty's underlying type when the enum has no C23 `: type` of its own.
+    int64_t  min_val    = 0;
+    uint64_t max_uval   = 0;
+    bool     any_neg    = false;
+    bool     first_enum = true;
+    // #1095: the previous iteration's own VarScope (NULL before the first,
+    // and for a duplicate re-declaration that reused an existing one) --
+    // kept around so an auto-incrementing enumerator that turns out to
+    // depend on the previous one's value can retroactively clear that
+    // previous one's layout provenance too, see the had_eq check below.
+    VarScope *prev_sc = NULL;
+    while (!consume_end(rest, tok)) {
+        if (i++ > 0)
+            tok = skip(vm, tok, ",");
+
+        char *name        = get_ident(vm, tok);
+        int   name_len    = tok->len;
+        tok               = tok->next;
+
+        VarAttr enum_attr = {};
+        tok               = attribute_list(vm, tok, NULL, &enum_attr);
+        tok               = c23_attribute_list(vm, tok, NULL, &enum_attr);
+
+        // #1095: reset every iteration -- an enumerator with no `= expr`
+        // (auto-incrementing off the previous `val`) never carries layout
+        // provenance of its own, regardless of what the previous
+        // enumerator's `=` may have set.
+        bool  had_eq              = equal(tok, "=");
+        Type *val_layout_ty       = NULL;
+        LayoutOp val_layout_is_align = LAYOUT_SIZEOF;
+        if (had_eq)
+            val = const_expr_layout(vm, &tok, tok->next, &val_layout_ty,
+                                    &val_layout_is_align);
+
+        // #1095: this enumerator has no `=` of its own, so its value is
+        // CCCC's own folded `<previous val> + 1` -- if the *previous*
+        // enumerator was slated to re-materialize as sizeof/_Alignof, its
+        // host-time value would then disagree with this one's still-folded
+        // successor (`enum { N = sizeof(struct statfs), M };` -- M stays a
+        // plain literal derived from the GUEST's sizeof, but N would print
+        // the HOST's real sizeof, so `M == N + 1` could go false). Not a
+        // hypothetical: caught by this exact repro during implementation.
+        // Clear the previous one's provenance instead of re-materializing
+        // it, the same "leave the inconsistent case folded" rule array
+        // dimensions apply to an initialized global (see
+        // SerializeContext.allow_layout_dims's own comment) -- both the
+        // EnumConstant (the body) and its VarScope (every USE) must agree.
+        if (!had_eq && enum_tail && enum_tail->layout_ty) {
+            enum_tail->layout_ty       = NULL;
+            enum_tail->layout_is_align = LAYOUT_SIZEOF;
+            if (prev_sc) {
+                prev_sc->enum_layout_ty       = NULL;
+                prev_sc->enum_layout_is_align = LAYOUT_SIZEOF;
+            }
+        }
+
+        bool      duplicate_from_same_enum = false;
+        VarScope *old_sc = find_var_in_current_scope(vm, name, name_len);
+        if (old_sc && old_sc->enum_ty) {
+            EnumConstant *old_ec =
+                existing_tag ? find_enum_constant(existing_tag, name) : NULL;
+            duplicate_from_same_enum = old_ec && old_ec->value == val &&
+                                       old_sc->enum_ty == existing_tag;
+            if (!duplicate_from_same_enum)
+                error_tok(vm, tok, "redeclaration of enumerator '%s'", name);
+        }
+
+        VarScope *this_sc = old_sc;
+        if (!duplicate_from_same_enum) {
+            VarScope *sc             = push_scope(vm, name, name_len);
+            sc->enum_ty              = ty;
+            sc->enum_val             = val;
+            sc->enum_layout_ty       = val_layout_ty; // #1095
+            sc->enum_layout_is_align = val_layout_is_align;
+            sc->is_deprecated        = enum_attr.is_deprecated;
+            sc->deprecated_msg       = enum_attr.deprecated_msg;
+            this_sc                  = sc;
+        }
+        prev_sc = this_sc;
+
+        // Store enum constant in Type structure for code emission
+        struct EnumConstant *ec = arena_alloc(&vm->compiler.parser_arena,
+                                              sizeof(struct EnumConstant));
+        memset(ec, 0, sizeof(struct EnumConstant));
+        ec->name            = name;
+        ec->value           = val;
+        ec->layout_ty       = val_layout_ty; // #1095
+        ec->layout_is_align = val_layout_is_align;
+        ec->next            = NULL;
+
+        if (enum_tail) {
+            enum_tail->next = ec;
+        } else {
+            type_agg_mut(vm, ty)->enum_constants = ec;
+        }
+        enum_tail = ec;
+
+        // #1175: track this enumerator's value for underlying-type
+        // selection below, regardless of whether it came from `=` or
+        // auto-increment -- an auto-incremented value can itself overflow
+        // int32 (`enum { A = 0xFFFFFFFF, B };`).
+        if (first_enum || val < min_val)
+            min_val = val;
+        if (val < 0)
+            any_neg = true;
+        else if (first_enum || (uint64_t)val > max_uval)
+            max_uval = (uint64_t)val;
+        first_enum = false;
+
+        val++;
+    }
+
+    *rest = attribute_list(vm, *rest, ty, NULL);
+    *rest =
+        c23_attribute_list_ex(vm, *rest, ty, NULL, /*allow_ty_align=*/false);
+
+    // #1175/#1205: select the underlying type from the enumerator values
+    // actually seen, matching gcc-16/clang -- C23 6.7.2.2 requires the type
+    // be able to represent every enumerator, and both reference compilers
+    // widen past `int` for this as an extension predating C23. Only when the
+    // enum has no explicit `enum E : type` of its own (ty->enum_base_type
+    // set above, which must keep winning unconditionally).
+    //
+    // #1205: an all-non-negative enum that fits `int` is `unsigned int` on
+    // gcc-16/clang too -- verified directly, not just the >INT32_MAX case
+    // #1175 already handled. C17/C23 6.7.2.2p3 still gives each *enumerator
+    // identifier* type `int` even when the enum's own compatible type is
+    // `unsigned int` (unlike a fixed `: type` base, which the enumerators
+    // take on too) -- ty->enum_members_are_int records that split so the
+    // enumerator-use site (parse_postfix.c) can type references `int` while
+    // this Type itself is unsigned. Verified: `enum G { G1 = 1 };
+    // (enum G)-1 < 0` is false and `-1 < G1` is true on both gcc-16 and
+    // clang, `-std=c17` and `-std=c23` alike.
+    // #1205: a completed body with no `: type` of its own, following a
+    // forward declaration that HAD one (`enum E : int; enum E { A = 1 };`),
+    // is ill-formed C23 (6.7.2.2p4 requires a redeclaration to repeat the
+    // fixed type) -- both gcc-16 and clang reject it outright, verified
+    // directly. CCCC doesn't diagnose that (a pre-existing, wider gap, not
+    // this fix's scope), but it must not let this selection silently widen
+    // or unsign past what the forward declaration already fixed -- adopt
+    // the existing tag's base instead of guessing from the enumerator
+    // values, so `install_tag_definition`'s own wholesale `*existing = *ty`
+    // overwrite below can't drop a real fixed base #1205 never asked to
+    // touch.
+    if (existing_tag && type_agg(existing_tag)->enum_base_type) {
+        type_agg_mut(vm, ty)->enum_base_type =
+            type_agg(existing_tag)->enum_base_type;
+        ty->size        = type_agg(existing_tag)->enum_base_type->size;
+        ty->align       = type_agg(existing_tag)->enum_base_type->align;
+        ty->is_unsigned = type_agg(existing_tag)->enum_base_type->is_unsigned;
+    } else if (!type_agg(ty)->enum_base_type && !first_enum && ty->is_packed) {
+        // Smallest integer type holding every enumerator, as gcc/clang do.
+        int size = 8;
+        if (any_neg) {
+            if (min_val >= INT8_MIN && max_uval <= INT8_MAX)
+                size = 1;
+            else if (min_val >= INT16_MIN && max_uval <= INT16_MAX)
+                size = 2;
+            else if (min_val >= INT32_MIN && max_uval <= INT32_MAX)
+                size = 4;
+        } else if (max_uval <= UINT8_MAX) {
+            size = 1;
+        } else if (max_uval <= UINT16_MAX) {
+            size = 2;
+        } else if (max_uval <= UINT32_MAX) {
+            size = 4;
+        }
+        ty->size        = size;
+        ty->align       = size;
+        ty->is_unsigned = !any_neg;
+        ty->enum_members_are_int =
+            min_val >= INT32_MIN && max_uval <= INT32_MAX;
+    } else if (!type_agg(ty)->enum_base_type && !first_enum) {
+        if (any_neg) {
+            // Signed: needs to hold min_val and max_uval both.
+            if (min_val >= INT32_MIN && max_uval <= INT32_MAX) {
+                // int -- ty already defaults to this (4/4, signed).
+            } else {
+                ty->size  = 8;
+                ty->align = 8;
+            }
+        } else if (max_uval > UINT32_MAX) {
+            ty->size        = 8;
+            ty->align       = 8;
+            ty->is_unsigned = true;
+        } else {
+            // Non-negative and fits `int` (<= INT32_MAX) or `unsigned int`
+            // (<= UINT32_MAX) either way -- both stay 4/4 unsigned; #1205's
+            // fix is folding the <= INT32_MAX case into this arm instead of
+            // leaving it plain signed `int`.
+            ty->is_unsigned = true;
+            if (max_uval <= INT32_MAX)
+                ty->enum_members_are_int = true; // #1205
+        }
+    }
+
+    return install_body_tag(vm, body, tag, ty, "enum");
+}
+
+// typeof-specifier = "(" (expr | typename) ")"
+static Type *typeof_specifier(VirtualMachine *vm, Token **rest, Token *tok) {
+    tok = skip(vm, tok, "(");
+
+    Type *ty;
+    if (is_typename(vm, tok)) {
+        ty = typename(vm, &tok, tok);
+    } else {
+        vm->compiler.unevaluated++;
+        Node *node = expr(vm, &tok, tok);
+        add_type(vm, node);
+        vm->compiler.unevaluated--;
+        ty = node->ty;
+    }
+    *rest = skip(vm, tok, ")");
+    return ty;
+}
+
+// typeof_unqual - C23 version of typeof that removes qualifiers
+static Type *typeof_unqual_specifier(VirtualMachine *vm, Token **rest,
+                                     Token *tok) {
+    Type *ty = typeof_specifier(vm, rest, tok);
+    // Copy the type to avoid mutating the original
+    ty = copy_type(vm, ty);
+    ty->is_const    = false;
+    ty->is_volatile = false;
+    ty->is_restrict = false;
+    ty->is_atomic   = false;
+    return ty;
+}
+
+// C23 auto type inference: given an initializer expression type, return the
+// deduced type (array-to-pointer decay, function-to-pointer decay already done
+// by add_type for ND_VAR, then strip top-level qualifiers like typeof_unqual).
+Type *auto_deduced_type(VirtualMachine *vm, Type *ty) {
+    if (ty->kind == TY_ARRAY)
+        ty = pointer_to(vm, ty->base);
+    return unqualified(vm, ty);
+}
+
+// The deduced type of an `auto` declarator, carrying the variable-level
+// attributes parsed onto its declarator (`decl`) the way they ride on a
+// declared type.
+Type *auto_declared_type(VirtualMachine *vm, Type *decl, Type *deduced) {
+    if (!decl->is_maybe_unused && !decl->is_deprecated && !decl->decl_align &&
+        !type_attrs(decl)->cleanup_fn && !type_attrs(decl)->custom_attrs &&
+        !type_attrs(decl)->asm_label)
+        return deduced;
+    deduced                 = copy_type(vm, deduced);
+    deduced->is_maybe_unused = decl->is_maybe_unused;
+    deduced->is_deprecated  = decl->is_deprecated;
+    type_attrs_mut(vm, deduced)->deprecated_msg =
+        type_attrs(decl)->deprecated_msg;
+    deduced->decl_align     = decl->decl_align;
+    type_attrs_mut(vm, deduced)->cleanup_fn   = type_attrs(decl)->cleanup_fn;
+    type_attrs_mut(vm, deduced)->custom_attrs = type_attrs(decl)->custom_attrs;
+    type_attrs_mut(vm, deduced)->asm_label    = type_attrs(decl)->asm_label;
+    return deduced;
+}
+
+// Walk the declarator result type down to the TY_AUTO sentinel counting TY_PTR
+// hops.  Returns the depth (0 for plain `auto x`), or -1 if a non-PTR type
+// other than TY_AUTO is encountered (e.g. array declarator). Matches on kind:
+// a declarator attribute copy_type()s the sentinel.
+int count_auto_ptr_depth(Type *ty) {
+    int depth = 0;
+    while (ty->kind != TY_AUTO) {
+        if (ty->kind != TY_PTR)
+            return -1;
+        depth++;
+        ty = ty->base;
+    }
+    return depth;
+}
+
+// Validates an inferred (`auto`/`__auto_type`) declarator and returns its
+// pointer depth. The standard leaves a pointer declarator and several
+// declarators undefined; both are accepted, each declarator inferring its own
+// type. gcc rejects them, so -Wauto-declarator flags them unless
+// --compiler-family=clang.
+int check_auto_declarator(VirtualMachine *vm, VarAttr *attr, Type *ty,
+                          Token *name, bool is_extra_declarator) {
+    const char *spelling = attr->is_gnu_auto_type ? "__auto_type" : "auto";
+    int         depth    = count_auto_ptr_depth(ty);
+    if (depth < 0)
+        error_tok(vm, name, "cannot use '%s' with array or function declarator",
+                  spelling);
+    if (vm->compiler.compiler_family != CCCC_COMPILER_FAMILY_GCC)
+        return depth;
+    if (is_extra_declarator)
+        warn_tok(vm, name, CCCC_WARN_AUTO_DECLARATOR,
+                 "'%s' may only be used with a single declarator in gcc",
+                 spelling);
+    if (depth > 0)
+        warn_tok(vm, name, CCCC_WARN_AUTO_DECLARATOR,
+                 attr->is_gnu_auto_type
+                     ? "'__auto_type' requires a plain identifier as "
+                       "declarator in gcc"
+                     : "'auto' requires a plain identifier, possibly with "
+                       "attributes, as declarator in gcc");
+    return depth;
+}
+
+// Count how many TY_PTR layers are at the top of a type.
+int count_ptr_depth(Type *ty) {
+    int depth = 0;
+    while (ty->kind == TY_PTR) {
+        depth++;
+        ty = ty->base;
+    }
+    return depth;
+}
+
+// Get size for a type (no adjustment needed - types are already correct)
+int get_vm_size(Type *ty) {
+    return ty->size;
+}
+
+// #1163: the *explicit* alignment a single declarator requests, or 0 if it
+// carries no alignment attribute at all. This is effective_decl_align()
+// below minus the "fall back to the type's own natural alignment" step --
+// splitting it out lets callers (struct/union layout, under `packed`) tell
+// an explicit request apart from a member's ordinary natural alignment,
+// which `effective_decl_align()` alone can't do: an explicit `aligned(4)`
+// on an `int` resolves to the same value (4) as no request at all, but GCC
+// still honors the explicit one under `packed` (verified against gcc-16)
+// while the implicit one is exactly what `packed` suppresses.
+//
+// `attr->align` (an _Alignas *assignment*) can request less than the type's
+// natural alignment; C17 6.7.5p4 forbids that outright ("cannot reduce
+// alignment"), matching gcc/clang, so it's rejected here via error_tok
+// rather than silently accepted the way #1160 originally left it.
+int explicit_decl_align(VirtualMachine *vm, Token *tok, Type *ty,
+                        VarAttr *attr) {
+    int align = 0;
+    if (attr && attr->align) {
+        if (attr->align < type_alignof(ty))
+            error_tok(vm, tok,
+                      "requested alignment is less than minimum alignment "
+                      "of %d for type",
+                      ty->align);
+        align = attr->align;
+    }
+    if (attr && attr->gnu_align > align)
+        align = attr->gnu_align;
+    if (ty->decl_align > align)
+        align = ty->decl_align;
+    return align;
+}
+
+// #1160: resolve the alignment a single declarator actually requests, once
+// _Alignas (declspec, `attr->align`), GNU aligned(N) (declspec
+// `attr->gnu_align`, or declarator-suffix `ty->decl_align`) have all been
+// parsed. `ty->align` itself -- the type's own natural alignment -- is
+// deliberately left out of explicit_decl_align()'s max() by name only to
+// make the base term explicit; it's exactly what `attr->align ? ... :
+// mem->ty->align` already fell back to before #1160, so behavior for a
+// declarator carrying no attribute at all is unchanged.
+int effective_decl_align(VirtualMachine *vm, Token *tok, Type *ty,
+                         VarAttr *attr) {
+    int explicit_align = explicit_decl_align(vm, tok, ty, attr);
+    return explicit_align > ty->align ? explicit_align : ty->align;
+}
+
+// Gathers the custom attributes written on one member: the declspec's (shared
+// by every declarator of the declaration, so cloned), the declarator's and a
+// trailing bit-field suffix's. They then belong to the member, not its type.
+static void collect_member_attrs(VirtualMachine *vm, Member *mem, VarAttr *attr,
+                                 CustomAttrUse *suffix, Type *owner,
+                                 bool is_anonymous) {
+    append_custom_attr_list(&mem->custom_attrs,
+                            clone_custom_attr_list(vm, attr->custom_attrs));
+    if (!is_anonymous && type_attrs(mem->ty)->custom_attrs) {
+        append_custom_attr_list(
+            &mem->custom_attrs,
+            clone_custom_attr_list(vm, type_attrs(mem->ty)->custom_attrs));
+        mem->ty               = copy_type(vm, mem->ty);
+        type_attrs_mut(vm, mem->ty)->custom_attrs = NULL;
+    }
+    append_custom_attr_list(&mem->custom_attrs, suffix);
+    if (mem->custom_attrs)
+        queue_member_attrs(vm, mem, owner);
+}
+
+// struct-members = (declspec declarator (","  declarator)* ";")*
+static void struct_members(VirtualMachine *vm, Token **rest, Token *tok,
+                           Type *ty) {
+    Member  head = {};
+    Member *cur  = &head;
+    int     idx  = 0;
+    StaticAssertRecord **asserts = &type_agg_mut(vm, ty)->member_asserts;
+
+    while (!equal(tok, "}")) {
+        // #1173: a `#pragma pack` between two members of one struct changes
+        // GCC's per-member alignment mid-declaration, a form this
+        // implementation doesn't support -- reject it explicitly rather than
+        // silently applying the struct's opening pack value to every member
+        // (or vice versa), which would just be a narrower reincarnation of
+        // the original "accepted, not honoured" bug.
+        if (tok_state(tok)->pack_align != ty->pack_align)
+            error_tok(vm, tok,
+                      "#pragma pack changed inside a struct/union body is "
+                      "not supported -- move it outside the declaration");
+        if (equal(tok, "_Static_assert") || equal(tok, "static_assert")) {
+            StaticAssertRecord *rec = arena_alloc(&vm->compiler.parser_arena,
+                                                  sizeof(StaticAssertRecord));
+            *rec     = (StaticAssertRecord){.tok = tok};
+            tok      = static_assert_decl(vm, tok, &rec->cond, &rec->msg,
+                                          &rec->msg_len);
+            *asserts = rec;
+            asserts  = &rec->next;
+            continue;
+        }
+
+        VarAttr attr   = {.in_member_list = true};
+        Type   *basety = declspec(vm, &tok, tok, &attr);
+        bool first = true;
+
+        // Anonymous struct member
+        Token *anon_tok = tok;
+        if ((basety->kind == TY_STRUCT || basety->kind == TY_UNION) &&
+            consume(vm, &tok, tok, ";")) {
+            if (vm->compiler.c_std < CCCC_STD_C11)
+                warn_tok(vm, anon_tok, CCCC_WARN_PEDANTIC,
+                         "anonymous structs/unions are a C11 extension");
+            Member *mem =
+                arena_alloc(&vm->compiler.parser_arena, sizeof(Member));
+            memset(mem, 0, sizeof(Member));
+            mem->ty  = basety;
+            mem->idx = idx++;
+            mem->tok = anon_tok;
+            collect_member_attrs(vm, mem, &attr, NULL, ty, true);
+            mem->explicit_align =
+                explicit_decl_align(vm, anon_tok, mem->ty, &attr);
+            mem->align = mem->explicit_align > mem->ty->align
+                             ? mem->explicit_align
+                             : mem->ty->align;
+            cur = cur->next = mem;
+            continue;
+        }
+
+        // Regular struct members
+        while (!consume(vm, &tok, tok, ";")) {
+            if (!first)
+                tok = skip(vm, tok, ",");
+            first = false;
+
+            Member *mem =
+                arena_alloc(&vm->compiler.parser_arena, sizeof(Member));
+            memset(mem, 0, sizeof(Member));
+            DeclName dn;
+            mem->ty   = declarator(vm, &tok, tok, basety, &dn);
+            mem->name = dn.tok;
+            mem->idx  = idx++;
+            CustomAttrUse *mem_extra_attrs = NULL;
+
+            mem->explicit_align = explicit_decl_align(
+                vm, mem->name ? mem->name : tok, mem->ty, &attr);
+            mem->align = mem->explicit_align > mem->ty->align
+                             ? mem->explicit_align
+                             : mem->ty->align;
+
+            if (consume(vm, &tok, tok, ":")) {
+                mem->is_bitfield = true;
+                vm->compiler.in_bitfield_width = true;
+                mem->bit_width                 = const_expr(vm, &tok, tok);
+                vm->compiler.in_bitfield_width = false;
+                if (mem->bit_width < 0)
+                    error_tok(vm, tok, "negative bit-field width");
+                if (mem->bit_width >
+                    (mem->ty->kind == TY_BOOL ? 1 : mem->ty->size * CHAR_BIT))
+                    error_tok(vm, tok, "bit-field width exceeds its type");
+
+                // Attributes after the width, in either spelling and any
+                // order (`int b : 5 __attribute__((aligned(16)));` -- gcc
+                // honors aligned(N) on a bit-field). `[[...]]` here is a cccc
+                // extension (gcc rejects it); it is what `@name` rewrites to.
+                Token  *bf_tok  = tok;
+                VarAttr bf_attr = {};
+                for (Token *prev = NULL; prev != tok;) {
+                    prev = tok;
+                    tok  = attribute_list(vm, tok, NULL, &bf_attr);
+                    tok  = c23_attribute_list(vm, tok, NULL, &bf_attr);
+                }
+                mem_extra_attrs = bf_attr.custom_attrs;
+
+                // _Alignas/alignas on a bit-field is rejected outright by
+                // gcc ("alignment specified for bit-field") -- cccc must
+                // reject it too, whether it came from the declspec (before
+                // the ':') or, in principle, from this suffix position.
+                if (attr.align || bf_attr.align) {
+                    if (mem->name)
+                        error_tok(vm, mem->name,
+                                  "alignment specified for bit-field '%.*s'",
+                                  mem->name->len, mem->name->loc);
+                    else
+                        error_tok(vm, bf_tok,
+                                  "alignment specified for bit-field");
+                }
+
+                if (bf_attr.gnu_align) {
+                    // Same reason as declarator()'s suffix-attribute
+                    // handling above: copy_type() stops the alignment
+                    // leaking onto a sibling bit-field sharing this
+                    // declarator's basety (`int b : 5
+                    // __attribute__((aligned(16))), d : 3;`).
+                    mem->ty = copy_type(vm, mem->ty);
+                    if (bf_attr.gnu_align > mem->ty->decl_align)
+                        mem->ty->decl_align = bf_attr.gnu_align;
+                    mem->explicit_align = explicit_decl_align(
+                        vm, mem->name ? mem->name : bf_tok, mem->ty, &attr);
+                    mem->align = mem->explicit_align > mem->ty->align
+                                     ? mem->explicit_align
+                                     : mem->ty->align;
+                }
+
+                mem->ty = apply_var_attrs_to_type(vm, mem->ty, &bf_attr);
+            }
+            collect_member_attrs(vm, mem, &attr, mem_extra_attrs, ty, false);
+            drop_cleanup_attr(vm, mem->ty, &attr, mem->name);
+
+            cur = cur->next = mem;
+        }
+    }
+
+    // If the last element is an array of incomplete type, it's
+    // called a "flexible array member". It should behave as if
+    // if were a zero-sized array.
+    if (cur != &head && cur->ty->kind == TY_ARRAY && cur->ty->array_len < 0) {
+        if (vm->compiler.c_std < CCCC_STD_C99)
+            error_tok(vm, cur->name ? cur->name : *rest,
+                      "flexible array members are not available before C99");
+        Type *declared = cur->ty;
+        cur->ty        = array_of(vm, declared->base, 0);
+        ty->is_flexible = true;
+    }
+
+    *rest       = tok->next;
+    type_agg_mut(vm, ty)->members = head.next;
+}
+
+static void apply_semantic_attr(VirtualMachine *vm, Type *ty, VarAttr *attr,
+                                Token *tok, bool unused, bool deprecated,
+                                bool nodiscard, char *message) {
+    if (ty) {
+        ty->is_maybe_unused |= unused;
+        ty->is_deprecated   |= deprecated;
+        ty->is_nodiscard    |= nodiscard;
+        if (message) {
+            if (deprecated)
+                type_attrs_mut(vm, ty)->deprecated_msg = message;
+            if (nodiscard)
+                type_attrs_mut(vm, ty)->nodiscard_msg = message;
+        }
+    }
+    if (attr) {
+        attr->is_maybe_unused |= unused;
+        attr->is_deprecated   |= deprecated;
+        attr->is_nodiscard    |= nodiscard;
+        if (message) {
+            if (deprecated)
+                attr->deprecated_msg = message;
+            if (nodiscard)
+                attr->nodiscard_msg = message;
+        }
+        if (unused || deprecated || nodiscard)
+            attr->attribute_tok = tok;
+    }
+}
+
+Type *apply_var_attrs_to_type(VirtualMachine *vm, Type *ty, VarAttr *attr) {
+    if (!attr ||
+        (!attr->is_maybe_unused && !attr->is_deprecated && !attr->is_noreturn &&
+         !attr->is_nodiscard && !attr->is_pure && !attr->is_func_const &&
+         !attr->is_gnu_inline && !attr->format_style && !attr->cleanup_fn &&
+         !attr->attr_error_msg && !attr->attr_warning_msg &&
+         !attr->nonnull_all && !attr->nonnull_mask && !attr->returns_nonnull &&
+         !attr->is_constructor && !attr->is_destructor && !attr->is_sentinel &&
+         !attr->alloc_size_idx && !attr->is_malloc))
+        return ty;
+
+    ty = copy_type(vm, ty);
+    apply_semantic_attr(
+        vm, ty, NULL, attr->attribute_tok, attr->is_maybe_unused,
+        attr->is_deprecated, attr->is_nodiscard,
+        attr->deprecated_msg ? attr->deprecated_msg : attr->nodiscard_msg);
+    if (attr->is_noreturn && ty->kind == TY_FUNC)
+        ty->is_noreturn = true;
+    if (attr->is_pure && ty->kind == TY_FUNC)
+        ty->is_pure = true;
+    if (attr->is_func_const && ty->kind == TY_FUNC)
+        ty->is_func_const = true;
+    if (attr->is_gnu_inline && ty->kind == TY_FUNC)
+        ty->is_gnu_inline = true;
+    if (attr->format_style && ty->kind == TY_FUNC) {
+        type_attrs_mut(vm, ty)->format_style        = attr->format_style;
+        type_attrs_mut(vm, ty)->format_string_index = attr->format_string_index;
+        type_attrs_mut(vm, ty)->format_fmt_first_arg =
+            attr->format_fmt_first_arg;
+    }
+    // Transport cleanup_fn through the type so new_var() can pick it up.
+    // (cleanup is a variable attribute, not a real type attribute.)
+    if (attr->cleanup_fn)
+        type_attrs_mut(vm, ty)->cleanup_fn = attr->cleanup_fn;
+    if (attr->attr_error_msg && ty->kind == TY_FUNC)
+        type_attrs_mut(vm, ty)->attr_error_msg = attr->attr_error_msg;
+    if (attr->attr_warning_msg && ty->kind == TY_FUNC)
+        type_attrs_mut(vm, ty)->attr_warning_msg = attr->attr_warning_msg;
+    if (ty->kind == TY_FUNC) {
+        if (attr->nonnull_all)
+            ty->nonnull_all = true;
+        type_attrs_mut(vm, ty)->nonnull_mask |= attr->nonnull_mask;
+        if (attr->returns_nonnull)
+            ty->returns_nonnull = true;
+        if (attr->is_sentinel) {
+            ty->is_sentinel  = true;
+            type_attrs_mut(vm, ty)->sentinel_pos = attr->sentinel_pos;
+        }
+        if (attr->alloc_size_idx) {
+            type_attrs_mut(vm, ty)->alloc_size_idx  = attr->alloc_size_idx;
+            type_attrs_mut(vm, ty)->alloc_size_idx2 = attr->alloc_size_idx2;
+        }
+        if (attr->is_malloc)
+            ty->is_malloc = true;
+        if (attr->is_constructor) {
+            ty->is_constructor = true;
+            type_attrs_mut(vm, ty)->init_priority = attr->init_priority;
+        }
+        if (attr->is_destructor) {
+            ty->is_destructor = true;
+            type_attrs_mut(vm, ty)->init_priority = attr->init_priority;
+        }
+    }
+    return ty;
+}
+
+static void inherit_semantic_attrs(VirtualMachine *vm, Type *dst, Type *src) {
+    if (!dst || !src)
+        return;
+    dst->is_maybe_unused |= src->is_maybe_unused;
+    dst->is_deprecated   |= src->is_deprecated;
+    dst->is_nodiscard    |= src->is_nodiscard;
+    dst->is_noreturn     |= src->is_noreturn;
+    dst->is_pure         |= src->is_pure;
+    dst->is_func_const   |= src->is_func_const;
+    dst->is_gnu_inline   |= src->is_gnu_inline;
+    // Writes allocate dst's attrs group, so only write what src actually sets:
+    // dst may be a shared singleton such as ty_int.
+    const TypeAttrs *sa = type_attrs(src);
+    if (sa->deprecated_msg && !type_attrs(dst)->deprecated_msg)
+        type_attrs_mut(vm, dst)->deprecated_msg = sa->deprecated_msg;
+    if (sa->nodiscard_msg && !type_attrs(dst)->nodiscard_msg)
+        type_attrs_mut(vm, dst)->nodiscard_msg = sa->nodiscard_msg;
+    if (sa->attr_error_msg && !type_attrs(dst)->attr_error_msg)
+        type_attrs_mut(vm, dst)->attr_error_msg = sa->attr_error_msg;
+    if (sa->attr_warning_msg && !type_attrs(dst)->attr_warning_msg)
+        type_attrs_mut(vm, dst)->attr_warning_msg = sa->attr_warning_msg;
+    if (sa->format_style) {
+        TypeAttrs *da            = type_attrs_mut(vm, dst);
+        da->format_style         = sa->format_style;
+        da->format_string_index  = sa->format_string_index;
+        da->format_fmt_first_arg = sa->format_fmt_first_arg;
+    }
+    dst->nonnull_all |= src->nonnull_all;
+    if (sa->nonnull_mask)
+        type_attrs_mut(vm, dst)->nonnull_mask |= sa->nonnull_mask;
+    dst->returns_nonnull |= src->returns_nonnull;
+    if (src->is_sentinel) {
+        dst->is_sentinel = true;
+        if (sa->sentinel_pos)
+            type_attrs_mut(vm, dst)->sentinel_pos = sa->sentinel_pos;
+    }
+    if (sa->alloc_size_idx) {
+        TypeAttrs *da       = type_attrs_mut(vm, dst);
+        da->alloc_size_idx  = sa->alloc_size_idx;
+        da->alloc_size_idx2 = sa->alloc_size_idx2;
+    }
+    dst->is_malloc |= src->is_malloc;
+    if (src->is_constructor) {
+        dst->is_constructor                    = true;
+        type_attrs_mut(vm, dst)->init_priority = sa->init_priority;
+    }
+    if (src->is_destructor) {
+        dst->is_destructor                     = true;
+        type_attrs_mut(vm, dst)->init_priority = sa->init_priority;
+    }
+}
+
+// Parse and discard an optimize attribute argument: (N) where N is an integer
+// 0-4, or ("ON") where the string is "O0".."O4" or "-O0".."-O4" (GCC form).
+// The VM has no optimiser, so the attribute has no effect -- it is still
+// syntax-checked (a malformed argument is an error) and then ignored, for
+// compatibility with GCC/Clang sources that carry it. Returns the token after
+// the closing ')'.
+static Token *parse_optimize_attr(VirtualMachine *vm, Token *tok, Type *ty,
+                                  VarAttr *attr) {
+    (void)ty;
+    (void)attr;
+    Token *attr_tok = tok;
+    tok             = skip(vm, tok, "(");
+
+    if (tok->kind == TK_NUM || tok->kind == TK_PP_NUM) {
+        long long val;
+        if (tok->kind == TK_NUM) {
+            val = tok_lit(tok)->val;
+        } else {
+            char *ep = NULL;
+            val      = strtoll(tok->loc, &ep, 10);
+            if (ep == tok->loc)
+                error_tok(vm, tok,
+                          "optimize level must be an integer 0-4 (got '%.*s')",
+                          tok->len, tok->loc);
+        }
+        if (val < 0 || val > 4)
+            error_tok(vm, tok,
+                      "optimize level must be an integer 0-4 (got %lld)", val);
+        tok = tok->next;
+    } else if (tok->kind == TK_STR) {
+        const char *s = tok_lit(tok)->str;
+        if (*s == '-')
+            s++;
+        if (*s != 'O' && *s != 'o')
+            error_tok(
+                vm, tok,
+                "optimize string must be 'O0'–'O4' or '-O0'–'-O4' (got '%s')",
+                tok_lit(tok)->str);
+        s++;
+        if (*s < '0' || *s > '4' || *(s + 1) != '\0')
+            error_tok(
+                vm, tok,
+                "optimize string must be 'O0'–'O4' or '-O0'–'-O4' (got '%s')",
+                tok_lit(tok)->str);
+        tok = tok->next;
+    } else {
+        error_tok(vm, tok,
+                  "optimize attribute expects an integer 0-4 or a string "
+                  "like \"O2\" or \"-O2\"");
+    }
+
+    if (!vm->compiler.in_type_lookahead)
+        warn_tok(vm, attr_tok, CCCC_WARN_IGNORED_FEATURES,
+                 "'optimize' attribute ignored: the VM has no optimiser (use "
+                 "-c=native for host -O)");
+
+    tok = skip(vm, tok, ")");
+    return tok;
+}
+
+bool is_attr_name(Token *tok, char *name) {
+    if (equal(tok, name))
+        return true;
+    int len = strlen(name);
+    return tok->len == len + 4 && !memcmp(tok->loc, "__", 2) &&
+           !memcmp(tok->loc + 2, name, len) &&
+           !memcmp(tok->loc + 2 + len, "__", 2);
+}
+
+// An unknown @name is its own on-by-default category; the other spellings
+// stay under -Wattributes.
+static CCCCWarning unknown_attr_warning(Token *name_tok) {
+    return tok_rare(name_tok)->src_site ? CCCC_WARN_UNKNOWN_ATTRIBUTES
+                              : CCCC_WARN_ATTRIBUTES;
+}
+
+// Archetype of format(<archetype>, i, j), with or without __x__ decoration.
+// Returns 1 (printf) or 2 (scanf), the only styles checked; 0 for a known
+// archetype CCCC does not check; -1 if unrecognized.
+static int format_archetype_style(Token *tok) {
+    static char *const printf_names[]    = {"printf", "gnu_printf", "printf0"};
+    static char *const scanf_names[]     = {"scanf", "gnu_scanf"};
+    static char *const unchecked_names[] = {
+        "strftime",    "gnu_strftime",    "strfmon",  "ms_printf", "ms_scanf",
+        "ms_strftime", "os_log",          "os_trace", "NSString",  "CFString",
+        "kprintf",     "freebsd_kprintf", "syslog",   "zcmn_err"};
+    for (size_t i = 0; i < sizeof printf_names / sizeof *printf_names; i++)
+        if (is_attr_name(tok, printf_names[i]))
+            return 1;
+    for (size_t i = 0; i < sizeof scanf_names / sizeof *scanf_names; i++)
+        if (is_attr_name(tok, scanf_names[i]))
+            return 2;
+    for (size_t i = 0; i < sizeof unchecked_names / sizeof *unchecked_names;
+         i++)
+        if (is_attr_name(tok, unchecked_names[i]))
+            return 0;
+    return -1;
+}
+
+// `tok` is at "(": the string literal opening the arguments (NULL if none)
+// goes to *first_string, and the token after the matching ")" is returned.
+static Token *skip_attr_args(Token *tok, char **first_string) {
+    int depth = 1;
+    tok       = tok->next;
+    if (first_string)
+        *first_string = tok->kind == TK_STR ? tok_lit(tok)->str : NULL;
+    while (depth > 0) {
+        if (equal(tok, "("))
+            depth++;
+        else if (equal(tok, ")"))
+            depth--;
+        tok = tok->next;
+    }
+    return tok;
+}
+
+static void record_custom_attr(VirtualMachine *vm, Type *ty, VarAttr *attr,
+                               Token *name_tok, Node *args, int arg_count) {
+    if (vm->compiler.in_type_lookahead)
+        return;
+    if (attr)
+        append_custom_attr(vm, &attr->custom_attrs, name_tok, args, arg_count);
+    else if (ty)
+        append_custom_attr(vm, &type_attrs_mut(vm, ty)->custom_attrs, name_tok,
+                           args, arg_count);
+    else
+        error_tok(vm, name_tok, "custom attribute '%.*s' is not valid here",
+                  name_tok->len, name_tok->loc);
+}
+
+static bool is_func_type(Type *ty) {
+    return ty && ty->kind == TY_FUNC;
+}
+
+// An optional `( ... )` argument list the attribute ignores.
+static Token *skip_optional_args(Token *tok) {
+    return equal(tok, "(") ? skip_attr_args(tok, NULL) : tok;
+}
+
+// `[[gnu::assume(e)]];` is an optimizer hint.
+Token *attr_assume(VirtualMachine *vm, Token *tok, const AttrSite *site,
+                   Type *ty, VarAttr *attr) {
+    (void)ty;
+    if (!equal(tok, "(")) {
+        if (!vm->compiler.in_type_lookahead)
+            error_tok(vm, site->name_tok,
+                      "'assume' requires an expression argument");
+        return tok;
+    }
+    if (attr && attr->stmt_attrs)
+        attr->assume_args = tok;
+    else if (!vm->compiler.in_type_lookahead)
+        warn_tok(vm, site->attr_tok, CCCC_WARN_UNKNOWN_ATTRIBUTES,
+                 "'assume' attribute ignored: it applies to an empty "
+                 "statement");
+    return skip_optional_args(tok);
+}
+
+Token *attr_optimize(VirtualMachine *vm, Token *tok, const AttrSite *site,
+                     Type *ty, VarAttr *attr) {
+    if (!equal(tok, "("))
+        error_tok(vm, site->attr_tok,
+                  "optimize attribute requires a level argument, "
+                  "e.g. [[cccc::optimize(2)]] or "
+                  "[[cccc::optimize(\"O2\")]]");
+    return parse_optimize_attr(vm, tok, ty, attr);
+}
+
+// Scope-exit callback.
+Token *attr_cleanup(VirtualMachine *vm, Token *tok, const AttrSite *site,
+                    Type *ty, VarAttr *attr) {
+    (void)site;
+    (void)ty;
+    tok = skip(vm, tok, "(");
+    if (tok->kind != TK_IDENT)
+        error_tok(vm, tok, "expected function name in cleanup attribute");
+    Token *fn_tok = tok;
+    tok           = skip(vm, tok->next, ")");
+    if (!vm->compiler.in_type_lookahead && !attr)
+        cleanup_on_type(vm, fn_tok);
+    if (!vm->compiler.in_type_lookahead && attr) {
+        VarScope *sc = find_var(vm, fn_tok);
+        if (!sc || !sc->var || !sc->var->is_function)
+            error_tok(vm, fn_tok, "cleanup argument '%.*s' is not a function",
+                      fn_tok->len, fn_tok->loc);
+        attr->cleanup_fn  = sc->var;
+        attr->cleanup_tok = fn_tok;
+    }
+    return tok;
+}
+
+Token *attr_packed(VirtualMachine *vm, Token *tok, const AttrSite *site,
+                   Type *ty, VarAttr *attr) {
+    (void)vm;
+    (void)attr;
+    if (ty && site->allow_ty_align)
+        ty->is_packed = true;
+    return tok;
+}
+
+// Two independent write targets: `ty` for the pre-tag/pointer-suffix
+// position (aligns the type itself), and `attr->gnu_align` for declspec
+// position. A GNU aligned(N) can only *raise* alignment (only `packed`
+// lowers it), so this is a floor via max(), never an assignment; see
+// effective_decl_align().
+Token *attr_aligned(VirtualMachine *vm, Token *tok, const AttrSite *site,
+                    Type *ty, VarAttr *attr) {
+    // Bare `aligned` requests the maximum useful alignment, 16 on every ABI
+    // this compiler targets.
+    int align = 16;
+    if (equal(tok, "(")) {
+        tok   = skip(vm, tok, "(");
+        align = const_expr(vm, &tok, tok);
+        tok   = skip(vm, tok, ")");
+    }
+    if (ty && site->allow_ty_align) {
+        ty->align = align;
+    }
+    if (attr && align > attr->gnu_align)
+        attr->gnu_align = align;
+    return tok;
+}
+
+// Bare `nonnull` marks every pointer parameter; the indexed form marks
+// 1-based argument positions.
+Token *attr_nonnull(VirtualMachine *vm, Token *tok, const AttrSite *site,
+                    Type *ty, VarAttr *attr) {
+    (void)site;
+    bool     all  = true;
+    uint64_t mask = 0;
+    if (equal(tok, "(")) {
+        tok = tok->next;
+        all = false;
+        if (!equal(tok, ")")) {
+            for (;;) {
+                int idx = const_expr(vm, &tok, tok);
+                if (idx >= 1 && idx <= 64)
+                    mask |= (1ULL << (idx - 1));
+                if (!consume(vm, &tok, tok, ","))
+                    break;
+            }
+        }
+        tok = skip(vm, tok, ")");
+    }
+    if (is_func_type(ty)) {
+        if (all)
+            ty->nonnull_all = true;
+        type_attrs_mut(vm, ty)->nonnull_mask |= mask;
+    }
+    if (attr) {
+        if (all)
+            attr->nonnull_all = true;
+        attr->nonnull_mask |= mask;
+    }
+    return tok;
+}
+
+Token *attr_returns_nonnull(VirtualMachine *vm, Token *tok,
+                            const AttrSite *site, Type *ty, VarAttr *attr) {
+    (void)vm;
+    (void)site;
+    if (is_func_type(ty))
+        ty->returns_nonnull = true;
+    if (attr)
+        attr->returns_nonnull = true;
+    return tok;
+}
+
+// The last variadic argument must be a literal NULL; sentinel(N) allows N
+// trailing non-sentinel arguments before it.
+Token *attr_sentinel(VirtualMachine *vm, Token *tok, const AttrSite *site,
+                     Type *ty, VarAttr *attr) {
+    (void)site;
+    int pos = 0;
+    if (equal(tok, "(")) {
+        tok = tok->next;
+        pos = const_expr(vm, &tok, tok);
+        tok = skip(vm, tok, ")");
+    }
+    if (is_func_type(ty)) {
+        ty->is_sentinel                      = true;
+        type_attrs_mut(vm, ty)->sentinel_pos = pos;
+    }
+    if (attr) {
+        attr->is_sentinel  = true;
+        attr->sentinel_pos = pos;
+    }
+    return tok;
+}
+
+// 1-based argument index(es) whose (product of) value(s) is the byte size of
+// the object an allocator-shaped function returns; consulted by
+// objsize_alloc_from_call.
+Token *attr_alloc_size(VirtualMachine *vm, Token *tok, const AttrSite *site,
+                       Type *ty, VarAttr *attr) {
+    (void)site;
+    int idx1 = 0, idx2 = 0;
+    if (equal(tok, "(")) {
+        tok  = tok->next;
+        idx1 = const_expr(vm, &tok, tok);
+        if (consume(vm, &tok, tok, ","))
+            idx2 = const_expr(vm, &tok, tok);
+        tok = skip(vm, tok, ")");
+    }
+    if (is_func_type(ty)) {
+        type_attrs_mut(vm, ty)->alloc_size_idx  = idx1;
+        type_attrs_mut(vm, ty)->alloc_size_idx2 = idx2;
+    }
+    if (attr) {
+        attr->alloc_size_idx  = idx1;
+        attr->alloc_size_idx2 = idx2;
+    }
+    return tok;
+}
+
+// Vectors are not supported; an error beats silently dropping an attribute
+// that changes the type's layout.
+Token *attr_unsupported_vector(VirtualMachine *vm, Token *tok,
+                               const AttrSite *site, Type *ty, VarAttr *attr) {
+    (void)ty;
+    (void)attr;
+    if (!vm->compiler.in_type_lookahead)
+        error_tok(vm, site->attr_tok, "'%.*s' is not supported",
+                  site->name_tok->len, site->name_tok->loc);
+    return skip_optional_args(tok);
+}
+
+// Informational: not wired to nonnull inference (malloc can return NULL) or
+// to any aliasing optimization.
+Token *attr_malloc(VirtualMachine *vm, Token *tok, const AttrSite *site,
+                   Type *ty, VarAttr *attr) {
+    (void)vm;
+    (void)site;
+    if (is_func_type(ty))
+        ty->is_malloc = true;
+    if (attr)
+        attr->is_malloc = true;
+    return tok;
+}
+
+static Token *ctor_dtor(VirtualMachine *vm, Token *tok, Type *ty, VarAttr *attr,
+                        bool is_ctor) {
+    int priority = CCCC_NO_INIT_PRIORITY;
+    if (equal(tok, "(")) {
+        tok      = skip(vm, tok, "(");
+        priority = const_expr(vm, &tok, tok);
+        tok      = skip(vm, tok, ")");
+    }
+    if (is_func_type(ty)) {
+        if (is_ctor)
+            ty->is_constructor = true;
+        else
+            ty->is_destructor = true;
+        type_attrs_mut(vm, ty)->init_priority = priority;
+    }
+    if (attr) {
+        if (is_ctor)
+            attr->is_constructor = true;
+        else
+            attr->is_destructor = true;
+        attr->init_priority = priority;
+    }
+    return tok;
+}
+
+Token *attr_constructor(VirtualMachine *vm, Token *tok, const AttrSite *site,
+                        Type *ty, VarAttr *attr) {
+    (void)site;
+    return ctor_dtor(vm, tok, ty, attr, true);
+}
+
+Token *attr_destructor(VirtualMachine *vm, Token *tok, const AttrSite *site,
+                       Type *ty, VarAttr *attr) {
+    (void)site;
+    return ctor_dtor(vm, tok, ty, attr, false);
+}
+
+// format(archetype, string-index, first-to-check)
+Token *attr_format(VirtualMachine *vm, Token *tok, const AttrSite *site,
+                   Type *ty, VarAttr *attr) {
+    (void)site;
+    if (!equal(tok, "("))
+        return tok;
+    tok = tok->next;
+    if (tok->kind != TK_IDENT)
+        error_tok(vm, tok, "expected a format archetype in format attribute");
+    // Style 0 = no validation (known unchecked or unknown).
+    int style = format_archetype_style(tok);
+    if (style < 0) {
+        style = 0;
+        if (!vm->compiler.in_type_lookahead)
+            warn_tok(vm, tok, CCCC_WARN_ATTRIBUTES,
+                     "'%s' is an unrecognized format function type; "
+                     "attribute not checked",
+                     arena_strndup(vm, tok->loc, tok->len));
+    }
+    tok           = skip(vm, tok->next, ",");
+    int fmt_idx   = const_expr(vm, &tok, tok);
+    tok           = skip(vm, tok, ",");
+    int first_arg = const_expr(vm, &tok, tok);
+    tok           = skip(vm, tok, ")");
+    if (is_func_type(ty)) {
+        type_attrs_mut(vm, ty)->format_style         = style;
+        type_attrs_mut(vm, ty)->format_string_index  = fmt_idx;
+        type_attrs_mut(vm, ty)->format_fmt_first_arg = first_arg;
+    }
+    if (attr) {
+        attr->format_style         = style;
+        attr->format_string_index  = fmt_idx;
+        attr->format_fmt_first_arg = first_arg;
+    }
+    return tok;
+}
+
+// error("msg") / warning("msg"): a diagnostic when the function is called and
+// the call is not in a statically-dead branch (static_branch_value()).
+static Token *diag_attr(VirtualMachine *vm, Token *tok, Type *ty, VarAttr *attr,
+                        bool is_error, char *default_message) {
+    char *message = default_message;
+    if (equal(tok, "("))
+        tok = skip_attr_args(tok, &message);
+    if (!vm->compiler.in_type_lookahead) {
+        if (ty) {
+            if (is_error)
+                type_attrs_mut(vm, ty)->attr_error_msg = message ? message : "";
+            else
+                type_attrs_mut(vm, ty)->attr_warning_msg =
+                    message ? message : "";
+        }
+        if (attr) {
+            if (is_error)
+                attr->attr_error_msg = message ? message : "";
+            else
+                attr->attr_warning_msg = message ? message : "";
+        }
+        vm->compiler.saw_diag_attr = true;
+    }
+    return tok;
+}
+
+Token *attr_error(VirtualMachine *vm, Token *tok, const AttrSite *site,
+                  Type *ty, VarAttr *attr) {
+    (void)site;
+    return diag_attr(vm, tok, ty, attr, true, NULL);
+}
+
+Token *attr_warning(VirtualMachine *vm, Token *tok, const AttrSite *site,
+                    Type *ty, VarAttr *attr) {
+    (void)site;
+    return diag_attr(vm, tok, ty, attr, false, NULL);
+}
+
+// unavailable[("msg")]: an `error` attribute, so calling the function is an
+// error unless the call sits in a statically-dead branch.
+Token *attr_unavailable(VirtualMachine *vm, Token *tok, const AttrSite *site,
+                        Type *ty, VarAttr *attr) {
+    (void)site;
+    return diag_attr(vm, tok, ty, attr, true, "function is unavailable");
+}
+
+// GNU equivalent of [[nodiscard]].
+Token *attr_warn_unused_result(VirtualMachine *vm, Token *tok,
+                               const AttrSite *site, Type *ty, VarAttr *attr) {
+    apply_semantic_attr(vm, ty, attr, site->attr_tok, false, false, true, NULL);
+    return tok;
+}
+
+Token *attr_unused(VirtualMachine *vm, Token *tok, const AttrSite *site,
+                   Type *ty, VarAttr *attr) {
+    apply_semantic_attr(vm, ty, attr, site->attr_tok, true, false, false, NULL);
+    return skip_optional_args(tok);
+}
+
+Token *attr_deprecated(VirtualMachine *vm, Token *tok, const AttrSite *site,
+                       Type *ty, VarAttr *attr) {
+    char *message = NULL;
+    if (equal(tok, "("))
+        tok = skip_attr_args(tok, &message);
+    apply_semantic_attr(vm, ty, attr, site->attr_tok, false, true, false,
+                        message);
+    return tok;
+}
+
+Token *attr_nodiscard(VirtualMachine *vm, Token *tok, const AttrSite *site,
+                      Type *ty, VarAttr *attr) {
+    (void)vm;
+    char *message = NULL;
+    if (equal(tok, "("))
+        tok = skip_attr_args(tok, &message);
+    if (ty)
+        ty->is_nodiscard = true;
+    if (attr) {
+        attr->is_nodiscard = true;
+        if (message)
+            attr->nodiscard_msg = message;
+        attr->attribute_tok = site->attr_tok;
+    }
+    return tok;
+}
+
+Token *attr_noreturn(VirtualMachine *vm, Token *tok, const AttrSite *site,
+                     Type *ty, VarAttr *attr) {
+    (void)vm;
+    (void)site;
+    if (ty)
+        ty->is_noreturn = true;
+    if (attr)
+        attr->is_noreturn = true;
+    return skip_optional_args(tok);
+}
+
+Token *attr_fallthrough(VirtualMachine *vm, Token *tok, const AttrSite *site,
+                        Type *ty, VarAttr *attr) {
+    (void)vm;
+    (void)site;
+    (void)ty;
+    if (attr)
+        attr->is_fallthrough = true;
+    return skip_optional_args(tok);
+}
+
+// Parsed only.
+Token *attr_no_unique_address(VirtualMachine *vm, Token *tok,
+                              const AttrSite *site, Type *ty, VarAttr *attr) {
+    (void)vm;
+    (void)site;
+    (void)ty;
+    (void)attr;
+    return skip_optional_args(tok);
+}
+
+Token *attr_pure(VirtualMachine *vm, Token *tok, const AttrSite *site, Type *ty,
+                 VarAttr *attr) {
+    (void)vm;
+    (void)site;
+    if (ty)
+        ty->is_pure = true;
+    if (attr)
+        attr->is_pure = true;
+    return skip_optional_args(tok);
+}
+
+Token *attr_const(VirtualMachine *vm, Token *tok, const AttrSite *site,
+                  Type *ty, VarAttr *attr) {
+    (void)vm;
+    (void)site;
+    if (ty)
+        ty->is_func_const = true;
+    if (attr)
+        attr->is_func_const = true;
+    return skip_optional_args(tok);
+}
+
+Token *attr_gnu_inline(VirtualMachine *vm, Token *tok, const AttrSite *site,
+                       Type *ty, VarAttr *attr) {
+    (void)vm;
+    (void)site;
+    if (ty)
+        ty->is_gnu_inline = true;
+    if (attr)
+        attr->is_gnu_inline = true;
+    return skip_optional_args(tok);
+}
+
+Token *attr_designated_init(VirtualMachine *vm, Token *tok,
+                            const AttrSite *site, Type *ty, VarAttr *attr) {
+    (void)vm;
+    (void)site;
+    (void)attr;
+    if (ty)
+        ty->designated_init = true;
+    return skip_optional_args(tok);
+}
+
+// Applies one attribute, whatever its spelling, to `ty` and/or `attr`.
+// `tok` is the token after the name; the token after the attribute is
+// returned.
+static Token *apply_attr(VirtualMachine *vm, Token *tok, const AttrSite *site,
+                         Type *ty, VarAttr *attr) {
+    Token         *attr_tok = site->attr_tok;
+    Token         *name_tok = site->name_tok;
+    const AttrDef *def      = lookup_attr(name_tok->loc, name_tok->len);
+
+    // A user @comptime(attribute(...)) handler may take a name the registry
+    // only ignores.
+    if (def && site->c23 &&
+        (def->apply || !find_attribute_macro(vm, name_tok)) &&
+        !attr_in_ns(def, site->ns ? site->ns->loc : NULL,
+                    site->ns ? (size_t)site->ns->len : 0)) {
+        if (!vm->compiler.in_type_lookahead) {
+            int         len = name_tok->len;
+            const char *nm  = name_tok->loc;
+            if (!attr_has_c23_spelling(def))
+                warn_tok(vm, attr_tok, CCCC_WARN_UNKNOWN_ATTRIBUTES,
+                         "'%.*s' has no [[ ]] spelling; write "
+                         "__attribute__((%.*s))",
+                         len, nm, len, nm);
+            else if (site->ns)
+                warn_tok(vm, attr_tok, CCCC_WARN_UNKNOWN_ATTRIBUTES,
+                         "'%.*s' is not a '%.*s' attribute; write [[%s%.*s]]",
+                         len, nm, site->ns->len, site->ns->loc,
+                         attr_spelling_ns(def), len, nm);
+            else
+                warn_tok(vm, attr_tok, CCCC_WARN_UNKNOWN_ATTRIBUTES,
+                         "'%.*s' is not a standard attribute; write [[%s%.*s]]",
+                         len, nm, attr_spelling_ns(def), len, nm);
+        }
+        return skip_optional_args(tok);
+    }
+
+    if (def && def->apply) {
+        AttrSite resolved = *site;
+        resolved.def      = def;
+        tok               = def->apply(vm, tok, &resolved, ty, attr);
+        // GCC and Clang accept an empty argument list on an attribute that
+        // takes no arguments (`__malloc__()`); a handler with nothing to read
+        // leaves the parens for the caller. The macOS SDK's <xpc/base.h>
+        // spells every zero-argument XPC attribute that way.
+        if (equal(tok, "(") && tok->next && equal(tok->next, ")"))
+            tok = tok->next->next;
+        return tok;
+    }
+
+    // Registered by the preprocessor's emit-block scan; the tokens stay.
+    if (def && !def->apply &&
+        (def->marker == ATTR_MARK_TEST || def->marker == ATTR_MARK_BUILD ||
+         def->marker == ATTR_MARK_BUILD_TARGET ||
+         def->marker == ATTR_MARK_TEST_SETUP ||
+         def->marker == ATTR_MARK_TEST_TEARDOWN) &&
+        site->ns)
+        return skip_optional_args(tok);
+
+    if (find_attribute_macro(vm, name_tok)) {
+        Node *args      = NULL;
+        int   arg_count = 0;
+        if (equal(tok, "("))
+            tok = parse_custom_attr_args(vm, name_tok, tok, &args, &arg_count);
+        record_custom_attr(vm, ty, attr, name_tok, args, arg_count);
+        return tok;
+    }
+    tok = skip_optional_args(tok);
+
+    if (name_tok->kind == TK_IDENT && !vm->compiler.in_type_lookahead) {
+        bool known = site->quiet_if_known &&
+                     cc_has_attribute(name_tok->loc, name_tok->len);
+        if (!known)
+            warn_tok(
+                vm, attr_tok, unknown_attr_warning(name_tok),
+                "unknown attribute '%.*s' ignored",
+                (int)(name_tok->loc + name_tok->len - site->shown_tok->loc),
+                site->shown_tok->loc);
+    }
+    return tok;
+}
+
+// attribute = ("__attribute__" "(" "(" attribute-list ")" ")")*
+Token *attribute_list(VirtualMachine *vm, Token *tok, Type *ty, VarAttr *attr) {
+    while (consume(vm, &tok, tok, "__attribute__")) {
+        tok        = skip(vm, tok, "(");
+        tok        = skip(vm, tok, "(");
+
+        bool first = true;
+
+        while (!consume(vm, &tok, tok, ")")) {
+            if (!first)
+                tok = skip(vm, tok, ",");
+            first         = false;
+
+            AttrSite site = {.attr_tok       = tok,
+                             .name_tok       = tok,
+                             .shown_tok      = tok,
+                             .quiet_if_known = true,
+                             .allow_ty_align = true};
+            tok           = apply_attr(vm, tok->next, &site, ty, attr);
+        }
+
+        tok = skip(vm, tok, ")");
+    }
+
+    return tok;
+}
+
+// c23-attribute = ("[[" attribute-list "]]")*
+// #1160: `allow_ty_align` distinguishes the two struct_union_decl call
+// sites that pass a real `ty` -- verified against gcc-16: GNU-syntax
+// `struct S { ... } __attribute__((aligned(16)));` after the closing brace
+// *does* raise the struct's alignment, but the C23 spelling
+// `struct S { ... } [[gnu::aligned(16)]];` in that same trailing position
+// does not (silently ignored; `[[gnu::packed]]` there gets an actual
+// -Wattributes warning from gcc). Every other call site either passes
+// ty==NULL (declspec/declarator/label position, where `attr` is the real
+// target) or is the struct/union pre-tag position and pointer-suffix
+// position, both of which gcc *does* honor -- so those pass true.
+Token *c23_attribute_list_ex(VirtualMachine *vm, Token *tok, Type *ty,
+                             VarAttr *attr, bool allow_ty_align) {
+    while (equal(tok, "[") && equal(tok->next, "[")) {
+        if (vm->compiler.c_std < CCCC_STD_C23 &&
+            !vm->compiler.in_type_lookahead)
+            warn_tok(vm, tok, CCCC_WARN_PEDANTIC,
+                     "'[[...]]' attributes are a C23 extension");
+        tok        = tok->next->next; // Skip [[
+
+        bool first = true;
+
+        while (!equal(tok, "]")) {
+            if (!first)
+                tok = skip(vm, tok, ",");
+            first = false;
+
+            if (tok->kind != TK_IDENT)
+                error_tok(vm, tok, "expected attribute name");
+
+            AttrSite site = {.attr_tok       = tok,
+                             .name_tok       = tok,
+                             .c23            = true,
+                             .allow_ty_align = allow_ty_align};
+            Token   *ns   = NULL;
+            if (equal(tok->next, ":") && equal(tok->next->next, ":") &&
+                (tok->next->next->next->kind == TK_IDENT ||
+                 tok->next->next->next->kind == TK_KEYWORD)) {
+                ns            = tok;
+                site.ns       = ns;
+                site.name_tok = tok->next->next->next;
+            }
+            bool ours           = ns && equal(ns, "cccc");
+            site.quiet_if_known = ns && !ours;
+            site.shown_tok =
+                ns && !ours && !equal(ns, "gnu") && !equal(ns, "__gnu__")
+                    ? ns
+                    : site.name_tok;
+            tok = apply_attr(vm, site.name_tok->next, &site, ty, attr);
+        }
+
+        tok = skip(vm, tok, "]");
+        tok = skip(vm, tok, "]");
+    }
+
+    return tok;
+}
+
+Token *c23_attribute_list(VirtualMachine *vm, Token *tok, Type *ty,
+                          VarAttr *attr) {
+    return c23_attribute_list_ex(vm, tok, ty, attr, /*allow_ty_align=*/true);
+}
+
+// struct-union-decl = attribute? ident? ("{" struct-members)?
+//
+// is_definition reports whether this call parsed a `{ ... }` member-list
+// (a genuine definition) as opposed to a bare reference/forward-declaration
+// to an existing or not-yet-defined tag. struct_decl/union_decl use it to
+// avoid re-running install_tag_definition on every *reference* to a tag, which
+// would recompute member offsets on an already-complete type.
+static Type *struct_union_decl(VirtualMachine *vm, Token **rest, Token *tok,
+                               TypeKind kind, bool *is_definition,
+                               bool bare_decl) {
+    *is_definition = false;
+    Type *ty       = struct_type(vm);
+    ty->kind       = kind;
+    // #1173: the #pragma pack(N) alignment cap in effect at the
+    // struct/union keyword, stamped by the preprocessor onto every token
+    // (src/preprocess.c). `tok` here is the token immediately after that
+    // keyword; no pragma can appear between the keyword and this token, so
+    // its stamp is identical to the keyword's own.
+    ty->pack_align = tok_state(tok)->pack_align;
+    tok            = attribute_list(vm, tok, ty, NULL);
+    tok            = c23_attribute_list(vm, tok, ty, NULL);
+
+    // Read a tag.
+    Token *tag = NULL;
+    if (tok->kind == TK_IDENT) {
+        tag            = tok;
+        type_agg_mut(vm, ty)->struct_tag = tag;
+        tok            = tok->next;
+    }
+
+    if (tag && !equal(tok, "{")) {
+        *rest     = tok;
+
+        Type *ty2 = bare_decl && equal(tok, ";")
+                        ? find_tag_in_current_scope(vm, tag)
+                        : find_tag(vm, tag);
+        if (ty2) {
+            if (ty2->kind != kind)
+                error_tok(vm, tag, "tag redeclared as different kind");
+            if (ty2->is_deprecated)
+                warn_deprecated_use(vm, tag, get_ident(vm, tag),
+                                    type_attrs(ty2)->deprecated_msg);
+            return ty2->is_deprecated ? type_after_deprecated_use(vm, ty2)
+                                      : ty2;
+        }
+
+        ty->size = -1;
+        mark_block_scope(vm, ty);
+        push_tag_scope(vm, tag, ty);
+        return ty;
+    }
+
+    Token *body = tok;
+    tok         = skip(vm, tok, "{");
+    install_spliced_tag(vm, body, tag, kind);
+
+    // Construct a struct object.
+    mark_block_scope(vm, ty);
+    struct_members(vm, &tok, tok, ty);
+    vm->compiler.agg_body = body;
+    tok = attribute_list(vm, tok, ty, NULL);
+    // #1160: unlike the GNU spelling (still handled above), gcc does not
+    // apply a trailing [[gnu::aligned(N)]]/[[gnu::packed]] here -- see
+    // c23_attribute_list_ex()'s comment.
+    *rest          = c23_attribute_list_ex(vm, tok, ty, NULL,
+                                           /*allow_ty_align=*/false);
+    *is_definition = true;
+    return ty;
+}
+
+// #1176 follow-up (#1211): whether an *unnamed* bit-field contributes
+// its declared type's alignment (and, for a union, its size) to the
+// enclosing aggregate is not a gcc-vs-clang split as #1176 originally
+// concluded -- it is the real AAPCS64 rule, true on AArch64 everywhere
+// *except* Darwin. Measured directly (gcc-16/clang, both `struct{char c;
+// int:0; char d;}` and `struct{char c; int:3; char d;}`, both compilers):
+// x86_64 (any OS) and macOS/arm64 clang all agree at 5/1 and 3/1
+// (unnamed bit-fields contribute nothing); Linux/aarch64 (both compiler
+// families) gives 8/4 and 4/4 (they contribute, matching a *named*
+// bit-field of the same width exactly). macOS/arm64 gcc-16 alone gives
+// 8/4 and 4/4 too -- gcc simply never implemented Apple's AAPCS64
+// deviation there (`targetm.align_anon_bitfields()` is unconditionally
+// true for the whole AArch64 target in gcc, Darwin included), so it is
+// the one WONT_FIX outlier, not a second axis. Since -c=native shells out
+// to the real host `cc` (clang on Darwin, gcc-or-clang elsewhere) and this
+// project's own reference target is that host, follow the true ABI rather
+// than either compiler family uniformly. A *named* bit-field of any width
+// is unaffected on every target (verified 4/4 everywhere) and is not
+// gated by this.
+#if defined(__aarch64__) && !defined(__APPLE__)
+#define CCCC_ALIGN_ANON_BITFIELDS 1
+#else
+#define CCCC_ALIGN_ANON_BITFIELDS 0
+#endif
+
+// struct-decl = struct-union-decl
+static Type *struct_decl(VirtualMachine *vm, Token **rest, Token *tok,
+                         bool bare_decl, bool *defined) {
+    bool  is_definition = false;
+    Type *ty =
+        struct_union_decl(vm, rest, tok, TY_STRUCT, &is_definition, bare_decl);
+    *defined = is_definition;
+
+    if (ty->size < 0)
+        return ty;
+
+    // A bare reference to an already-complete tag (not a `{ ... }`
+    // definition) -- nothing new to install. Re-running the block below
+    // would needlessly recompute member offsets.
+    if (!is_definition)
+        return ty;
+
+    // Assign offsets within the struct to members.
+    int bits = 0;
+
+    for (Member *mem = type_agg(ty)->members; mem; mem = mem->next) {
+        if (mem->is_bitfield && mem->bit_width == 0) {
+            // Zero-width anonymous bitfield has a special meaning: it forces
+            // the next member onto a fresh storage unit -- this part is
+            // universal, unconditional. Whether it *also* raises the
+            // struct's own alignment to its declared type's is the
+            // CCCC_ALIGN_ANON_BITFIELDS arch split above (see its comment):
+            // true under real AAPCS64, false on x86_64 and Darwin/arm64,
+            // and (unlike a plain unnamed member, #1127) this survives BOTH
+            // `packed` and `#pragma pack(N)` wherever it applies at all
+            // (`#pragma pack(1) struct{char c; int:0; char d;}` is 8/4 on
+            // Linux/aarch64, not capped to 1/1 or 2/1).
+            bits = align_to(bits, mem->ty->size * 8);
+            if (CCCC_ALIGN_ANON_BITFIELDS && ty->align < mem->align)
+                ty->align = mem->align;
+        } else if (mem->is_bitfield) {
+            int sz = mem->ty->size;
+
+            // #1165: an explicit aligned(N) (struct_members(),
+            // parse_types.c) on a bit-field aligns its *storage unit* --
+            // verified against gcc-16/clang: `int b : 5
+            // __attribute__((aligned(16)))` starts b's unit at the next
+            // 16-byte boundary, same as an ordinary member's explicit
+            // alignment (#1163). mem->explicit_align is 0 for every
+            // ordinary bit-field (struct_members() rejects _Alignas on a
+            // bit-field outright, and only a suffix aligned(N) sets it), so
+            // this is a no-op for the common case.
+            if (mem->explicit_align)
+                bits = align_to(bits, mem->explicit_align * 8);
+
+            if (bits / (sz * 8) != (bits + mem->bit_width - 1) / (sz * 8))
+                bits = align_to(bits, sz * 8);
+
+            mem->offset      = align_down(bits / 8, sz);
+            mem->bit_offset  = bits % (sz * 8);
+            bits            += mem->bit_width;
+
+            // #1127: clang/gcc round a bitfield struct's size/alignment up to
+            // cover the declared member type's own storage unit -- an
+            // "int f : 5" reserves a full 4-byte int-sized slot, not just the
+            // 5 bits actually used, even though the standard treats this as
+            // implementation-defined rather than mandatory. cccc's member
+            // *offsets* and bit packing above are already correct; only this
+            // struct-level rounding was missing, silently under-allocating
+            // every bitfield struct relative to every real-world ABI this
+            // project targets (confirmed: `-c=native`/`-m` then emits a
+            // `sizeof`-folded `malloc()` call too small for the struct the
+            // host compiler itself lays out, a real heap overflow, not a
+            // cosmetic-only mismatch).
+            //
+            // #1127: a nonzero-width bit-field's declared type's natural
+            // alignment contributes to the struct's own alignment, same as
+            // an ordinary member -- true for a *named* bit-field on every
+            // target. For an *unnamed* one, this is the same
+            // CCCC_ALIGN_ANON_BITFIELDS arch split as the width-0 arm above
+            // (#1176 follow-up): `struct{char c; int:3; char d;}` is 4/4
+            // under real AAPCS64 (matching a named `int x:3` exactly) and
+            // 3/1 everywhere else (x86_64, Darwin/arm64 clang) -- verified
+            // both compiler families agree on both sides. Suppressed by
+            // `packed` and capped by `#pragma pack(N)` the same way as an
+            // ordinary member, wherever it contributes at all (verified:
+            // under `#pragma pack(1)` the struct is 3/1 even on Linux/
+            // aarch64). Width-0 is NOT the same rule -- it contributes
+            // unconditionally on the targets where it contributes at all,
+            // even under `packed`/`pack(N)`; see the width-0 arm above.
+            //
+            // #1165: an *explicit* aligned(N) on a bit-field always raises
+            // ty->align and survives `packed` (like #1163's non-bit-field
+            // case) -- for a *named* bit-field, on every target (verified:
+            // `struct { char a; int x : 5 __attribute__((aligned(16))); int
+            // c; }` is 32/16 under both gcc and clang, every arch). For an
+            // *unnamed* one it is gated exactly like the implicit case
+            // above: `struct { char a; int : 5 __attribute__((aligned(16)));
+            // int c; }` is 32/16 only under real AAPCS64 (and macOS/arm64
+            // gcc-16's WONT_FIX outlier), 24/4 everywhere else -- verified
+            // directly, both compiler families, all three architectures.
+            int contributed = mem->explicit_align ? mem->explicit_align
+                              : !ty->is_packed    ? mem->align
+                                                  : 0;
+            // #1173: unlike `packed` (which an explicit aligned(N) always
+            // overrides, #1165 above), #pragma pack(N) caps EVERY
+            // contribution -- explicit or implicit -- at N. Verified
+            // directly against gcc-16/clang: `#pragma pack(2) struct { char
+            // a; int b : 5 __attribute__((aligned(16))); int c; }` has
+            // align 2, not 16; the same member under plain
+            // __attribute__((packed)) instead raises align to 16.
+            if (!ty->is_packed && ty->pack_align &&
+                ty->pack_align < contributed)
+                contributed = ty->pack_align;
+            if (ty->align < contributed &&
+                (mem->name || CCCC_ALIGN_ANON_BITFIELDS))
+                ty->align = contributed;
+        } else {
+            // #1163: `packed` only suppresses a member's *implicit* (natural)
+            // alignment -- an *explicit* aligned(N)/_Alignas(N) request on
+            // the member's own declarator still applies (verified against
+            // gcc-16/clang: __attribute__((packed)) struct { char a; int b
+            // __attribute__((aligned(16))); } places b at offset 16, not 1).
+            // mem->align alone can't distinguish the two cases (an explicit
+            // request equal to the member's natural alignment looks
+            // identical to no request at all), so use mem->explicit_align
+            // under packed instead.
+            int mem_align;
+            if (ty->is_packed) {
+                mem_align = mem->explicit_align ? mem->explicit_align : 1;
+            } else {
+                mem_align = mem->align;
+                // #1173: unlike `packed` just above (which an explicit
+                // aligned(N)/_Alignas(N) always overrides), #pragma
+                // pack(N) caps EVERY contribution at N, explicit included
+                // -- verified directly against gcc-16/clang: `#pragma
+                // pack(2) struct { char c; int a __attribute__((aligned(
+                // 16))); }` places `a` at offset 2 and has align 2, not
+                // 16/16 the way plain __attribute__((packed)) would.
+                if (ty->pack_align && ty->pack_align < mem_align)
+                    mem_align = ty->pack_align;
+            }
+
+            // #1164: this align_to() must run even for a flexible array
+            // member. It used to be skipped for one ("FAMs don't get
+            // padding *before* them"), but that conflated two different
+            // things: a FAM's *implicit* natural-alignment padding (which
+            // real structs do skip, since a FAM never has storage of its
+            // own to pad up to) versus simply rounding `bits` up to a whole
+            // byte when it's sitting mid-byte after a bit-field run --
+            // which every member, FAM or not, still needs. Skipping the
+            // whole call left a mid-byte `bits` for align_down()/`/ 8`
+            // below to truncate instead of round up, overlapping the FAM
+            // with the bit-field run's own storage. Verified against
+            // gcc-16: `struct __attribute__((packed)) { char a; int b : 5;
+            // int c; }` (not even a FAM) places `c` at offset 2, and
+            // `struct { char a; int b : 5; long c[]; }` places its FAM `c`
+            // at offset 8 -- cccc previously computed 1 for both. Since a
+            // FAM's mem_align already always feeds ty->align below
+            // regardless of this branch, rounding `bits` up here for a FAM
+            // is exactly "round to a whole byte" (mem_align 1 under
+            // packed) or "round to natural alignment" (unpacked) -- not new
+            // padding *before* the FAM's declared position, just correcting
+            // the byte truncation. sizeof is unaffected either way: it was
+            // already computed from ty->align, not from this align_to()
+            // call.
+            bits         = align_to(bits, mem_align * 8);
+            mem->offset  = bits / 8;
+            bits        += mem->ty->size * 8;
+
+            // Update struct alignment (including for flexible arrays, for final
+            // size padding)
+            if (ty->align < mem_align)
+                ty->align = mem_align;
+        }
+    }
+
+    ty->size = align_to(bits, ty->align * 8) / 8;
+    return install_body_tag(vm, vm->compiler.agg_body, type_agg(ty)->struct_tag,
+                            ty, "struct");
+}
+
+// union-decl = struct-union-decl
+static Type *union_decl(VirtualMachine *vm, Token **rest, Token *tok,
+                        bool bare_decl, bool *defined) {
+    bool  is_definition = false;
+    Type *ty =
+        struct_union_decl(vm, rest, tok, TY_UNION, &is_definition, bare_decl);
+    *defined = is_definition;
+
+    if (ty->size < 0)
+        return ty;
+
+    // See the matching comment in struct_decl above (#897).
+    if (!is_definition)
+        return ty;
+
+    // If union, we don't have to assign offsets because they
+    // are already initialized to zero. We need to compute the
+    // alignment and the size though.
+    //
+    // #1176 follow-up: an *unnamed* bit-field member (width-0 or not) must
+    // not feed either ty->align or ty->size here except under the same
+    // CCCC_ALIGN_ANON_BITFIELDS arch split as struct_decl's bit-field arms
+    // above -- verified directly: `union{char c; int:0;}` and `union{char
+    // c; int:3;}` are both 1/1 on x86_64/Darwin-arm64-clang (neither
+    // contributes) and 4/4 under real AAPCS64 and macOS/arm64 gcc-16's
+    // WONT_FIX outlier (both do, same as an ordinary `int` member would).
+    // A *named* bit-field member, and every non-bit-field member, is
+    // unaffected on every target and keeps contributing unconditionally
+    // below.
+    //
+    // #1163: unlike struct_decl above, this loop previously had no
+    // is_packed check at all, so `packed` had no effect on a union's own
+    // alignment. Match struct_decl's rule: a member's *implicit* alignment
+    // is suppressed under packed, but an *explicit* aligned(N)/_Alignas(N)
+    // request still applies (verified against gcc-16/clang).
+    for (Member *mem = type_agg(ty)->members; mem; mem = mem->next) {
+        if (mem->is_bitfield && !mem->name && !CCCC_ALIGN_ANON_BITFIELDS)
+            continue;
+        int mem_align;
+        if (ty->is_packed) {
+            mem_align = mem->explicit_align ? mem->explicit_align : 1;
+        } else {
+            mem_align = mem->align;
+            // #1173: unlike `packed` above, #pragma pack(N) caps every
+            // contribution -- explicit included -- at N (verified against
+            // gcc-16/clang; see the matching comment in struct_decl).
+            if (ty->pack_align && ty->pack_align < mem_align)
+                mem_align = ty->pack_align;
+        }
+        if (ty->align < mem_align)
+            ty->align = mem_align;
+        if (ty->size < mem->ty->size)
+            ty->size = mem->ty->size;
+    }
+    ty->size = align_to(ty->size, ty->align);
+    return install_body_tag(vm, vm->compiler.agg_body, type_agg(ty)->struct_tag,
+                            ty, "union");
+}
+
+// Find a struct member by name.
+Member *get_struct_member(Type *ty, Token *tok) {
+    for (Member *mem = type_agg(ty)->members; mem; mem = mem->next) {
+        // Anonymous struct member
+        if ((mem->ty->kind == TY_STRUCT || mem->ty->kind == TY_UNION) &&
+            !mem->name) {
+            if (get_struct_member(mem->ty, tok))
+                return mem;
+            continue;
+        }
+
+        // Pre-existing bug (unrelated to #1164/#1165, found and fixed while
+        // testing them): an unnamed bit-field (`int : 5;`) is neither named
+        // nor an anonymous struct/union, so it fell through to the "regular
+        // struct member" branch below and dereferenced a NULL mem->name --
+        // a crash on *any* member lookup that had to scan past it, not just
+        // one that (mis)matched it. Skip it like the width-0 case already
+        // implicitly is (it's pure padding, never a lookup target).
+        if (!mem->name)
+            continue;
+
+        // Regular struct member
+        if (mem->name->len == tok->len &&
+            !strncmp(mem->name->loc, tok->loc, tok->len))
+            return mem;
+    }
+    return NULL;
+}

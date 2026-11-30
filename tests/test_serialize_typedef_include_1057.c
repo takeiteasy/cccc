@@ -7,9 +7,9 @@
 //
 // Root cause: GetType("size_t") misses __builtin_ast_get_type()'s small
 // builtins table (src/reflection.c), falls through to find_type_in_scope,
-// and on a miss triggers cc_comptime_resolve_type_name() (src/macros.c),
+// and on a miss triggers cc_comptime_resolve_type_name() (src/cccc/macros.c),
 // which demand-splices and re-parses `typedef unsigned long size_t;` out of
-// CCCC's own bundled include/stddef.h. record_type_name() (src/parse_core.c)
+// CCCC's own bundled include/stddef.h. record_type_name() (src/core/parse_core.c)
 // therefore marks it from_include=true, and typedef_alias_header_
 // suppressed() (src/serialize.c) drops its alias line under -c=native/-m on
 // the assumption the user's own #include supplies it -- but nothing here

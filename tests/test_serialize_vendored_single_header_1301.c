@@ -1,7 +1,7 @@
 // #1301 (follow-up to #1298's own residual, shape 2 -- deliberately left
-// out of that fix): function_is_header_supplied() (src/serialize_program.c)
+// out of that fix): function_is_header_supplied() (src/core/serialize_program.c)
 // keyed its external-linkage arm on a plain `.c`-extension check, gated
-// narrowly to the textual-amalgamation shape (src/vm.c's `#include
+// narrowly to the textual-amalgamation shape (src/core/vm.c's `#include
 // "ops.c"`), and deliberately excluded a vendored single-header library
 // (a `.h` built via an `#define FOO_IMPLEMENTATION`-style macro in exactly
 // one TU, mirroring src/stdlib/format_printf.c's own vendored stb_sprintf.h)
@@ -17,7 +17,7 @@
 // with the #include. fixtures/vendored_1301_b.c (this test's own
 // CCCC_FLAGS-listed second TU) never re-includes the header at all --
 // only a plain declaration -- and calls v1301_add() through it, mirroring
-// src/core/codegen_addr.c's own relationship to src/vm.c's ops.c-defined
+// src/core/codegen_addr.c's own relationship to src/core/vm.c's ops.c-defined
 // functions via src/internal.h. Before the fix, v1301_add() was
 // re-serialized independently in THIS TU's own output on top of the
 // replayed #include, a host "redefinition of 'v1301_add'" error --

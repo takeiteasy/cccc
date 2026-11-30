@@ -358,7 +358,7 @@ static int *wrap_optopt_ptr(void) {
     return &optopt;
 }
 // #1282: optreset -- BSD/Darwin-only extern (include/getopt.h), guarded the
-// same way there and at the registration below, matching src/vm.c's own
+// same way there and at the registration below, matching src/core/vm.c's own
 // #ifdef for cccc_reset_getopt_state()'s optreset=1.
 #if defined(__APPLE__) || defined(__FreeBSD__) || defined(__OpenBSD__) ||      \
     defined(__NetBSD__)

@@ -143,15 +143,6 @@ static int operand_prec(NodeKind parent, Node *child, int prec) {
                                                        : prec;
 }
 
-// gcc and clang broadcast a bare scalar operand of a vector operator, so the
-// implicit scalar-to-vector cast is printed without its splat there.
-static Node *splat_operand(Node *n) {
-    if (n && n->kind == ND_CAST && !n->is_explicit_cast && n->lhs && n->ty &&
-        n->ty->kind == TY_VECTOR && n->lhs->ty && n->lhs->ty->kind != TY_VECTOR)
-        return n->lhs;
-    return n;
-}
-
 // Get operator string for binary operations
 static const char *get_binary_op_str(NodeKind kind) {
     switch (kind) {
@@ -419,10 +410,6 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
 // further down, near its own long comment) -- forward-declared here so
 // ND_FUNCALL (inside serialize_expr's own switch, above the definition
 // textually) can call it too.
-// #1074/#1080: does `var` belong to `fn`'s own locals list? Defined near
-// serialize_nested_preamble() (with the rest of the nested-function-upvar
-// machinery); forward-declared here so ND_BLOCK_LITERAL's capture-copy
-// (serialize_expr, above that machinery in file order) can reuse it.
 // #1136: defined near serialize_global_var (with the rest of the
 // declaration-printing machinery); forward-declared here so the hoisted-local
 // declarator (serialize_function, above that machinery in file order) can
@@ -524,57 +511,6 @@ static void serialize_wide_string(FILE *f, const char *data, int elem_size,
     fprintf(f, "\"");
 }
 
-// #965: index of `var` in `block_fn`'s capture list, or -1. Mirrors
-// find_capture_index (codegen.c) exactly -- kept as an independent copy
-// here rather than shared, since codegen's version is `static` in a
-// different translation unit and this file's dependency surface is
-// otherwise limited to internal.h's declarations.
-int block_capture_index(Obj *block_fn, Obj *var) {
-    if (!block_fn || !var)
-        return -1;
-    for (int i = 0; i < obj_blk(block_fn)->num_captures; i++)
-        if (obj_blk(block_fn)->captures[i] == var)
-            return i;
-    return -1;
-}
-
-// #965: the env struct name serialize_block_preamble() paired with
-// `block_fn`, or NULL if `block_fn` isn't a block function (or somehow has
-// no entry -- defensive only, every Obj.is_block function gets one).
-const char *find_block_env(SerializeContext *ctx, Obj *block_fn) {
-    for (int i = 0; i < ctx->block_envs_len; i++)
-        if (ctx->block_envs[i].block_fn == block_fn)
-            return ctx->block_envs[i].env_struct_name;
-    return NULL;
-}
-
-// #965: when `var` is captured by the block literal currently being
-// serialized (ctx->current_fn), print the descriptor-field access that
-// reaches it through __static_link and return true; otherwise print
-// nothing and return false so the caller falls back to the variable's
-// plain name. Mirrors gen_addr's cap_idx >= 0 branch (codegen.c) exactly:
-// a plain capture's descriptor field holds the snapshotted value directly,
-// while an is_block_var capture's field holds the shared heap box's
-// pointer, so reading the *value* needs one extra dereference -- the `->`
-// in `(*((T*)p)->__capK)` already binds tighter than the outer `*`, so this
-// is unambiguous without further parenthesization.
-static bool serialize_block_capture_ref(FILE *f, SerializeContext *ctx,
-                                        Obj *var) {
-    if (!ctx->current_fn || !ctx->current_fn->is_block)
-        return false;
-    int idx = block_capture_index(ctx->current_fn, var);
-    if (idx < 0)
-        return false;
-    const char *env = find_block_env(ctx, ctx->current_fn);
-    if (!env)
-        env = "struct __cccc_block_env_?"; // defensive only, see find_block_env
-    if (var->is_block_var)
-        fprintf(f, "(*((%s *)__static_link)->__cap%d)", env, idx);
-    else
-        fprintf(f, "((%s *)__static_link)->__cap%d", env, idx);
-    return true;
-}
-
 // #1074: the env struct name serialize_nested_preamble() paired with
 // `owner_fn`, or a defensive placeholder if somehow missing (every function
 // that directly parents a nested function gets an entry -- see
@@ -611,57 +547,24 @@ static char *nested_env_ptr_expr(VirtualMachine *vm, SerializeContext *ctx,
     return expr;
 }
 
-// #1081: builds a C expression, of type `<block_anc's own descriptor
-// struct> *`, giving block_anc's real descriptor pointer as seen from
-// inside from_fn's own serialized body. from_fn must be nested and
-// block_anc one of its ancestors that is a genuine Apple block
-// (Obj.is_block) not directly owning the variable being reached (see
-// serialize_nested_upvar_ref()'s own climb). Reuses nested_env_ptr_expr's
-// existing chase up to block_anc's own env struct -- populated exactly
-// like any other nested function's env, purely to pass block_anc's own
-// directly-owned locals/params to ITS OWN nested children (e.g. a nested
-// function reading the block's own param, the already-correct single-hop
-// case) -- and adds one more `.__up` hop: serialize_function's populator
-// sets a nested function's own env's `.__up` field to its own
-// `__static_link` verbatim (`fn->is_nested ? "__static_link" : "(void
-// *)0"`), and block_anc's REAL `__static_link` IS its descriptor pointer
-// (ND_BLOCK_CALL always passes the descriptor as its callee's A0/
-// __static_link) -- so this single extra hop reaches it exactly, whatever
-// its own env's `.__up` field looks like is irrelevant here.
-static char *block_ancestor_desc_ptr_expr(VirtualMachine   *vm,
-                                          SerializeContext *ctx, Obj *from_fn,
-                                          Obj *block_anc) {
-    const char *env = find_block_env(ctx, block_anc);
-    if (!env)
-        env = "struct __cccc_block_env_?"; // defensive only, see find_block_env
-    return arena_format(vm, "((%s *)%s->__up)", env,
-                        nested_env_ptr_expr(vm, ctx, from_fn, block_anc));
-}
-
 // #1074: when `var` is an upvar of the nested function currently being
 // serialized (ctx->current_fn) -- i.e. a local/param owned by one of its
 // ancestors, recorded by serialize_nested_preamble()'s analysis pass --
 // print the env-chase expression that reaches it and return true;
 // otherwise print nothing and return false so the caller falls back to the
-// variable's plain name (its own local/param, or a block capture, handled
-// separately above). Every legal upvar reference was already validated
-// (VLA/deferred-VLA-pointer/__block-storage locals rejected, see
+// variable's plain name (its own local/param). Every legal upvar reference
+// was already validated (VLA/deferred-VLA-pointer locals rejected, see
 // serialize_nested_preamble()) by the time this ever runs.
 static bool serialize_nested_upvar_ref(FILE *f, VirtualMachine *vm,
                                        SerializeContext *ctx, Obj *var) {
-    // is_block reuses is_nested for VM codegen purposes (parse_blocks.c) --
-    // a block's own outer-local reference is already fully handled by
-    // serialize_block_capture_ref() above, a distinct, already-correct
-    // mechanism; excluded here so it's never double-handled.
-    if (!ctx->current_fn || !ctx->current_fn->is_nested ||
-        ctx->current_fn->is_block)
+    if (!ctx->current_fn || !ctx->current_fn->is_nested)
         return false;
     for (Obj *v = obj_fn(ctx->current_fn)->locals; v; v = v->next)
         if (v == var)
             return false; // owned by the nested function itself, not an upvar
-    Obj *owner       = NULL;
-    Obj *block_owner = NULL;
-    for (Obj *anc = obj_fn(ctx->current_fn)->parent_fn; anc; anc = obj_fn(anc)->parent_fn) {
+    Obj *owner = NULL;
+    for (Obj *anc = obj_fn(ctx->current_fn)->parent_fn; anc;
+         anc      = obj_fn(anc)->parent_fn) {
         bool is_own = false;
         for (Obj *v = obj_fn(anc)->locals; v; v = v->next)
             if (v == var) {
@@ -672,34 +575,6 @@ static bool serialize_nested_upvar_ref(FILE *f, VirtualMachine *vm,
             owner = anc;
             break;
         }
-        // #1081: `anc` doesn't own `var` directly -- if `anc` is a block,
-        // it's a hard boundary (see record_nested_upvar()'s identical
-        // climb): `var` is owned by one of THAT BLOCK's own ancestors, but
-        // was already captured transitively into the block's own
-        // descriptor at parse time, and must be read from there rather
-        // than by continuing this climb toward the real, further-out
-        // owner.
-        if (anc->is_block) {
-            block_owner = anc;
-            break;
-        }
-    }
-    if (block_owner) {
-        int idx = block_capture_index(block_owner, var);
-        if (idx < 0)
-            return false; // defensive only -- record_nested_upvar() already
-                          // validated this at parse-adjacent analysis time
-        char *desc_ptr =
-            block_ancestor_desc_ptr_expr(vm, ctx, ctx->current_fn, block_owner);
-        // Mirrors serialize_block_capture_ref()'s identical is_block_var
-        // arm: the descriptor's own capture slot holds the shared heap
-        // box's pointer for a __block local, one extra dereference to
-        // reach the value.
-        if (var->is_block_var)
-            fprintf(f, "(*%s->__cap%d)", desc_ptr, idx);
-        else
-            fprintf(f, "%s->__cap%d", desc_ptr, idx);
-        return true;
     }
     if (!owner)
         return false; // defensive only -- see the identical scan below
@@ -720,15 +595,8 @@ static bool serialize_nested_upvar_ref(FILE *f, VirtualMachine *vm,
     if (idx < 0)
         return false; // defensive only
 
-    // #1080: a __block-storage upvar's field holds a T ** (address of the
-    // shared heap-box pointer) -- one more dereference than an ordinary
-    // upvar's T * to reach the actual value, mirroring
-    // serialize_block_capture_ref()'s identical is_block_var arm.
-    char *env_ptr = nested_env_ptr_expr(vm, ctx, ctx->current_fn, owner);
-    if (var->is_block_var)
-        fprintf(f, "(**%s->__uv%d)", env_ptr, idx);
-    else
-        fprintf(f, "(*%s->__uv%d)", env_ptr, idx);
+    fprintf(f, "(*%s->__uv%d)",
+            nested_env_ptr_expr(vm, ctx, ctx->current_fn, owner), idx);
     return true;
 }
 
@@ -931,7 +799,7 @@ static bool unprototyped_call_mismatch(VirtualMachine *vm, Node *call) {
     Node *callee = call->lhs;
     if (!call->func_ty || !call->func_ty->is_unprototyped || !callee ||
         callee->kind != ND_VAR || !callee->var || !callee->var->is_function ||
-        callee->var->is_nested || callee->var->is_block)
+        callee->var->is_nested)
         return false;
     Type *decl = callee->var->ty;
     if (!decl || decl->kind != TY_FUNC || decl->is_unprototyped)
@@ -2065,22 +1933,9 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                             lit_ty && lit_ty->kind == TY_ARRAY
                                 ? lit_ty->size
                                 : (int)strlen(node->var->init_data));
-                } else if (serialize_block_capture_ref(f, ctx, node->var)) {
-                    // #965: handled -- var is captured by the block literal
-                    // currently being serialized.
                 } else if (serialize_nested_upvar_ref(f, vm, ctx, node->var)) {
                     // #1074: handled -- var is an upvar of the nested function
                     // currently being serialized.
-                } else if (node->var->is_block_var) {
-                    // #965: a __block local's stack slot now holds a heap box
-                    // pointer (see serialize_function's hoist loop) -- read
-                    // through it so the expression's spelled type matches
-                    // node->ty (the variable's declared type, not a pointer to
-                    // it). Only reached here for a __block var referenced from
-                    // *outside* any block capturing it (or from the same
-                    // function that declared it); the captured case above
-                    // already applies its own dereference.
-                    fprintf(f, "(*%s)", node->var->name);
                 } else if (node->var == vm->compiler.builtin_alloca) {
                     // #1024: declare_builtin_functions (parse_decl.c) names
                     // this Obj literally "alloca" so the VM's own symbol table
@@ -2209,9 +2064,9 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             }
 
             // Plain arithmetic (int+int, float+float, ...).
-            serialize_expr(f, vm, ctx, splat_operand(node->lhs), node_prec);
+            serialize_expr(f, vm, ctx, node->lhs, node_prec);
             fprintf(f, " %s ", get_binary_op_str(node->kind));
-            serialize_expr(f, vm, ctx, splat_operand(node->rhs), node_prec + 1);
+            serialize_expr(f, vm, ctx, node->rhs, node_prec + 1);
             break;
         }
 
@@ -2220,10 +2075,10 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             // A shift only promotes each operand to `int`, so the ND_CAST
             // arm's kept widening-past-`int` cast decides the shift width:
             // `(long long)x << 32` is 64-bit, `x << 32` is undefined.
-            serialize_expr(f, vm, ctx, splat_operand(node->lhs),
+            serialize_expr(f, vm, ctx, node->lhs,
                            operand_prec(node->kind, node->lhs, node_prec));
             fprintf(f, " %s ", get_binary_op_str(node->kind));
-            serialize_expr(f, vm, ctx, splat_operand(node->rhs),
+            serialize_expr(f, vm, ctx, node->rhs,
                            operand_prec(node->kind, node->rhs, node_prec + 1));
             break;
 
@@ -2239,10 +2094,10 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
         case ND_LE:
         case ND_LOGAND:
         case ND_LOGOR:
-            serialize_expr(f, vm, ctx, splat_operand(node->lhs),
+            serialize_expr(f, vm, ctx, node->lhs,
                            operand_prec(node->kind, node->lhs, node_prec));
             fprintf(f, " %s ", get_binary_op_str(node->kind));
-            serialize_expr(f, vm, ctx, splat_operand(node->rhs),
+            serialize_expr(f, vm, ctx, node->rhs,
                            operand_prec(node->kind, node->rhs, node_prec + 1));
             break;
 
@@ -2445,13 +2300,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             // destination wider than 64 bits (an over-64-bit
             // _BitInt) takes a completely different VM codegen path (raw
             // bit-copy, not this numeric conversion) and is excluded here to
-            // match. A TY_VECTOR destination is also excluded: that's #1019's
-            // own scalar-broadcast ND_CAST marker just below
-            // (usual_arith_conv's "vector op scalar" internal annotation, not a
-            // genuine value conversion) -- without this exclusion a float
-            // scalar broadcast into a vector op wrongly got routed through the
-            // integer-saturating helper instead of staying a plain float,
-            // corrupting the vector arithmetic itself.
+            // match.
             // #1208: `is_flonum()` is false for TY_COMPLEX, so without the
             // explicit exclusion a `float -> _Complex` cast (the real
             // operand of a complex construction, e.g. `1.5f + 2.5f*I`)
@@ -2462,8 +2311,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             bool f16_src    = src && is_float16(src);
             bool f2i_native = src && dst && (is_flonum(src) || f16_src) &&
                               !is_flonum(dst) && !is_float16(dst) &&
-                              dst->kind != TY_VECTOR && dst->kind != TY_BOOL &&
-                              dst->kind != TY_COMPLEX &&
+                              dst->kind != TY_BOOL && dst->kind != TY_COMPLEX &&
                               !(dst->kind == TY_BITINT && dst->bit_width > 64);
             if (f2i_native) {
                 bool u64_dst =
@@ -2482,12 +2330,6 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                 break;
             }
             bool widening = cast_is_implicit_int_widening(dst, src);
-            // usual_arith_conv (type.c) marks a broadcast with an implicit
-            // ND_CAST(vector_ty, scalar). Only a vector-source cast (same-type
-            // no-op, or a bitcast between differently-shaped vectors) prints
-            // as a plain cast; the scalar source is spelled as a splat below.
-            bool scalar_splat =
-                dst && dst->kind == TY_VECTOR && src && src->kind != TY_VECTOR;
             // #1300 (item 3): a cast whose destination is a pointer to an
             // *anonymous* struct/union (no tag, no typedef name) cannot be
             // spelled in C -- serialize_type() below re-synthesizes a fresh
@@ -2514,15 +2356,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             bool anon_agg_null_cast = dst && dst->kind == TY_PTR &&
                                       expr_is_zero_constant(node->lhs) &&
                                       type_needs_anon_aggregate(ctx, dst);
-            if (scalar_splat) {
-                // gcc and clang reject `(f4)x`, and `x - 0` keeps the sign of
-                // a -0.0. An operator operand prints bare via splat_operand().
-                fprintf(f, "((");
-                serialize_expr(f, vm, ctx, node->lhs, 0);
-                fprintf(f, ") - (");
-                serialize_type(f, ctx, node->ty);
-                fprintf(f, "){0})");
-            } else if (anon_agg_null_cast) {
+            if (anon_agg_null_cast) {
                 fprintf(f, "((void *)0)");
             } else if (widening || anon_agg_ptr_cast) {
                 serialize_expr(f, vm, ctx, node->lhs, parent_prec);
@@ -2577,46 +2411,6 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
         }
 
         case ND_COND:
-            // #1019: GNU per-lane vector select -- the condition is itself a
-            // vector (typically a comparison mask), and each lane independently
-            // picks its then/els element (type.c's ND_COND type-checking, which
-            // requires the arms to be identically-typed vectors here, and
-            // codegen_expr.c's gen_vector_expr both dispatch on this same
-            // is_vector(node->cond->ty) check). GCC accepts `cond ? a : b` with
-            // a vector cond directly; clang rejects it ("used type '...' where
-            // arithmetic or pointer type is required"). Lower to portable mask
-            // arithmetic instead of relying on the GCC-only extension: the
-            // condition's own vector type is guaranteed (type.c) to have the
-            // same lane count/width as the arms, so it doubles as the mask type
-            // and casting an arm to/from it is a same-size bitcast. `!= 0`
-            // implements GCC's "nonzero", not "all-bits-set", per-lane
-            // truthiness rule. Each of cond/then/els is evaluated exactly once.
-            //
-            // An ordinary C ternary with a *scalar* condition and vector arms
-            // (standard C, not this GNU extension) falls through to the plain
-            // `?:` below unchanged -- real clang already accepts that form.
-            if (is_vector(node_ctl(node)->cond->ty)) {
-                fprintf(f, "__extension__ ({ ");
-                serialize_type(f, ctx, node_ctl(node)->cond->ty);
-                fprintf(f, " __cccc_vsel_m = (");
-                serialize_expr(f, vm, ctx, node_ctl(node)->cond, 0);
-                fprintf(f, ") != 0; ");
-                serialize_type(f, ctx, node->ty);
-                fprintf(f, " __cccc_vsel_t = (");
-                serialize_expr(f, vm, ctx, node_ctl(node)->then, 0);
-                fprintf(f, "); ");
-                serialize_type(f, ctx, node->ty);
-                fprintf(f, " __cccc_vsel_f = (");
-                serialize_expr(f, vm, ctx, node_ctl(node)->els, 0);
-                fprintf(f, "); (");
-                serialize_type(f, ctx, node->ty);
-                fprintf(f, ")((__cccc_vsel_m & (");
-                serialize_type(f, ctx, node_ctl(node)->cond->ty);
-                fprintf(f, ")__cccc_vsel_t) | (~__cccc_vsel_m & (");
-                serialize_type(f, ctx, node_ctl(node)->cond->ty);
-                fprintf(f, ")__cccc_vsel_f)); })");
-                break;
-            }
             // #1123: a wide-_BitInt cond can't appear bare in `?:` -- see
             // serialize_wide_bitint_truth's own comment.
             //
@@ -2824,15 +2618,13 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             // callee, so `node->lhs` here is guaranteed to be exactly this
             // shape whenever the check below matches.
             if (node->lhs && node->lhs->kind == ND_VAR && node->lhs->var &&
-                node->lhs->var->is_function && node->lhs->var->is_nested &&
-                !node->lhs->var->is_block) {
+                node->lhs->var->is_function && node->lhs->var->is_nested) {
                 Obj *callee_parent = obj_fn(node->lhs->var)->parent_fn;
                 Obj *current_fn    = ctx->current_fn;
                 fprintf(f, "(void *)");
                 if (callee_parent == current_fn)
                     fprintf(f, "&__cccc_nenv");
-                else if (current_fn && current_fn->is_nested &&
-                         !current_fn->is_block)
+                else if (current_fn && current_fn->is_nested)
                     fprintf(f, "%s",
                             nested_env_ptr_expr(vm, ctx, current_fn,
                                                 callee_parent));
@@ -2922,16 +2714,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
         }
 
         case ND_MEMZERO:
-            if (node->var && node->var->is_block_var)
-                // #965: a __block local's slot holds the heap box *pointer*
-                // (see serialize_function's hoist loop), not the storage
-                // itself -- &name/sizeof(name) would zero the 8-byte pointer
-                // slot instead of the real storage. Mirrors codegen's own
-                // is_block_var arm on ND_MEMZERO (codegen.c), the same arm
-                // #982's TY_VLA case was modelled on.
-                fprintf(f, "__builtin_memset(%s, 0, sizeof(*%s))",
-                        node->var->name, node->var->name);
-            else if (node->var)
+            if (node->var)
                 fprintf(f, "__builtin_memset(&%s, 0, sizeof(%s))",
                         node->var->name, node->var->name);
             else
@@ -3199,16 +2982,6 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             break;
         }
 
-        case ND_CONVERTVECTOR:
-            fprintf(f, "__builtin_convertvector(");
-            // #1042(b): the builtin's own ", " separates the operand from the
-            // target type, same comma-in-arg-position hazard as ND_FUNCALL.
-            serialize_expr(f, vm, ctx, node->lhs, 2);
-            fprintf(f, ", ");
-            serialize_type(f, ctx, node->ty);
-            fprintf(f, ")");
-            break;
-
         case ND_DECIMAL_TO_CHARS:
             // #402, CCCC_HAS_DECIMAL builds only. Unlike every other builtin
             // here there is no host equivalent to lower to -- clang and gcc
@@ -3217,192 +2990,6 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             error("cccc: _Decimal is not supported in native/serialized output "
                   "(__builtin_decimal_to_chars has no host equivalent)");
             break;
-
-        case ND_BLOCK_LITERAL: {
-            // #965: default lowering -- lift + explicit env struct
-            // (serialize_block_preamble, block_capture_index). The env struct
-            // instance lives in node->block_desc_var, an existing local on the
-            // *enclosing* function's frame (block_literal(), parse.c) --
-            // exactly matching the VM's own per-invocation stack descriptor
-            // (ND_BLOCK_LITERAL, codegen.c), so lifetime semantics carry over
-            // unchanged. Building it as a comma expression writes into that
-            // named local (rather than a temporary), which is what keeps the
-            // block value's address stable for the rest of the enclosing
-            // scope.
-            Obj        *block_fn = node_misc(node)->block_fn;
-            const char *env = block_fn ? find_block_env(ctx, block_fn) : NULL;
-            if (!node_misc(node)->block_desc_var || !block_fn || !env) {
-                // #963c: this used to fall back to the same
-                // "/* unsupported expr kind N */" comment as the generic
-                // default: arm below -- a silent drop inside a *handled* case,
-                // in the newest code in this file. block_desc_var/block_fn/env
-                // are all set unconditionally by block_literal() (parse.c) and
-                // serialize_block_preamble()'s registration pass before this
-                // function ever runs, so reaching here means one of those
-                // invariants was violated upstream; fail loudly instead of
-                // emitting a null expression.
-                if (node->tok)
-                    error_tok(vm, node->tok,
-                              "internal error: block literal is missing its "
-                              "descriptor local, function, or env struct at "
-                              "serialization time");
-                else
-                    error("cccc: internal error: block literal is missing its "
-                          "descriptor local, function, or env struct at "
-                          "serialization time");
-                break;
-            }
-            if (!ctx->current_fn) {
-                // A block literal's descriptor is a *local* -- there is no
-                // enclosing frame to hold one at file scope.
-                if (node->tok)
-                    error_tok(vm, node->tok,
-                              "a block literal cannot be serialized at file "
-                              "scope (its descriptor needs an enclosing "
-                              "function's frame)");
-                else
-                    error("cccc: a block literal cannot be serialized at file "
-                          "scope");
-            }
-
-            const char *desc = node_misc(node)->block_desc_var->name;
-            fprintf(f,
-                    "(%s.__invoke = (void *)%s, %s.__size = (long)sizeof(%s)",
-                    desc, block_fn->name, desc, desc);
-            for (int i = 0; i < node_misc(node)->num_block_captures; i++) {
-                Obj *cap = node_misc(node)->block_captures[i];
-                // #994: a by-value capture whose type is an array (accepted by
-                // the parser like clang rejects but this compiler doesn't --
-                // collect_captures_in_node has no guard) can't use plain `=` --
-                // C forbids array assignment. The env struct field is declared
-                // with the real array type (serialize_block_preamble), so copy
-                // through __builtin_memcpy instead; every other capture kind
-                // (scalar, struct/union, block-var pointer) keeps plain `=`,
-                // valid C for all of them.
-                bool is_array_cap =
-                    !cap->is_block_var && cap->ty->kind == TY_ARRAY;
-                if (is_array_cap)
-                    fprintf(f, ", __builtin_memcpy(%s.__cap%d, ", desc, i);
-                else
-                    fprintf(f, ", %s.__cap%d = ", desc, i);
-
-                // Mirrors codegen's ND_BLOCK_LITERAL capture-copy loop
-                // (codegen.c) exactly, three sources in the same order:
-                int enc_idx = (ctx->current_fn->is_block)
-                                  ? block_capture_index(ctx->current_fn, cap)
-                                  : -1;
-                const char *enc_env =
-                    enc_idx >= 0 ? find_block_env(ctx, ctx->current_fn) : NULL;
-                // #1080: capture owned by an ancestor of the enclosing
-                // *nested function* itself (not by the enclosing block) --
-                // registered as an upvar of the real owner by
-                // collect_nested_refs()'s ND_BLOCK_LITERAL arm. Read it back
-                // through the same env chase an ordinary nested-function
-                // upvar reference uses (nested_env_ptr_expr), one
-                // dereference either way -- for an is_block_var capture that
-                // yields the shared box pointer (copied verbatim, same as
-                // the enc_idx branch above); for a plain capture it yields
-                // the value itself.
-                Obj *anc_owner = NULL;
-                if (enc_idx < 0 && cap->is_local &&
-                    ctx->current_fn->is_nested && !ctx->current_fn->is_block &&
-                    !nested_var_is_own(ctx->current_fn, cap)) {
-                    for (Obj *anc = obj_fn(ctx->current_fn)->parent_fn; anc;
-                         anc      = obj_fn(anc)->parent_fn)
-                        if (nested_var_is_own(anc, cap)) {
-                            anc_owner = anc;
-                            break;
-                        }
-                }
-                int anc_idx = -1;
-                if (anc_owner) {
-                    for (int i = 0; i < ctx->nested_envs_len; i++)
-                        if (ctx->nested_envs[i].owner_fn == anc_owner) {
-                            for (int j = 0; j < ctx->nested_envs[i].upvars_len;
-                                 j++)
-                                if (ctx->nested_envs[i].upvars[j] == cap) {
-                                    anc_idx = j;
-                                    break;
-                                }
-                            break;
-                        }
-                }
-                if (enc_idx >= 0 && enc_env) {
-                    // Transitive capture: read from the enclosing block's own
-                    // descriptor via __static_link. Exactly one dereference
-                    // either way -- for an is_block_var capture the parent's
-                    // field already holds the box pointer (copied verbatim
-                    // below); for a plain capture the parent's field holds the
-                    // value itself.
-                    fprintf(f, "((%s *)__static_link)->__cap%d", enc_env,
-                            enc_idx);
-                } else if (anc_owner && anc_idx >= 0) {
-                    fprintf(f, "(*%s->__uv%d)",
-                            nested_env_ptr_expr(vm, ctx, ctx->current_fn,
-                                                anc_owner),
-                            anc_idx);
-                } else if (cap->is_block_var) {
-                    // Direct __block local in the enclosing stack: copy its box
-                    // pointer verbatim -- the new field is T*, matching it.
-                    fprintf(f, "%s", cap->name);
-                } else {
-                    // Ordinary local or global: copy its value.
-                    fprintf(f, "%s", cap->name);
-                }
-                if (is_array_cap)
-                    fprintf(f, ", sizeof(%s.__cap%d))", desc, i);
-            }
-            fprintf(f, ", (struct __cccc_block *)&%s)", desc);
-            break;
-        }
-
-        case ND_BLOCK_CALL: {
-            // #965: GNU statement expression -- the descriptor pointer is
-            // needed twice (loaded from ->__invoke, then passed again as the
-            // static link), and evaluating node->lhs a second time would be
-            // wrong for a non-idempotent expression (e.g. a block-returning
-            // function call as the callee). gcc and clang both accept
-            // statement expressions, and this file's output is already
-            // GNU-flavoured (__builtin_memset/__builtin_memcpy elsewhere,
-            // ND_STMT_EXPR itself above).
-            fprintf(f, "({ struct __cccc_block *__cccc_blk = (struct "
-                       "__cccc_block *)(");
-            serialize_expr(f, vm, ctx, node->lhs, 0);
-            fprintf(f, "); ((");
-            serialize_type(f, ctx, node->ty);
-            fprintf(f, " (*)(void *");
-            Type *block_ty =
-                (node->lhs && node->lhs->ty && node->lhs->ty->kind == TY_BLOCK)
-                    ? node->lhs->ty
-                    : NULL;
-            // An unprototyped block type has no params; the cast takes the
-            // call's promoted argument types instead (a `, ...` cast would use
-            // the variadic convention). A prototyped variadic block keeps its
-            // `...` so the host passes the tail the variadic way.
-            if (block_ty && block_ty->is_unprototyped) {
-                for (Node *arg = node->args; arg; arg = arg->next) {
-                    fprintf(f, ", ");
-                    serialize_type(f, ctx, unprototyped_arg_type(vm, arg->ty));
-                }
-            } else {
-                for (Type *p = block_ty ? block_ty->params : NULL; p;
-                     p       = p->next) {
-                    fprintf(f, ", ");
-                    serialize_type(f, ctx, p);
-                }
-                if (block_ty && block_ty->is_variadic)
-                    fprintf(f, ", ...");
-            }
-            fprintf(f, "))__cccc_blk->__invoke)(__cccc_blk");
-            for (Node *arg = node->args; arg; arg = arg->next) {
-                fprintf(f, ", ");
-                // #1042(b): same comma-in-arg-position hazard as ND_FUNCALL's
-                // argument loop above.
-                serialize_expr(f, vm, ctx, arg, 2);
-            }
-            fprintf(f, "); })");
-            break;
-        }
 
         case ND_MACRO_CALL:
         case ND_INIT_SPLICE:

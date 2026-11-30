@@ -1,4 +1,4 @@
-// Ticket #951: segment_declarator_name() (src/macros.c) locates a
+// Ticket #951: segment_declarator_name() (src/cccc/macros.c) locates a
 // declaration's declared name by scanning forward for the first depth-0
 // '[' array-dimension group. Without brace tracking, an array member
 // inside an anonymous struct/union body declared in the same statement as

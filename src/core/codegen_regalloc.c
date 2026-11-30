@@ -587,8 +587,8 @@ static bool is_float_promotion_type(Type *ty) {
 
 static bool promotion_candidate_ok(VirtualMachine *vm, Obj *fn, Obj *var) {
     (void)vm;
-    if (!var || !var->is_local || var->is_block_var || var->is_captured ||
-        var->is_static || var == obj_fn(fn)->va_area || var == obj_fn(fn)->alloca_bottom)
+    if (!var || !var->is_local || var->is_captured || var->is_static ||
+        var == obj_fn(fn)->va_area || var == obj_fn(fn)->alloca_bottom)
         return false;
     if (!is_scalar_promotion_type(var->ty) && !is_float_promotion_type(var->ty))
         return false;
@@ -649,8 +649,7 @@ static void promo_score_node(PromoScan *s, Node *node, int loop_depth) {
     // Only ND_VAR reads and writes a variable through its register; any
     // other node naming one (ND_MEMZERO, ND_VLA_PTR, ...) uses its slot.
     Obj *named[] = {node->kind != ND_VAR ? node->var : NULL,
-                    node_misc(node)->ret_buffer, node_atom(node)->atomic_addr,
-                    node_misc(node)->block_desc_var};
+                    node_misc(node)->ret_buffer, node_atom(node)->atomic_addr};
     for (size_t i = 0; i < sizeof named / sizeof *named; i++) {
         PromoCand *c = named[i] ? promo_find(s, named[i]) : NULL;
         if (c)

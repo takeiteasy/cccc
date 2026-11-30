@@ -1,7 +1,7 @@
 // #1307 (follow-up to #1305/#1306): scoping the dedup-relocation scan to
 // the CURRENT occurrence's own TU (#1305's own fix in
 // push_emit_directive(), src/preprocess.c, and #1306's mirror in
-// cc_serialize_program()'s canonical-path dedup, src/serialize_program.c)
+// cc_serialize_program()'s canonical-path dedup, src/core/serialize_program.c)
 // still wasn't precise enough -- ANY #define/#undef that TU happens to
 // capture anywhere ahead of its own #include, not just one that actually
 // configures the header in question, still won.

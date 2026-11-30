@@ -145,7 +145,7 @@ static unsigned long hash_url(const char *url) {
 // only inputs are command-line files and CCCC's own bundled/cccc-only
 // headers) still resolve as written, once that directory is forwarded via
 // `-idirafter` (src/main.c) or named in a banner (-m/-c=generated,
-// src/serialize_program.c) -- with no rewriting anywhere in the include
+// src/core/serialize_program.c) -- with no rewriting anywhere in the include
 // graph. Returns NULL (skip mirroring; the flat cache entry #1313 already
 // relies on is untouched either way) for a shape that can't be safely
 // materialized: a `.`/`..` path component, an empty final component (a URL

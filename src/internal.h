@@ -92,7 +92,7 @@ static inline bool obj_is_inline_only(const Obj *fn) {
 
 // #1136: widest alignment the data-segment / TLS-template allocator (and
 // the TLS per-thread/per-copy base allocation) will honour -- the widest
-// alignment any type requests today (64-byte vectors, #722). An explicit
+// alignment any type requests today (64 bytes). An explicit
 // _Alignas(N) with N > this is placed at this alignment, not N; see
 // cc_effective_align() (src/core/codegen_emit.c) and docs/vm.md.
 #define CCCC_MAX_DATA_ALIGN 64
@@ -441,28 +441,6 @@ static inline void cccc_freg_set_raw_f32(VirtualMachine *vm, int reg,
     cccc_freg_set_f32(vm, reg, conv.f);
 }
 
-/* Vector register accessors (up to 512-bit, see #722). The register itself
- * is a raw union (see VReg in cccc.h); the opcode carries the lane type,
- * mirroring the FReg design above, and the active WIDTH/lane count for a
- * given value rides in the instruction operand (see the SIMD opcode block
- * in cccc.h), not here. These two helpers always move the full register
- * (sizeof(VReg), all 64 bytes) -- correct for whole-register save/restore
- * use (mirrors VMOV3), NOT for a value-width VLDR/VSTR-style move (see
- * op_VLDR_fn/op_VSTR_fn in ops.c for that, which decode an explicit byte
- * width from the operand instead of assuming sizeof(VReg)). */
-static inline void cccc_vreg_load(VirtualMachine *vm, int reg,
-                                  const void *src) {
-    memcpy(&vm->vregs[reg], src, sizeof(VReg));
-}
-
-static inline void cccc_vreg_store(VirtualMachine *vm, int reg, void *dst) {
-    memcpy(dst, &vm->vregs[reg], sizeof(VReg));
-}
-
-static inline VReg *cccc_vreg(VirtualMachine *vm, int reg) {
-    return &vm->vregs[reg];
-}
-
 static inline int cc_opcode_operand_words(int op) {
     static const int operand_words[] = {
 #define X(NAME, OPERANDS) [NAME] = OPERANDS,
@@ -723,11 +701,10 @@ typedef struct AttrDef {
     const char  *gnu_name; // a standard attribute's GNU name, when it differs
     const char  *msvc_name; // the __declspec name; NULL: no MSVC form
 } AttrDef;
-// The parse-time handlers the registry rows name (src/parse_types.c).
+// The parse-time handlers the registry rows name (src/core/parse_types.c).
 AttrApplyFn attr_optimize, attr_cleanup, attr_packed, attr_aligned,
     attr_nonnull, attr_returns_nonnull, attr_sentinel, attr_alloc_size,
-    attr_vector_size, attr_ext_vector_type, attr_neon_vector_type,
-    attr_neon_polyvector_type, attr_malloc, attr_constructor, attr_destructor,
+    attr_unsupported_vector, attr_malloc, attr_constructor, attr_destructor,
     attr_format, attr_error, attr_warning, attr_warn_unused_result,
     attr_noreturn, attr_nodiscard, attr_fallthrough, attr_no_unique_address,
     attr_pure, attr_const, attr_gnu_inline, attr_designated_init, attr_unused,
@@ -883,7 +860,6 @@ bool is_integer(Type *ty);
 bool bitfield_is_unsigned(Type *ty);
 bool is_complex(Type *ty);
 bool is_numeric(Type *ty);
-bool is_vector(Type *ty);
 bool is_float16(Type *ty);
 // Hard error for any _Float16 value use (see TY_FLOAT16).
 bool is_decimal(Type *ty);
@@ -1050,12 +1026,9 @@ Type *unqualified(VirtualMachine *vm, Type *ty);
 // A flexible struct initialised by a global/static is realized as a clone whose
 // tail has a concrete length; this returns the declared `T tail[]` type.
 Type *flexible_declared_type(Type *ty);
-// Lanes of a vector type that a program may name (see Type.vec_visible).
-int vector_lanes(Type *ty);
 Type *pointer_to(VirtualMachine *vm, Type *base);
 Type *func_type(VirtualMachine *vm, Type *return_ty);
 Type *array_of(VirtualMachine *vm, Type *base, int size);
-Type *vector_of(VirtualMachine *vm, Type *base, int bytes);
 int type_alignof(Type *ty);
 Node *promote_operand(VirtualMachine *vm, Node *n);
 // Reports `msg` at `n` when it is a source-level comma, a call result or a cast
@@ -1063,9 +1036,6 @@ Node *promote_operand(VirtualMachine *vm, Node *n);
 void reject_rvalue(VirtualMachine *vm, Node *n, const char *msg);
 enum { LV_NO_BITFIELD = 1, LV_TEMP_COMMA = 2, LV_NO_ARRAY = 4 };
 bool node_is_lvalue(Node *n, int flags);
-int c11_alignof(VirtualMachine *vm, Type *ty);
-Type *vector_mask_type(VirtualMachine *vm, Type *vecty);
-void  unify_vector_sign(VirtualMachine *vm, Node **lhs, Node **rhs);
 Type *vla_of(VirtualMachine *vm, Type *base, Node *expr);
 // #973 follow-up: true if ty is TY_VLA, or a chain of TY_PTR/TY_ARRAY whose
 // eventual base is TY_VLA (e.g. `int (*)[n]`) -- used to detect a local
@@ -1080,23 +1050,11 @@ bool type_has_unspecified_vla(Type *ty);
 Type *enum_type(VirtualMachine *vm);
 Type *struct_type(VirtualMachine *vm);
 Type *union_type(VirtualMachine *vm);
-Type *block_type(VirtualMachine *vm, Type *return_ty, Type *params);
-// #994: size-aware block descriptor layout. A capture's slot is 8 bytes
-// (a scalar value, a __block heap-box pointer, or a TY_VLA's placeholder
-// pointer) or align_to(cap->ty->size, 8) for a wider by-value aggregate --
-// no longer a flat one-slot-per-capture array. codegen.c uses these
-// instead of re-deriving the layout so parse.c's descriptor-local size and
-// codegen.c's slot addressing can never drift apart.
-long cc_block_capture_offset(Obj *block_fn, int idx);
-long cc_block_desc_size(Obj *block_fn);
-void cc_block_add_capture(VirtualMachine *vm, Node *lit, Obj *var);
 Type *complex_type_for(VirtualMachine *vm, Type *base);
 Type *bitint_type(VirtualMachine *vm, Token *tok, int width, bool is_unsigned);
 void add_type(VirtualMachine *vm, Node *node);
 void warn_implicit_conversion(VirtualMachine *vm, Node *expr, Type *to,
                               Token *tok);
-bool check_vector_conversion(VirtualMachine *vm, Node *expr, Type *to,
-                             const char *ctx, Token *tok);
 
 //
 // unicode.c
@@ -1363,7 +1321,6 @@ void cccc_reset_run_state(VirtualMachine *vm);
 typedef struct ExecState {
     long long  regs[32];
     FReg       fregs[32];
-    VReg       vregs[32];
     Pc         pc;
     long long *bp;
     long long *sp;
@@ -1736,7 +1693,7 @@ void cc_deps_free_all(VirtualMachine *vm);
 
 /* SIGEV_THREAD (#870) notification cookies -- set only by the async-safe
    host trampoline cccc_sigev_thread_trampoline() (src/stdlib/posix_aio.c),
-   polled by the VM dispatch loop's safe point (src/vm.c) alongside
+   polled by the VM dispatch loop's safe point (src/core/vm.c) alongside
    _cccc_pending/_cccc_any_pending above. */
 #define CCCC_SIGEV_MAX 64
 extern volatile sig_atomic_t _cccc_sigev_pending[CCCC_SIGEV_MAX];

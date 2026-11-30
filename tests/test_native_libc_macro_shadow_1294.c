@@ -16,7 +16,7 @@
 //     '__builtin___vsnprintf_chk'").
 //
 // Fixed by parenthesizing a bodiless declaration's declarator
-// (serialize_function_signature, src/serialize_decl.c): `(name)(params)`
+// (serialize_function_signature, src/core/serialize_decl.c): `(name)(params)`
 // defeats a function-like macro of the same name without giving up the
 // prototype. getc_unlocked/getchar_unlocked would block on stdin if
 // actually called, so they're only referenced (never invoked) behind an

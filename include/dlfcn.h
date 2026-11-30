@@ -34,7 +34,7 @@
  * silently wrong integer.
  *
  * NOT provided: the dlsym() pseudo-handles (RTLD_NEXT/RTLD_DEFAULT/
- * RTLD_SELF/RTLD_MAIN_ONLY). cccc_rt_dlsym (src/vm.c) resolves its handle
+ * RTLD_SELF/RTLD_MAIN_ONLY). cccc_rt_dlsym (src/core/vm.c) resolves its handle
  * argument through the VM's own dynamic-library registry, not a raw host
  * handle, so a pseudo-handle would behave differently between the VM and
  * -c=native -- see docs/stdlib.md's <dlfcn.h> entry. */

@@ -2,7 +2,7 @@
 // not an Apple block) reading a VLA local -- or a pointer-to-VLA local whose
 // own declarator reads a runtime variable -- owned by one of its ancestors
 // used to be rejected outright: `record_nested_upvar()`
-// (src/serialize_program.c) had no way to take `&var`'s address at the top
+// (src/core/serialize_program.c) had no way to take `&var`'s address at the top
 // of the owning function, where every other upvar's env-struct field is
 // filled, because a VLA's own declaration can't be hoisted there (#964) --
 // its declarator re-reads the original length expression, which isn't in

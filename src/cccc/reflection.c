@@ -43,7 +43,7 @@ typedef AttrTarget   AttrTarget;
 
 // Compiler-internal global tracking the VM live for the current compile.
 // Seeded once in cc_init and save/restored around macro execution windows
-// (see src/macros.c) -- no builtin exposes it directly any more; every
+// (see src/cccc/macros.c) -- no builtin exposes it directly any more; every
 // __builtin_* below reads it internally instead of taking a VirtualMachine*
 // parameter.
 VirtualMachine *__builtin_current_vm = NULL;
@@ -179,7 +179,7 @@ static bool type_holds_by_value(const Type *ty, const Type *target) {
     if (ty == target || (type_agg(ty)->members &&
                          type_agg(ty)->members == type_agg(target)->members))
         return true;
-    if (ty->kind == TY_ARRAY || ty->kind == TY_VLA || ty->kind == TY_VECTOR)
+    if (ty->kind == TY_ARRAY || ty->kind == TY_VLA)
         return type_holds_by_value(ty->base, target);
     if (ty->kind == TY_STRUCT || ty->kind == TY_UNION)
         for (const Member *m = type_agg(ty)->members; m; m = m->next)
@@ -326,7 +326,7 @@ Type *__builtin_ast_find_type(const char *name) {
     // once here by plain name against the same demand-driven declaration
     // index instead. Not gated on in_macro_mode: this runs after
     // compile_macro_program has already reset it to false (see
-    // comptime_index_splice's comment, src/macros.c).
+    // comptime_index_splice's comment, src/cccc/macros.c).
     if (cc_comptime_resolve_type_name(vm, name, (int)name_len))
         return find_type_in_scope(vm, name, name_len);
 
@@ -341,7 +341,7 @@ bool __builtin_ast_type_exists(const char *name) {
 // Resolve a standard base-type *spelling* -- including multi-word forms
 // ("unsigned char", "long long", "signed int", "long double _Complex") --
 // to its canonical Type*. This mirrors the counter->Type switch in
-// declspec() (src/parse_types.c) and must stay in sync with it, including
+// declspec() (src/core/parse_types.c) and must stay in sync with it, including
 // the one place cccc is deliberately not C-pedantic: `signed char` resolves
 // to ty_char (cccc conflates the two). Word order is
 // irrelevant, matching C23 6.7.2p2. Returns NULL for anything that is not a
@@ -962,8 +962,8 @@ Obj *__builtin_ast_find_global(const char *name) {
     // demand-driven declaration index, same as __builtin_ast_find_type/
     // __builtin_ast_var_ref above. Not gated on in_macro_mode here --
     // cc_comptime_resolve_value_name only splices a CDK_OBJECT registration
-    // while in_macro_mode is true (see comptime_index_splice, src/macros.c);
-    // CDK_PROTO/CDK_ENUM_CONST have no such restriction.
+    // while in_macro_mode is true (see comptime_index_splice,
+    // src/cccc/macros.c); CDK_PROTO/CDK_ENUM_CONST have no such restriction.
     if (cc_comptime_resolve_value_name(vm, name, (int)name_len))
         return find_global_in_list(vm, name, name_len);
 
@@ -1795,7 +1795,7 @@ Node *__builtin_ast_string_literal(const char *str) {
 // (2), the __builtin_ast_find_global() branch for (1)), so registering
 // there covers both centrally instead of duplicating the check at every
 // call site. See vm->compiler.synth_libc_decls / serialize_synth_libc_
-// includes, src/serialize_program.c).
+// includes, src/core/serialize_program.c).
 static const struct {
     const char *name;
     const char *header;
@@ -3449,75 +3449,6 @@ void __builtin_ast_function_add_param(Obj *fn, const char *name, Type *type) {
     }
 }
 
-// #996: a block literal (^{ ... }) lifted while building fn's body outside a
-// WithFn(fn) block never learns its enclosing function -- block_literal()
-// (src/parse.c) sets block_fn->parent_fn from vm->compiler.current_fn at
-// parse time, which is NULL here (see the adoption comment below). Walk the
-// finished body for ND_BLOCK_LITERAL nodes and backfill parent_fn/
-// nesting_depth on any block_fn that's still unlinked, so it matches exactly
-// what WithFn(fn) would have produced -- this is what lets
-// belongs_to_outer_function()/calculate_chain_depth() (src/codegen.c) find a
-// captured outer variable through the static chain. Mirrors the traversal
-// shape of collect_node_types() (src/serialize_type.c).
-static void relink_orphan_block_parents(VirtualMachine *vm, Node *node,
-                                        Obj *fn) {
-    if (!node)
-        return;
-
-    if (node->kind == ND_BLOCK_LITERAL && node_misc(node)->block_fn) {
-        if (obj_fn(node_misc(node)->block_fn)->parent_fn == NULL) {
-            obj_fn_mut(vm, node_misc(node)->block_fn)->parent_fn     = fn;
-            obj_fn_mut(vm, node_misc(node)->block_fn)->nesting_depth = obj_fn(fn)->nesting_depth + 1;
-        }
-        // #995: a lifted block function is created via new_gvar() and never
-        // gets is_macro_generated set at parse time (block_literal() has no
-        // way to know it's being parsed inside a macro-generated body --
-        // that only becomes true once __builtin_ast_function_set_body
-        // adopts this body onto a generated fn, here). Propagate it so the
-        // block's own definition is recorded as an emit event
-        // (cc_record_emit_object, macros.c) the same way MakeFunction/
-        // PublishNode does -- otherwise -c=generated silently drops the
-        // lifted function's body while still emitting calls to it.
-        // Recurse into the block's own body (not reached by the generic
-        // node->body walk below -- that field holds the *block literal
-        // expression's* children, the block function's body lives on
-        // block_fn->body) so a block nested inside another generated block
-        // is propagated too.
-        node_misc(node)->block_fn->is_macro_generated |= fn->is_macro_generated;
-        if (fn->is_macro_generated)
-            relink_orphan_block_parents(vm, obj_fn(node_misc(node)->block_fn)->body,
-                                        node_misc(node)->block_fn);
-    }
-
-    if (node->kind == ND_SWITCH) {
-        relink_orphan_block_parents(vm, node_ctl(node)->cond, fn);
-        for (Node *c = node_ctl(node)->case_next; c; c = node_ctl(c)->case_next)
-            relink_orphan_block_parents(vm, c->lhs, fn);
-        if (node_ctl(node)->default_case)
-            relink_orphan_block_parents(vm, node_ctl(node)->default_case->lhs, fn);
-        relink_orphan_block_parents(vm, node->next, fn);
-        return;
-    }
-
-    if (node->kind == ND_CASE) {
-        relink_orphan_block_parents(vm, node->lhs, fn);
-        relink_orphan_block_parents(vm, node->next, fn);
-        return;
-    }
-
-    relink_orphan_block_parents(vm, node->lhs, fn);
-    relink_orphan_block_parents(vm, node->rhs, fn);
-    relink_orphan_block_parents(vm, node_ctl(node)->cond, fn);
-    relink_orphan_block_parents(vm, node_ctl(node)->then, fn);
-    relink_orphan_block_parents(vm, node_ctl(node)->els, fn);
-    relink_orphan_block_parents(vm, node_ctl(node)->init, fn);
-    relink_orphan_block_parents(vm, node_ctl(node)->inc, fn);
-    relink_orphan_block_parents(vm, node->body, fn);
-    relink_orphan_block_parents(vm, node->args, fn);
-
-    relink_orphan_block_parents(vm, node->next, fn);
-}
-
 // #997: returns true if obj is present on the linked list starting at
 // candidates, by pointer identity.
 static bool obj_in_list(Obj *obj, Obj *candidates) {
@@ -3531,9 +3462,7 @@ static bool obj_in_list(Obj *obj, Obj *candidates) {
 // and return the first one found still sitting on stray_locals (the calling
 // function's vm->compiler.locals list, per the caller's comment) rather than
 // already attached to fn (fn->locals/fn->params). Mirrors
-// relink_orphan_block_parents(vm, )'s traversal shape. Recurses into a nested
-// block literal's own body via block_fn->body (not reached by the generic
-// node->body walk below -- see the comment on relink_orphan_block_parents).
+// collect_node_types()'s traversal shape.
 // Detection only, by design: a node kind this walk doesn't know about is
 // silently not reported, same as before this fix existed, rather than risk
 // a false negative turning into a false positive on unrelated code.
@@ -3548,17 +3477,6 @@ static Obj *collect_stray_body_local(Node *node, Obj *stray_locals, Obj *fn) {
         !obj_in_list(node->var, obj_fn(fn)->params))
         found = node->var;
 
-    if (!found && node->kind == ND_BLOCK_LITERAL) {
-        if (node_misc(node)->block_desc_var &&
-            obj_in_list(node_misc(node)->block_desc_var, stray_locals) &&
-            !obj_in_list(node_misc(node)->block_desc_var, obj_fn(fn)->locals) &&
-            !obj_in_list(node_misc(node)->block_desc_var, obj_fn(fn)->params))
-            found = node_misc(node)->block_desc_var;
-        if (!found && node_misc(node)->block_fn)
-            found = collect_stray_body_local(obj_fn(node_misc(node)->block_fn)->body,
-                                             stray_locals,
-                                             node_misc(node)->block_fn);
-    }
     if (found)
         return found;
 
@@ -3644,7 +3562,7 @@ void __builtin_ast_function_set_body(Obj *fn, Node *body) {
     // prepend sites feeding __builtin_ast_local_var/compound-literal
     // helpers). Two mechanisms normally move them onto the owning
     // function's own list: cc_expand_macros's per-function loop
-    // (src/macros.c) and push_fn/pop_fn behind WithFn(fn) (below in this
+    // (src/cccc/macros.c) and push_fn/pop_fn behind WithFn(fn) (below in this
     // file). A file-scope comptime macro calling
     // MakeFunction()+FunctionSetBody(fn, Quote(...)) without WithFn hits
     // neither, so fn->locals stayed NULL and every local in the body kept
@@ -3683,16 +3601,6 @@ void __builtin_ast_function_set_body(Obj *fn, Node *body) {
             tail->next = new_locals;
         }
     }
-
-    // #995: propagate is_macro_generated onto any block literal lifted
-    // while parsing this body (block_literal(), src/parse.c, has no way to
-    // know at parse time that its enclosing body will end up attached to a
-    // generated function), and backfill parent_fn/nesting_depth -- both
-    // needed regardless of which branch above ran (a body assembled under
-    // WithFn(fn) needs the propagation too, not just the adopted-locals
-    // case), so this call is unconditional rather than nested inside the
-    // guard above.
-    relink_orphan_block_parents(vm, obj_fn(fn)->body, fn);
 
     // #997: current_fn != NULL means a comptime macro invoked from *inside*
     // an ordinary function is building fn's body without wrapping the call
@@ -5325,8 +5233,6 @@ static void recheck_spliced_funcalls(VirtualMachine *vm, Node *node) {
         }
         Node *a = *ap;
         if (param_ty->kind != TY_STRUCT && param_ty->kind != TY_UNION) {
-            check_vector_conversion(vm, a, param_ty, "passing an argument",
-                                    node->tok);
             warn_implicit_conversion(vm, a, param_ty, node->tok);
             Node *cast_node = new_cast(vm, a, param_ty);
             cast_node->next = a->next;
@@ -5982,7 +5888,7 @@ static void copy_node_check(CopyCtx *cx, Node *n) {
 
     if (!copy_node_kind_ok(n))
         copy_node_refuse(cx, n, "this kind of node is not supported");
-    if (node_ctl(n)->init_tail || node_misc(n)->swizzle_store)
+    if (node_ctl(n)->init_tail)
         copy_node_refuse(cx, n, "this node kind is not supported");
     if (n->is_decl_group)
         copy_node_check_decls(cx, n);

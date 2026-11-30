@@ -20,7 +20,7 @@ A guest tells the configurations apart with the `__STDC_IEC_60559_DFP__` predefi
 
 ## Representation
 
-A decimal value is **address-based**, like a small struct or a wide `_BitInt(N>64)`: a pointer to a 4/8/16-byte BID buffer in an ordinary integer register, never in `fregs[]` or `vregs[]`. Temporaries come from the per-function scratch pool wide `_BitInt` uses (`alloc_decimal_temp`, whole 64-bit words). Struct members, array elements and locals are sized from `ty->size`.
+A decimal value is **address-based**, like a small struct or a wide `_BitInt(N>64)`: a pointer to a 4/8/16-byte BID buffer in an ordinary integer register, never in `fregs[]`. Temporaries come from the per-function scratch pool wide `_BitInt` uses (`alloc_decimal_temp`, whole 64-bit words). Struct members, array elements and locals are sized from `ty->size`.
 
 ## Opcodes
 
@@ -55,7 +55,7 @@ No host libc formats decimals (checked against glibc 2.39), so a `CCCC_HAS_DECIM
 
 ### Variadic ABI
 
-A decimal in a variadic tail is passed **by pointer** to a caller-frame scratch copy (`gen_decimal_arg_ptr`, `src/core/codegen_emit.c`), like vectors. Decimals have no default promotion, which is why three length modifiers exist, and the by-pointer form keeps all three widths distinct in one 8-byte slot. `<stdarg.h>`'s `va_arg` finds the case through `__builtin_classify_type`, with `CCCC_DECIMAL_TYPE_CLASS = 98` beside vector's `99`.
+A decimal in a variadic tail is passed **by pointer** to a caller-frame scratch copy (`gen_decimal_arg_ptr`, `src/core/codegen_emit.c`). Decimals have no default promotion, which is why three length modifiers exist, and the by-pointer form keeps all three widths distinct in one 8-byte slot. `<stdarg.h>`'s `va_arg` finds the case through `__builtin_classify_type`, with `CCCC_DECIMAL_TYPE_CLASS = 98` beside vector's `99`.
 
 | Mismatch | Result |
 |---|---|
@@ -84,7 +84,7 @@ Entry points that can round or raise take a trailing `env` (`src/internal.h`):
 
 | `env` | Policy | Used by |
 |---|---|---|
-| `CCCC_DEC_ENV_DYNAMIC` | Host rounding mode; flags raised | Every `src/ops.c` `D*` handler and the runtime `strtod`/scanf paths |
+| `CCCC_DEC_ENV_DYNAMIC` | Host rounding mode; flags raised | Every `src/core/ops.c` `D*` handler and the runtime `strtod`/scanf paths |
 | `CCCC_DEC_ENV_STATIC` | Round to nearest; flags discarded | The compile-time folder (`eval_decimal`, `src/core/parse_expr.c`), which runs in the compiler process and must not perturb its FP environment |
 
 `cccc_dec_neg` and `cccc_dec_cmp` take no `env` (exact and quiet). `cccc_dec_to_int` truncates (C cast semantics) but raises flags. `cccc_dec_format` and `_ex` stay nearest-rounding and flag-free: `printf` need not raise, and its precision rounding is specified half-even.
@@ -93,10 +93,10 @@ Entry points that can round or raise take a trailing `env` (`src/internal.h`):
 
 | Source | Protection |
 |---|---|
-| A comptime macro calling a decimal `<math.h>` function (reaches `decimal_math.c` directly, which has no `env`) | `fenv_barrier_begin`/`_end` (`src/macros.c`) around the comptime `vm_eval()`, at the expression-position call and `__builtin_comptime_init` sites |
+| A comptime macro calling a decimal `<math.h>` function (reaches `decimal_math.c` directly, which has no `env`) | `fenv_barrier_begin`/`_end` (`src/cccc/macros.c`) around the comptime `vm_eval()`, at the expression-position call and `__builtin_comptime_init` sites |
 | `eval_decimal`, used for decimal static initializers and the decimal-to-float/int cast arms of `eval_double`/`eval2` | Wraps its own entry the same way |
 
-The barriers save and restore only the rounding mode and then `feclearexcept()`; they do not round-trip flags through `fegetenv()`/`fesetenv()`. The compile phase can already leave flags dirty before any decimal code runs (`convert_pp_number` in `tokenize.c` calls a host `strtold()` on every float literal, and `strtold("1.1", NULL)` alone sets `FE_UNDERFLOW` on at least one platform), and restoring a saved environment would bring that back. The guest's clean start comes from `cc_run()` (`src/vm.c`), which resets rounding to nearest and clears all flags once, first, before constructors, `main` or `atexit` handlers. A constructor's own `fesetround()` and `feraiseexcept()` calls still persist into `main`, as in linked C.
+The barriers save and restore only the rounding mode and then `feclearexcept()`; they do not round-trip flags through `fegetenv()`/`fesetenv()`. The compile phase can already leave flags dirty before any decimal code runs (`convert_pp_number` in `tokenize.c` calls a host `strtold()` on every float literal, and `strtold("1.1", NULL)` alone sets `FE_UNDERFLOW` on at least one platform), and restoring a saved environment would bring that back. The guest's clean start comes from `cc_run()` (`src/core/vm.c`), which resets rounding to nearest and clears all flags once, first, before constructors, `main` or `atexit` handlers. A constructor's own `fesetround()` and `feraiseexcept()` calls still persist into `main`, as in linked C.
 
 ## Constant folding
 
@@ -110,9 +110,9 @@ Not yet folded: decimal comparisons in an integer constant expression (`_Static_
 
 | Case | Convention |
 |---|---|
-| By-value argument or return | Reuses the vector struct-ABI: a caller-frame scratch-slot copy for arguments, `RETBUF` plus a copy for returns |
+| By-value argument or return | A caller-frame scratch-slot copy for arguments, `RETBUF` plus a copy for returns |
 | `CALLT` (tail call) | Excluded for any call with a decimal argument or return: the scratch slot lives in a frame the tail call would reuse, leaving a dangling pointer |
 | Variadic tail | By pointer ([above](#variadic-abi)) |
 | Fixed parameter or return through a native FFI call | Rejected with a diagnostic: `libffi` has no decimal `ffi_type`, so there is no by-value marshalling yet |
 
-[^reset]: `emit_wide_op` (`src/core/codegen_emit.c`) no longer calls `reset_temp_regs()`. No `op_*_fn` handler for a `D*` or `WIDE_*` opcode (`src/ops.c`) touches a `REG_T*` slot, and the reset was unsound: it silently freed a live temp belonging to an enclosing expression still in progress.
+[^reset]: `emit_wide_op` (`src/core/codegen_emit.c`) no longer calls `reset_temp_regs()`. No `op_*_fn` handler for a `D*` or `WIDE_*` opcode (`src/core/ops.c`) touches a `REG_T*` slot, and the reset was unsound: it silently freed a live temp belonging to an enclosing expression still in progress.

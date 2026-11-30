@@ -151,7 +151,7 @@ typedef struct __cccc_va_list va_list;
  * geometry never depends on where `last` itself ended up.
  * __builtin_frame_address compiles to LEA 0, which gives bp.
  *
- * -c=native: __cccc_va_start() (src/parse_postfix.c) wraps this expansion as
+ * -c=native: __cccc_va_start() (src/core/parse_postfix.c) wraps this expansion as
  * its trailing argument and stamps `ap`/`last` onto it as serializer
  * annotation (Node.va_form, src/cccc.h). VM codegen sees only this expansion;
  * the serializer (serialize_stmt, src/serialize.c) prints the real host
@@ -193,30 +193,22 @@ typedef struct __cccc_va_list va_list;
  * and mistype the result (e.g. typing va_arg(ap,int*) as double), which then
  * breaks a dereference or member access on the result.
  *
- * A GNU vector_size vector (ticket #721) is a third case, checked via
- * __builtin_classify_type(*(type *)0) == 99 (CCCC_VECTOR_TYPE_CLASS, see
- * src/parse.c). The operand is never evaluated -- like sizeof(expr), only
- * its type is inspected -- so the null dereference is compile-time only.
- * Unlike a scalar, a variadic vector argument does NOT live directly in its
- * 8-byte slot: the call site (gen_vector_arg_ptr, #714) always passes it BY
- * POINTER to a caller-frame scratch copy, regardless of the vector's width,
- * so it always occupies exactly one slot no matter how large the vector is
- * (1..64 bytes, #722) and never straddles the register/stack boundary.
- * The vector arm therefore reads the slot as a pointer and derefs it, one
- * extra level of indirection versus the scalar arms.
+ * _Decimal32/64/128 (#829) and _Complex values are a third case, checked via
+ * __builtin_classify_type(*(type *)0) == 98 (CCCC_DECIMAL_TYPE_CLASS, see
+ * src/core/parse_expr.c) or == 9 (complex). The operand is never evaluated --
+ * like sizeof(expr), only its type is inspected -- so the null dereference is
+ * compile-time only. Unlike a scalar, such an argument does NOT live directly
+ * in its 8-byte slot: the call site always passes it BY POINTER to a
+ * caller-frame scratch copy (see gen_decimal_arg_ptr in
+ * src/core/codegen_emit.c), so it always occupies exactly one slot and never
+ * straddles the register/stack boundary. The arm therefore reads the slot as
+ * a pointer and derefs it, one extra level of indirection versus the scalar
+ * arms. A decimal's scratch slot is always 16 bytes regardless of the
+ * argument's actual 4/8/16-byte width, since the reading side's width comes
+ * from the %Hf/%Df/%DDf modifier in a format string the compiler generally
+ * can't correlate with the argument's declared type.
  *
- * _Decimal32/64/128 (#829) shares that same by-pointer arm: a decimal
- * variadic argument is likewise never in its own 8-byte slot, so its
- * discriminant (== 98, CCCC_DECIMAL_TYPE_CLASS) is folded into the same
- * vector-or-decimal check via `||` rather than adding a fourth
- * __builtin_choose_expr level. See gen_decimal_arg_ptr (src/codegen.c) for
- * the call-site half of this convention -- it always copies into a fresh
- * 16-byte scratch slot regardless of the argument's actual 4/8/16-byte
- * width, since the reading side's width comes from the %Hf/%Df/%DDf
- * modifier in a format string the compiler generally can't correlate with
- * the argument's declared type.
- *
- * #1018: __cccc_va_arg() (src/parse_postfix.c) parses `ap` and `type` a
+ * #1018: __cccc_va_arg() (src/core/parse_postfix.c) parses `ap` and `type` a
  * second, independent time to stamp them as serializer annotation onto
  * the returned impl node -- the __builtin_choose_expr chain below is
  * parsed and returned completely unchanged (already reduced to a single
@@ -237,8 +229,7 @@ typedef struct __cccc_va_list va_list;
                  : (*(double *)(((ap).stack_ptr) += 8,                         \
                                 ((ap).stack_ptr) - 8))),                       \
             __builtin_choose_expr(                                             \
-                __builtin_classify_type(*(type *)0) == 99 ||                   \
-                    __builtin_classify_type(*(type *)0) == 98 ||               \
+                __builtin_classify_type(*(type *)0) == 98 ||                   \
                     __builtin_classify_type(*(type *)0) == 9,                  \
                 (((ap).reg_count > 0)                                          \
                      ? (--((ap).reg_count),                                    \

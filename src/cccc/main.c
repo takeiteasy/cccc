@@ -346,10 +346,6 @@ run_native_backend(VirtualMachine *vm, Obj *prog, const char *out_file,
         NATIVE_STD_PROBE_FLAGS | (std_arg ? CCCC_STD_PROBE_EXPLICIT : 0));
     if (resolved_std)
         push_owned_flag(&cc_args, &owned, "-std=", resolved_std);
-    static const char *const x86_isa_flags[] = {NULL, "-mavx", "-mavx2",
-                                                "-mavx512f"};
-    if (vm->compiler.x86_isa)
-        argv_push(&cc_args, (char *)x86_isa_flags[vm->compiler.x86_isa]);
     // #891/#1006: cccc auto-captures each command-line input file's own
     // #include directives (preprocess.c) and re-emits them verbatim into
     // source_path, which lives in a temp directory -- so a quoted
@@ -470,12 +466,11 @@ run_native_backend(VirtualMachine *vm, Obj *prog, const char *out_file,
     // rules (ty_char, src/type.c), but a real host's plain `char` isn't
     // universally signed -- measured directly in the cccc-linux-arm64
     // container: glibc/aarch64 defines __CHAR_UNSIGNED__ (x86_64 does not).
-    // A GNU vector_size lane read as `*((char *)&v + i)` and compared
-    // against a signed constant (-1, -11, ...) silently gave the wrong
-    // answer there with no compile error -- confirmed by hand-compiling
-    // -m output with -funsigned-char and reproducing the ticket's exact
-    // exit codes. Forwarded unconditionally and unprobed, unlike #1053's
-    // -std ladder: -fsigned-char has existed in both gcc and clang for
+    // A plain `char` compared against a signed constant (-1, -11, ...)
+    // silently gave the wrong answer there with no compile error -- confirmed
+    // by hand-compiling -m output with -funsigned-char and reproducing the
+    // ticket's exact exit codes. Forwarded unconditionally and unprobed, unlike
+    // #1053's -std ladder: -fsigned-char has existed in both gcc and clang for
     // decades on every target, so a run_argv_quiet() probe would only add
     // a spawn per native compile with nothing plausible to fall back to.
     // Scope: this only covers the compile -c=native drives itself -- -m/
@@ -649,10 +644,6 @@ static void usage(const char *argv0, int exit_code) {
            "-Wauto-declarator):\n"
            "\t                         gcc (default), clang, auto (probe "
            "CCCC_NATIVE_CC)\n");
-    printf("\t   -mavx, -mavx2, -mavx512f  x86_64 only: define __AVX__ et al, "
-           "raise gcc's C11\n"
-           "\t                         _Alignof(vector) cap to 32/64, forward "
-           "to -c=native's cc\n");
     printf("\t   --emit-cccc           Preserve CCCC dialect syntax "
            "([[cccc::...]], @-attrs, "
            "\n");
@@ -1499,7 +1490,6 @@ int main(int argc, const char *argv[]) {
     CCCCOutputCompiler output_compiler = CCCC_OUTPUT_COMPILER_ANY;
     CCCCCompilerFamily compiler_family =
         CCCC_COMPILER_FAMILY_GCC;                           // --compiler-family
-    int      x86_isa               = 0; // -mavx / -mavx2 / -mavx512f (1/2/3)
     int      emit_cccc_mode        = 0;                     // --emit-cccc
     int      no_layout_guards_mode = 0; // --no-layout-guards (#1172)
     int      run_mode              = 0; // --run
@@ -1612,33 +1602,6 @@ int main(int argc, const char *argv[]) {
             break;
         }
     }
-    int kept  = 1;
-    int limit = dashdash >= 0 ? dashdash : argc;
-    for (int i = 1; i < argc; i++) {
-        if (i < limit) {
-            int isa = !strcmp(argv[i], "-mavx")       ? 1
-                      : !strcmp(argv[i], "-mavx2")    ? 2
-                      : !strcmp(argv[i], "-mavx512f") ? 3
-                                                      : 0;
-            if (isa) {
-#if defined(__aarch64__) || defined(__APPLE__)
-                fprintf(stderr,
-                        "warning: %s is only meaningful on Linux "
-                        "x86_64; ignored\n",
-                        argv[i]);
-#else
-                if (isa > x86_isa)
-                    x86_isa = isa;
-#endif
-                if (dashdash >= 0)
-                    dashdash--;
-                continue;
-            }
-        }
-        argv[kept++] = argv[i];
-    }
-    argv[kept]              = NULL;
-    argc                    = kept;
     int         getopt_argc = (dashdash >= 0) ? dashdash : argc;
     const char *optstring   = cccc_optstring;
     int         opt;
@@ -2552,7 +2515,6 @@ int main(int argc, const char *argv[]) {
     vm.compiler.compiler_family  = compiler_family == CCCC_COMPILER_FAMILY_AUTO
                                        ? cccc_detect_native_cc_family()
                                        : compiler_family;
-    vm.compiler.x86_isa          = x86_isa;
     vm.compiler.emit_cccc        = (bool)emit_cccc_mode;
     vm.compiler.no_layout_guards = (bool)no_layout_guards_mode;
     vm.compiler.entry_name       = (char *)entry_name;
@@ -3207,7 +3169,7 @@ int main(int argc, const char *argv[]) {
         // TU's own parse() call left it as (each TU's parse() resets it to
         // that TU's own list -- see the #957 comment in parse()), not the
         // full merged, multi-TU program. serialize_find_global()
-        // (src/serialize_decl.c) scans this list to resolve a Relocation's
+        // (src/core/serialize_decl.c) scans this list to resolve a Relocation's
         // target (e.g. a function pointer in a static const vtable
         // initializer, `.open = none_open`), so a target defined in an
         // earlier TU than the one holding the initializer was reported as

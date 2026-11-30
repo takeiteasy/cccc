@@ -5,7 +5,6 @@
 #pragma cccc suite begin "operand_types"
 
 typedef enum { E_ONE = 1, E_TWO = 2 } E;
-typedef int v4 __attribute__((vector_size(16)));
 
 [[cccc::test]] void test_logical_not_takes_pointer(void) {
     int  x = 0;
@@ -39,16 +38,6 @@ typedef int v4 __attribute__((vector_size(16)));
     z                 = -z * 2;
     AssertEq((int)creal(z), -2);
     AssertEq((int)cimag(z), -4);
-}
-
-[[cccc::test]] void test_integer_vector_bitwise(void) {
-    v4 a = {1, 2, 3, 4};
-    v4 b = {1, 1, 1, 1};
-    v4 c = a & b;
-    AssertEq(c[0], 1);
-    AssertEq(c[1], 0);
-    v4 d = ~a;
-    AssertEq(d[0], ~1);
 }
 
 #pragma cccc suite end

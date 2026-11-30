@@ -4,7 +4,7 @@
 //
 // #1302 (typedef variant): same root cause as
 // test_serialize_local_shadows_global_1302.c -- serialize_function()
-// (src/serialize_decl.c) hoists every local of a function to one flat
+// (src/core/serialize_decl.c) hoists every local of a function to one flat
 // top-of-function declaration, widening a block-scoped local's scope to
 // the whole function. Here the colliding name is a file-scope *typedef*
 // rather than a global function/variable:
@@ -21,7 +21,7 @@
 // checked here unconditionally against every file-scope typedef name (no
 // cheap "is this typedef spelled again later" test exists the way a
 // referenced-global check has one) -- see that loop's own #1302 comment in
-// src/serialize_decl.c.
+// src/core/serialize_decl.c.
 typedef struct {
     int a;
 } local_shadows_typedef_1302_Widget;

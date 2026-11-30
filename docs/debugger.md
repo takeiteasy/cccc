@@ -16,7 +16,7 @@ It maps bytecode to source with UTF-8-aware columns, and also provides auto-debu
 | Inspection | Registers, call stack, raw memory, locals and globals by name |
 | Edit and continue | [`fix` and `reload`](debugger-edit.md) |
 
-`print <variable>` resolves a live local or global and formats it like the [REPL](repl.md#result-formatting): scalars directly, structs, unions, arrays and vectors field by field in lldb-style braces. Every address is validated against the live text, data, heap and stack segments first, so a garbage member prints as a bare hex address rather than crashing the session.
+`print <variable>` resolves a live local or global and formats it like the [REPL](repl.md#result-formatting): scalars directly, structs, unions and arrays field by field in lldb-style braces. Every address is validated against the live text, data, heap and stack segments first, so a garbage member prints as a bare hex address rather than crashing the session.
 
 ### Conditions
 
@@ -30,8 +30,7 @@ break 22 if half(fx) > 2.0 && sum_point(pt) == 7
 |---|---|
 | Evaluation | Assignments and calls run normally and can change program state, including the paused frame's locals |
 | Type | The controlling expression must be scalar, as in an `if`; the whole text must be one expression (`x == 1 garbage` is an error) |
-| Blocks (`^{ ... }`) | May use the paused frame's locals, copied when evaluated; capturing an array or a `__block` local is an error |
-| `__block` locals, VLAs, struct or union parameters | Read as in the source |
+| VLAs, struct or union parameters | Read as in the source |
 
 ## Commands
 

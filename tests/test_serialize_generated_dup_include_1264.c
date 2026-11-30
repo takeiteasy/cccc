@@ -10,7 +10,7 @@
 // emitted one `#include <stdio.h>` under -c=native but two under
 // -c=generated. Fixed by deduping identical `#include` lines in the
 // contiguous unconditional leading run of the generated replay
-// (line_is_include_directive, src/serialize_program.c) -- where dropping one
+// (line_is_include_directive, src/core/serialize_program.c) -- where dropping one
 // cannot leave an empty conditional shell. The REJECT pattern fails if the
 // same include is emitted twice; EXPECT_STDOUT alone would not, being a
 // presence match.

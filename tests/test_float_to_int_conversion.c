@@ -11,7 +11,7 @@
 // already did, so the primary dev platform's behavior is unchanged) plus
 // raising FE_INVALID on every special case, in cccc_f64_to_i64/
 // cccc_f32_to_i64 (src/internal.h), used by op_F2I3_fn/op_F2I3_F32_fn
-// (src/ops.c) and the compile-time constant-fold path in parse.c's
+// (src/core/ops.c) and the compile-time constant-fold path in parse.c's
 // eval2() (which had the identical UB in a bare "return eval_double(...)"
 // implicitly truncating to int64_t).
 //

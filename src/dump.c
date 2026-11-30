@@ -133,10 +133,6 @@ static const char *node_kind_name(NodeKind kind) {
             return "VA_NAMED_COUNT";
         case ND_RETURN_ADDR:
             return "RETURN_ADDR";
-        case ND_BLOCK_LITERAL:
-            return "BLOCK_LITERAL";
-        case ND_BLOCK_CALL:
-            return "BLOCK_CALL";
         case ND_MACRO_CALL:
             return "MACRO_CALL";
         case ND_UNREACHABLE:
@@ -184,8 +180,6 @@ static const char *type_kind_name(TypeKind kind) {
             return "struct";
         case TY_UNION:
             return "union";
-        case TY_BLOCK:
-            return "block";
         case TY_NULLPTR_T:
             return "nullptr_t";
         case TY_BITINT:
@@ -451,7 +445,6 @@ static void dump_node(FILE *f, Node *node, int depth, int verbose) {
             break;
 
         case ND_BLOCK:
-        case ND_BLOCK_LITERAL:
             dump_node_list(f, "body", node->body, depth + 1, verbose);
             break;
 
@@ -469,7 +462,6 @@ static void dump_node(FILE *f, Node *node, int depth, int verbose) {
             break;
 
         case ND_FUNCALL:
-        case ND_BLOCK_CALL:
             dump_node(f, node->lhs, depth + 1, verbose);
             dump_node_list(f, "args", node->args, depth + 1, verbose);
             break;
@@ -642,7 +634,7 @@ void cc_dump_type(FILE *f, Type *ty) {
 // ========================================================================
 
 #define CC_DUMP_MAX_DEPTH       8  // nested aggregate depth before "{...}"
-#define CC_DUMP_MAX_ARRAY_ELEMS 32 // array/vector elements before "..."
+#define CC_DUMP_MAX_ARRAY_ELEMS 32 // array elements before "..."
 #define CC_DUMP_MAX_STRING_LEN                                                 \
     200 // bytes of a char*/char[] string before "..."
 
@@ -819,7 +811,7 @@ static void dump_scalar_at(FILE *f, VirtualMachine *vm, Type *ty,
     }
 }
 
-// Recursive struct/union/array/vector aggregate formatting; falls through to
+// Recursive struct/union/array aggregate formatting; falls through to
 // dump_scalar_at for leaf types.
 static void dump_value_at(FILE *f, VirtualMachine *vm, Type *ty,
                           const void *addr, int depth) {
@@ -902,32 +894,6 @@ static void dump_value_at(FILE *f, VirtualMachine *vm, Type *ty,
             fprintf(f, "}");
             return;
         }
-        case TY_VECTOR: {
-            if (depth >= CC_DUMP_MAX_DEPTH) {
-                fprintf(f, "{...}");
-                return;
-            }
-            fprintf(f, "{\n");
-            int len = type_arr(ty)->vec_len;
-            int shown =
-                len < CC_DUMP_MAX_ARRAY_ELEMS ? len : CC_DUMP_MAX_ARRAY_ELEMS;
-            for (int i = 0; i < shown; i++) {
-                print_indent(f, depth + 1);
-                fprintf(f, "[%d] = ", i);
-                dump_value_at(f, vm, ty->base,
-                              (const char *)addr +
-                                  (size_t)i * (size_t)ty->base->size,
-                              depth + 1);
-                fprintf(f, "\n");
-            }
-            if (shown < len) {
-                print_indent(f, depth + 1);
-                fprintf(f, "...\n");
-            }
-            print_indent(f, depth);
-            fprintf(f, "}");
-            return;
-        }
         case TY_VLA:
             fprintf(f, "<vla value: printing not yet supported>");
             return;
@@ -957,7 +923,7 @@ void cc_dump_value(FILE *f, VirtualMachine *vm, Type *ty, const void *addr) {
 
 // REPL glue: ty's result came back in a register pair (ival/fval) rather
 // than from a known address. For aggregate kinds, ival *is* the address
-// (RETBUF pool for a returned struct/union/vector, data-segment address for
+// (RETBUF pool for a returned struct/union, data-segment address for
 // an array lvalue) -- validated here before handing off to cc_dump_value.
 void cc_dump_value_reg(FILE *f, VirtualMachine *vm, Type *ty, long long ival,
                        double fval) {
@@ -968,7 +934,6 @@ void cc_dump_value_reg(FILE *f, VirtualMachine *vm, Type *ty, long long ival,
         case TY_STRUCT:
         case TY_UNION:
         case TY_ARRAY:
-        case TY_VECTOR:
             if (ival == 0 ||
                 !cc_is_valid_vm_address(vm, (void *)(intptr_t)ival)) {
                 fprintf(f, "<invalid address 0x%llx>",
@@ -1226,7 +1191,6 @@ static void dump_ast_json_node(FILE *f, Node *node, int indent) {
             break;
 
         case ND_FUNCALL:
-        case ND_BLOCK_CALL:
             JSON_FIELD(f, d, first, "func");
             dump_ast_json_node(f, node->lhs, d);
             if (node->args) {
@@ -1236,7 +1200,6 @@ static void dump_ast_json_node(FILE *f, Node *node, int indent) {
             break;
 
         case ND_BLOCK:
-        case ND_BLOCK_LITERAL:
             if (node->body) {
                 JSON_FIELD(f, d, first, "body");
                 dump_ast_json_node_list(f, node->body, d);

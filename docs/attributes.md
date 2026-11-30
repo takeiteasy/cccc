@@ -24,8 +24,7 @@ Status: **yes** has full semantics, **~** is parsed and mostly informational.
 | `pure`, `const`, `malloc` | GNU | ~ | Informational in the VM, forwarded under `-c=native` ([attributes-gnu.md](attributes-gnu.md)) |
 | `optimize(...)` | GNU, CCCC | ~ | Syntax-checked, then ignored with a warning |
 | `assume(e)` | GNU, `gnu::`, `clang::` | yes | Optimizer hint: `[[gnu::assume(n > 0)]];` type-checks `e` and does not evaluate it |
-| `vector_size(N)` | GNU | yes | Vectors ([attributes-vectors.md](attributes-vectors.md#vector-size)) |
-| `ext_vector_type(N)`, `neon_vector_type(N)`, `neon_polyvector_type(N)` | clang | yes | Vectors by lane count, with component selectors ([attributes-vectors.md](attributes-vectors.md#ext-vectors)) |
+| `vector_size(N)`, `ext_vector_type(N)`, `neon_vector_type(N)`, `neon_polyvector_type(N)` | GNU, clang | no | An error: vectors are not supported; `__has_attribute` is 0 |
 | everything else | both | ~ | Parsed and ignored ([attributes-ignored.md](attributes-ignored.md)) |
 
 ## Pages
@@ -39,6 +38,5 @@ Status: **yes** has full semantics, **~** is parsed and mostly informational.
 | [attributes-gnu.md](attributes-gnu.md) | `pure`, `const`, `optimize`, `sentinel`, `alloc_size`, `malloc`, `designated_init`, `unavailable` |
 | [attributes-cleanup.md](attributes-cleanup.md) | `cleanup`, `constructor`, `destructor` |
 | [attributes-nonnull.md](attributes-nonnull.md) | `nonnull`, `returns_nonnull` |
-| [attributes-vectors.md](attributes-vectors.md) | `vector_size`, `ext_vector_type`, NEON vectors |
 | [attributes-syntax.md](attributes-syntax.md) | `@` shorthand, grammar position, `asm` labels |
 | [attributes-ignored.md](attributes-ignored.md) | Parsed and ignored attributes |

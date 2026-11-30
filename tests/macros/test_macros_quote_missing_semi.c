@@ -3,7 +3,7 @@
 // Ticket #1242: a bare `$1` in statement-list position (no trailing `;`) is
 // not valid C -- `{ x }` isn't either -- but the generic "expected ';'" from
 // skip() didn't say what a Quote() caller should actually write. expr_stmt()
-// (src/parse_stmt.c) now names the fix when the unterminated expression was
+// (src/core/parse_stmt.c) now names the fix when the unterminated expression was
 // a quote placeholder.
 
 [[cccc::comptime]]

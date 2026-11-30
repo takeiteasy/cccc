@@ -49,11 +49,11 @@ If CCCC itself crashes in any phase (parsing, codegen, VM dispatch) it prints a 
 ```
 Host C crash (SIGSEGV):
   #0   <0x191c256a3>
-  #1   op_LDR_W_fn (src/ops.c:1130)
-  #2   cccc_vm_eval_dispatch (/src/vm.c:617)
+  #1   op_LDR_W_fn (src/core/ops.c:1130)
+  #2   cccc_vm_eval_dispatch (/src/core/vm.c:617)
   #3   vm_eval (/src/host_signal.c:183)
-  #4   cc_run_at (/src/vm.c:1873)
-  #5   cc_run (/src/vm.c:1881)
+  #4   cc_run_at (/src/core/vm.c:1873)
+  #5   cc_run (/src/core/vm.c:1881)
   #6   main (/src/main.c:2215)
 ```
 

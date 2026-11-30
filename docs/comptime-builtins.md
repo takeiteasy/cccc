@@ -9,7 +9,7 @@ can use the `Quote*`, `MacroErrorAt`, `Gensym`, and `Dump*`
 convenience macros directly.
 
 `include/cccc/reflection.h` is the single source of truth for every comptime
-builtin's C signature. `src/cccc/reflection.c` and `src/macros.c` include its
+builtin's C signature. `src/cccc/reflection.c` and `src/cccc/macros.c` include its
 prototypes (`CCCC_REFLECTION_PROTOTYPES_ONLY` hides the macro-program-only
 parts), so a definition that drifts from its prototype is a compile error.
 
@@ -27,7 +27,7 @@ int __builtin_ast_type_size(Type *ty) { ... }
 | `CC_BUILTIN_DOUBLE(fn, n)` | `n` arguments, `double` return |
 
 Adding a builtin means a prototype in `reflection.h`, the definition in
-`src/cccc/reflection.c` (or `src/macros.c`, for the few that need direct compiler
+`src/cccc/reflection.c` (or `src/cccc/macros.c`, for the few that need direct compiler
 state), and its `CC_BUILTIN` line.
 
 `reflection.h` also hand-copies three of the compiler's internal enums for
@@ -36,4 +36,4 @@ and `AttrTargetKind` (`ATTR_TARGET_*`). Their numeric values must match
 `src/cccc.h`'s internal `TypeKind`/`NodeKind`/`AttrTargetKind` exactly.
 `tests/host/test_reflection_node_kinds.c` checks `NodeKind`; a new `ND_*` kind
 needs an `NK_*` twin in `reflection.h`, a row in that test, and a name in
-`reflection_enum_names` in `src/macros.c`.
+`reflection_enum_names` in `src/cccc/macros.c`.

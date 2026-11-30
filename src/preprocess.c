@@ -215,7 +215,7 @@ static Token *skip_line(VirtualMachine *vm, Token *tok) {
     // Defence in depth: every token list this walks is expected to end in a
     // TK_EOF with at_bol set (the tokenizer sets it on the real EOF; any
     // synthesized token list must too -- see copy_macro_token_bol() in
-    // src/macros.c). Stop at TK_EOF rather than walking a chunk boundary
+    // src/cccc/macros.c). Stop at TK_EOF rather than walking a chunk boundary
     // that lost at_bol and dereferencing past the end of the list -- callers
     // all assume the returned token is dereferenceable, so fall back to the
     // last TK_EOF seen (or tok itself if the walk never finds one) instead
@@ -526,7 +526,7 @@ static bool is_gnu_route_attr(Token *tok, IncludeRoute *route, Token **rest) {
 // #1048: true for one of tokenize_private_header()'s own synthetic file
 // tags (reflection.h/testing.h/building.h, injected under
 // "<implicit-reflection.h>"/"<testing.h>"/"<building.h>" -- see
-// src/macros.c, src/testing.c, src/build.c) or reflect.c's own "<quote>"
+// src/cccc/macros.c, src/testing.c, src/build.c) or reflect.c's own "<quote>"
 // pseudo-file (__builtin_quote's template tokenization). Neither is ever
 // reached through the ordinary #include auto-capture path
 // (emit_include_paths), so marking them cccc-only would never actually
@@ -706,7 +706,7 @@ static void mark_transitive_include_target(VirtualMachine *vm,
 }
 
 // #1143: mark `dir` (one of vm->compiler.include_paths/system_include_paths'
-// own stored strings -- cc_include()/cc_system_include(), src/vm.c) as an
+// own stored strings -- cc_include()/cc_system_include(), src/core/vm.c) as an
 // entry that resolved one of CCCC's own bundled std headers
 // (search_include_paths()'s is_std hit, below). See
 // Compiler.cccc_bundled_include_dirs' own comment (src/cccc.h) for why
@@ -2874,7 +2874,7 @@ static char *resolve_embedded_relative_header(VirtualMachine *vm,
 //
 // These are never overridden even when --use-system-headers is active.
 //
-// #1031: not static -- src/serialize_type.c's type_layout_is_host_owned() also
+// #1031: not static -- src/core/serialize_type.c's type_layout_is_host_owned() also
 // needs this list, to exclude stdarg.h's va_list/setjmp.h's jmp_buf from
 // -c=native's general sizeof/_Alignof re-materialization. Those two
 // deliberately use the opposite strategy from an ordinary from_include
@@ -3525,7 +3525,7 @@ static void register_stdlib_for_header(VirtualMachine *vm,
 }
 
 // A path string can name the same physical header under several spellings
-// in a single TU: e.g. src/macros.c includes both "./internal.h" (resolved
+// in a single TU: e.g. src/cccc/macros.c includes both "./internal.h" (resolved
 // against its own dir -> "src/./internal.h") and "./parse_internal.h",
 // whose own `#include "./internal.h"` resolves against *its* dir ->
 // "src/././internal.h". Two different strings, one file. A real host cc
@@ -4422,7 +4422,7 @@ static char *ret_operand_text(Token *first, Token *end) {
 
 // Free a TestRetField linked list (heap-allocated by parse_test_args),
 // including nested RET_STRUCT children. Declared in cccc.h -- also called
-// from TestFnRecord teardown (src/vm.c) so there is exactly one
+// from TestFnRecord teardown (src/core/vm.c) so there is exactly one
 // implementation.
 void cc_free_ret_fields(TestRetField *f) {
     while (f) {
@@ -5699,7 +5699,7 @@ static Token *handle_pragma_link(VirtualMachine *vm, Token *sub) {
 
 // Copies a token's raw text into a malloc'd, NUL-terminated buffer -- unlike
 // arena_strndup, this is individually freeable, matching pack_stack_names'
-// own malloc/free lifetime (freed alongside pack_stack in src/vm.c, or
+// own malloc/free lifetime (freed alongside pack_stack in src/core/vm.c, or
 // individually on pack(pop, ident)/pack(pop)).
 static char *dup_tok_text(Token *tok) {
     char *s = malloc(tok->len + 1);
@@ -5981,7 +5981,7 @@ static void queue_comptime_include(VirtualMachine *vm, const char *filename,
 // Resolve a quoted relative include (e.g. "local.h") against the including
 // file's directory (and the include search paths) before it gets replayed
 // under the synthetic <comptime-include> filename during the comptime pass
-// (build_combined_macro_tokens in src/macros.c) — that synthetic file has no
+// (build_combined_macro_tokens in src/cccc/macros.c) — that synthetic file has no
 // real directory of its own, so an unresolved relative path can't be found
 // from there. Returns NULL (caller falls back to the raw filename) for URLs
 // or names that don't resolve to an existing path.
@@ -7354,7 +7354,7 @@ static void init_errno_macros(VirtualMachine *vm) {
 // #824 no-lossy-emulation policy, not a silently wrong integer.
 //
 // Deliberately NOT injected: the dlsym() pseudo-handles (RTLD_NEXT,
-// RTLD_DEFAULT, RTLD_SELF, RTLD_MAIN_ONLY). cccc_rt_dlsym (src/vm.c)
+// RTLD_DEFAULT, RTLD_SELF, RTLD_MAIN_ONLY). cccc_rt_dlsym (src/core/vm.c)
 // resolves its first argument through the VM's own dynamic-library
 // registry token table, not a raw host handle, so a pseudo-handle would
 // fail there ("invalid dynamic library handle") while working natively --
@@ -7875,12 +7875,6 @@ void init_mode_macros(VirtualMachine *vm) {
     define_macro(
         vm, "__CCCC_COMPILER_FAMILY__",
         vm->compiler.compiler_family == CCCC_COMPILER_FAMILY_CLANG ? "1" : "0");
-    if (vm->compiler.x86_isa >= 1)
-        define_macro(vm, "__AVX__", "1");
-    if (vm->compiler.x86_isa >= 2)
-        define_macro(vm, "__AVX2__", "1");
-    if (vm->compiler.x86_isa >= 3)
-        define_macro(vm, "__AVX512F__", "1");
 }
 
 typedef enum {

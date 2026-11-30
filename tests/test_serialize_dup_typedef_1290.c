@@ -8,7 +8,7 @@
 // includes fixtures/dup_typedef_1290.h at all -- it independently declares
 // its own tagless `typedef struct { int a; int b; } DupTypedef1290;` with
 // the identical name and shape, exactly src/json.c's own TypeVec next to
-// src/serialize_internal.h's in the real 82-file corpus this ticket's
+// src/core/serialize_internal.h's in the real 82-file corpus this ticket's
 // self-hosting spike (#1132) hit it on.
 //
 // ctx->typedefs is a whole-program registry (vm->compiler.type_names is one
@@ -28,7 +28,7 @@
 // the replayed `#include "dup_typedef_1290.h"`, a host "typedef redefinition
 // with different types" no VM-mode run of this program would ever surface.
 //
-// Fixed by typedef_name_is_header_supplied() (src/serialize_type.c), shared
+// Fixed by typedef_name_is_header_supplied() (src/core/serialize_type.c), shared
 // by both gates: a tagless record whose OWN from_include is false is still
 // treated as header-supplied when some other whole-program record of the
 // exact same name is from_include (and not always_emit). Matched by name,

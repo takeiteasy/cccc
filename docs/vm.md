@@ -6,7 +6,7 @@ Contributor notes: architecture, encoding, execution model and performance.
 
 ## Overview
 
-CCCC's C frontend produces a portable, register-based bytecode that runs on a built-in interpreter (the **VM**).  The VM is the runtime that powers `[[cccc::comptime]]` execution and doubles as a self-contained, introspectable runtime for the debugger, the profiler, and any program run without `-c=native`.  It is intentionally not a JIT-to-machine-code backend: every opcode is interpreted, which keeps the same binary that parses C also able to execute it (or to hand macro-expanded C off to `cc` / `clang` / `gcc` via `-c=native` — see the [README](../README.md)).  This design trades raw execution speed for portability and deep runtime instrumentation in a single self-contained binary. VM pointers are host pointers, so the VM is not a sandbox; comptime alone confines its memory accesses to VM memory (`COMPTIME_CONTAIN` in `src/ops.c`).
+CCCC's C frontend produces a portable, register-based bytecode that runs on a built-in interpreter (the **VM**).  The VM is the runtime that powers `[[cccc::comptime]]` execution and doubles as a self-contained, introspectable runtime for the debugger, the profiler, and any program run without `-c=native`.  It is intentionally not a JIT-to-machine-code backend: every opcode is interpreted, which keeps the same binary that parses C also able to execute it (or to hand macro-expanded C off to `cc` / `clang` / `gcc` via `-c=native` — see the [README](../README.md)).  This design trades raw execution speed for portability and deep runtime instrumentation in a single self-contained binary. VM pointers are host pointers, so the VM is not a sandbox; comptime alone confines its memory accesses to VM memory (`COMPTIME_CONTAIN` in `src/core/ops.c`).
 
 Key properties:
 
@@ -35,8 +35,6 @@ Key properties:
 
 The floating-point register file (`fregs[32]`) uses the **same indices** and stores a flat `double` per slot.  The frontend already emits type-specific opcodes (`FADD3` vs `FADD3_F32`, `FLDR` vs `FLDR_F32`), so the register itself carries no precision tag.  A `float` value is held as the `double` that results from rounding to float precision and then widening — which is exact — so any register can be read as a `double` with no per-access branch, and the `*_F32` opcodes round their result through `(float)` before the (exact) widening store.
 
-A third register file, `vregs[32]` (`VReg`, see [SIMD / Vector Operations](vm-opcodes.md#simd--vector-operations)), holds up to 512-bit SIMD state — GNU `vector_size` values and (future) autovectorized loop temporaries. It is a raw lane- and width-agnostic union (64 bytes); like `fregs`, the opcode determines the active lane view, and the instruction operand's "scale" byte carries the active width/lane count, not the register.
-
 ### Memory Segments
 
 | Segment | Grows | Purpose |
@@ -49,7 +47,7 @@ A third register file, `vregs[32]` (`VReg`, see [SIMD / Vector Operations](vm-op
 
 All segments are reserved upfront as large virtual ranges and committed in `poolsize` chunks (default 256 KiB elements, max 64 MiB elements).  This gives the VM stable base pointers while keeping resident memory modest.
 
-A global (and TLS, see below) object is placed at its own **declared alignment**, not a hardcoded 8 bytes: an explicit `_Alignas(N)` overrides the type's own alignment, capped at `CCCC_MAX_DATA_ALIGN` (64 bytes — the widest alignment any type requests today, a 512-bit vector). `_Alignas(N)` with `N > 64` is accepted but only gets 64-byte placement, a known limitation ([#1902](https://todo.sr.ht/~takeiteasy/cccc/1902)). `cc_effective_align()` (`src/core/codegen_emit.c`) computes this for every data-segment/TLS-template allocation site. **Local** (stack-frame) variables get the same alignment and cap through a different mechanism — see [Function Frame](vm-opcodes.md#function-frame).
+A global (and TLS, see below) object is placed at its own **declared alignment**, not a hardcoded 8 bytes: an explicit `_Alignas(N)` overrides the type's own alignment, capped at `CCCC_MAX_DATA_ALIGN` (64 bytes). `_Alignas(N)` with `N > 64` is accepted but only gets 64-byte placement, a known limitation ([#1902](https://todo.sr.ht/~takeiteasy/cccc/1902)). `cc_effective_align()` (`src/core/codegen_emit.c`) computes this for every data-segment/TLS-template allocation site. **Local** (stack-frame) variables get the same alignment and cap through a different mechanism — see [Function Frame](vm-opcodes.md#function-frame).
 
 ### Thread-Local Storage (TLS)
 
@@ -67,7 +65,7 @@ TLS variable assignment (`vm->tls_template` write) happens in `gen()` at compile
 * **Floating-point arguments** are placed in `FREG_A0` … `FREG_A7`.
 * **Return values** come back in `REG_A0` (integer) or `FREG_A0` (float).
 * **Struct returns** use a rotating pool of return buffers allocated in the data segment; the `RETBUF` opcode yields the next buffer address.
-* **Struct/union arguments** are passed by address: the caller passes a pointer to its own object in the integer arg register, and the callee's own prologue (`gen_function`, `src/core/codegen_func.c`) copies the pointee into a fresh frame-local scratch slot (`alloc_wide_bitint_temp`'s per-function pool, the same one vectors/decimals below reuse) and rebinds the parameter's slot to point at the copy instead — true by-value semantics: a write through the parameter never aliases the caller's argument (before this fix, nothing ever copied, so a write silently mutated the caller's object). This copy only exists in a CCCC-emitted callee's own prologue — an **FFI cfunc** (a real host C function registered via `cc_register_cfunc`/`cc_register_variadic_cfunc`) receives the same by-address struct argument with no prologue of its own to copy it, so any FFI wrapper that reads a guest struct argument through that pointer must snapshot it itself before mutating anything through it. The `v*`-family stdio/syslog FFI wrappers (`src/stdlib/format_printf.c`/`format_scanf.c`/`stdio.c`/`posix_lang.c`) learned this the hard way: each takes a guest `va_list` (a plain struct, `include/stdarg.h`) by this same by-address convention and used to extract arguments straight out of the caller's own struct in place, silently advancing the caller's own `va_list` on every host. Fixed with `CCCC_VA_LOCAL` (`src/stdlib/va_ffi_helper.h`), a snapshot-before-extract macro used at all twelve wrapper sites.
+* **Struct/union arguments** are passed by address: the caller passes a pointer to its own object in the integer arg register, and the callee's own prologue (`gen_function`, `src/core/codegen_func.c`) copies the pointee into a fresh frame-local scratch slot (`alloc_wide_bitint_temp`'s per-function pool, the same one decimals below reuse) and rebinds the parameter's slot to point at the copy instead — true by-value semantics: a write through the parameter never aliases the caller's argument (before this fix, nothing ever copied, so a write silently mutated the caller's object). This copy only exists in a CCCC-emitted callee's own prologue — an **FFI cfunc** (a real host C function registered via `cc_register_cfunc`/`cc_register_variadic_cfunc`) receives the same by-address struct argument with no prologue of its own to copy it, so any FFI wrapper that reads a guest struct argument through that pointer must snapshot it itself before mutating anything through it. The `v*`-family stdio/syslog FFI wrappers (`src/stdlib/format_printf.c`/`format_scanf.c`/`stdio.c`/`posix_lang.c`) learned this the hard way: each takes a guest `va_list` (a plain struct, `include/stdarg.h`) by this same by-address convention and used to extract arguments straight out of the caller's own struct in place, silently advancing the caller's own `va_list` on every host. Fixed with `CCCC_VA_LOCAL` (`src/stdlib/va_ffi_helper.h`), a snapshot-before-extract macro used at all twelve wrapper sites.
 * **Spilled arguments** (more than 8) are pushed onto the stack before the call.
 * `FREG_A0` … `FREG_A7` share raw register indices with `REG_A0` … `REG_A7`
   (both 10-17, see `src/internal.h`), so a float value and an integer address
@@ -79,7 +77,7 @@ TLS variable assignment (`vm->tls_template` write) happens in `gen()` at compile
 
 The `ENT3` opcode builds the stack frame, copies register arguments and stack-passed fixed arguments to their callee-local parameter slots. For variadic functions, `ENT3` still reserves and spills the first 8 argument slots so `va_arg` can consume any register-passed variadic tail; variadic arguments beyond those slots remain in the caller's stack area. `LEV3` restores `bp`, pops the return address, and resumes at the caller.
 
-A nested function's synthesized `__static_link` parameter is always the first param (prepended at declaration, `src/parse_decl.c`), so it lives at `bp[-1]`. A multi-hop static-link chase (a nested function reading a variable owned by an ancestor two or more levels up, `emit_static_chain_var_addr` and the sibling-call walk in `codegen_expr.c`) applies the same hop distance at every link; `static_link_hop_bytes()` (`src/core/codegen_addr.c`) is the single source of truth both call sites share.
+A nested function's synthesized `__static_link` parameter is always the first param (prepended at declaration, `src/core/parse_decl.c`), so it lives at `bp[-1]`. A multi-hop static-link chase (a nested function reading a variable owned by an ancestor two or more levels up, `emit_static_chain_var_addr` and the sibling-call walk in `codegen_expr.c`) applies the same hop distance at every link; `static_link_hop_bytes()` (`src/core/codegen_addr.c`) is the single source of truth both call sites share.
 
 ### Tail-Call Optimisation
 
@@ -89,7 +87,7 @@ When codegen detects that a `return` statement's outermost expression is a direc
 
 Tail-call elimination is **unconditional** — deep-recursion correctness
 depends on it, so there is no flag to disable it. Eligibility is decided per
-call site (`can_emit_tail_call`, `src/codegen_call.c`).
+call site (`can_emit_tail_call`, `src/core/codegen_call.c`).
 
 **Eligibility** (all must hold):
 
@@ -167,7 +165,7 @@ The `OPS_X` macro in `src/cccc.h` declares every opcode together with its operan
 
 ### Threaded Dispatch
 
-`vm_eval` (in `src/vm.c`) builds a static jump table from `OPS_X`:
+`vm_eval` (in `src/core/vm.c`) builds a static jump table from `OPS_X`:
 
 ```c
 static void *op_table[] = {
@@ -191,7 +189,7 @@ When `CCCC_ENABLE_DEBUGGER` is set, every dispatch checks breakpoints, single-st
 
 Two safe points near the top of the dispatch loop poll for asynchronous events and can deliver them between *any* two bytecode instructions, not just at a call boundary: a pending real signal (`_cccc_pending`, set by an async-signal-safe host shim) and a pending `SIGEV_THREAD` notification (`_cccc_sigev_pending`, set by a host notification thread — `<aio.h>`/`<mqueue.h>`). Both jump into guest bytecode (a VM signal handler or a `sigev_notify_function`) the same way `VRAISE` does: push a return address, then set `vm->pc` to the handler.
 
-Because delivery isn't pinned to a call boundary, the normal caller-saved calling-convention ABI doesn't protect the interrupted code's registers the way it does for a synchronous call. Before jumping to the handler, the dispatch loop snapshots the full register file (`regs`/`fregs`/`vregs`) into a `SigFrame` (`src/cccc.h`) — the same structure that already tracks handler-entry/return for `sa_mask`/`SA_NODEFER`/`SA_RESETHAND` enforcement — backed by a lazily-allocated save area (`vm->async_reg_saves`, one slot per `SigFrame`) so a program that never takes a signal pays nothing for it. `cccc_signal_poll_handler_returns`, called at the top of every dispatch iteration once any frame is active, restores the snapshot once the handler genuinely returns (`sp`/`pc` back exactly where the interruption happened) — a handler that `longjmp()`s out instead is left alone, since `SETJMP`/`LONGJMP` (see Non-Local Jumps below) already own `REG_A0` on that path. If every `SigFrame` slot is in use (`CCCC_SIG_FRAME_MAX`, currently 8), a new async delivery is deferred — left pending — rather than delivered without a place to save its snapshot.
+Because delivery isn't pinned to a call boundary, the normal caller-saved calling-convention ABI doesn't protect the interrupted code's registers the way it does for a synchronous call. Before jumping to the handler, the dispatch loop snapshots the full register file (`regs`/`fregs`) into a `SigFrame` (`src/cccc.h`) — the same structure that already tracks handler-entry/return for `sa_mask`/`SA_NODEFER`/`SA_RESETHAND` enforcement — backed by a lazily-allocated save area (`vm->async_reg_saves`, one slot per `SigFrame`) so a program that never takes a signal pays nothing for it. `cccc_signal_poll_handler_returns`, called at the top of every dispatch iteration once any frame is active, restores the snapshot once the handler genuinely returns (`sp`/`pc` back exactly where the interruption happened) — a handler that `longjmp()`s out instead is left alone, since `SETJMP`/`LONGJMP` (see Non-Local Jumps below) already own `REG_A0` on that path. If every `SigFrame` slot is in use (`CCCC_SIG_FRAME_MAX`, currently 8), a new async delivery is deferred — left pending — rather than delivered without a place to save its snapshot.
 
 `VRAISE` (synchronous `raise()`) does not use this machinery: it always runs at a call boundary, where the ordinary calling convention already protects the caller, so no snapshot is taken.
 

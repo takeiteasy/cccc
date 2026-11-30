@@ -21,33 +21,19 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 - Removed: the safety levels `-0` to `-3` and `--safety=`, the detectors (`--bounds-checks`, `--uaf-detection`, `--type-checks`, `--uninitialized-detection`, `--overflow-checks`, `--dangling-pointers`, `--alignment-checks`, `--provenance-tracking`, `--invalid-arithmetic`, `--stack-instrumentation`, `--stack-errors`, `--pointer-sanitizer`, `--memory-tagging`), stack and heap canaries (`--stack-canaries`, `--heap-canaries`, `--random-canaries`), `--memory-poisoning`, `--memory-leak-detection`, `--control-flow-integrity`, `--test-run`, `--format-string-checks`, `#pragma cccc config`, the `-C` and `-b` test-flag spellings and the `test_safety` test area. The VM heap (`-V`), `--thread-safety`, `--trap-fp-divzero`, double-free detection and `__builtin_*_overflow` stay. `__builtin_dynamic_object_size` answers only for heap and `alloca`/VLA storage; a stack object seen through an opaque pointer gives the conservative value.
 
+- Removed: SIMD vectors (`vector_size`, `ext_vector_type`, `neon_vector_type`, `neon_polyvector_type`, component selectors, `__builtin_shuffle`, `__builtin_convertvector`, the vector registers and opcodes, `-mavx`, `-mavx2`, `-mavx512f`) and Apple blocks (`^{ ... }`, block types, `__block`, `Block_copy`, `Block_release`, the debugger's block captures). The four vector attributes are errors and `__has_attribute` is 0 for them. A block is a syntax error.
+
 - Changed: `printf`/`scanf` format checking, including the `format` attribute, follows `-Wformat` (and so `-Wall`).
 
 - Changed: `-P` is accepted and ignored (`-E` never prints line markers). The docs for `-V`, the VM heap and `--thread-safety` moved to [vm-heap.md](docs/vm-heap.md), [threading.md](docs/threading.md) and [ffi.md](docs/ffi.md).
 
-- Fixed: `/` and `%` on unsigned vectors divide their lanes unsigned; they used to divide signed, so `0x80000000u / 2` in an `unsigned` vector gave a wrong lane.
-
-- Fixed: arithmetic, bitwise and comparison operators accept two vectors that differ only in signedness (`int4 + unsigned4`), as gcc and clang do; the result takes the left operand's type. A comparison runs unsigned under `--compiler-family=gcc` and in the left operand's type under `clang`, and `?:` accepts such arms under `clang`. OpenCL C still rejects the pair. See [attributes-vectors.md](docs/attributes-vectors.md#vector-operators).
-
-- Fixed: `-c=native`, `-m` and `-c=generated` write the implicit scalar to vector conversion at an initializer, assignment, argument or return in OpenCL C (`float4 v = 2.0f;`) as an explicit splat, so the host compiler accepts the output.
-
-- Fixed: an implicit conversion between vectors is checked at initializers (including file-scope and `static` ones), assignments, arguments and returns, as gcc and clang do. `--compiler-family=gcc` (the default) needs compatible vectors, so `int4 k = float4q` and `v2 g = v4q` are errors; `--compiler-family=clang` also accepts any same-size pair except two ext vectors of different shape. A vector to scalar, or a scalar argument or return to a vector, is an error. In OpenCL C a scalar splats (`float4 v = 2.0f;`). Ext vectors of three and four lanes no longer count as compatible. See [attributes-vectors.md](docs/attributes-vectors.md#vector-conversions).
-
-- Fixed: comparing a vector with a scalar (`v > 2`, `2 == v`) splats the scalar and gives the -1/0 mask, as gcc and clang do; it used to be rejected.
-
-- Added: clang's `ext_vector_type(N)`, `neon_vector_type(N)` and `neon_polyvector_type(N)` vectors. An ext vector takes `.xyzw`, `.rgba`, `.sN`, `.lo`, `.hi`, `.even` and `.odd` component selectors in C, reads and assigns several lanes at once, and splats a scalar operand; `__has_attribute` is 1 for all three, and they stay clang-only under `-E --output-compiler`. `matrix_type`, `address_space` and `noderef` are still ignored. See [attributes-vectors.md](docs/attributes-vectors.md#ext-vectors).
-
-- Fixed: a scalar added to, or splatted into, a vector of another element type converts first, so `float4 + 1` adds 1 and `int4 + 2.9f` adds 2; it used to leave the vector unchanged. `-c=native` output for an explicit `(float4)x` splat builds with gcc and clang.
-
-- Added: `vector_size` accepts any power-of-two size from the element size up to 64 bytes, so `float2`-style 8-byte and `char4`-style 4-byte vectors exist. OpenCL C gains `char2/3/4/8`, `uchar2/3/4/8`, `short2/3/4`, `ushort2/3/4`, `int2`, `uint2` and `float2`, and a swizzle such as `.xy` of a `float4` is a `float2`. Fixed: `&`, `|`, `^` and `~` on a 4-byte vector left the result zero. See [attributes-vectors.md](docs/attributes-vectors.md#vector-size).
-
 - Fixed: `__has_builtin` is 1 for every builtin cccc accepts, including `__builtin_nans`, `__builtin_atomic_thread_fence`, `__builtin_decimal_to_chars` and `__c11_atomic_fetch_add`; it was 0 for those. Under `--output-compiler`, a builtin that neither compiler has, such as `__builtin_quote`, or only one has, such as `__c11_atomic_fetch_add` under gcc, is a `-Wtarget-compiler` error and `__has_builtin` is 0 for it. A `<stdatomic.h>` dump uses `__atomic_thread_fence` and scaled `__atomic_fetch_add` under `--output-compiler=gcc`, so it builds with gcc. See [output-compiler.md](docs/output-compiler.md).
 
-- Fixed: `-E --output-compiler=gcc` reports `ext_vector_type`, `matrix_type`, `neon_vector_type`, `neon_polyvector_type`, `riscv_rvv_vector_bits`, `address_space` and `noderef`, which only clang has. cccc still ignores `matrix_type`, `riscv_rvv_vector_bits`, `address_space` and `noderef` with an `unknown attribute` warning.
+- Fixed: `-E --output-compiler=gcc` reports `matrix_type`, `riscv_rvv_vector_bits`, `address_space` and `noderef`, which only clang has. cccc still ignores them with an `unknown attribute` warning.
 
 - Added: gcc's and clang's statement assumption, `[[gnu::assume(e)]];`, `[[clang::assume(e)]];` and `__attribute__((assume(e)));`. The expression is type-checked and not evaluated. `__attribute__((assume(e)))` was an error. `-E` prints the vendor spellings as written, and `assume` anywhere but an empty statement is ignored with a `-Wunknown-attributes` warning. See [attributes.md](docs/attributes.md).
 
-- Added: `--output-compiler=gcc|clang|any` checks `-E` output against a compiler. An attribute, builtin, nested function or block that compiler lacks, such as `overloadable` under gcc, `__builtin_shuffle` under clang or a block under gcc, is a `-Wtarget-compiler` error, on by default; `-Wno-error=target-compiler` makes it a warning and `-Wno-target-compiler` silences it. `__has_attribute`, `__has_c_attribute` and `__has_builtin` answer as that compiler, and `__has_builtin` knows `__builtin_shuffle`, `__builtin_convertvector` and the decimal `inf`/`nan` builtins. See [output-compiler.md](docs/output-compiler.md).
+- Added: `--output-compiler=gcc|clang|any` checks `-E` output against a compiler. An attribute, builtin or nested function that compiler lacks, such as `overloadable` under gcc or a nested function under clang, is a `-Wtarget-compiler` error, on by default; `-Wno-error=target-compiler` makes it a warning and `-Wno-target-compiler` silences it. `__has_attribute`, `__has_c_attribute` and `__has_builtin` answer as that compiler, and `__has_builtin` knows the decimal `inf`/`nan` builtins. See [output-compiler.md](docs/output-compiler.md).
 
 - Fixed: `-E --attr-target=c23` prints Clang attributes as `[[clang::name]]` instead of `[[gnu::name]]`, which Clang ignored, and keeps `enable_if` and `diagnose_if`, which have no `[[ ]]` form, as `__attribute__`.
 
@@ -404,7 +390,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - Added: `-c=native` stores a pointer in a union or packed slot of a wide-`_BitInt` bit-field aggregate from a startup constructor.
 - Fixed: postfix `++` and `--` on a `_Bool` yield the old value.
 - Fixed: the wide `printf` family copies the format's terminating NUL.
-- Fixed: `make` rebuilds `./cccc` after an edit to `src/ops.c` or a `src` header.
+- Fixed: `make` rebuilds `./cccc` after an edit to `src/core/ops.c` or a `src` header.
 - Fixed: `test_msan` no longer reports libffi's uninstrumented return, host-call out-parameters or callback arguments as uninitialised.
 
 ## [0.27.0] - 2026-10-28

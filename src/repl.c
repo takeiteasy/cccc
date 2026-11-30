@@ -399,7 +399,7 @@ static void repl_print_pending_error(VirtualMachine *vm) {
 // ---------------------------------------------------------------------
 // Expression execution: run a compiled zero-argument wrapper function once
 // on the persistent VM and read its result, mirroring the save/reset/run/
-// restore pattern execute_macro_fn (src/macros.c) uses for comptime macro
+// restore pattern execute_macro_fn (src/cccc/macros.c) uses for comptime macro
 // bodies -- but reading the *runtime* return registers (REG_A0 / FREG_A0)
 // rather than a comptime AST-node result.
 // ---------------------------------------------------------------------
@@ -695,7 +695,7 @@ int cc_repl_eval(VirtualMachine *vm, const char *expr, long long *result) {
 // Session setup and main loop
 // ---------------------------------------------------------------------
 
-// Mirrors the stack-setup portion of cc_run_at (src/vm.c) -- reserving the
+// Mirrors the stack-setup portion of cc_run_at (src/core/vm.c) -- reserving the
 // full poolsize_max range but only committing poolsize, and recording
 // initial_sp/initial_bp so repl_exec_wrapper can reset to a clean stack
 // before every evaluation, exactly like execute_macro_fn does for comptime

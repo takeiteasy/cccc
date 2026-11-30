@@ -3,7 +3,7 @@
 // Previously this silently left the region zero-filled:
 // gvar_initializer/write_gvar_data only knew how to serialize a populated
 // Initializer children[] tree or a constant scalar expr, and fell through
-// both for a struct/array/vector-typed init->expr referencing the compound
+// both for a struct/array-typed init->expr referencing the compound
 // literal's anonymous global. Fixed by (1) forcing a compound literal
 // parsed while building a global/static initializer to resolve to an
 // anonymous constant global (in_const_gvar_init, parse.c), even without its
@@ -13,7 +13,7 @@
 //
 // NOTE: this does NOT extend to copying an arbitrary global by value
 // (`struct T x = y;`) -- real GCC/clang reject that too (see
-// test_gvar_init_non_constant_error.c and its sibling for the vector case);
+// test_gvar_init_non_constant_error.c);
 // only a compound literal's own synthesized global is treated as constant
 // (Obj.is_compound_literal gates the splice-in path).
 
@@ -22,13 +22,8 @@ struct P {
     int y;
 };
 
-typedef float v4sf __attribute__((vector_size(16)));
-
 // File-scope: compound literal as the entire initializer.
 struct P g1 = (struct P){5, 6};
-
-// File-scope: vector via compound literal.
-v4sf gv = (v4sf){1.0f, 2.0f, 3.0f, 4.0f};
 
 // Array mixing a compound-literal element with a braced element.
 struct P garr[2] = {(struct P){7, 8}, {9, 10}};
@@ -50,11 +45,6 @@ int main(void) {
         return 1;
     if (g1.y != 6)
         return 2;
-
-    if (gv[0] != 1.0f)
-        return 3;
-    if (gv[3] != 4.0f)
-        return 4;
 
     if (garr[0].x != 7)
         return 5;

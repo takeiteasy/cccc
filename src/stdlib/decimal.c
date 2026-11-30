@@ -7,7 +7,7 @@
 //
 // All entry points take/return raw byte pointers so no BID type needs to
 // appear in a VM header; `w` is the width code 0=_Decimal32, 1=_Decimal64,
-// 2=_Decimal128. Called directly from src/ops.c's DADD/DSUB/... handlers
+// 2=_Decimal128. Called directly from src/core/ops.c's DADD/DSUB/... handlers
 // (not FFI-registered -- this is an internal shim, not a stdlib module).
 //
 // Performance placeholder: every operation below is an out-of-line call

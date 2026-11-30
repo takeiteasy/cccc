@@ -1,7 +1,7 @@
 // buffalo tracker #19: every generated wrapper around a struct-returning
 // call carried a dead, unused local under -c=generated/-c=native.
 //
-// funcall() (src/parse_postfix.c) allocates a caller-side struct-return
+// funcall() (src/core/parse_postfix.c) allocates a caller-side struct-return
 // slot -- an empty-named Obj on Node.ret_buffer -- for every call whose
 // return type is TY_STRUCT/TY_UNION. That slot is a VM-codegen-only
 // concept: the RETBUF/VSTR convention (codegen_expr.c/codegen_emit.c)

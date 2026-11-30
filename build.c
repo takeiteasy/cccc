@@ -36,6 +36,7 @@
 // architectures not listed above.
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 // ---- libffi probing -------------------------------------------------------
@@ -381,7 +382,7 @@ static BuildTarget *embed_lib(Builder *ctx, BuildTarget *bt) {
 static void add_cccc_sources(Builder *ctx, BuildTarget *t) {
     for (int i = 0; cccc_source_globs[i]; i++)
         AddSourcesGlob(t, cccc_source_globs[i]);
-    ExcludeSource(t, "src/ops.c");
+    ExcludeSource(t, "src/core/ops.c");
     ExcludeSource(t, "src/std_table.c"); // linked via embed_lib()
     ExcludeSource(t, "src/shim_table.c");
 }
@@ -1482,7 +1483,7 @@ static void ouroboros_object_name(const char *src, char *out, size_t cap) {
 static void ouroboros_link_objects(Builder *ctx, BuildTarget *exe,
                                    const char *pattern) {
     for (const char **f = GlobFiles(ctx, pattern); *f; f++) {
-        if (!strcmp(*f, "src/ops.c") || !strcmp(*f, "src/cccc/main.c"))
+        if (!strcmp(*f, "src/core/ops.c") || !strcmp(*f, "src/cccc/main.c"))
             continue;
         char name[256];
         ouroboros_object_name(*f, name, sizeof(name));
@@ -1521,7 +1522,7 @@ BuildTarget *ouroboros_single(Builder *ctx) {
     SetOutput(t, "cccc-ouroboros-single");
     for (int i = 0; cccc_source_globs[i]; i++)
         AddSourcesGlob(t, cccc_source_globs[i]);
-    ExcludeSource(t, "src/ops.c");
+    ExcludeSource(t, "src/core/ops.c");
     ouroboros_compile_flags(ctx, t);
     ouroboros_link_flags(ctx, t);
     return ouroboros_smoke(ctx, t, "ouroboros-single-smoke");

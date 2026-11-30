@@ -93,7 +93,7 @@ enum {
 
    NOTE: this #define/#undef pair is dropped from -c=native/-m's own
    auto-captured directive replay entirely (line_is_threads_h_private_alias_directive(),
-   src/serialize_program.c) -- do not "fix" a leaked-macro collision here by
+   src/core/serialize_program.c) -- do not "fix" a leaked-macro collision here by
    adding a matching #undef right after call_once's prototype below. An
    #undef living in this header affects CCCC's OWN preprocessing too (it
    isn't a native-output-only construct), which un-defines the alias before

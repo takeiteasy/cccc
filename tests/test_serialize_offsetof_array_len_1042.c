@@ -1,8 +1,8 @@
 // Ticket #1042(d): include/stddef.h's own offsetof expansion,
 // `(size_t)&(((type *)0)->member)`, is a compile-time integer constant
-// expression per C11 6.6p9 -- but is_const_expr() (src/parse_analysis.c)
+// expression per C11 6.6p9 -- but is_const_expr() (src/core/parse_analysis.c)
 // had no ND_ADDR/ND_DEREF arm at all, so array_dimensions()
-// (src/parse_types.c) misclassified `char padding[offsetof(T, m)]` as a
+// (src/core/parse_types.c) misclassified `char padding[offsetof(T, m)]` as a
 // VLA (a variable-length array). vla_of() (src/type.c) hard-codes VLA
 // objects to size 8, so this was a real, live VM bug independent of
 // -c=native: `sizeof` of anything containing such a member was simply

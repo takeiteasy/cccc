@@ -591,7 +591,7 @@ int test_compat_unanimous(void) {
 
 // #1122: file-scope initializers wider than 8 bytes (__int128,
 // _BitInt(65..128), long double, _Complex) used to crash write_gvar_data
-// (`internal error at src/parse_init.c:1601`) at parse time -- and, for the
+// (`internal error at src/core/parse_init.c:1601`) at parse time -- and, for the
 // scalar tail specifically, would have silently truncated to 64 bits even
 // if the crash were merely papered over, since eval2 is int64_t end-to-end.
 // These fold via eval_wide, which reuses the same src/stdlib/wide_bitint.c
@@ -630,7 +630,7 @@ struct WideBitfield1122 {
     // #1122: a `T f : 64` bitfield's mask was computed as `1ULL <<
     // mem->bit_width` for bit_width==64 -- UB, observed to evaluate to 0 on
     // this host, silently discarding the entire field on both the global-
-    // initializer RMW path (src/parse_init.c) and ordinary runtime bitfield
+    // initializer RMW path (src/core/parse_init.c) and ordinary runtime bitfield
     // load/store (src/codegen_expr.c).
     unsigned long long f : 64;
 };
@@ -679,7 +679,7 @@ int test_wide_global_init(void) {
 
     // Wide bitfield RMW in a global initializer: read_buf/write_buf only
     // handled sizes up to 8, so a `_BitInt(128) f : 100;` member crashed
-    // (`internal error at src/parse_init.c:1587`) rather than working the
+    // (`internal error at src/core/parse_init.c:1587`) rather than working the
     // way it already did for a local of the same type.
     //
     // #1126 (RESOLVED): serialize_init_bytes's own global-initializer

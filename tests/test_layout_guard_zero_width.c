@@ -3,7 +3,7 @@
 //
 // Whether a width-0 unnamed bit-field contributes its type's alignment to the
 // struct follows the real AAPCS64 rule (see CCCC_ALIGN_ANON_BITFIELDS in
-// src/parse_types.c). A host compiler that disagrees fails the -c=native layout
+// src/core/parse_types.c). A host compiler that disagrees fails the -c=native layout
 // guard, correctly: the emitted C would be miscompiled.
 
 struct tc_layoutguard_zero_width {

@@ -34,7 +34,7 @@ Ubuntu's plain `cc` is gcc, which rejects `-std=c23`, and `ubuntu-24.04-arm` pre
 | Variable | Selects | Default search |
 |---|---|---|
 | `CC` | The compiler `make` uses (`CC ?= cc` in the Makefile) | `cc` |
-| `CCCC_BUILD_CC` | What `./cccc --build build.c` compiles and links with, including cccc's own release build (`cccc_find_build_cc()`, `src/vm.c`) | `cc`, `clang`, `gcc` in that order |
+| `CCCC_BUILD_CC` | What `./cccc --build build.c` compiles and links with, including cccc's own release build (`cccc_find_build_cc()`, `src/core/vm.c`) | `cc`, `clang`, `gcc` in that order |
 | `CCCC_NATIVE_CC` | What `-c=native` hands its generated C to (`cccc_find_native_cc()`), used by the native pass of the suites | Same |
 
 The last two ignore `CC` and each other. They were once one variable, so pointing `CCCC_NATIVE_CC` at another compiler family silently retargeted the compiler that builds cccc itself. A `-c=native` compile on a gcc host no longer fails outright, because the `-std` ladder now probes the implicit-default and explicit `--std=` cases ([native-std.md](native-std.md)).
@@ -90,7 +90,7 @@ MSan is Linux-only (clang). The `linux-aarch64` release job runs `test_msan` on 
 ./cccc --build build.c --build-target=linux_amd64_msan_test
 ```
 
-The host libc and libffi are not MSan-instrumented, so `cccc_call_native_function` (`src/ops.c`) marks host-call results, the bytes a host function writes through its pointer arguments, returned host allocations and guest-callback arguments as initialised.[^msan] In a container, run with `--security-opt seccomp=unconfined`; on a hosted runner, lower `vm.mmap_rnd_bits` to 28.
+The host libc and libffi are not MSan-instrumented, so `cccc_call_native_function` (`src/core/ops.c`) marks host-call results, the bytes a host function writes through its pointer arguments, returned host allocations and guest-callback arguments as initialised.[^msan] In a container, run with `--security-opt seccomp=unconfined`; on a hosted runner, lower `vm.mmap_rnd_bits` to 28.
 
 [^msan]: Stack buffers use a fixed 4096-byte window, so a larger buffer filled by an unclassified host function can stay partly poisoned (#1873).
 

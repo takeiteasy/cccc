@@ -14,7 +14,7 @@
 // which includes <tgmath.h> before <math.h> exactly like this file.
 //
 // Fixed by tracking whether <tgmath.h> was already replayed
-// (seen_tgmath_h, src/serialize_program.c) and only substituting CCCC's
+// (seen_tgmath_h, src/core/serialize_program.c) and only substituting CCCC's
 // own math.h/float.h when it wasn't -- source order after tgmath.h falls
 // back to the ordinary replay (the real host's math.h, already correctly
 // active via tgmath.h's own internal include), matching the safe

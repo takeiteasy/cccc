@@ -15,7 +15,7 @@
 //     'catclose'"/'catgets'/'catopen'"). Fixed by preserving a from_include
 //     pointer typedef's alias when serializing a bodiless declaration's
 //     parameter/return types (serialize_aliased_ptr_type_decl,
-//     src/serialize_type.c).
+//     src/core/serialize_type.c).
 //
 // setpriority()/catopen()/catgets()/catclose() are only referenced (never
 // invoked) behind an always-false volatile guard -- is_used still fires at

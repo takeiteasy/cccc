@@ -37,7 +37,7 @@
  *   - glibc x86_64:    long[8] + int + sigset_t(128)    = 200 bytes
  *   - glibc aarch64:   ulonglong[22] + int + sigset_t   = 312 bytes  (max)
  * 40 long longs (320 bytes) covers the measured max with headroom. The VM
- * itself only ever indexes slots [0]-[15] (src/ops.c SETJMP/LONGJMP) --
+ * itself only ever indexes slots [0]-[15] (src/core/ops.c SETJMP/LONGJMP) --
  * the rest exists solely so a -c=native build's real host setjmp/longjmp
  * has somewhere safe to write.
  *

@@ -791,7 +791,7 @@ int test_c23_bitint_wide(void) {
 // A bitfield whose declared type is a wide _BitInt(N > 128) --
 // beyond even the __int128 native/-m serializer container. The container
 // read/write codegen (src/codegen_expr.c) and the parse-time global-init RMW
-// (src/parse_init.c) used to assume the storage unit fit a single 64-bit
+// (src/core/parse_init.c) used to assume the storage unit fit a single 64-bit
 // register or one whole-container word array respectively; neither holds once
 // mem->ty->size > 8 and > 16. This is the ticket's own literal repro
 // (`_BitInt(256) f : 193;`), plus the unsigned counterpart and a

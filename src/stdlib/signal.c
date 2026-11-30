@@ -22,8 +22,8 @@ void _cccc_sig_shim(int sig) {
 // sa_sigaction / SA_SIGINFO (#745)
 //
 // Adds the three-argument signal handler form registerable via sigaction()'s
-// SA_SIGINFO flag. The dispatch loop's pending-signal poll (src/vm.c) and
-// op_VRAISE_fn (src/ops.c) both check slot->sa_flags & SA_SIGINFO before
+// SA_SIGINFO flag. The dispatch loop's pending-signal poll (src/core/vm.c) and
+// op_VRAISE_fn (src/core/ops.c) both check slot->sa_flags & SA_SIGINFO before
 // entering a guest handler and, if set, additionally populate REG_A1 with a
 // pointer to a guest-layout siginfo_t and REG_A2 with a (currently
 // unmodelled) ucontext pointer.
@@ -145,7 +145,7 @@ long long cccc_guest_siginfo_for(int sig, int synthesized) {
 // sp watermark rather than a dedicated opcode.
 // #877: pushes a SigFrame carrying a full register-file snapshot, used for
 // ASYNC delivery only (the dispatch loop's pending-signal poll and the
-// SIGEV_THREAD poll, both in src/vm.c). Async delivery can land between
+// SIGEV_THREAD poll, both in src/core/vm.c). Async delivery can land between
 // ANY two bytecode instructions -- not just at a call boundary -- so
 // unlike synchronous raise()/VRAISE (which runs at a call boundary, where
 // the normal caller-saved ABI already protects the interrupted code) it
@@ -172,7 +172,6 @@ static void push_async_frame(VirtualMachine *vm, int sig,
         AsyncRegSave *save = &vm->async_reg_saves[vm->sig_depth];
         memcpy(save->regs, vm->regs, sizeof(save->regs));
         memcpy(save->fregs, vm->fregs, sizeof(save->fregs));
-        memcpy(save->vregs, vm->vregs, sizeof(save->vregs));
         f->save_slot = vm->sig_depth;
     }
     /* If the malloc failed, save_slot stays -1 -- the frame still tracks
@@ -182,7 +181,7 @@ static void push_async_frame(VirtualMachine *vm, int sig,
     vm->sig_depth++;
 }
 
-// #877: SIGEV_THREAD poll (src/vm.c) has no SigSlot/sa_mask of its own to
+// #877: SIGEV_THREAD poll (src/core/vm.c) has no SigSlot/sa_mask of its own to
 // enforce, just needs the same register-snapshot protection as a real
 // signal. saved_blocked is vm->sig_blocked unchanged, so the eventual
 // unwind in cccc_signal_poll_handler_returns is a no-op for the mask.
@@ -245,7 +244,6 @@ void cccc_signal_poll_handler_returns(VirtualMachine *vm) {
             AsyncRegSave *save = &vm->async_reg_saves[f->save_slot];
             memcpy(vm->regs, save->regs, sizeof(save->regs));
             memcpy(vm->fregs, save->fregs, sizeof(save->fregs));
-            memcpy(vm->vregs, save->vregs, sizeof(save->vregs));
         }
         /* A signal deferred while blocked may now be deliverable. */
         _cccc_any_pending = 1;

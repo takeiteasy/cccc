@@ -1277,11 +1277,11 @@ void serialize_canonical_const_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
 }
 
 // #1105: dlopen/dlsym/dlclose/dlerror shims that reproduce the VM's own
-// dynamic-library registry (cccc_rt_dlopen/dlsym/dlclose/dlerror, src/vm.c)
-// instead of forwarding straight to the host libdl. Ported deliberately,
-// not incidentally: the VM's dlclose refuses to close a handle with any
-// still-"live" dlsym'd symbol (`live_symbol_count > 0`, and that count is
-// never decremented -- there is no "un-dlsym" in the VM's own model), which
+// dynamic-library registry (cccc_rt_dlopen/dlsym/dlclose/dlerror,
+// src/core/vm.c) instead of forwarding straight to the host libdl. Ported
+// deliberately, not incidentally: the VM's dlclose refuses to close a handle
+// with any still-"live" dlsym'd symbol (`live_symbol_count > 0`, and that count
+// is never decremented -- there is no "un-dlsym" in the VM's own model), which
 // a bare host dlclose() does not enforce. Reproducing that refusal natively
 // is a deliberate policy choice (ticket #1105, user sign-off) that trades
 // away otherwise-valid POSIX code (`h=dlopen(); f=dlsym(h,...);
@@ -1292,7 +1292,7 @@ void serialize_canonical_const_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
 // Registry design note: a table keyed by the *host* handle would be wrong
 // -- dlopen(NULL) returns the very same pointer on every call, while the
 // VM mints a fresh token (with its own live-symbol count starting at 0)
-// per dlopen (cccc_add_dynamic_library, src/vm.c). Two dlopen(NULL) calls
+// per dlopen (cccc_add_dynamic_library, src/core/vm.c). Two dlopen(NULL) calls
 // in the same process -- exactly what tests/suites/test_suite_ffi.c's
 // test_dlfcn/test_dlfcn_close_no_symbols/test_dlfcn_missing do, back to
 // back, under --testing=native's single generated harness process -- would
@@ -1315,7 +1315,7 @@ void serialize_canonical_const_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
 // `vm->dyn_error` is one field shared by every guest thread under the GIL
 // -- but a deliberate improvement a native binary can afford now that
 // there is no GIL serializing concurrent dl* calls. dlerror() itself does
-// NOT clear the slot on read, matching cccc_rt_dlerror (src/vm.c) exactly;
+// NOT clear the slot on read, matching cccc_rt_dlerror (src/core/vm.c) exactly;
 // each of dlopen/dlsym/dlclose clears it on entry instead, also matching
 // cccc_clear_dyn_error's own call sites.
 //

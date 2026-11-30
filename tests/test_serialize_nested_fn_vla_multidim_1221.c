@@ -8,7 +8,7 @@
 // a VLA with a fixed inner extent, `int v[n][3]`). The env-struct field
 // would need to be `int (*)[][m]`, a pointer to an array of incomplete
 // element type -- illegal C, since an array's element type must itself be
-// complete. record_nested_upvar() (src/serialize_program.c) rejects this
+// complete. record_nested_upvar() (src/core/serialize_program.c) rejects this
 // shape with a diagnostic naming it explicitly rather than emitting broken
 // C.
 static int outer(void) {

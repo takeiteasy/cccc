@@ -177,31 +177,6 @@ void gen_function(VirtualMachine *vm, Obj *fn) {
     vm->compiler.ent3_base_stack  = stack_size;
     vm->compiler.ent3_extra_stack = 0;
 
-    // Allocate heap storage for __block variables
-    // Each __block variable gets heap allocation of its type's size
-    // The heap pointer is stored in the variable's stack slot
-    for (Obj *var = obj_fn(fn)->locals; var; var = var->next) {
-        if (var->is_block_var) {
-            // Allocate heap memory for this __block variable via ALCB, not
-            // MALC (#979) -- the box is compiler-internal storage the guest
-            // never frees directly, so it must not appear in a leak report.
-            // ALCB (not ALCA -- #981's prerequisite) has MALC's exact
-            // register shape (size=A0, result=A0), but tags the AllocHeader
-            // as ALLOC_KIND_BLOCK_BOX rather than ALLOC_KIND_FRAME, since a
-            // __block box may legitimately outlive this frame (Block_copy)
-            // while alloca/VLA storage never does.
-            emit_li3(vm, REG_A0, var->ty->size);
-            emit(vm, ALCB);
-            // Store the heap pointer in the variable's stack slot
-            int r_addr = alloc_temp_reg();
-            // Slot address only feeds the immediate store below (#676).
-            emit_lea3(vm, r_addr,
-                      var->offset);             // Address of stack slot
-            emit_rr(vm, STR_D, REG_A0, r_addr); // Store heap pointer in slot
-            free_temp_reg(r_addr);
-        }
-    }
-
     // #1137: a slot-resident over-aligned scalar param (e.g. a 16-aligned
     // long double) lives at its positional ENT3 spill slot, which is only
     // 8-aligned. assign_stack_offsets gave it a padded slot (param->offset);
@@ -229,8 +204,8 @@ void gen_function(VirtualMachine *vm, Obj *fn) {
     // caller's argument for this function's whole lifetime. Every real
     // host C compiler, and -c=native, copies the argument; only the VM's
     // own calling convention didn't. Fixed here, once, in the callee's own
-    // prologue (rather than at each caller-side arg-passing site, #714's
-    // vector/decimal shape): copy each struct/union param into a fresh
+    // prologue (rather than at each caller-side arg-passing site, as for
+    // decimal): copy each struct/union param into a fresh
     // frame-local scratch slot and rebind the param's own slot to point at
     // the copy instead of the caller's object. Every downstream reader
     // (gen_addr's by-pointer param branch, the
@@ -366,26 +341,26 @@ static void sort_init_entries(CCCCInitEntry *list, int count, bool ascending) {
     }
 }
 
-// Allocate the RETBUF rotating pool (struct/union/vector/wide-_BitInt
+// Allocate the RETBUF rotating pool (struct/union/wide-_BitInt
 // returns) at the current end of the data segment. Idempotent -- guarded on
 // slot 0 being unset -- so it is safe to call from gen()'s whole-program
 // pass, cc_repl_compile_new()'s incremental pass, and
 // compile_macro_program()'s comptime pass without double-allocating.
 // cc_repl_compile_new() must call this too: before #666 it never did, so
 // any REPL expression (or debugger conditional-breakpoint expression, which
-// shares cc_repl_compile_new) returning a struct/union/vector hit "return
+// shares cc_repl_compile_new) returning a struct/union hit "return
 // buffer pool was never allocated" at RETBUF-execution time.
-// compile_macro_program() (src/macros.c) must call it for the same reason: a
-// [[cccc::comptime]] function body returning a struct/union/vector by value hit
+// compile_macro_program() (src/cccc/macros.c) must call it for the same reason:
+// a
+// [[cccc::comptime]] function body returning a struct/union by value hit
 // the identical fault before this call site existed.
 void cc_alloc_return_buffer_pool(VirtualMachine *vm) {
     if (vm->compiler.return_buffer_pool[0] != NULL)
         return;
     for (int i = 0; i < RETURN_BUFFER_POOL_SIZE; i++) {
         // #1136: align to CCCC_MAX_DATA_ALIGN, not a hardcoded 8 -- this
-        // pool backs by-value struct/union/vector/wide-_BitInt returns, and
-        // a vector return (#722, up to 64-byte alignment) needs the wider
-        // boundary just as much as a global of the same type would.
+        // pool backs by-value struct/union/wide-_BitInt returns, which need
+        // the wider boundary just as much as a global of the same type would.
         long long offset = vm->data_ptr - vm->data_seg;
         offset           = (offset + (CCCC_MAX_DATA_ALIGN - 1)) &
                            ~(long long)(CCCC_MAX_DATA_ALIGN - 1);
@@ -1095,7 +1070,7 @@ void cc_repl_compile_new_marked(VirtualMachine *vm, Obj *old_head,
     }
 
     // #666: the RETBUF pool must exist before any incrementally-compiled
-    // expression executes a struct/union/vector-returning call or return
+    // expression executes a struct/union-returning call or return
     // statement -- allocated here (not inside the !vm->text_seg block
     // above) so it is correct regardless of whether this call or an earlier
     // whole-program gen() allocated the segments first. Idempotent.

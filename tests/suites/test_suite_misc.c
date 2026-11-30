@@ -806,38 +806,26 @@ int test_coalesce(void) {
 }
 
 // [from test_block_partial_init]
-// Regression #473: __block aggregate partial-init must zero unspecified
-// elements.
+// Regression #473: aggregate partial-init must zero unspecified elements.
 [[cccc::test(return = 42)]]
-int test_block_partial_init(void) {
+int test_partial_init_zeroes_rest(void) {
     struct BpS {
         int  a;
         char b;
         long c;
         char d[8];
     };
-    __block int x[4] = {1};
+    int x[4] = {1};
     if (x[0] != 1)
         return 1;
     if (x[1] != 0 || x[2] != 0 || x[3] != 0)
         return 2;
-    __block struct BpS s = {.a = 42};
+    struct BpS s = {.a = 42};
     if (s.a != 42 || s.b != 0 || s.c != 0)
         return 3;
     for (int i = 0; i < 8; i++)
         if (s.d[i] != 0)
             return 4;
-    __block int arr[4]  = {99};
-    __block int result  = 0;
-    void (^check)(void) = ^{
-      if (arr[0] != 99)
-          result = 5;
-      if (arr[1] != 0 || arr[2] != 0 || arr[3] != 0)
-          result = 6;
-    };
-    check();
-    if (result)
-        return result;
     return 42;
 }
 

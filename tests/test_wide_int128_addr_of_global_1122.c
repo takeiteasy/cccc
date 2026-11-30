@@ -15,7 +15,7 @@
 // earlier, broader version of this guard also rejected offsetof(T, m) in a
 // constant expression, since offsetof's `&(((T*)0)->m)` expansion bottoms
 // an ND_MEMBER/ND_DEREF chain out at a null-pointer constant and folds fine
-// with label==NULL -- see eval_rval's own comment in src/parse_analysis.c.
+// with label==NULL -- see eval_rval's own comment in src/core/parse_analysis.c.
 static int      x;
 static __int128 g = (__int128)&x;
 

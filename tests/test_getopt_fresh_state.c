@@ -11,7 +11,7 @@
 // test_getopt_state_shims.c, which legitimately re-parses a second,
 // unrelated argv mid-process and needs its own reset for that) -- the
 // whole point of this test is to prove cc_run() does that reset
-// (cccc_reset_getopt_state(), src/vm.c) before the guest's very first
+// (cccc_reset_getopt_state(), src/core/vm.c) before the guest's very first
 // getopt() call, matching how a real freshly-exec'd process would start.
 
 #include <getopt.h>

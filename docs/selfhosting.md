@@ -41,7 +41,7 @@ Building with the release `cccc` takes about 22 seconds on an Apple M1; see [ben
 | Suites | `--build-target=test_ouroboros` passes every `tests/suites` suite in VM mode and its `-c=native` results match `build/cccc`'s. |
 | Loose tests | All `tests/test_*.c` and `tests/macros/test_*.c` pass |
 
-`tests/host/test_watch_selfhost.c` builds `src/watch.c` next to a small driver and checks that a real file change is seen; `tests/host/test_sdk_headers.c` covers `va_list`, `__signed` and the SDK-only declarations under the SDK headers.
+`tests/host/test_sdk_headers.c` covers `va_list`, `__signed` and the SDK-only declarations under the SDK headers.
 
 ## Host values
 

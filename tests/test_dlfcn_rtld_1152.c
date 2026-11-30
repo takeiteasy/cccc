@@ -61,7 +61,7 @@ int main(void) {
 
     // Bare RTLD_LOCAL, no explicit binding mode: on macOS RTLD_LOCAL is
     // now 0x4 (not glibc's 0x0), so `mode ? mode : RTLD_LAZY`
-    // (cccc_rt_dlopen, src/vm.c; the emitted -c=native shim,
+    // (cccc_rt_dlopen, src/core/vm.c; the emitted -c=native shim,
     // src/serialize_shims.c) no longer falls back to RTLD_LAZY here --
     // it calls the real dlopen() with RTLD_LOCAL and neither RTLD_LAZY
     // nor RTLD_NOW set. Confirms that still succeeds on both backends.

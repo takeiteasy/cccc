@@ -1,10 +1,10 @@
 // EnumConstantValue()/__builtin_ast_enum_constant_value must round-trip the
 // full int64_t range of a C23 wide-underlying-type enum constant. The FFI
 // registration for this builtin used to be hand-typed as `int` in
-// src/macros.c's forward-declaration block (while reflection.h and
+// src/cccc/macros.c's forward-declaration block (while reflection.h and
 // reflection.c both correctly said int64_t) -- a conflicting-declaration
 // signature drift that would truncate any constant beyond INT32_MAX.
-// include/cccc/reflection.h is now #include'd by both src/macros.c and
+// include/cccc/reflection.h is now #include'd by both src/cccc/macros.c and
 // src/reflection.c, so that class of drift is a compile error instead.
 
 enum BigVal : long long {

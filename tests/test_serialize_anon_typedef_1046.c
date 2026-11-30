@@ -9,8 +9,8 @@
 // type nobody uses by value. Host compiler error: "unknown type name 'P'".
 //
 // The ticket's own title/body blamed segment_declarator_name()
-// (src/macros.c) for missing brace-depth tracking -- that tracking already
-// landed under #951 (src/macros.c:406-476) and isn't the defect here; this
+// (src/cccc/macros.c) for missing brace-depth tracking -- that tracking already
+// landed under #951 (src/cccc/macros.c:406-476) and isn't the defect here; this
 // reproduces with no comptime/macro involvement at all. Root-caused and
 // re-scoped during triage.
 //

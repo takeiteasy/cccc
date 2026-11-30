@@ -212,7 +212,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | Guide | Covers |
 |---|---|
 | [attributes.md](docs/attributes.md) | *hub* — `__attribute__`, `[[...]]` and `@name` support |
-| [output-compiler.md](docs/output-compiler.md) | `-E --output-compiler`: attributes, builtins, nested functions and blocks a gcc or clang dump lacks |
+| [output-compiler.md](docs/output-compiler.md) | `-E --output-compiler`: attributes, builtins and nested functions a gcc or clang dump lacks |
 | [types.md](docs/types.md) | Type compatibility, `_Generic`, `--compiler-family` |
 | [coverage.md](docs/coverage.md) | C89–C23 and extension support table |
 | [stdlib.md](docs/stdlib.md) | Standard-library and POSIX header support table |
@@ -272,8 +272,6 @@ Options:
 	   --compiler-family=FAM  Host family CCCC's front end models where gcc/clang
 	                         disagree (__builtin_types_compatible_p, -Wauto-declarator):
 	                         gcc (default), clang, auto (probe CCCC_NATIVE_CC)
-	   -mavx, -mavx2, -mavx512f  x86_64 only: define __AVX__ et al, raise gcc's C11
-	                         _Alignof(vector) cap to 32/64, forward to -c=native's cc
 	   --emit-cccc           Preserve CCCC dialect syntax ([[cccc::...]], @-attrs, 
 	                         cccc-only #includes) in -E/-m/-c=native/-c=generated output
 	                         instead of stripping it to portable C. With -c=native, the usual

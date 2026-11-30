@@ -5,7 +5,7 @@
 // spellings in a single TU was included twice and every `static inline`
 // helper in it was redefined ("redefinition of ..."). A real host cc does
 // not hit this because its `#pragma once` is inode/realpath-based. This is
-// the exact shape src/macros.c trips: it includes both "./internal.h" and
+// the exact shape src/cccc/macros.c trips: it includes both "./internal.h" and
 // "./parse_internal.h", and the latter's own `#include "./internal.h"`
 // resolves against its own directory to a different string
 // ("src/././internal.h" vs "src/./internal.h").

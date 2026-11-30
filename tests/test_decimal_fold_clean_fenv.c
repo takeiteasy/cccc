@@ -19,7 +19,7 @@
 // floating/decimal literal's extent via a host strtold() call whose value
 // is discarded but whose side effect isn't (strtold("1.1", NULL) alone sets
 // FE_UNDERFLOW on at least one verified platform) -- see cc_run()'s
-// pre-execution fenv reset in src/vm.c.
+// pre-execution fenv reset in src/core/vm.c.
 
 #include <fenv.h>
 

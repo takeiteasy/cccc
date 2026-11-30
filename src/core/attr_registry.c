@@ -102,7 +102,6 @@ static const AttrDef attr_table[] = {
     GNU_ROW("sentinel", 0, attr_sentinel),
     GNU_ROW("alloc_size", 0, attr_alloc_size),
     GNU_ROW("malloc", 0, attr_malloc, .msvc_name = "restrict"),
-    GNU_ROW("vector_size", 0, attr_vector_size),
     GCC_ROW("designated_init", 0, attr_designated_init),
     GNU_ROW("gnu_inline", 0, attr_gnu_inline),
     GNU_ROW("constructor", 0, attr_constructor),
@@ -111,9 +110,15 @@ static const AttrDef attr_table[] = {
     // gcc has it too, as `__attribute__` and `[[gnu::unavailable]]`.
     {"unavailable", ATTR_GNU, true, 0, 0, ATTR_NS_GNU, ATTR_NS_CLANG,
      ATTR_CC_BOTH, 0, attr_unavailable},
-    CLANG_ROW("ext_vector_type", 0, attr_ext_vector_type),
-    CLANG_ROW("neon_vector_type", 0, attr_neon_vector_type),
-    CLANG_ROW("neon_polyvector_type", 0, attr_neon_polyvector_type),
+    // Vectors are cut: __has_attribute reports 0 and use is an error.
+    {"vector_size", ATTR_GNU, false, 0, 0, ATTR_NS_GNU, ATTR_NS_GNU,
+     ATTR_CC_BOTH, 0, attr_unsupported_vector},
+    {"ext_vector_type", ATTR_GNU, false, 0, 0, 0, ATTR_NS_CLANG, ATTR_CC_CLANG,
+     0, attr_unsupported_vector},
+    {"neon_vector_type", ATTR_GNU, false, 0, 0, 0, ATTR_NS_CLANG, ATTR_CC_CLANG,
+     0, attr_unsupported_vector},
+    {"neon_polyvector_type", ATTR_GNU, false, 0, 0, 0, ATTR_NS_CLANG,
+     ATTR_CC_CLANG, 0, attr_unsupported_vector},
     // Cut with the overloading it served; reported, never applied.
     CLANG_GNU_REPORT_ROW("overloadable"),
     CLANG_GNU_REPORT_ROW("enable_if"),

@@ -11,7 +11,7 @@
 // ever set on the FFI-call path, ops.c) -- so the trampoline must be
 // async-signal-safe-equivalent: it only latches a pending cookie, mirroring
 // _cccc_sig_shim() in src/stdlib/signal.c. The VM's own dispatch loop
-// (src/vm.c, right after its pending-signal poll) picks the cookie up at
+// (src/core/vm.c, right after its pending-signal poll) picks the cookie up at
 // its existing safe point and runs the guest sigev_notify_function there.
 // This is deferred delivery on the VM thread, not concurrent execution on
 // the notification thread -- a guest blocked inside a host call only
@@ -32,7 +32,7 @@ static SigevCookie     g_sigev_cookies[CCCC_SIGEV_MAX];
 static pthread_mutex_t g_sigev_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 // Mirrors _cccc_pending/_cccc_any_pending in src/stdlib/signal.c; polled by
-// the same dispatch-loop safe point (src/vm.c).
+// the same dispatch-loop safe point (src/core/vm.c).
 volatile sig_atomic_t _cccc_sigev_pending[CCCC_SIGEV_MAX];
 volatile sig_atomic_t _cccc_sigev_any_pending;
 

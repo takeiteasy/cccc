@@ -1,5 +1,5 @@
 // Ticket V010 (#877): the dispatch loop's async pumps (the pending-signal
-// poll and the SIGEV_THREAD poll, src/vm.c) can land between ANY two
+// poll and the SIGEV_THREAD poll, src/core/vm.c) can land between ANY two
 // bytecode instructions, not just at a call boundary. Before the fix, they
 // wrote straight into REG_A0 (an ordinary caller-saved general-purpose
 // register, live across many instructions -- e.g. a value threaded through

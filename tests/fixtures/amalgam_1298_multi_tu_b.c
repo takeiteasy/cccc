@@ -2,7 +2,7 @@
 // residual). Only #includes the shared prototype header -- never the .c
 // amalgamation itself -- and calls the function purely through that
 // bodiless declaration, mirroring src/core/codegen_addr.c's own relationship to
-// src/vm.c's ops.c-defined functions via src/internal.h.
+// src/core/vm.c's ops.c-defined functions via src/internal.h.
 #include "amalgam_1298_shared.h"
 
 int amalgam_1298_multi_tu_call_a(void);

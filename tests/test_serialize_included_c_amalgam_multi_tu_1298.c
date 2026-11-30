@@ -10,7 +10,7 @@
 // function; TU B (fixtures/amalgam_1298_multi_tu_b.c) only #includes the
 // shared header and calls the function, never re-including the
 // amalgamation itself -- reaching it purely through the bodiless
-// prototype, same as src/core/codegen_addr.c reaches src/vm.c's ops.c-defined
+// prototype, same as src/core/codegen_addr.c reaches src/core/vm.c's ops.c-defined
 // functions through src/internal.h. When the merged Obj's obj->tok ends up
 // tracing to the shared header (not the amalgamation), the external-
 // linkage arm never fires and the function is re-serialized on top of the

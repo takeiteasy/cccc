@@ -5,7 +5,7 @@
 // axes; #1039 already established nested functions are implicitly static,
 // invisible outside their own scope).
 //
-// Root cause: function() (src/parse_decl.c) looked the name up via
+// Root cause: function() (src/core/parse_decl.c) looked the name up via
 // find_func(), which walks the ENTIRE enclosing scope chain to file scope
 // -- correct for a bodyless block-scope prototype (#1056's own guarantee:
 // external linkage, must bind to the outer function), wrong for a nested

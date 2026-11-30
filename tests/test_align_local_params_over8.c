@@ -1,16 +1,9 @@
 // Expected return: 42
-// #1137: by-value over-aligned params, argument scratch temps, nested-function
-// access and block captures must all see correctly aligned addresses.
+// #1137: by-value over-aligned params, argument scratch temps and
+// nested-function access must all see correctly aligned addresses.
 
-typedef float v4f32 __attribute__((vector_size(16)));
 static int misaligned(void *p, int align) {
     return (unsigned long long)p % (unsigned long long)align != 0;
-}
-
-static int take_vec(int pad, v4f32 v) {
-    if (misaligned(&v, _Alignof(v4f32)))
-        return 1;
-    return v[3] == 4 ? 0 : 3;
 }
 
 static int take_wide(char a, __int128 x, long double ld) {
@@ -48,10 +41,7 @@ static int nested(int n) {
 }
 
 int main(void) {
-    v4f32 v = {1, 2, 3, 4};
-    int   r;
-    if ((r = take_vec(1, v)))
-        return 10 + r;
+    int r;
     if ((r = take_wide(1, 5, 2.5L)))
         return 20 + r;
     if ((r = with_stack_args(1, 2, 3, 4, 5, 6, 7, 8, 9, 3.5L, 6)))

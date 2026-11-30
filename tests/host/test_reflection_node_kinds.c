@@ -95,8 +95,6 @@
     X(CAS)                                                                     \
     X(EXCH)                                                                    \
     X(FRAME_ADDR)                                                              \
-    X(BLOCK_LITERAL)                                                           \
-    X(BLOCK_CALL)                                                              \
     X(MACRO_CALL)                                                              \
     X(COMPLEX)                                                                 \
     X(UNREACHABLE)                                                             \
@@ -107,7 +105,6 @@
     X(ASTORE)                                                                  \
     X(RETURN_ADDR)                                                             \
     X(DYNOBJ_SIZE)                                                             \
-    X(CONVERTVECTOR)                                                           \
     X(DECIMAL_TO_CHARS)                                                        \
     X(FENCE)                                                                   \
     X(QUOTE_LAZY)                                                              \

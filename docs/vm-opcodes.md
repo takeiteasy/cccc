@@ -1,6 +1,6 @@
 # Core Opcodes
 
-Control flow, arithmetic, data movement, floating point and SIMD.
+Control flow, arithmetic, data movement and floating point.
 
 ## Opcode Reference
 
@@ -192,7 +192,7 @@ the generic struct/union/wide-`_BitInt` `MCPY` fast path in `ND_ASSIGN` —
 a dedicated bitfield-aware arm ahead of that fast path for `insert`. The
 same `insert` helper is also called directly (host-side, not via CALLF —
 this runs at parse time, not inside the VM) from the global-initializer RMW
-in `write_gvar_data` (`src/parse_init.c`), replacing that function's former
+in `write_gvar_data` (`src/core/parse_init.c`), replacing that function's former
 own word-array loop, which had the same past-the-object overwrite risk.
 
 ### Data Movement
@@ -293,46 +293,6 @@ The `FMADD3`/`FMSUB3`/`FNMSUB3` family replaces a multiply feeding an add or sub
 | `R2FR_F32` | Bit-pattern transfer `reg → freg` (f32) |
 | `H2FR` | `fregs[rd] = (double)h`, where `h` is the `_Float16` bit pattern in `regs[rs]` |
 | `FR2H` | `regs[rd]` = bit pattern of `(_Float16)fregs[rs]`, rounded to nearest even and zero-extended |
-
-### SIMD / Vector Operations
-
-Vector opcodes operating on `vregs[]` (see [Register File](vm.md#register-file)). Introduced for GNU `__attribute__((vector_size(N)))` support (`coverage.md`, GNU Extensions) and reserved as the shared substrate for a future interpreter autovectorizer. **Power-of-two vectors from 1 to 64 bytes are supported** — e.g. `v2f32`, `v4f32`/`v8f32`/`v16f32`, `v2f64`/`v4f64`/`v8f64`, and the corresponding integer lane layouts at each width; any other width is rejected with a diagnostic. As with `F*` vs `F*_F32`, the opcode — not the register — carries the active lane *type*; the instruction operand's "scale" byte carries the active *width* (`VLDR`/`VSTR`: byte count) or *lane count* (every other op), so one opcode per element family serves every width (opcode names no longer carry an `X2`/`X4`/... lane-count suffix). `VLDR`/`VSTR` move the operand-carried byte count with a byte-copy (no alignment fault on unaligned addresses); arithmetic reads/writes the lane view named by the opcode, looping up to the operand-carried lane count.
-
-| Opcode | Description |
-|--------|-------------|
-| `VLDR` | `vregs[rd] = *(byte[width])regs[rs]`, `width` from the operand's scale byte (a power of two up to 64) |
-| `VSTR` | `*(byte[width])regs[rs] = vregs[rd]` |
-| `VMOV3` | `vregs[rd] = vregs[rs1]` (full-register copy, all 64 bytes) |
-| `VSPLAT_F64` / `VSPLAT_F32` | `vregs[rd].lane[i] = fregs[rs1]` for `i` in `[0, count)` (scalar broadcast from a float register); `count` from the operand |
-| `VSPLAT_I64` / `VSPLAT_I32` / `VSPLAT_I16` / `VSPLAT_I8` | Same, broadcasting from an integer register |
-| `VEXTRACT_F64` / `VEXTRACT_F32` | `fregs[rd] = vregs[rs1].lane[imm]` — lane index is an immediate in the RRRS "scale" field |
-| `VEXTRACT_I64` / `VEXTRACT_I32` / `VEXTRACT_I16` / `VEXTRACT_I8` | Same, into an integer register |
-| `VINSERT_F64` / `VINSERT_F32` | `vregs[rd].lane[imm] = fregs[rs1]` |
-| `VINSERT_I64` / `VINSERT_I32` / `VINSERT_I16` / `VINSERT_I8` | Same, from an integer register |
-| `VADD_F64`, `VSUB_F64`, `VMUL_F64`, `VDIV_F64`, `VNEG_F64` | Per-lane `+ - * /` and unary negate, f64 lanes, `count` (1 to 8) from the operand |
-| `VADD_F32`, `VSUB_F32`, `VMUL_F32`, `VDIV_F32`, `VNEG_F32` | Same, f32 lanes (`count` 1 to 16) |
-| `VADD_I64`, `VSUB_I64`, `VMUL_I64`, `VDIV_I64`, `VMOD_I64`, `VNEG_I64` | Per-lane `+ - * / %` and unary negate, i64 lanes (`count` 1 to 8). `VDIV`/`VMOD` trap on a zero divisor or `INT64_MIN/-1` overflow (see below) |
-| `VADD_I32`, `VSUB_I32`, `VMUL_I32`, `VDIV_I32`, `VMOD_I32`, `VNEG_I32` | Same, i32 lanes (`count` 1 to 16) |
-| `VADD_I16`, `VSUB_I16`, `VMUL_I16`, `VDIV_I16`, `VMOD_I16`, `VNEG_I16` | Same, i16 lanes (`count` 1 to 32) |
-| `VADD_I8`, `VSUB_I8`, `VMUL_I8`, `VDIV_I8`, `VMOD_I8`, `VNEG_I8` | Same, i8 lanes (`count` 1 to 64) |
-| `VDIVU_I64`, `VDIVU_I32`, `VDIVU_I16`, `VDIVU_I8`, `VMODU_I64`, `VMODU_I32`, `VMODU_I16`, `VMODU_I8` | `VDIV_I*`/`VMOD_I*` over the unsigned view of the lanes, for unsigned vectors. Only a zero divisor traps |
-| `VAND`, `VOR`, `VXOR`, `VNOT` | Bitwise `& \| ^ ~`, width-agnostic (looped over `i64[0..words)`, `words` = byte width / 8 rounded up, from the operand) — integer lanes only, no per-lane-family variant needed |
-| `VCEQ_*`, `VCNE_*`, `VCLT_*`, `VCLE_*` (one family per lane type, `F64`/`F32`/`I64`/`I32`/`I16`/`I8`) | Per-lane comparison: writes all-ones (`-1`) if true, `0` if false, into a same-width **signed** integer lane (GCC semantics); `count` from the operand |
-| `VCLTU_*`, `VCLEU_*` (`I64`/`I32`/`I16`/`I8` only) | Unsigned-view ordered comparison — selected by lane element signedness at codegen; `>`/`>=` are parsed as swapped-operand `<`/`<=`, so no separate opcodes exist |
-| `VSEL_8`, `VSEL_16`, `VSEL_32`, `VSEL_64` | GNU vector `?:` select, by lane byte width: `rd[i] = cond[i] ? then[i] : rd[i]` for `i` in `[0, count)` — `rd` is pre-loaded by codegen with the else-arm, so this is a **read-modify-write** on `rd` (like `VINSERT_*`), not a pure write |
-| `VCVT_I32_F32`, `VCVT_F32_I32`, `VCVT_I64_F64`, `VCVT_F64_I64` | `__builtin_convertvector` lane conversion (truncating toward zero for float→int, C cast semantics); `count` from the operand |
-
-**Operand encoding.** Every vector opcode is `RRRS`-encoded (`ENCODE_RRRS`/`DECODE_RRRS`, `internal.h`) — `[rd:8|rs1:8|rs2:8|scale:8]`. Two-register ops (`VLDR`/`VSTR`/`VSPLAT_*`/`VNEG_*`/`VNOT`/`VCVT_*`) leave `rs2` unread and use `scale` for the byte width (`VLDR`/`VSTR`) or lane count (everything else), the same way `VEXTRACT_*`/`VINSERT_*` already ignore `rs2` and use `scale` for the lane index. This keeps a vector value flowing through a **single** `vregs[]` index end to end (the same contract `gen_expr`'s `dest_reg` and the temp-register allocator use for every other value kind) — widening to 256/512-bit only grows the register and adds an operand field, it does not tile multiple registers per value.
-
-**Per-lane integer division/modulo trapping (`VDIV_I*`/`VMOD_I*`, and `VDIVU_I*`/`VMODU_I*` for unsigned lanes, which skip the overflow case).** Mirrors scalar `DIVC`'s trapping policy (not `DIV3`'s non-trapping `LLONG_MIN` return) — a zero divisor in *any* lane prints a `DIVISION BY ZERO` diagnostic naming the lane and aborts; `MIN/-1` overflow in any lane traps the same way for `VDIV_*` (`VMOD_*` returns `0` for that lane instead, matching `a % -1 == 0` for all `a`). This makes vector integer division/modulo deliberately stricter than default-build scalar `/`.
-
-**Frontend lowering (codegen.c `gen_vector_expr`).** A vector local/global lives in a memory slot sized to its own byte width (1 to 64), exactly like a small struct — no frame-layout changes were needed beyond sizing the slot correctly (`assign_stack_offsets`/`var_stack_slots`). The *value* of a vector expression flows through a `vregs[]` index in `dest_reg`, mirroring how float-typed expressions flow through `fregs[]` even though float locals also live in memory: `VLDR`/`VSTR` move between the slot and a vreg around each operation, carrying the value's byte width in the operand. `v[i]` subscript is **not** lowered through `VEXTRACT`/`VINSERT` — it is intercepted at parse time (before array-decay pointer arithmetic, which would misinterpret the vector's `base` field) and rewritten to `*(elem_ty*)(&v + i)`, reusing ordinary scalar load/store and supporting a runtime-variable index for free. `VEXTRACT`/`VINSERT` remain reserved for the autovectorizer (horizontal reductions), though `__builtin_shuffle`'s lowering (both the constant- and runtime-mask forms) also reuses this same subscript machinery (see below) rather than `VEXTRACT`/`VINSERT` directly.
-
-**`__builtin_shuffle` (constant-mask and runtime-mask forms).** CCCC accepts `__builtin_shuffle(v, {i0,...,iN-1})` (1-vector permute) or `__builtin_shuffle(v1, v2, {i0,...,iN-1})` (2-vector blend) with a bare, compile-time-constant brace list mask (CCCC's original constant-mask form, closer to clang's `__builtin_shufflevector` than the syntax below), as well as `__builtin_shuffle(v, mask)` / `__builtin_shuffle(v1, v2, mask)` with `mask` an ordinary integer-vector expression — a named local, function parameter, or runtime-computed value — matching upstream GCC's general vector-typed mask argument. A `(vTYPE){...}` compound literal mask is rejected as ambiguous with the two-vector form's second argument (both start with `(`); a bare `{` unambiguously marks a constant mask, so the parser distinguishes the forms with one token of lookahead there, and (since the 1-vector runtime form and the 2-vector form both start with a non-brace expression) by checking whether a further `,` follows the second parsed argument.
-
-No new opcode for either form: the parser materializes the source vector(s) (and, for the runtime form, the mask) into hidden locals (so side effects run once), then builds a chain of per-lane scalar reads/writes through the same vector-subscript lvalue lowering `v[i]` uses — this per-lane approach is width-agnostic and works unchanged at 256/512-bit, and works with a runtime index exactly as it does with a constant one. The runtime mask must be an integer vector with the same lane count and element byte width as the shuffled vector (validated at parse time, rejected with a diagnostic otherwise). The two forms diverge on out-of-range indices: the constant form range-checks every index at compile time and rejects an out-of-range one outright, while the runtime form can't be checked until run time, so each index is taken modulo the lane count (1-vector) or twice the lane count (2-vector) before use — matching GCC's documented wraparound semantics.
-
-**By-value function args/returns (widened).** Reuses the struct-by-value call ABI rather than a register (FReg/GReg) convention, since a vector doesn't fit an 8-byte arg slot. Argument: the caller materializes the vector's value (a `vregs[]` register) into a fresh frame scratch slot sized to the argument's own byte width via `VSTR`, then passes that slot's address in the integer arg register — a caller-side copy, unlike a struct-by-value arg's own copy, which happens in the *callee's* prologue instead; both end up giving true by-value semantics, just on opposite sides of the call. Return: the callee requests a buffer from the `RETBUF` rotating pool (1024 bytes, comfortably covering the 64-byte maximum), `VSTR`s the result into it, and returns the buffer address; the caller `VLDR`s out of it. The callee reads a vector parameter the same way a struct parameter is read — the param's stack slot holds a pointer to the value, not the value itself (`gen_addr`'s param-slot dereference). Not supported through the native FFI marshalling path (int/float-only slot classification), a variadic `...` parameter (register spilling for `va_arg` is int/float-only), or a GNU/Apple block invocation (no by-memory ABI for aggregates at all) — each rejected at compile time. Tail-call elimination (`can_emit_tail_call`) excludes any vector-returning call and any call with a vector argument, since `CALLT` reuses the caller's frame and both the RETBUF buffer and the argument scratch slot are frame-local.
 
 ### Type Conversion
 

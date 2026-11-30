@@ -1,7 +1,7 @@
 // Ticket #1242: a QuoteLazy() fragment can also be spliced in *expression*
 // position (not just statement position) -- the primary() hook in
-// src/parse_postfix.c materializes it there, distinct from the expr_stmt()
-// hook in src/parse_stmt.c used by the statement-position tests. Here the
+// src/core/parse_postfix.c materializes it there, distinct from the expr_stmt()
+// hook in src/core/parse_stmt.c used by the statement-position tests. Here the
 // lazy fragment is an expression (`i * 2`) referencing the outer loop
 // variable `i`, assigned into `r` on every iteration.
 

@@ -66,10 +66,9 @@ int f(int x) {
     return g(1);
 }
 EOS
-cat >blocks.c <<'EOS'
+cat >plain.c <<'EOS'
 int f(void) {
-    int (^b)(int) = ^(int y) { return y + 1; };
-    return b(1);
+    return 1;
 }
 EOS
 
@@ -89,11 +88,10 @@ check() {
     expect_exit 42 "$CCCC" back.c
     grep -q 'Wunknown-attributes\|Wattributes' err.txt &&
         { cat err.txt >&2; fail "cccc warned reading back $target output"; }
-    if [ "$target" = gcc ]; then src=nested.c; else src=blocks.c; fi
+    if [ "$target" = gcc ]; then src=nested.c; else src=plain.c; fi
     "$CCCC" -E --output-compiler=$target $src >syntax_out.c ||
         fail "-E --output-compiler=$target rejected $src"
-    [ "$target" = clang ] && blocks=-fblocks || blocks=
-    expect_exit 0 "$cc" $blocks -fsyntax-only syntax_out.c
+    expect_exit 0 "$cc" -fsyntax-only syntax_out.c
     # The mask matches gcc 12+ (unavailable) and clang 14+ (error, warning).
     major=$("$cc" -dM -E - </dev/null |
         sed -n "s/^#define __${4}__ //p")

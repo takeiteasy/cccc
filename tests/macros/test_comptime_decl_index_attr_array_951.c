@@ -1,6 +1,6 @@
 // Ticket #951 (attribute variant, same root cause and same fix as
 // test_comptime_decl_index_anon_array_951.c): segment_declarator_name()
-// (src/macros.c) also mis-scans a declaration carrying a leading C23
+// (src/cccc/macros.c) also mis-scans a declaration carrying a leading C23
 // attribute-specifier-seq ("[[deprecated]] typedef struct {...} B;"). Its
 // two opening brackets are seen as an array-dimension start before any
 // real declarator token has been walked, so `result` becomes NULL and the

@@ -9,8 +9,8 @@
 // #pragma pack(N) is now fully honoured: parsed into a push/pop stack
 // (mirroring #pragma GCC diagnostic push/pop's own mechanism), applied
 // during struct_decl/union_decl's layout computation
-// (src/parse_types.c), and re-emitted as #pragma pack(push, N)/pop wrapped
-// tightly around just the affected definition (src/serialize_type.c) --
+// (src/core/parse_types.c), and re-emitted as #pragma pack(push, N)/pop wrapped
+// tightly around just the affected definition (src/core/serialize_type.c) --
 // not hoisted, not verbatim.
 //
 // Every assertion here is sizeof/offsetof/_Alignof, cross-checked directly

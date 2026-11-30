@@ -1,7 +1,7 @@
 // Ticket #907: a file-scope declaration's OWN tag is only the first
 // struct|union|enum IDENT pair at depth 0 -- one nested inside a function
 // declarator's parameter list must not be mistaken for it. Before the fix,
-// the tag scan in index_declaration() (src/macros.c) matched the first such
+// the tag scan in index_declaration() (src/cccc/macros.c) matched the first such
 // pair anywhere in the statement, so "struct S" inside a function pointer's
 // or a prototype's parameter list hijacked decl_list_start and the
 // declaration's real name (the typedef/object/prototype identifier) was
