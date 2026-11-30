@@ -1539,7 +1539,6 @@ static Node *generic_selection(VirtualMachine *vm, Token **rest, Token *tok) {
 //         | "_Alignof" unary
 //         | "_Generic" generic-selection
 //         | "__builtin_types_compatible_p" "(" type-name, type-name, ")"
-//         | "__builtin_reg_class" "(" type-name ")"
 //         | ident
 //         | str
 //         | num
@@ -1568,16 +1567,15 @@ static uint8_t atomic_load_order(uint8_t mo) {
                      : mo; // acq_rel -> acquire, release -> relaxed
 }
 
-// #1282: shared CAS-retry-loop desugar for the __atomic_fetch_*/
-// __atomic_*_fetch builtin family (primary()'s "__atomic_fetch_{add,sub,and,
-// or,xor,nand}"/"__atomic_{add,sub,and,or,xor,nand}_fetch" arms below). Same
+// #1282: shared CAS-retry-loop desugar for the __atomic_fetch_* builtin
+// family (primary()'s "__atomic_fetch_{add,sub,and,or,xor}" arm below). Same
 // shape as to_assign()'s `_Atomic x op= y` desugar (src/parse_expr.c), minus
 // that desugar's lvalue handling -- `obj` is a plain pointer expression.
 //
 //   ({ T *addr = (obj); T val = (valexpr); T old = atomic_load(addr); T new;
-//      do { new = is_nand ? ~(old & val) : (old op_kind val); }
+//      do { new = old op_kind val; }
 //      while (!__atomic_compare_exchange_n(addr, &old, new, ...));
-//      want_old ? old : new;
+//      old;
 //   })
 //
 // obj/val are hoisted into fresh locals *before* the loop so a CAS retry
@@ -1585,8 +1583,7 @@ static uint8_t atomic_load_order(uint8_t mo) {
 // __atomic_fetch_add(ptr, f(), order) must call f() exactly once) -- the
 // same invariant include/stdatomic.h's __cccc_atomic_fetch_op documents.
 static Node *build_atomic_fetch_op(VirtualMachine *vm, Token *tok, Node *obj,
-                                   Node *valexpr, NodeKind op_kind,
-                                   bool is_nand, bool want_old, bool scaled,
+                                   Node *valexpr, NodeKind op_kind, bool scaled,
                                    uint8_t mo) {
     add_type(vm, obj);
     if (!obj->ty || obj->ty->kind != TY_PTR)
@@ -1630,7 +1627,7 @@ static Node *build_atomic_fetch_op(VirtualMachine *vm, Token *tok, Node *obj,
     Node *oldv       = new_var_node(vm, old, tok);
     Node *valv       = new_var_node(vm, val, tok);
     Node *combined;
-    if (is_ptr && !is_nand && (op_kind == ND_ADD || op_kind == ND_SUB)) {
+    if (is_ptr && (op_kind == ND_ADD || op_kind == ND_SUB)) {
         // C11 scales by the pointee; GCC's builtins move bytes.
         Node *base =
             scaled ? oldv : new_cast(vm, oldv, pointer_to(vm, ty_char));
@@ -1638,16 +1635,10 @@ static Node *build_atomic_fetch_op(VirtualMachine *vm, Token *tok, Node *obj,
                                      : new_sub(vm, base, valv, tok);
         combined = new_cast(vm, combined, pointee);
     } else if (is_ptr) {
-        // and/or/xor/nand on the pointer's integer value.
+        // and/or/xor on the pointer's integer value.
         Node *oldi = new_cast(vm, oldv, ty_long);
-        combined =
-            is_nand ? new_unary(vm, ND_BITNOT,
-                                new_binary(vm, ND_BITAND, oldi, valv, tok), tok)
-                    : new_binary(vm, op_kind, oldi, valv, tok);
-        combined = new_cast(vm, combined, pointee);
-    } else if (is_nand) {
-        Node *andv = new_binary(vm, ND_BITAND, oldv, valv, tok);
-        combined   = new_unary(vm, ND_BITNOT, andv, tok);
+        combined   = new_binary(vm, op_kind, oldi, valv, tok);
+        combined   = new_cast(vm, combined, pointee);
     } else {
         combined = new_binary(vm, op_kind, oldv, valv, tok);
     }
@@ -1666,72 +1657,18 @@ static Node *build_atomic_fetch_op(VirtualMachine *vm, Token *tok, Node *obj,
     node_ctl_mut(vm, loop)->cond    = new_unary(vm, ND_NOT, cas, tok);
 
     cur = cur->next = loop;
-    cur = cur->next = new_unary(
-        vm, ND_EXPR_STMT, new_var_node(vm, want_old ? old : newv, tok), tok);
+    cur             = cur->next =
+        new_unary(vm, ND_EXPR_STMT, new_var_node(vm, old, tok), tok);
 
     Node *node = new_node(vm, ND_STMT_EXPR, tok);
     node->body = head.next;
     // The serializer reads the first two statements back: the address and
     // value hoists.
     node->atomic_fetch_op     = op_kind;
-    node->atomic_fetch_nand   = is_nand;
-    node->atomic_fetch_old    = want_old;
+    node->atomic_fetch_old    = true;
     node->atomic_fetch_scaled = scaled;
     node->atomic_mo           = mo;
     return node;
-}
-
-// __sync_{bool,val}_compare_and_swap(p, old, new, ...): ND_CAS takes a pointer
-// to the expected value, so `old` is hoisted into a temporary. ND_CAS writes
-// the current value back into it on failure, and on success it still holds the
-// prior value, so the val form just yields the temporary.
-//   ({ T *addr = p; T exp = (T)old; cas(addr, &exp, (T)new); want_val ? exp :
-//   r; })
-static Node *build_sync_cas(VirtualMachine *vm, Token *tok, Node *obj,
-                            Node *oldexpr, Node *newexpr, bool want_val) {
-    add_type(vm, obj);
-    if (!obj->ty || obj->ty->kind != TY_PTR)
-        error_tok(vm, tok, "__sync builtin: first argument must be a pointer");
-    Type *pointee = unqualified(vm, obj->ty->base);
-
-    Node  head    = {};
-    Node *cur     = &head;
-
-    Obj  *addr    = new_lvar(vm, "", 0, obj->ty);
-    Obj  *expv    = new_lvar(vm, "", 0, pointee);
-
-    cur = cur->next = new_unary(
-        vm, ND_EXPR_STMT,
-        new_binary(vm, ND_ASSIGN, new_var_node(vm, addr, tok), obj, tok), tok);
-    cur = cur->next =
-        new_unary(vm, ND_EXPR_STMT,
-                  new_binary(vm, ND_ASSIGN, new_var_node(vm, expv, tok),
-                             new_cast(vm, oldexpr, pointee), tok),
-                  tok);
-
-    Node *cas     = new_node(vm, ND_CAS, tok);
-    node_atom_mut(vm, cas)->cas_addr = new_var_node(vm, addr, tok);
-    node_atom_mut(vm, cas)->cas_old =
-        new_unary(vm, ND_ADDR, new_var_node(vm, expv, tok), tok);
-    node_atom_mut(vm, cas)->cas_new = new_cast(vm, newexpr, pointee);
-    cur = cur->next = new_unary(vm, ND_EXPR_STMT, cas, tok);
-    if (want_val)
-        cur = cur->next =
-            new_unary(vm, ND_EXPR_STMT, new_var_node(vm, expv, tok), tok);
-
-    Node *node = new_node(vm, ND_STMT_EXPR, tok);
-    node->body = head.next;
-    return node;
-}
-
-// Discards GCC's optional trailing arguments to a __sync builtin (the list of
-// variables the barrier protects).
-static Token *skip_sync_tail(VirtualMachine *vm, Token *tok) {
-    while (equal(tok, ",")) {
-        tok = tok->next;
-        assign(vm, &tok, tok);
-    }
-    return tok;
 }
 
 // A statement expression whose block declares cleanup vars keeps that block,
@@ -2024,18 +1961,6 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         return impl;
     }
 
-    if (equal(tok, "__builtin_reg_class")) {
-        tok      = skip(vm, tok->next, "(");
-        Type *ty = typename(vm, &tok, tok);
-        *rest    = skip(vm, tok, ")");
-
-        if (is_integer(ty) || ty->kind == TY_PTR)
-            return new_num(vm, 0, start);
-        if (is_flonum(ty))
-            return new_num(vm, 1, start);
-        return new_num(vm, 2, start);
-    }
-
     if (equal(tok, "__builtin_compare_and_swap")) {
         Node *node     = new_node(vm, ND_CAS, tok);
         tok            = skip(vm, tok->next, "(");
@@ -2045,16 +1970,6 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         tok            = skip(vm, tok, ",");
         node_atom_mut(vm, node)->cas_new  = assign(vm, &tok, tok);
         *rest          = skip(vm, tok, ")");
-        return node;
-    }
-
-    if (equal(tok, "__builtin_atomic_exchange")) {
-        Node *node = new_node(vm, ND_EXCH, tok);
-        tok        = skip(vm, tok->next, "(");
-        node->lhs  = assign(vm, &tok, tok);
-        tok        = skip(vm, tok, ",");
-        node->rhs  = assign(vm, &tok, tok);
-        *rest      = skip(vm, tok, ")");
         return node;
     }
 
@@ -2170,246 +2085,39 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         return node;
     }
 
-    // Non-"_n" forms take/return everything through pointers instead of by
-    // value -- desugar to the _n shape by dereferencing the value pointers
-    // (and, for load/exchange, assigning through the caller's result
-    // pointer). All discard their trailing order argument(s) the same way
-    // the _n forms above do.
-    if (equal(tok, "__atomic_load")) {
-        tok        = skip(vm, tok->next, "(");
-        Node *ptr  = assign(vm, &tok, tok);
-        tok        = skip(vm, tok, ",");
-        Node *retp = assign(vm, &tok, tok);
-        tok        = skip(vm, tok, ",");
-        uint8_t mo      = atomic_order_arg(vm, &tok, tok);
-        *rest      = skip(vm, tok, ")");
-        Node *load = new_node(vm, ND_ALOAD, tok);
-        load->lhs  = ptr;
-        load->atomic_mo = mo;
-        return new_binary(vm, ND_ASSIGN, new_unary(vm, ND_DEREF, retp, tok),
-                          load, tok);
-    }
-
-    if (equal(tok, "__atomic_store")) {
-        tok        = skip(vm, tok->next, "(");
-        Node *ptr  = assign(vm, &tok, tok);
-        tok        = skip(vm, tok, ",");
-        Node *valp = assign(vm, &tok, tok);
-        tok        = skip(vm, tok, ",");
-        uint8_t mo      = atomic_order_arg(vm, &tok, tok);
-        *rest      = skip(vm, tok, ")");
-        Node *node = new_node(vm, ND_ASTORE, tok);
-        node->lhs  = ptr;
-        node->atomic_mo = mo;
-        node->rhs  = new_unary(vm, ND_DEREF, valp, tok);
-        return node;
-    }
-
-    if (equal(tok, "__atomic_exchange")) {
-        tok        = skip(vm, tok->next, "(");
-        Node *ptr  = assign(vm, &tok, tok);
-        tok        = skip(vm, tok, ",");
-        Node *valp = assign(vm, &tok, tok);
-        tok        = skip(vm, tok, ",");
-        Node *retp = assign(vm, &tok, tok);
-        tok        = skip(vm, tok, ",");
-        uint8_t mo      = atomic_order_arg(vm, &tok, tok);
-        *rest      = skip(vm, tok, ")");
-        Node *exch = new_node(vm, ND_EXCH, tok);
-        exch->lhs  = ptr;
-        exch->atomic_mo = mo;
-        exch->rhs  = new_unary(vm, ND_DEREF, valp, tok);
-        return new_binary(vm, ND_ASSIGN, new_unary(vm, ND_DEREF, retp, tok),
-                          exch, tok);
-    }
-
-    if (equal(tok, "__atomic_compare_exchange")) {
-        // (obj, expectedp, desiredp, weak, order_success, order_failure) ->
-        // bool. Unlike the _n form, expectedp is already a pointer (matches
-        // ND_CAS's own cas_old contract directly, no ND_ADDR needed), and
-        // desired must be dereferenced from desiredp to get the value
-        // ND_CAS's cas_new wants.
-        Node *node     = new_node(vm, ND_CAS, tok);
-        tok            = skip(vm, tok->next, "(");
-        node_atom_mut(vm, node)->cas_addr = assign(vm, &tok, tok);
-        tok            = skip(vm, tok, ",");
-        node_atom_mut(vm, node)->cas_old  = assign(vm, &tok, tok);
-        tok            = skip(vm, tok, ",");
-        node_atom_mut(vm, node)->cas_new =
-            new_unary(vm, ND_DEREF, assign(vm, &tok, tok), tok);
-        tok            = skip(vm, tok, ",");
-        node->atomic_weak    = atomic_weak_arg(vm, &tok, tok);
-        tok = skip(vm, tok, ",");
-        node->atomic_mo      = atomic_order_arg(vm, &tok, tok);
-        tok = skip(vm, tok, ",");
-        node->atomic_mo_fail = atomic_order_arg(vm, &tok, tok);
-        *rest = skip(vm, tok, ")");
-        return node;
-    }
-
-    // __atomic_test_and_set(ptr, order) -> bool: set *ptr to 1, return the
-    // previous value. atomic_flag_test_and_set (stdatomic.h) already routes
-    // through atomic_exchange for the identical reason.
-    if (equal(tok, "__atomic_test_and_set")) {
-        Node *node = new_node(vm, ND_EXCH, tok);
-        tok        = skip(vm, tok->next, "(");
-        node->lhs  = assign(vm, &tok, tok);
-        node->rhs  = new_num(vm, 1, tok);
-        tok        = skip(vm, tok, ",");
-        node->atomic_mo = atomic_order_arg(vm, &tok, tok);
-        *rest = skip(vm, tok, ")");
-        return node;
-    }
-
-    // __atomic_clear(ptr, order): store 0. atomic_flag_clear (stdatomic.h)
-    // already routes through atomic_store for the identical reason.
-    if (equal(tok, "__atomic_clear")) {
-        Node *node = new_node(vm, ND_ASTORE, tok);
-        tok        = skip(vm, tok->next, "(");
-        node->lhs  = assign(vm, &tok, tok);
-        node->rhs  = new_num(vm, 0, tok);
-        tok        = skip(vm, tok, ",");
-        node->atomic_mo = atomic_order_arg(vm, &tok, tok);
-        *rest = skip(vm, tok, ")");
-        return node;
-    }
-
-    // __atomic_{always_,}is_lock_free(size, ptr) -> bool. Every {1,2,4,8}
-    // integer/pointer size this VM supports is genuinely lock-free on both
-    // backends (a single ACAS/ALDR/ASTORE opcode, or the real host
-    // __atomic_* builtin under -c=native) -- matches stdatomic.h's own
-    // unconditional atomic_is_lock_free(x) => 1 for the same reason.
-    // `ptr` is only ever meaningful for a hypothetical lock-free-at-this-
-    // specific-address answer that no libc actually gives either; parsed
-    // (for any side effects) and otherwise ignored.
-    if (equal(tok, "__atomic_is_lock_free") ||
-        equal(tok, "__atomic_always_lock_free")) {
-        tok              = skip(vm, tok->next, "(");
-        Node *size_expr  = assign(vm, &tok, tok);
-        tok              = skip(vm, tok, ",");
-        Node *ptr_expr   = assign(vm, &tok, tok); // side effects only
-        *rest            = skip(vm, tok, ")");
-        int64_t sz       = eval(vm, size_expr);
-        Node   *lockfree = new_num(
-            vm, (sz == 1 || sz == 2 || sz == 4 || sz == 8) ? 1 : 0, tok);
-        return new_binary(vm, ND_COMMA, ptr_expr, lockfree, tok);
-    }
-
-    // Legacy GCC __sync_* builtins: seq_cst like everything above, with
-    // optional trailing arguments that are parsed and discarded.
-    if (equal(tok, "__sync_bool_compare_and_swap") ||
-        equal(tok, "__sync_val_compare_and_swap")) {
-        bool   want_val = equal(tok, "__sync_val_compare_and_swap");
-        Token *name     = tok;
-        tok             = skip(vm, tok->next, "(");
-        Node *obj       = assign(vm, &tok, tok);
-        tok             = skip(vm, tok, ",");
-        Node *oldexpr   = assign(vm, &tok, tok);
-        tok             = skip(vm, tok, ",");
-        Node *newexpr   = assign(vm, &tok, tok);
-        tok             = skip_sync_tail(vm, tok);
-        *rest           = skip(vm, tok, ")");
-        return build_sync_cas(vm, name, obj, oldexpr, newexpr, want_val);
-    }
-
-    if (equal(tok, "__sync_lock_test_and_set")) {
-        Node *node = new_node(vm, ND_EXCH, tok);
-        tok        = skip(vm, tok->next, "(");
-        node->lhs  = assign(vm, &tok, tok);
-        tok        = skip(vm, tok, ",");
-        node->rhs  = assign(vm, &tok, tok);
-        tok        = skip_sync_tail(vm, tok);
-        *rest      = skip(vm, tok, ")");
-        return node;
-    }
-
-    if (equal(tok, "__sync_lock_release")) {
-        Node *node = new_node(vm, ND_ASTORE, tok);
-        tok        = skip(vm, tok->next, "(");
-        node->lhs  = assign(vm, &tok, tok);
-        node->rhs  = new_num(vm, 0, tok);
-        tok        = skip_sync_tail(vm, tok);
-        *rest      = skip(vm, tok, ")");
-        return new_cast(vm, node, ty_void);
-    }
-
-    if (equal(tok, "__sync_synchronize")) {
-        Node *node = new_node(vm, ND_FENCE, tok);
-        node->val  = 0;
-        node->lhs  = new_num(vm, 5, tok); // __ATOMIC_SEQ_CST
-        tok        = skip(vm, tok->next, "(");
-        tok        = skip_sync_tail(vm, tok);
-        *rest      = skip(vm, tok, ")");
-        return node;
-    }
-
-    // __atomic_fetch_{add,sub,and,or,xor,nand} (fetch-then-op, returns the
-    // OLD value) and __atomic_{add,sub,and,or,xor,nand}_fetch (op-then-fetch,
-    // returns the NEW value) -- a CAS retry loop, same shape as
-    // to_assign()'s `_Atomic x op= y` desugar (src/parse_expr.c) minus that
-    // desugar's lvalue handling: these builtins take a plain pointer
-    // expression.
-    // The legacy __sync_fetch_and_OP / __sync_OP_and_fetch spellings are the
-    // same operations without the order argument.
+    // __atomic_fetch_{add,sub,and,or,xor} (fetch-then-op, returns the OLD
+    // value) and the __c11_atomic_fetch_* spellings -- a CAS retry loop, same
+    // shape as to_assign()'s `_Atomic x op= y` desugar (src/parse_expr.c)
+    // minus that desugar's lvalue handling: these builtins take a plain
+    // pointer expression.
     {
         static const struct {
             const char *fetch_first_name; // __atomic_fetch_OP
-            const char *op_fetch_name;    // __atomic_OP_fetch
-            const char *sync_fetch_first; // __sync_fetch_and_OP
-            const char *sync_op_fetch;    // __sync_OP_and_fetch
             const char *c11_fetch_first;  // __c11_atomic_fetch_OP
-            NodeKind    op_kind;          // ignored when is_nand
-            bool        is_nand;
+            NodeKind    op_kind;
         } fetch_ops[] = {
-            {"__atomic_fetch_add", "__atomic_add_fetch", "__sync_fetch_and_add",
-             "__sync_add_and_fetch", "__c11_atomic_fetch_add", ND_ADD, false},
-            {"__atomic_fetch_sub", "__atomic_sub_fetch", "__sync_fetch_and_sub",
-             "__sync_sub_and_fetch", "__c11_atomic_fetch_sub", ND_SUB, false},
-            {"__atomic_fetch_and", "__atomic_and_fetch", "__sync_fetch_and_and",
-             "__sync_and_and_fetch", "__c11_atomic_fetch_and", ND_BITAND,
-             false},
-            {"__atomic_fetch_or", "__atomic_or_fetch", "__sync_fetch_and_or",
-             "__sync_or_and_fetch", "__c11_atomic_fetch_or", ND_BITOR, false},
-            {"__atomic_fetch_xor", "__atomic_xor_fetch", "__sync_fetch_and_xor",
-             "__sync_xor_and_fetch", "__c11_atomic_fetch_xor", ND_BITXOR,
-             false},
-            {"__atomic_fetch_nand", "__atomic_nand_fetch",
-             "__sync_fetch_and_nand", "__sync_nand_and_fetch", NULL, ND_BITAND,
-             true},
+            {"__atomic_fetch_add", "__c11_atomic_fetch_add", ND_ADD},
+            {"__atomic_fetch_sub", "__c11_atomic_fetch_sub", ND_SUB},
+            {"__atomic_fetch_and", "__c11_atomic_fetch_and", ND_BITAND},
+            {"__atomic_fetch_or", "__c11_atomic_fetch_or", ND_BITOR},
+            {"__atomic_fetch_xor", "__c11_atomic_fetch_xor", ND_BITXOR},
         };
         for (size_t i = 0; i < sizeof(fetch_ops) / sizeof(fetch_ops[0]); i++) {
-            bool want_old;
-            bool is_sync = false;
-            bool scaled  = false;
-            if (equal(tok, (char *)fetch_ops[i].fetch_first_name))
-                want_old = true;
-            else if (fetch_ops[i].c11_fetch_first &&
-                     equal(tok, (char *)fetch_ops[i].c11_fetch_first))
-                want_old = scaled = true;
-            else if (equal(tok, (char *)fetch_ops[i].op_fetch_name))
-                want_old = false;
-            else if (equal(tok, (char *)fetch_ops[i].sync_fetch_first))
-                want_old = is_sync = true;
-            else if (equal(tok, (char *)fetch_ops[i].sync_op_fetch))
-                is_sync = true, want_old = false;
-            else
+            bool scaled = false;
+            if (equal(tok, (char *)fetch_ops[i].c11_fetch_first))
+                scaled = true;
+            else if (!equal(tok, (char *)fetch_ops[i].fetch_first_name))
                 continue;
 
             tok           = skip(vm, tok->next, "(");
             Node *obj     = assign(vm, &tok, tok);
             tok           = skip(vm, tok, ",");
             Node *valexpr = assign(vm, &tok, tok);
-            uint8_t mo      = 0;
-            if (is_sync) {
-                tok = skip_sync_tail(vm, tok);
-            } else {
-                tok = skip(vm, tok, ",");
-                mo  = atomic_order_arg(vm, &tok, tok);
-            }
-            *rest = skip(vm, tok, ")");
-            return build_atomic_fetch_op(
-                vm, tok, obj, valexpr, fetch_ops[i].op_kind,
-                fetch_ops[i].is_nand, want_old, scaled, mo);
+            tok           = skip(vm, tok, ",");
+            uint8_t mo    = atomic_order_arg(vm, &tok, tok);
+            *rest         = skip(vm, tok, ")");
+            return build_atomic_fetch_op(vm, tok, obj, valexpr,
+                                         fetch_ops[i].op_kind, scaled, mo);
         }
     }
 
@@ -2735,21 +2443,6 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         return exp;
     }
 
-    // __builtin_expect_with_probability(exp, c, prob) -> exp
-    // Three-arg extension of __builtin_expect; probability hint is discarded.
-    if (equal(tok, "__builtin_expect_with_probability")) {
-        tok        = skip(vm, tok->next, "(");
-        Node *exp  = assign(vm, &tok, tok);
-        tok        = skip(vm, tok, ",");
-        Node *c    = assign(vm, &tok, tok);
-        tok        = skip(vm, tok, ",");
-        Node *prob = assign(vm, &tok, tok);
-        (void)c;
-        (void)prob;
-        *rest = skip(vm, tok, ")");
-        return exp;
-    }
-
     // __builtin_prefetch(addr, [rw], [locality]) -> (void)addr
     // Cache prefetch hint; ignored by the VM. The address operand IS evaluated
     // for side effects (matching GCC). rw and locality are compile-time
@@ -2790,19 +2483,6 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
                        (lit->kind == ND_VAR && lit->var &&
                         lit->var->is_string_literal);
         return new_num(vm, is_const ? 1 : 0, start);
-    }
-
-    // Apple's os_log encoder. The host compiler implements it, so the call is
-    // emitted as written.
-    if (equal(tok, "__builtin_os_log_format") ||
-        equal(tok, "__builtin_os_log_format_buffer_size")) {
-        if (!vm->compiler.serializes_output)
-            error_tok(vm, tok,
-                      "'%.*s' is supported only when cccc emits C "
-                      "(-c=native, -m, -c=generated)",
-                      tok->len, tok->loc);
-        *rest = tok->next;
-        return new_var_node(vm, new_implicit_function(vm, tok), tok);
     }
 
     // __builtin_alloca(size) -> dynamic stack allocation
@@ -2881,9 +2561,6 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
     // not in global scope, so this doesn't need -- or conflict with -- the
     // user's own <string.h> declaration on the VM path). Built as an ordinary
     // call.
-    //
-    // `__builtin___X_chk(..., object_size)` takes the same route, through the
-    // `__X_chk` stub of chk_builtin_stub().
     Obj *fwd = NULL;
     if (equal(tok, "__builtin_memset"))
         fwd = vm->compiler.builtin_memset;
@@ -2897,10 +2574,6 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         fwd = vm->compiler.builtin_malloc;
     else if (equal(tok, "__builtin_free"))
         fwd = vm->compiler.builtin_bfree;
-    else if (equal(tok, "__builtin_bzero"))
-        fwd = vm->compiler.builtin_bzero;
-    else if (tok->kind == TK_IDENT)
-        fwd = chk_builtin_stub(vm, tok->loc, tok->len);
     if (fwd) {
         Token *name_tok = tok;
         return funcall(vm, rest, skip(vm, tok->next, "("),
@@ -2954,10 +2627,8 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         return node;
     }
 
-    // __builtin_unreachable() / __builtin_trap() / __builtin_debugtrap() ->
-    // BTRAP
-    if (equal(tok, "__builtin_unreachable") || equal(tok, "__builtin_trap") ||
-        equal(tok, "__builtin_debugtrap")) {
+    // __builtin_unreachable() / __builtin_trap() -> BTRAP
+    if (equal(tok, "__builtin_unreachable") || equal(tok, "__builtin_trap")) {
         tok        = skip(vm, tok->next, "(");
         *rest      = skip(vm, tok, ")");
         Node *node = new_node(vm, ND_UNREACHABLE, start);

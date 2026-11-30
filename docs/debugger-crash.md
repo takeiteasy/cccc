@@ -8,8 +8,7 @@ With `-g`, these drop into the debugger from inside the program:
 
 | Call | Under `-g` | Without `-g` |
 |---|---|---|
-| `__builtin_debugtrap()` | Enters the debugger; `continue` resumes | Terminates |
-| `__builtin_trap()` | Same, but meant to be unconditional: guard unreachable paths | Aborts |
+| `__builtin_trap()` | Enters the debugger; `continue` resumes | Aborts |
 | `raise(SIGTRAP)` with a VM handler registered | Enters the debugger (as native trap instructions do on AArch64 Apple) | |
 
 ```c
@@ -17,7 +16,7 @@ With `-g`, these drop into the debugger from inside the program:
 
 int main(void) {
     int x = compute();
-    __builtin_debugtrap();   // pauses here under -g
+    __builtin_trap();        // pauses here under -g
     printf("x = %d\n", x);
     return 0;
 }

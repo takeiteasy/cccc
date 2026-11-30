@@ -251,13 +251,6 @@ int test_builtins(void) {
     if (__builtin_expect(0, 1) != 0)
         return 22;
 
-    // __builtin_expect_with_probability (3-arg extension; hint discarded, expr
-    // returned)
-    if (__builtin_expect_with_probability(42, 0, 0.9) != 42)
-        return 26;
-    if (__builtin_expect_with_probability(0, 1, 0.1) != 0)
-        return 27;
-
     // __builtin_prefetch (cache hint no-op; addr IS evaluated for side effects)
     {
         int arr[3] = {0};

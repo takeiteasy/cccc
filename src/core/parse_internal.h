@@ -467,7 +467,6 @@ void mark_last_type_name_as_definition(VirtualMachine *vm, Type *ty); // #1010
 void walk_to_file_scope(VirtualMachine *vm);
 Node *cc_objsize_query(VirtualMachine *vm, Node *ptr, int64_t type,
                        bool dynamic, Token *start);
-Obj *chk_builtin_stub(VirtualMachine *vm, const char *name, int len);
 void resolve_objsize_queries(VirtualMachine *vm, Node *body);
 void run_decl_custom_attrs(VirtualMachine *vm, Type *ty, VarAttr *attr,
                            AttrTargetKind kind, char *name, Type *target_ty,

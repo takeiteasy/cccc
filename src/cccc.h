@@ -429,7 +429,6 @@ typedef uint32_t Pc;
 */
 // Rows in the libm_builtins table (src/core/parse_decl.c).
 #define CCCC_LIBM_BUILTINS 22
-#define CCCC_CHK_BUILTINS  17
 
 typedef enum {
 #define X(NAME, OPERANDS) NAME,
@@ -1487,7 +1486,7 @@ struct Node {
                                 // discard context peels it
     bool is_atomic_rmw     : 1; // ND_STMT_EXPR of an `_Atomic` RMW: a discard
                                 // context drops the trailing read
-    bool atomic_fetch_nand : 1, atomic_fetch_old : 1, atomic_fetch_scaled : 1;
+    bool atomic_fetch_old : 1, atomic_fetch_scaled : 1;
     bool is_user_comma   : 1; // ND_COMMA written as `a, b` in source: an rvalue
     bool is_operator_seq : 1; // ND_COMMA `(t = lhs, f(t, rhs))` that fixes a
                               // bound operator's operand order
@@ -3088,10 +3087,8 @@ typedef struct Compiler {
     Obj  *builtin_memcmp;     // Builtin memcmp (forwarded to libc, #1144)
     Obj  *builtin_malloc;     // __builtin_malloc (forwarded to libc)
     Obj  *builtin_bfree;      // __builtin_free (forwarded to libc)
-    Obj  *builtin_bzero;      // __builtin_bzero (forwarded to libc)
     Obj  *builtin_libm[CCCC_LIBM_BUILTINS]
                       [3];    // __builtin_fabs etc.: [row][d,f,l]
-    Obj  *builtin_chk[CCCC_CHK_BUILTINS]; // __builtin___*_chk stubs, lazy
     Obj  *builtin_setjmp;                 // Builtin setjmp function
     Obj  *builtin_longjmp;                // Builtin longjmp function
     Obj  *builtin__setjmp;   // Builtin _setjmp (POSIX alias, same semantics as

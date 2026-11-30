@@ -15,10 +15,10 @@
 //     documented "unknown" ((size_t)-1) unless the optimizer can see the
 //     allocation.
 //
-// `__builtin_unreachable`, `__builtin_trap` and `__builtin_debugtrap` all
+// `__builtin_unreachable` and `__builtin_trap` both
 // lower to the same BTRAP opcode, so the original spelling is not
-// recoverable at serialization time. `__builtin_trap()` is emitted for all
-// three because it is the one that matches what the VM does — emitting
+// recoverable at serialization time. `__builtin_trap()` is emitted for both
+// because it is the one that matches what the VM does — emitting
 // `__builtin_unreachable()` would be undefined behaviour natively and the
 // host optimizer would delete the path.
 

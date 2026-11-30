@@ -24,6 +24,6 @@ int main(void) {
     __builtin_atomic_store(&l, 100LL);
     long ly     = __builtin_atomic_load(&l);
     atomic_flag f = ATOMIC_FLAG_INIT;
-    __builtin_atomic_exchange(&f, 1);
+    __atomic_exchange_n(&f, 1, __ATOMIC_SEQ_CST);
     return y + r + (int)ly + f ^ x ^ 41;
 }

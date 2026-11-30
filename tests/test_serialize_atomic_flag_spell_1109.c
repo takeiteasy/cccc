@@ -18,7 +18,7 @@
 
 int main(void) {
     atomic_flag f = ATOMIC_FLAG_INIT;
-    if (__builtin_atomic_exchange(&f, 1))
+    if (__atomic_exchange_n(&f, 1, __ATOMIC_SEQ_CST))
         return 1;
     __builtin_atomic_store(&f, 0);
     return f ? 2 : 42;

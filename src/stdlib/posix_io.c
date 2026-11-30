@@ -375,83 +375,18 @@ static char ***wrap_environ_ptr(void) {
     return &environ;
 }
 
-// `__*_chk` entry points glibc's fortified <unistd.h> calls: fail when the
-// buffer size is known and the request exceeds it, then run the plain call.
-static long long chk_read(long long fd, long long buf, long long n,
-                          long long buflen) {
-    CCCC_FORTIFY_CHECK(n, buflen, "read");
-    return wrap_read_gil(fd, buf, n);
-}
-static long long chk_pread(long long fd, long long buf, long long n,
-                           long long off, long long buflen) {
-    CCCC_FORTIFY_CHECK(n, buflen, "pread");
-    return wrap_pread_gil(fd, buf, n, off);
-}
-static long long chk_readlink(const char *path, char *buf, long long n,
-                              long long buflen) {
-    CCCC_FORTIFY_CHECK(n, buflen, "readlink");
-    return (long long)readlink(path, buf, (size_t)n);
-}
-static char *chk_getcwd(char *buf, long long n, long long buflen) {
-    CCCC_FORTIFY_CHECK(n, buflen, "getcwd");
-    return getcwd(buf, (size_t)n);
-}
-static long long chk_gethostname(char *buf, long long n, long long nreal) {
-    CCCC_FORTIFY_CHECK(n, nreal, "gethostname");
-    return (long long)gethostname(buf, (size_t)n);
-}
-static long long chk_getdomainname(char *buf, long long n, long long nreal) {
-    CCCC_FORTIFY_CHECK(n, nreal, "getdomainname");
-    return (long long)getdomainname(buf, (size_t)n);
-}
-static long long chk_ttyname_r(long long fd, char *buf, long long n,
-                               long long nreal) {
-    CCCC_FORTIFY_CHECK(n, nreal, "ttyname_r");
-    return (long long)ttyname_r((int)fd, buf, (size_t)n);
-}
-static long long chk_getlogin_r(char *buf, long long n, long long nreal) {
-    CCCC_FORTIFY_CHECK(n, nreal, "getlogin_r");
-    return (long long)getlogin_r(buf, (size_t)n);
-}
-static long long chk_getgroups(long long size, gid_t *list, long long listlen) {
-    CCCC_FORTIFY_CHECK((size_t)size * sizeof(gid_t), listlen, "getgroups");
-    return (long long)getgroups((int)size, list);
-}
-static long long chk_readlinkat(long long fd, const char *path, char *buf,
-                                long long n, long long buflen) {
-    CCCC_FORTIFY_CHECK(n, buflen, "readlinkat");
-    return (long long)readlinkat((int)fd, path, buf, (size_t)n);
-}
 // getwd's buffer has no length argument: libc demands room for PATH_MAX.
 static char *wrap_getwd(char *buf) {
     return getwd(buf);
 }
-static char *chk_getwd(char *buf, long long buflen) {
-    CCCC_FORTIFY_CHECK(PATH_MAX, buflen, "getwd");
-    return wrap_getwd(buf);
-}
-
 void register_posix_io_functions(VirtualMachine *vm) {
     // Blocking I/O — GIL released while blocked so other VM threads can run
     cc_register_cfunc(vm, "read", (void *)wrap_read_gil, 3, 0);
     cc_register_cfunc(vm, "write", (void *)wrap_write_gil, 3, 0);
     cc_register_cfunc(vm, "pread", (void *)wrap_pread_gil, 4, 0);
-    cc_register_cfunc(vm, "__read_chk", (void *)chk_read, 4, 0);
-    cc_register_cfunc(vm, "__pread_chk", (void *)chk_pread, 5, 0);
-    cc_register_cfunc(vm, "__pread64_chk", (void *)chk_pread, 5, 0);
-    cc_register_cfunc(vm, "__readlink_chk", (void *)chk_readlink, 4, 0);
-    cc_register_cfunc(vm, "__getcwd_chk", (void *)chk_getcwd, 3, 0);
-    cc_register_cfunc(vm, "__gethostname_chk", (void *)chk_gethostname, 3, 0);
     cc_register_cfunc(vm, "getdomainname", (void *)getdomainname, 2, 0);
-    cc_register_cfunc(vm, "__getdomainname_chk", (void *)chk_getdomainname, 3,
-                      0);
-    cc_register_cfunc(vm, "__ttyname_r_chk", (void *)chk_ttyname_r, 4, 0);
-    cc_register_cfunc(vm, "__getlogin_r_chk", (void *)chk_getlogin_r, 3, 0);
-    cc_register_cfunc(vm, "__getgroups_chk", (void *)chk_getgroups, 3, 0);
     cc_register_cfunc(vm, "readlinkat", (void *)readlinkat, 4, 0);
-    cc_register_cfunc(vm, "__readlinkat_chk", (void *)chk_readlinkat, 5, 0);
     cc_register_cfunc(vm, "getwd", (void *)wrap_getwd, 1, 0);
-    cc_register_cfunc(vm, "__getwd_chk", (void *)chk_getwd, 2, 0);
     cc_register_cfunc(vm, "pwrite", (void *)wrap_pwrite_gil, 4, 0);
     cc_register_cfunc(vm, "nanosleep", (void *)wrap_nanosleep_gil, 2, 0);
     // readv/writev/preadv/pwritev release the GIL like read/write/pread/pwrite.

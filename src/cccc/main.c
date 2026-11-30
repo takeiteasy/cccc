@@ -2257,8 +2257,7 @@ int main(int argc, const char *argv[]) {
         vm.dbg.frame_records_on = false; // restart/return need an explicit -g
     }
     vm.compiler.native_mode             = (compile_format == COMPILE_NATIVE);
-    // As GCC/clang: -O1 and above define __OPTIMIZE__, which fortified glibc
-    // headers require before they route calls to __*_chk.
+    // As GCC/clang: -O1 and above define __OPTIMIZE__.
     if (opt_level > 0)
         define_macro(&vm, "__OPTIMIZE__", "1");
     vm.compiler.serializes_output =

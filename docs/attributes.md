@@ -16,7 +16,7 @@ Status: **yes** has full semantics, **~** is parsed and mostly informational.
 | `nodiscard`, `warn_unused_result` | C23, GNU | yes | `-Wnodiscard` (in `-Wall`) |
 | `fallthrough` | C23 | yes | Suppresses `-Wfallthrough` (in `-Wextra`) |
 | `noreturn` | C23, GNU | yes | `BTRAP` after calls; warns on returns |
-| `error("msg")`, `warning("msg")` | GNU | yes | Compile-time error or warning when called, suppressed in statically dead code (dead `if`/`else` branches, `while(0)` bodies, short-circuit operands, ternary and elvis branches), which enables the `_FORTIFY_SOURCE` `__chk_fail` idiom |
+| `error("msg")`, `warning("msg")` | GNU | yes | Compile-time error or warning when called, suppressed in statically dead code (dead `if`/`else` branches, `while(0)` bodies, short-circuit operands, ternary and elvis branches) |
 | `nonnull`, `returns_nonnull` | GNU, C23 | yes | [attributes-nonnull.md](attributes-nonnull.md) |
 | `unavailable` | GNU, `clang::` | yes | A call is an error ([attributes-gnu.md](attributes-gnu.md#unavailable)) |
 | `cleanup(fn)`, `constructor`, `destructor` | GNU | yes | [attributes-cleanup.md](attributes-cleanup.md) |

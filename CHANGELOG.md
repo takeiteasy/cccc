@@ -37,6 +37,10 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 - Changed: `mode`, `transparent_union` and `may_alias` are errors, and `__has_attribute` reports 0 for them.
 
+- Removed: fortified libc support. `__builtin___*_chk` and the `__*_chk` entry points (`__memcpy_chk`, `__snprintf_chk`, `__fgets_chk`, ...) are gone, so `_FORTIFY_SOURCE` headers no longer route through cccc.
+
+- Removed: the legacy `__sync_*` builtins, the pointer forms of `__atomic_load`/`store`/`exchange`/`compare_exchange`, `__atomic_{add,sub,and,or,xor,nand}_fetch`, `__atomic_fetch_nand`, `__atomic_test_and_set`, `__atomic_clear`, `__atomic_is_lock_free`, `__atomic_always_lock_free`, `__builtin_atomic_exchange`, `__builtin_reg_class`, `__builtin_debugtrap`, `__builtin_expect_with_probability`, `__builtin_os_log_format`, `__builtin_os_log_format_buffer_size` and `__builtin_bzero`. Use `__atomic_*_n`, `__atomic_fetch_{add,sub,and,or,xor}` and `<stdatomic.h>`; `__builtin_trap()` enters the debugger as `__builtin_debugtrap()` did.
+
 - Changed: `printf`/`scanf` format checking, including the `format` attribute, follows `-Wformat` (and so `-Wall`).
 
 - Changed: `-P` is accepted and ignored (`-E` never prints line markers). The docs for `-V`, the VM heap and `--thread-safety` moved to [vm-heap.md](docs/vm-heap.md), [threading.md](docs/threading.md) and [ffi.md](docs/ffi.md).

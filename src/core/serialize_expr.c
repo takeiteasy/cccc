@@ -629,8 +629,7 @@ static const char *atomic_fetch_builtin(VirtualMachine *vm, Node *n, Node **obj,
         return NULL;
     Type *pt     = (*obj)->ty->base;
     *scale       = 1;
-    bool add_sub = !n->atomic_fetch_nand && (n->atomic_fetch_op == ND_ADD ||
-                                             n->atomic_fetch_op == ND_SUB);
+    bool add_sub = n->atomic_fetch_op == ND_ADD || n->atomic_fetch_op == ND_SUB;
     if (pt->kind == TY_PTR) {
         if (!add_sub)
             return NULL;
@@ -653,9 +652,6 @@ static const char *atomic_fetch_builtin(VirtualMachine *vm, Node *n, Node **obj,
             return n->atomic_fetch_old ? "__atomic_fetch_sub"
                                        : "__atomic_sub_fetch";
         case ND_BITAND:
-            if (n->atomic_fetch_nand)
-                return n->atomic_fetch_old ? "__atomic_fetch_nand"
-                                           : "__atomic_nand_fetch";
             return n->atomic_fetch_old ? "__atomic_fetch_and"
                                        : "__atomic_and_fetch";
         case ND_BITOR:
@@ -2745,9 +2741,9 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             break;
 
         case ND_UNREACHABLE:
-            // __builtin_unreachable, __builtin_trap and __builtin_debugtrap all
-            // lower to the same BTRAP opcode, so the VM traps for all three and
-            // the original spelling is not recoverable here. __builtin_trap()
+            // __builtin_unreachable and __builtin_trap both lower to the same
+            // BTRAP opcode, so the VM traps for both and the original
+            // spelling is not recoverable here. __builtin_trap()
             // is the emission that matches that behaviour;
             // __builtin_unreachable() would be UB natively and the optimizer
             // would delete the path.

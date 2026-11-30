@@ -865,9 +865,6 @@ int test_attr_format_spellings(void) {
 #if !__has_builtin(__builtin_dynamic_object_size)
 #error expected __has_builtin(__builtin_dynamic_object_size)
 #endif
-#if !__has_builtin(__builtin_expect_with_probability)
-#error expected __has_builtin(__builtin_expect_with_probability)
-#endif
 #if !__has_builtin(__builtin_prefetch)
 #error expected __has_builtin(__builtin_prefetch)
 #endif
