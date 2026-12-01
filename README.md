@@ -370,7 +370,7 @@ FFI Safety Options:
 	   --ffi-deny=list        Deny comma-separated native function names
 	   --disable-ffi         Block all registered and dynamic native calls
 	   --comptime-allow=list  Grant comptime code capability classes beyond the safe default:
-	                         fs, exec, net, env, dlopen, thread, signal, ipc, all
+	                         fs, process, dlopen, thread, all
 	   --sandbox              Confine this process with the OS sandbox: no network, writes only to output
 	                         and temp directories, reads only inputs, include/library paths and the toolchain,
 	                         exec only of cccc and the C toolchain

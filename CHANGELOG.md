@@ -7,6 +7,20 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Changed: the comptime capability classes are `fs`, `process`, `dlopen` and `thread` (plus `all`). `process` holds `system`, `getenv`, `atexit` and `at_quick_exit`; `exec`, `env`, `signal`, `net` and `ipc` are unknown classes in `--comptime-allow` and `comptime-allow = [...]`. Comptime binds only the host data objects it lists, and the table of host ranges has a fixed size (an overflow is the error `too many comptime host data objects`).
+
+- Changed: a macro a user file defines does not expand inside `reflection.h`, so `#define Node ...` or `#define VM 1` no longer breaks comptime. File-scope macros still reach comptime code. `GlobalCount()` and `GlobalAt(i)` list the program's globals without the compiler's string-literal globals (`.L..N`).
+
+- Changed: the VM runs comptime through one hook table and one run entry instead of calling the comptime engine directly, and the core no longer knows the builtin list (`tests/smoke/core_macros_seam.sh` checks it).
+
+- Added: `RegisterPass(kind, pass)` and `RegisterMemberHook(ty, member, hook)` as the public registration calls, with a named `PassKind` enum.
+
+- Added: node setters for editing a body in place from a pass: `NodeSetLhs`, `NodeSetRhs`, `NodeSetBody`, `NodeSetNext`, `NodeSetCond`, `NodeSetThen`, `NodeSetElse`, `NodeSetInit`, `NodeSetInc`, `CallSetArg` and `ReplaceNode`. A pass that edits a body this way and returns `NULL` gets the body retyped, its labels bound and its address-taken locals marked. See `docs/macros-passes.md`.
+
+- Changed: `GetNodeKind`, `GetNodeType`, `GetTypeKind`, `GetAttrTargetKind` and `GetConstexprValue` are `NodeKind`, `NodeType`, `TypeKind`, `AttrTargetKind` and `ConstexprValue`; `FunctionAddParam`, `FunctionSetBody`, `FunctionSetStatic`, `FunctionSetInline`, `FunctionSetVariadic` and `FunctionPrototype` are `FnAddParam`, `FnSetBody`, `FnSetStatic`, `FnSetInline`, `FnSetVariadic` and `FnPrototype`.
+
+- Removed: `Serialize`, `Deserialize`, `EnumToString` and `EnumFromString`, and the `WithBlock`, `WithStruct`, `WithSwitch` and `WithEnum` contexts. `BlockAddStmt`, `StructAddField`, `SwitchAddCase`, `SwitchSetDefault` and `EnumAddConstant` take the block, type or switch as their first argument. `WithFn` and `WithLoop` stay because they carry parser state.
+
 - Added: typed passes. A comptime function registered with the internal `__builtin_register_pass` runs after the unit is parsed and expanded: a function pass `Node *pass(Obj *fn)` replaces a function's checked body with the body it returns (NULL keeps it), and a unit pass `void pass(void)` sees the whole program and can generate functions. The rewritten bodies are what `-m`, `-c=generated` and `-c=native` lower. See `docs/macros-passes.md`.
 
 - Changed: the parser reaches comptime through one handler (`src/core/parse_site.c`) instead of calling the macro engine directly. A comptime function can be registered as a hook for `v.f(args)` and `p->f(args)` on a struct or union with no member `f` (the internal `__builtin_register_member_hook`); the hook builds the call and its result is typed in the surrounding expression.

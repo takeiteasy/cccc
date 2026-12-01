@@ -758,8 +758,7 @@ static void usage(const char *argv0, int exit_code) {
            "native calls\n");
     printf("\t   --comptime-allow=list  Grant comptime code capability "
            "classes beyond the safe default:\n");
-    printf("\t                         fs, exec, net, env, dlopen, thread, "
-           "signal, ipc, all\n");
+    printf("\t                         fs, process, dlopen, thread, all\n");
     printf("\t   --sandbox              Confine this process with the OS "
            "sandbox: no network, writes only to output\n");
     printf("\t                         and temp directories, reads only "
