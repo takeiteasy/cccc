@@ -1,0 +1,168 @@
+#include "internal.h"
+
+// The parser reaches comptime only through the functions here. Each hands a
+// ParseSite to the handler the comptime engine installs (cc_parse_site_default,
+// set in cc_init); a core built without one has no comptime.
+
+ParseSiteFn cc_parse_site_default;
+
+static void need_handler(VirtualMachine *vm, Token *tok) {
+    error_tok(vm, tok, "internal error: comptime is not available");
+}
+
+bool cc_expr_contains_macro_call(Node *node) {
+    if (!node)
+        return false;
+    if (node->kind == ND_MACRO_CALL)
+        return true;
+    return cc_expr_contains_macro_call(node->lhs) ||
+           cc_expr_contains_macro_call(node->rhs) ||
+           cc_expr_contains_macro_call(node_ctl(node)->cond) ||
+           cc_expr_contains_macro_call(node_ctl(node)->then) ||
+           cc_expr_contains_macro_call(node_ctl(node)->els);
+}
+
+// A call passes every fixed parameter, and more only to a variadic macro.
+void cc_check_macro_arity(VirtualMachine *vm, MacroFn *pm, Token *tok,
+                          int arg_count) {
+    if (pm->is_variadic && arg_count < pm->fixed_param_count)
+        error_tok(vm, tok,
+                  "macro '%s' called with %d arguments; expected at least %d",
+                  pm->name, arg_count, pm->fixed_param_count);
+    if (!pm->is_variadic && arg_count != pm->fixed_param_count)
+        error_tok(vm, tok, "macro '%s' called with %d arguments; expected %d",
+                  pm->name, arg_count, pm->fixed_param_count);
+}
+
+// Tells a genuinely undefined identifier apart from a runtime-TU global that
+// the comptime declaration index saw and declined to splice in (non-constant
+// initializer, or declared outside the primary file).
+bool cc_is_dropped_comptime_global(VirtualMachine *vm, const char *name,
+                                   int len) {
+    for (int i = 0; i < vm->compiler.comptime_dropped_globals.len; i++) {
+        char *g = vm->compiler.comptime_dropped_globals.data[i];
+        if (g && (int)strlen(g) == len && strncmp(g, name, len) == 0)
+            return true;
+    }
+    return false;
+}
+
+Node *cc_expand_const_macro_calls(VirtualMachine *vm, Node *node) {
+    if (!node || !cc_expr_contains_macro_call(node))
+        return node;
+    if (!vm->compiler.parse_site)
+        need_handler(vm, node->tok);
+    ParseSite site = {.kind = SITE_CONST_EXPR, .tok = node->tok, .node = node};
+    vm->compiler.parse_site(vm, &site);
+    return site.node;
+}
+
+Node *cc_eager_expand_macro_call(VirtualMachine *vm, Node *node) {
+    if (!node)
+        return NULL;
+    if (!vm->compiler.parse_site)
+        need_handler(vm, node->tok);
+    ParseSite site = {
+        .kind = SITE_EAGER_EXPAND, .tok = node->tok, .node = node};
+    vm->compiler.parse_site(vm, &site);
+    return site.node;
+}
+
+void cc_execute_attribute_macro(VirtualMachine *vm, MacroFn *pm, Token *tok,
+                                AttrTarget *target, Node *args, int arg_count) {
+    if (!vm->compiler.parse_site)
+        need_handler(vm, tok);
+    ParseSite site = {.kind   = SITE_ATTR,
+                      .tok    = tok,
+                      .fn     = pm,
+                      .target = target,
+                      .args   = args,
+                      .argc   = arg_count};
+    vm->compiler.parse_site(vm, &site);
+}
+
+// A resolver splices the declaration a name needs into the parse; true means
+// retry the lookup.
+static bool resolve_name(VirtualMachine *vm, ParseSiteKind kind,
+                         Token *name_tok) {
+    if (!vm->compiler.parse_site)
+        return false;
+    ParseSite site = {.kind = kind, .tok = name_tok};
+    vm->compiler.parse_site(vm, &site);
+    return site.done;
+}
+
+bool cc_comptime_resolve_typename(VirtualMachine *vm, Token *name_tok) {
+    return resolve_name(vm, SITE_RESOLVE_TYPENAME, name_tok);
+}
+
+bool cc_comptime_resolve_tag(VirtualMachine *vm, Token *name_tok) {
+    return resolve_name(vm, SITE_RESOLVE_TAG, name_tok);
+}
+
+bool cc_comptime_resolve_var(VirtualMachine *vm, Token *name_tok) {
+    return resolve_name(vm, SITE_RESOLVE_VAR, name_tok);
+}
+
+// The registered hooks are keyed by the unqualified struct, so a qualified
+// copy of the type finds them too.
+static Type *hook_key(Type *ty) {
+    while (ty->origin)
+        ty = ty->origin;
+    return ty;
+}
+
+static bool hook_name_is(const MemberHook *h, const char *name, int len) {
+    return (int)strlen(h->name) == len && !memcmp(h->name, name, (size_t)len);
+}
+
+bool cc_add_member_hook(VirtualMachine *vm, Type *ty, const char *name,
+                        Obj *fn) {
+    Type *key = hook_key(ty);
+    int   len = (int)strlen(name);
+    for (int i = 0; i < vm->compiler.num_member_hooks; i++) {
+        MemberHook *h = &vm->compiler.member_hooks[i];
+        if (h->ty == key && hook_name_is(h, name, len))
+            return false;
+    }
+    if (vm->compiler.num_member_hooks == vm->compiler.member_hooks_cap) {
+        int         cap   = vm->compiler.member_hooks_cap * 2 + 8;
+        MemberHook *grown = arena_alloc(&vm->compiler.parser_arena,
+                                        (size_t)cap * sizeof *grown);
+        if (vm->compiler.num_member_hooks)
+            memcpy(grown, vm->compiler.member_hooks,
+                   (size_t)vm->compiler.num_member_hooks * sizeof *grown);
+        vm->compiler.member_hooks     = grown;
+        vm->compiler.member_hooks_cap = cap;
+    }
+    vm->compiler.member_hooks[vm->compiler.num_member_hooks++] =
+        (MemberHook){key, arena_strndup(vm, name, len), fn};
+    return true;
+}
+
+Obj *cc_find_member_hook(VirtualMachine *vm, Type *ty, const Token *name) {
+    Type *key = hook_key(ty);
+    for (int i = 0; i < vm->compiler.num_member_hooks; i++) {
+        MemberHook *h = &vm->compiler.member_hooks[i];
+        if (h->ty == key && hook_name_is(h, name->loc, name->len))
+            return h->fn;
+    }
+    return NULL;
+}
+
+// Runs `hook` on the receiver lvalue and the call's parsed arguments; the
+// result is typed in place like parsed code.
+Node *cc_member_hook_call(VirtualMachine *vm, Obj *hook, Node *recv, Node *args,
+                          int argc, Token *name) {
+    if (!vm->compiler.parse_site)
+        need_handler(vm, name);
+    ParseSite site = {.kind = SITE_MEMBER_CALL,
+                      .tok  = name,
+                      .node = recv,
+                      .args = args,
+                      .argc = argc,
+                      .hook = hook};
+    vm->compiler.parse_site(vm, &site);
+    add_type(vm, site.node);
+    return site.node;
+}

@@ -19,3 +19,41 @@ A declaration registers under the `struct|union|enum` tag in its own top-level s
 A function definition is indexed by signature. When comptime code calls it, the body is forwarded into the comptime program, and bodies it calls are forwarded transitively. Forwarding is attempted only on demand, so a body that cannot compile in the isolated context is never tried for functions comptime code never references. Typedefs and struct/union/enum definitions inside a comptime block pass through to the main token stream unchanged.
 
 Comptime errors collected during the compile abort it with diagnostics rather than executing a partial program.
+
+## Parse sites
+
+The parser reaches comptime only through `src/core/parse_site.c`. Each entry
+there builds a `ParseSite` (kind, token, node, arguments) and passes it to the
+handler in `vm->compiler.parse_site`, which `cc_init` takes from
+`cc_parse_site_default`. `src/cccc/macros.c` installs its handler at startup,
+so every VM that links the comptime engine has one; a core built without it
+reports an internal error at a site that needs comptime and treats a name
+resolution as a miss.
+
+| Site | Raised for |
+|---|---|
+| `SITE_CONST_EXPR` | A constant expression that contains a macro call (array length, `case`, enumerator, `_Static_assert`) |
+| `SITE_EAGER_EXPAND` | A global initializer deferred until the macro program exists |
+| `SITE_ATTR` | A custom attribute handler on a declaration |
+| `SITE_RESOLVE_TYPENAME`, `_TAG`, `_VAR` | An undeclared name that the demand-driven index can splice in |
+| `SITE_MEMBER_CALL` | `recv.f(args)` or `recv->f(args)` where `f` is no member and a hook is registered |
+
+`tests/smoke/core_macros_seam.sh` fails when a core object references a
+symbol that `macros.c` defines.
+
+### Member-call hooks
+
+A hook is a `[[cccc::comptime]]` function `Node *hook(Node *recv, ...)`. The
+parser parses the call's arguments, and `recv` is the receiver as an lvalue
+(`*p` for `p->f()`). The hook returns an expression; it is typed in place, so
+`v.f() * 2.0f` has the hook's result type. A hook reads its arguments with
+`VarargAt` and builds the call with `MakeFuncCall`, which checks it like a
+written call.
+
+`__builtin_register_member_hook(Type *ty, const char *member, Obj *hook)`
+registers one. A qualified copy of the type finds the same hook. A real member
+always wins, two registrations for one name on a type are an error, and hooks
+do not run while the parser is only probing a type. The attribute handler of a
+struct is the place to register, because it receives the parsed `Type *`.
+The `auto` global probe parses its initializer twice, so a hook must not have
+side effects.

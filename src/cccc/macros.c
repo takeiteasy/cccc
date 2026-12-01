@@ -1083,18 +1083,18 @@ static bool comptime_index_splice(VirtualMachine *vm, HashMap *map,
     return ok;
 }
 
-bool cc_comptime_resolve_tag(VirtualMachine *vm, Token *name_tok) {
+static bool comptime_resolve_tag(VirtualMachine *vm, Token *name_tok) {
     return comptime_index_splice(vm, &vm->compiler.comptime_tag_index,
                                  name_tok->loc, name_tok->len, 1u << CDK_TAG);
 }
 
-bool cc_comptime_resolve_var(VirtualMachine *vm, Token *name_tok) {
+static bool comptime_resolve_var(VirtualMachine *vm, Token *name_tok) {
     return comptime_index_splice(
         vm, &vm->compiler.comptime_decl_index, name_tok->loc, name_tok->len,
         (1u << CDK_OBJECT) | (1u << CDK_PROTO) | (1u << CDK_ENUM_CONST));
 }
 
-bool cc_comptime_resolve_typename(VirtualMachine *vm, Token *name_tok) {
+static bool comptime_resolve_typename(VirtualMachine *vm, Token *name_tok) {
     return comptime_index_splice(vm, &vm->compiler.comptime_decl_index,
                                  name_tok->loc, name_tok->len,
                                  1u << CDK_TYPEDEF);
@@ -1128,20 +1128,6 @@ bool cc_comptime_resolve_value_name(VirtualMachine *vm, const char *name,
     return comptime_index_splice(
         vm, &vm->compiler.comptime_decl_index, name, len,
         (1u << CDK_OBJECT) | (1u << CDK_PROTO) | (1u << CDK_ENUM_CONST));
-}
-
-// #893: used by parse.c's undefined-variable diagnostic (in_macro_mode only)
-// to tell a genuinely undefined identifier apart from a runtime-TU global
-// that comptime_index_splice saw and deliberately declined to splice in
-// (non-constant initializer, or declared outside the primary file).
-bool cc_is_dropped_comptime_global(VirtualMachine *vm, const char *name,
-                                   int len) {
-    for (int i = 0; i < vm->compiler.comptime_dropped_globals.len; i++) {
-        char *g = vm->compiler.comptime_dropped_globals.data[i];
-        if (g && (int)strlen(g) == len && strncmp(g, name, len) == 0)
-            return true;
-    }
-    return false;
 }
 
 // Find the first top-level '=' in a token list (brace-depth 0).
@@ -3324,8 +3310,9 @@ static Node *execute_macro_fn(VirtualMachine *vm, MacroFn *pm, Token *call_tok,
                                fixed_arg_values, fixed_arg_count, NULL);
 }
 
-void cc_execute_attribute_macro(VirtualMachine *vm, MacroFn *pm, Token *tok,
-                                AttrTarget *target, Node *args, int arg_count) {
+static void comptime_execute_attribute(VirtualMachine *vm, MacroFn *pm,
+                                       Token *tok, AttrTarget *target,
+                                       Node *args, int arg_count) {
     if (!vm || !pm || !target)
         return;
     if (!pm->is_attribute_handler) {
@@ -3440,18 +3427,6 @@ void cc_execute_attribute_macro(VirtualMachine *vm, MacroFn *pm, Token *tok,
     vm->compiler.macro_vararg_strs        = saved_vararg_strs;
     vm->compiler.macro_vararg_count       = saved_vararg_count;
     vm->compiler.macro_vararg_string_mode = saved_vararg_string_mode;
-}
-
-// A call passes every fixed parameter, and more only to a variadic macro.
-void cc_check_macro_arity(VirtualMachine *vm, MacroFn *pm, Token *tok,
-                          int arg_count) {
-    if (pm->is_variadic && arg_count < pm->fixed_param_count)
-        error_tok(vm, tok,
-                  "macro '%s' called with %d arguments; expected at least %d",
-                  pm->name, arg_count, pm->fixed_param_count);
-    if (!pm->is_variadic && arg_count != pm->fixed_param_count)
-        error_tok(vm, tok, "macro '%s' called with %d arguments; expected %d",
-                  pm->name, arg_count, pm->fixed_param_count);
 }
 
 // Find macro function by name
@@ -4661,7 +4636,7 @@ void cc_execute_inline_macros(VirtualMachine *vm, Token **input_tokens,
 // Called from cc_finalize_macro_gvar_inits while in_macro_expansion is true,
 // after compile_all_macros has run. Returns the expanded node (or the original
 // node unchanged if it is not an ND_MACRO_CALL).
-Node *cc_eager_expand_macro_call(VirtualMachine *vm, Node *node) {
+static Node *comptime_eager_expand(VirtualMachine *vm, Node *node) {
     if (!node)
         return NULL;
     // transform_node handles all ND_MACRO_CALL expansion, type annotation,
@@ -4670,25 +4645,10 @@ Node *cc_eager_expand_macro_call(VirtualMachine *vm, Node *node) {
     return transform_node(vm, node, 0, false);
 }
 
-bool cc_expr_contains_macro_call(Node *node) {
-    if (!node)
-        return false;
-    if (node->kind == ND_MACRO_CALL)
-        return true;
-    return cc_expr_contains_macro_call(node->lhs) ||
-           cc_expr_contains_macro_call(node->rhs) ||
-           cc_expr_contains_macro_call(node_ctl(node)->cond) ||
-           cc_expr_contains_macro_call(node_ctl(node)->then) ||
-           cc_expr_contains_macro_call(node_ctl(node)->els);
-}
-
-Node *cc_expand_const_macro_calls(VirtualMachine *vm, Node *node) {
-    if (!node || !cc_expr_contains_macro_call(node))
-        return node;
+// Compiling the macro program runs a nested parse() and codegen; keeps the
+// host function's parse state out of it and intact afterwards.
+static void compile_macros_keeping_parse_state(VirtualMachine *vm) {
     init_vm_segments_for_macros(vm);
-
-    // Compiling the macro program runs a nested parse() and codegen; keep the
-    // host function's parse state out of it and intact afterwards.
     Obj              *saved_fn       = vm->compiler.current_fn;
     Obj              *saved_locals   = vm->compiler.locals;
     Node             *saved_gotos    = vm->compiler.gotos;
@@ -4721,6 +4681,13 @@ Node *cc_expand_const_macro_calls(VirtualMachine *vm, Node *node) {
     vm->compiler.cleanup_scope_depth = saved_clean_d;
     vm->compiler.brk_cleanup_depth   = saved_brk_d;
     vm->compiler.cont_cleanup_depth  = saved_cont_d;
+}
+
+static Node *comptime_expand_const(VirtualMachine *vm, Node *node) {
+    if (!node || !cc_expr_contains_macro_call(node))
+        return node;
+
+    compile_macros_keeping_parse_state(vm);
 
     node                             = transform_node(vm, node, 0, false);
     add_type(vm, node);
@@ -4855,4 +4822,79 @@ void cc_expand_macros(VirtualMachine *vm, Obj *prog) {
 
     if (vm->debug_vm)
         printf("Macro expansion complete.\n");
+}
+
+// Runs a member-call hook: `Node *hook(Node *recv, ...)` gets the receiver
+// lvalue and the call's parsed arguments (VarargAt).
+static Node *comptime_member_call(VirtualMachine *vm, ParseSite *site) {
+    MacroFn *pm = find_macro_fn_by_name(vm, site->hook->name);
+    if (!pm)
+        error_tok(vm, site->tok, "member hook '%s' is not a comptime function",
+                  site->hook->name);
+    compile_macros_keeping_parse_state(vm);
+    if (!pm->is_compiled)
+        error_tok(vm, site->tok, "member hook '%s' failed to compile",
+                  pm->name);
+    cc_check_macro_arity(vm, pm, site->tok, site->argc + 1);
+
+    Node *recv = site->node;
+    recv->next = site->args;
+    Node *result =
+        execute_macro_fn(vm, pm, site->tok, recv, site->argc + 1, NULL, 0);
+    if (!result)
+        error_tok(vm, site->tok, "member hook '%s' returned no expression",
+                  pm->name);
+    return result;
+}
+
+// Registers `hook`, a [[cccc::comptime]] function, for calls `v.member(...)`
+// on a struct or union `ty` that has no such member. Internal until the
+// comptime API redesign names it.
+CC_BUILTIN(__builtin_register_member_hook, 3);
+void __builtin_register_member_hook(Type *ty, const char *member, Obj *hook) {
+    VirtualMachine *vm = __builtin_current_vm;
+    if (!vm)
+        return;
+    Token *tok = vm->compiler.macro_call_tok;
+    if (!ty || (ty->kind != TY_STRUCT && ty->kind != TY_UNION))
+        error_tok(vm, tok, "member hook: type is not a struct or union");
+    if (!member || !*member)
+        error_tok(vm, tok, "member hook: member name is empty");
+    if (!hook || !find_macro_fn_by_name(vm, hook->name))
+        error_tok(vm, tok, "member hook '%s' is not a comptime function",
+                  hook ? hook->name : "(null)");
+    if (!cc_add_member_hook(vm, ty, member, hook))
+        error_tok(vm, tok, "member hook '%s' is already registered", member);
+}
+
+// The parser's comptime entry (see src/core/parse_site.c).
+static void comptime_parse_site(VirtualMachine *vm, ParseSite *site) {
+    switch (site->kind) {
+        case SITE_CONST_EXPR:
+            site->node = comptime_expand_const(vm, site->node);
+            break;
+        case SITE_EAGER_EXPAND:
+            site->node = comptime_eager_expand(vm, site->node);
+            break;
+        case SITE_ATTR:
+            comptime_execute_attribute(vm, site->fn, site->tok, site->target,
+                                       site->args, site->argc);
+            break;
+        case SITE_RESOLVE_TYPENAME:
+            site->done = comptime_resolve_typename(vm, site->tok);
+            break;
+        case SITE_RESOLVE_TAG:
+            site->done = comptime_resolve_tag(vm, site->tok);
+            break;
+        case SITE_RESOLVE_VAR:
+            site->done = comptime_resolve_var(vm, site->tok);
+            break;
+        case SITE_MEMBER_CALL:
+            site->node = comptime_member_call(vm, site);
+            break;
+    }
+}
+
+__attribute__((constructor)) static void install_parse_site(void) {
+    cc_parse_site_default = comptime_parse_site;
 }

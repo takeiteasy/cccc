@@ -37,7 +37,7 @@ Hooks and passes first, since everything else registers through them. The compti
 | # | Step | Issue | Notes |
 |---|---|---|---|
 | 1 | Shared call checker | [#23](https://github.com/takeiteasy/cccc/issues/23) | Done. One checker (`call_check_*` in `parse_postfix.c`) serves the parser, `MakeFuncCall` and the `Quote()` splice recheck; a struct argument of another type is an error |
-| 2 | Parse-site hooks | [#24](https://github.com/takeiteasy/cccc/issues/24) | Tested with a test-only hook at a member call; methods on hooks are m2+ |
+| 2 | Parse-site hooks | [#24](https://github.com/takeiteasy/cccc/issues/24) | Done. Core reaches comptime through `src/core/parse_site.c` (`ParseSite`); member-call hooks register with the internal `__builtin_register_member_hook`; methods on hooks are m2+ |
 | 3 | Typed passes | [#25](https://github.com/takeiteasy/cccc/issues/25) | |
 | 4 | Comptime API redesign | [#26](https://github.com/takeiteasy/cccc/issues/26) | Capability classes, host data objects, macro isolation |
 | 5 | Syntax macros and readers | [#27](https://github.com/takeiteasy/cccc/issues/27) | `@name`, backtick templates, `examples/ccccl/` |
@@ -96,7 +96,6 @@ Every place `src/core/` (and `src/stdlib/`) still reaches into `src/cccc/`, from
 
 | Seam | Edges | m1 item |
 |---|---|---|
-| Parse-site comptime calls | `parse_core`, `parse_decl`, `parse_init`, `parse_postfix`, `parse_stmt`, `parse_types`, `parse_analysis` call `cc_expand_const_macro_calls`, `cc_execute_attribute_macro`, `cc_comptime_resolve_{tag,var,typename}`, `cc_eager_expand_macro_call`, `cc_expr_contains_macro_call`, `cc_check_macro_arity`, `cc_is_dropped_comptime_global` (`macros.c`) | step 2, Parse-site hooks |
 | Builtin signatures | `parse_decl` calls `cccc_builtin_note_signature`, `parse_postfix` calls `cccc_comptime_handle_add` (`comptime_args.c`); `parse_core` calls `__builtin_ensure_string_h_decls` (`reflection.c`) | step 4, Comptime API redesign |
 | VM runs comptime | `vm.c` (with `ops.c`) calls eleven `cccc_comptime_*` functions (`comptime_args.c`), `cccc_comptime_enforce` (`comptime_policy.c`), `cc_builtins` (`macros.c`) and `__builtin_current_vm` (`reflection.c`) | Step 4, Comptime API redesign: a "run this bytecode" entry, comptime policy as a pass |
 | VM runs tooling | `vm.c` calls `cc_debug_repl`, `debugger_check_breakpoint`, `debugger_check_watchpoint`, `debugger_init`, `debugger_run` (`debugger.c`) and `cccc_watch_pending`, `cc_watch_apply` (`reload.c`); `host_signal.c` calls `cc_debug_repl_host_fault` | step 10, Driver API |

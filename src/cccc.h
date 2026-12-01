@@ -1821,6 +1821,41 @@ typedef struct MacroFn {
     struct MacroFn *next; /**< Pointer to next macro in linked list. */
 } MacroFn;
 
+// A place the parser hands to comptime: it cannot resolve the construct itself.
+// Core knows only this table; the comptime engine installs the handler.
+typedef enum ParseSiteKind {
+    SITE_CONST_EXPR,   // node: expression needing a constant -> expanded
+    SITE_EAGER_EXPAND, // node: one macro call -> expanded
+    SITE_ATTR,         // fn, tok, target, args, argc: run an attribute handler
+    SITE_RESOLVE_TYPENAME, // tok: undeclared typedef name -> splice, retry
+    SITE_RESOLVE_TAG,      // tok: undeclared struct/union/enum tag
+    SITE_RESOLVE_VAR,      // tok: undeclared variable or function
+    SITE_MEMBER_CALL,      // hook, node (receiver lvalue), args, argc -> call
+} ParseSiteKind;
+
+typedef struct ParseSite {
+    ParseSiteKind kind;
+    Token        *tok;    // the construct, for diagnostics
+    Node         *node;   // in: operand or receiver; out: replacement
+    Node         *args;   // argument chain, argc entries
+    int           argc;
+    MacroFn      *fn;     // SITE_ATTR: handler
+    AttrTarget   *target; // SITE_ATTR: what the attribute is on
+    Obj          *hook;   // SITE_MEMBER_CALL: registered hook function
+    bool          done;   // out: handled (resolvers: spliced, retry the lookup)
+} ParseSite;
+
+// A comptime function registered for calls of a name that is no member of the
+// struct or union `ty` (the root of its origin chain).
+typedef struct MemberHook {
+    Type       *ty;
+    const char *name;
+    Obj        *fn;
+} MemberHook;
+
+typedef void (*ParseSiteFn)(VirtualMachine *vm, ParseSite *site);
+extern ParseSiteFn cc_parse_site_default; // installed by the comptime engine
+
 // A struct member value captured from a comptime struct variable.
 typedef struct ComptimeVarMember {
     char                     *name;
@@ -3282,6 +3317,10 @@ typedef struct Compiler {
 
     // Inline assembly callback
     AsmCallback asm_callback;  // User-provided callback for asm statements
+    ParseSiteFn parse_site;    // Comptime handler for parse sites (cc_init)
+    MemberHook *member_hooks;  // registered member-call hooks
+    int         num_member_hooks; // in use
+    int         member_hooks_cap; // allocated
     void       *asm_user_data; // User-provided context for callback
     bool        asm_passthru;  // --asm-passthru flag: compile asm via native CC
     char       *asm_passthru_src;   // thunks awaiting cc_asm_passthru_flush

@@ -1615,6 +1615,14 @@ Node *__builtin_ast_member(Node *obj, const char *name);
  */
 Node *__builtin_ast_funcall(Node *callee, Node **args, int n);
 
+/*! @brief Register a hook for member calls on a struct or union (internal).
+ * @details `v.member(args)` and `p->member(args)` on a type with no such member
+ *          call `hook`, a `[[cccc::comptime]]` function `Node *hook(Node *recv,
+ * ...)`. `recv` is the receiver as an lvalue; the call's arguments follow as
+ *          variadic nodes. The result replaces the call and is typed in place.
+ */
+void __builtin_register_member_hook(Type *ty, const char *member, Obj *hook);
+
 /*! @brief Create a while loop node.
  * @param cond The loop condition expression.
  * @param body The loop body statement, or NULL to attach one later with

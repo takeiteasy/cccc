@@ -1008,6 +1008,8 @@ void cc_init(VirtualMachine *vm, uint32_t flags) {
     // Set runtime flags
     vm->flags = flags;
 
+    vm->compiler.parse_site = cc_parse_site_default;
+
     // restart/return need ENT3 frame snapshots, so they exist only when the
     // debugger was asked for (main() clears this for crash-only debugging).
     vm->dbg.frame_records_on = (flags & CCCC_ENABLE_DEBUGGER) != 0;

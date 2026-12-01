@@ -751,6 +751,11 @@ void cc_check_macro_arity(VirtualMachine *vm, MacroFn *pm, Token *tok,
                           int arg_count);
 void cc_execute_attribute_macro(VirtualMachine *vm, MacroFn *pm, Token *tok,
                                 AttrTarget *target, Node *args, int arg_count);
+bool cc_add_member_hook(VirtualMachine *vm, Type *ty, const char *name,
+                        Obj *fn);
+Obj *cc_find_member_hook(VirtualMachine *vm, Type *ty, const Token *name);
+Node *cc_member_hook_call(VirtualMachine *vm, Obj *hook, Node *recv, Node *args,
+                          int argc, Token *name);
 void __builtin_ensure_string_h_decls(void);
 void cc_apply_attr_to_fn(VirtualMachine *vm, Obj *fn, const char *attr_text,
                          Token *site_tok);

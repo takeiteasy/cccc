@@ -402,6 +402,43 @@ static Node *struct_ref(VirtualMachine *vm, Node *node, Token *tok) {
     return node;
 }
 
+// `recv.name(args)` where `name` is no member of recv's struct but a comptime
+// hook is registered for it: runs the hook on the receiver lvalue and the
+// parsed arguments, and returns its typed result. NULL when no hook applies.
+static Node *member_hook_call(VirtualMachine *vm, Token **rest, Node *recv,
+                              Token *name) {
+    if (!vm->compiler.num_member_hooks || !equal(name->next, "(") ||
+        vm->compiler.in_type_lookahead)
+        return NULL;
+    add_type(vm, recv);
+    Type *ty = recv->ty;
+    if (ty->kind != TY_STRUCT && ty->kind != TY_UNION)
+        return NULL;
+    while (ty->size < 0 && ty->origin &&
+           (ty->origin->kind == TY_STRUCT || ty->origin->kind == TY_UNION))
+        ty = ty->origin;
+    if (get_struct_member(ty, name))
+        return NULL;
+    Obj *hook = cc_find_member_hook(vm, ty, name);
+    if (!hook)
+        return NULL;
+
+    Token *tok  = name->next->next;
+    Node   head = {};
+    Node  *cur  = &head;
+    int    argc = 0;
+    while (!equal(tok, ")")) {
+        if (argc)
+            tok = skip(vm, tok, ",");
+        Node *arg = assign(vm, &tok, tok);
+        add_type(vm, arg);
+        cur = cur->next = arg;
+        argc++;
+    }
+    *rest = skip(vm, tok, ")");
+    return cc_member_hook_call(vm, hook, recv, head.next, argc, name);
+}
+
 // Convert A++ to `(typeof A)((A += 1) - 1)`
 static Node *new_inc_dec(VirtualMachine *vm, Node *node, Token *tok,
                          int addend) {
@@ -616,6 +653,11 @@ static Node *postfix(VirtualMachine *vm, Token **rest, Token *tok) {
         }
 
         if (equal(tok, ".")) {
+            Node *hooked = member_hook_call(vm, &tok, node, tok->next);
+            if (hooked) {
+                node = hooked;
+                continue;
+            }
             node = struct_ref(vm, node, tok->next);
             tok  = tok->next->next;
             continue;
@@ -623,8 +665,13 @@ static Node *postfix(VirtualMachine *vm, Token **rest, Token *tok) {
 
         if (equal(tok, "->")) {
             // x->y is short for (*x).y
-            Node *deref = new_unary(vm, ND_DEREF, node, tok);
-            node        = struct_ref(vm, deref, tok->next);
+            Node *deref  = new_unary(vm, ND_DEREF, node, tok);
+            Node *hooked = member_hook_call(vm, &tok, deref, tok->next);
+            if (hooked) {
+                node = hooked;
+                continue;
+            }
+            node = struct_ref(vm, deref, tok->next);
             tok  = tok->next->next;
             continue;
         }
