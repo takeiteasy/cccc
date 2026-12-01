@@ -10,6 +10,7 @@ int deref_ptr(int *p) {
     return *p;
 }
 int unit_count(void);
+int literal_globals(void);
 static int hidden_answer(void) {
     return 42;
 }
@@ -86,6 +87,17 @@ static int hidden_answer(void) {
     PublishNode(fn);
 }
 
+// Generates literal_globals(), the number of string-literal globals listed.
+[[cccc::comptime]] void literal_pass(void) {
+    int n = 0;
+    for (int i = 0; i < GlobalCount(); i++)
+        if (starts_with(GlobalAt(i), ".L"))
+            n++;
+    Obj *fn = MakeFunction("literal_globals", GetType("int"));
+    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(n)));
+    PublishNode(fn);
+}
+
 [[cccc::comptime]] void register_passes(void) {
     __builtin_register_pass(PASS_FUNCTION, __cccc_reflect(count_pass));
     __builtin_register_pass(PASS_FUNCTION, __cccc_reflect(locals_pass));
@@ -94,6 +106,7 @@ static int hidden_answer(void) {
     __builtin_register_pass(PASS_FUNCTION, __cccc_reflect(chain_first_pass));
     __builtin_register_pass(PASS_FUNCTION, __cccc_reflect(chain_second_pass));
     __builtin_register_pass(PASS_UNIT, __cccc_reflect(unit_pass));
+    __builtin_register_pass(PASS_UNIT, __cccc_reflect(literal_pass));
 }
 register_passes();
 
@@ -169,4 +182,10 @@ int test_later_pass_sees_earlier_rewrite(void) {
 [[cccc::test(return = 42)]]
 int test_unit_pass_generates_a_function(void) {
     return unit_count() == 2 ? 42 : 1;
+}
+
+[[cccc::test(return = 42)]]
+int test_global_list_hides_string_literals(void) {
+    const char *s = "a string literal";
+    return s[0] == 'a' && literal_globals() == 0 ? 42 : 1;
 }

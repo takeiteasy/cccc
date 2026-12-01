@@ -971,6 +971,13 @@ Obj *__builtin_ast_find_global(const char *name) {
     return NULL;
 }
 
+// The compiler's string-literal globals are not the program's globals.
+static Obj *next_listed_global(Obj *obj) {
+    while (obj && obj->is_string_literal)
+        obj = obj->next;
+    return obj;
+}
+
 CC_BUILTIN(__builtin_ast_global_count, 0);
 int __builtin_ast_global_count(void) {
     VirtualMachine *vm = __builtin_current_vm;
@@ -978,7 +985,8 @@ int __builtin_ast_global_count(void) {
         return 0;
 
     int count = 0;
-    for (Obj *obj = vm->compiler.globals; obj; obj = obj->next)
+    for (Obj *obj = next_listed_global(vm->compiler.globals); obj;
+         obj      = next_listed_global(obj->next))
         count++;
     return count;
 }
@@ -989,9 +997,9 @@ Obj *__builtin_ast_global_at(int index) {
     if (!vm || index < 0)
         return NULL;
 
-    Obj *obj = vm->compiler.globals;
+    Obj *obj = next_listed_global(vm->compiler.globals);
     for (int i = 0; i < index && obj; i++)
-        obj = obj->next;
+        obj = next_listed_global(obj->next);
     return obj;
 }
 

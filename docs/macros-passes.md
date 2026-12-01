@@ -59,4 +59,4 @@ Declare a generated function in the source so earlier code can call it (`int fun
 | Functions a pass generates | Join the program; function passes do not run on them |
 | `-m`, `-c=generated`, `-c=native` | The rewritten bodies are what is lowered |
 | Comptime functions | Not part of the program, so passes do not see them |
-| `GlobalAt(i)` | Also lists the compiler's string-literal globals (`.L..N`); filter by name |
+| `GlobalCount()`, `GlobalAt(i)` | List the program's globals, not the compiler's string-literal globals (`.L..N`) |

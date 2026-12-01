@@ -113,7 +113,7 @@ Each comptime function body gets its own macro table, so a `#define` in one body
 }
 ```
 
-File-scope macros, `reflection.h`, comptime include blocks and `-D` macros are visible to every body.
+File-scope macros, `reflection.h`, comptime include blocks and `-D` macros are visible to every body. A macro from a source file never expands inside `reflection.h` itself, so `#define Node int` or `#define GlobalCount 3` leaves the comptime API working; the macro still expands in your own code.
 
 ## Comptime calling comptime
 

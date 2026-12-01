@@ -2050,10 +2050,23 @@ static CondIncl *push_cond_incl(VirtualMachine *vm, Token *tok, bool included) {
     return ci;
 }
 
+// A macro from a source file does not expand in the compiler's own headers
+// (reflection.h, testing.h, building.h), so `#define Node int` leaves the
+// comptime API intact. Those headers' own macros and system-header macros
+// still expand.
+static bool shielded_from_user_macro(const Token *tok, const Macro *m) {
+    if (!tok->file || tok->file->name[0] != '<' ||
+        !is_private_header_tag(tok->file->name))
+        return false;
+    const File *def = m->define_tok ? m->define_tok->file : NULL;
+    return def && def->name[0] != '<' && !def->is_system_header;
+}
+
 static Macro *find_macro(VirtualMachine *vm, Token *tok) {
     if (tok->kind != TK_IDENT)
         return NULL;
-    return hashmap_get2(&vm->compiler.macros, tok->loc, tok->len);
+    Macro *m = hashmap_get2(&vm->compiler.macros, tok->loc, tok->len);
+    return m && shielded_from_user_macro(tok, m) ? NULL : m;
 }
 
 static Macro *add_macro(VirtualMachine *vm, char *name, int name_len,
