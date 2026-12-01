@@ -1001,7 +1001,7 @@ typedef struct TypeArr {
 */
 struct Type {
     // The first four fields are positionally initialized by the singleton
-    // types in src/type.c (`&(Type){TY_INT, 4, 4, true}`): keep their order.
+    // types in src/core/type.c (`&(Type){TY_INT, 4, 4, true}`): keep their order.
     TypeKind kind; /**< One of TypeKind indicating the category of this type. */
     int      size; /**< sizeof() value in bytes. */
     int      align;           /**< Alignment requirement in bytes. */
@@ -2418,7 +2418,7 @@ typedef struct TypeNameRecord {
     // declaring token's file is not the primary source file (so it came
     // from some #include, whether CCCC's own polyfill or a project header).
     // always_emit overrides from_include for comptime/reflection-synthesized
-    // records (src/reflection.c), which have no primary-file token to check
+    // records (src/cccc/reflection.c), which have no primary-file token to check
     // and must never be silently dropped from generated output.
     bool from_include;
     bool always_emit;
@@ -2885,7 +2885,7 @@ typedef struct Compiler {
                              // parser happens to be in when the miss occurs
     // #894: true for the duration of a demand-driven splice's own reentrant
     // parse (cc_parse_splice_range, src/parse.c) or a Quote()/QuoteN()
-    // template parse (quote_core, src/reflection.c) triggered from comptime
+    // template parse (quote_core, src/cccc/reflection.c) triggered from comptime
     // *execution* -- i.e. after compile_macro_program already reset
     // in_macro_mode to false. is_typename()/find_tag()/primary()'s splice
     // hooks check (in_macro_mode || comptime_splice_active) so a name
@@ -3079,10 +3079,10 @@ typedef struct Compiler {
     HashMap url_to_path;   // Maps URLs to cached file paths
     // #1324: true once any URL #include/#embed has been mirrored into
     // <url_cache_dir> under a URL-shaped path (fetch_url_to_cache(),
-    // src/url_fetch.c) -- lets a directive reached only through an ordinary
+    // src/cccc/url_fetch.c) -- lets a directive reached only through an ordinary
     // project header (never auto-captured, so #1313's emit_include_paths
     // rewrite never sees it) still resolve as-written against a forwarded
-    // `-idirafter <url_cache_dir>` (src/main.c) / a banner naming that flag
+    // `-idirafter <url_cache_dir>` (src/cccc/main.c) / a banner naming that flag
     // (-m/-c=generated, src/core/serialize_program.c).
     bool        url_mirror_used;
     StringArray emit_directives;    // Preprocessor directives to prepend to
@@ -3729,7 +3729,7 @@ struct VirtualMachine {
     // set just before VM_TRAP_OR_RETURN propagates the fault, and cleared
     // again if the crash-debug REPL resumes execution (the user continued,
     // so it's no longer an unhandled trap). Consumed by --testing
-    // (src/testing.c) to fail a test whose body was silently aborted mid-run
+    // (src/cccc/testing.c) to fail a test whose body was silently aborted mid-run
     // instead of reporting it "ok".
     bool        runtime_fault;    // An opcode handler aborted execution.
     const char *runtime_fault_op; // Opcode name that aborted, or NULL.
@@ -4168,7 +4168,7 @@ typedef enum {
              error_tok(), which longjmps via vm->error_jmp_buf if the caller
              installed one -- this function does not itself catch errors; the
              caller is responsible for snapshotting/rolling back scope state
-             around the call (see cc_run_repl in src/repl.c).
+             around the call (see cc_run_repl in src/cccc/repl.c).
 */
 ReplUnitKind cc_parse_repl_unit(VirtualMachine *vm, Token *tok,
                                 Node **out_expr);
@@ -4229,7 +4229,7 @@ void cc_record_emit_source(VirtualMachine *vm, const char *source);
 void cc_record_emit_object(VirtualMachine *vm, Obj *obj);
 
 // #1249: exposed here (defined in src/core/parse_core.c, otherwise declared only
-// in the parse_*.c-private src/core/parse_internal.h) so src/reflection.c's
+// in the parse_*.c-private src/core/parse_internal.h) so src/cccc/reflection.c's
 // MakeWhile/MakeFor/MakeDoWhile builders can hand a builder loop node the
 // same kind of unique brk_label/cont_label pointer the ordinary parser path
 // does.
@@ -4520,9 +4520,9 @@ void cc_alloc_return_buffer_pool(VirtualMachine *vm);
  @brief Captured compiler scope/globals/locals state, taken before parsing
            or synthesizing a one-off expression (REPL line or debugger
            condition) so a failed attempt can be rolled back without
-           disturbing earlier, successful state. Implemented in src/repl.c;
-           shared by the REPL (src/repl.c) and the debugger's conditional
-           breakpoint evaluator (src/debugger.c, ticket 113).
+           disturbing earlier, successful state. Implemented in src/cccc/repl.c;
+           shared by the REPL (src/cccc/repl.c) and the debugger's conditional
+           breakpoint evaluator (src/cccc/debugger.c, ticket 113).
 */
 typedef struct {
     HashMap       var_map_snap;
@@ -4724,7 +4724,7 @@ int cc_debug_fix(VirtualMachine *vm, const char *name, const char *src);
  @param vm The CCCC instance. Must already be initialized via cc_init and
             configured (flags, entry name, FFI policy, etc.) exactly as for
             a normal compile; cc_run_repl does not call cc_init itself.
- @details Distinct from cc_debug_repl (src/debugger.c), which is scoped to
+ @details Distinct from cc_debug_repl (src/cccc/debugger.c), which is scoped to
              breakpoint-time inspection of an already-running program.
              cc_run_repl instead drives a persistent top-level session: it
              reads C source a line (or multi-line block) at a time, classifies
@@ -4872,7 +4872,7 @@ Pc cc_find_function_entry(VirtualMachine *vm, const char *name);
 DebugSymbol *cc_lookup_symbol(VirtualMachine *vm, const char *name);
 
 //
-// CLI driver support -- used by src/main.c (the `cccc` command-line front
+// CLI driver support -- used by src/cccc/main.c (the `cccc` command-line front
 // end) and defined by the source file named in each comment. Not part of
 // the embedding API surface proper, but exposed here (rather than
 // internal.h) because their only caller outside their own definer is

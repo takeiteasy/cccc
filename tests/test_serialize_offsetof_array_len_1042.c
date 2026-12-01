@@ -3,7 +3,7 @@
 // expression per C11 6.6p9 -- but is_const_expr() (src/core/parse_analysis.c)
 // had no ND_ADDR/ND_DEREF arm at all, so array_dimensions()
 // (src/core/parse_types.c) misclassified `char padding[offsetof(T, m)]` as a
-// VLA (a variable-length array). vla_of() (src/type.c) hard-codes VLA
+// VLA (a variable-length array). vla_of() (src/core/type.c) hard-codes VLA
 // objects to size 8, so this was a real, live VM bug independent of
 // -c=native: `sizeof` of anything containing such a member was simply
 // wrong on the VM too, whenever the real offset exceeds 8. Under

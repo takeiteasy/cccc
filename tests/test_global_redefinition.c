@@ -5,7 +5,7 @@
 // definition followed by a real one -- see
 // tests/suites/test_suite_global_canonicalization.c for that accepted
 // case) must be a redefinition error, matching the cross-TU case already
-// enforced by cc_link_progs (src/linker.c). Before #957's canonicalization,
+// enforced by cc_link_progs (src/core/linker.c). Before #957's canonicalization,
 // each declaration got its own Obj and this silently accepted the second
 // initializer, running with g == 2.
 int g = 1;

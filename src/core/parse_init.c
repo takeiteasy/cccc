@@ -1671,7 +1671,7 @@ static Relocation *write_gvar_data(VirtualMachine *vm, Relocation *cur,
                     // `_BitInt(256) f : 193;` whose container is 32 bytes),
                     // so that write ran past the arena allocation. Use the
                     // same byte-granular __cccc_bitfield_insert the runtime
-                    // RMW path uses (src/codegen_expr.c's ND_ASSIGN,
+                    // RMW path uses (src/core/codegen_expr.c's ND_ASSIGN,
                     // mirrored here since this runs at parse/compile time,
                     // not inside the VM) -- it touches only the bytes the
                     // field actually spans.

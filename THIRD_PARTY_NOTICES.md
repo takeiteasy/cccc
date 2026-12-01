@@ -7,9 +7,9 @@ following third-party code; each notice is reproduced as its license requires.
 |---|---|---|
 | [chibicc](https://github.com/rui314/chibicc) | C frontend the parser descends from | MIT |
 | [stb_sprintf](https://github.com/nothings/stb) (`src/stdlib/stb_sprintf.h`) | C23 `*printf` family | MIT (or public domain) |
-| [dmon](https://github.com/septag/dmon) (`src/dmon.h`) | `--watch` file watching | BSD 2-clause |
-| [tomlc17](https://github.com/cktan/tomlc17) (`src/tomlc17.c`, `src/tomlc17.h`) | Config file parsing | MIT |
-| SHA-256 from [libscrypt](https://github.com/technion/libscrypt) (`src/sha256.c`) | Pinning a trusted config by hash | BSD 2-clause |
+| [dmon](https://github.com/septag/dmon) (`src/cccc/dmon.h`) | `--watch` file watching | BSD 2-clause |
+| [tomlc17](https://github.com/cktan/tomlc17) (`src/cccc/tomlc17.c`, `src/cccc/tomlc17.h`) | Config file parsing | MIT |
+| SHA-256 from [libscrypt](https://github.com/technion/libscrypt) (`src/cccc/sha256.c`) | Pinning a trusted config by hash | BSD 2-clause |
 | [libbacktrace](https://github.com/ianlancetaylor/libbacktrace) (`vendor/libbacktrace`) | Host crash backtraces | BSD 3-clause |
 
 ## chibicc
@@ -115,7 +115,7 @@ SOFTWARE.
 
 ## libscrypt SHA-256
 
-`src/sha256.c` is the SHA-256 of libscrypt (`sha256.c`), reduced to the digest
+`src/cccc/sha256.c` is the SHA-256 of libscrypt (`sha256.c`), reduced to the digest
 and renamed.
 
 Copyright 2005,2007,2009 Colin Percival

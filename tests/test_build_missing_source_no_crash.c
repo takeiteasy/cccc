@@ -4,7 +4,7 @@
 // Regression test (#825): a target whose source file doesn't exist must
 // fail the build cleanly (non-zero exit, diagnostic on stderr), not crash.
 //
-// Root cause was a double-free in build_target() (src/build.c): when
+// Root cause was a double-free in build_target() (src/cccc/build.c): when
 // compile_sources() failed, the rc != 0 branch freed eff_cc and jumped to
 // the done: label, which unconditionally freed eff_cc again -- SIGABRT /
 // "double free detected in tcache" on Linux, ASan double-free abort on

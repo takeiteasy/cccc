@@ -14,7 +14,7 @@
 // va_list, not macOS's genuine by-value one, exactly backwards from what
 // #1062 assumed.
 //
-// Fixed in the callee's own prologue (gen_function, src/codegen_func.c):
+// Fixed in the callee's own prologue (gen_function, src/core/codegen_func.c):
 // each struct/union parameter is copied into a fresh frame-local scratch
 // slot and the parameter's slot is rebound to point at the copy instead of
 // the caller's object.

@@ -1569,8 +1569,8 @@ static uint8_t atomic_load_order(uint8_t mo) {
 
 // #1282: shared CAS-retry-loop desugar for the __atomic_fetch_* builtin
 // family (primary()'s "__atomic_fetch_{add,sub,and,or,xor}" arm below). Same
-// shape as to_assign()'s `_Atomic x op= y` desugar (src/parse_expr.c), minus
-// that desugar's lvalue handling -- `obj` is a plain pointer expression.
+// shape as to_assign()'s `_Atomic x op= y` desugar (src/core/parse_expr.c),
+// minus that desugar's lvalue handling -- `obj` is a plain pointer expression.
 //
 //   ({ T *addr = (obj); T val = (valexpr); T old = atomic_load(addr); T new;
 //      do { new = old op_kind val; }
@@ -2087,7 +2087,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
 
     // __atomic_fetch_{add,sub,and,or,xor} (fetch-then-op, returns the OLD
     // value) and the __c11_atomic_fetch_* spellings -- a CAS retry loop, same
-    // shape as to_assign()'s `_Atomic x op= y` desugar (src/parse_expr.c)
+    // shape as to_assign()'s `_Atomic x op= y` desugar (src/core/parse_expr.c)
     // minus that desugar's lvalue handling: these builtins take a plain
     // pointer expression.
     {

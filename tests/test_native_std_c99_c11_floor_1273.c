@@ -1,6 +1,6 @@
 // CCCC_FLAGS: --std=c99
 //
-// #1273: native_resolve_std_ladder() (now cccc_resolve_host_std(), src/exec.c)
+// #1273: native_resolve_std_ladder() (now cccc_resolve_host_std(), src/core/exec.c)
 // used to forward a spelling of whatever standard the user *named* -- under
 // `--std=c99` that meant `-std=gnu99`/`-std=c99` was handed to the host --
 // even though the -c=native serializer emits a fixed GNU C11 floor

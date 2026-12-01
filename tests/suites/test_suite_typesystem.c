@@ -631,7 +631,7 @@ struct WideBitfield1122 {
     // mem->bit_width` for bit_width==64 -- UB, observed to evaluate to 0 on
     // this host, silently discarding the entire field on both the global-
     // initializer RMW path (src/core/parse_init.c) and ordinary runtime bitfield
-    // load/store (src/codegen_expr.c).
+    // load/store (src/core/codegen_expr.c).
     unsigned long long f : 64;
 };
 static struct WideBitfield1122 g_bf = {0xFFFFFFFFFFFFFFFFull};

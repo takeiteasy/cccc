@@ -14,7 +14,7 @@
 
 #define STREQ_LIT(s, lit) (strncmp((s), (lit), sizeof(lit)) == 0)
 
-// Exposed as cc_is_valid_vm_address (src/internal.h) for src/dump.c's
+// Exposed as cc_is_valid_vm_address (src/internal.h) for src/core/dump.c's
 // cc_dump_value (#666): the shared REPL/debugger aggregate value formatter
 // validates every pointer before dereferencing it, the same check the
 // debugger's memory-inspection commands already rely on.
@@ -34,10 +34,10 @@ int cc_is_valid_vm_address(VirtualMachine *vm, void *addr) {
     // reservation. The committed (and only ever live) range is
     // [vm->stack_base, vm->initial_sp) -- stack_base tracks vm_stack_grow's
     // downward commits (src/core/vm.c) and initial_sp is the fixed top of the
-    // reservation, set identically by both vm_alloc_segments (src/core/vm.c) and
-    // repl_init_stack (src/repl.c). Previously checked
-    // [stack_seg, stack_seg + poolsize), the low end of the much larger
-    // poolsize_max reservation, which never actually holds live stack data
+    // reservation, set identically by both vm_alloc_segments (src/core/vm.c)
+    // and repl_init_stack (src/cccc/repl.c). Previously checked [stack_seg,
+    // stack_seg + poolsize), the low end of the much larger poolsize_max
+    // reservation, which never actually holds live stack data
     // (#958).
     if (vm->stack_base && vm->initial_sp && ptr >= (long long)vm->stack_base &&
         ptr < (long long)vm->initial_sp)
@@ -1302,7 +1302,7 @@ DebugSymbol *cc_lookup_symbol(VirtualMachine *vm, const char *name) {
 // Condition Evaluator for Conditional Breakpoints (ticket 113)
 //
 // A condition is compiled -- not tree-walked -- into a zero-argument wrapper
-// function, exactly like the REPL compiles an expression line (src/repl.c,
+// function, exactly like the REPL compiles an expression line (src/cccc/repl.c,
 // cc_expr_snapshot/cc_repl_compile_new/cc_expr_exec_wrapper, declared in
 // cccc.h). Because it goes through real codegen it gets the full call ABI
 // (float args/returns, struct/union returns, variadics, indirect calls,
@@ -1320,7 +1320,7 @@ DebugSymbol *cc_lookup_symbol(VirtualMachine *vm, const char *name) {
 // wrapper. See debugger_rewrite_locals for the rewrite itself.
 // ============================================================================
 
-// AST-builder / gensym entry points (src/reflection.c). They read
+// AST-builder / gensym entry points (src/cccc/reflection.c). They read
 // __builtin_current_vm, which cc_init seeds for the whole compile.
 #define CCCC_REFLECTION_PROTOTYPES_ONLY
 #define __CCCC_TAG(n) n
@@ -1444,8 +1444,8 @@ static void debugger_rewrite_local(Node *node, void *vctx) {
         // Type-preserving rewrite: *(T*)&frame[off] has exactly the same type
         // T as the original variable, so set it directly instead of clearing
         // it for add_type to recompute. That matters beyond saving a call:
-        // add_type's switch (src/type.c) has no case for ND_CAST or ND_NUM --
-        // it assumes those are always pre-typed at construction and, given a
+        // add_type's switch (src/core/type.c) has no case for ND_CAST or ND_NUM
+        // -- it assumes those are always pre-typed at construction and, given a
         // NULL ->ty, silently leaves it NULL forever (falls to `default:
         // return;`). If this variable sits under an implicit cast add_type
         // inserted during the original parse (e.g. usual arithmetic

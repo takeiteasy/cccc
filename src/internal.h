@@ -613,7 +613,7 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
 // The user [[cccc::comptime(attribute("name"))]] handler for the attribute
 // `tok` names, or NULL.
 MacroFn *find_attribute_macro(VirtualMachine *vm, Token *tok);
-// The attribute registry (src/attr_registry.c).
+// The attribute registry (src/core/attr_registry.c).
 typedef enum { ATTR_CCCC, ATTR_STD, ATTR_GNU } AttrCategory;
 enum {
     ATTR_OUT_GNU = 1, // a cccc attribute GCC shares: preprocessed output prints
@@ -1438,7 +1438,7 @@ extern VirtualMachine *cc_running_vm;
 extern VirtualMachine *__builtin_current_vm;
 
 // Preprocess include/cccc/testing.h and register CCCC_ASSERT* macros; see
-// cc_inject_test_header's definition (src/testing.c) for the full contract.
+// cc_inject_test_header's definition (src/cccc/testing.c) for the full contract.
 Token *cc_inject_test_header(VirtualMachine *vm);
 
 // preprocess.c — parse a whitespace-separated CLI-flag string (as allowed in
@@ -1469,8 +1469,8 @@ extern void (*cc_run_reap)(pid_t);
 int run_argv_quiet(char *const argv[]);
 
 // Host `-std=` ladder (#1053/#1073/#1187/#1218/#1273/#1274): shared by
-// -c=native (src/main.c) and --build native targets (src/build.c). See the
-// rationale comment above build_std_candidates() in src/exec.c.
+// -c=native (src/cccc/main.c) and --build native targets (src/cccc/build.c). See the
+// rationale comment above build_std_candidates() in src/core/exec.c.
 enum {
     CCCC_STD_PROBE_EXPLICIT   = 1 << 0, // user named --std=: never descend
     CCCC_STD_PROBE_PREFER_GNU = 1 << 1, // try gnu<NN> before c<NN> (#1187)
@@ -1489,7 +1489,7 @@ void cccc_host_std_spellings(VirtualMachine *vm, int flags, char *buf,
 bool cccc_host_default_has_c11(const char *cc);
 
 // Preprocess include/cccc/building.h; see cc_inject_build_header's
-// definition (src/build.c) for the full contract.
+// definition (src/cccc/build.c) for the full contract.
 Token *cc_inject_build_header(VirtualMachine *vm);
 
 //
@@ -1523,7 +1523,7 @@ extern volatile sig_atomic_t _cccc_pending[CCCC_NSIG];
 extern volatile sig_atomic_t _cccc_any_pending;
 
 /* --watch: set by cc_watch_notify() on the watcher's thread, drained by the
-   dispatch loop's safe point through cc_watch_apply() (src/reload.c). Raises
+   dispatch loop's safe point through cc_watch_apply() (src/cccc/reload.c). Raises
    _cccc_any_pending so the hot path needs no check of its own. */
 extern volatile sig_atomic_t _cccc_watch_pending;
 void cc_watch_notify(void);
@@ -1683,7 +1683,7 @@ struct CcBuiltin {
     CcBuiltin   *next;
     // Handle and pointer signature read from the reflection.h prototype at the
     // first call site (cccc_builtin_note_signature). arg_spec uses the libc
-    // spec grammar of src/comptime_args.c.
+    // spec grammar of src/cccc/comptime_args.c.
     bool    sig_ready;
     char    arg_spec[CC_BUILTIN_SPEC_MAX];
     uint8_t ret_kind;

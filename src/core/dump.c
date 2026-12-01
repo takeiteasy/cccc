@@ -613,9 +613,9 @@ void cc_dump_type(FILE *f, Type *ty) {
 
 // ========================================================================
 // Recursive value formatter (#666) -- shared between the REPL's expression
-// result printer (src/repl.c) and, per the follow-up ticket filed alongside
-// #666, the debugger's inspect/print commands (src/debugger.c). LLDB-style
-// multi-line braces, e.g.:
+// result printer (src/cccc/repl.c) and, per the follow-up ticket filed
+// alongside #666, the debugger's inspect/print commands (src/cccc/debugger.c).
+// LLDB-style multi-line braces, e.g.:
 //
 //   (struct Outer) {
 //     id = 7
@@ -905,7 +905,7 @@ static void dump_value_at(FILE *f, VirtualMachine *vm, Type *ty,
 // (a global/RETBUF-pool/heap address the caller already knows is valid).
 // This is what the debugger follow-up will call with a local/global's frame
 // address. Note: the REPL cannot use this for locals -- repl_exec_wrapper
-// (src/repl.c) resets sp/bp before the result is printed, so any pointer
+// (src/cccc/repl.c) resets sp/bp before the result is printed, so any pointer
 // into stack memory at print time is already stale; only RETBUF-pool,
 // data-segment, and heap addresses are safe, which is all cc_dump_value_reg
 // ever hands it.

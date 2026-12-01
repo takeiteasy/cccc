@@ -8,7 +8,7 @@
 // "long long", "unsigned int", ...). NULL then flowed silently through
 // MakeConst/MakeArray/GlobalVar into malformed emitted C with no
 // diagnostic. GetType() now resolves standard base-type spellings
-// regardless of word order (base_type_from_spelling, src/reflection.c),
+// regardless of word order (base_type_from_spelling, src/cccc/reflection.c),
 // mirroring declspec()'s counter->Type mapping -- including `long long` ->
 // ty_llong (spelling preserved for -c=native) and `signed char` -> ty_char.
 // The C23 `bool` keyword resolves alongside `_Bool`.

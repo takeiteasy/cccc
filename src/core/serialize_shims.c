@@ -22,12 +22,12 @@
 #include "serialize_internal.h"
 
 // -c=native support-shim text: one `CCCC_SHIM_<group>_<name>` string per chunk
-// file under src/shims/, embedded by src/shim_table.c. Gating and rationale for
-// each shim stay here, next to the code that selects it.
+// file under src/shims/, embedded by src/core/shim_table.c. Gating and
+// rationale for each shim stay here, next to the code that selects it.
 #include "shims.h"
 
 // Public API: Serialize entire program to C source
-// #904: CCCC's own polyfill headers (stdio.h/errno.h in src/std_table.c)
+// #904: CCCC's own polyfill headers (stdio.h/errno.h in src/core/std_table.c)
 // define stdout/stderr/stdin/errno as macros
 // that expand to a call into an internal accessor shim (__cccc_stdout(),
 // etc -- see src/stdlib/stdio.c) so they reflect

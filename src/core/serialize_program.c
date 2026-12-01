@@ -613,8 +613,8 @@ static void collect_deferred_local_type_statics(VirtualMachine *vm, Obj *prog,
 // never re-emitted at all -- it reaches the output solely via the replayed
 // #include, still under its original name -- producing a call to an
 // undeclared symbol. realpath() failing (a synthetic/embedded path with no
-// real file, e.g. the src/std_table.c embedded-header table's own paths) falls
-// back to the exact-string comparison this replaces, matching prior
+// real file, e.g. the src/core/std_table.c embedded-header table's own paths)
+// falls back to the exact-string comparison this replaces, matching prior
 // behavior for anything that was never a real difference anyway.
 static bool files_are_same(const char *a, const char *b) {
     if (!a || !b)
@@ -2127,7 +2127,7 @@ static void serialize_synth_f2i_helpers(FILE *f, SerializeContext *ctx,
 // plain spelled call that survives into the generated text as an ordinary
 // identifier gets expanded by the HOST compiler instead -- and because
 // run_native_backend forwards the guest's -I paths to the host cc
-// (src/main.c), a replayed `#include <complex.h>`/`#include <tgmath.h>`
+// (src/cccc/main.c), a replayed `#include <complex.h>`/`#include <tgmath.h>`
 // resolves to CCCC's OWN bundled copies, whose macros then expand to
 // __cccc_* names nothing ever defined for the host ("use of undeclared
 // identifier '__cccc_creall'", test_suite_floats.c). Only the long-double
@@ -3297,7 +3297,7 @@ static bool line_is_url_include_directive(const char *line) {
         start = strchr(line, '"');
     if (!start)
         return false;
-    // is_url() (src/url_fetch.c) only strncmp()s a fixed "http://"/
+    // is_url() (src/cccc/url_fetch.c) only strncmp()s a fixed "http://"/
     // "https://" prefix, so it is safe to call directly on the operand's
     // start -- it never reads past the prefix length, regardless of where
     // the closing '>'/'"' actually is.
@@ -5453,9 +5453,9 @@ void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
     // #1324: a URL #include reached only through an ordinary project header
     // is replayed by its includer verbatim (never auto-captured, so #1313's
     // emit_include_paths rewrite never sees it) and resolves only because
-    // fetch_url_to_cache() (src/url_fetch.c) also mirrors the fetch under a
-    // URL-shaped path in the cache directory. -c=native forwards that
-    // directory to the host cc itself (`-idirafter`, src/main.c); a -m/
+    // fetch_url_to_cache() (src/cccc/url_fetch.c) also mirrors the fetch under
+    // a URL-shaped path in the cache directory. -c=native forwards that
+    // directory to the host cc itself (`-idirafter`, src/cccc/main.c); a -m/
     // -c=generated dump is compiled by the caller, who has no other way to
     // learn it needs this flag -- so name it here.
     if (vm->compiler.url_mirror_used && vm->compiler.url_cache_dir)
@@ -5796,7 +5796,7 @@ void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
     // "../internal.h" from every src/stdlib/*.c file) happened to be
     // captured LAST overall -- for internal.h that's the stdlib spelling,
     // captured only after all of src/*.c (including src/cccc/macros.c and
-    // src/reflection.c, both of which need internal.h's Node/Type/Obj/
+    // src/cccc/reflection.c, both of which need internal.h's Node/Type/Obj/
     // Token typedefs before their own #include of reflection.h)
     // has already been processed. The result: internal.h's replayed
     // #include landed AFTER reflection.h's own need for it --
@@ -6030,7 +6030,7 @@ void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
     // #1123: the __cccc_biK container(s) + wide-_BitInt runtime, whenever the
     // program reaches a _BitInt wider than 128 bits. Unlike its neighbours in
     // this block, not !generated_only-gated -- see the function's own
-    // comment (src/serialize_shims.c). Must run before
+    // comment (src/core/serialize_shims.c). Must run before
     // serialize_type_defs_for_owner just below: a struct/union definition
     // may itself have a __cccc_biK member.
     serialize_wide_bitint_preamble(f, prog);

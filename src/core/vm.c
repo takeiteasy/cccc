@@ -527,7 +527,7 @@ static inline bool vm_crash_trap_active(VirtualMachine *vm) {
 }
 
 // #1013: record that an opcode handler aborted execution with a fatal
-// safety violation, so a caller like --testing (src/testing.c) can tell a
+// safety violation, so a caller like --testing (src/cccc/testing.c) can tell a
 // genuine trap apart from a guest function that legitimately returns -1
 // through REG_A0 -- vm_eval's own return value can't distinguish the two.
 static inline void cccc_vm_note_fault(VirtualMachine *vm, const char *op_name) {
@@ -997,11 +997,12 @@ void cc_init(VirtualMachine *vm, uint32_t flags) {
     memset(vm, 0, sizeof(VirtualMachine));
 
     // Seed the compiler-internal VM global that every comptime __builtin_*
-    // (src/reflection.c) reads instead of taking a VirtualMachine* parameter.
-    // Macro execution windows in src/cccc/macros.c save/restore this around
-    // nested calls; cc_destroy clears it back to NULL so a later reader
-    // never dereferences a VM that has gone out of scope (see src/fuzzing.c,
-    // which constructs a fresh stack-local VirtualMachine per iteration).
+    // (src/cccc/reflection.c) reads instead of taking a VirtualMachine*
+    // parameter. Macro execution windows in src/cccc/macros.c save/restore this
+    // around nested calls; cc_destroy clears it back to NULL so a later reader
+    // never dereferences a VM that has gone out of scope (see
+    // src/cccc/fuzzing.c, which constructs a fresh stack-local VirtualMachine
+    // per iteration).
     __builtin_current_vm = vm;
 
     // Set runtime flags
@@ -1120,7 +1121,7 @@ void cc_init(VirtualMachine *vm, uint32_t flags) {
 
     // CCCC's own header directory, used only as an on-disk fallback for
     // standard headers (search_include_paths tries the embedded
-    // src/std_table.c table first). Deliberately not pushed into
+    // src/core/std_table.c table first). Deliberately not pushed into
     // include_paths: standard headers need no search-path entry to resolve
     // (see docs/headers.md), and keeping it out means a user -I always wins,
     // and -c=native never forwards CCCC's polyfill headers to the native
@@ -1341,8 +1342,9 @@ void cc_destroy(VirtualMachine *vm) {
         return;
 
     // Drop the compiler-internal VM global if it still points at this VM,
-    // so a stack-local VirtualMachine going out of scope (e.g. src/fuzzing.c,
-    // one fresh VM per iteration) never leaves a dangling read target.
+    // so a stack-local VirtualMachine going out of scope (e.g.
+    // src/cccc/fuzzing.c, one fresh VM per iteration) never leaves a dangling
+    // read target.
     if (__builtin_current_vm == vm)
         __builtin_current_vm = NULL;
 
@@ -2800,7 +2802,7 @@ char *cccc_find_native_cc(void) {
 // silently retargeted the bootstrap build too, which then failed to link
 // (extern-inline/linkage divergence the untouched compiler was never built
 // against -- tracked as its own follow-up, not fixed here). Terminal
-// fallback of effective_cc_for_target() (src/build.c) below
+// fallback of effective_cc_for_target() (src/cccc/build.c) below
 // t->cc_override/ctx->cross_cc (--build-cc=).
 char *cccc_find_build_cc(void) {
     return find_cc_via_env_or_path("CCCC_BUILD_CC", getenv("CCCC_BUILD_CC"));

@@ -3927,7 +3927,7 @@ static const FfiShadowRule *ffi_shadow_classify(const char *name) {
 // inside any segment the VM knows the extent of. CCCC has no guest/host
 // address translation -- a guest pointer already *is* a host pointer (see
 // heap_alloc_for_ptr above) -- so this is a plain range check, mirroring
-// is_valid_vm_address (src/debugger.c). Checked in likely-hit order: data
+// is_valid_vm_address (src/cccc/debugger.c). Checked in likely-hit order: data
 // segment (string literals), heap, then stack (a %s/vararg buffer could
 // technically be a local, though a *format string* living on the stack is
 // rare).

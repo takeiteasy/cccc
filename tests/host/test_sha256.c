@@ -17,7 +17,7 @@
  along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-// SHA-256 (src/sha256.c) against the FIPS 180-2 vectors, the padding
+// SHA-256 (src/cccc/sha256.c) against the FIPS 180-2 vectors, the padding
 // boundaries, and an incremental update that splits the input unevenly.
 
 #include "sha256.h"

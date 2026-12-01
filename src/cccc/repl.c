@@ -18,7 +18,7 @@
 */
 
 // Interactive top-level read-eval-print loop (ticket #661), distinct from
-// the breakpoint-time debugger REPL in src/debugger.c.
+// the breakpoint-time debugger REPL in src/cccc/debugger.c.
 //
 // Architecture summary (see docs/repl.md for the
 // user-facing description):
@@ -36,7 +36,7 @@
 //     and any addresses computed by earlier lines valid.
 //   - Expressions are wrapped in a synthetic zero-argument function (built
 //     via the same __builtin_ast_* API [[cccc::comptime]] macros use to
-//     splice code, see src/reflection.c), compiled the same incremental
+//     splice code, see src/cccc/reflection.c), compiled the same incremental
 //     way, executed once on the VM, and its typed result is printed. The
 //     wrapper Obj is then unlinked from vm->compiler.globals and its code
 //     and data given back (cc_code_discard); a wrapper that stores outside
@@ -66,7 +66,7 @@
 #include <readline/readline.h>
 #endif
 
-// AST-builder / gensym entry points (src/reflection.c). They read
+// AST-builder / gensym entry points (src/cccc/reflection.c). They read
 // __builtin_current_vm, which cc_init seeds for the whole compile.
 #define CCCC_REFLECTION_PROTOTYPES_ONLY
 #define __CCCC_TAG(n) n
@@ -314,7 +314,7 @@ static char *repl_read_unit(LineSource *src, bool interactive,
 //
 // CcExprSnapshot/cc_expr_snapshot*/cc_expr_exec_wrapper are declared in
 // cccc.h and shared with the debugger's conditional breakpoint evaluator
-// (src/debugger.c, ticket 113), which faces the same problem: compile a
+// (src/cccc/debugger.c, ticket 113), which faces the same problem: compile a
 // synthesized one-off expression against the live scope, and either keep it
 // or roll back on failure.
 // ---------------------------------------------------------------------
@@ -446,7 +446,7 @@ void cc_expr_exec_wrapper(VirtualMachine *vm, Obj *fn, long long *out_i,
 // ---------------------------------------------------------------------
 // Result formatting: scalars, enums, float/double, pointers (with char* as
 // strings), and recursive struct/union/array/vector formatting (#666) all
-// go through the shared cc_dump_value_reg helper (src/dump.c), which the
+// go through the shared cc_dump_value_reg helper (src/core/dump.c), which the
 // debugger's inspect/print commands are expected to adopt too (follow-up
 // ticket). _BitInt (wider than 64 bits, returned via a multi-word buffer
 // rather than a single register) and VLA results are not formatted.

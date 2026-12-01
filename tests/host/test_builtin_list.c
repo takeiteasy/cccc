@@ -1,4 +1,4 @@
-// The builtin registry (src/builtin_registry.c) matches the names the parser
+// The builtin registry (src/core/builtin_registry.c) matches the names the parser
 // accepts: every builtin spelled in the parser is answered by __has_builtin,
 // and every registry row is spelled in the parser.
 
@@ -112,7 +112,7 @@ int main(void) {
         if (skip)
             continue;
         CHECK(cc_has_builtin(name, strlen(name)),
-              "the parser spells '%s' but src/builtin_registry.c has no row",
+              "the parser spells '%s' but src/core/builtin_registry.c has no row",
               name);
     }
 

@@ -42,7 +42,7 @@ default target produces `build/cccc`, and it drives the extra targets below
 
 The bundled headers under `include/` are embedded into `./cccc` at link time,
 so editing one needs a `make` to take effect. A new header needs a row in
-`src/std_table.c`.
+`src/core/std_table.c`.
 
 ## Optional feature knobs (`CCCC_HAS_*`)
 

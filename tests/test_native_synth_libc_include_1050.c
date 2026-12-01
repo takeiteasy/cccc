@@ -1,7 +1,7 @@
 // a reflection-API comptime builder (Serialize()'s memcpy, or the
 // Memcpy()/Strcmp() macros here) can resolve a call to memcpy/strlen/strcmp/etc
 // with no #include of the declaring header ever reaching -c=native output --
-// either a fresh Obj ensure_libc_fn_decl() (src/reflection.c) synthesizes with
+// either a fresh Obj ensure_libc_fn_decl() (src/cccc/reflection.c) synthesizes with
 // no token/file at all, or a genuine Obj reflection.h's own internal #include
 // <string.h> parse leaves in scope (compile_macro_program()'s unconditional
 // implicit_reflection_tokens() call, not gated on custom-attribute usage) --

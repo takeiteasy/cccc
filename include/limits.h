@@ -9,9 +9,9 @@
 #define SCHAR_MAX 127
 #define UCHAR_MAX 255
 
-/* Plain char is signed on every CCCC platform (ty_char, src/type.c), and */
+/* Plain char is signed on every CCCC platform (ty_char, src/core/type.c), and */
 /* under -c=native the host cc is always given -fsigned-char unconditionally */
-/* (run_native_backend(), src/main.c, #1064) -- so CHAR_MIN/CHAR_MAX line up */
+/* (run_native_backend(), src/cccc/main.c, #1064) -- so CHAR_MIN/CHAR_MAX line up */
 /* with SCHAR_MIN/SCHAR_MAX on both the VM and native paths. Defining these */
 /* in terms of the signed macros (rather than restating the literals) makes */
 /* that invariant self-documenting; if CCCC's char signedness policy or the */

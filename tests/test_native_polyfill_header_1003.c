@@ -1,5 +1,5 @@
 // -c=native, #include <stdbit.h> (a cccc-owned polyfill with no guaranteed real
-// system counterpart) resolved from the embedded src/std_table.c table -- since
+// system counterpart) resolved from the embedded src/core/std_table.c table -- since
 // this runs from a temp cwd, there is no on-disk ./include -- rounds trip VM 42
 // -> native 42 instead of the host compiler failing with 'stdbit.h' file not
 // found. tests/test_serialize_polyfill_header_not_replayed.c covers the -m

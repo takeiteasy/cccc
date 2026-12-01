@@ -1,7 +1,7 @@
 // Ticket #997: positive control. Same shape as
 // test_macro_nested_setbody_locals_error.c (a comptime macro invoked from
 // inside main() builds a *different* function's body), but wrapped in
-// WithFn(fn) -- push_fn/pop_fn (src/reflection.c) flushes
+// WithFn(fn) -- push_fn/pop_fn (src/cccc/reflection.c) flushes
 // vm->compiler.locals into fn->locals itself before FunctionSetBody ever
 // runs, so no locals are left stranded on main's list and the new #997
 // diagnostic must not fire.

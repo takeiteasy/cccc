@@ -23,7 +23,7 @@ endif
 UNAME_S := $(shell uname -s)
 
 # Every bundled header and -c=native shim chunk is embedded into the binary
-# (src/std_table.c, src/shim_table.c), so an edit to any of them relinks.
+# (src/core/std_table.c, src/core/shim_table.c), so an edit to any of them relinks.
 HEADERS := $(wildcard include/*.h include/*/*.h)
 SHIMS := $(wildcard src/shims/*/*.c src/stdlib/wide_bitint/*.c src/stdlib/c23_math/*.c src/stdlib/c23_mem/*.c src/stdlib/c23_strtol/*.c)
 SRC_DIRS := src src/stdlib src/core src/cccc

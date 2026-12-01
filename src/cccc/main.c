@@ -59,10 +59,10 @@ static char *host_dirname_dup(const char *path) {
 // on-disk file the front end opened -- primary sources, -include files, and
 // #includes resolved from disk (embedded standard headers go through
 // tokenize_string() and never enter vm->compiler.input_files, so they are
-// correctly absent). src/build.c folds these into a CcccExecutable target's
-// cache key the way compile_sources() folds a host cc's -MMD .d file, so a
-// header a CcccExecutable #includes invalidates the cached binary without a
-// hand-written AddInput(). The rule is one line: `<target>: <path> <path>...`
+// correctly absent). src/cccc/build.c folds these into a CcccExecutable
+// target's cache key the way compile_sources() folds a host cc's -MMD .d file,
+// so a header a CcccExecutable #includes invalidates the cached binary without
+// a hand-written AddInput(). The rule is one line: `<target>: <path> <path>...`
 // with spaces/tabs backslash-escaped, matching what build.c's
 // read_dep_prereqs() parses. Duplicate paths (a header included from two
 // TUs) are emitted once.
@@ -152,7 +152,7 @@ static int push_input_dir_i(char *key, int keylen, void *val, void *user_data) {
 // Defined in src/core/codegen_regalloc.c, declared in codegen_internal.h.
 int find_ffi_function(VirtualMachine *vm, const char *name);
 
-// #1065: argv_push() (src/exec.c) stores the pointer it's given, it does
+// #1065: argv_push() (src/core/exec.c) stores the pointer it's given, it does
 // not copy the string -- so a flag assembled into a stack buffer (as
 // run_native_backend() used to do for -std/-D/-U/-l) is either out of
 // scope by exec() time, or -- for a buffer declared inside a loop body --
@@ -160,7 +160,7 @@ int find_ffi_function(VirtualMachine *vm, const char *name);
 // identical "-DB=2" entries. Heap-allocate instead and track the
 // allocation in `owned` so it survives to exec() and gets freed
 // afterward, mirroring push_compile_flags()'s own StringArray pattern
-// (src/build.c).
+// (src/cccc/build.c).
 static void push_owned_flag(ArgVec *cc_args, StringArray *owned,
                             const char *prefix, const char *value) {
     size_t len  = strlen(prefix) + strlen(value) + 1;
@@ -173,8 +173,8 @@ static void push_owned_flag(ArgVec *cc_args, StringArray *owned,
 }
 
 // #1053/#1073/#1187/#1218/#1273: the host `-std=` ladder itself now lives in
-// src/exec.c (cccc_resolve_host_std() et al, declared in internal.h) --
-// shared with --build's native targets (#1274, src/build.c). See the
+// src/core/exec.c (cccc_resolve_host_std() et al, declared in internal.h) --
+// shared with --build's native targets (#1274, src/cccc/build.c). See the
 // rationale comment above build_std_candidates() there. The two call sites
 // below always pass CCCC_STD_PROBE_PREFER_GNU | CCCC_STD_PROBE_C11_FLOOR:
 // -c=native's serializer emits GNU constructs and a fixed GNU C11 floor
@@ -373,7 +373,7 @@ static int run_native_backend(VirtualMachine *vm, Obj *prog,
     // never sees it and the includer's own captured text is replayed
     // verbatim -- the raw `https://` line reaches the host cc unchanged. Any
     // fetched URL is now also mirrored on disk under a URL-shaped path
-    // (fetch_url_to_cache(), src/url_fetch.c) so that raw line resolves as
+    // (fetch_url_to_cache(), src/cccc/url_fetch.c) so that raw line resolves as
     // written, given this directory in the search path. `-idirafter`
     // (last-resort) like the bundled-dir forwarding above: a URL-shaped
     // path can never collide with a real header, so a real host header
@@ -411,7 +411,7 @@ static int run_native_backend(VirtualMachine *vm, Obj *prog,
         // is simply a no-op.
         argv_push(&cc_args, "-lm");
         // #1088: pthread is never linked otherwise -- the <threads.h> shims
-        // (serialize_threads_shims, src/serialize_shims.c) call real
+        // (serialize_threads_shims, src/core/serialize_shims.c) call real
         // pthread_create/ pthread_mutex_*/pthread_cond_*/pthread_key_*
         // directly, as any pthread user would. This
         // stayed invisible for pthread until now for the same reason -lm did
@@ -423,7 +423,7 @@ static int run_native_backend(VirtualMachine *vm, Obj *prog,
         argv_push(&cc_args, "-pthread");
     }
     // #1064: plain `char` is signed under every one of CCCC's own type
-    // rules (ty_char, src/type.c), but a real host's plain `char` isn't
+    // rules (ty_char, src/core/type.c), but a real host's plain `char` isn't
     // universally signed -- measured directly in the cccc-linux-arm64
     // container: glibc/aarch64 defines __CHAR_UNSIGNED__ (x86_64 does not).
     // A plain `char` compared against a signed constant (-1, -11, ...)
@@ -2122,7 +2122,7 @@ int main(int argc, const char *argv[]) {
 
     // --deps-file (#1308) only makes sense for a mode that opens the full set
     // of source and header files and then exits without running the VM: it is
-    // read by src/build.c to invalidate a CcccExecutable's cache. `dump_
+    // read by src/cccc/build.c to invalidate a CcccExecutable's cache. `dump_
     // expanded_only` covers both -m and -c=generated.
     if (deps_file && compile_format != COMPILE_NATIVE && !dump_expanded_only) {
         fprintf(stderr, "error: --deps-file requires -c=native, -m, or "
@@ -2330,7 +2330,7 @@ int main(int argc, const char *argv[]) {
 
     if (repl_mode) {
         // Interactive read-eval-print loop: persistent VM, no input file.
-        // See src/repl.c for the session driver.
+        // See src/cccc/repl.c for the session driver.
         if (macro_recursion_limit >= 0)
             vm.compiler.macro_recursion_limit = macro_recursion_limit;
         if (watch) {
@@ -2465,8 +2465,9 @@ int main(int argc, const char *argv[]) {
 
     // CCCC's standard library header directory is no longer pushed as an
     // -I entry here: search_include_paths() resolves standard headers from
-    // the embedded src/std_table.c table first, with vm->compiler.builtin_include_dir
-    // (set in cc_init) as an on-disk fallback. See docs/headers.md.
+    // the embedded src/core/std_table.c table first, with
+    // vm->compiler.builtin_include_dir (set in cc_init) as an on-disk fallback.
+    // See docs/headers.md.
 
     // Add user-specified include paths (these take precedence via search order)
     for (int i = 0; i < inc_paths_count; i++)

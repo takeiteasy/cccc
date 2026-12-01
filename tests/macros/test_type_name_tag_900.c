@@ -10,7 +10,7 @@
 // identifier (the parameter/variable name), not the tag. #892 already
 // added Type.struct_tag/Type.enum_tag to survive this exact hazard for the
 // serializer (see src/cccc.h); __builtin_ast_type_name/type_c_name
-// (src/reflection.c) now prefer the same fields.
+// (src/cccc/reflection.c) now prefer the same fields.
 //
 // Each aggregate below is referenced by a function parameter and a local
 // variable *before* the comptime function below queries its name -- this

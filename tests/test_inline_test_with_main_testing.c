@@ -3,7 +3,7 @@
 // CCCC_EXPECT_STDOUT: ^ok 1 - add_works
 // Not run natively: this file defines its own main(), which --testing=native
 // (the native pass for a --testing test) always
-// rejects -- the generated harness supplies its own main() (src/main.c);
+// rejects -- the generated harness supplies its own main() (src/cccc/main.c);
 // unrelated to #1272, see test_inline_test_with_main.c's own native leg for
 // the assert-runtime-links coverage instead.
 //

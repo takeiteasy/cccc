@@ -7,7 +7,7 @@
 // is input_files[0]/the primary file, listed first via CCCC_FLAGS) never
 // includes fixtures/dup_typedef_1290.h at all -- it independently declares
 // its own tagless `typedef struct { int a; int b; } DupTypedef1290;` with
-// the identical name and shape, exactly src/json.c's own TypeVec next to
+// the identical name and shape, exactly src/cccc/json.c's own TypeVec next to
 // src/core/serialize_internal.h's in the real 82-file corpus this ticket's
 // self-hosting spike (#1132) hit it on.
 //

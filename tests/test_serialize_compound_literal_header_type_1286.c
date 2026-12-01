@@ -9,7 +9,7 @@
 // forward declaration and its definition while the reference to it
 // (serialize_reloc_init(), src/core/serialize_decl.c) was still emitted --
 // producing a real host compiler's "use of undeclared identifier
-// '__cccc_TypeName_N'". Reproduced directly against src/type.c's own
+// '__cccc_TypeName_N'". Reproduced directly against src/core/type.c's own
 // scalar-type singleton pattern (`Type *ty_decimal64 = &(Type){...};`).
 //
 // Two shapes in one file, both header-declared: a tagged struct and an

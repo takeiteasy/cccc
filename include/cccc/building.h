@@ -25,7 +25,7 @@
  *     AddInclude(core, "include");
  *
  *     BuildTarget *app = Executable(ctx, "app");
- *     AddSource(app, "src/main.c");
+ *     AddSource(app, "src/cccc/main.c");
  *     LinkWith(app, core);
  *
  *     return BuildDefault(ctx);

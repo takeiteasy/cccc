@@ -146,7 +146,7 @@ forks are not followed.
 On macOS `leaks -atExit` makes a process stop itself at exit, and the
 instrumentation is inherited by every forked child, so a child of cccc's own
 process stops for a tool that will only ever attach to the parent. cccc waits
-for a child through `cc_wait_resume` (`src/wait_stop.h`), which continues it.
+for a child through `cc_wait_resume` (`src/cccc/wait_stop.h`), which continues it.
 The leak pass runs a `cccc_leaks` build (`-DCCCC_LEAK_PASS`) whose guest
 `wait`/`waitpid`/`wait3`/`wait4`/`waitid` do the same for a child the guest
 forks, unless the guest asked for `WUNTRACED`/`WSTOPPED`. Each file is capped with `--timeout`, short on
@@ -155,7 +155,7 @@ report is read with NUL bytes blanked, and a
 valgrind error that is not a leak (an uninitialised read) is labelled
 `valgrind error (not a leak)`. Tests expecting a compile error are left out of
 the pass because `error()` exits without teardown. cccc frees its own
-exit-time state through `free_compiler_exit_state` in `src/main.c`.
+exit-time state through `free_compiler_exit_state` in `src/cccc/main.c`.
 
 Guest `malloc` is made visible to the tool with `-V`, except for tests that
 use `--testing`, `-V`, or carry `CCCC_LEAKS_KEEP_VM_HEAP`.
@@ -180,7 +180,7 @@ A suite takes `CCCC_LEAKS_SKIP` in its header like the other two lines.
 `cccc`-compiled guest source file — for example, constructing multiple
 `VirtualMachine` instances (or threads) in one process to catch cross-instance
 static-state corruption. Each `tests/host/test_*.c` links directly against the
-compiler sources (`#include "internal.h"`, like `src/fuzzing.c`), builds with
+compiler sources (`#include "internal.h"`, like `src/cccc/fuzzing.c`), builds with
 the same flags as the main binary, and `return 0`s on success (not the guest
 exit-code-42 convention). They are chained `&&` in one command, so the first
 failure stops the run. The `test` target runs them too; to run only them:

@@ -17,7 +17,7 @@ int build_main(Builder *ctx) {
     AddInclude(greet, "include");
 
     BuildTarget *app = Executable(ctx, "app");
-    AddSource(app, "src/main.c");
+    AddSource(app, "src/cccc/main.c");
     AddInclude(app, "include");
     AddDefine(app, "GREET_DEFAULT", "\"world\"");
     LinkWith(app, core);

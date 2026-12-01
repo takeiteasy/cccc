@@ -4,7 +4,7 @@
 // ever reaching -c=native output. Two distinct, independently-discovered
 // shapes:
 //
-//   (1) ensure_libc_fn_decl() (src/reflection.c) synthesizes a fresh Obj
+//   (1) ensure_libc_fn_decl() (src/cccc/reflection.c) synthesizes a fresh Obj
 //       with no token/file at all, when nothing else has already declared
 //       the name -- this is the path __builtin_ensure_string_h_decls()
 //       takes, but that's only reached from ensure_reflection_attrs_
@@ -26,7 +26,7 @@
 // Memcpy()/Strcmp() -- test_custom_attributes_serialize_235.c (via
 // __attribute__((serialize))) covers shape (1).
 //
-// Fixed by register_synth_libc_call() (src/reflection.c), reached
+// Fixed by register_synth_libc_call() (src/cccc/reflection.c), reached
 // centrally from var_ref_lookup() (both the scope-hit and globals-hit
 // branches, so it covers both shapes above uniformly) -- records
 // {Obj, header} into vm->compiler.synth_libc_decls the moment a call

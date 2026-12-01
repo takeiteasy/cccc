@@ -44,7 +44,7 @@ With at least one input and one output, the step is skipped (`(up to date)`) whe
 
 ## The command shell
 
-Commands run through a built-in POSIX-like shell (`src/build_shell.c`).
+Commands run through a built-in POSIX-like shell (`src/cccc/build_shell.c`).
 
 | Supported | Notes |
 |---|---|

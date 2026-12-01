@@ -144,7 +144,7 @@ static unsigned long hash_url(const char *url) {
 // (never auto-captured -- see the auto-capture gate in preprocess.c, whose
 // only inputs are command-line files and CCCC's own bundled/cccc-only
 // headers) still resolve as written, once that directory is forwarded via
-// `-idirafter` (src/main.c) or named in a banner (-m/-c=generated,
+// `-idirafter` (src/cccc/main.c) or named in a banner (-m/-c=generated,
 // src/core/serialize_program.c) -- with no rewriting anywhere in the include
 // graph. Returns NULL (skip mirroring; the flat cache entry #1313 already
 // relies on is untouched either way) for a shape that can't be safely

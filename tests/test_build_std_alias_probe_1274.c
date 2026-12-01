@@ -1,7 +1,7 @@
 // CCCC_FLAGS: --build --build-dry-run --std=c23
 // CCCC_EXPECT_STDOUT: -std=c2
 //
-// #1274: push_compile_flags() (src/build.c) used to forward `--std=` to a
+// #1274: push_compile_flags() (src/cccc/build.c) used to forward `--std=` to a
 // --build native target's compiler byte-for-byte, with no probe -- so a
 // build script run with `--std=c23` on a host cc that rejects strict
 // `-std=c23` but accepts `-std=c2x` (e.g. GCC 13, the exact asymmetry #1073

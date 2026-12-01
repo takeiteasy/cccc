@@ -6,7 +6,7 @@
 // this is the *type-name* half, a different mechanism).
 //
 // Root cause: GetType("size_t") misses __builtin_ast_get_type()'s small
-// builtins table (src/reflection.c), falls through to find_type_in_scope,
+// builtins table (src/cccc/reflection.c), falls through to find_type_in_scope,
 // and on a miss triggers cc_comptime_resolve_type_name() (src/cccc/macros.c),
 // which demand-splices and re-parses `typedef unsigned long size_t;` out of
 // CCCC's own bundled include/stddef.h. record_type_name() (src/core/parse_core.c)

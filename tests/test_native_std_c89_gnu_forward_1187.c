@@ -1,6 +1,6 @@
 // CCCC_FLAGS: --std=c89
 //
-// #1187: native_resolve_std_ladder() (src/main.c) used to forward the
+// #1187: native_resolve_std_ladder() (src/cccc/main.c) used to forward the
 // literal std prefix the user typed -- `--std=c89` (no `gnu`) forwarded
 // real `-std=c89` to the host compiler, strict ISO C90 with no GNU/C99
 // extensions even as warnings. CCCC's own frontend only pedantic-warns on

@@ -429,9 +429,9 @@ static void push_emit_directive(VirtualMachine *vm, char *line, bool dedup) {
 // #1048: true for one of tokenize_private_header()'s own synthetic file
 // tags (reflection.h/testing.h/building.h, injected under
 // "<implicit-reflection.h>"/"<testing.h>"/"<building.h>" -- see
-// src/cccc/macros.c, src/testing.c, src/build.c) or reflect.c's own "<quote>"
-// pseudo-file (__builtin_quote's template tokenization). Neither is ever
-// reached through the ordinary #include auto-capture path
+// src/cccc/macros.c, src/cccc/testing.c, src/cccc/build.c) or reflect.c's own
+// "<quote>" pseudo-file (__builtin_quote's template tokenization). Neither is
+// ever reached through the ordinary #include auto-capture path
 // (emit_include_paths), so marking them cccc-only would never actually
 // suppress a real replayed #include -- but cc_file_is_cccc_only() also
 // gates record_type_name()'s from_include check (parse_core.c), where
@@ -2831,7 +2831,7 @@ char *search_include_paths(VirtualMachine *vm, char *filename, int filename_len,
     }
 
     // CCCC's own bundled headers, on disk. This is a fallback only: the
-    // PP_INCLUDE handler tries the embedded src/std_table.c table first,
+    // PP_INCLUDE handler tries the embedded src/core/std_table.c table first,
     // which covers standard headers without touching the filesystem (see
     // docs/headers.md).
     if ((owned || is_std) && vm->compiler.builtin_include_dir) {
@@ -3327,9 +3327,9 @@ static bool is_private_embedded_header(const char *name) {
            !strcmp(name, "building.h");
 }
 
-// #891: the embedded src/std_table.c table's fallback for a standard header not
-// found on disk (foreign CWD with no ./include alongside the cccc binary,
-// or a copied binary with no repo at all). Only tried once
+// #891: the embedded src/core/std_table.c table's fallback for a standard
+// header not found on disk (foreign CWD with no ./include alongside the cccc
+// binary, or a copied binary with no repo at all). Only tried once
 // search_include_paths() has already come up empty (both the -I search and the
 // on-disk builtin_include_dir fallback), so an on-disk copy always wins when
 // one is reachable. Returns NULL for anything not a known *public* standard
@@ -3345,8 +3345,8 @@ static const char *try_embedded_std_header(VirtualMachine *vm,
 }
 
 // #998: the synthetic path an embedded standard header (served from the
-// src/std_table.c table, no real file on disk) is keyed and recorded under --
-// shared between include_embedded_header()'s own #pragma once/include-guard
+// src/core/std_table.c table, no real file on disk) is keyed and recorded under
+// -- shared between include_embedded_header()'s own #pragma once/include-guard
 // bookkeeping and the PP_INCLUDE handler's emit_include_paths registration,
 // so the two can't drift apart. Also what TypeName.file_path ends up
 // holding for a type declared in such a header (record_type_name, parse.c),
@@ -6150,10 +6150,10 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                     // e.g. cccc running from a CWD that isn't its own repo, or
                     // a copied binary with no include/ alongside it). Fall back
                     // to the header text embedded in the binary itself
-                    // (src/std_table.c), the same table tokenize_private_header()
-                    // already uses for reflection.h et al. This is what makes
-                    // standard headers resolve with zero configuration
-                    // regardless of process CWD
+                    // (src/core/std_table.c), the same table
+                    // tokenize_private_header() already uses for reflection.h
+                    // et al. This is what makes standard headers resolve with
+                    // zero configuration regardless of process CWD
                     // (#891).
                     const char *embedded_src = try_embedded_std_header(vm, filename);
                     if (embedded_src) {
@@ -6939,7 +6939,7 @@ void init_macros(VirtualMachine *vm) {
     define_macro(vm, "__SIZEOF_INT128__", "16");
     // #1174: this used to be hardcoded "8" unconditionally -- already
     // inconsistent with sizeof(long double) (then hardcoded 16 in
-    // src/type.c's ty_ldouble) on every platform before that fix, found
+    // src/core/type.c's ty_ldouble) on every platform before that fix, found
     // incidentally while fixing it. Now mirrors ty_ldouble's own platform
     // split so a guest `#if __SIZEOF_LONG_DOUBLE__ == N` agrees with the
     // real `sizeof(long double)` it's predicting.

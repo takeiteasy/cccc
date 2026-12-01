@@ -11,8 +11,8 @@
 //
 // Found via #1132's self-hosting spike round 14, right after #1305 landed:
 // src/internal.h is reached under three different spellings --
-// "internal.h" (src/arena.c and others), "./internal.h" (most of
-// src/*.c, including src/cccc/macros.c and src/reflection.c, both of which
+// "internal.h" (src/core/arena.c and others), "./internal.h" (most of
+// src/*.c, including src/cccc/macros.c and src/cccc/reflection.c, both of which
 // need internal.h's Node/Type/Obj/Token typedefs before their own
 // #include of include/cccc/reflection.h), and "../internal.h" (every
 // src/stdlib/*.c file, processed only after ALL of src/*.c). The old dedup

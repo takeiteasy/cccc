@@ -931,7 +931,7 @@ int test_discarded_deref_temp_pressure(void) {
     return 42;
 }
 
-// #1174: `long double`'s size/align is platform-conditional (src/type.c) --
+// #1174: `long double`'s size/align is platform-conditional (src/core/type.c) --
 // on macOS arm64 `long double` IS `double` (8/8, verified against gcc-16 and
 // clang), everywhere else this project supports it stays 16/16. Before this
 // fix the hardcoded 16/16 was silently wrong only on macOS arm64,

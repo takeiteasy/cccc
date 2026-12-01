@@ -205,7 +205,7 @@ static const char *get_unary_op_str(NodeKind kind) {
     }
 }
 
-// #918: usual_arith_conv() (src/type.c) casts BOTH operands of a pointer
+// #918: usual_arith_conv() (src/core/type.c) casts BOTH operands of a pointer
 // +/- integer expression to the same pointer type before new_add()/
 // new_sub() (src/parse.c) return -- so by the time serialize_expr() sees an
 // ND_ADD/ND_SUB node, node->lhs->ty and node->rhs->ty are indistinguishable
@@ -1029,11 +1029,11 @@ void print_indent_level(FILE *f, int indent) {
 // A _BitInt wider than 128 bits has no host scalar container (serialize_type
 // spells 65..128 as __int128, but nothing exists past that) -- it lowers to
 // an emitted `__cccc_bi<K>` struct (K = size/8 64-bit words,
-// serialize_wide_bitint_preamble, src/serialize_shims.c) and every operation
-// on it routes through src/stdlib/wide_bitint.c's runtime, extracted
+// serialize_wide_bitint_preamble, src/core/serialize_shims.c) and every
+// operation on it routes through src/stdlib/wide_bitint.c's runtime, extracted
 // verbatim into this TU by the same preamble. This section is the
 // expression-level half: it whitelists exactly the node kinds
-// src/codegen_expr.c's own wide-_BitInt arms implement (that switch is the
+// src/core/codegen_expr.c's own wide-_BitInt arms implement (that switch is the
 // VM's authoritative enumeration -- it hard-errors on anything it doesn't
 // handle, so mirroring it here is provably complete) and prints nothing
 // (returning false) for every other node, so the ordinary switch below is
@@ -1212,12 +1212,12 @@ static bool serialize_wide_bitint_cast(FILE *f, VirtualMachine *vm,
     return true;
 }
 
-// #1123: the value-producing whitelist itself. Mirrors src/codegen_expr.c's
-// own wide-_BitInt arms one-for-one; see that file's ND_* switch (codegen_
-// expr.c:1162 hard-errors on anything not implemented there, making this
-// whitelist provably exhaustive). Prints nothing and returns false when
-// `node` doesn't touch a size>16 _BitInt at all -- serialize_expr_raw falls
-// through to its ordinary switch unchanged.
+// #1123: the value-producing whitelist itself. Mirrors
+// src/core/codegen_expr.c's own wide-_BitInt arms one-for-one; see that file's
+// ND_* switch (codegen_ expr.c:1162 hard-errors on anything not implemented
+// there, making this whitelist provably exhaustive). Prints nothing and returns
+// false when `node` doesn't touch a size>16 _BitInt at all --
+// serialize_expr_raw falls through to its ordinary switch unchanged.
 //
 // Every arm stages its operand(s) into a __cccc_biK temporary via a GNU
 // statement expression rather than taking their address in place --

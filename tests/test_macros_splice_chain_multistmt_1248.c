@@ -1,7 +1,7 @@
 // Ticket #1248's original repro shape: a $@N list-splice chain spliced into
 // a for-loop body, where the OUTER template is itself multi-statement (it
 // declares `int i;` ahead of the loop, forcing quote_core's brace-auto-wrap
-// path in src/reflection.c). The ticket suspected this combination itself
+// path in src/cccc/reflection.c). The ticket suspected this combination itself
 // was buggy; it is not -- called in statement position (as here), it has
 // always worked. (The ticket's own repro additionally ended the template in
 // `return i;` and called gen() in *expression* position -- that combination

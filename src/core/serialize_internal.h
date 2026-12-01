@@ -423,7 +423,7 @@ void serialize_c23_mem_shims(FILE *f, VirtualMachine *vm, Obj *prog);
 void serialize_c23_strtol_shims(FILE *f, VirtualMachine *vm, Obj *prog);
 // #1123: emits the __cccc_biK container typedef(s) and the wide-_BitInt
 // (N>128) runtime helper functions whenever any are reachable from `prog` --
-// see the function's own comment (src/serialize_shims.c) for the collection
+// see the function's own comment (src/core/serialize_shims.c) for the collection
 // pass. Unlike its neighbours above, deliberately NOT !generated_only-gated:
 // this is a language lowering (needed for -c=generated too), not a libc
 // replacement tied to the replayed #include pass.

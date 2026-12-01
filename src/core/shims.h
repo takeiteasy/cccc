@@ -1,9 +1,9 @@
 // shims.h -- the -c=native support shims.
 //
 // Each shim is a chunk of C under src/shims/<group>/<name>.c (never compiled
-// by cccc itself), embedded into the binary by src/shim_table.c as
+// by cccc itself), embedded into the binary by src/core/shim_table.c as
 // `CCCC_SHIM_<group>_<name>`: a NUL-terminated string that
-// src/serialize_shims.c copies into the generated program when its gating
+// src/core/serialize_shims.c copies into the generated program when its gating
 // condition holds. A new chunk needs a row below.
 //
 // clang-format off

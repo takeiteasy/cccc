@@ -77,7 +77,7 @@ enum {
    CCCC's own preprocessor before the AST is built, so every guest spelling
    of `once_flag` already resolves to __cccc_once_flag on both backends with
    no user-visible change -- see serialize_threads_shims's own call_once
-   shim text (src/serialize_shims.c), which spells the type
+   shim text (src/core/serialize_shims.c), which spells the type
    __cccc_once_flag directly for the same reason.
 
    NOTE: this #define/#undef pair is dropped from -c=native/-m's own
@@ -103,7 +103,7 @@ enum {
    function is privately named __cccc_call_once, with `call_once` aliased
    onto it -- see the VM-side registration (wrap_call_once,
    src/stdlib/pthread.c, registered under "__cccc_call_once") and the
-   -c=native shim (src/serialize_shims.c) for the matching rename. */
+   -c=native shim (src/core/serialize_shims.c) for the matching rename. */
 typedef _Atomic int __cccc_once_flag;
 #define once_flag      __cccc_once_flag
 #define ONCE_FLAG_INIT 0

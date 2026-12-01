@@ -1,6 +1,6 @@
 // math.h stdlib function registration
 #include "../cccc.h"
-#include "../float16.h"
+#include "float16.h"
 #include <math.h>
 #include <string.h>
 #include <stdint.h>

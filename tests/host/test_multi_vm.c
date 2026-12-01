@@ -18,7 +18,7 @@
 */
 
 // Host-side regression test (#707): links directly against the compiler
-// sources, like src/fuzzing.c does, instead of going through the guest
+// sources, like src/cccc/fuzzing.c does, instead of going through the guest
 // .c/exit-code-42 protocol used by the other tests.
 //
 // Regression test for #181: file_no / embedded_file_no used to be

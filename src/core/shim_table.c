@@ -1,6 +1,6 @@
-// shim_table.c -- the -c=native support shims (src/shims.h), embedded into the
-// binary. Each chunk's file is `.incbin`'d, so a missing file is a build error.
-// The compiler must run from the repository root (see src/embed.h).
+// shim_table.c -- the -c=native support shims (src/core/shims.h), embedded into
+// the binary. Each chunk's file is `.incbin`'d, so a missing file is a build
+// error. The compiler must run from the repository root (see src/core/embed.h).
 
 #include "./embed.h"
 #include "./shims.h"

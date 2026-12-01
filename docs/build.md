@@ -29,7 +29,7 @@ int build_main(Builder *ctx) {
     AddInclude(core, "include");
 
     BuildTarget *app = Executable(ctx, "app");
-    AddSource(app, "src/main.c");
+    AddSource(app, "src/cccc/main.c");
     AddInclude(app, "include");
     LinkWith(app, core);
 
@@ -41,7 +41,7 @@ int build_main(Builder *ctx) {
 $ cccc --build build.c
 [1/3] cc -c src/lib/sum.c -o build/obj/core/sum.o -Iinclude
 [2/3] ar rcs build/lib/libcore.a build/obj/core/sum.o
-[3/3] cc -c src/main.c -o build/obj/app/main.o -Iinclude
+[3/3] cc -c src/cccc/main.c -o build/obj/app/main.o -Iinclude
 [3/3] cc -o build/bin/app build/obj/app/main.o -Lbuild/lib -lcore
 build succeeded (2 targets, 0 errors)
 ```

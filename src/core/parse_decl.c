@@ -671,9 +671,9 @@ static bool statement_terminates(Node *node) {
             // whatever reaches it still can't fall off the end past it. Was
             // unhandled (fell to `default`), a false-positive "control
             // reaches end" for the common `for (;;) { ...; goto DONE; }
-            // DONE: return ...;` shape (e.g. src/build_shell.c's read_word())
-            // whenever the return type is a struct/union, since that path is
-            // a hard error rather than a warning.
+            // DONE: return ...;` shape (e.g. src/cccc/build_shell.c's
+            // read_word()) whenever the return type is a struct/union, since
+            // that path is a hard error rather than a warning.
             return statement_terminates(node->lhs);
         default:
             return false;
@@ -2414,10 +2414,11 @@ void cc_init_parser(VirtualMachine *vm) {
 // REPL support (ticket #661)
 // ---------------------------------------------------------------------
 // Parse and classify one top-level unit against the *persistent* global
-// scope already installed on vm (see cc_run_repl in src/repl.c, which calls
-// parse() once up front on an empty token stream to enter the global scope
-// and declare builtins). Unlike parse(), this never enters/leaves scope and
-// never resets vm->compiler.globals -- declarations accumulate across calls.
+// scope already installed on vm (see cc_run_repl in src/cccc/repl.c, which
+// calls parse() once up front on an empty token stream to enter the global
+// scope and declare builtins). Unlike parse(), this never enters/leaves scope
+// and never resets vm->compiler.globals -- declarations accumulate across
+// calls.
 ReplUnitKind cc_parse_repl_unit(VirtualMachine *vm, Token *tok,
                                 Node **out_expr) {
     *out_expr = NULL;

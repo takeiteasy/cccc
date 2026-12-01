@@ -5,8 +5,8 @@
 // directive whose includer is a command-line input or one of CCCC's own
 // bundled/cccc-only headers, so nothing ever registered this directive for
 // #1313's rewrite. Fixed by mirroring every fetched URL on disk under a
-// URL-shaped path (fetch_url_to_cache(), src/url_fetch.c) and forwarding
-// that directory to the host cc (-idirafter, src/main.c), so the raw
+// URL-shaped path (fetch_url_to_cache(), src/cccc/url_fetch.c) and forwarding
+// that directory to the host cc (-idirafter, src/cccc/main.c), so the raw
 // directive resolves as written regardless of which file it's in.
 //
 // This test is only exercised when CCCC is built with libcurl

@@ -202,10 +202,10 @@ int run_argv_quiet(char *const argv[]) {
 // Host `-std=` ladder (#1053/#1073/#1187/#1218/#1273/#1274)
 // ============================================================================
 //
-// Shared by -c=native (run_native_backend(), src/main.c) and --build native
-// targets (push_compile_flags(), src/build.c): both hand a fixed-dialect
-// emitted/compiled TU to a host cc and need to know which -std=<spelling> (if
-// any) that specific host compiler actually accepts.
+// Shared by -c=native (run_native_backend(), src/cccc/main.c) and --build
+// native targets (push_compile_flags(), src/cccc/build.c): both hand a
+// fixed-dialect emitted/compiled TU to a host cc and need to know which
+// -std=<spelling> (if any) that specific host compiler actually accepts.
 //
 // CCCC's own frontend is uniformly permissive across every C standard it
 // parses, and the -c=native serializer emits a fixed GNU C11 floor no matter
@@ -240,7 +240,7 @@ int run_argv_quiet(char *const argv[]) {
 // when building the candidate list; --build targets compile the user's own
 // (possibly genuinely pre-C11) source, so they never pass it.
 // CCCC_STD_PROBE_* flags themselves are declared in internal.h (shared with
-// src/build.c).
+// src/cccc/build.c).
 //
 // Every spelling a given (vm, flags) request would try, in probe order.
 // Returns the candidate count; writes at most `cap` NUL-terminated spellings

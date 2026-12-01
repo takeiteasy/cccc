@@ -17,11 +17,11 @@
  along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-// --build mode runtime.  Mirrors src/testing.c: it injects a private header
-// (building.h), registers the builder API as FFI-callable cfuncs, then finds
-// and invokes the build entry in the VM.  The entry only *declares* a target
-// graph (pure data); the host-side runner in this file compiles and links it
-// with the system toolchain (cc/ar/ld), synchronously, inside the
+// --build mode runtime.  Mirrors src/cccc/testing.c: it injects a private
+// header (building.h), registers the builder API as FFI-callable cfuncs, then
+// finds and invokes the build entry in the VM.  The entry only *declares* a
+// target graph (pure data); the host-side runner in this file compiles and
+// links it with the system toolchain (cc/ar/ld), synchronously, inside the
 // cccc_build_run* FFI call so the entry's return value reflects the real
 // status.
 

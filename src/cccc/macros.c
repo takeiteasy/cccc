@@ -1962,8 +1962,8 @@ static int rebuild_macro_globals(VirtualMachine *vm, Obj *new_prog,
 // the codegen TU group, which this file is not part of). Used below to bind an
 // unresolved comptime CALL / function-address / relocation to an FFI-
 // registered host symbol, exactly as the runtime patcher does
-// (src/codegen_func.c, src/core/codegen_regalloc.c). Not taken from internal.h
-// because main.c has its own file-static obj_external_name.
+// (src/core/codegen_func.c, src/core/codegen_regalloc.c). Not taken from
+// internal.h because main.c has its own file-static obj_external_name.
 int find_ffi_function(VirtualMachine *vm, const char *name);
 int ffi_index_for_obj(VirtualMachine *vm, Obj *obj);
 const char *obj_external_name(Obj *obj);
@@ -2033,7 +2033,7 @@ static void patch_macro_call_addresses(VirtualMachine *vm, Obj *macro_prog) {
             // A direct call to an FFI-registered host symbol is emitted as
             // CALLF and records no call patch, so reaching here for one
             // should not happen -- but mirror the runtime patcher
-            // (src/codegen_func.c) and skip it defensively rather than
+            // (src/core/codegen_func.c) and skip it defensively rather than
             // hard-erroring on a name the comptime VM can in fact dispatch.
             if (ffi_index_for_obj(vm, fn) >= 0)
                 continue;
@@ -2056,7 +2056,7 @@ static void patch_macro_call_addresses(VirtualMachine *vm, Obj *macro_prog) {
             // body. If it is an FFI-registered host symbol, store the FFI
             // dispatch token so CALLN can call it through the pointer,
             // exactly as the runtime function-address patch does
-            // (src/codegen_func.c). There is deliberately no compile_only
+            // (src/core/codegen_func.c). There is deliberately no compile_only
             // deferral here: comptime bytecode executes in-process during
             // compilation, so an unresolved reference has no host linker to
             // fall through to -- it would be a wild jump when the comptime
@@ -2525,7 +2525,7 @@ static bool compile_macro_program_ex(VirtualMachine    *vm,
     // program (e.g. an undefined identifier caught by error_tok_recover)
     // must abort the comptime compile rather than let a program built from
     // ty_error placeholder nodes reach gen_function and execute as garbage
-    // bytecode. collect_errors defaults on (src/main.c), so parse() can
+    // bytecode. collect_errors defaults on (src/cccc/main.c), so parse() can
     // return a non-NULL tree that still isn't safe to compile.
     int saved_error_count = vm->error_count;
     tokens                = preprocess(vm, tokens);
@@ -3782,7 +3782,7 @@ static void init_vm_segments_for_macros(VirtualMachine *vm) {
     // sp/bp/stack_base already set correctly by vm_alloc_segments
 
     // Initialize source map for debugger (if enabled). Mirrors the block in
-    // cc_compile() (src/bytecode.c) -- macro/comptime compilation runs
+    // cc_compile() (src/core/bytecode.c) -- macro/comptime compilation runs
     // before the main program's cc_compile(), so without this the first
     // emit_source_location() call during macro codegen finds
     // source_map_capacity == 0 and corrupts the heap (ticket #405).

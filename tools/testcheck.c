@@ -69,7 +69,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "../src/kill_tree.h"
+#include "../src/cccc/kill_tree.h"
 
 #define MAX_PATTERNS 32
 #define MAX_ARGS     64

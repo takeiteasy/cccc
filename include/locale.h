@@ -17,7 +17,7 @@
  * is CCCC's own trimmed ISO C89 subset (missing the C99+ int_p_cs_precedes/
  * int_n_cs_precedes/int_p_sep_by_space/int_n_sep_by_space/int_p_sign_posn/
  * int_n_sign_posn fields real hosts have), so a real host compiler that also
- * reaches the real system <locale.h> (as cccc's own src/build.c's transitive
+ * reaches the real system <locale.h> (as cccc's own src/cccc/build.c's transitive
  * includes do) sees two incompatible `struct lconv` definitions -- same
  * shape as #1021/#1022/#1040 (fenv.h/pthread.h/stdio.h): guard the whole
  * CCCC-flavored body and hand off to the host's own <locale.h> via

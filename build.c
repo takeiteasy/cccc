@@ -215,7 +215,7 @@ static BuildTarget *make_libbacktrace(Builder *ctx) {
 // packaging time (see tools/release.sh), not compile time, so a release
 // binary a user hands back a crash report from is still debuggable.
 
-// src/std_table.c and src/shim_table.c embed every bundled header and -c=native
+// src/core/std_table.c and src/core/shim_table.c embed every bundled header and -c=native
 // shim chunk with `.incbin`, which the host compiler's depfile never reports,
 // so they get a library of their own whose inputs are those files: editing one
 // recompiles only these two files.
@@ -247,7 +247,7 @@ static void add_cccc_flags_opt(Builder *ctx, BuildTarget *t, BuildTarget *bt,
         AddDefine(t, "_POSIX_C_SOURCE", "200809L");
         AddLib(t, "m");
     } else if (strcmp(BuildHost(ctx), "darwin") == 0) {
-        // src/watch.c's dmon backend is FSEvents.
+        // src/cccc/watch.c's dmon backend is FSEvents.
         AddLdFlag(t, "-framework");
         AddLdFlag(t, "CoreServices");
     }
@@ -285,8 +285,8 @@ static BuildTarget *embed_lib(Builder *ctx, BuildTarget *bt) {
     if (lib)
         return lib;
     lib = StaticLib(ctx, "embedded");
-    AddSource(lib, "src/std_table.c");
-    AddSource(lib, "src/shim_table.c");
+    AddSource(lib, "src/core/std_table.c");
+    AddSource(lib, "src/core/shim_table.c");
     AddCFlag(lib, "-fPIC");
     building_embed_lib = true;
     add_cccc_flags(ctx, lib, bt);
@@ -313,8 +313,8 @@ static void add_cccc_sources(Builder *ctx, BuildTarget *t) {
     for (int i = 0; cccc_source_globs[i]; i++)
         AddSourcesGlob(t, cccc_source_globs[i]);
     ExcludeSource(t, "src/core/ops.c");
-    ExcludeSource(t, "src/std_table.c"); // linked via embed_lib()
-    ExcludeSource(t, "src/shim_table.c");
+    ExcludeSource(t, "src/core/std_table.c"); // linked via embed_lib()
+    ExcludeSource(t, "src/core/shim_table.c");
 }
 
 // ---- Reusable cccc executable factory ------------------------------------

@@ -273,7 +273,7 @@ Obj *cc_link_progs(VirtualMachine *vm, Obj **progs, int count) {
                 // the canonical Obj kept whatever is_used it started with,
                 // silently losing every other TU's usage. This is what let
                 // -c=native's own accessor-shim gating (native_accessor_
-                // shims, src/serialize_shims.c, matched by checking
+                // shims, src/core/serialize_shims.c, matched by checking
                 // obj->is_used on the merged program's canonical Obj) skip
                 // emitting `__cccc_stdout`/`__cccc_stderr` whenever the only
                 // call site lived in a non-primary TU -- "use of undeclared

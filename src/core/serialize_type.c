@@ -3037,7 +3037,7 @@ void serialize_type(FILE *f, SerializeContext *ctx, Type *ty) {
                 fprintf(f, ty->is_unsigned ? "unsigned __int128" : "__int128");
             else
                 // #1123: multi-word lowering. ty->size is always a multiple
-                // of 8 above 16 bytes (bitint_type(), src/type.c), so
+                // of 8 above 16 bytes (bitint_type(), src/core/type.c), so
                 // ty->size/8 names one of the __cccc_biK containers
                 // serialize_wide_bitint_preamble() has already emitted into
                 // this TU's preamble (serialize_program.c) -- signedness
@@ -3570,7 +3570,7 @@ bool path_is_captured(SerializeContext *ctx, const char *path) {
 // record and an unrelated command-line-input TU's independently-declared,
 // identically-shaped local typedef of the same name (e.g. two unconnected
 // `typedef struct {...} TypeVec;` -- src/core/serialize_internal.h's and
-// src/json.c's own, #1290's repro) both land in this one list. Matched by
+// src/cccc/json.c's own, #1290's repro) both land in this one list. Matched by
 // NAME, deliberately not by structure: a structural match here would
 // reintroduce the exact trap find_generated_uncaptured_typedef()'s own
 // #1168/#1169 comment documents -- a scalar typedef structurally matches
@@ -3766,7 +3766,7 @@ static bool type_header_is_compiler_owned(SerializeContext *ctx, Type *ty) {
 // type_def_is_from_include_suppressed()'s find_typedef_name() fallback,
 // which is ultimately same_type_or_origin()'s pointer-identity walk up the
 // `origin` chain (serialize_type.c's own same_type_or_origin(), fed by
-// copy_type()'s `ret->origin = ty`, src/type.c) -- not a structural match,
+// copy_type()'s `ret->origin = ty`, src/core/type.c) -- not a structural match,
 // same_type_or_origin() has no structural arm for scalars at all. This made
 // an ordinary, entirely user-defined aggregate with a scalar member (or a
 // bare `sizeof(int)`) get judged host-owned, re-materializing

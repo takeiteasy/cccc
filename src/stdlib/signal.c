@@ -138,7 +138,7 @@ long long cccc_guest_siginfo_for(int sig, int synthesized) {
 // stored and round-tripped through oact faithfully but inert. This section
 // enforces the first three; SA_RESTART is handled separately, by passing it
 // through to the host sigaction() in cccc_set_guest_signal_action
-// (src/host_signal.c) -- it's a kernel-level concern for blocking FFI
+// (src/core/host_signal.c) -- it's a kernel-level concern for blocking FFI
 // syscalls, not something the VM dispatch loop can meaningfully emulate.
 //
 // See the SigFrame comment in cccc.h for why handler-return detection is an

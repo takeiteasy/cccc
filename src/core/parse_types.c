@@ -1025,11 +1025,12 @@ static void inherit_semantic_attrs(VirtualMachine *vm, Type *dst, Type *src);
 //   <getopt.h>  optarg optind opterr optopt optreset  (#736)
 //   <errno.h>   errno
 //   <stdio.h>   stdin stdout stderr                    (#1040)
-// (kept in sync with native_accessor_shims[] in src/serialize_shims.c). CCCC's
-// preprocessor expands these everywhere the token appears -- including in
-// declarator position -- so a parameter, local, or struct member named `optind`
-// silently parses as `int (*__cccc_optind_ptr)(void)`, a bogus function
-// pointer. This only bites when CCCC compiles code with `-I include` and
+// (kept in sync with native_accessor_shims[] in src/core/serialize_shims.c).
+// CCCC's preprocessor expands these everywhere the token appears -- including
+// in declarator position -- so a parameter, local, or struct member named
+// `optind` silently parses as `int (*__cccc_optind_ptr)(void)`, a bogus
+// function pointer. This only bites when CCCC compiles code with `-I include`
+// and
 // __CCCC__ defined (self-hosting): a normal build sees the real system headers.
 // Diagnose it here rather than let it become a SIGBUS / "invalid indirect call
 // target" at run time. `environ` is deliberately absent: its own bundled-header

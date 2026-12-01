@@ -9,7 +9,7 @@
 [[cccc::build]]
 int build_main(Builder *ctx) {
     BuildTarget *t = Executable(ctx, "app");
-    AddSource(t, "src/main.c");
+    AddSource(t, "src/cccc/main.c");
     SetProfile(t, "release"); // per-target override
     return BuildDefault(ctx);
 }

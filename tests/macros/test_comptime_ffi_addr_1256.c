@@ -1,7 +1,7 @@
 // #1256: comptime code may take the address of an FFI-registered host libc
 // function and call it through the pointer. The comptime patcher binds an
 // unresolved function-address reference to the FFI dispatch token -- the same
-// fallback the runtime patcher (src/codegen_func.c) already has. The
+// fallback the runtime patcher (src/core/codegen_func.c) already has. The
 // declaration must reach the comptime pass; an explicit prototype in the
 // primary file suffices (so does [[cccc::comptime]] / @shared header routing).
 

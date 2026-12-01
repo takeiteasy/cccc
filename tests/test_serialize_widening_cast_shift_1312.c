@@ -10,7 +10,7 @@
 // the cast widens past `int` -- the latter is a 32-bit shift, undefined for
 // a count >= 32.
 //
-// src/codegen_func.c packs `spill_param_count` (an `int`) into the ENT3
+// src/core/codegen_func.c packs `spill_param_count` (an `int`) into the ENT3
 // instruction operand's high word exactly this way:
 //   ent3_operand = (long long)stack_size | ((long long)spill_param_count <<
 //   32);

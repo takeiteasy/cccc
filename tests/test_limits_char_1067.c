@@ -20,9 +20,9 @@
 // (MB_LEN_MAX >= 1) is checked here.
 //
 // CHAR_MIN/CHAR_MAX are asserted equal to SCHAR_MIN/SCHAR_MAX: CCCC's
-// ty_char (src/type.c) is signed on every supported platform, and
+// ty_char (src/core/type.c) is signed on every supported platform, and
 // -c=native unconditionally forwards -fsigned-char to the host cc
-// (run_native_backend(), src/main.c, #1064), so this holds on both paths.
+// (run_native_backend(), src/cccc/main.c, #1064), so this holds on both paths.
 // The runtime (char)-1 < 0 check ties the macros to actual char codegen,
 // not just the header's own macro text, so a future signedness/-fsigned-char
 // desync would be caught here too.

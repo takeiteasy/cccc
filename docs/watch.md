@@ -99,7 +99,7 @@ tells the script whether it runs under `--watch`.
 [[cccc::build]]
 int build_main(Builder *ctx) {
     BuildTarget *app = Executable(ctx, "app");
-    AddSource(app, "src/main.c");
+    AddSource(app, "src/cccc/main.c");
 
     Watch(ctx, "config.toml");        // a file the build reads in its own way
     WatchGlob(ctx, "assets/*.png");   // also sees files created later

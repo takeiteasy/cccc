@@ -18,7 +18,7 @@
 */
 
 // Host-side check of the comptime capability classes: every natively
-// registered function must be listed in src/comptime_policy.c, and the class
+// registered function must be listed in src/cccc/comptime_policy.c, and the class
 // parsing/grant logic must behave.
 
 #include "internal.h"
@@ -47,7 +47,7 @@ int main(void) {
         const char *name = vm.compiler.ffi_table[i].name;
         CHECK(cccc_comptime_class_of(name) >= 0,
               "'%s' is registered but has no comptime capability class "
-              "(add it to src/comptime_policy.c)",
+              "(add it to src/cccc/comptime_policy.c)",
               name);
     }
 
@@ -56,18 +56,18 @@ int main(void) {
         if (cccc_comptime_class_of(name) == CT_SAFE)
             CHECK(cccc_comptime_arg_spec(name) != NULL,
                   "safe '%s' has no pointer-argument spec "
-                  "(add it to src/comptime_args.c)",
+                  "(add it to src/cccc/comptime_args.c)",
                   name);
     }
     for (int i = 0; i < vm.compiler.cdata_count; i++) {
         const char *name = vm.compiler.cdata_table[i].name;
         CHECK(cccc_comptime_class_of(name) >= 0,
               "host data '%s' has no comptime capability class "
-              "(add it to src/comptime_policy.c)",
+              "(add it to src/cccc/comptime_policy.c)",
               name);
         CHECK(cccc_comptime_data_spec(name) != NULL,
               "host data '%s' has no comptime view "
-              "(add it to HOST_DATA in src/comptime_args.c)",
+              "(add it to HOST_DATA in src/cccc/comptime_args.c)",
               name);
     }
     CHECK(cccc_comptime_class_of("stdout") >= 0, "stdout unclassified");

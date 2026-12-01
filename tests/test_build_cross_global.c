@@ -7,8 +7,8 @@
 [[cccc::build]]
 int build_main(Builder *ctx) {
     BuildTarget *a = Executable(ctx, "app");
-    AddSource(a, "src/main.c");
+    AddSource(a, "src/cccc/main.c");
     BuildTarget *b = StaticLib(ctx, "mylib");
-    AddSource(b, "src/main.c");
+    AddSource(b, "src/cccc/main.c");
     return BuildDefault(ctx);
 }

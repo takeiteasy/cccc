@@ -5,7 +5,7 @@
 // reflection.c both correctly said int64_t) -- a conflicting-declaration
 // signature drift that would truncate any constant beyond INT32_MAX.
 // include/cccc/reflection.h is now #include'd by both src/cccc/macros.c and
-// src/reflection.c, so that class of drift is a compile error instead.
+// src/cccc/reflection.c, so that class of drift is a compile error instead.
 
 enum BigVal : long long {
     BV_BIG = 0x300000000LL, // > INT32_MAX, would truncate/wrap under `int`

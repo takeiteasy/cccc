@@ -177,7 +177,7 @@ cccc --build build.c --build-option=sanitize=asan --build-option=lto=1
 [[cccc::build]]
 int build_main(Builder *ctx) {
     BuildTarget *app = Executable(ctx, "myapp");
-    AddSource(app, "src/main.c");
+    AddSource(app, "src/cccc/main.c");
 
     if (HaveBuildOption(ctx, "sanitize")) {
         const char *san = GetBuildOption(ctx, "sanitize");
@@ -211,7 +211,7 @@ Inside the build script, read them with `BuildArgc` and `BuildArgv`:
 [[cccc::build]]
 int build_main(Builder *ctx) {
     BuildTarget *app = Executable(ctx, "myapp");
-    AddSource(app, "src/main.c");
+    AddSource(app, "src/cccc/main.c");
 
     int n = BuildArgc(ctx);
     for (int i = 0; i < n; i++) {

@@ -17,7 +17,7 @@
  along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-// Config files: every command-line option has a class in src/config.c, and
+// Config files: every command-line option has a class in src/cccc/config.c, and
 // the real binary reads global/project configs, applies the trust rules and
 // honours --no-config. The binary is $CCCC_BIN, else build/cccc, else ./cccc;
 // the binary half is skipped when none exists.
@@ -53,7 +53,7 @@ static void test_every_option_has_a_class(void) {
     for (int i = 0; cccc_long_options[i].name; i++) {
         const char *name = cccc_long_options[i].name;
         int         cls  = cccc_config_class(name);
-        CHECK(cls >= 0, "--%s has no class in src/config.c", name);
+        CHECK(cls >= 0, "--%s has no class in src/cccc/config.c", name);
         int val = cccc_long_options[i].val;
         if (val > 0 && val < 256) {
             char letter[2] = {(char)val, 0};

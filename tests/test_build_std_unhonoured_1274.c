@@ -1,7 +1,7 @@
 // CCCC_FLAGS: --build --build-dry-run --std=c99 --build-cc=/usr/bin/false
 // CCCC_EXPECT_STDERR: --std=c99: compiler '/usr/bin/false' accepts none of the -std= spellings
 //
-// #1274: push_compile_flags() (src/build.c) used to forward an explicit
+// #1274: push_compile_flags() (src/cccc/build.c) used to forward an explicit
 // `--std=` byte-for-byte with no probe, so a --build target whose compiler
 // honours no spelling of the named standard failed with a confusing
 // host-compiler parse error deep inside the first source file, rather than

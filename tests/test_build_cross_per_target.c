@@ -7,7 +7,7 @@
 [[cccc::build]]
 int build_main(Builder *ctx) {
     BuildTarget *t = Executable(ctx, "cross_app");
-    AddSource(t, "src/main.c");
+    AddSource(t, "src/cccc/main.c");
     SetTargetTriple(t, "aarch64-linux-gnu");
     return BuildDefault(ctx);
 }

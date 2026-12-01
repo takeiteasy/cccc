@@ -12,7 +12,7 @@ invocable target builder:
 [[cccc::build_target]]                // kind=native is the default
 BuildTarget *app(Builder *ctx) {
     BuildTarget *t = Executable(ctx, "app");
-    AddSource(t, "src/main.c");
+    AddSource(t, "src/cccc/main.c");
     return t;
 }
 
@@ -100,7 +100,7 @@ BuildTarget *core = CcccObject(ctx, "core");
 AddSource(core, "src/core.c");              // may use [[cccc::comptime]]
 
 BuildTarget *app = Executable(ctx, "app");
-AddSource(app, "src/main.c");
+AddSource(app, "src/cccc/main.c");
 LinkWith(app, core);                        // links obj/core.o
 ```
 
