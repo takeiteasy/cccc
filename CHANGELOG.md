@@ -59,8 +59,6 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 - Fixed: attribute namespaces follow each compiler. `[[gnu::unavailable]]` and `[[gnu::optimize(...)]]` (gcc's spellings) and `[[clang::always_inline]]` and `[[clang::noinline]]` (Clang's) apply instead of being ignored; `[[gnu::nodiscard]]`, `[[gnu::maybe_unused]]` and `[[gnu::no_unique_address]]`, which neither compiler has, are ignored with a warning. `__deprecated__` is the standard attribute. See [attributes-syntax.md](docs/attributes-syntax.md#namespaces).
 
-- Added: Clang's `enable_if(cond, "msg")`, `diagnose_if(cond, "msg", "error"|"warning")`, `pass_object_size(type)` and `pass_dynamic_object_size(type)`. A condition is evaluated with each call's arguments: a failed `enable_if` takes the function out of the call's candidates, with `candidate disabled: msg` when none is left, and a `diagnose_if` that holds reports its message (warnings under `-Wuser-defined-warnings`, an alias of `-Wattributes`). A `pass_object_size` call passes each annotated argument's object size as a hidden `size_t`, which `__builtin_object_size` reads in the callee, with Clang's calling convention and Itanium names, so code built by Clang links either way. See [attributes-overloadable-call-site.md](docs/attributes-overloadable-call-site.md).
-
 - Fixed: a GNU attribute after a pointer qualifier, `void *const __attribute__((aligned(8))) p`, was `expected ','`.
 
 - Fixed: in a `--testing` file, a fatal error inside a declaration in one `error =` test could leave the next test's declaration-time checks off, so its expected error was not reported.
@@ -1435,7 +1433,6 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
   statement-expression.
 - Fixed: `-c=native` emitted an invalid comparison between an `_Atomic`
   scalar load and a constant (`(_Atomic unsigned)7`).
-
 
 - Checked-pointer bounds casts: `[[cccc::assume]]`/`[[cccc::dynamic]]`, the
   entry point for converting an unchecked pointer into a checked one.

@@ -251,6 +251,11 @@ Options:
 	-L/--library-path <path> Add <path> to dynamic library search paths
 	-l/--library <name>      Link dynamic library by name or path
 	   --link-arg <arg>      With -c=native: pass <arg> verbatim to the host cc link line (repeatable; e.g. -framework X, a .o)
+	   --url-cache-dir <path> Directory for caching #include/#embed <https://...> fetches
+	   --url-cache-clear     Clear the URL fetch cache and exit
+	   --allow-url           Let #include/#embed <https://...> download files that are not already cached
+	   --url-timeout=SECONDS Set URL fetch timeout in seconds (default: 30)
+	   --url-max-size=SIZE   Cap fetched URL payload size (e.g., 50MB, default: 10MB)
 	-D/--define <name>[(params)][=def] Define a macro
 	-U/--undef <macro>       Undefine a macro
 	-a/--ast                 Dump AST
@@ -420,11 +425,11 @@ This project builds on [chibicc](https://github.com/rui314/chibicc) for the C fr
 
 [stb_sprintf.h](https://github.com/nothings/stb/blob/master/stb_sprintf.h) is used as a base for C23 compliant `*printf` functions.
 
-`--watch` uses [dmon](https://github.com/septag/dmon) by Sepehr Taghdisian (BSD 2-clause), vendored as `src/dmon.h`.
+`--watch` uses [dmon](https://github.com/septag/dmon) by Sepehr Taghdisian (BSD 2-clause), vendored as `src/cccc/dmon.h`.
 
-Config files are parsed with [tomlc17](https://github.com/cktan/tomlc17) by CK Tan (MIT), vendored as `src/tomlc17.c`.
+Config files are parsed with [tomlc17](https://github.com/cktan/tomlc17) by CK Tan (MIT), vendored as `src/cccc/tomlc17.c`.
 
-Pinning a trusted config by hash uses the SHA-256 from [libscrypt](https://github.com/technion/libscrypt) by Colin Percival (BSD 2-clause), reduced to the digest in `src/sha256.c`.
+Pinning a trusted config by hash uses the SHA-256 from [libscrypt](https://github.com/technion/libscrypt) by Colin Percival (BSD 2-clause), reduced to the digest in `src/cccc/sha256.c`.
 
 Host C crash backtraces use [libbacktrace](https://github.com/ianlancetaylor/libbacktrace) by Ian Lance Taylor (BSD 3-clause), a git submodule in `vendor/libbacktrace`.
 

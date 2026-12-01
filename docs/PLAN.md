@@ -1,6 +1,6 @@
 # Lean plan: a C23 core with comptime on top
 
-**Status: m0 planned; no work started.** Branch `lean`, pushed to `origin` and `mirror`. Tickets are GitHub issues on `takeiteasy/cccc`; trunk's sr.ht tickets move to GitHub when `lean` merges into trunk. If the fork fails, trunk continues unchanged.
+**Status: m0 done; m1 not started.** Branch `lean`, pushed to `origin` and `mirror`. Tickets are GitHub issues on `takeiteasy/cccc`; trunk's sr.ht tickets move to GitHub when `lean` merges into trunk. If the fork fails, trunk continues unchanged.
 
 `lean` cuts cccc down to standard C23 plus comptime, then rebuilds the extensions as comptime libraries on a small set of extension points. Old trunk is the reference implementation for everything that comes back.
 
@@ -45,7 +45,7 @@ The comptime engine lives in cccc: the core offers mid-parse callbacks and a "ru
 | Apple blocks | Cut | Syntax macro / comptime (m2+) |
 | SIMD vectors | Cut; `vector_size`, `ext_vector_type`, `neon_vector_type` and `neon_polyvector_type` are errors | — |
 | `__builtin_*`, `__atomic_*`, `__sync_*` | Only what the kept headers and C23 need | — |
-| Attributes | C23 standard, layout, and the GNU ones cccc implements (`cleanup`, `constructor`/`destructor`, `alias`, `weak`, `section`, `visibility`, `used`, `format`, `nonnull`, `returns_nonnull`, `sentinel`, `warn_unused_result`, `alloc_size`, `malloc`, `error`/`warning`, `unavailable`, `designated_init`). Advisory no-ops (`pure`, `const`, `cold`, `hot`, `always_inline`, `noinline`, `flatten`, `target`, `gnu_inline`) and unknown ones are dropped | Pass-through to lowered output (m1) |
+| Attributes | C23 standard, layout, and the GNU ones cccc implements (`cleanup`, `constructor`/`destructor`, `format`, `nonnull`, `returns_nonnull`, `sentinel`, `warn_unused_result`, `alloc_size`, `malloc`, `error`/`warning`, `unavailable`, `designated_init`). `alias`, `weak`, `section`, `visibility`, `used` and the advisory ones (`pure`, `const`, `cold`, `hot`, `always_inline`, `noinline`, `flatten`, `target`, `gnu_inline`) are recognized but inert, as are unknown ones | Pass-through to lowered output (m1) |
 
 ### Numeric types
 

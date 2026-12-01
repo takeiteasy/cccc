@@ -1,6 +1,6 @@
 # m0: cut down
 
-**Status: planned.** Part of [PLAN.md](PLAN.md); [PLAN-m1.md](PLAN-m1.md) is next. m0 deletes; it adds only `__cccc_reflect`, the understood-and-lowered refusals and the `src/core/`/`src/cccc/` split.
+**Status: done.** Part of [PLAN.md](PLAN.md); [PLAN-m1.md](PLAN-m1.md) is next. m0 deletes; it adds only `__cccc_reflect`, the understood-and-lowered refusals and the `src/core/`/`src/cccc/` split.
 
 Rule for every step: delete the feature, its docs and its tests together, keep `test` green, and move each touched file that clearly belongs to one side into `src/core/` or `src/cccc/`; files that mix both wait for step 15.
 
@@ -67,7 +67,7 @@ Kept files that touch cut features (`parse_types.c`, `parse_postfix.c`, `type.c`
 | Shim `canonical_const/` locale files | `setlocale.c`; the POSIX files (`sysconf`, `pathconf`, `fpathconf`, `pc_map`, `confstr`, `sched_*`, `nl_langinfo*`, `nl_item_xlate`, `newlocale`) go |
 | `c23_math`, `c23_mem`, `c23_strtol` runtimes | Standard C23 functions host libcs lack |
 | VM heap (`-V`), `-T/--thread-safety`, `--trap-fp-divzero` | Survive the VM safety cut |
-| GNU attributes cccc implements | `cleanup`, `constructor`/`destructor`, `alias`, `weak`, `section`, `visibility`, `used`, `format`, `nonnull` (and its flow checker), `returns_nonnull`, `sentinel`, `warn_unused_result`, `alloc_size`, `malloc`, `error`/`warning`, `unavailable`, `designated_init`; `[[cccc::optimize]]` |
+| GNU attributes cccc implements | `cleanup`, `constructor`/`destructor`, `format`, `nonnull` (and its flow checker), `returns_nonnull`, `sentinel`, `warn_unused_result`, `alloc_size`, `malloc`, `error`/`warning`, `unavailable`, `designated_init`; `[[cccc::optimize]]` |
 | `-c=object`, debug and driver flags | `-O`, `-j`, `-a`, `-p`, `-d`, `-X`, `-S`, `-C`, `-e`, `-n`, `--vm-profile`, `--run`, `--ffi-*` |
 | `CCCC_HAS_CURL`, libbacktrace | URL includes and crash traces |
 | `build.c` and `include/cccc/building.h` | Frozen, minus the system-header calls (`UseSystemHeaders`, `AddSystemInclude`, `AddFrameworkPath`); `build.c` uses only `<stdio.h>`, `<stdlib.h>` and `<string.h>`, so it survives the POSIX and header cuts |
@@ -117,5 +117,5 @@ Found while cutting; each is settled by the step named, or at close-out.
 
 | Item | Settled by |
 |---|---|
-| `cc_overload_pick` and other helpers left non-static or unused | Step 16 |
-| Trunk's OpenCL test failure has no sr.ht ticket | Ask at close-out |
+| `cc_overload_pick` and other helpers left non-static or unused | Done: 18 unreferenced functions deleted, two made static |
+| Trunk's OpenCL test failure has no sr.ht ticket | Open: needs the failure's details from the user |
