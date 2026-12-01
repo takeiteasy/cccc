@@ -1662,3 +1662,98 @@ void cccc_comptime_after_call(VirtualMachine *vm, const char *name,
     if (fn)
         fn(vm, args, nargs, result);
 }
+
+// ============================================================================
+// The VM's view of the engine (ComptimeVmHooks)
+// ============================================================================
+
+static int cmp_builtin_fn(const void *a, const void *b) {
+    uintptr_t x = (uintptr_t)(*(CcBuiltin *const *)a)->fn;
+    uintptr_t y = (uintptr_t)(*(CcBuiltin *const *)b)->fn;
+    return (x > y) - (x < y);
+}
+
+// The CC_BUILTIN entry for `func_ptr`, or NULL. Builtins are the comptime
+// macro API rather than user FFI.
+static const CcBuiltin *find_compiler_builtin(const void *func_ptr) {
+    static CcBuiltin **sorted;
+    static size_t      count;
+    if (!sorted) {
+        for (CcBuiltin *b = cc_builtins; b; b = b->next)
+            count++;
+        sorted    = malloc(count * sizeof(*sorted));
+        size_t ix = 0;
+        for (CcBuiltin *b = cc_builtins; b; b = b->next)
+            sorted[ix++] = b;
+        qsort(sorted, count, sizeof(*sorted), cmp_builtin_fn);
+    }
+    CcBuiltin   key = {.fn = (void *)func_ptr};
+    CcBuiltin  *k   = &key;
+    CcBuiltin **hit =
+        bsearch(&k, sorted, count, sizeof(*sorted), cmp_builtin_fn);
+    return hit ? *hit : NULL;
+}
+
+static void hook_registry_init(VirtualMachine *vm) {
+    cccc_comptime_registry_init(vm);
+    __builtin_current_vm = vm;
+}
+
+// A stack-local VM (src/cccc/fuzzing.c) must not leave a dangling reader.
+static void hook_registry_free(VirtualMachine *vm) {
+    if (__builtin_current_vm == vm)
+        __builtin_current_vm = NULL;
+    cccc_comptime_registry_free(vm);
+}
+
+static bool hook_is_builtin(const void *func_ptr) {
+    return find_compiler_builtin(func_ptr) != NULL;
+}
+
+static int hook_ffi_check(VirtualMachine *vm, const void *func_ptr,
+                          const char *name, long long *args, int nargs) {
+    if (cccc_comptime_check_args(vm, name, args, nargs))
+        return -1;
+    const CcBuiltin *called = find_compiler_builtin(func_ptr);
+    if (called && cccc_comptime_check_builtin(vm, called, args, nargs))
+        return -1;
+    return 0;
+}
+
+static void hook_ffi_result(VirtualMachine *vm, const void *func_ptr,
+                            const char *name, long long *args, int nargs,
+                            long long *result) {
+    const CcBuiltin *builtin = find_compiler_builtin(func_ptr);
+    if (builtin && builtin->ret != CC_RET_HANDLE && *result)
+        *result = (long long)cc_builtin_result_to_vm(vm, builtin->ret,
+                                                     (void *)*result);
+    if (!vm->comptime_depth)
+        return;
+    if (builtin) {
+        if (builtin->ret == CC_RET_NODES && *result) {
+            Node **nodes = (Node **)*result;
+            for (int i = 0; i < vm->compiler.macro_vararg_count; i++)
+                cccc_comptime_handle_add(vm, nodes[i], CC_H_NODE);
+        } else {
+            cccc_comptime_note_builtin_result(vm, builtin, *result);
+        }
+    }
+    cccc_comptime_after_call(vm, name, args, nargs, result);
+}
+
+static const ComptimeVmHooks comptime_vm_hooks = {
+    .registry_init   = hook_registry_init,
+    .registry_free   = hook_registry_free,
+    .host_range_left = cccc_comptime_host_range_left,
+    .host_ptr_take   = cccc_comptime_host_ptr_take,
+    .host_ptr_add    = cccc_comptime_host_ptr_add,
+    .host_data       = cccc_comptime_host_data,
+    .enforce         = cccc_comptime_enforce,
+    .is_builtin      = hook_is_builtin,
+    .ffi_check       = hook_ffi_check,
+    .ffi_result      = hook_ffi_result,
+};
+
+__attribute__((constructor)) static void install_comptime_vm_hooks(void) {
+    cc_comptime_hooks_default = &comptime_vm_hooks;
+}

@@ -37,9 +37,33 @@ resolution as a miss.
 | `SITE_ATTR` | A custom attribute handler on a declaration |
 | `SITE_RESOLVE_TYPENAME`, `_TAG`, `_VAR` | An undeclared name that the demand-driven index can splice in |
 | `SITE_MEMBER_CALL` | `recv.f(args)` or `recv->f(args)` where `f` is no member and a hook is registered |
+| `SITE_NOTE_SIGNATURE` | A `__builtin_*` prototype of `reflection.h`, whose handle and pointer parameters the engine reads |
+| `SITE_NOTE_HANDLE` | A `Type` or `Obj` that `__cccc_reflect(name)` handed to comptime |
 
-`tests/smoke/core_macros_seam.sh` fails when a core object references a
-symbol that `macros.c` defines.
+## VM hooks
+
+While comptime code runs, the VM asks the engine through `ComptimeVmHooks`
+(`src/cccc.h`). `cc_init` copies the table from `cc_comptime_hooks_default`, which
+`src/cccc/comptime_args.c` fills at startup; a core built without it has no
+comptime. Every call sits behind the `comptime_depth` guard.
+
+| Hook | Called for |
+|---|---|
+| `registry_init`, `registry_free` | `cc_init` and `cc_destroy`: the handle and host-pointer maps |
+| `host_range_left` | A load or store that misses every VM segment |
+| `host_ptr_take`, `host_ptr_add` | `free` and `realloc` of a host pointer |
+| `host_data` | A host data object (`stdout`) loaded at comptime |
+| `enforce` | A native call, `dlopen`, `dlsym` or host data load: the [capability classes](comptime-policy.md) |
+| `is_builtin` | A call of the comptime API, which skips the `--ffi-*` flags |
+| `ffi_check`, `ffi_result` | Before and after a native call: pointer argument checks, handle checks, result copies |
+
+The engine enters the VM through `cc_run_comptime` (`src/core/vm.c`): it runs a
+function at an address nested in whatever the VM is doing, loads the arguments
+through a callback, and restores the VM's registers, stack and current function
+afterwards.
+
+`tests/smoke/core_macros_seam.sh` fails when a core object references a symbol
+that the engine's files define.
 
 ### Member-call hooks
 

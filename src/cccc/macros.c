@@ -23,39 +23,6 @@
 
 #include "./internal.h"
 #include "./parse_internal.h" // find_tag_in_current_scope, #18 buffalo tracker
-#include <fenv.h> // host fenv.h -- #832 comptime fenv barrier (see below)
-
-// #832: guards a comptime (compile-time macro) vm_eval() call against
-// leaving the host FP environment dirty. A comptime macro can call a
-// decimal <math.h> function (src/stdlib/decimal_math.c), which -- unlike
-// the folder in src/parse.c's eval_decimal -- has no CCCC_DEC_ENV_STATIC/
-// _DYNAMIC parameter to force to-nearest-and-discard; it always rounds
-// under fegetround() and always raises host FP flags via feraiseexcept().
-// Without this barrier, a comptime sqrtd64() call would leave the compiler
-// process holding whatever rounding mode/exception flags that call raised.
-//
-// Only the *rounding mode* round-trips through save/restore -- deliberately
-// NOT the exception-flag state via fegetenv()/fesetenv(). Round-tripping
-// the whole fenv_t would silently reintroduce whatever the host FP
-// environment already had dirty *before* this call (a real, independently
-// verified pre-existing condition: tokenize.c's convert_pp_number scans
-// every floating/decimal literal's extent via a host strtold() call whose
-// value is discarded but whose side effect isn't -- strtold("1.1", NULL)
-// alone sets FE_UNDERFLOW on at least one verified platform). The guest
-// program's actual clean-start guarantee comes from cc_run() (src/core/vm.c)
-// resetting the host FP environment exactly once, immediately before the
-// compiled program begins executing; this barrier only needs to (a) run
-// the comptime call under a fixed, known rounding mode, and (b) not leave
-// new dirty exception flags of its own behind for whatever compiles next.
-static void fenv_barrier_begin(int *saved_round) {
-    *saved_round = fegetround();
-    fesetround(FE_TONEAREST);
-    feclearexcept(FE_ALL_EXCEPT);
-}
-static void fenv_barrier_end(int saved_round) {
-    feclearexcept(FE_ALL_EXCEPT);
-    fesetround(saved_round);
-}
 
 // Prototypes for the comptime builtins registered below (CC_BUILTIN).
 #define CCCC_REFLECTION_PROTOTYPES_ONLY
@@ -1607,39 +1574,6 @@ static Obj *make_comptime_shadow_obj(VirtualMachine *vm, Obj *src) {
     return dst;
 }
 
-// A live session's own frames occupy the stack, so comptime code runs on top
-// of them with the debugger left out of it.
-typedef struct {
-    FReg       fregs[NUM_REGS];
-    uint32_t   flags;
-    int        single_step, step_over, step_out, attached;
-} LiveStackSave;
-
-static void live_stack_enter(VirtualMachine *vm, LiveStackSave *s) {
-    memcpy(s->fregs, vm->fregs, sizeof(s->fregs));
-    s->flags                   = vm->flags;
-    s->single_step             = vm->dbg.single_step;
-    s->step_over               = vm->dbg.step_over;
-    s->step_out                = vm->dbg.step_out;
-    s->attached                = vm->dbg.debugger_attached;
-    vm->flags                 &= ~CCCC_ENABLE_DEBUGGER;
-    vm->dbg.single_step        = 0;
-    vm->dbg.step_over          = 0;
-    vm->dbg.step_out           = 0;
-    vm->dbg.debugger_attached  = 0;
-    vm->dbg.cond_depth++;
-}
-
-static void live_stack_leave(VirtualMachine *vm, const LiveStackSave *s) {
-    memcpy(vm->fregs, s->fregs, sizeof(s->fregs));
-    vm->flags                 = s->flags;
-    vm->dbg.single_step       = s->single_step;
-    vm->dbg.step_over         = s->step_over;
-    vm->dbg.step_out          = s->step_out;
-    vm->dbg.debugger_attached = s->attached;
-    vm->dbg.cond_depth--;
-}
-
 // Execute the synthesized __builtin_comptime_init function (if present) to
 // evaluate scalar comptime variable initializers that call comptime
 // functions. Must be called after gen_function + patch_macro_call_addresses
@@ -1655,55 +1589,9 @@ static void run_comptime_var_initializers(VirtualMachine *vm, Obj *macro_prog) {
 
     VirtualMachine *saved_current_vm = __builtin_current_vm;
     __builtin_current_vm             = vm;
-
-    Pc         saved_pc              = vm->pc;
-    long long *saved_sp              = vm->sp;
-    long long *saved_bp              = vm->bp;
-    long long  saved_regs[NUM_REGS];
-    memcpy(saved_regs, vm->regs, sizeof(saved_regs));
-    Obj *saved_current_fn = vm->compiler.current_fn;
-
-    bool          live    = vm->compiler.comptime_on_live_stack;
-    LiveStackSave live_save;
-    if (live)
-        live_stack_enter(vm, &live_save);
-    else {
-        vm->sp = vm->initial_sp;
-        vm->bp = vm->initial_bp;
-    }
-    *(--vm->sp)           = 0; // sentinel return address
-
-    vm->pc                = (Pc)obj_fn(init_fn)->code_addr;
-
-    int saved_debug       = vm->debug_vm;
-    vm->debug_vm          = 0;
-    int fenv_saved_round;
-    fenv_barrier_begin(&fenv_saved_round);
-    cccc_reset_run_state(vm);
-    vm->runtime_fault      = false; // no stale fault from an earlier vm_eval
-    vm->runtime_fault_op   = NULL;
-    bool saved_in_comptime = vm->vm_profile_in_comptime;
-    vm->vm_profile_in_comptime = vm->vm_profile_comptime != NULL;
-    int saved_frames_base      = vm->comptime_frames_base;
-    vm->comptime_frames_base   = vm->comptime_frames_len;
-    vm->comptime_depth++;
-    int eval_rc = vm_eval(vm);
-    vm->comptime_depth--;
-    vm->comptime_frames_len    = vm->comptime_frames_base;
-    vm->comptime_frames_base   = saved_frames_base;
-    vm->vm_profile_in_comptime = saved_in_comptime;
-    fenv_barrier_end(fenv_saved_round);
-    vm->debug_vm         = saved_debug;
-
+    int eval_rc =
+        cc_run_comptime(vm, (Pc)obj_fn(init_fn)->code_addr, NULL, NULL, NULL);
     __builtin_current_vm = saved_current_vm;
-
-    vm->pc               = saved_pc;
-    vm->sp               = saved_sp;
-    vm->bp               = saved_bp;
-    memcpy(vm->regs, saved_regs, sizeof(saved_regs));
-    if (live)
-        live_stack_leave(vm, &live_save);
-    vm->compiler.current_fn = saved_current_fn;
 
     if (eval_rc == CCCC_HOST_SIGNAL_RC) {
         int sig                   = vm->dbg.host_fault_signal;
@@ -3102,6 +2990,29 @@ typedef struct ExpansionFrameHint {
     Token        *target_tok;  // the decl's own token (attr frames only)
 } ExpansionFrameHint;
 
+// The arguments of one macro call, loaded once cc_run_comptime has positioned
+// the stack.
+typedef struct MacroRunArgs {
+    MacroFn   *pm;
+    long long *fixed;
+    int        fixed_count;
+    bool       set_varargs; // false when the caller preloaded them
+    Node     **var_nodes;
+    int        var_count;
+} MacroRunArgs;
+
+static void setup_macro_run(VirtualMachine *vm, void *data) {
+    MacroRunArgs *a = data;
+    if (a->fixed || a->fixed_count)
+        setup_macro_call_slots(vm, a->fixed, a->fixed_count);
+    if (!a->set_varargs)
+        return;
+    vm->compiler.macro_vararg_nodes = a->pm->is_variadic ? a->var_nodes : NULL;
+    vm->compiler.macro_vararg_strs  = NULL;
+    vm->compiler.macro_vararg_count = a->pm->is_variadic ? a->var_count : 0;
+    vm->compiler.macro_vararg_string_mode = false;
+}
+
 static Node *execute_macro_fn_ex(VirtualMachine *vm, MacroFn *pm,
                                  Token *call_tok, Node *args, int arg_count,
                                  long long                *fixed_arg_values,
@@ -3130,14 +3041,6 @@ static Node *execute_macro_fn_ex(VirtualMachine *vm, MacroFn *pm,
     VirtualMachine *saved_current_vm = __builtin_current_vm;
     __builtin_current_vm             = vm;
 
-    // Save VM execution state (including current_fn so a macro that calls
-    // __builtin_ast_push_fn without a matching pop cannot leak context).
-    Pc         saved_pc = vm->pc;
-    long long *saved_sp = vm->sp;
-    long long *saved_bp = vm->bp;
-    long long  saved_regs[NUM_REGS];
-    memcpy(saved_regs, vm->regs, sizeof(saved_regs));
-    Obj   *saved_current_fn         = vm->compiler.current_fn;
     Token *saved_macro_call_tok     = vm->compiler.macro_call_tok;
     Node **saved_vararg_nodes       = vm->compiler.macro_vararg_nodes;
     char **saved_vararg_strs        = vm->compiler.macro_vararg_strs;
@@ -3173,101 +3076,56 @@ static Node *execute_macro_fn_ex(VirtualMachine *vm, MacroFn *pm,
     }
     vm->compiler.macro_call_tok = stamped_call_tok;
 
-    bool          live = vm->compiler.comptime_on_live_stack;
-    LiveStackSave live_save;
-    if (live)
-        live_stack_enter(vm, &live_save);
-    else {
-        vm->sp = vm->initial_sp;
-        vm->bp = vm->initial_bp;
-    }
+    cccc_comptime_handle_add_nodes(vm, args);
 
-    // Pass fixed arguments using the VM calling convention.
     // Inline macro arguments are Node* pointers to the AST nodes. Global
     // generation callers preload char* fixed arguments and set string-mode
-    // varargs before entering this helper.
-    cccc_comptime_handle_add_nodes(vm, args);
+    // varargs themselves. The arrays live here because the varargs are read
+    // while the macro runs.
+    MacroRunArgs run_args = {.pm = pm};
     if (fixed_arg_values) {
-        setup_macro_call_slots(vm, fixed_arg_values, fixed_arg_count);
+        run_args.fixed       = fixed_arg_values;
+        run_args.fixed_count = fixed_arg_count;
     } else if (args) {
         int fixed_count = pm->is_variadic ? pm->fixed_param_count : arg_count;
-        long long *fixed_args =
-            fixed_count > 0 ? alloca((size_t)fixed_count * sizeof(long long))
-                            : NULL;
+        run_args.fixed_count = fixed_count;
+        run_args.fixed = fixed_count > 0
+                             ? alloca((size_t)fixed_count * sizeof(long long))
+                             : NULL;
         Node *arg = args;
         for (int i = 0; i < fixed_count; i++) {
-            fixed_args[i] = (long long)arg;
+            run_args.fixed[i] = (long long)arg;
             if (arg)
                 arg = arg->next;
         }
-        setup_macro_call_slots(vm, fixed_args, fixed_count);
-
+        run_args.set_varargs = true;
         if (pm->is_variadic) {
-            int    var_count = arg_count - pm->fixed_param_count;
-            Node **var_nodes =
-                var_count > 0 ? alloca(var_count * sizeof(Node *)) : NULL;
-            for (int i = 0; i < var_count; i++) {
-                var_nodes[i] = arg;
+            run_args.var_count = arg_count - pm->fixed_param_count;
+            run_args.var_nodes =
+                run_args.var_count > 0
+                    ? alloca(run_args.var_count * sizeof(Node *))
+                    : NULL;
+            for (int i = 0; i < run_args.var_count; i++) {
+                run_args.var_nodes[i] = arg;
                 if (arg)
                     arg = arg->next;
             }
-            vm->compiler.macro_vararg_nodes       = var_nodes;
-            vm->compiler.macro_vararg_strs        = NULL;
-            vm->compiler.macro_vararg_count       = var_count;
-            vm->compiler.macro_vararg_string_mode = false;
-        } else {
-            vm->compiler.macro_vararg_nodes       = NULL;
-            vm->compiler.macro_vararg_strs        = NULL;
-            vm->compiler.macro_vararg_count       = 0;
-            vm->compiler.macro_vararg_string_mode = false;
         }
     }
 
-    // Push sentinel return address (0) so we can detect when function
-    // returns
-    *(--vm->sp) = 0;
+    long long result_word;
+    int eval_rc = cc_run_comptime(vm, (Pc)obj_fn(pm->compiled_fn)->code_addr,
+                                  setup_macro_run, &run_args, &result_word);
 
-    // Set PC to function entry point
-    vm->pc = (Pc)obj_fn(pm->compiled_fn)->code_addr;
-
-    // Execute the macro function
-    int saved_debug = vm->debug_vm;
-    vm->debug_vm    = 0;          // Disable debug output during macro execution
-    int fenv_saved_round;
-    fenv_barrier_begin(&fenv_saved_round);
-    cccc_reset_run_state(vm);
-    vm->runtime_fault      = false; // no stale fault from an earlier vm_eval
-    vm->runtime_fault_op   = NULL;
-    bool saved_in_comptime = vm->vm_profile_in_comptime;
-    vm->vm_profile_in_comptime = vm->vm_profile_comptime != NULL;
-    int saved_frames_base      = vm->comptime_frames_base;
-    vm->comptime_frames_base   = vm->comptime_frames_len;
-    vm->comptime_depth++;
-    int eval_rc = vm_eval(vm);
-    vm->comptime_depth--;
-    vm->comptime_frames_len    = vm->comptime_frames_base;
-    vm->comptime_frames_base   = saved_frames_base;
-    vm->vm_profile_in_comptime = saved_in_comptime;
-    fenv_barrier_end(fenv_saved_round);
-    vm->debug_vm = saved_debug;
-
-    // Get the returned Node* from regs[REG_A0]. Void macros do not produce a
-    // meaningful VM return value; treat them as side-effect-only.
-    Node *result = pm->is_void_macro ? NULL : (Node *)vm->regs[REG_A0];
+    // Void macros do not produce a meaningful VM return value; treat them as
+    // side-effect-only.
+    Node *result = pm->is_void_macro ? NULL : (Node *)result_word;
 
     // Restore whatever was current before this macro call (normally the
-    // same vm, seeded by cc_init for the whole compile -- see src/core/vm.c).
+    // same vm, seeded by the engine's registry_init hook for the whole
+    // compile).
     __builtin_current_vm = saved_current_vm;
 
-    // Restore VM execution state (current_fn last so it overrides any leaked
-    // push_fn call that wasn't matched by a pop_fn inside the macro).
-    vm->pc = saved_pc;
-    vm->sp = saved_sp;
-    vm->bp = saved_bp;
-    memcpy(vm->regs, saved_regs, sizeof(saved_regs));
-    if (live)
-        live_stack_leave(vm, &live_save);
-    vm->compiler.current_fn               = saved_current_fn;
     vm->compiler.macro_call_tok           = saved_macro_call_tok;
     vm->compiler.expansion_stack          = saved_expansion_stack;
     vm->compiler.macro_vararg_nodes       = saved_vararg_nodes;
@@ -3321,6 +3179,9 @@ static void comptime_execute_attribute(VirtualMachine *vm, MacroFn *pm,
         return;
     }
 
+    // Serialize/Deserialize and the enum-string builders call memcpy/strcmp,
+    // which the runtime TU may not declare.
+    __builtin_ensure_string_h_decls();
     init_vm_segments_for_macros(vm);
     compile_all_macros(vm);
 
@@ -5003,6 +4864,12 @@ static void comptime_parse_site(VirtualMachine *vm, ParseSite *site) {
             break;
         case SITE_MEMBER_CALL:
             site->node = comptime_member_call(vm, site);
+            break;
+        case SITE_NOTE_SIGNATURE:
+            cccc_builtin_note_signature(site->name, site->ty, site->file);
+            break;
+        case SITE_NOTE_HANDLE:
+            cccc_comptime_handle_add(vm, site->ptr, site->handle_kind);
             break;
     }
 }

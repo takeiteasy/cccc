@@ -42,8 +42,9 @@ typedef NodeKind     NodeKind;
 typedef AttrTarget   AttrTarget;
 
 // Compiler-internal global tracking the VM live for the current compile.
-// Seeded once in cc_init and save/restored around macro execution windows
-// (see src/cccc/macros.c) -- no builtin exposes it directly any more; every
+// Seeded once by the VM hook registry_init and save/restored around macro
+// execution windows (see src/cccc/macros.c) -- no builtin exposes it directly
+// any more; every
 // __builtin_* below reads it internally instead of taking a VirtualMachine*
 // parameter.
 VirtualMachine *__builtin_current_vm = NULL;

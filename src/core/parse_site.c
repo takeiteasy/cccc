@@ -166,3 +166,23 @@ Node *cc_member_hook_call(VirtualMachine *vm, Obj *hook, Node *recv, Node *args,
     add_type(vm, site.node);
     return site.node;
 }
+
+// A `__builtin_*` prototype of reflection.h: the engine reads its handle and
+// pointer parameters. Other declarations never reach the handler.
+void cc_note_builtin_signature(VirtualMachine *vm, const char *name,
+                               const Type *fn_ty, const char *file) {
+    if (!name || strncmp(name, "__builtin_", 10) != 0 ||
+        !vm->compiler.parse_site)
+        return;
+    ParseSite site = {
+        .kind = SITE_NOTE_SIGNATURE, .name = name, .ty = fn_ty, .file = file};
+    vm->compiler.parse_site(vm, &site);
+}
+
+// `__cccc_reflect` handed comptime a Type or Obj pointer.
+void cc_note_comptime_handle(VirtualMachine *vm, const void *p, int kind) {
+    if (!vm->compiler.parse_site)
+        return;
+    ParseSite site = {.kind = SITE_NOTE_HANDLE, .ptr = p, .handle_kind = kind};
+    vm->compiler.parse_site(vm, &site);
+}

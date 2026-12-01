@@ -96,8 +96,6 @@ Every place `src/core/` (and `src/stdlib/`) still reaches into `src/cccc/`, from
 
 | Seam | Edges | m1 item |
 |---|---|---|
-| Builtin signatures | `parse_decl` calls `cccc_builtin_note_signature`, `parse_postfix` calls `cccc_comptime_handle_add` (`comptime_args.c`); `parse_core` calls `__builtin_ensure_string_h_decls` (`reflection.c`) | step 4, Comptime API redesign |
-| VM runs comptime | `vm.c` (with `ops.c`) calls eleven `cccc_comptime_*` functions (`comptime_args.c`), `cccc_comptime_enforce` (`comptime_policy.c`), `cc_builtins` (`macros.c`) and `__builtin_current_vm` (`reflection.c`) | Step 4, Comptime API redesign: a "run this bytecode" entry, comptime policy as a pass |
 | VM runs tooling | `vm.c` calls `cc_debug_repl`, `debugger_check_breakpoint`, `debugger_check_watchpoint`, `debugger_init`, `debugger_run` (`debugger.c`) and `cccc_watch_pending`, `cc_watch_apply` (`reload.c`); `host_signal.c` calls `cc_debug_repl_host_fault` | step 10, Driver API |
 | Debugger address check | `dump.c` calls `cc_is_valid_vm_address`, defined in `debugger.c` | Step 10, Move to the VM when the debugger is split |
 | Preprocessor emit and URLs | `preprocess.c` calls `cc_record_emit_source` (`macros.c`) and `is_url` (`url_fetch.c`); `serialize_program.c` calls `is_url` | step 8, Pragma definitions; step 10, URL include as a reader or driver feature |

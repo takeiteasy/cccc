@@ -506,10 +506,6 @@ static void run_custom_attrs(VirtualMachine *vm, CustomAttrUse *attrs,
                              AttrTargetKind kind, char *name, Type *ty,
                              Obj *obj, Token *tok, Member *mem, Type *owner,
                              int param_index) {
-    // Serialize/Deserialize and the enum-string builders call memcpy/strcmp,
-    // which the runtime TU may not declare.
-    if (attrs && !vm->compiler.no_comptime)
-        __builtin_ensure_string_h_decls();
     for (CustomAttrUse *use = attrs; use; use = use->next) {
         MacroFn *pm = NULL;
         for (MacroFn *m = vm->compiler.macro_fns; m; m = m->next) {

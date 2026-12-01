@@ -1831,6 +1831,8 @@ typedef enum ParseSiteKind {
     SITE_RESOLVE_TAG,      // tok: undeclared struct/union/enum tag
     SITE_RESOLVE_VAR,      // tok: undeclared variable or function
     SITE_MEMBER_CALL,      // hook, node (receiver lvalue), args, argc -> call
+    SITE_NOTE_SIGNATURE, // name, ty, file: a `__builtin_*` prototype was parsed
+    SITE_NOTE_HANDLE,    // ptr, handle_kind: a Type or Obj reflect_name took
 } ParseSiteKind;
 
 typedef struct ParseSite {
@@ -1843,6 +1845,11 @@ typedef struct ParseSite {
     AttrTarget   *target; // SITE_ATTR: what the attribute is on
     Obj          *hook;   // SITE_MEMBER_CALL: registered hook function
     bool          done;   // out: handled (resolvers: spliced, retry the lookup)
+    const char   *name;   // SITE_NOTE_SIGNATURE: function name
+    const Type   *ty;     // SITE_NOTE_SIGNATURE: its function type
+    const char   *file;   // SITE_NOTE_SIGNATURE: the declaring file
+    const void   *ptr;    // SITE_NOTE_HANDLE: the compiler object
+    int           handle_kind; // SITE_NOTE_HANDLE: a CC_H_* kind
 } ParseSite;
 
 // A comptime function registered for calls of a name that is no member of the
@@ -1855,6 +1862,34 @@ typedef struct MemberHook {
 
 typedef void (*ParseSiteFn)(VirtualMachine *vm, ParseSite *site);
 extern ParseSiteFn cc_parse_site_default; // installed by the comptime engine
+
+// What the VM asks of the comptime engine while comptime code runs. A NULL
+// table leaves the VM with no comptime; the engine installs one, as it does
+// the ParseSiteFn.
+typedef struct ComptimeVmHooks {
+    void (*registry_init)(VirtualMachine *vm); // cc_init
+    void (*registry_free)(VirtualMachine *vm); // cc_destroy
+    // Bytes left from `p` in host memory comptime code may touch, or 0.
+    size_t (*host_range_left)(const void *p, bool write);
+    // free/realloc of a host pointer: false unless the engine handed it out.
+    bool (*host_ptr_take)(VirtualMachine *vm, void *p);
+    void (*host_ptr_add)(VirtualMachine *vm, void *p);
+    // A host data object (`stdout`) loaded at comptime.
+    void *(*host_data)(VirtualMachine *vm, const char *name, void *addr,
+                       size_t size);
+    // Stops compilation when comptime may not call or load `name`.
+    void (*enforce)(VirtualMachine *vm, const char *name);
+    // True for a function of the comptime API, which skips the --ffi flags.
+    bool (*is_builtin)(const void *func_ptr);
+    // Before a native call at comptime: -1 after a diagnostic.
+    int (*ffi_check)(VirtualMachine *vm, const void *func_ptr, const char *name,
+                     long long *args, int nargs);
+    // After a native call returning an integer; may rewrite `*result`.
+    void (*ffi_result)(VirtualMachine *vm, const void *func_ptr,
+                       const char *name, long long *args, int nargs,
+                       long long *result);
+} ComptimeVmHooks;
+extern const ComptimeVmHooks *cc_comptime_hooks_default;
 
 // A struct member value captured from a comptime struct variable.
 typedef struct ComptimeVarMember {
@@ -3635,8 +3670,9 @@ struct VirtualMachine {
 
     // Comptime native-call policy: classes granted by --comptime-allow
     // (ComptimeClass bits) and how many comptime vm_eval calls are active.
-    unsigned comptime_allow;
-    int      comptime_depth;
+    unsigned               comptime_allow;
+    int                    comptime_depth;
+    const ComptimeVmHooks *comptime_hooks;
     void
         *comptime_registry; // handle and host-pointer maps, see comptime_args.c
     // Saved bp and return address of each live frame entered under comptime,

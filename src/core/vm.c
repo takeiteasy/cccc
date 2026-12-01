@@ -36,6 +36,8 @@
 // even when multiple VMs run sequentially in a process.
 VirtualMachine *cc_running_vm = NULL;
 
+const ComptimeVmHooks *cc_comptime_hooks_default; // installed by the engine
+
 #define CCCC_DYN_TOKEN_BASE (-0x4a434300LL)
 
 static void cccc_set_dyn_error(VirtualMachine *vm, const char *fmt, ...) {
@@ -145,7 +147,8 @@ static int cccc_add_dynamic_symbol(VirtualMachine *vm, int lib_idx,
 long long cccc_rt_dlopen(VirtualMachine *vm, const char *path, int mode) {
     if (!vm)
         return 0;
-    cccc_comptime_enforce(vm, "dlopen");
+    if (vm->comptime_hooks)
+        vm->comptime_hooks->enforce(vm, "dlopen");
     cccc_clear_dyn_error(vm);
     if (vm->disable_all_ffi) {
         cccc_set_dyn_error(vm, "dlopen disabled by --disable-ffi");
@@ -178,7 +181,8 @@ long long cccc_rt_dlsym(VirtualMachine *vm, long long handle_token,
         cccc_set_dyn_error(vm, "dlsym requires a symbol name");
         return 0;
     }
-    cccc_comptime_enforce(vm, "dlsym");
+    if (vm->comptime_hooks)
+        vm->comptime_hooks->enforce(vm, "dlsym");
     cccc_clear_dyn_error(vm);
 
     int             lib_idx = -1;
@@ -996,19 +1000,11 @@ void cc_init(VirtualMachine *vm, uint32_t flags) {
     // Zero-initialize the VM struct
     memset(vm, 0, sizeof(VirtualMachine));
 
-    // Seed the compiler-internal VM global that every comptime __builtin_*
-    // (src/cccc/reflection.c) reads instead of taking a VirtualMachine*
-    // parameter. Macro execution windows in src/cccc/macros.c save/restore this
-    // around nested calls; cc_destroy clears it back to NULL so a later reader
-    // never dereferences a VM that has gone out of scope (see
-    // src/cccc/fuzzing.c, which constructs a fresh stack-local VirtualMachine
-    // per iteration).
-    __builtin_current_vm = vm;
-
     // Set runtime flags
     vm->flags = flags;
 
     vm->compiler.parse_site = cc_parse_site_default;
+    vm->comptime_hooks      = cc_comptime_hooks_default;
 
     // restart/return need ENT3 frame snapshots, so they exist only when the
     // debugger was asked for (main() clears this for crash-only debugging).
@@ -1146,7 +1142,8 @@ void cc_init(VirtualMachine *vm, uint32_t flags) {
     }
 
     cccc_gil_init(vm);
-    cccc_comptime_registry_init(vm);
+    if (vm->comptime_hooks)
+        vm->comptime_hooks->registry_init(vm);
 }
 
 #if !defined(_WIN32) && !defined(_WIN64)
@@ -1343,13 +1340,6 @@ void cc_destroy(VirtualMachine *vm) {
     if (!vm)
         return;
 
-    // Drop the compiler-internal VM global if it still points at this VM,
-    // so a stack-local VirtualMachine going out of scope (e.g.
-    // src/cccc/fuzzing.c, one fresh VM per iteration) never leaves a dangling
-    // read target.
-    if (__builtin_current_vm == vm)
-        __builtin_current_vm = NULL;
-
     // If compile_macro_program was interrupted by longjmp (error exit), its
     // hashmap_snapshot is still live in macro_snapshot_backup.  Free it here
     // so it doesn't leak.  All normal return paths clear has_macro_snapshot
@@ -1362,7 +1352,8 @@ void cc_destroy(VirtualMachine *vm) {
 
     cccc_pthread_cleanup(vm);
     cccc_gil_destroy(vm);
-    cccc_comptime_registry_free(vm);
+    if (vm->comptime_hooks)
+        vm->comptime_hooks->registry_free(vm);
 
     // Report memory leaks before releasing segments
     // Release reserved virtual ranges (base pointers never moved)
@@ -2315,6 +2306,109 @@ static void cc_scan_dynobjsz(VirtualMachine *vm) {
         pc += words;
     }
     vm->dynobjsz_scan_pc = pc;
+}
+
+// A live session's own frames occupy the stack, so comptime code runs on top
+// of them with the debugger left out of it.
+typedef struct {
+    FReg     fregs[NUM_REGS];
+    uint32_t flags;
+    int      single_step, step_over, step_out, attached;
+} LiveStackSave;
+
+static void live_stack_enter(VirtualMachine *vm, LiveStackSave *s) {
+    memcpy(s->fregs, vm->fregs, sizeof(s->fregs));
+    s->flags                   = vm->flags;
+    s->single_step             = vm->dbg.single_step;
+    s->step_over               = vm->dbg.step_over;
+    s->step_out                = vm->dbg.step_out;
+    s->attached                = vm->dbg.debugger_attached;
+    vm->flags                 &= ~CCCC_ENABLE_DEBUGGER;
+    vm->dbg.single_step        = 0;
+    vm->dbg.step_over          = 0;
+    vm->dbg.step_out           = 0;
+    vm->dbg.debugger_attached  = 0;
+    vm->dbg.cond_depth++;
+}
+
+static void live_stack_leave(VirtualMachine *vm, const LiveStackSave *s) {
+    memcpy(vm->fregs, s->fregs, sizeof(s->fregs));
+    vm->flags                 = s->flags;
+    vm->dbg.single_step       = s->single_step;
+    vm->dbg.step_over         = s->step_over;
+    vm->dbg.step_out          = s->step_out;
+    vm->dbg.debugger_attached = s->attached;
+    vm->dbg.cond_depth--;
+}
+
+// Comptime code runs under a known rounding mode and leaves no new FP
+// exception flags behind. Only the rounding mode round-trips: restoring the
+// whole fenv_t would bring back flags the host had already dirtied (a host
+// strtold() in the tokenizer sets FE_UNDERFLOW on some platforms). cc_run()
+// gives the guest program its own clean start.
+static void fenv_barrier_begin(int *saved_round) {
+    *saved_round = fegetround();
+    fesetround(FE_TONEAREST);
+    feclearexcept(FE_ALL_EXCEPT);
+}
+static void fenv_barrier_end(int saved_round) {
+    feclearexcept(FE_ALL_EXCEPT);
+    fesetround(saved_round);
+}
+
+int cc_run_comptime(VirtualMachine *vm, Pc entry, CcRunSetup setup,
+                    void *setup_data, long long *ret) {
+    Pc         saved_pc = vm->pc;
+    long long *saved_sp = vm->sp;
+    long long *saved_bp = vm->bp;
+    long long  saved_regs[NUM_REGS];
+    memcpy(saved_regs, vm->regs, sizeof(saved_regs));
+    Obj          *saved_current_fn = vm->compiler.current_fn;
+
+    bool          live             = vm->compiler.comptime_on_live_stack;
+    LiveStackSave live_save;
+    if (live)
+        live_stack_enter(vm, &live_save);
+    else {
+        vm->sp = vm->initial_sp;
+        vm->bp = vm->initial_bp;
+    }
+    if (setup)
+        setup(vm, setup_data);
+    *(--vm->sp)     = 0; // sentinel return address
+    vm->pc          = entry;
+
+    int saved_debug = vm->debug_vm;
+    vm->debug_vm    = 0;
+    int fenv_saved_round;
+    fenv_barrier_begin(&fenv_saved_round);
+    cccc_reset_run_state(vm);
+    vm->runtime_fault      = false; // no stale fault from an earlier vm_eval
+    vm->runtime_fault_op   = NULL;
+    bool saved_in_comptime = vm->vm_profile_in_comptime;
+    vm->vm_profile_in_comptime = vm->vm_profile_comptime != NULL;
+    int saved_frames_base      = vm->comptime_frames_base;
+    vm->comptime_frames_base   = vm->comptime_frames_len;
+    vm->comptime_depth++;
+    int eval_rc = vm_eval(vm);
+    vm->comptime_depth--;
+    vm->comptime_frames_len    = vm->comptime_frames_base;
+    vm->comptime_frames_base   = saved_frames_base;
+    vm->vm_profile_in_comptime = saved_in_comptime;
+    fenv_barrier_end(fenv_saved_round);
+    vm->debug_vm = saved_debug;
+
+    if (ret)
+        *ret = vm->regs[REG_A0];
+
+    vm->pc = saved_pc;
+    vm->sp = saved_sp;
+    vm->bp = saved_bp;
+    memcpy(vm->regs, saved_regs, sizeof(saved_regs));
+    if (live)
+        live_stack_leave(vm, &live_save);
+    vm->compiler.current_fn = saved_current_fn;
+    return eval_rc;
 }
 
 // Shared by cc_run_at (main-style argc/argv entry point) and cc_run_at1

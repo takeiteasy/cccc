@@ -422,7 +422,9 @@ static size_t comptime_vm_region_left(VirtualMachine *vm, const void *p,
 static size_t comptime_region_left(VirtualMachine *vm, const void *p,
                                    bool write) {
     size_t left = comptime_vm_region_left(vm, p, write);
-    return left ? left : cccc_comptime_host_range_left(p, write);
+    if (left || !vm->comptime_hooks)
+        return left;
+    return vm->comptime_hooks->host_range_left(p, write);
 }
 
 bool cccc_comptime_in_vm(VirtualMachine *vm, const void *p) {
@@ -2587,7 +2589,7 @@ int cccc_vm_heap_free(VirtualMachine *vm, void *ptr) {
     // peeking at ptr-sizeof(AllocHeader) would read out of bounds. Fall
     // back to system free directly.
     if (!is_vm_heap_ptr(vm, ptr)) {
-        if (vm->comptime_depth && !cccc_comptime_host_ptr_take(vm, ptr))
+        if (vm->comptime_depth && !vm->comptime_hooks->host_ptr_take(vm, ptr))
             return cccc_comptime_fault(vm, "free", ptr, 1, true);
         free(ptr);
         return 0;
@@ -2784,12 +2786,12 @@ static inline int op_REALC_fn(VirtualMachine *vm) {
     // malloc) — there is no AllocHeader to read, so don't peek at
     // ptr-sizeof(AllocHeader); fall back to system realloc directly.
     if (!is_vm_heap_ptr(vm, ptr)) {
-        if (vm->comptime_depth && !cccc_comptime_host_ptr_take(vm, ptr))
+        if (vm->comptime_depth && !vm->comptime_hooks->host_ptr_take(vm, ptr))
             return cccc_comptime_fault(vm, "realloc", ptr, 1, true);
         void *new_ptr    = realloc(ptr, (size_t)new_size);
         vm->regs[REG_A0] = (long long)new_ptr;
         if (vm->comptime_depth)
-            cccc_comptime_host_ptr_add(vm, new_ptr);
+            vm->comptime_hooks->host_ptr_add(vm, new_ptr);
         return 0;
     }
 
@@ -3100,33 +3102,6 @@ static int cccc_handle_ffi_policy_error(VirtualMachine *vm, const char *kind,
     return vm->ffi_errors_fatal ? -1 : 0;
 }
 
-static int cmp_builtin_fn(const void *a, const void *b) {
-    uintptr_t x = (uintptr_t)(*(CcBuiltin *const *)a)->fn;
-    uintptr_t y = (uintptr_t)(*(CcBuiltin *const *)b)->fn;
-    return (x > y) - (x < y);
-}
-
-// The CC_BUILTIN entry for `func_ptr`, or NULL. Builtins are the comptime
-// macro API rather than user FFI.
-static const CcBuiltin *find_compiler_builtin(void *func_ptr) {
-    static CcBuiltin **sorted;
-    static size_t      count;
-    if (!sorted) {
-        for (CcBuiltin *b = cc_builtins; b; b = b->next)
-            count++;
-        sorted    = malloc(count * sizeof(*sorted));
-        size_t ix = 0;
-        for (CcBuiltin *b = cc_builtins; b; b = b->next)
-            sorted[ix++] = b;
-        qsort(sorted, count, sizeof(*sorted), cmp_builtin_fn);
-    }
-    CcBuiltin   key = {.fn = func_ptr};
-    CcBuiltin  *k   = &key;
-    CcBuiltin **hit =
-        bsearch(&k, sorted, count, sizeof(*sorted), cmp_builtin_fn);
-    return hit ? *hit : NULL;
-}
-
 // --disable-ffi / --ffi-allow / --ffi-deny verdict for `name`: 1 to proceed,
 // otherwise cccc_handle_ffi_policy_error's result.
 static int cccc_check_ffi_name_policy(VirtualMachine *vm, const char *name) {
@@ -3160,8 +3135,9 @@ static int cccc_check_ffi_policy(VirtualMachine *vm, void *func_ptr,
         return 1;
 
     // Comptime builtins skip the FFI flags but still pass the comptime policy.
-    if (find_compiler_builtin(func_ptr)) {
-        cccc_comptime_enforce(vm, name);
+    const ComptimeVmHooks *hooks = vm->comptime_hooks;
+    if (hooks && hooks->is_builtin(func_ptr)) {
+        hooks->enforce(vm, name);
         return 1;
     }
 
@@ -3169,7 +3145,8 @@ static int cccc_check_ffi_policy(VirtualMachine *vm, void *func_ptr,
     if (policy != 1)
         return policy;
 
-    cccc_comptime_enforce(vm, name);
+    if (hooks)
+        hooks->enforce(vm, name);
 
     if (vm->enable_ffi_type_checking) {
         if (is_variadic) {
@@ -3206,12 +3183,12 @@ static inline int op_LDHA3_fn(VirtualMachine *vm) {
         if (cccc_check_ffi_name_policy(vm, hd->name) != 1)
             return -1;
         if (vm->comptime_depth != 0) {
-            cccc_comptime_enforce(vm, hd->name);
+            vm->comptime_hooks->enforce(vm, hd->name);
             if (!addr)
                 return cccc_handle_ffi_policy_error(
                     vm, "Unresolved Symbol", hd->name,
                     "library symbols load after compile-time evaluation");
-            addr = cccc_comptime_host_data(vm, hd->name, addr, hd->size);
+            addr = vm->comptime_hooks->host_data(vm, hd->name, addr, hd->size);
         }
     }
     if (rd != REG_ZERO)
@@ -3568,8 +3545,8 @@ DEFINE_WRAP_IMM_OP(SHLIZX3, a << imm, unsigned)
 
 // Comptime code only dereferences VM memory, so host data a builtin returns
 // is handed back as a VM-heap copy.
-static void *copy_builtin_result_to_vm(VirtualMachine *vm, CcBuiltinRet ret,
-                                       void *host) {
+void *cc_builtin_result_to_vm(VirtualMachine *vm, CcBuiltinRet ret,
+                              void *host) {
     size_t n = ret == CC_RET_CSTR
                    ? strlen(host) + 1
                    : (size_t)vm->compiler.macro_vararg_count * sizeof(Node *);
@@ -3643,11 +3620,8 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
         return policy;
 
     if (__builtin_expect(vm->comptime_depth != 0, 0)) {
-        if (cccc_comptime_check_args(vm, name, args, actual_nargs))
-            return -1;
-        const CcBuiltin *called = find_compiler_builtin(func_ptr);
-        if (called &&
-            cccc_comptime_check_builtin(vm, called, args, actual_nargs))
+        if (vm->comptime_hooks->ffi_check(vm, func_ptr, name, args,
+                                          actual_nargs))
             return -1;
     }
 
@@ -3737,21 +3711,9 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
         ffi_call(&cif, FFI_FN(func_ptr), &result, arg_ptrs);
         CCCC_FFI_RESULT_INITIALISED(result);
         ffi_msan_unpoison_pointee(result);
-        const CcBuiltin *builtin = find_compiler_builtin(func_ptr);
-        if (builtin && builtin->ret != CC_RET_HANDLE && result)
-            result = (long long)copy_builtin_result_to_vm(vm, builtin->ret,
-                                                          (void *)result);
-        if (builtin && vm->comptime_depth) {
-            if (builtin->ret == CC_RET_NODES && result) {
-                Node **nodes = (Node **)result;
-                for (int i = 0; i < vm->compiler.macro_vararg_count; i++)
-                    cccc_comptime_handle_add(vm, nodes[i], CC_H_NODE);
-            } else {
-                cccc_comptime_note_builtin_result(vm, builtin, result);
-            }
-        }
-        if (__builtin_expect(vm->comptime_depth != 0, 0))
-            cccc_comptime_after_call(vm, name, args, actual_nargs, &result);
+        if (vm->comptime_hooks)
+            vm->comptime_hooks->ffi_result(vm, func_ptr, name, args,
+                                           actual_nargs, &result);
         vm->regs[REG_A0] = result;
     }
 

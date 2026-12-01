@@ -924,7 +924,7 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
     fn->is_root = !obj_is_inline_only(fn);
 
     if (fn->ty && dn.tok && dn.tok->file)
-        cccc_builtin_note_signature(name_str, fn->ty, dn.tok->file->name);
+        cc_note_builtin_signature(vm, name_str, fn->ty, dn.tok->file->name);
 
     if (consume(vm, &tok, tok, ";")) {
         run_param_custom_attrs(vm, fn, ty);

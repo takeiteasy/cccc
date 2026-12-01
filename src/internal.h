@@ -747,6 +747,9 @@ void debugger_reresolve_breakpoints(VirtualMachine *vm);
 Obj *reuse_root(Obj *obj); // codegen_regalloc.c
 void cc_leave_top_file_scope(
     VirtualMachine *vm); // #1001, parse.c -- see comment there
+void cc_note_builtin_signature(VirtualMachine *vm, const char *name,
+                               const Type *fn_ty, const char *file);
+void cc_note_comptime_handle(VirtualMachine *vm, const void *p, int kind);
 void cc_check_macro_arity(VirtualMachine *vm, MacroFn *pm, Token *tok,
                           int arg_count);
 void cc_execute_attribute_macro(VirtualMachine *vm, MacroFn *pm, Token *tok,
@@ -756,7 +759,6 @@ bool cc_add_member_hook(VirtualMachine *vm, Type *ty, const char *name,
 Obj *cc_find_member_hook(VirtualMachine *vm, Type *ty, const Token *name);
 Node *cc_member_hook_call(VirtualMachine *vm, Obj *hook, Node *recv, Node *args,
                           int argc, Token *name);
-void __builtin_ensure_string_h_decls(void);
 void cc_apply_attr_to_fn(VirtualMachine *vm, Obj *fn, const char *attr_text,
                          Token *site_tok);
 // Expand a deferred ND_INIT_SPLICE node into positional ND_ASSIGN chains.
@@ -1211,6 +1213,15 @@ int cccc_set_guest_signal_action(VirtualMachine *vm, int sig, int action);
 void cc_vm_profile_enable(VirtualMachine *vm);
 // Start-of-run reset of the registered host data slots.
 void cccc_reset_run_state(VirtualMachine *vm);
+
+// Runs the function at `entry` as comptime code, nested in whatever the VM is
+// doing (on top of a live session's frames, else on a fresh stack), and
+// returns vm_eval's result. `setup` runs once the stack is positioned, to
+// load arguments. `*ret` gets the value in REG_A0; the VM's own registers,
+// stack and current function are restored afterwards.
+typedef void (*CcRunSetup)(VirtualMachine *vm, void *data);
+int cc_run_comptime(VirtualMachine *vm, Pc entry, CcRunSetup setup,
+                    void *setup_data, long long *ret);
 
 typedef struct ExecState {
     long long  regs[32];
@@ -1714,6 +1725,9 @@ struct CcBuiltin {
     int8_t  arg_count[CC_BUILTIN_MAX_PARAMS]; // count arg of an array
 };
 extern CcBuiltin *cc_builtins;
+
+// A host string or Node array a builtin returned, copied into the VM heap.
+void *cc_builtin_result_to_vm(VirtualMachine *vm, CcBuiltinRet ret, void *host);
 
 // Highest splice index a Quote template references.
 int cc_quote_max_index(const char *tmpl);
