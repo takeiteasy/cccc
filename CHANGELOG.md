@@ -7,6 +7,10 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Changed: `MakeFuncCall` checks a call like a written one: too many or too few arguments, a struct or union argument of another type, `_Float16` through `...`, `error`/`warning` attributes and the format, `nonnull` and sentinel checks are reported at the macro call site. A callee declared `int f();` takes no arguments, as in C23 source.
+
+- Fixed: passing a struct or union argument whose type differs from the parameter's is an error (`incompatible type for argument N`); it used to compile and read the wrong bytes.
+
 - Removed: the `@name` attribute shorthand, the `^^name` reflect operator and backtick quasi-quote templates. Write attributes as `[[cccc::name]]`, `[[name]]` or `__attribute__((name))`, reflect with the new `__cccc_reflect(name)` (a `Type *` for a typedef or tag, an `Obj *` for a variable or function) and quote with `Quote()`. An unknown `[[cccc::name]]` with no handler warns under `-Wunknown-attributes`; diagnostics name the attribute without an `@`.
 
 - Removed: directive routes (`#include @comptime`, `@shared`, `@emit`, `@build` and `@test`, in `@`, `[[cccc::...]]` and `__attribute__` spellings, and `#define @shared` and friends), `@define` and the other `@directive` forms, per-file macro isolation, and the options `--comptime-include-all`, `--allow-comptime-pp-bleed` and `--emit-only`. Use `#pragma cccc comptime begin`/`end` for comptime-only includes, the new `#pragma cccc shared begin`/`end` for includes that reach both contexts, `#pragma cccc emit begin`/`end` (now also at file scope) for output-only directives, and `#ifdef __CCCC_BUILD_MODE__`/`__CCCC_TEST_MODE__` for mode gates. A file-scope `#define` is visible to comptime bodies, a `#define` inside one comptime body stays local to it, and system headers reach comptime only through a `comptime` or `shared` block. `examples/ccccl/` is deleted.

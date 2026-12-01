@@ -433,3 +433,20 @@ void test_static_assert_no_message_error(void) {
 }
 
 #pragma cccc suite end
+
+// --- struct arguments must match the parameter type ---
+
+struct arg_a {
+    int x;
+};
+struct arg_b {
+    double y;
+};
+int takes_arg_b(struct arg_b b);
+
+[[cccc::test(expect_compile_error = true,
+             error                = "incompatible type for argument 1")]]
+int test_struct_argument_incompatible(void) {
+    struct arg_a a = {1};
+    return takes_arg_b(a);
+}

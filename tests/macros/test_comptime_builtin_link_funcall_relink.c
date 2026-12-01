@@ -1,7 +1,7 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDERR: already in another list
 // An uncast call argument is linked in place, so two calls cannot share it.
-int callee();
+int callee(...);
 
 [[cccc::comptime]]
 Node *probe(void) {

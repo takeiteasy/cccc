@@ -15,6 +15,22 @@ The setters (`FunctionSetStatic`, `AddAttribute`, `GlobalVarSetInitData`,
 and `StructAddField(name, type)` outside their `With*` block report the
 missing context.
 
+## Calls
+
+`MakeFuncCall(callee, args, n)` checks a call the way the parser checks a
+written one. It converts each argument to its parameter type, promotes `float`
+through `...`, and rejects too many or too few arguments, a struct or union
+argument of another type, a `_Float16` passed through `...`, and a call to a
+function marked `error`. Diagnostics point at the macro call site.
+
+```c
+[[cccc::comptime]]
+Node *call_twice(Node *x) {
+    Node *args[2] = {x, MakeIntLiteral(2)};
+    return MakeFuncCall(MakeVarRef("pow"), args, 2);
+}
+```
+
 ## Function Generation
 
 Generated functions are `Obj *` values. Create the object, add parameters,

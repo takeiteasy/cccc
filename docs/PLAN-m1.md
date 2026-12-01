@@ -36,7 +36,7 @@ Hooks and passes first, since everything else registers through them. The compti
 
 | # | Step | Issue | Notes |
 |---|---|---|---|
-| 1 | Shared call checker | [#23](https://github.com/takeiteasy/cccc/issues/23) | Arity, argument conversions and their diagnostics only; defaults, keyed args, overloads and checked pointers were cut in m0 |
+| 1 | Shared call checker | [#23](https://github.com/takeiteasy/cccc/issues/23) | Done. One checker (`call_check_*` in `parse_postfix.c`) serves the parser, `MakeFuncCall` and the `Quote()` splice recheck; a struct argument of another type is an error |
 | 2 | Parse-site hooks | [#24](https://github.com/takeiteasy/cccc/issues/24) | Tested with a test-only hook at a member call; methods on hooks are m2+ |
 | 3 | Typed passes | [#25](https://github.com/takeiteasy/cccc/issues/25) | |
 | 4 | Comptime API redesign | [#26](https://github.com/takeiteasy/cccc/issues/26) | Capability classes, host data objects, macro isolation |

@@ -937,6 +937,27 @@ void warn_implicit_conversion(VirtualMachine *vm, Node *expr, Type *to,
                               Token *tok);
 
 //
+// parse_postfix.c: the call checker shared by the parser, MakeFuncCall and the
+// Quote() splice recheck
+//
+
+typedef struct CallCheck {
+    Type *fn_ty;
+    Type *param_ty; // next unconsumed parameter
+    int   index;    // 1-based number of the next argument, for diagnostics
+    bool  deferred; // a $@k splice placeholder defers the rest
+} CallCheck;
+
+Type *call_fn_type(Node *fn);
+void call_check_begin(CallCheck *cc, Type *fn_ty);
+Node *call_check_arg(VirtualMachine *vm, CallCheck *cc, Node *arg, Token *tok);
+void call_check_end(VirtualMachine *vm, CallCheck *cc, Token *tok, Node *tail);
+void call_validate(VirtualMachine *vm, Node *fn, Type *ty, Node *args,
+                   Token *tok);
+Node *call_finish(VirtualMachine *vm, Node *fn, Type *ty, Node *args,
+                  Token *tok, bool deferred, bool ret_buffer);
+
+//
 // unicode.c
 //
 

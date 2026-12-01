@@ -2261,39 +2261,26 @@ Node *__builtin_ast_funcall(Node *callee, Node **args, int n) {
     // Ensure callee's type is resolved (mirrors funcall() in parse.c:3967)
     add_type(vm, callee);
 
-    Type *ty = callee->ty;
-    // Unwrap pointer-to-function (mirrors parse.c:3973)
-    if (ty && ty->kind == TY_PTR && ty->base && ty->base->kind == TY_FUNC)
-        ty = ty->base;
-
-    if (!ty || ty->kind != TY_FUNC)
+    Type *ty = callee->ty ? call_fn_type(callee) : NULL;
+    if (!ty)
         reflect_link_error(vm, "MakeFuncCall: callee is not a function");
 
-    Node *node    = alloc_node(vm, ND_FUNCALL);
-    node->lhs     = callee;
-    node->func_ty = ty;
-    node->ty      = ty->return_ty;
-
-    // Chain argument nodes via ->next, resolving each argument's type and
-    // casting to the corresponding parameter type (mirrors funcall() in
-    // parse.c, including array-to-pointer decay for e.g. memcpy/strlen).
-    // For a paramless/variadic callee or a struct/union param `arg` is chained
-    // WITHOUT a cast, so its ->next is written in place; reflect_link rejects
-    // such a node once another list holds it.
+    // An argument chained WITHOUT a cast (a struct/union parameter, or none)
+    // has its ->next written in place; reflect_link rejects such a node once
+    // another list holds it.
     reflect_check_no_null(vm, args, n, "MakeFuncCall: argument");
-    Type *param_ty = ty->params;
-    Node  head     = {};
-    Node *cur      = &head;
+    Token *tok =
+        vm->compiler.macro_call_tok ? vm->compiler.macro_call_tok : callee->tok;
+    CallCheck cc;
+    call_check_begin(&cc, ty);
+    Node  head = {};
+    Node *cur  = &head;
     for (int i = 0; i < n; i++) {
         Node *arg = args[i];
         add_type(vm, arg);
-        if (param_ty) {
-            if (param_ty->kind != TY_STRUCT && param_ty->kind != TY_UNION)
-                arg = new_cast(vm, arg, param_ty);
-            param_ty = param_ty->next;
-        } else if (arg->ty && arg->ty->kind == TY_FLOAT) {
-            arg = new_cast(vm, arg, ty_double);
-        }
+        arg = call_check_arg(vm, &cc, arg, tok);
+        if (!arg)
+            continue;
         if (node_in_chain(head.next, arg))
             reflect_link_error(vm, "argument node appears twice in one call; "
                                    "build a separate node for each");
@@ -2301,8 +2288,8 @@ Node *__builtin_ast_funcall(Node *callee, Node **args, int n) {
         cur = cur->next = arg;
         cur->next       = NULL;
     }
-    node->args = head.next;
-    return node;
+    call_check_end(vm, &cc, tok, cur);
+    return call_finish(vm, callee, ty, head.next, tok, cc.deferred, false);
 }
 
 // #1249: MakeWhile/MakeFor/MakeDoWhile previously left node->brk_label/
@@ -5060,27 +5047,20 @@ static void recheck_spliced_funcalls(VirtualMachine *vm, Node *node) {
         return;
     node->has_splice_arg = false;
 
-    Type  *param_ty      = node->func_ty->params;
-    Node **ap            = &node->args;
-    while (*ap) {
-        if (!param_ty) {
-            if (!node->func_ty->is_variadic)
-                error_tok(vm, node->tok,
-                          "too many arguments (after splice expansion)");
-            break;
-        }
-        Node *a = *ap;
-        if (param_ty->kind != TY_STRUCT && param_ty->kind != TY_UNION) {
-            warn_implicit_conversion(vm, a, param_ty, node->tok);
-            Node *cast_node = new_cast(vm, a, param_ty);
-            cast_node->next = a->next;
-            *ap             = cast_node;
-        }
-        param_ty = param_ty->next;
-        ap       = &(*ap)->next;
+    CallCheck cc;
+    call_check_begin(&cc, node->func_ty);
+    Node  head = {};
+    Node *cur  = &head;
+    for (Node *a = node->args, *next; a; a = next) {
+        next     = a->next;
+        a->next  = NULL;
+        Node *ck = call_check_arg(vm, &cc, a, node->tok);
+        if (ck)
+            cur = cur->next = ck;
     }
-    if (param_ty)
-        error_tok(vm, node->tok, "too few arguments (after splice expansion)");
+    call_check_end(vm, &cc, node->tok, cur);
+    node->args = head.next;
+    call_validate(vm, node->lhs, node->func_ty, node->args, node->tok);
 }
 
 // Shared implementation for both public entry points.

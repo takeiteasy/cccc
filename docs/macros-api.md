@@ -99,7 +99,7 @@ Lookup tables for the comptime API.
 | `CompoundLiteral(ty, ...)` | Positional compound literal; stack-local in function scope, static global outside `WithFn` |
 | `InitArray(elem_ty, ...)` | Array compound literal with explicit element type; length inferred from argument count |
 | `InitStruct(ty, fields, values, n)` | Designated struct/union init; unspecified members are zero |
-| `MakeFuncCall(callee, args, n)` | Function call expression; the callee must be a function and none of the `n` arguments may be NULL |
+| `MakeFuncCall(callee, args, n)` | Function call expression, checked like a written call: arity, argument conversions, struct and union compatibility, `error`/`warning` attributes and format, `nonnull` and sentinel checks. The callee must be a function and none of the `n` arguments may be NULL |
 | `VarargAsArray()` | Borrowed inline variadic argument array for forwarding |
 | `MakeReturn(expr)` | Return statement |
 | `MakeBlock(stmts, count)` | Compound statement; none of the `count` statements may be NULL |

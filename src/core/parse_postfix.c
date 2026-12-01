@@ -511,10 +511,6 @@ bool is_compound_literal_head(VirtualMachine *vm, Token *tok) {
 
 static Node *funcall(VirtualMachine *vm, Token **rest, Token *tok, Node *fn);
 static Node *primary(VirtualMachine *vm, Token **rest, Token *tok);
-static Node *check_call_arg(VirtualMachine *vm, Type *ty, Type **param_ty_p,
-                            int *index, Node *arg, Token *tok);
-static void report_missing_args(VirtualMachine *vm, Token *tok, Type *param_ty,
-                                Node *cur);
 
 // postfix = "(" type-name ")" "{" initializer-list "}"
 //         = ident "(" func-args ")" postfix-tail*
@@ -1174,14 +1170,34 @@ static void validate_format_call(VirtualMachine *vm, Token *tok, Type *func_ty,
     }
 }
 
-// funcall = (assign ("," assign)*)? ")"
-// Checks one call argument against the next parameter and returns it converted
-// to that parameter's type, or NULL to drop it (too many arguments under error
-// recovery). Advances *param_ty.
-static Node *check_call_arg(VirtualMachine *vm, Type *ty, Type **param_ty_p,
-                            int *index, Node *arg, Token *tok) {
-    Type *param_ty = *param_ty_p;
-    if (!param_ty && !ty->is_variadic) {
+// The call checker: the parser's funcall(), the AST builder's MakeFuncCall and
+// the Quote() splice recheck all convert and validate a call through it.
+
+Type *call_fn_type(Node *fn) {
+    if (fn->ty->kind == TY_FUNC)
+        return fn->ty;
+    if (fn->ty->kind == TY_PTR && fn->ty->base->kind == TY_FUNC)
+        return fn->ty->base;
+    return NULL;
+}
+
+void call_check_begin(CallCheck *cc, Type *fn_ty) {
+    *cc = (CallCheck){.fn_ty = fn_ty, .param_ty = fn_ty->params, .index = 1};
+}
+
+// Checks one argument against the next parameter and returns it converted to
+// that parameter's type, or NULL to drop it (too many arguments under error
+// recovery). From a $@k splice placeholder on, checking is deferred until the
+// splice is expanded.
+Node *call_check_arg(VirtualMachine *vm, CallCheck *cc, Node *arg, Token *tok) {
+    if (!cc->deferred && arg->kind == ND_VAR && arg->var &&
+        arg->var->is_splice_placeholder)
+        cc->deferred = true;
+    if (cc->deferred)
+        return arg;
+
+    Type *param_ty = cc->param_ty;
+    if (!param_ty && !cc->fn_ty->is_variadic) {
         if (vm->collect_errors &&
             error_tok_recover(vm, tok, "too many arguments")) {
             return NULL;
@@ -1206,23 +1222,31 @@ static Node *check_call_arg(VirtualMachine *vm, Type *ty, Type **param_ty_p,
         if (param_ty->kind != TY_STRUCT && param_ty->kind != TY_UNION) {
             warn_implicit_conversion(vm, arg, param_ty, tok);
             arg = new_cast(vm, arg, param_ty);
+        } else if (arg->ty->kind != TY_ERROR &&
+                   !is_compatible(arg->ty, param_ty)) {
+            if (!vm->collect_errors ||
+                !error_tok_recover(vm, tok, "incompatible type for argument %d",
+                                   cc->index))
+                error_tok(vm, tok, "incompatible type for argument %d",
+                          cc->index);
         }
-        param_ty = param_ty->next;
-        ++*index;
+        cc->param_ty = param_ty->next;
+        cc->index++;
     } else {
         // If parameter type is omitted (e.g. in "..."), float
         // arguments are promoted to double.
         if (arg->ty->kind == TY_FLOAT)
             arg = new_cast(vm, arg, ty_double);
     }
-    *param_ty_p = param_ty;
     return arg;
 }
 
 // Reports the first parameter a call leaves without an argument. Under error
-// recovery, appends placeholder arguments after `cur` instead of exiting.
-static void report_missing_args(VirtualMachine *vm, Token *tok, Type *param_ty,
-                                Node *cur) {
+// recovery, appends placeholder arguments after `tail` instead of exiting.
+void call_check_end(VirtualMachine *vm, CallCheck *cc, Token *tok, Node *tail) {
+    Type *param_ty = cc->param_ty;
+    if (cc->deferred || !param_ty)
+        return;
     const char *missing = "too few arguments";
     if (param_ty->param_name)
         missing = arena_format(
@@ -1234,60 +1258,33 @@ static void report_missing_args(VirtualMachine *vm, Token *tok, Type *param_ty,
         Node *placeholder = new_node(vm, ND_NUM, tok);
         placeholder->ty   = param_ty;
         placeholder->val  = 0;
-        cur = cur->next = placeholder;
+        tail = tail->next = placeholder;
     }
 }
 
-// Arity check and call-site validation of an already-checked argument list
-// (`head` = first argument, `param_ty` = first unconsumed parameter), then
-// builds the ND_FUNCALL.
-static Node *finish_call(VirtualMachine *vm, Node *fn, Type *ty,
-                         Node *head_next, Type *param_ty, Token *tok,
-                         bool deferred_splice) {
-    Node  head = {.next = head_next};
-    Node *cur  = &head;
-    while (cur->next)
-        cur = cur->next;
-
-    if (!deferred_splice && param_ty)
-        report_missing_args(vm, tok, param_ty, cur);
-    head_next = head.next;
-
-    // __attribute__((error("msg"))): emit a compile-time error on every live
-    // call. Suppressed when dead_code_depth > 0, i.e. the call site is inside a
-    // statically-dead branch identified by static_branch_value() at the
-    // enclosing if-statement.  Under collect_errors recovery a live error_tok
-    // may longjmp past the decrement — but dead branches never trigger
-    // error_tok, so the counter stays balanced.
-    if (type_attrs(ty)->attr_error_msg && vm->compiler.dead_code_depth == 0)
-        error_tok(vm, fn->tok, "%s", type_attrs(ty)->attr_error_msg);
-
-    // __attribute__((warning("msg"))): emit a compile-time warning on every
-    // live call.
-    if (type_attrs(ty)->attr_warning_msg && vm->compiler.dead_code_depth == 0)
-        warn_tok(vm, fn->tok, CCCC_WARN_ATTRIBUTES, "%s",
-                 type_attrs(ty)->attr_warning_msg);
-
-    // Validate printf-style format strings under -Wformat
-    if (!deferred_splice && (vm->compiler.warnings & CCCC_WARN_FORMAT))
-        validate_format_call(vm, tok, ty, head_next);
+// Validates a call whose arguments are final: -Wformat, nonnull, sentinel,
+// sizeof-pointer memaccess and `_Float16` through `...`.
+void call_validate(VirtualMachine *vm, Node *fn, Type *ty, Node *args,
+                   Token *tok) {
+    if (vm->compiler.warnings & CCCC_WARN_FORMAT)
+        validate_format_call(vm, tok, ty, args);
 
     // __attribute__((nonnull)): warn on statically-provable-null arguments.
-    if (!deferred_splice && vm->compiler.dead_code_depth == 0 &&
+    if (vm->compiler.dead_code_depth == 0 &&
         (vm->compiler.warnings & CCCC_WARN_NONNULL))
-        validate_nonnull_call(vm, ty, head_next);
+        validate_nonnull_call(vm, ty, args);
 
     // __attribute__((sentinel)): warn on a missing/non-literal NULL terminator.
-    if (!deferred_splice && vm->compiler.dead_code_depth == 0 &&
+    if (vm->compiler.dead_code_depth == 0 &&
         (vm->compiler.warnings & CCCC_WARN_SENTINEL))
-        validate_sentinel_call(vm, tok, ty, head_next);
+        validate_sentinel_call(vm, tok, ty, args);
 
     if ((vm->compiler.warnings & CCCC_WARN_SIZEOF_POINTER_MEMACCESS) &&
-        !deferred_splice && fn->kind == ND_VAR && fn->var && fn->var->name) {
+        fn->kind == ND_VAR && fn->var && fn->var->name) {
         const char *fname = fn->var->name;
         if (strcmp(fname, "memset") == 0 || strcmp(fname, "memcpy") == 0 ||
             strcmp(fname, "memmove") == 0 || strcmp(fname, "memcmp") == 0) {
-            Node *a = head_next;
+            Node *a = args;
             for (int i = 0; a && i < 2; i++)
                 a = a->next;
             // strip any implicit cast to the parameter type to reach the sizeof
@@ -1303,47 +1300,72 @@ static Node *finish_call(VirtualMachine *vm, Node *fn, Type *ty,
         }
     }
 
-    Node *node           = new_unary(vm, ND_FUNCALL, fn, tok);
-    node->func_ty        = ty;
-    node->ty             = unqualified(vm, ty->return_ty);
-    node->args           = head_next;
-    node->has_splice_arg = deferred_splice;
     if (ty->is_variadic || ty->is_unprototyped) {
         int fixed = 0;
         for (Type *p = ty->params; p; p = p->next)
             fixed++;
         int i = 0;
-        for (Node *a = head_next; a; a = a->next, i++)
+        for (Node *a = args; a; a = a->next, i++)
             if (i >= fixed && a->ty && is_float16(a->ty))
                 error_tok(vm, a->tok,
                           "a _Float16 argument cannot be passed through '...'; "
                           "convert it to double");
     }
+}
+
+// Builds the ND_FUNCALL for checked arguments. A parser call also gets the
+// caller-side buffer a struct return needs; a builder call runs where no
+// function is current, so it relies on the VM's return-buffer pool instead.
+Node *call_finish(VirtualMachine *vm, Node *fn, Type *ty, Node *args,
+                  Token *tok, bool deferred, bool ret_buffer) {
+    // __attribute__((error("msg"))): emit a compile-time error on every live
+    // call. Suppressed when dead_code_depth > 0, i.e. the call site is inside a
+    // statically-dead branch identified by static_branch_value() at the
+    // enclosing if-statement.  Under collect_errors recovery a live error_tok
+    // may longjmp past the decrement — but dead branches never trigger
+    // error_tok, so the counter stays balanced.
+    if (type_attrs(ty)->attr_error_msg && vm->compiler.dead_code_depth == 0)
+        error_tok(vm, fn->tok, "%s", type_attrs(ty)->attr_error_msg);
+
+    // __attribute__((warning("msg"))): emit a compile-time warning on every
+    // live call.
+    if (type_attrs(ty)->attr_warning_msg && vm->compiler.dead_code_depth == 0)
+        warn_tok(vm, fn->tok, CCCC_WARN_ATTRIBUTES, "%s",
+                 type_attrs(ty)->attr_warning_msg);
+
+    if (!deferred)
+        call_validate(vm, fn, ty, args, tok);
+
+    Node *node           = new_unary(vm, ND_FUNCALL, fn, tok);
+    node->func_ty        = ty;
+    node->ty             = unqualified(vm, ty->return_ty);
+    node->args           = args;
+    node->has_splice_arg = deferred;
 
     // If a function returns a struct, it is caller's responsibility
     // to allocate a space for the return value.
-    if (node->ty->kind == TY_STRUCT || node->ty->kind == TY_UNION) {
+    if (ret_buffer &&
+        (node->ty->kind == TY_STRUCT || node->ty->kind == TY_UNION)) {
         node_misc_mut(vm, node)->ret_buffer = new_lvar(vm, "", 0, node->ty);
         node_misc(node)->ret_buffer->is_ret_buffer = true;
     }
     return node;
 }
 
+// funcall = (assign ("," assign)*)? ")"
 static Node *funcall(VirtualMachine *vm, Token **rest, Token *tok, Node *fn) {
     add_type(vm, fn);
 
-    if (fn->ty->kind != TY_FUNC &&
-        (fn->ty->kind != TY_PTR || fn->ty->base->kind != TY_FUNC))
+    Type *ty = call_fn_type(fn);
+    if (!ty)
         error_tok(vm, fn->tok, "not a function");
 
-    Type *ty              = (fn->ty->kind == TY_FUNC) ? fn->ty : fn->ty->base;
-    Type *param_ty        = ty->params;
+    CallCheck cc;
+    call_check_begin(&cc, ty);
 
-    Node  head            = {};
-    Node *cur             = &head;
-    bool  deferred_splice = false;
-    bool  parsed_arg      = false;
-    int   index           = 1;
+    Node  head       = {};
+    Node *cur        = &head;
+    bool  parsed_arg = false;
 
     while (!equal(tok, ")")) {
         if (parsed_arg)
@@ -1353,24 +1375,15 @@ static Node *funcall(VirtualMachine *vm, Token **rest, Token *tok, Node *fn) {
         Node *arg  = assign(vm, &tok, tok);
         add_type(vm, arg);
 
-        // Detect $@k splice placeholder: defer all arity/cast checks from here
-        // on.
-        if (!deferred_splice && arg->kind == ND_VAR && arg->var &&
-            arg->var->is_splice_placeholder)
-            deferred_splice = true;
-
-        if (!deferred_splice) {
-            arg = check_call_arg(vm, ty, &param_ty, &index, arg, tok);
-            if (!arg)
-                continue;
-        }
-
+        arg = call_check_arg(vm, &cc, arg, tok);
+        if (!arg)
+            continue;
         cur = cur->next = arg;
     }
 
-    Node *node =
-        finish_call(vm, fn, ty, head.next, param_ty, tok, deferred_splice);
-    *rest = skip(vm, tok, ")");
+    call_check_end(vm, &cc, tok, cur);
+    Node *node = call_finish(vm, fn, ty, head.next, tok, cc.deferred, true);
+    *rest      = skip(vm, tok, ")");
     return node;
 }
 
