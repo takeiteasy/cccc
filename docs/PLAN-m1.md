@@ -54,7 +54,23 @@ m0 only deletes. Gaps found while cutting are recorded here instead of being fil
 | Per-file macro isolation | Gone: every file-scope `#define` reaches comptime. A macro that collides with `reflection.h` names is not hidden; per-body isolation stays |
 | POSIX constants in kept headers | `<errno.h>` still carries the POSIX `E*` codes, `<signal.h>` the POSIX `SIG*` numbers and `<time.h>`'s `struct tm` the `tm_gmtoff`/`tm_zone` members, all host values; C23 needs only `EDOM`/`EILSEQ`/`ERANGE`, six signals and neither member. The header rewrite decides; `<threads.h>` takes `thrd_busy`/`thrd_timedout`/`thrd_nomem` from `EBUSY`/`ETIMEDOUT`/`ENOMEM` today |
 | Implicit `alloca` | `parse_decl.c` declares a global `alloca` (VLAs lower through it); it is not C23 and is visible to user code. Hide it behind `__builtin_alloca` |
+| `-idirafter` demotion | `run_native_backend` demotes every bundled include directory to `-idirafter` so `-I./include` does not shadow the host headers a `#include_next` hand-off reaches. Only `errno.h`, `fenv.h`, `locale.h` and a few others hand off now; check whether the demotion, `cccc_bundled_include_dirs` and `find_cccc_bundled_header_path` can be simplified, or go with the header rewrite |
 
 ## Seam inventory
 
-Filled by m0 step 15: every place a `src/core/` file still reaches into `src/cccc/`.
+Every place `src/core/` (and `src/stdlib/`) still reaches into `src/cccc/`, from the symbols each object file leaves undefined and from `#include` lines. m0 places each file whole; m1 turns these into callbacks or moves the callee.
+
+| Seam | Edges | m1 item |
+|---|---|---|
+| Parse-site comptime calls | `parse_core`, `parse_decl`, `parse_init`, `parse_postfix`, `parse_stmt`, `parse_types`, `parse_analysis` call `cc_expand_const_macro_calls`, `cc_execute_attribute_macro`, `cc_comptime_resolve_{tag,var,typename}`, `cc_eager_expand_macro_call`, `cc_expr_contains_macro_call`, `cc_check_macro_arity`, `cc_is_dropped_comptime_global` (`macros.c`) | Parse-site hooks |
+| Builtin signatures | `parse_decl` calls `cccc_builtin_note_signature`, `parse_postfix` calls `cccc_comptime_handle_add` (`comptime_args.c`); `parse_core` calls `__builtin_ensure_string_h_decls` (`reflection.c`) | Comptime API redesign |
+| VM runs comptime | `vm.c` (with `ops.c`) calls eleven `cccc_comptime_*` functions (`comptime_args.c`), `cccc_comptime_enforce` (`comptime_policy.c`), `cc_builtins` (`macros.c`) and `__builtin_current_vm` (`reflection.c`) | "Run this bytecode" entry, comptime policy as a pass |
+| VM runs tooling | `vm.c` calls `cc_debug_repl`, `debugger_check_breakpoint`, `debugger_check_watchpoint`, `debugger_init`, `debugger_run` (`debugger.c`) and `cccc_watch_pending`, `cc_watch_apply` (`reload.c`); `host_signal.c` calls `cc_debug_repl_host_fault` | Driver API |
+| Debugger address check | `dump.c` calls `cc_is_valid_vm_address`, defined in `debugger.c` | Move to the VM when the debugger is split |
+| Preprocessor emit and URLs | `preprocess.c` calls `cc_record_emit_source` (`macros.c`) and `is_url` (`url_fetch.c`); `serialize_program.c` calls `is_url` | Pragma definitions; URL include as a reader or driver feature |
+| Test harness | `serialize_program.c` reads `ret_fields_pending` (`testing.c`) to emit the `--testing=native` harness | Test mode as a library |
+| Shared headers | `src/cccc.h` (4,993 lines) and `src/internal.h` stay in `src/` and carry comptime, debugger, test and watch state in `VirtualMachine`/`Compiler` (about 190 and 35 mentions); `internal.h` includes `comptime_policy.h`; `preprocess.c` and `std_table.c` include `cccc/reflection.h` | Core/cccc boundary: split the headers per side |
+
+Placed in core because core uses them: `wait_stop.h` (`exec.c`, `codegen_addr.c`) and `json.c` (`dump.c`; also serves `--ffi-decls`). `src/stdlib/`, `src/shims/` and `src/backtrace/` stay where they are and count as core.
+
+Not seams: `serialize_*` reaching `dump.c`, and `ops.c`, which `vm.c` includes.

@@ -1667,7 +1667,7 @@ static int eval_has_include(VirtualMachine *vm, Token **rest, Token *tok) {
     // #1194: resolve_include_probe's own current-file-relative branch never
     // resolves a quoted include written inside an embedded header (its
     // base path is the synthetic "<embedded>/..." key, never real on
-    // disk) -- without this, __has_include("../time.h") from inside
+    // disk) -- without this, __has_include("../stddef.h") from inside
     // an embedded header silently answers false instead of true.
     if (is_dquote) {
         char *embedded = resolve_embedded_relative_header(
@@ -2672,7 +2672,7 @@ static char *lexical_path_join(VirtualMachine *vm, const char *dir,
 // "<embedded>/..." prefix never exists as a real directory), which
 // degrades every such include to a literal embedded-table lookup by its
 // own spelling -- fine for "stdint.h" (a table key as written), but
-// "../time.h" can never be one. Lexically resolve the include against the
+// "../stddef.h" can never be one. Lexically resolve the include against the
 // embedded header's own virtual directory instead, strip the "<embedded>/"
 // prefix back off, and hand the remainder to get_std_header() the same way
 // try_embedded_std_header() does. Returns NULL if base_file isn't an
@@ -5909,16 +5909,16 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                        !(_ac && _ac->type == CTX_COMPTIME) &&
                        // #1297: the includer itself must not be one of
                        // CCCC's own bundled/cccc-only headers -- `#include
-                       // <fcntl.h>` replays to the *host's* fcntl.h under
+                       // <uchar.h>` replays to the *host's* uchar.h under
                        // -c=native, whose own include graph is not CCCC's
-                       // to vouch for (#1096's own fcntl.h -> "unistd.h"
-                       // case, and test_sys_mount_statfs.c, both need this
-                       // exact exclusion to keep re-deriving/replaying as
-                       // before). Mixed key convention deliberately: the two
-                       // maps checked here have different canonicalization
-                       // contracts (cccc_bundled_files/cccc_only_files are
-                       // raw File.name strings; captured_include_targets is
-                       // canonicalized), each honoring its own.
+                       // to vouch for (uchar.h -> "wchar.h" is the
+                       // case) needs this exact exclusion to keep
+                       // re-deriving/replaying as before). Mixed key convention
+                       // deliberately: the two maps checked here have different
+                       // canonicalization contracts
+                       // (cccc_bundled_files/cccc_only_files are raw File.name
+                       // strings; captured_include_targets is canonicalized),
+                       // each honoring its own.
                        !cc_file_is_cccc_bundled(vm, start->file->name) &&
                        !cc_file_is_cccc_only(vm, start->file->name) &&
                        hashmap_get(
@@ -6048,17 +6048,17 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                             mark_include_target_captured(vm, path); // #1297
                         }
                         // #1096: a bundled header quote-#including another
-                        // bundled header by relative path (fcntl.h's own
-                        // `#include "unistd.h"`) takes this early branch,
+                        // bundled header by relative path (uchar.h's own
+                        // `#include "wchar.h"`) takes this early branch,
                         // not the general search_include_paths() branch
                         // further down that also marks bundled headers --
-                        // without this, `close()`'s Obj.tok would still
-                        // point at unistd.h and the #901 gate below would
+                        // without this, `mbrtowc()`'s Obj.tok would still
+                        // point at wchar.h and the #901 gate below would
                         // still treat it as "supplied by the replayed
                         // #include" even though it isn't (real bug this
-                        // ticket is about: `#include <fcntl.h>` replays to
-                        // the *host's* fcntl.h, which never declares
-                        // close()). get_std_header() identifies the target
+                        // ticket is about: `#include <uchar.h>` replays to
+                        // the *host's* uchar.h, which never declares
+                        // mbrtowc()). get_std_header() identifies the target
                         // by name, same test the on-disk branch below uses.
                         if (path_is_cccc_copy(filename, path))
                             mark_cccc_bundled_file(vm, path);
@@ -6084,7 +6084,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                         // ac_transitive_capture gate itself still requires
                         // *this* directive's own includer to be
                         // non-bundled/non-cccc-only, so a bundled ->
-                        // bundled chain (#1096's own fcntl.h -> "unistd.h"
+                        // bundled chain (uchar.h -> "wchar.h" is the
                         // case) still stops the closure exactly where it
                         // did before.
                         if (ac_transitive_capture)
@@ -6097,13 +6097,13 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                 }
 
                 // #1194: a quoted include written INSIDE an embedded header
-                // (e.g. an embedded header's own `#include "../time.h"`) --
+                // (e.g. an embedded header's own `#include "../stddef.h"`) --
                 // the on-disk relative branch just above always misses (the
                 // synthetic "<embedded>/..." base path never exists on
                 // disk), so without this it degrades straight to
                 // search_include_paths()/try_embedded_std_header() below,
                 // both of which key on the include's own literal spelling --
-                // "../time.h" can never be a table key. Resolve it against
+                // "../stddef.h" can never be a table key. Resolve it against
                 // the embedded header's own virtual directory instead.
                 if (is_dquote) {
                     char *resolved = resolve_embedded_relative_header(
@@ -6209,8 +6209,8 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                         // header table (try_embedded_std_header, above) --
                         // unconditionally mark it bundled so a bodiless
                         // declaration sourced from it (e.g. bundled
-                        // fcntl.h's own `#include "unistd.h"` declaring
-                        // close()) isn't mistaken for "supplied by the
+                        // uchar.h's own `#include "wchar.h"` declaring
+                        // mbrtowc()) isn't mistaken for "supplied by the
                         // user's own replayed #include" by the #901
                         // prototype-suppression gate in serialize_program.c.
                         mark_cccc_bundled_file(

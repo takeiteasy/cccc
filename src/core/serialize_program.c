@@ -4184,22 +4184,12 @@ static void serialize_test_harness(FILE *f, VirtualMachine *vm, Obj *prog) {
           "#include <regex.h>\n"
           "#include <stdlib.h>\n"
           "#include <errno.h>\n"
-          // #1033: when -I./include is on the compile line (as
-          // the test targets always pass it), CCCC's own bundled
-          // signal.h/sys/wait.h -- polyfills for VM-internal use, see
-          // docs/headers.md -- shadow the real host headers. That's merely
-          // inconvenient for the missing kill() prototype below, but
-          // outright breaks the build under a per-test `--std=c89
-          // -Wpedantic`: the bundled signal.h uses the C99 `restrict`
-          // keyword (a syntax error, not just a warning, under host
-          // -std=c89), and bundled sys/wait.h itself #includes signal.h
-          // for siginfo_t. Sidestepped entirely: no #include <signal.h>
-          // or <sys/wait.h>, just the handful of symbols this harness
-          // actually needs, declared directly. SIGALRM/SIGKILL/SIG_DFL
-          // values and the WIFEXITED/WEXITSTATUS/WIFSIGNALED/WTERMSIG
-          // status-word encoding are POSIX-traditional and identical on
-          // Linux and Darwin, this project's only two supported
-          // platforms (CLAUDE.md).\n"
+          // With -I./include on the compile line, cccc's bundled signal.h
+          // shadows the host's, and its C99 `restrict` is a syntax error
+          // under a per-test host `--std=c89 -Wpedantic`. So neither
+          // <signal.h> nor <sys/wait.h> is included; the few symbols the
+          // harness needs are declared directly. SIGALRM/SIGKILL/SIG_DFL and
+          // the wait status-word encoding are identical on Linux and Darwin.
           "extern pid_t waitpid(pid_t, int *, int);\n"
           "#define __CCCC_WIFEXITED(s) (((s) & 0x7f) == 0)\n"
           "#define __CCCC_WEXITSTATUS(s) (((s) >> 8) & 0xff)\n"

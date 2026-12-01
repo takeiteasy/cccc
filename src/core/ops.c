@@ -3596,8 +3596,7 @@ static void ffi_msan_unpoison_block(void *p, int depth) {
     for (size_t i = 0; i < n / sizeof(void *); i++)
         ffi_msan_unpoison_block(words[i], depth - 1);
 }
-// A returned host allocation and the host allocations it points to
-// (if_nameindex entries, fts_read's path buffer).
+// A returned host allocation and the host allocations it points to.
 static inline void ffi_msan_unpoison_pointee(long long result) {
     ffi_msan_unpoison_block((void *)result, 1);
 }
@@ -3608,8 +3607,8 @@ static void ffi_msan_unpoison_written(VirtualMachine *vm, const char *name,
 #endif
 #endif
 
-// Host pointers handed to a guest callback (qsort and fts comparators) point
-// into host allocations the host library filled.
+// Host pointers handed to a guest callback (a qsort comparator) point into
+// host allocations the host library filled.
 void cccc_msan_unpoison_callback_args(const long long *args, int nargs) {
 #ifdef CCCC_MSAN
     for (int i = 0; i < nargs; i++)
@@ -4021,18 +4020,14 @@ static AllocHeader *heap_alloc_for_ptr(VirtualMachine *vm, long long ptr,
     return h;
 }
 
-// #914: resolves the clear extent for a pointer-shaped FFI argument across
-// either tracked segment. Heap addresses go through heap_alloc_for_ptr as
-// before -- base = the allocation's own base (so an interior pointer still
-// clears the bytes before it, unchanged from pre-#914 behavior), len =
-// header->size, freed allocations excluded. A data-segment (global)
-// address carries no AllocHeader, so there is no exact object extent to
-// recover; the only sound bound is the rest of the emitted data segment --
-// [ptr, vm->data_ptr), not vm->data_committed, which is a coarse upfront
-// reservation (starts at a whole poolsize chunk) many times larger than
-// any real global. This is deliberately not extended to heap addresses
-// that resolve to no tracked allocation -- those still get no clear, same
-// as before #914.
+// Resolves the range an MSan unpoison covers for a pointer-shaped FFI
+// argument. A heap address clears its whole tracked allocation (an interior
+// pointer still clears the bytes before it) and freed allocations are
+// excluded. A data-segment address carries no AllocHeader, so the only sound
+// bound is the rest of the emitted data segment, [ptr, vm->data_ptr), not
+// vm->data_committed, which is a coarse upfront reservation many times larger
+// than any real global. Heap addresses that resolve to no tracked allocation
+// get no clear.
 static bool ffi_shadow_clear_extent(VirtualMachine *vm, long long ptr,
                                     void **out_base, size_t *out_len,
                                     bool include_stack) {
@@ -4062,11 +4057,10 @@ static bool ffi_shadow_clear_extent(VirtualMachine *vm, long long ptr,
     return false;
 }
 
-// #768/#751: shared FFI shadow backstop, called from both op_CALLF_fn and
-// op_CALLN_fn (the latter previously had no backstop at all -- an
-// unclassified/unshimmed host function reached through a function pointer
-// or dlsym'd symbol could leave a stale shadow stamp with no clear at all).
-// See ffi_shadow_classify above for the per-name classification this drives.
+// Shared by op_CALLF_fn and op_CALLN_fn: visits every guest range a host call
+// may write through, so MSan's unpoisoning also covers an unclassified host
+// function reached through a function pointer or dlsym'd symbol. See
+// ffi_shadow_classify above for the per-name classification this drives.
 typedef void (*FfiWrittenFn)(VirtualMachine *vm, void *ptr, size_t len);
 
 // Calls fn on every guest range the host call `name` may write through.

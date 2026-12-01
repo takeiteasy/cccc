@@ -3570,7 +3570,7 @@ bool path_is_captured(SerializeContext *ctx, const char *path) {
 // record and an unrelated command-line-input TU's independently-declared,
 // identically-shaped local typedef of the same name (e.g. two unconnected
 // `typedef struct {...} TypeVec;` -- src/core/serialize_internal.h's and
-// src/cccc/json.c's own, #1290's repro) both land in this one list. Matched by
+// src/core/json.c's own, #1290's repro) both land in this one list. Matched by
 // NAME, deliberately not by structure: a structural match here would
 // reintroduce the exact trap find_generated_uncaptured_typedef()'s own
 // #1168/#1169 comment documents -- a scalar typedef structurally matches

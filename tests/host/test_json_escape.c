@@ -17,7 +17,7 @@
  along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-// print_escaped_string (src/cccc/json.c) emits valid JSON strings: named escapes,
+// print_escaped_string (src/core/json.c) emits valid JSON strings: named escapes,
 // \u00XX for every other control byte, and everything else verbatim.
 
 #include "internal.h"
