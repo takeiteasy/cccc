@@ -127,12 +127,12 @@ They are valid only inside a comptime function; elsewhere they are an error (use
 | When | Bodies are captured by the tokenizer; expansion runs in cccc's pre-parse pass, after preprocessing and comptime extraction, in source order |
 | Comptime bodies | User syntax macros and readers expand in runtime code only. A comptime function body sees only the two built-in readers; a user macro use there is an error. Comptime-on-comptime is m2+ |
 | Visibility | Per input file, like a C macro: a registration applies in its own file and in files that include it, never in another command-line input |
-| Output macros | **Proposed.** Expansion output and template text are macro-expanded with the macros defined at the use, so `NULL` and a header's macros work |
-| Diagnostics | **Proposed.** An error in expanded output points at the trigger, with a note naming the macro and its definition |
+| Output macros | Expansion output and template text are macro-expanded with the macros defined at the use, so `NULL` and a header's macros work |
+| Diagnostics | An error in expanded output points at the trigger, with a note naming the macro and its definition |
 | `@` | Rejected by core everywhere, `-E` included: an `@` outside comments, literals, reader bodies and skipped conditional blocks is an error. `$` stays valid in identifiers |
 | `-E` | Prints uses as written; a reader body is re-emitted verbatim between backticks |
 | `-m`, `-c=generated` | Show the expanded C |
-| `--no-comptime` | **Proposed.** A syntax macro or reader use is an error |
+| `--no-comptime` | A syntax macro or reader use is an error |
 
 ## ccccl
 
