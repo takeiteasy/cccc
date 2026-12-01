@@ -52,7 +52,8 @@ Hooks and passes first, since everything else registers through them. The compti
 | 14 | Threading rework | [#36](https://github.com/takeiteasy/cccc/issues/36) | Takes the `SigSlot` code in `signal.c` with it: no signal item exists |
 | 15 | Header rewrite | [#37](https://github.com/takeiteasy/cccc/issues/37) | |
 | 16 | Core/cccc boundary | [#38](https://github.com/takeiteasy/cccc/issues/38) | Library target, include-direction check, header split |
-| 17 | Close out | [#39](https://github.com/takeiteasy/cccc/issues/39) | Acceptance on three platforms and the sanitizers, benchmarks |
+| 17 | Serializer move | [#48](https://github.com/takeiteasy/cccc/issues/48) | `serialize_*` go from `src/core/` to `src/cccc/`; codegen stays in core |
+| 18 | Close out | [#39](https://github.com/takeiteasy/cccc/issues/39) | Acceptance on three platforms and the sanitizers, benchmarks |
 
 Standalone fixes: [#40](https://github.com/takeiteasy/cccc/issues/40) (`[[unsequenced]]`, `[[reproducible]]`), [#41](https://github.com/takeiteasy/cccc/issues/41) (implicit `alloca`), [#42](https://github.com/takeiteasy/cccc/issues/42) (FFI by-value struct test).
 
@@ -62,7 +63,7 @@ Standalone fixes: [#40](https://github.com/takeiteasy/cccc/issues/40) (`[[unsequ
 |---|---|
 | Every step | `test`, the loose area targets the step touched, `test_smoke` when smoke scripts change, `tools/doclinks.c` |
 | Step 12 onward | The same through `cccc build`, once `--build` is gone |
-| Step 17 | The [Done when](#done-when) list, plus `test_extra` and the sanitizers |
+| Step 18 | The [Done when](#done-when) list, plus `test_extra` and the sanitizers |
 
 ## Deferred from m0
 
