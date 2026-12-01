@@ -1,0 +1,176 @@
+# m1 step 5: syntax macros and readers
+
+**Status: planned.** Step 5 of [PLAN-m1.md](PLAN-m1.md#steps), issue [#27](https://github.com/takeiteasy/cccc/issues/27). Brings in sr.ht #1701 (pattern macros), #1702 (readers) and #1703 (cursor form) from trunk's backlog.
+
+A **syntax macro** is a comptime function that rewrites the tokens after a keyword-like name, before the main parse. A **reader** is a comptime function that turns raw text, written `` name`...` ``, into tokens. Both return `Token *`.
+
+```c
+[[cccc::comptime(syntax("unless ($cond) $body:block"))]]
+Token *unless(Token *cond, Token *body) {
+    return syntax`if (!(${cond})) ${body}`;
+}
+
+unless (n > 0) { puts("empty"); }   // -> if (!(n > 0)) { puts("empty"); }
+```
+
+## Done when
+
+- Pattern macros, cursor macros and readers work as described below, with suites and guides.
+- Backtick quasi-quotes are back as two built-in readers: `` `...` `` (a `Node *`) and `` syntax`...` `` (a `Token *`).
+- `examples/ccccl/` is back as a `lisp` reader, run inline by a suite.
+- `test`, `test_macros` and `test_smoke` pass; `CHANGELOG.md` has the entry. No new core-to-cccc edge (see [Seams](#seams)).
+
+## Scope
+
+| In | Out |
+|---|---|
+| #1701 pattern macros | `@name` attribute shorthand: stays cut, and `@` is an error (see [Rules](#rules)). If it returns, it is implemented in core |
+| #1702 readers | #1704 repetition groups (`$( ... ),*`): m2+ |
+| #1703 cursor form (the pattern matcher is built on it) | #1705 pragma-block and whole-file readers: step 8, with pragma definitions |
+| Built-in `` `...` `` and `` syntax`...` `` readers | Syntax macros and user readers inside comptime function bodies (see [Rules](#rules)) |
+
+## Registration
+
+Both forms are comptime functions, registered with an option on `[[cccc::comptime]]`, the same shape as `comptime(attribute(...))` and steps 7/8's `attribute("ns", "name")`/`pragma("ns", "name")`.
+
+| Form | Registration | Signature |
+|---|---|---|
+| Pattern macro | `[[cccc::comptime(syntax("name pattern..."))]]` | one `Token *` parameter per capture, matched by name |
+| Cursor macro | `[[cccc::comptime(syntax("name"))]]` | `Token *f(TokCursor *c)` |
+| Reader | `[[cccc::comptime(reader("name"))]]` | `Token *f(const char *text, Reader *r)` |
+
+Names are bare (no namespace): the trigger is a plain identifier. Several functions may register one name; each is a case, tried in declaration order, first match wins. All cases of a name come from one file: a case in a second file is an error naming both.
+
+## Syntax macros
+
+**Trigger.** From its first registration onward, including from an included header, the name is keyword-like. Every later use expands; a use no case matches is an error naming the macro (`int unless = 3;` is an error). Uses before the registration are ordinary identifiers.
+
+**Patterns.** The first word is the name. Literal tokens must match exactly; captures are token trees, nothing is parsed:
+
+| Capture | Matches |
+|---|---|
+| `$x` | one token, or one balanced `(...)`, `[...]` or `{...}` group |
+| `$x:ident`, `:int`, `:float`, `:string`, `:const` | one token of that kind (`:const` is any literal) |
+| `$x:list`, `:array`, `:block` | a `(...)`, `[...]` or `{...}` group, brackets included |
+| `$x...` | tokens up to the next pattern literal at bracket depth 0 |
+
+**Cursor form.** A name-only registration gets a cursor over the tokens after the name and consumes what it needs; the expansion replaces the name plus everything consumed.
+
+```c
+[[cccc::comptime(syntax("swap"))]]
+Token *swap(TokCursor *c) {
+    Token *a = TokExpectIdent(c);
+    TokExpectPunct(c, ",");
+    Token *b = TokExpectIdent(c);
+    TokExpectPunct(c, ";");
+    Token *t = Tokenize(Gensym("t"));
+    return syntax`{ typeof(${a}) ${t} = ${a}; ${a} = ${b}; ${b} = ${t}; }`;
+}
+
+swap x, y;
+```
+
+| Function | Does |
+|---|---|
+| `TokPeek(c)`, `TokNext(c)` | look at / take one token tree |
+| `TokExpectIdent(c)`, `TokExpectPunct(c, "p")` | take one, error if it is not that |
+| `TokExpectList(c)`, `TokExpectBlock(c)`, `TokExpectArray(c)` | take a `(...)`, `{...}` or `[...]` group |
+| `TokRest(c)` | take the rest of the enclosing group |
+| `TokError(c, msg)` | error at the cursor position, always fatal |
+
+The pattern matcher is a cursor client: each capture kind is one `TokExpect*` call. A failed `TokExpect*` is a non-match: the cursor rewinds and the next case runs, and the error is reported only when no case matches. Cursor and pattern cases mix freely.
+
+**Output.** The returned tokens replace the use and are rescanned for further syntax macros and readers, up to a fixed depth (an error past it lists the chain). NULL means no tokens. Output is macro-expanded (see [Rules](#rules)) and cannot contain directives. `TokToplevel(t)` emits tokens at file scope (a hoisted helper); `Gensym(prefix)` gives fresh names for hygiene.
+
+Macros see no types: they run before the parse. Expanding to a call of an ordinary comptime function gives typed behaviour:
+
+```c
+[[cccc::comptime(syntax("foreach ($x:ident in $coll...) $body:block"))]]
+Token *foreach(Token *x, Token *coll, Token *body) {
+    return syntax`__foreach(${x}, ${coll}, ${body});`;
+}
+```
+
+## Readers
+
+```c
+[[cccc::comptime(reader("fmt"))]]
+Token *fmt(const char *text, Reader *r) {
+    // build C source from text, return Tokenize(src)
+}
+
+fmt`Hello {name}, you are {age} years old\n`;
+```
+
+- An identifier directly followed by a backtick (no whitespace) is a reader call; the body runs to the next unescaped backtick. `` \` `` is a literal backtick; nothing else is an escape.
+- The body is raw: not split into C tokens, not preprocessed, so `'`, `"`, `//` and a `#` at the start of a line are safe.
+- Keywords never trigger: in comptime code `` return`x` `` is `return` plus a quote.
+- An unregistered name before a backtick is an error. The scope rule is the syntax macro rule.
+- `ReaderError(r, offset, msg)` reports at the file:line:col of a byte offset into the body.
+- A reader may build declarations through the AST builders (`MakeFunction`, `FnSetBody`, ...), as a pre-parse file-scope call does, and return NULL.
+
+## Built-in readers
+
+Two readers are always registered, so they work in any comptime function without ordering concerns. Both take `${expr}` splices, where `expr` is a comptime expression.
+
+| Spelling | Returns | Lowers to |
+|---|---|---|
+| `` `a + ${x}` `` | `Node *` | `Quote("a + $1", x)`; `${@xs}` is a list splice (`$@1`) |
+| `` syntax`if (${c}) ${b}` `` | `Token *` | a token template; each `${t}` splices a `Token *` |
+
+They are valid only inside a comptime function; elsewhere they are an error (user reader calls stay valid in runtime code). `${...}` splice expressions are ordinary C and are preprocessed where they are written.
+
+## Rules
+
+| Topic | Rule |
+|---|---|
+| When | Bodies are captured by the tokenizer; expansion runs in cccc's pre-parse pass, after preprocessing and comptime extraction, in source order |
+| Comptime bodies | User syntax macros and readers expand in runtime code only. A comptime function body sees only the two built-in readers; a user macro use there is an error. Comptime-on-comptime is m2+ |
+| Visibility | Per input file, like a C macro: a registration applies in its own file and in files that include it, never in another command-line input |
+| Output macros | **Proposed.** Expansion output and template text are macro-expanded with the macros defined at the use, so `NULL` and a header's macros work |
+| Diagnostics | **Proposed.** An error in expanded output points at the trigger, with a note naming the macro and its definition |
+| `@` | Rejected by core everywhere, `-E` included: an `@` outside comments, literals, reader bodies and skipped conditional blocks is an error. `$` stays valid in identifiers |
+| `-E` | Prints uses as written; a reader body is re-emitted verbatim between backticks |
+| `-m`, `-c=generated` | Show the expanded C |
+| `--no-comptime` | **Proposed.** A syntax macro or reader use is an error |
+
+## ccccl
+
+Trunk's `examples/ccccl/` (a small Lisp lowered to C at comptime) returns as a `lisp` reader. Its lowering already builds functions through `MakeFunction`/`FnSetBody`/`Quote` from a pre-parse file-scope call, so the reader keeps that code and returns NULL. Port edits: `@comptime` to `[[cccc::comptime]]`, `@shared` to `#pragma cccc shared` blocks, step 4's renamed accessors, and `ccccl_compile` reading the reader's text instead of `CCCCL_LISP_PATH`.
+
+The suite `#include`s the comptime sources and `runtime/ccccl_rt.c` (`-I` paths on its `// CCCC_FLAGS:` line) and ports trunk's `append` example:
+
+```c
+lisp`(define (append x y)
+       (cond ((eq x nil) y)
+             (t (cons (car x) (append (cdr x) y)))))
+     (define (letters) (quote (e f g)))`
+
+// main: append(append((A B), (C D)), letters()) prints (A B C D E F G), as append_main.c
+```
+
+The file input, the `fs` capability it needed and its `build.c` are dropped; reading `.lisp` files returns with #1705's whole-file form in step 8.
+
+## Seams
+
+| Piece | Side |
+|---|---|
+| Raw-body token kind in the tokenizer, `-E` re-emission, the parser's error for an unexpanded use | core |
+| `syntax(...)`/`reader(...)` options in comptime extraction (`read_macro_attr_options`) | core, where extraction already lives; moves with it in step 16 |
+| Registry, matcher, cursor, expansion pass (`src/cccc/syntax.c`), built-in reader lowering in comptime compilation | cccc |
+| Output macro expansion | a core preprocessor entry point called from cccc |
+
+The expansion pass runs at the start of `cc_execute_inline_macros`, so core gains no call into cccc.
+
+## Order of work
+
+| # | Commit | Tests |
+|---|---|---|
+| 1 | Tokenizer: `` name`...` `` and `` `...` `` as one raw token; preprocessor passes it through; `-E` re-emits it; parser error on a leftover; `@` rejected | loose `-E` tests (including `@`); negative suite cases |
+| 2 | `Token *` comptime API: `Tokenize`, `TokToplevel`, the cursor functions | suite on cursor functions |
+| 3 | Built-in readers in comptime function bodies; `macros-quoting.md` gets backticks back | quasi-quote suite |
+| 4 | Registration and the pre-parse expansion pass: cursor macros, trigger, scope, one-file rule, rescanning, output macro expansion, diagnostics | `test_suite_syntax_macros.c` |
+| 5 | Pattern macros on the cursor | same suite |
+| 6 | User readers, `ReaderError` | `test_suite_readers.c` |
+| 7 | ccccl as a `lisp` reader | `test_suite_reader_lisp.c` |
+| 8 | Guides (`macros-syntax.md`, `macros-readers.md`), `docs/README.md`, `CHANGELOG.md`, this plan marked done | `tools/doclinks.c` |

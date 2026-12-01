@@ -40,10 +40,10 @@ Hooks and passes first, since everything else registers through them. The compti
 | 2 | Parse-site hooks | [#24](https://github.com/takeiteasy/cccc/issues/24) | Done. Core reaches comptime through `src/core/parse_site.c` (`ParseSite`); member-call hooks register with `RegisterMemberHook`; methods on hooks are m2+ |
 | 3 | Typed passes | [#25](https://github.com/takeiteasy/cccc/issues/25) | Done. `run_passes` runs after macro expansion; passes register with `RegisterPass` (`PASS_FUNCTION` returns the new body, `PASS_UNIT` walks the program); node setters came with step 4. No seam edges: everything is in `src/cccc/` |
 | 4 | Comptime API redesign | [#26](https://github.com/takeiteasy/cccc/issues/26) | Done. The VM reaches comptime through `ComptimeVmHooks` and `cc_run_comptime`; capability classes are `fs`, `process`, `dlopen`, `thread`; host ranges are a fixed table; user macros do not expand in `reflection.h`; `RegisterPass`/`RegisterMemberHook`; node setters and `ReplaceNode`; `Serialize`, `EnumToString` and the builder-context stack (except `WithFn`/`WithLoop`) are cut; getters drop `Get` and function accessors are `Fn*` |
-| 5 | Syntax macros and readers | [#27](https://github.com/takeiteasy/cccc/issues/27) | `@name`, backtick templates, `examples/ccccl/` |
+| 5 | Syntax macros and readers | [#27](https://github.com/takeiteasy/cccc/issues/27) | Planned in [PLAN-m1-step5.md](PLAN-m1-step5.md): pattern and cursor syntax macros, readers, built-in backtick readers, `examples/ccccl/` as a `lisp` reader. `@name` stays cut; repetition groups are m2+; pragma-block and whole-file readers are step 8 |
 | 6 | Operator definitions | [#28](https://github.com/takeiteasy/cccc/issues/28) | |
 | 7 | Namespaced attribute definitions | [#29](https://github.com/takeiteasy/cccc/issues/29) | |
-| 8 | Pragma definitions | [#30](https://github.com/takeiteasy/cccc/issues/30) | |
+| 8 | Pragma definitions | [#30](https://github.com/takeiteasy/cccc/issues/30) | Also pragma-block and whole-file readers (sr.ht #1705, from step 5) |
 | 9 | Attribute pass-through | [#31](https://github.com/takeiteasy/cccc/issues/31) | Inert GNU attributes, `mode`/`transparent_union`/`may_alias`, `-E` re-spelling |
 | 10 | Driver API | [#32](https://github.com/takeiteasy/cccc/issues/32) | |
 | 11 | CLI for libraries | [#33](https://github.com/takeiteasy/cccc/issues/33) | |
@@ -71,11 +71,12 @@ m0 only deletes. Gaps found while cutting are recorded here instead of being fil
 | Gap | Notes | Step |
 |---|---|---|
 | C23 `[[unsequenced]]` and `[[reproducible]]` | Missing from `attr_registry.c`; `__has_c_attribute` reports 0 for both | [#40](https://github.com/takeiteasy/cccc/issues/40) |
-| `@name` and backtick templates | Gone in m0, with `^^name` (now `__cccc_reflect(name)`). `@name` returns as a syntax macro or reader; backtick quasi-quotes as a reader over `Quote()` | 5 |
+| `@name` and backtick templates | Gone in m0, with `^^name` (now `__cccc_reflect(name)`). Backtick quasi-quotes return as built-in readers; `@name` stays cut and `@` becomes an error | 5 |
 | Directive routes | Gone in m0 (`@comptime`, `@shared`, `@emit`, `@build`, `@test` on directives, `@define` and friends). Comptime-only and shared includes, emitted directives and mode gates use `#pragma cccc` blocks and the mode macros; a comptime block's `#define` is now an ordinary file-scope macro | 8 |
 | System headers in comptime | `--comptime-include-all` is gone; a system header reaches comptime only through a `comptime` or `shared` block | no action: describes behaviour |
 | `mode`, `transparent_union`, `may_alias` | Errors in m0 (`attr_unsupported`); model each, or keep it an error. `[[gnu::may_alias]]` matters for type-punning libraries | 9 |
 | Inert GNU attributes | `visibility`, `section`, `weak`, `alias`, `target`, `always_inline`, `noinline`, `flatten`, `cold`, `hot`, `used` are recognized and ignored (no apply handler), not implemented as PLAN-m0's "What stays" implies. Decide per attribute in the attribute pass-through item | 9 |
+| Repetition groups in syntax macros | `$( ... ),*` in patterns and templates (sr.ht #1704); step 5 ships without them, several cases cover most alternatives | m2+ |
 | gcc/clang disagreements | Fixed answers since step 11 (`docs/types.md`); a `-c=native` host compiler of the other family can disagree on `__builtin_types_compatible_p` | m2+ |
 | `-E` re-spelling | Kept in a reduced form (cccc attributes dropped, standard ones follow `--std`, the rest print as `__attribute__`); the issue listed it for removal. Revisit with the attribute pass-through item | 9 |
 | Self-hosting | Gone in m0 with `--use-system-headers`: cccc no longer compiles itself. Returns when the bundled C23 header set is complete enough to build cccc's own sources (`docs/selfhosting.md` is a stub until then) | m2+ |

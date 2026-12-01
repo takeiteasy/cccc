@@ -27,9 +27,9 @@ The comptime engine lives in cccc: the core offers mid-parse callbacks and a "ru
 |---|---|---|
 | C89–C23 | Kept | — |
 | Comptime, reflection, `Quote()` | Kept; API pruned in m0, redesigned in m1 | — |
-| `@name` shorthand | Cut; `[[cccc::name]]` only | Syntax macro (m1) |
+| `@name` shorthand | Cut; `[[cccc::name]]` only, and `@` is an error | — |
 | `^^name` | Becomes the keyword builtin `__cccc_reflect(name)` | Prefix operator definition (m1) |
-| Backtick templates | Cut | Reader (m1) |
+| Backtick templates | Cut | Built-in readers (m1 step 5) |
 | Directive routes (`@comptime`, `@shared`, `@emit`, `@build`, `@test` on `#include`, `#define`, `#ifdef`, ...) | Cut for good. Comptime-only includes go in `#pragma cccc comptime begin`/`end`, emitted ones in `#pragma cccc emit begin`/`end`, mode gates use `__CCCC_BUILD_MODE__`/`__CCCC_TEST_MODE__`. File-scope macros are visible to comptime; `#pragma cccc shared begin`/`end` sends an include in a comptime block or extra input to runtime code too | — |
 | `#pragma cccc` set | Kept built in: `comptime`, `emit`, `shared`, `suite`, `config`, `link` (`checked` goes with checked pointers) | Pragma definitions (m1); all but `comptime` move to libraries (m2+) |
 | Templates, `@specialize`, packs | Cut | Hooks + passes (m2+) |
@@ -94,5 +94,4 @@ Rebuilt on [m1](PLAN-m1.md), roughly in order: methods and operators, derive, te
 | Question | Options |
 |---|---|
 | When to rewrite the preprocessor, parser and AST | Decided per subsystem by the size of the rewrite: small ones during m1 alongside the seams, large ones after m1 |
-| Readers and the preprocessor | Before or after preprocessing; how a reader's text ends |
 | Diagnostics on lowered output | `#line` mapping, or cccc's own checks |
