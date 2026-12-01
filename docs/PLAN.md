@@ -1,6 +1,6 @@
 # Lean plan: a C23 core with comptime on top
 
-**Status: m0 done; m1 not started.** Branch `lean`, pushed to `origin` and `mirror`. Tickets are GitHub issues on `takeiteasy/cccc`; trunk's sr.ht tickets move to GitHub when `lean` merges into trunk. If the fork fails, trunk continues unchanged.
+**Status: m0 done; m1 planned, not started ([epic #43](https://github.com/takeiteasy/cccc/issues/43)).** Branch `lean`, pushed to `origin` and `mirror`. Tickets are GitHub issues on `takeiteasy/cccc`; trunk's sr.ht tickets move to GitHub when `lean` merges into trunk. If the fork fails, trunk continues unchanged.
 
 `lean` cuts cccc down to standard C23 plus comptime, then rebuilds the extensions as comptime libraries on a small set of extension points. Old trunk is the reference implementation for everything that comes back.
 
