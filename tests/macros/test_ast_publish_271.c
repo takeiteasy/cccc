@@ -3,8 +3,8 @@
 [[cccc::comptime]]
 void publish_proto(void) {
     Type *int_ty = GetType("int");
-    Obj  *proto  = FunctionPrototype("published_add_one", int_ty);
-    FunctionAddParam(proto, "x", int_ty);
+    Obj  *proto  = FnPrototype("published_add_one", int_ty);
+    FnAddParam(proto, "x", int_ty);
     PublishNode(proto);
 }
 publish_proto();
@@ -13,8 +13,8 @@ publish_proto();
 void define_published_fn(void) {
     Type *int_ty = GetType("int");
     Obj  *fn     = MakeFunction("published_add_one", int_ty);
-    FunctionSetBody(fn, MakeReturn(MakeBinary(NK_ADD, MakeParamRef(fn, "x"),
-                                              MakeIntLiteral(1))));
+    FnSetBody(fn, MakeReturn(MakeBinary(NK_ADD, MakeParamRef(fn, "x"),
+                                        MakeIntLiteral(1))));
 }
 define_published_fn();
 
@@ -43,7 +43,7 @@ publish_global_and_types();
 [[cccc::comptime]]
 void forward_alias_still_works(void) {
     Type *int_ty = GetType("int");
-    Obj  *proto  = FunctionPrototype("published_alias_fn", int_ty);
+    Obj  *proto  = FnPrototype("published_alias_fn", int_ty);
     PublishNode(proto);
 }
 forward_alias_still_works();
@@ -52,7 +52,7 @@ forward_alias_still_works();
 void define_alias_fn(void) {
     Type *int_ty = GetType("int");
     Obj  *fn     = MakeFunction("published_alias_fn", int_ty);
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(5)));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(5)));
 }
 define_alias_fn();
 

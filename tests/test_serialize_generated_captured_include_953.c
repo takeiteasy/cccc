@@ -11,8 +11,8 @@
 void gen(void) {
     Type *t  = GetType("LObj");
     Obj  *fn = MakeFunction("touch_lobj", GetType("int"));
-    FunctionAddParam(fn, "p", MakePointer(t));
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(0)));
+    FnAddParam(fn, "p", MakePointer(t));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(0)));
     PublishNode(fn);
 }
 gen();

@@ -8,12 +8,12 @@
 void gen_pick_or_default(void) {
     Type *int_ty = GetType("int");
     Obj  *fn     = MakeFunction("pick_or_default", int_ty);
-    FunctionAddParam(fn, "a", int_ty);
-    FunctionAddParam(fn, "b", int_ty);
+    FnAddParam(fn, "a", int_ty);
+    FnAddParam(fn, "b", int_ty);
     Node *a = MakeParamRef(fn, "a");
     Node *b = MakeParamRef(fn, "b");
     WithFn(fn) {
-        FunctionSetBody(fn, Quote("if (!$1) $1 = $2; return $1;", a, b));
+        FnSetBody(fn, Quote("if (!$1) $1 = $2; return $1;", a, b));
     }
 }
 gen_pick_or_default();

@@ -16,7 +16,7 @@ int forwarded(int n) {
 [[cccc::comptime]]
 void gen(void) {
     Obj *fn = MakeFunction("f", GetType("int"));
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(forwarded(41))));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(forwarded(41))));
 }
 gen();
 

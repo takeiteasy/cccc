@@ -9,14 +9,14 @@ A comptime function called at file scope runs before the main parse. CCCC forwar
 ```c
 [[cccc::comptime]] void generate_answer(void) {
     Obj *fn = MakeFunction("answer", GetType("int"));
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(42)));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(42)));
 }
 generate_answer();
 
 int main(void) { return answer(); }
 ```
 
-In `-c=generated` and `-m` output each generated function gets a prototype ahead of any other generated function that calls it, so mutual recursion compiles under a plain `cc`. A `FunctionPrototype()` with no body is emitted as a bare declaration.
+In `-c=generated` and `-m` output each generated function gets a prototype ahead of any other generated function that calls it, so mutual recursion compiles under a plain `cc`. A `FnPrototype()` with no body is emitted as a bare declaration.
 
 ### Arguments
 

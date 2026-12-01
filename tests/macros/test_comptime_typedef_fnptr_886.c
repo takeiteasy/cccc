@@ -23,7 +23,7 @@ void gen(void) {
     fn_t  f  = add_one;
     myint r  = f(41);
     Obj  *fn = MakeFunction("result", GetType("int"));
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(r)));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(r)));
 }
 gen();
 #pragma cccc comptime end

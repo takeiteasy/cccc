@@ -9,7 +9,7 @@ int get_secret(void) {
 [[cccc::comptime]]
 void generate_result(void) {
     Obj *fn = MakeFunction("result", GetType("int"));
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(get_secret())));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(get_secret())));
 }
 
 generate_result();

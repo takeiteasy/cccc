@@ -5679,7 +5679,7 @@ void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
                     }
                     free(needed.data);
                 }
-                // A FunctionPrototype()+PublishNode() that never gets a
+                // A FnPrototype()+PublishNode() that never gets a
                 // body still needs to reach the output -- previously
                 // dropped entirely by this loop's `!is_definition &&
                 // !body` skip.
@@ -6252,7 +6252,7 @@ void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
             // could conflict with the real one from a re-emitted header.
             if (obj->is_implicit)
                 continue;
-            // #956: a FunctionPrototype()+PublishNode() generated function
+            // #956: a FnPrototype()+PublishNode() generated function
             // has no obj->tok (it was synthesized, not parsed from any
             // file), so the from_primary check below would always drop
             // it -- treat every macro-generated prototype as eligible

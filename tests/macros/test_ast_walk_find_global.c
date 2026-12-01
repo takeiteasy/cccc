@@ -6,15 +6,14 @@
     if (!fn || !ObjIsDefinition(fn))
         return MakeIntLiteral(0);
     Node *body = FnBody(fn);
-    if (!body || GetNodeKind(body) != NK_BLOCK)
+    if (!body || NodeKind(body) != NK_BLOCK)
         return MakeIntLiteral(0);
     Node *ret = BlockAt(body, 0);
-    if (GetNodeKind(ret) != NK_RETURN)
+    if (NodeKind(ret) != NK_RETURN)
         return MakeIntLiteral(0);
     // The returned expression is typed: its type is int.
     Node *value = StripImplicit(NodeLhs(ret));
-    if (GetNodeKind(value) != NK_NUM ||
-        GetTypeKind(GetNodeType(value)) != TK_INT)
+    if (NodeKind(value) != NK_NUM || TypeKind(NodeType(value)) != TK_INT)
         return MakeIntLiteral(0);
     return MakeIntLiteral((int)NodeIntValue(value));
 }

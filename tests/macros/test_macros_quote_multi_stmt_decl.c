@@ -8,10 +8,10 @@
 void gen_next(void) {
     Type *int_ty = GetType("int");
     Obj  *fn     = MakeFunction("next_after", int_ty);
-    FunctionAddParam(fn, "n", int_ty);
+    FnAddParam(fn, "n", int_ty);
     Node *n = MakeParamRef(fn, "n");
     WithFn(fn) {
-        FunctionSetBody(fn, Quote("int t = $1; return t + 1;", n));
+        FnSetBody(fn, Quote("int t = $1; return t + 1;", n));
     }
 }
 gen_next();

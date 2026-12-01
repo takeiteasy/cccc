@@ -17,7 +17,7 @@ void bump10(void) { gx += 10; }
 void gen(void) {
     Obj *fn = MakeFunction("f", GetType("int"));
     WithFn(fn) {
-        FunctionSetBody(fn, Quote("{ bump10(); return 7; }"));
+        FnSetBody(fn, Quote("{ bump10(); return 7; }"));
     }
     PublishNode(fn);
 }

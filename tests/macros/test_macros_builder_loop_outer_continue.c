@@ -18,8 +18,8 @@ void gen(void) {
         LoopSetBody(outer,
                     Quote("{ $1++; $2; int v[$1]; $3 += 100; }", rounds,
                           inner, hits));
-        FunctionSetBody(fn, Quote("{ $1 = 0; $2 = 0; $3; return $1; }", hits,
-                                  rounds, outer));
+        FnSetBody(fn, Quote("{ $1 = 0; $2 = 0; $3; return $1; }", hits, rounds,
+                            outer));
     }
 }
 gen();

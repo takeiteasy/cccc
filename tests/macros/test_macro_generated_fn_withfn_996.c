@@ -10,7 +10,7 @@
 void gen(void) {
     Obj *fn = MakeFunction("gen_add_withfn", GetType("int"));
     WithFn(fn) {
-        FunctionSetBody(fn, Quote("{ int x = 40; int y = 2; return x + y; }"));
+        FnSetBody(fn, Quote("{ int x = 40; int y = 2; return x + y; }"));
     }
     PublishNode(fn);
 }

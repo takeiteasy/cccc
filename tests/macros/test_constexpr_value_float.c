@@ -6,12 +6,12 @@ constexpr float  HALF  = 0.5f;
 
 [[cccc::comptime]]
 Node *get_scale(void) {
-    return GetConstexprValue("SCALE");
+    return ConstexprValue("SCALE");
 }
 
 [[cccc::comptime]]
 Node *get_half(void) {
-    return GetConstexprValue("HALF");
+    return ConstexprValue("HALF");
 }
 
 int main(void) {

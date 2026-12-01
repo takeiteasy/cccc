@@ -43,7 +43,7 @@ What a file-scope call declares belongs to its own input file: the types and typ
 | `MakeTypedef("MyInt", ...)` | `MyInt` is undefined |
 | `MakeFunction("made", ...)` | `int made(void);` is needed before a call |
 
-Generated names follow C linkage. A generated `static` function or variable (`FunctionSetStatic()`, `GlobalVarSetStatic()`) is private to its input, so each input generates its own `helper` and calls reach their own. Two inputs that each generate an external name stop at link time with `redefinition of 'helper'`. One input cannot generate a name twice: `MakeFunction()` and `GlobalVar()` report `expected unique generated function name` (or `global name`).
+Generated names follow C linkage. A generated `static` function or variable (`FnSetStatic()`, `GlobalVarSetStatic()`) is private to its input, so each input generates its own `helper` and calls reach their own. Two inputs that each generate an external name stop at link time with `redefinition of 'helper'`. One input cannot generate a name twice: `MakeFunction()` and `GlobalVar()` report `expected unique generated function name` (or `global name`).
 
 A header's comptime functions and variables are shared by every input that includes it. Two inputs may define the same name only with identical text; a different definition stops with `comptime function 'k' is already defined differently at a.c:1` (`comptime variable` for a variable).
 
@@ -79,7 +79,7 @@ Comptime code can call an ordinary function declared in a header, provided its d
 
 [[cccc::comptime]] void gen(void) {
     Obj *fn = MakeFunction("f", GetType("int"));
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(helper_double(21))));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(helper_double(21))));
 }
 gen();
 

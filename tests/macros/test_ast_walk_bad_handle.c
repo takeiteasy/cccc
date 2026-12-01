@@ -3,7 +3,7 @@
 // CCCC_EXPECT_STDERR: compile-time macro 'probe' aborted
 [[cccc::comptime]]
 Node *probe(void) {
-    NodeKind k = GetNodeKind((Node *)8);
+    NodeKind k = NodeKind((Node *)8);
     return __builtin_ast_int_literal(k == NK_NULL_EXPR ? 1 : 42);
 }
 

@@ -25,8 +25,7 @@ int time_type_size(void) {
 [[cccc::comptime]]
 void gen_answer(void) {
     Obj *fn = MakeFunction("include_spacing_answer", GetType("int"));
-    FunctionSetBody(
-        fn, MakeReturn(MakeIntLiteral(time_type_size() ? 42 : 1)));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(time_type_size() ? 42 : 1)));
 }
 
 gen_answer();

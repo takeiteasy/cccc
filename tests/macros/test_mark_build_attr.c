@@ -5,9 +5,9 @@
 [[cccc::comptime]]
 void gen_build_fn(void) {
     Obj *fn = MakeFunction("gen_build_entry", GetType("int"));
-    FunctionAddParam(fn, "ctx", MakePointer(GetType("Builder")));
+    FnAddParam(fn, "ctx", MakePointer(GetType("Builder")));
     WithFn(fn) {
-        FunctionSetBody(fn, Quote("return 42;"));
+        FnSetBody(fn, Quote("return 42;"));
     }
     PublishNode(fn);
     MarkAsBuild(fn);

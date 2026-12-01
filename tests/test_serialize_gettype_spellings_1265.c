@@ -30,7 +30,7 @@ gen_bytes();
 [[cccc::comptime]]
 void gen_ll(void) {
     Obj *fn = MakeFunction("get_ll_1265", GetType("long long"));
-    FunctionSetBody(fn, Quote("return 42;"));
+    FnSetBody(fn, Quote("return 42;"));
     PublishNode(fn);
 }
 gen_ll();
@@ -38,7 +38,7 @@ gen_ll();
 [[cccc::comptime]]
 void gen_ui(void) {
     Obj *fn = MakeFunction("get_ui_1265", GetType("int unsigned"));
-    FunctionSetBody(fn, Quote("return 7;"));
+    FnSetBody(fn, Quote("return 7;"));
     PublishNode(fn);
 }
 gen_ui();

@@ -18,7 +18,7 @@ void gen(void) {
     // Use an enumerator from the anonymous typedef and call the forwarded
     // helper, so both the enum-dedup path and #1243 body forwarding run.
     Obj *fn = MakeFunction("answer", GetType("int"));
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(helper(41) + V_B)));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(helper(41) + V_B)));
 }
 gen();
 

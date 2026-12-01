@@ -11,8 +11,7 @@
 [[cccc::comptime]]
 void gen(void) {
     Obj *fn = MakeFunction("use_it", GetType("int"));
-    FunctionSetBody(
-        fn, Quote("{ struct tm t; t.tm_year = 42; return t.tm_year; }"));
+    FnSetBody(fn, Quote("{ struct tm t; t.tm_year = 42; return t.tm_year; }"));
     PublishNode(fn);
 }
 gen();

@@ -21,10 +21,10 @@ MAIN='int main(void) { return conv(21.0) + 0; }'
 cat >f64.c <<'EOF2'
 [[cccc::comptime]] void gen(void) {
     Obj *fn = MakeFunction("conv", GetType("int"));
-    FunctionAddParam(fn, "x", GetType("double"));
+    FnAddParam(fn, "x", GetType("double"));
     WithFn(fn) {
         Node *x = MakeParamRef(fn, "x");
-        FunctionSetBody(fn, MakeReturn(MakeCast(MakeBinary(NK_MUL, x, MakeFloatLiteral(2.0)), GetType("int"))));
+        FnSetBody(fn, MakeReturn(MakeCast(MakeBinary(NK_MUL, x, MakeFloatLiteral(2.0)), GetType("int"))));
     }
 }
 gen();
@@ -36,10 +36,10 @@ MAIN='int main(void) { return conv(42.0f); }'
 cat >f32.c <<'EOF2'
 [[cccc::comptime]] void gen(void) {
     Obj *fn = MakeFunction("conv", GetType("int"));
-    FunctionAddParam(fn, "x", GetType("float"));
+    FnAddParam(fn, "x", GetType("float"));
     WithFn(fn) {
         Node *x = MakeParamRef(fn, "x");
-        FunctionSetBody(fn, MakeReturn(MakeCast(x, GetType("int"))));
+        FnSetBody(fn, MakeReturn(MakeCast(x, GetType("int"))));
     }
 }
 gen();
@@ -51,10 +51,10 @@ MAIN='int main(void) { return (int)conv(21.0); }'
 cat >u64.c <<'EOF2'
 [[cccc::comptime]] void gen(void) {
     Obj *fn = MakeFunction("conv", GetType("unsigned long long"));
-    FunctionAddParam(fn, "x", GetType("double"));
+    FnAddParam(fn, "x", GetType("double"));
     WithFn(fn) {
         Node *x = MakeParamRef(fn, "x");
-        FunctionSetBody(fn, MakeReturn(MakeCast(MakeBinary(NK_MUL, x, MakeFloatLiteral(2.0)), GetType("unsigned long long"))));
+        FnSetBody(fn, MakeReturn(MakeCast(MakeBinary(NK_MUL, x, MakeFloatLiteral(2.0)), GetType("unsigned long long"))));
     }
 }
 gen();
@@ -66,7 +66,7 @@ check u64 __cccc_f2u64
 cat >user_only.c <<'EOF2'
 [[cccc::comptime]] void gen(void) {
     Obj *fn = MakeFunction("conv", GetType("int"));
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(42)));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(42)));
 }
 gen();
 int user(double x) { return (int)x; }

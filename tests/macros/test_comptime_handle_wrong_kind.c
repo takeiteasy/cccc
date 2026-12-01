@@ -4,7 +4,7 @@
 [[cccc::comptime]]
 Node *probe(void) {
     Node *n = MakeIntLiteral(1);
-    return MakeIntLiteral(GetTypeKind((Type *)n));
+    return MakeIntLiteral(TypeKind((Type *)n));
 }
 
 int main(void) {

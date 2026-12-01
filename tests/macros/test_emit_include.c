@@ -9,7 +9,7 @@
 [[cccc::comptime]]
 void gen_answer(void) {
     Obj *fn = MakeFunction("get_answer", GetType("int"));
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(42)));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(42)));
 }
 
 gen_answer();

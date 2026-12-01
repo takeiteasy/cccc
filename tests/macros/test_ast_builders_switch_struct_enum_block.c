@@ -4,14 +4,14 @@
 Node *make_scoped_switch(void) {
     Type *int_ty = GetType("int");
     Obj  *fn     = MakeFunction("scoped_switch", int_ty);
-    FunctionAddParam(fn, "x", int_ty);
+    FnAddParam(fn, "x", int_ty);
 
     WithFn(fn) {
         Node *sw = MakeSwitch(MakeParamRef(fn, "x"));
         SwitchAddCase(sw, MakeIntLiteral(0), MakeReturn(MakeIntLiteral(10)));
         SwitchAddCase(sw, MakeIntLiteral(1), MakeReturn(MakeIntLiteral(20)));
         SwitchSetDefault(sw, MakeReturn(MakeIntLiteral(-1)));
-        FunctionSetBody(fn, sw);
+        FnSetBody(fn, sw);
     }
 
     return MakeIntLiteral(0);
@@ -22,13 +22,13 @@ make_scoped_switch();
 Node *make_explicit_switch(void) {
     Type *int_ty = GetType("int");
     Obj  *fn     = MakeFunction("explicit_switch", int_ty);
-    FunctionAddParam(fn, "x", int_ty);
+    FnAddParam(fn, "x", int_ty);
 
     WithFn(fn) {
         Node *sw = MakeSwitch(MakeParamRef(fn, "x"));
         SwitchAddCase(sw, MakeIntLiteral(0), MakeReturn(MakeIntLiteral(30)));
         SwitchSetDefault(sw, MakeReturn(MakeIntLiteral(-3)));
-        FunctionSetBody(fn, sw);
+        FnSetBody(fn, sw);
     }
 
     return MakeIntLiteral(0);
@@ -43,11 +43,11 @@ Node *make_scoped_struct(void) {
     StructAddField(point, "y", int_ty);
 
     Obj *fn = MakeFunction("scoped_point_sum", int_ty);
-    FunctionAddParam(fn, "p", MakePointer(point));
+    FnAddParam(fn, "p", MakePointer(point));
     Node *p = MakeParamRef(fn, "p");
     Node *x = MakeMember(MakeUnary(NK_DEREF, p), "x");
     Node *y = MakeMember(MakeUnary(NK_DEREF, MakeParamRef(fn, "p")), "y");
-    FunctionSetBody(fn, MakeReturn(MakeBinary(NK_ADD, x, y)));
+    FnSetBody(fn, MakeReturn(MakeBinary(NK_ADD, x, y)));
 
     return MakeIntLiteral(0);
 }
@@ -69,7 +69,7 @@ Node *make_scoped_block(void) {
     Node *block  = MakeBlock((Node *[]){0}, 0);
 
     BlockAddStmt(block, MakeReturn(MakeIntLiteral(6)));
-    FunctionSetBody(fn, block);
+    FnSetBody(fn, block);
 
     return MakeIntLiteral(0);
 }

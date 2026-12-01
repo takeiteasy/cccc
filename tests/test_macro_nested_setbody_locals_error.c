@@ -1,5 +1,5 @@
 // EXPECT_COMPILE_ERROR
-// CCCC_EXPECT_STDERR: error: FunctionSetBody: local 'a' was declared for
+// CCCC_EXPECT_STDERR: error: FnSetBody: local 'a' was declared for
 // function 'helper' while building it from inside function 'main'; wrap the
 // call in WithFn\(helper\)
 //
@@ -8,7 +8,7 @@
 // vm->compiler.current_fn == NULL -- the guarantee that no other function
 // already owns vm->compiler.locals. Here gen() is itself a comptime macro
 // invoked from *inside* main(), so current_fn is main (not NULL) while gen()
-// calls MakeFunction()+FunctionSetBody(fn, Quote(...)) on a completely
+// calls MakeFunction()+FnSetBody(fn, Quote(...)) on a completely
 // different function (helper) without WithFn(helper). Before this fix, the
 // Quote()-declared locals 'a'/'b' stayed misattached to main's own locals
 // list, silently producing broken -m/-c=native output (both declared inside
@@ -22,7 +22,7 @@
 [[cccc::comptime]]
 Node *gen(void) {
     Obj *fn = MakeFunction("helper", GetType("int"));
-    FunctionSetBody(fn, Quote("{ int a = 40; int b = 2; return a + b; }"));
+    FnSetBody(fn, Quote("{ int a = 40; int b = 2; return a + b; }"));
     PublishNode(fn);
     return Quote("0");
 }

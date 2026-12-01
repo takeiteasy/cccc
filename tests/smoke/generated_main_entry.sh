@@ -7,7 +7,7 @@ cat >gen_main.c <<'EOS'
 void gen_program(void) {
     Obj *m = MakeFunction("main", GetType("int"));
     WithFn(m) {
-        FunctionSetBody(m, Quote("{ int n = 0; for (int i = 0; i < 7; i++) n += 6; return n; }"));
+        FnSetBody(m, Quote("{ int n = 0; for (int i = 0; i < 7; i++) n += 6; return n; }"));
     }
 }
 gen_program();

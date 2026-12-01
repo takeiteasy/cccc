@@ -34,7 +34,7 @@ block; parameters and compiler temporaries are left out.
 
 | Task | API |
 |------|-----|
-| Kind and type | `GetNodeKind(n)` returns an `NK_*` value; `GetNodeType(n)` returns the resolved `Type *` |
+| Kind and type | `NodeKind(n)` returns an `NK_*` value; `NodeType(n)` returns the resolved `Type *` |
 | Statements of a block | `BlockCount(n)`, `BlockAt(n, i)`, or `NodeBody(n)` then `NodeNext` |
 | Operands | `NodeLhs`, `NodeRhs`, `NodeCond`, `NodeThen`, `NodeElse`, `NodeInit`, `NodeInc` |
 | Calls | `CallCallee(n)`, `CallArgCount(n)`, `CallArgAt(n, i)` |
@@ -67,7 +67,7 @@ Which operands each kind uses:
 | `NK_FUNCALL` | the call accessors |
 | `NK_BLOCK`, `NK_STMT_EXPR` | the block accessors |
 | `NK_VAR` | `NodeVarObj` |
-| `NK_NUM` | `NodeIntValue` or `NodeFloatValue`, by `GetNodeType` |
+| `NK_NUM` | `NodeIntValue` or `NodeFloatValue`, by `NodeType` |
 | `NK_GOTO` | `LabelName` (`NULL` for `break` and `continue`), `GotoJumpKind` |
 | `NK_LABEL` | `LabelName`, `NodeLhs` (the labelled statement) |
 | `NK_LABEL_VAL` (`&&name`) | `LabelName` |
@@ -102,7 +102,7 @@ written in the source.
 `break` and `continue` are `NK_GOTO` nodes with no label name:
 
 ```c
-if (GetNodeKind(n) == NK_GOTO) {
+if (NodeKind(n) == NK_GOTO) {
     switch (GotoJumpKind(n)) {
         case AST_JUMP_GOTO:     /* LabelName(n) is the target */ break;
         case AST_JUMP_BREAK:    break;
@@ -123,7 +123,7 @@ value; both return 0 for another kind.
 |-----------|--------------|
 | `AST_BITOP_CLZ`, `_CTZ`, `_FFS` | 32 for `__builtin_clz`, 64 for `__builtin_clzll` |
 | `AST_BITOP_BSWAP` | 16, 32 or 64 |
-| `AST_BITOP_POPCOUNT`, `_PARITY` | 0 (the width of the argument is `GetNodeType(NodeLhs(n))`) |
+| `AST_BITOP_POPCOUNT`, `_PARITY` | 0 (the width of the argument is `NodeType(NodeLhs(n))`) |
 
 `AST_OVERFLOW_ADD`, `_SUB` and `_MUL` are `__builtin_add_overflow` and its two
 siblings; the result pointer is the third argument.
@@ -138,7 +138,7 @@ with a name and arguments.
 [[cccc::comptime(attribute("inspect"))]] void inspect(AttrTarget *target) {
     Node *ret = BlockAt(FnBody(AttrTargetObj(target)), 0);
     Node *call = StripImplicit(NodeLhs(ret));   // answer(42)
-    // GetNodeKind(call) == NK_MACRO_CALL, MacroCallName(call) is "answer"
+    // NodeKind(call) == NK_MACRO_CALL, MacroCallName(call) is "answer"
 }
 ```
 
@@ -160,15 +160,15 @@ A handler that rejects `==` and `!=` on floating-point values:
 [[cccc::comptime]] void check(Node *n) {
     if (!n)
         return;
-    NodeKind k = GetNodeKind(n);
+    NodeKind k = NodeKind(n);
     if (k == NK_BLOCK || k == NK_STMT_EXPR) {
         for (int i = 0; i < BlockCount(n); i++)
             check(BlockAt(n, i));
         return;
     }
     if (k == NK_EQ || k == NK_NE) {
-        Type *t = GetNodeType(StripImplicit(NodeLhs(n)));
-        if (t && (GetTypeKind(t) == TK_DOUBLE || GetTypeKind(t) == TK_FLOAT))
+        Type *t = NodeType(StripImplicit(NodeLhs(n)));
+        if (t && (TypeKind(t) == TK_DOUBLE || TypeKind(t) == TK_FLOAT))
             MacroErrorAt(0, "floating-point comparison is an error: use a tolerance");
     }
     check(NodeCond(n));

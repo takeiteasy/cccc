@@ -49,7 +49,7 @@
  * void emit_helpers(void) {
  *     Obj *fn = MakeFunction("helper", GetType("int"));
  *     WithFn(fn) {
- *         FunctionSetBody(fn, Quote("return 42;"));
+ *         FnSetBody(fn, Quote("return 42;"));
  *     }
  *     PublishNode(fn);
  *     // no return needed
@@ -110,7 +110,7 @@ typedef struct __CCCC_TAG(VirtualMachine) VirtualMachine;
 
 /*! @brief Opaque compiler type descriptor (primitive, pointer, array,
  *           function, struct/union, or enum). Inspect it with the
- *           @c GetTypeKind / @c Type* family of macros. */
+ *           @c TypeKind / @c Type* family of macros. */
 typedef struct __CCCC_TAG(Type) Type;
 
 /*! @brief Opaque AST node (expression, statement, or literal). Built with
@@ -148,7 +148,7 @@ typedef struct __CCCC_TAG(AttrTarget) AttrTarget;
 /*! @brief Discriminates the kind of a Type: primitive, pointer, array,
  *           function, struct/union, or enum.
  * @details Mirrors the subset of cccc.h's internal @c TypeKind relevant to
- *             comptime functions. Query it via @c GetTypeKind(ty). */
+ *             comptime functions. Query it via @c TypeKind(ty). */
 typedef enum {
     TK_VOID    = 0,
     TK_BOOL    = 1,
@@ -169,7 +169,7 @@ typedef enum {
 } TypeKind;
 
 /*! @brief Discriminates the operator/statement kind of a Node, e.g. as passed
- *           to @c MakeBinary / @c MakeUnary, returned by @c GetNodeKind, or
+ *           to @c MakeBinary / @c MakeUnary, returned by @c NodeKind, or
  *           matched against a node's @c ->kind field.
  * @details Mirrors cccc.h's internal @c ND_* node kinds one for one; the
  *             numeric values are identical. */
@@ -264,7 +264,7 @@ typedef enum {
 } AstOverflowOp;
 
 /*! @brief Discriminates the kind of declaration an AttrTarget refers to,
- *           returned by @c GetAttrTargetKind(target) inside a custom
+ *           returned by @c AttrTargetKind(target) inside a custom
  *           @c \@attribute handler. */
 typedef enum {
     ATTR_TARGET_TYPEDEF  = 1,
@@ -514,7 +514,7 @@ Type *__builtin_ast_get_type(const char *name);
 /*! @brief Return the TypeKind tag of a type.
  * @param ty The type to inspect.
  * @return The type kind (TK_INT, TK_STRUCT, TK_PTR, ...).
- * @details Convenience wrapper: GetTypeKind(ty).
+ * @details Convenience wrapper: TypeKind(ty).
  */
 TypeKind __builtin_ast_type_kind(Type *ty);
 
@@ -899,14 +899,14 @@ Obj *__builtin_ast_obj_next(Obj *obj);
 /*! @brief Return the kind of a node.
  * @param node The node to inspect.
  * @return The NodeKind, or NK_NULL_EXPR for NULL.
- * @details Convenience wrapper: GetNodeKind(node).
+ * @details Convenience wrapper: NodeKind(node).
  */
 NodeKind __builtin_ast_node_kind(Node *node);
 
 /*! @brief Return the resolved type of an expression node.
  * @param node The node to inspect.
  * @return The Type*, or NULL for statements and untyped nodes.
- * @details Convenience wrapper: GetNodeType(node).
+ * @details Convenience wrapper: NodeType(node).
  */
 Type *__builtin_ast_node_type(Node *node);
 
@@ -1768,7 +1768,7 @@ void __builtin_emit_directive(const char *line);
  * @param type The parameter type.
  * @details Parameters are added in order. Call this multiple times
  *             for multiple parameters.  Convenience wrapper:
- *             FunctionAddParam(fn, name, type).
+ *             FnAddParam(fn, name, type).
  */
 void __builtin_ast_function_add_param(Obj *fn, const char *name, Type *type);
 
@@ -1776,28 +1776,28 @@ void __builtin_ast_function_add_param(Obj *fn, const char *name, Type *type);
  * @param fn The function object.
  * @param body The function body (a statement or block node).
  * @details If body is not already a NK_BLOCK, it will be wrapped in one.
- *             Convenience wrapper: FunctionSetBody(fn, body).
+ *             Convenience wrapper: FnSetBody(fn, body).
  */
 void __builtin_ast_function_set_body(Obj *fn, Node *body);
 
 /*! @brief Set whether a function has static linkage.
  * @param fn The function object.
  * @param is_static True for static linkage, false for external.
- * @details Convenience wrapper: FunctionSetStatic(fn, is_static).
+ * @details Convenience wrapper: FnSetStatic(fn, is_static).
  */
 void __builtin_ast_function_set_static(Obj *fn, bool is_static);
 
 /*! @brief Set whether a function is inline.
  * @param fn The function object.
  * @param is_inline True for inline, false otherwise.
- * @details Convenience wrapper: FunctionSetInline(fn, is_inline).
+ * @details Convenience wrapper: FnSetInline(fn, is_inline).
  */
 void __builtin_ast_function_set_inline(Obj *fn, bool is_inline);
 
 /*! @brief Set whether a function is variadic.
  * @param fn The function object.
  * @param is_variadic True for variadic, false otherwise.
- * @details Convenience wrapper: FunctionSetVariadic(fn, is_variadic).
+ * @details Convenience wrapper: FnSetVariadic(fn, is_variadic).
  */
 void __builtin_ast_function_set_variadic(Obj *fn, bool is_variadic);
 
@@ -1806,10 +1806,10 @@ void __builtin_ast_function_set_variadic(Obj *fn, bool is_variadic);
  * @param name The function name.
  * @param return_type The return type.
  * @return The declaration Obj*, or NULL on error.
- * @details Use FunctionAddParam to add parameters and
+ * @details Use FnAddParam to add parameters and
  *             PublishNode to expose it in scope. A subsequent
  *             MakeFunction call with the same name will reuse this Obj and
- *             fill in the body.  Convenience wrapper: FunctionPrototype(name,
+ *             fill in the body.  Convenience wrapper: FnPrototype(name,
  * return_type).
  */
 Obj *__builtin_ast_function_prototype(const char *name, Type *return_type);
@@ -2130,10 +2130,10 @@ const char *__builtin_dump_ast_gen_to_string(Node *node);
 #define GetType(name) __builtin_ast_get_type(name)
 
 // Type introspection — no VM needed
-/*! @def GetTypeKind
+/*! @def TypeKind
  * @brief Return the TypeKind tag of a type.
  * @param ty The type to inspect. */
-#define GetTypeKind(ty) __builtin_ast_type_kind(ty)
+#define TypeKind(ty) __builtin_ast_type_kind(ty)
 /*! @def TypeSize
  * @brief Return @c sizeof(ty) in bytes.
  * @param ty The type to inspect. */
@@ -2628,14 +2628,14 @@ const char *__builtin_dump_ast_gen_to_string(Node *node);
  * @brief Return the next Obj in the list that holds obj.
  * @param obj A parameter, local or global Obj. */
 #define ObjNext(obj) __builtin_ast_obj_next(obj)
-/*! @def GetNodeKind
+/*! @def NodeKind
  * @brief Return the kind of a node.
  * @param node The node to inspect. */
-#define GetNodeKind(node) __builtin_ast_node_kind(node)
-/*! @def GetNodeType
+#define NodeKind(node) __builtin_ast_node_kind(node)
+/*! @def NodeType
  * @brief Return the resolved type of an expression node.
  * @param node The node to inspect. */
-#define GetNodeType(node) __builtin_ast_node_type(node)
+#define NodeType(node) __builtin_ast_node_type(node)
 /*! @def NodeNext
  * @brief Return the next node in a statement or argument list.
  * @param node The node to inspect. */
@@ -2849,10 +2849,10 @@ const char *__builtin_dump_ast_gen_to_string(Node *node);
  * @brief Return the result pointer of an NK_OVERFLOW_ARITH.
  * @param node An NK_OVERFLOW_ARITH node. */
 #define OverflowResultPtr(node) __builtin_ast_overflow_result_ptr(node)
-/*! @def GetAttrTargetKind
+/*! @def AttrTargetKind
  * @brief Return the kind of declaration decorated by a custom attribute.
  * @param target The attribute target to inspect. */
-#define GetAttrTargetKind(target) __builtin_attr_target_kind(target)
+#define AttrTargetKind(target) __builtin_attr_target_kind(target)
 /*! @def AttrTargetName
  * @brief Return the decorated declaration's source name, when available.
  * @param target The attribute target to inspect. */
@@ -2973,15 +2973,15 @@ const char *__builtin_dump_ast_gen_to_string(Node *node);
  * @brief Emit one raw preprocessor directive line into generated output.
  * @param line Complete directive text, for example "#ifdef _WIN32". */
 #define EmitDirective(line) __builtin_emit_directive(line)
-/*! @def FunctionAddParam
+/*! @def FnAddParam
  * @brief Add a parameter to a function.
  * @param fn The function object.
  * @param name The parameter name.
  * @param type The parameter type.
  * @details Call once per parameter, in order. */
-#define FunctionAddParam(fn, name, type)                                       \
+#define FnAddParam(fn, name, type)                                             \
     __builtin_ast_function_add_param(fn, name, type)
-/*! @def FunctionSetBody
+/*! @def FnSetBody
  * @brief Set the body of a function.
  * @param fn The function object.
  * @param body The function body (a statement or block node).
@@ -2992,37 +2992,37 @@ const char *__builtin_dump_ast_gen_to_string(Node *node);
  *          @c WithFn is still required to give @c Quote("return x;") the
  *          function's return type for its implicit cast, and to target
  *          @c MakeLocalVar at @c fn from outside a template. */
-#define FunctionSetBody(fn, body) __builtin_ast_function_set_body(fn, body)
-/*! @def FunctionSetStatic
+#define FnSetBody(fn, body) __builtin_ast_function_set_body(fn, body)
+/*! @def FnSetStatic
  * @brief Set whether a function has static linkage.
  * @param fn The function object.
  * @param is_static True for static linkage, false for external. */
-#define FunctionSetStatic(fn, is_static)                                       \
+#define FnSetStatic(fn, is_static)                                             \
     __builtin_ast_function_set_static(fn, is_static)
-/*! @def FunctionSetInline
+/*! @def FnSetInline
  * @brief Set whether a function is inline.
  * @param fn The function object.
  * @param is_inline True for inline, false otherwise. */
-#define FunctionSetInline(fn, is_inline)                                       \
+#define FnSetInline(fn, is_inline)                                             \
     __builtin_ast_function_set_inline(fn, is_inline)
-/*! @def FunctionSetVariadic
+/*! @def FnSetVariadic
  * @brief Set whether a function is variadic.
  * @param fn The function object.
  * @param is_variadic True for variadic, false otherwise. */
-#define FunctionSetVariadic(fn, is_variadic)                                   \
+#define FnSetVariadic(fn, is_variadic)                                         \
     __builtin_ast_function_set_variadic(fn, is_variadic)
 
 // Ticket #171: function forward declaration / prototype builder
-// Creates a declaration-only Obj (no body); use FunctionAddParam for
+// Creates a declaration-only Obj (no body); use FnAddParam for
 // parameters and PublishNode to make it visible in scope.
-/*! @def FunctionPrototype
+/*! @def FnPrototype
  * @brief Create a function forward declaration (prototype) without a body.
  * @param name The function name.
  * @param ret The return type.
- * @details Use FunctionAddParam for parameters and PublishNode to expose it in
- * scope. A published prototype that never receives a body via FunctionSetBody
+ * @details Use FnAddParam for parameters and PublishNode to expose it in
+ * scope. A published prototype that never receives a body via FnSetBody
  * still appears in `-c=generated`/`-m` output as a bare declaration. */
-#define FunctionPrototype(name, ret) __builtin_ast_function_prototype(name, ret)
+#define FnPrototype(name, ret) __builtin_ast_function_prototype(name, ret)
 
 // Mode attribute registration for AST-generated functions.
 // Ticket #619: generic attribute application and convenience shorthands.
@@ -3164,17 +3164,17 @@ Node *__builtin_get_comptime_member(const char *var_name, const char *field);
  *         Never NULL.
  * @details Errors at compile time if @a name does not refer to a visible
  *             @c constexpr variable.  Convenience wrapper:
- *             GetConstexprValue(name).
+ *             ConstexprValue(name).
  */
 Node *__builtin_get_constexpr_value(const char *name);
 
-/*! @def GetConstexprValue
+/*! @def ConstexprValue
  * @brief Read the evaluated initializer of a global constexpr variable as an
  * AST literal node.
  * @param name The constexpr variable's name.
  * @details Errors at compile time if name does not refer to a visible constexpr
  * variable. */
-#define GetConstexprValue(name) __builtin_get_constexpr_value(name)
+#define ConstexprValue(name) __builtin_get_constexpr_value(name)
 
 // ============================================================================
 // Initializer Builders (ticket #296)
@@ -3259,7 +3259,7 @@ Node *__builtin_ast_init_struct(Type *ty, const char **fields, Node **values,
 // Function-building context (ticket #148)
 // Usage:
 //   WithFn(fn) {
-//       FunctionSetBody(fn, Quote("return 42;"));
+//       FnSetBody(fn, Quote("return 42;"));
 //   }
 // Inside the block, current_fn is set to fn so Quote("return x;") casts
 // to the correct return type.  The pop always runs even on early exit.

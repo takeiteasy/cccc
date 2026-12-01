@@ -15,11 +15,11 @@
     Node *found = 0;
     for (int i = 0; i < BlockCount(body); i++) {
         Node *s = BlockAt(body, i);
-        if (GetNodeKind(s) == NK_RETURN)
+        if (NodeKind(s) == NK_RETURN)
             found = StripImplicit(NodeLhs(s));
     }
     expect(__LINE__, found != 0);
-    expect(__LINE__, GetNodeKind(found) == NK_MACRO_CALL);
+    expect(__LINE__, NodeKind(found) == NK_MACRO_CALL);
     expect(__LINE__, MacroCallName(found)[0] == 'a');
     expect(__LINE__, MacroCallArgCount(found) == 1);
     expect(__LINE__, MacroCallArgAt(found, 1) == 0);
@@ -31,7 +31,7 @@
 
     Obj *r = MakeFunction("walk_result", GetType("int"));
     WithFn(r) {
-        FunctionSetBody(r, MakeReturn(MakeIntLiteral(42)));
+        FnSetBody(r, MakeReturn(MakeIntLiteral(42)));
     }
     PublishNode(r);
 }

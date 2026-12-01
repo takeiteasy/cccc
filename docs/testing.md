@@ -126,7 +126,7 @@ in the attribute string — the same options available in `[[cccc::test(...)]]`:
 [[cccc::comptime]]
 void gen_tests(void) {
     Obj *fn = MakeFunction("my_generated_test", GetType("void"));
-    WithFn(fn) { FunctionSetBody(fn, Quote("return;")); }
+    WithFn(fn) { FnSetBody(fn, Quote("return;")); }
     PublishNode(fn);
 
     // All test options inline — same syntax as [[cccc::test(...)]]

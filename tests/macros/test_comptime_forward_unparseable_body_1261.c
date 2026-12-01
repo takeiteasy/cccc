@@ -16,7 +16,7 @@
 [[cccc::comptime]]
 void gen(void) {
     Obj *fn = MakeFunction("f", GetType("int"));
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(rt_log("hi"))));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(rt_log("hi"))));
 }
 gen();
 

@@ -27,7 +27,7 @@ int check(void) {
 [[cccc::comptime]]
 void gen(void) {
     Obj *fn = MakeFunction("result", GetType("int"));
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(check())));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(check())));
 }
 gen();
 

@@ -11,7 +11,7 @@ unsigned long strlen(const char *s);
 void gen(void) {
     unsigned long (*p)(const char *) = strlen;
     Obj *fn = MakeFunction("f", GetType("int"));
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral((int)p("comptime!") + 33)));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral((int)p("comptime!") + 33)));
 }
 gen();
 

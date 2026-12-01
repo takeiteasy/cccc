@@ -6,7 +6,7 @@ cat >gen.c <<'EOS'
 [[cccc::comptime]]
 void gen(void) {
     Obj *fn = MakeFunction("c_generated_answer", GetType("int"));
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(42)));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(42)));
     PublishNode(fn);
 }
 gen();

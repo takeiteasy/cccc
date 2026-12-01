@@ -9,7 +9,7 @@
 void gen(void) {
     int (*p)(int) = helper_double;
     Obj *fn       = MakeFunction("f", GetType("int"));
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(p(21))));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(p(21))));
 }
 gen();
 

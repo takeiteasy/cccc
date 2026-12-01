@@ -8,7 +8,7 @@
 
 [[cccc::comptime]] void gen_1262(void) {
     Obj *fn = MakeFunction("answer_1262", GetType("int"));
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(42)));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(42)));
     PublishNode(fn);
 }
 

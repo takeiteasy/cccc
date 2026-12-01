@@ -12,7 +12,7 @@
 [[cccc::comptime]]
 void gen(void) {
     Obj *fn = MakeFunction("f", GetType("int"));
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(helper_double(21))));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(helper_double(21))));
 }
 gen();
 

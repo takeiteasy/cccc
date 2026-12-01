@@ -24,7 +24,7 @@ grep -q "MyInt" err.txt || fail "MyInt not reported: $(cat err.txt)"
 cat >k.c <<'EOS'
 [[cccc::comptime]] void gen_k(void) {
     Obj *fn = MakeFunction("made_in_k", GetType("int"));
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(40)));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(40)));
 }
 gen_k();
 int from_l(void);
@@ -48,7 +48,7 @@ cat >m.c <<'EOS'
 [[cccc::comptime]] void gen_m(void) {
     Type *t = MakeTypedef("MyLong", GetType("long"));
     Obj *fn = MakeFunction("make_m", t);
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(40)));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(40)));
 }
 gen_m();
 int from_n(void);
@@ -64,8 +64,8 @@ for x in p q; do
     {
         echo "[[cccc::comptime]] void gen_$x(void) {"
         echo '    Obj *fn = MakeFunction("helper", GetType("int"));'
-        [ $x = p ] && echo '    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(40)));'
-        [ $x = q ] && echo '    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(2)));'
+        [ $x = p ] && echo '    FnSetBody(fn, MakeReturn(MakeIntLiteral(40)));'
+        [ $x = q ] && echo '    FnSetBody(fn, MakeReturn(MakeIntLiteral(2)));'
         echo '}'
         echo "gen_$x();"
         [ $x = p ] && echo 'int from_q(void); int main(void) { return helper() + from_q(); }'
@@ -115,8 +115,8 @@ grep -q "expected unique generated global name" err.txt ||
 cat >s_one.c <<'EOS'
 [[cccc::comptime]] void gen(void) {
     Obj *fn = MakeFunction("helper", GetType("int"));
-    FunctionSetStatic(fn, true);
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(42)));
+    FnSetStatic(fn, true);
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(42)));
 }
 gen();
 int main(void) { return helper(); }
@@ -128,8 +128,8 @@ for x in p q; do
     cat >st_$x.c <<EOS
 [[cccc::comptime]] void gen_$x(void) {
     Obj *fn = MakeFunction("helper", GetType("int"));
-    FunctionSetStatic(fn, true);
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral($v)));
+    FnSetStatic(fn, true);
+    FnSetBody(fn, MakeReturn(MakeIntLiteral($v)));
     Obj *v = GlobalVar("counter", GetType("int"));
     GlobalVarSetStatic(v, true);
 }
@@ -146,7 +146,7 @@ expect_exit 80 ./st_out
 cat >mx_p.c <<'EOS'
 [[cccc::comptime]] void gen_p(void) {
     Obj *fn = MakeFunction("helper", GetType("int"));
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(40)));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(40)));
 }
 gen_p();
 int from_q(void);
@@ -155,8 +155,8 @@ EOS
 cat >mx_q.c <<'EOS'
 [[cccc::comptime]] void gen_q(void) {
     Obj *fn = MakeFunction("helper", GetType("int"));
-    FunctionSetStatic(fn, true);
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(2)));
+    FnSetStatic(fn, true);
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(2)));
 }
 gen_q();
 int from_q(void) { return helper(); }
@@ -176,7 +176,7 @@ cat >fn_a.c <<'EOS'
 #include "fn_h.h"
 [[cccc::comptime]] void gen_fa(void) {
     Obj *fn = MakeFunction("fa", GetType("int"));
-    FunctionSetBody(fn, MakeReturn(MakeFuncCall(MakeVarRef("twice"), (Node *[]){MakeIntLiteral(20)}, 1)));
+    FnSetBody(fn, MakeReturn(MakeFuncCall(MakeVarRef("twice"), (Node *[]){MakeIntLiteral(20)}, 1)));
 }
 gen_fa();
 int fb(void);
@@ -187,7 +187,7 @@ cat >fn_b.c <<'EOS'
 #include "fn_h.h"
 [[cccc::comptime]] void gen_fb(void) {
     Obj *fn = MakeFunction("fb", GetType("int"));
-    FunctionSetBody(fn, MakeReturn(MakeFuncCall(MakeVarRef("twice"), (Node *[]){MakeIntLiteral(20)}, 1)));
+    FnSetBody(fn, MakeReturn(MakeFuncCall(MakeVarRef("twice"), (Node *[]){MakeIntLiteral(20)}, 1)));
 }
 gen_fb();
 int fa(void);

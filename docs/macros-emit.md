@@ -80,7 +80,7 @@ Functions in an emit block may carry `[[cccc::test]]`, `[[cccc::build]]`, `[[ccc
 ```c
 [[cccc::comptime]] void gen_tests(void) {
     Obj *fn = MakeFunction("my_generated_test", GetType("void"));
-    WithFn(fn) { FunctionSetBody(fn, Quote("return;")); }
+    WithFn(fn) { FnSetBody(fn, Quote("return;")); }
     PublishNode(fn);
     AddAttribute(fn, "cccc::test(suite=\"generated\", name=\"my test name\", timeout=5000)");
 }
@@ -103,7 +103,7 @@ AddAttribute(fn, "__attribute__((myattr))");           // custom attribute handl
 [[cccc::comptime]] void gen(void) {
     EmitDirective("#ifdef _WIN32");
     Obj *fn = MakeFunction("win_helper", GetType("int"));
-    FunctionSetBody(fn, Quote("return 42;"));
+    FnSetBody(fn, Quote("return 42;"));
     PublishNode(fn);
     EmitDirective("#endif");
 }

@@ -21,7 +21,7 @@ void gen(void) {
     int probe = gx;
     Obj *fn = MakeFunction("f", GetType("int"));
     WithFn(fn) {
-        FunctionSetBody(fn, Quote("{ gx = 99; return 7; }"));
+        FnSetBody(fn, Quote("{ gx = 99; return 7; }"));
     }
 }
 gen();

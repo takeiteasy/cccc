@@ -15,7 +15,7 @@ int probe(void) {
 [[cccc::comptime]]
 void gen(void) {
     Obj *fn = MakeFunction("f", GetType("int"));
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(probe() * 10 + 2)));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(probe() * 10 + 2)));
 }
 gen();
 

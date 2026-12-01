@@ -45,7 +45,7 @@ Passes run in registration order, so a later pass sees what an earlier one retur
         if (ObjIsDefinition(GlobalAt(i)))
             n++;
     Obj *fn = MakeFunction("function_count", GetType("int"));
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(n)));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(n)));
     PublishNode(fn);
 }
 ```

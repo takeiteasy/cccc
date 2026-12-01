@@ -2929,7 +2929,7 @@ static Type *make_func_type(VirtualMachine *vm, Type *return_type) {
 }
 
 // __builtin_ast_make_func_ptr_type: builds a pointer-to-function type, e.g.
-// `T (*)(T)`, suitable for FunctionAddParam (the callback parameters of
+// `T (*)(T)`, suitable for FnAddParam (the callback parameters of
 // GenerateMap/reduce/filter). Each entry in param_types is copy_type()'d
 // before being chained via ->next, so passing shared singletons (ty_int, a
 // struct's own elem_ty, ...) here never mutates them.
@@ -3118,9 +3118,9 @@ void __builtin_ast_function_add_param(Obj *fn, const char *name, Type *type) {
     VirtualMachine *vm = __builtin_current_vm;
     if (!vm)
         return;
-    reflect_require(vm, fn, "FunctionAddParam: function");
-    reflect_require(vm, name, "FunctionAddParam: name");
-    reflect_require(vm, type, "FunctionAddParam: type");
+    reflect_require(vm, fn, "FnAddParam: function");
+    reflect_require(vm, name, "FnAddParam: name");
+    reflect_require(vm, type, "FnAddParam: type");
 
     // Create parameter local variable
     Obj *param = arena_alloc(&vm->compiler.parser_arena, sizeof(Obj));
@@ -3260,8 +3260,8 @@ void __builtin_ast_function_set_body(Obj *fn, Node *body) {
     VirtualMachine *vm = __builtin_current_vm;
     if (!vm)
         return;
-    reflect_require(vm, fn, "FunctionSetBody: function");
-    reflect_require(vm, body, "FunctionSetBody: body");
+    reflect_require(vm, fn, "FnSetBody: function");
+    reflect_require(vm, body, "FnSetBody: body");
 
     cc_install_function_body(vm, fn, body);
 
@@ -3274,7 +3274,7 @@ void __builtin_ast_function_set_body(Obj *fn, Node *body) {
     // function's own list: cc_expand_macros's per-function loop
     // (src/cccc/macros.c) and push_fn/pop_fn behind WithFn(fn) (below in this
     // file). A file-scope comptime macro calling
-    // MakeFunction()+FunctionSetBody(fn, Quote(...)) without WithFn hits
+    // MakeFunction()+FnSetBody(fn, Quote(...)) without WithFn hits
     // neither, so fn->locals stayed NULL and every local in the body kept
     // its default offset of 0 -- they all aliased the same frame slot,
     // corrupting anything sharing that slot (a lifted block's own invoke
@@ -3295,7 +3295,7 @@ void __builtin_ast_function_set_body(Obj *fn, Node *body) {
     // different mechanism (an AST walk to tell the two sources of locals
     // apart) rather than being folded in here.
     //
-    // Appended (not replaced) so a second FunctionSetBody call on the same
+    // Appended (not replaced) so a second FnSetBody call on the same
     // fn, or a body assembled across several builder calls, accumulates
     // rather than dropping an earlier batch.
     if (vm->compiler.current_fn == NULL && vm->compiler.locals != NULL) {
@@ -3341,18 +3341,18 @@ void __builtin_ast_function_set_body(Obj *fn, Node *body) {
             // same fallback shape #969 uses).
             if (vm->compiler.macro_call_tok)
                 error_tok(vm, vm->compiler.macro_call_tok,
-                          "FunctionSetBody: local '%s' was declared for "
+                          "FnSetBody: local '%s' was declared for "
                           "function '%s' while building it from inside "
                           "function '%s'; wrap the call in WithFn(%s) { "
-                          "FunctionSetBody(...); }",
+                          "FnSetBody(...); }",
                           stray->name, fn->name,
                           vm->compiler.current_fn->name
                               ? vm->compiler.current_fn->name
                               : "<anonymous>",
                           fn->name);
-            error("FunctionSetBody: local '%s' was declared for function "
+            error("FnSetBody: local '%s' was declared for function "
                   "'%s' while building it from inside function '%s'; wrap "
-                  "the call in WithFn(%s) { FunctionSetBody(...); }",
+                  "the call in WithFn(%s) { FnSetBody(...); }",
                   stray->name, fn->name,
                   vm->compiler.current_fn->name ? vm->compiler.current_fn->name
                                                 : "<anonymous>",
@@ -3369,7 +3369,7 @@ void __builtin_ast_function_set_static(Obj *fn, bool is_static) {
     VirtualMachine *vm = __builtin_current_vm;
     if (!vm)
         return;
-    reflect_require(vm, fn, "FunctionSetStatic: function");
+    reflect_require(vm, fn, "FnSetStatic: function");
     fn->is_static = is_static;
 }
 
@@ -3378,7 +3378,7 @@ void __builtin_ast_function_set_inline(Obj *fn, bool is_inline) {
     VirtualMachine *vm = __builtin_current_vm;
     if (!vm)
         return;
-    reflect_require(vm, fn, "FunctionSetInline: function");
+    reflect_require(vm, fn, "FnSetInline: function");
     fn->is_inline = is_inline;
 }
 
@@ -3387,21 +3387,21 @@ void __builtin_ast_function_set_variadic(Obj *fn, bool is_variadic) {
     VirtualMachine *vm = __builtin_current_vm;
     if (!vm)
         return;
-    reflect_require(vm, fn, "FunctionSetVariadic: function");
+    reflect_require(vm, fn, "FnSetVariadic: function");
     if (fn->ty)
         fn->ty->is_variadic = is_variadic;
 }
 
-// FunctionPrototype(name, ret) — create a forward declaration (no body).
-// The same params API (FunctionAddParam) applies; use
+// FnPrototype(name, ret) — create a forward declaration (no body).
+// The same params API (FnAddParam) applies; use
 // PublishNode to make it visible in scope.
 CC_BUILTIN(__builtin_ast_function_prototype, 2);
 Obj *__builtin_ast_function_prototype(const char *name, Type *return_type) {
     VirtualMachine *vm = __builtin_current_vm;
     if (!vm)
         return NULL;
-    reflect_require(vm, name, "FunctionPrototype: name");
-    reflect_require(vm, return_type, "FunctionPrototype: return type");
+    reflect_require(vm, name, "FnPrototype: name");
+    reflect_require(vm, return_type, "FnPrototype: return type");
 
     size_t name_len = strlen(name);
 
@@ -5948,12 +5948,12 @@ Node *__builtin_get_constexpr_value(const char *name) {
     VirtualMachine *vm = __builtin_current_vm;
     if (!vm)
         return NULL;
-    reflect_require(vm, name, "GetConstexprValue: name");
+    reflect_require(vm, name, "ConstexprValue: name");
     Obj *obj = (Obj *)__builtin_ast_find_global(name);
     if (!obj || !obj->is_constexpr || !obj_init(obj)->init_expr) {
         char msg[192];
-        snprintf(msg, sizeof msg, "GetConstexprValue: '%s' is not a constexpr global",
-                 name);
+        snprintf(msg, sizeof msg,
+                 "ConstexprValue: '%s' is not a constexpr global", name);
         reflect_link_error(vm, msg);
     }
     if (obj->ty->kind >= TY_FLOAT)

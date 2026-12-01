@@ -26,8 +26,8 @@ void gen(void) {
                               MakeVarRef("for_cnt"), MakeVarRef("for_cnt"),
                               MakeVarRef("for_cnt")));
         }
-        FunctionSetBody(fn_for,
-                        Quote("{ $1; return $2; }", loop, MakeVarRef("for_cnt")));
+        FnSetBody(fn_for,
+                  Quote("{ $1; return $2; }", loop, MakeVarRef("for_cnt")));
     }
 
     GlobalVar("do_cnt", GetType("int"));
@@ -40,8 +40,8 @@ void gen(void) {
                                     MakeVarRef("do_cnt"), MakeVarRef("do_cnt"),
                                     MakeVarRef("do_cnt")));
         }
-        FunctionSetBody(fn_do,
-                        Quote("{ $1; return $2; }", loop, MakeVarRef("do_cnt")));
+        FnSetBody(fn_do,
+                  Quote("{ $1; return $2; }", loop, MakeVarRef("do_cnt")));
     }
 }
 gen();

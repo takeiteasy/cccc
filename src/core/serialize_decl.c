@@ -885,7 +885,7 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
         }
 
         // Function body — unpack a single ND_BLOCK to avoid double-brace
-        // wrapping. Both the parser and FunctionSetBody store the body as an
+        // wrapping. Both the parser and FnSetBody store the body as an
         // ND_BLOCK node.
         Node *body_stmts;
         if (obj_fn(fn)->body && obj_fn(fn)->body->kind == ND_BLOCK && !obj_fn(fn)->body->next)

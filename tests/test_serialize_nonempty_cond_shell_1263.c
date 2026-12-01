@@ -19,7 +19,7 @@
 [[cccc::comptime]]
 void gen(void) {
     Obj *fn = MakeFunction("live_shell_answer_1263", GetType("int"));
-    FunctionSetBody(fn, Quote("return 42;"));
+    FnSetBody(fn, Quote("return 42;"));
     PublishNode(fn);
 }
 gen();

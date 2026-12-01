@@ -14,7 +14,7 @@ typedef enum { A, B } E;
 [[cccc::comptime]] struct { int w; } cs = { 2 };
 [[cccc::comptime]] void gen(void) {
     Obj *fn = MakeFunction("f", GetType("int"));
-    FunctionAddParam(fn, "p", GetType("int"));
+    FnAddParam(fn, "p", GetType("int"));
     Type *it = GetType("int");
     Node *one = MakeIntLiteral(1);
     Node *none = NULL;
@@ -62,11 +62,11 @@ bad 'MakeSubscript(none, one);' 'MakeSubscript: array is NULL'
 bad 'MakeExprStmt(none);' 'MakeExprStmt: expression is NULL'
 bad 'BlockAddStmt(MakeBlock(NULL, 0), none);' 'BlockAddStmt: statement is NULL'
 bad 'BlockAddStmt(none, one);' 'BlockAddStmt: block is NULL'
-bad 'FunctionSetBody(fn, none);' 'FunctionSetBody: body is NULL'
-bad 'FunctionAddParam(fn, "q", NULL);' 'FunctionAddParam: type is NULL'
+bad 'FnSetBody(fn, none);' 'FnSetBody: body is NULL'
+bad 'FnAddParam(fn, "q", NULL);' 'FnAddParam: type is NULL'
 bad 'MakeFunction(NULL, it);' 'MakeFunction: name is NULL'
 bad 'MakeFunction("g", NULL);' 'MakeFunction: return type is NULL'
-bad 'FunctionPrototype("g", NULL);' 'FunctionPrototype: return type is NULL'
+bad 'FnPrototype("g", NULL);' 'FnPrototype: return type is NULL'
 bad 'GlobalVar("g", NULL);' 'GlobalVar: type is NULL'
 bad 'PublishNode((Obj *)NULL);' 'PublishNode: object is NULL'
 bad 'MakeStruct(NULL);' 'MakeStruct: name is NULL'
@@ -86,9 +86,9 @@ bad 'SwitchAddCase(one, one, one);' 'SwitchAddCase: node is not a switch'
 bad 'SwitchSetDefault(none, one);' 'SwitchSetDefault: switch is NULL'
 bad 'SwitchSetDefault(MakeSwitch(one), none);' 'SwitchSetDefault: body is NULL'
 bad 'SwitchSetDefault(one, one);' 'SwitchSetDefault: node is not a switch'
-bad 'FunctionSetStatic(NULL, 1);' 'FunctionSetStatic: function is NULL'
-bad 'FunctionSetInline(NULL, 1);' 'FunctionSetInline: function is NULL'
-bad 'FunctionSetVariadic(NULL, 1);' 'FunctionSetVariadic: function is NULL'
+bad 'FnSetStatic(NULL, 1);' 'FnSetStatic: function is NULL'
+bad 'FnSetInline(NULL, 1);' 'FnSetInline: function is NULL'
+bad 'FnSetVariadic(NULL, 1);' 'FnSetVariadic: function is NULL'
 bad 'AddAttribute(NULL, "noreturn");' 'AddAttribute: function is NULL'
 bad 'AddAttribute(fn, NULL);' 'AddAttribute: attribute text is NULL'
 bad 'GlobalVarSetStatic(NULL, 1);' 'GlobalVarSetStatic: variable is NULL'
@@ -111,4 +111,4 @@ bad 'GetComptimeVar("nope");' "GetComptimeVar: no comptime variable 'nope'"
 bad 'GetComptimePtr("nope");' "GetComptimePtr: no comptime variable 'nope'"
 bad 'GetComptimeMember("cs", "zz");' "GetComptimeMember: 'cs' has no member 'zz'"
 bad 'GetComptimeMember("cv", "w");' "GetComptimeMember: 'cv' is not a struct; use GetComptimeVar"
-bad 'GetConstexprValue("nope");' "GetConstexprValue: 'nope' is not a constexpr global"
+bad 'ConstexprValue("nope");' "ConstexprValue: 'nope' is not a constexpr global"

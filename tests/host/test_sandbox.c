@@ -118,7 +118,7 @@ static const char probe_src[] =
     "}\n"
     "[[cccc::comptime]] void gen(void) {\n"
     "    Obj *fn = MakeFunction(\"result\", GetType(\"int\"));\n"
-    "    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(probe())));\n"
+    "    FnSetBody(fn, MakeReturn(MakeIntLiteral(probe())));\n"
     "}\n"
     "gen();\n"
     "int main(void) { return result(); }\n";
@@ -341,7 +341,7 @@ int main(void) {
             "}\n"
             "[[cccc::comptime]] void gen(void) {\n"
             "    Obj *fn = MakeFunction(\"result\", GetType(\"int\"));\n"
-            "    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(probe())));\n"
+            "    FnSetBody(fn, MakeReturn(MakeIntLiteral(probe())));\n"
             "}\n"
             "gen();\n"
             "int main(void) { return result(); }\n",

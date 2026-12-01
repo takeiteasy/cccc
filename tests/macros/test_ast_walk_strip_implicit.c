@@ -12,8 +12,7 @@
     Node *second = 0;
     for (int i = 0; i < BlockCount(body); i++) {
         Node *s = BlockAt(body, i);
-        if (GetNodeKind(s) != NK_EXPR_STMT ||
-            GetNodeKind(NodeLhs(s)) != NK_ASSIGN)
+        if (NodeKind(s) != NK_EXPR_STMT || NodeKind(NodeLhs(s)) != NK_ASSIGN)
             continue;
         if (!first)
             first = NodeLhs(s);
@@ -24,14 +23,14 @@
 
     // r = (long)a;  keeps the explicit cast
     Node *cast = StripImplicit(NodeRhs(first));
-    expect(__LINE__, GetNodeKind(cast) == NK_CAST);
-    expect(__LINE__, GetNodeKind(StripImplicit(NodeLhs(cast))) == NK_VAR);
+    expect(__LINE__, NodeKind(cast) == NK_CAST);
+    expect(__LINE__, NodeKind(StripImplicit(NodeLhs(cast))) == NK_VAR);
 
     // r = a + 1;  the promotion casts around the sum and its operands go
     Node *sum = StripImplicit(NodeRhs(second));
-    expect(__LINE__, GetNodeKind(sum) == NK_ADD);
-    expect(__LINE__, GetNodeKind(StripImplicit(NodeLhs(sum))) == NK_VAR);
-    expect(__LINE__, GetNodeKind(StripImplicit(NodeRhs(sum))) == NK_NUM);
+    expect(__LINE__, NodeKind(sum) == NK_ADD);
+    expect(__LINE__, NodeKind(StripImplicit(NodeLhs(sum))) == NK_VAR);
+    expect(__LINE__, NodeKind(StripImplicit(NodeRhs(sum))) == NK_NUM);
 
     // Nodes that are not casts are returned as they are; NULL is tolerated.
     expect(__LINE__, StripImplicit(sum) == sum);
@@ -39,7 +38,7 @@
 
     Obj *r = MakeFunction("walk_result", GetType("int"));
     WithFn(r) {
-        FunctionSetBody(r, MakeReturn(MakeIntLiteral(42)));
+        FnSetBody(r, MakeReturn(MakeIntLiteral(42)));
     }
     PublishNode(r);
 }

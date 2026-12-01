@@ -9,7 +9,7 @@ the wrong kind stops the compile with a message naming the builder
 Lookups (`FindType`, `FindGlobal`, `MakeVarRef`) return `NULL` on a miss, so
 check their result before passing it on.
 
-The setters (`FunctionSetStatic`, `AddAttribute`, `GlobalVarSetInitData`,
+The setters (`FnSetStatic`, `AddAttribute`, `GlobalVarSetInitData`,
 `EnumAddConstant`, `SwitchAddCase`), `WithFn`, `WithLoop` and `Quote*` follow the same rule.
 
 ## Calls
@@ -38,11 +38,11 @@ build a body, and install the body.
 void generate_is_even(void) {
     Type *int_ty = GetType("int");
     Obj *fn = MakeFunction("is_even", int_ty);
-    FunctionAddParam(fn, "n", int_ty);
+    FnAddParam(fn, "n", int_ty);
 
     Node *n = MakeParamRef(fn, "n");
     WithFn(fn) {
-        FunctionSetBody(fn, Quote("return $1 % 2 == 0;", n));
+        FnSetBody(fn, Quote("return $1 % 2 == 0;", n));
     }
 }
 generate_is_even();
@@ -70,7 +70,7 @@ void make_helper(void) {
     const char *name = Gensym("helper");
     Type *int_ty = GetType("int");
     Obj *fn = MakeFunction(name, int_ty);
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(42)));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(42)));
 }
 make_helper();
 ```
@@ -237,8 +237,8 @@ void gen_lookup(void) {
 
     Obj *fn = MakeFunction("lookup", int_ty);
     WithFn(fn) {
-        FunctionAddParam(fn, "i", int_ty);
-        FunctionSetBody(fn,
+        FnAddParam(fn, "i", int_ty);
+        FnSetBody(fn,
             MakeReturn(MakeSubscript(table, MakeParamRef(fn, "i"))));
     }
 }

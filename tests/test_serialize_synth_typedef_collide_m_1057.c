@@ -9,7 +9,7 @@ typedef unsigned long size_t;
 void generate_size_1057_collide(void) {
     Obj *fn = MakeFunction("get_size_1057_collide", GetType("size_t"));
     WithFn(fn) {
-        FunctionSetBody(fn, MakeReturn(MakeIntLiteral(42)));
+        FnSetBody(fn, MakeReturn(MakeIntLiteral(42)));
     }
 }
 

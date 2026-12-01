@@ -14,7 +14,7 @@ int lconv_type_size(void) {
 [[cccc::comptime]]
 void generate_result(void) {
     Obj *fn = MakeFunction("result", GetType("int"));
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(lconv_type_size() ? 42 : 1)));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(lconv_type_size() ? 42 : 1)));
 }
 
 generate_result();

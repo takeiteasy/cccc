@@ -33,7 +33,7 @@ Node *gen_array_fn(void) {
         // int[3]{7, 14, 21}[1] == 14
         Node *arr = InitArray(int_ty, MakeIntLiteral(7), MakeIntLiteral(14),
                               MakeIntLiteral(21));
-        FunctionSetBody(fn, MakeReturn(MakeSubscript(arr, MakeIntLiteral(1))));
+        FnSetBody(fn, MakeReturn(MakeSubscript(arr, MakeIntLiteral(1))));
     }
     return MakeIntLiteral(0);
 }

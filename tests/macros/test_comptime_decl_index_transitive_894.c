@@ -12,7 +12,7 @@ int use_outer(void) {
 [[cccc::comptime]]
 void gen(void) {
     Obj *fn = MakeFunction("result", GetType("int"));
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(use_outer())));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(use_outer())));
 }
 gen();
 

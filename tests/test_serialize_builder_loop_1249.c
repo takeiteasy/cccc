@@ -20,7 +20,7 @@ void gen(void) {
             LoopSetBody(loop, Quote("{ $1++; if ($2 == 3) break; }",
                                     MakeVarRef("i"), MakeVarRef("i")));
         }
-        FunctionSetBody(fn, Quote("{ $1; return $2; }", loop, MakeVarRef("i")));
+        FnSetBody(fn, Quote("{ $1; return $2; }", loop, MakeVarRef("i")));
     }
 }
 gen();

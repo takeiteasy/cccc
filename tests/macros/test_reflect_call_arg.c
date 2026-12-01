@@ -9,7 +9,7 @@ typedef struct {
 
 [[cccc::comptime]]
 Node *check_is_struct(Type *ty) {
-    if (GetTypeKind(ty) != TK_STRUCT)
+    if (TypeKind(ty) != TK_STRUCT)
         return MakeIntLiteral(1);
     return MakeIntLiteral(42);
 }

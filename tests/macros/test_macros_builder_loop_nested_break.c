@@ -28,12 +28,11 @@ void gen(void) {
                         Quote("{ $1++; break; }", MakeVarRef("inner_hits")));
         }
 
-        FunctionSetBody(
-            fn,
-            Quote("{ for (int i = 0; i < 10; i++) { "
-                  "$1++; $2; if ($3 == 5) break; } return $4 * 100 + $5; }",
-                  MakeVarRef("outer_hits"), inner, MakeVarRef("outer_hits"),
-                  MakeVarRef("outer_hits"), MakeVarRef("inner_hits")));
+        FnSetBody(
+            fn, Quote("{ for (int i = 0; i < 10; i++) { "
+                      "$1++; $2; if ($3 == 5) break; } return $4 * 100 + $5; }",
+                      MakeVarRef("outer_hits"), inner, MakeVarRef("outer_hits"),
+                      MakeVarRef("outer_hits"), MakeVarRef("inner_hits")));
     }
 }
 gen();

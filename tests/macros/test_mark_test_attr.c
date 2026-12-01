@@ -7,7 +7,7 @@
 void gen_marked_test(void) {
     Obj *fn = MakeFunction("mark_test_generated", GetType("void"));
     WithFn(fn) {
-        FunctionSetBody(fn, Quote("return;"));
+        FnSetBody(fn, Quote("return;"));
     }
     PublishNode(fn);
     MarkAsTest(fn);

@@ -8,23 +8,23 @@
 [[cccc::comptime]]
 void gen(void) {
     Type *t = GetType("int");
-    Obj  *c = FunctionPrototype("gen_c", t);
-    FunctionAddParam(c, "x", t);
+    Obj  *c = FnPrototype("gen_c", t);
+    FnAddParam(c, "x", t);
     PublishNode(c);
 
     Obj *a = MakeFunction("gen_a", t);
-    FunctionAddParam(a, "x", t);
+    FnAddParam(a, "x", t);
     Obj *b = MakeFunction("gen_b", t);
-    FunctionAddParam(b, "x", t);
+    FnAddParam(b, "x", t);
     PublishNode(a);
     PublishNode(b);
     WithFn(a) {
         Node *xr = MakeParamRef(a, "x");
-        FunctionSetBody(a, Quote("{ return gen_b($1); }", xr));
+        FnSetBody(a, Quote("{ return gen_b($1); }", xr));
     }
     WithFn(b) {
         Node *xr = MakeParamRef(b, "x");
-        FunctionSetBody(b, Quote("{ return gen_a($1); }", xr));
+        FnSetBody(b, Quote("{ return gen_a($1); }", xr));
     }
 }
 gen();

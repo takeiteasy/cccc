@@ -9,7 +9,7 @@ int member_log_n;
 // A member handler sees its member, owner and final layout.
 [[cccc::comptime(attribute("track"))]] void track_member(AttrTarget *target,
                                                          ...) {
-    if (GetAttrTargetKind(target) != ATTR_TARGET_MEMBER)
+    if (AttrTargetKind(target) != ATTR_TARGET_MEMBER)
         MacroErrorAt(0, "track expected a member target");
     Member *m = AttrTargetMember(target);
     if (strcmp(AttrTargetName(target), MemberName(m)))
@@ -37,7 +37,7 @@ describe_struct(AttrTarget *target) {
     strcat(fname, AttrTargetName(target));
     Obj *fn = MakeFunction(fname, GetType("int"));
     WithFn(fn) {
-        FunctionSetBody(
+        FnSetBody(
             fn, MakeReturn(MakeIntLiteral(sum * 10000 + tracked * 100 + uses)));
     }
     PublishNode(fn);

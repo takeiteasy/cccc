@@ -10,7 +10,7 @@ Using `Quote` inside generated bodies, loops and labels.
 [[cccc::comptime]] void generate_answer(void) {
     Obj *fn = MakeFunction("answer", GetType("int"));
     WithFn(fn) {
-        FunctionSetBody(fn, Quote("return 42;"));
+        FnSetBody(fn, Quote("return 42;"));
     }
 }
 generate_answer();
@@ -19,14 +19,14 @@ generate_answer();
 | Situation | `WithFn` |
 |---|---|
 | Template produces a `return` | Needed, for the return-type cast |
-| `FunctionSetBody` called at file scope | Locals declared in the body (`int x = 1;` in a template, `MakeLocalVar`, `MakeCompoundLiteral`) attach to the function without it |
-| Comptime macro running inside another function's body, building a different function | Required: otherwise the locals cannot be told apart from the caller's, and `FunctionSetBody` reports a compile error naming the missing wrapper[^with] |
+| `FnSetBody` called at file scope | Locals declared in the body (`int x = 1;` in a template, `MakeLocalVar`, `MakeCompoundLiteral`) attach to the function without it |
+| Comptime macro running inside another function's body, building a different function | Required: otherwise the locals cannot be told apart from the caller's, and `FnSetBody` reports a compile error naming the missing wrapper[^with] |
 
 ```c
 [[cccc::comptime]] Node *gen(void) {
     Obj *fn = MakeFunction("helper", GetType("int"));
     WithFn(fn) {   // required: gen() is running inside main()
-        FunctionSetBody(fn, Quote("{ int a = 40; int b = 2; return a + b; }"));
+        FnSetBody(fn, Quote("{ int a = 40; int b = 2; return a + b; }"));
     }
     PublishNode(fn);
     return Quote("0");

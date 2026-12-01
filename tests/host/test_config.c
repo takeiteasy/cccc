@@ -181,7 +181,7 @@ static const char FS_C[] =
     "[[cccc::comptime]]\n"
     "void gen(void) {\n"
     "    Obj *fn = MakeFunction(\"result\", GetType(\"int\"));\n"
-    "    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(probe())));\n"
+    "    FnSetBody(fn, MakeReturn(MakeIntLiteral(probe())));\n"
     "}\n"
     "gen();\n"
     "int main(void) { return result(); }\n";

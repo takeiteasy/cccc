@@ -18,7 +18,7 @@ static void set_plan(void) {
 void generate_result_890(void) {
     set_plan();
     Obj *fn = MakeFunction("result_890", GetType("int"));
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(plan_value)));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(plan_value)));
 }
 
 #endif

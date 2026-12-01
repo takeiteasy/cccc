@@ -16,7 +16,7 @@
 void generate_result_shared_890(void) {
     set_shared_plan();
     Obj *fn = MakeFunction("result_shared_890", GetType("int"));
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(shared_plan_value)));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(shared_plan_value)));
 }
 
 generate_result_shared_890();

@@ -19,12 +19,12 @@ void generate_point3d_offset_sum(void) {
 
     Obj *sum_fn = MakeFunction("point3d_offset_sum", GetType("int"));
     WithFn(sum_fn) {
-        FunctionSetBody(sum_fn, MakeReturn(MakeIntLiteral(total_offset)));
+        FnSetBody(sum_fn, MakeReturn(MakeIntLiteral(total_offset)));
     }
 
     Obj *count_fn = MakeFunction("point3d_member_count", GetType("int"));
     WithFn(count_fn) {
-        FunctionSetBody(count_fn, MakeReturn(MakeIntLiteral(count)));
+        FnSetBody(count_fn, MakeReturn(MakeIntLiteral(count)));
     }
 }
 

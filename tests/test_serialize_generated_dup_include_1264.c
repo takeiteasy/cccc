@@ -21,7 +21,7 @@
 [[cccc::comptime]]
 void gen(void) {
     Obj *fn = MakeFunction("dup_include_answer_1264", GetType("int"));
-    FunctionSetBody(fn, Quote("return 42;"));
+    FnSetBody(fn, Quote("return 42;"));
     PublishNode(fn);
 }
 gen();

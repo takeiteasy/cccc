@@ -1,5 +1,6 @@
-// ReplaceNode rejects a new node that holds the old one; CopyNode breaks the
-// cycle. EXPECT_COMPILE_ERROR CCCC_EXPECT_STDERR: would contain its parent
+// ReplaceNode rejects a new node that holds the old one.
+// EXPECT_COMPILE_ERROR
+// CCCC_EXPECT_STDERR: would contain its parent
 
 [[cccc::comptime]] Node *wrap_pass(Obj *fn) {
     Node *v = StripImplicit(NodeLhs(BlockAt(FnBody(fn), 0)));

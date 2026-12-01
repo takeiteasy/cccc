@@ -19,7 +19,7 @@ Node *gen_gvar_cl(void) {
 
     Obj  *fn  = MakeFunction("gvar_cl_x", int_ty);
     WithFn(fn) {
-        FunctionSetBody(fn, MakeReturn(MakeMember(gpt, "x")));
+        FnSetBody(fn, MakeReturn(MakeMember(gpt, "x")));
     }
     return MakeIntLiteral(0);
 }
@@ -35,7 +35,7 @@ Node *gen_gvar_arr(void) {
 
     Obj  *fn     = MakeFunction("gvar_arr_elem2", int_ty);
     WithFn(fn) {
-        FunctionSetBody(fn, MakeReturn(MakeSubscript(garr, MakeIntLiteral(2))));
+        FnSetBody(fn, MakeReturn(MakeSubscript(garr, MakeIntLiteral(2))));
     }
     return MakeIntLiteral(0);
 }
@@ -53,12 +53,12 @@ Node *gen_gvar_struct(void) {
 
     Obj        *fn_x   = MakeFunction("gvar_struct_x", int_ty);
     WithFn(fn_x) {
-        FunctionSetBody(fn_x, MakeReturn(MakeMember(gs, "x")));
+        FnSetBody(fn_x, MakeReturn(MakeMember(gs, "x")));
     }
 
     Obj *fn_y = MakeFunction("gvar_struct_y", int_ty);
     WithFn(fn_y) {
-        FunctionSetBody(fn_y, MakeReturn(MakeMember(gs, "y")));
+        FnSetBody(fn_y, MakeReturn(MakeMember(gs, "y")));
     }
     return MakeIntLiteral(0);
 }

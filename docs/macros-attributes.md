@@ -13,9 +13,9 @@ void define_serializer(AttrTarget *target) {
     const char *name = AttrTargetName(target);
 
     Obj *fn = MakeFunction("serialize_Point", GetType("int"));
-    FunctionAddParam(fn, "p", MakePointer(ty));
+    FnAddParam(fn, "p", MakePointer(ty));
     WithFn(fn) {
-        FunctionSetBody(fn, Quote("return sizeof(struct Point);"));
+        FnSetBody(fn, Quote("return sizeof(struct Point);"));
     }
     PublishNode(fn);
 }
@@ -52,7 +52,7 @@ macros. The target helpers are:
 
 | Helper | Description |
 |---|---|
-| `GetAttrTargetKind(target)` | `ATTR_TARGET_TYPE`, `ATTR_TARGET_FUNCTION`, `ATTR_TARGET_GLOBAL`, `ATTR_TARGET_TYPEDEF`, `ATTR_TARGET_MEMBER`, or `ATTR_TARGET_PARAM` |
+| `AttrTargetKind(target)` | `ATTR_TARGET_TYPE`, `ATTR_TARGET_FUNCTION`, `ATTR_TARGET_GLOBAL`, `ATTR_TARGET_TYPEDEF`, `ATTR_TARGET_MEMBER`, or `ATTR_TARGET_PARAM` |
 | `AttrTargetName(target)` | Source name when available |
 | `$ATTR_TARGET_TYPE(target)` | Target type (the member's or parameter's type for those targets) |
 | `AttrTargetObj(target)` | Function/global object, or `NULL` for type/typedef/member/parameter targets |

@@ -41,7 +41,7 @@ Node *gen_add_fn(void) {
         Node *read  = MakeLocalVarUnique(int_ty);
         Node *asgn2 = MakeAssign(read, MakeIntLiteral(4));
         Node *sum   = MakeBinary(NK_ADD, asgn, asgn2);
-        FunctionSetBody(fn, MakeReturn(sum));
+        FnSetBody(fn, MakeReturn(sum));
     }
     return MakeIntLiteral(0);
 }

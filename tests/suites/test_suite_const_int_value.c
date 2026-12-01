@@ -14,7 +14,7 @@ enum { N = 4 };
     strcat(name, AttrTargetName(target));
     Obj *fn = MakeFunction(name, GetType("int"));
     WithFn(fn) {
-        FunctionSetBody(fn, MakeReturn(MakeIntLiteral(w)));
+        FnSetBody(fn, MakeReturn(MakeIntLiteral(w)));
     }
     PublishNode(fn);
 }

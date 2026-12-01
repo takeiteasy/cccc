@@ -14,7 +14,7 @@ int use_one(void) {
 [[cccc::comptime]]
 void gen(void) {
     Obj *fn = MakeFunction("result", GetType("int"));
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(use_one())));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(use_one())));
 }
 gen();
 

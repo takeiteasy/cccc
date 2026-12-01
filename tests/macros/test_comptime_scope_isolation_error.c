@@ -11,7 +11,7 @@
 [[cccc::comptime]]
 void generate_result(void) {
     Obj *fn = MakeFunction("result", GetType("int"));
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(PRIV)));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(PRIV)));
 }
 
 generate_result();

@@ -5,7 +5,7 @@
 void generate_late(void) {
     Type *int_ty = GetType("int");
     Obj  *fn     = MakeFunction("late_generated", int_ty);
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(42)));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(42)));
 }
 
 int main(void) {

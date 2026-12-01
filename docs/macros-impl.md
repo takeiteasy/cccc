@@ -93,7 +93,7 @@ order, and the driver API's `AddPass` appends to the same lists.
 For each function with a body, `run_function_passes` points `current_fn` and
 `compiler.locals` at the function, so locals a pass creates join the function's
 frame, and calls each pass with the `Obj *`. A returned body goes through
-`cc_install_function_body`, which `FunctionSetBody` shares: it wraps the body
+`cc_install_function_body`, which `FnSetBody` shares: it wraps the body
 in a block if needed, types it and binds spliced labels. `mark_addr_escapes`
 then re-marks locals whose address escapes, which the tail-call check reads.
 Liveness (`mark_live`) is not repeated; a pass that first calls a static

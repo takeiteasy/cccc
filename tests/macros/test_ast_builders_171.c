@@ -1,7 +1,7 @@
 // Test ticket #171: missing expression and declaration AST builders.
 // Tests MakeCond, MakeNull, MakeSizeofType, MakeAlignofType,
 // MakeSizeofExpr, MakeSubscript, MakeComma, MakeConst,
-// MakeVolatile, FunctionPrototype, MakeStruct,
+// MakeVolatile, FnPrototype, MakeStruct,
 // StructAddField, MakeUnion, MakeEnum,
 // EnumAddConstant, MakeTypedef.
 
@@ -11,11 +11,11 @@
 Node *choose(void) {
     Type *int_ty = GetType("int");
     Obj  *fn     = MakeFunction("choose_impl", int_ty);
-    FunctionAddParam(fn, "c", int_ty);
+    FnAddParam(fn, "c", int_ty);
     Node *cond = MakeParamRef(fn, "c");
     Node *body =
         MakeReturn(MakeCond(cond, MakeIntLiteral(1), MakeIntLiteral(2)));
-    FunctionSetBody(fn, body);
+    FnSetBody(fn, body);
     return MakeIntLiteral(0);
 }
 choose();
@@ -29,7 +29,7 @@ Node *get_null_ptr(void) {
     // cast null pointer to long then to int (pointer size = 8 on 64-bit)
     Type *long_ty = GetType("long");
     Node *body    = MakeReturn(MakeCast(MakeCast(MakeNull(), long_ty), int_ty));
-    FunctionSetBody(fn, body);
+    FnSetBody(fn, body);
     return MakeIntLiteral(0);
 }
 get_null_ptr();
@@ -40,7 +40,7 @@ Node *size_of_int(void) {
     Type *int_ty = GetType("int");
     Obj  *fn     = MakeFunction("macro_sizeof_int", int_ty);
     Node *body   = MakeReturn(MakeSizeofType(int_ty));
-    FunctionSetBody(fn, body);
+    FnSetBody(fn, body);
     return MakeIntLiteral(0);
 }
 size_of_int();
@@ -51,7 +51,7 @@ Node *align_of_double(void) {
     Type *dbl_ty = GetType("double");
     Obj  *fn     = MakeFunction("macro_alignof_double", int_ty);
     Node *body   = MakeReturn(MakeCast(MakeAlignofType(dbl_ty), int_ty));
-    FunctionSetBody(fn, body);
+    FnSetBody(fn, body);
     return MakeIntLiteral(0);
 }
 align_of_double();
@@ -61,11 +61,11 @@ align_of_double();
 Node *sizeof_expr_test(void) {
     Type *int_ty = GetType("int");
     Obj  *fn     = MakeFunction("macro_sizeof_expr", int_ty);
-    FunctionAddParam(fn, "x", int_ty);
+    FnAddParam(fn, "x", int_ty);
     // sizeof(x) where x:int should equal 4
     Node *body =
         MakeReturn(MakeCast(MakeSizeofExpr(MakeParamRef(fn, "x")), int_ty));
-    FunctionSetBody(fn, body);
+    FnSetBody(fn, body);
     return MakeIntLiteral(0);
 }
 sizeof_expr_test();
@@ -77,10 +77,10 @@ Node *subscript_test(void) {
     Type *int_ty = GetType("int");
     Type *ptr_ty = MakePointer(int_ty);
     Obj  *fn     = MakeFunction("macro_subscript", int_ty);
-    FunctionAddParam(fn, "arr", ptr_ty);
+    FnAddParam(fn, "arr", ptr_ty);
     Node *body =
         MakeReturn(MakeSubscript(MakeParamRef(fn, "arr"), MakeIntLiteral(2)));
-    FunctionSetBody(fn, body);
+    FnSetBody(fn, body);
     return MakeIntLiteral(0);
 }
 subscript_test();
@@ -93,7 +93,7 @@ Node *comma_test(void) {
     Obj  *fn     = MakeFunction("macro_comma", int_ty);
     // (0, 42) — lhs is discarded, rhs is returned
     Node *body = MakeReturn(MakeComma(MakeIntLiteral(0), MakeIntLiteral(42)));
-    FunctionSetBody(fn, body);
+    FnSetBody(fn, body);
     return MakeIntLiteral(0);
 }
 comma_test();
@@ -113,13 +113,13 @@ Node *const_type_test(void) {
 }
 const_type_test();
 
-// ---- FunctionPrototype -----------------------------------------
+// ---- FnPrototype -----------------------------------------
 // Declare a prototype, then provide definition separately; call it.
 [[cccc::comptime]]
 Node *proto_test(void) {
     Type *int_ty = GetType("int");
-    Obj  *proto  = FunctionPrototype("proto_fn", int_ty);
-    FunctionAddParam(proto, "x", int_ty);
+    Obj  *proto  = FnPrototype("proto_fn", int_ty);
+    FnAddParam(proto, "x", int_ty);
     PublishNode(proto);
     return MakeIntLiteral(0);
 }
@@ -133,7 +133,7 @@ Node *proto_define(void) {
     Obj  *fn     = MakeFunction("proto_fn", int_ty);
     // params were added by proto_test(); just set the body
     Node *body = MakeReturn(MakeParamRef(fn, "x"));
-    FunctionSetBody(fn, body);
+    FnSetBody(fn, body);
     return MakeIntLiteral(0);
 }
 proto_define();
@@ -150,12 +150,12 @@ Node *make_struct_test(void) {
     // Generate: int vec2_sum(Vec2 *v) { return v->x + v->y; }
     Type *ptr_ty = MakePointer(vec2);
     Obj  *fn     = MakeFunction("vec2_sum", int_ty);
-    FunctionAddParam(fn, "v", ptr_ty);
+    FnAddParam(fn, "v", ptr_ty);
     Node *vref = MakeParamRef(fn, "v");
     Node *xref = MakeMember(MakeUnary(NK_DEREF, vref), "x");
     Node *yref = MakeMember(MakeUnary(NK_DEREF, MakeParamRef(fn, "v")), "y");
     Node *body = MakeReturn(MakeBinary(NK_ADD, xref, yref));
-    FunctionSetBody(fn, body);
+    FnSetBody(fn, body);
     return MakeIntLiteral(0);
 }
 make_struct_test();
@@ -239,7 +239,7 @@ int main(void) {
     if (macro_comma() != 42)
         return 8;
 
-    // FunctionPrototype: proto_fn(7) == 7
+    // FnPrototype: proto_fn(7) == 7
     if (proto_fn(7) != 7)
         return 9;
 

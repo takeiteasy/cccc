@@ -28,41 +28,41 @@ int helper(int a, int b);
     expect(__LINE__, FnLocalAt(fn, 3) == 0);
 
     Node *body = FnBody(fn);
-    expect(__LINE__, GetNodeKind(body) == NK_BLOCK);
+    expect(__LINE__, NodeKind(body) == NK_BLOCK);
 
     // Locals are listed in declaration order; find statements by kind.
     Node *if_node = 0, *for_node = 0, *call_stmt = 0, *ret = 0, *goto_node = 0;
     for (int i = 0; i < BlockCount(body); i++) {
         Node *s = BlockAt(body, i);
-        if (GetNodeKind(s) == NK_IF)
+        if (NodeKind(s) == NK_IF)
             if_node = s;
-        else if (GetNodeKind(s) == NK_FOR)
+        else if (NodeKind(s) == NK_FOR)
             for_node = s;
-        else if (GetNodeKind(s) == NK_RETURN)
+        else if (NodeKind(s) == NK_RETURN)
             ret = s;
-        else if (GetNodeKind(s) == NK_GOTO)
+        else if (NodeKind(s) == NK_GOTO)
             goto_node = s;
-        else if (GetNodeKind(s) == NK_EXPR_STMT &&
-                 GetNodeKind(NodeLhs(s)) == NK_FUNCALL)
+        else if (NodeKind(s) == NK_EXPR_STMT &&
+                 NodeKind(NodeLhs(s)) == NK_FUNCALL)
             call_stmt = s;
     }
     expect(__LINE__, if_node && for_node && call_stmt && ret && goto_node);
 
     // if (x > 3) ...
     Node *cond = StripImplicit(NodeCond(if_node));
-    expect(__LINE__, GetNodeKind(cond) == NK_LT);
+    expect(__LINE__, NodeKind(cond) == NK_LT);
     expect(__LINE__, NodeIntValue(StripImplicit(NodeLhs(cond))) == 3);
-    expect(__LINE__, GetNodeKind(StripImplicit(NodeRhs(cond))) == NK_VAR);
+    expect(__LINE__, NodeKind(StripImplicit(NodeRhs(cond))) == NK_VAR);
     expect(__LINE__,
            ObjName(NodeVarObj(StripImplicit(NodeRhs(cond))))[0] == 'x');
-    expect(__LINE__, GetNodeKind(NodeThen(if_node)) == NK_RETURN);
+    expect(__LINE__, NodeKind(NodeThen(if_node)) == NK_RETURN);
     expect(__LINE__, NodeElse(if_node) == 0);
 
     // for (i = 0; i < n; i++) ...
     expect(__LINE__, NodeInit(for_node) != 0);
     expect(__LINE__, NodeCond(for_node) != 0);
     expect(__LINE__, NodeInc(for_node) != 0);
-    expect(__LINE__, GetNodeKind(NodeThen(for_node)) != NK_NULL_EXPR);
+    expect(__LINE__, NodeKind(NodeThen(for_node)) != NK_NULL_EXPR);
 
     // helper(x, 7)
     Node *call = NodeLhs(call_stmt);
@@ -70,16 +70,16 @@ int helper(int a, int b);
     expect(__LINE__, CallArgCount(call) == 2);
     expect(__LINE__, CallArgAt(call, 2) == 0);
     Node *seven = StripImplicit(CallArgAt(call, 1));
-    expect(__LINE__, GetNodeKind(seven) == NK_NUM);
+    expect(__LINE__, NodeKind(seven) == NK_NUM);
     expect(__LINE__, NodeIntValue(seven) == 7);
     expect(__LINE__, NodeFloatValue(seven) == 0.0);
-    expect(__LINE__, GetTypeKind(GetNodeType(seven)) == TK_INT);
+    expect(__LINE__, TypeKind(NodeType(seven)) == TK_INT);
 
     // return p->hi;
     Node *member = StripImplicit(NodeLhs(ret));
-    while (GetNodeKind(member) != NK_MEMBER && NodeLhs(member))
+    while (NodeKind(member) != NK_MEMBER && NodeLhs(member))
         member = StripImplicit(NodeLhs(member));
-    expect(__LINE__, GetNodeKind(member) == NK_MEMBER);
+    expect(__LINE__, NodeKind(member) == NK_MEMBER);
     expect(__LINE__, NodeMember(member) != 0);
 
     // A literal that is not an integer reads back as 0 and vice versa.
@@ -88,7 +88,7 @@ int helper(int a, int b);
 
     Obj *r = MakeFunction("walk_result", GetType("int"));
     WithFn(r) {
-        FunctionSetBody(r, MakeReturn(MakeIntLiteral(42)));
+        FnSetBody(r, MakeReturn(MakeIntLiteral(42)));
     }
     PublishNode(r);
 }

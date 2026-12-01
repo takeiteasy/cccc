@@ -44,7 +44,7 @@ int use_paramtag(void) {
 [[cccc::comptime]]
 void gen(void) {
     Obj *fn = MakeFunction("result", GetType("int"));
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(use_paramtag())));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(use_paramtag())));
 }
 gen();
 

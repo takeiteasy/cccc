@@ -13,7 +13,7 @@ static int pick(int a, int b, int c, int d) {
     Obj  *fn      = MakeFunction("made", GetType("int"));
     Node *args[4] = {MakeVarRef("ANON"), MakeVarRef("TAG"), MakeVarRef("FIX"),
                      MakeVarRef("TD_B")};
-    FunctionSetBody(fn, MakeReturn(MakeFuncCall(MakeVarRef("pick"), args, 4)));
+    FnSetBody(fn, MakeReturn(MakeFuncCall(MakeVarRef("pick"), args, 4)));
 }
 gen();
 

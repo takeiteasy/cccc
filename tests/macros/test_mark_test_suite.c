@@ -9,7 +9,7 @@
 void gen_suite_test(void) {
     Obj *fn = MakeFunction("suite_test_fn", GetType("void"));
     WithFn(fn) {
-        FunctionSetBody(fn, Quote("return;"));
+        FnSetBody(fn, Quote("return;"));
     }
     PublishNode(fn);
     AddAttribute(fn, "cccc::test(suite=\"generated_suite\", name=\"custom "

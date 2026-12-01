@@ -330,7 +330,7 @@ static long long ct_hook(void) {
     snprintf(gen, sizeof(gen),
              "%s[[cccc::comptime]] void mk(void) { Obj *fn = "
              "MakeFunction(\"gen_v\", "
-             "GetType(\"int\")); WithFn(fn) { FunctionSetBody(fn, MakeReturn("
+             "GetType(\"int\")); WithFn(fn) { FnSetBody(fn, MakeReturn("
              "MakeIntLiteral(%%d))); } PublishNode(fn); }\n",
              val42);
     char gen7[1024], gen8[1024], genbad[1024];
@@ -339,7 +339,7 @@ static long long ct_hook(void) {
     snprintf(genbad, sizeof(genbad),
              "%s[[cccc::comptime]] void mk(void) { Obj *fn = "
              "MakeFunction(\"gen_v\", "
-             "GetType(\"long\")); WithFn(fn) { FunctionSetBody(fn, MakeReturn("
+             "GetType(\"long\")); WithFn(fn) { FnSetBody(fn, MakeReturn("
              "MakeIntLiteral(1))); } PublishNode(fn); }\n",
              val42);
     write_ct(gen7, "val()", "3", "mk();");

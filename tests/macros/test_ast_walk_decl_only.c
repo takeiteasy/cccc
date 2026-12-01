@@ -17,10 +17,10 @@ int block_count_of(const char *name);
         return MakeIntLiteral(3);
     if (FnBody(0) != 0 || FnParamCount(0) != 0 || FnLocalCount(0) != 0)
         return MakeIntLiteral(4);
-    if (GetNodeKind(0) != NK_NULL_EXPR || GetNodeType(0) != 0 ||
-        NodeNext(0) != 0 || NodeLhs(0) != 0 || BlockCount(0) != 0 ||
-        BlockAt(0, 0) != 0 || CallArgCount(0) != 0 || NodeIntValue(0) != 0 ||
-        NodeVarObj(0) != 0 || SwitchCaseCount(0) != 0 || ObjNext(0) != 0)
+    if (NodeKind(0) != NK_NULL_EXPR || NodeType(0) != 0 || NodeNext(0) != 0 ||
+        NodeLhs(0) != 0 || BlockCount(0) != 0 || BlockAt(0, 0) != 0 ||
+        CallArgCount(0) != 0 || NodeIntValue(0) != 0 || NodeVarObj(0) != 0 ||
+        SwitchCaseCount(0) != 0 || ObjNext(0) != 0)
         return MakeIntLiteral(5);
     return MakeIntLiteral(42);
 }

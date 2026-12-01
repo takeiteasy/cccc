@@ -4,7 +4,7 @@
 void gen(void) {
     EmitDirective("#ifdef _WIN32");
     Obj *fn = MakeFunction("macro_body_emit", GetType("int"));
-    FunctionSetBody(fn, Quote("return 42;"));
+    FnSetBody(fn, Quote("return 42;"));
     PublishNode(fn);
     EmitDirective("#endif");
 }

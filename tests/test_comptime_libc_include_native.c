@@ -11,27 +11,27 @@
 [[cccc::comptime]]
 void generate_stdlib_wrappers_1050(void) {
     Obj *cpy = MakeFunction("wrap_memcpy_1050", MakePointer(GetType("void")));
-    FunctionAddParam(cpy, "dst", MakePointer(GetType("void")));
-    FunctionAddParam(cpy, "src", MakePointer(GetType("void")));
-    FunctionAddParam(cpy, "n", GetType("long"));
+    FnAddParam(cpy, "dst", MakePointer(GetType("void")));
+    FnAddParam(cpy, "src", MakePointer(GetType("void")));
+    FnAddParam(cpy, "n", GetType("long"));
     WithFn(cpy) {
-        FunctionSetBody(cpy, MakeReturn(Memcpy(MakeParamRef(cpy, "dst"),
-                                               MakeParamRef(cpy, "src"),
-                                               MakeParamRef(cpy, "n"))));
+        FnSetBody(cpy, MakeReturn(Memcpy(MakeParamRef(cpy, "dst"),
+                                         MakeParamRef(cpy, "src"),
+                                         MakeParamRef(cpy, "n"))));
     }
 
     Obj *len = MakeFunction("wrap_strlen_1050", GetType("long"));
-    FunctionAddParam(len, "s", MakePointer(GetType("char")));
+    FnAddParam(len, "s", MakePointer(GetType("char")));
     WithFn(len) {
-        FunctionSetBody(len, MakeReturn(Strlen(MakeParamRef(len, "s"))));
+        FnSetBody(len, MakeReturn(Strlen(MakeParamRef(len, "s"))));
     }
 
     Obj *cmp = MakeFunction("wrap_strcmp_1050", GetType("int"));
-    FunctionAddParam(cmp, "a", MakePointer(GetType("char")));
-    FunctionAddParam(cmp, "b", MakePointer(GetType("char")));
+    FnAddParam(cmp, "a", MakePointer(GetType("char")));
+    FnAddParam(cmp, "b", MakePointer(GetType("char")));
     WithFn(cmp) {
-        FunctionSetBody(cmp, MakeReturn(Strcmp(MakeParamRef(cmp, "a"),
-                                               MakeParamRef(cmp, "b"))));
+        FnSetBody(cmp, MakeReturn(Strcmp(MakeParamRef(cmp, "a"),
+                                         MakeParamRef(cmp, "b"))));
     }
 }
 

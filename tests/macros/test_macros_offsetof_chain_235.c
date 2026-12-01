@@ -18,13 +18,13 @@ void generate_outer_offsets(void) {
 
     Obj  *x_fn     = MakeFunction("outer_x_offset", GetType("int"));
     WithFn(x_fn) {
-        FunctionSetBody(x_fn, MakeReturn(OffsetofChain(outer_ty, "x")));
+        FnSetBody(x_fn, MakeReturn(OffsetofChain(outer_ty, "x")));
     }
 
     Obj *inner_b_fn = MakeFunction("outer_inner_b_offset", GetType("int"));
     WithFn(inner_b_fn) {
-        FunctionSetBody(inner_b_fn,
-                        MakeReturn(OffsetofChain(outer_ty, "inner", "b")));
+        FnSetBody(inner_b_fn,
+                  MakeReturn(OffsetofChain(outer_ty, "inner", "b")));
     }
 }
 

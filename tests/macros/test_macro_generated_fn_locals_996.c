@@ -1,4 +1,4 @@
-// Ticket #996: a MakeFunction()+FunctionSetBody(fn, Quote(...)) body built
+// Ticket #996: a MakeFunction()+FnSetBody(fn, Quote(...)) body built
 // WITHOUT wrapping in WithFn(fn) used to leave every local declared inside
 // the Quote() template unattached to fn->locals -- they all kept the
 // default offset of 0 and aliased the same frame slot. This repro has no
@@ -10,7 +10,7 @@
 [[cccc::comptime]]
 void gen(void) {
     Obj *fn = MakeFunction("gen_add", GetType("int"));
-    FunctionSetBody(fn, Quote("{ int x = 40; int y = 2; return x + y; }"));
+    FnSetBody(fn, Quote("{ int x = 40; int y = 2; return x + y; }"));
     PublishNode(fn);
 }
 gen();

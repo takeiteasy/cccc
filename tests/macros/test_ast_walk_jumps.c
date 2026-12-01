@@ -10,7 +10,7 @@
     if (!n || *nseen >= 256)
         return;
     seen[(*nseen)++] = n;
-    if (GetNodeKind(n) == NK_BLOCK || GetNodeKind(n) == NK_STMT_EXPR)
+    if (NodeKind(n) == NK_BLOCK || NodeKind(n) == NK_STMT_EXPR)
         for (int i = 0; i < BlockCount(n); i++)
             collect(BlockAt(n, i), seen, nseen);
     collect(NodeLhs(n), seen, nseen);
@@ -24,7 +24,7 @@
 
 [[cccc::comptime]] Node *nth(Node **seen, int nseen, int kind, int want) {
     for (int i = 0; i < nseen; i++)
-        if (GetNodeKind(seen[i]) == kind && want-- == 0)
+        if (NodeKind(seen[i]) == kind && want-- == 0)
             return seen[i];
     return 0;
 }
@@ -74,7 +74,7 @@
 
     Obj *r = MakeFunction("walk_result", GetType("int"));
     WithFn(r) {
-        FunctionSetBody(r, MakeReturn(MakeIntLiteral(42)));
+        FnSetBody(r, MakeReturn(MakeIntLiteral(42)));
     }
     PublishNode(r);
 }

@@ -9,7 +9,7 @@
 [[cccc::comptime]]
 void generate_result(void) {
     Obj *fn = MakeFunction("result", GetType("int"));
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(leak_double(21))));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(leak_double(21))));
 }
 
 generate_result();

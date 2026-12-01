@@ -15,7 +15,7 @@ void gen(void) {
         WithLoop(loop) {
             LoopSetBody(loop, Quote("{ break; }"));
         }
-        FunctionSetBody(fn, Quote("{ $1; return 0; }", loop));
+        FnSetBody(fn, Quote("{ $1; return 0; }", loop));
     }
 }
 gen();

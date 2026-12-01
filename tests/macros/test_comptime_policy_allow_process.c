@@ -13,7 +13,7 @@ int probe(void) {
 [[cccc::comptime]]
 void gen(void) {
     Obj *fn = MakeFunction("result", GetType("int"));
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(probe())));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(probe())));
 }
 
 gen();

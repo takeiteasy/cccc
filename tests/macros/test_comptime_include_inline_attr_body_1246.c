@@ -20,8 +20,8 @@
 void generate_result(void) {
 #define LOCAL_ANSWER 42
     Obj *fn = MakeFunction("result", GetType("int"));
-    FunctionSetBody(
-        fn, MakeReturn(MakeIntLiteral(lconv_type_size() ? LOCAL_ANSWER : 1)));
+    FnSetBody(fn,
+              MakeReturn(MakeIntLiteral(lconv_type_size() ? LOCAL_ANSWER : 1)));
 #undef LOCAL_ANSWER
 }
 

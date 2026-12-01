@@ -11,7 +11,7 @@ Lookup tables for the comptime API.
 | `FindType(name)` | Find a typedef, struct, union, or enum by name |
 | `TypeExists(name)` | Test whether a type name exists |
 | `GetType(name)` | Get a base type (any spelling, e.g. `"unsigned char"`, `"long long"`), typedef, or tag; hard error if the name does not resolve |
-| `GetTypeKind(ty)` | Get `TypeKind` |
+| `TypeKind(ty)` | Get `TypeKind` |
 | `TypeSize(ty)` | Get size in bytes |
 | `TypeAlign(ty)` | Get alignment in bytes |
 | `TypeIsUnsigned(ty)` | Test unsigned integer type |
@@ -124,11 +124,11 @@ Lookup tables for the comptime API.
 | `PublishNode(obj_or_type)` | Publish a generated function/global in current scope; accepted as a no-op for generated types |
 | `PublishNodeAt(obj_or_type, tok)` | Publish with an explicit diagnostic token |
 | `MakeFunction(name, ret_type)` | Create a function object |
-| `FunctionAddParam(fn, name, ty)` | Add function parameter |
-| `FunctionSetBody(fn, body)` | Set function body |
-| `FunctionSetStatic(fn, flag)` | Set static linkage |
-| `FunctionSetInline(fn, flag)` | Set inline flag |
-| `FunctionSetVariadic(fn, flag)` | Set variadic flag |
+| `FnAddParam(fn, name, ty)` | Add function parameter |
+| `FnSetBody(fn, body)` | Set function body |
+| `FnSetStatic(fn, flag)` | Set static linkage |
+| `FnSetInline(fn, flag)` | Set inline flag |
+| `FnSetVariadic(fn, flag)` | Set variadic flag |
 | `WithFn(fn) { ... }` | Set `fn` as the current function context for the block so `Quote("return x;")` applies the correct return-type cast |
 
 ### Switch Builder Rules
@@ -170,7 +170,7 @@ See [passes](macros-passes.md#editing-a-body-in-place).
 
 ### Node Kinds
 
-`NodeKind` has one `NK_*` constant per compiler node kind. `GetNodeKind(n)`
+`NodeKind` has one `NK_*` constant per compiler node kind. `NodeKind(n)`
 returns one when walking a function body
 ([macros-ast-walk.md](macros-ast-walk.md)); `MakeBinary()` and `MakeUnary()`
 take these:

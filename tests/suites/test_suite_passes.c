@@ -67,7 +67,7 @@ static int hidden_answer(void) {
         return NULL;
     int64_t v   = 0;
     Node   *ret = BlockAt(FnBody(fn), 0);
-    if (GetNodeKind(ret) != NK_RETURN ||
+    if (NodeKind(ret) != NK_RETURN ||
         !ConstIntValue(StripImplicit(NodeLhs(ret)), &v))
         return Quote("{ return 1; }");
     return Quote("{ return $1 + 22; }", MakeIntLiteral(v));
@@ -83,7 +83,7 @@ static int hidden_answer(void) {
             n++;
     }
     Obj *fn = MakeFunction("unit_count", GetType("int"));
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(n)));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(n)));
     PublishNode(fn);
 }
 
@@ -94,7 +94,7 @@ static int hidden_answer(void) {
         if (starts_with(GlobalAt(i), ".L"))
             n++;
     Obj *fn = MakeFunction("literal_globals", GetType("int"));
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(n)));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(n)));
     PublishNode(fn);
 }
 

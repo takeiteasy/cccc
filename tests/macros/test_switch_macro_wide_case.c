@@ -8,25 +8,25 @@ Node *make_wide_switches(void) {
     Type *i32 = GetType("int");
 
     Obj  *f32 = MakeFunction("sw_u32", i32);
-    FunctionAddParam(f32, "x", u32);
+    FnAddParam(f32, "x", u32);
     WithFn(f32) {
         Node *sw = MakeSwitch(MakeParamRef(f32, "x"));
         SwitchAddCase(sw, MakeIntLiteral(4294967295),
                       MakeReturn(MakeIntLiteral(1)));
         SwitchAddCase(sw, MakeIntLiteral(7), MakeReturn(MakeIntLiteral(2)));
         SwitchSetDefault(sw, MakeReturn(MakeIntLiteral(0)));
-        FunctionSetBody(f32, sw);
+        FnSetBody(f32, sw);
     }
 
     Obj *f64 = MakeFunction("sw_u64", i32);
-    FunctionAddParam(f64, "x", u64);
+    FnAddParam(f64, "x", u64);
     WithFn(f64) {
         Node *sw = MakeSwitch(MakeParamRef(f64, "x"));
         SwitchAddCase(sw, MakeIntLiteral(4294967296),
                       MakeReturn(MakeIntLiteral(1)));
         SwitchAddCase(sw, MakeIntLiteral(7), MakeReturn(MakeIntLiteral(2)));
         SwitchSetDefault(sw, MakeReturn(MakeIntLiteral(0)));
-        FunctionSetBody(f64, sw);
+        FnSetBody(f64, sw);
     }
     return MakeIntLiteral(0);
 }

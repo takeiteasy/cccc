@@ -17,8 +17,7 @@ S mk(int x) {
 void generate_result(void) {
     S s = mk(3);
     Obj *fn = MakeFunction("result", GetType("int"));
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(
-                             (s.a == 3 && s.b == 4) ? 42 : 1)));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral((s.a == 3 && s.b == 4) ? 42 : 1)));
 }
 
 generate_result();

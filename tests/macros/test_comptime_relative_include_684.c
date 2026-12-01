@@ -10,8 +10,7 @@
 [[cccc::comptime]]
 void generate_result(void) {
     Obj *fn = MakeFunction("result", GetType("int"));
-    FunctionSetBody(fn,
-                    MakeReturn(MakeIntLiteral(comptime_relative_triple(14))));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(comptime_relative_triple(14))));
 }
 
 generate_result();

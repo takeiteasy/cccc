@@ -26,8 +26,7 @@ int shared_bump_1258 = 2;
 void gen(void) {
     Obj *fn = MakeFunction("f", GetType("int"));
     WithFn(fn) {
-        FunctionSetBody(fn,
-                        Quote("{ return shared_base_1258 + shared_bump_1258; }"));
+        FnSetBody(fn, Quote("{ return shared_base_1258 + shared_bump_1258; }"));
     }
 }
 gen();

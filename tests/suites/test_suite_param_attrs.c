@@ -6,7 +6,7 @@
 // A parameter handler sees its parameter, position and function type.
 [[cccc::comptime(attribute("track"))]] void track_param(AttrTarget *target,
                                                         ...) {
-    if (GetAttrTargetKind(target) != ATTR_TARGET_PARAM)
+    if (AttrTargetKind(target) != ATTR_TARGET_PARAM)
         MacroErrorAt(0, "track expected a parameter target");
     Type *fn = AttrTargetOwner(target);
     int   i  = AttrTargetParamIndex(target);
@@ -36,7 +36,7 @@
     strcat(fname, AttrTargetName(target));
     Obj *fn = MakeFunction(fname, GetType("int"));
     WithFn(fn) {
-        FunctionSetBody(
+        FnSetBody(
             fn, MakeReturn(MakeIntLiteral(sum * 10000 + tracked * 100 + uses)));
     }
     PublishNode(fn);

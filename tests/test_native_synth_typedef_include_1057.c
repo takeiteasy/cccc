@@ -4,17 +4,17 @@
 void generate_typedef_wrappers_1057(void) {
     Obj *sz = MakeFunction("get_size_1057", GetType("size_t"));
     WithFn(sz) {
-        FunctionSetBody(sz, MakeReturn(MakeIntLiteral(1057)));
+        FnSetBody(sz, MakeReturn(MakeIntLiteral(1057)));
     }
 
     Obj *pd = MakeFunction("get_ptrdiff_1057", GetType("ptrdiff_t"));
     WithFn(pd) {
-        FunctionSetBody(pd, MakeReturn(MakeIntLiteral(-7)));
+        FnSetBody(pd, MakeReturn(MakeIntLiteral(-7)));
     }
 
     Obj *wc = MakeFunction("get_wchar_1057", GetType("wchar_t"));
     WithFn(wc) {
-        FunctionSetBody(wc, MakeReturn(MakeIntLiteral(97)));
+        FnSetBody(wc, MakeReturn(MakeIntLiteral(97)));
     }
 }
 

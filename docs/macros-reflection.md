@@ -37,7 +37,7 @@ int counter = 0;
 [[cccc::comptime]]
 Node *reflect_type_kind(void) {
     Type *ty = __cccc_reflect(Point);                      // Type* for Point
-    return MakeIntLiteral(GetTypeKind(ty));  // TK_STRUCT
+    return MakeIntLiteral(TypeKind(ty));  // TK_STRUCT
 }
 
 [[cccc::comptime]]
@@ -53,7 +53,7 @@ macro, avoiding an intermediate variable:
 ```c
 [[cccc::comptime]]
 Node *describe(Type *ty) {
-    return MakeIntLiteral(GetTypeKind(ty));
+    return MakeIntLiteral(TypeKind(ty));
 }
 
 // At the call site:

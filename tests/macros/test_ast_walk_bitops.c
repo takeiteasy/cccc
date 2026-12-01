@@ -10,7 +10,7 @@
     if (!n || *nseen >= 256)
         return;
     seen[(*nseen)++] = n;
-    if (GetNodeKind(n) == NK_BLOCK || GetNodeKind(n) == NK_STMT_EXPR)
+    if (NodeKind(n) == NK_BLOCK || NodeKind(n) == NK_STMT_EXPR)
         for (int i = 0; i < BlockCount(n); i++)
             collect(BlockAt(n, i), seen, nseen);
     collect(NodeLhs(n), seen, nseen);
@@ -21,7 +21,7 @@
 
 [[cccc::comptime]] Node *nth(Node **seen, int nseen, int kind, int want) {
     for (int i = 0; i < nseen; i++)
-        if (GetNodeKind(seen[i]) == kind && want-- == 0)
+        if (NodeKind(seen[i]) == kind && want-- == 0)
             return seen[i];
     return 0;
 }
@@ -51,7 +51,7 @@
     expect(__LINE__, nth(seen, nseen, NK_BITOP, 12) == 0);
 
     // The operand is the argument.
-    expect(__LINE__, GetNodeKind(StripImplicit(
+    expect(__LINE__, NodeKind(StripImplicit(
                          NodeLhs(nth(seen, nseen, NK_BITOP, 0)))) == NK_VAR);
 
     Node *o0 = nth(seen, nseen, NK_OVERFLOW_ARITH, 0),
@@ -62,8 +62,7 @@
     expect(__LINE__, OverflowOp(o0) == AST_OVERFLOW_ADD);
     expect(__LINE__, OverflowOp(o1) == AST_OVERFLOW_SUB);
     expect(__LINE__, OverflowOp(o2) == AST_OVERFLOW_MUL);
-    expect(__LINE__,
-           GetNodeKind(StripImplicit(OverflowResultPtr(o0))) == NK_ADDR);
+    expect(__LINE__, NodeKind(StripImplicit(OverflowResultPtr(o0))) == NK_ADDR);
     expect(__LINE__, NodeIntValue(StripImplicit(NodeRhs(o2))) == 2);
 
     // Other kinds and NULL.
@@ -78,7 +77,7 @@
 
     Obj *r = MakeFunction("walk_result", GetType("int"));
     WithFn(r) {
-        FunctionSetBody(r, MakeReturn(MakeIntLiteral(42)));
+        FnSetBody(r, MakeReturn(MakeIntLiteral(42)));
     }
     PublishNode(r);
 }

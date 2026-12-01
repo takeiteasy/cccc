@@ -10,9 +10,9 @@ struct S the_s = {42};
 Node *make_get(void) {
     Type *ptr = MakePointer(GetType("S"));
     Obj  *fn  = MakeFunction("get", GetType("int"));
-    FunctionAddParam(fn, "p", ptr);
+    FnAddParam(fn, "p", ptr);
     WithFn(fn) {
-        FunctionSetBody(fn, Quote("{ return $1->v; }", MakeParamRef(fn, "p")));
+        FnSetBody(fn, Quote("{ return $1->v; }", MakeParamRef(fn, "p")));
     }
     return MakeIntLiteral(0);
 }
