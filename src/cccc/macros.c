@@ -3179,9 +3179,6 @@ static void comptime_execute_attribute(VirtualMachine *vm, MacroFn *pm,
         return;
     }
 
-    // Serialize/Deserialize and the enum-string builders call memcpy/strcmp,
-    // which the runtime TU may not declare.
-    __builtin_ensure_string_h_decls();
     init_vm_segments_for_macros(vm);
     compile_all_macros(vm);
 

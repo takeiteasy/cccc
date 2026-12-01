@@ -1790,16 +1790,13 @@ static bool node_calls_obj(Node *node, Obj *target) {
            node_calls_obj(node->next, target);
 }
 
-// #1050: a comptime builder (e.g. Serialize's Memcpy()) can call
-// memcpy/strlen/strcmp/etc via a synthetic Obj that ensure_libc_fn_decl()
-// (reflection.c) creates on the fly, with no #include of its own in the
-// TU (the whole point -- it works even when the TU never #includes
-// <string.h>). That Obj has no token/file, so the ordinary auto-capture
-// machinery has nothing to replay for it, and -c=native would otherwise
-// print a bare, undeclared call. Emit the real header instead of a
-// prototype (a prototype's necessarily-loose signature -- void* args,
-// unsigned long size -- could conflict with the exact one <string.h>
-// itself brings in, transitively, elsewhere in the same TU); reuses
+// #1050: a comptime builder (e.g. Memcpy()) can call memcpy/strlen/strcmp/etc
+// through reflection.h's own <string.h> include, which the user's TU never
+// wrote. The ordinary auto-capture machinery has nothing to replay for it,
+// and -c=native would otherwise print a bare, undeclared call. Emit the real
+// header instead of a prototype (a prototype's necessarily-loose signature --
+// void* args, unsigned long size -- could conflict with the exact one
+// <string.h> itself brings in, transitively, elsewhere in the same TU); reuses
 // node_calls_obj's identity match, so a program that never calls a given
 // synthesized decl doesn't get its header either. Deliberately not attempted
 // for -c=generated (generated_only returns earlier in cc_serialize_program,

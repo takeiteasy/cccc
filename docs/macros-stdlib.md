@@ -54,45 +54,6 @@ int off = OffsetofChain(ty, "inner", "x");
 
 Returns `-1` if any field name in the chain is not found.
 
-### Serialization Helpers
-
-#### `Serialize(type, expr, buf)` / `Deserialize(type, buf)`
-
-Build a block that copies a struct into a raw byte buffer, and an expression
-that rebuilds it from one. Both copy bytes member by member, so the buffer
-needs no particular alignment:
-
-```c
-[[cccc::comptime]]
-Node *ser(Node *val, Node *buf) {
-    return Serialize(GetType("Point"), val, buf);
-}
-[[cccc::comptime]]
-Node *deser(Node *buf) {
-    return Deserialize(GetType("Point"), buf);
-}
-```
-
-Scope: scalars and flat structs (nested flat structs, bit-fields and the
-fields of anonymous struct/union members are copied; pointer-typed members are
-copied as raw pointer bytes). The buffer holds each member at its natural
-offset; padding is not written, and `Deserialize` zeroes the padding of the
-value it returns.
-
-### Enum String Conversion
-
-#### `EnumToString(type, expr)` / `EnumFromString(type, expr)`
-
-Build a switch or if-chain that converts between enum values and their name
-strings:
-
-```c
-[[cccc::comptime]]
-Node *color_name(Node *v) {
-    return EnumToString(GetType("Color"), v);
-}
-```
-
 ### FP-Style Array Generators
 
 `GenerateSum`, `GenerateMap`, `GenerateReduce`, and `GenerateFilter`
@@ -135,7 +96,4 @@ types.
 |------|-----|
 | Iterate all struct/union members | `ForeachMember(ty, var, body)` |
 | Nested-field byte offset | `OffsetofChain(ty, "field", ...)` |
-| Flat struct serialization | `Serialize(ty, expr, buf)`, `Deserialize(ty, buf)` |
-| Enum → string switch | `EnumToString(ty, expr)` |
-| String → enum if-chain | `EnumFromString(ty, expr)` |
 | Generate typed sum/map/reduce/filter | `GenerateSum(T)`, `GenerateMap(T)`, `GenerateReduce(T)`, `GenerateFilter(T)` |

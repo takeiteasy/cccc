@@ -1,4 +1,4 @@
-// Tickets #232 and #297: scoped AST builder helpers and generated switch cases.
+// Generated switch cases, struct fields, enum constants and block statements.
 
 [[cccc::comptime]]
 Node *make_scoped_switch(void) {
@@ -8,11 +8,9 @@ Node *make_scoped_switch(void) {
 
     WithFn(fn) {
         Node *sw = MakeSwitch(MakeParamRef(fn, "x"));
-        WithSwitch(sw) {
-            SwitchAddCase(MakeIntLiteral(0), MakeReturn(MakeIntLiteral(10)));
-            SwitchAddCase(MakeIntLiteral(1), MakeReturn(MakeIntLiteral(20)));
-            SwitchSetDefault(MakeReturn(MakeIntLiteral(-1)));
-        }
+        SwitchAddCase(sw, MakeIntLiteral(0), MakeReturn(MakeIntLiteral(10)));
+        SwitchAddCase(sw, MakeIntLiteral(1), MakeReturn(MakeIntLiteral(20)));
+        SwitchSetDefault(sw, MakeReturn(MakeIntLiteral(-1)));
         FunctionSetBody(fn, sw);
     }
 
@@ -41,10 +39,8 @@ make_explicit_switch();
 Node *make_scoped_struct(void) {
     Type *int_ty = GetType("int");
     Type *point  = MakeStruct("ScopedPoint");
-    WithStruct(point) {
-        StructAddField("x", int_ty);
-        StructAddField("y", int_ty);
-    }
+    StructAddField(point, "x", int_ty);
+    StructAddField(point, "y", int_ty);
 
     Obj *fn = MakeFunction("scoped_point_sum", int_ty);
     FunctionAddParam(fn, "p", MakePointer(point));
@@ -60,10 +56,8 @@ make_scoped_struct();
 [[cccc::comptime]]
 Node *make_scoped_enum(void) {
     Type *tag = MakeEnum("ScopedTag");
-    WithEnum(tag) {
-        EnumAddConstant("SCOPED_A", 4);
-        EnumAddConstant("SCOPED_B", 8);
-    }
+    EnumAddConstant(tag, "SCOPED_A", 4);
+    EnumAddConstant(tag, "SCOPED_B", 8);
     return MakeIntLiteral(0);
 }
 make_scoped_enum();
@@ -74,9 +68,7 @@ Node *make_scoped_block(void) {
     Obj  *fn     = MakeFunction("scoped_block_value", int_ty);
     Node *block  = MakeBlock((Node *[]){0}, 0);
 
-    WithBlock(block) {
-        BlockAddStmt(MakeReturn(MakeIntLiteral(6)));
-    }
+    BlockAddStmt(block, MakeReturn(MakeIntLiteral(6)));
     FunctionSetBody(fn, block);
 
     return MakeIntLiteral(0);

@@ -116,6 +116,3 @@ void cccc_comptime_note_builtin_result(VirtualMachine *vm, const CcBuiltin *b,
                                        long long result);
 
 #endif
-
-// Declares memcpy, memmove, memcmp, strlen and strcmp in the runtime TU.
-void __builtin_ensure_string_h_decls(void);

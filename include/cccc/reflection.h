@@ -721,26 +721,6 @@ const char *__builtin_ast_enum_value_name(Type *e, int index);
  */
 int64_t __builtin_ast_enum_value(Type *e, int index);
 
-/*! @brief Build a `switch (expr) { case V0: return "Name0"; ...
- *           default: return ""; }` over the constants of an enum type.
- * @param ty The enum type.
- * @param expr The expression to switch on (the enum value).
- * @return An NK_SWITCH node. Caller wraps it in a function returning
- *         `const char *`.
- * @details Convenience wrapper: EnumToString(ty, expr).
- */
-Node *__builtin_ast_enum_to_string_switch(Type *ty, Node *expr);
-
-/*! @brief Build a block of `if (strcmp(expr, "Name0") == 0) return V0; ...
- *           return -1;` over the constants of an enum type.
- * @param ty The enum type.
- * @param expr The expression to compare (a `const char *`).
- * @return An NK_BLOCK node. Caller wraps it in a function returning the
- *         enum type (or an int).
- * @details Convenience wrapper: EnumFromString(ty, expr).
- */
-Node *__builtin_ast_enum_from_string_chain(Type *ty, Node *expr);
-
 // ============================================================================
 // Struct/Union Member Introspection
 // ============================================================================
@@ -1509,8 +1489,7 @@ Node *__builtin_ast_block(Node **stmts, int count);
  * @param block The NK_BLOCK node to modify.
  * @param stmt The statement to append.
  * @return The block on success, or NULL on invalid arguments.
- * @details Convenience wrapper: BlockAddStmt(block, stmt), or
- *             BlockAddStmt(stmt) inside WithBlock(block).
+ * @details Convenience wrapper: BlockAddStmt(block, stmt).
  */
 Node *__builtin_ast_block_add_stmt(Node *block, Node *stmt);
 
@@ -1535,16 +1514,14 @@ Node *__builtin_ast_switch(Node *cond);
  * @param switch_node The switch node returned by __builtin_ast_switch.
  * @param value The case value expression.
  * @param body The body statement for this case.
- * @details Convenience wrapper: SwitchAddCase(sw, value, body), or
- *             SwitchAddCase(value, body) inside WithSwitch(sw).
+ * @details Convenience wrapper: SwitchAddCase(sw, value, body).
  */
 void __builtin_ast_switch_add_case(Node *switch_node, Node *value, Node *body);
 
 /*! @brief Set the default case for a switch statement.
  * @param switch_node The switch node returned by __builtin_ast_switch.
  * @param body The default-case body statement.
- * @details Convenience wrapper: SwitchSetDefault(sw, body), or
- *             SwitchSetDefault(body) inside WithSwitch(sw).
+ * @details Convenience wrapper: SwitchSetDefault(sw, body).
  */
 void __builtin_ast_switch_set_default(Node *switch_node, Node *body);
 
@@ -1935,44 +1912,6 @@ void __builtin_ast_push_fn(Obj *fn);
  */
 void __builtin_ast_pop_fn(void);
 
-/*! @brief Establish a block as the current statement-append context.
- * @param block The NK_BLOCK node being populated.
- * @details Use with WithBlock(block) so BlockAddStmt(stmt) appends to
- *             block without repeating the block pointer.
- */
-void __builtin_ast_push_block(Node *block);
-void __builtin_ast_pop_block(void);
-Node *__builtin_ast_block_add_current_stmt(Node *stmt);
-
-/*! @brief Establish a struct or union as the current field-add context.
- * @param ty The aggregate type being populated.
- * @details Use with WithStruct(ty) so StructAddField(name, ty) appends
- *             to the current aggregate.
- */
-void __builtin_ast_push_struct(Type *ty);
-void __builtin_ast_pop_struct(void);
-Type *__builtin_ast_struct_add_current_field(const char *name,
-                                             Type       *field_type);
-
-/*! @brief Establish a switch node as the current case/default context.
- * @param switch_node The switch node being populated.
- * @details Use with WithSwitch(sw) so SwitchAddCase(value, body) and
- *             SwitchSetDefault(body) append to the current switch.
- */
-void __builtin_ast_push_switch(Node *switch_node);
-void __builtin_ast_pop_switch(void);
-void __builtin_ast_switch_add_current_case(Node *value, Node *body);
-void __builtin_ast_switch_set_current_default(Node *body);
-
-/*! @brief Establish an enum as the current constant-add context.
- * @param ty The enum type being populated.
- * @details Use with WithEnum(ty) so EnumAddConstant(name, value)
- *             appends to the current enum.
- */
-void __builtin_ast_push_enum(Type *ty);
-void __builtin_ast_pop_enum(void);
-void __builtin_ast_enum_add_current_constant(const char *name, int value);
-
 // ============================================================================
 // AST Dump Functions (ticket #58) — Nim-style dumpTree / dumpAstGen
 // ============================================================================
@@ -2108,9 +2047,6 @@ const char *__builtin_dump_ast_gen_to_string(Node *node);
  * index.
  * @param i Zero-based variadic argument index. */
 #define VarargStrAt(i)                           __builtin_ast_vararg_str_at(i)
-
-#define __builtin_dispatch_2(_1, _2, which, ...) which(_1, _2)
-#define __builtin_dispatch_3(_1, _2, _3, which, ...) which(_1, _2, _3)
 
 /*! @def CurrentToken
  * @brief Return the token for the macro invocation currently being executed. */
@@ -2317,18 +2253,11 @@ const char *__builtin_dump_ast_gen_to_string(Node *node);
  * the `count` elements must be non-NULL.
  * @param count Number of statements in the array. */
 #define MakeBlock(stmts, count) __builtin_ast_block(stmts, count)
-#define __builtin_block_add_stmt_1(stmt, _ignored)                             \
-    __builtin_ast_block_add_current_stmt(stmt)
-#define __builtin_block_add_stmt_2(block, stmt)                                \
-    __builtin_ast_block_add_stmt(block, stmt)
 /*! @def BlockAddStmt
  * @brief Append a statement to a block.
- * @param ... Either @c (stmt) inside a @c WithBlock(block) block, or @c (block,
- * stmt) to name the block explicitly.
- * @details Dispatches on argument count via __builtin_dispatch_2. */
-#define BlockAddStmt(...)                                                      \
-    __builtin_dispatch_2(__VA_ARGS__, __builtin_block_add_stmt_2,              \
-                         __builtin_block_add_stmt_1)
+ * @param block The NK_BLOCK node.
+ * @param stmt The statement to append. */
+#define BlockAddStmt(block, stmt) __builtin_ast_block_add_stmt(block, stmt)
 /*! @def MakeIf
  * @brief Build an if statement node.
  * @param c The condition expression.
@@ -2338,33 +2267,21 @@ const char *__builtin_dump_ast_gen_to_string(Node *node);
 /*! @def MakeSwitch
  * @brief Build a switch statement node.
  * @param cond The expression to switch on.
- * @details Use SwitchAddCase / SwitchSetDefault (or WithSwitch) to populate it.
+ * @details Use SwitchAddCase / SwitchSetDefault to populate it.
  */
 #define MakeSwitch(cond) __builtin_ast_switch(cond)
-#define __builtin_switch_add_case_2(v, b, _ignored)                            \
-    __builtin_ast_switch_add_current_case(v, b)
-#define __builtin_switch_add_case_3(sw, v, b)                                  \
-    __builtin_ast_switch_add_case(sw, v, b)
 /*! @def SwitchAddCase
  * @brief Append a case to a switch statement.
- * @param ... Either @c (value, body) inside a @c WithSwitch(sw) block, or @c
- * (sw, value, body) to name the switch explicitly.
- * @details Dispatches on argument count via __builtin_dispatch_3. */
-#define SwitchAddCase(...)                                                     \
-    __builtin_dispatch_3(__VA_ARGS__, __builtin_switch_add_case_3,             \
-                         __builtin_switch_add_case_2)
-#define __builtin_switch_set_default_1(b, _ignored)                            \
-    __builtin_ast_switch_set_current_default(b)
-#define __builtin_switch_set_default_2(sw, b)                                  \
-    __builtin_ast_switch_set_default(sw, b)
+ * @param sw The switch node.
+ * @param value The case value.
+ * @param body The case body. */
+#define SwitchAddCase(sw, value, body)                                         \
+    __builtin_ast_switch_add_case(sw, value, body)
 /*! @def SwitchSetDefault
  * @brief Set the default case for a switch statement.
- * @param ... Either @c (body) inside a @c WithSwitch(sw) block, or @c (sw,
- * body) to name the switch explicitly.
- * @details Dispatches on argument count via __builtin_dispatch_2. */
-#define SwitchSetDefault(...)                                                  \
-    __builtin_dispatch_2(__VA_ARGS__, __builtin_switch_set_default_2,          \
-                         __builtin_switch_set_default_1)
+ * @param sw The switch node.
+ * @param body The default body. */
+#define SwitchSetDefault(sw, body) __builtin_ast_switch_set_default(sw, body)
 /*! @def MakeExprStmt
  * @brief Build an expression statement node.
  * @param expr The expression to evaluate for side effects. */
@@ -2524,22 +2441,6 @@ const char *__builtin_dump_ast_gen_to_string(Node *node);
  * @param ty The enum type to inspect.
  * @param i Zero-based index. */
 #define EnumValue(ty, i) __builtin_ast_enum_value(ty, i)
-
-/*! @def EnumToString
- * @brief Build a @c switch over @a ty's constants returning each constant's
- * name as a string.
- * @param ty The enum type.
- * @param expr The expression to switch on (the enum value).
- * @details Wrap the result in a function returning const char *. */
-#define EnumToString(ty, expr) __builtin_ast_enum_to_string_switch(ty, expr)
-/*! @def EnumFromString
- * @brief Build an if-chain comparing @a expr against each constant's name,
- * returning the matching value.
- * @param ty The enum type.
- * @param expr The expression to compare (a const char *).
- * @details Wrap the result in a function returning the enum type (or an int).
- */
-#define EnumFromString(ty, expr) __builtin_ast_enum_from_string_chain(ty, expr)
 
 /*! @def StructMemberCount
  * @brief Return the number of members of a struct or union type.
@@ -3082,36 +2983,25 @@ const char *__builtin_dump_ast_gen_to_string(Node *node);
  * @brief Create and expose a new named union type.
  * @param name The union tag name. */
 #define MakeUnion(name) __builtin_ast_make_union(name)
-#define __builtin_struct_add_field_2(name, field_type, _ignored)               \
-    __builtin_ast_struct_add_current_field(name, field_type)
-#define __builtin_struct_add_field_3(ty, name, field_type)                     \
-    __builtin_ast_struct_add_field(ty, name, field_type)
 /*! @def StructAddField
  * @brief Append a field to a struct or union and recompute its layout.
- * @param ... Either @c (name, field_type) inside a @c WithStruct(ty) block, or
- * @c (ty, name, field_type) to name the type explicitly.
- * @details Works for both struct and union types; dispatches on argument count
- * via __builtin_dispatch_3. */
-#define StructAddField(...)                                                    \
-    __builtin_dispatch_3(__VA_ARGS__, __builtin_struct_add_field_3,            \
-                         __builtin_struct_add_field_2)
+ * @param ty The aggregate type.
+ * @param name The field name.
+ * @param field_type The field's type. */
+#define StructAddField(ty, name, field_type)                                   \
+    __builtin_ast_struct_add_field(ty, name, field_type)
 /*! @def MakeEnum
  * @brief Create and expose a new named enum type.
  * @param name The enum tag name.
  * @details Use EnumAddConstant to add constants after creation. */
 #define MakeEnum(name) __builtin_ast_make_enum(name)
-#define __builtin_enum_add_constant_2(name, value, _ignored)                   \
-    __builtin_ast_enum_add_current_constant(name, value)
-#define __builtin_enum_add_constant_3(ty, name, value)                         \
-    __builtin_ast_enum_add_constant(ty, name, value)
 /*! @def EnumAddConstant
  * @brief Add a named constant to an enum type and expose it in scope.
- * @param ... Either @c (name, value) inside a @c WithEnum(ty) block, or @c (ty,
- * name, value) to name the type explicitly.
- * @details Dispatches on argument count via __builtin_dispatch_3. */
-#define EnumAddConstant(...)                                                   \
-    __builtin_dispatch_3(__VA_ARGS__, __builtin_enum_add_constant_3,           \
-                         __builtin_enum_add_constant_2)
+ * @param ty The enum type.
+ * @param name The constant name.
+ * @param value The constant's value. */
+#define EnumAddConstant(ty, name, value)                                       \
+    __builtin_ast_enum_add_constant(ty, name, value)
 /*! @def MakeTypedef
  * @brief Register a typedef alias for a type and expose it in scope.
  * @param name The typedef name.
@@ -3266,48 +3156,6 @@ Node *__builtin_ast_init_struct(Type *ty, const char **fields, Node **values,
 #define InitStruct(ty, fields, values, n)                                      \
     __builtin_ast_init_struct(ty, fields, values, n)
 
-// ============================================================================
-// Serialization
-// ============================================================================
-
-/**
- * @brief Build a block of memcpy() calls copying expr (of type ty)
- *           into buf (a void or char pointer). Struct/union types are
- *           copied member-by-member at their natural offsets, recursing
- *           into nested structs; bit-fields copy the bytes holding their
- *           bits; scalar types are copied in one memcpy. buf needs no
- *           particular alignment.
- * @note V1 placeholder: pointer-typed members are copied as raw pointer
- *       bytes, not followed.
- */
-Node *__builtin_ast_serialize(Type *ty, Node *expr, Node *buf);
-
-/**
- * @brief Build an expression that reconstructs a ty value from buf,
- *           copying each member out of the buffer into a zeroed hidden
- *           local (the mirror of Serialize). buf needs no particular
- *           alignment.
- */
-Node *__builtin_ast_deserialize(Type *ty, Node *buf);
-
-/*! @def Serialize
- * @brief Build a block of memcpy() calls copying @a expr (of type @a ty)
- * into @a buf.
- * @param ty The type of expr.
- * @param expr The expression to serialize.
- * @param buf A void or char pointer destination.
- * @details Struct/union types are copied member-by-member at their natural
- * offsets; padding is not written and @a buf needs no particular alignment.
- * Pointer members are copied as raw bytes, not followed. */
-#define Serialize(ty, expr, buf) __builtin_ast_serialize(ty, expr, buf)
-/*! @def Deserialize
- * @brief Build an expression that reconstructs a @a ty value from @a buf.
- * @param ty The type to reconstruct.
- * @param buf The source buffer, laid out as Serialize writes it.
- * @details Padding in the result is zero and @a buf needs no particular
- * alignment. */
-#define Deserialize(ty, buf) __builtin_ast_deserialize(ty, buf)
-
 // Global variable generation (ticket #152)
 /*! @def GlobalVar
  * @brief Create a new named global variable definition.
@@ -3345,48 +3193,6 @@ Node *__builtin_ast_deserialize(Type *ty, Node *buf);
 #define WithFn(fn)                                                             \
     for (int _cccc_fn_ctx_ = (__builtin_ast_push_fn((fn)), 1); _cccc_fn_ctx_;  \
          _cccc_fn_ctx_     = (__builtin_ast_pop_fn(), 0))
-
-/*! @def WithBlock
- * @brief Block helper: establishes @a block as the current statement-append
- * context so @c BlockAddStmt(stmt) appends to it.
- * @param block The NK_BLOCK node being populated.
- * @details Implemented as a single-iteration for loop; use `continue` rather
- * than `break` to exit early so the pop still runs. */
-#define WithBlock(block)                                                       \
-    for (int _cccc_block_ctx_ = (__builtin_ast_push_block((block)), 1);        \
-         _cccc_block_ctx_; _cccc_block_ctx_ = (__builtin_ast_pop_block(), 0))
-
-/*! @def WithStruct
- * @brief Block helper: establishes @a ty as the current field-add context so @c
- * StructAddField(name, ty) appends to it.
- * @param ty The aggregate type being populated.
- * @details Implemented as a single-iteration for loop; use `continue` rather
- * than `break` to exit early so the pop still runs. */
-#define WithStruct(ty)                                                         \
-    for (int _cccc_struct_ctx_ = (__builtin_ast_push_struct((ty)), 1);         \
-         _cccc_struct_ctx_;                                                    \
-         _cccc_struct_ctx_ = (__builtin_ast_pop_struct(), 0))
-
-/*! @def WithSwitch
- * @brief Block helper: establishes @a sw as the current case/default context so
- * @c SwitchAddCase / @c SwitchSetDefault populate it.
- * @param sw The switch node being populated.
- * @details Implemented as a single-iteration for loop; use `continue` rather
- * than `break` to exit early so the pop still runs. */
-#define WithSwitch(sw)                                                         \
-    for (int _cccc_switch_ctx_ = (__builtin_ast_push_switch((sw)), 1);         \
-         _cccc_switch_ctx_;                                                    \
-         _cccc_switch_ctx_ = (__builtin_ast_pop_switch(), 0))
-
-/*! @def WithEnum
- * @brief Block helper: establishes @a ty as the current constant-add context so
- * @c EnumAddConstant(name, value) appends to it.
- * @param ty The enum type being populated.
- * @details Implemented as a single-iteration for loop; use `continue` rather
- * than `break` to exit early so the pop still runs. */
-#define WithEnum(ty)                                                            \
-    for (int _cccc_enum_ctx_              = (__builtin_ast_push_enum((ty)), 1); \
-         _cccc_enum_ctx_; _cccc_enum_ctx_ = (__builtin_ast_pop_enum(), 0))
 
 // GenerateSum/GenerateMap/GenerateReduce/GenerateFilter
 // -- FP-style array generators. Each publishes a single function named after

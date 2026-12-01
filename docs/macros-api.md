@@ -103,11 +103,11 @@ Lookup tables for the comptime API.
 | `VarargAsArray()` | Borrowed inline variadic argument array for forwarding |
 | `MakeReturn(expr)` | Return statement |
 | `MakeBlock(stmts, count)` | Compound statement; none of the `count` statements may be NULL |
-| `BlockAddStmt(block, stmt)` / `BlockAddStmt(stmt)` | Append a statement to a block; shorthand form uses `WithBlock` |
+| `BlockAddStmt(block, stmt)` | Append a statement to a block |
 | `MakeIf(cond, then_body, else_body)` | If statement |
 | `MakeSwitch(cond)` | Switch statement |
-| `SwitchAddCase(sw, value, body)` / `SwitchAddCase(value, body)` | Add switch case; shorthand form uses `WithSwitch` |
-| `SwitchSetDefault(sw, body)` / `SwitchSetDefault(body)` | Set switch default; shorthand form uses `WithSwitch` |
+| `SwitchAddCase(sw, value, body)` | Add switch case |
+| `SwitchSetDefault(sw, body)` | Set switch default |
 | `MakeExprStmt(expr)` | Expression statement |
 | `MakeLocalVar(name, ty)` | Named local variable |
 | `MakeLocalVarUnique(ty)` | Hygienic temporary local |
@@ -130,47 +130,8 @@ Lookup tables for the comptime API.
 | `FunctionSetInline(fn, flag)` | Set inline flag |
 | `FunctionSetVariadic(fn, flag)` | Set variadic flag |
 | `WithFn(fn) { ... }` | Set `fn` as the current function context for the block so `Quote("return x;")` applies the correct return-type cast |
-| `WithBlock(block) { ... }` | Set `block` as the current block context for `BlockAddStmt(stmt)` |
 
-### Aggregate And Switch Builder Contexts
-
-Scoped builder helpers let macros group child additions without repeating the
-parent pointer at every call site. The explicit forms remain available.
-
-```c
-[[cccc::comptime]]
-void generate_point(void) {
-    Type *int_ty = GetType("int");
-    Type *point = MakeStruct("Point");
-    WithStruct(point) {
-        StructAddField("x", int_ty);
-        StructAddField("y", int_ty);
-    }
-}
-generate_point();
-```
-
-```c
-[[cccc::comptime]]
-void generate_switch(void) {
-    Type *int_ty = GetType("int");
-    Obj *fn = MakeFunction("classify", int_ty);
-    FunctionAddParam(fn, "x", int_ty);
-
-    WithFn(fn) {
-        Node *sw = MakeSwitch(MakeParamRef(fn, "x"));
-        WithSwitch(sw) {
-            SwitchAddCase(MakeIntLiteral(0), MakeReturn(MakeIntLiteral(1)));
-            SwitchSetDefault(MakeReturn(MakeIntLiteral(-1)));
-        }
-        FunctionSetBody(fn, sw);
-    }
-}
-generate_switch();
-```
-
-`WithEnum(e)` similarly enables `EnumAddConstant(name, value)`, and
-`WithBlock(block)` enables `BlockAddStmt(stmt)`.
+### Switch Builder Rules
 
 `SwitchAddCase`'s `value` must be a compile-time constant expression (it is
 constant-folded the same way a hand-written `case` label is). A case value
