@@ -74,7 +74,7 @@ parser parses the call's arguments, and `recv` is the receiver as an lvalue
 `VarargAt` and builds the call with `MakeFuncCall`, which checks it like a
 written call.
 
-`__builtin_register_member_hook(Type *ty, const char *member, Obj *hook)`
+`RegisterMemberHook(Type *ty, const char *member, Obj *hook)`
 registers one. A qualified copy of the type finds the same hook. A real member
 always wins, two registrations for one name on a type are an error, and hooks
 do not run while the parser is only probing a type. The attribute handler of a
@@ -87,7 +87,7 @@ side effects.
 `run_passes` (`src/cccc/macros.c`) runs at the end of `cc_expand_macros`, after
 every comptime call is expanded and before `main.c` writes `-m` or
 `-c=generated` output or compiles. The registry is `Compiler.passes`, one list
-per kind, appended by `__builtin_register_pass`; registration order is the run
+per kind, appended by `RegisterPass`; registration order is the run
 order, and the driver API's `AddPass` appends to the same lists.
 
 For each function with a body, `run_function_passes` points `current_fn` and

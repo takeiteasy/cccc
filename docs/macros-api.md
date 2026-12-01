@@ -187,6 +187,13 @@ overlapping case values and multiple default labels.
 | `GlobalVarSetInitData(var, data, len)` | Set raw initial data (`len` must equal `ty->size`) |
 | `GlobalVarSetStatic(var, flag)` | Set internal linkage (file-scope `static`) |
 
+### Registration APIs
+
+| Convenience macro | Description |
+|-------------------|-------------|
+| `RegisterPass(kind, pass)` | Add a function or unit pass ([passes](macros-passes.md)) |
+| `RegisterMemberHook(ty, member, hook)` | Answer `x.member` on a type that has no such member |
+
 ### Node Kinds
 
 `NodeKind` has one `NK_*` constant per compiler node kind. `GetNodeKind(n)`

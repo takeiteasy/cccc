@@ -37,8 +37,8 @@ Hooks and passes first, since everything else registers through them. The compti
 | # | Step | Issue | Notes |
 |---|---|---|---|
 | 1 | Shared call checker | [#23](https://github.com/takeiteasy/cccc/issues/23) | Done. One checker (`call_check_*` in `parse_postfix.c`) serves the parser, `MakeFuncCall` and the `Quote()` splice recheck; a struct argument of another type is an error |
-| 2 | Parse-site hooks | [#24](https://github.com/takeiteasy/cccc/issues/24) | Done. Core reaches comptime through `src/core/parse_site.c` (`ParseSite`); member-call hooks register with the internal `__builtin_register_member_hook`; methods on hooks are m2+ |
-| 3 | Typed passes | [#25](https://github.com/takeiteasy/cccc/issues/25) | Done. `run_passes` runs after macro expansion; passes register with the internal `__builtin_register_pass` (`PASS_FUNCTION` returns the new body, `PASS_UNIT` walks the program); node setters wait for step 4. No seam edges: everything is in `src/cccc/` |
+| 2 | Parse-site hooks | [#24](https://github.com/takeiteasy/cccc/issues/24) | Done. Core reaches comptime through `src/core/parse_site.c` (`ParseSite`); member-call hooks register with `RegisterMemberHook`; methods on hooks are m2+ |
+| 3 | Typed passes | [#25](https://github.com/takeiteasy/cccc/issues/25) | Done. `run_passes` runs after macro expansion; passes register with `RegisterPass` (`PASS_FUNCTION` returns the new body, `PASS_UNIT` walks the program); node setters wait for step 4. No seam edges: everything is in `src/cccc/` |
 | 4 | Comptime API redesign | [#26](https://github.com/takeiteasy/cccc/issues/26) | Capability classes, host data objects, macro isolation; node setters for in-place pass rewrites |
 | 5 | Syntax macros and readers | [#27](https://github.com/takeiteasy/cccc/issues/27) | `@name`, backtick templates, `examples/ccccl/` |
 | 6 | Operator definitions | [#28](https://github.com/takeiteasy/cccc/issues/28) | |

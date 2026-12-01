@@ -12,8 +12,7 @@ int one(int a);
 }
 
 [[cccc::comptime(attribute("vhooks"))]] void reg(AttrTarget *target, ...) {
-    __builtin_register_member_hook(AttrTargetType(target), "f",
-                                   __cccc_reflect(h));
+    RegisterMemberHook(AttrTargetType(target), "f", __cccc_reflect(h));
 }
 
 int main(void) {

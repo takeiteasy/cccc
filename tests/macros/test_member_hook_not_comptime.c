@@ -9,8 +9,7 @@ int plain(void) {
 }
 
 [[cccc::comptime(attribute("vhooks"))]] void reg(AttrTarget *target, ...) {
-    __builtin_register_member_hook(AttrTargetType(target), "f",
-                                   FindGlobal("plain"));
+    RegisterMemberHook(AttrTargetType(target), "f", FindGlobal("plain"));
 }
 
 int main(void) {

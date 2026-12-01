@@ -99,14 +99,14 @@ static int hidden_answer(void) {
 }
 
 [[cccc::comptime]] void register_passes(void) {
-    __builtin_register_pass(PASS_FUNCTION, __cccc_reflect(count_pass));
-    __builtin_register_pass(PASS_FUNCTION, __cccc_reflect(locals_pass));
-    __builtin_register_pass(PASS_FUNCTION, __cccc_reflect(tail_pass));
-    __builtin_register_pass(PASS_FUNCTION, __cccc_reflect(static_pass));
-    __builtin_register_pass(PASS_FUNCTION, __cccc_reflect(chain_first_pass));
-    __builtin_register_pass(PASS_FUNCTION, __cccc_reflect(chain_second_pass));
-    __builtin_register_pass(PASS_UNIT, __cccc_reflect(unit_pass));
-    __builtin_register_pass(PASS_UNIT, __cccc_reflect(literal_pass));
+    RegisterPass(PASS_FUNCTION, __cccc_reflect(count_pass));
+    RegisterPass(PASS_FUNCTION, __cccc_reflect(locals_pass));
+    RegisterPass(PASS_FUNCTION, __cccc_reflect(tail_pass));
+    RegisterPass(PASS_FUNCTION, __cccc_reflect(static_pass));
+    RegisterPass(PASS_FUNCTION, __cccc_reflect(chain_first_pass));
+    RegisterPass(PASS_FUNCTION, __cccc_reflect(chain_second_pass));
+    RegisterPass(PASS_UNIT, __cccc_reflect(unit_pass));
+    RegisterPass(PASS_UNIT, __cccc_reflect(literal_pass));
 }
 register_passes();
 

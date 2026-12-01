@@ -4576,7 +4576,7 @@ static void adopt_generated_globals(VirtualMachine *vm, Obj *prog) {
 }
 
 // Registers `pass`, a [[cccc::comptime]] function, to run after the unit is
-// expanded. Internal until the comptime API redesign names it.
+// expanded.
 CC_BUILTIN(__builtin_register_pass, 2);
 void __builtin_register_pass(int kind, Obj *pass) {
     VirtualMachine *vm = __builtin_current_vm;
@@ -4821,8 +4821,7 @@ static Node *comptime_member_call(VirtualMachine *vm, ParseSite *site) {
 }
 
 // Registers `hook`, a [[cccc::comptime]] function, for calls `v.member(...)`
-// on a struct or union `ty` that has no such member. Internal until the
-// comptime API redesign names it.
+// on a struct or union `ty` that has no such member.
 CC_BUILTIN(__builtin_register_member_hook, 3);
 void __builtin_register_member_hook(Type *ty, const char *member, Obj *hook) {
     VirtualMachine *vm = __builtin_current_vm;

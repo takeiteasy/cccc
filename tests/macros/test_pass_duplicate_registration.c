@@ -4,8 +4,8 @@
     return NULL;
 }
 [[cccc::comptime]] void reg(void) {
-    __builtin_register_pass(PASS_FUNCTION, __cccc_reflect(p));
-    __builtin_register_pass(PASS_FUNCTION, __cccc_reflect(p));
+    RegisterPass(PASS_FUNCTION, __cccc_reflect(p));
+    RegisterPass(PASS_FUNCTION, __cccc_reflect(p));
 }
 reg();
 int main(void) {

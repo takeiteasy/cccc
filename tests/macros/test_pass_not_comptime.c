@@ -4,7 +4,7 @@ Node *plain(Obj *fn) {
     return NULL;
 }
 [[cccc::comptime]] void reg(void) {
-    __builtin_register_pass(PASS_FUNCTION, FindGlobal("plain"));
+    RegisterPass(PASS_FUNCTION, FindGlobal("plain"));
 }
 reg();
 int main(void) {

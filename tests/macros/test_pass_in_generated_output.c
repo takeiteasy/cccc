@@ -8,7 +8,7 @@
     return Quote("{ return 42; }");
 }
 [[cccc::comptime]] void reg(void) {
-    __builtin_register_pass(PASS_FUNCTION, __cccc_reflect(p));
+    RegisterPass(PASS_FUNCTION, __cccc_reflect(p));
 }
 reg();
 int answer(void) {

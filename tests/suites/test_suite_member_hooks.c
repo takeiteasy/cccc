@@ -30,8 +30,8 @@ float v_add(float x, float y, float d) {
 [[cccc::comptime(attribute("vhooks"))]] void
 register_v_hooks(AttrTarget *target, ...) {
     Type *ty = AttrTargetType(target);
-    __builtin_register_member_hook(ty, "sum", __cccc_reflect(sum_hook));
-    __builtin_register_member_hook(ty, "add", __cccc_reflect(add_hook));
+    RegisterMemberHook(ty, "sum", __cccc_reflect(sum_hook));
+    RegisterMemberHook(ty, "add", __cccc_reflect(add_hook));
 }
 
 [[cccc::test(return = 42)]]

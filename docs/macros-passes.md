@@ -9,7 +9,7 @@ A pass is a comptime function that runs after the whole unit is parsed and its c
     return Quote("{ puts(\"enter\"); $@1; }", NodeBody(FnBody(fn)));
 }
 [[cccc::comptime]] void install(void) {
-    __builtin_register_pass(PASS_FUNCTION, __cccc_reflect(trace_pass));
+    RegisterPass(PASS_FUNCTION, __cccc_reflect(trace_pass));
 }
 install();
 
@@ -18,7 +18,7 @@ int work(void) { return 42; }
 
 ## Registering
 
-`__builtin_register_pass(kind, pass)` takes `PASS_FUNCTION` or `PASS_UNIT` and a comptime function. It is an internal builtin: call it from a file-scope comptime call, as above, or from an attribute handler. Registering a function that is not comptime, an unknown kind or the same function twice for one kind is an error.
+`RegisterPass(kind, pass)` takes `PASS_FUNCTION` or `PASS_UNIT` and a comptime function. Call it from a file-scope comptime call, as above, or from an attribute handler. Registering a function that is not comptime, an unknown kind or the same function twice for one kind is an error.
 
 ## Function passes
 

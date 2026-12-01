@@ -1615,7 +1615,7 @@ Node *__builtin_ast_member(Node *obj, const char *name);
  */
 Node *__builtin_ast_funcall(Node *callee, Node **args, int n);
 
-/*! @brief Register a hook for member calls on a struct or union (internal).
+/*! @brief Register a hook for member calls on a struct or union.
  * @details `v.member(args)` and `p->member(args)` on a type with no such member
  *          call `hook`, a `[[cccc::comptime]]` function `Node *hook(Node *recv,
  * ...)`. `recv` is the receiver as an lvalue; the call's arguments follow as
@@ -1623,11 +1623,10 @@ Node *__builtin_ast_funcall(Node *callee, Node **args, int n);
  */
 void __builtin_register_member_hook(Type *ty, const char *member, Obj *hook);
 
-/*! @brief The kinds of pass `__builtin_register_pass` takes (internal). */
-enum { PASS_FUNCTION, PASS_UNIT };
+/*! @brief The kinds of pass RegisterPass takes. */
+typedef enum PassKind { PASS_FUNCTION, PASS_UNIT } PassKind;
 
-/*! @brief Register a pass that runs after the unit is parsed and expanded
- *         (internal).
+/*! @brief Register a pass that runs after the unit is parsed and expanded.
  * @details `PASS_FUNCTION` takes a `[[cccc::comptime]]` function `Node
  *          *pass(Obj *fn)` that runs on every function with a body. It
  *          returns the new body, or NULL to keep the old one. `PASS_UNIT`
@@ -2618,6 +2617,19 @@ const char *__builtin_dump_ast_gen_to_string(Node *node);
     MakeIntLiteral(__builtin_ast_offsetof_chain(                               \
         type, (const char *[]){__VA_ARGS__},                                   \
         (int)(sizeof((const char *[]){__VA_ARGS__}) / sizeof(const char *))))
+
+/*! @def RegisterPass
+ * @brief Register a comptime function as a pass.
+ * @param kind PASS_FUNCTION or PASS_UNIT.
+ * @param pass The comptime function, as `__cccc_reflect(fn)`. */
+#define RegisterPass(kind, pass) __builtin_register_pass(kind, pass)
+/*! @def RegisterMemberHook
+ * @brief Register a comptime function for `v.member(...)` calls.
+ * @param ty The struct or union type.
+ * @param member The member name the call uses.
+ * @param hook The comptime function, as `__cccc_reflect(fn)`. */
+#define RegisterMemberHook(ty, member, hook)                                   \
+    __builtin_register_member_hook(ty, member, hook)
 
 /*! @def FindGlobal
  * @brief Look up a global symbol by name.
