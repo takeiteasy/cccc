@@ -2467,7 +2467,7 @@ static inline int op_MALC_fn(VirtualMachine *vm) {
 // ALCA's own comment in src/cccc.h for the full ALLOC_KIND_ALLOCA vs.
 // ALLOC_KIND_FRAME split). A VLA's own storage goes through the sibling
 // cccc_vm_heap_alloc_vla/ALCV below instead.
-void *cccc_vm_heap_alloca(VirtualMachine *vm, long long requested_size) {
+static void *cccc_vm_heap_alloca(VirtualMachine *vm, long long requested_size) {
     void *user_ptr =
         vm_heap_bump_alloc_ex(vm, requested_size, 8, ALLOC_KIND_ALLOCA);
     if (vm->debug_vm && user_ptr) {

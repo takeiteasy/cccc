@@ -747,8 +747,6 @@ void debugger_reresolve_breakpoints(VirtualMachine *vm);
 Obj *reuse_root(Obj *obj); // codegen_regalloc.c
 void cc_leave_top_file_scope(
     VirtualMachine *vm); // #1001, parse.c -- see comment there
-void cc_execute_top_level_macro(VirtualMachine *vm, char *name, Token *tok,
-                                Node *args, int arg_count);
 void cc_check_macro_arity(VirtualMachine *vm, MacroFn *pm, Token *tok,
                           int arg_count);
 void cc_execute_attribute_macro(VirtualMachine *vm, MacroFn *pm, Token *tok,
@@ -1133,7 +1131,6 @@ void hashmap_put_borrowed(HashMap *map, const char *key, void *val);
 // The HashMap struct itself is NOT freed.
 void hashmap_deinit(HashMap *map);
 void hashmap_deinit_borrowed(HashMap *map);
-void hashmap_each(HashMap *map, void (*fn)(void *val, void *ctx), void *ctx);
 
 // Snapshot/restore: deep-clone a HashMap's bucket array and owned string
 // keys so it can be rolled back after a sub-pass that must not leak #define

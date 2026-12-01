@@ -3776,20 +3776,6 @@ void cc_init(VirtualMachine *vm, uint32_t flags);
 void cc_destroy(VirtualMachine *vm);
 
 /*!
- @brief Get the number of errors collected during compilation.
- @param vm The CCCC instance.
- @return The number of errors collected.
-*/
-int cc_get_error_count(VirtualMachine *vm);
-
-/*!
- @brief Get the number of warnings collected during compilation.
- @param vm The CCCC instance.
- @return The number of warnings collected.
-*/
-int cc_get_warning_count(VirtualMachine *vm);
-
-/*!
  @brief Check if any errors have been collected.
  @param vm The CCCC instance.
  @return True if errors exist, false otherwise.
@@ -4069,17 +4055,6 @@ Obj *cc_parse(VirtualMachine *vm, Token *tok);
 Node *cc_parse_expr(VirtualMachine *vm, Token **rest, Token *tok);
 
 /*!
- @brief Parse an assignment expression from token stream (stops at commas).
- @details Used for parsing function arguments and other contexts where commas
-             are separators rather than operators.
- @param vm The CCCC instance.
- @param rest Pointer to receive the remaining tokens after parsing.
- @param tok Head of the token stream to parse.
- @return AST node representing the parsed assignment expression.
-*/
-Node *cc_parse_assign(VirtualMachine *vm, Token **rest, Token *tok);
-
-/*!
  @brief Parse a single C statement from token stream.
  @param vm The CCCC instance.
  @param rest Pointer to receive the remaining tokens after parsing.
@@ -4087,15 +4062,6 @@ Node *cc_parse_assign(VirtualMachine *vm, Token **rest, Token *tok);
  @return AST node representing the parsed statement.
 */
 Node *cc_parse_stmt(VirtualMachine *vm, Token **rest, Token *tok);
-
-/*!
- @brief Parse a compound statement (block) from token stream.
- @param vm The CCCC instance.
- @param rest Pointer to receive the remaining tokens after parsing.
- @param tok Head of the token stream to parse (should be opening brace).
- @return AST node representing the parsed compound statement.
-*/
-Node *cc_parse_compound_stmt(VirtualMachine *vm, Token **rest, Token *tok);
 
 /*!
  @brief Match ND_GOTO / ND_LABEL_VAL refs against ND_LABEL definitions by name.
@@ -4801,13 +4767,6 @@ int cc_repl_load_file(VirtualMachine *vm, const char *path);
 */
 int cc_add_watchpoint(VirtualMachine *vm, void *address, int size, int type,
                       const char *expr);
-
-/*!
- @brief Remove a watchpoint by index.
- @param vm The CCCC instance.
- @param index Watchpoint index to remove.
-*/
-void cc_remove_watchpoint(VirtualMachine *vm, int index);
 
 /*!
  @brief Map a program counter to the name of the enclosing function.

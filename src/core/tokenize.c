@@ -2471,14 +2471,6 @@ void cc_output_preprocessed(FILE *f, VirtualMachine *vm, Token *tok) {
 
 // Error collection helper functions
 
-int cc_get_error_count(VirtualMachine *vm) {
-    return vm ? vm->error_count : 0;
-}
-
-int cc_get_warning_count(VirtualMachine *vm) {
-    return vm ? vm->warning_count : 0;
-}
-
 bool cc_has_errors(VirtualMachine *vm) {
     return vm && vm->error_count > 0;
 }

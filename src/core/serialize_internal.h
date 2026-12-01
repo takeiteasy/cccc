@@ -380,8 +380,6 @@ void format_double_literal(char *buf, size_t cap, double v);
 void format_ldouble_literal(char *buf, size_t cap, long double v);
 void hoist_local_type_to_file_scope(FILE *f, VirtualMachine *vm,
                                     SerializeContext *ctx, Type *ty);
-void promote_local_type_to_file_scope(VirtualMachine *vm, SerializeContext *ctx,
-                                      Type *ty);
 void obj_vec_push(ObjVec *vec, Obj *obj);
 void print_indent_level(FILE *f, int indent);
 void reorder_defs_by_byval_deps(SerializeContext *ctx);
@@ -428,13 +426,6 @@ void serialize_c23_strtol_shims(FILE *f, VirtualMachine *vm, Obj *prog);
 // this is a language lowering (needed for -c=generated too), not a libc
 // replacement tied to the replayed #include pass.
 void serialize_wide_bitint_preamble(FILE *f, Obj *prog);
-// Returns true iff `ty` is (or contains, through pointer/array/struct/union/
-// function nesting) a TY_BITINT wider than 128 bits -- i.e. one with no
-// direct host container, requiring the __cccc_biK lowering above. Shared by
-// the preamble's own collection pass and by callers elsewhere that need to
-// know whether a type touches the lowering at all (serialize_type.c's
-// layout_type_needs_collecting, serialize_decl.c's bitfield-member loop).
-bool type_has_wide_bitint(Type *ty);
 // #1123: wraps a wide-_BitInt(N>128) `node` with __cccc_bitint_nonzero()
 // wherever C expects a scalar truth value -- a raw __cccc_biK struct value
 // can't appear there directly. Prints nothing and returns false when `node`

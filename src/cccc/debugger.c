@@ -357,7 +357,7 @@ int debugger_check_breakpoint(VirtualMachine *vm) {
     return 0;
 }
 
-void debugger_list_breakpoints(VirtualMachine *vm) {
+static void debugger_list_breakpoints(VirtualMachine *vm) {
     if (vm->dbg.num_breakpoints == 0) {
         printf("No breakpoints set.\n");
         return;
@@ -2298,28 +2298,6 @@ int cc_add_watchpoint(VirtualMachine *vm, void *address, int size, int type,
     }
 
     return -1;
-}
-
-void cc_remove_watchpoint(VirtualMachine *vm, int index) {
-    if (index < 0 || index >= MAX_WATCHPOINTS) {
-        printf("Error: Invalid watchpoint index %d\n", index);
-        return;
-    }
-
-    if (!vm->dbg.watchpoints[index].enabled) {
-        printf("Error: No watchpoint at index %d\n", index);
-        return;
-    }
-
-    vm->dbg.watchpoints[index].enabled = 0;
-    vm->dbg.watchpoints[index].address = NULL;
-    if (vm->dbg.watchpoints[index].expr) {
-        free(vm->dbg.watchpoints[index].expr);
-        vm->dbg.watchpoints[index].expr = NULL;
-    }
-    vm->dbg.num_watchpoints--;
-
-    printf("Watchpoint #%d removed\n", index);
 }
 
 // Check if a memory access triggers any watchpoints

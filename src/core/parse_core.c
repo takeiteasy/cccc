@@ -706,14 +706,6 @@ void reject_stray_param_attrs(VirtualMachine *vm) {
               "function declaration at file scope");
 }
 
-bool attribute_handler_exists(VirtualMachine *vm, const char *name) {
-    for (MacroFn *m = vm->compiler.macro_fns; m; m = m->next)
-        if (m->is_attribute_handler && m->attribute_name &&
-            !strcmp(m->attribute_name, name))
-            return true;
-    return false;
-}
-
 // Ticket #619: generic programmatic attribute application for AST-generated
 // Objs. Parses attr_text as though it appeared in [[attr_text]] in source and
 // applies it to fn. Handles mode attrs (test/build/build_target/…), standard
@@ -1220,10 +1212,6 @@ static Obj *new_var_impl(VirtualMachine *vm, char *name, int name_len,
 
 Obj *new_var(VirtualMachine *vm, char *name, int name_len, Type *ty) {
     return new_var_impl(vm, name, name_len, NULL, ty);
-}
-
-Obj *new_var_at(VirtualMachine *vm, Token *tok, Type *ty) {
-    return new_var_impl(vm, get_ident(vm, tok), tok->len, tok, ty);
 }
 
 static Obj *new_lvar_impl(VirtualMachine *vm, char *name, int name_len,

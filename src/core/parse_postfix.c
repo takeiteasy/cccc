@@ -1329,30 +1329,6 @@ static Node *finish_call(VirtualMachine *vm, Node *fn, Type *ty,
     return node;
 }
 
-// Builds a call to `fn` from already-parsed arguments, applying the same
-// arity, conversion and call-site checks as a written call.
-Node *new_call(VirtualMachine *vm, Node *fn, Node **args, int nargs,
-               Token *tok) {
-    add_type(vm, fn);
-    if (fn->ty->kind != TY_FUNC &&
-        (fn->ty->kind != TY_PTR || fn->ty->base->kind != TY_FUNC))
-        error_tok(vm, fn->tok, "not a function");
-
-    Type *ty       = (fn->ty->kind == TY_FUNC) ? fn->ty : fn->ty->base;
-    Type *param_ty = ty->params;
-    Node  head     = {};
-    Node *cur      = &head;
-    int   index    = 1;
-    for (int i = 0; i < nargs; i++) {
-        Node *arg = args[i];
-        add_type(vm, arg);
-        arg = check_call_arg(vm, ty, &param_ty, &index, arg, tok);
-        if (arg)
-            cur = cur->next = arg;
-    }
-    return finish_call(vm, fn, ty, head.next, param_ty, tok, false);
-}
-
 static Node *funcall(VirtualMachine *vm, Token **rest, Token *tok, Node *fn) {
     add_type(vm, fn);
 

@@ -2157,10 +2157,6 @@ static Token *parse_file_scope_decls(VirtualMachine *vm, Token *tok) {
     return tok;
 }
 
-void cc_parse_file_scope_chain(VirtualMachine *vm, Token *tok) {
-    parse_file_scope_decls(vm, tok);
-}
-
 // #894: parse an already-materialized, EOF-terminated file-scope declaration
 // (produced by the comptime declaration index's splice path in macros.c)
 // into the comptime program's own file scope
@@ -2381,16 +2377,8 @@ Node *cc_parse_expr(VirtualMachine *vm, Token **rest, Token *tok) {
     return expr(vm, rest, tok);
 }
 
-Node *cc_parse_assign(VirtualMachine *vm, Token **rest, Token *tok) {
-    return assign(vm, rest, tok);
-}
-
 Node *cc_parse_stmt(VirtualMachine *vm, Token **rest, Token *tok) {
     return stmt(vm, rest, tok);
-}
-
-Node *cc_parse_compound_stmt(VirtualMachine *vm, Token **rest, Token *tok) {
-    return compound_stmt(vm, rest, tok, NULL);
 }
 
 int64_t cc_eval(VirtualMachine *vm, Node *node) {

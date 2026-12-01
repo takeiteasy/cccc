@@ -3530,31 +3530,6 @@ Node *__builtin_macroexpand(Node *node) {
     return current;
 }
 
-void cc_execute_top_level_macro(VirtualMachine *vm, char *name, Token *tok,
-                                Node *args, int arg_count) {
-    if (!vm || !name)
-        return;
-
-    MacroFn *pm = find_macro_fn_by_name(vm, name);
-    if (!pm) {
-        error_tok(vm, tok, "undefined macro: %s", name);
-        return;
-    }
-
-    init_vm_segments_for_macros(vm);
-    compile_all_macros(vm);
-
-    if (!pm->is_compiled) {
-        error_tok(vm, tok, "macro '%s' failed to compile", name);
-        return;
-    }
-
-    Node *result = execute_macro_fn(vm, pm, tok, args, arg_count, NULL, 0);
-    // Declaration position: NULL (or void return) is legal — the macro may have
-    // emitted definitions as side-effects without having a node to splice.
-    (void)result;
-}
-
 // Recursively transform macro calls in an AST node. `stmt_pos` is true only
 // when `node` sits in statement-list position (reached via the ND_EXPR_STMT
 // branch below, or a macro's own re-expanded result inheriting that

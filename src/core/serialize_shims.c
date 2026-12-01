@@ -843,46 +843,6 @@ static bool wide_bitint_seen_mark(WideBitintSeen *seen, Type *ty) {
     return false;
 }
 
-// True iff `ty` is, or (through pointer/array/struct/union/function-type
-// nesting) reaches, a TY_BITINT wider than 128 bits -- the range
-// serialize_type()'s TY_BITINT arm can no longer spell as a host scalar or
-// __int128 and must instead route through an emitted __cccc_biK container.
-static bool type_has_wide_bitint_depth(Type *ty, WideBitintSeen *seen,
-                                       int depth) {
-    if (!ty || depth > 64 || wide_bitint_seen_mark(seen, ty))
-        return false;
-    if (ty->kind == TY_BITINT && ty->size > 16)
-        return true;
-    switch (ty->kind) {
-        case TY_PTR:
-        case TY_ARRAY:
-        case TY_VLA:
-            return type_has_wide_bitint_depth(ty->base, seen, depth + 1);
-        case TY_STRUCT:
-        case TY_UNION:
-            for (Member *m = type_agg(ty)->members; m; m = m->next)
-                if (type_has_wide_bitint_depth(m->ty, seen, depth + 1))
-                    return true;
-            return false;
-        case TY_FUNC:
-            if (type_has_wide_bitint_depth(ty->return_ty, seen, depth + 1))
-                return true;
-            for (Type *p = ty->params; p; p = p->next)
-                if (type_has_wide_bitint_depth(p, seen, depth + 1))
-                    return true;
-            return false;
-        default:
-            return false;
-    }
-}
-
-bool type_has_wide_bitint(Type *ty) {
-    WideBitintSeen seen = {0};
-    bool           ret  = type_has_wide_bitint_depth(ty, &seen, 0);
-    hashmap_deinit_borrowed(&seen.map);
-    return ret;
-}
-
 // Every distinct K = ty->size/8 (64-bit word count) a __cccc_biK container is
 // needed for, collected across the whole program. A fixed-size table is fine
 // here: K is bounded by BITINT_MAXWIDTH (65535 bits => K <= 1025), and in

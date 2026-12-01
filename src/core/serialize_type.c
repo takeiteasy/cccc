@@ -3402,11 +3402,6 @@ void hoist_local_type_to_file_scope(FILE *f, VirtualMachine *vm,
     promote_local_type(f, vm, ctx, ty, true);
 }
 
-void promote_local_type_to_file_scope(VirtualMachine *vm, SerializeContext *ctx,
-                                      Type *ty) {
-    promote_local_type(NULL, vm, ctx, ty, false);
-}
-
 // The function whose local type `ty` depends on (NULL when it only needs file
 // scope): the owner of its own tag/typedef record, or, for a tagless aggregate
 // that has none yet, of the first member that has one.

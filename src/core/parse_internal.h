@@ -298,7 +298,6 @@ void queue_param_attrs(VirtualMachine *vm, Type *params, Token *tok);
 void claim_param_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty);
 void run_param_custom_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty);
 void reject_stray_param_attrs(VirtualMachine *vm);
-bool attribute_handler_exists(VirtualMachine *vm, const char *name);
 Type *apply_var_attrs_to_type(VirtualMachine *vm, Type *ty, VarAttr *attr);
 Token *asm_label(VirtualMachine *vm, Token *tok, char **label);
 Node *assign(VirtualMachine *vm, Token **rest, Token *tok);
@@ -317,9 +316,6 @@ void check_may_return_null_summaries(VirtualMachine *vm);
 void check_nonnull_flow(VirtualMachine *vm, Obj *fn);
 void check_kernel_subset(VirtualMachine *vm);
 void claim_kernel_local(VirtualMachine *vm, Obj *var, Token *tok);
-// A nested function a directive or builtin outlines its body into: the
-// enclosing function's locals are captured by reference through the env.
-void cc_parse_file_scope_chain(VirtualMachine *vm, Token *tok);
 void cc_drop_nested_bodies(VirtualMachine *vm, Obj *fn);
 int64_t classify_type_code(Type *ty);
 Node *compound_stmt(VirtualMachine *vm, Token **rest, Token *tok,
@@ -385,7 +381,6 @@ int get_vm_size(Type *ty);
 Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
                        VarAttr *attr);
 void gvar_initializer(VirtualMachine *vm, Token **rest, Token *tok, Obj *var);
-void cc_finalize_const_gvar(VirtualMachine *vm, Obj *var, Node *expr);
 bool has_custom_attrs(Type *ty, VarAttr *attr);
 void init_typename_map(void);
 bool is_attr_name(Token *tok, char *name);
@@ -405,8 +400,6 @@ Node *lvar_initializer(VirtualMachine *vm, Token **rest, Token *tok, Obj *var);
 void mark_addr_escapes(Node *node, Obj *fn);
 void mark_nested_captures(Obj *fn, Node *node);
 Node *new_add(VirtualMachine *vm, Node *lhs, Node *rhs, Token *tok);
-Node *new_call(VirtualMachine *vm, Node *fn, Node **args, int nargs,
-               Token *tok);
 Node *addr_of_operand(VirtualMachine *vm, Node *n, Token *tok);
 void mark_function_referenced(VirtualMachine *vm, Obj *fn);
 
@@ -438,7 +431,6 @@ Node *new_ulong(VirtualMachine *vm, long val, Token *tok);
 Node *new_unary(VirtualMachine *vm, NodeKind kind, Node *expr, Token *tok);
 char *new_unique_name(VirtualMachine *vm);
 Obj *new_var(VirtualMachine *vm, char *name, int name_len, Type *ty);
-Obj *new_var_at(VirtualMachine *vm, Token *tok, Type *ty);
 Node *new_var_node(VirtualMachine *vm, Obj *var, Token *tok);
 Node *new_cleanup_decl(VirtualMachine *vm, Obj *var, Token *tok);
 void cleanup_open_after(VirtualMachine *vm, Obj *var, Node *marker, Node *last);
@@ -482,7 +474,6 @@ Node *to_assign_post(VirtualMachine *vm, Node *binary);
 Type *type_after_deprecated_use(VirtualMachine *vm, Type *ty);
 bool type_has_restrict(Type *ty);
 Type *typename(VirtualMachine *vm, Token **rest, Token *tok);
-Type *return_typename(VirtualMachine *vm, Token **rest, Token *tok);
 Node *unary(VirtualMachine *vm, Token **rest, Token *tok);
 void validate_nonnull_call(VirtualMachine *vm, Type *func_ty, Node *args);
 void validate_sentinel_call(VirtualMachine *vm, Token *tok, Type *func_ty,

@@ -135,11 +135,6 @@ void emit_rr(VirtualMachine *vm, int op, int rd, int rs1) {
     emit_word(vm, ENCODE_RR(rd, rs1));
 }
 
-void emit_bfx(VirtualMachine *vm, int op, int rd, int rs, int off, int w) {
-    emit_word(vm, op);
-    emit_word(vm, ENCODE_BF(rd, rs, off, w));
-}
-
 void emit_bfi(VirtualMachine *vm, int rd, int rs1, int rs2, int off, int w) {
     emit_word(vm, BFI);
     emit_word(vm, ENCODE_RRR(rd, rs1, rs2));
@@ -717,11 +712,6 @@ void emit_bitint_trunc(VirtualMachine *vm, Type *ty, int reg) {
 void emit_int32_wrap(VirtualMachine *vm, Type *ty, int reg) {
     if (ty->size == 4 && (ty->kind == TY_INT || ty->kind == TY_ENUM))
         emit_rr(vm, ty->is_unsigned ? ZX4 : SX4, reg, reg);
-}
-
-// Signed bit width a checked arithmetic opcode (ADDC etc.) tests for `ty`.
-int checked_width(Type *ty) {
-    return ty->kind == TY_BITINT ? ty->bit_width : ty->size * 8;
 }
 
 // JZ3: if rs == 0, jump (returns patch location)
