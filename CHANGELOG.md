@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Added: typed passes. A comptime function registered with the internal `__builtin_register_pass` runs after the unit is parsed and expanded: a function pass `Node *pass(Obj *fn)` replaces a function's checked body with the body it returns (NULL keeps it), and a unit pass `void pass(void)` sees the whole program and can generate functions. The rewritten bodies are what `-m`, `-c=generated` and `-c=native` lower. See `docs/macros-passes.md`.
+
 - Changed: the parser reaches comptime through one handler (`src/core/parse_site.c`) instead of calling the macro engine directly. A comptime function can be registered as a hook for `v.f(args)` and `p->f(args)` on a struct or union with no member `f` (the internal `__builtin_register_member_hook`); the hook builds the call and its result is typed in the surrounding expression.
 
 - Changed: `MakeFuncCall` checks a call like a written one: too many or too few arguments, a struct or union argument of another type, `_Float16` through `...`, `error`/`warning` attributes and the format, `nonnull` and sentinel checks are reported at the macro call site. A callee declared `int f();` takes no arguments, as in C23 source.

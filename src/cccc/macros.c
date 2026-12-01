@@ -4714,6 +4714,116 @@ static void adopt_generated_globals(VirtualMachine *vm, Obj *prog) {
     vm->compiler.globals = prog;
 }
 
+// Registers `pass`, a [[cccc::comptime]] function, to run after the unit is
+// expanded. Internal until the comptime API redesign names it.
+CC_BUILTIN(__builtin_register_pass, 2);
+void __builtin_register_pass(int kind, Obj *pass) {
+    VirtualMachine *vm = __builtin_current_vm;
+    if (!vm)
+        return;
+    Token *tok = vm->compiler.macro_call_tok;
+    if (kind != PASS_FUNCTION && kind != PASS_UNIT)
+        error_tok(vm, tok, "pass: unknown kind %d", kind);
+    if (!pass || !find_macro_fn_by_name(vm, pass->name))
+        error_tok(vm, tok, "pass '%s' is not a comptime function",
+                  pass ? pass->name : "(null)");
+    for (int i = 0; i < vm->compiler.num_passes[kind]; i++)
+        if (vm->compiler.passes[kind][i] == pass)
+            error_tok(vm, tok, "pass '%s' is already registered", pass->name);
+    if (vm->compiler.num_passes[kind] == vm->compiler.passes_cap[kind]) {
+        int   cap   = vm->compiler.passes_cap[kind] * 2 + 4;
+        Obj **grown = arena_alloc(&vm->compiler.parser_arena,
+                                  (size_t)cap * sizeof *grown);
+        if (vm->compiler.num_passes[kind])
+            memcpy(grown, vm->compiler.passes[kind],
+                   (size_t)vm->compiler.num_passes[kind] * sizeof *grown);
+        vm->compiler.passes[kind]     = grown;
+        vm->compiler.passes_cap[kind] = cap;
+    }
+    vm->compiler.passes[kind][vm->compiler.num_passes[kind]++] = pass;
+}
+
+static bool is_stmt_kind(NodeKind k) {
+    switch (k) {
+        case ND_BLOCK:
+        case ND_RETURN:
+        case ND_IF:
+        case ND_FOR:
+        case ND_DO:
+        case ND_SWITCH:
+        case ND_CASE:
+        case ND_GOTO:
+        case ND_LABEL:
+        case ND_EXPR_STMT:
+        case ND_ASM:
+            return true;
+        default:
+            return false;
+    }
+}
+
+static MacroFn *pass_fn(VirtualMachine *vm, Obj *pass) {
+    MacroFn *pm = find_macro_fn_by_name(vm, pass->name);
+    if (!pm || !pm->is_compiled)
+        error_tok(vm, pass->tok, "pass '%s' failed to compile", pass->name);
+    return pm;
+}
+
+// Runs the function passes over `fn`; a pass that returns a body replaces the
+// old one, so the next pass sees it.
+static void run_function_passes(VirtualMachine *vm, Obj *fn) {
+    vm->compiler.current_fn = fn;
+    vm->compiler.locals     = obj_fn(fn)->locals;
+    for (int i = 0; i < vm->compiler.num_passes[PASS_FUNCTION]; i++) {
+        Obj      *pass = vm->compiler.passes[PASS_FUNCTION][i];
+        MacroFn  *pm   = pass_fn(vm, pass);
+        long long arg  = (long long)fn;
+        cccc_comptime_handle_add(vm, fn, CC_H_OBJ);
+        Node *body = execute_macro_fn(vm, pm, fn->tok, NULL, 0, &arg, 1);
+        if (!body)
+            continue;
+        if (!is_stmt_kind(body->kind))
+            error_tok(vm, fn->tok,
+                      "pass '%s' returned an expression for '%s', not a "
+                      "statement or block",
+                      pass->name, fn->name);
+        cc_install_function_body(vm, fn, body);
+        mark_addr_escapes(obj_fn(fn)->body, fn);
+    }
+    obj_fn_mut(vm, fn)->locals = vm->compiler.locals;
+}
+
+// Typed passes: every function passes see has its comptime calls expanded.
+// Function passes run on each function that had a body when they started;
+// unit passes run once after them. Functions the passes generate are adopted
+// into `prog` and are not passed over.
+static void run_passes(VirtualMachine *vm, Obj *prog) {
+    if (!vm->compiler.num_passes[PASS_FUNCTION] &&
+        !vm->compiler.num_passes[PASS_UNIT])
+        return;
+
+    Obj *last = prog;
+    while (last->next)
+        last = last->next;
+    for (Obj *fn = prog;; fn = fn->next) {
+        if (fn->is_function && obj_fn(fn)->body)
+            run_function_passes(vm, fn);
+        if (fn == last)
+            break;
+    }
+    vm->compiler.current_fn = NULL;
+    vm->compiler.locals     = NULL;
+    adopt_generated_globals(vm, prog);
+
+    for (int i = 0; i < vm->compiler.num_passes[PASS_UNIT]; i++) {
+        Obj     *pass = vm->compiler.passes[PASS_UNIT][i];
+        MacroFn *pm   = pass_fn(vm, pass);
+        execute_macro_fn(vm, pm, pass->tok, NULL, 0, NULL, 0);
+        adopt_generated_globals(vm, prog);
+    }
+    cc_flush_deferred_unused_labels(vm);
+}
+
 // Expand all macro calls in the program
 void cc_expand_macros(VirtualMachine *vm, Obj *prog) {
     if (!vm || !prog)
@@ -4817,6 +4927,8 @@ void cc_expand_macros(VirtualMachine *vm, Obj *prog) {
             tail       = obj;
         }
     }
+
+    run_passes(vm, prog);
 
     vm->compiler.in_macro_expansion = false;
 

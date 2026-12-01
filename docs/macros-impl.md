@@ -57,3 +57,25 @@ do not run while the parser is only probing a type. The attribute handler of a
 struct is the place to register, because it receives the parsed `Type *`.
 The `auto` global probe parses its initializer twice, so a hook must not have
 side effects.
+
+## Typed passes
+
+`run_passes` (`src/cccc/macros.c`) runs at the end of `cc_expand_macros`, after
+every comptime call is expanded and before `main.c` writes `-m` or
+`-c=generated` output or compiles. The registry is `Compiler.passes`, one list
+per kind, appended by `__builtin_register_pass`; registration order is the run
+order, and the driver API's `AddPass` appends to the same lists.
+
+For each function with a body, `run_function_passes` points `current_fn` and
+`compiler.locals` at the function, so locals a pass creates join the function's
+frame, and calls each pass with the `Obj *`. A returned body goes through
+`cc_install_function_body`, which `FunctionSetBody` shares: it wraps the body
+in a block if needed, types it and binds spliced labels. `mark_addr_escapes`
+then re-marks locals whose address escapes, which the tail-call check reads.
+Liveness (`mark_live`) is not repeated; a pass that first calls a static
+function still links.
+
+The walk covers the functions present when it starts. Functions that function
+passes generate are adopted afterwards, and so are those the unit passes
+generate, so none of them is passed over. The loop that rebuilds the comptime
+program's own functions does not run passes.

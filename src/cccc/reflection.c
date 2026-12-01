@@ -3390,14 +3390,7 @@ static Obj *collect_stray_body_local(Node *node, Obj *stray_locals, Obj *fn) {
     return collect_stray_body_local(node->next, stray_locals, fn);
 }
 
-CC_BUILTIN(__builtin_ast_function_set_body, 2);
-void __builtin_ast_function_set_body(Obj *fn, Node *body) {
-    VirtualMachine *vm = __builtin_current_vm;
-    if (!vm)
-        return;
-    reflect_require(vm, fn, "FunctionSetBody: function");
-    reflect_require(vm, body, "FunctionSetBody: body");
-
+void cc_install_function_body(VirtualMachine *vm, Obj *fn, Node *body) {
     // If body is not already a block, wrap it
     if (body->kind != ND_BLOCK) {
         Node *block = alloc_node(vm, ND_BLOCK);
@@ -3414,6 +3407,17 @@ void __builtin_ast_function_set_body(Obj *fn, Node *body) {
     // #1253: bind free `goto label` / `&&label` references produced by a
     // Quote() template against labels this body defines.
     cc_resolve_body_label_refs(vm, fn);
+}
+
+CC_BUILTIN(__builtin_ast_function_set_body, 2);
+void __builtin_ast_function_set_body(Obj *fn, Node *body) {
+    VirtualMachine *vm = __builtin_current_vm;
+    if (!vm)
+        return;
+    reflect_require(vm, fn, "FunctionSetBody: function");
+    reflect_require(vm, body, "FunctionSetBody: body");
+
+    cc_install_function_body(vm, fn, body);
 
     // #996: locals declared while building this body (e.g. `int x = 1;`
     // inside a Quote() template, or MakeLocalVar/MakeCompoundLiteral) are

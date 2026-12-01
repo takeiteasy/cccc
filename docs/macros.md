@@ -111,6 +111,7 @@ A template cannot hold `_Pragma`: it is parsed without preprocessing.
 | [macros-templates.md](macros-templates.md) | Templates in generated bodies, loops, labels |
 | [macros-reflection.md](macros-reflection.md) | Type and symbol reflection, `__cccc_reflect(identifier)` |
 | [macros-ast-walk.md](macros-ast-walk.md) | Walking function bodies: node kinds, operands, calls, switch cases |
+| [macros-passes.md](macros-passes.md) | Passes that rewrite checked function bodies or see the whole unit |
 | [macros-builders.md](macros-builders.md) | Function, global, local and initializer builders |
 | [macros-stdlib.md](macros-stdlib.md) | The bundled macro standard library |
 | [macros-debugging.md](macros-debugging.md) | Diagnostics, `macroexpand`, profiling |

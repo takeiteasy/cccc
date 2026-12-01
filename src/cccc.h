@@ -3321,6 +3321,9 @@ typedef struct Compiler {
     MemberHook *member_hooks;  // registered member-call hooks
     int         num_member_hooks; // in use
     int         member_hooks_cap; // allocated
+    Obj       **passes[2];     // registered passes, by PASS_FUNCTION/PASS_UNIT
+    int         num_passes[2]; // in use
+    int         passes_cap[2]; // allocated
     void       *asm_user_data; // User-provided context for callback
     bool        asm_passthru;  // --asm-passthru flag: compile asm via native CC
     char       *asm_passthru_src;   // thunks awaiting cc_asm_passthru_flush
@@ -4127,6 +4130,10 @@ bool cc_match_goto_labels(VirtualMachine *vm, Node *refs, Node *refs_end,
              ref is a hard "use of undeclared label" error. Idempotent.
 */
 void cc_resolve_body_label_refs(VirtualMachine *vm, Obj *fn);
+
+// Makes `body` (wrapped in a block if it is not one) the body of `fn`: types
+// it and binds spliced label references.
+void cc_install_function_body(VirtualMachine *vm, Obj *fn, Node *body);
 
 /*!
  @brief Emit the -Wunused "unused label" warnings deferred by

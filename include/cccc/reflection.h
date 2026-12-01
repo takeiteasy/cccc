@@ -1623,6 +1623,20 @@ Node *__builtin_ast_funcall(Node *callee, Node **args, int n);
  */
 void __builtin_register_member_hook(Type *ty, const char *member, Obj *hook);
 
+/*! @brief The kinds of pass `__builtin_register_pass` takes (internal). */
+enum { PASS_FUNCTION, PASS_UNIT };
+
+/*! @brief Register a pass that runs after the unit is parsed and expanded
+ *         (internal).
+ * @details `PASS_FUNCTION` takes a `[[cccc::comptime]]` function `Node
+ *          *pass(Obj *fn)` that runs on every function with a body. It
+ *          returns the new body, or NULL to keep the old one. `PASS_UNIT`
+ *          takes `void pass(void)`, which runs once after the function
+ *          passes and can walk `GlobalAt` or generate functions. Passes run
+ *          in registration order.
+ */
+void __builtin_register_pass(int kind, Obj *pass);
+
 /*! @brief Create a while loop node.
  * @param cond The loop condition expression.
  * @param body The loop body statement, or NULL to attach one later with
