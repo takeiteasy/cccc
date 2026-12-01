@@ -15,7 +15,7 @@
 typedef unsigned int wint_t;
 
 /* #1142: a full `#ifdef __CCCC__` / `#include_next <wchar.h>` hand-off */
-/* (the fenv.h/#1021, pthread.h/#1022, sys/mount.h/#1031 shape) was tried */
+/* (the fenv.h shape) was tried */
 /* here first and reverted -- confirmed by inspecting the real headers */
 /* directly (macOS SDK's own sys/_wchar.h; glibc's wchar.h), NOT */
 /* reasoned from first principles: both platforms' real <wchar.h> */

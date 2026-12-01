@@ -5740,66 +5740,6 @@ void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
     // serialize_typedef_alias / serialize_type_defs_for_owner compensate by no
     // longer treating that file's types as from_include, so their definitions
     // are still emitted below instead of being silently dropped.
-#ifdef __APPLE__
-    // #1140: isalpha_l/toupper_l/nl_langinfo_l/strfmon_l are real macOS
-    // symbols, but declared in xlocale/_ctype.h, xlocale/_langinfo.h,
-    // xlocale/_monetary.h -- not reachable through a plain #include
-    // <ctype.h>/<langinfo.h>/<monetary.h> the way they are registered here
-    // (src/stdlib/ctype.c's own #ifdef __APPLE__ / #include <xlocale.h>).
-    // A replayed `#include <ctype.h>` etc alone leaves them undeclared on
-    // the host cc even though CCCC's own FFI registration takes their
-    // address just fine (they're `static inline` in the SDK, legal from
-    // within any TU that includes them). One latched injection covers all
-    // three headers since a program can include more than one.
-    bool emitted_xlocale = false;
-#endif
-    // #1143: CCCC's own bundled copy of a handful of standard headers
-    // quote-#includes a second, related standard header purely as a
-    // convenience (fts.h -> sys/stat.h for `struct stat *fts_statp`,
-    // unistd.h -> sys/uio.h for struct iovec/readv/writev, sys/un.h ->
-    // sys/socket.h for socklen_t/bind()) -- true of both macOS's and
-    // glibc's real headers too, verified directly, unlike sys/mount.h's
-    // struct statfs split above. Before #1143 demoted CCCC's own bundled
-    // include dir to `-idirafter`, a replayed `#include <fts.h>` etc at
-    // native-compile time actually resolved to CCCC's OWN copy (searched
-    // ahead of the real system headers), so this convenience pull-in rode
-    // along for free; the real host headers those angle-bracket includes
-    // now correctly resolve to are deliberately minimal and don't bundle
-    // the second header the way CCCC's own copy does (confirmed: real
-    // macOS fts.h only forward-declares `struct stat *`, doesn't include
-    // <sys/stat.h>). Same latched-injection shape as emitted_xlocale
-    // above -- one #include per program regardless of how many of that
-    // header's own directives got captured.
-    bool emitted_sys_stat_h   = false;
-    bool emitted_sys_uio_h    = false;
-    bool emitted_sys_socket_h = false;
-    // #1143 regression: CCCC's own bundled unistd.h also declares mkstemp
-    // (include/unistd.h:114) as a same-directory convenience -- real BSD/
-    // macOS headers do too (declared in both unistd.h and stdlib.h there),
-    // but real glibc puts it in <stdlib.h> only. Before #1143's directory
-    // demotion, a replayed `#include <unistd.h>` resolved to CCCC's own
-    // copy and mkstemp rode along the same way fts.h/unistd.h/sys/un.h's
-    // own companion pull-ins above did; now that it resolves to the real,
-    // minimal glibc header on Linux, mkstemp needs the same "emit a
-    // companion #include" treatment they already got. Unconditional (not
-    // __linux__-gated) like sys_stat_h/sys_uio_h/sys_socket_h above --
-    // an extra `#include <stdlib.h>` is harmless on macOS/BSD, where
-    // mkstemp is already visible through unistd.h alone.
-    bool emitted_stdlib_h_for_mkstemp = false;
-    // #1307: on a modern glibc host a replayed `#include <xlocale.h>` is
-    // dropped outright (see the drop block below -- glibc removed its own
-    // copy in 2.26). CCCC's bundled <xlocale.h> is a universal alias for
-    // <locale.h>+<ctype.h>, so a guest that reaches xlocale.h through a
-    // bundled->bundled chain #1297 leaves uncaptured (<xlocale.h> ->
-    // <locale.h>, no other program text pulling those in) is left with
-    // neither the replayed line nor any substitute -- a fallback prototype
-    // spelled with `locale_t` then has nothing declaring the alias. Emit
-    // <locale.h>/<ctype.h> in its place; same latched-injection shape as
-    // sys_stat_h/stdlib_h_for_mkstemp above -- one of each per program.
-#ifndef __APPLE__
-    bool emitted_locale_h_for_xlocale = false;
-    bool emitted_ctype_h_for_xlocale  = false;
-#endif
     // #1143 regression: the real host's <tgmath.h> (never intercepted --
     // only math.h/float.h are, see the math.h/float.h substitution below)
     // includes the real host's own <math.h> internally to build its
@@ -6026,37 +5966,6 @@ void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
         }
         if (resolved && path_basename_is(resolved, "tgmath.h"))
             seen_tgmath_h = true;
-#ifndef __APPLE__
-        // #1275: CCCC's own bundled <xlocale.h> (new) is a universal alias
-        // for locale.h+ctype.h, so guest code that includes it directly
-        // stays portable -- but real glibc dropped its own <xlocale.h> in
-        // 2.26, so a bare replayed `#include <xlocale.h>` here would fail
-        // to resolve at all on a modern Linux host ("file not found").
-        // Substitute the two real headers the bundled body is an alias for
-        // rather than the bare line: everything it pulls in (locale_t,
-        // LC_*_MASK, is*_l/to*_l) lives in <locale.h>/<ctype.h>. #1307:
-        // this MUST be an explicit substitution, not a plain drop -- a
-        // bundled->bundled chain #1297 leaves uncaptured (<xlocale.h> ->
-        // <locale.h>) means nothing else in the program replays those
-        // headers, so a dropped line left a `locale_t`-spelled fallback
-        // prototype with no declaration of the alias. Latched so each
-        // substitute lands at most once regardless of how many
-        // <xlocale.h> directives were captured.
-        // (glibc gates `locale_t` in <locale.h> behind __USE_XOPEN2K8, which
-        // the feature macros of serialize_feature_macros() turn on even
-        // under a strict --std=c<NN>.)
-        if (resolved && path_basename_is(resolved, "xlocale.h")) {
-            if (!emitted_locale_h_for_xlocale) {
-                fprintf(f, "#include <locale.h>\n");
-                emitted_locale_h_for_xlocale = true;
-            }
-            if (!emitted_ctype_h_for_xlocale) {
-                fprintf(f, "#include <ctype.h>\n");
-                emitted_ctype_h_for_xlocale = true;
-            }
-            continue;
-        }
-#endif
         // #1313: resolved is NULL for a URL #include (nothing in the
         // per-basename substitutions above could have matched it either),
         // so this is the last chance to intercept it before the plain
@@ -6070,63 +5979,6 @@ void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
             macro_lines[macro_lines_len++] = line;
         if (resolved)
             prelude_note_replayed(&prelude, resolved);
-        // On Linux, a replayed `#include <sys/mount.h>` does NOT bring
-        // `struct statfs` into scope the way it does on macOS/BSD -- real
-        // glibc's own <sys/mount.h> only carries mount(2) flags; the struct
-        // lives in <sys/vfs.h> instead (include/sys/mount.h's own #ifdef
-        // __linux__ branch documents this same asymmetry for the
-        // explicit-`-I` case, but that branch is never reached here since
-        // this loop replays the bare `#include` line verbatim, resolved
-        // against the host's OWN header search path, not CCCC's bundled
-        // one). Without this, a folded sizeof(struct statfs)/_Alignof
-        // re-materialized textually (#1031/#1095/#1098) hits "invalid
-        // application of 'sizeof' to an incomplete type" on a real Linux
-        // host. run_native_backend never cross-compiles -- the host cc it
-        // spawns always targets the same OS this cccc binary itself runs
-        // on -- so gating on __linux__ here (this translation unit's own
-        // host, not some target flag) is safe.
-#ifdef __linux__
-        if (resolved && path_basename_is(resolved, "mount.h") &&
-            strstr(resolved, "sys/mount.h"))
-            fprintf(f, "#include <sys/vfs.h>\n");
-#endif
-#ifdef __APPLE__
-        // #1140: see emitted_xlocale's own comment above.
-        if (!emitted_xlocale && resolved &&
-            (path_basename_is(resolved, "ctype.h") ||
-             path_basename_is(resolved, "langinfo.h") ||
-             path_basename_is(resolved, "monetary.h"))) {
-            fprintf(f, "#include <xlocale.h>\n");
-            emitted_xlocale = true;
-        }
-#endif
-        // #1143: see
-        // emitted_sys_stat_h/emitted_sys_uio_h/emitted_sys_socket_h's own
-        // comment above this loop -- unlike sys/mount.h's split (Linux- only)
-        // and xlocale.h's injection (macOS-only), these three convenience
-        // pull-ins are missing from the real, minimal header on BOTH supported
-        // hosts, so the emission is unconditional.
-        if (!emitted_sys_stat_h && resolved &&
-            path_basename_is(resolved, "fts.h")) {
-            fprintf(f, "#include <sys/stat.h>\n");
-            emitted_sys_stat_h = true;
-        }
-        if (!emitted_sys_uio_h && resolved &&
-            path_basename_is(resolved, "unistd.h")) {
-            fprintf(f, "#include <sys/uio.h>\n");
-            emitted_sys_uio_h = true;
-        }
-        if (!emitted_stdlib_h_for_mkstemp && resolved &&
-            path_basename_is(resolved, "unistd.h")) {
-            fprintf(f, "#include <stdlib.h>\n");
-            emitted_stdlib_h_for_mkstemp = true;
-        }
-        if (!emitted_sys_socket_h && resolved &&
-            path_basename_is(resolved, "un.h") &&
-            strstr(resolved, "sys/un.h")) {
-            fprintf(f, "#include <sys/socket.h>\n");
-            emitted_sys_socket_h = true;
-        }
     }
     prelude_check(vm, &prelude);
     undef_live_user_macros(f, macro_lines, macro_lines_len);

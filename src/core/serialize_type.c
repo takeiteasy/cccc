@@ -2412,17 +2412,16 @@ void serialize_type_decl(FILE *f, SerializeContext *ctx, Type *ty,
 // variable is declared exactly once, so there is no second, independently
 // serialized declaration site for it to disagree with.
 //
-// The bug this exists for: a from_include *pointer* typedef (e.g. glibc's
-// real posix_spawnattr_t/posix_spawn_file_actions_t, structs CCCC's own
-// bundled spawn.h models as an opaque `typedef void *` handle for
-// portability -- see that header's own comment) must be spelled by its
+// The bug this exists for: a from_include *pointer* typedef (a host struct
+// that CCCC's own bundled header models as an opaque `typedef void *`
+// handle for portability) must be spelled by its
 // alias for a LOCAL variable, not decomposed structurally into "void
 // *name" like an ordinary pointer declarator -- decomposing throws the
 // alias away and always declares the variable at CCCC's own (possibly
 // undersized) pointee type instead of deferring to whichever real type the
-// replayed #include supplies. Confirmed as silent stack corruption: `void
-// *attr;` handed to glibc's posix_spawnattr_init(), which writes a
-// 336-byte struct, corrupts the 8-byte stack slot next to it. An ordinary
+// replayed #include supplies. Confirmed as silent stack corruption: a `void
+// *attr;` handed to a host function that writes the real, larger struct
+// corrupts the 8-byte stack slot next to it. An ordinary
 // in-house pointer typedef (`typedef int *IntPtr;`) has no such divergence
 // and is unaffected -- decomposition already produces identical,
 // correctly-sized C for those, so this only changes behavior for exactly
@@ -2947,25 +2946,25 @@ void serialize_type(FILE *f, SerializeContext *ctx, Type *ty) {
         case TY_STRUCT: {
             TypeName *tag   = find_tag_name(ctx, ty);
             TypeName *alias = find_typedef_name(ctx, ty);
-            // #1186: an opaque handle typedef -- `typedef struct __cccc_FTS
-            // FTS;` (include/fts.h), and the same shape for DIR (dirent.h)
-            // and DBM (ndbm.h) -- deliberately never completes its tag
+            // #1186: an opaque handle typedef -- `typedef struct __cccc_X
+            // X;` in a bundled header -- deliberately never completes its tag
             // (ty->members stays NULL forever; the guest only ever passes
             // the pointer back to host-backed functions, never dereferences
             // it). Under -c=native the replayed #include hands the real
-            // host header's own FTS/DIR/DBM to the compiled output (the
+            // host header's own X to the compiled output (the
             // #1143 -idirafter demotion lets the host header win the
-            // search), so `struct __cccc_FTS` and the host's `FTS` are two
+            // search), so `struct __cccc_X` and the host's `X` are two
             // distinct, incompatible types by the time gcc/clang see them --
-            // a declaration spelled by the tag (`struct __cccc_FTS *fts;`)
-            // disagrees with a cast spelled by the alias (`(FTS *)fts_open
-            // (...)`, #1107's from_include cast re-spelling below) at every
+            // a declaration spelled by the tag (`struct __cccc_X *x;`)
+            // disagrees with a cast spelled by the alias (`(X *)f(...)`,
+            // #1107's from_include cast re-spelling below) at every
             // assignment and call site, which newer GCC promotes from a
             // warning to a hard error. Prefer the alias here so every site
             // -- declaration, argument, assignment -- agrees and binds to
             // the same (host-supplied) type throughout.
             // The host's own <stdarg.h> supplies va_list; the guest struct's
-            // tag (`__cccc_va_list`, from __builtin_va_list) means nothing there.
+            // tag (`__cccc_va_list`, from __builtin_va_list) means nothing
+            // there.
             if (type_is_cccc_va_list(ty))
                 fputs("va_list", f);
             else if (tag && alias && !type_agg(ty)->members &&
@@ -4089,7 +4088,7 @@ static bool expr_has_host_owned_layout(SerializeContext *ctx, Node *node,
 // gates, both required, mirroring the #901/#1096 bodiless-declaration
 // provenance gate (serialize_program.c's function-prototype loop) so this can
 // never fire on one of CCCC's own bundled headers' own layout asserts
-// (include/sys/stat.h, signal.h, fts.h, aio.h, mqueue.h, ndbm.h all carry
+// (include/signal.h and any other bundled header can carry
 // per-platform `_Static_assert(sizeof(struct X) == N)` on types that ARE
 // from_include and not compiler-owned -- re-emitting those against the
 // real host would fail for reasons the user never wrote):

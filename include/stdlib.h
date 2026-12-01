@@ -101,25 +101,14 @@ extern size_t memalignment(const void *p);
 /* with no separate locale model needed. */
 /* */
 /* Unlike stdout/errno/FLT_ROUNDS, the shim's own definition */
-/* (native_accessor_shims, src/serialize.c) does NOT reach the real */
-/* MB_CUR_MAX by `#include`-ing this header a second time: an earlier */
-/* attempt gave this header its own #ifdef __CCCC__ / #include_next */
-/* hand-off (the #1018/stdio.h/errno.h/fenv.h/math.h pattern) so the */
-/* shim's body could see the real host's own MB_CUR_MAX -- but that */
-/* #include_next chain, followed all the way down through the real host's */
-/* own <stdlib.h>, reaches other system headers (sys/types.h, and via it */
-/* sys/time.h) that CCCC also bundles its own unconditional (non-hand-off) */
-/* copies of, still shadowed by this same -I./include forwarding (#1054's */
-/* exact hazard, just one level deeper) -- e.g. real macOS's own */
-/* <_stdlib.h> pulls in <sys/time.h>, CCCC's own copy of which */
-/* unconditionally #includes CCCC's own top-level time.h and defines its */
-/* own `clock_t`, later colliding with the real host's `clock_t` once */
-/* sys/types.h's own hand-off reaches it too ("typedef redefinition"). */
-/* Widening the hand-off to every header transitively reachable this way */
-/* has no clear stopping point, so the shim instead spells the host's */
-/* internal accessor directly (glibc: __ctype_get_mb_cur_max(), a function */
-/* call; macOS: __mb_cur_max, a plain global) rather than pulling in a */
-/* second copy of <stdlib.h> at all -- see native_accessor_shims for both */
+/* (native_accessor_shims, src/core/serialize_shims.c) does NOT reach the */
+/* real MB_CUR_MAX by `#include`-ing this header a second time: a */
+/* #include_next hand-off to the real host <stdlib.h> drags in the host's */
+/* own copies of headers CCCC also bundles (time.h among them), which */
+/* collide under the -I./include forwarding (#1054's hazard, one level */
+/* deeper). The shim instead spells the host's internal accessor directly */
+/* (glibc: __ctype_get_mb_cur_max(), a function call; macOS: */
+/* __mb_cur_max, a plain global) -- see native_accessor_shims for both */
 /* declarations, verified against the real headers on both hosts. */
 /* */
 /* #1063: this exact file is also what a native re-emission's replayed */

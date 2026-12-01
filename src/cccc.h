@@ -3165,9 +3165,9 @@ typedef struct Compiler {
     // The distinction matters for the bodiless-declaration prototype pass
     // (serialize_program.c, #901): a declaration sourced from a *real* host
     // header is genuinely supplied once that header's own #include is replayed,
-    // but one sourced from CCCC's bundled chain (e.g. bundled fcntl.h's own
-    // `#include "unistd.h"` declaring close()) is not -- the replayed
-    // `#include <fcntl.h>` resolves to the *host's* fcntl.h under
+    // but one sourced from CCCC's bundled chain (a bundled header's own
+    // quoted #include of a sibling bundled header) is not -- the replayed
+    // `#include <hdr.h>` resolves to the *host's* hdr.h under
     // -c=native, which may not declare it. See
     // cc_file_is_cccc_bundled()/mark_cccc_bundled_file() in preprocess.c.
     HashMap cccc_bundled_files; // filename/embedded-key -> (void*)1
@@ -3180,12 +3180,10 @@ typedef struct Compiler {
     // `-idirafter` instead of `-I`/`-isystem` when forwarding to the host
     // compiler: a user -I that happens to also contain CCCC's own guest-
     // side polyfills (this repo's own test harness's `-I./include` is
-    // exactly that) must never shadow the real host headers pthread.h's
-    // own #include_next hand-off (#1022) and friends transitively reach --
-    // confirmed to otherwise collide (struct sched_param/lconv/locale_t
-    // redefinitions, undeclared SIG_SETMASK/htonl, static-vs-extern
-    // gethostbyname_r). See cc_include_dir_is_cccc_bundled() in
-    // preprocess.c.
+    // exactly that) must never shadow the real host headers the
+    // #include_next hand-offs transitively reach -- confirmed to otherwise
+    // collide (struct lconv/locale_t redefinitions). See
+    // cc_include_dir_is_cccc_bundled() in preprocess.c.
     HashMap cccc_bundled_include_dirs; // -I/-isystem dir string -> (void*)1
     HashMap
         emit_include_paths; // auto-captured #include directive line text ->
@@ -3197,7 +3195,7 @@ typedef struct Compiler {
     // compiler will actually see -- a superset of emit_include_paths'
     // values (every directly auto-captured target), plus a CCCC bundled
     // header reached one hop through a captured, non-bundled, non-cccc-only
-    // includer (e.g. a user header's own `#include <nl_types.h>`). Lets
+    // includer (e.g. a user header's own `#include <locale.h>`). Lets
     // path_is_captured() (serialize_type.c) recognize that a declaration
     // sourced from such a bundled header is already supplied once the
     // includer's own #include is replayed, without widening the fallback-

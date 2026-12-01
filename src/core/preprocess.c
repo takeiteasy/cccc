@@ -637,9 +637,9 @@ bool cc_include_dir_is_cccc_bundled(VirtualMachine *vm, const char *dir) {
 
 // #1143 regression: run_native_backend()'s directory-wide -idirafter
 // demotion (main.c) is correct for the hand-off headers #1143 was fixing
-// (pthread.h/errno.h/fenv.h/etc, each with its own #ifdef __CCCC__ / #else
-// #include_next body) and for sched.h/locale.h (deliberately no body of
-// their own, relying entirely on directory order to reach the real host
+// (errno.h/fenv.h/etc, each with its own #ifdef __CCCC__ / #else
+// #include_next body) and for locale.h (deliberately no body of
+// its own, relying entirely on directory order to reach the real host
 // copy) -- but it demotes the *whole* -I/-isystem entry the instant it
 // resolves ANY std header from it, sweeping in headers that were never
 // meant to hand off at all (math.h/float.h: zero #include_next in either
@@ -1668,7 +1668,7 @@ static int eval_has_include(VirtualMachine *vm, Token **rest, Token *tok) {
     // resolves a quoted include written inside an embedded header (its
     // base path is the synthetic "<embedded>/..." key, never real on
     // disk) -- without this, __has_include("../time.h") from inside
-    // sys/stat.h silently answers false instead of true.
+    // an embedded header silently answers false instead of true.
     if (is_dquote) {
         char *embedded = resolve_embedded_relative_header(
             vm, start->file ? start->file->name : NULL, filename);
@@ -2671,7 +2671,7 @@ static char *lexical_path_join(VirtualMachine *vm, const char *dir,
 // The ordinary current-file-relative branch always misses for these (the
 // "<embedded>/..." prefix never exists as a real directory), which
 // degrades every such include to a literal embedded-table lookup by its
-// own spelling -- fine for "sys/types.h" (a table key as written), but
+// own spelling -- fine for "stdint.h" (a table key as written), but
 // "../time.h" can never be one. Lexically resolve the include against the
 // embedded header's own virtual directory instead, strip the "<embedded>/"
 // prefix back off, and hand the remainder to get_std_header() the same way
@@ -6097,7 +6097,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                 }
 
                 // #1194: a quoted include written INSIDE an embedded header
-                // (e.g. bundled sys/stat.h's own `#include "../time.h"`) --
+                // (e.g. an embedded header's own `#include "../time.h"`) --
                 // the on-disk relative branch just above always misses (the
                 // synthetic "<embedded>/..." base path never exists on
                 // disk), so without this it degrades straight to

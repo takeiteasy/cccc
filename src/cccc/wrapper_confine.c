@@ -9,10 +9,9 @@
 // return nothing that aliases a stored one. Sorted for bsearch. TODO: grow on
 // demand; an unlisted function only costs the wrapper its reclamation.
 static const char *const keeps_no_pointer[] = {
-    "atoi",    "fprintf", "fputs",       "memchr",  "memcmp",  "printf",
-    "putchar", "puts",    "strcasecmp",  "strchr",  "strcmp",  "strcoll",
-    "strcspn", "strlen",  "strncasecmp", "strncmp", "strnlen", "strpbrk",
-    "strrchr", "strspn",  "strstr",
+    "atoi",    "fprintf", "fputs",   "memchr",  "memcmp",  "printf",
+    "putchar", "puts",    "strchr",  "strcmp",  "strcoll", "strcspn",
+    "strlen",  "strncmp", "strpbrk", "strrchr", "strspn",  "strstr",
 };
 
 static int name_cmp(const void *a, const void *b) {

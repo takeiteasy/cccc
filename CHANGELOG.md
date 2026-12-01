@@ -65,6 +65,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 - Fixed: in a `--testing` file, a fatal error inside a declaration in one `error =` test could leave the next test's declaration-time checks off, so its expected error was not reported.
 
+- Removed: `PATH_MAX` from `<limits.h>` (`realpath` is gone), and the `-c=native` include fixups that only served the removed POSIX headers.
+
 ## [0.37.1] - 2026-11-24
 
 - Added: `-Wpedantic` warns about `T(args)` and `Name<T>(args)` as a constructor call, and `-Werror=pedantic` rejects it; `T.new(args)` is not diagnosed.

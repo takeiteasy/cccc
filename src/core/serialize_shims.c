@@ -27,10 +27,10 @@
 #include "shims.h"
 
 // Public API: Serialize entire program to C source
-// #904: CCCC's own polyfill headers (stdio.h/errno.h/getopt.h in src/std_table.c)
-// define stdout/stderr/stdin/errno/optarg/optind/opterr/optopt as macros
+// #904: CCCC's own polyfill headers (stdio.h/errno.h in src/std_table.c)
+// define stdout/stderr/stdin/errno as macros
 // that expand to a call into an internal accessor shim (__cccc_stdout(),
-// etc -- see src/stdlib/stdio.c and src/stdlib/posix_io.c) so they reflect
+// etc -- see src/stdlib/stdio.c) so they reflect
 // the real host state instead of being inert, always-zero/NULL guest
 // globals (#736). That macro expansion happens during preprocessing,
 // before this backend ever runs, so the AST already contains a call to
@@ -244,7 +244,7 @@ void serialize_native_accessor_shims(FILE *f, Obj *prog) {
 // Deliberately a self-contained shim written over the real host <pthread.h>
 // (already replayed via the #1022-widened auto-capture gate,
 // preprocess.c:5304), NOT a #include_next hand-off onto a real host
-// <threads.h> the way include/pthread.h itself hands off -- two reasons,
+// <threads.h> -- two reasons,
 // both load-bearing (user sign-off): (1) CCCC's own thrd_error/thrd_timedout/
 // thrd_busy/thrd_nomem encoding (include/threads.h) does not match glibc's,
 // and those values are folded to bare integer literals at guest compile
@@ -291,7 +291,7 @@ static bool shim_fn_is_used(VirtualMachine *vm, Obj *prog, const char *name,
 }
 
 // #1140: sibling to shim_fn_is_used above for headers that are real host
-// headers CCCC merely bundles a copy of (poll.h/sched.h/netdb.h), not
+// headers CCCC merely bundles a copy of (locale.h/dlfcn.h/math.h), not
 // cccc-only ones -- cc_file_is_cccc_only() is false for those (the host
 // genuinely has the file), so the declaration's provenance is checked via
 // cc_file_is_cccc_bundled() instead, the same "which of CCCC's headers did
@@ -412,21 +412,19 @@ void serialize_threads_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
     // capture, following the __cccc_iseqsig_* precedent above -- harmless if
     // repeated thanks to each header's own include guard.
     fprintf(f, "%s", CCCC_SHIM_threads_includes);
-    // #1054-class hazard: CCCC's own bundled include/sched.h and
-    // include/string.h have no #include_next hand-off, so a plain
-    // `#include` of either here (under the same -I./include forwarding
-    // every other replayed header sees) would re-pull CCCC's own
-    // polyfill copies, colliding with the real ones already reached via
-    // <pthread.h>'s own hand-off (struct sched_param redefinition,
-    // confirmed). sched_yield() is declared directly instead
-    // (POSIX-portable, no header needed); memcpy is replaced by the
-    // portable __builtin_memcpy below, avoiding <string.h> entirely.
+    // #1054-class hazard: CCCC's own bundled include/string.h has no
+    // #include_next hand-off, so a plain `#include` of it here (under the
+    // same -I./include forwarding every other replayed header sees) would
+    // re-pull CCCC's own polyfill copy over the real one. sched_yield() is
+    // declared directly instead (POSIX-portable, no header needed); memcpy
+    // is replaced by the portable __builtin_memcpy below, avoiding
+    // <string.h> entirely.
     // call_once's spin-wait (below) also needs sched_yield -- see its own
     // comment for why.
     if (use_thrd_yield || use_call_once)
         fprintf(f, "extern int sched_yield(void);\n");
-    // <stdatomic.h> is NOT usable here for the same reason <sched.h>/
-    // <string.h> aren't above, but for a stricter cause: it's on
+    // <stdatomic.h> is NOT usable here for the same reason <string.h>
+    // isn't above, but for a stricter cause: it's on
     // is_compiler_owned_header() (preprocess.c), so force_cccc makes
     // search_include_paths() resolve a plain #include to CCCC's own
     // macro-based polyfill unconditionally -- even under
@@ -445,14 +443,13 @@ void serialize_threads_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
     // that argument shape as a request for the C11 stdatomic API instead.
 
     if (any_thrd) {
-        // thrd_t is re-derived as CCCC's own `pthread_t` polyfill
-        // (include/pthread.h: `typedef void *pthread_t;`), i.e. a plain
-        // void*, while the real host pthread_t is `unsigned long` on glibc
+        // thrd_t is a plain void* (include/threads.h), while the real host
+        // pthread_t is `unsigned long` on glibc
         // and an opaque pointer on Darwin -- both exactly pointer-sized, but
         // not the same *type*, so a plain cast is not portable. The shims
         // below round-trip through __builtin_memcpy instead of a cast
         // (avoiding a <string.h> dependency -- see the sched_yield comment
-        // below for why that header can't just be #include-d here); the
+        // above for why that header can't just be #include-d here); the
         // _Static_assert makes the sizing assumption checked rather than
         // silently assumed.
         fprintf(f, "%s", CCCC_SHIM_threads_thrd_trampoline);
@@ -511,32 +508,11 @@ void serialize_threads_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
         // existing CCCC behaviour rather than inventing a new one. macOS has
         // no pthread_mutex_timedlock at all.
         //
-        // The macOS branch's own clock_gettime(CLOCK_REALTIME, ...) used to
-        // declare its own local `extern int clock_gettime(int, struct
-        // timespec *);` rather than reach a real declaration via #include:
-        // <time.h> is NOT on this function's own #include list above (nor
-        // was it usable if it were -- same #1054-class hazard as <sched.h>/
-        // <string.h>, documented in docs/headers.md's own pthread_native_1022
-        // writeup as the reason CCCC never gave <time.h> itself a full
-        // #include_next hand-off: the cascade has no clean stopping point).
-        // That local extern was itself wrong on macOS (clockid_t is a real
-        // enum type there, not plain int, so it disagreed with the
-        // system's own declaration) -- invisible pre-#1143 only because a
-        // user `-I./include` shadowed the real host <pthread.h> chain (and
-        // everything it transitively reaches, including <time.h>) outright.
-        // #1143 demotes CCCC's own bundled include dirs to `-idirafter`, so
-        // pthread.h's real #include_next hand-off (#1022) now reliably
-        // reaches the host's own clock_gettime declaration on macOS through
-        // the same <pthread.h> chain this function already requires --
-        // confirmed directly (`cc -idirafter ./include` resolves it with no
-        // separate #include needed) -- so the local extern is dropped
-        // rather than fixed to match the host's own clockid_t spelling,
-        // which is Darwin-specific and would need its own translation.
-        // CLOCK_REALTIME is still spelled as its own literal value (0 on
-        // both glibc and Darwin, confirmed) rather than the macro name, the
-        // same "spell CCCC's own fixed values as literals" precedent
-        // native_accessor_shims's own FP_*/fpclassify comment documents --
-        // this branch never runs on Linux, so only Darwin's value matters.
+        // The macOS branch's clock_gettime(CLOCK_REALTIME, ...) reaches the
+        // host's own declaration through the replayed <pthread.h> chain;
+        // <time.h> is not on this function's #include list (same #1054-class
+        // hazard as <string.h>). CLOCK_REALTIME is spelled as its literal 0
+        // (the same on glibc and Darwin; this branch never runs on Linux).
         fprintf(f, "%s", CCCC_SHIM_threads_mtx_timedlock);
     if (use_mtx_unlock)
         fprintf(f, "%s", CCCC_SHIM_threads_mtx_unlock);
@@ -558,12 +534,11 @@ void serialize_threads_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
         fprintf(f, "%s", CCCC_SHIM_threads_cnd_destroy);
 
     // ---- Thread-specific storage (port of pthread.c:1180-1195) ----
-    // tss_t is re-derived as a plain alias of the host's own pthread_key_t
-    // (include/threads.h: `typedef pthread_key_t tss_t;`, and pthread_key_t
-    // itself comes from the replayed real <pthread.h>) and tss_dtor_t
-    // (`void (*)(void *)`) already matches pthread's own destructor
-    // signature exactly -- so these forward straight through, no adapter
-    // needed.
+    // tss_dtor_t (`void (*)(void *)`) matches pthread's own destructor
+    // signature, so these forward straight through.
+    // TODO(#22): tss_t is `unsigned int` (include/threads.h) but macOS's
+    // pthread_key_t is `unsigned long`, so tss_create overruns *key there;
+    // create into a local pthread_key_t and narrow.
     if (use_tss_create)
         fprintf(f, "%s", CCCC_SHIM_threads_tss_create);
     if (use_tss_get)
@@ -629,7 +604,7 @@ void serialize_threads_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
 // separately rather than attempted here.
 //
 // Like serialize_threads_shims above, deliberately does NOT #include
-// <string.h>/<stdint.h> (same #1054-class shadowing hazard as sched.h/
+// <string.h>/<stdint.h> (same #1054-class shadowing hazard as
 // string.h there) -- __builtin_memcpy/__builtin_memset replace memcpy/
 // memset, and internal accumulator fields use plain `unsigned` instead of
 // uint32_t. mbrtowc/wcrtomb/mbstate_t/char16_t/char32_t/char8_t/wchar_t

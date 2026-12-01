@@ -3828,7 +3828,6 @@ static const FfiShadowRule ffi_shadow_rules[] = {
 
     // Never write through a pointer argument.
     {"strlen", FFI_SHADOW_READONLY, 0, -1, -1, 0, -1},
-    {"strnlen", FFI_SHADOW_READONLY, 0, -1, -1, 0, -1},
     {"strcmp", FFI_SHADOW_READONLY, 0, -1, -1, 0, -1},
     {"strncmp", FFI_SHADOW_READONLY, 0, -1, -1, 0, -1},
     {"memcmp", FFI_SHADOW_READONLY, 0, -1, -1, 0, -1},
@@ -3857,9 +3856,6 @@ static const FfiShadowRule ffi_shadow_rules[] = {
      -1}, // len = size(arg1) * nmemb(arg2)
     {"fgets", FFI_SHADOW_BOUNDED, 0, 1, -1, 0, -1},
     {"strncpy", FFI_SHADOW_BOUNDED, 0, 2, -1, 0, -1},
-    {"read", FFI_SHADOW_BOUNDED, 1, 2, -1, 0, -1},
-    {"recv", FFI_SHADOW_BOUNDED, 1, 2, -1, 0, -1},
-    {"recvfrom", FFI_SHADOW_BOUNDED, 1, 2, -1, 0, -1},
     // strtol/strtod and the rest of the strto*/wcsto* family write a single
     // pointer (*endptr) through arg 1, a fixed sizeof(char*) bytes --
     // there's no argument to read a length from. #839: strtof/strtold/
@@ -3895,7 +3891,6 @@ static const FfiShadowRule ffi_shadow_rules[] = {
     // or improve the no-false-positive property, never regress it.
     {"printf", FFI_SHADOW_PRINTF, -1, -1, -1, 0, 0},
     {"fprintf", FFI_SHADOW_PRINTF, -1, -1, -1, 0, 1},
-    {"dprintf", FFI_SHADOW_PRINTF, -1, -1, -1, 0, 1},
     {"sprintf", FFI_SHADOW_PRINTF, 0, -1, -1, 0,
      1}, // unbounded write extent: out_arg still
          // falls through to the whole-allocation clear

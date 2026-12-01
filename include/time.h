@@ -19,10 +19,9 @@ typedef long time_t;
 /* giving the whole file a hand-off was tried and reverted: it dragged in */
 /* each platform's real <time.h>, which pulls in far more than struct */
 /* timespec alone -- e.g. macOS's real clockid_t collides with the plain */
-/* `typedef int clockid_t;` this file's sibling sys/types.h uses, a */
-/* collision with no narrow fix; see #1022's own ticket comment). But once */
-/* #1022 gave include/pthread.h a real #include_next hand-off, a native */
-/* compile of any pthread.h user pulls in the real host <pthread.h>, whose */
+/* `typedef int clockid_t;` -- a collision with no narrow fix). But a */
+/* native compile of any <threads.h> user replays the real host */
+/* <pthread.h> (src/shims/threads/includes.c), whose */
 /* own internal chain independently reaches the real `struct timespec` */
 /* definition too (confirmed: glibc via bits/types/struct_timespec.h, both */
 /* on macOS and Linux this file's own copy is found FIRST via -I./include, */

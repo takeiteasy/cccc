@@ -246,21 +246,6 @@ static void add_cccc_flags_opt(Builder *ctx, BuildTarget *t, BuildTarget *bt,
         AddDefine(t, "_DEFAULT_SOURCE", (const char *)0);
         AddDefine(t, "_POSIX_C_SOURCE", "200809L");
         AddLib(t, "m");
-        // A -fgnu89-inline flag used to live here, worked around a
-        // "multiple definition" link failure at -O1+ for glibc's
-        // extern-inline pthread.h/wchar.h functions (pthread_equal, btowc,
-        // wctob, mbrlen) that was misdiagnosed as clang miscompiling them as
-        // strong symbols. The real cause (#1199/#1200) was src/internal.h's
-        // own #define __attribute__(x) strip: its #ifndef __attribute__
-        // guard was vacuous (__attribute__ is a keyword, never a predefined
-        // macro), so the strip fired unconditionally, including under
-        // clang, deleting the __gnu_inline__ out of glibc's own
-        // extern-inline machinery and leaving a bare extern inline -- a C99
-        // *external* definition. Fixed at the source by guarding the strip
-        // to !defined(__GNUC__) && !defined(__clang__); verified (#1200)
-        // that removing -fgnu89-inline no longer reproduces the failure --
-        // a full -O2 clang build of every real source file links clean
-        // without it.
     } else if (strcmp(BuildHost(ctx), "darwin") == 0) {
         // src/watch.c's dmon backend is FSEvents.
         AddLdFlag(t, "-framework");
