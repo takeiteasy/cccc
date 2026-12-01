@@ -70,22 +70,22 @@ int main(void) {
               "(add it to HOST_DATA in src/comptime_args.c)",
               name);
     }
-    CHECK(cccc_comptime_class_of("environ") == CT_ENV, "environ not env");
-    CHECK(cccc_comptime_class_of("optind") == CT_SAFE, "optind not safe");
+    CHECK(cccc_comptime_class_of("stdout") >= 0, "stdout unclassified");
 
     CHECK(cccc_comptime_arg_spec("fopen") == NULL, "fopen is not spec'd");
     CHECK(strcmp(cccc_comptime_arg_spec("sqrtf"), "") == 0, "sqrtf spec");
     CHECK(strcmp(cccc_comptime_arg_spec("modff"), "- w=4") == 0, "modff spec");
-    CHECK(strcmp(cccc_comptime_arg_spec("isalpha_l"), "") == 0, "isalpha_l");
+    CHECK(strcmp(cccc_comptime_arg_spec("isalpha"), "") == 0, "isalpha");
 
     CHECK(cccc_comptime_class_of("strlen") == CT_SAFE, "strlen not safe");
     CHECK(cccc_comptime_class_of("sqrtf") == CT_SAFE, "sqrtf not safe");
-    CHECK(cccc_comptime_class_of("isalpha_l") == CT_SAFE, "isalpha_l");
+    CHECK(cccc_comptime_class_of("isalpha") == CT_SAFE, "isalpha");
     CHECK(cccc_comptime_class_of("__builtin_gensym") == CT_SAFE, "builtin");
     CHECK(cccc_comptime_class_of("fopen") == CT_FS, "fopen not fs");
     CHECK(cccc_comptime_class_of("system") == CT_EXEC, "system not exec");
     CHECK(cccc_comptime_class_of("getenv") == CT_ENV, "getenv not env");
-    CHECK(cccc_comptime_class_of("socket") == CT_NET, "socket not net");
+    CHECK(cccc_comptime_class_of("thrd_create") == CT_THREAD, "thrd_create");
+    CHECK(cccc_comptime_class_of("atexit") == CT_SIGNAL, "atexit not signal");
     CHECK(cccc_comptime_class_of("dlopen") == CT_DLOPEN, "dlopen");
     CHECK(cccc_comptime_class_of("no_such_function") == -1, "unknown name");
 

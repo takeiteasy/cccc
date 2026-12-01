@@ -1094,27 +1094,23 @@ int cc_run_at1(VirtualMachine *vm, Pc entry, void *arg);
 void cccc_pthread_run_main_tss_destructors(VirtualMachine *vm);
 
 // VM-heap-aware allocator primitives (ops.c, part of vm.c's translation
-// unit) -- back both the MALC/MALCA/PMEMA/MFRE opcodes (direct
-// malloc/aligned_alloc/posix_memalign/free calls, routed here by codegen's
+// unit) -- back both the MALC/MALCA/MFRE opcodes (direct
+// malloc/aligned_alloc/free calls, routed here by codegen's
 // is_extern_func_name special-casing) AND the cccc_ffi_* wrappers in
-// stdlib.c that a bare malloc/free/calloc/realloc/reallocarray/aligned_alloc/
-// posix_memalign value resolves to when taken as a function pointer and
+// stdlib.c that a bare malloc/free/calloc/realloc/aligned_alloc
+// value resolves to when taken as a function pointer and
 // called indirectly (#865) -- that indirect path bypasses codegen's
 // syntactic routing entirely, so it needs these as plain callable functions
 // rather than only as register-based opcode glue. cccc_vm_heap_calloc/
-// realloc/reallocarray are built from cccc_vm_heap_malloc/free rather than
-// extracted from their opcode counterparts (op_CALC_fn/op_REALC_fn/
-// op_REALCA_fn), which remain untouched.
+// realloc are built from cccc_vm_heap_malloc/free rather than
+// extracted from their opcode counterparts (op_CALC_fn/op_REALC_fn), which
+// remain untouched.
 void *cccc_vm_heap_malloc(VirtualMachine *vm, long long requested_size);
 void *cccc_vm_heap_malloc_aligned(VirtualMachine *vm, long long requested_size,
                                   size_t alignment);
-int cccc_vm_heap_posix_memalign(VirtualMachine *vm, void **memptr,
-                                size_t alignment, long long requested_size);
 int cccc_vm_heap_free(VirtualMachine *vm, void *ptr);
 void *cccc_vm_heap_calloc(VirtualMachine *vm, long long nmemb, long long size);
 void *cccc_vm_heap_realloc(VirtualMachine *vm, void *ptr, long long new_size);
-void *cccc_vm_heap_reallocarray(VirtualMachine *vm, void *ptr, long long nmemb,
-                                long long size);
 
 //
 // hashmap.c
@@ -1190,14 +1186,7 @@ int cccc_vm_eval_dispatch(VirtualMachine *vm, volatile Pc *current_pc);
 #define CCCC_HOST_SIGNAL_RC (-4096)
 int cccc_set_guest_signal_action(VirtualMachine *vm, int sig, int action);
 void cc_vm_profile_enable(VirtualMachine *vm);
-// #1041: reset the host's process-global getopt() state (optind/opterr/
-// optopt, and optreset where available) right before guest code starts
-// running -- cccc's own CLI parsing (main.c) shares that same state via
-// include/getopt.h's __cccc_optind_ptr() etc accessor shims, so a guest
-// program calling getopt() as its first action would otherwise see
-// whatever cccc's own argument parsing left behind.
-void cccc_reset_getopt_state(void);
-// Start-of-run reset: getopt state plus the registered host data slots.
+// Start-of-run reset of the registered host data slots.
 void cccc_reset_run_state(VirtualMachine *vm);
 
 typedef struct ExecState {
@@ -1513,34 +1502,11 @@ char *cccc_path_find_executable(
 void register_ctype_functions(VirtualMachine *vm);
 void register_fenv_functions(VirtualMachine *vm);
 void register_locale_functions(VirtualMachine *vm);
-void register_obstack_functions(VirtualMachine *vm);
 // exit() after the guest's atexit handlers and destructors have run.
 void cccc_guest_exit(int status);
 void register_math_functions(VirtualMachine *vm);
 void register_complex_functions(VirtualMachine *vm);
-void register_posix_functions(VirtualMachine *vm);
-// Per-domain POSIX registrars (#946 split of posix.c), called directly by
-// register_posix_functions() and also mapped 1:1 from src/std_table.c for
-// a header whose registered functions live in exactly one domain (#1012) --
-// see get_stdlib_reg_fn_name()/register_stdlib_for_header() in preprocess.c.
-// A header that spans more than one domain (unistd.h, strings.h,
-// sys/resource.h) stays mapped to register_posix_functions above.
-void register_posix_aio_functions(VirtualMachine *vm);
-void register_posix_dir_functions(VirtualMachine *vm);
-void register_posix_io_functions(VirtualMachine *vm);
-void register_posix_ipc_functions(VirtualMachine *vm);
-void register_posix_lang_functions(VirtualMachine *vm);
-void register_posix_mqueue_functions(VirtualMachine *vm);
-void register_posix_ndbm_functions(VirtualMachine *vm);
-void register_posix_net_functions(VirtualMachine *vm);
-void register_posix_poll_functions(VirtualMachine *vm);
-void register_posix_sched_functions(VirtualMachine *vm);
-void register_posix_search_functions(VirtualMachine *vm);
-void register_posix_spawn_functions(VirtualMachine *vm);
-void register_posix_statfs_functions(VirtualMachine *vm);
-void register_posix_wait_functions(VirtualMachine *vm);
-void register_posix_wordexp_functions(VirtualMachine *vm);
-void register_pthread_functions(VirtualMachine *vm);
+void register_errno_functions(VirtualMachine *vm);
 void register_threads_functions(VirtualMachine *vm);
 void cccc_pthread_cleanup(VirtualMachine *vm);
 bool cccc_pthread_should_abandon(VirtualMachine *vm);
@@ -1573,19 +1539,6 @@ void cc_deps_rollback(VirtualMachine *vm, const char *root);
 void cc_deps_abort(VirtualMachine *vm, HashMap *outer);
 void cc_deps_free_all(VirtualMachine *vm);
 
-/* SIGEV_THREAD (#870) notification cookies -- set only by the async-safe
-   host trampoline cccc_sigev_thread_trampoline() (src/stdlib/posix_aio.c),
-   polled by the VM dispatch loop's safe point (src/core/vm.c) alongside
-   _cccc_pending/_cccc_any_pending above. */
-#define CCCC_SIGEV_MAX 64
-extern volatile sig_atomic_t _cccc_sigev_pending[CCCC_SIGEV_MAX];
-extern volatile sig_atomic_t _cccc_sigev_any_pending;
-void cccc_sigev_cookie_free(int idx);
-/* out_sival_addr is the address of a persistent host-side union sigval
-   slot (not the raw 8 bytes) -- guest-to-guest calls pass struct/union
-   arguments by reference, see src/stdlib/posix_aio.c's definition. */
-int cccc_sigev_cookie_guest_fn(int idx, long long *out_fn,
-                               long long *out_sival_addr);
 /* Comparison helpers for test attribute assertions (CmpOp). */
 static inline const char *cmp_op_str(CmpOp op) {
     switch (op) {
@@ -1676,15 +1629,6 @@ long long cccc_guest_siginfo_for(int sig, int synthesized);
    needed). See src/stdlib/signal.c. */
 int cccc_signal_prepare_delivery(VirtualMachine *vm, int sig, SigSlot *slot,
                                  bool async);
-/* #877: called by the SIGEV_THREAD poll (vm.c), which has no SigSlot of
-   its own, immediately after pushing the handler's return address onto
-   the VM stack and before jumping to it -- same register-snapshot
-   protection as cccc_signal_prepare_delivery's async path, without the
-   sa_mask/SA_RESETHAND machinery a real signal slot carries. Caller must
-   check vm->sig_depth < CCCC_SIG_FRAME_MAX first and defer (leave the
-   notification pending) rather than call this when full. See
-   src/stdlib/signal.c. */
-void cccc_signal_push_async_frame(VirtualMachine *vm);
 /* #787: called from the dispatch loop, gated on vm->sig_depth != 0. Pops
    any SigFrame(s) whose handler has returned (vm->sp risen back above
    f->sp_at_entry) and restores vm->sig_blocked, so a signal deferred while

@@ -24,13 +24,10 @@ The old `[[cccc::macro]]` and `__attribute__((macro))` are errors that point to 
 
 ```c
 #pragma cccc comptime begin
-#include <glob.h>              // comptime-only inside the block
-int glob_count(const char *pat, int flags) {
-    glob_t g;
-    glob(pat, flags, NULL, &g);
-    int n = (int)g.gl_pathc;
-    globfree(&g);
-    return n;
+#include <locale.h>            // comptime-only inside the block
+int point_width(void) {
+    struct lconv *lc = localeconv();
+    return (int)__builtin_strlen(lc->decimal_point);
 }
 int helper = 7;                // a comptime variable
 #pragma cccc comptime end
@@ -38,7 +35,7 @@ int helper = 7;                // a comptime variable
 int main(void) { ... }         // back to runtime code
 ```
 
-The `glob` call reads the filesystem, so it needs `--comptime-allow=fs` ([comptime-policy.md](comptime-policy.md)).
+Calls that touch files, processes or the environment need a `--comptime-allow` class ([comptime-policy.md](comptime-policy.md)).
 
 | Inside a block | Treated as |
 |---|---|
@@ -57,14 +54,14 @@ Omit `begin` to make everything from the pragma to the end of the file comptime.
 
 ```c
 #include <stdio.h>
-#include [[cccc::comptime]] <glob.h>
+#include [[cccc::comptime]] <locale.h>
 
 #pragma cccc comptime       // comptime from here to EOF
 
-int glob_count(const char *pat, int flags) { ... }
+int point_width(void) { ... }
 int scale = 3;
 
-glob_count("include/*.h", 0);   // file-scope macro call
+point_width();                 // file-scope macro call
 ```
 
 ### Headers

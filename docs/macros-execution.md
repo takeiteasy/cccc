@@ -21,7 +21,7 @@ Global generation compiles before the main parse. Declarations resolve **on dema
 | Uninitialized global object | From the main file, or a file that defines comptime code |
 | Initialized global object | Only from the main file, with a literal-only initializer[^snapshot] |
 | `#define` macros | Every file-scope `#define`, `-D` and `reflection.h` macros |
-| System headers (`<glob.h>`) | Only through a `comptime` or `shared` block ([macros-includes.md](macros-includes.md)) |
+| System headers (`<locale.h>`) | Only through a `comptime` or `shared` block ([macros-includes.md](macros-includes.md)) |
 
 ```c
 static const char *g_name = "widget";   // visible: literal initializer

@@ -160,22 +160,6 @@ void test_dynobj_heap_realloc(void) {
     free(p);
 }
 
-// #699: reallocarray routes through REALCA -> REALC -> MALC on the VM-heap
-// path, so the resulting allocation gets a real AllocHeader and is recorded
-// in sorted_allocs exactly like realloc's -- this is the proof that REALCA
-// delivers the heap-safety parity it was added for, not just a working
-// return value.
-[[cccc::test]]
-void test_dynobj_heap_reallocarray(void) {
-    int *base = malloc(4 * sizeof(int));
-    AssertNotNull(base);
-    int *p = reallocarray(base, 8, sizeof(int));
-    AssertNotNull(p);
-    size_t sz = __builtin_dynamic_object_size(p, 0);
-    AssertEq((unsigned long long)sz, (unsigned long long)(8 * sizeof(int)));
-    free(p);
-}
-
 // ---------------------------------------------------------------------------
 // Stack objects seen through an opaque pointer: the VM records no stack
 // extents, so the answer is the conservative fallback (type 0/1: (size_t)-1,

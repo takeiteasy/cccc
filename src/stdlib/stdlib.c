@@ -235,21 +235,6 @@ static void *cccc_realloc(void *ptr, size_t size) {
     return realloc(ptr, size);
 }
 
-// Portable reallocarray polyfill (#699): not every host libc has it (e.g.
-// this SDK's macOS -- glibc >= 2.26 and some BSDs do). The overflow check on
-// nmemb*size is the entire point of reallocarray over realloc(ptr,
-// nmemb*size); relying on a native symbol that may not exist would either
-// fail to link or (worse) silently drop that check on hosts that lack it.
-// Used for the --no-vm-heap FFI path; the VM-heap path (default) instead
-// routes through the overflow-checked REALCA opcode in ops.c.
-static void *cccc_reallocarray(void *ptr, size_t nmemb, size_t size) {
-    if (size != 0 && nmemb > (SIZE_MAX / size)) {
-        errno = ENOMEM;
-        return NULL;
-    }
-    return cccc_realloc(ptr, nmemb * size);
-}
-
 // #865: malloc/free/calloc/realloc/reallocarray/aligned_alloc/
 // posix_memalign taken as function-pointer VALUES (rather than called
 // directly by name) bypass codegen's VM-heap opcode routing
@@ -313,14 +298,6 @@ static void *cccc_ffi_realloc(void *ptr, size_t size) {
     return cccc_realloc(ptr, size);
 }
 
-static void *cccc_ffi_reallocarray(void *ptr, size_t nmemb, size_t size) {
-    VirtualMachine *vm = cccc_current_ffi_vm();
-    if (ffi_vm_heap(vm))
-        return cccc_vm_heap_reallocarray(vm, ptr, (long long)nmemb,
-                                         (long long)size);
-    return cccc_reallocarray(ptr, nmemb, size);
-}
-
 static void *cccc_ffi_aligned_alloc(size_t alignment, size_t size) {
     VirtualMachine *vm = cccc_current_ffi_vm();
     if (ffi_vm_heap(vm))
@@ -332,32 +309,12 @@ static void *cccc_ffi_aligned_alloc(size_t alignment, size_t size) {
 #endif
 }
 
-static int cccc_ffi_posix_memalign(void **memptr, size_t alignment,
-                                   size_t size) {
-    VirtualMachine *vm = cccc_current_ffi_vm();
-    if (ffi_vm_heap(vm))
-        return cccc_vm_heap_posix_memalign(vm, memptr, alignment,
-                                           (long long)size);
-    return posix_memalign(memptr, alignment, size);
-}
-
 // Wrappers for int-returning functions that can return negative values
 static long long wrap_atoi(long long s) {
     return (long long)atoi((const char *)s);
 }
 static long long wrap_system(long long cmd) {
     return (long long)system((const char *)cmd);
-}
-static long long wrap_setenv(long long name, long long value,
-                             long long overwrite) {
-    return (long long)setenv((const char *)name, (const char *)value,
-                             (int)overwrite);
-}
-static long long wrap_unsetenv(long long name) {
-    return (long long)unsetenv((const char *)name);
-}
-static long long wrap_putenv(long long string) {
-    return (long long)putenv((char *)string);
 }
 static long long wrap_mblen(long long s, long long n) {
     return (long long)mblen((const char *)s, (size_t)n);
@@ -497,12 +454,7 @@ void register_stdlib_functions(VirtualMachine *vm) {
     cc_register_cfunc(vm, "free_aligned_sized",
                       (void *)__cccc_native_free_aligned_sized, 3, 0);
     cc_register_cfunc(vm, "malloc", (void *)cccc_ffi_malloc, 1, 0);
-    register_obstack_functions(vm);
     cc_register_cfunc(vm, "realloc", (void *)cccc_ffi_realloc, 2, 0);
-    cc_register_cfunc(vm, "reallocarray", (void *)cccc_ffi_reallocarray, 3,
-                      0); // Portable polyfill (#699)
-    cc_register_cfunc(vm, "posix_memalign", (void *)cccc_ffi_posix_memalign, 3,
-                      0);
     cc_register_cfunc(vm, "memalignment", (void *)__cccc_native_memalignment, 1,
                       0);
     cc_register_cfunc(vm, "memset_explicit",
@@ -518,13 +470,9 @@ void register_stdlib_functions(VirtualMachine *vm) {
 
     // Environment
     cc_register_cfunc(vm, "getenv", (void *)getenv, 1, 0);
-    cc_register_cfunc(vm, "setenv", (void *)wrap_setenv, 3, 0);
-    cc_register_cfunc(vm, "unsetenv", (void *)wrap_unsetenv, 1, 0);
-    cc_register_cfunc(vm, "putenv", (void *)wrap_putenv, 1, 0);
     cc_register_cfunc(vm, "system", (void *)wrap_system, 1, 0);
     // realpath: real host passthrough. The guest supplies a PATH_MAX-sized
     // buffer (or NULL to have libc malloc the result); returns a host pointer.
-    cc_register_cfunc(vm, "realpath", (void *)realpath, 2, 0);
 
     // Search and sort
     cc_register_cfunc(vm, "bsearch", (void *)wrap_bsearch, 5, 0);
@@ -547,5 +495,4 @@ void register_stdlib_functions(VirtualMachine *vm) {
     cc_register_cfunc(vm, "wcstombs", (void *)wcstombs, 3, 0);
     cc_register_cfunc(vm, "__cccc_mb_cur_max", (void *)wrap_mb_cur_max, 0, 0);
 
-    cc_register_cfunc(vm, "ptsname_r", (void *)ptsname_r, 3, 0);
 }

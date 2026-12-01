@@ -119,22 +119,6 @@ static void maybe_add_curl(Builder *ctx, BuildTarget *t) {
     AddLib(t, "curl");
 }
 
-// ---- ndbm on Linux (optional; controlled by CCCC_HAS_NDBM env var) --------
-// <ndbm.h> is macOS/BSD-native; on Linux it's reachable only via
-// libgdbm-compat (real header, byte-identical to gdbm-ndbm.h, plus
-// libgdbm_compat.{so,a}) -- an extra dependency for a legacy interface, so
-// this stays opt-in rather than probed-for-and-silently-enabled like
-// maybe_add_curl above. macOS needs no extra lib (ndbm ships in libc).
-
-static void maybe_add_ndbm(Builder *ctx, BuildTarget *t) {
-    const char *v = GetEnv(ctx, "CCCC_HAS_NDBM");
-    if (!v || strcmp(v, "0") == 0)
-        return;
-    AddDefine(t, "CCCC_HAS_NDBM", "1");
-    if (strcmp(BuildHost(ctx), "linux") == 0)
-        AddLib(t, "gdbm_compat");
-}
-
 // ---- libbacktrace (vendor/libbacktrace submodule + src/backtrace/ overlay) --
 // Compiled with distinct flags: no -std=c23 (sources are C99/C11), separate
 // warning suppressions, and platform-specific format reader. The hand-written
@@ -278,20 +262,12 @@ static void add_cccc_flags_opt(Builder *ctx, BuildTarget *t, BuildTarget *bt,
         // a full -O2 clang build of every real source file links clean
         // without it.
     } else if (strcmp(BuildHost(ctx), "darwin") == 0) {
-        // iconv() is declared in libSystem's <iconv.h> but the symbols only
-        // resolve at link time via libiconv (Makefile:97-101, verified there:
-        // link fails without it, succeeds with it). glibc ships iconv in
-        // libc itself, so no extra flag is needed on Linux. Without this,
-        // every cccc-family target fails to link on macOS with undefined
-        // _iconv/_iconv_open/_iconv_close symbols from posix.c.
-        AddLib(t, "iconv");
         // src/watch.c's dmon backend is FSEvents.
         AddLdFlag(t, "-framework");
         AddLdFlag(t, "CoreServices");
     }
     probe_libffi(ctx, t);
     maybe_add_curl(ctx, t);
-    maybe_add_ndbm(ctx, t);
     if (bt) {
         AddDefine(t, "CCCC_HAS_BACKTRACE", "1");
         AddInclude(t, "src/backtrace");
@@ -988,9 +964,8 @@ BuildTarget *test_extra(Builder *ctx) {
 // ---- test_leaks ------------------------------------------------------------
 // Every suite and loose test under `leaks -atExit` (macOS) or valgrind. Only
 // cccc's own process is checked, not the children a --testing run forks; see
-// tools/testcheck.c. On macOS the binary is `cccc_leaks`, built with
-// CCCC_LEAK_PASS so the guest's wait calls continue a child that stopped at
-// exit (src/stdlib/posix_wait.c); every file in the pass runs against it.
+// tools/testcheck.c. On macOS the binary is `cccc_leaks`; every file in the
+// pass runs against it.
 
 static BuildTarget *leak_suite_tests(Builder *ctx, BuildTarget *cccc,
                                      BuildTarget *check) {
@@ -1026,8 +1001,6 @@ BuildTarget *test_leaks(Builder *ctx) {
     BuildTarget *bt     = make_libbacktrace(ctx);
     BuildTarget *cccc =
         make_cccc_exe_named(ctx, bt, darwin ? "cccc_leaks" : "cccc");
-    if (darwin)
-        AddDefine(cccc, "CCCC_LEAK_PASS", (const char *)0);
     BuildTarget *check = make_testcheck(ctx);
     BuildTarget *all   = RunCustom(ctx, "test-leaks", "true");
     DependsOn(all, leak_suite_tests(ctx, cccc, check));

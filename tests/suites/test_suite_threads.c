@@ -1,11 +1,10 @@
 // CCCC_FLAGS: --testing
 // Suite: per-thread state across real thread interleaving. Every blocking
-// primitive (thrd_sleep, mtx_lock, cnd_wait, the pthread equivalents, join)
+// primitive (thrd_sleep, mtx_lock, cnd_wait, join)
 // hands the VM to another thread; after each one returns, the thread must see
 // its own _Thread_local, thrd_current(), tss value and stack locals again.
 // Handshakes force the interleaving; no assertion depends on timing.
 
-#include <pthread.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <threads.h>
@@ -147,49 +146,6 @@ int test_threads_tls_across_cnd_wait(void) {
     int rc      = run_c11(cond_worker);
     teardown();
     return rc;
-}
-
-static pthread_mutex_t p_mtx = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t  p_cnd = PTHREAD_COND_INITIALIZER;
-
-static void *pthread_worker(void *arg) {
-    int       id    = *(int *)arg;
-    int       local = id * 7;
-    pthread_t self  = pthread_self();
-    become(id);
-    for (int r = 0; r < ROUNDS; r++) {
-        pthread_mutex_lock(&p_mtx);
-        while (s_turn != id)
-            pthread_cond_wait(&p_cnd, &p_mtx);
-        if (t_id != id || !pthread_equal(pthread_self(), self) ||
-            tss_get(s_key) != (void *)(intptr_t)id || local != id * 7)
-            atomic_fetch_add(&s_bad, 1);
-        s_turn = next_turn(id);
-        pthread_cond_broadcast(&p_cnd);
-        pthread_mutex_unlock(&p_mtx);
-    }
-    return (void *)(intptr_t)id;
-}
-
-[[cccc::test(return = 42)]]
-int test_threads_tls_across_pthread_cond_wait(void) {
-    setup();
-    pthread_t th[NTHREADS];
-    int       ids[NTHREADS];
-    t_id = -1;
-    for (int i = 0; i < NTHREADS; i++) {
-        ids[i] = i + 1;
-        if (pthread_create(&th[i], 0, pthread_worker, &ids[i]) != 0)
-            return 1;
-    }
-    for (int i = 0; i < NTHREADS; i++) {
-        void *ret = 0;
-        pthread_join(th[i], &ret);
-        if (ret != (void *)(intptr_t)ids[i] || t_id != -1)
-            atomic_fetch_add(&s_bad, 1);
-    }
-    teardown();
-    return atomic_load(&s_bad) == 0 ? 42 : 2;
 }
 
 [[cccc::test(return = 42)]]

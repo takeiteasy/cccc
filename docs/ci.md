@@ -106,10 +106,7 @@ No architecture-specific test is silently skipped; native-pass skips are limited
 
 ## Known flaky tests
 
-| Symptom | Cause | What to do |
-|---|---|---|
-| A few timing-sensitive `tests/suites/test_suite_posix.c` subtests (fork, signal, stat, e.g. `test_posix_sigaction_siginfo`) fail under severe CPU load, a different one from run to run | Scheduler starvation, not a VM signal-dispatch defect. Reproduced by running 8 copies of the binary on a small container (roughly half of trials); a sequential run never fails, and a dispatch-loop drop path was ruled out | Lower `--build-jobs` or rerun the one suite (each suite is its own target). No harness mitigation; the VM's signal responsiveness under host load is a known open item |
-| `<aio.h>` tests (`test_aio_sigev_thread`, `_sigev_signal`, `_write_read_roundtrip`, `_fsync`, `_fsync_sigev_thread`, `_cancel`, `test_lio_listio_wait`) fail on GitHub's macOS runners with `EAGAIN` | macOS caps outstanding aio requests per process (`kern.aioprocmax`, 16) and system-wide (`kern.aiomax`, 90), and a request keeps its slot after completing until `aio_return()` reaps it. A real host limit, not emulated around ([stdlib.md](stdlib.md), `<aio.h>` row) | Follow the retry convention below |
+No test is known to be flaky.
 
 ### Convention for host-limitation flakes
 
@@ -117,8 +114,5 @@ Retry a bounded number of times rather than tolerating the failure outright, sin
 
 | Rule | Detail |
 |---|---|
-| Retry | `aio_write_retry`, `aio_read_retry` and `aio_fsync_retry`: 10 attempts, 20 ms apart |
+| Retry | A bounded number of attempts with a short sleep between them |
 | Exhausted retries | Fail loudly with the errno in the return code (`100 + errno`), so the TAP `got N` line names it. A `printf` in a test body is only shown for lines at or after the `not ok` marker, so it is invisible on success and most failures |
-| Exception | `test_aio_sigev_thread` accepts a *persistent* `EAGAIN` after retries as a pass: some hosts reject `SIGEV_THREAD` outright and nothing is left to verify. That is structural, not slot contention |
-| `test_aio_slot_exhaustion` (macOS only) | Submits into exhaustion, asserts `EAGAIN`, reaps everything and confirms a fresh submission works, proving the reap-frees-slot property the retries depend on |
-| `usleep()` and `errno` | `usleep()` can leave `errno` stale (`ETIMEDOUT` was seen) even when it succeeds, so clear `errno` before testing it after a retry sleep |

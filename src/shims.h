@@ -8,13 +8,11 @@
 //
 // clang-format off
 // Groups:
-//   native_accessor  stdin/stdout/errno/optarg, isnan/isinf/signbit/fpclassify,
-//                    FLT_ROUNDS, issignaling/iseqsig, MB_CUR_MAX, environ
-//   reallocarray     reallocarray (remapped in serialize_expr.c)
+//   native_accessor  stdin/stdout/errno, isnan/isinf/signbit/fpclassify,
+//                    FLT_ROUNDS, issignaling/iseqsig, MB_CUR_MAX
 //   threads          C11 <threads.h>, ported from src/stdlib/pthread.c
 //   uchar            C11/C23 <uchar.h>, ported from src/stdlib/wide.c
-//   posix_compat     --posix-emulation: ppoll, sched_*, gethostbyname_r, aio_fsync, in6_pktinfo
-//   canonical_const  canonical-to-host constants: nl_langinfo, setlocale, sched_*, sysconf, pathconf
+//   canonical_const  canonical-to-host constants: setlocale
 //   dlfcn            <dlfcn.h> over the VM's library registry
 //
 // wide_bitint, c23_math, c23_mem and c23_strtol each have one chunk,
@@ -30,11 +28,6 @@
     X(native_accessor, __cccc_stdout)                                          \
     X(native_accessor, __cccc_stderr)                                          \
     X(native_accessor, __cccc_errno_ptr)                                       \
-    X(native_accessor, __cccc_optarg_ptr)                                      \
-    X(native_accessor, __cccc_optind_ptr)                                      \
-    X(native_accessor, __cccc_opterr_ptr)                                      \
-    X(native_accessor, __cccc_optopt_ptr)                                      \
-    X(native_accessor, __cccc_optreset_ptr)                                    \
     X(native_accessor, __cccc_isnan_f)                                         \
     X(native_accessor, __cccc_isnan_d)                                         \
     X(native_accessor, __cccc_isinf_f)                                         \
@@ -50,8 +43,6 @@
     X(native_accessor, __cccc_iseqsig_d)                                       \
     X(native_accessor, __cccc_mb_cur_max__linux)                               \
     X(native_accessor, __cccc_mb_cur_max__other)                               \
-    X(native_accessor, __cccc_environ_ptr)                                     \
-    X(reallocarray, body)                                                      \
     X(threads, includes)                                                       \
     X(threads, thrd_trampoline)                                                \
     X(threads, ensure_mtx)                                                     \
@@ -91,39 +82,7 @@
     X(uchar, utf8_helpers)                                                     \
     X(uchar, mbrtoc8)                                                          \
     X(uchar, c8rtomb)                                                          \
-    X(posix_compat, in6_pktinfo)                                               \
-    X(posix_compat, aio_fsync)                                                 \
-    X(posix_compat, includes)                                                  \
-    X(posix_compat, poll_marshal)                                              \
-    X(posix_compat, poll)                                                      \
-    X(posix_compat, ppoll)                                                     \
-    X(posix_compat, ppoll_linux_decl)                                          \
-    X(posix_compat, sched_setparam)                                            \
-    X(posix_compat, sched_getparam)                                            \
-    X(posix_compat, sched_setscheduler)                                        \
-    X(posix_compat, sched_getscheduler)                                        \
-    X(posix_compat, sched_rr_get_interval)                                     \
-    X(posix_compat, nss_helpers)                                               \
-    X(posix_compat, gethostbyname_r)                                           \
-    X(posix_compat, gethostbyaddr_r)                                           \
-    X(posix_compat, getnetbyname_r)                                            \
-    X(posix_compat, gethostbyname)                                             \
-    X(posix_compat, gethostbyaddr)                                             \
-    X(posix_compat, getnetbyname)                                              \
-    X(canonical_const, nl_item_xlate)                                          \
-    X(canonical_const, nl_langinfo)                                            \
-    X(canonical_const, nl_langinfo_l)                                          \
     X(canonical_const, setlocale)                                              \
-    X(canonical_const, newlocale)                                              \
-    X(canonical_const, sched_batch_idle_defs)                                  \
-    X(canonical_const, sched_policy_xlate)                                     \
-    X(canonical_const, sched_get_priority_min)                                 \
-    X(canonical_const, sched_get_priority_max)                                 \
-    X(canonical_const, sysconf)                                                \
-    X(canonical_const, pc_map)                                                 \
-    X(canonical_const, pathconf)                                               \
-    X(canonical_const, fpathconf)                                              \
-    X(canonical_const, confstr)                                                \
     X(dlfcn, registry)                                                         \
     X(dlfcn, dlopen)                                                           \
     X(dlfcn, dlsym)                                                            \

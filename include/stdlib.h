@@ -37,10 +37,8 @@ extern unsigned long long int strtoull(const char *nptr, char **endptr,
 
 extern int rand(void);
 extern void srand(unsigned int seed);
-/* alloc_size/malloc (#649): self-describing sizes for __builtin_object_size, */
-/* generalizing #642's hardcoded name-based malloc-family detection. realloc */
-/* and reallocarray are not annotated `malloc` since they may return the same */
-/* block as their input pointer (not a fresh, non-aliasing allocation). */
+/* alloc_size/malloc: self-describing sizes for __builtin_object_size. realloc
+   is not annotated `malloc` since it may return the same block as its input. */
 extern void *aligned_alloc(size_t alignment, size_t size)
     __attribute__((alloc_size(2), malloc));
 extern void *calloc(size_t nmemb, size_t size)
@@ -50,32 +48,14 @@ extern void free_sized(void *ptr, size_t size);
 extern void free_aligned_sized(void *ptr, size_t alignment, size_t size);
 extern void *malloc(size_t size) __attribute__((alloc_size(1), malloc));
 extern void *realloc(void *ptr, size_t size) __attribute__((alloc_size(2)));
-/* (#699) Routed through the VM heap's overflow-checked REALCA opcode by */
-/* default, or the cccc_reallocarray polyfill on the -V/--no-vm-heap host */
-/* allocator path -- not a native host FFI call, since not every libc */
-/* provides reallocarray (e.g. this SDK's macOS does not). */
-extern void *reallocarray(void *ptr, size_t nmemb, size_t size)
-    __attribute__((alloc_size(2, 3)));
 extern void abort(void);
 extern int atexit(void (*func)(void));
 extern int at_quick_exit(void (*func)(void));
 extern void exit(int status);
 extern void _Exit(int status);
 extern char *getenv(const char *name);
-extern int setenv(const char *name, const char *value, int overwrite);
-extern int unsetenv(const char *name);
-extern int putenv(char *string);
 extern void quick_exit(int status);
 extern int system(const char *string);
-/* realpath: resolve a pathname to a canonical absolute path. POSIX; present
-   on both Darwin and glibc. A NULL resolved_path asks libc to malloc the
-   result; otherwise the caller must supply a buffer of at least PATH_MAX
-   bytes (see <limits.h>). */
-extern char *realpath(const char *restrict path, char *restrict resolved_path);
-/* ptsname_r: reentrant name of the slave pty of a master fd (Darwin and glibc).
- */
-extern int ptsname_r(int fd, char *buf, size_t buflen);
-extern int posix_memalign(void **memptr, size_t alignment, size_t size);
 extern void *bsearch(const void *key, void *base, size_t nmemb, size_t size,
                      int (*compar)(const void *, const void *));
 extern void qsort(void *base, size_t nmemb, size_t size,

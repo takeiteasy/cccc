@@ -1,4 +1,4 @@
-// GIL-backed POSIX pthread wrapper for CCCC VM code.
+// GIL-backed C11 threads for CCCC VM code, on host pthreads.
 #include "../cccc.h"
 #include "../internal.h"
 
@@ -19,20 +19,10 @@ typedef struct CCCCUserMutex {
                 // pthread_mutexattr_settype() before the first lock/init.
 } CCCCUserMutex;
 
-// Guest-visible pthread_mutexattr_t (include/pthread.h): { int __type; }
-typedef struct CCCCUserMutexAttr {
-    int type;
-} CCCCUserMutexAttr;
-
 typedef struct CCCCUserCond {
     void *handle;
     long  state;
 } CCCCUserCond;
-
-typedef struct CCCCUserAttr {
-    size_t stack_size;
-    void  *stack_addr;
-} CCCCUserAttr;
 
 typedef struct CCCCPthreadValue {
     int                      key;
@@ -434,8 +424,8 @@ static void *vm_thread_start(void *arg) {
     return rec->retval;
 }
 
-static long long wrap_pthread_create(long long threadp, long long attrp,
-                                     long long start_fn, long long arg) {
+static long long wrap_pthread_create(long long threadp, long long start_fn,
+                                     long long arg) {
     VirtualMachine *vm = current_vm();
     if (!vm || !threadp || !start_fn)
         return EINVAL;
@@ -477,23 +467,10 @@ static long long wrap_pthread_create(long long threadp, long long attrp,
     cccc_exec_state_prepare_call(vm, &rec->exec, entry, arg);
     link_thread(vm, rec);
 
-    pthread_attr_t  host_attr;
-    pthread_attr_t *host_attr_ptr = NULL;
-    CCCCUserAttr   *user_attr     = (CCCCUserAttr *)attrp;
-    if (user_attr && user_attr->stack_size) {
-        if (pthread_attr_init(&host_attr) == 0) {
-            pthread_attr_setstacksize(&host_attr, user_attr->stack_size);
-            host_attr_ptr = &host_attr;
-        }
-    }
-
     GilPause caller_state;
     save_and_release_gil(vm, &caller_state);
-    int rc =
-        pthread_create(&rec->host_thread, host_attr_ptr, vm_thread_start, rec);
+    int rc = pthread_create(&rec->host_thread, NULL, vm_thread_start, rec);
     acquire_and_restore_gil(vm, &caller_state);
-    if (host_attr_ptr)
-        pthread_attr_destroy(host_attr_ptr);
 
     if (rc != 0) {
         unlink_thread(vm, rec);
@@ -603,31 +580,6 @@ static void sync_handle_free(VirtualMachine *vm, void *handle) {
     free(h);
 }
 
-static pthread_mutex_t *ensure_mutex(CCCCUserMutex *mutex) {
-    if (!mutex)
-        return NULL;
-    if (!mutex->handle) {
-        VirtualMachine *vm   = current_vm();
-        SyncHandle     *node = vm ? sync_handle_new(vm) : NULL;
-        if (!node)
-            return NULL;
-        pthread_mutex_t    *host = &node->mutex;
-        pthread_mutexattr_t attr;
-        pthread_mutexattr_init(&attr);
-        if (mutex->type != 0)
-            pthread_mutexattr_settype(&attr, mutex->type);
-        int rc = pthread_mutex_init(host, &attr);
-        pthread_mutexattr_destroy(&attr);
-        if (rc != 0) {
-            sync_handle_free(vm, node);
-            return NULL;
-        }
-        mutex->handle = host;
-        mutex->state  = 1;
-    }
-    return (pthread_mutex_t *)mutex->handle;
-}
-
 static pthread_cond_t *ensure_cond(CCCCUserCond *cond) {
     if (!cond)
         return NULL;
@@ -647,119 +599,7 @@ static pthread_cond_t *ensure_cond(CCCCUserCond *cond) {
     return (pthread_cond_t *)cond->handle;
 }
 
-static long long wrap_pthread_mutex_init(long long mutexp, long long attrp) {
-    CCCCUserMutex *mutex = (CCCCUserMutex *)mutexp;
-    if (!mutex)
-        return EINVAL;
-    if (mutex->handle)
-        return EBUSY;
-    CCCCUserMutexAttr *attr = (CCCCUserMutexAttr *)attrp;
-    mutex->type             = attr ? attr->type : 0;
-    pthread_mutex_t *host   = ensure_mutex(mutex);
-    return host ? 0 : EAGAIN;
-}
-
-static long long wrap_pthread_mutex_destroy(long long mutexp) {
-    CCCCUserMutex *mutex = (CCCCUserMutex *)mutexp;
-    if (!mutex || !mutex->handle)
-        return EINVAL;
-    int rc = pthread_mutex_destroy((pthread_mutex_t *)mutex->handle);
-    if (rc == 0) {
-        sync_handle_free(current_vm(), mutex->handle);
-        mutex->handle = NULL;
-        mutex->state  = 0;
-    }
-    return rc;
-}
-
-static long long wrap_pthread_mutex_lock(long long mutexp) {
-    VirtualMachine  *vm    = current_vm();
-    CCCCUserMutex   *mutex = (CCCCUserMutex *)mutexp;
-    pthread_mutex_t *host  = ensure_mutex(mutex);
-    if (!vm || !host)
-        return EINVAL;
-    // Recursive mutexes are legitimately re-locked by the same thread; skip
-    // the double-lock deadlock diagnostic for them (#623).
-    if ((vm->flags & CCCC_THREAD_SAFETY) &&
-        mutex->type != PTHREAD_MUTEX_RECURSIVE) {
-        ThreadRecord *tr = current_thread(vm);
-        if (tr && check_lock_safety(vm, tr, (void *)mutexp))
-            return EDEADLK;
-    }
-    GilPause caller_state;
-    save_and_release_gil(vm, &caller_state);
-    int rc = pthread_mutex_lock(host);
-    acquire_and_restore_gil(vm, &caller_state);
-    if (rc == 0 && (vm->flags & CCCC_THREAD_SAFETY)) {
-        ThreadRecord *tr = current_thread(vm);
-        if (tr)
-            thread_add_held_lock(tr, (void *)mutexp);
-    }
-    return rc;
-}
-
-static long long wrap_pthread_mutex_trylock(long long mutexp) {
-    VirtualMachine  *vm   = current_vm();
-    pthread_mutex_t *host = ensure_mutex((CCCCUserMutex *)mutexp);
-    if (!host)
-        return EINVAL;
-    int rc = pthread_mutex_trylock(host);
-    if (rc == 0 && vm && (vm->flags & CCCC_THREAD_SAFETY)) {
-        ThreadRecord *tr = current_thread(vm);
-        if (tr)
-            thread_add_held_lock(tr, (void *)mutexp);
-    }
-    return rc;
-}
-
-static long long wrap_pthread_mutex_unlock(long long mutexp) {
-    VirtualMachine *vm    = current_vm();
-    CCCCUserMutex  *mutex = (CCCCUserMutex *)mutexp;
-    if (!mutex || !mutex->handle)
-        return EINVAL;
-    int rc = pthread_mutex_unlock((pthread_mutex_t *)mutex->handle);
-    if (rc == 0 && vm && (vm->flags & CCCC_THREAD_SAFETY)) {
-        ThreadRecord *tr = current_thread(vm);
-        if (tr)
-            thread_remove_held_lock(tr, (void *)mutexp);
-    }
-    return rc;
-}
-
-static long long wrap_pthread_mutexattr_init(long long attrp) {
-    CCCCUserMutexAttr *attr = (CCCCUserMutexAttr *)attrp;
-    if (!attr)
-        return EINVAL;
-    attr->type = PTHREAD_MUTEX_DEFAULT;
-    return 0;
-}
-
-static long long wrap_pthread_mutexattr_destroy(long long attrp) {
-    (void)attrp;
-    return 0;
-}
-
-static long long wrap_pthread_mutexattr_settype(long long attrp,
-                                                long long type) {
-    CCCCUserMutexAttr *attr = (CCCCUserMutexAttr *)attrp;
-    if (!attr)
-        return EINVAL;
-    attr->type = (int)type;
-    return 0;
-}
-
-static long long wrap_pthread_mutexattr_gettype(long long attrp,
-                                                long long typep) {
-    CCCCUserMutexAttr *attr = (CCCCUserMutexAttr *)attrp;
-    int               *out  = (int *)typep;
-    if (!attr || !out)
-        return EINVAL;
-    *out = attr->type;
-    return 0;
-}
-
-static long long wrap_pthread_cond_init(long long condp, long long attrp) {
-    (void)attrp;
+static long long wrap_pthread_cond_init(long long condp) {
     CCCCUserCond *cond = (CCCCUserCond *)condp;
     if (!cond)
         return EINVAL;
@@ -779,34 +619,6 @@ static long long wrap_pthread_cond_destroy(long long condp) {
         cond->handle = NULL;
         cond->state  = 0;
     }
-    return rc;
-}
-
-static long long wrap_pthread_cond_wait(long long condp, long long mutexp) {
-    VirtualMachine  *vm    = current_vm();
-    pthread_cond_t  *cond  = ensure_cond((CCCCUserCond *)condp);
-    pthread_mutex_t *mutex = ensure_mutex((CCCCUserMutex *)mutexp);
-    if (!vm || !cond || !mutex)
-        return EINVAL;
-    GilPause caller_state;
-    save_and_release_gil(vm, &caller_state);
-    int rc = pthread_cond_wait(cond, mutex);
-    acquire_and_restore_gil(vm, &caller_state);
-    return rc;
-}
-
-static long long wrap_pthread_cond_timedwait(long long condp, long long mutexp,
-                                             long long abstimep) {
-    VirtualMachine  *vm    = current_vm();
-    pthread_cond_t  *cond  = ensure_cond((CCCCUserCond *)condp);
-    pthread_mutex_t *mutex = ensure_mutex((CCCCUserMutex *)mutexp);
-    if (!vm || !cond || !mutex || !abstimep)
-        return EINVAL;
-    GilPause caller_state;
-    save_and_release_gil(vm, &caller_state);
-    int rc =
-        pthread_cond_timedwait(cond, mutex, (const struct timespec *)abstimep);
-    acquire_and_restore_gil(vm, &caller_state);
     return rc;
 }
 
@@ -990,191 +802,6 @@ void cccc_pthread_run_main_tss_destructors(VirtualMachine *vm) {
     }
 }
 
-static long long wrap_pthread_attr_init(long long attrp) {
-    if (!attrp)
-        return EINVAL;
-    memset((void *)attrp, 0, sizeof(CCCCUserAttr));
-    return 0;
-}
-
-static long long wrap_pthread_attr_destroy(long long attrp) {
-    return attrp ? 0 : EINVAL;
-}
-
-static long long wrap_pthread_attr_setstacksize(long long attrp,
-                                                long long stacksize) {
-    if (!attrp)
-        return EINVAL;
-    ((CCCCUserAttr *)attrp)->stack_size = (size_t)stacksize;
-    return 0;
-}
-
-static long long wrap_pthread_attr_getstack(long long attrp,
-                                            long long stackaddrp,
-                                            long long stacksizep) {
-    VirtualMachine *vm   = current_vm();
-    CCCCUserAttr   *attr = (CCCCUserAttr *)attrp;
-    if (!vm || !attr)
-        return EINVAL;
-    if (stackaddrp) {
-        *(void **)stackaddrp = attr->stack_addr;
-    }
-    if (stacksizep) {
-        *(size_t *)stacksizep = attr->stack_size;
-    }
-    return 0;
-}
-
-// pthread_once(pthread_once_t *, void (*)(void)) -- #1278. Unlike the
-// {void*,long,int} mutex/cond projections, the guest pthread_once_t
-// deliberately mirrors the real host layout per platform (see
-// include/pthread.h), so under -c=native the replayed real <pthread.h>
-// binds it to the real host pthread_once directly and no shim is emitted.
-// Under the VM the init_routine is a guest function pointer that cannot be
-// handed to the host pthread_once, so this wrapper does the one-shot itself:
-// a 0->1 compare-exchange on a state word, then cccc_call_guest_callback for
-// the winner. POSIX requires concurrent callers to block until the
-// initializer completes; that holds here by construction rather than by a
-// spin-wait, because the GIL serializes this cfunc end-to-end (guest
-// callback included) -- a losing thread cannot even enter this function
-// until the winner has returned and released the GIL, by which point the
-// state word is already 1 and the init has run. (The -c=native call_once
-// shim in serialize_shims.c *does* need an explicit in-progress spin state
-// precisely because native has no GIL; pthread_once there is the real host
-// function and needs nothing.) Model: wrap_call_once, just above.
-static long long wrap_pthread_once(long long once_control,
-                                   long long init_routine) {
-    VirtualMachine *vm = current_vm();
-    if (!vm || !once_control)
-        return EINVAL;
-#ifdef __APPLE__
-    // struct { long __sig; char __opaque[8]; }, PTHREAD_ONCE_INIT =
-    // {0x30B1BCBA, {0}} -- the first 4 bytes of __opaque are zero at init,
-    // so CAS those, not __sig.
-    _Static_assert(sizeof(pthread_once_t) == 16,
-                   "unexpected macOS pthread_once_t layout");
-    int *state =
-        (int *)((char *)once_control + offsetof(pthread_once_t, __opaque));
-#else
-    // glibc: plain int, PTHREAD_ONCE_INIT = 0.
-    _Static_assert(sizeof(pthread_once_t) == sizeof(int),
-                   "unexpected glibc pthread_once_t layout");
-    int *state = (int *)once_control;
-#endif
-    int expected = 0;
-    if (__atomic_compare_exchange_n(state, &expected, 1, 0, __ATOMIC_SEQ_CST,
-                                    __ATOMIC_SEQ_CST)) {
-        long long ignored;
-        cccc_call_guest_callback(vm, init_routine, NULL, 0, &ignored);
-    }
-    return 0;
-}
-
-// #1282: pthread_sigmask() takes the same guest bitmask sigset_t
-// representation sigprocmask()/sigwait() do (include/signal.h) -- see
-// wrap_sigprocmask's own comment in src/stdlib/signal.c for why a host
-// sigset_t has to be built from it rather than passed straight through.
-// pthread_kill() is a plain passthrough, same as kill()/killpg().
-static long long wrap_pthread_sigmask(long long how, long long set,
-                                      long long oldset) {
-    sigset_t  host_set;
-    sigset_t  host_old;
-    sigset_t *host_set_ptr = NULL;
-
-    if (set) {
-        sigemptyset(&host_set);
-        for (int signo = 1; signo < CCCC_NSIG; signo++) {
-            if (*(unsigned int *)set & (1u << (unsigned)(signo - 1)))
-                sigaddset(&host_set, signo);
-        }
-        host_set_ptr = &host_set;
-    }
-
-    int rc = pthread_sigmask((int)how, host_set_ptr, oldset ? &host_old : NULL);
-    if (rc != 0)
-        return rc;
-
-    if (oldset) {
-        unsigned int guest_old = 0;
-        for (int signo = 1; signo < CCCC_NSIG; signo++) {
-            if (sigismember(&host_old, signo))
-                guest_old |= (1u << (unsigned)(signo - 1));
-        }
-        *(unsigned int *)oldset = guest_old;
-    }
-    return 0;
-}
-
-static long long wrap_pthread_kill(long long thread, long long sig) {
-    // Guest pthread_t is a ThreadRecord* (wrap_pthread_self returns one
-    // directly), not the real host pthread_t -- host_thread is the actual
-    // handle libpthread needs, same indirection wrap_pthread_join/detach
-    // already go through.
-    ThreadRecord *rec = (ThreadRecord *)thread;
-    if (!rec)
-        return ESRCH;
-    return pthread_kill(rec->host_thread, (int)sig);
-}
-
-void register_pthread_functions(VirtualMachine *vm) {
-    cc_register_cfunc(vm, "pthread_create", (void *)wrap_pthread_create, 4, 0);
-    cc_register_cfunc(vm, "pthread_once", (void *)wrap_pthread_once, 2, 0);
-    cc_register_cfunc(vm, "pthread_join", (void *)wrap_pthread_join, 2, 0);
-    cc_register_cfunc(vm, "pthread_detach", (void *)wrap_pthread_detach, 1, 0);
-    cc_register_cfunc(vm, "pthread_exit", (void *)wrap_pthread_exit, 1, 0);
-    cc_register_cfunc(vm, "pthread_self", (void *)wrap_pthread_self, 0, 0);
-    cc_register_cfunc(vm, "pthread_equal", (void *)wrap_pthread_equal, 2, 0);
-    cc_register_cfunc(vm, "pthread_mutex_init", (void *)wrap_pthread_mutex_init,
-                      2, 0);
-    cc_register_cfunc(vm, "pthread_mutex_destroy",
-                      (void *)wrap_pthread_mutex_destroy, 1, 0);
-    cc_register_cfunc(vm, "pthread_mutex_lock", (void *)wrap_pthread_mutex_lock,
-                      1, 0);
-    cc_register_cfunc(vm, "pthread_mutex_trylock",
-                      (void *)wrap_pthread_mutex_trylock, 1, 0);
-    cc_register_cfunc(vm, "pthread_mutex_unlock",
-                      (void *)wrap_pthread_mutex_unlock, 1, 0);
-    cc_register_cfunc(vm, "pthread_mutexattr_init",
-                      (void *)wrap_pthread_mutexattr_init, 1, 0);
-    cc_register_cfunc(vm, "pthread_mutexattr_destroy",
-                      (void *)wrap_pthread_mutexattr_destroy, 1, 0);
-    cc_register_cfunc(vm, "pthread_mutexattr_settype",
-                      (void *)wrap_pthread_mutexattr_settype, 2, 0);
-    cc_register_cfunc(vm, "pthread_mutexattr_gettype",
-                      (void *)wrap_pthread_mutexattr_gettype, 2, 0);
-    cc_register_cfunc(vm, "pthread_cond_init", (void *)wrap_pthread_cond_init,
-                      2, 0);
-    cc_register_cfunc(vm, "pthread_cond_destroy",
-                      (void *)wrap_pthread_cond_destroy, 1, 0);
-    cc_register_cfunc(vm, "pthread_cond_wait", (void *)wrap_pthread_cond_wait,
-                      2, 0);
-    cc_register_cfunc(vm, "pthread_cond_timedwait",
-                      (void *)wrap_pthread_cond_timedwait, 3, 0);
-    cc_register_cfunc(vm, "pthread_cond_signal",
-                      (void *)wrap_pthread_cond_signal, 1, 0);
-    cc_register_cfunc(vm, "pthread_cond_broadcast",
-                      (void *)wrap_pthread_cond_broadcast, 1, 0);
-    cc_register_cfunc(vm, "pthread_key_create", (void *)wrap_pthread_key_create,
-                      2, 0);
-    cc_register_cfunc(vm, "pthread_key_delete", (void *)wrap_pthread_key_delete,
-                      1, 0);
-    cc_register_cfunc(vm, "pthread_getspecific",
-                      (void *)wrap_pthread_getspecific, 1, 0);
-    cc_register_cfunc(vm, "pthread_setspecific",
-                      (void *)wrap_pthread_setspecific, 2, 0);
-    cc_register_cfunc(vm, "pthread_attr_init", (void *)wrap_pthread_attr_init,
-                      1, 0);
-    cc_register_cfunc(vm, "pthread_attr_destroy",
-                      (void *)wrap_pthread_attr_destroy, 1, 0);
-    cc_register_cfunc(vm, "pthread_attr_setstacksize",
-                      (void *)wrap_pthread_attr_setstacksize, 2, 0);
-    cc_register_cfunc(vm, "pthread_attr_getstack",
-                      (void *)wrap_pthread_attr_getstack, 3, 0);
-    cc_register_cfunc(vm, "pthread_sigmask", (void *)wrap_pthread_sigmask, 3,
-                      0);
-    cc_register_cfunc(vm, "pthread_kill", (void *)wrap_pthread_kill, 2, 0);
-}
-
 // ---- C11 threads.h wrappers ----
 // mtx_t layout is { void *__handle; long __state; int __type; } — the first
 // two fields alias CCCCUserMutex so we can cast and reuse ensure_mutex.
@@ -1186,7 +813,7 @@ static long long wrap_thrd_create(long long thrp, long long func,
                                   long long arg) {
     // thrd_create(thrd_t*, thrd_start_t, void*) — maps to pthread_create with
     // no attrs
-    long long rc = wrap_pthread_create(thrp, 0, func, arg);
+    long long rc = wrap_pthread_create(thrp, func, arg);
     if (rc == 0)
         return 0;      // thrd_success
     if (rc == ENOMEM)
@@ -1417,7 +1044,7 @@ static long long wrap_mtx_destroy(long long mtxp) {
 }
 
 static long long wrap_cnd_init(long long condp) {
-    return wrap_pthread_cond_init(condp, 0);
+    return wrap_pthread_cond_init(condp);
 }
 
 static long long wrap_cnd_wait(long long condp, long long mtxp) {
@@ -1658,10 +1285,6 @@ void cccc_pthread_cleanup(VirtualMachine *vm) {
     vm->lock_graph_cap  = 0;
 }
 #else
-void register_pthread_functions(VirtualMachine *vm) {
-    (void)vm;
-}
-
 void register_threads_functions(VirtualMachine *vm) {
     (void)vm;
 }

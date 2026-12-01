@@ -53,7 +53,6 @@ by the `Makefile` and `build.c`:
 | Env var | Feature | Extra dependency |
 |---|---|---|
 | `CCCC_HAS_CURL=1` | URL-based `#include`/`#embed` directives and URL-aware `__has_include()`/`__has_embed()` probes; fetch knobs `--url-cache-dir`, `--url-cache-clear`, `--url-timeout`, `--url-max-size` | `libcurl` |
-| `CCCC_HAS_NDBM=1` | `<ndbm.h>` on Linux (macOS/BSD have it natively) | `libgdbm-compat-dev` (links `-lgdbm_compat`) |
 | `CCCC_HAS_BACKTRACE=0` | opts *out* of the vendored libbacktrace | on by default |
 
 ```sh

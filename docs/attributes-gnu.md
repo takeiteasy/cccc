@@ -60,7 +60,7 @@ void run2(const char *path, ...) __attribute__((sentinel(1)));
 
 ## `alloc_size`
 
-Marks a function as returning an allocation whose byte size is argument `n` (1-based), or the product of `n` and `m` (a `calloc`-style `nmemb * size`). It is how `__builtin_object_size` and `__builtin_dynamic_object_size` recognise heap allocators, so any function, including your own arena allocator, takes part once annotated; a same-named function with no attribute stays untracked. libc's `malloc`, `calloc`, `realloc`, `aligned_alloc` and `reallocarray` carry it.
+Marks a function as returning an allocation whose byte size is argument `n` (1-based), or the product of `n` and `m` (a `calloc`-style `nmemb * size`). It is how `__builtin_object_size` and `__builtin_dynamic_object_size` recognise heap allocators, so any function, including your own arena allocator, takes part once annotated; a same-named function with no attribute stays untracked. libc's `malloc`, `calloc`, `realloc` and `aligned_alloc` carry it.
 
 ```c
 void *arena_alloc(size_t n) __attribute__((alloc_size(1)));
@@ -77,7 +77,7 @@ int main(void) {
 
 ## `malloc`
 
-Marks a function as returning a fresh, non-aliasing pointer. It is parsed and stored but not exploited by the VM, and it does not imply `nonnull` (an allocator may return `NULL`). Native output serializes it verbatim. libc's `malloc`, `calloc` and `aligned_alloc` carry it; `realloc` and `reallocarray` do not, since they may return their input block.
+Marks a function as returning a fresh, non-aliasing pointer. It is parsed and stored but not exploited by the VM, and it does not imply `nonnull` (an allocator may return `NULL`). Native output serializes it verbatim. libc's `malloc`, `calloc` and `aligned_alloc` carry it; `realloc` does not, since it may return their input block.
 
 ## `designated_init`
 

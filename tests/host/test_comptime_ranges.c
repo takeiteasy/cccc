@@ -18,7 +18,7 @@
 */
 
 // Host-side check of the comptime host-range registry against a brute-force
-// model: overlap eviction, drop by owner, adjacent-range merging, tree nodes.
+// model: overlap eviction, drop by owner, adjacent-range merging.
 // The addresses are never dereferenced.
 
 #include "internal.h"
@@ -36,7 +36,7 @@ typedef struct {
     uintptr_t base;
     size_t    len;
     uintptr_t owner;
-    bool      writable, tree;
+    bool      writable;
 } Model;
 
 static Model model[MAXM];
@@ -66,15 +66,14 @@ static void model_remove(int i) {
     model[i] = model[--model_n];
 }
 
-static void model_add(uintptr_t base, size_t len, uintptr_t owner, bool w,
-                      bool tree) {
+static void model_add(uintptr_t base, size_t len, uintptr_t owner, bool w) {
     for (int i = 0; i < model_n;) {
         if (model[i].base < base + len && base < model[i].base + model[i].len)
             model_remove(i);
         else
             i++;
     }
-    model[model_n++] = (Model){base, len, owner, w, tree};
+    model[model_n++] = (Model){base, len, owner, w};
 }
 
 static int model_find(uintptr_t a) {
@@ -102,14 +101,6 @@ static size_t model_left(uintptr_t a, bool write) {
     }
 }
 
-static bool model_node_known(uintptr_t a, uintptr_t tree) {
-    for (int i = 0; i < model_n; i++)
-        if (model[i].base == a && model[i].tree &&
-            (!tree || model[i].owner == tree))
-            return true;
-    return false;
-}
-
 static void verify(void) {
     for (int q = 0; q < 24; q++) {
         uintptr_t a = BASE + rnd(SLOTS * 8 + 64);
@@ -119,29 +110,19 @@ static void verify(void) {
             CHECK(want == got, "left(%#lx, w=%d): want %zu got %zu",
                   (unsigned long)a, w, want, got);
         }
-        uintptr_t tree = rnd(3) ? 1 + rnd(OWNERS) : 0;
-        bool      want = model_node_known(a, tree);
-        bool      got  = cccc_comptime_host_node_known((void *)a, (void *)tree);
-        CHECK(want == got, "node_known(%#lx, %lu): want %d got %d",
-              (unsigned long)a, (unsigned long)tree, want, got);
     }
 }
 
 int main(void) {
     for (int step = 0; step < STEPS && !failed; step++) {
         unsigned op = rnd(100);
-        if (op < 60) {
+        if (op < 75) {
             uintptr_t base  = BASE + rnd(SLOTS) * 8;
             size_t    len   = rnd(4) ? 8 * (1 + rnd(4)) : 1 + rnd(40);
             uintptr_t owner = 1 + rnd(OWNERS);
             bool      w     = rnd(2);
             cccc_comptime_host_range_add((void *)base, len, (void *)owner, w);
-            model_add(base, len, owner, w, false);
-        } else if (op < 75) {
-            uintptr_t base  = BASE + rnd(SLOTS) * 8;
-            uintptr_t owner = 1 + rnd(OWNERS);
-            cccc_comptime_host_node_add((void *)base, (void *)owner);
-            model_add(base, sizeof(void *), owner, false, true);
+            model_add(base, len, owner, w);
         } else if (op < 90) {
             uintptr_t owner = 1 + rnd(OWNERS);
             cccc_comptime_host_range_drop((void *)owner);

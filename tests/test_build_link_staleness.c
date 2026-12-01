@@ -11,13 +11,20 @@
 // "(up to date)" and must not touch the binary at all.
 
 #include <stdio.h>
-#include <sys/stat.h>
+#include <stdlib.h>
+#include <threads.h>
 
-#ifdef __APPLE__
-#define ST_MTIME(st) ((st).st_mtimespec.tv_sec)
-#else
-#define ST_MTIME(st) ((st).st_mtim.tv_sec)
-#endif
+// True when `a` is newer than `b` by file mtime.
+static int newer(const char *a, const char *b) {
+    char cmd[1200];
+    snprintf(cmd, sizeof cmd, "test \"%s\" -nt \"%s\"", a, b);
+    return system(cmd) == 0;
+}
+
+static void wait_one_second(void) {
+    struct timespec ts = {1, 200000000};
+    thrd_sleep(&ts, 0);
+}
 
 [[cccc::build]]
 int build_main(Builder *ctx) {
@@ -31,18 +38,16 @@ int build_main(Builder *ctx) {
         return 1;
 
     const char *binpath = TargetOutput(app);
-    struct stat st1;
-    if (stat(binpath, &st1) != 0)
+    const char *ref     = "build/test_link_staleness_ref";
+    wait_one_second();
+    if (system("touch build/test_link_staleness_ref") != 0)
         return 1;
+    wait_one_second();
 
     if (Build(ctx, app) != 0)
         return 1;
 
-    struct stat st2;
-    if (stat(binpath, &st2) != 0)
-        return 1;
-
-    if (ST_MTIME(st2) != ST_MTIME(st1)) {
+    if (newer(binpath, ref)) {
         printf("FAIL: binary relinked when nothing changed\n");
         return 1;
     }

@@ -25,7 +25,7 @@ A header CCCC has never heard of (your `"local.h"`) skips steps 2 and 3 and reso
 
 | Class | Headers | Rule |
 |---|---|---|
-| **Known** | Roughly every C standard header plus some POSIX ones | CCCC has an embedded copy |
+| **Known** | Every C23 standard header | CCCC has an embedded copy |
 | **Owned** | `stdarg.h`, `setjmp.h`, `stdbool.h`, `stddef.h`, `stdint.h`, `inttypes.h`, `complex.h`, `stdatomic.h`, `stdckdint.h` | Tied to the VM's ABI and types, so they always resolve to CCCC's copy, whatever the flags |
 
 `#include_next` and `__has_include_next` continue through the `-I` paths. An `#include_next` that finds no further copy of a standard header uses CCCC's bundled one, standing in for the compiler's own header (glibc's `<limits.h>` ends this way).

@@ -3,33 +3,37 @@
 // CCCC_EXPECT_STDERR: ^ok 2 - after
 // CCCC_REJECT_STDERR: dtor ran
 // An abandoned worker skips its TSS destructors.
-#include <pthread.h>
 #include <stdio.h>
-#include <unistd.h>
+#include <threads.h>
+#include <time.h>
 
-static pthread_key_t key;
+static tss_t key;
+
+static void ms(long n) {
+    thrd_sleep(&(struct timespec){0, n * 1000000L}, 0);
+}
 
 static void dtor(void *p) {
     puts("dtor ran");
 }
 
-static void *worker(void *arg) {
-    pthread_setspecific(key, (void *)1);
-    usleep(100000);
-    return arg;
+static int worker(void *arg) {
+    tss_set(key, (void *)1);
+    ms(100);
+    return 0;
 }
 
 [[cccc::test]]
 void fails(void) {
-    pthread_t t;
-    pthread_key_create(&key, dtor);
-    pthread_create(&t, 0, worker, 0);
-    usleep(20000);
+    thrd_t t;
+    tss_create(&key, dtor);
+    thrd_create(&t, worker, 0);
+    ms(20);
     Assert(0);
 }
 
 [[cccc::test]]
 void after(void) {
-    usleep(300000);
+    ms(300);
     Assert(1);
 }

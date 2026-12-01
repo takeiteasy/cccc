@@ -141,7 +141,6 @@ static const struct {
     {"embed-hard-limit", CFG_FREE},
     {"optimize", CFG_FREE},
     {"O", CFG_FREE},
-    {"posix-emulation", CFG_FREE},
     {"macro-recursion-limit", CFG_FREE},
     {"std", CFG_FREE},
     {"s", CFG_FREE},

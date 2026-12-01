@@ -45,6 +45,12 @@ m0 only deletes. Gaps found while cutting are recorded here instead of being fil
 | gcc/clang disagreements | Fixed answers since step 11 (`docs/types.md`); a `-c=native` host compiler of the other family can disagree on `__builtin_types_compatible_p` |
 | `-E` re-spelling | Kept in a reduced form (cccc attributes dropped, standard ones follow `--std`, the rest print as `__attribute__`); the issue listed it for removal. Revisit with the attribute pass-through item |
 | Self-hosting | Gone in m0 with `--use-system-headers`: cccc no longer compiles itself. Returns when the bundled C23 header set is complete enough to build cccc's own sources (`docs/selfhosting.md` is a stub until then) |
+| Guest POSIX layer | Gone in m0: every POSIX header and native, `--posix-emulation`, `CCCC_HAS_NDBM`, canonical `_SC_*`/`_PC_*`/`SCHED_*` numbering, the SIGEV_THREAD/aio delivery path, and the non-C23 extras of the kept headers (`popen`, `getline`, `setenv`, `strtok_r`, `clock_gettime`, `sigaction`, `newlocale`, `posix_memalign`, `reallocarray`, `sigsetjmp`). Returns, if at all, as a library on the m1 seams. Async signals reduce to C `signal()`/`raise()`; the `SigSlot` mask/`SA_NODEFER` delivery code is left in `signal.c` and can go with the signal rework |
+| Comptime capability classes | `net` and `ipc` are gone with the sockets and System V calls; `exec` holds `system` only. The class set is redesigned with the comptime API |
+| Host data objects | Comptime binds only `stdin`/`stdout`/`stderr`; the `environ`/`optind` binding tests are deleted. The generic mechanism (`cc_register_cdata`, `HOST_DATA`) stays |
+| FFI by-value structs | `test_ffi_struct_byval_arg` is deleted: no C23 library function takes a struct by value. Cover the path with a `dlopen`ed helper library |
+| Sandbox probes | The `--sandbox` raw `syscall()` probe and the leaked-descriptor output-capture test are deleted: `syscall`, `socket`, `dup` and `bind` are not guest-callable. Landlock/seccomp enforcement itself stays; probe it from a library once the m1 seams exist |
+| Host-range release | Comptime host ranges owned by libc (`glob`, `fts`, `readdir`) had release hooks; with those gone the `host_released` and `host_free` tests are deleted, the hook mechanism stays unexercised |
 | Per-file macro isolation | Gone: every file-scope `#define` reaches comptime. A macro that collides with `reflection.h` names is not hidden; per-body isolation stays |
 
 ## Seam inventory

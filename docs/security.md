@@ -17,7 +17,7 @@ Grants come from the command line or from a config you approved. Source code, at
 
 | Path | Needs | Notes |
 |---|---|---|
-| Comptime `fopen`, `system`, `socket`, `getenv`, `dlopen`, … | `--comptime-allow=fs,exec,net,env,dlopen` | See [comptime-policy.md](comptime-policy.md) |
+| Comptime `fopen`, `system`, `getenv`, `dlopen`, … | `--comptime-allow=fs,exec,env,dlopen` | See [comptime-policy.md](comptime-policy.md) |
 | `asm` statements under `--asm-passthru` | `--comptime-allow=all` at comptime | Thunks run host assembly |
 | `#include`/`#embed <https://…>` | `--allow-url` | A URL already in the cache resolves without it; `__has_include` never downloads without it |
 | `dlopen` in the running program | Not being under `--disable-ffi` | `--disable-ffi` makes it return `NULL` |

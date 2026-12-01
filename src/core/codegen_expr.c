@@ -1455,32 +1455,13 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                 return;
             }
 
-            // Check if this is setjmp builtin (or its POSIX _setjmp alias, or
-            // sigsetjmp -- the VM has no signal mask, so sigsetjmp aliases the
-            // same SETJMP opcode and its savemask arg is evaluated for side
-            // effects then discarded).
+            // Check if this is setjmp builtin (or its _setjmp alias).
             if (node->lhs->kind == ND_VAR &&
                 (obj_is_reserved_builtin(node->lhs->var, "setjmp") ||
-                 obj_is_reserved_builtin(node->lhs->var, "_setjmp") ||
-                 obj_is_reserved_builtin(node->lhs->var, "sigsetjmp"))) {
-                bool is_sig =
-                    obj_is_reserved_builtin(node->lhs->var, "sigsetjmp");
-                if (!node->args || (is_sig && !node->args->next)) {
+                 obj_is_reserved_builtin(node->lhs->var, "_setjmp"))) {
+                if (!node->args) {
                     error_tok(vm, node->tok,
-                              is_sig ? "sigsetjmp requires sigjmp_buf and int "
-                                       "arguments"
-                                     : "setjmp requires a jmp_buf argument");
-                }
-                // For sigsetjmp, evaluate the savemask first -- purely for its
-                // side effects; the VM has no signal mask so SETJMP ignores
-                // it -- then the env address last, so a savemask expression
-                // containing a call can't clobber the register the env
-                // address lands in (a CALL clobbers caller-saved temps
-                // regardless of the temp-reg allocator's bookkeeping).
-                reset_temp_regs();
-                if (is_sig && node->args->next) {
-                    int r_mask = alloc_temp_reg();
-                    gen_expr(vm, node->args->next, r_mask);
+                              "setjmp requires a jmp_buf argument");
                 }
                 reset_temp_regs();
                 int r_env = alloc_temp_reg();
@@ -1494,12 +1475,10 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                 return;
             }
 
-            // Check if this is longjmp builtin (or its POSIX _longjmp alias, or
-            // siglongjmp -- aliases LONGJMP on the VM for the same reason).
+            // Check if this is longjmp builtin (or its _longjmp alias).
             if (node->lhs->kind == ND_VAR &&
                 (obj_is_reserved_builtin(node->lhs->var, "longjmp") ||
-                 obj_is_reserved_builtin(node->lhs->var, "_longjmp") ||
-                 obj_is_reserved_builtin(node->lhs->var, "siglongjmp"))) {
+                 obj_is_reserved_builtin(node->lhs->var, "_longjmp"))) {
                 if (!node->args || !node->args->next) {
                     error_tok(vm, node->tok,
                               "longjmp requires jmp_buf and int arguments");
@@ -1652,29 +1631,8 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                         emit_mov3(vm, dest_reg, REG_A0);
                     return;
                 }
-                // reallocarray (#699): full parity with the rest of the malloc
-                // family via the VM heap's overflow-checked REALCA opcode,
-                // instead of falling through to a generic FFI call (which would
-                // both skip heap-safety tracking and be unavailable on hosts
-                // without a native reallocarray, e.g. this macOS SDK).
-                if (is_extern_func_name(node->lhs, "reallocarray")) {
-                    if (!node->args || !node->args->next ||
-                        !node->args->next->next)
-                        error_tok(vm, node->tok,
-                                  "reallocarray requires ptr, nmemb, and size "
-                                  "arguments");
-                    reset_temp_regs();
-                    Node *ra_args[] = {node->args, node->args->next,
-                                       node->args->next->next};
-                    int   ra_regs[] = {REG_A0, REG_A1, REG_A2};
-                    gen_args_to_regs(vm, ra_args, 3, ra_regs);
-                    emit(vm, REALCA);
-                    if (dest_reg != REG_A0)
-                        emit_mov3(vm, dest_reg, REG_A0);
-                    return;
-                }
-                // aligned_alloc/posix_memalign (C11/C23) route through the VM
-                // heap's alignment-aware bump allocator (MALCA/PMEMA) so their
+                // aligned_alloc (C11/C23) routes through the VM
+                // heap's alignment-aware bump allocator (MALCA) so their
                 // allocations get an AllocHeader and full heap safety coverage
                 // (canaries, bounds/UAF/type checks, leak detection, tagging),
                 // mirroring malloc/calloc/realloc/free above. Before this, they
@@ -1691,24 +1649,6 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                     int   aa_regs[] = {REG_A0, REG_A1}; // size, alignment
                     gen_args_to_regs(vm, aa_args, 2, aa_regs);
                     emit(vm, MALCA);
-                    if (dest_reg != REG_A0)
-                        emit_mov3(vm, dest_reg, REG_A0);
-                    return;
-                }
-                if (is_extern_func_name(node->lhs, "posix_memalign")) {
-                    if (!node->args || !node->args->next ||
-                        !node->args->next->next)
-                        error_tok(vm, node->tok,
-                                  "posix_memalign requires memptr, alignment, "
-                                  "and size arguments");
-                    reset_temp_regs();
-                    Node *pm_args[] = {node->args, node->args->next,
-                                       node->args->next->next};
-                    int   pm_regs[] = {REG_A0, REG_A1, REG_A2}; // memptr,
-                                                                // alignment,
-                                                                // size
-                    gen_args_to_regs(vm, pm_args, 3, pm_regs);
-                    emit(vm, PMEMA);
                     if (dest_reg != REG_A0)
                         emit_mov3(vm, dest_reg, REG_A0);
                     return;

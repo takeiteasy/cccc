@@ -3,10 +3,6 @@
 #include "../internal.h" // cccc_current_ffi_vm, cccc_vm_heap_realloc
 #include <errno.h>
 #include <stdarg.h>
-#include <unistd.h>
-#ifdef __GLIBC__
-#include <obstack.h>
-#endif
 
 // C23 adds the %b/%B (binary integer) conversion specifier to the
 // printf/scanf families. It's natively supported by glibc >= 2.35, but
@@ -149,195 +145,7 @@ static long long wrap_vfprintf(FILE *stream, const char *fmt,
     return cccc_ffi_call_variadic((void *)fprintf, 2, fixed, n, types, vals);
 }
 
-// asprintf/vasprintf: BSD/GNU extension, present on both Darwin and glibc
-// (#1132 self-hosting spike: src/build.c uses vasprintf). Not %b/%B-affected
-// itself, but kept alongside the other v*-family wrappers here for the same
-// va_list-pointer-conversion reason.
-static long long wrap_vasprintf(char **strp, const char *fmt,
-                                long long va_ptr) {
-    CCCC_VA_LOCAL(va, va_ptr);
-    int     types[CCCC_VA_MAX_ARGS];
-    int     n = cccc_parse_printf_fmt(fmt, types, CCCC_VA_MAX_ARGS);
-    int64_t vals[CCCC_VA_MAX_ARGS];
-    cccc_va_extract(va, types, n, vals);
-    int64_t fixed[] = {(int64_t)strp, (int64_t)fmt};
-    return cccc_ffi_call_variadic((void *)asprintf, 2, fixed, n, types, vals);
-}
-
 #endif // CCCC_HAVE_NATIVE_PCT_B
-
-// getline/getdelim: libc would realloc() *lineptr, but a guest buffer is VM
-// heap memory, so the line is read into a host scratch buffer and copied into
-// a guest buffer grown through the VM allocator.
-// TODO: the extra copy per line could be avoided by reading straight into the
-// guest buffer with getc_unlocked.
-static _Thread_local char  *getdelim_scratch;
-static _Thread_local size_t getdelim_scratch_cap;
-
-static long long wrap_getdelim(char **lineptr, size_t *n, int delim,
-                               FILE *stream) {
-    if (!lineptr || !n || !stream) {
-        errno = EINVAL;
-        return -1;
-    }
-    ssize_t len =
-        getdelim(&getdelim_scratch, &getdelim_scratch_cap, delim, stream);
-    if (len < 0)
-        return -1;
-    size_t need = (size_t)len + 1;
-    if (!*lineptr || *n < need) {
-        VirtualMachine *vm = cccc_current_ffi_vm();
-        char *grown = vm ? cccc_vm_heap_realloc(vm, *lineptr, need) : NULL;
-        if (!grown) {
-            errno = ENOMEM;
-            return -1;
-        }
-        *lineptr = grown;
-        *n       = need;
-    }
-    memcpy(*lineptr, getdelim_scratch, need);
-    return len;
-}
-
-static long long wrap_getline(char **lineptr, size_t *n, FILE *stream) {
-    return wrap_getdelim(lineptr, n, '\n', stream);
-}
-
-// The engine the dprintf/obstack_printf wrappers below format through.
-#if defined(CCCC_HAVE_NATIVE_PCT_B)
-#define FMT_VSNPRINTF      vsnprintf
-#define FMT_VSPRINTF       vsprintf
-#define FMT_VFPRINTF       vfprintf
-#define FMT_VASPRINTF      vasprintf
-#define FMT_WRAP_VSNPRINTF wrap_vsnprintf
-#define FMT_WRAP_VSPRINTF  wrap_vsprintf
-#define FMT_WRAP_VPRINTF   wrap_vprintf
-#define FMT_WRAP_VFPRINTF  wrap_vfprintf
-#define FMT_WRAP_VASPRINTF wrap_vasprintf
-#else
-#define FMT_VSNPRINTF      cccc_vsnprintf
-#define FMT_VSPRINTF       cccc_vsprintf
-#define FMT_VFPRINTF       cccc_vfprintf
-#define FMT_VASPRINTF      cccc_vasprintf
-#define FMT_WRAP_VSNPRINTF wrap_cccc_vsnprintf
-#define FMT_WRAP_VSPRINTF  wrap_cccc_vsprintf
-#define FMT_WRAP_VPRINTF   wrap_cccc_vprintf
-#define FMT_WRAP_VFPRINTF  wrap_cccc_vfprintf
-#define FMT_WRAP_VASPRINTF wrap_cccc_vasprintf
-#endif
-
-// dprintf/vdprintf: format into a scratch buffer, then write it to the fd.
-static long long write_formatted(int fd, char *buf, int len) {
-    for (int off = 0; off < len;) {
-        ssize_t w = write(fd, buf + off, (size_t)(len - off));
-        if (w < 0) {
-            if (errno == EINTR)
-                continue;
-            return -1;
-        }
-        off += (int)w;
-    }
-    return len;
-}
-
-static long long dprintf_va(int fd, const char *fmt, va_list ap) {
-    va_list need_ap;
-    va_copy(need_ap, ap);
-    int len = FMT_VSNPRINTF(NULL, 0, fmt, need_ap);
-    va_end(need_ap);
-    if (len < 0)
-        return -1;
-    char *buf = malloc((size_t)len + 1);
-    if (!buf) {
-        errno = ENOMEM;
-        return -1;
-    }
-    FMT_VSNPRINTF(buf, (size_t)len + 1, fmt, ap);
-    long long r = write_formatted(fd, buf, len);
-    free(buf);
-    return r;
-}
-
-static long long wrap_dprintf(int fd, const char *fmt, ...) {
-    va_list ap;
-    va_start(ap, fmt);
-    long long r = dprintf_va(fd, fmt, ap);
-    va_end(ap);
-    return r;
-}
-
-static long long wrap_vdprintf(long long fd, const char *fmt,
-                               long long va_ptr) {
-    char probe[1];
-    int  len = (int)FMT_WRAP_VSNPRINTF(probe, 0, fmt, va_ptr);
-    if (len < 0)
-        return -1;
-    char *buf = malloc((size_t)len + 1);
-    if (!buf) {
-        errno = ENOMEM;
-        return -1;
-    }
-    FMT_WRAP_VSNPRINTF(buf, len + 1, fmt, va_ptr);
-    long long r = write_formatted((int)fd, buf, len);
-    free(buf);
-    return r;
-}
-
-#ifdef __GLIBC__
-// obstack_printf and obstack_vprintf format through the same engine as
-// asprintf, then append the text to the obstack.
-static long long obstack_append(long long h, char *buf, int len) {
-    if (len < 0)
-        return len;
-    obstack_grow((struct obstack *)h, buf, (size_t)len);
-    free(buf);
-    return len;
-}
-
-static long long wrap_obstack_printf(long long h, const char *fmt, ...) {
-    va_list ap;
-    va_start(ap, fmt);
-    char *buf;
-    int   len = FMT_VASPRINTF(&buf, fmt, ap);
-    va_end(ap);
-    return obstack_append(h, buf, len);
-}
-
-static long long wrap_obstack_vprintf(long long h, const char *fmt,
-                                      long long va_ptr) {
-    char *buf;
-    int   len = (int)FMT_WRAP_VASPRINTF(&buf, fmt, va_ptr);
-    return obstack_append(h, buf, len);
-}
-
-#endif
-
-#ifdef __linux__
-// glibc exports these regardless of the feature macros; declared here rather
-// than enabling _GNU_SOURCE for the whole file.
-extern char *fgets_unlocked(char *s, int n, FILE *f);
-// The buffer-refill and flush hooks behind glibc's extern-inline
-// fread_unlocked/getc_unlocked/putc_unlocked (live once __OPTIMIZE__ is set).
-extern int __uflow(FILE *f);
-extern int __overflow(FILE *f, int c);
-#endif
-
-// gets: removed from C11 and unlinkable on current glibc, so the VM reads the
-// line itself. Returns the line without its newline, NULL on EOF with no input.
-static char *read_gets_line(char *s) {
-    size_t i = 0;
-    int    c;
-    while ((c = getchar()) != EOF && c != '\n')
-        s[i++] = (char)c;
-    if (c == EOF && i == 0)
-        return NULL;
-    s[i] = '\0';
-    return s;
-}
-
-static char *wrap_gets(char *s) {
-    return read_gets_line(s);
-}
 
 // Register all stdio.h functions
 void register_stdio_functions(VirtualMachine *vm) {
@@ -371,8 +179,6 @@ void register_stdio_functions(VirtualMachine *vm) {
     cc_register_cfunc(vm, "vsprintf", (void *)wrap_vsprintf, 3, 0);
     cc_register_cfunc(vm, "vsnprintf", (void *)wrap_vsnprintf, 4, 0);
     cc_register_cfunc(vm, "vfprintf", (void *)wrap_vfprintf, 3, 0);
-    cc_register_variadic_cfunc(vm, "asprintf", (void *)asprintf, 2, 0);
-    cc_register_cfunc(vm, "vasprintf", (void *)wrap_vasprintf, 3, 0);
 #else
     // Custom %b/%B-capable engine (format_printf.c)
     cc_register_variadic_cfunc(vm, "printf", (void *)cccc_printf, 1, 0);
@@ -385,24 +191,11 @@ void register_stdio_functions(VirtualMachine *vm) {
     cc_register_cfunc(vm, "vsprintf", (void *)wrap_cccc_vsprintf, 3, 0);
     cc_register_cfunc(vm, "vsnprintf", (void *)wrap_cccc_vsnprintf, 4, 0);
     cc_register_cfunc(vm, "vfprintf", (void *)wrap_cccc_vfprintf, 3, 0);
-    cc_register_variadic_cfunc(vm, "asprintf", (void *)cccc_asprintf, 2, 0);
-    cc_register_cfunc(vm, "vasprintf", (void *)wrap_cccc_vasprintf, 3, 0);
 #endif
 
 #ifdef __GLIBC__
-    cc_register_variadic_cfunc(vm, "obstack_printf",
-                               (void *)wrap_obstack_printf, 2, 0);
-    cc_register_cfunc(vm, "obstack_vprintf", (void *)wrap_obstack_vprintf, 3,
-                      0);
 #endif
-    cc_register_variadic_cfunc(vm, "dprintf", (void *)wrap_dprintf, 2, 0);
-    cc_register_cfunc(vm, "vdprintf", (void *)wrap_vdprintf, 3, 0);
-    cc_register_cfunc(vm, "gets", (void *)wrap_gets, 1, 0);
 #ifdef __linux__
-    cc_register_cfunc(vm, "fgets_unlocked", (void *)fgets_unlocked, 3, 0);
-    cc_register_cfunc(vm, "fread_unlocked", (void *)fread_unlocked, 4, 0);
-    cc_register_cfunc(vm, "__uflow", (void *)__uflow, 1, 0);
-    cc_register_cfunc(vm, "__overflow", (void *)__overflow, 2, 0);
 #endif
 
     // Variadic scanf family: always routed to the custom format_scanf.c
@@ -426,13 +219,11 @@ void register_stdio_functions(VirtualMachine *vm) {
     cc_register_cfunc(vm, "fclose", (void *)wrap_fclose, 1, 0);
     cc_register_cfunc(vm, "fflush", (void *)wrap_fflush, 1, 0);
     cc_register_cfunc(vm, "fopen", (void *)fopen, 2, 0);
-    cc_register_cfunc(vm, "fdopen", (void *)fdopen, 2, 0);
     cc_register_cfunc(vm, "freopen", (void *)freopen, 3, 0);
     // open_memstream: not printf-family, so it sits outside the
     // CCCC_HAVE_NATIVE_PCT_B split above. Plain 2-arg passthrough returning a
     // real host FILE*; the guest's char**/size_t* out-params are host
     // pointers written by the host libc on fflush/fclose.
-    cc_register_cfunc(vm, "open_memstream", (void *)open_memstream, 2, 0);
     cc_register_cfunc(vm, "setbuf", (void *)setbuf, 2, 0);
     cc_register_cfunc(vm, "setvbuf", (void *)wrap_setvbuf, 4, 0);
 
@@ -447,8 +238,6 @@ void register_stdio_functions(VirtualMachine *vm) {
 
     // String I/O
     cc_register_cfunc(vm, "fgets", (void *)fgets, 3, 0);
-    cc_register_cfunc(vm, "getline", (void *)wrap_getline, 3, 0);
-    cc_register_cfunc(vm, "getdelim", (void *)wrap_getdelim, 4, 0);
     cc_register_cfunc(vm, "fputs", (void *)wrap_fputs, 2, 0);
     cc_register_cfunc(vm, "puts", (void *)wrap_puts, 1, 0);
 
@@ -460,25 +249,13 @@ void register_stdio_functions(VirtualMachine *vm) {
     cc_register_cfunc(vm, "fgetpos", (void *)wrap_fgetpos, 2, 0);
     cc_register_cfunc(vm, "fsetpos", (void *)wrap_fsetpos, 2, 0);
     cc_register_cfunc(vm, "fseek", (void *)wrap_fseek, 3, 0);
-    cc_register_cfunc(vm, "fseeko", (void *)wrap_fseek, 3, 0);
     cc_register_cfunc(vm, "ftell", (void *)ftell, 1, 0);
-    cc_register_cfunc(vm, "ftello", (void *)ftell, 1, 0);
     cc_register_cfunc(vm, "rewind", (void *)rewind, 1, 0);
 
     // Process I/O (POSIX)
-    cc_register_cfunc(vm, "popen", (void *)popen, 2, 0);
-    cc_register_cfunc(vm, "pclose", (void *)pclose, 1, 0);
-    cc_register_cfunc(vm, "fileno", (void *)fileno, 1, 0);
 
     // Thread-safety file locking (POSIX)
-    cc_register_cfunc(vm, "flockfile", (void *)flockfile, 1, 0);
-    cc_register_cfunc(vm, "funlockfile", (void *)funlockfile, 1, 0);
-    cc_register_cfunc(vm, "ftrylockfile", (void *)ftrylockfile, 1, 0);
     // Unlocked I/O (POSIX thread-unsafe fast paths)
-    cc_register_cfunc(vm, "getc_unlocked", (void *)getc_unlocked, 1, 0);
-    cc_register_cfunc(vm, "getchar_unlocked", (void *)getchar_unlocked, 0, 0);
-    cc_register_cfunc(vm, "putc_unlocked", (void *)putc_unlocked, 2, 0);
-    cc_register_cfunc(vm, "putchar_unlocked", (void *)putchar_unlocked, 1, 0);
 
     // Error handling
     cc_register_cfunc(vm, "clearerr", (void *)clearerr, 1, 0);

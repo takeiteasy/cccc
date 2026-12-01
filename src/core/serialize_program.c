@@ -1896,11 +1896,6 @@ static void serialize_synth_libc_includes(FILE *f, VirtualMachine *vm,
 // This also matches VM semantics exactly: the VM's own SETJMP/LONGJMP
 // opcodes never touch a signal mask (ops.c), the same behavior `_setjmp`/
 // `_longjmp` document (parse_decl.c's own comment on this).
-//
-// sigsetjmp/siglongjmp are the exception to the "no header dependency"
-// framing above: their signal-mask save/restore is load-bearing for
-// host_signal.c's crash guard, so they DO lower to the real host
-// sigsetjmp/siglongjmp -- see serialize_synth_setjmp_decls's own body.
 
 // Does `node` (or anything reachable from it) call a reserved-name builtin
 // -- matched by name, not Obj identity. #1132 self-hosting spike:
@@ -1959,15 +1954,12 @@ static void serialize_synth_setjmp_decls(FILE *f, VirtualMachine *vm,
     // directive-replay loop to intervene -- that suppression only filters
     // lines CCCC itself chooses to re-emit one at a time. When it's
     // reachable this way, the host already has the real, correctly-shaped
-    // _setjmp/_longjmp/sigsetjmp/siglongjmp declarations in scope --
+    // _setjmp/_longjmp declarations in scope --
     // emitting these void*-shaped ones on top is a hard "conflicting types"
     // error (confirmed during the spike). Every call site (serialize_expr.c's
     // ND_FUNCALL case) already passes `(void *)env` -- a void* argument
-    // converts implicitly to any real jmp_buf/sigjmp_buf parameter type, so
-    // skipping the `extern`s below needs no other change -- except the
-    // `__cccc_sigsetjmp` macro just below, which is CCCC's own invented name
-    // (not a real libc symbol on either platform) and so is never supplied
-    // by the real header; that still needs defining either way.
+    // converts implicitly to any real jmp_buf parameter type, so skipping
+    // the `extern`s below needs no other change.
     bool skip_externs = vm->compiler.setjmp_h_reached_transitively;
     // The plain/POSIX family lowers to `_setjmp`/`_longjmp` -- plain
     // `extern`-declared functions on every supported host (unlike `setjmp`, a
@@ -1982,29 +1974,6 @@ static void serialize_synth_setjmp_decls(FILE *f, VirtualMachine *vm,
                    "\n");
         fprintf(f, "extern void _longjmp(void *, int) "
                    "__attribute__((noreturn));\n\n");
-    }
-    // sigsetjmp/siglongjmp lower to the real host functions so the
-    // signal-mask save/restore is genuine (serialize_expr's ND_FUNCALL case).
-    // On glibc `sigsetjmp` is a macro to `__sigsetjmp(env, savemask)` with no
-    // exported `sigsetjmp` symbol; on macOS `sigsetjmp` is a plain exported
-    // function. `siglongjmp` is a plain extern on both. The `__cccc_sigsetjmp`
-    // macro papers over the name difference for serialize_expr.
-    const char *sig[2] = {"sigsetjmp", "siglongjmp"};
-    if (prog_calls_any_named(prog, sig, 2)) {
-        fprintf(f, "#if defined(__linux__)\n");
-        if (!skip_externs)
-            fprintf(f, "extern int __sigsetjmp(void *, int) "
-                       "__attribute__((returns_twice));\n");
-        fprintf(f, "#define __cccc_sigsetjmp __sigsetjmp\n");
-        fprintf(f, "#else\n");
-        if (!skip_externs)
-            fprintf(f, "extern int sigsetjmp(void *, int) "
-                       "__attribute__((returns_twice));\n");
-        fprintf(f, "#define __cccc_sigsetjmp sigsetjmp\n");
-        fprintf(f, "#endif\n");
-        if (!skip_externs)
-            fprintf(f, "extern void siglongjmp(void *, int) "
-                       "__attribute__((noreturn));\n\n");
     }
 }
 
@@ -6205,7 +6174,6 @@ void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
     // filter's gating for the same reason (see the comment on this function).
     if (!generated_only) {
         serialize_native_accessor_shims(f, prog);
-        serialize_reallocarray_shim(f, prog); // #1155
     }
     // #1123: the __cccc_biK container(s) + wide-_BitInt runtime, whenever the
     // program reaches a _BitInt wider than 128 bits. Unlike its neighbours in
@@ -6242,33 +6210,15 @@ void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
     if (!generated_only)
         serialize_uchar_shims(f, vm, prog);
 
-    // #1140: real definitions for ppoll/sched_*/gethostbyname_r/
-    // gethostbyaddr_r/getnetbyname_r where the VM's own equivalent isn't a
-    // passthrough to a real host symbol -- struct pollfd/sched_param/
-    // hostent/netent are only referenced if the guest itself included the
-    // corresponding header, which the replayed-include pass already put in
-    // scope, so this must run after that (like its neighbours above) but
-    // has no ordering dependency on serialize_type_defs_for_owner (poll.h/
-    // sched.h/netdb.h are real host headers, not cccc-only ones re-derived
-    // there). Same !generated_only gating as its neighbours.
-    if (!generated_only)
-        serialize_posix_compat_shims(f, vm, prog);
-
-    // Same placement as serialize_posix_compat_shims: after the include
-    // replay, no dependency on serialize_type_defs_for_owner.
+    // After the include replay; no dependency on
+    // serialize_type_defs_for_owner.
     if (!generated_only) {
         serialize_c23_math_shims(f, vm, prog);
         serialize_c23_mem_shims(f, vm, prog);
         serialize_c23_strtol_shims(f, vm, prog);
     }
 
-    // #1146: same placement rationale as serialize_posix_compat_shims just
-    // above (struct/typedef visibility from the #include replay, no
-    // dependency on serialize_type_defs_for_owner since poll.h/langinfo.h/
-    // locale.h/sched.h are all real host headers). Order relative to
-    // serialize_posix_compat_shims doesn't matter -- the two touch disjoint
-    // symbol sets except for sharing nothing but the file's own fprintf
-    // stream, and neither reads output the other wrote.
+    // After the include replay, like the shims above.
     if (!generated_only)
         serialize_canonical_const_shims(f, vm, prog);
 
@@ -6276,8 +6226,7 @@ void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
     // the VM's own dynamic-library registry (src/core/vm.c's cccc_rt_dl*)
     // rather than passing straight through to the host's -- specifically its
     // "dlclose refuses a handle with live callable symbols" policy. Same
-    // placement/gating rationale as serialize_posix_compat_shims and
-    // serialize_canonical_const_shims just above (bundled dlfcn.h is a real
+    // placement/gating rationale as the shims above (bundled dlfcn.h is a real
     // host header CCCC merely ships its own copy of; no dependency on
     // serialize_type_defs_for_owner).
     if (!generated_only)

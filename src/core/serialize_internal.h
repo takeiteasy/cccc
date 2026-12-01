@@ -418,8 +418,6 @@ void serialize_global_var(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                           Obj *var);
 void serialize_dlfcn_shims(FILE *f, VirtualMachine *vm, Obj *prog);
 void serialize_native_accessor_shims(FILE *f, Obj *prog);
-void serialize_reallocarray_shim(FILE *f, Obj *prog);
-void serialize_posix_compat_shims(FILE *f, VirtualMachine *vm, Obj *prog);
 void serialize_c23_math_shims(FILE *f, VirtualMachine *vm, Obj *prog);
 void serialize_c23_mem_shims(FILE *f, VirtualMachine *vm, Obj *prog);
 void serialize_c23_strtol_shims(FILE *f, VirtualMachine *vm, Obj *prog);

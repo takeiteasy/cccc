@@ -5,27 +5,27 @@
 // CCCC_EXPECT_STDERR: ^ok 2 - after
 // An Assert in a worker thread fails the test and ends the worker normally
 // (its TSS destructors run); later tests still run.
-#include <pthread.h>
 #include <stdio.h>
+#include <threads.h>
 
-static pthread_key_t key;
+static tss_t key;
 
 static void destructor(void *p) {
     puts("tss destructor ran");
 }
 
-static void *worker(void *arg) {
-    pthread_setspecific(key, (void *)1);
+static int worker(void *arg) {
+    tss_set(key, (void *)1);
     AssertMsg(0, "worker said no");
-    return arg;
+    return 0;
 }
 
 [[cccc::test]]
 void worker_asserts(void) {
-    pthread_t t;
-    pthread_key_create(&key, destructor);
-    pthread_create(&t, 0, worker, 0);
-    pthread_join(t, 0);
+    thrd_t t;
+    tss_create(&key, destructor);
+    thrd_create(&t, worker, 0);
+    thrd_join(t, 0);
 }
 
 [[cccc::test]]

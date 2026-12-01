@@ -4,7 +4,7 @@
 
 ## Allocation
 
-`malloc`, `calloc`, `realloc`, `reallocarray`, `aligned_alloc`, `posix_memalign` and `free` (also C23 `free_sized` and `free_aligned_sized`) run on the VM heap. Each allocation carries a header recording its size and whether it was freed, so a double `free` is reported and `__builtin_dynamic_object_size` can answer for a heap pointer.
+`malloc`, `calloc`, `realloc`, `aligned_alloc` and `free` (also C23 `free_sized` and `free_aligned_sized`) run on the VM heap. Each allocation carries a header recording its size and whether it was freed, so a double `free` is reported and `__builtin_dynamic_object_size` can answer for a heap pointer.
 
 The heap is a bump allocator. `free` marks an allocation freed and never moves the bump pointer back, so ordinary allocations are not returned until the process exits.
 
@@ -22,7 +22,7 @@ The heap is a bump allocator. `free` marks an allocation freed and never moves t
 | `__builtin_alloca` | At the frame's exit (its lifetime is the whole function) |
 | `malloc` | Never |
 
-Reclamation is off when the program uses `__builtin_dynamic_object_size` (it resolves interior pointers through the allocation table, which a reused address would make ambiguous) and once a thread has been created. Each thread reclaims only its own storage: another thread's allocation above a block's starting point stops the rewind there, so that storage is reclaimed partially. A thread ending through `pthread_exit` or `thrd_exit` has its outstanding storage reclaimed.
+Reclamation is off when the program uses `__builtin_dynamic_object_size` (it resolves interior pointers through the allocation table, which a reused address would make ambiguous) and once a thread has been created. Each thread reclaims only its own storage: another thread's allocation above a block's starting point stops the rewind there, so that storage is reclaimed partially. A thread ending through `thrd_exit` has its outstanding storage reclaimed.
 
 ## Object sizes
 

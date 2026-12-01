@@ -49,93 +49,46 @@
 // the buffer it just validated: each entry reads the pointer at byte offset
 // `off` (default 0) and checks it with a leaf token (r w s m n W h x). `^i`
 // before the bracket applies it only when argument i is NULL. Walks that need a
-// loop or state (argv, longopts, tree roots, regex_t) are PRECHECKS below.
+// loop or state (a Quote template's argument handles) are PRECHECKS below.
 // tests/host/test_comptime_policy.c requires a spec for every safe-class name.
 
 #include "comptime_policy.h"
-#include <dirent.h>
-#include <fts.h>
-#include <glob.h>
-#include <grp.h>
 #include <locale.h>
-#include <net/if.h>
-#include <netdb.h>
 #include <pthread.h>
-#include <pwd.h>
-#include <regex.h>
-#include <search.h>
-#include <signal.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/mman.h>
-#include <sys/resource.h>
-#include <sys/socket.h>
-#include <sys/time.h>
-#include <sys/times.h>
-#include <termios.h>
 #include <time.h>
 #include <wchar.h>
-#include <wordexp.h>
 
 #include "internal.h"
 
 #include <fenv.h>
-#include <getopt.h>
 
 static const struct {
     const char *name;
     const char *spec;
 } SPECS[] = {
     {"_Exit", ""},
-    {"_exit", ""},
-    {"_obstack_begin", "w=56 - - x x"},
-    {"_obstack_begin_1", "w=56 - - x x -"},
-    {"_obstack_memory_used", "w=56"},
-    {"_obstack_newchunk", "w=56 -"},
-    {"obstack_free", "w=56 -"},
-    {"obstack_printf", "w=56 f"},
-    {"obstack_vprintf", "w=56 f V"},
     {"abort", ""},
     {"abs", ""},
     {"aligned_alloc", ""},
-    {"alphasort", "r=8 r=8"},
     {"asctime", "r=tm > S"},
-    {"asctime_r", "r=tm w=26"},
-    {"asprintf", "w=8 f > A"},
     {"atof", "s"},
     {"atoi", "s"},
     {"atol", "s"},
     {"atoll", "s"},
-    {"basename", "s? > S"},
-    {"bcmp", "r@2 r@2 -"},
-    {"bcopy", "r@2 w@2 -"},
     {"bsearch", "r@3 r@2*@3 - - x"},
     {"btowc", ""},
-    {"bzero", "w@1 -"},
-    {"__darwin_check_fd_set_overflow", "- r=1 -"},
     {"c16rtomb", "w=16? - w=mbstate?"},
     {"c32rtomb", "w=16? - w=mbstate?"},
     {"c8rtomb", "w=16? - w=mbstate?"},
     {"calloc", ""},
-    {"cfgetispeed", "r=termios"},
-    {"cfgetospeed", "r=termios"},
-    {"cfsetispeed", "w=termios -"},
-    {"cfsetospeed", "w=termios -"},
-    {"cfsetspeed", "w=termios -"},
     {"clock", ""},
-    {"clock_getres", "- w=ts?"},
-    {"clock_gettime", "- w=ts"},
-    {"clock_nanosleep", "- - r=ts w=ts?"},
-    {"confstr", "- w@2? -"},
     {"ctime", "r=8 > S"},
-    {"ctime_r", "r=8 w=26"},
     {"difftime", ""},
-    {"dirname", "s? > S"},
     {"div", ""},
-    {"duplocale", "h > h"},
     {"exit", ""},
-    {"explicit_bzero", "w@1 -"},
     {"feclearexcept", ""},
     {"fegetenv", "w=fenv"},
     {"fegetexceptflag", "w=fexcept -"},
@@ -148,52 +101,16 @@ static const struct {
     {"fetestexcept", ""},
     {"feupdateenv", "r=fenv!"},
     {"fflush", "h?"},
-    {"fnmatch", "s s -"},
     {"fwprintf", "h g"},
-    {"getdelim", "w=8 w=8 - h"},
-    {"getline", "w=8 w=8 h"},
     {"fprintf", "h f"},
     {"fputc", "- h"},
     {"fputs", "s h"},
     {"free", ""},
     {"free_aligned_sized", ""},
     {"free_sized", ""},
-    {"freelocale", "h"},
     {"fwrite", "r@1*@2 - - h"},
-    {"getegid", ""},
-    {"geteuid", ""},
-    {"getgid", ""},
-    {"getgroups", "- w@0*=4?"},
-    {"getopt", "- w@0*=8 s"},
-    {"getopt_long", "- w@0*=8 s - w=4?"},
-    {"getpagesize", ""},
-    {"getpgid", ""},
-    {"getpgrp", ""},
-    {"getpid", ""},
-    {"getppid", ""},
-    {"getpriority", ""},
-    {"getrlimit", "- w=rlimit"},
-    {"getrusage", "- w=rusage"},
-    {"getsid", ""},
-    {"gettimeofday", "w=tv? w=8?"},
-    {"getuid", ""},
     {"gmtime", "r=8 > B=tm"},
     {"gmtime_r", "r=8 w=tm"},
-    {"hcreate", ""},
-    {"hdestroy", ""},
-    {"hsearch", "r=16[s] -"},
-    {"htonl", ""},
-    {"htons", ""},
-    {"iconv", "h w=8?[r@@2?] w=8? w=8?[w@@4?] w=8?"},
-    {"iconv_close", "h"},
-    {"iconv_open", "s s > h"},
-    {"index", "s -"},
-    {"inet_addr", "s"},
-    {"inet_ntoa", "> S"},
-    {"inet_ntop", "- r=4 w@3 -"},
-    {"inet_pton", "- s w=4"},
-    {"insque", "w=16 w=16?[w=16?]"},
-    {"isatty", ""},
     {"iswalnum", ""},
     {"iswalpha", ""},
     {"iswblank", ""},
@@ -209,13 +126,11 @@ static const struct {
     {"iswxdigit", ""},
     {"labs", ""},
     {"ldiv", ""},
-    {"lfind", "r@3 r@@2*@3 r=8 - x"},
     {"llabs", ""},
     {"lldiv", ""},
     {"localeconv", ""},
     {"localtime", "r=8 > B=tm"},
     {"localtime_r", "r=8 w=tm"},
-    {"lsearch", "r@3 w@@2*@3 w=8 - x"},
     {"malloc", ""},
     {"mblen", "r@1? -"},
     {"mbrlen", "r@1? - w=mbstate?"},
@@ -224,7 +139,6 @@ static const struct {
     {"mbrtoc8", "w=1? r@2? - w=mbstate?"},
     {"mbrtowc", "w=4? r@2? - w=mbstate?"},
     {"mbsinit", "r=mbstate?"},
-    {"mbsnrtowcs", "w@3*=4? w=8[s] - - w=mbstate?"},
     {"mbsrtowcs", "w@2*=4? w=8[s] - w=mbstate?"},
     {"mbstowcs", "w@2*=4? s -"},
     {"mbtowc", "w=4? r@2? -"},
@@ -237,45 +151,20 @@ static const struct {
     {"memset", "w@2 - -"},
     {"memset_explicit", "w@2 - -"},
     {"mktime", "w=tm"},
-    {"nanosleep", "r=ts w=ts?"},
-    {"newlocale", "- s h? > h"},
-    {"nl_langinfo", "- > S"},
-    {"ntohl", ""},
-    {"ntohs", ""},
     {"perror", "s?"},
-    {"posix_memalign", "w=8 - -"},
     {"printf", "f"},
     {"putc", "- h"},
-    {"putc_unlocked", "- h"},
     {"putchar", ""},
-    {"putchar_unlocked", ""},
     {"puts", "s"},
     {"qsort", "w@1*@2 - - x"},
     {"quick_exit", ""},
     {"rand", ""},
     {"realloc", ""},
-    {"reallocarray", ""},
-    {"regcomp", "w=regex s -"},
-    {"regerror", "- r=regex w@3? -"},
-    {"regexec", "r=regex s - w@2*=regmatch? -"},
-    {"regfree", "w=regex"},
-    {"remque", "w=16[w=16?;@8 w=16?]"},
-    {"rindex", "s -"},
-    {"sched_get_priority_max", ""},
-    {"sched_get_priority_min", ""},
-    {"sched_yield", ""},
     {"setlocale", "- s? > S"},
-    {"sigaddset", "w=sigset -"},
-    {"sigdelset", "w=sigset -"},
-    {"sigemptyset", "w=sigset"},
-    {"sigfillset", "w=sigset"},
-    {"sigismember", "r=sigset -"},
-    {"sleep", ""},
     {"snprintf", "w@1? - f"},
     {"sprintf", "w=1 f"},
     {"srand", ""},
     {"sscanf", "s F"},
-    {"strcasecmp", "s s"},
     {"strcat", "c s"},
     {"strchr", "s -"},
     {"strcmp", "s s"},
@@ -284,29 +173,21 @@ static const struct {
     {"strcspn", "s s"},
     {"strdup", "s > D"},
     {"strerror", "- > S"},
-    {"strfmon", "w@1 - s"},
-    {"strfmon_l", "w@1 - h! s"},
     {"strftime", "w@1 - s r=tm"},
-    {"strlcat", "w@2 s -"},
-    {"strlcpy", "w@2 s -"},
     {"strlen", "s"},
-    {"strncasecmp", "n@2 n@2 -"},
     {"strncat", "C n@2 -"},
     {"strncmp", "n@2 n@2 -"},
     {"strncpy", "w@2 n@2 -"},
     {"strndup", "n@1 - > D"},
     {"strpbrk", "s s"},
     {"strrchr", "s -"},
-    {"strsignal", "- > S"},
     {"strspn", "s s"},
     {"strstr", "s s"},
     {"strtod", "s w=8?"},
     {"strtof", "s w=8?"},
     {"strtok", "m? s"},
 #ifdef __APPLE__
-    {"strtok_r", "m? s w=8^0[m?]"},
 #else
-    {"strtok_r", "m? s w=8^0[m]"},
 #endif
     {"strtol", "s w=8? -"},
     {"strtold", "s w=8?"},
@@ -315,23 +196,14 @@ static const struct {
     {"strtoull", "s w=8? -"},
     {"strxfrm", "w@2? s -"},
     {"swprintf", "w@1*=4? - g"},
-    {"sysconf", ""},
-    {"tdelete", "- w=8 x"},
-    {"tfind", "- w=8 x"},
     {"time", "w=8?"},
     {"timegm", "w=tm"},
-    {"times", "w=tms"},
     {"timespec_get", "w=ts -"},
     {"tolower", ""},
     {"toupper", ""},
     {"towctrans", ""},
     {"towlower", ""},
     {"towupper", ""},
-    {"tsearch", "- w=8 x"},
-    {"twalk", "- x?"},
-    {"uselocale", "h?! > h"},
-    {"usleep", ""},
-    {"vasprintf", "w=8 f V > A"},
     {"vfprintf", "h f V"},
     {"vfwprintf", "h g V"},
     {"vprintf", "f V"},
@@ -340,20 +212,15 @@ static const struct {
     {"vsscanf", "s F V"},
     {"vswprintf", "w@1*=4? - g V"},
     {"vwprintf", "g V"},
-    {"wcpcpy", "w=4 W"},
-    {"wcpncpy", "w@2*=4 W -"},
     {"wcrtomb", "w=16? - w=mbstate?"},
     {"wcscat", "w=4 W"},
     {"wcschr", "W -"},
     {"wcscmp", "W W"},
     {"wcscpy", "w=4 W"},
-    {"wcslcat", "w@2*=4 W -"},
-    {"wcslcpy", "w@2*=4 W -"},
     {"wcslen", "W"},
     {"wcsncat", "w=4 W -"},
     {"wcsncmp", "W W -"},
     {"wcsncpy", "w@2*=4 W -"},
-    {"wcsnrtombs", "w@3? w=8[W] - - w=mbstate?"},
     {"wcsrchr", "W -"},
     {"wcsrtombs", "w@2? w=8[W] - w=mbstate?"},
     {"wcsstr", "W W"},
@@ -404,15 +271,15 @@ static const struct {
     {"__cccc_stdout", "> h"},
     {"wmemcpy", "w@2*=4 r@2*=4 -"},
     {"wmemmove", "w@2*=4 r@2*=4 -"},
-    {"wmempcpy", "w@2*=4 r@2*=4 -"},
     {"wmemset", "w@2*=4 - -"},
     {"wprintf", "g"},
 };
 
 // Handles libc returns that comptime code passes back to it.
 static const char *const HOST_PTR_RESULTS[] = {
-    "fdopen",         "fdopendir", "fopen", "freopen",
-    "open_memstream", "opendir",   "popen", "tmpfile",
+    "fopen",
+    "freopen",
+    "tmpfile",
 };
 
 static HashMap        specs;
@@ -425,21 +292,8 @@ static pthread_once_t specs_once = PTHREAD_ONCE_INIT;
 typedef struct {
     HashMap         handles;
     HashMap         host_ptrs;
-    HashMap         regexes; // regex_t address -> RegexSnap
     pthread_mutex_t lock;
 } Registry;
-
-// The regex_t bytes regcomp left, so a forged or edited one is refused.
-typedef struct {
-    regex_t copy;
-    bool    live;
-} RegexSnap;
-
-static int free_regex_snap(char *key, int keylen, void *val, void *user) {
-    (void)key, (void)keylen, (void)user;
-    free(val);
-    return 0;
-}
 
 void cccc_comptime_registry_init(VirtualMachine *vm) {
     Registry *r = calloc(1, sizeof *r);
@@ -455,8 +309,6 @@ void cccc_comptime_registry_free(VirtualMachine *vm) {
         return;
     hashmap_deinit(&r->handles);
     hashmap_deinit(&r->host_ptrs);
-    hashmap_foreach(&r->regexes, free_regex_snap, NULL);
-    hashmap_deinit(&r->regexes);
     pthread_mutex_destroy(&r->lock);
     free(r);
     vm->comptime_registry = NULL;
@@ -767,9 +619,9 @@ void cccc_comptime_note_builtin_result(VirtualMachine *vm, const CcBuiltin *b,
 }
 
 // --- Host memory ranges ------------------------------------------------------
-// Memory libc keeps owning (glob paths, directory entries, search nodes) stays
-// in host memory; comptime reads it through disjoint ranges that the matching
-// release call (globfree, closedir, ...) drops by owner.
+// Memory libc keeps owning (the standard streams' handle cells) stays in host
+// memory; comptime reads it through disjoint ranges that a release call drops
+// by owner.
 
 typedef struct HostRange HostRange;
 struct HostRange {
@@ -777,8 +629,6 @@ struct HostRange {
     size_t      len;
     const void *owner;
     bool        writable;
-    bool        tree_node; // a tsearch node, owner is the root variable
-    bool        seen;      // set by a tdelete walk, cleared by its sweep
     int         height;
     HostRange  *left, *right;            // AVL tree ordered by base
     HostRange  *owner_prev, *owner_next; // ranges sharing an owner
@@ -936,10 +786,9 @@ static void range_remove(HostRange *r) {
     free(r);
 }
 
-// A new range replaces whatever it overlaps (a reused dirent buffer).
+// A new range replaces whatever it overlaps.
 static HostRange *range_add_locked(const void *base, size_t len,
-                                   const void *owner, bool writable,
-                                   bool tree_node) {
+                                   const void *owner, bool writable) {
     uintptr_t  a = (uintptr_t)base;
     HostRange *old;
     while ((old = range_find(a)) && old->base < a + len)
@@ -951,7 +800,6 @@ static HostRange *range_add_locked(const void *base, size_t len,
     r->len       = len;
     r->owner     = owner;
     r->writable  = writable;
-    r->tree_node = tree_node;
     r->height    = 1;
     range_root   = range_tree_insert(range_root, r);
     owner_link(r);
@@ -959,32 +807,17 @@ static HostRange *range_add_locked(const void *base, size_t len,
 }
 
 static void range_add(const void *base, size_t len, const void *owner,
-                      bool writable, bool tree_node) {
+                      bool writable) {
     if (!base || !len)
         return;
     pthread_mutex_lock(&range_lock);
-    range_add_locked(base, len, owner, writable, tree_node);
+    range_add_locked(base, len, owner, writable);
     pthread_mutex_unlock(&range_lock);
 }
 
 void cccc_comptime_host_range_add(const void *base, size_t len,
                                   const void *owner, bool writable) {
-    range_add(base, len, owner, writable, false);
-}
-
-void cccc_comptime_host_node_add(const void *node, const void *tree) {
-    range_add(node, sizeof(void *), tree, false, true);
-}
-
-bool cccc_comptime_host_node_known(const void *node, const void *tree) {
-    uintptr_t a   = (uintptr_t)node;
-    bool      hit = false;
-    pthread_mutex_lock(&range_lock);
-    HostRange *r = range_find(a);
-    if (r && r->base == a && r->tree_node && (!tree || r->owner == tree))
-        hit = true;
-    pthread_mutex_unlock(&range_lock);
-    return hit;
+    range_add(base, len, owner, writable);
 }
 
 void cccc_comptime_host_range_drop(const void *owner) {
@@ -997,32 +830,6 @@ void cccc_comptime_host_range_drop(const void *owner) {
     pthread_mutex_unlock(&range_lock);
 }
 
-// tdelete leaves the tree's live nodes marked; the sweep drops the rest.
-static void tree_node_mark(const void *node, const void *tree) {
-    pthread_mutex_lock(&range_lock);
-    HostRange *r = range_find((uintptr_t)node);
-    if (!(r && r->base == (uintptr_t)node && r->tree_node && r->owner == tree &&
-          r->len == sizeof(void *)))
-        r = range_add_locked(node, sizeof(void *), tree, false, true);
-    if (r)
-        r->seen = true;
-    pthread_mutex_unlock(&range_lock);
-}
-
-static void tree_node_sweep(const void *tree) {
-    pthread_mutex_lock(&range_lock);
-    HostRange *r = hashmap_get_int(&range_owners, owner_key(tree));
-    while (r) {
-        HostRange *next = r->owner_next;
-        if (r->tree_node && !r->seen)
-            range_remove(r);
-        else
-            r->seen = false;
-        r = next;
-    }
-    pthread_mutex_unlock(&range_lock);
-}
-
 size_t cccc_comptime_host_range_left(const void *p, bool write) {
     uintptr_t a    = (uintptr_t)p;
     size_t    left = 0;
@@ -1031,8 +838,7 @@ size_t cccc_comptime_host_range_left(const void *p, bool write) {
     if (r && r->base <= a && (!write || r->writable)) {
         uintptr_t end = r->base + r->len;
         left          = end - a;
-        // Adjacent ranges read as one (an ENTRY's read-only key, writable
-        // data).
+        // Adjacent ranges read as one.
         for (HostRange *n = range_successor(r);
              n && n->base == end && (!write || n->writable);
              n = range_successor(n)) {
@@ -1076,13 +882,9 @@ static bool constant_size(const char *sym, size_t len, size_t *out) {
         const char *name;
         size_t      size;
     } consts[] = {
-        {"tm", sizeof(struct tm)},           {"ts", sizeof(struct timespec)},
-        {"tv", sizeof(struct timeval)},      {"tms", sizeof(struct tms)},
-        {"rlimit", sizeof(struct rlimit)},   {"rusage", sizeof(struct rusage)},
-        {"regex", sizeof(regex_t)},          {"regmatch", sizeof(regmatch_t)},
-        {"sigset", sizeof(sigset_t)},        {"fenv", sizeof(fenv_t)},
-        {"fexcept", sizeof(fexcept_t)},      {"mbstate", sizeof(mbstate_t)},
-        {"termios", sizeof(struct termios)},
+        {"tm", sizeof(struct tm)},      {"ts", sizeof(struct timespec)},
+        {"fenv", sizeof(fenv_t)},       {"fexcept", sizeof(fexcept_t)},
+        {"mbstate", sizeof(mbstate_t)},
     };
     for (size_t i = 0; i < sizeof(consts) / sizeof(consts[0]); i++)
         if (strlen(consts[i].name) == len &&
@@ -1513,139 +1315,6 @@ static int check_deref(CallCtx *c, int arg, const Tok *t, void *outer) {
 
 typedef int (*PrecheckFn)(CallCtx *c);
 
-// argv[0..argc) are strings libc reads (and, permuting, moves).
-static int check_argv(CallCtx *c) {
-    long long argc = c->args[0];
-    char    **argv = (char **)c->args[1];
-    for (long long i = 0; i < argc; i++) {
-        c->in_deref  = true;
-        c->deref_off = (int)(i * (long long)sizeof *argv);
-        int rc       = 0;
-        if (cccc_comptime_cstr_len(c->vm, argv[i], SIZE_MAX) < 0)
-            rc = fault(c, 1, argv[i], 1, false);
-        c->in_deref = false;
-        if (rc)
-            return rc;
-    }
-    return 0;
-}
-
-static int pre_getopt_long(CallCtx *c) {
-    if (c->nargs < 5)
-        return 0;
-    int rc = check_argv(c);
-    if (rc)
-        return rc;
-    const struct option *longopts = (const struct option *)c->args[3];
-    if (!longopts)
-        return 0;
-    for (size_t i = 0; i < ((size_t)1 << 16); i++) {
-        const struct option *o   = longopts + i;
-        bool                 end = false;
-        c->in_deref              = true;
-        c->deref_off             = (int)(i * sizeof *o);
-        if (!cccc_comptime_addr_ok(c->vm, o, sizeof *o, false))
-            rc = fault(c, 3, o, sizeof *o, false);
-        else if (!o->name)
-            end = true;
-        else if (cccc_comptime_cstr_len(c->vm, o->name, SIZE_MAX) < 0)
-            rc = fault(c, 3, o->name, 1, false);
-        else if (o->flag &&
-                 !cccc_comptime_addr_ok(c->vm, o->flag, sizeof(int), true))
-            rc = fault(c, 3, o->flag, sizeof(int), true);
-        c->in_deref = false;
-        if (rc || end)
-            return rc;
-    }
-    return fault_arg_msg(c, 3, "longopts has no terminating entry");
-}
-
-static int pre_getopt(CallCtx *c) {
-    return c->nargs < 3 ? 0 : check_argv(c);
-}
-
-// scandir hands alphasort pointers to dirent pointers.
-static int pre_alphasort(CallCtx *c) {
-    for (int i = 0; i < 2 && i < c->nargs; i++) {
-        char *e;
-        memcpy(&e, (void *)c->args[i], sizeof e);
-        c->in_deref  = true;
-        c->deref_off = 0;
-        int rc       = 0;
-        if (!cccc_comptime_addr_ok(c->vm, e, offsetof(struct dirent, d_name),
-                                   false))
-            rc = fault(c, i, e, offsetof(struct dirent, d_name), false);
-        else if (cccc_comptime_cstr_len(
-                     c->vm, e + offsetof(struct dirent, d_name), SIZE_MAX) < 0)
-            rc = fault(c, i, e + offsetof(struct dirent, d_name), 1, false);
-        c->in_deref = false;
-        if (rc)
-            return rc;
-    }
-    return 0;
-}
-
-// *rootp is NULL or a node libc returned for this root variable.
-static int pre_tree_root(CallCtx *c) {
-    if (c->nargs < 2)
-        return 0;
-    void *rootp = (void *)c->args[1];
-    void *root;
-    memcpy(&root, rootp, sizeof root);
-    if (root && !cccc_comptime_host_node_known(root, rootp))
-        return fault_arg_msg(c, 1, "the tree root is not a node libc returned");
-    return 0;
-}
-
-static int pre_twalk(CallCtx *c) {
-    void *root = c->nargs > 0 ? (void *)c->args[0] : NULL;
-    if (root && !cccc_comptime_host_node_known(root, NULL))
-        return fault_arg_msg(c, 0, "not a tree node libc returned");
-    return 0;
-}
-
-// --- regex_t: only one regcomp filled, unchanged since ---
-
-static bool regex_matches(VirtualMachine *vm, const regex_t *preg,
-                          bool need_live) {
-    Registry *r = vm->comptime_registry;
-    if (!r)
-        return false;
-    pthread_mutex_lock(&r->lock);
-    RegexSnap *snap = hashmap_get_int(&r->regexes, (long long)(uintptr_t)preg);
-    bool       ok   = snap && (snap->live || !need_live) &&
-                      memcmp(&snap->copy, preg, sizeof *preg) == 0;
-    pthread_mutex_unlock(&r->lock);
-    return ok;
-}
-
-static void regex_record(VirtualMachine *vm, const regex_t *preg, bool live) {
-    Registry *r = vm->comptime_registry;
-    if (!r)
-        return;
-    pthread_mutex_lock(&r->lock);
-    RegexSnap *snap = hashmap_get_int(&r->regexes, (long long)(uintptr_t)preg);
-    if (!snap && (snap = calloc(1, sizeof *snap)))
-        hashmap_put_int(&r->regexes, (long long)(uintptr_t)preg, snap);
-    if (snap) {
-        memcpy(&snap->copy, preg, sizeof *preg);
-        snap->live = live;
-    }
-    pthread_mutex_unlock(&r->lock);
-}
-
-static int pre_regexec(CallCtx *c) {
-    if (!regex_matches(c->vm, (const regex_t *)c->args[0], true))
-        return fault_arg_msg(c, 0, "not a regex_t compiled by regcomp");
-    return 0;
-}
-
-static int pre_regfree(CallCtx *c) {
-    if (!regex_matches(c->vm, (const regex_t *)c->args[0], false))
-        return fault_arg_msg(c, 0, "not a regex_t compiled by regcomp");
-    return 0;
-}
-
 // A Quote template's placeholders each take a Node * from the variadic tail.
 static int pre_quote(CallCtx *c) {
     if (c->nargs < 1 || !c->args[0])
@@ -1672,15 +1341,6 @@ static const struct {
 } PRECHECKS[] = {
     {"__builtin_quote", pre_quote},
     {"__builtin_quote_lazy", pre_quote},
-    {"alphasort", pre_alphasort},
-    {"getopt", pre_getopt},
-    {"getopt_long", pre_getopt_long},
-    {"regexec", pre_regexec},
-    {"regfree", pre_regfree},
-    {"tdelete", pre_tree_root},
-    {"tfind", pre_tree_root},
-    {"tsearch", pre_tree_root},
-    {"twalk", pre_twalk},
 };
 
 static HashMap        prechecks;
@@ -1851,73 +1511,10 @@ static char *dup_str(VirtualMachine *vm, const char *s) {
     return is_host(vm, s) ? vm_copy(vm, s, strlen(s) + 1) : (char *)s;
 }
 
-// NULL-terminated vector of host strings, or of `elem_len`-byte blobs.
-static char **dup_vec(VirtualMachine *vm, char **v, size_t elem_len) {
-    if (!is_host(vm, v))
-        return v;
-    size_t n = 0;
-    while (v[n])
-        n++;
-    char **copy = vm_copy(vm, v, (n + 1) * sizeof *v);
-    for (size_t i = 0; copy && i < n; i++)
-        copy[i] = elem_len ? vm_copy(vm, v[i], elem_len) : dup_str(vm, v[i]);
-    return copy;
-}
-
 static void r_string(VirtualMachine *vm, long long *args, int nargs,
                      long long *result) {
     (void)args, (void)nargs;
     *result = (long long)dup_str(vm, (char *)*result);
-}
-
-static void r_string_free(VirtualMachine *vm, long long *args, int nargs,
-                          long long *result) {
-    (void)args, (void)nargs;
-    char *host = (char *)*result;
-    if (!is_host(vm, host))
-        return;
-    char *copy = dup_str(vm, host);
-    if (copy) {
-        free(host);
-        *result = (long long)copy;
-    }
-}
-
-static void r_passwd(VirtualMachine *vm, long long *args, int nargs,
-                     long long *result) {
-    (void)args, (void)nargs;
-    struct passwd *src = (struct passwd *)*result;
-    if (!is_host(vm, src))
-        return;
-    struct passwd *c = vm_copy(vm, src, sizeof *src);
-    if (!c)
-        return;
-    c->pw_name   = dup_str(vm, src->pw_name);
-    c->pw_passwd = dup_str(vm, src->pw_passwd);
-    c->pw_dir    = dup_str(vm, src->pw_dir);
-    c->pw_shell  = dup_str(vm, src->pw_shell);
-#ifndef __ANDROID__
-    c->pw_gecos = dup_str(vm, src->pw_gecos);
-#endif
-#ifdef __APPLE__
-    c->pw_class = dup_str(vm, src->pw_class);
-#endif
-    *result = (long long)c;
-}
-
-static void r_group(VirtualMachine *vm, long long *args, int nargs,
-                    long long *result) {
-    (void)args, (void)nargs;
-    struct group *src = (struct group *)*result;
-    if (!is_host(vm, src))
-        return;
-    struct group *c = vm_copy(vm, src, sizeof *src);
-    if (!c)
-        return;
-    c->gr_name   = dup_str(vm, src->gr_name);
-    c->gr_passwd = dup_str(vm, src->gr_passwd);
-    c->gr_mem    = dup_vec(vm, src->gr_mem, 0);
-    *result      = (long long)c;
 }
 
 static void r_lconv(VirtualMachine *vm, long long *args, int nargs,
@@ -1940,80 +1537,9 @@ static void r_lconv(VirtualMachine *vm, long long *args, int nargs,
     *result = (long long)c;
 }
 
-static void r_hostent(VirtualMachine *vm, long long *args, int nargs,
-                      long long *result) {
-    (void)args, (void)nargs;
-    struct hostent *src = (struct hostent *)*result;
-    if (!is_host(vm, src))
-        return;
-    struct hostent *c = vm_copy(vm, src, sizeof *src);
-    if (!c)
-        return;
-    c->h_name      = dup_str(vm, src->h_name);
-    c->h_aliases   = dup_vec(vm, src->h_aliases, 0);
-    c->h_addr_list = dup_vec(vm, src->h_addr_list, (size_t)src->h_length);
-    *result        = (long long)c;
-}
-
-static void r_netent(VirtualMachine *vm, long long *args, int nargs,
-                     long long *result) {
-    (void)args, (void)nargs;
-    struct netent *src = (struct netent *)*result;
-    if (!is_host(vm, src))
-        return;
-    struct netent *c = vm_copy(vm, src, sizeof *src);
-    if (!c)
-        return;
-    c->n_name    = dup_str(vm, src->n_name);
-    c->n_aliases = dup_vec(vm, src->n_aliases, 0);
-    *result      = (long long)c;
-}
-
-static void r_servent(VirtualMachine *vm, long long *args, int nargs,
-                      long long *result) {
-    (void)args, (void)nargs;
-    struct servent *src = (struct servent *)*result;
-    if (!is_host(vm, src))
-        return;
-    struct servent *c = vm_copy(vm, src, sizeof *src);
-    if (!c)
-        return;
-    c->s_name    = dup_str(vm, src->s_name);
-    c->s_aliases = dup_vec(vm, src->s_aliases, 0);
-    c->s_proto   = dup_str(vm, src->s_proto);
-    *result      = (long long)c;
-}
-
-static void r_protoent(VirtualMachine *vm, long long *args, int nargs,
-                       long long *result) {
-    (void)args, (void)nargs;
-    struct protoent *src = (struct protoent *)*result;
-    if (!is_host(vm, src))
-        return;
-    struct protoent *c = vm_copy(vm, src, sizeof *src);
-    if (!c)
-        return;
-    c->p_name    = dup_str(vm, src->p_name);
-    c->p_aliases = dup_vec(vm, src->p_aliases, 0);
-    *result      = (long long)c;
-}
-
-// `char ***` to the environment: the guest gets a snapshot of the vector.
-static void r_environ(VirtualMachine *vm, long long *args, int nargs,
-                      long long *result) {
-    (void)args, (void)nargs;
-    char ***src = (char ***)*result;
-    if (!is_host(vm, src))
-        return;
-    char ***cell = vm_copy(vm, src, sizeof *src);
-    if (cell)
-        *cell = dup_vec(vm, *src, 0);
-    *result = (long long)cell;
-}
-
 // Host data objects an undefined extern global can bind to (cc_register_cdata)
 // and what comptime code sees of each: w = writable host object, s = string
-// pointer cell, h = opaque handle cell (FILE *), E = environment snapshot.
+// pointer cell, h = opaque handle cell (FILE *).
 static const struct {
     const char *name;
     const char *kind;
@@ -2024,15 +1550,6 @@ static const struct {
     {"__stdinp", "h"},
     {"__stdoutp", "h"},
     {"__stderrp", "h"},
-    {"optarg", "s"},
-    {"optind", "w"},
-    {"opterr", "w"},
-    {"optopt", "w"},
-    {"optreset", "w"},
-    {"environ", "E"},
-    {"__environ", "E"},
-    {"obstack_alloc_failed_handler", "w"},
-    {"obstack_exit_failure", "w"},
 };
 
 const char *cccc_comptime_data_spec(const char *name) {
@@ -2059,30 +1576,8 @@ void *cccc_comptime_host_data(VirtualMachine *vm, const char *name, void *addr,
             cccc_comptime_host_range_add(addr, size, addr, false);
             cccc_comptime_host_ptr_add(vm, *(void **)addr);
             break;
-        case 'E': {
-            char ***cell = vm_copy(vm, addr, sizeof *cell);
-            if (cell)
-                *cell = dup_vec(vm, *(char ***)addr, 0);
-            return cell;
-        }
     }
     return addr;
-}
-
-static size_t dirent_len(const struct dirent *e) {
-    return offsetof(struct dirent, d_name) + strlen(e->d_name) + 1;
-}
-
-void cccc_comptime_host_dirent(const void *e, const void *owner) {
-    if (e)
-        cccc_comptime_host_range_add(e, dirent_len(e), owner, false);
-}
-
-void cccc_comptime_host_ftsent(const void *p, const void *owner) {
-    const FTSENT *e = p;
-    if (e)
-        cccc_comptime_host_range_add(e, sizeof *e + e->fts_namelen + 1, owner,
-                                     false);
 }
 
 void cccc_comptime_host_string(const void *s, const void *owner) {
@@ -2090,250 +1585,13 @@ void cccc_comptime_host_string(const void *s, const void *owner) {
         cccc_comptime_host_range_add(s, strlen(s) + 1, owner, false);
 }
 
-static void host_strv(char *const *v, size_t first, size_t count,
-                      const void *owner) {
-    if (!v)
-        return;
-    cccc_comptime_host_range_add(v, (first + count + 1) * sizeof *v, owner,
-                                 false);
-    for (size_t i = first; i < first + count; i++)
-        cccc_comptime_host_string(v[i], owner);
-}
-
-static void r_scandir(VirtualMachine *vm, long long *args, int nargs,
-                      long long *result) {
-    int n = (int)*result;
-    if (n < 0 || nargs < 2)
-        return;
-    struct dirent ***out = (struct dirent ***)args[1];
-    if (!cccc_comptime_addr_ok(vm, out, sizeof *out, true) ||
-        !is_host(vm, *out))
-        return;
-    struct dirent **host = *out;
-    struct dirent **copy = cccc_vm_heap_malloc(
-        vm, (long long)((n ? (size_t)n : 1) * sizeof *copy));
-    if (!copy)
-        return;
-    for (int i = 0; i < n; i++) {
-        copy[i] = vm_copy(vm, host[i], dirent_len(host[i]));
-        free(host[i]);
-    }
-    free(host);
-    *out = copy;
-}
-
-static void r_glob(VirtualMachine *vm, long long *args, int nargs,
-                   long long *result) {
-    if (*result != 0 || nargs < 4 ||
-        !cccc_comptime_addr_ok(vm, (void *)args[3], sizeof(glob_t), false))
-        return;
-    glob_t *g = (glob_t *)args[3];
-    cccc_comptime_host_range_drop(g);
-    host_strv(g->gl_pathv, g->gl_offs, g->gl_pathc, g);
-}
-
-static void r_release(VirtualMachine *vm, long long *args, int nargs,
-                      long long *result) {
-    (void)vm, (void)result;
-    if (nargs > 0)
-        cccc_comptime_host_range_drop((void *)args[0]);
-}
-
-static void r_readdir(VirtualMachine *vm, long long *args, int nargs,
-                      long long *result) {
-    if (nargs > 0 && is_host(vm, (void *)*result))
-        cccc_comptime_host_dirent((void *)*result, (void *)args[0]);
-}
-
-// An FTSENT stays readable until the next fts_read: libc reallocates the path
-// buffer its entries share.
-static void r_fts_read(VirtualMachine *vm, long long *args, int nargs,
-                       long long *result) {
-    FTSENT *e = (FTSENT *)*result;
-    if (nargs < 1 || !is_host(vm, e))
-        return;
-    const void *owner = (void *)args[0];
-    cccc_comptime_host_range_drop(owner);
-    for (int depth = 0; e && depth < 4096; e = e->fts_parent, depth++) {
-        cccc_comptime_host_ftsent(e, owner);
-        if (depth == 0) {
-            cccc_comptime_host_string(e->fts_path, owner);
-            cccc_comptime_host_string(e->fts_accpath, owner);
-        }
-    }
-}
-
-static void r_fts_children(VirtualMachine *vm, long long *args, int nargs,
-                           long long *result) {
-    if (nargs < 1)
-        return;
-    for (FTSENT *e = (FTSENT *)*result; is_host(vm, e); e = e->fts_link)
-        cccc_comptime_host_ftsent(e, (void *)args[0]);
-}
-
-static void r_getaddrinfo(VirtualMachine *vm, long long *args, int nargs,
-                          long long *result) {
-    if (*result != 0 || nargs < 4 ||
-        !cccc_comptime_addr_ok(vm, (void *)args[3], sizeof(void *), false))
-        return;
-    struct addrinfo *head = *(struct addrinfo **)args[3];
-    for (struct addrinfo *a = head; is_host(vm, a); a = a->ai_next) {
-        cccc_comptime_host_range_add(a, sizeof *a, head, false);
-        cccc_comptime_host_range_add(a->ai_addr, a->ai_addrlen, head, false);
-        cccc_comptime_host_string(a->ai_canonname, head);
-    }
-}
-
-static void r_nameindex(VirtualMachine *vm, long long *args, int nargs,
-                        long long *result) {
-    (void)args, (void)nargs;
-    struct if_nameindex *v = (struct if_nameindex *)*result;
-    if (!is_host(vm, v))
-        return;
-    size_t n = 0;
-    while (v[n].if_index || v[n].if_name)
-        n++;
-    cccc_comptime_host_range_add(v, (n + 1) * sizeof *v, v, false);
-    for (size_t i = 0; i < n; i++)
-        cccc_comptime_host_string(v[i].if_name, v);
-}
-
-static void r_wordexp(VirtualMachine *vm, long long *args, int nargs,
-                      long long *result) {
-    if (*result != 0 || nargs < 2 ||
-        !cccc_comptime_addr_ok(vm, (void *)args[1], sizeof(wordexp_t), false))
-        return;
-    wordexp_t *we = (wordexp_t *)args[1];
-    cccc_comptime_host_range_drop(we);
-    host_strv(we->we_wordv, we->we_offs, we->we_wordc, we);
-}
-
-// A tsearch/tfind node is readable until tdelete frees it.
-static void r_tnode(VirtualMachine *vm, long long *args, int nargs,
-                    long long *result) {
-    if (nargs > 1 && is_host(vm, (void *)*result))
-        cccc_comptime_host_node_add((void *)*result, (void *)args[1]);
-}
-
-static _Thread_local const void *walk_tree;
-
-static void walk_register(const void *node, VISIT which, int depth) {
-    (void)depth;
-    if (which == postorder || which == leaf)
-        tree_node_mark(node, walk_tree);
-}
-
-// libc frees the matched node or, on glibc and musl, a neighbour whose key it
-// moved, so the walk marks the live nodes and the sweep drops the rest.
-static void r_tdelete(VirtualMachine *vm, long long *args, int nargs,
-                      long long *result) {
-    (void)result;
-    if (nargs < 2)
-        return;
-    void *rootp = (void *)args[1];
-    void *root  = NULL;
-    if (cccc_comptime_addr_ok(vm, rootp, sizeof root, false))
-        memcpy(&root, rootp, sizeof root);
-    if (!root) {
-        cccc_comptime_host_range_drop(rootp);
-        return;
-    }
-    walk_tree = rootp;
-    twalk(root, walk_register);
-    tree_node_sweep(rootp);
-}
-
-static char hsearch_owner;
-
-static void r_hsearch(VirtualMachine *vm, long long *args, int nargs,
-                      long long *result) {
-    (void)args, (void)nargs;
-    ENTRY *e = (ENTRY *)*result;
-    if (!is_host(vm, e))
-        return;
-    // The key is hsearch's own comparison state; only data is the caller's.
-    cccc_comptime_host_range_add(&e->key, sizeof e->key, &hsearch_owner, false);
-    cccc_comptime_host_range_add(&e->data, sizeof e->data, &hsearch_owner,
-                                 true);
-}
-
-static void r_hdestroy(VirtualMachine *vm, long long *args, int nargs,
-                       long long *result) {
-    (void)vm, (void)args, (void)nargs, (void)result;
-    cccc_comptime_host_range_drop(&hsearch_owner);
-}
-
-static void r_regcomp(VirtualMachine *vm, long long *args, int nargs,
-                      long long *result) {
-    if (nargs > 0)
-        regex_record(vm, (const regex_t *)args[0], *result == 0);
-}
-
-// A freed regex_t may be freed again, as regfree allows, but not executed.
-static void r_regfree(VirtualMachine *vm, long long *args, int nargs,
-                      long long *result) {
-    (void)result;
-    if (nargs > 0)
-        regex_record(vm, (const regex_t *)args[0], false);
-}
-
-static void r_mmap(VirtualMachine *vm, long long *args, int nargs,
-                   long long *result) {
-    void *p = (void *)*result;
-    if (nargs < 3 || !is_host(vm, p) || p == MAP_FAILED)
-        return;
-    cccc_comptime_host_range_add(p, (size_t)args[1], p,
-                                 (args[2] & PROT_WRITE) != 0);
-}
-
 static const struct {
     const char *name;
     ResultFn    fn;
 } RESULTS[] = {
-    {"__cccc_environ_ptr", r_environ},
-    {"catgets", r_string},
-    {"closedir", r_release},
-    {"fts_children", r_fts_children},
-    {"fts_close", r_release},
-    {"fts_read", r_fts_read},
-    {"freeaddrinfo", r_release},
-    {"getaddrinfo", r_getaddrinfo},
-    {"getcwd", r_string_free},
     {"getenv", r_string},
-    {"getgrgid", r_group},
-    {"getgrnam", r_group},
-    {"gethostbyaddr", r_hostent},
-    {"gethostbyname", r_hostent},
-    {"getlogin", r_string},
-    {"getnetbyaddr", r_netent},
-    {"getnetbyname", r_netent},
-    {"getprotobyname", r_protoent},
-    {"getprotobynumber", r_protoent},
-    {"getpwnam", r_passwd},
-    {"getpwuid", r_passwd},
-    {"getservbyname", r_servent},
-    {"getservbyport", r_servent},
-    {"glob", r_glob},
-    {"globfree", r_release},
-    {"hdestroy", r_hdestroy},
-    {"hsearch", r_hsearch},
-    {"if_freenameindex", r_release},
-    {"if_nameindex", r_nameindex},
     {"localeconv", r_lconv},
-    {"mmap", r_mmap},
-    {"munmap", r_release},
-    {"readdir", r_readdir},
-    {"regcomp", r_regcomp},
-    {"regfree", r_regfree},
-    {"realpath", r_string_free},
-    {"scandir", r_scandir},
-    {"tdelete", r_tdelete},
-    {"tfind", r_tnode},
     {"tmpnam", r_string},
-    {"tsearch", r_tnode},
-    {"ttyname", r_string},
-    {"wordexp", r_wordexp},
-    {"wordfree", r_release},
 };
 
 static HashMap        results;

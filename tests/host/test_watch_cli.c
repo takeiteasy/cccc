@@ -137,29 +137,30 @@ static long wait_for(Child *c, const char *needle, size_t from, int ms) {
         at_ < 0 ? (long)(c)->len : at_;                                        \
     })
 
-static const char *LOOP_F = "#include <stdio.h>\n#include <unistd.h>\n"
-                            "int f(void) { return %d; }\n"
-                            "int main(void) {\n"
-                            "    for (int i = 0; i < 400; i++) {\n"
-                            "        printf(\"f=%%d\\n\", f());\n"
-                            "        fflush(stdout);\n"
-                            "        usleep(50000);\n"
-                            "    }\n"
-                            "    return 0;\n"
-                            "}\n";
+static const char *LOOP_F =
+    "#include <stdio.h>\n#include <threads.h>\n#include <time.h>\n"
+    "int f(void) { return %d; }\n"
+    "int main(void) {\n"
+    "    for (int i = 0; i < 400; i++) {\n"
+    "        printf(\"f=%%d\\n\", f());\n"
+    "        fflush(stdout);\n"
+    "        thrd_sleep(&(struct timespec){0, 50000000}, 0);\n"
+    "    }\n"
+    "    return 0;\n"
+    "}\n";
 
 // A saved change that calls a comptime function is expanded in the running
 // program, and so is the function that calls one that changed.
 static void test_comptime_reload(const char *dir) {
     static const char *FMT =
-        "#include <stdio.h>\n#include <unistd.h>\n"
+        "#include <stdio.h>\n#include <threads.h>\n#include <time.h>\n"
         "[[cccc::comptime]] Node *val(void) { return MakeIntLiteral(%d); }\n"
         "int f(void) { return %s; }\n"
         "int main(void) {\n"
         "    for (int i = 0; i < 400; i++) {\n"
         "        printf(\"c=%%d\\n\", f());\n"
         "        fflush(stdout);\n"
-        "        usleep(50000);\n"
+        "        thrd_sleep(&(struct timespec){0, 50000000}, 0);\n"
         "    }\n"
         "    return 0;\n"
         "}\n";
@@ -196,33 +197,33 @@ static void test_hot_reload(const char *dir) {
 }
 
 static void test_refused_reload(const char *dir) {
-    const char *v1 =
-        "#include <stdio.h>\n#include <unistd.h>\nint f(int x) { return x; }\n"
-        "int main(void) {\n"
-        "    for (int i = 0; i < 400; i++) {\n"
-        "        printf(\"v=%d\\n\", f(1));\n"
-        "        fflush(stdout);\n"
-        "        usleep(50000);\n"
-        "    }\n"
-        "    return 0;\n"
-        "}\n";
+    const char *v1 = "#include <stdio.h>\n#include <threads.h>\n#include "
+                     "<time.h>\nint f(int x) { return x; }\n"
+                     "int main(void) {\n"
+                     "    for (int i = 0; i < 400; i++) {\n"
+                     "        printf(\"v=%d\\n\", f(1));\n"
+                     "        fflush(stdout);\n"
+                     "        thrd_sleep(&(struct timespec){0, 50000000}, 0);\n"
+                     "    }\n"
+                     "    return 0;\n"
+                     "}\n";
     write_file(dir, "r.c", v1);
     char *argv[] = {cccc, "--watch", "r.c", NULL};
     Child c;
     spawn(&c, dir, argv);
     long at = EXPECT(&c, "v=1\n", 0, "refused reload: first run");
     // A signature change is refused; the old code keeps running.
-    const char *v2 =
-        "#include <stdio.h>\n"
-        "#include <unistd.h>\nint f(int x, int y) { return x + y; }\n"
-        "int main(void) {\n"
-        "    for (int i = 0; i < 400; i++) {\n"
-        "        printf(\"v=%d\\n\", f(1, 5));\n"
-        "        fflush(stdout);\n"
-        "        usleep(50000);\n"
-        "    }\n"
-        "    return 0;\n"
-        "}\n";
+    const char *v2 = "#include <stdio.h>\n"
+                     "#include <threads.h>\n#include <time.h>\nint f(int x, "
+                     "int y) { return x + y; }\n"
+                     "int main(void) {\n"
+                     "    for (int i = 0; i < 400; i++) {\n"
+                     "        printf(\"v=%d\\n\", f(1, 5));\n"
+                     "        fflush(stdout);\n"
+                     "        thrd_sleep(&(struct timespec){0, 50000000}, 0);\n"
+                     "    }\n"
+                     "    return 0;\n"
+                     "}\n";
     write_file(dir, "r.c", v2);
     at = EXPECT(&c, "error", (size_t)at, "refused reload: error reported");
     EXPECT(&c, "v=1\n", (size_t)at, "refused reload: old code keeps running");
@@ -233,13 +234,13 @@ static void test_refused_reload(const char *dir) {
 // it, also a header that file only started to include after an earlier reload.
 static void test_header_reload(const char *dir) {
     write_file(dir, "h_main.c",
-               "#include <stdio.h>\n#include <unistd.h>\n"
+               "#include <stdio.h>\n#include <threads.h>\n#include <time.h>\n"
                "int fb(void);\n"
                "int main(void) {\n"
                "    for (int i = 0; i < 400; i++) {\n"
                "        printf(\"fb=%d\\n\", fb());\n"
                "        fflush(stdout);\n"
-               "        usleep(50000);\n"
+               "        thrd_sleep(&(struct timespec){0, 50000000}, 0);\n"
                "    }\n"
                "    return 0;\n"
                "}\n");
@@ -338,17 +339,17 @@ static void test_repl_watch(const char *dir, bool pty) {
 
 static void test_restart(const char *dir) {
     write_file(dir, "s.c",
-               "#include <stdio.h>\n#include <unistd.h>\n"
+               "#include <stdio.h>\n#include <threads.h>\n#include <time.h>\n"
                "int main(void) { puts(\"started A\"); fflush(stdout);"
-               " sleep(30); return 0; }\n");
+               " thrd_sleep(&(struct timespec){30, 0}, 0); return 0; }\n");
     char *argv[] = {cccc, "--watch", "--watch-restart", "s.c", NULL};
     Child c;
     spawn(&c, dir, argv);
     long at = EXPECT(&c, "started A", 0, "restart: first run");
     write_file(dir, "s.c",
-               "#include <stdio.h>\n#include <unistd.h>\n"
+               "#include <stdio.h>\n#include <threads.h>\n#include <time.h>\n"
                "int main(void) { puts(\"started B\"); fflush(stdout);"
-               " sleep(30); return 0; }\n");
+               " thrd_sleep(&(struct timespec){30, 0}, 0); return 0; }\n");
     EXPECT(&c, "started B", (size_t)at, "restart: program restarted");
     reap(&c);
 }

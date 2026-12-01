@@ -256,8 +256,7 @@ void apply_global_relocations(VirtualMachine *vm, Obj *prog, Obj *stop) {
                         stub = cc_intrinsic_stub_addr(vm, target);
                         if (!stub &&
                             (obj_is_reserved_builtin(target, "setjmp") ||
-                             obj_is_reserved_builtin(target, "_setjmp") ||
-                             obj_is_reserved_builtin(target, "sigsetjmp")))
+                             obj_is_reserved_builtin(target, "_setjmp")))
                             error("cannot take the address of '%s'",
                                   target->name);
                         // -c: the host linker resolves the symbol.

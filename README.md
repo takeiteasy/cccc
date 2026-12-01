@@ -196,7 +196,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [vm-heap.md](docs/vm-heap.md) | The VM heap, `alloca`/VLA reclamation, `-V` |
 | [ffi.md](docs/ffi.md) | `--ffi-allow`, `--ffi-deny`, `--disable-ffi`, FFI error handling |
 | [warnings.md](docs/warnings.md) | `-W` categories, `-Werror`, pragma suppression |
-| [threading.md](docs/threading.md) | Threads, the global lock, `--thread-safety`, `<pthread.h>`, `<threads.h>`, atomics |
+| [threading.md](docs/threading.md) | Threads, the global lock, `--thread-safety`, `<threads.h>`, atomics |
 
 **Native output and headers**
 
@@ -218,7 +218,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [attributes.md](docs/attributes.md) | *hub* — `__attribute__` and `[[...]]` support |
 | [types.md](docs/types.md) | Type compatibility, `_Generic` |
 | [coverage.md](docs/coverage.md) | C89–C23 and extension support table |
-| [stdlib.md](docs/stdlib.md) | Standard-library and POSIX header support table |
+| [stdlib.md](docs/stdlib.md) | Standard-library (C23 headers) support table |
 | [benchmarks.md](docs/benchmarks.md) | Compile speed and VM run speed against a host compiler |
 
 **Contributing**
@@ -401,12 +401,6 @@ Optimization:
 	                             Under -c=native it is forwarded verbatim as -O<n>
 	                             to the host cc. LEVEL: 0..4.
 	--trap-fp-divzero            Abort on float division by zero instead of IEEE +-Inf/NaN
-	--posix-emulation            Enable lossy/approximate emulation of POSIX functions the
-	                             host doesn't natively support (e.g. ppoll() on macOS). Off
-	                             by default: such functions are undeclared/unregistered,
-	                             matching a native compiler on the same host. Also restores
-	                             raw ioctl() passthrough for request codes outside the
-	                             layout-verified allowlist (off by default there too). VM-only.
 
 Inline Assembly:
 	-A/--asm-passthru   Compile asm("...") statements via native C compiler

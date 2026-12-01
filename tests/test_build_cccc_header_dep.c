@@ -10,14 +10,20 @@
 // rewritten -> the target must recompile.
 
 #include <stdio.h>
-#include <unistd.h>
-#include <sys/stat.h>
+#include <stdlib.h>
+#include <threads.h>
 
-#ifdef __APPLE__
-#define ST_MTIME(st) ((st).st_mtimespec.tv_sec)
-#else
-#define ST_MTIME(st) ((st).st_mtim.tv_sec)
-#endif
+// True when `a` is newer than `b` by file mtime.
+static int newer(const char *a, const char *b) {
+    char cmd[1200];
+    snprintf(cmd, sizeof cmd, "test \"%s\" -nt \"%s\"", a, b);
+    return system(cmd) == 0;
+}
+
+static void wait_one_second(void) {
+    struct timespec ts = {1, 200000000};
+    thrd_sleep(&ts, 0);
+}
 
 [[cccc::build]]
 int build_main(Builder *ctx) {
@@ -34,31 +40,27 @@ int build_main(Builder *ctx) {
     if (Build(ctx, app) != 0)
         return 1;
     const char *binpath = TargetOutput(app);
-    struct stat st1;
-    if (stat(binpath, &st1) != 0)
+    const char *ref     = "build/test_cccc_hdrdep_ref";
+    wait_one_second();
+    if (system("touch build/test_cccc_hdrdep_ref") != 0)
         return 1;
+    wait_one_second();
 
     if (Build(ctx, app) != 0)
         return 1;
-    struct stat st2;
-    if (stat(binpath, &st2) != 0)
-        return 1;
-    if (ST_MTIME(st2) != ST_MTIME(st1)) {
+    if (newer(binpath, ref)) {
         printf("FAIL: cccc target rebuilt when nothing changed\n");
         return 1;
     }
 
     // Advance the clock past the 1s mtime resolution the staleness check
     // uses, then change a header the target never declared.
-    sleep(1);
+    wait_one_second();
     WriteFile(ctx, "build/gen/hdrdep.h", "#define HDRDEP_VAL 42 /* touched */\n");
 
     if (Build(ctx, app) != 0)
         return 1;
-    struct stat st3;
-    if (stat(binpath, &st3) != 0)
-        return 1;
-    if (ST_MTIME(st3) == ST_MTIME(st1)) {
+    if (!newer(binpath, ref)) {
         printf("FAIL: cccc target not rebuilt after an undeclared header "
                "changed\n");
         return 1;

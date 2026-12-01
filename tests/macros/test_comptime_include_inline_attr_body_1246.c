@@ -8,12 +8,11 @@
 // macro scope stack").
 
 #pragma cccc comptime begin
-#include <glob.h>
+#include <locale.h>
 #pragma cccc comptime end
 
-[[cccc::comptime]] int glob_type_size(void)
-{
-    glob_t g;
+[[cccc::comptime]] int lconv_type_size(void) {
+    struct lconv g;
     return sizeof(g) > 0;
 }
 
@@ -21,8 +20,8 @@
 void generate_result(void) {
 #define LOCAL_ANSWER 42
     Obj *fn = MakeFunction("result", GetType("int"));
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(
-                             glob_type_size() ? LOCAL_ANSWER : 1)));
+    FunctionSetBody(
+        fn, MakeReturn(MakeIntLiteral(lconv_type_size() ? LOCAL_ANSWER : 1)));
 #undef LOCAL_ANSWER
 }
 

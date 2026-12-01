@@ -1974,8 +1974,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                 } else if (obj_attr(node->var)->builtin_spelling) {
                     fprintf(f, "%s", obj_attr(node->var)->builtin_spelling);
                 } else if (obj_is_reserved_builtin(node->var, "longjmp") ||
-                           obj_is_reserved_builtin(node->var, "_longjmp") ||
-                           obj_is_reserved_builtin(node->var, "siglongjmp")) {
+                           obj_is_reserved_builtin(node->var, "_longjmp")) {
                     // The call-site spelling (see the ND_FUNCALL arm): plain
                     // `longjmp` is not declared in the generated C.
                     fprintf(f, "_longjmp");
@@ -2479,29 +2478,15 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             // it declares exactly these two names, and never replays the
             // captured `#include <setjmp.h>` line, so nothing else may spell
             // the callee any other way here.
-            // sigsetjmp/siglongjmp lower to the *real* host sigsetjmp()/
-            // siglongjmp() (via the __cccc_sigsetjmp macro
-            // serialize_synth_setjmp_decls emits -- on glibc the real name is
-            // __sigsetjmp) so the signal-mask save/restore is genuine; the
-            // savemask/val argument rides through the trailing arg loop below.
             if (node->lhs && node->lhs->kind == ND_VAR && node->lhs->var &&
                 (obj_is_reserved_builtin(node->lhs->var, "setjmp") ||
                  obj_is_reserved_builtin(node->lhs->var, "longjmp") ||
                  obj_is_reserved_builtin(node->lhs->var, "_setjmp") ||
-                 obj_is_reserved_builtin(node->lhs->var, "_longjmp") ||
-                 obj_is_reserved_builtin(node->lhs->var, "sigsetjmp") ||
-                 obj_is_reserved_builtin(node->lhs->var, "siglongjmp"))) {
-                bool is_sigsetjmp =
-                    obj_is_reserved_builtin(node->lhs->var, "sigsetjmp");
-                bool is_siglongjmp =
-                    obj_is_reserved_builtin(node->lhs->var, "siglongjmp");
+                 obj_is_reserved_builtin(node->lhs->var, "_longjmp"))) {
                 bool is_longjmp =
                     obj_is_reserved_builtin(node->lhs->var, "longjmp") ||
                     obj_is_reserved_builtin(node->lhs->var, "_longjmp");
-                fprintf(f, is_siglongjmp  ? "siglongjmp("
-                           : is_sigsetjmp ? "__cccc_sigsetjmp("
-                           : is_longjmp   ? "_longjmp("
-                                          : "_setjmp(");
+                fprintf(f, is_longjmp ? "_longjmp(" : "_setjmp(");
                 Node *arg = node->args;
                 if (arg) {
                     Node *env = arg;
@@ -2565,21 +2550,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                     fprintf(f, "); ");
                 }
             }
-            // #1155: reallocarray is declared by CCCC's own bundled
-            // include/stdlib.h (routed through the VM heap's overflow-
-            // checked REALCA opcode, see codegen_expr.c) but has no
-            // definition on a host libc that lacks it (e.g. this SDK's
-            // macOS) -- and since the guest's own `#include <stdlib.h>`
-            // was captured and replayed, #901's bodiless-prototype pass
-            // correctly declines to re-derive a declaration for it (that
-            // header genuinely is in scope), leaving the emitted call
-            // entirely undeclared. Route through the __cccc_reallocarray
-            // accessor shim (serialize_native_accessor_shims,
-            // serialize_shims.c) instead of the real name, same shape as
-            // setjmp/longjmp's remap just above.
-            if (is_extern_func_name(node->lhs, "reallocarray")) {
-                fprintf(f, "__cccc_reallocarray(");
-            } else if (unprototyped_call_mismatch(vm, node)) {
+            if (unprototyped_call_mismatch(vm, node)) {
                 fprintf(f, "((");
                 serialize_type(f, ctx, node->func_ty->return_ty);
                 fprintf(f, " (*)(");

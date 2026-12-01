@@ -4,23 +4,27 @@
 // CCCC_EXPECT_STDERR: ^worker finished
 // CCCC_EXPECT_STDERR: ^ok 2 - waits
 // A worker left running by a passing test is not stopped.
-#include <pthread.h>
 #include <stdio.h>
-#include <unistd.h>
+#include <threads.h>
+#include <time.h>
 
-static void *worker(void *arg) {
-    usleep(100000);
+static void ms(long n) {
+    thrd_sleep(&(struct timespec){0, n * 1000000L}, 0);
+}
+
+static int worker(void *arg) {
+    ms(100);
     puts("worker finished");
-    return arg;
+    return 0;
 }
 
 [[cccc::test]]
 void starts(void) {
-    pthread_t t;
-    pthread_create(&t, 0, worker, 0);
+    thrd_t t;
+    thrd_create(&t, worker, 0);
 }
 
 [[cccc::test]]
 void waits(void) {
-    usleep(300000);
+    ms(300);
 }

@@ -450,7 +450,7 @@ void test_object_size_malloc_query_in_nested_fn_conservative(void) {
 // ---------------------------------------------------------------------------
 // #649: __attribute__((alloc_size(...))) / __attribute__((malloc)).
 //
-// Generalizes #642's hardcoded malloc/calloc/realloc/reallocarray/
+// Generalizes #642's hardcoded malloc/calloc/realloc/
 // aligned_alloc name matching to any function declared with the alloc_size
 // attribute. The attribute is now the *sole* source of truth for
 // objsize_alloc_from_call: libc's allocators self-describe via
@@ -516,17 +516,6 @@ void test_object_size_unannotated_malloc_lookalike_conservative(void) {
 void test_object_size_libc_malloc_via_attribute(void) {
     char *p = malloc(48);
     AssertEq((unsigned long long)__builtin_object_size(p, 0), 48ULL);
-    free(p);
-}
-
-// reallocarray(ptr, nmemb, size) -- alloc_size(2,3) product form. #642's
-// name-based match for it was already dead code (nothing registered it as
-// callable); it's wired up as of #699, so this now exercises the real thing.
-[[cccc::test]]
-void test_object_size_reallocarray_const(void) {
-    char *base = malloc(8);
-    char *p    = reallocarray(base, 4, 8);
-    AssertEq((unsigned long long)__builtin_object_size(p, 0), 32ULL);
     free(p);
 }
 

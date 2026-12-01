@@ -125,7 +125,7 @@ cccc> p(1)
 |---|---|
 | Direct call, earlier-compiled caller | Runs the new body. |
 | Function pointer taken before the redefinition | Runs the new body; `p == f` stays true. |
-| Callback handed to the host (`qsort`, `atexit`, `sigaction`) | Runs the new body. |
+| Callback handed to the host (`qsort`, `atexit`, `signal`) | Runs the new body. |
 | Frame already executing the old body | Finishes in the old body. |
 | Block-scope `static` local | Keeps its value when the new body declares one with the same name and type; others start at their initializer. |
 | Different return type, parameters, variadic-ness or `static` | Error; the existing definition is untouched. |

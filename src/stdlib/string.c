@@ -84,7 +84,6 @@ void register_string_functions(VirtualMachine *vm) {
     // failed at call time. strtok_r is the POSIX re-entrant form. Both take
     // and return real host pointers, no wrapper needed.
     cc_register_cfunc(vm, "strtok", (void *)strtok, 2, 0);
-    cc_register_cfunc(vm, "strtok_r", (void *)strtok_r, 3, 0);
     cc_register_cfunc(vm, "strpbrk", (void *)strpbrk, 2, 0);
     cc_register_cfunc(vm, "strspn", (void *)strspn, 2, 0);
     cc_register_cfunc(vm, "strcspn", (void *)strcspn, 2, 0);
@@ -93,15 +92,11 @@ void register_string_functions(VirtualMachine *vm) {
     cc_register_cfunc(vm, "strxfrm", (void *)strxfrm, 3, 0);
     cc_register_cfunc(vm, "strcoll", (void *)strcoll, 2, 0);
     cc_register_cfunc(vm, "strerror", (void *)strerror, 1, 0);
-    cc_register_cfunc(vm, "strsignal", (void *)strsignal, 1, 0);
     cc_register_cfunc(vm, "strdup", (void *)strdup, 1, 0);
     cc_register_cfunc(vm, "strndup", (void *)strndup, 2, 0);
 
-    cc_register_cfunc(vm, "strlcpy", (void *)cccc_strlcpy, 3, 0);
-    cc_register_cfunc(vm, "strlcat", (void *)cccc_strlcat, 3, 0);
 #ifdef __APPLE__
 #endif
 #ifdef __linux__
-    cc_register_cfunc(vm, "explicit_bzero", (void *)explicit_bzero, 2, 0);
 #endif
 }

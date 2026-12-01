@@ -6,11 +6,11 @@
 // CCCC_REJECT_STDOUT: after qsort
 // An Assert in a qsort comparator on a worker ends the whole worker, not just
 // the comparator; its TSS destructors still run.
-#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <threads.h>
 
-static pthread_key_t key;
+static tss_t key;
 
 static void destructor(void *p) {
     puts("tss destructor ran");
@@ -21,20 +21,20 @@ static int cmp(const void *a, const void *b) {
     return *(const int *)a - *(const int *)b;
 }
 
-static void *worker(void *arg) {
+static int worker(void *arg) {
     int v[3] = {3, 1, 2};
-    pthread_setspecific(key, (void *)1);
+    tss_set(key, (void *)1);
     qsort(v, 3, sizeof v[0], cmp);
     puts("after qsort");
-    return arg;
+    return 0;
 }
 
 [[cccc::test]]
 void worker_qsort(void) {
-    pthread_t t;
-    pthread_key_create(&key, destructor);
-    pthread_create(&t, 0, worker, 0);
-    pthread_join(t, 0);
+    thrd_t t;
+    tss_create(&key, destructor);
+    thrd_create(&t, worker, 0);
+    thrd_join(t, 0);
 }
 
 [[cccc::test]]

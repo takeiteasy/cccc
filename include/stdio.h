@@ -30,7 +30,6 @@
 
 #include <stdarg.h> /* #1070: angle-bracket for a correct #include_next hand-off under real GCC */
 #include "stddef.h"
-#include "sys/types.h" /* #1144: off_t for fseeko/ftello below */
 
 /* FILE type (opaque pointer to host FILE) */
 typedef void FILE;
@@ -117,17 +116,6 @@ extern int vscanf(const char *fmt, va_list ap);
 extern int vsscanf(const char *str, const char *fmt, va_list ap);
 extern int vfscanf(FILE *stream, const char *fmt, va_list ap);
 
-/* asprintf/vasprintf: BSD/GNU extension, not standard C, but present on both
- * Darwin and glibc (allocates the destination buffer with malloc(3)). */
-extern int asprintf(char **strp, const char *fmt, ...)
-    __attribute__((format(printf, 2, 3)));
-extern int vasprintf(char **strp, const char *fmt, va_list ap);
-
-/* POSIX.1-2008 dprintf/vdprintf: formatted output to a file descriptor. */
-extern int dprintf(int fd, const char *fmt, ...)
-    __attribute__((format(printf, 2, 3)));
-extern int vdprintf(int fd, const char *fmt, va_list ap);
-
 /* ================================================== */
 /* Common non-variadic stdio functions (both modes) */
 /* ================================================== */
@@ -139,31 +127,11 @@ extern char *tmpnam(char *s);
 extern int fclose(FILE *stream);
 extern int fflush(FILE *stream);
 extern FILE *fopen(const char *filename, const char *mode);
-extern FILE *fdopen(int fd, const char *mode);
-#ifndef _SSIZE_T
-typedef long ssize_t;
-#define _SSIZE_T
-#endif
-/* POSIX.1-2008 line readers: *lineptr is grown with the guest allocator, so a
-   malloc'd (or NULL) buffer works as in libc. */
-extern ssize_t getline(char **lineptr, size_t *n, FILE *stream);
-extern ssize_t getdelim(char **lineptr, size_t *n, int delim, FILE *stream);
 extern FILE *freopen(const char *filename, const char *mode, FILE *stream);
-/* open_memstream: a write-only FILE* backed by a dynamically-grown heap
-   buffer; *bufp / *sizep are updated on fflush()/fclose(). POSIX.1-2008;
-   present on both Darwin and glibc. */
-extern FILE *open_memstream(char **bufp, size_t *sizep);
 extern void setbuf(FILE *stream, char *buf);
 extern int setvbuf(FILE *stream, char *buf, int mode, size_t size);
 extern int fgetc(FILE *stream);
 extern char *fgets(char *s, int n, FILE *stream);
-#ifdef __linux__
-/* glibc-only unlocked variants; Darwin has none, so they are undeclared there.
- */
-extern char *fgets_unlocked(char *s, int n, FILE *stream);
-extern size_t fread_unlocked(void *ptr, size_t size, size_t nmemb,
-                             FILE *stream);
-#endif
 extern int fputc(int c, FILE *stream);
 extern int fputs(const char *s, FILE *stream);
 extern int getc(FILE *stream);
@@ -183,25 +151,6 @@ extern void clearerr(FILE *stream);
 extern int feof(FILE *stream);
 extern int ferror(FILE *stream);
 extern void perror(const char *s);
-
-/* #1144: registered VM cfuncs (src/stdlib/stdio.c) with no bundled-header */
-/* declaration anywhere -- found auditing every cc_register_cfunc name */
-/* against every bundled header's own declarations (the "broader audit" the */
-/* ticket asks for) once implicit function declaration became a hard error */
-/* at C99+/-c=native. All eleven are ordinary POSIX <stdio.h> extensions */
-/* present on both macOS and glibc. */
-extern FILE *popen(const char *command, const char *mode);
-extern int pclose(FILE *stream);
-extern int fileno(FILE *stream);
-extern int fseeko(FILE *stream, off_t offset, int whence);
-extern off_t ftello(FILE *stream);
-extern void flockfile(FILE *stream);
-extern int ftrylockfile(FILE *stream);
-extern void funlockfile(FILE *stream);
-extern int getc_unlocked(FILE *stream);
-extern int getchar_unlocked(void);
-extern int putc_unlocked(int c, FILE *stream);
-extern int putchar_unlocked(int c);
 
 #else
 #include_next <stdio.h>

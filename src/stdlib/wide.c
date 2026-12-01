@@ -538,13 +538,7 @@ void register_wide_functions(VirtualMachine *vm) {
     cc_register_cfunc(vm, "wmemcpy", (void *)wmemcpy, 3, 0);
     cc_register_cfunc(vm, "wmemmove", (void *)wmemmove, 3, 0);
     cc_register_cfunc(vm, "wmemset", (void *)wmemset, 3, 0);
-    cc_register_cfunc(vm, "wcpcpy", (void *)wcpcpy, 2, 0);
-    cc_register_cfunc(vm, "wcpncpy", (void *)wcpncpy, 3, 0);
-    cc_register_cfunc(vm, "wcslcpy", (void *)cccc_wcslcpy, 3, 0);
-    cc_register_cfunc(vm, "wcslcat", (void *)cccc_wcslcat, 3, 0);
     cc_register_cfunc(vm, "fgetws", (void *)fgetws, 3, 0);
-    cc_register_cfunc(vm, "mbsnrtowcs", (void *)mbsnrtowcs, 5, 0);
-    cc_register_cfunc(vm, "wcsnrtombs", (void *)wcsnrtombs, 5, 0);
     cc_register_variadic_cfunc(vm, "swprintf", (void *)swprintf, 3, 0);
     cc_register_variadic_cfunc(vm, "wprintf", (void *)wprintf, 1, 0);
     cc_register_variadic_cfunc(vm, "fwprintf", (void *)fwprintf, 2, 0);
@@ -552,7 +546,5 @@ void register_wide_functions(VirtualMachine *vm) {
     cc_register_cfunc(vm, "vwprintf", (void *)wrap_vwprintf, 2, 0);
     cc_register_cfunc(vm, "vfwprintf", (void *)wrap_vfwprintf, 3, 0);
 #ifdef __linux__
-    cc_register_cfunc(vm, "wmempcpy", (void *)wmempcpy, 3, 0);
-    cc_register_cfunc(vm, "fgetws_unlocked", (void *)fgetws_unlocked, 3, 0);
 #endif
 }

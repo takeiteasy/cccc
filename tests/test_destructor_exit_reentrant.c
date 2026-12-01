@@ -4,14 +4,13 @@
 // already set and skips straight to the real host exit(). If the drain were
 // re-entered, d would run twice and re_entries would be 2, not 1.
 #include <stdlib.h>
-#include <unistd.h>
 
 static int re_entries;
 
 __attribute__((destructor)) void d(void) {
     re_entries++;
     if (re_entries > 1)
-        _exit(1);              // ran more than once -- recursion bug
+        _Exit(1);              // ran more than once -- recursion bug
     exit(re_entries == 1 ? 42
                          : 1); // re-enter wrap_exit from inside the destructor
 }

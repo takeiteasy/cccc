@@ -413,7 +413,7 @@ static int run_native_backend(VirtualMachine *vm, Obj *prog,
         // #1088: pthread is never linked otherwise -- the <threads.h> shims
         // (serialize_threads_shims, src/serialize_shims.c) call real
         // pthread_create/ pthread_mutex_*/pthread_cond_*/pthread_key_*
-        // directly, same as any guest program using <pthread.h> itself. This
+        // directly, as any pthread user would. This
         // stayed invisible for pthread until now for the same reason -lm did
         // (#1051): glibc >= 2.34 folds libpthread into libc.so.6 and macOS
         // always had it in libSystem, so every existing native pthread test
@@ -421,20 +421,6 @@ static int run_native_backend(VirtualMachine *vm, Obj *prog,
         // explicitly. Harmless where unnecessary, same rationale as -lm just
         // above.
         argv_push(&cc_args, "-pthread");
-        // #1147: iconv is never linked otherwise -- <iconv.h>'s iconv_open/
-        // iconv/iconv_close (include/iconv.h) are real, directly-called host
-        // functions under -c=native (no CCCC wrapper, unlike the VM's own
-        // FFI-resolved iconv), and macOS ships them in a separate libiconv
-        // rather than folding them into libSystem the way glibc folds them
-        // into libc itself -- verified directly (link fails on macOS without
-        // -liconv, succeeds with it; not needed at all on Linux). Unlike -lm/
-        // -pthread just above, this can't be forwarded unconditionally: glibc
-        // has no separate libiconv, so an unconditional -liconv would convert
-        // a macOS link gap into a Linux one. Mirrors this project's own build
-        // (Makefile's Darwin-only LDFLAGS += -liconv).
-#ifdef __APPLE__
-    argv_push(&cc_args, "-liconv");
-#endif
     }
     // #1064: plain `char` is signed under every one of CCCC's own type
     // rules (ty_char, src/type.c), but a real host's plain `char` isn't
@@ -831,18 +817,6 @@ static void usage(const char *argv0, int exit_code) {
     printf("\t                             to the host cc. LEVEL: 0..4.\n");
     printf("\t--trap-fp-divzero            Abort on float division by zero "
            "instead of IEEE +-Inf/NaN\n");
-    printf("\t--posix-emulation            Enable lossy/approximate emulation "
-           "of POSIX functions the\n");
-    printf("\t                             host doesn't natively support (e.g. "
-           "ppoll() on macOS). Off\n");
-    printf("\t                             by default: such functions are "
-           "undeclared/unregistered,\n");
-    printf("\t                             matching a native compiler on the "
-           "same host. Also restores\n");
-    printf("\t                             raw ioctl() passthrough for request "
-           "codes outside the\n");
-    printf("\t                             layout-verified allowlist (off by "
-           "default there too). VM-only.\n");
     printf("\nInline Assembly:\n");
     printf("\t-A/--asm-passthru   Compile asm(\"...\") statements via native C "
            "compiler\n");
@@ -1707,9 +1681,6 @@ int main(int argc, const char *argv[]) {
                         optarg);
                     usage(argv[0], 1);
                 }
-                break;
-            case 1117:   // --posix-emulation
-                flags |= CCCC_POSIX_EMULATION;
                 break;
             case 'r':    // --repl
                 repl_mode = 1;

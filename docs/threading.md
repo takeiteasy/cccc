@@ -5,15 +5,15 @@ VM runs one thread at a time under a global lock. Native output runs threads in
 parallel on real host threads.
 
 ```c
-#include <pthread.h>
+#include <threads.h>
 
-static void *work(void *arg) { *(int *)arg = 42; return NULL; }
+static int work(void *arg) { *(int *)arg = 42; return 0; }
 
 int main(void) {
     int out = 0;
-    pthread_t t;
-    pthread_create(&t, NULL, work, &out);
-    pthread_join(t, NULL);
+    thrd_t t;
+    thrd_create(&t, work, &out);
+    thrd_join(t, NULL);
     return out;
 }
 ```
@@ -28,8 +28,7 @@ cccc -c=native threads.c     # native: threads run in parallel
 | | VM | `-c=native`, `-m`, `-c=generated` |
 |---|---|---|
 | Execution | One thread at a time | Parallel |
-| `<pthread.h>` | VM-managed handles over host pthreads | The real host `<pthread.h>`[^1] |
-| `<threads.h>` | VM wrappers | A shim over the host `<pthread.h>`[^2] |
+| `<threads.h>` | VM wrappers over host pthreads | A shim over the host pthreads[^1] |
 | `_Thread_local`, `__thread` | Private copy per thread | Host thread-local storage |
 | `<stdatomic.h>` | Real atomic operations | Real atomic operations |
 | Data races | Mostly hidden | Real |
@@ -44,13 +43,8 @@ These release the lock while they wait:
 
 | Area | Calls |
 |---|---|
-| Threads | `pthread_join`, `thrd_join`, `thrd_sleep`, `thrd_yield` |
-| Locks | `pthread_mutex_lock`, `pthread_cond_wait` and `pthread_cond_timedwait`, `mtx_lock`, `cnd_wait` |
-| File and socket I/O | `read`, `write`, `pread`, `pwrite`, `readv`, `writev`, `poll`, `select`, `accept`, `connect` |
-| Processes and time | `wait`, `waitpid`, `sleep`, `usleep` |
-| Other blocking calls | Name lookups, message queues, SysV semaphores and queues, `aio_suspend` |
-
-Quick calls such as `close`, `lseek`, `stat` and `open` keep the lock.
+| Threads | `thrd_join`, `thrd_sleep`, `thrd_yield` |
+| Locks | `mtx_lock`, `mtx_timedlock`, `cnd_wait`, `cnd_timedwait` |
 
 ### Spinning
 
@@ -64,10 +58,17 @@ while (!atomic_load(&flag)) thrd_yield();    // works
 
 Wait with a mutex and condition variable, or call `thrd_yield()` in the loop.
 
+## Mutexes and once
+
+`mtx_init` takes `mtx_plain`, `mtx_recursive` and `mtx_timed`, alone or or-ed
+together (`mtx_plain | mtx_recursive`). A recursive mutex counts its locks;
+`mtx_timedlock` needs `mtx_timed`. `call_once` runs its function once across
+threads.
+
 ## What the lock gives
 
-- Blocking and wakeup behave as POSIX describes: `pthread_join` waits,
-  `pthread_cond_wait` wakes on a signal, a recursive mutex counts its locks.
+- `thrd_join` waits for the thread, `cnd_wait` wakes on a signal and a
+  recursive mutex counts its locks.
 - Each thread has its own stack and VM execution state.
 - Atomic operations stay atomic. `atomic_fetch_add`, `atomic_load` and the rest
   are real atomic operations on both back ends, with no lock needed.
@@ -77,12 +78,12 @@ Wait with a mutex and condition variable, or call `thrd_yield()` in the loop.
 
 `_Thread_local`, `__thread` and C23 `thread_local` give each thread a private
 copy that starts from the variable's initialiser. A block-scope thread-local
-must be `static` or `extern`. `pthread_key_create` and `tss_create` keys work
-with the usual destructors.
+must be `static` or `extern`. `tss_create` keys work with destructors, which
+run when a thread exits, not on a plain `return` from `main`.[^2]
 
 ## Race and deadlock checks
 
-`--thread-safety` (`-T`) turns on VM diagnostics. It is off by default.
+`--thread-safety` (`-T`) turns on VM diagnostics for `mtx_*` locks and shared accesses. It is off by default.
 
 | Check | Reported as |
 |---|---|
@@ -98,10 +99,6 @@ The VM hides many races because only one thread runs at a time. Code that
 passes in the VM can still race under `-c=native`. Build the native output with
 `-fsanitize=thread` to find them.
 
-## Blocking calls
-
-`read`, `write`, `pread`, `pwrite`, `readv`, `writev`, `preadv`, `pwritev`, `poll`, `accept`, `connect`, `wait`, `waitpid`, `sleep` and `usleep` release the lock while blocked. Non-blocking calls (`close`, `lseek`, `stat`, `open`, most socket control calls) hold it.
-
 ## Float division by zero
 
 Float and double division follows IEEE-754 by default: a finite value over `0.0` gives a correctly signed infinity (and raises `FE_DIVBYZERO`), `0.0/0.0` gives NaN (and raises `FE_INVALID`). `--trap-fp-divzero` makes a zero divisor abort with the `DIVISION BY ZERO` diagnostic integer division uses.
@@ -110,20 +107,16 @@ Float and double division follows IEEE-754 by default: a finite value over `0.0`
 
 | Feature | Guide |
 |---|---|
-| `<pthread.h>`, `<threads.h>` and `<stdatomic.h>` coverage | [stdlib.md](stdlib.md) |
+| `<threads.h>` and `<stdatomic.h>` coverage | [stdlib.md](stdlib.md) |
 | `_Thread_local`, `_Atomic` coverage | [coverage.md](coverage.md) |
 
 ## Limitations
 
-- A thread that spins without calling anything that blocks hangs in the VM
- .
+- A thread that spins without calling anything that blocks hangs in the VM; see [Spinning](#spinning).
 
-[^1]: `include/pthread.h` hands off to the host header, so the compiled program
-    calls host pthread functions directly with no VM layer. See
-    [headers.md](headers.md).
-[^2]: The host's own `<threads.h>` is never used: Darwin has none, and glibc's
+[^1]: The host's own `<threads.h>` is never used: Darwin has none, and glibc's
     error codes differ from CCCC's. `call_once` is a real function on both back
     ends. See [Serialized-output divergences](native-differences.md#behaviour-differences).
-[^3]: Signal handlers and `SIGEV_THREAD` notifications (`<aio.h>`, `<mqueue.h>`)
-    run on a VM thread at a safe point in the dispatch loop. They never start a
-    guest-visible pthread.
+[^2]: An explicit `thrd_exit()` on the main thread does run them.
+[^3]: Signal handlers run on a VM thread at a safe point in the dispatch loop.
+    They never start a guest-visible thread.

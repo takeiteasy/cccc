@@ -2553,46 +2553,6 @@ static inline int op_MALCA_fn(VirtualMachine *vm) {
     return 0;
 }
 
-// Shared by op_PMEMA_fn (direct `posix_memalign(...)` calls) and
-// cccc_ffi_posix_memalign (stdlib.c, #865) -- see cccc_vm_heap_malloc above.
-// Returns 0/EINVAL/ENOMEM, matching posix_memalign's own return convention.
-int cccc_vm_heap_posix_memalign(VirtualMachine *vm, void **memptr,
-                                size_t alignment, long long requested_size) {
-    // POSIX: alignment must be a power of two and a multiple of sizeof(void*).
-    if (alignment == 0 || (alignment & (alignment - 1)) != 0 ||
-        alignment % sizeof(void *) != 0)
-        return EINVAL;
-
-    if (requested_size == 0) {
-        // Implementation-defined: either NULL or a unique freeable pointer.
-        // Return a minimal unique allocation, matching glibc's behaviour.
-        requested_size = 1;
-    }
-
-    void *user_ptr = vm_heap_bump_alloc(vm, requested_size, alignment);
-    if (!user_ptr)
-        return ENOMEM;
-
-    *memptr = user_ptr;
-    if (vm->debug_vm) {
-        printf("PMEMA: allocated %zu bytes aligned to %zu at 0x%llx\n",
-               (size_t)requested_size, alignment, (long long)user_ptr);
-    }
-    return 0;
-}
-
-static inline int op_PMEMA_fn(VirtualMachine *vm) {
-    // posix_memalign: memptr in REG_A0, alignment in REG_A1, size in REG_A2,
-    // return status (0/EINVAL/ENOMEM) in REG_A0.
-    void    **memptr         = (void **)vm->regs[REG_A0];
-    size_t    alignment      = (size_t)vm->regs[REG_A1];
-    long long requested_size = vm->regs[REG_A2];
-    COMPTIME_CONTAIN(vm, memptr, sizeof(void *), true);
-    vm->regs[REG_A0] =
-        cccc_vm_heap_posix_memalign(vm, memptr, alignment, requested_size);
-    return 0;
-}
-
 // True if `ptr` has room for an AllocHeader below it inside the VM heap
 // arena, i.e. it is safe to read `((AllocHeader *)ptr) - 1` without running
 // off the front/back of the arena. Host-allocator pointers (e.g. from
@@ -2877,34 +2837,9 @@ static inline int op_CALC_fn(VirtualMachine *vm) {
     return 0;
 }
 
-// reallocarray(ptr, nmemb, size) (#699): routes through the VM heap the same
-// way malloc/calloc/realloc/aligned_alloc do, giving it full heap-safety
-// coverage (AllocHeader tracking, sorted_allocs). Unlike
-// CALC's plain nmemb*size, this checks for multiplication overflow before
-// delegating to op_REALC_fn -- overflow detection is the entire reason to
-// call reallocarray instead of realloc(ptr, nmemb*size), so silently
-// truncating it here would defeat the function's purpose.
-static inline int op_REALCA_fn(VirtualMachine *vm) {
-    // ptr in REG_A0 (passed through to REALC), nmemb in REG_A1, size in
-    // REG_A2, return in REG_A0.
-    long long nmemb = vm->regs[REG_A1];
-    long long size  = vm->regs[REG_A2];
-
-    if (nmemb < 0 || size < 0 || (size != 0 && nmemb > (INT64_MAX / size))) {
-        // Overflow (or a negative argument): the original allocation is left
-        // untouched and NULL is returned, matching real reallocarray/ENOMEM
-        // semantics -- unlike realloc(ptr, 0), this must NOT free ptr.
-        vm->regs[REG_A0] = 0;
-        return 0;
-    }
-
-    vm->regs[REG_A1] = nmemb * size;
-    return op_REALC_fn(vm);
-}
-
-// #865: cccc_ffi_calloc/realloc/reallocarray (stdlib.c) back a bare
-// calloc/realloc/reallocarray value escaping into a function pointer and
-// called indirectly -- unlike op_CALC_fn/op_REALC_fn/op_REALCA_fn above,
+// #865: cccc_ffi_calloc/realloc (stdlib.c) back a bare
+// calloc/realloc value escaping into a function pointer and
+// called indirectly -- unlike op_CALC_fn/op_REALC_fn above,
 // these are NOT register-based opcode glue but fresh, small orchestrations
 // built from the same shared primitives (cccc_vm_heap_malloc/
 // cccc_vm_heap_free), so the opcode functions above are untouched and their
@@ -2955,14 +2890,6 @@ void *cccc_vm_heap_realloc(VirtualMachine *vm, void *ptr, long long new_size) {
     memcpy(new_ptr, ptr, copy_size);
     cccc_vm_heap_free(vm, ptr);
     return new_ptr;
-}
-
-void *cccc_vm_heap_reallocarray(VirtualMachine *vm, void *ptr, long long nmemb,
-                                long long size) {
-    if (nmemb < 0 || size < 0 || (size != 0 && nmemb > (INT64_MAX / size)))
-        return NULL; // overflow/negative -- original ptr untouched, matches
-                     // op_REALCA_fn
-    return cccc_vm_heap_realloc(vm, ptr, nmemb * size);
 }
 
 // ========== Dynamic Object Size Opcode ==========

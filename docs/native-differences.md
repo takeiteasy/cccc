@@ -49,7 +49,6 @@ The emitted C behaves as the VM does, except:
 | `void` entry function falling off the end | Exit 0 | Whatever the ABI left in the return register |
 | `%L` on integer conversions | `L` is `ll` | Host libc: glibc agrees, BSD/Apple use 32 bits |
 | Zero-sized union through varargs | Consumes no slot | Host ABI passes a register; the read is garbage |
-| `ioctl` requests | Allowlist | Real `ioctl`, no allowlist |
 | `constructor(N)` priority | Honoured | Honoured by clang and Linux gcc; on gcc for macOS a dispatcher calls the constructors in priority order[^prio] |
 | `sizeof`/`_Alignof` of a host-header type in a bit-field width or initialized-global image | Folded against CCCC's layout | Stays folded |
 

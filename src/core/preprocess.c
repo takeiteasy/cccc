@@ -50,7 +50,6 @@
 #include <errno.h> // host <errno.h>, for init_errno_macros() (#813)
 #if !defined(_WIN32) && !defined(_WIN64)
 #include <dlfcn.h> // host <dlfcn.h>, for init_dlfcn_macros() (#1152)
-#include <time.h>  // host <time.h>, for init_time_macros() (#1282)
 #endif
 
 #define MAX_PP_NESTING 1000
@@ -3128,23 +3127,7 @@ static void register_stdlib_for_header(VirtualMachine *vm,
         {"register_fenv_functions", register_fenv_functions},
         {"register_locale_functions", register_locale_functions},
         {"register_math_functions", register_math_functions},
-        {"register_posix_functions", register_posix_functions},
-        {"register_posix_aio_functions", register_posix_aio_functions},
-        {"register_posix_dir_functions", register_posix_dir_functions},
-        {"register_posix_io_functions", register_posix_io_functions},
-        {"register_posix_ipc_functions", register_posix_ipc_functions},
-        {"register_posix_lang_functions", register_posix_lang_functions},
-        {"register_posix_mqueue_functions", register_posix_mqueue_functions},
-        {"register_posix_ndbm_functions", register_posix_ndbm_functions},
-        {"register_posix_net_functions", register_posix_net_functions},
-        {"register_posix_poll_functions", register_posix_poll_functions},
-        {"register_posix_sched_functions", register_posix_sched_functions},
-        {"register_posix_search_functions", register_posix_search_functions},
-        {"register_posix_spawn_functions", register_posix_spawn_functions},
-        {"register_posix_statfs_functions", register_posix_statfs_functions},
-        {"register_posix_wait_functions", register_posix_wait_functions},
-        {"register_posix_wordexp_functions", register_posix_wordexp_functions},
-        {"register_pthread_functions", register_pthread_functions},
+        {"register_errno_functions", register_errno_functions},
         {"register_threads_functions", register_threads_functions},
         {"register_signal_functions", register_signal_functions},
         {"register_stdio_functions", register_stdio_functions},
@@ -6747,38 +6730,6 @@ static void init_dlfcn_macros(VirtualMachine *vm) {
 #endif
 }
 
-// #1282: same reasoning as init_errno_macros/init_dlfcn_macros above --
-// CLOCK_REALTIME/CLOCK_MONOTONIC's numeric values are a real cross-platform
-// skew (e.g. glibc CLOCK_MONOTONIC == 1, Darwin's own <time.h> uses a
-// different numbering), not portable constants a bundled header can just
-// hardcode -- the same class of bug #779 fixed for errno codes and
-// include/signal.h:231 already calls out for sigprocmask()'s how-values.
-// Deriving them from this binary's own compile-time <time.h> makes the skew
-// structurally impossible: whichever platform builds cccc is the platform
-// whose real clock ids get baked in. CLOCK_PROCESS_CPUTIME_ID/
-// CLOCK_THREAD_CPUTIME_ID are real on both Darwin and glibc; CLOCK_BOOTTIME/
-// CLOCK_TAI/CLOCK_MONOTONIC_RAW are Linux-only and simply not injected on
-// Darwin, following the #824 no-lossy-emulation policy (an undefined guest
-// macro is a compile error, not a silently wrong integer).
-static void init_time_macros(VirtualMachine *vm) {
-#define T(name)                                                                \
-    define_macro(vm, "__CCCC_" #name "__", arena_format(vm, "%d", name))
-    T(CLOCK_REALTIME);
-    T(CLOCK_MONOTONIC);
-    T(CLOCK_PROCESS_CPUTIME_ID);
-    T(CLOCK_THREAD_CPUTIME_ID);
-#ifdef CLOCK_MONOTONIC_RAW /* Darwin + Linux, not POSIX */
-    T(CLOCK_MONOTONIC_RAW);
-#endif
-#ifdef CLOCK_BOOTTIME      /* Linux only */
-    T(CLOCK_BOOTTIME);
-#endif
-#ifdef CLOCK_TAI           /* Linux only */
-    T(CLOCK_TAI);
-#endif
-#undef T
-}
-
 typedef struct {
     const char *stem; // INT64 -> __INT64_TYPE__, __INT64_MAX__, ...
     const char *type;
@@ -6981,7 +6932,6 @@ void init_macros(VirtualMachine *vm) {
     init_fenv_macros(vm);
     init_errno_macros(vm);
     init_dlfcn_macros(vm);
-    init_time_macros(vm);
     define_macro(vm, "__C99_MACRO_WITH_VA_ARGS", "1");
     define_macro(vm, "__SIZEOF_DOUBLE__", "8");
     define_macro(vm, "__SIZEOF_FLOAT__", "4");
@@ -7030,21 +6980,6 @@ void init_macros(VirtualMachine *vm) {
     define_macro(vm, "__typeof", "typeof");
     define_macro(vm, "__volatile__", "volatile");
     define_macro(vm, "__CCCC__", "1");
-
-    // Expose whether --posix-emulation is set so headers can guard the
-    // declarations of POSIX functions that only exist on this host via a
-    // lossy/approximate emulation (e.g. ppoll()/sched_setscheduler() family
-    // on macOS) -- see poll.h and sched.h. Without the flag those functions
-    // are simply undeclared on hosts lacking the real primitive, matching
-    // what a native compiler on the same host would do (#824).
-    if (vm->flags & CCCC_POSIX_EMULATION)
-        define_macro(vm, "__CCCC_POSIX_EMULATION__", "1");
-
-    // Republish the host-side CCCC_HAS_NDBM build knob into the guest macro
-    // namespace so include/ndbm.h can guard itself on Linux (#871).
-#ifdef CCCC_HAS_NDBM
-    define_macro(vm, "__CCCC_HAS_NDBM__", "1");
-#endif
 
     // Same republishing for the libcurl knob: lets guest code (and tests)
     // tell URL #include/#embed-capable builds apart.
@@ -7153,30 +7088,12 @@ void init_macros(VirtualMachine *vm) {
     define_macro(vm, "_WIN64", "1");
 #endif
 
-    // POSIX feature-test macros (#732). CCCC's POSIX headers are always-on
-    // and ungated — these are predefined so third-party code that
-    // feature-tests before including them (e.g. `#if !defined(_XOPEN_SOURCE)`)
-    // sees the full POSIX.1-2008 / X/Open 7 surface CCCC actually exposes,
-    // rather than always seeing nothing. define_macro()/add_macro() silently
-    // overwrite on redefinition (no "redefined" diagnostic), so a user
-    // `-D`/`#define` of any of these before/instead of this point always
-    // wins — this is a default, not an override lock. Not defined on
-    // Windows, where the POSIX headers themselves are unavailable.
-#ifndef _WIN32
-    define_macro(vm, "_POSIX_C_SOURCE", "200809L");
-    define_macro(vm, "_POSIX_SOURCE", "1");
-    define_macro(vm, "_XOPEN_SOURCE", "700");
-    define_macro(vm, "_DEFAULT_SOURCE", "1");
-#endif
-
 #ifdef __linux__
     define_macro(vm, "__linux__", "1");
     define_macro(vm, "PLATFORM_LINUX", "1");
 #endif
 #ifdef __APPLE__
     define_macro(vm, "__APPLE__", "1");
-    // Darwin feature test macros for system header compatibility
-    define_macro(vm, "_DARWIN_C_SOURCE", "1");
     define_macro(vm, "__DARWIN_64_BIT_INO_T", "1");
 #endif
 #ifdef __FreeBSD__

@@ -37,7 +37,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [vm-heap.md](vm-heap.md) | The VM heap, `alloca`/VLA reclamation, `-V` |
 | [ffi.md](ffi.md) | `--ffi-allow`, `--ffi-deny`, `--disable-ffi`, FFI error handling |
 | [warnings.md](warnings.md) | `-W` categories, `-Werror`, pragma suppression |
-| [threading.md](threading.md) | Threads, the global lock, `--thread-safety`, `<pthread.h>`, `<threads.h>`, atomics |
+| [threading.md](threading.md) | Threads, the global lock, `--thread-safety`, `<threads.h>`, atomics |
 
 **Native output and headers**
 
@@ -59,7 +59,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [attributes.md](attributes.md) | *hub* — `__attribute__` and `[[...]]` support |
 | [types.md](types.md) | Type compatibility, `_Generic` |
 | [coverage.md](coverage.md) | C89–C23 and extension support table |
-| [stdlib.md](stdlib.md) | Standard-library and POSIX header support table |
+| [stdlib.md](stdlib.md) | Standard-library (C23 headers) support table |
 | [benchmarks.md](benchmarks.md) | Compile speed and VM run speed against a host compiler |
 
 **Contributing**

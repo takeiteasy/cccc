@@ -5,22 +5,22 @@
 // the literal `free(...)` call syntax) and fall through to the raw host
 // libc function -- fatal for free()/realloc() since a VM-heap pointer's
 // preceding bytes are cccc's own AllocHeader, not a real libmalloc chunk.
-// Exercises the exact motivating idiom (tss_create(&key, free) /
-// pthread_key_create(&key, free), an idiomatic and fully valid C11 pattern)
+// Exercises the exact motivating idiom (tss_create(&key, free), an
+// idiomatic and fully valid C11 pattern)
 // plus every direct/indirect combination across the malloc family, with the
 // VM heap enabled (the default -- this test intentionally does NOT pass -V).
 #include <stdlib.h>
-#include <pthread.h>
+#include <threads.h>
 
-static pthread_key_t g_key;
+static tss_t g_key;
 
-static void *worker(void *arg) {
+static int worker(void *arg) {
     int *slot = malloc(sizeof(int));
     if (!slot)
-        return (void *)1;
+        return 1;
     *slot = *(int *)arg;
-    pthread_setspecific(g_key, slot);
-    return NULL;
+    tss_set(g_key, slot);
+    return 0;
 }
 
 int main(void) {
@@ -73,20 +73,19 @@ int main(void) {
     fp(e);
 
     // The idiom that motivated #865: passing free itself (not a wrapper) as
-    // a TSS/pthread-key destructor -- tss_create(&key, free) /
-    // pthread_key_create(&key, free), fully valid, idiomatic C11. The
-    // destructor fires on the worker thread's exit via #861's
+    // a TSS destructor -- tss_create(&key, free), fully valid, idiomatic C11.
+    // The destructor fires on the worker thread's exit via #861's
     // run_tss_destructors -> cccc_call_guest_callback path, landing on
     // exactly the indirect-call route this test exercises above.
-    if (pthread_key_create(&g_key, free) != 0)
+    if (tss_create(&g_key, free) != thrd_success)
         return 9;
-    pthread_t t;
-    int       val = 55;
-    if (pthread_create(&t, NULL, worker, &val) != 0)
+    thrd_t t;
+    int    val = 55;
+    if (thrd_create(&t, worker, &val) != thrd_success)
         return 10;
-    if (pthread_join(t, NULL) != 0)
+    if (thrd_join(t, NULL) != thrd_success)
         return 11;
-    pthread_key_delete(g_key);
+    tss_delete(g_key);
 
     return 42;
 }

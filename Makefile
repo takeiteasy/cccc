@@ -9,8 +9,7 @@
 # Optional features are detected here:
 #   libbacktrace   vendor/libbacktrace submodule (CCCC_HAS_BACKTRACE=0 opts out)
 #   readline       REPL line editing (pkg-config, then Homebrew keg paths)
-#   curl, ndbm            opt-in: CCCC_HAS_CURL=1, CCCC_HAS_NDBM=1 (same
-#                         variables as build.c)
+#   curl           opt-in: CCCC_HAS_CURL=1 (same variable as build.c)
 # A fresh clone with a system `cc` and libffi always produces a working
 # compiler.
 
@@ -40,9 +39,7 @@ endif
 LDFLAGS := -pthread
 
 ifeq ($(UNAME_S),Darwin)
-	# iconv() symbols resolve at link time via libiconv on macOS; glibc ships
-	# iconv in libc itself.
-	LDFLAGS += -liconv -framework CoreServices
+	LDFLAGS += -framework CoreServices
 else
 	CFLAGS += -fgnu89-inline -D_DEFAULT_SOURCE -D_POSIX_C_SOURCE=200809L
 	LDFLAGS += -lm
@@ -108,14 +105,6 @@ endif
 ifneq ($(filter-out 0,$(CCCC_HAS_CURL)),)
 	CFLAGS += -DCCCC_HAS_CURL=1 $(shell $(PKG_CONFIG) --cflags libcurl 2>/dev/null)
 	LDFLAGS += $(or $(shell $(PKG_CONFIG) --libs libcurl 2>/dev/null),-lcurl)
-endif
-
-# Opt-in ndbm on Linux (libgdbm-compat); macOS ships ndbm in libc.
-ifneq ($(filter-out 0,$(CCCC_HAS_NDBM)),)
-	CFLAGS += -DCCCC_HAS_NDBM=1
-	ifneq ($(UNAME_S),Darwin)
-		LDFLAGS += -lgdbm_compat
-	endif
 endif
 
 # --version stamp; absent in release tarballs (no .git).

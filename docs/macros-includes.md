@@ -21,16 +21,16 @@ The header and its types exist only in the comptime unit:
 
 ```c
 #pragma cccc comptime begin
-#include <glob.h>
+#include <locale.h>
 #pragma cccc comptime end
 
 [[cccc::comptime]]
-int glob_struct_nonempty(void) {
-    return (int)sizeof(glob_t) > 0;   // glob_t is available here
+int lconv_nonempty(void) {
+    return (int)sizeof(struct lconv) > 0;   // struct lconv is available here
 }
 
-int main(void) {                      // glob_t is NOT defined here
-    return glob_struct_nonempty() ? 42 : 1;
+int main(void) {                      // struct lconv is NOT defined here
+    return lconv_nonempty() ? 42 : 1;
 }
 ```
 
@@ -42,16 +42,16 @@ The header is in both:
 
 ```c
 #pragma cccc shared begin
-#include <glob.h>
+#include <locale.h>
 #pragma cccc shared end
 
 [[cccc::comptime]]
-int glob_struct_nonempty(void) { return (int)sizeof(glob_t) > 0; }
+int lconv_nonempty(void) { return (int)sizeof(struct lconv) > 0; }
 
 int main(void) {
-    glob_t g;            // also available at runtime
-    (void)g;
-    return glob_struct_nonempty() ? 42 : 1;
+    struct lconv l;      // also available at runtime
+    (void)l;
+    return lconv_nonempty() ? 42 : 1;
 }
 ```
 

@@ -23,7 +23,6 @@
 
 #include "./internal.h"
 #include <fenv.h>   // host fenv.h -- #832, cc_run()'s pre-execution reset
-#include <getopt.h> // host getopt.h -- #1041, cccc_reset_getopt_state()
 #if !defined(_WIN32) && !defined(_WIN64)
 #include <pthread.h>
 #include <stdatomic.h>
@@ -653,67 +652,6 @@ dispatch:
         }
         if (_still_pending)
             _cccc_any_pending = 1;
-    }
-
-    /* Poll pending SIGEV_THREAD notifications (#870) -- same safe point and
-       same shape as the pending-signal poll just above: a host notification
-       thread (aio_*()/mq_notify(), src/stdlib/posix_aio.c/posix_mqueue.c) can
-       only latch a cookie async-signal-safely, so the guest
-       sigev_notify_function is actually invoked here, one notification per
-       re-entry. Shares the pending-signal poll's async-delivery hazard -- this
-       can land between ANY two bytecode instructions, not just a call boundary
-       -- and shares its fix (#877): cccc_signal_push_async_frame snapshots the
-       full register file into a SigFrame before REG_A0 is overwritten below,
-       and cccc_signal_poll_handler_returns (called at the top of this same
-       dispatch loop, gated on vm->sig_depth != 0) restores it once the guest
-       sigev_notify_function genuinely returns. As with the pending-signal poll,
-       a full frame stack defers this notification (leaves it pending) rather
-       than delivering with unsaved registers. */
-    if (__builtin_expect(_cccc_sigev_any_pending != 0, 0)) {
-        _cccc_sigev_any_pending = 0;
-        for (int _idx = 0; _idx < CCCC_SIGEV_MAX; _idx++) {
-            if (!_cccc_sigev_pending[_idx])
-                continue;
-            if (vm->sig_depth >= CCCC_SIG_FRAME_MAX) {
-                _cccc_sigev_any_pending =
-                    1; /* defer -- retry once a frame frees up */
-                break;
-            }
-            _cccc_sigev_pending[_idx] = 0;
-            long long _sigev_fn = 0, _sigev_sival_addr = 0;
-            if (!cccc_sigev_cookie_guest_fn(_idx, &_sigev_fn,
-                                            &_sigev_sival_addr))
-                continue; /* cancelled/deregistered since the trampoline fired
-                           */
-            Pc _sigev_target = cc_byte_offset_to_pc(_sigev_fn);
-            if (_sigev_target == CCCC_INVALID_PC ||
-                _sigev_target > vm->text_ptr) {
-                fprintf(stderr, "error: invalid sigev_notify_function\n");
-                cccc_sigev_cookie_free(_idx);
-                continue;
-            }
-            if (check_stack_overflow(vm, 1))
-                VM_TRAP_OR_RETURN(-1);
-            *--vm->sp = (long long)vm->pc;
-            cccc_signal_push_async_frame(
-                vm); /* snapshot regs before REG_A0 is clobbered below */
-            /* union sigval is passed by reference (struct/union-by-value
-               ABI, see cccc_sigev_cookie_guest_fn's comment) -- REG_A0 is
-               the address of the cookie's persistent storage, not its
-               8 raw bytes. */
-            vm->regs[REG_A0] = _sigev_sival_addr;
-            cccc_sigev_cookie_free(
-                _idx); /* one-shot, matches POSIX semantics */
-            vm->pc = _sigev_target;
-            /* Other notifications may still be pending behind this one. */
-            for (int _k = 0; _k < CCCC_SIGEV_MAX; _k++) {
-                if (_cccc_sigev_pending[_k]) {
-                    _cccc_sigev_any_pending = 1;
-                    break;
-                }
-            }
-            goto dispatch;
-        }
     }
 
     if (vm->flags & CCCC_ENABLE_DEBUGGER) {
@@ -2326,8 +2264,7 @@ void cc_load_stdlib(VirtualMachine *vm) {
     register_fenv_functions(vm);
     register_locale_functions(vm);
     register_math_functions(vm);
-    register_posix_functions(vm);
-    register_pthread_functions(vm);
+    register_errno_functions(vm);
     register_threads_functions(vm);
     register_signal_functions(vm);
     register_stdio_functions(vm);
@@ -2682,29 +2619,7 @@ static void cc_run_atexit_entries(VirtualMachine *vm) {
     }
 }
 
-// #1041: see the declaration comment in internal.h. optind=1 alone is
-// sufficient on glibc (it resets getopt's internal scan-state cursor the
-// moment it notices optind went backwards) but not on the BSD/macOS
-// getopt(), which needs the separate optreset flag to actually restart a
-// scan already in progress (e.g. mid-cluster on "-Iinclude"); optreset
-// exists only on BSD-derived <getopt.h>/<unistd.h>, not glibc, hence the
-// #ifdef. opterr is reset to 1 (the C library default -- prints its own
-// "unrecognized option" diagnostics) since cccc's own arg parsing
-// (main.c) deliberately sets opterr=0 to suppress those and handle errors
-// itself; a guest program has no such special handling and expects the
-// default.
-void cccc_reset_getopt_state(void) {
-    optind = 1;
-    opterr = 1;
-    optopt = 0;
-#if defined(__APPLE__) || defined(__FreeBSD__) || defined(__OpenBSD__) ||      \
-    defined(__NetBSD__)
-    optreset = 1;
-#endif
-}
-
 void cccc_reset_run_state(VirtualMachine *vm) {
-    cccc_reset_getopt_state();
     reset_cdata(vm);
 }
 

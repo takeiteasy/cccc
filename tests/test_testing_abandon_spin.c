@@ -3,39 +3,45 @@
 // CCCC_EXPECT_STDERR: ^ok 2 - after
 // A worker released to spin as its test fails is stopped: it neither holds
 // the GIL against later tests nor keeps running during them.
-#include <pthread.h>
-#include <unistd.h>
+#include <threads.h>
+#include <time.h>
 
-static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t  cv = PTHREAD_COND_INITIALIZER;
+static mtx_t           mu;
+static cnd_t           cv;
 static int             go;
 static volatile long   counter;
 
-static void *spin(void *arg) {
-    pthread_mutex_lock(&mu);
+static void ms(long n) {
+    thrd_sleep(&(struct timespec){0, n * 1000000L}, 0);
+}
+
+static int spin(void *arg) {
+    mtx_lock(&mu);
     while (!go)
-        pthread_cond_wait(&cv, &mu);
-    pthread_mutex_unlock(&mu);
+        cnd_wait(&cv, &mu);
+    mtx_unlock(&mu);
     for (;;)
         counter++;
-    return arg;
+    return 0;
 }
 
 [[cccc::test]]
 void fails(void) {
-    pthread_t t;
-    pthread_create(&t, 0, spin, 0);
-    usleep(20000);
-    pthread_mutex_lock(&mu);
+    thrd_t t;
+    mtx_init(&mu, mtx_plain);
+    cnd_init(&cv);
+    thrd_create(&t, spin, 0);
+    ms(20);
+    mtx_lock(&mu);
     go = 1;
-    pthread_cond_signal(&cv);
-    pthread_mutex_unlock(&mu);
+    cnd_signal(&cv);
+    mtx_unlock(&mu);
     Assert(0);
 }
 
 [[cccc::test]]
 void after(void) {
     long before = counter;
-    usleep(50000);
+    ms(50);
     Assert(counter == before);
 }

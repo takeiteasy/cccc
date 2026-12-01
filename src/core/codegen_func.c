@@ -75,11 +75,10 @@ typedef struct {
 } IntrinsicStub;
 
 static IntrinsicStub intrinsic_stubs[] = {
-    {"signal", VSIGNAL, false, 0},     {"raise", VRAISE, true, 0},
-    {"longjmp", LONGJMP, false, 0},    {"_longjmp", LONGJMP, false, 0},
-    {"siglongjmp", LONGJMP, false, 0}, {"dlopen", DLOPEN, false, 0},
-    {"dlsym", DLSYM, false, 0},        {"dlclose", DLCLOSE, false, 0},
-    {"dlerror", DLERROR, false, 0},
+    {"signal", VSIGNAL, false, 0},  {"raise", VRAISE, true, 0},
+    {"longjmp", LONGJMP, false, 0}, {"_longjmp", LONGJMP, false, 0},
+    {"dlopen", DLOPEN, false, 0},   {"dlsym", DLSYM, false, 0},
+    {"dlclose", DLCLOSE, false, 0}, {"dlerror", DLERROR, false, 0},
 };
 
 void cc_reset_intrinsic_stubs(void) {
@@ -116,8 +115,7 @@ Pc cc_intrinsic_stub_addr(VirtualMachine *vm, Obj *target) {
 void cc_reject_setjmp_address(VirtualMachine *vm, Node *node) {
     Obj *fn = node->var;
     if (obj_is_reserved_builtin(fn, "setjmp") ||
-        obj_is_reserved_builtin(fn, "_setjmp") ||
-        obj_is_reserved_builtin(fn, "sigsetjmp"))
+        obj_is_reserved_builtin(fn, "_setjmp"))
         error_tok(vm, node->tok, "cannot take the address of '%s'", fn->name);
 }
 

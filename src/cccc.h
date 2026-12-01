@@ -80,11 +80,7 @@ extern "C" {
     X(MSET, 0) /* memset to 0: dest=REG_A0, count=REG_A2; backs ND_MEMZERO */        \
     X(REALC, 0)                                                                      \
     X(CALC, 0)                                                                       \
-    X(REALCA,                                                                        \
-      0) /* reallocarray: ptr=A0, nmemb=A1, size=A2, result=A0 (#699) */             \
     X(MALCA, 0) /* aligned_alloc: size=A0, alignment=A1, result=A0 */                \
-    X(PMEMA,                                                                         \
-      0) /* posix_memalign: memptr=A0, alignment=A1, size=A2, result=A0 */           \
     /* Type conversion instructions (in-register) */                                 \
     X(SX1, 1)   /* Sign extend 1 byte to 8 bytes */                                  \
     X(SX2, 1)   /* Sign extend 2 bytes to 8 bytes */                                 \
@@ -456,24 +452,6 @@ typedef enum {
         (1 << 25),        // 0x02000000 - Abort on float division by zero
                           // (--trap-fp-divzero); IEEE-754 semantics (+-Inf/NaN)
                           // are the default and are not UB, so this is opt-in
-    CCCC_POSIX_EMULATION =
-        (1 << 26),        // 0x04000000 - Enable lossy/approximate emulation of
-                          // POSIX functions the host doesn't natively support
-                          // (--posix-emulation). Off by default: such functions
-                          // are simply undeclared/unregistered, matching what a
-                          // native compiler on the same host would do. Also
-                          // restores raw ioctl() passthrough for request codes
-    // outside wrap_ioctl's layout-verified allowlist (#795,
-    // src/stdlib/posix_io.c) -- off by default there too, for
-    // the same "don't risk an unverified host ABI without
-    // being asked" reason. Honoured under -c=native too
-    // (#1140): serialize_posix_compat_shims
-    // (src/serialize_shims.c) ports the same ppoll/sched_*
-    // emulation the VM uses into the emitted C on a host lacking
-    // the real symbol. The ioctl-passthrough use above stays
-    // VM-only -- the host ioctl() -c=native calls directly has no
-    // allowlist either way, so there is nothing for the
-    // flag to restore there.
 } CCCCFlags;
 
 /*!
@@ -3095,10 +3073,6 @@ typedef struct Compiler {
                              // setjmp)
     Obj  *builtin__longjmp;  // Builtin _longjmp (POSIX alias, same semantics as
                              // longjmp)
-    Obj  *builtin_sigsetjmp; // Builtin sigsetjmp (aliases SETJMP on the VM;
-                             // savemask discarded -- real host sigsetjmp under
-                             // -c=native)
-    Obj  *builtin_siglongjmp; // Builtin siglongjmp (aliases LONGJMP on the VM)
     Obj  *builtin_signal;     // VM-managed signal() registration
     Obj  *builtin_raise;      // VM-managed raise() delivery
     Obj  *builtin_dlopen;     // VM-managed dlopen

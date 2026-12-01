@@ -60,7 +60,6 @@ const struct option cccc_long_options[] = {
     {"embed-limit", required_argument, 0, 1048},
     {"embed-hard-limit", no_argument, 0, 1060},
     {"optimize", optional_argument, 0, 'O'},
-    {"posix-emulation", no_argument, 0, 1117},
     {"macro-recursion-limit", required_argument, 0, 1115},
     {"repl", no_argument, 0, 'r'},
     {"std", required_argument, 0, 's'},

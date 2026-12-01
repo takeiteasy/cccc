@@ -5,16 +5,14 @@
 #error "<threads.h> is only available on POSIX targets in CCCC"
 #endif
 
-/* #1070: angle-bracket for a correct #include_next hand-off under real GCC. */
-#include <pthread.h>
 #include "time.h"
 #include <errno.h>
 
-/* C11 thread type backed by the existing pthread VM implementation */
-typedef pthread_t thrd_t;
+/* A thread handle: the VM's thread record. */
+typedef void *thrd_t;
 
 /* Thread-specific storage key */
-typedef pthread_key_t tss_t;
+typedef unsigned int tss_t;
 typedef void (*tss_dtor_t)(void *);
 
 /* C11 7.26.1p7: minimum number of destructor-call passes per thread exit,

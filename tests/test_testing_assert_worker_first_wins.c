@@ -3,17 +3,17 @@
 // CCCC_EXPECT_STDERR: ^not ok 1 - both_fail
 // CCCC_REJECT_STDERR: main failed second
 // The first failing Assert's message is the one reported.
-#include <pthread.h>
+#include <threads.h>
 
-static void *worker(void *arg) {
+static int worker(void *arg) {
     AssertMsg(0, "worker failed first");
-    return arg;
+    return 0;
 }
 
 [[cccc::test]]
 void both_fail(void) {
-    pthread_t t;
-    pthread_create(&t, 0, worker, 0);
-    pthread_join(t, 0);
+    thrd_t t;
+    thrd_create(&t, worker, 0);
+    thrd_join(t, 0);
     AssertMsg(0, "main failed second");
 }

@@ -1059,10 +1059,9 @@ static void serialize_reloc_init(FILE *f, VirtualMachine *vm,
 
     fprintf(f, "(");
     serialize_type(f, ctx, ty);
-    bool is_longjmp = !target->is_definition && !target->is_local &&
-                      (!strcmp(target->name, "longjmp") ||
-                       !strcmp(target->name, "_longjmp") ||
-                       !strcmp(target->name, "siglongjmp"));
+    bool is_longjmp =
+        !target->is_definition && !target->is_local &&
+        (!strcmp(target->name, "longjmp") || !strcmp(target->name, "_longjmp"));
     fprintf(f, ")((char *)&%s + %lld)", is_longjmp ? "_longjmp" : target->name,
             (long long)rel->addend);
 }

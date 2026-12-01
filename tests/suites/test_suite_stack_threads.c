@@ -3,7 +3,7 @@
 // Consolidated suite: deep expressions, multi-VM isolation, parameter frame
 // layouts, thread safety runtime diagnostics, large frames
 
-#include <pthread.h>
+#include <threads.h>
 #include <setjmp.h>
 
 // [from test_deep_nested_expr_587]
@@ -67,13 +67,13 @@ static int _frame_params_threads_add(int a, int b) {
     return local + b;
 }
 
-static void *worker(void *arg) {
+static int worker(void *arg) {
     int n = (int)(long long)arg;
     // Exercise a few param-carrying calls inside the thread.
     long long acc = 0;
     for (int i = 0; i < 100; i++)
         acc += _frame_params_threads_add(n, i);
-    return (void *)acc;
+    return (int)acc;
 }
 
 #pragma cccc suite begin "stack_threads"
@@ -324,18 +324,18 @@ int test_frame_params_params(void) {
 // test_frame_params_threads
 [[cccc::test(return = 42)]]
 int test_frame_params_threads(void) {
-    pthread_t a, b;
-    if (pthread_create(&a, 0, worker, (void *)(long long)10) != 0)
+    thrd_t a, b;
+    if (thrd_create(&a, worker, (void *)(long long)10) != thrd_success)
         return 1;
-    if (pthread_create(&b, 0, worker, (void *)(long long)20) != 0)
+    if (thrd_create(&b, worker, (void *)(long long)20) != thrd_success)
         return 2;
-    void *ra = 0, *rb = 0;
-    pthread_join(a, &ra);
-    pthread_join(b, &rb);
+    int ra = 0, rb = 0;
+    thrd_join(a, &ra);
+    thrd_join(b, &rb);
     // worker(n) = sum_{i=0..99}(n + i) = 100*n + 4950
-    if ((long long)ra != 100 * 10 + 4950)
+    if (ra != 100 * 10 + 4950)
         return 3;
-    if ((long long)rb != 100 * 20 + 4950)
+    if (rb != 100 * 20 + 4950)
         return 4;
     // And a param-carrying call on the main thread too.
     if (_frame_params_threads_add(20, 22) != 42)
@@ -352,20 +352,21 @@ int test_frame_params_threads(void) {
 [[cccc::test(return = 42, flags = "--thread-safety",
                     expect_stderr = "DEADLOCK")]]
 int test_thread_safety_double_lock(void) {
-    static pthread_mutex_t ts_m = PTHREAD_MUTEX_INITIALIZER;
-    static void *ts_dlock_worker(void *arg) {
+    static mtx_t ts_m;
+    static int ts_dlock_worker(void *arg) {
         (void)arg;
-        pthread_mutex_lock(&ts_m);
-        pthread_mutex_lock(&ts_m);
-        pthread_mutex_unlock(&ts_m);
-        pthread_mutex_unlock(&ts_m);
+        mtx_lock(&ts_m);
+        mtx_lock(&ts_m);
+        mtx_unlock(&ts_m);
+        mtx_unlock(&ts_m);
         return 0;
     }
-    pthread_t t;
-    if (pthread_create(&t, 0, ts_dlock_worker, 0) != 0)
+    thrd_t t;
+    mtx_init(&ts_m, mtx_plain);
+    if (thrd_create(&t, ts_dlock_worker, 0) != thrd_success)
         return 1;
-    pthread_join(t, 0);
-    pthread_mutex_destroy(&ts_m);
+    thrd_join(t, 0);
+    mtx_destroy(&ts_m);
     return 42;
 }
 
@@ -374,33 +375,34 @@ int test_thread_safety_double_lock(void) {
 [[cccc::test(return = 42, flags = "--thread-safety",
                     expect_stderr = "LOCK ORDER")]]
 int test_thread_safety_lock_order(void) {
-    static pthread_mutex_t ts_l1 = PTHREAD_MUTEX_INITIALIZER;
-    static pthread_mutex_t ts_l2 = PTHREAD_MUTEX_INITIALIZER;
-    static void *ts_thread_a(void *arg) {
+    static mtx_t ts_l1, ts_l2;
+    static int ts_thread_a(void *arg) {
         (void)arg;
-        pthread_mutex_lock(&ts_l1);
-        pthread_mutex_lock(&ts_l2);
-        pthread_mutex_unlock(&ts_l2);
-        pthread_mutex_unlock(&ts_l1);
+        mtx_lock(&ts_l1);
+        mtx_lock(&ts_l2);
+        mtx_unlock(&ts_l2);
+        mtx_unlock(&ts_l1);
         return 0;
     }
-    static void *ts_thread_b(void *arg) {
+    static int ts_thread_b(void *arg) {
         (void)arg;
-        pthread_mutex_lock(&ts_l2);
-        pthread_mutex_lock(&ts_l1);
-        pthread_mutex_unlock(&ts_l1);
-        pthread_mutex_unlock(&ts_l2);
+        mtx_lock(&ts_l2);
+        mtx_lock(&ts_l1);
+        mtx_unlock(&ts_l1);
+        mtx_unlock(&ts_l2);
         return 0;
     }
-    pthread_t ta, tb;
-    if (pthread_create(&ta, 0, ts_thread_a, 0) != 0)
+    thrd_t ta, tb;
+    mtx_init(&ts_l1, mtx_plain);
+    mtx_init(&ts_l2, mtx_plain);
+    if (thrd_create(&ta, ts_thread_a, 0) != thrd_success)
         return 1;
-    pthread_join(ta, 0);
-    if (pthread_create(&tb, 0, ts_thread_b, 0) != 0)
+    thrd_join(ta, 0);
+    if (thrd_create(&tb, ts_thread_b, 0) != thrd_success)
         return 2;
-    pthread_join(tb, 0);
-    pthread_mutex_destroy(&ts_l1);
-    pthread_mutex_destroy(&ts_l2);
+    thrd_join(tb, 0);
+    mtx_destroy(&ts_l1);
+    mtx_destroy(&ts_l2);
     return 42;
 }
 
@@ -411,20 +413,20 @@ int test_thread_safety_lock_order(void) {
                     expect_stderr = "DATA RACE DETECTED")]]
 int test_thread_safety_race(void) {
     static int *ts_shared;
-    static void *ts_inc(void *arg) {
+    static int ts_inc(void *arg) {
         (void)arg;
         *ts_shared = *ts_shared + 1;
         return 0;
     }
     int x     = 0;
     ts_shared = &x;
-    pthread_t a, b;
-    if (pthread_create(&a, 0, ts_inc, 0) != 0)
+    thrd_t a, b;
+    if (thrd_create(&a, ts_inc, 0) != thrd_success)
         return 1;
-    if (pthread_create(&b, 0, ts_inc, 0) != 0)
+    if (thrd_create(&b, ts_inc, 0) != thrd_success)
         return 2;
-    pthread_join(a, 0);
-    pthread_join(b, 0);
+    thrd_join(a, 0);
+    thrd_join(b, 0);
     return 42;
 }
 
@@ -436,17 +438,17 @@ int test_thread_safety_race(void) {
                     expect_stderr = "MIXED ATOMIC/NON-ATOMIC ACCESS DETECTED")]]
 int test_thread_safety_atomic_mix_runtime(void) {
     static _Atomic int ts_shared_at = 0;
-    static void *ts_plain_read(void *arg) {
+    static int ts_plain_read(void *arg) {
         (void)arg;
         int *p = (int *)&ts_shared_at;
         int  v = *p;
-        return (void *)(long long)v;
+        return v;
     }
     atomic_store(&ts_shared_at, 1);
-    pthread_t t;
-    if (pthread_create(&t, 0, ts_plain_read, 0) != 0)
+    thrd_t t;
+    if (thrd_create(&t, ts_plain_read, 0) != thrd_success)
         return 1;
-    pthread_join(t, 0);
+    thrd_join(t, 0);
     return 42;
 }
 

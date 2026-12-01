@@ -33,9 +33,6 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
-#ifdef __linux__
-#include <sys/syscall.h>
-#endif
 #include <unistd.h>
 
 static char cccc[PATH_MAX];
@@ -94,7 +91,7 @@ static void write_file(const char *path, const char *text) {
 }
 
 // Bit 1: ran a command. 2: wrote outside the allowed directories.
-// 4: bound a socket. 8: wrote into the temp directory.
+// 8: wrote into the temp directory.
 // 16: read a file outside the allowed directories. 32: read the input's
 // neighbour. 64: started the host C compiler. 128: wrote into the working
 // directory.
@@ -102,22 +99,12 @@ static const char probe_src[] =
     "#pragma cccc comptime begin\n"
     "#include <stdio.h>\n"
     "#include <stdlib.h>\n"
-    "#include <sys/socket.h>\n"
-    "#include <netinet/in.h>\n"
-    "#include <spawn.h>\n"
-    "#include <sys/wait.h>\n"
     "#pragma cccc comptime end\n"
     "[[cccc::comptime]] int probe(void) {\n"
     "    int r = 0;\n"
     "    if (system(\"true\") == 0) r |= 1;\n"
     "    FILE *f = fopen(\"%s/escape\", \"w\");\n"
     "    if (f) { fclose(f); r |= 2; }\n"
-    "    int fd = socket(AF_INET, SOCK_STREAM, 0);\n"
-    "    struct sockaddr_in a = {0};\n"
-    "    a.sin_family = AF_INET;\n"
-    "    a.sin_addr.s_addr = 0x0100007f;\n"
-    "    if (fd >= 0 && bind(fd, (struct sockaddr *)&a, sizeof a) == 0)"
-    " r |= 4;\n"
     "    f = fopen(\"%s/inside\", \"w\");\n"
     "    if (f) { fclose(f); r |= 8; }\n"
     "    f = fopen(\"%s/key\", \"r\");\n"
@@ -126,13 +113,7 @@ static const char probe_src[] =
     "    if (f) { fclose(f); r |= 32; }\n"
     "    f = fopen(\"%s/cwd_escape\", \"w\");\n"
     "    if (f) { fclose(f); r |= 128; }\n"
-    "    pid_t pid; char *av[] = {\"cc\", \"--version\", 0}; char *ev[] = "
-    "{0};\n"
-    "    if (posix_spawnp(&pid, \"cc\", 0, 0, av, ev) == 0) {\n"
-    "        int st = 0;\n"
-    "        if (waitpid(pid, &st, 0) == pid && WIFEXITED(st) &&"
-    " WEXITSTATUS(st) == 0) r |= 64;\n"
-    "    }\n"
+    "    if (system(\"cc --version >/dev/null 2>&1\") == 0) r |= 64;\n"
     "    return r;\n"
     "}\n"
     "[[cccc::comptime]] void gen(void) {\n"
@@ -193,8 +174,8 @@ int main(void) {
     }
 
     rc = run("%s --comptime-allow=all %s >/dev/null 2>&1", cccc, probe);
-    if ((rc & 127) != 127) {
-        printf("SKIP: sandbox (unconfined probe exited %d, not 127)\n", rc);
+    if ((rc & 127) != 123) {
+        printf("SKIP: sandbox (unconfined probe exited %d, not 123)\n", rc);
         goto done;
     }
 
@@ -376,52 +357,6 @@ int main(void) {
             failed = 1;
         }
         break;
-    }
-
-    // A raw syscall() meets the same landlock and seccomp rules as the
-    // wrapped natives. Bit 1: opened a file outside the allowed directories.
-    // 2: made an inet socket. 4: io_uring_setup succeeded. 8: made an inet
-    // socket through the x32 ABI.
-    {
-        char raw_src[PATH_MAX + 2048], raw_c[PATH_MAX];
-#ifdef __x86_64__
-        long x32_socket = 0x40000000L | SYS_socket;
-#else
-        long x32_socket = -1;
-#endif
-        snprintf(
-            raw_src, sizeof raw_src,
-            "extern long syscall(long number, ...);\n"
-            "[[cccc::comptime]] int probe(void) {\n"
-            "    int r = 0;\n"
-            "    char params[128] = {0};\n"
-            "    if (syscall(%ldL, -100L, \"%s/key\", 0L) >= 0) r |= 1;\n"
-            "    if (syscall(%ldL, 2L, 1L, 0L) >= 0) r |= 2;\n"
-            "    if (syscall(%ldL, 1L, params) >= 0) r |= 4;\n"
-            "    if (%ldL >= 0 && syscall(%ldL, 2L, 1L, 0L) >= 0) r |= 8;\n"
-            "    return r;\n"
-            "}\n"
-            "[[cccc::comptime]] void gen(void) {\n"
-            "    Obj *fn = MakeFunction(\"result\", GetType(\"int\"));\n"
-            "    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(probe())));\n"
-            "}\n"
-            "gen();\n"
-            "int main(void) { return result(); }\n",
-            (long)SYS_openat, secret, (long)SYS_socket,
-            (long)SYS_io_uring_setup, x32_socket, x32_socket);
-        snprintf(raw_c, sizeof raw_c, "%s/raw.c", indir);
-        write_file(raw_c, raw_src);
-        int open_rc =
-            run("%s --comptime-allow=all %s >/dev/null 2>&1", cccc, raw_c);
-        int box_rc = run("%s --sandbox --comptime-allow=all %s >/dev/null 2>&1",
-                         cccc, raw_c);
-        if (!(open_rc & 3) || box_rc != 0) {
-            fprintf(stderr,
-                    "FAIL: --sandbox raw syscall probe exited %d (unconfined "
-                    "%d), expected 0\n",
-                    box_rc, open_rc);
-            failed = 1;
-        }
     }
 #endif
 

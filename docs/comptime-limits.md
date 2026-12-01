@@ -21,31 +21,21 @@ call to 'memcpy' argument 0: Write of 4 byte(s) at 0x8 is outside VM memory
 | Buffer (`memcpy`, `qsort`, `fread`-style) | The bytes the call touches lie inside VM memory |
 | String (`strlen`, `strcmp`, `puts`) | A NUL inside VM memory |
 | Format string (`printf`, `sscanf`) | The `%s` and `%n`-style arguments it consumes; `%n` and `%1$d` are rejected |
-| `FILE *`, `locale_t`, `iconv_t` | A handle libc returned earlier in the same compile |
+| `FILE *` | A handle libc returned earlier in the same compile |
 | `free`, `realloc` | A VM-heap pointer or a host allocation libc returned |
-| Callback (`qsort`, `bsearch`, `tsearch`, `lfind`) | Not NULL |
+| Callback (`qsort`, `bsearch`) | Not NULL |
 | `longjmp` | A `jmp_buf` saved by `setjmp`: its stack and code positions must still be valid |
 
 Pointers stored inside a checked buffer are followed when libc dereferences them, and a bad one is reported with its byte offset:
 
 ```
-call to 'iconv' argument 1 [0]: Read of 2 byte(s) at 0x8 is outside VM memory
+call to 'mbsrtowcs' argument 2 [0]: Read of 8 byte(s) at 0x8 is outside VM memory
 ```
 
 | Call | Followed |
 |---|---|
-| `strtok`, `strtok_r` | The string being split must be writable; `*saveptr` when the string argument is NULL |
-| `iconv` | `*inbuf` and `*outbuf` for their `*inbytesleft` and `*outbytesleft` |
+| `strtok` | The string being split must be writable |
 | `mbsrtowcs`, `wcsrtombs` | `*src` must be NUL-terminated, even when `len` bounds the conversion |
-| `insque`, `remque` | The `next` and `prev` links of the neighbours |
-| `hsearch` | `ENTRY.key` of the entry passed in |
-| `tsearch`, `tfind`, `tdelete` | `*rootp` is NULL or a node libc returned for that root variable |
-| `twalk` | The root is NULL or a node libc returned |
-| `getopt`, `getopt_long` | Every `argv[i]` below `argc`, and each `longopts` entry up to its terminator (`name`, `flag`) |
-| `alphasort` | The `d_name` of both entries |
-| `regexec`, `regfree` | A `regex_t` filled by `regcomp` and unchanged since |
-
-Copying a root variable or a `regex_t` to another address, or editing it, is a compile error; `ENTRY.data` stays writable.
 
 A function that returns must find its saved frame pointer and return address as it entered. Comptime code that overwrites them through a local's address is a compile error at the return:
 
@@ -58,11 +48,10 @@ Comptime code can read what libc returns, whichever way libc owns it:
 
 | Result | Comptime sees | Calls |
 |---|---|---|
-| libc's static buffer | A VM-heap copy | `getenv`, `getpwnam`, `getgrnam`, `localeconv`, `gethostbyname`, `getservbyname`, `strerror`, `localtime`, `ttyname`, `getlogin` |
-| A buffer you free | A VM-heap copy, freed with `free` as usual | `strdup`, `scandir` list, `getcwd(NULL, 0)`, `realpath(path, NULL)` |
-| Memory libc keeps | The host memory, readable until its release call | `glob` (until `globfree`), `readdir` (`closedir`), `fts_read` (`fts_close`), `getaddrinfo` (`freeaddrinfo`), `wordexp` (`wordfree`), `tfind`/`tsearch` nodes, `mmap` (`munmap`) |
+| libc's static buffer | A VM-heap copy | `getenv`, `localeconv`, `strerror`, `localtime` |
+| A buffer you free | A VM-heap copy, freed with `free` as usual | `strdup` |
 
-Host memory libc keeps is read-only, except an `hsearch` entry and a writable `mmap`. After its release call a read is a compile error, not a crash. An `FTSENT` is readable until the next `fts_read`, and `tdelete` ends the nodes of that tree. Compiler builtins (`__builtin_*`, `MakeFunction`, ...) stay callable under `--disable-ffi`; they return names and arrays as VM copies.
+Compiler builtins (`__builtin_*`, `MakeFunction`, ...) stay callable under `--disable-ffi`; they return names and arrays as VM copies.
 
 A fault the checks miss (a native `SIGSEGV`, `SIGBUS`, `SIGFPE`, `SIGILL` or `SIGABRT` inside a libc call) is also a compile error, with or without a terminal. cccc prints a host backtrace first:
 
