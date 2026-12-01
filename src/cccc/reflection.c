@@ -1318,90 +1318,6 @@ int __builtin_ast_goto_jump_kind(Node *node) {
     return node && node->kind == ND_GOTO ? node->jump_kind + 1 : 0;
 }
 
-// Inline asm.
-
-static const NodeAsm *ast_asm(Node *node) {
-    return node && node->kind == ND_ASM ? node_asm(node) : NULL;
-}
-
-CC_BUILTIN_CSTR(__builtin_ast_asm_template, 1);
-const char *__builtin_ast_asm_template(Node *node) {
-    const NodeAsm *a = ast_asm(node);
-    return a ? a->asm_str : NULL;
-}
-
-CC_BUILTIN(__builtin_ast_asm_output_count, 1);
-int __builtin_ast_asm_output_count(Node *node) {
-    const NodeAsm *a = ast_asm(node);
-    return a ? a->asm_n_outputs : 0;
-}
-
-CC_BUILTIN(__builtin_ast_asm_input_count, 1);
-int __builtin_ast_asm_input_count(Node *node) {
-    const NodeAsm *a = ast_asm(node);
-    return a ? a->asm_n_inputs : 0;
-}
-
-static const AsmOperand *ast_asm_operand(Node *node, int index) {
-    const NodeAsm *a = ast_asm(node);
-    if (!a || index < 0 || index >= a->asm_n_outputs + a->asm_n_inputs)
-        return NULL;
-    return &a->asm_ops[index];
-}
-
-CC_BUILTIN_CSTR(__builtin_ast_asm_operand_constraint, 2);
-const char *__builtin_ast_asm_operand_constraint(Node *node, int index) {
-    const AsmOperand *op = ast_asm_operand(node, index);
-    return op ? op->constraint : NULL;
-}
-
-CC_BUILTIN_CSTR(__builtin_ast_asm_operand_name, 2);
-const char *__builtin_ast_asm_operand_name(Node *node, int index) {
-    const AsmOperand *op = ast_asm_operand(node, index);
-    return op ? op->name : NULL;
-}
-
-CC_BUILTIN(__builtin_ast_asm_operand_expr, 2);
-Node *__builtin_ast_asm_operand_expr(Node *node, int index) {
-    return ast_asm_operand(node, index) ? ast_list_at(node->args, index) : NULL;
-}
-
-CC_BUILTIN(__builtin_ast_asm_clobber_count, 1);
-int __builtin_ast_asm_clobber_count(Node *node) {
-    const NodeAsm *a = ast_asm(node);
-    return a ? a->asm_n_clobbers : 0;
-}
-
-CC_BUILTIN_CSTR(__builtin_ast_asm_clobber_at, 2);
-const char *__builtin_ast_asm_clobber_at(Node *node, int index) {
-    const NodeAsm *a = ast_asm(node);
-    return a && index >= 0 && index < a->asm_n_clobbers ? a->asm_clobbers[index]
-                                                        : NULL;
-}
-
-CC_BUILTIN(__builtin_ast_asm_is_volatile, 1);
-bool __builtin_ast_asm_is_volatile(Node *node) {
-    return ast_asm(node) && (node->asm_flags & ASM_VOLATILE);
-}
-
-CC_BUILTIN(__builtin_ast_asm_is_goto, 1);
-bool __builtin_ast_asm_is_goto(Node *node) {
-    return ast_asm(node) && (node->asm_flags & ASM_GOTO);
-}
-
-CC_BUILTIN(__builtin_ast_asm_goto_label_count, 1);
-int __builtin_ast_asm_goto_label_count(Node *node) {
-    const NodeAsm *a = ast_asm(node);
-    return a ? ast_list_count(a->asm_labels) : 0;
-}
-
-CC_BUILTIN_CSTR(__builtin_ast_asm_goto_label_at, 2);
-const char *__builtin_ast_asm_goto_label_at(Node *node, int index) {
-    const NodeAsm *a = ast_asm(node);
-    Node          *g = a ? ast_list_at(a->asm_labels, index) : NULL;
-    return g ? node_ctl(g)->label : NULL;
-}
-
 // Atomics. Orders are the __ATOMIC_* values; the node stores order + 1, with
 // 0 meaning none recorded, which is seq_cst.
 
@@ -2403,35 +2319,6 @@ static void reflect_assign_loop_labels(VirtualMachine *vm, Node *node) {
     node_ctl_mut(vm, node)->cont_label = new_unique_name(vm);
 }
 
-// #1249: if body is an unexpanded QuoteLazy() fragment, parse it now, inside
-// this loop's own brk_label/cont_label/cleanup depth — mirroring the
-// save/install/restore parse_stmt.c performs around a real for/while/do
-// body's statement parse. Without this, a QuoteLazy("break;") body would
-// still parse against whatever loop context happened to be live at the
-// MakeWhile/MakeFor/MakeDoWhile call site instead of this loop.
-static Node *reflect_expand_loop_body(VirtualMachine *vm, Node *node,
-                                      Node *body) {
-    if (!body || body->kind != ND_QUOTE_LAZY)
-        return body;
-
-    char *saved_brk                 = vm->compiler.brk_label;
-    char *saved_cont                = vm->compiler.cont_label;
-    int   saved_brk_cleanup_depth   = vm->compiler.brk_cleanup_depth;
-    int   saved_cont_cleanup_depth  = vm->compiler.cont_cleanup_depth;
-    vm->compiler.brk_label          = node_ctl(node)->brk_label;
-    vm->compiler.cont_label         = node_ctl(node)->cont_label;
-    vm->compiler.brk_cleanup_depth  = vm->compiler.cleanup_scope_depth;
-    vm->compiler.cont_cleanup_depth = vm->compiler.cleanup_scope_depth;
-
-    body                   = cc_quote_expand_lazy(vm, body, /*want_stmt=*/true);
-
-    vm->compiler.brk_label = saved_brk;
-    vm->compiler.cont_label         = saved_cont;
-    vm->compiler.brk_cleanup_depth  = saved_brk_cleanup_depth;
-    vm->compiler.cont_cleanup_depth = saved_cont_cleanup_depth;
-    return body;
-}
-
 // __builtin_ast_while: while(cond) body — represented as ND_FOR with init/inc
 // NULL
 CC_BUILTIN(__builtin_ast_while, 2);
@@ -2444,7 +2331,7 @@ Node *__builtin_ast_while(Node *cond, Node *body) {
     Node *node = alloc_node(vm, ND_FOR);
     node_ctl_mut(vm, node)->cond = cond;
     reflect_assign_loop_labels(vm, node);
-    node_ctl_mut(vm, node)->then = reflect_expand_loop_body(vm, node, body);
+    node_ctl_mut(vm, node)->then = body;
     // node->init and node->inc left NULL — this is a while loop
     return node;
 }
@@ -2460,7 +2347,7 @@ Node *__builtin_ast_for(Node *init, Node *cond, Node *inc, Node *body) {
     node_ctl_mut(vm, node)->cond = cond;
     node_ctl_mut(vm, node)->inc  = inc;
     reflect_assign_loop_labels(vm, node);
-    node_ctl_mut(vm, node)->then = reflect_expand_loop_body(vm, node, body);
+    node_ctl_mut(vm, node)->then = body;
     return node;
 }
 
@@ -2473,7 +2360,7 @@ Node *__builtin_ast_do_while(Node *body, Node *cond) {
 
     Node *node = alloc_node(vm, ND_DO);
     reflect_assign_loop_labels(vm, node);
-    node_ctl_mut(vm, node)->then = reflect_expand_loop_body(vm, node, body);
+    node_ctl_mut(vm, node)->then = body;
     node_ctl_mut(vm, node)->cond = cond;
     return node;
 }
@@ -2920,9 +2807,6 @@ static void reflect_serdes_members(VirtualMachine *vm, SerdesCalls *calls,
             continue;
         }
 
-        if (attr_list_find(member_attrs(m), "serialize_skip"))
-            continue;
-
         if (m->is_bitfield) {
             int first = m->bit_offset / 8;
             int size  = (m->bit_offset % 8 + m->bit_width + 7) / 8;
@@ -2956,7 +2840,7 @@ static void reflect_serdes_value(VirtualMachine *vm, SerdesCalls *calls,
 
 // Serialize(ty, expr, buf) — build a block of memcpy() calls copying `expr`
 // (of type `ty`) into `buf` (void*/char*) at the members' natural offsets;
-// padding and @serialize_skip members are not written. `buf` needs no
+// padding is not written. `buf` needs no
 // particular alignment. V1 placeholder: pointer-typed members are copied as raw
 // pointer bytes, not followed (TODO #1614: deep/pointer-aware serialization).
 CC_BUILTIN(__builtin_ast_serialize, 3);
@@ -3527,17 +3411,6 @@ void __builtin_ast_function_set_body(Obj *fn, Node *body) {
     reflect_require(vm, fn, "FunctionSetBody: function");
     reflect_require(vm, body, "FunctionSetBody: body");
 
-    // #1242: a QuoteLazy() fragment passed directly to FunctionSetBody
-    // (rather than spliced into an outer Quote()/QuoteLazy() template) is
-    // materialised here, in the current parser context -- WithFn(fn)'s
-    // context when wrapped, matching the eager-Quote() convention
-    // documented in "Quote inside generated function bodies".
-    if (body->kind == ND_QUOTE_LAZY) {
-        body = cc_quote_expand_lazy(vm, body, /*want_stmt=*/true);
-        if (!body)
-            return;
-    }
-
     // If body is not already a block, wrap it
     if (body->kind != ND_BLOCK) {
         Node *block = alloc_node(vm, ND_BLOCK);
@@ -3742,16 +3615,6 @@ void __builtin_ast_add_attribute(Obj *fn, const char *attr_text) {
     cc_apply_attr_to_fn(vm, fn, attr_text, vm->compiler.macro_call_tok);
 }
 
-// Thin helper for MarkAsBuildTarget(fn, kind) — composes the kind string at
-// runtime so the macro doesn't need string concatenation.
-CC_BUILTIN(__builtin_ast_add_build_target_attr, 2);
-void __builtin_ast_add_build_target_attr(Obj *fn, const char *kind) {
-    char buf[64];
-    snprintf(buf, sizeof(buf), "cccc::build_target(kind=%s)",
-             kind ? kind : "native");
-    __builtin_ast_add_attribute(fn, buf);
-}
-
 // ============================================================================
 // Global Variable Generation (ticket #152)
 // ============================================================================
@@ -3910,12 +3773,11 @@ void __builtin_ast_pop_fn(void) {
 // ============================================================================
 //
 // MakeWhile/MakeFor/MakeDoWhile assign a loop node's brk_label/cont_label at
-// construction time (reflect_assign_loop_labels, above) and expand a
-// QuoteLazy() body passed as their `body` argument under those labels
-// (reflect_expand_loop_body). But C evaluates function-call arguments before
-// the call, so an *eager* Quote("{ break; }") passed directly as that `body`
-// argument is still parsed before MakeWhile/MakeFor/MakeDoWhile ever runs --
-// no fix inside those three builders can change that. WithLoop(loop) {
+// construction time (reflect_assign_loop_labels, above). But C evaluates
+// function-call arguments before the call, so a Quote("{ break; }") passed
+// directly as the `body` argument is parsed before
+// MakeWhile/MakeFor/MakeDoWhile ever runs -- no fix inside those three
+// builders can change that. WithLoop(loop) {
 // LoopSetBody(loop, Quote(...)); } instead builds the (bodyless) loop node
 // first, then parses the eager Quote() *inside* a block that has already
 // installed the loop's labels, exactly mirroring WithFn(fn) { ... Quote(...)
@@ -3980,22 +3842,15 @@ void __builtin_ast_pop_loop(void) {
     vm->compiler.cont_cleanup_depth = _loop_cont_cleanup_depth_stack[d];
 }
 
-// Attach body to loop, expanding a QuoteLazy() fragment (same rule as
-// FunctionSetBody, __builtin_ast_function_set_body above) — used either
-// standalone (body already built elsewhere) or, typically, inside a
-// WithLoop(loop) block so an eager Quote() call constructing body parses
-// against loop's own brk_label/cont_label.
+// Attach body to loop — used either standalone (body already built
+// elsewhere) or, typically, inside a WithLoop(loop) block so a Quote() call
+// constructing body parses against loop's own brk_label/cont_label.
 CC_BUILTIN(__builtin_ast_loop_set_body, 2);
 Node *__builtin_ast_loop_set_body(Node *loop, Node *body) {
     VirtualMachine *vm = __builtin_current_vm;
     if (!vm || !loop || !body)
         return loop;
 
-    if (body->kind == ND_QUOTE_LAZY) {
-        body = cc_quote_expand_lazy(vm, body, /*want_stmt=*/true);
-        if (!body)
-            return loop;
-    }
     if (node_reaches(body, loop))
         reflect_link_error(vm, "loop would contain itself");
     node_ctl_mut(vm, loop)->then = body;
@@ -4616,13 +4471,6 @@ static void emit_ast_gen(FILE *f, Node *node) {
             emit_ast_gen(f, node->lhs);
             fprintf(f, ", /* type */ NULL)");
             break;
-        case ND_QUOTE_LAZY:
-            // #1242: should always have been materialised by
-            // cc_quote_expand_lazy() before reaching here; explicit case so
-            // it doesn't fall into the binary/unary default below and emit
-            // nonsense from lhs/rhs (which this kind doesn't use).
-            fprintf(f, "/* QUOTE_LAZY(?) -- unspliced QuoteLazy fragment */");
-            break;
         default:
             // Binary / unary operators: emit via __builtin_ast_binary /
             // __builtin_ast_unary
@@ -4834,17 +4682,9 @@ static Obj *quote_push_placeholder(VirtualMachine *vm, Scope *sc, char *name,
                                    Node *arg_node) {
     int name_len = (int)strlen(name);
 
-    // Derive type from the argument node if available. #1242: a QuoteLazy()
-    // fragment is not yet parsed, so it has no meaningful type and must not
-    // be run through add_type -- add_type hard-errors on ND_QUOTE_LAZY
-    // (see src/type.c), since the only legitimate way that kind is ever
-    // consumed is via cc_quote_expand_lazy(), never through ordinary type
-    // inference. The placeholder Obj stays ty_long (never substituted as a
-    // value -- it is replaced wholesale by the materialised fragment before
-    // add_type ever sees the surrounding tree).
-    Type *ty      = ty_long; // safe fallback
-    bool  is_lazy = arg_node && arg_node->kind == ND_QUOTE_LAZY;
-    if (arg_node && !is_lazy) {
+    // Derive type from the argument node if available.
+    Type *ty = ty_long; // safe fallback
+    if (arg_node) {
         add_type(vm, arg_node);
         if (arg_node->ty)
             ty = arg_node->ty;
@@ -4855,8 +4695,6 @@ static Obj *quote_push_placeholder(VirtualMachine *vm, Scope *sc, char *name,
     var->name  = name;
     var->ty    = ty;
     var->align = ty->align;
-    if (is_lazy)
-        obj_init_mut(vm, var)->lazy_quote = arg_node;
     // #894: a $k/$@k quote placeholder behaves like a local pseudo-variable
     // (scoped to this one quote_core call, never a real global with
     // data-segment storage) -- mark it is_local so the #887 guard in
@@ -5314,18 +5152,6 @@ static Node *quote_core(VirtualMachine *vm, const char *tmpl, Node **nodes,
     for (int k = 1; k <= max_index && k <= 64; k++) {
         if (!(splice_mask & ((uint64_t)1 << (k - 1))))
             continue;
-        // #1242: a $@k list splice expects an already-parsed ->next-linked
-        // node chain (NodeList()/splice_chain_for); a QuoteLazy() fragment
-        // is neither parsed nor a chain, so reject it here, before any
-        // parsing happens, rather than failing confusingly deep inside
-        // quote_substitute's body-splice walk.
-        Node *splice_arg = (k - 1 < n) ? nodes[k - 1] : NULL;
-        if (splice_arg && splice_arg->kind == ND_QUOTE_LAZY)
-            error_tok(vm, toks,
-                      "__builtin_quote: $@%d cannot bind a QuoteLazy "
-                      "fragment; list splices require already-parsed "
-                      "nodes (build the chain with Quote()/NodeList())",
-                      k);
         char *name = arena_format(vm, "$@%d", k);
         // Type doesn't matter for splice placeholders — the whole
         // ND_EXPR_STMT wrapper is discarded during substitution.
@@ -5361,9 +5187,7 @@ static Node *quote_core(VirtualMachine *vm, const char *tmpl, Node **nodes,
     // happen to be live. Snapshot the list heads so the entries this parse
     // prepends form a well-defined range [head, saved_*). During a post-parse
     // macro-expansion pass the live cleanup chain is stale arena state from
-    // whichever function parsed last, so zero it for the template parse; on
-    // the lazy-in-host-parse path it is genuinely the splice site's and is
-    // kept.
+    // whichever function parsed last, so zero it for the template parse.
     Node             *saved_gotos       = vm->compiler.gotos;
     Node             *saved_labels      = vm->compiler.labels;
     CleanupChainNode *saved_clean_chain = vm->compiler.cur_cleanup_chain;
@@ -5396,10 +5220,7 @@ static Node *quote_core(VirtualMachine *vm, const char *tmpl, Node **nodes,
     //     comptime execution during cc_expand_macros): pull it off the
     //     worklist as well. No parse-time resolve_goto_labels() will ever run
     //     again; cc_resolve_body_label_refs() binds it against the assembled
-    //     function body after the whole template is spliced in -- this is also
-    //     what binds `Quote("{ $1; done: ; }", QuoteLazy("goto done;"))`,
-    //     where the inner fragment's goto and the outer template's label only
-    //     meet once both live in the same function body.
+    //     function body after the whole template is spliced in.
     //   - otherwise (a fragment materialised inline during an ordinary host
     //     parse): keep it on the worklist so that parse's own trailing
     //     resolve_goto_labels() sees it.
@@ -5482,8 +5303,7 @@ Node *__builtin_quote_n(const char *tmpl, Node **nodes, int count) {
 // the variadic builtins size their va_arg collection before parsing).
 // Handles $N, $$, $@N, and $@ forms. Like the tokenizer it ignores string and
 // character literals, comments, and a `$` inside an identifier (`a$1`, `$1x`).
-// Shared by __builtin_quote, the #1242 QuoteLazy builtins and the comptime
-// argument check.
+// Shared by __builtin_quote and the comptime argument check.
 static bool quote_ident_char(char c) {
     return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') ||
            (c >= 'A' && c <= 'Z') || c == '_' || c == '$';
@@ -5590,153 +5410,6 @@ Node *__builtin_quote(const char *tmpl, ...) {
     return quote_core(vm, tmpl, arg_buf, n);
 }
 
-// ----------------------------------------------------------------------
-// #1242: QuoteLazy / QuoteLazyN -- deferred (unparsed) quasi-quotes.
-//
-// quote_core (above) parses its template eagerly, at the call site, so a
-// fragment built by its own Quote() call is validated (break/continue,
-// variable scope) against whatever parser context happens to be live right
-// then -- not the context it will actually land in once spliced into a
-// separately-built outer template. __builtin_quote_lazy/_lazy_n instead
-// capture the template text and splice-argument nodes verbatim, without
-// tokenising or parsing, and return an ND_QUOTE_LAZY placeholder node. The
-// template is only ever tokenized+parsed by cc_quote_expand_lazy() (below),
-// which re-enters quote_core at the fragment's actual splice site -- inside
-// the enclosing template's own scope chain and (if any) brk_label/
-// cont_label -- so `break`/`continue`/free variable references resolve
-// exactly as they would if the whole thing had been written as one
-// template.
-// ----------------------------------------------------------------------
-
-// Shared capture path for __builtin_quote_lazy/__builtin_quote_lazy_n:
-// arena-copy the template text and the (already max_index-validated)
-// argument array into an ND_QUOTE_LAZY node.
-static Node *quote_lazy_capture(VirtualMachine *vm, const char *tmpl,
-                                Node **nodes, int n) {
-    Node *node = alloc_node(vm, ND_QUOTE_LAZY);
-    // Copy now: `tmpl` is a guest string literal owned by the comptime
-    // program's own memory, which may be torn down before this fragment is
-    // ever spliced (unlike quote_core's eager path, which consumes `tmpl`
-    // immediately and never needs to keep it alive past this call).
-    node_misc_mut(vm, node)->quote_tmpl     = arena_strdup(vm, (char *)tmpl);
-    node_misc_mut(vm, node)->lazy_arg_count = n;
-    if (n > 0) {
-        node_misc_mut(vm, node)->lazy_args =
-            arena_alloc(&vm->compiler.parser_arena, (size_t)n * sizeof(Node *));
-        // Deliberately NOT ->next-linked: a $@N argument is itself a
-        // ->next-linked chain (NodeList()/splice_chain_for), and any slot
-        // may legitimately be NULL (quote_core tolerates nodes[k-1] ==
-        // NULL for an index never actually passed). Positional identity is
-        // what the eventual quote_core re-parse needs, so this must stay a
-        // plain indexed array.
-        memcpy(node_misc(node)->lazy_args, nodes, (size_t)n * sizeof(Node *));
-    }
-    return node;
-}
-
-CC_BUILTIN(__builtin_quote_lazy_n, 3);
-Node *__builtin_quote_lazy_n(const char *tmpl, Node **nodes, int count) {
-    VirtualMachine *vm = __builtin_current_vm;
-    if (!vm)
-        return NULL;
-    reflect_require(vm, tmpl, "QuoteLazyN: template");
-    if (count > 0)
-        reflect_require(vm, nodes, "QuoteLazyN: nodes");
-
-    // quote_core defers this check until the fragment is actually parsed;
-    // QuoteLazyN validates eagerly at the capture site instead, so a wrong
-    // count is reported where the caller wrote it rather than deep inside
-    // some later, unrelated splice.
-    int max_index = cc_quote_max_index(tmpl);
-    if (max_index > count) {
-        if (vm->compiler.macro_call_tok)
-            error_tok(vm, vm->compiler.macro_call_tok,
-                      "QuoteLazyN: template references $%d but "
-                      "only %d argument%s supplied",
-                      max_index, count, count == 1 ? "" : "s");
-        else
-            error("QuoteLazyN: template references $%d but "
-                  "only %d argument%s supplied",
-                  max_index, count, count == 1 ? "" : "s");
-        return NULL;
-    }
-    return quote_lazy_capture(vm, tmpl, nodes, count);
-}
-
-CC_BUILTIN_VARIADIC(__builtin_quote_lazy, 1);
-Node *__builtin_quote_lazy(const char *tmpl, ...) {
-    VirtualMachine *vm = __builtin_current_vm;
-    if (!vm)
-        return NULL;
-    reflect_require(vm, tmpl, "QuoteLazy: template");
-
-    int   max_index = cc_quote_max_index(tmpl);
-    int   n         = (max_index < 64) ? max_index : 64;
-    Node *arg_buf[64];
-    memset(arg_buf, 0, sizeof(arg_buf));
-
-    va_list ap;
-    va_start(ap, tmpl);
-    for (int i = 0; i < n; i++)
-        arg_buf[i] = va_arg(ap, Node *);
-    va_end(ap);
-
-    return quote_lazy_capture(vm, tmpl, arg_buf, n);
-}
-
-// Materialise a QuoteLazy fragment at its splice site: tokenize and parse
-// `lazy->quote_tmpl` for the first time, right now, inside the caller's real
-// parser context (whatever vm->compiler.scope/brk_label/cont_label/
-// current_fn currently are). This is the whole mechanism behind #1242 --
-// quote_core itself is already safely reentrant (its placeholder Scope is a
-// stack local properly chained/unchained, and comptime_splice_active is
-// saved/restored around the inner parse), so no additional state save/
-// restore is needed here.
-//
-// want_stmt selects statement- vs expression-position splicing:
-//   - want_stmt && result isn't already a statement kind: wrap in
-//     ND_EXPR_STMT (mirrors expr_stmt(), parse_stmt.c) so it can sit
-//     directly in a block's ->body chain.
-//   - !want_stmt && result is a statement kind: that fragment cannot be
-//     used as an expression operand -- error rather than producing a
-//     malformed tree.
-Node *cc_quote_expand_lazy(VirtualMachine *vm, Node *lazy, bool want_stmt) {
-    if (!lazy || lazy->kind != ND_QUOTE_LAZY)
-        return lazy;
-
-    Node *result =
-        quote_core(vm, node_misc(lazy)->quote_tmpl, node_misc(lazy)->lazy_args,
-                   node_misc(lazy)->lazy_arg_count);
-    if (!result)
-        return result;
-
-    bool is_stmt_kind = node_is_stmt_kind(result);
-
-    if (want_stmt) {
-        if (is_stmt_kind)
-            return result;
-        Node *wrap = alloc_node(vm, ND_EXPR_STMT);
-        wrap->tok  = lazy->tok;
-        wrap->lhs  = result;
-        add_type(vm, wrap->lhs);
-        return wrap;
-    }
-
-    if (is_stmt_kind) {
-        if (lazy->tok)
-            error_tok(vm, lazy->tok,
-                      "QuoteLazy: fragment '%s' is a statement and cannot "
-                      "be spliced in expression position",
-                      node_misc(lazy)->quote_tmpl);
-        else
-            error("QuoteLazy: fragment '%s' is a statement and cannot be "
-                  "spliced in expression position",
-                  node_misc(lazy)->quote_tmpl);
-        return result;
-    }
-    return result;
-}
-
 // Build a ->next-linked chain from an array of nodes and return the head.
 // Useful for constructing the list argument to a $@k splice.
 // A single node is a chain of length 1; passing count==0 returns NULL.
@@ -5787,7 +5460,7 @@ typedef struct {
 } CopyCtx;
 
 // Every Node pointer a copy follows, in one order for both passes. Chains
-// (body, args) and lazy_args are handled apart.
+// (body, args) are handled apart.
 #define COPY_NODE_CTL(X)                                                       \
     X(cond) X(then) X(els) X(init) X(inc) X(static_assert_cond)
 #define COPY_NODE_ATOM(X) X(cas_addr) X(cas_old) X(cas_new) X(atomic_expr)
@@ -5829,7 +5502,6 @@ static bool copy_node_kind_ok(const Node *n) {
         case ND_MEMZERO:
         case ND_CAS:
         case ND_EXCH:
-        case ND_QUOTE_LAZY:
             return true;
         default:
             return false;
@@ -5950,9 +5622,6 @@ static void copy_node_check(CopyCtx *cx, Node *n) {
 #undef X
     copy_node_check_chain(cx, n->body);
     copy_node_check_chain(cx, n->args);
-    for (int i = 0;
-         n->kind == ND_QUOTE_LAZY && i < node_misc(n)->lazy_arg_count; i++)
-        copy_node_check_chain(cx, node_misc(n)->lazy_args[i]);
     cx->depth--;
 }
 
@@ -6152,14 +5821,6 @@ static Node *copy_node_tree(CopyCtx *cx, Node *n) {
 #undef X
     c->body = copy_node_chain(cx, n->body);
     c->args = copy_node_chain(cx, n->args);
-    if (n->kind == ND_QUOTE_LAZY && node_misc(n)->lazy_arg_count) {
-        node_misc_mut(cx->vm, c)->lazy_args =
-            arena_alloc(&cx->vm->compiler.parser_arena,
-                        (size_t)node_misc(n)->lazy_arg_count * sizeof(Node *));
-        for (int i = 0; i < node_misc(n)->lazy_arg_count; i++)
-            node_misc(c)->lazy_args[i] =
-                copy_node_chain(cx, node_misc(n)->lazy_args[i]);
-    }
 
     // Codegen finds a switch's cases by node, so the copy needs its own chain.
     if (n->kind == ND_SWITCH) {

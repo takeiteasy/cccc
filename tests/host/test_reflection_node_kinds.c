@@ -106,7 +106,6 @@
     X(RETURN_ADDR)                                                             \
     X(DYNOBJ_SIZE)                                                             \
     X(FENCE)                                                                   \
-    X(QUOTE_LAZY)                                                              \
     X(VA_NAMED_COUNT)
 
 int main(void) {

@@ -1,7 +1,7 @@
 // Ticket #1249: a builder loop (MakeWhile) nested inside a Quote()-built
 // outer loop must keep its own break/continue targets distinct from the
 // outer loop's -- pushing/restoring vm->compiler.brk_label/cont_label around
-// the inner QuoteLazy() expansion must not leak into, or get clobbered by,
+// the inner WithLoop() body must not leak into, or get clobbered by,
 // the outer loop's own labels.
 //
 // The inner while(1) loop always breaks on its first (only) iteration, so
@@ -22,9 +22,11 @@ void gen(void) {
 
     Obj *fn = MakeFunction("f", GetType("int"));
     WithFn(fn) {
-        Node *inner = MakeWhile(
-            MakeIntLiteral(1),
-            QuoteLazy("$1++; break;", MakeVarRef("inner_hits")));
+        Node *inner = MakeWhile(MakeIntLiteral(1), NULL);
+        WithLoop(inner) {
+            LoopSetBody(inner,
+                        Quote("{ $1++; break; }", MakeVarRef("inner_hits")));
+        }
 
         FunctionSetBody(
             fn,

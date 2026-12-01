@@ -234,8 +234,7 @@ typedef enum {
     NK_RETURN_ADDR    = 57,
     NK_DYNOBJ_SIZE    = 58,
     NK_FENCE          = 59,
-    NK_QUOTE_LAZY     = 60,
-    NK_VA_NAMED_COUNT = 61,
+    NK_VA_NAMED_COUNT = 60,
 } NodeKind;
 
 /*! @brief Which statement an NK_GOTO node came from, returned by
@@ -467,41 +466,6 @@ Node *__builtin_quote(const char *tmpl, ...);
  * @details Convenience wrapper: QuoteN(tmpl, nodes, count).
  */
 Node *__builtin_quote_n(const char *tmpl, Node **nodes, int count);
-
-/*! @brief Deferred (unparsed) quasi-quote: captures a template and its splice
- *           arguments without parsing it.
- * @param tmpl A C expression or statement as a string literal with `$N` / `$@N`
- *             splice points, exactly as for Quote(). Copied, not parsed, here.
- * @param ... Node* arguments corresponding to the splice points.
- * @return An opaque `ND_QUOTE_LAZY` node. It is not a usable AST fragment by
- *           itself -- it must be spliced into another `Quote()`/`QuoteLazy()`
- *           template (as a `$N` argument, in either statement or expression
- *           position) or passed to `FunctionSetBody`. At that splice site the
- *           template is tokenized and parsed for the first time, inside the
- *           splice site's own scope and loop context -- so the fragment can
- *           reference a variable that is only in scope there, and a `break`/
- *           `continue` inside it binds to a `for`/`while`/`switch` built by a
- *           separate, outer `Quote()`/`QuoteLazy()` call.
- * @details Not valid as a `$@N` list-splice argument -- list splices require
- *             already-parsed nodes; use `Quote()`/`QuoteN()` for those.
- *             Splicing the same `QuoteLazy()` result more than once re-parses
- *             it at each site, producing an independent fragment each time
- *             (any locals it declares are not shared -- use `Gensym` if that
- *             matters). The variadic form supports up to 64 splice nodes; use
- *             QuoteLazyN for larger node arrays. Convenience wrapper:
- *             QuoteLazy(tmpl, ...).
- */
-Node *__builtin_quote_lazy(const char *tmpl, ...);
-
-/*! @brief Array-form deferred quasi-quote; see __builtin_quote_lazy.
- * @param tmpl Template string with `$N` / `$@N` splice points.
- * @param nodes Array of Node* splice arguments.
- * @param count Length of the nodes array. If any $K in the template exceeds
- *              count, a compile-time error is emitted at this call.
- * @return An opaque `ND_QUOTE_LAZY` node; see __builtin_quote_lazy.
- * @details Convenience wrapper: QuoteLazyN(tmpl, nodes, count).
- */
-Node *__builtin_quote_lazy_n(const char *tmpl, Node **nodes, int count);
 
 /*! @brief Build a `->next`-linked node chain from an array, returning the
  *           head.  Use the result as the argument to a `$@k` list splice.
@@ -1184,95 +1148,6 @@ const char *__builtin_ast_label_name(Node *node);
  */
 int __builtin_ast_goto_jump_kind(Node *node);
 
-/*! @brief Return the template string of an NK_ASM statement.
- * @param node An NK_ASM node.
- * @return The template, or NULL for other kinds.
- * @details Convenience wrapper: AsmTemplate(node).
- */
-const char *__builtin_ast_asm_template(Node *node);
-
-/*! @brief Return the number of output operands of an NK_ASM statement.
- * @param node An NK_ASM node.
- * @return The count, 0 for other kinds.
- * @details Convenience wrapper: AsmOutputCount(node).
- */
-int __builtin_ast_asm_output_count(Node *node);
-
-/*! @brief Return the number of input operands of an NK_ASM statement.
- * @param node An NK_ASM node.
- * @return The count, 0 for other kinds.
- * @details Convenience wrapper: AsmInputCount(node).
- */
-int __builtin_ast_asm_input_count(Node *node);
-
-/*! @brief Return the constraint string of an asm operand.
- * @param node An NK_ASM node.
- * @param index Zero-based operand index; outputs come before inputs.
- * @return The constraint (e.g. "=r"), or NULL when out of range.
- * @details Convenience wrapper: AsmOperandConstraint(node, i).
- */
-const char *__builtin_ast_asm_operand_constraint(Node *node, int index);
-
-/*! @brief Return the symbolic name of an asm operand.
- * @param node An NK_ASM node.
- * @param index Zero-based operand index; outputs come before inputs.
- * @return The name written as `[name]`, or NULL when unnamed or out of range.
- * @details Convenience wrapper: AsmOperandName(node, i).
- */
-const char *__builtin_ast_asm_operand_name(Node *node, int index);
-
-/*! @brief Return the expression of an asm operand.
- * @param node An NK_ASM node.
- * @param index Zero-based operand index; outputs come before inputs.
- * @return The operand expression, or NULL when out of range.
- * @details Convenience wrapper: AsmOperandExpr(node, i).
- */
-Node *__builtin_ast_asm_operand_expr(Node *node, int index);
-
-/*! @brief Return the number of clobbers of an NK_ASM statement.
- * @param node An NK_ASM node.
- * @return The count, 0 for other kinds.
- * @details Convenience wrapper: AsmClobberCount(node).
- */
-int __builtin_ast_asm_clobber_count(Node *node);
-
-/*! @brief Return a clobber of an NK_ASM statement.
- * @param node An NK_ASM node.
- * @param index Zero-based clobber index.
- * @return The clobber string, or NULL when out of range.
- * @details Convenience wrapper: AsmClobberAt(node, i).
- */
-const char *__builtin_ast_asm_clobber_at(Node *node, int index);
-
-/*! @brief Return whether an NK_ASM statement is written `volatile`.
- * @param node An NK_ASM node.
- * @return True for volatile asm, false otherwise.
- * @details Convenience wrapper: AsmIsVolatile(node).
- */
-bool __builtin_ast_asm_is_volatile(Node *node);
-
-/*! @brief Return whether an NK_ASM statement is an `asm goto`.
- * @param node An NK_ASM node.
- * @return True for `asm goto`, false otherwise.
- * @details Convenience wrapper: AsmIsGoto(node).
- */
-bool __builtin_ast_asm_is_goto(Node *node);
-
-/*! @brief Return the number of jump labels of an `asm goto`.
- * @param node An NK_ASM node.
- * @return The count, 0 for other kinds.
- * @details Convenience wrapper: AsmGotoLabelCount(node).
- */
-int __builtin_ast_asm_goto_label_count(Node *node);
-
-/*! @brief Return a jump label name of an `asm goto`.
- * @param node An NK_ASM node.
- * @param index Zero-based label index.
- * @return The label name, or NULL when out of range.
- * @details Convenience wrapper: AsmGotoLabelAt(node, i).
- */
-const char *__builtin_ast_asm_goto_label_at(Node *node, int index);
-
 /*! @brief Return the memory order of an NK_CAS, NK_EXCH, NK_ALOAD or NK_ASTORE.
  * @param node The node to inspect.
  * @return The `__ATOMIC_*` value (0 relaxed to 5 seq_cst); seq_cst when the
@@ -1749,10 +1624,9 @@ Node *__builtin_ast_funcall(Node *callee, Node **args, int n);
  * @details Convenience wrapper: MakeWhile(cond, body). Assigns the loop's
  *             own break/continue targets, so a body statement built with
  *             `break`/`continue` resolves against this loop -- see
- *             QuoteLazy (a lazily-parsed body materialises inside this
- *             loop's context automatically) and WithLoop/LoopSetBody (an
- *             eagerly-parsed Quote() body needs the loop pushed first,
- *             since a body argument is evaluated before this call runs).
+ *             WithLoop/LoopSetBody (a Quote() body needs the loop pushed
+ *             first, since a body argument is evaluated before this call
+ *             runs).
  */
 Node *__builtin_ast_while(Node *cond, Node *body);
 
@@ -1786,10 +1660,8 @@ Node *__builtin_ast_do_while(Node *body, Node *cond);
  *           active resolves against loop's own break/continue targets.
  * @param loop A loop node returned by MakeWhile/MakeFor/MakeDoWhile.
  * @details Call __builtin_ast_pop_loop (or use the WithLoop macro) to
- *             restore the previous loop context. Needed only for an eager
- *             Quote() body passed to LoopSetBody -- MakeWhile/MakeFor/
- *             MakeDoWhile already expand a QuoteLazy() `body` argument
- *             under the new loop's own context without this.
+ *             restore the previous loop context. Needed for a Quote() body
+ *             passed to LoopSetBody.
  */
 void __builtin_ast_push_loop(Node *loop);
 
@@ -1802,11 +1674,10 @@ void __builtin_ast_pop_loop(void);
 
 /*! @brief Attach body to loop (a node from MakeWhile/MakeFor/MakeDoWhile).
  * @param loop The loop node to attach the body to.
- * @param body The loop body statement; a QuoteLazy() fragment is expanded
- *             in loop's own context.
+ * @param body The loop body statement.
  * @return loop, for chaining.
  * @details Convenience wrapper: LoopSetBody(loop, body). Typically called
- *             inside a @c WithLoop(loop) { ... } block so an eager
+ *             inside a @c WithLoop(loop) { ... } block so a
  *             Quote("break;")/Quote("continue;") call building body
  *             resolves against loop.
  */
@@ -1926,10 +1797,6 @@ Obj *__builtin_ast_function_prototype(const char *name, Type *return_type);
  * AddAttribute(fn, text).
  */
 void __builtin_ast_add_attribute(Obj *fn, const char *attr_text);
-
-// Internal helper for MarkAsBuildTarget: composes "cccc::build_target(kind=…)"
-// at runtime so the macro doesn't require string concatenation.
-void __builtin_ast_add_build_target_attr(Obj *fn, const char *kind);
 
 // Ticket #171: struct/union/enum/typedef type builders
 
@@ -2150,29 +2017,6 @@ const char *__builtin_dump_ast_gen_to_string(Node *node);
  * @note See @ref Quote for the multi-statement and trailing-token parsing
  * rules. */
 #define QuoteN(tmpl, nodes, count) __builtin_quote_n(tmpl, nodes, count)
-/*! @def QuoteLazy
- * @brief Capture a C code template and its splice arguments without parsing
- * it; the template is parsed only once spliced into another
- * Quote()/QuoteLazy() template or passed to FunctionSetBody, at that splice
- * site's own scope and loop context.
- * @param tmpl A C expression or statement as a string literal with splice
- * points, exactly as for Quote().
- * @param ... Node* arguments corresponding to the splice points (up to 64; use
- * QuoteLazyN for more).
- * @note Use this instead of Quote() when the fragment references a variable,
- * or uses break/continue targeting a loop, that only exists once the
- * fragment lands at its splice site -- see @ref Quote for ordinary
- * (eager) quasi-quoting. Not valid as a `$@N` list-splice argument. */
-#define QuoteLazy(tmpl, ...) __builtin_quote_lazy(tmpl, ##__VA_ARGS__)
-/*! @def QuoteLazyN
- * @brief Array-form QuoteLazy; validates the splice count at the capture
- * site and supports more nodes than QuoteLazy's variadic form.
- * @param tmpl Template string with `$N` / `$@N` splice points.
- * @param nodes Array of Node* splice arguments.
- * @param count Length of the nodes array.
- * @note See @ref QuoteLazy. */
-#define QuoteLazyN(tmpl, nodes, count)                                         \
-    __builtin_quote_lazy_n(tmpl, nodes, count)
 // Build a ->next-linked chain from a compound-literal array for $@k splices:
 //   NodeList((Node*[]){ a, b, c }, 3)
 /*! @def NodeList
@@ -2945,60 +2789,6 @@ const char *__builtin_dump_ast_gen_to_string(Node *node);
  * @brief Return which statement an NK_GOTO came from (AST_JUMP_*).
  * @param node The node to inspect. */
 #define GotoJumpKind(node) __builtin_ast_goto_jump_kind(node)
-/*! @def AsmTemplate
- * @brief Return the template string of an NK_ASM statement.
- * @param node An NK_ASM node. */
-#define AsmTemplate(node) __builtin_ast_asm_template(node)
-/*! @def AsmOutputCount
- * @brief Return the number of output operands of an NK_ASM statement.
- * @param node An NK_ASM node. */
-#define AsmOutputCount(node) __builtin_ast_asm_output_count(node)
-/*! @def AsmInputCount
- * @brief Return the number of input operands of an NK_ASM statement.
- * @param node An NK_ASM node. */
-#define AsmInputCount(node) __builtin_ast_asm_input_count(node)
-/*! @def AsmOperandConstraint
- * @brief Return the constraint string of an asm operand.
- * @param node An NK_ASM node.
- * @param i Zero-based operand index; outputs come before inputs. */
-#define AsmOperandConstraint(node, i)                                          \
-    __builtin_ast_asm_operand_constraint(node, i)
-/*! @def AsmOperandName
- * @brief Return the symbolic name of an asm operand, or NULL.
- * @param node An NK_ASM node.
- * @param i Zero-based operand index; outputs come before inputs. */
-#define AsmOperandName(node, i) __builtin_ast_asm_operand_name(node, i)
-/*! @def AsmOperandExpr
- * @brief Return the expression of an asm operand.
- * @param node An NK_ASM node.
- * @param i Zero-based operand index; outputs come before inputs. */
-#define AsmOperandExpr(node, i) __builtin_ast_asm_operand_expr(node, i)
-/*! @def AsmClobberCount
- * @brief Return the number of clobbers of an NK_ASM statement.
- * @param node An NK_ASM node. */
-#define AsmClobberCount(node) __builtin_ast_asm_clobber_count(node)
-/*! @def AsmClobberAt
- * @brief Return a clobber of an NK_ASM statement.
- * @param node An NK_ASM node.
- * @param i Zero-based clobber index. */
-#define AsmClobberAt(node, i) __builtin_ast_asm_clobber_at(node, i)
-/*! @def AsmIsVolatile
- * @brief Return whether an NK_ASM statement is written `volatile`.
- * @param node An NK_ASM node. */
-#define AsmIsVolatile(node) __builtin_ast_asm_is_volatile(node)
-/*! @def AsmIsGoto
- * @brief Return whether an NK_ASM statement is an `asm goto`.
- * @param node An NK_ASM node. */
-#define AsmIsGoto(node) __builtin_ast_asm_is_goto(node)
-/*! @def AsmGotoLabelCount
- * @brief Return the number of jump labels of an `asm goto`.
- * @param node An NK_ASM node. */
-#define AsmGotoLabelCount(node) __builtin_ast_asm_goto_label_count(node)
-/*! @def AsmGotoLabelAt
- * @brief Return a jump label name of an `asm goto`.
- * @param node An NK_ASM node.
- * @param i Zero-based label index. */
-#define AsmGotoLabelAt(node, i) __builtin_ast_asm_goto_label_at(node, i)
 /*! @def AtomicOrder
  * @brief Return the `__ATOMIC_*` memory order of an atomic node, -1 for other
  * kinds.
@@ -3237,12 +3027,6 @@ const char *__builtin_dump_ast_gen_to_string(Node *node);
  * @brief Shorthand for @c AddAttribute(fn, "cccc::build").
  * @param fn The function object. */
 #define MarkAsBuild(fn) AddAttribute(fn, "cccc::build")
-/*! @def MarkAsBuildTarget
- * @brief Mark @a fn as a @c [[cccc::build_target]] factory of the given kind.
- * @param fn The function object.
- * @param kind The build-target kind string. */
-#define MarkAsBuildTarget(fn, kind)                                            \
-    __builtin_ast_add_build_target_attr(fn, kind)
 
 // Ticket #171: struct/union/enum/typedef type builders
 // Build a new named aggregate and expose it so GetType(name) resolves it.

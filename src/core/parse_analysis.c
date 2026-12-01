@@ -1478,7 +1478,7 @@ static int64_t objsize_effective_remaining(Obj *var, int64_t offset,
     return root_size - offset;
 }
 
-// --- #1253: post-expansion label resolution for Quote()/QuoteLazy() templates.
+// --- #1253: post-expansion label resolution for Quote() templates.
 //
 // quote_core()'s hygienic pass binds a template's label references to labels
 // the *same template* defines. A `goto host_label;` written in a template and

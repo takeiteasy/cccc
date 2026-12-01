@@ -72,7 +72,7 @@ error: compile-time macro 'probe' aborted (opcode 'CALLF' faulted)
 call to '__builtin_ast_type_kind' argument 0: not a Type handle
 ```
 
-The extra arguments of `Quote`/`QuoteLazy` are checked against the template: each `$N` needs a `Node *` handle, and a template that references `$3` with two arguments is an error. `MacroErrorAt` and `MacroWarningAt` format with the same rules as comptime `printf` (`%n` and positional arguments are rejected). Placeholders inside string literals, character literals and comments do not count.
+The extra arguments of `Quote` are checked against the template: each `$N` needs a `Node *` handle, and a template that references `$3` with two arguments is an error. `MacroErrorAt` and `MacroWarningAt` format with the same rules as comptime `printf` (`%n` and positional arguments are rejected). Placeholders inside string literals, character literals and comments do not count.
 
 Builtins that link nodes or fields reject a result that would contain itself, because the compiler loops or crashes on a cycle. A node may be shared inside a tree (`Binary(op, a, a)`), but not repeated in one statement or argument list, added to a block twice, placed inside its own descendant, or used as a field of its own struct:
 

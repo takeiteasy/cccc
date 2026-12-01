@@ -36,13 +36,12 @@ A name that is not visible gives `undefined variable`, with a hint at the ways t
 
 ### Several input files
 
-What a file-scope call declares belongs to its own input file: the types and typedefs it makes, the template instances it instantiates, and the prototypes of the functions it generates. Another input does not see them and declares a generated function like any other C function. The definitions still link into one program.
+What a file-scope call declares belongs to its own input file: the types and typedefs it makes and the prototypes of the functions it generates. Another input does not see them and declares a generated function like any other C function. The definitions still link into one program.
 
 | In `a.c`, a file-scope call generates | In `b.c` |
 |---|---|
 | `MakeTypedef("MyInt", ...)` | `MyInt` is undefined |
 | `MakeFunction("made", ...)` | `int made(void);` is needed before a call |
-| An instance of a template both files include | The two instances merge at link time |
 
 Generated names follow C linkage. A generated `static` function or variable (`FunctionSetStatic()`, `GlobalVarSetStatic()`) is private to its input, so each input generates its own `helper` and calls reach their own. Two inputs that each generate an external name stop at link time with `redefinition of 'helper'`. One input cannot generate a name twice: `MakeFunction()` and `GlobalVar()` report `expected unique generated function name` (or `global name`).
 

@@ -93,10 +93,6 @@ statement expression's value. Don't reach for `return` when you mean "the
 value of this block is..."; end the block in a plain expression statement
 instead, as above.
 
-The same rule applies to `QuoteLazy()`/`QuoteLazyN()` fragments spliced in
-expression position — see
-[Deferred templates with `QuoteLazy`](macros-templates.md#deferred-templates-quotelazy).
-
 A template cannot hold `_Pragma`: it is parsed without preprocessing.
 
 ## Guide pages
@@ -112,7 +108,7 @@ A template cannot hold `_Pragma`: it is parsed without preprocessing.
 | [macros-includes.md](macros-includes.md) | Include blocks (`comptime`, `shared`, `emit`) and mode macros |
 | [macros-variables.md](macros-variables.md) | Comptime variables and `constexpr` readback |
 | [macros-quoting.md](macros-quoting.md) | `Quote`, `QuoteN` and splicing |
-| [macros-templates.md](macros-templates.md) | Templates in generated bodies, `QuoteLazy`, labels |
+| [macros-templates.md](macros-templates.md) | Templates in generated bodies, loops, labels |
 | [macros-reflection.md](macros-reflection.md) | Type and symbol reflection, `__cccc_reflect(identifier)` |
 | [macros-ast-walk.md](macros-ast-walk.md) | Walking function bodies: node kinds, operands, calls, switch cases |
 | [macros-builders.md](macros-builders.md) | Function, global, local and initializer builders |

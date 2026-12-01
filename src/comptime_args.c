@@ -264,7 +264,6 @@ static const struct {
     {"__builtin_macro_error_at", "- f"},
     {"__builtin_macro_warning_at", "- f"},
     {"__builtin_quote", "s?"},
-    {"__builtin_quote_lazy", "s?"},
     // The standard streams are host handles the guest never dereferences.
     {"__cccc_stderr", "> h"},
     {"__cccc_stdin", "> h"},
@@ -1340,7 +1339,6 @@ static const struct {
     PrecheckFn  fn;
 } PRECHECKS[] = {
     {"__builtin_quote", pre_quote},
-    {"__builtin_quote_lazy", pre_quote},
 };
 
 static HashMap        prechecks;

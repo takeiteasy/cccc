@@ -42,7 +42,6 @@ block; parameters and compiler temporaries are left out.
 | Variables and members | `NodeVarObj(n)`, `NodeMember(n)` |
 | Switch | `SwitchCaseCount(n)`, `SwitchCaseAt(n, i)`, `SwitchDefault(n)`, `CaseBegin(c)`, `CaseEnd(c)`, `CaseBody(c)` |
 | Goto, break, continue, labels | `LabelName(n)`, `GotoJumpKind(n)` |
-| Inline asm | `AsmTemplate(n)`, `AsmOperandConstraint(n, i)`, `AsmClobberAt(n, i)` and more ([asm](#jumps-asm-atomics-and-bit-operations)) |
 | Atomics and fences | `AtomicOrder(n)`, `AtomicIsWeak(n)`, `CasAddr(n)`, `FenceIsSignal(n)` |
 | Bit operations, checked arithmetic | `BitopOp(n)`, `BitopWidth(n)`, `OverflowOp(n)`, `OverflowResultPtr(n)` |
 | Comptime calls not yet expanded | `MacroCallName(n)`, `MacroCallArgCount(n)`, `MacroCallArgAt(n, i)` |
@@ -73,7 +72,7 @@ Which operands each kind uses:
 | `NK_LABEL` | `LabelName`, `NodeLhs` (the labelled statement) |
 | `NK_LABEL_VAL` (`&&name`) | `LabelName` |
 | `NK_GOTO_EXPR` (`goto *p`) | `NodeLhs` (the target address) |
-| `NK_ASM` | the asm accessors |
+| `NK_ASM` | none |
 | `NK_ALOAD`, `NK_ASTORE`, `NK_EXCH` | `NodeLhs` (the address), `NodeRhs` (the value, not for loads), `AtomicOrder` |
 | `NK_CAS` | `CasAddr`, `CasExpected`, `CasDesired`, `AtomicOrder`, `AtomicFailOrder`, `AtomicIsWeak` |
 | `NK_FENCE` | `NodeLhs` (the order), `FenceIsSignal` |
@@ -98,7 +97,7 @@ A walker sees the tree code generation sees, not the source text.
 `StripImplicit(n)` peels the casts the compiler inserted and keeps a cast
 written in the source.
 
-## Jumps, asm, atomics and bit operations
+## Jumps, atomics and bit operations
 
 `break` and `continue` are `NK_GOTO` nodes with no label name:
 
@@ -111,17 +110,6 @@ if (GetNodeKind(n) == NK_GOTO) {
     }
 }
 ```
-
-Inline asm operands are numbered outputs first, then inputs. An output written
-`+r` counts as an output.
-
-| Task | API |
-|------|-----|
-| Template | `AsmTemplate(n)` |
-| Counts | `AsmOutputCount(n)`, `AsmInputCount(n)`, `AsmClobberCount(n)`, `AsmGotoLabelCount(n)` |
-| Operand `i` | `AsmOperandConstraint(n, i)`, `AsmOperandName(n, i)` (`NULL` when unnamed), `AsmOperandExpr(n, i)` |
-| Clobber `i`, `asm goto` label `i` | `AsmClobberAt(n, i)`, `AsmGotoLabelAt(n, i)` |
-| Qualifiers | `AsmIsVolatile(n)`, `AsmIsGoto(n)` |
 
 `AtomicOrder` and `AtomicFailOrder` return the `__ATOMIC_*` value, 0 (relaxed)
 to 5 (seq_cst). A memory order that is not a constant, and a builtin without

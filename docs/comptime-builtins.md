@@ -25,6 +25,8 @@ int __builtin_ast_type_size(Type *ty) { ... }
 | `CC_BUILTIN(fn, n)` | `n` arguments, integer or pointer return |
 | `CC_BUILTIN_VARIADIC(fn, n)` | `n` fixed arguments before `...` |
 | `CC_BUILTIN_DOUBLE(fn, n)` | `n` arguments, `double` return |
+| `CC_BUILTIN_CSTR(fn, n)` | `n` arguments, host `const char *` return (comptime receives a VM-heap copy) |
+| `CC_BUILTIN_NODES(fn, n)` | `n` arguments, host `Node *` array return (comptime receives a VM-heap copy) |
 
 Adding a builtin means a prototype in `reflection.h`, the definition in
 `src/cccc/reflection.c` (or `src/cccc/macros.c`, for the few that need direct compiler

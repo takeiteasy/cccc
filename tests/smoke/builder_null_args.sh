@@ -114,11 +114,8 @@ bad 'WithEnum(NULL) { }' 'WithEnum: enum type is NULL'
 bad 'BlockAddStmt(one);' 'BlockAddStmt: no WithBlock context'
 bad 'StructAddField("f", it);' 'StructAddField: no WithStruct context'
 bad 'Quote(NULL);' 'Quote: template is NULL'
-bad 'QuoteLazy(NULL);' 'QuoteLazy: template is NULL'
 bad 'QuoteN(NULL, NULL, 0);' 'QuoteN: template is NULL'
 bad 'QuoteN("$1", NULL, 1);' 'QuoteN: nodes is NULL'
-bad 'QuoteLazyN(NULL, NULL, 0);' 'QuoteLazyN: template is NULL'
-bad 'QuoteLazyN("$1", NULL, 1);' 'QuoteLazyN: nodes is NULL'
 bad 'GetComptimeInt("nope");' "GetComptimeInt: no comptime variable 'nope'"
 bad 'GetComptimeInt(NULL);' 'GetComptimeInt: name is NULL'
 bad 'GetComptimeInt("cs");' "GetComptimeInt: 'cs' is a struct; use GetComptimeMember"

@@ -1368,11 +1368,10 @@ bool node_has_side_effects(Node *n) {
 // Shared classifier for "is this node a statement, not an expression" --
 // used wherever a comptime macro's returned Node* has to be checked against
 // the syntactic position it landed in (transform_node's ND_MACRO_CALL/
-// ND_EXPR_STMT handling in macros.c, cc_quote_expand_lazy's want_stmt wrap in
-// reflection.c). In statement position such a node splices in directly; in
-// expression position it is a compile error, and it must never reach codegen
-// as a bare expression (gen_expr has no arm for any of these kinds and would
-// abort with an opaque "unsupported expression node kind N").
+// ND_EXPR_STMT handling in macros.c). In statement position such a node splices
+// in directly; in expression position it is a compile error, and it must never
+// reach codegen as a bare expression (gen_expr has no arm for any of these
+// kinds and would abort with an opaque "unsupported expression node kind N").
 //
 // Invariant: this set is exactly the node kinds gen_stmt() handles in
 // src/core/codegen_stmt.c -- a kind that codegen treats as a statement is one

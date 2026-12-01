@@ -322,7 +322,7 @@ void serialize_collect_outer_jumps(SerializeContext *ctx, Node *body) {
     free(seen.slots);
 }
 
-// #1253: a Quote()/QuoteLazy() template that defines a label is hygienic --
+// #1253: a Quote() template that defines a label is hygienic --
 // two expansions of it in one function each get their own ND_LABEL with a
 // distinct `unique_label` but the *same* source spelling. That is fine for
 // the VM (labels match by unique_label pointer) but the serializer prints

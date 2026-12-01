@@ -1118,21 +1118,18 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
 
     if (equal(tok, "break")) {
         if (!vm->compiler.brk_label) {
-            // #1249: an eager Quote()/QuoteN() template is parsed
-            // immediately, at the Quote() call site, against whatever loop
-            // context happens to be live there -- not the loop it is later
-            // spliced/attached into (see docs/macros.md, "Deferred templates
-            // with QuoteLazy"). Point at the fix instead of leaving the
-            // reporter to wonder why a `break` inside what looks like a loop
-            // body is "stray".
+            // #1249: a Quote()/QuoteN() template is parsed immediately, at
+            // the Quote() call site, against whatever loop context happens
+            // to be live there -- not the loop it is later spliced/attached
+            // into. Point at the fix instead of leaving the reporter to
+            // wonder why a `break` inside what looks like a loop body is
+            // "stray".
             const char *stray_break_msg =
                 vm->compiler.comptime_splice_active
                     ? "stray break (a break/continue inside a Quote() "
                       "template binds to the loop enclosing the Quote() "
                       "call, not one it is later spliced into -- use "
-                      "QuoteLazy() so the fragment is parsed inside "
-                      "MakeWhile()/MakeFor()/MakeDoWhile()'s own loop "
-                      "context, or WithLoop(loop) { LoopSetBody(loop, "
+                      "WithLoop(loop) { LoopSetBody(loop, "
                       "Quote(...)); })"
                     : "stray break";
             if (!error_tok_recover(vm, tok, "%s", stray_break_msg)) {
@@ -1163,9 +1160,7 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
                     ? "stray continue (a break/continue inside a Quote() "
                       "template binds to the loop enclosing the Quote() "
                       "call, not one it is later spliced into -- use "
-                      "QuoteLazy() so the fragment is parsed inside "
-                      "MakeWhile()/MakeFor()/MakeDoWhile()'s own loop "
-                      "context, or WithLoop(loop) { LoopSetBody(loop, "
+                      "WithLoop(loop) { LoopSetBody(loop, "
                       "Quote(...)); })"
                     : "stray continue";
             if (!error_tok_recover(vm, tok, "%s", stray_continue_msg)) {
@@ -1448,29 +1443,6 @@ static Node *expr_stmt(VirtualMachine *vm, Token **rest, Token *tok) {
     if (equal(tok, ";")) {
         *rest = tok->next;
         return new_node(vm, ND_BLOCK, tok);
-    }
-
-    // #1242: a lone `$k;` in statement position materialises a QuoteLazy()
-    // fragment right here -- inside this stmt()'s own live scope chain and
-    // brk_label/cont_label -- rather than as an ordinary expression-statement
-    // over a $k placeholder ND_VAR. Guard on the '$'+digit shape AND the
-    // very next token actually being ';' before calling find_var: this is
-    // only the "$k IS the whole statement" shortcut, not a general "an
-    // expression-statement starts with $k" rule -- `$1 + 0;` or `$1(x);`
-    // must fall through to the ordinary expr()/primary() path below, where a
-    // lazy placeholder used as a sub-expression is handled instead (and, if
-    // it turns out to hold a statement-kind fragment, diagnosed there rather
-    // than silently only consuming `$1` and leaving `+ 0;` behind for
-    // skip(vm, tok->next, ";") to choke on).
-    if (tok->kind == TK_IDENT && tok->len > 1 && tok->loc[0] == '$' &&
-        tok->loc[1] >= '0' && tok->loc[1] <= '9' && equal(tok->next, ";")) {
-        VarScope *vs = find_var(vm, tok);
-        if (vs && vs->var && obj_init(vs->var)->lazy_quote) {
-            Node *node = cc_quote_expand_lazy(vm, obj_init(vs->var)->lazy_quote,
-                                              /*want_stmt=*/true);
-            *rest      = skip(vm, tok->next, ";");
-            return node;
-        }
     }
 
     Node *node = new_node(vm, ND_EXPR_STMT, tok);

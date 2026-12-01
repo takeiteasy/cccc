@@ -2591,7 +2591,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
             // Label address: &&label (GCC extension for computed goto).
             // Emit LTA3 with a placeholder offset patched once the label is
             // defined. unique_label is set by resolve_goto_labels or, for a
-            // reference produced inside a Quote()/QuoteLazy() template, by
+            // reference produced inside a Quote() template, by
             // quote_core's hygienic pass / cc_resolve_body_label_refs. A NULL
             // here means resolution missed it -- patching the raw source name
             // would key the patch on a name no define_label() ever emits (they
@@ -2605,23 +2605,6 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
             add_label_patch(node_ctl(node)->unique_label, label_addr_loc, true);
             return;
         }
-
-        case ND_QUOTE_LAZY:
-            // #1242: see the matching case in src/type.c's add_type -- a
-            // QuoteLazy() fragment reaching codegen means it was never
-            // spliced into anything that materialised it.
-            if (node->tok)
-                error_tok(vm, node->tok,
-                          "QuoteLazy fragment was never spliced; a "
-                          "QuoteLazy() template only expands at a $N splice "
-                          "point inside another Quote()/QuoteLazy() "
-                          "template, or via FunctionSetBody");
-            else
-                error("QuoteLazy fragment was never spliced; a QuoteLazy() "
-                      "template only expands at a $N splice point inside "
-                      "another Quote()/QuoteLazy() template, or via "
-                      "FunctionSetBody");
-            return;
 
         default:
             error_tok(vm, node->tok,

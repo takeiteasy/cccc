@@ -1,6 +1,6 @@
 # Quote Templates in Generated Code
 
-Using `Quote` inside generated bodies, deferred templates, loops and labels.
+Using `Quote` inside generated bodies, loops and labels.
 
 ## Function context: `WithFn`
 
@@ -38,53 +38,15 @@ int main(void) {
 }
 ```
 
-## Deferred templates: `QuoteLazy`
-
-`Quote` parses its template immediately, so a fragment is validated against the scope at the call, not the loop it is later spliced into:
-
-```c
-Node *body = Quote("if (i == 3) break;");   // fails: no loop, no `i` yet
-```
-
-`QuoteLazy(tmpl, ...)` and `QuoteLazyN(tmpl, nodes, count)` capture the text and parse it only when spliced, in the splice site's scope and loop labels:
-
-```c
-[[cccc::comptime]] void gen(void) {
-    Obj *fn = MakeFunction("f", GetType("int"));
-    WithFn(fn) {
-        Node *body = QuoteLazy("if (i == 3) break;");
-        Node *loop = Quote("int i; for (i = 0; i < 10; i++) { $1; } return i;", body);
-        FunctionSetBody(fn, loop);
-    }
-}
-gen();
-
-int main(void) { return f() == 3 ? 42 : 1; }
-```
-
-| Behaviour | Detail |
-|---|---|
-| Splice position | Statement or expression `$N`. A fragment that parses to a statement (`goto`, `goto *p`, a `case` label, `asm`, several statements) in expression position is an error; wrap it in `({ ... })` ([macros.md](macros.md#statement-returns-in-expression-position)) |
-| Lazy in lazy | Allowed |
-| Spliced twice | Each splice re-parses: separate `break` targets and locals. A local declared by the fragment is declared twice in one scope; use `Gensym` |
-| As a `$@N` list splice | Rejected: `$@N` needs a parsed node chain (`NodeList()`/`Quote()`) |
-| Never spliced | Error: "QuoteLazy fragment was never spliced" |
-
 ## `break` and `continue` in builder loops
 
-`MakeWhile`, `MakeFor` and `MakeDoWhile` give the loop its own `break`/`continue` targets. A `QuoteLazy` body passed to one binds correctly:
-
-```c
-Node *loop = MakeWhile(MakeIntLiteral(1), QuoteLazy("{ break; }"));
-```
-
-An eager `Quote` body would already be parsed, with `break` bound to the surrounding loop, before the builder runs (C evaluates arguments first):
+`MakeWhile`, `MakeFor` and `MakeDoWhile` give the loop its own `break`/`continue` targets. `Quote` parses its template immediately, so a `Quote` body passed to one is already parsed, with `break` bound to the surrounding loop, before the builder runs (C evaluates arguments first):
 
 ```c
 Node *loop = MakeWhile(MakeIntLiteral(1), Quote("{ break; }"));   // stray break
 ```
 
-Build the loop with a `NULL` body, then attach an eager template inside `WithLoop`:
+Build the loop with a `NULL` body, then attach the template inside `WithLoop`:
 
 ```c
 Node *loop = MakeWhile(MakeIntLiteral(1), NULL);
@@ -97,7 +59,7 @@ WithLoop(loop) {
 
 ## Labels in templates
 
-`goto`, named labels, label addresses (`&&done`) and computed `goto *p` work inside `Quote`/`QuoteLazy` templates. Labels are **hygienic**:
+`goto`, named labels, label addresses (`&&done`) and computed `goto *p` work inside `Quote` templates. Labels are **hygienic**:
 
 | Rule | Example |
 |---|---|

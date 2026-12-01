@@ -1214,24 +1214,8 @@ typedef enum {
                    // never read by the VM); val = 1 for the signal fence, 0
                    // for the thread fence; ty = void. No opcode -- see
                    // codegen_expr.c's ND_FENCE case for why.
-    ND_QUOTE_LAZY =
-        60,        // Deferred (unparsed) Quote()/QuoteN() template, produced by
-                   // QuoteLazy()/QuoteLazyN() (#1242). quote_tmpl = the raw
-                   // template string (arena copy); lazy_args/lazy_arg_count =
-            // the caller's splice-argument Node* array, captured verbatim
-            // (never ->next-linked -- a $@N argument is itself a
-            // ->next-linked chain and must not be disturbed). Parsed by
-            // cc_quote_lazy_materialize() (reflection.c) only once spliced
-            // into a real parse context (stmt()/primary()/FunctionSetBody),
-            // so it sees the splice site's own scope and loop labels.
-            // add_type() is a no-op on this kind -- it is legitimately
-            // still unmaterialised when a placeholder Obj referencing it is
-            // type-derived (quote_push_placeholder). Must never reach
-            // serialize/codegen or the __builtin_ast_* re-emitter
-            // (reflection.c dump_node_as_builder_calls-style switch) --
-            // those raise "QuoteLazy fragment was never spliced".
     ND_VA_NAMED_COUNT =
-        61, // __cccc_va_named_count() (<stdarg.h>'s va_start): int leaf that
+        60, // __cccc_va_named_count() (<stdarg.h>'s va_start): int leaf that
             // codegen replaces with the length of the enclosing function's
             // parameter list -- resolved there, not at parse time, so it is
             // right under quote templates and reflection-built bodies.
@@ -1383,12 +1367,6 @@ typedef struct NodeMisc {
     // operator when the type's layout is host-owned.
     Type    *layout_ty;
     LayoutOp layout_is_align; // layout_ty came from _Alignof, not sizeof
-    // ND_QUOTE_LAZY: a deferred QuoteLazy()/QuoteLazyN() template. lazy_args
-    // is an arena array (capped at 64), not ->next-linked, since a $@N argument
-    // is itself a ->next chain that must survive until quote_substitute.
-    char         *quote_tmpl;
-    struct Node **lazy_args;
-    int           lazy_arg_count;
     // Pragma macro call (ND_MACRO_CALL)
     char  *macro_name;      // Name of pragma macro to invoke
     int    macro_arg_count; // Number of arguments
@@ -1634,9 +1612,6 @@ typedef struct ObjInit {
     void
         *constexpr_init;   // For constexpr: private Initializer tree; also used
                          // temporarily for pending macro-init Initializer trees
-    Node *lazy_quote; // for a $k placeholder whose argument was a
-                      // QuoteLazy()/QuoteLazyN() fragment: the ND_QUOTE_LAZY
-                      // node to parse at this placeholder's splice site
 } ObjInit;
 
 /*!
@@ -4142,7 +4117,7 @@ bool cc_match_goto_labels(VirtualMachine *vm, Node *refs, Node *refs_end,
              body against the ND_LABEL definitions physically present in that
              body.
  @details Post-macro-expansion pass: a label reference produced inside a
-             Quote()/QuoteLazy() template and spliced into `fn` is resolved
+             Quote() template and spliced into `fn` is resolved
              here against a label the enclosing function defines. An unmatched
              ref is a hard "use of undeclared label" error. Idempotent.
 */
@@ -4152,7 +4127,7 @@ void cc_resolve_body_label_refs(VirtualMachine *vm, Obj *fn);
  @brief Emit the -Wunused "unused label" warnings deferred by
              resolve_goto_labels() (#1255).
  @details When comptime macros are present, a host label's only goto may be
-             spliced in from a Quote()/QuoteLazy() template and bound by
+             spliced in from a Quote() template and bound by
              cc_resolve_body_label_refs() after parsing. Call this once every
              such binding has run (end of cc_expand_macros); it warns only for
              labels still unused, then clears the list.
@@ -4273,16 +4248,6 @@ bool cc_comptime_resolve_type_name(VirtualMachine *vm, const char *name,
                                    int len);
 bool cc_comptime_resolve_value_name(VirtualMachine *vm, const char *name,
                                     int len);
-
-// #1242: materialize a QuoteLazy()/QuoteLazyN() fragment (an ND_QUOTE_LAZY
-// node) at its splice site -- tokenizes and parses lazy->quote_tmpl right
-// now, inside the caller's own live parser context (scope chain,
-// brk_label/cont_label, current_fn), so a break/continue or free variable
-// reference inside the fragment resolves against the loop/scope it is
-// actually being spliced into rather than whatever was live when the
-// fragment was captured. want_stmt selects statement- vs expression-
-// position splicing. Defined in src/reflection.c, next to quote_core.
-Node *cc_quote_expand_lazy(VirtualMachine *vm, Node *lazy, bool want_stmt);
 
 /*!
  @brief Expand all macro calls in the AST.

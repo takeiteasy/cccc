@@ -67,6 +67,10 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 - Removed: `PATH_MAX` from `<limits.h>` (`realpath` is gone), and the `-c=native` include fixups that only served the removed POSIX headers.
 
+- Removed: `QuoteLazy`, `QuoteLazyN` and the deferred-template machinery. Attach a loop body with `WithLoop(loop) { LoopSetBody(loop, Quote(...)); }` so its `break`/`continue` bind to the loop.
+
+- Removed: the `AsmTemplate`, `AsmOperandConstraint` and other `Asm*` inline-asm accessors, and `MarkAsBuildTarget` (use `AddAttribute(fn, "cccc::build_target(kind=native)")`).
+
 ## [0.37.1] - 2026-11-24
 
 - Added: `-Wpedantic` warns about `T(args)` and `Name<T>(args)` as a constructor call, and `-Werror=pedantic` rejects it; `T.new(args)` is not diagnosed.

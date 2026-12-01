@@ -2,7 +2,7 @@
 // CCCC_EXPECT_STDOUT: add_attr_test_a
 // CCCC_EXPECT_STDOUT: add_attr_test_b
 // AddAttribute is the generic programmatic attribute API (ticket #619).
-// MarkAsTest/MarkAsBuild/MarkAsBuildTarget are convenience shorthands over it.
+// MarkAsTest/MarkAsBuild are convenience shorthands over it.
 
 [[cccc::comptime]]
 void gen_add_attr_fns(void) {

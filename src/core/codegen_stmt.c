@@ -670,7 +670,7 @@ void gen_stmt(VirtualMachine *vm, Node *node) {
         case ND_GOTO: {
             // Emit cleanup calls for any scopes being exited, then jump.
             // By the time codegen runs, resolve_goto_labels (or, for a label
-            // reference produced inside a Quote()/QuoteLazy() template,
+            // reference produced inside a Quote() template,
             // quote_core's hygienic pass / cc_resolve_body_label_refs) has set
             // unique_label and cleanup_target_depth on every goto (named,
             // break, continue). A NULL here is a compiler bug, not a

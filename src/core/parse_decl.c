@@ -300,7 +300,7 @@ bool cc_match_goto_labels(VirtualMachine *vm, Node *refs, Node *refs_end,
 // can refer a label that appears later in the function.
 // So, we need to do this after we parse the entire function.
 //
-// #1255: a label whose only goto comes from a Quote()/QuoteLazy() template is
+// #1255: a label whose only goto comes from a Quote() template is
 // not bound until cc_resolve_body_label_refs() runs after macro expansion, so
 // when comptime macros exist (`defer_unused`) the "unused label" warning is
 // queued for cc_flush_deferred_unused_labels() instead of emitted here.

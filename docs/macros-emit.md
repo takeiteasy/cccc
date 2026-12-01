@@ -95,7 +95,7 @@ AddAttribute(fn, "__attribute__((noreturn))");
 AddAttribute(fn, "__attribute__((myattr))");           // custom attribute handler
 ```
 
-`MarkAsTest(fn)`, `MarkAsBuild(fn)` and `MarkAsBuildTarget(fn, kind)` are shorthands; use `AddAttribute` for test options or standard attributes.
+`MarkAsTest(fn)` and `MarkAsBuild(fn)` are shorthands; use `AddAttribute` for build targets, test options or standard attributes (`AddAttribute(fn, "cccc::build_target(kind=native)")`).
 
 ## Directives while a macro runs
 

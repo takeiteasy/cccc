@@ -89,8 +89,6 @@ Lookup tables for the comptime API.
 | `CopyNode(node)` | Deep copy of an expression or statement tree (labels, `switch`, declarations, `cleanup` variables and VLAs included), for linking into a second list |
 | `Quote(tmpl, ...)` | Parse a C template string, splicing `$N`/`$@N` argument nodes, immediately |
 | `QuoteN(tmpl, nodes, count)` | Array-form `Quote`; validates the splice count; `nodes` may be NULL only when `count` is 0 |
-| `QuoteLazy(tmpl, ...)` | Capture a template and its splice arguments without parsing; parsed only once spliced in, at the splice site's own scope/loop context |
-| `QuoteLazyN(tmpl, nodes, count)` | Array-form `QuoteLazy`; `nodes` may be NULL only when `count` is 0 |
 | `NodeList(arr, count)` | Build a `->next`-linked node chain from an array for use as a `$@k` splice argument; none of the `count` nodes may be NULL |
 | `MakeBinary(op, l, r)` | Binary expression |
 | `MakeUnary(op, operand)` | Unary expression |
@@ -117,7 +115,7 @@ Lookup tables for the comptime API.
 | `MakeFor(init, cond, inc, body)` | For loop |
 | `MakeDoWhile(body, cond)` | Do-while loop |
 | `WithLoop(loop) { ... }` | Set `loop` as the current loop context for the block so a `Quote()` template built inside it resolves `break`/`continue` against `loop` |
-| `LoopSetBody(loop, body)` | Set `loop`'s body; expands a `QuoteLazy()` fragment under `loop`'s own `break`/`continue` targets |
+| `LoopSetBody(loop, body)` | Set `loop`'s body; use it inside `WithLoop(loop)` so a `Quote` body binds `break`/`continue` to `loop` |
 
 ### Function Builder APIs
 

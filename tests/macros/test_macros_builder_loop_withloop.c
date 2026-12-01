@@ -5,7 +5,7 @@
 // always parsed before MakeWhile ever runs and assigns the loop's labels.
 // WithLoop(loop) { LoopSetBody(loop, Quote(...)); } instead builds the
 // (bodyless) loop node first, pushes its labels, and only then parses the
-// eager Quote() -- see docs/macros.md, "Deferred templates with QuoteLazy".
+// Quote().
 
 [[cccc::comptime]]
 void gen(void) {
