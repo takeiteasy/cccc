@@ -52,6 +52,29 @@ Passes run in registration order, so a later pass sees what an earlier one retur
 
 Declare a generated function in the source so earlier code can call it (`int function_count(void);`).
 
+## Editing a body in place
+
+A function pass can change the body it reads instead of building a new one, then return `NULL`. The setters write one field of a node:
+
+| Setter | Writes |
+|---|---|
+| `NodeSetLhs`, `NodeSetRhs` | An operand |
+| `NodeSetCond`, `NodeSetThen`, `NodeSetElse`, `NodeSetInit`, `NodeSetInc` | A control-flow part; `NodeSetElse`, `NodeSetInit` and `NodeSetInc` take `NULL` to remove it |
+| `NodeSetBody` | The statement list of a block |
+| `NodeSetNext` | The node after this one in its list |
+| `CallSetArg(call, i, arg)` | An argument, checked and converted against the parameter as in a written call |
+| `ReplaceNode(old, new)` | Overwrites `old` with a copy of `new`, so every reference sees it |
+
+```c
+[[cccc::comptime]] Node *bump(Obj *fn) {
+    Node *ret = BlockAt(FnBody(fn), 0);
+    NodeSetRhs(StripImplicit(NodeLhs(ret)), MakeIntLiteral(41));
+    return NULL;
+}
+```
+
+After the pass the body is typed, its labels are bound and its address-taken locals are marked, as for a returned body. Types above a changed node are not recomputed, so replace a node with one of the same type. A new node that contains the node it goes into is an error; embed `CopyNode(old)` instead.
+
 ## What passes see
 
 | Case | Result |

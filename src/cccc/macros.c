@@ -4637,9 +4637,15 @@ static void run_function_passes(VirtualMachine *vm, Obj *fn) {
         MacroFn  *pm   = pass_fn(vm, pass);
         long long arg  = (long long)fn;
         cccc_comptime_handle_add(vm, fn, CC_H_OBJ);
+        vm->compiler.body_edited = false;
         Node *body = execute_macro_fn(vm, pm, fn->tok, NULL, 0, &arg, 1);
-        if (!body)
+        if (!body) {
+            if (vm->compiler.body_edited) {
+                cc_install_function_body(vm, fn, obj_fn(fn)->body);
+                mark_addr_escapes(obj_fn(fn)->body, fn);
+            }
             continue;
+        }
         if (!is_stmt_kind(body->kind))
             error_tok(vm, fn->tok,
                       "pass '%s' returned an expression for '%s', not a "
@@ -4648,6 +4654,7 @@ static void run_function_passes(VirtualMachine *vm, Obj *fn) {
         cc_install_function_body(vm, fn, body);
         mark_addr_escapes(obj_fn(fn)->body, fn);
     }
+    vm->compiler.body_edited   = false;
     obj_fn_mut(vm, fn)->locals = vm->compiler.locals;
 }
 

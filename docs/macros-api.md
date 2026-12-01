@@ -155,6 +155,19 @@ overlapping case values and multiple default labels.
 | `RegisterPass(kind, pass)` | Add a function or unit pass ([passes](macros-passes.md)) |
 | `RegisterMemberHook(ty, member, hook)` | Answer `x.member` on a type that has no such member |
 
+### Node Setters
+
+| Convenience macro | Description |
+|-------------------|-------------|
+| `NodeSetLhs(n, c)` / `NodeSetRhs(n, c)` | Replace an operand |
+| `NodeSetCond(n, c)` / `NodeSetThen(n, c)` / `NodeSetElse(n, c)` | Replace a control-flow part |
+| `NodeSetInit(n, c)` / `NodeSetInc(n, c)` | Replace a `for` initialiser or increment |
+| `NodeSetBody(n, c)` / `NodeSetNext(n, c)` | Replace a block's statement list, or the following node |
+| `CallSetArg(call, i, arg)` | Replace argument `i`, checked against the parameter |
+| `ReplaceNode(old, new)` | Overwrite `old` with a copy of `new` |
+
+See [passes](macros-passes.md#editing-a-body-in-place).
+
 ### Node Kinds
 
 `NodeKind` has one `NK_*` constant per compiler node kind. `GetNodeKind(n)`

@@ -1184,6 +1184,142 @@ Node *__builtin_ast_node_inc(Node *node) {
     return node ? node_ctl(node)->inc : NULL;
 }
 
+// Node setters. Each one marks the tree dirty, so a pass that edits the body
+// in place gets it retyped, its labels bound and its address-taken locals
+// marked as for a returned body. Types above a changed node are not
+// recomputed: replace a node with one of the same type.
+static void node_set_check(VirtualMachine *vm, Node *node, Node *child,
+                           const char *what) {
+    if (!node)
+        reflect_link_error(vm, arena_format(vm, "%s: node is NULL", what));
+    if (child && node_reaches(child, node))
+        reflect_link_error(
+            vm, arena_format(vm,
+                             "%s: the new node would contain its parent; "
+                             "copy the node with CopyNode",
+                             what));
+    vm->compiler.body_edited = true;
+}
+
+CC_BUILTIN(__builtin_ast_node_set_lhs, 2);
+void __builtin_ast_node_set_lhs(Node *node, Node *lhs) {
+    VirtualMachine *vm = __builtin_current_vm;
+    if (!vm)
+        return;
+    reflect_require(vm, lhs, "NodeSetLhs: operand");
+    node_set_check(vm, node, lhs, "NodeSetLhs");
+    add_type(vm, lhs);
+    node->lhs = lhs;
+}
+
+CC_BUILTIN(__builtin_ast_node_set_rhs, 2);
+void __builtin_ast_node_set_rhs(Node *node, Node *rhs) {
+    VirtualMachine *vm = __builtin_current_vm;
+    if (!vm)
+        return;
+    reflect_require(vm, rhs, "NodeSetRhs: operand");
+    node_set_check(vm, node, rhs, "NodeSetRhs");
+    add_type(vm, rhs);
+    node->rhs = rhs;
+}
+
+CC_BUILTIN(__builtin_ast_node_set_body, 2);
+void __builtin_ast_node_set_body(Node *node, Node *body) {
+    VirtualMachine *vm = __builtin_current_vm;
+    if (!vm)
+        return;
+    node_set_check(vm, node, body, "NodeSetBody");
+    if (node->kind != ND_BLOCK && node->kind != ND_STMT_EXPR)
+        reflect_link_error(vm, "NodeSetBody: node is not a block or a "
+                               "statement expression");
+    add_type(vm, body);
+    node->body = body;
+}
+
+CC_BUILTIN(__builtin_ast_node_set_next, 2);
+void __builtin_ast_node_set_next(Node *node, Node *next) {
+    VirtualMachine *vm = __builtin_current_vm;
+    if (!vm)
+        return;
+    node_set_check(vm, node, next, "NodeSetNext");
+    add_type(vm, next);
+    node->next = next;
+}
+
+#define NODE_CTL_SETTER(name, builtin, field, what)                            \
+    CC_BUILTIN(builtin, 2);                                                    \
+    void builtin(Node *node, Node *child) {                                    \
+        VirtualMachine *vm = __builtin_current_vm;                             \
+        if (!vm)                                                               \
+            return;                                                            \
+        node_set_check(vm, node, child, what);                                 \
+        add_type(vm, child);                                                   \
+        if (child || node_ctl(node)->field)                                    \
+            node_ctl_mut(vm, node)->field = child;                             \
+    }
+NODE_CTL_SETTER(cond, __builtin_ast_node_set_cond, cond, "NodeSetCond")
+NODE_CTL_SETTER(then, __builtin_ast_node_set_then, then, "NodeSetThen")
+NODE_CTL_SETTER(else, __builtin_ast_node_set_else, els, "NodeSetElse")
+NODE_CTL_SETTER(init, __builtin_ast_node_set_init, init, "NodeSetInit")
+NODE_CTL_SETTER(inc, __builtin_ast_node_set_inc, inc, "NodeSetInc")
+
+// Overwrites `old` with a copy of `new_node`, so every reference to `old`
+// sees the replacement. `old` keeps its place in its list.
+CC_BUILTIN(__builtin_ast_replace_node, 2);
+void __builtin_ast_replace_node(Node *old, Node *new_node) {
+    VirtualMachine *vm = __builtin_current_vm;
+    if (!vm)
+        return;
+    reflect_require(vm, old, "ReplaceNode: old node");
+    reflect_require(vm, new_node, "ReplaceNode: new node");
+    node_set_check(vm, old, new_node, "ReplaceNode");
+    add_type(vm, new_node);
+    Node   *next = old->next;
+    uint8_t link = old->list_link;
+    node_assign(vm, old, new_node);
+    old->next      = next;
+    old->list_link = link;
+}
+
+CC_BUILTIN(__builtin_ast_call_set_arg, 3);
+void __builtin_ast_call_set_arg(Node *call, int index, Node *arg) {
+    VirtualMachine *vm = __builtin_current_vm;
+    if (!vm)
+        return;
+    reflect_require(vm, call, "CallSetArg: call");
+    reflect_require(vm, arg, "CallSetArg: argument");
+    call = ast_call_of(call);
+    if (!call)
+        reflect_link_error(vm, "CallSetArg: node is not a call");
+    Type *fn_ty = call_fn_type(call->lhs);
+    if (!fn_ty)
+        reflect_link_error(vm, "CallSetArg: callee is not a function");
+    node_set_check(vm, call, arg, "CallSetArg");
+
+    Node *prev = NULL, *old = call->args;
+    for (int i = 0; i < index && old; i++, old = old->next)
+        prev = old;
+    if (index < 0 || !old)
+        reflect_link_error(vm, "CallSetArg: argument index out of range");
+
+    add_type(vm, arg);
+    CallCheck cc;
+    call_check_begin(&cc, fn_ty);
+    for (int i = 0; i < index && cc.param_ty; i++, cc.index++)
+        cc.param_ty = cc.param_ty->next;
+    arg = call_check_arg(vm, &cc, arg, call->tok);
+    if (!arg)
+        return;
+    if (arg != old) {
+        reflect_link(vm, arg);
+        arg->next = old->next;
+        if (prev)
+            prev->next = arg;
+        else
+            call->args = arg;
+    }
+}
+
 CC_BUILTIN(__builtin_ast_block_count, 1);
 int __builtin_ast_block_count(Node *block) {
     return ast_list_count(__builtin_ast_node_body(block));

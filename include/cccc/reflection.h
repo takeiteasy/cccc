@@ -974,6 +974,44 @@ Node *__builtin_ast_node_init(Node *node);
  */
 Node *__builtin_ast_node_inc(Node *node);
 
+/*! @brief Replace the left operand of a node.
+ * @param node The node to change.
+ * @param lhs The new operand; it must not contain `node`.
+ * @details Convenience wrapper: NodeSetLhs(node, lhs). The setters
+ *          (NodeSetLhs/Rhs/Body/Next/Cond/Then/Else/Init/Inc, CallSetArg and
+ *          ReplaceNode) edit a tree in place. A pass that edits a function
+ *          body this way gets it retyped and its labels and address-taken
+ *          locals refreshed, as for a returned body. Types above a changed node
+ *          are not recomputed: replace a node with one of the same type.
+ */
+void __builtin_ast_node_set_lhs(Node *node, Node *lhs);
+/*! @brief Replace the right operand of a node. See NodeSetLhs. */
+void __builtin_ast_node_set_rhs(Node *node, Node *rhs);
+/*! @brief Replace the statement list of an NK_BLOCK or NK_STMT_EXPR. */
+void __builtin_ast_node_set_body(Node *node, Node *body);
+/*! @brief Replace the node that follows `node` in its list. */
+void __builtin_ast_node_set_next(Node *node, Node *next);
+/*! @brief Replace the condition of an if, loop or switch node. */
+void __builtin_ast_node_set_cond(Node *node, Node *cond);
+/*! @brief Replace the then branch of an if node (or the body of a loop). */
+void __builtin_ast_node_set_then(Node *node, Node *then);
+/*! @brief Replace the else branch of an if node; NULL removes it. */
+void __builtin_ast_node_set_else(Node *node, Node *els);
+/*! @brief Replace the initialiser of a for node; NULL removes it. */
+void __builtin_ast_node_set_init(Node *node, Node *init);
+/*! @brief Replace the increment of a for node; NULL removes it. */
+void __builtin_ast_node_set_inc(Node *node, Node *inc);
+/*! @brief Overwrite `old` with a copy of `new_node`, keeping its place in its
+ *         list.
+ * @details `new_node` must not contain `old`; embed a CopyNode(old) instead.
+ */
+void __builtin_ast_replace_node(Node *old, Node *new_node);
+/*! @brief Replace argument `index` of a call.
+ * @details The argument is checked and converted against the parameter as for
+ *          a written call.
+ */
+void __builtin_ast_call_set_arg(Node *call, int index, Node *arg);
+
 /*! @brief Return the number of statements in an NK_BLOCK or NK_STMT_EXPR.
  * @param block The block node.
  * @return The statement count, 0 for other kinds.
@@ -2635,6 +2673,48 @@ const char *__builtin_dump_ast_gen_to_string(Node *node);
  * @brief Return the increment of a for node.
  * @param node The node to inspect. */
 #define NodeInc(node) __builtin_ast_node_inc(node)
+/*! @def NodeSetLhs
+ * @brief Replace the left operand of a node.
+ * @param node The node to change.
+ * @param child The new operand. */
+#define NodeSetLhs(node, child) __builtin_ast_node_set_lhs(node, child)
+/*! @def NodeSetRhs
+ * @brief Replace the right operand of a node. */
+#define NodeSetRhs(node, child) __builtin_ast_node_set_rhs(node, child)
+/*! @def NodeSetBody
+ * @brief Replace the statement list of an NK_BLOCK or NK_STMT_EXPR. */
+#define NodeSetBody(node, child) __builtin_ast_node_set_body(node, child)
+/*! @def NodeSetNext
+ * @brief Replace the node that follows `node` in its list. */
+#define NodeSetNext(node, child) __builtin_ast_node_set_next(node, child)
+/*! @def NodeSetCond
+ * @brief Replace the condition of an if, loop or switch node. */
+#define NodeSetCond(node, child) __builtin_ast_node_set_cond(node, child)
+/*! @def NodeSetThen
+ * @brief Replace the then branch of an if node (or the body of a loop). */
+#define NodeSetThen(node, child) __builtin_ast_node_set_then(node, child)
+/*! @def NodeSetElse
+ * @brief Replace the else branch of an if node; NULL removes it. */
+#define NodeSetElse(node, child) __builtin_ast_node_set_else(node, child)
+/*! @def NodeSetInit
+ * @brief Replace the initialiser of a for node; NULL removes it. */
+#define NodeSetInit(node, child) __builtin_ast_node_set_init(node, child)
+/*! @def NodeSetInc
+ * @brief Replace the increment of a for node; NULL removes it. */
+#define NodeSetInc(node, child) __builtin_ast_node_set_inc(node, child)
+/*! @def ReplaceNode
+ * @brief Overwrite a node with a copy of another, keeping its place in its
+ * list.
+ * @param old The node to overwrite.
+ * @param new_node The replacement; it must not contain `old`. */
+#define ReplaceNode(old, new_node) __builtin_ast_replace_node(old, new_node)
+/*! @def CallSetArg
+ * @brief Replace argument `i` of a call, checked and converted as in a written
+ * call.
+ * @param call An NK_FUNCALL node.
+ * @param i Zero-based argument index.
+ * @param arg The new argument. */
+#define CallSetArg(call, i, arg) __builtin_ast_call_set_arg(call, i, arg)
 /*! @def BlockCount
  * @brief Return the number of statements in an NK_BLOCK or NK_STMT_EXPR.
  * @param block The block node. */

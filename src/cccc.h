@@ -3059,6 +3059,7 @@ typedef struct Compiler {
     bool   in_bitfield_width;  // True while parsing a bit-field width: a "[["
                                // then starts an attribute, not a subscript.
     Obj   *current_fn;         // Function being parsed
+    bool   body_edited;        // A node setter changed the tree a pass is on
     int    proto_params; // >0 while parsing a parameter list (`[*]` is legal)
     PendingMemberAttrs *pending_member_attrs; // FIFO head; tail via _tail
     PendingMemberAttrs *pending_member_attrs_tail;
