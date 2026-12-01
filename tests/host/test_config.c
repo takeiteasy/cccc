@@ -410,9 +410,9 @@ static void test_trust(const char *proj) {
     r = RUN(proj, "fs.c");
     CHECK(r.rc == 42, "trusted grant applies: rc=%d %s", r.rc, r.out);
 
-    write_file(proj, ".cccc.toml", "comptime-allow = [\"fs\", \"exec\"]\n");
+    write_file(proj, ".cccc.toml", "comptime-allow = [\"fs\", \"process\"]\n");
     r = RUN(proj, "fs.c");
-    CHECK(r.rc == 42 && strstr(r.out, "ignoring comptime-allow=exec") &&
+    CHECK(r.rc == 42 && strstr(r.out, "ignoring comptime-allow=process") &&
               !strstr(r.out, "ignoring comptime-allow=fs "),
           "only the new grant is withheld: rc=%d %s", r.rc, r.out);
 

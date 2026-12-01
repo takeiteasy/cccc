@@ -65,7 +65,7 @@ int main(void) {
               "host data '%s' has no comptime capability class "
               "(add it to src/cccc/comptime_policy.c)",
               name);
-        CHECK(cccc_comptime_data_spec(name) != NULL,
+        CHECK(cccc_comptime_is_host_data(name),
               "host data '%s' has no comptime view "
               "(add it to HOST_DATA in src/cccc/comptime_args.c)",
               name);
@@ -82,18 +82,18 @@ int main(void) {
     CHECK(cccc_comptime_class_of("isalpha") == CT_SAFE, "isalpha");
     CHECK(cccc_comptime_class_of("__builtin_gensym") == CT_SAFE, "builtin");
     CHECK(cccc_comptime_class_of("fopen") == CT_FS, "fopen not fs");
-    CHECK(cccc_comptime_class_of("system") == CT_EXEC, "system not exec");
-    CHECK(cccc_comptime_class_of("getenv") == CT_ENV, "getenv not env");
+    CHECK(cccc_comptime_class_of("system") == CT_PROCESS, "system not process");
+    CHECK(cccc_comptime_class_of("getenv") == CT_PROCESS, "getenv not process");
     CHECK(cccc_comptime_class_of("thrd_create") == CT_THREAD, "thrd_create");
-    CHECK(cccc_comptime_class_of("atexit") == CT_SIGNAL, "atexit not signal");
+    CHECK(cccc_comptime_class_of("atexit") == CT_PROCESS, "atexit not process");
     CHECK(cccc_comptime_class_of("dlopen") == CT_DLOPEN, "dlopen");
     CHECK(cccc_comptime_class_of("no_such_function") == -1, "unknown name");
 
     unsigned mask = 0;
     char     bad[32];
-    CHECK(cccc_comptime_parse_classes("fs, exec", &mask, bad, sizeof(bad)),
-          "parse fs,exec");
-    CHECK(mask == ((1u << CT_FS) | (1u << CT_EXEC)), "mask = %x", mask);
+    CHECK(cccc_comptime_parse_classes("fs, process", &mask, bad, sizeof(bad)),
+          "parse fs,process");
+    CHECK(mask == ((1u << CT_FS) | (1u << CT_PROCESS)), "mask = %x", mask);
     CHECK(!cccc_comptime_parse_classes("fs,bogus", &mask, bad, sizeof(bad)) &&
               strcmp(bad, "bogus") == 0,
           "bogus class accepted");
@@ -104,7 +104,7 @@ int main(void) {
     CHECK(!cccc_comptime_name_allowed(0, "fopen", NULL), "fopen allowed");
     CHECK(cccc_comptime_name_allowed(1u << CT_FS, "fopen", NULL), "fs grant");
     CHECK(!cccc_comptime_name_allowed(1u << CT_FS, "system", NULL),
-          "fs grants exec");
+          "fs grants process");
     CHECK(!cccc_comptime_name_allowed(1u << CT_FS, "no_such_function", NULL),
           "unclassified allowed without all");
     mask = 0;

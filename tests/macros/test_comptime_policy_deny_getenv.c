@@ -1,5 +1,5 @@
 // EXPECT_COMPILE_ERROR
-// CCCC_EXPECT_STDERR: comptime call to 'getenv' denied \(class env\); pass --comptime-allow=env
+// CCCC_EXPECT_STDERR: comptime call to 'getenv' denied \(class process\); pass --comptime-allow=process
 #pragma cccc comptime begin
 #include <stdio.h>
 #include <stdlib.h>

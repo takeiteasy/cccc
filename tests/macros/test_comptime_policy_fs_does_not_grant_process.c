@@ -1,4 +1,6 @@
-// CCCC_FLAGS: --comptime-allow=exec
+// EXPECT_COMPILE_ERROR
+// CCCC_FLAGS: --comptime-allow=fs
+// CCCC_EXPECT_STDERR: comptime call to 'system' denied \(class process\)
 #pragma cccc comptime begin
 #include <stdio.h>
 #include <stdlib.h>

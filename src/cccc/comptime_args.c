@@ -618,233 +618,50 @@ void cccc_comptime_note_builtin_result(VirtualMachine *vm, const CcBuiltin *b,
 }
 
 // --- Host memory ranges ------------------------------------------------------
-// Memory libc keeps owning (the standard streams' handle cells) stays in host
-// memory; comptime reads it through disjoint ranges that a release call drops
-// by owner.
+// The host data objects comptime code binds (the standard streams' handle
+// cells) stay in host memory and are read through these ranges.
 
-typedef struct HostRange HostRange;
-struct HostRange {
-    uintptr_t   base;
-    size_t      len;
-    const void *owner;
-    bool        writable;
-    int         height;
-    HostRange  *left, *right;            // AVL tree ordered by base
-    HostRange  *owner_prev, *owner_next; // ranges sharing an owner
-};
+#define HOST_RANGE_MAX 16
 
-// Ranges never overlap, so one AVL tree keyed by base orders them; the owner
-// index lets a release call find its ranges without a scan.
-static HostRange      *range_root;
-static HashMap         range_owners; // owner -> first HostRange of its list
+static struct {
+    uintptr_t base;
+    size_t    len;
+} host_ranges[HOST_RANGE_MAX];
+static int             host_range_count;
 static pthread_mutex_t range_lock = PTHREAD_MUTEX_INITIALIZER;
 
-static int range_height(const HostRange *n) {
-    return n ? n->height : 0;
-}
-
-static void range_update(HostRange *n) {
-    int l     = range_height(n->left);
-    int r     = range_height(n->right);
-    n->height = 1 + (l > r ? l : r);
-}
-
-static HostRange *range_rotate_right(HostRange *y) {
-    HostRange *x = y->left;
-    y->left      = x->right;
-    x->right     = y;
-    range_update(y);
-    range_update(x);
-    return x;
-}
-
-static HostRange *range_rotate_left(HostRange *x) {
-    HostRange *y = x->right;
-    x->right     = y->left;
-    y->left      = x;
-    range_update(x);
-    range_update(y);
-    return y;
-}
-
-static HostRange *range_balance(HostRange *n) {
-    range_update(n);
-    int skew = range_height(n->left) - range_height(n->right);
-    if (skew > 1) {
-        if (range_height(n->left->left) < range_height(n->left->right))
-            n->left = range_rotate_left(n->left);
-        return range_rotate_right(n);
-    }
-    if (skew < -1) {
-        if (range_height(n->right->right) < range_height(n->right->left))
-            n->right = range_rotate_right(n->right);
-        return range_rotate_left(n);
-    }
-    return n;
-}
-
-static HostRange *range_tree_insert(HostRange *n, HostRange *r) {
-    if (!n)
-        return r;
-    if (r->base < n->base)
-        n->left = range_tree_insert(n->left, r);
-    else
-        n->right = range_tree_insert(n->right, r);
-    return range_balance(n);
-}
-
-static HostRange *range_tree_pop_min(HostRange *n, HostRange **min) {
-    if (!n->left) {
-        *min = n;
-        return n->right;
-    }
-    n->left = range_tree_pop_min(n->left, min);
-    return range_balance(n);
-}
-
-// Detaches the range at `base` (bases are unique); the caller frees it.
-static HostRange *range_tree_erase(HostRange *n, uintptr_t base) {
-    if (!n)
-        return NULL;
-    if (base < n->base) {
-        n->left = range_tree_erase(n->left, base);
-    } else if (base > n->base) {
-        n->right = range_tree_erase(n->right, base);
-    } else {
-        HostRange *l = n->left, *r = n->right;
-        if (!r)
-            return l;
-        HostRange *min;
-        r          = range_tree_pop_min(r, &min);
-        min->left  = l;
-        min->right = r;
-        return range_balance(min);
-    }
-    return range_balance(n);
-}
-
-// First range whose end is above `a`.
-static HostRange *range_find(uintptr_t a) {
-    HostRange *best = NULL;
-    for (HostRange *n = range_root; n;) {
-        if (n->base + n->len <= a) {
-            n = n->right;
-        } else {
-            best = n;
-            n    = n->left;
-        }
-    }
-    return best;
-}
-
-static HostRange *range_successor(const HostRange *r) {
-    HostRange *best = NULL;
-    for (HostRange *n = range_root; n;) {
-        if (n->base > r->base) {
-            best = n;
-            n    = n->left;
-        } else {
-            n = n->right;
-        }
-    }
-    return best;
-}
-
-static long long owner_key(const void *owner) {
-    return (long long)(uintptr_t)owner;
-}
-
-// A NULL owner is never dropped, so it is not indexed (0 is no hashmap key).
-static void owner_link(HostRange *r) {
-    if (!r->owner)
-        return;
-    HostRange *head = hashmap_get_int(&range_owners, owner_key(r->owner));
-    r->owner_prev   = NULL;
-    r->owner_next   = head;
-    if (head)
-        head->owner_prev = r;
-    hashmap_put_int(&range_owners, owner_key(r->owner), r);
-}
-
-static void owner_unlink(HostRange *r) {
-    if (!r->owner)
-        return;
-    if (r->owner_prev)
-        r->owner_prev->owner_next = r->owner_next;
-    else if (r->owner_next)
-        hashmap_put_int(&range_owners, owner_key(r->owner), r->owner_next);
-    else
-        hashmap_delete_int(&range_owners, owner_key(r->owner));
-    if (r->owner_next)
-        r->owner_next->owner_prev = r->owner_prev;
-}
-
-static void range_remove(HostRange *r) {
-    owner_unlink(r);
-    range_root = range_tree_erase(range_root, r->base);
-    free(r);
-}
-
-// A new range replaces whatever it overlaps.
-static HostRange *range_add_locked(const void *base, size_t len,
-                                   const void *owner, bool writable) {
-    uintptr_t  a = (uintptr_t)base;
-    HostRange *old;
-    while ((old = range_find(a)) && old->base < a + len)
-        range_remove(old);
-    HostRange *r = calloc(1, sizeof *r);
-    if (!r)
-        return NULL;
-    r->base      = a;
-    r->len       = len;
-    r->owner     = owner;
-    r->writable  = writable;
-    r->height    = 1;
-    range_root   = range_tree_insert(range_root, r);
-    owner_link(r);
-    return r;
-}
-
-static void range_add(const void *base, size_t len, const void *owner,
-                      bool writable) {
+void cccc_comptime_host_range_add(const void *base, size_t len) {
     if (!base || !len)
         return;
+    uintptr_t a = (uintptr_t)base;
     pthread_mutex_lock(&range_lock);
-    range_add_locked(base, len, owner, writable);
+    int i = 0;
+    while (i < host_range_count && host_ranges[i].base != a)
+        i++;
+    if (i == HOST_RANGE_MAX) {
+        pthread_mutex_unlock(&range_lock);
+        error("too many comptime host data objects");
+    }
+    host_ranges[i].base = a;
+    host_ranges[i].len  = len;
+    if (i == host_range_count)
+        host_range_count++;
     pthread_mutex_unlock(&range_lock);
 }
 
-void cccc_comptime_host_range_add(const void *base, size_t len,
-                                  const void *owner, bool writable) {
-    range_add(base, len, owner, writable);
-}
-
-void cccc_comptime_host_range_drop(const void *owner) {
-    if (!owner)
-        return;
-    pthread_mutex_lock(&range_lock);
-    HostRange *r;
-    while ((r = hashmap_get_int(&range_owners, owner_key(owner))))
-        range_remove(r);
-    pthread_mutex_unlock(&range_lock);
-}
-
+// Host data is read-only to comptime code.
 size_t cccc_comptime_host_range_left(const void *p, bool write) {
+    if (write)
+        return 0;
     uintptr_t a    = (uintptr_t)p;
     size_t    left = 0;
     pthread_mutex_lock(&range_lock);
-    HostRange *r = range_find(a);
-    if (r && r->base <= a && (!write || r->writable)) {
-        uintptr_t end = r->base + r->len;
-        left          = end - a;
-        // Adjacent ranges read as one.
-        for (HostRange *n = range_successor(r);
-             n && n->base == end && (!write || n->writable);
-             n = range_successor(n)) {
-            end  += n->len;
-            left += n->len;
+    for (int i = 0; i < host_range_count; i++)
+        if (host_ranges[i].base <= a &&
+            a < host_ranges[i].base + host_ranges[i].len) {
+            left = host_ranges[i].base + host_ranges[i].len - a;
+            break;
         }
-    }
     pthread_mutex_unlock(&range_lock);
     return left;
 }
@@ -1535,52 +1352,26 @@ static void r_lconv(VirtualMachine *vm, long long *args, int nargs,
     *result = (long long)c;
 }
 
-// Host data objects an undefined extern global can bind to (cc_register_cdata)
-// and what comptime code sees of each: w = writable host object, s = string
-// pointer cell, h = opaque handle cell (FILE *).
-static const struct {
-    const char *name;
-    const char *kind;
-} HOST_DATA[] = {
-    {"stdin", "h"},
-    {"stdout", "h"},
-    {"stderr", "h"},
-    {"__stdinp", "h"},
-    {"__stdoutp", "h"},
-    {"__stderrp", "h"},
+// Host data objects an undefined extern global can bind to (cc_register_cdata):
+// each is an opaque handle cell (FILE *) comptime code reads.
+static const char *const HOST_DATA[] = {
+    "stdin", "stdout", "stderr", "__stdinp", "__stdoutp", "__stderrp",
 };
 
-const char *cccc_comptime_data_spec(const char *name) {
+bool cccc_comptime_is_host_data(const char *name) {
     for (size_t i = 0; i < sizeof HOST_DATA / sizeof *HOST_DATA; i++)
-        if (strcmp(HOST_DATA[i].name, name) == 0)
-            return HOST_DATA[i].kind;
-    return NULL;
+        if (strcmp(HOST_DATA[i], name) == 0)
+            return true;
+    return false;
 }
 
 void *cccc_comptime_host_data(VirtualMachine *vm, const char *name, void *addr,
                               size_t size) {
-    const char *kind = cccc_comptime_data_spec(name);
-    if (!kind)
-        return addr;
-    switch (*kind) {
-        case 'w':
-            cccc_comptime_host_range_add(addr, size, addr, true);
-            break;
-        case 's':
-            cccc_comptime_host_range_add(addr, size, addr, false);
-            cccc_comptime_host_string(*(char **)addr, addr);
-            break;
-        case 'h':
-            cccc_comptime_host_range_add(addr, size, addr, false);
-            cccc_comptime_host_ptr_add(vm, *(void **)addr);
-            break;
+    if (cccc_comptime_is_host_data(name)) {
+        cccc_comptime_host_range_add(addr, size);
+        cccc_comptime_host_ptr_add(vm, *(void **)addr);
     }
     return addr;
-}
-
-void cccc_comptime_host_string(const void *s, const void *owner) {
-    if (s)
-        cccc_comptime_host_range_add(s, strlen(s) + 1, owner, false);
 }
 
 static const struct {

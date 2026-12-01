@@ -1726,8 +1726,7 @@ int main(int argc, const char *argv[]) {
                                                  bad, sizeof(bad))) {
                     fprintf(stderr,
                             "error: --comptime-allow: unknown class '%s' "
-                            "(valid: fs, exec, net, env, dlopen, thread, "
-                            "signal, ipc, all)\n",
+                            "(valid: fs, process, dlopen, thread, all)\n",
                             bad);
                     exit(1);
                 }

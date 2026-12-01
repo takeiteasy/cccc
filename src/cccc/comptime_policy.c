@@ -62,21 +62,22 @@ static const char *const FS_NAMES[] = {
     "vscanf",
 };
 
-static const char *const EXEC_NAMES[] = {
-    "system",
-};
-
 static const char *const DLOPEN_NAMES[] = {
     "dlclose",
     "dlopen",
     "dlsym",
 };
 
-static const char *const ENV_NAMES[] = {
+// Process-wide state: running commands, the environment, and exit handlers
+// that outlive the comptime call that registered them.
+static const char *const PROCESS_NAMES[] = {
+    "at_quick_exit",
+    "atexit",
     "getenv",
+    "system",
 };
 
-// Host data objects a program can bind (cccc_comptime_data_spec).
+// Host data objects a program can bind (cccc_comptime_is_host_data).
 static const char *const SAFE_DATA_NAMES[] = {
     "stdin",
     "stdout",
@@ -112,13 +113,6 @@ static const char *const THREAD_NAMES[] = {
     "tss_delete",
     "tss_get",
     "tss_set",
-};
-
-// Signals, timers and atexit handlers: callbacks that outlive the comptime
-// call that registered them.
-static const char *const SIGNAL_NAMES[] = {
-    "at_quick_exit",
-    "atexit",
 };
 
 static const char *const SAFE_NAMES[] = {
@@ -424,16 +418,15 @@ static const struct {
     ComptimeClass      cls;
 } TABLES[] = {
 #define T(arr, c) {arr, sizeof(arr) / sizeof(arr[0]), c}
-    T(FS_NAMES, CT_FS),          T(EXEC_NAMES, CT_EXEC),
-    T(ENV_NAMES, CT_ENV),        T(THREAD_NAMES, CT_THREAD),
-    T(SIGNAL_NAMES, CT_SIGNAL),  T(SAFE_NAMES, CT_SAFE),
+    T(FS_NAMES, CT_FS),          T(PROCESS_NAMES, CT_PROCESS),
+    T(THREAD_NAMES, CT_THREAD),  T(SAFE_NAMES, CT_SAFE),
     T(CTYPE_NAMES, CT_SAFE),     T(DLOPEN_NAMES, CT_DLOPEN),
     T(SAFE_DATA_NAMES, CT_SAFE),
 #undef T
 };
 
 static const char *const CLASS_NAMES[CT_CLASS_COUNT] = {
-    "safe", "fs", "exec", "env", "dlopen", "thread", "signal",
+    "safe", "fs", "process", "dlopen", "thread",
 };
 
 static HashMap        by_name;

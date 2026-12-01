@@ -17,31 +17,15 @@
  along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-// Host-side check of the comptime host-range registry against a brute-force
-// model: overlap eviction, drop by owner, adjacent-range merging.
+// Host-side check of the comptime host-range table: how much of a registered
+// data object is left from an address, and that host data is never writable.
 // The addresses are never dereferenced.
 
 #include "internal.h"
 
 #include <stdio.h>
-#include <string.h>
 
-#define BASE   0x100000u
-#define SLOTS  256
-#define OWNERS 12
-#define MAXM   4096
-#define STEPS  40000
-
-typedef struct {
-    uintptr_t base;
-    size_t    len;
-    uintptr_t owner;
-    bool      writable;
-} Model;
-
-static Model model[MAXM];
-static int   model_n;
-static int   failed;
+static int failed;
 
 #define CHECK(cond, ...)                                                       \
     do {                                                                       \
@@ -53,94 +37,23 @@ static int   failed;
         }                                                                      \
     } while (0)
 
-static uint64_t rng = 0x9e3779b97f4a7c15ull;
-
-static unsigned rnd(unsigned n) {
-    rng ^= rng << 13;
-    rng ^= rng >> 7;
-    rng ^= rng << 17;
-    return (unsigned)(rng % n);
-}
-
-static void model_remove(int i) {
-    model[i] = model[--model_n];
-}
-
-static void model_add(uintptr_t base, size_t len, uintptr_t owner, bool w) {
-    for (int i = 0; i < model_n;) {
-        if (model[i].base < base + len && base < model[i].base + model[i].len)
-            model_remove(i);
-        else
-            i++;
-    }
-    model[model_n++] = (Model){base, len, owner, w};
-}
-
-static int model_find(uintptr_t a) {
-    for (int i = 0; i < model_n; i++)
-        if (model[i].base <= a && a < model[i].base + model[i].len)
-            return i;
-    return -1;
-}
-
-static size_t model_left(uintptr_t a, bool write) {
-    int i = model_find(a);
-    if (i < 0 || (write && !model[i].writable))
-        return 0;
-    uintptr_t end  = model[i].base + model[i].len;
-    size_t    left = end - a;
-    for (;;) {
-        int j = -1;
-        for (int k = 0; k < model_n; k++)
-            if (model[k].base == end)
-                j = k;
-        if (j < 0 || (write && !model[j].writable))
-            return left;
-        end  += model[j].len;
-        left += model[j].len;
-    }
-}
-
-static void verify(void) {
-    for (int q = 0; q < 24; q++) {
-        uintptr_t a = BASE + rnd(SLOTS * 8 + 64);
-        for (int w = 0; w < 2; w++) {
-            size_t want = model_left(a, w);
-            size_t got  = cccc_comptime_host_range_left((void *)a, w);
-            CHECK(want == got, "left(%#lx, w=%d): want %zu got %zu",
-                  (unsigned long)a, w, want, got);
-        }
-    }
-}
-
 int main(void) {
-    for (int step = 0; step < STEPS && !failed; step++) {
-        unsigned op = rnd(100);
-        if (op < 75) {
-            uintptr_t base  = BASE + rnd(SLOTS) * 8;
-            size_t    len   = rnd(4) ? 8 * (1 + rnd(4)) : 1 + rnd(40);
-            uintptr_t owner = 1 + rnd(OWNERS);
-            bool      w     = rnd(2);
-            cccc_comptime_host_range_add((void *)base, len, (void *)owner, w);
-            model_add(base, len, owner, w);
-        } else if (op < 90) {
-            uintptr_t owner = 1 + rnd(OWNERS);
-            cccc_comptime_host_range_drop((void *)owner);
-            for (int i = 0; i < model_n;) {
-                if (model[i].owner == owner)
-                    model_remove(i);
-                else
-                    i++;
-            }
-        }
-        verify();
-    }
+    const void *a = (void *)0x100000, *b = (void *)0x200000;
+    cccc_comptime_host_range_add(a, 8);
+    cccc_comptime_host_range_add(b, 16);
 
-    for (uintptr_t owner = 1; owner <= OWNERS; owner++)
-        cccc_comptime_host_range_drop((void *)owner);
-    for (unsigned s = 0; s < SLOTS * 8 + 64; s++)
-        CHECK(cccc_comptime_host_range_left((void *)(BASE + s), false) == 0,
-              "range left after dropping every owner at +%u", s);
+    CHECK(cccc_comptime_host_range_left(a, false) == 8, "start of a");
+    CHECK(cccc_comptime_host_range_left((char *)a + 5, false) == 3, "inside a");
+    CHECK(cccc_comptime_host_range_left((char *)a + 8, false) == 0, "past a");
+    CHECK(cccc_comptime_host_range_left((char *)a - 1, false) == 0, "before a");
+    CHECK(cccc_comptime_host_range_left(b, false) == 16, "start of b");
+    CHECK(cccc_comptime_host_range_left(a, true) == 0, "a writable");
+
+    cccc_comptime_host_range_add(a, 4);
+    CHECK(cccc_comptime_host_range_left(a, false) == 4, "re-add replaces");
+    cccc_comptime_host_range_add(NULL, 8);
+    cccc_comptime_host_range_add(a, 0);
+    CHECK(cccc_comptime_host_range_left(a, false) == 4, "empty add ignored");
 
     if (failed)
         return 1;

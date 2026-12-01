@@ -1,11 +1,11 @@
 # Comptime Capabilities
 
-Comptime code can call a safe subset of libc by default. Anything that touches files, processes, the environment, shared libraries, threads or signals needs an explicit `--comptime-allow` on the command line. Running the compiled program is never restricted.
+Comptime code can call a safe subset of libc by default. Anything that touches files, processes, the environment, shared libraries or threads needs an explicit `--comptime-allow` on the command line. Running the compiled program is never restricted.
 
 ```sh
 cccc prog.c                          # string, math, ctype, snprintf, malloc, printf
 cccc --comptime-allow=fs prog.c      # + files and directories
-cccc --comptime-allow=fs,exec prog.c # + running commands
+cccc --comptime-allow=fs,process prog.c # + commands, environment, exit handlers
 cccc --comptime-allow=all prog.c     # everything the VM registers
 ```
 
@@ -15,11 +15,9 @@ cccc --comptime-allow=all prog.c     # everything the VM registers
 |---|---|---|
 | *(safe, always on)* | Pure computation and existing streams | `strlen`, `memcpy`, `sqrt`, `isalpha`, `snprintf`, `malloc`, `qsort`, `time`, `printf`, `puts`, `exit` |
 | `fs` | Files and stdin | `fopen`, `freopen`, `remove`, `rename`, `tmpfile`, `getchar` |
-| `exec` | Processes and system state | `system` |
-| `env` | Environment | `getenv` |
+| `process` | Commands, the environment and exit handlers | `system`, `getenv`, `atexit`, `at_quick_exit` |
 | `dlopen` | Loading shared libraries | `dlopen`, `dlsym` |
 | `thread` | Threads and locks | `thrd_create`, `mtx_lock` |
-| `signal` | Exit handlers | `atexit`, `at_quick_exit` |
 | `all` | Every class, plus functions no class lists | |
 
 `--comptime-allow` takes a comma-separated list and can be repeated. An unknown class is an error.
@@ -39,7 +37,9 @@ A function that no class lists (for example one bound from a shared library with
 ## Example: reading host state at comptime
 
 ```c
-#include[[cccc::comptime]] <locale.h>
+#pragma cccc comptime begin
+#include <locale.h>
+#pragma cccc comptime end
 
 [[cccc::comptime]]
 int decimal_point_width(void) {
@@ -55,7 +55,7 @@ int decimal_point_width(void) {
 A project can list the classes it needs in its `.cccc.toml` instead of repeating them on every command:
 
 ```toml
-comptime-allow = ["fs", "exec"]
+comptime-allow = ["fs", "process"]
 ```
 
 cccc applies the line only after you approve it (`cccc --trust`, or `y` at the prompt), and prints what it grants. A line in your own user config applies without approval. See [config.md](config.md).

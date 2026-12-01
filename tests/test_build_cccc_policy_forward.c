@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build --comptime-allow=exec --build-out-dir=build/test_cccc_policy_forward_out
+// CCCC_FLAGS: --build --comptime-allow=process --build-out-dir=build/test_cccc_policy_forward_out
 // CCCC_EXPECT_STDOUT: build succeeded
 //
 // A CcccExecutable child cccc gets the build's own --comptime-allow, so its

@@ -14,11 +14,9 @@ typedef struct CcBuiltin      CcBuiltin;
 typedef enum {
     CT_SAFE = 0,
     CT_FS,
-    CT_EXEC,
-    CT_ENV,
+    CT_PROCESS,
     CT_DLOPEN,
     CT_THREAD,
-    CT_SIGNAL,
     CT_CLASS_COUNT,
 } ComptimeClass;
 
@@ -40,9 +38,9 @@ bool cccc_comptime_parse_classes(const char *list, unsigned *mask, char *bad,
 // unclassified).
 bool cccc_comptime_name_allowed(unsigned mask, const char *name, int *cls_out);
 
-// Comptime view kind ("w", "s", "h" or "E") of a host data object name, NULL
-// when the name has none. Every bound name needs a class above and a kind.
-const char *cccc_comptime_data_spec(const char *name);
+// True when comptime code has a view of host data object `name`. Every bound
+// name needs a class above and a view.
+bool cccc_comptime_is_host_data(const char *name);
 
 // While comptime code runs: the address an LDHA3 load hands back for a bound
 // host data object (registers the ranges and handles it may touch).
@@ -80,17 +78,10 @@ bool cccc_comptime_host_ptr_take(VirtualMachine *vm, void *p);
 void cccc_comptime_registry_init(VirtualMachine *vm);
 void cccc_comptime_registry_free(VirtualMachine *vm);
 
-// Host memory libc keeps owning but comptime code may read (and write when
-// `writable`) until the release call drops its `owner`. A new range replaces
-// any range it overlaps.
-void cccc_comptime_host_range_add(const void *base, size_t len,
-                                  const void *owner, bool writable);
-void cccc_comptime_host_range_drop(const void *owner);
+// Host memory comptime code may read: the data objects bound through
+// cc_register_cdata. A repeated base replaces its range.
+void cccc_comptime_host_range_add(const void *base, size_t len);
 size_t cccc_comptime_host_range_left(const void *p, bool write);
-
-// Range helper for callback trampolines, which hand libc-owned memory to guest
-// code: a NUL-terminated string.
-void cccc_comptime_host_string(const void *s, const void *owner);
 
 // True when `p` lies in a VM segment (host ranges do not count).
 bool cccc_comptime_in_vm(VirtualMachine *vm, const void *p);

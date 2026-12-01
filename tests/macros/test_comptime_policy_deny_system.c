@@ -1,5 +1,5 @@
 // EXPECT_COMPILE_ERROR
-// CCCC_EXPECT_STDERR: comptime call to 'system' denied \(class exec\); pass --comptime-allow=exec
+// CCCC_EXPECT_STDERR: comptime call to 'system' denied \(class process\); pass --comptime-allow=process
 #pragma cccc comptime begin
 #include <stdio.h>
 #include <stdlib.h>

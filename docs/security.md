@@ -17,7 +17,7 @@ Grants come from the command line or from a config you approved. Source code, at
 
 | Path | Needs | Notes |
 |---|---|---|
-| Comptime `fopen`, `system`, `getenv`, `dlopen`, … | `--comptime-allow=fs,exec,env,dlopen` | See [comptime-policy.md](comptime-policy.md) |
+| Comptime `fopen`, `system`, `getenv`, `dlopen`, … | `--comptime-allow=fs,process,dlopen` | See [comptime-policy.md](comptime-policy.md) |
 | `asm` statements under `--asm-passthru` | `--comptime-allow=all` at comptime | Thunks run host assembly |
 | `#include`/`#embed <https://…>` | `--allow-url` | A URL already in the cache resolves without it; `__has_include` never downloads without it |
 | `dlopen` in the running program | Not being under `--disable-ffi` | `--disable-ffi` makes it return `NULL` |
@@ -30,7 +30,7 @@ Grants come from the command line or from a config you approved. Source code, at
 
 The allowlist prevents accidents. It is not a sandbox:
 
-- Comptime loads, stores, the safe libc calls and function returns (saved frame pointer and return address) are confined to VM memory. Compiler builtins check their handle, string and buffer arguments. Libc calls you grant with `--comptime-allow` (`fs`, `exec`, ...) are trusted.
+- Comptime loads, stores, the safe libc calls and function returns (saved frame pointer and return address) are confined to VM memory. Compiler builtins check their handle, string and buffer arguments. Libc calls you grant with `--comptime-allow` (`fs`, `process`, ...) are trusted.
 - `--build` scripts run with your full permissions.
 - A cloned repository's code can run when you compile it, so use `--sandbox` for code you did not write.
 

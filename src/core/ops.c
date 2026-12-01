@@ -418,7 +418,7 @@ static size_t comptime_vm_region_left(VirtualMachine *vm, const void *p,
     return 0;
 }
 
-// VM segments, then host ranges libc results registered.
+// VM segments, then the host data objects comptime may read.
 static size_t comptime_region_left(VirtualMachine *vm, const void *p,
                                    bool write) {
     size_t left = comptime_vm_region_left(vm, p, write);
