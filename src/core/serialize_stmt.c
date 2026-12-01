@@ -28,6 +28,10 @@
 // further down, near its own long comment) -- forward-declared here so
 // ND_FUNCALL (inside serialize_expr's own switch, above the definition
 // textually) can call it too.
+// #1074/#1080: does `var` belong to `fn`'s own locals list? Defined near
+// serialize_nested_preamble() (with the rest of the nested-function-upvar
+// machinery); forward-declared here so ND_BLOCK_LITERAL's capture-copy
+// (serialize_expr, above that machinery in file order) can reuse it.
 // #1136: defined near serialize_global_var (with the rest of the
 // declaration-printing machinery); forward-declared here so the hoisted-local
 // declarator (serialize_function, above that machinery in file order) can

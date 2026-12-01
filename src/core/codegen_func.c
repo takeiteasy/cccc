@@ -227,6 +227,31 @@ void gen_function(VirtualMachine *vm, Obj *fn) {
     vm->compiler.ent3_base_stack  = stack_size;
     vm->compiler.ent3_extra_stack = 0;
 
+    // Allocate heap storage for __block variables
+    // Each __block variable gets heap allocation of its type's size
+    // The heap pointer is stored in the variable's stack slot
+    for (Obj *var = obj_fn(fn)->locals; var; var = var->next) {
+        if (var->is_block_var) {
+            // Allocate heap memory for this __block variable via ALCB, not
+            // MALC (#979) -- the box is compiler-internal storage the guest
+            // never frees directly, so it must not appear in a leak report.
+            // ALCB (not ALCA -- #981's prerequisite) has MALC's exact
+            // register shape (size=A0, result=A0), but tags the AllocHeader
+            // as ALLOC_KIND_BLOCK_BOX rather than ALLOC_KIND_FRAME, since a
+            // __block box may legitimately outlive this frame (Block_copy)
+            // while alloca/VLA storage never does.
+            emit_li3(vm, REG_A0, var->ty->size);
+            emit(vm, ALCB);
+            // Store the heap pointer in the variable's stack slot
+            int r_addr = alloc_temp_reg();
+            // Slot address only feeds the immediate store below (#676).
+            emit_lea3(vm, r_addr,
+                      var->offset);             // Address of stack slot
+            emit_rr(vm, STR_D, REG_A0, r_addr); // Store heap pointer in slot
+            free_temp_reg(r_addr);
+        }
+    }
+
     // #1137: a slot-resident over-aligned scalar param (e.g. a 16-aligned
     // long double) lives at its positional ENT3 spill slot, which is only
     // 8-aligned. assign_stack_offsets gave it a padded slot (param->offset);

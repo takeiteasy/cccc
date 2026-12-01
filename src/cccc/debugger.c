@@ -1421,10 +1421,10 @@ static void debugger_rewrite_local(Node *node, void *vctx) {
             add_type(vm, masked);
             addr = masked;
         }
-        // A VLA and a by-pointer aggregate parameter keep a pointer to their
-        // storage in the slot: read it, then go through it.
+        // A __block local, a VLA and a by-pointer aggregate parameter keep a
+        // pointer to their storage in the slot: read it, then go through it.
         bool slot_holds_pointer =
-            var->ty->kind == TY_VLA ||
+            var->is_block_var || var->ty->kind == TY_VLA ||
             (var->is_param && param_slot_holds_pointer(var->ty));
         if (slot_holds_pointer) {
             Node *slot = __builtin_ast_cast(
@@ -1455,8 +1455,152 @@ static void debugger_rewrite_local(Node *node, void *vctx) {
     }
 }
 
+// A block literal's body is not part of the condition's node tree, so a paused
+// local it names is captured by value instead: the body reads a wrapper-local
+// proxy, and the literal becomes `(proxy = local, ..., literal)` so the copy
+// happens each time the literal is evaluated. The `local` in the assignment is
+// then rewritten like any other reference.
+// orig[i] is a paused-frame local, proxy[i] its stand-in; one map per
+// top-level literal.
+typedef struct {
+    VirtualMachine *vm;
+    Obj            *current_fn;
+    Obj           **orig;
+    Obj           **proxy;
+    int             n, cap;
+} ProxyMap;
+
+typedef struct {
+    ProxyMap *map;
+    Obj     **used; // proxies the walked block (and any inside it) reads
+    int       n, cap;
+} BlockWalk;
+
+static Obj *debugger_capture_proxy(ProxyMap *m, Obj *var, Token *tok) {
+    for (int i = 0; i < m->n; i++)
+        if (m->orig[i] == var)
+            return m->proxy[i];
+    if (var->is_block_var || var->ty->kind == TY_ARRAY ||
+        var->ty->kind == TY_VLA)
+        error_tok(m->vm, tok, "a block in a condition cannot capture %s '%s'",
+                  var->is_block_var ? "__block variable" : "array", var->name);
+
+    Type *ty    = unqualified(m->vm, var->ty);
+    Obj  *proxy = new_lvar(m->vm, "", 0, ty);
+    if (m->n == m->cap) {
+        m->cap   = m->cap ? m->cap * 2 : 4;
+        m->orig  = realloc(m->orig, m->cap * sizeof(*m->orig));
+        m->proxy = realloc(m->proxy, m->cap * sizeof(*m->proxy));
+    }
+    m->orig[m->n]  = var;
+    m->proxy[m->n] = proxy;
+    m->n++;
+    return proxy;
+}
+
+static void debugger_walk_add_used(BlockWalk *w, Obj *proxy) {
+    for (int i = 0; i < w->n; i++)
+        if (w->used[i] == proxy)
+            return;
+    if (w->n == w->cap) {
+        w->cap  = w->cap ? w->cap * 2 : 4;
+        w->used = realloc(w->used, w->cap * sizeof(*w->used));
+    }
+    w->used[w->n++] = proxy;
+}
+
+static void debugger_capture_block(ProxyMap *m, Node *lit, BlockWalk *parent);
+
+static void debugger_capture_visit(Node *n, void *vctx) {
+    BlockWalk *w = vctx;
+    if (n->kind == ND_VAR && n->var &&
+        debugger_var_is_paused_frame_local(w->map->current_fn, n->var)) {
+        Obj *proxy = debugger_capture_proxy(w->map, n->var, n->tok);
+        n->var     = proxy;
+        debugger_walk_add_used(w, proxy);
+    } else if (n->kind == ND_BLOCK_LITERAL && node_misc(n)->block_fn) {
+        debugger_capture_block(w->map, n, w);
+    }
+}
+
+// Points the body of `lit` (and of the blocks inside it) at proxies and
+// registers them as captures. `parent` also gets them, since an enclosing
+// block must capture what its inner block reads.
+static void debugger_capture_block(ProxyMap *m, Node *lit, BlockWalk *parent) {
+    BlockWalk w = {.map = m};
+    serialize_ast_walk(obj_fn(node_misc(lit)->block_fn)->body,
+                       debugger_capture_visit, &w);
+    for (int i = 0; i < w.n; i++) {
+        cc_block_add_capture(m->vm, lit, w.used[i]);
+        if (parent)
+            debugger_walk_add_used(parent, w.used[i]);
+    }
+    free(w.used);
+}
+
+typedef struct {
+    Node **v;
+    int    n, cap;
+} LiteralList;
+
+static void debugger_gather_literal(Node *n, void *vctx) {
+    LiteralList *l = vctx;
+    if (n->kind != ND_BLOCK_LITERAL || !node_misc(n)->block_fn)
+        return;
+    if (l->n == l->cap) {
+        l->cap = l->cap ? l->cap * 2 : 4;
+        l->v   = realloc(l->v, l->cap * sizeof(*l->v));
+    }
+    l->v[l->n++] = n;
+}
+
+static void debugger_capture_blocks(VirtualMachine *vm, Obj *current_fn,
+                                    Node *root) {
+    if (!current_fn)
+        return;
+    LiteralList lits = {0};
+    serialize_ast_walk(root, debugger_gather_literal, &lits);
+
+    for (int i = 0; i < lits.n; i++) {
+        Node    *lit = lits.v[i];
+        ProxyMap m   = {.vm = vm, .current_fn = current_fn};
+        debugger_capture_block(&m, lit, NULL);
+
+        if (m.n) {
+            Node *copy  = node_clone(vm, lit);
+            copy->next  = NULL;
+
+            Node *chain = NULL;
+            for (int j = 0; j < m.n; j++) {
+                Node *assign =
+                    __builtin_ast_assign(cc_ast_var_node(vm, m.proxy[j]),
+                                         cc_ast_var_node(vm, m.orig[j]));
+                add_type(vm, assign);
+                if (chain) {
+                    chain = __builtin_ast_comma(chain, assign);
+                    add_type(vm, chain);
+                } else {
+                    chain = assign;
+                }
+            }
+            Node  *comma = __builtin_ast_comma(chain, copy);
+            Node  *next  = lit->next;
+            Token *tok   = lit->tok;
+            Type  *ty    = lit->ty;
+            *lit         = *comma;
+            lit->next    = next;
+            lit->tok     = tok;
+            lit->ty      = ty;
+        }
+        free(m.orig);
+        free(m.proxy);
+    }
+    free(lits.v);
+}
+
 static void debugger_rewrite_locals(VirtualMachine *vm, Obj *current_fn,
                                     Node *root) {
+    debugger_capture_blocks(vm, current_fn, root);
     RewriteCtx ctx = {vm, current_fn};
     serialize_ast_walk(root, debugger_rewrite_local, &ctx);
 }
@@ -1892,7 +2036,7 @@ static int debugger_run_owed(VirtualMachine *vm, const DbgOwed *o) {
     int   align_log = local_align_log(var);
     if (align_log)
         addr = (void *)cc_align_up_ll((long long)addr, 8LL << align_log);
-    if (var->ty->kind == TY_VLA)
+    if (var->ty->kind == TY_VLA || var->is_block_var)
         addr = *(void **)addr;
     long long arg = (long long)addr;
 

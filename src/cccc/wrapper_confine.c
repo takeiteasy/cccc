@@ -31,6 +31,7 @@ typedef struct {
 } Confine;
 
 static void scan(Node *root, Confine *c);
+static void scan_fn(Obj *fn, Confine *c);
 
 // Does `lv` name storage the wrapper itself owns (a local, a member or element
 // of one)? The paused frame's locals and anything through a pointer do not.
@@ -61,10 +62,20 @@ static bool owned_lvalue(Node *lv) {
     }
 }
 
+// A block literal, possibly behind the snapshot comma the debugger puts in
+// front of one that captures paused-frame locals.
+static Node *peel_comma(Node *n) {
+    while (n && n->kind == ND_COMMA)
+        n = n->rhs;
+    return n;
+}
+
 static bool call_confined(Node *call) {
     Node *callee = call->lhs;
     if (!callee)
         return false;
+    if (peel_comma(callee)->kind == ND_BLOCK_LITERAL)
+        return true;
     if (callee->kind != ND_VAR || !callee->var->is_function ||
         obj_fn(callee->var)->body)
         return false;
@@ -83,6 +94,14 @@ static void visit(Node *n, void *vctx) {
     Confine *c = vctx;
     if (!c->ok)
         return;
+    // A block value is only trusted when it was made here: invoking one that
+    // came from outside runs code that was never checked.
+    if (n->ty && n->ty->kind == TY_BLOCK && n->kind != ND_BLOCK_LITERAL &&
+        n->kind != ND_ASSIGN && n->kind != ND_CAST && n->kind != ND_COMMA &&
+        !(n->kind == ND_VAR && n->var->is_local)) {
+        c->ok = false;
+        return;
+    }
     switch (n->kind) {
         case ND_NULL_EXPR:
         case ND_ADD:
@@ -144,6 +163,15 @@ static void visit(Node *n, void *vctx) {
         case ND_FUNCALL:
             c->ok = call_confined(n);
             break;
+        case ND_BLOCK_CALL:
+            c->ok =
+                n->lhs && (peel_comma(n->lhs)->kind == ND_BLOCK_LITERAL ||
+                           (n->lhs->kind == ND_VAR && n->lhs->var->is_local));
+            break;
+        case ND_BLOCK_LITERAL:
+            // The block's body is not reached through the node's own children.
+            scan_fn(node_misc(n)->block_fn, c);
+            break;
         default:
             c->ok = false;
             break;
@@ -152,6 +180,16 @@ static void visit(Node *n, void *vctx) {
 
 static void scan(Node *root, Confine *c) {
     serialize_ast_walk(root, visit, c);
+}
+
+// A function's body and the functions nested in it.
+static void scan_fn(Obj *fn, Confine *c) {
+    if (!fn)
+        return;
+    scan(obj_fn(fn)->body, c);
+    for (Obj *child = obj_fn(fn)->nested_children; child && c->ok;
+         child      = obj_fn(child)->next_nested_sibling)
+        scan_fn(child, c);
 }
 
 bool cc_wrapper_is_confined(VirtualMachine *vm, Obj *wrapper,

@@ -131,6 +131,10 @@ static const char *node_kind_name(NodeKind kind) {
             return "VA_NAMED_COUNT";
         case ND_RETURN_ADDR:
             return "RETURN_ADDR";
+        case ND_BLOCK_LITERAL:
+            return "BLOCK_LITERAL";
+        case ND_BLOCK_CALL:
+            return "BLOCK_CALL";
         case ND_MACRO_CALL:
             return "MACRO_CALL";
         case ND_UNREACHABLE:
@@ -178,6 +182,8 @@ static const char *type_kind_name(TypeKind kind) {
             return "struct";
         case TY_UNION:
             return "union";
+        case TY_BLOCK:
+            return "block";
         case TY_NULLPTR_T:
             return "nullptr_t";
         case TY_BITINT:
@@ -443,6 +449,7 @@ static void dump_node(FILE *f, Node *node, int depth, int verbose) {
             break;
 
         case ND_BLOCK:
+        case ND_BLOCK_LITERAL:
             dump_node_list(f, "body", node->body, depth + 1, verbose);
             break;
 
@@ -460,6 +467,7 @@ static void dump_node(FILE *f, Node *node, int depth, int verbose) {
             break;
 
         case ND_FUNCALL:
+        case ND_BLOCK_CALL:
             dump_node(f, node->lhs, depth + 1, verbose);
             dump_node_list(f, "args", node->args, depth + 1, verbose);
             break;
@@ -1189,6 +1197,7 @@ static void dump_ast_json_node(FILE *f, Node *node, int indent) {
             break;
 
         case ND_FUNCALL:
+        case ND_BLOCK_CALL:
             JSON_FIELD(f, d, first, "func");
             dump_ast_json_node(f, node->lhs, d);
             if (node->args) {
@@ -1198,6 +1207,7 @@ static void dump_ast_json_node(FILE *f, Node *node, int indent) {
             break;
 
         case ND_BLOCK:
+        case ND_BLOCK_LITERAL:
             if (node->body) {
                 JSON_FIELD(f, d, first, "body");
                 dump_ast_json_node_list(f, node->body, d);

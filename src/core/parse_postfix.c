@@ -244,10 +244,18 @@ Node *cc_objsize_query(VirtualMachine *vm, Node *ptr, int64_t type,
 //       | ("++" | "--") unary
 //       | "&&" ident
 //       | "__cccc_reflect" "(" ident ")"
+//       | "^" block-literal  (Apple blocks extension)
 //       | postfix
 Node *unary(VirtualMachine *vm, Token **rest, Token *tok) {
     if (equal(tok, "__cccc_reflect"))
         return reflect_name(vm, rest, tok);
+
+    // Apple blocks: ^{ ... } or ^(params){ ... } or ^returntype(params){ ... }
+    if (equal(tok, "^") && tok->next &&
+        (equal(tok->next, "{") || equal(tok->next, "(") ||
+         is_typename(vm, tok->next))) {
+        return block_literal(vm, rest, tok);
+    }
 
     if (equal(tok, "+")) {
         Node *operand = cast(vm, rest, tok->next);
@@ -513,7 +521,8 @@ static Type *compound_literal_type(VirtualMachine *vm, Token **rest, Token *tok,
         attr->cleanup_fn = NULL;
     }
 
-    if (saw_auto || attr->is_typedef || attr->is_extern || attr->is_inline)
+    if (saw_auto || attr->is_typedef || attr->is_extern || attr->is_inline ||
+        attr->is_block_var)
         error_tok(vm, tok, "invalid storage class in compound literal");
     if ((saw_register || attr->is_static || attr->is_tls ||
          attr->is_constexpr) &&
@@ -624,7 +633,42 @@ static Node *postfix(VirtualMachine *vm, Token **rest, Token *tok) {
 
     for (;;) {
         if (equal(tok, "(")) {
-            node = funcall(vm, &tok, tok->next, node);
+            // Check if this is a block invocation
+            add_type(vm, node);
+            if (node->ty && node->ty->kind == TY_BLOCK) {
+                // Block invocation: create ND_BLOCK_CALL
+                Token *start = tok;
+                tok          = tok->next; // Skip '('
+
+                // Parse arguments
+                Node      head = {};
+                Node     *cur  = &head;
+                CallCheck cc;
+                bool      parsed_arg = false;
+                call_check_begin(&cc, node->ty);
+                while (!equal(tok, ")")) {
+                    if (parsed_arg)
+                        tok = skip(vm, tok, ",");
+                    parsed_arg = true;
+                    Node *arg  = assign(vm, &tok, tok);
+                    add_type(vm, arg);
+                    arg = call_check_arg(vm, &cc, arg, tok);
+                    if (arg)
+                        cur = cur->next = arg;
+                }
+                call_check_end(vm, &cc, tok, cur);
+                tok        = tok->next; // Skip ')'
+
+                Node *call = new_node(vm, ND_BLOCK_CALL, start);
+                call->lhs  = node;
+                call->args = head.next;
+                call->ty   = node->ty->return_ty
+                                 ? unqualified(vm, node->ty->return_ty)
+                                 : ty_void;
+                node       = call;
+            } else {
+                node = funcall(vm, &tok, tok->next, node);
+            }
             continue;
         }
 
@@ -2834,6 +2878,68 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         node->val  = 3;
         node->ty   = ty;
         return node;
+    }
+
+    // Block_copy(block) - Apple Blocks extension
+    // Copies the descriptor to the heap so the block can safely outlive its
+    // declaring stack frame. Calls __cccc_block_copy_impl(desc) which reads
+    // desc[1] (the descriptor byte-size) and returns a malloc'd copy.
+    if (equal(tok, "Block_copy")) {
+        tok              = skip(vm, tok->next, "(");
+        Node *block_expr = assign(vm, &tok, tok);
+        *rest            = skip(vm, tok, ")");
+        add_type(vm, block_expr);
+
+        // The __cccc_block_copy_impl prototype is declared as a builtin (its
+        // host implementation is registered in the FFI table by the stdlib).
+        Obj *copy_fn = vm->compiler.builtin_block_copy;
+        if (!copy_fn) {
+            // No stdlib loaded; fall back to returning the block as-is
+            return block_expr;
+        }
+
+        Node *fn_node = new_var_node(vm, copy_fn, start);
+        Node *call    = new_unary(vm, ND_FUNCALL, fn_node, start);
+        call->func_ty = copy_fn->ty;
+        call->ty      = copy_fn->ty->return_ty;
+        call->args    = block_expr;
+        return call;
+    }
+
+    // Block_release(block) - Apple Blocks extension
+    // Frees a heap-allocated block descriptor previously obtained via
+    // Block_copy. Only call on blocks returned by Block_copy; calling on a
+    // stack block is UB.
+    if (equal(tok, "Block_release")) {
+        tok              = skip(vm, tok->next, "(");
+        Node *block_expr = assign(vm, &tok, tok);
+        *rest            = skip(vm, tok, ")");
+        add_type(vm, block_expr);
+
+        // Prefer a user-declared free() prototype (e.g. from <stdlib.h>);
+        // fall back to the builtin_free prototype so Block_release always
+        // works even when <stdlib.h> is not included (#458).
+        Obj *free_fn = NULL;
+        for (Obj *g = vm->compiler.globals; g; g = g->next)
+            if (g->name && strcmp(g->name, "free") == 0) {
+                free_fn = g;
+                break;
+            }
+        if (!free_fn)
+            free_fn = vm->compiler.builtin_free;
+
+        if (!free_fn) {
+            Node *node = new_node(vm, ND_NULL_EXPR, start);
+            node->ty   = ty_void;
+            return node;
+        }
+
+        Node *fn_node = new_var_node(vm, free_fn, start);
+        Node *call    = new_unary(vm, ND_FUNCALL, fn_node, start);
+        call->func_ty = free_fn->ty;
+        call->ty      = ty_void;
+        call->args    = block_expr;
+        return call;
     }
 
     if (tok->kind == TK_IDENT) {

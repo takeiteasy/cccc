@@ -224,6 +224,8 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
             decl_vars_add(vm, &dv, var);
             // #1160: also honor GNU aligned(N), not just _Alignas.
             var->align = effective_decl_align(vm, name_tok, deduced, attr);
+            if (attr->is_block_var)
+                var->is_block_var = true;
             claim_cleanup(vm, var, attr);
             Node *marker = NULL;
             if (obj_attr(var)->cleanup_fn)
@@ -338,6 +340,8 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
         // #1160: also honor GNU aligned(N), not just _Alignas. attr can be
         // NULL at this call site; effective_decl_align() tolerates that.
         var->align = effective_decl_align(vm, dn.tok, ty, attr);
+        if (attr && attr->is_block_var)
+            var->is_block_var = true;
         claim_cleanup(vm, var, attr);
         Node *marker = NULL;
         if (obj_attr(var)->cleanup_fn)
@@ -1904,9 +1908,9 @@ void init_typename_map(void) {
         "__auto_type", "__restrict",    "__restrict__", "_Noreturn",
         "float",       "double",        "typeof",       "typeof_unqual",
         "inline",      "_Thread_local", "__thread",     "_Atomic",
-        "constexpr",   "_Complex",      "_Imaginary",   "_BitInt",
-        "_Decimal32",  "_Decimal64",    "_Decimal128",  "__int128",
-        "_Float16",    "__int128_t",    "__uint128_t",
+        "constexpr",   "__block",       "_Complex",     "_Imaginary",
+        "_BitInt",     "_Decimal32",    "_Decimal64",   "_Decimal128",
+        "__int128",    "_Float16",      "__int128_t",   "__uint128_t",
     };
 
     for (int i = 0; i < sizeof(kw) / sizeof(*kw); i++)

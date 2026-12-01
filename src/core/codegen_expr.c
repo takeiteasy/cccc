@@ -142,7 +142,8 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
 
     // A complex-returning call comes back as a return-buffer address in an
     // integer register; gen_complex_expr loads it.
-    if (is_complex(node->ty) && node->kind != ND_FUNCALL) {
+    if (is_complex(node->ty) && node->kind != ND_FUNCALL &&
+        node->kind != ND_BLOCK_CALL) {
         int imag_reg = (dest_reg == FREG_A5) ? FREG_A4 : FREG_A5;
         gen_complex_expr(vm, node, dest_reg == REG_ZERO ? FREG_A0 : dest_reg,
                          imag_reg);
@@ -2139,6 +2140,25 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                         int hop = static_link_hop_bytes();
                         for (Obj *fn = obj_fn(current_fn)->parent_fn;
                              fn && fn != callee_parent; fn = obj_fn(fn)->parent_fn) {
+                            // #1081 residual (tracked separately, not fixed
+                            // here): this hop reads `fn`'s own __static_link
+                            // slot expecting the next ancestor's bp -- true
+                            // for a genuine nested function, but a block's
+                            // own slot holds its descriptor pointer instead
+                            // (emit_static_chain_var_addr, codegen_addr.c,
+                            // has the fix for a plain VARIABLE read through
+                            // a block ancestor; a CALL to a nested function
+                            // whose parent sits beyond a block ancestor has
+                            // no equivalent -- it would need the block's
+                            // *enclosing frame*, which a heap-copied block's
+                            // descriptor deliberately never stores). Reject
+                            // with a diagnostic instead of silently chasing
+                            // descriptor bytes as a frame pointer.
+                            if (fn->is_block)
+                                error_tok(vm, node->tok,
+                                          "calling a nested function whose "
+                                          "parent is beyond a block ancestor "
+                                          "is not supported (#1081 residual)");
                             emit_addi3(vm, REG_A0, REG_A0, hop);
                             emit_rr(vm, LDR_D, REG_A0, REG_A0);
                         }
@@ -2273,17 +2293,41 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
         // partial VLA brace initializer.  The MSET opcode mirrors MCPY:
         // dest=REG_A0, count=REG_A2.
         //
-        // A TY_VLA's frame slot holds the alloca'd data pointer (#982), so it
-        // is dereferenced. The byte count is NOT var->ty->size -- that is
-        // TY_VLA's placeholder constant (vla_of()) -- it is the runtime value
-        // var_definition() stashed in node->rhs (a ND_VAR read of
-        // ty->vla_size, the same Obj the preceding alloca() call was sized
-        // from).
+        // __block variables: their stack slot (bp+offset) holds an 8-byte heap
+        // pointer written by the function prologue; a blind MSET of
+        // var->ty->size bytes at the slot would corrupt the pointer.  Instead,
+        // dereference the slot to obtain the heap cell address and zero through
+        // that — mirroring gen_addr's normal-local block path.  This ensures
+        // that `__block T arr[N] = {partial}` correctly zeroes the unspecified
+        // elements in the heap cell.
+        //
+        // TY_VLA (#982, defect D): the frame slot holds the alloca'd data
+        // pointer, same shape as the __block case above, so it's dereferenced
+        // the same way. A VLA and a __block variable can't currently coincide
+        // (no __block VLA is reachable through the parser), so the two arms are
+        // mutually exclusive by construction; asserted rather than silently
+        // preferring one if that ever changes. The byte count is NOT
+        // var->ty->size -- that's TY_VLA's placeholder constant (vla_of()) --
+        // it's the runtime value var_definition() stashed in node->rhs (a
+        // ND_VAR read of ty->vla_size, the same Obj the preceding alloca() call
+        // was sized from).
         case ND_MEMZERO:
             // Compiler-internal zero-init of the var's own storage: the address
             // is consumed synchronously by the MSET below and never survives
             // beyond it (#676).
-            if (node->var->ty->kind == TY_VLA) {
+            // A __block VLA is not reachable through the parser today, so the
+            // is_block_var and TY_VLA slot-dereference paths below have never
+            // been decided against each other -- hard-error rather than
+            // silently letting branch order guess (an `assert` would instead
+            // vanish under -DNDEBUG, e.g. the `release` build target, src/
+            // build.c's make_cccc_exe_named_opt, leaving this exact case
+            // silently mis-zeroed in a release binary).
+            if (node->var->is_block_var && node->var->ty->kind == TY_VLA)
+                error_tok(
+                    vm, node->tok,
+                    "internal error: __block VLA zero-init is not "
+                    "implemented (unreachable through the current parser)");
+            if (node->var->is_block_var || node->var->ty->kind == TY_VLA) {
                 emit_lea3(vm, REG_A0,
                           node->var->offset);          // &stack slot
                 emit_rr(vm, LDR_D, REG_A0, REG_A0);    // heap ptr -> A0
@@ -2603,6 +2647,331 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                           node_ctl(node)->label ? node_ctl(node)->label : "?");
             Pc label_addr_loc = emit_lta3(vm, dest_reg, 0);
             add_label_patch(node_ctl(node)->unique_label, label_addr_loc, true);
+            return;
+        }
+
+        case ND_BLOCK_LITERAL: {
+            // Block descriptor layout (stack-allocated in enclosing function's
+            // frame):
+            //   [0]  = invoke pointer (function address)
+            //   [8]  = descriptor byte-size (for Block_copy to know how much to
+            //   malloc) [16] = first captured value,
+            //   cc_block_capture_offset(block_fn,1)-th
+            //          byte = second captured value, ...
+            //
+            // #994: capture slots are no longer a flat one-word-each array -- a
+            // by-value aggregate capture wider than 8 bytes gets a wider slot
+            // (cc_block_capture_offset, shared with parse.c so the two files
+            // can't drift apart on the layout).
+            //
+            // Stack allocation (via block_desc_var) gives each function
+            // invocation its own descriptor, so multiple calls to the same
+            // function return independent block instances without aliasing.
+
+            int  num_captures    = node_misc(node)->num_block_captures;
+            long descriptor_size = node_misc(node)->block_desc_var->ty->size;
+
+            // Load address of the pre-allocated stack descriptor slot
+            int r_desc = alloc_temp_reg();
+            emit_lea3(vm, r_desc, node_misc(node)->block_desc_var->offset);
+            mark_temp_reg_used(r_desc);
+
+            // Load function address (will be patched later)
+            int r_invoke        = alloc_temp_reg();
+            Pc  invoke_addr_loc = emit_lta3(vm, r_invoke, 0); // Placeholder
+
+            // Record patch for block function address
+            PATCH_GROW(vm, func_addr_patches, num_func_addr_patches,
+                       func_addr_patches_cap);
+            vm->compiler.func_addr_patches[vm->compiler.num_func_addr_patches]
+                .location = invoke_addr_loc;
+            vm->compiler.func_addr_patches[vm->compiler.num_func_addr_patches]
+                .function = node_misc(node)->block_fn;
+            vm->compiler.num_func_addr_patches++;
+
+            // Store invoke pointer at descriptor[0]
+            emit_rr(vm, STR_D, r_invoke, r_desc);
+            free_temp_reg(r_invoke);
+
+            // Store descriptor size at descriptor[1] so Block_copy knows how
+            // much to copy
+            int r_size = alloc_temp_reg();
+            emit_li3(vm, r_size, descriptor_size);
+            int r_size_slot = alloc_temp_reg();
+            emit_addi3(vm, r_size_slot, r_desc, 8);
+            emit_rr(vm, STR_D, r_size, r_size_slot);
+            free_temp_reg(r_size_slot);
+            free_temp_reg(r_size);
+
+            // Copy captured variable values into descriptor.
+            // A capture may come from the enclosing block's own stack frame
+            // (direct local) or from the enclosing block's descriptor
+            // (transitive capture from a grandparent scope).  Check the
+            // enclosing function's capture list first so we read from the right
+            // source.
+            //
+            // #994: an is_block_var/TY_VLA capture always copies a fixed 8-byte
+            // pointer, as before. Any other capture whose type needs more than
+            // one word (block_capture_needs_mcpy) has r_val left holding its
+            // source *address* instead of its loaded value, and is copied via
+            // MCPY -- an exact ty->size copy, not a truncating 8-byte load.
+            Obj *enc_fn = vm->compiler.current_fn;
+            for (int i = 0; i < num_captures; i++) {
+                Obj *cap         = node_misc(node)->block_captures[i];
+                int  r_val       = alloc_temp_reg();
+
+                int  enc_cap_idx = (enc_fn && enc_fn->is_block)
+                                       ? find_capture_index(enc_fn, cap)
+                                       : -1;
+                // #1076: when the enclosing function is itself genuinely nested
+                // (not a block -- a block ancestor's own transitive captures
+                // are already covered by enc_cap_idx above), this capture may
+                // be owned by one of *its* ancestors rather than living
+                // directly in its own frame, reachable only by chasing enc_fn's
+                // own
+                // __static_link, not a plain bp+offset of enc_fn's frame.
+                // Mirrors gen_addr's identical ND_VAR case (codegen_addr.c) via
+                // the shared emit_static_chain_var_addr.
+                Obj *outer_owner =
+                    (enc_cap_idx < 0 && cap->is_local && enc_fn)
+                        ? belongs_to_outer_function(vm, enc_fn, cap)
+                        : NULL;
+                bool wide_copy = !cap->is_block_var &&
+                                 cap->ty->kind != TY_VLA &&
+                                 block_capture_needs_mcpy(cap->ty);
+
+                if (enc_cap_idx >= 0) {
+                    // Variable lives in the enclosing block's descriptor: read
+                    // via
+                    // __static_link so we don't use a stale stack offset from
+                    // an outer function's frame. Compiler-internal chase
+                    // (#676): every intermediate address here feeds an
+                    // immediate load.
+                    Obj *static_link = find_static_link_var(enc_fn);
+                    emit_lea3(vm, r_val, static_link->offset);
+                    emit_rr(vm, LDR_D, r_val, r_val);     // descriptor ptr
+                    emit_addi3(vm, r_val, r_val,
+                               cc_block_capture_offset(
+                                   enc_fn, enc_cap_idx)); // slot addr
+                    if (cap->is_block_var)
+                        emit_rr(vm, LDR_D, r_val,
+                                r_val);   // heap ptr from descriptor slot
+                    else if (!wide_copy)
+                        emit_load(vm, cap->ty, r_val,
+                                  r_val); // value from descriptor slot
+                    // else: r_val already holds the slot's own address, used as
+                    // the MCPY source below -- the enclosing descriptor's slot
+                    // holds the aggregate's bytes inline, same as any other
+                    // capture source.
+                } else if (cap->is_block_var) {
+                    // __block var: copy heap pointer. Either directly in the
+                    // enclosing frame (slot address only feeds the immediate
+                    // load, #676) or, per #1076, owned by one of enc_fn's own
+                    // ancestors -- reached via the static-link chase instead.
+                    if (outer_owner)
+                        emit_static_chain_var_addr(vm, enc_fn, outer_owner, cap,
+                                                   r_val);
+                    else
+                        emit_lea3_var(vm, r_val, cap);
+                    emit_rr(vm, LDR_D, r_val, r_val);
+                } else if (cap->is_local) {
+                    // Regular local: copy value. Either directly in the
+                    // enclosing stack (slot address only feeds the immediate
+                    // load, #676, unless it's the MCPY source address itself,
+                    // wide_copy) or, per #1076, owned by one of enc_fn's own
+                    // ancestors -- reached via the static-link chase instead.
+                    if (outer_owner)
+                        emit_static_chain_var_addr(vm, enc_fn, outer_owner, cap,
+                                                   r_val);
+                    else
+                        emit_lea3_var(vm, r_val, cap);
+                    // #994: a struct/union/vector/wide-_BitInt/_Decimal
+                    // *parameter*'s frame slot holds a pointer to the value,
+                    // not the value's own bytes -- same ABI fact gen_addr's
+                    // plain ND_VAR case already accounts for (codegen.c,
+                    // search "passed by pointer too"). One extra dereference
+                    // is needed here before r_val is a usable source address
+                    // (or, for a non-wide type that still hits this rule --
+                    // none do today, but the check is by kind not size, same
+                    // as block_capture_needs_mcpy -- before emit_load below).
+                    if (cap->is_param &&
+                        (cap->ty->kind == TY_STRUCT ||
+                         cap->ty->kind == TY_UNION || is_wide_bitint(cap->ty) ||
+                         is_decimal(cap->ty)))
+                        emit_rr(vm, LDR_D, r_val,
+                                r_val); // load pointer from slot
+                    if (!wide_copy)
+                        emit_load(vm, cap->ty, r_val, r_val);
+                } else {
+                    // Global
+                    emit_lda3(vm, r_val, cap->offset);
+                    if (!wide_copy)
+                        emit_load(vm, cap->ty, r_val, r_val);
+                }
+
+                // Store at descriptor[cc_block_capture_offset(node->block_fn,
+                // i)]
+                int r_cap_addr = alloc_temp_reg();
+                emit_addi3(
+                    vm, r_cap_addr, r_desc,
+                    cc_block_capture_offset(node_misc(node)->block_fn, i));
+                if (wide_copy) {
+                    mark_temp_reg_used(r_val);
+                    mark_temp_reg_used(r_cap_addr);
+                    emit_mov3(vm, REG_A0, r_cap_addr);
+                    emit_mov3(vm, REG_A1, r_val);
+                    emit_li3(vm, REG_A2, (long long)cap->ty->size);
+                    emit(vm, MCPY);
+                } else {
+                    emit_rr(vm, STR_D, r_val, r_cap_addr);
+                }
+                free_temp_reg(r_cap_addr);
+                free_temp_reg(r_val);
+            }
+
+            // Return descriptor address
+            if (dest_reg != r_desc) {
+                emit_mov3(vm, dest_reg, r_desc);
+            }
+            free_temp_reg(r_desc);
+            return;
+        }
+
+        case ND_BLOCK_CALL: {
+            // Block invocation via descriptor:
+            // 1. Evaluate block expression to get descriptor address
+            // 2. Load function pointer from descriptor[0]
+            // 3. Pass descriptor in A0 (as __static_link for captured vars)
+            // 4. Pass user arguments in A1-A7
+
+            // First, evaluate block expression to get descriptor address. A
+            // call in an argument clobbers every register, so the descriptor
+            // waits on the stack and comes back before the call.
+            bool args_have_call = false;
+            for (Node *a = node->args; a; a = a->next)
+                args_have_call |= contains_funcall(a);
+            int r_desc = alloc_temp_reg();
+            gen_expr(vm, node->lhs, r_desc);
+            if (args_have_call) {
+                emit_psh3(vm, r_desc);
+                free_temp_reg(r_desc);
+            } else {
+                mark_temp_reg_used(r_desc);
+            }
+
+            // Count arguments
+            // int nargs = 0;
+            // for (Node *a = node->args; a; a = a->next) nargs++;
+
+            // Generate user arguments into A1-A7 for ints, FREG_A0-A7 for
+            // floats. The descriptor occupies REG_A0 (int slot 0), so int args
+            // start at int_arg_idx=1; there is no float static-link, so float
+            // args start at float_arg_idx=0. This must match the independent
+            // int/float register counters ENT3 uses to spill incoming params
+            // (op_ENT3_fn, src/ops.c) -- a single combined "user args start at
+            // A1" counter applied to both register files (the previous scheme
+            // here) puts float args in the wrong FREG_A* slot as soon as a
+            // block takes both an int and a float parameter, or a float
+            // parameter at all, since ENT3 counts int and float params
+            // separately. Pre-existing bug, found and fixed alongside #712.
+            int int_arg_idx   = 1;
+            int float_arg_idx = 0;
+            // A prototyped variadic block takes its tail in integer registers;
+            // an unprototyped one keeps the fixed-param convention.
+            Type *blk_ty = node->lhs->ty;
+            int   nfixed = 0;
+            for (Type *p = blk_ty->params; p; p = p->next)
+                nfixed++;
+            bool blk_variadic = blk_ty->is_variadic && !blk_ty->is_unprototyped;
+            int  arg_i        = 0;
+            for (Node *a = node->args; a; a = a->next, arg_i++) {
+                add_type(vm, a);
+                // An argument holding a call clobbers the registers already
+                // placed (A0 is still free, so A1.. and the float args), so
+                // they wait on the stack while it runs.
+                int saved_int   = 0;
+                int saved_float = 0;
+                if (contains_funcall(a)) {
+                    saved_int = int_arg_idx - 1;
+                    for (int j = int_arg_idx - 1; j >= 1; j--)
+                        emit_psh3(vm, REG_A0 + j);
+                    saved_float = float_arg_idx;
+                    for (int j = float_arg_idx - 1; j >= 0; j--) {
+                        emit_rr(vm, FR2R, REG_T0, FREG_A0 + j);
+                        emit_psh3(vm, REG_T0);
+                    }
+                }
+                if (is_flonum(a->ty) && blk_variadic && arg_i >= nfixed) {
+                    if (int_arg_idx >= 8) {
+                        error_tok(vm, a->tok, "too many block arguments");
+                    }
+                    int fs = gen_flonum_arg_to_scratch(vm, a);
+                    emit_rr(vm, FR2R, REG_A0 + int_arg_idx, fs);
+                    free_temp_reg(fs);
+                    int_arg_idx++;
+                } else if (is_flonum(a->ty)) {
+                    if (float_arg_idx >= 8) {
+                        error_tok(vm, a->tok, "too many block arguments");
+                    }
+                    // Evaluate into a temp-numbered float scratch, not
+                    // FREG_A0+float_arg_idx directly -- see
+                    // gen_flonum_arg_to_scratch (#712): a leading integer arg
+                    // already placed in REG_A1+k could otherwise be clobbered
+                    // by an integer scratch this expression's own codegen
+                    // reuses (e.g. deref address, int->float cast source).
+                    int fs = gen_flonum_arg_to_scratch(vm, a);
+                    emit_fmov3(vm, FREG_A0 + float_arg_idx, fs);
+                    free_temp_reg(fs);
+                    float_arg_idx++;
+                } else if (is_complex(a->ty)) {
+                    if (int_arg_idx >= 8) {
+                        error_tok(vm, a->tok, "too many block arguments");
+                    }
+                    gen_complex_arg_ptr(vm, a, REG_A0 + int_arg_idx);
+                    int_arg_idx++;
+                } else {
+                    if (int_arg_idx >= 8) {
+                        error_tok(vm, a->tok, "too many block arguments");
+                    }
+                    gen_expr(vm, a, REG_A0 + int_arg_idx);
+                    int_arg_idx++;
+                }
+                for (int j = 0; j < saved_float; j++) {
+                    emit_pop3(vm, REG_T0);
+                    emit_rr(vm, R2FR, FREG_A0 + j, REG_T0);
+                }
+                for (int j = 1; j <= saved_int; j++)
+                    emit_pop3(vm, REG_A0 + j);
+            }
+
+            if (args_have_call) {
+                r_desc = alloc_temp_reg();
+                emit_pop3(vm, r_desc);
+            }
+
+            // Load function pointer from descriptor[0]
+            int r_fn = alloc_temp_reg();
+            emit_rr(vm, LDR_D, r_fn, r_desc);
+
+            // Pass descriptor in A0 (for __static_link access to captures)
+            emit_mov3(vm, REG_A0, r_desc);
+            free_temp_reg(r_desc);
+
+            // Indirect call via function pointer
+            emit(vm, CALLI);
+            emit_word(vm, ENCODE_R(r_fn));
+            free_temp_reg(r_fn);
+
+            reset_temp_regs();
+
+            // Result is in REG_A0 or FREG_A0
+            if (is_flonum(node->ty)) {
+                if (dest_reg != FREG_A0) {
+                    emit_fmov3(vm, dest_reg, FREG_A0);
+                }
+            } else if (dest_reg != REG_A0) {
+                emit_mov3(vm, dest_reg, REG_A0);
+            }
             return;
         }
 

@@ -44,6 +44,16 @@ typedef struct {
     bool synth_tag;
 } TypeName;
 
+// #965: pairs a lifted block function (Obj.is_block) with the name of the
+// environment struct serialize_block_preamble() emitted for it, so
+// serialize_expr's ND_BLOCK_LITERAL/ND_BLOCK_CALL cases and ND_VAR's
+// captured-variable lookup can find it again without re-deriving it. Built
+// once in serialize_block_preamble(), read-only afterward.
+typedef struct {
+    Obj  *block_fn;
+    char *env_struct_name; // includes the leading "struct " keyword
+} BlockEnvEntry;
+
 // #1074: the native-serializer mirror of a GNU nested function's static
 // link. One entry per function that directly parents at least one
 // Obj.is_nested function -- even a function whose own locals are never
@@ -52,7 +62,9 @@ typedef struct {
 // nest. `upvars` holds `owner_fn`'s own locals/params that some nested
 // descendant (at any depth) reads or writes, in first-seen order -- that
 // order is also each var's field index (`__uv<index>`). Built once in
-// serialize_nested_preamble(), read-only afterward.
+// serialize_nested_preamble(), read-only afterward; mirrors BlockEnvEntry/
+// serialize_block_preamble()'s shape exactly, just keyed by the parent
+// function instead of the block literal.
 typedef struct {
     Obj  *owner_fn;
     char *env_struct_name; // includes the leading "struct " keyword
@@ -171,6 +183,11 @@ typedef struct {
     HashMap file_typedef_names;
     bool    built_global_names;
     bool    built_file_typedef_names;
+    // #965: block-literal env structs -- see BlockEnvEntry and
+    // serialize_block_preamble().
+    BlockEnvEntry *block_envs;
+    int            block_envs_len;
+    int            block_envs_cap;
     // #1074: nested-function env structs -- see NestedEnvEntry and
     // serialize_nested_preamble(). Built (and every illegal non-call
     // reference to a nested function rejected) entirely during that one
@@ -360,7 +377,9 @@ bool typedef_alias_header_suppressed(SerializeContext *ctx, TypeName *alias);
 bool var_is_deferred_label_static(SerializeContext *ctx, Obj *var);
 const char *enum_const_spelling(SerializeContext *ctx, Type *ty,
                                 const char *name);
+const char *find_block_env(SerializeContext *ctx, Obj *block_fn);
 const LabelOwner *find_label_owner(SerializeContext *ctx, const char *name);
+int block_capture_index(Obj *block_fn, Obj *var);
 Obj *serialize_find_global(VirtualMachine *vm, const char *name);
 void serialize_rename_global(Obj *obj, char *new_name);
 void serialize_shim_fns_invalidate(void);

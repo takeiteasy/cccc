@@ -50,367 +50,381 @@
 extern "C" {
 #endif
 
-#define OPS_X                                                                        \
-    /* Control flow */                                                               \
-    X(JMP, 1)   /* Unconditional jump */                                             \
-    X(CALL, 1)  /* Call function (direct) */                                         \
-    X(CALLT, 1) /* Tail call (direct): reuse current frame */                        \
-    X(CALLI, 1) /* Call function (indirect via register) */                          \
-    X(CALLN, 8) /* Native-aware indirect call */                                     \
-    X(JMPT, 3)  /* Jump table */                                                     \
-    X(JMPI, 1)  /* Indirect jump */                                                  \
-    /* VM memory operations (self-contained, no system calls) */                     \
-    X(MALC, 0)                                                                       \
-    X(ALCA, 0) /* bare `__builtin_alloca` storage: size=A0, result=A0; same          \
-                  shape as MALC but tagged AllocHeader.kind=ALLOC_KIND_ALLOCA        \
-                  so leak detection never reports it (#979) -- CHKB/CHKBN/           \
-                  CHKP3/DYNOBJSZ still see a full AllocHeader via                    \
-                  sorted_allocs, unchanged. A VLA's own alloca(...) call             \
-                  uses the separate ALCV opcode (appended at the end of              \
-                  OPS_X, #981) instead of this one: both used to share ALCA          \
-                  under one ALLOC_KIND_FRAME value, but a VLA's storage dies         \
-                  at the end of the *block* that declared it while a bare            \
-                  alloca's storage lives until the *function* returns, and           \
-                  #981's block-exit reclamation pass must be able to sweep           \
-                  the former without ever touching the latter -- so they             \
-                  need distinguishable AllocKinds, and hence distinguishable         \
-                  opcodes. */                                                        \
-    X(MFRE, 0)                                                                       \
-    X(MCPY, 0)                                                                       \
-    X(MSET, 0) /* memset to 0: dest=REG_A0, count=REG_A2; backs ND_MEMZERO */        \
-    X(REALC, 0)                                                                      \
-    X(CALC, 0)                                                                       \
-    X(MALCA, 0) /* aligned_alloc: size=A0, alignment=A1, result=A0 */                \
-    /* Type conversion instructions (in-register) */                                 \
-    X(SX1, 1)   /* Sign extend 1 byte to 8 bytes */                                  \
-    X(SX2, 1)   /* Sign extend 2 bytes to 8 bytes */                                 \
-    X(SX4, 1)   /* Sign extend 4 bytes to 8 bytes */                                 \
-    X(ZX1, 1)   /* Zero extend 1 byte to 8 bytes */                                  \
-    X(ZX2, 1)   /* Zero extend 2 bytes to 8 bytes */                                 \
-    X(ZX4, 1)   /* Zero extend 4 bytes to 8 bytes */                                 \
-    X(CALLF, 6) /* Foreign function interface */                                     \
-    X(DLOPEN, 0)                                                                     \
-    X(DLSYM, 0)                                                                      \
-    X(DLCLOSE, 0)                                                                    \
-    X(DLERROR, 0)                                                                    \
-    /* Non-local jump instructions (setjmp/longjmp) */                               \
-    X(SETJMP, 0)  /* Save execution context to jmp_buf, return 0 */                  \
-    X(LONGJMP, 0) /* Restore execution context from jmp_buf, return val */           \
-    /* Register-based arithmetic */                                                  \
-    X(ADD3, 1)  /* rd = rs1 + rs2 */                                                 \
-    X(SUB3, 1)  /* rd = rs1 - rs2 */                                                 \
-    X(MUL3, 1)  /* rd = rs1 * rs2 */                                                 \
-    X(DIV3, 1)  /* rd = rs1 / rs2 (signed) */                                        \
-    X(UDIV3, 1) /* rd = rs1 / rs2 (unsigned) */                                      \
-    X(MOD3, 1)  /* rd = rs1 % rs2 (signed) */                                        \
-    X(UMOD3, 1) /* rd = rs1 % rs2 (unsigned) */                                      \
-    X(AND3, 1)  /* rd = rs1 & rs2 */                                                 \
-    X(OR3, 1)   /* rd = rs1 | rs2 */                                                 \
-    X(XOR3, 1)  /* rd = rs1 ^ rs2 */                                                 \
-    X(SHL3, 1)  /* rd = rs1 << rs2 */                                                \
-    X(SHR3, 1)  /* rd = rs1 >> rs2 (arithmetic, signed) */                           \
-    X(USHR3, 1) /* rd = rs1 >> rs2 (logical, unsigned) */                            \
-    /* Wide _BitInt(N>64) multi-word arithmetic/shifts.  All operand-free   */       \
-    /* (args read from fixed REG_A0-A5, like MCPY): arithmetic ops take     */       \
-    /* dst=A0,a=A1,b=A2,words=A3,width=A4 (DIV/MOD add is_signed=A5);       */       \
-    /* shifts take dst=A0,src=A1,shift_amount=A2,words=A3,width=A4.         */       \
-    X(WIDE_ADD, 0)  /* dst[] = a[] + b[] */                                          \
-    X(WIDE_SUB, 0)  /* dst[] = a[] - b[] */                                          \
-    X(WIDE_MUL, 0)  /* dst[] = a[] * b[] */                                          \
-    X(WIDE_DIV, 0)  /* dst[] = a[] / b[] (signed per A5) */                          \
-    X(WIDE_MOD, 0)  /* dst[] = a[] % b[] (signed per A5) */                          \
-    X(WIDE_SHL, 0)  /* dst[] = src[] << shift_amount */                              \
-    X(WIDE_SHR, 0)  /* dst[] = src[] >> shift_amount (arithmetic, signed) */         \
-    X(WIDE_USHR, 0) /* dst[] = src[] >> shift_amount (logical, unsigned) */          \
-    /* Register-based comparisons */                                                 \
-    X(SEQ3, 1) /* rd = (rs1 == rs2) */                                               \
-    X(SNE3, 1) /* rd = (rs1 != rs2) */                                               \
-    X(SLT3, 1) /* rd = (rs1 < rs2) */                                                \
-    X(SGE3, 1) /* rd = (rs1 >= rs2) */                                               \
-    X(SGT3, 1) /* rd = (rs1 > rs2) */                                                \
-    X(SLE3, 1) /* rd = (rs1 <= rs2) */                                               \
-    X(ULT3, 1) /* rd = (rs1 <  rs2), unsigned 64-bit */                              \
-    X(ULE3, 1) /* rd = (rs1 <= rs2), unsigned 64-bit */                              \
-    /* Register operations */                                                        \
-    X(LI3, 3)    /* rd = immediate */                                                \
-    X(LDA3, 3)   /* rd = data_seg + immediate byte offset */                         \
-    X(LDTLS3, 3) /* rd = current_tls_seg + immediate byte offset */                  \
-    X(LTA3, 3)   /* rd = text_seg + immediate byte offset */                         \
-    X(MOV3, 1)   /* rd = rs1 */                                                      \
-    X(NEG3, 1)   /* rd = -rs1 (integer unary negation) */                            \
-    X(NOT3, 1)   /* rd = !rs (logical not) */                                        \
-    X(BNOT3, 1)  /* rd = ~rs (bitwise not) */                                        \
-    X(ADDI3, 3)  /* rd = rs1 + immediate */                                          \
-    X(LEA3, 3)   /* rd = bp + immediate (local variable address) */                  \
-    /* Register-based control flow */                                                \
-    X(JZ3, 2)  /* if (regs[rs] == 0) pc = target */                                  \
-    X(JNZ3, 2) /* if (regs[rs] != 0) pc = target */                                  \
-    /* Register-based function frame */                                              \
-    X(ENT3, 4) /* Enter function: stack_size|param_count */                          \
-    X(LEV3, 0) /* Leave function: return value in REG_A0 */                          \
-    X(ADJ, 2)  /* Adjust stack pointer */                                            \
-    X(PSH3, 1) /* Push regs[rs] onto stack: *--sp = regs[rs] */                      \
-    X(POP3, 1) /* Pop from stack into regs[rd]: rd = *sp++ */                        \
-    /* Register-based load/store */                                                  \
-    X(LDR_B, 1) /* regs[rd] = *(char*)regs[rs] (load byte, sign-extend) */           \
-    X(LDR_H,                                                                         \
-      1) /* regs[rd] = *(short*)regs[rs] (load halfword, sign-extend) */             \
-    X(LDR_W, 1) /* regs[rd] = *(int*)regs[rs] (load word, sign-extend) */            \
-    X(LDR_D, 1) /* regs[rd] = *(long long*)regs[rs] (load dword) */                  \
-    X(STR_B, 1) /* *(char*)regs[rs] = regs[rd] (store byte) */                       \
-    X(STR_H, 1) /* *(short*)regs[rs] = regs[rd] (store halfword) */                  \
-    X(STR_W, 1) /* *(int*)regs[rs] = regs[rd] (store word) */                        \
-    X(STR_D, 1) /* *(long long*)regs[rs] = regs[rd] (store dword) */                 \
-    /* Atomic register-based load/store (ALDR/ASTR) and RMW (AXCHG/ACAS) */          \
-    X(ALDR, 3)  /* atomic load:  rd = *(T*)regs[rs]; width_enc in i64                \
-                   width_enc = (size<<1)|is_unsigned; tags atomic_shadow */          \
-    X(ASTR, 3)  /* atomic store: *(T*)regs[rs] = rd; width_enc in i64                \
-                   tags atomic_shadow for mixed-access detection */                  \
-    X(AXCHG, 2) /* atomic exchange: old=*(T*)A0; *(T*)A0=(T)A1; A0=old               \
-                   width_enc in i64 */                                               \
-    X(ACAS, 2)  /* atomic CAS: if *(T*)A0==*(T*)A1 {*(T*)A0=(T)A2;A0=1}              \
-                   else {*(T*)A1=*(T*)A0;A0=0}; width_enc in i64 */                  \
-    /* Floating-point register operations */                                         \
-    X(FLDR, 1)  /* fregs[rd] = *(double*)regs[rs] */                                 \
-    X(FSTR, 1)  /* *(double*)regs[rs] = fregs[rd] */                                 \
-    X(FADD3, 1) /* fregs[rd] = fregs[rs1] + fregs[rs2] */                            \
-    X(FSUB3, 1) /* fregs[rd] = fregs[rs1] - fregs[rs2] */                            \
-    X(FMUL3, 1) /* fregs[rd] = fregs[rs1] * fregs[rs2] */                            \
-    X(FDIV3, 1) /* fregs[rd] = fregs[rs1] / fregs[rs2] */                            \
-    X(FMOV3, 1) /* fregs[rd] = fregs[rs1] */                                         \
-    X(FNEG3, 1) /* fregs[rd] = -fregs[rs1] */                                        \
-    X(FEQ3, 1)  /* rd = (fregs[rs1] == fregs[rs2]) */                                \
-    X(FNE3, 1)  /* rd = (fregs[rs1] != fregs[rs2]) */                                \
-    X(FLT3, 1)  /* rd = (fregs[rs1] < fregs[rs2]) */                                 \
-    X(FLE3, 1)  /* rd = (fregs[rs1] <= fregs[rs2]) */                                \
-    X(FGT3, 1)  /* rd = (fregs[rs1] > fregs[rs2]) */                                 \
-    X(FGE3, 1)  /* rd = (fregs[rs1] >= fregs[rs2]) */                                \
-    X(I2F3, 1)  /* fregs[rd] = (double)regs[rs] */                                   \
-    X(F2I3, 1)  /* regs[rd] = (long long)fregs[rs] */                                \
-    X(U2F3, 1)  /* fregs[rd] = (double)(unsigned long long)regs[rs] */               \
-    X(F2U3, 1)  /* regs[rd] = (unsigned long long)fregs[rs] */                       \
-    X(FR2R, 1) /* regs[rd] = *(long long*)&fregs[rs] (bit-pattern transfer) */       \
-    X(R2FR, 1) /* fregs[rd] = *(double*)&regs[rs] (bit-pattern transfer,             \
-               reverse of FR2R) */                                                   \
-    X(FADD3_F32, 1) /* fregs[rd] = (float)(fregs[rs1] + fregs[rs2]) */               \
-    X(FSUB3_F32, 1) /* fregs[rd] = (float)(fregs[rs1] - fregs[rs2]) */               \
-    X(FMUL3_F32, 1) /* fregs[rd] = (float)(fregs[rs1] * fregs[rs2]) */               \
-    X(FDIV3_F32, 1) /* fregs[rd] = (float)(fregs[rs1] / fregs[rs2]) */               \
-    X(FNEG3_F32, 1) /* fregs[rd] = (float)-fregs[rs1] */                             \
-    X(FEQ3_F32, 1)  /* rd = ((float)fregs[rs1] == (float)fregs[rs2]) */              \
-    X(FNE3_F32, 1)  /* rd = ((float)fregs[rs1] != (float)fregs[rs2]) */              \
-    X(FLT3_F32, 1)  /* rd = ((float)fregs[rs1] < (float)fregs[rs2]) */               \
-    X(FLE3_F32, 1)  /* rd = ((float)fregs[rs1] <= (float)fregs[rs2]) */              \
-    X(FGT3_F32, 1)  /* rd = ((float)fregs[rs1] > (float)fregs[rs2]) */               \
-    X(FGE3_F32, 1)  /* rd = ((float)fregs[rs1] >= (float)fregs[rs2]) */              \
-    X(I2F3_F32, 1)  /* fregs[rd] = (float)regs[rs] */                                \
-    X(F2I3_F32, 1)  /* regs[rd] = (long long)(float)fregs[rs] */                     \
-    X(U2F3_F32, 1)  /* fregs[rd] = (float)(unsigned long long)regs[rs] */            \
-    X(F2U3_F32, 1)  /* regs[rd] = (unsigned long long)(float)fregs[rs] */            \
-    X(FR2R_F32, 1)  /* regs[rd] = raw float payload bits from fregs[rs] */           \
-    X(R2FR_F32, 1)  /* fregs[rd] = raw float payload bits from regs[rs] */           \
-    X(H2FR, 1)      /* fregs[rd] = (double)_Float16 bits in regs[rs] */              \
-    X(FR2H, 1)      /* regs[rd] = _Float16 bits of fregs[rs], zero-extended */       \
-    /* Struct return buffer support */                                               \
-    X(RETBUF, 0)   /* Get next return buffer: REG_A0 = rotating pool buffer */       \
-    X(FLDR_F32, 1) /* fregs[rd] = *(float*)regs[rs] (widened to double) */           \
-    X(FSTR_F32, 1) /* *(float*)regs[rs] = fregs[rd] as f32 */                        \
-    X(FROUND_F32,                                                                    \
-      1)           /* fregs[rd] = (float)fregs[rs] (rounded to float prec) */        \
-    X(BTRAP, 0)    /* Halt execution (unreachable/builtin trap) */                   \
-    /* VM-managed signal handling */                                                 \
-    X(VSIGNAL, 0) /* signal(sig, handler): register VM signal action */              \
-    X(VRAISE, 0)  /* raise(sig): deliver signal from VM context */                   \
-    /* Bit-manipulation builtins */                                                  \
-    X(CLZ, 3)      /* rd = clz(rs); operand2 = bit-width (32 or 64) */               \
-    X(CTZ, 3)      /* rd = ctz(rs); operand2 = bit-width (32 or 64) */               \
-    X(POPCOUNT, 1) /* rd = popcount(rs) — width-agnostic 64-bit */                   \
-    X(FFS, 3)      /* rd = ffs(rs); operand2 = bit-width; 0 maps to 0 */             \
-    X(BSWAP, 3)    /* rd = bswap(rs); operand2 = byte-width (2,4,8) */               \
-    /* Checked arithmetic builtins */                                                \
-    X(IOVFL, 2) /* overflow arith: a=A0,b=A1,ptr=A2,bool→A0;                       \
-                   operand = (op_type<<8)|type_kind */                               \
-    /* Fused bp-relative (local) load/store — replaces LEA3+LDR/STR */               \
-    X(LDR_LOCAL_B, 3)    /* regs[rd] = *(char*)(bp+offset) */                        \
-    X(LDR_LOCAL_H, 3)    /* regs[rd] = *(short*)(bp+offset) */                       \
-    X(LDR_LOCAL_W, 3)    /* regs[rd] = *(int*)(bp+offset) */                         \
-    X(LDR_LOCAL_D, 3)    /* regs[rd] = *(long long*)(bp+offset) */                   \
-    X(STR_LOCAL_B, 3)    /* *(char*)(bp+offset) = regs[rd] */                        \
-    X(STR_LOCAL_H, 3)    /* *(short*)(bp+offset) = regs[rd] */                       \
-    X(STR_LOCAL_W, 3)    /* *(int*)(bp+offset) = regs[rd] */                         \
-    X(STR_LOCAL_D, 3)    /* *(long long*)(bp+offset) = regs[rd] */                   \
-    X(FLDR_LOCAL, 3)     /* fregs[rd] = *(double*)(bp+offset) */                     \
-    X(FSTR_LOCAL, 3)     /* *(double*)(bp+offset) = fregs[rd] */                     \
-    X(FLDR_LOCAL_F32, 3) /* fregs[rd] = *(float*)(bp+offset) */                      \
-    X(FSTR_LOCAL_F32, 3) /* *(float*)(bp+offset) = (float)fregs[rd] */               \
-    /* Return-address capture */                                                     \
-    X(RETADDR, 3) /* rd = return address n frames up; NULL past outermost            \
-                     frame. Format: [RETADDR][rd:8|unused:56][level:i64] */          \
-    /* Runtime dynamic object sizing */                                              \
-    X(DYNOBJSZ, 3) /* rd = runtime object byte-size at regs[rs].                     \
-                      Reads AllocHeader.requested_size for VM heap                   \
-                      allocations; falls back to (size_t)-1 (type 0/1) or 0          \
-                      (type 2/3) for non-heap, freed, or unknown pointers.           \
-                      Format: [DYNOBJSZ][rd:8|rs:8|roff:8|unused:8][type:i64];       \
-                      DYNOBJSZ_SUBOBJECT in type caps the result at                  \
-                      (type >> 8) - regs[roff], the rest of a member. */             \
-    /* #981: appended (never interleaved)                                            \
-       so no existing opcode renumbers. */                                           \
-    X(ALCV, 0) /* VLA storage: size=A0, result=A0; identical register shape          \
-                  to ALCA/MALC, tagged AllocHeader.kind=ALLOC_KIND_FRAME             \
-                  instead of ALCA's ALLOC_KIND_ALLOCA (see ALCA's own                \
-                  comment above for why the two are not interchangeable).            \
-                  A VLA's own lowered `alloca(...)` call (parse.c's                  \
-                  new_alloca, only reached through a VLA declaration's               \
-                  ND_ASSIGN(ND_VLA_PTR, ...)) emits this opcode instead of           \
-                  ALCA; a bare `__builtin_alloca` call still emits ALCA.             \
-                  Distinguished at parse time via Node.is_vla_alloca_call,           \
-                  set only by new_alloca() (src/parse.c), never by the two           \
-                  explicit `__builtin_alloca`/`__builtin_alloca_with_align`          \
-                  call-construction sites in primary()/unary(). */                   \
-    /* #981: appended (never interleaved)                                            \
-       so no existing opcode renumbers. */                                           \
-    X(HMRK, 1) /* Heap mark: push a reclamation watermark for the current            \
-                  block. Format: [HMRK] [depth:i32], mirrors SCOPEIN's               \
-                  single-word immediate exactly (emit_word, not emit_i64 --          \
-                  a nesting depth never needs 64 bits). Emitted at the               \
-                  start of any ND_BLOCK that declares a VLA (gen_stmt's              \
-                  case ND_BLOCK, src/codegen.c), gated on                            \
-                  vm->heap_reclaim_enabled. Truncates any existing entry             \
-                  for this bp at depth >= D (a re-entered block via a                \
-                  backward goto, or loop iteration, must not accumulate              \
-                  stale entries), then records {vm->bp, D, vm->heap_ptr}.            \
-                  Touches no registers, so it needs no                               \
-                  op_byte0_is_int_src/op_implicit_abi_regs entry in                  \
-                  src/optimize.c -- only op_operand_word_is_immediate, same          \
-                  as SCOPEIN. See HeapMarks (src/cccc.h) and                         \
-                  heap_rewind_to (src/core/ops.c) for the full #981 reclamation           \
-                  design: gated off whenever any address-keyed side table            \
-                  (UAF/bounds/dangling/tagging/type-checks/uninit-detection/         \
-                  leak-detection/heap-canaries) could go stale from address          \
-                  reuse, and whenever a guest thread has been created during         \
-                  this run (the VM heap is global, not per-thread). */               \
-    X(HREL, 1) /* Heap release: the matching block-exit half of HMRK.                \
-                  Format: [HREL] [depth:i32]. Finds the {vm->bp, D} entry            \
-                  HMRK pushed and rewinds vm->heap_ptr back to its recorded          \
-                  mark via heap_rewind_to (src/core/ops.c), sweeping only                 \
-                  ALLOC_KIND_FRAME (VLA/ALCV) allocations above the mark --          \
-                  never ALLOC_KIND_ALLOCA (a bare alloca outlives its                \
-                  enclosing block, only its frame) -- and never anything             \
-                  at all if a genuine ALLOC_KIND_USER                                \
-                  allocation (malloc & co) sits above the mark, which pins           \
-                  the bump pointer at that allocation's end instead.                 \
-                  Emitted at the end of the same ND_BLOCK that emitted the           \
-                  matching HMRK. A block left via break/continue/goto/               \
-                  return skips its own HREL; the mark stack is self-                 \
-                  healing by design (indexed by depth, not a balanced                \
-                  push/pop) -- the next HREL at a shallower depth, or the            \
-                  frame's own LEV3, truncates the orphaned entry. A missed           \
-                  HREL only forfeits reclamation for that one exit path, it          \
-                  can never over-reclaim. */                                         \
-    /* Appended (never interleaved) so no                                            \
-       existing opcode renumbers. */                                                 \
-    X(HOLE, 0) /* Fills reclaimed text inside live code so instruction walkers       \
-                  stay aligned; executing it is a runtime error. */                  \
-    X(LDHA3, 3) /* rd = address of host data object #idx (cc_register_cdata);        \
-                   Format: [LDHA3][rd:8][idx:i64], same shape as LDA3. */            \
-    /* Fused indexed load/store: base + index * scale + byte offset. */              \
-    X(LDR_INDEX_B, 3)    /* regs[rd] = *(signed char*)(base+idx*scale+off) */        \
-    X(LDR_INDEX_H, 3)    /* regs[rd] = *(short*)(base+idx*scale+off) */              \
-    X(LDR_INDEX_W, 3)    /* regs[rd] = *(int*)(base+idx*scale+off) */                \
-    X(LDR_INDEX_D, 3)    /* regs[rd] = *(long long*)(base+idx*scale+off) */          \
-    X(STR_INDEX_B, 3)    /* *(char*)(base+idx*scale+off) = regs[rd] */               \
-    X(STR_INDEX_H, 3)    /* *(short*)(base+idx*scale+off) = regs[rd] */              \
-    X(STR_INDEX_W, 3)    /* *(int*)(base+idx*scale+off) = regs[rd] */                \
-    X(STR_INDEX_D, 3)    /* *(long long*)(base+idx*scale+off) = regs[rd] */          \
-    X(FLDR_INDEX, 3)     /* fregs[rd] = *(double*)(base+idx*scale+off) */            \
-    X(FSTR_INDEX, 3)     /* *(double*)(base+idx*scale+off) = fregs[rd] */            \
-    X(FLDR_INDEX_F32, 3) /* fregs[rd] = *(float*)(base+idx*scale+off) */             \
-    X(FSTR_INDEX_F32, 3) /* *(float*)(base+idx*scale+off) = fregs[rd] */             \
-    /* Fused multiply-add. Integer forms wrap; FP forms round twice, exactly         \
-       like the FMUL3 + FADD3/FSUB3 pair they replace. */                            \
-    X(MULI3, 3)    /* rd = rs1 * immediate */                                        \
-    X(MULADD3, 1)  /* rd = rs1 + rs2 * rs3 */                                        \
-    X(MULADDI3, 3) /* rd = rs1 + rs2 * immediate */                                  \
-    X(FMADD3, 1)   /* fregs[rd] = fregs[rs1] + fregs[rs2]*fregs[rs3] (f64) */        \
-    X(FMADD3_F32, 1) /* same, f32 */                                                 \
-    X(FMSUB3, 1) /* fregs[rd] = fregs[rs2]*fregs[rs3] - fregs[rs1] (f64) */          \
-    X(FMSUB3_F32, 1) /* same, f32 */                                                 \
-    X(FNMSUB3, 1) /* fregs[rd] = fregs[rs1] - fregs[rs2]*fregs[rs3] (f64) */         \
-    X(FNMSUB3_F32, 1) /* same, f32 */                                                \
-    /* Compare against an immediate: rd = (rs1 OP imm), 0 or 1. Format as            \
-       ADDI3. SGT/SGE/UGT/UGE serve a constant on the left: `5 < x` is               \
-       SGTI3 x, 5. */                                                                \
-    X(SEQI3, 3)  /* rs1 == imm */                                                    \
-    X(SNEI3, 3)  /* rs1 != imm */                                                    \
-    X(SLTI3, 3)  /* rs1 < imm, signed */                                             \
-    X(SLEI3, 3)  /* rs1 <= imm, signed */                                            \
-    X(SGTI3, 3)  /* rs1 > imm, signed */                                             \
-    X(SGEI3, 3)  /* rs1 >= imm, signed */                                            \
-    X(ULTI3, 3)  /* rs1 < imm, unsigned */                                           \
-    X(ULEI3, 3)  /* rs1 <= imm, unsigned */                                          \
-    X(UGTI3, 3)  /* rs1 > imm, unsigned */                                           \
-    X(UGEI3, 3)  /* rs1 >= imm, unsigned */                                          \
-    X(SHLI3, 3)  /* rd = rs1 << imm, imm in 0..63 */                                 \
-    X(SHRI3, 3)  /* rd = rs1 >> imm, arithmetic, imm in 0..63 */                     \
-    X(USHRI3, 3) /* rd = rs1 >> imm, logical, imm in 0..63 */                        \
-    X(ANDI3, 3)  /* rd = rs1 & imm */                                                \
-    X(ORI3, 3)   /* rd = rs1 | imm */                                                \
-    X(XORI3, 3)  /* rd = rs1 ^ imm */                                                \
-    /* Bit-field extract and insert; off and w ride in the operand word. */          \
-    X(UBFX, 1) /* rd = (rs1 >> off) & mask(w), zero-extended */                      \
-    X(SBFX, 1) /* rd = bits [off, off+w) of rs1, sign-extended */                    \
-    X(BFI, 2)  /* rd = rs1 with [off, off+w) taken from the low w of rs2 */          \
-    /* A 32-bit operation and the wrap after it: rd = (int)(rs1 OP rs2) (SX)         \
-       or (unsigned)(rs1 OP rs2) (ZX), sign- or zero-extended to 64 bits. */         \
-    X(ADDSX3, 1)   /* rd = (int)(rs1 + rs2) */                                       \
-    X(ADDZX3, 1)   /* rd = (unsigned)(rs1 + rs2) */                                  \
-    X(SUBSX3, 1)   /* rd = (int)(rs1 - rs2) */                                       \
-    X(SUBZX3, 1)   /* rd = (unsigned)(rs1 - rs2) */                                  \
-    X(MULSX3, 1)   /* rd = (int)(rs1 * rs2) */                                       \
-    X(MULZX3, 1)   /* rd = (unsigned)(rs1 * rs2) */                                  \
-    X(ADDISX3, 3)  /* rd = (int)(rs1 + imm) */                                       \
-    X(ADDIZX3, 3)  /* rd = (unsigned)(rs1 + imm) */                                  \
-    X(MULISX3, 3)  /* rd = (int)(rs1 * imm) */                                       \
-    X(MULIZX3, 3)  /* rd = (unsigned)(rs1 * imm) */                                  \
-    X(SHLISX3, 3)  /* rd = (int)(rs1 << imm), imm in 0..63 */                        \
-    X(SHLIZX3, 3)  /* rd = (unsigned)(rs1 << imm), imm in 0..63 */                   \
-    X(FNZ3, 1)     /* rd = (fregs[rs] != 0), NaN is nonzero */                       \
-    X(FNZ3_F32, 1) /* rd = ((float)fregs[rs] != 0) */                                \
-    X(BEQ3, 2)     /* branch to target if rs1 == rs2 */                              \
-    X(BNE3, 2)     /* branch to target if rs1 != rs2 */                              \
-    X(BLT3, 2)     /* branch to target if rs1 < rs2, signed */                       \
-    X(BLE3, 2)     /* branch to target if rs1 <= rs2, signed */                      \
-    X(BULT3, 2)    /* branch to target if rs1 < rs2, unsigned */                     \
-    X(BULE3, 2)    /* branch to target if rs1 <= rs2, unsigned */                    \
-    X(BEQI3, 2)    /* branch to target if rs == imm24 */                             \
-    X(BNEI3, 2)    /* branch to target if rs != imm24 */                             \
-    X(BLTI3, 2)    /* branch to target if rs < imm24, signed */                      \
-    X(BLEI3, 2)    /* branch to target if rs <= imm24, signed */                     \
-    X(BGTI3, 2)    /* branch to target if rs > imm24, signed */                      \
-    X(BGEI3, 2)    /* branch to target if rs >= imm24, signed */                     \
-    X(BULTI3, 2)   /* branch to target if rs < imm24, unsigned */                    \
-    X(BULEI3, 2)   /* branch to target if rs <= imm24, unsigned */                   \
-    X(BUGTI3, 2)   /* branch to target if rs > imm24, unsigned */                    \
-    X(BUGEI3, 2)   /* branch to target if rs >= imm24, unsigned */                   \
-    X(BEQW3, 3)    /* branch to target if rs == imm56 */                             \
-    X(BNEW3, 3)    /* branch to target if rs != imm56 */                             \
-    X(BLTW3, 3)    /* branch to target if rs < imm56, signed */                      \
-    X(BLEW3, 3)    /* branch to target if rs <= imm56, signed */                     \
-    X(BGTW3, 3)    /* branch to target if rs > imm56, signed */                      \
-    X(BGEW3, 3)    /* branch to target if rs >= imm56, signed */                     \
-    X(BULTW3, 3)   /* branch to target if rs < imm56, unsigned */                    \
-    X(BULEW3, 3)   /* branch to target if rs <= imm56, unsigned */                   \
-    X(BUGTW3, 3)   /* branch to target if rs > imm56, unsigned */                    \
-    X(BUGEW3, 3)   /* branch to target if rs >= imm56, unsigned */                   \
-    /* Zero-extending loads: rd = *(unsigned char*)addr (UB) or                      \
-       *(unsigned*)addr (UW). Same operands as LDR_B/LDR_W, LDR_LOCAL_B/W and        \
-       LDR_INDEX_B/W. */                                                             \
-    X(LDR_UB, 1)                                                                     \
-    X(LDR_UW, 1)                                                                     \
-    X(LDR_LOCAL_UB, 3)                                                               \
-    X(LDR_LOCAL_UW, 3)                                                               \
-    X(LDR_INDEX_UB, 3)                                                               \
+#define OPS_X                                                                    \
+    /* Control flow */                                                           \
+    X(JMP, 1)   /* Unconditional jump */                                         \
+    X(CALL, 1)  /* Call function (direct) */                                     \
+    X(CALLT, 1) /* Tail call (direct): reuse current frame */                    \
+    X(CALLI, 1) /* Call function (indirect via register) */                      \
+    X(CALLN, 8) /* Native-aware indirect call */                                 \
+    X(JMPT, 3)  /* Jump table */                                                 \
+    X(JMPI, 1)  /* Indirect jump */                                              \
+    /* VM memory operations (self-contained, no system calls) */                 \
+    X(MALC, 0)                                                                   \
+    X(ALCA, 0)  /* bare `__builtin_alloca` storage: size=A0, result=A0; same     \
+                   shape as MALC but tagged AllocHeader.kind=ALLOC_KIND_ALLOCA   \
+                   so leak detection never reports it (#979) -- CHKB/CHKBN/      \
+                   CHKP3/DYNOBJSZ still see a full AllocHeader via               \
+                   sorted_allocs, unchanged. A VLA's own alloca(...) call        \
+                   uses the separate ALCV opcode (appended at the end of         \
+                   OPS_X, #981) instead of this one: both used to share ALCA     \
+                   under one ALLOC_KIND_FRAME value, but a VLA's storage dies    \
+                   at the end of the *block* that declared it while a bare       \
+                   alloca's storage lives until the *function* returns, and      \
+                   #981's block-exit reclamation pass must be able to sweep      \
+                   the former without ever touching the latter -- so they        \
+                   need distinguishable AllocKinds, and hence distinguishable    \
+                   opcodes. __block boxes use the separate ALCB opcode below     \
+                   (#981's prerequisite) for the same reason: a __block box      \
+                   legitimately outlives its declaring frame (Block_copy)        \
+                   while alloca/VLA storage does not. */                         \
+    X(MFRE, 0)                                                                   \
+    X(MCPY, 0)                                                                   \
+    X(MSET, 0)  /* memset to 0: dest=REG_A0, count=REG_A2; backs ND_MEMZERO */   \
+    X(REALC, 0)                                                                  \
+    X(CALC, 0)                                                                   \
+    X(MALCA, 0) /* aligned_alloc: size=A0, alignment=A1, result=A0 */            \
+    /* Type conversion instructions (in-register) */                             \
+    X(SX1, 1)   /* Sign extend 1 byte to 8 bytes */                              \
+    X(SX2, 1)   /* Sign extend 2 bytes to 8 bytes */                             \
+    X(SX4, 1)   /* Sign extend 4 bytes to 8 bytes */                             \
+    X(ZX1, 1)   /* Zero extend 1 byte to 8 bytes */                              \
+    X(ZX2, 1)   /* Zero extend 2 bytes to 8 bytes */                             \
+    X(ZX4, 1)   /* Zero extend 4 bytes to 8 bytes */                             \
+    X(CALLF, 6) /* Foreign function interface */                                 \
+    X(DLOPEN, 0)                                                                 \
+    X(DLSYM, 0)                                                                  \
+    X(DLCLOSE, 0)                                                                \
+    X(DLERROR, 0)                                                                \
+    /* Non-local jump instructions (setjmp/longjmp) */                           \
+    X(SETJMP, 0)  /* Save execution context to jmp_buf, return 0 */              \
+    X(LONGJMP, 0) /* Restore execution context from jmp_buf, return val */       \
+    /* Register-based arithmetic */                                              \
+    X(ADD3, 1)  /* rd = rs1 + rs2 */                                             \
+    X(SUB3, 1)  /* rd = rs1 - rs2 */                                             \
+    X(MUL3, 1)  /* rd = rs1 * rs2 */                                             \
+    X(DIV3, 1)  /* rd = rs1 / rs2 (signed) */                                    \
+    X(UDIV3, 1) /* rd = rs1 / rs2 (unsigned) */                                  \
+    X(MOD3, 1)  /* rd = rs1 % rs2 (signed) */                                    \
+    X(UMOD3, 1) /* rd = rs1 % rs2 (unsigned) */                                  \
+    X(AND3, 1)  /* rd = rs1 & rs2 */                                             \
+    X(OR3, 1)   /* rd = rs1 | rs2 */                                             \
+    X(XOR3, 1)  /* rd = rs1 ^ rs2 */                                             \
+    X(SHL3, 1)  /* rd = rs1 << rs2 */                                            \
+    X(SHR3, 1)  /* rd = rs1 >> rs2 (arithmetic, signed) */                       \
+    X(USHR3, 1) /* rd = rs1 >> rs2 (logical, unsigned) */                        \
+    /* Wide _BitInt(N>64) multi-word arithmetic/shifts.  All operand-free   */   \
+    /* (args read from fixed REG_A0-A5, like MCPY): arithmetic ops take     */   \
+    /* dst=A0,a=A1,b=A2,words=A3,width=A4 (DIV/MOD add is_signed=A5);       */   \
+    /* shifts take dst=A0,src=A1,shift_amount=A2,words=A3,width=A4.         */   \
+    X(WIDE_ADD, 0)  /* dst[] = a[] + b[] */                                      \
+    X(WIDE_SUB, 0)  /* dst[] = a[] - b[] */                                      \
+    X(WIDE_MUL, 0)  /* dst[] = a[] * b[] */                                      \
+    X(WIDE_DIV, 0)  /* dst[] = a[] / b[] (signed per A5) */                      \
+    X(WIDE_MOD, 0)  /* dst[] = a[] % b[] (signed per A5) */                      \
+    X(WIDE_SHL, 0)  /* dst[] = src[] << shift_amount */                          \
+    X(WIDE_SHR, 0)  /* dst[] = src[] >> shift_amount (arithmetic, signed) */     \
+    X(WIDE_USHR, 0) /* dst[] = src[] >> shift_amount (logical, unsigned) */      \
+    /* Register-based comparisons */                                             \
+    X(SEQ3, 1) /* rd = (rs1 == rs2) */                                           \
+    X(SNE3, 1) /* rd = (rs1 != rs2) */                                           \
+    X(SLT3, 1) /* rd = (rs1 < rs2) */                                            \
+    X(SGE3, 1) /* rd = (rs1 >= rs2) */                                           \
+    X(SGT3, 1) /* rd = (rs1 > rs2) */                                            \
+    X(SLE3, 1) /* rd = (rs1 <= rs2) */                                           \
+    X(ULT3, 1) /* rd = (rs1 <  rs2), unsigned 64-bit */                          \
+    X(ULE3, 1) /* rd = (rs1 <= rs2), unsigned 64-bit */                          \
+    /* Register operations */                                                    \
+    X(LI3, 3)    /* rd = immediate */                                            \
+    X(LDA3, 3)   /* rd = data_seg + immediate byte offset */                     \
+    X(LDTLS3, 3) /* rd = current_tls_seg + immediate byte offset */              \
+    X(LTA3, 3)   /* rd = text_seg + immediate byte offset */                     \
+    X(MOV3, 1)   /* rd = rs1 */                                                  \
+    X(NEG3, 1)   /* rd = -rs1 (integer unary negation) */                        \
+    X(NOT3, 1)   /* rd = !rs (logical not) */                                    \
+    X(BNOT3, 1)  /* rd = ~rs (bitwise not) */                                    \
+    X(ADDI3, 3)  /* rd = rs1 + immediate */                                      \
+    X(LEA3, 3)   /* rd = bp + immediate (local variable address) */              \
+    /* Register-based control flow */                                            \
+    X(JZ3, 2)  /* if (regs[rs] == 0) pc = target */                              \
+    X(JNZ3, 2) /* if (regs[rs] != 0) pc = target */                              \
+    /* Register-based function frame */                                          \
+    X(ENT3, 4) /* Enter function: stack_size|param_count */                      \
+    X(LEV3, 0) /* Leave function: return value in REG_A0 */                      \
+    X(ADJ, 2)  /* Adjust stack pointer */                                        \
+    X(PSH3, 1) /* Push regs[rs] onto stack: *--sp = regs[rs] */                  \
+    X(POP3, 1) /* Pop from stack into regs[rd]: rd = *sp++ */                    \
+    /* Register-based load/store */                                              \
+    X(LDR_B, 1) /* regs[rd] = *(char*)regs[rs] (load byte, sign-extend) */       \
+    X(LDR_H,                                                                     \
+      1) /* regs[rd] = *(short*)regs[rs] (load halfword, sign-extend) */         \
+    X(LDR_W, 1) /* regs[rd] = *(int*)regs[rs] (load word, sign-extend) */        \
+    X(LDR_D, 1) /* regs[rd] = *(long long*)regs[rs] (load dword) */              \
+    X(STR_B, 1) /* *(char*)regs[rs] = regs[rd] (store byte) */                   \
+    X(STR_H, 1) /* *(short*)regs[rs] = regs[rd] (store halfword) */              \
+    X(STR_W, 1) /* *(int*)regs[rs] = regs[rd] (store word) */                    \
+    X(STR_D, 1) /* *(long long*)regs[rs] = regs[rd] (store dword) */             \
+    /* Atomic register-based load/store (ALDR/ASTR) and RMW (AXCHG/ACAS) */      \
+    X(ALDR, 3)  /* atomic load:  rd = *(T*)regs[rs]; width_enc in i64            \
+                   width_enc = (size<<1)|is_unsigned; tags atomic_shadow */      \
+    X(ASTR, 3)  /* atomic store: *(T*)regs[rs] = rd; width_enc in i64            \
+                   tags atomic_shadow for mixed-access detection */              \
+    X(AXCHG, 2) /* atomic exchange: old=*(T*)A0; *(T*)A0=(T)A1; A0=old           \
+                   width_enc in i64 */                                           \
+    X(ACAS, 2)  /* atomic CAS: if *(T*)A0==*(T*)A1 {*(T*)A0=(T)A2;A0=1}          \
+                   else {*(T*)A1=*(T*)A0;A0=0}; width_enc in i64 */              \
+    /* Floating-point register operations */                                     \
+    X(FLDR, 1)  /* fregs[rd] = *(double*)regs[rs] */                             \
+    X(FSTR, 1)  /* *(double*)regs[rs] = fregs[rd] */                             \
+    X(FADD3, 1) /* fregs[rd] = fregs[rs1] + fregs[rs2] */                        \
+    X(FSUB3, 1) /* fregs[rd] = fregs[rs1] - fregs[rs2] */                        \
+    X(FMUL3, 1) /* fregs[rd] = fregs[rs1] * fregs[rs2] */                        \
+    X(FDIV3, 1) /* fregs[rd] = fregs[rs1] / fregs[rs2] */                        \
+    X(FMOV3, 1) /* fregs[rd] = fregs[rs1] */                                     \
+    X(FNEG3, 1) /* fregs[rd] = -fregs[rs1] */                                    \
+    X(FEQ3, 1)  /* rd = (fregs[rs1] == fregs[rs2]) */                            \
+    X(FNE3, 1)  /* rd = (fregs[rs1] != fregs[rs2]) */                            \
+    X(FLT3, 1)  /* rd = (fregs[rs1] < fregs[rs2]) */                             \
+    X(FLE3, 1)  /* rd = (fregs[rs1] <= fregs[rs2]) */                            \
+    X(FGT3, 1)  /* rd = (fregs[rs1] > fregs[rs2]) */                             \
+    X(FGE3, 1)  /* rd = (fregs[rs1] >= fregs[rs2]) */                            \
+    X(I2F3, 1)  /* fregs[rd] = (double)regs[rs] */                               \
+    X(F2I3, 1)  /* regs[rd] = (long long)fregs[rs] */                            \
+    X(U2F3, 1)  /* fregs[rd] = (double)(unsigned long long)regs[rs] */           \
+    X(F2U3, 1)  /* regs[rd] = (unsigned long long)fregs[rs] */                   \
+    X(FR2R, 1) /* regs[rd] = *(long long*)&fregs[rs] (bit-pattern transfer) */   \
+    X(R2FR, 1) /* fregs[rd] = *(double*)&regs[rs] (bit-pattern transfer,         \
+               reverse of FR2R) */                                               \
+    X(FADD3_F32, 1) /* fregs[rd] = (float)(fregs[rs1] + fregs[rs2]) */           \
+    X(FSUB3_F32, 1) /* fregs[rd] = (float)(fregs[rs1] - fregs[rs2]) */           \
+    X(FMUL3_F32, 1) /* fregs[rd] = (float)(fregs[rs1] * fregs[rs2]) */           \
+    X(FDIV3_F32, 1) /* fregs[rd] = (float)(fregs[rs1] / fregs[rs2]) */           \
+    X(FNEG3_F32, 1) /* fregs[rd] = (float)-fregs[rs1] */                         \
+    X(FEQ3_F32, 1)  /* rd = ((float)fregs[rs1] == (float)fregs[rs2]) */          \
+    X(FNE3_F32, 1)  /* rd = ((float)fregs[rs1] != (float)fregs[rs2]) */          \
+    X(FLT3_F32, 1)  /* rd = ((float)fregs[rs1] < (float)fregs[rs2]) */           \
+    X(FLE3_F32, 1)  /* rd = ((float)fregs[rs1] <= (float)fregs[rs2]) */          \
+    X(FGT3_F32, 1)  /* rd = ((float)fregs[rs1] > (float)fregs[rs2]) */           \
+    X(FGE3_F32, 1)  /* rd = ((float)fregs[rs1] >= (float)fregs[rs2]) */          \
+    X(I2F3_F32, 1)  /* fregs[rd] = (float)regs[rs] */                            \
+    X(F2I3_F32, 1)  /* regs[rd] = (long long)(float)fregs[rs] */                 \
+    X(U2F3_F32, 1)  /* fregs[rd] = (float)(unsigned long long)regs[rs] */        \
+    X(F2U3_F32, 1)  /* regs[rd] = (unsigned long long)(float)fregs[rs] */        \
+    X(FR2R_F32, 1)  /* regs[rd] = raw float payload bits from fregs[rs] */       \
+    X(R2FR_F32, 1)  /* fregs[rd] = raw float payload bits from regs[rs] */       \
+    X(H2FR, 1)      /* fregs[rd] = (double)_Float16 bits in regs[rs] */          \
+    X(FR2H, 1)      /* regs[rd] = _Float16 bits of fregs[rs], zero-extended */   \
+    /* Struct return buffer support */                                           \
+    X(RETBUF, 0)   /* Get next return buffer: REG_A0 = rotating pool buffer */   \
+    X(FLDR_F32, 1) /* fregs[rd] = *(float*)regs[rs] (widened to double) */       \
+    X(FSTR_F32, 1) /* *(float*)regs[rs] = fregs[rd] as f32 */                    \
+    X(FROUND_F32,                                                                \
+      1)           /* fregs[rd] = (float)fregs[rs] (rounded to float prec) */    \
+    X(BTRAP, 0)    /* Halt execution (unreachable/builtin trap) */               \
+    /* VM-managed signal handling */                                             \
+    X(VSIGNAL, 0) /* signal(sig, handler): register VM signal action */          \
+    X(VRAISE, 0)  /* raise(sig): deliver signal from VM context */               \
+    /* Bit-manipulation builtins */                                              \
+    X(CLZ, 3)      /* rd = clz(rs); operand2 = bit-width (32 or 64) */           \
+    X(CTZ, 3)      /* rd = ctz(rs); operand2 = bit-width (32 or 64) */           \
+    X(POPCOUNT, 1) /* rd = popcount(rs) — width-agnostic 64-bit */               \
+    X(FFS, 3)      /* rd = ffs(rs); operand2 = bit-width; 0 maps to 0 */         \
+    X(BSWAP, 3)    /* rd = bswap(rs); operand2 = byte-width (2,4,8) */           \
+    /* Checked arithmetic builtins */                                            \
+    X(IOVFL, 2) /* overflow arith: a=A0,b=A1,ptr=A2,bool→A0;                   \
+                   operand = (op_type<<8)|type_kind */                           \
+    /* Fused bp-relative (local) load/store — replaces LEA3+LDR/STR */           \
+    X(LDR_LOCAL_B, 3)    /* regs[rd] = *(char*)(bp+offset) */                    \
+    X(LDR_LOCAL_H, 3)    /* regs[rd] = *(short*)(bp+offset) */                   \
+    X(LDR_LOCAL_W, 3)    /* regs[rd] = *(int*)(bp+offset) */                     \
+    X(LDR_LOCAL_D, 3)    /* regs[rd] = *(long long*)(bp+offset) */               \
+    X(STR_LOCAL_B, 3)    /* *(char*)(bp+offset) = regs[rd] */                    \
+    X(STR_LOCAL_H, 3)    /* *(short*)(bp+offset) = regs[rd] */                   \
+    X(STR_LOCAL_W, 3)    /* *(int*)(bp+offset) = regs[rd] */                     \
+    X(STR_LOCAL_D, 3)    /* *(long long*)(bp+offset) = regs[rd] */               \
+    X(FLDR_LOCAL, 3)     /* fregs[rd] = *(double*)(bp+offset) */                 \
+    X(FSTR_LOCAL, 3)     /* *(double*)(bp+offset) = fregs[rd] */                 \
+    X(FLDR_LOCAL_F32, 3) /* fregs[rd] = *(float*)(bp+offset) */                  \
+    X(FSTR_LOCAL_F32, 3) /* *(float*)(bp+offset) = (float)fregs[rd] */           \
+    /* Return-address capture */                                                 \
+    X(RETADDR, 3) /* rd = return address n frames up; NULL past outermost        \
+                     frame. Format: [RETADDR][rd:8|unused:56][level:i64] */      \
+    /* Runtime dynamic object sizing */                                          \
+    X(DYNOBJSZ, 3) /* rd = runtime object byte-size at regs[rs].                 \
+                      Reads AllocHeader.requested_size for VM heap               \
+                      allocations; falls back to (size_t)-1 (type 0/1) or 0      \
+                      (type 2/3) for non-heap, freed, or unknown pointers.       \
+                      Format: [DYNOBJSZ][rd:8|rs:8|roff:8|unused:8][type:i64];   \
+                      DYNOBJSZ_SUBOBJECT in type caps the result at              \
+                      (type >> 8) - regs[roff], the rest of a member. */         \
+    X(ALCB, 0)     /* __block variable heap box: size=A0, result=A0; identical   \
+                      register shape to ALCA/MALC. Split out of ALCA (#981's     \
+                      prerequisite) so a __block box gets its own                \
+                      AllocHeader.kind=ALLOC_KIND_BLOCK_BOX, distinguishable     \
+                      from alloca/VLA's ALLOC_KIND_FRAME -- Block_copy is        \
+                      expected to let a __block box legitimately outlive its     \
+                      declaring frame, so any future reclamation pass targeting  \
+                      frame-scoped storage (#981) must never sweep this kind.    \
+                      CHKB/CHKBN/CHKP3/DYNOBJSZ are unaffected, same as ALCA. */ \
+    /* #981: appended (never interleaved)                                        \
+       so no existing opcode renumbers. */                                       \
+    X(ALCV, 0) /* VLA storage: size=A0, result=A0; identical register shape      \
+                  to ALCA/MALC/ALCB, tagged AllocHeader.kind=ALLOC_KIND_FRAME    \
+                  instead of ALCA's ALLOC_KIND_ALLOCA (see ALCA's own            \
+                  comment above for why the two are not interchangeable).        \
+                  A VLA's own lowered `alloca(...)` call (parse.c's              \
+                  new_alloca, only reached through a VLA declaration's           \
+                  ND_ASSIGN(ND_VLA_PTR, ...)) emits this opcode instead of       \
+                  ALCA; a bare `__builtin_alloca` call still emits ALCA.         \
+                  Distinguished at parse time via Node.is_vla_alloca_call,       \
+                  set only by new_alloca() (src/parse.c), never by the two       \
+                  explicit `__builtin_alloca`/`__builtin_alloca_with_align`      \
+                  call-construction sites in primary()/unary(). */               \
+    /* #981: appended (never interleaved)                                        \
+       so no existing opcode renumbers. */                                       \
+    X(HMRK,                                                                      \
+      1)       /* Heap mark: push a reclamation watermark for the current        \
+                  block. Format: [HMRK] [depth:i32], mirrors SCOPEIN's           \
+                  single-word immediate exactly (emit_word, not emit_i64 --      \
+                  a nesting depth never needs 64 bits). Emitted at the           \
+                  start of any ND_BLOCK that declares a VLA (gen_stmt's          \
+                  case ND_BLOCK, src/codegen.c), gated on                        \
+                  vm->heap_reclaim_enabled. Truncates any existing entry         \
+                  for this bp at depth >= D (a re-entered block via a            \
+                  backward goto, or loop iteration, must not accumulate          \
+                  stale entries), then records {vm->bp, D, vm->heap_ptr}.        \
+                  Touches no registers, so it needs no                           \
+                  op_byte0_is_int_src/op_implicit_abi_regs entry in              \
+                  src/optimize.c -- only op_operand_word_is_immediate, same      \
+                  as SCOPEIN. See HeapMarks (src/cccc.h) and                     \
+                  heap_rewind_to (src/core/ops.c) for the full #981 reclamation  \
+                  design: gated off whenever any address-keyed side table        \
+                  (UAF/bounds/dangling/tagging/type-checks/uninit-detection/     \
+                  leak-detection/heap-canaries) could go stale from address      \
+                  reuse, and whenever a guest thread has been created during     \
+                  this run (the VM heap is global, not per-thread). */           \
+    X(HREL, 1) /* Heap release: the matching block-exit half of HMRK.            \
+                  Format: [HREL] [depth:i32]. Finds the {vm->bp, D} entry        \
+                  HMRK pushed and rewinds vm->heap_ptr back to its recorded      \
+                  mark via heap_rewind_to (src/core/ops.c), sweeping only        \
+                  ALLOC_KIND_FRAME (VLA/ALCV) allocations above the mark --      \
+                  never ALLOC_KIND_ALLOCA (a bare alloca outlives its            \
+                  enclosing block, only its frame) or ALLOC_KIND_BLOCK_BOX       \
+                  (a __block box may outlive its frame via Block_copy) --        \
+                  and never anything at all if a genuine ALLOC_KIND_USER         \
+                  allocation (malloc & co) sits above the mark, which pins       \
+                  the bump pointer at that allocation's end instead.             \
+                  Emitted at the end of the same ND_BLOCK that emitted the       \
+                  matching HMRK. A block left via break/continue/goto/           \
+                  return skips its own HREL; the mark stack is self-             \
+                  healing by design (indexed by depth, not a balanced            \
+                  push/pop) -- the next HREL at a shallower depth, or the        \
+                  frame's own LEV3, truncates the orphaned entry. A missed       \
+                  HREL only forfeits reclamation for that one exit path, it      \
+                  can never over-reclaim. */                                     \
+    /* Appended (never interleaved) so no                                        \
+       existing opcode renumbers. */                                             \
+    X(HOLE, 0) /* Fills reclaimed text inside live code so instruction walkers   \
+                  stay aligned; executing it is a runtime error. */              \
+    X(LDHA3, 3) /* rd = address of host data object #idx (cc_register_cdata);    \
+                   Format: [LDHA3][rd:8][idx:i64], same shape as LDA3. */        \
+    /* Fused indexed load/store: base + index * scale + byte offset. */          \
+    X(LDR_INDEX_B, 3)    /* regs[rd] = *(signed char*)(base+idx*scale+off) */    \
+    X(LDR_INDEX_H, 3)    /* regs[rd] = *(short*)(base+idx*scale+off) */          \
+    X(LDR_INDEX_W, 3)    /* regs[rd] = *(int*)(base+idx*scale+off) */            \
+    X(LDR_INDEX_D, 3)    /* regs[rd] = *(long long*)(base+idx*scale+off) */      \
+    X(STR_INDEX_B, 3)    /* *(char*)(base+idx*scale+off) = regs[rd] */           \
+    X(STR_INDEX_H, 3)    /* *(short*)(base+idx*scale+off) = regs[rd] */          \
+    X(STR_INDEX_W, 3)    /* *(int*)(base+idx*scale+off) = regs[rd] */            \
+    X(STR_INDEX_D, 3)    /* *(long long*)(base+idx*scale+off) = regs[rd] */      \
+    X(FLDR_INDEX, 3)     /* fregs[rd] = *(double*)(base+idx*scale+off) */        \
+    X(FSTR_INDEX, 3)     /* *(double*)(base+idx*scale+off) = fregs[rd] */        \
+    X(FLDR_INDEX_F32, 3) /* fregs[rd] = *(float*)(base+idx*scale+off) */         \
+    X(FSTR_INDEX_F32, 3) /* *(float*)(base+idx*scale+off) = fregs[rd] */         \
+    /* Fused multiply-add. Integer forms wrap; FP forms round twice, exactly     \
+       like the FMUL3 + FADD3/FSUB3 pair they replace. */                        \
+    X(MULI3, 3)    /* rd = rs1 * immediate */                                    \
+    X(MULADD3, 1)  /* rd = rs1 + rs2 * rs3 */                                    \
+    X(MULADDI3, 3) /* rd = rs1 + rs2 * immediate */                              \
+    X(FMADD3, 1)   /* fregs[rd] = fregs[rs1] + fregs[rs2]*fregs[rs3] (f64) */    \
+    X(FMADD3_F32, 1) /* same, f32 */                                             \
+    X(FMSUB3, 1) /* fregs[rd] = fregs[rs2]*fregs[rs3] - fregs[rs1] (f64) */      \
+    X(FMSUB3_F32, 1) /* same, f32 */                                             \
+    X(FNMSUB3, 1) /* fregs[rd] = fregs[rs1] - fregs[rs2]*fregs[rs3] (f64) */     \
+    X(FNMSUB3_F32, 1) /* same, f32 */                                            \
+    /* Compare against an immediate: rd = (rs1 OP imm), 0 or 1. Format as        \
+       ADDI3. SGT/SGE/UGT/UGE serve a constant on the left: `5 < x` is           \
+       SGTI3 x, 5. */                                                            \
+    X(SEQI3, 3)  /* rs1 == imm */                                                \
+    X(SNEI3, 3)  /* rs1 != imm */                                                \
+    X(SLTI3, 3)  /* rs1 < imm, signed */                                         \
+    X(SLEI3, 3)  /* rs1 <= imm, signed */                                        \
+    X(SGTI3, 3)  /* rs1 > imm, signed */                                         \
+    X(SGEI3, 3)  /* rs1 >= imm, signed */                                        \
+    X(ULTI3, 3)  /* rs1 < imm, unsigned */                                       \
+    X(ULEI3, 3)  /* rs1 <= imm, unsigned */                                      \
+    X(UGTI3, 3)  /* rs1 > imm, unsigned */                                       \
+    X(UGEI3, 3)  /* rs1 >= imm, unsigned */                                      \
+    X(SHLI3, 3)  /* rd = rs1 << imm, imm in 0..63 */                             \
+    X(SHRI3, 3)  /* rd = rs1 >> imm, arithmetic, imm in 0..63 */                 \
+    X(USHRI3, 3) /* rd = rs1 >> imm, logical, imm in 0..63 */                    \
+    X(ANDI3, 3)  /* rd = rs1 & imm */                                            \
+    X(ORI3, 3)   /* rd = rs1 | imm */                                            \
+    X(XORI3, 3)  /* rd = rs1 ^ imm */                                            \
+    /* Bit-field extract and insert; off and w ride in the operand word. */      \
+    X(UBFX, 1) /* rd = (rs1 >> off) & mask(w), zero-extended */                  \
+    X(SBFX, 1) /* rd = bits [off, off+w) of rs1, sign-extended */                \
+    X(BFI, 2)  /* rd = rs1 with [off, off+w) taken from the low w of rs2 */      \
+    /* A 32-bit operation and the wrap after it: rd = (int)(rs1 OP rs2) (SX)     \
+       or (unsigned)(rs1 OP rs2) (ZX), sign- or zero-extended to 64 bits. */     \
+    X(ADDSX3, 1)   /* rd = (int)(rs1 + rs2) */                                   \
+    X(ADDZX3, 1)   /* rd = (unsigned)(rs1 + rs2) */                              \
+    X(SUBSX3, 1)   /* rd = (int)(rs1 - rs2) */                                   \
+    X(SUBZX3, 1)   /* rd = (unsigned)(rs1 - rs2) */                              \
+    X(MULSX3, 1)   /* rd = (int)(rs1 * rs2) */                                   \
+    X(MULZX3, 1)   /* rd = (unsigned)(rs1 * rs2) */                              \
+    X(ADDISX3, 3)  /* rd = (int)(rs1 + imm) */                                   \
+    X(ADDIZX3, 3)  /* rd = (unsigned)(rs1 + imm) */                              \
+    X(MULISX3, 3)  /* rd = (int)(rs1 * imm) */                                   \
+    X(MULIZX3, 3)  /* rd = (unsigned)(rs1 * imm) */                              \
+    X(SHLISX3, 3)  /* rd = (int)(rs1 << imm), imm in 0..63 */                    \
+    X(SHLIZX3, 3)  /* rd = (unsigned)(rs1 << imm), imm in 0..63 */               \
+    X(FNZ3, 1)     /* rd = (fregs[rs] != 0), NaN is nonzero */                   \
+    X(FNZ3_F32, 1) /* rd = ((float)fregs[rs] != 0) */                            \
+    X(BEQ3, 2)     /* branch to target if rs1 == rs2 */                          \
+    X(BNE3, 2)     /* branch to target if rs1 != rs2 */                          \
+    X(BLT3, 2)     /* branch to target if rs1 < rs2, signed */                   \
+    X(BLE3, 2)     /* branch to target if rs1 <= rs2, signed */                  \
+    X(BULT3, 2)    /* branch to target if rs1 < rs2, unsigned */                 \
+    X(BULE3, 2)    /* branch to target if rs1 <= rs2, unsigned */                \
+    X(BEQI3, 2)    /* branch to target if rs == imm24 */                         \
+    X(BNEI3, 2)    /* branch to target if rs != imm24 */                         \
+    X(BLTI3, 2)    /* branch to target if rs < imm24, signed */                  \
+    X(BLEI3, 2)    /* branch to target if rs <= imm24, signed */                 \
+    X(BGTI3, 2)    /* branch to target if rs > imm24, signed */                  \
+    X(BGEI3, 2)    /* branch to target if rs >= imm24, signed */                 \
+    X(BULTI3, 2)   /* branch to target if rs < imm24, unsigned */                \
+    X(BULEI3, 2)   /* branch to target if rs <= imm24, unsigned */               \
+    X(BUGTI3, 2)   /* branch to target if rs > imm24, unsigned */                \
+    X(BUGEI3, 2)   /* branch to target if rs >= imm24, unsigned */               \
+    X(BEQW3, 3)    /* branch to target if rs == imm56 */                         \
+    X(BNEW3, 3)    /* branch to target if rs != imm56 */                         \
+    X(BLTW3, 3)    /* branch to target if rs < imm56, signed */                  \
+    X(BLEW3, 3)    /* branch to target if rs <= imm56, signed */                 \
+    X(BGTW3, 3)    /* branch to target if rs > imm56, signed */                  \
+    X(BGEW3, 3)    /* branch to target if rs >= imm56, signed */                 \
+    X(BULTW3, 3)   /* branch to target if rs < imm56, unsigned */                \
+    X(BULEW3, 3)   /* branch to target if rs <= imm56, unsigned */               \
+    X(BUGTW3, 3)   /* branch to target if rs > imm56, unsigned */                \
+    X(BUGEW3, 3)   /* branch to target if rs >= imm56, unsigned */               \
+    /* Zero-extending loads: rd = *(unsigned char*)addr (UB) or                  \
+       *(unsigned*)addr (UW). Same operands as LDR_B/LDR_W, LDR_LOCAL_B/W and    \
+       LDR_INDEX_B/W. */                                                         \
+    X(LDR_UB, 1)                                                                 \
+    X(LDR_UW, 1)                                                                 \
+    X(LDR_LOCAL_UB, 3)                                                           \
+    X(LDR_LOCAL_UW, 3)                                                           \
+    X(LDR_INDEX_UB, 3)                                                           \
     X(LDR_INDEX_UW, 3)
 
 typedef uint32_t InstrWord;
@@ -898,20 +912,21 @@ typedef enum {
     TY_STRUCT    = 14,
     TY_UNION     = 15,
     TY_ERROR     = 16, // error type for recovery
-    TY_COMPLEX   = 17, // C99 complex scalar, base is float/double/long double
-    TY_NULLPTR_T = 18, // C23 nullptr_t
+    TY_BLOCK     = 17, // Apple blocks (closures)
+    TY_COMPLEX   = 18, // C99 complex scalar, base is float/double/long double
+    TY_NULLPTR_T = 19, // C23 nullptr_t
     TY_BITINT =
-        19,       // C23 _BitInt(N), N in [1,256]; N>64 uses multi-word storage
-    TY_AUTO = 20, // C23 auto type-inference sentinel (never reaches codegen)
+        20,       // C23 _BitInt(N), N in [1,256]; N>64 uses multi-word storage
+    TY_AUTO = 21, // C23 auto type-inference sentinel (never reaches codegen)
     // C23 _Decimal32/64/128: lowered by -c=native/-m/-c=generated, never run
     // by the VM.
-    TY_DECIMAL32  = 21,
-    TY_DECIMAL64  = 22,
-    TY_DECIMAL128 = 23,
+    TY_DECIMAL32  = 22,
+    TY_DECIMAL64  = 23,
+    TY_DECIMAL128 = 24,
     // _Float16 travels as its 16-bit pattern in an integer register; casts
     // widen it through a double (H2FR) and round back (FR2H), and add_type
     // lowers its arithmetic to float operations.
-    TY_FLOAT16 = 24,
+    TY_FLOAT16 = 25,
 } TypeKind;
 
 typedef struct Node             Node;
@@ -1134,86 +1149,88 @@ typedef struct Member {
  @brief Kinds of AST nodes produced by the parser.
 */
 typedef enum {
-    ND_NULL_EXPR  = 0,  // Do nothing
-    ND_ADD        = 1,  // +
-    ND_SUB        = 2,  // -
-    ND_MUL        = 3,  // *
-    ND_DIV        = 4,  // /
-    ND_NEG        = 5,  // unary -
-    ND_MOD        = 6,  // %
-    ND_BITAND     = 7,  // &
-    ND_BITOR      = 8,  // |
-    ND_BITXOR     = 9,  // ^
-    ND_SHL        = 10, // <<
-    ND_SHR        = 11, // >>
-    ND_EQ         = 12, // ==
-    ND_NE         = 13, // !=
-    ND_LT         = 14, // <
-    ND_LE         = 15, // <=
-    ND_ASSIGN     = 16, // =
-    ND_COND       = 17, // ?:
-    ND_COMMA      = 18, // ,
-    ND_MEMBER     = 19, // . (struct member access)
-    ND_ADDR       = 20, // unary &
-    ND_DEREF      = 21, // unary *
-    ND_NOT        = 22, // !
-    ND_BITNOT     = 23, // ~
-    ND_LOGAND     = 24, // &&
-    ND_LOGOR      = 25, // ||
-    ND_RETURN     = 26, // "return"
-    ND_IF         = 27, // "if"
-    ND_FOR        = 28, // "for" or "while"
-    ND_DO         = 29, // "do"
-    ND_SWITCH     = 30, // "switch"
-    ND_CASE       = 31, // "case"
-    ND_BLOCK      = 32, // { ... }
-    ND_GOTO       = 33, // "goto"
-    ND_GOTO_EXPR  = 34, // "goto" labels-as-values
-    ND_LABEL      = 35, // Labeled statement
-    ND_LABEL_VAL  = 36, // [GNU] Labels-as-values
-    ND_FUNCALL    = 37, // Function call
-    ND_EXPR_STMT  = 38, // Expression statement
-    ND_STMT_EXPR  = 39, // Statement expression
-    ND_VAR        = 40, // Variable
-    ND_VLA_PTR    = 41, // VLA designator
-    ND_NUM        = 42, // Integer
-    ND_CAST       = 43, // Type cast
-    ND_MEMZERO    = 44, // Zero-clear a stack variable
-    ND_ASM        = 45, // "asm"
-    ND_CAS        = 46, // Atomic compare-and-swap
-    ND_EXCH       = 47, // Atomic exchange
-    ND_FRAME_ADDR = 48, // __builtin_frame_address(0) - returns base pointer
-    ND_MACRO_CALL = 49, // Pragma macro invocation (deferred until macro pass)
-    ND_COMPLEX    = 50, // Native complex construction/projection helper
+    ND_NULL_EXPR     = 0,  // Do nothing
+    ND_ADD           = 1,  // +
+    ND_SUB           = 2,  // -
+    ND_MUL           = 3,  // *
+    ND_DIV           = 4,  // /
+    ND_NEG           = 5,  // unary -
+    ND_MOD           = 6,  // %
+    ND_BITAND        = 7,  // &
+    ND_BITOR         = 8,  // |
+    ND_BITXOR        = 9,  // ^
+    ND_SHL           = 10, // <<
+    ND_SHR           = 11, // >>
+    ND_EQ            = 12, // ==
+    ND_NE            = 13, // !=
+    ND_LT            = 14, // <
+    ND_LE            = 15, // <=
+    ND_ASSIGN        = 16, // =
+    ND_COND          = 17, // ?:
+    ND_COMMA         = 18, // ,
+    ND_MEMBER        = 19, // . (struct member access)
+    ND_ADDR          = 20, // unary &
+    ND_DEREF         = 21, // unary *
+    ND_NOT           = 22, // !
+    ND_BITNOT        = 23, // ~
+    ND_LOGAND        = 24, // &&
+    ND_LOGOR         = 25, // ||
+    ND_RETURN        = 26, // "return"
+    ND_IF            = 27, // "if"
+    ND_FOR           = 28, // "for" or "while"
+    ND_DO            = 29, // "do"
+    ND_SWITCH        = 30, // "switch"
+    ND_CASE          = 31, // "case"
+    ND_BLOCK         = 32, // { ... }
+    ND_GOTO          = 33, // "goto"
+    ND_GOTO_EXPR     = 34, // "goto" labels-as-values
+    ND_LABEL         = 35, // Labeled statement
+    ND_LABEL_VAL     = 36, // [GNU] Labels-as-values
+    ND_FUNCALL       = 37, // Function call
+    ND_EXPR_STMT     = 38, // Expression statement
+    ND_STMT_EXPR     = 39, // Statement expression
+    ND_VAR           = 40, // Variable
+    ND_VLA_PTR       = 41, // VLA designator
+    ND_NUM           = 42, // Integer
+    ND_CAST          = 43, // Type cast
+    ND_MEMZERO       = 44, // Zero-clear a stack variable
+    ND_ASM           = 45, // "asm"
+    ND_CAS           = 46, // Atomic compare-and-swap
+    ND_EXCH          = 47, // Atomic exchange
+    ND_FRAME_ADDR    = 48, // __builtin_frame_address(0) - returns base pointer
+    ND_BLOCK_LITERAL = 49, // Block literal ^{ ... }
+    ND_BLOCK_CALL    = 50, // Block invocation
+    ND_MACRO_CALL = 51, // Pragma macro invocation (deferred until macro pass)
+    ND_COMPLEX    = 52, // Native complex construction/projection helper
     ND_UNREACHABLE =
-        51, // __builtin_unreachable() - code path that must not execute
+        53, // __builtin_unreachable() - code path that must not execute
     ND_BITOP =
-        52, // Bit-manipulation builtins; val = (op<<8)|bit_width, lhs = arg
-    ND_OVERFLOW_ARITH = 53, // Checked arithmetic; val = 0/1/2 (add/sub/mul),
+        54, // Bit-manipulation builtins; val = (op<<8)|bit_width, lhs = arg
+    ND_OVERFLOW_ARITH = 55, // Checked arithmetic; val = 0/1/2 (add/sub/mul),
                             // lhs=a, rhs=b, cas_addr=ptr
     ND_INIT_SPLICE =
-        54,                 // Deferred compound-literal $@k splice; expanded by
+        56,                 // Deferred compound-literal $@k splice; expanded by
             // quote_substitute var=lvar, lhs=ND_VAR($@k placeholder)
-    ND_ALOAD = 55, // Atomic load via __builtin_atomic_load; lhs=addr ptr
+    ND_ALOAD = 57, // Atomic load via __builtin_atomic_load; lhs=addr ptr
     ND_ASTORE =
-        56, // Atomic store via __builtin_atomic_store; lhs=addr ptr, rhs=value
+        58, // Atomic store via __builtin_atomic_store; lhs=addr ptr, rhs=value
     ND_RETURN_ADDR =
-        57, // __builtin_return_address(n) - returns return address n frames up
+        59, // __builtin_return_address(n) - returns return address n frames up
             // val = level (compile-time constant); ty = void*
     ND_DYNOBJ_SIZE =
-        58, // __builtin_dynamic_object_size(ptr, type) — runtime heap size.
+        60, // __builtin_dynamic_object_size(ptr, type) — runtime heap size.
             // lhs = ptr expr (evaluated at runtime); val = type arg (0-3);
             // ty = size_t (ulong).  Emits DYNOBJSZ opcode. For a type 1/3
             // query into a member, member is set and lhs is evaluated as
             // cond (the member's address) + rhs (byte offset into it).
-    ND_FENCE = 59, // __builtin_atomic_thread_fence(order) /
+    ND_FENCE = 61, // __builtin_atomic_thread_fence(order) /
                    // __builtin_atomic_signal_fence(order) (#1188). lhs = the
                    // memory-order expr (evaluated for side effects only,
                    // never read by the VM); val = 1 for the signal fence, 0
                    // for the thread fence; ty = void. No opcode -- see
                    // codegen_expr.c's ND_FENCE case for why.
     ND_VA_NAMED_COUNT =
-        60, // __cccc_va_named_count() (<stdarg.h>'s va_start): int leaf that
+        62, // __cccc_va_named_count() (<stdarg.h>'s va_start): int leaf that
             // codegen replaces with the length of the enclosing function's
             // parameter list -- resolved there, not at parse time, so it is
             // right under quote templates and reflection-built bodies.
@@ -1365,6 +1382,11 @@ typedef struct NodeMisc {
     // operator when the type's layout is host-owned.
     Type    *layout_ty;
     LayoutOp layout_is_align; // layout_ty came from _Alignof, not sizeof
+    // Block literal (Apple blocks extension)
+    Obj  *block_fn;           // Synthetic function for block's body
+    Obj **block_captures;     // Array of captured variables
+    int   num_block_captures; // Number of captured variables
+    Obj *block_desc_var; // Stack slot in enclosing frame for descriptor storage
     // Pragma macro call (ND_MACRO_CALL)
     char  *macro_name;      // Name of pragma macro to invoke
     int    macro_arg_count; // Number of arguments
@@ -1612,6 +1634,19 @@ typedef struct ObjInit {
                          // temporarily for pending macro-init Initializer trees
 } ObjInit;
 
+// Block support (Apple blocks extension)
+typedef struct ObjBlk {
+    Obj **captures;     // Array of captured outer variables
+    int   num_captures; // Number of captured variables
+    // Parent scope's locals at definition time (for transitive capture). Set
+    // for block literals and for genuine nested functions, so a block inside a
+    // nested function can reach a variable owned by that function's ancestor.
+    struct Obj *block_outer_locals;
+    // For a block literal's descriptor local (Node.block_desc_var), the block
+    // function it describes. Serializer only.
+    Obj *block_desc_of;
+} ObjBlk;
+
 /*!
  @brief Represents a C object: either a variable (global/local) or a
            function. The parser and code generator use Obj for symbol
@@ -1699,6 +1734,11 @@ struct Obj {
                                       // ND_MACRO_CALL
     bool is_inline               : 1;
     bool is_nested               : 1; // defined inside another function
+    bool is_block                : 1; // a block's synthetic function
+    bool is_block_var            : 1; // declared with __block storage qualifier
+    bool block_return_ty_pending : 1; // while parsing a block literal whose
+                                      // return type wasn't written: the type
+                                      // is not final yet
     bool is_live                 : 1;
     bool is_root                 : 1;
     bool is_constructor          : 1;
@@ -1710,16 +1750,18 @@ struct Obj {
     ObjFn   *ext_fn;
     ObjSize *ext_size;
     ObjInit *ext_init;
+    ObjBlk  *ext_blk;
 };
 
 _Static_assert(sizeof(Obj) <= 120,
-               "Obj grew: put cold fields in an ObjAttr/ObjFn/ObjSize/ObjInit "
-               "group");
+               "Obj grew: put cold fields in an ObjAttr/ObjFn/ObjSize/ObjInit/"
+               "ObjBlk group");
 
 static const ObjAttr obj_attr_none = {0};
 static const ObjFn   obj_fn_none   = {0};
 static const ObjSize obj_size_none = {0};
 static const ObjInit obj_init_none = {0};
+static const ObjBlk  obj_blk_none  = {0};
 
 #define OBJ_GROUP_READER(fn, field, T)                                         \
     static inline const T *fn(const Obj *o) {                                  \
@@ -1729,11 +1771,13 @@ OBJ_GROUP_READER(obj_attr, ext_attr, ObjAttr)
 OBJ_GROUP_READER(obj_fn, ext_fn, ObjFn)
 OBJ_GROUP_READER(obj_size, ext_size, ObjSize)
 OBJ_GROUP_READER(obj_init, ext_init, ObjInit)
+OBJ_GROUP_READER(obj_blk, ext_blk, ObjBlk)
 #undef OBJ_GROUP_READER
 ObjAttr *obj_attr_mut(VirtualMachine *vm, Obj *o);
 ObjFn *obj_fn_mut(VirtualMachine *vm, Obj *o);
 ObjSize *obj_size_mut(VirtualMachine *vm, Obj *o);
 ObjInit *obj_init_mut(VirtualMachine *vm, Obj *o);
+ObjBlk *obj_blk_mut(VirtualMachine *vm, Obj *o);
 
 /*!
  @brief Stack entry used to track nested #if/#elif/#else processing
@@ -2379,10 +2423,11 @@ typedef struct DynamicSymbol {
  @brief Kind of storage an AllocHeader backs (#979/#981).
  @details
  ALLOC_KIND_USER is the default (MALC/REALC/aligned_alloc/... -- ordinary
- user-visible heap memory). ALLOC_KIND_FRAME and ALLOC_KIND_ALLOCA
- originate from ALCA-family opcodes rather than MALC and are excluded
- from the leak-detection AllocRecord list (#979) since neither is ever
- meant to be user-freed, but they are NOT interchangeable:
+ user-visible heap memory). ALLOC_KIND_FRAME, ALLOC_KIND_ALLOCA, and
+ ALLOC_KIND_BLOCK_BOX all originate from ALCA-family opcodes rather than
+ MALC and are excluded from the leak-detection AllocRecord list (#979)
+ since none of them is ever meant to be user-freed, but they are NOT
+ interchangeable:
    - ALLOC_KIND_FRAME is a VLA's alloca-backed storage. Its lifetime ends
      at the end of the *block* that declared it (C11 6.8.3), so #981's
      reclamation sweeps it at both block exit (HREL) and frame exit
@@ -2395,16 +2440,22 @@ typedef struct DynamicSymbol {
      shared ALLOC_KIND_FRAME; sweeping that kind at block exit would have
      reclaimed a still-live alloca'd block stashed past the end of its
      enclosing block, a real miscompile rather than a missed optimization.
+   - ALLOC_KIND_BLOCK_BOX is a `__block` variable's heap box (backed by
+     ALCB), which `Block_copy` is expected to let legitimately outlive its
+     declaring frame -- #981's reclamation must never sweep it, at either
+     block or frame exit.
  Splitting what used to be a single `is_internal` bool into this enum is
  the prerequisite #981 itself names for adding any reclamation logic at
  all.
 */
 typedef enum {
     ALLOC_KIND_USER = 0, /**< Ordinary user-visible allocation (malloc & co). */
-    ALLOC_KIND_FRAME = 1,  /**< VLA backing storage (ALCA); block-scoped --
-                              reclaimed at HREL and LEV3. */
-    ALLOC_KIND_ALLOCA = 2, /**< Bare __builtin_alloca storage (ALCA);
-                              frame-scoped -- reclaimed at LEV3 only. */
+    ALLOC_KIND_FRAME = 1,     /**< VLA backing storage (ALCA); block-scoped --
+                                 reclaimed at HREL and LEV3. */
+    ALLOC_KIND_BLOCK_BOX = 2, /**< __block variable's heap box (ALCB); may
+                                 outlive its frame -- never reclaimed. */
+    ALLOC_KIND_ALLOCA = 3,    /**< Bare __builtin_alloca storage (ALCA);
+                                 frame-scoped -- reclaimed at LEV3 only. */
 } AllocKind;
 
 /*!
@@ -2897,6 +2948,7 @@ typedef struct Compiler {
     // call hashmap_restore and clear the flag before returning.
     bool    has_macro_snapshot;
     HashMap macro_snapshot_backup;
+    bool    any_block_type; // Set by block_type(); never cleared
     bool    no_comptime; // --no-comptime: skip entire comptime/macro phase (for
                          // TUs that don't use comptime)
     HashMap *macro_scope_stack;   // Snapshot stack for per-comptime-fn macro
@@ -3123,6 +3175,10 @@ typedef struct Compiler {
     Obj  *builtin_dlsym;      // VM-managed dlsym
     Obj  *builtin_dlclose;    // VM-managed dlclose
     Obj  *builtin_dlerror;    // VM-managed dlerror
+    Obj  *builtin_block_copy; // Block_copy() heap-duplication helper
+                              // (__cccc_block_copy_impl)
+    Obj  *builtin_free; // free() prototype so Block_release always resolves
+                        // (#458)
     Obj  *builtin_pc_to_name;   // __builtin_pc_function_name: (void*) -> const
                                 // char*
     Obj  *builtin_pc_to_source; // __builtin_pc_source_location: (void*, const

@@ -2270,8 +2270,8 @@ static inline int op_ZX4_fn(VirtualMachine *vm) {
 // allocations made since the mark was taken -- no binary search needed,
 // this *is* a linear scan of that suffix. The scan stops at (does not
 // consume) the first entry it may not sweep: a genuine malloc/calloc
-// (ALLOC_KIND_USER), (at block exit only) a bare alloca (ALLOC_KIND_ALLOCA),
-// or another thread's storage.
+// (ALLOC_KIND_USER), a __block box (ALLOC_KIND_BLOCK_BOX), (at block exit
+// only) a bare alloca (ALLOC_KIND_ALLOCA), or another thread's storage.
 // The bump pointer then rewinds no further than the end of the highest
 // kept entry. That also covers a mark gone stale under threads: another
 // thread can rewind below this thread's mark and allocate live storage
@@ -2380,9 +2380,13 @@ static void sorted_allocs_insert(VirtualMachine *vm, void *user_ptr,
 //
 // `kind` marks what the allocation is (AllocKind, #979/#981): anything
 // other than ALLOC_KIND_USER is compiler-internal automatic storage
-// (alloca/VLA via ALCA) rather than a plain `malloc`-family call. It still
-// gets a full AllocHeader/sorted_allocs entry like any other allocation
-// (DYNOBJSZ keeps working on it unchanged).
+// (alloca/VLA via ALCA, or a __block box via ALCB) rather than a plain
+// `malloc`-family call. It still gets a full AllocHeader/sorted_allocs
+// entry like any other allocation (DYNOBJSZ keeps working on it unchanged).
+// ALLOC_KIND_FRAME and ALLOC_KIND_BLOCK_BOX are kept as distinct values (not
+// folded back into a single bool) so #981's reclamation pass can target
+// frame-scoped storage alone without ever sweeping a __block box, which
+// Block_copy is expected to let legitimately outlive its declaring frame.
 static inline void *vm_heap_bump_alloc_ex(VirtualMachine *vm,
                                           long long       requested_size,
                                           size_t alignment, AllocKind kind) {
@@ -2433,8 +2437,8 @@ static inline void *vm_heap_bump_alloc_ex(VirtualMachine *vm,
 
 // Plain (non-internal) allocation -- the pre-#979 shape, kept so the
 // existing malloc/aligned_alloc/posix_memalign call sites below are
-// untouched. Internal automatic storage (alloca/VLA) goes through
-// vm_heap_bump_alloc_ex directly with ALLOC_KIND_FRAME/ALLOC_KIND_ALLOCA
+// untouched. Internal automatic storage (alloca/VLA/__block) goes through
+// vm_heap_bump_alloc_ex directly with ALLOC_KIND_FRAME/ALLOC_KIND_BLOCK_BOX
 // instead.
 static inline void *vm_heap_bump_alloc(VirtualMachine *vm,
                                        long long       requested_size,
@@ -2487,7 +2491,7 @@ static inline int op_ALCA_fn(VirtualMachine *vm) {
 }
 
 // Backs the ALCV opcode: VLA backing storage (#981). Identical register/
-// ABI shape to ALCA/MALC (size=A0, result=A0) -- the only difference
+// ABI shape to ALCA/MALC/ALCB (size=A0, result=A0) -- the only difference
 // is ALLOC_KIND_FRAME on the AllocHeader instead of ALCA's ALLOC_KIND_
 // ALLOCA. Split out from ALCA so #981's block-exit reclamation (HREL) can
 // sweep a VLA's storage -- which dies at the end of its declaring block --
@@ -2523,6 +2527,29 @@ static inline int op_HREL_fn(VirtualMachine *vm) {
     int depth = (int)cc_read_word(vm);
     if (vm->heap_reclaim_enabled)
         heap_marks_release(vm, depth);
+    return 0;
+}
+
+// Backs the ALCB opcode: __block variable heap boxes (#981). Identical
+// register/ABI shape to ALCA/MALC (size=A0, result=A0) -- the only
+// difference is ALLOC_KIND_BLOCK_BOX on the AllocHeader. Split out from
+// ALCA so a future #981 reclamation pass can never sweep a __block box:
+// Block_copy is expected to let one legitimately outlive its declaring
+// frame, unlike alloca/VLA storage (ALLOC_KIND_FRAME), which dies with it.
+void *cccc_vm_heap_alloc_block(VirtualMachine *vm, long long requested_size) {
+    void *user_ptr =
+        vm_heap_bump_alloc_ex(vm, requested_size, 8, ALLOC_KIND_BLOCK_BOX);
+    if (vm->debug_vm && user_ptr) {
+        printf("ALCB: allocated %zu bytes at 0x%llx\n",
+               (size_t)((requested_size + 7) & ~7), (long long)user_ptr);
+    }
+    return user_ptr;
+}
+
+static inline int op_ALCB_fn(VirtualMachine *vm) {
+    // __block box: size in REG_A0, return pointer in REG_A0
+    long long requested_size = vm->regs[REG_A0];
+    vm->regs[REG_A0] = (long long)cccc_vm_heap_alloc_block(vm, requested_size);
     return 0;
 }
 

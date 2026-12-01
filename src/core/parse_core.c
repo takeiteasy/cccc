@@ -892,6 +892,7 @@ OBJ_GROUP_MUT(obj_attr_mut, ext_attr, ObjAttr)
 OBJ_GROUP_MUT(obj_fn_mut, ext_fn, ObjFn)
 OBJ_GROUP_MUT(obj_size_mut, ext_size, ObjSize)
 OBJ_GROUP_MUT(obj_init_mut, ext_init, ObjInit)
+OBJ_GROUP_MUT(obj_blk_mut, ext_blk, ObjBlk)
 #undef OBJ_GROUP_MUT
 
 // Setters that allocate the group only when the value changes.
@@ -918,6 +919,7 @@ void obj_assign(VirtualMachine *vm, Obj *dst, const Obj *src) {
     DUP(ext_fn, obj_fn_mut)
     DUP(ext_size, obj_size_mut)
     DUP(ext_init, obj_init_mut)
+    DUP(ext_blk, obj_blk_mut)
 #undef DUP
 }
 
@@ -1327,6 +1329,7 @@ bool node_has_side_effects(Node *n) {
     switch (n->kind) {
         case ND_ASSIGN:
         case ND_FUNCALL:
+        case ND_BLOCK_CALL:
         case ND_MACRO_CALL: // not yet expanded; may run anything
         case ND_CAS:
         case ND_EXCH:

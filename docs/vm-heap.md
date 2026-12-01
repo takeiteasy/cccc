@@ -20,7 +20,7 @@ The heap is a bump allocator. `free` marks an allocation freed and never moves t
 |---|---|
 | A VLA | At the exit of the block that declared it, and as a backstop at the frame's exit |
 | `__builtin_alloca` | At the frame's exit (its lifetime is the whole function) |
-| `malloc` | Never |
+| `malloc`, `__block` boxes | Never; a `Block_copy`'d block may outlive its frame |
 
 Reclamation is off when the program uses `__builtin_dynamic_object_size` (it resolves interior pointers through the allocation table, which a reused address would make ambiguous) and once a thread has been created. Each thread reclaims only its own storage: another thread's allocation above a block's starting point stops the rewind there, so that storage is reclaimed partially. A thread ending through `thrd_exit` has its outstanding storage reclaimed.
 

@@ -221,7 +221,7 @@ bool param_slot_holds_pointer(Type *ty) {
 // via the prologue copy); a slot-resident over-aligned scalar param gets a
 // padded slot that gen_function's prologue copies the spilled value into.
 int local_align_log(Obj *var) {
-    if (var->ty->kind == TY_VLA)
+    if (var->is_block_var || var->ty->kind == TY_VLA)
         return 0;
     if (var->is_param && param_slot_holds_pointer(var->ty))
         return 0;
@@ -344,6 +344,29 @@ bool is_zero_size_aggregate(Type *ty) {
 // True for _BitInt(N) with N > 64 — multi-word, address-based storage.
 bool is_wide_bitint(Type *ty) {
     return ty && ty->kind == TY_BITINT && ty->bit_width > 64;
+}
+
+// #994: true when a block capture of this type needs a multi-word MCPY
+// copy into its descriptor slot rather than a single 8-byte load+store.
+// Any aggregate kind is routed through MCPY even when size <= 8 -- an
+// 8-byte LDR_D of a smaller struct/array sitting at the very end of an
+// allocation can still trip CHKD/bounds, which a same-size MCPY does not
+// (it copies exactly ty->size bytes). is_block_var/TY_VLA captures never
+// reach this check: both always copy a fixed 8-byte pointer (the heap
+// box, or the VLA's own placeholder pointer) regardless of the pointee's
+// real size -- see the caller in gen_expr's ND_BLOCK_LITERAL case.
+bool block_capture_needs_mcpy(Type *ty) {
+    if (ty->size > 8)
+        return true;
+    switch (ty->kind) {
+        case TY_STRUCT:
+        case TY_UNION:
+        case TY_ARRAY:
+        case TY_COMPLEX:
+            return true;
+        default:
+            return is_wide_bitint(ty) || is_decimal(ty);
+    }
 }
 
 // Emit CALLF for a named wide-bitint helper with `nargs` integer args already

@@ -3166,6 +3166,78 @@ void __builtin_ast_function_add_param(Obj *fn, const char *name, Type *type) {
     }
 }
 
+// #996: a block literal (^{ ... }) lifted while building fn's body outside a
+// WithFn(fn) block never learns its enclosing function -- block_literal()
+// (src/parse.c) sets block_fn->parent_fn from vm->compiler.current_fn at
+// parse time, which is NULL here (see the adoption comment below). Walk the
+// finished body for ND_BLOCK_LITERAL nodes and backfill parent_fn/
+// nesting_depth on any block_fn that's still unlinked, so it matches exactly
+// what WithFn(fn) would have produced -- this is what lets
+// belongs_to_outer_function()/calculate_chain_depth() (src/codegen.c) find a
+// captured outer variable through the static chain. Mirrors the traversal
+// shape of collect_node_types() (src/serialize_type.c).
+static void relink_orphan_block_parents(VirtualMachine *vm, Node *node,
+                                        Obj *fn) {
+    if (!node)
+        return;
+
+    if (node->kind == ND_BLOCK_LITERAL && node_misc(node)->block_fn) {
+        if (obj_fn(node_misc(node)->block_fn)->parent_fn == NULL) {
+            obj_fn_mut(vm, node_misc(node)->block_fn)->parent_fn = fn;
+            obj_fn_mut(vm, node_misc(node)->block_fn)->nesting_depth =
+                obj_fn(fn)->nesting_depth + 1;
+        }
+        // #995: a lifted block function is created via new_gvar() and never
+        // gets is_macro_generated set at parse time (block_literal() has no
+        // way to know it's being parsed inside a macro-generated body --
+        // that only becomes true once __builtin_ast_function_set_body
+        // adopts this body onto a generated fn, here). Propagate it so the
+        // block's own definition is recorded as an emit event
+        // (cc_record_emit_object, macros.c) the same way MakeFunction/
+        // PublishNode does -- otherwise -c=generated silently drops the
+        // lifted function's body while still emitting calls to it.
+        // Recurse into the block's own body (not reached by the generic
+        // node->body walk below -- that field holds the *block literal
+        // expression's* children, the block function's body lives on
+        // block_fn->body) so a block nested inside another generated block
+        // is propagated too.
+        node_misc(node)->block_fn->is_macro_generated |= fn->is_macro_generated;
+        if (fn->is_macro_generated)
+            relink_orphan_block_parents(vm,
+                                        obj_fn(node_misc(node)->block_fn)->body,
+                                        node_misc(node)->block_fn);
+    }
+
+    if (node->kind == ND_SWITCH) {
+        relink_orphan_block_parents(vm, node_ctl(node)->cond, fn);
+        for (Node *c = node_ctl(node)->case_next; c; c = node_ctl(c)->case_next)
+            relink_orphan_block_parents(vm, c->lhs, fn);
+        if (node_ctl(node)->default_case)
+            relink_orphan_block_parents(vm, node_ctl(node)->default_case->lhs,
+                                        fn);
+        relink_orphan_block_parents(vm, node->next, fn);
+        return;
+    }
+
+    if (node->kind == ND_CASE) {
+        relink_orphan_block_parents(vm, node->lhs, fn);
+        relink_orphan_block_parents(vm, node->next, fn);
+        return;
+    }
+
+    relink_orphan_block_parents(vm, node->lhs, fn);
+    relink_orphan_block_parents(vm, node->rhs, fn);
+    relink_orphan_block_parents(vm, node_ctl(node)->cond, fn);
+    relink_orphan_block_parents(vm, node_ctl(node)->then, fn);
+    relink_orphan_block_parents(vm, node_ctl(node)->els, fn);
+    relink_orphan_block_parents(vm, node_ctl(node)->init, fn);
+    relink_orphan_block_parents(vm, node_ctl(node)->inc, fn);
+    relink_orphan_block_parents(vm, node->body, fn);
+    relink_orphan_block_parents(vm, node->args, fn);
+
+    relink_orphan_block_parents(vm, node->next, fn);
+}
+
 // #997: returns true if obj is present on the linked list starting at
 // candidates, by pointer identity.
 static bool obj_in_list(Obj *obj, Obj *candidates) {
@@ -3179,7 +3251,9 @@ static bool obj_in_list(Obj *obj, Obj *candidates) {
 // and return the first one found still sitting on stray_locals (the calling
 // function's vm->compiler.locals list, per the caller's comment) rather than
 // already attached to fn (fn->locals/fn->params). Mirrors
-// collect_node_types()'s traversal shape.
+// relink_orphan_block_parents(vm, )'s traversal shape. Recurses into a nested
+// block literal's own body via block_fn->body (not reached by the generic
+// node->body walk below -- see the comment on relink_orphan_block_parents).
 // Detection only, by design: a node kind this walk doesn't know about is
 // silently not reported, same as before this fix existed, rather than risk
 // a false negative turning into a false positive on unrelated code.
@@ -3194,6 +3268,17 @@ static Obj *collect_stray_body_local(Node *node, Obj *stray_locals, Obj *fn) {
         !obj_in_list(node->var, obj_fn(fn)->params))
         found = node->var;
 
+    if (!found && node->kind == ND_BLOCK_LITERAL) {
+        if (node_misc(node)->block_desc_var &&
+            obj_in_list(node_misc(node)->block_desc_var, stray_locals) &&
+            !obj_in_list(node_misc(node)->block_desc_var, obj_fn(fn)->locals) &&
+            !obj_in_list(node_misc(node)->block_desc_var, obj_fn(fn)->params))
+            found = node_misc(node)->block_desc_var;
+        if (!found && node_misc(node)->block_fn)
+            found = collect_stray_body_local(
+                obj_fn(node_misc(node)->block_fn)->body, stray_locals,
+                node_misc(node)->block_fn);
+    }
     if (found)
         return found;
 
@@ -3311,6 +3396,16 @@ void __builtin_ast_function_set_body(Obj *fn, Node *body) {
             tail->next = new_locals;
         }
     }
+
+    // #995: propagate is_macro_generated onto any block literal lifted
+    // while parsing this body (block_literal(), src/parse.c, has no way to
+    // know at parse time that its enclosing body will end up attached to a
+    // generated function), and backfill parent_fn/nesting_depth -- both
+    // needed regardless of which branch above ran (a body assembled under
+    // WithFn(fn) needs the propagation too, not just the adopted-locals
+    // case), so this call is unconditional rather than nested inside the
+    // guard above.
+    relink_orphan_block_parents(vm, obj_fn(fn)->body, fn);
 
     // #997: current_fn != NULL means a comptime macro invoked from *inside*
     // an ordinary function is building fn's body without wrapping the call

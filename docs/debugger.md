@@ -30,7 +30,8 @@ break 22 if half(fx) > 2.0 && sum_point(pt) == 7
 |---|---|
 | Evaluation | Assignments and calls run normally and can change program state, including the paused frame's locals |
 | Type | The controlling expression must be scalar, as in an `if`; the whole text must be one expression (`x == 1 garbage` is an error) |
-| VLAs, struct or union parameters | Read as in the source |
+| Blocks (`^{ ... }`) | May use the paused frame's locals, copied when evaluated; capturing an array or a `__block` local is an error |
+| `__block` locals, VLAs, struct or union parameters | Read as in the source |
 
 ## Commands
 

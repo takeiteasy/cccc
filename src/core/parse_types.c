@@ -114,10 +114,12 @@ DeclKw declspec_kw(Token *tok) {
                     break;
             }
             break;
-        case 7: // _Atomic, _BitInt, typedef
+        case 7: // _Atomic, __block, _BitInt, typedef
             if (s[0] == '_') {
                 if (s[1] == 'A' && memcmp(s + 2, "tomic", 5) == 0)
                     return DK_ATOMIC;
+                if (s[1] == '_' && memcmp(s + 2, "block", 5) == 0)
+                    return DK_BLOCK_VAR;
                 if (s[1] == 'B' && memcmp(s + 2, "itInt", 5) == 0)
                     return DK_BITINT;
             } else if (s[0] == 't' && memcmp(s + 1, "ypedef", 6) == 0) {
@@ -329,6 +331,7 @@ Type *declspec(VirtualMachine *vm, Token **rest, Token *tok, VarAttr *attr) {
             case DK_INLINE:
             case DK_TLS:
             case DK_CONSTEXPR:
+            case DK_BLOCK_VAR:
                 if (!attr)
                     error_tok(vm, tok,
                               "storage class specifier is not allowed in this "
@@ -347,6 +350,8 @@ Type *declspec(VirtualMachine *vm, Token **rest, Token *tok, VarAttr *attr) {
                     attr->is_inline = true;
                 } else if (dk == DK_CONSTEXPR)
                     attr->is_constexpr = true;
+                else if (dk == DK_BLOCK_VAR)
+                    attr->is_block_var = true;
                 else {
                     attr->is_tls = true;
                 }
@@ -360,6 +365,11 @@ Type *declspec(VirtualMachine *vm, Token **rest, Token *tok, VarAttr *attr) {
                     error_tok(
                         vm, tok,
                         "typedef may not be used together with constexpr");
+                if (attr->is_block_var &&
+                    (attr->is_static || attr->is_extern || attr->is_tls))
+                    error_tok(vm, tok,
+                              "__block may not be used together with static,"
+                              " extern, __thread or _Thread_local");
                 tok = tok->next;
                 continue;
             case DK_CONST:
@@ -1166,6 +1176,35 @@ Type *declarator(VirtualMachine *vm, Token **rest, Token *tok, Type *ty,
                   "variable, or member",
                   tok->origin->len, tok->origin->loc);
 
+    // Handle block type: int (^name)(params). The ^ marks a block rather than
+    // a function pointer, and the declarator inside the parentheses applies to
+    // the block type itself: `int (^make(void))(int)` is a function returning
+    // a block, `int (^table[3])(int)` an array of blocks. It is skipped once to
+    // find the block's own parameter list, then parsed again over the block.
+    if (equal(tok, "(") && equal(tok->next, "^")) {
+        Token *inner = tok->next->next;
+        Type   dummy = {};
+        Token *after = inner;
+        declarator(vm, &after, inner, &dummy, NULL);
+        after = skip(vm, after, ")");
+
+        // Now parse the parameter list: (params)
+        // This creates the function signature that the block will have
+        Type *func_ty = type_suffix(vm, rest, after, ty);
+
+        // Create a block type instead of function pointer
+        Type *block_ty = block_type(vm, func_ty->return_ty, func_ty->params);
+        block_ty->is_variadic     = func_ty->is_variadic;
+        block_ty->is_unprototyped = func_ty->is_unprototyped;
+        inherit_semantic_attrs(vm, block_ty, ty);
+
+        Token *unused;
+        Type  *result = declarator(vm, &unused, inner, block_ty, dn);
+        if (cleanup_fn)
+            type_attrs_mut(vm, result)->cleanup_fn = cleanup_fn;
+        return result;
+    }
+
     if (equal(tok, "(")) {
         Token *start = tok;
         Type   dummy = {};
@@ -1234,6 +1273,21 @@ Type *abstract_declarator(VirtualMachine *vm, Token **rest, Token *tok,
 
     ty = pointers(vm, &tok, tok, ty, NULL);
 
+    // Handle block type: int (^)(params) in abstract declarators (for casts)
+    if (equal(tok, "(") && equal(tok->next, "^")) {
+        tok = tok->next->next; // Skip '(' and '^'
+        tok = skip(vm, tok, ")");
+
+        // Parse the parameter list
+        Type *func_ty = type_suffix(vm, rest, tok, ty);
+
+        // Create a block type
+        Type *block_ty = block_type(vm, func_ty->return_ty, func_ty->params);
+        block_ty->is_variadic     = func_ty->is_variadic;
+        block_ty->is_unprototyped = func_ty->is_unprototyped;
+        return block_ty;
+    }
+
     // `(` opens a nested declarator unless a parameter list follows:
     // `int(void)`
     if (equal(tok, "(") && !equal(tok->next, ")") && !equal(tok->next, "...") &&
@@ -1253,6 +1307,13 @@ Type *abstract_declarator(VirtualMachine *vm, Token **rest, Token *tok,
 Type *typename(VirtualMachine *vm, Token **rest, Token *tok) {
     Type *ty = declspec(vm, &tok, tok, NULL);
     return abstract_declarator(vm, rest, tok, ty);
+}
+
+// A type name without a function suffix, so `^double(int n)` leaves the
+// parameter list for the caller.
+Type *return_typename(VirtualMachine *vm, Token **rest, Token *tok) {
+    Type *ty = declspec(vm, &tok, tok, NULL);
+    return pointers(vm, rest, tok, ty, NULL);
 }
 
 bool is_end(Token *tok) {
@@ -1507,8 +1568,12 @@ static void mark_block_scope(VirtualMachine *vm, Type *ty) {
         return;
     TypeAgg *agg     = type_agg_mut(vm, ty);
     agg->block_scope = true;
-    if (!agg->scope_fn)
-        agg->scope_fn = vm->compiler.current_fn;
+    if (!agg->scope_fn) {
+        Obj *fn = vm->compiler.current_fn;
+        while (fn && fn->is_block)
+            fn = obj_fn(fn)->parent_fn;
+        agg->scope_fn = fn;
+    }
 }
 
 static Type *enum_specifier(VirtualMachine *vm, Token **rest, Token *tok,

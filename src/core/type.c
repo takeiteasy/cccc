@@ -713,6 +713,14 @@ Type *union_type(VirtualMachine *vm) {
     return new_type(vm, TY_UNION, 0, 1);
 }
 
+Type *block_type(VirtualMachine *vm, Type *return_ty, Type *params) {
+    Type *ty      = new_type(vm, TY_BLOCK, 8, 8); // Block pointers are 8 bytes
+    ty->return_ty = return_ty;
+    vm->compiler.any_block_type = true;
+    ty->params                  = params;
+    return ty;
+}
+
 Type *complex_type_for(VirtualMachine *vm, Type *base) {
     (void)vm;
     if (!base || base->kind == TY_DOUBLE)
@@ -1669,6 +1677,26 @@ void add_type(VirtualMachine *vm, Node *node) {
                           node->val ? "__builtin_atomic_signal_fence"
                                     : "__builtin_atomic_thread_fence");
             node->ty = ty_void;
+            return;
+        case ND_BLOCK_LITERAL:
+            // Block literal type is already set during parsing (TY_BLOCK)
+            // If not set, infer from block_fn
+            if (!node->ty && node_misc(node)->block_fn &&
+                node_misc(node)->block_fn->ty) {
+                node->ty =
+                    block_type(vm, node_misc(node)->block_fn->ty->return_ty,
+                               node_misc(node)->block_fn->ty->params);
+            }
+            return;
+        case ND_BLOCK_CALL:
+            // Block call returns the block's return type
+            add_type(vm, node->lhs);
+            if (node->lhs->ty && node->lhs->ty->kind == TY_BLOCK) {
+                node->ty = node->lhs->ty->return_ty ? node->lhs->ty->return_ty
+                                                    : ty_void;
+            } else {
+                node->ty = ty_int; // Fallback
+            }
             return;
         default:
             return;

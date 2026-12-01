@@ -95,6 +95,8 @@
     X(CAS)                                                                     \
     X(EXCH)                                                                    \
     X(FRAME_ADDR)                                                              \
+    X(BLOCK_LITERAL)                                                           \
+    X(BLOCK_CALL)                                                              \
     X(MACRO_CALL)                                                              \
     X(COMPLEX)                                                                 \
     X(UNREACHABLE)                                                             \

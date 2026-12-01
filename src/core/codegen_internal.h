@@ -139,6 +139,7 @@ void patch_list_resolve(VirtualMachine *vm, PatchList *list, Pc target);
 Obj *belongs_to_outer_function(VirtualMachine *vm, Obj *current_fn, Obj *var);
 void emit_static_chain_var_addr(VirtualMachine *vm, Obj *current_fn,
                                 Obj *owner_fn, Obj *var, int dest_reg);
+bool block_capture_needs_mcpy(Type *ty);
 bool can_emit_tail_call(VirtualMachine *vm, Node *expr);
 bool cast_is_repr_noop(Type *to, Type *from);
 bool contains_funcall(Node *node);
@@ -168,6 +169,7 @@ int assign_stack_offsets(VirtualMachine *vm, Obj *fn);
 int ffi_index_for_callee(VirtualMachine *vm, Obj *callee);
 int ffi_index_for_obj(VirtualMachine *vm, Obj *obj);
 int cc_cdata_index_for_obj(VirtualMachine *vm, Obj *var);
+int find_capture_index(Obj *block_fn, Obj *var);
 int find_ffi_function(VirtualMachine *vm, const char *name);
 void cc_reset_intrinsic_stubs(void);
 Pc cc_intrinsic_stub_addr(VirtualMachine *vm, Obj *target);

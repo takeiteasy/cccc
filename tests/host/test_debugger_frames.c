@@ -775,7 +775,7 @@ static void test_confined_data(void) {
     CHECK(eval("cf_live") == 7, "live data untouched");
 }
 
-// Labels in a wrapper do not pin its text.
+// Block literals and labels in a wrapper do not pin its text.
 static void test_confined_text(void) {
     Pc cb_in;
     decl_fn("cb_fn", &cb_in, NULL);
@@ -789,6 +789,26 @@ static void test_confined_text(void) {
     cc_remove_breakpoint(&vm, b);
     CHECK(vm.text_ptr == t0 && vm.data_ptr == d0,
           "a wrapper with a label is reclaimed: text %u", vm.text_ptr - t0);
+
+    b = cond_bp(cb_in,
+                "({ int (^k)(int) = ^(int v){ return v == 1; }; k(1); })");
+    CHECK(eval("cb_fn(1)") == 1, "cb_fn with a block");
+    CHECK(vm.dbg.breakpoints[b].hit_count == 1, "block condition is true: %d",
+          vm.dbg.breakpoints[b].hit_count);
+    cc_remove_breakpoint(&vm, b);
+    CHECK(vm.text_ptr == t0 && vm.data_ptr == d0,
+          "a wrapper with a block literal is reclaimed: text %u",
+          vm.text_ptr - t0);
+
+    b = cond_bp(cb_in, "({ int (^k)(void) = ^{ return x; }; k(); }) == 1");
+    CHECK(eval("cb_fn(1)") == 1, "cb_fn with a capturing block");
+    CHECK(vm.dbg.breakpoints[b].hit_count == 1,
+          "capturing block condition is true: %d",
+          vm.dbg.breakpoints[b].hit_count);
+    cc_remove_breakpoint(&vm, b);
+    CHECK(vm.text_ptr == t0 && vm.data_ptr == d0,
+          "a wrapper with a capturing block is reclaimed: text %u",
+          vm.text_ptr - t0);
 }
 
 // Runs `call` under `cond` and returns how often the breakpoint fired.
@@ -821,11 +841,18 @@ static void test_frame_locals(void) {
         "x++ == 1",
         "(x += 0) == 1",
         "__atomic_fetch_add(&x, 0, 0) == 1",
+        "({ int (^k)(void) = ^{ return x; }; k(); }) == 1",
+        "(^{ return x + y; })() == 2",
+        "(^{ return (^{ return x; })(); })() == 1",
+        "({ int (^k)(void) = ^{ return x; }; x = 5; int r = k(); x = 1; r; }) "
+        "== 1",
+        "({ x = 5; int r = (^{ return x; })(); x = 1; r; }) == 5",
     };
     static const char *const miss[] = {
         "(*\"abc\", x) == 99",
         "({ int r = x; r; }) == 99",
         "__atomic_fetch_add(&x, 0, 0) == 99",
+        "({ int (^k)(void) = ^{ return x; }; k(); }) == 99",
     };
     for (size_t i = 0; i < sizeof(hit) / sizeof(*hit); i++)
         CHECK(cond_hits(cf_in, hit[i]) == 1, "condition fires: %s", hit[i]);
@@ -833,20 +860,27 @@ static void test_frame_locals(void) {
         CHECK(cond_hits(cf_in, miss[i]) == 0, "condition is silent: %s",
               miss[i]);
 
-    decl("int cv_fn(const int c){\n  int a[2] = {3, 4};\n  return c;\n}");
-    Pc cv_in = cc_find_pc_for_source(&vm, last_compiled_file(), 3);
-    CHECK(cond_hits_in(cv_in, "c == 5", "cv_fn(5)") == 1,
-          "a const parameter is read");
-    CHECK(cond_hits_in(cv_in, "a[0] == 3", "cv_fn(5)") == 1,
-          "an array local is read");
+    decl("int cv_fn(const int c){\n  int a[2] = {3, 4};\n  __block int b = 7;\n"
+         "  return c;\n}");
+    Pc cv_in = cc_find_pc_for_source(&vm, last_compiled_file(), 4);
+    CHECK(cond_hits_in(cv_in, "(^{ return c; })() == 5", "cv_fn(5)") == 1,
+          "a const parameter is captured");
+    CHECK(cond_hits_in(cv_in, "(^{ return a[0]; })() == 3", "cv_fn(5)") == 0,
+          "an array local is not captured");
+    CHECK(cond_hits_in(cv_in, "(^{ return b; })() == 7", "cv_fn(5)") == 0,
+          "a __block local is not captured");
 
-    // Slots that hold a pointer to the value: VLA, by-pointer struct
-    // parameter.
+    // Slots that hold a pointer to the value: __block box, VLA, by-pointer
+    // struct parameter.
     decl("struct Pt { int x, y; };");
     decl("int pv_fn(struct Pt s, int n){\n  int vl[n];\n  vl[0] = 6;\n"
-         "  return s.x + 7;\n}");
-    Pc          pv_in = cc_find_pc_for_source(&vm, last_compiled_file(), 4);
+         "  __block int b = 7;\n  return s.x + b;\n}");
+    Pc          pv_in = cc_find_pc_for_source(&vm, last_compiled_file(), 5);
     const char *pv    = "pv_fn((struct Pt){3, 4}, 2)";
+    CHECK(cond_hits_in(pv_in, "b == 7", pv) == 1,
+          "a __block local reads its value");
+    CHECK(cond_hits_in(pv_in, "b == 99", pv) == 0,
+          "a __block local does not match another value");
     CHECK(cond_hits_in(pv_in, "s.x == 3 && s.y == 4", pv) == 1,
           "a by-pointer struct parameter reads its members");
     CHECK(cond_hits_in(pv_in, "s.x == 99", pv) == 0,
@@ -855,6 +889,10 @@ static void test_frame_locals(void) {
           "a VLA local reads its elements");
     CHECK(cond_hits_in(pv_in, "vl[0] == 99", pv) == 0,
           "a VLA local does not match another value");
+
+    int bp = cond_bp(pv_in, "(b = 8, 0)");
+    CHECK(eval(pv) == 11, "a condition store reaches the __block box");
+    cc_remove_breakpoint(&vm, bp);
 }
 
 // Steps over the instructions in [from, to) and reports whether they end

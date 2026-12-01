@@ -649,8 +649,18 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
             warn_tok(vm, tok, CCCC_WARN_RETURN_TYPE,
                      "noreturn function should not return a value");
 
+        // #965: a block literal's return type may still be pending inference
+        // (block_literal() hasn't seen the full body yet) -- its declared
+        // return type is a placeholder `ty_void` at this point, so none of
+        // the mismatch warnings/casts below are meaningful yet. The real
+        // type is inferred from these very `return` statements after the
+        // body is fully parsed, and any needed cast is inserted then.
+        bool block_infer_pending =
+            vm->compiler.current_fn && vm->compiler.current_fn->is_block &&
+            vm->compiler.current_fn->block_return_ty_pending;
+
         if (consume(vm, rest, tok->next, ";")) {
-            if (vm->compiler.current_fn) {
+            if (vm->compiler.current_fn && !block_infer_pending) {
                 Type *ty = vm->compiler.current_fn->ty->return_ty;
                 if (ty->kind != TY_VOID) {
                     if (ty->kind == TY_STRUCT || ty->kind == TY_UNION)
@@ -673,7 +683,7 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
         // (e.g. inside a top-level pragma macro call that uses Quote("return
         // x;")). Guard the implicit return-type cast; types will be resolved by
         // add_type later, or by the caller establishing context via WithFn.
-        if (vm->compiler.current_fn) {
+        if (vm->compiler.current_fn && !block_infer_pending) {
             Type *ty = vm->compiler.current_fn->ty->return_ty;
             if (ty->kind == TY_VOID) {
                 warn_tok(vm, node->tok, CCCC_WARN_RETURN_TYPE,

@@ -30,6 +30,10 @@
 // further down, near its own long comment) -- forward-declared here so
 // ND_FUNCALL (inside serialize_expr's own switch, above the definition
 // textually) can call it too.
+// #1074/#1080: does `var` belong to `fn`'s own locals list? Defined near
+// serialize_nested_preamble() (with the rest of the nested-function-upvar
+// machinery); forward-declared here so ND_BLOCK_LITERAL's capture-copy
+// (serialize_expr, above that machinery in file order) can reuse it.
 // #1136: defined near serialize_global_var (with the rest of the
 // declaration-printing machinery); forward-declared here so the hoisted-local
 // declarator (serialize_function, above that machinery in file order) can
@@ -2016,6 +2020,17 @@ void collect_generated_call_targets(Node *node, ObjVec *out) {
         node->var->is_macro_generated)
         obj_vec_push(out, node->var);
 
+    // #995: a block literal's descriptor initializer references its lifted
+    // function through node->block_fn directly, not through an ND_VAR child
+    // -- this pass would otherwise miss it entirely, since block_fn's
+    // definition is emitted later in event order (the macro_globals drain
+    // in macros.c is newest-first, and the calling function's own
+    // PublishNode event precedes the block's) than the caller's body that
+    // references it.
+    if (node->kind == ND_BLOCK_LITERAL && node_misc(node)->block_fn &&
+        node_misc(node)->block_fn->is_macro_generated)
+        obj_vec_push(out, node_misc(node)->block_fn);
+
     // #1005: see the matching comment in collect_node_types() -- no
     // ND_SWITCH/ND_CASE special case needed; the generic traversal below
     // already reaches every case via node->then and each ND_CASE's own
@@ -3050,6 +3065,18 @@ void serialize_type(FILE *f, SerializeContext *ctx, Type *ty) {
                 // this large by clang and layout-incompatible (align 16 vs
                 // this project's align 8, #1135) even where gcc accepts it.
                 fprintf(f, "__cccc_bi%d", ty->size / 8);
+            break;
+        case TY_BLOCK:
+            // #965: on the default (non `-fblocks`) lowering path a block value
+            // is always a pointer to the common-initial-sequence descriptor
+            // struct emitted by serialize_block_preamble() -- see the "Blocks"
+            // entry in native.md's serialized-output-divergences section.
+            // TY_BLOCK never needs a case in serialize_type_decl (unlike
+            // TY_PTR/TY_ARRAY/TY_VLA/TY_FUNC): it's already an atomic
+            // pointer-sized type here, not a container recursing into a base,
+            // so the declarator-building default branch's plain "<type> <name>"
+            // handles it correctly.
+            fprintf(f, "struct __cccc_block *");
             break;
         case TY_ERROR:
         case TY_AUTO:

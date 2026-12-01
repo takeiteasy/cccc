@@ -42,7 +42,7 @@ The comptime engine lives in cccc: the core offers mid-parse callbacks and a "ru
 | Statement expressions, labels as values, inline asm, case ranges, `int a[0]`, empty structs | Kept; inline asm is a no-op with a warning in the VM unless `-A/--asm-passthru` compiles it with the host cc | — |
 | Nested functions | Kept | — |
 | MS extensions | The few that exist are kept | — |
-| Apple blocks | Cut | Syntax macro / comptime (m2+) |
+| Apple blocks | Kept | — |
 | SIMD vectors | Cut; `vector_size`, `ext_vector_type`, `neon_vector_type` and `neon_polyvector_type` are errors | — |
 | `__builtin_*`, `__atomic_*`, `__sync_*` | Only what the kept headers and C23 need | — |
 | Attributes | C23 standard, layout, and the GNU ones cccc implements (`cleanup`, `constructor`/`destructor`, `format`, `nonnull`, `returns_nonnull`, `sentinel`, `warn_unused_result`, `alloc_size`, `malloc`, `error`/`warning`, `unavailable`, `designated_init`). `alias`, `weak`, `section`, `visibility`, `used` and the advisory ones (`pure`, `const`, `cold`, `hot`, `always_inline`, `noinline`, `flatten`, `target`, `gnu_inline`) are recognized but inert, as are unknown ones | Pass-through to lowered output (m1) |
@@ -87,7 +87,7 @@ Constant folding covers integers up to 128 bits. Wider and decimal constant expr
 
 ## m2+: libraries
 
-Rebuilt on [m1](PLAN-m1.md), roughly in order: methods and operators, derive, templates, safety passes, checked pointers, overloading, blocks, the gcc/clang layer, a `dec64`/`dec128` library type, self-hosting. Comptime helpers cut in m1 return here as libraries: `Serialize`/`Deserialize` and `EnumToString`/`EnumFromString` (deep pointer-aware serialization was sr.ht #1614). Then: decide on a separate core repository, merge `lean` into trunk, migrate the sr.ht tickets. Trunk's tracking ticket (sr.ht #2178) stays open until the merge.
+Rebuilt on [m1](PLAN-m1.md), roughly in order: methods and operators, derive, templates, safety passes, checked pointers, overloading, the gcc/clang layer, a `dec64`/`dec128` library type, self-hosting. Comptime helpers cut in m1 return here as libraries: `Serialize`/`Deserialize` and `EnumToString`/`EnumFromString` (deep pointer-aware serialization was sr.ht #1614). Then: decide on a separate core repository, merge `lean` into trunk, migrate the sr.ht tickets. Trunk's tracking ticket (sr.ht #2178) stays open until the merge.
 
 ## Open questions
 

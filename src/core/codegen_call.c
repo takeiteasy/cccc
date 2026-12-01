@@ -61,7 +61,7 @@ bool contains_funcall(Node *node) {
     if (!node)
         return false;
 
-    if (node->kind == ND_FUNCALL)
+    if (node->kind == ND_FUNCALL || node->kind == ND_BLOCK_CALL)
         return true;
     // Statements inside reset the temp registers.
     if (node->kind == ND_STMT_EXPR)
@@ -201,6 +201,7 @@ static long long return_repr_key(Type *ty) {
         case TY_FUNC:
         case TY_ERROR:
         case TY_AUTO:
+        case TY_BLOCK:
             return -1;
         case TY_FLOAT:
             return 1; // f32 -- emit_fround_f32 is idempotent, but f32->f64 is

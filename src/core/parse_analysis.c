@@ -1324,7 +1324,7 @@ static bool rmw_store_stays_in_frame(Node *assign, Obj *fn) {
     if (!n || n->kind != ND_VAR || !n->var)
         return false;
     Obj *var = n->var;
-    return var->is_local && !var->is_captured &&
+    return var->is_local && !var->is_block_var && !var->is_captured &&
            !(var->is_param && param_slot_holds_pointer(var->ty)) &&
            var_in_fn_locals(fn, var);
 }
@@ -1498,6 +1498,8 @@ static bool label_tok_is_template(Node *n) {
 // other template expansion's private `X:`.
 static void collect_body_labels(Node *node, HashMap *map) {
     for (; node; node = node->next) {
+        if (node->kind == ND_BLOCK_LITERAL)
+            continue; // a block literal's synthetic fn owns its own labels
         if (node->kind == ND_LABEL && node_ctl(node)->label &&
             node_ctl(node)->unique_label) {
             Node *have = hashmap_get(map, node_ctl(node)->label);
@@ -1528,6 +1530,8 @@ static void collect_body_labels(Node *node, HashMap *map) {
 // carry unique_label already (and no ->label), so they are never touched.
 static void bind_free_label_refs(VirtualMachine *vm, Node *node, HashMap *map) {
     for (; node; node = node->next) {
+        if (node->kind == ND_BLOCK_LITERAL)
+            continue;
         if ((node->kind == ND_GOTO || node->kind == ND_LABEL_VAL) &&
             node_ctl(node)->unique_label == NULL && node_ctl(node)->label) {
             Node *target = hashmap_get(map, node_ctl(node)->label);

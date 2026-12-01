@@ -958,9 +958,21 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
         // the matching comment in declare_function_prototype above.
         if (!obj_attr(fn)->asm_label)
             fn->is_static = true;
+        // #1076: record the parent's locals snapshot the same way a block
+        // literal does (parse_blocks.c) so a block literal defined *inside*
+        // this nested function can climb past it to capture a variable
+        // owned by one of its own ancestors -- see the matching ancestor
+        // walk in block_literal() (parse_blocks.c) that now keys off
+        // is_nested rather than is_block.
+        obj_blk_mut(vm, fn)->block_outer_locals = saved_locals;
+        // #1081: register `fn` as one of parent_fn's nested_children --
         // compound_stmt() (parse_stmt.c) never appends an AST node for a
-        // nested function definition, so this is how a nested function is
-        // found from its parent.
+        // nested function definition, so this is the only way a block
+        // literal's own transitive-capture climb (block_literal(),
+        // parse_blocks.c) can reach a variable referenced only inside a
+        // nested function defined directly in the block's own body.
+        // parent_fn may itself be a block (Obj.is_block) -- that's the
+        // exact shape #1081 is about.
         obj_fn_mut(vm, fn)->next_nested_sibling    = obj_fn(parent_fn)->nested_children;
         obj_fn_mut(vm, parent_fn)->nested_children = fn;
     } else {
@@ -1992,6 +2004,27 @@ static void declare_builtin_functions(VirtualMachine *vm) {
     raise_ty->params           = copy_type(vm, ty_int);
     vm->compiler.builtin_raise = new_gvar(vm, "raise", 5, raise_ty);
     vm->compiler.builtin_raise->is_definition = false;
+
+    // __cccc_block_copy_impl(void *desc) -> void*
+    // Internal helper backing the Block_copy() extension; resolved to the
+    // host cfunc registered in the FFI table by register_stdlib_functions.
+    // Declared as a global prototype so Block_copy's parser lookup finds it.
+    Type *block_copy_ty   = func_type(vm, pointer_to(vm, ty_void));
+    block_copy_ty->params = pointer_to(vm, ty_void);
+    vm->compiler.builtin_block_copy =
+        new_gvar(vm, "__cccc_block_copy_impl", 22, block_copy_ty);
+    vm->compiler.builtin_block_copy->is_function   = true;
+    vm->compiler.builtin_block_copy->is_definition = false;
+
+    // free(void*) -> void
+    // Ensures Block_release always resolves even when <stdlib.h> is not
+    // included (#458).  Named "free" so codegen's is_extern_func_name("free")
+    // check routes it to MFRE (CCCC_VM_HEAP) or the host free() via FFI.
+    Type *free_ty                            = func_type(vm, ty_void);
+    free_ty->params                          = pointer_to(vm, ty_void);
+    vm->compiler.builtin_free                = new_gvar(vm, "free", 4, free_ty);
+    vm->compiler.builtin_free->is_function   = true;
+    vm->compiler.builtin_free->is_definition = false;
 
     // parse() empties the globals list after this; the first user declaration
     // of one of these names links the Obj back in (adopt_hidden_builtin).

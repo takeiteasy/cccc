@@ -1333,15 +1333,16 @@ static const char *reflection_enum_names[] = {
     "NK_GOTO", "NK_GOTO_EXPR", "NK_LABEL", "NK_LABEL_VAL", "NK_FUNCALL",
     "NK_EXPR_STMT", "NK_STMT_EXPR", "NK_VAR", "NK_VLA_PTR", "NK_NUM", "NK_CAST",
     "NK_MEMZERO", "NK_ASM", "NK_CAS", "NK_EXCH", "NK_FRAME_ADDR",
-    "NK_MACRO_CALL", "NK_COMPLEX", "NK_UNREACHABLE", "NK_BITOP",
-    "NK_OVERFLOW_ARITH", "NK_INIT_SPLICE", "NK_ALOAD", "NK_ASTORE",
-    "NK_RETURN_ADDR", "NK_DYNOBJ_SIZE", "NK_FENCE", "NK_VA_NAMED_COUNT",
+    "NK_BLOCK_LITERAL", "NK_BLOCK_CALL", "NK_MACRO_CALL", "NK_COMPLEX",
+    "NK_UNREACHABLE", "NK_BITOP", "NK_OVERFLOW_ARITH", "NK_INIT_SPLICE",
+    "NK_ALOAD", "NK_ASTORE", "NK_RETURN_ADDR", "NK_DYNOBJ_SIZE", "NK_FENCE",
+    "NK_VA_NAMED_COUNT",
     // AstJumpKind, AstBitop, AstOverflowOp
     "AST_JUMP_GOTO", "AST_JUMP_BREAK", "AST_JUMP_CONTINUE", "AST_BITOP_CLZ",
     "AST_BITOP_CTZ", "AST_BITOP_POPCOUNT", "AST_BITOP_PARITY", "AST_BITOP_FFS",
     "AST_BITOP_BSWAP", "AST_OVERFLOW_ADD", "AST_OVERFLOW_SUB",
     "AST_OVERFLOW_MUL", NULL};
-#define REFLECTION_ENUM_NAMES_COUNT 90
+#define REFLECTION_ENUM_NAMES_COUNT 92
 _Static_assert(sizeof(reflection_enum_names) / sizeof(*reflection_enum_names) ==
                    REFLECTION_ENUM_NAMES_COUNT,
                "REFLECTION_ENUM_NAMES_COUNT must match reflection_enum_names");
@@ -4235,15 +4236,20 @@ static void prepend_generated_decls(VirtualMachine *vm, Obj *generated,
     // prepending them to the given token streams so the parser can resolve
     // references.
     for (Obj *o = generated; o && o != stop; o = o->next) {
-        // #928: an anon gvar (dotted `.L..N` name -- reflect_new_anon_gvar's
-        // new_unique_name, reflection.c) is referenced directly through the
-        // Obj pointer already embedded in its ND_VAR node, never by re-parsed
-        // textual reference, and doesn't get a real identifier until
-        // rename_anon_globals() renames it at serialization time (long after
-        // this pre-parse pass runs). Synthesizing `extern T .L..N;` here is
-        // both unnecessary and invalid C -- skip it.
-        bool is_fn_def =
-            o->is_function && obj_fn(o)->body && o->is_macro_generated;
+        // #928/#995: an anon gvar or a lifted block function (dotted
+        // `.L..N` name -- reflect_new_anon_gvar/block_literal's
+        // new_unique_name, reflection.c/parse.c) is referenced directly
+        // through the Obj pointer already embedded in its ND_VAR/
+        // ND_BLOCK_LITERAL node, never by re-parsed textual reference, and
+        // doesn't get a real identifier until rename_anon_globals() renames
+        // it at serialization time (long after this pre-parse pass runs).
+        // Synthesizing `extern T .L..N;`/`static T .L..N(...);` here is
+        // both unnecessary and invalid C -- skip it. #995 gave a lifted
+        // block function is_macro_generated for the first time, so the
+        // is_fn_def arm needed the same `name[0] != '.'` guard #928 already
+        // gave is_gvar_def.
+        bool is_fn_def   = o->is_function && obj_fn(o)->body &&
+                           o->is_macro_generated && o->name[0] != '.';
         bool is_gvar_def = !o->is_function && o->is_definition &&
                            o->is_macro_generated && o->name[0] != '.';
         if (!is_fn_def && !is_gvar_def)

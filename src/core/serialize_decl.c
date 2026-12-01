@@ -30,6 +30,10 @@
 // further down, near its own long comment) -- forward-declared here so
 // ND_FUNCALL (inside serialize_expr's own switch, above the definition
 // textually) can call it too.
+// #1074/#1080: does `var` belong to `fn`'s own locals list? Defined near
+// serialize_nested_preamble() (with the rest of the nested-function-upvar
+// machinery); forward-declared here so ND_BLOCK_LITERAL's capture-copy
+// (serialize_expr, above that machinery in file order) can reuse it.
 // #1136: defined near serialize_global_var (with the rest of the
 // declaration-printing machinery); forward-declared here so the hoisted-local
 // declarator (serialize_function, above that machinery in file order) can
@@ -824,8 +828,45 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
 
             // Declared in place instead (serialize_cleanup_decl), so the
             // host's cleanup runs at the end of the variable's own scope.
-            if (obj_attr(var)->cleanup_fn)
+            if (obj_attr(var)->cleanup_fn) {
+                if (var->is_block_var)
+                    error_tok(vm, var->tok,
+                              "a __block variable with a cleanup attribute "
+                              "is not supported under -c=native");
                 continue;
+            }
+
+            // #965: a block literal's descriptor local (Node.block_desc_var)
+            // is typed `long[N]` at parse time only so it gets frame space --
+            // its real C type is the paired block function's env struct
+            // (serialize_block_preamble), which doesn't exist as a Type* and
+            // so can't go through serialize_type_decl. Emit its declaration
+            // directly instead.
+            if (obj_blk(var)->block_desc_of) {
+                const char *env =
+                    find_block_env(ctx, obj_blk(var)->block_desc_of);
+                print_indent_level(f, 1);
+                fprintf(f, "%s %s;\n", env ? env : "struct __cccc_block_env_?",
+                        var->name);
+                continue;
+            }
+
+            // #965: a __block local's stack slot holds a heap box pointer at
+            // runtime (codegen.c's ALCB prologue) -- declare it as a pointer
+            // and malloc it here, matching that prologue's per-function
+            // allocation. Every ordinary read/write of it is rewritten to
+            // `(*name)` by serialize_expr's ND_VAR case (and ND_MEMZERO's own
+            // is_block_var arm). Never freed, matching the VM's own
+            // never-reclaimed ALLOC_KIND_BLOCK_BOX.
+            if (var->is_block_var) {
+                print_indent_level(f, 1);
+                serialize_type_decl(f, ctx, pointer_to(vm, var->ty), var->name);
+                fprintf(f, ";\n");
+                print_indent_level(f, 1);
+                fprintf(f, "%s = __builtin_malloc(sizeof(*%s));\n", var->name,
+                        var->name);
+                continue;
+            }
 
             print_indent_level(f, 1);
             serialize_hoisted_local_decl(f, vm, ctx, var);
@@ -1436,7 +1477,13 @@ static void serialize_init_bytes(FILE *f, VirtualMachine *vm,
 
     if (ty->kind == TY_BOOL || ty->kind == TY_CHAR || ty->kind == TY_SHORT ||
         ty->kind == TY_INT || ty->kind == TY_LONG || ty->kind == TY_ENUM ||
-        ty->kind == TY_PTR || ty->kind == TY_NULLPTR_T) {
+        ty->kind == TY_PTR || ty->kind == TY_NULLPTR_T ||
+        ty->kind == TY_BLOCK) {
+        // #965: TY_BLOCK is 8 bytes, pointer-shaped (see block_type(),
+        // type.c) -- a block value can only be a compile-time-constant
+        // global initializer as a null pointer anyway (the VM's own
+        // is_const_expr rejects a real block literal there before this is
+        // ever reached), so it reads exactly like TY_PTR.
         int64_t iv = 0;
         int     sz = ty->size < 8 ? ty->size : 8;
         memcpy(&iv, var->init_data + offset, sz);

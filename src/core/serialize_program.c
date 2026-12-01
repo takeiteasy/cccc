@@ -111,8 +111,22 @@ static void serialize_decimal_native_guard(FILE *f, SerializeContext *ctx) {
 static void rename_anon_globals(VirtualMachine *vm, Obj *prog,
                                 SerializeContext *ctx) {
     for (Obj *obj = prog; obj; obj = obj->next) {
-        if (obj->is_function)
+        // #965: a lifted block literal function (block_literal(), parse.c)
+        // is named ".L..N" from the same new_unique_name() counter as a
+        // string literal or compound literal, but it's a *function* -- the
+        // generic branch below is skipped for those (`obj->is_function`
+        // continues past it) since a real function normally already has a
+        // legal name. Rename it to a C-legal identifier here too, sharing
+        // the same counter; serialize_block_preamble() reuses this same
+        // numeric suffix for the function's paired env struct name, so the
+        // two stay paired without extra state.
+        if (obj->is_function) {
+            if (obj->is_block && obj->name[0] == '.')
+                serialize_rename_global(
+                    obj, arena_format(vm, "__cccc_block_%d",
+                                      ctx->anon_global_counter++));
             continue;
+        }
         if (obj->name[0] != '.' || obj->is_string_literal)
             continue;
         // new_gvar() (parse.c) defaults display_name to the same dotted
@@ -867,7 +881,8 @@ static void rename_colliding_static_names(VirtualMachine *vm, Obj *prog,
             obj_fn(obj)->gen_site && obj_fn(first)->gen_site
                 ? obj_fn(obj)->gen_input == obj_fn(first)->gen_input
                 : files_are_same(first_file, this_file);
-        bool nested_involved = obj->is_nested || first->is_nested;
+        bool nested_involved = (obj->is_nested && !obj->is_block) ||
+                               (first->is_nested && !first->is_block);
         if (same_file && !nested_involved)
             continue;
         serialize_rename_global(obj,
@@ -1769,9 +1784,11 @@ static int collect_captured_path(char *key, int keylen, void *val,
     return 0;
 }
 
-// Does `node` (or anything reachable from it) directly call `target` --
-// matched by identity against the callee's own ND_VAR. Mirrors
-// collect_node_types's traversal shape.
+// #965: does `node` (or anything reachable from it) directly call `target`
+// -- matched by identity against the callee's own ND_VAR, the shape
+// Block_copy(block) lowers to (parse.c). Mirrors collect_node_types's
+// traversal shape. Used only to decide whether serialize_block_preamble
+// needs to emit the native __cccc_block_copy_impl replacement.
 static bool node_calls_obj(Node *node, Obj *target) {
     if (!node)
         return false;
@@ -2407,10 +2424,11 @@ static bool has_colliding_user_typedef(SerializeContext *ctx, const char *name,
 // one of synth_typedef_headers' names whose alias line is being suppressed
 // -- i.e. reached the program only through the comptime splice described
 // above, with no user #include for serialize_synth_typedef_includes()
-// (below) to piggyback on. Walks PTR/ARRAY/VLA/FUNC types plus
-// struct/union member recursion (guarded by `seen`, since a self-referential
-// struct is a realistic shape to hit here, e.g. a linked-list node with a
-// `size_t` field alongside a `struct node *next`).
+// (below) to piggyback on. Mirrors type_mentions_block()'s PTR/ARRAY/VLA/
+// FUNC traversal shape, plus struct/union member recursion (guarded by
+// `seen`, since unlike type_mentions_block a self-referential struct is a
+// realistic shape to hit here, e.g. a linked-list node with a `size_t`
+// field alongside a `struct node *next`).
 static bool type_needs_synth_typedef_header(SerializeContext *ctx, Type *ty,
                                             const char *header, TypeVec *seen) {
     if (!ty)
@@ -2444,7 +2462,8 @@ static bool type_needs_synth_typedef_header(SerializeContext *ctx, Type *ty,
     return false;
 }
 
-// #1057: mirrors collect_node_types()'s traversal shape.
+// #1057: mirrors collect_node_types()'s traversal shape (see also #990/#993's
+// node_mentions_block, the same pattern for TY_BLOCK).
 static bool node_needs_synth_typedef_header(SerializeContext *ctx, Node *node,
                                             const char *header, TypeVec *seen) {
     if (!node)
@@ -2538,6 +2557,74 @@ static void serialize_synth_typedef_includes(FILE *f, SerializeContext *ctx,
         fprintf(f, "\n");
 }
 
+// #990/#993: does `ty` (or anything reachable from it) mention TY_BLOCK --
+// used to decide whether `struct __cccc_block` itself needs a definition
+// even when the TU declares no block *literal* (e.g. a function that only
+// takes a block parameter and calls Block_copy/Block_release/the block
+// itself). Mirrors collect_type()'s PTR/ARRAY/VLA/FUNC traversal shape, but
+// deliberately does NOT recurse into struct/union members: a block-typed
+// member is stored as a pointer, and any *use* of it (a read, a call)
+// necessarily produces an expression whose own ->ty is TY_BLOCK, which
+// node_mentions_block below already catches -- recursing into members here
+// would need a seen-set to be cycle-safe for no additional coverage.
+static bool type_mentions_block(Type *ty) {
+    if (!ty)
+        return false;
+    if (ty->kind == TY_BLOCK)
+        return true;
+    if (ty->kind == TY_PTR || ty->kind == TY_ARRAY || ty->kind == TY_VLA)
+        return type_mentions_block(ty->base);
+    if (ty->kind == TY_FUNC) {
+        if (type_mentions_block(ty->return_ty))
+            return true;
+        for (Type *p = ty->params; p; p = p->next)
+            if (type_mentions_block(p))
+                return true;
+    }
+    return false;
+}
+
+// #990/#993: mirrors collect_node_types()'s traversal shape to find any node
+// whose type -- or a var/member/func_ty attached to it -- mentions TY_BLOCK.
+static bool node_mentions_block(Node *node) {
+    if (!node)
+        return false;
+    if (type_mentions_block(node->ty))
+        return true;
+    if (node->var && type_mentions_block(node->var->ty))
+        return true;
+    if (node->member && type_mentions_block(node->member->ty))
+        return true;
+    if (node->func_ty && type_mentions_block(node->func_ty))
+        return true;
+
+    // #1005: no ND_SWITCH/ND_CASE special case (see collect_node_types());
+    // the generic traversal below already reaches every case via node->then.
+    return node_mentions_block(node->lhs) || node_mentions_block(node->rhs) ||
+           node_mentions_block(node_ctl(node)->cond) ||
+           node_mentions_block(node_ctl(node)->then) ||
+           node_mentions_block(node_ctl(node)->els) ||
+           node_mentions_block(node_ctl(node)->init) ||
+           node_mentions_block(node_ctl(node)->inc) ||
+           node_mentions_block(node->body) || node_mentions_block(node->args) ||
+           node_mentions_block(node->next);
+}
+
+// #990/#993: mirrors collect_obj_types()'s traversal shape.
+static bool obj_uses_block_type(Obj *obj) {
+    if (type_mentions_block(obj->ty))
+        return true;
+    if (node_mentions_block(obj_init(obj)->init_expr))
+        return true;
+    for (Obj *param = obj_fn(obj)->params; param; param = param->next)
+        if (type_mentions_block(param->ty))
+            return true;
+    for (Obj *local = obj_fn(obj)->locals; local; local = local->next)
+        if (type_mentions_block(local->ty))
+            return true;
+    return node_mentions_block(obj_fn(obj)->body);
+}
+
 // #1074: does `var` belong to `fn`'s own locals list (which, for a
 // function Obj, always includes its params and __static_link too -- see
 // parse_decl.c's `fn->params = vm->compiler.locals;`)? Independent copy of
@@ -2613,6 +2700,12 @@ bool nested_upvar_is_deferred(Obj *var) {
 // sized) before it ever reaches here, so nested_upvar_is_deferred() being
 // true is exactly the condition under which the erasure below applies.
 Type *nested_upvar_field_type(VirtualMachine *vm, Obj *var) {
+    // #1080: a __block-storage upvar's own C storage is already a pointer
+    // to the shared heap box (T *) -- the env field holding its address is
+    // one level deeper, T **, so serialize_nested_upvar_ref() can deref
+    // twice to reach the value.
+    if (var->is_block_var)
+        return pointer_to(vm, pointer_to(vm, var->ty));
     if (var->ty && var->ty->kind == TY_VLA)
         return pointer_to(vm, array_of(vm, var->ty->base, -1));
     if (obj_size(var)->deferred_vla_ptr_init)
@@ -2632,12 +2725,47 @@ Type *nested_upvar_field_type(VirtualMachine *vm, Obj *var) {
 // ancestor's env.
 static void record_nested_upvar(VirtualMachine *vm, SerializeContext *ctx,
                                 Obj *fn, Node *node, Obj *var) {
-    Obj *owner = NULL;
+    Obj *owner       = NULL;
+    Obj *block_owner = NULL;
     for (Obj *anc = obj_fn(fn)->parent_fn; anc; anc = obj_fn(anc)->parent_fn) {
         if (nested_var_is_own(anc, var)) {
             owner = anc;
             break;
         }
+        // #1081: a block ancestor that does NOT directly own `var` is a
+        // hard boundary for outward resolution -- `var` belongs to one of
+        // ITS OWN ancestors, which this climb must not chase past. Rather
+        // than an env-struct upvar of the real, further-out owner, `var`
+        // was already captured transitively by this block at parse time
+        // (block_literal()'s nested_children climb, parse_blocks.c) the
+        // exact same way a sibling direct block read already sees it --
+        // and must be read the same way here too (serialize_nested_upvar_
+        // ref(), block_ancestor_desc_ptr_expr()), by-value snapshot rather
+        // than a live read of the real owner's frame (no reference
+        // implementation to defer to for this combination -- internal
+        // consistency with the block's own direct captures is the spec).
+        // A block ancestor that DOES directly own `var` (its own local/
+        // param, matched by nested_var_is_own above first) is a distinct,
+        // already-correct shape -- see this function's own upvar-of-a-
+        // block-owner arm below, unaffected by this branch.
+        if (anc->is_block) {
+            block_owner = anc;
+            break;
+        }
+    }
+    if (block_owner) {
+        // Nothing to register here -- serialize_nested_upvar_ref() finds
+        // the same block ancestor independently at each read site and
+        // reads `var` out of its own capture descriptor. Validate now,
+        // at the point a diagnostic can still point at the reference,
+        // that the capture the read side will assume really exists.
+        if (block_capture_index(block_owner, var) < 0)
+            error_tok(vm, node->tok ? node->tok : fn->tok,
+                      "internal error: '%s' is read by a nested function "
+                      "through block ancestor but was never captured by "
+                      "it (#1081)",
+                      var->name);
+        return;
     }
     if (!owner)
         return; // defensive only -- the real scope chain guarantees this
@@ -2694,6 +2822,23 @@ static void record_nested_upvar(VirtualMachine *vm, SerializeContext *ctx,
         add_nested_upvar(&e->upvars, &e->upvars_len, &e->upvars_cap, var);
         return;
     }
+    // #965/#1080: a block descriptor local itself (block_desc_of) has no
+    // meaningful "value" to hand across a static link -- reject that one
+    // shape outright. A __block-storage local's own C storage is already a
+    // pointer (its slot holds the shared heap box), so the env field for it
+    // is one level of indirection deeper (`T **` instead of `T *`,
+    // serialize_nested_preamble()) and every read/write goes through an
+    // extra dereference (serialize_nested_upvar_ref()) -- no longer
+    // rejected as of #1080.
+    if (obj_blk(var)->block_desc_of) {
+        error_tok(vm, node->tok ? node->tok : fn->tok,
+                  "cannot serialize to native code: a block literal's own "
+                  "descriptor local '%s' cannot be captured by a nested "
+                  "function's static link (#1074)",
+                  var->name);
+        return;
+    }
+
     NestedEnvEntry *e = find_or_create_nested_env(vm, ctx, owner);
     add_nested_upvar(&e->upvars, &e->upvars_len, &e->upvars_cap, var);
 }
@@ -2716,13 +2861,20 @@ static void collect_nested_refs(VirtualMachine *vm, SerializeContext *ctx,
         if (node->kind == ND_VAR && node->var) {
             // #1074: the "is this an upvar of an ancestor" question only
             // makes sense when `fn` is itself a nested function -- pass 2
-            // walks EVERY function's body (including ordinary top-level
-            // functions) so the reference-check below reaches every context
-            // a bad reference could appear in.
-            if (fn->is_nested && node->var->is_local &&
+            // now walks EVERY function's body (including ordinary
+            // top-level functions and Apple block literals, is_block,
+            // which are their own separate Obj too) so the reference-check
+            // below reaches every context a bad reference could appear in,
+            // but a block's own capture of an outer local (block_fn's
+            // locals never include what it captures either, by the same
+            // shape) is a completely different, already-correct mechanism
+            // (serialize_block_capture_ref) -- not an upvar, and must not
+            // be misdetected as one here.
+            if (fn->is_nested && !fn->is_block && node->var->is_local &&
                 !nested_var_is_own(fn, node->var))
                 record_nested_upvar(vm, ctx, fn, node, node->var);
-            else if (node->var->is_function && node->var->is_nested)
+            else if (node->var->is_function && node->var->is_nested &&
+                     !node->var->is_block)
                 error_tok(vm, node->tok ? node->tok : fn->tok,
                           "cannot serialize to native code: a reference to "
                           "nested function '%s' is only supported as the "
@@ -2733,10 +2885,55 @@ static void collect_nested_refs(VirtualMachine *vm, SerializeContext *ctx,
                           node->var->name);
         }
 
+        // #1080 (was a #1074-follow-up rejection): a block literal directly
+        // inside a genuinely nested function (fn->is_nested && !fn->is_block)
+        // that captures a variable belonging to one of THAT function's own
+        // ancestors (an upvar of `fn`, not `fn`'s own local) now registers
+        // the capture as an upvar of the real owner, exactly like a bare
+        // ND_VAR reference above -- ND_BLOCK_LITERAL's own serialize_expr
+        // case grows a matching source arm that reads it back out through
+        // the same env chase (nested_env_ptr_expr) instead of printing an
+        // unnameable `cap->name`.
+        if (node->kind == ND_BLOCK_LITERAL && fn->is_nested && !fn->is_block) {
+            for (int __bc_i = 0; __bc_i < node_misc(node)->num_block_captures;
+                 __bc_i++) {
+                Obj *cap = node_misc(node)->block_captures[__bc_i];
+                if (cap->is_local && !nested_var_is_own(fn, cap))
+                    record_nested_upvar(vm, ctx, fn, node, cap);
+            }
+        }
+
         bool lhs_is_direct_nested_call =
             node->kind == ND_FUNCALL && node->lhs &&
             node->lhs->kind == ND_VAR && node->lhs->var &&
-            node->lhs->var->is_function && node->lhs->var->is_nested;
+            node->lhs->var->is_function && node->lhs->var->is_nested &&
+            !node->lhs->var->is_block;
+        // #1081 residual (tracked separately, not fixed here): calling a
+        // nested function whose own parent sits beyond a block ancestor of
+        // `fn` (a sibling/cousin call reached only by climbing OUT of a
+        // block first) needs the block's *enclosing frame*, which a
+        // heap-copyable block's descriptor deliberately never stores (the
+        // same reason a plain variable read through such a chain is
+        // rejected in codegen -- see emit_static_chain_var_addr's own
+        // #1081 fix, codegen_addr.c). serialize_expr's ND_FUNCALL case
+        // (nested_env_ptr_expr) has no equivalent fix, so reject here
+        // rather than let it cast a block descriptor as if it were an
+        // ordinary nested-function env struct.
+        if (lhs_is_direct_nested_call && fn->is_nested && !fn->is_block &&
+            obj_fn(node->lhs->var)->parent_fn != fn) {
+            for (Obj *anc = obj_fn(fn)->parent_fn;
+                 anc && anc != obj_fn(node->lhs->var)->parent_fn;
+                 anc = obj_fn(anc)->parent_fn)
+                if (anc->is_block) {
+                    error_tok(vm, node->tok ? node->tok : fn->tok,
+                              "cannot serialize to native code: calling "
+                              "nested function '%s', whose own parent is "
+                              "beyond a block ancestor, is not supported "
+                              "(#1081 residual)",
+                              node->lhs->var->name);
+                    break;
+                }
+        }
         if (!lhs_is_direct_nested_call)
             collect_nested_refs(vm, ctx, fn, node->lhs);
         collect_nested_refs(vm, ctx, fn, node->rhs);
@@ -2842,7 +3039,12 @@ static void hoist_compiler_temp_anon_types(FILE *f, VirtualMachine *vm,
 static void serialize_nested_preamble(FILE *f, VirtualMachine *vm,
                                       SerializeContext *ctx, Obj *prog) {
     for (Obj *obj = prog; obj; obj = obj->next) {
-        if (!obj->is_function || !obj->is_nested || !obj_fn(obj)->body)
+        // is_block reuses is_nested for VM codegen purposes (parse_blocks.c)
+        // -- a block literal is not one of "our" nested functions (it has
+        // its own complete, separate lowering, #965) and must not trigger
+        // creating an env for its parent here.
+        if (!obj->is_function || !obj->is_nested || obj->is_block ||
+            !obj_fn(obj)->body)
             continue;
         bool reachable = !ctx->generated_only || obj->is_macro_generated;
         if (!reachable)
@@ -2872,7 +3074,7 @@ static void serialize_nested_preamble(FILE *f, VirtualMachine *vm,
         // loop never runs, `owner` stays NULL, record_nested_upvar()
         // returns immediately) so this is safe to run unconditionally.
         collect_nested_refs(vm, ctx, obj, obj_fn(obj)->body);
-        if (obj->is_nested)
+        if (obj->is_nested && !obj->is_block)
             for (Obj *var = obj_fn(obj)->locals; var; var = var->next)
                 if (!var->is_param)
                     collect_vla_extent_refs(vm, ctx, obj, var->ty);
@@ -2905,6 +3107,173 @@ static void free_nested_envs(SerializeContext *ctx) {
     for (int i = 0; i < ctx->nested_envs_len; i++)
         free(ctx->nested_envs[i].upvars);
     free(ctx->nested_envs);
+}
+
+// #965: emits, once, everything a lowered block literal needs at file
+// scope: the common-initial-sequence `struct __cccc_block` every env
+// struct shares (so a block value's pointer type is well-defined
+// regardless of which block literal produced it), one
+// `struct __cccc_block_env_N` per block function (its captures, in the
+// exact order codegen's descriptor layout uses -- ND_BLOCK_LITERAL,
+// codegen.c), and -- only if Block_copy/Block_release is actually
+// reachable -- a native replacement for the VM-only __cccc_block_copy_impl
+// FFI shim (its real implementation, src/stdlib/stdlib.c, exists only
+// inside the VM's host runtime and would otherwise leave a call to an
+// undeclared symbol in the generated C) / an `extern void free(void *);`
+// declaration (#990: vm->compiler.builtin_free has no obj->tok, so the
+// prototype pass's from_primary filter always drops it). Runs after
+// rename_anon_globals() (block functions already have their final
+// __cccc_block_N names) and before type/prototype collection, so both the
+// generated_only and normal cc_serialize_program branches share it -- a
+// macro-generated block literal (via Quote(), unlikely but not excluded)
+// gets the same treatment as an ordinary one.
+//
+// #990/#993: `struct __cccc_block` itself, and the copy-impl/free
+// declarations, are needed even in a TU with no block *literal* at all --
+// e.g. a function that only takes a block parameter and calls
+// Block_copy/Block_release/the block itself. Gated on `any_block ||
+// uses_block_type || copy_used || release_used` rather than `any_block`
+// alone; the env-struct loop (and its #989 hoist pass) still only makes
+// sense when there's an actual block literal to describe, so those stay
+// gated on `any_block`.
+static void serialize_block_preamble(FILE *f, VirtualMachine *vm,
+                                     SerializeContext *ctx, Obj *prog) {
+    bool any_block       = false;
+    bool uses_block_type = false;
+    for (Obj *obj = prog; obj; obj = obj->next) {
+        if (obj->is_function && obj->is_block)
+            any_block = true;
+        if (vm->compiler.any_block_type && obj_uses_block_type(obj))
+            uses_block_type = true;
+        if (any_block && uses_block_type)
+            break;
+    }
+
+    // #990: gated on the same `reachable` condition the #989 hoist loop
+    // below uses -- under generated_only (-c=generated), a call inside an
+    // ordinary (non-macro-generated) function never reaches the output, so
+    // scanning it here would emit a copy-impl/free declaration nothing
+    // actually calls.
+    bool copy_used    = false;
+    bool release_used = false;
+    for (Obj *obj = prog; obj && (!copy_used || !release_used);
+         obj      = obj->next) {
+        if (!obj->is_function || !obj_fn(obj)->body)
+            continue;
+        bool reachable = !ctx->generated_only || obj->is_macro_generated;
+        if (!reachable)
+            continue;
+        if (!copy_used && vm->compiler.builtin_block_copy)
+            copy_used = node_calls_obj(obj_fn(obj)->body,
+                                       vm->compiler.builtin_block_copy);
+        if (!release_used && vm->compiler.builtin_free)
+            release_used =
+                node_calls_obj(obj_fn(obj)->body, vm->compiler.builtin_free);
+    }
+
+    if (!any_block && !uses_block_type && !copy_used && !release_used)
+        return;
+
+    fprintf(f, "struct __cccc_block { void *__invoke; long __size; };\n\n");
+
+    if (!any_block)
+        goto emit_copy_and_free;
+
+    // #989: hoist every capture's own struct/union/enum type to file scope
+    // -- if it was declared inside a function, this env struct (below) is
+    // emitted ahead of the function that would otherwise bring its tag into
+    // scope, and serialize_type/serialize_anon_aggregate would otherwise
+    // silently inline a fresh, nominally-distinct anonymous copy of the
+    // body at each use site (confirmed via a real clang "assigning to ...
+    // from incompatible type" error before this fix landed). Must run
+    // before the env-struct loop below so the definitions are already in
+    // ctx->hoisted (and already emitted) by the time serialize_type_decl
+    // needs to spell a capture's field. Gated on the same `reachable`
+    // condition the emit-event loop further down uses to decide what
+    // actually reaches the output (#969's precedent: hoist only what is
+    // actually serialized, not what merely exists in `prog`) -- under
+    // generated_only (-c=generated), an ordinary (non-macro-generated)
+    // block's code is never emitted at all, so hoisting its capture's type
+    // here would push a real file-scope tag into output that could collide
+    // with the consumer's own.
+    for (Obj *obj = prog; obj; obj = obj->next) {
+        if (!obj->is_function || !obj->is_block)
+            continue;
+        bool reachable = !ctx->generated_only || obj->is_macro_generated;
+        if (!reachable)
+            continue;
+        for (int i = 0; i < obj_blk(obj)->num_captures; i++)
+            hoist_local_type_to_file_scope(f, vm, ctx,
+                                           obj_blk(obj)->captures[i]->ty);
+    }
+
+    static const char *BLOCK_FN_PREFIX = "__cccc_block_";
+    size_t             prefix_len      = strlen(BLOCK_FN_PREFIX);
+
+    for (Obj *obj = prog; obj; obj = obj->next) {
+        if (!obj->is_function || !obj->is_block)
+            continue;
+
+        // obj->name was rewritten to "__cccc_block_<N>" by
+        // rename_anon_globals() just above -- reuse its numeric suffix so
+        // the env struct name pairs with it without extra state.
+        const char *suffix =
+            (strncmp(obj->name, BLOCK_FN_PREFIX, prefix_len) == 0)
+                ? obj->name + prefix_len
+                : obj->name;
+        char *env_name = arena_format(vm, "struct __cccc_block_env_%s", suffix);
+
+        fprintf(f, "%s {\n    void *__invoke;\n    long __size;\n", env_name);
+        for (int i = 0; i < obj_blk(obj)->num_captures; i++) {
+            Obj *cap = obj_blk(obj)->captures[i];
+
+            // #989: a capture whose own struct/union/enum type was declared
+            // inside a function is already hoisted to file scope (with
+            // renaming on collision) by the loop above, before this one
+            // runs -- see hoist_local_type_to_file_scope(). Previously
+            // (#965) this was a hard error; the fix landed here.
+            Type *field_ty =
+                cap->is_block_var ? pointer_to(vm, cap->ty) : cap->ty;
+            char field_name[32];
+            snprintf(field_name, sizeof(field_name), "__cap%d", i);
+            fprintf(f, "    ");
+            serialize_type_decl(f, ctx, field_ty, field_name);
+            fprintf(f, ";\n");
+        }
+        fprintf(f, "};\n\n");
+
+        if (ctx->block_envs_len == ctx->block_envs_cap) {
+            ctx->block_envs_cap =
+                ctx->block_envs_cap ? ctx->block_envs_cap * 2 : 8;
+            ctx->block_envs = realloc(ctx->block_envs, sizeof(BlockEnvEntry) *
+                                                           ctx->block_envs_cap);
+        }
+        ctx->block_envs[ctx->block_envs_len].block_fn        = obj;
+        ctx->block_envs[ctx->block_envs_len].env_struct_name = env_name;
+        ctx->block_envs_len++;
+    }
+
+emit_copy_and_free:
+    if (copy_used) {
+        fprintf(f,
+                "static void *__cccc_block_copy_impl(void *__d) {\n"
+                "    long __n = ((struct __cccc_block *)__d)->__size;\n"
+                "    void *__c = __builtin_malloc((unsigned long)__n);\n"
+                "    if (__c) __builtin_memcpy(__c, __d, (unsigned long)__n);\n"
+                "    return __c;\n"
+                "}\n\n");
+    }
+    // #990: vm->compiler.builtin_free is a synthesized `free` prototype
+    // with no obj->tok (parse.c's Block_release path falls back to it when
+    // no user-visible `free` is in scope, #458) -- the prototype pass's
+    // from_primary filter always drops a tok-less Obj, so without this the
+    // generated C called an undeclared `free`. A redundant declaration
+    // here is always compatible with a real <stdlib.h> one if both end up
+    // in the output (builtin_free is only ever used when parse.c found no
+    // user `free`, so there is nothing for this to conflict with in
+    // practice either way).
+    if (release_used)
+        fprintf(f, "extern void free(void *);\n\n");
 }
 
 // #999: a `static` function with a body, declared in a plain #include'd
@@ -5486,6 +5855,31 @@ void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
             fprintf(f, "\n");
     }
 
+    // #965/#993: block env structs (see serialize_block_preamble) are
+    // emitted once both mechanisms that can bring a *capture's* type into
+    // scope have already run: serialize_type_defs_for_owner(f, &ctx, NULL)
+    // (file-scope struct/union/enum definitions -- including a
+    // cccc-only-routed include's type, which #896 deliberately re-derives
+    // here rather than re-emitting its #include) and, in the
+    // !generated_only branch, the #include replay further down (a plain
+    // captured header like <time.h>). Originally this call sat ahead of
+    // everything (see history) -- a by-value capture of a *header-declared*
+    // type (e.g. `struct tm`) was serialized while that type wasn't
+    // complete yet, the mirror image of the function-local-type problem
+    // #989 fixed (there the env struct was ahead of the declaring function;
+    // here it needed to be *behind* whichever mechanism brings the header
+    // type into scope). Moving the include replay alone is not sufficient:
+    // a cccc-only-routed include's type reaches the output via
+    // serialize_type_defs_for_owner, not the replay (#896), so both must
+    // precede this call. Placed identically in both branches below, right
+    // after each one's own serialize_type_defs_for_owner call.
+    //
+    // This flips the #989 hoist (inside serialize_block_preamble) relative
+    // to serialize_type_defs_for_owner: a function-local capture type still
+    // has owner_fn != NULL when the file-scope pass above runs, so it's
+    // skipped there (not yet hoisted), then hoisted/emitted here -- verified
+    // no double-emission against the #989 regression case.
+    //
     // #1241: a shared-block header's typedef/tag can be referenced by a
     // *published global's* forward declaration (the #928 loop just below) or
     // by serialize_type_defs_for_owner/serialize_nested_preamble themselves,
@@ -5547,6 +5941,7 @@ void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
 
         serialize_synth_f2i_helpers(f, &ctx, prog, true);
         serialize_type_defs_for_owner(f, &ctx, NULL);
+        serialize_block_preamble(f, vm, &ctx, prog);
         serialize_nested_preamble(f, vm, &ctx, prog);      // #1074
         hoist_compiler_temp_anon_types(f, vm, &ctx, prog); // #1186
         hoist_static_local_types(f, vm, &ctx, prog);
@@ -5704,6 +6099,7 @@ void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
         free(ctx.tags);
         free(ctx.typedefs);
         free(ctx.captured_paths);
+        free(ctx.block_envs);
         free_nested_envs(&ctx);
         free(ctx.hoisted.data);
         free(ctx.emitted_defs.data);
@@ -6071,6 +6467,11 @@ void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
     if (!generated_only)
         serialize_dlfcn_shims(f, vm, prog);
 
+    // #965/#993: see the comment on the generated_only branch's own call
+    // above -- must run after both the #include replay and the file-scope
+    // type-def pass just above, so a capture's type (however it reaches the
+    // output) is already visible.
+    serialize_block_preamble(f, vm, &ctx, prog);
     serialize_nested_preamble(f, vm, &ctx, prog);      // #1074
     hoist_compiler_temp_anon_types(f, vm, &ctx, prog); // #1186
     hoist_static_local_types(f, vm, &ctx, prog);
@@ -6157,6 +6558,7 @@ void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
                     continue;
                 Obj *target = serialize_find_global(vm, *rel->label);
                 if (!target || !target->is_function ||
+                    target == vm->compiler.builtin_block_copy ||
                     obj_vec_contains(&reloc_fns, target))
                     continue;
                 // #1151: a header-supplied declaration (either a `static`
@@ -6228,6 +6630,17 @@ void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
         if (obj_is_build_fn(vm, obj))
             continue;
         if (no_emit_tests && obj_is_test_fn(vm, obj))
+            continue;
+        // #965: __cccc_block_copy_impl is a VM-only FFI shim (its real
+        // implementation is host-side, src/stdlib/stdlib.c) -- it has no
+        // obj->tok (none is set for this builtin prototype, see its
+        // registration in parse.c), so the from_primary check just
+        // below already leaves it unemitted here in practice. Skip it
+        // explicitly regardless, so a native replacement is only ever
+        // supplied by serialize_block_preamble's own static definition
+        // (emitted when Block_copy is actually reachable) and this loop
+        // can never introduce a second, conflicting extern declaration.
+        if (obj == vm->compiler.builtin_block_copy)
             continue;
         // #999: a header-sourced `static` definition is already supplied
         // by that header's own replayed #include text -- see
@@ -6341,6 +6754,7 @@ void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
     free(ctx.tags);
     free(ctx.typedefs);
     free(ctx.captured_paths);
+    free(ctx.block_envs);
     free_nested_envs(&ctx);
     free(ctx.hoisted.data);
     free(ctx.emitted_defs.data);
