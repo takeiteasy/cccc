@@ -71,6 +71,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 - Removed: the `AsmTemplate`, `AsmOperandConstraint` and other `Asm*` inline-asm accessors, and `MarkAsBuildTarget` (use `AddAttribute(fn, "cccc::build_target(kind=native)")`).
 
+- Fixed: under `-c=native`, `tss_create` wrote the host's key into the `tss_t`, which overran it on macOS, where `pthread_key_t` is eight bytes and `tss_t` is four.
+
 ## [0.37.1] - 2026-11-24
 
 - Added: `-Wpedantic` warns about `T(args)` and `Name<T>(args)` as a constructor call, and `-Werror=pedantic` rejects it; `T.new(args)` is not diagnosed.

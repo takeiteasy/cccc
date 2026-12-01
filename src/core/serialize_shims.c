@@ -232,42 +232,25 @@ void serialize_native_accessor_shims(FILE *f, Obj *prog) {
         fprintf(f, "\n");
 }
 
-// #1088: real definitions for the C11 <threads.h> family (thrd_*/mtx_*/
-// cnd_*/tss_*/call_once) under -c=native. <threads.h> is on
-// is_cccc_supplied_only_header() (preprocess.c) -- its own #include is
-// suppressed and its types (mtx_t/cnd_t/thrd_t/tss_t/etc) are re-derived like
-// any other cccc-only header, but until now no *definition* of any of these
-// functions existed anywhere reachable from the generated TU: they're VM
-// cfuncs (src/stdlib/pthread.c), and a native binary has no VM to call into
-// -- every use failed at the host linker with an undefined symbol.
+// Real definitions for the C11 <threads.h> family (thrd_*/mtx_*/cnd_*/tss_*/
+// call_once) under -c=native. <threads.h> is on is_cccc_supplied_only_header()
+// (preprocess.c), so its own #include is suppressed and its types are
+// re-derived. The functions are VM cfuncs (src/stdlib/pthread.c), which a
+// native binary cannot call.
 //
-// Deliberately a self-contained shim written over the real host <pthread.h>
-// (already replayed via the #1022-widened auto-capture gate,
-// preprocess.c:5304), NOT a #include_next hand-off onto a real host
-// <threads.h> -- two reasons,
-// both load-bearing (user sign-off): (1) CCCC's own thrd_error/thrd_timedout/
-// thrd_busy/thrd_nomem encoding (include/threads.h) does not match glibc's,
-// and those values are folded to bare integer literals at guest compile
-// time, so any comparison other than `!= thrd_success` would silently change
-// meaning once glibc's own enum reached the output -- the same FP_*/isnan
-// asymmetry native_accessor_shims's own comment documents above; (2) Darwin
-// has no <threads.h> at all, so a hand-off would leave macOS permanently
-// unsupported. A self-contained shim closes both platforms in one change,
-// consulting the host's own <threads.h> on neither.
+// The shims are written over the host <pthread.h> instead of handing off to a
+// host <threads.h>: cccc's thrd_error/thrd_timedout/thrd_busy/thrd_nomem
+// encoding (include/threads.h) differs from glibc's and is folded to integer
+// literals at guest compile time, and Darwin has no <threads.h>.
 //
-// Each function below is a near-verbatim port of its VM cfunc counterpart in
-// src/stdlib/pthread.c (named in each comment), minus the GIL save/release
-// dance and the --thread-safety lock-order bookkeeping -- both meaningless
-// without a VM -- but NOT a verbatim port of the VM's lazy mtx_t/cnd_t
-// handle allocation: ensure_mtx/ensure_cond (pthread.c:991/463) are
+// Each function is a near-verbatim port of its VM cfunc in
+// src/stdlib/pthread.c, minus the GIL and --thread-safety bookkeeping. The
+// exception is lazy mtx_t/cnd_t allocation: ensure_mtx/ensure_cond are
 // check-then-malloc-then-store, safe only because the GIL serializes every
-// VM cfunc call. Two real threads racing that check under -c=native's actual
-// parallelism could each allocate a host mutex and store its own, silently
-// locking two different mutexes -- a wrong answer, not a crash, and the
-// wrong side of this batch's own "works on the VM -> correct natively" bar.
-// __cccc_ensure_mtx/__cccc_ensure_cnd below use a real atomic
-// compare-exchange on the ->__handle field instead, so exactly one raced
-// allocation wins and every other caller adopts it.
+// VM cfunc call. Two native threads racing that check could each store their
+// own host mutex and lock two different ones, so
+// __cccc_ensure_mtx/__cccc_ensure_cnd use an atomic compare-exchange on the
+// ->__handle field: one allocation wins and every other caller adopts it.
 // #1141 generalized this from a threads.h-only helper (originally
 // threads_shim_fn_is_used) to also serve serialize_uchar_shims below --
 // same "declared-only, cccc-only-header-sourced, actually used" test,
@@ -412,15 +395,11 @@ void serialize_threads_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
     // capture, following the __cccc_iseqsig_* precedent above -- harmless if
     // repeated thanks to each header's own include guard.
     fprintf(f, "%s", CCCC_SHIM_threads_includes);
-    // #1054-class hazard: CCCC's own bundled include/string.h has no
-    // #include_next hand-off, so a plain `#include` of it here (under the
-    // same -I./include forwarding every other replayed header sees) would
-    // re-pull CCCC's own polyfill copy over the real one. sched_yield() is
-    // declared directly instead (POSIX-portable, no header needed); memcpy
-    // is replaced by the portable __builtin_memcpy below, avoiding
-    // <string.h> entirely.
-    // call_once's spin-wait (below) also needs sched_yield -- see its own
-    // comment for why.
+    // cccc's bundled include/string.h has no #include_next hand-off, so a
+    // plain `#include` of it here would pull cccc's copy over the host's.
+    // sched_yield() is declared directly and memcpy is replaced by
+    // __builtin_memcpy, avoiding <string.h> entirely. call_once's spin-wait
+    // also needs sched_yield.
     if (use_thrd_yield || use_call_once)
         fprintf(f, "extern int sched_yield(void);\n");
     // <stdatomic.h> is NOT usable here for the same reason <string.h>
@@ -509,10 +488,11 @@ void serialize_threads_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
         // no pthread_mutex_timedlock at all.
         //
         // The macOS branch's clock_gettime(CLOCK_REALTIME, ...) reaches the
-        // host's own declaration through the replayed <pthread.h> chain;
-        // <time.h> is not on this function's #include list (same #1054-class
-        // hazard as <string.h>). CLOCK_REALTIME is spelled as its literal 0
-        // (the same on glibc and Darwin; this branch never runs on Linux).
+        // host's declaration through the replayed <pthread.h> chain;
+        // <time.h> is not on this function's #include list (cccc's bundled
+        // copy would shadow the host's, as with <string.h>). CLOCK_REALTIME
+        // is spelled as its literal 0 (the same on glibc and Darwin; this
+        // branch never runs on Linux).
         fprintf(f, "%s", CCCC_SHIM_threads_mtx_timedlock);
     if (use_mtx_unlock)
         fprintf(f, "%s", CCCC_SHIM_threads_mtx_unlock);
@@ -535,10 +515,8 @@ void serialize_threads_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
 
     // ---- Thread-specific storage (port of pthread.c:1180-1195) ----
     // tss_dtor_t (`void (*)(void *)`) matches pthread's own destructor
-    // signature, so these forward straight through.
-    // TODO(#22): tss_t is `unsigned int` (include/threads.h) but macOS's
-    // pthread_key_t is `unsigned long`, so tss_create overruns *key there;
-    // create into a local pthread_key_t and narrow.
+    // signature. tss_t is `unsigned int` but macOS's pthread_key_t is
+    // `unsigned long`, so tss_create narrows through a local key.
     if (use_tss_create)
         fprintf(f, "%s", CCCC_SHIM_threads_tss_create);
     if (use_tss_get)

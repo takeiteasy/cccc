@@ -1,3 +1,7 @@
 int tss_create(tss_t *key, tss_dtor_t dtor) {
-    return pthread_key_create(key, dtor) == 0 ? 0 : 1;
+    pthread_key_t k;
+    if (pthread_key_create(&k, dtor) != 0)
+        return 1;
+    *key = (tss_t)k;
+    return 0;
 }
