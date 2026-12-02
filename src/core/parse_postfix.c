@@ -2594,10 +2594,9 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
     }
 
     // __builtin_alloca_with_align(size, align) -> dynamic stack allocation
-    // align is in bits and must be a constant; only 16-byte (128-bit) alignment
-    // is guaranteed by the VM arena. Finer alignment is silently ignored.
-    // PLACEHOLDER: actual alignment enforcement not implemented; see ticket for
-    // follow-up if needed.
+    // align is in bits and must be a constant.
+    // TODO(#60): the alignment is discarded; only the VM arena's 16 bytes are
+    // guaranteed.
     if (equal(tok, "__builtin_alloca_with_align")) {
         tok      = skip(vm, tok->next, "(");
         Node *sz = assign(vm, &tok, tok);
