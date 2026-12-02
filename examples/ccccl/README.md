@@ -59,6 +59,7 @@ cccc -Iexamples/ccccl/include/ccccl -Iexamples/ccccl/runtime \
 ## Limits
 
 - Operand counts are not checked: `(car)` ends in `compile-time macro
-  'ccccl_lisp' aborted` rather than naming the form.
+  'ccccl_lisp' aborted` rather than naming the form
+  ([#58](https://github.com/takeiteasy/cccc/issues/58)).
 - Fixed-size arenas (`CL_MAX_*`, `CCCCL_RT_*`): 64 functions and 4096
   expressions per block, no garbage collection.

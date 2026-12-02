@@ -55,15 +55,9 @@ LObj *ccccl_nth(LObj *list, int k);
 LObj *ccccl_closure(CccclFn fn, LObj *captures);
 LObj *ccccl_apply(LObj *f, LObj *args);
 
-/* LABEL's own name is bound to the closure *inside its own body*, but the
- * capture list is built before the closure exists (see the README's
- * "LABEL" section). ccccl_capture_set patches slot `k` of an
- * already-built capture list in place after the closure is created.
- * ccccl_closure_self is the composed, self-contained form: `captures`
- * carries a placeholder (typically ccccl_nil) at index `self_slot`, and
- * the returned closure has already been patched into it — a single pure
- * expression at the call site, no separate statement to sequence after
- * ccccl_closure. */
+/* LABEL binds its name to the closure inside its own body, but the captures
+ * exist before the closure does: ccccl_capture_set patches slot `k`, and
+ * ccccl_closure_self makes the closure and patches it into `self_slot`. */
 void ccccl_capture_set(LObj *captures, int k, LObj *v);
 LObj *ccccl_closure_self(CccclFn fn, LObj *captures, int self_slot);
 

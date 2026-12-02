@@ -184,7 +184,7 @@ typedef struct Scope {
  * read at the closure's creation site. This is what makes an arbitrarily
  * (lexically) nested LAMBDA capture a grandparent's variable: each
  * intermediate scope gets its own capture binding, transitively, purely as
- * a side effect of this recursion -- see README.md's "Closures" section. */
+ * a side effect of this recursion. */
 static int resolve_symbol(CccclPlan *p, Scope *sc, const char *name) {
     int i;
     for (i = sc->active_len - 1; i >= 0; i--) {
@@ -270,11 +270,9 @@ int ccccl_form_is_define(CccclForm *form) {
            ccccl_form_is_atom(form->car, "DEFINE");
 }
 
-/* Lowers a LAMBDA/LABEL form's params+body into `fn` (already created by
- * the caller via ccccl_new_fn), linked into the scope chain via `parent`.
- * `label_name`, if non-NULL, additionally binds that name to the closure
- * itself inside its own body (see README.md's "LABEL" section and
- * ccccl_rt.h's ccccl_capture_set). */
+/* Lowers a LAMBDA/LABEL's params and body into `fn`, linked into the scope
+ * chain via `parent`. `label_name`, if non-NULL, also binds that name to the
+ * closure inside its own body. */
 static void ccccl_lower_fn_body(CccclPlan *p, CccclPlanFn *fn, Scope *parent,
                                 CccclForm *params, CccclForm *body,
                                 const char *label_name) {
@@ -368,6 +366,7 @@ static int ccccl_lower_expr(CccclPlan *p, Scope *sc, CccclForm *e,
         if (head->kind != CL_FORM_ATOM)
             goto application;
 
+        // TODO: operand counts are unchecked (#58); report the form.
 #define UNARY(NAME, KIND)                                                      \
     if (strcmp(head->atom, NAME) == 0) {                                       \
         int idx         = ccccl_new_expr(p, KIND);                             \

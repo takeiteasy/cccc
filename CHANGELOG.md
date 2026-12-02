@@ -13,7 +13,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 - Added: token quotes. Backtick text inside a comptime function is a `Token *` template with `${...}` splices, read and built with `Tokenize` and the `Tok*` cursor functions.
 
-- Added: `examples/ccccl/`, a Lisp compiled to C, is a `lisp` reader. Its top level holds only `define` forms.
+- Changed: `examples/ccccl/`, a Lisp compiled to C, is a `lisp` reader written inline in a C file. Reading `.lisp` files through `CCCCL_LISP_PATH`, its `build.c` and the example programs, and top-level expressions with a synthesized `main` are removed.
 
 - Fixed: in the VM, a function built by a file-scope comptime call read and wrote the wrong memory for a global declared `extern` in a `shared` block.
 

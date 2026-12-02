@@ -302,14 +302,8 @@ Node *ccccl_emit_stmt(CccclPlan *plan, CccclPlanFn *fn, Node **bn,
     }
 }
 
-/* Whether `idx` (in tail position within `fn`) reaches a self tail call
- * anywhere along the paths lowering actually marks tail: IF's two
- * branches, COND's clause values, LET's body, PROGN's last form. Anywhere
- * else a CK_CALL_DIRECT node's is_self_tail is never set (lowering only
- * sets it under is_tail), so those paths need no separate check. Decides
- * whether ccccl_emit_function wraps the whole body in `for (;;) { ... }`
- * -- the `continue;` self-tail-call emission has no loop to continue
- * without it. */
+/* Whether a self tail call is reachable from `idx`, so that the body needs the
+ * repeat loop. */
 [[cccc::comptime]]
 int ccccl_has_tail_call(CccclPlan *plan, int idx) {
     CccclExpr *e = &plan->exprs[idx];
