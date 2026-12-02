@@ -99,6 +99,10 @@ static Token *copy_range(VirtualMachine *vm, Token *from, Token *to) {
     return finish_list(vm, &head, cur);
 }
 
+Token *cc_one_token_list(VirtualMachine *vm, Token *tok) {
+    return tok ? copy_range(vm, tok, tok->next) : NULL;
+}
+
 // An error with no token of its own points at the macro call.
 static noreturn void fail(VirtualMachine *vm, Token *tok, const char *message) {
     if (!tok)

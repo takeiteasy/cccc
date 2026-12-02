@@ -215,7 +215,7 @@ const char *__builtin_gensym(const char *prefix) {
 CC_BUILTIN(__builtin_ast_current_token, 0);
 Token *__builtin_ast_current_token(void) {
     VirtualMachine *vm = __builtin_current_vm;
-    return vm ? vm->compiler.macro_call_tok : NULL;
+    return vm ? cc_one_token_list(vm, vm->compiler.macro_call_tok) : NULL;
 }
 
 CC_BUILTIN(__builtin_ast_synthetic_token, 1);
@@ -244,12 +244,13 @@ Token *__builtin_ast_synthetic_token(const char *label) {
     // synthetic token (which otherwise carries no source position at all)
     // still gets an "in expansion of ..." backtrace.
     tok_rare_mut(vm, tok)->expansion = vm->compiler.expansion_stack;
-    return tok;
+    return cc_one_token_list(vm, tok);
 }
 
 CC_BUILTIN(__builtin_ast_token_from_node, 1);
 Token *__builtin_ast_token_from_node(Node *node) {
-    return node ? node->tok : NULL;
+    VirtualMachine *vm = __builtin_current_vm;
+    return vm && node ? cc_one_token_list(vm, node->tok) : NULL;
 }
 
 CC_BUILTIN(__builtin_ast_set_token, 2);
@@ -1561,7 +1562,8 @@ Obj *__builtin_attr_target_obj(AttrTarget *target) {
 
 CC_BUILTIN(__builtin_attr_target_token, 1);
 Token *__builtin_attr_target_token(AttrTarget *target) {
-    return target ? target->tok : NULL;
+    VirtualMachine *vm = __builtin_current_vm;
+    return vm && target ? cc_one_token_list(vm, target->tok) : NULL;
 }
 
 CC_BUILTIN(__builtin_attr_target_member, 1);

@@ -81,9 +81,9 @@ Lookup tables for the comptime API.
 | `Gensym(prefix)` | Unique arena-allocated symbol name using `__builtin_gensym` |
 | `MacroExpand1(node)` | Single-step macro expansion (identity if not a macro call) |
 | `MacroExpand(node)` | Full macro expansion — repeats until the top-level form is stable |
-| `CurrentToken()` | Opaque token for the active macro call site |
+| `CurrentToken()` | The active macro call site, as a one-token list |
 | `SyntheticToken(label)` | Opaque synthetic token for generated diagnostics |
-| `TokenFromNode(node)` | Opaque source token attached to a node |
+| `TokenFromNode(node)` | A node's source token, as a one-token list |
 | `SetToken(node, tok)` | Attach a token to a node and return the node |
 | `CopyLocation(dst, src)` | Copy source location from one node to another |
 | `CopyNode(node)` | Deep copy of an expression or statement tree (labels, `switch`, declarations, `cleanup` variables and VLAs included), for linking into a second list |

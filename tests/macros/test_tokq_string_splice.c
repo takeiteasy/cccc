@@ -1,5 +1,5 @@
 // EXPECT_COMPILE_ERROR
-// CCCC_EXPECT_STDERR: not a Token handle
+// CCCC_EXPECT_STDERR: this value is not a Token \*
 // A pointer that is not a token list.
 
 [[cccc::comptime]]

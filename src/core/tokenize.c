@@ -214,7 +214,7 @@ static Token *macro_parent(Token *tok) {
 static Token *diag_site(Token *tok) {
     Token *site = spelling_site(tok);
     while (site && macro_parent(site))
-        site = macro_parent(site);
+        site = spelling_site(macro_parent(site));
     return site;
 }
 

@@ -1094,19 +1094,30 @@ static bool is_reflect_struct(const Type *ty, const char *name) {
            strncmp(tag->loc + 7, name, strlen(name)) == 0;
 }
 
-// Comptime code runs with warnings off, so a Token */Node * mix-up would pass
-// silently and crash a builtin later.
-static void reject_token_node_mix(VirtualMachine *vm, Type *from, Type *to,
-                                  Token *tok) {
-    if (!vm->compiler.in_macro_mode || from->kind != TY_PTR ||
-        to->kind != TY_PTR)
+// Comptime code runs with warnings off, so a wrong value converted to Token *
+// would pass silently and only fail inside a builtin. void * and a null
+// constant stay allowed.
+static void reject_non_token(VirtualMachine *vm, Node *expr, Type *to,
+                             Token *tok) {
+    Type  *from = expr->ty;
+    Token *at   = expr->tok ? expr->tok : tok;
+    if (!vm->compiler.in_macro_mode || to->kind != TY_PTR)
         return;
-    if (is_reflect_struct(from->base, "Token") &&
+    bool from_pointer = from->kind == TY_PTR || from->kind == TY_ARRAY;
+    if (from->kind == TY_PTR && is_reflect_struct(from->base, "Token") &&
         is_reflect_struct(to->base, "Node"))
-        error_tok(vm, tok, "a Token * is not a Node *; build one with Quote()");
-    if (is_reflect_struct(from->base, "Node") &&
-        is_reflect_struct(to->base, "Token"))
-        error_tok(vm, tok, "a Node * is not a Token *");
+        error_tok(vm, at, "a Token * is not a Node *; build one with Quote()");
+    if (!is_reflect_struct(to->base, "Token"))
+        return;
+    if (from_pointer && (from->base->kind == TY_VOID ||
+                         is_reflect_struct(from->base, "Token")))
+        return;
+    if (is_integer(from) && expr->kind == ND_NUM && expr->val == 0)
+        return;
+    if (from_pointer && is_reflect_struct(from->base, "Node"))
+        error_tok(vm, at, "a Node * is not a Token *");
+    if (from_pointer || is_integer(from) || is_flonum(from))
+        error_tok(vm, at, "this value is not a Token *");
 }
 
 // Emit a -Wconversion / -Wsign-conversion / -Wfloat-conversion warning if the
@@ -1130,7 +1141,7 @@ void warn_implicit_conversion(VirtualMachine *vm, Node *expr, Type *to,
     if (from->kind == TY_ERROR || to->kind == TY_ERROR)
         return;
 
-    reject_token_node_mix(vm, from, to, tok);
+    reject_non_token(vm, expr, to, tok);
 
     // Check for discarded qualifiers in pointer assignments (e.g. const char*
     // -> char*). This must come before the early return for same-kind types

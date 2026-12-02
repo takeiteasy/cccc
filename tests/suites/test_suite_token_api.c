@@ -1,6 +1,7 @@
 // CCCC_FLAGS: --testing
 // Tokenize and the token cursors, called from comptime functions. Each check
 // returns 42, or the number of the first assertion that failed.
+// clang-format off: it does not understand backtick text.
 
 #include <string.h>
 
@@ -128,6 +129,18 @@ Node *trailing_comment(void) {
     return MakeIntLiteral(42);
 }
 
+// The source tokens of a call site or node come alone, without what follows.
+[[cccc::comptime]]
+Node *location_tokens(Node *x) {
+    CHECK(1, spells(`${CurrentToken()} ;`, "location_tokens ; "));
+    CHECK(2, spells(`${TokenFromNode(x)} ;`, "value ; "));
+    CHECK(3, spells(`${SyntheticToken("made")} ;`, "made ; "));
+    TokCursor *c = TokOpen(TokenFromNode(x));
+    TokNext(c);
+    CHECK(4, TokAtEnd(c));
+    return MakeIntLiteral(42);
+}
+
 [[cccc::test]]
 void tokenize_ends_in_a_comment(void) {
     AssertEq(trailing_comment(), 42);
@@ -156,4 +169,10 @@ void test_groups(void) {
 [[cccc::test]]
 void test_swap(void) {
     AssertEq(check_swap(), 42);
+}
+
+[[cccc::test]]
+void location_tokens_are_single(void) {
+    int value = 1;
+    AssertEq(location_tokens(value), 42);
 }

@@ -906,6 +906,10 @@ bool is_keyword_name(const char *name, int len);
 // Rewrites each bare backtick token of the comptime program into the call that
 // builds its Token list.
 Token *cc_lower_token_quotes(VirtualMachine *vm, Token *tok);
+
+// A copy of `tok` alone, for handing a source token to comptime code; its
+// `next` would otherwise reach the rest of the file.
+Token *cc_one_token_list(VirtualMachine *vm, Token *tok);
 void cc_stamp_token_state(VirtualMachine *vm, Token *tok);
 void obj_set_asm_label(VirtualMachine *vm, Obj *o, char *value);
 void obj_set_deprecated_msg(VirtualMachine *vm, Obj *o, char *value);

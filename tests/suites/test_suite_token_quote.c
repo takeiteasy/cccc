@@ -109,6 +109,7 @@ Node *splice_exprs(void) {
     CHECK(4, spells(`${no ? u : \`1\`}`, "1 "));
     CHECK(5, spells(```${(Token *[]){u, v}[1]} ${ /* } */ u }```, "v u "));
     CHECK(6, spells(`${ZERO}`, "0 "));
+    CHECK(7, spells(`a ${NULL} ${0} ${nullptr} ${(void *)v}`, "a v "));
     return MakeIntLiteral(42);
 }
 

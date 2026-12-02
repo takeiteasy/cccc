@@ -56,7 +56,7 @@ macros. The target helpers are:
 | `AttrTargetName(target)` | Source name when available |
 | `$ATTR_TARGET_TYPE(target)` | Target type (the member's or parameter's type for those targets) |
 | `AttrTargetObj(target)` | Function/global object, or `NULL` for type/typedef/member/parameter targets |
-| `AttrTargetToken(target)` | Source token for diagnostics |
+| `AttrTargetToken(target)` | Source token for diagnostics, as a one-token list |
 | `AttrTargetMember(target)` | The `Member *` of a member target, else `NULL` |
 | `AttrTargetOwner(target)` | The struct/union declaring a member target, or the function type of a parameter target, else `NULL` |
 | `AttrTargetParam(target)` | The parameter's `Type *` of a parameter target, else `NULL` |
