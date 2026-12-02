@@ -44,6 +44,7 @@
 #include "internal.h"
 
 #include <stdio.h>
+#include <string.h>
 
 #define NODE_KINDS(X)                                                          \
     X(NULL_EXPR)                                                               \
@@ -120,6 +121,15 @@ int main(void) {
     }
     NODE_KINDS(CHECK_KIND)
 #undef CHECK_KIND
+// DumpAstGen prints "NK_" followed by the dump name.
+#define CHECK_NAME(name)                                                       \
+    if (strcmp(cc_node_kind_name(ND_##name), #name) != 0) {                    \
+        fprintf(stderr, "FAIL: ND_" #name " is named %s\n",                    \
+                cc_node_kind_name(ND_##name));                                 \
+        failed = 1;                                                            \
+    }
+    NODE_KINDS(CHECK_NAME)
+#undef CHECK_NAME
 #define CHECK_JUMP(name)                                                       \
     if ((int)AST_JUMP_##name != (int)JUMP_##name + 1) {                        \
         fprintf(stderr,                                                        \

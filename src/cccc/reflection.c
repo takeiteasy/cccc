@@ -4101,7 +4101,7 @@ const char *__builtin_dump_tree_to_string(Node *node) {
 }
 
 // ---------------------------------------------------------------------------
-// dumpAstGen: emit __builtin_ast_*() builder calls that reconstruct the node
+// dumpAstGen: emit the Make*() builder calls that reconstruct the node
 // ---------------------------------------------------------------------------
 
 // Forward declaration (mutually recursive with emit_ast_gen_list)
@@ -4112,18 +4112,92 @@ static void emit_ast_gen_list(FILE *f, Node *node) {
         fprintf(f, "NULL, 0");
         return;
     }
-    // Count nodes
+    // Parenthesised so the commas stay in one Make*() macro argument.
     int n = 0;
-    for (Node *p = node; p; p = p->next)
-        n++;
-    fprintf(f, "(Node*[]){");
-    for (Node *p = node; p; p = p->next) {
-        emit_ast_gen(f, p);
-        if (p->next)
+    fprintf(f, "((Node*[]){");
+    for (Node *p = node; p; p = p->next, n++) {
+        if (n)
             fprintf(f, ", ");
+        emit_ast_gen(f, p);
     }
-    fprintf(f, "}, %d", n);
+    fprintf(f, "}), %d", n);
 }
+
+// MakeFuncCall() casts each argument to its parameter type itself, so that
+// cast is left out of the printed argument.
+static void emit_ast_gen_args(FILE *f, Node *args, Type *param) {
+    if (!args) {
+        fprintf(f, "NULL, 0");
+        return;
+    }
+    int n = 0;
+    fprintf(f, "((Node*[]){");
+    for (Node *p = args; p; p = p->next, n++) {
+        if (n)
+            fprintf(f, ", ");
+        bool implicit =
+            param && p->kind == ND_CAST && is_compatible(p->ty, param);
+        emit_ast_gen(f, implicit ? p->lhs : p);
+        param = param ? param->next : NULL;
+    }
+    fprintf(f, "}), %d", n);
+}
+
+static void emit_c_string(FILE *f, const char *s) {
+    fputc('"', f);
+    for (; *s; s++) {
+        unsigned char c = (unsigned char)*s;
+        if (c == '"' || c == '\\')
+            fprintf(f, "\\%c", c);
+        else if (c < 32 || c >= 127)
+            fprintf(f, "\\%03o", c);
+        else
+            fputc(c, f);
+    }
+    fputc('"', f);
+}
+
+// Arrays, function types and anonymous tags have no GetType() spelling.
+static bool type_is_spellable(Type *ty) {
+    while (ty && ty->kind == TY_PTR)
+        ty = ty->base;
+    return ty && ty->kind != TY_ARRAY && ty->kind != TY_VLA &&
+           ty->kind != TY_FUNC && __builtin_ast_type_name(ty);
+}
+
+static void emit_type_gen(FILE *f, Type *ty) {
+    if (ty->is_const)
+        fprintf(f, "MakeConst(");
+    if (ty->is_volatile)
+        fprintf(f, "MakeVolatile(");
+    if (ty->kind == TY_PTR) {
+        fprintf(f, "MakePointer(");
+        emit_type_gen(f, ty->base);
+        fprintf(f, ")");
+    } else {
+        fprintf(f, "GetType(");
+        emit_c_string(f, __builtin_ast_type_name(ty));
+        fprintf(f, ")");
+    }
+    if (ty->is_volatile)
+        fprintf(f, ")");
+    if (ty->is_const)
+        fprintf(f, ")");
+}
+
+static void emit_call(FILE *f, const char *name, Node **operands, int n) {
+    fprintf(f, "%s(", name);
+    for (int i = 0; i < n; i++) {
+        if (i)
+            fprintf(f, ", ");
+        emit_ast_gen(f, operands[i]);
+    }
+    fprintf(f, ")");
+}
+
+#define EMIT_CALL(name, ...)                                                   \
+    emit_call(f, name, (Node *[]){__VA_ARGS__},                                \
+              sizeof((Node *[]){__VA_ARGS__}) / sizeof(Node *))
 
 static void emit_ast_gen(FILE *f, Node *node) {
     if (!node) {
@@ -4136,30 +4210,27 @@ static void emit_ast_gen(FILE *f, Node *node) {
             if (node->ty &&
                 (node->ty->kind == TY_FLOAT || node->ty->kind == TY_DOUBLE ||
                  node->ty->kind == TY_LDOUBLE))
-                fprintf(f, "__builtin_ast_float_literal(VM, %Lg)",
-                        node_lit(node)->fval);
+                fprintf(f, "MakeFloatLiteral(%.17Lg)", node_lit(node)->fval);
             else
-                fprintf(f, "__builtin_ast_int_literal(VM, %lld)",
-                        (long long)node->val);
+                fprintf(f, "MakeIntLiteral(%lld)", (long long)node->val);
             break;
         case ND_VAR:
-            if (node->var && node->var->name)
-                fprintf(f, "__builtin_ast_var_ref(VM, \"%s\")",
-                        node->var->name);
-            else
+            if (node->var && node->var->is_string_literal) {
+                fprintf(f, "MakeStringLiteral(");
+                emit_c_string(f, (const char *)node->var->init_data);
+                fprintf(f, ")");
+            } else if (node->var && node->var->name) {
+                fprintf(f, "MakeVarRef(\"%s\")", node->var->name);
+            } else {
                 fprintf(f, "/* VAR(?) */");
+            }
             break;
         case ND_ASSIGN:
-            fprintf(f, "__builtin_ast_assign(VM, ");
-            emit_ast_gen(f, node->lhs);
-            fprintf(f, ", ");
-            emit_ast_gen(f, node->rhs);
-            fprintf(f, ")");
+            EMIT_CALL("MakeAssign", node->lhs, node->rhs);
             break;
         case ND_MEMBER:
-            fprintf(f, "__builtin_ast_member(VM, ");
+            fprintf(f, "MakeMember(");
             emit_ast_gen(f, node->lhs);
-            // Extract member name from the Token stored in member->name
             if (node->member && node->member->name)
                 fprintf(f, ", \"%.*s\")", node->member->name->len,
                         node->member->name->loc);
@@ -4167,95 +4238,60 @@ static void emit_ast_gen(FILE *f, Node *node) {
                 fprintf(f, ", \"?\")");
             break;
         case ND_FUNCALL:
-            fprintf(f, "__builtin_ast_funcall(VM, ");
+            fprintf(f, "MakeFuncCall(");
             emit_ast_gen(f, node->lhs);
             fprintf(f, ", ");
-            emit_ast_gen_list(f, node->args);
+            emit_ast_gen_args(f, node->args,
+                              node->func_ty ? node->func_ty->params : NULL);
             fprintf(f, ")");
             break;
         case ND_FOR:
-            if (!node_ctl(node)->init && !node_ctl(node)->inc) {
-                // Looks like a while loop
-                fprintf(f, "__builtin_ast_while(VM, ");
-                emit_ast_gen(f, node_ctl(node)->cond);
-                fprintf(f, ", ");
-                emit_ast_gen(f, node_ctl(node)->then);
-                fprintf(f, ")");
-            } else {
-                fprintf(f, "__builtin_ast_for(VM, ");
-                emit_ast_gen(f, node_ctl(node)->init);
-                fprintf(f, ", ");
-                emit_ast_gen(f, node_ctl(node)->cond);
-                fprintf(f, ", ");
-                emit_ast_gen(f, node_ctl(node)->inc);
-                fprintf(f, ", ");
-                emit_ast_gen(f, node_ctl(node)->then);
-                fprintf(f, ")");
-            }
+            if (!node_ctl(node)->init && !node_ctl(node)->inc)
+                EMIT_CALL("MakeWhile", node_ctl(node)->cond,
+                          node_ctl(node)->then);
+            else
+                EMIT_CALL("MakeFor", node_ctl(node)->init, node_ctl(node)->cond,
+                          node_ctl(node)->inc, node_ctl(node)->then);
             break;
         case ND_DO:
-            fprintf(f, "__builtin_ast_do_while(VM, ");
-            emit_ast_gen(f, node_ctl(node)->then);
-            fprintf(f, ", ");
-            emit_ast_gen(f, node_ctl(node)->cond);
-            fprintf(f, ")");
+            EMIT_CALL("MakeDoWhile", node_ctl(node)->then,
+                      node_ctl(node)->cond);
             break;
         case ND_RETURN:
-            fprintf(f, "__builtin_ast_return(VM, ");
-            emit_ast_gen(f, node->lhs);
-            fprintf(f, ")");
+            EMIT_CALL("MakeReturn", node->lhs);
             break;
         case ND_IF:
-            fprintf(f, "__builtin_ast_if(VM, ");
-            emit_ast_gen(f, node_ctl(node)->cond);
-            fprintf(f, ", ");
-            emit_ast_gen(f, node_ctl(node)->then);
-            fprintf(f, ", ");
-            emit_ast_gen(f, node_ctl(node)->els);
-            fprintf(f, ")");
+            EMIT_CALL("MakeIf", node_ctl(node)->cond, node_ctl(node)->then,
+                      node_ctl(node)->els);
             break;
         case ND_BLOCK:
-            fprintf(f, "__builtin_ast_block(VM, (Node*[]){");
-            {
-                int i = 0;
-                for (Node *s = node->body; s; s = s->next) {
-                    if (i++)
-                        fprintf(f, ", ");
-                    emit_ast_gen(f, s);
-                }
-            }
-            fprintf(f, "}, %d)", ({
-                        int n = 0;
-                        for (Node *s = node->body; s; s = s->next)
-                            n++;
-                        n;
-                    }));
-            break;
-        case ND_EXPR_STMT:
-            fprintf(f, "__builtin_ast_expr_stmt(VM, ");
-            emit_ast_gen(f, node->lhs);
+            fprintf(f, "MakeBlock(");
+            emit_ast_gen_list(f, node->body);
             fprintf(f, ")");
             break;
+        case ND_EXPR_STMT:
+            EMIT_CALL("MakeExprStmt", node->lhs);
+            break;
         case ND_CAST:
-            // The target type cannot be fully reconstructed from the AST alone
-            // — emit a placeholder comment for the type argument.
-            fprintf(f, "__builtin_ast_cast(VM, ");
+            fprintf(f, "MakeCast(");
             emit_ast_gen(f, node->lhs);
-            fprintf(f, ", /* type */ NULL)");
+            fprintf(f, ", ");
+            if (type_is_spellable(node->ty))
+                emit_type_gen(f, node->ty);
+            else
+                fprintf(f, "/* unspellable type */ NULL");
+            fprintf(f, ")");
             break;
         default:
-            // Binary / unary operators: emit via __builtin_ast_binary /
-            // __builtin_ast_unary
             if (node->lhs && node->rhs) {
-                fprintf(f, "__builtin_ast_binary(VM, _%s, ",
+                fprintf(f, "MakeBinary(NK_%s, ",
                         cc_node_kind_name(node->kind));
                 emit_ast_gen(f, node->lhs);
                 fprintf(f, ", ");
                 emit_ast_gen(f, node->rhs);
                 fprintf(f, ")");
             } else if (node->lhs) {
-                fprintf(f, "__builtin_ast_unary(VM, _%s, ",
-                        cc_node_kind_name(node->kind));
+                fprintf(f, "MakeUnary(NK_%s, ", cc_node_kind_name(node->kind));
                 emit_ast_gen(f, node->lhs);
                 fprintf(f, ")");
             } else {
@@ -4264,6 +4300,8 @@ static void emit_ast_gen(FILE *f, Node *node) {
             break;
     }
 }
+
+#undef EMIT_CALL
 
 CC_BUILTIN(__builtin_dump_ast_gen, 1);
 void __builtin_dump_ast_gen(Node *node) {

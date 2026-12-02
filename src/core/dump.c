@@ -143,6 +143,12 @@ static const char *node_kind_name(NodeKind kind) {
             return "BITOP";
         case ND_OVERFLOW_ARITH:
             return "OVERFLOW_ARITH";
+        case ND_COMPLEX:
+            return "COMPLEX";
+        case ND_INIT_SPLICE:
+            return "INIT_SPLICE";
+        case ND_DYNOBJ_SIZE:
+            return "DYNOBJ_SIZE";
         default:
             return "UNKNOWN";
     }

@@ -49,6 +49,12 @@ AST dump helpers are available while developing macros:
 | `DumpAstGen(node)` | Print builder calls for a node |
 | `DumpAstGenToString(node)` | Render builder calls into a string |
 
+The builder calls compile as written. For the node of `1 + 2`:
+
+```c
+MakeBinary(NK_ADD, MakeIntLiteral(1), MakeIntLiteral(2))
+```
+
 The interactive VM debugger (`-g`) does not currently stop inside macro
 execution. Macro bytecode runs during compilation, before the final program is
 started under the debugger, and CCCC suppresses VM debug tracing while invoking

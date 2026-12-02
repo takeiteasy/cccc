@@ -1,29 +1,7 @@
-// Test ticket #51: __builtin_ast_while / __builtin_ast_for /
-// __builtin_ast_do_while builders. Loop nodes are verified via
-// __builtin_dump_ast_gen_to_string since they produce statements (not values)
-// and thus can't be tested in expression contexts. The _to_string form verifies
-// the nodes are constructed correctly.
+// __builtin_ast_while / __builtin_ast_for / __builtin_ast_do_while. Loop nodes
+// are statements, so they are checked through DumpAstGenToString().
 
 #include <string.h>
-
-static int contains(const char *hay, const char *needle) {
-    int hlen = 0, nlen = 0;
-    for (const char *p = hay; *p; p++)
-        hlen++;
-    for (const char *p = needle; *p; p++)
-        nlen++;
-    for (int i = 0; i <= hlen - nlen; i++) {
-        int ok = 1;
-        for (int j = 0; j < nlen; j++)
-            if (hay[i + j] != needle[j]) {
-                ok = 0;
-                break;
-            }
-        if (ok)
-            return 1;
-    }
-    return 0;
-}
 
 // Macro: builds a while node and returns its gen-dump string.
 [[cccc::comptime]]
@@ -50,20 +28,19 @@ Node *do_while_gen_str(Node *body, Node *cond) {
 }
 
 int main(void) {
-    // while: gen dump should mention __builtin_ast_while
     int         dummy = 0;
     const char *ws    = while_gen_str(dummy, dummy);
-    if (!contains(ws, "__builtin_ast_while"))
+    if (strcmp(ws, "MakeWhile(MakeVarRef(\"dummy\"), MakeVarRef(\"dummy\"))"))
         return 1;
 
-    // for: gen dump should mention __builtin_ast_for
     const char *fs = for_gen_str(dummy, dummy, dummy, dummy);
-    if (!contains(fs, "__builtin_ast_for"))
+    if (strcmp(fs, "MakeFor(MakeVarRef(\"dummy\"), MakeVarRef(\"dummy\"), "
+                   "MakeVarRef(\"dummy\"), MakeVarRef(\"dummy\"))"))
         return 2;
 
-    // do-while: gen dump should mention __builtin_ast_do_while
     const char *ds = do_while_gen_str(dummy, dummy);
-    if (!contains(ds, "__builtin_ast_do_while"))
+    if (strcmp(ds,
+               "MakeDoWhile(MakeVarRef(\"dummy\"), MakeVarRef(\"dummy\"))"))
         return 3;
 
     return 42;

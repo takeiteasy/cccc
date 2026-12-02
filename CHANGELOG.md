@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: `DumpAstGen` and `DumpAstGenToString` print `Make*` builder calls that compile, including node kinds as `NK_*`, cast types and string literals.
+
 - Added: `<stddef.h>` defines `max_align_t`.
 
 - Fixed: under `-c=native`, a program that defines its own `alloca` calls it, not the host compiler's builtin.
