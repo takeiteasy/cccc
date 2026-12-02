@@ -5,7 +5,7 @@
 A **syntax macro** is a comptime function that rewrites the tokens after a keyword-like name, before the main parse. A **reader** is a comptime function that turns raw text, written `` name`...` ``, into tokens. Both return `Token *`. A bare `` `...` `` is a **token quote**, the `Token *` template they build output with.
 
 ```c
-[[cccc::comptime(syntax("unless ($cond) $body:block"))]]
+[[cccc::comptime(syntax("unless ($cond:expr) $body:block"))]]
 Token *unless(Token *cond, Token *body) {
     return `if (!(${cond})) ${body}`;
 }
@@ -54,7 +54,18 @@ Names are bare (no namespace): the trigger is a plain identifier. Several functi
 | `$x` | one token, or one balanced `(...)`, `[...]` or `{...}` group |
 | `$x:ident`, `:int`, `:float`, `:string`, `:const` | one token of that kind (`:const` is any literal) |
 | `$x:list`, `:array`, `:block` | a `(...)`, `[...]` or `{...}` group, brackets included |
-| `$x...` | tokens up to the next pattern literal at bracket depth 0 |
+| `$x...` | any tokens up to the next pattern literal at bracket depth 0 |
+| `$x:expr` | an expression-shaped run up to the next pattern literal |
+
+`$x...` and `$x:expr` take at least one token, and need a pattern literal after them: a registration where one ends the pattern or is followed by a capture is an error. The literal ends the run even inside an expression, except as below.
+
+`:expr` checks shape, not validity:
+
+- A `,` or `;` at depth 0 is a non-match; a comma expression needs parentheses.
+- `?` and `:` pair up, so a `:` literal does not stop at the `:` of a conditional.
+- `1 +` matches, and fails in the expanded output.
+
+When `$x` is followed by the wrong token, the no-match error says that `$x` is one token or group and names `$x:expr` and `$x...`.
 
 **Cursor form.** A name-only registration gets a cursor over the tokens after the name and consumes what it needs; the expansion replaces the name plus everything consumed.
 
@@ -78,6 +89,8 @@ swap x, y;
 | `TokExpectIdent(c)`, `TokExpectPunct(c, "p")` | take one, error if it is not that |
 | `TokExpectList(c)`, `TokExpectBlock(c)`, `TokExpectArray(c)` | take a `(...)`, `{...}` or `[...]` group |
 | `TokRest(c)` | take the rest of the enclosing group |
+| `TokUntil(c, "p")` | take the tokens before `p`, as `$x...` does |
+| `TokExpectExpr(c, "p")` | take the expression before `p`, as `$x:expr` does |
 | `TokError(c, msg)` | error at the cursor position, always fatal |
 | `TokOpen(t)`, `TokAtEnd(c)` | start a cursor on a token list / nothing is left |
 | `TokText(t)`, `TokKind(t)`, `TokIs(t, "x")` | spelling, class and spelling test of a list's first token |
@@ -91,7 +104,7 @@ The pattern matcher is a cursor client: each capture kind is one `TokExpect*` ca
 Macros see no types: they run before the parse. Expanding to a call of an ordinary comptime function gives typed behaviour:
 
 ```c
-[[cccc::comptime(syntax("foreach ($x:ident in $coll...) $body:block"))]]
+[[cccc::comptime(syntax("foreach ($x:ident in $coll:expr) $body:block"))]]
 Token *foreach(Token *x, Token *coll, Token *body) {
     return `__foreach(${x}, ${coll}, ${body});`;
 }
@@ -145,7 +158,7 @@ Only the first piece carries a reader name. A `${...}` splice cannot span pieces
 A bare `` `...` `` is a `Token *` template, built in, so it works in any comptime function without ordering concerns. It is valid only inside a comptime function; elsewhere it is an error (reader calls stay valid in runtime code).
 
 ```c
-[[cccc::comptime(syntax("check ($cond);"))]]
+[[cccc::comptime(syntax("check ($cond:expr);"))]]
 Token *check(Token *cond) {
     return ```
         if (!(${cond}))
@@ -155,6 +168,7 @@ Token *check(Token *cond) {
 ```
 
 - `${expr}` splices a `Token *`; `expr` is ordinary C, preprocessed where it is written.
+- A splice inserts the tokens as they are, with no added parentheses: write `(${x}) * 2`, as in a `#define`.
 - `${` inside a string, character literal or comment in the template is text.
 - `Node *` templates use `Quote("$1 + 1", x)`. Returning a token quote where a `Node *` is expected is an error that names `Quote()`.
 
@@ -210,7 +224,7 @@ A leftover backtick token is a fatal error before parsing, so `expect_compile_er
 | 2 | **Done.** `Token *` comptime API: `Tokenize` and the cursor functions (`src/cccc/syntax.c`) | `test_suite_token_api.c`, loose `tests/macros/test_tok_*.c` errors |
 | 3 | Token quotes in comptime function bodies; `macros-quoting.md` documents them. `tools/doclinks.c` matches fence lengths, so guides can show fenced pieces | token quote suite |
 | 4 | Registration and the pre-parse expansion pass: cursor macros, trigger, scope, one-file rule, rescanning, output macro expansion, `TokToplevel`, non-match on a failed `TokExpect*`, diagnostics | `test_suite_syntax_macros.c` |
-| 5 | Pattern macros on the cursor | same suite |
+| 5 | Pattern macros on the cursor, with `TokUntil` and `TokExpectExpr` | same suite |
 | 6 | User readers, `ReaderError` | `test_suite_readers.c` |
 | 7 | ccccl as a `lisp` reader | `test_suite_reader_lisp.c` |
 | 8 | Guides (`macros-syntax.md`, `macros-readers.md`), `docs/README.md`, `CHANGELOG.md`, this plan marked done | `tools/doclinks.c` |
