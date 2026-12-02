@@ -392,6 +392,12 @@ Token *__builtin_tok_expect_group(TokCursor *c, const char *open);
 
 /*! @brief Take everything left in the current group; NULL if nothing is. */
 Token *__builtin_tok_rest(TokCursor *c);
+/*! @brief TokUntil(c, p): take the tokens before p at bracket depth 0, at
+ * least one. */
+Token *__builtin_tok_until(TokCursor *c, const char *stop);
+/*! @brief TokExpectExpr(c, p): TokUntil for one expression; a ',' or ';'
+ * before p fails, and a ':' closing a '?' does not end it. */
+Token *__builtin_tok_expect_expr(TokCursor *c, const char *stop);
 
 /*! @brief Whether the current group or list has no more tokens. */
 bool __builtin_tok_at_end(TokCursor *c);
@@ -2175,6 +2181,14 @@ const char *__builtin_dump_ast_gen_to_string(Node *node);
  * @brief Take the rest of the current group.
  * @param c The cursor. */
 #define TokRest(c) __builtin_tok_rest(c)
+/*! @def TokUntil
+ * Takes the tokens before @p stop, which is not consumed.
+ */
+#define TokUntil(c, stop) __builtin_tok_until(c, stop)
+/*! @def TokExpectExpr
+ * Takes the expression before @p stop, which is not consumed.
+ */
+#define TokExpectExpr(c, stop) __builtin_tok_expect_expr(c, stop)
 /*! @def TokAtEnd
  * @brief Whether the current group is used up.
  * @param c The cursor. */

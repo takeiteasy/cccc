@@ -1873,6 +1873,8 @@ typedef struct MacroFn {
 typedef struct SyntaxReg {
     char             *name;    // trigger
     char             *fn_name; // comptime function that runs the case
+    char             *pattern; // text after the name; NULL: a cursor case
+    struct SyntaxPattern *compiled; // of `pattern`, once the pass starts
     Token            *def_tok;
     Token            *after; // NULL: from `first`
     Token            *first; // the input's own first token, past injected ones

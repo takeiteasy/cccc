@@ -567,6 +567,8 @@ bool cc_tokens_same(const Token *a, const Token *b);
 Token *skip(VirtualMachine *vm, Token *tok, char *op);
 bool consume(VirtualMachine *vm, Token **rest, Token *tok, char *str);
 void convert_pp_tokens(VirtualMachine *vm, Token *tok);
+// Whether a number token is an integer constant, converted or not.
+bool cc_pp_number_is_int(VirtualMachine *vm, Token *tok);
 File *new_file(VirtualMachine *vm, const char *name, int file_no, char *contents);
 Token *tokenize_string_literal(VirtualMachine *vm, Token *tok, Type *basety);
 Token *tokenize(VirtualMachine *vm, File *file);
@@ -914,8 +916,12 @@ void     cc_syntax_end_input(VirtualMachine *vm, int input, Token *first);
 void     cc_expand_syntax_macros(VirtualMachine *vm, Token **input_tokens,
                                  int count);
 MacroFn *cc_syntax_case_fn(VirtualMachine *vm, SyntaxReg *reg);
+// Captures of a compiled pattern, in the order written; names have no '$'.
+int         cc_syntax_capture_count(struct SyntaxPattern *p);
+const char *cc_syntax_capture_name(struct SyntaxPattern *p, int index);
+int         cc_syntax_capture_index(struct SyntaxPattern *p, Token *name);
 Token   *cc_run_syntax_case(VirtualMachine *vm, MacroFn *pm, SyntaxReg *reg,
-                            Token *site, struct TokCursor *cursor);
+                            Token *site, long long *args, int count);
 // The innermost guest callback running on this thread, to compare.
 const void *cc_callback_frame(void);
 // Joins adjacent string literals and backtick pieces, as preprocessing does.

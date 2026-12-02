@@ -153,6 +153,8 @@ A `Token *` is a token list, and `NULL` is the empty one. Write one with a [toke
 | `TokExpectPunct(c, "p")` | Take one punctuator; a bracket steps into or out of its group |
 | `TokExpectList(c)` / `TokExpectBlock(c)` / `TokExpectArray(c)` | Take a whole `(...)` / `{...}` / `[...]` group |
 | `TokRest(c)` | Take the rest of the current group |
+| `TokUntil(c, "p")` | Take the trees before `p`, at least one; `p` stays |
+| `TokExpectExpr(c, "p")` | `TokUntil` for one expression: a `,` or `;` before `p` fails, and a `:` closing a `?` does not end it |
 | `TokAtEnd(c)` | The current group or list has no more tokens |
 | `TokError(c, msg)` | Fatal error at the cursor |
 | `TokToplevel(t)` | In a syntax macro: emit `t` at file scope, before the declaration holding the use |
@@ -173,6 +175,15 @@ Token *unless(TokCursor *c) {
 }
 
 unless (n > 0) { puts("empty"); }
+```
+
+Written as a pattern, the same macro takes one `Token *` per capture, matched to parameters by name:
+
+```c
+[[cccc::comptime(syntax("unless ($cond:expr) $body:block"))]]
+Token *unless(Token *cond, Token *body) {
+    return `if (!(${cond})) ${body}`;
+}
 ```
 
 ```c

@@ -4405,12 +4405,12 @@ static void check_syntax_name(VirtualMachine *vm, Token *tok,
         len++;
     if (len == 0 || isdigit((unsigned char)spec[0]))
         error_tok(vm, tok, "syntax(...) must start with a name");
-    // TODO(#27): pattern syntax macros.
-    if (spec[len])
-        error_tok(vm, tok, "pattern syntax macros are not supported yet");
+    // `$` continues an identifier, so `name$x` is not a name and a capture.
+    if (spec[len] == '$')
+        error_tok(vm, tok, "syntax(...) needs a space before '$'");
     if (is_keyword_name(spec, len))
-        error_tok(vm, tok, "'%s' is a keyword and cannot be a syntax macro",
-                  spec);
+        error_tok(vm, tok, "'%.*s' is a keyword and cannot be a syntax macro",
+                  len, spec);
 }
 
 static void read_macro_attr_options(VirtualMachine *vm, Token *macro_tok,
@@ -4453,13 +4453,20 @@ static void read_macro_attr_options(VirtualMachine *vm, Token *macro_tok,
 }
 
 // Records a syntax macro case at the point the preprocessor has reached.
-static void register_syntax_macro(VirtualMachine *vm, char *name,
+static void register_syntax_macro(VirtualMachine *vm, char *spec,
                                   Token *fn_tok) {
     if (!vm->compiler.pp_records_syntax)
         return;
+    int len = 0;
+    while (isalnum((unsigned char)spec[len]) || spec[len] == '_')
+        len++;
+    char *rest = spec + len;
+    while (isspace((unsigned char)*rest))
+        rest++;
     SyntaxReg *reg = arena_alloc(&vm->compiler.parser_arena, sizeof(SyntaxReg));
     *reg           = (SyntaxReg){
-                  .name    = name,
+                  .name    = arena_strndup(vm, spec, len),
+                  .pattern = *rest ? rest : NULL,
                   .fn_name = arena_strndup(vm, fn_tok->loc, fn_tok->len),
                   .def_tok = fn_tok,
                   .after   = vm->compiler.pp_out_last,

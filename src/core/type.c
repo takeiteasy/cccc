@@ -1589,6 +1589,7 @@ void add_type(VirtualMachine *vm, Node *node) {
                            : e->kind == TY_ARRAY ? pointer_to(vm, e->base)
                            : e->kind == TY_FUNC  ? pointer_to(vm, e)
                                                  : e;
+                // TODO(#55): a (void *)0 arm takes the other arm's type.
                 Type *pty;
                 if (tp && ep)
                     pty = (tp->base && tp->base->kind == TY_VOID)   ? tp

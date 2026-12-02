@@ -1619,6 +1619,16 @@ static void convert_pp_number(VirtualMachine *vm, Token *tok) {
     tok_lit_mut(vm, tok)->ty   = ty;
 }
 
+bool cc_pp_number_is_int(VirtualMachine *vm, Token *tok) {
+    Token copy = {0};
+    token_assign(vm, &copy, tok);
+    if (copy.kind == TK_PP_NUM) {
+        copy.lit = NULL;
+        convert_pp_number(vm, &copy);
+    }
+    return is_integer(tok_lit(&copy)->ty);
+}
+
 // Check whether a newly-recognised keyword is available in the selected -std.
 // Returns true if the keyword is allowed; on false the caller should downgrade
 // the token to TK_IDENT.  Emits an error_tok for reserved-name violations.

@@ -297,3 +297,202 @@ void comptime_code_keeps_the_names(void) {
     int n = sized;
     AssertEq(n, 42);
 }
+
+// --- Pattern macros ----------------------------------------------------------
+
+[[cccc::comptime(syntax("unless ($cond:expr) $body:block"))]]
+Token *unless(Token *cond, Token *body) {
+    return `if (!(${cond})) ${body}`;
+}
+
+// A pattern case is tried like any other: this one only takes `else` too.
+[[cccc::comptime(syntax("check ($cond:expr);"))]]
+Token *check_expr(Token *cond) {
+    return `{ if (!(${cond})) return -1; }`;
+}
+
+int checked(int n) {
+    check(n > 0);
+    unless(n < 10) { return 10; }
+    return n;
+}
+
+[[cccc::test]]
+void patterns_match_literals_and_captures(void) {
+    AssertEq(checked(5), 5);
+    AssertEq(checked(12), 10);
+    AssertEq(checked(-3), -1);
+}
+
+// Parameters are matched by name, not by position.
+[[cccc::comptime(syntax("foreach ($x:ident in $coll:expr) $body:block"))]]
+Token *foreach(Token *body, Token *coll, Token *x) {
+    Token *i = Tokenize(Gensym("i"));
+    return ```
+        for (int ${i} = 0; ${i} < 3; ${i}++) {
+            int ${x} = (${coll})[${i}];
+            ${body}
+        }
+    ```;
+}
+
+[[cccc::test]]
+void a_word_can_be_a_pattern_literal(void) {
+    int xs[] = {1, 2, 3}, sum = 0;
+    foreach (v in true ? xs : xs + 1) { sum += v; }
+    AssertEq(sum, 6);
+}
+
+[[cccc::comptime]]
+Token *count_tokens(Token *run) {
+    int n = 0;
+    for (TokCursor *c = TokOpen(run); !TokAtEnd(c); TokNext(c))
+        n++;
+    char text[2] = {(char)('0' + n), 0};
+    return Tokenize(text);
+}
+
+// `$x...` runs to the literal through what an expression would stop at.
+[[cccc::comptime(syntax("spread $a... ;"))]]
+Token *spread(Token *a) {
+    return count_tokens(a);
+}
+
+[[cccc::comptime(syntax("choose $a:expr : $b:expr ;"))]]
+Token *choose(Token *a, Token *b) {
+    return `((${a}) * 100 + (${b}));`;
+}
+
+[[cccc::test]]
+void runs_end_at_the_next_literal(void) {
+    int n = spread a, (b; c) d;
+    ;
+    AssertEq(n, 4);
+    int t = 1;
+    int v = choose t ? 2 : 3 : t ? t ? 4 : 5 : 6;
+    AssertEq(v, 204);
+}
+
+[[cccc::comptime(syntax("kind $x:int ;"))]]
+Token *kind_int(Token *x) {
+    return `1;`;
+}
+[[cccc::comptime(syntax("kind $x:float ;"))]]
+Token *kind_float(Token *x) {
+    return `2;`;
+}
+[[cccc::comptime(syntax("kind $x:string ;"))]]
+Token *kind_string(Token *x) {
+    return `3;`;
+}
+[[cccc::comptime(syntax("kind $x:const ;"))]]
+Token *kind_const(Token *x) {
+    return `4;`;
+}
+[[cccc::comptime(syntax("kind $x:ident ;"))]]
+Token *kind_ident(Token *x) {
+    return `5;`;
+}
+[[cccc::comptime(syntax("kind $x:list ;"))]]
+Token *kind_list(Token *x) {
+    return `6;`;
+}
+[[cccc::comptime(syntax("kind $x:array ;"))]]
+Token *kind_array(Token *x) {
+    return `7;`;
+}
+[[cccc::comptime(syntax("kind $x:block ;"))]]
+Token *kind_block(Token *x) {
+    return `8;`;
+}
+[[cccc::comptime(syntax("kind $x ;"))]]
+Token *kind_other(Token *x) {
+    return `9;`;
+}
+
+#define HEX 0x1e
+[[cccc::test]]
+void capture_kinds(void) {
+    int k = kind 10;
+    AssertEq(k, 1);
+    k = kind HEX;
+    AssertEq(k, 1);
+    k = kind 1e3;
+    AssertEq(k, 2);
+    k = kind "s";
+    AssertEq(k, 3);
+    k = kind 'c';
+    AssertEq(k, 4);
+    k = kind name;
+    AssertEq(k, 5);
+    k = kind (a, b);
+    AssertEq(k, 6);
+    k = kind [1];
+    AssertEq(k, 7);
+    k = kind {x};
+    AssertEq(k, 8);
+    k = kind return;
+    AssertEq(k, 9);
+    k = kind +;
+    AssertEq(k, 9);
+}
+
+// A pattern case, then a cursor case, then a pattern case of one name.
+[[cccc::comptime(syntax("mix [$a $b];"))]]
+Token *mix_pair(Token *a, Token *b) {
+    return `${a} - ${b};`;
+}
+
+[[cccc::comptime(syntax("mix"))]]
+Token *mix_number(TokCursor *c) {
+    Token *n = TokNext(c);
+    if (TokKind(n) != TOKEN_NUM)
+        TokExpectPunct(c, "#");
+    TokExpectPunct(c, ";");
+    return `${n} * 2;`;
+}
+
+[[cccc::comptime(syntax("mix ;"))]]
+Token *mix_nothing(void) {
+    return `-1;`;
+}
+
+[[cccc::test]]
+void pattern_and_cursor_cases_mix(void) {
+    int a = mix[10 3];
+    int b = mix 21;
+    int c = mix;
+    AssertEq(a, 7);
+    AssertEq(b, 42);
+    AssertEq(c, -1);
+}
+
+// The run functions the patterns use, from a cursor case.
+[[cccc::comptime(syntax("clamp"))]]
+Token *clamp(TokCursor *c) {
+    TokExpectPunct(c, "(");
+    Token *x = TokExpectExpr(c, ",");
+    TokExpectPunct(c, ",");
+    Token *limit = TokUntil(c, ")");
+    TokExpectPunct(c, ")");
+    return `((${x}) > (${limit}) ? (${limit}) : (${x}))`;
+}
+
+[[cccc::test]]
+void cursor_runs(void) {
+    int n = clamp(3 + 4, 1 ? 5 : 9);
+    AssertEq(n, 5);
+}
+
+// A pattern case can hoist.
+[[cccc::comptime(syntax("fnof ($body:expr)"))]]
+Token *fnof(Token *body) {
+    Token *name = Tokenize(Gensym("fnof"));
+    TokToplevel(`static int ${name}(int x) { return ${body}; }`);
+    return name;
+}
+
+[[cccc::test]]
+void pattern_cases_hoist(void) {
+    AssertEq(apply(fnof(x + 2), 40), 42);
+}

@@ -57,6 +57,8 @@ Names are bare (no namespace): the trigger is a plain identifier. Several functi
 | `$x...` | any tokens up to the next pattern literal at bracket depth 0 |
 | `$x:expr` | an expression-shaped run up to the next pattern literal |
 
+The `:` of a capture kind and `...` touch the name; a literal `:` after a capture takes a space (`$x : y`).
+
 `$x...` and `$x:expr` take at least one token, and need a pattern literal after them: a registration where one ends the pattern or is followed by a capture is an error. The literal ends the run even inside an expression, except as below.
 
 `:expr` checks shape, not validity:
@@ -226,7 +228,7 @@ A leftover backtick token is a fatal error before parsing, so `expect_compile_er
 | 2 | **Done.** `Token *` comptime API: `Tokenize` and the cursor functions (`src/cccc/syntax.c`) | `test_suite_token_api.c`, loose `tests/macros/test_tok_*.c` errors |
 | 3 | **Done.** Token quotes in comptime function bodies; `macros-quoting.md` documents them. `tools/doclinks.c` matches fence lengths, so guides can show fenced pieces | token quote suite |
 | 4 | **Done.** Registration and the pre-parse expansion pass: cursor macros, trigger, scope, one-file rule, rescanning, output macro expansion, `TokToplevel`, non-match on a failed `TokExpect*`, diagnostics | `test_suite_syntax_macros.c` |
-| 5 | Pattern macros on the cursor, with `TokUntil` and `TokExpectExpr` | same suite |
+| 5 | **Done.** Pattern macros on the cursor, with `TokUntil` and `TokExpectExpr` | same suite |
 | 6 | User readers, `ReaderError`; declarations built through the AST builders by a reader or syntax macro (an error in a syntax macro until then) | `test_suite_readers.c` |
 | 7 | ccccl as a `lisp` reader | `test_suite_reader_lisp.c` |
 | 8 | Guides (`macros-syntax.md`, `macros-readers.md`), `docs/README.md`, `CHANGELOG.md`, this plan marked done | `tools/doclinks.c` |

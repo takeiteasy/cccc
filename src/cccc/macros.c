@@ -3187,6 +3187,55 @@ static Node *execute_macro_fn(VirtualMachine *vm, MacroFn *pm, Token *call_tok,
                                fixed_arg_values, fixed_arg_count, NULL);
 }
 
+static bool is_reflect_ptr(Type *ty, const char *tag) {
+    return ty->kind == TY_PTR && is_reflect_struct(ty->base, tag);
+}
+
+// A cursor case takes the cursor; a pattern case one `Token *` per capture,
+// matched by name.
+static void check_syntax_signature(VirtualMachine *vm, SyntaxReg *reg,
+                                   MacroFn *pm) {
+    Type                 *ty      = pm->compiled_fn->ty;
+    Type                 *param   = ty->params;
+    struct SyntaxPattern *pattern = reg->compiled;
+    if (!pattern) {
+        if (pm->is_variadic || !param || param->next ||
+            !is_reflect_ptr(param, "TokCursor") ||
+            !is_reflect_ptr(ty->return_ty, "Token"))
+            error_tok(vm, reg->def_tok,
+                      "syntax macro '%s' must be declared "
+                      "'Token *%s(TokCursor *)'",
+                      reg->name, pm->name);
+        return;
+    }
+
+    if (pm->is_variadic || !is_reflect_ptr(ty->return_ty, "Token"))
+        error_tok(vm, reg->def_tok,
+                  "syntax macro '%s' must return 'Token *' and not be variadic",
+                  reg->name);
+    int   count = cc_syntax_capture_count(pattern);
+    bool *seen  = arena_alloc(&vm->compiler.parser_arena, count + 1);
+    memset(seen, 0, count + 1);
+    for (; param; param = param->next) {
+        Token *name = param->param_name;
+        int    i    = name ? cc_syntax_capture_index(pattern, name) : -1;
+        if (i < 0)
+            error_tok(vm, reg->def_tok,
+                      "syntax macro '%s': parameter '%.*s' names no capture",
+                      reg->name, name ? name->len : 0, name ? name->loc : "");
+        if (!is_reflect_ptr(param, "Token"))
+            error_tok(vm, reg->def_tok,
+                      "syntax macro '%s': parameter '%.*s' must be a 'Token *'",
+                      reg->name, name->len, name->loc);
+        seen[i] = true;
+    }
+    for (int i = 0; i < count; i++)
+        if (!seen[i])
+            error_tok(vm, reg->def_tok,
+                      "syntax macro '%s': capture '$%s' has no parameter",
+                      reg->name, cc_syntax_capture_name(pattern, i));
+}
+
 MacroFn *cc_syntax_case_fn(VirtualMachine *vm, SyntaxReg *reg) {
     init_vm_segments_for_macros(vm);
     compile_all_macros(vm);
@@ -3200,25 +3249,19 @@ MacroFn *cc_syntax_case_fn(VirtualMachine *vm, SyntaxReg *reg) {
         error_tok(vm, reg->def_tok, "syntax macro '%s' failed to compile",
                   reg->name);
 
-    Type *ty    = pm->compiled_fn->ty;
-    Type *param = ty->params;
-    if (pm->is_variadic || !param || param->next || param->kind != TY_PTR ||
-        !is_reflect_struct(param->base, "TokCursor") ||
-        ty->return_ty->kind != TY_PTR ||
-        !is_reflect_struct(ty->return_ty->base, "Token"))
-        error_tok(vm, reg->def_tok,
-                  "syntax macro '%s' must be declared 'Token *%s(TokCursor *)'",
-                  reg->name, pm->name);
+    check_syntax_signature(vm, reg, pm);
     return pm;
 }
 
 Token *cc_run_syntax_case(VirtualMachine *vm, MacroFn *pm, SyntaxReg *reg,
-                          Token *site, struct TokCursor *cursor) {
-    long long          arg  = (long long)cursor;
+                          Token *site, long long *args, int count) {
     ExpansionFrameHint hint = {.kind       = EXPANSION_SYNTAX_MACRO,
                                .name       = reg->name,
                                .target_tok = reg->def_tok};
-    return (Token *)execute_macro_fn_ex(vm, pm, site, NULL, 1, &arg, 1, &hint);
+    // A pattern with no captures still has to pass a fixed argument array.
+    long long none = 0;
+    return (Token *)execute_macro_fn_ex(vm, pm, site, NULL, count,
+                                        count ? args : &none, count, &hint);
 }
 
 static void comptime_execute_attribute(VirtualMachine *vm, MacroFn *pm,
