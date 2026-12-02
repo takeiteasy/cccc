@@ -60,6 +60,10 @@ the placeholder itself.
 A statement node, such as a block or a `return`, replaces the whole `$N;`
 statement. Anywhere else (`int x = $1;`, `f($1)`) it is an error.
 
+`$N` is one statement. A node with statements after it, such as `NodeBody(b)` or
+`BlockAt(b, 0)`, is an error: splice the list with `$@N;`, or pass `CopyNode` of
+the one statement.
+
 ### List splicing with `$@N` and `$@`
 
 `$@k;` in **statement-list position** expands an entire `->next`-linked node

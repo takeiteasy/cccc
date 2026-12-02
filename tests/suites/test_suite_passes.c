@@ -30,6 +30,8 @@ static int hidden_answer(void) {
 [[cccc::comptime]] Node *splice_pass(Obj *fn) {
     if (starts_with(fn, "splice_list_"))
         return Quote("{ g_calls++; $1; }", FnBody(fn));
+    if (starts_with(fn, "splice_copy_"))
+        return Quote("{ $1; return 42; }", CopyNode(BlockAt(FnBody(fn), 0)));
     if (starts_with(fn, "splice_if_"))
         return Quote("{ if (++g_calls) $1; return 1; }", FnBody(fn));
     return NULL;
@@ -137,6 +139,10 @@ again:
 int splice_list_f(void) {
     return 42;
 }
+int splice_copy_f(void) {
+    g_calls += 10;
+    return 1;
+}
 int splice_if_f(void) {
     return 42;
 }
@@ -174,7 +180,8 @@ int test_quote_splices_a_block_as_a_statement(void) {
     g_calls = 0;
     int a   = splice_list_f();
     int b   = splice_if_f();
-    return g_calls == 2 && a == 42 ? b : 1;
+    int c   = splice_copy_f();
+    return g_calls == 12 && a == 42 && c == 42 ? b : 1;
 }
 
 [[cccc::test(return = 42)]]

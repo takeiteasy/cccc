@@ -4621,6 +4621,15 @@ static Node *quote_substitute(QuoteSubstState *s, Node *node) {
     if (node->kind == ND_EXPR_STMT) {
         int i = quote_placeholder_index(s, node->lhs);
         if (i >= 0 && node_is_stmt_kind(s->arg_nodes[i])) {
+            // The splice rewrites ->next, which would drop the siblings. A
+            // node a builder already linked is reflect_link's error.
+            if (s->arg_nodes[i]->next &&
+                s->arg_nodes[i]->list_link != LINK_LINKED)
+                error_tok(s->vm, node->tok,
+                          "__builtin_quote: $%d has statements after it; "
+                          "splice the list with `$@%d;`, or one statement "
+                          "with CopyNode",
+                          i + 1, i + 1);
             Node *stmt = quote_take_stmt(s, i);
             reflect_link(s->vm, stmt);
             return stmt;
