@@ -68,7 +68,7 @@ Part of step 7. A rewrite in core before parsing; it never looks up comptime han
 
 Arguments carry over (`@x(args)`), and `-E` prints the `[[...]]` form. `@` inside literals, comments and backtick text is left alone. Directive routes (`@comptime #include`) stay cut. `@` is not available to operator definitions.
 
-Standalone fixes: [#40](https://github.com/takeiteasy/cccc/issues/40) (`[[unsequenced]]`, `[[reproducible]]`), [#41](https://github.com/takeiteasy/cccc/issues/41) (implicit `alloca`), [#42](https://github.com/takeiteasy/cccc/issues/42) (FFI by-value struct test).
+Standalone fixes: [#40](https://github.com/takeiteasy/cccc/issues/40) (`[[unsequenced]]`, `[[reproducible]]`), [#42](https://github.com/takeiteasy/cccc/issues/42) (FFI by-value struct test).
 
 ## Verifying a step
 
@@ -98,7 +98,6 @@ m0 only deletes. Gaps found while cutting are recorded here instead of being fil
 | FFI by-value structs | `test_ffi_struct_byval_arg` is deleted: no C23 library function takes a struct by value. Cover the path with a `dlopen`ed helper library | [#42](https://github.com/takeiteasy/cccc/issues/42) |
 | Sandbox probes | The `--sandbox` raw `syscall()` probe and the leaked-descriptor output-capture test are deleted: `syscall`, `socket`, `dup` and `bind` are not guest-callable. Landlock/seccomp enforcement itself stays; probe it from a library once the m1 seams exist | 13 |
 | POSIX constants in kept headers | `<errno.h>` still carries the POSIX `E*` codes, `<signal.h>` the POSIX `SIG*` numbers and `<time.h>`'s `struct tm` the `tm_gmtoff`/`tm_zone` members, all host values; C23 needs only `EDOM`/`EILSEQ`/`ERANGE`, six signals and neither member. The header rewrite decides; `<threads.h>` takes `thrd_busy`/`thrd_timedout`/`thrd_nomem` from `EBUSY`/`ETIMEDOUT`/`ENOMEM` today | 15 |
-| Implicit `alloca` | `parse_decl.c` declares a global `alloca` (VLAs lower through it); it is not C23 and is visible to user code. Hide it behind `__builtin_alloca` | [#41](https://github.com/takeiteasy/cccc/issues/41) |
 | `-idirafter` demotion | `run_native_backend` demotes every bundled include directory to `-idirafter` so `-I./include` does not shadow the host headers a `#include_next` hand-off reaches. Only `errno.h`, `fenv.h`, `locale.h` and a few others hand off now; check whether the demotion, `cccc_bundled_include_dirs` and `find_cccc_bundled_header_path` can be simplified, or go with the header rewrite | 15 |
 
 ## Seam inventory

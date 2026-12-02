@@ -1813,11 +1813,11 @@ bool libm_builtin_fold(int row, int variant, const double *a,
 
 static void declare_builtin_functions(VirtualMachine *vm) {
     Obj *prior_globals = vm->compiler.globals;
-    // alloca(size) -> void*
-    Type *ty                    = func_type(vm, pointer_to(vm, ty_void));
-    ty->params                  = copy_type(vm, ty_int);
-    vm->compiler.builtin_alloca = new_gvar(vm, "alloca", 6, ty);
-    vm->compiler.builtin_alloca->is_definition = false;
+    // __builtin_alloca(size) -> void*, also what VLAs lower to
+    Type *ty         = func_type(vm, pointer_to(vm, ty_void));
+    ty->params       = copy_type(vm, ty_ulong);
+    vm->compiler.builtin_alloca =
+        new_private_func_obj(vm, "__builtin_alloca", ty);
     // Mark with a stable flag: codegen identifies VLA-lowered alloca calls by
     // this flag rather than pointer identity, because declare_builtin_functions
     // re-runs on every parse() (incl. the macro-expansion re-parse) and would
@@ -2029,8 +2029,6 @@ static void declare_builtin_functions(VirtualMachine *vm) {
     // parse() empties the globals list after this; the first user declaration
     // of one of these names links the Obj back in (adopt_hidden_builtin).
     for (Obj *o = vm->compiler.globals; o && o != prior_globals; o = o->next) {
-        if (o->is_builtin_alloca)
-            continue;
         o->is_hidden_builtin = true;
         o->is_function       = true;
     }

@@ -2069,21 +2069,11 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                     // function that declared it); the captured case above
                     // already applies its own dereference.
                     fprintf(f, "(*%s)", node->var->name);
-                } else if (node->var == vm->compiler.builtin_alloca) {
-                    // #1024: declare_builtin_functions (parse_decl.c) names
-                    // this Obj literally "alloca" so the VM's own symbol table
-                    // resolves it -- but that Obj has no source token and no
-                    // definition, so the #901 from_include prototype pass never
-                    // declares a plain `alloca` for the host compiler to see
-                    // ("call to undeclared library function 'alloca'"). Every
-                    // native cc that matters (gcc/clang) supplies
-                    // __builtin_alloca with no header at all; spell the call
-                    // that way here instead of trying to synthesize a
-                    // <alloca.h>/<stdlib.h> declaration.
+                } else if (node->var->is_builtin_alloca) {
+                    // The host compiler supplies it with no header.
                     fprintf(f, "__builtin_alloca");
                 } else if (node->var == vm->compiler.builtin_strlen) {
-                    // #1154: same rationale as builtin_alloca just above --
-                    // declare_builtin_functions (parse_decl.c) forwards
+                    // #1154: declare_builtin_functions (parse_decl.c) forwards
                     // __builtin_strlen/__builtin_strcmp/__builtin_mem{set,
                     // cpy,move,cmp} to a private stub Obj literally named
                     // "strlen"/"memcpy"/etc (new_private_func_obj), kept out

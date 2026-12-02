@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Changed: `alloca` is no longer declared implicitly, so calling it without a declaration is an error and the name is yours to define. Use `__builtin_alloca`.
+
 - Added: syntax macros. `[[cccc::comptime(syntax("name pattern..."))]]` (pattern form) and `syntax("name")` (cursor form, with a `TokCursor`) register a comptime function that rewrites the tokens after `name` before the parse. See `docs/macros-syntax.md`.
 
 - Added: readers. `[[cccc::comptime(reader("name"))]]` turns `` name`text` `` into tokens, with `ReaderError` for errors inside the text; backtick text is one line or triple-fenced. See `docs/macros-readers.md`.
