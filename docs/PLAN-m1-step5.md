@@ -198,6 +198,8 @@ The expansion pass runs at the start of `cc_execute_inline_macros`, so core gain
 
 ## Order of work
 
+A leftover backtick token is a fatal error before parsing, so `expect_compile_error` suite cases cannot catch it: its negative tests are loose `EXPECT_COMPILE_ERROR` files.
+
 | # | Commit | Tests |
 |---|---|---|
 | 1 | **Done.** Tokenizer: single-line and fenced pieces as one raw token; preprocessor passes them through and merges adjacent ones; `-E` re-emits them; parser error on a leftover | loose `-E` and compile-error tests |
