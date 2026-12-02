@@ -755,7 +755,6 @@ void cc_apply_attr_to_fn(VirtualMachine *vm, Obj *fn, const char *attr_text,
     bool has_std = attr.is_maybe_unused || attr.is_deprecated ||
                    attr.is_noreturn || attr.is_nodiscard || attr.is_pure ||
                    attr.is_func_const || attr.format_style || attr.cleanup_fn ||
-                   attr.unsequenced_tok || attr.reproducible_tok ||
                    attr.align > 0;
     bool has_custom = attr.custom_attrs != NULL;
 

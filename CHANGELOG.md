@@ -7,7 +7,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
-- Added: the C23 `[[unsequenced]]` and `[[reproducible]]` attributes, written after a function declarator. The VM skips a call to such a function when its result is unused, unless it takes a pointer or is variadic.
+- Added: the C23 `[[unsequenced]]` and `[[reproducible]]` attributes. They are recognised (`__has_c_attribute` is `202311L`) and have no effect; in `[[ ]]` form they go after a function declarator, with a `-Wattributes` warning anywhere else.
 
 - Changed: `alloca` is no longer declared implicitly, so calling it without a declaration is an error and the name is yours to define. Use `__builtin_alloca`.
 

@@ -26,20 +26,17 @@ Purity, optimization, sentinel, allocation, designated-init and unavailable attr
 
 ## `unsequenced` and `reproducible`
 
-The C23 function-type attributes. In the VM, a call whose result is unused is skipped; its arguments are still evaluated. `-c=native` output does not carry them.
+The C23 function-type attributes. cccc recognises them and changes nothing: every call runs. `-c=native` output does not carry them.
 
 ```c
 int square(int n) [[unsequenced]];
 int (*hash)(int) [[reproducible]];
 ```
 
-| Rule | Detail |
+| Spelling | Accepted |
 |---|---|
-| `[[ ]]` position | After a function declarator's parameter list. Anywhere else, `-Wattributes` and no effect |
-| `__attribute__` position | Anywhere on a function declaration |
-| Pointer parameters, `...` | Accepted with no effect: the function may write through them |
-| `unsequenced` | Treated like `const` |
-| `reproducible` | Treated like `pure` |
+| `[[unsequenced]]`, `[[gnu::unsequenced]]` | After a function declarator's parameter list. Anywhere else, `-Wattributes` |
+| `__attribute__((unsequenced))` | Anywhere |
 
 `__has_c_attribute` returns `202311L` for both.
 

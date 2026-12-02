@@ -64,9 +64,9 @@ static const AttrDef attr_table[] = {
     // fallthrough also has a GNU `__attribute__` form, so __has_attribute
     // reports it
     STD_ROW("fallthrough", true, 0, attr_fallthrough),
-    // function-type properties, applied after a function declarator
-    STD_ROW("unsequenced", true, 0, attr_unsequenced),
-    STD_ROW("reproducible", true, 0, attr_reproducible),
+    // function-type properties
+    STD_ROW("unsequenced", true, 0, attr_function_property),
+    STD_ROW("reproducible", true, 0, attr_function_property),
     // Neither gcc nor clang has it in C.
     {"no_unique_address", ATTR_STD, false, 202311L, ATTR_NS_NONE, NULL,
      ATTR_OUT_NO_GNU, attr_no_unique_address},

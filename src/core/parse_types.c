@@ -1086,8 +1086,6 @@ static void forward_fn_attrs_to_pointee(VirtualMachine *vm, Type *ty,
         .alloc_size_idx       = attr->alloc_size_idx,
         .alloc_size_idx2      = attr->alloc_size_idx2,
         .is_malloc            = attr->is_malloc,
-        .unsequenced_tok      = attr->unsequenced_tok,
-        .reproducible_tok     = attr->reproducible_tok,
     };
     ty->base = apply_var_attrs_to_type(vm, ty->base, &fn);
 }
@@ -2244,38 +2242,6 @@ static void apply_semantic_attr(VirtualMachine *vm, Type *ty, VarAttr *attr,
     }
 }
 
-// C23 lets an unsequenced or reproducible function write through its pointer
-// parameters, so only a call that cannot reach caller memory is droppable.
-static bool type_may_hold_pointer(Type *ty) {
-    if (ty->kind == TY_ARRAY)
-        return type_may_hold_pointer(ty->base);
-    if (ty->kind == TY_STRUCT || ty->kind == TY_UNION) {
-        if (!type_agg(ty)->members) // empty, or not complete yet
-            return true;
-        for (Member *m = type_agg(ty)->members; m; m = m->next)
-            if (type_may_hold_pointer(m->ty))
-                return true;
-        return false;
-    }
-    return ty->kind == TY_PTR;
-}
-
-static Type *apply_fn_properties(VirtualMachine *vm, Type *ty, VarAttr *attr) {
-    Token *unseq = attr->unsequenced_tok;
-    Token *repro = attr->reproducible_tok;
-    if ((!unseq && !repro) || ty->kind != TY_FUNC || ty->is_variadic)
-        return ty;
-    for (Type *p = ty->params; p; p = p->next)
-        if (type_may_hold_pointer(p))
-            return ty;
-    ty = copy_type(vm, ty);
-    if (unseq)
-        ty->is_func_const = true;
-    if (repro)
-        ty->is_pure = true;
-    return ty;
-}
-
 Type *apply_var_attrs_to_type(VirtualMachine *vm, Type *ty, VarAttr *attr) {
     if (!attr ||
         (!attr->is_maybe_unused && !attr->is_deprecated && !attr->is_noreturn &&
@@ -2284,8 +2250,7 @@ Type *apply_var_attrs_to_type(VirtualMachine *vm, Type *ty, VarAttr *attr) {
          !attr->attr_error_msg && !attr->attr_warning_msg &&
          !attr->nonnull_all && !attr->nonnull_mask && !attr->returns_nonnull &&
          !attr->is_constructor && !attr->is_destructor && !attr->is_sentinel &&
-         !attr->alloc_size_idx && !attr->is_malloc && !attr->unsequenced_tok &&
-         !attr->reproducible_tok))
+         !attr->alloc_size_idx && !attr->is_malloc))
         return ty;
 
     ty = copy_type(vm, ty);
@@ -2340,7 +2305,7 @@ Type *apply_var_attrs_to_type(VirtualMachine *vm, Type *ty, VarAttr *attr) {
             type_attrs_mut(vm, ty)->init_priority = attr->init_priority;
         }
     }
-    return apply_fn_properties(vm, ty, attr);
+    return ty;
 }
 
 static void inherit_semantic_attrs(VirtualMachine *vm, Type *dst, Type *src) {
@@ -2948,30 +2913,17 @@ Token *attr_const(VirtualMachine *vm, Token *tok, const AttrSite *site,
     return skip_optional_args(tok);
 }
 
-static void note_fn_property(VirtualMachine *vm, const AttrSite *site,
-                             VarAttr *attr, Token **slot) {
-    // As in gcc, the `__attribute__` spelling is accepted anywhere that
-    // reaches a function declaration.
-    if (attr && (attr->after_fn_declarator || !site->c23))
-        *slot = site->name_tok;
-    else if (!vm->compiler.in_type_lookahead)
+// unsequenced and reproducible: recognized with no effect. As in gcc, an unused
+// call is kept, and `[[ ]]` is taken only after a function declarator.
+Token *attr_function_property(VirtualMachine *vm, Token *tok,
+                              const AttrSite *site, Type *ty, VarAttr *attr) {
+    (void)ty;
+    if (site->c23 && !(attr && attr->after_fn_declarator) &&
+        !vm->compiler.in_type_lookahead)
         warn_tok(vm, site->attr_tok, CCCC_WARN_ATTRIBUTES,
                  "'%.*s' attribute ignored: write it after the function's "
                  "parameter list",
                  site->name_tok->len, site->name_tok->loc);
-}
-
-Token *attr_unsequenced(VirtualMachine *vm, Token *tok, const AttrSite *site,
-                        Type *ty, VarAttr *attr) {
-    (void)ty;
-    note_fn_property(vm, site, attr, attr ? &attr->unsequenced_tok : NULL);
-    return skip_optional_args(tok);
-}
-
-Token *attr_reproducible(VirtualMachine *vm, Token *tok, const AttrSite *site,
-                         Type *ty, VarAttr *attr) {
-    (void)ty;
-    note_fn_property(vm, site, attr, attr ? &attr->reproducible_tok : NULL);
     return skip_optional_args(tok);
 }
 

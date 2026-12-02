@@ -680,7 +680,7 @@ AttrApplyFn attr_optimize, attr_cleanup, attr_packed, attr_aligned,
     attr_unsupported, attr_malloc, attr_constructor, attr_destructor,
     attr_format, attr_error, attr_warning, attr_warn_unused_result,
     attr_noreturn, attr_nodiscard, attr_fallthrough, attr_no_unique_address,
-    attr_pure, attr_const, attr_unsequenced, attr_reproducible, attr_gnu_inline, attr_designated_init, attr_unused,
+    attr_pure, attr_const, attr_function_property, attr_gnu_inline, attr_designated_init, attr_unused,
     attr_deprecated, attr_unavailable, attr_assume;
 // The attribute `name` (or its `__name__` spelling), or NULL.
 const AttrDef *lookup_attr(const char *name, size_t len);
