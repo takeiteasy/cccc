@@ -19,7 +19,21 @@ typedef unsigned int wchar_t;
 typedef int wchar_t;
 #endif
 
-// TODO(#62): max_align_t is missing.
+#if __STDC_VERSION__ >= 201112L && !defined(__CLANG_MAX_ALIGN_T_DEFINED) && \
+    !defined(_GCC_MAX_ALIGN_T)
+#define __CLANG_MAX_ALIGN_T_DEFINED
+#define _GCC_MAX_ALIGN_T
+/* The size must equal the native compiler's: -c=native output carries array
+ * strides as numbers.
+ * TODO(#65): gcc on macOS has size 32, not Apple clang's 8. */
+typedef struct {
+#ifdef __APPLE__
+    _Alignas(8) char __opaque[8];
+#else
+    _Alignas(16) char __opaque[32];
+#endif
+} max_align_t;
+#endif
 
 #if __STDC_VERSION__ >= 202311L
 typedef typeof(nullptr) nullptr_t;

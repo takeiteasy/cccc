@@ -3764,6 +3764,10 @@ static bool type_header_is_compiler_owned(SerializeContext *ctx, Type *ty) {
         tag ? find_tag_name_for_provenance(ctx, ty) : alias;
     if (!provenance_source || !provenance_source->file_path)
         return false;
+    // The host keeps its own max_align_t, unlike the rest of <stddef.h>.
+    if (alias && alias->name_len == 11 &&
+        !strncmp(alias->name, "max_align_t", 11))
+        return false;
     const char *path = provenance_source->file_path;
     const char *base = strrchr(path, '/');
     return is_compiler_owned_header(base ? base + 1 : path);

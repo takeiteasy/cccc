@@ -225,7 +225,7 @@ CCCC provides the C23 library headers and `<dlfcn.h>`. POSIX headers (`<unistd.h
 | `<setjmp.h>` | ✓ | CCCC-specific implementation for VM calling convention. [^n16] |
 | `<signal.h>` | ✓ | `signal()`, `raise()`, `sig_atomic_t`, `SIG_DFL`/`SIG_IGN`/`SIG_ERR` and the signal-number macros (`SIGHUP`, `SIGINT`, `SIGSEGV`, ...), `#ifdef __APPLE__`-guarded per-platform values (Darwin and Linux signal numbers diverge past the common 1-15 core). [^n17] |
 | `<stdarg.h>` | ✓ | CCCC-specific implementation for the VM calling convention: `va_list` is a struct tracking position in the register-spill and stack-overflow regions, and `va_start`/`va_arg` expand to VM-ABI pointer arithmetic over `__builtin_frame_address(0)`; `va_start(ap)` without `last` is accepted in C23. [^n19] |
-| `<stddef.h>` | ✓ | No `max_align_t` |
+| `<stddef.h>` | ✓ | `max_align_t`: size/alignment 8/8 on macOS, 32/16 on Linux |
 | `<stdio.h>` | ✓ | Standard C I/O. `stdin`/`stdout`/`stderr` alias the host's streams through accessor functions. |
 | `<stdlib.h>` | ✓ | `MB_CUR_MAX` (C17 7.22.1) is genuinely runtime/locale-dependent, unlike `<limits.h>`'s compile-time `MB_LEN_MAX` above, so it's implemented as an accessor shim (`__cccc_mb_cur_max`, same `__cccc_stdout`/`__cccc_errno_ptr` pattern) rather than a macro constant. [^n21] |
 | `<string.h>` | ✓ | `strchr`, `strrchr`, `strstr`, `strpbrk` are const-correct via `_Generic` dispatch macros: return type matches const-ness of the input pointer. [^n22] |

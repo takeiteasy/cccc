@@ -462,6 +462,17 @@ int test_allocation_alignment(void) {
 }
 
 [[cccc::test(return = 42)]]
+int test_max_align_t(void) {
+    max_align_t a = {0}, b[2] = {a, a};
+    b[1]          = b[0];
+    if (_Alignof(max_align_t) < _Alignof(long double) ||
+        _Alignof(max_align_t) < _Alignof(long long) ||
+        _Alignof(max_align_t) < _Alignof(void *))
+        return 1;
+    return 42;
+}
+
+[[cccc::test(return = 42)]]
 int test_alloca_with_align(void) {
     for (int i = 1; i < 40; i++) {
         char *a = __builtin_alloca_with_align(i, 512);
