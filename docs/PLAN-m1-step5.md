@@ -2,12 +2,12 @@
 
 **Status: planned.** Step 5 of [PLAN-m1.md](PLAN-m1.md#steps), issue [#27](https://github.com/takeiteasy/cccc/issues/27). Brings in sr.ht #1701 (pattern macros), #1702 (readers) and #1703 (cursor form) from trunk's backlog.
 
-A **syntax macro** is a comptime function that rewrites the tokens after a keyword-like name, before the main parse. A **reader** is a comptime function that turns raw text, written `` name`...` ``, into tokens. Both return `Token *`.
+A **syntax macro** is a comptime function that rewrites the tokens after a keyword-like name, before the main parse. A **reader** is a comptime function that turns raw text, written `` name`...` ``, into tokens. Both return `Token *`. A bare `` `...` `` is a **token quote**, the `Token *` template they build output with.
 
 ```c
 [[cccc::comptime(syntax("unless ($cond) $body:block"))]]
 Token *unless(Token *cond, Token *body) {
-    return syntax`if (!(${cond})) ${body}`;
+    return `if (!(${cond})) ${body}`;
 }
 
 unless (n > 0) { puts("empty"); }   // -> if (!(n > 0)) { puts("empty"); }
@@ -16,7 +16,8 @@ unless (n > 0) { puts("empty"); }   // -> if (!(n > 0)) { puts("empty"); }
 ## Done when
 
 - Pattern macros, cursor macros and readers work as described below, with suites and guides.
-- Backtick quasi-quotes are back as two built-in readers: `` `...` `` (a `Node *`) and `` syntax`...` `` (a `Token *`).
+- `` `...` `` is a token quote (a `Token *`); `Node *` templates stay with `Quote()`.
+- Single-line, triple-backtick and adjacent pieces work as in [Backtick text](#backtick-text).
 - `examples/ccccl/` is back as a `lisp` reader, run inline by a suite.
 - `test`, `test_macros` and `test_smoke` pass; `CHANGELOG.md` has the entry. No new core-to-cccc edge (see [Seams](#seams)).
 
@@ -24,10 +25,11 @@ unless (n > 0) { puts("empty"); }   // -> if (!(n > 0)) { puts("empty"); }
 
 | In | Out |
 |---|---|
-| #1701 pattern macros | `@name` attribute shorthand: stays cut, and `@` is an error (see [Rules](#rules)). If it returns, it is implemented in core |
+| #1701 pattern macros | `@name` attribute shorthand: [step 7](PLAN-m1.md#-shorthand) |
 | #1702 readers | #1704 repetition groups (`$( ... ),*`): m2+ |
 | #1703 cursor form (the pattern matcher is built on it) | #1705 pragma-block and whole-file readers: step 8, with pragma definitions |
-| Built-in `` `...` `` and `` syntax`...` `` readers | Syntax macros and user readers inside comptime function bodies (see [Rules](#rules)) |
+| Token quotes | Syntax macros and readers inside comptime function bodies (see [Rules](#rules)) |
+| | Backtick `Node *` templates |
 
 ## Registration
 
@@ -64,7 +66,7 @@ Token *swap(TokCursor *c) {
     Token *b = TokExpectIdent(c);
     TokExpectPunct(c, ";");
     Token *t = Tokenize(Gensym("t"));
-    return syntax`{ typeof(${a}) ${t} = ${a}; ${a} = ${b}; ${b} = ${t}; }`;
+    return `{ typeof(${a}) ${t} = ${a}; ${a} = ${b}; ${b} = ${t}; }`;
 }
 
 swap x, y;
@@ -87,7 +89,7 @@ Macros see no types: they run before the parse. Expanding to a call of an ordina
 ```c
 [[cccc::comptime(syntax("foreach ($x:ident in $coll...) $body:block"))]]
 Token *foreach(Token *x, Token *coll, Token *body) {
-    return syntax`__foreach(${x}, ${coll}, ${body});`;
+    return `__foreach(${x}, ${coll}, ${body});`;
 }
 ```
 
@@ -102,35 +104,62 @@ Token *fmt(const char *text, Reader *r) {
 fmt`Hello {name}, you are {age} years old\n`;
 ```
 
-- An identifier directly followed by a backtick (no whitespace) is a reader call; the body runs to the next unescaped backtick. `` \` `` is a literal backtick; nothing else is an escape.
-- The body is raw: not split into C tokens, not preprocessed, so `'`, `"`, `//` and a `#` at the start of a line are safe.
-- Keywords never trigger: in comptime code `` return`x` `` is `return` plus a quote.
+- An identifier directly followed by a backtick or fence (no whitespace) is a reader call.
+- Keywords never trigger: in comptime code `` return`x` `` is `return` plus a token quote.
 - An unregistered name before a backtick is an error. The scope rule is the syntax macro rule.
-- `ReaderError(r, offset, msg)` reports at the file:line:col of a byte offset into the body.
+- `ReaderError(r, offset, msg)` reports at the file:line:col of a byte offset into the text, in whichever piece holds it.
 - A reader may build declarations through the AST builders (`MakeFunction`, `FnSetBody`, ...), as a pre-parse file-scope call does, and return NULL.
 
-## Built-in readers
+## Backtick text
 
-Two readers are always registered, so they work in any comptime function without ordering concerns. Both take `${expr}` splices, where `expr` is a comptime expression.
+Token quotes and reader calls share one lexical form.
 
-| Spelling | Returns | Lowers to |
-|---|---|---|
-| `` `a + ${x}` `` | `Node *` | `Quote("a + $1", x)`; `${@xs}` is a list splice (`$@1`) |
-| `` syntax`if (${c}) ${b}` `` | `Token *` | a token template; each `${t}` splices a `Token *` |
+| Form | Body |
+|---|---|
+| `` `...` `` | one line; a newline before the closing backtick is an error |
+| ```` ```...``` ```` | may span lines; single backticks need no escape; a newline right after the opening fence is dropped |
+| `` `` `` | empty |
 
-They are valid only inside a comptime function; elsewhere they are an error (user reader calls stay valid in runtime code). `${...}` splice expressions are ordinary C and are preprocessed where they are written.
+The body is raw: not preprocessed, and no escapes are processed, so `\n` reaches the output as written. `` \` `` is a literal backtick. There is no dedent and no language tag. A reader body is not split into C tokens, so `'`, `"`, `//` and a `#` at the start of a line are safe.
+
+**Adjacent pieces** merge after preprocessing, and never fuse into one token:
+
+| Written | Result |
+|---|---|
+| `` `return` `x;` `` | one token quote: `return x ;` |
+| `` fmt`a` `b` `` | one `fmt` call with the text `a`, newline, `b` |
+| `` fmt`a` fmt`b` `` | two calls |
+
+Only the first piece carries a reader name. A `${...}` splice cannot span pieces.
+
+## Token quotes
+
+A bare `` `...` `` is a `Token *` template, built in, so it works in any comptime function without ordering concerns. It is valid only inside a comptime function; elsewhere it is an error (reader calls stay valid in runtime code).
+
+```c
+[[cccc::comptime(syntax("check ($cond);"))]]
+Token *check(Token *cond) {
+    return ```
+        if (!(${cond}))
+            abort();
+    ```;
+}
+```
+
+- `${expr}` splices a `Token *`; `expr` is ordinary C, preprocessed where it is written.
+- `${` inside a string, character literal or comment in the template is text.
+- `Node *` templates use `Quote("$1 + 1", x)`. Returning a token quote where a `Node *` is expected is an error that names `Quote()`.
 
 ## Rules
 
 | Topic | Rule |
 |---|---|
 | When | Bodies are captured by the tokenizer; expansion runs in cccc's pre-parse pass, after preprocessing and comptime extraction, in source order |
-| Comptime bodies | User syntax macros and readers expand in runtime code only. A comptime function body sees only the two built-in readers; a user macro use there is an error. Comptime-on-comptime is m2+ |
+| Comptime bodies | Syntax macros and readers expand in runtime code only. A comptime function body has token quotes; a macro or reader use there is an error. Comptime-on-comptime is m2+ |
 | Visibility | Per input file, like a C macro: a registration applies in its own file and in files that include it, never in another command-line input |
 | Output macros | Expansion output and template text are macro-expanded with the macros defined at the use, so `NULL` and a header's macros work |
 | Diagnostics | An error in expanded output points at the trigger, with a note naming the macro and its definition |
-| `@` | Rejected by core everywhere, `-E` included: an `@` outside comments, literals, reader bodies and skipped conditional blocks is an error. `$` stays valid in identifiers |
-| `-E` | Prints uses as written; a reader body is re-emitted verbatim between backticks |
+| `-E` | Prints uses as written; each backtick piece is re-emitted verbatim in its own delimiters |
 | `-m`, `-c=generated` | Show the expanded C |
 | `--no-comptime` | A syntax macro or reader use is an error |
 
@@ -141,10 +170,11 @@ Trunk's `examples/ccccl/` (a small Lisp lowered to C at comptime) returns as a `
 The suite `#include`s the comptime sources and `runtime/ccccl_rt.c` (`-I` paths on its `// CCCC_FLAGS:` line) and ports trunk's `append` example:
 
 ```c
-lisp`(define (append x y)
+lisp```
+     (define (append x y)
        (cond ((eq x nil) y)
              (t (cons (car x) (append (cdr x) y)))))
-     (define (letters) (quote (e f g)))`
+     (define (letters) (quote (e f g)))```
 
 // main: append(append((A B), (C D)), letters()) prints (A B C D E F G), as append_main.c
 ```
@@ -155,9 +185,9 @@ The file input, the `fs` capability it needed and its `build.c` are dropped; rea
 
 | Piece | Side |
 |---|---|
-| Raw-body token kind in the tokenizer, `-E` re-emission, the parser's error for an unexpanded use | core |
+| Raw-body token kind in the tokenizer, piece merging, `-E` re-emission, the parser's error for an unexpanded use | core |
 | `syntax(...)`/`reader(...)` options in comptime extraction (`read_macro_attr_options`) | core, where extraction already lives; moves with it in step 16 |
-| Registry, matcher, cursor, expansion pass (`src/cccc/syntax.c`), built-in reader lowering in comptime compilation | cccc |
+| Registry, matcher, cursor, expansion pass (`src/cccc/syntax.c`), token quote lowering in comptime compilation | cccc |
 | Output macro expansion | a core preprocessor entry point called from cccc |
 
 The expansion pass runs at the start of `cc_execute_inline_macros`, so core gains no call into cccc.
@@ -166,9 +196,9 @@ The expansion pass runs at the start of `cc_execute_inline_macros`, so core gain
 
 | # | Commit | Tests |
 |---|---|---|
-| 1 | Tokenizer: `` name`...` `` and `` `...` `` as one raw token; preprocessor passes it through; `-E` re-emits it; parser error on a leftover; `@` rejected | loose `-E` tests (including `@`); negative suite cases |
+| 1 | Tokenizer: single-line and fenced pieces as one raw token; preprocessor passes them through and merges adjacent ones; `-E` re-emits them; parser error on a leftover | loose `-E` tests; negative suite cases |
 | 2 | `Token *` comptime API: `Tokenize`, `TokToplevel`, the cursor functions | suite on cursor functions |
-| 3 | Built-in readers in comptime function bodies; `macros-quoting.md` gets backticks back | quasi-quote suite |
+| 3 | Token quotes in comptime function bodies; `macros-quoting.md` documents them. `tools/doclinks.c` matches fence lengths, so guides can show fenced pieces | token quote suite |
 | 4 | Registration and the pre-parse expansion pass: cursor macros, trigger, scope, one-file rule, rescanning, output macro expansion, diagnostics | `test_suite_syntax_macros.c` |
 | 5 | Pattern macros on the cursor | same suite |
 | 6 | User readers, `ReaderError` | `test_suite_readers.c` |

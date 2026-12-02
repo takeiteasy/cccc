@@ -17,6 +17,7 @@
 | Typed passes | Rewrite a typed function body or the whole unit after checking |
 | Parse-site hooks | The parser calls comptime for a construct it cannot resolve (`docs/PLAN-hooks.md` at `bf1220f1`) |
 | Syntax macros and readers | Tokens in, tokens out; raw text in. `examples/ccccl/` (cut in m0) returns as the first reader test |
+| `@` shorthand | `@name` for `[[...]]`, in core ([rules](#-shorthand)) |
 | Operator definitions | Infix and prefix, with a precedence; `^^` and `<=>` are the first users (`^^name` is `__cccc_reflect(name)` until then) |
 | Namespaced attribute definitions | Handlers keyed by namespace and name, `[[cccc::comptime(attribute("ns", "name"))]]` for `[[ns::name]]`, so libraries cannot collide with each other or with built-ins; a handler that names no namespace is `cccc`; today's lookup (`find_attribute_macro`) matches the bare name only |
 | Pragma definitions | `[[cccc::comptime(pragma("ns", "name"))]]` handlers for line pragmas and `begin`/`end` blocks, defined before use; `_Pragma` works through them |
@@ -40,9 +41,9 @@ Hooks and passes first, since everything else registers through them. The compti
 | 2 | Parse-site hooks | [#24](https://github.com/takeiteasy/cccc/issues/24) | Done. Core reaches comptime through `src/core/parse_site.c` (`ParseSite`); member-call hooks register with `RegisterMemberHook`; methods on hooks are m2+ |
 | 3 | Typed passes | [#25](https://github.com/takeiteasy/cccc/issues/25) | Done. `run_passes` runs after macro expansion; passes register with `RegisterPass` (`PASS_FUNCTION` returns the new body, `PASS_UNIT` walks the program); node setters came with step 4. No seam edges: everything is in `src/cccc/` |
 | 4 | Comptime API redesign | [#26](https://github.com/takeiteasy/cccc/issues/26) | Done. The VM reaches comptime through `ComptimeVmHooks` and `cc_run_comptime`; capability classes are `fs`, `process`, `dlopen`, `thread`; host ranges are a fixed table; user macros do not expand in `reflection.h`; `RegisterPass`/`RegisterMemberHook`; node setters and `ReplaceNode`; `Serialize`, `EnumToString` and the builder-context stack (except `WithFn`/`WithLoop`) are cut; getters drop `Get` and function accessors are `Fn*` |
-| 5 | Syntax macros and readers | [#27](https://github.com/takeiteasy/cccc/issues/27) | Planned in [PLAN-m1-step5.md](PLAN-m1-step5.md): pattern and cursor syntax macros, readers, built-in backtick readers, `examples/ccccl/` as a `lisp` reader. `@name` stays cut; repetition groups are m2+; pragma-block and whole-file readers are step 8 |
-| 6 | Operator definitions | [#28](https://github.com/takeiteasy/cccc/issues/28) | |
-| 7 | Namespaced attribute definitions | [#29](https://github.com/takeiteasy/cccc/issues/29) | |
+| 5 | Syntax macros and readers | [#27](https://github.com/takeiteasy/cccc/issues/27) | Planned in [PLAN-m1-step5.md](PLAN-m1-step5.md): pattern and cursor syntax macros, readers, backtick token quotes, `examples/ccccl/` as a `lisp` reader. Repetition groups are m2+; pragma-block and whole-file readers are step 8 |
+| 6 | Operator definitions | [#28](https://github.com/takeiteasy/cccc/issues/28) | `@` is reserved for the [shorthand](#-shorthand) |
+| 7 | Namespaced attribute definitions | [#29](https://github.com/takeiteasy/cccc/issues/29) | Also the [`@` shorthand](#-shorthand) |
 | 8 | Pragma definitions | [#30](https://github.com/takeiteasy/cccc/issues/30) | Also pragma-block and whole-file readers (sr.ht #1705, from step 5) |
 | 9 | Attribute pass-through | [#31](https://github.com/takeiteasy/cccc/issues/31) | Inert GNU attributes, `mode`/`transparent_union`/`may_alias`, `-E` re-spelling |
 | 10 | Driver API | [#32](https://github.com/takeiteasy/cccc/issues/32) | |
@@ -54,6 +55,18 @@ Hooks and passes first, since everything else registers through them. The compti
 | 16 | Core/cccc boundary | [#38](https://github.com/takeiteasy/cccc/issues/38) | Library target, include-direction check, header split |
 | 17 | Serializer move | [#48](https://github.com/takeiteasy/cccc/issues/48) | `serialize_*` go from `src/core/` to `src/cccc/`; codegen stays in core |
 | 18 | Close out | [#39](https://github.com/takeiteasy/cccc/issues/39) | Acceptance on three platforms and the sanitizers, benchmarks |
+
+## `@` shorthand
+
+Part of step 7. A rewrite in core before parsing; it never looks up comptime handlers.
+
+| Written | Means |
+|---|---|
+| `@x`, `x` a C23 standard attribute (`@nodiscard`) | `[[x]]` |
+| `@x` otherwise (`@comptime`, `@test`) | `[[cccc::x]]` |
+| `@ns::x` (`@gnu::packed`) | `[[ns::x]]` |
+
+Arguments carry over (`@x(args)`), and `-E` prints the `[[...]]` form. `@` inside literals, comments and backtick text is left alone. Directive routes (`@comptime #include`) stay cut. `@` is not available to operator definitions.
 
 Standalone fixes: [#40](https://github.com/takeiteasy/cccc/issues/40) (`[[unsequenced]]`, `[[reproducible]]`), [#41](https://github.com/takeiteasy/cccc/issues/41) (implicit `alloca`), [#42](https://github.com/takeiteasy/cccc/issues/42) (FFI by-value struct test).
 
@@ -72,7 +85,7 @@ m0 only deletes. Gaps found while cutting are recorded here instead of being fil
 | Gap | Notes | Step |
 |---|---|---|
 | C23 `[[unsequenced]]` and `[[reproducible]]` | Missing from `attr_registry.c`; `__has_c_attribute` reports 0 for both | [#40](https://github.com/takeiteasy/cccc/issues/40) |
-| `@name` and backtick templates | Gone in m0, with `^^name` (now `__cccc_reflect(name)`). Backtick quasi-quotes return as built-in readers; `@name` stays cut and `@` becomes an error | 5 |
+| `@name` and backtick templates | Gone in m0, with `^^name` (now `__cccc_reflect(name)`). Backticks return as token quotes and readers (step 5), `@name` as the [shorthand](#-shorthand) (step 7) | 5, 7 |
 | Directive routes | Gone in m0 (`@comptime`, `@shared`, `@emit`, `@build`, `@test` on directives, `@define` and friends). Comptime-only and shared includes, emitted directives and mode gates use `#pragma cccc` blocks and the mode macros; a comptime block's `#define` is now an ordinary file-scope macro | 8 |
 | System headers in comptime | `--comptime-include-all` is gone; a system header reaches comptime only through a `comptime` or `shared` block | no action: describes behaviour |
 | `mode`, `transparent_union`, `may_alias` | Errors in m0 (`attr_unsupported`); model each, or keep it an error. `[[gnu::may_alias]]` matters for type-punning libraries | 9 |
