@@ -598,6 +598,20 @@ static Token *extract_declarator_name(Token *seg_start, Token *seg_last,
     return (name && name->kind == TK_IDENT) ? name : NULL;
 }
 
+// Whether [from, to) may hold a syntax macro use. Comptime code is not given
+// such a declaration: it is not C until the expansion pass has run.
+// TODO(#52): index each declaration once the pass has expanded it.
+static bool names_syntax_macro(VirtualMachine *vm, Token *from, Token *to) {
+    if (!vm->compiler.syntax_regs)
+        return false;
+    for (Token *t = from; t && t != to && t->kind != TK_EOF; t = t->next)
+        if (t->kind == TK_IDENT)
+            for (SyntaxReg *r = vm->compiler.syntax_regs; r; r = r->next)
+                if (equal(t, r->name))
+                    return true;
+    return false;
+}
+
 // Register one already-delimited file-scope declaration [start, semi]
 // (`semi` is the terminating ';') into the comptime declaration index.
 // `has_top_level_eq`/`eq_tok` come from cc_comptime_index_build's own
@@ -611,7 +625,7 @@ static Token *extract_declarator_name(Token *seg_start, Token *seg_last,
 static void index_declaration(VirtualMachine *vm, Token *start, Token *semi,
                               bool has_top_level_eq, Token *eq_tok,
                               bool is_definition) {
-    if (!start->filename)
+    if (!start->filename || names_syntax_macro(vm, start, semi))
         return;
     File *file = start->file;
     if (file && file->is_system_header)
@@ -644,7 +658,8 @@ static void index_declaration(VirtualMachine *vm, Token *start, Token *semi,
     decl->def_end = NULL;
     if (is_definition) {
         Token *close  = find_matching_brace(semi);
-        decl->def_end = close ? close->next : NULL;
+        if (close && !names_syntax_macro(vm, semi, close->next))
+            decl->def_end = close->next;
     }
 
     // --- tag: only the first "struct|union|enum IDENT" pair AT DEPTH 0 is
@@ -2988,6 +3003,7 @@ static void setup_macro_call_slots(VirtualMachine *vm, long long *fixed_args,
 // ordinary EXPANSION_MACRO_CALL frame named after pm->name.
 typedef struct ExpansionFrameHint {
     ExpansionKind kind;
+    char         *name;        // NULL: the function's
     char         *target_desc; // e.g. "struct Point" (attr frames only)
     Token        *target_tok;  // the decl's own token (attr frames only)
 } ExpansionFrameHint;
@@ -3061,7 +3077,8 @@ static Node *execute_macro_fn_ex(VirtualMachine *vm, MacroFn *pm,
     frame->name =
         (hint && hint->kind == EXPANSION_ATTR_HANDLER && pm->attribute_name)
             ? pm->attribute_name
-            : pm->name;
+        : hint && hint->name ? hint->name
+                             : pm->name;
     frame->call_tok              = call_tok;
     frame->target_desc           = hint ? hint->target_desc : NULL;
     frame->target_tok            = hint ? hint->target_tok : NULL;
@@ -3168,6 +3185,40 @@ static Node *execute_macro_fn(VirtualMachine *vm, MacroFn *pm, Token *call_tok,
                               int        fixed_arg_count) {
     return execute_macro_fn_ex(vm, pm, call_tok, args, arg_count,
                                fixed_arg_values, fixed_arg_count, NULL);
+}
+
+MacroFn *cc_syntax_case_fn(VirtualMachine *vm, SyntaxReg *reg) {
+    init_vm_segments_for_macros(vm);
+    compile_all_macros(vm);
+    if (!vm->compiler.scope)
+        vm->compiler.scope = new_scope(vm);
+
+    MacroFn *pm = vm->compiler.macro_fns;
+    while (pm && strcmp(pm->name, reg->fn_name))
+        pm = pm->next;
+    if (!pm || !pm->is_compiled)
+        error_tok(vm, reg->def_tok, "syntax macro '%s' failed to compile",
+                  reg->name);
+
+    Type *ty    = pm->compiled_fn->ty;
+    Type *param = ty->params;
+    if (pm->is_variadic || !param || param->next || param->kind != TY_PTR ||
+        !is_reflect_struct(param->base, "TokCursor") ||
+        ty->return_ty->kind != TY_PTR ||
+        !is_reflect_struct(ty->return_ty->base, "Token"))
+        error_tok(vm, reg->def_tok,
+                  "syntax macro '%s' must be declared 'Token *%s(TokCursor *)'",
+                  reg->name, pm->name);
+    return pm;
+}
+
+Token *cc_run_syntax_case(VirtualMachine *vm, MacroFn *pm, SyntaxReg *reg,
+                          Token *site, struct TokCursor *cursor) {
+    long long          arg  = (long long)cursor;
+    ExpansionFrameHint hint = {.kind       = EXPANSION_SYNTAX_MACRO,
+                               .name       = reg->name,
+                               .target_tok = reg->def_tok};
+    return (Token *)execute_macro_fn_ex(vm, pm, site, NULL, 1, &arg, 1, &hint);
 }
 
 static void comptime_execute_attribute(VirtualMachine *vm, MacroFn *pm,
@@ -4366,6 +4417,12 @@ void cc_execute_inline_macros(VirtualMachine *vm, Token **input_tokens,
 
     if (!vm->compiler.no_comptime)
         check_comptime_decls_defined(vm);
+
+    if (vm->compiler.syntax_regs) {
+        // Syntax macros compile on first use, against the demand index.
+        cc_comptime_index_build(vm, input_tokens, count);
+        cc_expand_syntax_macros(vm, input_tokens, count);
+    }
 
     if (!vm->compiler.macro_fns) {
         for (int fi = 0; fi < count; fi++)

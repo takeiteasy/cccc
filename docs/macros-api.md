@@ -155,11 +155,25 @@ A `Token *` is a token list, and `NULL` is the empty one. Write one with a [toke
 | `TokRest(c)` | Take the rest of the current group |
 | `TokAtEnd(c)` | The current group or list has no more tokens |
 | `TokError(c, msg)` | Fatal error at the cursor |
+| `TokToplevel(t)` | In a syntax macro: emit `t` at file scope, before the declaration holding the use |
 | `TokText(t)` | Spelling of the first token, backtick delimiters included |
 | `TokKind(t)` | `TOKEN_IDENT`, `_KEYWORD`, `_PUNCT`, `_NUM`, `_STR`, `_CHAR`, `_RAW` or `_EOF` |
 | `TokIs(t, "x")` | The first token is spelled `x` (digraphs match their punctuator) |
 
-Taken trees are copies. A failed `TokExpect*` is a compile error.
+Taken trees are copies. A failed `TokExpect*` is a compile error, except in a syntax macro.
+
+A comptime function registered with `syntax("name")` is a syntax macro: each later `name` in runtime code is replaced by what the function returns. Its cursor starts after the name, and a failed `TokExpect*` tries the next function registered for the name. Declare things by returning their source or with `TokToplevel`; the AST builders are an error in a syntax macro.
+
+```c
+[[cccc::comptime(syntax("unless"))]]
+Token *unless(TokCursor *c) {
+    Token *cond = TokExpectList(c);
+    Token *body = TokExpectBlock(c);
+    return `if (!${cond}) ${body}`;
+}
+
+unless (n > 0) { puts("empty"); }
+```
 
 ```c
 // Inside a comptime function.

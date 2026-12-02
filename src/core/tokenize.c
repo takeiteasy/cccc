@@ -281,6 +281,22 @@ static char *format_expansion_frame(VirtualMachine *vm, ExpansionFrame *fr) {
             return arena_format(vm,
                                 "in file-scope generation by '%s' at %s:%d:%d",
                                 name, fname, line_no, col_no);
+        case EXPANSION_SYNTAX_MACRO:
+        case EXPANSION_SYNTAX_CASE: {
+            Token      *def  = fr->target_tok;
+            const char *file = tok_diag_file(def) ? tok_diag_file(def) : "?";
+            if (fr->kind == EXPANSION_SYNTAX_CASE)
+                return arena_format(vm,
+                                    "case of syntax macro '%s' defined at "
+                                    "%s:%d:%d",
+                                    name, file, tok_line_no(def),
+                                    tok_col_no(def));
+            return arena_format(vm,
+                                "in expansion of syntax macro '%s' at "
+                                "%s:%d:%d (defined at %s:%d)",
+                                name, fname, line_no, col_no, file,
+                                tok_line_no(def));
+        }
         case EXPANSION_MACRO_BODY:
             return arena_format(vm, "expanded from macro '%s' at %s:%d:%d",
                                 name, fname, line_no, col_no);

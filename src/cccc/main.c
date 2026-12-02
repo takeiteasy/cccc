@@ -2556,12 +2556,14 @@ int main(int argc, const char *argv[]) {
             }
         }
 
-        input_tokens[i] = cc_preprocess(&vm, input_files[i]);
+        vm.compiler.cur_input = i;
+        input_tokens[i]       = cc_preprocess(&vm, input_files[i]);
         if (!input_tokens[i]) {
             fprintf(stderr, "error: failed to preprocess %s\n", input_files[i]);
             exit_code = 1;
             goto BAIL;
         }
+        cc_syntax_end_input(&vm, i, input_tokens[i]);
 
         // Prepend this TU's injected header declarations onto its own
         // parse stream (mirrors the pre-#1007 input_tokens[0]-only splice,

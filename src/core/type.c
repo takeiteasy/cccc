@@ -1084,7 +1084,7 @@ static void usual_arith_conv(VirtualMachine *vm, Node **lhs, Node **rhs) {
 
 // Whether `ty` is reflection.h's `__cccc_<name>` struct, which user types
 // cannot collide with.
-static bool is_reflect_struct(const Type *ty, const char *name) {
+bool is_reflect_struct(const Type *ty, const char *name) {
     if (!ty || ty->kind != TY_STRUCT)
         return false;
     const Token *tag = type_agg(ty)->struct_tag ? type_agg(ty)->struct_tag

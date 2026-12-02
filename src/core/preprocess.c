@@ -4362,8 +4362,60 @@ static bool starts_with_typedef(Token *tok) {
     return tok && tok->kind == TK_IDENT && equal(tok, "typedef");
 }
 
+// Reads the string argument of a comptime option, `p` being its "(", and
+// returns the token after the ")".
+static Token *read_option_string(VirtualMachine *vm, Token *p,
+                                 const char *option, const char *what,
+                                 char **out) {
+    p = skip(vm, p, "(");
+    if (p->kind != TK_STR)
+        error_tok(vm, p, "comptime(%s(...)) expects a string literal %s",
+                  option, what);
+    // Adjacent literals are not joined yet during preprocessing. Lengths come
+    // from the literal's type: the text may hold a NUL.
+    size_t len  = 0;
+    Token *last = p;
+    for (Token *t = p; t->kind == TK_STR; t = t->next) {
+        if (tok_lit(t)->ty->base->size != 1)
+            error_tok(vm, t,
+                      "comptime(%s(...)) %s must be a plain (narrow) string "
+                      "literal",
+                      option, what);
+        len  += (size_t)tok_lit(t)->ty->array_len - 1;
+        last  = t;
+    }
+    char  *text = arena_alloc(&vm->compiler.parser_arena, len + 1);
+    size_t off  = 0;
+    for (Token *t = p;; t = t->next) {
+        size_t piece = (size_t)tok_lit(t)->ty->array_len - 1;
+        memcpy(text + off, tok_lit(t)->str, piece);
+        off += piece;
+        if (t == last)
+            break;
+    }
+    text[off] = '\0';
+    *out      = text;
+    return skip(vm, last->next, ")");
+}
+
+static void check_syntax_name(VirtualMachine *vm, Token *tok,
+                              const char *spec) {
+    int len = 0;
+    while (isalnum((unsigned char)spec[len]) || spec[len] == '_')
+        len++;
+    if (len == 0 || isdigit((unsigned char)spec[0]))
+        error_tok(vm, tok, "syntax(...) must start with a name");
+    // TODO(#27): pattern syntax macros.
+    if (spec[len])
+        error_tok(vm, tok, "pattern syntax macros are not supported yet");
+    if (is_keyword_name(spec, len))
+        error_tok(vm, tok, "'%s' is a keyword and cannot be a syntax macro",
+                  spec);
+}
+
 static void read_macro_attr_options(VirtualMachine *vm, Token *macro_tok,
-                                    char **attribute_name) {
+                                    char **attribute_name,
+                                    char **syntax_name) {
     if (!macro_tok || !macro_tok->next || !equal(macro_tok->next, "("))
         return;
 
@@ -4382,57 +4434,53 @@ static void read_macro_attr_options(VirtualMachine *vm, Token *macro_tok,
             continue;
         }
         if (equal(p, "attribute")) {
-            p = skip(vm, p->next, "(");
-            if (p->kind != TK_STR)
-                error_tok(vm, p,
-                          "comptime(attribute(...)) expects a string literal "
-                          "attribute name");
-            // Adjacent string literals ("a" "b" -> "ab") are a plain
-            // expression-context concern normally handled once, late, by
-            // join_adjacent_string_literals() (translation phase 6) -- but
-            // this runs during preprocessing, well before that pass, so an
-            // attribute name split across adjacent literals (e.g. by a
-            // formatter's line-length wrapping of a long single string, the
-            // shape a long name hit) still
-            // arrives here as separate TK_STR tokens. Concatenate any run of
-            // them the same way, narrow-string only (an attribute name has
-            // no legitimate use for a wide/unicode literal, rejected below).
-            // Length comes from each token's own ty->array_len (the same
-            // source join_adjacent_string_literals() itself trusts), not
-            // strlen(str) -- str is the unescaped content and may legally
-            // contain an embedded NUL, which strlen would silently
-            // truncate at.
-            if (tok_lit(p)->ty->base->size != 1)
-                error_tok(vm, p,
-                          "comptime(attribute(...)) attribute name must be a "
-                          "plain (narrow) string literal");
-            size_t len  = (size_t)tok_lit(p)->ty->array_len - 1;
-            Token *last = p;
-            for (Token *t = p->next; t->kind == TK_STR; t = t->next) {
-                if (tok_lit(t)->ty->base->size != 1)
-                    error_tok(vm, t,
-                              "comptime(attribute(...)) attribute name must "
-                              "be a plain (narrow) string literal");
-                len  += (size_t)tok_lit(t)->ty->array_len - 1;
-                last  = t;
-            }
-            char  *name = arena_alloc(&vm->compiler.parser_arena, len + 1);
-            size_t off  = 0;
-            for (Token *t = p;; t = t->next) {
-                size_t piece = (size_t)tok_lit(t)->ty->array_len - 1;
-                memcpy(name + off, tok_lit(t)->str, piece);
-                off += piece;
-                if (t == last)
-                    break;
-            }
-            name[off]       = '\0';
-            *attribute_name = name;
-            p               = skip(vm, last->next, ")");
-            continue;
+            p = read_option_string(vm, p->next, "attribute", "attribute name",
+                                   attribute_name);
+        } else if (equal(p, "syntax")) {
+            Token *spec = p->next->next;
+            p = read_option_string(vm, p->next, "syntax", "pattern",
+                                   syntax_name);
+            check_syntax_name(vm, spec, *syntax_name);
+        } else {
+            error_tok(vm, p, "unknown comptime attribute option '%.*s'",
+                      p->len, p->loc);
         }
-        error_tok(vm, p, "unknown comptime attribute option '%.*s'", p->len,
-                  p->loc);
+        if (*attribute_name && *syntax_name)
+            error_tok(vm, macro_tok,
+                      "a comptime function cannot be both an attribute handler "
+                      "and a syntax macro");
     }
+}
+
+// Records a syntax macro case at the point the preprocessor has reached.
+static void register_syntax_macro(VirtualMachine *vm, char *name,
+                                  Token *fn_tok) {
+    if (!vm->compiler.pp_records_syntax)
+        return;
+    SyntaxReg *reg = arena_alloc(&vm->compiler.parser_arena, sizeof(SyntaxReg));
+    *reg           = (SyntaxReg){
+                  .name    = name,
+                  .fn_name = arena_strndup(vm, fn_tok->loc, fn_tok->len),
+                  .def_tok = fn_tok,
+                  .after   = vm->compiler.pp_out_last,
+                  .input   = vm->compiler.cur_input,
+    };
+    // The passes after preprocessing join runs of literals into the first, so
+    // anchor on a token that stays.
+    if (reg->after &&
+        (reg->after->kind == TK_STR || reg->after->kind == TK_RAW)) {
+        reg->after = NULL;
+        for (Token *t = vm->compiler.pp_out_first; t; t = t->next) {
+            if (t->kind != TK_STR && t->kind != TK_RAW)
+                reg->after = t;
+            if (t == vm->compiler.pp_out_last)
+                break;
+        }
+    }
+    SyntaxReg **end = &vm->compiler.syntax_regs;
+    while (*end)
+        end = &(*end)->next;
+    *end = reg;
 }
 
 // The options of build_target(...); `p` is the first token inside the
@@ -4485,6 +4533,7 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
     char *build_target_kind =
         NULL; // "native" (default) when is_build_target_kind
     char    *attribute_name = NULL;
+    char    *syntax_name    = NULL;
     Token   *attr_end       = NULL;
     TestArgs ta             = {0};
     ta.error_count_op       = CMP_NONE;
@@ -4570,7 +4619,8 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
         switch (marker) {
             case ATTR_MARK_COMPTIME:
                 is_comptime_kind = true;
-                read_macro_attr_options(vm, name, &attribute_name);
+                read_macro_attr_options(vm, name, &attribute_name,
+                                        &syntax_name);
                 break;
             case ATTR_MARK_TEST:
                 is_test_kind = true;
@@ -4638,6 +4688,8 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
     // declarator (e.g. `typedef int (*fn_t)(int);`) satisfies by accident
     // (on the leading `int (`), misrouting it into extract_macro_function
     // or extract_comptime_var.
+    if (syntax_name && starts_with_typedef(attr_end))
+        error_tok(vm, tok, "syntax(...) needs a function definition");
     if (is_comptime_kind && starts_with_typedef(attr_end)) {
         *tok_ptr = attr_end;
         return true;
@@ -4868,6 +4920,8 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
         // (IDENT "(" ... ")" ";") and cannot tell a parameter list from call
         // arguments, so `int is_odd(int n);` would be misread as a
         // zero-context call to the comptime function `is_odd` and executed.
+        if (syntax_name)
+            error_tok(vm, tok, "syntax(...) needs a function definition");
         if (comptime_decl_name_tok) {
             ComptimeDeclRecord *rec     = calloc(1, sizeof(ComptimeDeclRecord));
             rec->name                   = strndup(comptime_decl_name_tok->loc,
@@ -4884,7 +4938,11 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
         return true;
     }
 
+    if (syntax_name && !looks_like_function)
+        error_tok(vm, tok, "syntax(...) needs a function definition");
     if (looks_like_function) {
+        if (syntax_name)
+            register_syntax_macro(vm, syntax_name, comptime_decl_name_tok);
         *tok_ptr = extract_macro_function(vm, attr_end, true, attribute_name);
     } else {
         *tok_ptr = extract_comptime_var(vm, attr_end);
@@ -5707,6 +5765,8 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
             // [[cccc::name(...)]] as usual.
             if (try_rewrite_cccc_keyword_attr(vm, &tok))
                 continue;
+            vm->compiler.pp_out_first = head.next;
+            vm->compiler.pp_out_last  = cur == &head ? NULL : cur;
             if (try_extract_attr_macro(vm, &tok, false))
                 continue;
 
@@ -7314,6 +7374,11 @@ static void join_adjacent_raw_text(VirtualMachine *vm, Token *tok) {
         tok->next                    = last->next;
         last->next                   = NULL;
     }
+}
+
+void cc_join_adjacent_literals(VirtualMachine *vm, Token *tok) {
+    join_adjacent_string_literals(vm, tok);
+    join_adjacent_raw_text(vm, tok);
 }
 
 // The passes the parser's token stream gets after macro expansion.

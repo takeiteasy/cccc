@@ -876,6 +876,8 @@ typedef enum {
     EXPANSION_ATTR_HANDLER, // @attr handler running against a decl
     EXPANSION_FILE_SCOPE,   // pre-parse file-scope generation
     EXPANSION_MACRO_BODY,   // preprocessor macro: call_tok is in the macro body
+    EXPANSION_SYNTAX_MACRO, // output of a syntax macro; target_tok defines it
+    EXPANSION_SYNTAX_CASE,  // a case that did not match; target_tok defines it
 } ExpansionKind;
 
 /*!
@@ -1865,6 +1867,19 @@ typedef struct MacroFn {
     int             fixed_param_count; // Number of named parameters before ...
     struct MacroFn *next; /**< Pointer to next macro in linked list. */
 } MacroFn;
+
+// One `[[cccc::comptime(syntax("name"))]]` registration. It takes effect once
+// the expansion pass walks past `after` in the stream of input `input`.
+typedef struct SyntaxReg {
+    char             *name;    // trigger
+    char             *fn_name; // comptime function that runs the case
+    Token            *def_tok;
+    Token            *after; // NULL: from `first`
+    Token            *first; // the input's own first token, past injected ones
+    int               input;
+    bool              seen;
+    struct SyntaxReg *next; // registration order
+} SyntaxReg;
 
 // A place the parser hands to comptime: it cannot resolve the construct itself.
 // Core knows only this table; the comptime engine installs the handler.
@@ -2941,6 +2956,13 @@ typedef struct Compiler {
     int               ctx_stack_len; // Number of entries in ctx_stack
     int               ctx_stack_cap; // Allocated capacity of ctx_stack
     bool        macro_fns_compiled;  // True after compile_all_macros has run
+    SyntaxReg  *syntax_regs;
+    bool        pp_records_syntax; // inside cc_preprocess of an input file
+    Token      *pp_out_first;      // its output so far, as a definition is read
+    Token      *pp_out_last;
+    HashMap    *syntax_tables; // each input's macros after preprocessing it
+    int         syntax_table_count;
+    struct SyntaxAttempt *syntax_try; // the syntax macro case that is running
     struct Obj *macro_prog;          // The compiled comptime program, kept so a
                                      // live session can regenerate its code
     bool comptime_on_live_stack;     // Run comptime on top of the paused stack

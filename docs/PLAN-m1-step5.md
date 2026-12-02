@@ -45,7 +45,7 @@ Names are bare (no namespace): the trigger is a plain identifier. Several functi
 
 ## Syntax macros
 
-**Trigger.** From its first registration onward, including from an included header, the name is keyword-like. Every later use expands; a use no case matches is an error naming the macro (`int unless = 3;` is an error). Uses before the registration are ordinary identifiers.
+**Trigger.** From its first registration onward, including from an included header, the name is keyword-like in runtime code. Every later use expands; a use no case matches is an error (`int unless = 3;` is an error). Uses before the registration are ordinary identifiers. A use tries the cases registered before it.
 
 **Patterns.** The first word is the name. Literal tokens must match exactly; captures are token trees, nothing is parsed:
 
@@ -97,9 +97,9 @@ swap x, y;
 
 `TokExpectPunct` takes a bracket alone: an opening one moves into the group, which ends at the matching bracket, and a closing one moves out. Trees taken from a cursor are copies.
 
-The pattern matcher is a cursor client: each capture kind is one `TokExpect*` call. A failed `TokExpect*` is a non-match (until commit 4 adds cases, it is a fatal error): the cursor rewinds and the next case runs, and the error is reported only when no case matches. Cursor and pattern cases mix freely.
+The pattern matcher is a cursor client: each capture kind is one `TokExpect*` call. A failed `TokExpect*` in a syntax macro is a non-match: the next case runs with a fresh cursor. When no case matches, the error is the failure of the case that got furthest, at its token, with a note per case. Cursor and pattern cases mix freely. A failed case's `TokToplevel` tokens are dropped; its other side effects stay.
 
-**Output.** The returned tokens replace the use and are rescanned for further syntax macros and readers, up to a fixed depth (an error past it lists the chain). NULL means no tokens. Output is macro-expanded (see [Rules](#rules)) and cannot contain directives. `TokToplevel(t)` emits tokens at file scope (a hoisted helper); `Gensym(prefix)` gives fresh names for hygiene.
+**Output.** The returned tokens replace the use and are rescanned for further syntax macros and readers, as C rescans a macro: a use at the end of the output may read the source that follows. Rescanning stops at a depth of 128 with an error listing the chain. NULL means no tokens. Output is macro-expanded (see [Rules](#rules)) and cannot contain directives. `TokToplevel(t)` emits tokens at file scope (a hoisted helper); `Gensym(prefix)` gives fresh names for hygiene.
 
 Macros see no types: they run before the parse. Expanding to a call of an ordinary comptime function gives typed behaviour:
 
@@ -178,9 +178,10 @@ Token *check(Token *cond) {
 | Topic | Rule |
 |---|---|
 | When | Bodies are captured by the tokenizer; expansion runs in cccc's pre-parse pass, after preprocessing and comptime extraction, in source order |
-| Comptime bodies | Syntax macros and readers expand in runtime code only. A comptime function body has token quotes; a macro or reader use there is an error. Comptime-on-comptime is m2+ |
+| Comptime bodies | Syntax macros and readers expand in runtime code only. In a comptime function body a trigger name is an ordinary identifier. Comptime-on-comptime is m2+ |
+| Comptime lookups | A runtime declaration that names a trigger is not visible to comptime code; a function whose body does is visible by its signature only ([#52](https://github.com/takeiteasy/cccc/issues/52)) |
 | Visibility | Per input file, like a C macro: a registration applies in its own file and in files that include it, never in another command-line input |
-| Output macros | Expansion output and template text are macro-expanded with the macros defined at the use, so `NULL` and a header's macros work |
+| Output macros | Expansion output and template text are macro-expanded with the macros defined at the end of the use's input file, so `NULL` and a header's macros work. An `#undef` after the use hides the macro from it |
 | Diagnostics | An error in expanded output points at the trigger, with a note naming the macro and its definition |
 | `-E` | Prints uses as written; each backtick piece is re-emitted verbatim in its own delimiters |
 | `-m`, `-c=generated` | Show the expanded C |
@@ -224,8 +225,8 @@ A leftover backtick token is a fatal error before parsing, so `expect_compile_er
 | 1 | **Done.** Tokenizer: single-line and fenced pieces as one raw token; preprocessor passes them through and merges adjacent ones; `-E` re-emits them; parser error on a leftover | loose `-E` and compile-error tests |
 | 2 | **Done.** `Token *` comptime API: `Tokenize` and the cursor functions (`src/cccc/syntax.c`) | `test_suite_token_api.c`, loose `tests/macros/test_tok_*.c` errors |
 | 3 | **Done.** Token quotes in comptime function bodies; `macros-quoting.md` documents them. `tools/doclinks.c` matches fence lengths, so guides can show fenced pieces | token quote suite |
-| 4 | Registration and the pre-parse expansion pass: cursor macros, trigger, scope, one-file rule, rescanning, output macro expansion, `TokToplevel`, non-match on a failed `TokExpect*`, diagnostics | `test_suite_syntax_macros.c` |
+| 4 | **Done.** Registration and the pre-parse expansion pass: cursor macros, trigger, scope, one-file rule, rescanning, output macro expansion, `TokToplevel`, non-match on a failed `TokExpect*`, diagnostics | `test_suite_syntax_macros.c` |
 | 5 | Pattern macros on the cursor, with `TokUntil` and `TokExpectExpr` | same suite |
-| 6 | User readers, `ReaderError` | `test_suite_readers.c` |
+| 6 | User readers, `ReaderError`; declarations built through the AST builders by a reader or syntax macro (an error in a syntax macro until then) | `test_suite_readers.c` |
 | 7 | ccccl as a `lisp` reader | `test_suite_reader_lisp.c` |
 | 8 | Guides (`macros-syntax.md`, `macros-readers.md`), `docs/README.md`, `CHANGELOG.md`, this plan marked done | `tools/doclinks.c` |

@@ -65,7 +65,9 @@ Token *cc_preprocess(VirtualMachine *vm, const char *path) {
         vm->compiler.primary_file = tok2->file;
     tok = append_tokens(tok, tok2);
     if (!vm->compiler.skip_preprocess) {
+        vm->compiler.pp_records_syntax = true;
         tok = preprocess(vm, tok);
+        vm->compiler.pp_records_syntax = false;
     }
 
     cc_deps_install(vm, path, outer_deps);

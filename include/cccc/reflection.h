@@ -395,6 +395,9 @@ Token *__builtin_tok_rest(TokCursor *c);
 
 /*! @brief Whether the current group or list has no more tokens. */
 bool __builtin_tok_at_end(TokCursor *c);
+/*! @brief TokToplevel(t): emit t at file scope, before the declaration that
+ *  holds the syntax macro use. */
+void __builtin_tok_toplevel(Token *tokens);
 
 /*! @brief Report a fatal error at the cursor. */
 void __builtin_tok_error(TokCursor *c, const char *message);
@@ -2176,6 +2179,10 @@ const char *__builtin_dump_ast_gen_to_string(Node *node);
  * @brief Whether the current group is used up.
  * @param c The cursor. */
 #define TokAtEnd(c) __builtin_tok_at_end(c)
+/*! @def TokToplevel
+ * @brief Emit tokens at file scope, before the declaration holding the use.
+ * @param tokens The list, such as a helper function. */
+#define TokToplevel(tokens) __builtin_tok_toplevel(tokens)
 /*! @def TokError
  * @brief Report a fatal error at the cursor.
  * @param c The cursor.

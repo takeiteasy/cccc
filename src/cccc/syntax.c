@@ -17,7 +17,8 @@
  along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-// The comptime token API: Tokenize, cursors over token lists and token quotes.
+// The comptime token API (Tokenize, cursors, token quotes) and the pre-parse
+// pass that expands syntax macros.
 
 #include "./internal.h"
 
@@ -28,6 +29,19 @@
 struct TokCursor {
     Token *pos;
     Token *last; // last token taken, for errors at the end of a list
+};
+
+// One run of one syntax macro case.
+struct SyntaxAttempt {
+    int         depth;    // comptime_depth the case itself runs at
+    const void *callback; // and the guest callback it was started in, if any
+    TokCursor  *cursor;
+    bool        failed;
+    Token      *fail_pos; // how far `cursor` got
+    Token      *fail_tok;
+    const char *message;
+    Token       hoisted; // head of the TokToplevel tokens
+    Token      *hoisted_tail;
 };
 
 static const char *closer_of(Token *tok) {
@@ -127,10 +141,21 @@ static noreturn void cursor_error(VirtualMachine *vm, TokCursor *c,
     fail(vm, c->pos && c->pos->kind != TK_EOF ? c->pos : c->last, message);
 }
 
-// TODO(#27): a failed expect becomes a non-match once case dispatch lands.
-static noreturn void expected(VirtualMachine *vm, TokCursor *c,
-                              const char *what) {
-    cursor_error(vm, c, arena_format(vm, "expected %s", what));
+// Inside a syntax macro case a failed expect ends the run as a non-match;
+// anywhere else it is an error.
+static Token *expected(VirtualMachine *vm, TokCursor *c, const char *what) {
+    const char           *message = arena_format(vm, "expected %s", what);
+    struct SyntaxAttempt *a       = vm->compiler.syntax_try;
+    // Stopping the VM only unwinds the innermost run.
+    if (!a || vm->comptime_depth != a->depth ||
+        cc_callback_frame() != a->callback)
+        cursor_error(vm, c, message);
+    a->failed   = true;
+    a->message  = message;
+    a->fail_pos = a->cursor->pos;
+    a->fail_tok = c->pos && c->pos->kind != TK_EOF ? c->pos : c->last;
+    vm->pc      = CCCC_INVALID_PC;
+    return NULL;
 }
 
 // Takes [c->pos, end) and returns a copy of it.
@@ -216,7 +241,7 @@ Token *__builtin_tok_expect_ident(TokCursor *c) {
     if (!vm)
         return NULL;
     if (classify(check_cursor(c)->pos) != TOKEN_IDENT)
-        expected(vm, c, "an identifier");
+        return expected(vm, c, "an identifier");
     return take(vm, c, c->pos->next);
 }
 
@@ -227,7 +252,7 @@ Token *__builtin_tok_expect_punct(TokCursor *c, const char *punct) {
         return NULL;
     if (classify(check_cursor(c)->pos) != TOKEN_PUNCT ||
         !spelled(c->pos, punct))
-        expected(vm, c, arena_format(vm, "'%s'", punct));
+        return expected(vm, c, arena_format(vm, "'%s'", punct));
     if (closer_of(c->pos))
         tree_end(vm, c->pos); // only a closed group can be entered
     return take(vm, c, c->pos->next);
@@ -239,7 +264,7 @@ Token *__builtin_tok_expect_group(TokCursor *c, const char *open) {
     if (!vm || !open)
         return NULL;
     if (!check_cursor(c)->pos || !closer_of(c->pos) || !equal(c->pos, open))
-        expected(vm, c, arena_format(vm, "'%s'", open));
+        return expected(vm, c, arena_format(vm, "'%s'", open));
     return take(vm, c, tree_end(vm, c->pos));
 }
 
@@ -619,4 +644,443 @@ Token *__builtin_tok_quote(const char *tmpl, const int *offsets,
         cur = copy_token_onto(vm, cur, tok);
     }
     return finish_list(vm, &head, cur);
+}
+
+// --- Syntax macros -----------------------------------------------------------
+
+#define SYNTAX_DEPTH_LIMIT 128
+
+CC_BUILTIN(__builtin_tok_toplevel, 1);
+void __builtin_tok_toplevel(Token *tokens) {
+    VirtualMachine *vm = __builtin_current_vm;
+    if (!vm)
+        return;
+    struct SyntaxAttempt *a = vm->compiler.syntax_try;
+    if (!a)
+        fail(vm, NULL, "TokToplevel: only a syntax macro can use it");
+    for (Token *t = tokens; t && t->kind != TK_EOF; t = t->next)
+        a->hoisted_tail = copy_token_onto(vm, a->hoisted_tail, t);
+}
+
+void cc_syntax_end_input(VirtualMachine *vm, int input, Token *first) {
+    bool any = false;
+    for (SyntaxReg *r = vm->compiler.syntax_regs; r; r = r->next)
+        if (r->input == input) {
+            r->first = first;
+            any      = true;
+        }
+    if (!any)
+        return;
+    if (input >= vm->compiler.syntax_table_count) {
+        int      count  = input + 1;
+        HashMap *tables = realloc(vm->compiler.syntax_tables,
+                                  count * sizeof(HashMap));
+        if (!tables)
+            error("out of memory");
+        memset(tables + vm->compiler.syntax_table_count, 0,
+               (count - vm->compiler.syntax_table_count) * sizeof(HashMap));
+        vm->compiler.syntax_tables      = tables;
+        vm->compiler.syntax_table_count = count;
+    }
+    vm->compiler.syntax_tables[input] = hashmap_snapshot(&vm->compiler.macros);
+}
+
+typedef struct {
+    VirtualMachine *vm;
+    int             input;
+    SyntaxReg     **active; // in the order the walk reached them
+    int             count;
+    bool            changed;
+} Expander;
+
+static void activate(Expander *x, SyntaxReg *reg) {
+    reg->seen = true;
+    for (int i = 0; i < x->count; i++) {
+        SyntaxReg *a = x->active[i];
+        if (strcmp(a->name, reg->name))
+            continue;
+        // A header without a guard, included twice.
+        if (!strcmp(a->fn_name, reg->fn_name))
+            return;
+        if (strcmp(a->def_tok->file->name, reg->def_tok->file->name))
+            error_tok(x->vm, reg->def_tok,
+                      "syntax macro '%s' has cases in two files: %s and %s",
+                      reg->name, a->def_tok->file->name,
+                      reg->def_tok->file->name);
+    }
+    x->active[x->count++] = reg;
+}
+
+// The walk has passed `tok`.
+static void activate_after(Expander *x, Token *tok) {
+    for (SyntaxReg *r = x->vm->compiler.syntax_regs; r; r = r->next)
+        if (!r->seen && r->input == x->input && r->after == tok)
+            activate(x, r);
+}
+
+// The walk has reached `tok`: registrations at the start of its input.
+static void activate_at_start(Expander *x, Token *tok) {
+    for (SyntaxReg *r = x->vm->compiler.syntax_regs; r; r = r->next)
+        if (!r->seen && r->input == x->input && !r->after && r->first == tok)
+            activate(x, r);
+}
+
+static bool is_active(Expander *x, Token *tok) {
+    for (int i = 0; i < x->count; i++)
+        if (equal(tok, x->active[i]->name))
+            return true;
+    return false;
+}
+
+static Token *copy_token_alone(VirtualMachine *vm, Token *tok) {
+    Token head = {0};
+    copy_token_onto(vm, &head, tok);
+    head.next->next = NULL;
+    return head.next;
+}
+
+static ExpansionFrame *syntax_frame(VirtualMachine *vm, ExpansionKind kind,
+                                    SyntaxReg *reg, Token *site,
+                                    ExpansionFrame *parent) {
+    ExpansionFrame *frame =
+        arena_alloc(&vm->compiler.parser_arena, sizeof(ExpansionFrame));
+    *frame = (ExpansionFrame){.kind       = kind,
+                              .name       = reg->name,
+                              .call_tok   = site,
+                              .target_tok = reg->def_tok,
+                              .parent     = parent};
+    return frame;
+}
+
+// Steps from `from` to `to`; 0 if it is not ahead of `from`.
+static int distance(Token *from, Token *to) {
+    int n = 0;
+    for (Token *t = from; t; t = t->next, n++) {
+        if (t == to)
+            return n;
+        if (t->kind == TK_EOF)
+            break;
+    }
+    return 0;
+}
+
+static noreturn void no_match(Expander *x, Token *site, Token *fail_tok,
+                              const char *message, SyntaxReg **cases,
+                              int count) {
+    VirtualMachine *vm    = x->vm;
+    ExpansionFrame *chain = tok_rare(site)->expansion;
+    for (int i = count - 1; i >= 0; i--)
+        chain = syntax_frame(vm, EXPANSION_SYNTAX_CASE, cases[i], site, chain);
+    Token *at                      = copy_token_alone(vm, fail_tok);
+    tok_rare_mut(vm, at)->expansion = chain;
+    error_tok(vm, at, "no case of syntax macro '%s' matches: %s",
+              cases[0]->name, message);
+}
+
+// What one use expands to.
+typedef struct {
+    SyntaxReg *reg;     // the case that matched
+    Token     *output;  // NULL: nothing
+    Token     *hoisted; // NULL: nothing
+    Token     *end;     // first token the use did not consume
+} Match;
+
+// Tries the cases of the name at `use` in order.
+static Match match_use(Expander *x, Token *use, Token *site) {
+    VirtualMachine *vm = x->vm;
+    SyntaxReg     **cases =
+        arena_alloc(&vm->compiler.parser_arena, x->count * sizeof(*cases));
+    int count = 0;
+    for (int i = 0; i < x->count; i++)
+        if (equal(use, x->active[i]->name))
+            cases[count++] = x->active[i];
+
+    Token      *fail_tok = NULL;
+    const char *message  = NULL;
+    int         furthest = -1;
+    for (int i = 0; i < count; i++) {
+        MacroFn   *pm = cc_syntax_case_fn(vm, cases[i]);
+        TokCursor *c  = arena_alloc(&vm->compiler.parser_arena, sizeof(*c));
+        c->pos        = use->next;
+        c->last       = site;
+        cccc_comptime_handle_add(vm, c, CC_H_TOK_CURSOR);
+
+        struct SyntaxAttempt *a =
+            arena_alloc(&vm->compiler.parser_arena, sizeof(*a));
+        memset(a, 0, sizeof(*a));
+        a->depth        = vm->comptime_depth + 1;
+        a->callback     = cc_callback_frame();
+        a->cursor       = c;
+        a->hoisted_tail = &a->hoisted;
+
+        Obj                  *globals = vm->compiler.globals;
+        struct SyntaxAttempt *saved   = vm->compiler.syntax_try;
+        vm->compiler.syntax_try     = a;
+        Token *out = cc_run_syntax_case(vm, pm, cases[i], site, c);
+        vm->compiler.syntax_try = saved;
+
+        // TODO(#27): declare what a syntax macro builds, as for readers.
+        for (Obj *o = vm->compiler.globals; o && o != globals; o = o->next)
+            if (o->is_macro_generated)
+                error_tok(vm, site,
+                          "syntax macro '%s' built '%s' with the AST builders, "
+                          "which is not supported yet; return its source or "
+                          "pass it to TokToplevel",
+                          cases[i]->name, o->name);
+
+        if (a->failed) {
+            int got = distance(use, a->fail_pos);
+            if (got > furthest) {
+                furthest = got;
+                fail_tok = a->fail_tok;
+                message  = a->message;
+            }
+            continue;
+        }
+        if (out && !cccc_comptime_handle_ok(vm, out, CC_H_TOKEN))
+            error_tok(vm, site,
+                      "syntax macro '%s' did not return a Token list",
+                      cases[i]->name);
+        return (Match){.reg     = cases[i],
+                       .output  = out,
+                       .hoisted = finish_list(vm, &a->hoisted, a->hoisted_tail),
+                       .end     = c->pos};
+    }
+    no_match(x, site, fail_tok ? fail_tok : site, message, cases, count);
+}
+
+static int by_loc(const void *a, const void *b) {
+    const char *x = (*(Token *const *)a)->loc;
+    const char *y = (*(Token *const *)b)->loc;
+    return x < y ? -1 : x > y;
+}
+
+static Token *find_copy_source(Token **consumed, int n, Token *tok) {
+    Token **found = bsearch(&tok, consumed, n, sizeof(Token *), by_loc);
+    return found ? *found : NULL;
+}
+
+// Turns what a macro returned into stream tokens: a private copy, expanded with
+// the input's macros and marked as coming out of the use at `site`. Tokens
+// copied from the consumed source keep their place; the rest are reported at the
+// use.
+static Token *prepare_output(Expander *x, Token *list, Token *site,
+                             ExpansionFrame *frame, Token **consumed, int n) {
+    VirtualMachine *vm = x->vm;
+    if (!list || list->kind == TK_EOF)
+        return NULL;
+
+    Token  head = {0};
+    Token *cur  = &head;
+    for (Token *t = list; t->kind != TK_EOF; t = t->next) {
+        cur = copy_token_onto(vm, cur, t);
+        if (!cur->origin && !find_copy_source(consumed, n, cur))
+            cur->origin = site; // where __LINE__ points
+    }
+    list = finish_list(vm, &head, cur);
+
+    HashMap *table = x->input < vm->compiler.syntax_table_count &&
+                             vm->compiler.syntax_tables[x->input].buckets
+                         ? &vm->compiler.syntax_tables[x->input]
+                         : NULL;
+    // Swapped, so each map has one owner if an error leaves from here.
+    HashMap live;
+    if (table) {
+        live                = vm->compiler.macros;
+        vm->compiler.macros = *table;
+        *table              = live;
+    }
+    list = cc_expand_macros_only(vm, list);
+    if (table) {
+        live                = *table;
+        *table              = vm->compiler.macros;
+        vm->compiler.macros = live;
+    }
+    if (list->kind == TK_EOF)
+        return NULL;
+
+    for (Token *t = list; t->kind != TK_EOF; t = t->next) {
+        TokenRare *rare = tok_rare_mut(vm, t);
+        rare->expansion = frame;
+        Token *source   = find_copy_source(consumed, n, t);
+        if (source) {
+            t->line_no    = source->line_no;
+            t->line_delta = source->line_delta;
+            t->filename   = source->filename;
+            t->state      = source->state;
+        } else {
+            rare->src_site = site;
+        }
+    }
+    return list;
+}
+
+static Token *last_token(Token *list) {
+    while (list->next->kind != TK_EOF)
+        list = list->next;
+    return list;
+}
+
+static void walk(Expander *x, Token *dummy);
+
+// Expands the use after `*prev`. The first token of the use is overwritten, so
+// pointers to where it started stay good; the walk resumes there. Hoisted tokens
+// go in front of the declaration, after `*decl_prev`.
+static void expand_use(Expander *x, Token **prev, Token **decl_prev) {
+    VirtualMachine *vm   = x->vm;
+    Token          *use  = (*prev)->next;
+    Token          *site = copy_token_alone(vm, use);
+    if (vm->compiler.no_comptime)
+        error_tok(vm, site, "'%.*s' is a syntax macro and --no-comptime is set",
+                  site->len, site->loc);
+
+    int depth = 0;
+    for (ExpansionFrame *f = tok_rare(site)->expansion; f; f = f->parent)
+        depth += f->kind == EXPANSION_SYNTAX_MACRO;
+    if (depth >= SYNTAX_DEPTH_LIMIT)
+        error_tok(vm, site, "syntax macro expansion too deep");
+
+    Match m = match_use(x, use, site);
+    x->changed = true;
+
+    int n = 0;
+    for (Token *t = use; t != m.end; t = t->next)
+        n++;
+    Token **consumed =
+        arena_alloc(&vm->compiler.parser_arena, n * sizeof(*consumed));
+    int i = 0;
+    for (Token *t = use; t != m.end; t = t->next)
+        consumed[i++] = t == use ? site : t;
+    qsort(consumed, n, sizeof(*consumed), by_loc);
+
+    ExpansionFrame *frame =
+        syntax_frame(vm, EXPANSION_SYNTAX_MACRO, m.reg, site,
+                     tok_rare(site)->expansion);
+    Token *output =
+        prepare_output(x, m.output, site, frame, consumed, n);
+    Token *hoisted =
+        prepare_output(x, m.hoisted, site, frame, consumed, n);
+
+    // A registration that follows a consumed token now follows the output.
+    Token *last = output ? last_token(output) : NULL;
+    for (SyntaxReg *r = vm->compiler.syntax_regs; r; r = r->next) {
+        if (r->seen || r->input != x->input || !r->after)
+            continue;
+        for (Token *t = use; t != m.end; t = t->next) {
+            if (r->after != t)
+                continue;
+            if (!output)
+                activate(x, r);
+            else
+                r->after = last == output ? use : last;
+            break;
+        }
+        // `end` moves into `use` when there is no output.
+        if (!output && r->after == m.end)
+            r->after = use;
+    }
+
+    if (output) {
+        if (last == output) {
+            token_assign(vm, use, output);
+            use->next = m.end;
+        } else {
+            last->next = m.end;
+            token_assign(vm, use, output);
+        }
+    } else {
+        token_assign(vm, use, m.end);
+    }
+
+    if (!hoisted)
+        return;
+    Token dummy = {.next = hoisted};
+    walk(x, &dummy);
+    if (!dummy.next || dummy.next->kind == TK_EOF)
+        return;
+    Token *tail        = last_token(dummy.next);
+    tail->next         = (*decl_prev)->next;
+    (*decl_prev)->next = dummy.next;
+    if (*prev == *decl_prev)
+        *prev = tail;
+    *decl_prev = tail;
+}
+
+// Expands every use in the list after `dummy`.
+static void walk(Expander *x, Token *dummy) {
+    Token *prev      = dummy;
+    Token *decl_prev = dummy; // the token before the top-level declaration
+    int    depth     = 0;
+    bool   has_eq    = false;
+    bool   in_body   = false;
+    while (prev->next && prev->next->kind != TK_EOF) {
+        Token *t = prev->next;
+        activate_at_start(x, t);
+        // A directive kept in the stream is not code.
+        if (t->at_bol && equal(t, "#")) {
+            do {
+                prev = prev->next;
+                activate_after(x, prev);
+            } while (prev->next->kind != TK_EOF && !prev->next->at_bol);
+            continue;
+        }
+        if (t->kind == TK_IDENT && is_active(x, t)) {
+            expand_use(x, &prev, &decl_prev);
+            continue;
+        }
+
+        bool boundary = false;
+        if (closer_of(t)) {
+            if (depth == 0 && equal(t, "{"))
+                in_body = !has_eq && prev != dummy && equal(prev, ")");
+            depth++;
+        } else if (is_closer(t)) {
+            if (depth > 0)
+                depth--;
+            boundary = depth == 0 && in_body && equal(t, "}");
+        } else if (depth == 0) {
+            has_eq   |= equal(t, "=");
+            boundary  = equal(t, ";");
+        }
+        if (boundary) {
+            decl_prev = t;
+            has_eq    = false;
+            in_body   = false;
+        }
+        prev = t;
+        activate_after(x, t);
+    }
+}
+
+void cc_expand_syntax_macros(VirtualMachine *vm, Token **input_tokens,
+                             int count) {
+    int regs = 0;
+    for (SyntaxReg *r = vm->compiler.syntax_regs; r; r = r->next)
+        regs++;
+    SyntaxReg **active =
+        arena_alloc(&vm->compiler.parser_arena, regs * sizeof(*active));
+
+    for (int fi = 0; fi < count; fi++) {
+        if (!input_tokens[fi])
+            continue;
+        bool any = false;
+        for (SyntaxReg *r = vm->compiler.syntax_regs; r; r = r->next)
+            any |= r->input == fi;
+        if (!any)
+            continue;
+
+        Expander x             = {.vm = vm, .input = fi, .active = active};
+        vm->compiler.cur_input = fi;
+        Token dummy            = {.next = input_tokens[fi]};
+        walk(&x, &dummy);
+        input_tokens[fi] = dummy.next;
+
+        for (SyntaxReg *r = vm->compiler.syntax_regs; r; r = r->next)
+            if (r->input == fi && !r->seen && r->after)
+                error_tok(vm, r->def_tok,
+                          "internal error: syntax macro '%s' never took effect",
+                          r->name);
+        if (x.changed)
+            cc_join_adjacent_literals(vm, input_tokens[fi]);
+    }
 }

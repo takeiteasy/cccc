@@ -1268,6 +1268,10 @@ struct CcCallbackFrame {
 
 static _Thread_local CcCallbackFrame *t_callback_frame;
 
+const void *cc_callback_frame(void) {
+    return t_callback_frame;
+}
+
 void cccc_unwind_point_save(VirtualMachine *vm, CcUnwindPoint *p) {
     p->gil_depth             = gil_depth_of_caller(vm);
     p->flags                 = vm->flags;
@@ -1593,6 +1597,9 @@ void cc_destroy(VirtualMachine *vm) {
     Compiler *c = &vm->compiler;
     if (c->has_cli_macro_snapshot)
         hashmap_deinit(&c->cli_macro_snapshot);
+    for (int i = 0; i < c->syntax_table_count; i++)
+        hashmap_deinit(&c->syntax_tables[i]);
+    free(c->syntax_tables);
     hashmap_deinit(&c->cccc_only_files);
     hashmap_deinit(&c->include_children);
     hashmap_deinit(&c->cccc_only_cache);

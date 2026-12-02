@@ -907,6 +907,21 @@ bool is_keyword_name(const char *name, int len);
 // builds its Token list.
 Token *cc_lower_token_quotes(VirtualMachine *vm, Token *tok);
 
+struct TokCursor;
+// Syntax macros: snapshot an input's macros when it is preprocessed, then
+// expand the uses in every input before the parse.
+void     cc_syntax_end_input(VirtualMachine *vm, int input, Token *first);
+void     cc_expand_syntax_macros(VirtualMachine *vm, Token **input_tokens,
+                                 int count);
+MacroFn *cc_syntax_case_fn(VirtualMachine *vm, SyntaxReg *reg);
+Token   *cc_run_syntax_case(VirtualMachine *vm, MacroFn *pm, SyntaxReg *reg,
+                            Token *site, struct TokCursor *cursor);
+// The innermost guest callback running on this thread, to compare.
+const void *cc_callback_frame(void);
+// Joins adjacent string literals and backtick pieces, as preprocessing does.
+void cc_join_adjacent_literals(VirtualMachine *vm, Token *tok);
+bool is_reflect_struct(const Type *ty, const char *name);
+
 // A copy of `tok` alone, for handing a source token to comptime code; its
 // `next` would otherwise reach the rest of the file.
 Token *cc_one_token_list(VirtualMachine *vm, Token *tok);
