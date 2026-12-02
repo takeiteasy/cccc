@@ -1061,7 +1061,7 @@ static void init_keyword_map(void) {
         hashmap_put_borrowed(&keyword_map, kw[i], (void *)1);
 }
 
-static bool is_keyword_name(char *name, int len) {
+bool is_keyword_name(const char *name, int len) {
     pthread_once(&keyword_map_once, init_keyword_map);
     return hashmap_get2(&keyword_map, name, len);
 }

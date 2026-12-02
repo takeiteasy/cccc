@@ -138,6 +138,9 @@ typedef struct __CCCC_TAG(EnumConstant) EnumConstant;
  *           @c TokenFromNode and attached with @c SetToken. */
 typedef struct __CCCC_TAG(Token) Token;
 
+/*! @brief Opaque read position in a token list, made by @c TokOpen. */
+typedef struct __CCCC_TAG(TokCursor) TokCursor;
+
 /*! @brief Opaque handle to the declaration a custom @c \@attribute handler
  *           was invoked on. Inspected with the @c AttrTarget* family of
  *           macros inside a function registered via
@@ -339,6 +342,67 @@ Node **__builtin_ast_varargs_as_array(void);
  *             active macro call is an inline AST macro.
  */
 const char *__builtin_ast_vararg_str_at(int index);
+
+// ============================================================================
+// Token APIs
+// ============================================================================
+// A `Token *` is a token list; NULL is the empty list. A token tree is one
+// token or a balanced (...), [...] or {...} group.
+
+/*! @brief What the first token of a list is. */
+typedef enum TokenClass {
+    TOKEN_EOF,
+    TOKEN_IDENT,
+    TOKEN_KEYWORD,
+    TOKEN_PUNCT,
+    TOKEN_NUM,
+    TOKEN_STR,
+    TOKEN_CHAR,
+    TOKEN_RAW,
+} TokenClass;
+
+/*! @brief Tokenize C source text. It is not preprocessed, and a directive is
+ *           an error. Empty text gives NULL. */
+Token *__builtin_tok_tokenize(const char *src);
+
+/*! @brief Make a cursor at the start of a token list. */
+TokCursor *__builtin_tok_open(Token *tokens);
+
+/*! @brief Copy the next token tree without taking it; NULL at the end. */
+Token *__builtin_tok_peek(TokCursor *c);
+
+/*! @brief Take the next token tree; NULL at the end. */
+Token *__builtin_tok_next(TokCursor *c);
+
+/*! @brief Take an identifier that is not a keyword, or error. */
+Token *__builtin_tok_expect_ident(TokCursor *c);
+
+/*! @brief Take the punctuator @p punct, or error. A bracket is taken alone:
+ *           an opening one moves the cursor into its group, which ends at the
+ *           matching bracket, and a closing one moves it out. */
+Token *__builtin_tok_expect_punct(TokCursor *c, const char *punct);
+
+/*! @brief Take a whole group opened by @p open, or error. */
+Token *__builtin_tok_expect_group(TokCursor *c, const char *open);
+
+/*! @brief Take everything left in the current group; NULL if nothing is. */
+Token *__builtin_tok_rest(TokCursor *c);
+
+/*! @brief Whether the current group or list has no more tokens. */
+bool __builtin_tok_at_end(TokCursor *c);
+
+/*! @brief Report a fatal error at the cursor. */
+void __builtin_tok_error(TokCursor *c, const char *message);
+
+/*! @brief The spelling of a list's first token; NULL for the empty list. A
+ *           backtick token keeps its reader name and delimiters. */
+const char *__builtin_tok_text(Token *tokens);
+
+/*! @brief The @c TokenClass of a list's first token. */
+int __builtin_tok_kind(Token *tokens);
+
+/*! @brief Whether a list's first token is spelled @p text. */
+bool __builtin_tok_is(Token *tokens, const char *text);
 
 // ============================================================================
 // Generated Node Source Locations (ticket #173)
@@ -2062,6 +2126,69 @@ const char *__builtin_dump_ast_gen_to_string(Node *node);
  * @brief Generate a unique identifier string for macro-created symbols.
  * @param prefix Prefix for the generated name. */
 #define Gensym(prefix) __builtin_gensym(prefix)
+/*! @def Tokenize
+ * @brief Tokenize C source text into a token list.
+ * @param src The source text. */
+#define Tokenize(src) __builtin_tok_tokenize(src)
+/*! @def TokOpen
+ * @brief Make a cursor over a token list.
+ * @param tokens The list. */
+#define TokOpen(tokens) __builtin_tok_open(tokens)
+/*! @def TokPeek
+ * @brief Look at the next token tree.
+ * @param c The cursor. */
+#define TokPeek(c) __builtin_tok_peek(c)
+/*! @def TokNext
+ * @brief Take the next token tree.
+ * @param c The cursor. */
+#define TokNext(c) __builtin_tok_next(c)
+/*! @def TokExpectIdent
+ * @brief Take an identifier or error.
+ * @param c The cursor. */
+#define TokExpectIdent(c) __builtin_tok_expect_ident(c)
+/*! @def TokExpectPunct
+ * @brief Take one punctuator or error; a bracket steps into or out of a group.
+ * @param c The cursor.
+ * @param punct Its spelling. */
+#define TokExpectPunct(c, punct) __builtin_tok_expect_punct(c, punct)
+/*! @def TokExpectList
+ * @brief Take a whole (...) group or error.
+ * @param c The cursor. */
+#define TokExpectList(c) __builtin_tok_expect_group(c, "(")
+/*! @def TokExpectBlock
+ * @brief Take a whole {...} group or error.
+ * @param c The cursor. */
+#define TokExpectBlock(c) __builtin_tok_expect_group(c, "{")
+/*! @def TokExpectArray
+ * @brief Take a whole [...] group or error.
+ * @param c The cursor. */
+#define TokExpectArray(c) __builtin_tok_expect_group(c, "[")
+/*! @def TokRest
+ * @brief Take the rest of the current group.
+ * @param c The cursor. */
+#define TokRest(c) __builtin_tok_rest(c)
+/*! @def TokAtEnd
+ * @brief Whether the current group is used up.
+ * @param c The cursor. */
+#define TokAtEnd(c) __builtin_tok_at_end(c)
+/*! @def TokError
+ * @brief Report a fatal error at the cursor.
+ * @param c The cursor.
+ * @param message The message. */
+#define TokError(c, message) __builtin_tok_error(c, message)
+/*! @def TokText
+ * @brief The first token's spelling.
+ * @param tokens The list. */
+#define TokText(tokens) __builtin_tok_text(tokens)
+/*! @def TokKind
+ * @brief The first token's TokenClass.
+ * @param tokens The list. */
+#define TokKind(tokens) ((TokenClass)__builtin_tok_kind(tokens))
+/*! @def TokIs
+ * @brief Whether the first token is spelled @a text.
+ * @param tokens The list.
+ * @param text The spelling. */
+#define TokIs(tokens, text) __builtin_tok_is(tokens, text)
 /*! @def MacroExpand1
  * @brief Lisp-style single-step macro expansion (@c macroexpand-1 semantics).
  * @param node The node to (possibly) expand. */

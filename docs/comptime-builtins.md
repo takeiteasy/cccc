@@ -9,7 +9,7 @@ can use the `Quote*`, `MacroErrorAt`, `Gensym`, and `Dump*`
 convenience macros directly.
 
 `include/cccc/reflection.h` is the single source of truth for every comptime
-builtin's C signature. `src/cccc/reflection.c` and `src/cccc/macros.c` include its
+builtin's C signature. `src/cccc/reflection.c`, `macros.c` and `syntax.c` include its
 prototypes (`CCCC_REFLECTION_PROTOTYPES_ONLY` hides the macro-program-only
 parts), so a definition that drifts from its prototype is a compile error.
 

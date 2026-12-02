@@ -140,6 +140,36 @@ that collides with one already added to the same switch, or a second
 diagnostics a hand-written `switch`/`case`/`default` gets for duplicate or
 overlapping case values and multiple default labels.
 
+### Token APIs
+
+A `Token *` is a token list, and `NULL` is the empty one. A token tree is one token or a balanced `(...)`, `[...]` or `{...}` group.
+
+| Convenience macro | Description |
+|-------------------|-------------|
+| `Tokenize(src)` | Source text to a token list; not preprocessed, directives are an error |
+| `TokOpen(t)` | `TokCursor *` at the start of a list |
+| `TokPeek(c)` / `TokNext(c)` | Look at / take one tree; `NULL` at the end |
+| `TokExpectIdent(c)` | Take an identifier (not a keyword) |
+| `TokExpectPunct(c, "p")` | Take one punctuator; a bracket steps into or out of its group |
+| `TokExpectList(c)` / `TokExpectBlock(c)` / `TokExpectArray(c)` | Take a whole `(...)` / `{...}` / `[...]` group |
+| `TokRest(c)` | Take the rest of the current group |
+| `TokAtEnd(c)` | The current group or list has no more tokens |
+| `TokError(c, msg)` | Fatal error at the cursor |
+| `TokText(t)` | Spelling of the first token, backtick delimiters included |
+| `TokKind(t)` | `TOKEN_IDENT`, `_KEYWORD`, `_PUNCT`, `_NUM`, `_STR`, `_CHAR`, `_RAW` or `_EOF` |
+| `TokIs(t, "x")` | The first token is spelled `x` (digraphs match their punctuator) |
+
+Taken trees are copies. A failed `TokExpect*` is a compile error.
+
+```c
+// Inside a comptime function.
+TokCursor *c = TokOpen(Tokenize("(a, b) c"));
+TokExpectPunct(c, "(");          // now inside the group
+Token *inner = TokRest(c);       // a , b
+TokExpectPunct(c, ")");          // back out
+Token *last = TokExpectIdent(c); // c
+```
+
 ### Global Variable Builder APIs
 
 | Convenience macro | Description |

@@ -901,6 +901,7 @@ void node_assign(VirtualMachine *vm, Node *dst, const Node *src);
 Node *node_clone(VirtualMachine *vm, const Node *src);
 void obj_assign(VirtualMachine *vm, Obj *dst, const Obj *src);
 void token_assign(VirtualMachine *vm, Token *dst, const Token *src);
+bool is_keyword_name(const char *name, int len);
 void cc_stamp_token_state(VirtualMachine *vm, Token *tok);
 void obj_set_asm_label(VirtualMachine *vm, Obj *o, char *value);
 void obj_set_deprecated_msg(VirtualMachine *vm, Obj *o, char *value);
@@ -1709,6 +1710,7 @@ typedef enum {
     CC_H_TOKEN,
     CC_H_ENUM_CONSTANT,
     CC_H_ATTR_TARGET,
+    CC_H_TOK_CURSOR,
     CC_H_STR,
     CC_H_KIND_MASK = 0x0f,
     CC_H_ARRAY     = 0x10,

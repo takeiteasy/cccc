@@ -79,8 +79,12 @@ swap x, y;
 | `TokExpectList(c)`, `TokExpectBlock(c)`, `TokExpectArray(c)` | take a `(...)`, `{...}` or `[...]` group |
 | `TokRest(c)` | take the rest of the enclosing group |
 | `TokError(c, msg)` | error at the cursor position, always fatal |
+| `TokOpen(t)`, `TokAtEnd(c)` | start a cursor on a token list / nothing is left |
+| `TokText(t)`, `TokKind(t)`, `TokIs(t, "x")` | spelling, class and spelling test of a list's first token |
 
-The pattern matcher is a cursor client: each capture kind is one `TokExpect*` call. A failed `TokExpect*` is a non-match: the cursor rewinds and the next case runs, and the error is reported only when no case matches. Cursor and pattern cases mix freely.
+`TokExpectPunct` takes a bracket alone: an opening one moves into the group, which ends at the matching bracket, and a closing one moves out. Trees taken from a cursor are copies.
+
+The pattern matcher is a cursor client: each capture kind is one `TokExpect*` call. A failed `TokExpect*` is a non-match (until commit 4 adds cases, it is a fatal error): the cursor rewinds and the next case runs, and the error is reported only when no case matches. Cursor and pattern cases mix freely.
 
 **Output.** The returned tokens replace the use and are rescanned for further syntax macros and readers, up to a fixed depth (an error past it lists the chain). NULL means no tokens. Output is macro-expanded (see [Rules](#rules)) and cannot contain directives. `TokToplevel(t)` emits tokens at file scope (a hoisted helper); `Gensym(prefix)` gives fresh names for hygiene.
 
@@ -203,9 +207,9 @@ A leftover backtick token is a fatal error before parsing, so `expect_compile_er
 | # | Commit | Tests |
 |---|---|---|
 | 1 | **Done.** Tokenizer: single-line and fenced pieces as one raw token; preprocessor passes them through and merges adjacent ones; `-E` re-emits them; parser error on a leftover | loose `-E` and compile-error tests |
-| 2 | `Token *` comptime API: `Tokenize`, `TokToplevel`, the cursor functions | suite on cursor functions |
+| 2 | **Done.** `Token *` comptime API: `Tokenize` and the cursor functions (`src/cccc/syntax.c`) | `test_suite_token_api.c`, loose `tests/macros/test_tok_*.c` errors |
 | 3 | Token quotes in comptime function bodies; `macros-quoting.md` documents them. `tools/doclinks.c` matches fence lengths, so guides can show fenced pieces | token quote suite |
-| 4 | Registration and the pre-parse expansion pass: cursor macros, trigger, scope, one-file rule, rescanning, output macro expansion, diagnostics | `test_suite_syntax_macros.c` |
+| 4 | Registration and the pre-parse expansion pass: cursor macros, trigger, scope, one-file rule, rescanning, output macro expansion, `TokToplevel`, non-match on a failed `TokExpect*`, diagnostics | `test_suite_syntax_macros.c` |
 | 5 | Pattern macros on the cursor | same suite |
 | 6 | User readers, `ReaderError` | `test_suite_readers.c` |
 | 7 | ccccl as a `lisp` reader | `test_suite_reader_lisp.c` |

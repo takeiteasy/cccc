@@ -407,6 +407,7 @@ static const struct {
     {"Token", CC_H_TOKEN},
     {"EnumConstant", CC_H_ENUM_CONSTANT},
     {"AttrTarget", CC_H_ATTR_TARGET},
+    {"TokCursor", CC_H_TOK_CURSOR},
 };
 
 static const char *handle_kind_name(int kind) {
