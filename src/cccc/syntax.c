@@ -17,7 +17,7 @@
  along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-// The comptime token API: Tokenize and cursors over token lists.
+// The comptime token API: Tokenize, cursors over token lists and token quotes.
 
 #include "./internal.h"
 
@@ -63,32 +63,40 @@ static Token *tree_end(VirtualMachine *vm, Token *tok) {
     return t->next;
 }
 
-// [from, to) as a list of its own.
-static Token *copy_range(VirtualMachine *vm, Token *from, Token *to) {
-    Token  head = {0};
-    Token *cur  = &head;
-    for (Token *t = from; t != to; t = t->next) {
-        Token *copy = arena_alloc(&vm->compiler.parser_arena, sizeof(Token));
-        token_assign(vm, copy, t);
-        cur = cur->next = copy;
-    }
-    if (cur == &head)
+static Token *copy_token_onto(VirtualMachine *vm, Token *cur, Token *tok) {
+    Token *copy = arena_alloc(&vm->compiler.parser_arena, sizeof(Token));
+    token_assign(vm, copy, tok);
+    return cur->next = copy;
+}
+
+// Ends the list built after `head` with an EOF; NULL if it is empty.
+static Token *finish_list(VirtualMachine *vm, Token *head, Token *cur) {
+    if (cur == head)
         return NULL;
 
     Token *eof = arena_alloc(&vm->compiler.parser_arena, sizeof(Token));
     token_assign(vm, eof, cur);
-    eof->kind             = TK_EOF;
-    eof->loc             += eof->len;
-    eof->len              = 0;
-    eof->lit              = NULL;
-    eof->at_bol           = false;
-    eof->has_space        = false;
-    eof->next             = NULL;
-    cur->next             = eof;
+    eof->kind              = TK_EOF;
+    eof->loc              += eof->len;
+    eof->len               = 0;
+    eof->lit               = NULL;
+    eof->at_bol            = false;
+    eof->has_space         = false;
+    eof->next              = NULL;
+    cur->next              = eof;
 
-    head.next->at_bol     = false;
-    head.next->has_space  = false;
-    return head.next;
+    head->next->at_bol     = false;
+    head->next->has_space  = false;
+    return head->next;
+}
+
+// [from, to) as a list of its own.
+static Token *copy_range(VirtualMachine *vm, Token *from, Token *to) {
+    Token  head = {0};
+    Token *cur  = &head;
+    for (Token *t = from; t != to; t = t->next)
+        cur = copy_token_onto(vm, cur, t);
+    return finish_list(vm, &head, cur);
 }
 
 // An error with no token of its own points at the macro call.
@@ -271,4 +279,340 @@ int __builtin_tok_kind(Token *tokens) {
 CC_BUILTIN(__builtin_tok_is, 2);
 bool __builtin_tok_is(Token *tokens, const char *text) {
     return tokens && text && spelled(tokens, text);
+}
+
+// --- Token quotes ------------------------------------------------------------
+// A bare `...` in comptime code becomes a __builtin_tok_quote call holding the
+// template, with each ${expr} blanked, and the expressions to insert there.
+
+typedef struct {
+    int start, end; // the `${...}` in the template body
+} Hole;
+
+typedef struct {
+    char   *text; // the bodies, unescaped and joined by newlines
+    char  **src;  // where each byte of `text` is written
+    Token **from; // the piece it is in
+    Hole   *holes;
+    int     len, num_holes, cap_holes;
+} Quote;
+
+// A token diagnostics can point at for the byte written at `at` in `piece`.
+static Token *quote_site(VirtualMachine *vm, Token *piece, char *at) {
+    if (tok_rare(piece)->src_site)
+        return tok_rare(piece)->src_site;
+    Token *site = arena_alloc(&vm->compiler.parser_arena, sizeof(Token));
+    token_assign(vm, site, piece);
+    site->loc    = at;
+    site->len    = 1;
+    site->col_no = 0;
+    // The comptime copy of the body points back at itself, which would report
+    // at the quote's first line.
+    site->origin = NULL;
+    for (char *p = piece->loc; p < at; p++)
+        if (*p == '\n')
+            site->line_no++;
+    return site;
+}
+
+// Past the backtick text opening at `p`, or `p` if it is not closed.
+static int skip_backtick(const char *s, int p, int end) {
+    int delim = strncmp(s + p, "```", 3) == 0 ? 3 : 1;
+    for (int i = p + delim; i < end; i++) {
+        if (s[i] == '\\')
+            i++;
+        else if (strncmp(s + i, "```", delim) == 0)
+            return i + delim;
+    }
+    return p;
+}
+
+static bool is_ident_byte(char c) {
+    return isalnum((unsigned char)c) || c == '_';
+}
+
+// Past the number, string, character literal, comment or backtick text at `p`;
+// `p` itself when none of those starts there.
+static int skip_opaque(const char *s, int p, int end) {
+    // A whole number, so a digit separator does not open a character literal.
+    if (isdigit((unsigned char)s[p]) && (!p || !is_ident_byte(s[p - 1]))) {
+        while (p < end && (is_ident_byte(s[p]) || s[p] == '.' || s[p] == '\''))
+            p++;
+        return p;
+    }
+    if (s[p] == '"' || s[p] == '\'') {
+        for (int i = p + 1; i < end && s[i] != '\n'; i++) {
+            if (s[i] == '\\')
+                i++;
+            else if (s[i] == s[p])
+                return i + 1;
+        }
+        return p;
+    }
+    if (strncmp(s + p, "//", 2) == 0) {
+        while (p < end && s[p] != '\n')
+            p++;
+        return p;
+    }
+    if (strncmp(s + p, "/*", 2) == 0) {
+        char *close = strstr(s + p + 2, "*/");
+        return close && close < s + end ? (int)(close - s) + 2 : p;
+    }
+    return s[p] == '`' ? skip_backtick(s, p, end) : p;
+}
+
+static void find_holes(VirtualMachine *vm, Quote *q, int begin, int end) {
+    for (int p = begin; p < end;) {
+        int next = skip_opaque(q->text, p, end);
+        if (next != p) {
+            p = next;
+            continue;
+        }
+        if (strncmp(q->text + p, "${", 2) != 0) {
+            p++;
+            continue;
+        }
+
+        Token *site  = quote_site(vm, q->from[p], q->src[p]);
+        int    depth = 1, i = p + 2;
+        bool   blank = true;
+        while (i < end) {
+            next = skip_opaque(q->text, i, end);
+            if (next != i) {
+                blank = blank && q->text[i] == '/';
+                i     = next;
+                continue;
+            }
+            if (q->text[i] == '{')
+                depth++;
+            else if (q->text[i] == '}' && --depth == 0)
+                break;
+            blank = blank && isspace((unsigned char)q->text[i]);
+            i++;
+        }
+        if (i >= end)
+            error_tok(vm, site, "unclosed '${' in token quote");
+        if (blank)
+            error_tok(vm, site, "empty splice");
+
+        if (q->num_holes == q->cap_holes) {
+            q->cap_holes = q->cap_holes ? q->cap_holes * 2 : 4;
+            Hole *holes  = arena_alloc(&vm->compiler.parser_arena,
+                                       q->cap_holes * sizeof(Hole));
+            if (q->num_holes)
+                memcpy(holes, q->holes, q->num_holes * sizeof(Hole));
+            q->holes = holes;
+        }
+        q->holes[q->num_holes++] = (Hole){p, i + 1};
+        p                        = i + 1;
+    }
+}
+
+// Reads one piece's body from its source, as read_raw_text delimits it.
+static void add_piece(VirtualMachine *vm, Quote *q, Token *piece) {
+    int   delim = strncmp(piece->loc, "```", 3) == 0 ? 3 : 1;
+    char *body  = piece->loc + delim;
+    char *end   = piece->loc + piece->len - delim;
+    if (delim == 3 && *body == '\n')
+        body++;
+
+    if (q->len) {
+        q->text[q->len] = '\n';
+        q->src[q->len]  = body;
+        q->from[q->len] = piece;
+        q->len++;
+    }
+    int begin = q->len;
+    for (char *p = body; p < end; p++) {
+        int bytes = 1;
+        if (*p == '\\') {
+            if (p[1] == '`')
+                p++;
+            else
+                bytes = 2;
+        }
+        for (int i = 0; i < bytes; i++) {
+            if (i)
+                p++;
+            q->text[q->len] = *p;
+            q->src[q->len]  = p;
+            q->from[q->len] = piece;
+            q->len++;
+        }
+    }
+    q->text[q->len] = '\0';
+    find_holes(vm, q, begin, q->len);
+}
+
+// Tokenizes `len` bytes as part of the file `like` is in.
+static Token *tokenize_part(VirtualMachine *vm, Token *like, const char *text,
+                            int len, int line) {
+    // Newlines in front give lexical errors the right line number.
+    char *buf = arena_alloc(&vm->compiler.parser_arena, line + len + 2);
+    memset(buf, '\n', line);
+    memcpy(buf + line, text, len);
+    buf[line + len]     = '\n';
+    buf[line + len + 1] = '\0';
+    File *file          = new_file(vm, like->file->name,
+                                   -(vm->compiler.embedded_file_no + 1), buf);
+    vm->compiler.embedded_file_no++;
+    return tokenize(vm, file);
+}
+
+// Appends the tokens of `text` after `cur`, reporting at `site`.
+static Token *append_text(VirtualMachine *vm, Token *cur, Token *site,
+                          const char *text, int len) {
+    Token *tok = tokenize_part(vm, site, text, len, 0);
+    for (; tok->kind != TK_EOF; tok = tok->next) {
+        tok->line_no                    = site->line_no;
+        tok->col_no                     = 0;
+        tok->at_bol                     = false;
+        tok->filename                   = site->filename;
+        tok->state                      = site->state;
+        tok_rare_mut(vm, tok)->src_site = site;
+        cur = cur->next = tok;
+    }
+    return cur;
+}
+
+static char *escape_c_string(VirtualMachine *vm, const char *s) {
+    char *out = arena_alloc(&vm->compiler.parser_arena, strlen(s) * 4 + 3);
+    char *p   = out;
+    *p++      = '"';
+    for (; *s; s++) {
+        unsigned char c = (unsigned char)*s;
+        if (c < 0x20 || c == 0x7f) {
+            p += snprintf(p, 5, "\\%03o", c);
+            continue;
+        }
+        if (c == '"' || c == '\\')
+            *p++ = '\\';
+        *p++ = (char)c;
+    }
+    *p++ = '"';
+    *p   = '\0';
+    return out;
+}
+
+// The call that builds the quote starting at `raw`, followed by an EOF.
+static Token *lower_quote(VirtualMachine *vm, Token *raw) {
+    size_t size = 1;
+    for (Token *t = raw; t; t = t == raw ? tok_lit(raw)->pieces : t->next)
+        size += t->len + 1;
+
+    Quote q   = {0};
+    q.text    = arena_alloc(&vm->compiler.parser_arena, size);
+    q.src     = arena_alloc(&vm->compiler.parser_arena, size * sizeof *q.src);
+    q.from    = arena_alloc(&vm->compiler.parser_arena, size * sizeof *q.from);
+    q.text[0] = '\0';
+    for (Token *t = raw; t; t = t == raw ? tok_lit(raw)->pieces : t->next)
+        add_piece(vm, &q, t);
+
+    char *tmpl = arena_strdup(vm, q.text);
+    for (int i = 0; i < q.num_holes; i++)
+        for (int p = q.holes[i].start; p < q.holes[i].end; p++)
+            if (tmpl[p] != '\n')
+                tmpl[p] = ' ';
+
+    Token *site = quote_site(vm, raw, raw->loc);
+
+    // Lexical errors in the template are compile errors, not run-time ones.
+    Token *check = tokenize_part(vm, raw, tmpl, (int)strlen(tmpl),
+                                 raw->line_no > 0 ? raw->line_no - 1 : 0);
+    for (; check->kind != TK_EOF; check = check->next)
+        if (check->at_bol && equal(check, "#"))
+            error_tok(vm, site, "token quote: directives are not allowed");
+
+    Token  head = {0};
+    Token *cur  = &head;
+    char  *text =
+        arena_format(vm, "__builtin_tok_quote(%s,", escape_c_string(vm, tmpl));
+    cur = append_text(vm, cur, site, text, (int)strlen(text));
+    if (!q.num_holes) {
+        cur = append_text(vm, cur, site, "0,0,0)", 6);
+    } else {
+        cur = append_text(vm, cur, site, "(int[]){", 8);
+        for (int i = 0; i < q.num_holes; i++) {
+            text = arena_format(vm, "%d,", q.holes[i].start);
+            cur  = append_text(vm, cur, site, text, (int)strlen(text));
+        }
+        const char *open = "},(struct __cccc_Token*[]){(";
+        cur              = append_text(vm, cur, site, open, (int)strlen(open));
+        for (int i = 0; i < q.num_holes; i++) {
+            if (i)
+                cur = append_text(vm, cur, site, "),(", 3);
+            int    from = q.holes[i].start + 2;
+            Token *at   = quote_site(vm, q.from[from], q.src[from]);
+            cur         = append_text(vm, cur, at, q.text + from,
+                                      q.holes[i].end - 1 - from);
+        }
+        text = arena_format(vm, ")},%d)", q.num_holes);
+        cur  = append_text(vm, cur, site, text, (int)strlen(text));
+    }
+
+    Token *eof = arena_alloc(&vm->compiler.parser_arena, sizeof(Token));
+    token_assign(vm, eof, cur);
+    eof->kind = TK_EOF;
+    eof->len  = 0;
+    eof->next = NULL;
+    cur->next = eof;
+    return head.next;
+}
+
+// Splices are macro-expanded here, with the macros left after the comptime
+// preprocess. A quote written inside a splice is lowered when the walk reaches
+// it in the expansion.
+Token *cc_lower_token_quotes(VirtualMachine *vm, Token *tok) {
+    Token  head = {0};
+    Token *prev = &head;
+    head.next   = tok;
+    while (prev->next && prev->next->kind != TK_EOF) {
+        Token *raw = prev->next;
+        if (raw->kind != TK_RAW || tok_lit(raw)->name_len) {
+            prev = raw;
+            continue;
+        }
+        Token *call = cc_expand_macros_only(vm, lower_quote(vm, raw));
+        Token *last = call;
+        while (last->next->kind != TK_EOF)
+            last = last->next;
+        last->next = raw->next;
+        prev->next = call;
+    }
+    return head.next;
+}
+
+CC_BUILTIN(__builtin_tok_quote, 4);
+Token *__builtin_tok_quote(const char *tmpl, const int *offsets,
+                           Token **splices, int count) {
+    VirtualMachine *vm = __builtin_current_vm;
+    if (!vm || !tmpl)
+        return NULL;
+    char *buf  = arena_strdup(vm, tmpl);
+    File *file = new_file(vm, "<cccc token quote>",
+                          -(vm->compiler.embedded_file_no + 1), buf);
+    vm->compiler.embedded_file_no++;
+    Token *tok  = tokenize(vm, file);
+    Token  head = {0};
+    Token *cur  = &head;
+    int    i    = 0;
+    for (;; tok = tok->next) {
+        for (; i < count && offsets[i] <= tok->loc - buf; i++) {
+            Token *first = NULL;
+            for (Token *t = splices[i]; t && t->kind != TK_EOF; t = t->next) {
+                cur = copy_token_onto(vm, cur, t);
+                if (!first)
+                    first = cur;
+            }
+            if (first) {
+                first->at_bol    = false;
+                first->has_space = offsets[i] > 0 &&
+                                   isspace((unsigned char)buf[offsets[i] - 1]);
+            }
+        }
+        if (tok->kind == TK_EOF)
+            break;
+        cur = copy_token_onto(vm, cur, tok);
+    }
+    return finish_list(vm, &head, cur);
 }

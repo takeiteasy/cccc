@@ -1,6 +1,11 @@
 # Quasi-Quoting
 
-Build AST fragments from C source templates.
+Build AST fragments and token lists from C source templates.
+
+| Template | Gives | Holes |
+|----------|-------|-------|
+| `Quote("...", a)` | `Node *`, parsed C | `$1`, `$2` take `Node *` |
+| [`` `...` ``](#token-quotes) | `Token *`, a token list | `${expr}` takes `Token *` |
 
 ## Quasi-Quoting
 
@@ -191,3 +196,55 @@ fine:
 ```c
 return Quote("(struct Point){ $@2 }", unused_scalar, chain);
 ```
+
+## Token quotes
+
+Inside a comptime function, backtick text is a `Token *` template. `${expr}`
+inserts the token list that `expr` gives.
+
+````c
+[[cccc::comptime]]
+Token *check(Token *cond) {
+    return ```
+        if (!(${cond}))
+            abort();
+    ```;
+}
+````
+
+| Form | Result |
+|------|--------|
+| `` `x = ${v};` `` | A quote on one line |
+| ```` ```...``` ```` | A quote over several lines; it may hold single backticks |
+| `` `return` `x;` `` | Adjacent quotes join into `return x;` |
+| `` ` ` `` | The empty list, `NULL` |
+
+Splicing:
+
+| Rule | Detail |
+|------|--------|
+| Inserted as written | No parentheses are added: write `(${x}) * 2`, as in a `#define` |
+| `NULL` | Inserts nothing |
+| `expr` | Ordinary C, which may itself hold a quote |
+| Macros in `expr` | The file's macros apply, not a `#define` inside the same function |
+| Inside literals | `${` in a string, character literal, comment or backtick text is text |
+| Pieces | A `${...}` opens and closes within one backtick piece |
+
+````c
+[[cccc::comptime]]
+Token *twice(Token *x, bool parens) {
+    return ```(${parens ? `(${x})` : x}) * 2```;
+}
+````
+
+Inside a one-line quote, a nested quote writes its backticks as `` \` ``.
+
+A quote cannot contain directives. Write `` \` `` for a backtick in the output.
+
+A `Token *` is not a `Node *`: mixing them is a compile error. Use `Quote()` for
+a `Node *`. Quotes are not available outside comptime functions.
+
+clang-format does not understand backtick text and can rewrite `${` as `$ {`.
+Put `// clang-format off` before code that uses it.
+
+Read a quote's tokens with the [token APIs](macros-api.md#token-apis).

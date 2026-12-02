@@ -167,10 +167,10 @@ Token *check(Token *cond) {
 }
 ```
 
-- `${expr}` splices a `Token *`; `expr` is ordinary C, preprocessed where it is written.
+- `${expr}` splices a `Token *`; `expr` is ordinary C, macro-expanded with the file's macros (not a `#define` inside the same comptime function). It may contain a token quote.
 - A splice inserts the tokens as they are, with no added parentheses: write `(${x}) * 2`, as in a `#define`.
-- `${` inside a string, character literal or comment in the template is text.
-- `Node *` templates use `Quote("$1 + 1", x)`. Returning a token quote where a `Node *` is expected is an error that names `Quote()`.
+- `${` inside a string, character literal, comment or backtick text in the template is text.
+- `Node *` templates use `Quote("$1 + 1", x)`. Any implicit `Token *`/`Node *` conversion in comptime code is an error; towards `Node *` it names `Quote()`.
 
 ## Rules
 
@@ -222,7 +222,7 @@ A leftover backtick token is a fatal error before parsing, so `expect_compile_er
 |---|---|---|
 | 1 | **Done.** Tokenizer: single-line and fenced pieces as one raw token; preprocessor passes them through and merges adjacent ones; `-E` re-emits them; parser error on a leftover | loose `-E` and compile-error tests |
 | 2 | **Done.** `Token *` comptime API: `Tokenize` and the cursor functions (`src/cccc/syntax.c`) | `test_suite_token_api.c`, loose `tests/macros/test_tok_*.c` errors |
-| 3 | Token quotes in comptime function bodies; `macros-quoting.md` documents them. `tools/doclinks.c` matches fence lengths, so guides can show fenced pieces | token quote suite |
+| 3 | **Done.** Token quotes in comptime function bodies; `macros-quoting.md` documents them. `tools/doclinks.c` matches fence lengths, so guides can show fenced pieces | token quote suite |
 | 4 | Registration and the pre-parse expansion pass: cursor macros, trigger, scope, one-file rule, rescanning, output macro expansion, `TokToplevel`, non-match on a failed `TokExpect*`, diagnostics | `test_suite_syntax_macros.c` |
 | 5 | Pattern macros on the cursor, with `TokUntil` and `TokExpectExpr` | same suite |
 | 6 | User readers, `ReaderError` | `test_suite_readers.c` |

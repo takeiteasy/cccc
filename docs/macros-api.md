@@ -142,7 +142,7 @@ overlapping case values and multiple default labels.
 
 ### Token APIs
 
-A `Token *` is a token list, and `NULL` is the empty one. A token tree is one token or a balanced `(...)`, `[...]` or `{...}` group.
+A `Token *` is a token list, and `NULL` is the empty one. Write one with a [token quote](macros-quoting.md#token-quotes) or `Tokenize`. A token tree is one token or a balanced `(...)`, `[...]` or `{...}` group.
 
 | Convenience macro | Description |
 |-------------------|-------------|

@@ -1082,6 +1082,33 @@ static void usual_arith_conv(VirtualMachine *vm, Node **lhs, Node **rhs) {
     *rhs = new_cast(vm, *rhs, ty);
 }
 
+// Whether `ty` is reflection.h's `__cccc_<name>` struct, which user types
+// cannot collide with.
+static bool is_reflect_struct(const Type *ty, const char *name) {
+    if (!ty || ty->kind != TY_STRUCT)
+        return false;
+    const Token *tag = type_agg(ty)->struct_tag ? type_agg(ty)->struct_tag
+                                                : type_agg(ty)->typedef_name;
+    return tag && tag->len == (int)strlen(name) + 7 &&
+           strncmp(tag->loc, "__cccc_", 7) == 0 &&
+           strncmp(tag->loc + 7, name, strlen(name)) == 0;
+}
+
+// Comptime code runs with warnings off, so a Token */Node * mix-up would pass
+// silently and crash a builtin later.
+static void reject_token_node_mix(VirtualMachine *vm, Type *from, Type *to,
+                                  Token *tok) {
+    if (!vm->compiler.in_macro_mode || from->kind != TY_PTR ||
+        to->kind != TY_PTR)
+        return;
+    if (is_reflect_struct(from->base, "Token") &&
+        is_reflect_struct(to->base, "Node"))
+        error_tok(vm, tok, "a Token * is not a Node *; build one with Quote()");
+    if (is_reflect_struct(from->base, "Node") &&
+        is_reflect_struct(to->base, "Token"))
+        error_tok(vm, tok, "a Node * is not a Token *");
+}
+
 // Emit a -Wconversion / -Wsign-conversion / -Wfloat-conversion warning if the
 // implicit conversion from expr->ty to `to` is lossy.  Call this BEFORE
 // new_cast() so expr->ty is still the source type.
@@ -1102,6 +1129,8 @@ void warn_implicit_conversion(VirtualMachine *vm, Node *expr, Type *to,
     // Skip error types and identical types.
     if (from->kind == TY_ERROR || to->kind == TY_ERROR)
         return;
+
+    reject_token_node_mix(vm, from, to, tok);
 
     // Check for discarded qualifiers in pointer assignments (e.g. const char*
     // -> char*). This must come before the early return for same-kind types

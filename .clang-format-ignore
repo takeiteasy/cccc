@@ -12,3 +12,4 @@ tests/test_backtick_stringize.c
 tests/test_backtick_unterminated_fence.c
 tests/test_backtick_unterminated_line.c
 tests/test_backtick_line_numbers.c
+tests/macros/test_tokq_*.c

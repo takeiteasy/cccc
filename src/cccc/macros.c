@@ -2404,6 +2404,7 @@ static bool compile_macro_program_ex(VirtualMachine    *vm,
     // return a non-NULL tree that still isn't safe to compile.
     int saved_error_count = vm->error_count;
     tokens                = preprocess(vm, tokens);
+    tokens                = cc_lower_token_quotes(vm, tokens);
     // Restore include guard state; the comptime-specific maps own their key
     // copies (via hashmap_put) so must be freed with hashmap_deinit, not
     // _borrowed.

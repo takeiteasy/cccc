@@ -92,8 +92,16 @@ static void slugify(const char *h, char *out, size_t cap) {
     out[o] = 0;
 }
 
+// The backtick count of the code fence open after `line`, 0 outside one. A
+// fence closes on at least as many backticks and nothing else.
 static int in_fence(const char *line, int fence) {
-    return strncmp(line, "```", 3) == 0 ? !fence : fence;
+    int         ticks = (int)strspn(line, "`");
+    const char *rest  = line + ticks;
+    if (ticks < 3)
+        return fence;
+    if (!fence)
+        return strchr(rest, '`') ? 0 : ticks;
+    return ticks >= fence && !rest[strspn(rest, " \t\r")] ? 0 : fence;
 }
 
 // Is `want` the slug of some heading in `path` (counting -1, -2 repeats)?

@@ -1770,7 +1770,7 @@ Token *tokenize(VirtualMachine *vm, File *file) {
                 warn_at(vm, p, CCCC_WARN_PEDANTIC,
                         "'//' comments are a C99 extension");
             p += 2;
-            while (*p != '\n')
+            while (*p && *p != '\n')
                 p++;
             vm->compiler.has_space = true;
             continue;

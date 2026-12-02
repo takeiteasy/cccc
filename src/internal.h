@@ -902,6 +902,10 @@ Node *node_clone(VirtualMachine *vm, const Node *src);
 void obj_assign(VirtualMachine *vm, Obj *dst, const Obj *src);
 void token_assign(VirtualMachine *vm, Token *dst, const Token *src);
 bool is_keyword_name(const char *name, int len);
+
+// Rewrites each bare backtick token of the comptime program into the call that
+// builds its Token list.
+Token *cc_lower_token_quotes(VirtualMachine *vm, Token *tok);
 void cc_stamp_token_state(VirtualMachine *vm, Token *tok);
 void obj_set_asm_label(VirtualMachine *vm, Obj *o, char *value);
 void obj_set_deprecated_msg(VirtualMachine *vm, Obj *o, char *value);

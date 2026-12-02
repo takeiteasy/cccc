@@ -365,6 +365,11 @@ typedef enum TokenClass {
  *           an error. Empty text gives NULL. */
 Token *__builtin_tok_tokenize(const char *src);
 
+/*! @brief What a token quote `...` compiles to: @p tmpl tokenized, with each
+ *           of the @p count lists in @p splices inserted at its offset. */
+Token *__builtin_tok_quote(const char *tmpl, const int *offsets,
+                           Token **splices, int count);
+
 /*! @brief Make a cursor at the start of a token list. */
 TokCursor *__builtin_tok_open(Token *tokens);
 

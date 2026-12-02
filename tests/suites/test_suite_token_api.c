@@ -121,6 +121,18 @@ Node *check_swap(void) {
     return MakeIntLiteral(42);
 }
 
+[[cccc::comptime]]
+Node *trailing_comment(void) {
+    CHECK(1, spells(Tokenize("a // c"), "a "));
+    CHECK(2, Tokenize("// c") == NULL);
+    return MakeIntLiteral(42);
+}
+
+[[cccc::test]]
+void tokenize_ends_in_a_comment(void) {
+    AssertEq(trailing_comment(), 42);
+}
+
 [[cccc::test]]
 void test_kinds(void) {
     AssertEq(check_kinds(), 42);
