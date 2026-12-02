@@ -9,7 +9,7 @@ cccc ignores only the attributes it knows are safe to ignore. An unknown vendor 
 | Attribute | Example | Result |
 |-----------|---------|--------|
 | Recognized by `__has_attribute` | `__attribute__((cold))`, `[[gnu::noinline]]` | Accepted silently |
-| Known, but `__has_attribute` is 0 | `nothrow`, `no_sanitize`, `no_sanitize_address`, `no_address_safety_analysis`, `availability` | Ignored with a `-Wattributes` warning |
+| Known, but `__has_attribute` is 0 | `nothrow`, `no_sanitize`, `no_sanitize_address`, `no_address_safety_analysis`, `availability`, `format_arg` | Ignored with a `-Wattributes` warning |
 | Unknown vendor name | `__attribute__((bogus))`, `[[gnu::bogus]]`, `[[clang::bogus]]` | Error: `'bogus' is not supported` |
 | Unknown unscoped or other namespace | `[[bogus]]`, `[[foo::bogus]]` | `-Wattributes` warning, as C23 requires |
 | Known name in a namespace it lacks | `[[cold]]`, `[[cccc::cold]]` | `-Wunknown-attributes` warning (on by default) naming its spelling ([namespaces](attributes-syntax.md#namespaces)) <!-- attr-ns: ok --> |

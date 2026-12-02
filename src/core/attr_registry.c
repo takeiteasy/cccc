@@ -120,6 +120,7 @@ static const AttrDef attr_table[] = {
     {"no_address_safety_analysis", ATTR_GNU, false, 0,
      ATTR_NS_GNU | ATTR_NS_CLANG, "gnu::", 0},
     {"availability", ATTR_GNU, false, 0, ATTR_NS_CLANG, "clang::", 0},
+    {"format_arg", ATTR_GNU, false, 0, ATTR_NS_GNU | ATTR_NS_CLANG, "gnu::", 0},
     {NULL},
 };
 
