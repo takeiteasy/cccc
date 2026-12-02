@@ -11,10 +11,7 @@
 //
 // Before the fix this failed with a hard "undefined variable
 // 'shared_base_1258'" at generation time. This is a shape assertion on the
-// serialized output; the execution-level round trip for the same pattern
-// (every generated body is Quote() text referencing `ccccl_nil` / `ccccl_t`
-// from an @shared header) is examples/ccccl, exercised by its own `make
-// check` / `make native`.
+// serialized output; test_comptime_extern_global_preparse.c runs the pattern.
 #pragma cccc shared begin
 #include "quote_shared_extern_global_1258.h"
 #pragma cccc shared end
