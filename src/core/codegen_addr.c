@@ -743,11 +743,6 @@ void gen_addr(VirtualMachine *vm, Node *node, int dest_reg) {
                 // Check if this is a captured variable accessed from within a
                 // block
                 Obj *current_fn = vm->compiler.current_fn;
-                // A variable of an enclosing function is reached through the
-                // static chain.
-                Obj *owner_fn =
-                    belongs_to_outer_function(vm, current_fn, node->var);
-
                 int cap_idx = (current_fn && current_fn->is_block)
                                   ? find_capture_index(current_fn, node->var)
                                   : -1;
