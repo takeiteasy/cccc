@@ -2505,8 +2505,8 @@ typedef struct AllocHeader {
 // zero padding before the header (vm_heap_bump_alloc's alignment=8 fast
 // path). That only holds if the header itself is a multiple of 8 bytes.
 _Static_assert(sizeof(AllocHeader) % 8 == 0,
-               "AllocHeader size must be a multiple of 8 for the default "
-               "malloc alignment path to introduce zero padding");
+               "AllocHeader size must be a multiple of 8 so a header placed "
+               "below an aligned user pointer is itself aligned");
 
 /*!
  @brief Maps bytecode offsets to source file locations for debugger support.

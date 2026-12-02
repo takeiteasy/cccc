@@ -21,7 +21,7 @@ These implement the C heap ([vm-heap.md](vm-heap.md)).
 | `CALC` | nmemb, size | `calloc` |
 | `MALCA` | size, alignment | `aligned_alloc`; `NULL` if the alignment is not a power of two |
 
-`MALC`, `ALCA`, `ALCV` and `ALCB` share one bump-allocation helper (`vm_heap_bump_alloc_ex`) and differ only in `AllocHeader.kind`. `MALCA` pads the bump pointer *before* the `AllocHeader`, so the user pointer lands aligned while everything that recovers the header with `((AllocHeader*)ptr) - 1` keeps working. Padding is never reclaimed,.
+`MALC`, `ALCA`, `ALCV` and `ALCB` share one bump-allocation helper (`vm_heap_bump_alloc_ex`) and differ only in `AllocHeader.kind`. All of them return 16-byte aligned storage. The helper pads the bump pointer *before* the `AllocHeader`, so the user pointer lands aligned while everything that recovers the header with `((AllocHeader*)ptr) - 1` keeps working.
 
 ### Heap reclamation
 

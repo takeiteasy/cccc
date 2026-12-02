@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: in the VM, `malloc`, `calloc`, `realloc`, `alloca`, VLA and `__block` storage is aligned to 16 bytes (`max_align_t`) instead of 8.
+
 - Changed: `-c=native`, `-c=generated` and `-m` output carries `pure`, `const` and `malloc` on function declarations, so the host compiler may drop or merge calls to such functions.
 
 - Fixed: `pure` or `const` on a function returning `void` is ignored with a `-Wattributes` warning; its calls used to be skipped.

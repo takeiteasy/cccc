@@ -2363,12 +2363,9 @@ static void sorted_allocs_insert(VirtualMachine *vm, void *user_ptr,
 // Bump-allocate `requested_size` bytes from the VM heap with an AllocHeader
 // immediately preceding the returned pointer, aligned to `alignment` bytes
 // (must be a power of two; the caller is responsible for validating that).
-// alignment=8 is the default (malloc/calloc/realloc) path and — because
-// sizeof(AllocHeader) is a multiple of 8 (see the _Static_assert next to its
-// definition) and the bump pointer only ever advances by multiples of 8 —
-// never introduces padding, so it is exactly the original MALC behaviour.
+// Every caller passes at least VM_HEAP_MIN_ALIGN.
 //
-// For larger alignments, padding is inserted *before* the header (never
+// Padding is inserted *before* the header (never
 // between the header and the user pointer), so every consumer that recovers
 // the header via `((AllocHeader*)ptr) - 1` — MFRE, REALC, DYNOBJSZ and
 // heap_alloc_for_ptr — keeps working unmodified. The pad bytes are simply
@@ -2387,6 +2384,9 @@ static void sorted_allocs_insert(VirtualMachine *vm, void *user_ptr,
 // folded back into a single bool) so #981's reclamation pass can target
 // frame-scoped storage alone without ever sweeping a __block box, which
 // Block_copy is expected to let legitimately outlive its declaring frame.
+// alignof(max_align_t) on every supported target.
+#define VM_HEAP_MIN_ALIGN 16
+
 static inline void *vm_heap_bump_alloc_ex(VirtualMachine *vm,
                                           long long       requested_size,
                                           size_t alignment, AllocKind kind) {
@@ -2454,7 +2454,8 @@ static inline void *vm_heap_bump_alloc(VirtualMachine *vm,
 // needs the identical VM-heap-aware implementation available as a plain
 // callable function rather than only as register-based opcode glue.
 void *cccc_vm_heap_malloc(VirtualMachine *vm, long long requested_size) {
-    void *user_ptr = vm_heap_bump_alloc(vm, requested_size, 8);
+    void *user_ptr =
+        vm_heap_bump_alloc(vm, requested_size, VM_HEAP_MIN_ALIGN);
     if (vm->debug_vm && user_ptr) {
         printf("MALC: allocated %zu bytes at 0x%llx\n",
                (size_t)((requested_size + 7) & ~7), (long long)user_ptr);
@@ -2475,7 +2476,8 @@ static inline int op_MALC_fn(VirtualMachine *vm) {
 // cccc_vm_heap_alloc_vla/ALCV below instead.
 static void *cccc_vm_heap_alloca(VirtualMachine *vm, long long requested_size) {
     void *user_ptr =
-        vm_heap_bump_alloc_ex(vm, requested_size, 8, ALLOC_KIND_ALLOCA);
+        vm_heap_bump_alloc_ex(vm, requested_size, VM_HEAP_MIN_ALIGN,
+                              ALLOC_KIND_ALLOCA);
     if (vm->debug_vm && user_ptr) {
         printf("ALCA: allocated %zu bytes at 0x%llx\n",
                (size_t)((requested_size + 7) & ~7), (long long)user_ptr);
@@ -2499,7 +2501,8 @@ static inline int op_ALCA_fn(VirtualMachine *vm) {
 // lives until the frame returns. See ALCV's own comment in src/cccc.h.
 void *cccc_vm_heap_alloc_vla(VirtualMachine *vm, long long requested_size) {
     void *user_ptr =
-        vm_heap_bump_alloc_ex(vm, requested_size, 8, ALLOC_KIND_FRAME);
+        vm_heap_bump_alloc_ex(vm, requested_size, VM_HEAP_MIN_ALIGN,
+                              ALLOC_KIND_FRAME);
     if (vm->debug_vm && user_ptr) {
         printf("ALCV: allocated %zu bytes at 0x%llx\n",
                (size_t)((requested_size + 7) & ~7), (long long)user_ptr);
@@ -2538,7 +2541,8 @@ static inline int op_HREL_fn(VirtualMachine *vm) {
 // frame, unlike alloca/VLA storage (ALLOC_KIND_FRAME), which dies with it.
 void *cccc_vm_heap_alloc_block(VirtualMachine *vm, long long requested_size) {
     void *user_ptr =
-        vm_heap_bump_alloc_ex(vm, requested_size, 8, ALLOC_KIND_BLOCK_BOX);
+        vm_heap_bump_alloc_ex(vm, requested_size, VM_HEAP_MIN_ALIGN,
+                              ALLOC_KIND_BLOCK_BOX);
     if (vm->debug_vm && user_ptr) {
         printf("ALCB: allocated %zu bytes at 0x%llx\n",
                (size_t)((requested_size + 7) & ~7), (long long)user_ptr);
@@ -2557,12 +2561,12 @@ static inline int op_ALCB_fn(VirtualMachine *vm) {
 // cccc_ffi_aligned_alloc (stdlib.c, #865) -- see cccc_vm_heap_malloc above.
 void *cccc_vm_heap_malloc_aligned(VirtualMachine *vm, long long requested_size,
                                   size_t alignment) {
-    // aligned_alloc requires a power-of-two alignment; reject anything else
-    // (and anything smaller than the default 8-byte alignment just uses 8).
+    // aligned_alloc requires a power-of-two alignment; reject anything else.
+    // A smaller one than malloc's is raised to it.
     if (alignment == 0 || (alignment & (alignment - 1)) != 0)
         return NULL;
-    if (alignment < 8)
-        alignment = 8;
+    if (alignment < VM_HEAP_MIN_ALIGN)
+        alignment = VM_HEAP_MIN_ALIGN;
 
     void *user_ptr = vm_heap_bump_alloc(vm, requested_size, alignment);
     if (vm->debug_vm && user_ptr) {

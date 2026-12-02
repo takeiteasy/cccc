@@ -435,6 +435,31 @@ int test_builtins(void) {
     return 42;
 }
 
+// Heap, alloca and VLA storage is aligned for max_align_t.
+[[cccc::test(return = 42)]]
+int test_allocation_alignment(void) {
+    for (int i = 1; i < 40; i++) {
+        char  vla[i];
+        void *m = malloc(i);
+        void *z = calloc(1, i);
+        void *a = __builtin_alloca(i);
+        void *g = aligned_alloc(8, 8 * i);
+        __block char box = 0;
+        if ((uintptr_t)m % 16 || (uintptr_t)z % 16)
+            return 1;
+        if ((uintptr_t)a % 16 || (uintptr_t)vla % 16 || (uintptr_t)g % 16)
+            return 2;
+        m = realloc(m, i * 3);
+        if ((uintptr_t)m % 16)
+            return 3;
+        free(m);
+        free(z);
+        free(g);
+        (void)box;
+    }
+    return 42;
+}
+
 // test_volatile
 [[cccc::test(return = 42)]]
 int test_volatile(void) {
