@@ -152,7 +152,8 @@ typedef struct VarAttr {
 
     // The specifier defined a struct/union/enum body (`struct S { ... }`).
     bool defines_tag;
-    bool after_fn_declarator; // see attr_function_property()
+    bool   after_fn_declarator; // see attr_function_property()
+    Token *pure_tok;            // the `pure` or `const` attribute
 } VarAttr;
 
 // This struct represents a variable initializer. Since initializers

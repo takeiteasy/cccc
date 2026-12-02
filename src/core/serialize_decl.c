@@ -190,6 +190,17 @@ void serialize_function_signature(FILE *f, SerializeContext *ctx, Obj *fn,
         serialize_init_attr(f, ctx, "destructor", "__CCCC_DTOR",
                             obj_attr(fn)->init_priority);
 
+    // A nested function reads its parent's locals through the chain pointer it
+    // is lifted with, which the host's `const` and `pure` do not allow for.
+    if (!obj_fn(fn)->parent_fn) {
+        if (fn->is_func_const)
+            fprintf(f, "__attribute__((__const__)) ");
+        else if (fn->is_pure)
+            fprintf(f, "__attribute__((__pure__)) ");
+    }
+    if (fn->ty->is_malloc)
+        fprintf(f, "__attribute__((__malloc__)) ");
+
     if (fn->is_static)
         fprintf(f, "static ");
     else if (fn->is_gnu_inline && !gnu_inline_needs_body(fn))

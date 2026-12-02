@@ -4,12 +4,12 @@ Purity, optimization, sentinel, allocation, designated-init and unavailable attr
 
 | Attribute | VM effect | Native effect | Diagnostic |
 |---|---|---|---|
-| `pure` | Informational (no optimiser) | Forwarded to the host `cc` | |
-| `const` | Informational | Forwarded | |
+| `pure` | An unused call is skipped | Forwarded to the host `cc` | `-Wattributes` on a `void` function |
+| `const` | An unused call is skipped | Forwarded | `-Wattributes` on a `void` function |
 | `optimize(...)` | Ignored with `-Wignored-features` | Use `-c=native -O<n>` instead | |
 | `sentinel`, `sentinel(N)` | Call-site check | | `-Wsentinel` (in `-Wall`) |
 | `alloc_size(n)`, `alloc_size(n,m)` | Marks heap allocators for `__builtin_object_size` | | |
-| `malloc` | Informational | Forwarded | |
+| `malloc` | None | Forwarded | |
 | `designated_init` | Parse-time check | | `-Wdesignated-init` (opt-in) |
 | `unavailable`, `unavailable("msg")` | A call is an error | | |
 
@@ -17,7 +17,13 @@ Purity, optimization, sentinel, allocation, designated-init and unavailable attr
 
 ## `pure` and `const`
 
-`pure` allows reading global state but no side effects; `const` is stronger: the result depends only on the arguments. Both are parsed, stored on the function and visible to `__has_attribute` and reflection.
+`pure` promises no side effects but allows reading global state; `const` is stronger: the result depends only on the arguments. A function with an endless loop or an observable effect is neither.
+
+| Rule | Detail |
+|---|---|
+| Unused result | The VM skips the call, direct, through an attributed function pointer or into the host. Arguments are still evaluated |
+| `void` return | Ignored with `-Wattributes` |
+| Native output | `-c=native`, `-c=generated` and `-m` put `__pure__`/`__const__` on function declarations, not on function-pointer types or nested functions |
 
 | Spellings |
 |---|
@@ -93,7 +99,7 @@ int main(void) {
 
 ## `malloc`
 
-Marks a function as returning a fresh, non-aliasing pointer. It is parsed and stored but not exploited by the VM, and it does not imply `nonnull` (an allocator may return `NULL`). Native output serializes it verbatim. libc's `malloc`, `calloc` and `aligned_alloc` carry it; `realloc` does not, since it may return their input block.
+Marks a function as returning a fresh, non-aliasing pointer. The VM does not use it, and it does not imply `nonnull` (an allocator may return `NULL`). `-c=native`, `-c=generated` and `-m` put `__malloc__` on function declarations. libc's `malloc`, `calloc` and `aligned_alloc` carry it; `realloc` does not, since it may return their input block.
 
 ## `designated_init`
 

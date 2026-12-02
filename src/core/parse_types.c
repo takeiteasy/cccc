@@ -1072,6 +1072,7 @@ static void forward_fn_attrs_to_pointee(VirtualMachine *vm, Type *ty,
         .nodiscard_msg        = attr->nodiscard_msg,
         .is_pure              = attr->is_pure,
         .is_func_const        = attr->is_func_const,
+        .pure_tok             = attr->pure_tok,
         .attr_error_msg       = attr->attr_error_msg,
         .attr_warning_msg     = attr->attr_warning_msg,
         .attribute_tok        = attr->attribute_tok,
@@ -2260,10 +2261,17 @@ Type *apply_var_attrs_to_type(VirtualMachine *vm, Type *ty, VarAttr *attr) {
         attr->deprecated_msg ? attr->deprecated_msg : attr->nodiscard_msg);
     if (attr->is_noreturn && ty->kind == TY_FUNC)
         ty->is_noreturn = true;
-    if (attr->is_pure && ty->kind == TY_FUNC)
-        ty->is_pure = true;
-    if (attr->is_func_const && ty->kind == TY_FUNC)
-        ty->is_func_const = true;
+    if ((attr->is_pure || attr->is_func_const) && ty->kind == TY_FUNC) {
+        // As in gcc and clang: with no result, there is nothing to be pure.
+        if (ty->return_ty->kind != TY_VOID) {
+            ty->is_pure       |= attr->is_pure;
+            ty->is_func_const |= attr->is_func_const;
+        } else if (!vm->compiler.in_type_lookahead) {
+            warn_tok(vm, attr->pure_tok, CCCC_WARN_ATTRIBUTES,
+                     "'%s' attribute on a function returning 'void' ignored",
+                     attr->is_func_const ? "const" : "pure");
+        }
+    }
     if (attr->is_gnu_inline && ty->kind == TY_FUNC)
         ty->is_gnu_inline = true;
     if (attr->format_style && ty->kind == TY_FUNC) {
@@ -2894,22 +2902,24 @@ Token *attr_no_unique_address(VirtualMachine *vm, Token *tok,
 Token *attr_pure(VirtualMachine *vm, Token *tok, const AttrSite *site, Type *ty,
                  VarAttr *attr) {
     (void)vm;
-    (void)site;
     if (ty)
         ty->is_pure = true;
-    if (attr)
-        attr->is_pure = true;
+    if (attr) {
+        attr->is_pure  = true;
+        attr->pure_tok = site->attr_tok;
+    }
     return skip_optional_args(tok);
 }
 
 Token *attr_const(VirtualMachine *vm, Token *tok, const AttrSite *site,
                   Type *ty, VarAttr *attr) {
     (void)vm;
-    (void)site;
     if (ty)
         ty->is_func_const = true;
-    if (attr)
+    if (attr) {
         attr->is_func_const = true;
+        attr->pure_tok      = site->attr_tok;
+    }
     return skip_optional_args(tok);
 }
 

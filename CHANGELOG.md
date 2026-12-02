@@ -7,6 +7,10 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Changed: `-c=native`, `-c=generated` and `-m` output carries `pure`, `const` and `malloc` on function declarations, so the host compiler may drop or merge calls to such functions.
+
+- Fixed: `pure` or `const` on a function returning `void` is ignored with a `-Wattributes` warning; its calls used to be skipped.
+
 - Added: the C23 `[[unsequenced]]` and `[[reproducible]]` attributes. They are recognised (`__has_c_attribute` is `202311L`) and have no effect; in `[[ ]]` form they go after a function declarator, with a `-Wattributes` warning anywhere else.
 
 - Changed: `alloca` is no longer declared implicitly, so calling it without a declaration is an error and the name is yours to define. Use `__builtin_alloca`.
