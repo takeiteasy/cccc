@@ -7,6 +7,7 @@ CCCC is a C23 compiler that runs programs on a built-in bytecode VM or lowers th
 | Feature | Details |
 |---|---|
 | **Compile-time macros** | `[[cccc::comptime]]` functions run during compilation: rewrite call sites, generate functions, globals and types ([macros.md](macros.md)) |
+| **Syntax macros and readers** | Comptime functions that rewrite tokens, or turn backtick text into C, before the parse ([macros-syntax.md](macros-syntax.md), [macros-readers.md](macros-readers.md)) |
 | **Attributes** | GNU `__attribute__` and C23 `[[...]]` ([attributes.md](attributes.md)) |
 | **C23 and extensions** | C89 through C23, GNU and MS extensions ([coverage.md](coverage.md)) |
 | **Decimal floating point** | `_Decimal32/64/128` parse, type-check and lower to `-c=native`/`-m` output; the VM does not run them |

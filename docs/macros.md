@@ -108,6 +108,8 @@ A template cannot hold `_Pragma`: it is parsed without preprocessing.
 | [macros-includes.md](macros-includes.md) | Include blocks (`comptime`, `shared`, `emit`) and mode macros |
 | [macros-variables.md](macros-variables.md) | Comptime variables and `constexpr` readback |
 | [macros-quoting.md](macros-quoting.md) | `Quote`, `QuoteN`, splicing and token quotes |
+| [macros-syntax.md](macros-syntax.md) | Syntax macros: pattern and cursor forms over tokens |
+| [macros-readers.md](macros-readers.md) | Readers: raw backtick text to C |
 | [macros-templates.md](macros-templates.md) | Templates in generated bodies, loops, labels |
 | [macros-reflection.md](macros-reflection.md) | Type and symbol reflection, `__cccc_reflect(identifier)` |
 | [macros-ast-walk.md](macros-ast-walk.md) | Walking function bodies: node kinds, operands, calls, switch cases |

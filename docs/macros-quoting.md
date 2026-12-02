@@ -248,4 +248,5 @@ that. Quotes are not available outside comptime functions.
 clang-format does not understand backtick text and can rewrite `${` as `$ {`.
 Put `// clang-format off` before code that uses it.
 
-Read a quote's tokens with the [token APIs](macros-api.md#token-apis).
+Read a quote's tokens with the [token APIs](macros-api.md#token-apis). [Syntax macros](macros-syntax.md) and
+[readers](macros-readers.md) return quotes to rewrite runtime code.

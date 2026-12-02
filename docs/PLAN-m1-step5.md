@@ -1,6 +1,6 @@
 # m1 step 5: syntax macros and readers
 
-**Status: planned.** Step 5 of [PLAN-m1.md](PLAN-m1.md#steps), issue [#27](https://github.com/takeiteasy/cccc/issues/27). Brings in sr.ht #1701 (pattern macros), #1702 (readers) and #1703 (cursor form) from trunk's backlog.
+**Status: done.** Step 5 of [PLAN-m1.md](PLAN-m1.md#steps), issue [#27](https://github.com/takeiteasy/cccc/issues/27). Brings in sr.ht #1701 (pattern macros), #1702 (readers) and #1703 (cursor form) from trunk's backlog.
 
 A **syntax macro** is a comptime function that rewrites the tokens after a keyword-like name, before the main parse. A **reader** is a comptime function that turns raw text, written `` name`...` ``, into tokens. Both return `Token *`. A bare `` `...` `` is a **token quote**, the `Token *` template they build output with.
 
@@ -206,7 +206,7 @@ lisp```
 // main: append(append((A B), (C D)), letters()) prints (A B C D E F G), as append_main.c
 ```
 
-The file input, the `fs` capability it needed and its `build.c` are dropped; reading `.lisp` files returns with #1705's whole-file form in step 8.
+Each `lisp` call is its own namespace. The file input, the `fs` capability it needed, its `build.c` and program mode (executable top-level forms) are dropped; reading `.lisp` files returns with #1705's whole-file form in step 8.
 
 ## Seams
 
@@ -231,5 +231,5 @@ A leftover backtick token is a fatal error before parsing, so `expect_compile_er
 | 4 | **Done.** Registration and the pre-parse expansion pass: cursor macros, trigger, scope, one-file rule, rescanning, output macro expansion, `TokToplevel`, non-match on a failed `TokExpect*`, diagnostics | `test_suite_syntax_macros.c` |
 | 5 | **Done.** Pattern macros on the cursor, with `TokUntil` and `TokExpectExpr` | same suite |
 | 6 | **Done.** User readers, `ReaderError`; declarations built through the AST builders by a reader or syntax macro | `test_suite_readers.c` |
-| 7 | ccccl as a `lisp` reader | `test_suite_reader_lisp.c` |
-| 8 | Guides (`macros-syntax.md`, `macros-readers.md`), `docs/README.md`, `CHANGELOG.md`, this plan marked done | `tools/doclinks.c` |
+| 7 | **Done.** ccccl as a `lisp` reader | `test_suite_reader_lisp.c` |
+| 8 | **Done.** Guides (`macros-syntax.md`, `macros-readers.md`), `docs/README.md`, `CHANGELOG.md`, this plan marked done | `tools/doclinks.c` |

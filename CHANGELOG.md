@@ -7,6 +7,14 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Added: syntax macros. `[[cccc::comptime(syntax("name pattern..."))]]` (pattern form) and `syntax("name")` (cursor form, with a `TokCursor`) register a comptime function that rewrites the tokens after `name` before the parse. See `docs/macros-syntax.md`.
+
+- Added: readers. `[[cccc::comptime(reader("name"))]]` turns `` name`text` `` into tokens, with `ReaderError` for errors inside the text; backtick text is one line or triple-fenced. See `docs/macros-readers.md`.
+
+- Added: token quotes. Backtick text inside a comptime function is a `Token *` template with `${...}` splices, read and built with `Tokenize` and the `Tok*` cursor functions.
+
+- Added: `examples/ccccl/`, a Lisp compiled to C, is a `lisp` reader. Its top level holds only `define` forms.
+
 - Fixed: in the VM, a function built by a file-scope comptime call read and wrote the wrong memory for a global declared `extern` in a `shared` block.
 
 - Fixed: a file-scope comptime call, syntax macro or reader no longer fails with `unknown type name 'va_list'` when `<stdio.h>` is included in a `shared` block.
@@ -33,9 +41,9 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 - Fixed: passing a struct or union argument whose type differs from the parameter's is an error (`incompatible type for argument N`); it used to compile and read the wrong bytes.
 
-- Removed: the `@name` attribute shorthand, the `^^name` reflect operator and backtick quasi-quote templates. Write attributes as `[[cccc::name]]`, `[[name]]` or `__attribute__((name))`, reflect with the new `__cccc_reflect(name)` (a `Type *` for a typedef or tag, an `Obj *` for a variable or function) and quote with `Quote()`. An unknown `[[cccc::name]]` with no handler warns under `-Wunknown-attributes`; diagnostics name the attribute without an `@`.
+- Removed: the `@name` attribute shorthand, the `^^name` reflect operator and backtick quasi-quote templates (backticks are token quotes and reader text). Write attributes as `[[cccc::name]]`, `[[name]]` or `__attribute__((name))`, reflect with the new `__cccc_reflect(name)` (a `Type *` for a typedef or tag, an `Obj *` for a variable or function) and quote with `Quote()`. An unknown `[[cccc::name]]` with no handler warns under `-Wunknown-attributes`; diagnostics name the attribute without an `@`.
 
-- Removed: directive routes (`#include @comptime`, `@shared`, `@emit`, `@build` and `@test`, in `@`, `[[cccc::...]]` and `__attribute__` spellings, and `#define @shared` and friends), `@define` and the other `@directive` forms, per-file macro isolation, and the options `--comptime-include-all`, `--allow-comptime-pp-bleed` and `--emit-only`. Use `#pragma cccc comptime begin`/`end` for comptime-only includes, the new `#pragma cccc shared begin`/`end` for includes that reach both contexts, `#pragma cccc emit begin`/`end` (now also at file scope) for output-only directives, and `#ifdef __CCCC_BUILD_MODE__`/`__CCCC_TEST_MODE__` for mode gates. A file-scope `#define` is visible to comptime bodies, a `#define` inside one comptime body stays local to it, and system headers reach comptime only through a `comptime` or `shared` block. `examples/ccccl/` is deleted.
+- Removed: directive routes (`#include @comptime`, `@shared`, `@emit`, `@build` and `@test`, in `@`, `[[cccc::...]]` and `__attribute__` spellings, and `#define @shared` and friends), `@define` and the other `@directive` forms, per-file macro isolation, and the options `--comptime-include-all`, `--allow-comptime-pp-bleed` and `--emit-only`. Use `#pragma cccc comptime begin`/`end` for comptime-only includes, the new `#pragma cccc shared begin`/`end` for includes that reach both contexts, `#pragma cccc emit begin`/`end` (now also at file scope) for output-only directives, and `#ifdef __CCCC_BUILD_MODE__`/`__CCCC_TEST_MODE__` for mode gates. A file-scope `#define` is visible to comptime bodies, a `#define` inside one comptime body stays local to it, and system headers reach comptime only through a `comptime` or `shared` block.
 
 - Removed: GPU kernels (`[[cccc::kernel]]`, `cccc_launch`, `<cccc/kernel.h>`, `--kernel-max-group-size`), the `[[cccc::global]]`/`local`/`constant`/`private`/`generic` address spaces, OpenCL C input (`.cl`, `-x cl`, `-cl-std=`, `<cccc/opencl.h>`), `cccc_visible_lanes`, and OpenMP (`-fopenmp`, `--openmp`, `<omp.h>`, `-Wopenmp`). `#pragma omp` is ignored, `-x` accepts only `c`, and `_Pragma` in a `Quote()` template is an error. The vector attributes are documented in [attributes-vectors.md](docs/attributes-vectors.md).
 

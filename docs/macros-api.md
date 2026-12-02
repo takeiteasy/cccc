@@ -165,41 +165,7 @@ A `Token *` is a token list, and `NULL` is the empty one. Write one with a [toke
 
 Taken trees are copies. A failed `TokExpect*` is a compile error, except in a syntax macro.
 
-A comptime function registered with `syntax("name")` is a syntax macro: each later `name` in runtime code is replaced by what the function returns. Its cursor starts after the name, and a failed `TokExpect*` tries the next function registered for the name. Declare things by returning their source, with `TokToplevel`, or with the AST builders: what they build is declared before the declaration holding the use, so it can use the typedef names declared above it.[^tags]
-
-```c
-[[cccc::comptime(syntax("unless"))]]
-Token *unless(TokCursor *c) {
-    Token *cond = TokExpectList(c);
-    Token *body = TokExpectBlock(c);
-    return `if (!${cond}) ${body}`;
-}
-
-unless (n > 0) { puts("empty"); }
-```
-
-Written as a pattern, the same macro takes one `Token *` per capture, matched to parameters by name:
-
-```c
-[[cccc::comptime(syntax("unless ($cond:expr) $body:block"))]]
-Token *unless(Token *cond, Token *body) {
-    return `if (!(${cond})) ${body}`;
-}
-```
-
-A comptime function registered with `reader("name")` is a reader: `` name`text` `` in runtime code is replaced by what it returns. It gets the text as written and a `Reader *`, and follows the same rules for output and declarations. A name has one reader, and is not also a syntax macro.
-
-```c
-[[cccc::comptime(reader("calc"))]]
-Token *calc(const char *text, Reader *r) {
-    if (!text[0])
-        ReaderError(r, 0, "empty expression");
-    Token *expr = Tokenize(text);
-    return `(${expr})`;
-}
-
-int n = calc`6 * 7`;
-```
+Register functions that use these with `syntax(...)` ([syntax macros](macros-syntax.md)) or `reader(...)` ([readers](macros-readers.md)).
 
 ```c
 // Inside a comptime function.
@@ -287,5 +253,3 @@ The canonical form used in this document and in CCCC examples is `[[cccc::compti
   and `PublishNode(type)` is accepted as a no-op.
 - `void` macros cannot be used in expression position; doing so is a compile
   error.
-
-[^tags]: Limitation: `GetType("struct X")` does not find a struct tag of runtime code there ([#56](https://github.com/takeiteasy/cccc/issues/56)).

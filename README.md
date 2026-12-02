@@ -68,6 +68,7 @@ int main(void) {
 | Feature | Details |
 |---|---|
 | **Compile-time macros** | `[[cccc::comptime]]` functions run during compilation: rewrite call sites, generate functions, globals and types ([macros.md](docs/macros.md)) |
+| **Syntax macros and readers** | Comptime functions that rewrite tokens, or turn backtick text into C, before the parse ([macros-syntax.md](docs/macros-syntax.md), [macros-readers.md](docs/macros-readers.md)) |
 | **Attributes** | GNU `__attribute__` and C23 `[[...]]` ([attributes.md](docs/attributes.md)) |
 | **C23 and extensions** | C89 through C23, GNU and MS extensions ([coverage.md](docs/coverage.md)) |
 | **Decimal floating point** | `_Decimal32/64/128` parse, type-check and lower to `-c=native`/`-m` output; the VM does not run them |
@@ -175,6 +176,8 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | Guide | Covers |
 |---|---|
 | [macros.md](docs/macros.md) | *hub* — `[[cccc::comptime]]` functions, the return model, AST building and quoting |
+| [macros-syntax.md](docs/macros-syntax.md) | Syntax macros: pattern and cursor forms |
+| [macros-readers.md](docs/macros-readers.md) | Readers: raw backtick text to C |
 | [comptime-policy.md](docs/comptime-policy.md) | What comptime code may call, and `--comptime-allow` |
 | [comptime-limits.md](docs/comptime-limits.md) | Memory confinement and node-list checks for comptime code |
 | [security.md](docs/security.md) | What runs or downloads while compiling, `--sandbox`, untrusted code |
