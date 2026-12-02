@@ -1061,9 +1061,13 @@ static void init_keyword_map(void) {
         hashmap_put_borrowed(&keyword_map, kw[i], (void *)1);
 }
 
-static bool is_keyword(Token *tok) {
+static bool is_keyword_name(char *name, int len) {
     pthread_once(&keyword_map_once, init_keyword_map);
-    return hashmap_get2(&keyword_map, tok->loc, tok->len);
+    return hashmap_get2(&keyword_map, name, len);
+}
+
+static bool is_keyword(Token *tok) {
+    return is_keyword_name(tok->loc, tok->len);
 }
 
 static int read_escaped_char(VirtualMachine *vm, char **new_pos, char *p) {
@@ -1706,6 +1710,42 @@ Token *tokenize_string_literal(VirtualMachine *vm, Token *tok, Type *basety) {
     return t;
 }
 
+// Backtick text: `...` on one line, ```...``` over several, with an optional
+// reader name from `start` to `quote`. Backslashes pair up as in a C string,
+// but only \` is rewritten.
+static Token *read_raw_text(VirtualMachine *vm, char *start, char *quote) {
+    bool  fence = startswith(vm, quote, "```");
+    int   delim = fence ? 3 : 1;
+    char *body  = quote + delim;
+    if (fence && *body == '\n')
+        body++;
+
+    char *end = body;
+    for (; fence ? !startswith(vm, end, "```") : *end != '`'; end++) {
+        if (!*end || (!fence && *end == '\n'))
+            error_at(vm, quote, "unterminated backtick text");
+        if (*end == '\\' && end[1])
+            end++;
+    }
+
+    char *text = arena_alloc(&vm->compiler.parser_arena, end - body + 1);
+    char *out  = text;
+    for (char *p = body; p < end; p++) {
+        if (*p == '\\') {
+            if (p[1] != '`')
+                *out++ = *p;
+            p++;
+        }
+        *out++ = *p;
+    }
+    *out                           = '\0';
+
+    Token *tok                     = new_token(vm, TK_RAW, start, end + delim);
+    tok_lit_mut(vm, tok)->str      = text;
+    tok_lit_mut(vm, tok)->name_len = quote - start;
+    return tok;
+}
+
 // Tokenize a given string and returns new tokens.
 Token *tokenize(VirtualMachine *vm, File *file) {
     vm->compiler.current_file = file;
@@ -1889,9 +1929,22 @@ Token *tokenize(VirtualMachine *vm, File *file) {
             }
         }
 
+        // Backtick text
+        if (*p == '`') {
+            cur = cur->next  = read_raw_text(vm, p, p);
+            p               += cur->len;
+            continue;
+        }
+
         // Identifier or keyword
         int ident_len = read_ident(vm, p);
         if (ident_len) {
+            // A name touching a backtick is a reader call; a keyword is not.
+            if (p[ident_len] == '`' && !is_keyword_name(p, ident_len)) {
+                cur = cur->next  = read_raw_text(vm, p, p + ident_len);
+                p               += cur->len;
+                continue;
+            }
             cur = cur->next  = new_token(vm, TK_IDENT, p, p + ident_len);
             p               += cur->len;
             // Check if we just tokenized "include" after #
@@ -2381,7 +2434,8 @@ static bool output_attr(FILE *f, VirtualMachine *vm, Token **tok_ptr) {
 // Prints the tokens from `t` up to the EOF, as source.
 static void output_tokens(FILE *f, VirtualMachine *vm, Token *t,
                           int *at_bol_io) {
-    int at_bol = *at_bol_io;
+    int    at_bol = *at_bol_io;
+    Token *prev   = NULL;
     for (; t && t->kind != TK_EOF;) {
         // Handle line breaks
         if (at_bol && !t->at_bol) {
@@ -2392,10 +2446,14 @@ static void output_tokens(FILE *f, VirtualMachine *vm, Token *t,
         at_bol = t->at_bol;
 
         // Handle spacing
-        if (t->has_space && !at_bol)
+        // A bare quote after a name would lex back as a reader call.
+        bool fuses = t->kind == TK_RAW && !tok_lit(t)->name_len && prev &&
+                     prev->kind == TK_IDENT;
+        if ((t->has_space || fuses) && !at_bol)
             fprintf(f, " ");
 
         if (output_attr(f, vm, &t)) {
+            prev   = NULL;
             at_bol = 0;
             continue;
         }
@@ -2427,6 +2485,14 @@ static void output_tokens(FILE *f, VirtualMachine *vm, Token *t,
                 fprintf(f, "%.*s", t->len, t->loc);
                 break;
 
+            case TK_RAW:
+                // Every merged piece, as written.
+                fprintf(f, "%.*s", t->len, t->loc);
+                for (Token *p = tok_lit(t)->pieces; p; p = p->next)
+                    fprintf(f, "%c%.*s", p->at_bol ? '\n' : ' ', p->len,
+                            p->loc);
+                break;
+
             case TK_EOF:
                 break;
 
@@ -2437,6 +2503,7 @@ static void output_tokens(FILE *f, VirtualMachine *vm, Token *t,
         }
 
         at_bol = 0;
+        prev   = t;
         t      = t->next;
     }
     *at_bol_io = at_bol;

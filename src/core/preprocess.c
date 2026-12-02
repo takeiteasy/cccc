@@ -2351,6 +2351,10 @@ static char *join_tokens(VirtualMachine *vm, Token *tok, Token *end,
 // Concatenates all tokens in `arg` and returns a new string token.
 // This function is used for the stringizing operator (#).
 static Token *stringize(VirtualMachine *vm, Token *hash, Token *arg) {
+    for (Token *t = arg; t->kind != TK_EOF; t = t->next)
+        if (t->kind == TK_RAW)
+            error_tok(vm, t, "backtick text cannot be stringized");
+
     // Create a new string token. We need to set some value to its
     // source location for error reporting function, so we use a macro
     // name token as a template.
@@ -3871,7 +3875,7 @@ typedef struct {
     bool        inherit;
 } TestSetupArgs;
 
-static void join_adjacent_string_literals(VirtualMachine *vm, Token *tok);
+static void finish_pp_tokens(VirtualMachine *vm, Token *tok);
 
 // First token at bracket depth 0 that is "," or `closer` (or TK_EOF).
 static Token *scan_ret_operand(Token *p, const char *closer) {
@@ -3901,8 +3905,7 @@ static Token *copy_token_range(VirtualMachine *vm, Token *first, Token *end) {
 // gets, so the parser can read the result as an expression.
 static Token *expand_ret_operand(VirtualMachine *vm, Token *first, Token *end) {
     Token *list = preprocess2(vm, copy_token_range(vm, first, end));
-    convert_pp_tokens(vm, list);
-    join_adjacent_string_literals(vm, list);
+    finish_pp_tokens(vm, list);
     for (Token *t = list; t; t = t->next)
         t->line_no += t->line_delta;
     return list;
@@ -7280,6 +7283,46 @@ static int warn_unused_macro_cb(char *key, int keylen, void *val,
     return 0;
 }
 
+// Collapses a run of backtick text into its first token: the texts are joined
+// by newlines and the later tokens move to `pieces`. A reader name starts a new
+// run.
+static void join_adjacent_raw_text(VirtualMachine *vm, Token *tok) {
+    for (; tok->kind != TK_EOF; tok = tok->next) {
+        if (tok->kind != TK_RAW)
+            continue;
+
+        size_t len  = strlen(tok_lit(tok)->str);
+        Token *last = tok;
+        while (last->next->kind == TK_RAW && !tok_lit(last->next)->name_len) {
+            last           = last->next;
+            last->line_no += last->line_delta;
+            len           += 1 + strlen(tok_lit(last)->str);
+        }
+        if (last == tok)
+            continue;
+
+        char *text = arena_alloc(&vm->compiler.parser_arena, len + 1);
+        char *out  = stpcpy(text, tok_lit(tok)->str);
+        for (Token *t = tok; t != last;) {
+            t      = t->next;
+            *out++ = '\n';
+            out    = stpcpy(out, tok_lit(t)->str);
+        }
+
+        tok_lit_mut(vm, tok)->str    = text;
+        tok_lit_mut(vm, tok)->pieces = tok->next;
+        tok->next                    = last->next;
+        last->next                   = NULL;
+    }
+}
+
+// The passes the parser's token stream gets after macro expansion.
+static void finish_pp_tokens(VirtualMachine *vm, Token *tok) {
+    convert_pp_tokens(vm, tok);
+    join_adjacent_string_literals(vm, tok);
+    join_adjacent_raw_text(vm, tok);
+}
+
 Token *preprocess(VirtualMachine *vm, Token *tok) {
     tok = preprocess2(vm, tok);
     // Bare comptime entries (no begin/end, runs to EOF) are silently closed.
@@ -7311,8 +7354,7 @@ Token *preprocess(VirtualMachine *vm, Token *tok) {
     if ((vm->compiler.warnings & CCCC_WARN_UNUSED_MACROS) &&
         !vm->compiler.in_macro_mode)
         hashmap_foreach(&vm->compiler.macros, warn_unused_macro_cb, vm);
-    convert_pp_tokens(vm, tok);
-    join_adjacent_string_literals(vm, tok);
+    finish_pp_tokens(vm, tok);
 
     for (Token *t = tok; t; t = t->next)
         t->line_no += t->line_delta;
@@ -7326,8 +7368,7 @@ Token *cc_expand_macros_only(VirtualMachine *vm, Token *tok) {
         if (is_hash(t))
             error_tok(vm, t, "directives are not supported here");
     tok = preprocess2(vm, tok);
-    convert_pp_tokens(vm, tok);
-    join_adjacent_string_literals(vm, tok);
+    finish_pp_tokens(vm, tok);
     for (Token *t = tok; t; t = t->next)
         t->line_no += t->line_delta;
     return tok;

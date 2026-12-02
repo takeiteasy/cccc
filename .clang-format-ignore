@@ -4,3 +4,11 @@ src/cccc/tomlc17.h
 tests/test_three_way_chain.c
 tests/test_three_way_unbound.c
 tests/test_attr_target_msvc.c
+tests/test_backtick_in_if.c
+tests/test_backtick_leftover_quote.c
+tests/test_backtick_preprocessed.c
+tests/test_backtick_reader_undefined.c
+tests/test_backtick_stringize.c
+tests/test_backtick_unterminated_fence.c
+tests/test_backtick_unterminated_line.c
+tests/test_backtick_line_numbers.c

@@ -120,7 +120,11 @@ Token quotes and reader calls share one lexical form.
 | ```` ```...``` ```` | may span lines; single backticks need no escape; a newline right after the opening fence is dropped |
 | `` `` `` | empty |
 
-The body is raw: not preprocessed, and no escapes are processed, so `\n` reaches the output as written. `` \` `` is a literal backtick. There is no dedent and no language tag. A reader body is not split into C tokens, so `'`, `"`, `//` and a `#` at the start of a line are safe.
+The body is raw: not preprocessed, and no escapes are processed, so `\n` reaches the output as written. `` \` `` is a literal backtick. Backslashes pair up as in a C string, so `` `a\\` `` closes and holds `a\\`; a body cannot end in a single backslash. There is no dedent and no language tag. A reader body is not split into C tokens, so `'`, `"`, `//` and a `#` at the start of a line are safe.
+
+The file-wide passes before tokenizing apply inside a body too: a line ending in `\` joins the next one, and `\u00e9` arrives as UTF-8.
+
+An unclosed backtick is an error even in a skipped `#if` group, and `#x` on a backtick argument is an error.
 
 **Adjacent pieces** merge after preprocessing, and never fuse into one token:
 
@@ -196,7 +200,7 @@ The expansion pass runs at the start of `cc_execute_inline_macros`, so core gain
 
 | # | Commit | Tests |
 |---|---|---|
-| 1 | Tokenizer: single-line and fenced pieces as one raw token; preprocessor passes them through and merges adjacent ones; `-E` re-emits them; parser error on a leftover | loose `-E` tests; negative suite cases |
+| 1 | **Done.** Tokenizer: single-line and fenced pieces as one raw token; preprocessor passes them through and merges adjacent ones; `-E` re-emits them; parser error on a leftover | loose `-E` and compile-error tests |
 | 2 | `Token *` comptime API: `Tokenize`, `TokToplevel`, the cursor functions | suite on cursor functions |
 | 3 | Token quotes in comptime function bodies; `macros-quoting.md` documents them. `tools/doclinks.c` matches fence lengths, so guides can show fenced pieces | token quote suite |
 | 4 | Registration and the pre-parse expansion pass: cursor macros, trigger, scope, one-file rule, rescanning, output macro expansion, diagnostics | `test_suite_syntax_macros.c` |

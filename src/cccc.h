@@ -762,6 +762,7 @@ typedef enum {
     TK_MACRO_SCOPE_PUSH, // Synthetic: push macro-table snapshot (#283); never
                          // from lexer
     TK_MACRO_SCOPE_POP,  // Synthetic: pop/restore macro-table snapshot (#283)
+    TK_RAW,              // Backtick text, with its reader name if it has one
     TK_EOF,              // End-of-file markers
 } TokenKind;
 
@@ -777,12 +778,14 @@ typedef struct VirtualMachine VirtualMachine;
 // tok_lit_mut()/tok_rare_mut() (write). token_assign() duplicates both, so a
 // copy never shares a group with its original.
 
-// Literal value of a TK_NUM / TK_STR token.
+// Literal value of a TK_NUM / TK_STR / TK_RAW token.
 typedef struct TokenLit {
     int64_t     val;  // If kind is TK_NUM, its value
     long double fval; // If kind is TK_NUM, its value
     Type       *ty;   // Used if TK_NUM or TK_STR
-    char *str; /**< For string literals: pointer to the unescaped contents. */
+    char *str; /**< String literals and backtick text: unescaped contents. */
+    int   name_len; // TK_RAW: length of the reader name at `loc`, 0 if none
+    struct Token *pieces; // TK_RAW: the adjacent pieces merged into this one
     char *wide_digits; // wb/uwb _BitInt literal: full-precision digit text
                        // (no prefix/suffix/separators) when bit_width > 64
     int   wide_base;   // base (2/8/10/16) for wide_digits, else unused

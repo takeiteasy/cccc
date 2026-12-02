@@ -2266,6 +2266,20 @@ bool cc_parse_splice_range(VirtualMachine *vm, Token *tok) {
     return ok;
 }
 
+// Backtick text is rewritten before the parse; any left over is unusable.
+// TODO(#27): lower token quotes in comptime functions and expand readers.
+static void reject_raw_text(VirtualMachine *vm, Token *tok) {
+    for (; tok && tok->kind != TK_EOF; tok = tok->next) {
+        if (tok->kind != TK_RAW)
+            continue;
+        int name_len = tok_lit(tok)->name_len;
+        if (name_len)
+            error_tok(vm, tok, "reader '%.*s' is not defined", name_len,
+                      tok->loc);
+        error_tok(vm, tok, "token quote outside a comptime function");
+    }
+}
+
 // program = (typedef | function-definition | global-variable)*
 Obj *parse(VirtualMachine *vm, Token *tok) {
     // Initialize error recovery placeholder
@@ -2291,6 +2305,7 @@ Obj *parse(VirtualMachine *vm, Token *tok) {
     else
         vm->compiler.runtime_file_scope = vm->compiler.scope;
 
+    reject_raw_text(vm, tok);
     declare_builtin_functions(vm);
     vm->compiler.globals = NULL;
     // #957: reset the per-TU global-declaration canonicalization map. Must
@@ -2445,6 +2460,7 @@ ReplUnitKind cc_parse_repl_unit(VirtualMachine *vm, Token *tok,
     *out_expr = NULL;
     if (!tok || tok->kind == TK_EOF)
         return REPL_UNIT_EMPTY;
+    reject_raw_text(vm, tok);
 
     if (is_decl_start(vm, tok)) {
         // Same unit of work as parse()'s top-level loop, minus the
