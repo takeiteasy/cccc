@@ -64,7 +64,7 @@ session:
 
 Integers, `enum` (printed by value), `bool`, `float`/`double`, pointers (hex),
 and `char *`/`char[]` (also printed as a string) are supported. Struct,
-union, array, and vector results are formatted recursively, field by field,
+union and array results are formatted recursively, field by field,
 in an lldb-style multi-line brace form:
 
 ```
@@ -89,7 +89,7 @@ Notes on the formatting rules:
   stopping at the first NUL byte (or the array length, whichever comes
   first).
 - To keep large results readable, nested aggregates stop expanding past 8
-  levels of depth (`{...}`), and arrays/vectors stop listing elements past
+  levels of depth (`{...}`), and arrays stop listing elements past
   32 (`...`).
 - Bitfield members print their extracted (sign-extended if signed) integer
   value.

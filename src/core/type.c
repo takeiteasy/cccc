@@ -271,7 +271,7 @@ static Type *enum_compat_type(Type *ty) {
 // Two spellings of "compatible types". The default (`strict` false, reached
 // via is_compatible()) is deliberately qualifier-*insensitive* -- C
 // 6.5.16.1/6.5.9p2 let a `char *` and a `const char *` be assigned and
-// compared, so the pointer-conversion and vector-operand diagnostics that
+// compared, so the pointer-conversion diagnostics that
 // call is_compatible() must not fire on a qualifier mismatch. The strict
 // spelling keeps qualifiers, which is the C notion the _Generic arm match
 // and __builtin_types_compatible_p want.

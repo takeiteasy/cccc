@@ -588,7 +588,7 @@ typedef enum {
                       // #1017)
     CCCC_WARN_EXCESS_INIT =
         (1ULL << 61), // brace initializer supplies more elements than the
-                      // fixed-size array/struct/vector holds, or an
+                      // fixed-size array/struct holds, or an
                       // over-long string initializer; part of -Wall (#1222)
 
     CCCC_WARN_AUTO_DECLARATOR =
@@ -2350,8 +2350,7 @@ typedef struct {
  * stored as the double that results from rounding to float precision and then
  * widening (which is exact), so reading any register as a double is correct
  * with no per-access branch; the F32 opcodes round their result through
- * `(float)` before the (exact) widening store. SIMD/vector state will live in
- * a separate wide-register file (see tracker #463), not here. */
+ * `(float)` before the (exact) widening store. */
 typedef struct {
     double f64;
 } FReg;
@@ -4654,7 +4653,7 @@ bool cc_wrapper_is_confined(VirtualMachine *vm, Obj *wrapper,
 void cc_code_retry_dead(VirtualMachine *vm);
 
 /*!
- @brief Allocate the RETBUF rotating pool (struct/union/vector/wide-_BitInt
+ @brief Allocate the RETBUF rotating pool (struct/union/wide-_BitInt
         by-value returns) at the current end of the data segment.
  @param vm The virtual machine.
  @discussion Idempotent -- guarded on slot 0 being unset -- so it is safe to

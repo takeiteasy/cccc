@@ -381,7 +381,7 @@ static void check_atomic_access(VirtualMachine *vm, void *addr) {
 // While comptime code runs (comptime_depth > 0) a guest load or store must
 // land inside VM memory, so a forged address becomes a compile error instead
 // of a host fault. Applies to the register-addressed memory ops: LDR/STR,
-// FLDR/FSTR, VLDR/VSTR, ALDR/ASTR/AXCHG/ACAS, MCPY, MSET. bp-relative
+// FLDR/FSTR, ALDR/ASTR/AXCHG/ACAS, MCPY, MSET. bp-relative
 // LDR_LOCAL/STR_LOCAL use compiler-chosen frame offsets and are not checked;
 // LEV3/CALLT instead verify the saved bp and return address (comptime_frame_*).
 // MFRE/REALC (heap pointers), SETJMP/LONGJMP, the wide-bitint and

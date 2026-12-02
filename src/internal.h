@@ -1505,8 +1505,8 @@ void cc_dump_type(FILE *f,
 void cc_dump_value(FILE *f, VirtualMachine *vm, Type *ty, const void *addr);
 // cc_dump_value_reg: REPL glue -- ty's result came back in a register pair
 // (ival/fval) rather than from a known address. For TY_STRUCT/TY_UNION/
-// TY_ARRAY/TY_VECTOR, ival *is* the address (RETBUF pool for a returned
-// struct/union/vector, data-segment address for an array lvalue), so this
+// TY_ARRAY, ival *is* the address (RETBUF pool for a returned
+// struct/union, data-segment address for an array lvalue), so this
 // just validates and delegates to cc_dump_value.
 void cc_dump_value_reg(FILE *f, VirtualMachine *vm, Type *ty, long long ival,
                        double fval);

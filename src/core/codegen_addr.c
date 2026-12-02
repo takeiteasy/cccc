@@ -785,7 +785,7 @@ void gen_addr(VirtualMachine *vm, Node *node, int dest_reg) {
                                                    node->var, dest_reg);
                     } else {
                         // Normal local variable access
-                        // For struct/union (and vector, #714) parameters, the
+                        // For struct/union parameters, the
                         // slot contains a pointer to the value. We need to load
                         // that pointer, not the slot address.
                         if (node->var->is_param &&

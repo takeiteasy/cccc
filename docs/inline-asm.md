@@ -69,7 +69,7 @@ Supported scalar types are integers, `_Bool`, enums, pointers, `float` and
 | Rejected | Reason |
 |---|---|
 | `asm goto` | control cannot jump from host code back into the VM |
-| `long double`, `_Complex`, vectors, `_BitInt`, `_Decimal`, 128-bit integers | no host spelling for the VM's value |
+| `long double`, `_Complex`, `_BitInt`, `_Decimal`, 128-bit integers | no host spelling for the VM's value |
 | Struct or union with a register constraint | the value would be a copy; use a memory constraint |
 | Bit-field with a memory constraint (`"m"(s.f)`) | a bit-field has no address |
 

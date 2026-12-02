@@ -683,7 +683,7 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                 continue;
 
             // #18/#19 buffalo: a caller-side struct-return slot (funcall(),
-            // parse_postfix.c) is a VM-codegen-only concept -- RETBUF/VSTR
+            // parse_postfix.c) is a VM-codegen-only concept -- RETBUF
             // read it purely as a frame offset, and no ND_VAR node in the
             // serialized body ever names it (see serialize_expr.c's
             // ND_FUNCALL case, which lowers the call to plain C and never
@@ -1339,7 +1339,7 @@ static void serialize_opaque_init(FILE *f, VirtualMachine *vm,
 
 // Reconstruct a global variable's initializer from its raw `init_data`
 // bytes (plus any Relocations) as C source text, recursing through
-// arrays/vectors/structs/unions. Replaces the old scalar-only dispatch that
+// arrays/structs/unions. Replaces the old scalar-only dispatch that
 // fell back to the placeholder comment `/* init data */` for every
 // aggregate shape -- text a host compiler rejects outright (#918 defect B).
 static void serialize_init_bytes(FILE *f, VirtualMachine *vm,

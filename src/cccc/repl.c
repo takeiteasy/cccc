@@ -445,7 +445,7 @@ void cc_expr_exec_wrapper(VirtualMachine *vm, Obj *fn, long long *out_i,
 
 // ---------------------------------------------------------------------
 // Result formatting: scalars, enums, float/double, pointers (with char* as
-// strings), and recursive struct/union/array/vector formatting (#666) all
+// strings), and recursive struct/union/array formatting all
 // go through the shared cc_dump_value_reg helper (src/core/dump.c), which the
 // debugger's inspect/print commands are expected to adopt too (follow-up
 // ticket). _BitInt (wider than 64 bits, returned via a multi-word buffer

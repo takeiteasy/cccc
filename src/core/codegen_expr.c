@@ -2802,7 +2802,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                                                    r_val);
                     else
                         emit_lea3_var(vm, r_val, cap);
-                    // #994: a struct/union/vector/wide-_BitInt/_Decimal
+                    // A struct/union/wide-_BitInt/_Decimal
                     // *parameter*'s frame slot holds a pointer to the value,
                     // not the value's own bytes -- same ABI fact gen_addr's
                     // plain ND_VAR case already accounts for (codegen.c,
