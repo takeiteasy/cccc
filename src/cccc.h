@@ -84,6 +84,8 @@ extern "C" {
     X(REALC, 0)                                                                  \
     X(CALC, 0)                                                                   \
     X(MALCA, 0) /* aligned_alloc: size=A0, alignment=A1, result=A0 */            \
+    X(ALCAA, 0) /* __builtin_alloca_with_align: size=A0, alignment in bits=A1,    \
+                   result=A0; otherwise ALCA */                                  \
     /* Type conversion instructions (in-register) */                             \
     X(SX1, 1)   /* Sign extend 1 byte to 8 bytes */                              \
     X(SX2, 1)   /* Sign extend 2 bytes to 8 bytes */                             \

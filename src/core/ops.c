@@ -2474,10 +2474,12 @@ static inline int op_MALC_fn(VirtualMachine *vm) {
 // ALCA's own comment in src/cccc.h for the full ALLOC_KIND_ALLOCA vs.
 // ALLOC_KIND_FRAME split). A VLA's own storage goes through the sibling
 // cccc_vm_heap_alloc_vla/ALCV below instead.
-static void *cccc_vm_heap_alloca(VirtualMachine *vm, long long requested_size) {
-    void *user_ptr =
-        vm_heap_bump_alloc_ex(vm, requested_size, VM_HEAP_MIN_ALIGN,
-                              ALLOC_KIND_ALLOCA);
+static void *cccc_vm_heap_alloca(VirtualMachine *vm, long long requested_size,
+                                 size_t alignment) {
+    if (alignment < VM_HEAP_MIN_ALIGN)
+        alignment = VM_HEAP_MIN_ALIGN;
+    void *user_ptr = vm_heap_bump_alloc_ex(vm, requested_size, alignment,
+                                           ALLOC_KIND_ALLOCA);
     if (vm->debug_vm && user_ptr) {
         printf("ALCA: allocated %zu bytes at 0x%llx\n",
                (size_t)((requested_size + 7) & ~7), (long long)user_ptr);
@@ -2488,7 +2490,16 @@ static void *cccc_vm_heap_alloca(VirtualMachine *vm, long long requested_size) {
 static inline int op_ALCA_fn(VirtualMachine *vm) {
     // bare alloca: size in REG_A0, return pointer in REG_A0
     long long requested_size = vm->regs[REG_A0];
-    vm->regs[REG_A0] = (long long)cccc_vm_heap_alloca(vm, requested_size);
+    vm->regs[REG_A0] =
+        (long long)cccc_vm_heap_alloca(vm, requested_size, VM_HEAP_MIN_ALIGN);
+    return 0;
+}
+
+static inline int op_ALCAA_fn(VirtualMachine *vm) {
+    long long requested_size = vm->regs[REG_A0];
+    size_t    alignment      = (size_t)vm->regs[REG_A1] / 8;
+    vm->regs[REG_A0] =
+        (long long)cccc_vm_heap_alloca(vm, requested_size, alignment);
     return 0;
 }
 

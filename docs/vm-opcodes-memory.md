@@ -10,6 +10,7 @@ These implement the C heap ([vm-heap.md](vm-heap.md)).
 |---|---|---|
 | `MALC` | `REG_A0` = size | Allocate; pointer in `REG_A0` |
 | `ALCA` | `REG_A0` = size | Storage for a bare `__builtin_alloca`: frame-scoped, kind `ALLOC_KIND_ALLOCA`, reclaimed only at frame exit |
+| `ALCAA` | size, alignment in bits | `ALCA` with a caller-chosen alignment, for `__builtin_alloca_with_align` |
 | `ALCV` | `REG_A0` = size | A VLA's storage: block-scoped (C11 6.8.3), kind `ALLOC_KIND_FRAME`. Separate from `ALCA` because a block-exit reclaim must not sweep a live `alloca` from the same block. `Node.is_vla_alloca_call` (set by `new_alloca()` in `src/parse_init.c`) tells codegen which to emit |
 | `ALCB` | `REG_A0` = size | A `__block` variable's heap box, kind `ALLOC_KIND_BLOCK_BOX`. Separate so reclamation can never sweep a box that `Block_copy` lets outlive its frame |
 | `HMRK` | `depth` (i32) | Push a reclamation watermark `{bp, depth, heap_ptr}` at the start of a block that declares a VLA, replacing any stale entry for the same `(bp, depth)` |
@@ -21,7 +22,7 @@ These implement the C heap ([vm-heap.md](vm-heap.md)).
 | `CALC` | nmemb, size | `calloc` |
 | `MALCA` | size, alignment | `aligned_alloc`; `NULL` if the alignment is not a power of two |
 
-`MALC`, `ALCA`, `ALCV` and `ALCB` share one bump-allocation helper (`vm_heap_bump_alloc_ex`) and differ only in `AllocHeader.kind`. All of them return 16-byte aligned storage. The helper pads the bump pointer *before* the `AllocHeader`, so the user pointer lands aligned while everything that recovers the header with `((AllocHeader*)ptr) - 1` keeps working.
+`MALC`, `ALCA`, `ALCAA`, `ALCV` and `ALCB` share one bump-allocation helper (`vm_heap_bump_alloc_ex`) and differ only in `AllocHeader.kind`. All of them return 16-byte aligned storage. The helper pads the bump pointer *before* the `AllocHeader`, so the user pointer lands aligned while everything that recovers the header with `((AllocHeader*)ptr) - 1` keeps working.
 
 ### Heap reclamation
 

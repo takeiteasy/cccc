@@ -450,3 +450,19 @@ int test_struct_argument_incompatible(void) {
     struct arg_a a = {1};
     return takes_arg_b(a);
 }
+
+[[cccc::test(error = "power of 2 between 8 and 2147483648 bits")]]
+void test_alloca_align_not_power_of_two(void) {
+    (void)__builtin_alloca_with_align(8, 12);
+}
+
+[[cccc::test(error = "power of 2 between 8 and 2147483648 bits")]]
+void test_alloca_align_below_a_byte(void) {
+    (void)__builtin_alloca_with_align(8, 4);
+}
+
+[[cccc::test(error = "power of 2 between 8 and 2147483648 bits")]]
+void test_alloca_align_not_constant(void) {
+    int bits = 64;
+    (void)__builtin_alloca_with_align(8, bits);
+}

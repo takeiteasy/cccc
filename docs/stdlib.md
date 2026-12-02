@@ -71,7 +71,7 @@ These are lowered to equivalent arithmetic comparisons at parse time.
 | Builtin | Description |
 |---------|-------------|
 | `__builtin_alloca(size)` | Dynamically allocate `size` bytes on the stack. There is no `alloca` declaration or `<alloca.h>` |
-| `__builtin_alloca_with_align(size, align)` | Like `__builtin_alloca`; `align` is in bits and must be a constant. Only 16-byte alignment is guaranteed; finer alignment is accepted but not enforced. |
+| `__builtin_alloca_with_align(size, align)` | Like `__builtin_alloca`, aligned to `align` bits: a constant power of two from 8 to 2147483648. The VM never aligns to less than 16 bytes |
 | `__builtin_frame_address(0)` | Returns the current frame's base pointer (level 0 only) |
 | `__builtin_return_address(n)` | Returns the return address `n` frames up the call stack (all levels supported). [^n3] |
 | `__builtin_pc_function_name(pc)` | Maps a VM bytecode offset (`void*` as returned by `__builtin_return_address`) to the name (`const char*`) of the enclosing C function. [^n4] |

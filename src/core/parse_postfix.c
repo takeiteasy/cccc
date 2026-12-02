@@ -2593,24 +2593,33 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         return node;
     }
 
-    // __builtin_alloca_with_align(size, align) -> dynamic stack allocation
-    // align is in bits and must be a constant.
-    // TODO(#60): the alignment is discarded; only the VM arena's 16 bytes are
-    // guaranteed.
+    // __builtin_alloca_with_align(size, align): the builtin_alloca call with
+    // the alignment, in bits, as a second argument.
     if (equal(tok, "__builtin_alloca_with_align")) {
-        tok      = skip(vm, tok->next, "(");
-        Node *sz = assign(vm, &tok, tok);
-        tok      = skip(vm, tok, ",");
-        // alignment argument must be a compile-time constant (GCC requirement)
-        (void)const_expr(vm, &tok, tok);
-        *rest      = skip(vm, tok, ")");
+        tok         = skip(vm, tok->next, "(");
+        Node  *sz   = assign(vm, &tok, tok);
+        tok         = skip(vm, tok, ",");
+        Token *at   = tok;
+        Node  *al   = assign(vm, &tok, tok);
+        *rest       = skip(vm, tok, ")");
+        add_type(vm, al);
+        int64_t bits = is_integer(al->ty) && is_const_expr(vm, al)
+                           ? eval(vm, al)
+                           : 0;
+        if (bits < 8 || bits > (int64_t)1 << 31 || (bits & (bits - 1)))
+            error_tok(vm, at,
+                      "second argument to '__builtin_alloca_with_align' must "
+                      "be a constant integer power of 2 between 8 and "
+                      "2147483648 bits");
         Node *node = new_unary(
             vm, ND_FUNCALL,
             new_var_node(vm, vm->compiler.builtin_alloca, sz->tok), sz->tok);
         node->func_ty = vm->compiler.builtin_alloca->ty;
         node->ty      = vm->compiler.builtin_alloca->ty->return_ty;
         node->args    = sz;
+        sz->next      = new_num(vm, bits, at);
         add_type(vm, sz);
+        add_type(vm, sz->next);
         return node;
     }
 

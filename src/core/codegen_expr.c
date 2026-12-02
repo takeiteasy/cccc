@@ -1410,10 +1410,12 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                 // REG_A0)
                 reset_temp_regs();
                 gen_expr(vm, node->args, REG_A0);
-                emit(vm,
-                     node->is_vla_alloca_call
-                         ? ALCV
-                         : ALCA); // Size in REG_A0, returns pointer in REG_A0
+                if (node->args->next) { // __builtin_alloca_with_align
+                    gen_expr(vm, node->args->next, REG_A1);
+                    emit(vm, ALCAA);
+                } else {
+                    emit(vm, node->is_vla_alloca_call ? ALCV : ALCA);
+                }
                 if (dest_reg != REG_A0) {
                     emit_mov3(vm, dest_reg, REG_A0);
                 }

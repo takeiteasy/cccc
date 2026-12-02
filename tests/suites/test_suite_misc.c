@@ -407,9 +407,9 @@ int test_builtins(void) {
         return 83; // NaN != NaN
 
     // ==== __builtin_alloca_with_align ====
-    // align arg is in bits; 128 = 16 bytes (VM minimum)
+    // align arg is in bits; 128 = 16 bytes
     char *awa = (char *)__builtin_alloca_with_align(16, 128);
-    if (!awa)
+    if (!awa || (uintptr_t)awa % 16)
         return 84;
     awa[0] = 'X';
     if (awa[0] != 'X')
@@ -456,6 +456,19 @@ int test_allocation_alignment(void) {
         free(z);
         free(g);
         (void)box;
+    }
+    return 42;
+}
+
+[[cccc::test(return = 42)]]
+int test_alloca_with_align(void) {
+    for (int i = 1; i < 40; i++) {
+        char *a = __builtin_alloca_with_align(i, 512);
+        char *b = __builtin_alloca_with_align(i, 4096);
+        char *c = __builtin_alloca_with_align(i, 8);
+        if ((uintptr_t)a % 64 || (uintptr_t)b % 512 || (uintptr_t)c % 1)
+            return 1;
+        a[i - 1] = b[i - 1] = c[i - 1] = 1;
     }
     return 42;
 }

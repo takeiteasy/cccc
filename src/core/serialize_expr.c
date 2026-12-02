@@ -2595,6 +2595,17 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                               pc_builtin);
                 }
             }
+            // __builtin_alloca_with_align shares builtin_alloca's Obj; the
+            // second argument tells the two apart.
+            if (node->lhs && node->lhs->kind == ND_VAR && node->lhs->var &&
+                node->lhs->var->is_builtin_alloca && node->args->next) {
+                fprintf(f, "__builtin_alloca_with_align(");
+                serialize_expr(f, vm, ctx, node->args, 2);
+                fprintf(f, ", ");
+                serialize_expr(f, vm, ctx, node->args->next, 2);
+                fprintf(f, ")");
+                break;
+            }
             // #1054/#1030: setjmp/longjmp/_setjmp/_longjmp all print as calls
             // to exactly `_setjmp`/`_longjmp` -- real, plain `extern`-declared
             // functions on every supported host (unlike plain `setjmp`, a
