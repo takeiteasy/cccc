@@ -297,6 +297,15 @@ static char *format_expansion_frame(VirtualMachine *vm, ExpansionFrame *fr) {
                                 name, fname, line_no, col_no, file,
                                 tok_line_no(def));
         }
+        case EXPANSION_READER:
+            return arena_format(vm,
+                                "in reader '%s' at %s:%d:%d (defined at "
+                                "%s:%d)",
+                                name, fname, line_no, col_no,
+                                tok_diag_file(fr->target_tok)
+                                    ? tok_diag_file(fr->target_tok)
+                                    : "?",
+                                tok_line_no(fr->target_tok));
         case EXPANSION_MACRO_BODY:
             return arena_format(vm, "expanded from macro '%s' at %s:%d:%d",
                                 name, fname, line_no, col_no);

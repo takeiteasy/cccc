@@ -878,6 +878,7 @@ typedef enum {
     EXPANSION_MACRO_BODY,   // preprocessor macro: call_tok is in the macro body
     EXPANSION_SYNTAX_MACRO, // output of a syntax macro; target_tok defines it
     EXPANSION_SYNTAX_CASE,  // a case that did not match; target_tok defines it
+    EXPANSION_READER,       // run or output of a reader; target_tok defines it
 } ExpansionKind;
 
 /*!
@@ -1880,7 +1881,8 @@ typedef struct SyntaxReg {
     Token            *first; // the input's own first token, past injected ones
     int               input;
     bool              seen;
-    struct SyntaxReg *next; // registration order
+    bool              reader; // `name`...``, not a syntax macro case
+    struct SyntaxReg *next;   // registration order
 } SyntaxReg;
 
 // A place the parser hands to comptime: it cannot resolve the construct itself.
@@ -2907,6 +2909,7 @@ typedef struct Compiler {
     PreparseSeed
         *preparse_seeds;         // one per input; NULL without file-scope calls
     int  preparse_seed_count;
+    Scope           *preparse_root; // the scope the seeds sit on
     PreparseSeed    *parse_seed; // for the next runtime parse(), or NULL
     int              cur_input;  // input whose calls run or whose text parses
     Scope       *runtime_file_scope;

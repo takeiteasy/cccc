@@ -598,17 +598,20 @@ static Token *extract_declarator_name(Token *seg_start, Token *seg_last,
     return (name && name->kind == TK_IDENT) ? name : NULL;
 }
 
-// Whether [from, to) may hold a syntax macro use. Comptime code is not given
+// Whether [from, to) may hold a syntax macro use or a reader call. Comptime code is not given
 // such a declaration: it is not C until the expansion pass has run.
 // TODO(#52): index each declaration once the pass has expanded it.
 static bool names_syntax_macro(VirtualMachine *vm, Token *from, Token *to) {
     if (!vm->compiler.syntax_regs)
         return false;
-    for (Token *t = from; t && t != to && t->kind != TK_EOF; t = t->next)
+    for (Token *t = from; t && t != to && t->kind != TK_EOF; t = t->next) {
+        if (t->kind == TK_RAW && tok_lit(t)->name_len)
+            return true;
         if (t->kind == TK_IDENT)
             for (SyntaxReg *r = vm->compiler.syntax_regs; r; r = r->next)
-                if (equal(t, r->name))
+                if (!r->reader && equal(t, r->name))
                     return true;
+    }
     return false;
 }
 
@@ -3198,6 +3201,17 @@ static void check_syntax_signature(VirtualMachine *vm, SyntaxReg *reg,
     Type                 *ty      = pm->compiled_fn->ty;
     Type                 *param   = ty->params;
     struct SyntaxPattern *pattern = reg->compiled;
+    if (reg->reader) {
+        if (pm->is_variadic || !param || !param->next || param->next->next ||
+            param->kind != TY_PTR || param->base->kind != TY_CHAR ||
+            !is_reflect_ptr(param->next, "Reader") ||
+            !is_reflect_ptr(ty->return_ty, "Token"))
+            error_tok(vm, reg->def_tok,
+                      "reader '%s' must be declared "
+                      "'Token *%s(const char *, Reader *)'",
+                      reg->name, pm->name);
+        return;
+    }
     if (!pattern) {
         if (pm->is_variadic || !param || param->next ||
             !is_reflect_ptr(param, "TokCursor") ||
@@ -3237,17 +3251,20 @@ static void check_syntax_signature(VirtualMachine *vm, SyntaxReg *reg,
 }
 
 MacroFn *cc_syntax_case_fn(VirtualMachine *vm, SyntaxReg *reg) {
+    // The comptime program sits on the common scope, not on an input's.
+    Scope *scope = vm->compiler.scope;
+    if (vm->compiler.preparse_root)
+        vm->compiler.scope = vm->compiler.preparse_root;
     init_vm_segments_for_macros(vm);
     compile_all_macros(vm);
-    if (!vm->compiler.scope)
-        vm->compiler.scope = new_scope(vm);
+    vm->compiler.scope = scope;
 
     MacroFn *pm = vm->compiler.macro_fns;
     while (pm && strcmp(pm->name, reg->fn_name))
         pm = pm->next;
     if (!pm || !pm->is_compiled)
-        error_tok(vm, reg->def_tok, "syntax macro '%s' failed to compile",
-                  reg->name);
+        error_tok(vm, reg->def_tok, "%s '%s' failed to compile",
+                  reg->reader ? "reader" : "syntax macro", reg->name);
 
     check_syntax_signature(vm, reg, pm);
     return pm;
@@ -3255,7 +3272,8 @@ MacroFn *cc_syntax_case_fn(VirtualMachine *vm, SyntaxReg *reg) {
 
 Token *cc_run_syntax_case(VirtualMachine *vm, MacroFn *pm, SyntaxReg *reg,
                           Token *site, long long *args, int count) {
-    ExpansionFrameHint hint = {.kind       = EXPANSION_SYNTAX_MACRO,
+    ExpansionFrameHint hint = {.kind = reg->reader ? EXPANSION_READER
+                                                   : EXPANSION_SYNTAX_MACRO,
                                .name       = reg->name,
                                .target_tok = reg->def_tok};
     // A pattern with no captures still has to pass a fixed argument array.
@@ -4002,6 +4020,21 @@ Token *cc_find_comptime_call(VirtualMachine *vm, Token *from, Token *to) {
     return NULL;
 }
 
+// Moves what has been declared since `stop` into macro_globals.
+static void drain_generated(VirtualMachine *vm, Obj *stop, Token *site) {
+    Obj *o = vm->compiler.globals;
+    while (o && o != stop) {
+        Obj *next_obj = o->next;
+        cc_record_emit_object(vm, o);
+        obj_fn_mut(vm, o)->gen_site  = site;
+        obj_fn_mut(vm, o)->gen_input = vm->compiler.cur_input;
+        o->next                      = vm->compiler.macro_globals;
+        vm->compiler.macro_globals   = o;
+        o                            = next_obj;
+    }
+    vm->compiler.globals = stop;
+}
+
 // Scan a single token stream for file-scope calls to non-inline macros,
 // execute them, collect generated definitions, and remove the call tokens.
 // Newly generated Obj definitions are drained into vm->compiler.macro_globals
@@ -4288,22 +4321,7 @@ static void scan_and_execute_global_calls(VirtualMachine *vm,
                             }
                         }
 
-                        // Drain newly prepended objects into macro_globals
-                        // using a saved-next walk so we never overwrite a next
-                        // pointer we still need to follow (which would create a
-                        // cycle).
-                        Obj *o = vm->compiler.globals;
-                        while (o && o != globals_before) {
-                            Obj *next_obj = o->next;
-                            cc_record_emit_object(vm, o);
-                            obj_fn_mut(vm, o)->gen_site = tok;
-                            obj_fn_mut(vm, o)->gen_input =
-                                vm->compiler.cur_input;
-                            o->next = vm->compiler.macro_globals;
-                            vm->compiler.macro_globals = o;
-                            o                          = next_obj;
-                        }
-                        vm->compiler.globals = globals_before;
+                        drain_generated(vm, globals_before, tok);
 
                         // Remove the call tokens from the stream
                         if (prev) {
@@ -4323,6 +4341,77 @@ static void scan_and_execute_global_calls(VirtualMachine *vm,
     }
 }
 
+// The declaration a later reference to a generated definition needs, or NULL
+// when it is reached by pointer only (anonymous globals, lifted blocks).
+static Token *generated_decl_tokens(VirtualMachine *vm, Obj *o) {
+    if (!o->is_macro_generated || o->name[0] == '.')
+        return NULL;
+    if (o->is_function)
+        return obj_fn(o)->body ? synthesize_forward_decl_tokens(vm, o) : NULL;
+    return o->is_definition ? synthesize_global_decl_tokens(vm, o) : NULL;
+}
+
+// A scope per input for what pre-parse code declares, under a common root. The
+// parse of an input adopts its scope.
+void cc_ensure_preparse_seeds(VirtualMachine *vm, int count) {
+    if (vm->compiler.preparse_seeds)
+        return;
+    if (!vm->compiler.scope)
+        vm->compiler.scope = new_scope(vm);
+    vm->compiler.preparse_root  = vm->compiler.scope;
+    vm->compiler.preparse_seeds = arena_alloc(
+        &vm->compiler.parser_arena, sizeof(PreparseSeed) * (count ? count : 1));
+    vm->compiler.preparse_seed_count = count;
+    for (int i = 0; i < count; i++) {
+        vm->compiler.preparse_seeds[i].scope       = new_scope(vm);
+        vm->compiler.preparse_seeds[i].scope->next = vm->compiler.preparse_root;
+    }
+}
+
+// Brackets one run of a syntax macro or reader, whose AST builders declare in
+// the current input.
+void cc_generation_begin(VirtualMachine *vm, CcGeneration *g) {
+    PreparseSeed *seed = &vm->compiler.preparse_seeds[vm->compiler.cur_input];
+    *g = (CcGeneration){.globals   = vm->compiler.globals,
+                        .scope     = vm->compiler.scope,
+                        .recording = vm->compiler.macro_emit_recording};
+    vm->compiler.scope                = seed->scope;
+    vm->compiler.runtime_file_scope   = seed->scope;
+    vm->compiler.in_preparse_calls    = true;
+    vm->compiler.macro_emit_recording = true;
+    if (vm->compiler.macro_context_scope &&
+        vm->compiler.macro_context_scope != vm->compiler.preparse_root)
+        seed->scope->next = vm->compiler.macro_context_scope;
+}
+
+// Returns the declarations of what the run defined, in the order it did, as a
+// list without an EOF; NULL if there are none.
+Token *cc_generation_end(VirtualMachine *vm, const CcGeneration *g,
+                         Token *site) {
+    PreparseSeed *seed = &vm->compiler.preparse_seeds[vm->compiler.cur_input];
+    seed->scope->next  = vm->compiler.preparse_root;
+    // The declarations name types by what the input's scope knows them as.
+    vm->compiler.scope                = seed->scope;
+    vm->compiler.runtime_file_scope   = NULL;
+    vm->compiler.in_preparse_calls    = false;
+    vm->compiler.macro_emit_recording = g->recording;
+
+    Token *decls = NULL;
+    for (Obj *o = vm->compiler.globals; o && o != g->globals; o = o->next) {
+        Token *decl = generated_decl_tokens(vm, o);
+        if (!decl || decl->kind == TK_EOF)
+            continue;
+        Token *tail = decl;
+        while (tail->next && tail->next->kind != TK_EOF)
+            tail = tail->next;
+        tail->next = decls; // globals is newest first
+        decls      = decl;
+    }
+    drain_generated(vm, g->globals, site);
+    vm->compiler.scope = g->scope;
+    return decls;
+}
+
 static void prepend_generated_decls(VirtualMachine *vm, Obj *generated,
                                     Obj *stop, Token **input_tokens,
                                     int count) {
@@ -4331,32 +4420,12 @@ static void prepend_generated_decls(VirtualMachine *vm, Obj *generated,
     // prepending them to the given token streams so the parser can resolve
     // references.
     for (Obj *o = generated; o && o != stop; o = o->next) {
-        // #928/#995: an anon gvar or a lifted block function (dotted
-        // `.L..N` name -- reflect_new_anon_gvar/block_literal's
-        // new_unique_name, reflection.c/parse.c) is referenced directly
-        // through the Obj pointer already embedded in its ND_VAR/
-        // ND_BLOCK_LITERAL node, never by re-parsed textual reference, and
-        // doesn't get a real identifier until rename_anon_globals() renames
-        // it at serialization time (long after this pre-parse pass runs).
-        // Synthesizing `extern T .L..N;`/`static T .L..N(...);` here is
-        // both unnecessary and invalid C -- skip it. #995 gave a lifted
-        // block function is_macro_generated for the first time, so the
-        // is_fn_def arm needed the same `name[0] != '.'` guard #928 already
-        // gave is_gvar_def.
-        bool is_fn_def   = o->is_function && obj_fn(o)->body &&
-                           o->is_macro_generated && o->name[0] != '.';
-        bool is_gvar_def = !o->is_function && o->is_definition &&
-                           o->is_macro_generated && o->name[0] != '.';
-        if (!is_fn_def && !is_gvar_def)
-            continue;
-
         for (int fi = 0; fi < count; fi++) {
             if (!input_tokens[fi])
                 continue;
-            Token *decl = is_fn_def ? synthesize_forward_decl_tokens(vm, o)
-                                    : synthesize_global_decl_tokens(vm, o);
+            Token *decl = generated_decl_tokens(vm, o);
             if (!decl)
-                continue;
+                break;
             Token *tail = decl;
             while (tail->next && tail->next->kind != TK_EOF)
                 tail = tail->next;
@@ -4464,6 +4533,7 @@ void cc_execute_inline_macros(VirtualMachine *vm, Token **input_tokens,
     if (vm->compiler.syntax_regs) {
         // Syntax macros compile on first use, against the demand index.
         cc_comptime_index_build(vm, input_tokens, count);
+        cc_ensure_preparse_seeds(vm, count);
         cc_expand_syntax_macros(vm, input_tokens, count);
     }
 
@@ -4569,18 +4639,13 @@ void cc_execute_inline_macros(VirtualMachine *vm, Token **input_tokens,
     // Each input's calls run in a scope of their own under the common root,
     // so the types, instances and functions one input's calls declare stay out
     // of the others. The parse of that input adopts the scope.
-    Scope *root                 = vm->compiler.scope;
-    vm->compiler.preparse_seeds = arena_alloc(
-        &vm->compiler.parser_arena, sizeof(PreparseSeed) * (count ? count : 1));
-    memset(vm->compiler.preparse_seeds, 0, sizeof(PreparseSeed) * count);
-    vm->compiler.preparse_seed_count = count;
+    cc_ensure_preparse_seeds(vm, count);
+    Scope *root                    = vm->compiler.preparse_root;
     vm->compiler.in_preparse_calls = true;
     for (int fi = 0; fi < count; fi++) {
         if (!input_tokens[fi])
             continue;
         PreparseSeed *seed = &vm->compiler.preparse_seeds[fi];
-        seed->scope                     = new_scope(vm);
-        seed->scope->next               = root;
         vm->compiler.scope              = seed->scope;
         vm->compiler.runtime_file_scope = seed->scope;
         vm->compiler.cur_input          = fi;

@@ -2267,7 +2267,6 @@ bool cc_parse_splice_range(VirtualMachine *vm, Token *tok) {
 }
 
 // Backtick text is rewritten before the parse; any left over is unusable.
-// TODO(#27): expand readers.
 static void reject_raw_text(VirtualMachine *vm, Token *tok) {
     for (; tok && tok->kind != TK_EOF; tok = tok->next) {
         if (tok->kind != TK_RAW)

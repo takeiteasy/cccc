@@ -140,6 +140,8 @@ typedef struct __CCCC_TAG(Token) Token;
 
 /*! @brief Opaque read position in a token list, made by @c TokOpen. */
 typedef struct __CCCC_TAG(TokCursor) TokCursor;
+/*! @brief The running reader call, passed to a reader function. */
+typedef struct __CCCC_TAG(Reader) Reader;
 
 /*! @brief Opaque handle to the declaration a custom @c \@attribute handler
  *           was invoked on. Inspected with the @c AttrTarget* family of
@@ -401,6 +403,9 @@ Token *__builtin_tok_expect_expr(TokCursor *c, const char *stop);
 
 /*! @brief Whether the current group or list has no more tokens. */
 bool __builtin_tok_at_end(TokCursor *c);
+/*! @brief ReaderError(r, offset, message): fatal error at the byte of the
+ * reader's text at offset. */
+void __builtin_reader_error(Reader *r, int offset, const char *message);
 /*! @brief TokToplevel(t): emit t at file scope, before the declaration that
  *  holds the syntax macro use. */
 void __builtin_tok_toplevel(Token *tokens);
@@ -2193,6 +2198,11 @@ const char *__builtin_dump_ast_gen_to_string(Node *node);
  * @brief Whether the current group is used up.
  * @param c The cursor. */
 #define TokAtEnd(c) __builtin_tok_at_end(c)
+/*! @def ReaderError
+ * Reports a fatal error at a byte offset into the text a reader was given.
+ */
+#define ReaderError(r, offset, message)                                       \
+    __builtin_reader_error(r, offset, message)
 /*! @def TokToplevel
  * @brief Emit tokens at file scope, before the declaration holding the use.
  * @param tokens The list, such as a helper function. */

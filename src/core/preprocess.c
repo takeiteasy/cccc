@@ -4413,9 +4413,22 @@ static void check_syntax_name(VirtualMachine *vm, Token *tok,
                   len, spec);
 }
 
+static void check_reader_name(VirtualMachine *vm, Token *tok,
+                              const char *name) {
+    int len = 0;
+    while (isalnum((unsigned char)name[len]) || name[len] == '_')
+        len++;
+    if (len == 0 || name[len] || isdigit((unsigned char)name[0]))
+        error_tok(vm, tok, "reader(...) expects one name");
+    if (is_keyword_name(name, len))
+        error_tok(vm, tok, "'%s' is a keyword and cannot be a reader", name);
+}
+
+// `syntax_name` holds the spec of syntax("...") or, with `is_reader`, the name
+// of reader("...").
 static void read_macro_attr_options(VirtualMachine *vm, Token *macro_tok,
-                                    char **attribute_name,
-                                    char **syntax_name) {
+                                    char **attribute_name, char **syntax_name,
+                                    bool *is_reader) {
     if (!macro_tok || !macro_tok->next || !equal(macro_tok->next, "("))
         return;
 
@@ -4436,11 +4449,22 @@ static void read_macro_attr_options(VirtualMachine *vm, Token *macro_tok,
         if (equal(p, "attribute")) {
             p = read_option_string(vm, p->next, "attribute", "attribute name",
                                    attribute_name);
-        } else if (equal(p, "syntax")) {
-            Token *spec = p->next->next;
-            p = read_option_string(vm, p->next, "syntax", "pattern",
-                                   syntax_name);
-            check_syntax_name(vm, spec, *syntax_name);
+        } else if (equal(p, "syntax") || equal(p, "reader")) {
+            bool   reader = equal(p, "reader");
+            Token *spec   = p->next->next;
+            if (*syntax_name && reader != *is_reader)
+                error_tok(vm, macro_tok,
+                          "a comptime function cannot be both a syntax macro "
+                          "and a reader");
+            *is_reader = reader;
+            p          = read_option_string(vm, p->next,
+                                            reader ? "reader" : "syntax",
+                                            reader ? "name" : "pattern",
+                                            syntax_name);
+            if (reader)
+                check_reader_name(vm, spec, *syntax_name);
+            else
+                check_syntax_name(vm, spec, *syntax_name);
         } else {
             error_tok(vm, p, "unknown comptime attribute option '%.*s'",
                       p->len, p->loc);
@@ -4448,13 +4472,15 @@ static void read_macro_attr_options(VirtualMachine *vm, Token *macro_tok,
         if (*attribute_name && *syntax_name)
             error_tok(vm, macro_tok,
                       "a comptime function cannot be both an attribute handler "
-                      "and a syntax macro");
+                      "and a %s",
+                      *is_reader ? "reader" : "syntax macro");
     }
 }
 
-// Records a syntax macro case at the point the preprocessor has reached.
+// Records a syntax macro case or a reader at the point the preprocessor has
+// reached.
 static void register_syntax_macro(VirtualMachine *vm, char *spec,
-                                  Token *fn_tok) {
+                                  Token *fn_tok, bool reader) {
     if (!vm->compiler.pp_records_syntax)
         return;
     int len = 0;
@@ -4471,6 +4497,7 @@ static void register_syntax_macro(VirtualMachine *vm, char *spec,
                   .def_tok = fn_tok,
                   .after   = vm->compiler.pp_out_last,
                   .input   = vm->compiler.cur_input,
+                  .reader  = reader,
     };
     // The passes after preprocessing join runs of literals into the first, so
     // anchor on a token that stays.
@@ -4541,6 +4568,7 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
         NULL; // "native" (default) when is_build_target_kind
     char    *attribute_name = NULL;
     char    *syntax_name    = NULL;
+    bool     is_reader      = false;
     Token   *attr_end       = NULL;
     TestArgs ta             = {0};
     ta.error_count_op       = CMP_NONE;
@@ -4627,7 +4655,7 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
             case ATTR_MARK_COMPTIME:
                 is_comptime_kind = true;
                 read_macro_attr_options(vm, name, &attribute_name,
-                                        &syntax_name);
+                                        &syntax_name, &is_reader);
                 break;
             case ATTR_MARK_TEST:
                 is_test_kind = true;
@@ -4695,8 +4723,9 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
     // declarator (e.g. `typedef int (*fn_t)(int);`) satisfies by accident
     // (on the leading `int (`), misrouting it into extract_macro_function
     // or extract_comptime_var.
+    const char *option = is_reader ? "reader" : "syntax";
     if (syntax_name && starts_with_typedef(attr_end))
-        error_tok(vm, tok, "syntax(...) needs a function definition");
+        error_tok(vm, tok, "%s(...) needs a function definition", option);
     if (is_comptime_kind && starts_with_typedef(attr_end)) {
         *tok_ptr = attr_end;
         return true;
@@ -4928,7 +4957,7 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
         // arguments, so `int is_odd(int n);` would be misread as a
         // zero-context call to the comptime function `is_odd` and executed.
         if (syntax_name)
-            error_tok(vm, tok, "syntax(...) needs a function definition");
+            error_tok(vm, tok, "%s(...) needs a function definition", option);
         if (comptime_decl_name_tok) {
             ComptimeDeclRecord *rec     = calloc(1, sizeof(ComptimeDeclRecord));
             rec->name                   = strndup(comptime_decl_name_tok->loc,
@@ -4946,10 +4975,11 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
     }
 
     if (syntax_name && !looks_like_function)
-        error_tok(vm, tok, "syntax(...) needs a function definition");
+        error_tok(vm, tok, "%s(...) needs a function definition", option);
     if (looks_like_function) {
         if (syntax_name)
-            register_syntax_macro(vm, syntax_name, comptime_decl_name_tok);
+            register_syntax_macro(vm, syntax_name, comptime_decl_name_tok,
+                                  is_reader);
         *tok_ptr = extract_macro_function(vm, attr_end, true, attribute_name);
     } else {
         *tok_ptr = extract_comptime_var(vm, attr_end);
@@ -7353,7 +7383,7 @@ static int warn_unused_macro_cb(char *key, int keylen, void *val,
 // Collapses a run of backtick text into its first token: the texts are joined
 // by newlines and the later tokens move to `pieces`. A reader name starts a new
 // run.
-static void join_adjacent_raw_text(VirtualMachine *vm, Token *tok) {
+void cc_join_adjacent_raw_text(VirtualMachine *vm, Token *tok) {
     for (; tok->kind != TK_EOF; tok = tok->next) {
         if (tok->kind != TK_RAW)
             continue;
@@ -7376,8 +7406,18 @@ static void join_adjacent_raw_text(VirtualMachine *vm, Token *tok) {
             out    = stpcpy(out, tok_lit(t)->str);
         }
 
+        // Expansion output may be joined onto a run that is already joined;
+        // its pieces can be shared, so they are copied.
+        Token  head = {0};
+        Token *end  = &head;
+        for (Token *t = tok_lit(tok)->pieces; t; t = t->next) {
+            end = end->next =
+                arena_alloc(&vm->compiler.parser_arena, sizeof(Token));
+            token_assign(vm, end, t);
+        }
+        end->next                    = tok->next;
         tok_lit_mut(vm, tok)->str    = text;
-        tok_lit_mut(vm, tok)->pieces = tok->next;
+        tok_lit_mut(vm, tok)->pieces = head.next;
         tok->next                    = last->next;
         last->next                   = NULL;
     }
@@ -7385,14 +7425,14 @@ static void join_adjacent_raw_text(VirtualMachine *vm, Token *tok) {
 
 void cc_join_adjacent_literals(VirtualMachine *vm, Token *tok) {
     join_adjacent_string_literals(vm, tok);
-    join_adjacent_raw_text(vm, tok);
+    cc_join_adjacent_raw_text(vm, tok);
 }
 
 // The passes the parser's token stream gets after macro expansion.
 static void finish_pp_tokens(VirtualMachine *vm, Token *tok) {
     convert_pp_tokens(vm, tok);
     join_adjacent_string_literals(vm, tok);
-    join_adjacent_raw_text(vm, tok);
+    cc_join_adjacent_raw_text(vm, tok);
 }
 
 Token *preprocess(VirtualMachine *vm, Token *tok) {

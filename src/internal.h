@@ -908,6 +908,8 @@ bool is_keyword_name(const char *name, int len);
 // Rewrites each bare backtick token of the comptime program into the call that
 // builds its Token list.
 Token *cc_lower_token_quotes(VirtualMachine *vm, Token *tok);
+// Merges adjacent backtick pieces, as the preprocessor does for source.
+void cc_join_adjacent_raw_text(VirtualMachine *vm, Token *tok);
 
 struct TokCursor;
 // Syntax macros: snapshot an input's macros when it is preprocessed, then
@@ -915,6 +917,16 @@ struct TokCursor;
 void     cc_syntax_end_input(VirtualMachine *vm, int input, Token *first);
 void     cc_expand_syntax_macros(VirtualMachine *vm, Token **input_tokens,
                                  int count);
+// The common scope and one per input for what pre-parse comptime code declares.
+void cc_ensure_preparse_seeds(VirtualMachine *vm, int count);
+typedef struct {
+    Obj   *globals;
+    Scope *scope;
+    bool   recording;
+} CcGeneration;
+void   cc_generation_begin(VirtualMachine *vm, CcGeneration *g);
+Token *cc_generation_end(VirtualMachine *vm, const CcGeneration *g,
+                         Token *site);
 MacroFn *cc_syntax_case_fn(VirtualMachine *vm, SyntaxReg *reg);
 // Captures of a compiled pattern, in the order written; names have no '$'.
 int         cc_syntax_capture_count(struct SyntaxPattern *p);
@@ -1740,6 +1752,7 @@ typedef enum {
     CC_H_ENUM_CONSTANT,
     CC_H_ATTR_TARGET,
     CC_H_TOK_CURSOR,
+    CC_H_READER,
     CC_H_STR,
     CC_H_KIND_MASK = 0x0f,
     CC_H_ARRAY     = 0x10,

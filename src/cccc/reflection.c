@@ -501,6 +501,7 @@ Type *__builtin_ast_get_type(const char *name) {
     // GetType()'s contract is "give me the type" -- fail loudly here.
     // FindType(name)/TypeExists(name) remain the probing entry points that
     // return NULL/false on a miss (they share this same lookup path).
+    // TODO(#56): a runtime struct tag is not found before the parse.
     VirtualMachine *vm = __builtin_current_vm;
     if (vm && vm->compiler.macro_call_tok)
         error_tok(vm, vm->compiler.macro_call_tok,

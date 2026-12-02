@@ -41,7 +41,7 @@ Both forms are comptime functions, registered with an option on `[[cccc::comptim
 | Cursor macro | `[[cccc::comptime(syntax("name"))]]` | `Token *f(TokCursor *c)` |
 | Reader | `[[cccc::comptime(reader("name"))]]` | `Token *f(const char *text, Reader *r)` |
 
-Names are bare (no namespace): the trigger is a plain identifier. Several functions may register one name; each is a case, tried in declaration order, first match wins. All cases of a name come from one file: a case in a second file is an error naming both.
+Names are bare (no namespace): the trigger is a plain identifier. Several functions may register one syntax macro name; each is a case, tried in declaration order, first match wins. All cases of a name come from one file: a case in a second file is an error naming both. A reader name has one function, and a name is not both a syntax macro and a reader.
 
 ## Syntax macros
 
@@ -127,7 +127,8 @@ fmt`Hello {name}, you are {age} years old\n`;
 - Keywords never trigger: in comptime code `` return`x` `` is `return` plus a token quote.
 - An unregistered name before a backtick is an error. The scope rule is the syntax macro rule.
 - `ReaderError(r, offset, msg)` reports at the file:line:col of a byte offset into the text, in whichever piece holds it.
-- A reader may build declarations through the AST builders (`MakeFunction`, `FnSetBody`, ...), as a pre-parse file-scope call does, and return NULL.
+- A reader or syntax macro may build declarations through the AST builders (`MakeFunction`, `FnSetBody`, ...), as a pre-parse file-scope call does. A reader that only builds returns NULL. What is built is declared before the top-level declaration holding the use, after its `TokToplevel` tokens.
+- A failed `TokExpect*` in a reader is an error.
 
 ## Backtick text
 
@@ -229,6 +230,6 @@ A leftover backtick token is a fatal error before parsing, so `expect_compile_er
 | 3 | **Done.** Token quotes in comptime function bodies; `macros-quoting.md` documents them. `tools/doclinks.c` matches fence lengths, so guides can show fenced pieces | token quote suite |
 | 4 | **Done.** Registration and the pre-parse expansion pass: cursor macros, trigger, scope, one-file rule, rescanning, output macro expansion, `TokToplevel`, non-match on a failed `TokExpect*`, diagnostics | `test_suite_syntax_macros.c` |
 | 5 | **Done.** Pattern macros on the cursor, with `TokUntil` and `TokExpectExpr` | same suite |
-| 6 | User readers, `ReaderError`; declarations built through the AST builders by a reader or syntax macro (an error in a syntax macro until then) | `test_suite_readers.c` |
+| 6 | **Done.** User readers, `ReaderError`; declarations built through the AST builders by a reader or syntax macro | `test_suite_readers.c` |
 | 7 | ccccl as a `lisp` reader | `test_suite_reader_lisp.c` |
 | 8 | Guides (`macros-syntax.md`, `macros-readers.md`), `docs/README.md`, `CHANGELOG.md`, this plan marked done | `tools/doclinks.c` |

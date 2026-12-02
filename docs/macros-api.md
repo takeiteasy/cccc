@@ -157,14 +157,15 @@ A `Token *` is a token list, and `NULL` is the empty one. Write one with a [toke
 | `TokExpectExpr(c, "p")` | `TokUntil` for one expression: a `,` or `;` before `p` fails, and a `:` closing a `?` does not end it |
 | `TokAtEnd(c)` | The current group or list has no more tokens |
 | `TokError(c, msg)` | Fatal error at the cursor |
-| `TokToplevel(t)` | In a syntax macro: emit `t` at file scope, before the declaration holding the use |
+| `TokToplevel(t)` | In a syntax macro or reader: emit `t` at file scope, before the declaration holding the use |
+| `ReaderError(r, offset, msg)` | In a reader: fatal error at the byte of its text at `offset` |
 | `TokText(t)` | Spelling of the first token, backtick delimiters included |
 | `TokKind(t)` | `TOKEN_IDENT`, `_KEYWORD`, `_PUNCT`, `_NUM`, `_STR`, `_CHAR`, `_RAW` or `_EOF` |
 | `TokIs(t, "x")` | The first token is spelled `x` (digraphs match their punctuator) |
 
 Taken trees are copies. A failed `TokExpect*` is a compile error, except in a syntax macro.
 
-A comptime function registered with `syntax("name")` is a syntax macro: each later `name` in runtime code is replaced by what the function returns. Its cursor starts after the name, and a failed `TokExpect*` tries the next function registered for the name. Declare things by returning their source or with `TokToplevel`; the AST builders are an error in a syntax macro.
+A comptime function registered with `syntax("name")` is a syntax macro: each later `name` in runtime code is replaced by what the function returns. Its cursor starts after the name, and a failed `TokExpect*` tries the next function registered for the name. Declare things by returning their source, with `TokToplevel`, or with the AST builders: what they build is declared before the declaration holding the use, so it can use the typedef names declared above it.[^tags]
 
 ```c
 [[cccc::comptime(syntax("unless"))]]
@@ -184,6 +185,20 @@ Written as a pattern, the same macro takes one `Token *` per capture, matched to
 Token *unless(Token *cond, Token *body) {
     return `if (!(${cond})) ${body}`;
 }
+```
+
+A comptime function registered with `reader("name")` is a reader: `` name`text` `` in runtime code is replaced by what it returns. It gets the text as written and a `Reader *`, and follows the same rules for output and declarations. A name has one reader, and is not also a syntax macro.
+
+```c
+[[cccc::comptime(reader("calc"))]]
+Token *calc(const char *text, Reader *r) {
+    if (!text[0])
+        ReaderError(r, 0, "empty expression");
+    Token *expr = Tokenize(text);
+    return `(${expr})`;
+}
+
+int n = calc`6 * 7`;
 ```
 
 ```c
@@ -272,3 +287,5 @@ The canonical form used in this document and in CCCC examples is `[[cccc::compti
   and `PublishNode(type)` is accepted as a no-op.
 - `void` macros cannot be used in expression position; doing so is a compile
   error.
+
+[^tags]: Limitation: `GetType("struct X")` does not find a struct tag of runtime code there ([#56](https://github.com/takeiteasy/cccc/issues/56)).

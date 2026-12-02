@@ -408,6 +408,7 @@ static const struct {
     {"EnumConstant", CC_H_ENUM_CONSTANT},
     {"AttrTarget", CC_H_ATTR_TARGET},
     {"TokCursor", CC_H_TOK_CURSOR},
+    {"Reader", CC_H_READER},
 };
 
 static const char *handle_kind_name(int kind) {
