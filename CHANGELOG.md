@@ -11,7 +11,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 - Fixed: `__builtin_alloca_with_align` honours its alignment, in the VM and in `-c=native`, `-c=generated` and `-m` output. An alignment that is not a constant power of two from 8 to 2147483648 bits is an error.
 
-- Fixed: in the VM, `malloc`, `calloc`, `realloc`, `alloca`, VLA and `__block` storage is aligned to 16 bytes (`max_align_t`) instead of 8.
+- Fixed: in the VM, `malloc`, `calloc`, `realloc`, `alloca`, VLA and `__block` storage is aligned to 16 bytes instead of 8, as `__int128` needs.
 
 - Changed: `-c=native`, `-c=generated` and `-m` output carries `pure`, `const` and `malloc` on function declarations, so the host compiler may drop or merge calls to such functions.
 

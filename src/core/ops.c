@@ -2384,7 +2384,7 @@ static void sorted_allocs_insert(VirtualMachine *vm, void *user_ptr,
 // folded back into a single bool) so #981's reclamation pass can target
 // frame-scoped storage alone without ever sweeping a __block box, which
 // Block_copy is expected to let legitimately outlive its declaring frame.
-// alignof(max_align_t) on every supported target.
+// The widest scalar alignment (__int128), and what the host malloc gives.
 #define VM_HEAP_MIN_ALIGN 16
 
 static inline void *vm_heap_bump_alloc_ex(VirtualMachine *vm,

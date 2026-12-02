@@ -435,7 +435,7 @@ int test_builtins(void) {
     return 42;
 }
 
-// Heap, alloca and VLA storage is aligned for max_align_t.
+// Heap, alloca, VLA and __block storage is 16-byte aligned.
 [[cccc::test(return = 42)]]
 int test_allocation_alignment(void) {
     for (int i = 1; i < 40; i++) {

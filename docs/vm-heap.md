@@ -6,7 +6,7 @@
 
 `malloc`, `calloc`, `realloc`, `aligned_alloc` and `free` (also C23 `free_sized` and `free_aligned_sized`) run on the VM heap. Each allocation carries a header recording its size and whether it was freed, so a double `free` is reported and `__builtin_dynamic_object_size` can answer for a heap pointer.
 
-Every allocation, including `alloca`, VLAs and `__block` boxes, is aligned to 16 bytes (`max_align_t`). The heap is a bump allocator. `free` marks an allocation freed and never moves the bump pointer back, so ordinary allocations are not returned until the process exits.
+Every allocation, including `alloca`, VLAs and `__block` boxes, is aligned to 16 bytes, enough for every built-in scalar type. The heap is a bump allocator. `free` marks an allocation freed and never moves the bump pointer back, so ordinary allocations are not returned until the process exits.
 
 | Option | Effect |
 |---|---|
