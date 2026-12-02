@@ -188,7 +188,7 @@ language coverage figures apply.
 | Predefined target macros (`__INT*_MAX__`, `__*_TYPE__`, `__*_FMT*__`, `__FLT_*__`/`__DBL_*__`/`__LDBL_*__`, `__BYTE_ORDER__`, `_LP64`, Apple `__MACH__`/`__APPLE_CC__`) | ✓ | Values follow CCCC's type model; clang identity and feature macros (`__clang__`, `__BLOCKS__`, `__ARM_*`, `__GCC_ATOMIC_*`, `__INT_LEAST*`/`__INT_FAST*`) are not defined. See [headers.md](headers.md) |
 | Statement expressions `({ ... })` | ✓ | |
 | 128-bit integers `__int128` / `__int128_t` / `__uint128_t` | ✓ | Runs on the VM's `_BitInt(128)` helpers, which compute on the host's `__int128`. [^n16] |
-| `__attribute__((...))` | ~ | Parsed; `aligned`, `packed`, `unused`, `deprecated`, `format`, `nodiscard`, `warn_unused_result`, `fallthrough`, `noreturn`, `error`, `warning`, `constructor`, `destructor`, `sentinel`, `alloc_size`, `malloc` supported (see [attributes.md](attributes.md)) |
+| `__attribute__((...))` | ~ | Parsed; `aligned`, `packed`, `unused`, `deprecated`, `format`, `nodiscard`, `warn_unused_result`, `fallthrough`, `noreturn`, `error`, `warning`, `constructor`, `destructor`, `sentinel`, `alloc_size`, `malloc` supported; unknown names are errors (see [attributes.md](attributes.md)) |
 | Labels as values `&&label` | ✓ | |
 | Computed goto `goto *expr` | ✓ | |
 | Switch case ranges `case 1 ... 5:` | ✓ | A range overlapping another case label (range or scalar) is a compile error, same as a duplicate scalar case value |

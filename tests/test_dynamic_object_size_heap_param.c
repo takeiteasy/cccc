@@ -1,9 +1,8 @@
 // CCCC_NATIVE_SKIP: __builtin_dynamic_object_size reads the VM allocation header (native.md divergences)
-// A pass_dynamic_object_size argument carries a heap allocation's runtime size.
+// A pointer parameter carries a heap allocation's runtime size.
 #include <stdlib.h>
 
-static size_t dynamic(const void *const p
-                      __attribute__((pass_dynamic_object_size(0)))) {
+static size_t dynamic(const void *const p) {
     return __builtin_dynamic_object_size(p, 0);
 }
 

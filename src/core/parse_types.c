@@ -2683,18 +2683,6 @@ Token *attr_alloc_size(VirtualMachine *vm, Token *tok, const AttrSite *site,
     return tok;
 }
 
-// An attribute that changes a type's layout or representation and is not
-// modelled: an error beats silently dropping it.
-Token *attr_unsupported(VirtualMachine *vm, Token *tok, const AttrSite *site,
-                        Type *ty, VarAttr *attr) {
-    (void)ty;
-    (void)attr;
-    if (!vm->compiler.in_type_lookahead)
-        error_tok(vm, site->attr_tok, "'%.*s' is not supported",
-                  site->name_tok->len, site->name_tok->loc);
-    return skip_optional_args(tok);
-}
-
 // Informational: not wired to nonnull inference (malloc can return NULL) or
 // to any aliasing optimization.
 Token *attr_malloc(VirtualMachine *vm, Token *tok, const AttrSite *site,
@@ -3027,6 +3015,14 @@ static Token *apply_attr(VirtualMachine *vm, Token *tok, const AttrSite *site,
     tok = skip_optional_args(tok);
 
     if (name_tok->kind == TK_IDENT && !vm->compiler.in_type_lookahead) {
+        // An unmodelled vendor attribute may change layout or representation.
+        if (!def && attr_is_vendor_spelling(
+                        site->c23, site->ns ? site->ns->loc : NULL,
+                        site->ns ? (size_t)site->ns->len : 0)) {
+            error_tok(vm, attr_tok, "'%.*s' is not supported", name_tok->len,
+                      name_tok->loc);
+            return tok;
+        }
         bool known = site->quiet_if_known &&
                      cc_has_attribute(name_tok->loc, name_tok->len);
         if (!known)

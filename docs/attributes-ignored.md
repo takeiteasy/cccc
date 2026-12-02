@@ -1,18 +1,20 @@
 # Parsed but Ignored Attributes
 
-Attributes accepted without effect.
+Attributes accepted without effect, and the ones refused.
 
 ## Parsed but Ignored
 
-Any GNU `__attribute__` identifier without compiler semantics is consumed: the parser skips the name and any parenthesised argument list, then continues. What happens next depends on whether `__has_attribute` recognizes the name:
+cccc ignores only the attributes it knows are safe to ignore. An unknown vendor attribute could change a type's size, alignment or representation, so it is an error that no warning flag turns off.
 
 | Attribute | Example | Result |
 |-----------|---------|--------|
 | Recognized by `__has_attribute` | `__attribute__((cold))`, `[[gnu::noinline]]` | Accepted silently |
-| Unknown name | `__attribute__((bogus))`, `[[gnu::bogus]]` | `-Wattributes` warning |
+| Known, but `__has_attribute` is 0 | `nothrow`, `no_sanitize`, `no_sanitize_address`, `no_address_safety_analysis`, `availability` | Ignored with a `-Wattributes` warning |
+| Unknown vendor name | `__attribute__((bogus))`, `[[gnu::bogus]]`, `[[clang::bogus]]` | Error: `'bogus' is not supported` |
+| Unknown unscoped or other namespace | `[[bogus]]`, `[[foo::bogus]]` | `-Wattributes` warning, as C23 requires |
 | Known name in a namespace it lacks | `[[cold]]`, `[[cccc::cold]]` | `-Wunknown-attributes` warning (on by default) naming its spelling ([namespaces](attributes-syntax.md#namespaces)) <!-- attr-ns: ok --> |
 
-This matches GCC and Clang: a header that checks `__has_attribute(cold)` before using it compiles cleanly under `-Wall -Werror`.
+A header that checks `__has_attribute(cold)` before using it compiles cleanly under `-Wall -Werror`.
 
 Ignored attributes include (but are not limited to):
 
@@ -28,6 +30,5 @@ Ignored attributes include (but are not limited to):
 | `always_inline` / `flatten` / `noinline` | GNU | Recognized by `__has_attribute` (no inliner in the JIT); `always_inline` and `noinline` also take `[[clang::...]]` |
 | `gnu_inline` | GNU | On an `extern inline` definition: inline-only, compiled only when called. A later non-inline definition in the same file, or a real definition in another file, takes precedence. `-c=native` gives a called one a weak out-of-line copy |
 | `used` | GNU | Recognized by `__has_attribute` (no symbol-level DCE) |
-| `may_alias` | GNU | Recognized by `__has_attribute` (no strict-aliasing optimizer) |
-| `mode` | GNU | Recognized by `__has_attribute` (no machine-mode type system) |
-| `transparent_union` | GNU | Recognized by `__has_attribute` (no union-arg coercion modeling) |
+
+`vector_size`, `mode`, `may_alias`, `transparent_union` and other layout-changing attributes are unknown vendor names, so they are errors. `__has_attribute` is 0 for them, so a header that tests first takes its fallback.

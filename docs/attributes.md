@@ -1,6 +1,6 @@
 # Attributes
 
-GNU `__attribute__` and C23 `[[...]]`. The common diagnostic and layout attributes are implemented; the rest are parsed and ignored.
+GNU `__attribute__` and C23 `[[...]]`. The common diagnostic and layout attributes are implemented; a few more are parsed and ignored, and an unknown vendor attribute is an error.
 
 Status: **yes** has full semantics, **~** is parsed and mostly informational.
 
@@ -26,8 +26,8 @@ Status: **yes** has full semantics, **~** is parsed and mostly informational.
 | `optimize(...)` | GNU, CCCC | ~ | Syntax-checked, then ignored with a warning |
 | `unsequenced`, `reproducible` | C23, `gnu::`, GNU | ~ | Placement-checked, no effect ([attributes-gnu.md](attributes-gnu.md#unsequenced-and-reproducible)) |
 | `assume(e)` | GNU, `gnu::`, `clang::` | yes | Optimizer hint: `[[gnu::assume(n > 0)]];` type-checks `e` and does not evaluate it |
-| `vector_size(N)`, `ext_vector_type(N)`, `neon_vector_type(N)`, `neon_polyvector_type(N)` | GNU, clang | no | An error: vectors are not supported; `__has_attribute` is 0 |
-| everything else | both | ~ | Parsed and ignored ([attributes-ignored.md](attributes-ignored.md)) |
+| any other `__attribute__`, `gnu::` or `clang::` name, such as `vector_size` or `mode` | GNU, clang | no | An error; `__has_attribute` is 0 |
+| other recognized names | both | ~ | Parsed and ignored ([attributes-ignored.md](attributes-ignored.md)) |
 
 ## Pages
 

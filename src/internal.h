@@ -677,7 +677,7 @@ typedef struct AttrDef {
 // The parse-time handlers the registry rows name (src/core/parse_types.c).
 AttrApplyFn attr_optimize, attr_cleanup, attr_packed, attr_aligned,
     attr_nonnull, attr_returns_nonnull, attr_sentinel, attr_alloc_size,
-    attr_unsupported, attr_malloc, attr_constructor, attr_destructor,
+    attr_malloc, attr_constructor, attr_destructor,
     attr_format, attr_error, attr_warning, attr_warn_unused_result,
     attr_noreturn, attr_nodiscard, attr_fallthrough, attr_no_unique_address,
     attr_pure, attr_const, attr_function_property, attr_gnu_inline, attr_designated_init, attr_unused,

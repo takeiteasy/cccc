@@ -94,23 +94,10 @@ static const AttrDef attr_table[] = {
     // gcc has it too, as `__attribute__` and `[[gnu::unavailable]]`.
     {"unavailable", ATTR_GNU, true, 0, ATTR_NS_GNU | ATTR_NS_CLANG,
      "clang::", 0, attr_unavailable},
-    // An attribute that changes a type's layout or representation and is not
-    // modelled is an error: __has_attribute reports 0.
-    {"vector_size", ATTR_GNU, false, 0, ATTR_NS_GNU, "gnu::", 0,
-     attr_unsupported},
-    {"ext_vector_type", ATTR_GNU, false, 0, ATTR_NS_CLANG, "clang::", 0,
-     attr_unsupported},
-    {"neon_vector_type", ATTR_GNU, false, 0, ATTR_NS_CLANG, "clang::", 0,
-     attr_unsupported},
-    {"neon_polyvector_type", ATTR_GNU, false, 0, ATTR_NS_CLANG, "clang::", 0,
-     attr_unsupported},
-    {"mode", ATTR_GNU, false, 0, ATTR_NS_GNU, "gnu::", 0, attr_unsupported},
-    {"transparent_union", ATTR_GNU, false, 0, ATTR_NS_GNU, "gnu::", 0,
-     attr_unsupported},
-    {"may_alias", ATTR_GNU, false, 0, ATTR_NS_GNU, "gnu::", 0,
-     attr_unsupported},
-    // Recognized and ignored: there is no linker, per-function ISA, inliner,
-    // branch layout, symbol-level DCE or strict-aliasing optimizer.
+    // A row with no handler or marker is safe to ignore. An unregistered
+    // vendor attribute may change layout or representation, so it is an error.
+    // These have no linker, per-function ISA, inliner, branch layout or
+    // symbol-level DCE to act on.
     GNU_ROW("visibility", 0),
     GNU_ROW("section", 0),
     GNU_ROW("weak", 0),
@@ -124,6 +111,15 @@ static const AttrDef attr_table[] = {
     GNU_ROW("cold", 0),
     GNU_ROW("hot", 0),
     GNU_ROW("used", 0),
+    // Ignored, and __has_attribute reports 0.
+    {"nothrow", ATTR_GNU, false, 0, ATTR_NS_GNU, "gnu::", 0},
+    {"no_sanitize", ATTR_GNU, false, 0, ATTR_NS_GNU | ATTR_NS_CLANG, "gnu::",
+     0},
+    {"no_sanitize_address", ATTR_GNU, false, 0, ATTR_NS_GNU | ATTR_NS_CLANG,
+     "gnu::", 0},
+    {"no_address_safety_analysis", ATTR_GNU, false, 0,
+     ATTR_NS_GNU | ATTR_NS_CLANG, "gnu::", 0},
+    {"availability", ATTR_GNU, false, 0, ATTR_NS_CLANG, "clang::", 0},
     {NULL},
 };
 
