@@ -1456,6 +1456,14 @@ Node *cast(VirtualMachine *vm, Token **rest, Token *tok) {
             warn_tok(vm, start, CCCC_WARN_CAST_ALIGN,
                      "cast increases required alignment of target type");
 
+        // Casting a struct to its own type is a GNU extension; any other
+        // cast to or from an aggregate is a constraint violation.
+        if (!vm->compiler.in_type_lookahead && ty && ty->kind != TY_VOID &&
+            expr->kind != ND_MACRO_CALL) {
+            add_type(vm, expr);
+            check_aggregate_conversion(vm, expr, ty, start, AGGR_CAST);
+        }
+
         // type cast
         Node *node             = new_cast(vm, expr, unqualified(vm, ty));
         node->tok              = start;

@@ -1403,6 +1403,57 @@ static bool lower_float16_operands(VirtualMachine *vm, Node *node) {
     return false;
 }
 
+static bool is_aggregate(Type *ty) {
+    return ty->kind == TY_STRUCT || ty->kind == TY_UNION;
+}
+
+bool aggregate_compatible(VirtualMachine *vm, Node *value, Type *to) {
+    Type *from = value->kind == ND_MACRO_CALL ? NULL : value->ty;
+    if (!from || !to || from->kind == TY_ERROR || to->kind == TY_ERROR)
+        return true;
+    if (!is_aggregate(from) && !is_aggregate(to))
+        return true;
+    return is_aggregate(from) && is_aggregate(to) &&
+           is_compatible(unqualified(vm, from), unqualified(vm, to));
+}
+
+static char *type_spelling_for_diag(VirtualMachine *vm, Type *ty) {
+    char  *buf  = NULL;
+    size_t size = 0;
+    FILE  *f    = open_memstream(&buf, &size);
+    if (!f)
+        return "?";
+    cc_dump_type(f, ty);
+    fclose(f);
+    char *result = arena_alloc(&vm->compiler.parser_arena, size + 1);
+    memcpy(result, buf, size);
+    result[size] = '\0';
+    free(buf);
+    return result;
+}
+
+bool check_aggregate_conversion(VirtualMachine *vm, Node *value, Type *to,
+                                Token *tok, AggrConv conv) {
+    if (aggregate_compatible(vm, value, to))
+        return true;
+    Type *from = value->ty;
+    static const char *const formats[] = {
+        [AGGR_ASSIGN] =
+            "incompatible types when assigning to type '%s' from type '%s'",
+        [AGGR_INIT] =
+            "incompatible types when initializing type '%s' using type '%s'",
+        [AGGR_RETURN] =
+            "incompatible types when returning type '%s' but '%s' was expected",
+        [AGGR_CAST] = "invalid cast to type '%s' from type '%s'",
+    };
+    char *a = type_spelling_for_diag(vm, conv == AGGR_RETURN ? from : to);
+    char *b = type_spelling_for_diag(vm, conv == AGGR_RETURN ? to : from);
+    if (!vm->collect_errors ||
+        !error_tok_recover(vm, tok, (char *)formats[conv], a, b))
+        error_tok(vm, tok, (char *)formats[conv], a, b);
+    return false;
+}
+
 void add_type(VirtualMachine *vm, Node *node) {
     if (!node || (node->ty && node->kind != ND_COMPLEX))
         return;
@@ -1509,8 +1560,13 @@ void add_type(VirtualMachine *vm, Node *node) {
                 error_tok(vm, node->lhs->tok,
                           "cannot assign to const-qualified variable");
             }
-            if (node->lhs->ty->kind != TY_STRUCT &&
-                node->lhs->ty->kind != TY_UNION) {
+            if (node->rhs &&
+                !check_aggregate_conversion(vm, node->rhs, node->lhs->ty,
+                                            node->tok, AGGR_ASSIGN)) {
+                node->ty = ty_error;
+                return;
+            }
+            if (!is_aggregate(node->lhs->ty)) {
                 warn_implicit_conversion(vm, node->rhs, node->lhs->ty,
                                          node->lhs->tok);
                 node->rhs = new_cast(vm, node->rhs, node->lhs->ty);
@@ -1603,6 +1659,17 @@ void add_type(VirtualMachine *vm, Node *node) {
                 node_ctl_mut(vm, node)->els =
                     new_cast(vm, node_ctl(node)->els, pty);
                 node->ty   = pty;
+            } else if (t->kind != TY_ERROR && e->kind != TY_ERROR &&
+                       (is_aggregate(t) || is_aggregate(e)) &&
+                       node_ctl(node)->then->kind != ND_MACRO_CALL &&
+                       !aggregate_compatible(vm, node_ctl(node)->els, t)) {
+                if (!vm->collect_errors ||
+                    !error_tok_recover(vm, node->tok,
+                                       "type mismatch in conditional "
+                                       "expression"))
+                    error_tok(vm, node->tok,
+                              "type mismatch in conditional expression");
+                node->ty = ty_error;
             } else {
                 usual_arith_conv(vm, &node_ctl_mut(vm, node)->then,
                                  &node_ctl_mut(vm, node)->els);

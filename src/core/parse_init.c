@@ -1044,8 +1044,9 @@ static void initializer2(VirtualMachine *vm, Token **rest, Token *tok,
         // Handle that case first.
         Node *expr = assign(vm, rest, tok);
         add_type(vm, expr);
-        if (expr->ty->kind == TY_STRUCT || expr->ty == ty_error ||
-            expr->kind == ND_MACRO_CALL) {
+        if (expr->kind == ND_MACRO_CALL || expr->ty == ty_error ||
+            (expr->ty->kind == TY_STRUCT &&
+             aggregate_compatible(vm, expr, init->ty))) {
             init->expr = expr;
             return;
         }
@@ -1065,7 +1066,9 @@ static void initializer2(VirtualMachine *vm, Token **rest, Token *tok,
         // T`. Handle that case first.
         Node *expr = assign(vm, rest, tok);
         add_type(vm, expr);
-        if (expr->ty->kind == TY_UNION || expr->ty == ty_error) {
+        if (expr->kind == ND_MACRO_CALL || expr->ty == ty_error ||
+            (expr->ty->kind == TY_UNION &&
+             aggregate_compatible(vm, expr, init->ty))) {
             init->expr = expr;
             return;
         }
@@ -1084,8 +1087,12 @@ static void initializer2(VirtualMachine *vm, Token **rest, Token *tok,
     }
 
     init->expr = assign(vm, rest, tok);
-    if (init->expr->kind != ND_MACRO_CALL)
+    if (init->expr->kind != ND_MACRO_CALL) {
         add_type(vm, init->expr);
+        if (!check_aggregate_conversion(vm, init->expr, init->ty, tok,
+                                        AGGR_INIT))
+            init->expr = NULL;
+    }
 }
 
 static Type *copy_struct_type(VirtualMachine *vm, Type *ty) {
@@ -1107,7 +1114,20 @@ static Type *copy_struct_type(VirtualMachine *vm, Type *ty) {
 static Initializer *initializer(VirtualMachine *vm, Token **rest, Token *tok,
                                 Type *ty, Type **new_ty) {
     Initializer *init = new_initializer(vm, ty, true);
-    initializer2(vm, rest, tok, init);
+    // Outside braces there is no elision: a struct or union takes only an
+    // expression of its own type.
+    if ((ty->kind == TY_STRUCT || ty->kind == TY_UNION) && !equal(tok, "{")) {
+        Node *value  = assign(vm, rest, tok);
+        init->is_set = true;
+        init->expr   = value;
+        if (value->kind != ND_MACRO_CALL) {
+            add_type(vm, value);
+            if (!check_aggregate_conversion(vm, value, ty, tok, AGGR_INIT))
+                init->expr = NULL;
+        }
+    } else {
+        initializer2(vm, rest, tok, init);
+    }
 
     if ((ty->kind == TY_STRUCT || ty->kind == TY_UNION) && ty->is_flexible) {
         ty          = copy_struct_type(vm, ty);

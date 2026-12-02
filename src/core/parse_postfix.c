@@ -1323,16 +1323,15 @@ Node *call_check_arg(VirtualMachine *vm, CallCheck *cc, Node *arg, Token *tok) {
                      type_arr(param_ty)->static_min);
         }
 
-        if (param_ty->kind != TY_STRUCT && param_ty->kind != TY_UNION) {
-            warn_implicit_conversion(vm, arg, param_ty, tok);
-            arg = new_cast(vm, arg, param_ty);
-        } else if (arg->ty->kind != TY_ERROR &&
-                   !is_compatible(arg->ty, param_ty)) {
+        if (!aggregate_compatible(vm, arg, param_ty)) {
             if (!vm->collect_errors ||
                 !error_tok_recover(vm, tok, "incompatible type for argument %d",
                                    cc->index))
                 error_tok(vm, tok, "incompatible type for argument %d",
                           cc->index);
+        } else if (param_ty->kind != TY_STRUCT && param_ty->kind != TY_UNION) {
+            warn_implicit_conversion(vm, arg, param_ty, tok);
+            arg = new_cast(vm, arg, param_ty);
         }
         cc->param_ty = param_ty->next;
         cc->index++;

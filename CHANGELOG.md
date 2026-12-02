@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: assigning, initializing, returning, passing or casting between incompatible struct, union and scalar types is an error. Some of these used to compile and copy the wrong bytes, and assigning a number to a struct crashed.
+
 - Fixed: `DumpAstGen` and `DumpAstGenToString` print `Make*` builder calls that compile, including node kinds as `NK_*`, cast types and string literals.
 
 - Added: `<stddef.h>` defines `max_align_t`.

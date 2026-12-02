@@ -881,6 +881,7 @@ void gen_addr(VirtualMachine *vm, Node *node, int dest_reg) {
             gen_expr(vm, node, dest_reg);
             return;
 
+        // TODO(#69): a struct value from ?: or a same-type cast lands here
         default:
             error_tok(vm, node->tok, "not an lvalue");
     }

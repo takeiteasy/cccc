@@ -992,6 +992,21 @@ void cc_block_add_capture(VirtualMachine *vm, Node *lit, Obj *var);
 Type *complex_type_for(VirtualMachine *vm, Type *base);
 Type *bitint_type(VirtualMachine *vm, Token *tok, int width, bool is_unsigned);
 void add_type(VirtualMachine *vm, Node *node);
+
+typedef enum {
+    AGGR_ASSIGN,
+    AGGR_INIT,
+    AGGR_RETURN,
+    AGGR_CAST,
+} AggrConv;
+
+// `from` may convert to `to` when neither is a struct or union, or both are
+// and the two are compatible. An unexpanded macro call passes: its type is a
+// placeholder.
+bool aggregate_compatible(VirtualMachine *vm, Node *from, Type *to);
+// Reports the diagnostic and returns false when it may not.
+bool check_aggregate_conversion(VirtualMachine *vm, Node *from, Type *to,
+                                Token *tok, AggrConv conv);
 void warn_implicit_conversion(VirtualMachine *vm, Node *expr, Type *to,
                               Token *tok);
 
