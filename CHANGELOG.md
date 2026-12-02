@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: in the VM, a function built by a file-scope comptime call read and wrote the wrong memory for a global declared `extern` in a `shared` block.
+
 - Fixed: a file-scope comptime call, syntax macro or reader no longer fails with `unknown type name 'va_list'` when `<stdio.h>` is included in a `shared` block.
 
 - Changed: the comptime capability classes are `fs`, `process`, `dlopen` and `thread` (plus `all`). `process` holds `system`, `getenv`, `atexit` and `at_quick_exit`; `exec`, `env`, `signal`, `net` and `ipc` are unknown classes in `--comptime-allow` and `comptime-allow = [...]`. Comptime binds only the host data objects it lists, and the table of host ranges has a fixed size (an overflow is the error `too many comptime host data objects`).

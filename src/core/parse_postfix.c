@@ -357,6 +357,19 @@ Node *unary(VirtualMachine *vm, Token **rest, Token *tok) {
 // member "a" of the anonymous struct as "x.a".
 //
 // This function takes care of anonymous structs.
+static VarScope *declare_runtime_extern(VirtualMachine *vm, Obj *ext) {
+    Obj   *var   = new_gvar(vm, ext->name, (int)strlen(ext->name), ext->ty);
+    Scope *saved = vm->compiler.scope;
+    var->is_static     = false;
+    var->is_definition = false;
+    var->tok           = ext->tok;
+    vm->compiler.scope = vm->compiler.runtime_file_scope;
+    VarScope *sc       = push_scope(vm, var->name, (int)strlen(var->name));
+    sc->var            = var;
+    vm->compiler.scope = saved;
+    return sc;
+}
+
 static Node *struct_ref(VirtualMachine *vm, Node *node, Token *tok) {
     add_type(vm, node);
 
@@ -3010,6 +3023,15 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
             sc                       = NULL;
             hid_macro_program_global = true;
         }
+
+        // A declaration-only extern of the comptime program has no storage:
+        // code generated before the parse needs a declaration in the runtime
+        // unit, which the linker ties to the definition.
+        if (!vm->compiler.in_macro_mode && vm->compiler.in_preparse_calls &&
+            vm->compiler.runtime_file_scope && sc && sc->var &&
+            !sc->var->is_local && !sc->var->is_function &&
+            sc->var->is_macro_program_global && !sc->var->is_definition)
+            sc = declare_runtime_extern(vm, sc->var);
 
         // #894: on a miss during the comptime parse, ask the demand-driven
         // declaration index to splice a matching object/function/enum
