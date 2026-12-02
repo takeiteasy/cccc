@@ -725,6 +725,8 @@ static void designation(VirtualMachine *vm, Token **rest, Token *tok,
 // An array length can be omitted if an array has an initializer
 // (e.g. `int x[] = {1,2,3}`). If it's omitted, count the number
 // of initializer elements.
+// TODO(#50): elements are parsed here and again for real, so their errors are
+// reported twice.
 static int count_array_init_elements(VirtualMachine *vm, Token *tok, Type *ty) {
     bool         first = true;
     Initializer *dummy = new_initializer(vm, ty->base, true);
