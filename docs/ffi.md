@@ -8,6 +8,33 @@ native symbols returned by VM-managed `dlsym`.
 Comptime code has its own capability classes on top of these flags; see
 [comptime-policy.md](comptime-policy.md).
 
+## By-value structs
+
+Functions from a `-l` library or `dlsym` take and return structs by value,
+including nested structs and array members:
+
+```c
+struct Pair { int x, y; };
+struct Pair pair_make(int x, int y); // from -l shapes
+
+int main(void) {
+    struct Pair p = pair_make(40, 2);
+    return p.x + p.y;
+}
+```
+
+These shapes cannot cross the boundary. A direct call is a compile error; a
+call through a pointer to host code is a runtime error.
+
+| Not supported | |
+|---|---|
+| Unions and bit-fields | as the struct or inside it |
+| `long double`, `_Float16`, `_BitInt`, `_Complex` or decimal members | |
+| Packed or over-aligned structs | the layout differs from the host ABI's |
+| Empty structs, flexible or zero-length array members | |
+| A struct through `...` | |
+| Returns over 1024 bytes | |
+
 
 ## `--ffi-allow=func1,func2` — FFI function whitelist
 

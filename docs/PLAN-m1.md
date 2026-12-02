@@ -68,8 +68,6 @@ Part of step 7. A rewrite in core before parsing; it never looks up comptime han
 
 Arguments carry over (`@x(args)`), and `-E` prints the `[[...]]` form. `@` inside literals, comments and backtick text is left alone. Directive routes (`@comptime #include`) stay cut. `@` is not available to operator definitions.
 
-Standalone fixes: [#42](https://github.com/takeiteasy/cccc/issues/42) (FFI by-value struct test).
-
 ## Verifying a step
 
 | When | Run |
@@ -94,7 +92,6 @@ m0 only deletes. Gaps found while cutting are recorded here instead of being fil
 | `-E` re-spelling | Kept in a reduced form (cccc attributes dropped, standard ones follow `--std`, the rest print as `__attribute__`); the issue listed it for removal. Revisit with the attribute pass-through item | 9 |
 | Self-hosting | Gone in m0 with `--use-system-headers`: cccc no longer compiles itself. Returns when the bundled C23 header set is complete enough to build cccc's own sources (`docs/selfhosting.md` is a stub until then) | m2+ |
 | Guest POSIX layer | Gone in m0: every POSIX header and native, `--posix-emulation`, `CCCC_HAS_NDBM`, canonical `_SC_*`/`_PC_*`/`SCHED_*` numbering, the SIGEV_THREAD/aio delivery path, and the non-C23 extras of the kept headers (`popen`, `getline`, `setenv`, `strtok_r`, `clock_gettime`, `sigaction`, `newlocale`, `posix_memalign`, `reallocarray`, `sigsetjmp`). Returns, if at all, as a library on the m1 seams. Async signals reduce to C `signal()`/`raise()`; the `SigSlot` mask/`SA_NODEFER` delivery code is left in `signal.c` and can go with the signal rework | m2+; signal code: 14 |
-| FFI by-value structs | `test_ffi_struct_byval_arg` is deleted: no C23 library function takes a struct by value. Cover the path with a `dlopen`ed helper library | [#42](https://github.com/takeiteasy/cccc/issues/42) |
 | Sandbox probes | The `--sandbox` raw `syscall()` probe and the leaked-descriptor output-capture test are deleted: `syscall`, `socket`, `dup` and `bind` are not guest-callable. Landlock/seccomp enforcement itself stays; probe it from a library once the m1 seams exist | 13 |
 | POSIX constants in kept headers | `<errno.h>` still carries the POSIX `E*` codes, `<signal.h>` the POSIX `SIG*` numbers and `<time.h>`'s `struct tm` the `tm_gmtoff`/`tm_zone` members, all host values; C23 needs only `EDOM`/`EILSEQ`/`ERANGE`, six signals and neither member. The header rewrite decides; `<threads.h>` takes `thrd_busy`/`thrd_timedout`/`thrd_nomem` from `EBUSY`/`ETIMEDOUT`/`ENOMEM` today | 15 |
 | `-idirafter` demotion | `run_native_backend` demotes every bundled include directory to `-idirafter` so `-I./include` does not shadow the host headers a `#include_next` hand-off reaches. Only `errno.h`, `fenv.h`, `locale.h` and a few others hand off now; check whether the demotion, `cccc_bundled_include_dirs` and `find_cccc_bundled_header_path` can be simplified, or go with the header rewrite | 15 |

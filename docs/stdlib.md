@@ -306,7 +306,7 @@ C17 is a bug-fix release — no new language features or library functions were 
 
 | Header | Status | Notes |
 |---|---|---|
-| `<dlfcn.h>` | ✓ | VM-managed dynamic loading (`dlopen`, `dlsym`, `dlclose`, `dlerror`); `dlsym` function symbols are callable through typed function pointers for scalar/pointer signatures. [^n33] |
+| `<dlfcn.h>` | ✓ | VM-managed dynamic loading (`dlopen`, `dlsym`, `dlclose`, `dlerror`); `dlsym` function symbols are callable through typed function pointers, including [by-value structs](ffi.md#by-value-structs). [^n33] |
 
 ---
 

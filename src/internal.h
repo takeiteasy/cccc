@@ -1126,12 +1126,17 @@ long long cccc_rt_dlclose(VirtualMachine *vm, long long handle_token);
 long long cccc_rt_dlerror(VirtualMachine *vm);
 int cccc_ffi_name_in_list(char **list, int count, const char *name);
 DynamicSymbol *cccc_find_dynamic_symbol(VirtualMachine *vm, long long token);
+// Describes the by-value structs a call through `fn_ty` with `args` moves;
+// returns the 1-based index into compiler.ffi_sigs, or 0 when there are none.
+int cc_ffi_sig_for_call(VirtualMachine *vm, Type *fn_ty, Node *args);
+
 int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
                               const char *name, long long *args,
                               int actual_nargs, uint64_t double_arg_mask,
                               uint64_t float_arg_mask, int returns_double,
                               int returns_float, int is_variadic,
-                              int num_fixed_args);
+                              int num_fixed_args,
+                              const FfiSig *sig);
 VirtualMachine *cccc_current_ffi_vm(void);
 void cccc_ffi_vm_reset(void);
 

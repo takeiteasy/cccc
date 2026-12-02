@@ -1496,6 +1496,7 @@ void cc_destroy(VirtualMachine *vm) {
         free(vm->compiler.ffi_table);
     }
     free(vm->compiler.asm_passthru_src);
+    free(vm->compiler.ffi_sigs);
 
     for (int i = 0; i < vm->dynlib_count; i++) {
         DynamicLibrary *lib = &vm->dynlibs[i];
@@ -2572,7 +2573,7 @@ int cccc_call_guest_callback(VirtualMachine *vm, long long fn_value,
             argbuf[i] = args[i];
         if (cccc_call_native_function(vm, ff->func_ptr, ff->name, argbuf, nargs,
                                       0, 0, 0, 0, ff->is_variadic,
-                                      ff->num_fixed_args) != 0)
+                                      ff->num_fixed_args, NULL) != 0)
             return -1;
         *out_ival = vm->regs[REG_A0];
         return 0;
@@ -2714,7 +2715,7 @@ static void cc_run_atexit_entries(VirtualMachine *vm) {
             ForeignFunc *ff = &vm->compiler.ffi_table[ffi_idx];
             cccc_call_native_function(vm, ff->func_ptr, ff->name, NULL, 0, 0, 0,
                                       0, 0, ff->is_variadic,
-                                      ff->num_fixed_args);
+                                      ff->num_fixed_args, NULL);
             continue;
         }
         Pc entry = cc_byte_offset_to_pc(fn_value);

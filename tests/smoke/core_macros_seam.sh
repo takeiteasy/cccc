@@ -1,6 +1,7 @@
 # src/core reaches the comptime engine only through src/core/parse_site.c and
 # the ComptimeVmHooks table: no core object leaves a symbol undefined that the
 # engine's files define (bar the seam named below).
+# TODO(#72): the plain -std=c23 compile below fails on glibc
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 . "$(dirname "$0")/lib.sh"
 

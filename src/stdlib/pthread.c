@@ -755,7 +755,7 @@ static void call_tss_destructor_top_level(VirtualMachine *vm,
         ForeignFunc *ff        = &vm->compiler.ffi_table[ffi_idx];
         long long    argbuf[1] = {(long long)arg};
         cccc_call_native_function(vm, ff->func_ptr, ff->name, argbuf, 1, 0, 0,
-                                  0, 0, ff->is_variadic, ff->num_fixed_args);
+                                  0, 0, ff->is_variadic, ff->num_fixed_args, NULL);
         return;
     }
     Pc entry = cc_byte_offset_to_pc(destructor_value);

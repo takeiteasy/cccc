@@ -1824,6 +1824,18 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                     dest_reg == REG_ZERO && ffi_fn &&
                     (ffi_fn->is_pure || ffi_fn->is_func_const);
                 if (!skip_dead_callf) {
+                    ForeignFunc *ff = &vm->compiler.ffi_table[ffi_idx];
+                    if (ff->is_dynamic_placeholder) {
+                        int sig =
+                            cc_ffi_sig_for_call(vm, node->func_ty, node->args);
+                        if (sig) {
+                            const char *why =
+                                vm->compiler.ffi_sigs[sig - 1]->reject;
+                            if (why && !vm->compiler.native_mode)
+                                error_tok(vm, node->tok, "%s", why);
+                            ff->aggr_sig = sig;
+                        }
+                    }
                     emit(vm, CALLF);
                     emit_word(vm, ffi_idx);
                     emit_word(vm, nargs);
@@ -2252,6 +2264,9 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                     emit_i64(vm, (long long)call_double_arg_mask);
                     emit_i64(vm, (long long)call_float_arg_mask);
                     emit_i64(vm, (long long)call_half_arg_mask);
+                    emit_word(vm,
+                              cc_ffi_sig_for_call(vm, node->func_ty,
+                                                  node->args));
                 }
                 free_temp_reg(r_fn);
             }

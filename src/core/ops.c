@@ -2012,6 +2012,7 @@ static inline int op_CALLN_fn(VirtualMachine *vm) {
     uint64_t       double_arg_mask            = (uint64_t)cc_read_i64(vm);
     uint64_t       float_arg_mask             = (uint64_t)cc_read_i64(vm);
     uint64_t       half_arg_mask              = (uint64_t)cc_read_i64(vm);
+    int            sig_index                  = (int)cc_read_word(vm);
 
     long long      target_value               = vm->regs[rs];
     DynamicSymbol *sym          = cccc_find_dynamic_symbol(vm, target_value);
@@ -2026,6 +2027,17 @@ static inline int op_CALLN_fn(VirtualMachine *vm) {
     }
 
     if (sym || ff) {
+        // Registered libc wrappers take structs by pointer themselves; only
+        // host code compiled by someone else needs the by-value description.
+        const FfiSig *sig = NULL;
+        if (sig_index && (sym || ff->is_dynamic_placeholder)) {
+            sig = vm->compiler.ffi_sigs[sig_index - 1];
+            if (sig->reject) {
+                printf("error: %s\n", sig->reject);
+                return -1;
+            }
+        }
+
         enum { CALLN_STACK_ARG_SLOTS = 32 };
         long long  stack_args_buf[CALLN_STACK_ARG_SLOTS];
         long long *heap_args = NULL;
@@ -2078,14 +2090,15 @@ static inline int op_CALLN_fn(VirtualMachine *vm) {
             rc = cccc_call_native_function(
                 vm, ff->func_ptr, ff->name, args, actual_nargs, double_arg_mask,
                 float_arg_mask, ff->returns_double, ff->returns_float,
-                ff->is_variadic, ff->num_fixed_args);
+                ff->is_variadic, ff->num_fixed_args, sig);
         } else {
             rc = cccc_call_native_function(
                 vm, sym->func_ptr, sym->name, args, actual_nargs,
                 double_arg_mask, float_arg_mask, returns_double,
                 returns_float || returns_half, callsite_is_variadic,
                 callsite_is_variadic ? callsite_fixed_param_count
-                                     : actual_nargs);
+                                     : actual_nargs,
+                sig);
         }
         free(heap_args);
         if (returns_half && rc == 0)
@@ -3604,6 +3617,7 @@ void *cc_builtin_result_to_vm(VirtualMachine *vm, CcBuiltinRet ret,
 #include <sanitizer/msan_interface.h>
 #define CCCC_MSAN 1
 #define CCCC_FFI_RESULT_INITIALISED(r) __msan_unpoison(&(r), sizeof(r))
+#define CCCC_FFI_BUFFER_INITIALISED(p, n) __msan_unpoison((p), (n))
 static void ffi_msan_unpoison_block(void *p, int depth) {
     if (!p || !__sanitizer_get_ownership(p))
         return;
@@ -3626,6 +3640,24 @@ static void ffi_msan_unpoison_written(VirtualMachine *vm, const char *name,
 #endif
 #endif
 
+// The next buffer of the rotating pool that struct returns land in, so chained
+// calls such as f(g(), h()) get different ones. NULL after reporting an error.
+static void *next_return_buffer(VirtualMachine *vm) {
+    int count = vm->compiler.return_buffer_count;
+    if (count <= 0 || count > RETURN_BUFFER_POOL_SIZE) {
+        printf("error: invalid return buffer pool metadata\n");
+        return NULL;
+    }
+    int   idx = vm->runtime_return_buffer_index % count;
+    void *buf = vm->compiler.return_buffer_pool[idx];
+    if (!buf) {
+        printf("error: return buffer pool was never allocated\n");
+        return NULL;
+    }
+    vm->runtime_return_buffer_index = (idx + 1) % count;
+    return buf;
+}
+
 // Host pointers handed to a guest callback (a qsort comparator) point into
 // host allocations the host library filled.
 void cccc_msan_unpoison_callback_args(const long long *args, int nargs) {
@@ -3641,7 +3673,8 @@ void cccc_msan_unpoison_callback_args(const long long *args, int nargs) {
 #define ffi_msan_unpoison_pointee(r) ((void)0)
 #endif
 #ifndef CCCC_FFI_RESULT_INITIALISED
-#define CCCC_FFI_RESULT_INITIALISED(r) ((void)0)
+#define CCCC_FFI_RESULT_INITIALISED(r)    ((void)0)
+#define CCCC_FFI_BUFFER_INITIALISED(p, n) ((void)0)
 #endif
 
 int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
@@ -3649,7 +3682,7 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
                               int actual_nargs, uint64_t double_arg_mask,
                               uint64_t float_arg_mask, int returns_double,
                               int returns_float, int is_variadic,
-                              int num_fixed_args) {
+                              int num_fixed_args, const FfiSig *sig) {
     if (!func_ptr) {
         printf("error: native function '%s' not resolved\n",
                name ? name : "<anonymous>");
@@ -3669,7 +3702,8 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
 
     ffi_cif    cif;
     ffi_type **arg_types   = NULL;
-    ffi_type  *return_type = returns_float    ? &ffi_type_float
+    ffi_type  *return_type = sig && sig->ret ? sig->ret
+                             : returns_float ? &ffi_type_float
                              : returns_double ? &ffi_type_double
                                               : &ffi_type_sint64;
 
@@ -3690,7 +3724,9 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
         if (ldouble_arg_mask)
             ld_scratch = alloca((size_t)actual_nargs * sizeof(long double));
         for (int i = 0; i < actual_nargs; i++) {
-            if (i < 64 && (ldouble_arg_mask & (1ULL << i)))
+            if (sig && i < sig->nargs && sig->args[i])
+                arg_types[i] = sig->args[i];
+            else if (i < 64 && (ldouble_arg_mask & (1ULL << i)))
                 arg_types[i] = &ffi_type_longdouble;
             else if (i < 64 && (float_arg_mask & (1ULL << i)))
                 arg_types[i] = &ffi_type_float;
@@ -3721,7 +3757,11 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
     void **arg_ptrs =
         alloca((size_t)(actual_nargs > 0 ? actual_nargs : 1) * sizeof(void *));
     for (int i = 0; i < actual_nargs; i++) {
-        if (i < 64 && (ldouble_arg_mask & (1ULL << i))) {
+        if (sig && i < sig->nargs && sig->args[i]) {
+            // The slot holds the struct's address; the callee gets a copy.
+            arg_ptrs[i] = alloca(sig->args[i]->size);
+            memcpy(arg_ptrs[i], (void *)args[i], sig->args[i]->size);
+        } else if (i < 64 && (ldouble_arg_mask & (1ULL << i))) {
             // #1180: widen the carried 8-byte double bit pattern to a real
             // host `long double` object for libffi to read.
             double d;
@@ -3738,7 +3778,17 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
     if (__builtin_expect(vm->comptime_depth != 0, 0))
         cccc_host_native_enter(name);
 
-    if (returns_float) {
+    int status_code = 0;
+    if (sig && sig->ret) {
+        void *result = next_return_buffer(vm);
+        if (result) {
+            ffi_call(&cif, FFI_FN(func_ptr), result, arg_ptrs);
+            CCCC_FFI_BUFFER_INITIALISED(result, sig->ret->size);
+            vm->regs[REG_A0] = (long long)(intptr_t)result;
+        } else {
+            status_code = -1;
+        }
+    } else if (returns_float) {
         float result;
         ffi_call(&cif, FFI_FN(func_ptr), &result, arg_ptrs);
         CCCC_FFI_RESULT_INITIALISED(result);
@@ -3767,7 +3817,7 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
         cccc_host_native_leave();
     cccc_tls_ffi_vm = saved_ffi_vm;
 
-    return 0;
+    return status_code;
 }
 
 #ifdef CCCC_MSAN
@@ -4235,7 +4285,10 @@ static inline int op_CALLF_fn(VirtualMachine *vm) {
     int rc = cccc_call_native_function(
         vm, ff->func_ptr, ff->name, args, actual_nargs, double_arg_mask,
         float_arg_mask, ff->returns_double, ff->returns_float, ff->is_variadic,
-        ff->num_fixed_args);
+        ff->num_fixed_args,
+        ff->aggr_sig && ff->is_dynamic_placeholder
+            ? vm->compiler.ffi_sigs[ff->aggr_sig - 1]
+            : NULL);
     free(heap_args);
     return rc;
 }
@@ -4243,21 +4296,10 @@ static inline int op_CALLF_fn(VirtualMachine *vm) {
 // ========== Struct Return Buffer Support ==========
 
 static inline int op_RETBUF_fn(VirtualMachine *vm) {
-    // Get next return buffer from rotating pool at runtime
-    // This ensures chained struct-returning calls (e.g., f(g(), h()))
-    // get different buffers automatically
-    int count = vm->compiler.return_buffer_count;
-    if (count <= 0 || count > RETURN_BUFFER_POOL_SIZE) {
-        printf("error: invalid return buffer pool metadata\n");
+    void *buf = next_return_buffer(vm);
+    if (!buf)
         return -1;
-    }
-    int idx = vm->runtime_return_buffer_index % count;
-    if (!vm->compiler.return_buffer_pool[idx]) {
-        printf("error: return buffer pool was never allocated\n");
-        return -1;
-    }
-    vm->runtime_return_buffer_index = (idx + 1) % count;
-    vm->regs[REG_A0] = (long long)vm->compiler.return_buffer_pool[idx];
+    vm->regs[REG_A0] = (long long)buf;
     return 0;
 }
 
