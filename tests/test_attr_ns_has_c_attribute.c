@@ -8,6 +8,13 @@
     __has_c_attribute(gnu::deprecated) != 1
 #error standard with a gnu:: twin
 #endif
+#if __has_c_attribute(unsequenced) != 202311L ||                               \
+    __has_c_attribute(reproducible) != 202311L ||                              \
+    __has_c_attribute(gnu::unsequenced) != 1 ||                                \
+    __has_c_attribute(clang::reproducible) ||                                  \
+    __has_c_attribute(cccc::unsequenced) || !__has_attribute(reproducible)
+#error function properties
+#endif
 #if !__has_c_attribute(gnu::unavailable) ||                                    \
     !__has_c_attribute(clang::unavailable) || !__has_c_attribute(gnu::optimize)
 #error compiler-specific namespaces

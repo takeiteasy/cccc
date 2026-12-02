@@ -24,6 +24,25 @@ Purity, optimization, sentinel, allocation, designated-init and unavailable attr
 | `__attribute__((pure))`, `__attribute__((__pure__))`, `[[gnu::pure]]` |
 | `__attribute__((const))`, `__attribute__((__const__))`, `[[gnu::const]]` |
 
+## `unsequenced` and `reproducible`
+
+The C23 function-type attributes. In the VM, a call whose result is unused is skipped; its arguments are still evaluated. `-c=native` output does not carry them.
+
+```c
+int square(int n) [[unsequenced]];
+int (*hash)(int) [[reproducible]];
+```
+
+| Rule | Detail |
+|---|---|
+| `[[ ]]` position | After a function declarator's parameter list. Anywhere else, `-Wattributes` and no effect |
+| `__attribute__` position | Anywhere on a function declaration |
+| Pointer parameters, `...` | Accepted with no effect: the function may write through them |
+| `unsequenced` | Treated like `const` |
+| `reproducible` | Treated like `pure` |
+
+`__has_c_attribute` returns `202311L` for both.
+
 ## `optimize`
 
 Syntax-checked, then ignored with `-Wignored-features`, because there is no optimiser. A malformed argument is still an error.

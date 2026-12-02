@@ -104,11 +104,11 @@ static int test_fallthrough(int x) {
 }
 
 // Test unsequenced and reproducible (function properties)
-int [[unsequenced]] pure_func(int a) {
+int pure_func(int a) [[unsequenced]] {
     return a * 2;
 }
 
-int [[reproducible]] repro_func(int a) {
+int repro_func(int a) [[reproducible]] {
     return a + 1;
 }
 

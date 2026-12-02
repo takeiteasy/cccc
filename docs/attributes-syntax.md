@@ -38,7 +38,7 @@ Custom comptime attributes run on file-scope declarations (types, typedefs, func
 
 A list that mixes homes prints one group per spelling, `[[...]]` first.
 
-[^stdgnu]: A standard attribute takes its GNU name when it has one: `nodiscard` (its message is dropped) becomes `warn_unused_result` and `maybe_unused` becomes `unused`. `no_unique_address` has no GNU form and is dropped. `deprecated`, `noreturn` and `fallthrough` keep their names.
+[^stdgnu]: A standard attribute takes its GNU name when it has one: `nodiscard` (its message is dropped) becomes `warn_unused_result` and `maybe_unused` becomes `unused`. `no_unique_address` has no GNU form and is dropped. `deprecated`, `noreturn`, `fallthrough`, `unsequenced` and `reproducible` keep their names.
 [^serializer]: A packed struct is `} __attribute__((packed));` whichever namespace it was written in.
 
 ## Where attributes may appear
@@ -87,7 +87,7 @@ In `[[ ]]` form each attribute takes only the namespaces it has, as in GCC and C
 | Attribute | Namespaces | Example |
 |---|---|---|
 | Standard C23 | none | `[[nodiscard]]`, `[[maybe_unused]]` |
-| Standard C23 with a GNU twin (`deprecated`, `noreturn`, `fallthrough`) | none, `gnu::` | `[[deprecated]]`, `[[gnu::deprecated]]` |
+| Standard C23 with a GNU twin (`deprecated`, `noreturn`, `fallthrough`, `unsequenced`, `reproducible`) | none, `gnu::` | `[[deprecated]]`, `[[gnu::deprecated]]` |
 | GNU | `gnu::` | `[[gnu::aligned(16)]]` |
 | `always_inline`, `noinline` | `gnu::`, `clang::` | `[[clang::noinline]]` |
 | `unavailable` | `gnu::` in gcc, `clang::` in clang | `[[gnu::unavailable]]`, `[[clang::unavailable]]` |

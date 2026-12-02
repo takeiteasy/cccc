@@ -152,6 +152,11 @@ typedef struct VarAttr {
 
     // The specifier defined a struct/union/enum body (`struct S { ... }`).
     bool defines_tag;
+    // unsequenced/reproducible: the `[[ ]]` form is accepted only where
+    // after_fn_declarator is set
+    bool   after_fn_declarator;
+    Token *unsequenced_tok;
+    Token *reproducible_tok;
 } VarAttr;
 
 // This struct represents a variable initializer. Since initializers

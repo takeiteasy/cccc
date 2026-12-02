@@ -745,7 +745,7 @@ void cc_apply_attr_to_fn(VirtualMachine *vm, Obj *fn, const char *attr_text,
     // Try standard C23 / GNU attributes.  Both parsers fill a VarAttr and
     // advance past the attribute syntax; custom @attrs land in
     // VarAttr.custom_attrs.
-    VarAttr attr  = {0};
+    VarAttr attr  = {.after_fn_declarator = true};
     Token  *after = toks;
     if (equal(after, "[") && after->next && equal(after->next, "["))
         after = c23_attribute_list(vm, after, NULL, &attr);
@@ -755,6 +755,7 @@ void cc_apply_attr_to_fn(VirtualMachine *vm, Obj *fn, const char *attr_text,
     bool has_std = attr.is_maybe_unused || attr.is_deprecated ||
                    attr.is_noreturn || attr.is_nodiscard || attr.is_pure ||
                    attr.is_func_const || attr.format_style || attr.cleanup_fn ||
+                   attr.unsequenced_tok || attr.reproducible_tok ||
                    attr.align > 0;
     bool has_custom = attr.custom_attrs != NULL;
 

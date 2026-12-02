@@ -23,6 +23,7 @@ Status: **yes** has full semantics, **~** is parsed and mostly informational.
 | `sentinel`, `alloc_size`, `designated_init` | GNU | yes | [attributes-gnu.md](attributes-gnu.md) |
 | `pure`, `const`, `malloc` | GNU | ~ | Informational in the VM, forwarded under `-c=native` ([attributes-gnu.md](attributes-gnu.md)) |
 | `optimize(...)` | GNU, CCCC | ~ | Syntax-checked, then ignored with a warning |
+| `unsequenced`, `reproducible` | C23, `gnu::`, GNU | yes | A call with an unused result is skipped ([attributes-gnu.md](attributes-gnu.md#unsequenced-and-reproducible)) |
 | `assume(e)` | GNU, `gnu::`, `clang::` | yes | Optimizer hint: `[[gnu::assume(n > 0)]];` type-checks `e` and does not evaluate it |
 | `vector_size(N)`, `ext_vector_type(N)`, `neon_vector_type(N)`, `neon_polyvector_type(N)` | GNU, clang | no | An error: vectors are not supported; `__has_attribute` is 0 |
 | everything else | both | ~ | Parsed and ignored ([attributes-ignored.md](attributes-ignored.md)) |
@@ -35,7 +36,7 @@ Status: **yes** has full semantics, **~** is parsed and mostly informational.
 | [attributes-layout.md](attributes-layout.md) | `aligned`, `packed`, `unused`, `deprecated` |
 | [attributes-format.md](attributes-format.md) | `format` |
 | [attributes-cccc.md](attributes-cccc.md) | CCCC-specific `comptime`, `emit` and include forms |
-| [attributes-gnu.md](attributes-gnu.md) | `pure`, `const`, `optimize`, `sentinel`, `alloc_size`, `malloc`, `designated_init`, `unavailable` |
+| [attributes-gnu.md](attributes-gnu.md) | `pure`, `const`, `unsequenced`, `reproducible`, `optimize`, `sentinel`, `alloc_size`, `malloc`, `designated_init`, `unavailable` |
 | [attributes-cleanup.md](attributes-cleanup.md) | `cleanup`, `constructor`, `destructor` |
 | [attributes-nonnull.md](attributes-nonnull.md) | `nonnull`, `returns_nonnull` |
 | [attributes-syntax.md](attributes-syntax.md) | `@` shorthand, grammar position, `asm` labels |

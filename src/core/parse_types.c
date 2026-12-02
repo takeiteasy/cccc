@@ -1086,6 +1086,8 @@ static void forward_fn_attrs_to_pointee(VirtualMachine *vm, Type *ty,
         .alloc_size_idx       = attr->alloc_size_idx,
         .alloc_size_idx2      = attr->alloc_size_idx2,
         .is_malloc            = attr->is_malloc,
+        .unsequenced_tok      = attr->unsequenced_tok,
+        .reproducible_tok     = attr->reproducible_tok,
     };
     ty->base = apply_var_attrs_to_type(vm, ty->base, &fn);
 }
@@ -1106,10 +1108,10 @@ static Type *with_custom_attrs(VirtualMachine *vm, Type *ty,
 // either order (glibc's __REDIRECT_NTH puts the asm-label first), so loop
 // until a pass consumes nothing.
 static Type *declarator_suffix(VirtualMachine *vm, Token **rest, Token *tok,
-                               Type *ty) {
+                               Type *ty, bool after_fn_declarator) {
     for (;;) {
         Token  *before      = tok;
-        VarAttr suffix_attr = {};
+        VarAttr suffix_attr = {.after_fn_declarator = after_fn_declarator};
         tok                 = attribute_list(vm, tok, NULL, &suffix_attr);
         tok                 = c23_attribute_list(vm, tok, NULL, &suffix_attr);
         ty = with_custom_attrs(vm, ty, suffix_attr.custom_attrs);
@@ -1210,18 +1212,19 @@ Type *declarator(VirtualMachine *vm, Token **rest, Token *tok, Type *ty,
         Type   dummy = {};
         declarator(vm, &tok, start->next, &dummy, NULL);
         tok = skip(vm, tok, ")");
-        ty  = type_suffix(vm, rest, tok, ty);
+        bool fn_suffix = equal(tok, "(");
+        ty             = type_suffix(vm, rest, tok, ty);
 
         // A C23 attribute directly after the type-suffix appertains to that
         // type (gcc ignores `int (*fp)(void) [[gnu::aligned(16)]]`); the rest
         // of the suffix belongs to the declared entity.
-        VarAttr type_attr = {};
+        VarAttr type_attr = {.after_fn_declarator = fn_suffix};
         Token  *after     = c23_attribute_list(vm, *rest, NULL, &type_attr);
         ty = with_custom_attrs(vm, ty, type_attr.custom_attrs);
         ty = apply_var_attrs_to_type(vm, ty, &type_attr);
 
         ty                = declarator(vm, &tok, start->next, ty, dn);
-        ty = declarator_suffix(vm, rest, after, ty);
+        ty = declarator_suffix(vm, rest, after, ty, false);
         return with_cleanup(vm, ty, cleanup_fn);
     }
 
@@ -1233,8 +1236,9 @@ Type *declarator(VirtualMachine *vm, Token **rest, Token *tok, Type *ty,
         tok  = tok->next;
     }
 
-    Type *inner_ty = ty;
-    ty             = type_suffix(vm, rest, tok, ty);
+    Type *inner_ty  = ty;
+    bool  fn_suffix = equal(tok, "(");
+    ty              = type_suffix(vm, rest, tok, ty);
     inherit_semantic_attrs(vm, ty, inner_ty);
 
     // Propagate noreturn from prefix __attribute__ to function type
@@ -1248,7 +1252,7 @@ Type *declarator(VirtualMachine *vm, Token **rest, Token *tok, Type *ty,
             type_attrs_mut(vm, ty)->nodiscard_msg = prefix_attr.nodiscard_msg;
     }
 
-    ty           = declarator_suffix(vm, &tok, *rest, ty);
+    ty           = declarator_suffix(vm, &tok, *rest, ty, fn_suffix);
     ty           = with_cleanup(vm, ty, cleanup_fn);
 
     if (dn)
@@ -2240,6 +2244,38 @@ static void apply_semantic_attr(VirtualMachine *vm, Type *ty, VarAttr *attr,
     }
 }
 
+// C23 lets an unsequenced or reproducible function write through its pointer
+// parameters, so only a call that cannot reach caller memory is droppable.
+static bool type_may_hold_pointer(Type *ty) {
+    if (ty->kind == TY_ARRAY)
+        return type_may_hold_pointer(ty->base);
+    if (ty->kind == TY_STRUCT || ty->kind == TY_UNION) {
+        if (!type_agg(ty)->members) // empty, or not complete yet
+            return true;
+        for (Member *m = type_agg(ty)->members; m; m = m->next)
+            if (type_may_hold_pointer(m->ty))
+                return true;
+        return false;
+    }
+    return ty->kind == TY_PTR;
+}
+
+static Type *apply_fn_properties(VirtualMachine *vm, Type *ty, VarAttr *attr) {
+    Token *unseq = attr->unsequenced_tok;
+    Token *repro = attr->reproducible_tok;
+    if ((!unseq && !repro) || ty->kind != TY_FUNC || ty->is_variadic)
+        return ty;
+    for (Type *p = ty->params; p; p = p->next)
+        if (type_may_hold_pointer(p))
+            return ty;
+    ty = copy_type(vm, ty);
+    if (unseq)
+        ty->is_func_const = true;
+    if (repro)
+        ty->is_pure = true;
+    return ty;
+}
+
 Type *apply_var_attrs_to_type(VirtualMachine *vm, Type *ty, VarAttr *attr) {
     if (!attr ||
         (!attr->is_maybe_unused && !attr->is_deprecated && !attr->is_noreturn &&
@@ -2248,7 +2284,8 @@ Type *apply_var_attrs_to_type(VirtualMachine *vm, Type *ty, VarAttr *attr) {
          !attr->attr_error_msg && !attr->attr_warning_msg &&
          !attr->nonnull_all && !attr->nonnull_mask && !attr->returns_nonnull &&
          !attr->is_constructor && !attr->is_destructor && !attr->is_sentinel &&
-         !attr->alloc_size_idx && !attr->is_malloc))
+         !attr->alloc_size_idx && !attr->is_malloc && !attr->unsequenced_tok &&
+         !attr->reproducible_tok))
         return ty;
 
     ty = copy_type(vm, ty);
@@ -2303,7 +2340,7 @@ Type *apply_var_attrs_to_type(VirtualMachine *vm, Type *ty, VarAttr *attr) {
             type_attrs_mut(vm, ty)->init_priority = attr->init_priority;
         }
     }
-    return ty;
+    return apply_fn_properties(vm, ty, attr);
 }
 
 static void inherit_semantic_attrs(VirtualMachine *vm, Type *dst, Type *src) {
@@ -2908,6 +2945,33 @@ Token *attr_const(VirtualMachine *vm, Token *tok, const AttrSite *site,
         ty->is_func_const = true;
     if (attr)
         attr->is_func_const = true;
+    return skip_optional_args(tok);
+}
+
+static void note_fn_property(VirtualMachine *vm, const AttrSite *site,
+                             VarAttr *attr, Token **slot) {
+    // As in gcc, the `__attribute__` spelling is accepted anywhere that
+    // reaches a function declaration.
+    if (attr && (attr->after_fn_declarator || !site->c23))
+        *slot = site->name_tok;
+    else if (!vm->compiler.in_type_lookahead)
+        warn_tok(vm, site->attr_tok, CCCC_WARN_ATTRIBUTES,
+                 "'%.*s' attribute ignored: write it after the function's "
+                 "parameter list",
+                 site->name_tok->len, site->name_tok->loc);
+}
+
+Token *attr_unsequenced(VirtualMachine *vm, Token *tok, const AttrSite *site,
+                        Type *ty, VarAttr *attr) {
+    (void)ty;
+    note_fn_property(vm, site, attr, attr ? &attr->unsequenced_tok : NULL);
+    return skip_optional_args(tok);
+}
+
+Token *attr_reproducible(VirtualMachine *vm, Token *tok, const AttrSite *site,
+                         Type *ty, VarAttr *attr) {
+    (void)ty;
+    note_fn_property(vm, site, attr, attr ? &attr->reproducible_tok : NULL);
     return skip_optional_args(tok);
 }
 

@@ -68,7 +68,7 @@ Part of step 7. A rewrite in core before parsing; it never looks up comptime han
 
 Arguments carry over (`@x(args)`), and `-E` prints the `[[...]]` form. `@` inside literals, comments and backtick text is left alone. Directive routes (`@comptime #include`) stay cut. `@` is not available to operator definitions.
 
-Standalone fixes: [#40](https://github.com/takeiteasy/cccc/issues/40) (`[[unsequenced]]`, `[[reproducible]]`), [#42](https://github.com/takeiteasy/cccc/issues/42) (FFI by-value struct test).
+Standalone fixes: [#42](https://github.com/takeiteasy/cccc/issues/42) (FFI by-value struct test).
 
 ## Verifying a step
 
@@ -84,7 +84,6 @@ m0 only deletes. Gaps found while cutting are recorded here instead of being fil
 
 | Gap | Notes | Step |
 |---|---|---|
-| C23 `[[unsequenced]]` and `[[reproducible]]` | Missing from `attr_registry.c`; `__has_c_attribute` reports 0 for both | [#40](https://github.com/takeiteasy/cccc/issues/40) |
 | `@name` and backtick templates | Gone in m0, with `^^name` (now `__cccc_reflect(name)`). Backticks return as token quotes and readers (step 5), `@name` as the [shorthand](#-shorthand) (step 7) | 5, 7 |
 | Directive routes | Gone in m0 (`@comptime`, `@shared`, `@emit`, `@build`, `@test` on directives, `@define` and friends). Comptime-only and shared includes, emitted directives and mode gates use `#pragma cccc` blocks and the mode macros; a comptime block's `#define` is now an ordinary file-scope macro | 8 |
 | System headers in comptime | `--comptime-include-all` is gone; a system header reaches comptime only through a `comptime` or `shared` block | no action: describes behaviour |
