@@ -1,6 +1,6 @@
 # Benchmarks
 
-The VM runs about 1.6x slower than Lua and about 18x slower than `gcc -O2`. Use `-c=native` when speed matters.
+The VM runs about 1.6x slower than Lua and about 19x slower than `gcc -O2`. Use `-c=native` when speed matters.
 
 ## Running code
 
@@ -22,12 +22,12 @@ Apple M1, macOS 27, release-built `cccc`, 3 timed runs after 1 warmup.
 | fib | 118.1 | 52.8 | 10.0 | 7.8 |
 | mandelbrot | 412.4 | 392.4 | 61.7 | 28.2 |
 | matrix_mul | 431.7 | 234.8 | 20.2 | 7.5 |
-| nqueens | 76.0 | 60.8 | 11.5 | 10.6 |
+| nqueens | 74.2 | 59.1 | 7.8 | 5.2 |
 | quicksort | 159.1 | 63.8 | 14.2 | 11.6 |
 | sieve | 460.2 | 332.3 | 34.5 | 18.3 |
-| **Geometric mean** | **201.4** | **123.2** | **18.7** | **11.3** |
+| **Geometric mean** | **200.9** | **122.8** | **18.0** | **10.5** |
 
-The VM is 1.05x to 2.5x slower than Lua (1.6x on the geometric mean) and 7x to 58x slower than `gcc -O2` (18x), worst on tight double-precision loops such as `matrix_mul`. Tiny native timings (`fib`, `binary_tree`) are dominated by process start-up, so `gcc-O0` can beat `gcc-O2` there.
+The VM is 1.05x to 2.5x slower than Lua (1.6x on the geometric mean) and 11x to 58x slower than `gcc -O2` (19x), worst on tight double-precision loops such as `matrix_mul`. Tiny native timings (`fib`, `binary_tree`) are dominated by process start-up, so `gcc-O0` can beat `gcc-O2` there.
 
 `-c=native` hands the program to a host compiler and runs at native speed.
 

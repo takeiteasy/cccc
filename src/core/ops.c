@@ -2955,9 +2955,9 @@ static inline int op_DYNOBJSZ_fn(VirtualMachine *vm) {
     // alignment padding past the requested bytes) fall through to the stack
     // path below (or the conservative fallback if that also misses).
     //
-    // alloca()/VLA buffers need no separate handling here: both lower to
-    // MALC (a VM heap bump allocation with an AllocHeader), so they already
-    // resolve through the heap path above (#648).
+    // alloca()/VLA buffers need no separate handling here: they are VM heap
+    // bump allocations with an AllocHeader, so they resolve through the heap
+    // path above.
     //
     // With DYNOBJSZ_SUBOBJECT, imm >> 8 is the size of the member ptr points
     // into and regs[roff] the byte offset into it; the answer is capped at

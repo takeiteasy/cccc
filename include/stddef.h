@@ -19,6 +19,8 @@ typedef unsigned int wchar_t;
 typedef int wchar_t;
 #endif
 
+// TODO(#62): max_align_t is missing.
+
 #if __STDC_VERSION__ >= 202311L
 typedef typeof(nullptr) nullptr_t;
 #define unreachable() __builtin_unreachable()

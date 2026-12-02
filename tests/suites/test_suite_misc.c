@@ -455,7 +455,8 @@ int test_allocation_alignment(void) {
         free(m);
         free(z);
         free(g);
-        (void)box;
+        if ((uintptr_t)&box % 16)
+            return 4;
     }
     return 42;
 }
@@ -466,7 +467,7 @@ int test_alloca_with_align(void) {
         char *a = __builtin_alloca_with_align(i, 512);
         char *b = __builtin_alloca_with_align(i, 4096);
         char *c = __builtin_alloca_with_align(i, 8);
-        if ((uintptr_t)a % 64 || (uintptr_t)b % 512 || (uintptr_t)c % 1)
+        if ((uintptr_t)a % 64 || (uintptr_t)b % 512)
             return 1;
         a[i - 1] = b[i - 1] = c[i - 1] = 1;
     }

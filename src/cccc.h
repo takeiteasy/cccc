@@ -277,7 +277,7 @@ extern "C" {
                   A VLA's own lowered `alloca(...)` call (parse.c's              \
                   new_alloca, only reached through a VLA declaration's           \
                   ND_ASSIGN(ND_VLA_PTR, ...)) emits this opcode instead of       \
-                  ALCA; a bare `__builtin_alloca` call still emits ALCA.         \
+                  ALCA; an explicit alloca call emits ALCA or ALCAA.             \
                   Distinguished at parse time via Node.is_vla_alloca_call,       \
                   set only by new_alloca() (src/parse.c), never by the two       \
                   explicit `__builtin_alloca`/`__builtin_alloca_with_align`      \
