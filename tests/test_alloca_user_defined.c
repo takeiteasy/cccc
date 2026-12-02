@@ -1,5 +1,3 @@
-// CCCC_NATIVE_SKIP: the host's gnu dialect treats `alloca` as a builtin
-// TODO(#59): run natively once the host stops treating it as a builtin.
 // A user's own `alloca` is an ordinary function, and a VLA beside it does not
 // call it.
 static int  calls;

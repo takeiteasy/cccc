@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: under `-c=native`, a program that defines its own `alloca` calls it, not the host compiler's builtin.
+
 - Fixed: `__builtin_alloca_with_align` honours its alignment, in the VM and in `-c=native`, `-c=generated` and `-m` output. An alignment that is not a constant power of two from 8 to 2147483648 bits is an error.
 
 - Fixed: in the VM, `malloc`, `calloc`, `realloc`, `alloca`, VLA and `__block` storage is aligned to 16 bytes (`max_align_t`) instead of 8.

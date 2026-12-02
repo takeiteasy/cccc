@@ -46,7 +46,6 @@ The emitted C behaves as the VM does, except:
 | Integer divide by zero | `DIVISION BY ZERO`, exit 255 | aarch64 yields 0; x86_64 raises `SIGFPE` |
 | `__builtin_alloca` with a VLA in a loop | Fresh address per call | Host-defined; clang `-O0` may reuse a slot |
 | Unused call to a `pure` or `const` function | Skipped | The host decides: gcc skips it even at `-O0`, clang `-O0` runs it |
-| Your own function named `alloca` | Called like any function | The host's GNU dialect treats the call as its builtin |
 | Tail calls | Constant stack | Best effort; use `-O2` |
 | `void` entry function falling off the end | Exit 0 | Whatever the ABI left in the return register |
 | `%L` on integer conversions | `L` is `ll` | Host libc: glibc agrees, BSD/Apple use 32 bits |

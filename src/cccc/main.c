@@ -442,10 +442,12 @@ static int run_native_backend(VirtualMachine *vm, Obj *prog,
     argv_push(&cc_args, "-w");
     // A program's own definition of a library function such as fabs replaces
     // the library one in the VM; the host compiler would otherwise still
-    // expand calls to it as its builtin.
+    // expand calls to it as its builtin. `alloca` is no FFI native but is a
+    // builtin of the host's GNU dialect.
     for (Obj *obj = prog; obj; obj = obj->next)
         if (obj->is_function && obj_fn(obj)->body && !obj->is_static &&
-            find_ffi_function(vm, obj->name) >= 0)
+            (find_ffi_function(vm, obj->name) >= 0 ||
+             !strcmp(obj->name, "alloca")))
             push_owned_flag(&cc_args, &owned, "-fno-builtin-", obj->name);
     // #1159: -O<n> used to be a hard error under -c=native (it tunes the VM's
     // own bytecode pipeline, which the native path never runs), so the host
