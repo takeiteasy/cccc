@@ -57,6 +57,9 @@ trailing `;`, exactly like any other statement: `"{ $1; }"`, not `"{ $1 }"`
 — the latter is invalid C for the same reason `{ x }` is, and is reported at
 the placeholder itself.
 
+A statement node, such as a block or a `return`, replaces the whole `$N;`
+statement. Anywhere else (`int x = $1;`, `f($1)`) it is an error.
+
 ### List splicing with `$@N` and `$@`
 
 `$@k;` in **statement-list position** expands an entire `->next`-linked node

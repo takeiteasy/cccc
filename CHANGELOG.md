@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: `Quote()` splices a statement node written as `$1;`, such as a function body block, in any statement position; it failed with "unsupported expression node kind". A statement node used as an expression is an error naming the placeholder.
+
 - Added: functions from `-l` libraries and `dlsym` take and return structs by value; they used to receive garbage or crash. Unions, bit-fields, packed structs and a few other shapes are rejected.
 
 - Fixed: assigning, initializing, returning, passing or casting between incompatible struct, union and scalar types is an error. Some of these used to compile and copy the wrong bytes, and assigning a number to a struct crashed.

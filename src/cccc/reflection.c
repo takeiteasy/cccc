@@ -4539,7 +4539,28 @@ typedef struct {
     Node **arg_nodes;
     int    n_args;
     bool   stmt_used[64]; // a statement-kind $k already substituted once
+    Node  *root;          // the template's root node
 } QuoteSubstState;
+
+// The argument index of `node` when it names a scalar placeholder, else -1.
+static int quote_placeholder_index(const QuoteSubstState *s,
+                                   const Node            *node) {
+    if (!node || node->kind != ND_VAR || !node->var)
+        return -1;
+    for (int i = 0; i < s->n_args && i < 64; i++)
+        if (s->placeholder_vars[i] && node->var == s->placeholder_vars[i])
+            return i;
+    return -1;
+}
+
+// A statement placed twice is re-linked through ->next.
+static Node *quote_take_stmt(QuoteSubstState *s, int i) {
+    if (s->stmt_used[i])
+        reflect_link_error(s->vm, "quote placeholder repeated in one list; "
+                                  "build a separate node for each use");
+    s->stmt_used[i] = true;
+    return s->arg_nodes[i];
+}
 
 // If stmt is an ND_EXPR_STMT whose sole expression is a reference to a splice
 // placeholder $@k, return the caller's node chain for index k.  Otherwise NULL.
@@ -4595,22 +4616,30 @@ static Node *quote_substitute(QuoteSubstState *s, Node *node) {
     if (!node)
         return NULL;
 
+    // `$k;` with a statement argument: the statement replaces the whole
+    // expression statement.
+    if (node->kind == ND_EXPR_STMT) {
+        int i = quote_placeholder_index(s, node->lhs);
+        if (i >= 0 && node_is_stmt_kind(s->arg_nodes[i])) {
+            Node *stmt = quote_take_stmt(s, i);
+            reflect_link(s->vm, stmt);
+            return stmt;
+        }
+    }
+
     // If this is a var reference to one of our placeholders, substitute it
     if (node->kind == ND_VAR && node->var) {
         // Scalar placeholder $k → 1:1 replacement
-        for (int i = 0; i < s->n_args && i < 64; i++) {
-            if (s->placeholder_vars[i] && node->var == s->placeholder_vars[i]) {
-                // A statement placed twice is re-linked through ->next.
-                if (node_is_stmt_kind(s->arg_nodes[i])) {
-                    if (s->stmt_used[i])
-                        reflect_link_error(s->vm,
-                                           "quote placeholder repeated in one "
-                                           "list; build a separate node for "
-                                           "each use");
-                    s->stmt_used[i] = true;
-                }
-                return s->arg_nodes[i];
-            }
+        int k = quote_placeholder_index(s, node);
+        if (k >= 0) {
+            if (!node_is_stmt_kind(s->arg_nodes[k]))
+                return s->arg_nodes[k];
+            if (node != s->root)
+                error_tok(s->vm, node->tok,
+                          "__builtin_quote: $%d is a statement; use it as "
+                          "one (`$%d;`)",
+                          k + 1, k + 1);
+            return quote_take_stmt(s, k);
         }
         // Splice placeholder $@k used as a sub-expression → error.
         // (Direct arg-list and initializer positions are handled elsewhere.)
@@ -5077,7 +5106,8 @@ static Node *quote_core(VirtualMachine *vm, const char *tmpl, Node **nodes,
         return NULL;
 
     // 7. Substitute placeholder vars with caller-provided argument nodes
-    result = quote_substitute(&subst, result);
+    subst.root = result;
+    result     = quote_substitute(&subst, result);
 
     // 7b. Re-apply parameter casts and validate arity for any ND_FUNCALL nodes
     //     that deferred their checks because a $@k splice placeholder was

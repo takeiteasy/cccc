@@ -6,7 +6,7 @@ A pass is a comptime function that runs after the whole unit is parsed and its c
 [[cccc::comptime]] Node *trace_pass(Obj *fn) {
     if (strcmp(ObjName(fn), "work") != 0)
         return NULL;                        // keep the body
-    return Quote("{ puts(\"enter\"); $@1; }", NodeBody(FnBody(fn)));
+    return Quote("{ puts(\"enter\"); $1; }", FnBody(fn));
 }
 [[cccc::comptime]] void install(void) {
     RegisterPass(PASS_FUNCTION, __cccc_reflect(trace_pass));
@@ -32,7 +32,7 @@ int work(void) { return 42; }
 
 The new body is typed, its spliced labels are bound and its address-taken locals are marked, as for a parsed body. Locals the pass creates (`MakeLocalVarUnique`, a `Quote()` with declarations) belong to `fn`.
 
-Passes run in registration order, so a later pass sees what an earlier one returned. The tree a pass reads is the one [walking function bodies](macros-ast-walk.md) describes, with comptime calls already expanded. Embed the old body with `$@1` and `NodeBody(FnBody(fn))`; `$1` with the block itself is not a statement.
+Passes run in registration order, so a later pass sees what an earlier one returned. The tree a pass reads is the one [walking function bodies](macros-ast-walk.md) describes, with comptime calls already expanded. Embed the old body with `$1;` and `FnBody(fn)`.
 
 ## Unit passes
 

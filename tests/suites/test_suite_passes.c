@@ -26,6 +26,15 @@ static int hidden_answer(void) {
     return Quote("{ g_calls++; $@1; }", NodeBody(FnBody(fn)));
 }
 
+// Splices the body block itself as a statement, in a list and under an `if`.
+[[cccc::comptime]] Node *splice_pass(Obj *fn) {
+    if (starts_with(fn, "splice_list_"))
+        return Quote("{ g_calls++; $1; }", FnBody(fn));
+    if (starts_with(fn, "splice_if_"))
+        return Quote("{ if (++g_calls) $1; return 1; }", FnBody(fn));
+    return NULL;
+}
+
 // Replaces the body with one that has its own locals.
 [[cccc::comptime]] Node *locals_pass(Obj *fn) {
     if (!starts_with(fn, "locals_"))
@@ -100,6 +109,7 @@ static int hidden_answer(void) {
 
 [[cccc::comptime]] void register_passes(void) {
     RegisterPass(PASS_FUNCTION, __cccc_reflect(count_pass));
+    RegisterPass(PASS_FUNCTION, __cccc_reflect(splice_pass));
     RegisterPass(PASS_FUNCTION, __cccc_reflect(locals_pass));
     RegisterPass(PASS_FUNCTION, __cccc_reflect(tail_pass));
     RegisterPass(PASS_FUNCTION, __cccc_reflect(static_pass));
@@ -122,6 +132,13 @@ again:
         goto again;
     }
     return sum;
+}
+
+int splice_list_f(void) {
+    return 42;
+}
+int splice_if_f(void) {
+    return 42;
 }
 
 int locals_f(void) {
@@ -150,6 +167,14 @@ int test_pass_wraps_the_body(void) {
     int r   = counted_add(20, 22);
     counted_add(0, 0);
     return g_calls == 2 ? r : 1;
+}
+
+[[cccc::test(return = 42)]]
+int test_quote_splices_a_block_as_a_statement(void) {
+    g_calls = 0;
+    int a   = splice_list_f();
+    int b   = splice_if_f();
+    return g_calls == 2 && a == 42 ? b : 1;
 }
 
 [[cccc::test(return = 42)]]
