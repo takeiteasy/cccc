@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: a file-scope comptime call, syntax macro or reader no longer fails with `unknown type name 'va_list'` when `<stdio.h>` is included in a `shared` block.
+
 - Changed: the comptime capability classes are `fs`, `process`, `dlopen` and `thread` (plus `all`). `process` holds `system`, `getenv`, `atexit` and `at_quick_exit`; `exec`, `env`, `signal`, `net` and `ipc` are unknown classes in `--comptime-allow` and `comptime-allow = [...]`. Comptime binds only the host data objects it lists, and the table of host ranges has a fixed size (an overflow is the error `too many comptime host data objects`).
 
 - Changed: a macro a user file defines does not expand inside `reflection.h`, so `#define Node ...` or `#define VM 1` no longer breaks comptime. File-scope macros still reach comptime code. `GlobalCount()` and `GlobalAt(i)` list the program's globals without the compiler's string-literal globals (`.L..N`).

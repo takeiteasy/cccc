@@ -98,9 +98,11 @@
 /* #include <stdarg.h>, partial or full, now always reaches the real host */
 /* header, which already has its own correct guard/partial-request logic */
 /* designed for exactly this repeated-inclusion pattern. */
-#ifdef __CCCC__
+// The guard is outermost so the comptime preprocess, which clears detected
+// guards, reads this header again.
 #ifndef __CCCC_STDARG_H
 #define __CCCC_STDARG_H
+#ifdef __CCCC__
 
 /*
  * va_list type: struct tracking position in two memory regions
@@ -284,7 +286,9 @@ typedef struct __cccc_va_list va_list;
 #define __builtin_va_copy(d, s)      va_copy(d, s)
 #define __builtin_va_arg(ap, type)   va_arg(ap, type)
 
-#endif /* __CCCC_STDARG_H */
 #else
+// glibc includes <stdarg.h> repeatedly with different __need_* macros.
+#undef __CCCC_STDARG_H
 #include_next <stdarg.h>
 #endif /* __CCCC__ */
+#endif /* __CCCC_STDARG_H */
