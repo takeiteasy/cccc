@@ -938,15 +938,38 @@ int64_t __builtin_ast_offsetof_chain(Type *ty, const char **names, int n) {
 // Global Symbol Introspection
 // ============================================================================
 
-// TODO(#74): misses definitions built by an earlier comptime run.
-static Obj *find_global_in_list(VirtualMachine *vm, const char *name,
-                                size_t name_len) {
-    for (Obj *obj = vm->compiler.globals; obj; obj = obj->next) {
-        if (strlen(obj->name) == name_len &&
-            strncmp(obj->name, name, name_len) == 0)
-            return obj;
+static bool generated_for_other_input(VirtualMachine *vm, const Obj *obj);
+
+// Walks the program's globals, then what earlier comptime runs generated. The
+// lists share objects once they are merged. Returns the global called `name`,
+// or the `index`th one, and sets *seen to the number passed.
+static Obj *walk_globals(VirtualMachine *vm, const char *name, int index,
+                         int *seen) {
+    Obj    *lists[] = {vm->compiler.globals, vm->compiler.macro_globals};
+    HashMap listed  = {0};
+    Obj    *found   = NULL;
+    int     count   = 0;
+    for (int i = 0; i < 2 && !found; i++) {
+        for (Obj *obj = lists[i]; obj && !found; obj = obj->next) {
+            long long key = (long long)(uintptr_t)obj;
+            if (i == 0 && lists[1])
+                hashmap_put_int(&listed, key, obj);
+            if (i == 1 && (generated_for_other_input(vm, obj) ||
+                           hashmap_get_int(&listed, key)))
+                continue;
+            // The compiler's string literals are not the program's globals.
+            if (obj->is_string_literal)
+                continue;
+            if (name ? !strcmp(obj->name, name) : count == index)
+                found = obj;
+            else
+                count++;
+        }
     }
-    return NULL;
+    hashmap_deinit_borrowed(&listed);
+    if (seen)
+        *seen = count;
+    return found;
 }
 
 CC_BUILTIN(__builtin_ast_find_global, 1);
@@ -955,8 +978,7 @@ Obj *__builtin_ast_find_global(const char *name) {
     if (!vm || !name)
         return NULL;
 
-    size_t name_len = strlen(name);
-    Obj   *obj      = find_global_in_list(vm, name, name_len);
+    Obj *obj = walk_globals(vm, name, -1, NULL);
     if (obj)
         return obj;
 
@@ -968,17 +990,10 @@ Obj *__builtin_ast_find_global(const char *name) {
     // cc_comptime_resolve_value_name only splices a CDK_OBJECT registration
     // while in_macro_mode is true (see comptime_index_splice,
     // src/cccc/macros.c); CDK_PROTO/CDK_ENUM_CONST have no such restriction.
-    if (cc_comptime_resolve_value_name(vm, name, (int)name_len))
-        return find_global_in_list(vm, name, name_len);
+    if (cc_comptime_resolve_value_name(vm, name, (int)strlen(name)))
+        return walk_globals(vm, name, -1, NULL);
 
     return NULL;
-}
-
-// The compiler's string-literal globals are not the program's globals.
-static Obj *next_listed_global(Obj *obj) {
-    while (obj && obj->is_string_literal)
-        obj = obj->next;
-    return obj;
 }
 
 CC_BUILTIN(__builtin_ast_global_count, 0);
@@ -988,9 +1003,7 @@ int __builtin_ast_global_count(void) {
         return 0;
 
     int count = 0;
-    for (Obj *obj = next_listed_global(vm->compiler.globals); obj;
-         obj      = next_listed_global(obj->next))
-        count++;
+    walk_globals(vm, NULL, -1, &count);
     return count;
 }
 
@@ -1000,10 +1013,7 @@ Obj *__builtin_ast_global_at(int index) {
     if (!vm || index < 0)
         return NULL;
 
-    Obj *obj = next_listed_global(vm->compiler.globals);
-    for (int i = 0; i < index && obj; i++)
-        obj = next_listed_global(obj->next);
-    return obj;
+    return walk_globals(vm, NULL, index, NULL);
 }
 
 CC_BUILTIN_CSTR(__builtin_ast_obj_name, 1);
