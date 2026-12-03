@@ -33,7 +33,8 @@ The comptime engine lives in cccc: the core offers mid-parse callbacks and a "ru
 | Directive routes (`@comptime`, `@shared`, `@emit`, `@build`, `@test` on `#include`, `#define`, `#ifdef`, ...) | Cut for good. Comptime-only includes go in `#pragma cccc comptime begin`/`end`, emitted ones in `#pragma cccc emit begin`/`end`, mode gates use `__CCCC_BUILD_MODE__`/`__CCCC_TEST_MODE__`. File-scope macros are visible to comptime; `#pragma cccc shared begin`/`end` sends an include in a comptime block or extra input to runtime code too | — |
 | `#pragma cccc` set | Kept built in: `comptime`, `emit`, `shared`, `suite`, `config`, `link` (`checked` goes with checked pointers) | Pragma definitions (m1); all but `comptime` move to libraries (m2+) |
 | Templates, `@specialize`, packs | Cut | Hooks + passes (m2+) |
-| Methods, `[[cccc::operator]]`, struct-body forms, `<=>` | Cut | Hooks, operator definitions, syntax macros (m2+) |
+| Methods, `[[cccc::operator]]`, struct-body forms | Cut | Hooks, syntax macros (m2+) |
+| `<=>` | Cut | Operator definition (m1 [step 6](PLAN-m1-step6.md)) |
 | `T.f()`, `T(args)`, keyed args, `@ctor`/`@default` | Cut | Syntax macros + hooks (m2+) |
 | Clang overloading (`overloadable`, `enable_if`, `diagnose_if`, `pass_object_size`) | Cut | Hooks (m2+) |
 | Derive, `json.h`, `text.h` | Cut | Comptime library (m2+) |
