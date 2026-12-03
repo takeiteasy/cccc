@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: `GetType`, `FindType` and `TypeExists` accept `"struct X"`, `"union X"` and `"enum X"`, which match only a tag of that kind.
+
 - Fixed: `FindGlobal`, `GlobalCount` and `GlobalAt` see definitions that earlier comptime calls, syntax macros and readers generated.
 
 - Fixed: comptime lookups see runtime declarations that use a syntax macro or reader, once expanded, including those made or hoisted by an expansion. Declarations that only use a macro's name as an ordinary identifier are visible too, and a hoisted declaration no longer becomes part of the one before it.

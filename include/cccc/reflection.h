@@ -569,8 +569,8 @@ Node *__builtin_node_list(Node **nodes, int count);
 // Type Lookup and Introspection
 // ============================================================================
 
-/*! @brief Look up a type by tag name (struct/union/enum).
- * @param name The tag name to look up.
+/*! @brief Look up a type by tag or typedef name.
+ * @param name A name, or "struct X"/"union X"/"enum X" for a tag of that kind.
  * @return The matching Type*, or NULL if not found.
  * @details Convenience wrapper: FindType(name).
  */
@@ -587,7 +587,8 @@ bool __builtin_ast_type_exists(const char *name);
  * @param name The type name to look up. Any standard base-type spelling is
  *             accepted regardless of word order: "int", "unsigned char",
  *             "long long", "signed int", "long double _Complex", "bool", ...
- *             Otherwise the name is resolved as a typedef or tag.
+ *             Otherwise the name is resolved as a typedef or tag; a "struct",
+ *             "union" or "enum" prefix selects a tag of that kind.
  * @return The matching Type*.
  * @details An unresolved name is a hard comptime error, since the result
  *          normally flows straight into MakeArray()/MakeConst()/GlobalVar().
@@ -2280,8 +2281,8 @@ const char *__builtin_dump_ast_gen_to_string(Node *node);
 #define CopyNode(n) __builtin_ast_copy_node(n)
 
 /*! @def FindType
- * @brief Look up a type by tag name (struct/union/enum).
- * @param name The tag name to look up. */
+ * @brief Look up a type by tag or typedef name.
+ * @param name A name, or "struct X"/"union X"/"enum X". */
 #define FindType(name) __builtin_ast_find_type(name)
 /*! @def TypeExists
  * @brief Check whether a type is currently in scope by name.

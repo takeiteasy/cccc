@@ -310,11 +310,51 @@ static Type *find_type_in_scope(VirtualMachine *vm, const char *name,
     return NULL;
 }
 
+// The name in "struct X", "union X" or "enum X", with the kind it asks for.
+static const char *tag_spelling(const char *name, TypeKind *kind) {
+    static const struct {
+        const char *word;
+        TypeKind    kind;
+    } words[] = {{"struct", TY_STRUCT}, {"union", TY_UNION}, {"enum", TY_ENUM}};
+    name += strspn(name, " \t");
+    for (int i = 0; i < 3; i++) {
+        size_t len = strlen(words[i].word);
+        size_t gap = strncmp(name, words[i].word, len)
+                         ? 0
+                         : strspn(name + len, " \t");
+        if (gap) {
+            *kind = words[i].kind;
+            return name + len + gap;
+        }
+    }
+    return NULL;
+}
+
+static Type *find_tag_in_scope(VirtualMachine *vm, const char *name,
+                               TypeKind kind) {
+    int len = (int)strlen(name);
+    for (Scope *sc = vm->compiler.scope; sc; sc = sc->next)
+        for (TagScopeNode *node = sc->tags; node; node = node->next)
+            if (node->name_len == len && !strncmp(node->name, name, len))
+                return node->ty->kind == kind ? node->ty : NULL;
+    return NULL;
+}
+
 CC_BUILTIN(__builtin_ast_find_type, 1);
 Type *__builtin_ast_find_type(const char *name) {
     VirtualMachine *vm = __builtin_current_vm;
     if (!vm || !name)
         return NULL;
+
+    TypeKind    kind;
+    const char *tag = tag_spelling(name, &kind);
+    if (tag) {
+        Type *ty = find_tag_in_scope(vm, tag, kind);
+        if (ty ||
+            !cc_comptime_resolve_type_name(vm, tag, (int)strlen(tag)))
+            return ty;
+        return find_tag_in_scope(vm, tag, kind);
+    }
 
     size_t name_len = strlen(name);
 
@@ -501,7 +541,6 @@ Type *__builtin_ast_get_type(const char *name) {
     // GetType()'s contract is "give me the type" -- fail loudly here.
     // FindType(name)/TypeExists(name) remain the probing entry points that
     // return NULL/false on a miss (they share this same lookup path).
-    // TODO(#56): a runtime struct tag is not found before the parse.
     VirtualMachine *vm = __builtin_current_vm;
     if (vm && vm->compiler.macro_call_tok)
         error_tok(vm, vm->compiler.macro_call_tok,

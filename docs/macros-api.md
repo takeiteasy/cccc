@@ -33,7 +33,7 @@ that receives it.
 
 | Convenience macro | Description |
 |-------------------|-------------|
-| `FindType(name)` | Find a typedef, struct, union, or enum by name |
+| `FindType(name)` | Find a type by typedef name, tag, or `"struct X"`/`"union X"`/`"enum X"` |
 | `TypeExists(name)` | Test whether a type name exists |
 | `GetType(name)` | Get a base type (any spelling, e.g. `"unsigned char"`, `"long long"`), typedef, or tag; hard error if the name does not resolve |
 | `TypeKind(ty)` | Get `TypeKind` |

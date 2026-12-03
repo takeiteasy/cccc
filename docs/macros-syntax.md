@@ -106,7 +106,7 @@ closing one moves out.
 | Directives | Output cannot contain them |
 | Hygiene | `Gensym(prefix)` gives a fresh name |
 | File scope | `TokToplevel(t)` emits `t` before the declaration that holds the use, such as a helper function |
-| Declarations | The [AST builders](macros-builders.md) work; what they build is declared before the declaration holding the use[^tags] |
+| Declarations | The [AST builders](macros-builders.md) work; what they build is declared before the declaration holding the use |
 
 Syntax macros see no types, because they run before the parse. For typed
 behaviour, expand to a call of an ordinary comptime function:
@@ -128,9 +128,6 @@ Token *foreach(Token *x, Token *coll, Token *body) {
 - A use under `--no-comptime` is an error.
 
 To see the expansion, use `-m` or `-c=generated`. `-E` prints uses as written.
-
-[^tags]: Limitation: `GetType("struct X")` does not find a struct tag of runtime
-    code there ([#56](https://github.com/takeiteasy/cccc/issues/56)).
 
 [^lookup]: A declaration that uses a syntax macro is visible only to uses after
     it; other declarations are visible from anywhere in the file. Limitation:

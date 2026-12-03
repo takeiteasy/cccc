@@ -98,6 +98,9 @@ error rather than a `NULL` that silently corrupts the generated declaration.
 Use `FindType(name)` or `TypeExists(name)` to probe for a type that may not
 exist.
 
+All three accept a tag with its keyword. `"struct Pair"`, `"union Value"` and
+`"enum Color"` match only a tag of that kind, never a typedef.
+
 For call-site macro expansion, `MakeVarRef(name)` and `FindType(name)`
 use the lexical scope where the macro call appears, including nested block
 locals and typedefs. When a macro receives an expression argument and needs the
