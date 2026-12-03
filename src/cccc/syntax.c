@@ -1418,13 +1418,23 @@ static void expand_use(Expander *x, SyntaxReg *reg, Token **prev,
         insert_before_declaration(declared, prev, decl_prev);
 }
 
-// Expands every use in the list after `dummy`.
+// `t` past the directives kept in front of a declaration.
+static Token *skip_directives(Token *t) {
+    while (t->at_bol && equal(t, "#"))
+        do
+            t = t->next;
+        while (t->kind != TK_EOF && !t->at_bol);
+    return t;
+}
+
+// Expands every use in the list after `dummy`, and indexes each declaration for
+// comptime lookups once it is expanded.
 static void walk(Expander *x, Token *dummy) {
     Token *prev      = dummy;
     Token *decl_prev = dummy; // the token before the top-level declaration
     int    depth     = 0;
-    bool   has_eq    = false;
-    bool   in_body   = false;
+    Token *eq        = NULL;
+    Token *body      = NULL; // '{' of the function body being walked
     while (prev->next && prev->next->kind != TK_EOF) {
         Token *t = prev->next;
         activate_at_start(x, t);
@@ -1444,21 +1454,33 @@ static void walk(Expander *x, Token *dummy) {
 
         bool boundary = false;
         if (closer_of(t)) {
-            if (depth == 0 && equal(t, "{"))
-                in_body = !has_eq && prev != dummy && equal(prev, ")");
+            if (depth == 0 && equal(t, "{") && !eq && prev != dummy &&
+                equal(prev, ")")) {
+                body = t;
+                cc_comptime_index_decl(
+                    x->vm, skip_directives(decl_prev->next), t, NULL, true);
+            }
             depth++;
         } else if (is_closer(t)) {
             if (depth > 0)
                 depth--;
-            boundary = depth == 0 && in_body && equal(t, "}");
+            if (depth == 0 && body && equal(t, "}")) {
+                cc_comptime_index_body(x->vm, body, t);
+                boundary = true;
+            }
         } else if (depth == 0) {
-            has_eq   |= equal(t, "=");
-            boundary  = equal(t, ";");
+            if (!eq && equal(t, "="))
+                eq = t;
+            if (equal(t, ";")) {
+                cc_comptime_index_decl(
+                    x->vm, skip_directives(decl_prev->next), t, eq, false);
+                boundary = true;
+            }
         }
         if (boundary) {
             decl_prev = t;
-            has_eq    = false;
-            in_body   = false;
+            eq        = NULL;
+            body      = NULL;
         }
         prev = t;
         activate_after(x, t);

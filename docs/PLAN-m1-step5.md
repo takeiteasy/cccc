@@ -182,7 +182,7 @@ Token *check(Token *cond) {
 |---|---|
 | When | Bodies are captured by the tokenizer; expansion runs in cccc's pre-parse pass, after preprocessing and comptime extraction, in source order |
 | Comptime bodies | Syntax macros and readers expand in runtime code only. In a comptime function body a trigger name is an ordinary identifier. Comptime-on-comptime is m2+ |
-| Comptime lookups | A runtime declaration that names a trigger is not visible to comptime code; a function whose body does is visible by its signature only ([#52](https://github.com/takeiteasy/cccc/issues/52)) |
+| Comptime lookups | A runtime declaration that uses a syntax macro is visible to comptime code once expanded; a function whose body uses one is visible by its signature only ([#73](https://github.com/takeiteasy/cccc/issues/73)) |
 | Visibility | Per input file, like a C macro: a registration applies in its own file and in files that include it, never in another command-line input |
 | Output macros | Expansion output and template text are macro-expanded with the macros defined at the end of the use's input file, so `NULL` and a header's macros work. An `#undef` after the use hides the macro from it |
 | Diagnostics | An error in expanded output points at the trigger, with a note naming the macro and its definition |

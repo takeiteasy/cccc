@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: comptime lookups see runtime declarations that use a syntax macro or reader, once expanded, including those made or hoisted by an expansion. Declarations that only use a macro's name as an ordinary identifier are visible too, and a hoisted declaration no longer becomes part of the one before it.
+
 - Changed: in comptime code, mixing up reflection handles (`Node *`, `Type *`, `Obj *`, `Member *`, `EnumConstant *`, `TokCursor *`, `Reader *`, `AttrTarget *`, `Token *`) is a compile error, as is converting a handle to a number or unrelated pointer, or the reverse. `void *`, `bool` and null constants are still allowed.
 
 - Changed: an unknown `__attribute__`, `gnu::` or `clang::` attribute is an error instead of a warning, so an unsupported layout attribute is never silently dropped. Unknown unscoped and other-namespace attributes still warn.

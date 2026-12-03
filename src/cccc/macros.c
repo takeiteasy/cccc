@@ -375,28 +375,28 @@ typedef enum {
 // parsing the same statement twice under two different lookups.
 typedef struct ComptimeDecl {
     Token      *start; // first token of the declaration
-    Token      *end;   // token AFTER the terminating ';' (exclusive)
+    Token      *last;  // the terminating ';', or a definition's body '{'
     File       *file;
     const char *filename;
     int         input; // input stream the declaration is in
     bool        has_top_level_eq;
     bool initializer_self_contained; // meaningful only if has_top_level_eq
     // #1247: true when this range is a function *definition*'s signature --
-    // `end` points at the body's '{' (not a ';', there isn't one) so a
+    // `last` is the body's '{' (not a ';', there isn't one), left out so a
     // definition never has its body copied into the spliced-in program.
     // materialize_comptime_range appends a synthetic ';' in this case, since
     // cc_parse_splice_range expects an ordinary terminated declaration.
     bool              synth_semi;
     ComptimeDeclState state;
-    // #1243: for a function *definition* only, the token just past the '}'
-    // that closes its body (NULL for every other declaration kind). The
-    // ordinary resolver paths above splice the signature only (`end` /
+    // #1243: for a function *definition* only, the '}' that closes its body
+    // (NULL for every other declaration kind). The
+    // ordinary resolver paths above splice the signature only (`last` /
     // `synth_semi`); this range is used by splice_missing_macro_fn_bodies()
     // to pull the whole body into the comptime program when comptime code
     // actually calls the function. `body_spliced` / `body_failed` track
     // that second, independent splice -- `state` above is about the
     // signature splice and may already be CD_DONE when the body sweep runs.
-    Token *def_end;
+    Token *def_last;
     bool   body_spliced;
     bool   body_failed;
 } ComptimeDecl;
@@ -598,9 +598,8 @@ static Token *extract_declarator_name(Token *seg_start, Token *seg_last,
     return (name && name->kind == TK_IDENT) ? name : NULL;
 }
 
-// Whether [from, to) may hold a syntax macro use or a reader call. Comptime code is not given
-// such a declaration: it is not C until the expansion pass has run.
-// TODO(#52): index each declaration once the pass has expanded it.
+// Whether [from, to) may hold a syntax macro use or a reader call. Such a
+// declaration is not C until the expansion pass has run, which indexes it then.
 static bool names_syntax_macro(VirtualMachine *vm, Token *from, Token *to) {
     if (!vm->compiler.syntax_regs)
         return false;
@@ -609,7 +608,8 @@ static bool names_syntax_macro(VirtualMachine *vm, Token *from, Token *to) {
             return true;
         if (t->kind == TK_IDENT)
             for (SyntaxReg *r = vm->compiler.syntax_regs; r; r = r->next)
-                if (!r->reader && equal(t, r->name))
+                if (!r->reader && r->input == vm->compiler.cur_input &&
+                    equal(t, r->name))
                     return true;
     }
     return false;
@@ -625,10 +625,15 @@ static bool names_syntax_macro(VirtualMachine *vm, Token *from, Token *to) {
 // means it stays invisible to demand-driven resolution.
 // `is_definition` is true when `semi` is a function definition's opening
 // '{' rather than a terminating ';' -- see ComptimeDecl.synth_semi.
+// `expanded` is set by the expansion pass. A declaration is indexed once, by
+// whichever of the two scans reaches its `semi` first.
 static void index_declaration(VirtualMachine *vm, Token *start, Token *semi,
                               bool has_top_level_eq, Token *eq_tok,
-                              bool is_definition) {
-    if (!start->filename || names_syntax_macro(vm, start, semi))
+                              bool is_definition, bool expanded) {
+    if (!start->filename ||
+        (!expanded && names_syntax_macro(vm, start, semi)) ||
+        hashmap_get_int(&vm->compiler.comptime_decl_ends,
+                        (long long)(intptr_t)semi))
         return;
     File *file = start->file;
     if (file && file->is_system_header)
@@ -644,8 +649,10 @@ static void index_declaration(VirtualMachine *vm, Token *start, Token *semi,
 
     ComptimeDecl *decl =
         arena_alloc(&vm->compiler.parser_arena, sizeof(ComptimeDecl));
+    hashmap_put_int(&vm->compiler.comptime_decl_ends,
+                    (long long)(intptr_t)semi, decl);
     decl->start            = start;
-    decl->end              = is_definition ? semi : semi->next;
+    decl->last             = semi;
     decl->file             = file;
     decl->filename         = start->filename;
     decl->input            = vm->compiler.cur_input;
@@ -658,11 +665,11 @@ static void index_declaration(VirtualMachine *vm, Token *start, Token *semi,
     // #1243: record the full definition range (through the closing '}') so a
     // later call from comptime code can pull the whole body in, not just the
     // signature. `semi` is the body's opening '{' when is_definition.
-    decl->def_end = NULL;
-    if (is_definition) {
-        Token *close  = find_matching_brace(semi);
+    decl->def_last = NULL;
+    if (is_definition && !expanded) {
+        Token *close = find_matching_brace(semi);
         if (close && !names_syntax_macro(vm, semi, close->next))
-            decl->def_end = close->next;
+            decl->def_last = close;
     }
 
     // --- tag: only the first "struct|union|enum IDENT" pair AT DEPTH 0 is
@@ -858,8 +865,8 @@ static void cc_comptime_index_build(VirtualMachine *vm, Token **input_tokens,
                         // initializer ("struct S s = (struct S){1};"),
                         // which is not a function definition at all.
                         if (!has_top_level_eq)
-                            index_declaration(vm, start, tok, false, NULL,
-                                              true);
+                            index_declaration(vm, start, tok, false, NULL, true,
+                                              false);
                         Token *close = find_matching_brace(tok);
                         tok          = close ? close->next : tok->next;
                         break;
@@ -867,7 +874,7 @@ static void cc_comptime_index_build(VirtualMachine *vm, Token **input_tokens,
 
                     if (equal(tok, ";")) {
                         index_declaration(vm, start, tok, has_top_level_eq,
-                                          eq_tok, false);
+                                          eq_tok, false, false);
                         tok = tok->next;
                         break;
                     }
@@ -899,7 +906,24 @@ static void cc_comptime_index_build(VirtualMachine *vm, Token **input_tokens,
     }
 }
 
-// Copy [start, end) (the range recorded on a ComptimeDecl) into a fresh,
+void cc_comptime_index_decl(VirtualMachine *vm, Token *start, Token *last,
+                            Token *eq_tok, bool is_definition) {
+    if (!starts_file_scope_call(start))
+        index_declaration(vm, start, last, eq_tok != NULL, eq_tok,
+                          is_definition, true);
+}
+
+// The body opened at `brace` is expanded, so comptime code may call it.
+// TODO(#73): the comptime program is compiled at the first use, so a body
+// that holds a use is never forwarded.
+void cc_comptime_index_body(VirtualMachine *vm, Token *brace, Token *close) {
+    ComptimeDecl *decl = hashmap_get_int(&vm->compiler.comptime_decl_ends,
+                                         (long long)(intptr_t)brace);
+    if (decl && !decl->def_last)
+        decl->def_last = close;
+}
+
+// Copy [start, end) (taken from a ComptimeDecl) into a fresh,
 // EOF-terminated token list via copy_macro_token, so the runtime stream
 // itself is never mutated or re-linked by the reentrant parse. `synth_semi`
 // (ComptimeDecl.synth_semi, #1247) appends a synthetic ';' before the EOF --
@@ -1034,8 +1058,10 @@ static bool comptime_index_splice(VirtualMachine *vm, HashMap *map,
     }
 
     decl->state         = CD_IN_PROGRESS;
-    Token *materialized = materialize_comptime_range(vm, decl->start, decl->end,
-                                                     decl->synth_semi);
+    // `last->next` is read now: the expansion pass inserts tokens after it.
+    Token *end = decl->synth_semi ? decl->last : decl->last->next;
+    Token *materialized =
+        materialize_comptime_range(vm, decl->start, end, decl->synth_semi);
 
     // #1267: this splice is speculative -- it fires from a lookup miss, and
     // that lookup may be discarded whether or not it resolves (e.g. declspec's
@@ -1999,7 +2025,7 @@ static ComptimeDecl *find_comptime_fn_definition(VirtualMachine *vm,
     ComptimeDecl     *pick  = NULL;
     for (ComptimeDeclName *r = chain; r; r = r->next) {
         ComptimeDecl *d = r->decl;
-        if (!d->def_end || d->body_spliced || d->body_failed)
+        if (!d->def_last || d->body_spliced || d->body_failed)
             continue;
         if (!pick)
             pick = d;
@@ -2135,7 +2161,7 @@ static void splice_missing_macro_fn_bodies(VirtualMachine *vm,
 
             def->body_spliced = true;
             Token *materialized =
-                materialize_comptime_range(vm, def->start, def->def_end,
+                materialize_comptime_range(vm, def->start, def->def_last->next,
                                            /*synth_semi=*/false);
 
             // This forwarding is speculative -- driven by a bodyless prototype

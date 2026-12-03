@@ -93,8 +93,8 @@ closing one moves out.
 - A registration applies in its file and in files that include it, never in
   another command-line input.
 - Comptime function bodies do not expand syntax macros.
-- Comptime code does not see a runtime declaration that names a trigger; of a
-  function whose body does, it sees the signature only.[^lookup]
+- Comptime code sees a runtime declaration that uses a syntax macro once it is
+  expanded; of a function whose body does, it sees the signature only.[^lookup]
 
 ## Output
 
@@ -132,4 +132,7 @@ To see the expansion, use `-m` or `-c=generated`. `-E` prints uses as written.
 [^tags]: Limitation: `GetType("struct X")` does not find a struct tag of runtime
     code there ([#56](https://github.com/takeiteasy/cccc/issues/56)).
 
-[^lookup]: Limitation: [#52](https://github.com/takeiteasy/cccc/issues/52).
+[^lookup]: A declaration that uses a syntax macro is visible only to uses after
+    it; other declarations are visible from anywhere in the file. Limitation:
+    comptime code cannot call a function whose body uses a syntax macro
+    ([#73](https://github.com/takeiteasy/cccc/issues/73)).

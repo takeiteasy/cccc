@@ -3038,6 +3038,7 @@ typedef struct Compiler {
         comptime_decl_index; // name (ordinary namespace) -> ComptimeDecl* chain
     HashMap comptime_tag_index; // name (tag namespace: struct/union/enum) ->
                                 // ComptimeDecl* chain
+    HashMap comptime_decl_ends; // last token of an indexed decl -> ComptimeDecl*
     bool    has_comptime_decl_index; // True once the index above has been built
                                      // for this compile
     Scope *macro_file_scope; // #894: the comptime program's own file scope, so

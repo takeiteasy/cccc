@@ -938,6 +938,7 @@ int64_t __builtin_ast_offsetof_chain(Type *ty, const char **names, int n) {
 // Global Symbol Introspection
 // ============================================================================
 
+// TODO(#74): misses definitions built by an earlier comptime run.
 static Obj *find_global_in_list(VirtualMachine *vm, const char *name,
                                 size_t name_len) {
     for (Obj *obj = vm->compiler.globals; obj; obj = obj->next) {

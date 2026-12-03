@@ -1611,6 +1611,7 @@ void cc_destroy(VirtualMachine *vm) {
     hashmap_deinit(&c->emit_include_paths);
     hashmap_deinit(&c->comptime_decl_index);
     hashmap_deinit(&c->comptime_tag_index);
+    hashmap_deinit_borrowed(&c->comptime_decl_ends);
     hashmap_deinit(&c->spliced_aggs);
     for (FileAsmRecord *a = c->file_asms, *next; a; a = next) {
         next = a->next;

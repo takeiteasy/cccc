@@ -912,6 +912,10 @@ Token *cc_lower_token_quotes(VirtualMachine *vm, Token *tok);
 void cc_join_adjacent_raw_text(VirtualMachine *vm, Token *tok);
 
 struct TokCursor;
+// The expansion pass adds each declaration to the comptime index.
+void cc_comptime_index_decl(VirtualMachine *vm, Token *start, Token *last,
+                            Token *eq_tok, bool is_definition);
+void cc_comptime_index_body(VirtualMachine *vm, Token *brace, Token *close);
 // Syntax macros: snapshot an input's macros when it is preprocessed, then
 // expand the uses in every input before the parse.
 void     cc_syntax_end_input(VirtualMachine *vm, int input, Token *first);
