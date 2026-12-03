@@ -7,6 +7,10 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Added: operator definitions. `[[cccc::operator("sp", infix, precedence, associativity, callee)]];`, and the `prefix` and `postfix` forms, bind a punctuator spelling to a function or comptime function. See `docs/macros-operators.md`.
+
+- Added: `a <=> b` is -1, 0 or 1 for arithmetic and pointer operands, and `^^name` is `__cccc_reflect(name)`. Neither needs an include. See `docs/macros-operators.md`.
+
 - Fixed: a host function that returns `bool`, `char`, `short` or `int` no longer leaves junk in the upper bits of the result, so a false `bool` could test true on x86_64.
 
 - Changed: `MakeVarRef` stops the compile on an unknown name instead of returning `NULL`, which silently built an empty `return`. Use `FindGlobal` to probe.

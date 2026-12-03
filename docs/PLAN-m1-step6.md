@@ -1,6 +1,6 @@
 # m1 step 6: operator definitions
 
-**Status: in progress.** Step 6 of [PLAN-m1.md](PLAN-m1.md#steps), issue [#28](https://github.com/takeiteasy/cccc/issues/28).
+**Status: done.** Step 6 of [PLAN-m1.md](PLAN-m1.md#steps), issue [#28](https://github.com/takeiteasy/cccc/issues/28).
 
 An **operator definition** binds a spelling, a fixity and a precedence to a **callee**. The parser rewrites each use into a call of that callee. `^^` and `<=>` are the first users.
 
@@ -57,13 +57,11 @@ An operator applies from its definition onward, in the file scope that defines i
 
 `reflection.h` holds the `^^` and `<=>` definitions, and the same two are registered for runtime code. Struct operands of `<=>` are an error.
 
-## Order of work
+## Limits
 
-| # | Commit | Tests |
-|---|---|---|
-| 1 | This plan | `tools/doclinks.c` |
-| 2 | `cccc::operator` attribute, table, spelling checks, precedence | loose `tests/macros/test_operator_*.c` errors |
-| 3 | Infix parsing: C levels, new levels, associativity, function and comptime callees | `test_suite_operators.c` |
-| 4 | Prefix and postfix | same suite |
-| 5 | `__cccc_compare`, `^^` and `<=>` | same suite |
-| 6 | Guide `macros-operators.md`, indexes, `CHANGELOG.md` | `tools/doclinks.c` |
+- File-scope comptime calls run before the parse that registers definitions, so code they generate sees only the built-ins.
+- Struct operands of `<=>` are an error; `[[cccc::operator]]` on C's own operators stays cut.
+
+## Tests
+
+`tests/suites/test_suite_operators.c`; compile errors in `tests/macros/test_operator_*.c`.
