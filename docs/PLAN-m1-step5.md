@@ -173,7 +173,7 @@ Token *check(Token *cond) {
 - `${expr}` splices a `Token *`; `expr` is ordinary C, macro-expanded with the file's macros (not a `#define` inside the same comptime function). It may contain a token quote.
 - A splice inserts the tokens as they are, with no added parentheses: write `(${x}) * 2`, as in a `#define`.
 - `${` inside a string, character literal, comment or backtick text in the template is text.
-- `Node *` templates use `Quote("$1 + 1", x)`. Only a `Token *`, a `void *` or a null constant converts to `Token *` in comptime code, and `Token *` to `Node *` is an error that names `Quote()`. Checking the other reflection types is [#49](https://github.com/takeiteasy/cccc/issues/49).
+- `Node *` templates use `Quote("$1 + 1", x)`. In comptime code the reflection handles convert only to themselves, `void *` and `bool` ([macros-api.md](macros-api.md#handle-conversions)); `Token *` to `Node *` is an error that names `Quote()`.
 - `CurrentToken`, `TokenFromNode`, `SyntheticToken` and `AttrTargetToken` return one-token lists.
 
 ## Rules

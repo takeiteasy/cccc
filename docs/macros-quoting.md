@@ -248,9 +248,10 @@ Inside a one-line quote, a nested quote writes its backticks as `` \` ``.
 
 A quote cannot contain directives. Write `` \` `` for a backtick in the output.
 
-Only a `Token *`, `void *` or `NULL` converts to a `Token *`, so `${node}` or
-`${"x"}` is a compile error. A `Token *` is not a `Node *`: use `Quote()` for
-that. Quotes are not available outside comptime functions.
+A splice takes only a `Token *`, so `${node}` or `${"x"}` is a compile error
+(see [handle conversions](macros-api.md#handle-conversions)). A `Token *` is not
+a `Node *`: use `Quote()` for that. Quotes are not available outside comptime
+functions.
 
 clang-format does not understand backtick text and can rewrite `${` as `$ {`.
 Put `// clang-format off` before code that uses it.

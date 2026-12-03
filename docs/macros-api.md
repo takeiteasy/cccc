@@ -4,6 +4,30 @@ Lookup tables for the comptime API.
 
 ## API Reference
 
+### Handle Conversions
+
+`Token`, `Node`, `Type`, `Obj`, `Member`, `EnumConstant`, `TokCursor`, `Reader`
+and `AttrTarget` pointers are distinct handles. In comptime code a mix-up is a
+compile error:
+
+| Conversion | Allowed |
+|---|---|
+| `Node *` to `Node *`, `void *` or `bool` | yes |
+| `void *`, `NULL`, `0` or `nullptr` to `Node *` | yes |
+| `Type *` to `Node *` | no |
+| a number or other pointer to `Node *` | no |
+| `Node *` to a number or other pointer (`int`, `char *`) | no |
+
+````c
+[[cccc::comptime]]
+void expect(int ok);
+
+expect(node != NULL); // not expect(node)
+````
+
+An explicit cast converts anything; a wrong handle then fails in the builtin
+that receives it.
+
 ### Type APIs
 
 | Convenience macro | Description |

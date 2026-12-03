@@ -1094,30 +1094,61 @@ bool is_reflect_struct(const Type *ty, const char *name) {
            strncmp(tag->loc + 7, name, strlen(name)) == 0;
 }
 
-// Comptime code runs with warnings off, so a wrong value converted to Token *
-// would pass silently and only fail inside a builtin. void * and a null
-// constant stay allowed.
-static void reject_non_token(VirtualMachine *vm, Node *expr, Type *to,
-                             Token *tok) {
+static char *type_spelling_for_diag(VirtualMachine *vm, Type *ty);
+
+// The name of the reflection handle `ty` points to, or NULL.
+static const char *handle_of(const Type *ty) {
+    static const char *const names[] = {
+        "Token",  "Node",      "Type",       "Obj",    "Member",
+        "Reader", "TokCursor", "AttrTarget", "EnumConstant",
+    };
+    if (ty->kind != TY_PTR)
+        return NULL;
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
+        if (is_reflect_struct(ty->base, names[i]))
+            return names[i];
+    return NULL;
+}
+
+static const char *article(const char *name) {
+    return strchr("AEO", name[0]) ? "an" : "a";
+}
+
+// Comptime code runs with warnings off, so a mixed up handle would pass silently
+// and only fail inside a builtin. void * and a null constant stay allowed.
+static void reject_wrong_handle(VirtualMachine *vm, Node *expr, Type *to,
+                                Token *tok) {
     Type  *from = expr->ty;
     Token *at   = expr->tok ? expr->tok : tok;
-    if (!vm->compiler.in_macro_mode || to->kind != TY_PTR)
+    // A macro call has no type until it is expanded.
+    if (!vm->compiler.in_macro_mode || expr->kind == ND_MACRO_CALL)
         return;
-    bool from_pointer = from->kind == TY_PTR || from->kind == TY_ARRAY;
-    if (from->kind == TY_PTR && is_reflect_struct(from->base, "Token") &&
-        is_reflect_struct(to->base, "Node"))
-        error_tok(vm, at, "a Token * is not a Node *; build one with Quote()");
-    if (!is_reflect_struct(to->base, "Token"))
-        return;
-    if (from_pointer && (from->base->kind == TY_VOID ||
-                         is_reflect_struct(from->base, "Token")))
-        return;
-    if (is_integer(from) && expr->kind == ND_NUM && expr->val == 0)
-        return;
-    if (from_pointer && is_reflect_struct(from->base, "Node"))
-        error_tok(vm, at, "a Node * is not a Token *");
-    if (from_pointer || is_integer(from) || is_flonum(from))
-        error_tok(vm, at, "this value is not a Token *");
+    const char *src = handle_of(from);
+    const char *dst = handle_of(to);
+    if (src && dst) {
+        if (src == dst)
+            return;
+        bool quote = !strcmp(src, "Token") && !strcmp(dst, "Node");
+        error_tok(vm, at, "%s %s * is not %s %s *%s", article(src), src,
+                  article(dst), dst, quote ? "; build one with Quote()" : "");
+    }
+    if (dst) {
+        if (from->kind == TY_PTR && from->base->kind == TY_VOID)
+            return;
+        if (is_integer(from) && expr->kind == ND_NUM && expr->val == 0)
+            return;
+        if (from->kind == TY_PTR || from->kind == TY_ARRAY ||
+            from->kind == TY_FUNC || is_numeric(from))
+            error_tok(vm, at, "this value is not %s %s *", article(dst), dst);
+    }
+    if (src) {
+        if (to->kind == TY_BOOL ||
+            (to->kind == TY_PTR && to->base->kind == TY_VOID))
+            return;
+        if (to->kind == TY_PTR || is_numeric(to))
+            error_tok(vm, at, "cannot convert %s %s * to '%s'",
+                      article(src), src, type_spelling_for_diag(vm, to));
+    }
 }
 
 // Emit a -Wconversion / -Wsign-conversion / -Wfloat-conversion warning if the
@@ -1141,7 +1172,7 @@ void warn_implicit_conversion(VirtualMachine *vm, Node *expr, Type *to,
     if (from->kind == TY_ERROR || to->kind == TY_ERROR)
         return;
 
-    reject_non_token(vm, expr, to, tok);
+    reject_wrong_handle(vm, expr, to, tok);
 
     // Check for discarded qualifiers in pointer assignments (e.g. const char*
     // -> char*). This must come before the early return for same-kind types

@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Changed: in comptime code, mixing up reflection handles (`Node *`, `Type *`, `Obj *`, `Member *`, `EnumConstant *`, `TokCursor *`, `Reader *`, `AttrTarget *`, `Token *`) is a compile error, as is converting a handle to a number or unrelated pointer, or the reverse. `void *`, `bool` and null constants are still allowed.
+
 - Changed: an unknown `__attribute__`, `gnu::` or `clang::` attribute is an error instead of a warning, so an unsupported layout attribute is never silently dropped. Unknown unscoped and other-namespace attributes still warn.
 
 - Fixed: `Quote()` splices a statement node written as `$1;`, such as a function body block, in any statement position; it failed with "unsupported expression node kind". A statement node used as an expression is an error naming the placeholder.

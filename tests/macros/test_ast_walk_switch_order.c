@@ -23,7 +23,7 @@
 
 [[cccc::comptime(attribute("inspect"))]] void inspect(AttrTarget *target) {
     Node *sw = find_switch(FnBody(AttrTargetObj(target)));
-    expect(__LINE__, sw);
+    expect(__LINE__, sw != 0);
     expect(__LINE__, SwitchCaseCount(sw) == 3);
     expect(__LINE__, CaseBegin(SwitchCaseAt(sw, 0)) == 1);
     expect(__LINE__, CaseBegin(SwitchCaseAt(sw, 1)) == 5);
