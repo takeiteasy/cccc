@@ -2,5 +2,6 @@
 // CCCC_EXPECT_STDERR: already has a meaning in C
 
 static int f(int a, int b) { return a - b; }
-[[cccc::operator("**", infix, above("*"), f)]];
+[[cccc::operator("**", infix, above("*"))]]
+static int f(int, int);
 int main(void) { return 42; }

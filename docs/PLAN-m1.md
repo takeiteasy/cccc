@@ -31,6 +31,7 @@
 | Embeddable core | Core library target and include-direction check, starting from the [seam inventory](#seam-inventory); serializer placement; `examples/embed/` |
 | Minimal builds | Build-time options that leave optional parts out of the core library and the `cccc` binary |
 | Header rewrite | Fresh C23 set matching each host's ABI |
+| Comptime headers | `reflection.h` split into topic headers; comptime, test and build headers included explicitly |
 | Attribute pass-through | Opaque slots for unknown attributes, `__declspec`, asm labels, pragmas |
 
 ## Steps
@@ -44,9 +45,9 @@ Hooks and passes first, since everything else registers through them. The compti
 | 3 | Typed passes | [#25](https://github.com/takeiteasy/cccc/issues/25) | Done. `run_passes` runs after macro expansion; passes register with `RegisterPass` (`PASS_FUNCTION` returns the new body, `PASS_UNIT` walks the program); node setters came with step 4. No seam edges: everything is in `src/cccc/` |
 | 4 | Comptime API redesign | [#26](https://github.com/takeiteasy/cccc/issues/26) | Done. The VM reaches comptime through `ComptimeVmHooks` and `cc_run_comptime`; capability classes are `fs`, `process`, `dlopen`, `thread`; host ranges are a fixed table; user macros do not expand in `reflection.h`; `RegisterPass`/`RegisterMemberHook`; node setters and `ReplaceNode`; `Serialize`, `EnumToString` and the builder-context stack (except `WithFn`/`WithLoop`) are cut; getters drop `Get` and function accessors are `Fn*` |
 | 5 | Syntax macros and readers | [#27](https://github.com/takeiteasy/cccc/issues/27) | Done ([PLAN-m1-step5.md](PLAN-m1-step5.md)): pattern and cursor syntax macros, readers, backtick token quotes, `examples/ccccl/` as a `lisp` reader. Repetition groups are m2+; pragma-block and whole-file readers are step 8 |
-| 6 | Operator definitions | [#28](https://github.com/takeiteasy/cccc/issues/28) | Done ([PLAN-m1-step6.md](PLAN-m1-step6.md)): infix, prefix and postfix definitions bound to functions, comptime functions and builtins; `^^` and `<=>`. `@` is reserved for the [shorthand](#-shorthand) |
+| 6 | Operator definitions | [#28](https://github.com/takeiteasy/cccc/issues/28) | Done ([PLAN-m1-step6.md](PLAN-m1-step6.md)): infix, prefix and postfix definitions as an attribute on functions and comptime functions ([#82](https://github.com/takeiteasy/cccc/issues/82)); built-in `^^` and `<=>`. `@` is reserved for the [shorthand](#-shorthand) |
 | 7 | Namespaced attribute definitions | [#29](https://github.com/takeiteasy/cccc/issues/29) | Also the [`@` shorthand](#-shorthand) |
-| 8 | Pragma definitions | [#30](https://github.com/takeiteasy/cccc/issues/30) | Also pragma-block and whole-file readers (sr.ht #1705, from step 5) |
+| 8 | Pragma definitions | [#30](https://github.com/takeiteasy/cccc/issues/30) | Also pragma-block and whole-file readers (sr.ht #1705, from step 5), and `#pragma cccc comptime include`/`shared include` |
 | 9 | Attribute pass-through | [#31](https://github.com/takeiteasy/cccc/issues/31) | Inert GNU attributes, `mode`/`transparent_union`/`may_alias`, `-E` re-spelling |
 | 10 | Driver API | [#32](https://github.com/takeiteasy/cccc/issues/32) | |
 | 11 | CLI for libraries | [#33](https://github.com/takeiteasy/cccc/issues/33) | `cccc run` runs; bare `cccc file.c` compiles |
@@ -58,6 +59,13 @@ Hooks and passes first, since everything else registers through them. The compti
 | 17 | Embeddable core | [#78](https://github.com/takeiteasy/cccc/issues/78) | Library target, include-direction check, serializer placement (replaces #38, #48), `examples/embed/` |
 | 18 | Minimal builds | [#79](https://github.com/takeiteasy/cccc/issues/79) | Build-time options for leaving optional parts out |
 | 19 | Close out | [#39](https://github.com/takeiteasy/cccc/issues/39) | Acceptance on three platforms and the sanitizers, benchmarks |
+
+Not yet ordered:
+
+| Item | Issue | After |
+|---|---|---|
+| Split `reflection.h` into topic headers, keeping it as the umbrella | [#84](https://github.com/takeiteasy/cccc/issues/84) | |
+| Include comptime headers explicitly | [#85](https://github.com/takeiteasy/cccc/issues/85) | steps 8 and 12, #84 |
 
 ## `@` shorthand
 

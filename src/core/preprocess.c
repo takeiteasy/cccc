@@ -867,6 +867,30 @@ static bool comptime_capture_is_duplicate(VirtualMachine *vm, Token *at,
     return false;
 }
 
+// The token after the `[[...]]` or `__attribute__((...))` group at `tok`, or
+// `tok` when none starts there.
+static Token *skip_attr_group(Token *tok) {
+    const char *open, *close;
+    Token      *t = tok;
+    if (equal(t, "[") && equal(t->next, "[")) {
+        open  = "[";
+        close = "]";
+    } else if (equal(t, "__attribute__") && equal(t->next, "(")) {
+        open  = "(";
+        close = ")";
+        t     = t->next;
+    } else {
+        return tok;
+    }
+    for (int depth = 0; t->kind != TK_EOF; t = t->next) {
+        if (equal(t, open))
+            depth++;
+        else if (equal(t, close) && --depth == 0)
+            return t->next;
+    }
+    return t;
+}
+
 // Extract a [[cccc::comptime]] / __attribute__((comptime)) function definition
 // and store it. Returns the token after the function definition (or original
 // token on failure).
@@ -881,6 +905,11 @@ static Token *extract_macro_function(VirtualMachine *vm, Token *tok,
 
     // Skip to the function name: find identifier followed by '('
     while (tok && tok->kind != TK_EOF) {
+        Token *past = skip_attr_group(tok);
+        if (past != tok) {
+            tok = past;
+            continue;
+        }
         if (tok->kind == TK_IDENT && tok->next && equal(tok->next, "(")) {
             func_name_tok = tok;
             break;
@@ -4362,6 +4391,74 @@ static bool starts_with_typedef(Token *tok) {
     return tok && tok->kind == TK_IDENT && equal(tok, "typedef");
 }
 
+// The attribute `name` of the group from `tok` to `end`, written `cccc::name`
+// or as a name of `__attribute__`; NULL when it has none.
+static Token *find_cccc_attr(Token *tok, Token *end, const char *name) {
+    bool gnu = equal(tok, "__attribute__");
+    for (int depth = 0; tok != end && tok->kind != TK_EOF; tok = tok->next) {
+        if (equal(tok, "("))
+            depth++;
+        else if (equal(tok, ")"))
+            depth--;
+        if (gnu && depth == 2 && (equal(tok, "(") || equal(tok, ",")) &&
+            equal(tok->next, name))
+            return tok->next;
+        if (equal(tok, "cccc") && equal(tok->next, ":") &&
+            equal(tok->next->next, ":") &&
+            equal(tok->next->next->next, name))
+            return tok->next->next->next;
+    }
+    return NULL;
+}
+
+// The first `name` attribute in the consecutive groups from `tok`.
+static Token *find_in_attr_groups(Token *tok, const char *name) {
+    for (Token *end; (end = skip_attr_group(tok)) != tok; tok = end) {
+        Token *found = find_cccc_attr(tok, end, name);
+        if (found)
+            return found;
+    }
+    return NULL;
+}
+
+#define OPERATOR_ON_COMPTIME                                                   \
+    "a comptime function takes [[cccc::comptime(operator(...))]]"
+
+// The parentheses of one comptime(operator(...)).
+typedef struct ComptimeOperator {
+    struct ComptimeOperator *next;
+    Token                   *open, *close;
+} ComptimeOperator;
+
+// The marker tokens binding `ops` to `name`, in front of `rest`.
+static Token *operator_bind_tokens(VirtualMachine *vm, ComptimeOperator *ops,
+                                   Token *name, Token *rest) {
+    Token  head = {};
+    Token *cur  = &head;
+    for (; ops; ops = ops->next) {
+        Token *kw     = cur->next = copy_token(vm, ops->open);
+        kw->kind      = TK_IDENT;
+        kw->loc       = (char *)cc_operator_bind_text;
+        kw->len       = (int)strlen(cc_operator_bind_text);
+        kw->at_bol    = true;
+        kw->has_space = false;
+        cur           = kw;
+        for (Token *t = ops->open; t != ops->close->next; t = t->next) {
+            cur         = cur->next = copy_token(vm, t);
+            cur->at_bol = false;
+        }
+        cur            = cur->next = copy_token(vm, name);
+        cur->at_bol    = false;
+        cur->has_space = true;
+        cur            = cur->next = copy_token(vm, ops->close);
+        cur->loc       = ";";
+        cur->len       = 1;
+        cur->at_bol    = false;
+    }
+    cur->next = rest;
+    return head.next;
+}
+
 // Reads the string argument of a comptime option, `p` being its "(", and
 // returns the token after the ")".
 static Token *read_option_string(VirtualMachine *vm, Token *p,
@@ -4428,7 +4525,8 @@ static void check_reader_name(VirtualMachine *vm, Token *tok,
 // of reader("...").
 static void read_macro_attr_options(VirtualMachine *vm, Token *macro_tok,
                                     char **attribute_name, char **syntax_name,
-                                    bool *is_reader) {
+                                    bool *is_reader,
+                                    ComptimeOperator **operators) {
     if (!macro_tok || !macro_tok->next || !equal(macro_tok->next, "("))
         return;
 
@@ -4446,7 +4544,26 @@ static void read_macro_attr_options(VirtualMachine *vm, Token *macro_tok,
             p = p->next;
             continue;
         }
-        if (equal(p, "attribute")) {
+        if (equal(p, "operator")) {
+            ComptimeOperator *op =
+                arena_alloc(&vm->compiler.parser_arena, sizeof *op);
+            *op = (ComptimeOperator){.open = p->next};
+            skip(vm, op->open, "(");
+            int depth = 0;
+            for (p = op->open; p->kind != TK_EOF; p = p->next) {
+                if (equal(p, "("))
+                    depth++;
+                else if (equal(p, ")") && --depth == 0)
+                    break;
+            }
+            if (p->kind == TK_EOF)
+                error_tok(vm, op->open, "unterminated operator(...)");
+            op->close = p;
+            p         = p->next;
+            while (*operators)
+                operators = &(*operators)->next;
+            *operators = op;
+        } else if (equal(p, "attribute")) {
             p = read_option_string(vm, p->next, "attribute", "attribute name",
                                    attribute_name);
         } else if (equal(p, "syntax") || equal(p, "reader")) {
@@ -4469,6 +4586,10 @@ static void read_macro_attr_options(VirtualMachine *vm, Token *macro_tok,
             error_tok(vm, p, "unknown comptime attribute option '%.*s'",
                       p->len, p->loc);
         }
+        if (*operators && (*attribute_name || *syntax_name))
+            error_tok(vm, macro_tok,
+                      "a comptime function cannot be both an operator and "
+                      "another kind of handler");
         if (*attribute_name && *syntax_name)
             error_tok(vm, macro_tok,
                       "a comptime function cannot be both an attribute handler "
@@ -4569,6 +4690,7 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
     char    *attribute_name = NULL;
     char    *syntax_name    = NULL;
     bool     is_reader      = false;
+    ComptimeOperator *operators = NULL;
     Token   *attr_end       = NULL;
     TestArgs ta             = {0};
     ta.error_count_op       = CMP_NONE;
@@ -4655,7 +4777,7 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
             case ATTR_MARK_COMPTIME:
                 is_comptime_kind = true;
                 read_macro_attr_options(vm, name, &attribute_name,
-                                        &syntax_name, &is_reader);
+                                        &syntax_name, &is_reader, &operators);
                 break;
             case ATTR_MARK_TEST:
                 is_test_kind = true;
@@ -4686,6 +4808,25 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
         // is not read as an attribute.
         t = name;
     }
+
+    // Further [[cccc::comptime(...)]] groups on the same definition.
+    while (is_comptime_kind && attr_end) {
+        Token *end = skip_attr_group(attr_end);
+        Token *more =
+            end == attr_end ? NULL : find_cccc_attr(attr_end, end, "comptime");
+        if (!more)
+            break;
+        read_macro_attr_options(vm, more, &attribute_name, &syntax_name,
+                                &is_reader, &operators);
+        attr_end = end;
+    }
+
+    // A plain operator attribute on a marked function would bind nothing at
+    // run time.
+    Token *plain = find_in_attr_groups(tok, "operator");
+    if (plain &&
+        (is_comptime_kind || find_in_attr_groups(tok, "comptime")))
+        error_tok(vm, plain, OPERATOR_ON_COMPTIME);
 
     // Only act on a positive comptime/test/setup/teardown/build match.
     if ((!is_comptime_kind && !is_test_kind && !is_setup_kind &&
@@ -4726,6 +4867,8 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
     const char *option = is_reader ? "reader" : "syntax";
     if (syntax_name && starts_with_typedef(attr_end))
         error_tok(vm, tok, "%s(...) needs a function definition", option);
+    if (operators && starts_with_typedef(attr_end))
+        error_tok(vm, tok, "operator(...) needs a function definition");
     if (is_comptime_kind && starts_with_typedef(attr_end)) {
         *tok_ptr = attr_end;
         return true;
@@ -4739,6 +4882,11 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
         Token *probe       = attr_end;
         int    brace_depth = 0;
         while (probe && probe->kind != TK_EOF) {
+            Token *past = skip_attr_group(probe);
+            if (past != probe) {
+                probe = past;
+                continue;
+            }
             if (equal(probe, "{"))
                 brace_depth++;
             else if (equal(probe, "}"))
@@ -4766,6 +4914,7 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
     bool is_bodyless_comptime_decl = is_comptime_kind && looks_like_function &&
                                      !probe_function_definition(attr_end);
 
+    // TODO(#83): these probes take a later attribute's name for the function's.
     // [[cccc::test]] / __attribute__((test)): record the function name, strip
     // the attribute, keep the function definition in the normal compilation
     // stream.
@@ -4958,6 +5107,8 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
         // zero-context call to the comptime function `is_odd` and executed.
         if (syntax_name)
             error_tok(vm, tok, "%s(...) needs a function definition", option);
+        if (operators)
+            error_tok(vm, tok, "operator(...) needs a function definition");
         if (comptime_decl_name_tok) {
             ComptimeDeclRecord *rec     = calloc(1, sizeof(ComptimeDeclRecord));
             rec->name                   = strndup(comptime_decl_name_tok->loc,
@@ -4976,11 +5127,15 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
 
     if (syntax_name && !looks_like_function)
         error_tok(vm, tok, "%s(...) needs a function definition", option);
+    if (operators && !looks_like_function)
+        error_tok(vm, tok, "operator(...) needs a function definition");
     if (looks_like_function) {
         if (syntax_name)
             register_syntax_macro(vm, syntax_name, comptime_decl_name_tok,
                                   is_reader);
         *tok_ptr = extract_macro_function(vm, attr_end, true, attribute_name);
+        *tok_ptr = operator_bind_tokens(vm, operators, comptime_decl_name_tok,
+                                        *tok_ptr);
     } else {
         *tok_ptr = extract_comptime_var(vm, attr_end);
     }
@@ -4994,6 +5149,11 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
 static bool probe_function_definition(Token *tok) {
     Token *probe = tok;
     while (probe && probe->kind != TK_EOF) {
+        Token *past = skip_attr_group(probe);
+        if (past != probe) {
+            probe = past;
+            continue;
+        }
         if (equal(probe, ";"))
             return false;
         if (probe->kind == TK_IDENT && probe->next && equal(probe->next, "(")) {

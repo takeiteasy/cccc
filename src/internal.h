@@ -681,6 +681,12 @@ typedef struct AttrDef {
     AttrMarker   marker;
     const char  *gnu_name; // a standard attribute's GNU name, when it differs
 } AttrDef;
+// The preprocessor leaves `<marker>(spec) name;` where a
+// [[cccc::comptime(operator(...))]] function was; its `loc` is this array, which
+// no source text can be.
+extern const char cc_operator_bind_text[];
+bool              cc_is_operator_bind(Token *tok);
+
 // The parse-time handlers the registry rows name (src/core/parse_types.c).
 AttrApplyFn attr_optimize, attr_cleanup, attr_packed, attr_aligned,
     attr_nonnull, attr_returns_nonnull, attr_sentinel, attr_alloc_size,

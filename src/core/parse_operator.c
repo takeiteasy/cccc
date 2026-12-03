@@ -17,8 +17,8 @@
  along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-// User-defined operators: `[[cccc::operator(...)]];` definitions, matching a
-// spelling against the token stream and lowering a use to its callee.
+// User-defined operators: binding `[[cccc::operator(...)]]` attributes,
+// matching a spelling against the token stream and lowering a use to its callee.
 
 #include "./parse_internal.h"
 
@@ -268,55 +268,18 @@ static bool check_conflicts(VirtualMachine *vm, Token *tok,
     }
 }
 
-static void resolve_callee(VirtualMachine *vm, Token *tok, OperatorDef *def) {
-    if (equal(tok, "__cccc_reflect")) {
-        if (def->fixity != OP_PREFIX)
-            error_tok(vm, tok, "__cccc_reflect only binds a prefix operator");
-        def->callee = OP_CALL_REFLECT;
-        return;
-    }
-    if (equal(tok, "__cccc_compare")) {
-        if (def->fixity != OP_INFIX)
-            error_tok(vm, tok, "__cccc_compare only binds an infix operator");
-        def->callee = OP_CALL_COMPARE;
-        return;
-    }
-    if (tok->kind != TK_IDENT)
-        error_tok(vm, tok, "expected the operator's function");
-    MacroFn *pm = vm->compiler.in_macro_mode ? NULL : find_macro_fn(vm, tok);
-    if (pm) {
-        def->callee = OP_CALL_MACRO;
-        def->macro  = pm;
-        return;
-    }
-    VarScope *vs = find_var(vm, tok);
-    if (!vs || !vs->var || !vs->var->is_function)
-        error_tok(vm, tok, "operator function '%.*s' is not declared",
-                  tok->len, tok->loc);
-    def->callee = OP_CALL_FUNCTION;
-    def->fn     = vs->var;
-}
+const char cc_operator_bind_text[] = "__cccc_operator_bind";
 
-bool cc_is_operator_decl(Token *tok) {
-    if (!equal(tok, "[") || !equal(tok->next, "["))
-        return false;
-    Token *ns = tok->next->next;
-    return equal(ns, "cccc") && equal(ns->next, ":") &&
-           equal(ns->next->next, ":") &&
-           equal(ns->next->next->next, "operator");
-}
-
-// "[[" "cccc" "::" "operator" "(" spelling "," fixity ["," precedence
-// ["," associativity]] "," callee ")" "]]" ";"
-Token *cc_parse_operator_decl(VirtualMachine *vm, Token *tok) {
-    Token *name = tok->next->next->next->next->next;
-    Token *str  = skip(vm, name->next, "(");
+// spelling "," fixity ["," precedence ["," associativity]], up to the ")"
+static OperatorDef *parse_spec(VirtualMachine *vm, Token **rest, Token *tok) {
+    Token *str = tok;
     if (str->kind != TK_STR)
         error_tok(vm, str, "expected the operator's spelling in quotes");
 
     OperatorDef *def = arena_alloc(&vm->compiler.parser_arena, sizeof *def);
     memset(def, 0, sizeof *def);
     def->spelling = arena_strdup(vm, tok_lit(str)->str);
+    def->tok      = str;
 
     Token *t = skip(vm, str->next, ",");
     if (equal(t, "infix"))
@@ -328,12 +291,13 @@ Token *cc_parse_operator_decl(VirtualMachine *vm, Token *tok) {
     else
         error_tok(vm, t, "expected infix, prefix or postfix");
     check_spelling(vm, str, def->spelling, def->fixity);
-    t = skip(vm, t->next, ",");
+    t = t->next;
 
     if (def->fixity == OP_INFIX) {
-        def->level = parse_precedence(vm, &t, t);
         t          = skip(vm, t, ",");
-        if (equal(t->next, ",")) {
+        def->level = parse_precedence(vm, &t, t);
+        if (equal(t, ",")) {
+            t = t->next;
             if (equal(t, "left"))
                 def->assoc = OP_LEFT;
             else if (equal(t, "right"))
@@ -346,26 +310,101 @@ Token *cc_parse_operator_decl(VirtualMachine *vm, Token *tok) {
                 error_tok(vm, t,
                           "an operator joining a C precedence level is left "
                           "associative");
-            t = t->next->next;
+            t = t->next;
         }
-    } else if (equal(t->next, ",") || equal(t->next, "(")) {
+    } else if (equal(t, ",")) {
         error_tok(vm, t,
                   "a %s operator takes no precedence or associativity",
                   def->fixity == OP_PREFIX ? "prefix" : "postfix");
     }
+    *rest = t;
+    return def;
+}
 
-    resolve_callee(vm, t, def);
-    t = skip(vm, t->next, ")");
-    t = skip(vm, t, "]");
-    t = skip(vm, t, "]");
-    t = skip(vm, t, ";");
+static void check_arity(VirtualMachine *vm, const OperatorDef *def, int params,
+                        bool variadic) {
+    int want = def->fixity == OP_INFIX ? 2 : 1;
+    if (variadic || params != want)
+        error_tok(vm, def->tok, "operator \"%s\" needs a function of %d "
+                                "parameter%s",
+                  def->spelling, want, want == 1 ? "" : "s");
+}
 
-    if (!check_conflicts(vm, str, def)) {
-        def->next                    = vm->compiler.scope->operators;
-        vm->compiler.scope->operators = def;
-        vm->compiler.operator_first[(unsigned char)def->spelling[0]] = true;
+static void add_definition(VirtualMachine *vm, OperatorDef *def) {
+    if (check_conflicts(vm, def->tok, def))
+        return;
+    def->next                     = vm->compiler.scope->operators;
+    vm->compiler.scope->operators = def;
+    vm->compiler.operator_first[(unsigned char)def->spelling[0]] = true;
+}
+
+Token *cc_parse_operator_attr(VirtualMachine *vm, Token *tok,
+                              const AttrSite *site, VarAttr *attr) {
+    OperatorDef *def = parse_spec(vm, &tok, skip(vm, tok, "("));
+    def->tok         = site->attr_tok;
+    def->pending     = vm->compiler.operator_attrs;
+    vm->compiler.operator_attrs = def;
+    if (attr) {
+        def->attr_next  = attr->operators;
+        attr->operators = def;
     }
-    return t;
+    return skip(vm, tok, ")");
+}
+
+void cc_bind_operators(VirtualMachine *vm, Obj *fn, VarAttr *attr) {
+    for (OperatorDef *def = attr->operators; def; def = def->attr_next) {
+        if (vm->compiler.current_fn)
+            error_tok(vm, def->tok,
+                      "[[cccc::operator]] is only allowed at file scope");
+        int params = 0;
+        for (Type *p = fn->ty->params; p; p = p->next)
+            params++;
+        check_arity(vm, def, params, fn->ty->is_variadic);
+
+        OperatorDef *bound = arena_alloc(&vm->compiler.parser_arena,
+                                         sizeof *bound);
+        *bound             = *def;
+        bound->callee      = OP_CALL_FUNCTION;
+        bound->fn          = fn;
+        def->bound         = true;
+        add_definition(vm, bound);
+    }
+}
+
+void cc_check_operator_attrs(VirtualMachine *vm, OperatorDef *since) {
+    for (OperatorDef *d = vm->compiler.operator_attrs; d != since;
+         d              = d->pending)
+        if (!d->bound)
+            error_tok(vm, d->tok,
+                      "[[cccc::operator]] belongs on a function declaration: "
+                      "write it on the function it calls");
+    vm->compiler.operator_attrs = since;
+}
+
+bool cc_is_operator_bind(Token *tok) {
+    return tok->loc == cc_operator_bind_text;
+}
+
+// <marker> "(" spec ")" function ";"
+Token *cc_parse_operator_bind(VirtualMachine *vm, Token *tok) {
+    tok              = skip(vm, tok->next, "(");
+    OperatorDef *def = parse_spec(vm, &tok, tok);
+    tok              = skip(vm, tok, ")");
+    Token *name      = tok;
+    tok              = skip(vm, name->next, ";");
+
+    // The comptime program does not call comptime functions as operators.
+    if (vm->compiler.in_macro_mode || vm->compiler.comptime_splice_active)
+        return tok;
+    MacroFn *pm = find_macro_fn(vm, name);
+    if (!pm)
+        error_tok(vm, name, "operator function '%.*s' is not declared",
+                  name->len, name->loc);
+    check_arity(vm, def, pm->fixed_param_count, pm->is_variadic);
+    def->callee = OP_CALL_MACRO;
+    def->macro  = pm;
+    add_definition(vm, def);
+    return tok;
 }
 
 // ---------------------------------------------------------------------------

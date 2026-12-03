@@ -2,11 +2,11 @@
 
 **Status: done.** Step 6 of [PLAN-m1.md](PLAN-m1.md#steps), issue [#28](https://github.com/takeiteasy/cccc/issues/28).
 
-An **operator definition** binds a spelling, a fixity and a precedence to a **callee**. The parser rewrites each use into a call of that callee. `^^` and `<=>` are the first users.
+An **operator definition** binds a spelling, a fixity and a precedence to a function. The parser rewrites each use into a call of it.
 
 ```c
-[[cccc::operator("<=>", infix, above("<"), none, __cccc_compare)]];
-[[cccc::operator("^^", prefix, __cccc_reflect)]];
+[[cccc::operator("<^>", infix, above("*"), right)]]
+int power(int a, int b);
 ```
 
 ## Done when
@@ -17,14 +17,13 @@ An **operator definition** binds a spelling, a fixity and a precedence to a **ca
 
 ## Definition
 
-A file-scope attribute-declaration: `[[cccc::operator("sp", fixity, precedence, associativity, callee)]];`.
+An attribute on a file-scope function prototype or definition: `[[cccc::operator("sp", fixity, precedence, associativity)]]`, or `[[cccc::comptime(operator(...))]]` on a comptime function.
 
 | Part | Values |
 |---|---|
 | Fixity | `infix`, `prefix`, `postfix` |
 | Precedence | infix only: an integer, or `above("op")`, `below("op")`, `same("op")` naming a C operator |
 | Associativity | infix only: `left` (default), `right`, `none` |
-| Callee | an ordinary function, a comptime function, or `__cccc_reflect` / `__cccc_compare` |
 
 An operator applies from its definition onward, in the file scope that defines it (per input file; `Quote()` templates see it too). Comptime bodies see only the definitions of the comptime program. Repeating an identical definition is allowed; a different one for the same spelling and fixity is an error.
 
@@ -48,14 +47,14 @@ An operator applies from its definition onward, in the file scope that defines i
 
 ## Callees
 
-| Callee | Use becomes | In comptime bodies |
+| Function | Use becomes | In comptime bodies |
 |---|---|---|
-| Function | a call, checked as one written out | yes, if the comptime program declares it |
-| Comptime function | a comptime call with `Node *` operands | no (comptime-on-comptime is m2+) |
-| `__cccc_reflect` | `__cccc_reflect(name)`; the operand is a name | yes |
-| `__cccc_compare` | -1, 0 or 1 for arithmetic and pointer operands | yes |
+| Ordinary | a call, checked as one written out | yes, if the comptime program declares it |
+| Comptime | a comptime call with `Node *` operands | no (comptime-on-comptime is m2+) |
 
-`reflection.h` holds the `^^` and `<=>` definitions, and the same two are registered for runtime code. Struct operands of `<=>` are an error.
+`^^` and `<=>` are built into the parser, in runtime and comptime code. Struct operands of `<=>` are an error.
+
+The preprocessor leaves a marker where a comptime function with an operator was, so the binding starts there.
 
 ## Limits
 

@@ -1,8 +1,8 @@
 // EXPECT_COMPILE_ERROR
-// CCCC_EXPECT_STDERR: an operator definition stands alone at file scope
+// CCCC_EXPECT_STDERR: \[\[cccc::operator\]\] is only allowed at file scope
 
-static int f(int a, int b) { return a - b; }
 int main(void) {
-    [[cccc::operator("<!>", infix, 100, f)]];
+    [[cccc::operator("<!>", infix, 100)]]
+    int f(int, int);
     return 42;
 }

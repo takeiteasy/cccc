@@ -617,6 +617,10 @@ Token *function_declaration_list(VirtualMachine *vm, Token *tok, Type *basety,
                                  VarAttr *attr) {
     bool first = true;
 
+    if (attr->operators)
+        error_tok(vm, attr->operators->tok,
+                  "[[cccc::operator]] binds one function; declare it alone");
+
     while (!consume(vm, &tok, tok, ";")) {
         if (!first)
             tok = skip(vm, tok, ",");
@@ -925,6 +929,9 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
 
     if (fn->ty && dn.tok && dn.tok->file)
         cc_note_builtin_signature(vm, name_str, fn->ty, dn.tok->file->name);
+
+    // Before the body, which may use the operator.
+    cc_bind_operators(vm, fn, attr);
 
     if (consume(vm, &tok, tok, ";")) {
         run_param_custom_attrs(vm, fn, ty);
@@ -2082,7 +2089,9 @@ static char *type_tag_name(VirtualMachine *vm, Type *ty) {
 }
 
 static Token *parse_file_scope_decls(VirtualMachine *vm, Token *tok) {
+    OperatorDef *operator_mark = vm->compiler.operator_attrs;
     while (tok->kind != TK_EOF) {
+        cc_check_operator_attrs(vm, operator_mark);
         reject_stray_param_attrs(vm);
         run_pending_member_attrs(vm);
 
@@ -2140,8 +2149,8 @@ static Token *parse_file_scope_decls(VirtualMachine *vm, Token *tok) {
             }
         }
 
-        if (cc_is_operator_decl(tok)) {
-            tok = cc_parse_operator_decl(vm, tok);
+        if (cc_is_operator_bind(tok)) {
+            tok = cc_parse_operator_bind(vm, tok);
             continue;
         }
 
@@ -2188,6 +2197,7 @@ static Token *parse_file_scope_decls(VirtualMachine *vm, Token *tok) {
         // Global variable
         tok = global_variable(vm, tok, basety, &attr);
     }
+    cc_check_operator_attrs(vm, operator_mark);
     reject_stray_param_attrs(vm);
     run_pending_member_attrs(vm);
     return tok;

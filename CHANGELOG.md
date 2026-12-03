@@ -7,7 +7,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
-- Added: operator definitions. `[[cccc::operator("sp", infix, precedence, associativity, callee)]];`, and the `prefix` and `postfix` forms, bind a punctuator spelling to a function or comptime function. See `docs/macros-operators.md`.
+- Added: operator definitions. `[[cccc::operator("sp", infix, precedence, associativity)]]` on a function, and the `prefix` and `postfix` forms, bind a punctuator spelling to it; `[[cccc::comptime(operator(...))]]` does the same for a comptime function. See `docs/macros-operators.md`.
 
 - Added: `a <=> b` is -1, 0 or 1 for arithmetic and pointer operands, and `^^name` is `__cccc_reflect(name)`. Neither needs an include. See `docs/macros-operators.md`.
 

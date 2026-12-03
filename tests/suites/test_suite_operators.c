@@ -1,49 +1,83 @@
 // CCCC_FLAGS: --testing
 // User-defined operators, `^^` and `<=>`.
 
+#include <math.h>
+
+// Higher than `*`, right associative.
+[[cccc::operator("**.", infix, above("*"), right)]]
 static int ipow(int a, int b) {
     int r = 1;
     while (b--)
         r *= a;
     return r;
 }
+// Between shift and relational, with <=>.
+[[cccc::operator("<->", infix, above("<"), none)]]
 static int sub_op(int a, int b) { return a - b; }
+// Joining C levels.
+[[cccc::operator("<+>", infix, same("+"))]]
 static int add_op(int a, int b) { return a + b; }
+// A new level between || and nothing looser.
+[[cccc::operator("~~>", infix, below("||"))]]
+// Between `+` and `*`, left associative.
+[[cccc::operator("<~>", infix, 125, left)]]
 static int times10(int a, int b) { return a * 10 + b; }
+[[cccc::operator("!!!", postfix)]]
 static int dbl(int a) { return a * 2; }
+[[cccc::operator("%%", prefix)]]
 static int neg(int a) { return -a; }
+[[cccc::operator("<*>", infix, 130)]]
 static double scale(double a, double b) { return a * b; }
 
 struct Vec {
     int x, y;
 };
+[[cccc::operator("<+<", infix, same("<<"))]]
 static struct Vec vec_add(struct Vec a, struct Vec b) {
     return (struct Vec){a.x + b.x, a.y + b.y};
 }
-
-// Higher than `*`, right associative.
-[[cccc::operator("**.", infix, above("*"), right, ipow)]];
-// Between shift and relational, with <=>.
-[[cccc::operator("<->", infix, above("<"), none, sub_op)]];
-// Joining C levels.
-[[cccc::operator("<+>", infix, same("+"), add_op)]];
-[[cccc::operator("<*>", infix, 130, scale)]];
-// A new level between || and nothing looser.
-[[cccc::operator("~~>", infix, below("||"), times10)]];
-// Between `+` and `*`, left associative.
-[[cccc::operator("<~>", infix, 125, left, times10)]];
-[[cccc::operator("!!!", postfix, dbl)]];
-[[cccc::operator("%%", prefix, neg)]];
-[[cccc::operator("<+<", infix, same("<<"), vec_add)]];
 // A repeat of the same definition is allowed.
-[[cccc::operator("<+>", infix, same("+"), add_op)]];
-[[cccc::operator("<=>", infix, above("<"), none, __cccc_compare)]];
+[[cccc::operator("<+>", infix, same("+"))]]
+static int add_op(int a, int b);
 
-[[cccc::comptime]]
+// A prototype binds, with the definition later.
+[[cccc::operator("<.%", infix, same("+"))]]
+static int forward_mod(int a, int b);
+static int forward_mod(int a, int b) { return a % b; }
+
+// A redeclaration binds an existing function.
+static int existing(int a, int b) { return a * 100 + b; }
+[[cccc::operator("<.<", infix, same("+"))]]
+static int existing(int, int);
+
+// Also a libm function.
+[[cccc::operator("<^>", infix, above("*"), right)]]
+double pow(double, double);
+
+// The body of the definition sees its own operator.
+[[cccc::operator("<!", prefix)]]
+static int countdown(int n) { return n > 0 ? <!(n - 1) + 1 : 0; }
+
+[[cccc::comptime(operator("<..>", infix, same("+")))]]
 Node *make_pair_sum(Node *a, Node *b) {
     return Quote("$1 * 100 + $2", a, b);
 }
-[[cccc::operator("<..>", infix, same("+"), make_pair_sum)]];
+
+[[cccc::comptime(operator("<|", prefix))]]
+[[cccc::comptime(operator("|>", postfix))]]
+Node *plus_one(Node *a) {
+    return Quote("$1 + 1", a);
+}
+
+#pragma cccc comptime begin
+[[cccc::operator("<&>", infix, same("+"))]]
+static int block_op(int a, int b) { return a * 7 + b; }
+#pragma cccc comptime end
+
+[[cccc::comptime]]
+Node *uses_block_op(void) {
+    return MakeIntLiteral(3 <&> 1);
+}
 
 [[cccc::comptime]]
 Node *in_quote(Node *a) {
@@ -107,6 +141,22 @@ void struct_operands(void) {
 [[cccc::test]]
 void comptime_callee(void) {
     AssertEq(4 <..> 2, 402);
+    int x = 5;
+    AssertEq(<|x, 6);
+    AssertEq(x|>, 6);
+}
+
+[[cccc::test]]
+void bound_by_declarations(void) {
+    AssertEq(17 <.% 5, 2);
+    AssertEq(3 <.< 4, 304);
+    AssertEq(<!5, 5);
+    AssertEq(2.0 <^> 3.0, 8.0);
+}
+
+[[cccc::test]]
+void operator_in_a_comptime_block(void) {
+    AssertEq(uses_block_op(), 22);
 }
 
 [[cccc::test]]

@@ -146,6 +146,8 @@ typedef struct VarAttr {
 
     Token *decl_start; // first token of the declaration (function source span)
 
+    struct OperatorDef *operators; // [[cccc::operator]] on this declaration
+
     // Declared inside a struct/union member list, where a bare `struct S;`
     // keeps referring to the visible tag instead of redeclaring it.
     bool in_member_list;
@@ -459,10 +461,19 @@ typedef struct OperatorDef {
     OperatorCallee      callee;
     Obj                *fn;
     MacroFn            *macro;
+    Token              *tok; // for diagnostics
+    struct OperatorDef *attr_next, *pending;
+    bool                bound;
 } OperatorDef;
 
-bool               cc_is_operator_decl(Token *tok);
-Token             *cc_parse_operator_decl(VirtualMachine *vm, Token *tok);
+// The `(spec)` of a [[cccc::operator]]; cc_bind_operators() takes it from `attr`.
+Token *cc_parse_operator_attr(VirtualMachine *vm, Token *tok,
+                              const AttrSite *site, VarAttr *attr);
+// Registers the operators `attr` binds to `fn`.
+void cc_bind_operators(VirtualMachine *vm, Obj *fn, VarAttr *attr);
+// Rejects operator attributes parsed after `since` that bound nothing.
+void cc_check_operator_attrs(VirtualMachine *vm, struct OperatorDef *since);
+Token             *cc_parse_operator_bind(VirtualMachine *vm, Token *tok);
 const OperatorDef *cc_operator_at(VirtualMachine *vm, Token *tok,
                                   OperatorFixity fixity, Token **rest);
 Node *cc_operator_use(VirtualMachine *vm, const OperatorDef *def, Node *lhs,

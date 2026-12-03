@@ -2946,14 +2946,12 @@ Token *attr_designated_init(VirtualMachine *vm, Token *tok,
     return skip_optional_args(tok);
 }
 
-// A definition is parsed by cc_parse_operator_decl(); anywhere else is wrong.
 Token *attr_operator(VirtualMachine *vm, Token *tok, const AttrSite *site,
                      Type *ty, VarAttr *attr) {
-    if (!vm->compiler.in_type_lookahead)
-        error_tok(vm, site->attr_tok,
-                  "an operator definition stands alone at file scope: "
-                  "[[cccc::operator(...)]];");
-    return skip_optional_args(tok);
+    (void)ty;
+    if (vm->compiler.in_type_lookahead)
+        return skip_optional_args(tok);
+    return cc_parse_operator_attr(vm, tok, site, attr);
 }
 
 // Applies one attribute, whatever its spelling, to `ty` and/or `attr`.

@@ -2475,6 +2475,14 @@ static void output_tokens(FILE *f, VirtualMachine *vm, Token *t,
     int    at_bol = *at_bol_io;
     Token *prev   = NULL;
     for (; t && t->kind != TK_EOF;) {
+        // An operator bound to a comptime function, which is not printed.
+        if (cc_is_operator_bind(t)) {
+            while (t->kind != TK_EOF && !equal(t, ";"))
+                t = t->next;
+            t = t->next;
+            continue;
+        }
+
         // Handle line breaks
         if (at_bol && !t->at_bol) {
             // Continue on same line
