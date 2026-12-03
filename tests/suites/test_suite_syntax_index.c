@@ -100,3 +100,15 @@ void hoisted_and_neighbouring_declarations_are_visible(void) {
     AssertEq(type_exists Hoisted, 1);
     AssertEq(holds_the_hoist, 0);
 }
+
+[[cccc::comptime(reader("expr"))]]
+Token *expr_reader(const char *text, Reader *r) {
+    return Tokenize(text);
+}
+
+typedef int FromAReader[expr`4`];
+
+[[cccc::test]]
+void declarations_using_a_reader_are_visible(void) {
+    AssertEq(type_exists FromAReader, 1);
+}

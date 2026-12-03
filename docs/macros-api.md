@@ -20,9 +20,10 @@ compile error:
 
 ````c
 [[cccc::comptime]]
-void expect(int ok);
-
-expect(node != NULL); // not expect(node)
+Node *or_zero(Node *x) {
+    bool present = x != NULL; // not `int present = x;`
+    return present ? x : MakeIntLiteral(0);
+}
 ````
 
 An explicit cast converts anything; a wrong handle then fails in the builtin
