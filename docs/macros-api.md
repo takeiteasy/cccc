@@ -101,7 +101,7 @@ that receives it.
 | `StringLiteralValue(node)` | Text of a string literal argument, or `NULL` |
 | `ConstIntValue(node, &out)` | Stores an integer constant expression argument in `out`; false if it is not one |
 | `ConstUIntValue(node, &out)` | Like `ConstIntValue` into a `uint64_t`; accepts values up to `UINT64_MAX`, false for a negative signed value |
-| `MakeVarRef(name)` | Variable reference |
+| `MakeVarRef(name)` | Variable reference; an unknown name stops the compile |
 | `MakeParamRef(fn, name)` | Generated function parameter reference |
 | `Gensym(prefix)` | Unique arena-allocated symbol name using `__builtin_gensym` |
 | `MacroExpand1(node)` | Single-step macro expansion (identity if not a macro call) |

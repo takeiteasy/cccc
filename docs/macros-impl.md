@@ -6,9 +6,9 @@ Contributor notes behind the [macros](macros.md) guides.
 
 Types and prototypes are indexed from any non-system file and resolve on demand. Objects are real storage: the comptime program's data segment is allocated once, right after its own declarations are parsed. An object resolved later, for example from a `GetType`/`VarRef` call at comptime execution time, would have no slot to read or write, so initialized globals resolve only from the main file with a self-contained constant initializer (literals, punctuators, `sizeof`, casts; no identifiers).
 
-Reading a visible global from comptime source splices a *copy* into the comptime program. A `Quote` template built afterwards would then resolve that copy rather than the runtime object, so it is rejected, and the error names the comptime-copy relationship.
+Reading a visible global from comptime source splices a *copy* into the comptime program. `Quote` and `MakeVarRef` never bind generated code to that copy.
 
-A template built by a function called at file scope is parsed after the comptime program's own parse finished. It can name types, tags, enumerators and functions, but not a plain file-scope variable: the data segment is already allocated.
+Code built by a function called at file scope runs in the runtime unit, before it is parsed. A variable it names is declared there as an `extern` (`comptime_index_splice`), and `main.c` links the generated definitions as a program of their own so that the linker ties each such `extern` to the definition. In expression position a template resolves the runtime unit's own objects, and a name the comptime program copied is rejected.
 
 ## Declaration tags
 

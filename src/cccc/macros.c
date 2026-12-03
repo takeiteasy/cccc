@@ -960,6 +960,47 @@ static Token *materialize_comptime_range(VirtualMachine *vm, Token *start,
 // several files register the same name under the requested kind (the
 // multi-input-file duplicate-name case); otherwise takes the first
 // matching-kind registration.
+static bool has_internal_linkage(const ComptimeDecl *decl) {
+    for (Token *t = decl->start; t && t != decl->last && !equal(t, "=");
+         t        = t->next)
+        if (equal(t, "static") || equal(t, "constexpr"))
+            return true;
+    return false;
+}
+
+bool cc_comptime_names_internal_object(VirtualMachine *vm, const char *name) {
+    for (ComptimeDeclName *r = hashmap_get2(&vm->compiler.comptime_decl_index,
+                                            name, (int)strlen(name));
+         r; r = r->next)
+        if (r->kind == CDK_OBJECT && has_internal_linkage(r->decl))
+            return true;
+    return false;
+}
+
+// Turns the objects declared since `stop` into extern declarations: the
+// runtime parse defines them and the linker ties the two.
+static void demote_to_extern(VirtualMachine *vm, Obj *stop) {
+    for (Obj **p = &vm->compiler.globals; *p && *p != stop;) {
+        Obj *o = *p;
+        if (!o->is_function) {
+            // An initializer's literals belong to the runtime definition.
+            if (o->is_string_literal || o->name[0] == '.') {
+                *p = o->next;
+                continue;
+            }
+            o->is_definition = false;
+            o->is_tentative  = false;
+            if (o->init_data) {
+                o->init_data = NULL;
+                obj_set_rel(vm, o, NULL);
+            }
+            if (obj_init(o)->init_expr)
+                obj_init_mut(vm, o)->init_expr = NULL;
+        }
+        p = &o->next;
+    }
+}
+
 static bool comptime_index_splice(VirtualMachine *vm, HashMap *map,
                                   const char *loc, int len,
                                   unsigned kind_mask) {
@@ -1005,7 +1046,15 @@ static bool comptime_index_splice(VirtualMachine *vm, HashMap *map,
     // transitively; let the caller's own lookup fail normally (correct for
     // an incomplete-type reference, e.g. a pointer member). CD_DONE/
     // CD_FAILED: already resolved (successfully or not) -- never retried.
-    if (decl->state != CD_NEW)
+    // An object named by a file-scope call is declared in the runtime unit,
+    // whatever the comptime program already made of it.
+    bool runtime_object = pick->kind == CDK_OBJECT && own &&
+                          vm->compiler.runtime_file_scope;
+    if (decl->state != CD_NEW &&
+        !(runtime_object && decl->state != CD_IN_PROGRESS))
+        return false;
+    // TODO(#75): no extern declaration can name one of these.
+    if (runtime_object && has_internal_linkage(decl))
         return false;
 
     // #890/#893 object-splice gate: types, prototypes, and enum constants
@@ -1026,7 +1075,7 @@ static bool comptime_index_splice(VirtualMachine *vm, HashMap *map,
     // global (out-of-scope file, #890's rule) is deliberately left off the
     // list and falls through to the ordinary bare "undefined variable"
     // message instead.
-    if (pick->kind == CDK_OBJECT) {
+    if (pick->kind == CDK_OBJECT && !runtime_object) {
         // Objects additionally require in_macro_mode: compile_macro_program
         // allocates data-segment storage for every global (init_macro_globals,
         // Step 1) exactly once, immediately after the comptime *parse*
@@ -1057,7 +1106,8 @@ static bool comptime_index_splice(VirtualMachine *vm, HashMap *map,
         }
     }
 
-    decl->state         = CD_IN_PROGRESS;
+    ComptimeDeclState previous = decl->state;
+    decl->state                = CD_IN_PROGRESS;
     // `last->next` is read now: the expansion pass inserts tokens after it.
     Token *end = decl->synth_semi ? decl->last : decl->last->next;
     Token *materialized =
@@ -1077,11 +1127,23 @@ static bool comptime_index_splice(VirtualMachine *vm, HashMap *map,
     int           pre_err_count  = vm->error_count;
     CompileError *pre_err_tail   = vm->errors_tail;
 
+    // A runtime declaration must not merge with the comptime program's.
+    HashMap decl_map = vm->compiler.global_decl_map;
+    if (runtime_object)
+        vm->compiler.global_decl_map = (HashMap){0};
+
     bool          was_splicing   = vm->compiler.in_index_splice;
     vm->compiler.in_index_splice = true;
     bool ok                      = cc_parse_splice_range(vm, materialized);
     vm->compiler.in_index_splice = was_splicing;
     decl->state                  = ok ? CD_DONE : CD_FAILED;
+    if (runtime_object) {
+        hashmap_deinit(&vm->compiler.global_decl_map);
+        vm->compiler.global_decl_map = decl_map;
+        decl->state                  = previous;
+        if (ok)
+            demote_to_extern(vm, globals_before);
+    }
     if (!ok) {
         vm->compiler.globals = globals_before;
         if (pre_err_tail)

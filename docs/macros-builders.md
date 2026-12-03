@@ -6,11 +6,33 @@ A builder given a NULL required argument, a name it cannot find or an input of
 the wrong kind stops the compile with a message naming the builder
 (`MakeBinary: left operand is NULL`). `NULL` stays valid where it means
 "none": `MakeReturn(NULL)`, the else of `MakeIf`, and the parts of `MakeFor`.
-Lookups (`FindType`, `FindGlobal`, `MakeVarRef`) return `NULL` on a miss, so
-check their result before passing it on.
+Lookups (`FindType`, `FindGlobal`) return `NULL` on a miss, so check their
+result before passing it on. `MakeVarRef` stops the compile on an unknown name;
+probe an optional global with `FindGlobal`.
 
 The setters (`FnSetStatic`, `AddAttribute`, `GlobalVarSetInitData`,
 `EnumAddConstant`, `SwitchAddCase`), `WithFn`, `WithLoop` and `Quote*` follow the same rule.
+
+## Runtime globals
+
+Code built by a file-scope call can name a global of the runtime unit, with
+`MakeVarRef` or in a `Quote` template, wherever the file declares it:
+
+```c
+int counter;
+
+[[cccc::comptime]]
+void make_reader(void) {
+    Obj *fn = MakeFunction("read_counter", GetType("int"));
+    WithFn(fn) {
+        FnSetBody(fn, Quote("return counter;"));
+    }
+}
+make_reader();
+```
+
+The built code reads and writes the real global. The comptime function itself
+sees only a [snapshot of the initial value](macros-execution.md).[^internal]
 
 ## Calls
 
@@ -244,3 +266,6 @@ void gen_lookup(void) {
 }
 gen_lookup();
 ```
+
+[^internal]: Limitation: a `static` or `constexpr` global cannot be named this
+    way ([#75](https://github.com/takeiteasy/cccc/issues/75)).

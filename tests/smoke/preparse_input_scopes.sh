@@ -195,3 +195,38 @@ EOS
 expect_exit 42 "$CCCC" fn_a.c fn_b.c
 expect_exit 0 "$CCCC" -c=native -o fn_out fn_a.c fn_b.c
 expect_exit 42 ./fn_out
+
+# Expansion lists every input's globals once, a generated one among them, and a
+# global one input's call names is the one another defines.
+cat >ls_p.c <<'EOS'
+int shared = 40;
+[[cccc::comptime]] void gen_p(void) {
+    Obj *fn = MakeFunction("one", GetType("int"));
+    FnSetBody(fn, MakeReturn(MakeVarRef("shared")));
+}
+gen_p();
+int two(void);
+[[cccc::comptime]] static int listed(const char *name) {
+    int times = 0;
+    for (int i = 0; i < GlobalCount(); i++)
+        if (strcmp(ObjName(GlobalAt(i)), name) == 0)
+            times++;
+    return times;
+}
+[[cccc::comptime]] Node *once(void) {
+    return MakeIntLiteral(listed("shared") == 1 && listed("one") == 1 &&
+                          listed("two") == 1 && listed("main") == 1);
+}
+int main(void) { return once() ? one() + two() - 40 : 1; }
+EOS
+cat >ls_q.c <<'EOS'
+extern int shared;
+[[cccc::comptime]] void gen_q(void) {
+    Obj *fn = MakeFunction("two", GetType("int"));
+    FnSetBody(fn, Quote("return shared + 2;"));
+}
+gen_q();
+EOS
+expect_exit 42 "$CCCC" ls_p.c ls_q.c
+expect_exit 0 "$CCCC" -c=native -o ls_out ls_p.c ls_q.c
+expect_exit 42 ./ls_out

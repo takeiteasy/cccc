@@ -1492,7 +1492,8 @@ bool __builtin_ast_const_uint_value(Node *node, uint64_t *out);
 /*! @brief Build a variable reference AST node.
  * @param name The variable name.
  * @return An NK_VAR node referencing name.
- * @details Convenience wrapper: MakeVarRef(name).
+ * @details An unknown name is a hard comptime error; FindGlobal(name)
+ *          probes for an optional global. Convenience wrapper: MakeVarRef(name).
  */
 Node *__builtin_ast_var_ref(const char *name);
 
@@ -2379,7 +2380,8 @@ const char *__builtin_dump_ast_gen_to_string(Node *node);
  * @param out A `uint64_t *` that receives the value. */
 #define ConstUIntValue(node, out) __builtin_ast_const_uint_value(node, out)
 /*! @def MakeVarRef
- * @brief Build a variable reference AST node.
+ * @brief Build a variable reference AST node; an unknown name is a hard
+ * comptime error.
  * @param name The variable name. */
 #define MakeVarRef(name) __builtin_ast_var_ref(name)
 /*! @def MakeParamRef

@@ -7,6 +7,10 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Changed: `MakeVarRef` stops the compile on an unknown name instead of returning `NULL`, which silently built an empty `return`. Use `FindGlobal` to probe.
+
+- Fixed: code built by a file-scope comptime call can name a runtime global with `MakeVarRef` or `Quote()`. `static` and `constexpr` globals cannot be named this way.
+
 - Fixed: `GetType`, `FindType` and `TypeExists` accept `"struct X"`, `"union X"` and `"enum X"`, which match only a tag of that kind.
 
 - Fixed: `FindGlobal`, `GlobalCount` and `GlobalAt` see definitions that earlier comptime calls, syntax macros and readers generated.

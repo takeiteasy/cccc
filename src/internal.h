@@ -950,8 +950,7 @@ Token *cc_one_token_list(VirtualMachine *vm, Token *tok);
 void cc_stamp_token_state(VirtualMachine *vm, Token *tok);
 void obj_set_asm_label(VirtualMachine *vm, Obj *o, char *value);
 void obj_set_deprecated_msg(VirtualMachine *vm, Obj *o, char *value);
-void obj_set_rel(VirtualMachine *vm, Obj *o, Relocation *value);
-// `ty` without its address space: the type of a private temporary that holds a
+void obj_set_rel(VirtualMachine *vm, Obj *o, Relocation *value);// `ty` without its address space: the type of a private temporary that holds a
 // value read from global/local/constant memory.
 // The type of an rvalue: `ty` without const/volatile/restrict/_Atomic or an
 // address space. NULL, error and array types come back unchanged.

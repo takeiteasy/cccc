@@ -979,22 +979,17 @@ int64_t __builtin_ast_offsetof_chain(Type *ty, const char **names, int n) {
 
 static bool generated_for_other_input(VirtualMachine *vm, const Obj *obj);
 
-// Walks the program's globals, then what earlier comptime runs generated. The
-// lists share objects once they are merged. Returns the global called `name`,
-// or the `index`th one, and sets *seen to the number passed.
+// Walks the program's globals, then what earlier comptime runs generated and
+// the program does not hold yet. Returns the global called `name`, or the
+// `index`th one, and sets *seen to the number passed.
 static Obj *walk_globals(VirtualMachine *vm, const char *name, int index,
                          int *seen) {
-    Obj    *lists[] = {vm->compiler.globals, vm->compiler.macro_globals};
-    HashMap listed  = {0};
-    Obj    *found   = NULL;
-    int     count   = 0;
+    Obj *lists[] = {vm->compiler.globals, vm->compiler.macro_globals};
+    Obj *found   = NULL;
+    int  count   = 0;
     for (int i = 0; i < 2 && !found; i++) {
         for (Obj *obj = lists[i]; obj && !found; obj = obj->next) {
-            long long key = (long long)(uintptr_t)obj;
-            if (i == 0 && lists[1])
-                hashmap_put_int(&listed, key, obj);
-            if (i == 1 && (generated_for_other_input(vm, obj) ||
-                           hashmap_get_int(&listed, key)))
+            if (i == 1 && generated_for_other_input(vm, obj))
                 continue;
             // The compiler's string literals are not the program's globals.
             if (obj->is_string_literal)
@@ -1005,7 +1000,6 @@ static Obj *walk_globals(VirtualMachine *vm, const char *name, int index,
                 count++;
         }
     }
-    hashmap_deinit_borrowed(&listed);
     if (seen)
         *seen = count;
     return found;
@@ -1957,11 +1951,21 @@ static Node *scope_ref(VirtualMachine *vm, const char *name, size_t name_len) {
             if (node->name_len == (int)name_len &&
                 strncmp(node->name, name, name_len) == 0) {
                 if (node->var) {
-                    node->var->is_used = true;
-                    register_synth_libc_call(vm, node->var); // #1050
+                    Obj *var = node->var;
+                    // The comptime program's globals are not the runtime's.
+                    if (!var->is_local && !var->is_function &&
+                        var->is_macro_program_global) {
+                        if (var->is_definition)
+                            continue;
+                        if (vm->compiler.in_preparse_calls &&
+                            vm->compiler.runtime_file_scope)
+                            var = cc_declare_runtime_extern(vm, var);
+                    }
+                    var->is_used = true;
+                    register_synth_libc_call(vm, var); // #1050
                     Node *n = alloc_node(vm, ND_VAR);
-                    n->var  = node->var;
-                    n->ty   = node->var->ty;
+                    n->var  = var;
+                    n->ty   = var->ty;
                     return n;
                 }
                 if (node->enum_ty) {
@@ -2021,9 +2025,24 @@ Node *__builtin_ast_var_ref(const char *name) {
     // declaration index instead. Not gated on in_macro_mode -- see
     // __builtin_ast_find_global above.
     if (cc_comptime_resolve_value_name(vm, name, (int)name_len))
-        return var_ref_lookup(vm, name, name_len);
+        n = var_ref_lookup(vm, name, name_len);
+    if (n)
+        return n;
 
-    return NULL;
+    if (vm->compiler.in_preparse_calls && vm->compiler.macro_call_tok &&
+        cc_comptime_names_internal_object(vm, name))
+        error_tok(vm, vm->compiler.macro_call_tok,
+                  "MakeVarRef: '%s' is static or constexpr, which a file-scope "
+                  "call cannot name",
+                  name);
+    if (vm->compiler.macro_call_tok)
+        error_tok(vm, vm->compiler.macro_call_tok,
+                  "MakeVarRef: unknown variable '%s'; use FindGlobal(name) to "
+                  "probe for an optional global",
+                  name);
+    error("MakeVarRef: unknown variable '%s'; use FindGlobal(name) to probe "
+          "for an optional global",
+          name);
 }
 
 CC_BUILTIN(__builtin_ast_param_ref, 2);

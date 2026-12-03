@@ -1308,6 +1308,14 @@ static void report_vm_profile_on_exit(VirtualMachine *vm, void *ctx) {
     report_vm_profile(vm, ctx, 0);
 }
 
+static bool declares_object(const Obj *prog) {
+    for (const Obj *o = prog; o; o = o->next)
+        if (!o->is_function && !o->is_definition && !o->is_tentative &&
+            !o->init_data)
+            return true;
+    return false;
+}
+
 int main(int argc, const char *argv[]) {
     /* Initialise and install libbacktrace crash handler as early as possible
      * so that any fault during parse/codegen/VM produces a symbolic host
@@ -2724,8 +2732,12 @@ int main(int argc, const char *argv[]) {
     // Link all programs together. With several inputs the generated
     // definitions are linked as a program of their own, so the linker merges
     // template instances and rejects a second definition like it does for the
-    // inputs.
-    bool  generated_linked = input_files_count > 1 && vm.compiler.macro_globals;
+    // inputs. So are they when they declare an object an input defines.
+    bool generated_linked =
+        vm.compiler.macro_globals &&
+        (input_files_count > 1 ||
+         (vm.compiler.macro_globals != input_progs[0] &&
+          declares_object(vm.compiler.macro_globals)));
     Obj **link_in          = input_progs;
     if (generated_linked) {
         link_in    = malloc(sizeof(Obj *) * (input_files_count + 1));
@@ -2767,6 +2779,11 @@ int main(int argc, const char *argv[]) {
         tail->next  = merged_prog;
         merged_prog = vm.compiler.macro_globals;
     }
+
+    // Expansion sees the one linked program: the generated definitions are
+    // part of it, and the per-input lists no longer are lists of their own.
+    vm.compiler.globals       = merged_prog;
+    vm.compiler.macro_globals = NULL;
 
     // Expand macros in the AST
     cc_expand_macros(&vm, merged_prog);

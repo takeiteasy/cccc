@@ -4396,6 +4396,11 @@ bool cc_comptime_resolve_type_name(VirtualMachine *vm, const char *name,
                                    int len);
 bool cc_comptime_resolve_value_name(VirtualMachine *vm, const char *name,
                                     int len);
+// Whether a runtime object called `name` is static or constexpr.
+bool cc_comptime_names_internal_object(VirtualMachine *vm, const char *name);
+// Declares `ext` in the runtime unit's file scope for code built before the
+// parse.
+Obj *cc_declare_runtime_extern(VirtualMachine *vm, Obj *ext);
 
 /*!
  @brief Expand all macro calls in the AST.

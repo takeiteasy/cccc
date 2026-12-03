@@ -344,19 +344,6 @@ Node *unary(VirtualMachine *vm, Token **rest, Token *tok) {
     return postfix(vm, rest, tok);
 }
 
-// Create a node representing a struct member access, such as foo.bar
-// where foo is a struct and bar is a member name.
-//
-// C has a feature called "anonymous struct" which allows a struct to
-// have another unnamed struct as a member like this:
-//
-//   struct { struct { int a; }; int b; } x;
-//
-// The members of an anonymous struct belong to the outer struct's
-// member namespace. Therefore, in the above example, you can access
-// member "a" of the anonymous struct as "x.a".
-//
-// This function takes care of anonymous structs.
 static VarScope *declare_runtime_extern(VirtualMachine *vm, Obj *ext) {
     Obj   *var   = new_gvar(vm, ext->name, (int)strlen(ext->name), ext->ty);
     Scope *saved = vm->compiler.scope;
@@ -370,6 +357,23 @@ static VarScope *declare_runtime_extern(VirtualMachine *vm, Obj *ext) {
     return sc;
 }
 
+Obj *cc_declare_runtime_extern(VirtualMachine *vm, Obj *ext) {
+    return declare_runtime_extern(vm, ext)->var;
+}
+
+// Create a node representing a struct member access, such as foo.bar
+// where foo is a struct and bar is a member name.
+//
+// C has a feature called "anonymous struct" which allows a struct to
+// have another unnamed struct as a member like this:
+//
+//   struct { struct { int a; }; int b; } x;
+//
+// The members of an anonymous struct belong to the outer struct's
+// member namespace. Therefore, in the above example, you can access
+// member "a" of the anonymous struct as "x.a".
+//
+// This function takes care of anonymous structs.
 static Node *struct_ref(VirtualMachine *vm, Node *node, Token *tok) {
     add_type(vm, node);
 
@@ -3010,10 +3014,8 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         // find_var() resolves that same comptime-program Obj by name --
         // building a var node from it would compile cleanly and silently
         // write/read the comptime program's copy, never the runtime TU's
-        // actual global, with no diagnostic at all. Hide it and let the
-        // ordinary undefined-variable path (below) fire instead, exactly as
-        // it already does for the same body if it hadn't read the global
-        // during the comptime parse.
+        // actual global, with no diagnostic at all. Hide it; before the parse
+        // the lookup below declares the runtime global instead.
         bool hid_macro_program_global = false;
         if (!vm->compiler.in_macro_mode && sc && sc->var &&
             !sc->var->is_local && !sc->var->is_function &&
