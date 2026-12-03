@@ -40,6 +40,9 @@ count=20
 - **Program exit:** the process waits for the next save and then runs the
   program from the start.
 - **Compile errors** at startup print the error and wait for the fix.
+- **Comptime errors:** Limitation: an error from a comptime builtin in a
+  file-scope call during a reload ends the program
+  ([#76](https://github.com/takeiteasy/cccc/issues/76)).
 - **Blocking calls:** a program inside `read`, `sleep` or another blocking call
   picks up a reload when the call returns.[^gil]
 - **Under `-g`:** a save made while the debugger is at its prompt is applied

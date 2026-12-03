@@ -4525,6 +4525,7 @@ static void prepend_generated_decls(VirtualMachine *vm, Obj *generated,
 
 // Runs the file-scope calls in `*tok` against the live comptime program, for a
 // reload. Returns the definitions they generate; macro_globals is untouched.
+// TODO(#76): a builtin's error in one of these calls ends the process.
 Obj *cc_run_file_scope_calls(VirtualMachine *vm, Token **tok) {
     if (vm->compiler.no_comptime || !vm->compiler.macro_fns)
         return NULL;
