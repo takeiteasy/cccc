@@ -5,7 +5,7 @@
 ## Done when
 
 - Every row of [Items](#items) is in place.
-- The core builds as its own library target and an include-direction check keeps `src/core/` from including `src/cccc/`.
+- The core builds as its own library target, an include-direction check keeps `src/core/` from including `src/cccc/`, and `examples/embed/` embeds it through the public headers.
 - Test mode and the build tool run as comptime libraries; the `--build` scaffolding is gone.
 - The suites run on the comptime test library.
 
@@ -22,18 +22,20 @@
 | Namespaced attribute definitions | Handlers keyed by namespace and name, `[[cccc::comptime(attribute("ns", "name"))]]` for `[[ns::name]]`, so libraries cannot collide with each other or with built-ins; a handler that names no namespace is `cccc`; today's lookup (`find_attribute_macro`) matches the bare name only |
 | Pragma definitions | `[[cccc::comptime(pragma("ns", "name"))]]` handlers for line pragmas and `begin`/`end` blocks, defined before use; `_Pragma` works through them |
 | Driver API | `CompileFile`, `AddPass`, `RunVM`, `RunNative`, `Spawn` |
-| CLI for libraries | Subcommands own their argv (`cccc test`, `cccc build`); add-ons load with `--use=lib` and read `-X key=value`. Project commands in `.cccc.toml` are trust class |
+| CLI for libraries | Subcommands own their argv (`cccc run`, `cccc test`, `cccc build`); a bare `cccc file.c` compiles and `cccc run` runs; add-ons load with `--use=lib` and read `-X key=value`. Project commands in `.cccc.toml` are trust class |
 | Comptime API redesign | Around passes and hooks |
 | Test mode and build as libraries | Test mode as an `after_unit` pass; `--build` scaffolding removed once `cccc build` runs `build.c` |
 | Test suite rewrite | The suites rewritten on the comptime test library |
 | Threading rework | The VM's thread support rebuilt around the C11 `<threads.h>` model |
-| Core/cccc boundary | Core library target and include-direction check, starting from the [seam inventory](#seam-inventory) |
+| Header split | `src/cccc.h` includes only the public API headers; `src/internal.h` is split per subsystem and removed |
+| Embeddable core | Core library target and include-direction check, starting from the [seam inventory](#seam-inventory); serializer placement; `examples/embed/` |
+| Minimal builds | Build-time options that leave optional parts out of the core library and the `cccc` binary |
 | Header rewrite | Fresh C23 set matching each host's ABI |
 | Attribute pass-through | Opaque slots for unknown attributes, `__declspec`, asm labels, pragmas |
 
 ## Steps
 
-Hooks and passes first, since everything else registers through them. The comptime API is redesigned right after them, so syntax macros, operators and attribute and pragma definitions are built on the new API once. Tooling follows, then the libraries that replace test mode and `--build`, then the headers; the boundary comes last because every earlier step removes seam edges.
+Hooks and passes first, since everything else registers through them. The comptime API is redesigned right after them, so syntax macros, operators and attribute and pragma definitions are built on the new API once. Tooling follows, then the libraries that replace test mode and `--build`, then the headers; the header split and the embeddable core come last because every earlier step removes seam edges, and minimal builds need the finished boundary.
 
 | # | Step | Issue | Notes |
 |---|---|---|---|
@@ -47,14 +49,15 @@ Hooks and passes first, since everything else registers through them. The compti
 | 8 | Pragma definitions | [#30](https://github.com/takeiteasy/cccc/issues/30) | Also pragma-block and whole-file readers (sr.ht #1705, from step 5) |
 | 9 | Attribute pass-through | [#31](https://github.com/takeiteasy/cccc/issues/31) | Inert GNU attributes, `mode`/`transparent_union`/`may_alias`, `-E` re-spelling |
 | 10 | Driver API | [#32](https://github.com/takeiteasy/cccc/issues/32) | |
-| 11 | CLI for libraries | [#33](https://github.com/takeiteasy/cccc/issues/33) | |
+| 11 | CLI for libraries | [#33](https://github.com/takeiteasy/cccc/issues/33) | `cccc run` runs; bare `cccc file.c` compiles |
 | 12 | Test mode and build as libraries | [#34](https://github.com/takeiteasy/cccc/issues/34) | `--build` is removed here; every caller migrates in the same step |
 | 13 | Test suite rewrite | [#35](https://github.com/takeiteasy/cccc/issues/35) | |
 | 14 | Threading rework | [#36](https://github.com/takeiteasy/cccc/issues/36) | Takes the `SigSlot` code in `signal.c` with it: no signal item exists |
 | 15 | Header rewrite | [#37](https://github.com/takeiteasy/cccc/issues/37) | |
-| 16 | Core/cccc boundary | [#38](https://github.com/takeiteasy/cccc/issues/38) | Library target, include-direction check, header split |
-| 17 | Serializer move | [#48](https://github.com/takeiteasy/cccc/issues/48) | `serialize_*` go from `src/core/` to `src/cccc/`; codegen stays in core |
-| 18 | Close out | [#39](https://github.com/takeiteasy/cccc/issues/39) | Acceptance on three platforms and the sanitizers, benchmarks |
+| 16 | Header split | [#77](https://github.com/takeiteasy/cccc/issues/77) | `cccc.h` becomes the public umbrella; `internal.h` split and removed; tooling state leaves `VirtualMachine`/`Compiler` |
+| 17 | Embeddable core | [#78](https://github.com/takeiteasy/cccc/issues/78) | Library target, include-direction check, serializer placement (replaces #38, #48), `examples/embed/` |
+| 18 | Minimal builds | [#79](https://github.com/takeiteasy/cccc/issues/79) | Build-time options for leaving optional parts out |
+| 19 | Close out | [#39](https://github.com/takeiteasy/cccc/issues/39) | Acceptance on three platforms and the sanitizers, benchmarks |
 
 ## `@` shorthand
 
@@ -74,7 +77,7 @@ Arguments carry over (`@x(args)`), and `-E` prints the `[[...]]` form. `@` insid
 |---|---|
 | Every step | `test`, the loose area targets the step touched, `test_smoke` when smoke scripts change, `tools/doclinks.c` |
 | Step 12 onward | The same through `cccc build`, once `--build` is gone |
-| Step 18 | The [Done when](#done-when) list, plus `test_extra` and the sanitizers |
+| Step 19 | The [Done when](#done-when) list, plus `test_extra` and the sanitizers |
 
 ## Deferred from m0
 
@@ -106,7 +109,7 @@ Every place `src/core/` (and `src/stdlib/`) still reaches into `src/cccc/`, from
 | Debugger address check | `dump.c` calls `cc_is_valid_vm_address`, defined in `debugger.c` | Step 10, Move to the VM when the debugger is split |
 | Preprocessor emit and URLs | `preprocess.c` calls `cc_record_emit_source` (`macros.c`) and `is_url` (`url_fetch.c`); `serialize_program.c` calls `is_url` | step 8, Pragma definitions; step 10, URL include as a reader or driver feature |
 | Test harness | `serialize_program.c` reads `ret_fields_pending` (`testing.c`) to emit the `--testing=native` harness | step 12, Test mode as a library |
-| Shared headers | `src/cccc.h` (4,993 lines) and `src/internal.h` stay in `src/` and carry comptime, debugger, test and watch state in `VirtualMachine`/`Compiler` (about 190 and 35 mentions); `internal.h` includes `comptime_policy.h`; `preprocess.c` and `std_table.c` include `cccc/reflection.h` | step 16, Core/cccc boundary: split the headers per side |
+| Shared headers | `src/cccc.h` (5,139 lines) and `src/internal.h` stay in `src/` and carry comptime, debugger, test and watch state in `VirtualMachine`/`Compiler` (about 190 and 35 mentions); `internal.h` includes `comptime_policy.h`; `preprocess.c` and `std_table.c` include `cccc/reflection.h` | step 16, Header split |
 
 Placed in core because core uses them: `wait_stop.h` (`exec.c`, `codegen_addr.c`) and `json.c` (`dump.c`; also serves `--ffi-decls`). `src/stdlib/`, `src/shims/` and `src/backtrace/` stay where they are and count as core.
 

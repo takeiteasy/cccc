@@ -7,7 +7,7 @@
 | Milestone | Goal | Page |
 |---|---|---|
 | **m0** | Cut down: every feature outside the kept set removed, core suites green | [PLAN-m0.md](PLAN-m0.md) |
-| **m1** | Extension points: passes, hooks, syntax macros, readers, operator definitions, driver API; core/cccc boundary enforced | [PLAN-m1.md](PLAN-m1.md) |
+| **m1** | Extension points: passes, hooks, syntax macros, readers, operator definitions, driver API; an embeddable core with split headers and minimal builds | [PLAN-m1.md](PLAN-m1.md) |
 | **m2+** | Rebuild the cut features as comptime libraries | [m2+](#m2-libraries) |
 
 ## Shape of the result
@@ -17,7 +17,7 @@
 | **Core** (`src/core/`) | Preprocessor, C23 parser and type checker, VM, codegen and optimiser, lowering (`-c=native`, `-m`, `-c=generated`), standard runtime, debugger's VM side. Exposes seams; knows nothing about comptime features |
 | **cccc** (`src/cccc/`) | Comptime engine and builtins, test mode, tooling (REPL, watch, reload, debugger UI, config, sandbox, URL includes, fuzzing), and the libraries rebuilt in m2+ |
 
-The comptime engine lives in cccc: the core offers mid-parse callbacks and a "run this bytecode" entry. m0 sorts files into the two directories while cutting; m1 makes the core its own library target with an include-direction check. A separate repository is decided after m1.
+The comptime engine lives in cccc: the core offers mid-parse callbacks and a "run this bytecode" entry. Both layers stay in one repository and one project. The core is embeddable: m0 sorted files into the two directories, m1 splits the headers, builds the core as its own library with an include-direction check, and adds build-time options for minimal builds. Anything cccc needs from the core goes through the core's public API.
 
 ## Decisions
 
@@ -70,7 +70,7 @@ Constant folding covers integers up to 128 bits. Wider and decimal constant expr
 | Locale and wide characters | Kept, forwarded to host libc |
 | Generic FFI to host libraries | Kept, including guest `<dlfcn.h>` (`dlopen`, `dlsym`, `dlclose`, `dlerror`) as the one POSIX exception |
 | Headers | Pruned to the C23 set in m0; rewritten fresh in m1 |
-| VM safety (`-0`..`-3`, detectors, canaries, CFI, `--test-run`) | Cut; bounds, overflow and heap tracking return as passes (m2+); stack-dangling, uninitialised reads and CFI are left to host sanitizers |
+| VM safety (`-0`..`-3`, detectors, canaries, CFI, `--test-run`) | Cut; returns as a library (m2+), see [Safety](#safety) |
 | VM heap (`-V`), `-T/--thread-safety`, `--trap-fp-divzero` | Kept |
 | Optimiser | Kept; safety-only paths pruned |
 | `-c=native`, `-m`, `-c=generated` | Kept; one portable dialect (C23 + kept GNU subset) |
@@ -87,7 +87,11 @@ Constant folding covers integers up to 128 bits. Wider and decimal constant expr
 
 ## m2+: libraries
 
-Rebuilt on [m1](PLAN-m1.md), roughly in order: methods and operators, derive, templates, safety passes, checked pointers, overloading, the gcc/clang layer, a `dec64`/`dec128` library type, self-hosting. Comptime helpers cut in m1 return here as libraries: `Serialize`/`Deserialize` and `EnumToString`/`EnumFromString` (deep pointer-aware serialization was sr.ht #1614). Then: decide on a separate core repository, merge `lean` into trunk, migrate the sr.ht tickets. Trunk's tracking ticket (sr.ht #2178) stays open until the merge.
+Rebuilt on [m1](PLAN-m1.md), roughly in order: methods and operators, derive, templates, safety passes, checked pointers, overloading, the gcc/clang layer, a `dec64`/`dec128` library type, self-hosting. Comptime helpers cut in m1 return here as libraries: `Serialize`/`Deserialize` and `EnumToString`/`EnumFromString` (deep pointer-aware serialization was sr.ht #1614). Then: merge `lean` into trunk, migrate the sr.ht tickets. Trunk's tracking ticket (sr.ht #2178) stays open until the merge.
+
+### Safety
+
+The cut detectors (dangling stack pointers, use-after-free, bounds, overflow, uninitialised reads, canaries) return as a library. The core gains small generic hooks, such as frame enter/exit and a checked dereference, and the library holds the policy. If the hooks do not carry it, the fallbacks are a pass that instruments code against a runtime library, or trunk's built-in VM checks ported back into the core. Which detectors return is decided when the library is planned.
 
 ## Open questions
 
