@@ -102,4 +102,4 @@ Type *t = ^^Point;
 - A repeated identical definition is fine; a different one for the same spelling and fixity is an error.
 - `-E` keeps definitions and prints uses as written.
 
-[^gen]: Limitation: file-scope comptime calls run before the parse that registers definitions.
+[^gen]: Limitation: file-scope comptime calls run before the parse that registers definitions ([#81](https://github.com/takeiteasy/cccc/issues/81)).

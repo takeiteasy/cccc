@@ -59,7 +59,7 @@ An operator applies from its definition onward, in the file scope that defines i
 
 ## Limits
 
-- File-scope comptime calls run before the parse that registers definitions, so code they generate sees only the built-ins.
+- File-scope comptime calls run before the parse that registers definitions, so code they generate sees only the built-ins ([#81](https://github.com/takeiteasy/cccc/issues/81)).
 - Struct operands of `<=>` are an error; `[[cccc::operator]]` on C's own operators stays cut.
 
 ## Tests
