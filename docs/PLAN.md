@@ -87,7 +87,7 @@ Constant folding covers integers up to 128 bits. Wider and decimal constant expr
 
 ## m2+: libraries
 
-Rebuilt on [m1](PLAN-m1.md), roughly in order: methods and operators, derive, templates, safety passes, checked pointers, overloading, the gcc/clang layer, a `dec64`/`dec128` library type, self-hosting, [live images](#live-images). Comptime helpers cut in m1 return here as libraries: `Serialize`/`Deserialize` and `EnumToString`/`EnumFromString` (deep pointer-aware serialization was sr.ht #1614). Then: merge `lean` into trunk, migrate the sr.ht tickets. Trunk's tracking ticket (sr.ht #2178) stays open until the merge.
+Rebuilt on [m1](PLAN-m1.md), roughly in order: methods and operators, derive, templates, the [safety](#safety) library, checked pointers, overloading, the gcc/clang layer, a `dec64`/`dec128` library type, self-hosting, [live images](#live-images). Comptime helpers cut in m1 return here as libraries: `Serialize`/`Deserialize` and `EnumToString`/`EnumFromString` (deep pointer-aware serialization was sr.ht #1614). Then: merge `lean` into trunk, migrate the sr.ht tickets. Trunk's tracking ticket (sr.ht #2178) stays open until the merge.
 
 ### Safety
 
