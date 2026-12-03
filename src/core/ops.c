@@ -1994,9 +1994,27 @@ static inline int op_CALLI_fn(VirtualMachine *vm) {
     return 0;
 }
 
+static inline long long cc_extend_scalar(long long v, int ext) {
+    switch (ext) {
+        case 1:
+            return (signed char)v;
+        case 2:
+            return (short)v;
+        case 4:
+            return (int)v;
+        case 1 | CC_EXT_UNSIGNED:
+            return (unsigned char)v;
+        case 2 | CC_EXT_UNSIGNED:
+            return (unsigned short)v;
+        default:
+            return (unsigned int)v;
+    }
+}
+
 static inline int op_CALLN_fn(VirtualMachine *vm) {
     long long operands       = cc_read_word(vm);
     int       rs             = (int)(operands & 0xFF);
+    int       ret_ext        = (int)((operands >> CALLN_EXT_SHIFT) & 0xFF);
     InstrWord meta           = cc_read_word(vm);
     int       actual_nargs   = (int)(meta & 0x7FFF);
     int       returns_half   = (int)((meta >> 15) & 1);
@@ -2104,6 +2122,8 @@ static inline int op_CALLN_fn(VirtualMachine *vm) {
         if (returns_half && rc == 0)
             vm->regs[REG_A0] =
                 (long long)(unsigned short)cccc_freg_raw_f32(vm, FREG_A0);
+        else if (ret_ext && rc == 0)
+            vm->regs[REG_A0] = cc_extend_scalar(vm->regs[REG_A0], ret_ext);
         return rc;
     }
 

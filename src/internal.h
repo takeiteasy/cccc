@@ -201,6 +201,12 @@ static inline bool obj_is_inline_only(const Obj *fn) {
         w   = (((word) >> 6) & 0x3F) + 1;                                      \
     } while (0)
 
+// A narrow integer return: its size in bytes, plus CC_EXT_UNSIGNED. A host
+// callee only defines those bytes of the return register. CALLN carries it
+// above rs in its operand word.
+#define CC_EXT_UNSIGNED  0x10
+#define CALLN_EXT_SHIFT  8
+
 // RI format: [OPCODE] [rd:8|unused:24] [immediate:64 split low, high]
 #define ENCODE_R(rd) ((InstrWord)(rd))
 #define DECODE_R(operands, rd)                                                 \

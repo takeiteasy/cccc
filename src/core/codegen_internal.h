@@ -229,6 +229,8 @@ void check_tls_capacity(VirtualMachine *vm, size_t needed);
 int cc_effective_align(int obj_align, int ty_align);
 void define_label(VirtualMachine *vm, char *name);
 void emit_bitint_trunc(VirtualMachine *vm, Type *ty, int reg);
+int  cc_scalar_ext_code(Type *ty);
+void emit_normalize_scalar(VirtualMachine *vm, Type *ty, int reg);
 void emit_int32_wrap(VirtualMachine *vm, Type *ty, int reg);
 void emit_cleanups_to_depth(VirtualMachine *vm, int target_depth,
                             int seq_limit);

@@ -1604,26 +1604,36 @@ bool gen_fused_muladd(VirtualMachine *vm, Node *node, int dest_reg) {
 
 // ========== Promoted locals ==========
 
+int cc_scalar_ext_code(Type *ty) {
+    if (ty->kind != TY_BOOL && ty->kind != TY_CHAR && ty->kind != TY_SHORT &&
+        ty->kind != TY_INT && ty->kind != TY_ENUM && ty->kind != TY_BITINT)
+        return 0;
+    if (ty->size != 1 && ty->size != 2 && ty->size != 4)
+        return 0;
+    return ty->size |
+           (ty->is_unsigned || ty->kind == TY_BOOL ? CC_EXT_UNSIGNED : 0);
+}
+
 // Widens `reg` to the width and signedness of `ty`, as a load from the slot
 // would.
-static void emit_normalize_promoted_scalar(VirtualMachine *vm, Type *ty,
-                                           int reg) {
-    if (ty->kind == TY_BOOL || ty->kind == TY_CHAR) {
-        emit_rr(vm, ty->is_unsigned || ty->kind == TY_BOOL ? ZX1 : SX1, reg,
-                reg);
-    } else if (ty->kind == TY_SHORT) {
-        emit_rr(vm, ty->is_unsigned ? ZX2 : SX2, reg, reg);
-    } else if (ty->kind == TY_INT || (ty->kind == TY_ENUM && ty->size == 4)) {
-        emit_rr(vm, ty->is_unsigned ? ZX4 : SX4, reg, reg);
-    } else if (ty->kind == TY_BITINT) {
-        if (ty->size == 1)
-            emit_rr(vm, ty->is_unsigned ? ZX1 : SX1, reg, reg);
-        else if (ty->size == 2)
-            emit_rr(vm, ty->is_unsigned ? ZX2 : SX2, reg, reg);
-        else if (ty->size == 4)
-            emit_rr(vm, ty->is_unsigned ? ZX4 : SX4, reg, reg);
-        emit_bitint_trunc(vm, ty, reg);
+void emit_normalize_scalar(VirtualMachine *vm, Type *ty, int reg) {
+    int code = cc_scalar_ext_code(ty);
+    if (code) {
+        bool u = code & CC_EXT_UNSIGNED;
+        switch (code & ~CC_EXT_UNSIGNED) {
+            case 1:
+                emit_rr(vm, u ? ZX1 : SX1, reg, reg);
+                break;
+            case 2:
+                emit_rr(vm, u ? ZX2 : SX2, reg, reg);
+                break;
+            default:
+                emit_rr(vm, u ? ZX4 : SX4, reg, reg);
+                break;
+        }
     }
+    if (ty->kind == TY_BITINT)
+        emit_bitint_trunc(vm, ty, reg);
 }
 
 void emit_promoted_read(VirtualMachine *vm, Obj *var, int dest_reg) {
@@ -1700,7 +1710,7 @@ void emit_promoted_write(VirtualMachine *vm, Obj *var, int value_reg) {
     if (preg >= 0) {
         if (preg != value_reg)
             emit_mov3(vm, preg, value_reg);
-        emit_normalize_promoted_scalar(vm, var->ty, preg);
+        emit_normalize_scalar(vm, var->ty, preg);
         return;
     }
     preg = fp_promoted_local_reg(vm, var);

@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: a host function that returns `bool`, `char`, `short` or `int` no longer leaves junk in the upper bits of the result, so a false `bool` could test true on x86_64.
+
 - Changed: `MakeVarRef` stops the compile on an unknown name instead of returning `NULL`, which silently built an empty `return`. Use `FindGlobal` to probe.
 
 - Fixed: code built by a file-scope comptime call can name a runtime global with `MakeVarRef` or `Quote()`. `static` and `constexpr` globals cannot be named this way.

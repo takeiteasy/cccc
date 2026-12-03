@@ -1841,6 +1841,8 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                     emit_word(vm, nargs);
                     emit_i64(vm, (long long)double_arg_mask);
                     emit_i64(vm, (long long)float_arg_mask);
+                    if (dest_reg != REG_ZERO)
+                        emit_normalize_scalar(vm, node->ty, REG_A0);
                 }
 
                 if (num_stack_args > 0) {
@@ -2248,7 +2250,9 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                     // (bit-pattern in REG_A0+, matching the internal-call ABI
                     // above) and select ffi_prep_cif_var for the callee).
                     emit(vm, CALLN);
-                    emit_word(vm, ENCODE_R(r_fn));
+                    emit_word(vm, ENCODE_R(r_fn) |
+                                      ((InstrWord)cc_scalar_ext_code(node->ty)
+                                       << CALLN_EXT_SHIFT));
                     emit_word(
                         vm,
                         ((InstrWord)(node->ty->kind == TY_FLOAT ? 0
