@@ -104,6 +104,7 @@ static const BuiltinDef builtins[] = {
     {"__c11_atomic_fetch_or"},
     {"__c11_atomic_fetch_sub"},
     {"__c11_atomic_fetch_xor"},
+    {"__cccc_compare"},
     {"__cccc_reflect"},
 };
 

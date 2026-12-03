@@ -90,6 +90,13 @@
 #include <stdint.h>
 #include <string.h>
 
+/*! @brief `a <=> b` is -1, 0 or 1; `^^name` is `__cccc_reflect(name)`. Both are
+ *  also defined for runtime code without this header. */
+#ifndef CCCC_REFLECTION_PROTOTYPES_ONLY
+[[cccc::operator("<=>", infix, above("<"), none, __cccc_compare)]];
+[[cccc::operator("^^", prefix, __cccc_reflect)]];
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif

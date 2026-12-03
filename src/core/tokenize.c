@@ -2382,6 +2382,9 @@ static AttrOut classify_attr(VirtualMachine *vm, const AttrItem *it,
                     it->ns ? (size_t)it->ns->len : 0))
         return (AttrOut){attr_ns_is(it->ns, "cccc") ? OUT_DROP : OUT_C23,
                          it->ns};
+    // The uses stay in the output, so their definition does too.
+    if (known && (known->flags & ATTR_OUT_KEEP))
+        return (AttrOut){OUT_C23, it->ns};
     int home = attr_output_home(name, strlen(name));
     if (known && (known->flags & ATTR_OUT_GNU_VENDOR) &&
         attr_is_vendor_spelling(bracketed, it->ns ? it->ns->loc : NULL,

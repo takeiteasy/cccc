@@ -51,7 +51,7 @@ bool is_typename_ex(VirtualMachine *vm, Token *tok, bool allow_splice) {
     // typedef the demand-driven declaration index has seen but not yet
     // spliced in. Retry find_typedef() once after a successful splice --
     // deliberately NOT folded into find_typedef() itself, since the
-    // ^^Name reflection operator (reflect_name(), parse_postfix.c)
+    // ^^Name reflection operator (cc_reflect_name(), parse_postfix.c)
     // call find_typedef() directly to reach into the *runtime*
     // Obj/Type tables, which must never be redirected through this index.
     if (allow_splice &&

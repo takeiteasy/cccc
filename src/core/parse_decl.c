@@ -2140,6 +2140,11 @@ static Token *parse_file_scope_decls(VirtualMachine *vm, Token *tok) {
             }
         }
 
+        if (cc_is_operator_decl(tok)) {
+            tok = cc_parse_operator_decl(vm, tok);
+            continue;
+        }
+
         VarAttr attr   = {};
         attr.decl_start = tok;
         Type   *basety = declspec(vm, &tok, tok, &attr);
@@ -2348,7 +2353,7 @@ Obj *parse(VirtualMachine *vm, Token *tok) {
 // the runtime TU's own file scope still being reachable when it does its
 // own enter_scope() -- a macro function's body can reference a runtime
 // global via the `^^identifier` reflect operator (parse_postfix.c's
-// reflect_name(), resolved through find_var() at parse time), and
+// cc_reflect_name(), resolved through find_var() at parse time), and
 // compile_macro_program runs after every real TU has already been parsed
 // (cc_expand_macros, called from main.c after cc_link_progs). parse() itself
 // therefore must not leave_scope() unconditionally, and neither can cc_parse()

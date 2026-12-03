@@ -537,11 +537,120 @@ Node *assign(VirtualMachine *vm, Token **rest, Token *tok) {
     return node;
 }
 
+// ---------------------------------------------------------------------------
+// User infix operators (parse_operator.c). A C level reaches the one below it
+// through that level's gap, which climbs the user operators between the two;
+// one sharing a C level is applied by that level's loop.
+// ---------------------------------------------------------------------------
+
+typedef Node *ParseLevel(VirtualMachine *vm, Token **rest, Token *tok);
+
+// Applies the user operators from `min` up to but excluding `max` to `lhs`.
+static Node *climb(VirtualMachine *vm, Token **rest, Token *tok, Node *lhs,
+                   int min, int max, ParseLevel *operand) {
+    for (;;) {
+        Token             *start = tok, *after;
+        const OperatorDef *op    = cc_operator_at(vm, tok, OP_INFIX, &after);
+        if (!op || op->level < min || op->level >= max) {
+            *rest = tok;
+            return lhs;
+        }
+        Node *rhs = operand(vm, &tok, after);
+        for (;;) {
+            const OperatorDef *next = cc_operator_at(vm, tok, OP_INFIX, NULL);
+            if (!next || next->level >= max)
+                break;
+            if (next->level > op->level)
+                rhs = climb(vm, &tok, tok, rhs, op->level + 1, max, operand);
+            else if (next->level == op->level && op->assoc == OP_RIGHT)
+                rhs = climb(vm, &tok, tok, rhs, op->level, max, operand);
+            else
+                break;
+        }
+        lhs = cc_operator_use(vm, op, lhs, rhs, start);
+        const OperatorDef *next = cc_operator_at(vm, tok, OP_INFIX, NULL);
+        if (op->assoc == OP_NONASSOC && next && next->level == op->level)
+            error_tok(vm, tok, "%s does not associate; parenthesize",
+                      next->spelling);
+    }
+}
+
+static Node *user_gap(VirtualMachine *vm, Token **rest, Token *tok, int lower,
+                      int upper, ParseLevel *operand) {
+    Node *node = operand(vm, &tok, tok);
+    return climb(vm, rest, tok, node, lower + 1, upper, operand);
+}
+
+// In a C level's loop: applies an operator joining `LEVEL`, and ends the loop
+// at one that binds elsewhere, so no C operator takes part of its spelling.
+#define USER_OP_STEP(LEVEL, OPERAND)                                           \
+    {                                                                          \
+        Token             *after_;                                             \
+        const OperatorDef *op_ =                                               \
+            cc_operator_at(vm, tok, OP_INFIX, &after_);                        \
+        if (op_) {                                                             \
+            if (op_->level != (LEVEL)) {                                       \
+                *rest = tok;                                                   \
+                return node;                                                   \
+            }                                                                  \
+            Token *op_tok_ = tok;                                              \
+            Node  *rhs_    = OPERAND(vm, &tok, after_);                        \
+            node = cc_operator_use(vm, op_, node, rhs_, op_tok_);              \
+            continue;                                                          \
+        }                                                                      \
+    }                                                                          \
+    (void)0
+
+static Node *logor(VirtualMachine *vm, Token **rest, Token *tok);
+static Node *logand(VirtualMachine *vm, Token **rest, Token *tok);
+static Node *bitor(VirtualMachine *vm, Token **rest, Token *tok);
+static Node *bitxor(VirtualMachine *vm, Token **rest, Token *tok);
+static Node *bitand(VirtualMachine *vm, Token **rest, Token *tok);
+static Node *equality(VirtualMachine *vm, Token **rest, Token *tok);
+static Node *relational(VirtualMachine *vm, Token **rest, Token *tok);
+static Node *shift(VirtualMachine *vm, Token **rest, Token *tok);
+static Node *add(VirtualMachine *vm, Token **rest, Token *tok);
+static Node *mul(VirtualMachine *vm, Token **rest, Token *tok);
+
+static Node *logor_gap(VirtualMachine *vm, Token **rest, Token *tok) {
+    return user_gap(vm, rest, tok, 0, 30, logor);
+}
+static Node *logand_gap(VirtualMachine *vm, Token **rest, Token *tok) {
+    return user_gap(vm, rest, tok, 30, 40, logand);
+}
+static Node *bitor_gap(VirtualMachine *vm, Token **rest, Token *tok) {
+    return user_gap(vm, rest, tok, 40, 50, bitor);
+}
+static Node *bitxor_gap(VirtualMachine *vm, Token **rest, Token *tok) {
+    return user_gap(vm, rest, tok, 50, 60, bitxor);
+}
+static Node *bitand_gap(VirtualMachine *vm, Token **rest, Token *tok) {
+    return user_gap(vm, rest, tok, 60, 70, bitand);
+}
+static Node *equality_gap(VirtualMachine *vm, Token **rest, Token *tok) {
+    return user_gap(vm, rest, tok, 70, 80, equality);
+}
+static Node *relational_gap(VirtualMachine *vm, Token **rest, Token *tok) {
+    return user_gap(vm, rest, tok, 80, 90, relational);
+}
+static Node *shift_gap(VirtualMachine *vm, Token **rest, Token *tok) {
+    return user_gap(vm, rest, tok, 90, 110, shift);
+}
+static Node *add_gap(VirtualMachine *vm, Token **rest, Token *tok) {
+    return user_gap(vm, rest, tok, 110, 120, add);
+}
+static Node *mul_gap(VirtualMachine *vm, Token **rest, Token *tok) {
+    return user_gap(vm, rest, tok, 120, 130, mul);
+}
+static Node *cast_gap(VirtualMachine *vm, Token **rest, Token *tok) {
+    return user_gap(vm, rest, tok, 130, 1000, cast);
+}
+
 static Node *logor(VirtualMachine *vm, Token **rest, Token *tok);
 
 // conditional = logor ("?" expr? ":" conditional)?
 Node *conditional(VirtualMachine *vm, Token **rest, Token *tok) {
-    Node *cond = logor(vm, &tok, tok);
+    Node *cond = logor_gap(vm, &tok, tok);
 
     if (!equal(tok, "?")) {
         *rest = tok;
@@ -639,8 +748,11 @@ static Node *logand(VirtualMachine *vm, Token **rest, Token *tok);
 
 // logor = logand ("||" logand)*
 static Node *logor(VirtualMachine *vm, Token **rest, Token *tok) {
-    Node *node = logand(vm, &tok, tok);
-    while (equal(tok, "||")) {
+    Node *node = logand_gap(vm, &tok, tok);
+    for (;;) {
+        USER_OP_STEP(30, logand_gap);
+        if (!equal(tok, "||"))
+            break;
         Token *start = tok;
         // DCE-aware suppression: true || chk() — RHS is statically dead.
         // static_branch_value handles both Tier-1 (const) and Tier-2
@@ -649,7 +761,7 @@ static Node *logor(VirtualMachine *vm, Token **rest, Token *tok) {
             vm->compiler.saw_diag_attr && static_branch_value(vm, node) == 1;
         if (rhs_dead)
             vm->compiler.dead_code_depth++;
-        Node *rhs = logand(vm, &tok, tok->next);
+        Node *rhs = logand_gap(vm, &tok, tok->next);
         if (rhs_dead)
             vm->compiler.dead_code_depth--;
         if (vm->compiler.warnings & CCCC_WARN_LOGICAL_OP) {
@@ -670,15 +782,18 @@ static Node *bitor(VirtualMachine *vm, Token **rest, Token *tok);
 
 // logand = bitor ("&&" bitor)*
 static Node *logand(VirtualMachine *vm, Token **rest, Token *tok) {
-    Node *node = bitor(vm, &tok, tok);
-    while (equal(tok, "&&")) {
+    Node *node = bitor_gap(vm, &tok, tok);
+    for (;;) {
+        USER_OP_STEP(40, bitor_gap);
+        if (!equal(tok, "&&"))
+            break;
         Token *start = tok;
         // DCE-aware suppression: false && chk() — RHS is statically dead.
         bool rhs_dead =
             vm->compiler.saw_diag_attr && static_branch_value(vm, node) == 0;
         if (rhs_dead)
             vm->compiler.dead_code_depth++;
-        Node *rhs = bitor(vm, &tok, tok->next);
+        Node *rhs = bitor_gap(vm, &tok, tok->next);
         if (rhs_dead)
             vm->compiler.dead_code_depth--;
         if (vm->compiler.warnings & CCCC_WARN_LOGICAL_OP) {
@@ -699,10 +814,13 @@ static Node *bitxor(VirtualMachine *vm, Token **rest, Token *tok);
 
 // bitor = bitxor ("|" bitxor)*
 static Node *bitor(VirtualMachine *vm, Token **rest, Token *tok) {
-    Node *node = bitxor(vm, &tok, tok);
-    while (equal(tok, "|")) {
+    Node *node = bitxor_gap(vm, &tok, tok);
+    for (;;) {
+        USER_OP_STEP(50, bitxor_gap);
+        if (!equal(tok, "|"))
+            break;
         Token *start = tok;
-        node = binary_op(vm, ND_BITOR, "|", node, bitxor(vm, &tok, tok->next),
+        node = binary_op(vm, ND_BITOR, "|", node, bitxor_gap(vm, &tok, tok->next),
                          start);
     }
     *rest = tok;
@@ -713,10 +831,13 @@ static Node *bitand(VirtualMachine *vm, Token **rest, Token *tok);
 
 // bitxor = bitand ("^" bitand)*
 static Node *bitxor(VirtualMachine *vm, Token **rest, Token *tok) {
-    Node *node = bitand(vm, &tok, tok);
-    while (equal(tok, "^")) {
+    Node *node = bitand_gap(vm, &tok, tok);
+    for (;;) {
+        USER_OP_STEP(60, bitand_gap);
+        if (!equal(tok, "^"))
+            break;
         Token *start = tok;
-        node = binary_op(vm, ND_BITXOR, "^", node, bitand(vm, &tok, tok->next),
+        node = binary_op(vm, ND_BITXOR, "^", node, bitand_gap(vm, &tok, tok->next),
                          start);
     }
     *rest = tok;
@@ -727,11 +848,14 @@ static Node *equality(VirtualMachine *vm, Token **rest, Token *tok);
 
 // bitand = equality ("&" equality)*
 static Node *bitand(VirtualMachine *vm, Token **rest, Token *tok) {
-    Node *node = equality(vm, &tok, tok);
-    while (equal(tok, "&")) {
+    Node *node = equality_gap(vm, &tok, tok);
+    for (;;) {
+        USER_OP_STEP(70, equality_gap);
+        if (!equal(tok, "&"))
+            break;
         Token *start = tok;
         node         = binary_op(vm, ND_BITAND, "&", node,
-                                 equality(vm, &tok, tok->next), start);
+                                 equality_gap(vm, &tok, tok->next), start);
     }
     *rest = tok;
     return node;
@@ -753,7 +877,7 @@ static bool is_aggregate(Type *ty);
 
 // A comparison of lhs and rhs. A struct or union operand has no built-in
 // comparison. `swap` stores `a > b` as `b < a`.
-static Node *new_comparison(VirtualMachine *vm, const char *sym, NodeKind kind,
+Node *new_comparison(VirtualMachine *vm, const char *sym, NodeKind kind,
                             bool swap, Node *lhs, Node *rhs, Token *tok) {
     add_type(vm, lhs);
     add_type(vm, rhs);
@@ -765,13 +889,14 @@ static Node *new_comparison(VirtualMachine *vm, const char *sym, NodeKind kind,
 
 // equality = relational ("==" relational | "!=" relational)*
 static Node *equality(VirtualMachine *vm, Token **rest, Token *tok) {
-    Node *node = relational(vm, &tok, tok);
+    Node *node = relational_gap(vm, &tok, tok);
 
     for (;;) {
+        USER_OP_STEP(80, relational_gap);
         Token *start = tok;
 
         if (equal(tok, "==")) {
-            Node *rhs = relational(vm, &tok, tok->next);
+            Node *rhs = relational_gap(vm, &tok, tok->next);
             if (vm->compiler.warnings & CCCC_WARN_FLOAT_EQUAL) {
                 add_type(vm, node);
                 add_type(vm, rhs);
@@ -803,7 +928,7 @@ static Node *equality(VirtualMachine *vm, Token **rest, Token *tok) {
         }
 
         if (equal(tok, "!=")) {
-            Node *rhs = relational(vm, &tok, tok->next);
+            Node *rhs = relational_gap(vm, &tok, tok->next);
             if (vm->compiler.warnings & CCCC_WARN_FLOAT_EQUAL) {
                 add_type(vm, node);
                 add_type(vm, rhs);
@@ -843,13 +968,14 @@ static Node *shift(VirtualMachine *vm, Token **rest, Token *tok);
 
 // relational = shift ("<" shift | "<=" shift | ">" shift | ">=" shift)*
 static Node *relational(VirtualMachine *vm, Token **rest, Token *tok) {
-    Node *node = shift(vm, &tok, tok);
+    Node *node = shift_gap(vm, &tok, tok);
 
     for (;;) {
+        USER_OP_STEP(90, shift_gap);
         Token *start = tok;
 
         if (equal(tok, "<")) {
-            Node *rhs = shift(vm, &tok, tok->next);
+            Node *rhs = shift_gap(vm, &tok, tok->next);
             if (vm->compiler.warnings & CCCC_WARN_TAUTOLOGICAL_COMPARE) {
                 add_type(vm, node);
                 add_type(vm, rhs);
@@ -881,7 +1007,7 @@ static Node *relational(VirtualMachine *vm, Token **rest, Token *tok) {
         }
 
         if (equal(tok, "<=")) {
-            Node *rhs = shift(vm, &tok, tok->next);
+            Node *rhs = shift_gap(vm, &tok, tok->next);
             if (vm->compiler.warnings & CCCC_WARN_TAUTOLOGICAL_COMPARE) {
                 add_type(vm, node);
                 add_type(vm, rhs);
@@ -908,7 +1034,7 @@ static Node *relational(VirtualMachine *vm, Token **rest, Token *tok) {
         }
 
         if (equal(tok, ">")) {
-            Node *rhs = shift(vm, &tok, tok->next);
+            Node *rhs = shift_gap(vm, &tok, tok->next);
             if (vm->compiler.warnings & CCCC_WARN_TAUTOLOGICAL_COMPARE) {
                 add_type(vm, node);
                 add_type(vm, rhs);
@@ -941,7 +1067,7 @@ static Node *relational(VirtualMachine *vm, Token **rest, Token *tok) {
         }
 
         if (equal(tok, ">=")) {
-            Node *rhs = shift(vm, &tok, tok->next);
+            Node *rhs = shift_gap(vm, &tok, tok->next);
             if (vm->compiler.warnings & CCCC_WARN_TAUTOLOGICAL_COMPARE) {
                 add_type(vm, node);
                 add_type(vm, rhs);
@@ -982,13 +1108,14 @@ static Node *add(VirtualMachine *vm, Token **rest, Token *tok);
 
 // shift = add ("<<" add | ">>" add)*
 static Node *shift(VirtualMachine *vm, Token **rest, Token *tok) {
-    Node *node = add(vm, &tok, tok);
+    Node *node = add_gap(vm, &tok, tok);
 
     for (;;) {
+        USER_OP_STEP(110, add_gap);
         Token *start = tok;
 
         if (equal(tok, "<<")) {
-            Node *rhs = add(vm, &tok, tok->next);
+            Node *rhs = add_gap(vm, &tok, tok->next);
             // Check for error types
             add_type(vm, node);
             add_type(vm, rhs);
@@ -1026,7 +1153,7 @@ static Node *shift(VirtualMachine *vm, Token **rest, Token *tok) {
         }
 
         if (equal(tok, ">>")) {
-            Node *rhs = add(vm, &tok, tok->next);
+            Node *rhs = add_gap(vm, &tok, tok->next);
             // Check for error types
             add_type(vm, node);
             add_type(vm, rhs);
@@ -1300,18 +1427,19 @@ static Node *mul(VirtualMachine *vm, Token **rest, Token *tok);
 
 // add = mul ("+" mul | "-" mul)*
 static Node *add(VirtualMachine *vm, Token **rest, Token *tok) {
-    Node *node = mul(vm, &tok, tok);
+    Node *node = mul_gap(vm, &tok, tok);
 
     for (;;) {
+        USER_OP_STEP(120, mul_gap);
         Token *start = tok;
 
         if (equal(tok, "+")) {
-            node = new_add(vm, node, mul(vm, &tok, tok->next), start);
+            node = new_add(vm, node, mul_gap(vm, &tok, tok->next), start);
             continue;
         }
 
         if (equal(tok, "-")) {
-            node = new_sub(vm, node, mul(vm, &tok, tok->next), start);
+            node = new_sub(vm, node, mul_gap(vm, &tok, tok->next), start);
             continue;
         }
 
@@ -1322,13 +1450,14 @@ static Node *add(VirtualMachine *vm, Token **rest, Token *tok) {
 
 // mul = cast ("*" cast | "/" cast | "%" cast)*
 static Node *mul(VirtualMachine *vm, Token **rest, Token *tok) {
-    Node *node = cast(vm, &tok, tok);
+    Node *node = cast_gap(vm, &tok, tok);
 
     for (;;) {
+        USER_OP_STEP(130, cast_gap);
         Token *start = tok;
 
         if (equal(tok, "*")) {
-            Node *rhs = cast(vm, &tok, tok->next);
+            Node *rhs = cast_gap(vm, &tok, tok->next);
             // Check for error types
             add_type(vm, node);
             add_type(vm, rhs);
@@ -1342,7 +1471,7 @@ static Node *mul(VirtualMachine *vm, Token **rest, Token *tok) {
         }
 
         if (equal(tok, "/")) {
-            Node *rhs = cast(vm, &tok, tok->next);
+            Node *rhs = cast_gap(vm, &tok, tok->next);
             // Check for error types
             add_type(vm, node);
             add_type(vm, rhs);
@@ -1356,7 +1485,7 @@ static Node *mul(VirtualMachine *vm, Token **rest, Token *tok) {
         }
 
         if (equal(tok, "%")) {
-            Node *rhs = cast(vm, &tok, tok->next);
+            Node *rhs = cast_gap(vm, &tok, tok->next);
             // Check for error types
             add_type(vm, node);
             add_type(vm, rhs);

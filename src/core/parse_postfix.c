@@ -31,13 +31,9 @@ static void check_unary_operand(VirtualMachine *vm, const char *sym,
         error_tok(vm, tok, "invalid operand to unary %s", sym);
 }
 
-// __cccc_reflect(name): a typedef or tag becomes a `Type *`, a variable or
-// function an `Obj *`, both resolved at parse time to a pointer constant.
-static Node *reflect_name(VirtualMachine *vm, Token **rest, Token *tok) {
-    Token *name = skip(vm, tok->next, "(");
+Node *cc_reflect_name(VirtualMachine *vm, Token *name) {
     if (name->kind != TK_IDENT)
         error_tok(vm, name, "__cccc_reflect expects a name");
-    Token *close = skip(vm, name->next, ")");
 
     // Look up the handle typedefs from reflection.h; fall back to void *.
     Token type_name = {.kind = TK_IDENT, .loc = "Type", .len = 4};
@@ -48,25 +44,42 @@ static Node *reflect_name(VirtualMachine *vm, Token **rest, Token *tok) {
         found_ty = find_tag(vm, name);
     if (found_ty) {
         cc_note_comptime_handle(vm, found_ty, CC_H_TYPE);
-        Node *node = new_ulong(vm, (uint64_t)(uintptr_t)found_ty, tok);
+        Node *node = new_ulong(vm, (uint64_t)(uintptr_t)found_ty, name);
         Type *meta = find_typedef(vm, &type_name);
         node->ty   = meta ? pointer_to(vm, meta) : pointer_to(vm, ty_void);
-        *rest      = close;
         return node;
     }
 
     VarScope *vs = find_var(vm, name);
     if (vs && vs->var) {
         cc_note_comptime_handle(vm, vs->var, CC_H_OBJ);
-        Node *node = new_ulong(vm, (uint64_t)(uintptr_t)vs->var, tok);
+        Node *node = new_ulong(vm, (uint64_t)(uintptr_t)vs->var, name);
         Type *meta = find_typedef(vm, &obj_name);
         node->ty   = meta ? pointer_to(vm, meta) : pointer_to(vm, ty_void);
-        *rest      = close;
         return node;
     }
 
     error_tok(vm, name, "__cccc_reflect(%.*s): unknown name", name->len,
               name->loc);
+}
+
+// __cccc_reflect(name): a typedef or tag becomes a `Type *`, a variable or
+// function an `Obj *`, both resolved at parse time to a pointer constant.
+static Node *reflect_call(VirtualMachine *vm, Token **rest, Token *tok) {
+    Token *name = skip(vm, tok->next, "(");
+    Node  *node = cc_reflect_name(vm, name);
+    *rest       = skip(vm, name->next, ")");
+    return node;
+}
+
+static Node *compare_call(VirtualMachine *vm, Token **rest, Token *tok) {
+    Token *t   = skip(vm, tok->next, "(");
+    Node  *lhs = assign(vm, &t, t);
+    Node  *rhs = assign(vm, &t, skip(vm, t, ","));
+    *rest      = skip(vm, t, ")");
+    static const OperatorDef compare = {.spelling = "__cccc_compare",
+                                        .callee   = OP_CALL_COMPARE};
+    return cc_operator_use(vm, &compare, lhs, rhs, tok);
 }
 
 static Node *static_objsize(VirtualMachine *vm, Node *ptr, long long type_arg,
@@ -244,11 +257,25 @@ Node *cc_objsize_query(VirtualMachine *vm, Node *ptr, int64_t type,
 //       | ("++" | "--") unary
 //       | "&&" ident
 //       | "__cccc_reflect" "(" ident ")"
+//       | "__cccc_compare" "(" assign "," assign ")"
+//       | user-prefix-operator cast
 //       | "^" block-literal  (Apple blocks extension)
 //       | postfix
 Node *unary(VirtualMachine *vm, Token **rest, Token *tok) {
     if (equal(tok, "__cccc_reflect"))
-        return reflect_name(vm, rest, tok);
+        return reflect_call(vm, rest, tok);
+    if (equal(tok, "__cccc_compare"))
+        return compare_call(vm, rest, tok);
+
+    // Before the block check: `^^` is not a block.
+    Token             *after;
+    const OperatorDef *op = cc_operator_at(vm, tok, OP_PREFIX, &after);
+    if (op && op->callee == OP_CALL_REFLECT) {
+        *rest = after->next;
+        return cc_reflect_name(vm, after);
+    }
+    if (op)
+        return cc_operator_use(vm, op, cast(vm, rest, after), NULL, tok);
 
     // Apple blocks: ^{ ... } or ^(params){ ... } or ^returntype(params){ ... }
     if (equal(tok, "^") && tok->next &&
@@ -649,6 +676,14 @@ static Node *postfix(VirtualMachine *vm, Token **rest, Token *tok) {
     }
 
     for (;;) {
+        Token             *after;
+        const OperatorDef *op = cc_operator_at(vm, tok, OP_POSTFIX, &after);
+        if (op) {
+            node = cc_operator_use(vm, op, node, NULL, tok);
+            tok  = after;
+            continue;
+        }
+
         if (equal(tok, "(")) {
             // Check if this is a block invocation
             add_type(vm, node);
@@ -1456,6 +1491,18 @@ Node *call_finish(VirtualMachine *vm, Node *fn, Type *ty, Node *args,
         node_misc_mut(vm, node)->ret_buffer = new_lvar(vm, "", 0, node->ty);
         node_misc(node)->ret_buffer->is_ret_buffer = true;
     }
+    return node;
+}
+
+Node *cc_new_macro_call(VirtualMachine *vm, MacroFn *pm, Token *tok, Node *args,
+                        int arg_count) {
+    Node *node                               = new_node(vm, ND_MACRO_CALL, tok);
+    node_misc_mut(vm, node)->macro_name      = pm->name;
+    node->args                               = args;
+    node_misc_mut(vm, node)->macro_arg_count = arg_count;
+    node_misc_mut(vm, node)->macro_scope     = vm->compiler.scope;
+    // Type will be determined after macro expansion
+    node->ty = ty_long; // Placeholder - macros return Node* (pointer)
     return node;
 }
 
@@ -2985,7 +3032,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         // non-local, non-function global that isn't actually part of this
         // macro program's own (freshly nulled-and-rebuilt) global list, and
         // let it fall through to the ordinary undefined-variable path below.
-        // The ^^symbol reflection path (reflect_name()) is deliberately exempt:
+        // The ^^symbol reflection path (cc_reflect_name()) is deliberately exempt:
         // reaching into the runtime Obj table for its address is that path's
         // entire purpose.
         if (vm->compiler.in_macro_mode && sc && sc->var && !sc->var->is_local &&
@@ -3153,17 +3200,9 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
                     arg_count++;
                 }
                 cc_check_macro_arity(vm, pm, macro_tok, arg_count);
-                *rest                 = tok->next; // Skip ')'
-
-                Node *node            = new_node(vm, ND_MACRO_CALL, macro_tok);
-                node_misc_mut(vm, node)->macro_name      = pm->name;
-                node->args            = head.next;
-                node_misc_mut(vm, node)->macro_arg_count = arg_count;
-                node_misc_mut(vm, node)->macro_scope     = vm->compiler.scope;
-                // Type will be determined after macro expansion
-                node->ty =
-                    ty_long; // Placeholder - macros return Node* (pointer)
-                return node;
+                *rest = tok->next; // Skip ')'
+                return cc_new_macro_call(vm, pm, macro_tok, head.next,
+                                         arg_count);
             }
         }
 

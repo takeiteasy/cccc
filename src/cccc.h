@@ -2260,6 +2260,7 @@ struct Scope {
     HashMap var_map;    // O(1) name lookup; NULL buckets = use linear fallback
     HashMap tag_map;
     struct Scope *owned_next; // Compiler.all_scopes chain; see new_scope()
+    struct OperatorDef *operators; // file scopes only; parse_operator.c
 };
 
 /*!
@@ -3038,6 +3039,7 @@ typedef struct Compiler {
         comptime_decl_index; // name (ordinary namespace) -> ComptimeDecl* chain
     HashMap comptime_tag_index; // name (tag namespace: struct/union/enum) ->
                                 // ComptimeDecl* chain
+    bool    operator_first[256]; // first characters of user operator spellings
     HashMap comptime_decl_ends; // last token of an indexed decl -> ComptimeDecl*
     bool    has_comptime_decl_index; // True once the index above has been built
                                      // for this compile

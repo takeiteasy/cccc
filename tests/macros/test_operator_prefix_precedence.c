@@ -1,0 +1,6 @@
+// EXPECT_COMPILE_ERROR
+// CCCC_EXPECT_STDERR: a prefix operator takes no precedence or associativity
+
+static int f(int a, int b) { return a - b; }
+[[cccc::operator("<!>", prefix, above("*"), f)]];
+int main(void) { return 42; }

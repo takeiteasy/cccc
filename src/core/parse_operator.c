@@ -1,0 +1,458 @@
+/*
+ CCCC: Comprehensiev C Compensation Compiler
+
+ Copyright (C) 2025 George Watson
+
+ This program is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+
+ This program is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+// User-defined operators: `[[cccc::operator(...)]];` definitions, matching a
+// spelling against the token stream and lowering a use to its callee.
+
+#include "./parse_internal.h"
+
+static const struct {
+    const char *op;
+    int         level;
+} c_levels[] = {
+    {"*", 130}, {"/", 130},  {"%", 130},  {"+", 120}, {"-", 120},
+    {"<<", 110}, {">>", 110}, {"<", 90},  {">", 90},  {"<=", 90},
+    {">=", 90},  {"==", 80},  {"!=", 80}, {"&", 70},  {"^", 60},
+    {"|", 50},   {"&&", 40},  {"||", 30},
+};
+
+// The distinct levels above, tightest first, with the ends `above("*")` and
+// `below("||")` measure against.
+static const int level_ladder[] = {150, 130, 120, 110, 90, 80,
+                                   70,  60,  50,  40,  30, 10};
+
+static const OperatorDef builtin_operators[] = {
+    {.spelling = "<=>",
+     .fixity   = OP_INFIX,
+     .level    = 100,
+     .assoc    = OP_NONASSOC,
+     .callee   = OP_CALL_COMPARE},
+    {.spelling = "^^", .fixity = OP_PREFIX, .callee = OP_CALL_REFLECT},
+};
+
+#define N_BUILTIN_OPERATORS                                                    \
+    (sizeof builtin_operators / sizeof *builtin_operators)
+
+// ---------------------------------------------------------------------------
+// Matching
+// ---------------------------------------------------------------------------
+
+// The token after `s` when adjacent punctuators from `tok` spell it.
+static Token *match_spelling(Token *tok, const char *s) {
+    size_t len = strlen(s), pos = 0;
+    Token *t = tok;
+    while (pos < len) {
+        if (t->kind != TK_PUNCT || (t != tok && t->has_space) ||
+            (size_t)t->len > len - pos ||
+            strncmp(t->loc, s + pos, (size_t)t->len) != 0)
+            return NULL;
+        pos += (size_t)t->len;
+        t = t->next;
+    }
+    return t;
+}
+
+// The longest operator of `fixity` spelled at `tok`.
+const OperatorDef *cc_operator_at(VirtualMachine *vm, Token *tok,
+                                  OperatorFixity fixity, Token **rest) {
+    if (tok->kind != TK_PUNCT)
+        return NULL;
+    unsigned char c = (unsigned char)tok->loc[0];
+    if (c != '<' && c != '^' && !vm->compiler.operator_first[c])
+        return NULL;
+
+    const OperatorDef *best     = NULL;
+    Token             *best_end = NULL;
+    size_t             best_len = 0;
+
+#define CONSIDER(def)                                                          \
+    do {                                                                       \
+        const OperatorDef *c_ = (def);                                          \
+        Token             *end;                                                \
+        if (c_->fixity == fixity && strlen(c_->spelling) > best_len &&           \
+            (end = match_spelling(tok, c_->spelling))) {                        \
+            best     = c_;                                                      \
+            best_end = end;                                                    \
+            best_len = strlen(c_->spelling);                                    \
+        }                                                                      \
+    } while (0)
+
+    for (Scope *sc = vm->compiler.scope; sc; sc = sc->next) {
+        for (const OperatorDef *d = sc->operators; d; d = d->next)
+            CONSIDER(d);
+        // The comptime program does not see the runtime file's definitions.
+        if (vm->compiler.in_macro_mode && sc == vm->compiler.macro_file_scope)
+            break;
+    }
+    for (size_t i = 0; i < N_BUILTIN_OPERATORS; i++)
+        CONSIDER(&builtin_operators[i]);
+#undef CONSIDER
+
+    if (best && rest)
+        *rest = best_end;
+    return best;
+}
+
+// ---------------------------------------------------------------------------
+// Definitions
+// ---------------------------------------------------------------------------
+
+static bool in_list(const char *s, size_t len, const char *const *list) {
+    for (; *list; list++)
+        if (strlen(*list) == len && strncmp(s, *list, len) == 0)
+            return true;
+    return false;
+}
+
+// The length of the C punctuator at the start of `s`.
+static size_t c_punct_len(const char *s) {
+    static const char *const multi[] = {
+        "...", "<<=", ">>=", "==", "!=", "<=", ">=", "->", "+=", "-=", "*=",
+        "/=",  "++",  "--",  "%=", "&=", "|=", "^=", "&&", "||", "<<", ">>",
+    };
+    for (size_t i = 0; i < sizeof multi / sizeof *multi; i++)
+        if (strncmp(s, multi[i], strlen(multi[i])) == 0)
+            return strlen(multi[i]);
+    return 1;
+}
+
+static void check_spelling(VirtualMachine *vm, Token *tok, const char *s,
+                           OperatorFixity fixity) {
+    // Tokens that may follow an operand, and those that may start one.
+    static const char *const after_operand[] = {
+        "+",  "-",  "*",  "/",  "%",  "<<",  ">>",  "<",  ">",  "<=",
+        ">=", "==", "!=", "&",  "^",  "|",   "&&",  "||", "=",  "+=",
+        "-=", "*=", "/=", "%=", "<<=", ">>=", "&=", "^=", "|=", "?",
+        ":",  ".",  "->", "++", "--", NULL};
+    static const char *const prefix_ops[] = {"+",  "-",  "&",  "*",  "!",
+                                             "~",  "++", "--", "&&", NULL};
+
+    if (!*s)
+        error_tok(vm, tok, "empty operator spelling");
+    if (s[strspn(s, "!%&*+-./:<=>?^|~")])
+        error_tok(vm, tok,
+                  "operator \"%s\": a spelling is made of the characters "
+                  "!%%&*+-./:<=>?^|~",
+                  s);
+    static const char *const banned[] = {"//", "/*", "<:", ":>",
+                                         "<%", "%>", "%:"};
+    for (size_t i = 0; i < sizeof banned / sizeof *banned; i++)
+        if (strstr(s, banned[i]))
+            error_tok(vm, tok, "operator \"%s\": '%s' is a comment or digraph",
+                      s, banned[i]);
+
+    size_t first    = c_punct_len(s);
+    bool   rest_pre = true;
+    for (const char *p = s + first; *p; p += c_punct_len(p))
+        rest_pre &= in_list(p, c_punct_len(p), prefix_ops);
+
+    bool is_c;
+    if (fixity == OP_PREFIX)
+        is_c = strcmp(s, "^") == 0 ||
+               (in_list(s, first, prefix_ops) && rest_pre);
+    else
+        is_c = in_list(s, first, after_operand) && rest_pre;
+    if (is_c)
+        error_tok(vm, tok, "operator \"%s\" already has a meaning in C", s);
+}
+
+static int c_level_of(VirtualMachine *vm, Token *tok) {
+    if (tok->kind != TK_STR)
+        error_tok(vm, tok, "expected a C operator in quotes");
+    for (size_t i = 0; i < sizeof c_levels / sizeof *c_levels; i++)
+        if (strcmp(tok_lit(tok)->str, c_levels[i].op) == 0)
+            return c_levels[i].level;
+    error_tok(vm, tok, "\"%s\" is not a C binary operator", tok_lit(tok)->str);
+    return 0;
+}
+
+static bool is_c_level(int level) {
+    for (size_t i = 0; i < sizeof c_levels / sizeof *c_levels; i++)
+        if (c_levels[i].level == level)
+            return true;
+    return false;
+}
+
+// precedence = integer | ("above" | "below" | "same") "(" string ")"
+static int parse_precedence(VirtualMachine *vm, Token **rest, Token *tok) {
+    if (tok->kind == TK_PP_NUM || tok->kind == TK_NUM) {
+        char *end;
+        long  v = strtol(tok->loc, &end, 0);
+        if (end != tok->loc + tok->len || v < 10 || v > 140)
+            error_tok(vm, tok, "operator precedence must be from 10 to 140");
+        *rest = tok->next;
+        return (int)v;
+    }
+    int rel = equal(tok, "above")   ? 1
+              : equal(tok, "below") ? -1
+              : equal(tok, "same")  ? 0
+                                    : 2;
+    if (rel == 2)
+        error_tok(vm, tok,
+                  "expected a precedence: a number, above(), below() or "
+                  "same()");
+    Token *arg   = skip(vm, tok->next, "(");
+    int    level = c_level_of(vm, arg);
+    *rest        = skip(vm, arg->next, ")");
+    if (!rel)
+        return level;
+    int i = 0;
+    while (level_ladder[i] != level)
+        i++;
+    return (level + level_ladder[i - rel]) / 2;
+}
+
+static bool same_definition(const OperatorDef *a, const OperatorDef *b) {
+    return a->level == b->level && a->assoc == b->assoc &&
+           a->callee == b->callee && a->fn == b->fn && a->macro == b->macro;
+}
+
+// Rejects a definition that disagrees with one already visible. Returns true
+// when it only repeats one.
+static bool check_conflicts(VirtualMachine *vm, Token *tok,
+                            const OperatorDef *def) {
+    size_t             builtin = 0;
+    Scope             *sc      = vm->compiler.scope;
+    const OperatorDef *d       = sc ? sc->operators : NULL;
+    for (;;) {
+        while (!d && sc) {
+            if (vm->compiler.in_macro_mode &&
+                sc == vm->compiler.macro_file_scope)
+                sc = NULL;
+            else
+                sc = sc->next;
+            d = sc ? sc->operators : NULL;
+        }
+        const OperatorDef *other = d;
+        if (other)
+            d = d->next;
+        else if (builtin < N_BUILTIN_OPERATORS)
+            other = &builtin_operators[builtin++];
+        else
+            return false;
+
+        if (strcmp(other->spelling, def->spelling) == 0) {
+            if (other->fixity == def->fixity) {
+                if (same_definition(other, def))
+                    return true;
+                error_tok(vm, tok, "operator \"%s\" is already defined",
+                          def->spelling);
+            }
+            if (other->fixity != OP_PREFIX && def->fixity != OP_PREFIX)
+                error_tok(vm, tok,
+                          "operator \"%s\" cannot be both infix and postfix",
+                          def->spelling);
+        }
+        if (def->fixity == OP_INFIX && other->fixity == OP_INFIX &&
+            other->level == def->level && other->assoc != def->assoc)
+            error_tok(vm, tok,
+                      "operator \"%s\" shares a precedence with \"%s\" but "
+                      "not its associativity",
+                      def->spelling, other->spelling);
+    }
+}
+
+static void resolve_callee(VirtualMachine *vm, Token *tok, OperatorDef *def) {
+    if (equal(tok, "__cccc_reflect")) {
+        if (def->fixity != OP_PREFIX)
+            error_tok(vm, tok, "__cccc_reflect only binds a prefix operator");
+        def->callee = OP_CALL_REFLECT;
+        return;
+    }
+    if (equal(tok, "__cccc_compare")) {
+        if (def->fixity != OP_INFIX)
+            error_tok(vm, tok, "__cccc_compare only binds an infix operator");
+        def->callee = OP_CALL_COMPARE;
+        return;
+    }
+    if (tok->kind != TK_IDENT)
+        error_tok(vm, tok, "expected the operator's function");
+    MacroFn *pm = vm->compiler.in_macro_mode ? NULL : find_macro_fn(vm, tok);
+    if (pm) {
+        def->callee = OP_CALL_MACRO;
+        def->macro  = pm;
+        return;
+    }
+    VarScope *vs = find_var(vm, tok);
+    if (!vs || !vs->var || !vs->var->is_function)
+        error_tok(vm, tok, "operator function '%.*s' is not declared",
+                  tok->len, tok->loc);
+    def->callee = OP_CALL_FUNCTION;
+    def->fn     = vs->var;
+}
+
+bool cc_is_operator_decl(Token *tok) {
+    if (!equal(tok, "[") || !equal(tok->next, "["))
+        return false;
+    Token *ns = tok->next->next;
+    return equal(ns, "cccc") && equal(ns->next, ":") &&
+           equal(ns->next->next, ":") &&
+           equal(ns->next->next->next, "operator");
+}
+
+// "[[" "cccc" "::" "operator" "(" spelling "," fixity ["," precedence
+// ["," associativity]] "," callee ")" "]]" ";"
+Token *cc_parse_operator_decl(VirtualMachine *vm, Token *tok) {
+    Token *name = tok->next->next->next->next->next;
+    Token *str  = skip(vm, name->next, "(");
+    if (str->kind != TK_STR)
+        error_tok(vm, str, "expected the operator's spelling in quotes");
+
+    OperatorDef *def = arena_alloc(&vm->compiler.parser_arena, sizeof *def);
+    memset(def, 0, sizeof *def);
+    def->spelling = arena_strdup(vm, tok_lit(str)->str);
+
+    Token *t = skip(vm, str->next, ",");
+    if (equal(t, "infix"))
+        def->fixity = OP_INFIX;
+    else if (equal(t, "prefix"))
+        def->fixity = OP_PREFIX;
+    else if (equal(t, "postfix"))
+        def->fixity = OP_POSTFIX;
+    else
+        error_tok(vm, t, "expected infix, prefix or postfix");
+    check_spelling(vm, str, def->spelling, def->fixity);
+    t = skip(vm, t->next, ",");
+
+    if (def->fixity == OP_INFIX) {
+        def->level = parse_precedence(vm, &t, t);
+        t          = skip(vm, t, ",");
+        if (equal(t->next, ",")) {
+            if (equal(t, "left"))
+                def->assoc = OP_LEFT;
+            else if (equal(t, "right"))
+                def->assoc = OP_RIGHT;
+            else if (equal(t, "none"))
+                def->assoc = OP_NONASSOC;
+            else
+                error_tok(vm, t, "expected left, right or none");
+            if (def->assoc != OP_LEFT && is_c_level(def->level))
+                error_tok(vm, t,
+                          "an operator joining a C precedence level is left "
+                          "associative");
+            t = t->next->next;
+        }
+    } else if (equal(t->next, ",") || equal(t->next, "(")) {
+        error_tok(vm, t,
+                  "a %s operator takes no precedence or associativity",
+                  def->fixity == OP_PREFIX ? "prefix" : "postfix");
+    }
+
+    resolve_callee(vm, t, def);
+    t = skip(vm, t->next, ")");
+    t = skip(vm, t, "]");
+    t = skip(vm, t, "]");
+    t = skip(vm, t, ";");
+
+    if (!check_conflicts(vm, str, def)) {
+        def->next                    = vm->compiler.scope->operators;
+        vm->compiler.scope->operators = def;
+        vm->compiler.operator_first[(unsigned char)def->spelling[0]] = true;
+    }
+    return t;
+}
+
+// ---------------------------------------------------------------------------
+// Uses
+// ---------------------------------------------------------------------------
+
+// -1, 0 or 1 as `lhs` is below, equal to or above `rhs`.
+static Node *new_threeway(VirtualMachine *vm, Node *lhs, Node *rhs,
+                          Token *tok) {
+    add_type(vm, lhs);
+    add_type(vm, rhs);
+    Type *lt_ty = lhs->ty->kind == TY_ARRAY ? pointer_to(vm, lhs->ty->base)
+                                            : lhs->ty;
+    Type *rt_ty = rhs->ty->kind == TY_ARRAY ? pointer_to(vm, rhs->ty->base)
+                                            : rhs->ty;
+    if (!(is_numeric(lt_ty) || lt_ty->kind == TY_PTR) ||
+        !(is_numeric(rt_ty) || rt_ty->kind == TY_PTR))
+        error_tok(vm, tok, "invalid operands to <=>");
+
+    // Constant operands have no side effects, so each may be written twice and
+    // the result stays a constant expression.
+    Node *set = NULL;
+    if (!is_const_expr(vm, lhs) || !is_const_expr(vm, rhs)) {
+        if (!vm->compiler.current_fn)
+            error_tok(vm, tok, "operands of <=> at file scope must be "
+                               "constant");
+        Obj *a = new_lvar(vm, "", 0, unqualified(vm, lt_ty));
+        Obj *b = new_lvar(vm, "", 0, unqualified(vm, rt_ty));
+        set    = new_binary(
+            vm, ND_COMMA,
+            new_binary(vm, ND_ASSIGN, new_var_node(vm, a, tok), lhs, tok),
+            new_binary(vm, ND_ASSIGN, new_var_node(vm, b, tok), rhs, tok), tok);
+        lhs = new_var_node(vm, a, tok);
+        rhs = new_var_node(vm, b, tok);
+    }
+
+    Node *gt   = new_comparison(vm, "<=>", ND_LT, true, lhs, rhs, tok);
+    Node *lt   = new_comparison(vm, "<=>", ND_LT, false, lhs, rhs, tok);
+    Node *sign = new_binary(vm, ND_SUB, gt, lt, tok);
+    return set ? new_binary(vm, ND_COMMA, set, sign, tok) : sign;
+}
+
+static Node *new_operator_call(VirtualMachine *vm, Obj *fn, Node *args,
+                               Token *tok) {
+    mark_function_referenced(vm, fn);
+    fn->is_used  = true;
+    Node *callee = new_var_node(vm, fn, tok);
+    add_type(vm, callee);
+    Type *ty = call_fn_type(callee);
+
+    CallCheck cc;
+    call_check_begin(&cc, ty);
+    Node  head = {};
+    Node *cur  = &head;
+    for (Node *arg = args, *next; arg; arg = next) {
+        next      = arg->next;
+        arg->next = NULL;
+        add_type(vm, arg);
+        Node *checked = call_check_arg(vm, &cc, arg, tok);
+        if (checked)
+            cur = cur->next = checked;
+    }
+    call_check_end(vm, &cc, tok, cur);
+    return call_finish(vm, callee, ty, head.next, tok, cc.deferred, true);
+}
+
+// The expression a use of `def` stands for. `rhs` is NULL for a prefix or
+// postfix operator; a __cccc_reflect use is built by the parser.
+Node *cc_operator_use(VirtualMachine *vm, const OperatorDef *def, Node *lhs,
+                      Node *rhs, Token *tok) {
+    lhs->next = rhs;
+    if (rhs)
+        rhs->next = NULL;
+    int argc = rhs ? 2 : 1;
+
+    switch (def->callee) {
+        case OP_CALL_COMPARE:
+            lhs->next = NULL;
+            return new_threeway(vm, lhs, rhs, tok);
+        case OP_CALL_FUNCTION:
+            return new_operator_call(vm, def->fn, lhs, tok);
+        case OP_CALL_MACRO:
+            cc_check_macro_arity(vm, def->macro, tok, argc);
+            return cc_new_macro_call(vm, def->macro, tok, lhs, argc);
+        case OP_CALL_REFLECT:
+            break;
+    }
+    error_tok(vm, tok, "invalid use of operator \"%s\"", def->spelling);
+    return NULL;
+}

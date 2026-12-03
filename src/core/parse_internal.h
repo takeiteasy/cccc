@@ -439,6 +439,39 @@ Node *new_var_node(VirtualMachine *vm, Obj *var, Token *tok);
 Node *new_cleanup_decl(VirtualMachine *vm, Obj *var, Token *tok);
 void cleanup_open_after(VirtualMachine *vm, Obj *var, Node *marker, Node *last);
 Node *new_vla_ptr(VirtualMachine *vm, Obj *var, Token *tok);
+
+// parse_operator.c
+typedef enum { OP_INFIX, OP_PREFIX, OP_POSTFIX } OperatorFixity;
+typedef enum { OP_LEFT, OP_RIGHT, OP_NONASSOC } OperatorAssoc;
+typedef enum {
+    OP_CALL_FUNCTION,
+    OP_CALL_MACRO,
+    OP_CALL_REFLECT,
+    OP_CALL_COMPARE,
+} OperatorCallee;
+
+typedef struct OperatorDef {
+    struct OperatorDef *next;
+    const char         *spelling;
+    OperatorFixity      fixity;
+    OperatorAssoc       assoc;
+    int                 level; // infix binding level; higher binds tighter
+    OperatorCallee      callee;
+    Obj                *fn;
+    MacroFn            *macro;
+} OperatorDef;
+
+bool               cc_is_operator_decl(Token *tok);
+Token             *cc_parse_operator_decl(VirtualMachine *vm, Token *tok);
+const OperatorDef *cc_operator_at(VirtualMachine *vm, Token *tok,
+                                  OperatorFixity fixity, Token **rest);
+Node *cc_operator_use(VirtualMachine *vm, const OperatorDef *def, Node *lhs,
+                      Node *rhs, Token *tok);
+Node *cc_new_macro_call(VirtualMachine *vm, MacroFn *pm, Token *tok, Node *args,
+                        int arg_count);
+Node *cc_reflect_name(VirtualMachine *vm, Token *name);
+Node *new_comparison(VirtualMachine *vm, const char *sym, NodeKind kind,
+                     bool swap, Node *lhs, Node *rhs, Token *tok);
 bool node_has_side_effects(Node *n);
 Node *clone_expr_node(VirtualMachine *vm, Node *n);
 bool nodes_structurally_equal(Node *a, Node *b);

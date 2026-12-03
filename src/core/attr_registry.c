@@ -44,6 +44,7 @@
 static const AttrDef attr_table[] = {
     // CCCC-specific (cccc:: scoped); vendor attributes report 1, not a date
     CCCC_ROW("comptime", ATTR_KEYWORD_ALIAS, NULL, ATTR_MARK_COMPTIME),
+    CCCC_ROW("operator", ATTR_OUT_KEEP, attr_operator),
     CCCC_ROW("build", 0, NULL, ATTR_MARK_BUILD),
     CCCC_ROW("build_target", 0, NULL, ATTR_MARK_BUILD_TARGET),
     {"optimize", ATTR_CCCC, true, 1, CCCC_NS | ATTR_NS_GNU,

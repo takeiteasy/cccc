@@ -629,6 +629,7 @@ enum {
     ATTR_KEYWORD_ALIAS = 4, // also spelled `__name` / `__name__` outside [[ ]]
     ATTR_OUT_NO_GNU = 8, // a standard attribute with no GNU form: dropped from
                          // GNU-spelled output
+    ATTR_OUT_KEEP       = 32, // a cccc attribute preprocessed output keeps
     ATTR_OUT_GNU_VENDOR = 16, // the `gnu::`/`clang::`/`__attribute__`
                               // spellings print as GNU; the cccc ones stay
                               // cccc
@@ -687,7 +688,7 @@ AttrApplyFn attr_optimize, attr_cleanup, attr_packed, attr_aligned,
     attr_format, attr_error, attr_warning, attr_warn_unused_result,
     attr_noreturn, attr_nodiscard, attr_fallthrough, attr_no_unique_address,
     attr_pure, attr_const, attr_function_property, attr_gnu_inline, attr_designated_init, attr_unused,
-    attr_deprecated, attr_unavailable, attr_assume;
+    attr_deprecated, attr_unavailable, attr_assume, attr_operator;
 // The attribute `name` (or its `__name__` spelling), or NULL.
 const AttrDef *lookup_attr(const char *name, size_t len);
 // True when `[[ns::name]]` names `a`; `ns` NULL is the unscoped form.
