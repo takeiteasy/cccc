@@ -73,7 +73,7 @@ Constant folding covers integers up to 128 bits. Wider and decimal constant expr
 | VM safety (`-0`..`-3`, detectors, canaries, CFI, `--test-run`) | Cut; returns as a library (m2+), see [Safety](#safety) |
 | VM heap (`-V`), `-T/--thread-safety`, `--trap-fp-divzero` | Kept |
 | Optimiser | Kept; safety-only paths pruned |
-| `-c=native`, `-m`, `-c=generated` | Kept; one portable dialect (C23 + kept GNU subset) |
+| `-c=native`, `-m`, `-c=generated` | Kept; one portable dialect (C23 + kept GNU subset). From m1 a bare `cccc file.c` builds natively and `cccc run` runs in the VM |
 | `--output-compiler`, per-compiler masks, `-E` re-spelling, `--attr-target`, `--emit-cccc` | Cut; gcc/clang layer returns as a `--use` library (m2+) |
 | `--use-system-headers`, `--sysroot`, `-F`/`--iframework`, `-i`/`--isystem`, `--no-layout-guards`, `--no-builtin-includes`, fortify `_chk` builtins, libc bounds table | Cut |
 | `-c=object`, `-O`, `-j`, `-a`, `-p`, `-d`, `-X`, `-S`, `-C`, `-e`, `-n`, `--vm-profile`, `--run`, `--ffi-*` | Kept |
@@ -87,11 +87,15 @@ Constant folding covers integers up to 128 bits. Wider and decimal constant expr
 
 ## m2+: libraries
 
-Rebuilt on [m1](PLAN-m1.md), roughly in order: methods and operators, derive, templates, safety passes, checked pointers, overloading, the gcc/clang layer, a `dec64`/`dec128` library type, self-hosting. Comptime helpers cut in m1 return here as libraries: `Serialize`/`Deserialize` and `EnumToString`/`EnumFromString` (deep pointer-aware serialization was sr.ht #1614). Then: merge `lean` into trunk, migrate the sr.ht tickets. Trunk's tracking ticket (sr.ht #2178) stays open until the merge.
+Rebuilt on [m1](PLAN-m1.md), roughly in order: methods and operators, derive, templates, safety passes, checked pointers, overloading, the gcc/clang layer, a `dec64`/`dec128` library type, self-hosting, [live images](#live-images). Comptime helpers cut in m1 return here as libraries: `Serialize`/`Deserialize` and `EnumToString`/`EnumFromString` (deep pointer-aware serialization was sr.ht #1614). Then: merge `lean` into trunk, migrate the sr.ht tickets. Trunk's tracking ticket (sr.ht #2178) stays open until the merge.
 
 ### Safety
 
 The cut detectors (dangling stack pointers, use-after-free, bounds, overflow, uninitialised reads, canaries) return as a library. The core gains small generic hooks, such as frame enter/exit and a checked dereference, and the library holds the policy. If the hooks do not carry it, the fallbacks are a pass that instruments code against a runtime library, or trunk's built-in VM checks ported back into the core. Which detectors return is decided when the library is planned.
+
+### Live images
+
+A SLIME + SBCL style workflow on a running VM, local or over a socket: an editor connects to a live program, recompiles single definitions into it, and uses the REPL, debugger restarts, inspector, cross-references (who calls, who references), macro and pass expansion, and `trace` against it. Images save and restore like `save-lisp-and-die`: the VM's heap, globals and bytecode go to a file and start again later. Builds on `--watch`/reload, the REPL, the debugger and reflection; needs a wire protocol, a side thread serving it, and a way to snapshot or refuse host pointers and FFI handles. Changing the layout of a type with live instances is rejected.
 
 ## Open questions
 
