@@ -1,6 +1,6 @@
 # Attribute Syntax
 
-Attribute spellings (`[[...]]`, `__attribute__`), where attributes may appear, and `asm` labels.
+Attribute spellings (`[[...]]`, `@`, `__attribute__`), where attributes may appear, and `asm` labels.
 
 ## Spellings
 
@@ -8,7 +8,7 @@ Attribute spellings (`[[...]]`, `__attribute__`), where attributes may appear, a
 |---|---|---|
 | CCCC-specific | `[[cccc::name]]` | `[[cccc::comptime]]`, `[[cccc::test]]`, `[[cccc::test_setup]]` |
 | Standard C23 | `[[name]]` | `[[nodiscard]]`, `[[maybe_unused]]` |
-| Custom comptime | The handler registered by `[[cccc::comptime(attribute("name"))]]`, written in any namespace | `__attribute__((serialize))` |
+| Custom comptime | `[[cccc::name]]` or `[[ns::name]]`, whichever its handler was registered with ([namespaces](macros-attributes.md#namespaces)) | `@serialize`, `@liba::tag` |
 | GNU | `__attribute__((name))` | `__attribute__((packed))`, `__attribute__((aligned(16)))` |
 
 ```c
@@ -25,13 +25,33 @@ CCCC-specific attributes also accept `__comptime`, `__comptime__`, `__test`, `__
 
 Custom comptime attributes run on file-scope declarations (types, typedefs, functions, globals) and on members of file-scope structs and unions. Their arguments arrive as expression nodes after the target is built; read them with `StringLiteralValue` and `ConstIntValue` ([macros-attributes.md](macros-attributes.md#custom-attributes), [members](macros-attributes.md#member-attributes)). An unknown `[[cccc::name]]` with no handler is dropped with `-Wunknown-attributes`, on by default ([warnings.md](warnings.md)). `__declspec` is reserved as a future fourth fallback.
 
+## `@` shorthand
+
+`@name` is a short spelling of `[[...]]`, with the same positions and arguments:
+
+| Written | Means |
+|---|---|
+| `@x`, `x` a C23 standard attribute (`@nodiscard`) | `[[x]]` |
+| `@x` otherwise (`@test`, `@serialize`) | `[[cccc::x]]` |
+| `@ns::x` (`@gnu::packed`) | `[[ns::x]]` |
+
+```c
+@test
+void test_add(void) { AssertEq(1 + 1, 2); }
+
+struct @gnu::packed point { char x; int y; };
+```
+
+A GNU attribute needs its namespace: `@packed` is `[[cccc::packed]]`. `@` is left alone inside literals, comments and backtick text. It cannot mark a directive; use a [`#pragma cccc` block](macros-includes.md). <!-- attr-ns: ok -->
+
 ## Output
 
 `-E` prints each attribute in its home spelling and drops CCCC-only attributes. Other attributes pass through. `-m`, `-c=generated` and `-c=native` print only the attributes the output needs, in GNU spelling[^serializer].
 
 | Home | `-E` prints | Examples |
 |---|---|---|
-| CCCC | Nothing | `[[cccc::test]]`, a `[[cccc::comptime(attribute("name"))]]` name |
+| CCCC | Nothing | `[[cccc::test]]`, `@serialize` |
+| A custom handler in another namespace | `[[ns::name]]` in C23 mode, else nothing | `@liba::tag` |
 | Standard C23 | `[[name]]` in C23 mode, else the GNU spelling[^stdgnu] | `[[nodiscard]]` prints `[[nodiscard]]`; with `--std=c17` it prints `__attribute__((warn_unused_result))` |
 | GNU | `__attribute__((name))` | `[[gnu::packed]]` prints `__attribute__((packed))` |
 | Unknown name in a namespace, or a known name in a namespace it lacks | `[[ns::name]]` as written; nothing under `cccc::` | `[[acme::foo(1)]]`, `[[acme::packed]]` <!-- attr-ns: ok --> |
@@ -105,7 +125,7 @@ struct [[cccc::packed]] S { char c; int x; };
 // warning: 'packed' is not a 'cccc' attribute; write [[gnu::packed]] [-Wunknown-attributes]
 ```
 
-An unknown `gnu::` or `clang::` name is an error; one in another namespace is ignored with a `-Wattributes` warning. `__has_c_attribute(ns::name)` follows the same table: `__has_c_attribute(gnu::packed)` is 1, `__has_c_attribute(packed)` and `__has_c_attribute(cccc::packed)` are 0.
+A namespaced custom handler takes its namespace and name even where the table lacks it, as `[[acme::cold]]` would. An unknown `gnu::` or `clang::` name is an error; one in another namespace is ignored with a `-Wattributes` warning. `__has_c_attribute(ns::name)` follows the same table: `__has_c_attribute(gnu::packed)` is 1, `__has_c_attribute(packed)` and `__has_c_attribute(cccc::packed)` are 0. <!-- attr-ns: ok -->
 
 The structural markers `comptime`, `test`, `test_setup`, `test_teardown`, `build` and `build_target` take `cccc::` or no namespace. In any other namespace they are an error: `[[gnu::test]]` reports `'test' is a cccc attribute; write [[cccc::test]]`. <!-- attr-ns: ok -->
 

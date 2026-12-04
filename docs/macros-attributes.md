@@ -4,7 +4,8 @@ Comptime functions that run when a declaration carries a user-defined attribute.
 
 ## Custom Attributes
 
-Comptime macros can register declaration attributes for file-scope declarations:
+A comptime function registers a declaration attribute for file-scope
+declarations:
 
 ```c
 [[cccc::comptime(attribute("serialize"))]]
@@ -20,13 +21,38 @@ void define_serializer(AttrTarget *target) {
     PublishNode(fn);
 }
 
-__attribute__((serialize))
+@serialize
 struct Point { int x; int y; };
 ```
 
+### Namespaces
+
+`attribute("name")` defines `[[cccc::name]]`, written `@name`.
+`attribute("ns", "name")` defines `[[ns::name]]`, written `@ns::name`, so two
+libraries can each have a `tag`:
+
+```c
+[[cccc::comptime(attribute("liba", "tag"))]] void a_tag(AttrTarget *t) { ... }
+[[cccc::comptime(attribute("libb", "tag"))]] void b_tag(AttrTarget *t) { ... }
+
+@liba::tag
+int x;
+@libb::tag
+int y;
+```
+
+A handler is reached only through its namespace: `[[name]]` and
+`__attribute__((name))` name built-in attributes. These definitions are errors:
+
+| Definition | Why |
+|---|---|
+| `attribute("gnu", ...)`, `attribute("clang", ...)`, `attribute("", ...)` | The namespace is reserved |
+| `attribute("operator")`, `attribute("test")` and other built-in `cccc` names | The name is taken |
+| A second handler for the same namespace and name | One handler per attribute |
+
 The handler's first parameter is always `AttrTarget *`. Fixed parameters
 after that receive attribute arguments as `Node *` expression nodes, so
-`__attribute__((answer(123)))` calls a handler shaped like:
+`@answer(123)` calls a handler shaped like:
 
 ```c
 [[cccc::comptime(attribute("answer"))]]
@@ -43,7 +69,7 @@ anything else:
 void weight_attr(AttrTarget *target, Node *value) {
     int64_t w;
     if (!ConstIntValue(value, &w))
-        MacroErrorAt(value, "__attribute__((weight)) expects an integer constant");
+        MacroErrorAt(value, "@weight expects an integer constant");
 }
 ```
 
@@ -66,11 +92,11 @@ Applying a custom attribute to a local variable is a compile error.
 
 An attribute written after the tag or the closing brace of a `struct`, `union`
 or `enum` that is defined together with variables
-(`struct S { ... } __attribute__((attr)) g;`) runs once as an `ATTR_TARGET_TYPE` target. A
-leading attribute (`__attribute__((attr)) struct S { ... } g;`) targets the variables as
+(`struct S { ... } @attr g;`) runs once as an `ATTR_TARGET_TYPE` target. A
+leading attribute (`@attr struct S { ... } g;`) targets the variables as
 `ATTR_TARGET_GLOBAL`.
 
-An attribute on a typedef (`typedef struct { ... } T __attribute__((attr));`) runs once as an
+An attribute on a typedef (`typedef struct { ... } T @attr;`) runs once as an
 `ATTR_TARGET_TYPEDEF` target. Variables declared with `T` do not run it again.
 
 ## Member attributes
@@ -80,9 +106,9 @@ position:
 
 ```c
 struct Account {
-    int id __attribute__((column("account_id")));   // after the declarator
-    __attribute__((column("tag"))) int a, b;        // before the type: a and b both carry it
-    int flags : 3 __attribute__((column("flags"))); // after a bit-field width
+    int id @column("account_id");   // after the declarator
+    @column("tag") int a, b;        // before the type: a and b both carry it
+    int flags : 3 @column("flags"); // after a bit-field width
 };
 ```
 
@@ -115,9 +141,10 @@ A struct-level handler reads the attributes while it walks the members:
 | `MemberAttrArgAt(m, i, j)` | Argument `j` of use `i`, or `NULL` |
 
 The name-based helpers see the first use when a name repeats; the `At` helpers
-walk every use. A member attribute needs a registered handler: a name with
-none is dropped silently, as on any declaration, so a misspelled name does not
-error. A member handler that has nothing to do can be an empty function.
+walk every use. A name is the attribute's own name in `cccc` and `"ns::name"`
+elsewhere. A member attribute needs a registered handler: a use with none is
+not recorded. A member handler that has nothing to do can be an empty
+function.
 
 Member attributes are not allowed on the members of a struct defined inside a
 function body.
@@ -128,7 +155,7 @@ A custom attribute can sit on a parameter of a function declared at file
 scope, before the type or after the declarator:
 
 ```c
-int area(int w __attribute__((default(80))), __attribute__((weight("2"))) int h);
+int area(int w @fallback(80), @weight("2") int h);
 ```
 
 A handler registered for the name runs once per attributed parameter with an
@@ -161,7 +188,7 @@ declarations of the function, including the definition, inherit it, and
 repeating the same attribute name on the same parameter is a compile error. A
 later declaration may add an attribute to a parameter that has none.
 
-`ParamAttrArg` on a `__attribute__((default))` that names an earlier parameter returns a node
+`ParamAttrArg` on an `@fallback` that names an earlier parameter returns a node
 that reads that parameter; use it to inspect the default, not to splice it into
 a body.
 

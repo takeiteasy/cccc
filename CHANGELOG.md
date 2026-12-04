@@ -7,6 +7,16 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Added: attribute handlers have namespaces. `[[cccc::comptime(attribute("ns", "name"))]]` defines `[[ns::name]]`. See `docs/macros-attributes.md`.
+
+- Added: `@name` is shorthand for `[[name]]` when `name` is a C23 standard attribute and `[[cccc::name]]` otherwise; `@ns::name` is `[[ns::name]]`. See `docs/attributes-syntax.md`.
+
+- Changed: a handler is reached only through its namespace. Write `@name` or `[[cccc::name]]` where `__attribute__((name))` or `[[name]]` was used.
+
+- Changed: a handler in the `gnu`, `clang` or empty namespace, one taking a built-in `cccc` name, or a second one for the same namespace and name is an error instead of being ignored.
+
+- Fixed: `[[noreturn]]` after `#include <stdnoreturn.h>` was an error.
+
 - Added: operator definitions. `[[cccc::operator("sp", infix, precedence, associativity)]]` on a function, and the `prefix` and `postfix` forms, bind a punctuator spelling to it; `[[cccc::comptime(operator(...))]]` does the same for a comptime function. See `docs/macros-operators.md`.
 
 - Added: `a <=> b` is -1, 0 or 1 for arithmetic and pointer operands, and `^^name` is `__cccc_reflect(name)`. Neither needs an include. See `docs/macros-operators.md`.

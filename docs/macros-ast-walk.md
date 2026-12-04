@@ -182,7 +182,7 @@ A handler that rejects `==` and `!=` on floating-point values:
     check(FnBody(AttrTargetObj(target)));
 }
 
-__attribute__((no_float_eq)) int same(double a, double b) {
+@no_float_eq int same(double a, double b) {
     return a == b;   // compile error: use a tolerance
 }
 ```

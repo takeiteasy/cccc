@@ -40,5 +40,5 @@ Status: **yes** has full semantics, **~** is parsed and mostly informational.
 | [attributes-gnu.md](attributes-gnu.md) | `pure`, `const`, `unsequenced`, `reproducible`, `optimize`, `sentinel`, `alloc_size`, `malloc`, `designated_init`, `unavailable` |
 | [attributes-cleanup.md](attributes-cleanup.md) | `cleanup`, `constructor`, `destructor` |
 | [attributes-nonnull.md](attributes-nonnull.md) | `nonnull`, `returns_nonnull` |
-| [attributes-syntax.md](attributes-syntax.md) | `@` shorthand, grammar position, `asm` labels |
+| [attributes-syntax.md](attributes-syntax.md) | Spellings, the `@` shorthand, grammar position, `asm` labels |
 | [attributes-ignored.md](attributes-ignored.md) | Parsed and ignored attributes |
