@@ -5717,158 +5717,195 @@ void cc_reject_pragma_operators(VirtualMachine *vm, Token *toks) {
             error_tok(vm, tok, "_Pragma is not supported in a Quote template");
 }
 
-static Token *handle_pragma_body(VirtualMachine *vm, Token *tok) {
-    if (equal(tok, "once")) {
-        // Canonicalize identically to include_file()'s lookup key
-        // (pragma_once_key) so a header pragma-onced under one path spelling
-        // is still recognized when reached under another in the same TU.
-        hashmap_put(&vm->compiler.pragma_once,
-                    pragma_once_key(vm, tok->file->name), (void *)1);
-        return skip_line(vm, tok->next);
-    } else if (equal(tok, "macro")) {
-        error_tok(vm, tok,
-                  "#pragma macro is no longer supported; use "
-                  "[[cccc::comptime]] or __attribute__((comptime))");
-    } else if (equal(tok, "comptime")) {
-        error_tok(vm, tok,
-                  "#pragma comptime is no longer supported; use "
-                  "[[cccc::comptime]] or __attribute__((comptime))");
-    } else if (equal(tok, "cccc")) {
-        Token *sub = tok->next;
-        if (equal(sub, "comptime")) {
-            Token *after = sub->next;
-            if (after && equal(after, "end")) {
-                ComptimeCtxEntry *top = ctx_top(vm);
-                if (!top || top->type != CTX_COMPTIME || !top->needs_end)
-                    error_tok(vm, tok,
-                              "stray #pragma cccc comptime end without "
-                              "matching begin");
-                ctx_pop(vm);
-                return skip_line(vm, after->next);
-            }
-            bool              is_begin = after && equal(after, "begin");
-            ComptimeCtxEntry *top      = ctx_top(vm);
-            if (top && top->type == CTX_COMPTIME)
-                error_tok(vm, tok,
-                          "#pragma cccc comptime: blocks cannot be nested");
-            ctx_push(vm, CTX_COMPTIME, is_begin, tok->file, tok);
-            return skip_line(vm, is_begin ? after->next : after);
-        } else if (equal(sub, "emit")) {
-            Token *after = sub->next;
-            if (after && equal(after, "end")) {
-                ComptimeCtxEntry *top = ctx_top(vm);
-                if (!top || top->type != CTX_EMIT)
-                    error_tok(
-                        vm, tok,
-                        "stray #pragma cccc emit end without matching begin");
-                ctx_pop(vm);
-                return skip_line(vm, after->next);
-            }
-            if (!after || after->kind == TK_EOF || after->at_bol ||
-                !equal(after, "begin"))
-                error_tok(
-                    vm,
-                    after && !after->at_bol && after->kind != TK_EOF ? after
-                                                                     : tok,
-                    "expected 'begin' or 'end' after '#pragma cccc emit'");
-            ComptimeCtxEntry *top = ctx_top(vm);
-            if (top && top->type == CTX_EMIT)
-                error_tok(vm, tok,
-                          "#pragma cccc emit: blocks cannot be nested");
-            ctx_push(vm, CTX_EMIT, true, tok->file, tok);
-            return skip_line(vm, after->next);
-        } else if (equal(sub, "shared")) {
-            Token *after = sub->next;
-            if (after && equal(after, "end")) {
-                ComptimeCtxEntry *top = ctx_top(vm);
-                if (!top || top->type != CTX_SHARED)
-                    error_tok(
-                        vm, tok,
-                        "stray #pragma cccc shared end without matching begin");
-                ctx_pop(vm);
-                return skip_line(vm, after->next);
-            }
-            if (!after || after->kind == TK_EOF || after->at_bol ||
-                !equal(after, "begin"))
-                error_tok(
-                    vm,
-                    after && !after->at_bol && after->kind != TK_EOF ? after
-                                                                     : tok,
-                    "expected 'begin' or 'end' after '#pragma cccc shared'");
-            if (ctx_top(vm))
-                error_tok(vm, tok,
-                          "#pragma cccc shared: blocks cannot be nested");
-            ctx_push(vm, CTX_SHARED, true, tok->file, tok);
-            return skip_line(vm, after->next);
-        } else if (equal(sub, "end")) {
-            ComptimeCtxEntry *top = ctx_top(vm);
-            if (top && top->type == CTX_COMPTIME && top->needs_end) {
-                ctx_pop(vm);
-            } else if (vm->compiler.suite_stack_len > 0) {
-                suite_pop(vm);
-            } else {
-                error_tok(vm, tok,
-                          "stray #pragma cccc end without matching begin");
-            }
-            return skip_line(vm, sub->next);
-        } else if (equal(sub, "suite")) {
-            Token *after = sub->next;
-            if (equal(after, "begin")) {
-                Token *name_tok = after->next;
-                if (!name_tok || name_tok->kind != TK_STR || name_tok->at_bol)
-                    error_tok(
-                        vm, after,
-                        "#pragma cccc suite begin requires a string name");
-                if (tok_lit(name_tok)->str[0] == '\0')
-                    error_tok(
-                        vm, name_tok,
-                        "#pragma cccc suite begin requires a non-empty name");
-                suite_push(vm, tok_lit(name_tok)->str, tok);
-                return skip_line(vm, name_tok->next);
-            } else if (equal(after, "end")) {
-                if (vm->compiler.suite_stack_len == 0)
-                    error_tok(
-                        vm, tok,
-                        "stray #pragma cccc suite end without matching begin");
-                suite_pop(vm);
-                return skip_line(vm, after->next);
-            } else {
-                error_tok(
-                    vm, after && after->kind != TK_EOF ? after : sub,
-                    "expected 'begin' or 'end' after '#pragma cccc suite'");
-            }
-        } else if (equal(sub, "link")) {
-            return handle_pragma_link(vm, sub);
-        } else if (equal(sub, "diagnostic")) {
-            return handle_gcc_diagnostic(vm, sub->next);
-        } else {
-            error_tok(vm, sub && sub->kind != TK_EOF ? sub : tok,
-                      "unknown #pragma cccc directive");
-        }
-    } else if ((equal(tok, "GCC") || equal(tok, "clang")) &&
-               equal(tok->next, "diagnostic")) {
-        return handle_gcc_diagnostic(vm, tok->next->next);
-    } else if (equal(tok, "pack")) {
-        return handle_pragma_pack(vm, tok);
-    } else if (equal(tok, "omp")) {
-        do {
-            tok = tok->next;
-        } while (!tok->at_bol && tok->kind != TK_EOF);
-        return tok;
-    } else {
-        // Suppress "unknown pragma" noise from system headers. Real SDK
-        // headers use #pragma GCC system_header, #pragma clang
-        // assume_nonnull, and various other pragmas that CCCC does not
-        // implement. These are informational hints to the SDK compiler and
-        // not relevant to CCCC's VM execution.
-        bool in_sys = tok->file && tok->file->is_system_header;
-        if (!in_sys)
-            warn_tok(vm, tok, CCCC_WARN_CPP, "unknown pragma ignored");
-        do {
-            tok = tok->next;
-        } while (!tok->at_bol && tok->kind != TK_EOF);
-    }
+// Built-in pragma handlers. `tok` is the first token after `#pragma`, `name` the
+// directive's own name (`tok` itself outside a namespace).
+static Token *pragma_once(VirtualMachine *vm, Token *tok, Token *name) {
+    // Canonicalize identically to include_file()'s lookup key
+    // (pragma_once_key) so a header pragma-onced under one path spelling
+    // is still recognized when reached under another in the same TU.
+    hashmap_put(&vm->compiler.pragma_once,
+                pragma_once_key(vm, tok->file->name), (void *)1);
+    return skip_line(vm, tok->next);
+}
+
+static Token *pragma_removed(VirtualMachine *vm, Token *tok, Token *name) {
+    error_tok(vm, tok,
+              "#pragma %.*s is no longer supported; use "
+              "[[cccc::comptime]] or __attribute__((comptime))",
+              name->len, name->loc);
+}
+
+// Drops the line; also what an unrecognised pragma gets.
+static Token *pragma_ignored(VirtualMachine *vm, Token *tok, Token *name) {
+    do {
+        tok = tok->next;
+    } while (!tok->at_bol && tok->kind != TK_EOF);
     return tok;
+}
+
+static Token *pragma_diagnostic(VirtualMachine *vm, Token *tok, Token *name) {
+    return handle_gcc_diagnostic(vm, name->next);
+}
+
+static Token *pragma_pack(VirtualMachine *vm, Token *tok, Token *name) {
+    return handle_pragma_pack(vm, tok);
+}
+
+static Token *pragma_link(VirtualMachine *vm, Token *tok, Token *name) {
+    return handle_pragma_link(vm, name);
+}
+
+static Token *pragma_comptime(VirtualMachine *vm, Token *tok, Token *name) {
+    Token *after = name->next;
+    if (after && equal(after, "end")) {
+        ComptimeCtxEntry *top = ctx_top(vm);
+        if (!top || top->type != CTX_COMPTIME || !top->needs_end)
+            error_tok(vm, tok,
+                      "stray #pragma cccc comptime end without "
+                      "matching begin");
+        ctx_pop(vm);
+        return skip_line(vm, after->next);
+    }
+    bool              is_begin = after && equal(after, "begin");
+    ComptimeCtxEntry *top      = ctx_top(vm);
+    if (top && top->type == CTX_COMPTIME)
+        error_tok(vm, tok, "#pragma cccc comptime: blocks cannot be nested");
+    ctx_push(vm, CTX_COMPTIME, is_begin, tok->file, tok);
+    return skip_line(vm, is_begin ? after->next : after);
+}
+
+static void expect_begin(VirtualMachine *vm, Token *tok, Token *name) {
+    Token *after = name->next;
+    if (!after || after->kind == TK_EOF || after->at_bol ||
+        !equal(after, "begin"))
+        error_tok(vm,
+                  after && !after->at_bol && after->kind != TK_EOF ? after
+                                                                   : tok,
+                  "expected 'begin' or 'end' after '#pragma cccc %.*s'",
+                  name->len, name->loc);
+}
+
+static Token *pragma_emit(VirtualMachine *vm, Token *tok, Token *name) {
+    Token *after = name->next;
+    if (after && equal(after, "end")) {
+        ComptimeCtxEntry *top = ctx_top(vm);
+        if (!top || top->type != CTX_EMIT)
+            error_tok(vm, tok,
+                      "stray #pragma cccc emit end without matching begin");
+        ctx_pop(vm);
+        return skip_line(vm, after->next);
+    }
+    expect_begin(vm, tok, name);
+    ComptimeCtxEntry *top = ctx_top(vm);
+    if (top && top->type == CTX_EMIT)
+        error_tok(vm, tok, "#pragma cccc emit: blocks cannot be nested");
+    ctx_push(vm, CTX_EMIT, true, tok->file, tok);
+    return skip_line(vm, after->next);
+}
+
+static Token *pragma_shared(VirtualMachine *vm, Token *tok, Token *name) {
+    Token *after = name->next;
+    if (after && equal(after, "end")) {
+        ComptimeCtxEntry *top = ctx_top(vm);
+        if (!top || top->type != CTX_SHARED)
+            error_tok(vm, tok,
+                      "stray #pragma cccc shared end without matching begin");
+        ctx_pop(vm);
+        return skip_line(vm, after->next);
+    }
+    expect_begin(vm, tok, name);
+    if (ctx_top(vm))
+        error_tok(vm, tok, "#pragma cccc shared: blocks cannot be nested");
+    ctx_push(vm, CTX_SHARED, true, tok->file, tok);
+    return skip_line(vm, after->next);
+}
+
+static Token *pragma_end(VirtualMachine *vm, Token *tok, Token *name) {
+    ComptimeCtxEntry *top = ctx_top(vm);
+    if (top && top->type == CTX_COMPTIME && top->needs_end)
+        ctx_pop(vm);
+    else if (vm->compiler.suite_stack_len > 0)
+        suite_pop(vm);
+    else
+        error_tok(vm, tok, "stray #pragma cccc end without matching begin");
+    return skip_line(vm, name->next);
+}
+
+static Token *pragma_suite(VirtualMachine *vm, Token *tok, Token *name) {
+    Token *after = name->next;
+    if (equal(after, "begin")) {
+        Token *name_tok = after->next;
+        if (!name_tok || name_tok->kind != TK_STR || name_tok->at_bol)
+            error_tok(vm, after,
+                      "#pragma cccc suite begin requires a string name");
+        if (tok_lit(name_tok)->str[0] == '\0')
+            error_tok(vm, name_tok,
+                      "#pragma cccc suite begin requires a non-empty name");
+        suite_push(vm, tok_lit(name_tok)->str, tok);
+        return skip_line(vm, name_tok->next);
+    }
+    if (!equal(after, "end"))
+        error_tok(vm, after && after->kind != TK_EOF ? after : name,
+                  "expected 'begin' or 'end' after '#pragma cccc suite'");
+    if (vm->compiler.suite_stack_len == 0)
+        error_tok(vm, tok,
+                  "stray #pragma cccc suite end without matching begin");
+    suite_pop(vm);
+    return skip_line(vm, after->next);
+}
+
+// `ns` is NULL for a pragma outside any namespace.
+typedef struct {
+    const char *ns, *name;
+    Token *(*handle)(VirtualMachine *vm, Token *tok, Token *name);
+} BuiltinPragma;
+
+static const BuiltinPragma BUILTIN_PRAGMAS[] = {
+    {NULL, "once", pragma_once},
+    {NULL, "pack", pragma_pack},
+    {NULL, "omp", pragma_ignored},
+    {NULL, "macro", pragma_removed},
+    {NULL, "comptime", pragma_removed},
+    {"GCC", "diagnostic", pragma_diagnostic},
+    {"clang", "diagnostic", pragma_diagnostic},
+    {"cccc", "comptime", pragma_comptime},
+    {"cccc", "emit", pragma_emit},
+    {"cccc", "shared", pragma_shared},
+    {"cccc", "end", pragma_end},
+    {"cccc", "suite", pragma_suite},
+    {"cccc", "link", pragma_link},
+    {"cccc", "diagnostic", pragma_diagnostic},
+};
+
+// The row for the pragma starting at `tok`, with its name token in *name.
+static const BuiltinPragma *find_builtin_pragma(Token *tok, Token **name) {
+    for (size_t i = 0;
+         i < sizeof(BUILTIN_PRAGMAS) / sizeof(*BUILTIN_PRAGMAS); i++) {
+        const BuiltinPragma *p = &BUILTIN_PRAGMAS[i];
+        if (p->ns && !equal(tok, p->ns))
+            continue;
+        Token *at = p->ns ? tok->next : tok;
+        if (equal(at, p->name)) {
+            *name = at;
+            return p;
+        }
+    }
+    return NULL;
+}
+
+static Token *handle_pragma_body(VirtualMachine *vm, Token *tok) {
+    Token               *name    = NULL;
+    const BuiltinPragma *builtin = find_builtin_pragma(tok, &name);
+    if (builtin)
+        return builtin->handle(vm, tok, name);
+    if (equal(tok, "cccc"))
+        error_tok(vm,
+                  tok->next && tok->next->kind != TK_EOF ? tok->next : tok,
+                  "unknown #pragma cccc directive");
+    // Real SDK headers carry pragmas that only inform their own compiler.
+    if (!(tok->file && tok->file->is_system_header))
+        warn_tok(vm, tok, CCCC_WARN_CPP, "unknown pragma ignored");
+    return pragma_ignored(vm, tok, tok);
 }
 
 static void queue_comptime_include(VirtualMachine *vm, const char *filename,
