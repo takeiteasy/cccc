@@ -2746,7 +2746,7 @@ static Node *make_gvar_compound_literal(VirtualMachine *vm, Type *ty,
     Obj *var       = reflect_new_anon_gvar(vm, ty);
     var->is_static = true;
     // #928: mark this reachable via the -c=generated emit-event walk
-    // (cc_record_emit_object, macros.c) the same way MakeFunction/MakeGlobalVar
+    // (cc_record_emit_object, emit_events.c) the same way MakeFunction/MakeGlobalVar
     // are -- without this, -c=generated never emits a definition for the anon
     // gvar this node references.
     var->is_macro_generated = true;
@@ -3275,7 +3275,7 @@ static void relink_orphan_block_parents(VirtualMachine *vm, Node *node,
         // that only becomes true once __builtin_ast_function_set_body
         // adopts this body onto a generated fn, here). Propagate it so the
         // block's own definition is recorded as an emit event
-        // (cc_record_emit_object, macros.c) the same way MakeFunction/
+        // (cc_record_emit_object, emit_events.c) the same way MakeFunction/
         // PublishNode does -- otherwise -c=generated silently drops the
         // lifted function's body while still emitting calls to it.
         // Recurse into the block's own body (not reached by the generic

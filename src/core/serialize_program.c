@@ -3678,7 +3678,7 @@ static bool line_is_url_include_directive(const char *line) {
 // concept of an https:// #include). Rewrites to the on-disk cache path the
 // preprocess.c PP_INCLUDE URL branch registered in emit_include_paths, keyed
 // on this exact line text -- the two replay channels do NOT share the same
-// pointer (cc_record_emit_source, src/cccc/macros.c, arena-copies its argument
+// pointer (cc_record_emit_source, emit_events.c, arena-copies its argument
 // for the -c=generated channel), but the lookup is still sound because
 // hashmap_get() compares key *bytes*, not identity. Returns true (and has
 // already printed) when `line` was a URL include; false means the caller

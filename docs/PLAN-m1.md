@@ -115,7 +115,7 @@ Every place `src/core/` (and `src/stdlib/`) still reaches into `src/cccc/`, from
 |---|---|---|
 | VM runs tooling | `vm.c` calls `cc_debug_repl`, `debugger_check_breakpoint`, `debugger_check_watchpoint`, `debugger_init`, `debugger_run` (`debugger.c`) and `cccc_watch_pending`, `cc_watch_apply` (`reload.c`); `host_signal.c` calls `cc_debug_repl_host_fault` | step 10, Driver API |
 | Debugger address check | `dump.c` calls `cc_is_valid_vm_address`, defined in `debugger.c` | Step 10, Move to the VM when the debugger is split |
-| Preprocessor emit and URLs | `preprocess.c` calls `cc_record_emit_source` (`macros.c`) and `is_url` (`url_fetch.c`); `serialize_program.c` calls `is_url` | step 8, Pragma definitions; step 10, URL include as a reader or driver feature |
+| Preprocessor URLs | `preprocess.c` and `serialize_program.c` call `is_url` (`url_fetch.c`) | step 10, URL include as a reader or driver feature |
 | Test harness | `serialize_program.c` reads `ret_fields_pending` (`testing.c`) to emit the `--testing=native` harness | step 12, Test mode as a library |
 | Shared headers | `src/cccc.h` (5,139 lines) and `src/internal.h` stay in `src/` and carry comptime, debugger, test and watch state in `VirtualMachine`/`Compiler` (about 190 and 35 mentions); `internal.h` includes `comptime_policy.h`; `preprocess.c` and `std_table.c` include `cccc/reflection.h` | step 16, Header split |
 
