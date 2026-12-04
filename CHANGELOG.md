@@ -19,6 +19,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 - Fixed: a test, setup, teardown or build function keeps its name when a later attribute takes arguments.
 
+- Fixed: a `const`, deprecated or otherwise annotated use of a struct or union declared before its definition stayed incomplete, so `sizeof` and copies of it were wrong.
+
 - Added: `__attribute__((mode(m)))`, `may_alias` and `transparent_union`, which were errors. System glibc headers using them compile with `-I`. See `docs/attributes-layout.md`.
 
 - Changed: pass-through attributes, `weak` and `alias` on a typedef, struct, union, member or pointer are ignored with a `-Wattributes` warning. `__declspec` is accepted after `struct` and `union`.

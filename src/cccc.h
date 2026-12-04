@@ -3181,6 +3181,8 @@ typedef struct Compiler {
     PendingMemberAttrs *pending_member_attrs; // FIFO head; tail via _tail
     PendingMemberAttrs *pending_member_attrs_tail;
     PendingParamAttrs  *pending_param_attrs;
+    struct Type       **incomplete_copies; // struct/union copies to complete
+    int                 incomplete_copies_len, incomplete_copies_cap;
     Token *type_name_candidate; // an identifier shaped like a type name
     bool                draining_member_attrs;
     int  fn_nesting_depth;  // Current function nesting depth (0 = top-level)

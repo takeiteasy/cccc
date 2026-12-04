@@ -1014,7 +1014,6 @@ static Type *pointers(VirtualMachine *vm, Token **rest, Token *tok, Type *ty,
         tok = c23_attribute_list(vm, tok, ty, NULL);
         if (ptr_attr.cleanup_fn)
             *cleanup_fn = ptr_attr.cleanup_fn;
-        ignore_linkage(vm, NULL, &ptr_attr, tok, "a pointer");
 
         // Handle const/volatile qualification on the pointer itself
         // Example: "int *const p" makes the pointer const, not the pointee
@@ -1043,6 +1042,7 @@ static Type *pointers(VirtualMachine *vm, Token **rest, Token *tok, Type *ty,
             if (ptr_attr.cleanup_fn)
                 *cleanup_fn = ptr_attr.cleanup_fn;
         }
+        ignore_linkage(vm, NULL, &ptr_attr, tok, "a pointer");
     }
     *rest = tok;
     return ty;
@@ -1570,6 +1570,7 @@ static Type *install_body_tag(VirtualMachine *vm, Token *body, Token *tag,
             ? spliced
             : install_tag_definition(
                   vm, tag, spliced && !in_scope ? spliced : ty, kind_name);
+    complete_type_copies(vm, result);
     if (body && body->origin && vm->compiler.in_index_splice)
         hashmap_put_int(&vm->compiler.spliced_aggs, (long long)body->origin,
                         result);

@@ -10,6 +10,7 @@ struct __attribute__((visibility("hidden"))) V {
 } v;
 
 int *__attribute__((used)) p;
+int *const __attribute__((used)) q = 0;
 
 int main(void) {
     return 42;

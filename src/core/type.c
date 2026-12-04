@@ -590,7 +590,46 @@ Type *copy_type(VirtualMachine *vm, Type *ty) {
     Type *ret = arena_alloc(&vm->compiler.parser_arena, sizeof(Type));
     type_assign(vm, ret, ty);
     ret->origin = ty;
+    if ((ret->kind == TY_STRUCT || ret->kind == TY_UNION) && ret->size < 0) {
+        Compiler *c = &vm->compiler;
+        if (c->incomplete_copies_len == c->incomplete_copies_cap) {
+            c->incomplete_copies_cap = c->incomplete_copies_cap * 2 + 8;
+            c->incomplete_copies =
+                realloc(c->incomplete_copies,
+                        c->incomplete_copies_cap * sizeof(Type *));
+            if (!c->incomplete_copies)
+                error("out of memory");
+        }
+        c->incomplete_copies[c->incomplete_copies_len++] = ret;
+    }
     return ret;
+}
+
+// Gives the copies made while `ty` was incomplete (`const struct S`) its
+// layout. Their qualifiers and attributes stay.
+// TODO: linear in the pending copies per completed tag, index them by origin
+// if headers with many make it show.
+void complete_type_copies(VirtualMachine *vm, Type *ty) {
+    Compiler *c    = &vm->compiler;
+    int       kept = 0;
+    for (int i = 0; i < c->incomplete_copies_len; i++) {
+        Type *copy = c->incomplete_copies[i], *from = copy->origin;
+        while (from && from != ty)
+            from = from->origin;
+        if (!from) {
+            c->incomplete_copies[kept++] = copy;
+            continue;
+        }
+        copy->size        = ty->size;
+        copy->align       = ty->align;
+        copy->is_flexible = ty->is_flexible;
+        copy->is_packed   = ty->is_packed;
+        copy->pack_align  = ty->pack_align;
+        TypeAgg *agg        = type_agg_mut(vm, copy);
+        agg->members        = type_agg(ty)->members;
+        agg->member_asserts = type_agg(ty)->member_asserts;
+    }
+    c->incomplete_copies_len = kept;
 }
 
 Type *unqualified(VirtualMachine *vm, Type *ty) {

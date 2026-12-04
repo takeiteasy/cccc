@@ -1497,6 +1497,7 @@ void cc_destroy(VirtualMachine *vm) {
     }
     free(vm->compiler.asm_passthru_src);
     free(vm->compiler.ffi_sigs);
+    free(vm->compiler.incomplete_copies);
 
     for (int i = 0; i < vm->dynlib_count; i++) {
         DynamicLibrary *lib = &vm->dynlibs[i];
