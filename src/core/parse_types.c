@@ -22,6 +22,7 @@
 // and the __attribute__/[[...]] attribute-application subsystem that
 // declarator parsing drives.
 
+#include <float.h>
 #include "./parse_internal.h"
 
 DeclKw declspec_kw(Token *tok) {
@@ -2666,15 +2667,18 @@ static Type *mode_type(VirtualMachine *vm, Type *ty, Token *mode) {
         base = is_float ? ty_float : NULL;
     else if (IS_MODE("DF"))
         base = is_float ? ty_double : NULL;
-    else if (IS_MODE("TF") && ty_ldouble->size == 16)
-        base = is_float ? ty_ldouble : NULL;
     else if (IS_MODE("SC"))
         base = is_complex(ty) ? ty_fcomplex : NULL;
     else if (IS_MODE("DC"))
         base = is_complex(ty) ? ty_dcomplex : NULL;
-    else if (IS_MODE("TC") && ty_ldouble->size == 16)
+    // TFmode is IEEE binary128 and XFmode the x87 format; `long double` is
+    // at most one of them, whatever its size.
+#if LDBL_MANT_DIG == 113
+    else if (IS_MODE("TF"))
+        base = is_float ? ty_ldouble : NULL;
+    else if (IS_MODE("TC"))
         base = is_complex(ty) ? ty_ldcomplex : NULL;
-#ifdef __x86_64__
+#elif LDBL_MANT_DIG == 64
     else if (IS_MODE("XF"))
         base = is_float ? ty_ldouble : NULL;
     else if (IS_MODE("XC"))

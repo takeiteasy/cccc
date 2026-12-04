@@ -66,10 +66,10 @@ typedef unsigned int u8 __attribute__((mode(QI)));
 | `DI`, `word`, `pointer` | 64-bit integer |
 | `TI` | 128-bit integer |
 | `HF`, `SF`, `DF` | `_Float16`, `float`, `double` |
-| `TF` | `long double`, where it is 16 bytes |
-| `XF` | `long double`, x86_64 only |
+| `TF` | `long double`, where it is IEEE binary128 (Linux aarch64) |
+| `XF` | `long double`, where it is the x87 format (x86_64) |
 | `SC`, `DC` | `float _Complex`, `double _Complex` |
-| `TC`, `XC` | `long double _Complex`, as `TF` and `XF` |
+| `TC`, `XC` | `long double _Complex`, where `TF` or `XF` applies |
 | `HC` | The size and alignment of a complex `_Float16`; arithmetic on it is an error |
 
 Any other mode, or one of the wrong class for the type, is an error.

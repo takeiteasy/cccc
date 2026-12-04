@@ -18,7 +18,12 @@ Unknown `[[ns::name]]` and unscoped attributes warn and are dropped.
 
 ## glibc
 
-On glibc 2.39 arm64 with `-I /usr/include -D_GNU_SOURCE`, 220 of 221 headers compile one at a time; `<regexp.h>` is refused by its own `#error`.
+Headers compiled one at a time with `-I /usr/include -D_GNU_SOURCE`:
+
+| Target | Compile | Failing |
+|---|---|---|
+| arm64, glibc 2.39 | 220 of 221 | `<regexp.h>`, by its own `#error` |
+| x86_64 | 220 of 225 | Three by their own `#error`; `<link.h>` and `<tgmath.h>` ([#87](https://github.com/takeiteasy/cccc/issues/87)) |
 
 ## Not done
 
