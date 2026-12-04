@@ -22,7 +22,7 @@ Grants come from the command line or from a config you approved. Source code, at
 | `#include`/`#embed <https://…>` | `--allow-url` | A URL already in the cache resolves without it; `__has_include` never downloads without it |
 | `dlopen` in the running program | Not being under `--disable-ffi` | `--disable-ffi` makes it return `NULL` |
 | `#pragma cccc link(lib)`, `-l` | Nothing | Loaded when the program runs, never while compiling (`-c=native`, `-m`, `-E`) |
-| `#embed "file"` | Nothing | A plain file read, like `#include` |
+| `#embed "file"`, `#pragma cccc reader name "path"` | Nothing | A plain file read, like `#include` |
 | `--watch` | Nothing extra | Restarts cccc with the same arguments, so the same policy applies |
 | `cccc --build build.c` | Nothing | The script is a program: `RunCustom` runs commands by design |
 

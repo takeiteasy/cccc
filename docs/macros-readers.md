@@ -66,6 +66,8 @@ CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);
 Neither form processes backticks or escapes. A block body follows the line
 splice rule above; a file arrives as it is, apart from line endings. A body line
 reading `#pragma cccc end` closes the block. `_Pragma` cannot spell either form.
+A block opens even in a skipped `#if` group, and takes every line up to its
+`end`, directives included.
 
 ## Reporting errors
 

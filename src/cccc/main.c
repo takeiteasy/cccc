@@ -1823,6 +1823,7 @@ int main(int argc, const char *argv[]) {
                 build_mode    = 1;
                 break;
             case 1077: // --build-target=NAME
+                // TODO(#90): a second one replaces the first without a warning.
                 build_target = optarg;
                 build_mode   = 1;
                 break;

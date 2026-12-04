@@ -91,6 +91,7 @@ headers. Comptime function bodies ignore handled pragmas.
 |---|---|
 | `-E` | Printed as written |
 | `-m`, `-c=native` | Replaced by the handler's output |
+| `-c=generated` | Holds only generated definitions, not the output that replaces a use |
 | `--no-comptime` | Error |
 
 ## Built-in pragmas
