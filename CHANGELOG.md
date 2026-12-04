@@ -13,7 +13,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 - Changed: a handler is reached only through its namespace. Write `@name` or `[[cccc::name]]` where `__attribute__((name))` or `[[name]]` was used.
 
-- Changed: a handler in the `gnu`, `clang` or empty namespace, one taking a built-in `cccc` name, or a second one for the same namespace and name is an error instead of being ignored.
+- Changed: a handler in the `gnu`, `clang` or empty namespace, one taking a built-in `cccc` or C23 standard name, or a second one for the same namespace and name is an error instead of being ignored.
 
 - Fixed: `[[noreturn]]` after `#include <stdnoreturn.h>` was an error.
 

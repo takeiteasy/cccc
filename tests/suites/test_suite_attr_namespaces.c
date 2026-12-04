@@ -43,6 +43,15 @@
     define_getter(target, "member_", got);
 }
 
+[[cccc::comptime(attribute("params"))]] void params(AttrTarget *target) {
+    Type *p = TypeParamAt(AttrTargetType(target), 0);
+    define_getter(target, "param_",
+                  ParamHasAttr(p, "liba::tag") * 10 + ParamHasAttr(p, "tag"));
+}
+
+@params
+int takes(int a @liba::tag);
+
 @liba::tag
 int one;
 
@@ -103,6 +112,7 @@ void test_namespace_over_builtin_name(void) {
 @test
 void test_member_names_are_qualified(void) {
     AssertEq(member_Holder(), 100);
+    AssertEq(param_takes(), 10);
 }
 
 @test

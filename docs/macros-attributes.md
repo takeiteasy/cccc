@@ -48,6 +48,7 @@ A handler is reached only through its namespace: `[[name]]` and
 |---|---|
 | `attribute("gnu", ...)`, `attribute("clang", ...)`, `attribute("", ...)` | The namespace is reserved |
 | `attribute("operator")`, `attribute("test")` and other built-in `cccc` names | The name is taken |
+| `attribute("deprecated")` and other C23 standard names | `@deprecated` means `[[deprecated]]` |
 | A second handler for the same namespace and name | One handler per attribute |
 
 The handler's first parameter is always `AttrTarget *`. Fixed parameters

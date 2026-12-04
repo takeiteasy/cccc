@@ -18,7 +18,7 @@ Attribute handlers are keyed by namespace and name, so libraries cannot collide 
 | `[[name]]`, `__attribute__((name))` | Built-ins only; never a handler |
 | `[[ns::name]]` with a handler | The handler, even if the registry knows `name` in another namespace |
 | Handler in `gnu`, `clang` or the empty namespace | Error |
-| Handler for a built-in `cccc` name | Error |
+| Handler for a built-in `cccc` name or a C23 standard name | Error |
 | Second handler for a namespace and name | Error |
 
 Member and parameter lookups (`MemberHasAttr`) name a `cccc` attribute `"name"` and others `"ns::name"`.

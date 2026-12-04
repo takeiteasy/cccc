@@ -3864,8 +3864,16 @@ static bool try_rewrite_at_attr(VirtualMachine *vm, Token **tok_ptr) {
         vm, at, !bare || std ? "[[" : "[[cccc::", first);
     open->at_bol    = at->at_bol;
     open->has_space = at->has_space;
-    first->has_space = false;
-    last->next       = shorthand_tokens(vm, at, "]]", after);
+    // Copies: a captured body can be preprocessed again.
+    Token *tail = open;
+    while (tail->next != first)
+        tail = tail->next;
+    for (Token *t = first; t != after; t = t->next) {
+        tail = tail->next = copy_token(vm, t);
+        if (t == first)
+            tail->has_space = false;
+    }
+    tail->next = shorthand_tokens(vm, at, "]]", after);
     // The host compiler cannot read the spelling in a replayed file.
     mark_cccc_only_file(vm, at->file->name);
     *tok_ptr = open;
@@ -4588,6 +4596,9 @@ static Token *read_attribute_option(VirtualMachine *vm, Token *p, char **key) {
     const AttrDef *def = lookup_attr(name, strlen(name));
     if (cccc && def && attr_in_ns(def, "cccc", 4))
         error_tok(vm, spec, "'cccc::%s' is a built-in attribute", name);
+    if (cccc && def && def->cat == ATTR_STD)
+        error_tok(vm, spec, "'@%s' means [[%s]], which a handler cannot take",
+                  name, name);
     if (cccc) {
         *key = name;
     } else {
