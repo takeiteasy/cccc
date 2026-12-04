@@ -7,7 +7,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
-- Added: attribute handlers have namespaces. `[[cccc::comptime(attribute("ns", "name"))]]` defines `[[ns::name]]`. See `docs/macros-attributes.md`.
+- Added: attribute handlers have namespaces. `[[cccc::comptime(attribute("ns", "name"))]]` defines `[[ns::name]]`, one function may handle several, and `AttrTargetNamespace`/`AttrTargetAttribute` say which was used. See `docs/macros-attributes.md`.
 
 - Added: `@name` is shorthand for `[[name]]` when `name` is a C23 standard attribute and `[[cccc::name]]` otherwise; `@ns::name` is `[[ns::name]]`. See `docs/attributes-syntax.md`.
 
@@ -17,7 +17,11 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 - Fixed: `[[noreturn]]` after `#include <stdnoreturn.h>` was an error.
 
+- Fixed: a test, setup, teardown or build function keeps its name when a later attribute takes arguments.
+
 - Added: `__attribute__((mode(m)))`, `may_alias` and `transparent_union`, which were errors. System glibc headers using them compile with `-I`. See `docs/attributes-layout.md`.
+
+- Changed: pass-through attributes, `weak` and `alias` on a typedef, struct, union, member or pointer are ignored with a `-Wattributes` warning. `__declspec` is accepted after `struct` and `union`.
 
 - Added: `weak` and `alias`. A strong definition replaces a weak one, an undefined weak symbol has a null address, and an alias names its target. See `docs/attributes-ignored.md`.
 

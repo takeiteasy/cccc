@@ -23,7 +23,7 @@ Attribute handlers are keyed by namespace and name, so libraries cannot collide 
 
 Member and parameter lookups (`MemberHasAttr`) name a `cccc` attribute `"name"` and others `"ns::name"`.
 
-A handler registers one attribute, so it needs no way to ask which namespace a use was written in.
+A function may register several, and asks which one reached it with `AttrTargetNamespace` and `AttrTargetAttribute`.
 
 ## Tests
 

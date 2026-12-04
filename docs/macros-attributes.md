@@ -41,6 +41,16 @@ int x;
 int y;
 ```
 
+One function may handle several attributes of the same shape:
+
+```c
+[[cccc::comptime(attribute("column"), attribute("db", "column"))]]
+void column(AttrTarget *t, Node *name) {
+    if (!strcmp(AttrTargetNamespace(t), "db"))
+        ...
+}
+```
+
 A handler is reached only through its namespace: `[[name]]` and
 `__attribute__((name))` name built-in attributes. These definitions are errors:
 
@@ -49,7 +59,7 @@ A handler is reached only through its namespace: `[[name]]` and
 | `attribute("gnu", ...)`, `attribute("clang", ...)`, `attribute("", ...)` | The namespace is reserved |
 | `attribute("operator")`, `attribute("test")` and other built-in `cccc` names | The name is taken |
 | `attribute("deprecated")` and other C23 standard names | `@deprecated` means `[[deprecated]]` |
-| A second handler for the same namespace and name | One handler per attribute |
+| A second function for the same namespace and name | One handler per attribute |
 
 The handler's first parameter is always `AttrTarget *`. Fixed parameters
 after that receive attribute arguments as `Node *` expression nodes, so
@@ -81,6 +91,8 @@ macros. The target helpers are:
 |---|---|
 | `AttrTargetKind(target)` | `ATTR_TARGET_TYPE`, `ATTR_TARGET_FUNCTION`, `ATTR_TARGET_GLOBAL`, `ATTR_TARGET_TYPEDEF`, `ATTR_TARGET_MEMBER`, or `ATTR_TARGET_PARAM` |
 | `AttrTargetName(target)` | Source name when available |
+| `AttrTargetNamespace(target)` | Namespace of the attribute that reached the handler, `"cccc"` for `@name` |
+| `AttrTargetAttribute(target)` | Name of that attribute |
 | `$ATTR_TARGET_TYPE(target)` | Target type (the member's or parameter's type for those targets) |
 | `AttrTargetObj(target)` | Function/global object, or `NULL` for type/typedef/member/parameter targets |
 | `AttrTargetToken(target)` | Source token for diagnostics, as a one-token list |

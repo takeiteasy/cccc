@@ -14,7 +14,7 @@
 | `transparent_union` | Arguments converted to the union | Printed on the union |
 | `asm` label on a variable | Ignored | Printed |
 
-Unknown `[[ns::name]]` and unscoped attributes warn and are dropped.
+Unknown `[[ns::name]]` and unscoped attributes warn and are dropped. Symbol attributes on a typedef, struct, member or pointer warn and are dropped; `__declspec` after `struct` or `union` is printed.
 
 ## glibc
 

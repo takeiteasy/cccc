@@ -29,7 +29,18 @@ The VM does nothing with these. `-m` and `-c=native` print them on the declarati
 | `used` | No symbol-level dead-code removal |
 | `__declspec(...)` | Not read. The host compiler needs `-fdeclspec` or `-fms-extensions` |
 
-On a type rather than a declaration they are dropped.
+## Away from a declared symbol
+
+These attributes, `weak` and `alias` describe a function or variable. Written anywhere else they are dropped with a `-Wattributes` warning, as gcc and clang do:
+
+| Position | Example |
+|---|---|
+| Typedef | `typedef int T __attribute__((used));` |
+| Struct or union | `struct __attribute__((visibility("hidden"))) S` |
+| Member | `int a __attribute__((used));` |
+| After `*` | `int *__attribute__((used)) p;` |
+
+`__declspec` is the exception on a struct or union: written after the keyword (`struct __declspec(align(16)) S`), it is printed there in lowered C. The VM does not read it, so a `__declspec` that changes layout makes the host's layout check fail.
 
 ## `weak` and `alias`
 
