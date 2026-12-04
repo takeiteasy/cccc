@@ -17,7 +17,8 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 |---|---|
 | [macros.md](macros.md) | *hub* — `[[cccc::comptime]]` functions, the return model, AST building and quoting |
 | [macros-syntax.md](macros-syntax.md) | Syntax macros: pattern and cursor forms |
-| [macros-readers.md](macros-readers.md) | Readers: raw backtick text to C |
+| [macros-readers.md](macros-readers.md) | Readers: raw text or files to C |
+| [macros-pragmas.md](macros-pragmas.md) | Pragma handlers and the built-in pragmas |
 | [macros-operators.md](macros-operators.md) | Operator definitions, `<=>` and `^^` |
 | [comptime-policy.md](comptime-policy.md) | What comptime code may call, and `--comptime-allow` |
 | [comptime-limits.md](comptime-limits.md) | Memory confinement and node-list checks for comptime code |

@@ -45,10 +45,32 @@ A name with no registration before a backtick is an error. In comptime code a
 bare `` `...` `` is a [token quote](macros-quoting.md#token-quotes), and
 keywords never trigger (`` return`x` `` is `return` plus a quote).
 
+## Pragma forms
+
+For text too large or awkward for backticks, the same reader can take a block
+or a whole file. Both work wherever a backtick call does.
+
+````c
+#pragma cccc reader sql
+CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);
+#pragma cccc end
+
+#pragma cccc reader sql "schema.sql"
+````
+
+| Form | The reader's text |
+|---|---|
+| `#pragma cccc reader name` ... `#pragma cccc end` | The lines between, each ending in a newline |
+| `#pragma cccc reader name "path"` | The file's contents; the path resolves like a quoted `#include` |
+
+Neither form processes backticks or escapes. A block body follows the line
+splice rule above; a file arrives as it is, apart from line endings. A body line
+reading `#pragma cccc end` closes the block. `_Pragma` cannot spell either form.
+
 ## Reporting errors
 
 `ReaderError(r, offset, message)` points at the line and column of byte
-`offset` in the text, in whichever piece holds it.
+`offset` in the text, in whichever piece or file holds it.
 
 ## Building declarations
 

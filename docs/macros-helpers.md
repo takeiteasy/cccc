@@ -54,7 +54,7 @@ Omit `begin` to make everything from the pragma to the end of the file comptime.
 
 ```c
 #include <stdio.h>
-#include [[cccc::comptime]] <locale.h>
+#pragma cccc comptime include <locale.h>
 
 #pragma cccc comptime       // comptime from here to EOF
 

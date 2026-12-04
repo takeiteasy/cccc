@@ -7,6 +7,14 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Added: pragma handlers. `[[cccc::comptime(pragma("ns", "name"))]]` on a comptime function handles `#pragma ns name`, as a line or a `begin`/`end` block. See `docs/macros-pragmas.md`.
+
+- Added: `#pragma cccc reader name` passes a reader a raw block, or with a quoted path a whole file.
+
+- Added: `#pragma cccc comptime include` and `#pragma cccc shared include`.
+
+- Changed: a pragma in a namespace that has handlers, with no handler at that point, is an error instead of an ignored-pragma warning.
+
 - Added: attribute handlers have namespaces. `[[cccc::comptime(attribute("ns", "name"))]]` defines `[[ns::name]]`, one function may handle several, and `AttrTargetNamespace`/`AttrTargetSpelling` say which was used. See `docs/macros-attributes.md`.
 
 - Added: `@name` is shorthand for `[[name]]` when `name` is a C23 standard attribute and `[[cccc::name]]` otherwise; `@ns::name` is `[[ns::name]]`. See `docs/attributes-syntax.md`.

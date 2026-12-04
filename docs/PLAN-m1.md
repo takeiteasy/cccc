@@ -1,6 +1,6 @@
 # m1: extension points
 
-**Status: not started; ordered into steps, tracked by epic [#43](https://github.com/takeiteasy/cccc/issues/43).** Part of [PLAN.md](PLAN.md). m1 adds the seams the m2+ libraries are built on and makes the core its own library target.
+**Status: in progress; ordered into steps, tracked by epic [#43](https://github.com/takeiteasy/cccc/issues/43).** Part of [PLAN.md](PLAN.md). m1 adds the seams the m2+ libraries are built on and makes the core its own library target.
 
 ## Done when
 
@@ -47,7 +47,7 @@ Hooks and passes first, since everything else registers through them. The compti
 | 5 | Syntax macros and readers | [#27](https://github.com/takeiteasy/cccc/issues/27) | Done ([PLAN-m1-step5.md](PLAN-m1-step5.md)): pattern and cursor syntax macros, readers, backtick token quotes, `examples/ccccl/` as a `lisp` reader. Repetition groups are m2+; pragma-block and whole-file readers are step 8 |
 | 6 | Operator definitions | [#28](https://github.com/takeiteasy/cccc/issues/28) | Done ([PLAN-m1-step6.md](PLAN-m1-step6.md)): infix, prefix and postfix definitions as an attribute on functions and comptime functions ([#82](https://github.com/takeiteasy/cccc/issues/82)); built-in `^^` and `<=>`. `@` is reserved for the [shorthand](#-shorthand) |
 | 7 | Namespaced attribute definitions | [#29](https://github.com/takeiteasy/cccc/issues/29) | Done ([PLAN-m1-step7.md](PLAN-m1-step7.md)): handlers keyed by namespace and name, reached only through the namespace; the [`@` shorthand](#-shorthand) |
-| 8 | Pragma definitions | [#30](https://github.com/takeiteasy/cccc/issues/30) | Also pragma-block and whole-file readers (sr.ht #1705, from step 5), and `#pragma cccc comptime include`/`shared include` |
+| 8 | Pragma definitions | [#30](https://github.com/takeiteasy/cccc/issues/30) | Done ([PLAN-m1-step8.md](PLAN-m1-step8.md)): line and block handlers, `#pragma cccc reader`, one-line `comptime`/`shared` includes |
 | 9 | Attribute pass-through | [#31](https://github.com/takeiteasy/cccc/issues/31) | Done ([PLAN-m1-step9.md](PLAN-m1-step9.md)): inert GNU attributes and `__declspec` printed in lowered C, `weak`/`alias` linked, `mode`/`transparent_union`/`may_alias` modelled, `-E` re-spelling kept. Pragma placement is [#88](https://github.com/takeiteasy/cccc/issues/88) |
 | 10 | Driver API | [#32](https://github.com/takeiteasy/cccc/issues/32) | |
 | 11 | CLI for libraries | [#33](https://github.com/takeiteasy/cccc/issues/33) | `cccc run` runs; bare `cccc file.c` compiles |
@@ -94,7 +94,7 @@ m0 only deletes. Gaps found while cutting are recorded here instead of being fil
 | Gap | Notes | Step |
 |---|---|---|
 | `@name` and backtick templates | Gone in m0, with `^^name`. Back as token quotes and readers (step 5), `^^name` (step 6) and `@name` as the [shorthand](#-shorthand) (step 7) | done |
-| Directive routes | Gone in m0 (`@comptime`, `@shared`, `@emit`, `@build`, `@test` on directives, `@define` and friends). Comptime-only and shared includes, emitted directives and mode gates use `#pragma cccc` blocks and the mode macros; a comptime block's `#define` is now an ordinary file-scope macro | 8 |
+| Directive routes | Gone in m0 (`@comptime`, `@shared`, `@emit`, `@build`, `@test` on directives, `@define` and friends). Comptime-only and shared includes, emitted directives and mode gates use `#pragma cccc` blocks and the mode macros; a comptime block's `#define` is now an ordinary file-scope macro | done |
 | System headers in comptime | `--comptime-include-all` is gone; a system header reaches comptime only through a `comptime` or `shared` block | no action: describes behaviour |
 | `mode`, `transparent_union`, `may_alias` | Modelled ([step 9](PLAN-m1-step9.md)) | done |
 | Inert GNU attributes | `weak` and `alias` implemented; the rest printed in lowered C. `nothrow`, `no_sanitize*`, `availability` and `format_arg` stay ignored ([step 9](PLAN-m1-step9.md)) | done |

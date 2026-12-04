@@ -80,6 +80,18 @@ int main(void) {
 }
 ```
 
+### One-line form
+
+A single include needs no `begin`/`end`:
+
+```c
+#pragma cccc comptime include <cccc/reflection.h>
+#pragma cccc shared include "handle.h"
+```
+
+Each means the same as its block around one `#include`. There is no `emit`
+form: a plain `#include` already reaches generated output.
+
 ### `emit` block
 
 Directives in an `emit` block go to serialized output only; see [macros-emit.md](macros-emit.md#emit-blocks).

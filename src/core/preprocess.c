@@ -6085,11 +6085,8 @@ static SyntaxReg *find_pragma_handler(VirtualMachine *vm, Token *tok) {
 // `_Pragma` that spells it, NULL for a directive.
 static Token *mark_pragma_use(VirtualMachine *vm, Token *tok, Token *op,
                               SyntaxReg *reg, Token **out) {
-    if (vm->compiler.in_macro_mode) {
-        warn_tok(vm, op ? op : tok, CCCC_WARN_CPP,
-                 "pragma handlers do not run in comptime code");
+    if (vm->compiler.in_macro_mode) // handlers run in runtime code only
         return pragma_ignored(vm, tok, tok);
-    }
     PragmaUse *use  = arena_alloc(&vm->compiler.parser_arena, sizeof(*use));
     Token     *args = tok->next->next;
     *use            = (PragmaUse){.reg = reg, .edge = PRAGMA_LINE};
