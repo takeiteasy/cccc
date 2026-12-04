@@ -1600,8 +1600,8 @@ const char *__builtin_attr_target_namespace(AttrTarget *target) {
     return target ? target->attr_ns : NULL;
 }
 
-CC_BUILTIN_CSTR(__builtin_attr_target_attribute, 1);
-const char *__builtin_attr_target_attribute(AttrTarget *target) {
+CC_BUILTIN_CSTR(__builtin_attr_target_spelling, 1);
+const char *__builtin_attr_target_spelling(AttrTarget *target) {
     return target ? target->attr_name : NULL;
 }
 

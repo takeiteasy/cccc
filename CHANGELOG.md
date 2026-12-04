@@ -7,7 +7,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
-- Added: attribute handlers have namespaces. `[[cccc::comptime(attribute("ns", "name"))]]` defines `[[ns::name]]`, one function may handle several, and `AttrTargetNamespace`/`AttrTargetAttribute` say which was used. See `docs/macros-attributes.md`.
+- Added: attribute handlers have namespaces. `[[cccc::comptime(attribute("ns", "name"))]]` defines `[[ns::name]]`, one function may handle several, and `AttrTargetNamespace`/`AttrTargetSpelling` say which was used. See `docs/macros-attributes.md`.
 
 - Added: `@name` is shorthand for `[[name]]` when `name` is a C23 standard attribute and `[[cccc::name]]` otherwise; `@ns::name` is `[[ns::name]]`. See `docs/attributes-syntax.md`.
 

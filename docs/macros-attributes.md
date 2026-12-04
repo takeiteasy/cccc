@@ -92,7 +92,7 @@ macros. The target helpers are:
 | `AttrTargetKind(target)` | `ATTR_TARGET_TYPE`, `ATTR_TARGET_FUNCTION`, `ATTR_TARGET_GLOBAL`, `ATTR_TARGET_TYPEDEF`, `ATTR_TARGET_MEMBER`, or `ATTR_TARGET_PARAM` |
 | `AttrTargetName(target)` | Source name when available |
 | `AttrTargetNamespace(target)` | Namespace of the attribute that reached the handler, `"cccc"` for `@name` |
-| `AttrTargetAttribute(target)` | Name of that attribute |
+| `AttrTargetSpelling(target)` | Its name without the namespace, as `"column"` for `@db::column` |
 | `$ATTR_TARGET_TYPE(target)` | Target type (the member's or parameter's type for those targets) |
 | `AttrTargetObj(target)` | Function/global object, or `NULL` for type/typedef/member/parameter targets |
 | `AttrTargetToken(target)` | Source token for diagnostics, as a one-token list |

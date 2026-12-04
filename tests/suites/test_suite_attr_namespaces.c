@@ -40,10 +40,10 @@
 void either(AttrTarget *t) {
     int got = 0;
     if (!strcmp(AttrTargetNamespace(t), "cccc") &&
-        !strcmp(AttrTargetAttribute(t), "first"))
+        !strcmp(AttrTargetSpelling(t), "first"))
         got = 1;
     if (!strcmp(AttrTargetNamespace(t), "acme") &&
-        !strcmp(AttrTargetAttribute(t), "second"))
+        !strcmp(AttrTargetSpelling(t), "second"))
         got = 2;
     define_getter(t, "either_", got);
 }
@@ -52,7 +52,7 @@ void either(AttrTarget *t) {
 @maybe_unused
 @comptime(attribute("fourth"))
 void separated(AttrTarget *t) {
-    define_getter(t, "separated_", AttrTargetAttribute(t)[0]);
+    define_getter(t, "separated_", AttrTargetSpelling(t)[0]);
 }
 
 @first
