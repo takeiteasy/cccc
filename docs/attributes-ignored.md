@@ -1,6 +1,6 @@
 # Parsed but Ignored Attributes
 
-Attributes accepted without effect, and the ones refused.
+Attributes the VM does not act on, and the ones refused.
 
 ## Parsed but Ignored
 
@@ -16,19 +16,39 @@ cccc ignores only the attributes it knows are safe to ignore. An unknown vendor 
 
 A header that checks `__has_attribute(cold)` before using it compiles cleanly under `-Wall -Werror`.
 
-Ignored attributes include (but are not limited to):
+## Passed to the host compiler
 
-| Attribute | Syntax | Tracking |
-|-----------|--------|----------|
-| `no_unique_address` | C23 | Parsed but ignored — VM optimisation deferred |
-| `visibility` | GNU | Recognized by `__has_attribute` (no ELF, so no-op) |
-| `section` | GNU | Recognized by `__has_attribute` (no object-file sections) |
-| `weak` | GNU | Silently ignored: a weak symbol links as a strong one, so an undefined weak function or variable is an error rather than a null address, and a strong definition elsewhere does not override a weak one. Tracked by [#2139](https://todo.sr.ht/~takeiteasy/cccc/2139) |
-| `alias` | GNU | Recognized by `__has_attribute` (no linker) |
-| `target` | GNU | Recognized by `__has_attribute` (no per-function ISA codegen) |
-| `hot` / `cold` | GNU | Recognized by `__has_attribute` (no branch-temperature layout) |
-| `always_inline` / `flatten` / `noinline` | GNU | Recognized by `__has_attribute` (no inliner in the JIT); `always_inline` and `noinline` also take `[[clang::...]]` |
+The VM does nothing with these. `-m` and `-c=native` print them on the declaration as written, so the host compiler acts on them, and rejects what it cannot do (Apple clang wants `section("segment,section")`, and errors on `hot` with `cold`).
+
+| Attribute | In the VM |
+|-----------|-----------|
+| `visibility`, `section` | No object file |
+| `target` | No per-function instruction sets |
+| `hot` / `cold` | No branch-temperature layout |
+| `always_inline` / `flatten` / `noinline` | No inliner; `always_inline` and `noinline` also take `[[clang::...]]` |
+| `used` | No symbol-level dead-code removal |
+| `__declspec(...)` | Not read. The host compiler needs `-fdeclspec` or `-fms-extensions` |
+
+On a type rather than a declaration they are dropped.
+
+## `weak` and `alias`
+
+Both are resolved by cccc when it links the inputs.
+
+| Case | Result |
+|------|--------|
+| A `weak` definition and a strong one | The strong one is used |
+| Two `weak` definitions | The first is used |
+| A `weak` symbol nothing defines | Its address is null; calling it is a null-pointer call. The host libraries are searched first |
+| `alias("name")` | Every use of the alias is a use of `name`, which must be defined in the program with a compatible type |
+
+Native output keeps `weak`. Uses of an alias are printed as uses of its target and the alias itself is not emitted, so objects linked outside cccc do not see it. Apple's linker rejects an undefined weak symbol unless it is `weak_import`.
+
+## Ignored
+
+| Attribute | Example | Result |
+|-----------|---------|--------|
+| `no_unique_address` | C23 | VM optimisation not done |
 | `gnu_inline` | GNU | On an `extern inline` definition: inline-only, compiled only when called. A later non-inline definition in the same file, or a real definition in another file, takes precedence. `-c=native` gives a called one a weak out-of-line copy |
-| `used` | GNU | Recognized by `__has_attribute` (no symbol-level DCE) |
 
-`vector_size`, `mode`, `may_alias`, `transparent_union` and other layout-changing attributes are unknown vendor names, so they are errors. `__has_attribute` is 0 for them, so a header that tests first takes its fallback.
+`vector_size` and other layout-changing attributes cccc does not model are unknown vendor names, so they are errors. `__has_attribute` is 0 for them, so a header that tests first takes its fallback. [`mode`, `may_alias` and `transparent_union`](attributes-layout.md) are modelled.

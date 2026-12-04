@@ -17,6 +17,14 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 - Fixed: `[[noreturn]]` after `#include <stdnoreturn.h>` was an error.
 
+- Added: `__attribute__((mode(m)))`, `may_alias` and `transparent_union`, which were errors. System glibc headers using them compile with `-I`. See `docs/attributes-layout.md`.
+
+- Added: `weak` and `alias`. A strong definition replaces a weak one, an undefined weak symbol has a null address, and an alias names its target. See `docs/attributes-ignored.md`.
+
+- Changed: `visibility`, `section`, `target`, `always_inline`, `noinline`, `flatten`, `cold`, `hot`, `used` and `__declspec(...)` are printed in `-m` and `-c=native` output instead of being dropped, so the host compiler may now reject a combination it did not see before.
+
+- Fixed: `-m` and `-c=native` keep the `asm("symbol")` label of a global variable.
+
 - Added: operator definitions. `[[cccc::operator("sp", infix, precedence, associativity)]]` on a function, and the `prefix` and `postfix` forms, bind a punctuator spelling to it; `[[cccc::comptime(operator(...))]]` does the same for a comptime function. See `docs/macros-operators.md`.
 
 - Added: `a <=> b` is -1, 0 or 1 for arithmetic and pointer operands, and `^^name` is `__cccc_reflect(name)`. Neither needs an include. See `docs/macros-operators.md`.

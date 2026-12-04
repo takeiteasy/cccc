@@ -34,7 +34,7 @@ Status: **yes** has full semantics, **~** is parsed and mostly informational.
 | Page | Covers |
 |---|---|
 | [attributes-feature-tests.md](attributes-feature-tests.md) | `__has_attribute`, `__has_feature` and the other `__has_*` operators |
-| [attributes-layout.md](attributes-layout.md) | `aligned`, `packed`, `unused`, `deprecated` |
+| [attributes-layout.md](attributes-layout.md) | `aligned`, `packed`, `mode`, `may_alias`, `transparent_union`, `unused`, `deprecated` |
 | [attributes-format.md](attributes-format.md) | `format` |
 | [attributes-cccc.md](attributes-cccc.md) | CCCC-specific `comptime`, `emit` and include forms |
 | [attributes-gnu.md](attributes-gnu.md) | `pure`, `const`, `unsequenced`, `reproducible`, `optimize`, `sentinel`, `alloc_size`, `malloc`, `designated_init`, `unavailable` |

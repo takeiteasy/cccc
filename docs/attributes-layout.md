@@ -1,6 +1,6 @@
 # Layout and Diagnostic Attributes
 
-`aligned`, `packed`, `unused` and `deprecated`.
+`aligned`, `packed`, `mode`, `may_alias`, `transparent_union`, `unused` and `deprecated`.
 
 ## `aligned(N)`
 
@@ -48,6 +48,55 @@ struct __attribute__((packed)) {
 | Native output | Kept in `-c=native`, `-m` and `-c=generated`, so layouts agree |
 
 `#pragma pack(N)` is different: it caps a following aggregate's alignment at `N` rather than forcing 1, and the cap applies even to an explicit member `aligned(N)` or `_Alignas(N)` request.
+
+## `mode(m)`
+
+Replaces an integer or floating type with the one of the named machine mode, keeping its signedness and qualifiers. `__m__` spellings are accepted.
+
+```c
+typedef int register_t __attribute__((__mode__(__word__)));   // 64 bits
+typedef unsigned int u8 __attribute__((mode(QI)));
+```
+
+| Mode | Type |
+|---|---|
+| `QI`, `byte` | 8-bit integer |
+| `HI` | 16-bit integer |
+| `SI` | 32-bit integer |
+| `DI`, `word`, `pointer` | 64-bit integer |
+| `TI` | 128-bit integer |
+| `HF`, `SF`, `DF` | `_Float16`, `float`, `double` |
+| `TF` | `long double`, where it is 16 bytes |
+| `XF` | `long double`, x86_64 only |
+| `SC`, `DC` | `float _Complex`, `double _Complex` |
+| `TC`, `XC` | `long double _Complex`, as `TF` and `XF` |
+| `HC` | The size and alignment of a complex `_Float16`; arithmetic on it is an error |
+
+Any other mode, or one of the wrong class for the type, is an error.
+
+## `may_alias`
+
+Marks a type whose pointers may alias any other, for the host compiler. The VM does no type-based alias analysis, so it has no effect there; `-c=native` keeps it on the typedef or the struct.
+
+```c
+typedef int __attribute__((may_alias)) aliasing_int;
+```
+
+## `transparent_union`
+
+A parameter of such a union takes an argument of any member's type, a null pointer constant or a `void *` for a pointer member, or the union itself.
+
+```c
+typedef union {
+    int  *ip;
+    long *lp;
+} __attribute__((transparent_union)) any_ptr;
+
+int deref(any_ptr a);
+deref(&some_long);
+```
+
+A host function receives the first member. As in gcc and clang, a union with a member larger than its first is left ordinary, with a `-Wattributes` warning.
 
 ## `unused`
 

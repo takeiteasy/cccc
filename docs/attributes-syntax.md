@@ -146,4 +146,4 @@ int main(void) {
 }
 ```
 
-Object asm labels are parsed but change neither storage layout nor serialized output.
+A label on a global variable changes nothing in the VM; `-m` and `-c=native` keep it, so the host compiler names the symbol by it.
