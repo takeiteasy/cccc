@@ -5755,7 +5755,24 @@ static Token *pragma_link(VirtualMachine *vm, Token *tok, Token *name) {
     return handle_pragma_link(vm, name);
 }
 
+// The `include` of `#pragma cccc comptime include` or `shared include`, with
+// `name` the token before it; else NULL.
+static Token *one_line_include(Token *name) {
+    Token *after = name->next;
+    return after && !after->at_bol && equal(after, "include") ? after : NULL;
+}
+
+static void reject_one_line_include(VirtualMachine *vm, Token *name) {
+    Token *include = one_line_include(name);
+    if (include)
+        error_tok(vm, include,
+                  "'#pragma cccc %.*s include' must be a directive of its own, "
+                  "outside an emit block",
+                  name->len, name->loc);
+}
+
 static Token *pragma_comptime(VirtualMachine *vm, Token *tok, Token *name) {
+    reject_one_line_include(vm, name);
     Token *after = name->next;
     if (after && equal(after, "end")) {
         ComptimeCtxEntry *top = ctx_top(vm);
@@ -5804,6 +5821,7 @@ static Token *pragma_emit(VirtualMachine *vm, Token *tok, Token *name) {
 }
 
 static Token *pragma_shared(VirtualMachine *vm, Token *tok, Token *name) {
+    reject_one_line_include(vm, name);
     Token *after = name->next;
     if (after && equal(after, "end")) {
         ComptimeCtxEntry *top = ctx_top(vm);
@@ -6226,7 +6244,30 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
         // downstream system compiler, so their file can't be re-emitted as a
         // raw #include for -c=native (see run_native_backend's re-emission
         // filter).
-        ComptimeCtxEntry *dir_ctx   = ctx_top(vm);
+        ComptimeCtxEntry *dir_ctx = ctx_top(vm);
+        // A one-line include is an `#include` in a block that holds only it.
+        ComptimeCtxEntry one_line_ctx;
+        bool             one_line = false;
+        if (equal(tok, "pragma") && equal(tok->next, "cccc") &&
+            (equal(tok->next->next, "comptime") ||
+             equal(tok->next->next, "shared"))) {
+            Token *name    = tok->next->next;
+            Token *include = one_line_include(name);
+            if (include) {
+                bool shared = equal(name, "shared");
+                if (dir_ctx && (shared || dir_ctx->type == CTX_COMPTIME))
+                    error_tok(vm, start,
+                              "#pragma cccc %.*s: blocks cannot be nested",
+                              name->len, name->loc);
+                one_line_ctx = (ComptimeCtxEntry){
+                    .type = shared ? CTX_SHARED : CTX_COMPTIME,
+                    .file = start->file,
+                };
+                dir_ctx  = &one_line_ctx;
+                one_line = true;
+                tok      = start->next = include;
+            }
+        }
         bool              in_shared = dir_ctx && dir_ctx->type == CTX_SHARED &&
                                       start->file == dir_ctx->file;
         if (start->file &&
@@ -6278,7 +6319,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
         // instead.
         bool ac_transitive_capture = false;
         {
-            ComptimeCtxEntry *_ac = ctx_top(vm);
+            ComptimeCtxEntry *_ac = dir_ctx;
             // #1262: under -c=generated, an unrouted directive from a
             // *non-primary* command-line input is not replayed. Additional
             // inputs there are comptime-support modules (their bodies are
@@ -6335,7 +6376,12 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                 !(_ac && _ac->type == CTX_COMPTIME) && !is_pragma_cccc(start) &&
                 !is_pragma_pack(start) && !is_pragma_omp(start)) {
                 // TODO(#88): a pragma that scopes a region does not keep its place.
-                char *_ac_line = copy_raw_directive_line(vm, start);
+                char *_ac_line =
+                    copy_raw_directive_line(vm, one_line ? tok : start);
+                if (one_line) {
+                    _ac_line = arena_format(vm, "#%s", _ac_line);
+                    normalize_include_operand_spacing(_ac_line);
+                }
                 push_emit_directive(vm, _ac_line,
                                     pp_directive(tok) == PP_INCLUDE);
                 // A cccc-only header's own guard and #defines mean nothing to
