@@ -2720,6 +2720,13 @@ static void serialize_aggregate_members(FILE *f, SerializeContext *ctx,
     }
 }
 
+static void serialize_alias_flags(FILE *f, Type *ty) {
+    if (ty->is_may_alias)
+        fprintf(f, " __attribute__((__may_alias__))");
+    if (ty->is_transparent_union)
+        fprintf(f, " __attribute__((__transparent_union__))");
+}
+
 // #1129/#1163: the type-level counterpart of serialize_aggregate_members --
 // __attribute__((packed)) and __attribute__((aligned(N))) applied to the
 // aggregate itself rather than to one member.
@@ -2745,6 +2752,7 @@ static void serialize_aggregate_attrs(FILE *f, Type *ty) {
 
     bool has_align = ty->align > natural;
 
+    serialize_alias_flags(f, ty);
     if (!ty->is_packed && !has_align)
         return;
 
@@ -4212,6 +4220,7 @@ static void serialize_typedef_alias(FILE *f, SerializeContext *ctx,
     alias->ty     = NULL;
     fprintf(f, "typedef ");
     serialize_type_decl(f, ctx, real_ty, name);
+    serialize_alias_flags(f, real_ty);
     fprintf(f, ";\n\n");
     alias->ty = real_ty;
 }

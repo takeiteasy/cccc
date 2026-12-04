@@ -236,6 +236,9 @@ void apply_global_relocations(VirtualMachine *vm, Obj *prog, Obj *stop) {
                 segment       = 1;
                 target_offset = cc_pc_to_byte_offset(label_pc);
                 value         = target_offset + rel->addend;
+            } else if (target->is_function &&
+                       cc_is_weak_undefined(vm, target)) {
+                continue; // the slot is already zero
             } else if (target->is_function) {
                 Pc stub = 0;
                 if (!obj_fn(target)->body) {
@@ -306,11 +309,14 @@ void apply_global_relocations(VirtualMachine *vm, Obj *prog, Obj *stop) {
                     continue;
                 }
                 if (!target->is_definition && !target->is_tentative &&
-                    !target->init_data && !vm->compiler.compile_only)
+                    !target->init_data && !vm->compiler.compile_only &&
+                    !target->is_weak)
                     error("undefined global: %s", target->name);
                 segment       = 0;
                 target_offset = target->offset;
                 value = (long long)(vm->data_seg + target_offset + rel->addend);
+                if (cc_is_weak_undefined(vm, target))
+                    value = rel->addend;
             }
 
             long long slot_offset = var->offset + rel->offset;

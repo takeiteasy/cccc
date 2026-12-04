@@ -74,6 +74,9 @@ static const AttrDef attr_table[] = {
     // GNU (`__attribute__((name))`)
     GNU_ROW("aligned", 0, attr_aligned),
     GNU_ROW("packed", 0, attr_packed),
+    GNU_ROW("mode", 0, attr_mode),
+    GNU_ROW("may_alias", 0, attr_may_alias),
+    GNU_ROW("transparent_union", 0, attr_transparent_union),
     GNU_ROW("unused", 0, attr_unused),
     GNU_ROW("format", 0, attr_format),
     GNU_ROW("cleanup", 0, attr_cleanup),
@@ -95,24 +98,25 @@ static const AttrDef attr_table[] = {
     // gcc has it too, as `__attribute__` and `[[gnu::unavailable]]`.
     {"unavailable", ATTR_GNU, true, 0, ATTR_NS_GNU | ATTR_NS_CLANG,
      "clang::", 0, attr_unavailable},
-    // A row with no handler or marker is safe to ignore. An unregistered
-    // vendor attribute may change layout or representation, so it is an error.
-    // These have no linker, per-function ISA, inliner, branch layout or
-    // symbol-level DCE to act on.
-    GNU_ROW("visibility", 0),
-    GNU_ROW("section", 0),
-    GNU_ROW("weak", 0),
-    GNU_ROW("alias", 0),
-    GNU_ROW("target", 0),
+    // An unregistered vendor attribute may change layout or representation, so
+    // it is an error. The VM has no per-function ISA, inliner, branch layout or
+    // symbol-level DCE for these; -c=native passes them on.
+    GNU_ROW("visibility", 0, attr_opaque),
+    GNU_ROW("section", 0, attr_opaque),
+    GNU_ROW("weak", 0, attr_weak),
+    GNU_ROW("alias", 0, attr_alias),
+    GNU_ROW("target", 0, attr_opaque),
     // clang spells these `[[clang::x]]` too, not only `[[gnu::x]]`
     {"always_inline", ATTR_GNU, true, 0, ATTR_NS_GNU | ATTR_NS_CLANG,
-     "gnu::", 0},
-    {"noinline", ATTR_GNU, true, 0, ATTR_NS_GNU | ATTR_NS_CLANG, "gnu::", 0},
-    GNU_ROW("flatten", 0),
-    GNU_ROW("cold", 0),
-    GNU_ROW("hot", 0),
-    GNU_ROW("used", 0),
-    // Ignored, and __has_attribute reports 0.
+     "gnu::", 0, attr_opaque},
+    {"noinline", ATTR_GNU, true, 0, ATTR_NS_GNU | ATTR_NS_CLANG, "gnu::", 0,
+     attr_opaque},
+    GNU_ROW("flatten", 0, attr_opaque),
+    GNU_ROW("cold", 0, attr_opaque),
+    GNU_ROW("hot", 0, attr_opaque),
+    GNU_ROW("used", 0, attr_opaque),
+    // A row with no handler or marker is safe to ignore; __has_attribute
+    // reports 0 for these.
     {"nothrow", ATTR_GNU, false, 0, ATTR_NS_GNU, "gnu::", 0},
     {"no_sanitize", ATTR_GNU, false, 0, ATTR_NS_GNU | ATTR_NS_CLANG, "gnu::",
      0},

@@ -49,7 +49,7 @@
 // #defines cost nothing, so match unconditionally instead.
 static bool prog_uses_asm_label(Obj *prog) {
     for (Obj *obj = prog; obj; obj = obj->next)
-        if (obj->is_function && obj_attr(obj)->asm_label)
+        if (obj_attr(obj)->asm_label)
             return true;
     return false;
 }
@@ -5997,6 +5997,7 @@ void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
                           "`#pragma cccc shared begin`/`end` instead of a "
                           "comptime block so it is emitted too",
                           obj->name, uncaptured->name_len, uncaptured->name);
+            serialize_opaque_attrs(f, obj);
             fprintf(f, obj->is_static ? "static " : "extern ");
             if (obj->is_tls) // #1022: see serialize_global_var's own comment
                 fprintf(f, "_Thread_local ");
@@ -6008,6 +6009,7 @@ void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
             serialize_type_decl(f, &ctx, serialize_global_decl_type(vm, obj),
                                 obj->name);
             ctx.allow_layout_dims = false;
+            serialize_asm_label(f, obj);
             fprintf(f, ";\n");
         }
         // #956: forward-declare a macro-generated function's callees the
@@ -6513,6 +6515,7 @@ void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
             continue;
         if (global_is_static_tls(obj))
             continue;
+        serialize_opaque_attrs(f, obj);
         fprintf(f, obj->is_static ? "static " : "extern ");
         if (obj->is_tls) // #1022: see serialize_global_var's own comment
             fprintf(f, "_Thread_local ");
@@ -6526,6 +6529,7 @@ void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
         serialize_type_decl(f, &ctx, serialize_global_decl_type(vm, obj),
                             obj->name);
         ctx.allow_layout_dims = false;
+        serialize_asm_label(f, obj);
         fprintf(f, ";\n");
     }
 

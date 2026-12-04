@@ -4,7 +4,8 @@
 
 #if __has_attribute(cold)
 void report(const char *fmt, ...)
-    __attribute__((cold, __hot__, noinline, format(printf, 1, 2)));
+    __attribute__((cold, noinline, format(printf, 1, 2)));
+void often(void) __attribute__((__hot__));
 #endif
 
 __attribute__((used, visibility("default"))) int g = 40;

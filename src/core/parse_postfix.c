@@ -1328,6 +1328,46 @@ void call_check_begin(CallCheck *cc, Type *fn_ty) {
     *cc = (CallCheck){.fn_ty = fn_ty, .param_ty = fn_ty->params, .index = 1};
 }
 
+static bool matches_union_member(Node *arg, Type *want) {
+    Type *have = arg->ty;
+    if (have->kind == TY_ARRAY || have->kind == TY_VLA)
+        have = have->base;
+    else if (have->kind != TY_FUNC)
+        return is_compatible(have, want) ||
+               (want->kind == TY_PTR &&
+                (have->kind == TY_NULLPTR_T ||
+                 (arg->kind == ND_NUM && is_integer(have) && !arg->val) ||
+                 (have->kind == TY_PTR &&
+                  (want->base->kind == TY_VOID ||
+                   have->base->kind == TY_VOID ||
+                   is_compatible(have->base, want->base)))));
+    return want->kind == TY_PTR && (want->base->kind == TY_VOID ||
+                                    is_compatible(have, want->base));
+}
+
+// An argument of a member's type, as the transparent union holding it.
+static Node *wrap_union_argument(VirtualMachine *vm, Node *arg, Type *ty,
+                                 Token *tok) {
+    for (Member *m = type_agg(ty)->members; m; m = m->next) {
+        if (!matches_union_member(arg, m->ty))
+            continue;
+        if (!vm->compiler.current_fn)
+            error_tok(vm, tok,
+                      "a transparent union argument is only converted inside a "
+                      "function");
+        Obj  *var     = new_lvar(vm, "", 0, ty);
+        Node *member  = new_unary(vm, ND_MEMBER, new_var_node(vm, var, tok), tok);
+        member->member = m;
+        Node *set = new_binary(vm, ND_ASSIGN, member, new_cast(vm, arg, m->ty),
+                               tok);
+        Node *use = new_binary(vm, ND_COMMA, set, new_var_node(vm, var, tok),
+                               tok);
+        add_type(vm, use);
+        return use;
+    }
+    return arg;
+}
+
 // Checks one argument against the next parameter and returns it converted to
 // that parameter's type, or NULL to drop it (too many arguments under error
 // recovery). From a $@k splice placeholder on, checking is deferred until the
@@ -1361,6 +1401,10 @@ Node *call_check_arg(VirtualMachine *vm, CallCheck *cc, Node *arg, Token *tok) {
                      arg->ty->array_len, arg->ty->array_len == 1 ? "" : "s",
                      type_arr(param_ty)->static_min);
         }
+
+        if (param_ty->is_transparent_union &&
+            !aggregate_compatible(vm, arg, param_ty))
+            arg = wrap_union_argument(vm, arg, param_ty, tok);
 
         if (!aggregate_compatible(vm, arg, param_ty)) {
             if (!vm->collect_errors ||

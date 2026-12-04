@@ -980,8 +980,18 @@ typedef struct TypeAgg {
     struct Obj *scope_fn; // block_scope: the named function it is declared in
 } TypeAgg;
 
+// An attribute cccc does not act on, as the source text -c=native prints.
+typedef struct OpaqueAttr OpaqueAttr;
+struct OpaqueAttr {
+    const char *text;
+    OpaqueAttr *next;
+};
+
 // Declaration attributes carrying a payload.
 typedef struct TypeAttrs {
+    OpaqueAttr *opaque;
+    char       *alias_target; // __attribute__((alias("name")))
+    bool        weak;
     char *asm_label;        // GNU asm("symbol") label for function declarations
     char        *deprecated_msg;
     char        *nodiscard_msg;
@@ -1036,6 +1046,8 @@ struct Type {
     bool is_restrict  : 1; // true if restrict-qualified
     bool is_flexible  : 1;
     bool is_packed            : 1;
+    bool is_may_alias         : 1; // for the host compiler; the VM has no TBAA
+    bool is_transparent_union : 1; // an argument of any member's type passes
     bool designated_init      : 1; // __attribute__((designated_init)): all
                                    // initializers must be designated
     // Set when this enum has no fixed `enum_base_type` and every enumerator
@@ -1543,6 +1555,8 @@ NodeMisc *node_misc_mut(VirtualMachine *vm, Node *n);
 
 // Declaration attribute payloads and cleanup state.
 typedef struct ObjAttr {
+    OpaqueAttr *opaque;
+    char       *alias_target; // cc_resolve_aliases removes the alias
     char       *asm_label; // External symbol name from GNU asm("symbol") label
     char       *deprecated_msg;
     char       *nodiscard_msg;
@@ -1749,6 +1763,7 @@ struct Obj {
                                       // is not final yet
     bool is_live                 : 1;
     bool is_root                 : 1;
+    bool is_weak                 : 1; // a strong definition replaces it
     bool is_constructor          : 1;
     bool is_destructor           : 1;
     bool local_set_built         : 1;

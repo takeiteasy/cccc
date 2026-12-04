@@ -260,6 +260,11 @@ static Type *union_decl(VirtualMachine *vm, Token **rest, Token *tok,
 // while keeping the "current" type object that the typenames up
 // until that point represent. When we reach a non-typename token,
 // we returns the current type object.
+static Token *skip_optional_args(Token *tok);
+static Type  *mode_type(VirtualMachine *vm, Type *ty, Token *mode);
+static void   add_opaque(VirtualMachine *vm, VarAttr *attr, const char *prefix,
+                         Token *start, Token *end, const char *suffix);
+
 Type *declspec(VirtualMachine *vm, Token **rest, Token *tok, VarAttr *attr) {
     Token *start = tok;
     // A type-name has no VarAttr, but its cleanup attribute still applies.
@@ -309,6 +314,13 @@ Type *declspec(VirtualMachine *vm, Token **rest, Token *tok, VarAttr *attr) {
            (equal(tok, "[") && equal(tok->next, "["))) {
         if (equal(tok, "__attribute__")) {
             tok = attribute_list(vm, tok, NULL, spec_attr);
+            continue;
+        }
+        if (equal(tok, "__declspec") && equal(tok->next, "(")) {
+            Token *end = skip_optional_args(tok->next);
+            if (!vm->compiler.in_type_lookahead)
+                add_opaque(vm, spec_attr, "", tok, end, "");
+            tok = end;
             continue;
         }
         if (equal(tok, "[") && equal(tok->next, "[")) {
@@ -685,6 +697,12 @@ declspec_done:
 
     if (!attr && type_name_attr.cleanup_fn)
         cleanup_on_type(vm, type_name_attr.cleanup_tok);
+
+    // Among the specifiers, `mode` changes the specified type itself.
+    if (spec_attr->mode) {
+        ty              = mode_type(vm, ty, spec_attr->mode);
+        spec_attr->mode = NULL;
+    }
 
     if (attr && (attr->is_maybe_unused || attr->is_deprecated)) {
         ty                  = copy_type(vm, ty);
@@ -2251,10 +2269,22 @@ Type *apply_var_attrs_to_type(VirtualMachine *vm, Type *ty, VarAttr *attr) {
          !attr->attr_error_msg && !attr->attr_warning_msg &&
          !attr->nonnull_all && !attr->nonnull_mask && !attr->returns_nonnull &&
          !attr->is_constructor && !attr->is_destructor && !attr->is_sentinel &&
-         !attr->alloc_size_idx && !attr->is_malloc))
+         !attr->alloc_size_idx && !attr->is_malloc && !attr->opaque &&
+         !attr->is_weak && !attr->alias_target && !attr->mode &&
+         !attr->may_alias && !attr->transparent_union))
         return ty;
+    if (attr->mode)
+        ty = mode_type(vm, ty, attr->mode);
+    ty = apply_type_flags(vm, ty, attr);
 
     ty = copy_type(vm, ty);
+    if (attr->opaque)
+        type_attrs_mut(vm, ty)->opaque =
+            cc_opaque_merge(vm, type_attrs(ty)->opaque, attr->opaque);
+    if (attr->is_weak)
+        type_attrs_mut(vm, ty)->weak = true;
+    if (attr->alias_target)
+        type_attrs_mut(vm, ty)->alias_target = attr->alias_target;
     apply_semantic_attr(
         vm, ty, NULL, attr->attribute_tok, attr->is_maybe_unused,
         attr->is_deprecated, attr->is_nodiscard,
@@ -2507,6 +2537,190 @@ static bool is_func_type(Type *ty) {
 // An optional `( ... )` argument list the attribute ignores.
 static Token *skip_optional_args(Token *tok) {
     return equal(tok, "(") ? skip_attr_args(tok, NULL) : tok;
+}
+
+OpaqueAttr *cc_opaque_merge(VirtualMachine *vm, OpaqueAttr *a,
+                            const OpaqueAttr *b) {
+    OpaqueAttr *head = NULL, **tail = &head;
+    const OpaqueAttr *lists[] = {a, b};
+    for (int i = 0; i < 2; i++)
+        for (const OpaqueAttr *o = lists[i]; o; o = o->next) {
+            OpaqueAttr *have = head;
+            while (have && strcmp(have->text, o->text))
+                have = have->next;
+            if (have)
+                continue;
+            *tail = arena_alloc(&vm->compiler.parser_arena, sizeof **tail);
+            **tail = (OpaqueAttr){.text = o->text};
+            tail   = &(*tail)->next;
+        }
+    return head;
+}
+
+// `prefix`, the tokens from `start` to `end`, then `suffix`.
+static void add_opaque(VirtualMachine *vm, VarAttr *attr, const char *prefix,
+                       Token *start, Token *end, const char *suffix) {
+    char  *text = NULL;
+    size_t len  = 0;
+    FILE  *f    = open_memstream(&text, &len);
+    fputs(prefix, f);
+    cc_print_token_run(f, start, end);
+    fputs(suffix, f);
+    fclose(f);
+    OpaqueAttr one = {.text = arena_strdup(vm, text)};
+    free(text);
+    attr->opaque = cc_opaque_merge(vm, attr->opaque, &one);
+}
+
+// An attribute with no effect in the VM that the host compiler acts on. On a
+// type rather than a declaration it is dropped.
+Token *attr_opaque(VirtualMachine *vm, Token *tok, const AttrSite *site,
+                   Type *ty, VarAttr *attr) {
+    (void)ty;
+    Token *end = skip_optional_args(tok);
+    if (attr && !vm->compiler.in_type_lookahead)
+        add_opaque(vm, attr, "__attribute__((", site->name_tok, end, "))");
+    return end;
+}
+
+Token *attr_weak(VirtualMachine *vm, Token *tok, const AttrSite *site,
+                 Type *ty, VarAttr *attr) {
+    if (attr && !vm->compiler.in_type_lookahead)
+        attr->is_weak = true;
+    // The host needs it too, for what it links itself.
+    return attr_opaque(vm, tok, site, ty, attr);
+}
+
+Token *attr_alias(VirtualMachine *vm, Token *tok, const AttrSite *site,
+                  Type *ty, VarAttr *attr) {
+    (void)ty;
+    if (!equal(tok, "(") || tok->next->kind != TK_STR ||
+        tok_lit(tok->next)->ty->base->kind != TY_CHAR ||
+        !equal(tok->next->next, ")"))
+        error_tok(vm, site->name_tok, "'alias' expects a string literal");
+    if (attr && !vm->compiler.in_type_lookahead)
+        attr->alias_target = arena_strdup(vm, tok_lit(tok->next)->str);
+    return tok->next->next->next;
+}
+
+Token *attr_mode(VirtualMachine *vm, Token *tok, const AttrSite *site,
+                 Type *ty, VarAttr *attr) {
+    (void)ty;
+    if (!equal(tok, "(") ||
+        (tok->next->kind != TK_IDENT && tok->next->kind != TK_KEYWORD) ||
+        !equal(tok->next->next, ")"))
+        error_tok(vm, site->name_tok, "'mode' expects a machine mode name");
+    if (attr && !vm->compiler.in_type_lookahead)
+        attr->mode = tok->next;
+    return tok->next->next->next;
+}
+
+Token *attr_may_alias(VirtualMachine *vm, Token *tok, const AttrSite *site,
+                      Type *ty, VarAttr *attr) {
+    (void)vm;
+    (void)site;
+    if (attr)
+        attr->may_alias = true;
+    else if (ty && (ty->kind == TY_STRUCT || ty->kind == TY_UNION))
+        ty->is_may_alias = true;
+    return tok;
+}
+
+Token *attr_transparent_union(VirtualMachine *vm, Token *tok,
+                              const AttrSite *site, Type *ty, VarAttr *attr) {
+    if (attr)
+        attr->transparent_union = site->attr_tok;
+    else if (ty && ty->kind == TY_UNION)
+        ty->is_transparent_union = true;
+    else if (!vm->compiler.in_type_lookahead)
+        warn_tok(vm, site->attr_tok, CCCC_WARN_ATTRIBUTES,
+                 "'transparent_union' ignored: it applies to a union");
+    return tok;
+}
+
+// The type `mode(m)` makes of `ty`, which only gives it a class and a sign.
+static Type *mode_type(VirtualMachine *vm, Type *ty, Token *mode) {
+    const char *s   = mode->loc;
+    int         len = mode->len;
+    if (len > 4 && !strncmp(s, "__", 2) && !strncmp(s + len - 2, "__", 2)) {
+        s   += 2;
+        len -= 4;
+    }
+#define IS_MODE(m) (len == (int)strlen(m) && !strncmp(s, m, len))
+    bool  is_int = is_integer(ty), is_float = is_flonum(ty) && !is_complex(ty);
+    bool  u      = ty->is_unsigned;
+    Type *base   = NULL;
+    if (IS_MODE("QI") || IS_MODE("byte"))
+        base = !is_int ? NULL : u ? ty_uchar : ty_char;
+    else if (IS_MODE("HI"))
+        base = !is_int ? NULL : u ? ty_ushort : ty_short;
+    else if (IS_MODE("SI"))
+        base = !is_int ? NULL : u ? ty_uint : ty_int;
+    else if (IS_MODE("DI") || IS_MODE("word") || IS_MODE("pointer"))
+        base = !is_int ? NULL : u ? ty_ulong : ty_long;
+    else if (IS_MODE("TI"))
+        base = !is_int ? NULL : bitint_type(vm, mode, 128, u);
+    else if (IS_MODE("HF"))
+        base = is_float ? ty_float16 : NULL;
+    else if (IS_MODE("SF"))
+        base = is_float ? ty_float : NULL;
+    else if (IS_MODE("DF"))
+        base = is_float ? ty_double : NULL;
+    else if (IS_MODE("TF") && ty_ldouble->size == 16)
+        base = is_float ? ty_ldouble : NULL;
+    else if (IS_MODE("SC"))
+        base = is_complex(ty) ? ty_fcomplex : NULL;
+    else if (IS_MODE("DC"))
+        base = is_complex(ty) ? ty_dcomplex : NULL;
+    else if (IS_MODE("TC") && ty_ldouble->size == 16)
+        base = is_complex(ty) ? ty_ldcomplex : NULL;
+#ifdef __x86_64__
+    else if (IS_MODE("XF"))
+        base = is_float ? ty_ldouble : NULL;
+    else if (IS_MODE("XC"))
+        base = is_complex(ty) ? ty_ldcomplex : NULL;
+#endif
+    // glibc declares __cfloat16 with it. There is no complex _Float16, so
+    // give the layout without the arithmetic.
+    else if (IS_MODE("HC"))
+        base = is_complex(ty) ? array_of(vm, ty_float16, 2) : NULL;
+    else
+        error_tok(vm, mode, "mode '%.*s' is not supported", mode->len,
+                  mode->loc);
+#undef IS_MODE
+    if (!base)
+        error_tok(vm, mode, "mode '%.*s' does not apply to this type",
+                  mode->len, mode->loc);
+    Type *result        = copy_type(vm, base);
+    result->is_const    = ty->is_const;
+    result->is_volatile = ty->is_volatile;
+    result->is_atomic   = ty->is_atomic;
+    return result;
+}
+
+// gcc and clang ignore the attribute on a union that cannot be passed as its
+// first member.
+void make_transparent_union(VirtualMachine *vm, Type *ty, Token *tok) {
+    Member *first = ty->kind == TY_UNION ? type_agg(ty)->members : NULL;
+    bool    ok    = first != NULL;
+    for (Member *m = first; m; m = m->next)
+        ok &= m->ty->size <= first->ty->size;
+    ty->is_transparent_union = ok;
+    if (!ok && !vm->compiler.in_type_lookahead)
+        warn_tok(vm, tok, CCCC_WARN_ATTRIBUTES,
+                 "'transparent_union' ignored: it needs a union whose first "
+                 "member is the largest");
+}
+
+// `may_alias` and `transparent_union` as written on a declaration of `ty`.
+Type *apply_type_flags(VirtualMachine *vm, Type *ty, VarAttr *attr) {
+    if (!attr->may_alias && !attr->transparent_union)
+        return ty;
+    ty                = copy_type(vm, ty);
+    ty->is_may_alias |= attr->may_alias;
+    if (attr->transparent_union)
+        make_transparent_union(vm, ty, attr->transparent_union);
+    return ty;
 }
 
 // `[[gnu::assume(e)]];` is an optimizer hint.
@@ -3462,6 +3676,8 @@ static Type *union_decl(VirtualMachine *vm, Token **rest, Token *tok,
             ty->size = mem->ty->size;
     }
     ty->size = align_to(ty->size, ty->align);
+    if (ty->is_transparent_union)
+        make_transparent_union(vm, ty, tok);
     return install_body_tag(vm, vm->compiler.agg_body, type_agg(ty)->struct_tag,
                             ty, "union");
 }

@@ -133,6 +133,25 @@ static bool float16_operand_leaked(const Node *node) {
 
 // Generate code for expression, result in dest_reg (integer) or dest_freg
 // (float)
+// A host function takes a transparent union as its first member.
+static void pass_first_union_members(VirtualMachine *vm, Node *call) {
+    if (call->lhs->kind != ND_VAR || !call->lhs->var->is_function ||
+        ffi_index_for_callee(vm, call->lhs->var) < 0 || !call->func_ty)
+        return;
+    Type *param = call->func_ty->params;
+    for (Node **a = &call->args; *a && param;
+         a = &(*a)->next, param = param->next) {
+        if (!param->is_transparent_union || (*a)->ty->kind != TY_UNION)
+            continue;
+        Node *member   = new_unary(vm, ND_MEMBER, *a, (*a)->tok);
+        member->member = type_agg(param)->members;
+        member->ty     = member->member->ty;
+        member->next   = (*a)->next;
+        (*a)->next     = NULL;
+        *a             = member;
+    }
+}
+
 void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
     if (!node) {
         error("codegen: null expression node");
@@ -1384,6 +1403,8 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
             bool is_tail                    = vm->compiler.emitting_tail_call;
             vm->compiler.emitting_tail_call = false;
 
+            pass_first_union_members(vm, node);
+
             // Check if this is a builtin alloca call (used for VLAs, and for an
             // explicit __builtin_alloca)
             if (node->lhs->kind == ND_VAR &&
@@ -1963,8 +1984,12 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
             // aren't at risk -- only the register-arg staging loop below is.
             // Direct calls (node->lhs is a known Obj*) are unaffected -- they
             // never evaluate node->lhs at all.
-            bool is_indirect_call =
-                !(node->lhs->kind == ND_VAR && node->lhs->var->is_function);
+            // A call to a missing weak function goes through its null address,
+            // so it fails when reached rather than when compiled.
+            bool direct = node->lhs->kind == ND_VAR &&
+                          node->lhs->var->is_function &&
+                          !cc_is_weak_undefined(vm, node->lhs->var);
+            bool is_indirect_call = !direct;
             bool hoist_callee =
                 is_indirect_call && nargs > 0 && contains_funcall(node->lhs);
 
@@ -2190,7 +2215,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
             }
 
             // Call function
-            if (node->lhs->kind == ND_VAR && node->lhs->var->is_function) {
+            if (direct) {
                 Obj *fn = node->lhs->var;
                 if (is_tail) {
                     // Record callee; ND_RETURN emits CALLT + patch after

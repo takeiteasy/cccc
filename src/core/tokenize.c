@@ -2304,7 +2304,7 @@ static Token *find_gnu_attr_close(Token *tok) {
     return NULL;
 }
 
-static void print_attr_payload(FILE *f, Token *start, Token *end) {
+void cc_print_token_run(FILE *f, Token *start, Token *end) {
     bool need_space = false;
     for (Token *p = start; p && p != end; p = p->next) {
         bool punct = p->len == 1 && strchr("()[]{}.,:;", *p->loc);
@@ -2463,7 +2463,7 @@ static bool output_attr(FILE *f, VirtualMachine *vm, Token **tok_ptr) {
             if (out.rename)
                 fputs(out.rename, f);
             else
-                print_attr_payload(f, it.name, it.end);
+                cc_print_token_run(f, it.name, it.end);
         }
         if (open)
             close_attr_group(f, order[k]);

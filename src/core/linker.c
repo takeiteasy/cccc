@@ -18,6 +18,7 @@
 */
 
 #include "internal.h"
+#include "serialize_internal.h"
 
 static Token *must_tokenize_file(VirtualMachine *vm, char *path) {
     Token *tok = tokenize_file(vm, path, true);
@@ -116,11 +117,109 @@ static void link_error_obj(VirtualMachine *vm, const Obj *obj, char *fmt) {
     error(fmt, obj->name);
 }
 
+typedef struct {
+    HashMap targets; // alias name -> target Obj
+} Aliases;
+
+static Obj *alias_target_of(Aliases *aliases, const Obj *obj) {
+    if (!obj || obj->is_local)
+        return NULL;
+    return hashmap_get(&aliases->targets, obj->name);
+}
+
+static void retarget_alias_use(Node *node, void *ctx) {
+    if (node->kind != ND_VAR)
+        return;
+    Obj *target = alias_target_of(ctx, node->var);
+    if (target)
+        node->var = target;
+}
+
+static bool same_file(const Obj *a, const Obj *b) {
+    return a->tok && b->tok && a->tok->file == b->tok->file;
+}
+
+// A static in the alias's own file, else the external symbol.
+static Obj *find_alias_target(Obj *prog, const Obj *alias, const char *name) {
+    Obj *external = NULL;
+    for (Obj *obj = prog; obj; obj = obj->next) {
+        if (strcmp(obj->name, name))
+            continue;
+        if (obj->is_static && same_file(obj, alias))
+            return obj;
+        if (!obj->is_static && !external)
+            external = obj;
+    }
+    return external;
+}
+
+static bool is_defined(const Obj *obj) {
+    return obj->is_function ? obj_fn(obj)->body != NULL
+                            : obj->is_definition || obj->init_data;
+}
+
+Obj *cc_resolve_aliases(VirtualMachine *vm, Obj *prog) {
+    Aliases aliases = {0};
+    bool    any     = false;
+    for (Obj *obj = prog; obj; obj = obj->next) {
+        const char *name = obj_attr(obj)->alias_target;
+        if (!name)
+            continue;
+        if (obj->init_data || (obj->is_function && obj_fn(obj)->body))
+            error_tok(vm, obj->tok, "'%s' is both defined and an alias",
+                      obj->name);
+        // Follow an alias of an alias.
+        Obj *target = find_alias_target(prog, obj, name);
+        for (int hops = 0; target && obj_attr(target)->alias_target; hops++) {
+            if (target == obj || hops > 64)
+                error_tok(vm, obj->tok, "alias '%s' refers to itself",
+                          obj->name);
+            target = find_alias_target(prog, target,
+                                       obj_attr(target)->alias_target);
+        }
+        if (!target || !is_defined(target))
+            error_tok(vm, obj->tok, "alias '%s' of undefined symbol '%s'",
+                      obj->name, name);
+        if (target->is_function != obj->is_function ||
+            !is_compatible(target->ty, obj->ty))
+            error_tok(vm, obj->tok, "alias '%s' and '%s' have different types",
+                      obj->name, target->name);
+        target->is_live  = true;
+        target->is_root  = true;
+        target->is_used  = true;
+        hashmap_put(&aliases.targets, obj->name, target);
+        any = true;
+    }
+    if (!any)
+        return prog;
+
+    Obj *head = NULL, **tail = &head;
+    for (Obj *obj = prog, *next; obj; obj = next) {
+        next = obj->next;
+        if (alias_target_of(&aliases, obj))
+            continue;
+        if (obj->is_function && obj_fn(obj)->body)
+            serialize_ast_walk(obj_fn(obj)->body, retarget_alias_use, &aliases);
+        for (Relocation *rel = obj->is_function ? NULL : obj_init(obj)->rel;
+             rel; rel = rel->next) {
+            Obj *target =
+                rel->label ? hashmap_get(&aliases.targets, *rel->label) : NULL;
+            if (target)
+                rel->label = &target->name;
+        }
+        *tail = obj;
+        tail  = &obj->next;
+    }
+    *tail = NULL;
+    hashmap_deinit(&aliases.targets);
+    return head;
+}
+
 Obj *cc_link_progs(VirtualMachine *vm, Obj **progs, int count) {
     if (!vm || !progs || count <= 0)
         error("cc_link_progs: invalid arguments");
     if (count == 1)
-        return progs[0];
+        return cc_resolve_aliases(vm, progs[0]);
 
     // Store progs for later offset propagation
     vm->compiler.link_prog_count = count;
@@ -165,6 +264,10 @@ Obj *cc_link_progs(VirtualMachine *vm, Obj **progs, int count) {
                 bool both_def = obj_is_def && existing_is_def;
                 if (both_def && same_attr_origin(vm, obj, existing)) {
                     // One copy per program, however many inputs derived it.
+                } else if (both_def && obj->is_weak) {
+                    // The first definition stays, weak or strong.
+                } else if (both_def && existing->is_weak) {
+                    hashmap_put(&symbol_map, obj->name, obj);
                 } else if (both_def && obj->is_function && obj->is_gnu_inline &&
                            existing->is_function) {
                     // A GNU inline-only body yields to a real definition,
@@ -306,5 +409,5 @@ Obj *cc_link_progs(VirtualMachine *vm, Obj **progs, int count) {
     }
 
     hashmap_deinit(&symbol_map);
-    return merged;
+    return cc_resolve_aliases(vm, merged);
 }

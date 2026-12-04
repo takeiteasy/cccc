@@ -118,6 +118,8 @@ Token *parse_typedef(VirtualMachine *vm, Token *tok, Type *basety,
         if (ty->kind != TY_STRUCT && ty->kind != TY_UNION &&
             ty->kind != TY_ENUM)
             ty = copy_type(vm, ty);
+        // Written among the specifiers; the declarator applies its own.
+        ty = apply_type_flags(vm, ty, attr);
         drop_cleanup_attr(vm, ty, attr, dn.tok);
         if ((ty->kind == TY_STRUCT || ty->kind == TY_UNION) &&
             !type_agg(ty)->struct_tag && !type_agg(ty)->typedef_name)
@@ -584,6 +586,8 @@ static Obj *declare_function_prototype(VirtualMachine *vm, Type *ty,
         fn->is_func_const   |= ty->is_func_const;
         if (type_attrs(ty)->asm_label)
             obj_set_asm_label(vm, fn, type_attrs(ty)->asm_label);
+        obj_add_linkage(vm, fn, type_attrs(ty)->opaque, type_attrs(ty)->weak,
+                        type_attrs(ty)->alias_target);
         if (type_attrs(ty)->deprecated_msg)
             obj_set_deprecated_msg(vm, fn, type_attrs(ty)->deprecated_msg);
         merge_redeclared_fn_type(vm, fn, found.visible_ty, ty, scoped, name_str,
@@ -629,6 +633,7 @@ Token *function_declaration_list(VirtualMachine *vm, Token *tok, Type *basety,
         DeclName dn;
         Type    *ty = declarator(vm, &tok, tok, basety, &dn);
         ty          = apply_var_attrs_to_type(vm, ty, attr);
+        // TODO(#86): `int f(void), v;` is valid C.
         if (ty->kind != TY_FUNC)
             error_tok(vm, dn.tok ? dn.tok : tok,
                       "expected function declaration");
@@ -895,6 +900,8 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
         fn->is_func_const   |= ty->is_func_const;
         if (type_attrs(ty)->asm_label)
             obj_set_asm_label(vm, fn, type_attrs(ty)->asm_label);
+        obj_add_linkage(vm, fn, type_attrs(ty)->opaque, type_attrs(ty)->weak,
+                        type_attrs(ty)->alias_target);
         if (type_attrs(ty)->deprecated_msg)
             obj_set_deprecated_msg(vm, fn, type_attrs(ty)->deprecated_msg);
         merge_redeclared_fn_type(vm, fn, found.visible_ty, ty, scoped, name_str,
@@ -1378,6 +1385,9 @@ static void merge_global_decl(VirtualMachine *vm, Obj *prev, Type *ty,
                       prev->name);
     }
 
+    obj_add_linkage(vm, prev, type_attrs(ty)->opaque, type_attrs(ty)->weak,
+                    type_attrs(ty)->alias_target);
+    obj_add_linkage(vm, prev, attr->opaque, attr->is_weak, attr->alias_target);
     prev->is_maybe_unused |= ty->is_maybe_unused;
     prev->is_deprecated   |= ty->is_deprecated;
     if (!obj_attr(prev)->deprecated_msg)
@@ -1480,6 +1490,8 @@ Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
                 hashmap_put(&vm->compiler.global_decl_map, var_name, var);
             }
             var->is_definition = true;
+            obj_add_linkage(vm, var, attr->opaque, attr->is_weak,
+                            attr->alias_target);
 
             // Re-parse from eq_tok to write init_data correctly
             gvar_initializer(vm, &tok, eq_tok->next, var);
@@ -1569,6 +1581,8 @@ Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
             hashmap_put(&vm->compiler.global_decl_map, var_name, var);
         }
 
+        obj_add_linkage(vm, var, attr->opaque, attr->is_weak,
+                        attr->alias_target);
         if (equal(tok, "="))
             gvar_initializer(vm, &tok, tok->next, var);
         else if (var->is_constexpr)
@@ -1660,6 +1674,17 @@ static void warn_unused_globals(VirtualMachine *vm) {
             hashmap_put2_borrowed(map, var->name, len, info);
         }
         if (var->is_used || var->is_maybe_unused)
+            info->any_used = true;
+    }
+
+    // An alias uses its target.
+    for (Obj *var = vm->compiler.globals; var; var = var->next) {
+        const char     *target = obj_attr(var)->alias_target;
+        GlobalNameInfo *info =
+            target ? hashmap_get2(&by_name[var->is_function], target,
+                                  strlen(target))
+                   : NULL;
+        if (info)
             info->any_used = true;
     }
 

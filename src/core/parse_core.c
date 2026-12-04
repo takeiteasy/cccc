@@ -1188,6 +1188,16 @@ Initializer *new_initializer(VirtualMachine *vm, Type *ty, bool is_flexible) {
     return init;
 }
 
+void obj_add_linkage(VirtualMachine *vm, Obj *obj, const OpaqueAttr *opaque,
+                     bool weak, char *alias_target) {
+    if (opaque)
+        obj_attr_mut(vm, obj)->opaque =
+            cc_opaque_merge(vm, obj_attr(obj)->opaque, opaque);
+    obj->is_weak |= weak;
+    if (alias_target)
+        obj_attr_mut(vm, obj)->alias_target = alias_target;
+}
+
 static Obj *new_var_impl(VirtualMachine *vm, char *name, int name_len,
                          Token *tok, Type *ty) {
     Obj *var = arena_alloc(&vm->compiler.parser_arena, sizeof(Obj));
@@ -1205,6 +1215,7 @@ static Obj *new_var_impl(VirtualMachine *vm, char *name, int name_len,
     var->is_constructor  = ty->is_constructor;
     var->is_destructor   = ty->is_destructor;
     const TypeAttrs *ta  = type_attrs(ty);
+    obj_add_linkage(vm, var, ta->opaque, ta->weak, ta->alias_target);
     if (ta->asm_label || ta->deprecated_msg || ta->init_priority) {
         ObjAttr *attr        = obj_attr_mut(vm, var);
         attr->asm_label      = ta->asm_label;

@@ -126,10 +126,8 @@ void test_has_attribute_vectors_absent(void) {
 // modelled are errors, so feature tests report them absent.
 [[cccc::test]]
 void test_has_attribute_unmodelled_absent(void) {
-    AssertFalse(__has_attribute(mode));
-    AssertFalse(__has_attribute(transparent_union));
-    AssertFalse(__has_attribute(may_alias));
-    AssertFalse(__has_c_attribute(gnu::mode));
+    AssertFalse(__has_attribute(vector_size));
+    AssertFalse(__has_c_attribute(gnu::vector_size));
 }
 
 // The three spellings of a handled name reach the same handler.

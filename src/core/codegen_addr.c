@@ -722,6 +722,16 @@ void emit_hrel(VirtualMachine *vm, int depth) {
 // ========== Address Generation ==========
 
 // Generate address of an lvalue into dest_reg
+bool cc_is_weak_undefined(VirtualMachine *vm, Obj *obj) {
+    if (!obj->is_weak || vm->compiler.compile_only)
+        return false;
+    if (obj->is_function)
+        return !obj->is_definition && !obj_fn(obj)->body &&
+               ffi_index_for_obj(vm, obj) < 0;
+    return !obj->is_definition && !obj->is_tentative && !obj->init_data &&
+           cc_cdata_index_for_obj(vm, obj) < 0;
+}
+
 void gen_addr(VirtualMachine *vm, Node *node, int dest_reg) {
     switch (node->kind) {
         case ND_VAR:
@@ -823,7 +833,9 @@ void gen_addr(VirtualMachine *vm, Node *node, int dest_reg) {
                 // gen_addr.
                 node->var->is_referenced = true;
                 int cdata = cc_cdata_index_for_obj(vm, node->var);
-                if (cdata >= 0)
+                if (cc_is_weak_undefined(vm, node->var))
+                    emit_li3(vm, dest_reg, 0);
+                else if (cdata >= 0)
                     emit_ri(vm, LDHA3, dest_reg, cdata);
                 else if (node->var->is_tls)
                     emit_ldtls3(vm, dest_reg, node->var->offset);

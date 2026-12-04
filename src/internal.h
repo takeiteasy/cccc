@@ -686,6 +686,15 @@ typedef struct AttrDef {
 extern const char cc_operator_bind_text[];
 bool              cc_is_operator_bind(Token *tok);
 
+// The list `a` followed by what `b` adds to it; neither is modified.
+OpaqueAttr *cc_opaque_merge(VirtualMachine *vm, OpaqueAttr *a,
+                            const OpaqueAttr *b);
+// The tokens from `start` up to `end`, as source.
+void cc_print_token_run(FILE *f, Token *start, Token *end);
+// True for a weak symbol nothing defines, whose address is null.
+bool cc_is_weak_undefined(VirtualMachine *vm, Obj *obj);
+// Points every use of an alias at its target and drops the alias from `prog`.
+Obj *cc_resolve_aliases(VirtualMachine *vm, Obj *prog);
 // The parse-time handlers the registry rows name (src/core/parse_types.c).
 AttrApplyFn attr_optimize, attr_cleanup, attr_packed, attr_aligned,
     attr_nonnull, attr_returns_nonnull, attr_sentinel, attr_alloc_size,
@@ -693,7 +702,9 @@ AttrApplyFn attr_optimize, attr_cleanup, attr_packed, attr_aligned,
     attr_format, attr_error, attr_warning, attr_warn_unused_result,
     attr_noreturn, attr_nodiscard, attr_fallthrough, attr_no_unique_address,
     attr_pure, attr_const, attr_function_property, attr_gnu_inline, attr_designated_init, attr_unused,
-    attr_deprecated, attr_unavailable, attr_assume, attr_operator;
+    attr_deprecated, attr_unavailable, attr_assume, attr_operator, attr_opaque,
+    attr_weak, attr_alias,
+    attr_mode, attr_may_alias, attr_transparent_union;
 // The attribute `name` (or its `__name__` spelling), or NULL.
 const AttrDef *lookup_attr(const char *name, size_t len);
 // True when `[[ns::name]]` names `a`; `ns` NULL is the unscoped form.

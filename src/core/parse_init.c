@@ -204,6 +204,7 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
                 warn_if_shadowing(vm, name_tok);
                 drop_cleanup_attr(vm, deduced, attr, name_tok);
                 Obj *var             = new_anon_gvar(vm, deduced);
+                obj_add_linkage(vm, var, attr->opaque, false, NULL);
                 decl_vars_add(vm, &dv, var);
                 var->tok             = name_tok;
                 var->display_name    = get_ident(vm, name_tok);
@@ -247,6 +248,7 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
             warn_if_shadowing(vm, dn.tok);
             drop_cleanup_attr(vm, ty, attr, dn.tok);
             Obj *var             = new_anon_gvar(vm, ty);
+            obj_add_linkage(vm, var, attr->opaque, false, NULL);
             decl_vars_add(vm, &dv, var);
             var->tok                             = dn.tok;
             var->display_name                    = get_ident(vm, dn.tok);
@@ -1927,7 +1929,7 @@ void init_typename_map(void) {
         "typedef",     "enum",          "static",       "extern",
         "_Alignas",    "signed",        "unsigned",     "const",
         "volatile",    "auto",          "register",     "restrict",
-        "__auto_type", "__restrict",    "__restrict__", "_Noreturn",
+        "__auto_type", "__restrict",    "__restrict__", "_Noreturn",   "__declspec",
         "float",       "double",        "typeof",       "typeof_unqual",
         "inline",      "_Thread_local", "__thread",     "_Atomic",
         "constexpr",   "__block",       "_Complex",     "_Imaginary",

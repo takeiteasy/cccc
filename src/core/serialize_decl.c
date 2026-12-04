@@ -140,6 +140,19 @@ static const char *knr_param_shim_name(char *buf, size_t bufsz,
     return buf;
 }
 
+// __CCCC_ASM_PREFIX__ supplies the platform's symbol prefix (see
+// serialize_asm_prefix_preamble). `__asm__`, which strict -std= modes keep.
+void serialize_asm_label(FILE *f, Obj *obj) {
+    if (obj_attr(obj)->asm_label)
+        fprintf(f, " __asm__(__CCCC_ASM_PREFIX__ \"%s\")",
+                obj_attr(obj)->asm_label);
+}
+
+void serialize_opaque_attrs(FILE *f, Obj *obj) {
+    for (const OpaqueAttr *o = obj_attr(obj)->opaque; o; o = o->next)
+        fprintf(f, "%s ", o->text);
+}
+
 // __attribute__((constructor[(N)])) / destructor, or the __CCCC_CTOR[_P(N)] /
 // __CCCC_DTOR macro standing in for it when the program is dispatched.
 static void serialize_init_attr(FILE *f, SerializeContext *ctx,
@@ -200,6 +213,7 @@ void serialize_function_signature(FILE *f, SerializeContext *ctx, Obj *fn,
     }
     if (fn->ty->is_malloc)
         fprintf(f, "__attribute__((__malloc__)) ");
+    serialize_opaque_attrs(f, fn);
 
     if (fn->is_static)
         fprintf(f, "static ");
@@ -341,30 +355,10 @@ void serialize_function_signature(FILE *f, SerializeContext *ctx, Obj *fn,
     }
     fprintf(df, ")");
 
-    if (obj_attr(fn)->asm_label && with_asm_label)
-        // __CCCC_ASM_PREFIX__ (see serialize_asm_prefix_preamble) supplies
-        // the platform's real symbol prefix; adjacent string literals
-        // concatenate at translation time, so this reads as e.g.
-        // __asm__("_puts") on Darwin and __asm__("puts") on Linux from one
-        // platform-independent emission. #1130: __asm__, not bare asm --
-        // asm is a GNU alternate keyword GCC disables under a strict ISO
-        // -std=cNN.
-        //
-        // with_asm_label is false only for the signature immediately
-        // followed by a function BODY (serialize_function, just below):
-        // GCC/clang both reject an asm-label attached directly to a
-        // definition ("expected ';' after top level declarator") -- it is
-        // only valid on a standalone declaration. The unconditional
-        // "prototypes before bodies" pass (serialize_program.c) already
-        // emits a labeled, bodyless prototype for every function ahead of
-        // its definition, which is what actually binds the real symbol
-        // name; repeating the label here would be both redundant and a
-        // syntax error. Pre-existing bug independent of the __asm__
-        // spelling above -- reproduced identically with the old bare
-        // `asm(...)` on both clang and a real gcc-16, found while adding
-        // #1130 test coverage for a self-defined (not merely aliased)
-        // asm-labeled function.
-        fprintf(df, " __asm__(__CCCC_ASM_PREFIX__ \"%s\")", obj_attr(fn)->asm_label);
+    // Only a declaration takes a label: gcc and clang reject one on a
+    // definition, whose prototype is always printed first.
+    if (with_asm_label)
+        serialize_asm_label(df, fn);
 
     fclose(df);
     Type *ret_ty = (fn->ty && fn->ty->return_ty) ? fn->ty->return_ty : ty_int;
@@ -1710,6 +1704,7 @@ Type *serialize_global_decl_type(VirtualMachine *vm, Obj *var) {
 static void serialize_var_definition(FILE *f, VirtualMachine *vm,
                                      SerializeContext *ctx, Obj *var,
                                      bool force_static) {
+    serialize_opaque_attrs(f, var);
     if (var->is_static || force_static)
         fprintf(f, "static ");
     else if (!var->is_definition)
@@ -1741,6 +1736,7 @@ static void serialize_var_definition(FILE *f, VirtualMachine *vm,
     ctx->allow_layout_dims = !var->init_data;
     serialize_type_decl(f, ctx, serialize_global_decl_type(vm, var), var->name);
     ctx->allow_layout_dims = false;
+    serialize_asm_label(f, var);
 
     ctx->patches_len       = 0;
     if (var->init_data) {

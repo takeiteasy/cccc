@@ -110,6 +110,12 @@ typedef struct VarAttr {
     char          *attr_warning_msg; // __attribute__((warning("msg")))
     Token         *attribute_tok;
     CustomAttrUse *custom_attrs;
+    OpaqueAttr    *opaque;
+    char          *alias_target;
+    bool           is_weak;
+    Token         *mode; // the m of mode(m)
+    bool           may_alias;
+    Token         *transparent_union; // where it was written
     int            align;            // _Alignas(N): an assignment, can lower
     int gnu_align; // __attribute__((aligned(N))) / [[gnu::aligned(N)]]
                    // seen in declspec position: a floor, never lowers
@@ -296,6 +302,11 @@ int explicit_decl_align(VirtualMachine *vm, Token *tok, Type *ty,
                         VarAttr *attr);
 void append_custom_attr(VirtualMachine *vm, CustomAttrUse **list, Token *ns,
                         Token *name_tok, Node *args, int arg_count);
+// The attributes of a declaration that concern its symbol.
+Type *apply_type_flags(VirtualMachine *vm, Type *ty, VarAttr *attr);
+void  make_transparent_union(VirtualMachine *vm, Type *ty, Token *tok);
+void obj_add_linkage(VirtualMachine *vm, Obj *obj, const OpaqueAttr *opaque,
+                     bool weak, char *alias_target);
 void append_custom_attr_list(CustomAttrUse **dst, CustomAttrUse *src);
 CustomAttrUse *clone_custom_attr_list(VirtualMachine *vm, CustomAttrUse *src);
 void queue_member_attrs(VirtualMachine *vm, Member *mem, Type *owner);

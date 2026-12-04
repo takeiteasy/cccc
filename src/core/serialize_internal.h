@@ -429,6 +429,9 @@ void serialize_collect_outer_jumps(SerializeContext *ctx, Node *body);
 // Quote() template produced in `body`, rewriting references keyed by
 // unique_label. Called once per function body before it is emitted.
 void serialize_dedupe_function_labels(VirtualMachine *vm, Node *body);
+void serialize_opaque_attrs(FILE *f, Obj *obj);
+// ` __asm__("symbol")` after a declarator, when `obj` has a label.
+void serialize_asm_label(FILE *f, Obj *obj);
 void serialize_function_signature(FILE *f, SerializeContext *ctx, Obj *fn,
                                   bool with_asm_label);
 void serialize_global_var(FILE *f, VirtualMachine *vm, SerializeContext *ctx,

@@ -623,6 +623,8 @@ void gen(VirtualMachine *vm, Obj *prog) {
             } else if (stub) {
                 cc_write_i64_at(vm, loc, cc_pc_to_byte_offset(stub));
             }
+            else if (cc_is_weak_undefined(vm, target))
+                cc_write_i64_at(vm, loc, 0);
             else if (!vm->compiler.compile_only)
                 error("undefined function: %s", obj_external_name(target));
             // else: -c/--compile defers to the host linker, as above.
@@ -654,7 +656,8 @@ void gen(VirtualMachine *vm, Obj *prog) {
     for (Obj *var = prog; var; var = var->next) {
         if (var->is_function || !var->is_referenced)
             continue;
-        if (var->is_definition || var->is_tentative || var->init_data)
+        if (var->is_definition || var->is_tentative || var->init_data ||
+            var->is_weak)
             continue;
         if (vm->compiler.compile_only || cc_cdata_index_for_obj(vm, var) >= 0)
             continue;
