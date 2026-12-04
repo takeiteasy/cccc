@@ -6284,6 +6284,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                  cc_file_is_cccc_only(vm, start->file->name)) &&
                 !(_ac && _ac->type == CTX_COMPTIME) && !is_pragma_cccc(start) &&
                 !is_pragma_pack(start) && !is_pragma_omp(start)) {
+                // TODO(#88): a pragma that scopes a region does not keep its place.
                 char *_ac_line = copy_raw_directive_line(vm, start);
                 push_emit_directive(vm, _ac_line,
                                     pp_directive(tok) == PP_INCLUDE);

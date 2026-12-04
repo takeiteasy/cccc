@@ -1,6 +1,6 @@
 # m1 step 9: attribute pass-through
 
-**Status: done except unknown pragmas.** Step 9 of [PLAN-m1.md](PLAN-m1.md#steps), issue [#31](https://github.com/takeiteasy/cccc/issues/31).
+**Status: done.** Unknown pragmas moved to [#88](https://github.com/takeiteasy/cccc/issues/88). Step 9 of [PLAN-m1.md](PLAN-m1.md#steps), issue [#31](https://github.com/takeiteasy/cccc/issues/31).
 
 ## Behaviour
 
@@ -27,7 +27,7 @@ Headers compiled one at a time with `-I /usr/include -D_GNU_SOURCE`:
 
 ## Not done
 
-Unknown pragmas are still moved to the top of lowered output with the other directives. The serializer does not keep declarations in source order, so a pragma has no fixed place to print.
+Unknown pragmas are still moved to the top of lowered output with the other directives ([#88](https://github.com/takeiteasy/cccc/issues/88)). The serializer does not keep declarations in source order, so a pragma has no fixed place to print.
 
 ## Tests
 
