@@ -57,9 +57,9 @@ struct TokCursor {
     Token *last; // last token taken, for errors at the end of a list
 };
 
-// One run of one syntax macro case or reader.
+// One run of one syntax macro case, reader or pragma handler.
 struct SyntaxAttempt {
-    bool        reader; // a failed expect is fatal
+    bool        fatal; // a failed expect is an error, not a non-match
     // comptime_depth the case itself runs at; -1 while the host matches a
     // pattern
     int         depth;
@@ -177,7 +177,7 @@ static Token *expected(VirtualMachine *vm, TokCursor *c, const char *what) {
     struct SyntaxAttempt *a       = vm->compiler.syntax_try;
     bool host = a && a->depth < 0;
     // Stopping the VM only unwinds the innermost run.
-    if (!host && (!a || a->reader || vm->comptime_depth != a->depth ||
+    if (!host && (!a || a->fatal || vm->comptime_depth != a->depth ||
                   cc_callback_frame() != a->callback))
         cursor_error(vm, c, message);
     a->failed   = true;
@@ -793,6 +793,8 @@ void cc_syntax_end_input(VirtualMachine *vm, int input, Token *first) {
             r->first = first;
             any      = true;
         }
+    for (SyntaxReg *r = vm->compiler.pragma_regs; r; r = r->next)
+        any |= r->input == input;
     if (!any)
         return;
     if (input >= vm->compiler.syntax_table_count) {
@@ -1129,7 +1131,7 @@ static Token *check_output(VirtualMachine *vm, SyntaxReg *reg, Token *site,
                            Token *out) {
     if (out && !cccc_comptime_handle_ok(vm, out, CC_H_TOKEN))
         error_tok(vm, site, "%s '%s' did not return a Token list",
-                  reg->reader ? "reader" : "syntax macro", reg->name);
+                  cc_syntax_what(reg), reg->name);
     return out;
 }
 
@@ -1150,7 +1152,7 @@ static Match read_use(Expander *x, SyntaxReg *reg, Token *use, Token *site,
     memcpy(text, r->map.text, r->map.len + 1);
 
     struct SyntaxAttempt *a     = new_attempt(vm);
-    a->reader                   = true;
+    a->fatal                    = true;
     struct SyntaxAttempt *saved = vm->compiler.syntax_try;
     vm->compiler.syntax_try     = a;
     long long    args[]         = {(long long)text, (long long)r};
@@ -1243,6 +1245,75 @@ static Match match_use(Expander *x, Token *use, Token *site,
                        .end     = c->pos};
     }
     no_match(x, site, fail_tok ? fail_tok : site, message, cases, count);
+}
+
+// The `end` marker that closes the block `begin` opens.
+static Token *block_end(Expander *x, Token *begin) {
+    VirtualMachine *vm  = x->vm;
+    SyntaxReg      *reg = tok_lit(begin)->pragma->reg;
+    int             nested = 0, depth = 0;
+    for (Token *t = begin->next; t && t->kind != TK_EOF; t = t->next) {
+        if (t->kind == TK_PRAGMA && tok_lit(t)->pragma->reg == reg) {
+            if (tok_lit(t)->pragma->edge == PRAGMA_BEGIN) {
+                nested++;
+                continue;
+            }
+            if (nested--)
+                continue;
+            if (depth || t->file != begin->file)
+                break;
+            return t;
+        }
+        if (closer_of(t))
+            depth++;
+        else if (is_closer(t) && --depth < 0)
+            break;
+    }
+    error_tok(vm, begin,
+              "'#pragma %s begin' needs a matching end in the same file, with "
+              "balanced brackets between them",
+              reg->name);
+}
+
+// Runs the handler on the marker at `use`.
+static Match run_pragma(Expander *x, SyntaxReg *reg, Token *use, Token *site,
+                        Token **declared) {
+    VirtualMachine *vm  = x->vm;
+    PragmaUse      *pu  = tok_lit(use)->pragma;
+    Token          *end = use->next;
+    if (pu->edge == PRAGMA_END)
+        error_tok(vm, site, "'#pragma %s end' without a begin", reg->name);
+    MacroFn *pm = cc_syntax_case_fn(vm, reg);
+
+    TokCursor *c = arena_alloc(&vm->compiler.parser_arena, sizeof(*c));
+    c->pos       = pu->args;
+    c->last      = site;
+    cccc_comptime_handle_add(vm, c, CC_H_TOK_CURSOR);
+    long long args[2] = {(long long)c};
+    int       count   = 1;
+    if (pu->edge == PRAGMA_BEGIN) {
+        Token *close = block_end(x, use);
+        Token *body  = copy_range(vm, use->next, close);
+        cccc_comptime_handle_add(vm, body, CC_H_TOKEN);
+        args[count++] = (long long)body;
+        end           = close->next;
+    }
+
+    struct SyntaxAttempt *a     = new_attempt(vm);
+    a->fatal                    = true;
+    a->cursor                   = c;
+    struct SyntaxAttempt *saved = vm->compiler.syntax_try;
+    vm->compiler.syntax_try     = a;
+    CcGeneration generation;
+    cc_generation_begin(vm, &generation);
+    Token *out = cc_run_syntax_case(vm, pm, reg, site, args, count);
+    collect_declared(declared, cc_generation_end(vm, &generation, site));
+    vm->compiler.syntax_try = saved;
+
+    return (Match){.reg     = reg,
+                   .output  = check_output(vm, reg, site, out),
+                   .hoisted = finish_list(vm, &a->hoisted, a->hoisted_tail),
+                   .end     = end};
 }
 
 static int by_loc(const void *a, const void *b) {
@@ -1342,7 +1413,7 @@ static void expand_use(Expander *x, SyntaxReg *reg, Token **prev,
     VirtualMachine *vm   = x->vm;
     Token          *use  = (*prev)->next;
     Token          *site = copy_token_alone(vm, use);
-    const char     *what = reg->reader ? "reader" : "syntax macro";
+    const char     *what = cc_syntax_what(reg);
     if (vm->compiler.no_comptime)
         error_tok(vm, site, "'%s' is a %s and --no-comptime is set", reg->name,
                   what);
@@ -1350,13 +1421,15 @@ static void expand_use(Expander *x, SyntaxReg *reg, Token **prev,
     int depth = 0;
     for (ExpansionFrame *f = tok_rare(site)->expansion; f; f = f->parent)
         depth += f->kind == EXPANSION_SYNTAX_MACRO ||
-                 f->kind == EXPANSION_READER;
+                 f->kind == EXPANSION_READER || f->kind == EXPANSION_PRAGMA;
     if (depth >= SYNTAX_DEPTH_LIMIT)
         error_tok(vm, site, "%s expansion too deep", what);
 
     Token *declared = NULL;
-    Match  m        = reg->reader ? read_use(x, reg, use, site, &declared)
-                                  : match_use(x, use, site, &declared);
+    Match  m        = reg->ns ? run_pragma(x, reg, use, site, &declared)
+                      : reg->reader
+                          ? read_use(x, reg, use, site, &declared)
+                          : match_use(x, use, site, &declared);
     x->changed      = true;
 
     int n = 0;
@@ -1370,7 +1443,7 @@ static void expand_use(Expander *x, SyntaxReg *reg, Token **prev,
     qsort(consumed, n, sizeof(*consumed), by_loc);
 
     ExpansionFrame *frame = syntax_frame(
-        vm, m.reg->reader ? EXPANSION_READER : EXPANSION_SYNTAX_MACRO, m.reg,
+        vm, cc_syntax_expansion(m.reg), m.reg,
         site, tok_rare(site)->expansion);
     Token *output =
         prepare_output(x, m.output, site, frame, consumed, n);
@@ -1438,6 +1511,10 @@ static void walk(Expander *x, Token *dummy) {
     while (prev->next && prev->next->kind != TK_EOF) {
         Token *t = prev->next;
         activate_at_start(x, t);
+        if (t->kind == TK_PRAGMA) {
+            expand_use(x, tok_lit(t)->pragma->reg, &prev, &decl_prev);
+            continue;
+        }
         // A directive kept in the stream is not code.
         if (t->at_bol && equal(t, "#")) {
             do {
@@ -1503,6 +1580,8 @@ void cc_expand_syntax_macros(VirtualMachine *vm, Token **input_tokens,
             continue;
         bool any = false;
         for (SyntaxReg *r = vm->compiler.syntax_regs; r; r = r->next)
+            any |= r->input == fi;
+        for (SyntaxReg *r = vm->compiler.pragma_regs; r; r = r->next)
             any |= r->input == fi;
         if (!any)
             continue;

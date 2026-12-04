@@ -99,6 +99,8 @@ char *search_include_paths(VirtualMachine *vm, char *filename, int filename_len,
 static long eval_const_expr(VirtualMachine *vm, Token **rest, Token *tok);
 static long pp_const_expr(VirtualMachine *vm, Token **rest, Token *expr);
 static Token *rewrite_pp_operators(VirtualMachine *vm, Token *tok);
+static void finish_pp_tokens(VirtualMachine *vm, Token *tok);
+static SyntaxReg *find_pragma_handler(VirtualMachine *vm, Token *tok);
 static char *search_include_next(VirtualMachine *vm, char *filename, int start);
 
 static bool is_hash(Token *tok) {
@@ -4644,6 +4646,50 @@ static Token *read_attribute_option(VirtualMachine *vm, Token *p, char **key) {
     return end;
 }
 
+static bool is_builtin_cccc_pragma(const char *name);
+
+// pragma("name") or pragma("ns", "name"), pushed onto *end.
+static Token *read_pragma_option(VirtualMachine *vm, Token *p,
+                                 SyntaxReg **list) {
+    Token *spec = p->next->next;
+    char  *ns = "cccc", *name = NULL;
+    skip(vm, p->next, "(");
+    Token *end =
+        read_option_string(vm, p->next, "pragma", "pragma name", &name);
+    if (equal(end, ",")) {
+        ns  = name;
+        end = read_option_string(vm, end, "pragma", "pragma name", &name);
+    }
+    end = skip(vm, end, ")");
+
+    static const char *const reserved[] = {
+        "GCC", "clang", "STDC", "omp", "once", "pack", "macro", "comptime"};
+    bool taken = !*ns;
+    for (size_t i = 0; i < sizeof(reserved) / sizeof(*reserved); i++)
+        taken |= !strcmp(ns, reserved[i]);
+    if (taken)
+        error_tok(vm, spec, "pragma handlers cannot use the '%s' namespace",
+                  ns);
+    if (!is_identifier_string(ns) || !is_identifier_string(name))
+        error_tok(vm, spec, "pragma(...) expects identifiers");
+    if (!strcmp(ns, "cccc") && (is_builtin_cccc_pragma(name) ||
+                                !strcmp(name, "once") ||
+                                !strcmp(name, "pack")))
+        error_tok(vm, spec, "'#pragma %s' is built in", name);
+
+    SyntaxReg *reg = arena_alloc(&vm->compiler.parser_arena, sizeof(*reg));
+    *reg           = (SyntaxReg){
+        .name    = arena_format(vm, "%s %s", ns, name),
+        .ns      = ns,
+        .pragma  = name,
+        .def_tok = spec,
+    };
+    while (*list)
+        list = &(*list)->next;
+    *list = reg;
+    return end;
+}
+
 static void check_syntax_name(VirtualMachine *vm, Token *tok,
                               const char *spec) {
     int len = 0;
@@ -4676,7 +4722,8 @@ static void read_macro_attr_options(VirtualMachine *vm, Token *macro_tok,
                                     StringArray *attribute_names,
                                     char **syntax_name,
                                     bool *is_reader,
-                                    ComptimeOperator **operators) {
+                                    ComptimeOperator **operators,
+                                    SyntaxReg        **pragmas) {
     if (!macro_tok || !macro_tok->next || !equal(macro_tok->next, "("))
         return;
 
@@ -4721,6 +4768,8 @@ static void read_macro_attr_options(VirtualMachine *vm, Token *macro_tok,
                 have |= !strcmp(attribute_names->data[i], key);
             if (!have)
                 arena_strarray_push(vm, attribute_names, key);
+        } else if (equal(p, "pragma")) {
+            p = read_pragma_option(vm, p, pragmas);
         } else if (equal(p, "syntax") || equal(p, "reader")) {
             bool   reader = equal(p, "reader");
             Token *spec   = p->next->next;
@@ -4745,6 +4794,11 @@ static void read_macro_attr_options(VirtualMachine *vm, Token *macro_tok,
             error_tok(vm, macro_tok,
                       "a comptime function cannot be both an operator and "
                       "another kind of handler");
+        if (*pragmas &&
+            (*operators || attribute_names->len || *syntax_name))
+            error_tok(vm, macro_tok,
+                      "a comptime function cannot be both a pragma handler "
+                      "and another kind of handler");
         if (attribute_names->len && *syntax_name)
             error_tok(vm, macro_tok,
                       "a comptime function cannot be both an attribute handler "
@@ -4791,6 +4845,66 @@ static void register_syntax_macro(VirtualMachine *vm, char *spec,
     while (*end)
         end = &(*end)->next;
     *end = reg;
+}
+
+// Parameters of the function whose parameter list opens at `p`.
+static int count_params(Token *p) {
+    if (equal(p->next, ")") ||
+        (equal(p->next, "void") && equal(p->next->next, ")")))
+        return 0;
+    int count = 1, depth = 0;
+    for (; p->kind != TK_EOF; p = p->next) {
+        if (equal(p, "("))
+            depth++;
+        else if (equal(p, ")") && --depth == 0)
+            break;
+        else if (depth == 1 && equal(p, ","))
+            count++;
+    }
+    return count;
+}
+
+static void register_pragmas(VirtualMachine *vm, SyntaxReg *reg,
+                             Token *fn_tok) {
+    if (!vm->compiler.pp_records_syntax)
+        return;
+    int params = count_params(fn_tok->next);
+    if (params != 1 && params != 2)
+        error_tok(vm, fn_tok,
+                  "a pragma handler must be declared "
+                  "'Token *f(TokCursor *)' or "
+                  "'Token *f(TokCursor *, Token *)'");
+    for (SyntaxReg *next; reg; reg = next) {
+        next         = reg->next;
+        reg->next    = NULL;
+        reg->fn_name = arena_strndup(vm, fn_tok->loc, fn_tok->len);
+        reg->def_tok = fn_tok;
+        reg->input   = vm->compiler.cur_input;
+        reg->block   = params == 2;
+
+        for (PragmaMiss *m = vm->compiler.pragma_misses; m; m = m->next)
+            if (m->input == reg->input && equal(m->tok, reg->ns))
+                error_tok(vm, m->tok,
+                          "this pragma comes before a handler of namespace "
+                          "'%s' is defined",
+                          reg->ns);
+
+        SyntaxReg **end = &vm->compiler.pragma_regs;
+        for (; *end; end = &(*end)->next) {
+            SyntaxReg *other = *end;
+            if (other->input != reg->input || strcmp(other->name, reg->name))
+                continue;
+            // A header without a guard, included twice.
+            if (!strcmp(other->fn_name, reg->fn_name))
+                break;
+            error_tok(vm, fn_tok,
+                      "'#pragma %s' has two handlers, the first at %s:%d",
+                      reg->name, other->def_tok->file->name,
+                      other->def_tok->line_no);
+        }
+        if (!*end)
+            *end = reg;
+    }
 }
 
 // The options of build_target(...); `p` is the first token inside the
@@ -4843,7 +4957,8 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
     char *build_target_kind =
         NULL; // "native" (default) when is_build_target_kind
     StringArray attribute_names = {0};
-    char    *syntax_name    = NULL;
+    char      *syntax_name = NULL;
+    SyntaxReg *pragmas     = NULL;
     bool     is_reader      = false;
     ComptimeOperator *operators = NULL;
     Token   *attr_end       = NULL;
@@ -4932,7 +5047,8 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
             case ATTR_MARK_COMPTIME:
                 is_comptime_kind = true;
                 read_macro_attr_options(vm, name, &attribute_names,
-                                        &syntax_name, &is_reader, &operators);
+                                        &syntax_name, &is_reader, &operators,
+                                        &pragmas);
                 break;
             case ATTR_MARK_TEST:
                 is_test_kind = true;
@@ -4973,7 +5089,7 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
         Token *more = find_cccc_attr(group, end, "comptime");
         if (more) {
             read_macro_attr_options(vm, more, &attribute_names, &syntax_name,
-                                    &is_reader, &operators);
+                                    &is_reader, &operators, &pragmas);
             attr_end = end;
         }
         group = end;
@@ -5022,8 +5138,9 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
     // declarator (e.g. `typedef int (*fn_t)(int);`) satisfies by accident
     // (on the leading `int (`), misrouting it into extract_macro_function
     // or extract_comptime_var.
-    const char *option = is_reader ? "reader" : "syntax";
-    if (syntax_name && starts_with_typedef(attr_end))
+    const char *option = pragmas ? "pragma" : is_reader ? "reader" : "syntax";
+    bool needs_function = syntax_name || pragmas;
+    if (needs_function && starts_with_typedef(attr_end))
         error_tok(vm, tok, "%s(...) needs a function definition", option);
     if (operators && starts_with_typedef(attr_end))
         error_tok(vm, tok, "operator(...) needs a function definition");
@@ -5234,7 +5351,7 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
         // (IDENT "(" ... ")" ";") and cannot tell a parameter list from call
         // arguments, so `int is_odd(int n);` would be misread as a
         // zero-context call to the comptime function `is_odd` and executed.
-        if (syntax_name)
+        if (needs_function)
             error_tok(vm, tok, "%s(...) needs a function definition", option);
         if (operators)
             error_tok(vm, tok, "operator(...) needs a function definition");
@@ -5254,7 +5371,7 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
         return true;
     }
 
-    if (syntax_name && !looks_like_function)
+    if (needs_function && !looks_like_function)
         error_tok(vm, tok, "%s(...) needs a function definition", option);
     if (operators && !looks_like_function)
         error_tok(vm, tok, "operator(...) needs a function definition");
@@ -5262,6 +5379,8 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
         if (syntax_name)
             register_syntax_macro(vm, syntax_name, comptime_decl_name_tok,
                                   is_reader);
+        if (pragmas)
+            register_pragmas(vm, pragmas, comptime_decl_name_tok);
         *tok_ptr = extract_macro_function(vm, attr_end, true, attribute_names);
         *tok_ptr = operator_bind_tokens(vm, operators, comptime_decl_name_tok,
                                         *tok_ptr);
@@ -5911,19 +6030,109 @@ static const BuiltinPragma *find_builtin_pragma(Token *tok, Token **name) {
     return NULL;
 }
 
-static Token *handle_pragma_body(VirtualMachine *vm, Token *tok) {
-    Token               *name    = NULL;
-    const BuiltinPragma *builtin = find_builtin_pragma(tok, &name);
-    if (builtin)
-        return builtin->handle(vm, tok, name);
+static bool is_builtin_cccc_pragma(const char *name) {
+    for (size_t i = 0;
+         i < sizeof(BUILTIN_PRAGMAS) / sizeof(*BUILTIN_PRAGMAS); i++) {
+        const BuiltinPragma *p = &BUILTIN_PRAGMAS[i];
+        if (p->ns && !strcmp(p->ns, "cccc") && !strcmp(p->name, name))
+            return true;
+    }
+    return false;
+}
+
+// The handler of the pragma starting at `tok`, in the input being read.
+static SyntaxReg *find_pragma_handler(VirtualMachine *vm, Token *tok) {
+    if (tok->next->at_bol || tok->next->kind == TK_EOF)
+        return NULL;
+    for (SyntaxReg *r = vm->compiler.pragma_regs; r; r = r->next)
+        if (r->input == vm->compiler.cur_input && equal(tok, r->ns) &&
+            equal(tok->next, r->pragma))
+            return r;
+    return NULL;
+}
+
+// Replaces a use of `reg` with a marker for the expansion pass. `op` is the
+// `_Pragma` that spells it, NULL for a directive.
+static Token *mark_pragma_use(VirtualMachine *vm, Token *tok, Token *op,
+                              SyntaxReg *reg, Token **out) {
+    if (vm->compiler.in_macro_mode) {
+        warn_tok(vm, op ? op : tok, CCCC_WARN_CPP,
+                 "pragma handlers do not run in comptime code");
+        return pragma_ignored(vm, tok, tok);
+    }
+    PragmaUse *use  = arena_alloc(&vm->compiler.parser_arena, sizeof(*use));
+    Token     *args = tok->next->next;
+    *use            = (PragmaUse){.reg = reg, .edge = PRAGMA_LINE};
+    if (reg->block) {
+        bool begin = !args->at_bol && equal(args, "begin");
+        if (!begin && (args->at_bol || !equal(args, "end")))
+            error_tok(vm, args->at_bol ? tok : args,
+                      "expected 'begin' or 'end' after '#pragma %s'",
+                      reg->name);
+        if (op)
+            error_tok(vm, op, "'#pragma %s' is a block and needs the "
+                              "directive form",
+                      reg->name);
+        use->edge = begin ? PRAGMA_BEGIN : PRAGMA_END;
+        args      = args->next;
+        if (!begin && !args->at_bol && args->kind != TK_EOF)
+            error_tok(vm, args, "extra token after '#pragma %s end'",
+                      reg->name);
+    }
+    char  *text = copy_raw_directive_line(vm, tok);
+    Token *rest;
+    use->args = copy_line(vm, &rest, args);
+    finish_pp_tokens(vm, use->args);
+
+    Token *marker      = copy_token(vm, op ? op : tok);
+    marker->kind       = TK_PRAGMA;
+    marker->at_bol     = true;
+    marker->has_space  = false;
+    marker->line_delta = marker->file->line_delta;
+    marker->filename   = marker->file->display_name;
+    cc_stamp_token_state(vm, marker);
+    tok_lit_mut(vm, marker)->str    = text;
+    tok_lit_mut(vm, marker)->pragma = use;
+    *out = (*out)->next = marker;
+    return rest;
+}
+
+// A pragma that nothing handles.
+static Token *unknown_pragma(VirtualMachine *vm, Token *tok) {
     if (equal(tok, "cccc"))
         error_tok(vm,
                   tok->next && tok->next->kind != TK_EOF ? tok->next : tok,
                   "unknown #pragma cccc directive");
     // Real SDK headers carry pragmas that only inform their own compiler.
-    if (!(tok->file && tok->file->is_system_header))
-        warn_tok(vm, tok, CCCC_WARN_CPP, "unknown pragma ignored");
+    if (tok->file && tok->file->is_system_header)
+        return pragma_ignored(vm, tok, tok);
+    for (SyntaxReg *r = vm->compiler.pragma_regs; r; r = r->next)
+        if (r->input == vm->compiler.cur_input && equal(tok, r->ns))
+            error_tok(vm, tok,
+                      "no handler for this pragma is defined at this point, "
+                      "and namespace '%s' has handlers",
+                      r->ns);
+    if (vm->compiler.pp_records_syntax) {
+        PragmaMiss *miss =
+            arena_alloc(&vm->compiler.parser_arena, sizeof(*miss));
+        *miss = (PragmaMiss){copy_token(vm, tok), vm->compiler.cur_input,
+                             vm->compiler.pragma_misses};
+        vm->compiler.pragma_misses = miss;
+    }
+    warn_tok(vm, tok, CCCC_WARN_CPP, "unknown pragma ignored");
     return pragma_ignored(vm, tok, tok);
+}
+
+static Token *handle_pragma_body(VirtualMachine *vm, Token *tok, Token *op,
+                                 Token **out) {
+    Token               *name    = NULL;
+    const BuiltinPragma *builtin = find_builtin_pragma(tok, &name);
+    if (builtin)
+        return builtin->handle(vm, tok, name);
+    SyntaxReg *reg = find_pragma_handler(vm, tok);
+    if (reg)
+        return mark_pragma_use(vm, tok, op, reg, out);
+    return unknown_pragma(vm, tok);
 }
 
 static void queue_comptime_include(VirtualMachine *vm, const char *filename,
@@ -6004,7 +6213,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
             Token *start = tok;
             if (is_hash(start)) {
                 if (is_pragma_cccc(start)) {
-                    tok = handle_pragma_body(vm, tok->next->next);
+                    tok = handle_pragma_body(vm, tok->next->next, NULL, &cur);
                     continue;
                 }
                 // A `#pragma omp` inside a function body is a statement,
@@ -6018,7 +6227,8 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                     Token *after = start->next->next;
                     while (after->kind != TK_EOF && !after->at_bol)
                         after = after->next;
-                    tok          = handle_pragma_body(vm, start->next->next);
+                    tok          = handle_pragma_body(vm, start->next->next,
+                                                      NULL, &cur);
                     while (tok != after) {
                         tok->line_delta    = tok->file->line_delta;
                         tok->filename      = tok->file->display_name;
@@ -6156,7 +6366,8 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
 
             // _Pragma("string") — C99 §6.10.9: equivalent to #pragma string
             if (equal(tok, "_Pragma")) {
-                tok = tok->next;
+                Token *op = tok;
+                tok       = tok->next;
                 tok = skip(vm, tok, "(");
                 if (tok->kind != TK_STR)
                     error_tok(vm, tok, "_Pragma requires a string literal");
@@ -6166,7 +6377,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                                           tok->file->file_no, content));
                 tok = tok->next;
                 tok = skip(vm, tok, ")");
-                handle_pragma_body(vm, pragma_toks);
+                handle_pragma_body(vm, pragma_toks, op, &cur);
                 continue;
             }
 
@@ -6374,7 +6585,9 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                 (cc_file_is_command_line_input(vm, start->file->name) ||
                  cc_file_is_cccc_only(vm, start->file->name)) &&
                 !(_ac && _ac->type == CTX_COMPTIME) && !is_pragma_cccc(start) &&
-                !is_pragma_pack(start) && !is_pragma_omp(start)) {
+                !is_pragma_pack(start) && !is_pragma_omp(start) &&
+                !(pp_directive(tok) == PP_PRAGMA &&
+                  find_pragma_handler(vm, tok->next))) {
                 // TODO(#88): a pragma that scopes a region does not keep its place.
                 char *_ac_line =
                     copy_raw_directive_line(vm, one_line ? tok : start);
@@ -6888,7 +7101,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                 read_line_marker(vm, &tok, tok->next);
                 break;
             case PP_PRAGMA:
-                tok = handle_pragma_body(vm, tok->next);
+                tok = handle_pragma_body(vm, tok->next, NULL, &cur);
                 break;
             case PP_EMBED:
                 if (vm->compiler.c_std < CCCC_STD_C23)

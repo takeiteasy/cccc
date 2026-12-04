@@ -954,6 +954,8 @@ typedef struct {
 void   cc_generation_begin(VirtualMachine *vm, CcGeneration *g);
 Token *cc_generation_end(VirtualMachine *vm, const CcGeneration *g,
                          Token *site);
+const char   *cc_syntax_what(SyntaxReg *reg);
+ExpansionKind cc_syntax_expansion(SyntaxReg *reg);
 MacroFn *cc_syntax_case_fn(VirtualMachine *vm, SyntaxReg *reg);
 // Captures of a compiled pattern, in the order written; names have no '$'.
 int         cc_syntax_capture_count(struct SyntaxPattern *p);

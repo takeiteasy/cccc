@@ -2,5 +2,7 @@
 // CCCC_EXPECT_STDERR: incomplete type
 
 #pragma cccc comptime include <locale.h>
-struct lconv value;
-int main(void) { return 42; }
+int main(void) {
+    struct lconv value;
+    return 42;
+}

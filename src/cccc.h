@@ -765,6 +765,7 @@ typedef enum {
                          // from lexer
     TK_MACRO_SCOPE_POP,  // Synthetic: pop/restore macro-table snapshot (#283)
     TK_RAW,              // Backtick text, with its reader name if it has one
+    TK_PRAGMA,           // A pragma handler's use, until the expansion pass
     TK_EOF,              // End-of-file markers
 } TokenKind;
 
@@ -780,12 +781,14 @@ typedef struct VirtualMachine VirtualMachine;
 // tok_lit_mut()/tok_rare_mut() (write). token_assign() duplicates both, so a
 // copy never shares a group with its original.
 
-// Literal value of a TK_NUM / TK_STR / TK_RAW token.
+// Literal value of a TK_NUM / TK_STR / TK_RAW / TK_PRAGMA token.
 typedef struct TokenLit {
     int64_t     val;  // If kind is TK_NUM, its value
     long double fval; // If kind is TK_NUM, its value
     Type       *ty;   // Used if TK_NUM or TK_STR
-    char *str; /**< String literals and backtick text: unescaped contents. */
+    char *str; /**< String literals and backtick text: unescaped contents.
+                    TK_PRAGMA: the pragma as written, after `#pragma`. */
+    struct PragmaUse *pragma; // TK_PRAGMA
     int   name_len; // TK_RAW: length of the reader name at `loc`, 0 if none
     struct Token *pieces; // TK_RAW: the adjacent pieces merged into this one
     char *wide_digits; // wb/uwb _BitInt literal: full-precision digit text
@@ -881,6 +884,7 @@ typedef enum {
     EXPANSION_SYNTAX_MACRO, // output of a syntax macro; target_tok defines it
     EXPANSION_SYNTAX_CASE,  // a case that did not match; target_tok defines it
     EXPANSION_READER,       // run or output of a reader; target_tok defines it
+    EXPANSION_PRAGMA,       // run or output of a pragma handler
 } ExpansionKind;
 
 /*!
@@ -1891,10 +1895,14 @@ typedef struct MacroFn {
     struct MacroFn *next; /**< Pointer to next macro in linked list. */
 } MacroFn;
 
-// One `[[cccc::comptime(syntax("name"))]]` registration. It takes effect once
-// the expansion pass walks past `after` in the stream of input `input`.
+// One `[[cccc::comptime(syntax("name"))]]`, `reader` or `pragma` registration.
+// A syntax macro or reader takes effect once the expansion pass walks past
+// `after` in the stream of input `input`.
 typedef struct SyntaxReg {
-    char             *name;    // trigger
+    char             *name;    // trigger; "ns name" for a pragma
+    char             *ns;      // pragma only, as is `pragma`
+    char             *pragma;
+    bool              block;   // a pragma used as `begin` ... `end`
     char             *fn_name; // comptime function that runs the case
     char             *pattern; // text after the name; NULL: a cursor case
     struct SyntaxPattern *compiled; // of `pattern`, once the pass starts
@@ -1906,6 +1914,21 @@ typedef struct SyntaxReg {
     bool              reader; // `name`...``, not a syntax macro case
     struct SyntaxReg *next;   // registration order
 } SyntaxReg;
+
+typedef enum { PRAGMA_LINE, PRAGMA_BEGIN, PRAGMA_END } PragmaEdge;
+
+typedef struct PragmaUse {
+    SyntaxReg    *reg;
+    PragmaEdge    edge;
+    struct Token *args; // the rest of the line, ending in an EOF
+} PragmaUse;
+
+// A pragma that matched nothing; an error if its namespace gains a handler.
+typedef struct PragmaMiss {
+    struct Token      *tok; // the namespace
+    int                input;
+    struct PragmaMiss *next;
+} PragmaMiss;
 
 // A place the parser hands to comptime: it cannot resolve the construct itself.
 // Core knows only this table; the comptime engine installs the handler.
@@ -2994,6 +3017,8 @@ typedef struct Compiler {
     int               ctx_stack_cap; // Allocated capacity of ctx_stack
     bool        macro_fns_compiled;  // True after compile_all_macros has run
     SyntaxReg  *syntax_regs;
+    SyntaxReg  *pragma_regs;
+    PragmaMiss *pragma_misses;
     bool        pp_records_syntax; // inside cc_preprocess of an input file
     Token      *pp_out_first;      // its output so far, as a definition is read
     Token      *pp_out_last;

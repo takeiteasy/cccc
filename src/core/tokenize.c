@@ -297,6 +297,9 @@ static char *format_expansion_frame(VirtualMachine *vm, ExpansionFrame *fr) {
                                 name, fname, line_no, col_no, file,
                                 tok_line_no(def));
         }
+        case EXPANSION_PRAGMA:
+            return arena_format(vm, "in expansion of '#pragma %s' at %s:%d:%d",
+                                name, fname, line_no, col_no);
         case EXPANSION_READER:
             return arena_format(vm,
                                 "in reader '%s' at %s:%d:%d (defined at "
@@ -2494,6 +2497,14 @@ static void output_tokens(FILE *f, VirtualMachine *vm, Token *t,
             fprintf(f, "\n");
         }
         at_bol = t->at_bol;
+
+        if (t->kind == TK_PRAGMA) {
+            fprintf(f, "#pragma %s\n", tok_lit(t)->str);
+            at_bol = 1;
+            prev   = t;
+            t      = t->next;
+            continue;
+        }
 
         // Handle spacing
         // A bare quote after a name would lex back as a reader call.

@@ -1586,6 +1586,7 @@ Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
         else if (var->is_constexpr)
             error_tok(vm, dn.tok, "constexpr object requires an initializer");
         else if (!attr->is_extern && !attr->is_tls && !var->init_data)
+            // TODO(#89): a type never completed in the unit is accepted.
             var->is_tentative = true;
 
         run_decl_custom_attrs(vm, ty, attr, ATTR_TARGET_GLOBAL, var->name,
@@ -2305,6 +2306,9 @@ bool cc_parse_splice_range(VirtualMachine *vm, Token *tok) {
 // Backtick text is rewritten before the parse; any left over is unusable.
 static void reject_raw_text(VirtualMachine *vm, Token *tok) {
     for (; tok && tok->kind != TK_EOF; tok = tok->next) {
+        if (tok->kind == TK_PRAGMA)
+            error_tok(vm, tok, "'#pragma %s' was not expanded",
+                      tok_lit(tok)->pragma->reg->name);
         if (tok->kind != TK_RAW)
             continue;
         int name_len = tok_lit(tok)->name_len;

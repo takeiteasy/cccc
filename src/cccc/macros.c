@@ -561,9 +561,11 @@ static Token *extract_declarator_name(Token *seg_start, Token *seg_last,
 // Whether [from, to) may hold a syntax macro use or a reader call. Such a
 // declaration is not C until the expansion pass has run, which indexes it then.
 static bool names_syntax_macro(VirtualMachine *vm, Token *from, Token *to) {
-    if (!vm->compiler.syntax_regs)
+    if (!vm->compiler.syntax_regs && !vm->compiler.pragma_regs)
         return false;
     for (Token *t = from; t && t != to && t->kind != TK_EOF; t = t->next) {
+        if (t->kind == TK_PRAGMA)
+            return true;
         if (t->kind == TK_RAW && tok_lit(t)->name_len)
             return true;
         if (t->kind == TK_IDENT)
@@ -3245,6 +3247,18 @@ static void check_syntax_signature(VirtualMachine *vm, SyntaxReg *reg,
     Type                 *ty      = pm->compiled_fn->ty;
     Type                 *param   = ty->params;
     struct SyntaxPattern *pattern = reg->compiled;
+    if (reg->ns) {
+        if (pm->is_variadic || !param ||
+            !is_reflect_ptr(param, "TokCursor") ||
+            (reg->block && !is_reflect_ptr(param->next, "Token")) ||
+            !is_reflect_ptr(ty->return_ty, "Token"))
+            error_tok(vm, reg->def_tok,
+                      "pragma handler '%s' must be declared "
+                      "'Token *%s(TokCursor *)' or "
+                      "'Token *%s(TokCursor *, Token *)'",
+                      reg->name, pm->name, pm->name);
+        return;
+    }
     if (reg->reader) {
         if (pm->is_variadic || !param || !param->next || param->next->next ||
             param->kind != TY_PTR || param->base->kind != TY_CHAR ||
@@ -3294,6 +3308,18 @@ static void check_syntax_signature(VirtualMachine *vm, SyntaxReg *reg,
                       reg->name, cc_syntax_capture_name(pattern, i));
 }
 
+const char *cc_syntax_what(SyntaxReg *reg) {
+    return reg->ns       ? "pragma handler"
+           : reg->reader ? "reader"
+                         : "syntax macro";
+}
+
+ExpansionKind cc_syntax_expansion(SyntaxReg *reg) {
+    return reg->ns       ? EXPANSION_PRAGMA
+           : reg->reader ? EXPANSION_READER
+                         : EXPANSION_SYNTAX_MACRO;
+}
+
 MacroFn *cc_syntax_case_fn(VirtualMachine *vm, SyntaxReg *reg) {
     // The comptime program sits on the common scope, not on an input's.
     Scope *scope = vm->compiler.scope;
@@ -3308,7 +3334,7 @@ MacroFn *cc_syntax_case_fn(VirtualMachine *vm, SyntaxReg *reg) {
         pm = pm->next;
     if (!pm || !pm->is_compiled)
         error_tok(vm, reg->def_tok, "%s '%s' failed to compile",
-                  reg->reader ? "reader" : "syntax macro", reg->name);
+                  cc_syntax_what(reg), reg->name);
 
     check_syntax_signature(vm, reg, pm);
     return pm;
@@ -3316,8 +3342,7 @@ MacroFn *cc_syntax_case_fn(VirtualMachine *vm, SyntaxReg *reg) {
 
 Token *cc_run_syntax_case(VirtualMachine *vm, MacroFn *pm, SyntaxReg *reg,
                           Token *site, long long *args, int count) {
-    ExpansionFrameHint hint = {.kind = reg->reader ? EXPANSION_READER
-                                                   : EXPANSION_SYNTAX_MACRO,
+    ExpansionFrameHint hint = {.kind       = cc_syntax_expansion(reg),
                                .name       = reg->name,
                                .target_tok = reg->def_tok};
     // A pattern with no captures still has to pass a fixed argument array.
@@ -4579,7 +4604,7 @@ void cc_execute_inline_macros(VirtualMachine *vm, Token **input_tokens,
     if (!vm->compiler.no_comptime)
         check_comptime_decls_defined(vm);
 
-    if (vm->compiler.syntax_regs) {
+    if (vm->compiler.syntax_regs || vm->compiler.pragma_regs) {
         // Syntax macros compile on first use, against the demand index.
         cc_comptime_index_build(vm, input_tokens, count);
         cc_ensure_preparse_seeds(vm, count);
