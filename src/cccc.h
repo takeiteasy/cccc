@@ -989,7 +989,10 @@ struct OpaqueAttr {
 
 // Declaration attributes carrying a payload.
 typedef struct TypeAttrs {
+    // opaque, alias_target and weak belong to the declared symbol: they ride
+    // on the declarator's type until its Obj takes them.
     OpaqueAttr *opaque;
+    OpaqueAttr *declspec; // struct/union: written after the keyword
     char       *alias_target; // __attribute__((alias("name")))
     bool        weak;
     char *asm_label;        // GNU asm("symbol") label for function declarations
@@ -1834,6 +1837,8 @@ typedef enum {
 typedef struct AttrTarget {
     AttrTargetKind kind;
     char          *name;
+    char          *attr_ns;   // the namespace and name that reached the
+    char          *attr_name; // handler
     Type          *ty;    // ATTR_TARGET_PARAM: the parameter's type
     Obj           *obj;
     Token         *tok;
@@ -1881,7 +1886,7 @@ typedef struct MacroFn {
     bool is_variadic;   // True if declaration has a trailing ...
     bool is_attribute_handler; // True for [[cccc::comptime(attribute("name"))]]
                                // handlers
-    char           *attribute_name;    // "name" in cccc, else "ns::name"
+    StringArray     attribute_names;   // "name" in cccc, else "ns::name"
     int             fixed_param_count; // Number of named parameters before ...
     struct MacroFn *next; /**< Pointer to next macro in linked list. */
 } MacroFn;

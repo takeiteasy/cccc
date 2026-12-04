@@ -3122,6 +3122,13 @@ static const char *aggregate_keyword(Type *ty) {
     return ty->kind == TY_UNION ? "union" : "struct";
 }
 
+// "struct" or "union", with any __declspec written after it.
+static void print_aggregate_head(FILE *f, Type *ty) {
+    fputs(aggregate_keyword(ty), f);
+    for (const OpaqueAttr *o = type_attrs(ty)->declspec; o; o = o->next)
+        fprintf(f, " %s", o->text);
+}
+
 // #1172: defined below (near type_layout_is_host_owned, which it calls) --
 // forward-declared here so serialize_struct_def/serialize_enum_def can call
 // it right after printing each definition's closing `;`.
@@ -3143,9 +3150,9 @@ static void serialize_struct_def(FILE *f, SerializeContext *ctx, Type *ty) {
     // An empty complete aggregate (`struct E {};`) has no members but a size.
     if (!type_agg(ty)->members && ty->size < 0) {
         if (!tag && alias)
-            fprintf(f, "typedef %s", aggregate_keyword(ty));
+            fputs("typedef ", f), print_aggregate_head(f, ty);
         else
-            fprintf(f, "%s", aggregate_keyword(ty));
+            print_aggregate_head(f, ty);
         if (tag)
             fprintf(f, " %.*s", tag->name_len, tag->name);
         if (tag)
@@ -3172,9 +3179,9 @@ static void serialize_struct_def(FILE *f, SerializeContext *ctx, Type *ty) {
         fprintf(f, "#pragma pack(push, %d)\n", ty->pack_align);
 
     if (!tag && alias)
-        fprintf(f, "typedef %s", aggregate_keyword(ty));
+        fputs("typedef ", f), print_aggregate_head(f, ty);
     else
-        fprintf(f, "%s", aggregate_keyword(ty));
+        print_aggregate_head(f, ty);
 
     if (tag)
         fprintf(f, " %.*s", tag->name_len, tag->name);

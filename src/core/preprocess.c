@@ -867,15 +867,26 @@ static bool comptime_capture_is_duplicate(VirtualMachine *vm, Token *at,
     return false;
 }
 
-// The token after the `[[...]]` or `__attribute__((...))` group at `tok`, or
-// `tok` when none starts there.
+// The token after the attribute group at `tok` (`[[...]]`, `@name(...)`,
+// `__attribute__` or `__declspec`), or `tok` when none starts there.
 static Token *skip_attr_group(Token *tok) {
     const char *open, *close;
     Token      *t = tok;
-    if (equal(t, "[") && equal(t->next, "[")) {
+    if (equal(t, "@") && t->next->kind != TK_EOF) {
+        t = t->next->next; // past the name
+        if (equal(t, "::"))
+            t = t->next->next;
+        else if (equal(t, ":") && equal(t->next, ":"))
+            t = t->next->next->next;
+        if (!equal(t, "("))
+            return t;
+        open  = "(";
+        close = ")";
+    } else if (equal(t, "[") && equal(t->next, "[")) {
         open  = "[";
         close = "]";
-    } else if (equal(t, "__attribute__") && equal(t->next, "(")) {
+    } else if ((equal(t, "__attribute__") || equal(t, "__declspec")) &&
+               equal(t->next, "(")) {
         open  = "(";
         close = ")";
         t     = t->next;
@@ -891,12 +902,30 @@ static Token *skip_attr_group(Token *tok) {
     return t;
 }
 
+// The name of the function declared at `tok`, or NULL: the first `name (`
+// outside an attribute group, before any `;` or `=`.
+static Token *declared_function_name(Token *tok) {
+    while (tok && tok->kind != TK_EOF) {
+        Token *past = skip_attr_group(tok);
+        if (past != tok) {
+            tok = past;
+            continue;
+        }
+        if (equal(tok, ";") || equal(tok, "="))
+            break;
+        if (tok->kind == TK_IDENT && tok->next && equal(tok->next, "("))
+            return tok;
+        tok = tok->next;
+    }
+    return NULL;
+}
+
 // Extract a [[cccc::comptime]] / __attribute__((comptime)) function definition
 // and store it. Returns the token after the function definition (or original
 // token on failure).
 static Token *extract_macro_function(VirtualMachine *vm, Token *tok,
-                                     bool  is_macro_entry,
-                                     char *attribute_name) {
+                                     bool        is_macro_entry,
+                                     StringArray attribute_names) {
     // Expected format: <return_type> <function_name>(<params>) { <body> }
     // tok should be the first token of the function definition
 
@@ -1075,15 +1104,17 @@ static Token *extract_macro_function(VirtualMachine *vm, Token *tok,
                                           !strcmp(e->name, name)))
             return body_end ? body_end : tok;
 
-    if (attribute_name)
+    for (int i = 0; i < attribute_names.len; i++) {
+        const char *key = attribute_names.data[i];
         for (MacroFn *e = vm->compiler.macro_fns;
              e != vm->compiler.macro_fns_floor; e = e->next)
-            if (e->is_attribute_handler && strcmp(e->name, name) &&
-                !strcmp(e->attribute_name, attribute_name))
-                error_tok(vm, func_name_tok,
-                          "attribute '%s%s' already has a handler, '%s'",
-                          strchr(attribute_name, ':') ? "" : "cccc::",
-                          attribute_name, e->name);
+            for (int j = 0; j < e->attribute_names.len; j++)
+                if (strcmp(e->name, name) &&
+                    !strcmp(e->attribute_names.data[j], key))
+                    error_tok(vm, func_name_tok,
+                              "attribute '%s%s' already has a handler, '%s'",
+                              strchr(key, ':') ? "" : "cccc::", key, e->name);
+    }
 
     // Create MacroFn entry
     MacroFn *pm = arena_alloc(&vm->compiler.parser_arena, sizeof(MacroFn));
@@ -1095,8 +1126,8 @@ static Token *extract_macro_function(VirtualMachine *vm, Token *tok,
     pm->is_macro_entry       = is_macro_entry;
     pm->is_void_macro        = is_void_macro;
     pm->is_variadic          = is_variadic;
-    pm->is_attribute_handler = attribute_name != NULL;
-    pm->attribute_name       = attribute_name;
+    pm->is_attribute_handler = attribute_names.len > 0;
+    pm->attribute_names      = attribute_names;
     pm->fixed_param_count    = fixed_param_count;
     pm->next                 = vm->compiler.macro_fns;
     vm->compiler.macro_fns   = pm;
@@ -1104,7 +1135,7 @@ static Token *extract_macro_function(VirtualMachine *vm, Token *tok,
     if (vm->debug_vm) {
         if (pm->is_attribute_handler)
             printf("Captured comptime function '%s' for attribute '%s'\n", name,
-                   pm->attribute_name);
+                   pm->attribute_names.data[0]);
         else
             printf("Captured comptime function '%s'\n", name);
     }
@@ -3864,6 +3895,10 @@ static bool try_rewrite_at_attr(VirtualMachine *vm, Token **tok_ptr) {
         vm, at, !bare || std ? "[[" : "[[cccc::", first);
     open->at_bol    = at->at_bol;
     open->has_space = at->has_space;
+    // A run of them is rewritten at once: the definition scan reads them all.
+    Token *next = after;
+    if (equal(next, "@"))
+        try_rewrite_at_attr(vm, &next);
     // Copies: a captured body can be preprocessed again.
     Token *tail = open;
     while (tail->next != first)
@@ -3873,7 +3908,7 @@ static bool try_rewrite_at_attr(VirtualMachine *vm, Token **tok_ptr) {
         if (t == first)
             tail->has_space = false;
     }
-    tail->next = shorthand_tokens(vm, at, "]]", after);
+    tail->next = shorthand_tokens(vm, at, "]]", next);
     // The host compiler cannot read the spelling in a replayed file.
     mark_cccc_only_file(vm, at->file->name);
     *tok_ptr = open;
@@ -4638,7 +4673,8 @@ static void check_reader_name(VirtualMachine *vm, Token *tok,
 // `syntax_name` holds the spec of syntax("...") or, with `is_reader`, the name
 // of reader("...").
 static void read_macro_attr_options(VirtualMachine *vm, Token *macro_tok,
-                                    char **attribute_name, char **syntax_name,
+                                    StringArray *attribute_names,
+                                    char **syntax_name,
                                     bool *is_reader,
                                     ComptimeOperator **operators) {
     if (!macro_tok || !macro_tok->next || !equal(macro_tok->next, "("))
@@ -4678,10 +4714,13 @@ static void read_macro_attr_options(VirtualMachine *vm, Token *macro_tok,
                 operators = &(*operators)->next;
             *operators = op;
         } else if (equal(p, "attribute")) {
-            if (*attribute_name)
-                error_tok(vm, p,
-                          "a comptime function can handle only one attribute");
-            p = read_attribute_option(vm, p, attribute_name);
+            char *key = NULL;
+            p         = read_attribute_option(vm, p, &key);
+            bool have = false;
+            for (int i = 0; i < attribute_names->len; i++)
+                have |= !strcmp(attribute_names->data[i], key);
+            if (!have)
+                arena_strarray_push(vm, attribute_names, key);
         } else if (equal(p, "syntax") || equal(p, "reader")) {
             bool   reader = equal(p, "reader");
             Token *spec   = p->next->next;
@@ -4702,11 +4741,11 @@ static void read_macro_attr_options(VirtualMachine *vm, Token *macro_tok,
             error_tok(vm, p, "unknown comptime attribute option '%.*s'",
                       p->len, p->loc);
         }
-        if (*operators && (*attribute_name || *syntax_name))
+        if (*operators && (attribute_names->len || *syntax_name))
             error_tok(vm, macro_tok,
                       "a comptime function cannot be both an operator and "
                       "another kind of handler");
-        if (*attribute_name && *syntax_name)
+        if (attribute_names->len && *syntax_name)
             error_tok(vm, macro_tok,
                       "a comptime function cannot be both an attribute handler "
                       "and a %s",
@@ -4803,7 +4842,7 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
     bool  is_build_target_kind = false;
     char *build_target_kind =
         NULL; // "native" (default) when is_build_target_kind
-    char    *attribute_name = NULL;
+    StringArray attribute_names = {0};
     char    *syntax_name    = NULL;
     bool     is_reader      = false;
     ComptimeOperator *operators = NULL;
@@ -4892,7 +4931,7 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
         switch (marker) {
             case ATTR_MARK_COMPTIME:
                 is_comptime_kind = true;
-                read_macro_attr_options(vm, name, &attribute_name,
+                read_macro_attr_options(vm, name, &attribute_names,
                                         &syntax_name, &is_reader, &operators);
                 break;
             case ATTR_MARK_TEST:
@@ -4925,16 +4964,19 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
         t = name;
     }
 
-    // Further [[cccc::comptime(...)]] groups on the same definition.
-    while (is_comptime_kind && attr_end) {
-        Token *end = skip_attr_group(attr_end);
-        Token *more =
-            end == attr_end ? NULL : find_cccc_attr(attr_end, end, "comptime");
-        if (!more)
+    // Further [[cccc::comptime(...)]] groups on the same definition, with any
+    // other attributes between them.
+    for (Token *group = attr_end; is_comptime_kind && group;) {
+        Token *end = skip_attr_group(group);
+        if (end == group)
             break;
-        read_macro_attr_options(vm, more, &attribute_name, &syntax_name,
-                                &is_reader, &operators);
-        attr_end = end;
+        Token *more = find_cccc_attr(group, end, "comptime");
+        if (more) {
+            read_macro_attr_options(vm, more, &attribute_names, &syntax_name,
+                                    &is_reader, &operators);
+            attr_end = end;
+        }
+        group = end;
     }
 
     // A plain operator attribute on a marked function would bind nothing at
@@ -5030,101 +5072,93 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
     bool is_bodyless_comptime_decl = is_comptime_kind && looks_like_function &&
                                      !probe_function_definition(attr_end);
 
-    // TODO(#83): these probes take a later attribute's name for the function's.
     // [[cccc::test]] / __attribute__((test)): record the function name, strip
     // the attribute, keep the function definition in the normal compilation
     // stream.
     if (is_test_kind) {
-        Token *probe = attr_end;
-        while (probe && probe->kind != TK_EOF) {
-            if (equal(probe, ";") || equal(probe, "="))
-                break;
-            if (probe->kind == TK_IDENT && probe->next &&
-                equal(probe->next, "(")) {
-                TestFnRecord *rec = calloc(1, sizeof(TestFnRecord));
-                rec->name         = strndup(probe->loc, probe->len);
-                rec->display_name = ta.test_name ? strdup(ta.test_name) : NULL;
-                // Suite: explicit attribute arg takes priority, then active
-                // pragma suite
-                const char *s =
-                    ta.suite_name ? ta.suite_name : vm->compiler.current_suite;
-                rec->suite     = s ? strdup(s) : NULL;
-                rec->error_pat = ta.error_pat ? strdup(ta.error_pat) : NULL;
-                rec->error_pat_negate = ta.error_pat_negate;
-                rec->expect_compile_error =
-                    ta.expect_compile_error && !ta.error_pat;
-                if (ta.expect_compile_error && ta.error_pat)
-                    warn_tok(vm, probe, CCCC_WARN_ATTRIBUTES,
-                             "expect_compile_error= is redundant when error= "
-                             "is also set; ignored");
-                rec->timeout_ms = ta.timeout_ms;
-                if (ta.error_pat && ta.error_count_op != CMP_NONE) {
-                    rec->expect_errors  = ta.error_count;
-                    rec->error_count_op = ta.error_count_op;
-                } else if (ta.error_pat && ta.error_count > 0) {
-                    rec->expect_errors  = ta.error_count;
-                    rec->error_count_op = CMP_EQ;
-                }
-                rec->ret_kind = ta.ret_kind;
-                rec->ret_op   = (ta.ret_kind != RET_NONE) ? ta.ret_op : CMP_EQ;
-                rec->ret_epsilon = ta.ret_epsilon_val;
-                if (ta.ret_kind == RET_PENDING)
-                    rec->ret_expr = ta.ret_expr;
-                else if (ta.ret_kind == RET_STR)
-                    rec->ret_expect.ret_str =
-                        ta.ret_str_val ? strdup(ta.ret_str_val) : NULL;
-                else if (ta.ret_kind == RET_STRUCT) {
-                    // Ownership of the heap-allocated fields/text is
-                    // transferred here.
-                    rec->ret_expect.ret_fields = ta.ret_fields;
-                    rec->ret_struct_text       = ta.ret_struct_text;
-                    rec->ret_lit_tok           = ta.ret_lit_tok;
-                    rec->ret_type_tok          = ta.ret_type_tok;
-                }
-                rec->expect_exit_code = ta.exit_code_val;
-                // Link into the list before cc_parse_test_flags so that
-                // the VM cleanup loop frees the record if error_tok longjmps.
-                rec->next             = vm->compiler.test_fns;
-                vm->compiler.test_fns = rec;
-                if (ta.flags) {
-                    rec->test_flags         = strdup(ta.flags);
-                    CcTestFlagsDelta _delta = {0};
-                    cc_parse_test_flags(vm, probe, ta.flags, rec->name,
-                                        &_delta);
-                    rec->test_flags_or           = _delta.or_bits;
-                    rec->test_flags_mask         = _delta.set_mask;
-                    rec->test_warn_or            = _delta.warn_or;
-                    rec->test_warn_mask          = _delta.warn_mask;
-                    rec->test_warn_errors_or     = _delta.warn_errors_or;
-                    rec->test_warn_errors_mask   = _delta.warn_errors_mask;
-                    rec->test_warn_as_errors     = _delta.warn_as_errors;
-                    rec->test_warn_as_errors_set = _delta.warn_as_errors_set;
-                    rec->test_ffi_allow          = _delta.ffi_allow;
-                    rec->test_ffi_allow_count    = _delta.ffi_allow_count;
-                    _delta.ffi_allow             = NULL;
-                    _delta.ffi_allow_count       = 0;
-                }
-                rec->expect_stderr =
-                    ta.expect_stderr ? strdup(ta.expect_stderr) : NULL;
-                rec->reject_stderr =
-                    ta.reject_stderr ? strdup(ta.reject_stderr) : NULL;
-                rec->expect_stdout =
-                    ta.expect_stdout ? strdup(ta.expect_stdout) : NULL;
-                rec->reject_stdout =
-                    ta.reject_stdout ? strdup(ta.reject_stdout) : NULL;
-                if (ta.exit_code_val >= 0 && ta.error_pat) {
-                    warn_tok(vm, probe, CCCC_WARN_ATTRIBUTES,
-                             "exit_code= and error= are mutually exclusive; "
-                             "error= ignored");
-                    rec->error_pat = NULL;
-                }
-                if (ta.exit_code_val >= 0 && ta.ret_kind != RET_NONE)
-                    error_tok(vm, probe,
-                              "exit_code= and return= are mutually "
-                              "exclusive");
-                break;
+        Token *probe = declared_function_name(attr_end);
+        if (probe) {
+            TestFnRecord *rec = calloc(1, sizeof(TestFnRecord));
+            rec->name         = strndup(probe->loc, probe->len);
+            rec->display_name = ta.test_name ? strdup(ta.test_name) : NULL;
+            // Suite: explicit attribute arg takes priority, then active
+            // pragma suite
+            const char *s =
+                ta.suite_name ? ta.suite_name : vm->compiler.current_suite;
+            rec->suite     = s ? strdup(s) : NULL;
+            rec->error_pat = ta.error_pat ? strdup(ta.error_pat) : NULL;
+            rec->error_pat_negate = ta.error_pat_negate;
+            rec->expect_compile_error =
+                ta.expect_compile_error && !ta.error_pat;
+            if (ta.expect_compile_error && ta.error_pat)
+                warn_tok(vm, probe, CCCC_WARN_ATTRIBUTES,
+                         "expect_compile_error= is redundant when error= "
+                         "is also set; ignored");
+            rec->timeout_ms = ta.timeout_ms;
+            if (ta.error_pat && ta.error_count_op != CMP_NONE) {
+                rec->expect_errors  = ta.error_count;
+                rec->error_count_op = ta.error_count_op;
+            } else if (ta.error_pat && ta.error_count > 0) {
+                rec->expect_errors  = ta.error_count;
+                rec->error_count_op = CMP_EQ;
             }
-            probe = probe->next;
+            rec->ret_kind = ta.ret_kind;
+            rec->ret_op   = (ta.ret_kind != RET_NONE) ? ta.ret_op : CMP_EQ;
+            rec->ret_epsilon = ta.ret_epsilon_val;
+            if (ta.ret_kind == RET_PENDING)
+                rec->ret_expr = ta.ret_expr;
+            else if (ta.ret_kind == RET_STR)
+                rec->ret_expect.ret_str =
+                    ta.ret_str_val ? strdup(ta.ret_str_val) : NULL;
+            else if (ta.ret_kind == RET_STRUCT) {
+                // Ownership of the heap-allocated fields/text is
+                // transferred here.
+                rec->ret_expect.ret_fields = ta.ret_fields;
+                rec->ret_struct_text       = ta.ret_struct_text;
+                rec->ret_lit_tok           = ta.ret_lit_tok;
+                rec->ret_type_tok          = ta.ret_type_tok;
+            }
+            rec->expect_exit_code = ta.exit_code_val;
+            // Link into the list before cc_parse_test_flags so that
+            // the VM cleanup loop frees the record if error_tok longjmps.
+            rec->next             = vm->compiler.test_fns;
+            vm->compiler.test_fns = rec;
+            if (ta.flags) {
+                rec->test_flags         = strdup(ta.flags);
+                CcTestFlagsDelta _delta = {0};
+                cc_parse_test_flags(vm, probe, ta.flags, rec->name,
+                                    &_delta);
+                rec->test_flags_or           = _delta.or_bits;
+                rec->test_flags_mask         = _delta.set_mask;
+                rec->test_warn_or            = _delta.warn_or;
+                rec->test_warn_mask          = _delta.warn_mask;
+                rec->test_warn_errors_or     = _delta.warn_errors_or;
+                rec->test_warn_errors_mask   = _delta.warn_errors_mask;
+                rec->test_warn_as_errors     = _delta.warn_as_errors;
+                rec->test_warn_as_errors_set = _delta.warn_as_errors_set;
+                rec->test_ffi_allow          = _delta.ffi_allow;
+                rec->test_ffi_allow_count    = _delta.ffi_allow_count;
+                _delta.ffi_allow             = NULL;
+                _delta.ffi_allow_count       = 0;
+            }
+            rec->expect_stderr =
+                ta.expect_stderr ? strdup(ta.expect_stderr) : NULL;
+            rec->reject_stderr =
+                ta.reject_stderr ? strdup(ta.reject_stderr) : NULL;
+            rec->expect_stdout =
+                ta.expect_stdout ? strdup(ta.expect_stdout) : NULL;
+            rec->reject_stdout =
+                ta.reject_stdout ? strdup(ta.reject_stdout) : NULL;
+            if (ta.exit_code_val >= 0 && ta.error_pat) {
+                warn_tok(vm, probe, CCCC_WARN_ATTRIBUTES,
+                         "exit_code= and error= are mutually exclusive; "
+                         "error= ignored");
+                rec->error_pat = NULL;
+            }
+            if (ta.exit_code_val >= 0 && ta.ret_kind != RET_NONE)
+                error_tok(vm, probe,
+                          "exit_code= and return= are mutually "
+                          "exclusive");
         }
         *tok_ptr = attr_end;
         return true;
@@ -5134,24 +5168,17 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
     // forms: record the hook, keep the function in the normal compilation token
     // stream.
     if (is_setup_kind || is_teardown_kind) {
-        Token *probe = attr_end;
-        while (probe && probe->kind != TK_EOF) {
-            if (equal(probe, ";") || equal(probe, "="))
-                break;
-            if (probe->kind == TK_IDENT && probe->next &&
-                equal(probe->next, "(")) {
-                TestSetupRecord *rec = calloc(1, sizeof(TestSetupRecord));
-                rec->fn_name         = strndup(probe->loc, probe->len);
-                rec->name_pat    = tsa.name_pat ? strdup(tsa.name_pat) : NULL;
-                rec->suite       = tsa.suite ? strdup(tsa.suite) : NULL;
-                rec->once        = tsa.once;
-                rec->is_teardown = is_teardown_kind;
-                rec->inherit     = tsa.inherit;
-                rec->next        = vm->compiler.test_setups;
-                vm->compiler.test_setups = rec;
-                break;
-            }
-            probe = probe->next;
+        Token *probe = declared_function_name(attr_end);
+        if (probe) {
+            TestSetupRecord *rec = calloc(1, sizeof(TestSetupRecord));
+            rec->fn_name         = strndup(probe->loc, probe->len);
+            rec->name_pat    = tsa.name_pat ? strdup(tsa.name_pat) : NULL;
+            rec->suite       = tsa.suite ? strdup(tsa.suite) : NULL;
+            rec->once        = tsa.once;
+            rec->is_teardown = is_teardown_kind;
+            rec->inherit     = tsa.inherit;
+            rec->next        = vm->compiler.test_setups;
+            vm->compiler.test_setups = rec;
         }
         *tok_ptr = attr_end;
         return true;
@@ -5161,19 +5188,12 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
     // name, strip the attribute, keep the function in the normal compilation
     // stream (the runner finds and invokes it by name in --build mode).
     if (is_build_kind) {
-        Token *probe = attr_end;
-        while (probe && probe->kind != TK_EOF) {
-            if (equal(probe, ";") || equal(probe, "="))
-                break;
-            if (probe->kind == TK_IDENT && probe->next &&
-                equal(probe->next, "(")) {
-                BuildFnRecord *rec     = calloc(1, sizeof(BuildFnRecord));
-                rec->name              = strndup(probe->loc, probe->len);
-                rec->next              = vm->compiler.build_fns;
-                vm->compiler.build_fns = rec;
-                break;
-            }
-            probe = probe->next;
+        Token *probe = declared_function_name(attr_end);
+        if (probe) {
+            BuildFnRecord *rec     = calloc(1, sizeof(BuildFnRecord));
+            rec->name              = strndup(probe->loc, probe->len);
+            rec->next              = vm->compiler.build_fns;
+            vm->compiler.build_fns = rec;
         }
         *tok_ptr = attr_end;
         return true;
@@ -5186,21 +5206,14 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
     // address.
     if (is_build_target_kind) {
         const char *kind  = build_target_kind ? build_target_kind : "native";
-        Token      *probe = attr_end;
-        while (probe && probe->kind != TK_EOF) {
-            if (equal(probe, ";") || equal(probe, "="))
-                break;
-            if (probe->kind == TK_IDENT && probe->next &&
-                equal(probe->next, "(")) {
-                BuildTargetFnRecord *rec =
-                    calloc(1, sizeof(BuildTargetFnRecord));
-                rec->name                     = strndup(probe->loc, probe->len);
-                rec->kind                     = strdup(kind);
-                rec->next                     = vm->compiler.build_target_fns;
-                vm->compiler.build_target_fns = rec;
-                break;
-            }
-            probe = probe->next;
+        Token      *probe = declared_function_name(attr_end);
+        if (probe) {
+            BuildTargetFnRecord *rec =
+                calloc(1, sizeof(BuildTargetFnRecord));
+            rec->name                     = strndup(probe->loc, probe->len);
+            rec->kind                     = strdup(kind);
+            rec->next                     = vm->compiler.build_target_fns;
+            vm->compiler.build_target_fns = rec;
         }
         free(build_target_kind);
         *tok_ptr = attr_end;
@@ -5249,7 +5262,7 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
         if (syntax_name)
             register_syntax_macro(vm, syntax_name, comptime_decl_name_tok,
                                   is_reader);
-        *tok_ptr = extract_macro_function(vm, attr_end, true, attribute_name);
+        *tok_ptr = extract_macro_function(vm, attr_end, true, attribute_names);
         *tok_ptr = operator_bind_tokens(vm, operators, comptime_decl_name_tok,
                                         *tok_ptr);
     } else {
@@ -5405,7 +5418,7 @@ static bool try_extract_comptime_block_decl(VirtualMachine *vm,
     // via probe_struct_type_def_end. This function should never see one.
 
     if (probe_function_definition(tok)) {
-        *tok_ptr = extract_macro_function(vm, tok, true, NULL);
+        *tok_ptr = extract_macro_function(vm, tok, true, (StringArray){0});
         return true;
     }
     if (probe_var_declaration(tok)) {

@@ -120,6 +120,7 @@ Token *parse_typedef(VirtualMachine *vm, Token *tok, Type *basety,
             ty = copy_type(vm, ty);
         // Written among the specifiers; the declarator applies its own.
         ty = apply_type_flags(vm, ty, attr);
+        ignore_linkage(vm, ty, attr, dn.tok, "a typedef");
         drop_cleanup_attr(vm, ty, attr, dn.tok);
         if ((ty->kind == TY_STRUCT || ty->kind == TY_UNION) &&
             !type_agg(ty)->struct_tag && !type_agg(ty)->typedef_name)
@@ -586,8 +587,7 @@ static Obj *declare_function_prototype(VirtualMachine *vm, Type *ty,
         fn->is_func_const   |= ty->is_func_const;
         if (type_attrs(ty)->asm_label)
             obj_set_asm_label(vm, fn, type_attrs(ty)->asm_label);
-        obj_add_linkage(vm, fn, type_attrs(ty)->opaque, type_attrs(ty)->weak,
-                        type_attrs(ty)->alias_target);
+        obj_take_linkage(vm, fn, ty);
         if (type_attrs(ty)->deprecated_msg)
             obj_set_deprecated_msg(vm, fn, type_attrs(ty)->deprecated_msg);
         merge_redeclared_fn_type(vm, fn, found.visible_ty, ty, scoped, name_str,
@@ -900,8 +900,7 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
         fn->is_func_const   |= ty->is_func_const;
         if (type_attrs(ty)->asm_label)
             obj_set_asm_label(vm, fn, type_attrs(ty)->asm_label);
-        obj_add_linkage(vm, fn, type_attrs(ty)->opaque, type_attrs(ty)->weak,
-                        type_attrs(ty)->alias_target);
+        obj_take_linkage(vm, fn, ty);
         if (type_attrs(ty)->deprecated_msg)
             obj_set_deprecated_msg(vm, fn, type_attrs(ty)->deprecated_msg);
         merge_redeclared_fn_type(vm, fn, found.visible_ty, ty, scoped, name_str,
@@ -1385,8 +1384,7 @@ static void merge_global_decl(VirtualMachine *vm, Obj *prev, Type *ty,
                       prev->name);
     }
 
-    obj_add_linkage(vm, prev, type_attrs(ty)->opaque, type_attrs(ty)->weak,
-                    type_attrs(ty)->alias_target);
+    obj_take_linkage(vm, prev, ty);
     obj_add_linkage(vm, prev, attr->opaque, attr->is_weak, attr->alias_target);
     prev->is_maybe_unused |= ty->is_maybe_unused;
     prev->is_deprecated   |= ty->is_deprecated;

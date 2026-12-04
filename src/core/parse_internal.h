@@ -305,6 +305,13 @@ void append_custom_attr(VirtualMachine *vm, CustomAttrUse **list, Token *ns,
 // The attributes of a declaration that concern its symbol.
 Type *apply_type_flags(VirtualMachine *vm, Type *ty, VarAttr *attr);
 void  make_transparent_union(VirtualMachine *vm, Type *ty, Token *tok);
+// Moves the symbol attributes riding on `ty` to `obj`, so a later use of the
+// type (typeof) does not carry them.
+void obj_take_linkage(VirtualMachine *vm, Obj *obj, Type *ty);
+void clear_linkage(VirtualMachine *vm, Type *ty);
+// Drops them from where no symbol is declared, with a warning.
+void ignore_linkage(VirtualMachine *vm, Type *ty, const VarAttr *attr,
+                    Token *tok, const char *where);
 void obj_add_linkage(VirtualMachine *vm, Obj *obj, const OpaqueAttr *opaque,
                      bool weak, char *alias_target);
 void append_custom_attr_list(CustomAttrUse **dst, CustomAttrUse *src);

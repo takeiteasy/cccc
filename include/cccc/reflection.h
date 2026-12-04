@@ -1341,6 +1341,14 @@ int __builtin_attr_target_kind(AttrTarget *target);
  */
 const char *__builtin_attr_target_name(AttrTarget *target);
 
+/*! @brief Return the namespace of the attribute that reached the handler.
+ */
+const char *__builtin_attr_target_namespace(AttrTarget *target);
+
+/*! @brief Return the name of the attribute that reached the handler.
+ */
+const char *__builtin_attr_target_attribute(AttrTarget *target);
+
 /*! @brief Return the decorated declaration's type.
  */
 Type *__builtin_attr_target_type(AttrTarget *target);
@@ -3025,6 +3033,15 @@ const char *__builtin_dump_ast_gen_to_string(Node *node);
  * @brief Return the decorated declaration's source name, when available.
  * @param target The attribute target to inspect. */
 #define AttrTargetName(target) __builtin_attr_target_name(target)
+/*! @def AttrTargetNamespace
+ * @brief Return the namespace of the attribute that reached the handler,
+ * `"cccc"` for `@name`.
+ * @param target The attribute target to inspect. */
+#define AttrTargetNamespace(target) __builtin_attr_target_namespace(target)
+/*! @def AttrTargetAttribute
+ * @brief Return the name of the attribute that reached the handler.
+ * @param target The attribute target to inspect. */
+#define AttrTargetAttribute(target) __builtin_attr_target_attribute(target)
 /*! @def AttrTargetType
  * @brief Return the decorated declaration's type.
  * @param target The attribute target to inspect. */

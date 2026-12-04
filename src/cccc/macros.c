@@ -2940,7 +2940,7 @@ bool cc_comptime_reload(VirtualMachine *vm, MacroFn *old_fns,
             old->is_void_macro        = nw->is_void_macro;
             old->is_variadic          = nw->is_variadic;
             old->is_attribute_handler = nw->is_attribute_handler;
-            old->attribute_name       = nw->attribute_name;
+            old->attribute_names      = nw->attribute_names;
             old->fixed_param_count    = nw->fixed_param_count;
             *link                     = nw->next;
         } else
@@ -3165,11 +3165,7 @@ static Node *execute_macro_fn_ex(VirtualMachine *vm, MacroFn *pm,
     ExpansionFrame *frame =
         arena_alloc(&vm->compiler.parser_arena, sizeof(ExpansionFrame));
     frame->kind = hint ? hint->kind : EXPANSION_MACRO_CALL;
-    frame->name =
-        (hint && hint->kind == EXPANSION_ATTR_HANDLER && pm->attribute_name)
-            ? pm->attribute_name
-        : hint && hint->name ? hint->name
-                             : pm->name;
+    frame->name = hint && hint->name ? hint->name : pm->name;
     frame->call_tok              = call_tok;
     frame->target_desc           = hint ? hint->target_desc : NULL;
     frame->target_tok            = hint ? hint->target_tok : NULL;
@@ -3472,7 +3468,11 @@ static void comptime_execute_attribute(VirtualMachine *vm, MacroFn *pm,
     }
     Obj               *globals_before = vm->compiler.globals;
     ExpansionFrameHint hint = {
-        .kind        = EXPANSION_ATTR_HANDLER,
+        .kind = EXPANSION_ATTR_HANDLER,
+        .name = !strcmp(target->attr_ns, "cccc")
+                    ? target->attr_name
+                    : arena_format(vm, "%s::%s", target->attr_ns,
+                                   target->attr_name),
         .target_desc = target_desc,
         .target_tok  = target->tok ? target->tok : tok,
     };

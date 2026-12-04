@@ -1595,6 +1595,16 @@ const char *__builtin_attr_target_name(AttrTarget *target) {
     return target ? target->name : NULL;
 }
 
+CC_BUILTIN_CSTR(__builtin_attr_target_namespace, 1);
+const char *__builtin_attr_target_namespace(AttrTarget *target) {
+    return target ? target->attr_ns : NULL;
+}
+
+CC_BUILTIN_CSTR(__builtin_attr_target_attribute, 1);
+const char *__builtin_attr_target_attribute(AttrTarget *target) {
+    return target ? target->attr_name : NULL;
+}
+
 CC_BUILTIN(__builtin_attr_target_type, 1);
 Type *__builtin_attr_target_type(AttrTarget *target) {
     return target ? target->ty : NULL;

@@ -35,6 +35,38 @@
     define_getter(t, "acme_", 4);
 }
 
+// One handler under two names, told which one was used.
+[[cccc::comptime(attribute("first")), cccc::comptime(attribute("acme", "second"))]]
+void either(AttrTarget *t) {
+    int got = 0;
+    if (!strcmp(AttrTargetNamespace(t), "cccc") &&
+        !strcmp(AttrTargetAttribute(t), "first"))
+        got = 1;
+    if (!strcmp(AttrTargetNamespace(t), "acme") &&
+        !strcmp(AttrTargetAttribute(t), "second"))
+        got = 2;
+    define_getter(t, "either_", got);
+}
+
+@comptime(attribute("third"))
+@maybe_unused
+@comptime(attribute("fourth"))
+void separated(AttrTarget *t) {
+    define_getter(t, "separated_", AttrTargetAttribute(t)[0]);
+}
+
+@first
+int six;
+
+@acme::second
+int seven;
+
+@third
+int eight;
+
+@fourth
+int nine;
+
 [[cccc::comptime(attribute("report"))]] void report(AttrTarget *target) {
     Type   *ty  = AttrTargetType(target);
     Member *m   = StructMemberFind(ty, "field");
@@ -96,6 +128,14 @@ Node *answer(void) {
 void test_same_name_two_namespaces(void) {
     AssertEq(liba_one(), 1);
     AssertEq(libb_two(), 2);
+}
+
+@test
+void test_several_names_on_one_handler(void) {
+    AssertEq(either_six(), 1);
+    AssertEq(either_seven(), 2);
+    AssertEq(separated_eight(), 't');
+    AssertEq(separated_nine(), 'f');
 }
 
 @test

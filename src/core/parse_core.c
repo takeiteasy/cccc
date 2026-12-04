@@ -388,17 +388,18 @@ MacroFn *find_attribute_macro(VirtualMachine *vm, Token *ns, Token *name) {
         return NULL;
     bool cccc = equal(ns, "cccc");
     for (MacroFn *pm = vm->compiler.macro_fns; pm; pm = pm->next) {
-        if (!pm->is_attribute_handler)
-            continue;
-        const char *key = pm->attribute_name;
-        if (!cccc) {
-            if (strncmp(key, ns->loc, ns->len) ||
-                strncmp(key + ns->len, "::", 2))
-                continue;
-            key += ns->len + 2;
+        for (int i = 0; i < pm->attribute_names.len; i++) {
+            const char *key = pm->attribute_names.data[i];
+            if (!cccc) {
+                if (strncmp(key, ns->loc, ns->len) ||
+                    strncmp(key + ns->len, "::", 2))
+                    continue;
+                key += ns->len + 2;
+            }
+            if (strlen(key) == name->len &&
+                !strncmp(key, name->loc, name->len))
+                return pm;
         }
-        if (strlen(key) == name->len && !strncmp(key, name->loc, name->len))
-            return pm;
     }
     return NULL;
 }
@@ -522,13 +523,10 @@ static void run_custom_attrs(VirtualMachine *vm, CustomAttrUse *attrs,
                              int param_index) {
     for (CustomAttrUse *use = attrs; use; use = use->next) {
         MacroFn *pm = NULL;
-        for (MacroFn *m = vm->compiler.macro_fns; m; m = m->next) {
-            if (m->is_attribute_handler && m->attribute_name &&
-                !strcmp(m->attribute_name, use->name)) {
-                pm = m;
-                break;
-            }
-        }
+        for (MacroFn *m = vm->compiler.macro_fns; m && !pm; m = m->next)
+            for (int i = 0; i < m->attribute_names.len && !pm; i++)
+                if (!strcmp(m->attribute_names.data[i], use->name))
+                    pm = m;
         if (!pm)
             error_tok(vm, use->tok, "undefined custom attribute '%s'",
                       use->name);
@@ -538,6 +536,11 @@ static void run_custom_attrs(VirtualMachine *vm, CustomAttrUse *attrs,
         memset(target, 0, sizeof(AttrTarget));
         target->kind = kind;
         target->name = name;
+        char *colons      = strstr(use->name, "::");
+        target->attr_name = colons ? colons + 2 : use->name;
+        target->attr_ns =
+            colons ? arena_strndup(vm, use->name, (int)(colons - use->name))
+                   : "cccc";
         target->ty   = ty;
         target->obj  = obj;
         target->tok  = tok ? tok : use->tok;
@@ -1188,6 +1191,12 @@ Initializer *new_initializer(VirtualMachine *vm, Type *ty, bool is_flexible) {
     return init;
 }
 
+void obj_take_linkage(VirtualMachine *vm, Obj *obj, Type *ty) {
+    const TypeAttrs *ta = type_attrs(ty);
+    obj_add_linkage(vm, obj, ta->opaque, ta->weak, ta->alias_target);
+    clear_linkage(vm, ty);
+}
+
 void obj_add_linkage(VirtualMachine *vm, Obj *obj, const OpaqueAttr *opaque,
                      bool weak, char *alias_target) {
     if (opaque)
@@ -1215,7 +1224,7 @@ static Obj *new_var_impl(VirtualMachine *vm, char *name, int name_len,
     var->is_constructor  = ty->is_constructor;
     var->is_destructor   = ty->is_destructor;
     const TypeAttrs *ta  = type_attrs(ty);
-    obj_add_linkage(vm, var, ta->opaque, ta->weak, ta->alias_target);
+    obj_take_linkage(vm, var, ty);
     if (ta->asm_label || ta->deprecated_msg || ta->init_priority) {
         ObjAttr *attr        = obj_attr_mut(vm, var);
         attr->asm_label      = ta->asm_label;

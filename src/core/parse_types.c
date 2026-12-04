@@ -1014,6 +1014,7 @@ static Type *pointers(VirtualMachine *vm, Token **rest, Token *tok, Type *ty,
         tok = c23_attribute_list(vm, tok, ty, NULL);
         if (ptr_attr.cleanup_fn)
             *cleanup_fn = ptr_attr.cleanup_fn;
+        ignore_linkage(vm, NULL, &ptr_attr, tok, "a pointer");
 
         // Handle const/volatile qualification on the pointer itself
         // Example: "int *const p" makes the pointer const, not the pointee
@@ -2061,6 +2062,8 @@ int effective_decl_align(VirtualMachine *vm, Token *tok, Type *ty,
 static void collect_member_attrs(VirtualMachine *vm, Member *mem, VarAttr *attr,
                                  CustomAttrUse *suffix, Type *owner,
                                  bool is_anonymous) {
+    ignore_linkage(vm, mem->ty, attr, mem->name ? mem->name : mem->tok,
+                   "a member");
     append_custom_attr_list(&mem->custom_attrs,
                             clone_custom_attr_list(vm, attr->custom_attrs));
     if (!is_anonymous && type_attrs(mem->ty)->custom_attrs) {
@@ -2540,6 +2543,32 @@ static Token *skip_optional_args(Token *tok) {
     return equal(tok, "(") ? skip_attr_args(tok, NULL) : tok;
 }
 
+void clear_linkage(VirtualMachine *vm, Type *ty) {
+    const TypeAttrs *ta = type_attrs(ty);
+    if (!ta->opaque && !ta->weak && !ta->alias_target)
+        return;
+    TypeAttrs *m    = type_attrs_mut(vm, ty);
+    m->opaque       = NULL;
+    m->weak         = false;
+    m->alias_target = NULL;
+}
+
+void ignore_linkage(VirtualMachine *vm, Type *ty, const VarAttr *attr,
+                    Token *tok, const char *where) {
+    const TypeAttrs *ta = ty ? type_attrs(ty) : NULL;
+    bool             on_type =
+        ta && (ta->opaque || ta->weak || ta->alias_target);
+    bool on_decl =
+        attr && (attr->opaque || attr->is_weak || attr->alias_target);
+    if (!on_type && !on_decl)
+        return;
+    if (!vm->compiler.in_type_lookahead)
+        warn_tok(vm, tok, CCCC_WARN_ATTRIBUTES,
+                 "symbol attribute ignored on %s", where);
+    if (on_type)
+        clear_linkage(vm, ty);
+}
+
 OpaqueAttr *cc_opaque_merge(VirtualMachine *vm, OpaqueAttr *a,
                             const OpaqueAttr *b) {
     OpaqueAttr *head = NULL, **tail = &head;
@@ -2574,13 +2603,18 @@ static void add_opaque(VirtualMachine *vm, VarAttr *attr, const char *prefix,
 }
 
 // An attribute with no effect in the VM that the host compiler acts on. On a
-// type rather than a declaration it is dropped.
+// struct or union rather than a declaration it is dropped.
 Token *attr_opaque(VirtualMachine *vm, Token *tok, const AttrSite *site,
                    Type *ty, VarAttr *attr) {
-    (void)ty;
     Token *end = skip_optional_args(tok);
-    if (attr && !vm->compiler.in_type_lookahead)
+    if (vm->compiler.in_type_lookahead)
+        return end;
+    if (attr)
         add_opaque(vm, attr, "__attribute__((", site->name_tok, end, "))");
+    else if (ty)
+        warn_tok(vm, site->attr_tok, CCCC_WARN_ATTRIBUTES,
+                 "'%.*s' ignored on a type", site->name_tok->len,
+                 site->name_tok->loc);
     return end;
 }
 
@@ -2594,7 +2628,9 @@ Token *attr_weak(VirtualMachine *vm, Token *tok, const AttrSite *site,
 
 Token *attr_alias(VirtualMachine *vm, Token *tok, const AttrSite *site,
                   Type *ty, VarAttr *attr) {
-    (void)ty;
+    if (!attr && ty && !vm->compiler.in_type_lookahead)
+        warn_tok(vm, site->attr_tok, CCCC_WARN_ATTRIBUTES,
+                 "'alias' ignored on a type");
     if (!equal(tok, "(") || tok->next->kind != TK_STR ||
         tok_lit(tok->next)->ty->base->kind != TY_CHAR ||
         !equal(tok->next->next, ")"))
@@ -3372,8 +3408,22 @@ static Type *struct_union_decl(VirtualMachine *vm, Token **rest, Token *tok,
     // keyword; no pragma can appear between the keyword and this token, so
     // its stamp is identical to the keyword's own.
     ty->pack_align = tok_state(tok)->pack_align;
-    tok            = attribute_list(vm, tok, ty, NULL);
-    tok            = c23_attribute_list(vm, tok, ty, NULL);
+    for (;;) {
+        Token *before = tok;
+        tok           = attribute_list(vm, tok, ty, NULL);
+        tok           = c23_attribute_list(vm, tok, ty, NULL);
+        if (equal(tok, "__declspec") && equal(tok->next, "(")) {
+            Token  *end  = skip_optional_args(tok->next);
+            VarAttr spec = {.opaque = type_attrs(ty)->declspec};
+            if (!vm->compiler.in_type_lookahead) {
+                add_opaque(vm, &spec, "", tok, end, "");
+                type_attrs_mut(vm, ty)->declspec = spec.opaque;
+            }
+            tok = end;
+        }
+        if (tok == before)
+            break;
+    }
 
     // Read a tag.
     Token *tag = NULL;
