@@ -1,6 +1,6 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDERR: is not a comptime function
-struct __attribute__((vhooks)) V {
+struct @vhooks V {
     float x;
 };
 

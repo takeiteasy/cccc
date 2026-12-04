@@ -1068,39 +1068,22 @@ static Token *extract_macro_function(VirtualMachine *vm, Token *tok,
         }
     }
 
-    // If another macro function has already claimed this attribute name (e.g.
-    // a user-defined handler registered earlier in the main translation
-    // unit), register this one as a plain comptime function instead. The
-    // user's handler keeps precedence over the built-in one, and other
-    // handlers can still call this one by name. A function already registered
-    // under this name is skipped.
-    if (attribute_name) {
-        bool claimed = false;
-        for (MacroFn *existing = vm->compiler.macro_fns; existing;
-             existing          = existing->next)
-            claimed |= existing->is_attribute_handler &&
-                       existing->attribute_name &&
-                       !strcmp(existing->attribute_name, attribute_name);
-        if (claimed)
-            for (MacroFn *existing = vm->compiler.macro_fns; existing;
-                 existing          = existing->next)
-                if (!strcmp(existing->name, name))
-                    return body_end ? body_end : tok;
-        if (claimed) {
-            if (vm->debug_vm)
-                printf("Comptime function '%s' for attribute '%s' is not the "
-                       "handler (already claimed)\n",
-                       name, attribute_name);
-            attribute_name = NULL;
-        }
-    }
-
     for (MacroFn *e = vm->compiler.macro_fns; e != vm->compiler.macro_fns_floor;
          e          = e->next)
         if (comptime_capture_is_duplicate(vm, func_name_tok, "function", name,
                                           head.next, e->body_tokens,
                                           !strcmp(e->name, name)))
             return body_end ? body_end : tok;
+
+    if (attribute_name)
+        for (MacroFn *e = vm->compiler.macro_fns;
+             e != vm->compiler.macro_fns_floor; e = e->next)
+            if (e->is_attribute_handler && strcmp(e->name, name) &&
+                !strcmp(e->attribute_name, attribute_name))
+                error_tok(vm, func_name_tok,
+                          "attribute '%s%s' already has a handler, '%s'",
+                          strchr(attribute_name, ':') ? "" : "cccc::",
+                          attribute_name, e->name);
 
     // Create MacroFn entry
     MacroFn *pm = arena_alloc(&vm->compiler.parser_arena, sizeof(MacroFn));
@@ -2975,6 +2958,13 @@ static void scan_source_attr_names(const char *path, AttrNameFn fn, void *ud) {
                 p++;
             continue;
         }
+        if (*p == '`') {
+            size_t ticks = strspn(p, "`");
+            for (p += ticks; *p && strspn(p, "`") < ticks; p++)
+                ;
+            p += strspn(p, "`");
+            continue;
+        }
         if (isalpha((unsigned char)*p) || *p == '_') {
             const char *start = p;
             while (isalnum((unsigned char)*p) || *p == '_')
@@ -2985,7 +2975,7 @@ static void scan_source_attr_names(const char *path, AttrNameFn fn, void *ud) {
             const char *q = start;
             while (q > buf && isspace((unsigned char)q[-1]))
                 q--;
-            bool in_attr_pos = false;
+            bool in_attr_pos = q > buf && q[-1] == '@';
             if (q - buf >= 2 && q[-1] == ':' && q[-2] == ':') {
                 const char *r = q - 2;
                 while (r > buf && isspace((unsigned char)r[-1]))
@@ -3811,6 +3801,77 @@ static const char *cccc_keyword_alias_name(Token *tok) {
     return def && (def->flags & ATTR_KEYWORD_ALIAS) ? def->name : NULL;
 }
 
+// Tokens for `text`, standing at `at` and ending before `next`.
+static Token *shorthand_tokens(VirtualMachine *vm, Token *at, const char *text,
+                               Token *next) {
+    Token *toks = tokenize(
+        vm, new_file(vm, at->file->name, at->file->file_no, (char *)text));
+    toks->at_bol    = false;
+    toks->has_space = false;
+    Token *t        = toks;
+    for (;; t = t->next) {
+        t->line_no                      = at->line_no;
+        tok_rare_mut(vm, t)->src_site = at;
+        if (t->next->kind == TK_EOF)
+            break;
+    }
+    t->next = next;
+    return toks;
+}
+
+static bool is_attr_word(Token *tok) {
+    return tok->kind == TK_IDENT || tok->kind == TK_KEYWORD;
+}
+
+// `@name` is `[[name]]` for a C23 standard attribute and `[[cccc::name]]`
+// otherwise; `@ns::name` is `[[ns::name]]`. Arguments carry over.
+static bool try_rewrite_at_attr(VirtualMachine *vm, Token **tok_ptr) {
+    Token *at = *tok_ptr;
+    if (!equal(at, "@"))
+        return false;
+    Token *first = at->next;
+    if (!is_attr_word(first) || first->at_bol)
+        error_tok(vm, at, "expected an attribute name after '@'");
+
+    Token *name = first, *colons = first->next;
+    if (equal(colons, "::") && is_attr_word(colons->next))
+        name = colons->next;
+    else if (equal(colons, ":") && equal(colons->next, ":") &&
+             is_attr_word(colons->next->next))
+        name = colons->next->next;
+
+    Token *last = name;
+    if (equal(name->next, "(")) {
+        int depth = 0;
+        for (last = name->next;; last = last->next) {
+            if (last->kind == TK_EOF)
+                error_tok(vm, at, "unterminated '@' attribute arguments");
+            if (equal(last, "("))
+                depth++;
+            else if (equal(last, ")") && --depth == 0)
+                break;
+        }
+    }
+    Token *after = last->next;
+    if (equal(after, "#") && !after->at_bol)
+        error_tok(vm, at,
+                  "'@' cannot mark a directive; use a '#pragma cccc' block");
+
+    const AttrDef *def    = lookup_attr(name->loc, name->len);
+    bool           bare   = name == first;
+    bool           std    = bare && def && def->cat == ATTR_STD;
+    Token         *open   = shorthand_tokens(
+        vm, at, !bare || std ? "[[" : "[[cccc::", first);
+    open->at_bol    = at->at_bol;
+    open->has_space = at->has_space;
+    first->has_space = false;
+    last->next       = shorthand_tokens(vm, at, "]]", after);
+    // The host compiler cannot read the spelling in a replayed file.
+    mark_cccc_only_file(vm, at->file->name);
+    *tok_ptr = open;
+    return true;
+}
+
 static bool try_rewrite_cccc_keyword_attr(VirtualMachine *vm, Token **tok_ptr) {
     Token      *tok  = *tok_ptr;
     const char *name = cccc_keyword_alias_name(tok);
@@ -4459,12 +4520,12 @@ static Token *operator_bind_tokens(VirtualMachine *vm, ComptimeOperator *ops,
     return head.next;
 }
 
-// Reads the string argument of a comptime option, `p` being its "(", and
-// returns the token after the ")".
+// Reads a string argument of a comptime option, `p` being the "(" or "," before
+// it, and returns the token after the string.
 static Token *read_option_string(VirtualMachine *vm, Token *p,
                                  const char *option, const char *what,
                                  char **out) {
-    p = skip(vm, p, "(");
+    p = p->next;
     if (p->kind != TK_STR)
         error_tok(vm, p, "comptime(%s(...)) expects a string literal %s",
                   option, what);
@@ -4492,7 +4553,49 @@ static Token *read_option_string(VirtualMachine *vm, Token *p,
     }
     text[off] = '\0';
     *out      = text;
-    return skip(vm, last->next, ")");
+    return last->next;
+}
+
+static bool is_identifier_string(const char *s) {
+    if (!isalpha((unsigned char)*s) && *s != '_')
+        return false;
+    while (isalnum((unsigned char)*s) || *s == '_')
+        s++;
+    return !*s;
+}
+
+// attribute("name") or attribute("ns", "name"). The result is the key a use is
+// matched against: the name alone in `cccc`, else "ns::name".
+static Token *read_attribute_option(VirtualMachine *vm, Token *p, char **key) {
+    Token *spec = p->next->next;
+    char  *ns = "cccc", *name = NULL;
+    skip(vm, p->next, "(");
+    Token *end = read_option_string(vm, p->next, "attribute",
+                                    "attribute name", &name);
+    if (equal(end, ",")) {
+        ns = name;
+        end = read_option_string(vm, end, "attribute", "attribute name", &name);
+    }
+    end = skip(vm, end, ")");
+
+    if (!*ns || !strcmp(ns, "gnu") || !strcmp(ns, "__gnu__") ||
+        !strcmp(ns, "clang") || !strcmp(ns, "__clang__"))
+        error_tok(vm, spec, "attribute handlers cannot use the '%s' namespace",
+                  ns);
+    if (!is_identifier_string(ns) || !is_identifier_string(name))
+        error_tok(vm, spec, "attribute(...) expects identifiers");
+    bool cccc = !strcmp(ns, "cccc");
+    const AttrDef *def = lookup_attr(name, strlen(name));
+    if (cccc && def && attr_in_ns(def, "cccc", 4))
+        error_tok(vm, spec, "'cccc::%s' is a built-in attribute", name);
+    if (cccc) {
+        *key = name;
+    } else {
+        size_t len = strlen(ns) + strlen(name) + 3;
+        *key       = arena_alloc(&vm->compiler.parser_arena, len);
+        snprintf(*key, len, "%s::%s", ns, name);
+    }
+    return end;
 }
 
 static void check_syntax_name(VirtualMachine *vm, Token *tok,
@@ -4564,8 +4667,10 @@ static void read_macro_attr_options(VirtualMachine *vm, Token *macro_tok,
                 operators = &(*operators)->next;
             *operators = op;
         } else if (equal(p, "attribute")) {
-            p = read_option_string(vm, p->next, "attribute", "attribute name",
-                                   attribute_name);
+            if (*attribute_name)
+                error_tok(vm, p,
+                          "a comptime function can handle only one attribute");
+            p = read_attribute_option(vm, p, attribute_name);
         } else if (equal(p, "syntax") || equal(p, "reader")) {
             bool   reader = equal(p, "reader");
             Token *spec   = p->next->next;
@@ -4574,10 +4679,10 @@ static void read_macro_attr_options(VirtualMachine *vm, Token *macro_tok,
                           "a comptime function cannot be both a syntax macro "
                           "and a reader");
             *is_reader = reader;
-            p          = read_option_string(vm, p->next,
-                                            reader ? "reader" : "syntax",
-                                            reader ? "name" : "pattern",
-                                            syntax_name);
+            skip(vm, p->next, "(");
+            p = read_option_string(vm, p->next, reader ? "reader" : "syntax",
+                                   reader ? "name" : "pattern", syntax_name);
+            p = skip(vm, p, ")");
             if (reader)
                 check_reader_name(vm, spec, *syntax_name);
             else
@@ -5853,7 +5958,8 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
             }
             // The line's head is rewritten first so the scan below sees
             // [[cccc::test]] for the `__test` keyword spelling too.
-            while (try_rewrite_cccc_keyword_attr(vm, &tok)) {
+            while (try_rewrite_at_attr(vm, &tok) ||
+                   try_rewrite_cccc_keyword_attr(vm, &tok)) {
             }
             // Scan for [[cccc::test]]/[[cccc::build]]/[[cccc::build_target]] in
             // emitted tokens so comptime emit blocks can generate
@@ -5866,7 +5972,8 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
             cc_record_emit_source(vm, copy_raw_directive_line(vm, start));
             bool first_token = true;
             while (tok->kind != TK_EOF && (first_token || !tok->at_bol)) {
-                if (try_rewrite_cccc_keyword_attr(vm, &tok))
+                if (try_rewrite_at_attr(vm, &tok) ||
+                    try_rewrite_cccc_keyword_attr(vm, &tok))
                     continue;
                 first_token        = false;
                 tok->line_delta    = tok->file->line_delta;
@@ -5957,10 +6064,11 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
             // attribute blocks before they reach the parser. On a match,
             // the definition is extracted into the MacroFn/ComptimeVar list
             // and tok is advanced past it; nothing is added to the output.
-            // A `__comptime`-style keyword is rewritten to the canonical
-            // attribute form so that try_extract_attr_macro sees
+            // `@name` and `__comptime`-style keywords are rewritten to the
+            // canonical attribute form so that try_extract_attr_macro sees
             // [[cccc::name(...)]] as usual.
-            if (try_rewrite_cccc_keyword_attr(vm, &tok))
+            if (try_rewrite_at_attr(vm, &tok) ||
+                try_rewrite_cccc_keyword_attr(vm, &tok))
                 continue;
             vm->compiler.pp_out_first = head.next;
             vm->compiler.pp_out_last  = cur == &head ? NULL : cur;

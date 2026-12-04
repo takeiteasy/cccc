@@ -43,7 +43,7 @@
     PublishNode(r);
 }
 
-__attribute__((inspect)) int casts(int a) {
+@inspect int casts(int a) {
     long r;
     r = (long)a;
     r = a + 1;

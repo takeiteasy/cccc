@@ -139,6 +139,9 @@ const AttrDef *lookup_attr(const char *name, size_t len) {
     const AttrDef *exact = lookup_exact(name, len);
     if (exact)
         return exact;
+    // What <stdnoreturn.h> makes of [[noreturn]].
+    if (len == 9 && !strncmp(name, "_Noreturn", 9))
+        return lookup_exact("noreturn", 8);
 
     // GNU `__x__` spelling: the explicit `__unused__`/`__deprecated__` rows
     // above still win via the exact match.

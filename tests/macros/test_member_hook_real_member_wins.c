@@ -1,6 +1,6 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDERR: not a function
-struct __attribute__((vhooks)) V {
+struct @vhooks V {
     int f;
 };
 

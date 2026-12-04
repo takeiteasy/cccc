@@ -294,7 +294,7 @@ int effective_decl_align(VirtualMachine *vm, Token *tok, Type *ty,
                          VarAttr *attr);
 int explicit_decl_align(VirtualMachine *vm, Token *tok, Type *ty,
                         VarAttr *attr);
-void append_custom_attr(VirtualMachine *vm, CustomAttrUse **list,
+void append_custom_attr(VirtualMachine *vm, CustomAttrUse **list, Token *ns,
                         Token *name_tok, Node *args, int arg_count);
 void append_custom_attr_list(CustomAttrUse **dst, CustomAttrUse *src);
 CustomAttrUse *clone_custom_attr_list(VirtualMachine *vm, CustomAttrUse *src);

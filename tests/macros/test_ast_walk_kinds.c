@@ -93,7 +93,7 @@ int helper(int a, int b);
     PublishNode(r);
 }
 
-__attribute__((inspect)) int sample(struct Pair *p, long n) {
+@inspect int sample(struct Pair *p, long n) {
     int x = 1;
     int r;
     if (3 < x)

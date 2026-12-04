@@ -618,9 +618,8 @@ bool is_compiler_owned_header(const char *name);
 void drop_system_function_macros(VirtualMachine *vm);
 bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
                             bool emit_scan);
-// The user [[cccc::comptime(attribute("name"))]] handler for the attribute
-// `tok` names, or NULL.
-MacroFn *find_attribute_macro(VirtualMachine *vm, Token *tok);
+// The user [[cccc::comptime(attribute(...))]] handler for [[ns::name]], or NULL.
+MacroFn *find_attribute_macro(VirtualMachine *vm, Token *ns, Token *name);
 // The attribute registry (src/core/attr_registry.c).
 typedef enum { ATTR_CCCC, ATTR_STD, ATTR_GNU } AttrCategory;
 enum {

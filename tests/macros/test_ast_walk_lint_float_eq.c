@@ -30,7 +30,7 @@ no_float_eq(AttrTarget *target) {
     check(FnBody(AttrTargetObj(target)));
 }
 
-__attribute__((no_float_eq)) int same(double a, double b) {
+@no_float_eq int same(double a, double b) {
     if (a == b)
         return 1;
     return 0;

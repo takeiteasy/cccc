@@ -9,7 +9,7 @@
 }
 
 int x;
-__attribute__((weight(x))) int g;
+@weight(x) int g;
 
 int main(void) {
     return 42;

@@ -9,9 +9,9 @@ int marked_count;
         MacroErrorAt(0, "mark leaked onto '%s'", AttrTargetName(target));
 }
 
-int x __attribute__((mark)), y;
+int x @mark, y;
 int z;
-int w __attribute__((mark));
+int w @mark;
 
 int main(void) {
     return x + y + z + w + 42;

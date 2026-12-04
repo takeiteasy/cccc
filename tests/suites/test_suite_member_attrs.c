@@ -49,12 +49,12 @@ describe_struct(AttrTarget *target) {
         MacroErrorAt(0, "weight must be non-empty");
 }
 
-__attribute__((describe)) struct Positions {
-    int a __attribute__((track));
-    int b __attribute__((weight("xxx"))) __attribute__((track)),
-        c __attribute__((weight("xxxx")));
-    __attribute__((track)) int d, e;
-    int                        f : 3 __attribute__((track));
+@describe struct Positions {
+    int a @track;
+    int b @weight("xxx") @track,
+        c @weight("xxxx");
+    @track int d, e;
+    int                        f : 3 @track;
 };
 
 [[cccc::test]]
@@ -63,18 +63,18 @@ void test_every_position_is_recorded(void) {
     AssertEq(describe_Positions(), 70507);
 }
 
-__attribute__((describe)) struct Outer {
+@describe struct Outer {
     struct Inner {
-        int x __attribute__((track));
+        int x @track;
     } in;
-    int y __attribute__((track));
+    int y @track;
 };
 
-__attribute__((describe)) typedef struct {
-    int z __attribute__((weight("x")));
+@describe typedef struct {
+    int z @weight("x");
 } Typedefed;
 
-__attribute__((describe)) struct Plain {
+@describe struct Plain {
     int unmarked;
 };
 
@@ -95,8 +95,8 @@ void test_nested_typedef_and_plain(void) {
         MacroErrorAt(0, "attribute leaked onto a sibling member");
 }
 
-__attribute__((probe)) struct Probed {
-    int marked __attribute__((weight("xx"))), unmarked;
+@probe struct Probed {
+    int marked @weight("xx"), unmarked;
     int later;
 };
 
@@ -124,9 +124,9 @@ check_repeat(AttrTarget *target) {
         MacroErrorAt(0, "out of range should be NULL");
 }
 
-__attribute__((check_repeat)) struct Repeated {
-    int v __attribute__((weight("first"))) __attribute__((track))
-    __attribute__((weight("last")));
+@check_repeat struct Repeated {
+    int v @weight("first") @track
+    @weight("last");
 };
 
 [[cccc::test]]

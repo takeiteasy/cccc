@@ -43,7 +43,7 @@
     PublishNode(r);
 }
 
-__attribute__((inspect)) int classify(int v) {
+@inspect int classify(int v) {
     int out = 0;
     switch (v) {
         case 1:

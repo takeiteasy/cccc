@@ -7,7 +7,7 @@
 }
 
 struct P {
-    int x __attribute__((tag));
+    int x @tag;
 };
 
 int main(void) {

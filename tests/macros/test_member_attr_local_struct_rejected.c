@@ -5,7 +5,7 @@
 
 int main(void) {
     struct Local {
-        int x __attribute__((tag));
+        int x @tag;
     } l = {1};
     return l.x + 41;
 }

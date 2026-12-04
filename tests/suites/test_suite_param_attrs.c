@@ -49,15 +49,15 @@
 }
 
 // Prefix and suffix positions, and an array parameter adjusted to a pointer.
-__attribute__((describe)) int mixed(int a __attribute__((weight("xxx")))
-                                    __attribute__((track)),
-                                    __attribute__((track)) int b,
-                                    int c[] __attribute__((track)), int d) {
+@describe int mixed(int a @weight("xxx")
+                                    @track,
+                                    @track int b,
+                                    int c[] @track, int d) {
     return a + b + c[0] + d;
 }
 
 // An unnamed parameter in a prototype.
-__attribute__((describe)) int unnamed(int __attribute__((weight("xx"))), int);
+@describe int unnamed(int @weight("xx"), int);
 
 [[cccc::test]]
 void test_every_position_is_recorded(void) {
@@ -70,9 +70,9 @@ void test_every_position_is_recorded(void) {
 
 // A bodyless declaration and its definition: the attributes are written once
 // and the definition inherits them.
-int inherited(int w __attribute__((weight("xx"))), int h);
+int inherited(int w @weight("xx"), int h);
 
-__attribute__((describe)) int inherited(int w, int h) {
+@describe int inherited(int w, int h) {
     return w * h;
 }
 
@@ -83,10 +83,10 @@ void test_definition_inherits_declaration(void) {
 }
 
 // A later declaration may add an attribute to another parameter.
-int accumulate(int a, int b __attribute__((weight("x"))));
-int accumulate(int a __attribute__((weight("yy"))), int b);
+int accumulate(int a, int b @weight("x"));
+int accumulate(int a @weight("yy"), int b);
 
-__attribute__((describe)) int accumulate(int a, int b) {
+@describe int accumulate(int a, int b) {
     return a + b;
 }
 
@@ -106,7 +106,7 @@ void test_declarations_accumulate_attributes(void) {
         MacroErrorAt(0, "attribute leaked onto a sibling parameter");
 }
 
-__attribute__((probe)) int probed(int a __attribute__((weight("xx"))), int b,
+@probe int probed(int a @weight("xx"), int b,
                                   int c) {
     return a + b + c;
 }
@@ -134,10 +134,10 @@ check_repeat(AttrTarget *target) {
         MacroErrorAt(0, "out of range should be NULL");
 }
 
-__attribute__((check_repeat)) int repeated(int v
-                                           __attribute__((weight("first")))
-                                           __attribute__((track))
-                                           __attribute__((weight("last")))) {
+@check_repeat int repeated(int v
+                                           @weight("first")
+                                           @track
+                                           @weight("last")) {
     return v;
 }
 

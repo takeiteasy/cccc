@@ -79,7 +79,7 @@
     PublishNode(r);
 }
 
-__attribute__((inspect)) int jumps(int n) {
+@inspect int jumps(int n) {
     int   i = 0;
     void *t = &&second;
     for (i = 0; i < n; i++) {

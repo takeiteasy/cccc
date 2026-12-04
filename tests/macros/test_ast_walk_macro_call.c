@@ -36,7 +36,7 @@
     PublishNode(r);
 }
 
-__attribute__((inspect)) int uses_macro(void) {
+@inspect int uses_macro(void) {
     return answer(42);
 }
 

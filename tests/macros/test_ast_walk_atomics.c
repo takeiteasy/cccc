@@ -77,7 +77,7 @@
     PublishNode(r);
 }
 
-__attribute__((inspect)) int atoms(int *p, int *expected, int desired) {
+@inspect int atoms(int *p, int *expected, int desired) {
     int v = __atomic_load_n(p, __ATOMIC_ACQUIRE);
     __atomic_store_n(p, v, __ATOMIC_RELEASE);
     int old = __atomic_exchange_n(p, 3, __ATOMIC_ACQ_REL);

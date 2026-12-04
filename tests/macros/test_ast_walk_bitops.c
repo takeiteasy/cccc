@@ -82,7 +82,7 @@
     PublishNode(r);
 }
 
-__attribute__((inspect)) int bits(unsigned a, unsigned long long b) {
+@inspect int bits(unsigned a, unsigned long long b) {
     int x  = 0;
     x     += __builtin_clz(a) + __builtin_clzll(b);
     x     += __builtin_ctz(a) + __builtin_ctzll(b);

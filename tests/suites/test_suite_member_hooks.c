@@ -2,7 +2,7 @@
 // A member hook builds the call for `v.f(args)` on a type with no member f; the
 // result is typed in the surrounding expression.
 
-struct __attribute__((vhooks)) V {
+struct @vhooks V {
     float x, y;
 };
 

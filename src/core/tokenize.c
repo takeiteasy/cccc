@@ -2377,6 +2377,11 @@ static AttrOut classify_attr(VirtualMachine *vm, const AttrItem *it,
     copy_attr_name(it->name, name, sizeof(name));
 
     const AttrDef *known = lookup_attr(name, strlen(name));
+    // A handled attribute stays as written; no older spelling has a namespace.
+    if (vm && bracketed && find_attribute_macro(vm, it->ns, it->name)) {
+        bool keep = !equal(it->ns, "cccc") && vm->compiler.c_std >= CCCC_STD_C23;
+        return (AttrOut){keep ? OUT_C23 : OUT_DROP, it->ns};
+    }
     if (known && bracketed &&
         !attr_in_ns(known, it->ns ? it->ns->loc : NULL,
                     it->ns ? (size_t)it->ns->len : 0))
@@ -2392,8 +2397,7 @@ static AttrOut classify_attr(VirtualMachine *vm, const AttrItem *it,
         home = ATTR_GNU;
     bool foreign = false;
     if (home < 0) {
-        if (attr_ns_is(it->ns, "cccc") ||
-            (vm && find_attribute_macro(vm, it->name)))
+        if (attr_ns_is(it->ns, "cccc"))
             home = ATTR_CCCC;
         else if (!it->ns || attr_ns_is(it->ns, "gnu"))
             home = ATTR_GNU;

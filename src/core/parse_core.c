@@ -381,29 +381,43 @@ MacroFn *find_macro_fn(VirtualMachine *vm, Token *tok) {
     return NULL;
 }
 
-MacroFn *find_attribute_macro(VirtualMachine *vm, Token *tok) {
-    if (vm->compiler.in_macro_mode)
+MacroFn *find_attribute_macro(VirtualMachine *vm, Token *ns, Token *name) {
+    if (vm->compiler.in_macro_mode || !ns)
         return NULL;
-    if (!tok || (tok->kind != TK_IDENT && tok->kind != TK_KEYWORD))
+    if (name->kind != TK_IDENT && name->kind != TK_KEYWORD)
         return NULL;
+    bool cccc = equal(ns, "cccc");
     for (MacroFn *pm = vm->compiler.macro_fns; pm; pm = pm->next) {
-        if (!pm->is_attribute_handler || !pm->attribute_name)
+        if (!pm->is_attribute_handler)
             continue;
-        if (strlen(pm->attribute_name) == tok->len &&
-            strncmp(pm->attribute_name, tok->loc, tok->len) == 0)
+        const char *key = pm->attribute_name;
+        if (!cccc) {
+            if (strncmp(key, ns->loc, ns->len) ||
+                strncmp(key + ns->len, "::", 2))
+                continue;
+            key += ns->len + 2;
+        }
+        if (strlen(key) == name->len && !strncmp(key, name->loc, name->len))
             return pm;
     }
     return NULL;
 }
 
-void append_custom_attr(VirtualMachine *vm, CustomAttrUse **list,
+void append_custom_attr(VirtualMachine *vm, CustomAttrUse **list, Token *ns,
                         Token *name_tok, Node *args, int arg_count) {
     if (!list || !name_tok)
         return;
     CustomAttrUse *use =
         arena_alloc(&vm->compiler.parser_arena, sizeof(CustomAttrUse));
     memset(use, 0, sizeof(CustomAttrUse));
-    use->name      = arena_strndup(vm, name_tok->loc, name_tok->len);
+    if (equal(ns, "cccc")) {
+        use->name = arena_strndup(vm, name_tok->loc, name_tok->len);
+    } else {
+        size_t len = (size_t)ns->len + name_tok->len + 3;
+        use->name  = arena_alloc(&vm->compiler.parser_arena, len);
+        snprintf(use->name, len, "%.*s::%.*s", ns->len, ns->loc, name_tok->len,
+                 name_tok->loc);
+    }
     use->tok       = name_tok;
     use->args      = args;
     use->arg_count = arg_count;

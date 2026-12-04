@@ -3058,7 +3058,8 @@ const char *__builtin_dump_ast_gen_to_string(Node *node);
 #define AttrTargetParamIndex(target) __builtin_attr_target_param_index(target)
 /*! @def MemberHasAttr
  * @brief Return 1 if the member carries the custom attribute `name`.
- * @param m The member. @param name Attribute name without the `@`. */
+ * @param m The member. @param name `"name"` for a `cccc` attribute, else
+ * `"ns::name"`. */
 #define MemberHasAttr(m, name) __builtin_ast_member_has_attr(m, name)
 /*! @def MemberAttrArgCount
  * @brief Return the argument count of the first use of `name`, or -1 if absent.
@@ -3086,8 +3087,8 @@ const char *__builtin_dump_ast_gen_to_string(Node *node);
 #define MemberAttrArgAt(m, i, j) __builtin_ast_member_attr_arg_at(m, i, j)
 /*! @def ParamHasAttr
  * @brief Return 1 if the parameter carries the custom attribute `name`.
- * @param p The parameter type (from TypeParamAt). @param name Attribute name
- * without the `@`. */
+ * @param p The parameter type (from TypeParamAt). @param name `"name"` for a
+ * `cccc` attribute, else `"ns::name"`. */
 #define ParamHasAttr(p, name) __builtin_ast_param_has_attr(p, name)
 /*! @def ParamAttrArgCount
  * @brief Return the argument count of the first use of `name`, or -1 if absent.

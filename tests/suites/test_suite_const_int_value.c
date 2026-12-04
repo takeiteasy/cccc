@@ -26,10 +26,10 @@ enum { N = 4 };
     return MakeIntLiteral(v + 1);
 }
 
-__attribute__((weight(3))) int      w3;
-__attribute__((weight(-2))) int     w_neg;
-__attribute__((weight(N * 2))) int  w_expr;
-__attribute__((weight((int)5))) int w_cast;
+@weight(3) int      w3;
+@weight(-2) int     w_neg;
+@weight(N * 2) int  w_expr;
+@weight((int)5) int w_cast;
 
 [[cccc::test]] void test_literal(void) {
     AssertEq(weight_of_w3(), 3);

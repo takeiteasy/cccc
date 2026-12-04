@@ -2485,14 +2485,16 @@ static Token *skip_attr_args(Token *tok, char **first_string) {
 }
 
 static void record_custom_attr(VirtualMachine *vm, Type *ty, VarAttr *attr,
-                               Token *name_tok, Node *args, int arg_count) {
+                               Token *ns, Token *name_tok, Node *args,
+                               int arg_count) {
     if (vm->compiler.in_type_lookahead)
         return;
     if (attr)
-        append_custom_attr(vm, &attr->custom_attrs, name_tok, args, arg_count);
+        append_custom_attr(vm, &attr->custom_attrs, ns, name_tok, args,
+                           arg_count);
     else if (ty)
-        append_custom_attr(vm, &type_attrs_mut(vm, ty)->custom_attrs, name_tok,
-                           args, arg_count);
+        append_custom_attr(vm, &type_attrs_mut(vm, ty)->custom_attrs, ns,
+                           name_tok, args, arg_count);
     else
         error_tok(vm, name_tok, "custom attribute '%.*s' is not valid here",
                   name_tok->len, name_tok->loc);
@@ -2963,10 +2965,18 @@ static Token *apply_attr(VirtualMachine *vm, Token *tok, const AttrSite *site,
     Token         *name_tok = site->name_tok;
     const AttrDef *def      = lookup_attr(name_tok->loc, name_tok->len);
 
-    // A user [[cccc::comptime(attribute(...))]] handler may take a name the
-    // registry only ignores.
+    // A handler owns its namespace and name, so it comes before the registry,
+    // which may know the name in other namespaces.
+    if (find_attribute_macro(vm, site->ns, name_tok)) {
+        Node *args      = NULL;
+        int   arg_count = 0;
+        if (equal(tok, "("))
+            tok = parse_custom_attr_args(vm, name_tok, tok, &args, &arg_count);
+        record_custom_attr(vm, ty, attr, site->ns, name_tok, args, arg_count);
+        return tok;
+    }
+
     if (def && site->c23 &&
-        (def->apply || !find_attribute_macro(vm, name_tok)) &&
         !attr_in_ns(def, site->ns ? site->ns->loc : NULL,
                     site->ns ? (size_t)site->ns->len : 0)) {
         if (!vm->compiler.in_type_lookahead) {
@@ -3012,14 +3022,6 @@ static Token *apply_attr(VirtualMachine *vm, Token *tok, const AttrSite *site,
         site->ns)
         return skip_optional_args(tok);
 
-    if (find_attribute_macro(vm, name_tok)) {
-        Node *args      = NULL;
-        int   arg_count = 0;
-        if (equal(tok, "("))
-            tok = parse_custom_attr_args(vm, name_tok, tok, &args, &arg_count);
-        record_custom_attr(vm, ty, attr, name_tok, args, arg_count);
-        return tok;
-    }
     tok = skip_optional_args(tok);
 
     if (name_tok->kind == TK_IDENT && !vm->compiler.in_type_lookahead) {
@@ -3097,7 +3099,7 @@ Token *c23_attribute_list_ex(VirtualMachine *vm, Token *tok, Type *ty,
                 tok = skip(vm, tok, ",");
             first = false;
 
-            if (tok->kind != TK_IDENT)
+            if (tok->kind != TK_IDENT && !equal(tok, "_Noreturn"))
                 error_tok(vm, tok, "expected attribute name");
 
             AttrSite site = {.attr_tok       = tok,

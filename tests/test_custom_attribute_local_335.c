@@ -8,6 +8,6 @@ local_only_attr(AttrTarget *target) {
 }
 
 int main(void) {
-    __attribute__((local_only)) int x = 1;
+    @local_only int x = 1;
     return x;
 }

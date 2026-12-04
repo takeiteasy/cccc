@@ -1866,7 +1866,7 @@ typedef struct MacroFn {
     bool is_variadic;   // True if declaration has a trailing ...
     bool is_attribute_handler; // True for [[cccc::comptime(attribute("name"))]]
                                // handlers
-    char           *attribute_name;    // Registered custom attribute name
+    char           *attribute_name;    // "name" in cccc, else "ns::name"
     int             fixed_param_count; // Number of named parameters before ...
     struct MacroFn *next; /**< Pointer to next macro in linked list. */
 } MacroFn;

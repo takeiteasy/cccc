@@ -1,6 +1,6 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDERR: too many arguments
-struct __attribute__((vhooks)) V {
+struct @vhooks V {
     float x;
 };
 
