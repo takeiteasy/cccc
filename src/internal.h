@@ -578,6 +578,9 @@ bool cc_pp_number_is_int(VirtualMachine *vm, Token *tok);
 File *new_file(VirtualMachine *vm, const char *name, int file_no, char *contents);
 Token *tokenize_string_literal(VirtualMachine *vm, Token *tok, Type *basety);
 Token *tokenize(VirtualMachine *vm, File *file);
+// The call `#pragma cccc reader NAME "path"` stands for.
+Token *cc_reader_file_token(VirtualMachine *vm, Token *name, Token *path,
+                            char *resolved);
 Token *tokenize_file(VirtualMachine *vm, char *filename, bool allow_shebang);
 Token *cc_token_alloc(VirtualMachine *vm);
 void cc_token_release(VirtualMachine *vm, Token *first, Token *last);

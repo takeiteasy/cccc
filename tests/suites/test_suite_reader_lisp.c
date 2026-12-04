@@ -35,6 +35,8 @@ lisp```
         (progn (print s) s)))
     (define (tag) (quote done))```
 
+#pragma cccc reader lisp "reader_lisp_input.lisp"
+
 static bool same(LObj *a, LObj *b) {
     if (ccccl_eq(a, b) == ccccl_t)
         return true;
@@ -100,4 +102,12 @@ void lisp_let_progn(void) {
     AssertEq(same(letsum(ccccl_int(3), ccccl_int(4)), ccccl_int(7)), true);
     puts(""); // ends the line `print` wrote
     AssertEq(tag() == ccccl_intern("DONE"), true);
+}
+
+[[cccc::test]]
+void lisp_from_a_file(void) {
+    ccccl_rt_init();
+    AssertEq(same(flip(ccccl_int(1), ccccl_int(2)),
+                  ccccl_cons(ccccl_int(2), ccccl_int(1))),
+             true);
 }

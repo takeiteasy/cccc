@@ -534,6 +534,17 @@ static void find_holes(VirtualMachine *vm, Quote *q, int begin, int end) {
 // entry past the text is left at the piece's closing delimiter.
 static void add_piece(VirtualMachine *vm, Quote *q, Token *piece,
                       bool reader) {
+    Token *span = tok_lit(piece)->body;
+    if (span) { // from `#pragma cccc reader`: no delimiters, no escapes
+        for (int i = 0; i <= span->len; i++) {
+            q->text[i] = i < span->len ? span->loc[i] : '\0';
+            q->src[i]  = span->loc + i;
+            q->from[i] = span;
+        }
+        q->len = span->len;
+        return;
+    }
+
     char *quote = piece->loc + (reader ? tok_lit(piece)->name_len : 0);
     int   delim = strncmp(quote, "```", 3) == 0 ? 3 : 1;
     char *body  = quote + delim;
@@ -576,7 +587,7 @@ static void add_piece(VirtualMachine *vm, Quote *q, Token *piece,
 static Quote read_pieces(VirtualMachine *vm, Token *raw, bool reader) {
     size_t size = 1;
     for (Token *t = raw; t; t = t == raw ? tok_lit(raw)->pieces : t->next)
-        size += t->len + 1;
+        size += (tok_lit(t)->body ? tok_lit(t)->body->len : t->len) + 1;
 
     Quote q   = {0};
     q.text    = arena_alloc(&vm->compiler.parser_arena, size);

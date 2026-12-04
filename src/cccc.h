@@ -791,6 +791,8 @@ typedef struct TokenLit {
     struct PragmaUse *pragma; // TK_PRAGMA
     int   name_len; // TK_RAW: length of the reader name at `loc`, 0 if none
     struct Token *pieces; // TK_RAW: the adjacent pieces merged into this one
+    // TK_RAW from `#pragma cccc reader`: the span holding the text, as written
+    struct Token *body;
     char *wide_digits; // wb/uwb _BitInt literal: full-precision digit text
                        // (no prefix/suffix/separators) when bit_width > 64
     int   wide_base;   // base (2/8/10/16) for wide_digits, else unused

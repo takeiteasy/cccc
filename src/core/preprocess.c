@@ -5870,6 +5870,35 @@ static Token *pragma_pack(VirtualMachine *vm, Token *tok, Token *name) {
     return handle_pragma_pack(vm, tok);
 }
 
+static char *resolve_comptime_include_path(VirtualMachine *vm,
+                                           Token *start_tok, char *filename,
+                                           int filename_len, bool is_dquote);
+
+// `#pragma cccc reader NAME "path"`; the tokenizer takes the block form.
+static Token *pragma_reader(VirtualMachine *vm, Token *tok, Token *name) {
+    Token *reader = name->next;
+    if (reader->at_bol || reader->kind != TK_IDENT || reader->next->at_bol ||
+        reader->next->kind != TK_STR ||
+        (!reader->next->next->at_bol && reader->next->next->kind != TK_EOF))
+        error_tok(vm, tok,
+                  "expected '#pragma cccc reader NAME \"path\"', or a name "
+                  "alone to open a block");
+    ComptimeCtxEntry *top = ctx_top(vm);
+    if (top && top->type == CTX_EMIT)
+        error_tok(vm, tok, "a reader cannot be used in an emit block");
+
+    Token *path     = reader->next;
+    char  *filename = arena_strndup(vm, path->loc + 1, path->len - 2);
+    char  *resolved = resolve_comptime_include_path(
+        vm, tok, filename, path->len - 2, true);
+    if (!resolved)
+        error_tok(vm, path, "'%s' file not found", filename);
+    record_include_edge(vm, tok->file->name, resolved);
+    Token *call = cc_reader_file_token(vm, reader, path, resolved);
+    call->next  = path->next;
+    return call;
+}
+
 static Token *pragma_link(VirtualMachine *vm, Token *tok, Token *name) {
     return handle_pragma_link(vm, name);
 }
@@ -6011,6 +6040,7 @@ static const BuiltinPragma BUILTIN_PRAGMAS[] = {
     {"cccc", "end", pragma_end},
     {"cccc", "suite", pragma_suite},
     {"cccc", "link", pragma_link},
+    {"cccc", "reader", pragma_reader},
     {"cccc", "diagnostic", pragma_diagnostic},
 };
 
@@ -6127,8 +6157,11 @@ static Token *handle_pragma_body(VirtualMachine *vm, Token *tok, Token *op,
                                  Token **out) {
     Token               *name    = NULL;
     const BuiltinPragma *builtin = find_builtin_pragma(tok, &name);
-    if (builtin)
+    if (builtin) {
+        if (op && builtin->handle == pragma_reader)
+            error_tok(vm, op, "'#pragma cccc reader' needs the directive form");
         return builtin->handle(vm, tok, name);
+    }
     SyntaxReg *reg = find_pragma_handler(vm, tok);
     if (reg)
         return mark_pragma_use(vm, tok, op, reg, out);
@@ -7974,7 +8007,7 @@ static int warn_unused_macro_cb(char *key, int keylen, void *val,
 // run.
 void cc_join_adjacent_raw_text(VirtualMachine *vm, Token *tok) {
     for (; tok->kind != TK_EOF; tok = tok->next) {
-        if (tok->kind != TK_RAW)
+        if (tok->kind != TK_RAW || tok_lit(tok)->body)
             continue;
 
         size_t len  = strlen(tok_lit(tok)->str);

@@ -1784,6 +1784,80 @@ static Token *read_raw_text(VirtualMachine *vm, char *start, char *quote) {
     return tok;
 }
 
+// Past `word` and the blanks after it; NULL if `p` does not start with it.
+static char *eat_word(char *p, const char *word) {
+    size_t n = strlen(word);
+    if (strncmp(p, word, n) || isalnum((unsigned char)p[n]) || p[n] == '_')
+        return NULL;
+    for (p += n; *p == ' ' || *p == '\t'; p++) {}
+    return p;
+}
+
+// Past `# pragma cccc <word>` starting at `p`, or NULL.
+static char *eat_cccc_pragma(char *p, const char *word) {
+    while (*p == ' ' || *p == '\t')
+        p++;
+    if (*p++ != '#')
+        return NULL;
+    while (*p == ' ' || *p == '\t')
+        p++;
+    p = eat_word(p, "pragma");
+    p = p ? eat_word(p, "cccc") : NULL;
+    return p ? eat_word(p, word) : NULL;
+}
+
+static bool ends_line(const char *p) {
+    return !*p || *p == '\n' || (p[0] == '/' && p[1] == '/');
+}
+
+// The span of reader text at `loc` in `file`, for diagnostics to point into.
+static Token *reader_body(VirtualMachine *vm, File *file, char *loc, int len) {
+    Token *body    = cc_token_alloc(vm);
+    body->kind     = TK_RAW;
+    body->file     = file;
+    body->filename = file->display_name;
+    body->loc      = loc;
+    body->len      = len;
+    body->line_no  = 1;
+    for (char *p = file->contents; p < loc; p++)
+        body->line_no += *p == '\n';
+    return body;
+}
+
+// `#pragma cccc reader NAME` up to `#pragma cccc end`, as the raw text of a
+// call of the reader. NULL if `p` does not open such a block.
+static Token *read_reader_block(VirtualMachine *vm, char *p) {
+    char *name = eat_cccc_pragma(p, "reader");
+    if (!name)
+        return NULL;
+    int len = read_ident(vm, name);
+    if (!len)
+        return NULL;
+    char *after = name + len;
+    while (*after == ' ' || *after == '\t')
+        after++;
+    if (!ends_line(after))
+        return NULL;
+
+    char *body = strchr(after, '\n');
+    for (char *line = body ? ++body : NULL; line;) {
+        char *end = eat_cccc_pragma(line, "end");
+        char *eol = strchr(line, '\n');
+        if (end && ends_line(end)) {
+            Token *tok = new_token(vm, TK_RAW, name,
+                                   eol ? eol : line + strlen(line));
+            tok_lit_mut(vm, tok)->str =
+                arena_strndup(vm, body, line - body);
+            tok_lit_mut(vm, tok)->name_len = len;
+            tok_lit_mut(vm, tok)->body     = reader_body(
+                vm, vm->compiler.current_file, body, line - body);
+            return tok;
+        }
+        line = eol ? eol + 1 : NULL;
+    }
+    error_at(vm, p, "'#pragma cccc reader' block needs '#pragma cccc end'");
+}
+
 // Tokenize a given string and returns new tokens.
 Token *tokenize(VirtualMachine *vm, File *file) {
     vm->compiler.current_file = file;
@@ -1840,6 +1914,15 @@ Token *tokenize(VirtualMachine *vm, File *file) {
             p++;
             vm->compiler.has_space = true;
             continue;
+        }
+
+        if (*p == '#' && vm->compiler.at_bol) {
+            Token *block = read_reader_block(vm, p);
+            if (block) {
+                cur = cur->next = block;
+                p               = block->loc + block->len;
+                continue;
+            }
         }
 
         // Numeric literal
@@ -2201,17 +2284,59 @@ static void convert_universal_chars(VirtualMachine *vm, char *p) {
     *q = '\0';
 }
 
+// A file read from disk, listed for --watch, --deps-file and the debugger.
+static File *add_input_file(VirtualMachine *vm, char *path, char *contents) {
+    // A path read again replaces its entry rather than growing input_files.
+    intptr_t slot = (intptr_t)hashmap_get(&vm->compiler.input_file_slots, path);
+    File *file = new_file(vm, path, slot ? (int)slot : vm->compiler.file_no + 1,
+                          contents);
+    if (slot) {
+        vm->compiler.input_files[slot - 1] = file;
+        return file;
+    }
+    vm->compiler.input_files = realloc(
+        vm->compiler.input_files,
+        sizeof(char *) * (vm->compiler.file_no + 2));
+    vm->compiler.input_files[vm->compiler.file_no]     = file;
+    vm->compiler.input_files[vm->compiler.file_no + 1] = NULL;
+    hashmap_put(&vm->compiler.input_file_slots, path,
+                (void *)(intptr_t)(vm->compiler.file_no + 1));
+    vm->compiler.file_no++;
+    return file;
+}
+
+static char *skip_bom(char *p) {
+    return strncmp(p, "\xef\xbb\xbf", 3) ? p : p + 3;
+}
+
+Token *cc_reader_file_token(VirtualMachine *vm, Token *name, Token *path,
+                            char *resolved) {
+    char *text = read_file(vm, resolved);
+    if (!text)
+        error_tok(vm, path, "cannot read '%s'", resolved);
+    text = skip_bom(text);
+    canonicalize_newline(text);
+    File *file = add_input_file(vm, resolved, text);
+
+    Token *tok = cc_token_alloc(vm);
+    token_assign(vm, tok, name);
+    tok->kind                      = TK_RAW;
+    tok->len                       = path->loc + path->len - name->loc;
+    tok->at_bol                    = true;
+    tok->has_space                 = false;
+    tok_lit_mut(vm, tok)->str      = text;
+    tok_lit_mut(vm, tok)->name_len = name->len;
+    tok_lit_mut(vm, tok)->body =
+        reader_body(vm, file, text, (int)strlen(text));
+    return tok;
+}
+
 Token *tokenize_file(VirtualMachine *vm, char *path, bool allow_shebang) {
     char *p = read_file(vm, path);
     if (!p)
         return NULL;
 
-    // UTF-8 texts may start with a 3-byte "BOM" marker sequence.
-    // If exists, just skip them because they are useless bytes.
-    // (It is actually not recommended to add BOM markers to UTF-8
-    // texts, but it's not uncommon particularly on Windows.)
-    if (!memcmp(p, "\xef\xbb\xbf", 3))
-        p += 3;
+    p = skip_bom(p);
 
     canonicalize_newline(p);
     if (allow_shebang)
@@ -2219,22 +2344,7 @@ Token *tokenize_file(VirtualMachine *vm, char *path, bool allow_shebang) {
     remove_backslash_newline(p);
     convert_universal_chars(vm, p);
 
-    // A path read again replaces its entry rather than growing input_files.
-    intptr_t slot = (intptr_t)hashmap_get(&vm->compiler.input_file_slots, path);
-    File    *file =
-        new_file(vm, path, slot ? (int)slot : vm->compiler.file_no + 1, p);
-    if (slot) {
-        vm->compiler.input_files[slot - 1] = file;
-    } else {
-        vm->compiler.input_files = realloc(
-            vm->compiler.input_files,
-            sizeof(char *) * (vm->compiler.file_no + 2));
-        vm->compiler.input_files[vm->compiler.file_no]     = file;
-        vm->compiler.input_files[vm->compiler.file_no + 1] = NULL;
-        hashmap_put(&vm->compiler.input_file_slots, path,
-                    (void *)(intptr_t)(vm->compiler.file_no + 1));
-        vm->compiler.file_no++;
-    }
+    File *file = add_input_file(vm, path, p);
 
     return tokenize(vm, file);
 }
@@ -2548,6 +2658,8 @@ static void output_tokens(FILE *f, VirtualMachine *vm, Token *t,
 
             case TK_RAW:
                 // Every merged piece, as written.
+                if (tok_lit(t)->body)
+                    fputs("#pragma cccc reader ", f);
                 fprintf(f, "%.*s", t->len, t->loc);
                 for (Token *p = tok_lit(t)->pieces; p; p = p->next)
                     fprintf(f, "%c%.*s", p->at_bol ? '\n' : ' ', p->len,
