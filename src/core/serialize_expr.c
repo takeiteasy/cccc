@@ -3411,8 +3411,9 @@ static bool bitint_op_needs_mask(NodeKind kind) {
 // right shift then runs on the signed WT so it arithmetic-shifts (sign-
 // extends) exactly like the VM's own SHR3, which is implementation-defined
 // but universal on every real gcc/clang target.
-void serialize_expr(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
-                    Node *node, int parent_prec) {
+static void serialize_expr_masked(FILE *f, VirtualMachine *vm,
+                                  SerializeContext *ctx, Node *node,
+                                  int parent_prec) {
     if (node && bitint_needs_mask(node->ty) &&
         bitint_op_needs_mask(node->kind)) {
         Type       *ty      = node->ty;
@@ -3431,6 +3432,244 @@ void serialize_expr(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
         return;
     }
     serialize_expr_raw(f, vm, ctx, node, parent_prec);
+}
+
+// ---- Evaluation order ----
+//
+// C leaves the order of a call's callee and arguments, a binary operator's
+// operands and the two sides of `=` to the host compiler. Where it could be
+// observed, they are held in temporaries in the VM's order: left to right, and
+// for `=` the value before the target.
+//
+// TODO: atomic builtins and block calls are not sequenced (#114).
+
+static bool seq_value_is_fixed(Node *n);
+
+// An lvalue whose location no other operand can move.
+static bool seq_addr_is_fixed(Node *n) {
+    switch (n->kind) {
+        case ND_VAR:
+            return true;
+        case ND_MEMBER:
+            return seq_addr_is_fixed(n->lhs);
+        case ND_DEREF:
+            // The parser's own address temporary (`A op= B`, `A++`).
+            if (n->lhs->kind == ND_VAR && n->lhs->var &&
+                !strncmp(n->lhs->var->name, "__cccc_tmp", 10))
+                return true;
+            return seq_value_is_fixed(n->lhs);
+        default:
+            return false;
+    }
+}
+
+// A value no other operand can change.
+// TODO: a local whose address is never taken and that no other operand writes
+// is fixed too; this holds it in a temporary anyway (#114).
+static bool seq_value_is_fixed(Node *n) {
+    TypeKind k = n->ty ? n->ty->kind : TY_VOID;
+    switch (n->kind) {
+        case ND_NUM:
+            return true;
+        case ND_VAR:
+            return (n->var && n->var->is_function) || k == TY_FUNC ||
+                   k == TY_ARRAY || k == TY_VLA ||
+                   (n->ty && n->ty->is_const && !n->ty->is_volatile);
+        case ND_MEMBER:
+            return k == TY_ARRAY && seq_addr_is_fixed(n->lhs);
+        case ND_DEREF:
+            return k == TY_FUNC && seq_value_is_fixed(n->lhs);
+        case ND_ADDR:
+            return seq_addr_is_fixed(n->lhs);
+        case ND_CAST:
+        case ND_NEG:
+        case ND_NOT:
+        case ND_BITNOT:
+            return n->lhs && !node_misc(n)->va_form &&
+                   seq_value_is_fixed(n->lhs);
+        case ND_ADD:
+        case ND_SUB:
+        case ND_MUL:
+        case ND_DIV:
+        case ND_MOD:
+        case ND_BITAND:
+        case ND_BITOR:
+        case ND_BITXOR:
+        case ND_SHL:
+        case ND_SHR:
+        case ND_EQ:
+        case ND_NE:
+        case ND_LT:
+        case ND_LE:
+            return seq_value_is_fixed(n->lhs) && seq_value_is_fixed(n->rhs);
+        default:
+            return false;
+    }
+}
+
+// An array inside a call's returned struct does not outlive the expression
+// that reads it, so it cannot be held.
+static bool seq_is_temporary_array(Node *n) {
+    if (!n->ty || n->ty->kind != TY_ARRAY || n->kind != ND_MEMBER)
+        return false;
+    while (n->kind == ND_MEMBER)
+        n = n->lhs;
+    return n->kind == ND_FUNCALL;
+}
+
+// `__auto_type` rejects a bit-field; unary `+` gives its promoted value.
+static bool seq_is_bitfield(Node *n) {
+    while (n->kind == ND_ASSIGN || n->kind == ND_COMMA)
+        n = n->kind == ND_ASSIGN ? n->lhs : n->rhs;
+    return n->kind == ND_MEMBER && n->member && n->member->is_bitfield &&
+           n->ty && n->ty->size <= 16;
+}
+
+#define SEQ_MAX_CASTS 8
+
+typedef struct {
+    Node *node;
+    bool  free_to_move; // fixed: stays where it is
+    Node  var;
+    Obj   obj;
+    char  name[24];
+    Node  casts[SEQ_MAX_CASTS];
+} SeqOperand;
+
+// Print `node` with its operands sequenced; false if their order cannot matter.
+static bool serialize_sequenced(FILE *f, VirtualMachine *vm,
+                                SerializeContext *ctx, Node *node) {
+    if (!node || !ctx->current_fn || node_misc(node)->va_form)
+        return false;
+
+    int count = 2;
+    switch (node->kind) {
+        case ND_FUNCALL:
+            if (node->lhs->kind == ND_VAR && node->lhs->var &&
+                (obj_is_reserved_builtin(node->lhs->var, "setjmp") ||
+                 obj_is_reserved_builtin(node->lhs->var, "longjmp") ||
+                 obj_is_reserved_builtin(node->lhs->var, "_setjmp") ||
+                 obj_is_reserved_builtin(node->lhs->var, "_longjmp")))
+                return false;
+            count = 1;
+            for (Node *a = node->args; a; a = a->next)
+                count++;
+            break;
+        case ND_ADD:
+        case ND_SUB:
+        case ND_MUL:
+        case ND_DIV:
+        case ND_MOD:
+        case ND_BITAND:
+        case ND_BITOR:
+        case ND_BITXOR:
+        case ND_SHL:
+        case ND_SHR:
+        case ND_EQ:
+        case ND_NE:
+        case ND_LT:
+        case ND_LE:
+        case ND_ASSIGN:
+            break;
+        default:
+            return false;
+    }
+    if (count < 2 || !node_has_side_effects(node))
+        return false;
+
+    SeqOperand *ops = calloc(count, sizeof(*ops));
+    if (node->kind == ND_FUNCALL) {
+        ops[0].node = node->lhs;
+        int i       = 1;
+        for (Node *a = node->args; a; a = a->next)
+            ops[i++].node = a;
+    } else if (node->kind == ND_ASSIGN) {
+        ops[0].node = node->rhs;
+        ops[1].node = node->lhs;
+    } else {
+        ops[0].node = node->lhs;
+        ops[1].node = node->rhs;
+    }
+
+    int  moving = 0, last = -1;
+    bool effects = false;
+    for (int i = 0; i < count; i++) {
+        Node *n     = ops[i].node;
+        bool  fixed = is_noop_expr(n) || type_is_cccc_va_list(n->ty) ||
+                     seq_is_temporary_array(n) ||
+                     (node->kind == ND_ASSIGN && i == 1 ? seq_addr_is_fixed(n)
+                                                        : seq_value_is_fixed(n));
+        ops[i].free_to_move = fixed;
+        if (fixed)
+            continue;
+        moving++;
+        last = i;
+        effects |= node_has_side_effects(n);
+    }
+    if (moving < 2 || !effects) {
+        free(ops);
+        return false;
+    }
+
+    // The last operand stays inline: it already runs after the temporaries.
+    fprintf(f, "__extension__ ({ ");
+    for (int i = 0; i < last; i++) {
+        SeqOperand *op = &ops[i];
+        if (op->free_to_move)
+            continue;
+        Node *core  = op->node;
+        int   depth = 0;
+        while (core->kind == ND_CAST && core->lhs &&
+               !node_misc(core)->va_form && depth < SEQ_MAX_CASTS) {
+            core = core->lhs;
+            depth++;
+        }
+        snprintf(op->name, sizeof op->name, "__cccc_s%d", ctx->seq_seq++);
+        bool bitfield = seq_is_bitfield(core);
+        fprintf(f, "__auto_type %s = %s", op->name, bitfield ? "+(" : "");
+        serialize_value_expr(f, vm, ctx, core, get_precedence(ND_ASSIGN));
+        fprintf(f, "%s; ", bitfield ? ")" : "");
+
+        Type *ty = core->ty;
+        if (ty && (ty->kind == TY_ARRAY || ty->kind == TY_VLA))
+            ty = pointer_to(vm, ty->base);
+        else if (ty && ty->kind == TY_FUNC)
+            ty = pointer_to(vm, ty);
+        op->obj.name = op->name;
+        op->obj.ty   = ty;
+        op->var = (Node){.kind = ND_VAR, .var = &op->obj, .ty = ty,
+                         .tok = core->tok};
+        int   used = 0;
+        Node *top  = shell_reroot(op->node, core, &op->var, op->casts, &used);
+        op->node   = top;
+    }
+
+    Node  copy = *node;
+    Node *args = NULL;
+    if (node->kind == ND_FUNCALL) {
+        args = calloc(count, sizeof(*args));
+        copy.lhs = ops[0].node;
+        for (int i = 1; i < count; i++) {
+            args[i]      = *ops[i].node;
+            args[i].next = i + 1 < count ? &args[i + 1] : NULL;
+        }
+        copy.args = count > 1 ? &args[1] : NULL;
+    } else if (node->kind == ND_ASSIGN) {
+        copy.rhs = ops[0].node;
+    } else {
+        copy.lhs = ops[0].node;
+    }
+    serialize_expr_masked(f, vm, ctx, &copy, 0);
+    fprintf(f, "; })");
+    free(args);
+    free(ops);
+    return true;
+}
+
+void serialize_expr(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
+                    Node *node, int parent_prec) {
+    if (!serialize_sequenced(f, vm, ctx, node))
+        serialize_expr_masked(f, vm, ctx, node, parent_prec);
 }
 
 // #1235: new_inc_dec() lowers a postfix `A++` to

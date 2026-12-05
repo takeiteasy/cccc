@@ -23,11 +23,23 @@ Constructs with VM-only semantics are a compile error rather than divergent C:
 | Anonymous struct/union | Tag `__cccc_anon<N>` in `-m`/`-c=native`; every use names the same type |
 | C11 anonymous members, header-owned types | Keep their inline spelling |
 | `-c=generated` | Anonymous aggregates stay inline |
+| Evaluation order | Operands whose order could be observed are held in `__cccc_sN` temporaries, so the host compiler's order does not matter |
 
 ```c
 static struct { int loc; void *fn; } buf[4];   // source
 static struct __cccc_anon0 buf[4];             // output
 ```
+
+## Evaluation order
+
+The output follows the VM: callee then arguments, and binary operands, left to right; `a = b` evaluates `b` first, and `a += b` reads `a` first.
+
+```c
+return g + bump();                  // source
+return ({ __auto_type __cccc_s0 = g; __cccc_s0 + bump(); });   // output
+```
+
+Operands of `__atomic_*` builtins keep the host's order.[^order]
 
 ## Behaviour differences
 
@@ -97,6 +109,8 @@ s.tag = 7; // (*(int *)((unsigned char *)&s + 0)) = 7
 `sizeof`, `_Alignof` and offsets match the VM, including under `packed`. Address-of members, copies, by-value arguments and returns, nested and anonymous members, flexible array members and global initializers all work.
 
 A global initializer holding a pointer inside a union, or at a misaligned (`packed`) offset, is stored by a startup constructor, and the global is emitted without its top-level `const`.[^ctor] A `_Thread_local` or function-local global holding such a pointer is refused.
+
+[^order]: So do the arguments of a block call, and an array member read from a returned struct (`f().a`). Limitation: not pinned yet (#114).
 
 [^ctor]: The constructor has priority 101 (none on gcc for macOS), so a user constructor of priority 101 or lower that runs first sees a null pointer.
 

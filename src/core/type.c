@@ -774,6 +774,8 @@ Type *complex_type_for(VirtualMachine *vm, Type *base) {
 // Integer promotion: Convert types smaller than int to int (C99 6.3.1.1)
 // char, short, and bit-fields promote to int if all values fit, else unsigned
 // int
+// TODO: a bit-field's width is not seen, so a narrow unsigned one does not
+// promote to int (#112).
 static Type *integer_promotion(Type *ty) {
     // Don't promote error types or NULL
     if (!ty || ty->kind == TY_ERROR)

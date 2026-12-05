@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: `-c=native`, `-m` and `-c=generated` output evaluates operands in the VM's order under every host compiler: callee then arguments and binary operands left to right, and the value of `=` before its target.
+
 - Changed: `-c=native` and `-c=object` pass `-ffp-contract=off` to the host compiler, so `a*b+c` is never fused and floating-point results match the VM.
 
 - Changed: an implicit conversion between incompatible pointer types is an error by default; `-Wno-error=incompatible-pointer-types` makes it a warning. Targets differing only in signedness warn under the new `-Wpointer-sign`.

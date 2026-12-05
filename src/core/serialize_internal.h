@@ -265,6 +265,7 @@ typedef struct {
     // ND_FUNCALL below) so nested/repeated occurrences in one TU each get
     // their own __cccc_va_fwd_N local instead of shadowing.
     int va_fwd_seq;
+    int seq_seq; // names the `__cccc_sN` evaluation-order temporaries
     // #1095: true only while serialize_type_decl() is emitting the
     // declarator for a local, or a global with no byte-image initializer
     // (var->init_data == NULL) -- the two shapes where re-materializing a

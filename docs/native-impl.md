@@ -2,6 +2,17 @@
 
 Contributor notes behind [native.md](native.md) and [headers-native.md](headers-native.md).
 
+## Matching the VM without knowing the compiler
+
+The output does not depend on which compiler, version or architecture builds it. A difference from the VM is one of:
+
+| Kind | Example | Handling |
+|---|---|---|
+| Unspecified by C | argument and operand order | Sequenced in the emitted C |
+| Compiler option | fp contraction, `char` signedness | A flag gcc and clang both accept |
+| Target ABI | layout, `long` size | Follow the platform's system compiler |
+| Host-only semantics | `pure` call elision, `asm`, divide by zero | Listed in [native-differences.md](native-differences.md) |
+
 ## Replayed includes
 
 - **Chains.** A bodiless declaration sourced from a captured chain of ordinary includes is not re-derived. One reached through *another bundled* header (one bundled header including another) is still re-derived, because the replayed `<fcntl.h>` resolves to the host's own copy. Re-derived declarators are parenthesized (`int (getc)(FILE *stream);`) so a function-like macro of the same name does not expand, and a pointer type that is a from-include typedef keeps its alias spelling.
