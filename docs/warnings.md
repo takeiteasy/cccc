@@ -130,7 +130,7 @@ Group: **A** is in `-Wall`, **E** in `-Wextra`, **D** on by default, blank is st
 | `cast-align` | | A cast raises the pointer target's alignment |
 | `missing-prototypes` | | A non-static function is defined without a prior prototype |
 | `missing-declarations` | | A non-static, non-inline function is defined without any prior declaration |
-| `override-init` | A | A later designator overrides an earlier one (`{.x=1, .x=2}`); also a different union member, and fields through anonymous or named nested members. Also an assignment to a variable named like a member in place of a designator (`{.a = 1, b = 3}`); write `(b = 3)` to keep it |
+| `override-init` | A | An initializer replaces an earlier one: a repeated designator or index (`{[0]=1, [0]=2}`), an overlapping range, a positional value or whole list over a designated element, a different union member, or a member of a whole struct value (`{.p = sp, .p.x = 1}`). Warns once per override, so a range warns for each element it overrides. Also an assignment to a variable named like a member in place of a designator (`{.a = 1, b = 3}`); write `(b = 3)` to keep it |
 | `excess-init` | A | A brace initializer has more elements than the target holds (array, struct, or an over-long string). Warns once per list. Flexible arrays and VLAs are never flagged |
 | `auto-declarator` | A | `auto *p = &x;` or several `auto` declarators ([types.md](types.md#inferred-declarations)) |
 | `unused-macros` | | A non-system `#define` is never expanded |

@@ -189,7 +189,6 @@ struct Initializer {
     Type        *ty;
     Token       *tok;
     bool         is_flexible;
-    bool is_set; // true once this slot has received an initializer value
     bool touched; // this slot or one inside it has been initialized
 
     // If it's not an aggregate type and has an initializer,

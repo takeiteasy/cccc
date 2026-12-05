@@ -504,7 +504,7 @@ static void share_value(Initializer *init, RangeValue *value) {
 static void reset_initializer(Initializer *init) {
     if (!init->touched)
         return;
-    init->is_set = init->touched = false;
+    init->touched = false;
     init->expr  = NULL;
     init->range = NULL;
     init->mem   = NULL;
@@ -638,7 +638,7 @@ static void string_initializer(VirtualMachine *vm, Token **rest, Token *tok,
     }
 
     for (int i = 0; i < len; i++)
-        init->children[i]->is_set = init->children[i]->touched = true;
+        init->children[i]->touched = true;
 
     *rest = tok->next;
 }
@@ -732,27 +732,28 @@ static Member *struct_designator(VirtualMachine *vm, Token **rest, Token *tok,
     return NULL;
 }
 
-// True when `mem` is the anonymous struct/union wrapper struct_designator()
-// returns for a designator that actually targets one of the wrapper's own
-// fields (per C's anonymous-member rules) -- in that case the designator
-// token was never consumed (struct_designator() rewound `*rest` to `start`),
-// so a -Woverride-init check belongs to the recursive designation() call
-// that re-parses the same token against the wrapper's own type, not to this
-// level (#961: the wrapper's own `is_set`/`mem` never reflects which leaf
-// field was actually targeted).
-static bool is_anon_aggregate_member(Member *mem) {
-    return !mem->name &&
-           (mem->ty->kind == TY_STRUCT || mem->ty->kind == TY_UNION);
+// `name` is NULL for an anonymous member.
+static void warn_override_member(VirtualMachine *vm, Token *tok, Token *name) {
+    if (name)
+        warn_tok(vm, tok, CCCC_WARN_OVERRIDE_INIT,
+                 "initializer overrides prior initialization of '%.*s'",
+                 (int)name->len, name->loc);
+    else
+        warn_tok(vm, tok, CCCC_WARN_OVERRIDE_INIT,
+                 "initializer overrides prior initialization of a member");
 }
 
-// Shared -Woverride-init message for a designator that resolved to a named
-// member (struct_designator() never returns an unnamed, non-aggregate
-// member, so `mem->name` is always non-NULL here).
-static void warn_override_init_member(VirtualMachine *vm, Token *tok,
-                                      Member *mem) {
+static void warn_override_element(VirtualMachine *vm, Token *tok, int idx) {
     warn_tok(vm, tok, CCCC_WARN_OVERRIDE_INIT,
-             "initializer overrides prior initialization of '%.*s'",
-             (int)mem->name->len, mem->name->loc);
+             "initializer overrides prior initialization of element [%d]", idx);
+}
+
+// Union members alias, so a designator or value for another member overrides
+// the one in use.
+static void warn_member_switch(VirtualMachine *vm, Token *tok,
+                               Initializer *init, Member *mem) {
+    if (init->mem && init->mem != mem && init->children[init->mem->idx]->touched)
+        warn_override_member(vm, tok, init->mem->name);
 }
 
 // A positional `{ .a = 1, b = 3 }` is valid C (it assigns the variable `b`
@@ -769,19 +770,19 @@ static void warn_member_assign(VirtualMachine *vm, Token *tok, Type *ty) {
 
 static void array_initializer2(VirtualMachine *vm, Token **rest, Token *tok,
                                Initializer *init, int i);
-static void initializer2(VirtualMachine *vm, Token **rest, Token *tok,
+static bool initializer2(VirtualMachine *vm, Token **rest, Token *tok,
                          Initializer *init);
 static void struct_initializer2(VirtualMachine *vm, Token **rest, Token *tok,
                                 Initializer *init, Member *mem,
                                 bool continuing);
-static void designation(VirtualMachine *vm, Token **rest, Token *tok,
+static bool designation(VirtualMachine *vm, Token **rest, Token *tok,
                         Initializer *init, bool cont);
 
 // Applies the designation at `tok` to each element of [begin, end]. Only the
 // last takes the values that follow, when `cont`.
 static void range_designation(VirtualMachine *vm, Token **rest, Token *tok,
-                              Initializer *init, int begin, int end, bool cont,
-                              bool warn_override) {
+                              Initializer *init, int begin, int end,
+                              bool cont) {
     bool outermost = end > begin && !vm->compiler.range;
     if (outermost) {
         vm->compiler.range =
@@ -791,13 +792,8 @@ static void range_designation(VirtualMachine *vm, Token **rest, Token *tok,
 
     for (int i = begin; i <= end; i++) {
         Initializer *slot = array_slot(vm, init, i);
-        if (warn_override &&
-            (vm->compiler.warnings & CCCC_WARN_OVERRIDE_INIT) && slot->is_set)
-            warn_tok(vm, tok, CCCC_WARN_OVERRIDE_INIT,
-                     "initializer overrides prior initialization of "
-                     "element [%d]",
-                     i);
-        designation(vm, rest, tok, slot, cont && i == end);
+        if (designation(vm, rest, tok, slot, cont && i == end))
+            warn_override_element(vm, tok, i);
     }
 
     if (outermost)
@@ -806,11 +802,10 @@ static void range_designation(VirtualMachine *vm, Token **rest, Token *tok,
 
 // designation = ("[" const-expr "]" | "." ident)* "="? initializer
 // `cont` lets the elements after the designated one take the values that
-// follow; only the last index of a range does.
-static void designation(VirtualMachine *vm, Token **rest, Token *tok,
+// follow; only the last index of a range does. True when the designation ends
+// here and its value replaces an earlier one, which the caller reports.
+static bool designation(VirtualMachine *vm, Token **rest, Token *tok,
                         Initializer *init, bool cont) {
-    init->touched = true;
-
     if (equal(tok, "[")) {
         if (vm->compiler.c_std < CCCC_STD_C99)
             warn_tok(vm, tok, CCCC_WARN_PEDANTIC,
@@ -822,52 +817,51 @@ static void designation(VirtualMachine *vm, Token **rest, Token *tok,
         array_designator(vm, &tok, tok, init, &begin, &end);
 
         Token *tok2;
-        range_designation(vm, &tok2, tok, init, begin, end, cont, true);
+        range_designation(vm, &tok2, tok, init, begin, end, cont);
+        init->touched = true;
         if (cont)
             array_initializer2(vm, rest, tok2, init, end + 1);
         else
             *rest = tok2;
-        return;
+        return false;
     }
 
     if (equal(tok, ".") && init->ty->kind == TY_STRUCT) {
         if (vm->compiler.c_std < CCCC_STD_C99)
             warn_tok(vm, tok, CCCC_WARN_PEDANTIC,
                      "designated initializers are a C99 extension");
-        Member *mem = struct_designator(vm, &tok, tok, init->ty);
-        if ((vm->compiler.warnings & CCCC_WARN_OVERRIDE_INIT) &&
-            !is_anon_aggregate_member(mem) && init->children[mem->idx]->is_set)
-            warn_override_init_member(vm, tok, mem);
-        designation(vm, &tok, tok, init->children[mem->idx], cont);
-        init->expr = NULL;
+        Token  *name = tok->next;
+        Member *mem  = struct_designator(vm, &tok, tok, init->ty);
+        // A member of a whole-struct value is overridden too.
+        bool    partial = init->expr != NULL;
+        Token  *at      = tok;
+        if (designation(vm, &tok, tok, init->children[mem->idx], cont) ||
+            partial)
+            warn_override_member(vm, at, name);
+        init->expr    = NULL;
+        init->touched = true;
         if (cont)
             struct_initializer2(vm, rest, tok, init, mem->next, true);
         else
             *rest = tok;
-        return;
+        return false;
     }
 
     if (equal(tok, ".") && init->ty->kind == TY_UNION) {
         if (vm->compiler.c_std < CCCC_STD_C99)
             warn_tok(vm, tok, CCCC_WARN_PEDANTIC,
                      "designated initializers are a C99 extension");
-        Member *mem = struct_designator(vm, &tok, tok, init->ty);
-        // Union members alias, so ANY prior designator into this union --
-        // same member re-designated, or a different member that already
-        // took the union's "active" slot -- overrides it (#961; unlike
-        // struct/array, there's no is_set-per-member state to compare,
-        // just whether this union has already been actively initialized).
-        if ((vm->compiler.warnings & CCCC_WARN_OVERRIDE_INIT) &&
-            !is_anon_aggregate_member(mem) && init->mem &&
-            init->children[init->mem->idx]->is_set)
-            // Name whichever member was previously live, not the incoming
-            // one -- for a different-member override that's the field
-            // actually being overridden (e.g. `.i=1, .j=2` overrides 'i',
-            // not 'j', which was never set).
-            warn_override_init_member(vm, tok, init->mem);
+        Token  *name = tok->next;
+        Member *mem  = struct_designator(vm, &tok, tok, init->ty);
+        bool    partial = init->expr != NULL;
+        Token  *at      = tok;
+        warn_member_switch(vm, at, init, mem);
         select_member(init, mem);
-        designation(vm, rest, tok, init->children[mem->idx], cont);
-        return;
+        if (designation(vm, rest, tok, init->children[mem->idx], cont) ||
+            partial)
+            warn_override_member(vm, at, name);
+        init->touched = true;
+        return false;
     }
 
     if (equal(tok, "."))
@@ -875,7 +869,7 @@ static void designation(VirtualMachine *vm, Token **rest, Token *tok,
 
     if (equal(tok, "="))
         tok = tok->next;
-    initializer2(vm, rest, tok, init);
+    return initializer2(vm, rest, tok, init);
 }
 
 // array-initializer1 = "{" initializer ("," initializer)* ","? "}"
@@ -898,8 +892,7 @@ static void array_initializer1(VirtualMachine *vm, Token **rest, Token *tok,
             int begin, end;
             array_designator(vm, &tok, tok, init, &begin, &end);
 
-            // TODO(#97): no -Woverride-init check at this level.
-            range_designation(vm, &tok, tok, init, begin, end, true, false);
+            range_designation(vm, &tok, tok, init, begin, end, true);
             i = end;
             continue;
         }
@@ -907,7 +900,9 @@ static void array_initializer1(VirtualMachine *vm, Token **rest, Token *tok,
         // A VLA's excess elements are caught at run time by the bounds
         // checks of -2/-3.
         if (init->is_flexible || i < init->ty->array_len) {
-            initializer2(vm, &tok, tok, array_slot(vm, init, i));
+            Token *at = tok;
+            if (initializer2(vm, &tok, tok, array_slot(vm, init, i)))
+                warn_override_element(vm, at, i);
         } else {
             if (!warned_excess) {
                 warned_excess = true;
@@ -937,7 +932,9 @@ static void array_initializer2(VirtualMachine *vm, Token **rest, Token *tok,
             break;
         }
 
-        initializer2(vm, &tok, tok, array_slot(vm, init, i));
+        Token *at = tok;
+        if (initializer2(vm, &tok, tok, array_slot(vm, init, i)))
+            warn_override_element(vm, at, i);
     }
     *rest = tok;
 
@@ -963,12 +960,11 @@ static void struct_initializer1(VirtualMachine *vm, Token **rest, Token *tok,
             if (vm->compiler.c_std < CCCC_STD_C99)
                 warn_tok(vm, tok, CCCC_WARN_PEDANTIC,
                          "designated initializers are a C99 extension");
-            mem = struct_designator(vm, &tok, tok, init->ty);
-            if ((vm->compiler.warnings & CCCC_WARN_OVERRIDE_INIT) &&
-                !is_anon_aggregate_member(mem) &&
-                init->children[mem->idx]->is_set)
-                warn_override_init_member(vm, tok, mem);
-            designation(vm, &tok, tok, init->children[mem->idx], true);
+            Token *name = tok->next;
+            mem         = struct_designator(vm, &tok, tok, init->ty);
+            Token *at   = tok;
+            if (designation(vm, &tok, tok, init->children[mem->idx], true))
+                warn_override_member(vm, at, name);
             mem = mem->next;
             continue;
         }
@@ -980,7 +976,9 @@ static void struct_initializer1(VirtualMachine *vm, Token **rest, Token *tok,
                          "positional initialization of field in struct "
                          "declared with 'designated_init' attribute");
             warn_member_assign(vm, tok, init->ty);
-            initializer2(vm, &tok, tok, init->children[mem->idx]);
+            Token *at = tok;
+            if (initializer2(vm, &tok, tok, init->children[mem->idx]))
+                warn_override_member(vm, at, mem->name);
             mem = mem->next;
         } else {
             if (!warned_excess) {
@@ -1019,7 +1017,9 @@ static void struct_initializer2(VirtualMachine *vm, Token **rest, Token *tok,
                      "positional initialization of field in struct "
                      "declared with 'designated_init' attribute");
         warn_member_assign(vm, tok, init->ty);
-        initializer2(vm, &tok, tok, init->children[mem->idx]);
+        Token *at = tok;
+        if (initializer2(vm, &tok, tok, init->children[mem->idx]))
+            warn_override_member(vm, at, mem->name);
     }
     *rest = tok;
 }
@@ -1040,16 +1040,13 @@ static void union_initializer(VirtualMachine *vm, Token **rest, Token *tok,
     if (equal(tok, "{") && equal(tok->next, ".")) {
         tok = tok->next;
         for (;;) {
-            Member *mem = struct_designator(vm, &tok, tok, init->ty);
-            if ((vm->compiler.warnings & CCCC_WARN_OVERRIDE_INIT) &&
-                !is_anon_aggregate_member(mem) && init->mem &&
-                init->children[init->mem->idx]->is_set)
-                // See the analogous comment in designation()'s TY_UNION
-                // branch: name the previously-live member, not the one
-                // currently being designated.
-                warn_override_init_member(vm, tok, init->mem);
+            Token  *name = tok->next;
+            Member *mem  = struct_designator(vm, &tok, tok, init->ty);
+            Token  *at   = tok;
+            warn_member_switch(vm, at, init, mem);
             select_member(init, mem);
-            designation(vm, &tok, tok, init->children[mem->idx], true);
+            if (designation(vm, &tok, tok, init->children[mem->idx], true))
+                warn_override_member(vm, at, name);
             if (equal(tok, ",") && equal(tok->next, ".")) {
                 tok = tok->next;
                 continue;
@@ -1070,6 +1067,8 @@ static void union_initializer(VirtualMachine *vm, Token **rest, Token *tok,
         }
         error_tok(vm, tok, "empty union initializer must be empty");
     }
+    if (!equal(tok, "{"))
+        warn_member_switch(vm, tok, init, first);
     select_member(init, first);
 
     if (equal(tok, "{")) {
@@ -1079,24 +1078,29 @@ static void union_initializer(VirtualMachine *vm, Token **rest, Token *tok,
         *rest = skip(vm, tok, "}");
     } else {
         warn_member_assign(vm, tok, init->ty);
-        initializer2(vm, rest, tok, init->children[0]);
+        Token *at = tok;
+        if (initializer2(vm, rest, tok, init->children[0]))
+            warn_override_member(vm, at, first->name);
     }
 }
 
 // initializer = string-initializer | array-initializer
 //             | struct-initializer | union-initializer
 //             | assign
-static void initializer2(VirtualMachine *vm, Token **rest, Token *tok,
+// True when the value replaces an earlier one as a whole, rather than going on
+// to initialize the members of this slot.
+static bool initializer2(VirtualMachine *vm, Token **rest, Token *tok,
                          Initializer *init) {
-    bool string = string_inits(vm, init->ty, tok);
+    bool string  = string_inits(vm, init->ty, tok);
+    bool touched = init->touched;
     // A braced list or a whole string replaces the subobject.
     if (string || equal(tok, "{"))
         reset_initializer(init);
-    init->is_set = init->touched = true;
+    init->touched = true;
 
     if (string) {
         string_initializer(vm, rest, tok, init);
-        return;
+        return touched;
     }
 
     // `{"abc"}`, but not `{"abc"[0], 'b'}`.
@@ -1109,30 +1113,32 @@ static void initializer2(VirtualMachine *vm, Token **rest, Token *tok,
                      "excess elements in char array initializer");
         while (!consume_end(rest, tok))
             tok = skip_excess_element(vm, skip(vm, tok, ","));
-        return;
+        return touched;
     }
 
     if (init->ty->kind == TY_ARRAY) {
-        if (equal(tok, "{"))
+        if (equal(tok, "{")) {
             array_initializer1(vm, rest, tok, init);
-        else
-            array_initializer2(vm, rest, tok, init, 0);
-        return;
+            return touched;
+        }
+        array_initializer2(vm, rest, tok, init, 0);
+        return false;
     }
 
     // VLA initialization uses same syntax as array initialization
     if (init->ty->kind == TY_VLA) {
-        if (equal(tok, "{"))
+        if (equal(tok, "{")) {
             array_initializer1(vm, rest, tok, init);
-        else
-            array_initializer2(vm, rest, tok, init, 0);
-        return;
+            return touched;
+        }
+        array_initializer2(vm, rest, tok, init, 0);
+        return false;
     }
 
     if (init->ty->kind == TY_STRUCT) {
         if (equal(tok, "{")) {
             struct_initializer1(vm, rest, tok, init);
-            return;
+            return touched;
         }
 
         // A struct can be initialized with another struct. E.g.
@@ -1145,25 +1151,26 @@ static void initializer2(VirtualMachine *vm, Token **rest, Token *tok,
             (expr->ty->kind == TY_STRUCT &&
              aggregate_compatible(vm, expr, init->ty))) {
             reset_initializer(init);
-            init->is_set = init->touched = true;
-            init->expr                   = expr;
+            init->touched = true;
+            init->expr    = expr;
             share_value(init, shared);
-            return;
+            return touched;
         }
 
-        if (init->expr) {
+        bool replaces = init->expr != NULL;
+        if (replaces) {
             reset_initializer(init);
-            init->is_set = init->touched = true;
+            init->touched = true;
         }
         struct_initializer2(vm, rest, tok, init, type_agg(init->ty)->members,
                             false);
-        return;
+        return replaces;
     }
 
     if (init->ty->kind == TY_UNION) {
         if (equal(tok, "{")) {
             union_initializer(vm, rest, tok, init);
-            return;
+            return touched;
         }
 
         // A union can be initialized with another union. E.g.
@@ -1176,19 +1183,20 @@ static void initializer2(VirtualMachine *vm, Token **rest, Token *tok,
             (expr->ty->kind == TY_UNION &&
              aggregate_compatible(vm, expr, init->ty))) {
             reset_initializer(init);
-            init->is_set = init->touched = true;
-            init->expr                   = expr;
+            init->touched = true;
+            init->expr    = expr;
             share_value(init, shared);
-            return;
+            return touched;
         }
 
-        if (init->expr) {
+        bool replaces = init->expr != NULL;
+        if (replaces) {
             reset_initializer(init);
-            init->is_set = init->touched = true;
+            init->touched = true;
         }
         // Otherwise, initialize the first member
         union_initializer(vm, rest, tok, init);
-        return;
+        return replaces;
     }
 
     if (equal(tok, "{")) {
@@ -1196,14 +1204,14 @@ static void initializer2(VirtualMachine *vm, Token **rest, Token *tok,
         // braces. E.g. `int x = {3};`. Handle that case.
         initializer2(vm, &tok, tok->next, init);
         *rest = skip(vm, tok, "}");
-        return;
+        return touched;
     }
 
     RangeValue *shared;
     init->expr = init_value(vm, rest, tok, &shared);
     if (shared && shared->bad) {
         init->expr = NULL;
-        return;
+        return touched;
     }
     // An accepted value is checked, and warned about, only once.
     if (init->expr->kind != ND_MACRO_CALL && !(shared && shared->uses)) {
@@ -1213,10 +1221,11 @@ static void initializer2(VirtualMachine *vm, Token **rest, Token *tok,
             init->expr = NULL;
             if (shared)
                 shared->bad = true;
-            return;
+            return touched;
         }
     }
     share_value(init, shared);
+    return touched;
 }
 
 static Type *copy_struct_type(VirtualMachine *vm, Type *ty) {
@@ -1244,9 +1253,8 @@ static Initializer *initializer(VirtualMachine *vm, Token **rest, Token *tok,
     // Outside braces there is no elision: a struct or union takes only an
     // expression of its own type.
     if ((ty->kind == TY_STRUCT || ty->kind == TY_UNION) && !equal(tok, "{")) {
-        Node *value  = assign(vm, rest, tok);
-        init->is_set = true;
-        init->expr   = value;
+        Node *value = assign(vm, rest, tok);
+        init->expr  = value;
         if (value->kind != ND_MACRO_CALL) {
             add_type(vm, value);
             if (!check_aggregate_conversion(vm, value, ty, tok, AGGR_INIT))
@@ -1268,7 +1276,7 @@ static Initializer *initializer(VirtualMachine *vm, Token **rest, Token *tok,
             mem = mem->next;
         Initializer *tail = init->children[mem->idx];
         // An untouched member keeps its declared type.
-        if (tail->is_flexible && (tail->len || tail->is_set))
+        if (tail->is_flexible && (tail->len || tail->touched))
             finish_flexible_array(vm, tail);
         mem->ty   = tail->ty;
         ty->size += mem->ty->size;
