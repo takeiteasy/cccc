@@ -88,7 +88,7 @@ CCCC takes one reading wherever the two compilers differ:
 | `_Alignof((i64)x)` for a typedef `i64` with `aligned(N)` | `N`: a cast keeps the typedef's alignment |
 | `_Alignof(x + g)` for `int x` and an aligned `i64 g` | the plain type's alignment: two `aligned(N)` variants meet at the plain type |
 | `int f(...)` before C23 | an error |
-| `auto *p = &x;`, `auto a = 1, b = 2.0;` | accepted, with `-Wauto-declarator` |
+| `auto *p = &x;`, `auto a = 1, b = 2;` | accepted, with `-Wauto-declarator` |
 
 The policy is a **parse-time** decision: it feeds folded `sizeof`, member
 offsets, and `_Static_assert` constants that the VM and the native backends
@@ -106,7 +106,7 @@ An object redeclaration must agree the same way, qualifiers included:
 (`extern int a[]; extern int a[5];`).
 
 `long` and `long long` are distinct types even though both are 64 bits:
-`int f(long); int f(long long);` is a conflict, `long *p = &ll;` warns, and
+`int f(long); int f(long long);` is a conflict, `long *p = &ll;` is an error, and
 `_Generic` tells them apart. `LL` and `ULL` literals are `long long`.
 
 Across input files, `struct S` and `union S` with one tag are compatible when
@@ -127,7 +127,7 @@ expression, as both compilers do.
 `auto` (C23) and GNU `__auto_type` infer a variable's type from its
 initializer. ISO C leaves a pointer declarator and several declarators in one
 declaration undefined, gcc rejects both, and clang accepts both. CCCC accepts
-them, each declarator inferring its own type, and `-Wauto-declarator` (part
+them when every declarator infers the same type, and `-Wauto-declarator` (part
 of `-Wall`) flags the gcc-rejected forms:
 
 | declaration | |
@@ -135,7 +135,8 @@ of `-Wall`) flags the gcc-rejected forms:
 | `auto x = 1;` / `__auto_type x = 1;` | ✓ |
 | `auto x __attribute__((unused)) = 1;` | ✓ |
 | `auto *p = &x;` / `__auto_type *p = &x;` | warns |
-| `auto a = 1, b = 2.0;` | warns |
+| `auto a = 1, b = 2;` | warns |
+| `auto a = 1, b = 2.0;` | error |
 
 `-Werror=auto-declarator` turns the warning into an error, for code that must
 also build with gcc.

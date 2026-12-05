@@ -7,6 +7,16 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Changed: an implicit conversion between incompatible pointer types is an error by default; `-Wno-error=incompatible-pointer-types` makes it a warning. Targets differing only in signedness warn under the new `-Wpointer-sign`.
+
+- Fixed: `&function` has the function pointer type, and `int (*)()` is compatible with a prototyped function pointer.
+
+- Changed: `-Wdesignated-init` is on by default.
+
+- Changed: declarators of one `auto` declaration that infer different types are an error.
+
+- Added: `-Wold-style-definition` reports an identifier-list parameter whose promoted type does not match the prototype, and `-Wattributes` reports `[[gnu::aligned]]` or `[[gnu::packed]]` after a closing brace.
+
 - Changed: a designator into a whole struct or union value, as in `{[0] = s, [0].x = 1}`, keeps the other members, bit-fields included, instead of zeroing them. A union keeps its bytes.
 
 - Fixed: `-Woverride-init` warns once for each overridden initializer, including `{[0] = 1, [0] = 2}`, overlapping ranges and a positional value over a designated element.

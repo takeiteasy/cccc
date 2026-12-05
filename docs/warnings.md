@@ -1,6 +1,6 @@
 # Warnings and Diagnostics
 
-gcc/clang-style warning categories. Everything is off by default except `-Wunknown-attributes`.
+gcc/clang-style warning categories. Everything is off by default except `-Wunknown-attributes`, `-Wdesignated-init` and `-Wincompatible-pointer-types`, which is an error (`-Wno-error=incompatible-pointer-types` makes it a warning).
 
 ## Controls
 
@@ -124,7 +124,8 @@ Group: **A** is in `-Wall`, **E** in `-Wextra`, **D** on by default, blank is st
 | `logical-op` | A | Constant operand of `&&` or `||` |
 | `tautological-compare` | A | Self-comparison or an always-true/false unsigned range check (neither fires inside `#if`/`#elif`) |
 | `sizeof-pointer-memaccess` | A | `sizeof(pointer)` as the size in `memset`/`memcpy`/`memmove`/`memcmp` |
-| `incompatible-pointer-types` | A | Implicit pointer conversion between incompatible pointee types (not `void *`) |
+| `incompatible-pointer-types` | A D | Implicit pointer conversion between incompatible pointee types (not `void *`); an error by default |
+| `pointer-sign` | A | The same between integer types that differ only in signedness |
 | `int-conversion` | A | Integer to pointer or back without a cast, in assignment, initialization, `return` and prototyped arguments; the null constant `0` is exempt; file-scope initializers are not checked |
 | `cast-qual` | | A cast removes `const`, `volatile` or `restrict` |
 | `cast-align` | | A cast raises the pointer target's alignment |
@@ -137,7 +138,7 @@ Group: **A** is in `-Wall`, **E** in `-Wextra`, **D** on by default, blank is st
 | `nonnull` | A | A null argument to a `nonnull` parameter, or null returned from `returns_nonnull` ([attributes-nonnull.md](attributes-nonnull.md)) |
 | `maybe-nonnull` | | The same, but only on some paths or via a function that may return null; higher false-positive rate |
 | `sentinel` | A | Missing or non-pointer-typed `NULL` sentinel ([attributes-gnu.md](attributes-gnu.md#sentinel)) |
-| `designated-init` | | Positional initializer for a `designated_init` struct ([attributes-gnu.md](attributes-gnu.md#designated_init)) |
+| `designated-init` | D | Positional initializer for a `designated_init` struct ([attributes-gnu.md](attributes-gnu.md#designated_init)) |
 | `native-name-collision` | A | `-m`/`-c=native`/`-c=generated`: a header-exposed enumerator collides with a file-scope identifier in a unit that does not include that header. Points at the declaration and the header, since the host compiler's own message names a deleted temp file |
 
 Registered but emitting no compile-time diagnostic (a later release adds passes for them): `null-dereference`, `restrict`, `array-bounds`, `stringop-overflow`, `stringop-truncation`.

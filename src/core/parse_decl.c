@@ -483,9 +483,17 @@ static void check_fn_redecl(VirtualMachine *vm, Obj *fn, Type *old_ty,
     bool synthesized =
         name && name->file && !strcmp(name->file->name, "<inline-macro-fwd>");
     if (synthesized || !old_ty || old_ty->kind != TY_FUNC ||
-        is_error_type(old_ty) ||
-        is_compatible_fn_redecl(old_ty, old_def, ty, new_def))
+        is_error_type(old_ty))
         return;
+    if (is_compatible_fn_redecl(old_ty, old_def, ty, new_def)) {
+        int n = new_def ? knr_unpromoted_param(old_ty, ty) : 0;
+        if (n)
+            warn_tok(vm, name, CCCC_WARN_OLD_STYLE_DEFINITION,
+                     "the promoted type of parameter %d of '%s' does not match "
+                     "its prototype",
+                     n, obj_display_name(fn));
+        return;
+    }
     error_tok(vm, name, "conflicting types for '%s'", obj_display_name(fn));
 }
 
@@ -1414,7 +1422,8 @@ static bool type_has_vla(Type *ty) {
 
 Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
                        VarAttr *attr) {
-    bool first = true;
+    bool  first      = true;
+    Type *auto_first = NULL;
 
     while (!consume(vm, &tok, tok, ";")) {
         bool is_extra_declarator = !first;
@@ -1471,6 +1480,9 @@ Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
                           (int)dn.tok->len, dn.tok->loc,
                           decl_depth > 0 ? " " : "", stars);
             }
+
+            check_auto_same_type(vm, attr, &auto_first, deduced, decl_depth,
+                                 dn.tok);
 
             Obj *prev = hashmap_get(&vm->compiler.global_decl_map, var_name);
             Obj *var;

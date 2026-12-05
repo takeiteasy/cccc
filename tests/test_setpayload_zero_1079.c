@@ -49,7 +49,7 @@ int main(void) {
         return 12;
 
     // setpayloadl forwards to the double impl.
-    double ld = 99.0;
+    long double ld = 99.0;
     if (setpayloadl(&ld, -1.0) == 0)
         return 13;
     if (ld != 0.0)

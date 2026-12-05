@@ -849,6 +849,19 @@ static bool knr_params_compatible(Type *old_ty, Type *new_ty) {
     return !po && !pn;
 }
 
+// The 1-based position of the first parameter an identifier-list definition
+// matches a prototype by its written type only, not its promoted type; else 0.
+int knr_unpromoted_param(Type *proto, Type *def) {
+    if (!def->is_knr_def || proto->is_knr_def || proto->is_unprototyped)
+        return 0;
+    int   i  = 1;
+    Type *pd = def->params;
+    for (Type *pp = proto->params; pp && pd; pp = pp->next, pd = pd->next, i++)
+        if (!is_compatible(pp, default_promoted(pd)))
+            return i;
+    return 0;
+}
+
 // A parameter an unprototyped declaration can be paired with: its type must
 // survive the default argument promotions unchanged (C17 6.7.6.3p15).
 static bool survives_default_promotion(Type *p) {
@@ -1190,6 +1203,23 @@ static void reject_wrong_handle(VirtualMachine *vm, Node *expr, Type *to,
     }
 }
 
+// is_compatible() does not know that `()` matches a prototype.
+static bool pointees_compatible(Type *a, Type *b) {
+    if (a->kind == TY_FUNC && b->kind == TY_FUNC &&
+        (a->is_unprototyped || b->is_unprototyped || a->is_knr_def ||
+         b->is_knr_def))
+        return is_compatible_fn_redecl(a, false, b, false);
+    return is_compatible(a, b);
+}
+
+// gcc and clang reject other pointer mismatches but only warn about this one.
+static bool differs_in_sign_only(Type *a, Type *b) {
+    return a->kind != TY_ENUM && a->kind != TY_BOOL && is_integer(a) &&
+           a->kind == b->kind && a->size == b->size &&
+           a->is_unsigned != b->is_unsigned &&
+           a->is_long_long == b->is_long_long;
+}
+
 // Emit a -Wconversion / -Wsign-conversion / -Wfloat-conversion warning if the
 // implicit conversion from expr->ty to `to` is lossy.  Call this BEFORE
 // new_cast() so expr->ty is still the source type.
@@ -1245,11 +1275,16 @@ void warn_implicit_conversion(VirtualMachine *vm, Node *expr, Type *to,
             }
         }
         // -Wincompatible-pointer-types: non-void pointee type mismatch
-        if ((vm->compiler.warnings & CCCC_WARN_INCOMPATIBLE_POINTER_TYPES) &&
-            from_base && to_base && from_base->kind != TY_VOID &&
-            to_base->kind != TY_VOID && !is_compatible(from_base, to_base))
-            warn_tok(vm, tok, CCCC_WARN_INCOMPATIBLE_POINTER_TYPES,
-                     "incompatible pointer types");
+        if (from_base && to_base && from_base->kind != TY_VOID &&
+            to_base->kind != TY_VOID &&
+            !pointees_compatible(from_base, to_base)) {
+            if (differs_in_sign_only(from_base, to_base))
+                warn_tok(vm, tok, CCCC_WARN_POINTER_SIGN,
+                         "pointer targets differ in signedness");
+            else
+                warn_tok(vm, tok, CCCC_WARN_INCOMPATIBLE_POINTER_TYPES,
+                         "incompatible pointer types");
+        }
         return;
     }
 
@@ -1775,7 +1810,10 @@ void add_type(VirtualMachine *vm, Node *node) {
             // gen_addr's ND_VAR case already returns the array's own base
             // address (arrays don't have a separate frame-slot-holds-a-
             // pointer indirection the way a VLA's alloca'd pointer does).
-            node->ty = pointer_to(vm, ty);
+            // A function's name already has the pointer type here.
+            bool is_function = node->lhs->kind == ND_VAR &&
+                               node->lhs->var->ty->kind == TY_FUNC;
+            node->ty = is_function ? ty : pointer_to(vm, ty);
             return;
         }
         case ND_DEREF:

@@ -577,8 +577,7 @@ typedef enum {
                       // sentinel-marked variadic function (#658)
     CCCC_WARN_DESIGNATED_INIT =
         (1ULL << 58), // positional member initializer of a struct declared
-                      // __attribute__((designated_init)); opt-in, not in
-                      // -Wall/-Wextra (#659)
+                      // __attribute__((designated_init)); on by default
     CCCC_WARN_INT_CONVERSION =
         (1ULL << 59), // implicit integer <-> pointer conversion with no cast
     CCCC_WARN_NATIVE_NAME_COLLISION =
@@ -595,6 +594,10 @@ typedef enum {
         (1ULL << 62), // `auto`/`__auto_type` with a pointer declarator or
                       // several declarators: accepted, but gcc rejects it;
                       // part of -Wall
+
+    CCCC_WARN_POINTER_SIGN =
+        (1ULL << 63), // pointer conversion between integer types differing
+                      // only in signedness; part of -Wall
 
     // Umbrella for all three conversion sub-types; -Wconversion enables this
     // group.
@@ -617,12 +620,21 @@ typedef enum {
         CCCC_WARN_ENUM_COMPARE | CCCC_WARN_INCOMPATIBLE_POINTER_TYPES |
         CCCC_WARN_OVERRIDE_INIT | CCCC_WARN_NONNULL | CCCC_WARN_SENTINEL |
         CCCC_WARN_INT_CONVERSION | CCCC_WARN_NATIVE_NAME_COLLISION |
-        CCCC_WARN_EXCESS_INIT | CCCC_WARN_AUTO_DECLARATOR,
+        CCCC_WARN_EXCESS_INIT | CCCC_WARN_AUTO_DECLARATOR |
+        CCCC_WARN_POINTER_SIGN,
     CCCC_WARN_EXTRA = CCCC_WARN_SHADOW | CCCC_WARN_SIGN_COMPARE |
         CCCC_WARN_CONVERSION | CCCC_WARN_POINTER_ARITH | CCCC_WARN_FALLTHROUGH |
         CCCC_WARN_STRICT_PROTOTYPES | CCCC_WARN_OLD_STYLE_DEFINITION |
         CCCC_WARN_REDUNDANT_DECLS | CCCC_WARN_COMPTIME_BLOCK_LEAK,
 } CCCCWarning;
+
+// What is enabled, and what is an error, without any -W option.
+#define CCCC_WARN_ON_BY_DEFAULT                                                \
+    ((uint64_t)CCCC_WARN_UNKNOWN_ATTRIBUTES |                                  \
+     (uint64_t)CCCC_WARN_INCOMPATIBLE_POINTER_TYPES |                          \
+     (uint64_t)CCCC_WARN_DESIGNATED_INIT)
+#define CCCC_WARN_ERROR_BY_DEFAULT                                             \
+    ((uint64_t)CCCC_WARN_INCOMPATIBLE_POINTER_TYPES)
 
 /*!
  @brief Simple key/value bucket used by the project's HashMap.

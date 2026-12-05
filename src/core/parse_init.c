@@ -106,6 +106,7 @@ static void decl_vars_add(VirtualMachine *vm, DeclVars *dv, Obj *var) {
 
 Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
                   VarAttr *attr) {
+    Type *auto_first = NULL;
     Node  head = {};
     Node *cur  = &head;
     int   i    = 0;
@@ -199,6 +200,9 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
                           (int)name_tok->len, name_tok->loc,
                           decl_depth > 0 ? " " : "", stars);
             }
+
+            check_auto_same_type(vm, attr, &auto_first, deduced, decl_depth,
+                                 name_tok);
 
             if (attr->is_static) {
                 warn_if_shadowing(vm, name_tok);
@@ -1073,6 +1077,7 @@ static void union_initializer(VirtualMachine *vm, Token **rest, Token *tok,
         warn_member_switch(vm, tok, init, first);
     select_member(init, first);
 
+    // TODO(#106): empty braces are rejected for a non-empty union.
     if (equal(tok, "{")) {
         warn_member_assign(vm, tok->next, init->ty);
         initializer2(vm, &tok, tok->next, init->children[0]);

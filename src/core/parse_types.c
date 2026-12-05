@@ -1996,6 +1996,21 @@ int check_auto_declarator(VirtualMachine *vm, VarAttr *attr, Type *ty,
     return depth;
 }
 
+// Every declarator of one declaration must infer the same type for `auto`,
+// the declarator's own pointers aside.
+void check_auto_same_type(VirtualMachine *vm, VarAttr *attr, Type **first,
+                          Type *deduced, int depth, Token *name) {
+    for (int i = 0; i < depth; i++)
+        deduced = deduced->base;
+    if (!*first)
+        *first = deduced;
+    else if (!is_compatible_qualified_strict(*first, deduced))
+        error_tok(vm, name,
+                  "'%s' infers a different type here than for an earlier "
+                  "declarator",
+                  attr->is_gnu_auto_type ? "__auto_type" : "auto");
+}
+
 // Count how many TY_PTR layers are at the top of a type.
 int count_ptr_depth(Type *ty) {
     int depth = 0;
@@ -2816,10 +2831,19 @@ Token *attr_cleanup(VirtualMachine *vm, Token *tok, const AttrSite *site,
     return tok;
 }
 
+static void warn_ignored_after_brace(VirtualMachine *vm, const AttrSite *site,
+                                     Type *ty) {
+    if (ty && site->c23 && !site->allow_ty_align &&
+        !vm->compiler.in_type_lookahead)
+        warn_tok(vm, site->attr_tok, CCCC_WARN_ATTRIBUTES,
+                 "'%.*s' attribute ignored after the closing brace",
+                 site->name_tok->len, site->name_tok->loc);
+}
+
 Token *attr_packed(VirtualMachine *vm, Token *tok, const AttrSite *site,
                    Type *ty, VarAttr *attr) {
-    (void)vm;
     (void)attr;
+    warn_ignored_after_brace(vm, site, ty);
     if (ty && site->allow_ty_align)
         ty->is_packed = true;
     return tok;
@@ -2840,6 +2864,7 @@ Token *attr_aligned(VirtualMachine *vm, Token *tok, const AttrSite *site,
         align = const_expr(vm, &tok, tok);
         tok   = skip(vm, tok, ")");
     }
+    warn_ignored_after_brace(vm, site, ty);
     if (ty && site->allow_ty_align) {
         ty->align = align;
     }

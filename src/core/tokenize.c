@@ -114,6 +114,7 @@ static const WarningInfo warning_infos[] = {
     {"native-name-collision", CCCC_WARN_NATIVE_NAME_COLLISION, false},
     {"excess-init", CCCC_WARN_EXCESS_INIT, false},
     {"auto-declarator", CCCC_WARN_AUTO_DECLARATOR, false},
+    {"pointer-sign", CCCC_WARN_POINTER_SIGN, false},
     {"all", CCCC_WARN_ALL, true},
     {"extra", CCCC_WARN_EXTRA, true},
 };

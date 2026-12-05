@@ -423,11 +423,11 @@ int test_c23_auto(void) {
     if (pt.x != 3 || pt.y != 7)
         return 13;
 
-    // Multiple declarators on one line, each with own type
-    auto ai = 1, bd = 2.0;
+    // Multiple declarators inferring the same type
+    auto ai = 1, bd = 2;
     if (sizeof(ai) != sizeof(int))
         return 14;
-    if (sizeof(bd) != sizeof(double))
+    if (sizeof(bd) != sizeof(int))
         return 15;
 
     // Declarator attributes (leading, between specifier and name, trailing)

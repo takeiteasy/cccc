@@ -10,7 +10,7 @@ Purity, optimization, sentinel, allocation, designated-init and unavailable attr
 | `sentinel`, `sentinel(N)` | Call-site check | | `-Wsentinel` (in `-Wall`) |
 | `alloc_size(n)`, `alloc_size(n,m)` | Marks heap allocators for `__builtin_object_size` | | |
 | `malloc` | None | Forwarded | |
-| `designated_init` | Parse-time check | | `-Wdesignated-init` (opt-in) |
+| `designated_init` | Parse-time check | | `-Wdesignated-init` (on by default) |
 | `unavailable`, `unavailable("msg")` | A call is an error | | |
 
 `__has_attribute` returns 1 for `pure`/`__pure__` and `const`/`__const__`; for `optimize` both `__has_attribute` and `__has_c_attribute` return 1.
@@ -115,7 +115,7 @@ struct point d = {0};               // warns
 struct point e = {};                // ok: no elements
 ```
 
-A braceless copy (`struct S a = b;`) is never flagged. Unlike GCC the warning is opt-in: pass `-Wdesignated-init`, or `-Werror=designated-init`.
+A braceless copy (`struct S a = b;`) is never flagged. The warning is on by default; `-Wno-designated-init` silences it and `-Werror=designated-init` makes it an error.
 
 ## `unavailable`
 
