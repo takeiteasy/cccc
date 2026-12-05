@@ -201,14 +201,17 @@ void cccc_pthread_main_resumed(VirtualMachine *vm) {
 }
 
 static void save_and_release_gil(VirtualMachine *vm, GilPause *pause) {
+    cccc_unwind_hold_begin();
     pause->active_thread = vm->active_thread;
     pause->tls_seg       = vm->current_tls_seg;
     cccc_exec_state_save(vm, &pause->exec);
     cccc_pthread_main_released(vm, &pause->exec);
     cccc_gil_release(vm);
+    cccc_unwind_hold_end();
 }
 
 static void acquire_and_restore_gil(VirtualMachine *vm, const GilPause *pause) {
+    cccc_unwind_hold_begin();
     cccc_gil_acquire(vm);
     vm->active_thread   = pause->active_thread;
     vm->current_tls_seg = pause->tls_seg;
@@ -217,6 +220,7 @@ static void acquire_and_restore_gil(VirtualMachine *vm, const GilPause *pause) {
     // The dispatch loop's safe point ends the thread on its next instruction.
     if (cccc_pthread_should_abandon(vm))
         _cccc_any_pending = 1;
+    cccc_unwind_hold_end();
 }
 
 static void link_thread(VirtualMachine *vm, ThreadRecord *rec) {

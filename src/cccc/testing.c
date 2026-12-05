@@ -43,6 +43,9 @@ typedef struct {
     int       failed;
     int       timed_out;
     char      fail_msg[512];
+    // The running test, for stopping its threads from the alarm handler.
+    VirtualMachine *vm;
+    unsigned        epoch;
 } CCCCTestRunState;
 
 static CCCCTestRunState     *s_run         = NULL;
@@ -51,6 +54,13 @@ static volatile sig_atomic_t s_alarm_fired = 0;
 #ifdef _POSIX_VERSION
 static volatile pid_t s_fork_child_pid = 0;
 #endif
+static void jump_timed_out(void) {
+    longjmp(s_run->jmp, 2); // 2 = timeout sentinel
+}
+static void request_abandon(VirtualMachine *vm, unsigned epoch) {
+    __atomic_store_n(&vm->abandon_epoch, epoch, __ATOMIC_SEQ_CST);
+    _cccc_any_pending = 1;
+}
 static void handle_alarm(int sig) {
     (void)sig;
     s_alarm_fired = 1;
@@ -67,7 +77,13 @@ static void handle_alarm(int sig) {
         pthread_kill(s_run->owner, SIGALRM);
         return;
     }
-    longjmp(s_run->jmp, 2); // 2 = timeout sentinel
+    if (cccc_unwind_hold_defer(jump_timed_out)) {
+        // The hand-off may be waiting on a thread that never releases the GIL.
+        if (s_run->vm)
+            request_abandon(s_run->vm, s_run->epoch);
+        return;
+    }
+    jump_timed_out();
 }
 
 // Stops the guest threads test `epoch` started and never joined: a thread
@@ -75,10 +91,11 @@ static void handle_alarm(int sig) {
 // would hold the GIL against them. Returns how many are still blocked after
 // the grace period; those exit as soon as they wake.
 static int abandon_test_threads(VirtualMachine *vm, unsigned epoch) {
-    if (!vm->test_threads)
+    if (!vm->test_threads) {
+        __atomic_store_n(&vm->abandon_epoch, 0, __ATOMIC_SEQ_CST);
         return 0;
-    __atomic_store_n(&vm->abandon_epoch, epoch, __ATOMIC_SEQ_CST);
-    _cccc_any_pending = 1;
+    }
+    request_abandon(vm, epoch);
     cccc_gil_acquire(vm);
     int blocked = cccc_pthread_reap_abandoned(vm, epoch, 200);
     __atomic_store_n(&vm->abandon_epoch, 0, __ATOMIC_SEQ_CST);
@@ -1885,6 +1902,8 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
         CcUnwindPoint unwind;
         cccc_unwind_point_save(vm, &unwind);
         vm->thread_epoch = (unsigned)test_num;
+        run.vm           = vm;
+        run.epoch        = (unsigned)test_num;
         int jval         = setjmp(run.jmp);
         if (jval != 0)
             cccc_unwind_point_restore(vm, &unwind);

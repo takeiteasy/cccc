@@ -1361,6 +1361,10 @@ void cccc_gil_destroy(VirtualMachine *vm);
 void cccc_gil_acquire(VirtualMachine *vm);
 void cccc_gil_release(VirtualMachine *vm);
 void cccc_gil_release_to(VirtualMachine *vm, int depth);
+void cccc_unwind_hold_begin(void);
+void cccc_unwind_hold_end(void);
+// From a signal handler: true if `jump` now runs when the hold ends.
+bool cccc_unwind_hold_defer(void (*jump)(void));
 
 // State a longjmp out of cc_run_at (a failed Assert or a timeout) can leave
 // stale, snapshotted before each harness setjmp and restored where it lands.

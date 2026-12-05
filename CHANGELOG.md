@@ -185,6 +185,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 - Fixed: a negative array designator index in an initializer crashed the compiler.
 
+- Fixed: a `--test-timeout` while a test used threads could crash or hang the test run.
+
 ## [0.37.1] - 2026-11-24
 
 - Added: `-Wpedantic` warns about `T(args)` and `Name<T>(args)` as a constructor call, and `-Werror=pedantic` rejects it; `T.new(args)` is not diagnosed.

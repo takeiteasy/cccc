@@ -1197,6 +1197,31 @@ void cccc_gil_destroy(VirtualMachine *vm) {
     vm->gil_initialized = 0;
 }
 
+// A jump out of a signal handler that lands in a GIL hand-off leaves the mutex
+// or its owner fields unusable, so it waits for the hand-off to finish.
+// TODO(#95): other host code, such as malloc, is not protected.
+static _Thread_local volatile sig_atomic_t t_hold_depth;
+static _Thread_local void (*volatile t_held_jump)(void);
+
+void cccc_unwind_hold_begin(void) {
+    t_hold_depth++;
+}
+
+void cccc_unwind_hold_end(void) {
+    if (--t_hold_depth == 0 && t_held_jump) {
+        void (*jump)(void) = t_held_jump;
+        t_held_jump        = NULL;
+        jump();
+    }
+}
+
+bool cccc_unwind_hold_defer(void (*jump)(void)) {
+    if (!t_hold_depth)
+        return false;
+    t_held_jump = jump;
+    return true;
+}
+
 void cccc_gil_acquire(VirtualMachine *vm) {
     if (!vm)
         return;
@@ -1204,11 +1229,13 @@ void cccc_gil_acquire(VirtualMachine *vm) {
         cccc_gil_init(vm);
 #if !defined(_WIN32) && !defined(_WIN64)
     Gil *gil = vm->gil_mutex;
+    cccc_unwind_hold_begin();
     pthread_mutex_lock(&gil->mutex);
     if (vm->gil_depth++ == 0) {
         gil->owner = pthread_self();
         atomic_store(&gil->owned, true);
     }
+    cccc_unwind_hold_end();
 #endif
 }
 
@@ -1217,9 +1244,11 @@ void cccc_gil_release(VirtualMachine *vm) {
         return;
 #if !defined(_WIN32) && !defined(_WIN64)
     Gil *gil = vm->gil_mutex;
+    cccc_unwind_hold_begin();
     if (--vm->gil_depth == 0)
         atomic_store(&gil->owned, false);
     pthread_mutex_unlock(&gil->mutex);
+    cccc_unwind_hold_end();
 #endif
 }
 
