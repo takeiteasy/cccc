@@ -894,4 +894,74 @@ int test_flexible_member_designator_lists(void) {
     return 42;
 }
 
+// The value under a range designator is evaluated once.
+static int tc_once_calls;
+
+static int tc_once_next(void) {
+    return ++tc_once_calls;
+}
+
+static int         tc_once_g[4]  = {[0 ... 2] = 9};
+static const char *tc_once_gs[3] = {[0 ... 2] = "ab"};
+static int        *tc_once_gc[2] = {[0 ... 1] = &(int){4}};
+
+[[cccc::test(return = 42)]]
+int test_range_designator_evaluates_once(void) {
+    tc_once_calls = 0;
+    int a[4] = {[0 ... 2] = tc_once_next()};
+    if (tc_once_calls != 1 || a[0] != 1 || a[2] != 1 || a[3])
+        return 1;
+
+    tc_once_calls = 0;
+    int b[3][2] = {[0 ... 2] = {tc_once_next(), tc_once_next()}};
+    if (tc_once_calls != 2 || b[0][0] != 1 || b[2][0] != 1 || b[2][1] != 2)
+        return 2;
+
+    tc_once_calls = 0;
+    int c[2][2] = {[0 ... 1][0 ... 1] = tc_once_next()};
+    int d[2][2] = {[0 ... 1] = {[0 ... 1] = tc_once_next()}};
+    if (tc_once_calls != 2 || c[0][0] != 1 || c[1][1] != 1 || d[0][0] != 2 ||
+        d[1][1] != 2)
+        return 3;
+
+    tc_once_calls = 0;
+    int e[3] = {[0 ... 2] = tc_once_next(), [0] = 5};
+    if (tc_once_calls != 1 || e[0] != 5 || e[1] != 1 || e[2] != 1)
+        return 4;
+
+    int rounds = 0;
+    int s[3]   = {[0 ... 2] = ({
+                    int k = 0;
+                again:
+                    if (++k < 3)
+                        goto again;
+                    rounds++;
+                    k;
+                })};
+    if (rounds != 1 || s[0] != 3 || s[2] != 3)
+        return 5;
+
+    tc_once_calls  = 0;
+    const int k[3] = {[0 ... 2] = tc_once_next()};
+    double    f[3] = {[0 ... 2] = tc_once_next()};
+    if (tc_once_calls != 2 || k[0] != 1 || k[2] != 1 || f[2] != 2.0)
+        return 6;
+
+    tc_once_calls = 0;
+    int *p        = (int[3]){[0 ... 2] = tc_once_next()};
+    if (tc_once_calls != 1 || p[2] != 1)
+        return 7;
+
+    struct tc_chain_p m    = {4, 3};
+    struct tc_chain_p q[3] = {[0 ... 2] = m};
+    const char       *n[3] = {[0 ... 2] = "ab"};
+    if (q[2].x != 4 || q[0].y != 3 || n[0] != n[2])
+        return 8;
+
+    if (tc_once_g[2] != 9 || tc_once_g[3] || tc_once_gs[2][1] != 'b' ||
+        tc_once_gc[0] != tc_once_gc[1] || *tc_once_gc[1] != 4)
+        return 9;
+    return 42;
+}
+
 #pragma cccc suite end

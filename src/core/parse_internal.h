@@ -164,6 +164,22 @@ typedef struct VarAttr {
     Token *pure_tok;            // the `pure` or `const` attribute
 } VarAttr;
 
+// An expression under a range designator, parsed once and shared by the
+// elements it initializes.
+typedef struct RangeValue RangeValue;
+struct RangeValue {
+    RangeValue *next;
+    Token      *tok, *end;
+    Node       *expr;
+    Obj        *tmp;  // Holds a non-constant value in a local
+    int         uses; // Elements initialized with it
+    bool        bad;  // Rejected for its element's type
+};
+
+typedef struct RangeScope {
+    RangeValue *values;
+} RangeScope;
+
 // This struct represents a variable initializer. Since initializers
 // can be nested (e.g. `int x[2][2] = {{1, 2}, {3, 4}}`), this struct
 // is a tree data structure.
@@ -182,6 +198,8 @@ struct Initializer {
     // If it's an initializer for an aggregate type (e.g. array or struct),
     // `children` has initializers for its children.
     Initializer **children;
+
+    RangeValue *range; // Stale unless range->expr is still `expr`
 
     // Slots used and allocated by an array that is still `is_flexible`.
     int len, cap;

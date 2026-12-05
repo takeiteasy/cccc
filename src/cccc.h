@@ -3202,6 +3202,7 @@ typedef struct Compiler {
                                // and lexical scope is not file scope (#720).
     bool   in_bitfield_width;  // True while parsing a bit-field width: a "[["
                                // then starts an attribute, not a subscript.
+    struct RangeScope *range;  // Set under a range designator
     Obj   *current_fn;         // Function being parsed
     bool   body_edited;        // A node setter changed the tree a pass is on
     int    proto_params; // >0 while parsing a parameter list (`[*]` is legal)

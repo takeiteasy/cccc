@@ -462,13 +462,49 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
     return node;
 }
 
+// A range designator replays its tokens for each index, so each expression
+// under one is parsed the first time and reused after that.
+static Node *init_value(VirtualMachine *vm, Token **rest, Token *tok,
+                        RangeValue **shared) {
+    RangeScope *scope = vm->compiler.range;
+    RangeValue *value = scope ? scope->values : NULL;
+    while (value && value->tok != tok)
+        value = value->next;
+
+    if (!value) {
+        if (!scope) {
+            if (shared)
+                *shared = NULL;
+            return assign(vm, rest, tok);
+        }
+        value = arena_alloc(&vm->compiler.parser_arena, sizeof(RangeValue));
+        memset(value, 0, sizeof(RangeValue));
+        value->tok    = tok;
+        value->expr   = assign(vm, &value->end, tok);
+        value->next   = scope->values;
+        scope->values = value;
+    }
+
+    if (shared)
+        *shared = value;
+    *rest = value->end;
+    return value->expr;
+}
+
+static void share_value(Initializer *init, RangeValue *value) {
+    if (!value)
+        return;
+    init->range = value;
+    value->uses++;
+}
+
 static Token *skip_excess_element(VirtualMachine *vm, Token *tok) {
     if (equal(tok, "{")) {
         tok = skip_excess_element(vm, tok->next);
         return skip(vm, tok, "}");
     }
 
-    assign(vm, &tok, tok);
+    init_value(vm, &tok, tok, NULL);
     return tok;
 }
 
@@ -697,6 +733,35 @@ static void initializer2(VirtualMachine *vm, Token **rest, Token *tok,
 static void struct_initializer2(VirtualMachine *vm, Token **rest, Token *tok,
                                 Initializer *init, Member *mem,
                                 bool continuing);
+static void designation(VirtualMachine *vm, Token **rest, Token *tok,
+                        Initializer *init, bool cont);
+
+// Applies the designation at `tok` to each element of [begin, end]. Only the
+// last takes the values that follow, when `cont`.
+static void range_designation(VirtualMachine *vm, Token **rest, Token *tok,
+                              Initializer *init, int begin, int end, bool cont,
+                              bool warn_override) {
+    bool outermost = end > begin && !vm->compiler.range;
+    if (outermost) {
+        vm->compiler.range =
+            arena_alloc(&vm->compiler.parser_arena, sizeof(RangeScope));
+        vm->compiler.range->values = NULL;
+    }
+
+    for (int i = begin; i <= end; i++) {
+        Initializer *slot = array_slot(vm, init, i);
+        if (warn_override &&
+            (vm->compiler.warnings & CCCC_WARN_OVERRIDE_INIT) && slot->is_set)
+            warn_tok(vm, tok, CCCC_WARN_OVERRIDE_INIT,
+                     "initializer overrides prior initialization of "
+                     "element [%d]",
+                     i);
+        designation(vm, rest, tok, slot, cont && i == end);
+    }
+
+    if (outermost)
+        vm->compiler.range = NULL;
+}
 
 // designation = ("[" const-expr "]" | "." ident)* "="? initializer
 // `cont` lets the elements after the designated one take the values that
@@ -713,18 +778,8 @@ static void designation(VirtualMachine *vm, Token **rest, Token *tok,
         int begin, end;
         array_designator(vm, &tok, tok, init, &begin, &end);
 
-        // TODO(#94): the value is parsed once per index.
         Token *tok2;
-        for (int i = begin; i <= end; i++) {
-            Initializer *slot = array_slot(vm, init, i);
-            if ((vm->compiler.warnings & CCCC_WARN_OVERRIDE_INIT) &&
-                slot->is_set)
-                warn_tok(vm, tok, CCCC_WARN_OVERRIDE_INIT,
-                         "initializer overrides prior initialization of "
-                         "element [%d]",
-                         i);
-            designation(vm, &tok2, tok, slot, cont && i == end);
-        }
+        range_designation(vm, &tok2, tok, init, begin, end, cont, true);
         if (cont)
             array_initializer2(vm, rest, tok2, init, end + 1);
         else
@@ -800,11 +855,9 @@ static void array_initializer1(VirtualMachine *vm, Token **rest, Token *tok,
             int begin, end;
             array_designator(vm, &tok, tok, init, &begin, &end);
 
-            Token *tok2;
-            for (int j = begin; j <= end; j++)
-                designation(vm, &tok2, tok, array_slot(vm, init, j), j == end);
-            tok = tok2;
-            i   = end;
+            // TODO(#97): no -Woverride-init check at this level.
+            range_designation(vm, &tok, tok, init, begin, end, true, false);
+            i = end;
             continue;
         }
 
@@ -991,6 +1044,7 @@ static void union_initializer(VirtualMachine *vm, Token **rest, Token *tok,
 //             | assign
 static void initializer2(VirtualMachine *vm, Token **rest, Token *tok,
                          Initializer *init) {
+    // TODO(#98): a braced value keeps members set by the one it overrides.
     init->is_set = true;
 
     if (string_inits(vm, init->ty, tok)) {
@@ -1037,12 +1091,14 @@ static void initializer2(VirtualMachine *vm, Token **rest, Token *tok,
         // A struct can be initialized with another struct. E.g.
         // `struct T x = y;` where y is a variable of type `struct T`.
         // Handle that case first.
-        Node *expr = assign(vm, rest, tok);
+        RangeValue *shared;
+        Node       *expr = init_value(vm, rest, tok, &shared);
         add_type(vm, expr);
         if (expr->kind == ND_MACRO_CALL || expr->ty == ty_error ||
             (expr->ty->kind == TY_STRUCT &&
              aggregate_compatible(vm, expr, init->ty))) {
             init->expr = expr;
+            share_value(init, shared);
             return;
         }
 
@@ -1060,12 +1116,14 @@ static void initializer2(VirtualMachine *vm, Token **rest, Token *tok,
         // A union can be initialized with another union. E.g.
         // `union T x = y;` where y is a variable or expression of type `union
         // T`. Handle that case first.
-        Node *expr = assign(vm, rest, tok);
+        RangeValue *shared;
+        Node       *expr = init_value(vm, rest, tok, &shared);
         add_type(vm, expr);
         if (expr->kind == ND_MACRO_CALL || expr->ty == ty_error ||
             (expr->ty->kind == TY_UNION &&
              aggregate_compatible(vm, expr, init->ty))) {
             init->expr = expr;
+            share_value(init, shared);
             return;
         }
 
@@ -1082,13 +1140,23 @@ static void initializer2(VirtualMachine *vm, Token **rest, Token *tok,
         return;
     }
 
-    init->expr = assign(vm, rest, tok);
+    RangeValue *shared;
+    init->expr = init_value(vm, rest, tok, &shared);
+    if (shared && shared->bad) {
+        init->expr = NULL;
+        return;
+    }
     if (init->expr->kind != ND_MACRO_CALL) {
         add_type(vm, init->expr);
         if (!check_aggregate_conversion(vm, init->expr, init->ty, tok,
-                                        AGGR_INIT))
+                                        AGGR_INIT)) {
             init->expr = NULL;
+            if (shared)
+                shared->bad = true;
+            return;
+        }
     }
+    share_value(init, shared);
 }
 
 static Type *copy_struct_type(VirtualMachine *vm, Type *ty) {
@@ -1110,6 +1178,9 @@ static Type *copy_struct_type(VirtualMachine *vm, Type *ty) {
 static Initializer *initializer(VirtualMachine *vm, Token **rest, Token *tok,
                                 Type *ty, Type **new_ty) {
     Initializer *init = new_initializer(vm, ty, true);
+    // A compound literal in a range's value starts its own scope.
+    RangeScope *outer_range = vm->compiler.range;
+    vm->compiler.range      = NULL;
     // Outside braces there is no elision: a struct or union takes only an
     // expression of its own type.
     if ((ty->kind == TY_STRUCT || ty->kind == TY_UNION) && !equal(tok, "{")) {
@@ -1124,6 +1195,7 @@ static Initializer *initializer(VirtualMachine *vm, Token **rest, Token *tok,
     } else {
         initializer2(vm, rest, tok, init);
     }
+    vm->compiler.range = outer_range;
 
     if (init->is_flexible && init->ty->kind == TY_ARRAY)
         finish_flexible_array(vm, init);
@@ -1245,6 +1317,23 @@ static Node *balanced_comma(VirtualMachine *vm, Node **items, int lo, int hi,
     return new_binary(vm, ND_COMMA, l, r, tok);
 }
 
+// The right-hand side for one element of a range. A value that is not
+// constant is evaluated by the first element and read back by the others.
+static Node *range_element_value(VirtualMachine *vm, RangeValue *value,
+                                 Type *ty, Token *tok) {
+    if (is_const_expr(vm, value->expr))
+        return clone_expr_node(vm, value->expr);
+    if (value->tmp)
+        return new_var_node(vm, value->tmp, tok);
+
+    value->tmp = new_lvar(vm, "", 0, unqualified(vm, ty));
+    return new_binary(vm, ND_COMMA,
+                      new_binary(vm, ND_ASSIGN,
+                                 new_var_node(vm, value->tmp, tok),
+                                 value->expr, tok),
+                      new_var_node(vm, value->tmp, tok), tok);
+}
+
 static Node *create_lvar_init(VirtualMachine *vm, Initializer *init, Type *ty,
                               InitDesg *desg, Token *tok) {
     // Multi-dimensional VLA (#977): a nested row's own type is TY_VLA (e.g.
@@ -1338,8 +1427,13 @@ static Node *create_lvar_init(VirtualMachine *vm, Initializer *init, Type *ty,
     if (!init->expr)
         return new_node(vm, ND_NULL_EXPR, tok);
 
+    Node       *rhs    = init->expr;
+    RangeValue *shared = init->range;
+    if (shared && shared->expr == rhs && shared->uses > 1)
+        rhs = range_element_value(vm, shared, ty, tok);
+
     Node *lhs = init_desg_expr(vm, desg, tok);
-    return new_binary(vm, ND_ASSIGN, lhs, init->expr, tok);
+    return new_binary(vm, ND_ASSIGN, lhs, rhs, tok);
 }
 
 static bool is_init_splice_expr(Node *expr) {
