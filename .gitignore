@@ -6,6 +6,7 @@ libcccc*
 *~
 *.bak
 *.txt
+!tests/**/*.txt
 TICKETS
 fuzz/out/
 fuzz/seeds/
