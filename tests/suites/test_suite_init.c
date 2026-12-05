@@ -690,4 +690,51 @@ int test_gvar_init_after_unset_bitfield(void) {
     return 42;
 }
 
+// An array of unknown size takes its length from its initializer.
+struct tc_unsized_fam {
+    int n;
+    int a[];
+};
+
+static int tc_unsized_g[]              = {[5] = 1, [2] = 3, 4};
+static struct tc_unsized_fam tc_fam_a  = {1, 2, 3};
+static struct tc_unsized_fam tc_fam_d  = {.n = 1, .a[2] = 5};
+static struct tc_unsized_fam tc_fam_b  = {.a = {1, 2}};
+
+[[cccc::test(return = 42)]]
+int test_unsized_array_length(void) {
+    int a[]       = {1, 2, 3};
+    int range[]   = {[1 ... 3] = 1};
+    int rows[][2] = {1, 2, 3};
+    int empty[]   = {};
+    struct {
+        int x, y;
+    } pairs[] = {[2] = {1, 7}, {8}};
+    int *lit  = (int[]){1, 2, 3, 4, 5, 6, 7, 8, 9};
+    int  n    = 3;
+    int  vla[n] = {1, 2};
+    static int grown[] = {[40] = 1, [3] = 2};
+
+    if (sizeof a != 3 * sizeof(int) || a[2] != 3)
+        return 1;
+    if (sizeof range != 4 * sizeof(int) || range[0] || range[3] != 1)
+        return 2;
+    if (sizeof rows != 4 * sizeof(int) || rows[1][0] != 3 || rows[1][1])
+        return 3;
+    if (sizeof empty != 0)
+        return 4;
+    if (sizeof pairs != 4 * sizeof pairs[0] || pairs[2].y != 7 ||
+        pairs[3].x != 8)
+        return 5;
+    if (lit[8] != 9 || vla[1] != 2)
+        return 6;
+    if (sizeof tc_unsized_g != 6 * sizeof(int) || tc_unsized_g[3] != 4)
+        return 7;
+    if (sizeof grown != 41 * sizeof(int) || grown[40] != 1 || grown[3] != 2)
+        return 8;
+    if (tc_fam_a.a[1] != 3 || tc_fam_d.a[2] != 5 || tc_fam_b.a[1] != 2)
+        return 9;
+    return 42;
+}
+
 #pragma cccc suite end

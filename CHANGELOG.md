@@ -181,6 +181,10 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 - Fixed: under `-c=native`, `tss_create` wrote the host's key into the `tss_t`, which overran it on macOS, where `pthread_key_t` is eight bytes and `tss_t` is four.
 
+- Fixed: an error inside the initializer of an array of unknown size was reported twice.
+
+- Fixed: a negative array designator index in an initializer crashed the compiler.
+
 ## [0.37.1] - 2026-11-24
 
 - Added: `-Wpedantic` warns about `T(args)` and `Name<T>(args)` as a constructor call, and `-Werror=pedantic` rejects it; `T.new(args)` is not diagnosed.

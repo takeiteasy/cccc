@@ -183,6 +183,9 @@ struct Initializer {
     // `children` has initializers for its children.
     Initializer **children;
 
+    // Slots used and allocated by an array that is still `is_flexible`.
+    int len, cap;
+
     // Only one member can be initialized for a union.
     // `mem` is used to clarify which member is initialized.
     Member *mem;

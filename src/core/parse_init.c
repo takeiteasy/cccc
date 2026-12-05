@@ -520,6 +520,42 @@ static void string_initializer(VirtualMachine *vm, Token **rest, Token *tok,
     *rest = tok->next;
 }
 
+static void reserve_slots(VirtualMachine *vm, Initializer *init, int cap) {
+    if (cap <= init->cap)
+        return;
+    int new_cap = MAX(cap, init->cap * 2);
+    Initializer **children =
+        arena_alloc(&vm->compiler.parser_arena,
+                    new_cap * sizeof(Initializer *));
+    memset(children, 0, new_cap * sizeof(Initializer *));
+    if (init->len)
+        memcpy(children, init->children, init->len * sizeof(Initializer *));
+    init->children = children;
+    init->cap      = new_cap;
+}
+
+// Element `idx`, extending an array whose length is not yet known.
+static Initializer *array_slot(VirtualMachine *vm, Initializer *init, int idx) {
+    if (!init->is_flexible)
+        return init->children[idx];
+
+    reserve_slots(vm, init, idx + 1);
+    for (; init->len <= idx; init->len++)
+        init->children[init->len] =
+            new_initializer(vm, init->ty->base, false);
+    return init->children[idx];
+}
+
+// TODO(#93): a flexible array member's length is fixed after one designator
+// list.
+static void finish_flexible_array(VirtualMachine *vm, Initializer *init) {
+    // create_lvar_init counts a VLA's elements up to a NULL slot.
+    reserve_slots(vm, init, init->len + 1);
+    if (init->ty->kind != TY_VLA)
+        init->ty = array_of(vm, init->ty->base, init->len);
+    init->is_flexible = false;
+}
+
 // array-designator = "[" const-expr "]"
 //
 // C99 added the designated initializer to the language, which allows
@@ -545,16 +581,23 @@ static void string_initializer(VirtualMachine *vm, Token **rest, Token *tok,
 //   struct { int a, b, c; } x = { .c=5 };
 //
 // The above initializer sets x.c to 5.
+static int array_index(VirtualMachine *vm, Token **rest, Token *tok,
+                       Initializer *init) {
+    int idx = const_expr(vm, rest, tok);
+    // A VLA takes no designators, so it keeps the bound check while growing.
+    bool growing = init->is_flexible && init->ty->kind != TY_VLA;
+    // INT_MAX leaves no room for the length.
+    if (idx < 0 || idx == INT_MAX || (!growing && idx >= init->ty->array_len))
+        error_tok(vm, *rest, "array designator index exceeds array bounds");
+    return idx;
+}
+
 static void array_designator(VirtualMachine *vm, Token **rest, Token *tok,
-                             Type *ty, int *begin, int *end) {
-    *begin = const_expr(vm, &tok, tok->next);
-    if (*begin >= ty->array_len)
-        error_tok(vm, tok, "array designator index exceeds array bounds");
+                             Initializer *init, int *begin, int *end) {
+    *begin = array_index(vm, &tok, tok->next, init);
 
     if (equal(tok, "...")) {
-        *end = const_expr(vm, &tok, tok->next);
-        if (*end >= ty->array_len)
-            error_tok(vm, tok, "array designator index exceeds array bounds");
+        *end = array_index(vm, &tok, tok->next, init);
         if (*end < *begin)
             error_tok(vm, tok, "array designator range [%d, %d] is empty",
                       *begin, *end);
@@ -655,17 +698,19 @@ static void designation(VirtualMachine *vm, Token **rest, Token *tok,
             error_tok(vm, tok, "array index in non-array initializer");
 
         int begin, end;
-        array_designator(vm, &tok, tok, init->ty, &begin, &end);
+        array_designator(vm, &tok, tok, init, &begin, &end);
 
+        // TODO(#94): the value is parsed once per index.
         Token *tok2;
         for (int i = begin; i <= end; i++) {
+            Initializer *slot = array_slot(vm, init, i);
             if ((vm->compiler.warnings & CCCC_WARN_OVERRIDE_INIT) &&
-                init->children[i]->is_set)
+                slot->is_set)
                 warn_tok(vm, tok, CCCC_WARN_OVERRIDE_INIT,
                          "initializer overrides prior initialization of "
                          "element [%d]",
                          i);
-            designation(vm, &tok2, tok, init->children[i]);
+            designation(vm, &tok2, tok, slot);
         }
         array_initializer2(vm, rest, tok2, init, begin + 1);
         return;
@@ -682,6 +727,7 @@ static void designation(VirtualMachine *vm, Token **rest, Token *tok,
         designation(vm, &tok, tok, init->children[mem->idx]);
         init->expr = NULL;
 
+        // TODO(#91): struct_initializer2 does not skip a leading ','.
         // Only continue with struct_initializer2 if we're not immediately
         // followed by another designator (which might re-designate the same
         // nested struct) This allows {.tl.x = 10, .tl.y = 20} to work correctly
@@ -724,64 +770,10 @@ static void designation(VirtualMachine *vm, Token **rest, Token *tok,
     initializer2(vm, rest, tok, init);
 }
 
-// An array length can be omitted if an array has an initializer
-// (e.g. `int x[] = {1,2,3}`). If it's omitted, count the number
-// of initializer elements.
-// TODO(#50): elements are parsed here and again for real, so their errors are
-// reported twice.
-static int count_array_init_elements(VirtualMachine *vm, Token *tok, Type *ty) {
-    bool         first = true;
-    Initializer *dummy = new_initializer(vm, ty->base, true);
-
-    int          i = 0, max = 0;
-
-    while (!consume_end(&tok, tok)) {
-        if (!first)
-            tok = skip(vm, tok, ",");
-        first = false;
-
-        if (equal(tok, "[")) {
-            i = const_expr(vm, &tok, tok->next);
-            if (equal(tok, "..."))
-                i = const_expr(vm, &tok, tok->next);
-            tok = skip(vm, tok, "]");
-            designation(vm, &tok, tok, dummy);
-        } else {
-            initializer2(vm, &tok, tok, dummy);
-        }
-
-        i++;
-        max = MAX(max, i);
-    }
-    return max;
-}
-
 // array-initializer1 = "{" initializer ("," initializer)* ","? "}"
 static void array_initializer1(VirtualMachine *vm, Token **rest, Token *tok,
                                Initializer *init) {
     tok = skip(vm, tok, "{");
-
-    if (init->is_flexible) {
-        int len = count_array_init_elements(vm, tok, init->ty);
-        // For VLA, keep the VLA type but allocate children for initializer
-        // elements
-        if (init->ty->kind == TY_VLA) {
-            init->is_flexible = false;
-            // len + 1: create_vla_init/create_lvar_init's TY_VLA branch
-            // counts elements by scanning for a NULL terminator (#977), so
-            // this array must be genuinely NULL-terminated, not just len
-            // long with a NULL landing past the end by arena luck.
-            init->children = arena_alloc(&vm->compiler.parser_arena,
-                                         (len + 1) * sizeof(Initializer *));
-            memset(init->children, 0, (len + 1) * sizeof(Initializer *));
-            for (int i = 0; i < len; i++)
-                init->children[i] = new_initializer(vm, init->ty->base, false);
-        } else {
-            // For flexible arrays, create a fixed-size array type
-            *init =
-                *new_initializer(vm, array_of(vm, init->ty->base, len), false);
-        }
-    }
 
     bool first         = true;
     bool warned_excess = false;
@@ -796,80 +788,54 @@ static void array_initializer1(VirtualMachine *vm, Token **rest, Token *tok,
                 warn_tok(vm, tok, CCCC_WARN_PEDANTIC,
                          "designated initializers are a C99 extension");
             int begin, end;
-            array_designator(vm, &tok, tok, init->ty, &begin, &end);
+            array_designator(vm, &tok, tok, init, &begin, &end);
 
             Token *tok2;
             for (int j = begin; j <= end; j++)
-                designation(vm, &tok2, tok, init->children[j]);
+                designation(vm, &tok2, tok, array_slot(vm, init, j));
             tok = tok2;
             i   = end;
             continue;
         }
 
-        // For VLA, check if children[i] exists; for regular arrays, check
-        // array_len. The VLA arm is deliberately left unwarned -- a VLA's
-        // bound isn't known until runtime, so excess elements can't be
-        // diagnosed statically even in principle (if the bound were an
-        // integer constant expression it wouldn't be a VLA); the resulting
-        // out-of-bounds store is instead caught by the generic runtime
-        // bounds machinery at -2/-3 (#1179).
-        if (init->ty->kind == TY_VLA) {
-            if (init->children && init->children[i])
-                initializer2(vm, &tok, tok, init->children[i]);
-            else
-                tok = skip_excess_element(vm, tok);
+        // A VLA's excess elements are caught at run time by the bounds
+        // checks of -2/-3.
+        if (init->is_flexible || i < init->ty->array_len) {
+            initializer2(vm, &tok, tok, array_slot(vm, init, i));
         } else {
-            if (i < init->ty->array_len)
-                initializer2(vm, &tok, tok, init->children[i]);
-            else {
-                if (!warned_excess) {
-                    warned_excess = true;
-                    warn_tok(vm, tok, CCCC_WARN_EXCESS_INIT,
-                             "excess elements in array initializer");
-                }
-                tok = skip_excess_element(vm, tok);
+            if (!warned_excess) {
+                warned_excess = true;
+                warn_tok(vm, tok, CCCC_WARN_EXCESS_INIT,
+                         "excess elements in array initializer");
             }
+            tok = skip_excess_element(vm, tok);
         }
     }
+
+    if (init->is_flexible)
+        finish_flexible_array(vm, init);
 }
 
 // array-initializer2 = initializer ("," initializer)*
 static void array_initializer2(VirtualMachine *vm, Token **rest, Token *tok,
                                Initializer *init, int i) {
-    if (init->is_flexible) {
-        int len = count_array_init_elements(vm, tok, init->ty);
-        // For VLA, keep the VLA type but allocate children for initializer
-        // elements
-        if (init->ty->kind == TY_VLA) {
-            init->is_flexible = false;
-            // len + 1: see the matching comment in array_initializer1 (#977).
-            init->children = arena_alloc(&vm->compiler.parser_arena,
-                                         (len + 1) * sizeof(Initializer *));
-            memset(init->children, 0, (len + 1) * sizeof(Initializer *));
-            for (int j = 0; j < len; j++)
-                init->children[j] = new_initializer(vm, init->ty->base, false);
-        } else {
-            // For flexible arrays, create a fixed-size array type
-            *init =
-                *new_initializer(vm, array_of(vm, init->ty->base, len), false);
-        }
-    }
-
-    // For VLA, loop until children run out; for regular arrays, use array_len
-    int limit = (init->ty->kind == TY_VLA) ? INT_MAX : init->ty->array_len;
+    int limit = init->is_flexible ? INT_MAX : init->ty->array_len;
     for (; i < limit && !is_end(tok); i++) {
         Token *start = tok;
         if (i > 0)
             tok = skip(vm, tok, ",");
 
         if (equal(tok, "[") || equal(tok, ".")) {
-            *rest = start;
-            return;
+            tok = start;
+            break;
         }
 
-        initializer2(vm, &tok, tok, init->children[i]);
+        initializer2(vm, &tok, tok, array_slot(vm, init, i));
     }
     *rest = tok;
+
+    if (init->is_flexible)
+        finish_flexible_array(vm, init);
 }
 
 // struct-initializer1 = "{" initializer ("," initializer)* ","? "}"
@@ -1013,6 +979,7 @@ static void initializer2(VirtualMachine *vm, Token **rest, Token *tok,
                          Initializer *init) {
     init->is_set = true;
 
+    // TODO(#92): a braced string takes the element-wise path below.
     if (init->ty->kind == TY_ARRAY && tok->kind == TK_STR) {
         string_initializer(vm, rest, tok, init);
         return;
