@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: a flexible array member takes designators in more than one list, as in `{.a[1] = 1, .a[3] = 2}`.
+
 - Fixed: a positional initializer after a designator chain, as in `{[2].x = 1, 7}`, parses.
 
 - Fixed: values after a range designator fill only past the last index of the range.

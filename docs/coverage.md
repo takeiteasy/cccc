@@ -93,7 +93,7 @@ pre-standard uses, or `-Werror=pedantic` to reject them.
 | Mixed declarations and statements | ✓ | |
 | Variable declaration in `for` initialiser | ✓ | |
 | Variable-length arrays (VLA) | ✓ | Allocated via VM heap (block scope only; a variably modified type at file scope is a compile error, matching C11 6.7.6.2p4/6.9.2p3). [^n4] |
-| Flexible array members (`struct { int n; int arr[]; }`) | ✓ | A non-empty brace initializer needs static storage (a global or `static` local), as in GCC and clang; `struct S s = {1, {2, 3}};` on an automatic object is an error. [^n5] |
+| Flexible array members (`struct { int n; int arr[]; }`) | ✓ | A non-empty brace initializer needs static storage (a global or `static` local), as in GCC and clang; `struct S s = {1, {2, 3}};` on an automatic object is an error. As in GCC, several designators may fill it (`{.a[1] = 1, .a[3] = 2}`). [^n5] |
 | Designated initialisers — structs and arrays | ✓ | |
 | Compound literals | ✓ | Postfix tails bind directly to the literal — `(struct P){30, 12}.x`, `(int[]){1,2,3}[0]`, and `((struct T *){p})->m` all parse (C99 6.5.2p5); `&` of a member through a literal serializes with the & bound inside the literal's initializer chain | |
 | `inline` functions | ✓ | Unreferenced `static inline` functions are dropped; calls to the rest are ordinary calls. [^n6] |

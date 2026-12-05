@@ -864,4 +864,34 @@ int test_braced_string_init(void) {
     return 42;
 }
 
+// A flexible array member takes designators in more than one list.
+struct tc_fam_s {
+    int n;
+    int a[];
+};
+
+static struct tc_fam_s tc_fam_two    = {.a[1] = 1, .a[3] = 2};
+static struct tc_fam_s tc_fam_braced = {.a = {1, 2}, .a[3] = 5};
+static struct tc_fam_s tc_fam_range  = {.a[0 ... 2] = 1, .a[5] = 2};
+static struct tc_fam_s tc_fam_after  = {.a[2] = 7, .n = 3, 8};
+
+[[cccc::test(return = 42)]]
+int test_flexible_member_designator_lists(void) {
+    static struct tc_fam_s two = {.a[3] = 2, .a[1] = 1};
+
+    if (tc_fam_two.a[0] || tc_fam_two.a[1] != 1 || tc_fam_two.a[2] ||
+        tc_fam_two.a[3] != 2)
+        return 1;
+    if (tc_fam_braced.a[1] != 2 || tc_fam_braced.a[2] ||
+        tc_fam_braced.a[3] != 5)
+        return 2;
+    if (tc_fam_range.a[2] != 1 || tc_fam_range.a[3] || tc_fam_range.a[5] != 2)
+        return 3;
+    if (tc_fam_after.n != 3 || tc_fam_after.a[0] != 8 || tc_fam_after.a[2] != 7)
+        return 4;
+    if (two.a[1] != 1 || two.a[3] != 2)
+        return 5;
+    return 42;
+}
+
 #pragma cccc suite end

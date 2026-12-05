@@ -558,8 +558,6 @@ static Initializer *array_slot(VirtualMachine *vm, Initializer *init, int idx) {
     return init->children[idx];
 }
 
-// TODO(#93): a flexible array member's length is fixed after one designator
-// list.
 static void finish_flexible_array(VirtualMachine *vm, Initializer *init) {
     // create_lvar_init counts a VLA's elements up to a NULL slot.
     reserve_slots(vm, init, init->len + 1);
@@ -824,7 +822,8 @@ static void array_initializer1(VirtualMachine *vm, Token **rest, Token *tok,
         }
     }
 
-    if (init->is_flexible)
+    // Other arrays take later designators, so initializer() finishes them.
+    if (init->is_flexible && init->ty->kind == TY_VLA)
         finish_flexible_array(vm, init);
 }
 
@@ -846,7 +845,7 @@ static void array_initializer2(VirtualMachine *vm, Token **rest, Token *tok,
     }
     *rest = tok;
 
-    if (init->is_flexible)
+    if (init->is_flexible && init->ty->kind == TY_VLA)
         finish_flexible_array(vm, init);
 }
 
@@ -1126,13 +1125,20 @@ static Initializer *initializer(VirtualMachine *vm, Token **rest, Token *tok,
         initializer2(vm, rest, tok, init);
     }
 
+    if (init->is_flexible && init->ty->kind == TY_ARRAY)
+        finish_flexible_array(vm, init);
+
     if ((ty->kind == TY_STRUCT || ty->kind == TY_UNION) && ty->is_flexible) {
         ty          = copy_struct_type(vm, ty);
 
         Member *mem = type_agg(ty)->members;
         while (mem->next)
             mem = mem->next;
-        mem->ty   = init->children[mem->idx]->ty;
+        Initializer *tail = init->children[mem->idx];
+        // An untouched member keeps its declared type.
+        if (tail->is_flexible && (tail->len || tail->is_set))
+            finish_flexible_array(vm, tail);
+        mem->ty   = tail->ty;
         ty->size += mem->ty->size;
 
         *new_ty   = ty;
