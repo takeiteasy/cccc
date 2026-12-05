@@ -171,7 +171,7 @@ struct RangeValue {
     RangeValue *next;
     Token      *tok, *end;
     Node       *expr;
-    Obj        *tmp;  // Holds a non-constant value in a local
+    Obj        *tmp;  // Holds the value while a local is initialized
     int         uses; // Elements initialized with it
     bool        bad;  // Rejected for its element's type
 };

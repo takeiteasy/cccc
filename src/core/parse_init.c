@@ -468,6 +468,8 @@ static Node *init_value(VirtualMachine *vm, Token **rest, Token *tok,
                         RangeValue **shared) {
     RangeScope *scope = vm->compiler.range;
     RangeValue *value = scope ? scope->values : NULL;
+    // TODO(#99): linear scan, quadratic in the expressions of one value; a hash
+    // map on the token if large braced values under a range matter.
     while (value && value->tok != tok)
         value = value->next;
 
@@ -1146,7 +1148,8 @@ static void initializer2(VirtualMachine *vm, Token **rest, Token *tok,
         init->expr = NULL;
         return;
     }
-    if (init->expr->kind != ND_MACRO_CALL) {
+    // An accepted value is checked, and warned about, only once.
+    if (init->expr->kind != ND_MACRO_CALL && !(shared && shared->uses)) {
         add_type(vm, init->expr);
         if (!check_aggregate_conversion(vm, init->expr, init->ty, tok,
                                         AGGR_INIT)) {
@@ -1317,12 +1320,10 @@ static Node *balanced_comma(VirtualMachine *vm, Node **items, int lo, int hi,
     return new_binary(vm, ND_COMMA, l, r, tok);
 }
 
-// The right-hand side for one element of a range. A value that is not
-// constant is evaluated by the first element and read back by the others.
+// The right-hand side for one element of a range. The first element evaluates
+// and converts the value, so side effects and warnings happen once.
 static Node *range_element_value(VirtualMachine *vm, RangeValue *value,
                                  Type *ty, Token *tok) {
-    if (is_const_expr(vm, value->expr))
-        return clone_expr_node(vm, value->expr);
     if (value->tmp)
         return new_var_node(vm, value->tmp, tok);
 
