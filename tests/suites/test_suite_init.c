@@ -988,4 +988,109 @@ int test_range_designator_elided_braces(void) {
     return 42;
 }
 
+// A later initializer replaces the subobject; a designator into it, or an
+// elided value, keeps what it does not name.
+struct tc_ovr_p {
+    int x, y;
+};
+union tc_ovr_u {
+    struct tc_ovr_p p, q;
+};
+struct tc_ovr_f {
+    int n;
+    int a[];
+};
+
+static struct tc_ovr_p  tc_ovr_braced[1] = {[0] = {7, 8}, [0] = {1}};
+static struct tc_ovr_p  tc_ovr_field[1]  = {[0] = {7, 8}, [0] = {.y = 1}};
+static struct tc_ovr_p  tc_ovr_chain[1]  = {[0].y = 1, [0] = {2}};
+static struct tc_ovr_p  tc_ovr_into[1]   = {[0] = {7, 8}, [0].x = 1};
+static struct tc_ovr_p  tc_ovr_elided[2] = {[0] = {7, 8}, [0] = 1, 2};
+static char             tc_ovr_str[1][4] = {[0] = "abc", [0] = "d"};
+static int              tc_ovr_rows[1][3] = {[0] = {1, 2, 3}, [0] = {4}};
+static union tc_ovr_u   tc_ovr_union = {.p.x = 1, .q.y = 2, .p.y = 3};
+static struct tc_ovr_f  tc_ovr_flex  = {.a = {1, 2, 3}, .a = {4}};
+static struct {
+    int  n;
+    char a[];
+} tc_ovr_flex_str = {.a = "a", .a = "defg"};
+
+static int tc_ovr_calls;
+static int tc_ovr_value(void) {
+    tc_ovr_calls++;
+    return 6;
+}
+
+[[cccc::test(return = 42)]]
+int test_override_replaces_subobject(void) {
+    struct tc_ovr_p braced[1] = {[0] = {7, 8}, [0] = {1}};
+    struct tc_ovr_p field[1]  = {[0] = {7, 8}, [0] = {.y = 1}};
+    struct tc_ovr_p chain[1]  = {[0].y = 1, [0] = {2}};
+    struct tc_ovr_p into[1]   = {[0] = {7, 8}, [0].x = 1};
+    struct tc_ovr_p elided[2] = {[0] = {7, 8}, [0] = 1, 2};
+    char            str[1][4] = {[0] = "abc", [0] = "d"};
+    int             rows[1][3] = {[0] = {1, 2, 3}, [0] = {4}};
+    union tc_ovr_u  u          = {.p.x = 1, .q.y = 2, .p.y = 3};
+
+    if (braced[0].x != 1 || braced[0].y || tc_ovr_braced[0].x != 1 ||
+        tc_ovr_braced[0].y)
+        return 1;
+    if (field[0].x || field[0].y != 1 || tc_ovr_field[0].x ||
+        tc_ovr_field[0].y != 1)
+        return 2;
+    if (chain[0].x != 2 || chain[0].y || tc_ovr_chain[0].x != 2 ||
+        tc_ovr_chain[0].y)
+        return 3;
+    if (into[0].x != 1 || into[0].y != 8 || tc_ovr_into[0].x != 1 ||
+        tc_ovr_into[0].y != 8)
+        return 4;
+    if (elided[0].x != 1 || elided[0].y != 2 || tc_ovr_elided[0].x != 1 ||
+        tc_ovr_elided[0].y != 2)
+        return 5;
+    if (str[0][0] != 'd' || str[0][2] || tc_ovr_str[0][0] != 'd' ||
+        tc_ovr_str[0][2])
+        return 6;
+    if (rows[0][0] != 4 || rows[0][1] || rows[0][2] || tc_ovr_rows[0][1] ||
+        tc_ovr_rows[0][2])
+        return 7;
+    if (u.p.x || u.p.y != 3 || tc_ovr_union.p.x || tc_ovr_union.p.y != 3)
+        return 8;
+    if (tc_ovr_flex.a[0] != 4)
+        return 9;
+    if (tc_ovr_flex_str.a[0] != 'd' || tc_ovr_flex_str.a[3] != 'g' ||
+        tc_ovr_flex_str.a[4])
+        return 10;
+    return 42;
+}
+
+[[cccc::test(return = 42)]]
+int test_override_of_whole_value(void) {
+    struct tc_ovr_p sp = {5, 6};
+    union tc_ovr_u  su = {.p = {5, 6}};
+
+    struct tc_ovr_p braced[1] = {[0] = sp, [0] = {1}};
+    struct tc_ovr_p elided[2] = {[0] = sp, [0] = 1, 2};
+    struct tc_ovr_p into[1]   = {[0] = sp, [0].x = 1};
+    struct tc_ovr_p whole[1]  = {[0].y = 9, [0] = sp};
+    struct {
+        union tc_ovr_u u;
+    } member = {.u = su, .u.p.y = 9};
+
+    if (braced[0].x != 1 || braced[0].y)
+        return 1;
+    if (elided[0].x != 1 || elided[0].y != 2)
+        return 2;
+    if (into[0].x != 1 || into[0].y)
+        return 3;
+    if (whole[0].x != 5 || whole[0].y != 6)
+        return 4;
+    if (member.u.p.x || member.u.p.y != 9)
+        return 5;
+
+    int range[3] = {[0 ... 2] = tc_ovr_value(), [0] = {5}};
+    if (tc_ovr_calls != 1 || range[0] != 5 || range[1] != 6 || range[2] != 6)
+        return 6;
+    return 42;
+}
+
 #pragma cccc suite end

@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: an initializer that overrides an earlier one, as in `{[0] = {7, 8}, [0] = {1}}`, drops the values it replaces, including those of a union member switched away from.
+
 - Fixed: the value under a range designator is evaluated once, as in `{[0 ... 2] = f()}`, and its errors and warnings are reported once.
 
 - Fixed: a flexible array member takes designators in more than one list, as in `{.a[1] = 1, .a[3] = 2}`.

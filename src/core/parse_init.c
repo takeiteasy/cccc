@@ -500,6 +500,45 @@ static void share_value(Initializer *init, RangeValue *value) {
     value->uses++;
 }
 
+// Drops the values of a subobject that a later initializer replaces.
+static void reset_initializer(Initializer *init) {
+    if (!init->touched)
+        return;
+    init->is_set = init->touched = false;
+    init->expr  = NULL;
+    init->range = NULL;
+    init->mem   = NULL;
+
+    if (!init->children)
+        return;
+
+    int len = 0;
+    if (init->is_flexible) {
+        len = init->len;
+    } else if (init->ty->kind == TY_ARRAY) {
+        len = init->ty->array_len;
+    } else if (init->ty->kind == TY_STRUCT || init->ty->kind == TY_UNION) {
+        for (Member *mem = type_agg(init->ty)->members; mem; mem = mem->next)
+            len++;
+    }
+    for (int i = 0; i < len; i++)
+        reset_initializer(init->children[i]);
+
+    // The replacing list sets the length, and a VLA's ends at a NULL slot.
+    if (init->is_flexible && init->len) {
+        memset(init->children, 0, init->len * sizeof(Initializer *));
+        init->len = 0;
+    }
+}
+
+// Union members alias, so switching to one drops what it held before.
+static void select_member(Initializer *init, Member *mem) {
+    if (init->mem && init->mem != mem)
+        reset_initializer(init->children[mem->idx]);
+    init->mem  = mem;
+    init->expr = NULL;
+}
+
 static Token *skip_excess_element(VirtualMachine *vm, Token *tok) {
     if (equal(tok, "{")) {
         tok = skip_excess_element(vm, tok->next);
@@ -520,54 +559,6 @@ static bool string_inits(VirtualMachine *vm, Type *ty, Token *tok) {
         error_tok(vm, tok,
                   "string literal does not match the array's element type");
     return true;
-}
-
-// string-initializer = string-literal
-static void string_initializer(VirtualMachine *vm, Token **rest, Token *tok,
-                               Initializer *init) {
-    if (init->is_flexible)
-        *init = *new_initializer(
-            vm, array_of(vm, init->ty->base, tok_lit(tok)->ty->array_len), false);
-
-    // Excess check after the is_flexible rewrite above: a flexible array
-    // (`char c[] = "abcd"`) has just been retyped to the string's own
-    // length, so it can never be excess; checking before the rewrite would
-    // read array_len off the still-incomplete array type instead.
-    // tok->ty->array_len includes the trailing NUL, which C drops silently
-    // when the destination has exactly enough room for the string sans NUL
-    // (`char a[4] = "abcd"` is legal, matching gcc/clang) -- hence the -1.
-    if (!init->is_flexible && tok_lit(tok)->ty->array_len - 1 > init->ty->array_len)
-        warn_tok(vm, tok, CCCC_WARN_EXCESS_INIT,
-                 "initializer-string for array is too long (%d chars into "
-                 "%d available)",
-                 tok_lit(tok)->ty->array_len - 1, init->ty->array_len);
-
-    int len = MIN(init->ty->array_len, tok_lit(tok)->ty->array_len);
-
-    switch (init->ty->base->size) {
-        case 1: {
-            char *str = tok_lit(tok)->str;
-            for (int i = 0; i < len; i++)
-                init->children[i]->expr = new_num(vm, str[i], tok);
-            break;
-        }
-        case 2: {
-            uint16_t *str = (uint16_t *)tok_lit(tok)->str;
-            for (int i = 0; i < len; i++)
-                init->children[i]->expr = new_num(vm, str[i], tok);
-            break;
-        }
-        case 4: {
-            uint32_t *str = (uint32_t *)tok_lit(tok)->str;
-            for (int i = 0; i < len; i++)
-                init->children[i]->expr = new_num(vm, str[i], tok);
-            break;
-        }
-        default:
-            unreachable();
-    }
-
-    *rest = tok->next;
 }
 
 static void reserve_slots(VirtualMachine *vm, Initializer *init, int cap) {
@@ -602,6 +593,54 @@ static void finish_flexible_array(VirtualMachine *vm, Initializer *init) {
     if (init->ty->kind != TY_VLA)
         init->ty = array_of(vm, init->ty->base, init->len);
     init->is_flexible = false;
+}
+
+// string-initializer = string-literal
+static void string_initializer(VirtualMachine *vm, Token **rest, Token *tok,
+                               Initializer *init) {
+    // tok->ty->array_len includes the trailing NUL, which C drops silently
+    // when the destination has exactly enough room for the string sans NUL
+    // (`char a[4] = "abcd"` is legal, matching gcc/clang) -- hence the -1.
+    int len = tok_lit(tok)->ty->array_len;
+    if (init->is_flexible) {
+        // Stays flexible, so a later initializer can change the length.
+        array_slot(vm, init, len - 1);
+    } else {
+        if (len - 1 > init->ty->array_len)
+            warn_tok(vm, tok, CCCC_WARN_EXCESS_INIT,
+                     "initializer-string for array is too long (%d chars into "
+                     "%d available)",
+                     len - 1, init->ty->array_len);
+        len = MIN(init->ty->array_len, len);
+    }
+
+    switch (init->ty->base->size) {
+        case 1: {
+            char *str = tok_lit(tok)->str;
+            for (int i = 0; i < len; i++)
+                init->children[i]->expr = new_num(vm, str[i], tok);
+            break;
+        }
+        case 2: {
+            uint16_t *str = (uint16_t *)tok_lit(tok)->str;
+            for (int i = 0; i < len; i++)
+                init->children[i]->expr = new_num(vm, str[i], tok);
+            break;
+        }
+        case 4: {
+            uint32_t *str = (uint32_t *)tok_lit(tok)->str;
+            for (int i = 0; i < len; i++)
+                init->children[i]->expr = new_num(vm, str[i], tok);
+            break;
+        }
+        default:
+            unreachable();
+    }
+
+    for (int i = 0; i < len; i++)
+        init->children[i]->is_set = init->children[i]->touched = true;
+
+    *rest = tok->next;
 }
 
 // array-designator = "[" const-expr "]"
@@ -770,6 +809,8 @@ static void range_designation(VirtualMachine *vm, Token **rest, Token *tok,
 // follow; only the last index of a range does.
 static void designation(VirtualMachine *vm, Token **rest, Token *tok,
                         Initializer *init, bool cont) {
+    init->touched = true;
+
     if (equal(tok, "[")) {
         if (vm->compiler.c_std < CCCC_STD_C99)
             warn_tok(vm, tok, CCCC_WARN_PEDANTIC,
@@ -824,7 +865,7 @@ static void designation(VirtualMachine *vm, Token **rest, Token *tok,
             // actually being overridden (e.g. `.i=1, .j=2` overrides 'i',
             // not 'j', which was never set).
             warn_override_init_member(vm, tok, init->mem);
-        init->mem = mem;
+        select_member(init, mem);
         designation(vm, rest, tok, init->children[mem->idx], cont);
         return;
     }
@@ -1007,7 +1048,7 @@ static void union_initializer(VirtualMachine *vm, Token **rest, Token *tok,
                 // branch: name the previously-live member, not the one
                 // currently being designated.
                 warn_override_init_member(vm, tok, init->mem);
-            init->mem = mem;
+            select_member(init, mem);
             designation(vm, &tok, tok, init->children[mem->idx], true);
             if (equal(tok, ",") && equal(tok->next, ".")) {
                 tok = tok->next;
@@ -1020,8 +1061,8 @@ static void union_initializer(VirtualMachine *vm, Token **rest, Token *tok,
         return;
     }
 
-    init->mem = type_agg(init->ty)->members;
-    if (!init->mem) {
+    Member *first = type_agg(init->ty)->members;
+    if (!first) {
         if (equal(tok, "{")) {
             tok   = skip(vm, tok->next, "}");
             *rest = tok;
@@ -1029,6 +1070,7 @@ static void union_initializer(VirtualMachine *vm, Token **rest, Token *tok,
         }
         error_tok(vm, tok, "empty union initializer must be empty");
     }
+    select_member(init, first);
 
     if (equal(tok, "{")) {
         warn_member_assign(vm, tok->next, init->ty);
@@ -1046,10 +1088,13 @@ static void union_initializer(VirtualMachine *vm, Token **rest, Token *tok,
 //             | assign
 static void initializer2(VirtualMachine *vm, Token **rest, Token *tok,
                          Initializer *init) {
-    // TODO(#98): a braced value keeps members set by the one it overrides.
-    init->is_set = true;
+    bool string = string_inits(vm, init->ty, tok);
+    // A braced list or a whole string replaces the subobject.
+    if (string || equal(tok, "{"))
+        reset_initializer(init);
+    init->is_set = init->touched = true;
 
-    if (string_inits(vm, init->ty, tok)) {
+    if (string) {
         string_initializer(vm, rest, tok, init);
         return;
     }
@@ -1099,11 +1144,17 @@ static void initializer2(VirtualMachine *vm, Token **rest, Token *tok,
         if (expr->kind == ND_MACRO_CALL || expr->ty == ty_error ||
             (expr->ty->kind == TY_STRUCT &&
              aggregate_compatible(vm, expr, init->ty))) {
-            init->expr = expr;
+            reset_initializer(init);
+            init->is_set = init->touched = true;
+            init->expr                   = expr;
             share_value(init, shared);
             return;
         }
 
+        if (init->expr) {
+            reset_initializer(init);
+            init->is_set = init->touched = true;
+        }
         struct_initializer2(vm, rest, tok, init, type_agg(init->ty)->members,
                             false);
         return;
@@ -1124,11 +1175,17 @@ static void initializer2(VirtualMachine *vm, Token **rest, Token *tok,
         if (expr->kind == ND_MACRO_CALL || expr->ty == ty_error ||
             (expr->ty->kind == TY_UNION &&
              aggregate_compatible(vm, expr, init->ty))) {
-            init->expr = expr;
+            reset_initializer(init);
+            init->is_set = init->touched = true;
+            init->expr                   = expr;
             share_value(init, shared);
             return;
         }
 
+        if (init->expr) {
+            reset_initializer(init);
+            init->is_set = init->touched = true;
+        }
         // Otherwise, initialize the first member
         union_initializer(vm, rest, tok, init);
         return;
