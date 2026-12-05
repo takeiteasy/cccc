@@ -193,6 +193,7 @@ language coverage figures apply.
 | Labels as values `&&label` | ✓ | |
 | Computed goto `goto *expr` | ✓ | |
 | Switch case ranges `case 1 ... 5:` | ✓ | A range overlapping another case label (range or scalar) is a compile error, same as a duplicate scalar case value |
+| Range designators `[first ... last] = value` | ✓ | The value is evaluated once. A value with its braces elided fills every element: `int a[4][2] = {[0 ... 2] = 1, 2};` gives `{1,2} {1,2} {1,2} {0,0}`, where GCC gives `{1,0} {1,0} {1,2} {0,0}` |
 | Zero-length arrays `int arr[0]` | ✓ | |
 | Empty structs and unions | ✓ | GNU extension; empty aggregates have size 0 |
 | Nested functions | ✓ | Access to parent-scope variables via static link. Serializes under `-c=native`/`-m`/`-c=generated` too — see [Serialized-output divergences](native-differences.md#behaviour-differences) for the lowering shape and its residual gaps |

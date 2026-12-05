@@ -964,4 +964,28 @@ int test_range_designator_evaluates_once(void) {
     return 42;
 }
 
+// With its braces elided, the value under a range fills every element. gcc
+// fills only the last: {1,0} {1,0} {1,2}.
+static int               tc_elide_g_a[4][2] = {[0 ... 2] = 1, 2};
+static struct tc_chain_p tc_elide_g_p[4]    = {[0 ... 2] = 1, 2};
+
+[[cccc::test(return = 42)]]
+int test_range_designator_elided_braces(void) {
+    int               a[4][2] = {[0 ... 2] = 1, 2};
+    struct tc_chain_p p[4]    = {[0 ... 2] = 1, 2};
+
+    for (int i = 0; i < 3; i++) {
+        if (a[i][0] != 1 || a[i][1] != 2 || tc_elide_g_a[i][0] != 1 ||
+            tc_elide_g_a[i][1] != 2)
+            return 1;
+        if (p[i].x != 1 || p[i].y != 2 || tc_elide_g_p[i].x != 1 ||
+            tc_elide_g_p[i].y != 2)
+            return 2;
+    }
+    if (a[3][0] || a[3][1] || tc_elide_g_a[3][1] || p[3].y ||
+        tc_elide_g_p[3].y)
+        return 3;
+    return 42;
+}
+
 #pragma cccc suite end
