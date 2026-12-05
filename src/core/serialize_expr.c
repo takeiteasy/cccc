@@ -3411,9 +3411,16 @@ static bool bitint_op_needs_mask(NodeKind kind) {
 // right shift then runs on the signed WT so it arithmetic-shifts (sign-
 // extends) exactly like the VM's own SHR3, which is implementation-defined
 // but universal on every real gcc/clang target.
-static void serialize_expr_masked(FILE *f, VirtualMachine *vm,
-                                  SerializeContext *ctx, Node *node,
-                                  int parent_prec) {
+static bool serialize_sequenced(FILE *f, VirtualMachine *vm,
+                                SerializeContext *ctx, Node *node);
+
+void serialize_expr(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
+                    Node *node, int parent_prec) {
+    // No subtree of an effect-free one needs looking at again.
+    bool pure = !ctx->seq_pure && node && !node_has_side_effects(node);
+    if (!ctx->seq_pure && !pure && serialize_sequenced(f, vm, ctx, node))
+        return;
+    ctx->seq_pure += pure;
     if (node && bitint_needs_mask(node->ty) &&
         bitint_op_needs_mask(node->kind)) {
         Type       *ty      = node->ty;
@@ -3429,9 +3436,10 @@ static void serialize_expr_masked(FILE *f, VirtualMachine *vm,
         fprintf(f, ")((%s)((%s)(", wt, uwt);
         serialize_expr_raw(f, vm, ctx, node, 0);
         fprintf(f, ") << %d) >> %d))", shift, shift);
-        return;
+    } else {
+        serialize_expr_raw(f, vm, ctx, node, parent_prec);
     }
-    serialize_expr_raw(f, vm, ctx, node, parent_prec);
+    ctx->seq_pure -= pure;
 }
 
 // ---- Evaluation order ----
@@ -3442,6 +3450,8 @@ static void serialize_expr_masked(FILE *f, VirtualMachine *vm,
 // for `=` the value before the target.
 //
 // TODO: atomic builtins and block calls are not sequenced (#114).
+// TODO: a long operator chain around a side effect is walked once per node,
+// which is quadratic (#114).
 
 static bool seq_value_is_fixed(Node *n);
 
@@ -3472,7 +3482,10 @@ static bool seq_value_is_fixed(Node *n) {
         case ND_NUM:
             return true;
         case ND_VAR:
-            return (n->var && n->var->is_function) || k == TY_FUNC ||
+            // Includes the temporaries made here.
+            return (n->var && (n->var->is_function ||
+                               !strncmp(n->var->name, "__cccc_s", 8))) ||
+                   k == TY_FUNC ||
                    k == TY_ARRAY || k == TY_VLA ||
                    (n->ty && n->ty->is_const && !n->ty->is_volatile);
         case ND_MEMBER:
@@ -3529,7 +3542,7 @@ static bool seq_is_bitfield(Node *n) {
 
 typedef struct {
     Node *node;
-    bool  free_to_move; // fixed: stays where it is
+    bool  fixed; // stays where it is
     Node  var;
     Obj   obj;
     char  name[24];
@@ -3574,7 +3587,7 @@ static bool serialize_sequenced(FILE *f, VirtualMachine *vm,
         default:
             return false;
     }
-    if (count < 2 || !node_has_side_effects(node))
+    if (count < 2)
         return false;
 
     SeqOperand *ops = calloc(count, sizeof(*ops));
@@ -3599,7 +3612,7 @@ static bool serialize_sequenced(FILE *f, VirtualMachine *vm,
                      seq_is_temporary_array(n) ||
                      (node->kind == ND_ASSIGN && i == 1 ? seq_addr_is_fixed(n)
                                                         : seq_value_is_fixed(n));
-        ops[i].free_to_move = fixed;
+        ops[i].fixed = fixed;
         if (fixed)
             continue;
         moving++;
@@ -3615,7 +3628,7 @@ static bool serialize_sequenced(FILE *f, VirtualMachine *vm,
     fprintf(f, "__extension__ ({ ");
     for (int i = 0; i < last; i++) {
         SeqOperand *op = &ops[i];
-        if (op->free_to_move)
+        if (op->fixed)
             continue;
         Node *core  = op->node;
         int   depth = 0;
@@ -3659,17 +3672,11 @@ static bool serialize_sequenced(FILE *f, VirtualMachine *vm,
     } else {
         copy.lhs = ops[0].node;
     }
-    serialize_expr_masked(f, vm, ctx, &copy, 0);
+    serialize_expr(f, vm, ctx, &copy, 0);
     fprintf(f, "; })");
     free(args);
     free(ops);
     return true;
-}
-
-void serialize_expr(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
-                    Node *node, int parent_prec) {
-    if (!serialize_sequenced(f, vm, ctx, node))
-        serialize_expr_masked(f, vm, ctx, node, parent_prec);
 }
 
 // #1235: new_inc_dec() lowers a postfix `A++` to
