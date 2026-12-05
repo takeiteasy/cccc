@@ -472,6 +472,18 @@ static Token *skip_excess_element(VirtualMachine *vm, Token *tok) {
     return tok;
 }
 
+// Whether the literal at `tok` initializes `ty` as a whole. Any other array
+// element type takes it as an ordinary element.
+static bool string_inits(VirtualMachine *vm, Type *ty, Token *tok) {
+    if (ty->kind != TY_ARRAY || tok->kind != TK_STR || !is_integer(ty->base))
+        return false;
+    if (ty->base->kind == TY_BOOL ||
+        ty->base->size != tok_lit(tok)->ty->base->size)
+        error_tok(vm, tok,
+                  "string literal does not match the array's element type");
+    return true;
+}
+
 // string-initializer = string-literal
 static void string_initializer(VirtualMachine *vm, Token **rest, Token *tok,
                                Initializer *init) {
@@ -685,11 +697,14 @@ static void array_initializer2(VirtualMachine *vm, Token **rest, Token *tok,
 static void initializer2(VirtualMachine *vm, Token **rest, Token *tok,
                          Initializer *init);
 static void struct_initializer2(VirtualMachine *vm, Token **rest, Token *tok,
-                                Initializer *init, Member *mem);
+                                Initializer *init, Member *mem,
+                                bool continuing);
 
 // designation = ("[" const-expr "]" | "." ident)* "="? initializer
+// `cont` lets the elements after the designated one take the values that
+// follow; only the last index of a range does.
 static void designation(VirtualMachine *vm, Token **rest, Token *tok,
-                        Initializer *init) {
+                        Initializer *init, bool cont) {
     if (equal(tok, "[")) {
         if (vm->compiler.c_std < CCCC_STD_C99)
             warn_tok(vm, tok, CCCC_WARN_PEDANTIC,
@@ -710,9 +725,12 @@ static void designation(VirtualMachine *vm, Token **rest, Token *tok,
                          "initializer overrides prior initialization of "
                          "element [%d]",
                          i);
-            designation(vm, &tok2, tok, slot);
+            designation(vm, &tok2, tok, slot, cont && i == end);
         }
-        array_initializer2(vm, rest, tok2, init, begin + 1);
+        if (cont)
+            array_initializer2(vm, rest, tok2, init, end + 1);
+        else
+            *rest = tok2;
         return;
     }
 
@@ -724,18 +742,12 @@ static void designation(VirtualMachine *vm, Token **rest, Token *tok,
         if ((vm->compiler.warnings & CCCC_WARN_OVERRIDE_INIT) &&
             !is_anon_aggregate_member(mem) && init->children[mem->idx]->is_set)
             warn_override_init_member(vm, tok, mem);
-        designation(vm, &tok, tok, init->children[mem->idx]);
+        designation(vm, &tok, tok, init->children[mem->idx], cont);
         init->expr = NULL;
-
-        // TODO(#91): struct_initializer2 does not skip a leading ','.
-        // Only continue with struct_initializer2 if we're not immediately
-        // followed by another designator (which might re-designate the same
-        // nested struct) This allows {.tl.x = 10, .tl.y = 20} to work correctly
-        if (!equal(tok, ",") || !equal(tok->next, ".")) {
-            struct_initializer2(vm, rest, tok, init, mem->next);
-        } else {
+        if (cont)
+            struct_initializer2(vm, rest, tok, init, mem->next, true);
+        else
             *rest = tok;
-        }
         return;
     }
 
@@ -758,7 +770,7 @@ static void designation(VirtualMachine *vm, Token **rest, Token *tok,
             // not 'j', which was never set).
             warn_override_init_member(vm, tok, init->mem);
         init->mem = mem;
-        designation(vm, rest, tok, init->children[mem->idx]);
+        designation(vm, rest, tok, init->children[mem->idx], cont);
         return;
     }
 
@@ -792,7 +804,7 @@ static void array_initializer1(VirtualMachine *vm, Token **rest, Token *tok,
 
             Token *tok2;
             for (int j = begin; j <= end; j++)
-                designation(vm, &tok2, tok, array_slot(vm, init, j));
+                designation(vm, &tok2, tok, array_slot(vm, init, j), j == end);
             tok = tok2;
             i   = end;
             continue;
@@ -861,7 +873,7 @@ static void struct_initializer1(VirtualMachine *vm, Token **rest, Token *tok,
                 !is_anon_aggregate_member(mem) &&
                 init->children[mem->idx]->is_set)
                 warn_override_init_member(vm, tok, mem);
-            designation(vm, &tok, tok, init->children[mem->idx]);
+            designation(vm, &tok, tok, init->children[mem->idx], true);
             mem = mem->next;
             continue;
         }
@@ -887,9 +899,12 @@ static void struct_initializer1(VirtualMachine *vm, Token **rest, Token *tok,
 }
 
 // struct-initializer2 = initializer ("," initializer)*
+//
+// `continuing` means `tok` is at the ',' after an earlier member's value.
 static void struct_initializer2(VirtualMachine *vm, Token **rest, Token *tok,
-                                Initializer *init, Member *mem) {
-    bool first = true;
+                                Initializer *init, Member *mem,
+                                bool continuing) {
+    bool first = !continuing;
 
     for (; mem && !is_end(tok); mem = mem->next) {
         Token *start = tok;
@@ -939,7 +954,7 @@ static void union_initializer(VirtualMachine *vm, Token **rest, Token *tok,
                 // currently being designated.
                 warn_override_init_member(vm, tok, init->mem);
             init->mem = mem;
-            designation(vm, &tok, tok, init->children[mem->idx]);
+            designation(vm, &tok, tok, init->children[mem->idx], true);
             if (equal(tok, ",") && equal(tok->next, ".")) {
                 tok = tok->next;
                 continue;
@@ -979,9 +994,21 @@ static void initializer2(VirtualMachine *vm, Token **rest, Token *tok,
                          Initializer *init) {
     init->is_set = true;
 
-    // TODO(#92): a braced string takes the element-wise path below.
-    if (init->ty->kind == TY_ARRAY && tok->kind == TK_STR) {
+    if (string_inits(vm, init->ty, tok)) {
         string_initializer(vm, rest, tok, init);
+        return;
+    }
+
+    // `{"abc"}`, but not `{"abc"[0], 'b'}`.
+    if (equal(tok, "{") && tok->next->kind == TK_STR &&
+        (equal(tok->next->next, ",") || equal(tok->next->next, "}")) &&
+        string_inits(vm, init->ty, tok->next)) {
+        string_initializer(vm, &tok, tok->next, init);
+        if (!is_end(tok))
+            warn_tok(vm, tok->next, CCCC_WARN_EXCESS_INIT,
+                     "excess elements in char array initializer");
+        while (!consume_end(rest, tok))
+            tok = skip_excess_element(vm, skip(vm, tok, ","));
         return;
     }
 
@@ -1020,7 +1047,8 @@ static void initializer2(VirtualMachine *vm, Token **rest, Token *tok,
             return;
         }
 
-        struct_initializer2(vm, rest, tok, init, type_agg(init->ty)->members);
+        struct_initializer2(vm, rest, tok, init, type_agg(init->ty)->members,
+                            false);
         return;
     }
 

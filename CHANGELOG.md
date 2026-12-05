@@ -7,6 +7,14 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: a positional initializer after a designator chain, as in `{[2].x = 1, 7}`, parses.
+
+- Fixed: values after a range designator fill only past the last index of the range.
+
+- Fixed: a braced string literal, as in `{"abc"}`, initializes the whole character array.
+
+- Fixed: a string literal initializing an array of another element width is an error, and `char *a[][1] = {"ab"}` compiles.
+
 - Added: pragma handlers. `[[cccc::comptime(pragma("ns", "name"))]]` on a comptime function handles `#pragma ns name`, as a line or a `begin`/`end` block. See `docs/macros-pragmas.md`.
 
 - Added: `#pragma cccc reader name` passes a reader a raw block, or with a quoted path a whole file.

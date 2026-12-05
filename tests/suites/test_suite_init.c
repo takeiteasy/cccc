@@ -737,4 +737,131 @@ int test_unsized_array_length(void) {
     return 42;
 }
 
+// A positional value after a designator chain goes to the next member.
+struct tc_chain_p {
+    int x, y;
+};
+struct tc_chain_w {
+    struct tc_chain_p p[2];
+    int               z;
+};
+struct tc_chain_deep {
+    struct {
+        struct {
+            int c, d;
+        } b;
+        int e;
+    } a;
+};
+
+static struct tc_chain_p    tc_chain_g_q[4] = {[2].x = 1, 7, 8};
+static struct tc_chain_w    tc_chain_g_w    = {.p[0].x = 1, 2, 3};
+static struct tc_chain_p    tc_chain_g_r[3] = {[2].x = 1, [0].y = 3};
+static struct tc_chain_deep tc_chain_g_d    = {.a.b.c = 1, 2, 3};
+
+[[cccc::test(return = 42)]]
+int test_positional_after_designator_chain(void) {
+    struct tc_chain_p    q[4] = {[2].x = 1, 7, 8};
+    struct tc_chain_w    w    = {.p[0].x = 1, 2, 3};
+    struct tc_chain_p    r[3] = {[2].x = 1, [0].y = 3};
+    struct tc_chain_deep d    = {.a.b.c = 1, 2, 3};
+
+    if (q[2].y != 7 || q[3].x != 8)
+        return 1;
+    if (w.p[0].y != 2 || w.p[1].x != 3 || w.z)
+        return 2;
+    if (r[2].x != 1 || r[0].y != 3)
+        return 3;
+    if (d.a.b.d != 2 || d.a.e != 3)
+        return 4;
+    if (tc_chain_g_q[2].y != 7 || tc_chain_g_q[3].x != 8)
+        return 5;
+    if (tc_chain_g_w.p[0].y != 2 || tc_chain_g_w.p[1].x != 3 ||
+        tc_chain_g_w.z)
+        return 6;
+    if (tc_chain_g_r[2].x != 1 || tc_chain_g_r[0].y != 3)
+        return 7;
+    if (tc_chain_g_d.a.b.d != 2 || tc_chain_g_d.a.e != 3)
+        return 8;
+    return 42;
+}
+
+// Only the last index of a range takes the values that follow.
+struct tc_range_s {
+    int p[4];
+};
+
+static struct tc_chain_p tc_range_g_q[3]    = {[0 ... 1].x = 1, 7};
+static int               tc_range_g_a[3][2] = {[0 ... 1][0] = 1, 2};
+static struct tc_range_s tc_range_g_s       = {.p[0 ... 1] = 5, 9};
+
+[[cccc::test(return = 42)]]
+int test_range_designator_continuation(void) {
+    struct tc_chain_p q[3]    = {[0 ... 1].x = 1, 7};
+    int               a[3][2] = {[0 ... 1][0] = 1, 2};
+    struct tc_range_s s       = {.p[0 ... 1] = 5, 9};
+
+    if (q[0].x != 1 || q[0].y || q[1].x != 1 || q[1].y != 7)
+        return 1;
+    if (a[0][0] != 1 || a[0][1] || a[1][0] != 1 || a[1][1] != 2)
+        return 2;
+    if (s.p[0] != 5 || s.p[1] != 5 || s.p[2] != 9 || s.p[3])
+        return 3;
+    if (tc_range_g_q[0].y || tc_range_g_q[1].y != 7)
+        return 4;
+    if (tc_range_g_a[0][1] || tc_range_g_a[1][1] != 2)
+        return 5;
+    if (tc_range_g_s.p[1] != 5 || tc_range_g_s.p[2] != 9)
+        return 6;
+    return 42;
+}
+
+// A string literal in braces initializes the whole character array.
+struct tc_bstr_s {
+    char m[4];
+    int  z;
+};
+
+static char             tc_bstr_g_s[]     = {"abc"};
+static char             tc_bstr_g_t[4]    = {"abc"};
+static __WCHAR_TYPE__   tc_bstr_g_w[]     = {L"ab"};
+static char             tc_bstr_g_a[2][4] = {{"ab"}, {"cd"}};
+static struct tc_bstr_s tc_bstr_g_v       = {{"xy"}, 5};
+
+[[cccc::test(return = 42)]]
+int test_braced_string_init(void) {
+    char             s[]     = {"abc"};
+    char             c[]     = {"abc",};
+    char             t[4]    = {"abc"};
+    __WCHAR_TYPE__   w[]     = {L"ab"};
+    char             a[2][4] = {{"ab"}, {"cd"}};
+    struct tc_bstr_s v       = {{"xy"}, 5};
+    char             e[2]    = {"ab"[1], 0};
+    char            *p[]     = {"q"};
+    char            *pp[][1] = {"ab"};
+
+    if (sizeof s != 4 || s[2] != 'c' || sizeof c != 4)
+        return 1;
+    if (t[0] != 'a' || t[3])
+        return 2;
+    if (sizeof w != 3 * sizeof w[0] || w[1] != L'b')
+        return 3;
+    if (a[0][0] != 'a' || a[1][0] != 'c')
+        return 4;
+    if (v.m[1] != 'y' || v.z != 5)
+        return 5;
+    if (e[0] != 'b' || e[1])
+        return 6;
+    if (p[0][0] != 'q' || pp[0][0][1] != 'b')
+        return 7;
+    if (sizeof tc_bstr_g_s != 4 || tc_bstr_g_t[0] != 'a')
+        return 8;
+    if (sizeof tc_bstr_g_w != 3 * sizeof w[0] || tc_bstr_g_w[1] != L'b')
+        return 9;
+    if (tc_bstr_g_a[1][0] != 'c' || tc_bstr_g_v.m[0] != 'x' ||
+        tc_bstr_g_v.z != 5)
+        return 10;
+    return 42;
+}
+
 #pragma cccc suite end
