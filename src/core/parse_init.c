@@ -1963,6 +1963,8 @@ void gvar_initializer(VirtualMachine *vm, Token **rest, Token *tok, Obj *var) {
     // write_gvar_data to cc_finalize_macro_gvar_inits (after cc_expand_macros).
     // This avoids premature compile_all_macros which would break ^^symbol
     // forward-reference lookups in other comptime functions (#613).
+    // TODO(#100): only a scalar is deferred; a call inside an array or struct
+    // initializer is reported as not constant.
     if (!var->is_constexpr && init->expr &&
         cc_expr_contains_macro_call(init->expr)) {
         // Temporarily borrow constexpr_init (unused for non-constexpr vars) to
