@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Changed: a designator into a whole struct or union value, as in `{[0] = s, [0].x = 1}`, keeps the other members, bit-fields included, instead of zeroing them. A union keeps its bytes.
+
 - Fixed: `-Woverride-init` warns once for each overridden initializer, including `{[0] = 1, [0] = 2}`, overlapping ranges and a positional value over a designated element.
 
 - Fixed: an initializer that overrides an earlier one, as in `{[0] = {7, 8}, [0] = {1}}`, drops the values it replaces, including those of a union member switched away from.

@@ -988,8 +988,9 @@ int test_range_designator_elided_braces(void) {
     return 42;
 }
 
-// A later initializer replaces the subobject; a designator into it, or an
-// elided value, keeps what it does not name.
+// A later initializer replaces the subobject; a designator into it, a whole
+// struct or union value included, or an elided value keeps what it does not
+// name.
 struct tc_ovr_p {
     int x, y;
 };
@@ -1080,15 +1081,86 @@ int test_override_of_whole_value(void) {
         return 1;
     if (elided[0].x != 1 || elided[0].y != 2)
         return 2;
-    if (into[0].x != 1 || into[0].y)
+    if (into[0].x != 1 || into[0].y != 6)
         return 3;
     if (whole[0].x != 5 || whole[0].y != 6)
         return 4;
-    if (member.u.p.x || member.u.p.y != 9)
+    if (member.u.p.x != 5 || member.u.p.y != 9)
         return 5;
 
     int range[3] = {[0 ... 2] = tc_ovr_value(), [0] = {5}};
     if (tc_ovr_calls != 1 || range[0] != 5 || range[1] != 6 || range[2] != 6)
+        return 6;
+    return 42;
+}
+
+struct tc_ovr_s {
+    int             n;
+    struct tc_ovr_p in;
+    int             arr[3];
+    char            str[4];
+    unsigned        f : 3, g : 3;
+    int            *p, *q;
+};
+
+static int tc_ovr_x, tc_ovr_y, tc_ovr_z;
+#define TC_OVR_V                                                               \
+    (struct tc_ovr_s) {                                                        \
+        1, {2, 3}, {4, 5, 6}, "abc", 5, 6, &tc_ovr_x, &tc_ovr_y                \
+    }
+
+static struct tc_ovr_s tc_ovr_s_braced[1]  = {[0] = TC_OVR_V, [0].in = {7}};
+static struct tc_ovr_s tc_ovr_s_leaf[1]    = {
+    [0] = TC_OVR_V, [0].arr[1] = 9, [0].p = &tc_ovr_z, [0].f = 1};
+static struct tc_ovr_s tc_ovr_s_cleared[1] = {
+    [0] = TC_OVR_V, [0].str = "z", [0].q = 0, [0].g = 0, [0].arr = {7}};
+
+static int tc_ovr_braced_member(struct tc_ovr_s *s) {
+    return s->n == 1 && s->in.x == 7 && !s->in.y && s->arr[2] == 6 &&
+           s->f == 5 && s->g == 6 && s->p == &tc_ovr_x && s->q == &tc_ovr_y;
+}
+
+static int tc_ovr_leaves(struct tc_ovr_s *s) {
+    return s->in.x == 2 && s->arr[0] == 4 && s->arr[1] == 9 &&
+           s->arr[2] == 6 && s->p == &tc_ovr_z && s->q == &tc_ovr_y &&
+           s->f == 1 && s->g == 6 && s->str[2] == 'c';
+}
+
+static int tc_ovr_cleared(struct tc_ovr_s *s) {
+    return s->str[0] == 'z' && !s->str[2] && !s->q && !s->g && s->f == 5 &&
+           s->arr[0] == 7 && !s->arr[1] && !s->arr[2] && s->in.y == 3 &&
+           s->p == &tc_ovr_x;
+}
+
+static union tc_ovr_u tc_ovr_s_union[1] = {
+    [0] = (union tc_ovr_u){.p = {5, 6}}, [0].q.y = 9};
+
+[[cccc::test(return = 42)]]
+int test_designator_into_whole_value(void) {
+    struct tc_ovr_s v          = TC_OVR_V;
+    struct tc_ovr_s braced[1]  = {[0] = v, [0].in = {7}};
+    struct tc_ovr_s leaf[1]    = {
+        [0] = v, [0].arr[1] = 9, [0].p = &tc_ovr_z, [0].f = 1};
+    struct tc_ovr_s cleared[1] = {
+        [0] = v, [0].str = "z", [0].q = 0, [0].g = 0, [0].arr = {7}};
+    struct tc_ovr_s range[2]   = {[0 ... 1] = v, [1].n = 9};
+    union tc_ovr_u  su         = {.p = {5, 6}};
+    union tc_ovr_u  other[1]   = {[0] = su, [0].q.y = 9};
+    union tc_ovr_u  back[1]    = {[0] = su, [0].q.y = 9, [0].p.x = 1};
+
+    if (!tc_ovr_braced_member(&braced[0]) ||
+        !tc_ovr_braced_member(&tc_ovr_s_braced[0]))
+        return 1;
+    if (!tc_ovr_leaves(&leaf[0]) || !tc_ovr_leaves(&tc_ovr_s_leaf[0]))
+        return 2;
+    if (!tc_ovr_cleared(&cleared[0]) || !tc_ovr_cleared(&tc_ovr_s_cleared[0]))
+        return 3;
+    if (range[0].n != 1 || range[1].n != 9 || range[1].g != 6)
+        return 4;
+    if (other[0].q.x != 5 || other[0].q.y != 9 || tc_ovr_s_union[0].q.x != 5 ||
+        tc_ovr_s_union[0].q.y != 9)
+        return 5;
+    if (back[0].p.x != 1 || back[0].p.y)
         return 6;
     return 42;
 }

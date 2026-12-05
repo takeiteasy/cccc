@@ -190,9 +190,11 @@ struct Initializer {
     Token       *tok;
     bool         is_flexible;
     bool touched; // this slot or one inside it has been initialized
+    // The earlier contents were dropped, which matters inside a whole value.
+    bool replaced;
 
-    // If it's not an aggregate type and has an initializer,
-    // `expr` has an initialization expression.
+    // A scalar's value, or a struct or union's whole value, which designators
+    // in `children` then partly override.
     Node *expr;
 
     // If it's an initializer for an aggregate type (e.g. array or struct),

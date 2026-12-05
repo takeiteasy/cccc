@@ -504,10 +504,11 @@ static void share_value(Initializer *init, RangeValue *value) {
 static void reset_initializer(Initializer *init) {
     if (!init->touched)
         return;
-    init->touched = false;
-    init->expr  = NULL;
-    init->range = NULL;
-    init->mem   = NULL;
+    init->touched  = false;
+    init->replaced = false;
+    init->expr     = NULL;
+    init->range    = NULL;
+    init->mem      = NULL;
 
     if (!init->children)
         return;
@@ -533,10 +534,12 @@ static void reset_initializer(Initializer *init) {
 
 // Union members alias, so switching to one drops what it held before.
 static void select_member(Initializer *init, Member *mem) {
-    if (init->mem && init->mem != mem)
+    if (init->mem && init->mem != mem) {
         reset_initializer(init->children[mem->idx]);
-    init->mem  = mem;
-    init->expr = NULL;
+        init->expr     = NULL;
+        init->replaced = true;
+    }
+    init->mem = mem;
 }
 
 static Token *skip_excess_element(VirtualMachine *vm, Token *tok) {
@@ -838,7 +841,6 @@ static bool designation(VirtualMachine *vm, Token **rest, Token *tok,
         if (designation(vm, &tok, tok, init->children[mem->idx], cont) ||
             partial)
             warn_override_member(vm, at, name);
-        init->expr    = NULL;
         init->touched = true;
         if (cont)
             struct_initializer2(vm, rest, tok, init, mem->next, true);
@@ -1094,8 +1096,10 @@ static bool initializer2(VirtualMachine *vm, Token **rest, Token *tok,
     bool string  = string_inits(vm, init->ty, tok);
     bool touched = init->touched;
     // A braced list or a whole string replaces the subobject.
-    if (string || equal(tok, "{"))
+    if (string || equal(tok, "{")) {
         reset_initializer(init);
+        init->replaced = true;
+    }
     init->touched = true;
 
     if (string) {
@@ -1160,7 +1164,8 @@ static bool initializer2(VirtualMachine *vm, Token **rest, Token *tok,
         bool replaces = init->expr != NULL;
         if (replaces) {
             reset_initializer(init);
-            init->touched = true;
+            init->touched  = true;
+            init->replaced = true;
         }
         struct_initializer2(vm, rest, tok, init, type_agg(init->ty)->members,
                             false);
@@ -1192,13 +1197,15 @@ static bool initializer2(VirtualMachine *vm, Token **rest, Token *tok,
         bool replaces = init->expr != NULL;
         if (replaces) {
             reset_initializer(init);
-            init->touched = true;
+            init->touched  = true;
+            init->replaced = true;
         }
         // Otherwise, initialize the first member
         union_initializer(vm, rest, tok, init);
         return replaces;
     }
 
+    // TODO(#106): C23 empty braces are rejected here.
     if (equal(tok, "{")) {
         // An initializer for a scalar variable can be surrounded by
         // braces. E.g. `int x = {3};`. Handle that case.
@@ -1318,8 +1325,12 @@ static bool initializer_is_constexpr(VirtualMachine *vm, Initializer *init,
                                      Type *ty) {
     if (!init)
         return true;
-    if (init->expr)
-        return is_const_expr(vm, init->expr);
+    if (init->expr) {
+        if (!is_const_expr(vm, init->expr))
+            return false;
+        if (ty->kind != TY_STRUCT && ty->kind != TY_UNION)
+            return true;
+    }
     if (ty->kind == TY_ARRAY) {
         for (int i = 0; i < ty->array_len; i++)
             if (!initializer_is_constexpr(vm, init->children[i], ty->base))
@@ -1401,7 +1412,84 @@ static Node *range_element_value(VirtualMachine *vm, RangeValue *value,
 }
 
 static Node *create_lvar_init(VirtualMachine *vm, Initializer *init, Type *ty,
-                              InitDesg *desg, Token *tok) {
+                              InitDesg *desg, bool over, Token *tok);
+static Node *create_lvar_init_value(VirtualMachine *vm, Initializer *init,
+                                    Type *ty, InitDesg *desg, bool over,
+                                    Token *tok);
+
+// Clears a subobject inside a whole value, which the leading zero-fill of the
+// object no longer covers.
+static Node *zero_subobject(VirtualMachine *vm, Type *ty, InitDesg *desg,
+                            Token *tok) {
+    Node *lhs = init_desg_expr(vm, desg, tok);
+    if (desg->member && desg->member->is_bitfield)
+        return new_binary(vm, ND_ASSIGN, lhs, new_num(vm, 0, tok), tok);
+
+    Obj  *fn   = vm->compiler.builtin_memset;
+    Node *call = new_unary(vm, ND_FUNCALL, new_var_node(vm, fn, tok), tok);
+    call->func_ty = fn->ty;
+    call->ty      = fn->ty->return_ty;
+
+    Node *addr = new_unary(vm, ND_ADDR, lhs, tok);
+    add_type(vm, addr);
+    call->args       = new_cast(vm, addr, fn->ty->params);
+    call->args->next = new_cast(vm, new_num(vm, 0, tok), ty_int);
+    call->args->next->next =
+        new_cast(vm, new_num(vm, ty->size, tok), fn->ty->params->next->next);
+    return call;
+}
+
+static Node *create_member_inits(VirtualMachine *vm, Initializer *init,
+                                 Type *ty, InitDesg *desg, bool over,
+                                 Token *tok) {
+    if (ty->kind == TY_UNION) {
+        Member *mem = init->mem ? init->mem : type_agg(ty)->members;
+        if (!mem)
+            return new_node(vm, ND_NULL_EXPR, tok);
+        InitDesg desg2 = {desg, 0, mem};
+        return create_lvar_init(vm, init->children[mem->idx], mem->ty, &desg2,
+                                over, tok);
+    }
+
+    int nmem = 0;
+    for (Member *mem = type_agg(ty)->members; mem; mem = mem->next)
+        nmem++;
+    if (nmem == 0)
+        return new_node(vm, ND_NULL_EXPR, tok);
+    Node **items = malloc((size_t)nmem * sizeof(Node *));
+    if (!items)
+        error_tok(vm, tok, "out of memory building struct initializer");
+    int cnt = 0;
+    for (Member *mem = type_agg(ty)->members; mem; mem = mem->next) {
+        InitDesg desg2 = {desg, 0, mem};
+        Node    *rhs = create_lvar_init(vm, init->children[mem->idx], mem->ty,
+                                        &desg2, over, tok);
+        if (rhs->kind != ND_NULL_EXPR) // no-op; pre-zeroed by ND_MEMZERO
+            items[cnt++] = rhs;
+    }
+    Node *node = cnt ? balanced_comma(vm, items, 0, cnt, tok)
+                     : new_node(vm, ND_NULL_EXPR, tok);
+    free(items);
+    return node;
+}
+
+// `over` is set below a whole value, where unnamed parts keep its contents.
+static Node *create_lvar_init(VirtualMachine *vm, Initializer *init, Type *ty,
+                              InitDesg *desg, bool over, Token *tok) {
+    if (over && init->replaced && !(init->expr && ty->kind != TY_STRUCT &&
+                                    ty->kind != TY_UNION)) {
+        Node *zero = zero_subobject(vm, ty, desg, tok);
+        Node *rest = create_lvar_init_value(vm, init, ty, desg, false, tok);
+        return rest->kind == ND_NULL_EXPR
+                   ? zero
+                   : new_binary(vm, ND_COMMA, zero, rest, tok);
+    }
+    return create_lvar_init_value(vm, init, ty, desg, over, tok);
+}
+
+static Node *create_lvar_init_value(VirtualMachine *vm, Initializer *init,
+                                    Type *ty, InitDesg *desg, bool over,
+                                    Token *tok) {
     // Multi-dimensional VLA (#977): a nested row's own type is TY_VLA (e.g.
     // int v[n][m]'s outer dimension has a TY_VLA base), so a plain TY_ARRAY
     // recursion never reaches it -- this branch is what create_vla_init
@@ -1421,8 +1509,8 @@ static Node *create_lvar_init(VirtualMachine *vm, Initializer *init, Type *ty,
         int cnt = 0;
         for (int i = 0; i < cnt_children; i++) {
             InitDesg desg2 = {desg, i};
-            Node    *rhs =
-                create_lvar_init(vm, init->children[i], ty->base, &desg2, tok);
+            Node    *rhs   = create_lvar_init(vm, init->children[i], ty->base,
+                                              &desg2, over, tok);
             if (rhs->kind != ND_NULL_EXPR)
                 items[cnt++] = rhs;
         }
@@ -1447,8 +1535,8 @@ static Node *create_lvar_init(VirtualMachine *vm, Initializer *init, Type *ty,
         int cnt = 0;
         for (int i = 0; i < ty->array_len; i++) {
             InitDesg desg2 = {desg, i};
-            Node    *rhs =
-                create_lvar_init(vm, init->children[i], ty->base, &desg2, tok);
+            Node    *rhs   = create_lvar_init(vm, init->children[i], ty->base,
+                                              &desg2, over, tok);
             if (rhs->kind != ND_NULL_EXPR)
                 items[cnt++] = rhs;
         }
@@ -1458,37 +1546,8 @@ static Node *create_lvar_init(VirtualMachine *vm, Initializer *init, Type *ty,
         return node;
     }
 
-    if (ty->kind == TY_STRUCT && !init->expr) {
-        int nmem = 0;
-        for (Member *mem = type_agg(ty)->members; mem; mem = mem->next)
-            nmem++;
-        if (nmem == 0)
-            return new_node(vm, ND_NULL_EXPR, tok);
-        Node **items = malloc((size_t)nmem * sizeof(Node *));
-        if (!items)
-            error_tok(vm, tok, "out of memory building struct initializer");
-        int cnt = 0;
-        for (Member *mem = type_agg(ty)->members; mem; mem = mem->next) {
-            InitDesg desg2 = {desg, 0, mem};
-            Node *rhs = create_lvar_init(vm, init->children[mem->idx], mem->ty,
-                                         &desg2, tok);
-            if (rhs->kind != ND_NULL_EXPR) // no-op; pre-zeroed by ND_MEMZERO
-                items[cnt++] = rhs;
-        }
-        Node *node = cnt ? balanced_comma(vm, items, 0, cnt, tok)
-                         : new_node(vm, ND_NULL_EXPR, tok);
-        free(items);
-        return node;
-    }
-
-    if (ty->kind == TY_UNION && !init->expr) {
-        Member *mem = init->mem ? init->mem : type_agg(ty)->members;
-        if (!mem)
-            return new_node(vm, ND_NULL_EXPR, tok);
-        InitDesg desg2 = {desg, 0, mem};
-        return create_lvar_init(vm, init->children[mem->idx], mem->ty, &desg2,
-                                tok);
-    }
+    if ((ty->kind == TY_STRUCT || ty->kind == TY_UNION) && !init->expr)
+        return create_member_inits(vm, init, ty, desg, over, tok);
 
     if (!init->expr)
         return new_node(vm, ND_NULL_EXPR, tok);
@@ -1498,8 +1557,14 @@ static Node *create_lvar_init(VirtualMachine *vm, Initializer *init, Type *ty,
     if (shared && shared->expr == rhs && shared->uses > 1)
         rhs = range_element_value(vm, shared, ty, tok);
 
-    Node *lhs = init_desg_expr(vm, desg, tok);
-    return new_binary(vm, ND_ASSIGN, lhs, rhs, tok);
+    Node *lhs    = init_desg_expr(vm, desg, tok);
+    Node *assign = new_binary(vm, ND_ASSIGN, lhs, rhs, tok);
+    if (ty->kind != TY_STRUCT && ty->kind != TY_UNION)
+        return assign;
+    Node *rest = create_member_inits(vm, init, ty, desg, true, tok);
+    return rest->kind == ND_NULL_EXPR
+               ? assign
+               : new_binary(vm, ND_COMMA, assign, rest, tok);
 }
 
 static bool is_init_splice_expr(Node *expr) {
@@ -1633,7 +1698,7 @@ static Node *create_vla_init(VirtualMachine *vm, Initializer *init, Type *ty,
         return NULL;
 
     InitDesg desg = {NULL, 0, NULL, var};
-    return create_lvar_init(vm, init, ty, &desg, tok);
+    return create_lvar_init(vm, init, ty, &desg, false, tok);
 }
 
 // A variable definition with an initializer is a shorthand notation
@@ -1699,8 +1764,9 @@ static bool build_deferred_init_splice(VirtualMachine *vm, Initializer *init,
         InitDesg desg = {&base_desg, i};
         if (ty->kind == TY_STRUCT)
             desg.member = member_at_index(ty, i);
-        Node *rhs = create_lvar_init(vm, child, child->ty, &desg, tok);
-        node      = new_binary(vm, ND_COMMA, node, rhs, tok);
+        Node *rhs =
+            create_lvar_init(vm, child, child->ty, &desg, false, tok);
+        node = new_binary(vm, ND_COMMA, node, rhs, tok);
     }
 
     Node *tail = NULL;
@@ -1760,8 +1826,8 @@ Node *lvar_initializer(VirtualMachine *vm, Token **rest, Token *tok, Obj *var) {
     // not just wasteful: ND_MEMZERO lowers to MSET, which clobbers REG_A0/A2,
     // so every redundant memzero widens the call-argument clobber surface (see
     // contains_funcall in codegen.c). Restrict it to the types that need it.
-    Node *rhs          = create_lvar_init(vm, init, var->ty, &desg, tok);
-    Type *t            = var->ty;
+    Node *rhs = create_lvar_init(vm, init, var->ty, &desg, false, tok);
+    Type *t   = var->ty;
     bool  is_aggregate =
         t->kind == TY_STRUCT || t->kind == TY_UNION || t->kind == TY_ARRAY;
     if (!is_aggregate)
@@ -1798,28 +1864,50 @@ static void write_buf(char *buf, uint64_t val, int sz) {
         unreachable();
 }
 
+// True when a designator into a whole value rewrites the byte at `off`, so a
+// relocation the value had there no longer applies.
+static bool is_rewritten(Initializer *init, Type *ty, int off, bool root) {
+    bool aggregate = ty->kind == TY_STRUCT || ty->kind == TY_UNION;
+    if (!root && (init->replaced || init->expr))
+        return true;
+    if (ty->kind == TY_ARRAY) {
+        int i = off / ty->base->size;
+        return i < ty->array_len &&
+               is_rewritten(init->children[i], ty->base, off % ty->base->size,
+                            false);
+    }
+    if (!aggregate)
+        return false;
+    if (ty->kind == TY_UNION)
+        return init->mem && off < init->mem->ty->size &&
+               is_rewritten(init->children[init->mem->idx], init->mem->ty, off,
+                            false);
+    for (Member *mem = type_agg(ty)->members; mem; mem = mem->next)
+        if (!mem->is_bitfield && off >= mem->offset &&
+            off < mem->offset + mem->ty->size)
+            return is_rewritten(init->children[mem->idx], mem->ty,
+                                off - mem->offset, false);
+    return false;
+}
+
 static Relocation *write_gvar_data(VirtualMachine *vm, Relocation *cur,
                                    Initializer *init, Type *ty, char *buf,
                                    int offset) {
-    // An aggregate initialized from a whole-value expression rather
-    // than a brace-list -- a compound literal (which, thanks to
-    // in_const_gvar_init, always resolves here to a bare reference to an
-    // anonymous constant global) -- has no children[] to recurse into.
-    // GCC/clang extend constant-initializer folding to a compound literal's
-    // own (constant) elements, but NOT to an arbitrary global reference by
-    // value (`struct T x = y;` is rejected by real compilers even when y is
-    // itself constant-initialized), so this gates on is_compound_literal,
-    // not merely on having init_data. If the expression is such a
-    // reference, splice its bytes and relocations in directly; otherwise
-    // it's not something this compile-time serializer can evaluate (#720 --
-    // this used to silently leave the region zeroed for the compound-literal
-    // case instead of either working or erroring).
+    if (init->replaced && ty->size > 0)
+        memset(buf + offset, 0, ty->size);
+
+    // A whole value is only a constant as a compound literal, which here is a
+    // reference to an anonymous constant global: copy its bytes and
+    // relocations, then apply any designators over them. Copying another
+    // object by value is rejected, as gcc and clang do.
     if (init->expr && (ty->kind == TY_STRUCT || ty->kind == TY_UNION ||
                        ty->kind == TY_ARRAY)) {
         Node *src = init->expr;
         if (src->kind == ND_VAR && src->var && src->var->is_compound_literal) {
             memcpy(buf + offset, src->var->init_data, ty->size);
             for (Relocation *r = obj_init(src->var)->rel; r; r = r->next) {
+                if (is_rewritten(init, ty, r->offset, true))
+                    continue;
                 Relocation *nr =
                     arena_alloc(&vm->compiler.parser_arena, sizeof(Relocation));
                 memset(nr, 0, sizeof(Relocation));
@@ -1829,10 +1917,11 @@ static Relocation *write_gvar_data(VirtualMachine *vm, Relocation *cur,
                 cur->next  = nr;
                 cur        = nr;
             }
-            return cur;
+            // Fall through to the designators that override parts of it.
+        } else {
+            error_tok(vm, src->tok,
+                      "initializer element is not a compile-time constant");
         }
-        error_tok(vm, src->tok,
-                  "initializer element is not a compile-time constant");
     }
 
     if (ty->kind == TY_ARRAY) {
@@ -1847,7 +1936,7 @@ static Relocation *write_gvar_data(VirtualMachine *vm, Relocation *cur,
         for (Member *mem = type_agg(ty)->members; mem; mem = mem->next) {
             if (mem->is_bitfield) {
                 Node *expr = init->children[mem->idx]->expr;
-                if (!expr)
+                if (!expr && !init->children[mem->idx]->replaced)
                     continue;
 
                 char *loc = buf + offset + mem->offset;
@@ -1875,13 +1964,15 @@ static Relocation *write_gvar_data(VirtualMachine *vm, Relocation *cur,
                     int       value_words     = (mem->bit_width + 63) / 64;
                     uint64_t *newval = arena_alloc(&vm->compiler.parser_arena,
                                                    (size_t)container_words * 8);
-                    eval_wide(vm, expr, mem->ty, newval);
+                    memset(newval, 0, (size_t)container_words * 8);
+                    if (expr)
+                        eval_wide(vm, expr, mem->ty, newval);
                     __cccc_bitint_trunc(newval, value_words, mem->bit_width);
                     __cccc_bitfield_insert((unsigned char *)loc, newval,
                                            mem->bit_offset, mem->bit_width);
                 } else {
                     uint64_t oldval = read_buf(loc, mem->ty->size);
-                    uint64_t newval = eval(vm, expr);
+                    uint64_t newval = expr ? eval(vm, expr) : 0;
                     // #1122: (1L << 64) is UB (and, being `1L`, was already
                     // wrong on an LP64 host for bit_width==63/64 -- the sign
                     // bit of the shift result overlaps the arithmetic).
@@ -1890,8 +1981,8 @@ static Relocation *write_gvar_data(VirtualMachine *vm, Relocation *cur,
                     uint64_t mask = mem->bit_width >= 64
                                         ? ~0ULL
                                         : ((1ULL << mem->bit_width) - 1);
-                    uint64_t combined =
-                        oldval | ((newval & mask) << mem->bit_offset);
+                    uint64_t combined = (oldval & ~(mask << mem->bit_offset)) |
+                                        ((newval & mask) << mem->bit_offset);
                     write_buf(loc, combined, mem->ty->size);
                 }
             } else {

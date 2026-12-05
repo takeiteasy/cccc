@@ -27,6 +27,7 @@ int64_t eval(VirtualMachine *vm, Node *node) {
     return eval2(vm, node, NULL);
 }
 
+// TODO(#105): a member of a whole struct value has no initializer of its own.
 static Initializer *constexpr_init_for_node(Node *node) {
     if (!node)
         return NULL;
