@@ -437,6 +437,9 @@ static int run_native_backend(VirtualMachine *vm, Obj *prog,
     // -c=generated output compiled by hand still needs the flag passed
     // explicitly (documented in docs/native.md).
     argv_push(&cc_args, "-fsigned-char");
+    // The VM never fuses `a*b+c`; gcc and clang do by default where the
+    // target has the instruction.
+    argv_push(&cc_args, "-ffp-contract=off");
     // The front end already diagnosed the program under cccc's own -W
     // options; host warnings about the generated C are noise.
     argv_push(&cc_args, "-w");
