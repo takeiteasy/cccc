@@ -1,12 +1,12 @@
 # src/core reaches the comptime engine only through src/core/parse_site.c and
 # the ComptimeVmHooks table: no core object leaves a symbol undefined that the
 # engine's files define (bar the seam named below).
-# TODO(#72): the plain -std=c23 compile below fails on glibc
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 . "$(dirname "$0")/lib.sh"
 
 if cc -std=c23 -x c -E /dev/null >/dev/null 2>&1; then STD=c23; else STD=c2x; fi
-CFLAGS="-std=$STD -w -O0 -I$ROOT/src -I$ROOT/src/core -I$ROOT/src/cccc $(pkg-config --cflags libffi 2>/dev/null)"
+[ "$(uname -s)" = Darwin ] || FEATURE="-D_DEFAULT_SOURCE -D_POSIX_C_SOURCE=200809L"
+CFLAGS="-std=$STD $FEATURE -w -O0 -I$ROOT/src -I$ROOT/src/core -I$ROOT/src/cccc $(pkg-config --cflags libffi 2>/dev/null)"
 cd "$ROOT" || exit 2
 mkdir "$TMP/core" "$TMP/cccc"
 for f in src/core/*.c; do
