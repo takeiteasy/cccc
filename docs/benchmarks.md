@@ -31,6 +31,19 @@ The VM is 1.05x to 2.5x slower than Lua (1.6x on the geometric mean) and 11x to 
 
 `-c=native` hands the program to a host compiler and runs at native speed.
 
+## Compile time
+
+Seconds to compile and run `int f(int x) { return x + x + ... + x; }`, a release-built `cccc`, Apple M1:
+
+| Terms | Seconds |
+|---|---|
+| 2,500 | 0.02 |
+| 5,000 | 0.02 |
+| 10,000 | 0.04 |
+| 20,000 | 0.10 |
+
+Compile time grows linearly with the length of an operator chain.
+
 ## Memory
 
 Peak memory, measured by `tools/bench.py` as the maximum resident set of each process (the footprint on macOS, which counts compressed pages).

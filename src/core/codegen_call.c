@@ -57,9 +57,55 @@ static bool is_wide_bitint_helper_op(Node *node) {
     }
 }
 
+_Thread_local WalkMemo cg_funcall_memo, cg_fold_memo;
+static _Thread_local int g_memo_depth;
+
+void *walk_memo_get(WalkMemo *m, const Node *n) {
+    return g_memo_depth ? hashmap_get_int(&m->map, (long long)(intptr_t)n)
+                        : NULL;
+}
+
+void walk_memo_put(WalkMemo *m, const Node *n, void *val, long work_since) {
+    if (g_memo_depth && m->work - work_since >= WALK_MEMO_MIN)
+        hashmap_put_int(&m->map, (long long)(intptr_t)n, val);
+}
+
+void walk_memo_begin(void) {
+    g_memo_depth++;
+}
+
+void walk_memo_end(void) {
+    if (--g_memo_depth == 0)
+        walk_memo_reset();
+}
+
+// Also called when a codegen error abandons the thread mid-function.
+void walk_memo_reset(void) {
+    g_memo_depth = 0;
+    hashmap_deinit_borrowed(&cg_funcall_memo.map);
+    hashmap_deinit_borrowed(&cg_fold_memo.map);
+    memset(&cg_funcall_memo, 0, sizeof cg_funcall_memo);
+    memset(&cg_fold_memo, 0, sizeof cg_fold_memo);
+}
+
+static bool contains_funcall_walk(Node *node);
+
+// Codegen asks this about every level of a long operator chain, which would
+// walk the same subtree at each level.
 bool contains_funcall(Node *node) {
     if (!node)
         return false;
+    void *known = walk_memo_get(&cg_funcall_memo, node);
+    if (known)
+        return known == (void *)2;
+    long since = cg_funcall_memo.work;
+    bool found = contains_funcall_walk(node);
+    walk_memo_put(&cg_funcall_memo, node, (void *)(intptr_t)(found ? 2 : 1), since);
+    return found;
+}
+
+static bool contains_funcall_walk(Node *node) {
+    cg_funcall_memo.work++;
 
     if (node->kind == ND_FUNCALL || node->kind == ND_BLOCK_CALL)
         return true;

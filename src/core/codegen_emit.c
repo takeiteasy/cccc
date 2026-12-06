@@ -1324,8 +1324,24 @@ static bool int_constant(Node *node, long long *value) {
 // The value of an integer expression made only of constants, computed as the
 // VM would. Anything that could trap or has no defined result (a zero divisor,
 // an out-of-range shift count) is left to run.
+static bool fold_int_walk(Node *node, long long *value);
+
+// Only a failure is remembered: a success is folded once at the top.
 static bool fold_int(Node *node, long long *value) {
-    if (!node || !node->ty || !is_integer(node->ty) ||
+    if (!node)
+        return false;
+    if (walk_memo_get(&cg_fold_memo, node))
+        return false;
+    long since = cg_fold_memo.work;
+    bool ok    = fold_int_walk(node, value);
+    if (!ok)
+        walk_memo_put(&cg_fold_memo, node, (void *)1, since);
+    return ok;
+}
+
+static bool fold_int_walk(Node *node, long long *value) {
+    cg_fold_memo.work++;
+    if (!node->ty || !is_integer(node->ty) ||
         node->ty->kind == TY_BITINT || node->ty->size > 8)
         return false;
     long long a, b;

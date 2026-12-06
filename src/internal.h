@@ -1508,6 +1508,22 @@ void cccc_host_native_leave(void);
 // host_backtrace.c
 //
 
+// Memo of a pure walk over an expression tree, keyed by node. Only a walk that
+// did WALK_MEMO_MIN nodes of work is recorded, so a small expression never
+// touches the map while a long operator chain is walked once. Active only
+// inside gen_function, which clears it.
+#define WALK_MEMO_MIN 64
+typedef struct {
+    HashMap map;
+    long    work; // nodes walked so far on this thread
+} WalkMemo;
+extern _Thread_local WalkMemo cg_funcall_memo, cg_fold_memo;
+void *walk_memo_get(WalkMemo *m, const Node *n);
+void  walk_memo_put(WalkMemo *m, const Node *n, void *val, long work_since);
+void  walk_memo_begin(void);
+void  walk_memo_end(void);
+void  walk_memo_reset(void);
+
 // Run fn(arg) on a 256 MB lazily committed thread stack, for deep recursion.
 // An error raised inside is re-raised on the caller's stack.
 void cc_on_large_stack(VirtualMachine *vm, void (*fn)(void *), void *arg);

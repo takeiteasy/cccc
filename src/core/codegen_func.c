@@ -133,7 +133,15 @@ void cc_free_local_sets(VirtualMachine *vm, Obj *prog) {
             }
 }
 
+static void gen_function_body(VirtualMachine *vm, Obj *fn);
+
 void gen_function(VirtualMachine *vm, Obj *fn) {
+    walk_memo_begin();
+    gen_function_body(vm, fn);
+    walk_memo_end();
+}
+
+static void gen_function_body(VirtualMachine *vm, Obj *fn) {
     if (!fn->is_function || !obj_fn(fn)->body)
         return;
 

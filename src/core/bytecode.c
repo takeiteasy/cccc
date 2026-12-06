@@ -122,8 +122,10 @@ static void *large_stack_thread(void *p) {
         job->vm->error_jmp_buf = &jb;
     if (setjmp(jb) == 0)
         job->fn(job->arg);
-    else
+    else {
         job->failed = true;
+        walk_memo_reset();
+    }
     return NULL;
 }
 
