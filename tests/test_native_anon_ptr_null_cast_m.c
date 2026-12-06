@@ -1,8 +1,8 @@
 // CCCC_FLAGS: -m
-// CCCC_EXPECT_STDOUT: p\.items = \(\(void \*\)0\)
+// CCCC_EXPECT_STDOUT: __builtin_memset\(&p, 0, sizeof\(p\)\)
 // CCCC_REJECT_STDOUT: \(struct \{
-// A `{0}` initializer's null store to a pointer-to-anonymous-struct member is
-// not cast to a fresh anonymous struct type.
+// A `{0}` initializer needs no store to a pointer-to-anonymous-struct member,
+// so no fresh anonymous struct type is cast to.
 #include "fixtures/anon_member_ptr.h"
 
 int main(void) {

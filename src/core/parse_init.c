@@ -546,6 +546,14 @@ static void select_member(Initializer *init, Member *mem) {
     init->mem = mem;
 }
 
+// The first member from `mem` on that takes a value: an unnamed bit-field is
+// padding.
+static Member *initializable_member(Member *mem) {
+    while (mem && mem->is_bitfield && !mem->name)
+        mem = mem->next;
+    return mem;
+}
+
 static Token *skip_excess_element(VirtualMachine *vm, Token *tok) {
     if (equal(tok, "{")) {
         tok = skip_excess_element(vm, tok->next);
@@ -953,7 +961,7 @@ static void struct_initializer1(VirtualMachine *vm, Token **rest, Token *tok,
                                 Initializer *init) {
     tok                   = skip(vm, tok, "{");
 
-    Member *mem           = type_agg(init->ty)->members;
+    Member *mem           = initializable_member(type_agg(init->ty)->members);
     bool    first         = true;
     bool    warned_excess = false;
 
@@ -971,7 +979,7 @@ static void struct_initializer1(VirtualMachine *vm, Token **rest, Token *tok,
             Token *at   = tok;
             if (designation(vm, &tok, tok, init->children[mem->idx], true))
                 warn_override_member(vm, at, name);
-            mem = mem->next;
+            mem = initializable_member(mem->next);
             continue;
         }
 
@@ -985,7 +993,7 @@ static void struct_initializer1(VirtualMachine *vm, Token **rest, Token *tok,
             Token *at = tok;
             if (initializer2(vm, &tok, tok, init->children[mem->idx]))
                 warn_override_member(vm, at, mem->name);
-            mem = mem->next;
+            mem = initializable_member(mem->next);
         } else {
             if (!warned_excess) {
                 warned_excess = true;
@@ -1005,7 +1013,8 @@ static void struct_initializer2(VirtualMachine *vm, Token **rest, Token *tok,
                                 bool continuing) {
     bool first = !continuing;
 
-    for (; mem && !is_end(tok); mem = mem->next) {
+    for (mem = initializable_member(mem); mem && !is_end(tok);
+         mem = initializable_member(mem->next)) {
         Token *start = tok;
 
         if (!first)
@@ -1064,7 +1073,7 @@ static void union_initializer(VirtualMachine *vm, Token **rest, Token *tok,
         return;
     }
 
-    Member *first = type_agg(init->ty)->members;
+    Member *first = initializable_member(type_agg(init->ty)->members);
     if (!first) {
         if (equal(tok, "{")) {
             tok   = skip(vm, tok->next, "}");
@@ -1077,16 +1086,19 @@ static void union_initializer(VirtualMachine *vm, Token **rest, Token *tok,
         warn_member_switch(vm, tok, init, first);
     select_member(init, first);
 
-    // TODO(#106): empty braces are rejected for a non-empty union.
+    if (equal(tok, "{") && equal(tok->next, "}")) {
+        *rest = tok->next->next;
+        return;
+    }
     if (equal(tok, "{")) {
         warn_member_assign(vm, tok->next, init->ty);
-        initializer2(vm, &tok, tok->next, init->children[0]);
+        initializer2(vm, &tok, tok->next, init->children[first->idx]);
         consume(vm, &tok, tok, ",");
         *rest = skip(vm, tok, "}");
     } else {
         warn_member_assign(vm, tok, init->ty);
         Token *at = tok;
-        if (initializer2(vm, rest, tok, init->children[0]))
+        if (initializer2(vm, rest, tok, init->children[first->idx]))
             warn_override_member(vm, at, first->name);
     }
 }
@@ -1210,7 +1222,16 @@ static bool initializer2(VirtualMachine *vm, Token **rest, Token *tok,
         return replaces;
     }
 
-    // TODO(#106): C23 empty braces are rejected here.
+    if (equal(tok, "{") && equal(tok->next, "}")) {
+        Node *zero = new_num(vm, 0, tok);
+        if (init->ty->kind == TY_NULLPTR_T)
+            zero->ty = ty_nullptr_t;
+        init->expr = init->ty->kind == TY_NULLPTR_T
+                         ? zero
+                         : new_cast(vm, zero, init->ty);
+        *rest      = tok->next->next;
+        return touched;
+    }
     if (equal(tok, "{")) {
         // An initializer for a scalar variable can be surrounded by
         // braces. E.g. `int x = {3};`. Handle that case.
@@ -1444,11 +1465,25 @@ static Node *zero_subobject(VirtualMachine *vm, Type *ty, InitDesg *desg,
     return call;
 }
 
+// Whether storing `value` into a `ty` object leaves the bytes the
+// zero-fill of the enclosing aggregate already wrote.
+static bool is_zero_fill(Node *value, Type *ty) {
+    if (is_decimal(ty) || is_complex(ty))
+        return false;
+    while (value->kind == ND_CAST && value->lhs)
+        value = value->lhs;
+    if (value->kind != ND_NUM || is_decimal(value->ty))
+        return false;
+    long double fval = node_lit(value)->fval;
+    return value->val == 0 && fval == 0 && !signbit(fval);
+}
+
 static Node *create_member_inits(VirtualMachine *vm, Initializer *init,
                                  Type *ty, InitDesg *desg, bool over,
                                  Token *tok) {
     if (ty->kind == TY_UNION) {
-        Member *mem = init->mem ? init->mem : type_agg(ty)->members;
+        Member *mem =
+            init->mem ? init->mem : initializable_member(type_agg(ty)->members);
         if (!mem)
             return new_node(vm, ND_NULL_EXPR, tok);
         InitDesg desg2 = {desg, 0, mem};
@@ -1562,6 +1597,11 @@ static Node *create_lvar_init_value(VirtualMachine *vm, Initializer *init,
     if (shared && shared->expr == rhs && shared->uses > 1)
         rhs = range_element_value(vm, shared, ty, tok);
 
+    // Below the root, the leading zero-fill already wrote it.
+    if (!over && desg->next && ty->kind != TY_STRUCT && ty->kind != TY_UNION &&
+        is_zero_fill(rhs, ty))
+        return new_node(vm, ND_NULL_EXPR, tok);
+
     Node *lhs    = init_desg_expr(vm, desg, tok);
     Node *assign = new_binary(vm, ND_ASSIGN, lhs, rhs, tok);
     if (ty->kind != TY_STRUCT && ty->kind != TY_UNION)
@@ -1591,11 +1631,37 @@ static Member *member_at_index(Type *ty, int idx) {
     return NULL;
 }
 
+// The k-th member that takes a value.
+static Member *initializable_at(Type *ty, int k) {
+    for (Member *mem = initializable_member(type_agg(ty)->members); mem;
+         mem = initializable_member(mem->next))
+        if (k-- == 0)
+            return mem;
+    return NULL;
+}
+
+static int initializable_count(Type *ty) {
+    int n = 0;
+    for (Member *mem = initializable_member(type_agg(ty)->members); mem;
+         mem = initializable_member(mem->next))
+        n++;
+    return n;
+}
+
+// How many members that take a value come before member `idx`.
+static int initializable_before(Type *ty, int idx) {
+    int n = 0;
+    for (Member *mem = initializable_member(type_agg(ty)->members);
+         mem && mem->idx < idx; mem = initializable_member(mem->next))
+        n++;
+    return n;
+}
+
 static Node *init_lhs_at(VirtualMachine *vm, Obj *var, Type *ty, int idx,
                          Token *tok) {
     InitDesg base_desg = {NULL, 0, NULL, var};
     if (ty->kind == TY_STRUCT) {
-        Member *mem = member_at_index(ty, idx);
+        Member *mem = initializable_at(ty, idx);
         if (!mem)
             return NULL;
         InitDesg desg = {&base_desg, 0, mem};
@@ -1638,8 +1704,7 @@ Node *node_expand_init_splice(VirtualMachine *vm, Node *splice, Node *chain) {
 
     int capacity = 0;
     if (ty->kind == TY_STRUCT) {
-        for (Member *mem = type_agg(ty)->members; mem; mem = mem->next)
-            capacity++;
+        capacity = initializable_count(ty);
     } else if (ty->kind == TY_ARRAY) {
         if (splice->init_inferred_array) {
             int len = start + splice_count + tail_count;
@@ -1785,7 +1850,9 @@ static bool build_deferred_init_splice(VirtualMachine *vm, Initializer *init,
     splice->var                 = var;
     splice->lhs                 = placeholder;
     node_ctl_mut(vm, splice)->init_tail        = tail;
-    node_ctl_mut(vm, splice)->init_start_index = splice_idx;
+    node_ctl_mut(vm, splice)->init_start_index =
+        ty->kind == TY_STRUCT ? initializable_before(ty, splice_idx)
+                              : splice_idx;
     splice->init_inferred_array = inferred_array;
 
     *out                        = new_binary(vm, ND_COMMA, node, splice, tok);

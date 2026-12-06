@@ -1440,6 +1440,17 @@ static void serialize_init_bytes(FILE *f, VirtualMachine *vm,
         return;
     }
 
+    // The host owns the layout, so its members cannot be named; zero needs none.
+    if (type_layout_is_host_owned(ctx, ty, 0)) {
+        bool zero = true;
+        for (int i = offset; zero && i < offset + ty->size; i++)
+            zero = var->init_data[i] == 0 && !serialize_find_reloc(var, i);
+        if (zero) {
+            fprintf(f, "{ 0 }");
+            return;
+        }
+    }
+
     switch (ty->kind) {
         case TY_ARRAY:
             if (ty->base->kind == TY_CHAR &&

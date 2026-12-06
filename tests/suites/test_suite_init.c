@@ -1165,4 +1165,64 @@ int test_designator_into_whole_value(void) {
     return 42;
 }
 
+// Unnamed bit-fields take no initializer; empty braces zero any object.
+struct tc_unnamed_bf {
+    int : 3;
+    int x;
+    int : 5;
+    int y;
+};
+struct tc_unnamed_bf_z {
+    int a;
+    int : 0;
+    int b;
+};
+union tc_unnamed_bf_u {
+    int : 3;
+    int x;
+};
+struct tc_unnamed_bf_anon {
+    int : 3;
+    union {
+        int p;
+        int q;
+    };
+};
+union tc_empty_u {
+    int  a;
+    char buf[64];
+};
+static struct tc_unnamed_bf tc_unnamed_bf_g = {1, 2};
+static union tc_empty_u     tc_empty_u_g    = {};
+
+[[cccc::test(return = 42)]]
+int test_init_unnamed_bitfield_and_empty_braces(void) {
+    struct tc_unnamed_bf      s    = {1, 2};
+    struct tc_unnamed_bf      d    = {.x = 1, 2};
+    struct tc_unnamed_bf     *p    = &(struct tc_unnamed_bf){3, 4};
+    struct tc_unnamed_bf_z    z    = {1, 2};
+    union tc_unnamed_bf_u     u    = {5};
+    struct tc_unnamed_bf_anon anon = {7};
+    union tc_empty_u          e    = {};
+    union tc_empty_u          f    = {.buf = {1}};
+    int                       i    = {};
+    double                    dbl  = {};
+    int                      *ptr  = {};
+    int                      *arr[2] = {[1] = {}};
+
+    if (tc_unnamed_bf_g.x != 1 || tc_unnamed_bf_g.y != 2)
+        return 1;
+    if (s.x != 1 || s.y != 2 || d.x != 1 || d.y != 2)
+        return 2;
+    if (p->x != 3 || p->y != 4 || z.b != 2 || u.x != 5 || anon.p != 7)
+        return 3;
+    if (e.a != 0 || e.buf[63] != 0 || tc_empty_u_g.buf[63] != 0)
+        return 4;
+    if (f.buf[0] != 1)
+        return 5;
+    if (i != 0 || dbl != 0 || ptr || arr[0] || arr[1])
+        return 6;
+    return 42;
+}
+
 #pragma cccc suite end

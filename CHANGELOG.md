@@ -7,6 +7,12 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: positional initializers skip unnamed bit-fields, so `struct { int : 3; int x; } s = {1};` sets `x`; this also holds for a union's first member and for `$@k` initializer splices.
+
+- Fixed: C23 empty braces initialize a union (`union { int a; char buf[64]; } u = {};`) and a scalar (`int a = {};`, `int *p[1] = {[0] = {}};`).
+
+- Fixed: zero initializers of host-owned types (`fenv_t`, `mbstate_t`, `max_align_t`) compile under `-c=native` as arrays, union members, compound literals and statics; a non-zero initializer of one is reported by cccc.
+
 - Fixed: `-c=native` output steps pointer arithmetic and global initializers over host-sized types (`max_align_t`, `mbstate_t`, `fpos_t`) by the host's `sizeof`, so arrays of them index correctly under gcc on macOS and with glibc.
 
 - Fixed: the build accepts gcc 13, which only knows `-std=c2x`.
