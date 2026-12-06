@@ -207,7 +207,12 @@ static Token *macro_parent(Token *tok) {
     if (!tok->origin || tok->from_arg || tok_rare(tok)->expansion ||
         tok_rare(tok)->src_site)
         return NULL;
-    return tok->origin;
+    // A comptime copy of a token links to the token it was copied from, which
+    // is spelled in the same place and is no invocation.
+    Token *parent = tok->origin;
+    while (parent && parent->loc == tok->loc && parent->file == tok->file)
+        parent = parent->origin;
+    return parent;
 }
 
 // The token a diagnostic reports its location at: a macro body token is
