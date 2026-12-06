@@ -773,9 +773,7 @@ Type *complex_type_for(VirtualMachine *vm, Type *base) {
 
 // Integer promotion: Convert types smaller than int to int (C99 6.3.1.1)
 // char, short, and bit-fields promote to int if all values fit, else unsigned
-// int
-// TODO: a bit-field's width is not seen, so a narrow unsigned one does not
-// promote to int (#112).
+// int. A bit-field's width is on its member, so see promoted_type().
 static Type *integer_promotion(Type *ty) {
     // Don't promote error types or NULL
     if (!ty || ty->kind == TY_ERROR)
@@ -801,13 +799,29 @@ static Type *integer_promotion(Type *ty) {
     return ty;
 }
 
+// The type an arithmetic operand promotes to. A bit-field narrower than 32 bits
+// promotes to int whatever its declared type, and a 32-bit one to int or
+// unsigned int. Wider ones keep their declared type (gcc alone types them by
+// width).
+static Type *promoted_type(Node *n) {
+    Type *ty = n->ty;
+    if (n->kind == ND_MEMBER && n->member && n->member->is_bitfield &&
+        n->member->bit_width <= 32 && ty && is_integer(ty) &&
+        ty->kind != TY_BITINT) {
+        if (n->member->bit_width < 32)
+            return ty_int;
+        return bitfield_is_unsigned(ty) ? ty_uint : ty_int;
+    }
+    return integer_promotion(ty);
+}
+
 // Integer promotion of a unary +, ~ or shift operand. Qualifiers and a
 // typedef's aligned(N) are dropped too: the promoted result is plain `int`.
 Node *promote_operand(VirtualMachine *vm, Node *n) {
     add_type(vm, n);
     if (!is_integer(n->ty))
         return n;
-    Type *promoted = unqualified(vm, integer_promotion(n->ty));
+    Type *promoted = unqualified(vm, promoted_type(n));
     return promoted == n->ty ? n : new_cast(vm, n, promoted);
 }
 
@@ -1128,7 +1142,12 @@ static void usual_arith_conv(VirtualMachine *vm, Node **lhs, Node **rhs) {
                   "may not be mixed implicitly; use an explicit cast");
         return;
     }
-    Type *ty = get_common_type(vm, (*lhs)->ty, (*rhs)->ty);
+    Type *lty = (*lhs)->ty, *rty = (*rhs)->ty;
+    if (is_integer(lty) && is_integer(rty)) {
+        lty = promoted_type(*lhs);
+        rty = promoted_type(*rhs);
+    }
+    Type *ty = get_common_type(vm, lty, rty);
     // Skip casting if we have error types - they propagate automatically
     if (ty->kind == TY_ERROR)
         return;
@@ -1362,8 +1381,8 @@ static void check_sign_compare(VirtualMachine *vm, Node *lhs, Node *rhs,
     if (!is_integer(lhs->ty) || !is_integer(rhs->ty))
         return;
     // Apply integer promotion to reflect what the comparison actually uses.
-    bool lhs_unsigned = integer_promotion(lhs->ty)->is_unsigned;
-    bool rhs_unsigned = integer_promotion(rhs->ty)->is_unsigned;
+    bool lhs_unsigned = promoted_type(lhs)->is_unsigned;
+    bool rhs_unsigned = promoted_type(rhs)->is_unsigned;
     if (lhs_unsigned == rhs_unsigned)
         return;
     // Suppress when one operand is a non-negative integer constant.
@@ -1624,7 +1643,7 @@ void add_type(VirtualMachine *vm, Node *node) {
             node->ty = node->lhs->ty;
             return;
         case ND_NEG: {
-            Type *ty = get_common_type(vm, ty_int, node->lhs->ty);
+            Type *ty = get_common_type(vm, ty_int, promoted_type(node->lhs));
             if (node->lhs->ty->decl_align)
                 ty = get_common_type(vm, node->lhs->ty, node->lhs->ty);
             node->lhs = new_cast(vm, node->lhs, ty);
