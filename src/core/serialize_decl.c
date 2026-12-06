@@ -140,6 +140,19 @@ static const char *knr_param_shim_name(char *buf, size_t bufsz,
     return buf;
 }
 
+// gcc's copy of an over-aligned by-value argument is only 16-aligned, so the
+// definition takes it under a shim name and copies it to an aligned local.
+static const char *aligned_param_shim_name(char *buf, size_t bufsz,
+                                           const char *orig) {
+    snprintf(buf, bufsz, "__cccc_aligned_param_%s", orig);
+    return buf;
+}
+
+static bool param_needs_aligned_copy(const Obj *fn, const Obj *param) {
+    return obj_fn(fn)->body && param->name && param->ty->align > 16 &&
+           !param->vla_extent_impure && !type_is_cccc_va_list(param->ty);
+}
+
 // __CCCC_ASM_PREFIX__ supplies the platform's symbol prefix (see
 // serialize_asm_prefix_preamble). `__asm__`, which strict -std= modes keep.
 void serialize_asm_label(FILE *f, Obj *obj) {
@@ -306,6 +319,11 @@ void serialize_function_signature(FILE *f, SerializeContext *ctx, Obj *fn,
                 char shimbuf[64];
                 serialize_type_decl(df, ctx, param->ty,
                                     va_list_shim_param_name(
+                                        shimbuf, sizeof shimbuf, param->name));
+            } else if (param_needs_aligned_copy(fn, param)) {
+                char shimbuf[64];
+                serialize_type_decl(df, ctx, param->ty,
+                                    aligned_param_shim_name(
                                         shimbuf, sizeof shimbuf, param->name));
             } else {
                 serialize_type_decl(df, ctx, param->ty, param->name);
@@ -626,6 +644,17 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
             serialize_type_decl(f, ctx, param->ty, param->name);
             fprintf(f, " = %s;\n",
                     knr_param_shim_name(shimbuf, sizeof shimbuf, param->name));
+        }
+
+        for (Obj *param = obj_fn(fn)->params; param; param = param->next) {
+            if (!param_needs_aligned_copy(fn, param))
+                continue;
+            char shimbuf[64];
+            fprintf(f, "    ");
+            serialize_type_decl(f, ctx, param->ty, param->name);
+            fprintf(f, " = %s;\n",
+                    aligned_param_shim_name(shimbuf, sizeof shimbuf,
+                                            param->name));
         }
 
         // Local variable declarations

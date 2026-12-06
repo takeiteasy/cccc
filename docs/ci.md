@@ -106,9 +106,7 @@ No architecture-specific test is silently skipped; native-pass skips are limited
 
 ## Known flaky tests
 
-| Test | Where | Behaviour |
-|---|---|---|
-| `test_align_param_over32_byval.c` | `-c=native` with gcc 13.3, Linux aarch64 | Exits 21 for about half of all stack positions (#63) |
+No test is known to be flaky.
 
 ### Convention for host-limitation flakes
 
