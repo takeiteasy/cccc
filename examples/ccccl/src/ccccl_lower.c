@@ -265,6 +265,18 @@ static int ccccl_form_is_atom(CccclForm *f, const char *text) {
     return f->kind == CL_FORM_ATOM && strcmp(f->atom, text) == 0;
 }
 
+/* A name a binding can introduce: not NIL, T or the reader's dot. */
+static int ccccl_form_is_symbol(CccclForm *f) {
+    return f->kind == CL_FORM_ATOM && strcmp(f->atom, "NIL") != 0 &&
+           strcmp(f->atom, "T") != 0 && strcmp(f->atom, ".") != 0;
+}
+
+/* Where to report `f`: the reader shares one position-less `()`, so it is
+ * reported at the enclosing form instead. */
+static CccclForm *ccccl_site(CccclForm *f, CccclForm *enclosing) {
+    return f->pos == 0 && ccccl_form_is_atom(f, "NIL") ? enclosing : f;
+}
+
 /* Elements in a proper list, or -1 for a dotted tail. */
 static int ccccl_list_len(CccclForm *f) {
     int n = 0;
@@ -307,8 +319,9 @@ static void ccccl_lower_fn_body(CccclPlan *p, CccclPlanFn *fn, Scope *parent,
             return;
         }
         for (; cur->kind == CL_FORM_PAIR; cur = cur->cdr)
-            if (cur->car->kind != CL_FORM_ATOM) {
-                ccccl_lower_error(p, cur->car, "parameter must be a symbol");
+            if (!ccccl_form_is_symbol(cur->car)) {
+                ccccl_lower_error(p, ccccl_site(cur->car, cur),
+                                  "parameter must be a symbol");
                 return;
             }
         cur = params;
@@ -462,7 +475,8 @@ static int ccccl_lower_expr(CccclPlan *p, Scope *sc, CccclForm *e,
                 CccclForm *pair = clause->car;
                 int        pred_e, val_e;
                 if (ccccl_list_len(pair) != 2) {
-                    ccccl_lower_error(p, pair, "COND clause must be (test value)");
+                    ccccl_lower_error(p, ccccl_site(pair, clause),
+                                      "COND clause must be (test value)");
                     return idx;
                 }
                 if (n + 2 > CL_MAX_CHILDREN) {
@@ -508,8 +522,8 @@ static int ccccl_lower_expr(CccclPlan *p, Scope *sc, CccclForm *e,
                     CccclForm *b = cur->car; /* (name init) */
                     int        init_e;
                     int        bidx;
-                    if (ccccl_list_len(b) != 2 || b->car->kind != CL_FORM_ATOM) {
-                        ccccl_lower_error(p, b,
+                    if (ccccl_list_len(b) != 2 || !ccccl_form_is_symbol(b->car)) {
+                        ccccl_lower_error(p, ccccl_site(b, cur),
                                           "LET binding must be (name init)");
                         return idx;
                     }
@@ -576,15 +590,16 @@ static int ccccl_lower_expr(CccclPlan *p, Scope *sc, CccclForm *e,
             int          lam_fi;
             if (!ccccl_check_args(p, e, rest, 2, "LABEL"))
                 return 0;
-            if (rest->car->kind != CL_FORM_ATOM) {
-                ccccl_lower_error(p, rest->car, "LABEL name must be a symbol");
+            if (!ccccl_form_is_symbol(rest->car)) {
+                ccccl_lower_error(p, ccccl_site(rest->car, e),
+                                  "LABEL name must be a symbol");
                 return 0;
             }
             lambda_form = rest->cdr->car; /* (LAMBDA (params) body) */
             if (lambda_form->kind != CL_FORM_PAIR ||
                 !ccccl_form_is_atom(lambda_form->car, "LAMBDA") ||
                 ccccl_list_len(lambda_form) != 3) {
-                ccccl_lower_error(p, lambda_form,
+                ccccl_lower_error(p, ccccl_site(lambda_form, e),
                                   "LABEL takes (LAMBDA (params) body)");
                 return 0;
             }

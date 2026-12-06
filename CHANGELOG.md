@@ -7,7 +7,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
-- Fixed: ccccl reports a form with the wrong number of operands, or a malformed `let`, `cond`, `lambda`, `label` or `define`, at the form instead of faulting.
+- Fixed: ccccl reports a form with the wrong number of operands, or a malformed `let`, `cond`, `lambda`, `label` or `define`, at the form instead of faulting; a parameter or `label` name must be a symbol, not `nil`, `t` or a dotted tail.
 
 - Fixed: an error in a comptime function body no longer carries a bogus `expanded from macro` note.
 
