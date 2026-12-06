@@ -83,4 +83,92 @@ void test_assign_call_member(void) {
     lp_make().in.b = 1;
 }
 
+[[cccc::test(expect_compile_error = true,
+             error                = "expression is not assignable")]]
+void test_assign_cond_member(void) {
+    struct LP a = {1, {2, 3}, 0}, b = a;
+    (1 ? a : b).a = 1;
+}
+
+[[cccc::test(expect_compile_error = true,
+             error                = "expression is not assignable")]]
+void test_increment_cond_member(void) {
+    struct LP a = {1, {2, 3}, 0}, b = a;
+    (1 ? a : b).a++;
+}
+
+[[cccc::test(expect_compile_error = true,
+             error                = "cannot take the address of an rvalue")]]
+void test_address_of_cond_member(void) {
+    struct LP a = {1, {2, 3}, 0}, b = a;
+    int *p = &(1 ? a : b).a;
+    (void)p;
+}
+
+[[cccc::test(expect_compile_error = true,
+             error                = "expression is not assignable")]]
+void test_assign_cast_member(void) {
+    struct LP a = {1, {2, 3}, 0}, b = a;
+    ((struct LP)b).a = 1;
+}
+
+[[cccc::test(expect_compile_error = true,
+             error                = "expression is not assignable")]]
+void test_increment_cast_member(void) {
+    struct LP a = {1, {2, 3}, 0}, b = a;
+    ((struct LP)b).a++;
+}
+
+[[cccc::test(expect_compile_error = true,
+             error                = "cannot take the address of an rvalue")]]
+void test_address_of_cast_member(void) {
+    struct LP a = {1, {2, 3}, 0}, b = a;
+    int *p = &((struct LP)b).a;
+    (void)p;
+}
+
+[[cccc::test(expect_compile_error = true,
+             error                = "expression is not assignable")]]
+void test_assign_assign_member(void) {
+    struct LP a = {1, {2, 3}, 0}, b = a;
+    (a = b).a = 1;
+}
+
+[[cccc::test(expect_compile_error = true,
+             error                = "expression is not assignable")]]
+void test_increment_assign_member(void) {
+    struct LP a = {1, {2, 3}, 0}, b = a;
+    (a = b).a++;
+}
+
+[[cccc::test(expect_compile_error = true,
+             error                = "cannot take the address of an rvalue")]]
+void test_address_of_assign_member(void) {
+    struct LP a = {1, {2, 3}, 0}, b = a;
+    int *p = &(a = b).a;
+    (void)p;
+}
+
+[[cccc::test(expect_compile_error = true,
+             error                = "expression is not assignable")]]
+void test_assign_stmt_expr_member(void) {
+    struct LP a = {1, {2, 3}, 0}, b = a;
+    ({ a; }).a = 1;
+}
+
+[[cccc::test(expect_compile_error = true,
+             error                = "expression is not assignable")]]
+void test_increment_stmt_expr_member(void) {
+    struct LP a = {1, {2, 3}, 0}, b = a;
+    ({ a; }).a++;
+}
+
+[[cccc::test(expect_compile_error = true,
+             error                = "cannot take the address of an rvalue")]]
+void test_address_of_stmt_expr_member(void) {
+    struct LP a = {1, {2, 3}, 0}, b = a;
+    int *p = &({ a; }).a;
+    (void)p;
+}
+
 #pragma cccc suite end

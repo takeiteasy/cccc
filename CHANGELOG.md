@@ -9,6 +9,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 - Fixed: `?:` with a null pointer constant arm (`0`, `NULL`, `(void *)0`, `nullptr`) has the other arm's type, so `(c ? p : NULL)[0]` compiles, and pointer arms keep both pointees' qualifiers.
 
+- Fixed: member access on a struct or union value from `?:`, a cast, an assignment or a statement expression, such as `(c ? a : b).x`.
+
 - Changed: `?:` arms pointing to incompatible types have type `void *` and are an error under `-Wincompatible-pointer-types`; arms differing only in signedness warn under `-Wpointer-sign`.
 
 - Fixed: compile time is linear in the length of an operator chain; 20,000 terms took 36 seconds and now take 0.1.

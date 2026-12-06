@@ -1351,4 +1351,50 @@ int test_static_assert_in_struct_body(void) {
     return 39 + loc.c + loc.d;
 }
 
+struct RvInner {
+    int x;
+};
+
+struct RvVal {
+    int           x;
+    int           y[2];
+    double        d;
+    struct RvInner in;
+    unsigned      bits : 3;
+};
+
+union RvUnion {
+    int    i;
+    double d;
+};
+
+static struct RvVal rv_make(int x) {
+    struct RvVal v = {x, {x + 1, x + 2}, 1.5, {x + 3}, 5};
+    return v;
+}
+
+[[cccc::test(return = 42)]]
+int test_member_of_struct_rvalue(void) {
+    struct RvVal a = rv_make(10), b = rv_make(20), c = rv_make(30);
+    int          t = 1;
+    if ((t ? a : b).x != 10 || (t ? a : b).y[1] != 12 ||
+        (t ? a : b).in.x != 13 || (!t ? a : b).x != 20)
+        return 1;
+    if ((t ? a : b).d != 1.5 || (t ? a : b).bits != 5)
+        return 2;
+    if ((t ? rv_make(7) : a).x != 7 || ((struct RvVal)c).y[0] != 31)
+        return 3;
+    if (((struct RvVal)c).d != 1.5 || ((struct RvVal)c).bits != 5)
+        return 4;
+    if ((a = c).x != 30 || a.x != 30 || (a = b).in.x != 23)
+        return 5;
+    if (({ a; }).x != 20 || ({ struct RvVal u = rv_make(2); u; }).x != 2 ||
+        ({ struct RvVal u = rv_make(2); u; }).y[1] != 4)
+        return 6;
+    union RvUnion ua = {.i = 4}, ub = {.i = 8};
+    if ((t ? ua : ub).i != 4 || ((union RvUnion)ub).i != 8)
+        return 7;
+    return 42;
+}
+
 #pragma cccc suite end
