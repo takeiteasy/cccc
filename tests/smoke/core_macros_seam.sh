@@ -5,7 +5,8 @@
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 . "$(dirname "$0")/lib.sh"
 
-CFLAGS="-std=c23 -w -O0 -I$ROOT/src -I$ROOT/src/core -I$ROOT/src/cccc $(pkg-config --cflags libffi 2>/dev/null)"
+if cc -std=c23 -x c -E /dev/null >/dev/null 2>&1; then STD=c23; else STD=c2x; fi
+CFLAGS="-std=$STD -w -O0 -I$ROOT/src -I$ROOT/src/core -I$ROOT/src/cccc $(pkg-config --cflags libffi 2>/dev/null)"
 cd "$ROOT" || exit 2
 mkdir "$TMP/core" "$TMP/cccc"
 for f in src/core/*.c; do

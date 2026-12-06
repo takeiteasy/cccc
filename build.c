@@ -231,13 +231,32 @@ static void add_cccc_includes(BuildTarget *t) {
     AddInclude(t, "src/cccc");
 }
 
+// gcc 13 only knows -std=c2x; the answer is kept per compiler.
+static const char *host_cstd(Builder *ctx) {
+    static char        cached[256];
+    static const char *answer;
+    const char        *cc = GetEnv(ctx, "CCCC_BUILD_CC");
+    if (!cc || !*cc)
+        cc = "cc";
+    if (answer && !strcmp(cached, cc))
+        return answer;
+    char cmd[512];
+    snprintf(cmd, sizeof cmd,
+             "%s -std=c23 -x c -E /dev/null >/dev/null 2>&1 && echo c23",
+             cc);
+    const char *out = CaptureCommand(ctx, cmd);
+    snprintf(cached, sizeof cached, "%s", cc);
+    answer = out && strstr(out, "c23") ? "-std=c23" : "-std=c2x";
+    return answer;
+}
+
 static void add_cccc_flags_opt(Builder *ctx, BuildTarget *t, BuildTarget *bt,
                                const char *opt_flag) {
     add_cccc_includes(t);
     AddCFlag(t, "-Wall");
     AddCFlag(t, opt_flag);
     AddCFlag(t, "-g");
-    AddCFlag(t, "-std=c23");
+    AddCFlag(t, host_cstd(ctx));
     AddCFlag(t, "-Wno-deprecated-declarations");
     AddCFlag(t, "-Wno-switch");
     AddCFlag(t, "-pthread");

@@ -31,10 +31,13 @@ SRCS := $(filter-out src/core/ops.c, $(wildcard $(addsuffix /*.c,$(SRC_DIRS))))
 
 # MODE=release optimizes the binary itself (mirrors build.c's release target).
 MODE ?= debug
+
+# gcc 13 only knows -std=c2x.
+CSTD := $(shell $(CC) -std=c23 -x c -E /dev/null >/dev/null 2>&1 && echo c23 || echo c2x)
 ifeq ($(MODE),release)
-CFLAGS := -Wall -O2 -g -DNDEBUG -std=c23 -Wno-deprecated-declarations -Wno-switch -pthread
+CFLAGS := -Wall -O2 -g -DNDEBUG -std=$(CSTD) -Wno-deprecated-declarations -Wno-switch -pthread
 else
-CFLAGS := -Wall -O0 -g -std=c23 -Wno-deprecated-declarations -Wno-switch -pthread
+CFLAGS := -Wall -O0 -g -std=$(CSTD) -Wno-deprecated-declarations -Wno-switch -pthread
 endif
 LDFLAGS := -pthread
 

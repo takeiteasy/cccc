@@ -5,7 +5,7 @@ scripts for your *own* projects, see [build.md](build.md).
 
 ## Prerequisites
 
-- A host C compiler (`cc` / `clang` / `gcc`) and `make`.
+- A host C compiler (`cc` / `clang` / `gcc`) and `make`. gcc 13 or newer, or a clang that accepts `-std=c2x`; the build uses `-std=c23` where the compiler knows it and `-std=c2x` otherwise.
 - **libffi** — required, for the VM's foreign-function interface.
   - macOS: ships with the system / Xcode CLT.
   - Linux: `apt install libffi-dev` (or your distro's equivalent).

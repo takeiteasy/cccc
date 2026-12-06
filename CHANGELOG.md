@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: the build accepts gcc 13, which only knows `-std=c2x`.
+
 - Fixed: a by-value parameter aligned above 16 bytes is aligned in `-c=native` output under gcc, which copied the argument to only a 16-byte boundary.
 
 - Fixed: ccccl reports a form with the wrong number of operands, or a malformed `let`, `cond`, `lambda`, `label` or `define`, at the form instead of faulting; a parameter or `label` name must be a symbol, not `nil`, `t` or a dotted tail.

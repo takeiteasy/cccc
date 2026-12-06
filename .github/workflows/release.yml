@@ -42,8 +42,7 @@ jobs:
       # the branch the workflow was dispatched against (e.g. "trunk"), not
       # the tag being (re)released.
       RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
-      # ubuntu-24.04's preinstalled `cc` is gcc, which rejects -std=c23
-      # ("did you mean -std=c2x?"). Three separate compiler-selection
+      # Pinned to clang for a consistent release toolchain. Three separate compiler-selection
       # mechanisms need overriding, not one: CC for the stage0 Makefile's
       # `CC ?= cc` (exported job env propagates through recursive $(MAKE)),
       # CCCC_BUILD_CC for build.c's own internal compiler probe
