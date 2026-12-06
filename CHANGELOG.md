@@ -9,6 +9,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 - Fixed: a bit-field narrower than 32 bits promotes to `int`, and a 32-bit one to `int` or `unsigned int`, whatever its declared type, so `s.small - 8` is negative for `unsigned small : 3`.
 
+- Fixed: `-m`, `-c=native` and `-c=generated` no longer crash on an expression with thousands of operators.
+
 - Fixed: `-c=native`, `-m` and `-c=generated` output evaluates operands in the VM's order under every host compiler: callee then arguments and binary operands left to right, and the value of `=` before its target.
 
 - Changed: `-c=native` and `-c=object` pass `-ffp-contract=off` to the host compiler, so `a*b+c` is never fused and floating-point results match the VM.

@@ -1507,6 +1507,10 @@ void cccc_host_native_leave(void);
 // host_backtrace.c
 //
 
+// Run fn(arg) on a 256 MB lazily committed thread stack, for deep recursion.
+// An error raised inside is re-raised on the caller's stack.
+void cc_on_large_stack(VirtualMachine *vm, void (*fn)(void *), void *arg);
+
 /* Print a host C backtrace to stderr.  Safe to call from a signal handler
  * after cc_host_backtrace_init() has completed. */
 void cc_host_backtrace_print(void);

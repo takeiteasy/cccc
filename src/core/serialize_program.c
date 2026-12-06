@@ -5710,9 +5710,9 @@ static void serialize_init_dispatchers(FILE *f, VirtualMachine *vm,
     }
 }
 
-void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
-                          bool generated_only, bool emit_test_harness,
-                          bool no_emit_tests) {
+static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
+                                   bool generated_only, bool emit_test_harness,
+                                   bool no_emit_tests) {
     // #1266: `prog` is legitimately NULL for a translation unit that
     // creates no globals -- an all-comptime file whose comptime code
     // publishes nothing and which defines no ordinary function. That must
@@ -6770,4 +6770,31 @@ void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
     hashmap_deinit(&ctx.record_owners);
     free(ctx.label_owners);
     free(ctx.deferred_label_statics);
+}
+
+typedef struct {
+    FILE           *f;
+    VirtualMachine *vm;
+    Obj            *prog;
+    bool            generated_only, emit_test_harness, no_emit_tests;
+} SerializeArgs;
+
+static void serialize_program_adapter(void *p) {
+    SerializeArgs *a = p;
+    serialize_program_body(a->f, a->vm, a->prog, a->generated_only,
+                           a->emit_test_harness, a->no_emit_tests);
+}
+
+void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
+                          bool generated_only, bool emit_test_harness,
+                          bool no_emit_tests) {
+    SerializeArgs args = {f,
+                          vm,
+                          prog,
+                          generated_only,
+                          emit_test_harness,
+                          no_emit_tests};
+    // TODO: a deep chain still has a ceiling; walk left-associative chains in
+    // a loop (#116)
+    cc_on_large_stack(vm, serialize_program_adapter, &args);
 }
