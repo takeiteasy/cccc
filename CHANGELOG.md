@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: ccccl reports a form with the wrong number of operands, or a malformed `let`, `cond`, `lambda`, `label` or `define`, at the form instead of faulting.
+
 - Fixed: an error in a comptime function body no longer carries a bogus `expanded from macro` note.
 
 - Fixed: `?:` with a null pointer constant arm (`0`, `NULL`, `(void *)0`, `nullptr`) has the other arm's type, so `(c ? p : NULL)[0]` compiles, and pointer arms keep both pointees' qualifiers.

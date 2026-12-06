@@ -265,6 +265,25 @@ static int ccccl_form_is_atom(CccclForm *f, const char *text) {
     return f->kind == CL_FORM_ATOM && strcmp(f->atom, text) == 0;
 }
 
+/* Elements in a proper list, or -1 for a dotted tail. */
+static int ccccl_list_len(CccclForm *f) {
+    int n = 0;
+    for (; f && f->kind == CL_FORM_PAIR; f = f->cdr)
+        n++;
+    return !f || ccccl_form_is_atom(f, "NIL") ? n : -1;
+}
+
+static int ccccl_check_args(CccclPlan *p, CccclForm *e, CccclForm *rest, int n,
+                            const char *name) {
+    char buf[64];
+    if (ccccl_list_len(rest) == n)
+        return 1;
+    snprintf(buf, sizeof(buf), "%s takes %d argument%s", name, n,
+             n == 1 ? "" : "s");
+    ccccl_lower_error(p, e, buf);
+    return 0;
+}
+
 int ccccl_form_is_define(CccclForm *form) {
     return form->kind == CL_FORM_PAIR &&
            ccccl_form_is_atom(form->car, "DEFINE");
@@ -283,6 +302,16 @@ static void ccccl_lower_fn_body(CccclPlan *p, CccclPlanFn *fn, Scope *parent,
 
     {
         CccclForm *cur = params;
+        if (ccccl_list_len(params) < 0) {
+            ccccl_lower_error(p, params, "parameters must be a list");
+            return;
+        }
+        for (; cur->kind == CL_FORM_PAIR; cur = cur->cdr)
+            if (cur->car->kind != CL_FORM_ATOM) {
+                ccccl_lower_error(p, cur->car, "parameter must be a symbol");
+                return;
+            }
+        cur = params;
         while (cur->kind == CL_FORM_PAIR) {
             int idx = ccccl_add_binding(fn, cur->car->atom, BIND_PARAM);
             sc.active[sc.active_len++] = idx;
@@ -366,25 +395,33 @@ static int ccccl_lower_expr(CccclPlan *p, Scope *sc, CccclForm *e,
         if (head->kind != CL_FORM_ATOM)
             goto application;
 
-        // TODO: operand counts are unchecked (#58); report the form.
 #define UNARY(NAME, KIND)                                                      \
     if (strcmp(head->atom, NAME) == 0) {                                       \
-        int idx         = ccccl_new_expr(p, KIND);                             \
+        int idx;                                                               \
+        if (!ccccl_check_args(p, e, rest, 1, NAME))                            \
+            return 0;                                                          \
+        idx             = ccccl_new_expr(p, KIND);                             \
         p->exprs[idx].a = ccccl_lower_expr(p, sc, rest->car, 0);               \
         return idx;                                                            \
     }
 #define BINARY(NAME, KIND)                                                     \
     if (strcmp(head->atom, NAME) == 0) {                                       \
-        int a           = ccccl_lower_expr(p, sc, rest->car, 0);               \
-        int b           = ccccl_lower_expr(p, sc, rest->cdr->car, 0);          \
-        int idx         = ccccl_new_expr(p, KIND);                             \
+        int a, b, idx;                                                         \
+        if (!ccccl_check_args(p, e, rest, 2, NAME))                            \
+            return 0;                                                          \
+        a               = ccccl_lower_expr(p, sc, rest->car, 0);               \
+        b               = ccccl_lower_expr(p, sc, rest->cdr->car, 0);          \
+        idx             = ccccl_new_expr(p, KIND);                             \
         p->exprs[idx].a = a;                                                   \
         p->exprs[idx].b = b;                                                   \
         return idx;                                                            \
     }
 
-        if (strcmp(head->atom, "QUOTE") == 0)
+        if (strcmp(head->atom, "QUOTE") == 0) {
+            if (!ccccl_check_args(p, e, rest, 1, "QUOTE"))
+                return 0;
             return ccccl_lower_quote(p, rest->car);
+        }
 
         UNARY("CAR", CK_CAR)
         UNARY("CDR", CK_CDR)
@@ -403,8 +440,11 @@ static int ccccl_lower_expr(CccclPlan *p, Scope *sc, CccclForm *e,
 #undef BINARY
 
         if (strcmp(head->atom, "IF") == 0) {
-            int idx = ccccl_new_expr(p, CK_IF);
+            int idx;
             int cond_e, then_e, else_e;
+            if (!ccccl_check_args(p, e, rest, 3, "IF"))
+                return 0;
+            idx    = ccccl_new_expr(p, CK_IF);
             cond_e = ccccl_lower_expr(p, sc, rest->car, 0);
             then_e = ccccl_lower_expr(p, sc, rest->cdr->car, is_tail);
             else_e = ccccl_lower_expr(p, sc, rest->cdr->cdr->car, is_tail);
@@ -421,6 +461,10 @@ static int ccccl_lower_expr(CccclPlan *p, Scope *sc, CccclForm *e,
             while (clause->kind == CL_FORM_PAIR) {
                 CccclForm *pair = clause->car;
                 int        pred_e, val_e;
+                if (ccccl_list_len(pair) != 2) {
+                    ccccl_lower_error(p, pair, "COND clause must be (test value)");
+                    return idx;
+                }
                 if (n + 2 > CL_MAX_CHILDREN) {
                     ccccl_lower_error(p, clause, "too many COND clauses");
                     return idx;
@@ -436,11 +480,23 @@ static int ccccl_lower_expr(CccclPlan *p, Scope *sc, CccclForm *e,
         }
 
         if (strcmp(head->atom, "LET") == 0) {
-            CccclForm *bindings = rest->car;
-            CccclForm *body     = rest->cdr->car;
-            int        idx      = ccccl_new_expr(p, CK_LET);
+            CccclForm *bindings;
+            CccclForm *body;
+            int        idx;
             Scope      inner;
-            int        n     = 0;
+            int        n = 0;
+            if (!ccccl_check_args(p, e, rest, 2, "LET"))
+                return 0;
+            bindings = rest->car;
+            body     = rest->cdr->car;
+            if (ccccl_list_len(bindings) < 0 ||
+                (bindings->kind != CL_FORM_PAIR &&
+                 !ccccl_form_is_atom(bindings, "NIL"))) {
+                ccccl_lower_error(p, bindings,
+                                  "LET takes a list of (name init) bindings");
+                return 0;
+            }
+            idx      = ccccl_new_expr(p, CK_LET);
             inner.fn         = sc->fn;
             inner.parent     = sc->parent;
             inner.active_len = sc->active_len;
@@ -452,6 +508,11 @@ static int ccccl_lower_expr(CccclPlan *p, Scope *sc, CccclForm *e,
                     CccclForm *b = cur->car; /* (name init) */
                     int        init_e;
                     int        bidx;
+                    if (ccccl_list_len(b) != 2 || b->car->kind != CL_FORM_ATOM) {
+                        ccccl_lower_error(p, b,
+                                          "LET binding must be (name init)");
+                        return idx;
+                    }
                     if (n >= CL_MAX_CHILDREN) {
                         ccccl_lower_error(p, cur, "too many LET bindings");
                         return idx;
@@ -489,10 +550,16 @@ static int ccccl_lower_expr(CccclPlan *p, Scope *sc, CccclForm *e,
         }
 
         if (strcmp(head->atom, "LAMBDA") == 0) {
-            CccclForm   *params = rest->car;
-            CccclForm   *body   = rest->cdr->car;
-            CccclPlanFn *lam    = ccccl_new_fn(p, e, NULL, 1);
-            int          lam_fi = (int)(lam - p->fns);
+            CccclForm   *params;
+            CccclForm   *body;
+            CccclPlanFn *lam;
+            int          lam_fi;
+            if (!ccccl_check_args(p, e, rest, 2, "LAMBDA"))
+                return 0;
+            params = rest->car;
+            body   = rest->cdr->car;
+            lam    = ccccl_new_fn(p, e, NULL, 1);
+            lam_fi = (int)(lam - p->fns);
             ccccl_lower_fn_body(p, lam, sc, params, body, NULL);
             {
                 int idx         = ccccl_new_expr(p, CK_LAMBDA);
@@ -501,13 +568,31 @@ static int ccccl_lower_expr(CccclPlan *p, Scope *sc, CccclForm *e,
             }
         }
         if (strcmp(head->atom, "LABEL") == 0) {
-            const char *label_name = rest->car->atom;
-            CccclForm  *lambda_form =
-                rest->cdr->car; /* (LAMBDA (params) body) */
-            CccclForm   *params = lambda_form->cdr->car;
-            CccclForm   *body   = lambda_form->cdr->cdr->car;
-            CccclPlanFn *lam    = ccccl_new_fn(p, e, NULL, 1);
-            int          lam_fi = (int)(lam - p->fns);
+            const char  *label_name;
+            CccclForm   *lambda_form;
+            CccclForm   *params;
+            CccclForm   *body;
+            CccclPlanFn *lam;
+            int          lam_fi;
+            if (!ccccl_check_args(p, e, rest, 2, "LABEL"))
+                return 0;
+            if (rest->car->kind != CL_FORM_ATOM) {
+                ccccl_lower_error(p, rest->car, "LABEL name must be a symbol");
+                return 0;
+            }
+            lambda_form = rest->cdr->car; /* (LAMBDA (params) body) */
+            if (lambda_form->kind != CL_FORM_PAIR ||
+                !ccccl_form_is_atom(lambda_form->car, "LAMBDA") ||
+                ccccl_list_len(lambda_form) != 3) {
+                ccccl_lower_error(p, lambda_form,
+                                  "LABEL takes (LAMBDA (params) body)");
+                return 0;
+            }
+            label_name = rest->car->atom;
+            params     = lambda_form->cdr->car;
+            body       = lambda_form->cdr->cdr->car;
+            lam        = ccccl_new_fn(p, e, NULL, 1);
+            lam_fi     = (int)(lam - p->fns);
             ccccl_lower_fn_body(p, lam, sc, params, body, label_name);
             {
                 int idx         = ccccl_new_expr(p, CK_LAMBDA);
@@ -554,7 +639,7 @@ CccclPlanFn *ccccl_declare_toplevel(CccclPlan *p, CccclForm *form) {
         CccclForm *rest = form->cdr->kind == CL_FORM_PAIR ? form->cdr->cdr : 0;
         if (!sig || sig->kind != CL_FORM_PAIR ||
             sig->car->kind != CL_FORM_ATOM || !rest ||
-            rest->kind != CL_FORM_PAIR) {
+            ccccl_list_len(rest) != 1) {
             ccccl_lower_error(
                 p, form, "expected (define (name params...) body) at toplevel");
             return NULL;
