@@ -3741,7 +3741,10 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
 
     if (actual_nargs > 0) {
         arg_types = alloca((size_t)actual_nargs * sizeof(ffi_type *));
-        if (ldouble_arg_mask)
+        bool sig_has_ldouble = false;
+        for (int i = 0; sig && i < sig->nargs; i++)
+            sig_has_ldouble |= sig->arg_kinds[i] == FFI_SLOT_LDOUBLE;
+        if (ldouble_arg_mask || sig_has_ldouble)
             ld_scratch = alloca((size_t)actual_nargs * sizeof(long double));
         for (int i = 0; i < actual_nargs; i++) {
             if (sig && i < sig->nargs && sig->args[i])
@@ -3777,11 +3780,13 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
     void **arg_ptrs =
         alloca((size_t)(actual_nargs > 0 ? actual_nargs : 1) * sizeof(void *));
     for (int i = 0; i < actual_nargs; i++) {
-        if (sig && i < sig->nargs && sig->args[i]) {
-            // The slot holds the struct's address; the callee gets a copy.
+        if (sig && i < sig->nargs && sig->arg_kinds[i] == FFI_SLOT_ADDR) {
+            // The slot holds the value's address; the callee gets a copy.
             arg_ptrs[i] = alloca(sig->args[i]->size);
             memcpy(arg_ptrs[i], (void *)args[i], sig->args[i]->size);
-        } else if (i < 64 && (ldouble_arg_mask & (1ULL << i))) {
+        } else if ((sig && i < sig->nargs &&
+                    sig->arg_kinds[i] == FFI_SLOT_LDOUBLE) ||
+                   (i < 64 && (ldouble_arg_mask & (1ULL << i)))) {
             // #1180: widen the carried 8-byte double bit pattern to a real
             // host `long double` object for libffi to read.
             double d;
@@ -3799,7 +3804,20 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
         cccc_host_native_enter(name);
 
     int status_code = 0;
-    if (sig && sig->ret) {
+    if (sig && sig->ret_kind == FFI_SLOT_LDOUBLE) {
+        long double result;
+        ffi_call(&cif, FFI_FN(func_ptr), &result, arg_ptrs);
+        CCCC_FFI_RESULT_INITIALISED(result);
+        cccc_freg_set_f64(vm, FREG_A0, (double)result);
+    } else if (sig && sig->ret_kind == FFI_SLOT_HALF) {
+        float result;
+        ffi_call(&cif, FFI_FN(func_ptr), &result, arg_ptrs);
+        CCCC_FFI_RESULT_INITIALISED(result);
+        uint32_t bits;
+        memcpy(&bits, &result, sizeof bits);
+        cccc_freg_set_f32(vm, FREG_A0, result);
+        vm->regs[REG_A0] = (long long)(unsigned short)bits;
+    } else if (sig && sig->ret_kind == FFI_SLOT_ADDR) {
         void *result = next_return_buffer(vm);
         if (result) {
             ffi_call(&cif, FFI_FN(func_ptr), result, arg_ptrs);
@@ -4306,8 +4324,8 @@ static inline int op_CALLF_fn(VirtualMachine *vm) {
         vm, ff->func_ptr, ff->name, args, actual_nargs, double_arg_mask,
         float_arg_mask, ff->returns_double, ff->returns_float, ff->is_variadic,
         ff->num_fixed_args,
-        ff->aggr_sig && ff->is_dynamic_placeholder
-            ? vm->compiler.ffi_sigs[ff->aggr_sig - 1]
+        ff->sig && ff->is_dynamic_placeholder
+            ? vm->compiler.ffi_sigs[ff->sig - 1]
             : NULL);
     free(heap_args);
     return rc;

@@ -1854,7 +1854,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                                 vm->compiler.ffi_sigs[sig - 1]->reject;
                             if (why && !vm->compiler.native_mode)
                                 error_tok(vm, node->tok, "%s", why);
-                            ff->aggr_sig = sig;
+                            ff->sig = sig;
                         }
                     }
                     emit(vm, CALLF);

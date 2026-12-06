@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: functions from a `-l` library or `dlsym` take and return `float`, `_Float16`, `long double`, `float _Complex`, `double _Complex` and `__int128` as the host ABI expects. `__int128` arguments and `long double _Complex` values are rejected instead of reaching the host as addresses.
+
 - Fixed: positional initializers skip unnamed bit-fields, so `struct { int : 3; int x; } s = {1};` sets `x`; this also holds for a union's first member and for `$@k` initializer splices.
 
 - Fixed: C23 empty braces initialize a union (`union { int a; char buf[64]; } u = {};`) and a scalar (`int a = {};`, `int *p[1] = {[0] = {}};`).

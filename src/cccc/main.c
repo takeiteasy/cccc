@@ -960,8 +960,8 @@ static void register_dynamic_externs(VirtualMachine *vm, Obj *prog) {
             continue;
 
         int nargs          = count_params(obj->ty->params);
-        // TODO(#70): a float return is registered as double
-        int returns_double = is_flonum(obj->ty->return_ty);
+        Type *ret          = obj->ty->return_ty;
+        int returns_double = ret->kind == TY_FLOAT ? 2 : is_flonum(ret);
         if (obj->ty->is_variadic)
             cc_register_variadic_cfunc(vm, extern_name, (void *)1, nargs,
                                        returns_double);

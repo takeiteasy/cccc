@@ -1,5 +1,6 @@
-// libffi descriptions of the structs one native call passes or returns by
-// value, built from the guest's layout.
+// libffi descriptions of the slots of one native call whose host ABI differs
+// from the VM's: structs, complex numbers and 128-bit integers by value, and
+// long double and _Float16 values.
 
 #include "internal.h"
 
@@ -122,9 +123,13 @@ static ffi_type *aggregate_ffi_type(VirtualMachine *vm, Type *ty,
     return result;
 }
 
-static bool is_aggregate_type(Type *ty) {
-    return ty && (ty->kind == TY_STRUCT || ty->kind == TY_UNION);
-}
+// _BitInt(65..128), which includes __int128 (the VM refuses wider ones): the host passes it in a register
+// pair, which libffi describes as a 16-aligned pair of words.
+static ffi_type *int128_elems[] = {&ffi_type_uint64, &ffi_type_uint64, NULL};
+static ffi_type  int128_type    = {.size      = 16,
+                                   .alignment = 16,
+                                   .type      = FFI_TYPE_STRUCT,
+                                   .elements  = int128_elems};
 
 static const char *reject_message(VirtualMachine *vm, const char *what,
                                   const char *how) {
@@ -135,13 +140,77 @@ static const char *reject_message(VirtualMachine *vm, const char *what,
     return msg;
 }
 
-// TODO(#71): bare _Complex and __int128 slots still reach the host as the
-// address the VM passes them by.
+typedef struct {
+    ffi_type *type;
+    FfiSlot   kind;
+    const char *why; // set when the value cannot cross
+} SlotDesc;
+
+// How a value of `ty` reaches the host as an argument or a return.
+static SlotDesc describe_slot(VirtualMachine *vm, Type *ty, bool is_return) {
+    SlotDesc d = {.kind = FFI_SLOT_PLAIN};
+    if (!ty)
+        return d;
+    switch (ty->kind) {
+        case TY_STRUCT:
+        case TY_UNION:
+            d.type = aggregate_ffi_type(vm, ty, &d.why);
+            d.kind = FFI_SLOT_ADDR;
+            break;
+        case TY_COMPLEX:
+            d.kind = FFI_SLOT_ADDR;
+#ifdef FFI_TARGET_HAS_COMPLEX_TYPE
+            if (ty->base->kind == TY_FLOAT)
+                d.type = &ffi_type_complex_float;
+            else if (ty->base->kind == TY_DOUBLE)
+                d.type = &ffi_type_complex_double;
+            else
+#endif
+                d.why = "a long double _Complex";
+            break;
+        case TY_BITINT:
+            if (ty->bit_width <= 64)
+                break;
+            d.kind = FFI_SLOT_ADDR;
+            if (!is_return)
+                d.why = "an __int128";
+            else
+                d.type = &int128_type;
+            break;
+        case TY_LDOUBLE:
+            d.type = &ffi_type_longdouble;
+            d.kind = FFI_SLOT_LDOUBLE;
+            break;
+        case TY_FLOAT16:
+            if (is_return) {
+                d.type = &ffi_type_float;
+                d.kind = FFI_SLOT_HALF;
+            }
+            break;
+        default:
+            break;
+    }
+    return d;
+}
+
+static const char *slot_noun(Type *ty) {
+    switch (ty->kind) {
+        case TY_STRUCT:
+            return "a struct";
+        case TY_UNION:
+            return "a union";
+        case TY_COMPLEX:
+            return "a complex number";
+        default:
+            return "an __int128";
+    }
+}
+
 int cc_ffi_sig_for_call(VirtualMachine *vm, Type *fn_ty, Node *args) {
     int  nargs = 0;
-    bool used  = is_aggregate_type(fn_ty->return_ty);
+    bool used  = describe_slot(vm, fn_ty->return_ty, true).kind != FFI_SLOT_PLAIN;
     for (Node *a = args; a; a = a->next, nargs++)
-        used |= is_aggregate_type(a->ty);
+        used |= describe_slot(vm, a->ty, false).kind != FFI_SLOT_PLAIN;
     if (!used)
         return 0;
 
@@ -150,28 +219,34 @@ int cc_ffi_sig_for_call(VirtualMachine *vm, Type *fn_ty, Node *args) {
     *sig          = (FfiSig){.nargs = nargs};
     sig->args     = arena_alloc(arena, (nargs + 1) * sizeof(*sig->args));
     memset(sig->args, 0, (nargs + 1) * sizeof(*sig->args));
+    sig->arg_kinds = arena_alloc(arena, nargs + 1);
+    memset(sig->arg_kinds, 0, nargs + 1);
 
-    Type *ret = fn_ty->return_ty;
-    if (is_aggregate_type(ret)) {
-        const char *why = NULL;
-        sig->ret        = aggregate_ffi_type(vm, ret, &why);
-        if (sig->ret && ret->size > vm->compiler.return_buffer_size)
-            why = "a struct larger than the return buffer";
-        if (why)
-            sig->reject = reject_message(vm, why, "returned from");
-    }
+    Type    *ret = fn_ty->return_ty;
+    SlotDesc rd  = describe_slot(vm, ret, true);
+    sig->ret      = rd.type;
+    sig->ret_kind = rd.kind;
+    if (rd.kind == FFI_SLOT_ADDR && rd.type && ret->size > vm->compiler.return_buffer_size)
+        rd.why = "a struct larger than the return buffer";
+    if (rd.why)
+        sig->reject = reject_message(vm, rd.why, "returned from");
 
     Type *param = fn_ty->params;
     int   i     = 0;
     for (Node *a = args; a && !sig->reject; a = a->next, i++) {
-        if (is_aggregate_type(a->ty)) {
-            const char *why = NULL;
-            if (!param)
-                why = "a struct through '...'";
-            else
-                sig->args[i] = aggregate_ffi_type(vm, a->ty, &why);
-            if (why)
-                sig->reject = reject_message(vm, why, "passed to");
+        SlotDesc ad = describe_slot(vm, a->ty, false);
+        if (!param && ad.kind == FFI_SLOT_ADDR) {
+            // The variadic tail has no declared type to pass by.
+            char what[64];
+            snprintf(what, sizeof what, "%s through '...'", slot_noun(a->ty));
+            sig->reject = reject_message(vm, what, "passed to");
+        } else if (!param && ad.kind == FFI_SLOT_LDOUBLE) {
+            // A variadic long double travels under the call's masks.
+        } else if (ad.why) {
+            sig->reject = reject_message(vm, ad.why, "passed to");
+        } else {
+            sig->args[i]      = ad.type;
+            sig->arg_kinds[i] = ad.kind;
         }
         param = param ? param->next : NULL;
     }

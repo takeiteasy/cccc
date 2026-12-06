@@ -35,6 +35,25 @@ call through a pointer to host code is a runtime error.
 | A struct through `...` | |
 | Returns over 1024 bytes | |
 
+## Floating, complex and 128-bit values
+
+The same functions take and return `float`, `_Float16`, `long double`,
+`float _Complex`, `double _Complex` and `__int128` as the host ABI expects:
+
+```c
+#include <complex.h>
+float half(float x);                   // from -l shapes
+double _Complex rotate(double _Complex z);
+__int128 wide(int hi, int lo);
+```
+
+| Not supported | |
+|---|---|
+| `long double _Complex` | argument or return |
+| `__int128` or `_BitInt(65..128)` as an argument | returns work[^int128] |
+| A 128-bit integer through `...` | |
+
+Unsupported values are rejected like unsupported structs.
 
 ## `--ffi-allow=func1,func2` — FFI function whitelist
 
@@ -221,3 +240,7 @@ int main() {
 $ ./cccc --ffi-type-checking test_ffi_valid.c
 <Program compiles and runs successfully>
 ```
+
+[^int128]: A host compiler may pass an `__int128` argument in an odd register
+    pair on Linux aarch64, which libffi does not describe, so the argument is
+    rejected on every target. `_BitInt(65..128)` crosses as `__int128`.
