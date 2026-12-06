@@ -68,6 +68,7 @@ CCCC_HAS_CURL=1 make
   `-c=native` hands its *generated* C to.
 - A real gcc is supported, e.g. on macOS:
   `make CC=/opt/homebrew/bin/gcc-16`.
+- Limitation: a gcc build on Linux aarch64 with libbacktrace crashes at startup; build with `CCCC_HAS_BACKTRACE=0` (#121).
 
 ## Build targets
 
