@@ -7,6 +7,7 @@
 // test_restrict_memcpy_loop, test_restrict_memcpy_types,
 // test_restrict_noalias_opt
 
+#include <stddef.h>
 #include <string.h>
 
 // [from test_const_comprehensive]
@@ -1122,6 +1123,52 @@ int test_function_returning_function_pointer_declarators(void) {
     fp_ret_aliased = (FpRetHandler (*)(int))fp_ret_get;
     if (fp_ret_aliased(1) != fp_ret_target)
         return 3;
+    return 42;
+}
+
+static int cond_fn(void) {
+    return 5;
+}
+
+[[cccc::test(return = 42)]]
+int test_cond_null_pointer_constant_arm(void) {
+    int  xs[] = {40, 2};
+    int  c    = 1;
+    int *p    = xs;
+    if ((c ? p : (void *)0)[0] != 40 || *(c ? p + 1 : NULL) != 2 ||
+        (c ? p : 0)[1] != 2 || (c ? p : (void *)(1 - 1))[0] != 40 ||
+        (c ? p : nullptr)[0] != 40)
+        return 1;
+    if (sizeof *(c ? p : NULL) != sizeof(int))
+        return 2;
+    int (*fp)(void) = c ? cond_fn : NULL;
+    if (fp() != 5 || (c ? fp : NULL) != fp || (!c ? fp : NULL) != NULL)
+        return 3;
+    return 42;
+}
+
+[[cccc::test(return = 42)]]
+int test_cond_pointer_arm_types(void) {
+    int          x = 0, c = 1;
+    int         *p   = &x;
+    void        *vp  = &x;
+    const int   *cp  = &x;
+    volatile int *vip = &x;
+    (void)p;
+    (void)vp;
+    (void)cp;
+    (void)vip;
+    _Static_assert(_Generic(c ? cp : (void *)0, const int *: 1, default: 0),
+                   "const arm with null");
+    _Static_assert(_Generic(c ? (const void *)0 : p, const void *: 1,
+                            default: 0),
+                   "(const void *)0 is not a null pointer constant");
+    _Static_assert(_Generic(c ? cp : vp, const void *: 1, default: 0),
+                   "void arm keeps qualifiers");
+    _Static_assert(_Generic(c ? cp : vip, const volatile int *: 1,
+                            default: 0),
+                   "both arms' qualifiers");
+    _Static_assert(_Generic(c ? p : p, int *: 1, default: 0), "same type");
     return 42;
 }
 

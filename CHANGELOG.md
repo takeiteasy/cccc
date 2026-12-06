@@ -7,6 +7,10 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: `?:` with a null pointer constant arm (`0`, `NULL`, `(void *)0`, `nullptr`) has the other arm's type, so `(c ? p : NULL)[0]` compiles, and pointer arms keep both pointees' qualifiers.
+
+- Changed: `?:` arms pointing to incompatible types have type `void *` and are an error under `-Wincompatible-pointer-types`; arms differing only in signedness warn under `-Wpointer-sign`.
+
 - Fixed: compile time is linear in the length of an operator chain; 20,000 terms took 36 seconds and now take 0.1.
 
 - Fixed: unary `~`, `-` and shifts on a bit-field wider than 32 bits compute in its declared type in `-c=native` output under gcc, as in the VM.

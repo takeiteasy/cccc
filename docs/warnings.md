@@ -124,7 +124,7 @@ Group: **A** is in `-Wall`, **E** in `-Wextra`, **D** on by default, blank is st
 | `logical-op` | A | Constant operand of `&&` or `||` |
 | `tautological-compare` | A | Self-comparison or an always-true/false unsigned range check (neither fires inside `#if`/`#elif`) |
 | `sizeof-pointer-memaccess` | A | `sizeof(pointer)` as the size in `memset`/`memcpy`/`memmove`/`memcmp` |
-| `incompatible-pointer-types` | A D | Implicit pointer conversion between incompatible pointee types (not `void *`); an error by default |
+| `incompatible-pointer-types` | A D | Implicit pointer conversion, or `?:` arms, between incompatible pointee types (not `void *`); an error by default |
 | `pointer-sign` | A | The same between integer types that differ only in signedness |
 | `int-conversion` | A | Integer to pointer or back without a cast, in assignment, initialization, `return` and prototyped arguments; the null constant `0` is exempt; file-scope initializers are not checked |
 | `cast-qual` | | A cast removes `const`, `volatile` or `restrict` |

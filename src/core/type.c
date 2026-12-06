@@ -1251,6 +1251,55 @@ static bool differs_in_sign_only(Type *a, Type *b) {
            a->is_long_long == b->is_long_long;
 }
 
+// C23 6.3.2.3p3: an integer constant expression equal to 0, or one cast to an
+// unqualified `void *`. (An address constant such as an offsetof chain is not.)
+static bool is_null_ptr_const(VirtualMachine *vm, Node *n) {
+    Type *ty = n->ty;
+    if (ty && ty->kind == TY_PTR && ty->base && ty->base->kind == TY_VOID &&
+        !ty->base->is_const && !ty->base->is_volatile &&
+        !ty->base->is_restrict && !ty->base->is_atomic) {
+        while (n->kind == ND_CAST && n->lhs && n->lhs->ty &&
+               n->lhs->ty->kind == TY_PTR)
+            n = n->lhs;
+        if (n->kind == ND_CAST && n->lhs)
+            n = n->lhs;
+        ty = n->ty;
+    }
+    return ty && is_integer(ty) && is_const_expr(vm, n) && eval(vm, n) == 0;
+}
+
+// The `?:` result pointee for two pointer arms (C23 6.5.15p7), with both
+// arms' qualifiers. Incompatible pointees give `void`, diagnosed like
+// assignment.
+static Type *cond_pointee(VirtualMachine *vm, Token *tok, Type *tb, Type *eb) {
+    Type *base;
+    if (tb->kind == TY_VOID || eb->kind == TY_VOID) {
+        base = ty_void;
+    } else if (pointees_compatible(unqualified(vm, tb),
+                                   unqualified(vm, eb))) {
+        base = tb;
+    } else {
+        if (differs_in_sign_only(tb, eb))
+            warn_tok(vm, tok, CCCC_WARN_POINTER_SIGN,
+                     "pointer targets in conditional expression differ in "
+                     "signedness");
+        else
+            warn_tok(vm, tok, CCCC_WARN_INCOMPATIBLE_POINTER_TYPES,
+                     "pointer type mismatch in conditional expression");
+        base = ty_void;
+    }
+    bool c = tb->is_const || eb->is_const;
+    bool v = tb->is_volatile || eb->is_volatile;
+    bool r = tb->is_restrict || eb->is_restrict;
+    if (!c && !v && !r)
+        return unqualified(vm, base);
+    base              = copy_type(vm, unqualified(vm, base));
+    base->is_const    = c;
+    base->is_volatile = v;
+    base->is_restrict = r;
+    return base;
+}
+
 // Emit a -Wconversion / -Wsign-conversion / -Wfloat-conversion warning if the
 // implicit conversion from expr->ty to `to` is lossy.  Call this BEFORE
 // new_cast() so expr->ty is still the source type.
@@ -1781,14 +1830,18 @@ void add_type(VirtualMachine *vm, Node *node) {
                            : e->kind == TY_ARRAY ? pointer_to(vm, e->base)
                            : e->kind == TY_FUNC  ? pointer_to(vm, e)
                                                  : e;
-                // TODO(#55): a (void *)0 arm takes the other arm's type.
                 Type *pty;
-                if (tp && ep)
-                    pty = (tp->base && tp->base->kind == TY_VOID)   ? tp
-                          : (ep->base && ep->base->kind == TY_VOID) ? ep
-                                                                    : tp;
-                else
+                if (tp && ep && tp->kind == TY_PTR && ep->kind == TY_PTR) {
+                    if (is_null_ptr_const(vm, node_ctl(node)->els))
+                        pty = tp;
+                    else if (is_null_ptr_const(vm, node_ctl(node)->then))
+                        pty = ep;
+                    else
+                        pty = pointer_to(
+                            vm, cond_pointee(vm, node->tok, tp->base, ep->base));
+                } else {
                     pty = tp ? tp : ep;
+                }
                 pty        = unqualified(vm, pty);
                 node_ctl_mut(vm, node)->then =
                     new_cast(vm, node_ctl(node)->then, pty);
