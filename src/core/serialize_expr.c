@@ -2451,7 +2451,8 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                 fprintf(f, ")");
                 break;
             }
-            bool widening = cast_is_implicit_int_widening(dst, src);
+            bool widening = cast_is_implicit_int_widening(dst, src) &&
+                            !node_is_wide_bitfield(node->lhs);
             // #1300 (item 3): a cast whose destination is a pointer to an
             // *anonymous* struct/union (no tag, no typedef name) cannot be
             // spelled in C -- serialize_type() below re-synthesizes a fresh

@@ -803,6 +803,14 @@ static Type *integer_promotion(Type *ty) {
 // promotes to int whatever its declared type, and a 32-bit one to int or
 // unsigned int. Wider ones keep their declared type (gcc alone types them by
 // width).
+// A bit-field wider than int. gcc types it by its width, clang by its declared
+// type, which cccc follows; a cast to that type keeps a gcc host compiler to it.
+bool node_is_wide_bitfield(const Node *n) {
+    return n->kind == ND_MEMBER && n->member && n->member->is_bitfield &&
+           n->member->bit_width > 32 && n->ty && is_integer(n->ty) &&
+           n->ty->kind != TY_BITINT;
+}
+
 static Type *promoted_type(Node *n) {
     Type *ty = n->ty;
     if (n->kind == ND_MEMBER && n->member && n->member->is_bitfield &&
@@ -822,7 +830,9 @@ Node *promote_operand(VirtualMachine *vm, Node *n) {
     if (!is_integer(n->ty))
         return n;
     Type *promoted = unqualified(vm, promoted_type(n));
-    return promoted == n->ty ? n : new_cast(vm, n, promoted);
+    return promoted == n->ty && !node_is_wide_bitfield(n)
+               ? n
+               : new_cast(vm, n, promoted);
 }
 
 Type *default_promoted(Type *p) {

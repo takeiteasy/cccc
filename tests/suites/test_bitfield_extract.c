@@ -204,3 +204,20 @@ void test_const_struct_bitfield_promotes(void) {
     const PromoBits s = {.a = 7};
     AssertEq((s.a - 8) < 0, 1);
 }
+
+typedef struct {
+    unsigned long long e : 33;
+    long long          h : 40;
+} WideBits;
+
+[[cccc::test]]
+void test_wide_bitfield_unary_and_shift_use_declared_type(void) {
+    WideBits s = {.e = 0x1ffffffffull, .h = (1ll << 39) - 1};
+    AssertEq((unsigned long long)~s.e, 0xfffffffe00000000ull);
+    AssertEq((unsigned long long)-s.e, 0xfffffffe00000001ull);
+    AssertEq((unsigned long long)(s.e << 1), 0x3fffffffeull);
+    AssertEq((unsigned long long)(s.e << 31), 0xffffffff80000000ull);
+    AssertEq((long long)~s.h, -549755813888ll);
+    AssertEq((long long)(s.h << 1), 1099511627774ll);
+    AssertEq(IS_TYPE(+s.e, unsigned long long), 1);
+}
