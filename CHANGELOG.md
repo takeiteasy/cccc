@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: `-c=native` output steps pointer arithmetic and global initializers over host-sized types (`max_align_t`, `mbstate_t`, `fpos_t`) by the host's `sizeof`, so arrays of them index correctly under gcc on macOS and with glibc.
+
 - Fixed: the build accepts gcc 13, which only knows `-std=c2x`.
 
 - Fixed: a by-value parameter aligned above 16 bytes is aligned in `-c=native` output under gcc, which copied the argument to only a 16-byte boundary.

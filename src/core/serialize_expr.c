@@ -1922,9 +1922,14 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                     }
                 }
             } else if (node_misc(node)->layout_ty &&
-                       serialize_layout_const(
-                           f, ctx, node_misc(node)->layout_ty,
-                           node_misc(node)->layout_is_align)) {
+                       (node->ty && !node->ty->is_unsigned &&
+                                node_misc(node)->layout_is_align ==
+                                    LAYOUT_SIZEOF
+                            ? serialize_signed_layout_const(
+                                  f, ctx, node_misc(node)->layout_ty)
+                            : serialize_layout_const(
+                                  f, ctx, node_misc(node)->layout_ty,
+                                  node_misc(node)->layout_is_align))) {
                 // #1031: this ND_NUM was folded from sizeof/_Alignof of a
                 // type whose own definition is suppressed elsewhere in
                 // this TU (a from_include struct/union, or something that

@@ -1257,6 +1257,18 @@ static Node *binary_op(VirtualMachine *vm, NodeKind kind, const char *sym,
     return new_binary(vm, kind, lhs, rhs, tok);
 }
 
+// A host type's size can differ from cccc's, so native output spells a
+// pointer-arithmetic stride over one as `sizeof`.
+static Node *stride_node(VirtualMachine *vm, Node *num, Type *base) {
+    Type *elem = base;
+    while (elem->kind == TY_ARRAY)
+        elem = elem->base;
+    if (elem->kind == TY_STRUCT || elem->kind == TY_UNION ||
+        (elem->origin && elem->size > 1))
+        node_misc_mut(vm, num)->layout_ty = base;
+    return num;
+}
+
 Node *new_add(VirtualMachine *vm, Node *lhs, Node *rhs, Token *tok) {
     add_type(vm, lhs);
     add_type(vm, rhs);
@@ -1313,7 +1325,10 @@ Node *new_add(VirtualMachine *vm, Node *lhs, Node *rhs, Token *tok) {
 
     // ptr + num
     rhs = new_binary(vm, ND_MUL, rhs,
-                     new_long(vm, get_vm_size(lhs->ty->base), tok), tok);
+                     stride_node(vm,
+                                 new_long(vm, get_vm_size(lhs->ty->base), tok),
+                                 lhs->ty->base),
+                     tok);
     return new_binary(vm, ND_ADD, lhs, rhs, tok);
 }
 
@@ -1364,8 +1379,11 @@ Node *new_sub(VirtualMachine *vm, Node *lhs, Node *rhs, Token *tok) {
         else if (lhs->ty->base->kind == TY_FUNC)
             warn_tok(vm, tok, CCCC_WARN_POINTER_ARITH,
                      "pointer to a function used in arithmetic");
-        rhs = new_binary(vm, ND_MUL, rhs,
-                         new_long(vm, get_vm_size(lhs->ty->base), tok), tok);
+        rhs = new_binary(
+            vm, ND_MUL, rhs,
+            stride_node(vm, new_long(vm, get_vm_size(lhs->ty->base), tok),
+                        lhs->ty->base),
+            tok);
         add_type(vm, rhs);
         Node *node = new_binary(vm, ND_SUB, lhs, rhs, tok);
         node->ty   = lhs->ty;
@@ -1415,8 +1433,11 @@ Node *new_sub(VirtualMachine *vm, Node *lhs, Node *rhs, Token *tok) {
             return sequence_after(
                 vm, spill, new_binary(vm, ND_DIV, node, divisor, tok), tok);
         }
-        return new_binary(vm, ND_DIV, node,
-                          new_num(vm, lhs->ty->base->size, tok), tok);
+        return new_binary(
+            vm, ND_DIV, node,
+            stride_node(vm, new_num(vm, lhs->ty->base->size, tok),
+                        lhs->ty->base),
+            tok);
     }
 
     error_tok(vm, tok, "invalid operands to -");

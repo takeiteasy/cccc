@@ -1049,6 +1049,38 @@ static void serialize_agg_member_list(FILE *f, VirtualMachine *vm,
                                       SerializeContext *ctx, Obj *var, Type *ty,
                                       int offset, bool *first);
 
+// The designators that reach byte `off` of an object of type `ty`, or false
+// when none do. A host-owned type's size can differ from cccc's, so the host
+// recomputes the offset from the path.
+static bool reloc_designator_path(Type *ty, long off, char *out, size_t cap) {
+    size_t used = strlen(out);
+    if (off == 0)
+        return true;
+    if (ty->kind == TY_ARRAY && ty->base && ty->base->size > 0) {
+        long idx = off / ty->base->size;
+        long rem = off % ty->base->size;
+        int  n   = snprintf(out + used, cap - used, "[%ld]", idx);
+        if (n < 0 || (size_t)n >= cap - used)
+            return false;
+        return reloc_designator_path(ty->base, rem, out, cap);
+    }
+    if (ty->kind == TY_STRUCT || ty->kind == TY_UNION) {
+        for (Member *m = type_agg(ty)->members; m; m = m->next) {
+            if (m->is_bitfield || off < m->offset ||
+                off >= m->offset + m->ty->size)
+                continue;
+            if (m->name) {
+                int n = snprintf(out + used, cap - used, ".%.*s", m->name->len,
+                                 m->name->loc);
+                if (n < 0 || (size_t)n >= cap - used)
+                    return false;
+            }
+            return reloc_designator_path(m->ty, off - m->offset, out, cap);
+        }
+    }
+    return false;
+}
+
 // A pointer-typed initializer slot backed by a Relocation (#918 defect C):
 // previously the zeroed init_data bytes were printed verbatim as a null
 // pointer -- silent miscompilation, valid C that runs wrong. `rel->label`
@@ -1131,6 +1163,21 @@ static void serialize_reloc_init(FILE *f, VirtualMachine *vm,
         error("cccc: cannot serialize initializer for global '%s' in native "
               "mode: relocation target '%s' was never assigned a valid name",
               var->name, target_name);
+
+    if (rel->addend != 0 && target->ty &&
+        type_layout_is_host_owned(ctx, target->ty, 0)) {
+        char path[256] = "";
+        if (!reloc_designator_path(target->ty, (long)rel->addend, path,
+                                   sizeof path))
+            error("cccc: cannot serialize initializer for global '%s' in "
+                  "native mode: offset %lld into '%s' has no host-layout "
+                  "spelling",
+                  var->name, (long long)rel->addend, target->name);
+        fprintf(f, "(");
+        serialize_type(f, ctx, ty);
+        fprintf(f, ")&%s%s", target->name, path);
+        return;
+    }
 
     fprintf(f, "(");
     serialize_type(f, ctx, ty);

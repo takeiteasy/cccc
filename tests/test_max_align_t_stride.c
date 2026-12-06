@@ -1,8 +1,6 @@
-// CCCC_NATIVE_GCC_MACOS_SKIP: gcc's max_align_t is 32 bytes there, cccc's is 8
-// TODO(#65): drop the skip once the layouts agree.
 // Expected return: 42
-// cccc's max_align_t is the size of the host's: -c=native output indexes with
-// cccc's stride as a number but leaves sizeof for the host to answer.
+// -c=native output spells an array stride over max_align_t as the host's
+// sizeof.
 #include <stddef.h>
 
 static max_align_t array[4];

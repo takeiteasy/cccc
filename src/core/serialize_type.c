@@ -4073,6 +4073,19 @@ bool serialize_layout_const(FILE *f, SerializeContext *ctx, Type *layout_ty,
     return true;
 }
 
+// A signed pointer-arithmetic stride: a bare `sizeof` is unsigned and would
+// turn a negative index into a wrapped offset.
+bool serialize_signed_layout_const(FILE *f, SerializeContext *ctx,
+                                   Type *layout_ty) {
+    if (!layout_ty || !type_layout_is_host_owned(ctx, layout_ty, 0) ||
+        !type_has_printable_name(ctx, layout_ty))
+        return false;
+    fprintf(f, "((long long)");
+    serialize_layout_const(f, ctx, layout_ty, LAYOUT_SIZEOF);
+    fprintf(f, ")");
+    return true;
+}
+
 // #1098: true when `node` (a `_Static_assert` condition tree) contains, at
 // any depth, a bare sizeof/_Alignof-of-a-from_include-type leaf
 // (node_layout_const(), parse_analysis.c -- the same #1031/#1095 stash

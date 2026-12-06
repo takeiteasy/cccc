@@ -356,6 +356,8 @@ bool serialize_flonum_special(FILE *f, long double v, const char *suf);
 void serialize_float16_literal(FILE *f, double v);
 bool serialize_layout_const(FILE *f, SerializeContext *ctx, Type *layout_ty,
                             LayoutOp is_align);
+bool serialize_signed_layout_const(FILE *f, SerializeContext *ctx,
+                                   Type *layout_ty);
 bool type_has_tag_for_owner(SerializeContext *ctx, Type *ty, Obj *owner_fn);
 bool type_is_cccc_va_list(Type *ty);
 bool type_is_complete_tagged(Type *ty);

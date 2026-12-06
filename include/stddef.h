@@ -23,9 +23,6 @@ typedef int wchar_t;
     !defined(_GCC_MAX_ALIGN_T)
 #define __CLANG_MAX_ALIGN_T_DEFINED
 #define _GCC_MAX_ALIGN_T
-/* The size must equal the native compiler's: -c=native output carries array
- * strides as numbers.
- * TODO(#65): gcc on macOS has size 32, not Apple clang's 8. */
 typedef struct {
 #ifdef __APPLE__
     _Alignas(8) char __opaque[8];
