@@ -99,7 +99,6 @@ char *search_include_paths(VirtualMachine *vm, char *filename, int filename_len,
 static long eval_const_expr(VirtualMachine *vm, Token **rest, Token *tok);
 static long pp_const_expr(VirtualMachine *vm, Token **rest, Token *expr);
 static Token *rewrite_pp_operators(VirtualMachine *vm, Token *tok);
-static void finish_pp_tokens(VirtualMachine *vm, Token *tok);
 static SyntaxReg *find_pragma_handler(VirtualMachine *vm, Token *tok);
 static char *search_include_next(VirtualMachine *vm, char *filename, int start);
 
@@ -4029,8 +4028,6 @@ typedef struct {
     bool        inherit;
 } TestSetupArgs;
 
-static void finish_pp_tokens(VirtualMachine *vm, Token *tok);
-
 // First token at bracket depth 0 that is "," or `closer` (or TK_EOF).
 static Token *scan_ret_operand(Token *p, const char *closer) {
     int depth = 0;
@@ -4059,7 +4056,7 @@ static Token *copy_token_range(VirtualMachine *vm, Token *first, Token *end) {
 // gets, so the parser can read the result as an expression.
 static Token *expand_ret_operand(VirtualMachine *vm, Token *first, Token *end) {
     Token *list = preprocess2(vm, copy_token_range(vm, first, end));
-    finish_pp_tokens(vm, list);
+    cc_finish_pp_tokens(vm, list);
     for (Token *t = list; t; t = t->next)
         t->line_no += t->line_delta;
     return list;
@@ -6128,7 +6125,7 @@ static Token *mark_pragma_use(VirtualMachine *vm, Token *tok, Token *op,
     char  *text = copy_raw_directive_line(vm, tok);
     Token *rest;
     use->args = copy_line(vm, &rest, args);
-    finish_pp_tokens(vm, use->args);
+    cc_finish_pp_tokens(vm, use->args);
 
     Token *marker      = copy_token(vm, op ? op : tok);
     marker->kind       = TK_PRAGMA;
@@ -8066,8 +8063,7 @@ void cc_join_adjacent_literals(VirtualMachine *vm, Token *tok) {
     cc_join_adjacent_raw_text(vm, tok);
 }
 
-// The passes the parser's token stream gets after macro expansion.
-static void finish_pp_tokens(VirtualMachine *vm, Token *tok) {
+void cc_finish_pp_tokens(VirtualMachine *vm, Token *tok) {
     convert_pp_tokens(vm, tok);
     join_adjacent_string_literals(vm, tok);
     cc_join_adjacent_raw_text(vm, tok);
@@ -8104,7 +8100,7 @@ Token *preprocess(VirtualMachine *vm, Token *tok) {
     if ((vm->compiler.warnings & CCCC_WARN_UNUSED_MACROS) &&
         !vm->compiler.in_macro_mode)
         hashmap_foreach(&vm->compiler.macros, warn_unused_macro_cb, vm);
-    finish_pp_tokens(vm, tok);
+    cc_finish_pp_tokens(vm, tok);
 
     for (Token *t = tok; t; t = t->next)
         t->line_no += t->line_delta;
@@ -8118,7 +8114,7 @@ Token *cc_expand_macros_only(VirtualMachine *vm, Token *tok) {
         if (is_hash(t))
             error_tok(vm, t, "directives are not supported here");
     tok = preprocess2(vm, tok);
-    finish_pp_tokens(vm, tok);
+    cc_finish_pp_tokens(vm, tok);
     for (Token *t = tok; t; t = t->next)
         t->line_no += t->line_delta;
     return tok;

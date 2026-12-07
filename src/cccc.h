@@ -853,6 +853,7 @@ typedef struct Token {
     bool          has_space : 1; // True if this token follows a space character
     bool          from_arg  : 1; // Substituted from a macro argument written by
                                  // the user: diagnostics stop at its spelling
+    bool          bad_escape : 1; // Invalid escape; an error if kept
 
     struct Token *next;          // Next token
     char *

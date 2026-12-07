@@ -73,11 +73,14 @@ struct SyntaxAttempt {
     Token      *hoisted_tail;
 };
 
-// These tokens skip the preprocessor, so an unmatched quote is already final.
-static Token *reject_stray_quotes(VirtualMachine *vm, Token *tok) {
-    for (Token *t = tok; t->kind != TK_EOF; t = t->next)
+// These tokens skip the preprocessor, so the tokenizer's marks are final.
+static Token *reject_deferred_errors(VirtualMachine *vm, Token *tok) {
+    for (Token *t = tok; t->kind != TK_EOF; t = t->next) {
         if (t->kind == TK_STRAY_QUOTE)
             cc_stray_quote_error(vm, t);
+        if (t->bad_escape)
+            cc_bad_escape_error(vm, t);
+    }
     return tok;
 }
 
@@ -296,7 +299,7 @@ Token *__builtin_tok_tokenize(const char *src) {
     if (!vm || !src)
         return NULL;
     Token *tok =
-        reject_stray_quotes(vm, tokenize_string(vm, "<cccc Tokenize>", src));
+        reject_deferred_errors(vm, tokenize_string(vm, "<cccc Tokenize>", src));
     for (Token *t = tok; t->kind != TK_EOF; t = t->next)
         if (t->at_bol && equal(t, "#"))
             error_tok(vm, t, "Tokenize: directives are not allowed");
@@ -621,7 +624,7 @@ static Token *tokenize_part(VirtualMachine *vm, Token *like, const char *text,
     File *file          = new_file(vm, like->file->name,
                                    -(vm->compiler.embedded_file_no + 1), buf);
     vm->compiler.embedded_file_no++;
-    return reject_stray_quotes(vm, tokenize(vm, file));
+    return reject_deferred_errors(vm, tokenize(vm, file));
 }
 
 // Appends the tokens of `text` after `cur`, reporting at `site`.
@@ -747,7 +750,7 @@ Token *__builtin_tok_quote(const char *tmpl, const int *offsets,
     File *file = new_file(vm, "<cccc token quote>",
                           -(vm->compiler.embedded_file_no + 1), buf);
     vm->compiler.embedded_file_no++;
-    Token *tok  = reject_stray_quotes(vm, tokenize(vm, file));
+    Token *tok  = reject_deferred_errors(vm, tokenize(vm, file));
     Token  head = {0};
     Token *cur  = &head;
     int    i    = 0;
@@ -934,7 +937,7 @@ static struct SyntaxPattern *compile_pattern(VirtualMachine *vm,
         {"string", PAT_STRING}, {"const", PAT_CONST}, {"list", PAT_LIST},
         {"array", PAT_ARRAY},   {"block", PAT_BLOCK}, {"expr", PAT_EXPR},
     };
-    Token *tok   = reject_stray_quotes(
+    Token *tok   = reject_deferred_errors(
         vm, tokenize_string(vm, "<syntax pattern>", reg->pattern));
     int    count = 0;
     for (Token *t = tok; t->kind != TK_EOF; t = t->next)

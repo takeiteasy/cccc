@@ -1106,7 +1106,8 @@ static bool is_keyword(Token *tok) {
     return is_keyword_name(tok->loc, tok->len);
 }
 
-static int read_escaped_char(VirtualMachine *vm, char **new_pos, char *p) {
+// A `\x` with no digits only sets *bad: skipped text may hold one.
+static int read_escaped_char(char **new_pos, char *p, bool *bad) {
     if ('0' <= *p && *p <= '7') {
         // Read an octal number.
         int c = *p++ - '0';
@@ -1122,9 +1123,8 @@ static int read_escaped_char(VirtualMachine *vm, char **new_pos, char *p) {
     if (*p == 'x') {
         // Read a hexadecimal number.
         p++;
-        // TODO(#157): also an error in text a false #if skips.
         if (!isxdigit(*p))
-            error_at(vm, p, "invalid hex escape sequence");
+            *bad = true;
 
         int c = 0;
         for (; isxdigit(*p); p++)
@@ -1190,6 +1190,21 @@ void cc_stray_quote_error(VirtualMachine *vm, Token *tok) {
     error_tok(vm, tok, "unclosed %s literal", is_string ? "string" : "char");
 }
 
+void cc_bad_escape_error(VirtualMachine *vm, Token *tok) {
+    char *p = tok->loc;
+    for (; p < tok->loc + tok->len; p++) {
+        if (*p != '\\')
+            continue;
+        if (p[1] == 'x' && !isxdigit(p[2]))
+            break;
+        p++;
+    }
+    Token at   = *tok;
+    at.col_no += p - at.loc;
+    at.loc     = p;
+    error_tok(vm, &at, "invalid hex escape sequence");
+}
+
 static Token *read_string_literal(VirtualMachine *vm, char *start,
                                   char *quote) {
     char *end = find_closing_quote(quote + 1, '"');
@@ -1197,18 +1212,20 @@ static Token *read_string_literal(VirtualMachine *vm, char *start,
         return read_stray_quote(vm, start);
     char *buf = arena_alloc(&vm->compiler.parser_arena, end - quote);
     memset(buf, 0, end - quote);
-    int len = 0;
+    int  len = 0;
+    bool bad = false;
 
     for (char *p = quote + 1; p < end;) {
         if (*p == '\\')
-            buf[len++] = read_escaped_char(vm, &p, p + 1);
+            buf[len++] = read_escaped_char(&p, p + 1, &bad);
         else
             buf[len++] = *p++;
     }
 
-    Token *tok     = new_token(vm, TK_STR, start, end + 1);
-    Type  *elem    = copy_type(vm, ty_char);
-    elem->is_const = true;
+    Token *tok      = new_token(vm, TK_STR, start, end + 1);
+    Type  *elem     = copy_type(vm, ty_char);
+    elem->is_const  = true;
+    tok->bad_escape = bad;
     tok_lit_mut(vm, tok)->ty        = array_of(vm, elem, len + 1);
     tok_lit_mut(vm, tok)->str       = buf;
     return tok;
@@ -1228,11 +1245,12 @@ static Token *read_utf16_string_literal(VirtualMachine *vm, char *start,
         return read_stray_quote(vm, start);
     uint16_t *buf = arena_alloc(&vm->compiler.parser_arena, 2 * (end - start));
     memset(buf, 0, 2 * (end - start));
-    int len = 0;
+    int  len = 0;
+    bool bad = false;
 
     for (char *p = quote + 1; p < end;) {
         if (*p == '\\') {
-            buf[len++] = read_escaped_char(vm, &p, p + 1);
+            buf[len++] = read_escaped_char(&p, p + 1, &bad);
             continue;
         }
 
@@ -1248,7 +1266,8 @@ static Token *read_utf16_string_literal(VirtualMachine *vm, char *start,
         }
     }
 
-    Token *tok = new_token(vm, TK_STR, start, end + 1);
+    Token *tok      = new_token(vm, TK_STR, start, end + 1);
+    tok->bad_escape = bad;
     tok_lit_mut(vm, tok)->ty    = array_of(vm, ty_ushort, len + 1);
     tok_lit_mut(vm, tok)->str   = (char *)buf;
     return tok;
@@ -1265,16 +1284,18 @@ static Token *read_utf32_string_literal(VirtualMachine *vm, char *start,
         return read_stray_quote(vm, start);
     uint32_t *buf = arena_alloc(&vm->compiler.parser_arena, 4 * (end - quote));
     memset(buf, 0, 4 * (end - quote));
-    int len = 0;
+    int  len = 0;
+    bool bad = false;
 
     for (char *p = quote + 1; p < end;) {
         if (*p == '\\')
-            buf[len++] = read_escaped_char(vm, &p, p + 1);
+            buf[len++] = read_escaped_char(&p, p + 1, &bad);
         else
             buf[len++] = decode_utf8(vm, &p, p);
     }
 
-    Token *tok = new_token(vm, TK_STR, start, end + 1);
+    Token *tok      = new_token(vm, TK_STR, start, end + 1);
+    tok->bad_escape = bad;
     tok_lit_mut(vm, tok)->ty    = array_of(vm, ty, len + 1);
     tok_lit_mut(vm, tok)->str   = (char *)buf;
     return tok;
@@ -1288,16 +1309,19 @@ static Token *read_char_literal(VirtualMachine *vm, char *start, char *quote,
     if (!end)
         return read_stray_quote(vm, start);
 
-    int c;
+    int  c;
+    bool bad = false;
+    // TODO(#158): invalid UTF-8 and -Wmultichar also fire in skipped text.
     if (*p == '\\')
-        c = read_escaped_char(vm, &p, p + 1);
+        c = read_escaped_char(&p, p + 1, &bad);
     else
         c = decode_utf8(vm, &p, p);
 
-    Token *tok = new_token(vm, TK_NUM, start, end + 1);
+    Token *tok      = new_token(vm, TK_NUM, start, end + 1);
+    tok->bad_escape = bad;
     tok_lit_mut(vm, tok)->val   = c;
     tok_lit_mut(vm, tok)->ty    = ty;
-    if (p != end)
+    if (p != end && !bad)
         warn_tok(vm, tok, CCCC_WARN_MULTICHAR,
                  "multi-character character constant");
     return tok;
@@ -1728,6 +1752,8 @@ void convert_pp_tokens(VirtualMachine *vm, Token *tok) {
             convert_pp_number(vm, t);
         else if (t->kind == TK_STRAY_QUOTE)
             cc_stray_quote_error(vm, t);
+        if (t->bad_escape)
+            cc_bad_escape_error(vm, t);
     }
 }
 

@@ -489,7 +489,7 @@ static Token *repl_preprocess(VirtualMachine *vm, const char *name,
                               const char *text) {
     Token *tok = tokenize_string(vm, name, text);
     if (vm->compiler.skip_preprocess) {
-        convert_pp_tokens(vm, tok);
+        cc_finish_pp_tokens(vm, tok);
         return tok;
     }
     MacroFn     *fns  = vm->compiler.macro_fns;

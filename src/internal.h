@@ -578,6 +578,9 @@ Token *skip(VirtualMachine *vm, Token *tok, char *op);
 bool consume(VirtualMachine *vm, Token **rest, Token *tok, char *str);
 void convert_pp_tokens(VirtualMachine *vm, Token *tok);
 void cc_stray_quote_error(VirtualMachine *vm, Token *tok);
+void cc_bad_escape_error(VirtualMachine *vm, Token *tok);
+// The passes the parser's token stream gets after macro expansion.
+void cc_finish_pp_tokens(VirtualMachine *vm, Token *tok);
 // Whether a number token is an integer constant, converted or not.
 bool cc_pp_number_is_int(VirtualMachine *vm, Token *tok);
 File *new_file(VirtualMachine *vm, const char *name, int file_no, char *contents);
