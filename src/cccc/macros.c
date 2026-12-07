@@ -4910,8 +4910,6 @@ Obj *cc_run_file_scope_calls(VirtualMachine *vm, const char *path,
            sizeof(vm->compiler.global_decl_map));
     vm->compiler.current_fn = NULL;
     vm->compiler.locals     = NULL;
-    // A definition the calls quote meets the one it is about to replace.
-    vm->compiler.allow_fn_redefinition = true;
 
     CcCodeMark mark = {0};
     jmp_buf    jb;
@@ -4926,7 +4924,10 @@ Obj *cc_run_file_scope_calls(VirtualMachine *vm, const char *path,
         vm->compiler.reload_file_scope_calls = true;
         vm->compiler.in_preparse_calls       = true;
         vm->compiler.runtime_file_scope      = temp;
+        // A definition the calls quote meets the one it is about to replace.
+        vm->compiler.allow_fn_redefinition = true;
         scan_and_execute_global_calls(vm, tok);
+        vm->compiler.allow_fn_redefinition = saved_redefine;
         vm->compiler.in_preparse_calls       = saved_preparse;
         vm->compiler.runtime_file_scope      = saved_file_scope;
         put_comptime_index(vm, live_index);
@@ -4941,7 +4942,6 @@ Obj *cc_run_file_scope_calls(VirtualMachine *vm, const char *path,
         vm->compiler.current_fn             = saved_fn;
         vm->compiler.locals                 = saved_locals;
         hashmap_restore(&vm->compiler.global_decl_map, saved_decls);
-        vm->compiler.allow_fn_redefinition = saved_redefine;
         cc_code_discard(vm, &mark);
         vm->error_jmp_buf = saved_jb;
         prepend_generated_decls(vm, generated, NULL, tok, 1);

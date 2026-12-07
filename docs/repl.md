@@ -173,12 +173,9 @@ VM-only.
   later condition breakpoints.
 - Only functions can be redefined; redefining a variable is an error (see
   [Redefining functions](#redefining-functions)).
-- Certain internal compiler errors outside of parsing/type-checking (for
-  example calling a forward-declared-but-never-defined function, or hitting
-  a hard resource limit like data-segment overflow) still terminate the
-  process rather than being caught and rolled back, matching the compiler's
-  general error-handling model everywhere else. Only parse-time and
-  type-checking diagnostics are recoverable in the REPL today.
+- A refused line, a use of a never-defined function included, leaves nothing
+  behind: a function it defined from a prototype is only a prototype again.
+  Hitting a hard resource limit such as data-segment overflow ends the process.
 - `-r`/`--repl` is VM-only: it cannot be combined with `-c=native`, `--build`,
   `--testing`, or any frontend/output mode
   (`-c`, `-d`, `-E`, `-M`, `--ast`, `--vm-profile`).

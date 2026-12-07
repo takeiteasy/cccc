@@ -364,7 +364,7 @@ CcExprSnapshot cc_expr_snapshot(VirtualMachine *vm) {
     snap.bodiless     = NULL;
     snap.num_bodiless = 0;
     for (Obj *o = snap.globals_head; o; o = o->next) {
-        if (!o->is_function || obj_fn(o)->body)
+        if (!o->is_function || o->is_definition || obj_fn(o)->body)
             continue;
         // Doubles at each power of two.
         if (!(snap.num_bodiless & (snap.num_bodiless - 1))) {
@@ -630,6 +630,7 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
     vm->compiler.current_fn = NULL;
     vm->compiler.locals     = NULL;
     CcCodeMark mark         = {0};
+    size_t     tls_size     = vm->tls_template_size;
 
     if (setjmp(jb) == 0) {
         Token *tok = tokenize_string(vm, repl_unit_name, text);
@@ -687,8 +688,14 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
     vm->error_jmp_buf       = saved_jmp_buf;
     vm->compiler.current_fn = saved_fn;
     repl_print_pending_error(vm);
-    cc_expr_snapshot_restore(vm, &snap);
+    // Discard first: it finds the refused bodies by their code addresses.
     cc_code_discard(vm, &mark);
+    cc_expr_snapshot_restore(vm, &snap);
+    if (vm->tls_template_size > tls_size) {
+        memset(vm->tls_template + tls_size, 0,
+               vm->tls_template_size - tls_size);
+        vm->tls_template_size = tls_size;
+    }
     return 1;
 }
 

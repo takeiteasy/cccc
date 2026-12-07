@@ -196,12 +196,18 @@ static void test_undefined(void) {
     CHECK(cc_redefine_function(&vm, "int pro(void);") == 0, "prototype");
     Pc    text = vm.text_ptr;
     char *data = vm.data_ptr;
+    int    syms = vm.dbg.num_debug_symbols;
+    size_t tls  = vm.tls_template_size;
     CHECK(cc_redefine_function(
               &vm, "int ug = 7;\n"
-                   "int pro(void) { return nowhere() + ug + *\"x\"; }") != 0,
+                   "thread_local int ut = 3;\n"
+                   "int pro(void) { int k = nowhere(); "
+                   "return k + ug + *\"x\"; }") != 0,
           "undefined function refused with data");
     CHECK(vm.text_ptr == text, "refused code is given back");
     CHECK(vm.data_ptr == data, "refused data is given back");
+    CHECK(vm.dbg.num_debug_symbols == syms, "refused symbols are dropped");
+    CHECK(vm.tls_template_size == tls, "refused thread storage is given back");
     CHECK(cc_repl_eval(&vm, "pro()", &v) != 0,
           "the refused definition is not callable");
     CHECK(cc_redefine_function(&vm, "int pro(void) { return 5; }") == 0,
@@ -752,16 +758,19 @@ static void test_file_scope_globals(bool by_arg, bool reloaded_first) {
     cc_destroy(&vm);
 }
 
-// Reloads add, then rerun, a file-scope call that splices a definition. The
-// build has no such call and the comptime code never changes, so the calls run
-// on the comptime program compiled after the parse, over the live file scope.
+// Reloads rerun a file-scope call that splices a definition, on an unchanged
+// comptime program. A build without the call compiles that program after the
+// parse, over the live file scope; one with it, before.
 static const char *sp_path;
+static bool        sp_in_build;
 
 static void write_sp(int value, int times, const char *more) {
     char call[128] = "";
     if (value)
         snprintf(call, sizeof(call),
-                 "mkq(\"{ int qv(void) { return %d; } }\");\n", value);
+                 "mkq(\"{ int qv(void) { return %d; } }\");\n"
+                 "mkq(\"{ int gq = 1; }\");\n",
+                 value);
     char text[768];
     snprintf(text, sizeof(text),
              "[[cccc::comptime]] Node *mkq(const char *code) {\n"
@@ -788,7 +797,7 @@ static bool is_plain_definition(const char *name) {
 }
 
 static long long sp_hook(void) {
-    for (int value = 5; value <= 7; value++) {
+    for (int value = sp_in_build ? 6 : 5; value <= 7; value++) {
         write_sp(value, 1, "");
         CHECK(cc_debug_reload(&vm, sp_path) == 0, "spliced call runs: %d",
               value);
@@ -805,9 +814,10 @@ static long long sp_hook(void) {
     return 0;
 }
 
-static void test_spliced_definition(void) {
-    sp_path = write_file("sp.c", "");
-    write_sp(0, 1, "");
+static void test_spliced_definition(bool in_build) {
+    sp_in_build = in_build;
+    sp_path     = write_file("sp.c", "");
+    write_sp(in_build ? 5 : 0, 1, "");
 
     cc_init(&vm, 0);
     vm.collect_errors = true;
@@ -846,7 +856,8 @@ int main(void) {
     test_running_program();
     test_comptime();
     test_comptime_state();
-    test_spliced_definition();
+    test_spliced_definition(false);
+    test_spliced_definition(true);
     for (int i = 0; i < 4; i++)
         test_file_scope_globals(i & 1, i & 2);
 
