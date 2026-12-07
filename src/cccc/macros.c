@@ -359,7 +359,27 @@ typedef struct ComptimeDecl {
     Token *def_last;
     bool   body_spliced;
     bool   body_failed;
+    // The body holds a syntax macro use that the expansion walk has not
+    // reached yet, so def_last is unset until it has (cc_comptime_index_body).
+    bool body_pending;
 } ComptimeDecl;
+
+// A place that refers to a pending function: it holds the trap stub's address
+// until the body is linked.
+typedef struct PendingSite {
+    enum { PS_CALL, PS_ADDR, PS_DATA } kind;
+    long long loc;    // text index (PS_CALL, PS_ADDR) or data offset (PS_DATA)
+    long long addend; // PS_DATA only
+} PendingSite;
+
+typedef struct ComptimePending {
+    struct ComptimePending *next;
+    const char             *name;
+    ComptimeDecl           *decl;
+    Obj                    *stub; // traps, naming the function
+    PendingSite            *sites;
+    int                     nsites, cap;
+} ComptimePending;
 
 // One name -> declaration registration, chained on hashmap-key collision.
 // Collisions cover both a genuine same-name conflict (two different input
@@ -632,6 +652,8 @@ static void index_declaration(VirtualMachine *vm, Token *start, Token *semi,
         Token *close = find_matching_brace(semi);
         if (close && !names_syntax_macro(vm, semi, close->next))
             decl->def_last = close;
+        else if (close)
+            decl->body_pending = true;
     }
 
     // --- tag: only the first "struct|union|enum IDENT" pair AT DEPTH 0 is
@@ -875,14 +897,22 @@ void cc_comptime_index_decl(VirtualMachine *vm, Token *start, Token *last,
                           is_definition, true);
 }
 
-// The body opened at `brace` is expanded, so comptime code may call it.
-// TODO(#73): the comptime program is compiled at the first use, so a body
-// that holds a use is never forwarded.
+static void link_pending_body(VirtualMachine *vm, ComptimePending *pd);
+
+// The body opened at `brace` is expanded, so comptime code may call it. The
+// comptime program may already call it (it was compiled at an earlier use), so
+// the body is linked into the program now.
 void cc_comptime_index_body(VirtualMachine *vm, Token *brace, Token *close) {
     ComptimeDecl *decl = hashmap_get_int(&vm->compiler.comptime_decl_ends,
                                          (long long)(intptr_t)brace);
-    if (decl && !decl->def_last)
-        decl->def_last = close;
+    if (!decl || decl->def_last)
+        return;
+    decl->def_last = close;
+    for (ComptimePending *p = vm->compiler.comptime_pending; p; p = p->next)
+        if (p->decl == decl) {
+            link_pending_body(vm, p);
+            break;
+        }
 }
 
 // Copy [start, end) (taken from a ComptimeDecl) into a fresh,
@@ -1901,6 +1931,36 @@ static int rebuild_macro_globals(VirtualMachine *vm, Obj *new_prog,
     return n_kept;
 }
 
+static ComptimePending *find_pending(VirtualMachine *vm, const char *name) {
+    for (ComptimePending *p = vm->compiler.comptime_pending; p; p = p->next)
+        if (!strcmp(p->name, name))
+            return p;
+    return NULL;
+}
+
+// The pending function `name`'s stub, once it has code; NULL if `name` is not
+// pending.
+static Obj *pending_stub(VirtualMachine *vm, const char *name) {
+    ComptimePending *p = find_pending(vm, name);
+    return p && p->stub && obj_fn(p->stub)->body ? p->stub : NULL;
+}
+
+static void pending_record(VirtualMachine *vm, const char *name, int kind,
+                           long long loc, long long addend) {
+    ComptimePending *p = find_pending(vm, name);
+    if (p->nsites == p->cap) {
+        int          cap = p->cap ? p->cap * 2 : 4;
+        PendingSite *sites =
+            arena_alloc(&vm->compiler.parser_arena, cap * sizeof *sites);
+        if (p->nsites)
+            memcpy(sites, p->sites, p->nsites * sizeof *sites);
+        p->sites = sites;
+        p->cap   = cap;
+    }
+    p->sites[p->nsites++] =
+        (PendingSite){.kind = kind, .loc = loc, .addend = addend};
+}
+
 // Defined in src/core/codegen_regalloc.c (declared in codegen_internal.h for
 // the codegen TU group, which this file is not part of). Used below to bind an
 // unresolved comptime CALL / function-address / relocation to an FFI-
@@ -1917,10 +1977,11 @@ const char *obj_external_name(Obj *obj);
 // entries resolve to text-segment addresses. Patches vm->data_seg directly
 // and never touches vm->compiler.data_relocs — these relocations are
 // VM-internal and must not pollute the runtime bytecode relocation table.
+// Globals from `stop` on are left alone (NULL: none).
 static void apply_macro_global_relocations(VirtualMachine *vm,
                                            Obj *macro_prog, Obj **skip,
-                                           int nskip) {
-    for (Obj *var = macro_prog; var; var = var->next) {
+                                           int nskip, Obj *stop) {
+    for (Obj *var = macro_prog; var && var != stop; var = var->next) {
         if (var->is_function)
             continue;
         bool skipped = false;
@@ -1940,6 +2001,17 @@ static void apply_macro_global_relocations(VirtualMachine *vm,
 
             long long data_offset = var->offset + rel->offset;
             if (target->is_function) {
+                Obj *stub = obj_fn(target)->body
+                                ? NULL
+                                : pending_stub(vm, target->name);
+                if (stub) {
+                    pending_record(vm, target->name, PS_DATA, data_offset,
+                                   rel->addend);
+                    *(long long *)(vm->data_seg + data_offset) =
+                        cc_pc_to_byte_offset((Pc)obj_fn(stub)->code_addr) +
+                        rel->addend;
+                    continue;
+                }
                 if (!obj_fn(target)->body) {
                     // No comptime body: if the name is an FFI-registered host
                     // symbol, store the FFI dispatch token
@@ -1980,6 +2052,12 @@ static void patch_macro_call_addresses(VirtualMachine *vm, Obj *macro_prog) {
             // hard-erroring on a name the comptime VM can in fact dispatch.
             if (ffi_index_for_obj(vm, fn) >= 0)
                 continue;
+            Obj *stub = pending_stub(vm, fn->name);
+            if (stub) {
+                pending_record(vm, fn->name, PS_CALL, loc, 0);
+                vm->text_seg[loc] = (Pc)obj_fn(stub)->code_addr;
+                continue;
+            }
             error("undefined function in macro bytecode: '%s' -- comptime "
                   "code calls it but no body is available to the comptime "
                   "pass; define it in a source file cccc is given, or pull "
@@ -2004,7 +2082,14 @@ static void patch_macro_call_addresses(VirtualMachine *vm, Obj *macro_prog) {
             // compilation, so an unresolved reference has no host linker to
             // fall through to -- it would be a wild jump when the comptime
             // function runs.
-            int ffi_idx = ffi_index_for_obj(vm, fn);
+            int  ffi_idx = ffi_index_for_obj(vm, fn);
+            Obj *stub    = pending_stub(vm, fn->name);
+            if (stub) {
+                pending_record(vm, fn->name, PS_ADDR, loc, 0);
+                cc_write_i64_at(vm, loc,
+                                cc_pc_to_byte_offset((Pc)obj_fn(stub)->code_addr));
+                continue;
+            }
             if (ffi_idx >= 0) {
                 cc_write_i64_at(vm, loc, CCCC_FFI_TOKEN_BASE - ffi_idx);
                 continue;
@@ -2150,6 +2235,107 @@ static void harvest_macro_prog_refs(Obj *macro_prog, HashMap *scanned,
     }
 }
 
+// Parses the expanded or forwarded body of `fn` (a bodyless prototype in the
+// comptime program) from `def` and re-reads the program head through
+// `macro_prog`. False, with no trace left, if the body does not parse.
+static bool splice_fn_body(VirtualMachine *vm, Obj *fn, ComptimeDecl *def,
+                           Obj **macro_prog) {
+    def->body_spliced = true;
+    Token *materialized =
+        materialize_comptime_range(vm, def->start, def->def_last->next,
+                                   /*synth_semi=*/false);
+
+    // This forwarding is speculative -- driven by a bodyless prototype
+    // in the comptime program, not by a confirmed call -- so a splice
+    // that fails must leave NO trace, or a body for a function nobody
+    // calls could fail the whole compile. cc_parse_splice_range
+    // restores scope/locals but not the error list or a partial Obj
+    // prepended onto vm->compiler.globals, so snapshot both here and
+    // rewind them on failure (mirrors the negative-test body rewind in
+    // parse_decl.c).
+    Obj          *globals_before = vm->compiler.globals;
+    Obj           fn_before      = *fn;
+    int           pre_err_count  = vm->error_count;
+    CompileError *pre_err_tail   = vm->errors_tail;
+    bool          ok = cc_parse_splice_range(vm, materialized);
+    if (!ok) {
+        def->body_failed  = true;
+        def->body_spliced = false;
+        // function() (parse_decl.c) may have attached the body (and
+        // locals/params/is_definition/...) directly onto the
+        // already-in-scope prototype Obj, which is NOT on the
+        // globals-head being rewound below. Restore the whole struct
+        // so a half-parsed error body can't reach Step-2 codegen
+        // (#1261). fn->next is unchanged by the splice (new_gvar
+        // prepends to the head, rewound separately), so a plain
+        // whole-struct copy-back is safe.
+        *fn                  = fn_before;
+        vm->compiler.globals = globals_before;
+        if (pre_err_tail)
+            pre_err_tail->next = NULL;
+        else
+            vm->errors = NULL;
+        vm->errors_tail = pre_err_tail;
+        vm->error_count = pre_err_count;
+        return false;
+    }
+    // new_gvar (parse_core.c) prepends, so re-read the head: the
+    // spliced body (and any globals it declared) are now in front of
+    // the pointer captured from parse(). function() may instead
+    // attach the body to the existing in-scope prototype Obj, in
+    // which case the head is unchanged -- re-reading is still
+    // correct, and body_spliced (set above) is what actually stops
+    // this decl being retried, so the fixed-point loop terminates
+    // regardless.
+    *macro_prog = vm->compiler.globals;
+    return true;
+}
+
+// A definition whose body waits for the expansion walk, preferring the
+// primary file as find_comptime_fn_definition does.
+static ComptimeDecl *find_pending_decl(VirtualMachine *vm, const char *name) {
+    ComptimeDeclName *chain = hashmap_get2(&vm->compiler.comptime_decl_index,
+                                           name, (int)strlen(name));
+    ComptimeDecl     *pick  = NULL;
+    for (ComptimeDeclName *r = chain; r; r = r->next) {
+        ComptimeDecl *d = r->decl;
+        if (!d->body_pending || d->def_last || d->body_failed)
+            continue;
+        if (!pick)
+            pick = d;
+        if (vm->compiler.primary_file && d->file == vm->compiler.primary_file)
+            return d;
+    }
+    return pick;
+}
+
+// Gives the prototype `fn`, whose body is still to be expanded, a stub that
+// reports the call. Patches that name `fn` point at it until the body is linked.
+static bool add_pending_stub(VirtualMachine *vm, Obj *fn, Obj **macro_prog) {
+    ComptimeDecl *decl = find_pending_decl(vm, fn->name);
+    if (!decl || find_pending(vm, fn->name))
+        return false;
+    const char *stub_name = arena_format(vm, "__cccc_pending_%s", fn->name);
+    const char *src       = arena_format(
+        vm,
+        "void %s(void) { __builtin_macro_error_at((Node *)0, \"comptime error: '%s' is "
+        "called before its body is expanded\"); }\n",
+        stub_name, fn->name);
+    Token *toks = tokenize_string(vm, "<comptime-pending>", src);
+    convert_pp_tokens(vm, toks);
+    if (!cc_parse_splice_range(vm, toks))
+        return false;
+    *macro_prog = vm->compiler.globals;
+    ComptimePending *p =
+        arena_alloc(&vm->compiler.parser_arena, sizeof *p);
+    *p = (ComptimePending){.next = vm->compiler.comptime_pending,
+                           .name = fn->name,
+                           .decl = decl,
+                           .stub = find_macro_function(*macro_prog, stub_name)};
+    vm->compiler.comptime_pending = p;
+    return true;
+}
+
 static void splice_missing_macro_fn_bodies(VirtualMachine *vm,
                                            Obj           **macro_prog) {
     // Cross-round memos (all local, freed on exit; none may live on an Obj --
@@ -2180,58 +2366,13 @@ static void splice_missing_macro_fn_bodies(VirtualMachine *vm,
             ComptimeDecl *def = find_comptime_fn_definition(vm, fn->name);
             if (!def) {
                 hashmap_put_int(&no_def, (long long)(intptr_t)fn, (void *)1);
+                progress |= add_pending_stub(vm, fn, macro_prog);
                 continue;
             }
 
-            def->body_spliced = true;
-            Token *materialized =
-                materialize_comptime_range(vm, def->start, def->def_last->next,
-                                           /*synth_semi=*/false);
-
-            // This forwarding is speculative -- driven by a bodyless prototype
-            // in the comptime program, not by a confirmed call -- so a splice
-            // that fails must leave NO trace, or a body for a function nobody
-            // calls could fail the whole compile. cc_parse_splice_range
-            // restores scope/locals but not the error list or a partial Obj
-            // prepended onto vm->compiler.globals, so snapshot both here and
-            // rewind them on failure (mirrors the negative-test body rewind in
-            // parse_decl.c).
-            Obj          *globals_before = vm->compiler.globals;
-            Obj           fn_before      = *fn;
-            int           pre_err_count  = vm->error_count;
-            CompileError *pre_err_tail   = vm->errors_tail;
-            bool          ok = cc_parse_splice_range(vm, materialized);
-            if (!ok) {
-                def->body_failed  = true;
-                def->body_spliced = false;
-                // function() (parse_decl.c) may have attached the body (and
-                // locals/params/is_definition/...) directly onto the
-                // already-in-scope prototype Obj, which is NOT on the
-                // globals-head being rewound below. Restore the whole struct
-                // so a half-parsed error body can't reach Step-2 codegen
-                // (#1261). fn->next is unchanged by the splice (new_gvar
-                // prepends to the head, rewound separately), so a plain
-                // whole-struct copy-back is safe.
-                *fn                  = fn_before;
-                vm->compiler.globals = globals_before;
-                if (pre_err_tail)
-                    pre_err_tail->next = NULL;
-                else
-                    vm->errors = NULL;
-                vm->errors_tail = pre_err_tail;
-                vm->error_count = pre_err_count;
+            if (!splice_fn_body(vm, fn, def, macro_prog))
                 continue;
-            }
-            // new_gvar (parse_core.c) prepends, so re-read the head: the
-            // spliced body (and any globals it declared) are now in front of
-            // the pointer captured from parse(). function() may instead
-            // attach the body to the existing in-scope prototype Obj, in
-            // which case the head is unchanged -- re-reading is still
-            // correct, and body_spliced (set above) is what actually stops
-            // this decl being retried, so the fixed-point loop terminates
-            // regardless.
-            *macro_prog = vm->compiler.globals;
-            progress    = true;
+            progress = true;
         }
         if (!progress)
             break;
@@ -2242,6 +2383,97 @@ static void splice_missing_macro_fn_bodies(VirtualMachine *vm,
     hashmap_deinit_borrowed(&refs);
     hashmap_deinit_borrowed(&ref_names);
     hashmap_deinit_borrowed(&no_def);
+}
+
+// The body of the pending function `pd` is expanded: adds it to the compiled
+// comptime program and points everything that waited on it at the new code. A
+// body that does not parse stays pending.
+static void link_pending_body(VirtualMachine *vm, ComptimePending *pd) {
+    Obj *old_head = vm->compiler.macro_prog;
+    if (!old_head)
+        return;
+
+    HashMap known = {};
+    for (Obj *o = old_head; o; o = o->next)
+        hashmap_put_int(&known, (long long)(intptr_t)o,
+                        o->is_function && obj_fn(o)->body ? (void *)2
+                                                          : (void *)1);
+
+    Obj  *saved_locals                = vm->compiler.locals;
+    Obj  *saved_current_fn            = vm->compiler.current_fn;
+    Obj  *saved_globals               = vm->compiler.globals;
+    int   saved_num_call_patches      = vm->compiler.num_call_patches;
+    int   saved_num_func_addr_patches = vm->compiler.num_func_addr_patches;
+    bool  saved_in_macro_mode         = vm->compiler.in_macro_mode;
+    vm->compiler.in_macro_mode         = true;
+    vm->compiler.locals                = NULL;
+    vm->compiler.current_fn            = NULL;
+    vm->compiler.num_call_patches      = 0;
+    vm->compiler.num_func_addr_patches = 0;
+
+    Obj *prog = old_head;
+    vm->compiler.globals = prog;
+    Obj *proto = NULL;
+    for (Obj *o = prog; o && !proto; o = o->next)
+        if (o->is_function && !obj_fn(o)->body && !strcmp(o->name, pd->name))
+            proto = o;
+
+    if (proto && splice_fn_body(vm, proto, pd->decl, &prog)) {
+        splice_missing_macro_fn_bodies(vm, &prog);
+
+        int n_new = 0;
+        for (Obj *o = prog; o; o = o->next)
+            n_new += !o->is_function &&
+                     !hashmap_get_int(&known, (long long)(intptr_t)o);
+        Obj **fresh = arena_alloc(&vm->compiler.parser_arena,
+                                  (size_t)(n_new + 1) * sizeof *fresh);
+        int   i     = n_new;
+        for (Obj *o = prog; o; o = o->next)
+            if (!o->is_function &&
+                !hashmap_get_int(&known, (long long)(intptr_t)o))
+                fresh[--i] = o;
+        for (i = 0; i < n_new; i++)
+            alloc_macro_global(vm, fresh[i]);
+
+        for (Obj *o = prog; o; o = o->next)
+            if (o->is_function && obj_fn(o)->body &&
+                hashmap_get_int(&known, (long long)(intptr_t)o) != (void *)2)
+                gen_function(vm, o);
+        cc_asm_passthru_flush(vm);
+        cc_free_local_sets(vm, prog);
+        apply_macro_global_relocations(vm, prog, NULL, 0, old_head);
+        patch_macro_call_addresses(vm, prog);
+
+        Obj *def = find_macro_function(prog, pd->name);
+        if (def) {
+            long long to = cc_pc_to_byte_offset((Pc)obj_fn(def)->code_addr);
+            for (int k = 0; k < pd->nsites; k++) {
+                PendingSite *site = &pd->sites[k];
+                if (site->kind == PS_CALL)
+                    vm->text_seg[site->loc] = (Pc)obj_fn(def)->code_addr;
+                else if (site->kind == PS_ADDR)
+                    cc_write_i64_at(vm, site->loc, to);
+                else
+                    *(long long *)(vm->data_seg + site->loc) =
+                        to + site->addend;
+            }
+            for (ComptimePending **pp = &vm->compiler.comptime_pending; *pp;
+                 pp                   = &(*pp)->next)
+                if (*pp == pd) {
+                    *pp = pd->next;
+                    break;
+                }
+        }
+        vm->compiler.macro_prog = prog;
+    }
+    hashmap_deinit_borrowed(&known);
+
+    vm->compiler.in_macro_mode         = saved_in_macro_mode;
+    vm->compiler.locals                = saved_locals;
+    vm->compiler.current_fn            = saved_current_fn;
+    vm->compiler.globals               = saved_globals;
+    vm->compiler.num_call_patches      = saved_num_call_patches;
+    vm->compiler.num_func_addr_patches = saved_num_func_addr_patches;
 }
 
 // hashmap_foreach callback: delete the key from the macros table so that
@@ -2560,7 +2792,7 @@ static bool compile_macro_program_ex(VirtualMachine    *vm,
     // Step 3: apply global relocations now that every macro function has a
     //         code_addr, so static initializer tables can reference comptime
     //         function addresses (ticket #309).
-    apply_macro_global_relocations(vm, macro_prog, kept, n_kept);
+    apply_macro_global_relocations(vm, macro_prog, kept, n_kept, NULL);
 
     // Step 4: patch call addresses so __builtin_comptime_init can call comptime
     // fns.

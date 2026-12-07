@@ -3116,6 +3116,9 @@ typedef struct Compiler {
     struct OperatorDef *operator_attrs; // parsed, not yet bound to a function
     HashMap comptime_decl_ends; // last token of an indexed decl -> ComptimeDecl*
     bool    has_comptime_decl_index; // True once the index above has been built
+    // Runtime functions the comptime program calls whose bodies hold a syntax
+    // macro use, each waiting for the expansion walk to reach its end.
+    struct ComptimePending *comptime_pending;
                                      // for this compile
     Scope *macro_file_scope; // #894: the comptime program's own file scope, so
                              // a demand-driven splice lands its declaration

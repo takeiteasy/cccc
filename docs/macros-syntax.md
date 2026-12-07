@@ -93,8 +93,8 @@ closing one moves out.
 - A registration applies in its file and in files that include it, never in
   another command-line input.
 - Comptime function bodies do not expand syntax macros.
-- Comptime code sees a runtime declaration that uses a syntax macro once it is
-  expanded; of a function whose body does, it sees the signature only.[^lookup]
+- Comptime code calls a runtime function whose body uses a syntax macro once
+  that body is expanded; a call before then is an error.[^lookup]
 
 ## Output
 
@@ -131,6 +131,7 @@ To see the expansion, use `-m`; `-c=generated` holds only generated
 definitions. `-E` prints uses as written.
 
 [^lookup]: A declaration that uses a syntax macro is visible only to uses after
-    it; other declarations are visible from anywhere in the file. Limitation:
-    comptime code cannot call a function whose body uses a syntax macro
-    ([#73](https://github.com/takeiteasy/cccc/issues/73)).
+    it; other declarations are visible from anywhere in the file. A call to a
+    function whose body is not yet expanded stops with `'f' is called before
+    its body is expanded`, such as one from the macro that body uses; a build
+    that never makes the call is unaffected.

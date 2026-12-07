@@ -1,14 +1,16 @@
-// EXPECT_COMPILE_ERROR
-// CCCC_EXPECT_STDERR: undefined function in macro bytecode: 'uses_forty'
-// TODO(#73): comptime code cannot call a body that holds a syntax macro use.
-
 [[cccc::comptime(syntax("forty"))]]
 Token *forty(TokCursor *c) {
     return `40`;
 }
 
+static int base = 38;
+
+static int helper(int x) {
+    return x + base;
+}
+
 static int uses_forty(void) {
-    return forty;
+    return helper(2) + (forty - 40);
 }
 
 [[cccc::comptime(syntax("call_it"))]]
