@@ -380,6 +380,8 @@ CcExprSnapshot cc_expr_snapshot(VirtualMachine *vm) {
     snap.num_bodiless = 0;
     snap.uninit       = NULL;
     snap.num_uninit   = 0;
+    snap.tls_size      = vm->tls_template_size;
+    snap.unsized_slots = vm->unsized_slots;
     for (Obj *o = snap.globals_head; o; o = o->next) {
         if (!o->is_function && !o->init_data)
             repl_save_global(&snap, o);
@@ -441,6 +443,7 @@ void cc_expr_snapshot_restore(VirtualMachine *vm, CcExprSnapshot *snap) {
         obj_fn_mut(vm, fn)->code_addr = 0;
     }
     free(snap->bodiless);
+    cc_storage_rollback(vm, snap->tls_size, snap->unsized_slots);
 }
 
 static void repl_print_pending_error(VirtualMachine *vm) {
@@ -462,6 +465,8 @@ static void repl_print_pending_error(VirtualMachine *vm) {
 // rather than a comptime AST-node result.
 // ---------------------------------------------------------------------
 
+// TODO(#145): a thread that has run leaves its own stack in the VM, so the
+// next evaluation crashes.
 void cc_expr_exec_wrapper(VirtualMachine *vm, Obj *fn, long long *out_i,
                           double *out_f) {
     Pc         saved_pc = vm->pc;
@@ -664,7 +669,6 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
     vm->compiler.current_fn = NULL;
     vm->compiler.locals     = NULL;
     CcCodeMark mark         = {0};
-    size_t     tls_size     = vm->tls_template_size;
 
     if (setjmp(jb) == 0) {
         Token *tok = tokenize_string(vm, repl_unit_name, text);
@@ -725,11 +729,6 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
     // Discard first: it finds the refused bodies by their code addresses.
     cc_code_discard(vm, &mark);
     cc_expr_snapshot_restore(vm, &snap);
-    if (vm->tls_template_size > tls_size) {
-        memset(vm->tls_template + tls_size, 0,
-               vm->tls_template_size - tls_size);
-        vm->tls_template_size = tls_size;
-    }
     return 1;
 }
 
@@ -762,7 +761,6 @@ int cc_repl_eval(VirtualMachine *vm, const char *expr, long long *result) {
 // initial_sp/initial_bp so repl_exec_wrapper can reset to a clean stack
 // before every evaluation, exactly like execute_macro_fn does for comptime
 // macro bodies.
-// TODO(#141): no TLS segment is set up, so reading a thread-local crashes.
 static void repl_init_stack(VirtualMachine *vm) {
     size_t reserved_stack = (size_t)vm->poolsize_max * sizeof(long long);
     size_t initial_stack  = (size_t)vm->poolsize * sizeof(long long);
@@ -770,7 +768,6 @@ static void repl_init_stack(VirtualMachine *vm) {
     vm->bp = vm->sp;
     vm->stack_base =
         (long long *)((char *)vm->stack_seg + reserved_stack - initial_stack);
-
 
     vm->initial_sp = vm->sp;
     vm->initial_bp = vm->bp;

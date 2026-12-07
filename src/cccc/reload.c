@@ -257,6 +257,8 @@ static bool match_objects(VirtualMachine *vm, Obj *old_head, ReloadStats *st,
                 return false;
             }
         }
+        // TODO(#149): a definition replacing an extern gets new storage, and
+        // unchanged functions keep addressing the old.
         if (old->is_definition || !nw->is_definition)
             obj_fn_mut(vm, nw)->reuse_of = old;
     }
@@ -374,6 +376,8 @@ static int reload_file(VirtualMachine *vm, const char *path, bool quiet_noop) {
     int           old_input          = vm->compiler.cur_input;
     int           old_forwards       = vm->compiler.runtime_forwards;
     CcCodeMark    mark               = {0};
+    size_t        old_tls            = vm->tls_template_size;
+    int           old_slots          = vm->unsized_slots;
     ReloadStats   st                 = {0};
     int           rc                 = -1;
     vm->error_jmp_buf                = &jb;
@@ -458,6 +462,7 @@ static int reload_file(VirtualMachine *vm, const char *path, bool quiet_noop) {
         cc_deps_abort(vm, saved_deps);
 refused:
     cc_comptime_reload_rollback(vm, &ctr);
+    cc_storage_rollback(vm, old_tls, old_slots);
     if (deps_changed)
         cc_deps_rollback(vm, resolved);
     vm->compiler.globals       = old_head;

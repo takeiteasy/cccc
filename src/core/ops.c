@@ -403,6 +403,9 @@ static size_t comptime_vm_region_left(VirtualMachine *vm, const void *p,
         bool        readonly;
     } regions[] = {
         {vm->data_seg, vm->data_committed, false},
+        {vm->data_seg + vm->poolsize_max -
+             (size_t)vm->unsized_slots * CCCC_UNSIZED_SLOT,
+         (size_t)vm->unsized_slots * CCCC_UNSIZED_SLOT, false},
         {vm->heap_seg, vm->heap_committed, false},
         {vm->stack_base, vm->stack_committed, false},
         {vm->current_tls_seg, vm->tls_template_size, false},
@@ -4099,8 +4102,8 @@ static const FfiShadowRule *ffi_shadow_classify(const char *name) {
 // technically be a local, though a *format string* living on the stack is
 // rare).
 static size_t fmt_readable_bound(VirtualMachine *vm, const char *p) {
-    if (p >= vm->data_seg && p < vm->data_ptr)
-        return (size_t)(vm->data_ptr - p);
+    if (cc_data_left(vm, p))
+        return cc_data_left(vm, p);
     if (p >= vm->heap_seg && p < vm->heap_ptr)
         return (size_t)(vm->heap_ptr - p);
     char *stack_lo = (char *)vm->stack_seg;
@@ -4208,9 +4211,9 @@ static bool ffi_shadow_clear_extent(VirtualMachine *vm, long long ptr,
         *out_len  = header->size;
         return true;
     }
-    if ((char *)ptr >= vm->data_seg && (char *)ptr < vm->data_ptr) {
+    if (cc_data_left(vm, (char *)ptr)) {
         *out_base = (void *)ptr;
-        *out_len  = (size_t)(vm->data_ptr - (char *)ptr);
+        *out_len  = cc_data_left(vm, (char *)ptr);
         return true;
     }
     // TODO(#1873): a stack object has no recoverable extent; the MSan

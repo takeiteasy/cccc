@@ -1143,10 +1143,58 @@ static void place_late_inits(VirtualMachine *vm, Obj *old_head) {
             apply_var_relocations(vm, v, vm->compiler.globals);
         }
     for (Obj *v = old_head; v; v = v->next)
-        if (takes_late_init(v))
+        if (takes_late_init(v)) {
             v->awaits_init = false;
+            // The live copy was made before the variable had its value.
+            if (v->is_tls && (size_t)v->offset < vm->tls_live_size)
+                memcpy(vm->main_tls_seg + v->offset,
+                       vm->tls_template + v->offset, (size_t)v->ty->size);
+        }
     vm->error_jmp_buf = outer;
     free(saved);
+}
+
+_Noreturn void cc_unsized_error(VirtualMachine *vm, Token *tok, Obj *var) {
+    // TODO(#143): fixed 1 MiB headroom per incomplete global; a size-on-demand
+    // reservation would lift it.
+    if (var->in_headroom)
+        error_tok(vm, tok,
+                  "'%s' is larger than the 1 MiB an object declared "
+                  "incomplete in an earlier unit can grow to",
+                  var->name);
+    error_tok(vm, tok,
+              "'%s' was declared with an incomplete type in an earlier unit "
+              "and cannot be given a size",
+              var->name);
+}
+
+// A type completed since its object was allocated: the object either fits its
+// headroom or may no longer be used.
+static void size_incomplete_globals(VirtualMachine *vm) {
+    for (Obj *v = vm->compiler.globals; v; v = v->next) {
+        if (v->is_function || !v->storage_unsized || v->ty->size <= 0)
+            continue;
+        if (v->in_headroom && v->ty->size <= CCCC_UNSIZED_SLOT)
+            v->storage_unsized = false;
+        else
+            v->storage_refused = true;
+    }
+}
+
+// Places `var` at the next headroom slot down from the top of the data
+// segment. Without room it keeps empty storage, and completing it is refused.
+static bool take_headroom_slot(VirtualMachine *vm, Obj *var) {
+    if (cc_cdata_index_for_obj(vm, var) >= 0)
+        return false;
+    long long at = vm->poolsize_max -
+                   (long long)(vm->unsized_slots + 1) * CCCC_UNSIZED_SLOT;
+    if (at < vm->data_ptr - vm->data_seg ||
+        cccc_vm_commit(vm->data_seg, (size_t)at, CCCC_UNSIZED_SLOT) != 0)
+        return false;
+    vm->unsized_slots++;
+    var->offset      = at;
+    var->in_headroom = true;
+    return true;
 }
 
 // Where `n` globals would end if placed from data offset `off`: the same
@@ -1244,6 +1292,8 @@ void cc_repl_compile_new_marked(VirtualMachine *vm, Obj *old_head,
     if (mark)
         cc_code_mark_begin(vm, mark);
 
+    size_incomplete_globals(vm);
+
     // Count and collect the new non-function globals, oldest-first (the list
     // is built by prepending, so walking old_head..globals gives newest-first).
     int num_new_vars = 0;
@@ -1268,13 +1318,25 @@ void cc_repl_compile_new_marked(VirtualMachine *vm, Obj *old_head,
         for (int i = 0; i < num_new_vars; i++) {
             Obj *var = arr[i];
             if (obj_fn(var)->reuse_of) {
-                var->offset = reuse_root(var)->offset;
+                Obj *root   = reuse_root(var);
+                var->offset = root->offset;
+                // A reload that sizes the declaration does not merge into the root.
+                if (root->storage_unsized && var->ty->size > 0 &&
+                    !(root->in_headroom && var->ty->size <= CCCC_UNSIZED_SLOT))
+                    cc_unsized_error(vm, var->tok, root);
                 continue;
             }
+            // TODO(#147): a reloaded static _Thread_local loses its value.
             Obj *prev =
                 var->is_tls ? NULL : find_reloaded_static(vm, var, arr, i);
             long long size = prev ? 0 : storage_size(var);
             if (var->is_tls) {
+                // A running thread's copy cannot grow.
+                if (cccc_pthread_any_live(vm))
+                    cc_undefined_error(vm, var->tok,
+                                       "cannot add thread-local '%s' while "
+                                       "other threads are running",
+                                       var->name);
                 // #1136: see gen()'s own comment on this same allocation
                 // shape above.
                 int    align = cc_effective_align(var->align, var->ty->align);
@@ -1289,6 +1351,9 @@ void cc_repl_compile_new_marked(VirtualMachine *vm, Obj *old_head,
                 vm->tls_template_size = tls_offset + (size_t)size;
             } else if (prev) {
                 var->offset = prev->offset;
+                add_debug_symbol(vm, var->name, var->offset, var->ty, 0, NULL,
+                                 0);
+            } else if (var->storage_unsized && take_headroom_slot(vm, var)) {
                 add_debug_symbol(vm, var->name, var->offset, var->ty, 0, NULL,
                                  0);
             } else {
@@ -1433,6 +1498,7 @@ void cc_repl_compile_new_marked(VirtualMachine *vm, Obj *old_head,
     // overwrite whatever the program has stored there since.
     apply_global_relocations(vm, vm->compiler.globals, old_head);
     place_late_inits(vm, old_head);
+    cc_tls_sync(vm);
 
     // Nothing above can refuse now, so each new body is safe to jump into.
     for (int i = 0; i < num_new_fns; i++)

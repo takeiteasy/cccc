@@ -841,6 +841,8 @@ void gen_addr(VirtualMachine *vm, Node *node, int dest_reg) {
                     emit_li3(vm, dest_reg, 0);
                 else if (cdata >= 0)
                     emit_ri(vm, LDHA3, dest_reg, cdata);
+                else if (node->var->storage_refused)
+                    cc_unsized_error(vm, node->tok, node->var);
                 else if (node->var->is_tls)
                     emit_ldtls3(vm, dest_reg, node->var->offset);
                 else

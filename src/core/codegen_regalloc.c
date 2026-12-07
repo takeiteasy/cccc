@@ -313,6 +313,12 @@ static void relocate_var(VirtualMachine *vm, Obj *var, Obj *prog,
                 cc_undefined_error(vm, var->tok, "undefined global: %s",
                                    target->name);
             }
+            if (target->storage_refused) {
+                hashmap_deinit_borrowed(index);
+                cc_unsized_error(vm, var->tok, target);
+            }
+            // TODO(#146): refuse a thread-local target, whose offset is not
+            // a data-segment one.
             segment       = 0;
             target_offset = target->offset;
             value = (long long)(vm->data_seg + target_offset + rel->addend);

@@ -97,6 +97,10 @@ static inline bool obj_is_inline_only(const Obj *fn) {
 // cc_effective_align() (src/core/codegen_emit.c) and docs/vm.md.
 #define CCCC_MAX_DATA_ALIGN 64
 
+// Storage held for a global declared with an incomplete type in an incremental
+// unit, so a later unit can size it without moving it.
+#define CCCC_UNSIZED_SLOT   (1 << 20)
+
 #define REG_ZERO            0 // Always zero (writes discarded)
 #define REG_RA              1 // Return address
 #define REG_SP              2 // Stack pointer (unused for now - we have vm->sp)
@@ -1118,6 +1122,21 @@ int vm_text_ensure_count(VirtualMachine *vm, Pc num_words);
 // the current data_ptr.  Returns 0 on success, -1 at cap.
 int vm_data_ensure(VirtualMachine *vm, long long needed);
 
+// Copy the thread-local variables added since the last sync into the main
+// thread's segment. The segment never moves.
+void cc_tls_sync(VirtualMachine *vm);
+
+// Bytes from `p` to the end of the data holding it (the emitted segment, or its
+// headroom slot), or 0 when `p` is in neither.
+size_t cc_data_left(const VirtualMachine *vm, const void *p);
+
+// Give back the thread-local bytes and headroom slots a refused unit added.
+void cc_storage_rollback(VirtualMachine *vm, size_t tls_size, int slots);
+
+// Report a use of `var`, declared incomplete earlier, that cannot be given the
+// size its type now has.
+_Noreturn void cc_unsized_error(VirtualMachine *vm, Token *tok, Obj *var);
+
 // Grow the heap segment by at least 'need' bytes.
 // Advances heap_end on success.  Returns 0 on success, -1 at cap.
 int vm_heap_grow(VirtualMachine *vm, size_t need);
@@ -1687,6 +1706,7 @@ void cccc_pthread_main_released(VirtualMachine *vm, const ExecState *exec);
 void cccc_pthread_main_resumed(VirtualMachine *vm);
 void cccc_pthread_main_unwinding(VirtualMachine *vm);
 void cccc_pthread_main_reclaim(VirtualMachine *vm);
+bool cccc_pthread_any_live(VirtualMachine *vm);
 int  cccc_pthread_reap_abandoned(VirtualMachine *vm, unsigned epoch,
                                  int grace_ms);
 void register_signal_functions(VirtualMachine *vm);

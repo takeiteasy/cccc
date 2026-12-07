@@ -23,6 +23,8 @@
 #include "internal.h"
 
 #include <stdio.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 static int failed = 0;
 
@@ -120,24 +122,95 @@ static void test_refused_relocation(void) {
 static void test_incomplete_array(void) {
     run("extern int a[];");
     run("int b = 9;");
-    refused("int a[3];");
-    refused("int a[3] = {1, 2, 3};");
-    refused("int a[] = {1, 2, 3};");
-    refused("extern int a[3];");
+    run("int *early;");
+    run("early = a;");
+    run("int third(void) { return a[2]; }");
+    run("int a[3] = {1, 2, 3};");
+    CHECK(eval("third()") == 3, "code compiled earlier sees the array");
+    CHECK(eval("early == a") == 1, "the address does not move");
+    eval("early[1] = 20");
+    CHECK(eval("a[1]") == 20, "a pointer taken earlier reaches it");
     CHECK(eval("b") == 9, "the neighbour is untouched");
+    CHECK(cc_is_valid_vm_address(&vm, (void *)eval("(long)a")),
+          "the printer and debugger can read it");
 
     run("struct late;");
     run("struct late s;");
+    run("int next = 9;");
     run("struct late { int v; };");
-    refused("struct late s = {1};");
-    run("int after = 4;");
-    CHECK(eval("after") == 4, "completing the type leaves the session usable");
+    eval("s.v = 5");
+    CHECK(eval("s.v") == 5, "a completed struct has storage");
+    CHECK(eval("next") == 9, "its neighbour is untouched");
+}
+
+static void test_headroom_limit(void) {
+    run("extern int huge[];");
+    refused("int huge[1 << 20];");
+    run("int huge[4];");
+    CHECK(eval("sizeof(huge)") == 4 * sizeof(int), "a fitting size is taken");
+
+    run("struct big;");
+    run("struct big wide;");
+    run("struct big { char c[2 << 20]; };");
+    refused("wide.c[0]");
+    refused("char *wp2 = &wide.c[0];");
+    run("int still = 4;");
+    CHECK(eval("still") == 4, "the session continues");
+
+    int slots = vm.unsized_slots;
+    refused("extern int dropped[]; int bad = nope;");
+    CHECK(vm.unsized_slots == slots, "a refused unit gives back its slot");
+}
+
+static void test_thread_local(void) {
+    run("_Thread_local int t = 4;");
+    CHECK(eval("t") == 4, "initializer");
+    run("int *tp;");
+    run("tp = &t;");
+    eval("t = 11");
+    run("_Thread_local int u = 5;");
+    CHECK(eval("u") == 5, "a later thread-local");
+    CHECK(eval("t") == 11, "an earlier value is kept");
+    CHECK(eval("*tp == 11 && tp == &t") == 1, "its address does not move");
+
+    run("extern _Thread_local int later;");
+    run("_Thread_local int later = 8;");
+    CHECK(eval("later") == 8, "a later definition initializes");
+
+    refused("_Thread_local int r = 1, r2 = nope;");
+    run("_Thread_local int r = 2;");
+    CHECK(eval("r") == 2, "a refused thread-local is forgotten");
+}
+
+static int define_mid(void) {
+    _exit(cc_redefine_function(&vm, "_Thread_local int mid = 6;") ? 0 : 1);
+}
+
+// In a child, which exits while the new thread still waits to run.
+static void test_thread_local_with_threads(void) {
+    pid_t child = fork();
+    if (child == 0) {
+        cc_register_cfunc(&vm, "define_mid", (void *)define_mid, 0, 0);
+        run("int define_mid(void);");
+        run("typedef void *thrd_t;");
+        run("int thrd_create(thrd_t *t, int (*f)(void *), void *a);");
+        run("int idle(void *p) { return 0; }");
+        run("thrd_t th;");
+        run("int spawn(void) { thrd_create(&th, idle, 0);"
+            " return define_mid(); }");
+        eval("spawn()");
+        _exit(1);
+    }
+    int status = -1;
+    CHECK(child > 0 && waitpid(child, &status, 0) == child && status == 0,
+          "a thread-local is refused while a thread is live");
 }
 
 int main(void) {
     cc_init(&vm, 0);
     init_mode_macros(&vm);
     register_stdlib_functions(&vm);
+    register_threads_functions(&vm);
     cc_repl_init(&vm);
 
     test_later_definition();
@@ -145,6 +218,9 @@ int main(void) {
     test_refused_definition();
     test_refused_relocation();
     test_incomplete_array();
+    test_headroom_limit();
+    test_thread_local();
+    test_thread_local_with_threads();
 
     cc_destroy(&vm);
     if (!failed)

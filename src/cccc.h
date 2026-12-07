@@ -1763,8 +1763,12 @@ struct Obj {
     // Storage was allocated with no initial value; an incremental compile
     // writes one if a later unit defines it.
     bool awaits_init             : 1;
-    // Storage was allocated while the type was incomplete, so it is empty.
+    // Storage was allocated while the type was incomplete.
     bool storage_unsized         : 1;
+    // Its storage is a CCCC_UNSIZED_SLOT headroom slot.
+    bool in_headroom             : 1;
+    // Its type was completed with a size its storage cannot hold.
+    bool storage_refused         : 1;
     // A static or constexpr global named before the parse, which its runtime
     // definition has yet to take over.
     bool is_runtime_forward      : 1;
@@ -3753,6 +3757,9 @@ struct VirtualMachine {
     size_t tls_template_cap;  // Allocated capacity of tls_template
     char  *current_tls_seg;   // Active thread's private TLS copy (updated on
                               // context switch)
+    char  *main_tls_seg;      // The main thread's copy, reserved so it can grow
+    size_t tls_live_size;     // Bytes of it initialized from tls_template
+    int    unsized_slots;     // Headroom slots taken from the top of data_seg
     char  *heap_seg;          // Heap segment (for VM malloc/free)
     char  *heap_ptr;          // Current allocation pointer (bump allocator)
     char  *heap_end;          // End of heap segment
@@ -4790,6 +4797,8 @@ typedef struct {
     int           num_bodiless;
     CcSavedGlobal *uninit;
     int            num_uninit;
+    size_t         tls_size;
+    int            unsized_slots;
 } CcExprSnapshot;
 
 /*!

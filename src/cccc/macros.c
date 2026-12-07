@@ -3499,6 +3499,7 @@ static Node *execute_macro_fn_ex(VirtualMachine *vm, MacroFn *pm,
 
 // Plain macro-call wrapper (EXPANSION_MACRO_CALL frame) -- kept as the name
 // every pre-#966 call site already uses.
+// TODO(#148): no thread-local segment, so comptime code cannot read one.
 static Node *execute_macro_fn(VirtualMachine *vm, MacroFn *pm, Token *call_tok,
                               Node *args, int arg_count,
                               long long *fixed_arg_values,

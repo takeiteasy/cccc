@@ -7,7 +7,11 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
-- Fixed: a REPL variable declared `extern` or without an initializer takes the initializer of a later definition, and a refused declaration leaves its names free to declare again. A definition that gives a size to an earlier incomplete array is refused instead of overlapping other variables.
+- Fixed: a REPL variable declared `extern` or without an initializer takes the initializer of a later definition, and a refused declaration leaves its names free to declare again.
+
+- Fixed: a REPL or `:load` line can complete the type of an earlier incomplete variable (an array size or a struct), up to 1 MiB, instead of overwriting other variables. The variable keeps its address.
+
+- Fixed: a REPL session reads and writes `_Thread_local` variables instead of crashing, and a `reload` that adds one to a running program no longer writes past its thread-local storage. Adding one while another thread is running is refused.
 
 - Fixed: a `PublishNode` that conflicts with an earlier declaration during a `--watch` or debugger `reload` refuses the reload, instead of ending the program.
 

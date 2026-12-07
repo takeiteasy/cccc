@@ -25,7 +25,7 @@ int cc_is_valid_vm_address(VirtualMachine *vm, void *addr) {
         ptr < (long long)(vm->text_seg + vm->text_ptr + 1))
         return 1;
     // Data segment
-    if (ptr >= (long long)vm->data_seg && ptr < (long long)vm->data_ptr)
+    if (cc_data_left(vm, addr))
         return 1;
     // Heap segment
     if (ptr >= (long long)vm->heap_seg && ptr < (long long)vm->heap_ptr)

@@ -1351,6 +1351,8 @@ void cc_drop_nested_bodies(VirtualMachine *vm, Obj *fn) {
 // in a system header is a warning, as for typedefs, so the SDK still builds.
 static void check_object_redecl(VirtualMachine *vm, Obj *prev, Type *ty,
                                 Token *name_tok) {
+    // TODO(#144): a session also skips this for objects, which keep their
+    // storage under the new type.
     if (vm->compiler.allow_fn_redefinition || is_error_type(prev->ty) ||
         is_error_type(ty) || is_compatible_qualified_strict(prev->ty, ty))
         return;
@@ -1626,13 +1628,9 @@ Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
             // TODO(#89): a type never completed in the unit is accepted.
             var->is_tentative = true;
 
-        // TODO(#142): code from an earlier unit addresses the empty storage,
-        // so the object cannot move to storage of the new size.
-        if (var->storage_unsized && var->ty->size > 0)
-            error_tok(vm, dn.tok,
-                      "'%s' was declared with an incomplete type in an earlier "
-                      "unit and cannot be given a size",
-                      var->name);
+        if (var->storage_unsized && var->ty->size > 0 &&
+            !(var->in_headroom && var->ty->size <= CCCC_UNSIZED_SLOT))
+            cc_unsized_error(vm, dn.tok, var);
 
         run_decl_custom_attrs(vm, ty, attr, ATTR_TARGET_GLOBAL, var->name,
                               var->ty, var, var->tok);

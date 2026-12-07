@@ -117,8 +117,17 @@ cccc> get()
 (int) 5
 ```
 
-An array declared without a size (`extern int a[];`) cannot be given one
-later.[^unsized]
+A later line can also complete the type, whether an array size or a struct. The
+variable keeps its address.
+
+```
+cccc> extern int a[];
+cccc> int a[3] = {1, 2, 3};
+cccc> a[2]
+(int) 3
+```
+
+The completed variable may be up to 1 MiB.[^unsized]
 
 ## Redefining functions
 
@@ -175,10 +184,12 @@ VM-only.
     how pointers and host callbacks stored earlier follow the redefinition.
     Old bodies stay in the text segment.
 
-[^unsized]: Limitation: the later declaration is refused. A variable of a
-    struct that is completed by a later line has no storage, so using it
-    overwrites other variables
-    ([#142](https://github.com/takeiteasy/cccc/issues/142)).
+[^unsized]: Limitation: a larger size is refused, as is completing a
+    `_Thread_local` variable or one that a compiled program, rather than a REPL
+    or `:load` line, declared incomplete. A redeclaration that gives the size is
+    refused on that line; a variable of a struct completed too large is refused
+    where it is used
+    ([#143](https://github.com/takeiteasy/cccc/issues/143)).
 
 ## Known limitations
 
@@ -194,8 +205,11 @@ VM-only.
   later condition breakpoints.
 - Only functions can be redefined; redefining a variable is an error (see
   [Redefining functions](#redefining-functions)).
-- Reading a `_Thread_local` variable crashes the REPL
-  ([#141](https://github.com/takeiteasy/cccc/issues/141)).
+- A line cannot add a `_Thread_local` variable while another thread is running.
+- A session that runs a thread crashes
+  ([#145](https://github.com/takeiteasy/cccc/issues/145)).
+- Redeclaring a variable with a conflicting type is not refused
+  ([#144](https://github.com/takeiteasy/cccc/issues/144)).
 - A refused line, a use of a never-defined function included, leaves nothing
   behind: a function it defined from a prototype is only a prototype again.
   Hitting a hard resource limit such as data-segment overflow ends the process.

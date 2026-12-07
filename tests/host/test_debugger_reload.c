@@ -136,6 +136,36 @@ static void test_reload_adds_initializer(void) {
     CHECK(eval("read_tally()") == 99, "the value is kept");
 }
 
+static void test_reload_adds_storage(void) {
+    char *p = write_file("st.c", "int st_read(void) { return 0; }\n");
+    load(p);
+    write_file("st.c", "_Thread_local int st_tls = 6;\n"
+                       "extern int st_arr[];\n"
+                       "int st_read(void) { return st_tls + (st_arr != 0); }\n");
+    CHECK(cc_debug_reload(&vm, p) == 0, "reload adds a thread-local");
+    CHECK(eval("st_read()") == 7, "the thread-local is initialized");
+    int slots = vm.unsized_slots;
+    CHECK(cc_debug_reload(&vm, p) == 0, "reload again");
+    CHECK(vm.unsized_slots == slots, "an unchanged extern keeps its slot");
+}
+
+static void test_reload_sizes_array(void) {
+    char *p = write_file("sz.c", "extern int sz_a[];\n"
+                                 "int sz_b = 9;\n"
+                                 "int sz_put(void) { return sz_b; }\n");
+    load(p);
+    write_file("sz.c", "extern int sz_a[1000000];\n"
+                       "int sz_b = 9;\n"
+                       "int sz_put(void) { sz_a[999999] = 1; return 0; }\n");
+    CHECK(cc_debug_reload(&vm, p) != 0, "an array over the headroom");
+    CHECK(eval("sz_put()") == 9, "the old body stays");
+    write_file("sz.c", "extern int sz_a[3];\n"
+                       "int sz_b = 9;\n"
+                       "int sz_put(void) { sz_a[2] = 1; return sz_b; }\n");
+    CHECK(cc_debug_reload(&vm, p) == 0, "an array that fits");
+    CHECK(eval("sz_put()") == 9, "the neighbour is untouched");
+}
+
 static void test_refusals(void) {
     char *p = write_file("b.c", "struct P { int x; };\n"
                                 "int gv = 4;\n"
@@ -259,6 +289,20 @@ static long long hook(void) {
     return 0;
 }
 
+static int thread_local_hook(void) {
+    write_file("tl.c", "int tl_hook(void);\n"
+                       "_Thread_local int kept = 1;\n"
+                       "_Thread_local int added = 6;\n"
+                       "int get(void) { return added; }\n"
+                       "int main(void) {\n"
+                       "  kept = 5;\n"
+                       "  tl_hook();\n"
+                       "  return get() * 10 + kept;\n"
+                       "}\n");
+    CHECK(cc_debug_reload(&vm, hook_path) == 0, "reload adds a thread-local");
+    return 0;
+}
+
 static void test_running_program(void) {
     write_file("h.h", "#ifndef H_H\n#define H_H\n#define K 3\n#endif\n");
     hook_path =
@@ -294,6 +338,32 @@ static void test_running_program(void) {
     // a = 2, b = 3, then count() = (2 + 2) * 10, k() = 4, plain() = 1.
     int rc = cc_run_at(&vm, (Pc)vm.text_seg[0], 0, NULL);
     CHECK(rc == 2 + 300 + 40000 + 40000 + 1, "program result %d", rc);
+    cc_destroy(&vm);
+}
+
+// A program already running has its thread-local segment: a reload grows it.
+static void test_running_program_thread_local(void) {
+    hook_path = write_file("tl.c", "int tl_hook(void);\n"
+                                   "_Thread_local int kept = 1;\n"
+                                   "int get(void) { return 0; }\n"
+                                   "int main(void) {\n"
+                                   "  kept = 5;\n"
+                                   "  tl_hook();\n"
+                                   "  return get() * 10 + kept;\n"
+                                   "}\n");
+    cc_init(&vm, 0);
+    init_mode_macros(&vm);
+    register_stdlib_functions(&vm);
+    cc_register_cfunc(&vm, "tl_hook", (void *)thread_local_hook, 0, 0);
+
+    Token *tok    = cc_preprocess(&vm, hook_path);
+    Obj   *prog   = cc_parse(&vm, tok);
+    Obj   *merged = cc_link_progs(&vm, &prog, 1);
+    cc_expand_macros(&vm, merged);
+    cc_compile(&vm, merged);
+
+    int rc = cc_run_at(&vm, (Pc)vm.text_seg[0], 0, NULL);
+    CHECK(rc == 65, "program result %d", rc);
     cc_destroy(&vm);
 }
 
@@ -871,9 +941,12 @@ int main(void) {
     test_changed_and_kept();
     test_undefined();
     test_reload_adds_initializer();
+    test_reload_adds_storage();
+    test_reload_sizes_array();
     test_refusals();
     cc_destroy(&vm);
     test_running_program();
+    test_running_program_thread_local();
     test_comptime();
     test_comptime_state();
     test_spliced_definition(false);

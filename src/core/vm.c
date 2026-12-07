@@ -929,7 +929,8 @@ int vm_data_ensure(VirtualMachine *vm, long long needed) {
     if (current_used + needed <= committed)
         return 0;
     long long want     = current_used + needed;
-    long long reserved = (long long)vm->poolsize_max;
+    long long reserved = (long long)vm->poolsize_max -
+                         (long long)vm->unsized_slots * CCCC_UNSIZED_SLOT;
     if (want > reserved)
         return -1;
     long long chunk         = (long long)vm->poolsize;
@@ -941,6 +942,53 @@ int vm_data_ensure(VirtualMachine *vm, long long needed) {
         return -1;
     vm->data_committed = (size_t)new_committed;
     return 0;
+}
+
+size_t cc_data_left(const VirtualMachine *vm, const void *p) {
+    const char *at = p;
+    if (!vm->data_seg || at < vm->data_seg)
+        return 0;
+    if (at < vm->data_ptr)
+        return (size_t)(vm->data_ptr - at);
+    const char *top = vm->data_seg + vm->poolsize_max;
+    if (at >= top ||
+        at < top - (long long)vm->unsized_slots * CCCC_UNSIZED_SLOT)
+        return 0;
+    return (size_t)((top - at - 1) % CCCC_UNSIZED_SLOT) + 1;
+}
+
+void cc_tls_sync(VirtualMachine *vm) {
+    size_t size = vm->tls_template_size;
+    size_t live = vm->tls_live_size;
+    if (size <= live)
+        return;
+    // Page-aligned, which covers CCCC_MAX_DATA_ALIGN.
+    if (!vm->main_tls_seg &&
+        !(vm->main_tls_seg = cccc_vm_reserve((size_t)vm->poolsize_max)))
+        error("failed to reserve the thread-local segment");
+    if (size > (size_t)vm->poolsize_max ||
+        cccc_vm_commit(vm->main_tls_seg, live, size - live) != 0)
+        error("thread-local storage overflow (limit: %d bytes)",
+              vm->poolsize_max);
+    memcpy(vm->main_tls_seg + live, vm->tls_template + live, size - live);
+    vm->tls_live_size   = size;
+    vm->current_tls_seg = vm->main_tls_seg;
+}
+
+void cc_storage_rollback(VirtualMachine *vm, size_t tls_size, int slots) {
+    if (vm->tls_live_size > tls_size) {
+        memset(vm->main_tls_seg + tls_size, 0, vm->tls_live_size - tls_size);
+        vm->tls_live_size = tls_size;
+    }
+    if (vm->tls_template_size > tls_size) {
+        memset(vm->tls_template + tls_size, 0,
+               vm->tls_template_size - tls_size);
+        vm->tls_template_size = tls_size;
+    }
+    for (; vm->unsized_slots > slots; vm->unsized_slots--)
+        memset(vm->data_seg + vm->poolsize_max -
+                   (long long)vm->unsized_slots * CCCC_UNSIZED_SLOT,
+               0, CCCC_UNSIZED_SLOT);
 }
 
 int vm_heap_grow(VirtualMachine *vm, size_t need) {
@@ -1409,8 +1457,12 @@ void cc_destroy(VirtualMachine *vm) {
     vm->tls_template      = NULL;
     vm->tls_template_size = 0;
     vm->tls_template_cap  = 0;
-    free(vm->current_tls_seg);
+    if (vm->main_tls_seg)
+        cccc_vm_release(vm->main_tls_seg, (size_t)vm->poolsize_max);
+    vm->main_tls_seg    = NULL;
     vm->current_tls_seg = NULL;
+    vm->tls_live_size   = 0;
+    vm->unsized_slots   = 0;
     // return_buffer is part of data_seg, no need to free separately
     free(vm->vm_profile_run.trigram_counts);
     vm->vm_profile_run.trigram_counts = NULL;
@@ -2538,20 +2590,9 @@ static int cc_run_at_regs(VirtualMachine *vm, Pc entry, long long a0,
     if (vm->heap_reclaim_enabled)
         heap_marks_truncate_to(vm, vm->bp);
 
-    // Initialise main thread's TLS copy from the template built by gen().
-    // #1136: posix_memalign, not malloc -- LDTLS3 computes
-    // current_tls_seg + offset (ops.c), and gen() now places TLS variables
-    // at up to CCCC_MAX_DATA_ALIGN alignment within the template, so the
-    // base itself must carry that same alignment for the sum to actually
-    // land on it. Still free()-able.
-    if (vm->tls_template_size > 0) {
-        free(vm->current_tls_seg);
-        vm->current_tls_seg = NULL;
-        if (posix_memalign((void **)&vm->current_tls_seg, CCCC_MAX_DATA_ALIGN,
-                           vm->tls_template_size) != 0)
-            error("cc_run_at: failed to allocate main-thread TLS segment");
-        memcpy(vm->current_tls_seg, vm->tls_template, vm->tls_template_size);
-    }
+    // A fresh copy of the template for each run.
+    vm->tls_live_size = 0;
+    cc_tls_sync(vm);
 
     // Pass the entry's argument(s) via integer argument registers (ENT3 spills
     // these to the stack frame at bp[-1]/bp[-2], matching the register-based
