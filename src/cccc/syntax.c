@@ -75,12 +75,8 @@ struct SyntaxAttempt {
 
 // These tokens skip the preprocessor, so the tokenizer's marks are final.
 static Token *reject_deferred_errors(VirtualMachine *vm, Token *tok) {
-    for (Token *t = tok; t->kind != TK_EOF; t = t->next) {
-        if (t->kind == TK_STRAY_QUOTE)
-            cc_stray_quote_error(vm, t);
-        if (t->bad_escape)
-            cc_bad_escape_error(vm, t);
-    }
+    for (Token *t = tok; t->kind != TK_EOF; t = t->next)
+        cc_report_deferred(vm, t);
     return tok;
 }
 

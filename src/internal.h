@@ -577,8 +577,10 @@ bool cc_tokens_same(const Token *a, const Token *b);
 Token *skip(VirtualMachine *vm, Token *tok, char *op);
 bool consume(VirtualMachine *vm, Token **rest, Token *tok, char *str);
 void convert_pp_tokens(VirtualMachine *vm, Token *tok);
-void cc_stray_quote_error(VirtualMachine *vm, Token *tok);
-void cc_bad_escape_error(VirtualMachine *vm, Token *tok);
+// Diagnostics the tokenizer only marks, so that skipped text raises none.
+void cc_report_deferred(VirtualMachine *vm, Token *tok);
+// A TK_STRAY holding valid text, such as a control character.
+bool cc_is_stray_char(const Token *tok);
 // The passes the parser's token stream gets after macro expansion.
 void cc_finish_pp_tokens(VirtualMachine *vm, Token *tok);
 // Whether a number token is an integer constant, converted or not.
@@ -1078,7 +1080,7 @@ Node *call_finish(VirtualMachine *vm, Node *fn, Type *ty, Node *args,
 //
 
 int encode_utf8(char *buf, uint32_t c);
-uint32_t decode_utf8(VirtualMachine *vm, char **new_pos, char *p);
+bool try_decode_utf8(char **new_pos, char *p, uint32_t *out);
 bool is_ident1(uint32_t c);
 bool is_ident2(uint32_t c);
 void cc_asm_passthru_flush(VirtualMachine *vm);

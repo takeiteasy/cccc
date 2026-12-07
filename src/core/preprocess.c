@@ -2414,8 +2414,8 @@ static Token *stringize(VirtualMachine *vm, Token *hash, Token *arg) {
     for (Token *t = arg; t->kind != TK_EOF; t = t->next)
         if (t->kind == TK_RAW)
             error_tok(vm, t, "backtick text cannot be stringized");
-        else if (t->kind == TK_STRAY_QUOTE)
-            cc_stray_quote_error(vm, t);
+        else if (t->kind == TK_STRAY && !cc_is_stray_char(t))
+            cc_report_deferred(vm, t);
 
     // Create a new string token. We need to set some value to its
     // source location for error reporting function, so we use a macro

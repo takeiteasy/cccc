@@ -7,6 +7,12 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: invalid UTF-8 and stray characters are accepted in a skipped `#if` block or an unused `#define`.
+
+- Fixed: `-Wmultichar` is silent for constants that are never compiled, and `#pragma GCC diagnostic ignored` suppresses it.
+
+- Fixed: before C23, a `u8'x'` at the start of a line no longer joins the line above it.
+
 - Fixed: `_Pragma("")` no longer crashes.
 
 - Fixed: `-X`/`--no-preprocess` compiles programs with keywords, numbers and adjacent string literals.

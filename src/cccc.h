@@ -778,7 +778,7 @@ typedef enum {
     TK_MACRO_SCOPE_POP,  // Synthetic: pop/restore macro-table snapshot (#283)
     TK_RAW,              // Backtick text, with its reader name if it has one
     TK_PRAGMA,           // A pragma handler's use, until the expansion pass
-    TK_STRAY_QUOTE,      // Unmatched ' or " to end of line; an error if kept
+    TK_STRAY,            // Unmatched quote or stray byte; an error if kept
     TK_EOF,              // End-of-file markers
 } TokenKind;
 
@@ -853,7 +853,11 @@ typedef struct Token {
     bool          has_space : 1; // True if this token follows a space character
     bool          from_arg  : 1; // Substituted from a macro argument written by
                                  // the user: diagnostics stop at its spelling
-    bool          bad_escape : 1; // Invalid escape; an error if kept
+    // Literal findings, reported only if the token is kept.
+    bool bad_escape : 1;
+    bool bad_utf8   : 1;
+    bool multichar  : 1;
+    bool u8_char    : 1; // u8'x' before C23
 
     struct Token *next;          // Next token
     char *

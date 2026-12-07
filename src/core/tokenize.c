@@ -982,16 +982,15 @@ static bool startswith(VirtualMachine *vm, char *p, char *q) {
 
 // Read an identifier and returns the length of it.
 // If p does not point to a valid identifier, 0 is returned.
-static int read_ident(VirtualMachine *vm, char *start) {
+static int read_ident(char *start) {
     char    *p = start;
-    uint32_t c = decode_utf8(vm, &p, p);
-    if (!is_ident1(c))
+    uint32_t c;
+    if (!try_decode_utf8(&p, p, &c) || !is_ident1(c))
         return 0;
 
     for (;;) {
         char *q;
-        c = decode_utf8(vm, &q, p);
-        if (!is_ident2(c))
+        if (!try_decode_utf8(&q, p, &c) || !is_ident2(c))
             return p - start;
         p = q;
     }
@@ -1180,29 +1179,77 @@ static char *find_closing_quote(char *p, char quote) {
     return p;
 }
 
-// Skipped text may hold an unmatched quote, so it is not an error yet.
 static Token *read_stray_quote(VirtualMachine *vm, char *start) {
-    return new_token(vm, TK_STRAY_QUOTE, start, start + strcspn(start, "\n"));
+    return new_token(vm, TK_STRAY, start, start + strcspn(start, "\n"));
 }
 
-void cc_stray_quote_error(VirtualMachine *vm, Token *tok) {
-    bool is_string = tok->loc[strcspn(tok->loc, "\"'")] == '"';
-    error_tok(vm, tok, "unclosed %s literal", is_string ? "string" : "char");
+bool cc_is_stray_char(const Token *tok) {
+    char    *end;
+    uint32_t c;
+    return !memchr(tok->loc, '\'', tok->len) &&
+           !memchr(tok->loc, '"', tok->len) &&
+           try_decode_utf8(&end, tok->loc, &c);
 }
 
-void cc_bad_escape_error(VirtualMachine *vm, Token *tok) {
+static void stray_error(VirtualMachine *vm, Token *tok) {
+    char *quote = tok->loc;
+    while (quote < tok->loc + tok->len && *quote != '\'' && *quote != '"')
+        quote++;
+    if (quote < tok->loc + tok->len)
+        error_tok(vm, tok, "unclosed %s literal",
+                  *quote == '"' ? "string" : "char");
+    error_tok(vm, tok,
+              cc_is_stray_char(tok) ? "invalid token"
+                                    : "invalid UTF-8 sequence");
+}
+
+// Points at the escape or byte that marked a literal.
+static void bad_literal_error(VirtualMachine *vm, Token *tok) {
     char *p = tok->loc;
-    for (; p < tok->loc + tok->len; p++) {
-        if (*p != '\\')
-            continue;
-        if (p[1] == 'x' && !isxdigit(p[2]))
-            break;
-        p++;
+    while (p < tok->loc + tok->len) {
+        char    *next;
+        uint32_t c;
+        if (*p == '\\') {
+            if (tok->bad_escape && p[1] == 'x' && !isxdigit(p[2]))
+                break;
+            next = p + 2;
+        } else if (!try_decode_utf8(&next, p, &c)) {
+            if (tok->bad_utf8)
+                break;
+            next = p + 1;
+        }
+        p = next;
     }
     Token at   = *tok;
     at.col_no += p - at.loc;
     at.loc     = p;
-    error_tok(vm, &at, "invalid hex escape sequence");
+    error_tok(vm, &at,
+              *p == '\\' ? "invalid hex escape sequence"
+                         : "invalid UTF-8 sequence");
+}
+
+void cc_report_deferred(VirtualMachine *vm, Token *tok) {
+    if (tok->kind == TK_STRAY)
+        stray_error(vm, tok);
+    if (tok->bad_escape || tok->bad_utf8)
+        bad_literal_error(vm, tok);
+    if (tok->u8_char)
+        warn_tok(vm, tok, CCCC_WARN_PEDANTIC,
+                 "u8 character literals are a C23 extension");
+    if (tok->multichar)
+        warn_tok(vm, tok, CCCC_WARN_MULTICHAR,
+                 "multi-character character constant");
+    // A stream may be converted more than once.
+    tok->u8_char = tok->multichar = false;
+}
+
+// An undecodable byte stands for itself.
+static uint32_t read_utf8_char(char **p, bool *bad) {
+    uint32_t c;
+    if (try_decode_utf8(p, *p, &c))
+        return c;
+    *bad = true;
+    return (unsigned char)*(*p)++;
 }
 
 static Token *read_string_literal(VirtualMachine *vm, char *start,
@@ -1245,8 +1292,9 @@ static Token *read_utf16_string_literal(VirtualMachine *vm, char *start,
         return read_stray_quote(vm, start);
     uint16_t *buf = arena_alloc(&vm->compiler.parser_arena, 2 * (end - start));
     memset(buf, 0, 2 * (end - start));
-    int  len = 0;
-    bool bad = false;
+    int  len      = 0;
+    bool bad      = false;
+    bool bad_utf8 = false;
 
     for (char *p = quote + 1; p < end;) {
         if (*p == '\\') {
@@ -1254,7 +1302,7 @@ static Token *read_utf16_string_literal(VirtualMachine *vm, char *start,
             continue;
         }
 
-        uint32_t c = decode_utf8(vm, &p, p);
+        uint32_t c = read_utf8_char(&p, &bad_utf8);
         if (c < 0x10000) {
             // Encode a code point in 2 bytes.
             buf[len++] = c;
@@ -1268,6 +1316,7 @@ static Token *read_utf16_string_literal(VirtualMachine *vm, char *start,
 
     Token *tok      = new_token(vm, TK_STR, start, end + 1);
     tok->bad_escape = bad;
+    tok->bad_utf8   = bad_utf8;
     tok_lit_mut(vm, tok)->ty    = array_of(vm, ty_ushort, len + 1);
     tok_lit_mut(vm, tok)->str   = (char *)buf;
     return tok;
@@ -1284,18 +1333,20 @@ static Token *read_utf32_string_literal(VirtualMachine *vm, char *start,
         return read_stray_quote(vm, start);
     uint32_t *buf = arena_alloc(&vm->compiler.parser_arena, 4 * (end - quote));
     memset(buf, 0, 4 * (end - quote));
-    int  len = 0;
-    bool bad = false;
+    int  len      = 0;
+    bool bad      = false;
+    bool bad_utf8 = false;
 
     for (char *p = quote + 1; p < end;) {
         if (*p == '\\')
             buf[len++] = read_escaped_char(&p, p + 1, &bad);
         else
-            buf[len++] = decode_utf8(vm, &p, p);
+            buf[len++] = read_utf8_char(&p, &bad_utf8);
     }
 
     Token *tok      = new_token(vm, TK_STR, start, end + 1);
     tok->bad_escape = bad;
+    tok->bad_utf8   = bad_utf8;
     tok_lit_mut(vm, tok)->ty    = array_of(vm, ty, len + 1);
     tok_lit_mut(vm, tok)->str   = (char *)buf;
     return tok;
@@ -1310,20 +1361,19 @@ static Token *read_char_literal(VirtualMachine *vm, char *start, char *quote,
         return read_stray_quote(vm, start);
 
     int  c;
-    bool bad = false;
-    // TODO(#158): invalid UTF-8 and -Wmultichar also fire in skipped text.
+    bool bad      = false;
+    bool bad_utf8 = false;
     if (*p == '\\')
         c = read_escaped_char(&p, p + 1, &bad);
     else
-        c = decode_utf8(vm, &p, p);
+        c = read_utf8_char(&p, &bad_utf8);
 
     Token *tok      = new_token(vm, TK_NUM, start, end + 1);
     tok->bad_escape = bad;
+    tok->bad_utf8   = bad_utf8;
+    tok->multichar  = p != end && !bad && !bad_utf8;
     tok_lit_mut(vm, tok)->val   = c;
     tok_lit_mut(vm, tok)->ty    = ty;
-    if (p != end && !bad)
-        warn_tok(vm, tok, CCCC_WARN_MULTICHAR,
-                 "multi-character character constant");
     return tok;
 }
 
@@ -1750,10 +1800,7 @@ void convert_pp_tokens(VirtualMachine *vm, Token *tok) {
                 t->kind = TK_IDENT;
         } else if (t->kind == TK_PP_NUM)
             convert_pp_number(vm, t);
-        else if (t->kind == TK_STRAY_QUOTE)
-            cc_stray_quote_error(vm, t);
-        if (t->bad_escape)
-            cc_bad_escape_error(vm, t);
+        cc_report_deferred(vm, t);
     }
 }
 
@@ -1794,6 +1841,12 @@ Token *tokenize_string_literal(VirtualMachine *vm, Token *tok, Type *basety) {
         t = read_utf16_string_literal(vm, tok->loc, tok->loc);
     else
         t = read_utf32_string_literal(vm, tok->loc, tok->loc, basety);
+    // Widening decodes bytes the narrow literal took as they were.
+    if (t->bad_utf8) {
+        Token at    = *tok;
+        at.bad_utf8 = true;
+        cc_report_deferred(vm, &at);
+    }
     t->next = tok->next;
     return t;
 }
@@ -1880,7 +1933,7 @@ static Token *read_reader_block(VirtualMachine *vm, char *p) {
     char *name = eat_cccc_pragma(p, "reader");
     if (!name)
         return NULL;
-    int len = read_ident(vm, name);
+    int len = read_ident(name);
     if (!len)
         return NULL;
     char *after = name + len;
@@ -1928,6 +1981,7 @@ Token *tokenize(VirtualMachine *vm, File *file) {
         // Skip line comments (but NOT inside #include/#embed paths where
         // URLs may contain //)
         if (startswith(vm, p, "//") && !in_include_path) {
+            // TODO(#159): also warns in text a false #if skips.
             if (vm->compiler.c_std < CCCC_STD_C99)
                 warn_at(vm, p, CCCC_WARN_PEDANTIC,
                         "'//' comments are a C99 extension");
@@ -2036,11 +2090,9 @@ Token *tokenize(VirtualMachine *vm, File *file) {
 
         // UTF-8 character literal (C23 u8'x')
         if (startswith(vm, p, "u8'")) {
-            if (vm->compiler.c_std < CCCC_STD_C23)
-                warn_tok(vm, new_token(vm, TK_PUNCT, p, p + 3),
-                         CCCC_WARN_PEDANTIC,
-                         "u8 character literals are a C23 extension");
             cur = cur->next  = read_char_literal(vm, p, p + 2, ty_uchar);
+            cur->u8_char                      = vm->compiler.c_std <
+                                                CCCC_STD_C23;
             tok_lit_mut(vm, cur)->val        &= 0xff;
             p               += cur->len;
             continue;
@@ -2108,7 +2160,7 @@ Token *tokenize(VirtualMachine *vm, File *file) {
         }
 
         // Identifier or keyword
-        int ident_len = read_ident(vm, p);
+        int ident_len = read_ident(p);
         if (ident_len) {
             // A name touching a backtick is a reader call; a keyword is not.
             if (p[ident_len] == '`' && !is_keyword_name(p, ident_len)) {
@@ -2134,7 +2186,13 @@ Token *tokenize(VirtualMachine *vm, File *file) {
             continue;
         }
 
-        error_at(vm, p, "invalid token");
+        // Neither: one character, or one byte if it does not decode.
+        char    *stray_end;
+        uint32_t c;
+        if (!try_decode_utf8(&stray_end, p, &c))
+            stray_end = p + 1;
+        cur = cur->next = new_token(vm, TK_STRAY, p, stray_end);
+        p               = stray_end;
     }
 
     cur = cur->next = new_token(vm, TK_EOF, p, p);

@@ -56,7 +56,7 @@ int encode_utf8(char *buf, uint32_t c) {
 // encoded in one to four bytes. One byte UTF-8 code points are
 // identical to ASCII. Non-ASCII characters are encoded using more
 // than one byte.
-static bool try_decode_utf8(char **new_pos, char *p, uint32_t *out) {
+bool try_decode_utf8(char **new_pos, char *p, uint32_t *out) {
     if ((unsigned char)*p < 128) {
         *new_pos = p + 1;
         *out     = *p;
@@ -88,14 +88,6 @@ static bool try_decode_utf8(char **new_pos, char *p, uint32_t *out) {
     *new_pos = p + len;
     *out     = c;
     return true;
-}
-
-uint32_t decode_utf8(VirtualMachine *vm, char **new_pos, char *p) {
-    uint32_t c;
-    // TODO(#158): also an error in text a false #if skips.
-    if (!try_decode_utf8(new_pos, p, &c))
-        error_at(vm, p, "invalid UTF-8 sequence");
-    return c;
 }
 
 // Diagnostics also render lines whose comments hold stray non-UTF-8 bytes:
