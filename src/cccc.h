@@ -778,6 +778,7 @@ typedef enum {
     TK_MACRO_SCOPE_POP,  // Synthetic: pop/restore macro-table snapshot (#283)
     TK_RAW,              // Backtick text, with its reader name if it has one
     TK_PRAGMA,           // A pragma handler's use, until the expansion pass
+    TK_STRAY_QUOTE,      // Unmatched ' or " to end of line; an error if kept
     TK_EOF,              // End-of-file markers
 } TokenKind;
 

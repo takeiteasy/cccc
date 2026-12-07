@@ -65,6 +65,8 @@ Token *cc_preprocess(VirtualMachine *vm, const char *path) {
     if (!vm->compiler.primary_file && tok2)
         vm->compiler.primary_file = tok2->file;
     tok = append_tokens(tok, tok2);
+    // TODO(#156): -X also skips convert_pp_tokens, so the parser sees no
+    // keywords or numbers.
     if (!vm->compiler.skip_preprocess) {
         vm->compiler.pp_records_syntax = true;
         tok = preprocess(vm, tok);

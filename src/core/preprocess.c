@@ -2415,6 +2415,8 @@ static Token *stringize(VirtualMachine *vm, Token *hash, Token *arg) {
     for (Token *t = arg; t->kind != TK_EOF; t = t->next)
         if (t->kind == TK_RAW)
             error_tok(vm, t, "backtick text cannot be stringized");
+        else if (t->kind == TK_STRAY_QUOTE)
+            cc_stray_quote_error(vm, t);
 
     // Create a new string token. We need to set some value to its
     // source location for error reporting function, so we use a macro
@@ -2998,7 +3000,8 @@ static void scan_source_attr_names(const char *path, AttrNameFn fn, void *ud) {
         }
         if (p[0] == '"' || p[0] == '\'') {
             char quote = *p++;
-            while (*p && *p != quote) {
+            // An unmatched quote ends with its line.
+            while (*p && *p != quote && *p != '\n') {
                 if (*p == '\\' && p[1])
                     p++;
                 p++;

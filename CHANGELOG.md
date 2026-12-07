@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: an unmatched `'` or `"` in a skipped `#if` block or an unused `#define` is accepted, and `#error`/`#warning` text may hold an apostrophe. A character literal no longer searches past the end of its line for the closing quote.
+
 - Fixed: `cccc -r` applies `-W` and `-Werror`, and refuses `--max-errors`, which it has no use for.
 
 - Fixed: an unknown short option is reported as unknown, instead of as missing its argument, and a missing or unwanted argument names the option as typed.

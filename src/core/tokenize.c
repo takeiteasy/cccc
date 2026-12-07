@@ -1122,6 +1122,7 @@ static int read_escaped_char(VirtualMachine *vm, char **new_pos, char *p) {
     if (*p == 'x') {
         // Read a hexadecimal number.
         p++;
+        // TODO(#157): also an error in text a false #if skips.
         if (!isxdigit(*p))
             error_at(vm, p, "invalid hex escape sequence");
 
@@ -1168,21 +1169,32 @@ static int read_escaped_char(VirtualMachine *vm, char **new_pos, char *p) {
     }
 }
 
-// Find a closing double-quote.
-static char *string_literal_end(VirtualMachine *vm, char *p) {
-    char *start = p;
-    for (; *p != '"'; p++) {
-        if (*p == '\n' || *p == '\0')
-            error_at(vm, start, "unclosed string literal");
+// The closing quote on this line, or NULL.
+static char *find_closing_quote(char *p, char quote) {
+    for (; *p != quote; p++) {
         if (*p == '\\')
             p++;
+        if (*p == '\n' || *p == '\0')
+            return NULL;
     }
     return p;
 }
 
+// Skipped text may hold an unmatched quote, so it is not an error yet.
+static Token *read_stray_quote(VirtualMachine *vm, char *start) {
+    return new_token(vm, TK_STRAY_QUOTE, start, start + strcspn(start, "\n"));
+}
+
+void cc_stray_quote_error(VirtualMachine *vm, Token *tok) {
+    bool is_string = tok->loc[strcspn(tok->loc, "\"'")] == '"';
+    error_tok(vm, tok, "unclosed %s literal", is_string ? "string" : "char");
+}
+
 static Token *read_string_literal(VirtualMachine *vm, char *start,
                                   char *quote) {
-    char *end = string_literal_end(vm, quote + 1);
+    char *end = find_closing_quote(quote + 1, '"');
+    if (!end)
+        return read_stray_quote(vm, start);
     char *buf = arena_alloc(&vm->compiler.parser_arena, end - quote);
     memset(buf, 0, end - quote);
     int len = 0;
@@ -1211,7 +1223,9 @@ static Token *read_string_literal(VirtualMachine *vm, char *start,
 // is called a "surrogate pair".
 static Token *read_utf16_string_literal(VirtualMachine *vm, char *start,
                                         char *quote) {
-    char     *end = string_literal_end(vm, quote + 1);
+    char     *end = find_closing_quote(quote + 1, '"');
+    if (!end)
+        return read_stray_quote(vm, start);
     uint16_t *buf = arena_alloc(&vm->compiler.parser_arena, 2 * (end - start));
     memset(buf, 0, 2 * (end - start));
     int len = 0;
@@ -1246,7 +1260,9 @@ static Token *read_utf16_string_literal(VirtualMachine *vm, char *start,
 // encoded in 4 bytes.
 static Token *read_utf32_string_literal(VirtualMachine *vm, char *start,
                                         char *quote, Type *ty) {
-    char     *end = string_literal_end(vm, quote + 1);
+    char     *end = find_closing_quote(quote + 1, '"');
+    if (!end)
+        return read_stray_quote(vm, start);
     uint32_t *buf = arena_alloc(&vm->compiler.parser_arena, 4 * (end - quote));
     memset(buf, 0, 4 * (end - quote));
     int len = 0;
@@ -1266,20 +1282,17 @@ static Token *read_utf32_string_literal(VirtualMachine *vm, char *start,
 
 static Token *read_char_literal(VirtualMachine *vm, char *start, char *quote,
                                 Type *ty) {
-    // TODO(#154): also reached for text a false #if skips.
     char *p = quote + 1;
-    if (*p == '\0')
-        error_at(vm, start, "unclosed char literal");
+    // A quote right after the opening one is the character, not the end.
+    char *end = find_closing_quote(*p == '\'' ? p + 1 : p, '\'');
+    if (!end)
+        return read_stray_quote(vm, start);
 
     int c;
     if (*p == '\\')
         c = read_escaped_char(vm, &p, p + 1);
     else
         c = decode_utf8(vm, &p, p);
-
-    char *end = strchr(p, '\'');
-    if (!end)
-        error_at(vm, p, "unclosed char literal");
 
     Token *tok = new_token(vm, TK_NUM, start, end + 1);
     tok_lit_mut(vm, tok)->val   = c;
@@ -1713,6 +1726,8 @@ void convert_pp_tokens(VirtualMachine *vm, Token *tok) {
                 t->kind = TK_IDENT;
         } else if (t->kind == TK_PP_NUM)
             convert_pp_number(vm, t);
+        else if (t->kind == TK_STRAY_QUOTE)
+            cc_stray_quote_error(vm, t);
     }
 }
 
