@@ -408,6 +408,26 @@ static long long ct_hook(void) {
     CHECK(vm.error_count == 0, "diagnostics are cleared");
     CHECK(eval("f()") == 42, "the session is as it was");
 
+    // A builtin's error leaves the paused program as it was.
+    snprintf(both, sizeof(both),
+             "%s[[cccc::comptime]] void failt(void) { GetType(\"nope\"); }\n",
+             val42);
+    write_ct(both, "val()", "3", "failt();");
+    CHECK(cc_debug_reload(&vm, ct_path) != 0, "file-scope GetType error");
+    snprintf(both, sizeof(both),
+             "%s[[cccc::comptime]] void failv(void) { MakeVarRef(\"nope\"); }\n",
+             val42);
+    write_ct(both, "val()", "3", "failv();");
+    CHECK(cc_debug_reload(&vm, ct_path) != 0, "file-scope MakeVarRef error");
+    snprintf(both, sizeof(both),
+             "%s[[cccc::comptime]] Node *faile(void) { GetType(\"nope\"); "
+             "return MakeIntLiteral(1); }\n",
+             val42);
+    write_ct(both, "faile()", "3", "");
+    CHECK(cc_debug_reload(&vm, ct_path) != 0, "expansion error");
+    CHECK(vm.error_count == 0, "diagnostics are cleared");
+    CHECK(eval("f()") == 42, "the session survives builtin errors");
+
     write_ct(val42, "val() + 1", "4", "");
     CHECK(cc_debug_reload(&vm, ct_path) == 0, "reload after refusals");
     CHECK(cc_redefine_function(&vm, "int g(void) { return val() + 5; }") == 0,

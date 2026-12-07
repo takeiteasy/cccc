@@ -352,7 +352,23 @@ int vm_eval(VirtualMachine *vm) {
             return eval_with_landing(vm, &current_pc);
         }
 
+        // A comptime builtin's compile error longjmps past this frame, and
+        // the handlers point into it: take them down on the way out.
+        jmp_buf *outer = vm->comptime_depth ? vm->error_jmp_buf : NULL;
+        jmp_buf  escape;
+        if (outer) {
+            if (setjmp(escape) != 0) {
+                uninstall_host_handlers(&guard);
+                native_call       = outer_native;
+                vm->error_jmp_buf = outer;
+                longjmp(*outer, 1);
+            }
+            vm->error_jmp_buf = &escape;
+        }
+
         int rc = eval_with_landing(vm, &current_pc);
+        if (outer)
+            vm->error_jmp_buf = outer;
         uninstall_host_handlers(&guard);
         native_call = outer_native;
         return rc;

@@ -1698,9 +1698,12 @@ static void run_comptime_var_initializers(VirtualMachine *vm, Obj *macro_prog) {
 
     VirtualMachine *saved_current_vm = __builtin_current_vm;
     __builtin_current_vm             = vm;
-    int eval_rc =
-        cc_run_comptime(vm, (Pc)obj_fn(init_fn)->code_addr, NULL, NULL, NULL);
+    bool failed;
+    int  eval_rc = cc_run_comptime(vm, (Pc)obj_fn(init_fn)->code_addr, NULL,
+                                   NULL, NULL, &failed);
     __builtin_current_vm = saved_current_vm;
+    if (failed)
+        longjmp(*vm->error_jmp_buf, 1);
 
     if (eval_rc == CCCC_HOST_SIGNAL_RC) {
         int sig                   = vm->dbg.host_fault_signal;
@@ -3023,6 +3026,7 @@ bool cc_session_expand_macros(VirtualMachine *vm, Obj *old_head) {
     jmp_buf           *saved_jb = vm->error_jmp_buf;
     Obj               *saved_fn     = vm->compiler.current_fn;
     Obj               *saved_locals = vm->compiler.locals;
+    Scope             *saved_scope  = vm->compiler.scope;
     vm->error_jmp_buf = &jb;
 
     if (setjmp(jb) == 0) {
@@ -3065,6 +3069,7 @@ bool cc_session_expand_macros(VirtualMachine *vm, Obj *old_head) {
     vm->error_jmp_buf       = saved_jb;
     vm->compiler.current_fn = saved_fn;
     vm->compiler.locals     = saved_locals;
+    vm->compiler.scope      = saved_scope;
     longjmp(*saved_jb, 1);
 }
 
@@ -3424,8 +3429,10 @@ static Node *execute_macro_fn_ex(VirtualMachine *vm, MacroFn *pm,
     }
 
     long long result_word;
+    bool      failed;
     int eval_rc = cc_run_comptime(vm, (Pc)obj_fn(pm->compiled_fn)->code_addr,
-                                  setup_macro_run, &run_args, &result_word);
+                                  setup_macro_run, &run_args, &result_word,
+                                  &failed);
 
     // Void macros do not produce a meaningful VM return value; treat them as
     // side-effect-only.
@@ -3443,6 +3450,8 @@ static Node *execute_macro_fn_ex(VirtualMachine *vm, MacroFn *pm,
     vm->compiler.macro_vararg_count       = saved_vararg_count;
     vm->compiler.macro_vararg_string_mode = saved_vararg_string_mode;
 
+    if (failed)
+        longjmp(*vm->error_jmp_buf, 1);
     if (eval_rc == CCCC_HOST_SIGNAL_RC) {
         int sig                   = vm->dbg.host_fault_signal;
         vm->dbg.host_fault_signal = 0;
@@ -4752,7 +4761,6 @@ static void prepend_generated_decls(VirtualMachine *vm, Obj *generated,
 
 // Runs the file-scope calls in `*tok` against the live comptime program, for a
 // reload. Returns the definitions they generate; macro_globals is untouched.
-// TODO(#76): a builtin's error in one of these calls ends the process.
 // TODO(#126): these calls cannot name the program's globals.
 Obj *cc_run_file_scope_calls(VirtualMachine *vm, Token **tok) {
     if (vm->compiler.no_comptime || !vm->compiler.macro_fns)

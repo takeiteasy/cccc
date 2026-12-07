@@ -1326,15 +1326,19 @@ void cccc_unwind_point_restore_state(VirtualMachine       *vm,
     vm->dbg.debugger_attached     = p->debugger_attached;
 }
 
+// The frames the abandoned chains point into are gone: reset, don't read them.
+static void unwind_point_restore_chains(const CcUnwindPoint *p) {
+    t_callback_frame = p->callback_frame;
+    cccc_eval_landing_set(p->eval_landing);
+    cccc_slot_saves = p->slot_saves;
+}
+
 void cccc_unwind_point_restore(VirtualMachine *vm, const CcUnwindPoint *p) {
     if (gil_depth_of_caller(vm) > p->gil_depth)
         cccc_pthread_main_unwinding(vm);
     cccc_unwind_point_restore_state(vm, p);
-    // The frames these point into are gone: reset, don't read them.
-    t_callback_frame = p->callback_frame;
-    cccc_eval_landing_set(p->eval_landing);
-    cccc_slot_saves = p->slot_saves;
-    cc_running_vm   = NULL;
+    unwind_point_restore_chains(p);
+    cc_running_vm = NULL;
     cccc_ffi_vm_reset();
     // Last: another thread may run as soon as the GIL is free.
     cccc_gil_release_to(vm, p->gil_depth);
@@ -2396,7 +2400,7 @@ static void fenv_barrier_end(int saved_round) {
 }
 
 int cc_run_comptime(VirtualMachine *vm, Pc entry, CcRunSetup setup,
-                    void *setup_data, long long *ret) {
+                    void *setup_data, long long *ret, bool *failed) {
     Pc         saved_pc = vm->pc;
     long long *saved_sp = vm->sp;
     long long *saved_bp = vm->bp;
@@ -2412,6 +2416,7 @@ int cc_run_comptime(VirtualMachine *vm, Pc entry, CcRunSetup setup,
         vm->sp = vm->initial_sp;
         vm->bp = vm->initial_bp;
     }
+    long long *base_sp = vm->sp;
     if (setup)
         setup(vm, setup_data);
     *(--vm->sp)     = 0; // sentinel return address
@@ -2429,7 +2434,29 @@ int cc_run_comptime(VirtualMachine *vm, Pc entry, CcRunSetup setup,
     int saved_frames_base      = vm->comptime_frames_base;
     vm->comptime_frames_base   = vm->comptime_frames_len;
     vm->comptime_depth++;
-    int eval_rc = vm_eval(vm);
+
+    // A builtin's compile error longjmps out of the comptime code. The program
+    // may be paused below it, so put everything back first.
+    CcUnwindPoint unwind;
+    cccc_unwind_point_save(vm, &unwind);
+    VirtualMachine *saved_ffi_vm = cccc_current_ffi_vm();
+    jmp_buf        *outer        = vm->error_jmp_buf;
+    jmp_buf         jb;
+    volatile int    eval_rc = 0;
+    *failed                 = false;
+    if (!outer) {
+        eval_rc = vm_eval(vm);
+    } else if (setjmp(jb) == 0) {
+        vm->error_jmp_buf = &jb;
+        eval_rc           = vm_eval(vm);
+    } else {
+        *failed = true;
+        unwind_point_restore_chains(&unwind);
+        cccc_ffi_vm_set(saved_ffi_vm);
+        if (vm->heap_reclaim_enabled)
+            heap_marks_truncate_to(vm, base_sp);
+    }
+    vm->error_jmp_buf = outer;
     vm->comptime_depth--;
     vm->comptime_frames_len    = vm->comptime_frames_base;
     vm->comptime_frames_base   = saved_frames_base;

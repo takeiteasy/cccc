@@ -1324,10 +1324,12 @@ void cccc_reset_run_state(VirtualMachine *vm);
 // doing (on top of a live session's frames, else on a fresh stack), and
 // returns vm_eval's result. `setup` runs once the stack is positioned, to
 // load arguments. `*ret` gets the value in REG_A0; the VM's own registers,
-// stack and current function are restored afterwards.
+// stack and current function are restored afterwards. A compile error that
+// unwinds out of the run (to vm->error_jmp_buf) is held back and reported in
+// `*failed`: the caller restores its own state and then jumps there.
 typedef void (*CcRunSetup)(VirtualMachine *vm, void *data);
 int cc_run_comptime(VirtualMachine *vm, Pc entry, CcRunSetup setup,
-                    void *setup_data, long long *ret);
+                    void *setup_data, long long *ret, bool *failed);
 
 typedef struct ExecState {
     long long  regs[32];

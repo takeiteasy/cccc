@@ -230,6 +230,40 @@ static void test_refused_reload(const char *dir) {
     reap(&c);
 }
 
+// A comptime builtin that fails on save leaves the program running.
+static void test_comptime_error_reload(const char *dir) {
+    static const char *FMT =
+        "#include <stdio.h>\n#include <threads.h>\n#include <time.h>\n"
+        "[[cccc::comptime]] void gen(void) {\n"
+        "    Obj *f = MakeFunction(\"get\", GetType(\"%s\"));\n"
+        "    WithFn(f) { FnSetBody(f, MakeReturn(MakeIntLiteral(%d))); }\n"
+        "}\n"
+        "gen();\n"
+        "int main(void) {\n"
+        "    for (int i = 0; i < 400; i++) {\n"
+        "        printf(\"g=%%d\\n\", get());\n"
+        "        fflush(stdout);\n"
+        "        thrd_sleep(&(struct timespec){0, 50000000}, 0);\n"
+        "    }\n"
+        "    return 0;\n"
+        "}\n";
+    char src[2048];
+    snprintf(src, sizeof src, FMT, "int", 1);
+    write_file(dir, "ce.c", src);
+    char *argv[] = {cccc, "--watch", "ce.c", NULL};
+    Child c;
+    spawn(&c, dir, argv);
+    long at = EXPECT(&c, "g=1\n", 0, "comptime error: first run");
+    snprintf(src, sizeof src, FMT, "nope", 2);
+    write_file(dir, "ce.c", src);
+    at = EXPECT(&c, "unknown type name", (size_t)at, "comptime error: reported");
+    at = EXPECT(&c, "g=1\n", (size_t)at, "comptime error: old code runs");
+    snprintf(src, sizeof src, FMT, "int", 3);
+    write_file(dir, "ce.c", src);
+    EXPECT(&c, "g=3\n", (size_t)at, "comptime error: fixed save reloads");
+    reap(&c);
+}
+
 // Two files share a header; saving a header reloads the file that includes
 // it, also a header that file only started to include after an earlier reload.
 static void test_header_reload(const char *dir) {
@@ -462,6 +496,7 @@ int main(void) {
 
     test_hot_reload(root);
     test_refused_reload(root);
+    test_comptime_error_reload(root);
     test_comptime_reload(root);
     test_header_reload(root);
     test_repl_watch(root, false);
