@@ -457,6 +457,13 @@ void cc_alloc_return_buffer_pool(VirtualMachine *vm) {
     }
 }
 
+// Bytes to reserve for a global, recording what a later unit may still owe it.
+static long long storage_size(Obj *var) {
+    var->awaits_init     = !var->init_data;
+    var->storage_unsized = var->ty->size < 0;
+    return var->storage_unsized ? 0 : var->ty->size;
+}
+
 void gen(VirtualMachine *vm, Obj *prog) {
     // Reset patch counters
     vm->compiler.num_call_patches      = 0;
@@ -486,6 +493,7 @@ void gen(VirtualMachine *vm, Obj *prog) {
             refuse_native_only(vm, (NativeOnlyUse){var->tok, var->ty});
     for (Obj *var = prog; var; var = var->next) {
         if (!var->is_function) {
+            long long size = storage_size(var);
             if (var->is_tls) {
                 // Thread-local variable: allocate in tls_template. #1136:
                 // rounded to the variable's own effective alignment (an
@@ -498,19 +506,19 @@ void gen(VirtualMachine *vm, Obj *prog) {
                 size_t tls_offset =
                     (vm->tls_template_size + (size_t)(align - 1)) &
                     ~(size_t)(align - 1);
-                check_tls_capacity(vm, tls_offset + (size_t)var->ty->size);
+                check_tls_capacity(vm, tls_offset + (size_t)size);
                 var->offset = (long long)tls_offset;
                 if (var->init_data)
                     memcpy(vm->tls_template + tls_offset, var->init_data,
-                           (size_t)var->ty->size);
-                vm->tls_template_size = tls_offset + (size_t)var->ty->size;
+                           (size_t)size);
+                vm->tls_template_size = tls_offset + (size_t)size;
             } else {
                 // #1136: align data pointer to the variable's own effective
                 // alignment, not a hardcoded 8 -- see cc_effective_align().
                 int align = cc_effective_align(var->align, var->ty->align);
                 long long offset = vm->data_ptr - vm->data_seg;
                 offset = (offset + (align - 1)) & ~(long long)(align - 1);
-                check_data_capacity(vm, offset + var->ty->size);
+                check_data_capacity(vm, offset + size);
                 vm->data_ptr = vm->data_seg + offset;
 
                 // Store the offset in the variable
@@ -520,10 +528,10 @@ void gen(VirtualMachine *vm, Obj *prog) {
 
                 // Copy init_data if present
                 if (var->init_data) {
-                    memcpy(vm->data_ptr, var->init_data, var->ty->size);
+                    memcpy(vm->data_ptr, var->init_data, size);
                 }
 
-                vm->data_ptr += var->ty->size;
+                vm->data_ptr += size;
             }
         }
     }
@@ -1085,6 +1093,74 @@ static void shrink_data_hole(VirtualMachine *vm, char *hole_start,
     }
 }
 
+// TODO(#142): earlier code addresses the empty storage, so the object cannot
+// move to storage of the new size.
+static void refuse_resized_objects(VirtualMachine *vm, Obj *old_head) {
+    for (Obj *v = old_head; v; v = v->next)
+        if (!v->is_function && v->storage_unsized && v->ty->size > 0 &&
+            (v->is_definition || v->is_tentative))
+            error_tok(vm, v->tok,
+                      "'%s' was declared with an incomplete type in an earlier "
+                      "unit and cannot be given a size",
+                      v->name);
+}
+
+static bool takes_late_init(Obj *v) {
+    return !v->is_function && v->awaits_init && v->init_data;
+}
+
+static char *late_init_slot(VirtualMachine *vm, Obj *v) {
+    return (v->is_tls ? vm->tls_template : vm->data_seg) + v->offset;
+}
+
+// Initializes the globals an earlier unit allocated and this one defines. A
+// refused relocation puts their bytes back.
+static void place_late_inits(VirtualMachine *vm, Obj *old_head) {
+    size_t total = 0;
+    for (Obj *v = old_head; v; v = v->next)
+        if (takes_late_init(v))
+            total += (size_t)v->ty->size;
+    if (!total)
+        return;
+    char *saved = malloc(total);
+    if (!saved)
+        error("out of memory for an initializer");
+    size_t at = 0;
+    for (Obj *v = old_head; v; v = v->next)
+        if (takes_late_init(v)) {
+            memcpy(saved + at, late_init_slot(vm, v), (size_t)v->ty->size);
+            at += (size_t)v->ty->size;
+        }
+
+    jmp_buf  local;
+    jmp_buf *outer = vm->error_jmp_buf;
+    if (outer) {
+        if (setjmp(local)) {
+            size_t off = 0;
+            for (Obj *v = old_head; v; v = v->next)
+                if (takes_late_init(v)) {
+                    memcpy(late_init_slot(vm, v), saved + off,
+                           (size_t)v->ty->size);
+                    off += (size_t)v->ty->size;
+                }
+            free(saved);
+            vm->error_jmp_buf = outer;
+            longjmp(*outer, 1);
+        }
+        vm->error_jmp_buf = &local;
+    }
+    for (Obj *v = old_head; v; v = v->next)
+        if (takes_late_init(v)) {
+            memcpy(late_init_slot(vm, v), v->init_data, (size_t)v->ty->size);
+            apply_var_relocations(vm, v, vm->compiler.globals);
+        }
+    for (Obj *v = old_head; v; v = v->next)
+        if (takes_late_init(v))
+            v->awaits_init = false;
+    vm->error_jmp_buf = outer;
+    free(saved);
+}
+
 // Where `n` globals would end if placed from data offset `off`: the same
 // alignment and skips as the allocation loop in cc_repl_compile_new_marked.
 static long long new_vars_data_end(VirtualMachine *vm, Obj **arr, int n,
@@ -1096,7 +1172,7 @@ static long long new_vars_data_end(VirtualMachine *vm, Obj **arr, int n,
             continue;
         int align  = cc_effective_align(var->align, var->ty->align);
         off        = (off + (align - 1)) & ~(long long)(align - 1);
-        off       += var->ty->size;
+        off       += var->ty->size > 0 ? var->ty->size : 0;
     }
     return off;
 }
@@ -1176,12 +1252,12 @@ void cc_repl_compile_new_marked(VirtualMachine *vm, Obj *old_head,
     // whole-program gen() allocated the segments first. Idempotent.
     cc_alloc_return_buffer_pool(vm);
 
+    refuse_resized_objects(vm, old_head);
+
     // After the RETBUF pool, which a later release must not take back.
     if (mark)
         cc_code_mark_begin(vm, mark);
 
-    // TODO(#137): a definition completing an earlier unit's `extern` is not
-    // among these, so it is never initialized.
     // Count and collect the new non-function globals, oldest-first (the list
     // is built by prepending, so walking old_head..globals gives newest-first).
     int num_new_vars = 0;
@@ -1211,6 +1287,7 @@ void cc_repl_compile_new_marked(VirtualMachine *vm, Obj *old_head,
             }
             Obj *prev =
                 var->is_tls ? NULL : find_reloaded_static(vm, var, arr, i);
+            long long size = prev ? 0 : storage_size(var);
             if (var->is_tls) {
                 // #1136: see gen()'s own comment on this same allocation
                 // shape above.
@@ -1218,12 +1295,12 @@ void cc_repl_compile_new_marked(VirtualMachine *vm, Obj *old_head,
                 size_t tls_offset =
                     (vm->tls_template_size + (size_t)(align - 1)) &
                     ~(size_t)(align - 1);
-                check_tls_capacity(vm, tls_offset + (size_t)var->ty->size);
+                check_tls_capacity(vm, tls_offset + (size_t)size);
                 var->offset = (long long)tls_offset;
                 if (var->init_data)
                     memcpy(vm->tls_template + tls_offset, var->init_data,
-                           (size_t)var->ty->size);
-                vm->tls_template_size = tls_offset + (size_t)var->ty->size;
+                           (size_t)size);
+                vm->tls_template_size = tls_offset + (size_t)size;
             } else if (prev) {
                 var->offset = prev->offset;
                 add_debug_symbol(vm, var->name, var->offset, var->ty, 0, NULL,
@@ -1235,7 +1312,7 @@ void cc_repl_compile_new_marked(VirtualMachine *vm, Obj *old_head,
                 long long offset = *cursor - vm->data_seg;
                 offset = (offset + (align - 1)) & ~(long long)(align - 1);
                 if (!hole_cursor)
-                    check_data_capacity(vm, offset + var->ty->size);
+                    check_data_capacity(vm, offset + size);
                 *cursor     = vm->data_seg + offset;
                 var->offset = *cursor - vm->data_seg;
                 if (mark && !mark->data_first)
@@ -1243,8 +1320,8 @@ void cc_repl_compile_new_marked(VirtualMachine *vm, Obj *old_head,
                 add_debug_symbol(vm, var->name, var->offset, var->ty, 0, NULL,
                                  0);
                 if (var->init_data)
-                    memcpy(*cursor, var->init_data, var->ty->size);
-                *cursor += var->ty->size;
+                    memcpy(*cursor, var->init_data, size);
+                *cursor += size;
             }
         }
         if (hole_cursor) {
@@ -1369,6 +1446,7 @@ void cc_repl_compile_new_marked(VirtualMachine *vm, Obj *old_head,
     // Only this unit's globals: re-applying an older initializer would
     // overwrite whatever the program has stored there since.
     apply_global_relocations(vm, vm->compiler.globals, old_head);
+    place_late_inits(vm, old_head);
 
     // Nothing above can refuse now, so each new body is safe to jump into.
     for (int i = 0; i < num_new_fns; i++)

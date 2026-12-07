@@ -222,6 +222,7 @@ void add_label_patch(char *name, Pc patch_location, bool text_relative);
 // Relocates the globals from `prog` up to (not including) `stop`; targets are
 // looked up over the whole chain from `prog`.
 void apply_global_relocations(VirtualMachine *vm, Obj *prog, Obj *stop);
+void apply_var_relocations(VirtualMachine *vm, Obj *var, Obj *prog);
 _Noreturn void cc_undefined_error(VirtualMachine *vm, Token *tok,
                                   const char *fmt, const char *name);
 void cccc_default_asm_passthru(VirtualMachine *vm, Node *node);

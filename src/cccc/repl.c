@@ -352,6 +352,21 @@ static void repl_hashmap_restore_borrowed(HashMap *map, HashMap snapshot) {
     *map = snapshot;
 }
 
+static void repl_save_global(CcExprSnapshot *snap, Obj *o) {
+    // Doubles at each power of two.
+    if (!(snap->num_uninit & (snap->num_uninit - 1))) {
+        int cap      = snap->num_uninit ? snap->num_uninit * 2 : 1;
+        snap->uninit = realloc(snap->uninit, (size_t)cap * sizeof *snap->uninit);
+        if (!snap->uninit)
+            error("out of memory for a snapshot");
+    }
+    CcSavedGlobal *g = &snap->uninit[snap->num_uninit++];
+    *g = (CcSavedGlobal){.obj  = o,
+                         .saved = *o,
+                         .attr = *obj_attr(o),
+                         .init = *obj_init(o)};
+}
+
 CcExprSnapshot cc_expr_snapshot(VirtualMachine *vm) {
     Scope         *sc = vm->compiler.scope;
     CcExprSnapshot snap;
@@ -363,7 +378,11 @@ CcExprSnapshot cc_expr_snapshot(VirtualMachine *vm) {
     snap.locals_head  = vm->compiler.locals;
     snap.bodiless     = NULL;
     snap.num_bodiless = 0;
+    snap.uninit       = NULL;
+    snap.num_uninit   = 0;
     for (Obj *o = snap.globals_head; o; o = o->next) {
+        if (!o->is_function && !o->init_data)
+            repl_save_global(&snap, o);
         if (!o->is_function || o->is_definition || obj_fn(o)->body)
             continue;
         // Doubles at each power of two.
@@ -384,6 +403,7 @@ void cc_expr_snapshot_discard(CcExprSnapshot *snap) {
     repl_hashmap_discard_borrowed(&snap->var_map_snap);
     repl_hashmap_discard_borrowed(&snap->tag_map_snap);
     free(snap->bodiless);
+    free(snap->uninit);
 }
 
 // Restore scope/globals/locals to the state captured by cc_expr_snapshot,
@@ -396,7 +416,21 @@ void cc_expr_snapshot_restore(VirtualMachine *vm, CcExprSnapshot *snap) {
     repl_hashmap_restore_borrowed(&sc->tag_map, snap->tag_map_snap);
     sc->vars             = snap->vars_head;
     sc->tags             = snap->tags_head;
+    // Else a later declaration merges into the dropped, never-allocated Obj.
+    for (Obj *o = vm->compiler.globals; o && o != snap->globals_head;
+         o = o->next)
+        if (hashmap_get(&vm->compiler.global_decl_map, o->name) == o)
+            hashmap_delete(&vm->compiler.global_decl_map, o->name);
     vm->compiler.globals = snap->globals_head;
+    for (int i = 0; i < snap->num_uninit; i++) {
+        CcSavedGlobal *g = &snap->uninit[i];
+        *g->obj          = g->saved;
+        if (g->saved.ext_attr)
+            *g->saved.ext_attr = g->attr;
+        if (g->saved.ext_init)
+            *g->saved.ext_init = g->init;
+    }
+    free(snap->uninit);
     vm->compiler.locals  = snap->locals_head;
     for (int i = 0; i < snap->num_bodiless; i++) {
         Obj *fn = snap->bodiless[i];
@@ -728,6 +762,7 @@ int cc_repl_eval(VirtualMachine *vm, const char *expr, long long *result) {
 // initial_sp/initial_bp so repl_exec_wrapper can reset to a clean stack
 // before every evaluation, exactly like execute_macro_fn does for comptime
 // macro bodies.
+// TODO(#141): no TLS segment is set up, so reading a thread-local crashes.
 static void repl_init_stack(VirtualMachine *vm) {
     size_t reserved_stack = (size_t)vm->poolsize_max * sizeof(long long);
     size_t initial_stack  = (size_t)vm->poolsize * sizeof(long long);

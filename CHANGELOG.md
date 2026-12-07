@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: a REPL variable declared `extern` or without an initializer takes the initializer of a later definition, and a refused declaration leaves its names free to declare again. A definition that gives a size to an earlier incomplete array is refused instead of overlapping other variables.
+
 - Fixed: a `PublishNode` that conflicts with an earlier declaration during a `--watch` or debugger `reload` refuses the reload, instead of ending the program.
 
 - Fixed: a `--watch` or debugger `reload` runs file-scope calls outside any function, as a build does, and a call that quotes a function definition no longer fails a later reload with `redefinition of`.

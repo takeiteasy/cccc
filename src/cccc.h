@@ -1760,6 +1760,11 @@ struct Obj {
     // referencing the same name outside macro mode must not resolve to it.
     bool is_macro_program_global : 1;
     bool is_tentative            : 1;
+    // Storage was allocated with no initial value; an incremental compile
+    // writes one if a later unit defines it.
+    bool awaits_init             : 1;
+    // Storage was allocated while the type was incomplete, so it is empty.
+    bool storage_unsized         : 1;
     // A static or constexpr global named before the parse, which its runtime
     // definition has yet to take over.
     bool is_runtime_forward      : 1;
@@ -4758,6 +4763,14 @@ void cc_code_retry_dead(VirtualMachine *vm);
 */
 void cc_alloc_return_buffer_pool(VirtualMachine *vm);
 
+// A global with no initial value, which a definition completes in place.
+typedef struct {
+    Obj    *obj;
+    Obj     saved;
+    ObjAttr attr; // contents of saved.ext_attr
+    ObjInit init; // contents of saved.ext_init
+} CcSavedGlobal;
+
 /*!
  @brief Captured compiler scope/globals/locals state, taken before parsing
            or synthesizing a one-off expression (REPL line or debugger
@@ -4775,6 +4788,8 @@ typedef struct {
     Obj          *locals_head;
     Obj         **bodiless; // prototypes, which a definition completes in place
     int           num_bodiless;
+    CcSavedGlobal *uninit;
+    int            num_uninit;
 } CcExprSnapshot;
 
 /*!

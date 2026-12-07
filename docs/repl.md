@@ -104,6 +104,22 @@ Notes on the formatting rules:
   occur at the REPL's top level, since a variably modified type at file
   scope is a compile error (see below).
 
+## Defining a variable later
+
+A variable declared `extern`, or without an initializer, can be defined by a
+later line. The initializer takes effect when that line runs.
+
+```
+cccc> extern int x;
+cccc> int get(void) { return x; }
+cccc> int x = 5;
+cccc> get()
+(int) 5
+```
+
+An array declared without a size (`extern int a[];`) cannot be given one
+later.[^unsized]
+
 ## Redefining functions
 
 Define a function a second time and later calls run the new body, with no
@@ -159,6 +175,9 @@ VM-only.
     how pointers and host callbacks stored earlier follow the redefinition.
     Old bodies stay in the text segment.
 
+[^unsized]: Limitation: the definition is refused
+    ([#142](https://github.com/takeiteasy/cccc/issues/142)).
+
 ## Known limitations
 
 - The REPL does not run the full preprocessor: `#include`, `#define`, and
@@ -173,6 +192,8 @@ VM-only.
   later condition breakpoints.
 - Only functions can be redefined; redefining a variable is an error (see
   [Redefining functions](#redefining-functions)).
+- Reading a `_Thread_local` variable crashes the REPL
+  ([#141](https://github.com/takeiteasy/cccc/issues/141)).
 - A refused line, a use of a never-defined function included, leaves nothing
   behind: a function it defined from a prototype is only a prototype again.
   Hitting a hard resource limit such as data-segment overflow ends the process.

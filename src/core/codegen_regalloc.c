@@ -197,149 +197,155 @@ GlobalLabelEntry *global_label_map  = NULL;
 int               num_global_labels = 0;
 int               global_labels_cap = 0;
 
-void apply_global_relocations(VirtualMachine *vm, Obj *prog, Obj *stop) {
-    HashMap index   = {0};
-    bool    indexed = false;
-    for (Obj *var = prog; var != stop; var = var->next) {
-        if (var->is_function || obj_fn(var)->reuse_of)
-            continue;
+// `index` of `prog` is built on the first relocation.
+static void relocate_var(VirtualMachine *vm, Obj *var, Obj *prog,
+                     HashMap *index) {
+    for (Relocation *rel = obj_init(var)->rel; rel; rel = rel->next) {
+        if (!rel->label || !*rel->label)
+            error("invalid global relocation");
 
-        for (Relocation *rel = obj_init(var)->rel; rel; rel = rel->next) {
-            if (!rel->label || !*rel->label)
-                error("invalid global relocation");
+        long long target_offset;
+        long long value;
+        int       segment;
 
-            long long target_offset;
-            long long value;
-            int       segment;
-
-            if (!indexed) {
-                index_global_objs(&index, prog);
-                indexed = true;
+        if (!index->capacity)
+            index_global_objs(index, prog);
+        Obj *target = hashmap_get(index, *rel->label);
+        if (target && obj_fn(target)->reuse_of)
+            target = reuse_root(target);
+        if (!target) {
+            // Not a global object — try the persistent label map.  This
+            // handles &&label stored in a static/global initialiser, where
+            // the label lives in the text segment rather than the data
+            // segment (#573).
+            Pc label_pc = 0;
+            for (int li = 0; li < num_global_labels; li++) {
+                if (strcmp(global_label_map[li].name, *rel->label) == 0) {
+                    label_pc = global_label_map[li].offset;
+                    break;
+                }
             }
-            Obj *target = hashmap_get(&index, *rel->label);
-            if (target && obj_fn(target)->reuse_of)
-                target = reuse_root(target);
-            if (!target) {
-                // Not a global object — try the persistent label map.  This
-                // handles &&label stored in a static/global initialiser, where
-                // the label lives in the text segment rather than the data
-                // segment (#573).
-                Pc label_pc = 0;
-                for (int li = 0; li < num_global_labels; li++) {
-                    if (strcmp(global_label_map[li].name, *rel->label) == 0) {
-                        label_pc = global_label_map[li].offset;
-                        break;
-                    }
-                }
-                if (!label_pc)
-                    error("undefined relocation target: %s", *rel->label);
-                segment       = 1;
-                target_offset = cc_pc_to_byte_offset(label_pc);
-                value         = target_offset + rel->addend;
-            } else if (target->is_function &&
-                       cc_is_weak_undefined(vm, target)) {
-                continue; // the slot is already zero
-            } else if (target->is_function) {
-                Pc stub = 0;
-                if (!obj_fn(target)->body) {
-                    // Undefined function: if it is an FFI/extern function,
-                    // store the FFI dispatch token (CCCC_FFI_TOKEN_BASE - idx)
-                    // directly, mirroring the runtime function-address path
-                    // (CALLN/JMPI recognise the token).  This is how static
-                    // initialisers that take the address of a libc/POSIX
-                    // function resolve, e.g. SQLite's unix VFS structs full of
-                    // { close, read, write, ... }
-                    // (#589).  The token is segment-independent, so no data/tls
-                    // reloc is recorded (it survives .c4 round-trips verbatim,
-                    // exactly like the text-segment FFI case).
-                    int ffi_idx = ffi_index_for_obj(vm, target);
-                    if (ffi_idx < 0) {
-                        // VM-lowered intrinsics (signal, longjmp, dlopen...)
-                        // point at their stub instead.
-                        stub = cc_intrinsic_stub_addr(vm, target);
-                        if (!stub &&
-                            (obj_is_reserved_builtin(target, "setjmp") ||
-                             obj_is_reserved_builtin(target, "_setjmp")))
-                            error("cannot take the address of '%s'",
-                                  target->name);
-                        // -c: the host linker resolves the symbol.
-                        if (!stub && vm->compiler.compile_only)
-                            continue;
-                        if (!stub) {
-                            hashmap_deinit_borrowed(&index);
-                            cc_undefined_error(
-                                vm, var->tok,
-                                "unsupported relocation to undefined "
-                                "function: %s",
-                                target->name);
-                        }
-                    } else {
-                        long long slot  = var->offset + rel->offset;
-                        long long token = CCCC_FFI_TOKEN_BASE - ffi_idx;
-                        if (var->is_tls)
-                            *(long long *)(vm->tls_template + slot) = token;
-                        else
-                            *(long long *)(vm->data_seg + slot) = token;
+            if (!label_pc)
+                error("undefined relocation target: %s", *rel->label);
+            segment       = 1;
+            target_offset = cc_pc_to_byte_offset(label_pc);
+            value         = target_offset + rel->addend;
+        } else if (target->is_function &&
+                   cc_is_weak_undefined(vm, target)) {
+            continue; // the slot is already zero
+        } else if (target->is_function) {
+            Pc stub = 0;
+            if (!obj_fn(target)->body) {
+                // Undefined function: if it is an FFI/extern function,
+                // store the FFI dispatch token (CCCC_FFI_TOKEN_BASE - idx)
+                // directly, mirroring the runtime function-address path
+                // (CALLN/JMPI recognise the token).  This is how static
+                // initialisers that take the address of a libc/POSIX
+                // function resolve, e.g. SQLite's unix VFS structs full of
+                // { close, read, write, ... }
+                // (#589).  The token is segment-independent, so no data/tls
+                // reloc is recorded (it survives .c4 round-trips verbatim,
+                // exactly like the text-segment FFI case).
+                int ffi_idx = ffi_index_for_obj(vm, target);
+                if (ffi_idx < 0) {
+                    // VM-lowered intrinsics (signal, longjmp, dlopen...)
+                    // point at their stub instead.
+                    stub = cc_intrinsic_stub_addr(vm, target);
+                    if (!stub &&
+                        (obj_is_reserved_builtin(target, "setjmp") ||
+                         obj_is_reserved_builtin(target, "_setjmp")))
+                        error("cannot take the address of '%s'",
+                              target->name);
+                    // -c: the host linker resolves the symbol.
+                    if (!stub && vm->compiler.compile_only)
                         continue;
+                    if (!stub) {
+                        hashmap_deinit_borrowed(index);
+                        cc_undefined_error(
+                            vm, var->tok,
+                            "unsupported relocation to undefined "
+                            "function: %s",
+                            target->name);
                     }
-                }
-                segment       = 1;
-                target_offset = cc_pc_to_byte_offset(
-                    stub ? stub : (Pc)obj_fn(fn_canonical(target))->code_addr);
-                value = target_offset + rel->addend;
-            } else {
-                // #957: a static initializer taking &g needs the same
-                // defined-or-deferred check as an ordinary reference (see
-                // the fourth pass in gen()) -- find_global_obj resolves by
-                // name regardless of whether target is ever defined, so
-                // without this an extern-declared-but-never-defined global
-                // silently gets an address into an inert zero slot.
-                int cd = cc_cdata_index_for_obj(vm, target);
-                if (cd >= 0) {
-                    long long slot = var->offset + rel->offset;
-                    if (vm->compiler.cdata_table[cd].placeholder) {
-                        cc_add_cdata_reloc(vm, (HostDataReloc){cd, slot,
-                                                               rel->addend,
-                                                               var->is_tls});
-                        continue;
-                    }
-                    long long host =
-                        (long long)(intptr_t)vm->compiler.cdata_table[cd].addr +
-                        rel->addend;
+                } else {
+                    long long slot  = var->offset + rel->offset;
+                    long long token = CCCC_FFI_TOKEN_BASE - ffi_idx;
                     if (var->is_tls)
-                        *(long long *)(vm->tls_template + slot) = host;
+                        *(long long *)(vm->tls_template + slot) = token;
                     else
-                        *(long long *)(vm->data_seg + slot) = host;
+                        *(long long *)(vm->data_seg + slot) = token;
                     continue;
                 }
-                if (!target->is_definition && !target->is_tentative &&
-                    !target->init_data && !vm->compiler.compile_only &&
-                    !target->is_weak) {
-                    hashmap_deinit_borrowed(&index);
-                    cc_undefined_error(vm, var->tok, "undefined global: %s",
-                                       target->name);
+            }
+            segment       = 1;
+            target_offset = cc_pc_to_byte_offset(
+                stub ? stub : (Pc)obj_fn(fn_canonical(target))->code_addr);
+            value = target_offset + rel->addend;
+        } else {
+            // #957: a static initializer taking &g needs the same
+            // defined-or-deferred check as an ordinary reference (see
+            // the fourth pass in gen()) -- find_global_obj resolves by
+            // name regardless of whether target is ever defined, so
+            // without this an extern-declared-but-never-defined global
+            // silently gets an address into an inert zero slot.
+            int cd = cc_cdata_index_for_obj(vm, target);
+            if (cd >= 0) {
+                long long slot = var->offset + rel->offset;
+                if (vm->compiler.cdata_table[cd].placeholder) {
+                    cc_add_cdata_reloc(vm, (HostDataReloc){cd, slot,
+                                                           rel->addend,
+                                                           var->is_tls});
+                    continue;
                 }
-                segment       = 0;
-                target_offset = target->offset;
-                value = (long long)(vm->data_seg + target_offset + rel->addend);
-                if (cc_is_weak_undefined(vm, target))
-                    value = rel->addend;
+                long long host =
+                    (long long)(intptr_t)vm->compiler.cdata_table[cd].addr +
+                    rel->addend;
+                if (var->is_tls)
+                    *(long long *)(vm->tls_template + slot) = host;
+                else
+                    *(long long *)(vm->data_seg + slot) = host;
+                continue;
             }
+            if (!target->is_definition && !target->is_tentative &&
+                !target->init_data && !vm->compiler.compile_only &&
+                !target->is_weak) {
+                hashmap_deinit_borrowed(index);
+                cc_undefined_error(vm, var->tok, "undefined global: %s",
+                                   target->name);
+            }
+            segment       = 0;
+            target_offset = target->offset;
+            value = (long long)(vm->data_seg + target_offset + rel->addend);
+            if (cc_is_weak_undefined(vm, target))
+                value = rel->addend;
+        }
 
-            long long slot_offset = var->offset + rel->offset;
-            if (var->is_tls) {
-                // TLS pointer initialiser: patch into tls_template and record
-                // the reloc so it can be re-applied after .c4 load (#493).
-                *(long long *)(vm->tls_template + slot_offset) = value;
-                add_tls_reloc(vm, slot_offset, segment, target_offset,
-                              rel->addend);
-            } else {
-                *(long long *)(vm->data_seg + slot_offset) = value;
-                add_data_reloc(vm, slot_offset, segment, target_offset,
-                               rel->addend);
-            }
+        long long slot_offset = var->offset + rel->offset;
+        if (var->is_tls) {
+            // TLS pointer initialiser: patch into tls_template and record
+            // the reloc so it can be re-applied after .c4 load (#493).
+            *(long long *)(vm->tls_template + slot_offset) = value;
+            add_tls_reloc(vm, slot_offset, segment, target_offset,
+                          rel->addend);
+        } else {
+            *(long long *)(vm->data_seg + slot_offset) = value;
+            add_data_reloc(vm, slot_offset, segment, target_offset,
+                           rel->addend);
         }
     }
+}
+
+void apply_global_relocations(VirtualMachine *vm, Obj *prog, Obj *stop) {
+    HashMap index = {0};
+    for (Obj *var = prog; var != stop; var = var->next)
+        if (!var->is_function && !obj_fn(var)->reuse_of)
+            relocate_var(vm, var, prog, &index);
+    hashmap_deinit_borrowed(&index);
+}
+
+void apply_var_relocations(VirtualMachine *vm, Obj *var, Obj *prog) {
+    HashMap index = {0};
+    relocate_var(vm, var, prog, &index);
     hashmap_deinit_borrowed(&index);
 }
 
