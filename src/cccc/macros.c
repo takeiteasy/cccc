@@ -3218,10 +3218,15 @@ bool cc_comptime_reload(VirtualMachine *vm, MacroFn *old_fns,
     HashMap  saved_once   = vm->compiler.pragma_once;
     HashMap  saved_guards = vm->compiler.include_guards;
     Scope   *saved_file_scope = vm->compiler.macro_file_scope;
+    // On the scope the old program sat on, never the live one: that is the last
+    // input's.
+    Scope *base = st->context_scope ? st->context_scope->next : NULL;
+    vm->compiler.scope = base;
     if (setjmp(jb) == 0) {
         int errors = vm->error_count;
         bool ok    = compile_macro_program_ex(vm, st);
-        vm->error_jmp_buf = saved_jb;
+        vm->error_jmp_buf  = saved_jb;
+        vm->compiler.scope = saved_scope;
         hashmap_deinit(&saved_macros);
         hashmap_restore(&vm->compiler.global_decl_map, saved_decls);
         vm->compiler.macro_file_scope = saved_file_scope;
@@ -3235,8 +3240,7 @@ bool cc_comptime_reload(VirtualMachine *vm, MacroFn *old_fns,
         fprintf(stderr, "error: reload: the comptime code does not compile\n");
         return false;
     }
-    for (Scope *sc = vm->compiler.scope; sc && sc != saved_scope;
-         sc        = sc->next) {
+    for (Scope *sc = vm->compiler.scope; sc && sc != base; sc = sc->next) {
         free_scope_maps(sc);
     }
     vm->compiler.scope                 = saved_scope;
@@ -4875,7 +4879,6 @@ static ComptimeIndex index_reloaded_file(VirtualMachine *vm, const char *path,
 // Runs the file-scope calls in `*tok` against the live comptime program, for a
 // reload of `path`. Returns the definitions they generate; macro_globals is
 // untouched. cur_input stays on the file for the parse that follows.
-// TODO(#132): after one, the calls can name the last input's statics.
 // TODO(#135): current_fn is still the last generated function here.
 Obj *cc_run_file_scope_calls(VirtualMachine *vm, const char *path,
                              Token **tok) {
@@ -4884,9 +4887,8 @@ Obj *cc_run_file_scope_calls(VirtualMachine *vm, const char *path,
     if (!vm->compiler.macro_prog)
         error("comptime functions are not compiled in this session");
 
-    // The calls run in a scope of their own, which stands in for the file's: a
-    // rebuilt comptime program reaches the live scope, so chaining that onto it
-    // would make a cycle, and names the calls publish stay out of the session.
+    // The calls run in a scope of their own, which stands in for the file's, so
+    // names they publish stay out of the session.
     Scope *scope = vm->compiler.scope;
     Scope *temp                   = new_scope(vm);
     temp->next                    = scope;

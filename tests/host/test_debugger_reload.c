@@ -687,14 +687,18 @@ static long long gl_hook(void) {
     return 0;
 }
 
-static void test_file_scope_globals(bool by_arg) {
+static void test_file_scope_globals(bool by_arg, bool reloaded_first) {
     gl_by_arg = by_arg;
     gl_path   = write_file("gl.c", "");
     write_gl(GL, "e + s + far_v", "s", 0);
     const char *other =
         write_file("gl_other.c", "int far_v = 5;\n"
                                  "static int other_s;\n"
-                                 "int use(void) { return other_s; }\n");
+                                 "int use(void) { return other_s; }\n"
+                                 // eval() looks up in the last input's scope
+                                 "int get(void);\n"
+                                 "int get_ref(void);\n"
+                                 "void bump(void);\n");
 
     cc_init(&vm, 0);
     vm.collect_errors = true;
@@ -704,6 +708,10 @@ static void test_file_scope_globals(bool by_arg) {
 
     // The session's scope is the last input's.
     const char *paths[2] = {other, gl_path};
+    if (reloaded_first) {
+        paths[0] = gl_path;
+        paths[1] = other;
+    }
     Token      *toks[2];
     Obj        *progs[3];
     for (int i = 0; i < 2; i++) {
@@ -746,8 +754,8 @@ int main(void) {
     test_running_program();
     test_comptime();
     test_comptime_state();
-    test_file_scope_globals(true);
-    test_file_scope_globals(false);
+    for (int i = 0; i < 4; i++)
+        test_file_scope_globals(i & 1, i & 2);
 
     if (!failed)
         printf("PASS: debugger reload\n");
