@@ -7,7 +7,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
-- Fixed: functions from a `-l` library or `dlsym` take and return `float`, `_Float16`, `long double`, `float _Complex`, `double _Complex` and `__int128` as the host ABI expects. `__int128` arguments and `long double _Complex` values are rejected instead of reaching the host as addresses.
+- Fixed: functions from a `-l` library or `dlsym` take and return `float`, `_Float16`, `long double`, `float _Complex`, `double _Complex`, `__int128` and `_BitInt(65..128)` as the host ABI expects, including `__int128` arguments on Linux aarch64. `long double _Complex` values and a 128-bit integer through `...` are rejected instead of reaching the host as addresses.
 
 - Fixed: positional initializers skip unnamed bit-fields, so `struct { int : 3; int x; } s = {1};` sets `x`; this also holds for a union's first member and for `$@k` initializer splices.
 

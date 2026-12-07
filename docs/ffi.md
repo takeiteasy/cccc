@@ -38,7 +38,8 @@ call through a pointer to host code is a runtime error.
 ## Floating, complex and 128-bit values
 
 The same functions take and return `float`, `_Float16`, `long double`,
-`float _Complex`, `double _Complex` and `__int128` as the host ABI expects:
+`float _Complex`, `double _Complex`, `__int128` and `_BitInt(65..128)`[^int128] as
+the host ABI expects:
 
 ```c
 #include <complex.h>
@@ -50,7 +51,6 @@ __int128 wide(int hi, int lo);
 | Not supported | |
 |---|---|
 | `long double _Complex` | argument or return |
-| `__int128` or `_BitInt(65..128)` as an argument | returns work[^int128] |
 | A 128-bit integer through `...` | |
 
 Unsupported values are rejected like unsupported structs.
@@ -241,6 +241,6 @@ $ ./cccc --ffi-type-checking test_ffi_valid.c
 <Program compiles and runs successfully>
 ```
 
-[^int128]: A host compiler may pass an `__int128` argument in an odd register
-    pair on Linux aarch64, which libffi does not describe, so the argument is
-    rejected on every target. `_BitInt(65..128)` crosses as `__int128`.
+[^int128]: `_BitInt(65..128)` crosses as `__int128`. On Linux aarch64 an
+    `__int128` argument starts on an even register, which libffi does not do,
+    so cccc inserts a padding word where the register would be odd.

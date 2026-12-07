@@ -3697,6 +3697,41 @@ void cccc_msan_unpoison_callback_args(const long long *args, int nargs) {
 #define CCCC_FFI_BUFFER_INITIALISED(p, n) ((void)0)
 #endif
 
+#if defined(__aarch64__) && !defined(__APPLE__)
+// AAPCS64 starts an __int128 on an even general register, which libffi does
+// not do. A dummy word ahead of it fills the odd register the ABI skips; where
+// libffi is right it finds the register already even and adds nothing.
+static int aapcs64_gprs(const ffi_type *t, int ngrn) {
+    switch (t->type) {
+        case FFI_TYPE_FLOAT:
+        case FFI_TYPE_DOUBLE:
+        case FFI_TYPE_LONGDOUBLE:
+        case FFI_TYPE_COMPLEX:
+            return ngrn;
+        case FFI_TYPE_STRUCT: {
+            int  n    = 0;
+            bool hfa  = true;
+            int  kind = -1;
+            for (ffi_type **e = t->elements; *e; e++, n++) {
+                if (kind < 0)
+                    kind = (*e)->type;
+                hfa &= ((*e)->type == FFI_TYPE_FLOAT ||
+                        (*e)->type == FFI_TYPE_DOUBLE) &&
+                       (*e)->type == kind;
+            }
+            if (hfa && n >= 1 && n <= 4)
+                return ngrn;
+            if (t->size > 16)
+                return ngrn + 1;
+            int words = (int)((t->size + 7) / 8);
+            return ngrn + words > 8 ? 8 : ngrn + words;
+        }
+        default:
+            return ngrn + 1;
+    }
+}
+#endif
+
 int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
                               const char *name, long long *args,
                               int actual_nargs, uint64_t double_arg_mask,
@@ -3760,14 +3795,50 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
         }
     }
 
+    // pad_before[i]: a dummy word goes ahead of slot i's value.
+    bool *pad_before = NULL;
+    int   npad       = 0;
+#if defined(__aarch64__) && !defined(__APPLE__)
+    if (sig && sig->int128_args && actual_nargs > 0) {
+        pad_before = alloca((size_t)actual_nargs);
+        memset(pad_before, 0, (size_t)actual_nargs);
+        int ngrn = 0;
+        for (int i = 0; i < actual_nargs; i++) {
+            if (arg_types[i] == &cc_ffi_int128_type) {
+                if ((ngrn & 1) && ngrn < 7) {
+                    pad_before[i] = true;
+                    npad++;
+                    ngrn++;
+                }
+                ngrn += 2;
+            } else {
+                ngrn = aapcs64_gprs(arg_types[i], ngrn);
+            }
+            if (ngrn > 8)
+                ngrn = 8;
+        }
+        if (npad) {
+            ffi_type **padded = alloca(
+                (size_t)(actual_nargs + npad) * sizeof(ffi_type *));
+            for (int i = 0, j = 0; i < actual_nargs; i++) {
+                if (pad_before[i])
+                    padded[j++] = &ffi_type_uint64;
+                padded[j++] = arg_types[i];
+            }
+            arg_types = padded;
+        }
+    }
+#endif
+
     ffi_status status;
     if (is_variadic) {
         status = ffi_prep_cif_var(
-            &cif, FFI_DEFAULT_ABI, (unsigned int)num_fixed_args,
-            (unsigned int)actual_nargs, return_type, arg_types);
+            &cif, FFI_DEFAULT_ABI, (unsigned int)(num_fixed_args + npad),
+            (unsigned int)(actual_nargs + npad), return_type, arg_types);
     } else {
-        status = ffi_prep_cif(&cif, FFI_DEFAULT_ABI, (unsigned int)actual_nargs,
-                              return_type, arg_types);
+        status = ffi_prep_cif(&cif, FFI_DEFAULT_ABI,
+                              (unsigned int)(actual_nargs + npad), return_type,
+                              arg_types);
     }
 
     if (status != FFI_OK) {
@@ -3777,13 +3848,18 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
 
     // Float args are stored in the low 32 bits of each 64-bit slot (host is
     // little-endian), so &args[i] is also a valid ffi_type_float source.
-    void **arg_ptrs =
-        alloca((size_t)(actual_nargs > 0 ? actual_nargs : 1) * sizeof(void *));
-    for (int i = 0; i < actual_nargs; i++) {
+    void **arg_ptrs = alloca(
+        (size_t)(actual_nargs + npad > 0 ? actual_nargs + npad : 1) *
+        sizeof(void *));
+    static const uint64_t pad_word = 0;
+    void                **slot     = arg_ptrs;
+    for (int i = 0; i < actual_nargs; i++, slot++) {
+        if (pad_before && pad_before[i])
+            *slot++ = (void *)&pad_word;
         if (sig && i < sig->nargs && sig->arg_kinds[i] == FFI_SLOT_ADDR) {
             // The slot holds the value's address; the callee gets a copy.
-            arg_ptrs[i] = alloca(sig->args[i]->size);
-            memcpy(arg_ptrs[i], (void *)args[i], sig->args[i]->size);
+            *slot = alloca(sig->args[i]->size);
+            memcpy(*slot, (void *)args[i], sig->args[i]->size);
         } else if ((sig && i < sig->nargs &&
                     sig->arg_kinds[i] == FFI_SLOT_LDOUBLE) ||
                    (i < 64 && (ldouble_arg_mask & (1ULL << i)))) {
@@ -3792,9 +3868,9 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
             double d;
             memcpy(&d, &args[i], sizeof d);
             ld_scratch[i] = (long double)d;
-            arg_ptrs[i]   = &ld_scratch[i];
+            *slot         = &ld_scratch[i];
         } else {
-            arg_ptrs[i] = &args[i];
+            *slot = &args[i];
         }
     }
 

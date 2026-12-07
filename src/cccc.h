@@ -2474,6 +2474,8 @@ typedef enum {
     FFI_SLOT_HALF,    // the host returns a _Float16
 } FfiSlot;
 
+extern ffi_type cc_ffi_int128_type; // an __int128 argument or return
+
 // The slots of one native call whose host ABI differs from the VM's. `ret` and
 // `args[i]` are NULL for plain slots; `reject` names a shape that cannot cross
 // the boundary.
@@ -2483,6 +2485,7 @@ typedef struct {
     unsigned char ret_kind;
     unsigned char *arg_kinds;
     int           nargs;
+    bool          int128_args; // an argument is an __int128 (see ops.c)
     const char   *reject;
 } FfiSig;
 

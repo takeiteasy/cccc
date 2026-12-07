@@ -124,12 +124,13 @@ static ffi_type *aggregate_ffi_type(VirtualMachine *vm, Type *ty,
 }
 
 // _BitInt(65..128), which includes __int128 (the VM refuses wider ones): the host passes it in a register
-// pair, which libffi describes as a 16-aligned pair of words.
+// pair, which libffi describes as a 16-aligned pair of words. Linux aarch64
+// libffi does not start the pair on an even register; ops.c pads for it.
 static ffi_type *int128_elems[] = {&ffi_type_uint64, &ffi_type_uint64, NULL};
-static ffi_type  int128_type    = {.size      = 16,
-                                   .alignment = 16,
-                                   .type      = FFI_TYPE_STRUCT,
-                                   .elements  = int128_elems};
+ffi_type cc_ffi_int128_type = {.size      = 16,
+                               .alignment = 16,
+                               .type      = FFI_TYPE_STRUCT,
+                               .elements  = int128_elems};
 
 static const char *reject_message(VirtualMachine *vm, const char *what,
                                   const char *how) {
@@ -172,10 +173,7 @@ static SlotDesc describe_slot(VirtualMachine *vm, Type *ty, bool is_return) {
             if (ty->bit_width <= 64)
                 break;
             d.kind = FFI_SLOT_ADDR;
-            if (!is_return)
-                d.why = "an __int128";
-            else
-                d.type = &int128_type;
+            d.type = &cc_ffi_int128_type;
             break;
         case TY_LDOUBLE:
             d.type = &ffi_type_longdouble;
@@ -235,6 +233,7 @@ int cc_ffi_sig_for_call(VirtualMachine *vm, Type *fn_ty, Node *args) {
     int   i     = 0;
     for (Node *a = args; a && !sig->reject; a = a->next, i++) {
         SlotDesc ad = describe_slot(vm, a->ty, false);
+        sig->int128_args |= ad.type == &cc_ffi_int128_type;
         if (!param && ad.kind == FFI_SLOT_ADDR) {
             // The variadic tail has no declared type to pass by.
             char what[64];
