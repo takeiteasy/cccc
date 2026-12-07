@@ -271,9 +271,7 @@ void gen_lookup(void) {
 gen_lookup();
 ```
 
-[^globals]: Limitation: a reload (`--watch`, or the debugger's `reload`) refuses a
-    file whose file-scope call names a runtime global
-    ([#126](https://github.com/takeiteasy/cccc/issues/126)). A global declared with
+[^globals]: Limitation: a global declared with
     `alignas` or a trailing `__attribute__` cannot be named
     ([#125](https://github.com/takeiteasy/cccc/issues/125)). Naming one whose
     initializer takes a `static` function's address stops the build

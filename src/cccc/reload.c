@@ -184,6 +184,16 @@ static const char *changed_declaration(Scope *live, Scope *fresh,
     return NULL;
 }
 
+// The definition a static function's declaration stands for, among the
+// reloaded file's and then the live ones.
+static Obj *static_definition(VirtualMachine *vm, Obj *old_head, Obj *decl) {
+    for (Obj *o = vm->compiler.globals; o != old_head; o = o->next)
+        if (is_file_scope_obj(o) && is_defined(o) && same_identity(o, decl))
+            return o;
+    Obj *old = find_old(vm->compiler.globals, old_head, decl);
+    return old && is_defined(old) ? old : NULL;
+}
+
 // Pairs every new file-scope Obj with the live one it replaces. Returns false
 // after printing why the reload is refused.
 static bool match_objects(VirtualMachine *vm, Obj *old_head, ReloadStats *st,
@@ -194,8 +204,16 @@ static bool match_objects(VirtualMachine *vm, Obj *old_head, ReloadStats *st,
         Obj *old = find_old(vm->compiler.globals, old_head, nw);
 
         if (nw->is_function) {
-            if (!obj_fn(nw)->body)
+            if (!obj_fn(nw)->body) {
+                // A file-scope call that named a static function holds a
+                // declaration, which no link step ties to the definition.
+                if (nw->is_static && obj_fn(nw)->gen_site) {
+                    Obj *def = static_definition(vm, old_head, nw);
+                    if (def)
+                        obj_fn_mut(vm, nw)->reuse_of = def;
+                }
                 continue;
+            }
             if (!old || !obj_fn(old)->body) {
                 st->added++;
                 continue;
@@ -353,6 +371,8 @@ static int reload_file(VirtualMachine *vm, const char *path, bool quiet_noop) {
     Obj             *old_macro_globals  = vm->compiler.macro_globals;
     CompileError *err_tail           = vm->errors_tail;
     int           err_count          = vm->error_count;
+    int           old_input          = vm->compiler.cur_input;
+    int           old_forwards       = vm->compiler.runtime_forwards;
     CcCodeMark    mark               = {0};
     ReloadStats   st                 = {0};
     int           rc                 = -1;
@@ -372,10 +392,12 @@ static int reload_file(VirtualMachine *vm, const char *path, bool quiet_noop) {
 
         if (!cc_comptime_reload(vm, old_fns, old_vars, old_pending, &ctr))
             goto refused;
-        Obj *generated = cc_run_file_scope_calls(vm, &tok);
+        Obj *generated = cc_run_file_scope_calls(vm, resolved, &tok);
         // The parse resolves the generated globals' extern declarations.
         vm->compiler.macro_globals = generated;
         fresh                      = cc_parse_file_isolated(vm, tok);
+        // The parse takes over the statics the calls named.
+        generated                  = vm->compiler.macro_globals;
         vm->compiler.macro_globals = old_macro_globals;
         if (vm->error_count > err_count)
             goto refused;
@@ -443,6 +465,8 @@ refused:
     vm->compiler.comptime_vars = old_vars;
     vm->compiler.macro_globals = old_macro_globals;
 done:
+    vm->compiler.cur_input        = old_input;
+    vm->compiler.runtime_forwards = old_forwards;
     flush_errors(vm, err_tail, err_count);
     vm->error_jmp_buf       = saved_jb;
     vm->compiler.current_fn = saved_fn;

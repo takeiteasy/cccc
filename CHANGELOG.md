@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: `--watch` and the debugger `reload` accept a file whose file-scope call names a runtime global or function, `static` and `constexpr` ones and those added by the same edit included.
+
 - Fixed: an error from a comptime builtin during a `--watch` or debugger `reload` is reported and the program keeps running, instead of ending it with a comptime memory fault.
 
 - Fixed: code built by a file-scope call, reader or syntax macro can name a `static` or `constexpr` global of its own input file, including a `constexpr` one in constant expressions.

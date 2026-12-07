@@ -524,6 +524,136 @@ static void test_comptime_state(void) {
     cc_destroy(&vm);
 }
 
+// File-scope calls that name runtime globals bind them to the running
+// program's storage, whether or not the reload rebuilds the comptime program.
+static const char *gl_path;
+
+// The names are call arguments, so a reload keeps the comptime program, or
+// are written into the generators, so a changed one rebuilds it.
+static bool gl_by_arg;
+
+static void write_gl(const char *globals, const char *expr, const char *named,
+                     int pad) {
+    char calls[1024], text[2048];
+    if (gl_by_arg)
+        snprintf(calls, sizeof(calls),
+                 "[[cccc::comptime]] void gen(const char *code) {\n"
+                 "    Obj *fn = MakeFunction(\"get\", GetType(\"int\"));\n"
+                 "    WithFn(fn) { FnSetBody(fn, Quote(code)); }\n"
+                 "    PublishNode(fn);\n"
+                 "}\n"
+                 "gen(\"return %s;\");\n"
+                 "[[cccc::comptime]] void ref(const char *name) {\n"
+                 "    Obj *fn = MakeFunction(\"get_ref\", GetType(\"int\"));\n"
+                 "    WithFn(fn) { FnSetBody(fn, "
+                 "MakeReturn(MakeVarRef(name))); }\n"
+                 "    PublishNode(fn);\n"
+                 "}\n"
+                 "ref(%s);\n",
+                 expr, named);
+    else
+        snprintf(calls, sizeof(calls),
+                 "[[cccc::comptime]] void gen(void) {\n"
+                 "    Obj *fn = MakeFunction(\"get\", GetType(\"int\"));\n"
+                 "    WithFn(fn) { FnSetBody(fn, Quote(\"return %s;\")); }\n"
+                 "    PublishNode(fn);\n"
+                 "}\n"
+                 "gen();\n"
+                 "[[cccc::comptime]] void ref(void) {\n"
+                 "    Obj *fn = MakeFunction(\"get_ref\", GetType(\"int\"));\n"
+                 "    WithFn(fn) { FnSetBody(fn, "
+                 "MakeReturn(MakeVarRef(\"%s\"))); }\n"
+                 "    PublishNode(fn);\n"
+                 "}\n"
+                 "ref();\n",
+                 expr, named);
+    snprintf(text, sizeof(text),
+             "extern int far_v;\n"
+             "%s\n"
+             "%s"
+             "void bump(void) { e += 10; s += 20; }\n"
+             "int pad(void) { return %d; }\n"
+             "int reload_hook(void);\n"
+             "int main(void) { reload_hook(); return 0; }\n",
+             globals, calls, pad);
+    write_file("gl.c", text);
+}
+
+#define GL "int e = 1;\nstatic int s = 2;"
+#define GL_ADDED                                                               \
+    GL "\nint added = 100;\nstatic int added_s = 1000;\n"                      \
+       "constexpr int added_k = 4;\nstatic int added_fn(void) { return 3000; }"
+
+static void reload_gl(const char *globals, const char *expr, const char *named,
+                      int pad, long long get, long long ref,
+                      const char *what) {
+    write_gl(globals, expr, named, pad);
+    CHECK(cc_debug_reload(&vm, gl_path) == 0, "%s", what);
+    CHECK(eval("get()") == get, "%s: get() is %lld", what, eval("get()"));
+    CHECK(eval("get_ref()") == ref, "%s: get_ref() is %lld", what,
+          eval("get_ref()"));
+}
+
+static long long gl_hook(void) {
+    CHECK(cc_repl_eval(&vm, "bump()", NULL) == 0, "bump");
+    reload_gl(GL, "e + s + far_v", "s", 1, 38, 22, "nothing renamed");
+    reload_gl(GL, "e + s", "e", 1, 33, 11, "other names");
+#define SUM "e + added + added_s + added_k + added_fn()"
+    reload_gl(GL_ADDED, SUM, "added_s", 1, 4115, 1000,
+              "names added with the call");
+    reload_gl(GL_ADDED, SUM, "added_s", 2, 4115, 1000, "added names stay");
+
+    write_gl(GL, "e + nosuch", "s", 2);
+    CHECK(cc_debug_reload(&vm, gl_path) != 0, "unknown name refused");
+    write_gl(GL, "e + other_s", "s", 2);
+    CHECK(cc_debug_reload(&vm, gl_path) != 0, "another input's static refused");
+    write_gl(GL, "e + s", "other_s", 2);
+    CHECK(cc_debug_reload(&vm, gl_path) != 0, "MakeVarRef of it refused");
+    reload_gl(GL, "e + s", "s", 2, 33, 22, "reload after refusals");
+    reload_gl(GL, "e + s", "s", 3, 33, 22, "second reload after refusals");
+    return 0;
+}
+
+static void test_file_scope_globals(bool by_arg) {
+    gl_by_arg = by_arg;
+    gl_path   = write_file("gl.c", "");
+    write_gl(GL, "e + s + far_v", "s", 0);
+    const char *other =
+        write_file("gl_other.c", "int far_v = 5;\n"
+                                 "static int other_s;\n"
+                                 "int use(void) { return other_s; }\n");
+
+    cc_init(&vm, 0);
+    vm.collect_errors = true;
+    init_mode_macros(&vm);
+    register_stdlib_functions(&vm);
+    cc_register_cfunc(&vm, "reload_hook", (void *)gl_hook, 0, 0);
+
+    // The session's scope is the last input's.
+    const char *paths[2] = {other, gl_path};
+    Token      *toks[2];
+    Obj        *progs[3];
+    for (int i = 0; i < 2; i++) {
+        vm.compiler.cur_input = i;
+        toks[i]               = cc_preprocess(&vm, paths[i]);
+        CHECK(toks[i] != NULL, "preprocess %s", paths[i]);
+    }
+    cc_execute_inline_macros(&vm, toks, 2);
+    for (int i = 0; i < 2; i++) {
+        if (i)
+            cc_leave_top_file_scope(&vm);
+        vm.compiler.parse_seed = cc_preparse_seed(&vm, i);
+        vm.compiler.cur_input  = i;
+        progs[i]               = cc_parse(&vm, toks[i]);
+    }
+    progs[2]    = vm.compiler.macro_globals;
+    Obj *merged = cc_link_progs(&vm, progs, progs[2] ? 3 : 2);
+    cc_expand_macros(&vm, merged);
+    cc_compile(&vm, merged);
+    CHECK(cc_run_at(&vm, (Pc)vm.text_seg[0], 0, NULL) == 0, "program runs");
+    cc_destroy(&vm);
+}
+
 int main(void) {
     snprintf(dir, sizeof(dir), "%s/cccc-reload-XXXXXX",
              getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp");
@@ -542,6 +672,8 @@ int main(void) {
     test_running_program();
     test_comptime();
     test_comptime_state();
+    test_file_scope_globals(true);
+    test_file_scope_globals(false);
 
     if (!failed)
         printf("PASS: debugger reload\n");

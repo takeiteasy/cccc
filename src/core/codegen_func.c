@@ -1303,6 +1303,7 @@ void cc_repl_compile_new_marked(VirtualMachine *vm, Obj *old_head,
                 int ffi_idx = ffi_index_for_obj(vm, target);
                 if (ffi_idx >= 0)
                     continue; // FFI - not handled via CALL
+                // TODO(#131): this ends a program a reload should keep running.
                 error("undefined function: %s", fn_name);
             }
             vm->text_seg[loc] = (Pc)obj_fn(fn_def)->code_addr;

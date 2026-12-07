@@ -797,15 +797,7 @@ static void index_declaration(VirtualMachine *vm, Token *start, Token *semi,
 // declaration-boundary scan (file-scope call skip, function-body skip via
 // brace matching, depth-tracked '='/';' detection) records an index entry
 // at each terminator via index_declaration, above.
-static void cc_comptime_index_build(VirtualMachine *vm, Token **input_tokens,
-                                    int count) {
-    if (vm->compiler.has_comptime_decl_index)
-        return;
-    vm->compiler.has_comptime_decl_index = true;
-
-    for (int fi = 0; fi < count; fi++) {
-        vm->compiler.cur_input = fi;
-        Token *tok             = input_tokens[fi];
+static void index_input(VirtualMachine *vm, Token *tok) {
         while (tok && tok->kind != TK_EOF) {
             Token *start = tok;
 
@@ -888,6 +880,17 @@ static void cc_comptime_index_build(VirtualMachine *vm, Token **input_tokens,
             if (is_function_body)
                 continue;
         }
+}
+
+static void cc_comptime_index_build(VirtualMachine *vm, Token **input_tokens,
+                                    int count) {
+    if (vm->compiler.has_comptime_decl_index)
+        return;
+    vm->compiler.has_comptime_decl_index = true;
+
+    for (int fi = 0; fi < count; fi++) {
+        vm->compiler.cur_input = fi;
+        index_input(vm, input_tokens[fi]);
     }
 }
 
@@ -985,7 +988,10 @@ static void demote_to_forward(VirtualMachine *vm, Obj *stop) {
             }
             o->is_definition = false;
             o->is_tentative  = false;
-            if (o->is_static && !o->is_runtime_forward) {
+            // A reload has no link step to tie an extern one to a new
+            // definition, so the parse builds that in the same Obj too.
+            if ((o->is_static || vm->compiler.reload_file_scope_calls) &&
+                !o->is_runtime_forward) {
                 o->is_runtime_forward = true;
                 vm->compiler.runtime_forwards++;
             }
@@ -4759,18 +4765,117 @@ static void prepend_generated_decls(VirtualMachine *vm, Obj *generated,
     }
 }
 
+typedef struct {
+    HashMap decls, tags, ends;
+    bool    built;
+} ComptimeIndex;
+
+static ComptimeIndex take_comptime_index(VirtualMachine *vm) {
+    ComptimeIndex ix = {vm->compiler.comptime_decl_index,
+                        vm->compiler.comptime_tag_index,
+                        vm->compiler.comptime_decl_ends,
+                        vm->compiler.has_comptime_decl_index};
+    vm->compiler.comptime_decl_index     = (HashMap){0};
+    vm->compiler.comptime_tag_index      = (HashMap){0};
+    vm->compiler.comptime_decl_ends      = (HashMap){0};
+    vm->compiler.has_comptime_decl_index = false;
+    return ix;
+}
+
+static void put_comptime_index(VirtualMachine *vm, ComptimeIndex ix) {
+    hashmap_deinit(&vm->compiler.comptime_decl_index);
+    hashmap_deinit(&vm->compiler.comptime_tag_index);
+    hashmap_deinit_borrowed(&vm->compiler.comptime_decl_ends);
+    vm->compiler.comptime_decl_index     = ix.decls;
+    vm->compiler.comptime_tag_index      = ix.tags;
+    vm->compiler.comptime_decl_ends      = ix.ends;
+    vm->compiler.has_comptime_decl_index = ix.built;
+}
+
+typedef struct {
+    VirtualMachine *vm;
+    HashMap        *into;
+    const char     *path; // the reloaded file
+    int             input;
+} IndexWalk;
+
+static int find_input_iter(char *key, int keylen, void *val, void *data) {
+    (void)key;
+    (void)keylen;
+    IndexWalk *w = data;
+    for (ComptimeDeclName *r = val; r; r = r->next) {
+        char buf[PATH_MAX];
+        if (r->decl->file && realpath(r->decl->file->name, buf) &&
+            !strcmp(buf, w->path)) {
+            w->input = r->decl->input;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+// Appends the other inputs' entries, unresolved, behind the reloaded file's.
+static int carry_inputs_iter(char *key, int keylen, void *val, void *data) {
+    IndexWalk        *w    = data;
+    ComptimeDeclName *head = hashmap_get2(w->into, key, keylen), *tail = head;
+    while (tail && tail->next)
+        tail = tail->next;
+    for (ComptimeDeclName *r = val; r; r = r->next) {
+        if (r->decl->input == w->input)
+            continue;
+        ComptimeDeclName *copy =
+            arena_alloc(&w->vm->compiler.parser_arena, sizeof(*copy));
+        copy->decl  = arena_alloc(&w->vm->compiler.parser_arena,
+                                  sizeof(*copy->decl));
+        *copy->decl = *r->decl;
+        copy->decl->state = CD_NEW;
+        copy->kind        = r->kind;
+        if (tail)
+            tail->next = copy;
+        else
+            head = copy;
+        tail = copy;
+    }
+    if (head)
+        hashmap_put2(w->into, key, keylen, head);
+    return 0;
+}
+
+// File-scope calls run by a reload name declarations as a build's do, so they
+// get an index of the reloaded tokens. Returns the live one, to put back, and
+// sets cur_input to the reloaded file's input.
+static ComptimeIndex index_reloaded_file(VirtualMachine *vm, const char *path,
+                                         Token *tok) {
+    IndexWalk     w    = {.vm = vm, .path = path, .input = vm->compiler.cur_input};
+    ComptimeIndex live = take_comptime_index(vm);
+    hashmap_foreach(&live.decls, find_input_iter, &w);
+    vm->compiler.cur_input = w.input;
+
+    index_input(vm, tok);
+    vm->compiler.has_comptime_decl_index = true;
+
+    w.into = &vm->compiler.comptime_decl_index;
+    hashmap_foreach(&live.decls, carry_inputs_iter, &w);
+    w.into = &vm->compiler.comptime_tag_index;
+    hashmap_foreach(&live.tags, carry_inputs_iter, &w);
+    return live;
+}
+
 // Runs the file-scope calls in `*tok` against the live comptime program, for a
-// reload. Returns the definitions they generate; macro_globals is untouched.
-// TODO(#126): these calls cannot name the program's globals.
-Obj *cc_run_file_scope_calls(VirtualMachine *vm, Token **tok) {
+// reload of `path`. Returns the definitions they generate; macro_globals is
+// untouched. cur_input stays on the file for the parse that follows.
+// TODO(#130): after a comptime rebuild, the calls' arguments are garbage.
+// TODO(#132): after one, the calls can name the last input's statics.
+Obj *cc_run_file_scope_calls(VirtualMachine *vm, const char *path,
+                             Token **tok) {
     if (vm->compiler.no_comptime || !vm->compiler.macro_fns)
         return NULL;
     if (!vm->compiler.macro_prog)
         error("comptime functions are not compiled in this session");
 
-    // The calls run in a scope of their own: the live scope is reachable from
-    // macro_context_scope, so chaining that onto it would make a cycle, and
-    // names the calls publish stay out of the session.
+    // The calls run in a scope of their own, which stands in for the file's: a
+    // rebuilt comptime program reaches the live scope, so chaining that onto it
+    // would make a cycle, and names the calls publish stay out of the session.
     Scope *scope = vm->compiler.scope;
     Scope *temp                   = new_scope(vm);
     temp->next                    = scope;
@@ -4782,6 +4887,9 @@ Obj *cc_run_file_scope_calls(VirtualMachine *vm, Token **tok) {
     bool       saved_recording    = vm->compiler.macro_emit_recording;
     Obj       *saved_fn           = vm->compiler.current_fn;
     Obj       *saved_locals       = vm->compiler.locals;
+    bool       saved_preparse     = vm->compiler.in_preparse_calls;
+    Scope     *saved_file_scope   = vm->compiler.runtime_file_scope;
+    ComptimeIndex live_index      = index_reloaded_file(vm, path, *tok);
 
     CcCodeMark mark               = {0};
     jmp_buf    jb;
@@ -4794,7 +4902,12 @@ Obj *cc_run_file_scope_calls(VirtualMachine *vm, Token **tok) {
         vm->compiler.macro_globals           = NULL;
         vm->compiler.scope                   = temp;
         vm->compiler.reload_file_scope_calls = true;
+        vm->compiler.in_preparse_calls       = true;
+        vm->compiler.runtime_file_scope      = temp;
         scan_and_execute_global_calls(vm, tok);
+        vm->compiler.in_preparse_calls       = saved_preparse;
+        vm->compiler.runtime_file_scope      = saved_file_scope;
+        put_comptime_index(vm, live_index);
         vm->compiler.reload_file_scope_calls = false;
         vm->compiler.scope                   = scope;
         hashmap_deinit_borrowed(&temp->var_map);
@@ -4823,6 +4936,9 @@ Obj *cc_run_file_scope_calls(VirtualMachine *vm, Token **tok) {
     vm->compiler.comptime_on_live_stack   = false;
     vm->compiler.in_macro_expansion       = false;
     vm->compiler.reload_file_scope_calls  = false;
+    vm->compiler.in_preparse_calls        = saved_preparse;
+    vm->compiler.runtime_file_scope       = saved_file_scope;
+    put_comptime_index(vm, live_index);
     if (mark.started)
         cc_code_discard(vm, &mark);
     vm->error_jmp_buf = saved_jb;

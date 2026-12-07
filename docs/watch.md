@@ -41,7 +41,12 @@ count=20
   program from the start.
 - **Compile errors** at startup print the error and wait for the fix.
 - **Comptime errors:** a save whose comptime code reports an error prints it;
-  the old code keeps running.
+  the old code keeps running. Limitation: a save that changes comptime code in a
+  file whose file-scope calls take arguments is refused
+  ([#130](https://github.com/takeiteasy/cccc/issues/130)).
+- **Undefined functions:** Limitation: a save that calls a function that is never
+  defined ends the program
+  ([#131](https://github.com/takeiteasy/cccc/issues/131)).
 - **Blocking calls:** a program inside `read`, `sleep` or another blocking call
   picks up a reload when the call returns.[^gil]
 - **Under `-g`:** a save made while the debugger is at its prompt is applied

@@ -4570,7 +4570,8 @@ Token *cc_find_comptime_call(VirtualMachine *vm, Token *from, Token *to);
           handler, which must restore vm->compiler.macro_globals.
  @return The definitions the calls generate, or NULL.
 */
-Obj *cc_run_file_scope_calls(VirtualMachine *vm, Token **tok);
+Obj *cc_run_file_scope_calls(VirtualMachine *vm, const char *path,
+                             Token **tok);
 
 /*!
  @brief Expand a single ND_MACRO_CALL node using the already-compiled macros.

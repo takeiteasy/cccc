@@ -264,6 +264,39 @@ static void test_comptime_error_reload(const char *dir) {
     reap(&c);
 }
 
+// A file-scope call keeps naming a global across a save that leaves the
+// comptime code alone.
+static void test_file_scope_global_reload(const char *dir) {
+    static const char *FMT =
+        "#include <stdio.h>\n#include <threads.h>\n#include <time.h>\n"
+        "static int s = 1;\n"
+        "[[cccc::comptime]] void gen(void) {\n"
+        "    Obj *f = MakeFunction(\"get\", GetType(\"int\"));\n"
+        "    WithFn(f) { FnSetBody(f, Quote(\"return s;\")); }\n"
+        "}\n"
+        "gen();\n"
+        "int add(void) { return %d; }\n"
+        "int main(void) {\n"
+        "    for (int i = 0; i < 400; i++) {\n"
+        "        printf(\"s=%%d\\n\", get() + add());\n"
+        "        fflush(stdout);\n"
+        "        thrd_sleep(&(struct timespec){0, 50000000}, 0);\n"
+        "    }\n"
+        "    return 0;\n"
+        "}\n";
+    char src[2048];
+    snprintf(src, sizeof src, FMT, 0);
+    write_file(dir, "fg.c", src);
+    char *argv[] = {cccc, "--watch", "fg.c", NULL};
+    Child c;
+    spawn(&c, dir, argv);
+    long at = EXPECT(&c, "s=1\n", 0, "file-scope global: first run");
+    snprintf(src, sizeof src, FMT, 4);
+    write_file(dir, "fg.c", src);
+    EXPECT(&c, "s=5\n", (size_t)at, "file-scope global: reloads");
+    reap(&c);
+}
+
 // Two files share a header; saving a header reloads the file that includes
 // it, also a header that file only started to include after an earlier reload.
 static void test_header_reload(const char *dir) {
@@ -497,6 +530,7 @@ int main(void) {
     test_hot_reload(root);
     test_refused_reload(root);
     test_comptime_error_reload(root);
+    test_file_scope_global_reload(root);
     test_comptime_reload(root);
     test_header_reload(root);
     test_repl_watch(root, false);

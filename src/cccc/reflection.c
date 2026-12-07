@@ -2004,6 +2004,11 @@ static Node *var_ref_lookup(VirtualMachine *vm, const char *name,
 
     // Also check globals
     Obj *global = __builtin_ast_find_global(name);
+    // A reload's calls see the running program, whose statics may be another
+    // file's: the declaration index finds the file's own, as in a build.
+    if (global && vm->compiler.reload_file_scope_calls && global->is_static &&
+        !global->is_function && !obj_fn(global)->gen_site)
+        global = NULL;
     if (global) {
         global->is_used = true;
         register_synth_libc_call(vm, global); // #1050
