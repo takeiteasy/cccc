@@ -2042,8 +2042,7 @@ Node *__builtin_ast_var_ref(const char *name) {
     if (vm->compiler.in_preparse_calls && vm->compiler.macro_call_tok &&
         cc_comptime_names_internal_object(vm, name))
         error_tok(vm, vm->compiler.macro_call_tok,
-                  "MakeVarRef: '%s' is static or constexpr, which a file-scope "
-                  "call cannot name",
+                  "MakeVarRef: '%s' is static or constexpr in another input",
                   name);
     if (vm->compiler.macro_call_tok)
         error_tok(vm, vm->compiler.macro_call_tok,

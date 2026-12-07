@@ -1760,6 +1760,9 @@ struct Obj {
     // referencing the same name outside macro mode must not resolve to it.
     bool is_macro_program_global : 1;
     bool is_tentative            : 1;
+    // A static or constexpr global named before the parse, which its runtime
+    // definition has yet to take over.
+    bool is_runtime_forward      : 1;
     bool is_tls                  : 1;
     // Codegen materialized this global's storage address. Distinct from
     // is_used, which the parser sets on any identifier lookup including
@@ -2986,6 +2989,7 @@ typedef struct Compiler {
     // Preprocessor state
     bool         skip_preprocess; // Skip preprocessing step
     bool              in_preparse_calls; // file-scope calls are running
+    int               runtime_forwards;  // Objs with is_runtime_forward
     bool              in_index_splice;   // a declaration is being spliced in
     HashMap spliced_aggs; // `{` token of an aggregate spliced in -> its Type
     Token  *agg_body;     // `{` of the aggregate struct_union_decl just parsed

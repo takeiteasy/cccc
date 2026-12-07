@@ -545,6 +545,7 @@ static Token *find_matching_open_paren(Token *seg_start, Token *close) {
 // can tell a function prototype apart from a function-pointer object/typedef
 // declarator (both end in ')', but only the former needs CDK_PROTO instead
 // of CDK_OBJECT/CDK_TYPEDEF).
+// TODO(#125): `alignas` and a trailing __attribute__ hide the declared name.
 static Token *extract_declarator_name(Token *seg_start, Token *seg_last,
                                       bool *is_simple_proto) {
     *is_simple_proto = false;
@@ -969,9 +970,11 @@ bool cc_comptime_names_internal_object(VirtualMachine *vm, const char *name) {
     return false;
 }
 
-// Turns the objects declared since `stop` into extern declarations: the
-// runtime parse defines them and the linker ties the two.
-static void demote_to_extern(VirtualMachine *vm, Obj *stop) {
+// TODO(#129): a static function an initializer names stays declared, bodyless.
+// Turns the objects declared since `stop` into declarations the runtime parse
+// defines: the linker ties an extern one to its definition, and the definition
+// of an internal one takes over the Obj.
+static void demote_to_forward(VirtualMachine *vm, Obj *stop) {
     for (Obj **p = &vm->compiler.globals; *p && *p != stop;) {
         Obj *o = *p;
         if (!o->is_function) {
@@ -982,12 +985,19 @@ static void demote_to_extern(VirtualMachine *vm, Obj *stop) {
             }
             o->is_definition = false;
             o->is_tentative  = false;
-            if (o->init_data) {
-                o->init_data = NULL;
-                obj_set_rel(vm, o, NULL);
+            if (o->is_static && !o->is_runtime_forward) {
+                o->is_runtime_forward = true;
+                vm->compiler.runtime_forwards++;
             }
-            if (obj_init(o)->init_expr)
-                obj_init_mut(vm, o)->init_expr = NULL;
+            // Constant expressions read a constexpr's value.
+            if (!o->is_constexpr) {
+                if (o->init_data) {
+                    o->init_data = NULL;
+                    obj_set_rel(vm, o, NULL);
+                }
+                if (obj_init(o)->init_expr)
+                    obj_init_mut(vm, o)->init_expr = NULL;
+            }
         }
         p = &o->next;
     }
@@ -1045,8 +1055,8 @@ static bool comptime_index_splice(VirtualMachine *vm, HashMap *map,
     if (decl->state != CD_NEW &&
         !(runtime_object && decl->state != CD_IN_PROGRESS))
         return false;
-    // TODO(#75): no extern declaration can name one of these.
-    if (runtime_object && has_internal_linkage(decl))
+    if (runtime_object && decl->input != vm->compiler.cur_input &&
+        has_internal_linkage(decl))
         return false;
 
     // #890/#893 object-splice gate: types, prototypes, and enum constants
@@ -1134,7 +1144,7 @@ static bool comptime_index_splice(VirtualMachine *vm, HashMap *map,
         vm->compiler.global_decl_map = decl_map;
         decl->state                  = previous;
         if (ok)
-            demote_to_extern(vm, globals_before);
+            demote_to_forward(vm, globals_before);
     }
     if (!ok) {
         vm->compiler.globals = globals_before;
@@ -4743,6 +4753,7 @@ static void prepend_generated_decls(VirtualMachine *vm, Obj *generated,
 // Runs the file-scope calls in `*tok` against the live comptime program, for a
 // reload. Returns the definitions they generate; macro_globals is untouched.
 // TODO(#76): a builtin's error in one of these calls ends the process.
+// TODO(#126): these calls cannot name the program's globals.
 Obj *cc_run_file_scope_calls(VirtualMachine *vm, Token **tok) {
     if (vm->compiler.no_comptime || !vm->compiler.macro_fns)
         return NULL;

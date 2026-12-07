@@ -230,3 +230,60 @@ EOS
 expect_exit 42 "$CCCC" ls_p.c ls_q.c
 expect_exit 0 "$CCCC" -c=native -o ls_out ls_p.c ls_q.c
 expect_exit 42 ./ls_out
+
+# A call binds to its own input's static, and cannot name another's.
+cat >sg_p.c <<'EOS'
+static int s = 1;
+static int only_p = 5;
+[[cccc::comptime]] void gen_p(void) {
+    Obj *fn = MakeFunction("get_p", GetType("int"));
+    FnSetBody(fn, Quote("return s;"));
+}
+gen_p();
+int get_q(void);
+int main(void) { s = 40; return get_p() + get_q(); }
+EOS
+cat >sg_q.c <<'EOS'
+static int s = 2;
+[[cccc::comptime]] void gen_q(void) {
+    Obj *fn = MakeFunction("get_q", GetType("int"));
+    FnSetBody(fn, MakeReturn(MakeVarRef("s")));
+}
+gen_q();
+EOS
+expect_exit 42 "$CCCC" sg_p.c sg_q.c
+expect_exit 0 "$CCCC" -c=native -o sg_out sg_p.c sg_q.c
+expect_exit 42 ./sg_out
+cat >sg_bad.c <<'EOS'
+[[cccc::comptime]] void gen_q(void) {
+    Obj *fn = MakeFunction("get_q", GetType("int"));
+    FnSetBody(fn, MakeReturn(MakeVarRef("only_p")));
+}
+gen_q();
+EOS
+expect_fail "$CCCC" sg_p.c sg_bad.c
+grep -q "'only_p' is static or constexpr in another input" err.txt ||
+    fail "no other-input static error: $(cat err.txt)"
+
+# Each input binds its own copy of a header's static.
+echo 'static int h = 3;' >sh.h
+cat >sh_p.c <<'EOS'
+#include "sh.h"
+[[cccc::comptime]] void gen_p(void) {
+    Obj *fn = MakeFunction("get_p", GetType("int"));
+    FnSetBody(fn, Quote("return h;"));
+}
+gen_p();
+int other(void);
+int main(void) { h = 4; if (other() != 1) return 1; return get_p() == 4 ? 42 : 2; }
+EOS
+cat >sh_q.c <<'EOS'
+#include "sh.h"
+[[cccc::comptime]] void gen_q(void) {
+    Obj *fn = MakeFunction("get_q", GetType("int"));
+    FnSetBody(fn, Quote("return h;"));
+}
+gen_q();
+int other(void) { h = 1; return get_q(); }
+EOS
+expect_exit 42 "$CCCC" sh_p.c sh_q.c

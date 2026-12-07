@@ -768,6 +768,7 @@ static bool replay_is_cccc_only_include(VirtualMachine *vm,
     return resolved && cc_file_is_cccc_only(vm, resolved);
 }
 
+// TODO(#128): a replayed header's static is one object for every input.
 static void rename_colliding_static_names(VirtualMachine *vm, Obj *prog,
                                           SerializeContext *ctx) {
     HashMap anchors = {0}; // name -> the non-static Obj* that owns it

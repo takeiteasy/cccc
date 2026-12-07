@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: code built by a file-scope call, reader or syntax macro can name a `static` or `constexpr` global of its own input file, including a `constexpr` one in constant expressions.
+
 - Fixed: comptime code can call, or take the address of, a runtime function whose body uses a syntax macro or reader once that body is expanded; a call made earlier reports `'f' is called before its body is expanded` instead of failing the build.
 
 - Fixed: functions from a `-l` library or `dlsym` take and return `float`, `_Float16`, `long double`, `float _Complex`, `double _Complex`, `__int128` and `_BitInt(65..128)` as the host ABI expects, including `__int128` arguments on Linux aarch64. `long double _Complex` values and a 128-bit integer through `...` are rejected instead of reaching the host as addresses.

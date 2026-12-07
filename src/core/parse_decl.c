@@ -543,6 +543,30 @@ static Obj *generated_static_for_decl(VirtualMachine *vm, const Token *name,
     return NULL;
 }
 
+// Pre-parse comptime code that named a static or constexpr global holds its
+// Obj, so the definition is built in that one.
+static Obj *new_file_gvar(VirtualMachine *vm, Token *name, Type *ty) {
+    Obj *var = new_gvar_at(vm, name, ty);
+    if (!vm->compiler.runtime_forwards)
+        return var;
+    for (Obj **p = &vm->compiler.macro_globals; *p; p = &(*p)->next) {
+        Obj *fwd = *p;
+        if (!fwd->is_runtime_forward ||
+            obj_fn(fwd)->gen_input != vm->compiler.cur_input ||
+            strcmp(fwd->name, var->name))
+            continue;
+        *p        = fwd->next;
+        bool used = fwd->is_used;
+        obj_assign(vm, fwd, var);
+        fwd->is_used             |= used;
+        vm->compiler.globals      = fwd;
+        find_var(vm, name)->var   = fwd;
+        vm->compiler.runtime_forwards--;
+        return fwd;
+    }
+    return var;
+}
+
 static Obj *declare_function_prototype(VirtualMachine *vm, Type *ty,
                                        DeclName dn, VarAttr *attr, Token *tok) {
     if (!dn.tok)
@@ -1493,7 +1517,8 @@ Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
                 push_scope(vm, var_name, var_name_len)->var = prev;
                 var                                         = prev;
             } else {
-                var            = new_gvar_at(vm, dn.tok, deduced);
+                // TODO(#127): a constexpr object is not marked as one here.
+                var            = new_file_gvar(vm, dn.tok, deduced);
                 var->is_static = attr->is_static;
                 // #1160: also honor GNU aligned(N), not just _Alignas.
                 var->align = effective_decl_align(vm, dn.tok, deduced, attr);
@@ -1573,7 +1598,7 @@ Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
             push_scope(vm, var_name, var_name_len)->var = prev;
             var                                         = prev;
         } else {
-            var                = new_gvar_at(vm, dn.tok, ty);
+            var                = new_file_gvar(vm, dn.tok, ty);
             var->is_definition = !attr->is_extern;
             var->is_static     = attr->is_static;
             var->is_tls        = attr->is_tls;
@@ -2371,6 +2396,14 @@ Obj *parse(VirtualMachine *vm, Token *tok) {
     vm->compiler.parse_seed = NULL;
 
     tok = parse_file_scope_decls(vm, tok);
+
+    // An internal Obj left without its definition would link as an extern.
+    if (vm->compiler.runtime_forwards && !vm->compiler.in_macro_mode &&
+        !vm->error_count)
+        for (Obj *o = vm->compiler.macro_globals; o; o = o->next)
+            if (o->is_runtime_forward &&
+                obj_fn(o)->gen_input == vm->compiler.cur_input)
+                error_tok(vm, o->tok, "'%s' is never defined", o->name);
 
     for (Obj *var = vm->compiler.globals; var; var = var->next)
         if (var->is_root)
