@@ -298,6 +298,9 @@ Options:
 	-g/--debug               Enable interactive debugger
 	   --no-debug-on-crash   Disable auto-drop into debugger on crash (for test harnesses)
 	-r/--repl                Start an interactive read-eval-print loop (no input file)
+	   --prelude <header>    With --repl: #include "header" before the first prompt,
+	                         or <header> when written so (repeatable)
+	   --prelude-std <header> With --repl: #include <header> before the first prompt (repeatable)
 	-e/--entry <name>        Set the entry-point function (default: main)
 	   --vm-profile          Count executed VM opcodes, comptime included, and print a report
 	                         Combine with --json to also dump the profile as JSON to stdout

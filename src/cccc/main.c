@@ -634,6 +634,12 @@ static void usage(const char *argv0, int exit_code) {
            "crash (for test harnesses)\n");
     printf("\t-r/--repl                Start an interactive read-eval-print "
            "loop (no input file)\n");
+    printf("\t   --prelude <header>    With --repl: #include \"header\" before "
+           "the first prompt,\n");
+    printf("\t                         or <header> when written so "
+           "(repeatable)\n");
+    printf("\t   --prelude-std <header> With --repl: #include <header> before "
+           "the first prompt (repeatable)\n");
     printf("\t-e/--entry <name>        Set the entry-point function (default: "
            "main)\n");
     printf("\t   --vm-profile          Count executed VM opcodes, comptime "
@@ -1082,6 +1088,19 @@ static void parse_define(VirtualMachine *vm, char *arg) {
         cc_define(vm, arg, "1");
 }
 
+static void apply_preprocessor_options(VirtualMachine *vm,
+                                       const char **inc_paths, int inc_count,
+                                       const char **defines, int define_count,
+                                       const char **undefs, int undef_count) {
+    // User include paths take precedence via search order.
+    for (int i = 0; i < inc_count; i++)
+        cc_include(vm, inc_paths[i]);
+    for (int i = 0; i < define_count; i++)
+        parse_define(vm, (char *)defines[i]);
+    for (int i = 0; i < undef_count; i++)
+        cc_undef(vm, (char *)undefs[i]);
+}
+
 static size_t parse_size(const char *str, const char *flag_name) {
     char  *endptr;
     double value = strtod(str, &endptr);
@@ -1390,6 +1409,8 @@ int main(int argc, const char *argv[]) {
     int    embed_hard_error      = 0;  // --embed-hard-limit
     int    macro_recursion_limit = -1; // --macro-recursion-limit
     int    repl_mode             = 0;  // -r / --repl
+    char **preludes              = NULL; // --prelude[-std], as #include
+    int    preludes_count        = 0;
     int opt_level = 0; // -O<n>: VM no-op; forwarded to host cc under -c=native
     int asm_passthru                      = 0;    // --asm-passthru
     const char  *std_arg                  = NULL; // --std=<standard>
@@ -1524,6 +1545,20 @@ int main(int argc, const char *argv[]) {
                     realloc(defines, sizeof(*defines) * (defines_count + 1));
                 defines[defines_count++] = strdup(optarg);
                 break;
+            case 1152:   // --prelude
+            case 1153: { // --prelude-std
+                const char *form = *optarg == '<' || *optarg == '"' ? "%s"
+                                   : opt == 1153                    ? "<%s>"
+                                                                    : "\"%s\"";
+                size_t len  = strlen("#include <>") + strlen(optarg) + 1;
+                char  *line = malloc(len);
+                int    at   = snprintf(line, len, "#include ");
+                preludes = realloc(preludes, sizeof(*preludes) *
+                                                 (preludes_count + 1));
+                snprintf(line + at, len - (size_t)at, form, optarg);
+                preludes[preludes_count++] = line;
+                break;
+            }
             case 'U':
                 undefs = realloc(undefs, sizeof(*undefs) * (undefs_count + 1));
                 undefs[undefs_count++] = strdup(optarg);
@@ -1978,6 +2013,7 @@ int main(int argc, const char *argv[]) {
                 output_ffi_decls = 1;
                 break;
             case '?':
+                // TODO(#152): an unknown short option sets optopt too.
                 if (optopt)
                     fprintf(stderr, "error: option -%c requires an argument\n",
                             optopt);
@@ -2088,6 +2124,12 @@ int main(int argc, const char *argv[]) {
                 fprintf(stderr, "error: --watch cannot watch standard input\n");
                 usage(argv[0], 1);
             }
+    }
+
+    // TODO(#151): --prelude/--prelude-std only reach a REPL session.
+    if (preludes_count && !repl_mode) {
+        fprintf(stderr, "error: --prelude and --prelude-std require --repl\n");
+        usage(argv[0], 1);
     }
 
     if (repl_mode) {
@@ -2341,25 +2383,6 @@ int main(int argc, const char *argv[]) {
     if (verbose)
         vm.debug_vm = 1;
 
-    if (repl_mode) {
-        // Interactive read-eval-print loop: persistent VM, no input file.
-        // See src/cccc/repl.c for the session driver.
-        if (macro_recursion_limit >= 0)
-            vm.compiler.macro_recursion_limit = macro_recursion_limit;
-        if (watch) {
-            // :load adds the files to watch; a save is applied at the prompt.
-            CcWatchOptions watch_opts = {
-                .debounce_ms = watch_debounce,
-                .argv        = (char **)orig_argv,
-                .on_change   = cc_watch_notify,
-            };
-            watch_begin(&vm, &watch_opts, watch_paths, watch_paths_count,
-                        watch_ignores, watch_ignores_count);
-        }
-        cc_run_repl(&vm);
-        goto BAIL;
-    }
-
     // If the only input file is "-", read stdin into a temporary file and
     // replace it
     if (input_files_count == 1 &&
@@ -2451,6 +2474,31 @@ int main(int argc, const char *argv[]) {
 #endif
     vm.compiler.allow_url = allow_url;
 
+    if (repl_mode) {
+        // Interactive read-eval-print loop: persistent VM, no input file.
+        // See src/cccc/repl.c for the session driver.
+        if (macro_recursion_limit >= 0)
+            vm.compiler.macro_recursion_limit = macro_recursion_limit;
+        if (!skip_stdlib)
+            cc_load_stdlib(&vm);
+        apply_preprocessor_options(&vm, inc_paths, inc_paths_count, defines,
+                                   defines_count, undefs, undefs_count);
+        vm.compiler.skip_preprocess = skip_preprocess;
+        if (watch) {
+            // :load adds the files to watch; a save is applied at the prompt.
+            CcWatchOptions watch_opts = {
+                .debounce_ms = watch_debounce,
+                .argv        = (char **)orig_argv,
+                .on_change   = cc_watch_notify,
+            };
+            watch_begin(&vm, &watch_opts, watch_paths, watch_paths_count,
+                        watch_ignores, watch_ignores_count);
+        }
+        exit_code = cc_run_repl(&vm, (const char *const *)preludes,
+                                preludes_count);
+        goto BAIL;
+    }
+
     vm.collect_errors     = true;
     vm.max_errors         = max_errors;
     vm.warnings_as_errors = warnings_as_errors;
@@ -2482,14 +2530,8 @@ int main(int argc, const char *argv[]) {
     // vm->compiler.builtin_include_dir (set in cc_init) as an on-disk fallback.
     // See docs/headers.md.
 
-    // Add user-specified include paths (these take precedence via search order)
-    for (int i = 0; i < inc_paths_count; i++)
-        cc_include(&vm, inc_paths[i]);
-
-    for (int i = 0; i < defines_count; i++)
-        parse_define(&vm, (char *)defines[i]);
-    for (int i = 0; i < undefs_count; i++)
-        cc_undef(&vm, (char *)undefs[i]);
+    apply_preprocessor_options(&vm, inc_paths, inc_paths_count, defines,
+                               defines_count, undefs, undefs_count);
 
     // Baseline for each translation unit's macro table (-D/-U only).
     vm.compiler.cli_macro_snapshot     = hashmap_snapshot(&vm.compiler.macros);
@@ -3292,6 +3334,9 @@ BAIL:
             free((void *)input_files[i]);
         free(input_files);
     }
+    for (int i = 0; i < preludes_count; i++)
+        free(preludes[i]);
+    free(preludes);
     free(build_options);
     if (build_tool_allow) {
         for (int i = 0; i < build_tool_allow_count; i++)

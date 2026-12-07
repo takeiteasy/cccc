@@ -7,6 +7,10 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- The REPL runs the preprocessor, so `#include`, `#define` and `#if` work at the prompt and in `:load`-ed files, and `-I`, `-D` and `-U` apply. New `--prelude` and `--prelude-std` options include headers before the first prompt.
+
+- Fixed: `cccc -r` registers the standard library, so it can call C library functions; `-S` turns that off.
+
 - Fixed: a REPL session can run threads across lines, instead of crashing the host on the next line or on `thrd_join`. Ending the session stops the threads still running.
 
 - Fixed: the REPL and the debugger's `fix` refuse a variable redeclared with a conflicting type, instead of keeping its old storage under the new type and crashing.

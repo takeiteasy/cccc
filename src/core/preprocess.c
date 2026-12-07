@@ -774,19 +774,44 @@ static int drop_source_macro_iter(char *key, int keylen, void *val,
     return 0;
 }
 
-// Starts a clean preprocessor state for re-reading a file in a live session:
-// predefined and command-line macros stay, source #defines, include guards and
-// #pragma once state go. cc_preprocessor_end_reload puts the session's own
-// state back.
-CcPreprocessorState cc_preprocessor_begin_reload(VirtualMachine *vm) {
-    CcPreprocessorState saved = {
+CcPreprocessorState cc_preprocessor_save(VirtualMachine *vm) {
+    return (CcPreprocessorState){
         .macros           = hashmap_snapshot(&vm->compiler.macros),
         .pragma_once      = hashmap_snapshot(&vm->compiler.pragma_once),
         .include_guards   = hashmap_snapshot(&vm->compiler.include_guards),
         .included_headers = hashmap_snapshot(&vm->compiler.included_headers),
         .guard_macros     = hashmap_snapshot(&vm->compiler.guard_macros),
         .cond_incl        = vm->compiler.cond_incl,
+        .ctx_stack_len    = vm->compiler.ctx_stack_len,
+        .suite_stack_len  = vm->compiler.suite_stack_len,
     };
+}
+
+void cc_preprocessor_restore(VirtualMachine *vm, CcPreprocessorState saved) {
+    hashmap_restore(&vm->compiler.macros, saved.macros);
+    hashmap_restore(&vm->compiler.pragma_once, saved.pragma_once);
+    hashmap_restore(&vm->compiler.include_guards, saved.include_guards);
+    hashmap_restore(&vm->compiler.included_headers, saved.included_headers);
+    hashmap_restore(&vm->compiler.guard_macros, saved.guard_macros);
+    vm->compiler.cond_incl       = saved.cond_incl;
+    vm->compiler.ctx_stack_len   = saved.ctx_stack_len;
+    vm->compiler.suite_stack_len = saved.suite_stack_len;
+}
+
+void cc_preprocessor_discard(CcPreprocessorState *saved) {
+    hashmap_deinit(&saved->macros);
+    hashmap_deinit(&saved->pragma_once);
+    hashmap_deinit(&saved->include_guards);
+    hashmap_deinit(&saved->included_headers);
+    hashmap_deinit(&saved->guard_macros);
+}
+
+// Starts a clean preprocessor state for re-reading a file in a live session:
+// predefined and command-line macros stay, source #defines, include guards and
+// #pragma once state go. cc_preprocessor_restore puts the session's own state
+// back.
+CcPreprocessorState cc_preprocessor_begin_reload(VirtualMachine *vm) {
+    CcPreprocessorState saved = cc_preprocessor_save(vm);
     hashmap_foreach(&vm->compiler.macros, drop_source_macro_iter,
                     &vm->compiler.macros);
     hashmap_deinit(&vm->compiler.pragma_once);
@@ -801,15 +826,6 @@ CcPreprocessorState cc_preprocessor_begin_reload(VirtualMachine *vm) {
     memset(&vm->compiler.guard_macros, 0, sizeof(vm->compiler.guard_macros));
     vm->compiler.cond_incl = NULL;
     return saved;
-}
-
-void cc_preprocessor_end_reload(VirtualMachine *vm, CcPreprocessorState saved) {
-    hashmap_restore(&vm->compiler.macros, saved.macros);
-    hashmap_restore(&vm->compiler.pragma_once, saved.pragma_once);
-    hashmap_restore(&vm->compiler.include_guards, saved.include_guards);
-    hashmap_restore(&vm->compiler.included_headers, saved.included_headers);
-    hashmap_restore(&vm->compiler.guard_macros, saved.guard_macros);
-    vm->compiler.cond_incl = saved.cond_incl;
 }
 
 // Returns true for any #pragma cccc directive. Used to route context-control

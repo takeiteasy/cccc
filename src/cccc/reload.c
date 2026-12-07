@@ -392,7 +392,7 @@ static int reload_locked(VirtualMachine *vm, const char *path,
         deps_changed = true;
         if (!tok)
             error("failed to preprocess %s", path);
-        cc_preprocessor_end_reload(vm, pp);
+        cc_preprocessor_restore(vm, pp);
         pp_active = false;
 
         if (!cc_comptime_reload(vm, old_fns, old_vars, old_pending, &ctr))
@@ -456,7 +456,7 @@ static int reload_locked(VirtualMachine *vm, const char *path,
     vm->compiler.macro_fns_floor     = NULL;
     vm->compiler.comptime_vars_floor = NULL;
     if (pp_active)
-        cc_preprocessor_end_reload(vm, pp);
+        cc_preprocessor_restore(vm, pp);
     if (mark.started)
         cc_code_discard(vm, &mark);
     if (!deps_changed)

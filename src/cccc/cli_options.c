@@ -105,6 +105,8 @@ const struct option cccc_long_options[] = {
     {"watch-clear", no_argument, 0, 1132},
     {"watch-restart", no_argument, 0, 1133},
     {"run", no_argument, 0, 1151},
+    {"prelude", required_argument, 0, 1152},
+    {"prelude-std", required_argument, 0, 1153},
     // System-header mode
     {"trap-fp-divzero", no_argument, 0, 1116},
     {"version", no_argument, 0, 1118},

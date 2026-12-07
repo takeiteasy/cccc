@@ -51,6 +51,8 @@ static const struct {
     {"version", CFG_CLI_ONLY},
     {"repl", CFG_CLI_ONLY},
     {"r", CFG_CLI_ONLY},
+    {"prelude", CFG_CLI_ONLY},
+    {"prelude-std", CFG_CLI_ONLY},
     {"build", CFG_CLI_ONLY},
     {"b", CFG_CLI_ONLY},
     {"build-entry", CFG_CLI_ONLY},

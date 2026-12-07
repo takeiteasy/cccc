@@ -117,7 +117,7 @@ static void end_session(const char *session, const char *name) {
         cc_init(&session_vm, 0);
         init_mode_macros(&session_vm);
         register_threads_functions(&session_vm);
-        cc_run_repl(&session_vm);
+        cc_run_repl(&session_vm, NULL, 0);
         _exit(3);
     }
     int status = -1;

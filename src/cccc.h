@@ -4469,9 +4469,13 @@ void cc_reset_preprocessor_state_for_next_tu(VirtualMachine *vm); // #1001
 typedef struct CcPreprocessorState {
     HashMap macros, pragma_once, include_guards, included_headers, guard_macros;
     CondIncl *cond_incl;
+    int       ctx_stack_len, suite_stack_len;
 } CcPreprocessorState;
+// A saved state ends in exactly one of restore or discard.
+CcPreprocessorState cc_preprocessor_save(VirtualMachine *vm);
+void cc_preprocessor_restore(VirtualMachine *vm, CcPreprocessorState saved);
+void cc_preprocessor_discard(CcPreprocessorState *saved);
 CcPreprocessorState cc_preprocessor_begin_reload(VirtualMachine *vm);
-void cc_preprocessor_end_reload(VirtualMachine *vm, CcPreprocessorState saved);
 Token *cc_expand_macros_only(VirtualMachine *vm, Token *tok);
 void cc_record_emit_source(VirtualMachine *vm, const char *source);
 void cc_record_emit_object(VirtualMachine *vm, Obj *obj);
@@ -5004,8 +5008,11 @@ int cc_debug_fix(VirtualMachine *vm, const char *name, const char *src);
              rather than corrupting it. Returns when the session ends
              (:quit or EOF on stdin), unless a guest thread is still running,
              when the process exits with status 0.
+ @param startup Units run before the first prompt, such as `#include` lines.
+ @return 0, or 1 without starting the session when a startup unit fails.
 */
-void cc_run_repl(VirtualMachine *vm);
+int cc_run_repl(VirtualMachine *vm, const char *const *startup,
+                int startup_count);
 
 /*!
  @brief Sets up a persistent REPL session on `vm` (global scope, segments,

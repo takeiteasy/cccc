@@ -175,10 +175,37 @@ static char *repl_read_file_line(void *ctx, const char *prompt) {
 // character literals, and comments so punctuation inside them is ignored.
 // ---------------------------------------------------------------------
 
+#define REPL_COND_DEPTH 64
+
 typedef struct {
     int  depth;
+    int  cond;      // open #if blocks
+    bool directive; // the last logical line is a directive
     bool in_string, in_char, in_block_comment, escape;
+    // `depth` at each open #if, so only one branch's brackets count.
+    int  cond_depth[REPL_COND_DEPTH];
 } BalanceState;
+
+// `p` is just past a line's '#'.
+static void repl_scan_directive(BalanceState *st, const char *p) {
+    while (*p == ' ' || *p == '\t')
+        p++;
+    size_t len = 0;
+    while (p[len] >= 'a' && p[len] <= 'z')
+        len++;
+#define IS(name) (len == strlen(name) && !strncmp(p, name, len))
+    if (IS("if") || IS("ifdef") || IS("ifndef")) {
+        if (st->cond >= 0 && st->cond < REPL_COND_DEPTH)
+            st->cond_depth[st->cond] = st->depth;
+        st->cond++;
+    } else if (IS("else") || IS("elif") || IS("elifdef") || IS("elifndef")) {
+        if (st->cond > 0 && st->cond <= REPL_COND_DEPTH)
+            st->depth = st->cond_depth[st->cond - 1];
+    } else if (IS("endif")) {
+        st->cond--;
+    }
+#undef IS
+}
 
 // Re-scan the whole accumulated buffer from scratch each time (REPL input is
 // small, so this is cheap) rather than trying to resume an incremental scan
@@ -186,11 +213,26 @@ typedef struct {
 static void repl_scan_balance(BalanceState *st, const char *buf) {
     memset(st, 0, sizeof(*st));
     bool in_line_comment = false;
+    bool line_start      = true;
     for (const char *p = buf; *p; p++) {
         char c = *p;
         if (c == '\n') {
             in_line_comment = false;
+            line_start      = p == buf || p[-1] != '\\';
+            // A literal cannot span lines in a directive or a skipped block.
+            if (st->directive || st->cond > 0)
+                st->in_string = st->in_char = st->escape = false;
+            if (line_start && !st->in_block_comment)
+                st->directive = false;
             continue;
+        }
+        if (line_start && c != ' ' && c != '\t') {
+            line_start = false;
+            if (c == '#' && !st->in_block_comment && !st->in_string) {
+                st->directive = true;
+                repl_scan_directive(st, p + 1);
+                continue;
+            }
         }
         if (in_line_comment)
             continue;
@@ -245,6 +287,8 @@ static void repl_scan_balance(BalanceState *st, const char *buf) {
             st->in_char = true;
             continue;
         }
+        if (st->directive)
+            continue;
         if (c == '{' || c == '(' || c == '[')
             st->depth++;
         else if (c == '}' || c == ')' || c == ']')
@@ -253,9 +297,9 @@ static void repl_scan_balance(BalanceState *st, const char *buf) {
 }
 
 // Read one logical unit of input: one or more lines, newline-joined,
-// continuing while braces/parens/brackets are unbalanced, a string/char
-// literal or block comment is still open, or the line ends with an explicit
-// '\' continuation. Returns a malloc'd buffer (caller frees), or NULL at EOF
+// continuing while braces/parens/brackets are unbalanced, an #if block, a
+// string/char literal or a block comment is still open, or the line ends with
+// an explicit '\' continuation. Returns a malloc'd buffer (caller frees), or NULL at EOF
 // with nothing accumulated yet.
 //
 // When allow_commands is set, a ':'-prefixed first line is returned as-is
@@ -283,13 +327,8 @@ static char *repl_read_unit(LineSource *src, bool interactive,
             return line;
         }
 
-        bool   explicit_cont = false;
         size_t line_len      = strlen(line);
-        if (line_len > 0 && line[line_len - 1] == '\\') {
-            explicit_cont      = true;
-            line[line_len - 1] = '\0';
-            line_len--;
-        }
+        bool   explicit_cont = line_len > 0 && line[line_len - 1] == '\\';
 
         size_t sep = (buf_len > 0) ? 1 : 0; // room for the joining '\n'
         buf        = realloc(buf, buf_len + sep + line_len + 1);
@@ -302,8 +341,8 @@ static char *repl_read_unit(LineSource *src, bool interactive,
 
         BalanceState st;
         repl_scan_balance(&st, buf);
-        if (!explicit_cont && st.depth <= 0 && !st.in_string && !st.in_char &&
-            !st.in_block_comment)
+        if (!explicit_cont && st.depth <= 0 && st.cond <= 0 && !st.in_string &&
+            !st.in_char && !st.in_block_comment)
             break;
     }
     return buf;
@@ -446,6 +485,25 @@ void cc_expr_snapshot_restore(VirtualMachine *vm, CcExprSnapshot *snap) {
     cc_storage_rollback(vm, snap->tls_size, snap->unsized_slots);
 }
 
+static Token *repl_preprocess(VirtualMachine *vm, const char *name,
+                              const char *text) {
+    Token *tok = tokenize_string(vm, name, text);
+    if (vm->compiler.skip_preprocess) {
+        convert_pp_tokens(vm, tok);
+        return tok;
+    }
+    MacroFn     *fns  = vm->compiler.macro_fns;
+    ComptimeVar *vars = vm->compiler.comptime_vars;
+    Token       *out  = preprocess(vm, tok);
+    // TODO(#153): the session never expands calls to comptime functions.
+    if (vm->compiler.macro_fns != fns || vm->compiler.comptime_vars != vars) {
+        vm->compiler.macro_fns     = fns;
+        vm->compiler.comptime_vars = vars;
+        error_tok(vm, tok, "comptime definitions are not supported in a REPL");
+    }
+    return out;
+}
+
 static void repl_print_pending_error(VirtualMachine *vm) {
     if (vm->error_message) {
         fputs(vm->error_message, stderr);
@@ -557,15 +615,15 @@ static void repl_cmd_type(VirtualMachine *vm, char *arg) {
         return;
     }
 
-    bool           entered = cccc_main_enter(vm);
-    CcExprSnapshot snap    = cc_expr_snapshot(vm);
-    jmp_buf        jb;
-    jmp_buf       *saved_jmp_buf = vm->error_jmp_buf;
-    vm->error_jmp_buf            = &jb;
+    bool                entered = cccc_main_enter(vm);
+    CcExprSnapshot      snap    = cc_expr_snapshot(vm);
+    CcPreprocessorState pp      = cc_preprocessor_save(vm);
+    jmp_buf             jb;
+    jmp_buf            *saved_jmp_buf = vm->error_jmp_buf;
+    vm->error_jmp_buf                 = &jb;
 
     if (setjmp(jb) == 0) {
-        Token *tok = tokenize_string(vm, "<repl:type>", arg);
-        convert_pp_tokens(vm, tok);
+        Token *tok = repl_preprocess(vm, "<repl:type>", arg);
         Token *rest;
         Node  *n = cc_parse_expr(vm, &rest, tok);
         if (rest->kind != TK_EOF)
@@ -582,6 +640,7 @@ static void repl_cmd_type(VirtualMachine *vm, char *arg) {
         repl_print_pending_error(vm);
         cc_expr_snapshot_restore(vm, &snap);
     }
+    cc_preprocessor_restore(vm, pp);
     cccc_main_leave(vm, entered);
 }
 
@@ -661,11 +720,12 @@ char *cc_repl_read_unit_stdin(const char *prompt) {
 // `decls_only`, an expression is an error.
 static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
                          bool expand_macros, long long *result) {
-    bool           entered = cccc_main_enter(vm);
-    CcExprSnapshot snap    = cc_expr_snapshot(vm);
-    jmp_buf        jb;
-    jmp_buf       *saved_jmp_buf = vm->error_jmp_buf;
-    vm->error_jmp_buf            = &jb;
+    bool                entered = cccc_main_enter(vm);
+    CcExprSnapshot      snap    = cc_expr_snapshot(vm);
+    CcPreprocessorState pp      = cc_preprocessor_save(vm);
+    jmp_buf             jb;
+    jmp_buf            *saved_jmp_buf = vm->error_jmp_buf;
+    vm->error_jmp_buf                 = &jb;
     // gen_function leaves current_fn set; a unit parses at file scope. The
     // previous function's locals would otherwise be adopted (and renumbered)
     // by an expression unit's wrapper.
@@ -676,11 +736,11 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
     CcCodeMark mark         = {0};
 
     if (setjmp(jb) == 0) {
-        Token *tok = tokenize_string(vm, repl_unit_name, text);
-        if (expand_macros)
-            tok = cc_expand_macros_only(vm, tok);
-        else
-            convert_pp_tokens(vm, tok);
+        Token *tok =
+            expand_macros
+                ? cc_expand_macros_only(
+                      vm, tokenize_string(vm, repl_unit_name, text))
+                : repl_preprocess(vm, repl_unit_name, text);
 
         Node        *expr_node = NULL;
         ReplUnitKind kind      = cc_parse_repl_unit(vm, tok, &expr_node);
@@ -726,6 +786,7 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
         vm->compiler.current_fn = saved_fn;
         vm->compiler.locals     = saved_locals;
         cc_expr_snapshot_discard(&snap);
+        cc_preprocessor_discard(&pp);
         cccc_main_leave(vm, entered);
         return 0;
     }
@@ -735,6 +796,7 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
     // Discard first: it finds the refused bodies by their code addresses.
     cc_code_discard(vm, &mark);
     cc_expr_snapshot_restore(vm, &snap);
+    cc_preprocessor_restore(vm, pp);
     cccc_main_leave(vm, entered);
     return 1;
 }
@@ -804,10 +866,12 @@ void cc_repl_init(VirtualMachine *vm) {
     vm->compiler.allow_fn_redefinition = true;
 }
 
-void cc_run_repl(VirtualMachine *vm) {
-    // TODO(#150): no C library function is registered, so `cccc -r` can call
-    // none.
+int cc_run_repl(VirtualMachine *vm, const char *const *startup,
+                int startup_count) {
     cc_repl_init(vm);
+    for (int i = 0; i < startup_count; i++)
+        if (repl_run_unit(vm, startup[i], false, false, NULL))
+            return 1;
 
     printf("CCCC interactive REPL. Type :help for session commands, :quit to "
            "exit.\n");
@@ -873,4 +937,5 @@ void cc_run_repl(VirtualMachine *vm) {
     if (cccc_pthread_any_live(vm))
         exit(0);
     cccc_gil_release(vm);
+    return 0;
 }

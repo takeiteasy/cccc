@@ -21,6 +21,32 @@ cccc> square(7)
 cccc> :quit
 ```
 
+## Headers and macros
+
+The preprocessor runs on every line and `:load`-ed file, so `#include`,
+`#define` and `#if` work as in a source file. `-I`, `-D` and `-U` apply.
+
+```bash
+cccc> #include <stdio.h>
+cccc> #define N 3
+cccc> printf("%d\n", N)
+3
+(int) 2
+```
+
+A line stays open until its `#if` block reaches `#endif`.
+
+The standard library's functions are registered at startup, so a prototype
+typed by hand works too. `-S` turns that off.
+
+| Option | Runs before the first prompt |
+|---|---|
+| `--prelude mylib.h` | `#include "mylib.h"` |
+| `--prelude '<stdio.h>'` | `#include <stdio.h>` |
+| `--prelude-std stdio.h` | `#include <stdio.h>` |
+
+Both repeat, in order. A header that fails ends the run with status 1.
+
 ## How it works
 
 A single VM instance and a single persistent global scope live for the whole
@@ -196,8 +222,8 @@ VM-only.
 
 ## Threads
 
-A host that registers the `<threads.h>` functions can run threads across the
-lines of a session. They run only while:
+Threads started with the `<threads.h>` functions last across the lines of a
+session. They run only while:
 
 - the prompt waits for input, or
 - an evaluation blocks (`thrd_join`, `thrd_sleep`, `thrd_yield`, a mutex or
@@ -208,9 +234,8 @@ session stops the threads still running, as `exit()` does.[^repl-exit]
 
 ## Known limitations
 
-- The REPL does not run the full preprocessor: `#include`, `#define`, and
-  other directives are not available at the prompt (only tokenization and
-  semantic parsing/type-checking run on each line).
+- Comptime functions and variables cannot be defined in a session
+  ([#153](https://github.com/takeiteasy/cccc/issues/153)).
 - An evaluated *expression* compiles a one-shot wrapper whose code and data
   are given back afterwards, including its string literals, labels and block
   literals, when it only reads program state. It keeps them when it stores
@@ -221,8 +246,6 @@ session stops the threads still running, as `exit()` does.[^repl-exit]
 - Only functions can be redefined; redefining a variable is an error (see
   [Redefining functions](#redefining-functions)).
 - A line cannot add a `_Thread_local` variable while another thread is running.
-- The `cccc -r` prompt calls no C library functions, threads included
-  ([#150](https://github.com/takeiteasy/cccc/issues/150)).
 - A refused line, a use of a never-defined function included, leaves nothing
   behind: a function it defined from a prototype is only a prototype again.
   Hitting a hard resource limit such as data-segment overflow ends the process.

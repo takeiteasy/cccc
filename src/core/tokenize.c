@@ -1264,6 +1264,7 @@ static Token *read_utf32_string_literal(VirtualMachine *vm, char *start,
 
 static Token *read_char_literal(VirtualMachine *vm, char *start, char *quote,
                                 Type *ty) {
+    // TODO(#154): also reached for text a false #if skips.
     char *p = quote + 1;
     if (*p == '\0')
         error_at(vm, start, "unclosed char literal");
