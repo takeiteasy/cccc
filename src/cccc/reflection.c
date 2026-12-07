@@ -53,6 +53,19 @@ VirtualMachine *__builtin_current_vm = NULL;
 // Internal Helpers (replicate static functions from parse.c)
 // ============================================================================
 
+// A builtin reports against the call that is running it: unlike error(), which
+// exits, that unwinds to a reload or the REPL.
+static noreturn void builtin_error(VirtualMachine *vm, const char *fmt, ...) {
+    char    buf[4096];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    if (vm && vm->compiler.macro_call_tok)
+        error_tok(vm, vm->compiler.macro_call_tok, "%s", buf);
+    error("%s", buf);
+}
+
 // Linking builtins reject a node that would contain itself or repeat in a
 // list; later compiler walks loop or recurse forever on such a cycle.
 static noreturn void reflect_link_error_at(VirtualMachine *vm, Token *fallback,
@@ -2324,7 +2337,7 @@ void __builtin_macro_error_at(Node *node, const char *fmt, ...) {
     if (node && node->tok)
         error_tok(vm, node->tok, "%s", buf);
     else
-        error("%s", buf); // no source location available
+        builtin_error(vm, "%s", buf);
 }
 
 CC_BUILTIN_VARIADIC(__builtin_macro_warning_at, 2);
@@ -2344,7 +2357,7 @@ void __builtin_macro_warning_at(Node *node, const char *fmt, ...) {
              !(vm->compiler.warning_no_errors & CCCC_WARN_CCCC_MACRO)) ||
             (vm->compiler.warning_errors & CCCC_WARN_CCCC_MACRO);
         if (as_error)
-            error("%s", buf);
+            builtin_error(vm, "%s", buf);
         else
             fprintf(stderr, "warning: %s [-Wcccc-macro]\n", buf);
     }
@@ -3654,7 +3667,7 @@ Obj *__builtin_ast_global_var(const char *name, Type *ty) {
     for (Obj *obj = vm->compiler.macro_globals; obj; obj = obj->next) {
         if (!obj->is_function && obj->is_definition &&
             !generated_for_other_input(vm, obj) && !strcmp(obj->name, name))
-            error("expected unique generated global name, got existing "
+            builtin_error(vm, "expected unique generated global name, got existing "
                   "definition '%s'",
                   name);
     }
@@ -3667,7 +3680,7 @@ Obj *__builtin_ast_global_var(const char *name, Type *ty) {
         if (!obj->is_function && strlen(obj->name) == name_len &&
             strncmp(obj->name, name, name_len) == 0) {
             if (obj->is_definition)
-                error("expected unique generated global name, got existing "
+                builtin_error(vm, "expected unique generated global name, got existing "
                       "definition '%s'",
                       name);
             obj->is_definition      = true;
@@ -3749,7 +3762,7 @@ void __builtin_ast_push_fn(Obj *fn) {
         return;
     reflect_require(vm, fn, "WithFn: function");
     if (_fn_context_depth >= CCCC_FN_CONTEXT_STACK_DEPTH) {
-        error("__builtin_ast_push_fn: function context stack overflow (max %d)",
+        builtin_error(vm, "__builtin_ast_push_fn: function context stack overflow (max %d)",
               CCCC_FN_CONTEXT_STACK_DEPTH);
         return;
     }
@@ -3823,7 +3836,7 @@ void __builtin_ast_push_loop(Node *loop) {
         return;
     reflect_require(vm, loop, "WithLoop: loop");
     if (_loop_context_depth >= CCCC_LOOP_CONTEXT_STACK_DEPTH) {
-        error("__builtin_ast_push_loop: loop context stack overflow (max %d)",
+        builtin_error(vm, "__builtin_ast_push_loop: loop context stack overflow (max %d)",
               CCCC_LOOP_CONTEXT_STACK_DEPTH);
         return;
     }

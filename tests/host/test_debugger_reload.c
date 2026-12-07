@@ -425,6 +425,18 @@ static long long ct_hook(void) {
              val42);
     write_ct(both, "faile()", "3", "");
     CHECK(cc_debug_reload(&vm, ct_path) != 0, "expansion error");
+    snprintf(both, sizeof(both),
+             "%s[[cccc::comptime]] void faild(void) { GlobalVar(\"d\", "
+             "GetType(\"int\")); GlobalVar(\"d\", GetType(\"int\")); }\n",
+             val42);
+    write_ct(both, "val()", "3", "faild();");
+    CHECK(cc_debug_reload(&vm, ct_path) != 0, "duplicate GlobalVar");
+    snprintf(both, sizeof(both),
+             "%s[[cccc::comptime]] void failm(void) { MacroErrorAt(NULL, "
+             "\"no\"); }\n",
+             val42);
+    write_ct(both, "val()", "3", "failm();");
+    CHECK(cc_debug_reload(&vm, ct_path) != 0, "MacroErrorAt without a node");
     CHECK(vm.error_count == 0, "diagnostics are cleared");
     CHECK(eval("f()") == 42, "the session survives builtin errors");
 

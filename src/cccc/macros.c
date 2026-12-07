@@ -4842,7 +4842,8 @@ static int carry_inputs_iter(char *key, int keylen, void *val, void *data) {
 }
 
 // File-scope calls run by a reload name declarations as a build's do, so they
-// get an index of the reloaded tokens. Returns the live one, to put back, and
+// get an index of the reloaded tokens. (Speed: it is built for a file with no
+// file-scope call too; skipping those would save a scan per reload.) Returns the live one, to put back, and
 // sets cur_input to the reloaded file's input.
 static ComptimeIndex index_reloaded_file(VirtualMachine *vm, const char *path,
                                          Token *tok) {

@@ -59,6 +59,9 @@ The reload is refused, with nothing changed, if the file:
 - changes the layout of a struct, union, enum or typedef it defines, or the type of a global
 - changes the value of a `constexpr` object
 - has a comptime function or variable that does not compile[^comptime-reload]
+- has comptime code that reports an error when run
+
+Limitations: a reload that changes comptime code in a file whose file-scope calls take arguments is refused ([#130](https://github.com/takeiteasy/cccc/issues/130)), and one that calls a function that is never defined ends the program ([#131](https://github.com/takeiteasy/cccc/issues/131)).
 
 Embedders call `cc_debug_reload(vm, path)`. `cccc --watch` runs this reload on every save without the debugger ([watch.md](watch.md)).
 

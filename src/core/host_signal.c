@@ -318,6 +318,7 @@ int vm_eval(VirtualMachine *vm) {
     // its own active.
     const char *volatile outer_native = native_call;
     native_call                       = NULL;
+    jmp_buf *const outer = vm->comptime_depth ? vm->error_jmp_buf : NULL;
 
     for (;;) {
         HostSignalGuard guard;
@@ -328,6 +329,8 @@ int vm_eval(VirtualMachine *vm) {
         if (sigsetjmp(guard.env, 1) != 0) {
             uninstall_host_handlers(&guard);
             native_call = NULL;
+            if (outer)
+                vm->error_jmp_buf = outer;
 
             if (guard.guest_resume)
                 continue;
@@ -354,8 +357,7 @@ int vm_eval(VirtualMachine *vm) {
 
         // A comptime builtin's compile error longjmps past this frame, and
         // the handlers point into it: take them down on the way out.
-        jmp_buf *outer = vm->comptime_depth ? vm->error_jmp_buf : NULL;
-        jmp_buf  escape;
+        jmp_buf escape;
         if (outer) {
             if (setjmp(escape) != 0) {
                 uninstall_host_handlers(&guard);
