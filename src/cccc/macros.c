@@ -2688,6 +2688,9 @@ static bool compile_macro_program_ex(VirtualMachine    *vm,
     vm->compiler.globals               = NULL;
     vm->compiler.num_call_patches      = 0;
     vm->compiler.num_func_addr_patches = 0;
+    // A reload finds the last generated function here, which would parse the
+    // comptime functions as nested in it.
+    vm->compiler.current_fn            = NULL;
 
     Token *reflection_tokens           = implicit_reflection_tokens(vm);
     drop_system_function_macros(vm);
@@ -4865,8 +4868,8 @@ static ComptimeIndex index_reloaded_file(VirtualMachine *vm, const char *path,
 // Runs the file-scope calls in `*tok` against the live comptime program, for a
 // reload of `path`. Returns the definitions they generate; macro_globals is
 // untouched. cur_input stays on the file for the parse that follows.
-// TODO(#130): after a comptime rebuild, the calls' arguments are garbage.
 // TODO(#132): after one, the calls can name the last input's statics.
+// TODO(#135): current_fn is still the last generated function here.
 Obj *cc_run_file_scope_calls(VirtualMachine *vm, const char *path,
                              Token **tok) {
     if (vm->compiler.no_comptime || !vm->compiler.macro_fns)

@@ -706,6 +706,13 @@ static void test_condition_trailing_tokens(void) {
     eval("tt_f(2)");
     CHECK(vm.dbg.breakpoints[ok].hit_count == 1, "the bare prefix fires");
     cc_remove_breakpoint(&vm, ok);
+
+    decl("int tt_nowhere(void);");
+    int undef = cond_bp(line3, "tt_nowhere()");
+    CHECK(eval("tt_f(2)") == 2, "the program runs on");
+    CHECK(vm.dbg.breakpoints[undef].cond_compile_failed,
+          "a condition calling an undefined function fails to compile");
+    cc_remove_breakpoint(&vm, undef);
 }
 
 // A wrapper that only reads program state gives back its string literals; one

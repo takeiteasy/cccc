@@ -330,6 +330,38 @@ static void test_undefined_reload(const char *dir) {
     reap(&c);
 }
 
+// A comptime change rebuilds the comptime program; file-scope calls still get
+// their arguments.
+static void test_rebuild_arguments(const char *dir) {
+    static const char *FMT =
+        "#include <stdio.h>\n#include <threads.h>\n#include <time.h>\n"
+        "[[cccc::comptime]] int rev = %d;\n"
+        "[[cccc::comptime]] void gen(const char *code) {\n"
+        "    Obj *f = MakeFunction(\"get\", GetType(\"int\"));\n"
+        "    WithFn(f) { FnSetBody(f, Quote(code)); }\n"
+        "}\n"
+        "gen(\"return %d;\");\n"
+        "int main(void) {\n"
+        "    for (int i = 0; i < 400; i++) {\n"
+        "        printf(\"g=%%d\\n\", get());\n"
+        "        fflush(stdout);\n"
+        "        thrd_sleep(&(struct timespec){0, 50000000}, 0);\n"
+        "    }\n"
+        "    return 0;\n"
+        "}\n";
+    char src[2048];
+    snprintf(src, sizeof src, FMT, 0, 7);
+    write_file(dir, "ra.c", src);
+    char *argv[] = {cccc, "--watch", "ra.c", NULL};
+    Child c;
+    spawn(&c, dir, argv);
+    long at = EXPECT(&c, "g=7\n", 0, "rebuild arguments: first run");
+    snprintf(src, sizeof src, FMT, 1, 9);
+    write_file(dir, "ra.c", src);
+    EXPECT(&c, "g=9\n", (size_t)at, "rebuild arguments: reloads");
+    reap(&c);
+}
+
 // Two files share a header; saving a header reloads the file that includes
 // it, also a header that file only started to include after an earlier reload.
 static void test_header_reload(const char *dir) {
@@ -564,6 +596,7 @@ int main(void) {
     test_refused_reload(root);
     test_comptime_error_reload(root);
     test_undefined_reload(root);
+    test_rebuild_arguments(root);
     test_file_scope_global_reload(root);
     test_comptime_reload(root);
     test_header_reload(root);

@@ -392,6 +392,30 @@ static long long ct_hook(void) {
     CHECK(cc_debug_reload(&vm, ct_path) == 0, "call dropped");
     CHECK(eval("gen_v()") == 8, "the old generated function is kept");
 
+    // A rebuilt comptime program still receives a file-scope call's arguments,
+    // whether a variable or a function changed.
+    const char *genf =
+        "%s[[cccc::comptime]] int rev = %d;\n"
+        "[[cccc::comptime]] int unrelated(void) { return %d; }\n"
+        "[[cccc::comptime]] void argq(const char *code, const char *c) {\n"
+        "  Obj *fn = MakeFunction(\"arg_q\", GetType(\"int\"));\n"
+        "  WithFn(fn) { FnSetBody(fn, Quote(code)); }\n"
+        "  Obj *g = MakeFunction(\"arg_c\", GetType(\"int\"));\n"
+        "  WithFn(g) { FnSetBody(g, MakeReturn(MakeIntLiteral(c[0]))); }\n"
+        "  PublishNode(fn);\n"
+        "  PublishNode(g);\n"
+        "}\n";
+    char       args[1024];
+    const char *call = "argq(\"return 7;\", \"x\");";
+    for (int i = 0; i < 3; i++) {
+        snprintf(args, sizeof(args), genf, val42, i > 0, i > 1);
+        write_ct(args, "val()", "3", call);
+        CHECK(cc_debug_reload(&vm, ct_path) == 0, "arguments after rebuild %d",
+              i);
+        CHECK(eval("arg_q()") == 7 && eval("arg_c()") == 'x',
+              "arguments arrive %d", i);
+    }
+
     // Pointers comptime code stored while running follow the regenerated code.
     char ptr[1024], ptr2[1100];
     snprintf(ptr, sizeof(ptr),

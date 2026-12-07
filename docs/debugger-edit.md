@@ -62,8 +62,6 @@ The reload is refused, with nothing changed, if the file:
 - has comptime code that reports an error when run
 - uses a function or global that is declared but never defined
 
-Limitation: a reload that changes comptime code in a file whose file-scope calls take arguments is refused ([#130](https://github.com/takeiteasy/cccc/issues/130)).
-
 Embedders call `cc_debug_reload(vm, path)`. `cccc --watch` runs this reload on every save without the debugger ([watch.md](watch.md)).
 
 ### Comptime code
