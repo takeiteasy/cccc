@@ -186,7 +186,7 @@ static int define_mid(void) {
     _exit(cc_redefine_function(&vm, "_Thread_local int mid = 6;") ? 0 : 1);
 }
 
-// In a child, which exits while the new thread still waits to run.
+// In a child, which exits while the new thread is still running.
 static void test_thread_local_with_threads(void) {
     pid_t child = fork();
     if (child == 0) {
@@ -194,9 +194,11 @@ static void test_thread_local_with_threads(void) {
         run("int define_mid(void);");
         run("typedef void *thrd_t;");
         run("int thrd_create(thrd_t *t, int (*f)(void *), void *a);");
-        run("int idle(void *p) { return 0; }");
+        run("void thrd_yield(void);");
+        run("volatile int go;");
+        run("int spin(void *p) { while (!go) thrd_yield(); return 0; }");
         run("thrd_t th;");
-        run("int spawn(void) { thrd_create(&th, idle, 0);"
+        run("int spawn(void) { thrd_create(&th, spin, 0);"
             " return define_mid(); }");
         eval("spawn()");
         _exit(1);

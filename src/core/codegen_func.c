@@ -1174,10 +1174,17 @@ static void size_incomplete_globals(VirtualMachine *vm) {
     for (Obj *v = vm->compiler.globals; v; v = v->next) {
         if (v->is_function || !v->storage_unsized || v->ty->size <= 0)
             continue;
-        if (v->in_headroom && v->ty->size <= CCCC_UNSIZED_SLOT)
-            v->storage_unsized = false;
-        else
+        if (!v->in_headroom || v->ty->size > CCCC_UNSIZED_SLOT) {
             v->storage_refused = true;
+            continue;
+        }
+        v->storage_unsized = false;
+        // A redeclaration gave the object a new type.
+        for (int i = 0; i < vm->dbg.num_debug_symbols; i++) {
+            DebugSymbol *sym = &vm->dbg.debug_symbols[i];
+            if (!sym->is_local && sym->offset == v->offset)
+                sym->ty = v->ty;
+        }
     }
 }
 
