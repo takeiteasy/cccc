@@ -1962,6 +1962,47 @@ static Token *read_reader_block(VirtualMachine *vm, char *p) {
     error_at(vm, p, "'#pragma cccc reader' block needs '#pragma cccc end'");
 }
 
+static void add_line_comment(VirtualMachine *vm, File *file, char *loc) {
+    LineComment *c = arena_alloc(&vm->compiler.parser_arena, sizeof(*c));
+    *c             = (LineComment){.loc = loc};
+    if (file->line_comments)
+        file->line_comments_tail->next = c;
+    else
+        file->line_comments = c;
+    file->line_comments_tail = c;
+}
+
+// Only for files whose contents live as long as the VM.
+static void queue_line_comments(VirtualMachine *vm, File *file) {
+    if (!file->line_comments)
+        return;
+    if (vm->compiler.commented_files)
+        vm->compiler.commented_tail->next_commented = file;
+    else
+        vm->compiler.commented_files = file;
+    vm->compiler.commented_tail = file;
+}
+
+void cc_skip_line_comments(File *file, char *from, char *to) {
+    // Skips come in source order, so a head before `from` is the answer.
+    if (file->line_comments && file->line_comments->loc < from)
+        return;
+    while (file->line_comments && file->line_comments->loc < to)
+        file->line_comments = file->line_comments->next;
+}
+
+void cc_warn_line_comments(VirtualMachine *vm) {
+    File *file                   = vm->compiler.commented_files;
+    vm->compiler.commented_files = NULL;
+    for (; file; file = file->next_commented) {
+        if (!file->line_comments || file->is_system_header)
+            continue;
+        Token at = {.file = file, .loc = file->line_comments->loc};
+        warn_tok(vm, &at, CCCC_WARN_PEDANTIC,
+                 "'//' comments are a C99 extension");
+    }
+}
+
 // Tokenize a given string and returns new tokens.
 Token *tokenize(VirtualMachine *vm, File *file) {
     vm->compiler.current_file = file;
@@ -1982,10 +2023,9 @@ Token *tokenize(VirtualMachine *vm, File *file) {
         // Skip line comments (but NOT inside #include/#embed paths where
         // URLs may contain //)
         if (startswith(vm, p, "//") && !in_include_path) {
-            // TODO(#159): also warns in text a false #if skips.
-            if (vm->compiler.c_std < CCCC_STD_C99)
-                warn_at(vm, p, CCCC_WARN_PEDANTIC,
-                        "'//' comments are a C99 extension");
+            if (vm->compiler.c_std < CCCC_STD_C99 &&
+                (vm->compiler.warnings & CCCC_WARN_PEDANTIC))
+                add_line_comment(vm, file, p);
             p += 2;
             while (*p && *p != '\n')
                 p++;
@@ -2454,9 +2494,10 @@ Token *tokenize_file(VirtualMachine *vm, char *path, bool allow_shebang) {
     remove_backslash_newline(p);
     convert_universal_chars(vm, p);
 
-    File *file = add_input_file(vm, path, p);
-
-    return tokenize(vm, file);
+    File  *file = add_input_file(vm, path, p);
+    Token *tok  = tokenize(vm, file);
+    queue_line_comments(vm, file);
+    return tok;
 }
 
 // Tokenize an in-memory string (for embedded headers)
@@ -2472,7 +2513,9 @@ Token *tokenize_string(VirtualMachine *vm, const char *name, const char *content
     File *file = new_file(vm, name, -(vm->compiler.embedded_file_no + 1), p);
     vm->compiler.embedded_file_no++;
 
-    return tokenize(vm, file);
+    Token *tok = tokenize(vm, file);
+    queue_line_comments(vm, file);
+    return tok;
 }
 
 static bool token_is_c23_attr_start(Token *tok) {

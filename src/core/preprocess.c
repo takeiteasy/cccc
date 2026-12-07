@@ -1416,6 +1416,13 @@ static Token *skip_cond_incl(VirtualMachine *vm, Token *start, Token *tok) {
             break;
         tok = tok->next;
     }
+    // The directive's own line is not skipped.
+    char *eol = strchr(start->loc, '\n');
+    if (eol)
+        cc_skip_line_comments(start->file, eol,
+                              tok->file == start->file
+                                  ? tok->loc
+                                  : eol + strlen(eol));
     release_skipped(vm, start, first, tok);
     return tok;
 }
@@ -2932,8 +2939,11 @@ char *search_include_paths(VirtualMachine *vm, char *filename, int filename_len,
 // cc_inject_test_header, cc_inject_build_header) from the embedded std table.
 Token *tokenize_private_header(VirtualMachine *vm, char *name, char *tag) {
     const char *src = get_std_header(name);
-    if (src)
-        return tokenize_string(vm, tag, src);
+    if (src) {
+        Token *tok               = tokenize_string(vm, tag, src);
+        tok->file->line_comments = NULL;
+        return tok;
+    }
 
     error("missing embedded header %s", name);
     return NULL;

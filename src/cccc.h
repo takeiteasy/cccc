@@ -658,6 +658,11 @@ typedef struct HashMap {
 /*!
  @brief Represents the contents and metadata of a source file.
 */
+typedef struct LineComment {
+    char               *loc;
+    struct LineComment *next;
+} LineComment;
+
 typedef struct File {
     const char *name;     /**< Original filename string. */
     int         file_no;  /**< Unique numeric id for the file. */
@@ -672,6 +677,10 @@ typedef struct File {
                              // paths
     int  include_next_start; // search-path index where #include_next and
                              // __has_include_next begin; 0 searches all
+
+    // Pre-C99 `//` comments no #if has skipped, warned once preprocessed
+    LineComment *line_comments, *line_comments_tail;
+    struct File *next_commented;
 } File;
 
 /*!
@@ -3221,6 +3230,7 @@ typedef struct Compiler {
     int     file_no; // Next real-input file index (indexes input_files); was a
                      // function-local static in tokenize_file, which corrupted
                      // input_files across multiple VMs in one process (#181)
+    File *commented_files, *commented_tail; // files with line_comments
     int embedded_file_no; // Next embedded/in-memory file counter (negative file
                           // numbers); was a function-local static in
                           // tokenize_string (#181)

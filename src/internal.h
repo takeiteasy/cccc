@@ -579,6 +579,10 @@ bool consume(VirtualMachine *vm, Token **rest, Token *tok, char *str);
 void convert_pp_tokens(VirtualMachine *vm, Token *tok);
 // Diagnostics the tokenizer only marks, so that skipped text raises none.
 void cc_report_deferred(VirtualMachine *vm, Token *tok);
+// Warns once for each file's first pre-C99 `//` comment outside skipped text.
+void cc_warn_line_comments(VirtualMachine *vm);
+// Forgets the comments of `file` between `from` and `to`.
+void cc_skip_line_comments(File *file, char *from, char *to);
 // A TK_STRAY holding valid text, such as a control character.
 bool cc_is_stray_char(const Token *tok);
 // The passes the parser's token stream gets after macro expansion.

@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: before C99, the `-Wpedantic` warning for `//` comments appears once per file and not for comments in a skipped `#if` block or a system header.
+
 - Fixed: invalid UTF-8 and stray characters are accepted in a skipped `#if` block or an unused `#define`.
 
 - Fixed: `-Wmultichar` is silent for constants that are never compiled, and `#pragma GCC diagnostic ignored` suppresses it.

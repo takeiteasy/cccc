@@ -72,6 +72,7 @@ Token *cc_preprocess(VirtualMachine *vm, const char *path) {
         tok = preprocess(vm, tok);
         vm->compiler.pp_records_syntax = false;
     }
+    cc_warn_line_comments(vm);
 
     cc_deps_install(vm, path, outer_deps);
     return tok;

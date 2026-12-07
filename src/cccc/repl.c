@@ -490,11 +490,13 @@ static Token *repl_preprocess(VirtualMachine *vm, const char *name,
     Token *tok = tokenize_string(vm, name, text);
     if (vm->compiler.skip_preprocess) {
         cc_finish_pp_tokens(vm, tok);
+        cc_warn_line_comments(vm);
         return tok;
     }
     MacroFn     *fns  = vm->compiler.macro_fns;
     ComptimeVar *vars = vm->compiler.comptime_vars;
     Token       *out  = preprocess(vm, tok);
+    cc_warn_line_comments(vm);
     // TODO(#153): the session never expands calls to comptime functions.
     if (vm->compiler.macro_fns != fns || vm->compiler.comptime_vars != vars) {
         vm->compiler.macro_fns     = fns;
