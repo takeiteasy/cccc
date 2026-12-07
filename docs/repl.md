@@ -184,6 +184,9 @@ VM-only.
     how pointers and host callbacks stored earlier follow the redefinition.
     Old bodies stay in the text segment.
 
+[^repl-exit]: With a thread still running, `cc_run_repl` ends the process
+    instead of returning.
+
 [^unsized]: Limitation: a larger size is refused, as is completing a
     `_Thread_local` variable or one that a compiled program, rather than a REPL
     or `:load` line, declared incomplete. A redeclaration that gives the size is
@@ -201,8 +204,7 @@ lines of a session. They run only while:
   condition wait).
 
 A thread that never blocks holds up the session until it ends. Ending the
-session stops the threads still running, as `exit()` does: `cc_run_repl` then
-ends the process instead of returning.
+session stops the threads still running, as `exit()` does.[^repl-exit]
 
 ## Known limitations
 
