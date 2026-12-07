@@ -208,8 +208,6 @@ VM-only.
 - A line cannot add a `_Thread_local` variable while another thread is running.
 - A session that runs a thread crashes
   ([#145](https://github.com/takeiteasy/cccc/issues/145)).
-- Redeclaring a variable with a conflicting type is not refused
-  ([#144](https://github.com/takeiteasy/cccc/issues/144)).
 - A refused line, a use of a never-defined function included, leaves nothing
   behind: a function it defined from a prototype is only a prototype again.
   Hitting a hard resource limit such as data-segment overflow ends the process.

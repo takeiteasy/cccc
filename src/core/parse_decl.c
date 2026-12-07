@@ -1351,10 +1351,8 @@ void cc_drop_nested_bodies(VirtualMachine *vm, Obj *fn) {
 // in a system header is a warning, as for typedefs, so the SDK still builds.
 static void check_object_redecl(VirtualMachine *vm, Obj *prev, Type *ty,
                                 Token *name_tok) {
-    // TODO(#144): a session also skips this for objects, which keep their
-    // storage under the new type.
-    if (vm->compiler.allow_fn_redefinition || is_error_type(prev->ty) ||
-        is_error_type(ty) || is_compatible_qualified_strict(prev->ty, ty))
+    if (is_error_type(prev->ty) || is_error_type(ty) ||
+        is_compatible_qualified_strict(prev->ty, ty))
         return;
     if (name_tok->file && name_tok->file->is_system_header)
         warn_tok(vm, name_tok, CCCC_WARN_PEDANTIC, "conflicting types for '%s'",

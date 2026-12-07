@@ -182,6 +182,18 @@ static void test_thread_local(void) {
     CHECK(eval("r") == 2, "a refused thread-local is forgotten");
 }
 
+static void test_conflicting_redecl(void) {
+    run("int same = 1;");
+    refused("char same;");
+    refused("struct big; struct big same;");
+    CHECK(eval("same") == 1, "a refused redeclaration keeps the value");
+    run("extern int same;");
+    run("int same;");
+
+    refused("double clash; int clash;");
+    run("double clash;");
+}
+
 static int define_mid(void) {
     _exit(cc_redefine_function(&vm, "_Thread_local int mid = 6;") ? 0 : 1);
 }
@@ -222,6 +234,7 @@ int main(void) {
     test_incomplete_array();
     test_headroom_limit();
     test_thread_local();
+    test_conflicting_redecl();
     test_thread_local_with_threads();
 
     cc_destroy(&vm);

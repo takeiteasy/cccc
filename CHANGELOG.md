@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: the REPL and the debugger's `fix` refuse a variable redeclared with a conflicting type, instead of keeping its old storage under the new type and crashing.
+
 - Fixed: after a `--watch` or debugger `reload` added a function or variable, reloading an unrelated file could accept it as part of the program.
 
 - Fixed: a REPL variable declared `extern` or without an initializer takes the initializer of a later definition, and a refused declaration leaves its names free to declare again.
