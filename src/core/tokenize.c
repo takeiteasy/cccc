@@ -1244,6 +1244,7 @@ void cc_report_deferred(VirtualMachine *vm, Token *tok) {
 }
 
 // An undecodable byte stands for itself.
+// TODO(#160): clang and gcc accept some live literals that this rejects.
 static uint32_t read_utf8_char(char **p, bool *bad) {
     uint32_t c;
     if (try_decode_utf8(p, *p, &c))
