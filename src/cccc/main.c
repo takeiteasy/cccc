@@ -1399,6 +1399,7 @@ int main(int argc, const char *argv[]) {
                           //   "compile, do not execute". -c=native hands off to
                           //   the system compiler.)
     int      max_errors         = 20; // --max-errors (default: 20)
+    bool     max_errors_on_cli  = false;
     int      warnings_as_errors = 0;  // -Werror / --Werror
     uint64_t warnings           = CCCC_WARN_ON_BY_DEFAULT;
     uint64_t warning_errors     = CCCC_WARN_ERROR_BY_DEFAULT;
@@ -1481,7 +1482,10 @@ int main(int argc, const char *argv[]) {
 
     const struct option *long_options = cccc_long_options;
     const char         **orig_argv = argv; // watch restarts re-read the config
+    int orig_argc                  = argc;
     argv                           = cccc_config_expand(&argc, argv);
+    // The config files' options come first, then the command line's.
+    int first_cli_arg = argc - orig_argc + 1;
 
     // Find "--" separator: args after it are forwarded to the compiled program
     int dashdash = -1;
@@ -1688,7 +1692,8 @@ int main(int argc, const char *argv[]) {
                 sandbox_execs[sandbox_execs_count++] = strdup(optarg);
                 break;
             case 'n': // --max-errors
-                max_errors = atoi(optarg);
+                max_errors_on_cli |= optind > first_cli_arg;
+                max_errors         = atoi(optarg);
                 if (max_errors <= 0) {
                     fprintf(stderr,
                             "error: --max-errors must be a positive integer\n");
@@ -2151,6 +2156,13 @@ int main(int argc, const char *argv[]) {
             fprintf(stderr, "error: --repl does not take input files\n");
             usage(argv[0], 1);
         }
+        // An entry stops at its first error, so there is nothing to cap. A
+        // config file's max-errors is ignored.
+        if (max_errors_on_cli) {
+            fprintf(stderr,
+                    "error: --repl cannot be combined with --max-errors\n");
+            usage(argv[0], 1);
+        }
         if (build_mode || testing_mode || compile_format != COMPILE_NONE ||
             disassemble || preprocess_only || dump_expanded_only ||
             print_tokens || output_json || output_ffi_decls || dump_ast ||
@@ -2485,10 +2497,18 @@ int main(int argc, const char *argv[]) {
 #endif
     vm.compiler.allow_url = allow_url;
 
+    vm.warnings_as_errors = warnings_as_errors;
+    // --thread-safety implicitly enables the discarded-qualifiers warning so
+    // _Atomic cast stripping is diagnosed without requiring -Wall.
+    if (flags & CCCC_THREAD_SAFETY)
+        warnings |= CCCC_WARN_DISCARDED_QUALIFIERS;
+    vm.compiler.warnings          = warnings;
+    vm.compiler.warning_errors    = warning_errors;
+    vm.compiler.warning_no_errors = warning_no_errors;
+
     if (repl_mode) {
         // Interactive read-eval-print loop: persistent VM, no input file.
         // See src/cccc/repl.c for the session driver.
-        // TODO(#155): -W, -Werror and --max-errors are not applied.
         if (macro_recursion_limit >= 0)
             vm.compiler.macro_recursion_limit = macro_recursion_limit;
         if (!skip_stdlib)
@@ -2511,16 +2531,8 @@ int main(int argc, const char *argv[]) {
         goto BAIL;
     }
 
-    vm.collect_errors     = true;
-    vm.max_errors         = max_errors;
-    vm.warnings_as_errors = warnings_as_errors;
-    // --thread-safety implicitly enables the discarded-qualifiers warning so
-    // _Atomic cast stripping is diagnosed without requiring -Wall.
-    if (flags & CCCC_THREAD_SAFETY)
-        warnings |= CCCC_WARN_DISCARDED_QUALIFIERS;
-    vm.compiler.warnings          = warnings;
-    vm.compiler.warning_errors    = warning_errors;
-    vm.compiler.warning_no_errors = warning_no_errors;
+    vm.collect_errors = true;
+    vm.max_errors     = max_errors;
     jmp_buf err_buf;
     vm.error_jmp_buf = &err_buf;
 

@@ -755,8 +755,9 @@ void warn_tok(VirtualMachine *vm, Token *tok, CCCCWarning category, char *fmt,
 
     // If this warning is treated as an error, collect it as an error and abort.
     if (is_error) {
-        collect_diagnostic(vm, tok_diag_file(site), line_no, col_no, 0,
-                           warn_name);
+        if (vm->collect_errors)
+            collect_diagnostic(vm, tok_diag_file(site), line_no, col_no, 0,
+                               warn_name);
 
         // Use longjmp like error_tok
         if (vm->error_jmp_buf) {
@@ -812,7 +813,8 @@ void warn_at(VirtualMachine *vm, char *loc, CCCCWarning category, char *fmt,
 
     const char *file = vm->compiler.current_file->name;
     if (is_error) {
-        collect_diagnostic(vm, file, line_no, col_no, 0, warn_name);
+        if (vm->collect_errors)
+            collect_diagnostic(vm, file, line_no, col_no, 0, warn_name);
         if (vm->error_jmp_buf)
             jump_to_error_handler(vm);
         exit(1);

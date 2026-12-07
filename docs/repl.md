@@ -51,6 +51,12 @@ typed by hand works too. `-S` turns that off.
 
 Both repeat, in order. A header that fails ends the run with status 1.
 
+## Warnings
+
+`-W` and `-Werror` apply to each entry and to preludes. `-Werror` refuses an
+entry that warns. An entry stops at its first error, so `--max-errors` is not
+accepted with `-r`.
+
 ## How it works
 
 A single VM instance and a single persistent global scope live for the whole
@@ -238,8 +244,6 @@ session stops the threads still running, as `exit()` does.[^repl-exit]
 
 ## Known limitations
 
-- `-W`, `-Werror` and `--max-errors` have no effect
-  ([#155](https://github.com/takeiteasy/cccc/issues/155)).
 - Comptime functions and variables cannot be defined in a session
   ([#153](https://github.com/takeiteasy/cccc/issues/153)).
 - An evaluated *expression* compiles a one-shot wrapper whose code and data
