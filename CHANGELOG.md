@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: a function built from a file-scope call gets exactly the locals its body uses. A body quoted before `WithFn` no longer crashes the program, and quoting two bodies before `FnSetBody` no longer gives one function the other's locals (an undeclared identifier under `-c=native`).
+
 - Fixed: a `--watch` or debugger `reload` that changes a comptime function or variable passes file-scope calls their arguments, instead of refusing the reload over garbage pointers.
 
 - Fixed: a `--watch` or debugger `reload`, or a REPL line, that uses a function or global that is never defined is refused with an error at the use, instead of ending the process.

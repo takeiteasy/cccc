@@ -19,7 +19,7 @@ generate_answer();
 | Situation | `WithFn` |
 |---|---|
 | Template produces a `return` | Needed, for the return-type cast |
-| `FnSetBody` called at file scope | Locals declared in the body (`int x = 1;` in a template, `MakeLocalVar`, `MakeCompoundLiteral`) attach to the function without it |
+| Building a function from a file-scope call | Not needed for locals (`int x = 1;` in a template, `MakeLocalVar`, `MakeCompoundLiteral`): each function gets the ones its body uses, wherever they were quoted |
 | Comptime macro running inside another function's body, building a different function | Required: otherwise the locals cannot be told apart from the caller's, and `FnSetBody` reports a compile error naming the missing wrapper[^with] |
 
 ```c

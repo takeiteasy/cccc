@@ -3337,87 +3337,168 @@ static void relink_orphan_block_parents(VirtualMachine *vm, Node *node,
     relink_orphan_block_parents(vm, node->next, fn);
 }
 
-// #997: returns true if obj is present on the linked list starting at
-// candidates, by pointer identity.
-static bool obj_in_list(Obj *obj, Obj *candidates) {
-    for (Obj *o = candidates; o; o = o->next)
-        if (o == obj)
-            return true;
-    return false;
+// Every Node pointer a walk or copy follows, in one order. Chains (body, args)
+// are handled apart.
+#define COPY_NODE_CTL(X)                                                       \
+    X(cond) X(then) X(els) X(init) X(inc) X(static_assert_cond)
+#define COPY_NODE_ATOM(X) X(cas_addr) X(cas_old) X(cas_new) X(atomic_expr)
+#define COPY_NODE_MISC(X) X(va_ap) X(va_last) X(va_src)
+
+static void node_children(Node *n, void (*visit)(void *, Node *), void *ctx) {
+    visit(ctx, n->lhs);
+    visit(ctx, n->rhs);
+#define X(f) visit(ctx, node_ctl(n)->f);
+    COPY_NODE_CTL(X)
+#undef X
+#define X(f) visit(ctx, node_atom(n)->f);
+    COPY_NODE_ATOM(X)
+#undef X
+#define X(f) visit(ctx, node_misc(n)->f);
+    COPY_NODE_MISC(X)
+#undef X
+    for (Node *c = n->body; c; c = c->next)
+        visit(ctx, c);
+    for (Node *c = n->args; c; c = c->next)
+        visit(ctx, c);
 }
 
-// #997: walk fn's finished body for every local Obj it actually references,
-// and return the first one found still sitting on stray_locals (the calling
-// function's vm->compiler.locals list, per the caller's comment) rather than
-// already attached to fn (fn->locals/fn->params). Mirrors
-// relink_orphan_block_parents(vm, )'s traversal shape. Recurses into a nested
-// block literal's own body via block_fn->body (not reached by the generic
-// node->body walk below -- see the comment on relink_orphan_block_parents).
-// Detection only, by design: a node kind this walk doesn't know about is
-// silently not reported, same as before this fix existed, rather than risk
-// a false negative turning into a false positive on unrelated code.
-static Obj *collect_stray_body_local(Node *node, Obj *stray_locals, Obj *fn) {
-    if (!node)
-        return NULL;
+#define CCCC_FN_CONTEXT_STACK_DEPTH 16
+static Obj *_fn_context_stack[CCCC_FN_CONTEXT_STACK_DEPTH];
+static Obj
+    *_fn_locals_stack[CCCC_FN_CONTEXT_STACK_DEPTH]; // saved vm->compiler.locals
+static int _fn_context_depth = 0;
 
-    Obj *found = NULL;
-    if ((node->kind == ND_VAR || node->kind == ND_VLA_PTR) && node->var &&
-        obj_in_list(node->var, stray_locals) &&
-        !obj_in_list(node->var, obj_fn(fn)->locals) &&
-        !obj_in_list(node->var, obj_fn(fn)->params))
-        found = node->var;
+// Functions given a body by the comptime run in progress.
+static Obj **_set_bodies;
+static int   _n_set_bodies, _cap_set_bodies;
 
-    if (!found && node->kind == ND_BLOCK_LITERAL) {
-        if (node_misc(node)->block_desc_var &&
-            obj_in_list(node_misc(node)->block_desc_var, stray_locals) &&
-            !obj_in_list(node_misc(node)->block_desc_var, obj_fn(fn)->locals) &&
-            !obj_in_list(node_misc(node)->block_desc_var, obj_fn(fn)->params))
-            found = node_misc(node)->block_desc_var;
-        if (!found && node_misc(node)->block_fn)
-            found = collect_stray_body_local(
-                obj_fn(node_misc(node)->block_fn)->body, stray_locals,
-                node_misc(node)->block_fn);
+typedef struct {
+    Node  **stack;
+    int     len, cap;
+    HashMap seen;
+    HashMap locals; // every local the tree declares or names
+} LocalWalk;
+
+static void local_walk_push(void *ctx, Node *n) {
+    LocalWalk *w = ctx;
+    if (!n || hashmap_get_int(&w->seen, (long long)(uintptr_t)n))
+        return;
+    hashmap_put_int(&w->seen, (long long)(uintptr_t)n, (void *)1);
+    if (w->len == w->cap) {
+        w->cap   = w->cap ? w->cap * 2 : 64;
+        w->stack = realloc(w->stack, (size_t)w->cap * sizeof(Node *));
     }
-    if (found)
-        return found;
+    w->stack[w->len++] = n;
+}
 
-    if (node->kind == ND_SWITCH) {
-        if ((found = collect_stray_body_local(node_ctl(node)->cond,
-                                              stray_locals, fn)))
-            return found;
-        for (Node *c = node_ctl(node)->case_next; c; c = node_ctl(c)->case_next)
-            if ((found = collect_stray_body_local(c->lhs, stray_locals, fn)))
-                return found;
-        if (node_ctl(node)->default_case &&
-            (found = collect_stray_body_local(node_ctl(node)->default_case->lhs,
-                                              stray_locals, fn)))
-            return found;
-        return collect_stray_body_local(node->next, stray_locals, fn);
+static void local_walk_obj(LocalWalk *w, Obj *o) {
+    if (!o || !o->is_local)
+        return;
+    hashmap_put_int(&w->locals, (long long)(uintptr_t)o, o);
+    for (Type *t = o->ty; t; t = t->base) {
+        if (t->kind == TY_VLA)
+            local_walk_obj(w, type_arr(t)->vla_size);
     }
+}
 
-    if (node->kind == ND_CASE) {
-        if ((found = collect_stray_body_local(node->lhs, stray_locals, fn)))
-            return found;
-        return collect_stray_body_local(node->next, stray_locals, fn);
+static void local_walk(LocalWalk *w, Node *root) {
+    local_walk_push(w, root);
+    while (w->len) {
+        Node *n = w->stack[--w->len];
+        local_walk_obj(w, n->var);
+        local_walk_obj(w, node_misc(n)->ret_buffer);
+        local_walk_obj(w, node_misc(n)->block_desc_var);
+        local_walk_obj(w, node_atom(n)->atomic_addr);
+        local_walk_obj(w, node_ctl(n)->cleanup_open);
+        for (CleanupVar *cv = node_ctl(n)->cleanup_vars; cv; cv = cv->next)
+            local_walk_obj(w, cv->var);
+        for (int i = 0; i < node_ctl(n)->decl_var_count; i++)
+            local_walk_obj(w, node_ctl(n)->decl_vars[i]);
+        for (int i = 0; i < node_misc(n)->num_block_captures; i++)
+            local_walk_obj(w, node_misc(n)->block_captures[i]);
+        node_children(n, local_walk_push, w);
+        local_walk_push(w, node_ctl(n)->init_tail);
+        if (node_misc(n)->block_fn)
+            local_walk_push(w, obj_fn(node_misc(n)->block_fn)->body);
     }
+}
 
-    if ((found = collect_stray_body_local(node->lhs, stray_locals, fn)) ||
-        (found = collect_stray_body_local(node->rhs, stray_locals, fn)) ||
-        (found = collect_stray_body_local(node_ctl(node)->cond, stray_locals,
-                                          fn)) ||
-        (found = collect_stray_body_local(node_ctl(node)->then, stray_locals,
-                                          fn)) ||
-        (found =
-             collect_stray_body_local(node_ctl(node)->els, stray_locals, fn)) ||
-        (found = collect_stray_body_local(node_ctl(node)->init, stray_locals,
-                                          fn)) ||
-        (found =
-             collect_stray_body_local(node_ctl(node)->inc, stray_locals, fn)) ||
-        (found = collect_stray_body_local(node->body, stray_locals, fn)) ||
-        (found = collect_stray_body_local(node->args, stray_locals, fn)))
-        return found;
+// Moves the locals fn's body names off a list no function owns onto fn's.
+// One on another function's list cannot be told from that function's own, so
+// it is an error.
+static void claim_locals(VirtualMachine *vm, Obj *fn, LocalWalk *w,
+                         Obj **list, Obj *owner, Obj **into) {
+    if (owner == fn)
+        return;
+    Obj *stray = NULL;
+    for (Obj **link = list; *link;) {
+        Obj *o = *link;
+        if (!hashmap_get_int(&w->locals, (long long)(uintptr_t)o)) {
+            link = &o->next;
+        } else if (owner) {
+            stray = o; // lists are newest first: report the first declared
+            link  = &o->next;
+        } else {
+            *link   = o->next;
+            o->next = *into;
+            *into   = o;
+        }
+    }
+    if (!stray)
+        return;
+    const char *in = owner->name ? owner->name : "<anonymous>";
+    char       *fmt =
+        "FnSetBody: local '%s' was declared for function '%s' while building "
+        "it from inside function '%s'; wrap the call in WithFn(%s) { "
+        "FnSetBody(...); }";
+    if (vm->compiler.macro_call_tok)
+        error_tok(vm, vm->compiler.macro_call_tok, fmt, stray->name, fn->name,
+                  in, fn->name);
+    error(fmt, stray->name, fn->name, in, fn->name);
+}
 
-    return collect_stray_body_local(node->next, stray_locals, fn);
+static void adopt_body_locals(VirtualMachine *vm, Obj *fn) {
+    LocalWalk w = {};
+    local_walk(&w, obj_fn(fn)->body);
+
+    // Inside WithFn(fn) the live list stands in for fn->locals.
+    Obj **into = NULL;
+    if (vm->compiler.current_fn == fn)
+        into = &vm->compiler.locals;
+    for (int i = _fn_context_depth - 1; !into && i >= 0; i--)
+        if (_fn_context_stack[i] == fn)
+            into = &_fn_locals_stack[i];
+    Obj *own = into ? *into : obj_fn(fn)->locals;
+
+    claim_locals(vm, fn, &w, &vm->compiler.locals, vm->compiler.current_fn,
+                 &own);
+    for (int i = _fn_context_depth - 1; i >= 0; i--)
+        claim_locals(vm, fn, &w, &_fn_locals_stack[i], _fn_context_stack[i],
+                     &own);
+    if (into)
+        *into = own;
+    else
+        obj_fn_mut(vm, fn)->locals = own;
+
+    free(w.stack);
+    hashmap_deinit(&w.seen);
+    hashmap_deinit(&w.locals);
+}
+
+CcBodyMark cc_comptime_bodies_begin(void) {
+    return (CcBodyMark){_n_set_bodies, _fn_context_depth};
+}
+
+// A body can be added to after FnSetBody, so its locals are claimed again once
+// the run ends. A failed run also leaves WithFn contexts open.
+void cc_comptime_bodies_end(VirtualMachine *vm, CcBodyMark mark, bool ok) {
+    int n             = _n_set_bodies;
+    _n_set_bodies     = mark.bodies;
+    _fn_context_depth = mark.depth;
+    if (!ok)
+        return;
+    for (int i = mark.bodies; i < n; i++)
+        adopt_body_locals(vm, _set_bodies[i]);
 }
 
 void cc_install_function_body(VirtualMachine *vm, Obj *fn, Node *body) {
@@ -3449,110 +3530,17 @@ void __builtin_ast_function_set_body(Obj *fn, Node *body) {
 
     cc_install_function_body(vm, fn, body);
 
-    // #996: locals declared while building this body (e.g. `int x = 1;`
-    // inside a Quote() template, or MakeLocalVar/MakeCompoundLiteral) are
-    // always prepended to vm->compiler.locals, never to fn->locals directly
-    // (src/parse.c's new_gvar-adjacent new_lvar, and the reflection.c
-    // prepend sites feeding __builtin_ast_local_var/compound-literal
-    // helpers). Two mechanisms normally move them onto the owning
-    // function's own list: cc_expand_macros's per-function loop
-    // (src/cccc/macros.c) and push_fn/pop_fn behind WithFn(fn) (below in this
-    // file). A file-scope comptime macro calling
-    // MakeFunction()+FnSetBody(fn, Quote(...)) without WithFn hits
-    // neither, so fn->locals stayed NULL and every local in the body kept
-    // its default offset of 0 -- they all aliased the same frame slot,
-    // corrupting anything sharing that slot (a lifted block's own invoke
-    // pointer, in the ticket's repro) and, separately, leaving -m/-c=native
-    // output referencing undeclared variables.
-    //
-    // Adopt vm->compiler.locals onto fn->locals here, but ONLY when
-    // current_fn == NULL. cc_expand_macros deliberately clears both
-    // current_fn and locals after its own per-function loop (see the
-    // comment there) specifically so a stray new_lvar in a global-init
-    // comptime context can't silently attach to the last function's frame
-    // -- so current_fn == NULL is the guarantee that nobody else already
-    // owns this list, and adopting it wholesale can't steal a local out
-    // from under another function. When current_fn != NULL (a macro
-    // invoked from inside an ordinary function that itself builds another
-    // function's body) the list genuinely belongs to that calling
-    // function; left alone and filed as #997 -- that case needs a
-    // different mechanism (an AST walk to tell the two sources of locals
-    // apart) rather than being folded in here.
-    //
-    // Appended (not replaced) so a second FnSetBody call on the same
-    // fn, or a body assembled across several builder calls, accumulates
-    // rather than dropping an earlier batch.
-    if (vm->compiler.current_fn == NULL && vm->compiler.locals != NULL) {
-        Obj *new_locals     = vm->compiler.locals;
-        vm->compiler.locals = NULL;
-
-        if (obj_fn(fn)->locals == NULL) {
-            obj_fn_mut(vm, fn)->locals = new_locals;
-        } else {
-            Obj *tail = obj_fn(fn)->locals;
-            while (tail->next)
-                tail = tail->next;
-            tail->next = new_locals;
-        }
+    adopt_body_locals(vm, fn);
+    if (_n_set_bodies == _cap_set_bodies) {
+        _cap_set_bodies = _cap_set_bodies ? _cap_set_bodies * 2 : 8;
+        _set_bodies     = realloc(_set_bodies,
+                                  (size_t)_cap_set_bodies * sizeof(Obj *));
     }
+    _set_bodies[_n_set_bodies++] = fn;
 
-    // #995: propagate is_macro_generated onto any block literal lifted
-    // while parsing this body (block_literal(), src/parse.c, has no way to
-    // know at parse time that its enclosing body will end up attached to a
-    // generated function), and backfill parent_fn/nesting_depth -- both
-    // needed regardless of which branch above ran (a body assembled under
-    // WithFn(fn) needs the propagation too, not just the adopted-locals
-    // case), so this call is unconditional rather than nested inside the
-    // guard above.
+    // A block literal lifted while parsing the body learns its enclosing
+    // function, and that it is generated, only here.
     relink_orphan_block_parents(vm, obj_fn(fn)->body, fn);
-
-    // #997: current_fn != NULL means a comptime macro invoked from *inside*
-    // an ordinary function is building fn's body without wrapping the call
-    // in WithFn(fn) -- vm->compiler.locals genuinely belongs to current_fn
-    // here (its own temps), not to fn, so it can't be adopted the way the
-    // current_fn == NULL branch above does. But if the body just attached
-    // to fn actually declares its own locals, they were still prepended
-    // onto current_fn's list (every new_lvar call always prepends there,
-    // see the comment above) and now sit stranded, misattached to the
-    // wrong function's frame -- the exact #996 offset-aliasing hazard, one
-    // frame-layout change away from a SIGBUS. Detect (don't attempt to
-    // move: telling apart current_fn's own temps from fn's newly-declared
-    // locals on one shared list needs an AST walk of fn's finished body,
-    // and a missed node kind there would produce a *partial* move --  one
-    // local's offset assigned in fn's frame, another still in current_fn's
-    // -- genuine aliasing, worse than today's uniformly-wrong behavior) and
-    // hard-error naming the fix instead.
-    if (vm->compiler.current_fn != NULL && vm->compiler.current_fn != fn &&
-        vm->compiler.locals != NULL) {
-        Obj *stray =
-            collect_stray_body_local(obj_fn(fn)->body, vm->compiler.locals, fn);
-        if (stray) {
-            // error_tok (used elsewhere in this file, e.g. #969's
-            // __builtin_pc_* rejection) needs a real token to report a
-            // location; vm->compiler.macro_call_tok is NULL when this
-            // builtin was reached other than via a live macro-call frame
-            // (should not happen here in practice, but bare error() is the
-            // same fallback shape #969 uses).
-            if (vm->compiler.macro_call_tok)
-                error_tok(vm, vm->compiler.macro_call_tok,
-                          "FnSetBody: local '%s' was declared for "
-                          "function '%s' while building it from inside "
-                          "function '%s'; wrap the call in WithFn(%s) { "
-                          "FnSetBody(...); }",
-                          stray->name, fn->name,
-                          vm->compiler.current_fn->name
-                              ? vm->compiler.current_fn->name
-                              : "<anonymous>",
-                          fn->name);
-            error("FnSetBody: local '%s' was declared for function "
-                  "'%s' while building it from inside function '%s'; wrap "
-                  "the call in WithFn(%s) { FnSetBody(...); }",
-                  stray->name, fn->name,
-                  vm->compiler.current_fn->name ? vm->compiler.current_fn->name
-                                                : "<anonymous>",
-                  fn->name);
-        }
-    }
 
     // Mark as having a definition
     fn->is_definition = true;
@@ -3742,14 +3730,6 @@ void __builtin_ast_global_var_set_static(Obj *var, bool is_static) {
 // ============================================================================
 // Function-building context (ticket #148): WithFn support
 // ============================================================================
-
-// Small internal save-stack so macros can push/pop current_fn cleanly.
-// Macro execution is single-threaded so a module-level stack is fine.
-#define CCCC_FN_CONTEXT_STACK_DEPTH 16
-static Obj *_fn_context_stack[CCCC_FN_CONTEXT_STACK_DEPTH];
-static Obj
-    *_fn_locals_stack[CCCC_FN_CONTEXT_STACK_DEPTH]; // saved vm->compiler.locals
-static int _fn_context_depth = 0;
 
 // Push a new function context: saves current_fn and vm->compiler.locals, then
 // switches both to fn.  Any vars allocated inside the WithFn block (e.g. from
@@ -5397,13 +5377,6 @@ typedef struct {
     bool            needs_fn; // the copy declares or clones a local
 } CopyCtx;
 
-// Every Node pointer a copy follows, in one order for both passes. Chains
-// (body, args) are handled apart.
-#define COPY_NODE_CTL(X)                                                       \
-    X(cond) X(then) X(els) X(init) X(inc) X(static_assert_cond)
-#define COPY_NODE_ATOM(X) X(cas_addr) X(cas_old) X(cas_new) X(atomic_expr)
-#define COPY_NODE_MISC(X) X(va_ap) X(va_last) X(va_src)
-
 static long long copy_key(const void *p) {
     return (long long)(uintptr_t)p;
 }
@@ -5484,9 +5457,8 @@ static void copy_node_check_decls(CopyCtx *cx, Node *n) {
 
 static void copy_node_check(CopyCtx *cx, Node *n);
 
-static void copy_node_check_chain(CopyCtx *cx, Node *head) {
-    for (; head; head = head->next)
-        copy_node_check(cx, head);
+static void copy_node_check_child(void *cx, Node *n) {
+    copy_node_check(cx, n);
 }
 
 static void copy_node_check(CopyCtx *cx, Node *n) {
@@ -5547,19 +5519,7 @@ static void copy_node_check(CopyCtx *cx, Node *n) {
             break;
     }
 
-    copy_node_check(cx, n->lhs);
-    copy_node_check(cx, n->rhs);
-#define X(f) copy_node_check(cx, node_ctl(n)->f);
-    COPY_NODE_CTL(X)
-#undef X
-#define X(f) copy_node_check(cx, node_atom(n)->f);
-    COPY_NODE_ATOM(X)
-#undef X
-#define X(f) copy_node_check(cx, node_misc(n)->f);
-    COPY_NODE_MISC(X)
-#undef X
-    copy_node_check_chain(cx, n->body);
-    copy_node_check_chain(cx, n->args);
+    node_children(n, copy_node_check_child, cx);
     cx->depth--;
 }
 

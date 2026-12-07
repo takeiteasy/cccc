@@ -3437,8 +3437,9 @@ static Node *execute_macro_fn_ex(VirtualMachine *vm, MacroFn *pm,
         }
     }
 
-    long long result_word;
-    bool      failed;
+    CcBodyMark bodies = cc_comptime_bodies_begin();
+    long long  result_word;
+    bool       failed;
     int eval_rc = cc_run_comptime(vm, (Pc)obj_fn(pm->compiled_fn)->code_addr,
                                   setup_macro_run, &run_args, &result_word,
                                   &failed);
@@ -3458,6 +3459,12 @@ static Node *execute_macro_fn_ex(VirtualMachine *vm, MacroFn *pm,
     vm->compiler.macro_vararg_strs        = saved_vararg_strs;
     vm->compiler.macro_vararg_count       = saved_vararg_count;
     vm->compiler.macro_vararg_string_mode = saved_vararg_string_mode;
+
+    vm->compiler.macro_call_tok = stamped_call_tok;
+    cc_comptime_bodies_end(vm, bodies,
+                           !failed && eval_rc != CCCC_HOST_SIGNAL_RC &&
+                               !vm->runtime_fault);
+    vm->compiler.macro_call_tok = saved_macro_call_tok;
 
     if (failed)
         longjmp(*vm->error_jmp_buf, 1);

@@ -1481,6 +1481,13 @@ void debugger_disassemble_current(VirtualMachine *vm);
 void debugger_print_stack(VirtualMachine *vm, int count);
 int debugger_check_breakpoint(VirtualMachine *vm);
 Node *cc_ast_var_node(VirtualMachine *vm, Obj *var); // reflection.c
+
+typedef struct {
+    int bodies, depth;
+} CcBodyMark;
+// Bracket one comptime run, for the bodies it installs.
+CcBodyMark cc_comptime_bodies_begin(void);
+void       cc_comptime_bodies_end(VirtualMachine *vm, CcBodyMark mark, bool ok);
 char *cc_repl_read_unit_stdin(const char *prompt);
 const char *cc_function_source(const Obj *fn, size_t *len);
 int cc_debug_fix_edit(VirtualMachine *vm, const char *name, const char *editor);
