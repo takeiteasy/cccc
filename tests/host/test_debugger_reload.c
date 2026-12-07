@@ -752,6 +752,81 @@ static void test_file_scope_globals(bool by_arg, bool reloaded_first) {
     cc_destroy(&vm);
 }
 
+// Reloads add, then rerun, a file-scope call that splices a definition. The
+// build has no such call and the comptime code never changes, so the calls run
+// on the comptime program compiled after the parse, over the live file scope.
+static const char *sp_path;
+
+static void write_sp(int value, int times, const char *more) {
+    char call[128] = "";
+    if (value)
+        snprintf(call, sizeof(call),
+                 "mkq(\"{ int qv(void) { return %d; } }\");\n", value);
+    char text[768];
+    snprintf(text, sizeof(text),
+             "[[cccc::comptime]] Node *mkq(const char *code) {\n"
+             "    return Quote(code);\n"
+             "}\n"
+             "[[cccc::comptime]] Node *zero(void) { return MakeIntLiteral(0); }"
+             "\n"
+             "[[cccc::comptime]] void cp(void) {\n"
+             "    CopyNode(Quote(\"{ int t = 1; t++; }\"));\n"
+             "}\n"
+             "%s%s%s"
+             "int reload_hook(void);\n"
+             "int main(void) { reload_hook(); return zero(); }\n",
+             call, times > 1 ? call : "", more);
+    write_file("sp.c", text);
+}
+
+// The compiled definition of `name` is external and has no enclosing function.
+static bool is_plain_definition(const char *name) {
+    for (Obj *o = vm.compiler.globals; o; o = o->next)
+        if (o->is_function && obj_fn(o)->body && !strcmp(o->name, name))
+            return !o->is_static && !obj_fn(o)->parent_fn;
+    return false;
+}
+
+static long long sp_hook(void) {
+    for (int value = 5; value <= 7; value++) {
+        write_sp(value, 1, "");
+        CHECK(cc_debug_reload(&vm, sp_path) == 0, "spliced call runs: %d",
+              value);
+        CHECK(eval("qv()") == value, "a spliced function is redefined: %d",
+              value);
+        CHECK(is_plain_definition("qv"), "spliced outside any function");
+    }
+    write_sp(8, 2, "");
+    CHECK(cc_debug_reload(&vm, sp_path) != 0, "a second definition is refused");
+    CHECK(eval("qv()") == 7, "the spliced function is as it was");
+    write_sp(7, 1, "cp();\n");
+    CHECK(cc_debug_reload(&vm, sp_path) != 0,
+          "copying a local at file scope is refused, as in a build");
+    return 0;
+}
+
+static void test_spliced_definition(void) {
+    sp_path = write_file("sp.c", "");
+    write_sp(0, 1, "");
+
+    cc_init(&vm, 0);
+    vm.collect_errors = true;
+    init_mode_macros(&vm);
+    register_stdlib_functions(&vm);
+    cc_register_cfunc(&vm, "reload_hook", (void *)sp_hook, 0, 0);
+
+    Token *tok = cc_preprocess(&vm, sp_path);
+    CHECK(tok != NULL, "preprocess");
+    cc_execute_inline_macros(&vm, &tok, 1);
+    vm.compiler.parse_seed = cc_preparse_seed(&vm, 0);
+    Obj *progs[2]          = {cc_parse(&vm, tok), vm.compiler.macro_globals};
+    Obj *merged = cc_link_progs(&vm, progs, progs[1] ? 2 : 1);
+    cc_expand_macros(&vm, merged);
+    cc_compile(&vm, merged);
+    CHECK(cc_run_at(&vm, (Pc)vm.text_seg[0], 0, NULL) == 0, "program runs");
+    cc_destroy(&vm);
+}
+
 int main(void) {
     snprintf(dir, sizeof(dir), "%s/cccc-reload-XXXXXX",
              getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp");
@@ -771,6 +846,7 @@ int main(void) {
     test_running_program();
     test_comptime();
     test_comptime_state();
+    test_spliced_definition();
     for (int i = 0; i < 4; i++)
         test_file_scope_globals(i & 1, i & 2);
 

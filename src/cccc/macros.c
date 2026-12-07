@@ -4879,7 +4879,6 @@ static ComptimeIndex index_reloaded_file(VirtualMachine *vm, const char *path,
 // Runs the file-scope calls in `*tok` against the live comptime program, for a
 // reload of `path`. Returns the definitions they generate; macro_globals is
 // untouched. cur_input stays on the file for the parse that follows.
-// TODO(#135): current_fn is still the last generated function here.
 Obj *cc_run_file_scope_calls(VirtualMachine *vm, const char *path,
                              Token **tok) {
     if (vm->compiler.no_comptime || !vm->compiler.macro_fns)
@@ -4902,9 +4901,19 @@ Obj *cc_run_file_scope_calls(VirtualMachine *vm, const char *path,
     Obj       *saved_locals       = vm->compiler.locals;
     bool       saved_preparse     = vm->compiler.in_preparse_calls;
     Scope     *saved_file_scope   = vm->compiler.runtime_file_scope;
+    bool       saved_redefine     = vm->compiler.allow_fn_redefinition;
     ComptimeIndex live_index      = index_reloaded_file(vm, path, *tok);
+    // The calls are outside any function, and declare into a map of their own.
+    HashMap saved_decls = hashmap_snapshot(&vm->compiler.global_decl_map);
+    hashmap_deinit(&vm->compiler.global_decl_map);
+    memset(&vm->compiler.global_decl_map, 0,
+           sizeof(vm->compiler.global_decl_map));
+    vm->compiler.current_fn = NULL;
+    vm->compiler.locals     = NULL;
+    // A definition the calls quote meets the one it is about to replace.
+    vm->compiler.allow_fn_redefinition = true;
 
-    CcCodeMark mark               = {0};
+    CcCodeMark mark = {0};
     jmp_buf    jb;
     jmp_buf   *saved_jb = vm->error_jmp_buf;
     vm->error_jmp_buf   = &jb;
@@ -4929,6 +4938,10 @@ Obj *cc_run_file_scope_calls(VirtualMachine *vm, const char *path,
         vm->compiler.macro_globals          = saved_globals_list;
         vm->compiler.comptime_on_live_stack = false;
         vm->compiler.in_macro_expansion     = false;
+        vm->compiler.current_fn             = saved_fn;
+        vm->compiler.locals                 = saved_locals;
+        hashmap_restore(&vm->compiler.global_decl_map, saved_decls);
+        vm->compiler.allow_fn_redefinition = saved_redefine;
         cc_code_discard(vm, &mark);
         vm->error_jmp_buf = saved_jb;
         prepend_generated_decls(vm, generated, NULL, tok, 1);
@@ -4946,6 +4959,8 @@ Obj *cc_run_file_scope_calls(VirtualMachine *vm, const char *path,
     vm->compiler.macro_emit_recording     = saved_recording;
     vm->compiler.current_fn               = saved_fn;
     vm->compiler.locals                   = saved_locals;
+    hashmap_restore(&vm->compiler.global_decl_map, saved_decls);
+    vm->compiler.allow_fn_redefinition    = saved_redefine;
     vm->compiler.comptime_on_live_stack   = false;
     vm->compiler.in_macro_expansion       = false;
     vm->compiler.reload_file_scope_calls  = false;

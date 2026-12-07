@@ -3170,6 +3170,7 @@ Node *__builtin_ast_publish(Obj *obj, Token *tok) {
             if (obj->is_function && node->var && node->var->is_function)
                 return reflect_noop_node(vm);
 
+            // TODO(#139): without a token this ends a running program.
             if (tok)
                 error_tok(vm, tok,
                           "conflicting declaration for generated %s '%s'",
@@ -5383,6 +5384,7 @@ static long long copy_key(const void *p) {
     return (long long)(uintptr_t)p;
 }
 
+// TODO(#140): unwinding from here leaks the copy's tables.
 static void copy_node_refuse(CopyCtx *cx, const Node *n, const char *why) {
     char buf[160];
     snprintf(buf, sizeof buf, "CopyNode cannot copy %s (%s)",

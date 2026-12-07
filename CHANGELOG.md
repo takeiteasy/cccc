@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: a `--watch` or debugger `reload` runs file-scope calls outside any function, as a build does, and a call that quotes a function definition no longer fails a later reload with `redefinition of`.
+
 - Fixed: a refused REPL declaration, `:load` or debugger `fix` gives back the code and data it emitted, and a prototype it had defined is only a prototype again, so calling it reports an undefined function instead of hanging.
 
 - Fixed: a `--watch` or debugger `reload` that changes a comptime function or variable refuses a file-scope call that names another input's `static`, as a build does, instead of binding it.
