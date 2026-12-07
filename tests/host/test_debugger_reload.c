@@ -124,6 +124,18 @@ static void test_changed_and_kept(void) {
     CHECK(eval("twice(5)") == 10, "unchanged after two reloads");
 }
 
+static void test_reload_adds_initializer(void) {
+    char *p = write_file("n.c", "int tally;\n"
+                                "int read_tally(void) { return tally; }\n");
+    load(p);
+    eval("tally = 99");
+    write_file("n.c", "int tally = 5;\n"
+                      "int read_tally(void) { return tally; }\n");
+    CHECK(cc_debug_reload(&vm, p) == 0, "reload adds an initializer");
+    CHECK(cc_repl_eval(&vm, "int tally_after;", NULL) == 0, "later unit");
+    CHECK(eval("read_tally()") == 99, "the value is kept");
+}
+
 static void test_refusals(void) {
     char *p = write_file("b.c", "struct P { int x; };\n"
                                 "int gv = 4;\n"
@@ -858,6 +870,7 @@ int main(void) {
 
     test_changed_and_kept();
     test_undefined();
+    test_reload_adds_initializer();
     test_refusals();
     cc_destroy(&vm);
     test_running_program();

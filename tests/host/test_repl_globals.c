@@ -108,12 +108,30 @@ static void test_refused_definition(void) {
     CHECK(eval("fq") == 2, "a refused function's name is free");
 }
 
+static void test_refused_relocation(void) {
+    run("extern int nv;");
+    run("extern int *np;");
+    refused("int *np = &nv;");
+    CHECK(eval("np == 0") == 1, "the pointer's bytes are put back");
+    run("int *np = &y;");
+    CHECK(eval("*np") == 7, "definition after a refused relocation");
+}
+
 static void test_incomplete_array(void) {
     run("extern int a[];");
     run("int b = 9;");
     refused("int a[3];");
     refused("int a[3] = {1, 2, 3};");
+    refused("int a[] = {1, 2, 3};");
+    refused("extern int a[3];");
     CHECK(eval("b") == 9, "the neighbour is untouched");
+
+    run("struct late;");
+    run("struct late s;");
+    run("struct late { int v; };");
+    refused("struct late s = {1};");
+    run("int after = 4;");
+    CHECK(eval("after") == 4, "completing the type leaves the session usable");
 }
 
 int main(void) {
@@ -125,6 +143,7 @@ int main(void) {
     test_later_definition();
     test_values_stay();
     test_refused_definition();
+    test_refused_relocation();
     test_incomplete_array();
 
     cc_destroy(&vm);

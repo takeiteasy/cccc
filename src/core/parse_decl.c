@@ -1626,6 +1626,14 @@ Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
             // TODO(#89): a type never completed in the unit is accepted.
             var->is_tentative = true;
 
+        // TODO(#142): code from an earlier unit addresses the empty storage,
+        // so the object cannot move to storage of the new size.
+        if (var->storage_unsized && var->ty->size > 0)
+            error_tok(vm, dn.tok,
+                      "'%s' was declared with an incomplete type in an earlier "
+                      "unit and cannot be given a size",
+                      var->name);
+
         run_decl_custom_attrs(vm, ty, attr, ATTR_TARGET_GLOBAL, var->name,
                               var->ty, var, var->tok);
     }

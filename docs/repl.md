@@ -175,7 +175,9 @@ VM-only.
     how pointers and host callbacks stored earlier follow the redefinition.
     Old bodies stay in the text segment.
 
-[^unsized]: Limitation: the definition is refused
+[^unsized]: Limitation: the later declaration is refused. A variable of a
+    struct that is completed by a later line has no storage, so using it
+    overwrites other variables
     ([#142](https://github.com/takeiteasy/cccc/issues/142)).
 
 ## Known limitations

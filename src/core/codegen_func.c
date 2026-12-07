@@ -1093,18 +1093,6 @@ static void shrink_data_hole(VirtualMachine *vm, char *hole_start,
     }
 }
 
-// TODO(#142): earlier code addresses the empty storage, so the object cannot
-// move to storage of the new size.
-static void refuse_resized_objects(VirtualMachine *vm, Obj *old_head) {
-    for (Obj *v = old_head; v; v = v->next)
-        if (!v->is_function && v->storage_unsized && v->ty->size > 0 &&
-            (v->is_definition || v->is_tentative))
-            error_tok(vm, v->tok,
-                      "'%s' was declared with an incomplete type in an earlier "
-                      "unit and cannot be given a size",
-                      v->name);
-}
-
 static bool takes_late_init(Obj *v) {
     return !v->is_function && v->awaits_init && v->init_data;
 }
@@ -1251,8 +1239,6 @@ void cc_repl_compile_new_marked(VirtualMachine *vm, Obj *old_head,
     // above) so it is correct regardless of whether this call or an earlier
     // whole-program gen() allocated the segments first. Idempotent.
     cc_alloc_return_buffer_pool(vm);
-
-    refuse_resized_objects(vm, old_head);
 
     // After the RETBUF pool, which a later release must not take back.
     if (mark)
