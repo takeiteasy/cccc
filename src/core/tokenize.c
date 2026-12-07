@@ -1183,24 +1183,20 @@ static Token *read_stray_quote(VirtualMachine *vm, char *start) {
     return new_token(vm, TK_STRAY, start, start + strcspn(start, "\n"));
 }
 
-bool cc_is_stray_char(const Token *tok) {
-    char    *end;
-    uint32_t c;
-    return !memchr(tok->loc, '\'', tok->len) &&
-           !memchr(tok->loc, '"', tok->len) &&
-           try_decode_utf8(&end, tok->loc, &c);
+bool cc_is_stray_quote(const Token *tok) {
+    return memchr(tok->loc, '\'', tok->len) || memchr(tok->loc, '"', tok->len);
 }
 
 static void stray_error(VirtualMachine *vm, Token *tok) {
-    char *quote = tok->loc;
-    while (quote < tok->loc + tok->len && *quote != '\'' && *quote != '"')
-        quote++;
-    if (quote < tok->loc + tok->len)
+    if (cc_is_stray_quote(tok))
         error_tok(vm, tok, "unclosed %s literal",
-                  *quote == '"' ? "string" : "char");
+                  tok->loc[strcspn(tok->loc, "\"'")] == '"' ? "string"
+                                                           : "char");
+    char    *end;
+    uint32_t c;
     error_tok(vm, tok,
-              cc_is_stray_char(tok) ? "invalid token"
-                                    : "invalid UTF-8 sequence");
+              try_decode_utf8(&end, tok->loc, &c) ? "invalid token"
+                                                  : "invalid UTF-8 sequence");
 }
 
 // Points at the escape or byte that marked a literal.
@@ -1244,13 +1240,27 @@ void cc_report_deferred(VirtualMachine *vm, Token *tok) {
 }
 
 // An undecodable byte stands for itself.
-// TODO(#160): clang and gcc accept some live literals that this rejects.
 static uint32_t read_utf8_char(char **p, bool *bad) {
     uint32_t c;
     if (try_decode_utf8(p, *p, &c))
         return c;
     *bad = true;
     return (unsigned char)*(*p)++;
+}
+
+static bool has_bad_utf8(char *p, char *end) {
+    bool bad = false;
+    while (p < end)
+        read_utf8_char(&p, &bad);
+    return bad;
+}
+
+void cc_require_utf8(VirtualMachine *vm, Token *tok) {
+    if (!has_bad_utf8(tok->loc, tok->loc + tok->len))
+        return;
+    Token at    = *tok;
+    at.bad_utf8 = true;
+    cc_report_deferred(vm, &at);
 }
 
 static Token *read_string_literal(VirtualMachine *vm, char *start,
@@ -1274,6 +1284,7 @@ static Token *read_string_literal(VirtualMachine *vm, char *start,
     Type  *elem     = copy_type(vm, ty_char);
     elem->is_const  = true;
     tok->bad_escape = bad;
+    tok->bad_utf8   = quote != start && has_bad_utf8(quote + 1, end); // u8
     tok_lit_mut(vm, tok)->ty        = array_of(vm, elem, len + 1);
     tok_lit_mut(vm, tok)->str       = buf;
     return tok;
@@ -1364,11 +1375,15 @@ static Token *read_char_literal(VirtualMachine *vm, char *start, char *quote,
     int  c;
     bool bad      = false;
     bool bad_utf8 = false;
-    if (*p == '\\')
+    if (*p == '\\') {
         c = read_escaped_char(&p, p + 1, &bad);
-    else
+    } else {
         c = read_utf8_char(&p, &bad_utf8);
+        // A plain constant takes any byte.
+        bad_utf8 &= quote != start;
+    }
 
+    // TODO(#161): only the first character of 'ab' makes the value.
     Token *tok      = new_token(vm, TK_NUM, start, end + 1);
     tok->bad_escape = bad;
     tok->bad_utf8   = bad_utf8;

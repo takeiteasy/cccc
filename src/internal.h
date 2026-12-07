@@ -583,8 +583,10 @@ void cc_report_deferred(VirtualMachine *vm, Token *tok);
 void cc_warn_line_comments(VirtualMachine *vm);
 // Forgets the comments of `file` between `from` and `to`.
 void cc_skip_line_comments(File *file, char *from, char *to);
-// A TK_STRAY holding valid text, such as a control character.
-bool cc_is_stray_char(const Token *tok);
+// A TK_STRAY that opens an unmatched quote.
+bool cc_is_stray_quote(const Token *tok);
+// For a plain literal that joins a u8 one.
+void cc_require_utf8(VirtualMachine *vm, Token *tok);
 // The passes the parser's token stream gets after macro expansion.
 void cc_finish_pp_tokens(VirtualMachine *vm, Token *tok);
 // Whether a number token is an integer constant, converted or not.

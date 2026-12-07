@@ -8,6 +8,7 @@
 u"ÿ"
 U"ÿ"
 L"ÿ"
+u8"ÿ"
 aÿb
   Â 
 #endif
@@ -18,7 +19,7 @@ aÿb
 
 [[cccc::test(return = 42)]]
 int test_dropped_arguments(void) {
-    return DROP() + DROP(U"ÿ") + DROP('ÿ') + 42;
+    return DROP() + DROP(U"ÿ") + DROP('ÿ') + DROP(u8"ÿ") + 42;
 }
 
 [[cccc::test(return = 42)]]

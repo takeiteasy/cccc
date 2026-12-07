@@ -7,6 +7,10 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: a plain character constant, also in `#if`, and a stringized argument accept bytes that are not valid UTF-8.
+
+- Fixed: invalid UTF-8 in a `u8"..."` literal, or in a string joined to one, is an error, and `u8"a" u"b"` is rejected.
+
 - Fixed: before C99, the `-Wpedantic` warning for `//` comments appears once per file and not for comments in a skipped `#if` block or a system header.
 
 - Fixed: invalid UTF-8 and stray characters are accepted in a skipped `#if` block or an unused `#define`.

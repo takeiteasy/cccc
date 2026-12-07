@@ -2421,7 +2421,7 @@ static Token *stringize(VirtualMachine *vm, Token *hash, Token *arg) {
     for (Token *t = arg; t->kind != TK_EOF; t = t->next)
         if (t->kind == TK_RAW)
             error_tok(vm, t, "backtick text cannot be stringized");
-        else if (t->kind == TK_STRAY && !cc_is_stray_char(t))
+        else if (t->kind == TK_STRAY && cc_is_stray_quote(t))
             cc_report_deferred(vm, t);
 
     // Create a new string token. We need to set some value to its
@@ -7908,7 +7908,7 @@ typedef enum {
 } StringKind;
 
 static StringKind getStringKind(Token *tok) {
-    if (tok->len == 2 && strncmp(tok->loc, "u8", 2) == 0)
+    if (strncmp(tok->loc, "u8", 2) == 0)
         return STR_UTF8;
 
     switch (tok->loc[0]) {
@@ -7951,6 +7951,10 @@ static void join_adjacent_string_literals(VirtualMachine *vm, Token *tok) {
                           "literals");
             }
         }
+
+        if (kind == STR_UTF8)
+            for (Token *t = tok1; t->kind == TK_STR; t = t->next)
+                cc_require_utf8(vm, t);
 
         if (basety->size > 1)
             for (Token *t = tok1; t->kind == TK_STR; t = t->next)

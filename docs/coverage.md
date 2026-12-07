@@ -103,7 +103,7 @@ pre-standard uses, or `-Werror=pedantic` to reject them.
 | Variadic macros `__VA_ARGS__` | ✓ | |
 | `_Pragma(...)` operator | ✓ | |
 | Hexadecimal floating-point literals (`0x1.8p+1`) | ✓ | |
-| `u8"..."` UTF-8 string literals | ✓ | |
+| `u8"..."` UTF-8 string literals | ✓ | Invalid UTF-8 is an error here and in `u`/`U`/`L` literals; plain `'...'` and `"..."` keep the bytes |
 | `u"..."` UTF-16 string literals | ✓ | |
 | `U"..."` UTF-32 string literals | ✓ | |
 | `u'...'` and `U'...'` character literals | ✓ | |
