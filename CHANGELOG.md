@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: a REPL session can run threads across lines, instead of crashing the host on the next line or on `thrd_join`. Ending the session stops the threads still running.
+
 - Fixed: the REPL and the debugger's `fix` refuse a variable redeclared with a conflicting type, instead of keeping its old storage under the new type and crashing.
 
 - Fixed: after a `--watch` or debugger `reload` added a function or variable, reloading an unrelated file could accept it as part of the program.

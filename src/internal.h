@@ -1384,6 +1384,14 @@ void cccc_gil_destroy(VirtualMachine *vm);
 void cccc_gil_acquire(VirtualMachine *vm);
 void cccc_gil_release(VirtualMachine *vm);
 void cccc_gil_release_to(VirtualMachine *vm, int depth);
+bool cccc_gil_held(const VirtualMachine *vm);
+bool cccc_gil_try_acquire(VirtualMachine *vm);
+// Brackets host-side work on a VM whose guest threads outlive it (a REPL
+// session): no thread runs inside, and main gets its execution state back.
+// Enter returns false, and leave then does nothing, when the caller already
+// holds the GIL.
+bool cccc_main_enter(VirtualMachine *vm);
+void cccc_main_leave(VirtualMachine *vm, bool entered);
 void cccc_unwind_hold_begin(void);
 void cccc_unwind_hold_end(void);
 // From a signal handler: true if `jump` now runs when the hold ends.
@@ -1705,6 +1713,7 @@ bool cccc_pthread_should_abandon(VirtualMachine *vm);
 void cccc_pthread_main_released(VirtualMachine *vm, const ExecState *exec);
 void cccc_pthread_main_resumed(VirtualMachine *vm);
 void cccc_pthread_main_unwinding(VirtualMachine *vm);
+void cccc_pthread_main_park(VirtualMachine *vm);
 void cccc_pthread_main_reclaim(VirtualMachine *vm);
 bool cccc_pthread_any_live(VirtualMachine *vm);
 int  cccc_pthread_reap_abandoned(VirtualMachine *vm, unsigned epoch,

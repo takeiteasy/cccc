@@ -1287,6 +1287,24 @@ void cccc_gil_acquire(VirtualMachine *vm) {
 #endif
 }
 
+bool cccc_gil_try_acquire(VirtualMachine *vm) {
+    if (!vm->gil_initialized)
+        cccc_gil_init(vm);
+#if !defined(_WIN32) && !defined(_WIN64)
+    Gil *gil = vm->gil_mutex;
+    cccc_unwind_hold_begin();
+    bool locked = pthread_mutex_trylock(&gil->mutex) == 0;
+    if (locked && vm->gil_depth++ == 0) {
+        gil->owner = pthread_self();
+        atomic_store(&gil->owned, true);
+    }
+    cccc_unwind_hold_end();
+    return locked;
+#else
+    return true;
+#endif
+}
+
 void cccc_gil_release(VirtualMachine *vm) {
     if (!vm || !vm->gil_initialized)
         return;
@@ -1309,6 +1327,25 @@ static int gil_depth_of_caller(const VirtualMachine *vm) {
     (void)vm;
 #endif
     return 0;
+}
+
+bool cccc_gil_held(const VirtualMachine *vm) {
+    return gil_depth_of_caller(vm) > 0;
+}
+
+bool cccc_main_enter(VirtualMachine *vm) {
+    if (cccc_gil_held(vm))
+        return false;
+    cccc_gil_acquire(vm);
+    cccc_pthread_main_reclaim(vm);
+    return true;
+}
+
+void cccc_main_leave(VirtualMachine *vm, bool entered) {
+    if (!entered)
+        return;
+    cccc_pthread_main_park(vm);
+    cccc_gil_release_to(vm, 0);
 }
 
 // Drops levels a longjmp out of cc_run_at left held (its release is skipped).

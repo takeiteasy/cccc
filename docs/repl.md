@@ -191,6 +191,19 @@ VM-only.
     where it is used
     ([#143](https://github.com/takeiteasy/cccc/issues/143)).
 
+## Threads
+
+A host that registers the `<threads.h>` functions can run threads across the
+lines of a session. They run only while:
+
+- the prompt waits for input, or
+- an evaluation blocks (`thrd_join`, `thrd_sleep`, `thrd_yield`, a mutex or
+  condition wait).
+
+A thread that never blocks holds up the session until it ends. Ending the
+session stops the threads still running, as `exit()` does: `cc_run_repl` then
+ends the process instead of returning.
+
 ## Known limitations
 
 - The REPL does not run the full preprocessor: `#include`, `#define`, and
@@ -206,8 +219,8 @@ VM-only.
 - Only functions can be redefined; redefining a variable is an error (see
   [Redefining functions](#redefining-functions)).
 - A line cannot add a `_Thread_local` variable while another thread is running.
-- A session that runs a thread crashes
-  ([#145](https://github.com/takeiteasy/cccc/issues/145)).
+- The `cccc -r` prompt calls no C library functions, threads included
+  ([#150](https://github.com/takeiteasy/cccc/issues/150)).
 - A refused line, a use of a never-defined function included, leaves nothing
   behind: a function it defined from a prototype is only a prototype again.
   Hitting a hard resource limit such as data-segment overflow ends the process.

@@ -333,7 +333,8 @@ static bool has_old_definition_in(Obj *old_head, const char *key) {
 
 // quiet_noop: a file with nothing to redefine prints nothing (--watch reloads
 // every file of the program on each change).
-static int reload_file(VirtualMachine *vm, const char *path, bool quiet_noop) {
+static int reload_locked(VirtualMachine *vm, const char *path,
+                         bool quiet_noop) {
     if (vm->dbg.host_fault_signal) {
         fprintf(stderr, "error: cannot reload after a host fault; execution "
                         "cannot resume\n");
@@ -480,6 +481,13 @@ done:
         hashmap_deinit_borrowed(&fresh->var_map);
         hashmap_deinit_borrowed(&fresh->tag_map);
     }
+    return rc;
+}
+
+static int reload_file(VirtualMachine *vm, const char *path, bool quiet_noop) {
+    bool entered = cccc_main_enter(vm);
+    int  rc      = reload_locked(vm, path, quiet_noop);
+    cccc_main_leave(vm, entered);
     return rc;
 }
 

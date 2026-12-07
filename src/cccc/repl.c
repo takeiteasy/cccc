@@ -465,8 +465,6 @@ static void repl_print_pending_error(VirtualMachine *vm) {
 // rather than a comptime AST-node result.
 // ---------------------------------------------------------------------
 
-// TODO(#145): a thread that has run leaves its own stack in the VM, so the
-// next evaluation crashes.
 void cc_expr_exec_wrapper(VirtualMachine *vm, Obj *fn, long long *out_i,
                           double *out_f) {
     Pc         saved_pc = vm->pc;
@@ -484,9 +482,13 @@ void cc_expr_exec_wrapper(VirtualMachine *vm, Obj *fn, long long *out_i,
     vm->pc                = (Pc)obj_fn(fn)->code_addr;
 
     cc_running_vm         = vm;
-    cccc_gil_acquire(vm);
+    // A second level would stay held across a blocking call.
+    bool held = cccc_gil_held(vm);
+    if (!held)
+        cccc_gil_acquire(vm);
     int rc = vm_eval(vm);
-    cccc_gil_release(vm);
+    if (!held)
+        cccc_gil_release(vm);
     cc_running_vm = NULL;
 
     if (rc == CCCC_HOST_SIGNAL_RC)
@@ -555,7 +557,8 @@ static void repl_cmd_type(VirtualMachine *vm, char *arg) {
         return;
     }
 
-    CcExprSnapshot snap = cc_expr_snapshot(vm);
+    bool           entered = cccc_main_enter(vm);
+    CcExprSnapshot snap    = cc_expr_snapshot(vm);
     jmp_buf        jb;
     jmp_buf       *saved_jmp_buf = vm->error_jmp_buf;
     vm->error_jmp_buf            = &jb;
@@ -579,6 +582,7 @@ static void repl_cmd_type(VirtualMachine *vm, char *arg) {
         repl_print_pending_error(vm);
         cc_expr_snapshot_restore(vm, &snap);
     }
+    cccc_main_leave(vm, entered);
 }
 
 static void repl_process_unit(VirtualMachine *vm, const char *text);
@@ -657,7 +661,8 @@ char *cc_repl_read_unit_stdin(const char *prompt) {
 // `decls_only`, an expression is an error.
 static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
                          bool expand_macros, long long *result) {
-    CcExprSnapshot snap = cc_expr_snapshot(vm);
+    bool           entered = cccc_main_enter(vm);
+    CcExprSnapshot snap    = cc_expr_snapshot(vm);
     jmp_buf        jb;
     jmp_buf       *saved_jmp_buf = vm->error_jmp_buf;
     vm->error_jmp_buf            = &jb;
@@ -721,6 +726,7 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
         vm->compiler.current_fn = saved_fn;
         vm->compiler.locals     = saved_locals;
         cc_expr_snapshot_discard(&snap);
+        cccc_main_leave(vm, entered);
         return 0;
     }
     vm->error_jmp_buf       = saved_jmp_buf;
@@ -729,6 +735,7 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
     // Discard first: it finds the refused bodies by their code addresses.
     cc_code_discard(vm, &mark);
     cc_expr_snapshot_restore(vm, &snap);
+    cccc_main_leave(vm, entered);
     return 1;
 }
 
@@ -798,6 +805,8 @@ void cc_repl_init(VirtualMachine *vm) {
 }
 
 void cc_run_repl(VirtualMachine *vm) {
+    // TODO(#150): no C library function is registered, so `cccc -r` can call
+    // none.
     cc_repl_init(vm);
 
     printf("CCCC interactive REPL. Type :help for session commands, :quit to "
@@ -855,4 +864,13 @@ void cc_run_repl(VirtualMachine *vm) {
             repl_process_unit(vm, unit);
         free(unit);
     }
+
+    // As exit() does, end without waiting for threads still running; the VM
+    // cannot be torn down under them. A held GIL means one is running.
+    if (!cccc_gil_try_acquire(vm))
+        exit(0);
+    cccc_pthread_main_reclaim(vm);
+    if (cccc_pthread_any_live(vm))
+        exit(0);
+    cccc_gil_release(vm);
 }

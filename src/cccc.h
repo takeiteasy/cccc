@@ -5002,7 +5002,8 @@ int cc_debug_fix(VirtualMachine *vm, const char *name, const char *src);
              and supports session commands (:help, :quit, :type, :load).
              A failed parse rolls back the session's symbol-table state
              rather than corrupting it. Returns when the session ends
-             (:quit or EOF on stdin).
+             (:quit or EOF on stdin), unless a guest thread is still running,
+             when the process exits with status 0.
 */
 void cc_run_repl(VirtualMachine *vm);
 

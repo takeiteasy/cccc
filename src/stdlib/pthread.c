@@ -83,7 +83,6 @@ struct PthreadState {
 typedef struct {
     ExecState     exec;
     ThreadRecord *active;
-    char         *tls;
     int           released;
 } MainSnapshot;
 
@@ -164,22 +163,26 @@ void cccc_pthread_main_released(VirtualMachine *vm, const ExecState *exec) {
         return;
     snap->exec     = *exec;
     snap->active   = vm->active_thread;
-    snap->tls      = vm->current_tls_seg;
     snap->released = 1;
 }
 
-// Main is unwinding out of a test while it still holds the GIL: keep its
-// state before other threads can overwrite the VM's.
-void cccc_pthread_main_unwinding(VirtualMachine *vm) {
-    if (t_self_rec || !vm->thread_epoch || !vm->test_threads)
+// Main still holds the GIL: keep its state before other threads can overwrite
+// the VM's.
+void cccc_pthread_main_park(VirtualMachine *vm) {
+    if (t_self_rec)
         return;
     MainSnapshot *snap = vm->main_snapshot;
     if (!snap && !(snap = vm->main_snapshot = calloc(1, sizeof(*snap))))
         return;
     cccc_exec_state_save(vm, &snap->exec);
     snap->active   = vm->active_thread;
-    snap->tls      = vm->current_tls_seg;
     snap->released = 1;
+}
+
+// Main is unwinding out of a test.
+void cccc_pthread_main_unwinding(VirtualMachine *vm) {
+    if (vm->thread_epoch && vm->test_threads)
+        cccc_pthread_main_park(vm);
 }
 
 // Start of a top-level run on main: a worker that ran since main last held
@@ -190,7 +193,9 @@ void cccc_pthread_main_reclaim(VirtualMachine *vm) {
         return;
     cccc_exec_state_restore(vm, &snap->exec);
     vm->active_thread   = snap->active;
-    vm->current_tls_seg = snap->tls;
+    // Not snapshotted: a reload can give main its first thread-local while the
+    // snapshot is parked.
+    vm->current_tls_seg = vm->main_tls_seg;
     snap->released      = 0;
 }
 
