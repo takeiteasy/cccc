@@ -2481,6 +2481,7 @@ Scope *cc_parse_file_isolated(VirtualMachine *vm, Token *tok) {
     vm->compiler.locals     = NULL;
 
     // A parse error puts the session state back before it propagates.
+    // TODO(#133): after one in a parameter list, later parses ignore weak.
     jmp_buf  jb;
     jmp_buf *saved_jb = vm->error_jmp_buf;
     vm->error_jmp_buf = &jb;

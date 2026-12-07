@@ -31,8 +31,8 @@ reloaded app.c: 1 changed, 2 unchanged, 0 new
 count=20
 ```
 
-- **Refused reloads** (a parse error, a changed signature or struct layout) print
-  the error. The old code keeps running and the next save tries again.
+- **Refused reloads** (a parse error, a changed signature or struct layout, a use
+  of a function or global that is never defined) print the error. The old code keeps running and the next save tries again.
 - **Headers:** saving a header reloads the files that include it, directly or
   through another header; unchanged functions are skipped, so only the ones the
   edit touches are redefined. A header a reload starts to include is watched
@@ -44,9 +44,6 @@ count=20
   the old code keeps running. Limitation: a save that changes comptime code in a
   file whose file-scope calls take arguments is refused
   ([#130](https://github.com/takeiteasy/cccc/issues/130)).
-- **Undefined functions:** Limitation: a save that calls a function that is never
-  defined ends the program
-  ([#131](https://github.com/takeiteasy/cccc/issues/131)).
 - **Blocking calls:** a program inside `read`, `sleep` or another blocking call
   picks up a reload when the call returns.[^gil]
 - **Under `-g`:** a save made while the debugger is at its prompt is applied

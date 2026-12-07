@@ -104,6 +104,7 @@ static void emit_one_cleanup(VirtualMachine *vm, CleanupVar *cv, bool early) {
     vm->compiler.call_patches[vm->compiler.num_call_patches].location = patch;
     vm->compiler.call_patches[vm->compiler.num_call_patches].function =
         cv->cleanup_fn;
+    vm->compiler.call_patches[vm->compiler.num_call_patches].tok = cv->var->tok;
     vm->compiler.num_call_patches++;
     cleanup_range_close(vm, cv->var, early);
     reset_temp_regs();
@@ -748,6 +749,9 @@ void gen_addr(VirtualMachine *vm, Node *node, int dest_reg) {
                 vm->compiler
                     .func_addr_patches[vm->compiler.num_func_addr_patches]
                     .function = node->var;
+                vm->compiler
+                    .func_addr_patches[vm->compiler.num_func_addr_patches]
+                    .tok = node->tok;
                 vm->compiler.num_func_addr_patches++;
             } else if (node->var->is_local) {
                 // Check if this is a captured variable accessed from within a

@@ -1136,6 +1136,16 @@ void cc_code_mark_end(VirtualMachine *vm, CcCodeMark *mark, int new_fns,
     mark->new_vars          = new_vars;
 }
 
+// Unwinds to a reload or the REPL when one is listening. Without a handler,
+// error_tok() can exit before printing a collected diagnostic.
+_Noreturn void cc_undefined_error(VirtualMachine *vm, Token *tok,
+                                  const char *fmt, const char *name) {
+    if (vm->error_jmp_buf && tok && tok->file)
+        error_tok(vm, tok, (char *)fmt, name);
+    error((char *)fmt, name);
+    abort();
+}
+
 void cc_repl_compile_new_marked(VirtualMachine *vm, Obj *old_head,
                                 CcCodeMark *mark) {
     cc_reset_intrinsic_stubs();
@@ -1251,9 +1261,10 @@ void cc_repl_compile_new_marked(VirtualMachine *vm, Obj *old_head,
         if (repl_fn_needs_compile(v, is_new))
             num_new_fns++;
     }
+    Obj **farr = NULL;
     if (num_new_fns > 0) {
-        Obj **farr = alloca((size_t)num_new_fns * sizeof(Obj *));
-        int   idx  = num_new_fns - 1;
+        farr      = alloca((size_t)num_new_fns * sizeof(Obj *));
+        int   idx = num_new_fns - 1;
         is_new     = true;
         for (Obj *v = vm->compiler.globals; v; v = v->next) {
             is_new = is_new && v != old_head;
@@ -1292,19 +1303,24 @@ void cc_repl_compile_new_marked(VirtualMachine *vm, Obj *old_head,
                 hashmap_put(&fn_defs, fn->name, fn);
         }
 
-        for (int i = call_patch_start; i < vm->compiler.num_call_patches; i++) {
-            Obj        *target  = vm->compiler.call_patches[i].function;
-            const char *fn_name = obj_external_name(target);
-            Pc          loc     = vm->compiler.call_patches[i].location;
+        Obj   *missing     = NULL;
+        Token *missing_tok = NULL;
 
-            Obj        *fn_def  = find_function_definition_for_patch(
+        for (int i = call_patch_start; i < vm->compiler.num_call_patches; i++) {
+            Obj *target = vm->compiler.call_patches[i].function;
+            Pc   loc    = vm->compiler.call_patches[i].location;
+
+            Obj *fn_def = find_function_definition_for_patch(
                 &fn_defs, &static_defs, target);
             if (!fn_def) {
                 int ffi_idx = ffi_index_for_obj(vm, target);
                 if (ffi_idx >= 0)
                     continue; // FFI - not handled via CALL
-                // TODO(#131): this ends a program a reload should keep running.
-                error("undefined function: %s", fn_name);
+                if (!missing) {
+                    missing     = target;
+                    missing_tok = vm->compiler.call_patches[i].tok;
+                }
+                continue;
             }
             vm->text_seg[loc] = (Pc)obj_fn(fn_def)->code_addr;
         }
@@ -1326,8 +1342,12 @@ void cc_repl_compile_new_marked(VirtualMachine *vm, Obj *old_head,
                     cc_write_i64_at(vm, loc, CCCC_FFI_TOKEN_BASE - ffi_idx);
                 else if (stub)
                     cc_write_i64_at(vm, loc, cc_pc_to_byte_offset(stub));
-                else
-                    error("undefined function: %s", obj_external_name(target));
+                else if (cc_is_weak_undefined(vm, target))
+                    cc_write_i64_at(vm, loc, 0);
+                else if (!missing) {
+                    missing     = target;
+                    missing_tok = vm->compiler.func_addr_patches[i].tok;
+                }
             }
         }
 
@@ -1335,10 +1355,10 @@ void cc_repl_compile_new_marked(VirtualMachine *vm, Obj *old_head,
 
         hashmap_deinit(&static_defs);
 
-        // Only now is each new body fully patched and safe to jump into.
-        for (int i = 0; i < num_new_fns; i++)
-            if (obj_fn(farr[i])->reload_of)
-                redirect_function_entry(vm, farr[i]);
+        if (missing)
+            cc_undefined_error(vm, missing_tok ? missing_tok : missing->tok,
+                               "undefined function: %s",
+                               obj_external_name(missing));
     }
 
     if (mark && mark->in_hole)
@@ -1347,6 +1367,11 @@ void cc_repl_compile_new_marked(VirtualMachine *vm, Obj *old_head,
     // Only this unit's globals: re-applying an older initializer would
     // overwrite whatever the program has stored there since.
     apply_global_relocations(vm, vm->compiler.globals, old_head);
+
+    // Nothing above can refuse now, so each new body is safe to jump into.
+    for (int i = 0; i < num_new_fns; i++)
+        if (obj_fn(farr[i])->reload_of)
+            redirect_function_entry(vm, farr[i]);
 
     cc_build_source_index(vm);
 

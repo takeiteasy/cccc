@@ -297,6 +297,39 @@ static void test_file_scope_global_reload(const char *dir) {
     reap(&c);
 }
 
+// A save that calls a function that is never defined leaves the program
+// running.
+static void test_undefined_reload(const char *dir) {
+    static const char *FMT =
+        "#include <stdio.h>\n#include <threads.h>\n#include <time.h>\n"
+        "int nowhere(void);\n"
+        "int pad(void) { return %s; }\n"
+        "int main(void) {\n"
+        "    for (int i = 0; i < 400; i++) {\n"
+        "        printf(\"g=%%d\\n\", pad());\n"
+        "        fflush(stdout);\n"
+        "        thrd_sleep(&(struct timespec){0, 50000000}, 0);\n"
+        "    }\n"
+        "    return 0;\n"
+        "}\n";
+    char src[2048];
+    snprintf(src, sizeof src, FMT, "1");
+    write_file(dir, "ud.c", src);
+    char *argv[] = {cccc, "--watch", "ud.c", NULL};
+    Child c;
+    spawn(&c, dir, argv);
+    long at = EXPECT(&c, "g=1\n", 0, "undefined: first run");
+    snprintf(src, sizeof src, FMT, "nowhere()");
+    write_file(dir, "ud.c", src);
+    at = EXPECT(&c, "undefined function: nowhere", (size_t)at,
+                "undefined: reported");
+    at = EXPECT(&c, "g=1\n", (size_t)at, "undefined: old code runs");
+    snprintf(src, sizeof src, FMT, "3");
+    write_file(dir, "ud.c", src);
+    EXPECT(&c, "g=3\n", (size_t)at, "undefined: fixed save reloads");
+    reap(&c);
+}
+
 // Two files share a header; saving a header reloads the file that includes
 // it, also a header that file only started to include after an earlier reload.
 static void test_header_reload(const char *dir) {
@@ -530,6 +563,7 @@ int main(void) {
     test_hot_reload(root);
     test_refused_reload(root);
     test_comptime_error_reload(root);
+    test_undefined_reload(root);
     test_file_scope_global_reload(root);
     test_comptime_reload(root);
     test_header_reload(root);

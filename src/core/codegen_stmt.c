@@ -281,6 +281,9 @@ void gen_stmt(VirtualMachine *vm, Node *node) {
                         .location = tco_patch;
                     vm->compiler.call_patches[vm->compiler.num_call_patches]
                         .function = tco_fn;
+                    // The return can be synthesized, as in a REPL expression.
+                    vm->compiler.call_patches[vm->compiler.num_call_patches]
+                        .tok = node->lhs->tok;
                     vm->compiler.num_call_patches++;
                     return;
                 }

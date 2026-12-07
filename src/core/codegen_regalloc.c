@@ -265,10 +265,14 @@ void apply_global_relocations(VirtualMachine *vm, Obj *prog, Obj *stop) {
                         // -c: the host linker resolves the symbol.
                         if (!stub && vm->compiler.compile_only)
                             continue;
-                        if (!stub)
-                            error("unsupported relocation to undefined "
-                                  "function: %s",
-                                  target->name);
+                        if (!stub) {
+                            hashmap_deinit_borrowed(&index);
+                            cc_undefined_error(
+                                vm, var->tok,
+                                "unsupported relocation to undefined "
+                                "function: %s",
+                                target->name);
+                        }
                     } else {
                         long long slot  = var->offset + rel->offset;
                         long long token = CCCC_FFI_TOKEN_BASE - ffi_idx;
@@ -310,8 +314,11 @@ void apply_global_relocations(VirtualMachine *vm, Obj *prog, Obj *stop) {
                 }
                 if (!target->is_definition && !target->is_tentative &&
                     !target->init_data && !vm->compiler.compile_only &&
-                    !target->is_weak)
-                    error("undefined global: %s", target->name);
+                    !target->is_weak) {
+                    hashmap_deinit_borrowed(&index);
+                    cc_undefined_error(vm, var->tok, "undefined global: %s",
+                                       target->name);
+                }
                 segment       = 0;
                 target_offset = target->offset;
                 value = (long long)(vm->data_seg + target_offset + rel->addend);

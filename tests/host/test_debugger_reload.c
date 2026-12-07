@@ -160,6 +160,43 @@ static void test_refusals(void) {
     CHECK(cc_debug_reload(&vm, other) != 0, "foreign file refused");
 }
 
+#define UNDEF_HEAD                                                             \
+    "int nowhere(void);\n"                                                     \
+    "[[gnu::weak]] int maybe(void);\n"
+
+static void test_undefined(void) {
+    char *p = write_file("u.c", UNDEF_HEAD "int pad(void) { return 0; }\n");
+    load(p);
+
+    const char *bad[] = {
+        "int pad(void) { return nowhere(); }\n",
+        "int pad(void) { int (*f)(void) = nowhere; return f != 0; }\n",
+        "int (*gp)(void) = nowhere;\nint pad(void) { return 1; }\n",
+        "extern int gone_g;\nint *gq = &gone_g;\n"
+        "int pad(void) { return 1; }\n",
+    };
+    for (int i = 0; i < 4; i++) {
+        char text[512];
+        snprintf(text, sizeof(text), UNDEF_HEAD "%s", bad[i]);
+        write_file("u.c", text);
+        CHECK(cc_debug_reload(&vm, p) != 0, "undefined function refused: %d",
+              i);
+        CHECK(vm.error_count == 0, "diagnostics are cleared");
+        CHECK(eval("pad()") == 0, "the old body stays: %d", i);
+    }
+    long long v;
+    CHECK(cc_repl_eval(&vm, "int u(void) { return nowhere(); }", &v) != 0,
+          "undefined function in a declaration rejected");
+    CHECK(cc_repl_eval(&vm, "nowhere()", &v) != 0,
+          "undefined function in an expression rejected");
+    CHECK(eval("pad()") == 0, "the session continues");
+
+    write_file("u.c",
+               UNDEF_HEAD "int pad(void) { return maybe ? 1 : 2; }\n");
+    CHECK(cc_debug_reload(&vm, p) == 0, "weak undefined function reloads");
+    CHECK(eval("pad()") == 2, "a weak undefined function is null");
+}
+
 // A program compiled from a file, which reloads itself from a host hook
 // while it runs. main is the running frame and stays in its old body.
 static const char *hook_path;
@@ -679,6 +716,7 @@ int main(void) {
     cc_repl_init(&vm);
 
     test_changed_and_kept();
+    test_undefined();
     test_refusals();
     cc_destroy(&vm);
     test_running_program();

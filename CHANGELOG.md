@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: a `--watch` or debugger `reload`, or a REPL line, that uses a function or global that is never defined is refused with an error at the use, instead of ending the process.
+
 - Fixed: `--watch` and the debugger `reload` accept a file whose file-scope call names a runtime global or function, `static` and `constexpr` ones and those added by the same edit included.
 
 - Fixed: an error from a comptime builtin during a `--watch` or debugger `reload` is reported and the program keeps running, instead of ending it with a comptime memory fault.

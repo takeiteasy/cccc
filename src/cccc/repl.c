@@ -625,6 +625,7 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
             case REPL_UNIT_DECL:
                 if (expand_macros)
                     cc_session_expand_macros(vm, snap.globals_head);
+                // TODO(#134): a refused unit leaves its code and data behind.
                 cc_repl_compile_new(vm, snap.globals_head);
                 break;
 

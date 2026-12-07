@@ -3471,8 +3471,9 @@ typedef struct Compiler {
     // to the entries, a count, and a capacity.  No hard ceiling; very large
     // translation units (e.g. minilua 31k lines) grow gracefully.
     struct {
-        Pc   location; // Location in text segment to patch
-        Obj *function; // Function to call
+        Pc     location; // Location in text segment to patch
+        Obj   *function; // Function to call
+        Token *tok;      // Call site
     }  *call_patches;
     int num_call_patches;
     int call_patches_cap;
@@ -3492,8 +3493,9 @@ typedef struct Compiler {
 
     // Function address patches for function pointers
     struct {
-        Pc   location; // Location of IMM operand to patch
-        Obj *function; // Function whose address to use
+        Pc     location; // Location of IMM operand to patch
+        Obj   *function; // Function whose address to use
+        Token *tok;      // Use site
     }  *func_addr_patches;
     int num_func_addr_patches;
     int func_addr_patches_cap;

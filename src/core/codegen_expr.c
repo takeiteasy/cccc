@@ -289,6 +289,9 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                 vm->compiler
                     .func_addr_patches[vm->compiler.num_func_addr_patches]
                     .function = node->var;
+                vm->compiler
+                    .func_addr_patches[vm->compiler.num_func_addr_patches]
+                    .tok = node->tok;
                 vm->compiler.num_func_addr_patches++;
             } else {
                 if (is_promoted_local(vm, node->var) ||
@@ -2242,6 +2245,8 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                             .location = patch;
                         vm->compiler.call_patches[vm->compiler.num_call_patches]
                             .function = fn;
+                        vm->compiler.call_patches[vm->compiler.num_call_patches]
+                            .tok = node->tok;
                         vm->compiler.num_call_patches++;
                     }
                 }
@@ -2733,6 +2738,8 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                 .location = invoke_addr_loc;
             vm->compiler.func_addr_patches[vm->compiler.num_func_addr_patches]
                 .function = node_misc(node)->block_fn;
+            vm->compiler.func_addr_patches[vm->compiler.num_func_addr_patches]
+                .tok = node->tok;
             vm->compiler.num_func_addr_patches++;
 
             // Store invoke pointer at descriptor[0]
