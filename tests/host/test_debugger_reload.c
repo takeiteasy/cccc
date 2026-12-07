@@ -521,6 +521,13 @@ static long long ct_hook(void) {
              val42);
     write_ct(both, "val()", "3", "failm();");
     CHECK(cc_debug_reload(&vm, ct_path) != 0, "MacroErrorAt without a node");
+    snprintf(both, sizeof(both),
+             "%s[[cccc::comptime]] void failp(void) { PublishNode("
+             "MakeFunction(\"pk\", GetType(\"int\"))); "
+             "PublishNode(GlobalVar(\"pk\", GetType(\"int\"))); }\n",
+             val42);
+    write_ct(both, "val()", "3", "failp();");
+    CHECK(cc_debug_reload(&vm, ct_path) != 0, "PublishNode conflict");
     CHECK(vm.error_count == 0, "diagnostics are cleared");
     CHECK(eval("f()") == 42, "the session survives builtin errors");
 

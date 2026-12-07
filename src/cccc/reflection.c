@@ -555,14 +555,10 @@ Type *__builtin_ast_get_type(const char *name) {
     // FindType(name)/TypeExists(name) remain the probing entry points that
     // return NULL/false on a miss (they share this same lookup path).
     VirtualMachine *vm = __builtin_current_vm;
-    if (vm && vm->compiler.macro_call_tok)
-        error_tok(vm, vm->compiler.macro_call_tok,
+    builtin_error(vm,
                   "GetType: unknown type name '%s'; use FindType(name) or "
                   "TypeExists(name) to probe for an optional type",
                   name);
-    error("GetType: unknown type name '%s'; use FindType(name) or "
-          "TypeExists(name) to probe for an optional type",
-          name);
 }
 
 CC_BUILTIN(__builtin_ast_type_kind, 1);
@@ -2062,14 +2058,10 @@ Node *__builtin_ast_var_ref(const char *name) {
         error_tok(vm, vm->compiler.macro_call_tok,
                   "MakeVarRef: '%s' is static or constexpr in another input",
                   name);
-    if (vm->compiler.macro_call_tok)
-        error_tok(vm, vm->compiler.macro_call_tok,
+    builtin_error(vm,
                   "MakeVarRef: unknown variable '%s'; use FindGlobal(name) to "
                   "probe for an optional global",
                   name);
-    error("MakeVarRef: unknown variable '%s'; use FindGlobal(name) to probe "
-          "for an optional global",
-          name);
 }
 
 CC_BUILTIN(__builtin_ast_param_ref, 2);
@@ -3093,16 +3085,11 @@ Obj *__builtin_ast_function(const char *name, Type *return_type) {
     }
 
     if (existing) {
-        if (existing->is_definition) {
-            if (vm->compiler.macro_call_tok)
-                error_tok(vm, vm->compiler.macro_call_tok,
+        if (existing->is_definition)
+            builtin_error(vm,
                           "expected unique generated function name, got "
                           "existing definition '%s'",
                           name);
-            error("expected unique generated function name, got existing "
-                  "definition '%s'",
-                  name);
-        }
 
         // Update existing forward declaration to be a definition
         existing->is_definition      = true;
@@ -3170,14 +3157,12 @@ Node *__builtin_ast_publish(Obj *obj, Token *tok) {
             if (obj->is_function && node->var && node->var->is_function)
                 return reflect_noop_node(vm);
 
-            // TODO(#139): without a token this ends a running program.
+            const char *fmt = "conflicting declaration for generated %s '%s'";
+            const char *kind =
+                obj->is_function ? "function" : "global variable";
             if (tok)
-                error_tok(vm, tok,
-                          "conflicting declaration for generated %s '%s'",
-                          obj->is_function ? "function" : "global variable",
-                          obj->name);
-            error("conflicting declaration for generated %s '%s'",
-                  obj->is_function ? "function" : "global variable", obj->name);
+                error_tok(vm, tok, (char *)fmt, kind, obj->name);
+            builtin_error(vm, fmt, kind, obj->name);
         }
     }
 
@@ -3449,15 +3434,13 @@ static void claim_locals(VirtualMachine *vm, Obj *fn, LocalWalk *w,
     }
     if (!stray)
         return;
-    const char *in = owner->name ? owner->name : "<anonymous>";
-    char       *fmt =
+    builtin_error(
+        vm,
         "FnSetBody: local '%s' was declared for function '%s' while building "
         "it from inside function '%s'; wrap the call in WithFn(%s) { "
-        "FnSetBody(...); }";
-    if (vm->compiler.macro_call_tok)
-        error_tok(vm, vm->compiler.macro_call_tok, fmt, stray->name, fn->name,
-                  in, fn->name);
-    error(fmt, stray->name, fn->name, in, fn->name);
+        "FnSetBody(...); }",
+        stray->name, fn->name, owner->name ? owner->name : "<anonymous>",
+        fn->name);
 }
 
 static void adopt_body_locals(VirtualMachine *vm, Obj *fn) {
