@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: a refused REPL declaration, `:load` or debugger `fix` gives back the code and data it emitted, and a prototype it had defined is only a prototype again, so calling it reports an undefined function instead of hanging.
+
 - Fixed: a `--watch` or debugger `reload` that changes a comptime function or variable refuses a file-scope call that names another input's `static`, as a build does, instead of binding it.
 
 - Fixed: a function built from a file-scope call gets exactly the locals its body uses. A body quoted before `WithFn` no longer crashes the program, and quoting two bodies before `FnSetBody` no longer gives one function the other's locals (an undeclared identifier under `-c=native`).

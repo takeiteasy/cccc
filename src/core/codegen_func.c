@@ -1180,6 +1180,8 @@ void cc_repl_compile_new_marked(VirtualMachine *vm, Obj *old_head,
     if (mark)
         cc_code_mark_begin(vm, mark);
 
+    // TODO(#137): a definition completing an earlier unit's `extern` is not
+    // among these, so it is never initialized.
     // Count and collect the new non-function globals, oldest-first (the list
     // is built by prepending, so walking old_head..globals gives newest-first).
     int num_new_vars = 0;

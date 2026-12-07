@@ -361,6 +361,20 @@ CcExprSnapshot cc_expr_snapshot(VirtualMachine *vm) {
     snap.tags_head    = sc->tags;
     snap.globals_head = vm->compiler.globals;
     snap.locals_head  = vm->compiler.locals;
+    snap.bodiless     = NULL;
+    snap.num_bodiless = 0;
+    for (Obj *o = snap.globals_head; o; o = o->next) {
+        if (!o->is_function || obj_fn(o)->body)
+            continue;
+        // Doubles at each power of two.
+        if (!(snap.num_bodiless & (snap.num_bodiless - 1))) {
+            int cap       = snap.num_bodiless ? snap.num_bodiless * 2 : 1;
+            snap.bodiless = realloc(snap.bodiless, (size_t)cap * sizeof(Obj *));
+            if (!snap.bodiless)
+                error("out of memory for a snapshot");
+        }
+        snap.bodiless[snap.num_bodiless++] = o;
+    }
     return snap;
 }
 
@@ -369,6 +383,7 @@ CcExprSnapshot cc_expr_snapshot(VirtualMachine *vm) {
 void cc_expr_snapshot_discard(CcExprSnapshot *snap) {
     repl_hashmap_discard_borrowed(&snap->var_map_snap);
     repl_hashmap_discard_borrowed(&snap->tag_map_snap);
+    free(snap->bodiless);
 }
 
 // Restore scope/globals/locals to the state captured by cc_expr_snapshot,
@@ -383,6 +398,15 @@ void cc_expr_snapshot_restore(VirtualMachine *vm, CcExprSnapshot *snap) {
     sc->tags             = snap->tags_head;
     vm->compiler.globals = snap->globals_head;
     vm->compiler.locals  = snap->locals_head;
+    for (int i = 0; i < snap->num_bodiless; i++) {
+        Obj *fn = snap->bodiless[i];
+        if (!fn->is_definition && !obj_fn(fn)->body)
+            continue;
+        fn->is_definition             = false;
+        obj_fn_mut(vm, fn)->body      = NULL;
+        obj_fn_mut(vm, fn)->code_addr = 0;
+    }
+    free(snap->bodiless);
 }
 
 static void repl_print_pending_error(VirtualMachine *vm) {
@@ -605,8 +629,7 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
     Obj *saved_locals       = vm->compiler.locals;
     vm->compiler.current_fn = NULL;
     vm->compiler.locals     = NULL;
-    CcCodeMark    mark         = {0};
-    volatile bool is_expr_unit = false;
+    CcCodeMark mark         = {0};
 
     if (setjmp(jb) == 0) {
         Token *tok = tokenize_string(vm, repl_unit_name, text);
@@ -625,8 +648,7 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
             case REPL_UNIT_DECL:
                 if (expand_macros)
                     cc_session_expand_macros(vm, snap.globals_head);
-                // TODO(#134): a refused unit leaves its code and data behind.
-                cc_repl_compile_new(vm, snap.globals_head);
+                cc_repl_compile_new_marked(vm, snap.globals_head, &mark);
                 break;
 
             case REPL_UNIT_EXPR: {
@@ -637,7 +659,6 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
                 Obj        *fn   = __builtin_ast_function(name, expr_node->ty);
                 Node       *ret  = __builtin_ast_return(expr_node);
                 __builtin_ast_function_set_body(fn, ret);
-                is_expr_unit = true;
                 cc_repl_compile_new_marked(vm, snap.globals_head, &mark);
                 mark.confined  = cc_wrapper_is_confined(vm, fn, result == NULL);
 
@@ -667,8 +688,7 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
     vm->compiler.current_fn = saved_fn;
     repl_print_pending_error(vm);
     cc_expr_snapshot_restore(vm, &snap);
-    if (is_expr_unit)
-        cc_code_discard(vm, &mark);
+    cc_code_discard(vm, &mark);
     return 1;
 }
 

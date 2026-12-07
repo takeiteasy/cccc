@@ -4773,6 +4773,8 @@ typedef struct {
     TagScopeNode *tags_head;
     Obj          *globals_head;
     Obj          *locals_head;
+    Obj         **bodiless; // prototypes, which a definition completes in place
+    int           num_bodiless;
 } CcExprSnapshot;
 
 /*!

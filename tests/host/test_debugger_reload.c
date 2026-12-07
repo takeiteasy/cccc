@@ -191,6 +191,23 @@ static void test_undefined(void) {
           "undefined function in an expression rejected");
     CHECK(eval("pad()") == 0, "the session continues");
 
+    // A refused declaration gives back its code and data, and a prototype it
+    // completed is a prototype again.
+    CHECK(cc_redefine_function(&vm, "int pro(void);") == 0, "prototype");
+    Pc    text = vm.text_ptr;
+    char *data = vm.data_ptr;
+    CHECK(cc_redefine_function(
+              &vm, "int ug = 7;\n"
+                   "int pro(void) { return nowhere() + ug + *\"x\"; }") != 0,
+          "undefined function refused with data");
+    CHECK(vm.text_ptr == text, "refused code is given back");
+    CHECK(vm.data_ptr == data, "refused data is given back");
+    CHECK(cc_repl_eval(&vm, "pro()", &v) != 0,
+          "the refused definition is not callable");
+    CHECK(cc_redefine_function(&vm, "int pro(void) { return 5; }") == 0,
+          "defined after a refusal");
+    CHECK(eval("pro()") == 5, "the later definition runs");
+
     write_file("u.c",
                UNDEF_HEAD "int pad(void) { return maybe ? 1 : 2; }\n");
     CHECK(cc_debug_reload(&vm, p) == 0, "weak undefined function reloads");
