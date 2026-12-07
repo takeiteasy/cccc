@@ -19,6 +19,10 @@ L'\x'
 #define DROP(x) 0
 #define STR(x) #x
 
+// Neither names a pragma.
+_Pragma("")
+_Pragma("\x")
+
 [[cccc::test(return = 42)]]
 int test_stringized_and_dropped_arguments(void) {
     if (DROP("\x") != 0)

@@ -92,6 +92,7 @@ static bool try_decode_utf8(char **new_pos, char *p, uint32_t *out) {
 
 uint32_t decode_utf8(VirtualMachine *vm, char **new_pos, char *p) {
     uint32_t c;
+    // TODO(#158): also an error in text a false #if skips.
     if (!try_decode_utf8(new_pos, p, &c))
         error_at(vm, p, "invalid UTF-8 sequence");
     return c;

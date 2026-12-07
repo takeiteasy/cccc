@@ -6423,7 +6423,8 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                                           tok->file->file_no, content));
                 tok = tok->next;
                 tok = skip(vm, tok, ")");
-                handle_pragma_body(vm, pragma_toks, op, &cur);
+                if (pragma_toks->kind != TK_EOF)
+                    handle_pragma_body(vm, pragma_toks, op, &cur);
                 continue;
             }
 

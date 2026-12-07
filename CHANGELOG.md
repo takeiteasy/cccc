@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: `_Pragma("")` no longer crashes.
+
 - Fixed: `-X`/`--no-preprocess` compiles programs with keywords, numbers and adjacent string literals.
 
 - Fixed: a `\x` escape with no digits is accepted in a skipped `#if` block, an unused `#define` or a stringized argument.
