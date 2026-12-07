@@ -166,6 +166,17 @@ static void test_reload_sizes_array(void) {
     CHECK(eval("sz_put()") == 9, "the neighbour is untouched");
 }
 
+static void test_reload_keeps_file_names(void) {
+    char *p = write_file("own.c", "int own(void) { return 1; }\n");
+    load(p);
+    write_file("own.c", "int own(void) { return 2; }\n"
+                        "int own_added(void) { return 3; }\n");
+    CHECK(cc_debug_reload(&vm, p) == 0, "reload adds a function");
+    char *other = write_file("stranger.c", "int stranger(void) { return 1; }\n");
+    CHECK(cc_debug_reload(&vm, other) != 0,
+          "the added function does not make another file part of the program");
+}
+
 static void test_refusals(void) {
     char *p = write_file("b.c", "struct P { int x; };\n"
                                 "int gv = 4;\n"
@@ -943,6 +954,7 @@ int main(void) {
     test_reload_adds_initializer();
     test_reload_adds_storage();
     test_reload_sizes_array();
+    test_reload_keeps_file_names();
     test_refusals();
     cc_destroy(&vm);
     test_running_program();

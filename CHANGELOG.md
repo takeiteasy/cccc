@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: after a `--watch` or debugger `reload` added a function or variable, reloading an unrelated file could accept it as part of the program.
+
 - Fixed: a REPL variable declared `extern` or without an initializer takes the initializer of a later definition, and a refused declaration leaves its names free to declare again.
 
 - Fixed: a REPL or `:load` line can complete the type of an earlier incomplete variable (an array size or a struct), up to 1 MiB, instead of overwriting other variables. The variable keeps its address.

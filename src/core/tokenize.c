@@ -2294,8 +2294,9 @@ static void convert_universal_chars(VirtualMachine *vm, char *p) {
 static File *add_input_file(VirtualMachine *vm, char *path, char *contents) {
     // A path read again replaces its entry rather than growing input_files.
     intptr_t slot = (intptr_t)hashmap_get(&vm->compiler.input_file_slots, path);
-    File *file = new_file(vm, path, slot ? (int)slot : vm->compiler.file_no + 1,
-                          contents);
+    // The caller's path may not outlive the Objs that name this file.
+    File *file = new_file(vm, arena_strdup(vm, path),
+                          slot ? (int)slot : vm->compiler.file_no + 1, contents);
     if (slot) {
         vm->compiler.input_files[slot - 1] = file;
         return file;
