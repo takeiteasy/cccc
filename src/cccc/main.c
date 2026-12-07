@@ -2012,19 +2012,30 @@ int main(int argc, const char *argv[]) {
             case 'J':
                 output_ffi_decls = 1;
                 break;
-            case '?':
-                // TODO(#152): an unknown short option sets optopt too.
-                if (optopt)
+            case '?': {
+                const char *typed = argv[optind - 1];
+                // 0 and ':' would match in the optstring; a long option
+                // without a letter reports its value in optopt.
+                bool is_short = optopt > 0 && optopt <= 255 && optopt != ':' &&
+                                strchr(cccc_optstring, optopt);
+                bool        is_long = !strncmp(typed, "--", 2);
+                const char *equals  = is_long ? strchr(typed, '=') : NULL;
+                if (optopt && equals)
+                    fprintf(stderr, "error: option %.*s takes no argument\n",
+                            (int)(equals - typed), typed);
+                else if (optopt > 255 || (is_short && is_long))
+                    fprintf(stderr, "error: option %s requires an argument\n",
+                            typed);
+                else if (is_short)
                     fprintf(stderr, "error: option -%c requires an argument\n",
                             optopt);
-                else if (optind > 0 && argv[optind - 1] &&
-                         argv[optind - 1][0] == '-')
-                    fprintf(stderr, "error: unknown option %s\n",
-                            argv[optind - 1]);
+                else if (optopt)
+                    fprintf(stderr, "error: unknown option -%c\n", optopt);
                 else
-                    fprintf(stderr, "error: unknown parsing error\n");
+                    fprintf(stderr, "error: unknown option %s\n", typed);
                 usage(argv[0], 1);
                 break;
+            }
             default:
                 usage(argv[0], 1);
         }
