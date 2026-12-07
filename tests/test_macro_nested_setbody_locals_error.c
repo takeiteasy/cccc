@@ -3,21 +3,9 @@
 // function 'helper' while building it from inside function 'main'; wrap the
 // call in WithFn\(helper\)
 //
-// Ticket #997: follow-up from #996. #996's fix adopts locals declared while
-// building a function's body onto that function, but only when
-// vm->compiler.current_fn == NULL -- the guarantee that no other function
-// already owns vm->compiler.locals. Here gen() is itself a comptime macro
-// invoked from *inside* main(), so current_fn is main (not NULL) while gen()
-// calls MakeFunction()+FnSetBody(fn, Quote(...)) on a completely
-// different function (helper) without WithFn(helper). Before this fix, the
-// Quote()-declared locals 'a'/'b' stayed misattached to main's own locals
-// list, silently producing broken -m/-c=native output (both declared inside
-// main(), referenced from helper()) and, one frame-layout change away, the
-// same offset-aliasing hazard #996 fixed for the current_fn == NULL case.
-// Verified this exact program previously exited 42 (by luck, in the VM,
-// which doesn't care which function "owns" a frame slot the way the
-// serializer does) -- so an exit-code-only assertion would be vacuous; this
-// must be a compile-error test that checks the diagnostic fires instead.
+// A comptime call inside main() building helper() without WithFn(helper): the
+// quoted locals land among main's own, so it is an error. The VM alone would
+// run this correctly by luck, hence a diagnostic test.
 
 [[cccc::comptime]]
 Node *gen(void) {

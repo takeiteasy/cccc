@@ -3268,7 +3268,7 @@ void __builtin_ast_function_add_param(Obj *fn, const char *name, Type *type) {
 // #996: a block literal (^{ ... }) lifted while building fn's body outside a
 // WithFn(fn) block never learns its enclosing function -- block_literal()
 // (src/parse.c) sets block_fn->parent_fn from vm->compiler.current_fn at
-// parse time, which is NULL here (see the adoption comment below). Walk the
+// parse time, which is NULL here. Walk the
 // finished body for ND_BLOCK_LITERAL nodes and backfill parent_fn/
 // nesting_depth on any block_fn that's still unlinked, so it matches exactly
 // what WithFn(fn) would have produced -- this is what lets
@@ -3430,6 +3430,8 @@ static void claim_locals(VirtualMachine *vm, Obj *fn, LocalWalk *w,
                          Obj **list, Obj *owner, Obj **into) {
     if (owner == fn)
         return;
+    // Speed: scans the whole list for each body; many bodies quoted before any
+    // is installed make this quadratic.
     Obj *stray = NULL;
     for (Obj **link = list; *link;) {
         Obj *o = *link;
