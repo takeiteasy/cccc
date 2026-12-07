@@ -2477,6 +2477,7 @@ int main(int argc, const char *argv[]) {
     if (repl_mode) {
         // Interactive read-eval-print loop: persistent VM, no input file.
         // See src/cccc/repl.c for the session driver.
+        // TODO(#155): -W, -Werror and --max-errors are not applied.
         if (macro_recursion_limit >= 0)
             vm.compiler.macro_recursion_limit = macro_recursion_limit;
         if (!skip_stdlib)

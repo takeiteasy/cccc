@@ -94,12 +94,18 @@ static void test_loaded_file(void) {
           "}\n"
           "#if 1\n"
           "int in_block = 6;\n"
-          "#endif\n",
+          "char *split = \"a\\\n"
+          "b\";\n"
+          "#define NAME \"c\\\n"
+          "d\"\n"
+          "#endif\n"
+          "int after = 1;\n",
           f);
     fclose(f);
     CHECK(cc_repl_load_file(&vm, path) == 0, "load");
     unlink(path);
-    CHECK(eval("pick() + in_block") == 10, "multi-line conditionals");
+    CHECK(eval("pick() + in_block + after") == 11, "multi-line conditionals");
+    CHECK(eval("split[1] + sizeof NAME") == 'b' + 3, "a spliced literal");
 }
 
 int main(void) {

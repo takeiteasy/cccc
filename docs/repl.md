@@ -34,7 +34,11 @@ cccc> printf("%d\n", N)
 (int) 2
 ```
 
-A line stays open until its `#if` block reaches `#endif`.
+A line stays open until its `#if` block reaches `#endif`, so a `:load`-ed file
+with an include guard is one unit: an error anywhere refuses the whole file.
+
+`:reload` reads a file on its own, so the file must include and define what it
+uses rather than rely on lines typed at the prompt.
 
 The standard library's functions are registered at startup, so a prototype
 typed by hand works too. `-S` turns that off.
@@ -234,6 +238,8 @@ session stops the threads still running, as `exit()` does.[^repl-exit]
 
 ## Known limitations
 
+- `-W`, `-Werror` and `--max-errors` have no effect
+  ([#155](https://github.com/takeiteasy/cccc/issues/155)).
 - Comptime functions and variables cannot be defined in a session
   ([#153](https://github.com/takeiteasy/cccc/issues/153)).
 - An evaluated *expression* compiles a one-shot wrapper whose code and data

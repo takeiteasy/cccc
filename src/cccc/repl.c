@@ -219,8 +219,8 @@ static void repl_scan_balance(BalanceState *st, const char *buf) {
         if (c == '\n') {
             in_line_comment = false;
             line_start      = p == buf || p[-1] != '\\';
-            // A literal cannot span lines in a directive or a skipped block.
-            if (st->directive || st->cond > 0)
+            // An unspliced literal in a directive or a skipped block ends here.
+            if (line_start && (st->directive || st->cond > 0))
                 st->in_string = st->in_char = st->escape = false;
             if (line_start && !st->in_block_comment)
                 st->directive = false;
@@ -299,8 +299,8 @@ static void repl_scan_balance(BalanceState *st, const char *buf) {
 // Read one logical unit of input: one or more lines, newline-joined,
 // continuing while braces/parens/brackets are unbalanced, an #if block, a
 // string/char literal or a block comment is still open, or the line ends with
-// an explicit '\' continuation. Returns a malloc'd buffer (caller frees), or NULL at EOF
-// with nothing accumulated yet.
+// an explicit '\' continuation. Returns a malloc'd buffer (caller frees), or
+// NULL at EOF with nothing accumulated yet.
 //
 // When allow_commands is set, a ':'-prefixed first line is returned as-is
 // (verbatim, un-accumulated) so the caller can dispatch it as a session
