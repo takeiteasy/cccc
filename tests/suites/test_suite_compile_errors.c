@@ -266,6 +266,24 @@ void test_compound_literal_incomplete(void) {
     (void)&(struct N){};
 }
 
+[[cccc::test(expect_compile_error = true, error = "'offsetof' of a bit-field")]]
+void test_offsetof_bitfield(void) {
+    struct S {
+        int  b : 3;
+        int *p;
+    };
+    (void)__builtin_offsetof(struct S, b);
+}
+
+[[cccc::test(expect_compile_error = true, error = "'offsetof' subscript needs an array member")]]
+void test_offsetof_pointer_subscript(void) {
+    struct S {
+        int  b : 3;
+        int *p;
+    };
+    (void)__builtin_offsetof(struct S, p[1]);
+}
+
 // --- C23 auto ---
 
 [[cccc::test(expect_compile_error = true)]]

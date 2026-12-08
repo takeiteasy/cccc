@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Added: `__builtin_offsetof`, which `offsetof` uses. A bit-field is an error, and a constant subscript folds in `_Static_assert` and array lengths.
+
 - Fixed: a global whose struct or union type is never completed is an error.
 
 - Fixed: `sizeof`, `_Alignof`, pointer arithmetic, compound literals, values and function definitions that need a complete type reject an incomplete one.

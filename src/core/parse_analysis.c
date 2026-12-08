@@ -55,6 +55,7 @@ Node *constexpr_expr_for_node(Node *node) {
 }
 
 static int64_t eval_rval(VirtualMachine *vm, Node *node, char ***label);
+static bool    is_offsetof_chain(VirtualMachine *vm, Node *node);
 
 // ========== Wide (>8-byte) compile-time constant folding (#1122) ==========
 //
@@ -528,7 +529,8 @@ int64_t eval2(VirtualMachine *vm, Node *node, char ***label) {
             if (init)
                 return init->expr ? eval2(vm, init->expr, label) : 0;
         }
-            if (!label)
+            // An array member under offsetof is an offset, not an address.
+            if (!label && !is_offsetof_chain(vm, node))
                 error_tok(vm, node->tok,
                           "not a compile-time constant (member access)");
             if (node->ty->kind != TY_ARRAY)
@@ -600,30 +602,27 @@ static int64_t eval_rval(VirtualMachine *vm, Node *node, char ***label) {
     }
 }
 
-// #1042(d): is offsetof(T, member)'s expansion (include/stddef.h:
-// `(size_t)&(((type *)0)->member)`, `->` already desugared to `(*x).y` by
-// parse_postfix.c) -- a chain of ND_MEMBER/ND_DEREF hops (any depth, for a
-// nested member) bottoming out at a null-pointer constant, itself optionally
-// wrapped in casts. This is exactly the shape eval_rval()'s ND_MEMBER/
-// ND_DEREF arms (above) already fold without needing a `label`, so anything
-// this admits is something eval() can actually compute -- deliberately much
-// narrower than "whatever eval_rval() accepts" (which also allows `&global`,
-// admitting that here would make an address-valued expression pass
-// is_const_expr at every other caller, e.g. parse_expr.c/
-// static_branch_value, which then call eval() with no label and hard-error).
+// `&((type *)0)->designator`, as __builtin_offsetof builds it: members,
+// dereferences and constant subscripts down to a null pointer. Much narrower
+// than what eval_rval() accepts, which also takes `&global`: an address-valued
+// expression must not pass is_const_expr.
 static bool is_offsetof_null_base(Node *node) {
     while (node->kind == ND_CAST)
         node = node->lhs;
     return node->kind == ND_NUM && node->val == 0;
 }
 
-static bool is_offsetof_chain(Node *node) {
+static bool is_offsetof_chain(VirtualMachine *vm, Node *node) {
     switch (node->kind) {
         case ND_MEMBER:
         case ND_DEREF:
         case ND_CAST:
             // A failed member lookup leaves a node with no operand.
-            return node->lhs && is_offsetof_chain(node->lhs);
+            return node->lhs && is_offsetof_chain(vm, node->lhs);
+        case ND_ADD:
+        case ND_SUB:
+            return is_offsetof_chain(vm, node->lhs) &&
+                   is_const_expr(vm, node->rhs);
         default:
             return is_offsetof_null_base(node);
     }
@@ -634,7 +633,7 @@ bool is_const_expr(VirtualMachine *vm, Node *node) {
 
     switch (node->kind) {
         case ND_ADDR:
-            return is_offsetof_chain(node->lhs);
+            return is_offsetof_chain(vm, node->lhs);
         case ND_ADD:
         case ND_SUB:
         case ND_MUL:

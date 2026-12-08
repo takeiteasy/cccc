@@ -847,8 +847,8 @@ int test_attr_format_spellings(void) {
 #if !__has_builtin(__builtin_alloca)
 #error expected __has_builtin(__builtin_alloca)
 #endif
-#if __has_builtin(__builtin_offsetof)
-#error __builtin_offsetof should not be reported supported by CCCC
+#if !__has_builtin(__builtin_offsetof)
+#error expected __has_builtin(__builtin_offsetof)
 #endif
 
 // [ticket #682] These builtins are parser special forms with dedicated

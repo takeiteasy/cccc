@@ -84,6 +84,7 @@ static const BuiltinDef builtins[] = {
     {"__builtin_nansf"},
     {"__builtin_nansl"},
     {"__builtin_object_size"},
+    {"__builtin_offsetof"},
     {"__builtin_parity"},
     {"__builtin_parityll"},
     {"__builtin_pc_function_name"},

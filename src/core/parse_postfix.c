@@ -602,6 +602,41 @@ bool is_compound_literal_head(VirtualMachine *vm, Token *tok) {
 
 static Node *funcall(VirtualMachine *vm, Token **rest, Token *tok, Node *fn);
 
+// "__builtin_offsetof" "(" type-name "," ident ("." ident | "[" expr "]")* ")"
+// Builds `(size_t)&((type *)0)->designator`.
+static Node *builtin_offsetof(VirtualMachine *vm, Token **rest, Token *tok) {
+    Token *start = tok;
+    tok          = skip(vm, tok->next, "(");
+    Type *ty     = typename(vm, &tok, tok);
+    tok          = skip(vm, tok, ",");
+
+    Node *base = new_cast(vm, new_num(vm, 0, start), pointer_to(vm, ty));
+    Node *node = new_unary(vm, ND_DEREF, base, start);
+    for (bool first = true;; first = false) {
+        if (first || consume(vm, &tok, tok, ".")) {
+            if (tok->kind != TK_IDENT)
+                error_tok(vm, tok, "expected a member name");
+            node = struct_ref(vm, node, tok);
+            tok  = tok->next;
+        } else if (consume(vm, &tok, tok, "[")) {
+            add_type(vm, node);
+            if (node->ty->kind != TY_ARRAY)
+                error_tok(vm, tok, "'offsetof' subscript needs an array member");
+            Node *index = expr(vm, &tok, tok);
+            tok         = skip(vm, tok, "]");
+            node        = new_unary(vm, ND_DEREF,
+                                    new_add(vm, node, index, start), start);
+        } else {
+            break;
+        }
+        add_type(vm, node);
+        if (node->kind == ND_MEMBER && node->member && node->member->is_bitfield)
+            error_tok(vm, node->tok, "'offsetof' of a bit-field");
+    }
+    *rest = skip(vm, tok, ")");
+    return new_cast(vm, new_unary(vm, ND_ADDR, node, start), ty_ulong);
+}
+
 // `void` is allowed, as a GNU extension.
 static void check_sizeof_operand(VirtualMachine *vm, Token *tok, Type *ty,
                                  const char *op) {
@@ -2039,6 +2074,9 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
                      "'_Generic' is a C11 extension");
         return generic_selection(vm, rest, tok->next);
     }
+
+    if (equal(tok, "__builtin_offsetof"))
+        return builtin_offsetof(vm, rest, tok);
 
     if (equal(tok, "__builtin_types_compatible_p")) {
         tok      = skip(vm, tok->next, "(");

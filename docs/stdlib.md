@@ -64,7 +64,7 @@ These are lowered to equivalent arithmetic comparisons at parse time.
 | `__builtin_expect(expr, hint)` | Returns `expr`; `hint` is a branch-prediction hint (ignored) |
 | `__builtin_prefetch(addr, [rw], [locality])` | Cache prefetch hint; `addr` is evaluated for side effects, hint args are ignored |
 | `__builtin_assume(expr)` | Optimizer hint; `expr` is **not** evaluated (matches Clang/GCC semantics) |
-| `__builtin_offsetof(type, member)` | Compile-time offset of `member` within `type` |
+| `__builtin_offsetof(type, member)` | Offset of `member` within `type`; `member` may be a chain such as `a.b[i]`. A constant unless a subscript is not. A bit-field or incomplete type is an error. `offsetof` expands to it |
 
 #### Memory and Control Flow
 
