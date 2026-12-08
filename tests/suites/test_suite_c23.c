@@ -200,6 +200,13 @@ static_assert(sizeof(int) >= 4, "int size check");
 static_assert(sizeof(char) == 1);
 _Static_assert(sizeof(char) == 1);
 
+struct member_forms {
+    struct member_forms *self;
+    struct never_defined *opaque;
+    enum fixed_later : char e;
+    _Static_assert(1);
+};
+
 // Test typeof_unqual (removes qualifiers)
 
 // [from test_c23_literals]
@@ -734,6 +741,13 @@ int test_c23_keywords(void) {
     static_assert(10 > 5, "comparison");
     static_assert(sizeof(long) == 8);
     _Static_assert(sizeof(long) == 8);
+
+    struct bare_tag {
+        struct never_defined_either;
+        int x;
+    };
+    if (sizeof(struct bare_tag) != sizeof(int))
+        return 1;
 
     // Test typeof_unqual removes const
     const int x        = 42;

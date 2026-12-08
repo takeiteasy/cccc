@@ -521,6 +521,9 @@ typedef enum {
     CCCC_WARN_STRINGOP_TRUNCATION = CCCC_WARN_NULL_DEREFERENCE,
     // An unregistered [[cccc::name]] attribute (on by default)
     CCCC_WARN_UNKNOWN_ATTRIBUTES  = (1ULL << 26),
+    CCCC_WARN_EMPTY_DECLARATION =
+        (1ULL << 27), // member declaration that declares nothing; on by
+                      // default, named missing-declarations as in clang
     CCCC_WARN_DUPLICATED_BRANCHES = (1ULL << 30), // identical then/else bodies
     CCCC_WARN_DUPLICATED_COND =
         (1ULL << 31), // same condition repeated in if/else-if chain
@@ -632,7 +635,8 @@ typedef enum {
 #define CCCC_WARN_ON_BY_DEFAULT                                                \
     ((uint64_t)CCCC_WARN_UNKNOWN_ATTRIBUTES |                                  \
      (uint64_t)CCCC_WARN_INCOMPATIBLE_POINTER_TYPES |                          \
-     (uint64_t)CCCC_WARN_DESIGNATED_INIT)
+     (uint64_t)CCCC_WARN_DESIGNATED_INIT |                                     \
+     (uint64_t)CCCC_WARN_EMPTY_DECLARATION)
 #define CCCC_WARN_ERROR_BY_DEFAULT                                             \
     ((uint64_t)CCCC_WARN_INCOMPATIBLE_POINTER_TYPES)
 

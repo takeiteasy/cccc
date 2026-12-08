@@ -1,6 +1,6 @@
 # Warnings and Diagnostics
 
-gcc/clang-style warning categories. Everything is off by default except `-Wunknown-attributes`, `-Wdesignated-init` and `-Wincompatible-pointer-types`, which is an error (`-Wno-error=incompatible-pointer-types` makes it a warning).
+gcc/clang-style warning categories. Everything is off by default except `-Wunknown-attributes`, `-Wdesignated-init`, the empty-member half of `-Wmissing-declarations` and `-Wincompatible-pointer-types`, which is an error (`-Wno-error=incompatible-pointer-types` makes it a warning).
 
 Warnings inside cccc's own headers, including `testing.h`, are not reported. Neither are `-Wpedantic` warnings for what their macros expand to in your code. Headers of your own warn as usual.
 
@@ -132,7 +132,7 @@ Group: **A** is in `-Wall`, **E** in `-Wextra`, **D** on by default, blank is st
 | `cast-qual` | | A cast removes `const`, `volatile` or `restrict` |
 | `cast-align` | | A cast raises the pointer target's alignment |
 | `missing-prototypes` | | A non-static function is defined without a prior prototype |
-| `missing-declarations` | | A non-static, non-inline function is defined without any prior declaration |
+| `missing-declarations` | | A non-static, non-inline function is defined without any prior declaration. On by default: a member declaration that declares nothing (`struct tag;` for an incomplete `tag`), which adds no member |
 | `override-init` | A | An initializer replaces an earlier one: a repeated designator or index (`{[0]=1, [0]=2}`), an overlapping range, a positional value or whole list over a designated element, a different union member, or a member of a whole struct value (`{.p = sp, .p.x = 1}`). Warns once per override, so a range warns for each element it overrides. Also an assignment to a variable named like a member in place of a designator (`{.a = 1, b = 3}`); write `(b = 3)` to keep it |
 | `excess-init` | A | A brace initializer has more elements than the target holds (array, struct, or an over-long string). Warns once per list. Flexible arrays and VLAs are never flagged |
 | `auto-declarator` | A | `auto *p = &x;` or several `auto` declarators ([types.md](types.md#inferred-declarations)) |

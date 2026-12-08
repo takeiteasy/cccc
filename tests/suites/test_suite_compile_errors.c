@@ -32,6 +32,78 @@ void test_bitfield_bool_too_wide(void) {
     (void)(struct S){0};
 }
 
+// --- struct and union members ---
+
+[[cccc::test(expect_compile_error = true, error = "field 'l' has incomplete type")]]
+void test_member_incomplete_struct(void) {
+    struct W {
+        struct nope l;
+    };
+}
+
+[[cccc::test(expect_compile_error = true, error = "field 'x' has incomplete type")]]
+void test_member_incomplete_union(void) {
+    union U {
+        struct nope x;
+    };
+}
+
+[[cccc::test(expect_compile_error = true, error = "field 'w' has incomplete type")]]
+void test_member_own_type(void) {
+    struct W {
+        struct W w;
+    };
+}
+
+[[cccc::test(expect_compile_error = true, error = "field 'n' has incomplete type")]]
+void test_member_completed_later(void) {
+    typedef struct N N;
+    struct W {
+        N n;
+    };
+}
+
+[[cccc::test(expect_compile_error = true, error = "field 'a' has incomplete type")]]
+void test_member_flexible_incomplete_element(void) {
+    struct W {
+        int n;
+        struct nope a[];
+    };
+}
+
+[[cccc::test(expect_compile_error = true, error = "field 'v' declared void")]]
+void test_member_void(void) {
+    struct W {
+        void v;
+    };
+}
+
+[[cccc::test(expect_compile_error = true, error = "field 'f' declared as a function")]]
+void test_member_function(void) {
+    struct W {
+        int f(void);
+    };
+}
+
+[[cccc::test(expect_compile_error = true, error = "flexible array member not at end of struct")]]
+void test_flexible_array_not_last(void) {
+    struct W {
+        int a[];
+        int b;
+    };
+}
+
+[[cccc::test(expect_compile_error = true, error = "flexible array member not at end of struct")]]
+void test_flexible_array_before_anonymous(void) {
+    struct W {
+        int n;
+        int a[];
+        struct {
+            int b;
+        };
+    };
+}
+
 // --- C23 auto ---
 
 [[cccc::test(expect_compile_error = true)]]

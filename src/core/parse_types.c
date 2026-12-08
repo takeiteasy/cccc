@@ -2094,6 +2094,17 @@ static void collect_member_attrs(VirtualMachine *vm, Member *mem, VarAttr *attr,
         queue_member_attrs(vm, mem, owner);
 }
 
+static void check_member_type(VirtualMachine *vm, Token *tok, Type *ty) {
+    // `T a[]` is a flexible array member, so only `T` must be complete.
+    Type *stored = ty->kind == TY_ARRAY && ty->array_len < 0 ? ty->base : ty;
+    const char *problem = stored->kind == TY_FUNC   ? "declared as a function"
+                          : stored->kind == TY_VOID ? "declared void"
+                          : stored->size < 0        ? "has incomplete type"
+                                                    : NULL;
+    if (problem)
+        error_tok(vm, tok, "field '%.*s' %s", tok->len, tok->loc, problem);
+}
+
 // struct-members = (declspec declarator (","  declarator)* ";")*
 static void struct_members(VirtualMachine *vm, Token **rest, Token *tok,
                            Type *ty) {
@@ -2124,7 +2135,6 @@ static void struct_members(VirtualMachine *vm, Token **rest, Token *tok,
             continue;
         }
 
-        // TODO(#168): a member of incomplete struct type is accepted.
         VarAttr attr   = {.in_member_list = true};
         Type   *basety = declspec(vm, &tok, tok, &attr);
         bool first = true;
@@ -2136,6 +2146,11 @@ static void struct_members(VirtualMachine *vm, Token **rest, Token *tok,
             if (vm->compiler.c_std < CCCC_STD_C11)
                 warn_tok(vm, anon_tok, CCCC_WARN_PEDANTIC,
                          "anonymous structs/unions are a C11 extension");
+            if (basety->size < 0) {
+                warn_tok(vm, anon_tok, CCCC_WARN_EMPTY_DECLARATION,
+                         "declaration does not declare anything");
+                continue;
+            }
             Member *mem =
                 arena_alloc(&vm->compiler.parser_arena, sizeof(Member));
             memset(mem, 0, sizeof(Member));
@@ -2165,6 +2180,7 @@ static void struct_members(VirtualMachine *vm, Token **rest, Token *tok,
             mem->ty   = declarator(vm, &tok, tok, basety, &dn);
             mem->name = dn.tok;
             mem->idx  = idx++;
+            check_member_type(vm, mem->name ? mem->name : tok, mem->ty);
             CustomAttrUse *mem_extra_attrs = NULL;
 
             mem->explicit_align = explicit_decl_align(
@@ -2236,6 +2252,11 @@ static void struct_members(VirtualMachine *vm, Token **rest, Token *tok,
             cur = cur->next = mem;
         }
     }
+
+    for (Member *m = head.next; ty->kind == TY_STRUCT && m && m->next;
+         m         = m->next)
+        if (m->ty->kind == TY_ARRAY && m->ty->array_len < 0)
+            error_tok(vm, m->name, "flexible array member not at end of struct");
 
     // If the last element is an array of incomplete type, it's
     // called a "flexible array member". It should behave as if

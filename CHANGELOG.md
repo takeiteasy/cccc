@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: a struct or union member of incomplete type, `void` or function type is an error, as is a flexible array member that is not last in a struct. A bare `struct tag;` member of an incomplete tag adds no member and warns.
+
 - Fixed: `_Static_assert` may omit its message, as `static_assert` may. Before C23 both are accepted and warn under `-Wpedantic`.
 
 - Fixed: `static_assert` inside a `#pragma cccc comptime` block compiles, and is checked with the runtime code.
