@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: `static_assert` inside a `#pragma cccc comptime` block compiles, and is checked with the runtime code.
+
 - Fixed: a comptime or test declaration may start with `typeof(...)`, `_Atomic(...)` or `_BitInt(N)`, and a comptime function may return a function pointer.
 
 - Fixed: a comptime or test function may define its struct, union or enum return type inline.

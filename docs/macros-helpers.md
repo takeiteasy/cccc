@@ -40,7 +40,8 @@ Calls that touch files, processes or the environment need a `--comptime-allow` c
 | Inside a block | Treated as |
 |---|---|
 | Function definitions | `[[cccc::comptime]]` |
-| Variable and struct declarations | Comptime variables |
+| Variable declarations | Comptime variables |
+| Type definitions, typedefs and `static_assert` | Runtime code[^block-runtime] |
 | `#include` | Comptime-only, invisible to runtime code |
 | Directives in an emit block | Copied to generated output |
 | `#pragma cccc emit begin ... end` | A runtime escape block, at file scope or inside a comptime block ([macros-emit.md](macros-emit.md#emit-blocks)) |
@@ -69,3 +70,4 @@ point_width();                 // file-scope macro call
 A `comptime begin` in a header with no `end` is closed when the header ends and reports `-Wcomptime-block-leak`. The bare form never does.
 
 [^inline-type]: A function whose return type defines a struct, union or enum (`struct S { int x; } f(void)`) is visible only after its definition, as in C.
+[^block-runtime]: These cannot name what only comptime code sees, such as a header the block includes or a comptime variable.

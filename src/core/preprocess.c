@@ -5576,18 +5576,12 @@ static Token *probe_struct_type_def_end(Token *tok) {
     return p->next;  // token after ';'
 }
 
-// #886: if tok starts a `typedef ...;` declaration, return the token AFTER
-// the terminating ';'. Return NULL otherwise. Used to bulk-pass typedefs
-// through the comptime block handler -- same rationale as
-// probe_struct_type_def_end just above: reprocessing a typedef's individual
-// body tokens one at a time (rather than as one block) lets a later token
-// (e.g. the parameter-list identifier in a function-pointer declarator) get
-// mistaken for the start of its own variable declaration by
-// probe_var_declaration, which is paren-blind. Depth tracks '(' / '[' / '{'
-// so a ';' inside e.g. an array-size expression or a nested declarator
-// doesn't end the scan early.
-static Token *probe_typedef_end(Token *tok) {
-    if (!starts_with_typedef(tok))
+// The token after the `;` of a `typedef` or `static_assert` at `tok`, or NULL.
+// The block handler passes these through whole: taken a token at a time, a
+// later identifier is mistaken for the start of a variable declaration.
+static Token *probe_passthrough_decl_end(Token *tok) {
+    if (!starts_with_typedef(tok) && !equal(tok, "static_assert") &&
+        !equal(tok, "_Static_assert"))
         return NULL;
     Token *p     = tok->next;
     int    paren = 0, bracket = 0, brace = 0;
@@ -5616,17 +5610,11 @@ static Token *probe_typedef_end(Token *tok) {
 // as an implicit [[cccc::comptime]] entity.  Called from preprocess2 AFTER
 // the _Pragma check so _Pragma tokens are never mis-routed.
 // Returns true and advances *tok_ptr past the extracted definition on match.
-// NOTE: struct/union/enum type definitions are handled by the caller via
-// probe_struct_type_def_end; this function will never see them.
-// TODO(#167): a static_assert is taken apart token by token.
+// The caller has already passed through type definitions, typedefs and
+// static_asserts.
 static bool try_extract_comptime_block_decl(VirtualMachine *vm,
                                             Token         **tok_ptr) {
     Token *tok = *tok_ptr;
-
-    // #886: typedefs are handled by the caller in preprocess2 via
-    // probe_typedef_end, passed through en bloc before this function is
-    // ever reached -- same treatment as struct/union/enum type definitions
-    // via probe_struct_type_def_end. This function should never see one.
 
     // A bare block is left for the parser to reject.
     if (equal(tok, "{") || equal(tok, "}"))
@@ -6535,14 +6523,11 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                                  "block closed automatically");
                     ctx_pop(vm);
                 } else {
-                    // struct/union/enum type definitions and typedefs must
-                    // pass through en-bloc so body tokens don't trigger
-                    // false extractions.
-                    Token *struct_end = probe_struct_type_def_end(tok);
-                    Token *typedef_end =
-                        struct_end ? NULL : probe_typedef_end(tok);
-                    Token *passthrough_end =
-                        struct_end ? struct_end : typedef_end;
+                    // Type definitions, typedefs and static_asserts belong
+                    // to the runtime unit.
+                    Token *passthrough_end = probe_struct_type_def_end(tok);
+                    if (!passthrough_end)
+                        passthrough_end = probe_passthrough_decl_end(tok);
                     if (passthrough_end) {
                         while (tok != passthrough_end) {
                             tok->line_delta = tok->file->line_delta;
