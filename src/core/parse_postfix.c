@@ -21,6 +21,7 @@
 // postfix operators, _Generic, format-string validation, and primary() itself.
 
 #include "./parse_internal.h"
+#include <float.h>
 
 static Node *postfix(VirtualMachine *vm, Token **rest, Token *tok);
 
@@ -453,7 +454,11 @@ static Node *fpclass_call(VirtualMachine *vm, FpClass row, Node *arg,
                        width == FPW_FLOAT    ? ty_float
                        : width == FPW_DOUBLE ? ty_double
                                              : ty_ldouble);
-        if (is_const_expr(vm, arg)) {
+        // Constants are evaluated as double, which a wider long double
+        // does not survive.
+        bool inexact =
+            width == FPW_LDOUBLE && LDBL_MANT_DIG > DBL_MANT_DIG;
+        if (!inexact && is_const_expr(vm, arg)) {
             double x   = eval_double(vm, arg);
             float  f   = (float)x;
             Node  *num = new_num(vm,
