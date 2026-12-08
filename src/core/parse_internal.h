@@ -362,6 +362,7 @@ Token *asm_label(VirtualMachine *vm, Token *tok, char **label);
 Node *assign(VirtualMachine *vm, Token **rest, Token *tok);
 Token *attribute_list(VirtualMachine *vm, Token *tok, Type *ty, VarAttr *attr);
 Type *auto_deduced_type(VirtualMachine *vm, Type *ty);
+Type *undecayed_type(Node *node);
 void check_auto_same_type(VirtualMachine *vm, VarAttr *attr, Type **first,
                           Type *deduced, int depth, Token *name);
 int check_auto_declarator(VirtualMachine *vm, VarAttr *attr, Type *ty,

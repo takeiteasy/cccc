@@ -1935,7 +1935,7 @@ static Type *typeof_specifier(VirtualMachine *vm, Token **rest, Token *tok) {
         Node *node = expr(vm, &tok, tok);
         add_type(vm, node);
         vm->compiler.unevaluated--;
-        ty = node->ty;
+        ty = undecayed_type(node);
     }
     *rest = skip(vm, tok, ")");
     return ty;

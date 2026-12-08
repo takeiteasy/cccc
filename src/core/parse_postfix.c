@@ -647,8 +647,8 @@ static void check_sizeof_operand(VirtualMachine *vm, Token *tok, Type *ty,
         error_tok(vm, tok, "'%s' of an incomplete type", op);
 }
 
-// A function designator operand of sizeof/_Alignof does not decay.
-static Type *undecayed_type(Node *node) {
+// A function designator operand of sizeof/_Alignof/typeof does not decay.
+Type *undecayed_type(Node *node) {
     if (node->kind == ND_VAR && node->var->ty->kind == TY_FUNC)
         return node->var->ty;
     return node->ty;

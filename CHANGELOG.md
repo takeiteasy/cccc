@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: `typeof` of a function name is the function type, not a pointer to it, so `typeof(f) *p = f;` compiles and `typeof(f) g;` declares a function.
+
 - Fixed: a REPL line may mix declarations and expressions (`int v; v = 42; v`), instead of reading everything after a first declaration as more declarations. Only the last expression's value prints.
 
 - Added: a file-scope array that is never given a size (`int a[];`) has one element and warns under `-Wtentative-definition-array`, on by default.

@@ -1643,6 +1643,7 @@ Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
 
 // Lookahead tokens and returns true if a given token is a start
 // of a function definition or declaration.
+// TODO(#181): `F p = f;` with a function type F is read as a definition.
 bool is_function(VirtualMachine *vm, Token *tok, Type *basety) {
     if (equal(tok, ";"))
         return false;

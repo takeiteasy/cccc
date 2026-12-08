@@ -236,4 +236,29 @@ void test_sizeof_function(void) {
     AssertEq((int)_Alignof(int(void)), align);
 }
 
+static int successor(int x) {
+    return x + 1;
+}
+
+static typeof(successor) *successor_table[1] = {successor};
+
+static typeof(successor) *pick_successor(void) {
+    return successor;
+}
+
+[[cccc::test]]
+void test_typeof_function(void) {
+    typeof(successor)       *p = successor;
+    typeof_unqual(successor) *q = successor;
+    typeof(successor) successor;
+    AssertEq(p(1), 2);
+    AssertEq(q(2), 3);
+    AssertEq(successor(3), 4);
+    AssertEq(successor_table[0](4), 5);
+    AssertEq(pick_successor()(5), 6);
+    AssertEq((int)sizeof(typeof(successor)), 1);
+    AssertEq(
+        __builtin_types_compatible_p(typeof(successor), int(int)), 1);
+}
+
 #pragma cccc suite end
