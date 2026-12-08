@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: `offsetof` of an unknown member, or on an incomplete struct, is an error instead of a crash.
+
 - Fixed: an array of incomplete, `void` or function type is an error.
 
 - Changed: a tagged or typedef-name struct or union with no member name no longer adds a member; it warns under `-Wmissing-declarations`. `-fms-extensions` makes it a member.

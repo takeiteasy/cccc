@@ -621,9 +621,9 @@ static bool is_offsetof_chain(Node *node) {
     switch (node->kind) {
         case ND_MEMBER:
         case ND_DEREF:
-            return is_offsetof_chain(node->lhs);
         case ND_CAST:
-            return is_offsetof_chain(node->lhs);
+            // A failed member lookup leaves a node with no operand.
+            return node->lhs && is_offsetof_chain(node->lhs);
         default:
             return is_offsetof_null_base(node);
     }

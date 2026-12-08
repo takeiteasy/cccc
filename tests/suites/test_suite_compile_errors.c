@@ -153,6 +153,23 @@ void test_array_of_functions(void) {
     int f[3](void);
 }
 
+// --- offsetof ---
+
+[[cccc::test(expect_compile_error = true, error = "member 'a' of an incomplete type")]]
+void test_offsetof_incomplete(void) {
+    struct N;
+    int x = (long)&((struct N *)0)->a;
+}
+
+[[cccc::test(expect_compile_error = true, error = "no such member 'zz'")]]
+void test_offsetof_unknown_member(void) {
+    struct S {
+        int a;
+    };
+    int x = (long)&((struct S *)0)->zz;
+    (void)x;
+}
+
 // --- C23 auto ---
 
 [[cccc::test(expect_compile_error = true)]]

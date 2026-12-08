@@ -436,7 +436,8 @@ static Node *struct_ref(VirtualMachine *vm, Node *node, Token *tok) {
     for (;;) {
         Member *mem = get_struct_member(ty, tok);
         if (!mem) {
-            char *what = "no such member '%.*s'";
+            char *what = ty->size < 0 ? "member '%.*s' of an incomplete type"
+                                      : "no such member '%.*s'";
             if (vm->collect_errors &&
                 error_tok_recover(vm, tok, what, tok->len, tok->loc)) {
                 Node *err_node = new_node(vm, ND_MEMBER, tok);
