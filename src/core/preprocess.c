@@ -946,6 +946,7 @@ static Token *skip_declarator_noise(Token *tok) {
 
 // The name of the function declared at `tok`, or NULL: the first `name (`
 // outside an attribute group or braces, before any `;` or `=`.
+// TODO(#166): `typeof(...)` or `_Atomic(...)` is taken for the name.
 static Token *declared_function_name(Token *tok) {
     while (tok && tok->kind != TK_EOF) {
         Token *past = skip_declarator_noise(tok);
