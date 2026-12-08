@@ -96,12 +96,13 @@ extern long double creall(long double _Complex);
 #define conjf(z)         __cccc_conjf(z)
 #define conjl(z)         __cccc_conjl(z)
 
-#define cabs(z)          hypot(creal(z), cimag(z))
-#define cabsf(z)         hypotf(crealf(z), cimagf(z))
-#define cabsl(z)         hypotl(creall(z), cimagl(z))
+/* (hypot) and the accessors, so that <tgmath.h> does not retype these. */
+#define cabs(z)          (hypot)(__cccc_creal(z), __cccc_cimag(z))
+#define cabsf(z)         hypotf(__cccc_crealf(z), __cccc_cimagf(z))
+#define cabsl(z)         hypotl(__cccc_creall(z), __cccc_cimagl(z))
 
-#define carg(z)          atan2(cimag(z), creal(z))
-#define cargf(z)         atan2f(cimagf(z), crealf(z))
-#define cargl(z)         atan2l(cimagl(z), creall(z))
+#define carg(z)          (atan2)(__cccc_cimag(z), __cccc_creal(z))
+#define cargf(z)         atan2f(__cccc_cimagf(z), __cccc_crealf(z))
+#define cargl(z)         atan2l(__cccc_cimagl(z), __cccc_creall(z))
 
 #endif /* __COMPLEX_H */

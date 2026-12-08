@@ -1099,6 +1099,9 @@ void call_validate(VirtualMachine *vm, Node *fn, Type *ty, Node *args,
 void cc_validate_call(VirtualMachine *vm, Node *call);
 // Finishes a classification builtin whose argument was a comptime call.
 Node *cc_retype_fpclass(VirtualMachine *vm, Node *call);
+// parse_tgmath.c
+Node *parse_builtin_tgmath(VirtualMachine *vm, Token **rest, Token *tok);
+Node *cc_retype_tgmath(VirtualMachine *vm, Node *call);
 Node *call_finish(VirtualMachine *vm, Node *fn, Type *ty, Node *args,
                   Token *tok, bool deferred, bool ret_buffer);
 

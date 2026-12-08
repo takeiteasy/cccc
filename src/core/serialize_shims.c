@@ -99,27 +99,14 @@ static const struct {
     // guest compile time -- same asymmetry the __cccc_fpclassify_* shims
     // above already document for FP_*.
     {"__cccc_flt_rounds", CCCC_SHIM_native_accessor___cccc_flt_rounds},
-    // #1052: issignaling(x)/iseqsig(x,y) (include/math.h:530-541) are
-    // CCCC-internal _Generic-dispatched macros with no real libc/libm
-    // symbol behind them -- same shape as isnan/isinf/etc above, needing a
-    // synthesized definition here too. The bit-pattern logic mirrors
-    // cccc_issignaling_{f,d}/cccc_iseqsig_{f,d} (src/stdlib/math.c) exactly:
-    // a signaling NaN is identified by its raw bit pattern, not via
-    // isnan()/arithmetic, either of which would quiet it before it could be
-    // observed. iseqsig's own shim inlines that same bit-pattern check
-    // rather than calling __cccc_issignaling_{f,d} -- a program can use
-    // iseqsig() without ever calling issignaling() directly, in which case
-    // this loop (keyed off is_used) would never emit that other shim's own
-    // definition, leaving an undefined reference to a name math.h only
-    // declares, not defines. feraiseexcept()/FE_INVALID need <fenv.h>,
-    // which -- unlike stdin/stdout/errno/optarg's already-guaranteed
-    // headers above -- iseqsig()'s own call site has no guarantee already
-    // reached; #include it directly in the shim text (legal mid-file,
-    // harmless if repeated thanks to the header's own include guard).
+    // Behind issignaling/iseqsig. Bit patterns, since arithmetic on a
+    // signaling NaN quiets it.
     {"__cccc_issignaling_f", CCCC_SHIM_native_accessor___cccc_issignaling_f},
     {"__cccc_issignaling_d", CCCC_SHIM_native_accessor___cccc_issignaling_d},
     {"__cccc_iseqsig_f", CCCC_SHIM_native_accessor___cccc_iseqsig_f},
     {"__cccc_iseqsig_d", CCCC_SHIM_native_accessor___cccc_iseqsig_d},
+    {"__cccc_issignaling_l", CCCC_SHIM_native_accessor___cccc_issignaling_l},
+    {"__cccc_iseqsig_l", CCCC_SHIM_native_accessor___cccc_iseqsig_l},
     // #1069: include/stdlib.h defines MB_CUR_MAX itself as a call to this
     // shim (`#define MB_CUR_MAX (__cccc_mb_cur_max())`) -- same
     // infinite-recursion trap as FLT_ROUNDS/isnan/etc above, since a

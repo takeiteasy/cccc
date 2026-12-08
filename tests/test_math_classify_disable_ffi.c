@@ -9,7 +9,7 @@ int main(void) {
     volatile float       f = -1;
     volatile long double l = 0;
     return !isnan(d) && signbit(f) && fpclassify(l) == FP_ZERO &&
-                   !__builtin_isinf(d)
+                   !__builtin_isinf(d) && !issignaling(d) && iseqsig(d, 1.0)
                ? 42
                : 1;
 }

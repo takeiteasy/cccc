@@ -4084,12 +4084,21 @@ static Node *transform_node(VirtualMachine *vm, Node *node, int depth,
         }
     }
 
-    // Transform argument lists (also a chain) -- always expression position.
-    if (node->args) {
-        node->args = transform_node(vm, node->args, depth, false);
-        for (Node *arg = node->args; arg && arg->next; arg = arg->next) {
-            arg->next = transform_node(vm, arg->next, depth, false);
+    // Argument lists, in expression position. A replacement takes over the
+    // argument's place in the list.
+    Node *prev = NULL;
+    for (Node *arg = node->args, *next; arg; arg = next) {
+        next      = arg->next;
+        Node *out = transform_node(vm, arg, depth, false);
+        if (out != arg) {
+            out       = node_clone(vm, out);
+            out->next = next;
+            if (prev)
+                prev->next = out;
+            else
+                node->args = out;
         }
+        prev = out;
     }
 
     // Transform case lists for switch

@@ -1587,6 +1587,7 @@ static inline int op_FSTR_fn(VirtualMachine *vm) {
     return 0;
 }
 
+// TODO(#197): widening to double quiets a signaling NaN.
 static inline int op_FLDR_F32_fn(VirtualMachine *vm) {
     // Float32 load: fregs[rd] = *(float*)regs[rs]
     // Format: [FLDR_F32] [rd:8|rs:8|unused:48]

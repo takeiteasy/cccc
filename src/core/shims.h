@@ -45,6 +45,8 @@
     X(native_accessor, __cccc_issignaling_d)                                   \
     X(native_accessor, __cccc_iseqsig_f)                                       \
     X(native_accessor, __cccc_iseqsig_d)                                       \
+    X(native_accessor, __cccc_issignaling_l)                                   \
+    X(native_accessor, __cccc_iseqsig_l)                                       \
     X(native_accessor, __cccc_mb_cur_max__linux)                               \
     X(native_accessor, __cccc_mb_cur_max__other)                               \
     X(threads, includes)                                                       \

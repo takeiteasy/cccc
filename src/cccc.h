@@ -1444,6 +1444,8 @@ typedef struct NodeMisc {
     // Classification builtin of a comptime call that has not expanded: its
     // FpClass plus one.
     uint8_t pending_fpclass;
+    // __builtin_tgmath on a comptime call: its candidate functions.
+    struct Node *tgmath_fns;
 } NodeMisc;
 
 /*!

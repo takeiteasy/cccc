@@ -130,17 +130,14 @@ static long long cccc_issignaling_f(float x) {
            !(u & __CCCC_C23_FLT_QUIET_BIT);
 }
 
-// iseqsig: an equality compare that raises FE_INVALID for a signaling NaN
-// operand (unlike ==, which only traps quiet-vs-quiet). x != x below is
-// used instead of isnan() so it composes with the signaling check without
-// an extra function call.
+// iseqsig: == that also raises FE_INVALID for a quiet NaN.
 static long long cccc_iseqsig_d(double x, double y) {
-    if (cccc_issignaling_d(x) || cccc_issignaling_d(y))
+    if (isnan(x) || isnan(y))
         feraiseexcept(FE_INVALID);
     return x == y;
 }
 static long long cccc_iseqsig_f(float x, float y) {
-    if (cccc_issignaling_f(x) || cccc_issignaling_f(y))
+    if (isnan(x) || isnan(y))
         feraiseexcept(FE_INVALID);
     return x == y;
 }
@@ -249,8 +246,9 @@ CCCC_STRET_WRAP(__sincospif_stret, float, struct __float2)
 
 // Register all math.h functions
 bool cc_is_fpclass_function(const char *name) {
-    static const char *const bases[] = {"isnan", "isinf", "signbit",
-                                        "fpclassify"};
+    static const char *const bases[] = {"isnan",      "isinf",
+                                        "signbit",    "fpclassify",
+                                        "issignaling", "iseqsig"};
     if (!name || strncmp(name, "__cccc_", 7))
         return false;
     for (size_t i = 0; i < sizeof(bases) / sizeof(*bases); i++) {
@@ -276,7 +274,14 @@ void register_fpclass_functions(VirtualMachine *vm) {
     CCCC_REG_FPCLASS(isinf)
     CCCC_REG_FPCLASS(signbit)
     CCCC_REG_FPCLASS(fpclassify)
+    CCCC_REG_FPCLASS(issignaling)
 #undef CCCC_REG_FPCLASS
+    cc_register_cfunc_ex(vm, "__cccc_iseqsig_f", (void *)cccc_iseqsig_f, 2, 0,
+                         0b11);
+    cc_register_cfunc_ex(vm, "__cccc_iseqsig_d", (void *)cccc_iseqsig_d, 2, 0,
+                         0b11);
+    cc_register_cfunc_ex(vm, "__cccc_iseqsig_l", (void *)cccc_iseqsig_d, 2, 0,
+                         0b11);
 }
 
 void register_math_functions(VirtualMachine *vm) {
@@ -614,15 +619,6 @@ void register_math_functions(VirtualMachine *vm) {
     CCCC_REG_FROMFP_FAMILY(fromfpx)
     CCCC_REG_FROMFP_FAMILY(ufromfpx)
 #undef CCCC_REG_FROMFP_FAMILY
-
-    cc_register_cfunc_ex(vm, "__cccc_issignaling_f", (void *)cccc_issignaling_f,
-                         1, 0, 0b1);
-    cc_register_cfunc_ex(vm, "__cccc_issignaling_d", (void *)cccc_issignaling_d,
-                         1, 0, 0b1);
-    cc_register_cfunc_ex(vm, "__cccc_iseqsig_f", (void *)cccc_iseqsig_f, 2, 0,
-                         0b11);
-    cc_register_cfunc_ex(vm, "__cccc_iseqsig_d", (void *)cccc_iseqsig_d, 2, 0,
-                         0b11);
 
     register_fpclass_functions(vm);
 #ifdef __APPLE__

@@ -1709,6 +1709,8 @@ Node *cc_retype(VirtualMachine *vm, Node *node) {
         return cc_settle_conversion(vm, node);
     if (node->kind == ND_FUNCALL && node_misc(node)->pending_fpclass)
         return cc_retype_fpclass(vm, node);
+    if (node->kind == ND_FUNCALL && node_misc(node)->tgmath_fns)
+        return cc_retype_tgmath(vm, node);
     if (node->validate_after_expansion) {
         node->validate_after_expansion = false;
         call_validate(vm, node->lhs, node->func_ty, node->args, node->tok);

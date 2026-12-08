@@ -7,6 +7,14 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Added: `__builtin_issignaling`, `__builtin_iseqsig` and `__builtin_tgmath`.
+
+- Fixed: `issignaling`, `iseqsig` and the `<tgmath.h>` macros take a comptime call without a cast.
+
+- Fixed: every C99/C11 macro of `<tgmath.h>` is type-generic (`cbrt` of a `float` is a `float`), and an integer argument counts as `double` (`pow(int, float)` is a `double`).
+
+- Fixed: `iseqsig` compares in the wider type of its two arguments, and raises `FE_INVALID` for a quiet NaN too.
+
 - Fixed: a character constant such as `'\377'` is signed on aarch64 Linux, like every other `char`.
 
 - Fixed: the classification macros and builtins (`isnan` and relatives) work under `--disable-ffi`, `--ffi-allow` and `--ffi-deny`.

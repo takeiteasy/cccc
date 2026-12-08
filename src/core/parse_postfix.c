@@ -377,7 +377,15 @@ Node *unary(VirtualMachine *vm, Token **rest, Token *tok) {
     return postfix(vm, rest, tok);
 }
 
-typedef enum { FPC_ISNAN, FPC_ISINF, FPC_SIGNBIT, FPC_CLASSIFY } FpClass;
+typedef enum {
+    FPC_ISNAN,
+    FPC_ISINF,
+    FPC_SIGNBIT,
+    FPC_CLASSIFY,
+    FPC_ISSIGNALING,
+    FPC_ISEQSIG,
+    FPC_ISEQSIG_ANY // <math.h>'s iseqsig, which also takes two integers
+} FpClass;
 typedef enum { FPW_FLOAT, FPW_DOUBLE, FPW_LDOUBLE } FpWidth;
 
 // include/math.h's FP_* values, in __builtin_fpclassify's argument order.
@@ -392,8 +400,9 @@ static const int fp_codes[5] = {CCCC_FP_NAN, CCCC_FP_INFINITE, CCCC_FP_NORMAL,
                                 CCCC_FP_SUBNORMAL, CCCC_FP_ZERO};
 
 static const char *fpclass_builtin_name(FpClass row) {
-    static const char *const names[] = {"isnan", "isinf", "signbit",
-                                        "fpclassify"};
+    static const char *const names[] = {"isnan",       "isinf",   "signbit",
+                                        "fpclassify",  "issignaling",
+                                        "iseqsig",     "iseqsig"};
     return names[row];
 }
 
@@ -406,6 +415,22 @@ static const char *fpclass_builtin_name(FpClass row) {
      : fpclassify(x) == FP_SUBNORMAL ? CCCC_FP_SUBNORMAL                       \
      : fpclassify(x) == FP_ZERO      ? CCCC_FP_ZERO                            \
                                      : CCCC_FP_NORMAL)
+
+static Type *fpclass_type(FpWidth width) {
+    return width == FPW_FLOAT    ? ty_float
+           : width == FPW_DOUBLE ? ty_double
+                                 : ty_ldouble;
+}
+
+static bool is_floating_arg(Node *arg) {
+    return is_flonum(arg->ty) || is_float16(arg->ty) || is_decimal(arg->ty);
+}
+
+static FpWidth fpclass_width(Node *arg) {
+    if (arg->ty->kind == TY_FLOAT || is_float16(arg->ty))
+        return FPW_FLOAT;
+    return arg->ty->kind == TY_LDOUBLE ? FPW_LDOUBLE : FPW_DOUBLE;
+}
 
 // The classification function for one width, declared in the program on first
 // use so that -c=native emits its shim.
@@ -422,9 +447,9 @@ static Obj *fpclass_function(VirtualMachine *vm, FpClass row, FpWidth width) {
 
     register_fpclass_functions(vm); // there even under --no-stdlib
     Type *ty   = func_type(vm, ty_int);
-    ty->params = copy_type(vm, width == FPW_FLOAT    ? ty_float
-                               : width == FPW_DOUBLE ? ty_double
-                                                     : ty_ldouble);
+    ty->params = copy_type(vm, fpclass_type(width));
+    if (row >= FPC_ISEQSIG)
+        ty->params->next = copy_type(vm, fpclass_type(width));
     Scope *saved       = vm->compiler.scope;
     vm->compiler.scope = file;
     Obj *fn            = new_gvar(vm, name, (int)strlen(name), ty);
@@ -434,36 +459,43 @@ static Obj *fpclass_function(VirtualMachine *vm, FpClass row, FpWidth width) {
     return fn;
 }
 
-// A call to the classification function for arg's type, folded when arg is
-// constant. A comptime call as arg is left for cc_retype_fpclass.
-static Node *fpclass_call(VirtualMachine *vm, FpClass row, Node *arg,
+// A call to the classification function for the argument's type, folded when it
+// is constant. iseqsig has a second argument, y. A comptime call as either is
+// left for cc_retype_fpclass.
+static Node *fpclass_call(VirtualMachine *vm, FpClass row, Node *x, Node *y,
                           Token *tok) {
-    add_type(vm, arg);
-    bool    pending = is_dependent(arg->ty);
+    add_type(vm, x);
+    if (y)
+        add_type(vm, y);
+    bool    pending = is_dependent(x->ty) || (y && is_dependent(y->ty));
     FpWidth width   = FPW_DOUBLE;
     if (!pending) {
-        if (!is_flonum(arg->ty) && !is_float16(arg->ty) && !is_decimal(arg->ty))
+        // One floating argument is enough for iseqsig, and it sets the width.
+        bool fx = is_floating_arg(x), fy = y && is_floating_arg(y);
+        bool ok = !y ? fx
+                     : (fx || is_integer(x->ty)) && (fy || is_integer(y->ty)) &&
+                           (fx || fy || row == FPC_ISEQSIG_ANY);
+        if (!ok)
             error_tok(vm, tok,
                       "non-floating-point argument in call to '__builtin_%s'",
                       fpclass_builtin_name(row));
-        if (arg->ty->kind == TY_FLOAT || is_float16(arg->ty))
-            width = FPW_FLOAT;
-        else if (arg->ty->kind == TY_LDOUBLE)
-            width = FPW_LDOUBLE;
-        arg = new_cast(vm, arg,
-                       width == FPW_FLOAT    ? ty_float
-                       : width == FPW_DOUBLE ? ty_double
-                                             : ty_ldouble);
+        if (fx)
+            width = fpclass_width(x);
+        if (fy && (!fx || fpclass_width(y) > width))
+            width = fpclass_width(y);
+        x = new_cast(vm, x, fpclass_type(width));
+        if (y)
+            y = new_cast(vm, y, fpclass_type(width));
         // Constants are evaluated as double, which a wider long double
         // does not survive.
         bool inexact =
             width == FPW_LDOUBLE && LDBL_MANT_DIG > DBL_MANT_DIG;
-        if (!inexact && is_const_expr(vm, arg)) {
-            double x   = eval_double(vm, arg);
-            float  f   = (float)x;
+        if (row <= FPC_CLASSIFY && !inexact && is_const_expr(vm, x)) {
+            double v   = eval_double(vm, x);
+            float  f   = (float)v;
             Node  *num = new_num(vm,
                                  width == FPW_FLOAT ? FPC_APPLY(row, f)
-                                                    : FPC_APPLY(row, x),
+                                                    : FPC_APPLY(row, v),
                                  tok);
             num->ty    = ty_int;
             return num;
@@ -480,7 +512,8 @@ static Node *fpclass_call(VirtualMachine *vm, FpClass row, Node *arg,
     Node *node = new_unary(vm, ND_FUNCALL, new_var_node(vm, fn, tok), tok);
     node->func_ty = fn->ty;
     node->ty      = ty_int;
-    node->args    = arg;
+    node->args    = x;
+    x->next       = y;
     add_type(vm, node->lhs);
     if (pending)
         node_misc_mut(vm, node)->pending_fpclass = row + 1;
@@ -489,8 +522,10 @@ static Node *fpclass_call(VirtualMachine *vm, FpClass row, Node *arg,
 
 Node *cc_retype_fpclass(VirtualMachine *vm, Node *call) {
     FpClass row = node_misc(call)->pending_fpclass - 1;
-    Node   *out = fpclass_call(vm, row, call->args, call->tok);
-    out->next   = call->next;
+    Node   *x = call->args, *y = x->next;
+    x->next   = NULL;
+    Node *out = fpclass_call(vm, row, x, y, call->tok);
+    out->next = call->next;
     return out;
 }
 
@@ -508,7 +543,7 @@ static Node *builtin_fpclassify(VirtualMachine *vm, Token **rest, Token *tok) {
     }
     Node *arg   = assign(vm, &tok, tok);
     *rest       = skip(vm, tok, ")");
-    Node *class = fpclass_call(vm, FPC_CLASSIFY, arg, start);
+    Node *class = fpclass_call(vm, FPC_CLASSIFY, arg, NULL, start);
     if (standard)
         return class;
 
@@ -2820,6 +2855,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
     // -> float at literal codegen) may still quiet the value per IEEE-754
     // conversion rules -- this only guarantees the *initial* bit pattern is
     // signaling.
+    // TODO(#197): -c=native prints these as quiet NaNs.
     if (equal(tok, "__builtin_nans") || equal(tok, "__builtin_nansf") ||
         equal(tok, "__builtin_nansl")) {
         Type *ty = equal(tok, "__builtin_nansf")   ? ty_float
@@ -2856,6 +2892,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         {"__builtin_isnan", FPC_ISNAN, 0},
         {"__builtin_isinf", FPC_ISINF, 0},
         {"__builtin_signbit", FPC_SIGNBIT, 0},
+        {"__builtin_issignaling", FPC_ISSIGNALING, 0},
         {"__builtin_isfinite", FPC_CLASSIFY, ND_LE},
         {"__builtin_isnormal", FPC_CLASSIFY, ND_EQ},
     };
@@ -2865,15 +2902,29 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         tok       = skip(vm, tok->next, "(");
         Node *arg = assign(vm, &tok, tok);
         *rest     = skip(vm, tok, ")");
-        Node *node = fpclass_call(vm, classify[i].row, arg, start);
+        Node *node = fpclass_call(vm, classify[i].row, arg, NULL, start);
         if (classify[i].test)
             node = new_binary(vm, classify[i].test,
                               new_num(vm, CCCC_FP_NORMAL, start), node, start);
         return node;
     }
 
+    bool eqsig_any = equal(tok, "__cccc_iseqsig");
+    if (eqsig_any || equal(tok, "__builtin_iseqsig")) {
+        tok     = skip(vm, tok->next, "(");
+        Node *x = assign(vm, &tok, tok);
+        tok     = skip(vm, tok, ",");
+        Node *y = assign(vm, &tok, tok);
+        *rest   = skip(vm, tok, ")");
+        return fpclass_call(vm, eqsig_any ? FPC_ISEQSIG_ANY : FPC_ISEQSIG, x, y,
+                            start);
+    }
+
     if (equal(tok, "__builtin_fpclassify"))
         return builtin_fpclassify(vm, rest, tok);
+
+    if (equal(tok, "__builtin_tgmath"))
+        return parse_builtin_tgmath(vm, rest, tok);
 
     // <math.h>'s classification macros also take an integer.
     if (equal(tok, "__cccc_floating")) {
