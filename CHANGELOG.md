@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Changed: the error for a `static` function declaration after a non-static one names the function.
+
 - Fixed: a `cleanup` variable declared directly after a label, `case` or `default` runs its handler. Under `-c=native`, `-m` and `-c=generated`, a `cleanup` variable or variable-length array declared there stays in scope to the end of its block.
 
 - Fixed: a label followed by a declaration as the body of an `if`, `switch` or loop is a compile error.

@@ -676,8 +676,10 @@ void declare_function_prototype(VirtualMachine *vm, Type *ty, DeclName dn,
                 obj_fn_mut(vm, fn)->link_ty = NULL;
         }
         if (!fn->is_static && attr->is_static)
-            error_tok(vm, tok,
-                      "static declaration follows a non-static declaration");
+            error_tok(vm, dn.tok,
+                      "static declaration of '%s' follows non-static "
+                      "declaration",
+                      fn->name);
         if (!adopted && !fn->is_implicit && !fn->is_definition &&
             found.visible_ty &&
             (vm->compiler.warnings & CCCC_WARN_REDUNDANT_DECLS))
@@ -969,8 +971,10 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
         if (fn->is_definition && equal(tok, "{") && !replaces_gnu_inline)
             error_tok(vm, tok, "redefinition of %s", name_str);
         if (!fn->is_static && attr->is_static && !replaces_gnu_inline)
-            error_tok(vm, tok,
-                      "static declaration follows a non-static declaration");
+            error_tok(vm, dn.tok,
+                      "static declaration of '%s' follows non-static "
+                      "declaration",
+                      fn->name);
         if (replaces_gnu_inline) {
             fn->is_static = attr->is_static;
             fn->is_inline = false;
