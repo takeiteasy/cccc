@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: `sizeof` of a function is 1 and `_Alignof` of one is the platform's function alignment, instead of the pointer's. Both warn under `-Wpointer-arith`.
+
 - Added: a declaration that declares nothing (`int;`, `typedef int;`, `static struct S { ... };`) warns under `-Wmissing-declarations`, on by default.
 
 - Added: `__builtin_offsetof`, which `offsetof` uses. A bit-field is an error, and a constant subscript folds in `_Static_assert` and array lengths.

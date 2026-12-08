@@ -213,4 +213,27 @@ void test_cast_expressions(void) {
     AssertEq(result, 126);
 }
 
+static int sized_fn(void) {
+    return 0;
+}
+
+[[cccc::test]]
+void test_sizeof_function(void) {
+    int (*fp)(void) = sized_fn;
+    AssertEq((int)sizeof sized_fn, 1);
+    AssertEq((int)sizeof(sized_fn), 1);
+    AssertEq((int)sizeof *fp, 1);
+    AssertEq((int)sizeof(int(void)), 1);
+    AssertEq((int)sizeof(&sized_fn), (int)sizeof(fp));
+    AssertEq((int)sizeof(0, sized_fn), (int)sizeof(fp));
+#ifdef __x86_64__
+    int align = 1;
+#else
+    int align = 4;
+#endif
+    AssertEq((int)__alignof__(sized_fn), align);
+    AssertEq((int)__alignof__(*fp), align);
+    AssertEq((int)_Alignof(int(void)), align);
+}
+
 #pragma cccc suite end

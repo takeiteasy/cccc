@@ -637,11 +637,32 @@ static Node *builtin_offsetof(VirtualMachine *vm, Token **rest, Token *tok) {
     return new_cast(vm, new_unary(vm, ND_ADDR, node, start), ty_ulong);
 }
 
-// `void` is allowed, as a GNU extension.
+// `void` and function types are allowed, as a GNU extension.
 static void check_sizeof_operand(VirtualMachine *vm, Token *tok, Type *ty,
                                  const char *op) {
-    if (ty->kind != TY_VOID && type_is_incomplete(ty))
+    if (ty->kind == TY_FUNC)
+        warn_tok(vm, tok, CCCC_WARN_POINTER_ARITH,
+                 "invalid application of '%s' to a function type", op);
+    else if (ty->kind != TY_VOID && type_is_incomplete(ty))
         error_tok(vm, tok, "'%s' of an incomplete type", op);
+}
+
+// A function designator operand of sizeof/_Alignof does not decay.
+static Type *undecayed_type(Node *node) {
+    if (node->kind == ND_VAR && node->var->ty->kind == TY_FUNC)
+        return node->var->ty;
+    return node->ty;
+}
+
+// gcc and clang differ on x86_64, where gcc is the system compiler.
+#ifdef __x86_64__
+#define FUNCTION_ALIGN 1
+#else
+#define FUNCTION_ALIGN 4
+#endif
+
+static int operand_alignof(Type *ty) {
+    return ty->kind == TY_FUNC ? FUNCTION_ALIGN : type_alignof(ty);
 }
 
 static void check_alignof_operand(VirtualMachine *vm, Token *tok, Type *ty) {
@@ -2017,7 +2038,8 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         Node *node = unary(vm, rest, tok->next);
         add_type(vm, node);
         vm->compiler.unevaluated--;
-        check_sizeof_operand(vm, tok, node->ty, "sizeof");
+        Type *operand = undecayed_type(node);
+        check_sizeof_operand(vm, tok, operand, "sizeof");
         if (node->ty->kind == TY_VLA) {
             Node *size = new_var_node(vm, type_arr(node->ty)->vla_size, tok);
             // A VLA-typed operand is evaluated (C11 6.5.3.4p2); only one
@@ -2027,9 +2049,9 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
                                   size, tok);
             return size;
         }
-        Node *sn               = new_ulong(vm, node->ty->size, tok);
-        sn->is_sizeof_ptr_expr = (node->ty->kind == TY_PTR);
-        node_misc_mut(vm, sn)->layout_ty = node->ty; // #1031
+        Node *sn               = new_ulong(vm, operand->size, tok);
+        sn->is_sizeof_ptr_expr = (operand->kind == TY_PTR);
+        node_misc_mut(vm, sn)->layout_ty = operand; // #1031
         return sn;
     }
 
@@ -2039,10 +2061,13 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         Type *ty = typename(vm, &tok, tok->next->next);
         *rest    = skip(vm, tok, ")");
         check_alignof_operand(vm, start, ty);
-        Node *sn                         = new_ulong(vm, type_alignof(ty), tok);
-        node_misc_mut(vm, sn)->layout_ty = ty; // #1031
-        node_misc_mut(vm, sn)->layout_is_align =
-            is_gnu_alignof ? LAYOUT_ALIGN_GNU : LAYOUT_ALIGN;
+        Node *sn = new_ulong(vm, operand_alignof(ty), tok);
+        // The host's compiler may align functions differently.
+        if (ty->kind != TY_FUNC) {
+            node_misc_mut(vm, sn)->layout_ty = ty; // #1031
+            node_misc_mut(vm, sn)->layout_is_align =
+                is_gnu_alignof ? LAYOUT_ALIGN_GNU : LAYOUT_ALIGN;
+        }
         return sn;
     }
 
@@ -2051,8 +2076,9 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         Node *node = unary(vm, rest, tok->next);
         add_type(vm, node);
         vm->compiler.unevaluated--;
-        check_alignof_operand(vm, tok, node->ty);
-        int align = type_alignof(node->ty);
+        Type *operand = undecayed_type(node);
+        check_alignof_operand(vm, tok, operand);
+        int align = operand_alignof(operand);
         if (node->kind == ND_VAR && node->var && node->var->align > align)
             align = node->var->align;
         else if (node->kind == ND_MEMBER && node->member &&
@@ -2061,8 +2087,8 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         Node *sn = new_ulong(vm, align, tok);
         // Only a type's own alignment can be re-materialized from the host.
         // The operand is an expression, so gcc does not cap it.
-        if (align == node->ty->align) {
-            node_misc_mut(vm, sn)->layout_ty       = node->ty; // #1031
+        if (operand->kind != TY_FUNC && align == operand->align) {
+            node_misc_mut(vm, sn)->layout_ty       = operand; // #1031
             node_misc_mut(vm, sn)->layout_is_align = LAYOUT_ALIGN_GNU;
         }
         return sn;
