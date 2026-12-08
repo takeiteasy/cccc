@@ -43,13 +43,8 @@ uses rather than rely on lines typed at the prompt.
 The standard library's functions are registered at startup, so a prototype
 typed by hand works too. `-S` turns that off.
 
-| Option | Runs before the first prompt |
-|---|---|
-| `--prelude mylib.h` | `#include "mylib.h"` |
-| `--prelude '<stdio.h>'` | `#include <stdio.h>` |
-| `--prelude-std stdio.h` | `#include <stdio.h>` |
-
-Both repeat, in order. A header that fails ends the run with status 1.
+[Prelude headers](headers.md#prelude-headers) run before the first prompt. A
+header that fails ends the run with status 1.
 
 ## Warnings
 

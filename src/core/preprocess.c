@@ -6695,6 +6695,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                 // a #warning was already reported (or silenced) here
                 pp_directive(tok) != PP_WARNING && start->file &&
                 (cc_file_is_command_line_input(vm, start->file->name) ||
+                 !strcmp(start->file->name, CCCC_PRELUDE_FILE) ||
                  cc_file_is_cccc_only(vm, start->file->name)) &&
                 !(_ac && _ac->type == CTX_COMPTIME) && !is_pragma_cccc(start) &&
                 !is_pragma_pack(start) && !is_pragma_omp(start) &&

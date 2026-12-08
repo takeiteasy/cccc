@@ -595,6 +595,8 @@ Token *tokenize_file(VirtualMachine *vm, char *filename, bool allow_shebang);
 Token *cc_token_alloc(VirtualMachine *vm);
 void cc_token_release(VirtualMachine *vm, Token *first, Token *last);
 Token *tokenize_string(VirtualMachine *vm, const char *name, const char *contents);
+// The file name of the forced_includes lines.
+#define CCCC_PRELUDE_FILE "<prelude>"
 unsigned char *read_binary_file(VirtualMachine *vm, char *path,
                                 size_t *out_size);
 

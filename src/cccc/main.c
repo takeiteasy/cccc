@@ -128,6 +128,31 @@ typedef struct {
     int     seen_cap;
 } NativeIncludeDirCtx;
 
+// The #include line for a --prelude[-std] argument. A quoted header found in
+// the working directory is named by its full path, so the host compiler finds
+// it from wherever the lowered C lands.
+static char *forced_include_line(const char *arg, bool system) {
+    size_t len    = strlen(arg);
+    char   open   = *arg == '<' || *arg == '"' ? *arg : system ? '<' : '"';
+    bool   quoted = *arg == '<' || *arg == '"';
+    if (quoted && len >= 2) {
+        arg++;
+        len -= 2;
+    }
+    char *name = strndup(arg, len);
+    char  full[PATH_MAX];
+    if (open == '"' && realpath(name, full)) {
+        free(name);
+        name = strdup(full);
+    }
+    size_t size = strlen("#include <>") + strlen(name) + 1;
+    char  *line = malloc(size);
+    snprintf(line, size, open == '<' ? "#include <%s>" : "#include \"%s\"",
+             name);
+    free(name);
+    return line;
+}
+
 static int push_input_dir_i(char *key, int keylen, void *val, void *user_data) {
     (void)keylen;
     (void)val;
@@ -554,7 +579,7 @@ static void usage(const char *argv0, int exit_code) {
            "triple, and enabled features\n");
     printf("\t-x c                    Read every input as C (accepted for cc "
            "compatibility)\n");
-    printf("\t-I/--include <path>      Add <path> to include search paths\n");
+    printf("\t-I/--include-path <path> Add <path> to include search paths\n");
     printf("\t-L/--library-path <path> Add <path> to dynamic library search "
            "paths\n");
     printf("\t-l/--library <name>      Link dynamic library by name or path\n");
@@ -636,12 +661,12 @@ static void usage(const char *argv0, int exit_code) {
            "crash (for test harnesses)\n");
     printf("\t-r/--repl                Start an interactive read-eval-print "
            "loop (no input file)\n");
-    printf("\t   --prelude <header>    With --repl: #include \"header\" before "
-           "the first prompt,\n");
-    printf("\t                         or <header> when written so "
+    printf("\t   --prelude <header>    #include \"header\" ahead of each input "
+           "and of a REPL session,\n");
+    printf("\t                         or <header> when written so; also "
+           "-include <header> (repeatable)\n");
+    printf("\t   --prelude-std <header> #include <header> the same way "
            "(repeatable)\n");
-    printf("\t   --prelude-std <header> With --repl: #include <header> before "
-           "the first prompt (repeatable)\n");
     printf("\t-e/--entry <name>        Set the entry-point function (default: "
            "main)\n");
     printf("\t   --vm-profile          Count executed VM opcodes, comptime "
@@ -1492,6 +1517,26 @@ int main(int argc, const char *argv[]) {
     // The config files' options come first, then the command line's.
     int first_cli_arg = argc - orig_argc + 1;
 
+    for (int i = 1; i < argc && strcmp(argv[i], "--"); i++) {
+        // getopt_long would take --include for --include-path.
+        if (!strcmp(argv[i], "--include") ||
+            !strncmp(argv[i], "--include=", 10)) {
+            fprintf(stderr, "error: unknown option --include; use "
+                            "--include-path, or -include for a prelude "
+                            "header\n");
+            usage(argv[0], 1);
+        }
+        // getopt_long would read -include as a bundle of short options.
+        if (!strcmp(argv[i], "-include"))
+            argv[i] = "--prelude";
+        else if (!strncmp(argv[i], "-include=", 9)) {
+            size_t len = strlen(argv[i] + 9) + sizeof("--prelude=");
+            char  *alias = malloc(len);
+            snprintf(alias, len, "--prelude=%s", argv[i] + 9);
+            argv[i] = alias; // kept for the life of the process
+        }
+    }
+
     // Find "--" separator: args after it are forwarded to the compiled program
     int dashdash = -1;
     for (int i = 1; i < argc; i++) {
@@ -1555,19 +1600,12 @@ int main(int argc, const char *argv[]) {
                 defines[defines_count++] = strdup(optarg);
                 break;
             case 1152:   // --prelude
-            case 1153: { // --prelude-std
-                const char *form = *optarg == '<' || *optarg == '"' ? "%s"
-                                   : opt == 1153                    ? "<%s>"
-                                                                    : "\"%s\"";
-                size_t len  = strlen("#include <>") + strlen(optarg) + 1;
-                char  *line = malloc(len);
-                int    at   = snprintf(line, len, "#include ");
+            case 1153: // --prelude-std
                 preludes = realloc(preludes, sizeof(*preludes) *
                                                  (preludes_count + 1));
-                snprintf(line + at, len - (size_t)at, form, optarg);
-                preludes[preludes_count++] = line;
+                preludes[preludes_count++] =
+                    forced_include_line(optarg, opt == 1153);
                 break;
-            }
             case 'U':
                 undefs = realloc(undefs, sizeof(*undefs) * (undefs_count + 1));
                 undefs[undefs_count++] = strdup(optarg);
@@ -2154,9 +2192,10 @@ int main(int argc, const char *argv[]) {
             }
     }
 
-    // TODO(#151): --prelude/--prelude-std only reach a REPL session.
-    if (preludes_count && !repl_mode) {
-        fprintf(stderr, "error: --prelude and --prelude-std require --repl\n");
+    if (preludes_count && (build_mode || skip_preprocess)) {
+        fprintf(stderr, "error: --prelude and --prelude-std cannot be combined "
+                        "with %s\n",
+                build_mode ? "--build" : "--no-preprocess");
         usage(argv[0], 1);
     }
 
@@ -2575,6 +2614,8 @@ int main(int argc, const char *argv[]) {
     vm.compiler.has_cli_macro_snapshot = true;
 
     vm.compiler.skip_preprocess        = skip_preprocess;
+    vm.compiler.forced_includes        = preludes;
+    vm.compiler.forced_includes_count  = preludes_count;
 
     // #1002 (investigation): record every command-line input path before
     // preprocessing any of them, so the serializer can ask "was this Obj

@@ -41,22 +41,9 @@ static Token *append_tokens(Token *tok1, Token *tok2) {
 Token *cc_preprocess(VirtualMachine *vm, const char *path) {
     Token *tok = NULL;
 
-    // Process -include option
-    // for (int i = 0; i < opt_include.len; i++) {
-    //     char *incl = opt_include.data[i];
-
-    //     char *file_path;
-    //     if (file_exists(incl))
-    //         file_path = incl;
-    //     else {
-    //         file_path = search_include_paths(vm, incl);
-    //         if (!file_path)
-    //             error("-include: %s: %s", incl, strerror(errno));
-    //     }
-
-    //     Token *tok2 = must_tokenize_file(vm, file_path);
-    //     tok = append_tokens(tok, tok2);
-    // }
+    for (int i = 0; i < vm->compiler.forced_includes_count; i++)
+        tok = append_tokens(tok, tokenize_string(vm, CCCC_PRELUDE_FILE,
+                                                 vm->compiler.forced_includes[i]));
 
     HashMap *outer_deps = cc_deps_begin(vm, path);
 

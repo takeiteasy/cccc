@@ -38,7 +38,7 @@ Options apply in the order user, project, command line. A single-value option ta
 
 A key is any long option name, or a one-letter option such as `D`, `I`, `W`, `f`. List keys are `D`, `U`, `I`, `library`, `library-path`, `W`, `f`, `comptime-allow`, `ffi-allow`, `ffi-deny`, `watch-path`, `watch-ignore`, `build-tool-allow`, `build-option` and `link-arg`. Any other key takes one value.
 
-Relative values of `include`, `library-path`, `out`, `deps-file`, `url-cache-dir`, `build-out-dir` and `watch-path` are resolved against the file's directory; command-line paths stay relative to where you run cccc.
+Relative values of `include-path`, `library-path`, `out`, `deps-file`, `url-cache-dir`, `build-out-dir` and `watch-path` are resolved against the file's directory; command-line paths stay relative to where you run cccc.
 
 Only strings, integers, booleans and arrays of strings are accepted. Tables (`[name]`, `a.b = 1`), floats, dates, a repeated key and control characters in any key or string are errors that name the file and line:[^1]
 

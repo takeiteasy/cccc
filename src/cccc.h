@@ -2986,6 +2986,8 @@ typedef struct PreparseSeed {
 typedef struct Compiler {
     // Preprocessor state
     bool         skip_preprocess; // Skip preprocessing step
+    char       **forced_includes; // #include lines ahead of each input;
+    int          forced_includes_count; // borrowed
     bool              in_preparse_calls; // file-scope calls are running
     int               runtime_forwards;  // Objs with is_runtime_forward
     bool              in_index_splice;   // a declaration is being spliced in

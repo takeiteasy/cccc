@@ -7,6 +7,10 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Added: `--prelude` and `--prelude-std` include a header ahead of every input file, not only a REPL session, and `-include <header>` is another spelling of `--prelude`.
+
+- Changed: the long form of `-I` is `--include-path`; `--include` is an error.
+
 - Fixed: in the VM, a variable-length array declaration reached again by `goto`, `switch` or `longjmp` frees the earlier array, instead of running out of memory.
 
 - Changed: the error for a `static` function declaration after a non-static one names the function.

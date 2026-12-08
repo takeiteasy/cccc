@@ -125,7 +125,7 @@ static const struct {
     {"C", CFG_FREE},
     {"thread-safety", CFG_FREE},
     {"T", CFG_FREE},
-    {"include", CFG_FREE},
+    {"include-path", CFG_FREE},
     {"I", CFG_FREE},
     {"define", CFG_FREE},
     {"D", CFG_FREE},
@@ -186,7 +186,7 @@ static const char *const list_keys[] = {
     "D",
     "undef",
     "U",
-    "include",
+    "include-path",
     "I",
     "library",
     "l",
@@ -208,7 +208,7 @@ static const char *const list_keys[] = {
 
 // Keys whose relative values are taken from the config file's directory.
 static const char *const path_keys[] = {
-    "include",
+    "include-path",
     "I",
     "library-path",
     "L",

@@ -32,8 +32,6 @@ session -S
 grep -q 'undefined function: abs' err.txt || fail "-S still registered abs"
 
 expect_exit 1 "$CCCC" -r --prelude missing.h
-expect_fail "$CCCC" --prelude mine.h mine.h
-grep -q 'require --repl' err.txt || fail "--prelude without --repl"
 
 # Only the last expression of a line prints.
 printf '%s\n' 'int v; v = 40; v + 1; v + 2' >session

@@ -254,7 +254,7 @@ Options:
 	-h/--help                Show this message
 	   --version             Print version, git describe, host triple, and enabled features
 	-x c                    Read every input as C (accepted for cc compatibility)
-	-I/--include <path>      Add <path> to include search paths
+	-I/--include-path <path> Add <path> to include search paths
 	-L/--library-path <path> Add <path> to dynamic library search paths
 	-l/--library <name>      Link dynamic library by name or path
 	   --link-arg <arg>      With -c=native: pass <arg> verbatim to the host cc link line (repeatable; e.g. -framework X, a .o)
@@ -298,9 +298,9 @@ Options:
 	-g/--debug               Enable interactive debugger
 	   --no-debug-on-crash   Disable auto-drop into debugger on crash (for test harnesses)
 	-r/--repl                Start an interactive read-eval-print loop (no input file)
-	   --prelude <header>    With --repl: #include "header" before the first prompt,
-	                         or <header> when written so (repeatable)
-	   --prelude-std <header> With --repl: #include <header> before the first prompt (repeatable)
+	   --prelude <header>    #include "header" ahead of each input and of a REPL session,
+	                         or <header> when written so; also -include <header> (repeatable)
+	   --prelude-std <header> #include <header> the same way (repeatable)
 	-e/--entry <name>        Set the entry-point function (default: main)
 	   --vm-profile          Count executed VM opcodes, comptime included, and print a report
 	                         Combine with --json to also dump the profile as JSON to stdout

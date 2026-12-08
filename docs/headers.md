@@ -30,6 +30,29 @@ A header CCCC has never heard of (your `"local.h"`) skips steps 2 and 3 and reso
 
 `#include_next` and `__has_include_next` continue through the `-I` paths. An `#include_next` that finds no further copy of a standard header uses CCCC's bundled one, standing in for the compiler's own header (glibc's `<limits.h>` ends this way).
 
+## Prelude headers
+
+A prelude header is included ahead of every input, as if its `#include` were the
+first line, and ahead of a [REPL](repl.md) session.
+
+```sh
+cccc --prelude config.h --prelude-std stdio.h main.c util.c
+```
+
+| Option | Includes |
+|---|---|
+| `--prelude mylib.h` | `#include "mylib.h"` |
+| `--prelude '<stdio.h>'` | `#include <stdio.h>` |
+| `--prelude-std stdio.h` | `#include <stdio.h>` |
+| `-include mylib.h` | the same as `--prelude` |
+
+- The options repeat, in order.
+- A quoted header is looked up in the working directory, then on the include
+  paths, not beside the input.
+- `-E` shows its contents; `-m` and `-c=native` keep the `#include` line, with a
+  header found in the working directory written as a full path.
+- Prelude headers cannot be combined with `--build` or `--no-preprocess`.
+
 ## Related
 
 | Page | Covers |
