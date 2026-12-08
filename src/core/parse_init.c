@@ -153,6 +153,8 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
             error_tok(vm, dn.pos, "variable name omitted");
         }
 
+        reject_fn_initializer(vm, ty, dn, tok);
+
         if (attr && attr->is_tls && !attr->is_static)
             error_tok(vm, dn.tok,
                       "function-scope '%.*s' implicitly auto and declared "

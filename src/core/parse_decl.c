@@ -658,6 +658,13 @@ static Obj *declare_function_prototype(VirtualMachine *vm, Type *ty,
     return fn;
 }
 
+void reject_fn_initializer(VirtualMachine *vm, Type *ty, DeclName dn,
+                           Token *tok) {
+    if (ty->kind == TY_FUNC && dn.tok && equal(tok, "="))
+        error_tok(vm, dn.tok, "function '%.*s' is initialized like a variable",
+                  (int)dn.tok->len, dn.tok->loc);
+}
+
 Token *function_declaration_list(VirtualMachine *vm, Token *tok, Type *basety,
                                  VarAttr *attr) {
     bool first = true;
@@ -678,6 +685,7 @@ Token *function_declaration_list(VirtualMachine *vm, Token *tok, Type *basety,
         if (ty->kind != TY_FUNC)
             error_tok(vm, dn.tok ? dn.tok : tok,
                       "expected function declaration");
+        reject_fn_initializer(vm, ty, dn, tok);
         declare_function_prototype(vm, ty, dn, attr, tok);
     }
 
@@ -816,6 +824,7 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
     ty          = apply_var_attrs_to_type(vm, ty, attr);
     if (!dn.tok)
         error_tok(vm, dn.pos, "function name omitted");
+    reject_fn_initializer(vm, ty, dn, tok);
     char *name_str = get_ident(vm, dn.tok);
 
     check_sentinel_variadic(vm, ty, dn.tok);
@@ -1475,6 +1484,7 @@ Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
         Type    *ty = declarator(vm, &tok, tok, basety, &dn);
         if (!dn.tok)
             error_tok(vm, dn.pos, "variable name omitted");
+        reject_fn_initializer(vm, ty, dn, tok);
 
         char *var_name     = get_ident(vm, dn.tok);
         int   var_name_len = (int)dn.tok->len;
@@ -1653,7 +1663,6 @@ Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
 
 // Lookahead tokens and returns true if a given token is a start
 // of a function definition or declaration.
-// TODO(#181): `F p = f;` with a function type F is read as a definition.
 bool is_function(VirtualMachine *vm, Token *tok, Type *basety) {
     if (equal(tok, ";"))
         return false;

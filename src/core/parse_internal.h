@@ -435,6 +435,8 @@ VarScope *scope_find_var(Scope *sc, char *name, int name_len);
 VarScope *find_var_in_current_scope(VirtualMachine *vm, char *name,
                                     int name_len);
 Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr);
+void reject_fn_initializer(VirtualMachine *vm, Type *ty, DeclName dn,
+                           Token *tok);
 Token *function_declaration_list(VirtualMachine *vm, Token *tok, Type *basety,
                                  VarAttr *attr);
 char *get_ident(VirtualMachine *vm, Token *tok);
