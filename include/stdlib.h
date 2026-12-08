@@ -116,7 +116,7 @@ extern size_t memalignment(const void *p);
 /* system dirs) -- an unconditional `extern` here would conflict with the */
 /* `static` definition native_accessor_shims emits once the shim is */
 /* actually used ("static declaration follows non-static declaration"), */
-/* the same trap __cccc_errno_ptr/issignaling_f/etc already document. */
+/* the same trap __cccc_errno_ptr documents. */
 /* Guarded on __CCCC__ (always defined while CCCC's own preprocessor */
 /* parses guest source; its absence means a genuine host compiler is */
 /* reprocessing this file during serializer replay) -- no #include_next */

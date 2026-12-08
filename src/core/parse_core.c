@@ -1084,8 +1084,8 @@ Node *cc_find_dependent_call(Node *n) {
     for (Node *s = n->body; s && !found; s = s->next)
         found = cc_find_dependent_call(s);
     // A type-generic call is dependent through its arguments.
-    for (Node *a = n->kind == ND_FUNCALL ? n->args : NULL; a && !found;
-         a = a->next)
+    bool generic = n->kind == ND_FUNCALL && is_dependent(n->ty);
+    for (Node *a = generic ? n->args : NULL; a && !found; a = a->next)
         found = cc_find_dependent_call(a);
     return found;
 }
