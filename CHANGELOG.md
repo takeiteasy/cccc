@@ -7,6 +7,10 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: one declaration may name both functions and objects in either order (`int f(void), v;`, `int v, f(void);`), including in a `for` initialiser or after a label. A function declarator after an object used to become a variable that failed when called.
+
+- Fixed: a block-scope `static` function declaration is a compile error, instead of failing with `undefined function` at the call.
+
 - Fixed: `aligned(N)` on a function aligns its address in the VM (up to 64 bytes), as `-c=native` does.
 
 - Fixed: initialising a function declarator (`F p = f;`, `typeof(f) q = f;`, `int x, g(int) = f;`) is a compile error naming the function, instead of a misleading error or a silently built function-typed variable.

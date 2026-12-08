@@ -438,21 +438,16 @@ static void close_cleanup_scope(VirtualMachine *vm, Node *blk) {
 // gcc's -Wpedantic wording: one warning per name and per tag the init clause
 // declares.
 static void warn_for_init_declared(VirtualMachine *vm, Token *start,
-                                   VarAttr *attr, Token *fn_name,
-                                   VarScopeNode *vars_before,
+                                   VarAttr *attr, VarScopeNode *vars_before,
                                    TagScopeNode *tags_before) {
-    if (fn_name)
-        warn_tok(vm, start, CCCC_WARN_PEDANTIC,
-                 "declaration of non-variable '%.*s' in 'for' loop initial "
-                 "declaration",
-                 fn_name->len, fn_name->loc);
     for (VarScopeNode *sv = vm->compiler.scope->vars; sv != vars_before;
          sv               = sv->next) {
-        // A static local also leaves a compiler-named alias entry.
-        if (sv->name_len > 3 && !strncmp(sv->name, ".L.", 3))
+        // A static local also leaves a compiler-named alias entry. A function
+        // warns where it is declared.
+        if ((sv->name_len > 3 && !strncmp(sv->name, ".L.", 3)) ||
+            (sv->var && sv->var->is_function))
             continue;
-        const char *what = attr->is_typedef || sv->type_def || sv->enum_ty ||
-                                   (sv->var && sv->var->is_function)
+        const char *what = attr->is_typedef || sv->type_def || sv->enum_ty
                                ? "non-variable"
                            : attr->is_static ? "static variable"
                            : attr->is_extern ? "'extern' variable"
@@ -486,18 +481,7 @@ static void for_init_declaration(VirtualMachine *vm, Token **rest, Token *start,
                   "'_Thread_local' variable in 'for' loop initial declaration "
                   "must be static or extern");
 
-    // A block-scope function declaration is not entered in the for scope.
-    Token *fn_name = NULL;
-    bool   is_fn   = !attr->is_typedef && is_function(vm, tok, basety);
-    if (is_fn) {
-        bool saved                     = vm->compiler.in_type_lookahead;
-        vm->compiler.in_type_lookahead = true;
-        Token *probe                   = tok;
-        DeclName fn_dn;
-        declarator(vm, &probe, tok, copy_type(vm, basety), &fn_dn);
-        fn_name                        = fn_dn.tok;
-        vm->compiler.in_type_lookahead = saved;
-    }
+    attr->for_init = start;
 
     if (attr->is_typedef) {
         if (has_custom_attrs(basety, attr))
@@ -506,7 +490,7 @@ static void for_init_declaration(VirtualMachine *vm, Token **rest, Token *start,
                       "declarations");
         *rest      = parse_typedef(vm, tok, basety, attr, NULL);
         node_ctl_mut(vm, loop)->init = new_node(vm, ND_BLOCK, start);
-    } else if (attr->is_extern && !is_fn) {
+    } else if (attr->is_extern) {
         *rest      = global_variable(vm, tok, basety, attr);
         node_ctl_mut(vm, loop)->init = new_node(vm, ND_BLOCK, start);
     } else {
@@ -516,8 +500,7 @@ static void for_init_declaration(VirtualMachine *vm, Token **rest, Token *start,
         add_type(vm, node_ctl(loop)->init);
     }
     if (vm->compiler.c_std < CCCC_STD_C23)
-        warn_for_init_declared(vm, start, attr, fn_name, vars_before,
-                               tags_before);
+        warn_for_init_declared(vm, start, attr, vars_before, tags_before);
 }
 
 // `for (T v CLEANUP = x; ...)` becomes `{ <decl v>; for (v = x; ...) }`: the
@@ -1285,10 +1268,8 @@ Node *compound_stmt(VirtualMachine *vm, Token **rest, Token *tok,
                 continue;
             }
 
-            if (is_function(vm, tok, basety)) {
-                tok = is_function_decl_list(vm, tok, basety)
-                          ? function_declaration_list(vm, tok, basety, &attr)
-                          : function(vm, tok, basety, &attr);
+            if (is_lone_function(vm, tok, basety)) {
+                tok = function(vm, tok, basety, &attr);
                 continue;
             }
 

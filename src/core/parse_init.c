@@ -119,6 +119,12 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
         DeclName dn;
         Type    *ty = declarator(vm, &tok, tok, basety, &dn);
 
+        reject_fn_initializer(vm, ty, dn, tok);
+        if (ty->kind == TY_FUNC && dn.tok && !attr->is_auto) {
+            declare_function_prototype(vm, ty, dn, attr, tok);
+            continue;
+        }
+
         if (has_custom_attrs(ty, attr) ||
             (basety && type_attrs(basety)->custom_attrs))
             error_tok(vm, dn.tok ? dn.tok : tok,
@@ -152,8 +158,6 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
             }
             error_tok(vm, dn.pos, "variable name omitted");
         }
-
-        reject_fn_initializer(vm, ty, dn, tok);
 
         if (attr && attr->is_tls && !attr->is_static)
             error_tok(vm, dn.tok,

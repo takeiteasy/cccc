@@ -373,6 +373,7 @@ typedef struct {
     Type *visible_ty;
 } FnDecl;
 
+// TODO(#183): a block-scope object of the same name is not reported.
 static FnDecl find_fn_decl(VirtualMachine *vm, char *name, int name_len,
                            bool current_scope_only, Token *tok) {
     FnDecl    d  = {0};
@@ -575,10 +576,30 @@ static void merge_fn_align(VirtualMachine *vm, Obj *fn, Token *name, Type *ty,
         fn->align = align;
 }
 
-static Obj *declare_function_prototype(VirtualMachine *vm, Type *ty,
-                                       DeclName dn, VarAttr *attr, Token *tok) {
-    if (!dn.tok)
-        error_tok(vm, dn.pos, "function name omitted");
+// A block-scope function declaration has external linkage, so not `static`.
+// TODO(#184): `register` and `_Thread_local` are invalid too.
+static void check_fn_storage_class(VirtualMachine *vm, VarAttr *attr,
+                                   Token *name) {
+    if (vm->compiler.current_fn && attr->is_static)
+        error_tok(vm, name, "invalid storage class for function '%.*s'",
+                  (int)name->len, name->loc);
+}
+
+void declare_function_prototype(VirtualMachine *vm, Type *ty, DeclName dn,
+                                VarAttr *attr, Token *tok) {
+    if (attr->operators)
+        error_tok(vm, attr->operators->tok,
+                  "[[cccc::operator]] binds one function; declare it alone");
+    if (attr->is_constexpr)
+        error_tok(vm, dn.tok,
+                  "constexpr is only supported for object definitions");
+    check_fn_storage_class(vm, attr, dn.tok);
+    if (attr->for_init && vm->compiler.c_std < CCCC_STD_C23)
+        warn_tok(vm, attr->for_init, CCCC_WARN_PEDANTIC,
+                 "declaration of non-variable '%.*s' in 'for' loop initial "
+                 "declaration",
+                 (int)dn.tok->len, dn.tok->loc);
+    ty = apply_var_attrs_to_type(vm, ty, attr);
 
     char *name_str = get_ident(vm, dn.tok);
     check_sentinel_variadic(vm, ty, dn.tok);
@@ -586,15 +607,7 @@ static Obj *declare_function_prototype(VirtualMachine *vm, Type *ty,
     if (attr->is_noreturn && ty->kind == TY_FUNC)
         ty->is_noreturn = true;
 
-    // #1056: declare_function_prototype() is only ever reached from
-    // function_declaration_list(), which is always bodyless (loops to ';')
-    // -- so unlike function(), there is no definition case here that could
-    // legitimately need nested-function tracking. A block-scope function
-    // declaration with no storage-class specifier has *external* linkage
-    // (C17 6.2.2p5): it must never be marked is_nested/is_static here just
-    // because the current parse happens to be inside another function's
-    // body (see the matching, larger comment in function()).
-    bool   scoped = vm->compiler.current_fn && !attr->is_static;
+    bool   scoped = vm->compiler.current_fn != NULL;
     FnDecl found =
         find_fn_decl(vm, name_str, dn.tok->len, attr->is_static, tok);
     Obj *fn      = found.fn;
@@ -655,7 +668,6 @@ static Obj *declare_function_prototype(VirtualMachine *vm, Type *ty,
     run_param_custom_attrs(vm, fn, ty);
     run_decl_custom_attrs(vm, ty, attr, ATTR_TARGET_FUNCTION, fn->name, fn->ty,
                           fn, fn->tok);
-    return fn;
 }
 
 void reject_fn_initializer(VirtualMachine *vm, Type *ty, DeclName dn,
@@ -663,33 +675,6 @@ void reject_fn_initializer(VirtualMachine *vm, Type *ty, DeclName dn,
     if (ty->kind == TY_FUNC && dn.tok && equal(tok, "="))
         error_tok(vm, dn.tok, "function '%.*s' is initialized like a variable",
                   (int)dn.tok->len, dn.tok->loc);
-}
-
-Token *function_declaration_list(VirtualMachine *vm, Token *tok, Type *basety,
-                                 VarAttr *attr) {
-    bool first = true;
-
-    if (attr->operators)
-        error_tok(vm, attr->operators->tok,
-                  "[[cccc::operator]] binds one function; declare it alone");
-
-    while (!consume(vm, &tok, tok, ";")) {
-        if (!first)
-            tok = skip(vm, tok, ",");
-        first    = false;
-
-        DeclName dn;
-        Type    *ty = declarator(vm, &tok, tok, basety, &dn);
-        ty          = apply_var_attrs_to_type(vm, ty, attr);
-        // TODO(#86): `int f(void), v;` is valid C.
-        if (ty->kind != TY_FUNC)
-            error_tok(vm, dn.tok ? dn.tok : tok,
-                      "expected function declaration");
-        reject_fn_initializer(vm, ty, dn, tok);
-        declare_function_prototype(vm, ty, dn, attr, tok);
-    }
-
-    return tok;
 }
 
 static void mark_live(VirtualMachine *vm, Obj *var) {
@@ -865,7 +850,9 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
     // equal(tok, "{"), since that would miss a K&R definition (#1043's
     // lesson, called out in #1056's own comment on this same function).
     bool   defines_body = !equal(tok, ";");
-    bool   scoped       = is_nested && !defines_body && !attr->is_static;
+    bool   scoped       = is_nested && !defines_body;
+    if (!defines_body)
+        check_fn_storage_class(vm, attr, dn.tok);
     FnDecl found =
         find_fn_decl(vm, name_str, dn.tok->len,
                      attr->is_static || (is_nested && defines_body), dn.tok);
@@ -1018,8 +1005,7 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
         fn->is_nested     = true;
         obj_fn_mut(vm, fn)->nesting_depth = vm->compiler.fn_nesting_depth + 1;
         // #1039: nested functions are implicitly static (not visible
-        // outside) -- except when an asm("symbol") label is present; see
-        // the matching comment in declare_function_prototype above.
+        // outside) -- except when an asm("symbol") label is present.
         if (!obj_attr(fn)->asm_label)
             fn->is_static = true;
         // #1076: record the parent's locals snapshot the same way a block
@@ -1485,6 +1471,10 @@ Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
         if (!dn.tok)
             error_tok(vm, dn.pos, "variable name omitted");
         reject_fn_initializer(vm, ty, dn, tok);
+        if (ty->kind == TY_FUNC && !attr->is_auto) {
+            declare_function_prototype(vm, ty, dn, attr, tok);
+            continue;
+        }
 
         char *var_name     = get_ident(vm, dn.tok);
         int   var_name_len = (int)dn.tok->len;
@@ -1661,9 +1651,9 @@ Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
     return tok;
 }
 
-// Lookahead tokens and returns true if a given token is a start
-// of a function definition or declaration.
-bool is_function(VirtualMachine *vm, Token *tok, Type *basety) {
+// True for a function declarator with no other in its declaration, which may
+// be a definition.
+bool is_lone_function(VirtualMachine *vm, Token *tok, Type *basety) {
     if (equal(tok, ";"))
         return false;
 
@@ -1673,17 +1663,7 @@ bool is_function(VirtualMachine *vm, Token *tok, Type *basety) {
     Type *ty = declarator(vm, &tok, tok,
                           basety ? copy_type(vm, basety) : &dummy, NULL);
     vm->compiler.in_type_lookahead = saved_lookahead;
-    return ty->kind == TY_FUNC;
-}
-
-bool is_function_decl_list(VirtualMachine *vm, Token *tok, Type *basety) {
-    Type dummy                     = {};
-    bool saved_lookahead           = vm->compiler.in_type_lookahead;
-    vm->compiler.in_type_lookahead = true;
-    Type *ty = declarator(vm, &tok, tok,
-                          basety ? copy_type(vm, basety) : &dummy, NULL);
-    vm->compiler.in_type_lookahead = saved_lookahead;
-    return ty->kind == TY_FUNC && equal(tok, ",");
+    return ty->kind == TY_FUNC && !equal(tok, ",");
 }
 
 // Remove redundant tentative definitions.
@@ -2269,10 +2249,8 @@ static Token *parse_file_scope_decls(VirtualMachine *vm, Token *tok,
         }
 
         // Function
-        if (is_function(vm, tok, basety)) {
-            tok = is_function_decl_list(vm, tok, basety)
-                      ? function_declaration_list(vm, tok, basety, &attr)
-                      : function(vm, tok, basety, &attr);
+        if (is_lone_function(vm, tok, basety)) {
+            tok = function(vm, tok, basety, &attr);
             continue;
         }
 

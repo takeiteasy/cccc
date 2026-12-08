@@ -4,6 +4,7 @@
 // CCCC_EXPECT_STDERR: declaration of static variable 'b' in 'for' loop initial declaration
 // CCCC_EXPECT_STDERR: declaration of non-variable 'T' in 'for' loop initial declaration
 // CCCC_EXPECT_STDERR: declaration of non-variable 'h' in 'for' loop initial declaration
+// CCCC_EXPECT_STDERR: declaration of non-variable 'k' in 'for' loop initial declaration
 // CCCC_EXPECT_STDERR: declaration of 'extern' variable 'g' in 'for' loop initial declaration
 //
 // Before C23 only auto/register objects may be declared in a for-init; other
@@ -19,6 +20,8 @@ int main(void) {
     for (typedef int T; 0;) {
     }
     for (int h(void); 0;) {
+    }
+    for (int v = 0, k(void); v;) {
     }
     for (extern int g; g < 1; g++)
         r++;

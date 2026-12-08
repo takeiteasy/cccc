@@ -151,6 +151,7 @@ typedef struct VarAttr {
     int  init_priority; // CCCC_NO_INIT_PRIORITY if not explicitly given
 
     Token *decl_start; // first token of the declaration (function source span)
+    Token *for_init;   // set when declaring a 'for' loop's init clause
 
     struct OperatorDef *operators; // [[cccc::operator]] on this declaration
 
@@ -437,8 +438,8 @@ VarScope *find_var_in_current_scope(VirtualMachine *vm, char *name,
 Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr);
 void reject_fn_initializer(VirtualMachine *vm, Type *ty, DeclName dn,
                            Token *tok);
-Token *function_declaration_list(VirtualMachine *vm, Token *tok, Type *basety,
-                                 VarAttr *attr);
+void declare_function_prototype(VirtualMachine *vm, Type *ty, DeclName dn,
+                                VarAttr *attr, Token *tok);
 char *get_ident(VirtualMachine *vm, Token *tok);
 Member *get_struct_member(Type *ty, Token *tok);
 int get_vm_size(Type *ty);
@@ -454,8 +455,7 @@ void require_const_comma_lhs(VirtualMachine *vm, Node *comma);
 bool is_decl_start(VirtualMachine *vm, Token *tok);
 bool is_type_name_start(VirtualMachine *vm, Token *tok);
 bool is_end(Token *tok);
-bool is_function(VirtualMachine *vm, Token *tok, Type *basety);
-bool is_function_decl_list(VirtualMachine *vm, Token *tok, Type *basety);
+bool is_lone_function(VirtualMachine *vm, Token *tok, Type *basety);
 bool is_typename(VirtualMachine *vm, Token *tok);
 bool is_typename_ex(VirtualMachine *vm, Token *tok, bool allow_splice);
 void leave_scope(VirtualMachine *vm);
