@@ -397,6 +397,8 @@ Configuration (see docs/config.md):
 	   --trust-hash[=on|off]  With --trust: pin the file by its SHA-256
 
 Language Standard:
+	-fms-extensions      A tagged or typedef'd struct with no member name is a
+	                     member
 	-s/--std=<std>       Select C language standard (default: gnu23)
 	                     Supported: c89/c90, c99, c11, c17/c18, c23/c2x
 	                     GNU variants: gnu89/gnu90, gnu99, gnu11, gnu17/gnu18, gnu23/gnu2x

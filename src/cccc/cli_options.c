@@ -20,7 +20,7 @@
 #include "config.h"
 
 const char *const cccc_optstring =
-    "haI:L:D:U:o:c::dvgPEXSjJVCl:W:e:O::bt::Tmpn:rs:Awx:";
+    "haI:L:D:U:o:c::dvgPEXSjJVCl:W:e:O::bt::Tmpn:rs:Awx:f:";
 
 const struct option cccc_long_options[] = {
     {"help", no_argument, 0, 'h'},

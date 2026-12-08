@@ -36,7 +36,7 @@ The program is whole: all inputs are linked into one AST, serialized to one temp
 | `--deps-file=PATH` | Writes a make-style dependency rule for every file the front end opened[^deps] |
 | `--no-emit-tests` | Drops `[[cccc::test]]` bodies from the output |
 
-Always added: `-lm`, `-pthread`, `-fsigned-char` (CCCC's `char` is signed everywhere), `-ffp-contract=off` (the VM never fuses `a*b+c`) and `-w`. Pass `-fsigned-char -ffp-contract=off` when compiling `-m` or `-c=generated` output by hand. Warnings come from CCCC's `-W` options, not the host. A program defining its own library-named function (`double fabs(double)`) also gets `-fno-builtin-fabs`, and one defining `alloca` gets `-fno-builtin-alloca`; pass the same flags when compiling `-m` output by hand.
+Always added: `-lm`, `-pthread`, `-fsigned-char` (CCCC's `char` is signed everywhere), `-ffp-contract=off` (the VM never fuses `a*b+c`) and `-w`. `-fms-extensions` is forwarded when given. Pass `-fsigned-char -ffp-contract=off` when compiling `-m` or `-c=generated` output by hand. Warnings come from CCCC's `-W` options, not the host. A program defining its own library-named function (`double fabs(double)`) also gets `-fno-builtin-fabs`, and one defining `alloca` gets `-fno-builtin-alloca`; pass the same flags when compiling `-m` output by hand.
 
 ```sh
 cccc -c=native main.c --link-arg=helper.o -o app

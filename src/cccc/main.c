@@ -440,6 +440,8 @@ static int run_native_backend(VirtualMachine *vm, Obj *prog,
     // The VM never fuses `a*b+c`; gcc and clang do by default where the
     // target has the instruction.
     argv_push(&cc_args, "-ffp-contract=off");
+    if (vm->compiler.ms_extensions)
+        argv_push(&cc_args, "-fms-extensions");
     // The front end already diagnosed the program under cccc's own -W
     // options; host warnings about the generated C are noise.
     argv_push(&cc_args, "-w");
@@ -795,6 +797,8 @@ static void usage(const char *argv0, int exit_code) {
     printf("\t   --trust-hash[=on|off]  With --trust: pin the file by its "
            "SHA-256\n");
     printf("\nLanguage Standard:\n");
+    printf("\t-fms-extensions      A tagged or typedef'd struct with no member "
+           "name is a\n\t                     member\n");
     printf(
         "\t-s/--std=<std>       Select C language standard (default: gnu23)\n");
     printf("\t                     Supported: c89/c90, c99, c11, c17/c18, "
@@ -1434,6 +1438,7 @@ int main(int argc, const char *argv[]) {
         COMPILE_GENERATED
     } compile_format            = COMPILE_NONE;
     int no_comptime             = 0; // --no-comptime / -C
+    bool ms_extensions          = false;
     int testing_mode = 0; // any --testing[=...]/--test*/--list-tests flag
     // --testing[=vm|native]: bare -t/--testing defaults to VM (today's
     // behaviour, unchanged); =native drives a serialized-harness -c=native
@@ -1590,6 +1595,13 @@ int main(int argc, const char *argv[]) {
                 break;
             case 'X':
                 skip_preprocess = 1;
+                break;
+            case 'f':
+                if (strcmp(optarg, "ms-extensions")) {
+                    fprintf(stderr, "error: unknown option -f%s\n", optarg);
+                    usage(argv[0], 1);
+                }
+                ms_extensions = true;
                 break;
             case 'x':
                 if (strcmp(optarg, "c")) {
@@ -2301,6 +2313,7 @@ int main(int argc, const char *argv[]) {
 
     VirtualMachine vm;
     cc_init(&vm, flags);
+    vm.compiler.ms_extensions = ms_extensions;
     if (auto_debug_on_crash) {
         vm.dbg.crash_debug_auto = true;
         vm.dbg.frame_records_on = false; // restart/return need an explicit -g

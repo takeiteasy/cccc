@@ -160,6 +160,12 @@ typedef struct VarAttr {
 
     // The specifier defined a struct/union/enum body (`struct S { ... }`).
     bool defines_tag;
+    // ... and it was an untagged struct or union, so with no declarator it is
+    // an anonymous member.
+    bool anon_aggregate;
+    // A struct, union or typedef name, not `typeof`: -fms-extensions takes it
+    // as a member.
+    bool ms_member_spec;
     bool   after_fn_declarator; // see attr_function_property()
     Token *pure_tok;            // the `pure` or `const` attribute
 } VarAttr;

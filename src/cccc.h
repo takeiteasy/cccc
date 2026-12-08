@@ -3683,6 +3683,7 @@ typedef struct Compiler {
     // C language standard selection
     CStdVersion    c_std; // Selected standard version (default: CCCC_STD_C23)
     bool           c_std_gnu;   // True for gnuXX variants (gnu17, gnu11, …)
+    bool           ms_extensions; // -fms-extensions
 
     // Custom entry point name (NULL means "main")
     char *entry_name;

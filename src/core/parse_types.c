@@ -531,8 +531,15 @@ Type *declspec(VirtualMachine *vm, Token **rest, Token *tok, VarAttr *attr) {
                               : ty2;
                     tok = tok->next;
                 }
-                if (defined && attr)
+                if (attr)
+                    attr->ms_member_spec =
+                        dk == DK_STRUCT || dk == DK_UNION || dk == DK_NONE;
+                if (defined && attr) {
                     attr->defines_tag = true;
+                    attr->anon_aggregate =
+                        (dk == DK_STRUCT || dk == DK_UNION) &&
+                        !type_agg(ty)->struct_tag;
+                }
                 counter += OTHER;
                 continue;
             }
@@ -2144,11 +2151,12 @@ static void struct_members(VirtualMachine *vm, Token **rest, Token *tok,
         bool first = true;
 
         // Anonymous struct member
-        // TODO(#170): a tagged one adds a member, unlike clang and gcc.
         Token *anon_tok = tok;
         if ((basety->kind == TY_STRUCT || basety->kind == TY_UNION) &&
             consume(vm, &tok, tok, ";")) {
-            if (basety->size < 0) {
+            bool ms_member = vm->compiler.ms_extensions &&
+                             attr.ms_member_spec && basety->size >= 0;
+            if (!attr.anon_aggregate && !ms_member) {
                 warn_tok(vm, anon_tok, CCCC_WARN_EMPTY_DECLARATION,
                          "declaration does not declare anything");
                 continue;
