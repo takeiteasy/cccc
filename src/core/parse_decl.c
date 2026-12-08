@@ -1104,6 +1104,12 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
                       "star modifier used outside of function prototype");
 
     validate_main_signature(vm, fn);
+    if (ty->return_ty->kind != TY_VOID && type_is_incomplete(ty->return_ty))
+        error_tok(vm, fn->tok, "incomplete return type in function definition");
+    for (Type *p = ty->params; p; p = p->next)
+        if (type_is_incomplete(p))
+            error_tok(vm, p->param_name ? p->param_name : fn->tok,
+                      "parameter has incomplete type");
     create_param_lvars(vm, ty->params);
 
     // For nested functions, create a hidden __static_link parameter

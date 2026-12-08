@@ -757,6 +757,7 @@ int attr_output_home(const char *name, size_t len);
 
 bool is_flonum(Type *ty);
 Node *new_cast(VirtualMachine *vm, Node *expr, Type *ty);
+void require_complete_value(VirtualMachine *vm, Node *node);
 void require_value(VirtualMachine *vm, Node *node);
 // Matches __builtin_<libm name>[f|l]; sets *row (table index) and *variant
 // (0 double, 1 float, 2 long double), returns the argument count or 0.

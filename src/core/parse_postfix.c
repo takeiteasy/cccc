@@ -601,6 +601,21 @@ bool is_compound_literal_head(VirtualMachine *vm, Token *tok) {
 }
 
 static Node *funcall(VirtualMachine *vm, Token **rest, Token *tok, Node *fn);
+
+// `void` is allowed, as a GNU extension.
+static void check_sizeof_operand(VirtualMachine *vm, Token *tok, Type *ty,
+                                 const char *op) {
+    if (ty->kind != TY_VOID && type_is_incomplete(ty))
+        error_tok(vm, tok, "'%s' of an incomplete type", op);
+}
+
+static void check_alignof_operand(VirtualMachine *vm, Token *tok, Type *ty) {
+    if (ty->kind == TY_ARRAY && ty->array_len < 0)
+        warn_tok(vm, tok, CCCC_WARN_PEDANTIC,
+                 "'_Alignof' of an array of unknown size is an extension");
+    else
+        check_sizeof_operand(vm, tok, ty, "_Alignof");
+}
 static Node *primary(VirtualMachine *vm, Token **rest, Token *tok);
 
 // postfix = "(" type-name ")" "{" initializer-list "}"
@@ -635,6 +650,9 @@ static Node *postfix(VirtualMachine *vm, Token **rest, Token *tok) {
         VarAttr attr = {};
         Type   *ty   = compound_literal_type(vm, &tok, tok->next, &attr);
         tok          = skip(vm, tok, ")");
+        // `(T[]){...}` is completed by its initializer.
+        if (ty->kind != TY_ARRAY && type_is_incomplete(ty))
+            error_tok(vm, start, "compound literal of incomplete type");
 
         // A compound literal used inside a global/static initializer must
         // itself resolve to a constant, even when it has no explicit
@@ -1523,11 +1541,17 @@ Node *call_finish(VirtualMachine *vm, Node *fn, Type *ty, Node *args,
     if (!deferred)
         call_validate(vm, fn, ty, args, tok);
 
+    for (Node *a = args; a && !deferred; a = a->next) {
+        add_type(vm, a);
+        require_complete_value(vm, a);
+    }
+
     Node *node           = new_unary(vm, ND_FUNCALL, fn, tok);
     node->func_ty        = ty;
     node->ty             = unqualified(vm, ty->return_ty);
     node->args           = args;
     node->has_splice_arg = deferred;
+    require_complete_value(vm, node);
 
     // If a function returns a struct, it is caller's responsibility
     // to allocate a space for the return value.
@@ -1936,6 +1960,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         is_type_name_start(vm, tok->next->next)) {
         Type *ty = typename(vm, &tok, tok->next->next);
         *rest    = skip(vm, tok, ")");
+        check_sizeof_operand(vm, start, ty, "sizeof");
 
         if (ty->kind == TY_VLA) {
             if (type_arr(ty)->vla_size)
@@ -1957,6 +1982,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         Node *node = unary(vm, rest, tok->next);
         add_type(vm, node);
         vm->compiler.unevaluated--;
+        check_sizeof_operand(vm, tok, node->ty, "sizeof");
         if (node->ty->kind == TY_VLA) {
             Node *size = new_var_node(vm, type_arr(node->ty)->vla_size, tok);
             // A VLA-typed operand is evaluated (C11 6.5.3.4p2); only one
@@ -1977,6 +2003,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         is_type_name_start(vm, tok->next->next)) {
         Type *ty = typename(vm, &tok, tok->next->next);
         *rest    = skip(vm, tok, ")");
+        check_alignof_operand(vm, start, ty);
         Node *sn                         = new_ulong(vm, type_alignof(ty), tok);
         node_misc_mut(vm, sn)->layout_ty = ty; // #1031
         node_misc_mut(vm, sn)->layout_is_align =
@@ -1989,6 +2016,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         Node *node = unary(vm, rest, tok->next);
         add_type(vm, node);
         vm->compiler.unevaluated--;
+        check_alignof_operand(vm, tok, node->ty);
         int align = type_alignof(node->ty);
         if (node->kind == ND_VAR && node->var && node->var->align > align)
             align = node->var->align;

@@ -891,7 +891,10 @@ static bool is_restrict_keyword(Token *tok) {
 }
 
 static void check_element_type(VirtualMachine *vm, Token *tok, Type *ty) {
-    if (vm->compiler.in_type_lookahead)
+    // A comptime global's forward declaration can come before its element
+    // type is defined.
+    if (vm->compiler.in_type_lookahead ||
+        (tok->file && !strcmp(tok->file->name, "<inline-macro-gvar>")))
         return;
     if (ty->kind == TY_FUNC)
         error_tok(vm, tok, "array of functions");

@@ -1269,6 +1269,12 @@ static Node *stride_node(VirtualMachine *vm, Node *num, Type *base) {
     return num;
 }
 
+// `void` and function pointers step by 1, as a GNU extension.
+static void check_stride(VirtualMachine *vm, Token *tok, Type *base) {
+    if (base->kind != TY_VOID && type_is_incomplete(base))
+        error_tok(vm, tok, "arithmetic on a pointer to an incomplete type");
+}
+
 Node *new_add(VirtualMachine *vm, Node *lhs, Node *rhs, Token *tok) {
     add_type(vm, lhs);
     add_type(vm, rhs);
@@ -1298,6 +1304,8 @@ Node *new_add(VirtualMachine *vm, Node *lhs, Node *rhs, Token *tok) {
     if (!lhs->ty->base)
         error_tok(vm, tok,
                   "invalid operands to + (expected pointer and integer)");
+
+    check_stride(vm, tok, lhs->ty->base);
 
     // void* arithmetic is a GNU extension; we allow it for compatibility
     if (lhs->ty->base->kind == TY_VOID) {
@@ -1352,6 +1360,7 @@ Node *new_sub(VirtualMachine *vm, Node *lhs, Node *rhs, Token *tok) {
     if (!lhs->ty->base)
         error_tok(vm, tok,
                   "invalid operands to - (left operand is not a pointer)");
+    check_stride(vm, tok, lhs->ty->base);
 
     // VLA - num. #976: must not fire for VLA - VLA-row-pointer (`&v[1] -
     // &v[0]`) -- rhs->ty->base guards that off, since a plain integer offset

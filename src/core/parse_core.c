@@ -1027,8 +1027,17 @@ void require_value(VirtualMachine *vm, Node *node) {
         error_tok(vm, node->tok, "void value not ignored as it ought to be");
 }
 
+// A struct or union value can be neither read nor discarded while incomplete.
+void require_complete_value(VirtualMachine *vm, Node *node) {
+    if (node && node->ty &&
+        (node->ty->kind == TY_STRUCT || node->ty->kind == TY_UNION) &&
+        node->ty->size < 0)
+        error_tok(vm, node->tok, "value of incomplete type");
+}
+
 Node *new_cast(VirtualMachine *vm, Node *expr, Type *ty) {
     add_type(vm, expr);
+    require_complete_value(vm, expr);
     if (expr->ty && expr->ty->kind == TY_VOID && ty && ty->kind != TY_VOID)
         error_tok(vm, expr->tok, "void value not ignored as it ought to be");
     Node *node = arena_alloc(&vm->compiler.parser_arena, sizeof(Node));

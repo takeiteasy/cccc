@@ -1684,6 +1684,23 @@ void add_type(VirtualMachine *vm, Node *node) {
         return;
 
     switch (node->kind) {
+        case ND_ASSIGN:
+        case ND_COMMA:
+            require_complete_value(vm, node->lhs);
+            require_complete_value(vm, node->rhs);
+            break;
+        case ND_COND:
+            require_complete_value(vm, node_ctl(node)->then);
+            require_complete_value(vm, node_ctl(node)->els);
+            break;
+        case ND_EXPR_STMT:
+            require_complete_value(vm, node->lhs);
+            break;
+        default:
+            break;
+    }
+
+    switch (node->kind) {
         case ND_NUM:
             // Parser already sets the correct type from token (ty_double
             // for 3.14, etc.) Don't override it here!

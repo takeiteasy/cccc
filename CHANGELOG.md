@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: `sizeof`, `_Alignof`, pointer arithmetic, compound literals, values and function definitions that need a complete type reject an incomplete one.
+
 - Fixed: `offsetof` of an unknown member, or on an incomplete struct, is an error instead of a crash.
 
 - Fixed: an array of incomplete, `void` or function type is an error.

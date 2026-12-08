@@ -170,6 +170,102 @@ void test_offsetof_unknown_member(void) {
     (void)x;
 }
 
+// --- operations on incomplete types ---
+
+[[cccc::test(expect_compile_error = true, error = "'sizeof' of an incomplete type")]]
+void test_sizeof_incomplete(void) {
+    struct N;
+    (void)sizeof(struct N);
+}
+
+[[cccc::test(expect_compile_error = true, error = "'sizeof' of an incomplete type")]]
+void test_sizeof_incomplete_value(void) {
+    struct N;
+    struct N *p = 0;
+    (void)sizeof(*p);
+}
+
+[[cccc::test(expect_compile_error = true, error = "'sizeof' of an incomplete type")]]
+void test_sizeof_unsized_array(void) {
+    (void)sizeof(int[]);
+}
+
+[[cccc::test(expect_compile_error = true, error = "'_Alignof' of an incomplete type")]]
+void test_alignof_incomplete(void) {
+    struct N;
+    (void)_Alignof(struct N);
+}
+
+[[cccc::test(expect_compile_error = true, error = "arithmetic on a pointer to an incomplete type")]]
+void test_add_incomplete_pointer(void) {
+    struct N;
+    struct N *p = 0;
+    p = p + 1;
+}
+
+[[cccc::test(expect_compile_error = true, error = "arithmetic on a pointer to an incomplete type")]]
+void test_increment_incomplete_pointer(void) {
+    struct N;
+    struct N *p = 0;
+    p++;
+}
+
+[[cccc::test(expect_compile_error = true, error = "arithmetic on a pointer to an incomplete type")]]
+void test_subscript_incomplete_pointer(void) {
+    struct N;
+    struct N *p = 0;
+    (void)&p[0];
+}
+
+[[cccc::test(expect_compile_error = true, error = "arithmetic on a pointer to an incomplete type")]]
+void test_subtract_incomplete_pointers(void) {
+    struct N;
+    struct N *p = 0;
+    (void)(p - p);
+}
+
+[[cccc::test(expect_compile_error = true, error = "value of incomplete type")]]
+void test_discard_incomplete_value(void) {
+    struct N;
+    struct N *p = 0;
+    (void)*p;
+}
+
+[[cccc::test(expect_compile_error = true, error = "value of incomplete type")]]
+void test_statement_incomplete_value(void) {
+    struct N;
+    struct N *p = 0;
+    *p;
+}
+
+[[cccc::test(expect_compile_error = true, error = "value of incomplete type")]]
+void test_assign_incomplete_value(void) {
+    struct N;
+    struct N *p = 0;
+    *p = *p;
+}
+
+[[cccc::test(expect_compile_error = true, error = "value of incomplete type")]]
+void test_pass_incomplete_value(void) {
+    struct N;
+    struct N *p = 0;
+    void take_n(struct N);
+    take_n(*p);
+}
+
+[[cccc::test(expect_compile_error = true, error = "value of incomplete type")]]
+void test_return_incomplete_value(void) {
+    struct N;
+    struct N make_n(void);
+    make_n();
+}
+
+[[cccc::test(expect_compile_error = true, error = "compound literal of incomplete type")]]
+void test_compound_literal_incomplete(void) {
+    struct N;
+    (void)&(struct N){};
+}
+
 // --- C23 auto ---
 
 [[cccc::test(expect_compile_error = true)]]
