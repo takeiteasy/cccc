@@ -89,3 +89,30 @@ int ct_take(int n, ...) {
     AssertEq(ct_global == 3.5, 1);
     AssertEq(sizeof ct_sized / sizeof ct_sized[0], 6);
 }
+
+double ct_double = 2.75;
+int    ct_int_double(double d) { return (int)d; }
+struct ct_pair ct_sum(struct ct_pair p) { return p; }
+struct ct_pair ct_return_pair(void) { return pair(); }
+int ct_return_narrowed(void) { return half(); }
+
+[[cccc::test]] void converted_after_expansion(void) {
+    int i = half();
+    AssertEq(i, 2);
+    i = half();
+    AssertEq(i, 2);
+    AssertEq((int)half(), 2);
+    AssertEq(ct_return_narrowed(), 2);
+    AssertEq(ct_int_double(two()), 2);
+    struct ct_pair a = pair(), b, c[2] = {pair(), pair()};
+    b = pair();
+    struct ct_pair d = (struct ct_pair)pair();
+    AssertEq(a.y + b.y + c[1].y + d.y, 16);
+    AssertEq(ct_return_pair().x, 3);
+    AssertEq(ct_sum(pair()).y, 4);
+}
+
+[[cccc::test]] void range_initializer(void) {
+    int a[4] = {[0 ... 3] = half()};
+    AssertEq(a[0] + a[3], 4);
+}

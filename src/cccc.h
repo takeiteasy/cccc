@@ -1437,6 +1437,10 @@ typedef struct NodeMisc {
         *va_last;        // VA_START only: the `last` fixed-parameter expression
     struct Node *va_src; // VA_COPY only: the `src` argument expression
     Type        *va_type; // VA_ARG only: the requested type argument
+    // ND_CAST converting a comptime call that has not expanded: the AggrConv
+    // plus one, and the argument number for AGGR_ARG.
+    uint8_t pending_conv;
+    int     pending_arg;
 } NodeMisc;
 
 /*!
@@ -1460,6 +1464,7 @@ struct Node {
     bool pass_by_stack  : 1;
     bool has_splice_arg : 1; // deferred arity/cast check needed after
                              // quote_substitute
+    bool validate_after_expansion : 1; // an argument holds a comptime call
     // True only for the alloca(...) ND_FUNCALL synthesized by new_alloca() to
     // back a VLA declaration, not for an explicit __builtin_alloca call: lets
     // codegen choose ALCV (block-scoped) over ALCA (frame-scoped).

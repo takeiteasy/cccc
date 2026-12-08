@@ -77,6 +77,14 @@ earlier, so a call there is a compile error:
 
 Cast the call to the type it returns: `sizeof((double)half())`.
 
+Conversions of a call, and the warnings on a call it is an argument of, are
+checked after it expands:
+
+```c
+int n = half();       // -Wfloat-conversion
+printf("%d", half()); // -Wformat
+```
+
 ### Statement returns in expression position
 
 `Quote()` auto-wraps a multi-statement template in braces, so it's easy to end

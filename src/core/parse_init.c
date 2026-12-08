@@ -1186,7 +1186,10 @@ static bool initializer2(VirtualMachine *vm, Token **rest, Token *tok,
              aggregate_compatible(vm, expr, init->ty))) {
             reset_initializer(init);
             init->touched = true;
-            init->expr    = expr;
+            init->expr =
+                cc_defer_conversion(vm, expr, init->ty, AGGR_INIT, 0);
+            if (shared)
+                shared->expr = init->expr;
             share_value(init, shared);
             return touched;
         }
@@ -1223,7 +1226,10 @@ static bool initializer2(VirtualMachine *vm, Token **rest, Token *tok,
              aggregate_compatible(vm, expr, init->ty))) {
             reset_initializer(init);
             init->touched = true;
-            init->expr    = expr;
+            init->expr =
+                cc_defer_conversion(vm, expr, init->ty, AGGR_INIT, 0);
+            if (shared)
+                shared->expr = init->expr;
             share_value(init, shared);
             return touched;
         }
@@ -1273,6 +1279,10 @@ static bool initializer2(VirtualMachine *vm, Token **rest, Token *tok,
                 shared->bad = true;
             return touched;
         }
+        init->expr =
+            cc_defer_conversion(vm, init->expr, init->ty, AGGR_INIT, 0);
+        if (shared)
+            shared->expr = init->expr;
     }
     share_value(init, shared);
     return touched;
@@ -1308,6 +1318,8 @@ static Initializer *initializer(VirtualMachine *vm, Token **rest, Token *tok,
         add_type(vm, value);
         if (!check_aggregate_conversion(vm, value, ty, tok, AGGR_INIT))
             init->expr = NULL;
+        else
+            init->expr = cc_defer_conversion(vm, value, ty, AGGR_INIT, 0);
     } else {
         initializer2(vm, rest, tok, init);
     }

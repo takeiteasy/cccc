@@ -1283,8 +1283,6 @@ static void validate_format_call(VirtualMachine *vm, Token *tok, Type *func_ty,
             int   exp    = expected[check_idx];
             Type *arg_ty = vararg->ty;
             bool  ok     = true;
-            if (is_dependent(arg_ty))
-                exp = -1;
             switch (exp) {
                 case FMT_EXPECT_INT:
                     ok = (arg_ty->kind == TY_INT || arg_ty->kind == TY_CHAR ||
@@ -1498,7 +1496,9 @@ Node *call_check_arg(VirtualMachine *vm, CallCheck *cc, Node *arg, Token *tok) {
             !aggregate_compatible(vm, arg, param_ty))
             arg = wrap_union_argument(vm, arg, param_ty, tok);
 
-        if (!aggregate_compatible(vm, arg, param_ty)) {
+        if (is_dependent(arg->ty)) {
+            arg = cc_defer_conversion(vm, arg, param_ty, AGGR_ARG, cc->index);
+        } else if (!aggregate_compatible(vm, arg, param_ty)) {
             if (!vm->collect_errors ||
                 !error_tok_recover(vm, tok, "incompatible type for argument %d",
                                    cc->index))
@@ -1541,6 +1541,16 @@ void call_check_end(VirtualMachine *vm, CallCheck *cc, Token *tok, Node *tail) {
         placeholder->val  = 0;
         tail = tail->next = placeholder;
     }
+}
+
+// Runs call_validate now, or from cc_retype when an argument has not expanded.
+void cc_validate_call(VirtualMachine *vm, Node *call) {
+    for (Node *a = call->args; a; a = a->next)
+        if (cc_expr_contains_macro_call(a)) {
+            call->validate_after_expansion = true;
+            return;
+        }
+    call_validate(vm, call->lhs, call->func_ty, call->args, call->tok);
 }
 
 // Validates a call whose arguments are final: -Wformat, nonnull, sentinel,
@@ -1614,9 +1624,6 @@ Node *call_finish(VirtualMachine *vm, Node *fn, Type *ty, Node *args,
         warn_tok(vm, fn->tok, CCCC_WARN_ATTRIBUTES, "%s",
                  type_attrs(ty)->attr_warning_msg);
 
-    if (!deferred)
-        call_validate(vm, fn, ty, args, tok);
-
     for (Node *a = args; a && !deferred; a = a->next) {
         add_type(vm, a);
         require_complete_value(vm, a);
@@ -1628,6 +1635,8 @@ Node *call_finish(VirtualMachine *vm, Node *fn, Type *ty, Node *args,
     node->args           = args;
     node->has_splice_arg = deferred;
     require_complete_value(vm, node);
+    if (!deferred)
+        cc_validate_call(vm, node);
 
     // If a function returns a struct, it is caller's responsibility
     // to allocate a space for the return value.

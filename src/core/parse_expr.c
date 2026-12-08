@@ -879,6 +879,23 @@ static Node *relational(VirtualMachine *vm, Token **rest, Token *tok);
 
 static bool is_aggregate(Type *ty);
 
+static void warn_equality(VirtualMachine *vm, const char *sym, Node *lhs,
+                          Node *rhs, Token *tok) {
+    if (is_flonum(lhs->ty) && is_flonum(rhs->ty))
+        warn_tok(vm, tok, CCCC_WARN_FLOAT_EQUAL,
+                 "comparing floating-point values with %s is unreliable", sym);
+    if (lhs->ty->kind == TY_ENUM && rhs->ty->kind == TY_ENUM &&
+        lhs->ty != rhs->ty && type_agg(lhs->ty)->enum_tag &&
+        type_agg(rhs->ty)->enum_tag)
+        warn_tok(vm, tok, CCCC_WARN_ENUM_COMPARE,
+                 "comparison between values of different enum types '%.*s' "
+                 "and '%.*s'",
+                 type_agg(lhs->ty)->enum_tag->len,
+                 type_agg(lhs->ty)->enum_tag->loc,
+                 type_agg(rhs->ty)->enum_tag->len,
+                 type_agg(rhs->ty)->enum_tag->loc);
+}
+
 // A comparison of lhs and rhs. A struct or union operand has no built-in
 // comparison. `swap` stores `a > b` as `b < a`.
 Node *new_comparison(VirtualMachine *vm, const char *sym, NodeKind kind,
@@ -887,6 +904,8 @@ Node *new_comparison(VirtualMachine *vm, const char *sym, NodeKind kind,
     add_type(vm, rhs);
     if (is_aggregate(lhs->ty) || is_aggregate(rhs->ty))
         error_tok(vm, tok, "invalid operands to %s", sym);
+    if (kind == ND_EQ || kind == ND_NE)
+        warn_equality(vm, sym, lhs, rhs, tok);
     return swap ? new_binary(vm, kind, rhs, lhs, tok)
                 : new_binary(vm, kind, lhs, rhs, tok);
 }
@@ -901,64 +920,20 @@ static Node *equality(VirtualMachine *vm, Token **rest, Token *tok) {
 
         if (equal(tok, "==")) {
             Node *rhs = relational_gap(vm, &tok, tok->next);
-            if (vm->compiler.warnings & CCCC_WARN_FLOAT_EQUAL) {
-                add_type(vm, node);
-                add_type(vm, rhs);
-                if (is_flonum(node->ty) && is_flonum(rhs->ty))
-                    warn_tok(vm, start, CCCC_WARN_FLOAT_EQUAL,
-                             "comparing floating-point values with == is "
-                             "unreliable");
-            }
             if ((vm->compiler.warnings & CCCC_WARN_TAUTOLOGICAL_COMPARE) &&
                 is_self_comparison(node, rhs))
                 warn_tok(vm, start, CCCC_WARN_TAUTOLOGICAL_COMPARE,
                          "self-comparison always evaluates to true");
-            if (vm->compiler.warnings & CCCC_WARN_ENUM_COMPARE) {
-                add_type(vm, node);
-                add_type(vm, rhs);
-                if (node->ty && rhs->ty && node->ty->kind == TY_ENUM &&
-                    rhs->ty->kind == TY_ENUM && node->ty != rhs->ty &&
-                    type_agg(node->ty)->enum_tag && type_agg(rhs->ty)->enum_tag)
-                    warn_tok(vm, start, CCCC_WARN_ENUM_COMPARE,
-                             "comparison between values of different enum "
-                             "types '%.*s' and '%.*s'",
-                             type_agg(node->ty)->enum_tag->len,
-                             type_agg(node->ty)->enum_tag->loc,
-                             type_agg(rhs->ty)->enum_tag->len,
-                             type_agg(rhs->ty)->enum_tag->loc);
-            }
             node = new_comparison(vm, "==", ND_EQ, false, node, rhs, start);
             continue;
         }
 
         if (equal(tok, "!=")) {
             Node *rhs = relational_gap(vm, &tok, tok->next);
-            if (vm->compiler.warnings & CCCC_WARN_FLOAT_EQUAL) {
-                add_type(vm, node);
-                add_type(vm, rhs);
-                if (is_flonum(node->ty) && is_flonum(rhs->ty))
-                    warn_tok(vm, start, CCCC_WARN_FLOAT_EQUAL,
-                             "comparing floating-point values with != is "
-                             "unreliable");
-            }
             if ((vm->compiler.warnings & CCCC_WARN_TAUTOLOGICAL_COMPARE) &&
                 is_self_comparison(node, rhs))
                 warn_tok(vm, start, CCCC_WARN_TAUTOLOGICAL_COMPARE,
                          "self-comparison always evaluates to false");
-            if (vm->compiler.warnings & CCCC_WARN_ENUM_COMPARE) {
-                add_type(vm, node);
-                add_type(vm, rhs);
-                if (node->ty && rhs->ty && node->ty->kind == TY_ENUM &&
-                    rhs->ty->kind == TY_ENUM && node->ty != rhs->ty &&
-                    type_agg(node->ty)->enum_tag && type_agg(rhs->ty)->enum_tag)
-                    warn_tok(vm, start, CCCC_WARN_ENUM_COMPARE,
-                             "comparison between values of different enum "
-                             "types '%.*s' and '%.*s'",
-                             type_agg(node->ty)->enum_tag->len,
-                             type_agg(node->ty)->enum_tag->loc,
-                             type_agg(rhs->ty)->enum_tag->len,
-                             type_agg(rhs->ty)->enum_tag->loc);
-            }
             node = new_comparison(vm, "!=", ND_NE, false, node, rhs, start);
             continue;
         }
@@ -1637,8 +1612,14 @@ Node *cast(VirtualMachine *vm, Token **rest, Token *tok) {
         }
 
         // type cast
-        Node *node             = new_cast(vm, expr, unqualified(vm, ty));
-        node->tok              = start;
+        add_type(vm, expr);
+        bool  pending = is_dependent(expr->ty) && ty->kind != TY_VOID;
+        Node *node =
+            pending ? cc_defer_conversion(vm, expr, unqualified(vm, ty),
+                                          AGGR_CAST, 0)
+                    : new_cast(vm, expr, unqualified(vm, ty));
+        if (!pending)
+            node->tok = start;
         node->is_explicit_cast = true;
 
         // A cast to a variably modified type evaluates its lengths when
@@ -1724,6 +1705,12 @@ int64_t classify_type_code(Type *ty) {
 // Rebuilds a node typed before the comptime calls below it expanded. The
 // operands must be expanded and typed; the result takes node's place.
 Node *cc_retype(VirtualMachine *vm, Node *node) {
+    if (node->kind == ND_CAST && node_misc(node)->pending_conv)
+        return cc_settle_conversion(vm, node);
+    if (node->validate_after_expansion) {
+        node->validate_after_expansion = false;
+        call_validate(vm, node->lhs, node->func_ty, node->args, node->tok);
+    }
     if (!is_dependent(node->ty))
         return node;
     Node  *l = node->lhs, *r = node->rhs, *out;

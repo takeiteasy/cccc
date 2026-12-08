@@ -4983,7 +4983,7 @@ static void recheck_spliced_funcalls(VirtualMachine *vm, Node *node) {
     }
     call_check_end(vm, &cc, node->tok, cur);
     node->args = head.next;
-    call_validate(vm, node->lhs, node->func_ty, node->args, node->tok);
+    cc_validate_call(vm, node);
 }
 
 // Shared implementation for both public entry points.

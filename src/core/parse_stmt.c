@@ -721,6 +721,8 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
             if (ty->kind == TY_VOID) {
                 warn_tok(vm, node->tok, CCCC_WARN_RETURN_TYPE,
                          "void function should not return a value");
+            } else if (is_dependent(exp->ty)) {
+                exp = cc_defer_conversion(vm, exp, ty, AGGR_RETURN, 0);
             } else if (check_aggregate_conversion(vm, exp, ty, node->tok,
                                                   AGGR_RETURN) &&
                        ty->kind != TY_STRUCT && ty->kind != TY_UNION) {

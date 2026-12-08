@@ -754,6 +754,7 @@ int attr_output_home(const char *name, size_t len);
 bool is_flonum(Type *ty);
 Node *new_cast(VirtualMachine *vm, Node *expr, Type *ty);
 void  cc_reject_dependent(VirtualMachine *vm, Node *node);
+Node *cc_find_dependent_call(Node *node);
 Node *cc_retype(VirtualMachine *vm, Node *node);
 Node *cc_unary_plus(VirtualMachine *vm, Node *operand, Token *tok);
 Node *cc_unary_negate(VirtualMachine *vm, Node *operand, Token *tok);
@@ -1057,6 +1058,7 @@ typedef enum {
     AGGR_INIT,
     AGGR_RETURN,
     AGGR_CAST,
+    AGGR_ARG, // only through cc_defer_conversion
 } AggrConv;
 
 // `from` may convert to `to` when neither is a struct or union, or both are
@@ -1068,6 +1070,11 @@ bool check_aggregate_conversion(VirtualMachine *vm, Node *from, Type *to,
                                 Token *tok, AggrConv conv);
 void warn_implicit_conversion(VirtualMachine *vm, Node *expr, Type *to,
                               Token *tok);
+// A comptime call is converted and checked only once it expands: this returns
+// `expr` unchanged unless it is dependent, and cc_settle_conversion finishes.
+Node *cc_defer_conversion(VirtualMachine *vm, Node *expr, Type *to,
+                          AggrConv conv, int arg);
+Node *cc_settle_conversion(VirtualMachine *vm, Node *cast);
 
 //
 // parse_postfix.c: the call checker shared by the parser, MakeFuncCall and the
@@ -1087,6 +1094,7 @@ Node *call_check_arg(VirtualMachine *vm, CallCheck *cc, Node *arg, Token *tok);
 void call_check_end(VirtualMachine *vm, CallCheck *cc, Token *tok, Node *tail);
 void call_validate(VirtualMachine *vm, Node *fn, Type *ty, Node *args,
                    Token *tok);
+void cc_validate_call(VirtualMachine *vm, Node *call);
 Node *call_finish(VirtualMachine *vm, Node *fn, Type *ty, Node *args,
                   Token *tok, bool deferred, bool ret_buffer);
 

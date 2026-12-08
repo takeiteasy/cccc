@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: assigning, initializing, returning, casting or passing a comptime call is checked after the call expands, so an incompatible type is a compile error instead of a garbage value, and `-Wconversion`, `-Wformat` and `-Wfloat-equal` apply to it.
+
 - Fixed: in a REPL session and `:reload`, comptime code that runs while a line is parsed (an array size, an enumerator, an attribute handler, a member hook) works instead of being refused.
 
 - Fixed: an expression holding a comptime call takes the type of what the call returns, instead of converting it as `long`: `half() + 1` is `3.5`, pointer arithmetic, `[]`, `.` and `->` work on a call, and a `float` result is promoted through `...`.

@@ -1618,8 +1618,6 @@ static bool is_aggregate(Type *ty) {
 }
 
 bool aggregate_compatible(VirtualMachine *vm, Node *value, Type *to) {
-    // TODO(#191): a comptime call's conversions are not checked again once it
-    // expands.
     Type *from = is_dependent(value->ty) ? NULL : value->ty;
     if (!from || !to || from->kind == TY_ERROR || to->kind == TY_ERROR)
         return true;
@@ -1627,6 +1625,56 @@ bool aggregate_compatible(VirtualMachine *vm, Node *value, Type *to) {
         return true;
     return is_aggregate(from) && is_aggregate(to) &&
            is_compatible(unqualified(vm, from), unqualified(vm, to));
+}
+
+Node *cc_defer_conversion(VirtualMachine *vm, Node *expr, Type *to,
+                          AggrConv conv, int arg) {
+    add_type(vm, expr);
+    if (!is_dependent(expr->ty))
+        return expr;
+    Node *cast = new_cast(vm, expr, to);
+    Node *call = cc_find_dependent_call(expr);
+    if (call)
+        cast->tok = call->tok;
+    node_misc_mut(vm, cast)->pending_conv = conv + 1;
+    node_misc_mut(vm, cast)->pending_arg  = arg;
+    return cast;
+}
+
+Node *cc_settle_conversion(VirtualMachine *vm, Node *cast) {
+    AggrConv conv  = node_misc(cast)->pending_conv - 1;
+    Node    *value = cast->lhs;
+    Type    *to    = cast->ty;
+    node_misc_mut(vm, cast)->pending_conv = 0;
+
+    require_complete_value(vm, value);
+    if (value->ty->kind == TY_VOID)
+        error_tok(vm, cast->tok, "void value not ignored as it ought to be");
+    if (conv == AGGR_ARG) {
+        if (!aggregate_compatible(vm, value, to)) {
+            int arg = node_misc(cast)->pending_arg;
+            if (!vm->collect_errors ||
+                !error_tok_recover(vm, cast->tok,
+                                   "incompatible type for argument %d", arg))
+                error_tok(vm, cast->tok, "incompatible type for argument %d",
+                          arg);
+            cast->ty = ty_error;
+            return cast;
+        }
+    } else if (!check_aggregate_conversion(vm, value, to, cast->tok, conv)) {
+        cast->ty = ty_error;
+        return cast;
+    }
+
+    // A struct or union is passed as it is, with no cast.
+    if (is_aggregate(to)) {
+        Node *next = cast->next;
+        node_assign(vm, cast, value);
+        cast->next = next;
+    } else if (conv != AGGR_CAST) {
+        warn_implicit_conversion(vm, value, to, cast->tok);
+    }
+    return cast;
 }
 
 static char *type_spelling_for_diag(VirtualMachine *vm, Type *ty) {
@@ -1834,6 +1882,13 @@ void add_type(VirtualMachine *vm, Node *node) {
                 }
                 error_tok(vm, node->lhs->tok,
                           "cannot assign to const-qualified variable");
+            }
+            if (node->rhs && is_dependent(node->rhs->ty)) {
+                node->rhs = cc_defer_conversion(
+                    vm, node->rhs, node->lhs->ty,
+                    is_initialization ? AGGR_INIT : AGGR_ASSIGN, 0);
+                node->ty = unqualified(vm, node->lhs->ty);
+                return;
             }
             if (node->rhs &&
                 !check_aggregate_conversion(vm, node->rhs, node->lhs->ty,
