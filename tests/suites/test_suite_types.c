@@ -261,4 +261,33 @@ void test_typeof_function(void) {
         __builtin_types_compatible_p(typeof(successor), int(int)), 1);
 }
 
+[[gnu::aligned(16)]]
+static int raised_fn(void) {
+    return 0;
+}
+
+__attribute__((aligned(2))) static int lowered_fn(void) {
+    return 0;
+}
+
+static int redeclared_fn(void);
+static int redeclared_fn(void) __attribute__((aligned(32)));
+static int redeclared_fn(void) __attribute__((aligned(8)));
+static int redeclared_fn(void) {
+    return 0;
+}
+
+[[cccc::test]]
+void test_aligned_function(void) {
+    AssertEq((int)__alignof__(raised_fn), 16);
+    AssertEq((int)_Alignof(raised_fn), 16);
+    AssertEq((int)__alignof__(redeclared_fn), 32);
+    AssertEq(raised_fn() + lowered_fn() + redeclared_fn(), 0);
+#ifdef __x86_64__
+    AssertEq((int)__alignof__(lowered_fn), 2);
+#else
+    AssertEq((int)__alignof__(lowered_fn), 4);
+#endif
+}
+
 #pragma cccc suite end

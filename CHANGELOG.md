@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: `aligned(N)` on a function raises what `__alignof__` of it gives, and is kept in `-c=native`, `-m` and `-c=generated` output.
+
 - Fixed: `typeof` of a function name is the function type, not a pointer to it, so `typeof(f) *p = f;` compiles and `typeof(f) g;` declares a function.
 
 - Fixed: a REPL line may mix declarations and expressions (`int v; v = 42; v`), instead of reading everything after a first declaration as more declarations. Only the last expression's value prints.

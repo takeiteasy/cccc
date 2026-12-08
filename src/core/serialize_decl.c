@@ -226,6 +226,8 @@ void serialize_function_signature(FILE *f, SerializeContext *ctx, Obj *fn,
     }
     if (fn->ty->is_malloc)
         fprintf(f, "__attribute__((__malloc__)) ");
+    if (fn->align > 1)
+        fprintf(f, "__attribute__((__aligned__(%d))) ", fn->align);
     serialize_opaque_attrs(f, fn);
 
     if (fn->is_static)

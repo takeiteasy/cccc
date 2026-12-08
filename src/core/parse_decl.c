@@ -567,6 +567,14 @@ static Obj *new_file_gvar(VirtualMachine *vm, Token *name, Type *ty) {
     return var;
 }
 
+// As in gcc, `aligned` on any declaration only raises a function's alignment.
+static void merge_fn_align(VirtualMachine *vm, Obj *fn, Token *name, Type *ty,
+                           VarAttr *attr) {
+    int align = explicit_decl_align(vm, name, ty, attr);
+    if (align > fn->align)
+        fn->align = align;
+}
+
 static Obj *declare_function_prototype(VirtualMachine *vm, Type *ty,
                                        DeclName dn, VarAttr *attr, Token *tok) {
     if (!dn.tok)
@@ -643,6 +651,7 @@ static Obj *declare_function_prototype(VirtualMachine *vm, Type *ty,
     fn->is_root = !obj_is_inline_only(fn);
     merge_param_names(fn, ty);
     claim_param_attrs(vm, fn, ty);
+    merge_fn_align(vm, fn, dn.tok, ty, attr);
     run_param_custom_attrs(vm, fn, ty);
     run_decl_custom_attrs(vm, ty, attr, ATTR_TARGET_FUNCTION, fn->name, fn->ty,
                           fn, fn->tok);
@@ -954,6 +963,7 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
     }
     merge_param_names(fn, ty);
     claim_param_attrs(vm, fn, ty);
+    merge_fn_align(vm, fn, dn.tok, ty, attr);
 
     // GNU89 `extern inline`, or C99 with gnu_inline: an inline-only
     // definition, never emitted as an external symbol. Judged per definition,
