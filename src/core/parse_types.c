@@ -2154,8 +2154,10 @@ static void struct_members(VirtualMachine *vm, Token **rest, Token *tok,
         Token *anon_tok = tok;
         if ((basety->kind == TY_STRUCT || basety->kind == TY_UNION) &&
             consume(vm, &tok, tok, ";")) {
-            bool ms_member = vm->compiler.ms_extensions &&
-                             attr.ms_member_spec && basety->size >= 0;
+            bool ms_member =
+                vm->compiler.ms_extensions && attr.ms_member_spec;
+            if (ms_member && basety->size < 0)
+                error_tok(vm, anon_tok, "field has incomplete type");
             if (!attr.anon_aggregate && !ms_member) {
                 warn_tok(vm, anon_tok, CCCC_WARN_EMPTY_DECLARATION,
                          "declaration does not declare anything");

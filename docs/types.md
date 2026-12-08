@@ -75,6 +75,20 @@ The strip is unconditional, so a non-lvalue controlling expression such as
 A top-level-qualified arm (`const int:`) is likewise unreachable from an
 unqualified control, for the same reason.
 
+## Unnamed struct members
+
+An untagged `struct { ... };` or `union { ... };` inside another is an
+anonymous member. A tagged one (`struct T { ... };`, `struct T;`) or a typedef
+name alone adds nothing and warns, unless `-fms-extensions` is given:
+
+```c
+struct T { int a; };
+struct W { struct T; int x; };  // sizeof is 4; 8 with -fms-extensions, and w.a works
+```
+
+With the flag, an incomplete type there is an error. A `typeof(...)` or
+`_Atomic(...)` specifier never adds a member.
+
 ## Where gcc and clang disagree
 
 CCCC takes one reading wherever the two compilers differ:
