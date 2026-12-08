@@ -388,6 +388,10 @@ static int64_t wrap_to_int_type(Type *ty, int64_t v) {
 int64_t eval2(VirtualMachine *vm, Node *node, char ***label) {
     add_type(vm, node);
 
+    // Already reported, and an error node may have no operands.
+    if (node->ty && is_error_type(node->ty))
+        return 0;
+
     // _Decimal32/64/128 are lowered as written, not folded.
     if (is_decimal(node->ty))
         error_tok(vm, node->tok,

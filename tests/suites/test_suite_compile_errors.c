@@ -284,6 +284,22 @@ void test_offsetof_pointer_subscript(void) {
     (void)__builtin_offsetof(struct S, p[1]);
 }
 
+[[cccc::test(expect_compile_error = true, error = "no such member 'zz'")]]
+void test_offsetof_unknown_member_constant(void) {
+    struct S {
+        int a;
+    };
+    enum { E = __builtin_offsetof(struct S, zz) };
+}
+
+[[cccc::test(expect_compile_error = true, error = "no such member 'zz'")]]
+void test_offsetof_unknown_member_assert(void) {
+    struct S {
+        int a;
+    };
+    static_assert(__builtin_offsetof(struct S, zz) == 0);
+}
+
 // --- C23 auto ---
 
 [[cccc::test(expect_compile_error = true)]]

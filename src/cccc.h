@@ -522,8 +522,8 @@ typedef enum {
     // An unregistered [[cccc::name]] attribute (on by default)
     CCCC_WARN_UNKNOWN_ATTRIBUTES  = (1ULL << 26),
     CCCC_WARN_EMPTY_DECLARATION =
-        (1ULL << 27), // member declaration that declares nothing; on by
-                      // default, named missing-declarations as in clang
+        (1ULL << 27), // a declaration that declares nothing; on by default,
+                      // named missing-declarations as in clang
     CCCC_WARN_DUPLICATED_BRANCHES = (1ULL << 30), // identical then/else bodies
     CCCC_WARN_DUPLICATED_COND =
         (1ULL << 31), // same condition repeated in if/else-if chain
