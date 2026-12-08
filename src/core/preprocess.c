@@ -5618,6 +5618,7 @@ static Token *probe_typedef_end(Token *tok) {
 // Returns true and advances *tok_ptr past the extracted definition on match.
 // NOTE: struct/union/enum type definitions are handled by the caller via
 // probe_struct_type_def_end; this function will never see them.
+// TODO(#167): a static_assert is taken apart token by token.
 static bool try_extract_comptime_block_decl(VirtualMachine *vm,
                                             Token         **tok_ptr) {
     Token *tok = *tok_ptr;
