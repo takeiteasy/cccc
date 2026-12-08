@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: a character constant such as `'\377'` is signed on aarch64 Linux, like every other `char`.
+
 - Fixed: the classification macros and builtins (`isnan` and relatives) work under `--disable-ffi`, `--ffi-allow` and `--ffi-deny`.
 
 - Added: `__builtin_isnormal` and `__builtin_fpclassify`.

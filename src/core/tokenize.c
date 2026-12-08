@@ -1414,7 +1414,7 @@ static Token *read_char_literal(VirtualMachine *vm, char *start, char *quote,
 
     int64_t val = first;
     if (plain)
-        val = count == 1 ? (char)first : (int32_t)bytes;
+        val = count == 1 ? (signed char)first : (int32_t)bytes;
 
     Token *tok      = new_token(vm, TK_NUM, start, end + 1);
     tok->bad_escape = bad;
