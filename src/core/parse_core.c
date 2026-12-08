@@ -458,6 +458,43 @@ static Token *skip_c23_attr_group(Token *tok) {
     return tok;
 }
 
+void warn_empty_declaration(VirtualMachine *vm, Token *tok, Token *end,
+                            Type *basety, const VarAttr *attr) {
+    // Attributes alone are an attribute declaration or statement.
+    for (;;) {
+        if (equal(tok, "__extension__"))
+            tok = tok->next;
+        else if (equal(tok, "__attribute__"))
+            tok = skip_paren_group(vm, tok->next);
+        else if (equal(tok, "[") && equal(tok->next, "["))
+            tok = skip_c23_attr_group(tok);
+        else
+            break;
+    }
+    if (tok == end)
+        return;
+
+    if (attr->is_typedef) {
+        warn_tok(vm, tok, CCCC_WARN_EMPTY_DECLARATION,
+                 "typedef requires a name");
+    } else if (!attr->declares_tag) {
+        warn_tok(vm, tok, CCCC_WARN_EMPTY_DECLARATION,
+                 "declaration does not declare anything");
+    } else {
+        const char *ignored = attr->is_static      ? "static"
+                              : attr->is_extern    ? "extern"
+                              : attr->is_tls       ? "_Thread_local"
+                              : attr->is_inline    ? "inline"
+                              : basety->is_const   ? "const"
+                              : basety->is_volatile ? "volatile"
+                              : basety->is_atomic  ? "_Atomic"
+                                                   : NULL;
+        if (ignored)
+            warn_tok(vm, tok, CCCC_WARN_EMPTY_DECLARATION,
+                     "'%s' ignored on this declaration", ignored);
+    }
+}
+
 bool is_decl_start(VirtualMachine *vm, Token *tok) {
     for (;;) {
         if (equal(tok, "__attribute__")) {

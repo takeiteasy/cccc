@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Added: a declaration that declares nothing (`int;`, `typedef int;`, `static struct S { ... };`) warns under `-Wmissing-declarations`, on by default.
+
 - Added: `__builtin_offsetof`, which `offsetof` uses. A bit-field is an error, and a constant subscript folds in `_Static_assert` and array lengths.
 
 - Fixed: a global whose struct or union type is never completed is an error.

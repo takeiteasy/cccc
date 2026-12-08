@@ -551,8 +551,11 @@ static Node *stmt_or_decl(VirtualMachine *vm, Token **rest, Token *tok) {
             error_tok(vm, tok,
                       "a declaration may not appear directly after a label "
                       "(use --std=c23 or later)");
+        Token  *start  = tok;
         VarAttr attr   = {};
         Type   *basety = declspec(vm, &tok, tok, &attr);
+        if (equal(tok, ";"))
+            warn_empty_declaration(vm, start, tok, basety, &attr);
         return declaration(vm, rest, tok, basety, &attr);
     }
     return stmt(vm, rest, tok);
@@ -1264,8 +1267,11 @@ Node *compound_stmt(VirtualMachine *vm, Token **rest, Token *tok,
             if (seen_stmt && vm->compiler.c_std < CCCC_STD_C99)
                 warn_tok(vm, tok, CCCC_WARN_PEDANTIC,
                          "mixing declarations and code is a C99 extension");
+            Token  *start  = tok;
             VarAttr attr   = {};
             Type   *basety = declspec(vm, &tok, tok, &attr);
+            if (equal(tok, ";"))
+                warn_empty_declaration(vm, start, tok, basety, &attr);
 
             if (attr.is_typedef) {
                 if (has_custom_attrs(basety, &attr))

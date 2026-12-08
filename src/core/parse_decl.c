@@ -2227,6 +2227,8 @@ static Token *parse_file_scope_decls(VirtualMachine *vm, Token *tok) {
         VarAttr attr   = {};
         attr.decl_start = tok;
         Type   *basety = declspec(vm, &tok, tok, &attr);
+        if (equal(tok, ";"))
+            warn_empty_declaration(vm, attr.decl_start, tok, basety, &attr);
 
         // Typedef
         if (attr.is_typedef) {

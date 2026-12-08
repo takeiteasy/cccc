@@ -534,6 +534,10 @@ Type *declspec(VirtualMachine *vm, Token **rest, Token *tok, VarAttr *attr) {
                 if (attr)
                     attr->ms_member_spec =
                         dk == DK_STRUCT || dk == DK_UNION || dk == DK_NONE;
+                if (attr && (dk == DK_ENUM ||
+                             ((dk == DK_STRUCT || dk == DK_UNION) &&
+                              type_agg(ty)->struct_tag)))
+                    attr->declares_tag = true;
                 if (defined && attr) {
                     attr->defines_tag = true;
                     attr->anon_aggregate =
@@ -2163,6 +2167,7 @@ static void struct_members(VirtualMachine *vm, Token **rest, Token *tok,
             continue;
         }
 
+        Token  *start  = tok;
         VarAttr attr   = {.in_member_list = true};
         Type   *basety = declspec(vm, &tok, tok, &attr);
         bool first = true;
@@ -2198,6 +2203,10 @@ static void struct_members(VirtualMachine *vm, Token **rest, Token *tok,
             cur = cur->next = mem;
             continue;
         }
+
+        if (equal(tok, ";") && tok != start)
+            warn_tok(vm, start, CCCC_WARN_EMPTY_DECLARATION,
+                     "declaration does not declare anything");
 
         // Regular struct members
         while (!consume(vm, &tok, tok, ";")) {

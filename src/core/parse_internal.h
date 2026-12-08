@@ -163,12 +163,18 @@ typedef struct VarAttr {
     // ... and it was an untagged struct or union, so with no declarator it is
     // an anonymous member.
     bool anon_aggregate;
+    // The specifier named a tag or an enum, so a declarator is optional.
+    bool declares_tag;
     // A struct, union or typedef name, not `typeof`: -fms-extensions takes it
     // as a member.
     bool ms_member_spec;
     bool   after_fn_declarator; // see attr_function_property()
     Token *pure_tok;            // the `pure` or `const` attribute
 } VarAttr;
+
+// For a declaration with no declarator, `tok` .. `end` (the `;`).
+void warn_empty_declaration(VirtualMachine *vm, Token *tok, Token *end,
+                            Type *basety, const VarAttr *attr);
 
 // An expression under a range designator, parsed once and shared by the
 // elements it initializes.
