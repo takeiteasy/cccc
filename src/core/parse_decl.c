@@ -1629,7 +1629,6 @@ Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
         else if (var->is_constexpr)
             error_tok(vm, dn.tok, "constexpr object requires an initializer");
         else if (!attr->is_extern && !attr->is_tls && !var->init_data)
-            // TODO(#89): a type never completed in the unit is accepted.
             var->is_tentative = true;
 
         if (var->storage_unsized && var->ty->size > 0 &&
@@ -2421,6 +2420,14 @@ Obj *parse(VirtualMachine *vm, Token *tok) {
 
     // Remove redundant tentative definitions.
     scan_globals(vm);
+    // A later REPL unit may still complete the type.
+    if (!vm->compiler.allow_fn_redefinition)
+        for (Obj *var = vm->compiler.globals; var; var = var->next)
+            if (!var->is_function && var->is_definition &&
+                (var->ty->kind == TY_STRUCT || var->ty->kind == TY_UNION) &&
+                var->ty->size < 0)
+                error_tok(vm, var->tok, "'%s' has a type that is never completed",
+                          var->name);
     warn_unused_globals(vm);
 
     // #688: run the flow-sensitive -Wnonnull/-Wmaybe-nonnull pass here,
