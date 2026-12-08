@@ -552,7 +552,6 @@ Type *declspec(VirtualMachine *vm, Token **rest, Token *tok, VarAttr *attr) {
                 counter += INT;
                 break;
             case DK_LONG:
-                // TODO(#162): also warns in system headers.
                 if ((counter & LONG) && vm->compiler.c_std < CCCC_STD_C99 &&
                     !vm->compiler.in_type_lookahead)
                     warn_tok(vm, tok, CCCC_WARN_PEDANTIC,

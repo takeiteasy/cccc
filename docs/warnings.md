@@ -2,6 +2,8 @@
 
 gcc/clang-style warning categories. Everything is off by default except `-Wunknown-attributes`, `-Wdesignated-init` and `-Wincompatible-pointer-types`, which is an error (`-Wno-error=incompatible-pointer-types` makes it a warning).
 
+Warnings inside cccc's own headers, including `testing.h`, are not reported. Neither are `-Wpedantic` warnings for what their macros expand to in your code. Headers of your own warn as usual.
+
 ## Controls
 
 | Flag | Effect |
@@ -90,7 +92,7 @@ Group: **A** is in `-Wall`, **E** in `-Wextra`, **D** on by default, blank is st
 | `sign-conversion`, `float-conversion` | | Implied by `conversion` |
 | `sign-compare` | A E | Signed/unsigned comparison |
 | `pointer-arith` | A E | Suspicious pointer arithmetic |
-| `pedantic` | A | Non-ISO constructs, including `T(args)` as a constructor call. Before C99, `//` comments warn once per file, not counting skipped `#if` blocks or system headers |
+| `pedantic` | A | Non-ISO constructs, including `T(args)` as a constructor call. Before C99, `//` comments warn once per file, not counting skipped `#if` blocks or `<...>` includes |
 | `deprecated` | A | Use of a deprecated entity |
 | `cpp` | A | `#warning`, unmatched diagnostic `pop`, unknown `__has_*` operator |
 | `extra-tokens` | A | Extra tokens after a directive |
@@ -111,7 +113,7 @@ Group: **A** is in `-Wall`, **E** in `-Wextra`, **D** on by default, blank is st
 | `duplicated-branches` | | `then` and `else` are identical |
 | `duplicated-cond` | | A condition repeats in an `if`/`else if` chain |
 | `unused-value` | | A discarded expression has no side effects (`x + y;`) |
-| `multichar` | A | `'ab'`-style constants |
+| `multichar` | A | `'ab'`-style constants[^multichar] |
 | `main` | A | Suspicious `main()` signature |
 | `switch-default` | A | `switch` has no `default:` |
 | `switch-bool` | A | `switch` on a `bool` |
@@ -144,3 +146,5 @@ Group: **A** is in `-Wall`, **E** in `-Wextra`, **D** on by default, blank is st
 Registered but emitting no compile-time diagnostic (a later release adds passes for them): `null-dereference`, `restrict`, `array-bounds`, `stringop-overflow`, `stringop-truncation`.
 
 [^implicit]: A hard, unsuppressible error at `--std=c99` and later (and the `gnu` forms), as ISO C99 6.5.2.2p1 requires; `-Wno-implicit-function-declaration` only silences it at `--std=c89`/`gnu89`, where the call resolves as a variadic `int f(...)`. Under `-c=native` it is always a hard error, because the guessed signature is never emitted into the generated C.
+
+[^multichar]: A plain constant is read as bytes, first byte highest: `'ab'` is `0x6162`, and a UTF-8 `'é'` is two bytes, `0xc3a9`. Past four bytes the last four are kept and the constant also warns as too long. More than one character in a `u8`, `u`, `U` or `L` constant is an error.

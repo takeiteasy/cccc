@@ -459,6 +459,12 @@ static bool is_private_header_tag(const char *filename) {
     return false;
 }
 
+bool cc_file_is_own_header(VirtualMachine *vm, const char *filename) {
+    // A quote template is the user's own code.
+    return cc_file_is_cccc_bundled(vm, filename) ||
+           (is_private_header_tag(filename) && strcmp(filename, "<quote>"));
+}
+
 // #896: mark `filename` as containing cccc-only syntax (pragma blocks, comptime
 // attributes) -- never valid to hand to a downstream
 // system compiler as raw text. See run_native_backend's re-emission filter
@@ -950,6 +956,7 @@ static Token *extract_macro_function(VirtualMachine *vm, Token *tok,
     Token *func_name_tok = NULL;
 
     // Skip to the function name: find identifier followed by '('
+    // TODO(#163): a bare block is not rejected, so a later function is taken.
     while (tok && tok->kind != TK_EOF) {
         Token *past = skip_attr_group(tok);
         if (past != tok) {

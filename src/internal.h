@@ -587,6 +587,8 @@ void cc_skip_line_comments(File *file, char *from, char *to);
 bool cc_is_stray_quote(const Token *tok);
 // For a plain literal that joins a u8 one.
 void cc_require_utf8(VirtualMachine *vm, Token *tok);
+// A header cccc ships, from disk, the embedded table or an injected copy.
+bool cc_file_is_own_header(VirtualMachine *vm, const char *filename);
 // The passes the parser's token stream gets after macro expansion.
 void cc_finish_pp_tokens(VirtualMachine *vm, Token *tok);
 // Whether a number token is an integer constant, converted or not.

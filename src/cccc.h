@@ -866,6 +866,7 @@ typedef struct Token {
     bool bad_escape : 1;
     bool bad_utf8   : 1;
     bool multichar  : 1;
+    bool long_char  : 1; // more characters than int holds
     bool u8_char    : 1; // u8'x' before C23
 
     struct Token *next;          // Next token

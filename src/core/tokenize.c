@@ -728,6 +728,15 @@ void warn_tok(VirtualMachine *vm, Token *tok, CCCCWarning category, char *fmt,
         return;
 
     Token      *site      = diag_site(tok);
+
+    // cccc's own headers are quiet. An extension one of their macros spells is
+    // theirs too; other warnings may point at a `NULL` the user passed.
+    Token *theirs =
+        category == CCCC_WARN_PEDANTIC ? spelling_site(tok) : site;
+    if (theirs && theirs->file &&
+        cc_file_is_own_header(vm, theirs->file->name))
+        return;
+
     int         line_no   = tok_line_no(site);
     int         col_no    = tok_col_no(site);
 
@@ -1229,14 +1238,21 @@ void cc_report_deferred(VirtualMachine *vm, Token *tok) {
         stray_error(vm, tok);
     if (tok->bad_escape || tok->bad_utf8)
         bad_literal_error(vm, tok);
+    if (tok->multichar && tok->loc[0] != '\'')
+        error_tok(vm, tok,
+                  "multi-character character constant cannot have an "
+                  "encoding prefix");
     if (tok->u8_char)
         warn_tok(vm, tok, CCCC_WARN_PEDANTIC,
                  "u8 character literals are a C23 extension");
     if (tok->multichar)
         warn_tok(vm, tok, CCCC_WARN_MULTICHAR,
                  "multi-character character constant");
+    if (tok->long_char)
+        warn_tok(vm, tok, CCCC_WARN_MULTICHAR,
+                 "character constant too long for its type");
     // A stream may be converted more than once.
-    tok->u8_char = tok->multichar = false;
+    tok->u8_char = tok->multichar = tok->long_char = false;
 }
 
 // An undecodable byte stands for itself.
@@ -1372,23 +1388,36 @@ static Token *read_char_literal(VirtualMachine *vm, char *start, char *quote,
     if (!end)
         return read_stray_quote(vm, start);
 
-    int  c;
-    bool bad      = false;
-    bool bad_utf8 = false;
-    if (*p == '\\') {
-        c = read_escaped_char(&p, p + 1, &bad);
-    } else {
-        c = read_utf8_char(&p, &bad_utf8);
-        // A plain constant takes any byte.
-        bad_utf8 &= quote != start;
-    }
+    // A plain constant is a sequence of bytes, a prefixed one of code points.
+    bool     plain    = quote == start;
+    bool     bad      = false;
+    bool     bad_utf8 = false;
+    uint32_t bytes    = 0;
+    int      first    = 0;
+    int      count    = 0;
+    do {
+        int c;
+        if (*p == '\\')
+            c = read_escaped_char(&p, p + 1, &bad);
+        else if (plain)
+            c = (unsigned char)*p++;
+        else
+            c = read_utf8_char(&p, &bad_utf8);
+        if (count++ == 0)
+            first = c;
+        bytes = bytes << 8 | (c & 0xff);
+    } while (p < end);
 
-    // TODO(#161): only the first character of 'ab' makes the value.
+    int64_t val = first;
+    if (plain)
+        val = count == 1 ? (char)first : (int32_t)bytes;
+
     Token *tok      = new_token(vm, TK_NUM, start, end + 1);
     tok->bad_escape = bad;
     tok->bad_utf8   = bad_utf8;
-    tok->multichar  = p != end && !bad && !bad_utf8;
-    tok_lit_mut(vm, tok)->val   = c;
+    tok->multichar  = count > 1 && !bad && !bad_utf8;
+    tok->long_char  = plain && tok->multichar && count > 4;
+    tok_lit_mut(vm, tok)->val   = val;
     tok_lit_mut(vm, tok)->ty    = ty;
     return tok;
 }
@@ -2139,7 +2168,6 @@ Token *tokenize(VirtualMachine *vm, File *file) {
         // Character literal
         if (*p == '\'') {
             cur = cur->next  = read_char_literal(vm, p, p, ty_int);
-            tok_lit_mut(vm, cur)->val         = (char)tok_lit(cur)->val;
             p               += cur->len;
             continue;
         }
