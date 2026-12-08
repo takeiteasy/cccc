@@ -1626,8 +1626,9 @@ Node *cc_new_macro_call(VirtualMachine *vm, MacroFn *pm, Token *tok, Node *args,
     node->args                               = args;
     node_misc_mut(vm, node)->macro_arg_count = arg_count;
     node_misc_mut(vm, node)->macro_scope     = vm->compiler.scope;
-    // Type will be determined after macro expansion
-    node->ty = ty_long; // Placeholder - macros return Node* (pointer)
+    // TODO(#190): parents keep the conversions made from this placeholder;
+    // expansion would have to retype them.
+    node->ty = ty_long;
     return node;
 }
 
