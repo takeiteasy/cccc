@@ -895,6 +895,16 @@ VarScope *find_var_in_current_scope(VirtualMachine *vm, char *name,
     return sc ? scope_find_var(sc, name, name_len) : NULL;
 }
 
+// What `name` already means where it is being declared. A function body's
+// outermost block shares the scope of its parameters.
+VarScope *find_var_in_declaring_scope(VirtualMachine *vm, char *name,
+                                      int name_len) {
+    VarScope *vs = find_var_in_current_scope(vm, name, name_len);
+    Scope    *up = vm->compiler.scope ? vm->compiler.scope->next : NULL;
+    return !vs && up && up->holds_params ? scope_find_var(up, name, name_len)
+                                         : vs;
+}
+
 Node *new_node(VirtualMachine *vm, NodeKind kind, Token *tok) {
     Node *node = arena_alloc(&vm->compiler.parser_arena, sizeof(Node));
     memset(node, 0, sizeof(Node));

@@ -41,7 +41,7 @@ static void check_typedef_redefinition(VirtualMachine *vm, Type *ty,
                                        Token *name_tok, char *name) {
     if (vm->compiler.allow_fn_redefinition)
         return;
-    VarScope *old = find_var_in_current_scope(vm, name, name_tok->len);
+    VarScope *old = find_var_in_declaring_scope(vm, name, name_tok->len);
     if (!old)
         return;
     bool old_is_typedef = old->type_def != NULL;
@@ -373,7 +373,6 @@ typedef struct {
     Type *visible_ty;
 } FnDecl;
 
-// TODO(#183): a block-scope object of the same name is not reported.
 static FnDecl find_fn_decl(VirtualMachine *vm, char *name, int name_len,
                            bool current_scope_only, Token *tok) {
     FnDecl    d  = {0};
@@ -576,11 +575,61 @@ static void merge_fn_align(VirtualMachine *vm, Obj *fn, Token *name, Type *ty,
         fn->align = align;
 }
 
-// A block-scope function declaration has external linkage, so not `static`.
-// TODO(#184): `register` and `_Thread_local` are invalid too.
+static bool has_linkage(const Obj *var) {
+    return !var->is_local && !var->is_local_symbol && !var->is_nested;
+}
+
+// The object or function with linkage that `name` refers to, even where a local
+// hides it.
+static Obj *find_linked(VirtualMachine *vm, Token *name) {
+    for (Scope *sc = vm->compiler.scope; sc; sc = sc->next) {
+        VarScope *vs = scope_find_var(sc, name->loc, name->len);
+        if (vs && vs->var && !vs->var->is_hidden_builtin &&
+            has_linkage(vs->var))
+            return vs->var;
+    }
+    return hashmap_get2(&vm->compiler.global_decl_map, name->loc, name->len);
+}
+
+// C17 6.7p3: a scope gives a name one meaning, and repeats a declaration only
+// of something with linkage. REPL and reload sessions may redo a file-scope
+// one. Typedefs and enumerators are checked where they are declared.
+void check_redeclaration(VirtualMachine *vm, Token *name, DeclKind kind) {
+    if (vm->compiler.allow_fn_redefinition && !vm->compiler.current_fn)
+        return;
+    bool is_fn = kind == DECL_FUNCTION || kind == DECL_NESTED_FUNCTION;
+    const char *fmt = NULL;
+    VarScope   *old =
+        find_var_in_declaring_scope(vm, name->loc, name->len);
+    if (old && old->var && old->var->is_hidden_builtin)
+        old = NULL;
+    if (old) {
+        if (!old->var || old->var->is_function != is_fn)
+            fmt = "'%.*s' redeclared as a different kind of symbol";
+        else if (kind == DECL_OBJECT)
+            fmt = has_linkage(old->var)
+                      ? "declaration of '%.*s' with no linkage follows extern "
+                        "declaration"
+                      : "redefinition of '%.*s'";
+        else if (!is_fn && !has_linkage(old->var))
+            fmt = "extern declaration of '%.*s' follows declaration with no "
+                  "linkage";
+    }
+    if (!fmt && (kind == DECL_FUNCTION || kind == DECL_EXTERN_OBJECT)) {
+        Obj *linked = find_linked(vm, name);
+        if (linked && linked->is_function != is_fn)
+            fmt = "'%.*s' redeclared as a different kind of symbol";
+    }
+    if (fmt)
+        error_tok(vm, name, (char *)fmt, (int)name->len, name->loc);
+}
+
+// A function cannot be `register` or `_Thread_local`, and a block-scope
+// declaration of one has external linkage, so not `static`.
 static void check_fn_storage_class(VirtualMachine *vm, VarAttr *attr,
-                                   Token *name) {
-    if (vm->compiler.current_fn && attr->is_static)
+                                   Token *name, bool defines_body) {
+    if (attr->is_register || attr->is_tls ||
+        (vm->compiler.current_fn && attr->is_static && !defines_body))
         error_tok(vm, name, "invalid storage class for function '%.*s'",
                   (int)name->len, name->loc);
 }
@@ -593,7 +642,8 @@ void declare_function_prototype(VirtualMachine *vm, Type *ty, DeclName dn,
     if (attr->is_constexpr)
         error_tok(vm, dn.tok,
                   "constexpr is only supported for object definitions");
-    check_fn_storage_class(vm, attr, dn.tok);
+    check_fn_storage_class(vm, attr, dn.tok, false);
+    check_redeclaration(vm, dn.tok, DECL_FUNCTION);
     if (attr->for_init && vm->compiler.c_std < CCCC_STD_C23)
         warn_tok(vm, attr->for_init, CCCC_WARN_PEDANTIC,
                  "declaration of non-variable '%.*s' in 'for' loop initial "
@@ -851,8 +901,10 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
     // lesson, called out in #1056's own comment on this same function).
     bool   defines_body = !equal(tok, ";");
     bool   scoped       = is_nested && !defines_body;
-    if (!defines_body)
-        check_fn_storage_class(vm, attr, dn.tok);
+    check_fn_storage_class(vm, attr, dn.tok, defines_body);
+    check_redeclaration(vm, dn.tok, is_nested && defines_body
+                                        ? DECL_NESTED_FUNCTION
+                                        : DECL_FUNCTION);
     FnDecl found =
         find_fn_decl(vm, name_str, dn.tok->len,
                      attr->is_static || (is_nested && defines_body), dn.tok);
@@ -1056,6 +1108,7 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
         vm->compiler.fn_nesting_depth++;
 
     enter_scope(vm);
+    vm->compiler.scope->holds_params = true;
 
     // K&R declaration-list: type declarations between ')' and '{' that give
     // explicit types to the parameter names.  Update ty->params *before*
@@ -1383,6 +1436,7 @@ static void check_object_redecl(VirtualMachine *vm, Obj *prev, Type *ty,
 // either -- the caller must reject `equal(tok,"=") && prev->init_data`
 // before calling this, since by the time this runs prev's fields have
 // already started changing.
+// TODO(#186): `static` after a non-static declaration is not reported.
 static void merge_global_decl(VirtualMachine *vm, Obj *prev, Type *ty,
                               VarAttr *attr, Token *name_tok) {
     if (prev->is_function)
@@ -1475,6 +1529,7 @@ Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
             declare_function_prototype(vm, ty, dn, attr, tok);
             continue;
         }
+        check_redeclaration(vm, dn.tok, DECL_EXTERN_OBJECT);
 
         char *var_name     = get_ident(vm, dn.tok);
         int   var_name_len = (int)dn.tok->len;

@@ -2352,6 +2352,7 @@ struct Scope {
     HashMap tag_map;
     struct Scope *owned_next; // Compiler.all_scopes chain; see new_scope()
     struct OperatorDef *operators; // file scopes only; parse_operator.c
+    bool holds_params; // a function body's scope shares these names
 };
 
 /*!

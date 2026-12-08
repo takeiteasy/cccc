@@ -421,6 +421,10 @@ Type *declspec(VirtualMachine *vm, Token **rest, Token *tok, VarAttr *attr) {
                 tok     = tok->next;
                 continue;
             case DK_REGISTER:
+                if (attr)
+                    attr->is_register = true;
+                tok = tok->next;
+                continue;
             case DK_RESTRICT:
                 tok = tok->next;
                 continue;
@@ -844,6 +848,9 @@ static Type *func_params(VirtualMachine *vm, Token **rest, Token *tok,
         // Register this parameter in the prototype scope so subsequent
         // parameters can reference it in VLA dimension expressions.
         if (name) {
+            if (find_var_in_current_scope(vm, name->loc, name->len))
+                error_tok(vm, name, "redefinition of parameter '%.*s'",
+                          (int)name->len, name->loc);
             Obj *dummy = arena_alloc(&vm->compiler.parser_arena, sizeof(Obj));
             memset(dummy, 0, sizeof(Obj));
             dummy->ty                                 = ty2;
@@ -1781,7 +1788,7 @@ static Type *enum_specifier(VirtualMachine *vm, Token **rest, Token *tok,
         }
 
         bool      duplicate_from_same_enum = false;
-        VarScope *old_sc = find_var_in_current_scope(vm, name, name_len);
+        VarScope *old_sc = find_var_in_declaring_scope(vm, name, name_len);
         if (old_sc && old_sc->enum_ty) {
             EnumConstant *old_ec =
                 existing_tag ? find_enum_constant(existing_tag, name) : NULL;
@@ -1790,6 +1797,12 @@ static Type *enum_specifier(VirtualMachine *vm, Token **rest, Token *tok,
             if (!duplicate_from_same_enum)
                 error_tok(vm, tok, "redeclaration of enumerator '%s'", name);
         }
+
+        if (old_sc && !old_sc->enum_ty &&
+            !(old_sc->var && old_sc->var->is_hidden_builtin) &&
+            !(vm->compiler.allow_fn_redefinition && !vm->compiler.current_fn))
+            error_tok(vm, tok, "'%s' redeclared as a different kind of symbol",
+                      name);
 
         VarScope *this_sc = old_sc;
         if (!duplicate_from_same_enum) {

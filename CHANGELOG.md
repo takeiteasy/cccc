@@ -7,6 +7,12 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: `typedef` and `extern` declarations work directly after a label or `case`, instead of failing to parse or declaring a local.
+
+- Fixed: a name given two meanings in one scope is a compile error, as are a repeated local or parameter name and a block-scope declaration that contradicts the file's object or function of that name. A REPL session may redo a file-scope declaration.
+
+- Fixed: `register` and `_Thread_local` on a function are compile errors.
+
 - Fixed: one declaration may name both functions and objects in either order (`int f(void), v;`, `int v, f(void);`), including in a `for` initialiser or after a label. A function declarator after an object used to become a variable that failed when called.
 
 - Fixed: a block-scope `static` function declaration is a compile error, instead of failing with `undefined function` at the call.

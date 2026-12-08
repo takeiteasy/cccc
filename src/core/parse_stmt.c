@@ -528,18 +528,50 @@ static Node *wrap_for_cleanup_scope(VirtualMachine *vm, Node *loop) {
 // Pre-C23 bare declarations after labels are a hard error.
 // Limitation: only handles object declarations; typedef/function-def after a
 // label are not routed here.
+// Parses the block-scope declaration at `tok`, appending what it runs at `*cur`.
+static Token *block_declaration(VirtualMachine *vm, Token *tok, Node **cur) {
+    Token  *start  = tok;
+    VarAttr attr   = {};
+    Type   *basety = declspec(vm, &tok, tok, &attr);
+    if (equal(tok, ";"))
+        warn_empty_declaration(vm, start, tok, basety, &attr);
+
+    Node *before = *cur;
+    if (attr.is_typedef) {
+        if (has_custom_attrs(basety, &attr))
+            error_tok(vm, tok,
+                      "custom attributes are only supported on file-scope "
+                      "declarations");
+        tok = parse_typedef(vm, tok, basety, &attr, cur);
+    } else if (is_lone_function(vm, tok, basety)) {
+        tok = function(vm, tok, basety, &attr);
+    } else if (attr.is_extern) {
+        tok = global_variable(vm, tok, basety, &attr);
+    } else {
+        *cur = (*cur)->next = declaration(vm, &tok, tok, basety, &attr);
+    }
+    // Typed while initializing_var is still set, or a const initializer is
+    // later rejected as an assignment.
+    for (Node *n = before->next; n; n = n->next)
+        add_type(vm, n);
+    return tok;
+}
+
+// TODO(#185): a cleanup variable declared here gets no cleanup scope.
 static Node *stmt_or_decl(VirtualMachine *vm, Token **rest, Token *tok) {
     if (is_decl_start(vm, tok) && !equal(tok->next, ":")) {
         if (vm->compiler.c_std < CCCC_STD_C23)
             error_tok(vm, tok,
                       "a declaration may not appear directly after a label "
                       "(use --std=c23 or later)");
-        Token  *start  = tok;
-        VarAttr attr   = {};
-        Type   *basety = declspec(vm, &tok, tok, &attr);
-        if (equal(tok, ";"))
-            warn_empty_declaration(vm, start, tok, basety, &attr);
-        return declaration(vm, rest, tok, basety, &attr);
+        Node  head = {};
+        Node *cur  = &head;
+        *rest      = block_declaration(vm, tok, &cur);
+        if (head.next && !head.next->next)
+            return head.next;
+        Node *block = new_node(vm, ND_BLOCK, tok);
+        block->body = head.next;
+        return block;
     }
     return stmt(vm, rest, tok);
 }
@@ -1250,44 +1282,17 @@ Node *compound_stmt(VirtualMachine *vm, Token **rest, Token *tok,
             if (seen_stmt && vm->compiler.c_std < CCCC_STD_C99)
                 warn_tok(vm, tok, CCCC_WARN_PEDANTIC,
                          "mixing declarations and code is a C99 extension");
-            Token  *start  = tok;
-            VarAttr attr   = {};
-            Type   *basety = declspec(vm, &tok, tok, &attr);
-            if (equal(tok, ";"))
-                warn_empty_declaration(vm, start, tok, basety, &attr);
-
-            if (attr.is_typedef) {
-                if (has_custom_attrs(basety, &attr))
-                    error_tok(vm, tok,
-                              "custom attributes are only supported on "
-                              "file-scope declarations");
-                Node *before = cur;
-                tok          = parse_typedef(vm, tok, basety, &attr, &cur);
-                for (Node *n = before->next; n; n = n->next)
-                    add_type(vm, n);
-                continue;
-            }
-
-            if (is_lone_function(vm, tok, basety)) {
-                tok = function(vm, tok, basety, &attr);
-                continue;
-            }
-
-            if (attr.is_extern) {
-                tok = global_variable(vm, tok, basety, &attr);
-                continue;
-            }
-
             // Snapshot scope->vars before declaration so we can detect new
             // cleanup vars.
             VarScopeNode *vars_before = vm->compiler.scope->vars;
-            cur = cur->next = declaration(vm, &tok, tok, basety, &attr);
+            tok = block_declaration(vm, tok, &cur);
             // Opened immediately (not deferred) so that break/continue
             // nodes parsed after this see the updated brk/cont_cleanup_depth.
             if (!scope_has_cleanup && declared_cleanup_var(vm, vars_before)) {
                 scope_has_cleanup = true;
                 open_cleanup_scope(vm);
             }
+            continue;
         } else {
             // Clear initializing_var when we start parsing statements
             // (non-declarations) This ensures const variables can be

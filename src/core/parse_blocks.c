@@ -336,6 +336,7 @@ Node *block_literal(VirtualMachine *vm, Token **rest, Token *tok) {
     vm->compiler.objsize_queries               = NULL;
 
     enter_scope(vm);
+    vm->compiler.scope->holds_params = true;
 
     // Create params in correct order for calling convention:
     // A0 = __static_link (descriptor), A1 = first user param, A2 = second, etc.

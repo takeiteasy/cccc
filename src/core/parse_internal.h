@@ -140,6 +140,7 @@ typedef struct VarAttr {
     int  alloc_size_idx;
     int  alloc_size_idx2;
     bool is_malloc;
+    bool is_register;
 
     // __attribute__((cleanup(fn)))
     Obj   *cleanup_fn;
@@ -438,6 +439,15 @@ VarScope *find_var_in_current_scope(VirtualMachine *vm, char *name,
 Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr);
 void reject_fn_initializer(VirtualMachine *vm, Type *ty, DeclName dn,
                            Token *tok);
+typedef enum {
+    DECL_OBJECT, // no linkage: a local, static or not
+    DECL_EXTERN_OBJECT,
+    DECL_FUNCTION,
+    DECL_NESTED_FUNCTION, // a definition inside a function
+} DeclKind;
+void check_redeclaration(VirtualMachine *vm, Token *name, DeclKind kind);
+VarScope *find_var_in_declaring_scope(VirtualMachine *vm, char *name,
+                                      int name_len);
 void declare_function_prototype(VirtualMachine *vm, Type *ty, DeclName dn,
                                 VarAttr *attr, Token *tok);
 char *get_ident(VirtualMachine *vm, Token *tok);

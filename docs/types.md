@@ -50,6 +50,26 @@ typedef int K;           // error: 'K' redeclared as a different kind of symbol
 When both declarations come from system headers, the conflict is a warning and
 the later one wins. A nested scope may give the name any type.
 
+## One meaning per name
+
+A scope gives a name one meaning. A function body's outermost block shares its
+parameters' scope.
+
+| In one scope | Example | Result |
+|---|---|---|
+| Local or parameter repeated | `int a; int a;` | `redefinition of 'a'` |
+| Variable, function, typedef or enumerator sharing a name | `int g; int g(void);` | `'g' redeclared as a different kind of symbol` |
+| Local, then `extern` | `int a; extern int a;` | `extern declaration of 'a' follows declaration with no linkage` |
+| `extern`, function or file-scope declaration repeated | `extern int a; extern int a;` | ok |
+
+A block-scope `extern` or function declaration must also match the kind of the
+file's object or function of that name, even when a local hides it. A nested
+scope may reuse any name. A [REPL](repl.md) session may redo a file-scope
+declaration.
+
+A function takes no `register` or `_Thread_local`, and no `static` on a
+block-scope declaration (`invalid storage class for function 'g'`).
+
 ## `_Generic` arm selection
 
 The controlling expression undergoes the lvalue conversion first: its own
