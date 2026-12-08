@@ -187,4 +187,8 @@ int *test_pointer_return_null(void) {
     return (struct Inline){42};
 }
 
+[[cccc::test(return = 42)]] typeof(int) test_typeof_return(void) {
+    return 42;
+}
+
 #pragma cccc suite end

@@ -938,15 +938,44 @@ static Token *skip_brace_group(Token *tok) {
     return tok;
 }
 
-// An attribute group, or the braces of a type defined in a return type.
+// The token after a type specifier's parentheses (`typeof(...)`), or `tok`.
+// `__typeof__` is not yet expanded here.
+static Token *skip_specifier_group(Token *tok) {
+    static const char *const words[] = {"typeof",   "typeof_unqual",
+                                        "__typeof", "__typeof__",
+                                        "_Atomic",  "_BitInt",
+                                        "alignas",  "_Alignas"};
+    for (size_t i = 0; i < sizeof(words) / sizeof(*words); i++) {
+        if (!equal(tok, words[i]) || !equal(tok->next, "("))
+            continue;
+        Token *t = tok->next;
+        for (int depth = 0; t->kind != TK_EOF; t = t->next) {
+            if (equal(t, "("))
+                depth++;
+            else if (equal(t, ")") && --depth == 0)
+                return t->next;
+        }
+        return t;
+    }
+    return tok;
+}
+
+// Whatever may precede a function's name and hold a `name (` of its own.
 static Token *skip_declarator_noise(Token *tok) {
     Token *past = skip_attr_group(tok);
+    if (past == tok)
+        past = skip_specifier_group(tok);
     return past != tok ? past : skip_brace_group(tok);
 }
 
+// `int (` and `sizeof (` name no function.
+static bool names_function(Token *tok) {
+    return tok->kind == TK_IDENT && equal(tok->next, "(") &&
+           !is_keyword_name(tok->loc, tok->len);
+}
+
 // The name of the function declared at `tok`, or NULL: the first `name (`
-// outside an attribute group or braces, before any `;` or `=`.
-// TODO(#166): `typeof(...)` or `_Atomic(...)` is taken for the name.
+// before any `;` or `=`.
 static Token *declared_function_name(Token *tok) {
     while (tok && tok->kind != TK_EOF) {
         Token *past = skip_declarator_noise(tok);
@@ -956,7 +985,7 @@ static Token *declared_function_name(Token *tok) {
         }
         if (equal(tok, ";") || equal(tok, "="))
             break;
-        if (tok->kind == TK_IDENT && tok->next && equal(tok->next, "("))
+        if (names_function(tok))
             return tok;
         tok = tok->next;
     }
@@ -982,7 +1011,7 @@ static Token *extract_macro_function(VirtualMachine *vm, Token *tok,
             tok = past;
             continue;
         }
-        if (tok->kind == TK_IDENT && tok->next && equal(tok->next, "(")) {
+        if (names_function(tok)) {
             func_name_tok = tok;
             break;
         }
@@ -5226,35 +5255,8 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
     }
 
     // Probe what follows attr_end: function or variable?
-    // Heuristic: scan (respecting brace depth) for "ident (" before ";" or "=".
-    bool   looks_like_function    = false;
-    Token *comptime_decl_name_tok = NULL;
-    {
-        Token *probe       = attr_end;
-        int    brace_depth = 0;
-        while (probe && probe->kind != TK_EOF) {
-            Token *past = skip_attr_group(probe);
-            if (past != probe) {
-                probe = past;
-                continue;
-            }
-            if (equal(probe, "{"))
-                brace_depth++;
-            else if (equal(probe, "}"))
-                brace_depth--;
-            else if (brace_depth == 0) {
-                if (equal(probe, ";") || equal(probe, "="))
-                    break;
-                if (probe->kind == TK_IDENT && probe->next &&
-                    equal(probe->next, "(")) {
-                    looks_like_function    = true;
-                    comptime_decl_name_tok = probe;
-                    break;
-                }
-            }
-            probe = probe->next;
-        }
-    }
+    Token *comptime_decl_name_tok = declared_function_name(attr_end);
+    bool   looks_like_function    = comptime_decl_name_tok != NULL;
     // #884: a bodyless declaration (`ident (...)` reaches ";" with no "{")
     // must not be routed into extract_macro_function -- that scans forward
     // past the ";" hunting for a "{", swallowing whatever follows and
@@ -5421,21 +5423,8 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
     Token *decl = attr_end;
     while (skip_attr_group(decl) != decl)
         decl = skip_attr_group(decl);
-    // `f(1);` is a call; after a leading `typeof(...)` or `int (...)` of a
-    // declaration comes a declarator.
-    bool is_call = false;
-    if (is_bodyless_comptime_decl && comptime_decl_name_tok == decl) {
-        Token *after = decl->next;
-        for (int depth = 0; after->kind != TK_EOF; after = after->next) {
-            if (equal(after, "("))
-                depth++;
-            else if (equal(after, ")") && --depth == 0)
-                break;
-        }
-        after   = after->kind != TK_EOF ? after->next : after;
-        is_call = after->kind != TK_IDENT && !equal(after, "(") &&
-                  !equal(after, "*");
-    }
+    // `f(1);` is a call, not a bodyless function declaration.
+    bool is_call = is_bodyless_comptime_decl && comptime_decl_name_tok == decl;
     if (decl->kind != TK_IDENT || starts_statement(decl) || is_call)
         error_tok(vm, decl, "[[cccc::comptime]]: expected a declaration");
 
@@ -5504,7 +5493,7 @@ static bool probe_function_definition(Token *tok) {
         }
         if (equal(probe, ";"))
             return false;
-        if (probe->kind == TK_IDENT && probe->next && equal(probe->next, "(")) {
+        if (names_function(probe)) {
             // Scan past the parameter list
             Token *p     = probe->next;
             int    depth = 0;
@@ -5533,6 +5522,8 @@ static bool probe_function_definition(Token *tok) {
 // Returns true if tok starts a plain variable/struct declaration (has an
 // identifier before = or ; and no function-body brace at depth 0).
 static bool probe_var_declaration(Token *tok) {
+    while (tok && skip_specifier_group(tok) != tok)
+        tok = skip_specifier_group(tok);
     // A file-scope call like foo(); starts with IDENT immediately followed by
     // '('. That is an expression statement, not a declaration — reject it.
     if (tok && tok->kind == TK_IDENT && tok->next && equal(tok->next, "("))
