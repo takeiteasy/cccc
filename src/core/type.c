@@ -1618,6 +1618,8 @@ static bool is_aggregate(Type *ty) {
 }
 
 bool aggregate_compatible(VirtualMachine *vm, Node *value, Type *to) {
+    // TODO(#191): a comptime call's conversions are not checked again once it
+    // expands.
     Type *from = is_dependent(value->ty) ? NULL : value->ty;
     if (!from || !to || from->kind == TY_ERROR || to->kind == TY_ERROR)
         return true;

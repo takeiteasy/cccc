@@ -619,6 +619,7 @@ static void repl_cmd_type(VirtualMachine *vm, char *arg) {
     MacroFn     *fns  = vm->compiler.macro_fns;
     ComptimeVar *vars = vm->compiler.comptime_vars;
 
+    cc_session_comptime_begin(vm);
     if (setjmp(jb) == 0) {
         Token *tok = repl_preprocess(vm, "<repl:type>", arg);
         if (vm->compiler.macro_fns != fns || vm->compiler.comptime_vars != vars)
@@ -631,6 +632,7 @@ static void repl_cmd_type(VirtualMachine *vm, char *arg) {
         add_type(vm, n);
         if (cc_find_comptime_call(vm, tok, NULL))
             cc_session_expand_macros(vm, vm->compiler.globals, &n);
+        cc_session_comptime_end(vm);
         vm->error_jmp_buf = saved_jmp_buf;
         cc_expr_snapshot_discard(&snap);
         printf("=> ");
@@ -639,6 +641,7 @@ static void repl_cmd_type(VirtualMachine *vm, char *arg) {
     } else {
         vm->error_jmp_buf = saved_jmp_buf;
         repl_print_pending_error(vm);
+        cc_session_comptime_end(vm);
         cc_expr_snapshot_restore(vm, &snap);
         vm->compiler.macro_fns     = fns;
         vm->compiler.comptime_vars = vars;
@@ -749,7 +752,9 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
     int              old_input         = vm->compiler.cur_input;
     CcComptimeReload ctr               = {0};
 
+    cc_session_comptime_begin(vm);
     if (setjmp(jb) == 0) {
+        // TODO(#193): syntax macros and pragma handlers are not applied.
         Token *tok =
             expand_macros
                 ? cc_expand_macros_only(
@@ -793,6 +798,7 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
                 kind != REPL_UNIT_DECL && cc_find_comptime_call(vm, tok, NULL)
                     ? &expr_node
                     : NULL);
+        cc_session_comptime_end(vm);
 
         switch (kind) {
             case REPL_UNIT_EMPTY:
@@ -857,6 +863,7 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
     vm->error_jmp_buf       = saved_jmp_buf;
     vm->compiler.current_fn = saved_fn;
     repl_print_pending_error(vm);
+    cc_session_comptime_end(vm);
     // Discard first: it finds the refused bodies by their code addresses.
     cc_code_discard(vm, &wrapper_mark);
     cc_code_discard(vm, &mark);

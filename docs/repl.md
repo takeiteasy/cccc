@@ -70,13 +70,13 @@ cccc> answer()
 | `name();` in a `:load`-ed file or header | A file-scope call, as in a program. |
 | Redefinition | Later lines expand the new one; compiled code keeps its old expansion. |
 | `:type name()` | Runs the call and prints the type of its result. |
+| `int a[size()];`, an attribute handler, a member hook | Runs while the line is parsed, as in a program. |
 | A line that fails | Leaves the comptime program as it was. |
 
 Two things are not supported in a session:
 
-- A comptime call that runs while the line is parsed, such as `int a[size()];`
-  or an attribute handler
-  ([#188](https://github.com/takeiteasy/cccc/issues/188)).
+- Syntax macros and pragma handlers
+  ([#193](https://github.com/takeiteasy/cccc/issues/193)).
 - Comptime code calling an ordinary function typed at the prompt
   ([#189](https://github.com/takeiteasy/cccc/issues/189)).
 

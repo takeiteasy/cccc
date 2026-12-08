@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: in a REPL session and `:reload`, comptime code that runs while a line is parsed (an array size, an enumerator, an attribute handler, a member hook) works instead of being refused.
+
 - Fixed: an expression holding a comptime call takes the type of what the call returns, instead of converting it as `long`: `half() + 1` is `3.5`, pointer arithmetic, `[]`, `.` and `->` work on a call, and a `float` result is promoted through `...`.
 
 - Changed: a comptime call where the type is needed while parsing (`sizeof`, `typeof`, `auto`, `_Generic`, `switch` and the like) is a compile error that asks for a cast.

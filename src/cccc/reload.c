@@ -383,6 +383,7 @@ static int reload_locked(VirtualMachine *vm, const char *path,
     int           rc                 = -1;
     vm->error_jmp_buf                = &jb;
 
+    cc_session_comptime_begin(vm);
     if (setjmp(jb) == 0) {
         vm->compiler.macro_fns_floor     = old_fns;
         vm->compiler.comptime_vars_floor = old_vars;
@@ -427,6 +428,7 @@ static int reload_locked(VirtualMachine *vm, const char *path,
         if (!match_objects(vm, old_head, &st, ctr.rebuilt))
             goto refused;
         cc_session_expand_macros(vm, old_head, NULL);
+        cc_session_comptime_end(vm);
 
         vm->compiler.current_fn = NULL;
         vm->compiler.locals     = NULL;
@@ -450,6 +452,7 @@ static int reload_locked(VirtualMachine *vm, const char *path,
     }
 
     // An error from the preprocessor, parser or code generator.
+    cc_session_comptime_end(vm);
     if (vm->error_message) {
         fputs(vm->error_message, stderr);
         vm->error_message = NULL;
@@ -463,6 +466,7 @@ static int reload_locked(VirtualMachine *vm, const char *path,
     if (!deps_changed)
         cc_deps_abort(vm, saved_deps);
 refused:
+    cc_session_comptime_end(vm);
     cc_comptime_reload_rollback(vm, &ctr);
     cc_storage_rollback(vm, old_tls, old_slots);
     if (deps_changed)

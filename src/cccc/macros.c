@@ -3032,6 +3032,31 @@ static int regen_macro_program(VirtualMachine *vm, CcCodeMark *mark) {
     return fns;
 }
 
+static void session_comptime_ready(VirtualMachine *vm) {
+    CcCodeMark *mark = &vm->compiler.session_comptime_mark;
+    if (!mark->started && vm->compiler.macro_prog &&
+        vm->compiler.macro_code_stale)
+        regen_macro_program(vm, mark);
+    vm->compiler.comptime_on_live_stack = true;
+}
+
+static void session_comptime_drop(VirtualMachine *vm) {
+    cc_code_discard(vm, &vm->compiler.session_comptime_mark);
+    vm->compiler.session_comptime_mark  = (CcCodeMark){0};
+    vm->compiler.comptime_on_live_stack = false;
+}
+
+void cc_session_comptime_begin(VirtualMachine *vm) {
+    vm->compiler.session_comptime = true;
+}
+
+void cc_session_comptime_end(VirtualMachine *vm) {
+    if (!vm->compiler.session_comptime)
+        return;
+    session_comptime_drop(vm);
+    vm->compiler.session_comptime = false;
+}
+
 // A new definition in the session that holds a comptime call to expand.
 static bool session_needs_expansion(VirtualMachine *vm, Obj *old_head) {
     for (Obj *o = vm->compiler.globals; o != old_head; o = o->next) {
@@ -3054,7 +3079,6 @@ bool cc_session_expand_macros(VirtualMachine *vm, Obj *old_head, Node **expr) {
         return false;
     }
 
-    CcCodeMark         mark = {0};
     jmp_buf            jb;
     jmp_buf           *saved_jb = vm->error_jmp_buf;
     Obj               *saved_fn     = vm->compiler.current_fn;
@@ -3063,9 +3087,8 @@ bool cc_session_expand_macros(VirtualMachine *vm, Obj *old_head, Node **expr) {
     vm->error_jmp_buf = &jb;
 
     if (setjmp(jb) == 0) {
-        regen_macro_program(vm, &mark);
-        vm->compiler.in_macro_expansion     = true;
-        vm->compiler.comptime_on_live_stack = true;
+        session_comptime_ready(vm);
+        vm->compiler.in_macro_expansion = true;
 
         if (expr) {
             vm->compiler.current_fn = NULL;
@@ -3094,19 +3117,14 @@ bool cc_session_expand_macros(VirtualMachine *vm, Obj *old_head, Node **expr) {
         }
         cc_finalize_macro_gvar_inits(vm, new_head);
 
-        vm->compiler.comptime_on_live_stack = false;
-        vm->compiler.in_macro_expansion     = false;
-        cc_code_discard(vm, &mark);
+        vm->compiler.in_macro_expansion = false;
         vm->error_jmp_buf       = saved_jb;
         vm->compiler.current_fn = saved_fn;
         vm->compiler.locals     = saved_locals;
         return true;
     }
 
-    vm->compiler.comptime_on_live_stack = false;
-    vm->compiler.in_macro_expansion     = false;
-    if (mark.started)
-        cc_code_discard(vm, &mark);
+    vm->compiler.in_macro_expansion = false;
     vm->error_jmp_buf       = saved_jb;
     vm->compiler.current_fn = saved_fn;
     vm->compiler.locals     = saved_locals;
@@ -3137,6 +3155,8 @@ bool cc_comptime_reload(VirtualMachine *vm, MacroFn *old_fns,
                         ComptimeVar *old_vars, int old_pending,
                         CcComptimeReload *st, bool session) {
     const char *prefix = session ? "" : "reload: ";
+    // Nothing of the old program may sit under the rebuilt one.
+    session_comptime_drop(vm);
     *st                = (CcComptimeReload){0};
     st->compiled_before = vm->compiler.macro_fns_compiled;
     dedupe_pending_includes(vm, old_pending);
@@ -3275,8 +3295,6 @@ bool cc_comptime_reload(VirtualMachine *vm, MacroFn *old_fns,
             st->rebuilt                     = true;
             vm->compiler.macro_fns_compiled = true;
             // The rebuild gave its code back.
-            // TODO(#188): a call run while a line is parsed is refused;
-            // regenerate the code around the whole unit instead.
             vm->compiler.macro_code_stale = true;
             vm->compiler.current_fn       = saved_fn;
             vm->compiler.locals     = saved_loc;
@@ -3400,6 +3418,8 @@ static Node *execute_macro_fn_ex(VirtualMachine *vm, MacroFn *pm,
     if (!pm || !pm->is_compiled || !pm->compiled_fn)
         return NULL;
 
+    if (vm->compiler.session_comptime)
+        session_comptime_ready(vm);
     if (vm->compiler.macro_code_stale && !vm->compiler.comptime_on_live_stack)
         error_tok(vm, call_tok,
                   "comptime function '%s' cannot be expanded in a live "
@@ -4965,14 +4985,12 @@ Obj *cc_run_file_scope_calls(VirtualMachine *vm, const char *path,
     vm->compiler.current_fn = NULL;
     vm->compiler.locals     = NULL;
 
-    CcCodeMark mark = {0};
     jmp_buf    jb;
     jmp_buf   *saved_jb = vm->error_jmp_buf;
     vm->error_jmp_buf   = &jb;
     if (setjmp(jb) == 0) {
-        regen_macro_program(vm, &mark);
+        session_comptime_ready(vm);
         vm->compiler.in_macro_expansion      = true;
-        vm->compiler.comptime_on_live_stack  = true;
         vm->compiler.macro_globals           = NULL;
         vm->compiler.scope                   = temp;
         vm->compiler.reload_file_scope_calls = true;
@@ -4991,12 +5009,10 @@ Obj *cc_run_file_scope_calls(VirtualMachine *vm, const char *path,
         hashmap_deinit_borrowed(&temp->tag_map);
         Obj *generated                      = vm->compiler.macro_globals;
         vm->compiler.macro_globals          = saved_globals_list;
-        vm->compiler.comptime_on_live_stack = false;
         vm->compiler.in_macro_expansion     = false;
         vm->compiler.current_fn             = saved_fn;
         vm->compiler.locals                 = saved_locals;
         hashmap_restore(&vm->compiler.global_decl_map, saved_decls);
-        cc_code_discard(vm, &mark);
         vm->error_jmp_buf = saved_jb;
         prepend_generated_decls(vm, generated, NULL, tok, 1);
         return generated;
@@ -5015,14 +5031,11 @@ Obj *cc_run_file_scope_calls(VirtualMachine *vm, const char *path,
     vm->compiler.locals                   = saved_locals;
     hashmap_restore(&vm->compiler.global_decl_map, saved_decls);
     vm->compiler.allow_fn_redefinition    = saved_redefine;
-    vm->compiler.comptime_on_live_stack   = false;
     vm->compiler.in_macro_expansion       = false;
     vm->compiler.reload_file_scope_calls  = false;
     vm->compiler.in_preparse_calls        = saved_preparse;
     vm->compiler.runtime_file_scope       = saved_file_scope;
     put_comptime_index(vm, live_index);
-    if (mark.started)
-        cc_code_discard(vm, &mark);
     vm->error_jmp_buf = saved_jb;
     longjmp(*saved_jb, 1);
 }

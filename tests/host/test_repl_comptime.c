@@ -101,8 +101,56 @@ static void test_refused(void) {
     refused("#if 1\n[[cccc::comptime]] Node *ct(void) {"
             " return MakeIntLiteral(1); }\nint bad = nope;\n#endif");
     CHECK(eval("ct()") == 7, "a refused redefinition");
-    refused("int sized[ct()];");
-    CHECK(eval("ct()") == 7, "after a call the session cannot run");
+}
+
+// Comptime code that runs while the line is parsed.
+static void test_parse_time(void) {
+    run("int sized[ct()];");
+    CHECK(eval("(int)(sizeof sized / sizeof sized[0])") == 7, "an array size");
+    Pc top = vm.text_ptr;
+    run("enum { SEVEN = ct() };");
+    CHECK(vm.text_ptr == top, "the comptime code is given back");
+    CHECK(eval("SEVEN") == 7, "an enumerator");
+    run("[[cccc::comptime]] Node *three(void) { return MakeIntLiteral(3); }"
+        " int both[three()];");
+    CHECK(eval("(int)(sizeof both / sizeof both[0])") == 3,
+          "a call to a function of the same line");
+
+    run("[[cccc::comptime(attribute(\"mk\"))]] void mk(AttrTarget *t) {"
+        " Obj *f = MakeFunction(\"from_attr\", GetType(\"int\"));"
+        " WithFn(f) { FnSetBody(f, MakeReturn(MakeIntLiteral(11))); }"
+        " PublishNode(f); }");
+    run("@mk struct Tagged { int x; };");
+    CHECK(eval("from_attr()") == 11, "an attribute handler");
+
+    run("[[cccc::comptime]] Node *sum_hook(Node *recv, ...) {"
+        " return MakeMember(recv, \"x\"); }");
+    run("[[cccc::comptime(attribute(\"hooks\"))]] void hooks(AttrTarget *t) {"
+        " RegisterMemberHook(AttrTargetType(t), \"sum\","
+        " __cccc_reflect(sum_hook)); }");
+    run("struct @hooks H { int x; };");
+    run("struct H h = {13};");
+    CHECK(eval("h.sum()") == 13, "a member hook");
+
+    // The first comptime run of the line comes halfway through a body.
+    run("void drop(int *p) { (void)p; }");
+    run("int jumps(int n) {"
+        "    __attribute__((cleanup(drop))) int c = 0; int r = 0;"
+        "    for (;;) { switch (n) { case ct(): r = 1; goto out;"
+        "                            default: break; } break; }"
+        " out: return r + c; }");
+    CHECK(eval("jumps(7) * 10 + jumps(0)") == 10, "a call in a case label");
+    run("int hooked(void) { struct H v = {5}; int i = 0;"
+        " again: if (i++ < 1) goto again; return v.sum() + i; }");
+    CHECK(eval("hooked()") == 7, "a member hook in a body");
+
+    refused("int bad[ct()]; int worse = nope;");
+    refused("int none[missing()];");
+    CHECK(eval("ct()") == 7, "after a failed parse-time call");
+    run("int again[ct()];");
+    CHECK(eval("(int)(sizeof again / sizeof again[0])") == 7,
+          "a parse-time call after a failure");
+    CHECK(vm.compiler.num_dead_marks == 0, "no code left behind");
 }
 
 // A loaded file keeps the file rules: `build();` runs although it is not void.
@@ -127,7 +175,10 @@ static void write_file(const char *path, int value) {
     fprintf(f,
             "[[cccc::comptime]] Node *from_file(void) {"
             " return MakeIntLiteral(%d); }\n"
-            "int read_file(void) { return from_file(); }\n",
+            "int read_file(void) { return from_file(); }\n"
+            "int file_array[from_file() - from_file() + 4];\n"
+            "int file_count(void) { return sizeof file_array /"
+            " sizeof file_array[0]; }\n",
             value);
     fclose(f);
 }
@@ -138,9 +189,11 @@ static void test_loaded_file(void) {
     write_file(path, 20);
     CHECK(cc_repl_load_file(&vm, path) == 0, "load");
     CHECK(eval("read_file()") == 20, "a loaded comptime function");
+    CHECK(eval("file_count()") == 4, "a loaded array size");
     write_file(path, 22);
     CHECK(cc_debug_reload(&vm, path) == 0, "reload");
     CHECK(eval("read_file()") == 22, "a reloaded comptime function");
+    CHECK(vm.compiler.num_dead_marks == 0, "no code left by a reload");
     unlink(path);
 }
 
@@ -155,6 +208,7 @@ int main(void) {
     test_variables();
     test_generators();
     test_refused();
+    test_parse_time();
     test_loaded_generator();
     test_loaded_file();
 

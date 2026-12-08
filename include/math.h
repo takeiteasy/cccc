@@ -90,6 +90,8 @@ int __cccc_fpclassify_f(float);
 int __cccc_fpclassify_d(double);
 #endif
 
+/* TODO(#192): _Generic needs the type while parsing, so a comptime call needs
+ * a cast here. */
 #define isnan(x)                                                               \
     _Generic((x), float: __cccc_isnan_f, default: __cccc_isnan_d)(x)
 #define isinf(x)                                                               \

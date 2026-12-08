@@ -1686,6 +1686,7 @@ static Obj *debugger_compile_expr_at_file_scope(VirtualMachine *vm,
         parse_scope.next     = &condition_scope;
         vm->compiler.scope   = &parse_scope;
         Token *rest          = NULL;
+        // TODO(#194): a comptime call here is never expanded.
         Node  *expr          = cc_parse_expr(vm, &rest, tok);
         vm->compiler.scope   = saved_scope;
         debugger_free_condition_scope(scope_vars);

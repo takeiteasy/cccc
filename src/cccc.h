@@ -3063,6 +3063,8 @@ typedef struct Compiler {
                                      // live session can regenerate its code
     bool comptime_on_live_stack;     // Run comptime on top of the paused stack
     bool macro_code_stale;           // gen() has overwritten the comptime code
+    bool       session_comptime;     // A REPL unit or reload is in progress
+    CcCodeMark session_comptime_mark; // Its copy of the comptime code
     // Holds a copy of the hashmap_snapshot taken by compile_macro_program.
     // The snapshot is heap-allocated and must survive a longjmp exit.
     // cc_destroy frees it when has_macro_snapshot is true; normal paths
@@ -4502,14 +4504,27 @@ void cc_expand_macros(VirtualMachine *vm, Obj *prog);
 /*!
  @brief Expand the comptime calls in the definitions a live session just
         parsed (those from `old_head` to the head of the globals list).
- @details Regenerates the comptime code above the live code, runs the macros on
-          top of the live stack, and gives the code back before returning.
-          Longjmps after cleaning up on an error.
+ @details Runs the macros on top of the live stack, between
+          cc_session_comptime_begin and cc_session_comptime_end. Longjmps on an
+          error.
  @param expr An expression outside any definition holding comptime calls, or
         NULL. It is replaced and retyped; new temporaries join the locals.
  @return true on success or when there is nothing to expand.
 */
 bool cc_session_expand_macros(VirtualMachine *vm, Obj *old_head, Node **expr);
+
+/*!
+ @brief Let comptime code run during a REPL unit or reload.
+ @details The comptime code is generated above the live code the first time any
+          of it runs, and runs on top of the live stack.
+*/
+void cc_session_comptime_begin(VirtualMachine *vm);
+
+/*!
+ @brief Give that code back. Call before compiling the unit and before undoing a
+        failed one. Safe to call twice.
+*/
+void cc_session_comptime_end(VirtualMachine *vm);
 
 /*!
  @brief What a reload needs to undo a rebuild of the comptime program.

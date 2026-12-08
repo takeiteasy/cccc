@@ -32,6 +32,7 @@ break 22 if half(fx) > 2.0 && sum_point(pt) == 7
 | Type | The controlling expression must be scalar, as in an `if`; the whole text must be one expression (`x == 1 garbage` is an error) |
 | Blocks (`^{ ... }`) | May use the paused frame's locals, copied when evaluated; capturing an array or a `__block` local is an error |
 | `__block` locals, VLAs, struct or union parameters | Read as in the source |
+| Comptime functions | Not callable ([#194](https://github.com/takeiteasy/cccc/issues/194)) |
 
 ## Commands
 
