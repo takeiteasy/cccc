@@ -127,6 +127,7 @@ PC offset:  12
 - `dlopen` returns `NULL` and `dlerror()` reports the flag
 - Overrides both allow and deny lists
 - Compiler builtins used by `[[cccc::comptime]]` code stay callable
+- `isnan`, `isinf`, `signbit`, `fpclassify` and their relatives stay callable, and are outside `--ffi-allow` / `--ffi-deny` too
 - Not a sandbox: see [security.md](security.md) for the whole model and `--sandbox`
 
 ### Example

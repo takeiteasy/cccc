@@ -248,6 +248,21 @@ CCCC_STRET_WRAP(__sincospif_stret, float, struct __float2)
 #endif
 
 // Register all math.h functions
+bool cc_is_fpclass_function(const char *name) {
+    static const char *const bases[] = {"isnan", "isinf", "signbit",
+                                        "fpclassify"};
+    if (!name || strncmp(name, "__cccc_", 7))
+        return false;
+    for (size_t i = 0; i < sizeof(bases) / sizeof(*bases); i++) {
+        size_t      len  = strlen(bases[i]);
+        const char *tail = name + 7 + len;
+        if (!strncmp(name + 7, bases[i], len) && tail[0] == '_' && tail[1] &&
+            strchr("fdl", tail[1]) && !tail[2])
+            return true;
+    }
+    return false;
+}
+
 // Behind __builtin_isnan and friends. long double is double in the VM.
 void register_fpclass_functions(VirtualMachine *vm) {
 #define CCCC_REG_FPCLASS(name)                                                 \

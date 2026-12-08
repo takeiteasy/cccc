@@ -1739,6 +1739,7 @@ void register_locale_functions(VirtualMachine *vm);
 void cccc_guest_exit(int status);
 void register_math_functions(VirtualMachine *vm);
 void register_fpclass_functions(VirtualMachine *vm);
+bool cc_is_fpclass_function(const char *name);
 void register_complex_functions(VirtualMachine *vm);
 void register_errno_functions(VirtualMachine *vm);
 void register_threads_functions(VirtualMachine *vm);

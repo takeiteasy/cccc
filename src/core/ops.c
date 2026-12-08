@@ -3212,7 +3212,11 @@ static int cccc_check_ffi_policy(VirtualMachine *vm, void *func_ptr,
         return 1;
     }
 
-    int policy = cccc_check_ffi_name_policy(vm, name);
+    // The functions behind __builtin_isnan and friends only read their
+    // argument.
+    int policy = cc_is_fpclass_function(name)
+                     ? 1
+                     : cccc_check_ffi_name_policy(vm, name);
     if (policy != 1)
         return policy;
 
