@@ -194,6 +194,26 @@ static void test_conflicting_redecl(void) {
     run("double clash;");
 }
 
+static void test_mixed_units(void) {
+    run("struct mix mv;");
+    CHECK(eval("struct mix { int a; }; mv.a = 42; mv.a") == 42,
+          "a type completed and used on one line");
+    CHECK(eval("int one; one = 1;; one + 1") == 2, "declaration then expressions");
+    CHECK(eval("one = 5; one") == 5, "several expressions");
+    CHECK(eval("int two = 2; two = 3; int three = 4; two + three") == 7,
+          "declarations between expressions");
+    run("struct pt { int x; }; struct pt mkpt(void) {"
+        " return (struct pt){9}; }");
+    CHECK(eval("mkpt(); int after(void) { return 1; } mkpt().x + after()") ==
+              10,
+          "temporaries survive a later definition");
+
+    refused("int gone; gone = 1; gone +");
+    refused("gone");
+    refused("int gone; nosuch");
+    refused("gone");
+}
+
 static int define_mid(void) {
     _exit(cc_redefine_function(&vm, "_Thread_local int mid = 6;") ? 0 : 1);
 }
@@ -235,6 +255,7 @@ int main(void) {
     test_headroom_limit();
     test_thread_local();
     test_conflicting_redecl();
+    test_mixed_units();
     test_thread_local_with_threads();
 
     cc_destroy(&vm);

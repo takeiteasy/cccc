@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: a REPL line may mix declarations and expressions (`int v; v = 42; v`), instead of reading everything after a first declaration as more declarations. Only the last expression's value prints.
+
 - Added: a file-scope array that is never given a size (`int a[];`) has one element and warns under `-Wtentative-definition-array`, on by default.
 
 - Fixed: `sizeof` of a function is 1 and `_Alignof` of one is the platform's function alignment, instead of the pointer's. Both warn under `-Wpointer-arith`.

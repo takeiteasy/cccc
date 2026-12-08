@@ -28,8 +28,8 @@
 //     directly against that same scope (see cc_parse_repl_unit, src/parse.c)
 //     so declarations accumulate exactly like typing more source into an
 //     already-open translation unit.
-//   - Each line is classified as a declaration or an expression by peeking
-//     the first token (is_decl_start, consulting the live typedef table).
+//   - Each declaration or expression on a line is classified by its first
+//     token (is_decl_start, consulting the live typedef table).
 //   - Declarations are compiled incrementally with cc_repl_compile_new
 //     (src/codegen.c), which never rewrites already-compiled globals or
 //     functions -- unlike a full recompile, this keeps runtime mutations
@@ -736,6 +736,7 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
     vm->compiler.current_fn = NULL;
     vm->compiler.locals     = NULL;
     CcCodeMark mark         = {0};
+    CcCodeMark wrapper_mark = {0};
 
     if (setjmp(jb) == 0) {
         Token *tok =
@@ -757,16 +758,30 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
                 cc_repl_compile_new_marked(vm, snap.globals_head, &mark);
                 break;
 
-            case REPL_UNIT_EXPR: {
+            case REPL_UNIT_EXPR:
+            case REPL_UNIT_MIXED: {
                 if (decls_only)
                     error_tok(vm, tok,
                               "expected a declaration, not an expression");
+                // Declarations are compiled first, under their own mark, so
+                // that discarding the wrapper keeps them.
+                Obj        *base  = snap.globals_head;
+                CcCodeMark *wmark = &mark;
+                if (kind == REPL_UNIT_MIXED) {
+                    Obj *temps = vm->compiler.locals;
+                    cc_repl_compile_new_marked(vm, base, &mark);
+                    vm->compiler.locals     = temps;
+                    vm->compiler.current_fn = NULL;
+                    base                    = vm->compiler.globals;
+                    wmark = &wrapper_mark;
+                }
                 const char *name = __builtin_gensym("__repl_eval");
                 Obj        *fn   = __builtin_ast_function(name, expr_node->ty);
                 Node       *ret  = __builtin_ast_return(expr_node);
                 __builtin_ast_function_set_body(fn, ret);
-                cc_repl_compile_new_marked(vm, snap.globals_head, &mark);
-                mark.confined  = cc_wrapper_is_confined(vm, fn, result == NULL);
+                cc_repl_compile_new_marked(vm, base, wmark);
+                wmark->confined =
+                    cc_wrapper_is_confined(vm, fn, result == NULL);
 
                 long long ival = 0;
                 double    fval = 0.0;
@@ -778,8 +793,8 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
 
                 // One-shot wrapper: drop it from the persistent globals list so
                 // it is not recompiled by future units.
-                vm->compiler.globals = snap.globals_head;
-                cc_code_discard(vm, &mark);
+                vm->compiler.globals = base;
+                cc_code_discard(vm, wmark);
                 break;
             }
         }
@@ -796,6 +811,7 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
     vm->compiler.current_fn = saved_fn;
     repl_print_pending_error(vm);
     // Discard first: it finds the refused bodies by their code addresses.
+    cc_code_discard(vm, &wrapper_mark);
     cc_code_discard(vm, &mark);
     cc_expr_snapshot_restore(vm, &snap);
     cc_preprocessor_restore(vm, pp);

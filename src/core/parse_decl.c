@@ -2151,19 +2151,31 @@ static Token *file_scope_asm(VirtualMachine *vm, Token *tok) {
     return skip(vm, tok, ";");
 }
 
-static Token *parse_file_scope_decls(VirtualMachine *vm, Token *tok);
+static Token *parse_file_scope_decls(VirtualMachine *vm, Token *tok,
+                                     bool stop_at_expr);
 
 static char *type_tag_name(VirtualMachine *vm, Type *ty) {
     Token *tag = type_tag_token(ty);
     return tag ? arena_strndup(vm, tag->loc, tag->len) : NULL;
 }
 
-static Token *parse_file_scope_decls(VirtualMachine *vm, Token *tok) {
+static bool is_file_scope_item(VirtualMachine *vm, Token *tok) {
+    return equal(tok, ";") || equal(tok, "_Static_assert") ||
+           equal(tok, "static_assert") || is_file_scope_asm(tok) ||
+           cc_is_operator_bind(tok) || is_decl_start(vm, tok);
+}
+
+// `stop_at_expr` returns at the first token that starts no declaration.
+static Token *parse_file_scope_decls(VirtualMachine *vm, Token *tok,
+                                     bool stop_at_expr) {
     OperatorDef *operator_mark = vm->compiler.operator_attrs;
     while (tok->kind != TK_EOF) {
         cc_check_operator_attrs(vm, operator_mark);
         reject_stray_param_attrs(vm);
         run_pending_member_attrs(vm);
+
+        if (stop_at_expr && !is_file_scope_item(vm, tok))
+            break;
 
         // _Static_assert or static_assert (C23) - check before declspec
         if (equal(tok, "_Static_assert") || equal(tok, "static_assert")) {
@@ -2334,7 +2346,7 @@ bool cc_parse_splice_range(VirtualMachine *vm, Token *tok) {
 
     bool ok;
     if (setjmp(local) == 0) {
-        parse_file_scope_decls(vm, tok);
+        parse_file_scope_decls(vm, tok, false);
         ok = (vm->error_count == saved_error_count);
     } else {
         ok = false;
@@ -2406,7 +2418,7 @@ Obj *parse(VirtualMachine *vm, Token *tok) {
            sizeof(vm->compiler.global_decl_map));
     vm->compiler.parse_seed = NULL;
 
-    tok = parse_file_scope_decls(vm, tok);
+    tok = parse_file_scope_decls(vm, tok, false);
 
     // An internal Obj left without its definition would link as an extern.
     if (vm->compiler.runtime_forwards && !vm->compiler.in_macro_mode &&
@@ -2515,7 +2527,7 @@ Scope *cc_parse_file_isolated(VirtualMachine *vm, Token *tok) {
     bool failed       = setjmp(jb) != 0;
     if (!failed) {
         declare_builtin_functions(vm);
-        parse_file_scope_decls(vm, tok);
+        parse_file_scope_decls(vm, tok, false);
     }
     vm->error_jmp_buf = saved_jb;
 
@@ -2574,24 +2586,37 @@ ReplUnitKind cc_parse_repl_unit(VirtualMachine *vm, Token *tok,
         return REPL_UNIT_EMPTY;
     reject_raw_text(vm, tok);
 
-    if (is_decl_start(vm, tok)) {
-        // Same unit of work as parse()'s top-level loop, minus the
-        // scope/globals reset -- a REPL "line" may itself contain more than
-        // one declaration (e.g. "int a; int b = a + 1;").
-        parse_file_scope_decls(vm, tok);
-        return REPL_UNIT_DECL;
+    bool has_decls = false;
+    while (tok->kind != TK_EOF) {
+        if (is_file_scope_item(vm, tok)) {
+            // A function definition would drop the temporaries of the
+            // expressions before it.
+            Obj *temps              = vm->compiler.locals;
+            tok                     = parse_file_scope_decls(vm, tok, true);
+            vm->compiler.locals     = temps;
+            vm->compiler.current_fn = NULL;
+            has_decls               = true;
+            continue;
+        }
+
+        // Bare expression: the one REPL affordance with no equivalent at real
+        // file scope.
+        Token *start = tok;
+        Node  *n     = expr(vm, &tok, tok);
+        add_type(vm, n);
+        if (equal(tok, ";"))
+            tok = tok->next;
+        else if (tok->kind != TK_EOF)
+            error_tok(vm, tok, "unexpected token after expression: '%.*s'",
+                      tok->len, tok->loc);
+        if (*out_expr) {
+            n = new_binary(vm, ND_COMMA, *out_expr, n, start);
+            add_type(vm, n);
+        }
+        *out_expr = n;
     }
 
-    // Bare expression: the one REPL affordance with no equivalent at real
-    // file scope. Parse via expr() (assignment + comma operator), consume an
-    // optional trailing ';', and require the whole line be consumed.
-    Node *n = expr(vm, &tok, tok);
-    add_type(vm, n);
-    if (equal(tok, ";"))
-        tok = tok->next;
-    if (tok->kind != TK_EOF)
-        error_tok(vm, tok, "unexpected token after expression: '%.*s'",
-                  tok->len, tok->loc);
-    *out_expr = n;
-    return REPL_UNIT_EXPR;
+    if (!*out_expr)
+        return REPL_UNIT_DECL;
+    return has_decls ? REPL_UNIT_MIXED : REPL_UNIT_EXPR;
 }

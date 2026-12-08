@@ -4419,6 +4419,7 @@ typedef enum {
     REPL_UNIT_DECL,  // one or more declarations were added to
                      // vm->compiler.globals
     REPL_UNIT_EXPR,  // *out_expr holds a parsed+typed expression Node
+    REPL_UNIT_MIXED, // both of the above
 } ReplUnitKind;
 
 /*!
@@ -4429,14 +4430,15 @@ typedef enum {
            accumulate across calls, exactly like typing more source into an
            already-open translation unit.
  @param tok Head of the tokenized (and pp-converted) line/block.
- @param out_expr Receives the parsed expression Node when the return value is
-           REPL_UNIT_EXPR; set to NULL otherwise.
- @return REPL_UNIT_EMPTY, REPL_UNIT_DECL, or REPL_UNIT_EXPR.
- @details Classification peeks the first token with the same predicate
-             used to distinguish a block-scope declaration from a statement
-             (is_decl_start, which consults the persistent typedef/keyword
-             table) so `a * b;` parses as a declaration when `a` is a typedef
-             and as an expression otherwise. A parse or type error calls
+ @param out_expr Receives the unit's expressions, joined by the comma
+           operator, when the return value is REPL_UNIT_EXPR or
+           REPL_UNIT_MIXED; set to NULL otherwise.
+ @return A ReplUnitKind.
+ @details Each declaration or expression is classified by its first token
+             with the predicate used to distinguish a block-scope declaration
+             from a statement (is_decl_start, which consults the persistent
+             typedef/keyword table) so `a * b;` parses as a declaration when
+             `a` is a typedef and as an expression otherwise. A parse or type error calls
              error_tok(), which longjmps via vm->error_jmp_buf if the caller
              installed one -- this function does not itself catch errors; the
              caller is responsible for snapshotting/rolling back scope state

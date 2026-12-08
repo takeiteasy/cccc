@@ -73,9 +73,12 @@ session:
   the same incremental way, executed once on the VM, and their typed result
   is printed (reusing the same execute-on-the-VM approach the compiler uses
   for `[[cccc::comptime]]` macro bodies).
-- Each line is classified as a declaration or an expression by peeking its
-  first token against the live typedef/keyword table, so `a * b` parses as a
-  declaration when `a` is a typedef and as an expression otherwise.
+- Each declaration or expression is classified by its first token against the
+  live typedef/keyword table, so `a * b` parses as a declaration when `a` is a
+  typedef and as an expression otherwise.
+- **Several on one line** are separated by `;` and run in order. Only the last
+  expression's value prints, and a compile error anywhere refuses the whole
+  line: `int n = 6; n *= 7; n` prints `(int) 42`.
 - **Multi-line input**: an unterminated brace/paren/bracket (or a trailing
   `\`) prompts for more input (`  ... `) instead of erroring, similar to
   Python or GDB.
