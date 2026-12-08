@@ -20,6 +20,7 @@ static_assert('ab' == 0x6162);
     AssertEq('é', 0xc3a9);
 }
 
+// TODO(#195): fails where char is unsigned (aarch64 Linux).
 [[cccc::test]] void one_character_stays_a_char(void) {
     AssertEq('\377', -1);
     AssertEq(L'é', 0xe9);
