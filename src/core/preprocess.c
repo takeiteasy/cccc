@@ -1240,8 +1240,10 @@ static Token *extract_comptime_var(VirtualMachine *vm, Token *tok) {
         if (starts_statement(start) || !before_name ||
             !(before_name->kind == TK_IDENT || equal(before_name, "}") ||
               equal(before_name, "*") || equal(before_name, "(") ||
-              equal(before_name, ")") || equal(before_name, ",")))
+              equal(before_name, ")") || equal(before_name, ","))) {
             error_tok(vm, start, "[[cccc::comptime]]: expected a declaration");
+            return start;
+        }
         name = arena_alloc(&vm->compiler.parser_arena, last_ident->len + 1);
         memcpy(name, last_ident->loc, last_ident->len);
         name[last_ident->len] = '\0';
@@ -5418,11 +5420,21 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
     Token *decl = attr_end;
     while (skip_attr_group(decl) != decl)
         decl = skip_attr_group(decl);
-    // `f(1);` is a call, not a bodyless function declaration.
-    bool is_call = is_bodyless_comptime_decl &&
-                   comptime_decl_name_tok == decl &&
-                   !is_keyword_name(decl->loc, decl->len) &&
-                   !equal(decl->next->next, "*");
+    // `f(1);` is a call; after a leading `typeof(...)` or `int (...)` of a
+    // declaration comes a declarator.
+    bool is_call = false;
+    if (is_bodyless_comptime_decl && comptime_decl_name_tok == decl) {
+        Token *after = decl->next;
+        for (int depth = 0; after->kind != TK_EOF; after = after->next) {
+            if (equal(after, "("))
+                depth++;
+            else if (equal(after, ")") && --depth == 0)
+                break;
+        }
+        after   = after->kind != TK_EOF ? after->next : after;
+        is_call = after->kind != TK_IDENT && !equal(after, "(") &&
+                  !equal(after, "*");
+    }
     if (decl->kind != TK_IDENT || starts_statement(decl) || is_call)
         error_tok(vm, decl, "[[cccc::comptime]]: expected a declaration");
 
