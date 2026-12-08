@@ -46,6 +46,40 @@ typed by hand works too. `-S` turns that off.
 [Prelude headers](headers.md#prelude-headers) run before the first prompt. A
 header that fails ends the run with status 1.
 
+## Comptime functions
+
+`[[cccc::comptime]]` functions and variables can be typed at the prompt,
+`:load`-ed or `#include`d, and later lines call them.
+
+```
+cccc> struct P { int x, y; };
+cccc> [[cccc::comptime]] Node *members(void) { return MakeIntLiteral(StructMemberCount(GetType("P"))); }
+cccc> members()
+(long) 2
+cccc> [[cccc::comptime]] void make(void) { Obj *f = MakeFunction("answer", GetType("int")); FnSetBody(f, MakeReturn(MakeIntLiteral(42))); }
+cccc> make();
+cccc> answer()
+(int) 42
+```
+
+| Case | Behavior |
+|---|---|
+| Comptime code naming a type | Sees types typed on earlier lines. |
+| `name();` typed at the prompt, `void` function | A file-scope call that generates declarations. |
+| `name();` typed at the prompt, any other function | An expression; its value prints. |
+| `name();` in a `:load`-ed file or header | A file-scope call, as in a program. |
+| Redefinition | Later lines expand the new one; compiled code keeps its old expansion. |
+| `:type name()` | Runs the call and prints the type of its result. |
+| A line that fails | Leaves the comptime program as it was. |
+
+Two things are not supported in a session:
+
+- A comptime call that runs while the line is parsed, such as `int a[size()];`
+  or an attribute handler
+  ([#188](https://github.com/takeiteasy/cccc/issues/188)).
+- Comptime code calling an ordinary function typed at the prompt
+  ([#189](https://github.com/takeiteasy/cccc/issues/189)).
+
 ## Warnings
 
 `-W` and `-Werror` apply to each entry and to preludes. `-Werror` refuses an
@@ -242,8 +276,6 @@ session stops the threads still running, as `exit()` does.[^repl-exit]
 
 ## Known limitations
 
-- Comptime functions and variables cannot be defined in a session
-  ([#153](https://github.com/takeiteasy/cccc/issues/153)).
 - An evaluated *expression* compiles a one-shot wrapper whose code and data
   are given back afterwards, including its string literals, labels and block
   literals, when it only reads program state. It keeps them when it stores

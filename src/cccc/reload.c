@@ -395,7 +395,8 @@ static int reload_locked(VirtualMachine *vm, const char *path,
         cc_preprocessor_restore(vm, pp);
         pp_active = false;
 
-        if (!cc_comptime_reload(vm, old_fns, old_vars, old_pending, &ctr))
+        if (!cc_comptime_reload(vm, old_fns, old_vars, old_pending, &ctr,
+                                false))
             goto refused;
         Obj *generated = cc_run_file_scope_calls(vm, resolved, &tok);
         // The parse resolves the generated globals' extern declarations.
@@ -425,7 +426,7 @@ static int reload_locked(VirtualMachine *vm, const char *path,
         }
         if (!match_objects(vm, old_head, &st, ctr.rebuilt))
             goto refused;
-        cc_session_expand_macros(vm, old_head);
+        cc_session_expand_macros(vm, old_head, NULL);
 
         vm->compiler.current_fn = NULL;
         vm->compiler.locals     = NULL;

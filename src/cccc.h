@@ -4503,9 +4503,11 @@ void cc_expand_macros(VirtualMachine *vm, Obj *prog);
  @details Regenerates the comptime code above the live code, runs the macros on
           top of the live stack, and gives the code back before returning.
           Longjmps after cleaning up on an error.
+ @param expr An expression outside any definition holding comptime calls, or
+        NULL. It is replaced and retyped; new temporaries join the locals.
  @return true on success or when there is nothing to expand.
 */
-bool cc_session_expand_macros(VirtualMachine *vm, Obj *old_head);
+bool cc_session_expand_macros(VirtualMachine *vm, Obj *old_head, Node **expr);
 
 /*!
  @brief What a reload needs to undo a rebuild of the comptime program.
@@ -4522,6 +4524,7 @@ typedef struct CcComptimeReload {
     int           var_count;
     char         *data_ptr; /**< Data segment top before fresh storage. */
     int pending_len;        /**< Queued comptime includes before the reload. */
+    bool compiled_before;   /**< macro_fns_compiled before the reload. */
 } CcComptimeReload;
 
 /*!
@@ -4531,17 +4534,19 @@ typedef struct CcComptimeReload {
           program is built again: variables and statics that still match keep
           their storage and value, a variable whose declaration changed and a
           new one are initialized, and the code is generated above the live
-          code only for the initializers and then given back.
+          code only for the initializers and then given back. A first build
+          sits on the current file scope.
  @param old_fns Head of the function list before the file was preprocessed.
  @param old_vars Head of the variable list before the file was preprocessed.
  @param old_pending Number of queued comptime includes before the file was
         preprocessed.
+ @param session A REPL line: no per-name notes, and errors without "reload:".
  @return false, with the session unchanged and the reason printed, if the
          rebuild fails. Longjmps after the same cleanup on a compile error.
 */
 bool cc_comptime_reload(VirtualMachine *vm, MacroFn *old_fns,
                         ComptimeVar *old_vars, int old_pending,
-                        CcComptimeReload *st);
+                        CcComptimeReload *st, bool session);
 
 /*!
  @brief Release what a rebuilt comptime program replaced, once the reload is

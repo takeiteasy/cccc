@@ -74,10 +74,9 @@ static void test_refused_unit(void) {
     CHECK(eval("AFTER") == 5, "an unclosed #if does not stay open");
 }
 
-static void test_comptime_refused(void) {
-    refused("[[cccc::comptime]] int ct(int x) { return x; }");
-    run("int ct(int x) { return x + 1; }");
-    CHECK(eval("ct(1)") == 2, "the name is free");
+static void test_comptime_unit(void) {
+    run("[[cccc::comptime]] Node *ct(void) { return MakeIntLiteral(41); }");
+    CHECK(eval("ct() + 1") == 42, "a comptime call");
 }
 
 // The line reader, which only :load and the prompt use.
@@ -116,7 +115,7 @@ int main(void) {
 
     test_directives();
     test_refused_unit();
-    test_comptime_refused();
+    test_comptime_unit();
     test_loaded_file();
 
     cc_destroy(&vm);

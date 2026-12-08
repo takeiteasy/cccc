@@ -493,16 +493,8 @@ static Token *repl_preprocess(VirtualMachine *vm, const char *name,
         cc_warn_line_comments(vm);
         return tok;
     }
-    MacroFn     *fns  = vm->compiler.macro_fns;
-    ComptimeVar *vars = vm->compiler.comptime_vars;
-    Token       *out  = preprocess(vm, tok);
+    Token *out = preprocess(vm, tok);
     cc_warn_line_comments(vm);
-    // TODO(#153): the session never expands calls to comptime functions.
-    if (vm->compiler.macro_fns != fns || vm->compiler.comptime_vars != vars) {
-        vm->compiler.macro_fns     = fns;
-        vm->compiler.comptime_vars = vars;
-        error_tok(vm, tok, "comptime definitions are not supported in a REPL");
-    }
     return out;
 }
 
@@ -624,14 +616,21 @@ static void repl_cmd_type(VirtualMachine *vm, char *arg) {
     jmp_buf            *saved_jmp_buf = vm->error_jmp_buf;
     vm->error_jmp_buf                 = &jb;
 
+    MacroFn     *fns  = vm->compiler.macro_fns;
+    ComptimeVar *vars = vm->compiler.comptime_vars;
+
     if (setjmp(jb) == 0) {
         Token *tok = repl_preprocess(vm, "<repl:type>", arg);
+        if (vm->compiler.macro_fns != fns || vm->compiler.comptime_vars != vars)
+            error_tok(vm, tok, ":type takes an expression, not a definition");
         Token *rest;
         Node  *n = cc_parse_expr(vm, &rest, tok);
         if (rest->kind != TK_EOF)
             error_tok(vm, rest, "unexpected token after expression: '%.*s'",
                       rest->len, rest->loc);
         add_type(vm, n);
+        if (cc_find_comptime_call(vm, tok, NULL))
+            cc_session_expand_macros(vm, vm->compiler.globals, &n);
         vm->error_jmp_buf = saved_jmp_buf;
         cc_expr_snapshot_discard(&snap);
         printf("=> ");
@@ -641,6 +640,8 @@ static void repl_cmd_type(VirtualMachine *vm, char *arg) {
         vm->error_jmp_buf = saved_jmp_buf;
         repl_print_pending_error(vm);
         cc_expr_snapshot_restore(vm, &snap);
+        vm->compiler.macro_fns     = fns;
+        vm->compiler.comptime_vars = vars;
     }
     cc_preprocessor_restore(vm, pp);
     cccc_main_leave(vm, entered);
@@ -650,7 +651,7 @@ static void repl_process_unit(VirtualMachine *vm, const char *text);
 
 // Name the units being compiled carry: the file under :load, so :reload finds
 // what it defined.
-static const char *repl_unit_name = "<repl>";
+static const char *repl_unit_name = CCCC_REPL_UNIT;
 
 static void repl_cmd_reload(VirtualMachine *vm, char *arg) {
     while (*arg == ' ' || *arg == '\t')
@@ -681,7 +682,7 @@ int cc_repl_load_file(VirtualMachine *vm, const char *path) {
         repl_process_unit(vm, unit);
         free(unit);
     }
-    repl_unit_name = "<repl>";
+    repl_unit_name = CCCC_REPL_UNIT;
     fclose(f);
     if (cc_watch_active()) {
         cc_watch_add(path);
@@ -738,6 +739,16 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
     CcCodeMark mark         = {0};
     CcCodeMark wrapper_mark = {0};
 
+    // What the line's comptime code changes.
+    MacroFn         *old_fns           = vm->compiler.macro_fns;
+    ComptimeVar     *old_vars          = vm->compiler.comptime_vars;
+    int              old_pending       =
+        vm->compiler.comptime_pending_includes.len;
+    Obj             *old_macro_globals = vm->compiler.macro_globals;
+    int              old_forwards      = vm->compiler.runtime_forwards;
+    int              old_input         = vm->compiler.cur_input;
+    CcComptimeReload ctr               = {0};
+
     if (setjmp(jb) == 0) {
         Token *tok =
             expand_macros
@@ -745,16 +756,49 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
                       vm, tokenize_string(vm, repl_unit_name, text))
                 : repl_preprocess(vm, repl_unit_name, text);
 
+        if ((vm->compiler.macro_fns != old_fns ||
+             vm->compiler.comptime_vars != old_vars) &&
+            !cc_comptime_reload(vm, old_fns, old_vars, old_pending, &ctr, true))
+            longjmp(jb, 1);
+
+        Obj *generated = NULL;
+        if (!expand_macros && vm->compiler.macro_prog &&
+            cc_find_comptime_call(vm, tok, NULL)) {
+            generated = cc_run_file_scope_calls(vm, repl_unit_name, &tok);
+            // The parse resolves the generated globals' extern declarations.
+            vm->compiler.macro_globals = generated;
+        }
+
         Node        *expr_node = NULL;
         ReplUnitKind kind      = cc_parse_repl_unit(vm, tok, &expr_node);
+
+        if (generated) {
+            // The parse takes over the statics the calls named.
+            generated = vm->compiler.macro_globals;
+            if (generated) {
+                Obj *tail = generated;
+                while (tail->next)
+                    tail = tail->next;
+                tail->next           = vm->compiler.globals;
+                vm->compiler.globals = generated;
+                if (kind == REPL_UNIT_EMPTY)
+                    kind = REPL_UNIT_DECL;
+            }
+        }
+        vm->compiler.macro_globals = old_macro_globals;
+
+        if (kind != REPL_UNIT_EMPTY)
+            cc_session_expand_macros(
+                vm, snap.globals_head,
+                kind != REPL_UNIT_DECL && cc_find_comptime_call(vm, tok, NULL)
+                    ? &expr_node
+                    : NULL);
 
         switch (kind) {
             case REPL_UNIT_EMPTY:
                 break;
 
             case REPL_UNIT_DECL:
-                if (expand_macros)
-                    cc_session_expand_macros(vm, snap.globals_head);
                 cc_repl_compile_new_marked(vm, snap.globals_head, &mark);
                 break;
 
@@ -804,6 +848,9 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
         vm->compiler.locals     = saved_locals;
         cc_expr_snapshot_discard(&snap);
         cc_preprocessor_discard(&pp);
+        cc_comptime_reload_commit(&ctr);
+        vm->compiler.cur_input        = old_input;
+        vm->compiler.runtime_forwards = old_forwards;
         cccc_main_leave(vm, entered);
         return 0;
     }
@@ -813,6 +860,13 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
     // Discard first: it finds the refused bodies by their code addresses.
     cc_code_discard(vm, &wrapper_mark);
     cc_code_discard(vm, &mark);
+    cc_comptime_reload_rollback(vm, &ctr);
+    vm->compiler.macro_fns            = old_fns;
+    vm->compiler.comptime_vars        = old_vars;
+    vm->compiler.macro_globals        = old_macro_globals;
+    vm->compiler.runtime_forwards     = old_forwards;
+    vm->compiler.cur_input            = old_input;
+    vm->compiler.comptime_pending_includes.len = old_pending;
     cc_expr_snapshot_restore(vm, &snap);
     cc_preprocessor_restore(vm, pp);
     cccc_main_leave(vm, entered);

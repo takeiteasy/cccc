@@ -3045,9 +3045,18 @@ static bool session_needs_expansion(VirtualMachine *vm, Obj *old_head) {
     return false;
 }
 
-bool cc_session_expand_macros(VirtualMachine *vm, Obj *old_head) {
+// The wrapper's result type comes from the last operand, which was typed
+// before its call expanded.
+static void retype_comma_spine(Node *n) {
+    if (n->kind != ND_COMMA)
+        return;
+    retype_comma_spine(n->rhs);
+    n->ty = n->rhs->ty;
+}
+
+bool cc_session_expand_macros(VirtualMachine *vm, Obj *old_head, Node **expr) {
     if (vm->compiler.no_comptime || !vm->compiler.macro_fns ||
-        !session_needs_expansion(vm, old_head))
+        (!expr && !session_needs_expansion(vm, old_head)))
         return true;
     if (!vm->compiler.macro_prog) {
         error("comptime functions are not compiled in this session");
@@ -3066,6 +3075,15 @@ bool cc_session_expand_macros(VirtualMachine *vm, Obj *old_head) {
         regen_macro_program(vm, &mark);
         vm->compiler.in_macro_expansion     = true;
         vm->compiler.comptime_on_live_stack = true;
+
+        if (expr) {
+            vm->compiler.current_fn = NULL;
+            vm->compiler.locals     = saved_locals;
+            *expr                   = transform_node(vm, *expr, 0, false);
+            add_type(vm, *expr);
+            retype_comma_spine(*expr);
+            saved_locals = vm->compiler.locals;
+        }
 
         Obj *new_head = vm->compiler.globals;
         for (Obj *fn = new_head; fn != old_head; fn = fn->next) {
@@ -3127,8 +3145,10 @@ static void reload_note(const char *kind, const char *name, bool is_new) {
 
 bool cc_comptime_reload(VirtualMachine *vm, MacroFn *old_fns,
                         ComptimeVar *old_vars, int old_pending,
-                        CcComptimeReload *st) {
-    *st = (CcComptimeReload){0};
+                        CcComptimeReload *st, bool session) {
+    const char *prefix = session ? "" : "reload: ";
+    *st                = (CcComptimeReload){0};
+    st->compiled_before = vm->compiler.macro_fns_compiled;
     dedupe_pending_includes(vm, old_pending);
 
     // A copy of what is already live is dropped; a changed one updates the
@@ -3175,7 +3195,8 @@ bool cc_comptime_reload(VirtualMachine *vm, MacroFn *old_fns,
             continue;
         }
         changed = true;
-        reload_note("function", nw->name, !old);
+        if (!session)
+            reload_note("function", nw->name, !old);
         if (old) {
             old->body_tokens          = nw->body_tokens;
             old->is_macro_entry       = nw->is_macro_entry;
@@ -3188,8 +3209,9 @@ bool cc_comptime_reload(VirtualMachine *vm, MacroFn *old_fns,
         } else
             link = &nw->next;
     }
+    // With no earlier program (only variables so far), none has storage yet.
     for (ComptimeVar *c = old_vars; c; c = c->next)
-        c->keep_value = true;
+        c->keep_value = st->prog != NULL;
     for (ComptimeVar **link = &vm->compiler.comptime_vars; *link != old_vars;) {
         ComptimeVar *nw  = *link;
         ComptimeVar *old = NULL;
@@ -3201,7 +3223,8 @@ bool cc_comptime_reload(VirtualMachine *vm, MacroFn *old_fns,
             continue;
         }
         changed = true;
-        reload_note("variable", nw->name, !old);
+        if (!session)
+            reload_note("variable", nw->name, !old);
         if (old) {
             old->decl_tokens  = nw->decl_tokens;
             old->keep_value   = false;
@@ -3215,12 +3238,15 @@ bool cc_comptime_reload(VirtualMachine *vm, MacroFn *old_fns,
     if (!changed)
         return true;
 
-    if (vm->compiler.no_comptime || !vm->compiler.macro_prog) {
+    if (vm->compiler.no_comptime) {
         cc_comptime_reload_rollback(vm, st);
-        fprintf(stderr, "error: reload: comptime code is not compiled in this "
-                        "session\n");
+        fprintf(stderr,
+                "error: %scomptime code is not compiled in this session\n",
+                prefix);
         return false;
     }
+    if (!vm->compiler.macro_prog)
+        register_reflection_ffi(vm);
 
     jmp_buf  jb;
     jmp_buf *saved_jb  = vm->error_jmp_buf;
@@ -3243,8 +3269,9 @@ bool cc_comptime_reload(VirtualMachine *vm, MacroFn *old_fns,
     HashMap  saved_guards = vm->compiler.include_guards;
     Scope   *saved_file_scope = vm->compiler.macro_file_scope;
     // On the scope the old program sat on, never the live one: that is the last
-    // input's.
-    Scope *base = st->context_scope ? st->context_scope->next : NULL;
+    // input's. A first build sits on the file scope.
+    Scope *base =
+        st->context_scope ? st->context_scope->next : vm->compiler.scope;
     vm->compiler.scope = base;
     if (setjmp(jb) == 0) {
         int errors = vm->error_count;
@@ -3255,13 +3282,19 @@ bool cc_comptime_reload(VirtualMachine *vm, MacroFn *old_fns,
         hashmap_restore(&vm->compiler.global_decl_map, saved_decls);
         vm->compiler.macro_file_scope = saved_file_scope;
         if (ok && vm->error_count == errors) {
-            st->rebuilt             = true;
-            vm->compiler.current_fn = saved_fn;
+            st->rebuilt                     = true;
+            vm->compiler.macro_fns_compiled = true;
+            // The rebuild gave its code back.
+            // TODO(#188): a call run while a line is parsed is refused;
+            // regenerate the code around the whole unit instead.
+            vm->compiler.macro_code_stale = true;
+            vm->compiler.current_fn       = saved_fn;
             vm->compiler.locals     = saved_loc;
             return true;
         }
         cc_comptime_reload_rollback(vm, st);
-        fprintf(stderr, "error: reload: the comptime code does not compile\n");
+        fprintf(stderr, "error: %sthe comptime code does not compile\n",
+                prefix);
         return false;
     }
     for (Scope *sc = vm->compiler.scope; sc && sc != base; sc = sc->next) {
@@ -3315,6 +3348,7 @@ void cc_comptime_reload_rollback(VirtualMachine *vm, CcComptimeReload *st) {
     vm->compiler.macro_prog          = st->prog;
     vm->compiler.macro_context_scope = st->context_scope;
     vm->data_ptr                     = st->data_ptr;
+    vm->compiler.macro_fns_compiled  = st->compiled_before;
     vm->compiler.comptime_pending_includes.len = st->pending_len;
     vm->compiler.comptime_on_live_stack        = false;
     vm->compiler.in_macro_mode                 = false;
@@ -4458,7 +4492,12 @@ static void scan_and_execute_global_calls(VirtualMachine *vm,
             // Check if this identifier is a macro
             MacroFn *pm = NULL;
             for (MacroFn *m = vm->compiler.macro_fns; m; m = m->next) {
-                if (m->is_macro_entry && strlen(m->name) == tok->len &&
+                // At a REPL prompt `f();` is an expression unless `f` returns
+                // void; a loaded file or header keeps the file rules.
+                if (m->is_macro_entry &&
+                    (m->is_void_macro || !tok->file ||
+                     strcmp(tok->file->name, CCCC_REPL_UNIT)) &&
+                    strlen(m->name) == tok->len &&
                     strncmp(m->name, tok->loc, tok->len) == 0) {
                     pm = m;
                     break;

@@ -7,6 +7,10 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Added: a REPL session defines and calls `[[cccc::comptime]]` functions and variables, typed at the prompt, `:load`-ed or `#include`d.
+
+- Changed: `:reload` adds comptime code to a program that had none, instead of refusing.
+
 - Added: `--prelude` and `--prelude-std` include a header ahead of every input file, not only a REPL session, and `-include <header>` is another spelling of `--prelude`.
 
 - Changed: the long form of `-I` is `--include-path`; `--include` is an error.

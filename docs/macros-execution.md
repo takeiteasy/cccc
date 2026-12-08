@@ -34,6 +34,8 @@ static const int g_max = 64;            // visible
 
 A name that is not visible gives `undefined variable`, with a hint at the ways to expose it.
 
+In a [REPL session](repl.md#comptime-functions), comptime code sees the types typed on earlier lines.
+
 ### Several input files
 
 What a file-scope call declares belongs to its own input file: the types and typedefs it makes and the prototypes of the functions it generates. Another input does not see them and declares a generated function like any other C function. The definitions still link into one program.
