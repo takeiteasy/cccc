@@ -1438,6 +1438,8 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                     gen_expr(vm, node->args->next, REG_A1);
                     emit(vm, ALCAA);
                 } else {
+                    if (node->is_vla_alloca_call)
+                        emit_hmrk(vm, vm->vla_depth++);
                     emit(vm, node->is_vla_alloca_call ? ALCV : ALCA);
                 }
                 if (dest_reg != REG_A0) {

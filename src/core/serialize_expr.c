@@ -248,11 +248,6 @@ static bool node_is_integerish(Node *n) {
     return n && n->ty && is_integer(n->ty);
 }
 
-// node_is_vla_ptr_assign / node_is_deferred_vla_ptr_init / block_defines_vla
-// moved to internal.h (#981) so codegen.c can reuse the identical
-// "does this block declare a VLA" check for HMRK/HREL emission -- see
-// their comments there.
-
 // Returns true if the node produces no output (effectively a no-op expression).
 bool is_noop_expr(Node *node) {
     if (!node)

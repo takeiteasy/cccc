@@ -481,12 +481,9 @@ static inline const char *cc_opcode_name(int op) {
 // #964: true for the `v = alloca(tmp)` assignment declaration() (parse.c)
 // builds for a VLA local -- new_vla_ptr() (parse.c) has exactly one
 // construction site, at that assignment's lhs, so this check is exhaustive.
-// Shared by serialize_stmt.c (deciding whether a block must stay unbraced when
-// translated to native C) and codegen_stmt.c (#981: deciding whether a block
-// needs an HMRK/HREL watermark pair for heap reclamation) -- both need the
-// identical "does this block's own declaration statement include a VLA"
-// shape check, applied directly to whichever specific ND_BLOCK node the
-// caller already has in hand (never recursively hunting through a parent
+// Used by serialize_stmt.c to decide whether a block must stay unbraced when
+// translated to native C, applied directly to whichever specific ND_BLOCK node
+// the caller already has in hand (never recursively hunting through a parent
 // for a nested one: declaration()'s per-declarator statements are always
 // flat, immediate children of the one ND_BLOCK it builds for that
 // declaration, and a genuinely nested user `{ }` scope gets its own
@@ -518,12 +515,7 @@ static inline bool node_is_deferred_vla_ptr_init(Node *n) {
 // bundles a statement's per-declarator initializers into one ND_BLOCK (e.g.
 // `int n = 4, v[n];` is a single ND_BLOCK holding both), so a block
 // containing such a declarator has to stay unbraced when serialized -- see
-// serialize_stmt_list_item() in serialize_stmt.c. #981
-// (codegen_stmt.c) reuses this
-// same check to decide whether a block needs an HMRK/HREL watermark pair: a
-// missed detection only forfeits reclamation for that block (its VLA
-// storage is still swept, just later, at frame exit), it never
-// miscompiles anything, so under-detecting here is always safe.
+// serialize_stmt_list_item() in serialize_stmt.c.
 // The no-op statement declaration() leaves where a cleanup var is declared, so
 // -c=native can declare it there with the host's cleanup attribute.
 static inline bool node_is_cleanup_decl(Node *n) {

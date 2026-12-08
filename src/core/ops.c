@@ -619,26 +619,16 @@ static bool heap_marks_pop_frame(VirtualMachine *vm, char **out_target) {
     return any;
 }
 
-// The block-exit half: find `vm->bp`'s entry at exactly `depth` (searching
-// backward but stopping the instant the bp changes, so this never reaches
-// into an enclosing frame's entries), drop it and anything above it
-// (orphaned deeper siblings left by a skipped break/continue/goto HREL),
-// and rewind to its mark. A miss (idx < 0 -- HMRK's own push failed under
-// OOM) is a silent no-op: nothing to release, nothing to rewind.
+// Drop `vm->bp`'s entries at `depth` or deeper and rewind to the oldest of
+// their marks: no VLA that deep is in scope any more.
 static void heap_marks_release(VirtualMachine *vm, int depth) {
-    int idx = -1;
-    for (int i = vm->heap_marks.count - 1;
-         i >= 0 && vm->heap_marks.bps[i] == vm->bp; i--) {
-        if (vm->heap_marks.depths[i] == depth) {
-            idx = i;
-            break;
-        }
-    }
-    if (idx < 0)
-        return;
-    char *target         = vm->heap_marks.marks[idx];
-    vm->heap_marks.count = idx;
-    heap_rewind_to(vm, target, HEAP_SWEEP_VLA_ONLY);
+    char *target = NULL;
+    while (vm->heap_marks.count > 0 &&
+           vm->heap_marks.bps[vm->heap_marks.count - 1] == vm->bp &&
+           vm->heap_marks.depths[vm->heap_marks.count - 1] >= depth)
+        target = vm->heap_marks.marks[--vm->heap_marks.count];
+    if (target)
+        heap_rewind_to(vm, target, HEAP_SWEEP_VLA_ONLY);
 }
 
 // Pop every heap_marks entry with bp < new_bp (i.e. belonging to a frame
@@ -2567,8 +2557,11 @@ static inline int op_ALCV_fn(VirtualMachine *vm) {
 static inline int op_HMRK_fn(VirtualMachine *vm) {
     // Format: [HMRK] [depth:i32]
     int depth = (int)cc_read_word(vm);
-    if (vm->heap_reclaim_enabled)
+    if (vm->heap_reclaim_enabled) {
+        // A goto or switch can reach a declaration whose old copy is live.
+        heap_marks_release(vm, depth);
         heap_marks_push(vm, vm->bp, depth);
+    }
     return 0;
 }
 

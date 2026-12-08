@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: the VM no longer runs out of memory when a `goto`, `switch` or `longjmp` reaches a variable-length array declaration again and again.
+
 - Changed: the error for a `static` function declaration after a non-static one names the function.
 
 - Fixed: a `cleanup` variable declared directly after a label, `case` or `default` runs its handler. Under `-c=native`, `-m` and `-c=generated`, a `cleanup` variable or variable-length array declared there stays in scope to the end of its block.

@@ -13,8 +13,8 @@ These implement the C heap ([vm-heap.md](vm-heap.md)).
 | `ALCAA` | size, alignment in bits | `ALCA` with a caller-chosen alignment, for `__builtin_alloca_with_align` |
 | `ALCV` | `REG_A0` = size | A VLA's storage: block-scoped (C11 6.8.3), kind `ALLOC_KIND_FRAME`. Separate from `ALCA` because a block-exit reclaim must not sweep a live `alloca` from the same block. `Node.is_vla_alloca_call` (set by `new_alloca()` in `src/parse_init.c`) tells codegen which to emit |
 | `ALCB` | `REG_A0` = size | A `__block` variable's heap box, kind `ALLOC_KIND_BLOCK_BOX`. Separate so reclamation can never sweep a box that `Block_copy` lets outlive its frame |
-| `HMRK` | `depth` (i32) | Push a reclamation watermark `{bp, depth, heap_ptr}` at the start of a block that declares a VLA, replacing any stale entry for the same `(bp, depth)` |
-| `HREL` | `depth` (i32) | Block-exit release: rewind `heap_ptr` to the mark, sweeping only `ALLOC_KIND_FRAME`. A `break`, `continue`, `goto` or `return` out of the block skips it, which only forfeits reclamation |
+| `HMRK` | `depth` (i32) | Before each VLA allocation: release as `HREL` does, then push the mark `{bp, depth, heap_ptr}`. `depth` counts the VLAs in scope |
+| `HREL` | `depth` (i32) | At the end of a block that declares a VLA: drop the frame's marks at `depth` or deeper and rewind `heap_ptr` to the oldest, sweeping only `ALLOC_KIND_FRAME`. A jump out of the block skips it; the next VLA declaration or the return frees the storage |
 | `MFRE` | `REG_A0` = ptr | Free; detects double free |
 | `MCPY` | dest, src, count in `REG_A0`..`REG_A2` | `memcpy` |
 | `MSET` | `REG_A0` = dest, `REG_A2` = count | Zero-fill; backs `ND_MEMZERO` (pre-zero for partial initializers) |
@@ -26,7 +26,7 @@ These implement the C heap ([vm-heap.md](vm-heap.md)).
 
 ### Heap reclamation
 
-The heap is a pure bump allocator: `heap_ptr` only advances and `MFRE` just sets `AllocHeader.freed`. `HMRK`/`HREL` (block exit) and a check in `LEV3` (frame exit) rewind it for `alloca` and VLA storage when that is provably safe.
+The heap is a pure bump allocator: `heap_ptr` only advances and `MFRE` just sets `AllocHeader.freed`. `HMRK` (VLA declaration), `HREL` (block exit) and a check in `LEV3` (frame exit) rewind it for `alloca` and VLA storage when that is provably safe.
 
 | Topic | Rule |
 |---|---|

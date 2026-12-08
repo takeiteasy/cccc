@@ -118,39 +118,6 @@ static bool rotatable_cond(Node *node, int *budget) {
     }
 }
 
-// #981: true if `blk` (a real, non-is_decl_group C block scope) declares a
-// VLA anywhere among its *immediate* statements, looking exactly one level
-// through a declaration()-built synthetic wrapper (Node.is_decl_group,
-// cccc.h) -- declaration() never nests one such wrapper inside another, so
-// one level is exhaustive. Deliberately distinct from block_defines_vla
-// (internal.h), which serialize_stmt.c applies directly to a CANDIDATE wrapper
-// itself (deciding whether that specific node needs unbracing); this one
-// is applied to the ENCLOSING real scope, which is where a VLA's storage
-// must actually stay reachable until, and is the only correct place for
-// this design's HMRK/HREL pair to live -- see gen_stmt's ND_BLOCK case
-// below and is_decl_group's own comment (cccc.h) for the miscompile this
-// avoids (reclaiming a VLA's storage the instant it's declared, before any
-// later statement in its real scope that actually uses it has run).
-// TODO(#187): a goto back above the declaration allocates again without
-// releasing.
-static bool block_needs_heap_mark(Node *blk) {
-    if (!blk || blk->kind != ND_BLOCK)
-        return false;
-    for (Node *item = blk->body; item; item = item->next) {
-        Node *s = item;
-        while (s && (s->kind == ND_LABEL || s->kind == ND_CASE))
-            s = s->lhs;
-        if (!s)
-            continue;
-        if (s->kind == ND_EXPR_STMT && (node_is_vla_ptr_assign(s->lhs) ||
-                                        node_is_deferred_vla_ptr_init(s->lhs)))
-            return true;
-        if (s->kind == ND_BLOCK && s->is_decl_group && block_defines_vla(s))
-            return true;
-    }
-    return false;
-}
-
 void gen_stmt(VirtualMachine *vm, Node *node) {
     if (!node)
         return;
@@ -159,30 +126,7 @@ void gen_stmt(VirtualMachine *vm, Node *node) {
 
     switch (node->kind) {
         case ND_BLOCK: {
-            // #981: heap-reclamation watermark for a VLA-declaring block.
-            // The runtime gate (vm->heap_reclaim_enabled, which depends on
-            // !dynobjsz_present) can't be resolved until codegen finishes, so
-            // op_HMRK_fn/op_HREL_fn (ops.c) check it and no-op if it's false.
-            //
-            // !node->is_decl_group is load-bearing, not defensive: node itself
-            // must be a real C block scope, never a declaration()-built
-            // synthetic wrapper (see is_decl_group's own comment, cccc.h) --
-            // instrumenting a wrapper directly would reclaim its VLA's storage
-            // the instant it's declared, before any later statement in the
-            // *enclosing* real scope (where block_needs_heap_mark below finds
-            // it instead, looking exactly one level through such a wrapper)
-            // ever runs. A block that doesn't declare a VLA never gets this
-            // pair at all: there's nothing here for a bare alloca in the same
-            // block to be endangered by (see ALCA/ALCV's own comments, cccc.h,
-            // for why the two need different opcodes and different sweep
-            // timing).
-            int  heap_mark_depth = -1;
-            bool emit_heap_marks =
-                !node->is_decl_group && block_needs_heap_mark(node);
-            if (emit_heap_marks) {
-                heap_mark_depth = vm->heap_mark_nest_depth++;
-                emit_hmrk(vm, heap_mark_depth);
-            }
+            int vla_depth = vm->vla_depth;
 
             // Push a cleanup scope entry if this block declared cleanup vars.
             CleanupScopeEntry  cleanup_entry = {};
@@ -204,16 +148,12 @@ void gen_stmt(VirtualMachine *vm, Node *node) {
 
             g_cleanup_scope = saved_cleanup;
 
-            // #981: release this block's heap-reclamation watermark on the
-            // natural (fall-through) exit path only -- same "LIFO order,
-            // natural exit only" scope as the cleanup emission just above. A
-            // break/continue/goto/return out of this block skips this HREL;
-            // that's by design, see emit_hrel's own callers' comments
-            // (HeapMarks, cccc.h) for why a skipped release only forfeits
-            // reclamation rather than causing incorrect behavior.
-            if (emit_heap_marks) {
-                emit_hrel(vm, heap_mark_depth);
-                vm->heap_mark_nest_depth--;
+            // Free this scope's VLAs. A jump out skips this, and the next
+            // declaration or the function return frees them instead. A decl
+            // group is not a scope.
+            if (!node->is_decl_group && vm->vla_depth > vla_depth) {
+                emit_hrel(vm, vla_depth);
+                vm->vla_depth = vla_depth;
             }
 
             return;

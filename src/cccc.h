@@ -284,46 +284,12 @@ extern "C" {
                   call-construction sites in primary()/unary(). */               \
     /* #981: appended (never interleaved)                                        \
        so no existing opcode renumbers. */                                       \
-    X(HMRK,                                                                      \
-      1)       /* Heap mark: push a reclamation watermark for the current        \
-                  block. Format: [HMRK] [depth:i32], mirrors SCOPEIN's           \
-                  single-word immediate exactly (emit_word, not emit_i64 --      \
-                  a nesting depth never needs 64 bits). Emitted at the           \
-                  start of any ND_BLOCK that declares a VLA (gen_stmt's          \
-                  case ND_BLOCK, src/codegen.c), gated on                        \
-                  vm->heap_reclaim_enabled. Truncates any existing entry         \
-                  for this bp at depth >= D (a re-entered block via a            \
-                  backward goto, or loop iteration, must not accumulate          \
-                  stale entries), then records {vm->bp, D, vm->heap_ptr}.        \
-                  Touches no registers, so it needs no                           \
-                  op_byte0_is_int_src/op_implicit_abi_regs entry in              \
-                  src/optimize.c -- only op_operand_word_is_immediate, same      \
-                  as SCOPEIN. See HeapMarks (src/cccc.h) and                     \
-                  heap_rewind_to (src/core/ops.c) for the full #981 reclamation  \
-                  design: gated off whenever any address-keyed side table        \
-                  (UAF/bounds/dangling/tagging/type-checks/uninit-detection/     \
-                  leak-detection/heap-canaries) could go stale from address      \
-                  reuse, and whenever a guest thread has been created during     \
-                  this run (the VM heap is global, not per-thread). */           \
-    X(HREL, 1) /* Heap release: the matching block-exit half of HMRK.            \
-                  Format: [HREL] [depth:i32]. Finds the {vm->bp, D} entry        \
-                  HMRK pushed and rewinds vm->heap_ptr back to its recorded      \
-                  mark via heap_rewind_to (src/core/ops.c), sweeping only        \
-                  ALLOC_KIND_FRAME (VLA/ALCV) allocations above the mark --      \
-                  never ALLOC_KIND_ALLOCA (a bare alloca outlives its            \
-                  enclosing block, only its frame) or ALLOC_KIND_BLOCK_BOX       \
-                  (a __block box may outlive its frame via Block_copy) --        \
-                  and never anything at all if a genuine ALLOC_KIND_USER         \
-                  allocation (malloc & co) sits above the mark, which pins       \
-                  the bump pointer at that allocation's end instead.             \
-                  Emitted at the end of the same ND_BLOCK that emitted the       \
-                  matching HMRK. A block left via break/continue/goto/           \
-                  return skips its own HREL; the mark stack is self-             \
-                  healing by design (indexed by depth, not a balanced            \
-                  push/pop) -- the next HREL at a shallower depth, or the        \
-                  frame's own LEV3, truncates the orphaned entry. A missed       \
-                  HREL only forfeits reclamation for that one exit path, it      \
-                  can never over-reclaim. */                                     \
+    X(HMRK, 1) /* Heap mark: [HMRK] [depth:i32], before each ALCV. Does an     \
+                  HREL D, then records {vm->bp, D, vm->heap_ptr}. */           \
+    X(HREL, 1) /* Heap release: [HREL] [depth:i32], at the end of a block that \
+                  declares a VLA. Drops this frame's marks at depth >= D and   \
+                  rewinds to the oldest, sweeping only ALLOC_KIND_FRAME (see   \
+                  heap_rewind_to, src/core/ops.c). */                          \
     /* Appended (never interleaved) so no                                        \
        existing opcode renumbers. */                                             \
     X(HOLE, 0) /* Fills reclaimed text inside live code so instruction walkers   \
@@ -3860,24 +3826,9 @@ struct VirtualMachine {
 
     long long stack_high_water; // Maximum stack usage tracking
 
-    // #981: codegen-time nesting counter for HMRK/HREL depth immediates.
-    // Incremented immediately before recursing into a VLA-declaring
-    // ND_BLOCK's body (gen_stmt's case ND_BLOCK, codegen.c) and decremented
-    // immediately after -- unlike current_scope_id above, only blocks that
-    // actually get an HMRK/HREL pair bump this, so it tracks "how many
-    // enclosing VLA-declaring blocks are currently open on this lexical
-    // path", not overall block nesting. That's exactly the ordering
-    // heap_marks_push's truncate-before-push rule (src/core/ops.c) needs: any
-    // genuinely nested pair of VLA-declaring blocks gets strictly
-    // increasing depths (so a descendant's HMRK can never truncate an
-    // still-open ancestor's mark), while two sibling VLA-declaring blocks
-    // may harmlessly share the same depth (they can never be
-    // simultaneously live within one activation -- see heap_marks_push's
-    // own comment for why that's safe). Deliberately NOT reused for
-    // current_scope_id above: that one is gated on CCCC_STACK_INSTR and
-    // only increments under that flag, whereas HMRK/HREL need to work at
-    // -0, where CCCC_STACK_INSTR is typically off.
-    int           heap_mark_nest_depth;
+    // Codegen: VLAs allocated in the open scopes, the depth operand of
+    // HMRK/HREL.
+    int vla_depth;
 
     // Struct return buffer runtime state (runtime rotation for clean chained
     // calls)

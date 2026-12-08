@@ -1154,7 +1154,7 @@ void cc_init(VirtualMachine *vm, uint32_t flags) {
     vm->heap_reclaim_enabled = false;
 
     vm->stack_high_water     = 0;
-    vm->heap_mark_nest_depth = 0; // #981 HMRK/HREL codegen-time nesting counter
+    vm->vla_depth            = 0;
 
     vm->dynlibs         = NULL;
     vm->dynlib_count    = 0;
