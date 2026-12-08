@@ -56,5 +56,5 @@ int main(void) {
         return 2;
     if (!after_longjmp())
         return 3;
-    return 22;
+    return 42;
 }
