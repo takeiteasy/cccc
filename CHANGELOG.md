@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: a comptime or test function may define its struct, union or enum return type inline.
+
 - Fixed: `[[cccc::comptime]]` before a statement is an error, instead of dropping it.
 
 - Fixed: `[[cccc::comptime]]` before a block or punctuation is an error, instead of taking the declarations or statements after it.

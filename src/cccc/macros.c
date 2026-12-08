@@ -175,8 +175,32 @@ static Token *new_macro_scope_marker(VirtualMachine *vm, TokenKind kind,
     return tok;
 }
 
+// Whether braces other than the body's appear outside parentheses.
+static bool defines_return_type(Token *tok) {
+    int parens = 0;
+    for (; tok && tok->kind != TK_EOF; tok = tok->next) {
+        if (equal(tok, "("))
+            parens++;
+        else if (equal(tok, ")"))
+            parens--;
+        else if (parens == 0 && equal(tok, "{"))
+            break;
+    }
+    for (int depth = 0; tok && tok->kind != TK_EOF; tok = tok->next) {
+        if (equal(tok, "{"))
+            depth++;
+        else if (equal(tok, "}") && --depth == 0)
+            return tok->next && tok->next->kind != TK_EOF;
+    }
+    return false;
+}
+
 static Token *append_macro_prototype(VirtualMachine *vm, Token *cur,
                                      MacroFn *pm) {
+    // A type defined in the return type cannot be declared twice, so such a
+    // function is visible only after its definition, as in C.
+    if (defines_return_type(pm->body_tokens))
+        return cur;
     Token *last  = pm->body_tokens;
     bool   first = true;
     for (Token *tok = pm->body_tokens; tok && tok->kind != TK_EOF;

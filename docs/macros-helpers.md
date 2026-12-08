@@ -4,7 +4,7 @@ Helper functions and comptime blocks. Routing headers and mode-conditional direc
 
 ## Helpers
 
-Every `[[cccc::comptime]]` function is callable from user code; a plain helper used only by other comptime functions takes the same attribute. All of them compile together, so they can call each other whatever the order. `__attribute__((comptime))` is the GNU spelling.
+Every `[[cccc::comptime]]` function is callable from user code; a plain helper used only by other comptime functions takes the same attribute. All of them compile together, so they can call each other whatever the order.[^inline-type] `__attribute__((comptime))` is the GNU spelling.
 
 ```c
 [[cccc::comptime]] int plus_one(int n) { return n + 1; }
@@ -67,3 +67,5 @@ point_width();                 // file-scope macro call
 ### Headers
 
 A `comptime begin` in a header with no `end` is closed when the header ends and reports `-Wcomptime-block-leak`. The bare form never does.
+
+[^inline-type]: A function whose return type defines a struct, union or enum (`struct S { int x; } f(void)`) is visible only after its definition, as in C.

@@ -925,11 +925,30 @@ static Token *skip_attr_group(Token *tok) {
     return t;
 }
 
+// The token after the braces at `tok`, or `tok` when none start there.
+static Token *skip_brace_group(Token *tok) {
+    if (!equal(tok, "{"))
+        return tok;
+    for (int depth = 0; tok->kind != TK_EOF; tok = tok->next) {
+        if (equal(tok, "{"))
+            depth++;
+        else if (equal(tok, "}") && --depth == 0)
+            return tok->next;
+    }
+    return tok;
+}
+
+// An attribute group, or the braces of a type defined in a return type.
+static Token *skip_declarator_noise(Token *tok) {
+    Token *past = skip_attr_group(tok);
+    return past != tok ? past : skip_brace_group(tok);
+}
+
 // The name of the function declared at `tok`, or NULL: the first `name (`
-// outside an attribute group, before any `;` or `=`.
+// outside an attribute group or braces, before any `;` or `=`.
 static Token *declared_function_name(Token *tok) {
     while (tok && tok->kind != TK_EOF) {
-        Token *past = skip_attr_group(tok);
+        Token *past = skip_declarator_noise(tok);
         if (past != tok) {
             tok = past;
             continue;
@@ -957,7 +976,7 @@ static Token *extract_macro_function(VirtualMachine *vm, Token *tok,
 
     // Skip to the function name: find identifier followed by '('
     while (tok && tok->kind != TK_EOF) {
-        Token *past = skip_attr_group(tok);
+        Token *past = skip_declarator_noise(tok);
         if (past != tok) {
             tok = past;
             continue;
@@ -5430,8 +5449,10 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
             vm->compiler.comptime_decls = rec;
         }
         Token *decl_end = attr_end;
-        while (decl_end && decl_end->kind != TK_EOF && !equal(decl_end, ";"))
-            decl_end = decl_end->next;
+        while (decl_end && decl_end->kind != TK_EOF && !equal(decl_end, ";")) {
+            Token *past = skip_brace_group(decl_end);
+            decl_end    = past != decl_end ? past : decl_end->next;
+        }
         *tok_ptr =
             decl_end && decl_end->kind != TK_EOF ? decl_end->next : decl_end;
         return true;
@@ -5461,10 +5482,9 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
 // the opening brace to be present, so bare call-statements like foo(); are not
 // mistaken for definitions.
 static bool probe_function_definition(Token *tok) {
-    // TODO(#165): a `;` inside a struct return type ends the search.
     Token *probe = tok;
     while (probe && probe->kind != TK_EOF) {
-        Token *past = skip_attr_group(probe);
+        Token *past = skip_declarator_noise(probe);
         if (past != probe) {
             probe = past;
             continue;

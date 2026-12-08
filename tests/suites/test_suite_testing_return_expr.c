@@ -181,4 +181,10 @@ int *test_pointer_return_null(void) {
     return NULL;
 }
 
+[[cccc::test(return = (struct Inline){.x = 42})]] struct Inline {
+    int x;
+} test_inline_struct_return(void) {
+    return (struct Inline){42};
+}
+
 #pragma cccc suite end
