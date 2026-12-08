@@ -246,6 +246,7 @@ static long long return_repr_key(Type *ty) {
         case TY_VLA:
         case TY_FUNC:
         case TY_ERROR:
+        case TY_COMPTIME:
         case TY_AUTO:
         case TY_BLOCK:
             return -1;

@@ -3087,6 +3087,7 @@ void serialize_type(FILE *f, SerializeContext *ctx, Type *ty) {
             fprintf(f, "struct __cccc_block *");
             break;
         case TY_ERROR:
+        case TY_COMPTIME:
         case TY_AUTO:
             // #963c: both are internal sentinels that must never survive to
             // serialization. TY_ERROR only exists after a compile error has

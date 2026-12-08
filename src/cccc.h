@@ -941,6 +941,8 @@ typedef enum {
     // widen it through a double (H2FR) and round back (FR2H), and add_type
     // lowers its arithmetic to float operations.
     TY_FLOAT16 = 25,
+    // What a comptime call is typed as until it expands.
+    TY_COMPTIME = 26,
 } TypeKind;
 
 typedef struct Node             Node;

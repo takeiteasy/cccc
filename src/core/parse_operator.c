@@ -416,6 +416,8 @@ static Node *new_threeway(VirtualMachine *vm, Node *lhs, Node *rhs,
                           Token *tok) {
     add_type(vm, lhs);
     add_type(vm, rhs);
+    cc_reject_dependent(vm, lhs);
+    cc_reject_dependent(vm, rhs);
     Type *lt_ty = lhs->ty->kind == TY_ARRAY ? pointer_to(vm, lhs->ty->base)
                                             : lhs->ty;
     Type *rt_ty = rhs->ty->kind == TY_ARRAY ? pointer_to(vm, rhs->ty->base)

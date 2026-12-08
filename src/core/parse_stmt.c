@@ -806,6 +806,7 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
         tok        = skip(vm, tok->next, "(");
         node_ctl_mut(vm, node)->cond = expr(vm, &tok, tok);
         require_value(vm, node_ctl(node)->cond);
+        cc_reject_dependent(vm, node_ctl(node)->cond);
         tok        = skip(vm, tok, ")");
 
         if (vm->compiler.warnings & CCCC_WARN_SWITCH_BOOL) {

@@ -2670,7 +2670,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                 fprintf(f, "./* unknown */");
             // else: node->member is an anonymous struct/union member (its
             // C11 6.7.2.1p13 members are promoted into the enclosing
-            // aggregate's namespace) -- an intermediate link in a struct_ref()
+            // aggregate's namespace) -- an intermediate link in a cc_member_ref()
             // chain like `x.a` through `struct { struct { int a; }; } x`.
             // It has no spelling of its own and is transparent in C, so it
             // must serialize to nothing rather than the placeholder comment

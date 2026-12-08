@@ -1074,6 +1074,29 @@ void require_value(VirtualMachine *vm, Node *node) {
         error_tok(vm, node->tok, "void value not ignored as it ought to be");
 }
 
+static Node *find_dependent_call(Node *n) {
+    if (!n || n->kind == ND_MACRO_CALL)
+        return n;
+    Node *found = NULL;
+    Node *kids[] = {n->lhs, n->rhs, node_ctl(n)->then, node_ctl(n)->els};
+    for (int i = 0; i < 4 && !found; i++)
+        found = find_dependent_call(kids[i]);
+    for (Node *s = n->body; s && !found; s = s->next)
+        found = find_dependent_call(s);
+    return found;
+}
+
+// For a place that has to know the type while parsing.
+void cc_reject_dependent(VirtualMachine *vm, Node *node) {
+    if (!node || !is_dependent(node->ty))
+        return;
+    Node *call = find_dependent_call(node);
+    error_tok(vm, call ? call->tok : node->tok,
+              "the type of comptime call '%s' is not known until it expands; "
+              "cast it to the type it returns",
+              call ? node_misc(call)->macro_name : "?");
+}
+
 // A struct or union value can be neither read nor discarded while incomplete.
 void require_complete_value(VirtualMachine *vm, Node *node) {
     if (node && node->ty &&

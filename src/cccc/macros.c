@@ -3045,15 +3045,6 @@ static bool session_needs_expansion(VirtualMachine *vm, Obj *old_head) {
     return false;
 }
 
-// The wrapper's result type comes from the last operand, which was typed
-// before its call expanded.
-static void retype_comma_spine(Node *n) {
-    if (n->kind != ND_COMMA)
-        return;
-    retype_comma_spine(n->rhs);
-    n->ty = n->rhs->ty;
-}
-
 bool cc_session_expand_macros(VirtualMachine *vm, Obj *old_head, Node **expr) {
     if (vm->compiler.no_comptime || !vm->compiler.macro_fns ||
         (!expr && !session_needs_expansion(vm, old_head)))
@@ -3081,7 +3072,6 @@ bool cc_session_expand_macros(VirtualMachine *vm, Obj *old_head, Node **expr) {
             vm->compiler.locals     = saved_locals;
             *expr                   = transform_node(vm, *expr, 0, false);
             add_type(vm, *expr);
-            retype_comma_spine(*expr);
             saved_locals = vm->compiler.locals;
         }
 
@@ -4091,7 +4081,7 @@ static Node *transform_node(VirtualMachine *vm, Node *node, int depth,
             vm, node_ctl(node)->default_case->body, depth, false);
     }
 
-    return node;
+    return cc_retype(vm, node);
 }
 
 // Initialize VM segments for macro compilation (extracted from cc_compile)

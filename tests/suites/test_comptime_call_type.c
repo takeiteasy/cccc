@@ -1,0 +1,91 @@
+// CCCC_FLAGS: --testing
+
+// An expression holding a comptime call takes its type from what the call
+// expands to.
+
+#include <stdarg.h>
+
+struct ct_pair {
+    int x, y;
+};
+
+double         ct_array[3] = {1.5, 2.5, 3.5};
+struct ct_pair ct_pairs[2] = {{1, 2}, {3, 4}};
+float          ct_float    = 2.5f;
+
+[[cccc::comptime]] Node *half(void) { return MakeFloatLiteral(2.5); }
+[[cccc::comptime]] Node *two(void) { return MakeIntLiteral(2); }
+[[cccc::comptime]] Node *arr(void) { return Quote("ct_array"); }
+[[cccc::comptime]] Node *pairs(void) { return Quote("ct_pairs"); }
+[[cccc::comptime]] Node *pair(void) { return Quote("ct_pairs[1]"); }
+[[cccc::comptime]] Node *fl(void) { return Quote("ct_float"); }
+
+double ct_global = half() + 1;
+int    ct_sized[(two() + 1) * 2];
+
+[[cccc::test]] void arithmetic(void) {
+    double b = half() + 1;
+    AssertEq(b == 3.5, 1);
+    AssertEq(half() - 1 == 1.5, 1);
+    AssertEq(1 + half() * 2 == 6.0, 1);
+    AssertEq(half() / 2 == 1.25, 1);
+    AssertEq(-half() == -2.5, 1);
+    AssertEq(+half() == 2.5, 1);
+    AssertEq((half() + half()) * 2 == 10.0, 1);
+    AssertEq(sizeof(char[two() + 1]), 3);
+    AssertEq((two() << 3) + (two() % 2) + (~two() & 7), 21);
+}
+
+[[cccc::test]] void comparison_and_conditional(void) {
+    int yes = 1;
+    AssertEq(half() < 3, 1);
+    AssertEq(half() > 2, 1);
+    AssertEq(half() == 2, 0);
+    AssertEq((yes ? half() : 1) == 2.5, 1);
+    AssertEq((yes ? 1 : half()) == 1.0, 1);
+    AssertEq(!half(), 0);
+    AssertEq(({ half(); }) + 1 == 3.5, 1);
+}
+
+[[cccc::test]] void pointers_and_members(void) {
+    AssertEq(arr()[1] == 2.5, 1);
+    AssertEq(*(arr() + 2) == 3.5, 1);
+    AssertEq(*arr() == 1.5, 1);
+    AssertEq((arr() + 2) - arr(), 2);
+    AssertEq(1 [arr()] == 2.5, 1);
+    AssertEq(pair().y, 4);
+    AssertEq(pairs()[1].x, 3);
+    AssertEq((pairs() + 1)->y, 4);
+    AssertEq(pairs()->y, 2);
+    AssertEq(*&arr()[2] == 3.5, 1);
+}
+
+[[cccc::test]] void stores(void) {
+    arr()[0] = 7;
+    AssertEq(ct_array[0] == 7.0, 1);
+    *arr() = 1.5;
+    AssertEq(ct_array[0] == 1.5, 1);
+    pairs()[0].x = 9;
+    AssertEq(ct_pairs[0].x, 9);
+    pairs()[0].x = 1;
+}
+
+int ct_take(int n, ...) {
+    va_list ap;
+    va_start(ap, n);
+    double sum = 0;
+    for (int i = 0; i < n; i++)
+        sum += va_arg(ap, double);
+    va_end(ap);
+    return (int)(sum * 2);
+}
+
+[[cccc::test]] void variadic_promotion(void) {
+    AssertEq(ct_take(1, fl()), 5);
+    AssertEq(ct_take(2, half(), fl() + 0), 10);
+}
+
+[[cccc::test]] void static_storage(void) {
+    AssertEq(ct_global == 3.5, 1);
+    AssertEq(sizeof ct_sized / sizeof ct_sized[0], 6);
+}

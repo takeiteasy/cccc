@@ -193,6 +193,7 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
             Token *eq_tok    = tok;
             Node  *init_expr = assign(vm, &tok, tok->next);
             add_type(vm, init_expr);
+            cc_reject_dependent(vm, init_expr);
             Type *deduced =
                 auto_declared_type(vm, ty, auto_deduced_type(vm, init_expr->ty));
 
@@ -1176,6 +1177,10 @@ static bool initializer2(VirtualMachine *vm, Token **rest, Token *tok,
         RangeValue *shared;
         Node       *expr = init_value(vm, rest, tok, &shared);
         add_type(vm, expr);
+        // Eliding braces is decided by the type, so only a whole call may
+        // stand for an aggregate.
+        if (expr->kind != ND_MACRO_CALL)
+            cc_reject_dependent(vm, expr);
         if (expr->kind == ND_MACRO_CALL || expr->ty == ty_error ||
             (expr->ty->kind == TY_STRUCT &&
              aggregate_compatible(vm, expr, init->ty))) {
@@ -1209,6 +1214,10 @@ static bool initializer2(VirtualMachine *vm, Token **rest, Token *tok,
         RangeValue *shared;
         Node       *expr = init_value(vm, rest, tok, &shared);
         add_type(vm, expr);
+        // Eliding braces is decided by the type, so only a whole call may
+        // stand for an aggregate.
+        if (expr->kind != ND_MACRO_CALL)
+            cc_reject_dependent(vm, expr);
         if (expr->kind == ND_MACRO_CALL || expr->ty == ty_error ||
             (expr->ty->kind == TY_UNION &&
              aggregate_compatible(vm, expr, init->ty))) {
@@ -1255,7 +1264,7 @@ static bool initializer2(VirtualMachine *vm, Token **rest, Token *tok,
         return touched;
     }
     // An accepted value is checked, and warned about, only once.
-    if (init->expr->kind != ND_MACRO_CALL && !(shared && shared->uses)) {
+    if (!(shared && shared->uses)) {
         add_type(vm, init->expr);
         if (!check_aggregate_conversion(vm, init->expr, init->ty, tok,
                                         AGGR_INIT)) {
@@ -1296,11 +1305,9 @@ static Initializer *initializer(VirtualMachine *vm, Token **rest, Token *tok,
     if ((ty->kind == TY_STRUCT || ty->kind == TY_UNION) && !equal(tok, "{")) {
         Node *value = assign(vm, rest, tok);
         init->expr  = value;
-        if (value->kind != ND_MACRO_CALL) {
-            add_type(vm, value);
-            if (!check_aggregate_conversion(vm, value, ty, tok, AGGR_INIT))
-                init->expr = NULL;
-        }
+        add_type(vm, value);
+        if (!check_aggregate_conversion(vm, value, ty, tok, AGGR_INIT))
+            init->expr = NULL;
     } else {
         initializer2(vm, rest, tok, init);
     }

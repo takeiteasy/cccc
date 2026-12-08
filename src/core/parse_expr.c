@@ -293,7 +293,7 @@ static Node *to_assign_impl(VirtualMachine *vm, Node *binary, bool yield_old) {
     add_type(vm, binary->rhs);
     Token *tok = binary->tok;
 
-    // #999: struct_ref()'s three error-recovery paths (called from
+    // #999: cc_member_ref()'s three error-recovery paths (called from
     // postfix() to build binary->lhs before we ever get here) return a bare
     // `new_node(vm, ND_MEMBER, tok)` with lhs left NULL and ty = ty_error --
     // a placeholder standing in for "member access on something that
@@ -319,7 +319,9 @@ static Node *to_assign_impl(VirtualMachine *vm, Node *binary, bool yield_old) {
     //   } while (!atomic_compare_exchange_strong(addr, &old, new));
     //   new;
     // })
+    cc_reject_dependent(vm, binary->lhs);
     if (binary->lhs->ty->is_atomic) {
+        cc_reject_dependent(vm, binary->rhs);
         Node  head = {};
         Node *cur  = &head;
 
@@ -693,6 +695,8 @@ Node *conditional(VirtualMachine *vm, Token **rest, Token *tok) {
         }
 
         // Compile `a ?: b` as `tmp = a, tmp ? tmp : b`.
+        add_type(vm, cond);
+        cc_reject_dependent(vm, cond);
         Obj  *var = new_lvar(vm, "", 0, cond->ty);
         Node *lhs =
             new_binary(vm, ND_ASSIGN, new_var_node(vm, var, tok), cond, tok);
@@ -1238,7 +1242,7 @@ static bool is_aggregate(Type *ty) {
 // C requires arithmetic operands to `* /` and unary `+ -`, and integer
 // operands to `% & | ^ << >>` and `~`.
 bool arith_operand_ok(Type *ty, bool integer_only) {
-    if (is_error_type(ty))
+    if (is_error_type(ty) || is_dependent(ty))
         return true;
     return integer_only ? is_integer(ty) : is_numeric(ty) || is_float16(ty);
 }
@@ -1283,6 +1287,11 @@ Node *new_add(VirtualMachine *vm, Node *lhs, Node *rhs, Token *tok) {
     if (is_error_type(lhs->ty) || is_error_type(rhs->ty)) {
         Node *node = new_binary(vm, ND_ADD, lhs, rhs, tok);
         node->ty   = ty_error;
+        return node;
+    }
+    if (is_dependent(lhs->ty) || is_dependent(rhs->ty)) {
+        Node *node = new_binary(vm, ND_ADD, lhs, rhs, tok);
+        node->ty   = ty_comptime;
         return node;
     }
 
@@ -1349,6 +1358,11 @@ Node *new_sub(VirtualMachine *vm, Node *lhs, Node *rhs, Token *tok) {
     if (is_error_type(lhs->ty) || is_error_type(rhs->ty)) {
         Node *node = new_binary(vm, ND_SUB, lhs, rhs, tok);
         node->ty   = ty_error;
+        return node;
+    }
+    if (is_dependent(lhs->ty) || is_dependent(rhs->ty)) {
+        Node *node = new_binary(vm, ND_SUB, lhs, rhs, tok);
+        node->ty   = ty_comptime;
         return node;
     }
 
@@ -1617,8 +1631,7 @@ Node *cast(VirtualMachine *vm, Token **rest, Token *tok) {
 
         // Casting a struct to its own type is a GNU extension; any other
         // cast to or from an aggregate is a constraint violation.
-        if (!vm->compiler.in_type_lookahead && ty && ty->kind != TY_VOID &&
-            expr->kind != ND_MACRO_CALL) {
+        if (!vm->compiler.in_type_lookahead && ty && ty->kind != TY_VOID) {
             add_type(vm, expr);
             check_aggregate_conversion(vm, expr, ty, start, AGGR_CAST);
         }
@@ -1706,4 +1719,85 @@ int64_t classify_type_code(Type *ty) {
             // SHORT, INT, LONG, BITINT, NULLPTR_T, etc.
             return CCCC_INTEGER_TYPE_CLASS;
     }
+}
+
+// Rebuilds a node typed before the comptime calls below it expanded. The
+// operands must be expanded and typed; the result takes node's place.
+Node *cc_retype(VirtualMachine *vm, Node *node) {
+    if (!is_dependent(node->ty))
+        return node;
+    Node  *l = node->lhs, *r = node->rhs, *out;
+    Token *tok = node->tok;
+    switch (node->kind) {
+        case ND_ADD:
+            out = new_add(vm, l, r, tok);
+            break;
+        case ND_SUB:
+            out = new_sub(vm, l, r, tok);
+            break;
+        case ND_MUL:
+            out = binary_op(vm, ND_MUL, "*", l, r, tok);
+            break;
+        case ND_DIV:
+            out = binary_op(vm, ND_DIV, "/", l, r, tok);
+            break;
+        case ND_MOD:
+            out = binary_op(vm, ND_MOD, "%", l, r, tok);
+            break;
+        case ND_BITAND:
+            out = binary_op(vm, ND_BITAND, "&", l, r, tok);
+            break;
+        case ND_BITOR:
+            out = binary_op(vm, ND_BITOR, "|", l, r, tok);
+            break;
+        case ND_BITXOR:
+            out = binary_op(vm, ND_BITXOR, "^", l, r, tok);
+            break;
+        case ND_SHL:
+            out = binary_op(vm, ND_SHL, "<<", l, r, tok);
+            break;
+        case ND_SHR:
+            out = binary_op(vm, ND_SHR, ">>", l, r, tok);
+            break;
+        // `>` and `>=` are already stored swapped.
+        case ND_EQ:
+            out = new_comparison(vm, "==", ND_EQ, false, l, r, tok);
+            break;
+        case ND_NE:
+            out = new_comparison(vm, "!=", ND_NE, false, l, r, tok);
+            break;
+        case ND_LT:
+            out = new_comparison(vm, "<", ND_LT, false, l, r, tok);
+            break;
+        case ND_LE:
+            out = new_comparison(vm, "<=", ND_LE, false, l, r, tok);
+            break;
+        case ND_NEG:
+            out = cc_unary_negate(vm, l, tok);
+            break;
+        case ND_BITNOT:
+            out = cc_unary_bitnot(vm, l, tok);
+            break;
+        case ND_DEREF:
+            out = cc_unary_deref(vm, l, tok);
+            break;
+        case ND_MEMBER:
+            out = cc_member_ref(vm, l, tok);
+            break;
+        // A conversion left open: unary `+`, or with `val` set the default
+        // argument promotions.
+        case ND_CAST:
+            out = !node->val ? cc_unary_plus(vm, l, tok)
+                  : l->ty->kind == TY_FLOAT
+                      ? new_cast(vm, l, ty_double)
+                      : promote_operand(vm, l);
+            break;
+        default:
+            node->ty = NULL;
+            add_type(vm, node);
+            return node;
+    }
+    add_type(vm, out);
+    out->next = node->next;
+    return out;
 }

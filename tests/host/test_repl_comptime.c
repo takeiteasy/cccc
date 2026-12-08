@@ -64,6 +64,9 @@ static void test_calls(void) {
     run("int old(void) { return ct(); }");
     run("[[cccc::comptime]] Node *ct(void) { return MakeIntLiteral(7); }");
     CHECK(eval("ct()") == 7, "a redefinition");
+    run("[[cccc::comptime]] Node *half(void) {"
+        " return MakeFloatLiteral(2.5); }");
+    CHECK(eval("(half() + 1) * 2 == 7") == 1, "arithmetic on a call");
     CHECK(eval("old()") == 41, "compiled code keeps its expansion");
 }
 

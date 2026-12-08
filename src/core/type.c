@@ -98,6 +98,9 @@ Type       *ty_float16    = &(Type){.kind = TY_FLOAT16, .size = 2, .align = 2};
 static Type ty_error_obj = {TY_ERROR, 0, 1};
 Type       *ty_error     = &ty_error_obj;
 
+static Type ty_comptime_obj = {TY_COMPTIME, 0, 1};
+Type       *ty_comptime     = &ty_comptime_obj;
+
 // C23 auto type-inference sentinel; never reaches codegen
 static Type ty_auto_obj = {TY_AUTO, 0, 0};
 Type       *ty_auto     = &ty_auto_obj;
@@ -251,6 +254,11 @@ bool is_numeric(Type *ty) {
 
 bool is_error_type(Type *ty) {
     return ty && ty->kind == TY_ERROR;
+}
+
+// By kind: unqualified() and casts copy the singleton.
+bool is_dependent(const Type *ty) {
+    return ty && ty->kind == TY_COMPTIME;
 }
 
 // #1223: an enumerated type is compatible with the implementation-defined
@@ -1036,6 +1044,8 @@ static Type *arith_common_type(VirtualMachine *vm, Type *ty1, Type *ty2) {
     // Handle error types - propagate error
     if (!ty1 || !ty2 || ty1->kind == TY_ERROR || ty2->kind == TY_ERROR)
         return ty_error;
+    if (is_dependent(ty1) || is_dependent(ty2))
+        return ty_comptime;
 
     if (is_complex(ty1) || is_complex(ty2)) {
         Type *base1 = is_complex(ty1) ? ty1->base : ty1;
@@ -1174,7 +1184,7 @@ static void usual_arith_conv(VirtualMachine *vm, Node **lhs, Node **rhs) {
     }
     Type *ty = get_common_type(vm, lty, rty);
     // Skip casting if we have error types - they propagate automatically
-    if (ty->kind == TY_ERROR)
+    if (ty->kind == TY_ERROR || is_dependent(ty))
         return;
     *lhs = new_cast(vm, *lhs, ty);
     *rhs = new_cast(vm, *rhs, ty);
@@ -1218,8 +1228,7 @@ static void reject_wrong_handle(VirtualMachine *vm, Node *expr, Type *to,
                                 Token *tok) {
     Type  *from = expr->ty;
     Token *at   = expr->tok ? expr->tok : tok;
-    // A macro call has no type until it is expanded.
-    if (!vm->compiler.in_macro_mode || expr->kind == ND_MACRO_CALL)
+    if (!vm->compiler.in_macro_mode || is_dependent(from))
         return;
     const char *src = handle_of(from);
     const char *dst = handle_of(to);
@@ -1333,7 +1342,8 @@ void warn_implicit_conversion(VirtualMachine *vm, Node *expr, Type *to,
         return;
     Type *from = expr->ty;
     // Skip error types and identical types.
-    if (from->kind == TY_ERROR || to->kind == TY_ERROR)
+    if (from->kind == TY_ERROR || to->kind == TY_ERROR || is_dependent(from) ||
+        is_dependent(to))
         return;
 
     reject_wrong_handle(vm, expr, to, tok);
@@ -1608,7 +1618,7 @@ static bool is_aggregate(Type *ty) {
 }
 
 bool aggregate_compatible(VirtualMachine *vm, Node *value, Type *to) {
-    Type *from = value->kind == ND_MACRO_CALL ? NULL : value->ty;
+    Type *from = is_dependent(value->ty) ? NULL : value->ty;
     if (!from || !to || from->kind == TY_ERROR || to->kind == TY_ERROR)
         return true;
     if (!is_aggregate(from) && !is_aggregate(to))
@@ -1654,6 +1664,47 @@ bool check_aggregate_conversion(VirtualMachine *vm, Node *value, Type *to,
     return false;
 }
 
+// Whether the type of `node` is unknown until a comptime call below it expands.
+// An operand that only gets tested, discarded or converted does not count.
+static bool depends_on_comptime(Node *node) {
+    Node *l = node->lhs, *r = node->rhs;
+    bool  lhs = l && is_dependent(l->ty), rhs = r && is_dependent(r->ty);
+    switch (node->kind) {
+        case ND_ADD:
+        case ND_SUB:
+        case ND_MUL:
+        case ND_DIV:
+        case ND_MOD:
+        case ND_BITAND:
+        case ND_BITOR:
+        case ND_BITXOR:
+        case ND_SHL:
+        case ND_SHR:
+        case ND_EQ:
+        case ND_NE:
+        case ND_LT:
+        case ND_LE:
+            return lhs || rhs;
+        case ND_NEG:
+        case ND_BITNOT:
+        case ND_ADDR:
+        case ND_DEREF:
+        case ND_MEMBER:
+        case ND_ASSIGN:
+        case ND_EXCH:
+        case ND_ALOAD:
+        case ND_ASTORE:
+            return lhs;
+        case ND_COMMA:
+            return rhs;
+        case ND_COND:
+            return is_dependent(node_ctl(node)->then->ty) ||
+                   is_dependent(node_ctl(node)->els->ty);
+        default:
+            return false;
+    }
+}
+
 void add_type(VirtualMachine *vm, Node *node) {
     if (!node || (node->ty && node->kind != ND_COMPLEX))
         return;
@@ -1677,6 +1728,11 @@ void add_type(VirtualMachine *vm, Node *node) {
         (node_ctl(node)->cond && node_ctl(node)->cond->ty &&
          is_error_type(node_ctl(node)->cond->ty))) {
         node->ty = ty_error;
+        return;
+    }
+
+    if (depends_on_comptime(node)) {
+        node->ty = ty_comptime;
         return;
     }
 
@@ -1882,7 +1938,6 @@ void add_type(VirtualMachine *vm, Node *node) {
                 node->ty   = pty;
             } else if (t->kind != TY_ERROR && e->kind != TY_ERROR &&
                        (is_aggregate(t) || is_aggregate(e)) &&
-                       node_ctl(node)->then->kind != ND_MACRO_CALL &&
                        !aggregate_compatible(vm, node_ctl(node)->els, t)) {
                 if (!vm->collect_errors ||
                     !error_tok_recover(vm, node->tok,
@@ -1972,6 +2027,8 @@ void add_type(VirtualMachine *vm, Node *node) {
             add_type(vm, node_atom(node)->cas_addr);
             add_type(vm, node_atom(node)->cas_old);
             add_type(vm, node_atom(node)->cas_new);
+            cc_reject_dependent(vm, node_atom(node)->cas_addr);
+            cc_reject_dependent(vm, node_atom(node)->cas_old);
             node->ty = ty_bool;
 
             if (node_atom(node)->cas_addr->ty->kind != TY_PTR)

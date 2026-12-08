@@ -753,6 +753,13 @@ int attr_output_home(const char *name, size_t len);
 
 bool is_flonum(Type *ty);
 Node *new_cast(VirtualMachine *vm, Node *expr, Type *ty);
+void  cc_reject_dependent(VirtualMachine *vm, Node *node);
+Node *cc_retype(VirtualMachine *vm, Node *node);
+Node *cc_unary_plus(VirtualMachine *vm, Node *operand, Token *tok);
+Node *cc_unary_negate(VirtualMachine *vm, Node *operand, Token *tok);
+Node *cc_unary_deref(VirtualMachine *vm, Node *operand, Token *tok);
+Node *cc_unary_bitnot(VirtualMachine *vm, Node *operand, Token *tok);
+Node *cc_member_ref(VirtualMachine *vm, Node *node, Token *tok);
 void require_complete_value(VirtualMachine *vm, Node *node);
 void require_value(VirtualMachine *vm, Node *node);
 // Matches __builtin_<libm name>[f|l]; sets *row (table index) and *variant
@@ -852,6 +859,7 @@ extern Type *ty_decimal128;
 extern Type *ty_auto; // C23 type-inference sentinel
 
 extern Type *ty_error;
+extern Type *ty_comptime;
 
 bool is_integer(Type *ty);
 bool bitfield_is_unsigned(Type *ty);
@@ -864,6 +872,7 @@ bool is_decimal(Type *ty);
 bool type_native_only(Type *ty); // decimal or _BitInt(N>128): lowered, not run
 int dec_width_code(Type *ty);  // 0/1/2 for _Decimal32/64/128, else -1
 bool is_error_type(Type *ty);
+bool is_dependent(const Type *ty);
 bool is_wide_bitint(Type *ty); // _BitInt(N), N > 64 -- multi-word storage
                                // (defined in codegen_emit.c; also declared
                                // in codegen_internal.h for the codegen TU

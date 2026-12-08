@@ -204,6 +204,8 @@ static const char *type_kind_name(TypeKind kind) {
             return "_Decimal128";
         case TY_ERROR:
             return "error";
+        case TY_COMPTIME:
+            return "comptime";
         default:
             return "unknown";
     }

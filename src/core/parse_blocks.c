@@ -403,6 +403,7 @@ Node *block_literal(VirtualMachine *vm, Token **rest, Token *tok) {
         Type *inferred = ty_void;
         for (int i = 0; i < num_rets; i++) {
             if (rets[i]->lhs) {
+                cc_reject_dependent(vm, rets[i]->lhs);
                 inferred = rets[i]->lhs->ty;
                 break;
             }

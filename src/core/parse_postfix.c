@@ -31,6 +31,42 @@ static void check_unary_operand(VirtualMachine *vm, const char *sym,
         error_tok(vm, tok, "invalid operand to unary %s", sym);
 }
 
+Node *cc_unary_plus(VirtualMachine *vm, Node *operand, Token *tok) {
+    check_unary_operand(vm, "+", operand, false, tok);
+    if (is_dependent(operand->ty))
+        return new_cast(vm, operand, ty_comptime);
+    Node *promoted = promote_operand(vm, operand);
+    // The result is a value, never an lvalue, even when no promotion applies.
+    if (promoted != operand || is_error_type(promoted->ty))
+        return promoted;
+    return new_cast(vm, promoted, unqualified(vm, promoted->ty));
+}
+
+Node *cc_unary_negate(VirtualMachine *vm, Node *operand, Token *tok) {
+    check_unary_operand(vm, "-", operand, false, tok);
+    return new_unary(vm, ND_NEG, operand, tok);
+}
+
+// Dereferencing a function gives the function (C11 6.5.3.2p4).
+Node *cc_unary_deref(VirtualMachine *vm, Node *operand, Token *tok) {
+    add_type(vm, operand);
+    if (operand->ty->kind == TY_FUNC)
+        return operand;
+    return new_unary(vm, ND_DEREF, operand, tok);
+}
+
+Node *cc_unary_bitnot(VirtualMachine *vm, Node *operand, Token *tok) {
+    add_type(vm, operand);
+    if (is_complex(operand->ty)) {
+        Node *conj = new_unary(vm, ND_COMPLEX, operand, tok);
+        conj->val  = 3;
+        conj->ty   = unqualified(vm, operand->ty);
+        return conj;
+    }
+    check_unary_operand(vm, "~", operand, true, tok);
+    return new_unary(vm, ND_BITNOT, operand, tok);
+}
+
 Node *cc_reflect_name(VirtualMachine *vm, Token *name) {
     if (name->kind != TK_IDENT)
         error_tok(vm, name, "__cccc_reflect expects a name");
@@ -284,22 +320,11 @@ Node *unary(VirtualMachine *vm, Token **rest, Token *tok) {
         return block_literal(vm, rest, tok);
     }
 
-    if (equal(tok, "+")) {
-        Node *operand = cast(vm, rest, tok->next);
-        check_unary_operand(vm, "+", operand, false, tok);
-        Node *promoted = promote_operand(vm, operand);
-        // The result is a value, never an lvalue, even when no promotion
-        // applies.
-        if (promoted != operand || is_error_type(promoted->ty))
-            return promoted;
-        return new_cast(vm, promoted, unqualified(vm, promoted->ty));
-    }
+    if (equal(tok, "+"))
+        return cc_unary_plus(vm, cast(vm, rest, tok->next), tok);
 
-    if (equal(tok, "-")) {
-        Node *operand = cast(vm, rest, tok->next);
-        check_unary_operand(vm, "-", operand, false, tok);
-        return new_unary(vm, ND_NEG, operand, tok);
-    }
+    if (equal(tok, "-"))
+        return cc_unary_negate(vm, cast(vm, rest, tok->next), tok);
 
     if (equal(tok, "&")) {
         Node *lhs = cast(vm, rest, tok->next);
@@ -317,36 +342,16 @@ Node *unary(VirtualMachine *vm, Token **rest, Token *tok) {
         return new_unary(vm, ND_ADDR, lhs, tok);
     }
 
-    if (equal(tok, "*")) {
-        // [https://www.sigbus.info/n1570#6.5.3.2p4] This is an oddity
-        // in the C spec, but dereferencing a function shouldn't do
-        // anything. If foo is a function, `*foo`, `**foo` or `*****foo`
-        // are all equivalent to just `foo`.
-        Node *node = cast(vm, rest, tok->next);
-        add_type(vm, node);
-        if (node->ty->kind == TY_FUNC)
-            return node;
-        Node *deref = new_unary(vm, ND_DEREF, node, tok);
-        return deref;
-    }
+    if (equal(tok, "*"))
+        return cc_unary_deref(vm, cast(vm, rest, tok->next), tok);
 
     if (equal(tok, "!")) {
         Node *operand = cast(vm, rest, tok->next);
         return new_unary(vm, ND_NOT, operand, tok);
     }
 
-    if (equal(tok, "~")) {
-        Node *operand = cast(vm, rest, tok->next);
-        add_type(vm, operand);
-        if (is_complex(operand->ty)) {
-            Node *conj = new_unary(vm, ND_COMPLEX, operand, tok);
-            conj->val  = 3;
-            conj->ty   = unqualified(vm, operand->ty);
-            return conj;
-        }
-        check_unary_operand(vm, "~", operand, true, tok);
-        return new_unary(vm, ND_BITNOT, operand, tok);
-    }
+    if (equal(tok, "~"))
+        return cc_unary_bitnot(vm, cast(vm, rest, tok->next), tok);
 
     // Read ++i as i+=1, --i as i-=1
     if (equal(tok, "++") || equal(tok, "--")) {
@@ -401,8 +406,15 @@ Obj *cc_declare_runtime_extern(VirtualMachine *vm, Obj *ext) {
 // member "a" of the anonymous struct as "x.a".
 //
 // This function takes care of anonymous structs.
-static Node *struct_ref(VirtualMachine *vm, Node *node, Token *tok) {
+Node *cc_member_ref(VirtualMachine *vm, Node *node, Token *tok) {
     add_type(vm, node);
+
+    // Looked up by cc_retype, from the member name in `tok`.
+    if (is_dependent(node->ty)) {
+        Node *open = new_unary(vm, ND_MEMBER, node, tok);
+        open->ty   = ty_comptime;
+        return open;
+    }
 
     // If the base expression has error type, propagate it
     if (node->ty && is_error_type(node->ty)) {
@@ -616,7 +628,7 @@ static Node *builtin_offsetof(VirtualMachine *vm, Token **rest, Token *tok) {
         if (first || consume(vm, &tok, tok, ".")) {
             if (tok->kind != TK_IDENT)
                 error_tok(vm, tok, "expected a member name");
-            node = struct_ref(vm, node, tok);
+            node = cc_member_ref(vm, node, tok);
             tok  = tok->next;
         } else if (consume(vm, &tok, tok, "[")) {
             add_type(vm, node);
@@ -829,7 +841,7 @@ static Node *postfix(VirtualMachine *vm, Token **rest, Token *tok) {
                 node = hooked;
                 continue;
             }
-            node = struct_ref(vm, node, tok->next);
+            node = cc_member_ref(vm, node, tok->next);
             tok  = tok->next->next;
             continue;
         }
@@ -842,7 +854,7 @@ static Node *postfix(VirtualMachine *vm, Token **rest, Token *tok) {
                 node = hooked;
                 continue;
             }
-            node = struct_ref(vm, deref, tok->next);
+            node = cc_member_ref(vm, deref, tok->next);
             tok  = tok->next->next;
             continue;
         }
@@ -1271,6 +1283,8 @@ static void validate_format_call(VirtualMachine *vm, Token *tok, Type *func_ty,
             int   exp    = expected[check_idx];
             Type *arg_ty = vararg->ty;
             bool  ok     = true;
+            if (is_dependent(arg_ty))
+                exp = -1;
             switch (exp) {
                 case FMT_EXPECT_INT:
                     ok = (arg_ty->kind == TY_INT || arg_ty->kind == TY_CHAR ||
@@ -1477,6 +1491,9 @@ Node *call_check_arg(VirtualMachine *vm, CallCheck *cc, Node *arg, Token *tok) {
                      type_arr(param_ty)->static_min);
         }
 
+        if (param_ty->is_transparent_union)
+            cc_reject_dependent(vm, arg);
+
         if (param_ty->is_transparent_union &&
             !aggregate_compatible(vm, arg, param_ty))
             arg = wrap_union_argument(vm, arg, param_ty, tok);
@@ -1496,7 +1513,10 @@ Node *call_check_arg(VirtualMachine *vm, CallCheck *cc, Node *arg, Token *tok) {
     } else {
         // If parameter type is omitted (e.g. in "..."), float
         // arguments are promoted to double.
-        if (arg->ty->kind == TY_FLOAT)
+        if (is_dependent(arg->ty)) {
+            arg      = new_cast(vm, arg, ty_comptime);
+            arg->val = 1; // promoted by cc_retype
+        } else if (arg->ty->kind == TY_FLOAT)
             arg = new_cast(vm, arg, ty_double);
     }
     return arg;
@@ -1626,9 +1646,7 @@ Node *cc_new_macro_call(VirtualMachine *vm, MacroFn *pm, Token *tok, Node *args,
     node->args                               = args;
     node_misc_mut(vm, node)->macro_arg_count = arg_count;
     node_misc_mut(vm, node)->macro_scope     = vm->compiler.scope;
-    // TODO(#190): parents keep the conversions made from this placeholder;
-    // expansion would have to retype them.
-    node->ty = ty_long;
+    node->ty = ty_comptime;
     return node;
 }
 
@@ -1636,6 +1654,7 @@ Node *cc_new_macro_call(VirtualMachine *vm, MacroFn *pm, Token *tok, Node *args,
 static Node *funcall(VirtualMachine *vm, Token **rest, Token *tok, Node *fn) {
     add_type(vm, fn);
 
+    cc_reject_dependent(vm, fn);
     Type *ty = call_fn_type(fn);
     if (!ty)
         error_tok(vm, fn->tok, "not a function");
@@ -1711,6 +1730,7 @@ static Node *generic_selection(VirtualMachine *vm, Token **rest, Token *tok) {
     Node *ctrl = assign(vm, &tok, tok);
     add_type(vm, ctrl);
     vm->compiler.unevaluated--;
+    cc_reject_dependent(vm, ctrl);
 
     Type *t1 = ctrl->ty;
     if (t1->kind == TY_FUNC)
@@ -2039,6 +2059,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         Node *node = unary(vm, rest, tok->next);
         add_type(vm, node);
         vm->compiler.unevaluated--;
+        cc_reject_dependent(vm, node);
         Type *operand = undecayed_type(node);
         check_sizeof_operand(vm, tok, operand, "sizeof");
         if (node->ty->kind == TY_VLA) {
@@ -2077,6 +2098,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         Node *node = unary(vm, rest, tok->next);
         add_type(vm, node);
         vm->compiler.unevaluated--;
+        cc_reject_dependent(vm, node);
         Type *operand = undecayed_type(node);
         check_alignof_operand(vm, tok, operand);
         int align = operand_alignof(operand);
@@ -2131,6 +2153,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         Node *operand = assign(vm, &tok, tok);
         *rest         = skip(vm, tok, ")");
         add_type(vm, operand);
+        cc_reject_dependent(vm, operand);
         return new_num(vm, classify_type_code(operand->ty), start);
     }
 

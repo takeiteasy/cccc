@@ -838,7 +838,7 @@ static bool objsize_resolve_lvalue(VirtualMachine *vm, Node *node,
     // #999: unlike this function's siblings (mark_escaping_root,
     // constexpr_init_for_node), nothing upstream NULL-checks before
     // recursing here -- the ND_MEMBER case below passes node->lhs straight
-    // through, and struct_ref()'s error-recovery paths can leave that NULL
+    // through, and cc_member_ref()'s error-recovery paths can leave that NULL
     // on a member access that already failed to typecheck (a placeholder
     // node with ty = ty_error, no ->lhs). add_type(vm, NULL) itself is
     // safe, but the switch just below is not.

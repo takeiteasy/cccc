@@ -158,6 +158,9 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
     }
     if (float16_operand_leaked(node))
         error("internal error: a _Float16 operand reached integer codegen");
+    if (is_dependent(node->ty) && node->kind != ND_MACRO_CALL)
+        error("internal error: an expression was not retyped after comptime "
+              "expansion");
 
     // A complex-returning call comes back as a return-buffer address in an
     // integer register; gen_complex_expr loads it.

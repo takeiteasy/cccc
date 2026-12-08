@@ -52,6 +52,31 @@ emit_helpers();
 `Node *` macros may still return NULL in declaration position without error. The
 old `return MakeIntLiteral(0)` idiom still works but is no longer needed.
 
+### The type of a call
+
+A call in an expression has the type of the node it returns:
+
+```c
+[[cccc::comptime]] Node *half(void) { return MakeFloatLiteral(2.5); }
+double b = half() + 1; // 3.5
+```
+
+The type is unknown until the call expands, after parsing. These places need it
+earlier, so a call there is a compile error:
+
+| Needs the type while parsing | Example |
+|---|---|
+| `sizeof`, `_Alignof`, `typeof`, `auto` | `auto x = half();` |
+| `_Generic`, `__builtin_classify_type`, and `isnan`, `isinf`, `isfinite`, `signbit`, `fpclassify` | `isnan(half())` |
+| Brace elision into a struct or union, unless the value is a bare call | `{two() + 1, 2}` |
+| `switch` condition | `switch (two())` |
+| Left operand of `?:` with no middle operand, either side of `<=>` | `two() ?: 1` |
+| Target of `op=`, `++`, `--`; value stored into an `_Atomic` with them | `table()[0]++` |
+| Calling the result, or passing it to a `transparent_union` parameter | `pick()(1)` |
+| Returned from a block with no return type | `^{ return two(); }` |
+
+Cast the call to the type it returns: `sizeof((double)half())`.
+
 ### Statement returns in expression position
 
 `Quote()` auto-wraps a multi-statement template in braces, so it's easy to end
