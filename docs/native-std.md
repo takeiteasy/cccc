@@ -7,7 +7,7 @@ The front end accepts C23, and the serializer lowers everything past C11:
 | C23 construct | Emitted as |
 |---|---|
 | `auto` | The resolved type |
-| One-argument `static_assert` | Two-argument `_Static_assert` |
+| One-argument `static_assert`/`_Static_assert` | Two-argument `_Static_assert` |
 | `nullptr` | `void *` |
 | `_BitInt(N)` | A fixed integer container |
 | `[[gnu::...]]` | `__attribute__` |

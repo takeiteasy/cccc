@@ -567,9 +567,8 @@ static Node *stmt_or_decl(VirtualMachine *vm, Token **rest, Token *tok) {
 // re-emitting the message must reuse rather than the raw source spelling.
 Token *static_assert_decl(VirtualMachine *vm, Token *tok, Node **out_cond,
                           char **out_msg, int *out_msg_len) {
-    bool   c23_static_assert = equal(tok, "static_assert");
-    Token *start_tok         = tok;
-    tok                      = skip(vm, tok->next, "(");
+    Token *start_tok = tok;
+    tok              = skip(vm, tok->next, "(");
     Node *cond_node =
         cc_expand_const_macro_calls(vm, conditional(vm, &tok, tok));
     long long val            = eval(vm, cond_node);
@@ -587,9 +586,10 @@ Token *static_assert_decl(VirtualMachine *vm, Token *tok, Node **out_cond,
         message     = tok_lit(tok)->str;
         message_len = (int)strlen(message);
         tok         = tok->next;
-        // TODO(#169): C23 also lets `_Static_assert` omit the message.
-    } else if (!c23_static_assert || vm->compiler.c_std < CCCC_STD_C23) {
-        error_tok(vm, tok, "expected ','");
+    } else if (vm->compiler.c_std < CCCC_STD_C23) {
+        warn_tok(vm, tok, CCCC_WARN_PEDANTIC,
+                 "'%.*s' with no message is a C23 extension", start_tok->len,
+                 start_tok->loc);
     }
 
     if (!val)

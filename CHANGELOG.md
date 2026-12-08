@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: `_Static_assert` may omit its message, as `static_assert` may. Before C23 both are accepted and warn under `-Wpedantic`.
+
 - Fixed: `static_assert` inside a `#pragma cccc comptime` block compiles, and is checked with the runtime code.
 
 - Fixed: a comptime or test declaration may start with `typeof(...)`, `_Atomic(...)` or `_BitInt(N)`, and a comptime function may return a function pointer.
