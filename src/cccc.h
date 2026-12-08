@@ -3278,6 +3278,7 @@ typedef struct Compiler {
     struct Type       **incomplete_copies; // struct/union copies to complete
     int                 incomplete_copies_len, incomplete_copies_cap;
     Token *type_name_candidate; // an identifier shaped like a type name
+    Token *substatement_tok;    // start of the last if/switch/loop body
     bool                draining_member_attrs;
     int  fn_nesting_depth;  // Current function nesting depth (0 = top-level)
     bool in_type_lookahead; // Parsing a declarator only to classify it

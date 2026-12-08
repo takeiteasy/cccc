@@ -214,6 +214,32 @@ static void serialize_case_value(FILE *f, SerializeContext *ctx, long v) {
         fprintf(f, "%ld", v);
 }
 
+static bool block_declares_cleanup_var(Node *blk) {
+    for (Node *s = blk->body; s; s = s->next)
+        if (node_is_cleanup_decl(s))
+            return true;
+    return false;
+}
+
+// A declaration group that declares a VLA or cleanup var in place is emitted
+// unbraced, so the declaration stays in scope for the statements after it.
+static bool flattens_into_block(Node *node) {
+    return node && node->kind == ND_BLOCK &&
+           (block_defines_vla(node) ||
+            (node->is_decl_group && block_declares_cleanup_var(node)));
+}
+
+// A label's declaration stays in scope too. The empty statement is for host
+// compilers that reject a label before a declaration.
+static void serialize_labelled(FILE *f, VirtualMachine *vm,
+                               SerializeContext *ctx, Node *body, int indent) {
+    if (flattens_into_block(body)) {
+        print_indent_level(f, indent);
+        fprintf(f, ";\n");
+    }
+    serialize_stmt_list_item(f, vm, ctx, body, indent);
+}
+
 void serialize_stmt(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                     Node *node, int indent) {
     if (!node)
@@ -521,7 +547,7 @@ void serialize_stmt(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
 
         case ND_LABEL:
             fprintf(f, "%s:\n", node_ctl(node)->label);
-            serialize_stmt(f, vm, ctx, node->lhs, indent);
+            serialize_labelled(f, vm, ctx, node->lhs, indent);
             break;
 
         case ND_CASE:
@@ -559,7 +585,7 @@ void serialize_stmt(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                     serialize_case_value(f, ctx, node_ctl(node)->end);
                 fprintf(f, ":\n");
             }
-            serialize_stmt(f, vm, ctx, node->lhs, indent);
+            serialize_labelled(f, vm, ctx, node->lhs, indent);
             break;
 
         case ND_GOTO_EXPR:
@@ -646,20 +672,9 @@ void serialize_stmt(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
 // Only called from statement-list positions -- never the direct body of an
 // if/else/loop/switch, where a declaration can't legally sit anyway (cccc
 // itself already rejects e.g. `if (n) int v[n];`).
-static bool block_declares_cleanup_var(Node *blk) {
-    for (Node *s = blk->body; s; s = s->next)
-        if (node_is_cleanup_decl(s))
-            return true;
-    return false;
-}
-
-// A declaration group that declares a VLA or cleanup var in place is emitted
-// unbraced, so the declaration stays in scope for the statements after it.
 void serialize_stmt_list_item(FILE *f, VirtualMachine *vm,
                               SerializeContext *ctx, Node *node, int indent) {
-    if (node && node->kind == ND_BLOCK &&
-        (block_defines_vla(node) ||
-         (node->is_decl_group && block_declares_cleanup_var(node)))) {
+    if (flattens_into_block(node)) {
         for (Node *s = node->body; s; s = s->next)
             serialize_stmt(f, vm, ctx, s, indent);
         return;

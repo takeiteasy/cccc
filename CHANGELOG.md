@@ -7,6 +7,10 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: a `cleanup` variable declared directly after a label, `case` or `default` runs its handler. Under `-c=native`, `-m` and `-c=generated`, a `cleanup` variable or variable-length array declared there stays in scope to the end of its block.
+
+- Fixed: a label followed by a declaration as the body of an `if`, `switch` or loop is a compile error.
+
 - Fixed: a file-scope variable declared both with and without `static` is a compile error (`extern` after `static` stays valid).
 
 - Fixed: `typedef` and `extern` declarations work directly after a label or `case`, instead of failing to parse or declaring a local.

@@ -46,6 +46,9 @@ for (int i = 0; i < n; i++) {
 }
 ```
 
+A variable declared directly after a label, `case` or `default` belongs to the
+enclosing block, and is cleaned up when that block is left.
+
 **Scope exit paths covered:**
 
 | Exit kind | Cleanup fires? |

@@ -557,23 +557,35 @@ static Token *block_declaration(VirtualMachine *vm, Token *tok, Node **cur) {
     return tok;
 }
 
-// TODO(#185): a cleanup variable declared here gets no cleanup scope.
-static Node *stmt_or_decl(VirtualMachine *vm, Token **rest, Token *tok) {
+// The body of an if, switch or loop: not a block item.
+static Node *substatement(VirtualMachine *vm, Token **rest, Token *tok) {
+    vm->compiler.substatement_tok = tok;
+    return stmt(vm, rest, tok);
+}
+
+// What follows a label, `case` or `default`.
+static Node *stmt_or_decl(VirtualMachine *vm, Token **rest, Token *tok,
+                          bool in_substatement) {
     if (is_decl_start(vm, tok) && !equal(tok->next, ":")) {
         if (vm->compiler.c_std < CCCC_STD_C23)
             error_tok(vm, tok,
                       "a declaration may not appear directly after a label "
                       "(use --std=c23 or later)");
+        if (in_substatement)
+            error_tok(vm, tok,
+                      "a label can only be followed by a declaration inside a "
+                      "block");
         Node  head = {};
         Node *cur  = &head;
         *rest      = block_declaration(vm, tok, &cur);
         if (head.next && !head.next->next)
             return head.next;
-        Node *block = new_node(vm, ND_BLOCK, tok);
-        block->body = head.next;
+        Node *block          = new_node(vm, ND_BLOCK, tok);
+        block->body          = head.next;
+        block->is_decl_group = true;
         return block;
     }
-    return stmt(vm, rest, tok);
+    return in_substatement ? substatement(vm, rest, tok) : stmt(vm, rest, tok);
 }
 
 // #1098: out_cond/out_msg/out_msg_len (may be NULL, ignored) hand back the
@@ -643,6 +655,7 @@ static void warn_switch_fallthrough(VirtualMachine *vm, Node *sw);
 //      | "{" compound-stmt
 //      | expr-stmt
 Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
+    bool in_substatement = tok == vm->compiler.substatement_tok;
     if (equal(tok, "_Static_assert") || equal(tok, "static_assert")) {
         Node *cond    = NULL;
         char *msg     = NULL;
@@ -746,14 +759,14 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
 
         if (then_dead)
             vm->compiler.dead_code_depth++;
-        node_ctl_mut(vm, node)->then = stmt(vm, &tok, tok);
+        node_ctl_mut(vm, node)->then = substatement(vm, &tok, tok);
         if (then_dead)
             vm->compiler.dead_code_depth--;
 
         if (equal(tok, "else")) {
             if (else_dead)
                 vm->compiler.dead_code_depth++;
-            node_ctl_mut(vm, node)->els = stmt(vm, &tok, tok->next);
+            node_ctl_mut(vm, node)->els = substatement(vm, &tok, tok->next);
             if (else_dead)
                 vm->compiler.dead_code_depth--;
         }
@@ -811,7 +824,7 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
         int saved_brk_cld              = vm->compiler.brk_cleanup_depth;
         vm->compiler.brk_cleanup_depth = vm->compiler.cleanup_scope_depth;
 
-        node_ctl_mut(vm, node)->then   = stmt(vm, rest, tok);
+        node_ctl_mut(vm, node)->then   = substatement(vm, rest, tok);
 
         warn_switch_fallthrough(vm, node);
 
@@ -937,7 +950,7 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
 
         tok         = skip(vm, tok, ":");
         node_ctl_mut(vm, node)->label = new_unique_name(vm);
-        node->lhs   = stmt_or_decl(vm, rest, tok);
+        node->lhs   = stmt_or_decl(vm, rest, tok, in_substatement);
         node_ctl_mut(vm, node)->begin = begin;
         node_ctl_mut(vm, node)->end   = end;
         // #1095: see Node.case_begin_layout_ty's own comment.
@@ -974,7 +987,7 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
         Node *node                                = new_node(vm, ND_CASE, tok);
         tok                                       = skip(vm, tok->next, ":");
         node_ctl_mut(vm, node)->label             = new_unique_name(vm);
-        node->lhs                                 = stmt_or_decl(vm, rest, tok);
+        node->lhs = stmt_or_decl(vm, rest, tok, in_substatement);
         node_ctl_mut(vm, vm->compiler.current_switch)->default_case = node;
         return node;
     }
@@ -1042,7 +1055,7 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
 
         if (for_cond_dead)
             vm->compiler.dead_code_depth++;
-        node_ctl_mut(vm, node)->then = stmt(vm, rest, tok);
+        node_ctl_mut(vm, node)->then = substatement(vm, rest, tok);
         if (for_cond_dead)
             vm->compiler.dead_code_depth--;
 
@@ -1079,7 +1092,7 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
                              static_branch_value(vm, node_ctl(node)->cond) == 0;
         if (whl_body_dead)
             vm->compiler.dead_code_depth++;
-        node_ctl_mut(vm, node)->then = stmt(vm, rest, tok);
+        node_ctl_mut(vm, node)->then = substatement(vm, rest, tok);
         if (whl_body_dead)
             vm->compiler.dead_code_depth--;
 
@@ -1104,7 +1117,7 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
         vm->compiler.brk_cleanup_depth  = vm->compiler.cleanup_scope_depth;
         vm->compiler.cont_cleanup_depth = vm->compiler.cleanup_scope_depth;
 
-        node_ctl_mut(vm, node)->then    = stmt(vm, &tok, tok->next);
+        node_ctl_mut(vm, node)->then    = substatement(vm, &tok, tok->next);
 
         vm->compiler.brk_label          = brk;
         vm->compiler.cont_label         = cont;
@@ -1252,7 +1265,7 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
         body_tok = attribute_list(vm, body_tok, NULL, &label_attr);
         body_tok = c23_attribute_list(vm, body_tok, NULL, &label_attr);
         node->label_maybe_unused = label_attr.is_maybe_unused;
-        node->lhs                         = stmt_or_decl(vm, rest, body_tok);
+        node->lhs = stmt_or_decl(vm, rest, body_tok, in_substatement);
         node_ctl_mut(vm, node)->goto_next = vm->compiler.labels;
         vm->compiler.labels = node;
         return node;
@@ -1278,21 +1291,12 @@ Node *compound_stmt(VirtualMachine *vm, Token **rest, Token *tok,
     bool scope_has_cleanup =
         false; // true once first cleanup var is seen in this scope
     while (!equal(tok, "}")) {
+        VarScopeNode *vars_before = vm->compiler.scope->vars;
         if (is_decl_start(vm, tok) && !equal(tok->next, ":")) {
             if (seen_stmt && vm->compiler.c_std < CCCC_STD_C99)
                 warn_tok(vm, tok, CCCC_WARN_PEDANTIC,
                          "mixing declarations and code is a C99 extension");
-            // Snapshot scope->vars before declaration so we can detect new
-            // cleanup vars.
-            VarScopeNode *vars_before = vm->compiler.scope->vars;
             tok = block_declaration(vm, tok, &cur);
-            // Opened immediately (not deferred) so that break/continue
-            // nodes parsed after this see the updated brk/cont_cleanup_depth.
-            if (!scope_has_cleanup && declared_cleanup_var(vm, vars_before)) {
-                scope_has_cleanup = true;
-                open_cleanup_scope(vm);
-            }
-            continue;
         } else {
             // Clear initializing_var when we start parsing statements
             // (non-declarations) This ensures const variables can be
@@ -1304,8 +1308,14 @@ Node *compound_stmt(VirtualMachine *vm, Token **rest, Token *tok,
             cur = cur->next = stmt(vm, &tok, tok);
             vm->compiler.type_name_candidate = saved;
             seen_stmt                        = true;
+            add_type(vm, cur);
         }
-        add_type(vm, cur);
+        // A labelled declaration arrives through stmt(). Opened at once, so
+        // that a later break/continue sees the new depth.
+        if (!scope_has_cleanup && declared_cleanup_var(vm, vars_before)) {
+            scope_has_cleanup = true;
+            open_cleanup_scope(vm);
+        }
     }
 
     // Also clear at end in case there are no statements after declarations

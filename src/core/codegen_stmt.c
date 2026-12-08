@@ -131,10 +131,17 @@ static bool rotatable_cond(Node *node, int *budget) {
 // below and is_decl_group's own comment (cccc.h) for the miscompile this
 // avoids (reclaiming a VLA's storage the instant it's declared, before any
 // later statement in its real scope that actually uses it has run).
+// TODO(#187): a goto back above the declaration allocates again without
+// releasing.
 static bool block_needs_heap_mark(Node *blk) {
     if (!blk || blk->kind != ND_BLOCK)
         return false;
-    for (Node *s = blk->body; s; s = s->next) {
+    for (Node *item = blk->body; item; item = item->next) {
+        Node *s = item;
+        while (s && (s->kind == ND_LABEL || s->kind == ND_CASE))
+            s = s->lhs;
+        if (!s)
+            continue;
         if (s->kind == ND_EXPR_STMT && (node_is_vla_ptr_assign(s->lhs) ||
                                         node_is_deferred_vla_ptr_init(s->lhs)))
             return true;
