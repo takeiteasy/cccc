@@ -656,6 +656,7 @@ static void warn_switch_fallthrough(VirtualMachine *vm, Node *sw);
 //      | expr-stmt
 Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
     bool in_substatement = tok == vm->compiler.substatement_tok;
+    vm->compiler.substatement_tok = NULL; // tokens are recycled
     if (equal(tok, "_Static_assert") || equal(tok, "static_assert")) {
         Node *cond    = NULL;
         char *msg     = NULL;
