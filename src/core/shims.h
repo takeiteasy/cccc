@@ -30,12 +30,16 @@
     X(native_accessor, __cccc_errno_ptr)                                       \
     X(native_accessor, __cccc_isnan_f)                                         \
     X(native_accessor, __cccc_isnan_d)                                         \
+    X(native_accessor, __cccc_isnan_l)                                         \
     X(native_accessor, __cccc_isinf_f)                                         \
     X(native_accessor, __cccc_isinf_d)                                         \
+    X(native_accessor, __cccc_isinf_l)                                         \
     X(native_accessor, __cccc_signbit_f)                                       \
     X(native_accessor, __cccc_signbit_d)                                       \
+    X(native_accessor, __cccc_signbit_l)                                       \
     X(native_accessor, __cccc_fpclassify_f)                                    \
     X(native_accessor, __cccc_fpclassify_d)                                    \
+    X(native_accessor, __cccc_fpclassify_l)                                    \
     X(native_accessor, __cccc_flt_rounds)                                      \
     X(native_accessor, __cccc_issignaling_f)                                   \
     X(native_accessor, __cccc_issignaling_d)                                   \

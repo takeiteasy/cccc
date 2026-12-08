@@ -44,14 +44,17 @@ not yet implemented.
 
 #### Math Predicates
 
-These are lowered to equivalent arithmetic comparisons at parse time.
+`x` has a floating type, evaluated once; a constant `x` folds. The `<math.h>`
+classification macros use these builtins, and also take an integer.
 
 | Builtin | Description |
 |---------|-------------|
 | `__builtin_isnan(x)` | Non-zero if `x` is NaN |
 | `__builtin_isinf(x)` | Non-zero if `x` is infinite |
 | `__builtin_isfinite(x)` | Non-zero if `x` is finite (not NaN, not infinite) |
-| `__builtin_signbit(x)` | Non-zero if `x` is negative |
+| `__builtin_isnormal(x)` | Non-zero if `x` is normal (not zero, subnormal, infinite or NaN) |
+| `__builtin_signbit(x)` | Non-zero if the sign bit of `x` is set |
+| `__builtin_fpclassify(nan, inf, normal, subnormal, zero, x)` | The argument matching the class of `x` |
 
 #### Compiler Introspection
 
@@ -221,7 +224,7 @@ CCCC provides the C23 library headers and `<dlfcn.h>`. POSIX headers (`<unistd.h
 | `<float.h>` | ✓ | Correct single-precision (`FLT_*`) values distinct from `DBL_*`/`LDBL_*`, and `FLT16_*` for `_Float16` from C23. [^n10] |
 | `<limits.h>` | ✓ | Full `CHAR_BIT`/`SCHAR_*`/`UCHAR_MAX`/`SHRT_*`/`INT_*`/`LONG_*`/`LLONG_*`/`BITINT_MAXWIDTH` set, plus `CHAR_MIN`/`CHAR_MAX` defined in terms of `SCHAR_MIN`/`SCHAR_MAX` -- plain `char` is signed on every CCCC platform (`ty_char`, `src/core/type.c`), and `-c=native` unconditionally forwards `-fsigned-char` to the host `cc`, so this holds on both the VM and native paths. [^n11] |
 | `<locale.h>` | ✓ | Host locale APIs registered (`setlocale`, `localeconv`, `struct lconv`). `LC_*` category constants use CCCC's own canonical numbering (`ALL`=0/`COLLATE`=1/`CTYPE`=2/`MONETARY`=3/`NUMERIC`=4/`TIME`=5), translated to the host's real values by `wrap_setlocale` (`src/stdlib/locale.c`) before calling the host `setlocale()`. [^n12] |
-| `<math.h>` | ✓ | Full C99 function set registered; C23 IEC 60559:2020 interchange/classification functions (`fmaximum`/`fminimum` family, `totalorder`/`totalordermag`, `canonicalize`, `getpayload`/`setpayload`/`setpayloadsig`, `llogb`, `fromfp`/`ufromfp`/`fromfpx`/`ufromfpx`, `issignaling`/`iseqsig`/`iscanonical`) implemented as software bit-pattern functions, not FFI -- several are absent from Darwin's libm entirely and glibc only gained `fmaximum`/`fminimum` in 2.35; `isnan`/`isinf`/`signbit`/`fpclassify`/`isnormal`/`isfinite` are real bit-pattern functions dispatched via `_Generic` (`isnan`/`isinf` used to be undefined identifiers referenced by other macros, and `signbit`/`fpclassify`/`isnormal` were semantically wrong -- e.g. `signbit(-0.0)` was false). [^n13] |
+| `<math.h>` | ✓ | Full C99 function set registered; C23 IEC 60559:2020 interchange/classification functions (`fmaximum`/`fminimum` family, `totalorder`/`totalordermag`, `canonicalize`, `getpayload`/`setpayload`/`setpayloadsig`, `llogb`, `fromfp`/`ufromfp`/`fromfpx`/`ufromfpx`, `issignaling`/`iseqsig`/`iscanonical`) implemented as software bit-pattern functions, not FFI -- several are absent from Darwin's libm entirely and glibc only gained `fmaximum`/`fminimum` in 2.35; `isnan`/`isinf`/`signbit`/`fpclassify`/`isnormal`/`isfinite` are type-generic builtins. [^n13] |
 | `<setjmp.h>` | ✓ | CCCC-specific implementation for VM calling convention. [^n16] |
 | `<signal.h>` | ✓ | `signal()`, `raise()`, `sig_atomic_t`, `SIG_DFL`/`SIG_IGN`/`SIG_ERR` and the signal-number macros (`SIGHUP`, `SIGINT`, `SIGSEGV`, ...), `#ifdef __APPLE__`-guarded per-platform values (Darwin and Linux signal numbers diverge past the common 1-15 core). [^n17] |
 | `<stdarg.h>` | ✓ | CCCC-specific implementation for the VM calling convention: `va_list` is a struct tracking position in the register-spill and stack-overflow regions, and `va_start`/`va_arg` expand to VM-ABI pointer arithmetic over `__builtin_frame_address(0)`; `va_start(ap)` without `last` is accepted in C23. [^n19] |

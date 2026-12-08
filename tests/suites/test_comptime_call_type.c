@@ -3,6 +3,7 @@
 // An expression holding a comptime call takes its type from what the call
 // expands to.
 
+#include <math.h>
 #include <stdarg.h>
 
 struct ct_pair {
@@ -91,6 +92,8 @@ int ct_take(int n, ...) {
 }
 
 double ct_double = 2.75;
+int    ct_global_finite = isfinite(half());
+int    ct_sized_finite[isfinite(half()) + 1];
 int    ct_int_double(double d) { return (int)d; }
 struct ct_pair ct_sum(struct ct_pair p) { return p; }
 struct ct_pair ct_return_pair(void) { return pair(); }
@@ -115,4 +118,16 @@ int ct_return_narrowed(void) { return half(); }
 [[cccc::test]] void range_initializer(void) {
     int a[4] = {[0 ... 3] = half()};
     AssertEq(a[0] + a[3], 4);
+}
+
+[[cccc::test]] void classification(void) {
+    AssertEq(isnan(half()) || isinf(half()) || signbit(half()), 0);
+    AssertEq(isfinite(half()) && isnormal(fl()), 1);
+    AssertEq(fpclassify(half()), FP_NORMAL);
+    AssertEq(fpclassify(fl()), FP_NORMAL);
+    AssertEq(isnan(arr()[0]) + isinf(fl() * 2), 0);
+    AssertEq(__builtin_fpclassify(10, 11, 12, 13, 14, fl() - fl()), 14);
+    AssertEq(isnan(two()) + isinf(two() + 1), 0);
+    AssertEq(ct_global_finite, 1);
+    AssertEq(sizeof ct_sized_finite / sizeof ct_sized_finite[0], 2);
 }

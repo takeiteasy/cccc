@@ -376,6 +376,163 @@ Node *unary(VirtualMachine *vm, Token **rest, Token *tok) {
     return postfix(vm, rest, tok);
 }
 
+typedef enum { FPC_ISNAN, FPC_ISINF, FPC_SIGNBIT, FPC_CLASSIFY } FpClass;
+typedef enum { FPW_FLOAT, FPW_DOUBLE, FPW_LDOUBLE } FpWidth;
+
+// include/math.h's FP_* values, in __builtin_fpclassify's argument order.
+enum {
+    CCCC_FP_INFINITE = 1,
+    CCCC_FP_NAN,
+    CCCC_FP_NORMAL,
+    CCCC_FP_SUBNORMAL,
+    CCCC_FP_ZERO
+};
+static const int fp_codes[5] = {CCCC_FP_NAN, CCCC_FP_INFINITE, CCCC_FP_NORMAL,
+                                CCCC_FP_SUBNORMAL, CCCC_FP_ZERO};
+
+static const char *fpclass_builtin_name(FpClass row) {
+    static const char *const names[] = {"isnan", "isinf", "signbit",
+                                        "fpclassify"};
+    return names[row];
+}
+
+#define FPC_APPLY(row, x)                                                      \
+    ((row) == FPC_ISNAN     ? !!isnan(x)                                       \
+     : (row) == FPC_ISINF   ? !!isinf(x)                                       \
+     : (row) == FPC_SIGNBIT ? !!signbit(x)                                     \
+     : fpclassify(x) == FP_NAN       ? CCCC_FP_NAN                             \
+     : fpclassify(x) == FP_INFINITE  ? CCCC_FP_INFINITE                        \
+     : fpclassify(x) == FP_SUBNORMAL ? CCCC_FP_SUBNORMAL                       \
+     : fpclassify(x) == FP_ZERO      ? CCCC_FP_ZERO                            \
+                                     : CCCC_FP_NORMAL)
+
+// The classification function for one width, declared in the program on first
+// use so that -c=native emits its shim.
+static Obj *fpclass_function(VirtualMachine *vm, FpClass row, FpWidth width) {
+    char *name = arena_format(vm, "__cccc_%s_%c", fpclass_builtin_name(row),
+                              "fdl"[width]);
+    Scope *file = vm->compiler.in_macro_mode ? vm->compiler.macro_file_scope
+                                             : vm->compiler.runtime_file_scope;
+    if (!file)
+        file = vm->compiler.scope;
+    VarScopeNode *found = hashmap_get(&file->var_map, name);
+    if (found && ((VarScope *)found)->var)
+        return ((VarScope *)found)->var;
+
+    register_fpclass_functions(vm); // there even under --no-stdlib
+    Type *ty   = func_type(vm, ty_int);
+    ty->params = copy_type(vm, width == FPW_FLOAT    ? ty_float
+                               : width == FPW_DOUBLE ? ty_double
+                                                     : ty_ldouble);
+    Scope *saved       = vm->compiler.scope;
+    vm->compiler.scope = file;
+    Obj *fn            = new_gvar(vm, name, (int)strlen(name), ty);
+    vm->compiler.scope = saved;
+    fn->is_function    = true;
+    fn->is_definition  = false;
+    return fn;
+}
+
+// A call to the classification function for arg's type, folded when arg is
+// constant. A comptime call as arg is left for cc_retype_fpclass.
+static Node *fpclass_call(VirtualMachine *vm, FpClass row, Node *arg,
+                          Token *tok) {
+    add_type(vm, arg);
+    bool    pending = is_dependent(arg->ty);
+    FpWidth width   = FPW_DOUBLE;
+    if (!pending) {
+        if (!is_flonum(arg->ty) && !is_float16(arg->ty) && !is_decimal(arg->ty))
+            error_tok(vm, tok,
+                      "non-floating-point argument in call to '__builtin_%s'",
+                      fpclass_builtin_name(row));
+        if (arg->ty->kind == TY_FLOAT || is_float16(arg->ty))
+            width = FPW_FLOAT;
+        else if (arg->ty->kind == TY_LDOUBLE)
+            width = FPW_LDOUBLE;
+        arg = new_cast(vm, arg,
+                       width == FPW_FLOAT    ? ty_float
+                       : width == FPW_DOUBLE ? ty_double
+                                             : ty_ldouble);
+        if (is_const_expr(vm, arg)) {
+            double x   = eval_double(vm, arg);
+            float  f   = (float)x;
+            Node  *num = new_num(vm,
+                                 width == FPW_FLOAT ? FPC_APPLY(row, f)
+                                                    : FPC_APPLY(row, x),
+                                 tok);
+            num->ty    = ty_int;
+            return num;
+        }
+    }
+    Obj *fn = fpclass_function(vm, row, width);
+    // A pending call may turn out to be any width.
+    if (pending) {
+        fpclass_function(vm, row, FPW_FLOAT);
+        fpclass_function(vm, row, FPW_LDOUBLE);
+    } else {
+        fn->is_used = true;
+    }
+    Node *node = new_unary(vm, ND_FUNCALL, new_var_node(vm, fn, tok), tok);
+    node->func_ty = fn->ty;
+    node->ty      = ty_int;
+    node->args    = arg;
+    add_type(vm, node->lhs);
+    if (pending)
+        node_misc_mut(vm, node)->pending_fpclass = row + 1;
+    return node;
+}
+
+Node *cc_retype_fpclass(VirtualMachine *vm, Node *call) {
+    FpClass row = node_misc(call)->pending_fpclass - 1;
+    Node   *out = fpclass_call(vm, row, call->args, call->tok);
+    out->next   = call->next;
+    return out;
+}
+
+// __builtin_fpclassify(nan, inf, normal, subnormal, zero, x)
+static Node *builtin_fpclassify(VirtualMachine *vm, Token **rest, Token *tok) {
+    Token *start = tok;
+    tok          = skip(vm, tok->next, "(");
+    Node *codes[5];
+    bool  standard = true;
+    for (int i = 0; i < 5; i++) {
+        codes[i] = new_cast(vm, assign(vm, &tok, tok), ty_int);
+        standard = standard && is_const_expr(vm, codes[i]) &&
+                   eval(vm, codes[i]) == fp_codes[i];
+        tok      = skip(vm, tok, ",");
+    }
+    Node *arg   = assign(vm, &tok, tok);
+    *rest       = skip(vm, tok, ")");
+    Node *class = fpclass_call(vm, FPC_CLASSIFY, arg, start);
+    if (standard)
+        return class;
+
+    if (class->kind == ND_NUM) {
+        for (int i = 0; i < 5; i++)
+            if (class->val == fp_codes[i])
+                return codes[i];
+    }
+    if (!vm->compiler.current_fn)
+        error_tok(vm, start, "initializer element is not a compile-time "
+                             "constant");
+    Obj  *tmp    = new_lvar(vm, "", 0, ty_int);
+    Node *result = codes[4];
+    for (int i = 3; i >= 0; i--) {
+        Node *cond = new_node(vm, ND_COND, start);
+        node_ctl_mut(vm, cond)->cond =
+            new_binary(vm, ND_EQ, new_var_node(vm, tmp, start),
+                       new_num(vm, fp_codes[i], start), start);
+        node_ctl_mut(vm, cond)->then = codes[i];
+        node_ctl_mut(vm, cond)->els  = result;
+        result = cond;
+    }
+    Node *set = new_binary(vm, ND_ASSIGN, new_var_node(vm, tmp, start), class,
+                           start);
+    Node *node = new_binary(vm, ND_COMMA, set, result, start);
+    add_type(vm, node);
+    return node;
+}
+
 static VarScope *declare_runtime_extern(VirtualMachine *vm, Obj *ext) {
     Obj   *var   = new_gvar(vm, ext->name, (int)strlen(ext->name), ext->ty);
     Scope *saved = vm->compiler.scope;
@@ -1515,7 +1672,7 @@ Node *call_check_arg(VirtualMachine *vm, CallCheck *cc, Node *arg, Token *tok) {
         // arguments are promoted to double.
         if (is_dependent(arg->ty)) {
             arg      = new_cast(vm, arg, ty_comptime);
-            arg->val = 1; // promoted by cc_retype
+            arg->val = CC_OPEN_PROMOTE;
         } else if (arg->ty->kind == TY_FLOAT)
             arg = new_cast(vm, arg, ty_double);
     }
@@ -1546,7 +1703,7 @@ void call_check_end(VirtualMachine *vm, CallCheck *cc, Token *tok, Node *tail) {
 // Runs call_validate now, or from cc_retype when an argument has not expanded.
 void cc_validate_call(VirtualMachine *vm, Node *call) {
     for (Node *a = call->args; a; a = a->next)
-        if (cc_expr_contains_macro_call(a)) {
+        if (is_dependent(a->ty) || cc_expr_contains_macro_call(a)) {
             call->validate_after_expansion = true;
             return;
         }
@@ -2686,63 +2843,45 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         return node;
     }
 
-    // __builtin_isnan(x) -> x != x
-    if (equal(tok, "__builtin_isnan")) {
+    static const struct {
+        const char *name;
+        FpClass     row;
+        NodeKind    test; // compares fpclassify's result with FP_NORMAL
+    } classify[] = {
+        {"__builtin_isnan", FPC_ISNAN, 0},
+        {"__builtin_isinf", FPC_ISINF, 0},
+        {"__builtin_signbit", FPC_SIGNBIT, 0},
+        {"__builtin_isfinite", FPC_CLASSIFY, ND_LE},
+        {"__builtin_isnormal", FPC_CLASSIFY, ND_EQ},
+    };
+    for (size_t i = 0; i < sizeof(classify) / sizeof(*classify); i++) {
+        if (!equal(tok, (char *)classify[i].name))
+            continue;
         tok       = skip(vm, tok->next, "(");
         Node *arg = assign(vm, &tok, tok);
         *rest     = skip(vm, tok, ")");
-        // PLACEHOLDER: arg is evaluated twice; should use a temp for
-        // side-effecting exprs
-        Node *node = new_binary(vm, ND_NE, arg, arg, start);
+        Node *node = fpclass_call(vm, classify[i].row, arg, start);
+        if (classify[i].test)
+            node = new_binary(vm, classify[i].test,
+                              new_num(vm, CCCC_FP_NORMAL, start), node, start);
         return node;
     }
 
-    // __builtin_isinf(x) -> x == HUGE_VAL || x == -HUGE_VAL
-    if (equal(tok, "__builtin_isinf")) {
-        tok            = skip(vm, tok->next, "(");
-        Node *arg      = assign(vm, &tok, tok);
-        *rest          = skip(vm, tok, ")");
-        Node *huge     = new_node(vm, ND_NUM, start);
-        node_lit_mut(vm, huge)->fval = HUGE_VAL;
-        huge->ty       = ty_double;
-        Node *neg_huge = new_unary(vm, ND_NEG, huge, start);
-        // PLACEHOLDER: arg is evaluated twice; should use a temp for
-        // side-effecting exprs
-        Node *eq_pos = new_binary(vm, ND_EQ, arg, huge, start);
-        Node *eq_neg = new_binary(vm, ND_EQ, arg, neg_huge, start);
-        Node *node   = new_binary(vm, ND_LOGOR, eq_pos, eq_neg, start);
-        return node;
-    }
+    if (equal(tok, "__builtin_fpclassify"))
+        return builtin_fpclassify(vm, rest, tok);
 
-    // __builtin_isfinite(x) -> !(x != x || x == HUGE_VAL || x == -HUGE_VAL)
-    if (equal(tok, "__builtin_isfinite")) {
-        tok            = skip(vm, tok->next, "(");
-        Node *arg      = assign(vm, &tok, tok);
-        *rest          = skip(vm, tok, ")");
-        Node *huge     = new_node(vm, ND_NUM, start);
-        node_lit_mut(vm, huge)->fval = HUGE_VAL;
-        huge->ty       = ty_double;
-        Node *neg_huge = new_unary(vm, ND_NEG, huge, start);
-        // PLACEHOLDER: arg is evaluated multiple times; should use a temp
-        Node *nan_check = new_binary(vm, ND_NE, arg, arg, start);
-        Node *inf_pos   = new_binary(vm, ND_EQ, arg, huge, start);
-        Node *inf_neg   = new_binary(vm, ND_EQ, arg, neg_huge, start);
-        Node *inf_check = new_binary(vm, ND_LOGOR, inf_pos, inf_neg, start);
-        Node *any       = new_binary(vm, ND_LOGOR, nan_check, inf_check, start);
-        Node *node      = new_unary(vm, ND_NOT, any, start);
-        return node;
-    }
-
-    // __builtin_signbit(x) -> x < 0
-    if (equal(tok, "__builtin_signbit")) {
-        tok        = skip(vm, tok->next, "(");
-        Node *arg  = assign(vm, &tok, tok);
-        *rest      = skip(vm, tok, ")");
-        Node *zero = new_node(vm, ND_NUM, start);
-        node_lit_mut(vm, zero)->fval = 0.0;
-        zero->ty   = ty_double;
-        Node *node = new_binary(vm, ND_LT, arg, zero, start);
-        return node;
+    // <math.h>'s classification macros also take an integer.
+    if (equal(tok, "__cccc_floating")) {
+        tok       = skip(vm, tok->next, "(");
+        Node *arg = assign(vm, &tok, tok);
+        *rest     = skip(vm, tok, ")");
+        add_type(vm, arg);
+        if (is_dependent(arg->ty)) {
+            arg      = new_cast(vm, arg, ty_comptime);
+            arg->val = CC_OPEN_FLOATING;
+            return arg;
+        }
+        return is_integer(arg->ty) ? new_cast(vm, arg, ty_double) : arg;
     }
 
     // __builtin_expect(exp, c) -> exp (branch prediction hint, ignored for now)

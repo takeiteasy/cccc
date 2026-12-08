@@ -10,6 +10,13 @@ static void need_handler(VirtualMachine *vm, Token *tok) {
     error_tok(vm, tok, "internal error: comptime is not available");
 }
 
+static bool args_contain_macro_call(Node *arg) {
+    for (; arg; arg = arg->next)
+        if (cc_expr_contains_macro_call(arg))
+            return true;
+    return false;
+}
+
 bool cc_expr_contains_macro_call(Node *node) {
     if (!node)
         return false;
@@ -19,7 +26,8 @@ bool cc_expr_contains_macro_call(Node *node) {
            cc_expr_contains_macro_call(node->rhs) ||
            cc_expr_contains_macro_call(node_ctl(node)->cond) ||
            cc_expr_contains_macro_call(node_ctl(node)->then) ||
-           cc_expr_contains_macro_call(node_ctl(node)->els);
+           cc_expr_contains_macro_call(node_ctl(node)->els) ||
+           args_contain_macro_call(node->args);
 }
 
 // A call passes every fixed parameter, and more only to a variadic macro.

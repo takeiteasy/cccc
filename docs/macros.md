@@ -67,7 +67,7 @@ earlier, so a call there is a compile error:
 | Needs the type while parsing | Example |
 |---|---|
 | `sizeof`, `_Alignof`, `typeof`, `auto` | `auto x = half();` |
-| `_Generic`, `__builtin_classify_type`, and `isnan`, `isinf`, `isfinite`, `signbit`, `fpclassify` | `isnan(half())` |
+| `_Generic` and macros built on it (`issignaling`, `<tgmath.h>`), `__builtin_classify_type` | `_Generic(half(), double: 1)` |
 | Brace elision into a struct or union, unless the value is a bare call | `{two() + 1, 2}` |
 | `switch` condition | `switch (two())` |
 | Left operand of `?:` with no middle operand, either side of `<=>` | `two() ?: 1` |

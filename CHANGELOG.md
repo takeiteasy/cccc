@@ -7,6 +7,16 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Added: `__builtin_isnormal` and `__builtin_fpclassify`.
+
+- Fixed: `isnan`, `isinf`, `isfinite`, `isnormal`, `signbit` and `fpclassify` take a comptime call without a cast.
+
+- Fixed: `__builtin_isnan`, `__builtin_isinf` and `__builtin_isfinite` evaluate their argument once, and `__builtin_signbit` is set for `-0.0` and negative NaN.
+
+- Changed: `__builtin_isnan` and its relatives reject an integer argument, as gcc and clang do; the `<math.h>` macros still take one.
+
+- Fixed: under `-c=native`, classifying a `long double` outside the range of `double` is right on Linux.
+
 - Fixed: assigning, initializing, returning, casting or passing a comptime call is checked after the call expands, so an incompatible type is a compile error instead of a garbage value, and `-Wconversion`, `-Wformat` and `-Wfloat-equal` apply to it.
 
 - Fixed: in a REPL session and `:reload`, comptime code that runs while a line is parsed (an array size, an enumerator, an attribute handler, a member hook) works instead of being refused.

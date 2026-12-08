@@ -54,32 +54,21 @@ static const struct {
     {"__cccc_stderr", CCCC_SHIM_native_accessor___cccc_stderr},
     {"__cccc_errno_ptr", CCCC_SHIM_native_accessor___cccc_errno_ptr},
 
-    // #1021: include/math.h's isnan/isinf/signbit/fpclassify are themselves
-    // #defined as `_Generic((x), float: __cccc_isnan_f, default:
-    // __cccc_isnan_d)(x)` etc -- a shim body that read the plain macro name
-    // would, once math.h's replayed #include brings that definition into
-    // scope, expand right back into a call to itself (infinite recursion),
-    // the same trap FLT_ROUNDS sits in below. __builtin_{isnan,isinf,
-    // signbit} are portable clang/gcc intrinsics with no such indirection.
-    // __builtin_fpclassify takes the FP_* class codes as arguments and
-    // returns whichever one matches. Every call site comparing against
-    // FP_INFINITE/FP_NAN/FP_NORMAL/FP_SUBNORMAL/FP_ZERO was already
-    // constant-folded to CCCC's OWN numeric values (include/math.h:23-27)
-    // at guest compile time, baked into the emitted TU as plain integer
-    // literals -- so the shim must return CCCC's numbering regardless of
-    // which <math.h> the shim's own text ends up seeing (confirmed the two
-    // can genuinely differ: real macOS FP_ZERO is 3, not CCCC's 5).
-    // Spelled as literals here, not the FP_* macro names, so this stays
-    // correct even on a platform where a real host <math.h>'s FP_* values
-    // don't match CCCC's own.
+    // Behind __builtin_isnan and friends. fpclassify returns CCCC's own FP_*
+    // numbering, spelled as literals: the host's <math.h> may number the
+    // classes differently, and guest comparisons were folded against CCCC's.
     {"__cccc_isnan_f", CCCC_SHIM_native_accessor___cccc_isnan_f},
     {"__cccc_isnan_d", CCCC_SHIM_native_accessor___cccc_isnan_d},
+    {"__cccc_isnan_l", CCCC_SHIM_native_accessor___cccc_isnan_l},
     {"__cccc_isinf_f", CCCC_SHIM_native_accessor___cccc_isinf_f},
     {"__cccc_isinf_d", CCCC_SHIM_native_accessor___cccc_isinf_d},
+    {"__cccc_isinf_l", CCCC_SHIM_native_accessor___cccc_isinf_l},
     {"__cccc_signbit_f", CCCC_SHIM_native_accessor___cccc_signbit_f},
     {"__cccc_signbit_d", CCCC_SHIM_native_accessor___cccc_signbit_d},
+    {"__cccc_signbit_l", CCCC_SHIM_native_accessor___cccc_signbit_l},
     {"__cccc_fpclassify_f", CCCC_SHIM_native_accessor___cccc_fpclassify_f},
     {"__cccc_fpclassify_d", CCCC_SHIM_native_accessor___cccc_fpclassify_d},
+    {"__cccc_fpclassify_l", CCCC_SHIM_native_accessor___cccc_fpclassify_l},
     // #1021: include/float.h:73 defines `FLT_ROUNDS` itself as a call to
     // this shim (`#define FLT_ROUNDS (__cccc_flt_rounds())`) -- so a body
     // reading FLT_ROUNDS would textually expand right back into a call to

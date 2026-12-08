@@ -755,6 +755,8 @@ bool is_flonum(Type *ty);
 Node *new_cast(VirtualMachine *vm, Node *expr, Type *ty);
 void  cc_reject_dependent(VirtualMachine *vm, Node *node);
 Node *cc_find_dependent_call(Node *node);
+// `val` of an ND_CAST to ty_comptime: unary `+` when zero.
+enum { CC_OPEN_PROMOTE = 1, CC_OPEN_FLOATING };
 Node *cc_retype(VirtualMachine *vm, Node *node);
 Node *cc_unary_plus(VirtualMachine *vm, Node *operand, Token *tok);
 Node *cc_unary_negate(VirtualMachine *vm, Node *operand, Token *tok);
@@ -1095,6 +1097,8 @@ void call_check_end(VirtualMachine *vm, CallCheck *cc, Token *tok, Node *tail);
 void call_validate(VirtualMachine *vm, Node *fn, Type *ty, Node *args,
                    Token *tok);
 void cc_validate_call(VirtualMachine *vm, Node *call);
+// Finishes a classification builtin whose argument was a comptime call.
+Node *cc_retype_fpclass(VirtualMachine *vm, Node *call);
 Node *call_finish(VirtualMachine *vm, Node *fn, Type *ty, Node *args,
                   Token *tok, bool deferred, bool ret_buffer);
 
@@ -1734,6 +1738,7 @@ void register_locale_functions(VirtualMachine *vm);
 // exit() after the guest's atexit handlers and destructors have run.
 void cccc_guest_exit(int status);
 void register_math_functions(VirtualMachine *vm);
+void register_fpclass_functions(VirtualMachine *vm);
 void register_complex_functions(VirtualMachine *vm);
 void register_errno_functions(VirtualMachine *vm);
 void register_threads_functions(VirtualMachine *vm);

@@ -1441,6 +1441,9 @@ typedef struct NodeMisc {
     // plus one, and the argument number for AGGR_ARG.
     uint8_t pending_conv;
     int     pending_arg;
+    // Classification builtin of a comptime call that has not expanded: its
+    // FpClass plus one.
+    uint8_t pending_fpclass;
 } NodeMisc;
 
 /*!

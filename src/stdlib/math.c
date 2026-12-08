@@ -248,6 +248,22 @@ CCCC_STRET_WRAP(__sincospif_stret, float, struct __float2)
 #endif
 
 // Register all math.h functions
+// Behind __builtin_isnan and friends. long double is double in the VM.
+void register_fpclass_functions(VirtualMachine *vm) {
+#define CCCC_REG_FPCLASS(name)                                                 \
+    cc_register_cfunc_ex(vm, "__cccc_" #name "_f", (void *)cccc_##name##_f, 1, \
+                         0, 0b1);                                              \
+    cc_register_cfunc_ex(vm, "__cccc_" #name "_d", (void *)cccc_##name##_d, 1, \
+                         0, 0b1);                                              \
+    cc_register_cfunc_ex(vm, "__cccc_" #name "_l", (void *)cccc_##name##_d, 1, \
+                         0, 0b1);
+    CCCC_REG_FPCLASS(isnan)
+    CCCC_REG_FPCLASS(isinf)
+    CCCC_REG_FPCLASS(signbit)
+    CCCC_REG_FPCLASS(fpclassify)
+#undef CCCC_REG_FPCLASS
+}
+
 void register_math_functions(VirtualMachine *vm) {
     // Basic operations
     cc_register_cfunc_ex(vm, "fabs", (void *)fabs, 1, 1, 0b1);
@@ -593,19 +609,7 @@ void register_math_functions(VirtualMachine *vm) {
     cc_register_cfunc_ex(vm, "__cccc_iseqsig_d", (void *)cccc_iseqsig_d, 2, 0,
                          0b11);
 
-    // Classification macro backing functions (#778)
-    cc_register_cfunc_ex(vm, "__cccc_isnan_f", (void *)cccc_isnan_f, 1, 0, 0b1);
-    cc_register_cfunc_ex(vm, "__cccc_isnan_d", (void *)cccc_isnan_d, 1, 0, 0b1);
-    cc_register_cfunc_ex(vm, "__cccc_isinf_f", (void *)cccc_isinf_f, 1, 0, 0b1);
-    cc_register_cfunc_ex(vm, "__cccc_isinf_d", (void *)cccc_isinf_d, 1, 0, 0b1);
-    cc_register_cfunc_ex(vm, "__cccc_signbit_f", (void *)cccc_signbit_f, 1, 0,
-                         0b1);
-    cc_register_cfunc_ex(vm, "__cccc_signbit_d", (void *)cccc_signbit_d, 1, 0,
-                         0b1);
-    cc_register_cfunc_ex(vm, "__cccc_fpclassify_f", (void *)cccc_fpclassify_f,
-                         1, 0, 0b1);
-    cc_register_cfunc_ex(vm, "__cccc_fpclassify_d", (void *)cccc_fpclassify_d,
-                         1, 0, 0b1);
+    register_fpclass_functions(vm);
 #ifdef __APPLE__
     cc_register_cfunc_ex(vm, "__sincos_stret", (void *)wrap__sincos_stret, 1, 0,
                          0b1);

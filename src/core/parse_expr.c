@@ -1707,6 +1707,8 @@ int64_t classify_type_code(Type *ty) {
 Node *cc_retype(VirtualMachine *vm, Node *node) {
     if (node->kind == ND_CAST && node_misc(node)->pending_conv)
         return cc_settle_conversion(vm, node);
+    if (node->kind == ND_FUNCALL && node_misc(node)->pending_fpclass)
+        return cc_retype_fpclass(vm, node);
     if (node->validate_after_expansion) {
         node->validate_after_expansion = false;
         call_validate(vm, node->lhs, node->func_ty, node->args, node->tok);
@@ -1771,13 +1773,15 @@ Node *cc_retype(VirtualMachine *vm, Node *node) {
         case ND_MEMBER:
             out = cc_member_ref(vm, l, tok);
             break;
-        // A conversion left open: unary `+`, or with `val` set the default
-        // argument promotions.
+        // A conversion left open, which one being in `val`.
         case ND_CAST:
-            out = !node->val ? cc_unary_plus(vm, l, tok)
-                  : l->ty->kind == TY_FLOAT
-                      ? new_cast(vm, l, ty_double)
-                      : promote_operand(vm, l);
+            if (node->val == CC_OPEN_FLOATING)
+                out = is_integer(l->ty) ? new_cast(vm, l, ty_double) : l;
+            else if (node->val == CC_OPEN_PROMOTE)
+                out = l->ty->kind == TY_FLOAT ? new_cast(vm, l, ty_double)
+                                              : promote_operand(vm, l);
+            else
+                out = cc_unary_plus(vm, l, tok);
             break;
         default:
             node->ty = NULL;
