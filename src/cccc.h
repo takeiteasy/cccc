@@ -524,6 +524,7 @@ typedef enum {
     CCCC_WARN_EMPTY_DECLARATION =
         (1ULL << 27), // a declaration that declares nothing; on by default,
                       // named missing-declarations as in clang
+    CCCC_WARN_TENTATIVE_DEFINITION_ARRAY = (1ULL << 28), // on by default
     CCCC_WARN_DUPLICATED_BRANCHES = (1ULL << 30), // identical then/else bodies
     CCCC_WARN_DUPLICATED_COND =
         (1ULL << 31), // same condition repeated in if/else-if chain
@@ -636,7 +637,8 @@ typedef enum {
     ((uint64_t)CCCC_WARN_UNKNOWN_ATTRIBUTES |                                  \
      (uint64_t)CCCC_WARN_INCOMPATIBLE_POINTER_TYPES |                          \
      (uint64_t)CCCC_WARN_DESIGNATED_INIT |                                     \
-     (uint64_t)CCCC_WARN_EMPTY_DECLARATION)
+     (uint64_t)CCCC_WARN_EMPTY_DECLARATION |                                   \
+     (uint64_t)CCCC_WARN_TENTATIVE_DEFINITION_ARRAY)
 #define CCCC_WARN_ERROR_BY_DEFAULT                                             \
     ((uint64_t)CCCC_WARN_INCOMPATIBLE_POINTER_TYPES)
 

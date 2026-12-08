@@ -1,6 +1,6 @@
 # Warnings and Diagnostics
 
-gcc/clang-style warning categories. Everything is off by default except `-Wunknown-attributes`, `-Wdesignated-init`, the empty-declaration half of `-Wmissing-declarations` and `-Wincompatible-pointer-types`, which is an error (`-Wno-error=incompatible-pointer-types` makes it a warning).
+gcc/clang-style warning categories. Everything is off by default except `-Wunknown-attributes`, `-Wdesignated-init`, `-Wtentative-definition-array`, the empty-declaration half of `-Wmissing-declarations` and `-Wincompatible-pointer-types`, which is an error (`-Wno-error=incompatible-pointer-types` makes it a warning).
 
 Warnings inside cccc's own headers, including `testing.h`, are not reported. Neither are `-Wpedantic` warnings for what their macros expand to in your code. Headers of your own warn as usual.
 
@@ -140,6 +140,7 @@ Group: **A** is in `-Wall`, **E** in `-Wextra`, **D** on by default, blank is st
 | `nonnull` | A | A null argument to a `nonnull` parameter, or null returned from `returns_nonnull` ([attributes-nonnull.md](attributes-nonnull.md)) |
 | `maybe-nonnull` | | The same, but only on some paths or via a function that may return null; higher false-positive rate |
 | `sentinel` | A | Missing or non-pointer-typed `NULL` sentinel ([attributes-gnu.md](attributes-gnu.md#sentinel)) |
+| `tentative-definition-array` | D | A file-scope array is never given a size (`int a[];`), so it has one element |
 | `designated-init` | D | Positional initializer for a `designated_init` struct ([attributes-gnu.md](attributes-gnu.md#designated_init)) |
 | `native-name-collision` | A | `-m`/`-c=native`/`-c=generated`: a header-exposed enumerator collides with a file-scope identifier in a unit that does not include that header. Points at the declaration and the header, since the host compiler's own message names a deleted temp file |
 

@@ -118,6 +118,7 @@ static const WarningInfo warning_infos[] = {
     {"excess-init", CCCC_WARN_EXCESS_INIT, false},
     {"auto-declarator", CCCC_WARN_AUTO_DECLARATOR, false},
     {"pointer-sign", CCCC_WARN_POINTER_SIGN, false},
+    {"tentative-definition-array", CCCC_WARN_TENTATIVE_DEFINITION_ARRAY, false},
     {"all", CCCC_WARN_ALL, true},
     {"extra", CCCC_WARN_EXTRA, true},
 };

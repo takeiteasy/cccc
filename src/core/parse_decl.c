@@ -2424,12 +2424,20 @@ Obj *parse(VirtualMachine *vm, Token *tok) {
     scan_globals(vm);
     // A later REPL unit may still complete the type.
     if (!vm->compiler.allow_fn_redefinition)
-        for (Obj *var = vm->compiler.globals; var; var = var->next)
-            if (!var->is_function && var->is_definition &&
-                (var->ty->kind == TY_STRUCT || var->ty->kind == TY_UNION) &&
+        for (Obj *var = vm->compiler.globals; var; var = var->next) {
+            if (var->is_function || !var->is_definition)
+                continue;
+            if ((var->ty->kind == TY_STRUCT || var->ty->kind == TY_UNION) &&
                 var->ty->size < 0)
                 error_tok(vm, var->tok, "'%s' has a type that is never completed",
                           var->name);
+            if (var->is_tentative && var->ty->kind == TY_ARRAY &&
+                var->ty->array_len < 0) {
+                warn_tok(vm, var->tok, CCCC_WARN_TENTATIVE_DEFINITION_ARRAY,
+                         "array '%s' assumed to have one element", var->name);
+                var->ty = array_of(vm, var->ty->base, 1);
+            }
+        }
     warn_unused_globals(vm);
 
     // #688: run the flow-sensitive -Wnonnull/-Wmaybe-nonnull pass here,
