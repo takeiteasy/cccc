@@ -96,4 +96,12 @@ last:
     AssertEq(total + more, 14);
 }
 
+static int internal_object = 7;
+extern int internal_object;
+
+[[cccc::test]]
+void test_extern_after_static(void) {
+    AssertEq(internal_object, 7);
+}
+
 #pragma cccc suite end

@@ -1436,12 +1436,21 @@ static void check_object_redecl(VirtualMachine *vm, Obj *prev, Type *ty,
 // either -- the caller must reject `equal(tok,"=") && prev->init_data`
 // before calling this, since by the time this runs prev's fields have
 // already started changing.
-// TODO(#186): `static` after a non-static declaration is not reported.
 static void merge_global_decl(VirtualMachine *vm, Obj *prev, Type *ty,
                               VarAttr *attr, Token *name_tok) {
     if (prev->is_function)
         error_tok(vm, name_tok, "redeclared as a different kind of symbol");
     check_object_redecl(vm, prev, ty, name_tok);
+    // C17 6.2.2p7: `extern` takes the earlier linkage, nothing else may differ.
+    if (attr->is_static && !prev->is_static)
+        error_tok(vm, name_tok,
+                  "static declaration of '%s' follows non-static declaration",
+                  prev->name);
+    if (prev->is_static && !attr->is_static && !attr->is_extern &&
+        !attr->is_constexpr)
+        error_tok(vm, name_tok,
+                  "non-static declaration of '%s' follows static declaration",
+                  prev->name);
     bool is_def_now = !attr->is_extern;
 
     if (is_def_now)

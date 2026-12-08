@@ -59,6 +59,9 @@ parameters' scope.
 |---|---|---|
 | Local or parameter repeated | `int a; int a;` | `redefinition of 'a'` |
 | Variable, function, typedef or enumerator sharing a name | `int g; int g(void);` | `'g' redeclared as a different kind of symbol` |
+| File-scope variable made `static` later | `extern int g; static int g;` | `static declaration of 'g' follows non-static declaration` |
+| `static` variable redeclared without `static` or `extern` | `static int g; int g;` | `non-static declaration of 'g' follows static declaration` |
+| `static` variable, then `extern` | `static int g; extern int g;` | ok, stays `static` |
 | Local, then `extern` | `int a; extern int a;` | `extern declaration of 'a' follows declaration with no linkage` |
 | `extern`, function or file-scope declaration repeated | `extern int a; extern int a;` | ok |
 
