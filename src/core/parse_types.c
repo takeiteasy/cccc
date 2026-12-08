@@ -2140,6 +2140,7 @@ static void struct_members(VirtualMachine *vm, Token **rest, Token *tok,
         bool first = true;
 
         // Anonymous struct member
+        // TODO(#170): a tagged one adds a member, unlike clang and gcc.
         Token *anon_tok = tok;
         if ((basety->kind == TY_STRUCT || basety->kind == TY_UNION) &&
             consume(vm, &tok, tok, ";")) {
