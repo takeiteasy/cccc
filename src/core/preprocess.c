@@ -1167,10 +1167,20 @@ static Token *extract_macro_function(VirtualMachine *vm, Token *tok,
     return body_end ? body_end : tok;
 }
 
+static bool starts_statement(Token *tok) {
+    static const char *const words[] = {"return", "if",       "else",  "while",
+                                        "for",    "do",       "switch", "case",
+                                        "default", "goto",    "break",
+                                        "continue"};
+    for (size_t i = 0; i < sizeof(words) / sizeof(*words); i++)
+        if (equal(tok, words[i]))
+            return true;
+    return false;
+}
+
 // Extract a [[cccc::comptime]] variable declaration (not a function).
 // Extracts tokens up to and including the terminating ';', creates a
 // ComptimeVar entry, and returns the token after the ';'.
-// TODO(#164): a statement is taken for a declaration and silently dropped.
 static Token *extract_comptime_var(VirtualMachine *vm, Token *tok) {
     Token *start = tok;
 
@@ -1179,8 +1189,14 @@ static Token *extract_comptime_var(VirtualMachine *vm, Token *tok) {
     {
         Token *probe       = tok;
         Token *last_ident  = NULL;
+        Token *prev = NULL, *before_name = NULL;
         int    brace_depth = 0, bracket_depth = 0;
         while (probe && probe->kind != TK_EOF) {
+            Token *past = skip_attr_group(probe);
+            if (past != probe) {
+                probe = past;
+                continue;
+            }
             if (equal(probe, "{"))
                 brace_depth++;
             else if (equal(probe, "}"))
@@ -1192,16 +1208,21 @@ static Token *extract_comptime_var(VirtualMachine *vm, Token *tok) {
             else if (brace_depth == 0 && bracket_depth == 0) {
                 if (equal(probe, "=") || equal(probe, ";"))
                     break;
-                if (probe->kind == TK_IDENT)
-                    last_ident = probe;
+                if (probe->kind == TK_IDENT) {
+                    last_ident  = probe;
+                    before_name = prev;
+                }
             }
+            if (bracket_depth == 0)
+                prev = probe;
             probe = probe->next;
         }
-        if (!last_ident) {
-            error_tok(vm, start,
-                      "__attribute__((comptime)): expected variable name");
-            return start;
-        }
+        // A declared name follows its type; `x = 1` and `a.b = 1` do not.
+        if (starts_statement(start) || !before_name ||
+            !(before_name->kind == TK_IDENT || equal(before_name, "}") ||
+              equal(before_name, "*") || equal(before_name, "(") ||
+              equal(before_name, ")") || equal(before_name, ",")))
+            error_tok(vm, start, "[[cccc::comptime]]: expected a declaration");
         name = arena_alloc(&vm->compiler.parser_arena, last_ident->len + 1);
         memcpy(name, last_ident->loc, last_ident->len);
         name[last_ident->len] = '\0';
@@ -5378,7 +5399,12 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
     Token *decl = attr_end;
     while (skip_attr_group(decl) != decl)
         decl = skip_attr_group(decl);
-    if (decl->kind != TK_IDENT)
+    // `f(1);` is a call, not a bodyless function declaration.
+    bool is_call = is_bodyless_comptime_decl &&
+                   comptime_decl_name_tok == decl &&
+                   !is_keyword_name(decl->loc, decl->len) &&
+                   !equal(decl->next->next, "*");
+    if (decl->kind != TK_IDENT || starts_statement(decl) || is_call)
         error_tok(vm, decl, "[[cccc::comptime]]: expected a declaration");
 
     if (is_bodyless_comptime_decl) {
