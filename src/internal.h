@@ -1007,6 +1007,7 @@ Type *unqualified(VirtualMachine *vm, Type *ty);
 Type *flexible_declared_type(Type *ty);
 Type *pointer_to(VirtualMachine *vm, Type *base);
 Type *func_type(VirtualMachine *vm, Type *return_ty);
+bool  type_is_incomplete(Type *ty);
 Type *array_of(VirtualMachine *vm, Type *base, int size);
 int type_alignof(Type *ty);
 Node *promote_operand(VirtualMachine *vm, Node *n);

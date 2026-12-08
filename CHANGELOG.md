@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: an array of incomplete, `void` or function type is an error.
+
 - Changed: a tagged or typedef-name struct or union with no member name no longer adds a member; it warns under `-Wmissing-declarations`. `-fms-extensions` makes it a member.
 
 - Fixed: a struct or union member of incomplete type, `void` or function type is an error, as is a flexible array member that is not last in a struct. A bare `struct tag;` member of an incomplete tag adds no member and warns.

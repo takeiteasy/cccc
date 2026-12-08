@@ -63,7 +63,7 @@ void test_member_completed_later(void) {
     };
 }
 
-[[cccc::test(expect_compile_error = true, error = "field 'a' has incomplete type")]]
+[[cccc::test(expect_compile_error = true, error = "array has incomplete element type")]]
 void test_member_flexible_incomplete_element(void) {
     struct W {
         int n;
@@ -110,6 +110,47 @@ void test_member_without_name(void) {
         int[];
         int b;
     };
+}
+
+// --- array element types ---
+
+[[cccc::test(expect_compile_error = true, error = "array has incomplete element type")]]
+void test_array_of_incomplete_struct(void) {
+    struct N;
+    typedef struct N A[2];
+}
+
+[[cccc::test(expect_compile_error = true, error = "array has incomplete element type")]]
+void test_pointer_to_array_of_incomplete(void) {
+    struct N;
+    struct N (*p)[3];
+}
+
+[[cccc::test(expect_compile_error = true, error = "array has incomplete element type")]]
+void test_zero_length_array_of_incomplete(void) {
+    struct N;
+    struct N a[0];
+}
+
+[[cccc::test(expect_compile_error = true, error = "array has incomplete element type")]]
+void test_array_of_void(void) {
+    void v[3];
+}
+
+[[cccc::test(expect_compile_error = true, error = "array has incomplete element type")]]
+void test_array_of_unsized_arrays(void) {
+    int a[3][];
+}
+
+[[cccc::test(expect_compile_error = true, error = "array has incomplete element type")]]
+void test_array_parameter_of_incomplete(void) {
+    struct N;
+    void f(struct N a[]);
+}
+
+[[cccc::test(expect_compile_error = true, error = "array of functions")]]
+void test_array_of_functions(void) {
+    int f[3](void);
 }
 
 // --- C23 auto ---

@@ -660,6 +660,21 @@ Type *func_type(VirtualMachine *vm, Type *return_ty) {
     return ty;
 }
 
+bool type_is_incomplete(Type *ty) {
+    switch (ty->kind) {
+        case TY_VOID:
+            return true;
+        case TY_ARRAY:
+            return ty->array_len < 0;
+        case TY_STRUCT:
+        case TY_UNION:
+        case TY_ENUM:
+            return ty->size < 0;
+        default:
+            return false;
+    }
+}
+
 Type *array_of(VirtualMachine *vm, Type *base, int len) {
     int sz;
     if (len > 0 && __builtin_mul_overflow(base->size, len, &sz))

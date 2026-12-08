@@ -890,10 +890,20 @@ static bool is_restrict_keyword(Token *tok) {
            equal(tok, "__restrict__");
 }
 
+static void check_element_type(VirtualMachine *vm, Token *tok, Type *ty) {
+    if (vm->compiler.in_type_lookahead)
+        return;
+    if (ty->kind == TY_FUNC)
+        error_tok(vm, tok, "array of functions");
+    if (type_is_incomplete(ty))
+        error_tok(vm, tok, "array has incomplete element type");
+}
+
 // array-dimensions = ("static" | "restrict" | "const" | "volatile" |
 // "_Atomic")* const-expr? "]" type-suffix
 static Type *array_dimensions(VirtualMachine *vm, Token **rest, Token *tok,
                               Type *ty) {
+    Token *start      = tok;
     bool saw_static   = false;
     bool saw_const    = false;
     bool saw_volatile = false;
@@ -918,11 +928,13 @@ static Type *array_dimensions(VirtualMachine *vm, Token **rest, Token *tok,
     // `[*]`: a prototype's unspecified extent (C99 6.7.6.2).
     if (vm->compiler.proto_params && equal(tok, "*") && equal(tok->next, "]")) {
         ty = type_suffix(vm, rest, tok->next->next, ty);
+        check_element_type(vm, start, ty);
         return vla_of(vm, ty, NULL);
     }
 
     if (equal(tok, "]")) {
         ty        = type_suffix(vm, rest, tok->next, ty);
+        check_element_type(vm, start, ty);
         Type *arr = array_of(vm, ty, -1);
         if (saw_const)
             arr->is_const = true;
@@ -943,6 +955,7 @@ static Type *array_dimensions(VirtualMachine *vm, Token **rest, Token *tok,
         expr = cc_expand_const_macro_calls(vm, expr);
     tok = skip(vm, tok, "]");
     ty  = type_suffix(vm, rest, tok, ty);
+    check_element_type(vm, start, ty);
 
     if (ty->kind == TY_VLA || !is_const_expr(vm, expr)) {
         if (vm->compiler.c_std < CCCC_STD_C99)
@@ -1211,7 +1224,7 @@ Type *declarator(VirtualMachine *vm, Token **rest, Token *tok, Type *ty,
     // find the block's own parameter list, then parsed again over the block.
     if (equal(tok, "(") && equal(tok->next, "^")) {
         Token *inner = tok->next->next;
-        Type   dummy = {};
+        Type   dummy = {.kind = TY_INT, .size = 4, .align = 4};
         Token *after = inner;
         declarator(vm, &after, inner, &dummy, NULL);
         after = skip(vm, after, ")");
@@ -1235,7 +1248,7 @@ Type *declarator(VirtualMachine *vm, Token **rest, Token *tok, Type *ty,
 
     if (equal(tok, "(")) {
         Token *start = tok;
-        Type   dummy = {};
+        Type   dummy = {.kind = TY_INT, .size = 4, .align = 4};
         declarator(vm, &tok, start->next, &dummy, NULL);
         tok = skip(vm, tok, ")");
         bool fn_suffix = equal(tok, "(");
@@ -1323,7 +1336,7 @@ Type *abstract_declarator(VirtualMachine *vm, Token **rest, Token *tok,
     if (equal(tok, "(") && !equal(tok->next, ")") && !equal(tok->next, "...") &&
         !is_typename_ex(vm, tok->next, false)) {
         Token *start = tok;
-        Type   dummy = {};
+        Type   dummy = {.kind = TY_INT, .size = 4, .align = 4};
         abstract_declarator(vm, &tok, start->next, &dummy);
         tok = skip(vm, tok, ")");
         ty  = type_suffix(vm, rest, tok, ty);
@@ -2103,12 +2116,13 @@ static void collect_member_attrs(VirtualMachine *vm, Member *mem, VarAttr *attr,
 
 static void check_member_type(VirtualMachine *vm, Token *name, Token *tok,
                               Type *ty) {
-    // `T a[]` is a flexible array member, so only `T` must be complete.
-    Type *stored = ty->kind == TY_ARRAY && ty->array_len < 0 ? ty->base : ty;
-    const char *problem = stored->kind == TY_FUNC   ? "declared as a function"
-                          : stored->kind == TY_VOID ? "declared void"
-                          : stored->size < 0        ? "has incomplete type"
-                                                    : NULL;
+    // `T a[]` is a flexible array member.
+    const char *problem =
+        ty->kind == TY_FUNC   ? "declared as a function"
+        : ty->kind == TY_VOID ? "declared void"
+        : ty->kind != TY_ARRAY && type_is_incomplete(ty)
+            ? "has incomplete type"
+            : NULL;
     if (!problem)
         return;
     if (!name) // an unnamed bit-field
