@@ -587,6 +587,7 @@ Token *static_assert_decl(VirtualMachine *vm, Token *tok, Node **out_cond,
         message     = tok_lit(tok)->str;
         message_len = (int)strlen(message);
         tok         = tok->next;
+        // TODO(#169): C23 also lets `_Static_assert` omit the message.
     } else if (!c23_static_assert || vm->compiler.c_std < CCCC_STD_C23) {
         error_tok(vm, tok, "expected ','");
     }

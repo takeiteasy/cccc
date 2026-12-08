@@ -2124,6 +2124,7 @@ static void struct_members(VirtualMachine *vm, Token **rest, Token *tok,
             continue;
         }
 
+        // TODO(#168): a member of incomplete struct type is accepted.
         VarAttr attr   = {.in_member_list = true};
         Type   *basety = declspec(vm, &tok, tok, &attr);
         bool first = true;
