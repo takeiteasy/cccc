@@ -242,6 +242,8 @@ static int successor(int x) {
 
 static typeof(successor) *successor_table[1] = {successor};
 
+typedef int Unary(int);
+
 static typeof(successor) *pick_successor(void) {
     return successor;
 }
@@ -251,6 +253,7 @@ void test_typeof_function(void) {
     typeof(successor)       *p = successor;
     typeof_unqual(successor) *q = successor;
     typeof(successor) successor;
+    Unary successor;
     AssertEq(p(1), 2);
     AssertEq(q(2), 3);
     AssertEq(successor(3), 4);
@@ -277,8 +280,21 @@ static int redeclared_fn(void) {
     return 0;
 }
 
+[[gnu::aligned(64)]]
+static int cache_line_fn(void) {
+    return 0;
+}
+
+static int low_bits(int (*fn)(void), int align) {
+    return (int)((__UINTPTR_TYPE__)fn % align);
+}
+
 [[cccc::test]]
 void test_aligned_function(void) {
+    AssertEq(low_bits(raised_fn, 16), 0);
+    AssertEq(low_bits(redeclared_fn, 32), 0);
+    AssertEq(low_bits(cache_line_fn, 64), 0);
+    AssertEq(cache_line_fn(), 0);
     AssertEq((int)__alignof__(raised_fn), 16);
     AssertEq((int)_Alignof(raised_fn), 16);
     AssertEq((int)__alignof__(redeclared_fn), 32);

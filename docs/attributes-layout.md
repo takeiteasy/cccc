@@ -21,7 +21,7 @@ struct Header {
 | Positions | A struct or union body, a global or local variable, a function declaration or definition, and a member (declspec-prefix or declarator-suffix), including a bit-field (`int b : 5 __attribute__((aligned(16)));`) |
 | Direction | Only raises alignment; only `packed` lowers it |
 | `_Alignas(N)` | An assignment, not a floor. It can raise alignment, but a value below the type's own is a compile error (`'_Alignas' specifiers cannot reduce alignment`). On a bit-field it is rejected outright; use `aligned(N)` |
-| Addresses | Honoured for globals, thread-locals and stack locals (including a by-value argument copy), up to 64 bytes; larger values are accepted but placed at 64. A function's address is aligned under `-c=native` only, not in the VM |
+| Addresses | Honoured for globals, thread-locals, stack locals (including a by-value argument copy) and functions. The VM places at most 64-byte alignment; larger values are accepted but placed at 64 |
 | `[[gnu::aligned(N)]]`, `[[gnu::packed]]` after a struct's closing `}` | Ignored, with a `-Wattributes` warning; the `__attribute__` spelling there is honoured |
 | `[[...]]` after a bit-field width | Accepted (GCC and clang reject it) |
 | `-c=native`, `-m`, `-c=generated` | A type-level or member `aligned`/`_Alignas` is re-emitted only when it widens the layout; a bit-field's alignment is emitted as a trailing GNU attribute, never an `_Alignas` prefix |

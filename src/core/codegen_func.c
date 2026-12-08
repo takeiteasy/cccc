@@ -185,6 +185,13 @@ static void gen_function_body(VirtualMachine *vm, Obj *fn) {
     bool is_variadic       = fn->ty && fn->ty->is_variadic;
     int  spill_param_count = is_variadic && param_count < 8 ? 8 : param_count;
 
+    // A function pointer's value is its byte offset in the text segment.
+    int align = fn->align < CCCC_MAX_DATA_ALIGN ? fn->align
+                                                : CCCC_MAX_DATA_ALIGN;
+    if (align > (int)sizeof(InstrWord))
+        while (cc_pc_to_byte_offset(vm->text_ptr + 1) % align)
+            emit(vm, BTRAP);
+
     // Record source location for function entry
     emit_source_location(vm, obj_fn(fn)->body);
 

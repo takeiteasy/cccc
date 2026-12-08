@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: `aligned(N)` on a function aligns its address in the VM (up to 64 bytes), as `-c=native` does.
+
 - Fixed: initialising a function declarator (`F p = f;`, `typeof(f) q = f;`, `int x, g(int) = f;`) is a compile error naming the function, instead of a misleading error or a silently built function-typed variable.
 
 - Fixed: `aligned(N)` on a function raises what `__alignof__` of it gives, and is kept in `-c=native`, `-m` and `-c=generated` output.
