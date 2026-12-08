@@ -104,6 +104,14 @@ void test_flexible_array_before_anonymous(void) {
     };
 }
 
+[[cccc::test(expect_compile_error = true, error = "expected member name")]]
+void test_member_without_name(void) {
+    struct W {
+        int[];
+        int b;
+    };
+}
+
 // --- C23 auto ---
 
 [[cccc::test(expect_compile_error = true)]]
