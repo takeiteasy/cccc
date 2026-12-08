@@ -2039,7 +2039,7 @@ void cc_warn_line_comments(VirtualMachine *vm) {
     File *file                   = vm->compiler.commented_files;
     vm->compiler.commented_files = NULL;
     for (; file; file = file->next_commented) {
-        if (!file->line_comments || file->is_system_header)
+        if (!file->line_comments)
             continue;
         Token at = {.file = file, .loc = file->line_comments->loc};
         warn_tok(vm, &at, CCCC_WARN_PEDANTIC,

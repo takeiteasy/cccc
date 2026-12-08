@@ -15,7 +15,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 - Fixed: invalid UTF-8 in a `u8"..."` literal, or in a string joined to one, is an error, and `u8"a" u"b"` is rejected.
 
-- Fixed: before C99, the `-Wpedantic` warning for `//` comments appears once per file and not for comments in a skipped `#if` block or a system header.
+- Fixed: before C99, the `-Wpedantic` warning for `//` comments appears once per file and not for comments in a skipped `#if` block or one of cccc's own headers. A `<...>` header of your own warns.
 
 - Fixed: invalid UTF-8 and stray characters are accepted in a skipped `#if` block or an unused `#define`.
 
