@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: `[[cccc::comptime]]` before a block or punctuation is an error, instead of taking the declarations or statements after it.
+
 - Fixed: a multi-character constant takes every character (`'ab'` is `0x6162`), a non-ASCII character in a plain constant counts as its UTF-8 bytes, and a constant past four bytes warns under `-Wmultichar`. More than one character in a `u8`, `u`, `U` or `L` constant is an error.
 
 - Fixed: warnings are not reported inside cccc's own headers, and `-Wpedantic` is silent for what their macros expand to.

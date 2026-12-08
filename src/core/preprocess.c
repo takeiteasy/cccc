@@ -956,7 +956,6 @@ static Token *extract_macro_function(VirtualMachine *vm, Token *tok,
     Token *func_name_tok = NULL;
 
     // Skip to the function name: find identifier followed by '('
-    // TODO(#163): a bare block is not rejected, so a later function is taken.
     while (tok && tok->kind != TK_EOF) {
         Token *past = skip_attr_group(tok);
         if (past != tok) {
@@ -1171,6 +1170,7 @@ static Token *extract_macro_function(VirtualMachine *vm, Token *tok,
 // Extract a [[cccc::comptime]] variable declaration (not a function).
 // Extracts tokens up to and including the terminating ';', creates a
 // ComptimeVar entry, and returns the token after the ';'.
+// TODO(#164): a statement is taken for a declaration and silently dropped.
 static Token *extract_comptime_var(VirtualMachine *vm, Token *tok) {
     Token *start = tok;
 
@@ -5374,6 +5374,13 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
     if (emit_scan)
         return false; // comptime/macro extraction invalid inside emit blocks
 
+    // The probes above scan forward for a name, past a block or punctuator.
+    Token *decl = attr_end;
+    while (skip_attr_group(decl) != decl)
+        decl = skip_attr_group(decl);
+    if (decl->kind != TK_IDENT)
+        error_tok(vm, decl, "[[cccc::comptime]]: expected a declaration");
+
     if (is_bodyless_comptime_decl) {
         // Record the name (for the never-defined check in compile_all_macros)
         // and drop the ENTIRE declaration, attribute included -- comptime
@@ -5428,6 +5435,7 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
 // the opening brace to be present, so bare call-statements like foo(); are not
 // mistaken for definitions.
 static bool probe_function_definition(Token *tok) {
+    // TODO(#165): a `;` inside a struct return type ends the search.
     Token *probe = tok;
     while (probe && probe->kind != TK_EOF) {
         Token *past = skip_attr_group(probe);
@@ -5568,6 +5576,10 @@ static bool try_extract_comptime_block_decl(VirtualMachine *vm,
     // probe_typedef_end, passed through en bloc before this function is
     // ever reached -- same treatment as struct/union/enum type definitions
     // via probe_struct_type_def_end. This function should never see one.
+
+    // A bare block is left for the parser to reject.
+    if (equal(tok, "{") || equal(tok, "}"))
+        return false;
 
     if (probe_function_definition(tok)) {
         *tok_ptr = extract_macro_function(vm, tok, true, (StringArray){0});
