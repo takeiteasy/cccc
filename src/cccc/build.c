@@ -4234,6 +4234,40 @@ static int run_install(Builder *ctx) {
     return failed;
 }
 
+// Runs one [[cccc::build_target]] factory directly (build_main is skipped)
+// and builds the target it returns. Returns the exit code.
+static int run_factory(VirtualMachine *vm, Obj *prog, const CcBuildOptions *opts,
+                       const char **factory_names, int factory_count,
+                       const char *name) {
+    Obj *factory_fn = find_fn(prog, name);
+    if (!factory_fn || !factory_fn->is_function) {
+        fprintf(stderr, "build: factory '%s' not found in compiled output\n",
+                name);
+        return 1;
+    }
+
+    Builder ctx;
+    init_builder_ctx(&ctx, vm, opts, factory_names, factory_count);
+    s_ctx = &ctx;
+    cc_run_at(vm, (Pc)obj_fn(factory_fn)->code_addr, 0, NULL);
+    BuildTarget *tgt = (BuildTarget *)(intptr_t)vm->regs[REG_A0];
+    s_ctx            = NULL;
+
+    int exit_code    = 0;
+    if (!tgt) {
+        fprintf(stderr, "build: factory '%s' returned NULL\n", name);
+        exit_code = 1;
+    } else {
+        exit_code = run_graph(&ctx, tgt) ? 1 : 0;
+    }
+    if (exit_code == 0 && ctx.build_install && ctx.install_count > 0)
+        if (run_install(&ctx) != 0)
+            exit_code = 1;
+
+    teardown_builder_ctx(&ctx);
+    return exit_code;
+}
+
 int cc_run_build(VirtualMachine *vm, Obj *prog, const CcBuildOptions *opts) {
     // Count [[cccc::build_target]] factories and copy their names so they are
     // accessible from FFI impls (impl_target_count / impl_target_name) and for
@@ -4280,38 +4314,34 @@ int cc_run_build(VirtualMachine *vm, Obj *prog, const CcBuildOptions *opts) {
         return 1;
     }
     if (matched_factories > 0) {
-        Builder ctx;
-        init_builder_ctx(&ctx, vm, opts, factory_names, factory_count);
-        BuildTarget **tgts = calloc(opts->target_count, sizeof(*tgts));
-        int           exit_code = 0;
-
-        for (int t = 0; t < opts->target_count && exit_code == 0; t++) {
-            const char *name       = opts->target_names[t];
-            Obj        *factory_fn = find_fn(prog, name);
-            if (!factory_fn || !factory_fn->is_function) {
-                fprintf(stderr,
-                        "build: factory '%s' not found in compiled output\n",
-                        name);
-                exit_code = 1;
+        int exit_code = 0;
+        for (int t = 0; t < opts->target_count; t++) {
+            if (exit_code != 0 && !opts->keep_going)
                 break;
+            const char *name = opts->target_names[t];
+            if (opts->target_count == 1) {
+                exit_code = run_factory(vm, prog, opts, factory_names,
+                                        factory_count, name);
+                continue;
             }
-            s_ctx = &ctx;
-            cc_run_at(vm, (Pc)obj_fn(factory_fn)->code_addr, 0, NULL);
-            tgts[t] = (BuildTarget *)(intptr_t)vm->regs[REG_A0];
-            s_ctx   = NULL;
-            if (!tgts[t]) {
-                fprintf(stderr, "build: factory '%s' returned NULL\n", name);
+            // The guest build program keeps state between factory calls, so
+            // each one runs in a process of its own.
+            fflush(NULL);
+            pid_t pid = fork();
+            if (pid == 0) {
+                int code = run_factory(vm, prog, opts, factory_names,
+                                       factory_count, name);
+                fflush(NULL);
+                _exit(code);
+            }
+            int status = 0;
+            if (pid < 0 || cc_wait_resume(pid, &status, 0) < 0 ||
+                !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+                if (pid < 0)
+                    fprintf(stderr, "build: fork: %s\n", strerror(errno));
                 exit_code = 1;
             }
         }
-        if (exit_code == 0)
-            exit_code = run_graph_set(&ctx, tgts, opts->target_count) ? 1 : 0;
-        if (exit_code == 0 && ctx.build_install && ctx.install_count > 0)
-            if (run_install(&ctx) != 0)
-                exit_code = 1;
-
-        free(tgts);
-        teardown_builder_ctx(&ctx);
         free(factory_names);
         return exit_code;
     }

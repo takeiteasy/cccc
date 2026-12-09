@@ -35,7 +35,9 @@ cccc --build build.c --build-target=app --build-target=tool   # runs both factor
 ```
 
 Several `--build-target` names must all be factories or all be registered
-targets; mixing the two is an error.
+targets; mixing the two is an error. Factories run one after another, each in
+a process of its own, and stop at the first failure unless
+`--build-keep-going` is set.
 
 **Listing factories:** `--build-list-targets` prints all factory names and exits:
 
