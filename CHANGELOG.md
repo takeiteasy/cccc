@@ -7,6 +7,10 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Added: `roundeven`, `nextup`, `nextdown` and the narrowing functions `fadd`, `fsub`, `fmul`, `fdiv`, `ffma`, `fsqrt` (`fadd`, `faddl`) and `dadd`, `dsub`, `dmul`, `ddiv`, `dfma`, `dsqrt` (`daddl`) to `<math.h>`. The narrowing functions round the exact result once.
+
+- Fixed: the C23 functions of `<tgmath.h>` (`roundeven`, `nextup`, `nextdown`, `exp10`, the `*pi` functions, the `fmaximum` and `fromfp` families, `llogb`, and the narrowing `fadd` and `dadd` families) are type-generic.
+
 - Fixed: a `float` signaling NaN keeps its pattern through loads, stores, copies and calls in the VM, and `__builtin_nans`, `__builtin_nansf` and `__builtin_nansl` are signaling under `-c=native`. A `(float)` or `(double)` conversion quiets it, as C requires.
 
 - Added: `__builtin_issignaling`, `__builtin_iseqsig` and `__builtin_tgmath`.

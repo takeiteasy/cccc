@@ -87,6 +87,27 @@ static Node *select_function(VirtualMachine *vm, Node *fns, Node *args,
             real_rank(is_cplx ? p->base : p) == rank)
             return fn;
     }
+
+    // Narrowing functions (fadd) share one return type and take the next type
+    // up from the argument's.
+    bool same_return = true;
+    for (Node *fn = fns->next; fn; fn = fn->next)
+        same_return &= is_compatible(call_fn_type(fns)->return_ty,
+                                     call_fn_type(fn)->return_ty);
+    if (same_return && !complex) {
+        Node *best = NULL;
+        int   best_rank = 0;
+        for (Node *fn = fns; fn; fn = fn->next) {
+            Type *p = param_at(call_fn_type(fn), first_generic);
+            int   r = p->kind == TY_COMPLEX ? 0 : real_rank(p);
+            if (r > rank && (!best || r < best_rank)) {
+                best      = fn;
+                best_rank = r;
+            }
+        }
+        if (best)
+            return best;
+    }
     error_tok(vm, tok, "no type-generic function takes a %sargument of this type",
               complex ? "complex " : "");
     return NULL;

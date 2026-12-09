@@ -450,6 +450,123 @@ __CCCC_C23_FROMFP(ufromfpxf, uintmax_t, float, 1, 1)
 __CCCC_C23_FROMFP(ufromfpxl, uintmax_t, long double, 1, 1)
 #undef __CCCC_C23_FROMFP
 
+// ---- roundeven / nextup / nextdown ----
+
+static inline double __cccc_native_roundeven(double x) {
+    if (x != x)
+        return x + x; // quiet
+    if (!(__builtin_fabs(x) < 4503599627370496.0))
+        return x;
+    double t = __builtin_trunc(x), d = __builtin_fabs(x - t);
+    if (d > 0.5 || (d == 0.5 && ((long long)t & 1)))
+        return t + (x < 0 ? -1.0 : 1.0);
+    return t;
+}
+static inline float __cccc_native_roundevenf(float x) {
+    return (float)__cccc_native_roundeven((double)x);
+}
+
+static inline double __cccc_native_nextup(double x) {
+    if (x != x)
+        return x + x;
+    uint64_t u = __cccc_c23_d2b(x);
+    if (u == 0x7FF0000000000000ULL)
+        return x;
+    if (!(u << 1))
+        return __cccc_c23_b2d(1);
+    return __cccc_c23_b2d((u >> 63) ? u - 1 : u + 1);
+}
+static inline float __cccc_native_nextupf(float x) {
+    if (x != x)
+        return x + x;
+    uint32_t u = __cccc_c23_f2b(x);
+    if (u == 0x7F800000U)
+        return x;
+    if (!(u << 1))
+        return __cccc_c23_b2f(1);
+    return __cccc_c23_b2f((u >> 31) ? u - 1 : u + 1);
+}
+static inline double __cccc_native_nextdown(double x) {
+    return -__cccc_native_nextup(-x);
+}
+static inline float __cccc_native_nextdownf(float x) {
+    return -__cccc_native_nextupf(-x);
+}
+
+// ---- narrowing arithmetic ----
+// fadd and friends round the exact result once, to float. Rounding the double
+// result to float would round twice, so the double is first made odd when it
+// is inexact (round to odd): with 53 bits against 24 the float rounding then
+// sees the exact value's side of every halfway point. `e` is the exact error
+// of `s`; only its sign and whether it is zero matter.
+static inline double __cccc_c23_rto(double s, double e) {
+    uint64_t u = __cccc_c23_d2b(s);
+    if (e == 0 || s == 0 || (u & 1) ||
+        (u & 0x7FF0000000000000ULL) == 0x7FF0000000000000ULL)
+        return s;
+    return __cccc_c23_b2d((e > 0) == (s > 0) ? u + 1 : u - 1);
+}
+static inline double __cccc_c23_rto_add(double x, double y) {
+    double s = x + y;
+    if (!__builtin_isfinite(s))
+        return s;
+    double bb = s - x;
+    return __cccc_c23_rto(s, (x - (s - bb)) + (y - bb));
+}
+
+static inline float __cccc_native_fadd(double x, double y) {
+    return (float)__cccc_c23_rto_add(x, y);
+}
+static inline float __cccc_native_fsub(double x, double y) {
+    return (float)__cccc_c23_rto_add(x, -y);
+}
+static inline float __cccc_native_fmul(double x, double y) {
+    double p = x * y;
+    if (!__builtin_isfinite(p))
+        return (float)p;
+    return (float)__cccc_c23_rto(p, __builtin_fma(x, y, -p));
+}
+static inline float __cccc_native_fdiv(double x, double y) {
+    double q = x / y;
+    if (!__builtin_isfinite(q) || y == 0)
+        return (float)q;
+    double r = __builtin_fma(-q, y, x);
+    return (float)__cccc_c23_rto(q, y > 0 ? r : -r);
+}
+static inline float __cccc_native_fsqrt(double x) {
+    double s = __builtin_sqrt(x);
+    if (!__builtin_isfinite(s) || s == 0)
+        return (float)s;
+    return (float)__cccc_c23_rto(s, __builtin_fma(-s, s, x));
+}
+// x * y + z with the product kept exact (Boldo and Melquiond).
+static inline float __cccc_native_ffma(double x, double y, double z) {
+    double ph = x * y;
+    if (!__builtin_isfinite(ph) || !__builtin_isfinite(z))
+        return (float)__builtin_fma(x, y, z);
+    if (x == 0 || y == 0)
+        return (float)(z + ph);
+    // A product this small only decides which way z rounds.
+    if (__builtin_fabs(ph) < 0x1p-960)
+        return z == 0 ? (float)ph
+                      : (float)__cccc_c23_rto(z, (x < 0) != (y < 0) ? -1.0 : 1.0);
+    double pl = __builtin_fma(x, y, -ph);
+    double th = z + ph, bb = th - z;
+    double tl = (z - (th - bb)) + (ph - bb);
+    double v  = __cccc_c23_rto_add(tl, pl);
+    return (float)__cccc_c23_rto_add(th, v);
+}
+
+// The double results of long double arguments, which CCCC models as double.
+static inline double __cccc_c23_dadd(double x, double y) { return x + y; }
+static inline double __cccc_c23_dsub(double x, double y) { return x - y; }
+static inline double __cccc_c23_dmul(double x, double y) { return x * y; }
+static inline double __cccc_c23_ddiv(double x, double y) { return x / y; }
+static inline double __cccc_c23_dfma(double x, double y, double z) {
+    return __builtin_fma(x, y, z);
+}
+static inline double __cccc_c23_dsqrt(double x) { return __builtin_sqrt(x); }
+
 // ---- long double variants ----
 
 #define __CCCC_C23_L1(NAME)                                                    \
@@ -479,6 +596,42 @@ __CCCC_C23_L2(fmaximum_mag_num)
 __CCCC_C23_L2(fminimum_mag_num)
 #undef __CCCC_C23_L1
 #undef __CCCC_C23_L2
+
+static inline long double __cccc_native_roundevenl(long double x) {
+    return __cccc_native_roundeven((double)x);
+}
+static inline long double __cccc_native_nextupl(long double x) {
+    return __cccc_native_nextup((double)x);
+}
+static inline long double __cccc_native_nextdownl(long double x) {
+    return __cccc_native_nextdown((double)x);
+}
+#define __CCCC_C23_NARROW2(F, D)                                               \
+    static inline float __cccc_native_##F##l(long double x, long double y) {   \
+        return __cccc_native_##F((double)x, (double)y);                        \
+    }                                                                          \
+    static inline double __cccc_native_##D##l(long double x, long double y) {  \
+        return __cccc_c23_##D((double)x, (double)y);                           \
+    }
+__CCCC_C23_NARROW2(fadd, dadd)
+__CCCC_C23_NARROW2(fsub, dsub)
+__CCCC_C23_NARROW2(fmul, dmul)
+__CCCC_C23_NARROW2(fdiv, ddiv)
+#undef __CCCC_C23_NARROW2
+static inline float __cccc_native_ffmal(long double x, long double y,
+                                        long double z) {
+    return __cccc_native_ffma((double)x, (double)y, (double)z);
+}
+static inline double __cccc_native_dfmal(long double x, long double y,
+                                         long double z) {
+    return __cccc_c23_dfma((double)x, (double)y, (double)z);
+}
+static inline float __cccc_native_fsqrtl(long double x) {
+    return __cccc_native_fsqrt((double)x);
+}
+static inline double __cccc_native_dsqrtl(long double x) {
+    return __cccc_c23_dsqrt((double)x);
+}
 
 static inline int __cccc_native_totalorderl(const long double *x,
                                             const long double *y) {

@@ -467,6 +467,41 @@ uintmax_t ufromfpx(double, int, unsigned int);
 uintmax_t ufromfpxf(float, int, unsigned int);
 uintmax_t ufromfpxl(long double, int, unsigned int);
 
+/* roundeven rounds halfway cases to even whatever the rounding mode. nextup
+ * and nextdown give the next value toward +inf or -inf. */
+double roundeven(double);
+float roundevenf(float);
+long double roundevenl(long double);
+
+double nextup(double);
+float nextupf(float);
+long double nextupl(long double);
+
+double nextdown(double);
+float nextdownf(float);
+long double nextdownl(long double);
+
+/* Narrowing arithmetic: the exact result rounded once to the narrower type.
+ * fadd is float from double operands, daddl double from long double. */
+float fadd(double, double);
+float faddl(long double, long double);
+double daddl(long double, long double);
+float fsub(double, double);
+float fsubl(long double, long double);
+double dsubl(long double, long double);
+float fmul(double, double);
+float fmull(long double, long double);
+double dmull(long double, long double);
+float fdiv(double, double);
+float fdivl(long double, long double);
+double ddivl(long double, long double);
+float ffma(double, double, double);
+float ffmal(long double, long double, long double);
+double dfmal(long double, long double, long double);
+float fsqrt(double);
+float fsqrtl(long double);
+double dsqrtl(long double);
+
 /* iscanonical is always true for IEEE-754 binary formats. */
 #define issignaling(x) __builtin_issignaling(__cccc_floating(x))
 #define iseqsig(x, y)  __cccc_iseqsig((x), (y))

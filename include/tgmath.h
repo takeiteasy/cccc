@@ -68,6 +68,48 @@
 #define tgamma(x) __cccc_tg(tgamma, (x))
 #define trunc(x) __cccc_tg(trunc, (x))
 
+/* C23 */
+#define roundeven(x) __cccc_tg(roundeven, (x))
+#define llogb(x) __cccc_tg(llogb, (x))
+#define nextup(x) __cccc_tg(nextup, (x))
+#define nextdown(x) __cccc_tg(nextdown, (x))
+#define exp10(x) __cccc_tg(exp10, (x))
+#define sinpi(x) __cccc_tg(sinpi, (x))
+#define cospi(x) __cccc_tg(cospi, (x))
+#define tanpi(x) __cccc_tg(tanpi, (x))
+#define asinpi(x) __cccc_tg(asinpi, (x))
+#define acospi(x) __cccc_tg(acospi, (x))
+#define atanpi(x) __cccc_tg(atanpi, (x))
+#define atan2pi(x, y) __cccc_tg(atan2pi, (x), (y))
+#define fmaximum(x, y) __cccc_tg(fmaximum, (x), (y))
+#define fminimum(x, y) __cccc_tg(fminimum, (x), (y))
+#define fmaximum_mag(x, y) __cccc_tg(fmaximum_mag, (x), (y))
+#define fminimum_mag(x, y) __cccc_tg(fminimum_mag, (x), (y))
+#define fmaximum_num(x, y) __cccc_tg(fmaximum_num, (x), (y))
+#define fminimum_num(x, y) __cccc_tg(fminimum_num, (x), (y))
+#define fmaximum_mag_num(x, y) __cccc_tg(fmaximum_mag_num, (x), (y))
+#define fminimum_mag_num(x, y) __cccc_tg(fminimum_mag_num, (x), (y))
+#define fromfp(x, r, w) __cccc_tg(fromfp, (x), (r), (w))
+#define ufromfp(x, r, w) __cccc_tg(ufromfp, (x), (r), (w))
+#define fromfpx(x, r, w) __cccc_tg(fromfpx, (x), (r), (w))
+#define ufromfpx(x, r, w) __cccc_tg(ufromfpx, (x), (r), (w))
+
+/* The narrowing functions: float from the double function, or from the long
+ * double one for a long double argument. */
+#define __cccc_tg_narrow_f(fn, ...) __builtin_tgmath(fn, fn##l, __VA_ARGS__)
+#define fadd(x, y) __cccc_tg_narrow_f(fadd, (x), (y))
+#define fsub(x, y) __cccc_tg_narrow_f(fsub, (x), (y))
+#define fmul(x, y) __cccc_tg_narrow_f(fmul, (x), (y))
+#define fdiv(x, y) __cccc_tg_narrow_f(fdiv, (x), (y))
+#define ffma(x, y, z) __cccc_tg_narrow_f(ffma, (x), (y), (z))
+#define fsqrt(x) __cccc_tg_narrow_f(fsqrt, (x))
+#define dadd(x, y) daddl((x), (y))
+#define dsub(x, y) dsubl((x), (y))
+#define dmul(x, y) dmull((x), (y))
+#define ddiv(x, y) ddivl((x), (y))
+#define dfma(x, y, z) dfmal((x), (y), (z))
+#define dsqrt(x) dsqrtl((x))
+
 /* <complex.h> defines most of these as macros for the double function. */
 #undef carg
 #undef cimag

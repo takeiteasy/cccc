@@ -738,6 +738,11 @@ void serialize_c23_math_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
         "canonicalize",     "getpayload",       "setpayload",
         "setpayloadsig",    "llogb",            "fromfp",
         "ufromfp",          "fromfpx",          "ufromfpx",
+        "roundeven",        "nextup",           "nextdown",
+        "fadd",             "fsub",             "fmul",
+        "fdiv",             "ffma",             "fsqrt",
+        "dadd",             "dsub",             "dmul",
+        "ddiv",             "dfma",             "dsqrt",
     };
     // clang-format on
     static const char *const suffixes[] = {"", "f", "l"};

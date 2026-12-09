@@ -73,7 +73,7 @@ The emitted C behaves as the VM does, except:
 |---|---|
 | `_BitInt(65..128)` | Aligned 16 on every target (like `__int128`); differs from clang/gcc on x86_64, so do not share such objects |
 | `_BitInt(N>128)` | A `struct { unsigned long long w[K]; }` plus emitted helper functions (the VM does not run it); size and alignment match the VM. A static initializer must be a constant that fits in 128 bits |
-| C23 `<math.h>` functions host libms lack (`exp10`, `sinpi` family, `fmaximum` family, `totalorder`, `canonicalize`, payload and `fromfp` families) | `static __cccc_native_<name>`, the same code the VM runs; `l` variants compute in `double` |
+| C23 `<math.h>` functions host libms lack (`exp10`, `sinpi` family, `fmaximum` family, `totalorder`, `canonicalize`, payload and `fromfp` families, `roundeven`, `nextup`, `nextdown`, the narrowing `fadd` and `dadd` families) | `static __cccc_native_<name>`, the same code the VM runs; `l` variants compute in `double` |
 | `memset_explicit`, `memalignment`, `free_sized`, `free_aligned_sized` | Static functions from the same shared runtime |
 
 ## Variable-length array parameters

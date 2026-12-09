@@ -562,6 +562,41 @@ void register_math_functions(VirtualMachine *vm) {
     CCCC_REG_FMAXIMUM_FAMILY(fminimum_mag_num)
 #undef CCCC_REG_FMAXIMUM_FAMILY
 
+    // roundeven, nextup, nextdown and the narrowing arithmetic (long double is
+    // double here)
+    cc_register_cfunc_ex(vm, "roundeven", (void *)__cccc_native_roundeven, 1, 1,
+                         0b0);
+    cc_register_cfunc_ex(vm, "roundevenf", (void *)__cccc_native_roundevenf, 1,
+                         2, 0b1);
+    cc_register_cfunc_ex(vm, "roundevenl", (void *)__cccc_native_roundeven, 1,
+                         1, 0b0);
+    cc_register_cfunc_ex(vm, "nextup", (void *)__cccc_native_nextup, 1, 1, 0b0);
+    cc_register_cfunc_ex(vm, "nextupf", (void *)__cccc_native_nextupf, 1, 2,
+                         0b1);
+    cc_register_cfunc_ex(vm, "nextupl", (void *)__cccc_native_nextup, 1, 1,
+                         0b0);
+    cc_register_cfunc_ex(vm, "nextdown", (void *)__cccc_native_nextdown, 1, 1,
+                         0b0);
+    cc_register_cfunc_ex(vm, "nextdownf", (void *)__cccc_native_nextdownf, 1, 2,
+                         0b1);
+    cc_register_cfunc_ex(vm, "nextdownl", (void *)__cccc_native_nextdown, 1, 1,
+                         0b0);
+#define CCCC_REG_NARROW2(F, D)                                                 \
+    cc_register_cfunc_ex(vm, #F, (void *)__cccc_native_##F, 2, 2, 0b00);       \
+    cc_register_cfunc_ex(vm, #F "l", (void *)__cccc_native_##F, 2, 2, 0b00);   \
+    cc_register_cfunc_ex(vm, #D "l", (void *)__cccc_c23_##D, 2, 1, 0b00);
+    CCCC_REG_NARROW2(fadd, dadd)
+    CCCC_REG_NARROW2(fsub, dsub)
+    CCCC_REG_NARROW2(fmul, dmul)
+    CCCC_REG_NARROW2(fdiv, ddiv)
+#undef CCCC_REG_NARROW2
+    cc_register_cfunc_ex(vm, "ffma", (void *)__cccc_native_ffma, 3, 2, 0b000);
+    cc_register_cfunc_ex(vm, "ffmal", (void *)__cccc_native_ffma, 3, 2, 0b000);
+    cc_register_cfunc_ex(vm, "dfmal", (void *)__cccc_c23_dfma, 3, 1, 0b000);
+    cc_register_cfunc_ex(vm, "fsqrt", (void *)__cccc_native_fsqrt, 1, 2, 0b0);
+    cc_register_cfunc_ex(vm, "fsqrtl", (void *)__cccc_native_fsqrt, 1, 2, 0b0);
+    cc_register_cfunc_ex(vm, "dsqrtl", (void *)__cccc_c23_dsqrt, 1, 1, 0b0);
+
     cc_register_cfunc_ex(vm, "totalorder", (void *)cccc_totalorder, 2, 0,
                          0b00); // const double*, const double*
     cc_register_cfunc_ex(vm, "totalorderf", (void *)cccc_totalorderf, 2, 0,
