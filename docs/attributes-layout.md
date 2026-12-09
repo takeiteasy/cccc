@@ -77,7 +77,7 @@ Any other mode, or one of the wrong class for the type, is an error.
 
 ## `vector_size(N)`
 
-Makes an integer or floating type `N` bytes wide, so a header such as glibc's `<link.h>` lays out its structs. A vector has a size, an alignment and elements, and no operations.
+Makes an integer or floating type `N` bytes wide, so a header such as glibc's `<link.h>` lays out its structs. A vector has a size, an alignment and elements, and can be copied whole; it has no operations.
 
 ```c
 typedef float xmm __attribute__((vector_size(16)));
@@ -85,12 +85,15 @@ typedef float ymm __attribute__((vector_size(32), aligned(16)));   // aligned ma
 
 xmm a = {1, 2, 3, 4};
 a[2] = 7;                   // elements are indexed like an array
+xmm b = a;                  // a vector of the same type is copied whole
+b = a;
 ```
 
 | | |
 |---|---|
 | Alignment | `N` on x86_64, at most 16 on aarch64; `aligned(M)` in the typedef sets it to `M` |
-| Errors | `N` not a multiple of the element size; a vector operand of an arithmetic or comparison operator, a cast, a call argument, a parameter or a return type; a vector converted to a pointer, dereferenced or used as an index (`float *p = a`, `*a`, `2[a]`) |
+| Copying | Initialisation and assignment from a vector of the same type (same element type and size), including inside arrays, structs and compound literals; a file-scope vector takes a constant or a compound literal, not another variable |
+| Errors | `N` not a multiple of the element size; a vector of another type or a scalar assigned or used as an initializer (`xi` into `xmm`, `xmm b = {a}`, `xmm b = 1.0f`); a vector operand of an arithmetic or comparison operator, a cast, a call argument, a parameter or a return type; a vector converted to a pointer, dereferenced or used as an index (`float *p = a`, `*a`, `2[a]`) |
 | Elements | `a[i]` and `&a[i]` work; the address of an element is a `float *` |
 | `__has_attribute(vector_size)` | 0, so code that tests first takes its scalar path |
 | `-c=native`, `-m`, `-c=generated` | Spelled `elem __attribute__((vector_size(N)))`, or by its typedef, which keeps a lowered `aligned(M)` |

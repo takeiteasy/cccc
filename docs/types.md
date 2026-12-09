@@ -127,6 +127,7 @@ CCCC takes one reading wherever the two compilers differ:
 | `long long g __attribute__((aligned(2)));` then `extern long long g;` | the request sticks: `2` (clang); gcc gives `8` |
 | `struct T; typedef struct T T4 __attribute__((aligned(4))); struct T { double d; };` | an error (clang lowers `T4`, gcc ignores it) |
 | a typedef with two `aligned` (`aligned(16)) __attribute__((aligned(4))`) | the largest request: `16` |
+| a `vector_size` vector initialised or assigned from a vector of another element type, or `xmm b = {a}` | an error (gcc); clang accepts both |
 | `&a[i]` of a `vector_size` vector `a` | accepted (gcc); clang rejects it |
 | `int f(...)` before C23 | an error |
 | `auto *p = &x;`, `auto a = 1, b = 2;` | accepted, with `-Wauto-declarator` |

@@ -800,6 +800,8 @@ static void struct_initializer2(VirtualMachine *vm, Token **rest, Token *tok,
                                 bool continuing);
 static bool designation(VirtualMachine *vm, Token **rest, Token *tok,
                         Initializer *init, bool cont);
+static void vector_initializer(VirtualMachine *vm, Token **rest, Token *tok,
+                               Initializer *init);
 
 // Applies the designation at `tok` to each element of [begin, end]. Only the
 // last takes the values that follow, when `cont`.
@@ -1150,6 +1152,10 @@ static bool initializer2(VirtualMachine *vm, Token **rest, Token *tok,
             array_initializer1(vm, rest, tok, init);
             return touched;
         }
+        if (init->ty->is_vector) {
+            vector_initializer(vm, rest, tok, init);
+            return false;
+        }
         array_initializer2(vm, rest, tok, init, 0);
         return false;
     }
@@ -1285,6 +1291,25 @@ static bool initializer2(VirtualMachine *vm, Token **rest, Token *tok,
     }
     share_value(init, shared);
     return touched;
+}
+
+// A vector takes a value of its own type whole, as a struct does, and has no
+// elided elements.
+static void vector_initializer(VirtualMachine *vm, Token **rest, Token *tok,
+                               Initializer *init) {
+    RangeValue *shared;
+    Node       *expr = init_value(vm, rest, tok, &shared);
+    add_type(vm, expr);
+    if (expr->kind != ND_MACRO_CALL)
+        cc_reject_dependent(vm, expr);
+    if (!check_aggregate_conversion(vm, expr, init->ty, tok, AGGR_INIT))
+        return;
+    reset_initializer(init);
+    init->touched = true;
+    init->expr    = cc_defer_conversion(vm, expr, init->ty, AGGR_INIT, 0);
+    if (shared)
+        shared->expr = init->expr;
+    share_value(init, shared);
 }
 
 static Type *copy_struct_type(VirtualMachine *vm, Type *ty) {
@@ -1586,7 +1611,7 @@ static Node *create_lvar_init_value(VirtualMachine *vm, Initializer *init,
         return node;
     }
 
-    if (ty->kind == TY_ARRAY) {
+    if (ty->kind == TY_ARRAY && !(ty->is_vector && init->expr)) {
         // Collect the per-element assignments, then fold them into a balanced
         // comma tree. Implicitly-zero elements lower to ND_NULL_EXPR, which
         // emits no code (lvar_initializer already pre-zeroes the whole object

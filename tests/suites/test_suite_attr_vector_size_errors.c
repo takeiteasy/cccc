@@ -4,6 +4,8 @@
 // Suite: what a vector_size type refuses.
 
 typedef float xmm __attribute__((vector_size(16)));
+typedef float ymm __attribute__((vector_size(32)));
+typedef int   xi __attribute__((vector_size(16)));
 
 [[cccc::test(expect_compile_error = true,
              error = "vector values are not supported")]]
@@ -55,10 +57,53 @@ void test_no_argument(void) {
     sink(a);
 }
 
-[[cccc::test(expect_compile_error = true, error = "not an lvalue")]]
-void test_no_assign(void) {
-    xmm a, b;
-    a = b;
+[[cccc::test(expect_compile_error = true,
+             error = "incompatible types when assigning")]]
+void test_no_assign_other_vector(void) {
+    xi a;
+    xmm b;
+    b = a;
+}
+
+[[cccc::test(expect_compile_error = true,
+             error = "incompatible types when assigning")]]
+void test_no_assign_scalar(void) {
+    xmm a;
+    a = 1.0f;
+}
+
+[[cccc::test(expect_compile_error = true,
+             error = "incompatible types when initializing")]]
+void test_no_init_from_other_vector(void) {
+    xi a;
+    xmm b = a;
+}
+
+[[cccc::test(expect_compile_error = true,
+             error = "incompatible types when initializing")]]
+void test_no_init_from_other_width(void) {
+    ymm a;
+    xmm b = a;
+}
+
+[[cccc::test(expect_compile_error = true,
+             error = "incompatible types when initializing")]]
+void test_no_init_from_scalar(void) {
+    xmm b = 1.0f;
+}
+
+[[cccc::test(expect_compile_error = true,
+             error = "incompatible types when initializing")]]
+void test_no_braced_vector_element(void) {
+    xmm a = {1};
+    xmm b = {a};
+}
+
+[[cccc::test(expect_compile_error = true,
+             error = "not a compile-time constant")]]
+void test_no_global_init_from_variable(void) {
+    static xmm g = {1, 2, 3, 4};
+    static xmm h = g;
 }
 
 [[cccc::test(expect_compile_error = true,

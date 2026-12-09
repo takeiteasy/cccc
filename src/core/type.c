@@ -1635,8 +1635,9 @@ static bool lower_float16_operands(VirtualMachine *vm, Node *node) {
     return false;
 }
 
+// A value copied whole and not converted: a struct, a union or a vector.
 static bool is_aggregate(Type *ty) {
-    return ty->kind == TY_STRUCT || ty->kind == TY_UNION;
+    return ty->kind == TY_STRUCT || ty->kind == TY_UNION || ty->is_vector;
 }
 
 bool aggregate_compatible(VirtualMachine *vm, Node *value, Type *to) {
@@ -1644,6 +1645,9 @@ bool aggregate_compatible(VirtualMachine *vm, Node *value, Type *to) {
     if (!from || !to || from->kind == TY_ERROR || to->kind == TY_ERROR)
         return true;
     if (!is_aggregate(from) && !is_aggregate(to))
+        return true;
+    // A vector converted to a pointer is refused where it decays.
+    if (from->is_vector && to->kind == TY_PTR)
         return true;
     return is_aggregate(from) && is_aggregate(to) &&
            is_compatible(unqualified(vm, from), unqualified(vm, to));
@@ -1879,7 +1883,7 @@ void add_type(VirtualMachine *vm, Node *node) {
             // declaration lowers to `ND_ASSIGN(new_vla_ptr(var), alloca(...))`
             // (parse.c) -- without this exclusion every VLA declaration
             // would become a compile error.
-            if (node->lhs->ty->kind == TY_ARRAY ||
+            if ((node->lhs->ty->kind == TY_ARRAY && !node->lhs->ty->is_vector) ||
                 (node->lhs->ty->kind == TY_VLA &&
                  node->lhs->kind != ND_VLA_PTR)) {
                 if (vm->collect_errors &&

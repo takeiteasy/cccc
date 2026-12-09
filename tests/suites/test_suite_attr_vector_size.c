@@ -1,8 +1,8 @@
 // CCCC_FLAGS: --testing
 #include <stddef.h>
 
-// Suite: __attribute__((vector_size(n))) gives a type its size and alignment,
-// and nothing else.
+// Suite: __attribute__((vector_size(n))) gives a type its size, alignment and
+// elements, and a vector is copied whole; there are no operations on it.
 
 typedef float  xmm __attribute__((vector_size(16)));
 typedef float  ymm __attribute__((vector_size(32), aligned(16)));
@@ -93,4 +93,54 @@ static xmm g_arr[2] = {{1, 2, 3, 4}, {5, 6, 7, 8}};
     float f[4] = {1, 2, 3, 4};
     xmm  *p    = (xmm *)f;
     AssertEq((int)(*p)[2], 3);
+}
+
+xmm g_copy = {1, 2, 3, 4};
+xmm g_lit  = (xmm){5, 6, 7, 8};
+
+[[cccc::test]] void test_copy_initialisation(void) {
+    xmm a = {1, 2, 3, 4};
+    xmm b = a;
+    a[0]  = 9;
+    AssertEq(b[0], 1);
+    AssertEq(b[3], 4);
+    AssertEq(a[0], 9);
+    xmm c = g_copy;
+    AssertEq(c[2], 3);
+    const xmm d = a;
+    AssertEq(d[0], 9);
+}
+
+[[cccc::test]] void test_assignment(void) {
+    xmm a = {1, 2, 3, 4}, b;
+    b     = a;
+    a[1]  = 7;
+    AssertEq(b[1], 2);
+    AssertEq(b[3], 4);
+    g_copy = a;
+    AssertEq(g_copy[1], 7);
+    xmm *p = &a;
+    xmm  c;
+    c = *p;
+    AssertEq(c[1], 7);
+}
+
+[[cccc::test]] void test_compound_literals(void) {
+    xmm a = (xmm){9, 9, 9, 9};
+    AssertEq(a[2], 9);
+    AssertEq(g_lit[3], 8);
+}
+
+[[cccc::test]] void test_copies_inside_aggregates(void) {
+    xmm a = {1, 2, 3, 4};
+    xmm b = {5, 6, 7, 8};
+    xmm arr[2] = {a, b};
+    AssertEq(arr[0][3], 4);
+    AssertEq(arr[1][0], 5);
+    struct { xmm v; int k; } s = {a, 42};
+    AssertEq(s.v[2], 3);
+    AssertEq(s.k, 42);
+    struct { xmm v; xmm w; } t = {.w = a, .v = b};
+    AssertEq(t.v[0], 5);
+    AssertEq(t.w[0], 1);
 }

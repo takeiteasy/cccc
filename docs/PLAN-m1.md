@@ -97,7 +97,7 @@ m0 only deletes. Gaps found while cutting are recorded here instead of being fil
 | Directive routes | Gone in m0 (`@comptime`, `@shared`, `@emit`, `@build`, `@test` on directives, `@define` and friends). Comptime-only and shared includes, emitted directives and mode gates use `#pragma cccc` blocks and the mode macros; a comptime block's `#define` is now an ordinary file-scope macro | done |
 | System headers in comptime | `--comptime-include-all` is gone; a system header reaches comptime only through a `comptime` or `shared` block | no action: describes behaviour |
 | `mode`, `transparent_union`, `may_alias` | Modelled ([step 9](PLAN-m1-step9.md)) | done |
-| `vector_size` | Layout only: size, alignment and elements, no operations. Lowered C spells it `vector_size`; a vector initialised from a vector fails to parse ([#205](https://github.com/takeiteasy/cccc/issues/205)) | m2+ |
+| `vector_size` | Layout only: size, alignment and elements, no operations. Lowered C spells it `vector_size` | m2+ |
 | `_Float128` | glibc's own `<tgmath.h>` needs it, so cccc's copy is always used ([#199](https://github.com/takeiteasy/cccc/issues/199)) | m2+ |
 | Inert GNU attributes | `weak` and `alias` implemented; the rest printed in lowered C. `nothrow`, `no_sanitize*`, `availability` and `format_arg` stay ignored ([step 9](PLAN-m1-step9.md)) | done |
 | Repetition groups in syntax macros | `$( ... ),*` in patterns and templates (sr.ht #1704); step 5 ships without them, several cases cover most alternatives | m2+ |

@@ -943,7 +943,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
             // are addresses)
             if (node->ty &&
                 (node->ty->kind == TY_STRUCT || node->ty->kind == TY_UNION ||
-                 is_wide_bitint(node->ty))) {
+                 node->ty->is_vector || is_wide_bitint(node->ty))) {
                 // Struct/union/wide-_BitInt assignment: memcpy from RHS to
                 // LHS
                 int r_src = alloc_temp_reg();

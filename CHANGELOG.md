@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: a `vector_size` vector is copied whole, in an initializer and an assignment (`xmm b = a;`, `b = a;`, `{a, b}` in an array or struct), as in gcc and clang. A vector of another type, or a scalar, is an error.
+
 - Fixed: `aligned(N)` on a struct, union or enum typedef lowers the alignment as well as raising it, and `-c=native` keeps it for a tagged type (`typedef struct T T4 __attribute__((aligned(4)))` no longer fails the layout check). `aligned` on a typedef of a type with no body yet is an error, since gcc and clang disagree on it.
 
 - Fixed: `aligned(N)` on a variable lowers the alignment as well as raising it, like gcc and clang (`long long w __attribute__((aligned(2)))` has alignment 2), and a later declaration without it leaves the request alone. `-c=native` keeps it on every declaration. A function-local `static` variable's `aligned(N)` now places it at that alignment.
