@@ -32,6 +32,7 @@ static void check_unary_operand(VirtualMachine *vm, const char *sym,
         error_tok(vm, tok, "invalid operand to unary %s", sym);
 }
 
+// TODO(#206): an aligned enum typedef should promote to its plain integer type
 Node *cc_unary_plus(VirtualMachine *vm, Node *operand, Token *tok) {
     check_unary_operand(vm, "+", operand, false, tok);
     if (is_dependent(operand->ty))

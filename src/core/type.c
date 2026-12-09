@@ -1709,7 +1709,12 @@ static char *type_spelling_for_diag(VirtualMachine *vm, Type *ty) {
     FILE  *f    = open_memstream(&buf, &size);
     if (!f)
         return "?";
-    cc_dump_type(f, ty);
+    if (ty->is_vector) {
+        fprintf(f, "__vector(%d) ", ty->array_len);
+        cc_dump_type(f, ty->base);
+    } else {
+        cc_dump_type(f, ty);
+    }
     fclose(f);
     char *result = arena_alloc(&vm->compiler.parser_arena, size + 1);
     memcpy(result, buf, size);
