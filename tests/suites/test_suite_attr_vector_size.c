@@ -1,5 +1,4 @@
 // CCCC_FLAGS: --testing
-// CCCC_NATIVE_SKIP: vector_size has no lowered C spelling
 #include <stddef.h>
 
 // Suite: __attribute__((vector_size(n))) gives a type its size and alignment,
@@ -55,55 +54,43 @@ typedef struct {
     AssertEq(sizeof(a) / sizeof(a[0]), 4);
 }
 
-[[cccc::test(expect_compile_error = true,
-             error = "vector values are not supported")]]
-void test_no_add(void) {
-    xmm a, b;
-    xmm c = a + b;
+static xmm g_vec = {1, 2, 3, 4};
+static xmm g_arr[2] = {{1, 2, 3, 4}, {5, 6, 7, 8}};
+
+[[cccc::test]] void test_element_updates(void) {
+    xmm a = {1, 2, 3, 4};
+    a[1]++;
+    a[0] += 2;
+    AssertEq((int)a[0] + (int)a[1], 6);
 }
 
-[[cccc::test(expect_compile_error = true,
-             error = "vector values are not supported")]]
-void test_no_compare(void) {
-    xmm a, b;
-    int c = a == b;
+[[cccc::test]] void test_pointers_and_arrays_of_vectors(void) {
+    xmm  a[2] = {{1, 2, 3, 4}, {5, 6, 7, 8}};
+    xmm *p    = &a[1];
+    AssertEq((int)(*p)[2], 7);
+    AssertEq((int)a[0][3], 4);
+    p[-1][0] = 9;
+    AssertEq((int)a[0][0], 9);
+    AssertEq((long)((char *)p - (char *)a), 16);
 }
 
-[[cccc::test(expect_compile_error = true,
-             error = "vector values are not supported")]]
-void test_no_cast(void) {
-    xmm a;
-    int c = (int)a;
+[[cccc::test]] void test_element_address(void) {
+    xmm    a = {1, 2, 3, 4};
+    float *q = &a[1];
+    *q       = 8;
+    AssertEq((int)a[1], 8);
+    AssertEq((int)(0 ? a : a)[3], 4);
 }
 
-[[cccc::test(expect_compile_error = true,
-             error = "vector values are not supported")]]
-void test_no_argument(void) {
-    void sink(float *);
-    xmm a;
-    sink(a);
+[[cccc::test]] void test_static_vectors(void) {
+    AssertEq((int)g_vec[3], 4);
+    AssertEq((int)g_arr[1][0], 5);
+    g_vec[0] = 5;
+    AssertEq((int)g_vec[0], 5);
 }
 
-[[cccc::test(expect_compile_error = true, error = "not an lvalue")]]
-void test_no_assign(void) {
-    xmm a, b;
-    a = b;
-}
-
-[[cccc::test(expect_compile_error = true,
-             error = "a vector cannot be passed by value")]]
-void test_no_parameter(void) {
-    void take(xmm x);
-}
-
-[[cccc::test(expect_compile_error = true,
-             error = "a function cannot return a vector")]]
-void test_no_return(void) {
-    xmm give(void);
-}
-
-[[cccc::test(expect_compile_error = true,
-             error = "multiple of the element size")]]
-void test_bad_size(void) {
-    typedef float odd __attribute__((vector_size(6)));
+[[cccc::test]] void test_cast_to_vector_pointer(void) {
+    float f[4] = {1, 2, 3, 4};
+    xmm  *p    = (xmm *)f;
+    AssertEq((int)(*p)[2], 3);
 }

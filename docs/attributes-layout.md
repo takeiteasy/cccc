@@ -89,9 +89,10 @@ a[2] = 7;                   // elements are indexed like an array
 | | |
 |---|---|
 | Alignment | `N` on x86_64, at most 16 on aarch64; `aligned(M)` in the typedef sets it to `M` |
-| Errors | `N` not a multiple of the element size; a vector operand of an arithmetic or comparison operator, a cast, a call argument, a parameter or a return type |
+| Errors | `N` not a multiple of the element size; a vector operand of an arithmetic or comparison operator, a cast, a call argument, a parameter or a return type; a vector converted to a pointer, dereferenced or used as an index (`float *p = a`, `*a`, `2[a]`) |
+| Elements | `a[i]` and `&a[i]` work; the address of an element is a `float *` |
 | `__has_attribute(vector_size)` | 0, so code that tests first takes its scalar path |
-| `-c=native` | A `vector_size` outside a system header is an error |
+| `-c=native`, `-m`, `-c=generated` | Spelled `elem __attribute__((vector_size(N)))`, or by its typedef, which keeps a lowered `aligned(M)` |
 
 ## `may_alias`
 

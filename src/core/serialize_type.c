@@ -2230,6 +2230,23 @@ void serialize_type_decl(FILE *f, SerializeContext *ctx, Type *ty,
         return;
     }
 
+    // Spelled by its typedef, else as `elem __attribute__((vector_size(N)))` in
+    // declspec position so pointer and array declarators wrap around it.
+    if (ty->is_vector) {
+        TypeName *alias = find_typedef_name_exact(ctx, ty);
+        if (ty->is_const)
+            fprintf(f, "const ");
+        if (alias) {
+            fprintf(f, "%.*s", alias->name_len, alias->name);
+        } else {
+            serialize_type(f, ctx, ty->base);
+            fprintf(f, " __attribute__((__vector_size__(%d)))", ty->size);
+        }
+        if (name && *name)
+            fprintf(f, " %s", name);
+        return;
+    }
+
     if (ty->kind == TY_ARRAY) {
         char buf[1024];
         // #1095: re-materialize the dimension as "sizeof(T)"/"_Alignof(T)"
@@ -4307,7 +4324,9 @@ static void ensure_typedef_for_type_emitted(FILE *f, SerializeContext *ctx,
                                             bool *typedef_done) {
     if (!ty)
         return;
-    if (ty->kind == TY_PTR || ty->kind == TY_ARRAY || ty->kind == TY_VLA) {
+    // A vector is a leaf: its typedef, not its element type, is the dependency.
+    if (ty->kind == TY_PTR || (ty->kind == TY_ARRAY && !ty->is_vector) ||
+        ty->kind == TY_VLA) {
         ensure_typedef_for_type_emitted(f, ctx, ty->base, owner_fn,
                                         typedef_done);
         return;

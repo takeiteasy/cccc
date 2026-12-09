@@ -1361,6 +1361,9 @@ void warn_implicit_conversion(VirtualMachine *vm, Node *expr, Type *to,
         return;
 
     reject_wrong_handle(vm, expr, to, tok);
+    if (from->is_vector && to->kind == TY_PTR &&
+        !vm->compiler.in_type_lookahead)
+        error_tok(vm, tok, "vector values are not supported");
 
     // Check for discarded qualifiers in pointer assignments (e.g. const char*
     // -> char*). This must come before the early return for same-kind types

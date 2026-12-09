@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Added: `-c=native`, `-m` and `-c=generated` accept a `vector_size` type outside a system header, and print it as `elem __attribute__((vector_size(N)))`. A vector converted to a pointer, dereferenced or used as an index is an error, as in gcc and clang.
+
 - Fixed: `aligned(N)` on a typedef lowers the alignment as well as raising it, like gcc and clang (`typedef long long ll __attribute__((aligned(4)))` has alignment 4). `-c=native` keeps it on the typedef, and an `aligned(N)` on a vector member no longer lowers it.
 
 - Added: `roundeven`, `nextup`, `nextdown` and the narrowing functions `fadd`, `fsub`, `fmul`, `fdiv`, `ffma`, `fsqrt` (`fadd`, `faddl`) and `dadd`, `dsub`, `dmul`, `ddiv`, `dfma`, `dsqrt` (`daddl`) to `<math.h>`. The narrowing functions round the exact result once.

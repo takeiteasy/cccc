@@ -2802,8 +2802,6 @@ static Type *vector_type(VirtualMachine *vm, Type *ty, long long bytes,
 #else
     vec->align = (int)bytes;
 #endif
-    if (!tok->file->is_system_header && !vm->compiler.user_vector)
-        vm->compiler.user_vector = tok;
     return vec;
 }
 

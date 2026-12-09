@@ -2273,6 +2273,17 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             // compiling under any host. Scoped to cast destinations only:
             // declarations of nullptr_t objects keep their typedef name (valid
             // C23, resolves via the output's <stddef.h>).
+            // A host compiler rejects a vector's conversion to a pointer, so
+            // take its address instead.
+            if (dst && dst->kind == TY_PTR && src && src->kind == TY_ARRAY &&
+                src->is_vector) {
+                fprintf(f, "((");
+                serialize_type(f, ctx, dst);
+                fprintf(f, ")&");
+                serialize_expr(f, vm, ctx, node->lhs, 14);
+                fprintf(f, ")");
+                break;
+            }
             if (dst && dst->kind == TY_NULLPTR_T) {
                 fprintf(f, "(void *)");
                 serialize_expr(f, vm, ctx, node->lhs, node_prec);

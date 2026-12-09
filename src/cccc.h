@@ -3267,7 +3267,6 @@ typedef struct Compiler {
     bool                draining_member_attrs;
     int  fn_nesting_depth;  // Current function nesting depth (0 = top-level)
     bool in_type_lookahead; // Parsing a declarator only to classify it
-    Token *user_vector;     // first vector_size outside a system header
     bool  in_generic_assoc;     // Parsing the type-name of a _Generic
                                 // association: a C23 `enum E : T` underlying
                                 // type may not be spelled here -- the `:`

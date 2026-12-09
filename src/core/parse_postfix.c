@@ -51,6 +51,7 @@ Node *cc_unary_negate(VirtualMachine *vm, Node *operand, Token *tok) {
 // Dereferencing a function gives the function (C11 6.5.3.2p4).
 Node *cc_unary_deref(VirtualMachine *vm, Node *operand, Token *tok) {
     add_type(vm, operand);
+    reject_vector(vm, operand, tok);
     if (operand->ty->kind == TY_FUNC)
         return operand;
     return new_unary(vm, ND_DEREF, operand, tok);
@@ -1027,6 +1028,7 @@ static Node *postfix(VirtualMachine *vm, Token **rest, Token *tok) {
                 tok = tok->next;
             }
 
+            reject_vector(vm, idx, start);
             node =
                 new_unary(vm, ND_DEREF, new_add(vm, node, idx, start), start);
             continue;
