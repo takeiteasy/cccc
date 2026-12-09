@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: `#pragma GCC visibility push(kind)` / `pop` scope the declarations between them in `-m` and `-c=native` output. Each external declaration prints `__attribute__((visibility("kind")))` instead of the pragmas being replayed together at the top. Other unknown pragmas are still replayed there.
+
 - Fixed: `--build-target` can be given more than once, and every named target is built (`--build-target=a --build-target=b`). Before, the last one replaced the rest. A name that matches no target fails the run before anything is built, and factory names cannot be mixed with other target names.
 
 - Fixed: unary `+`, `~` and a shift on an `aligned` enum typedef give the enum's integer type with its natural alignment (`__alignof__(+a)`), as in gcc and clang.

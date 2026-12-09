@@ -850,6 +850,15 @@ static bool is_pragma_pack(Token *hash) {
     return tok && equal(tok, "pragma") && equal(tok->next, "pack");
 }
 
+// Returns true for `#pragma GCC visibility ...`. The serializer prints the
+// region's visibility on each declaration, so replaying the pragma would
+// scope nothing.
+static bool is_pragma_visibility(Token *hash) {
+    Token *tok = hash->next;
+    return tok && equal(tok, "pragma") && equal(tok->next, "GCC") &&
+           equal(tok->next->next, "visibility");
+}
+
 // Returns true for `#pragma omp ...`. It is ignored, and replaying it at file
 // scope would hoist a statement pragma out of its function.
 static bool is_pragma_omp(Token *hash) {
@@ -5958,6 +5967,54 @@ static Token *pragma_pack(VirtualMachine *vm, Token *tok, Token *name) {
     return handle_pragma_pack(vm, tok);
 }
 
+const char *cccc_visibility_name(int kind) {
+    static const char *const names[] = {NULL, "default", "hidden", "internal",
+                                        "protected"};
+    return names[kind];
+}
+
+// `#pragma GCC visibility push(KIND)` / `pop`: the state rides on the tokens
+// (TokenState), and the serializer prints it on each declaration.
+static Token *pragma_visibility(VirtualMachine *vm, Token *tok, Token *name) {
+    Token *p = name->next;
+    if (p->at_bol || p->kind == TK_EOF)
+        error_tok(vm, name,
+                  "expected 'push' or 'pop' after '#pragma GCC visibility'");
+    if (equal(p, "pop")) {
+        if (vm->compiler.visibility_depth == 0)
+            error_tok(vm, p,
+                      "'#pragma GCC visibility pop' with no matching push");
+        vm->compiler.visibility_cur =
+            vm->compiler.visibility_stack[--vm->compiler.visibility_depth];
+        return skip_line(vm, p->next);
+    }
+    int kind = CCCC_VIS_NONE;
+    if (equal(p, "push") && equal(p->next, "(")) {
+        for (int k = CCCC_VIS_DEFAULT; k <= CCCC_VIS_PROTECTED; k++)
+            if (equal(p->next->next, cccc_visibility_name(k)))
+                kind = k;
+        if (kind && equal(p->next->next->next, ")")) {
+            if (vm->compiler.visibility_depth >=
+                vm->compiler.visibility_cap) {
+                vm->compiler.visibility_cap =
+                    vm->compiler.visibility_cap
+                        ? vm->compiler.visibility_cap * 2
+                        : 4;
+                vm->compiler.visibility_stack =
+                    realloc(vm->compiler.visibility_stack,
+                            vm->compiler.visibility_cap);
+            }
+            vm->compiler.visibility_stack[vm->compiler.visibility_depth++] =
+                vm->compiler.visibility_cur;
+            vm->compiler.visibility_cur = (unsigned char)kind;
+            return skip_line(vm, p->next->next->next->next);
+        }
+    }
+    error_tok(vm, p,
+              "expected 'push(default|hidden|internal|protected)' or 'pop' "
+              "after '#pragma GCC visibility'");
+}
+
 static char *resolve_comptime_include_path(VirtualMachine *vm,
                                            Token *start_tok, char *filename,
                                            int filename_len, bool is_dquote);
@@ -6121,6 +6178,7 @@ static const BuiltinPragma BUILTIN_PRAGMAS[] = {
     {NULL, "macro", pragma_removed},
     {NULL, "comptime", pragma_removed},
     {"GCC", "diagnostic", pragma_diagnostic},
+    {"GCC", "visibility", pragma_visibility},
     {"clang", "diagnostic", pragma_diagnostic},
     {"cccc", "comptime", pragma_comptime},
     {"cccc", "emit", pragma_emit},
@@ -6702,10 +6760,10 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                  !strcmp(start->file->name, CCCC_PRELUDE_FILE) ||
                  cc_file_is_cccc_only(vm, start->file->name)) &&
                 !(_ac && _ac->type == CTX_COMPTIME) && !is_pragma_cccc(start) &&
-                !is_pragma_pack(start) && !is_pragma_omp(start) &&
+                !is_pragma_pack(start) && !is_pragma_visibility(start) &&
+                !is_pragma_omp(start) &&
                 !(pp_directive(tok) == PP_PRAGMA &&
                   find_pragma_handler(vm, tok->next))) {
-                // TODO(#88): a pragma that scopes a region does not keep its place.
                 char *_ac_line =
                     copy_raw_directive_line(vm, one_line ? tok : start);
                 if (one_line) {

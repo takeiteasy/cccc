@@ -798,6 +798,16 @@ typedef struct TokenLit {
     char *dec_digits;
 } TokenLit;
 
+// `#pragma GCC visibility` kinds (0 = no pragma in effect).
+enum {
+    CCCC_VIS_NONE,
+    CCCC_VIS_DEFAULT,
+    CCCC_VIS_HIDDEN,
+    CCCC_VIS_INTERNAL,
+    CCCC_VIS_PROTECTED,
+};
+const char *cccc_visibility_name(int kind);
+
 // Diagnostic and pack state stamped by the preprocessor.
 // Immutable once stamped and shared by the tokens of a run
 // (cc_stamp_token_state).
@@ -810,6 +820,8 @@ typedef struct TokenState {
     // Effective #pragma pack(N) alignment cap. 0 means "no pack in effect".
     // Read off the `struct`/`union` keyword token by struct_union_decl.
     int pack_align;
+    // Effective `#pragma GCC visibility` (CCCC_VIS_*).
+    unsigned char visibility;
 } TokenState;
 
 typedef struct TokenRare {
@@ -1587,6 +1599,8 @@ typedef struct ObjAttr {
     char       *attr_error_msg;   // __attribute__((error("msg")))
     char       *attr_warning_msg; // __attribute__((warning("msg")))
     const char *builtin_spelling; // printed verbatim for a private builtin stub
+    unsigned char
+        pragma_visibility; // CCCC_VIS_* of the region it was first declared in
     struct Type
         *def_ty; // the definition's own declarator type (parameter spelling)
     int  init_priority; // constructor/destructor: CCCC_NO_INIT_PRIORITY unless
@@ -3195,6 +3209,13 @@ typedef struct Compiler {
     char **pack_stack_names;
     int    pack_stack_depth;
     int    pack_stack_cap;
+
+    // `#pragma GCC visibility push/pop`: the region in effect and the saved
+    // ones (CCCC_VIS_*).
+    unsigned char  visibility_cur;
+    unsigned char *visibility_stack;
+    int            visibility_depth;
+    int            visibility_cap;
 
     // Diagnostic output format
     bool diagnostic_json; // --json (general JSON output flag)

@@ -106,3 +106,30 @@ headers. Comptime function bodies ignore handled pragmas.
 | `#pragma cccc reader` | [Readers](macros-readers.md#pragma-forms) |
 | `#pragma cccc end` | Closes a `comptime`, `suite` or `reader` block |
 | `#pragma once`, `#pragma pack` | |
+| `#pragma GCC visibility push(kind)` / `pop` | [Visibility regions](#visibility-regions) |
+
+## Visibility regions
+
+`#pragma GCC visibility push(default|hidden|internal|protected)` and `pop` set the visibility of the external declarations between them. The lowered C (`-m`, `-c=native`) carries it as an attribute on each declaration, so it holds wherever the serializer prints them:
+
+```c
+#pragma GCC visibility push(hidden)
+int b;
+void g(void);
+#pragma GCC visibility pop
+```
+
+```c
+__attribute__((visibility("hidden"))) int b;
+__attribute__((visibility("hidden"))) void g(void);
+```
+
+| Case | Result |
+|---|---|
+| Declaration with its own `visibility` attribute | Keeps its own |
+| `static` or block-scope declaration | Unaffected |
+| `extern` declaration, never defined here | Hidden, as in gcc (clang leaves it default) |
+| Redeclaration outside the region | Keeps the visibility of the first declaration |
+| `pop` without `push`, or an unknown kind | Error |
+
+Other pragmas cccc does not know are replayed at the top of the lowered output, so one that scopes a region (`push_options`/`pop_options`, `clang attribute push`) has no effect there.

@@ -1307,6 +1307,8 @@ static Obj *new_var_impl(VirtualMachine *vm, char *name, int name_len,
     var->is_constructor  = ty->is_constructor;
     var->is_destructor   = ty->is_destructor;
     const TypeAttrs *ta  = type_attrs(ty);
+    if (tok && tok_state(tok)->visibility)
+        obj_attr_mut(vm, var)->pragma_visibility = tok_state(tok)->visibility;
     obj_take_linkage(vm, var, ty);
     if (ta->asm_label || ta->deprecated_msg || ta->init_priority) {
         ObjAttr *attr        = obj_attr_mut(vm, var);

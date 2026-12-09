@@ -27,7 +27,7 @@ Headers compiled one at a time with `-I /usr/include -D_GNU_SOURCE`:
 
 ## Not done
 
-Unknown pragmas are still moved to the top of lowered output with the other directives ([#88](https://github.com/takeiteasy/cccc/issues/88)). The serializer does not keep declarations in source order, so a pragma has no fixed place to print.
+Unknown pragmas are still moved to the top of lowered output with the other directives. The serializer does not keep declarations in source order, so a pragma has no fixed place to print; `#pragma GCC visibility` is the exception, carried on each declaration ([macros-pragmas.md](macros-pragmas.md#visibility-regions)).
 
 ## Tests
 

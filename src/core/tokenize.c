@@ -945,13 +945,15 @@ void cc_stamp_token_state(VirtualMachine *vm, Token *tok) {
     uint64_t          werror   = vm->compiler.warning_errors;
     const TokenState *cur      = vm->compiler.token_state_cur;
     if (!cur || cur->diag_warnings != warnings || cur->diag_werror != werror ||
-        cur->pack_align != vm->compiler.pack_cur) {
+        cur->pack_align != vm->compiler.pack_cur ||
+        cur->visibility != vm->compiler.visibility_cur) {
         TokenState *fresh =
             arena_alloc(&vm->compiler.parser_arena, sizeof(TokenState));
         fresh->diag_warnings         = warnings;
         fresh->diag_werror           = werror;
         fresh->diag_stamped          = true;
         fresh->pack_align            = vm->compiler.pack_cur;
+        fresh->visibility            = vm->compiler.visibility_cur;
         cur                          = fresh;
         vm->compiler.token_state_cur = cur;
     }

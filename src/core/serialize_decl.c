@@ -161,9 +161,23 @@ void serialize_asm_label(FILE *f, Obj *obj) {
                 obj_attr(obj)->asm_label);
 }
 
+// The visibility of the region (`#pragma GCC visibility push`) the object was
+// first declared in, unless it names its own.
+static void serialize_pragma_visibility(FILE *f, Obj *obj) {
+    int kind = obj_attr(obj)->pragma_visibility;
+    if (!kind || obj->is_static || obj->is_local)
+        return;
+    for (const OpaqueAttr *o = obj_attr(obj)->opaque; o; o = o->next)
+        if (strstr(o->text, "visibility"))
+            return;
+    fprintf(f, "__attribute__((visibility(\"%s\"))) ",
+            cccc_visibility_name(kind));
+}
+
 void serialize_opaque_attrs(FILE *f, Obj *obj) {
     for (const OpaqueAttr *o = obj_attr(obj)->opaque; o; o = o->next)
         fprintf(f, "%s ", o->text);
+    serialize_pragma_visibility(f, obj);
 }
 
 // __attribute__((constructor[(N)])) / destructor, or the __CCCC_CTOR[_P(N)] /
