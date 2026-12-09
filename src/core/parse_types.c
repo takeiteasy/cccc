@@ -1218,6 +1218,7 @@ static Type *with_cleanup(VirtualMachine *vm, Type *ty, Obj *cleanup_fn) {
 // type-suffix attribute?
 Type *declarator(VirtualMachine *vm, Token **rest, Token *tok, Type *ty,
                  DeclName *dn) {
+    cc_stack_check(vm, tok);
     if (dn)
         *dn = (DeclName){};
     // Handle __attribute__ before declarator
@@ -1336,6 +1337,7 @@ Type *declarator(VirtualMachine *vm, Token **rest, Token *tok, Type *ty,
 // type-suffix attribute?
 Type *abstract_declarator(VirtualMachine *vm, Token **rest, Token *tok,
                           Type *ty) {
+    cc_stack_check(vm, tok);
     // Handle __attribute__ before abstract declarator
     VarAttr prefix_attr = {};
     tok                 = attribute_list(vm, tok, NULL, &prefix_attr);

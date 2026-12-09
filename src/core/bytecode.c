@@ -18,7 +18,6 @@
 */
 
 #include "./internal.h"
-#include <pthread.h>
 
 static int source_index_cmp(const void *a, const void *b) {
     const SourceIndex *sa = (const SourceIndex *)a;
@@ -99,55 +98,6 @@ void cc_build_source_index(VirtualMachine *vm) {
     }
     vm->dbg.source_index       = index;
     vm->dbg.source_index_count = dedup_count;
-}
-
-// Codegen and the serializer recurse once per expression level, and a
-// sanitizer build's frames are tens of KB, so a deep expression overflows the
-// 8 MB main stack. Run on a thread with a large lazily committed stack. An
-// error longjmps to a landing pad on that thread and is re-raised after the
-// join.
-#define LARGE_STACK_BYTES ((size_t)256 << 20)
-
-typedef struct {
-    VirtualMachine *vm;
-    void          (*fn)(void *);
-    void           *arg;
-    volatile bool   failed;
-} LargeStackJob;
-
-static void *large_stack_thread(void *p) {
-    LargeStackJob *job = p;
-    jmp_buf        jb;
-    if (job->vm->error_jmp_buf)
-        job->vm->error_jmp_buf = &jb;
-    if (setjmp(jb) == 0)
-        job->fn(job->arg);
-    else {
-        job->failed = true;
-        walk_memo_reset();
-    }
-    return NULL;
-}
-
-void cc_on_large_stack(VirtualMachine *vm, void (*fn)(void *), void *arg) {
-    LargeStackJob  job   = {.vm = vm, .fn = fn, .arg = arg};
-    jmp_buf       *saved = vm->error_jmp_buf;
-    pthread_attr_t attr;
-    pthread_t      tid;
-    bool           ran = false;
-    if (pthread_attr_init(&attr) == 0) {
-        ran = pthread_attr_setstacksize(&attr, LARGE_STACK_BYTES) == 0 &&
-              pthread_create(&tid, &attr, large_stack_thread, &job) == 0;
-        pthread_attr_destroy(&attr);
-    }
-    if (!ran) {
-        fn(arg);
-        return;
-    }
-    pthread_join(tid, NULL);
-    vm->error_jmp_buf = saved;
-    if (job.failed)
-        longjmp(*saved, 1);
 }
 
 typedef struct {

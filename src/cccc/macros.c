@@ -5407,7 +5407,7 @@ static void run_passes(VirtualMachine *vm, Obj *prog) {
 }
 
 // Expand all macro calls in the program
-void cc_expand_macros(VirtualMachine *vm, Obj *prog) {
+static void expand_macros(VirtualMachine *vm, Obj *prog) {
     if (!vm || !prog)
         return;
 
@@ -5516,6 +5516,21 @@ void cc_expand_macros(VirtualMachine *vm, Obj *prog) {
 
     if (vm->debug_vm)
         printf("Macro expansion complete.\n");
+}
+
+typedef struct {
+    VirtualMachine *vm;
+    Obj            *prog;
+} ExpandJob;
+
+static void expand_job(void *p) {
+    ExpandJob *j = p;
+    expand_macros(j->vm, j->prog);
+}
+
+void cc_expand_macros(VirtualMachine *vm, Obj *prog) {
+    ExpandJob job = {vm, prog};
+    cc_on_large_stack(vm, expand_job, &job);
 }
 
 // Runs a member-call hook: `Node *hook(Node *recv, ...)` gets the receiver

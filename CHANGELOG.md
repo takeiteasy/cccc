@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: deeply nested input no longer crashes the compiler. Parentheses, `else if` chains, blocks, declarators, initializers and `#if` expressions nest tens of thousands of levels deep (a 4000-deep parenthesis used to segfault), and nesting beyond that is the error `nesting too deep`.
+
 - Fixed: a `--test-timeout` stops the test between two VM instructions instead of at an arbitrary point, so a timeout inside `malloc`, `stdio` or an FFI call no longer leaves a host lock held or a structure half written. A test blocked in a host call that never returns is still stopped, 200 ms after the timeout.
 
 - Fixed: `#pragma GCC visibility push(kind)` / `pop` scope the declarations between them in `-m` and `-c=native` output. Each external declaration prints `__attribute__((visibility("kind")))` instead of the pragmas being replayed together at the top. Other unknown pragmas are still replayed there.

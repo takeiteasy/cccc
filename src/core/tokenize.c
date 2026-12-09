@@ -482,6 +482,8 @@ static void vdiagnostic_at(VirtualMachine *vm, const char *filename, char *input
         }
         memset(msg, 0, 4096);
 
+        // TODO(#211): a source line over ~4 KB fills the buffer and drops the
+        // caret line and message.
         // Format the diagnostic message
         int pos = snprintf(msg, 4096, "%s:%d: ", filename, line_no);
         if (pos > 4096)

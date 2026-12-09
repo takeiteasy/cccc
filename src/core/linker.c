@@ -38,7 +38,7 @@ static Token *append_tokens(Token *tok1, Token *tok2) {
     return tok1;
 }
 
-Token *cc_preprocess(VirtualMachine *vm, const char *path) {
+static Token *preprocess_file(VirtualMachine *vm, const char *path) {
     Token *tok = NULL;
 
     for (int i = 0; i < vm->compiler.forced_includes_count; i++)
@@ -65,8 +65,38 @@ Token *cc_preprocess(VirtualMachine *vm, const char *path) {
     return tok;
 }
 
+typedef struct {
+    VirtualMachine *vm;
+    const char     *path;
+    Token          *tok;
+} PreprocessJob;
+
+static void preprocess_job(void *p) {
+    PreprocessJob *j = p;
+    j->tok           = preprocess_file(j->vm, j->path);
+}
+
+Token *cc_preprocess(VirtualMachine *vm, const char *path) {
+    PreprocessJob job = {vm, path, NULL};
+    cc_on_large_stack(vm, preprocess_job, &job);
+    return job.tok;
+}
+
+typedef struct {
+    VirtualMachine *vm;
+    Token          *tok;
+    Obj            *prog;
+} ParseJob;
+
+static void parse_job(void *p) {
+    ParseJob *j = p;
+    j->prog     = parse(j->vm, j->tok);
+}
+
 Obj *cc_parse(VirtualMachine *vm, Token *tok) {
-    return parse(vm, tok);
+    ParseJob job = {vm, tok, NULL};
+    cc_on_large_stack(vm, parse_job, &job);
+    return job.prog;
 }
 
 void cc_print_tokens(Token *tok) {
@@ -205,7 +235,7 @@ Obj *cc_resolve_aliases(VirtualMachine *vm, Obj *prog) {
     return head;
 }
 
-Obj *cc_link_progs(VirtualMachine *vm, Obj **progs, int count) {
+static Obj *link_progs(VirtualMachine *vm, Obj **progs, int count) {
     if (!vm || !progs || count <= 0)
         error("cc_link_progs: invalid arguments");
     if (count == 1)
@@ -400,4 +430,24 @@ Obj *cc_link_progs(VirtualMachine *vm, Obj **progs, int count) {
 
     hashmap_deinit(&symbol_map);
     return cc_resolve_aliases(vm, merged);
+}
+
+typedef struct {
+    VirtualMachine *vm;
+    Obj           **progs;
+    int             count;
+    Obj            *merged;
+} LinkJob;
+
+static void link_job(void *p) {
+    LinkJob *j = p;
+    j->merged  = link_progs(j->vm, j->progs, j->count);
+}
+
+Obj *cc_link_progs(VirtualMachine *vm, Obj **progs, int count) {
+    if (!vm || !progs || count <= 0)
+        error("cc_link_progs: invalid arguments");
+    LinkJob job = {vm, progs, count, NULL};
+    cc_on_large_stack(vm, link_job, &job);
+    return job.merged;
 }

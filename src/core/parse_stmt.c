@@ -655,6 +655,7 @@ static void warn_switch_fallthrough(VirtualMachine *vm, Node *sw);
 //      | "{" compound-stmt
 //      | expr-stmt
 Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
+    cc_stack_check(vm, tok);
     bool in_substatement = tok == vm->compiler.substatement_tok;
     vm->compiler.substatement_tok = NULL; // tokens are recycled
     if (equal(tok, "_Static_assert") || equal(tok, "static_assert")) {
@@ -1285,6 +1286,7 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
 // compound-stmt = (typedef | declaration | stmt)* "}"
 Node *compound_stmt(VirtualMachine *vm, Token **rest, Token *tok,
                     Token **close_tok) {
+    cc_stack_check(vm, tok);
     Node *node = new_node(vm, ND_BLOCK, tok);
     Node  head = {};
     Node *cur  = &head;

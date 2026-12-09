@@ -485,6 +485,7 @@ static bool is_compound_assign(Token *tok) {
 }
 
 Node *assign(VirtualMachine *vm, Token **rest, Token *tok) {
+    cc_stack_check(vm, tok);
     Node *node = conditional(vm, &tok, tok);
 
     if (equal(tok, "=") || is_compound_assign(tok))
@@ -1543,6 +1544,7 @@ static bool cast_operand_only(Token *tok) {
 }
 
 Node *cast(VirtualMachine *vm, Token **rest, Token *tok) {
+    cc_stack_check(vm, tok);
     if (is_compound_literal_head(vm, tok))
         return unary(vm, rest, tok);
 

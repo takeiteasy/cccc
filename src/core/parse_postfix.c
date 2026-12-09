@@ -300,6 +300,7 @@ Node *cc_objsize_query(VirtualMachine *vm, Node *ptr, int64_t type,
 //       | "^" block-literal  (Apple blocks extension)
 //       | postfix
 Node *unary(VirtualMachine *vm, Token **rest, Token *tok) {
+    cc_stack_check(vm, tok);
     if (equal(tok, "__cccc_reflect"))
         return reflect_call(vm, rest, tok);
     if (equal(tok, "__cccc_compare"))

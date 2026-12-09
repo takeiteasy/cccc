@@ -277,6 +277,10 @@ groups from that ticket.
 
 Attribute support (`__attribute__((...))` and `[[...]]`) has its own reference: [attributes.md](attributes.md).
 
+## Limits
+
+Nested expressions, statements, blocks, declarators, initializers and `#if` expressions are limited only by the compiler's 256 MB stack, tens of thousands of levels deep. Deeper input is an error, `nesting too deep`.
+
 ## See also
 
 - [native.md](native.md) — `-c=native`/`-m`/`-c=generated` serializer scope:

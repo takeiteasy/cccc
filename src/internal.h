@@ -1647,8 +1647,13 @@ void  walk_memo_end(void);
 void  walk_memo_reset(void);
 
 // Run fn(arg) on a 256 MB lazily committed thread stack, for deep recursion.
-// An error raised inside is re-raised on the caller's stack.
+// An error raised inside is re-raised on the caller's stack. A call made from
+// that stack runs directly.
 void cc_on_large_stack(VirtualMachine *vm, void (*fn)(void *), void *arg);
+
+// Report "nesting too deep" at tok when the calling thread's stack is nearly
+// used up. Called at the recursion points of the parser.
+void cc_stack_check(VirtualMachine *vm, Token *tok);
 
 /* Print a host C backtrace to stderr.  Safe to call from a signal handler
  * after cc_host_backtrace_init() has completed. */

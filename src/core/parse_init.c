@@ -1120,6 +1120,7 @@ static void union_initializer(VirtualMachine *vm, Token **rest, Token *tok,
 // to initialize the members of this slot.
 static bool initializer2(VirtualMachine *vm, Token **rest, Token *tok,
                          Initializer *init) {
+    cc_stack_check(vm, tok);
     bool string  = string_inits(vm, init->ty, tok);
     bool touched = init->touched;
     // A braced list or a whole string replaces the subobject.
