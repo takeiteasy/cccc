@@ -1,0 +1,19 @@
+// EXPECT_COMPILE_ERROR
+// CCCC_EXPECT_STDERR: expected an expression
+// A definition applies from where it is written: a file-scope generation
+// above it does not see it.
+
+[[cccc::comptime]]
+void generate(void) {
+    Obj *fn = MakeFunction("use", GetType("int"));
+    WithFn(fn) {
+        FnSetBody(fn, Quote("{ return 20 <+> 22; }"));
+    }
+}
+
+generate();
+
+[[cccc::operator("<+>", infix, same("+"))]]
+static int add(int a, int b) { return a + b; }
+
+int main(void) { return use(); }

@@ -219,8 +219,12 @@ static int parse_precedence(VirtualMachine *vm, Token **rest, Token *tok) {
 }
 
 static bool same_definition(const OperatorDef *a, const OperatorDef *b) {
+    // A comptime splice parses the attribute from copied tokens, so the same
+    // attribute is recognised by where it was written.
+    bool same_site = a->tok->loc == b->tok->loc && a->tok->file == b->tok->file;
     return a->level == b->level && a->assoc == b->assoc &&
-           a->callee == b->callee && a->fn == b->fn && a->macro == b->macro;
+           a->callee == b->callee && a->macro == b->macro &&
+           (a->fn == b->fn || (a->callee == OP_CALL_FUNCTION && same_site));
 }
 
 // Rejects a definition that disagrees with one already visible. Returns true

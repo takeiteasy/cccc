@@ -4462,6 +4462,36 @@ static void drain_generated(VirtualMachine *vm, Obj *stop, Token *site) {
 // Newly generated Obj definitions are drained into vm->compiler.macro_globals
 // immediately after each execution using a saved-next walk, so globals is
 // always restored to its pre-call state and no cycle can form.
+// The function an operator attribute at `attr` (the `operator` identifier)
+// belongs to: the identifier before the declaration's first `(`.
+static Token *operator_attr_function(Token *attr) {
+    Token *t = attr;
+    while (t && t->kind != TK_EOF && !equal(t, "]"))
+        t = t->next;
+    while (t && equal(t, "]"))
+        t = t->next;
+    Token *name = NULL;
+    for (; t && t->kind != TK_EOF; t = t->next) {
+        if (equal(t, "(") || equal(t, ";") || equal(t, "{"))
+            break;
+        if (equal(t, "[") && t->next && equal(t->next, "["))
+            return NULL; // a second attribute list: leave it to the parse
+        if (t->kind == TK_IDENT)
+            name = t;
+    }
+    return t && equal(t, "(") ? name : NULL;
+}
+
+// A definition applies from where it is written, so a file-scope call sees the
+// operators written above it: each is spliced into the input's scope as the
+// scan reaches it.
+static void preregister_operator(VirtualMachine *vm, Token *attr) {
+    Token *fn = operator_attr_function(attr);
+    if (fn)
+        comptime_index_splice(vm, &vm->compiler.comptime_decl_index, fn->loc,
+                              fn->len, 1u << CDK_PROTO);
+}
+
 static void scan_and_execute_global_calls(VirtualMachine *vm,
                                           Token         **tokens_ptr) {
     Token *prev        = NULL;
@@ -4503,6 +4533,12 @@ static void scan_and_execute_global_calls(VirtualMachine *vm,
             tok = next_tok;
             continue;
         }
+
+        if (vm->compiler.in_preparse_calls && brace_depth == 0 &&
+            paren_depth == 0 && tok->kind == TK_IDENT && tok->len == 8 &&
+            strncmp(tok->loc, "operator", 8) == 0 && tok->next &&
+            equal(tok->next, "(") && prev && equal(prev, ":"))
+            preregister_operator(vm, tok);
 
         // Only match standalone file-scope calls (outside braces/parens, not in
         // initializers)
