@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: `aligned(N)` on a variable lowers the alignment as well as raising it, like gcc and clang (`long long w __attribute__((aligned(2)))` has alignment 2), and a later declaration without it leaves the request alone. `-c=native` keeps it on every declaration. A function-local `static` variable's `aligned(N)` now places it at that alignment.
+
 - Added: `-c=native`, `-m` and `-c=generated` accept a `vector_size` type outside a system header, and print it as `elem __attribute__((vector_size(N)))`. A vector converted to a pointer, dereferenced or used as an index is an error, as in gcc and clang.
 
 - Fixed: `aligned(N)` on a typedef lowers the alignment as well as raising it, like gcc and clang (`typedef long long ll __attribute__((aligned(4)))` has alignment 4). `-c=native` keeps it on the typedef, and an `aligned(N)` on a vector member no longer lowers it.

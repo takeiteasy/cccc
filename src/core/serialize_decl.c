@@ -1722,7 +1722,9 @@ static const char *pthread_initializer_macro(SerializeContext *ctx, Obj *var) {
 // object to carry equivalent alignment, so they must all agree, not just
 // the definition.
 void serialize_alignas_if_needed(FILE *f, Obj *var) {
-    if (var->align > var->ty->align)
+    if (var->align_set && var->align < var->ty->align)
+        fprintf(f, "__attribute__((__aligned__(%d))) ", var->align);
+    else if (var->align > var->ty->align)
         fprintf(f, "_Alignas(%d) ", var->align);
 }
 

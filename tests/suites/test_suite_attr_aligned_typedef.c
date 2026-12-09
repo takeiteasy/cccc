@@ -2,7 +2,8 @@
 #include <stddef.h>
 
 // Suite: aligned(N) on a typedef sets the alignment, lowering it as well as
-// raising it. On a variable or member it only raises.
+// raising it. On a member it only raises; a variable's is in
+// test_suite_attr_aligned_var.c.
 
 typedef double d4 __attribute__((aligned(32)));
 typedef d4 d4l __attribute__((aligned(8)));

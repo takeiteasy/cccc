@@ -1752,6 +1752,8 @@ struct Obj {
     bool is_static     : 1;
     bool is_builtin_alloca : 1; // the builtin alloca() used to lower VLAs
     bool is_constexpr      : 1;
+    bool align_set         : 1; // aligned(N) on the declaration: `align` is the
+                                // request, may lower
     bool is_implicit : 1; // synthesized by an implicit function declaration
     bool is_hidden_builtin  : 1; // synthesized prototype not yet on the globals
                                  // list

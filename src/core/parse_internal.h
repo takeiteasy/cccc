@@ -339,6 +339,10 @@ int effective_decl_align(VirtualMachine *vm, Token *tok, Type *ty,
                          VarAttr *attr);
 int explicit_decl_align(VirtualMachine *vm, Token *tok, Type *ty,
                         VarAttr *attr);
+int var_align_request(VirtualMachine *vm, Token *tok, Type *ty, VarAttr *attr,
+                      int suffix);
+void set_var_align(VirtualMachine *vm, Obj *var, Token *tok, Type *ty,
+                   VarAttr *attr, int suffix);
 void append_custom_attr(VirtualMachine *vm, CustomAttrUse **list, Token *ns,
                         Token *name_tok, Node *args, int arg_count);
 // The attributes of a declaration that concern its symbol.

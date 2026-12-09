@@ -2311,7 +2311,8 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         Type *operand = undecayed_type(node);
         check_alignof_operand(vm, tok, operand);
         int align = operand_alignof(operand);
-        if (node->kind == ND_VAR && node->var && node->var->align > align)
+        if (node->kind == ND_VAR && node->var &&
+            (node->var->align_set || node->var->align > align))
             align = node->var->align;
         else if (node->kind == ND_MEMBER && node->member &&
                  node->member->align > align)

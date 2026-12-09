@@ -2085,6 +2085,16 @@ int get_vm_size(Type *ty) {
     return ty->size;
 }
 
+// C17 6.7.5p4: _Alignas cannot reduce alignment, as gcc and clang.
+static void check_alignas_request(VirtualMachine *vm, Token *tok, Type *ty,
+                                  VarAttr *attr) {
+    if (attr->align < type_alignof(ty))
+        error_tok(vm, tok,
+                  "requested alignment is less than minimum alignment "
+                  "of %d for type",
+                  ty->align);
+}
+
 // #1163: the *explicit* alignment a single declarator requests, or 0 if it
 // carries no alignment attribute at all. This is effective_decl_align()
 // below minus the "fall back to the type's own natural alignment" step --
@@ -2103,11 +2113,7 @@ int explicit_decl_align(VirtualMachine *vm, Token *tok, Type *ty,
                         VarAttr *attr) {
     int align = 0;
     if (attr && attr->align) {
-        if (attr->align < type_alignof(ty))
-            error_tok(vm, tok,
-                      "requested alignment is less than minimum alignment "
-                      "of %d for type",
-                      ty->align);
+        check_alignas_request(vm, tok, ty, attr);
         align = attr->align;
     }
     if (attr && attr->gnu_align > align)
@@ -2115,6 +2121,37 @@ int explicit_decl_align(VirtualMachine *vm, Token *tok, Type *ty,
     if (ty->decl_align > align)
         align = ty->decl_align;
     return align;
+}
+
+// What aligned(N) on a variable's declaration requests, 0 if it has none. The
+// GNU attribute may sit among the specifiers or after the declarator
+// (`suffix`); the largest request wins, and _Alignas only raises.
+int var_align_request(VirtualMachine *vm, Token *tok, Type *ty, VarAttr *attr,
+                      int suffix) {
+    int gnu = attr ? attr->gnu_align : 0;
+    if (suffix > gnu)
+        gnu = suffix;
+    if (!gnu)
+        return 0;
+    if (attr && attr->align) {
+        check_alignas_request(vm, tok, ty, attr);
+        if (attr->align > gnu)
+            gnu = attr->align;
+    }
+    return gnu;
+}
+
+// A variable's alignment. aligned(N) on the variable sets it outright, lowering
+// it as well as raising it.
+void set_var_align(VirtualMachine *vm, Obj *var, Token *tok, Type *ty,
+                   VarAttr *attr, int suffix) {
+    int request = var_align_request(vm, tok, ty, attr, suffix);
+    if (!request) {
+        var->align = effective_decl_align(vm, tok, ty, attr);
+        return;
+    }
+    var->align     = request;
+    var->align_set = true;
 }
 
 // #1160: resolve the alignment a single declarator actually requests, once

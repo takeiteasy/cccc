@@ -1465,7 +1465,7 @@ static void check_object_redecl(VirtualMachine *vm, Obj *prev, Type *ty,
 // before calling this, since by the time this runs prev's fields have
 // already started changing.
 static void merge_global_decl(VirtualMachine *vm, Obj *prev, Type *ty,
-                              VarAttr *attr, Token *name_tok) {
+                              VarAttr *attr, Token *name_tok, int suffix_align) {
     if (prev->is_function)
         error_tok(vm, name_tok, "redeclared as a different kind of symbol");
     check_object_redecl(vm, prev, ty, name_tok);
@@ -1497,10 +1497,18 @@ static void merge_global_decl(VirtualMachine *vm, Obj *prev, Type *ty,
         prev->is_static    = true;
     }
 
-    // #1160: also honor GNU aligned(N), not just _Alignas.
-    int decl_align = effective_decl_align(vm, name_tok, ty, attr);
-    if (decl_align > prev->align)
-        prev->align = decl_align;
+    // A request sticks: a later declaration without one leaves it alone, and
+    // one with a request takes the largest.
+    int request = var_align_request(vm, name_tok, ty, attr, suffix_align);
+    if (request) {
+        if (!prev->align_set || request > prev->align)
+            prev->align = request;
+        prev->align_set = true;
+    } else if (!prev->align_set) {
+        int decl_align = effective_decl_align(vm, name_tok, ty, attr);
+        if (decl_align > prev->align)
+            prev->align = decl_align;
+    }
 
     // Definition wins outright; otherwise an incomplete array type adopts a
     // later declaration's complete size (`extern int a[]; extern int a[5];`)
@@ -1622,15 +1630,14 @@ Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
             if (prev) {
                 if (prev->init_data)
                     error_tok(vm, dn.tok, "redefinition of '%s'", var_name);
-                merge_global_decl(vm, prev, deduced, attr, dn.tok);
+                merge_global_decl(vm, prev, deduced, attr, dn.tok, dn.align);
                 push_scope(vm, var_name, var_name_len)->var = prev;
                 var                                         = prev;
             } else {
                 // TODO(#127): a constexpr object is not marked as one here.
                 var            = new_file_gvar(vm, dn.tok, deduced);
                 var->is_static = attr->is_static;
-                // #1160: also honor GNU aligned(N), not just _Alignas.
-                var->align = effective_decl_align(vm, dn.tok, deduced, attr);
+                set_var_align(vm, var, dn.tok, deduced, attr, dn.align);
                 hashmap_put(&vm->compiler.global_decl_map, var_name, var);
             }
             var->is_definition = true;
@@ -1703,7 +1710,7 @@ Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
         if (prev) {
             if (equal(tok, "=") && prev->init_data)
                 error_tok(vm, dn.tok, "redefinition of '%s'", var_name);
-            merge_global_decl(vm, prev, ty, attr, dn.tok);
+            merge_global_decl(vm, prev, ty, attr, dn.tok, dn.align);
             push_scope(vm, var_name, var_name_len)->var = prev;
             var                                         = prev;
         } else {
@@ -1712,8 +1719,7 @@ Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
             var->is_static     = attr->is_static;
             var->is_tls        = attr->is_tls;
             var->is_constexpr  = attr->is_constexpr;
-            // #1160: also honor GNU aligned(N), not just _Alignas.
-            var->align = effective_decl_align(vm, dn.tok, ty, attr);
+            set_var_align(vm, var, dn.tok, ty, attr, dn.align);
 
             if (var->is_constexpr) {
                 if (attr->is_extern || attr->is_tls)

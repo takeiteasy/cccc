@@ -220,6 +220,7 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
                 obj_add_linkage(vm, var, attr->opaque, false, NULL);
                 decl_vars_add(vm, &dv, var);
                 var->tok             = name_tok;
+                set_var_align(vm, var, name_tok, deduced, attr, dn.align);
                 var->display_name    = get_ident(vm, name_tok);
                 var->is_local_symbol = true;
                 var->is_tls          = attr->is_tls;
@@ -236,8 +237,7 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
 
             Obj *var = new_lvar_at(vm, name_tok, deduced);
             decl_vars_add(vm, &dv, var);
-            // #1160: also honor GNU aligned(N), not just _Alignas.
-            var->align = effective_decl_align(vm, name_tok, deduced, attr);
+            set_var_align(vm, var, name_tok, deduced, attr, dn.align);
             if (attr->is_block_var)
                 var->is_block_var = true;
             claim_cleanup(vm, var, attr);
@@ -264,6 +264,7 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
             obj_add_linkage(vm, var, attr->opaque, false, NULL);
             decl_vars_add(vm, &dv, var);
             var->tok                             = dn.tok;
+            set_var_align(vm, var, dn.tok, ty, attr, dn.align);
             var->display_name                    = get_ident(vm, dn.tok);
             var->is_local_symbol = true;
             var->is_tls          = attr->is_tls;
@@ -352,9 +353,7 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
         if (attr && attr->is_constexpr) {
             var->is_constexpr = true;
         }
-        // #1160: also honor GNU aligned(N), not just _Alignas. attr can be
-        // NULL at this call site; effective_decl_align() tolerates that.
-        var->align = effective_decl_align(vm, dn.tok, ty, attr);
+        set_var_align(vm, var, dn.tok, ty, attr, dn.align);
         if (attr && attr->is_block_var)
             var->is_block_var = true;
         claim_cleanup(vm, var, attr);
