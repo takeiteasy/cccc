@@ -2231,12 +2231,60 @@ static Relocation *write_gvar_data(VirtualMachine *vm, Relocation *cur,
     return cur->next;
 }
 
+// Calls fn on every slot of an initializer tree that holds an expression, in
+// the order write_gvar_data visits them.
+static void each_init_expr(Initializer *init, Type *ty,
+                           void (*fn)(Initializer *, void *), void *ctx) {
+    if (init->expr)
+        fn(init, ctx);
+    if (!init->children)
+        return;
+    if (ty->kind == TY_ARRAY) {
+        for (int i = 0; i < ty->array_len; i++)
+            each_init_expr(init->children[i], ty->base, fn, ctx);
+    } else if (ty->kind == TY_STRUCT) {
+        for (Member *mem = type_agg(ty)->members; mem; mem = mem->next)
+            each_init_expr(init->children[mem->idx], mem->ty, fn, ctx);
+    } else if (ty->kind == TY_UNION && init->mem) {
+        each_init_expr(init->children[init->mem->idx], init->mem->ty, fn, ctx);
+    }
+}
+
+static void note_macro_call(Initializer *init, void *ctx) {
+    if (cc_expr_contains_macro_call(init->expr))
+        *(bool *)ctx = true;
+}
+
+static bool init_has_macro_call(Initializer *init, Type *ty) {
+    bool found = false;
+    each_init_expr(init, ty, note_macro_call, &found);
+    return found;
+}
+
+// Slots of one range designator share an expression, which expands once.
+typedef struct {
+    VirtualMachine *vm;
+    HashMap         expanded; // original Node * -> expansion
+} InitExpansion;
+
+static void expand_init_expr(Initializer *init, void *ctx) {
+    InitExpansion *ex = ctx;
+    Node *done = hashmap_get2(&ex->expanded, (char *)&init->expr,
+                              sizeof init->expr);
+    if (!done) {
+        done = cc_eager_expand_macro_call(ex->vm, init->expr);
+        hashmap_put2(&ex->expanded, (char *)&init->expr, sizeof init->expr,
+                     done);
+    }
+    init->expr = done;
+}
+
 // Initializers for global variables are evaluated at compile-time and
 // embedded to .data section. This function serializes Initializer
 // objects to a flat byte array. It is a compile error if an
 // initializer list contains a non-constant expression.
 //
-// Exception: if the scalar initializer expression contains an ND_MACRO_CALL,
+// Exception: if an initializer expression contains an ND_MACRO_CALL,
 // serialization is deferred to cc_finalize_macro_gvar_inits (called from
 // cc_expand_macros after all macros have been compiled and expanded).
 // See ticket #613.
@@ -2254,14 +2302,11 @@ void gvar_initializer(VirtualMachine *vm, Token **rest, Token *tok, Obj *var) {
     if (var->is_constexpr)
         validate_constexpr_initializer(vm, var, init, tok);
 
-    // If the scalar initializer expression contains a macro call, defer
+    // If an initializer expression contains a macro call, defer
     // write_gvar_data to cc_finalize_macro_gvar_inits (after cc_expand_macros).
     // This avoids premature compile_all_macros which would break ^^symbol
     // forward-reference lookups in other comptime functions (#613).
-    // TODO(#100): only a scalar is deferred; a call inside an array or struct
-    // initializer is reported as not constant.
-    if (!var->is_constexpr && init->expr &&
-        cc_expr_contains_macro_call(init->expr)) {
+    if (!var->is_constexpr && init_has_macro_call(init, var->ty)) {
         // Temporarily borrow constexpr_init (unused for non-constexpr vars) to
         // store the pending Initializer tree. constexpr_init_for_node() guards
         // on is_constexpr before reading this field, so there is no conflict.
@@ -2284,8 +2329,8 @@ void gvar_initializer(VirtualMachine *vm, Token **rest, Token *tok, Obj *var) {
     var->init_data = buf;
 }
 
-// Finalize global variable initializers that were deferred because their
-// scalar expression contained an ND_MACRO_CALL (see gvar_initializer above).
+// Finalize global variable initializers that were deferred because an
+// expression in them contained an ND_MACRO_CALL (see gvar_initializer above).
 // Called from cc_expand_macros after compile_all_macros and the AST transform
 // passes complete, so all macros are compiled and all symbols are defined.
 void cc_finalize_macro_gvar_inits(VirtualMachine *vm, Obj *prog) {
@@ -2295,9 +2340,9 @@ void cc_finalize_macro_gvar_inits(VirtualMachine *vm, Obj *prog) {
         if (!var->has_pending_macro_init)
             continue;
         Initializer *init = (Initializer *)obj_init(var)->constexpr_init;
-        // Expand macro calls in the scalar initializer expression.
-        if (init->expr)
-            init->expr = cc_eager_expand_macro_call(vm, init->expr);
+        InitExpansion ex = {.vm = vm};
+        each_init_expr(init, var->ty, expand_init_expr, &ex);
+        hashmap_deinit(&ex.expanded);
         // Serialize the expanded expression to .data.
         Relocation head = {};
         char      *buf = arena_alloc(&vm->compiler.parser_arena, var->ty->size);

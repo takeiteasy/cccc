@@ -131,3 +131,49 @@ int ct_return_narrowed(void) { return half(); }
     AssertEq(ct_global_finite, 1);
     AssertEq(sizeof ct_sized_finite / sizeof ct_sized_finite[0], 2);
 }
+
+// A comptime call inside a static array, struct or union initializer.
+
+[[cccc::comptime]] Node *seven(void) { return MakeIntLiteral(7); }
+
+struct ct_box {
+    int a[2];
+    struct ct_pair in;
+};
+union ct_slot {
+    int  i;
+    char c;
+};
+
+static int            ct_static_array[2]  = {seven(), 1};
+static int            ct_inferred[]       = {1, seven(), 2};
+static int            ct_designated[4]    = {[1] = seven(), [3] = two()};
+static int            ct_range[4]         = {[0 ... 3] = seven()};
+static struct ct_pair ct_static_struct    = {seven(), 1};
+static struct ct_box  ct_box              = {{seven(), two()}, {two(), seven()}};
+static union ct_slot  ct_union            = {seven()};
+static struct ct_pair ct_static_pairs[2]  = {{seven(), 1}, {2, two()}};
+
+[[cccc::test]] void static_aggregates(void) {
+    AssertEq(ct_static_array[0], 7);
+    AssertEq(ct_static_array[1], 1);
+    AssertEq(sizeof ct_inferred / sizeof ct_inferred[0], 3);
+    AssertEq(ct_inferred[1], 7);
+    AssertEq(ct_inferred[2], 2);
+    AssertEq(ct_designated[0], 0);
+    AssertEq(ct_designated[1], 7);
+    AssertEq(ct_designated[3], 2);
+    AssertEq(ct_range[0] + ct_range[3], 14);
+    AssertEq(ct_static_struct.x, 7);
+    AssertEq(ct_static_struct.y, 1);
+    AssertEq(ct_box.a[0] + ct_box.a[1] + ct_box.in.x + ct_box.in.y, 18);
+    AssertEq(ct_union.i, 7);
+    AssertEq(ct_static_pairs[0].x + ct_static_pairs[1].y, 9);
+}
+
+[[cccc::test]] void static_local_aggregates(void) {
+    static int            arr[2] = {seven(), 1};
+    static struct ct_pair p      = {two(), seven()};
+    AssertEq(arr[0], 7);
+    AssertEq(p.x + p.y, 9);
+}

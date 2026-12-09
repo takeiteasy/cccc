@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: a comptime call inside a static array, struct or union initializer (`static int a[2] = {f(), 1};`), global or `static` local, expands like one in a scalar initializer. Before, it was rejected as "not a compile-time constant", and a comptime function returning a value got that message instead of the one about returning `Node*`.
+
 - Fixed: a diagnostic on a source line over 256 bytes shows a window of the line around the error, with `...` where text is cut, and keeps its caret and message. Before, a line over 4 KB printed only the truncated line and `1 error generated.`; the caret was also misplaced past column 1024.
 
 - Fixed: a declarator or abstract declarator nested in parentheses parses in time proportional to its depth. It used to double at each level (`int ((((((((((((((((((((((x))))))))))))))))))))));` took seconds).

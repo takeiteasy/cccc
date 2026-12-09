@@ -58,7 +58,7 @@ int main(void) {
 
 ## Comptime in global initializers
 
-A `Node *`-returning comptime function that yields an integer or float constant can initialize a scalar global. The call is deferred until after the main parse.
+A `Node *`-returning comptime function that yields an integer or float constant can initialize a global or a `static` local, or sit among the elements of an array, struct or union initializer. The call is deferred until after the main parse.
 
 ```c
 [[cccc::comptime]] Node *ct_val(void)                { return MakeIntLiteral(42); }
@@ -68,6 +68,9 @@ int G = ct_val();           // 42
 int H = ct_add(20, 22);     // 42
 float F = ct_val();         // 42.0
 int I = ct_add(1, 1) + 40;  // 42
+
+static int a[2] = {ct_val(), 1};
+static struct { int x, y; } p = {1, ct_val()};
 ```
 
 | Limit | Result |
