@@ -479,11 +479,8 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
 static Node *init_value(VirtualMachine *vm, Token **rest, Token *tok,
                         RangeValue **shared) {
     RangeScope *scope = vm->compiler.range;
-    RangeValue *value = scope ? scope->values : NULL;
-    // TODO(#99): linear scan, quadratic in the expressions of one value; a hash
-    // map on the token if large braced values under a range matter.
-    while (value && value->tok != tok)
-        value = value->next;
+    RangeValue *value =
+        scope ? hashmap_get2(&scope->values, (char *)&tok, sizeof tok) : NULL;
 
     if (!value) {
         if (!scope) {
@@ -495,8 +492,7 @@ static Node *init_value(VirtualMachine *vm, Token **rest, Token *tok,
         memset(value, 0, sizeof(RangeValue));
         value->tok    = tok;
         value->expr   = assign(vm, &value->end, tok);
-        value->next   = scope->values;
-        scope->values = value;
+        hashmap_put2(&scope->values, (char *)&tok, sizeof tok, value);
     }
 
     if (shared)
@@ -812,7 +808,7 @@ static void range_designation(VirtualMachine *vm, Token **rest, Token *tok,
     if (outermost) {
         vm->compiler.range =
             arena_alloc(&vm->compiler.parser_arena, sizeof(RangeScope));
-        vm->compiler.range->values = NULL;
+        memset(vm->compiler.range, 0, sizeof(RangeScope));
     }
 
     for (int i = begin; i <= end; i++) {
@@ -821,8 +817,10 @@ static void range_designation(VirtualMachine *vm, Token **rest, Token *tok,
             warn_override_element(vm, tok, i);
     }
 
-    if (outermost)
+    if (outermost) {
+        hashmap_deinit(&vm->compiler.range->values);
         vm->compiler.range = NULL;
+    }
 }
 
 // designation = ("[" const-expr "]" | "." ident)* "="? initializer

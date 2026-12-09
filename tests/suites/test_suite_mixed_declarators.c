@@ -91,4 +91,21 @@ int second(void) {
     return 0;
 }
 
+// Nested parentheses parse in linear time.
+int ((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((deep_var)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))) = 5;
+int (((*deep_fp)))(int);
+int deep_inc(int v) {
+    return v + 1;
+}
+
+[[cccc::test]]
+void test_deeply_parenthesised_declarator(void) {
+    AssertEq(deep_var, 5);
+    deep_fp = deep_inc;
+    AssertEq(deep_fp(1), 2);
+    int (((*local_fp)))(int) = deep_inc;
+    AssertEq(local_fp(2), 3);
+    AssertEq(sizeof(int ((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((*))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))), sizeof(int *));
+}
+
 #pragma cccc suite end

@@ -7,6 +7,10 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: a declarator or abstract declarator nested in parentheses parses in time proportional to its depth. It used to double at each level (`int ((((((((((((((((((((((x))))))))))))))))))))));` took seconds).
+
+- Fixed: a braced value under a range designator (`[0 ... 3] = {...}`) parses in linear time in its expressions instead of quadratic.
+
 - Fixed: `free` returns a block to the VM heap, so a `malloc`/`free` loop no longer runs out of memory (`malloc(64)` used to return `NULL` after about 600 000 iterations). Adjacent free blocks merge and a block splits to fit a smaller request. The allocator's records are outside the heap, so a write through a freed or overrun pointer cannot corrupt it. A `free` of a pointer that does not start a block is reported like a double free. `alloca` and VLA storage is freed at block or frame exit in every program, including ones that use `__builtin_dynamic_object_size` or threads.
 
 - Fixed: deeply nested input no longer crashes the compiler. Parentheses, `else if` chains, blocks, declarators, initializers and `#if` expressions nest tens of thousands of levels deep (a 4000-deep parenthesis used to segfault), and nesting beyond that is the error `nesting too deep`.

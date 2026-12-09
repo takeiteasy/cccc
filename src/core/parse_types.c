@@ -1206,6 +1206,20 @@ static Type *declarator_suffix(VirtualMachine *vm, Token **rest, Token *tok,
     return ty;
 }
 
+// The token after the `)` closing a `(` that `tok` follows.
+// TODO(#212): rescans every nesting level, O(depth * tokens); record each `(`
+// match in one pass if deep declarators matter.
+static Token *skip_to_close_paren(VirtualMachine *vm, Token *tok) {
+    for (int depth = 1;; tok = tok->next) {
+        if (tok->kind == TK_EOF)
+            error_tok(vm, tok, "expected ')'");
+        if (equal(tok, "("))
+            depth++;
+        else if (equal(tok, ")") && --depth == 0)
+            return tok->next;
+    }
+}
+
 static Type *with_cleanup(VirtualMachine *vm, Type *ty, Obj *cleanup_fn) {
     if (!cleanup_fn)
         return ty;
@@ -1253,10 +1267,7 @@ Type *declarator(VirtualMachine *vm, Token **rest, Token *tok, Type *ty,
     // find the block's own parameter list, then parsed again over the block.
     if (equal(tok, "(") && equal(tok->next, "^")) {
         Token *inner = tok->next->next;
-        Type   dummy = {.kind = TY_INT, .size = 4, .align = 4};
-        Token *after = inner;
-        declarator(vm, &after, inner, &dummy, NULL);
-        after = skip(vm, after, ")");
+        Token *after = skip_to_close_paren(vm, inner);
 
         // Now parse the parameter list: (params)
         // This creates the function signature that the block will have
@@ -1277,9 +1288,7 @@ Type *declarator(VirtualMachine *vm, Token **rest, Token *tok, Type *ty,
 
     if (equal(tok, "(")) {
         Token *start = tok;
-        Type   dummy = {.kind = TY_INT, .size = 4, .align = 4};
-        declarator(vm, &tok, start->next, &dummy, NULL);
-        tok = skip(vm, tok, ")");
+        tok          = skip_to_close_paren(vm, start->next);
         bool fn_suffix = equal(tok, "(");
         ty             = type_suffix(vm, rest, tok, ty);
 
@@ -1370,10 +1379,8 @@ Type *abstract_declarator(VirtualMachine *vm, Token **rest, Token *tok,
     if (equal(tok, "(") && !equal(tok->next, ")") && !equal(tok->next, "...") &&
         !is_typename_ex(vm, tok->next, false)) {
         Token *start = tok;
-        Type   dummy = {.kind = TY_INT, .size = 4, .align = 4};
-        abstract_declarator(vm, &tok, start->next, &dummy);
-        tok = skip(vm, tok, ")");
-        ty  = type_suffix(vm, rest, tok, ty);
+        tok          = skip_to_close_paren(vm, start->next);
+        ty           = type_suffix(vm, rest, tok, ty);
         return abstract_declarator(vm, &tok, start->next, ty);
     }
 

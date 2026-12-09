@@ -184,7 +184,6 @@ void warn_empty_declaration(VirtualMachine *vm, Token *tok, Token *end,
 // elements it initializes.
 typedef struct RangeValue RangeValue;
 struct RangeValue {
-    RangeValue *next;
     Token      *tok, *end;
     Node       *expr;
     Obj        *tmp;  // Holds the value while a local is initialized
@@ -193,7 +192,7 @@ struct RangeValue {
 };
 
 typedef struct RangeScope {
-    RangeValue *values;
+    HashMap values; // RangeValue by its first token
 } RangeScope;
 
 // This struct represents a variable initializer. Since initializers
