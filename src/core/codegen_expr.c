@@ -213,12 +213,21 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                                          ? sizeof(float)
                                          : sizeof(double);
                 check_data_capacity(vm, offset + lit_size);
+                bool snan = node_lit(node)->snan;
                 if (node->ty->kind == TY_FLOAT) {
-                    *(float *)vm->data_ptr  = (float)node_lit(node)->fval;
-                    vm->data_ptr           += sizeof(float);
+                    uint32_t bits = 0x7FA00000u;
+                    if (snan)
+                        memcpy(vm->data_ptr, &bits, sizeof bits);
+                    else
+                        *(float *)vm->data_ptr = (float)node_lit(node)->fval;
+                    vm->data_ptr += sizeof(float);
                 } else {
-                    *(double *)vm->data_ptr  = node_lit(node)->fval;
-                    vm->data_ptr            += sizeof(double);
+                    uint64_t bits = 0x7FF4000000000000ull;
+                    if (snan)
+                        memcpy(vm->data_ptr, &bits, sizeof bits);
+                    else
+                        *(double *)vm->data_ptr = node_lit(node)->fval;
+                    vm->data_ptr += sizeof(double);
                 }
 
                 int temp = alloc_temp_reg();
@@ -1340,6 +1349,10 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                     fop_for_type(src_ty, is_u64_int(node->ty) ? F2U3 : F2I3),
                     dest_reg, dest_reg);
             } else if (dst_ty->kind == TY_FLOAT && src_ty->kind != TY_FLOAT) {
+                emit_fround_f32(vm, dest_reg, dest_reg);
+            } else if (src_ty->kind == TY_FLOAT && is_flonum(dst_ty) &&
+                       dst_ty->kind != TY_FLOAT) {
+                // Widening quiets a signaling NaN.
                 emit_fround_f32(vm, dest_reg, dest_reg);
             } else if (!is_flonum(dst_ty) && !is_flonum(src_ty)) {
                 // Integer conversion - handle truncation/extension

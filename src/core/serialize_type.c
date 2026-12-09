@@ -2088,9 +2088,10 @@ static bool expr_has_host_owned_layout(SerializeContext *ctx, Node *node,
 // __builtin_nan/nanf/nanl). Returns true (having already printed) when `v`
 // was non-finite; the caller falls through to its normal finite-value
 // formatting otherwise.
-bool serialize_flonum_special(FILE *f, long double v, const char *suf) {
+bool serialize_flonum_special(FILE *f, long double v, const char *suf,
+                              bool snan) {
     if (isnan(v)) {
-        fprintf(f, "__builtin_nan%s(\"\")", suf);
+        fprintf(f, "__builtin_nan%s%s(\"\")", snan ? "s" : "", suf);
         return true;
     }
     if (isinf(v)) {
@@ -2098,6 +2099,21 @@ bool serialize_flonum_special(FILE *f, long double v, const char *suf) {
         return true;
     }
     return false;
+}
+
+// A float (n == 4) or double (n == 8) held in memory is a signaling NaN. Reads
+// the bits, since a floating-point copy would quiet it.
+bool fp_bits_signaling(const void *p, size_t n) {
+    if (n == 4) {
+        uint32_t u;
+        memcpy(&u, p, 4);
+        return (u & 0x7F800000u) == 0x7F800000u && (u & 0x007FFFFFu) &&
+               !(u & 0x00400000u);
+    }
+    uint64_t u;
+    memcpy(&u, p, 8);
+    return (u & 0x7FF0000000000000ull) == 0x7FF0000000000000ull &&
+           (u & 0x000FFFFFFFFFFFFFull) && !(u & 0x0008000000000000ull);
 }
 
 // A _Float16 constant is spelled as a cast of its exact hex-float value, which

@@ -1341,7 +1341,8 @@ static void serialize_complex_part(FILE *f, SerializeContext *ctx, Type *base,
     if (base && base->kind == TY_FLOAT) {
         float fv;
         memcpy(&fv, p, 4);
-        if (!serialize_flonum_special(f, (long double)fv, "f")) {
+        if (!serialize_flonum_special(f, (long double)fv, "f",
+                                      fp_bits_signaling(&fv, 4))) {
             char buf[64];
             format_float_literal(buf, sizeof buf, (double)fv);
             fprintf(f, "%sf", buf);
@@ -1349,7 +1350,8 @@ static void serialize_complex_part(FILE *f, SerializeContext *ctx, Type *base,
     } else {
         double dv;
         memcpy(&dv, p, 8);
-        if (!serialize_flonum_special(f, (long double)dv, "")) {
+        if (!serialize_flonum_special(f, (long double)dv, "",
+                                      fp_bits_signaling(&dv, 8))) {
             char buf[64];
             format_double_literal(buf, sizeof buf, dv);
             fprintf(f, "%s", buf);
@@ -1497,7 +1499,8 @@ static void serialize_init_bytes(FILE *f, VirtualMachine *vm,
         case TY_FLOAT: {
             float fv;
             memcpy(&fv, var->init_data + offset, 4);
-            if (!serialize_flonum_special(f, (long double)fv, "f")) {
+            if (!serialize_flonum_special(f, (long double)fv, "f",
+                                          fp_bits_signaling(&fv, 4))) {
                 char buf[64];
                 format_float_literal(buf, sizeof buf, (double)fv);
                 fprintf(f, "%sf", buf);
@@ -1510,7 +1513,8 @@ static void serialize_init_bytes(FILE *f, VirtualMachine *vm,
             // TY_LDOUBLE shares TY_DOUBLE's 8-byte read and unsuffixed literal.
             double dv;
             memcpy(&dv, var->init_data + offset, 8);
-            if (!serialize_flonum_special(f, (long double)dv, "")) {
+            if (!serialize_flonum_special(f, (long double)dv, "",
+                                          fp_bits_signaling(&dv, 8))) {
                 char buf[64];
                 format_double_literal(buf, sizeof buf, dv);
                 fprintf(f, "%s", buf);

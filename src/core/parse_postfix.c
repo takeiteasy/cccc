@@ -2849,13 +2849,8 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
     }
 
     // __builtin_nans("tag") / __builtin_nansf("tag") / __builtin_nansl("tag")
-    // -> signaling NaN Same shape as __builtin_nan above, but sets the IEEE-754
-    // quiet bit to 0 (mantissa MSB) so the bit pattern is a signaling NaN
-    // rather than a quiet one. Note: a narrowing conversion (e.g. long double
-    // -> float at literal codegen) may still quiet the value per IEEE-754
-    // conversion rules -- this only guarantees the *initial* bit pattern is
-    // signaling.
-    // TODO(#197): -c=native prints these as quiet NaNs.
+    // -> signaling NaN. A long double holds no float's pattern, so the node is
+    // flagged and codegen and the serializer write the pattern themselves.
     if (equal(tok, "__builtin_nans") || equal(tok, "__builtin_nansf") ||
         equal(tok, "__builtin_nansl")) {
         Type *ty = equal(tok, "__builtin_nansf")   ? ty_float
@@ -2867,20 +2862,9 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         (void)tag;
         *rest      = skip(vm, tok, ")");
         Node *node = new_node(vm, ND_NUM, start);
-        if (ty == ty_float) {
-            union {
-                uint32_t u;
-                float    f;
-            } snan     = {.u = 0x7F800001u};
-            node_lit_mut(vm, node)->fval = snan.f;
-        } else {
-            union {
-                uint64_t u;
-                double   d;
-            } snan     = {.u = 0x7FF0000000000001ULL};
-            node_lit_mut(vm, node)->fval = snan.d;
-        }
-        node->ty = ty;
+        node_lit_mut(vm, node)->fval = NAN;
+        node_lit_mut(vm, node)->snan = true;
+        node->ty                     = ty;
         return node;
     }
 
@@ -3118,8 +3102,14 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         double args[3];
         bool   foldable = true;
         int    n        = 0;
-        for (Node *a = head.next; a && foldable; a = a->next, n++)
-            foldable = is_const_expr(vm, a);
+        for (Node *a = head.next; a && foldable; a = a->next, n++) {
+            Node *v = a;
+            while (v->kind == ND_CAST)
+                v = v->lhs;
+            // The call raises FE_INVALID on a signaling NaN; a fold would hide it.
+            foldable = is_const_expr(vm, a) &&
+                       !(v->kind == ND_NUM && node_lit(v)->snan);
+        }
         long double folded;
         if (foldable) {
             n = 0;

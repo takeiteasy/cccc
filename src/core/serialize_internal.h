@@ -352,7 +352,9 @@ bool obj_vec_contains(ObjVec *vec, Obj *obj);
 bool path_basename_is(const char *path, const char *name);
 bool path_is_captured(SerializeContext *ctx, const char *path);
 bool same_type_strong(Type *a, Type *b);
-bool serialize_flonum_special(FILE *f, long double v, const char *suf);
+bool serialize_flonum_special(FILE *f, long double v, const char *suf,
+                              bool snan);
+bool fp_bits_signaling(const void *p, size_t n);
 void serialize_float16_literal(FILE *f, double v);
 bool serialize_layout_const(FILE *f, SerializeContext *ctx, Type *layout_ty,
                             LayoutOp is_align);

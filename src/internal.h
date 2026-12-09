@@ -275,15 +275,34 @@ static inline long long cc_pc_to_byte_offset(Pc pc) {
 }
 
 /* The register file holds a flat double. A `float` value is stored as its
- * exact double widening, so reads need no precision branch. F32 opcodes round
- * their result through `(float)` before calling cccc_freg_set_f32. */
+ * widening, so reads need no precision branch. F32 opcodes round their result
+ * through `(float)` before calling cccc_freg_set_f32.
+ *
+ * A NaN is moved by bits so loads, stores and copies keep a signaling NaN: the
+ * hardware conversion would quiet it. The bit tests are integer, so no FP
+ * exception is raised. cccc_freg_convert_f32 uses the hardware conversion for
+ * a real (float)/(double) cast, which quiets as C requires. */
 static inline void cccc_freg_set_f64(VirtualMachine *vm, int reg,
                                      double value) {
     vm->fregs[reg].f64 = value;
 }
 
 static inline void cccc_freg_set_f32(VirtualMachine *vm, int reg, float value) {
-    vm->fregs[reg].f64 = (double)value; /* exact widening */
+    union {
+        float    f;
+        uint32_t u;
+    } in = {value};
+    if ((in.u & 0x7F800000u) == 0x7F800000u && (in.u & 0x007FFFFFu)) {
+        union {
+            double   d;
+            uint64_t u;
+        } out;
+        out.u = (uint64_t)(in.u >> 31) << 63 | 0x7FF0000000000000ull |
+                (uint64_t)(in.u & 0x007FFFFFu) << 29;
+        vm->fregs[reg].f64 = out.d;
+        return;
+    }
+    vm->fregs[reg].f64 = (double)value;
 }
 
 static inline double cccc_freg_get_f64(VirtualMachine *vm, int reg) {
@@ -291,7 +310,24 @@ static inline double cccc_freg_get_f64(VirtualMachine *vm, int reg) {
 }
 
 static inline float cccc_freg_get_f32(VirtualMachine *vm, int reg) {
-    return (float)vm->fregs[reg].f64; /* narrow on read */
+    union {
+        double   d;
+        uint64_t u;
+    } in = {vm->fregs[reg].f64};
+    uint32_t payload = (uint32_t)((in.u & 0x000FFFFFFFFFFFFFull) >> 29);
+    if ((in.u & 0x7FF0000000000000ull) == 0x7FF0000000000000ull && payload) {
+        union {
+            float    f;
+            uint32_t u;
+        } out;
+        out.u = (uint32_t)(in.u >> 63) << 31 | 0x7F800000u | payload;
+        return out.f;
+    }
+    return (float)in.d;
+}
+
+static inline void cccc_freg_convert_f32(VirtualMachine *vm, int rd, int rs) {
+    vm->fregs[rd].f64 = (double)(float)vm->fregs[rs].f64;
 }
 
 // Defined float->integer conversion for F2I3/F2I3_F32 (#775) and the

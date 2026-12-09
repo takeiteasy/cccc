@@ -1730,9 +1730,7 @@ void emit_promoted_write(VirtualMachine *vm, Obj *var, int value_reg) {
         return;
     }
     preg = fp_promoted_local_reg(vm, var);
-    if (var->ty->kind == TY_FLOAT)
-        emit_fround_f32(vm, preg, value_reg);
-    else if (preg != value_reg)
+    if (preg != value_reg)
         emit_fmov3(vm, preg, value_reg);
 }
 

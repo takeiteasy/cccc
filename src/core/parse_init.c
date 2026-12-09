@@ -2108,8 +2108,20 @@ static Relocation *write_gvar_data(VirtualMachine *vm, Relocation *cur,
         return cur;
     }
 
+    // A signaling NaN literal keeps its pattern; eval_double would quiet it.
+    Node *lit = init->expr;
+    while (lit->kind == ND_CAST)
+        lit = lit->lhs;
+    bool snan = lit->kind == ND_NUM && node_lit(lit)->snan &&
+                (lit->ty->kind == TY_FLOAT) == (ty->kind == TY_FLOAT);
+
     if (ty->kind == TY_FLOAT) {
-        *(float *)(buf + offset) = eval_double(vm, init->expr);
+        if (snan) {
+            uint32_t bits = 0x7FA00000u;
+            memcpy(buf + offset, &bits, sizeof bits);
+        } else {
+            *(float *)(buf + offset) = eval_double(vm, init->expr);
+        }
         return cur;
     }
 
@@ -2121,7 +2133,12 @@ static Relocation *write_gvar_data(VirtualMachine *vm, Relocation *cur,
         // matching that here keeps the upper 8 bytes of the slot correctly
         // zeroed (gvar_initializer memsets buf before this call) rather than
         // reading/writing past what any consumer looks at.
-        *(double *)(buf + offset) = eval_double(vm, init->expr);
+        if (snan) {
+            uint64_t bits = 0x7FF4000000000000ull;
+            memcpy(buf + offset, &bits, sizeof bits);
+        } else {
+            *(double *)(buf + offset) = eval_double(vm, init->expr);
+        }
         return cur;
     }
 

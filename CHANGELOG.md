@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: a `float` signaling NaN keeps its pattern through loads, stores, copies and calls in the VM, and `__builtin_nans`, `__builtin_nansf` and `__builtin_nansl` are signaling under `-c=native`. A `(float)` or `(double)` conversion quiets it, as C requires.
+
 - Added: `__builtin_issignaling`, `__builtin_iseqsig` and `__builtin_tgmath`.
 
 - Fixed: `issignaling`, `iseqsig` and the `<tgmath.h>` macros take a comptime call without a cast.

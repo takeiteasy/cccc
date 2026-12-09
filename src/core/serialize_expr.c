@@ -1770,7 +1770,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                 // that global-initializer path).
                 if (node->ty->kind == TY_FLOAT) {
                     if (!serialize_flonum_special(f, node_lit(node)->fval,
-                                                  "f")) {
+                                                  "f", node_lit(node)->snan)) {
                         char buf[64];
                         format_float_literal(buf, sizeof buf,
                                              (double)node_lit(node)->fval);
@@ -1782,7 +1782,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                     // __builtin_infl/__builtin_nanl vs. the `L` token suffix --
                     // don't conflate them.
                     if (!serialize_flonum_special(f, node_lit(node)->fval,
-                                                  "l")) {
+                                                  "l", node_lit(node)->snan)) {
                         char buf[64];
                         format_ldouble_literal(buf, sizeof buf,
                                                node_lit(node)->fval);
@@ -1799,7 +1799,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                     // literal's own text is what supplies its type (e.g. a
                     // double vararg passed positionally, #1018).
                     if (!serialize_flonum_special(f, node_lit(node)->fval,
-                                                  "")) {
+                                                  "", node_lit(node)->snan)) {
                         char buf[64];
                         format_double_literal(buf, sizeof buf,
                                               (double)node_lit(node)->fval);

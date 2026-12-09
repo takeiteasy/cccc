@@ -1401,6 +1401,7 @@ typedef struct NodeAsm {
 // Non-trivial numeric literal text.
 typedef struct NodeLit {
     long double fval;
+    bool  snan; // __builtin_nans*: fval is a NaN, the pattern is signaling
     char *wide_digits; // wb/uwb _BitInt literal digit text, when bit_width > 64
     int   wide_base;   // base (2/8/10/16) for wide_digits, else unused
     char *dec_digits;  // _Decimal32/64/128 literal digit text, else NULL

@@ -1621,7 +1621,7 @@ static inline int op_FROUND_F32_fn(VirtualMachine *vm) {
     int       rd, rs;
     DECODE_RR(operands, rd, rs);
 
-    cccc_freg_set_f32(vm, rd, cccc_freg_get_f32(vm, rs));
+    cccc_freg_convert_f32(vm, rd, rs);
     return 0;
 }
 

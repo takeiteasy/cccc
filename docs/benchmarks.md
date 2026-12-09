@@ -16,16 +16,16 @@ Apple M1, macOS 27, release-built `cccc`, 3 timed runs after 1 warmup.
 
 | Benchmark | `cccc` | `lua` | `gcc-O0` | `gcc-O2` |
 |---|---|---|---|---|
-| ackermann | 123.7 | 48.7 | 15.6 | 7.5 |
-| binary_tree | 186.3 | 125.2 | 17.9 | 17.0 |
-| dispatch | 202.6 | 171.3 | 14.6 | 6.5 |
-| fib | 118.1 | 52.8 | 10.0 | 7.8 |
-| mandelbrot | 412.4 | 392.4 | 61.7 | 28.2 |
-| matrix_mul | 431.7 | 234.8 | 20.2 | 7.5 |
-| nqueens | 74.2 | 59.1 | 7.8 | 5.2 |
-| quicksort | 159.1 | 63.8 | 14.2 | 11.6 |
-| sieve | 460.2 | 332.3 | 34.5 | 18.3 |
-| **Geometric mean** | **200.9** | **122.8** | **18.0** | **10.5** |
+| ackermann | 120.5 | 48.7 | 15.6 | 7.5 |
+| binary_tree | 180.4 | 125.2 | 17.9 | 17.0 |
+| dispatch | 202.1 | 171.3 | 14.6 | 6.5 |
+| fib | 120.2 | 52.8 | 10.0 | 7.8 |
+| mandelbrot | 401.4 | 392.4 | 61.7 | 28.2 |
+| matrix_mul | 416.1 | 234.8 | 20.2 | 7.5 |
+| nqueens | 80.8 | 59.1 | 7.8 | 5.2 |
+| quicksort | 153.4 | 63.8 | 14.2 | 11.6 |
+| sieve | 445.9 | 332.3 | 34.5 | 18.3 |
+| **Geometric mean** | **198.9** | **122.8** | **18.0** | **10.5** |
 
 The VM is 1.05x to 2.5x slower than Lua (1.6x on the geometric mean) and 11x to 58x slower than `gcc -O2` (19x), worst on tight double-precision loops such as `matrix_mul`. Tiny native timings (`fib`, `binary_tree`) are dominated by process start-up, so `gcc-O0` can beat `gcc-O2` there.
 
@@ -54,13 +54,13 @@ Running the benchmarks, in MB. The `cccc` column is compile and run in one proce
 |---|---|---|---|---|
 | ackermann | 8.8 | 2.4 | 1.7 | 1.6 |
 | binary_tree | 18.2 | 12.2 | 4.7 | 4.7 |
-| dispatch | 8.8 | 1.9 | 1.6 | 1.6 |
+| dispatch | 8.7 | 1.9 | 1.6 | 1.6 |
 | fib | 8.7 | 1.9 | 1.6 | 1.6 |
-| mandelbrot | 9.0 | 1.9 | 1.6 | 1.6 |
-| matrix_mul | 10.0 | 4.1 | 2.6 | 2.6 |
-| nqueens | 8.8 | 1.9 | 1.6 | 1.6 |
-| quicksort | 9.5 | 4.1 | 2.0 | 2.0 |
-| sieve | 18.5 | 238.6 | 11.1 | 11.1 |
+| mandelbrot | 8.9 | 1.9 | 1.6 | 1.6 |
+| matrix_mul | 9.9 | 4.1 | 2.6 | 2.6 |
+| nqueens | 8.7 | 1.9 | 1.6 | 1.6 |
+| quicksort | 9.4 | 4.1 | 2.0 | 2.0 |
+| sieve | 18.3 | 238.6 | 11.1 | 11.1 |
 
 The VM's baseline is about 9 MB, so it stays within a few megabytes of `gcc` on small programs. `sieve` is the exception: the C versions use a 10 MB byte array, while the Lua port keeps its 10 million flags in a table.
 
