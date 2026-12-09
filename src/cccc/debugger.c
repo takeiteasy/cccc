@@ -28,7 +28,7 @@ int cc_is_valid_vm_address(VirtualMachine *vm, void *addr) {
     if (cc_data_left(vm, addr))
         return 1;
     // Heap segment
-    if (ptr >= (long long)vm->heap_seg && ptr < (long long)vm->heap_ptr)
+    if (ptr >= (long long)vm->heap_seg && ptr < (long long)vm->heap_end)
         return 1;
     // Stack segment: grows downward from the top of the poolsize_max-sized
     // reservation. The committed (and only ever live) range is

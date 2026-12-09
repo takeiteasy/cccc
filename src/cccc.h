@@ -62,10 +62,9 @@ extern "C" {
     /* VM memory operations (self-contained, no system calls) */                 \
     X(MALC, 0)                                                                   \
     X(ALCA, 0)  /* bare `__builtin_alloca` storage: size=A0, result=A0; same     \
-                   shape as MALC but tagged AllocHeader.kind=ALLOC_KIND_ALLOCA   \
-                   so leak detection never reports it (#979) -- CHKB/CHKBN/      \
-                   CHKP3/DYNOBJSZ still see a full AllocHeader via               \
-                   sorted_allocs, unchanged. A VLA's own alloca(...) call        \
+                   shape as MALC but tagged ALLOC_KIND_ALLOCA   \
+                   so leak detection never reports it (#979). A VLA's own        \
+                   alloca(...) call                                              \
                    uses the separate ALCV opcode (appended at the end of         \
                    OPS_X, #981) instead of this one: both used to share ALCA     \
                    under one ALLOC_KIND_FRAME value, but a VLA's storage dies    \
@@ -253,7 +252,7 @@ extern "C" {
                      frame. Format: [RETADDR][rd:8|unused:56][level:i64] */      \
     /* Runtime dynamic object sizing */                                          \
     X(DYNOBJSZ, 3) /* rd = runtime object byte-size at regs[rs].                 \
-                      Reads AllocHeader.requested_size for VM heap               \
+                      Reads the block's requested size for VM heap               \
                       allocations; falls back to (size_t)-1 (type 0/1) or 0      \
                       (type 2/3) for non-heap, freed, or unknown pointers.       \
                       Format: [DYNOBJSZ][rd:8|rs:8|roff:8|unused:8][type:i64];   \
@@ -262,7 +261,7 @@ extern "C" {
     X(ALCB, 0)     /* __block variable heap box: size=A0, result=A0; identical   \
                       register shape to ALCA/MALC. Split out of ALCA (#981's     \
                       prerequisite) so a __block box gets its own                \
-                      AllocHeader.kind=ALLOC_KIND_BLOCK_BOX, distinguishable     \
+                      kind ALLOC_KIND_BLOCK_BOX, distinguishable     \
                       from alloca/VLA's ALLOC_KIND_FRAME -- Block_copy is        \
                       expected to let a __block box legitimately outlive its     \
                       declaring frame, so any future reclamation pass targeting  \
@@ -271,7 +270,7 @@ extern "C" {
     /* #981: appended (never interleaved)                                        \
        so no existing opcode renumbers. */                                       \
     X(ALCV, 0) /* VLA storage: size=A0, result=A0; identical register shape      \
-                  to ALCA/MALC/ALCB, tagged AllocHeader.kind=ALLOC_KIND_FRAME    \
+                  to ALCA/MALC/ALCB, tagged ALLOC_KIND_FRAME    \
                   instead of ALCA's ALLOC_KIND_ALLOCA (see ALCA's own            \
                   comment above for why the two are not interchangeable).        \
                   A VLA's own lowered `alloca(...)` call (parse.c's              \
@@ -285,11 +284,11 @@ extern "C" {
     /* #981: appended (never interleaved)                                        \
        so no existing opcode renumbers. */                                       \
     X(HMRK, 1) /* Heap mark: [HMRK] [depth:i32], before each ALCV. Does an     \
-                  HREL D, then records {vm->bp, D, vm->heap_ptr}. */           \
+                  HREL D, then records {vm->bp, D, frame alloc count}. */           \
     X(HREL, 1) /* Heap release: [HREL] [depth:i32], at the end of a block that \
                   declares a VLA. Drops this frame's marks at depth >= D and   \
-                  rewinds to the oldest, sweeping only ALLOC_KIND_FRAME (see   \
-                  heap_rewind_to, src/core/ops.c). */                          \
+                  releases from the oldest, only ALLOC_KIND_FRAME (see         \
+                  frame_allocs_release, src/core/ops.c). */                          \
     /* Appended (never interleaved) so no                                        \
        existing opcode renumbers. */                                             \
     X(HOLE, 0) /* Fills reclaimed text inside live code so instruction walkers   \
@@ -2557,7 +2556,7 @@ typedef struct DynamicSymbol {
 } DynamicSymbol;
 
 /*!
- @brief Kind of storage an AllocHeader backs (#979/#981).
+ @brief Kind of storage a VM heap block backs.
  @details
  ALLOC_KIND_USER is the default (MALC/REALC/aligned_alloc/... -- ordinary
  user-visible heap memory). ALLOC_KIND_FRAME, ALLOC_KIND_ALLOCA, and
@@ -2595,33 +2594,8 @@ typedef enum {
                                  frame-scoped -- reclaimed at LEV3 only. */
 } AllocKind;
 
-/*!
- @brief Metadata header stored before each heap allocation for tracking.
-*/
-typedef struct AllocHeader {
-    size_t size; /**< Size of allocation (excluding header), rounded up for
-                    alignment */
-    size_t   requested_size; /**< Original requested size (DYNOBJSZ bound) */
-    int    magic;   /**< Magic number (0xDEADBEEF) for detecting corruption. */
-    unsigned owner; /**< Heap owner id of the allocating thread
-                       (vm->heap_owner); a reclamation rewind never sweeps
-                       another thread's storage. */
-    int      freed; /**< Flag indicating if this block has been freed (double
-                       free detection) */
-    AllocKind kind; /**< What kind of storage this is -- see AllocKind.
-                          Still tracked by sorted_allocs/DYNOBJSZ like any
-                          other allocation regardless of kind; only #981's
-                          reclamation distinguishes them. */
-    long long
-        alloc_pc;     /**< Program counter at allocation site (for debugging) */
-} AllocHeader;
-
-// The default (malloc) allocation path assumes 8-byte alignment introduces
-// zero padding before the header (vm_heap_bump_alloc's alignment=8 fast
-// path). That only holds if the header itself is a multiple of 8 bytes.
-_Static_assert(sizeof(AllocHeader) % 8 == 0,
-               "AllocHeader size must be a multiple of 8 so a header placed "
-               "below an aligned user pointer is itself aligned");
+/*! @brief The VM heap allocator (src/core/heap_alloc.c). */
+typedef struct HeapAlloc HeapAlloc;
 
 /*!
  @brief Maps bytecode offsets to source file locations for debugger support.
@@ -3718,24 +3692,30 @@ typedef struct Compiler {
                                 // definition reloads the first
 } Compiler;
 
-// Heap-reclamation mark stack (#981): one entry per HMRK (block-scoped VLA
-// storage) or ENT3 (frame-scoped, depth == -1), truncated/rewound by HREL,
-// LEV3, and LONGJMP. Per-thread (ExecState carries each thread's copy), while
-// the heap it guards (vm->heap_ptr) is one VM-wide arena: threads' allocations
-// interleave in it, so heap_rewind_to only sweeps storage tagged with the
-// rewinding thread's AllocHeader.owner. Indexed by (bp, depth) because a
-// block's mark must survive sibling blocks at the same depth within one frame
-// (loop iterations, re-entry via a backward goto) without being confused for
-// each other -- see heap_marks_push's truncate-then-push behavior in src/core/ops.c.
+// Heap-reclamation mark stack: one entry per HMRK (block-scoped VLA storage) or
+// ENT3 (frame-scoped, depth == -1), truncated/released by HREL, LEV3, and
+// LONGJMP. Per-thread (ExecState carries each thread's copy). Each mark is the
+// length of the thread's FrameAllocs when it was pushed. Indexed by (bp, depth)
+// because a block's mark must survive sibling blocks at the same depth within
+// one frame (loop iterations, re-entry via a backward goto) without being
+// confused for each other -- see heap_marks_push's truncate-then-push behavior
+// in src/core/ops.c.
 typedef struct {
     long long **bps;    // parallel array: bp identifying the owning frame
     int        *depths; // parallel array: -1 == the frame's own ENT3 entry;
                         // >= 0 == a block's nesting depth (HMRK's operand)
-    char      **marks;  // parallel array: heap_ptr at the moment this entry
-                        // was pushed
+    int        *marks;  // parallel array: FrameAllocs.count when pushed
     int         count;
     int         capacity;
 } HeapMarks;
+
+// The alloca and VLA blocks a thread has live, oldest first. Released by
+// heap_marks_* when their frame or block ends.
+typedef struct {
+    void **ptrs;
+    int    count;
+    int    capacity;
+} FrameAllocs;
 
 // Opcode counts for one profiled phase (program run or comptime).
 typedef struct {
@@ -3795,60 +3775,13 @@ struct VirtualMachine {
     size_t tls_live_size;     // Bytes of it initialized from tls_template
     int    unsized_slots;     // Headroom slots taken from the top of data_seg
     char  *heap_seg;          // Heap segment (for VM malloc/free)
-    char  *heap_ptr;          // Current allocation pointer (bump allocator)
     char  *heap_end;          // End of heap segment
+    HeapAlloc *heap_alloc;    // Allocator over [heap_seg, heap_end)
 
-    bool dynobjsz_present; // set by an incremental text-segment scan (#648)
-                           // iff any DYNOBJSZ opcode appears; survives .c4
-                           // round-trip because it's derived from the
-                           // serialized bytecode, not a codegen-time flag.
-    long long dynobjsz_scan_pc; // resume point for that scan -- text can
-                                // still be growing when cc_run_at first runs
-                                // (comptime macros, --build factories), so
-                                // each call scans only the newly-appended
-                                // words rather than a fixed one-shot prefix.
-    // Sorted allocation array for O(log n) base-address range queries.
-    // Populated by MALC (CALC/REALC delegate to MALC) as a simple append —
-    // the VM heap is a bump allocator so heap_ptr only grows *between
-    // reclamations*, meaning every newly appended base address is higher
-    // than all previous ones and the array stays sorted without a search.
-    // Entries for freed (via MFRE) allocations are left in place (a plain
-    // free never reuses an address -- it only sets AllocHeader.freed) and
-    // are filtered out by checking that flag at lookup time. Used by
-    // DYNOBJSZ to resolve interior pointers (p + k) to their containing
-    // allocation; CHKB/CHKP3 could use the same table for interior-pointer
-    // provenance checks (follow-up).
-    //
-    // #981 exception: HREL/LEV3's heap reclamation *does* truncate the tail
-    // of this array (heap_rewind_to, src/core/ops.c) when it rewinds heap_ptr,
-    // specifically to preserve the "append order == address order" append-
-    // only invariant this comment used to state unconditionally -- without
-    // truncating, a later allocation reusing a reclaimed address would
-    // resolve through sorted_allocs_find into the earlier, now-defunct
-    // entry's stale header instead of its own. Reclamation itself is gated
-    // off (vm->heap_reclaim_enabled) whenever any address-keyed side table
-    // (UAF/bounds/dangling/tagging/type-checks/uninit-detection/leak-
-    // detection/heap-canaries) could go stale from that address reuse, so
-    // this array's addresses are still never reused under any of those
-    // safety features -- only when none of them are active.
-    struct {
-        void        **addresses; // Sorted array of base addresses (ascending)
-        AllocHeader **headers;   // Parallel array of headers
-        int           count;     // Number of tracked allocations (incl. freed)
-        int           capacity;  // Allocated array capacity
-    } sorted_allocs;
-
-    // #981 heap-reclamation mark stack and its precomputed gate. heap_marks
-    // and heap_owner are the running thread's (swapped with ExecState like
-    // frame_epochs; main is owner 0, workers take ++next_heap_owner).
-    // heap_reclaim_enabled is computed once,
-    // right after cccc_vm_scan_dynobjsz sets dynobjsz_present (vm.c), and
-    // re-read (never recomputed) at every ENT3/LEV3/HMRK/HREL/CALLT/
-    // LONGJMP site -- see heap_rewind_to and its callers in src/core/ops.c.
-    HeapMarks heap_marks;
-    unsigned  heap_owner;
-    unsigned  next_heap_owner;
-    bool      heap_reclaim_enabled;
+    // The running thread's alloca/VLA blocks and the marks that release them
+    // (swapped with ExecState).
+    HeapMarks   heap_marks;
+    FrameAllocs frame_allocs;
 
     // Segment growth tracking (reserve-and-commit scheme)
     size_t text_committed;  // committed bytes in text segment

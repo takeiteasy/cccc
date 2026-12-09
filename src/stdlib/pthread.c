@@ -229,8 +229,7 @@ static void acquire_and_restore_gil(VirtualMachine *vm, const GilPause *pause) {
 }
 
 static void link_thread(VirtualMachine *vm, ThreadRecord *rec) {
-    rec->exec.heap_owner = ++vm->next_heap_owner;
-    rec->next            = vm->thread_records;
+    rec->next          = vm->thread_records;
     vm->thread_records = rec;
 }
 

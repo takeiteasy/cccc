@@ -770,7 +770,6 @@ void vm_alloc_segments(VirtualMachine *vm) {
     size_t initial_text   = (size_t)vm->poolsize * sizeof(InstrWord);
     size_t initial_data   = (size_t)vm->poolsize;
     size_t initial_stack  = (size_t)vm->poolsize * sizeof(long long);
-    size_t initial_heap   = (size_t)vm->poolsize;
 
     size_t reserved_text  = (size_t)vm->poolsize_max * sizeof(InstrWord);
     size_t reserved_data  = (size_t)vm->poolsize_max;
@@ -793,20 +792,22 @@ void vm_alloc_segments(VirtualMachine *vm) {
     if (cccc_vm_commit(vm->text_seg, 0, initial_text) != 0 ||
         cccc_vm_commit(vm->data_seg, 0, initial_data) != 0 ||
         cccc_vm_commit(vm->stack_seg, stack_top_off, initial_stack) != 0 ||
-        cccc_vm_commit(vm->heap_seg, 0, initial_heap) != 0)
+        cccc_vm_commit(vm->heap_seg, 0, reserved_heap) != 0)
         error("could not commit VM memory segments");
 
     vm->text_committed  = initial_text;
     vm->data_committed  = initial_data;
     vm->stack_committed = initial_stack;
-    vm->heap_committed  = initial_heap;
+    vm->heap_committed  = reserved_heap;
 
     // Derived pointers
     vm->old_text_seg = vm->text_seg;
     vm->text_ptr     = 0;
     vm->data_ptr     = vm->data_seg;
-    vm->heap_ptr     = vm->heap_seg;
     vm->heap_end     = vm->heap_seg + vm->heap_committed;
+    vm->heap_alloc   = heap_alloc_create(vm->heap_seg, vm->heap_committed);
+    if (!vm->heap_alloc)
+        error("could not create the VM heap allocator");
 
     // Stack: sp/bp at top of reservation; stack_base = bottom of committed
     // region
@@ -830,7 +831,7 @@ void cccc_exec_state_save(VirtualMachine *vm, ExecState *state) {
     state->stack_base      = vm->stack_base;
     state->stack_committed = vm->stack_committed;
     state->heap_marks      = vm->heap_marks;
-    state->heap_owner      = vm->heap_owner;
+    state->frame_allocs    = vm->frame_allocs;
 }
 
 void cccc_exec_state_restore(VirtualMachine *vm, const ExecState *state) {
@@ -846,7 +847,7 @@ void cccc_exec_state_restore(VirtualMachine *vm, const ExecState *state) {
     vm->stack_base      = state->stack_base;
     vm->stack_committed = state->stack_committed;
     vm->heap_marks      = state->heap_marks;
-    vm->heap_owner      = state->heap_owner;
+    vm->frame_allocs    = state->frame_allocs;
 }
 
 int cccc_exec_state_alloc_stack(VirtualMachine *vm, ExecState *state) {
@@ -885,12 +886,15 @@ void cccc_exec_state_release_stack(VirtualMachine *vm, ExecState *state) {
     free(state->heap_marks.depths);
     free(state->heap_marks.marks);
     state->heap_marks = (HeapMarks){0};
+    for (int i = 0; i < state->frame_allocs.count; i++)
+        heap_alloc_free(vm->heap_alloc, state->frame_allocs.ptrs[i]);
+    free(state->frame_allocs.ptrs);
+    state->frame_allocs = (FrameAllocs){0};
     state->stack_seg  = NULL;
 }
 
 void cccc_heap_marks_unwind_thread(VirtualMachine *vm) {
-    if (vm->heap_reclaim_enabled)
-        heap_marks_truncate_to(vm, vm->initial_bp);
+    heap_marks_truncate_to(vm, vm->initial_bp);
 }
 
 void cccc_exec_state_prepare_call(VirtualMachine *vm, ExecState *state,
@@ -997,27 +1001,6 @@ void cc_storage_rollback(VirtualMachine *vm, size_t tls_size, int slots) {
         memset(vm->data_seg + vm->poolsize_max -
                    (long long)vm->unsized_slots * CCCC_UNSIZED_SLOT,
                0, CCCC_UNSIZED_SLOT);
-}
-
-int vm_heap_grow(VirtualMachine *vm, size_t need) {
-    size_t current  = vm->heap_committed;
-    size_t reserved = (size_t)vm->poolsize_max;
-    if (current >= reserved)
-        return -1;
-    size_t chunk = (size_t)vm->poolsize;
-    // Commit at least chunk, or enough to satisfy 'need'
-    if (chunk < need)
-        chunk = ((need + (size_t)vm->poolsize - 1) / (size_t)vm->poolsize) *
-                (size_t)vm->poolsize;
-    if (current + chunk > reserved)
-        chunk = reserved - current;
-    if (chunk < need)
-        return -1; // Can't satisfy even after using all remaining space
-    if (cccc_vm_commit(vm->heap_seg, current, chunk) != 0)
-        return -1;
-    vm->heap_committed += chunk;
-    vm->heap_end        = vm->heap_seg + vm->heap_committed;
-    return 0;
 }
 
 int vm_stack_grow(VirtualMachine *vm, int slots_needed) {
@@ -1145,21 +1128,8 @@ void cc_init(VirtualMachine *vm, uint32_t flags) {
     init_macros(vm);
     cc_init_parser(vm);
 
-    // Initialize sorted allocation array for O(log n) pointer validation
-    vm->sorted_allocs.addresses = NULL;
-    vm->sorted_allocs.headers   = NULL;
-    vm->sorted_allocs.count     = 0;
-    vm->sorted_allocs.capacity  = 0;
-
-    // #981: heap-reclamation mark stack. heap_reclaim_enabled starts false
-    // (conservative) and is properly computed per top-level call in
-    // cc_run_at_regs, once dynobjsz_present is resolvable.
-    vm->heap_marks.bps       = NULL;
-    vm->heap_marks.depths    = NULL;
-    vm->heap_marks.marks     = NULL;
-    vm->heap_marks.count     = 0;
-    vm->heap_marks.capacity  = 0;
-    vm->heap_reclaim_enabled = false;
+    vm->heap_marks    = (HeapMarks){0};
+    vm->frame_allocs  = (FrameAllocs){0};
 
     vm->stack_high_water     = 0;
     vm->vla_depth            = 0;
@@ -1555,13 +1525,11 @@ void cc_destroy(VirtualMachine *vm) {
     // insert); values are integers, arena-allocated, or freed separately.
     hashmap_deinit(&vm->compiler.included_headers);
 
-    // Free sorted allocation arrays
-    if (vm->sorted_allocs.addresses)
-        free(vm->sorted_allocs.addresses);
-    if (vm->sorted_allocs.headers)
-        free(vm->sorted_allocs.headers);
+    heap_alloc_destroy(vm->heap_alloc);
+    vm->heap_alloc = NULL;
+    free(vm->frame_allocs.ptrs);
 
-    // Free the #981 heap-reclamation mark stack
+    // Free the heap-reclamation mark stack
     if (vm->heap_marks.bps)
         free(vm->heap_marks.bps);
     if (vm->heap_marks.depths)
@@ -2440,36 +2408,6 @@ void cc_load_stdlib(VirtualMachine *vm) {
     }
 }
 
-// Incremental text-segment scan: set vm->dynobjsz_present the first time a
-// DYNOBJSZ opcode is seen, which switches off heap reclamation (DYNOBJSZ
-// resolves interior pointers through sorted_allocs).
-// Scanning the serialized opcode stream (rather than latching a codegen-time
-// flag) keeps this correct across a .c4 save/reload round-trip. Resumes from
-// vm->dynobjsz_scan_pc rather than rescanning from the top, since text_seg
-// can still grow between cc_run_at calls (comptime macros / --build factory
-// functions run interleaved with codegen; testing.c also calls cc_run_at
-// once per test function). Steps by cc_instr_words(), starting after the
-// reserved text_seg[0] entry-point slot.
-static void cc_scan_dynobjsz(VirtualMachine *vm) {
-    if (vm->dynobjsz_present)
-        return; // already found; nothing left to look for
-    long long num_words = (long long)vm->text_ptr + 1;
-    long long pc =
-        vm->dynobjsz_scan_pc ? vm->dynobjsz_scan_pc : 1; // [0] = entry slot
-    while (pc < num_words) {
-        int op    = (int)vm->text_seg[pc];
-        int words = cc_instr_words(op);
-        if (words <= 0)
-            break;
-        if (op == DYNOBJSZ) {
-            vm->dynobjsz_present = true;
-            return;
-        }
-        pc += words;
-    }
-    vm->dynobjsz_scan_pc = pc;
-}
-
 // A live session's own frames occupy the stack, so comptime code runs on top
 // of them with the debugger left out of it.
 typedef struct {
@@ -2572,8 +2510,7 @@ int cc_run_comptime(VirtualMachine *vm, Pc entry, CcRunSetup setup,
         *failed = true;
         unwind_point_restore_chains(&unwind);
         cccc_ffi_vm_set(saved_ffi_vm);
-        if (vm->heap_reclaim_enabled)
-            heap_marks_truncate_to(vm, base_sp);
+        heap_marks_truncate_to(vm, base_sp);
     }
     vm->error_jmp_buf = outer;
     vm->comptime_depth--;
@@ -2610,16 +2547,10 @@ static int cc_run_at_regs(VirtualMachine *vm, Pc entry, long long a0,
         error("VM not initialized - call cc_compile first");
     }
     cccc_thread_exit_end();
-    cc_scan_dynobjsz(vm);
-    // #981: (re)compute the heap-reclamation gate now that dynobjsz_present
-    // is resolved for whatever bytecode exists so far. Recomputed on every
-    // top-level call, since dynobjsz_present can flip from false to true if a
-    // later-compiled function introduces a DYNOBJSZ opcode.
     cc_running_vm = vm;
     cccc_gil_acquire(vm);
     if (vm->gil_depth == 1)
         cccc_pthread_main_reclaim(vm);
-    vm->heap_reclaim_enabled  = !vm->dynobjsz_present;
     vm->dbg.host_fault_signal = 0;
     // #1013: clear the previous run's fault marker so each cc_run_at cycle
     // starts clean -- otherwise a fault from an earlier call (e.g. a prior
@@ -2654,8 +2585,7 @@ static int cc_run_at_regs(VirtualMachine *vm, Pc entry, long long a0,
     // reclaimed by the same heap_marks_truncate_to LONGJMP already uses,
     // sweeping both VLA and bare-alloca storage since whole frames are
     // being discarded, not just one block.
-    if (vm->heap_reclaim_enabled)
-        heap_marks_truncate_to(vm, vm->bp);
+    heap_marks_truncate_to(vm, vm->bp);
 
     // A fresh copy of the template for each run.
     vm->tls_live_size = 0;

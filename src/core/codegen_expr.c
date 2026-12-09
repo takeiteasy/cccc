@@ -1432,7 +1432,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                 // (#979/#981 -- alloca and VLA backing storage is automatic
                 // storage, not a user allocation, so it must never show up in
                 // a leak report; both have MALC's exact register shape, just
-                // tagged with a different AllocKind on the AllocHeader). Which
+                // tagged with a different AllocKind). Which
                 // opcode depends on which one this call actually is:
                 // node->is_vla_alloca_call is set only by parse.c's
                 // new_alloca(), reached only through a VLA declaration's
@@ -1617,8 +1617,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                     return;
                 }
                 // free_sized/free_aligned_sized (C23) route through the same
-                // MFRE opcode as free: MFRE derives the real size from the
-                // AllocHeader and already falls back to the host free() for
+                // MFRE opcode as free: MFRE finds the block itself and already falls back to the host free() for
                 // non-VM-heap pointers (ops.c op_MFRE_fn), so the
                 // size/alignment arguments are only evaluated for side effects
                 // and otherwise discarded. Without this, a VM-heap malloc()
@@ -1677,8 +1676,8 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                     return;
                 }
                 // aligned_alloc (C11/C23) routes through the VM
-                // heap's alignment-aware bump allocator (MALCA) so their
-                // allocations get an AllocHeader and full heap safety coverage
+                // heap's alignment-aware allocator (MALCA) so their
+                // allocations are VM heap blocks with full heap safety coverage
                 // (canaries, bounds/UAF/type checks, leak detection, tagging),
                 // mirroring malloc/calloc/realloc/free above. Before this, they
                 // fell through to the host allocator via FFI: not a crash (MFRE
@@ -2485,7 +2484,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
         case ND_DYNOBJ_SIZE: {
             // __builtin_dynamic_object_size(ptr, type) — runtime heap size
             // lookup. Evaluate the pointer into a temp register, then emit
-            // DYNOBJSZ which reads AllocHeader.requested_size for VM heap base
+            // DYNOBJSZ which reads the block's requested size for VM heap base
             // pointers.
             int ptr_reg = alloc_temp_reg();
             if (!node->member) {

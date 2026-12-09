@@ -4,25 +4,29 @@
 
 ## Allocation
 
-`malloc`, `calloc`, `realloc`, `aligned_alloc` and `free` (also C23 `free_sized` and `free_aligned_sized`) run on the VM heap. Each allocation carries a header recording its size and whether it was freed, so a double `free` is reported and `__builtin_dynamic_object_size` can answer for a heap pointer.
+`malloc`, `calloc`, `realloc`, `aligned_alloc` and `free` (also C23 `free_sized` and `free_aligned_sized`) run on the VM heap. A double `free`, or a `free` of a pointer that does not start an allocation, is reported, and `__builtin_dynamic_object_size` can answer for a heap pointer.
 
-Every allocation, including `alloca`, VLAs and `__block` boxes, is aligned to 16 bytes, enough for every built-in scalar type. The heap is a bump allocator. `free` marks an allocation freed and never moves the bump pointer back, so ordinary allocations are not returned until the process exits.
+Freed blocks are reused: adjacent free blocks merge, and a block is split to fit a smaller request. Every allocation, including `alloca`, VLAs and `__block` boxes, is aligned to 16 bytes, enough for every built-in scalar type. A block keeps its bytes between `free` and reuse, so reading freed memory is not an error, and memory from `malloc` is not zeroed (use `calloc`).
+
+The heap is the 64 MB the VM reserves. A `malloc` returns `NULL` when no free run of that size is left.
 
 | Option | Effect |
 |---|---|
 | `-V`, `--no-vm-heap` | Route `malloc`/`free` through the host allocator instead. Affects the compiled program only; `[[cccc::comptime]]` code always allocates from the VM heap |
 
+The allocator keeps its records outside the heap, so a program that writes through a freed or overrun pointer corrupts only its own data.
+
 ## `alloca` and VLAs
 
-`alloca` and VLA storage would grow the heap without bound in a long loop or deep recursion, so it is reclaimed:
+`alloca` and VLA storage would grow the heap without bound in a long loop or deep recursion, so it is freed:
 
-| Storage | Reclaimed |
+| Storage | Freed |
 |---|---|
 | A VLA | At the exit of the block that declared it, and as a backstop at the frame's exit |
 | `__builtin_alloca` | At the frame's exit (its lifetime is the whole function) |
-| `malloc`, `__block` boxes | Never; a `Block_copy`'d block may outlive its frame |
+| `malloc`, `__block` boxes | By `free`; a `__block` box is never freed on its own, since a `Block_copy`'d block may outlive its frame |
 
-Reclamation is off when the program uses `__builtin_dynamic_object_size` (it resolves interior pointers through the allocation table, which a reused address would make ambiguous) and once a thread has been created. Each thread reclaims only its own storage: another thread's allocation above a block's starting point stops the rewind there, so that storage is reclaimed partially. A thread ending through `thrd_exit` has its outstanding storage reclaimed.
+Each thread frees its own storage. A thread ending through `thrd_exit` has its outstanding storage freed.
 
 ## Object sizes
 
@@ -30,4 +34,4 @@ Reclamation is off when the program uses `__builtin_dynamic_object_size` (it res
 
 ## Memory opcodes
 
-The opcodes behind this are in [vm-opcodes-misc.md](vm-opcodes-memory.md).
+The opcodes and the allocator behind this are in [vm-opcodes-memory.md](vm-opcodes-memory.md).

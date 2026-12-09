@@ -531,16 +531,14 @@ static inline int op_MOV3_fn(VirtualMachine *vm) {
 
 // ========== Register-Based Calling Convention ==========
 
-// ---- #981 heap-reclamation mark stack ----
+// ---- heap-reclamation mark stack ----
 //
-// Tracks vm->heap_ptr watermarks (push at ENT3, pop at LEV3/CALLT, truncate at
-// LONGJMP) with a per-block entry (HMRK/HREL) alongside the per-frame one --
-// see HeapMarks' own comment (src/cccc.h) for why. Defined here
-// (self-contained, touching only vm->heap_marks/vm->heap_ptr) so ENT3/LEV3/
-// CALLT below can call them directly; heap_rewind_to itself -- the part
-// that actually sweeps sorted_allocs and rewinds heap_ptr -- needs
-// AllocHeader field access that isn't available until much later in this file
-// (near vm_heap_bump_alloc_ex), hence the forward declaration.
+// Each mark is the length of the thread's FrameAllocs (its live alloca and VLA
+// blocks) when it was pushed: push at ENT3, drop at LEV3/CALLT, truncate at
+// LONGJMP, with a per-block entry (HMRK/HREL) alongside the per-frame one --
+// see HeapMarks' own comment (src/cccc.h) for why. Releasing a mark frees the
+// blocks above it. Defined here so ENT3/LEV3/CALLT below can call them; the
+// release itself needs the allocator calls that sit later in this file.
 typedef enum {
     HEAP_SWEEP_VLA_ONLY,         // HREL: ALLOC_KIND_FRAME only (a VLA's own
                                  // storage dies at its declaring block's exit;
@@ -551,8 +549,8 @@ typedef enum {
                                  // is left un-reclaimed at frame exit
 } HeapSweepSet;
 
-static void heap_rewind_to(VirtualMachine *vm, char *target,
-                           HeapSweepSet sweep);
+static void frame_allocs_release(VirtualMachine *vm, int mark,
+                                 HeapSweepSet sweep);
 
 // Push a new mark for `bp` at `depth` (-1 == a frame's own ENT3 entry, >= 0
 // == a block's HMRK). First truncates any existing entry for this exact
@@ -578,8 +576,8 @@ static void heap_marks_push(VirtualMachine *vm, long long *bp, int depth) {
             realloc(vm->heap_marks.depths, (size_t)new_cap * sizeof(int));
         if (new_depths)
             vm->heap_marks.depths = new_depths;
-        char **new_marks =
-            realloc(vm->heap_marks.marks, (size_t)new_cap * sizeof(char *));
+        int *new_marks =
+            realloc(vm->heap_marks.marks, (size_t)new_cap * sizeof(int));
         if (new_marks)
             vm->heap_marks.marks = new_marks;
         if (!new_bps || !new_depths || !new_marks) {
@@ -593,7 +591,7 @@ static void heap_marks_push(VirtualMachine *vm, long long *bp, int depth) {
     }
     vm->heap_marks.bps[vm->heap_marks.count]    = bp;
     vm->heap_marks.depths[vm->heap_marks.count] = depth;
-    vm->heap_marks.marks[vm->heap_marks.count]  = (char *)vm->heap_ptr;
+    vm->heap_marks.marks[vm->heap_marks.count]  = vm->frame_allocs.count;
     vm->heap_marks.count++;
 }
 
@@ -601,39 +599,39 @@ static void heap_marks_push(VirtualMachine *vm, long long *bp, int depth) {
 // ENT3 entry (depth == -1) and any surviving block-level HMRK entries
 // (depth >= 0, left behind by a break/continue/goto/return that skipped
 // its block's own HREL) -- and reports the SMALLEST (earliest-pushed)
-// heap_ptr mark among them via *out_target. Entries for one bp are always
-// pushed in non-decreasing heap_ptr order (heap_ptr only grows between
-// pushes for a live frame), so the entry popped LAST here -- the
-// earliest-pushed one -- naturally holds the smallest mark, with no need
-// to specifically hunt for the depth == -1 entry (which may be absent if
-// its own push was skipped by heap_marks_push's OOM fallback above).
-// Returns false (leaving *out_target untouched) if no entry matched.
-static bool heap_marks_pop_frame(VirtualMachine *vm, char **out_target) {
+// mark among them via *out_mark. Entries for one bp are pushed in
+// non-decreasing mark order (a live frame's list only grows between
+// pushes), so the entry popped LAST here -- the earliest-pushed one --
+// holds the smallest mark, with no need to specifically hunt for the
+// depth == -1 entry (which may be absent if its own push was skipped by
+// heap_marks_push's OOM fallback above).
+// Returns false (leaving *out_mark untouched) if no entry matched.
+static bool heap_marks_pop_frame(VirtualMachine *vm, int *out_mark) {
     bool any = false;
     while (vm->heap_marks.count > 0 &&
            vm->heap_marks.bps[vm->heap_marks.count - 1] == vm->bp) {
         vm->heap_marks.count--;
-        *out_target = vm->heap_marks.marks[vm->heap_marks.count];
-        any         = true;
+        *out_mark = vm->heap_marks.marks[vm->heap_marks.count];
+        any       = true;
     }
     return any;
 }
 
-// Drop `vm->bp`'s entries at `depth` or deeper and rewind to the oldest of
+// Drop `vm->bp`'s entries at `depth` or deeper and release from the oldest of
 // their marks: no VLA that deep is in scope any more.
 static void heap_marks_release(VirtualMachine *vm, int depth) {
-    char *target = NULL;
+    int mark = -1;
     while (vm->heap_marks.count > 0 &&
            vm->heap_marks.bps[vm->heap_marks.count - 1] == vm->bp &&
            vm->heap_marks.depths[vm->heap_marks.count - 1] >= depth)
-        target = vm->heap_marks.marks[--vm->heap_marks.count];
-    if (target)
-        heap_rewind_to(vm, target, HEAP_SWEEP_VLA_ONLY);
+        mark = vm->heap_marks.marks[--vm->heap_marks.count];
+    if (mark >= 0)
+        frame_allocs_release(vm, mark, HEAP_SWEEP_VLA_ONLY);
 }
 
 // Pop every heap_marks entry with bp < new_bp (i.e. belonging to a frame
 // deeper than longjmp's target frame -- mirrors frame_epoch_truncate_to's
-// exact monotonic-bps argument above) and rewind to the SMALLEST mark
+// exact monotonic-bps argument above) and release from the SMALLEST mark
 // among them, sweeping both VLA and bare-alloca storage since those
 // frames are being discarded wholesale, not merely exiting one block. The
 // target frame's own entries (bp == new_bp), including any block-level
@@ -643,16 +641,16 @@ static void heap_marks_release(VirtualMachine *vm, int depth) {
 // a future HMRK re-push at an equal-or-shallower depth, or by this frame's
 // own eventual LEV3.
 static void heap_marks_truncate_to(VirtualMachine *vm, long long *new_bp) {
-    char *target = NULL;
-    bool  any    = false;
+    int  mark = 0;
+    bool any  = false;
     while (vm->heap_marks.count > 0 &&
            vm->heap_marks.bps[vm->heap_marks.count - 1] < new_bp) {
         vm->heap_marks.count--;
-        target = vm->heap_marks.marks[vm->heap_marks.count];
-        any    = true;
+        mark = vm->heap_marks.marks[vm->heap_marks.count];
+        any  = true;
     }
     if (any)
-        heap_rewind_to(vm, target, HEAP_SWEEP_FRAME_AND_ALLOCA);
+        frame_allocs_release(vm, mark, HEAP_SWEEP_FRAME_AND_ALLOCA);
 }
 
 // ---- debugger frame control (restart / return) ----
@@ -682,8 +680,7 @@ static void frame_record_push(VirtualMachine *vm) {
 // Retire every per-frame record of frames below `new_bp`: heap watermarks (what
 // longjmp does when it discards frames).
 static void vm_unwind_frames(VirtualMachine *vm, long long *new_bp) {
-    if (vm->heap_reclaim_enabled)
-        heap_marks_truncate_to(vm, new_bp);
+    heap_marks_truncate_to(vm, new_bp);
 }
 
 FrameRecord *cc_find_frame_record(VirtualMachine *vm, long long *bp) {
@@ -799,12 +796,10 @@ static inline int op_ENT3_fn(VirtualMachine *vm) {
     if (__builtin_expect(vm->dbg.frame_records_on, 0))
         frame_record_push(vm);
 
-    // #981: record this frame's own heap-reclamation watermark (depth -1)
-    // unconditionally: any VLA-declaring block anywhere in this frame's body
-    // needs a target to rewind to at LEV3/HREL. Gated on the VM-wide reclaim
-    // gate (vm->heap_reclaim_enabled) -- a single field read.
-    if (vm->heap_reclaim_enabled)
-        heap_marks_push(vm, vm->bp, -1);
+    // Record this frame's own mark (depth -1) unconditionally: any
+    // VLA-declaring block anywhere in this frame's body needs a mark to
+    // release from at LEV3/HREL.
+    heap_marks_push(vm, vm->bp, -1);
 
     // Allocate space for local variables AND parameters
     // Parameters are now stored at negative offsets like locals.
@@ -852,14 +847,11 @@ static inline int op_LEV3_fn(VirtualMachine *vm) {
         comptime_frame_check(vm))
         return -1;
 
-    // #981: reclaim this frame's alloca/VLA storage (and any of its
-    // blocks' storage a skipped HREL left behind) before bp is
-    // overwritten below.
-    if (vm->heap_reclaim_enabled) {
-        char *target;
-        if (heap_marks_pop_frame(vm, &target))
-            heap_rewind_to(vm, target, HEAP_SWEEP_FRAME_AND_ALLOCA);
-    }
+    // Free this frame's alloca/VLA storage (and any of its blocks' storage a
+    // skipped HREL left behind) before bp is overwritten below.
+    int frame_mark;
+    if (heap_marks_pop_frame(vm, &frame_mark))
+        frame_allocs_release(vm, frame_mark, HEAP_SWEEP_FRAME_AND_ALLOCA);
 
     // Restore old base pointer
     vm->bp = (long long *)*vm->sp++;
@@ -1890,25 +1882,6 @@ static inline int op_BNOT3_fn(VirtualMachine *vm) {
     return 0;
 }
 
-// ========== Heap Allocation Lookup ==========
-
-// Binary search for the allocation with the largest base address <= ptr.
-// Returns its index, or -1 if ptr is below every tracked base address.
-static int sorted_allocs_find(VirtualMachine *vm, void *ptr) {
-    void **addrs = vm->sorted_allocs.addresses;
-    int    lo = 0, hi = vm->sorted_allocs.count - 1, result = -1;
-    while (lo <= hi) {
-        int mid = lo + (hi - lo) / 2;
-        if ((char *)addrs[mid] <= (char *)ptr) {
-            result = mid;
-            lo     = mid + 1;
-        } else {
-            hi = mid - 1;
-        }
-    }
-    return result;
-}
-
 // ========== Control Flow Opcodes ==========
 
 static inline int op_JMP_fn(VirtualMachine *vm) {
@@ -1942,7 +1915,7 @@ static inline int op_CALLT_fn(VirtualMachine *vm) {
         return -1;
 
 
-    // #981: drop (never rewind) every heap_marks entry for this bp --
+    // Drop (never release) every heap_marks entry for this bp --
     // both the frame's own ENT3 entry and any surviving block-level HMRK
     // entries. Deliberately NOT a reclaim: the tail-callee's own ENT3 is
     // about to push its own frame entry at this exact same bp (the frame
@@ -1950,14 +1923,10 @@ static inline int op_CALLT_fn(VirtualMachine *vm) {
     // as one of the tail call's own arguments can legally still be read by
     // the callee -- #716/#718's can_emit_tail_call guard only rejects a
     // tail-call argument carrying a *stack-frame* address, not a heap
-    // pointer, so this storage must be treated as still live. Leaving the
-    // entries unpopped would instead risk the callee's first HMRK/ENT3
-    // truncating against a caller-era mark taken at a lower heap_ptr (see
-    // heap_marks_push's own truncate-before-push rule).
-    if (vm->heap_reclaim_enabled) {
-        char *discarded;
-        heap_marks_pop_frame(vm, &discarded);
-    }
+    // pointer, so this storage must be treated as still live. It is freed by
+    // an older mark, or by the callee's frame exit.
+    int discarded;
+    heap_marks_pop_frame(vm, &discarded);
 
     vm->bp = (long long *)*vm->sp++;
 
@@ -2278,199 +2247,83 @@ static inline int op_ZX4_fn(VirtualMachine *vm) {
 
 // ========== Memory Allocation Opcodes ==========
 
-// #981: the shared rewind performed by heap_marks_release (HREL, block
-// exit), op_LEV3_fn/heap_marks_pop_frame (frame exit), and
-// heap_marks_truncate_to (LONGJMP). `target` is a previously-recorded
-// vm->heap_ptr watermark; `sweep` selects which AllocKinds may be reclaimed
-// (HEAP_SWEEP_VLA_ONLY at block exit -- a bare alloca in the same block
-// must survive to frame exit; HEAP_SWEEP_FRAME_AND_ALLOCA at frame exit --
-// nothing automatic should be left un-reclaimed).
-//
-// Callers are expected to have already checked vm->heap_reclaim_enabled
-// (this function re-checks defensively, since it's
-// also reachable from op_HREL_fn below with no other gate in between).
-//
-// Because the heap is a pure bump allocator, sorted_allocs' append order is
-// address order (the same invariant sorted_allocs_insert's own comment
-// below relies on), so scanning backward from the top while an entry's
-// base address is >= target visits exactly the contiguous suffix of
-// allocations made since the mark was taken -- no binary search needed,
-// this *is* a linear scan of that suffix. The scan stops at (does not
-// consume) the first entry it may not sweep: a genuine malloc/calloc
-// (ALLOC_KIND_USER), a __block box (ALLOC_KIND_BLOCK_BOX), (at block exit
-// only) a bare alloca (ALLOC_KIND_ALLOCA), or another thread's storage.
-// The bump pointer then rewinds no further than the end of the highest
-// kept entry. That also covers a mark gone stale under threads: another
-// thread can rewind below this thread's mark and allocate live storage
-// across it, which a rewind to the mark itself would overwrite.
-//
-// TODO(#1724): another thread's allocation above the mark pins the rewind,
-// so contended threads reclaim only partially; per-thread arenas would make
-// reclamation exact.
-static void heap_rewind_to(VirtualMachine *vm, char *target,
-                           HeapSweepSet sweep) {
-    if (!vm->heap_reclaim_enabled)
-        return;
-    if (!target || (char *)vm->heap_ptr <= target)
-        return; // nothing above the mark to reclaim
+// The VM heap's blocks come from the allocator in heap_alloc.c, which keeps
+// its bookkeeping outside the heap. A block is the 16-byte aligned run its
+// pointer starts, and a bare `free` of a pointer inside it is rejected.
 
-    // First entry kept (exclusive bound of the swept suffix).
-    int stop = vm->sorted_allocs.count;
-    while (stop > 0) {
-        char        *base      = (char *)vm->sorted_allocs.addresses[stop - 1];
-        AllocHeader *h         = vm->sorted_allocs.headers[stop - 1];
-        bool         sweepable = h->owner == vm->heap_owner &&
-                                 (h->kind == ALLOC_KIND_FRAME ||
-                                  (sweep == HEAP_SWEEP_FRAME_AND_ALLOCA &&
-                                   h->kind == ALLOC_KIND_ALLOCA));
-        if (base < target || !sweepable)
-            break;
-        stop--;
+// Frees the thread's alloca/VLA blocks from index `mark` up. `sweep` selects
+// which AllocKinds die: HEAP_SWEEP_VLA_ONLY at block exit (a bare alloca in the
+// same block must survive to frame exit), HEAP_SWEEP_FRAME_AND_ALLOCA at frame
+// exit and LONGJMP. A kept alloca stays in the list, so the frame's own
+// release frees it.
+static void frame_allocs_release(VirtualMachine *vm, int mark,
+                                 HeapSweepSet sweep) {
+    FrameAllocs *fa   = &vm->frame_allocs;
+    int          kept = mark;
+    for (int i = mark; i < fa->count; i++) {
+        HeapBlockInfo info;
+        bool          keep =
+            sweep == HEAP_SWEEP_VLA_ONLY &&
+            heap_alloc_find(vm->heap_alloc, fa->ptrs[i], &info) &&
+            info.kind == ALLOC_KIND_ALLOCA;
+        if (keep)
+            fa->ptrs[kept++] = fa->ptrs[i];
+        else
+            heap_alloc_free(vm->heap_alloc, fa->ptrs[i]);
     }
-
-    char *effective_target = target;
-    if (stop > 0) {
-        // End of the kept entry.
-        AllocHeader *h    = vm->sorted_allocs.headers[stop - 1];
-        size_t       foot = h->size;
-        char *kept_end = (char *)vm->sorted_allocs.addresses[stop - 1] + foot;
-        if (kept_end > effective_target)
-            effective_target = kept_end;
-    }
-
-    if (effective_target >= (char *)vm->heap_ptr)
-        return; // fully pinned: nothing left to reclaim after all
-
-    vm->sorted_allocs.count = stop;
-    vm->heap_ptr            = effective_target;
+    if (mark < fa->count)
+        fa->count = kept;
 }
 
-// Records a new heap allocation in vm->sorted_allocs for O(log n) interior-
-// pointer lookups (DYNOBJSZ).
-// The VM heap is a pure bump allocator — heap_ptr only ever grows *between
-// reclamations* (#981: HREL/LEV3/LONGJMP can rewind it back down again,
-// via heap_rewind_to just above, but always truncate this array's tail to
-// match in the same operation) -- so a newly appended allocation's base
-// address is higher than every earlier entry still present in this array,
-// and a plain append preserves sorted order without a search. Reclamation
-// itself only ever runs when vm->heap_reclaim_enabled is set, which
-// requires !dynobjsz_present (DYNOBJSZ resolves interior pointers through
-// this array, so a reused address would be ambiguous) and no threads.
-static void sorted_allocs_insert(VirtualMachine *vm, void *user_ptr,
-                                 AllocHeader *header) {
-    if (vm->sorted_allocs.count == vm->sorted_allocs.capacity) {
-        int new_cap =
-            vm->sorted_allocs.capacity ? vm->sorted_allocs.capacity * 2 : 64;
-        void **new_addrs = realloc(vm->sorted_allocs.addresses,
-                                   (size_t)new_cap * sizeof(void *));
-        if (new_addrs)
-            vm->sorted_allocs.addresses = new_addrs;
-        AllocHeader **new_headers = realloc(
-            vm->sorted_allocs.headers, (size_t)new_cap * sizeof(AllocHeader *));
-        if (new_headers)
-            vm->sorted_allocs.headers = new_headers;
-        if (!new_addrs || !new_headers) {
-            // Internal bookkeeping OOM: skip tracking this allocation. The
-            // allocation itself already succeeded; only interior-pointer
-            // DYNOBJSZ queries on it will fall back to the conservative
-            // value. Capacity is left unchanged, and whichever of the two
-            // arrays *did* reallocate successfully above has already been
-            // written back, so both pointers remain valid to free later.
-            // TODO(#1725): heap_rewind_to cannot see an untracked
-            // allocation, so a reclamation rewind can reuse its live bytes.
+// Tracks a new alloca/VLA block so the frame or block that owns it can free it.
+// A block that cannot be tracked (host out of memory) is simply never freed.
+static void frame_allocs_push(VirtualMachine *vm, void *ptr) {
+    FrameAllocs *fa = &vm->frame_allocs;
+    if (fa->count == fa->capacity) {
+        int    cap = fa->capacity ? fa->capacity * 2 : 64;
+        void **p   = realloc(fa->ptrs, (size_t)cap * sizeof(void *));
+        if (!p)
             return;
-        }
-        vm->sorted_allocs.capacity = new_cap;
+        fa->ptrs     = p;
+        fa->capacity = cap;
     }
-    vm->sorted_allocs.addresses[vm->sorted_allocs.count] = user_ptr;
-    vm->sorted_allocs.headers[vm->sorted_allocs.count]   = header;
-    vm->sorted_allocs.count++;
+    fa->ptrs[fa->count++] = ptr;
 }
 
-// Bump-allocate `requested_size` bytes from the VM heap with an AllocHeader
-// immediately preceding the returned pointer, aligned to `alignment` bytes
-// (must be a power of two; the caller is responsible for validating that).
-// Every caller passes at least VM_HEAP_MIN_ALIGN.
-//
-// Padding is inserted *before* the header (never
-// between the header and the user pointer), so every consumer that recovers
-// the header via `((AllocHeader*)ptr) - 1` — MFRE, REALC, DYNOBJSZ and
-// heap_alloc_for_ptr — keeps working unmodified. The pad bytes are simply
-// wasted (never reclaimed), consistent with this being a bump/mark-freed
-// allocator with no free-list reuse.
+// Every heap block has at least this alignment: enough for every built-in
+// scalar type (__int128), and what the host malloc gives.
+#define VM_HEAP_MIN_ALIGN 16
+
+// Allocates `requested_size` bytes aligned to `alignment` (a power of two the
+// caller has validated, at least VM_HEAP_MIN_ALIGN). `kind` marks what the
+// block is (AllocKind): anything other than ALLOC_KIND_USER is compiler-
+// internal automatic storage (alloca/VLA via ALCA, or a __block box via ALCB)
+// rather than a plain `malloc`-family call.
 //
 // Returns NULL (without touching any VM register) on invalid size or OOM;
 // callers translate that into their own error-reporting convention.
-//
-// `kind` marks what the allocation is (AllocKind, #979/#981): anything
-// other than ALLOC_KIND_USER is compiler-internal automatic storage
-// (alloca/VLA via ALCA, or a __block box via ALCB) rather than a plain
-// `malloc`-family call. It still gets a full AllocHeader/sorted_allocs
-// entry like any other allocation (DYNOBJSZ keeps working on it unchanged).
-// ALLOC_KIND_FRAME and ALLOC_KIND_BLOCK_BOX are kept as distinct values (not
-// folded back into a single bool) so #981's reclamation pass can target
-// frame-scoped storage alone without ever sweeping a __block box, which
-// Block_copy is expected to let legitimately outlive its declaring frame.
-// The widest scalar alignment (__int128), and what the host malloc gives.
-#define VM_HEAP_MIN_ALIGN 16
-
-static inline void *vm_heap_bump_alloc_ex(VirtualMachine *vm,
-                                          long long       requested_size,
-                                          size_t alignment, AllocKind kind) {
+static inline void *vm_heap_alloc_ex(VirtualMachine *vm,
+                                     long long       requested_size,
+                                     size_t alignment, AllocKind kind) {
     if (requested_size <= 0)
         return NULL;
-
-    // Align the requested size to 8 bytes as before.
-    size_t size = (requested_size + 7) & ~7;
-
-    // Compute padding so that (base + pad + sizeof(AllocHeader)) — i.e. the
-    // user pointer — lands on an `alignment` boundary.
-    size_t base       = (size_t)vm->heap_ptr;
-    size_t header_off = base + sizeof(AllocHeader);
-    size_t pad        = (alignment - (header_off % alignment)) % alignment;
-
-    size_t total_size = pad + sizeof(AllocHeader) + size;
-
-    // Check for OOM — try to grow the heap before giving up
-    size_t available = (size_t)(vm->heap_end - vm->heap_ptr);
-    if (total_size > available) {
-        if (vm_heap_grow(vm, total_size) != 0)
-            return NULL; // Out of memory (reservation exhausted)
-        // vm_heap_grow only extends heap_end (commits more of the reserved
-        // pool); heap_ptr itself is unchanged, so pad/total_size still hold.
-        available = (size_t)(vm->heap_end - vm->heap_ptr);
-        if (total_size > available)
-            return NULL;
-    }
-
-    // Allocate from bump pointer, skipping the alignment pad
-    AllocHeader *header         = (AllocHeader *)(vm->heap_ptr + pad);
-    header->size                = size;
-    header->requested_size      = requested_size;
-    header->magic               = 0xDEADBEEF;
-    header->freed               = 0;
-    header->owner               = vm->heap_owner;
-    header->kind                = kind;
-    header->alloc_pc            = vm->text_seg ? (long long)vm->pc : 0;
-
-    vm->heap_ptr                = vm->heap_ptr + total_size;
-    void *user_ptr              = (void *)(header + 1);
-
-    // Track base address -> header for O(log n) interior-pointer lookups.
-    sorted_allocs_insert(vm, user_ptr, header);
-
-    return user_ptr;
+    void *ptr = heap_alloc_alloc(vm->heap_alloc, (size_t)requested_size,
+                                 alignment, kind,
+                                 vm->text_seg ? (long long)vm->pc : 0);
+    if (ptr && (kind == ALLOC_KIND_FRAME || kind == ALLOC_KIND_ALLOCA))
+        frame_allocs_push(vm, ptr);
+    return ptr;
 }
 
 // Plain (non-internal) allocation -- the pre-#979 shape, kept so the
 // existing malloc/aligned_alloc/posix_memalign call sites below are
 // untouched. Internal automatic storage (alloca/VLA/__block) goes through
-// vm_heap_bump_alloc_ex directly with ALLOC_KIND_FRAME/ALLOC_KIND_BLOCK_BOX
+// vm_heap_alloc_ex directly with ALLOC_KIND_FRAME/ALLOC_KIND_BLOCK_BOX
 // instead.
-static inline void *vm_heap_bump_alloc(VirtualMachine *vm,
+static inline void *vm_heap_alloc(VirtualMachine *vm,
                                        long long       requested_size,
                                        size_t          alignment) {
-    return vm_heap_bump_alloc_ex(vm, requested_size, alignment,
+    return vm_heap_alloc_ex(vm, requested_size, alignment,
                                  ALLOC_KIND_USER);
 }
 
@@ -2482,7 +2335,7 @@ static inline void *vm_heap_bump_alloc(VirtualMachine *vm,
 // callable function rather than only as register-based opcode glue.
 void *cccc_vm_heap_malloc(VirtualMachine *vm, long long requested_size) {
     void *user_ptr =
-        vm_heap_bump_alloc(vm, requested_size, VM_HEAP_MIN_ALIGN);
+        vm_heap_alloc(vm, requested_size, VM_HEAP_MIN_ALIGN);
     if (vm->debug_vm && user_ptr) {
         printf("MALC: allocated %zu bytes at 0x%llx\n",
                (size_t)((requested_size + 7) & ~7), (long long)user_ptr);
@@ -2505,7 +2358,7 @@ static void *cccc_vm_heap_alloca(VirtualMachine *vm, long long requested_size,
                                  size_t alignment) {
     if (alignment < VM_HEAP_MIN_ALIGN)
         alignment = VM_HEAP_MIN_ALIGN;
-    void *user_ptr = vm_heap_bump_alloc_ex(vm, requested_size, alignment,
+    void *user_ptr = vm_heap_alloc_ex(vm, requested_size, alignment,
                                            ALLOC_KIND_ALLOCA);
     if (vm->debug_vm && user_ptr) {
         printf("ALCA: allocated %zu bytes at 0x%llx\n",
@@ -2530,16 +2383,16 @@ static inline int op_ALCAA_fn(VirtualMachine *vm) {
     return 0;
 }
 
-// Backs the ALCV opcode: VLA backing storage (#981). Identical register/
+// Backs the ALCV opcode: VLA backing storage. Identical register/
 // ABI shape to ALCA/MALC/ALCB (size=A0, result=A0) -- the only difference
-// is ALLOC_KIND_FRAME on the AllocHeader instead of ALCA's ALLOC_KIND_
-// ALLOCA. Split out from ALCA so #981's block-exit reclamation (HREL) can
+// is ALLOC_KIND_FRAME instead of ALCA's ALLOC_KIND_
+// ALLOCA. Split out from ALCA so block-exit reclamation (HREL) can
 // sweep a VLA's storage -- which dies at the end of its declaring block --
 // without ever touching a bare alloca's storage in the same block, which
 // lives until the frame returns. See ALCV's own comment in src/cccc.h.
 void *cccc_vm_heap_alloc_vla(VirtualMachine *vm, long long requested_size) {
     void *user_ptr =
-        vm_heap_bump_alloc_ex(vm, requested_size, VM_HEAP_MIN_ALIGN,
+        vm_heap_alloc_ex(vm, requested_size, VM_HEAP_MIN_ALIGN,
                               ALLOC_KIND_FRAME);
     if (vm->debug_vm && user_ptr) {
         printf("ALCV: allocated %zu bytes at 0x%llx\n",
@@ -2558,31 +2411,28 @@ static inline int op_ALCV_fn(VirtualMachine *vm) {
 static inline int op_HMRK_fn(VirtualMachine *vm) {
     // Format: [HMRK] [depth:i32]
     int depth = (int)cc_read_word(vm);
-    if (vm->heap_reclaim_enabled) {
-        // A goto or switch can reach a declaration whose old copy is live.
-        heap_marks_release(vm, depth);
-        heap_marks_push(vm, vm->bp, depth);
-    }
+    // A goto or switch can reach a declaration whose old copy is live.
+    heap_marks_release(vm, depth);
+    heap_marks_push(vm, vm->bp, depth);
     return 0;
 }
 
 static inline int op_HREL_fn(VirtualMachine *vm) {
     // Format: [HREL] [depth:i32]
     int depth = (int)cc_read_word(vm);
-    if (vm->heap_reclaim_enabled)
-        heap_marks_release(vm, depth);
+    heap_marks_release(vm, depth);
     return 0;
 }
 
 // Backs the ALCB opcode: __block variable heap boxes (#981). Identical
 // register/ABI shape to ALCA/MALC (size=A0, result=A0) -- the only
-// difference is ALLOC_KIND_BLOCK_BOX on the AllocHeader. Split out from
-// ALCA so a future #981 reclamation pass can never sweep a __block box:
+// difference is ALLOC_KIND_BLOCK_BOX. Split out from
+// ALCA so reclamation can never sweep a __block box:
 // Block_copy is expected to let one legitimately outlive its declaring
 // frame, unlike alloca/VLA storage (ALLOC_KIND_FRAME), which dies with it.
 void *cccc_vm_heap_alloc_block(VirtualMachine *vm, long long requested_size) {
     void *user_ptr =
-        vm_heap_bump_alloc_ex(vm, requested_size, VM_HEAP_MIN_ALIGN,
+        vm_heap_alloc_ex(vm, requested_size, VM_HEAP_MIN_ALIGN,
                               ALLOC_KIND_BLOCK_BOX);
     if (vm->debug_vm && user_ptr) {
         printf("ALCB: allocated %zu bytes at 0x%llx\n",
@@ -2609,7 +2459,7 @@ void *cccc_vm_heap_malloc_aligned(VirtualMachine *vm, long long requested_size,
     if (alignment < VM_HEAP_MIN_ALIGN)
         alignment = VM_HEAP_MIN_ALIGN;
 
-    void *user_ptr = vm_heap_bump_alloc(vm, requested_size, alignment);
+    void *user_ptr = vm_heap_alloc(vm, requested_size, alignment);
     if (vm->debug_vm && user_ptr) {
         printf("MALCA: allocated %zu bytes aligned to %zu at 0x%llx\n",
                (size_t)requested_size, alignment, (long long)user_ptr);
@@ -2627,39 +2477,29 @@ static inline int op_MALCA_fn(VirtualMachine *vm) {
     return 0;
 }
 
-// True if `ptr` has room for an AllocHeader below it inside the VM heap
-// arena, i.e. it is safe to read `((AllocHeader *)ptr) - 1` without running
-// off the front/back of the arena. Host-allocator pointers (e.g. from
-// Block_copy, strdup, aligned_alloc) live outside [heap_seg, heap_end) and
-// must never have their "header" peeked — doing so reads into whatever
-// host allocation happens to precede them (caught by ASan as a
-// heap-buffer-overflow; see #709).
+// True if `ptr` is inside the VM heap arena. Host-allocator pointers (e.g.
+// from Block_copy, strdup, aligned_alloc) live outside [heap_seg, heap_end).
 static inline int is_vm_heap_ptr(VirtualMachine *vm, void *ptr) {
-    return (char *)ptr >= vm->heap_seg + sizeof(AllocHeader) &&
-           (char *)ptr < vm->heap_end;
+    return (char *)ptr >= vm->heap_seg && (char *)ptr < vm->heap_end;
 }
 
 // Shared by op_MFRE_fn (direct `free(...)`/`free_sized(...)`/
 // `free_aligned_sized(...)` calls) and cccc_ffi_free (stdlib.c, #865) -- a
 // bare `free` value escaping into a function pointer and called indirectly
-// bypasses codegen's syntactic routing entirely and previously fell through
-// to the raw host free(), which aborts when handed a VM-heap pointer (the
-// bytes preceding it are cccc's own AllocHeader, not a real libmalloc
-// chunk). Returns 0 on success, -1 if a fatal heap-safety violation
-// (double free) was detected and already reported via
-// printf above -- op_MFRE_fn propagates that through the opcode dispatch's
-// normal VM_TRAP_OR_RETURN/auto-debug-on-crash path; cccc_ffi_free (which
-// has no such path available several C frames deep in a native call) instead
+// bypasses codegen's syntactic routing entirely. Returns 0 on success, -1 if
+// a fatal heap-safety violation (double free, or a pointer that does not
+// start a block) was detected and already reported via printf above --
+// op_MFRE_fn propagates that through the opcode dispatch's normal
+// VM_TRAP_OR_RETURN/auto-debug-on-crash path; cccc_ffi_free (which has no
+// such path available several C frames deep in a native call) instead
 // hard-exits via error() using the same already-printed diagnostic.
 int cccc_vm_heap_free(VirtualMachine *vm, void *ptr) {
     if (!ptr) {
         return 0; // free(NULL) is a no-op
     }
 
-    // Pointer isn't inside the VM heap arena at all — it came from a host
-    // allocator (e.g. Block_copy's malloc). There is no AllocHeader to read;
-    // peeking at ptr-sizeof(AllocHeader) would read out of bounds. Fall
-    // back to system free directly.
+    // Pointer isn't inside the VM heap arena at all -- it came from a host
+    // allocator (e.g. Block_copy's malloc). Fall back to system free.
     if (!is_vm_heap_ptr(vm, ptr)) {
         if (vm->comptime_depth && !vm->comptime_hooks->host_ptr_take(vm, ptr))
             return cccc_comptime_fault(vm, "free", ptr, 1, true);
@@ -2667,26 +2507,16 @@ int cccc_vm_heap_free(VirtualMachine *vm, void *ptr) {
         return 0;
     }
 
-    AllocHeader *header = ((AllocHeader *)ptr) - 1;
-
-    // Validate header — if magic is wrong the pointer came from a non-VM
-    // allocator (e.g. strdup, aligned_alloc). Fall back to system free so
-    // mixed-allocator programs work correctly under -V.
-    if (header->magic != 0xDEADBEEF) {
-        if (vm->comptime_depth)
-            return cccc_comptime_fault(vm, "free", ptr, 1, true);
-        free(ptr);
-        return 0;
-    }
-
-    if (header->freed) {
+    HeapBlockInfo info;
+    if (!heap_alloc_find(vm->heap_alloc, ptr, &info) || info.base != ptr ||
+        info.kind == ALLOC_KIND_FRAME || info.kind == ALLOC_KIND_ALLOCA) {
         printf("\n========== DOUBLE FREE ==========\n");
-        printf("Pointer already freed: 0x%llx\n", (long long)ptr);
+        printf("Pointer already freed or not an allocation: 0x%llx\n",
+               (long long)ptr);
         printf("===================================\n");
         return -1;
     }
-
-    header->freed = 1;
+    heap_alloc_free(vm->heap_alloc, ptr);
 
     if (vm->debug_vm) {
         printf("MFRE: freed pointer 0x%llx\n", (long long)ptr);
@@ -2836,6 +2666,29 @@ static inline int op_WIDE_USHR_fn(VirtualMachine *vm) {
     return 0;
 }
 
+// Resizes the VM heap block at `ptr` to `new_size` bytes in place when the
+// block has room, else moves it. Returns the block, or NULL with the old block
+// kept when allocation fails. A pointer that does not start a live block is
+// reported like a bad `free` and sets *invalid.
+static void *vm_heap_realloc_block(VirtualMachine *vm, void *ptr,
+                                   long long new_size, bool *invalid) {
+    HeapBlockInfo old;
+    if (!heap_alloc_find(vm->heap_alloc, ptr, &old) || old.base != ptr ||
+        old.kind == ALLOC_KIND_FRAME || old.kind == ALLOC_KIND_ALLOCA) {
+        *invalid = cccc_vm_heap_free(vm, ptr) != 0;
+        return NULL;
+    }
+    if (heap_alloc_resize(vm->heap_alloc, ptr, (size_t)new_size))
+        return ptr;
+    void *new_ptr = vm_heap_alloc(vm, new_size, VM_HEAP_MIN_ALIGN);
+    if (!new_ptr)
+        return NULL;
+    memcpy(new_ptr, ptr,
+           old.requested < (size_t)new_size ? old.requested : (size_t)new_size);
+    heap_alloc_free(vm->heap_alloc, ptr);
+    return new_ptr;
+}
+
 static inline int op_REALC_fn(VirtualMachine *vm) {
     // realloc: ptr in REG_A0, new_size in REG_A1, return in REG_A0
     void     *ptr      = (void *)vm->regs[REG_A0];
@@ -2855,8 +2708,7 @@ static inline int op_REALC_fn(VirtualMachine *vm) {
     }
 
     // Pointer isn't inside the VM heap arena at all (e.g. Block_copy's
-    // malloc) — there is no AllocHeader to read, so don't peek at
-    // ptr-sizeof(AllocHeader); fall back to system realloc directly.
+    // malloc): fall back to system realloc directly.
     if (!is_vm_heap_ptr(vm, ptr)) {
         if (vm->comptime_depth && !vm->comptime_hooks->host_ptr_take(vm, ptr))
             return cccc_comptime_fault(vm, "realloc", ptr, 1, true);
@@ -2867,40 +2719,11 @@ static inline int op_REALC_fn(VirtualMachine *vm) {
         return 0;
     }
 
-    AllocHeader *old_header = ((AllocHeader *)ptr) - 1;
-
-    // If the pointer didn't come from the VM heap, fall back to system realloc.
-    if (old_header->magic != 0xDEADBEEF) {
-        if (vm->comptime_depth)
-            return cccc_comptime_fault(vm, "realloc", ptr, 1, true);
-        void *new_ptr    = realloc(ptr, (size_t)new_size);
-        vm->regs[REG_A0] = (long long)new_ptr;
-        return 0;
-    }
-
-    size_t old_size = old_header->size;
-
-    // Allocate new block
-    vm->regs[REG_A0] = new_size;
-    int result       = op_MALC_fn(vm);
-    if (result != 0 || vm->regs[REG_A0] == 0) {
-        return result;
-    }
-
-    // Copy data
-    void  *new_ptr = (void *)vm->regs[REG_A0];
-    size_t copy_size =
-        old_size < (size_t)new_size ? old_size : (size_t)new_size;
-    COMPTIME_CONTAIN(vm, ptr, copy_size, false);
-    memcpy(new_ptr, ptr, copy_size);
-
-    // Free old block through op_MFRE_fn so all free-path checks run
-    vm->regs[REG_A0] = (long long)ptr;
-    int free_result  = op_MFRE_fn(vm);
+    bool  invalid = false;
+    void *new_ptr = vm_heap_realloc_block(vm, ptr, new_size, &invalid);
+    if (invalid)
+        return -1;
     vm->regs[REG_A0] = (long long)new_ptr;
-    if (free_result != 0)
-        return free_result;
-
     return 0;
 }
 
@@ -2945,25 +2768,13 @@ void *cccc_vm_heap_realloc(VirtualMachine *vm, void *ptr, long long new_size) {
         return NULL;
     }
 
-    // Pointer isn't inside the VM heap arena, or has no valid AllocHeader
-    // (e.g. Block_copy's malloc, strdup, aligned_alloc under -V) -- fall
-    // back to system realloc directly, same fallback op_REALC_fn applies.
+    // Pointer isn't inside the VM heap arena (e.g. Block_copy's malloc,
+    // strdup, aligned_alloc under -V) -- fall back to system realloc
+    // directly, same fallback op_REALC_fn applies.
     if (!is_vm_heap_ptr(vm, ptr))
         return realloc(ptr, (size_t)new_size);
-    AllocHeader *old_header = ((AllocHeader *)ptr) - 1;
-    if (old_header->magic != 0xDEADBEEF)
-        return realloc(ptr, (size_t)new_size);
-
-    size_t old_size = old_header->size;
-    void  *new_ptr  = cccc_vm_heap_malloc(vm, new_size);
-    if (!new_ptr)
-        return NULL;
-
-    size_t copy_size =
-        old_size < (size_t)new_size ? old_size : (size_t)new_size;
-    memcpy(new_ptr, ptr, copy_size);
-    cccc_vm_heap_free(vm, ptr);
-    return new_ptr;
+    bool invalid = false;
+    return vm_heap_realloc_block(vm, ptr, new_size, &invalid);
 }
 
 // ========== Dynamic Object Size Opcode ==========
@@ -2977,17 +2788,15 @@ static inline int op_DYNOBJSZ_fn(VirtualMachine *vm) {
     //   type bit 1 == 0 → max fallback (size_t)-1 on unknown (type 0 or 1)
     //   type bit 1 == 1 → min fallback 0 on unknown (type 2 or 3)
     //
-    // Looks up the containing allocation via vm->sorted_allocs (binary search
-    // for the largest tracked base address <= ptr), then computes
+    // Looks up the containing allocation in the heap allocator, then computes
     // requested_size - (ptr - base). This handles both base pointers
     // (offset 0) and interior pointers (p + k) uniformly. Non-heap, freed,
     // and out-of-range pointers (offset > requested_size, e.g. into the
-    // alignment padding past the requested bytes) fall through to the stack
-    // path below (or the conservative fallback if that also misses).
+    // alignment padding past the requested bytes) fall through to the
+    // conservative fallback.
     //
     // alloca()/VLA buffers need no separate handling here: they are VM heap
-    // bump allocations with an AllocHeader, so they resolve through the heap
-    // path above.
+    // blocks like any other.
     //
     // With DYNOBJSZ_SUBOBJECT, imm >> 8 is the size of the member ptr points
     // into and regs[roff] the byte offset into it; the answer is capped at
@@ -3007,15 +2816,11 @@ static inline int op_DYNOBJSZ_fn(VirtualMachine *vm) {
     // Only VM heap pointers have a tracked allocation.
     if (ptr != 0 && ptr >= (long long)vm->heap_seg &&
         ptr < (long long)vm->heap_end) {
-        int idx = sorted_allocs_find(vm, (void *)ptr);
-        if (idx >= 0) {
-            AllocHeader *h      = vm->sorted_allocs.headers[idx];
-            void        *base   = vm->sorted_allocs.addresses[idx];
-            size_t       offset = (size_t)((char *)ptr - (char *)base);
-            if (h->magic == 0xDEADBEEF && !h->freed &&
-                offset <= h->requested_size) {
-                result = h->requested_size - offset;
-            }
+        HeapBlockInfo info;
+        if (heap_alloc_find(vm->heap_alloc, (void *)ptr, &info)) {
+            size_t offset = (size_t)((char *)ptr - info.base);
+            if (offset <= info.requested)
+                result = info.requested - offset;
         }
     }
 
@@ -3091,7 +2896,7 @@ static inline int op_LONGJMP_fn(VirtualMachine *vm) {
 
     // longjmp can unwind several frames at once: reclaim every discarded
     // frame's alloca/VLA storage -- those frames never ran their own LEV3, so
-    // nothing else would rewind heap_ptr.
+    // nothing else would free it.
     vm_unwind_frames(vm, vm->bp);
 
     vm->regs[REG_A0] = val ? val : 1; // Return value (never 0)
@@ -4093,8 +3898,7 @@ static const FfiShadowRule *ffi_shadow_classify(const char *name) {
 
 // #768: how many bytes are safe to read starting at `p`, or 0 if `p` isn't
 // inside any segment the VM knows the extent of. CCCC has no guest/host
-// address translation -- a guest pointer already *is* a host pointer (see
-// heap_alloc_for_ptr above) -- so this is a plain range check, mirroring
+// address translation -- a guest pointer already *is* a host pointer  -- so this is a plain range check, mirroring
 // is_valid_vm_address (src/cccc/debugger.c). Checked in likely-hit order: data
 // segment (string literals), heap, then stack (a %s/vararg buffer could
 // technically be a local, though a *format string* living on the stack is
@@ -4102,8 +3906,10 @@ static const FfiShadowRule *ffi_shadow_classify(const char *name) {
 static size_t fmt_readable_bound(VirtualMachine *vm, const char *p) {
     if (cc_data_left(vm, p))
         return cc_data_left(vm, p);
-    if (p >= vm->heap_seg && p < vm->heap_ptr)
-        return (size_t)(vm->heap_ptr - p);
+    HeapBlockInfo block;
+    if (p >= vm->heap_seg && p < vm->heap_end &&
+        heap_alloc_find(vm->heap_alloc, p, &block))
+        return block.size - (size_t)(p - block.base);
     char *stack_lo = (char *)vm->stack_seg;
     char *stack_hi = (char *)vm->stack_seg + vm->poolsize;
     if (p >= stack_lo && p < stack_hi)
@@ -4168,31 +3974,10 @@ static bool fmt_may_write_via_percent_n(VirtualMachine *vm, const char *fmt) {
                  // conservatively
 }
 
-// Resolve the tracked heap allocation containing `ptr` (base or interior),
-// via sorted_allocs_find. Returns the AllocHeader*, or NULL if ptr is outside
-// the VM heap or not within any tracked allocation. On success
-// *out_offset = ptr - base. Does not filter freed allocations.
-static AllocHeader *heap_alloc_for_ptr(VirtualMachine *vm, long long ptr,
-                                       size_t *out_offset) {
-    if (ptr < (long long)vm->heap_seg || ptr >= (long long)vm->heap_end)
-        return NULL;
-    int idx = sorted_allocs_find(vm, (void *)ptr);
-    if (idx < 0)
-        return NULL;
-    AllocHeader *h = vm->sorted_allocs.headers[idx];
-    size_t       off =
-        (size_t)((char *)ptr - (char *)vm->sorted_allocs.addresses[idx]);
-    if (h->magic != 0xDEADBEEF || off > h->size)
-        return NULL;
-    if (out_offset)
-        *out_offset = off;
-    return h;
-}
-
 // Resolves the range an MSan unpoison covers for a pointer-shaped FFI
 // argument. A heap address clears its whole tracked allocation (an interior
 // pointer still clears the bytes before it) and freed allocations are
-// excluded. A data-segment address carries no AllocHeader, so the only sound
+// excluded. A data-segment address carries no block record, so the only sound
 // bound is the rest of the emitted data segment, [ptr, vm->data_ptr), not
 // vm->data_committed, which is a coarse upfront reservation many times larger
 // than any real global. Heap addresses that resolve to no tracked allocation
@@ -4200,13 +3985,11 @@ static AllocHeader *heap_alloc_for_ptr(VirtualMachine *vm, long long ptr,
 static bool ffi_shadow_clear_extent(VirtualMachine *vm, long long ptr,
                                     void **out_base, size_t *out_len,
                                     bool include_stack) {
-    size_t       off;
-    AllocHeader *header = heap_alloc_for_ptr(vm, ptr, &off);
-    if (header) {
-        if (header->freed)
-            return false;
-        *out_base = (char *)ptr - off;
-        *out_len  = header->size;
+    HeapBlockInfo block;
+    if (ptr >= (long long)vm->heap_seg && ptr < (long long)vm->heap_end &&
+        heap_alloc_find(vm->heap_alloc, (void *)ptr, &block)) {
+        *out_base = block.base;
+        *out_len  = block.size;
         return true;
     }
     if (cc_data_left(vm, (char *)ptr)) {

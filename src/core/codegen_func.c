@@ -251,7 +251,7 @@ static void gen_function_body(VirtualMachine *vm, Obj *fn) {
             // MALC (#979) -- the box is compiler-internal storage the guest
             // never frees directly, so it must not appear in a leak report.
             // ALCB (not ALCA -- #981's prerequisite) has MALC's exact
-            // register shape (size=A0, result=A0), but tags the AllocHeader
+            // register shape (size=A0, result=A0), but tags the block
             // as ALLOC_KIND_BLOCK_BOX rather than ALLOC_KIND_FRAME, since a
             // __block box may legitimately outlive this frame (Block_copy)
             // while alloca/VLA storage never does.
@@ -896,9 +896,6 @@ static void forget_text_range(VirtualMachine *vm, Pc start, Pc end) {
     }
     vm->dbg.num_debug_symbols = kept;
 
-    if (vm->dynobjsz_scan_pc > (long long)start)
-        vm->dynobjsz_scan_pc = (long long)start;
-
     vm->dbg.source_index_built_for = -1;
     if (vm->dbg.source_map_count)
         cc_build_source_index(vm);
@@ -987,8 +984,6 @@ static void restore_top_state(VirtualMachine *vm, CcCodeMark *m) {
 // The compile took [hole_start, text_end]: what is left of the hole stays one.
 static void leave_text_hole(VirtualMachine *vm, CcCodeMark *m) {
     restore_top_state(vm, m);
-    if (vm->dynobjsz_scan_pc > (long long)m->hole_start)
-        vm->dynobjsz_scan_pc = (long long)m->hole_start;
     for (int i = 0; i < vm->compiler.num_text_holes; i++) {
         TextHole *h = &vm->compiler.text_holes[i];
         if (h->start != m->hole_start)

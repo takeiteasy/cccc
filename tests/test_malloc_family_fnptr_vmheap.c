@@ -3,8 +3,8 @@
 // than called directly by name) used to bypass codegen's VM-heap opcode
 // routing (is_extern_func_name's special-casing in codegen.c only matches
 // the literal `free(...)` call syntax) and fall through to the raw host
-// libc function -- fatal for free()/realloc() since a VM-heap pointer's
-// preceding bytes are cccc's own AllocHeader, not a real libmalloc chunk.
+// libc function -- fatal for free()/realloc() since a VM-heap pointer is
+// not a real libmalloc chunk.
 // Exercises the exact motivating idiom (tss_create(&key, free), an
 // idiomatic and fully valid C11 pattern)
 // plus every direct/indirect combination across the malloc family, with the

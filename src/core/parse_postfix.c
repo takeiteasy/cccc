@@ -264,7 +264,7 @@ static Node *dynamic_objsize(VirtualMachine *vm, Node *ptr, long long type_arg,
     }
 #undef DYNOSZ_REMAINING
 
-    // Runtime path: emit DYNOBJSZ opcode that reads AllocHeader at runtime.
+    // Runtime path: emit DYNOBJSZ opcode that reads the heap block's size at runtime.
     Node *node = new_node(vm, ND_DYNOBJ_SIZE, start);
     node->lhs  = ptr;
     node->val  = type_arg;
@@ -2756,7 +2756,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
     //
     // GCC semantics mirror __builtin_object_size, with one key difference: when
     // the object's size cannot be determined at compile time we emit a DYNOBJSZ
-    // opcode that looks up AllocHeader.requested_size at runtime, rather than
+    // opcode that looks up the heap block's requested size at runtime, rather than
     // falling back unconditionally to a conservative constant.
     //
     // The `type` argument encodes the same two bits as __builtin_object_size:
@@ -2773,11 +2773,10 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
     // Runtime path: for pointers not resolved statically (heap allocations,
     // function-parameter pointers, non-constant indices) we build an
     // ND_DYNOBJ_SIZE node that evaluates `ptr` and emits DYNOBJSZ.  For VM
-    // heap allocations the opcode looks up the containing allocation via
-    // vm->sorted_allocs (a base-address range query), so both base pointers
-    // and interior pointers (p + k) resolve to
-    // AllocHeader.requested_size - offset; for all other pointers it returns
-    // the conservative fallback.
+    // heap allocations the opcode looks up the containing block in the heap
+    // allocator, so both base pointers and interior pointers (p + k) resolve
+    // to requested size - offset; for all other pointers it returns the
+    // conservative fallback.
     //
     // Type 1/3 never folds a member whose object is unknown: the runtime
     // answer for the whole object can be smaller than the member (a truncated

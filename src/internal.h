@@ -1209,9 +1209,29 @@ void cc_storage_rollback(VirtualMachine *vm, size_t tls_size, int slots);
 // size its type now has.
 _Noreturn void cc_unsized_error(VirtualMachine *vm, Token *tok, Obj *var);
 
-// Grow the heap segment by at least 'need' bytes.
-// Advances heap_end on success.  Returns 0 on success, -1 at cap.
-int vm_heap_grow(VirtualMachine *vm, size_t need);
+// The VM heap allocator (heap_alloc.c). Its bookkeeping is in host memory, so
+// nothing guest code writes can reach it.
+typedef struct {
+    char     *base;      // start of the block
+    size_t    size;      // bytes the block holds
+    size_t    requested; // bytes the allocation asked for
+    int       kind;      // AllocKind
+    long long pc;        // text offset of the allocating instruction
+} HeapBlockInfo;
+
+// An allocator over `bytes` at `base`, or NULL when out of host memory.
+HeapAlloc *heap_alloc_create(char *base, size_t bytes);
+void       heap_alloc_destroy(HeapAlloc *a);
+// A block of `bytes`, 16-byte aligned or `align` (a power of two), or NULL
+// when the heap has no run that large.
+void *heap_alloc_alloc(HeapAlloc *a, size_t bytes, size_t align, int kind,
+                       long long pc);
+// False when `p` is not the start of a live block.
+bool heap_alloc_free(HeapAlloc *a, void *p);
+// The live block containing `p`, interior pointers included.
+bool heap_alloc_find(HeapAlloc *a, const void *p, HeapBlockInfo *out);
+// Keeps the block and records `bytes` as its size when it fits.
+bool heap_alloc_resize(HeapAlloc *a, void *p, size_t bytes);
 
 // Grow the stack segment downward to accommodate 'slots_needed' more slots
 // below the current stack_base.  Updates stack_base on success.
@@ -1435,7 +1455,7 @@ typedef struct ExecState {
     long long *stack_base;
     size_t     stack_committed;
     HeapMarks          heap_marks;
-    unsigned           heap_owner;
+    FrameAllocs        frame_allocs;
     // Set by the POSIX blocking helpers (posix_util.c) so a thread resuming
     // from a blocking call gets back its own active thread and TLS.
     void *gil_active_thread;

@@ -1,11 +1,10 @@
 // CCCC_NATIVE_SKIP: checks the VM heap allocator
 // CCCC_LEAKS_SKIP: deliberately passes invalid alignments, which valgrind reports as misuse
-// Ticket #668: aligned_alloc must be routed through the VM heap's
-// alignment-aware bump allocator (MALCA) so it gets an AllocHeader like
-// malloc/calloc/realloc, instead of falling through to the host allocator
-// via FFI. Verify the returned pointer is actually aligned for a range of
-// alignments, that it is writable/readable, and that free() finds its
-// header (falling into the MFRE VM-heap path rather than host free()).
+// aligned_alloc must be routed through the VM heap's alignment-aware
+// allocator (MALCA) like malloc/calloc/realloc, instead of falling through to
+// the host allocator via FFI. Verify the returned pointer is actually aligned
+// for a range of alignments, that it is writable/readable, and that free()
+// takes the MFRE VM-heap path rather than host free().
 #include <stdint.h>
 #include <stdlib.h>
 
@@ -28,7 +27,7 @@ int main(void) {
                 return 3;
         }
 
-        free(p); // must find the AllocHeader via ((AllocHeader*)p)-1
+        free(p); // must be recognised as a VM heap block
     }
     return 42;
 }

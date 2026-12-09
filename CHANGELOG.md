@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: `free` returns a block to the VM heap, so a `malloc`/`free` loop no longer runs out of memory (`malloc(64)` used to return `NULL` after about 600 000 iterations). Adjacent free blocks merge and a block splits to fit a smaller request. The allocator's records are outside the heap, so a write through a freed or overrun pointer cannot corrupt it. A `free` of a pointer that does not start a block is reported like a double free. `alloca` and VLA storage is freed at block or frame exit in every program, including ones that use `__builtin_dynamic_object_size` or threads.
+
 - Fixed: deeply nested input no longer crashes the compiler. Parentheses, `else if` chains, blocks, declarators, initializers and `#if` expressions nest tens of thousands of levels deep (a 4000-deep parenthesis used to segfault), and nesting beyond that is the error `nesting too deep`.
 
 - Fixed: a `--test-timeout` stops the test between two VM instructions instead of at an arbitrary point, so a timeout inside `malloc`, `stdio` or an FFI call no longer leaves a host lock held or a structure half written. A test blocked in a host call that never returns is still stopped, 200 ms after the timeout.

@@ -254,9 +254,8 @@ static void *cccc_realloc(void *ptr, size_t size) {
 // directly by name) bypass codegen's VM-heap opcode routing
 // (is_extern_func_name's special-casing in codegen.c, guarded by
 // CCCC_VM_HEAP) and previously resolved to the raw host libc function
-// registered below -- fatal for free/realloc, since the bytes preceding a
-// VM-heap pointer are cccc's own AllocHeader, not a real libmalloc chunk,
-// and real free()/realloc() abort on it. These wrappers restore parity with
+// registered below -- fatal for free/realloc, since a VM-heap pointer is not a
+// real libmalloc chunk, and real free()/realloc() abort on it. These wrappers restore parity with
 // the direct-call path: same CCCC_VM_HEAP flag check codegen uses for the
 // allocating functions, and the same VM-heap-vs-host-pointer fallback
 // cccc_vm_heap_free/cccc_vm_heap_realloc (ops.c) already perform for free/
@@ -284,7 +283,7 @@ static void cccc_ffi_free(void *ptr) {
         return;
     }
     // cccc_vm_heap_free already falls back to the real free() for any
-    // pointer outside the VM heap arena or without a valid AllocHeader, so
+    // pointer outside the VM heap arena, so
     // no separate CCCC_VM_HEAP flag check is needed here -- unlike the
     // allocating functions, whose result depends on the flag.
     if (cccc_vm_heap_free(vm, ptr) != 0)

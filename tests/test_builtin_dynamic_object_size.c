@@ -1,8 +1,8 @@
 // CCCC_LEAKS_KEEP_VM_HEAP
-// CCCC_NATIVE_SKIP: __builtin_dynamic_object_size reads the VM allocation header (native.md divergences)
+// CCCC_NATIVE_SKIP: __builtin_dynamic_object_size reads the VM heap allocator's records (native.md divergences)
 // CCCC_FLAGS: --testing
 // Not run natively: __builtin_dynamic_object_size lowers to clang's own
-// builtin natively, which lacks CCCC's VM-level AllocHeader tracking.
+// builtin natively, which lacks CCCC's VM heap allocator's block records.
 // Tests for __builtin_dynamic_object_size(ptr, type).
 //
 // type bits (same encoding as __builtin_object_size):
@@ -14,14 +14,11 @@
 // (identical to __builtin_object_size).
 //
 // Runtime path, heap: uses the VM heap (-V / --no-vm-heap) so that malloc/
-// calloc/realloc are routed through the MALC/CALC/REALC opcodes which write
-// an AllocHeader before each allocation and record the base address in
-// vm->sorted_allocs.  DYNOBJSZ binary-searches sorted_allocs for the
-// allocation containing the pointer (base or interior) and returns
-// AllocHeader.requested_size - offset.  alloca()/VLA buffers also resolve
-// through this path: both lower to ALCA (a VM heap bump allocation with the
-// same AllocHeader/sorted_allocs shape as MALC), so they carry a full
-// AllocHeader with no separate mechanism needed.
+// calloc/realloc are routed through the MALC/CALC/REALC opcodes, which record
+// each block in the heap allocator.  DYNOBJSZ finds the block containing the
+// pointer (base or interior) and returns its requested size - offset.
+// alloca()/VLA buffers also resolve through this path: they are blocks of the
+// same heap, so they need no separate mechanism.
 //
 // Runtime path, stack: a stack object seen through an opaque pointer has no
 // recorded extent, so it takes the conservative fallback.
@@ -93,10 +90,10 @@ void test_dynobj_static_struct_subobject(void) {
 }
 
 // ---------------------------------------------------------------------------
-// Runtime heap sizing via DYNOBJSZ + AllocHeader.
+// Runtime heap sizing via DYNOBJSZ.
 // Requires the VM heap (i.e. no -V/--no-vm-heap) so malloc/calloc/realloc
-// go through MALC/CALC/REALC
-// and write the AllocHeader that DYNOBJSZ reads at runtime.
+// go through MALC/CALC/REALC and the allocator records the block DYNOBJSZ
+// reads at runtime.
 // ---------------------------------------------------------------------------
 
 [[cccc::test(flags = "-V")]]
@@ -191,8 +188,8 @@ void test_dynobj_param_ptr_type2(void) {
 }
 
 // ---------------------------------------------------------------------------
-// Interior heap pointers (p + k) — resolved via the vm->sorted_allocs
-// base-address range query (binary search for the containing allocation).
+// Interior heap pointers (p + k) — resolved by finding the containing block in
+// the heap allocator.
 // ---------------------------------------------------------------------------
 
 [[cccc::test(flags = "-V")]]
@@ -306,11 +303,10 @@ void test_dynobj_fortify_style_heap(void) {
 }
 
 // ---------------------------------------------------------------------------
-// alloca()/VLA buffers (#648 follow-up to #640). Both lower to ALCA (a VM
-// heap bump allocation with a full AllocHeader, #979), so they resolve
-// through the same sorted_allocs path as malloc -- no new mechanism, just a
-// regression lock proving it. No -V/--no-vm-heap needed: ALCA always carries
-// an AllocHeader.
+// alloca()/VLA buffers. They are blocks of the VM heap like malloc's, so they
+// resolve through the same path -- no new mechanism, just a regression lock
+// proving it. No -V/--no-vm-heap needed: ALCA always allocates from the VM
+// heap.
 // ---------------------------------------------------------------------------
 
 [[cccc::test]]
