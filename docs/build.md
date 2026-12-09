@@ -84,7 +84,7 @@ cccc --build build.c                           # run the build entry in build.c
 cccc --build build.c --build-entry=foo         # use `foo` as the entry
 cccc --build build.c --build-out-dir=out       # output directory (default: build/)
 cccc --build build.c --build-dry-run           # print command lines, run nothing
-cccc --build build.c --build-target=NAME       # build only NAME and its transitive deps
+cccc --build build.c --build-target=NAME       # build only NAME and its transitive deps (repeat for several)
 cccc --build build.c --build-tool-allow=a,b,c  # tool allowlist for probing / custom steps
 cccc --build build.c --build-jobs=8            # compile up to 8 sources in parallel
 cccc --build build.c --build-keep-going        # continue past failures to build independent targets
@@ -100,7 +100,7 @@ cccc --build build.c --build-cache=~/.cache/cccc  # incremental builds with expl
 | `--build-entry=NAME` | `build_main`, or every `[[cccc::build_target]]` factory if none is found | Symbol to invoke as the build entry. |
 | `--build-out-dir=PATH` | `build/` | Output directory for artifacts. |
 | `--build-dry-run` | off | Topo-sort and print the resolved command lines without executing them. |
-| `--build-target=NAME` | (all) | Build only the named registered target and its transitive dependencies. Pruning happens at `Build*` call time — the full graph is declared first, then the filter is applied. |
+| `--build-target=NAME` | (all) | Build only the named registered target and its transitive dependencies. Repeat the option to build several; an unknown name fails the run before anything is built. Pruning happens at `Build*` call time — the full graph is declared first, then the filter is applied. |
 | `--build-tool-allow=NAME[,NAME...]` | (allow all) | Comma-separated allowlist of tool names that may be probed via `HaveTool` / `PkgConfig`, executed via `RunCustom`, or called via `CaptureCommand`. Repeated flags accumulate. `cc`/`ar`/`ld` are always invoked directly by the runner and are not subject to this list. |
 | `--build-jobs=N` | `1` | Controls parallelism at two levels (POSIX only; non-POSIX always serial). **Target-level** (N>1, multiple simultaneously-ready targets): forks up to N target children in parallel, each compiling its sources serially. **Source-level** (N>1, only one target ready at a time): compiles up to N `cc -c` invocations within that target in parallel. The `-j` budget covers both modes — at most N compiler processes run at once. A `CcccExecutable` target is a single whole-program invocation, so source-level parallelism does not apply to it; it still participates in target-level parallelism. |
 | `--build-keep-going` | off | Continue building independent targets when one fails, rather than stopping at the first error. Failed target names are listed in the final summary. Targets whose dependency chain includes a failed target are skipped (not attempted) and listed as `skipped:` in the summary. |

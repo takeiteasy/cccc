@@ -5232,7 +5232,8 @@ typedef struct {
 // build.c (--build mode)
 typedef struct {
     const char *entry_name;  // --build-entry override, or NULL
-    const char *target_name; // --build-target=NAME, or NULL (build all)
+    const char **target_names; // --build-target names; target_count == 0 builds all
+    int          target_count;
     const char *out_dir;     // -O/--build-out-dir, or NULL (default "build")
     int         verbose;     // -v (also enables host-runner verbose output)
     int build_verbose; // --build-verbose: per-target headers + command lines

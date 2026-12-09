@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: `--build-target` can be given more than once, and every named target is built (`--build-target=a --build-target=b`). Before, the last one replaced the rest. A name that matches no target fails the run before anything is built, and factory names cannot be mixed with other target names.
+
 - Fixed: unary `+`, `~` and a shift on an `aligned` enum typedef give the enum's integer type with its natural alignment (`__alignof__(+a)`), as in gcc and clang.
 
 - Fixed: a `vector_size` vector is copied whole, in an initializer and an assignment (`xmm b = a;`, `b = a;`, `{a, b}` in an array or struct), as in gcc and clang. A vector of another type, or a scalar, is an error, and a diagnostic names a vector as `__vector(4) float`.

@@ -717,7 +717,7 @@ static void usage(const char *argv0, int exit_code) {
     printf("\t   --build-dry-run       Print the toolchain command lines "
            "without executing them\n");
     printf("\t   --build-target=NAME   Build only the named target and its "
-           "transitive dependencies\n");
+           "transitive dependencies (repeat for several)\n");
     printf("\t   --build-tool-allow=N  Allowlist of tool names runnable via "
            "RunCustom/HaveTool/PkgConfig/CaptureCommand\n");
     printf("\t                         Accepts comma-separated or repeated "
@@ -1481,7 +1481,8 @@ int main(int argc, const char *argv[]) {
     int          no_emit_tests = 0;               // --no-emit-tests (#1272)
     int          build_mode    = 0;               // --build
     const char  *build_entry   = NULL;            // --build-entry=NAME
-    const char  *build_target  = NULL;            // --build-target=NAME
+    const char **build_targets      = NULL; // --build-target=NAME, repeatable
+    int          build_target_count = 0;
     const char  *build_out_dir = NULL; // --build-out-dir=PATH (default "build")
     int          build_dry_run = 0;    // --build-dry-run
     int          build_verbose = 0;    // --build-verbose
@@ -1916,9 +1917,11 @@ int main(int argc, const char *argv[]) {
                 build_mode    = 1;
                 break;
             case 1077: // --build-target=NAME
-                // TODO(#90): a second one replaces the first without a warning.
-                build_target = optarg;
-                build_mode   = 1;
+                build_targets = realloc(build_targets,
+                                        sizeof(*build_targets) *
+                                            (build_target_count + 1));
+                build_targets[build_target_count++] = optarg;
+                build_mode                          = 1;
                 break;
             case 1082: { // --build-tool-allow=name[,name,...]
                 // Accept comma-separated names:
@@ -3101,7 +3104,8 @@ int main(int argc, const char *argv[]) {
         };
         CcBuildOptions build_opts = {
             .entry_name          = build_entry,
-            .target_name         = build_target,
+            .target_names        = build_targets,
+            .target_count        = build_target_count,
             .out_dir             = build_out_dir,
             .verbose             = verbose,
             .build_verbose       = build_verbose,
@@ -3416,6 +3420,7 @@ BAIL:
         free(preludes[i]);
     free(preludes);
     free(build_options);
+    free(build_targets);
     if (build_tool_allow) {
         for (int i = 0; i < build_tool_allow_count; i++)
             free((void *)build_tool_allow[i]);

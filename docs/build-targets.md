@@ -31,7 +31,11 @@ same targets the factories already made.
 
 ```sh
 cccc --build build.c --build-target=app   # calls app(ctx) directly; build_main not invoked
+cccc --build build.c --build-target=app --build-target=tool   # runs both factories
 ```
+
+Several `--build-target` names must all be factories or all be registered
+targets; mixing the two is an error.
 
 **Listing factories:** `--build-list-targets` prints all factory names and exits:
 

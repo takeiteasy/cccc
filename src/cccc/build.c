@@ -143,7 +143,8 @@ struct Builder {
     char           *root;
     char           *out_dir;
     const char     *host;
-    const char     *target_filter; // --build-target=NAME, or NULL (build all)
+    const char *const *target_filter; // --build-target names; NULL = build all
+    int                target_filter_count;
     int   verbose;    // -v or --build-verbose: enables per-target headers
     int   quiet;      // --build-quiet: suppress per-step command lines
     int   keep_going; // --build-keep-going: continue past target failures
@@ -3635,35 +3636,49 @@ static BuildTarget *find_target_by_name(Builder *ctx, const char *name) {
     return NULL;
 }
 
-// Run the build for an explicit target set (NULL = all targets).  Returns the
-// number of failed targets (0 = success).
+static int run_graph_set(Builder *ctx, BuildTarget *const *only, int n_only);
+
+// Build `only` and its dependencies (NULL = all targets).
 static int run_graph(Builder *ctx, BuildTarget *only) {
+    return run_graph_set(ctx, &only, only ? 1 : 0);
+}
+
+// Run the build for an explicit target set (n == 0 = all targets).  Returns
+// the number of failed targets (0 = success).
+static int run_graph_set(Builder *ctx, BuildTarget *const *only, int n_only) {
     ctx->run_invoked = 1;
 
-    // --build-target=NAME: if the CLI filter is set, resolve it now (after the
-    // entry has populated the full target graph) and override `only`.  A CLI
-    // selection beats an explicit cccc_build_run(x) argument (zig build <step>
-    // model).
-    if (ctx->target_filter) {
-        BuildTarget *sel = find_target_by_name(ctx, ctx->target_filter);
-        if (!sel) {
+    // --build-target=NAME...: if the CLI filter is set, resolve it now (after
+    // the entry has populated the full target graph) and override `only`.  A
+    // CLI selection beats an explicit cccc_build_run(x) argument (zig build
+    // <step> model).
+    BuildTarget **selected = NULL;
+    if (ctx->target_filter_count > 0) {
+        selected = calloc(ctx->target_filter_count, sizeof(*selected));
+        for (int i = 0; i < ctx->target_filter_count; i++) {
+            selected[i] = find_target_by_name(ctx, ctx->target_filter[i]);
+            if (selected[i])
+                continue;
             fprintf(stderr,
                     "build: --build-target '%s' does not match any declared "
                     "target\n",
-                    ctx->target_filter);
+                    ctx->target_filter[i]);
             if (ctx->targets_count > 0) {
                 fprintf(stderr, "  available targets:");
-                for (int i = 0; i < ctx->targets_count; i++)
-                    fprintf(stderr, " %s", ctx->targets[i]->name);
+                for (int j = 0; j < ctx->targets_count; j++)
+                    fprintf(stderr, " %s", ctx->targets[j]->name);
                 fprintf(stderr, "\n");
             }
+            free(selected);
             ctx->failed = 1;
             return 1;
         }
-        only = sel;
+        only   = selected;
+        n_only = ctx->target_filter_count;
     }
 
     if (ctx->targets_count == 0) {
+        free(selected);
         printf("build: no targets declared\n");
         return 0;
     }
@@ -3676,12 +3691,14 @@ static int run_graph(Builder *ctx, BuildTarget *only) {
     BuildTarget **order = calloc(ctx->targets_count, sizeof(*order));
     int           n     = 0;
     int           cyc   = 0;
-    if (only) {
-        cyc = topo_visit(only, order, &n);
+    if (n_only > 0) {
+        for (int i = 0; i < n_only && cyc == 0; i++)
+            cyc = topo_visit(only[i], order, &n);
     } else {
         for (int i = 0; i < ctx->targets_count && cyc == 0; i++)
             cyc = topo_visit(ctx->targets[i], order, &n);
     }
+    free(selected);
     if (cyc != 0) {
         free(order);
         ctx->failed = 1;
@@ -3987,7 +4004,7 @@ static void free_target(BuildTarget *t) {
 // factory" fallback, and the ordinary entry-based flow) -- previously
 // duplicated verbatim across the first two. factory_names/factory_count are
 // passed separately rather than read off opts because the entry-less
-// fallback needs them before opts->target_name resolution would apply.
+// fallback needs them before opts->target_names resolution would apply.
 static void init_builder_ctx(Builder *ctx, VirtualMachine *vm,
                              const CcBuildOptions *opts,
                              const char **factory_names, int factory_count) {
@@ -4246,52 +4263,60 @@ int cc_run_build(VirtualMachine *vm, Obj *prog, const CcBuildOptions *opts) {
         return 0;
     }
 
-    // --build-target=NAME: check if NAME matches a [[cccc::build_target]]
-    // factory. If so, invoke the factory directly (skipping build_main) and
-    // build its target.
-    if (opts->target_name) {
-        for (int i = 0; i < factory_count; i++) {
-            if (strcmp(factory_names[i], opts->target_name) == 0) {
-                Obj *factory_fn = find_fn(prog, opts->target_name);
-                if (!factory_fn || !factory_fn->is_function) {
-                    fprintf(
-                        stderr,
+    // --build-target=NAME...: when every NAME is a [[cccc::build_target]]
+    // factory, invoke those factories directly (skipping build_main) and build
+    // their targets.
+    int matched_factories = 0;
+    for (int t = 0; t < opts->target_count; t++)
+        for (int i = 0; i < factory_count; i++)
+            if (strcmp(factory_names[i], opts->target_names[t]) == 0) {
+                matched_factories++;
+                break;
+            }
+    if (matched_factories > 0 && matched_factories < opts->target_count) {
+        fprintf(stderr, "build: --build-target mixes factory names with "
+                        "other targets; name only one kind\n");
+        free(factory_names);
+        return 1;
+    }
+    if (matched_factories > 0) {
+        Builder ctx;
+        init_builder_ctx(&ctx, vm, opts, factory_names, factory_count);
+        BuildTarget **tgts = calloc(opts->target_count, sizeof(*tgts));
+        int           exit_code = 0;
+
+        for (int t = 0; t < opts->target_count && exit_code == 0; t++) {
+            const char *name       = opts->target_names[t];
+            Obj        *factory_fn = find_fn(prog, name);
+            if (!factory_fn || !factory_fn->is_function) {
+                fprintf(stderr,
                         "build: factory '%s' not found in compiled output\n",
-                        opts->target_name);
-                    free(factory_names);
-                    return 1;
-                }
-
-                Builder ctx;
-                init_builder_ctx(&ctx, vm, opts, factory_names, factory_count);
-
-                s_ctx = &ctx;
-                cc_run_at(vm, (Pc)obj_fn(factory_fn)->code_addr, 0, NULL);
-                BuildTarget *tgt = (BuildTarget *)(intptr_t)vm->regs[REG_A0];
-                s_ctx            = NULL;
-
-                int exit_code    = 0;
-                if (!tgt) {
-                    fprintf(stderr, "build: factory '%s' returned NULL\n",
-                            opts->target_name);
-                    exit_code = 1;
-                } else {
-                    exit_code = run_graph(&ctx, tgt) ? 1 : 0;
-                }
-                if (exit_code == 0 && ctx.build_install &&
-                    ctx.install_count > 0)
-                    if (run_install(&ctx) != 0)
-                        exit_code = 1;
-
-                teardown_builder_ctx(&ctx);
-                free(factory_names);
-                return exit_code;
+                        name);
+                exit_code = 1;
+                break;
+            }
+            s_ctx = &ctx;
+            cc_run_at(vm, (Pc)obj_fn(factory_fn)->code_addr, 0, NULL);
+            tgts[t] = (BuildTarget *)(intptr_t)vm->regs[REG_A0];
+            s_ctx   = NULL;
+            if (!tgts[t]) {
+                fprintf(stderr, "build: factory '%s' returned NULL\n", name);
+                exit_code = 1;
             }
         }
-        // NAME did not match any factory; fall through to entry-based flow
-        // where run_graph will match it against registered target names
-        // (existing behaviour).
+        if (exit_code == 0)
+            exit_code = run_graph_set(&ctx, tgts, opts->target_count) ? 1 : 0;
+        if (exit_code == 0 && ctx.build_install && ctx.install_count > 0)
+            if (run_install(&ctx) != 0)
+                exit_code = 1;
+
+        free(tgts);
+        teardown_builder_ctx(&ctx);
+        free(factory_names);
+        return exit_code;
     }
+    // No name matched a factory; fall through to the entry-based flow, where
+    // run_graph matches each against the registered target names.
 
     // #1272: entry-less flow -- no --build-entry, no [[cccc::build]] entry,
     // and no conventional "build_main" name, but one or more
@@ -4305,7 +4330,8 @@ int cc_run_build(VirtualMachine *vm, Obj *prog, const CcBuildOptions *opts) {
         !find_fn(prog, "build_main")) {
         Builder ctx;
         init_builder_ctx(&ctx, vm, opts, factory_names, factory_count);
-        ctx.target_filter  = opts->target_name;
+        ctx.target_filter       = opts->target_names;
+        ctx.target_filter_count = opts->target_count;
 
         int failed_factory = 0;
         for (BuildTargetFnRecord *r = vm->compiler.build_target_fns; r;
@@ -4356,7 +4382,8 @@ int cc_run_build(VirtualMachine *vm, Obj *prog, const CcBuildOptions *opts) {
 
     Builder ctx;
     init_builder_ctx(&ctx, vm, opts, factory_names, factory_count);
-    ctx.target_filter = opts->target_name;
+    ctx.target_filter       = opts->target_names;
+    ctx.target_filter_count = opts->target_count;
 
     s_ctx             = &ctx;
     cc_run_at(vm, (Pc)obj_fn(fn)->code_addr, 0, NULL);
