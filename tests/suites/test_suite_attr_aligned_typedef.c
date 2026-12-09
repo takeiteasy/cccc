@@ -128,3 +128,16 @@ struct X { char c; E2l e; };
     AssertEq((long long)a + 2, (1LL << 40) + 2);
     AssertEq(__alignof__(a + 1), 8);
 }
+
+[[cccc::test]] void test_enum_promotion(void) {
+    E2 a = E_A;
+    AssertEq(__alignof__(+a), 8);
+    AssertEq(__alignof__(-a), 8);
+    AssertEq(__alignof__(~a), 8);
+    AssertEq(__alignof__(a << 1), 8);
+    AssertEq(__alignof__(1 << a), 4);
+    AssertEq(+a, E_A);
+    AssertEq(a << 1, E_A << 1);
+    ll x = 1;
+    AssertEq(__alignof__(+x), 4);
+}

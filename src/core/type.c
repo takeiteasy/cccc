@@ -846,13 +846,15 @@ static Type *promoted_type(Node *n) {
     return integer_promotion(ty);
 }
 
+static Type *enum_promoted(VirtualMachine *vm, Type *ty);
+
 // Integer promotion of a unary +, ~ or shift operand. Qualifiers and a
 // typedef's aligned(N) are dropped too: the promoted result is plain `int`.
 Node *promote_operand(VirtualMachine *vm, Node *n) {
     add_type(vm, n);
     if (!is_integer(n->ty))
         return n;
-    Type *promoted = unqualified(vm, promoted_type(n));
+    Type *promoted = unqualified(vm, enum_promoted(vm, promoted_type(n)));
     return promoted == n->ty && !node_is_wide_bitfield(n)
                ? n
                : new_cast(vm, n, promoted);
@@ -1028,6 +1030,12 @@ static Type *without_typedef_align(VirtualMachine *vm, Type *ty) {
     return copy;
 }
 
+// An enum promotes to its integer type, which has no typedef's aligned(N).
+static Type *enum_promoted(VirtualMachine *vm, Type *ty) {
+    return ty->kind == TY_ENUM && ty->align_set ? without_typedef_align(vm, ty)
+                                                : ty;
+}
+
 static Type *common_keeping_align(VirtualMachine *vm, Type *plain, Type *a,
                                   Type *b) {
     bool  ma = a->kind == plain->kind, mb = b->kind == plain->kind;
@@ -1123,13 +1131,8 @@ static Type *arith_common_type(VirtualMachine *vm, Type *ty1, Type *ty2) {
         return common_keeping_align(vm, ty_float16, ty1, ty2);
 
     // Step 4: Otherwise, integer promotions are performed on both operands
-    ty1 = integer_promotion(ty1);
-    ty2 = integer_promotion(ty2);
-    // An enum promotes to its integer type, which has no typedef's aligned(N).
-    if (ty1->kind == TY_ENUM && ty1->align_set)
-        ty1 = without_typedef_align(vm, ty1);
-    if (ty2->kind == TY_ENUM && ty2->align_set)
-        ty2 = without_typedef_align(vm, ty2);
+    ty1 = enum_promoted(vm, integer_promotion(ty1));
+    ty2 = enum_promoted(vm, integer_promotion(ty2));
 
     // Step 5: If both operands have the same type, no further conversion is
     // needed. For _BitInt, also require matching bit_width (different widths go
