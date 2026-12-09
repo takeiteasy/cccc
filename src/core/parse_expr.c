@@ -898,10 +898,20 @@ static void warn_equality(VirtualMachine *vm, const char *sym, Node *lhs,
 
 // A comparison of lhs and rhs. A struct or union operand has no built-in
 // comparison. `swap` stores `a > b` as `b < a`.
+// A vector has a layout but no operations, so decaying it to a pointer would
+// quietly compute something else.
+void reject_vector(VirtualMachine *vm, Node *node, Token *tok) {
+    add_type(vm, node);
+    if (node->ty && node->ty->is_vector && !vm->compiler.in_type_lookahead)
+        error_tok(vm, tok, "vector values are not supported");
+}
+
 Node *new_comparison(VirtualMachine *vm, const char *sym, NodeKind kind,
                             bool swap, Node *lhs, Node *rhs, Token *tok) {
     add_type(vm, lhs);
     add_type(vm, rhs);
+    reject_vector(vm, lhs, tok);
+    reject_vector(vm, rhs, tok);
     if (is_aggregate(lhs->ty) || is_aggregate(rhs->ty))
         error_tok(vm, tok, "invalid operands to %s", sym);
     if (kind == ND_EQ || kind == ND_NE)
@@ -1452,13 +1462,13 @@ static Node *add(VirtualMachine *vm, Token **rest, Token *tok) {
         USER_OP_STEP(120, mul_gap);
         Token *start = tok;
 
-        if (equal(tok, "+")) {
-            node = new_add(vm, node, mul_gap(vm, &tok, tok->next), start);
-            continue;
-        }
-
-        if (equal(tok, "-")) {
-            node = new_sub(vm, node, mul_gap(vm, &tok, tok->next), start);
+        if (equal(tok, "+") || equal(tok, "-")) {
+            bool  plus = equal(tok, "+");
+            Node *rhs  = mul_gap(vm, &tok, tok->next);
+            reject_vector(vm, node, start);
+            reject_vector(vm, rhs, start);
+            node = plus ? new_add(vm, node, rhs, start)
+                        : new_sub(vm, node, rhs, start);
             continue;
         }
 
@@ -1542,6 +1552,8 @@ Node *cast(VirtualMachine *vm, Token **rest, Token *tok) {
         tok          = skip(vm, tok, ")");
 
         Node *expr   = cast(vm, &tok, tok);
+        if (ty->kind != TY_VOID)
+            reject_vector(vm, expr, start);
 
         // Warn when a cast discards the _Atomic qualifier from a pointer type.
         if ((vm->flags & CCCC_THREAD_SAFETY) &&

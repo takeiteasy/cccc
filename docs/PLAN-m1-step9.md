@@ -23,7 +23,7 @@ Headers compiled one at a time with `-I /usr/include -D_GNU_SOURCE`:
 | Target | Compile | Failing |
 |---|---|---|
 | arm64, glibc 2.39 | 220 of 221 | `<regexp.h>`, by its own `#error` |
-| x86_64 | 220 of 225 | Three by their own `#error`; `<link.h>` and `<tgmath.h>` ([#87](https://github.com/takeiteasy/cccc/issues/87)) |
+| x86_64 | 112 of 113 top-level headers | `<regexp.h>`, by its own `#error`; `<link.h>` compiles with the layout-only [`vector_size`](attributes-layout.md#vector_sizen) and `<tgmath.h>` is cccc's own copy |
 
 ## Not done
 

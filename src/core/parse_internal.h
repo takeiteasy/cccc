@@ -114,6 +114,8 @@ typedef struct VarAttr {
     char          *alias_target;
     bool           is_weak;
     Token         *mode; // the m of mode(m)
+    Token         *vector_tok;   // the vector_size attribute
+    long long      vector_bytes; // its argument
     bool           may_alias;
     Token         *transparent_union; // where it was written
     int            align;            // _Alignas(N): an assignment, can lower
@@ -473,6 +475,7 @@ void free_scope_maps(Scope *sc); // buckets only; the Scope is arena-owned
 Node *lvar_initializer(VirtualMachine *vm, Token **rest, Token *tok, Obj *var);
 void mark_addr_escapes(Node *node, Obj *fn);
 void mark_nested_captures(Obj *fn, Node *node);
+void  reject_vector(VirtualMachine *vm, Node *node, Token *tok);
 Node *new_add(VirtualMachine *vm, Node *lhs, Node *rhs, Token *tok);
 Node *addr_of_operand(VirtualMachine *vm, Node *n, Token *tok);
 void mark_function_referenced(VirtualMachine *vm, Obj *fn);

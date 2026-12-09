@@ -757,7 +757,7 @@ AttrApplyFn attr_optimize, attr_cleanup, attr_packed, attr_aligned,
     attr_pure, attr_const, attr_function_property, attr_gnu_inline, attr_designated_init, attr_unused,
     attr_deprecated, attr_unavailable, attr_assume, attr_operator, attr_opaque,
     attr_weak, attr_alias,
-    attr_mode, attr_may_alias, attr_transparent_union;
+    attr_mode, attr_may_alias, attr_transparent_union, attr_vector_size;
 // The attribute `name` (or its `__name__` spelling), or NULL.
 const AttrDef *lookup_attr(const char *name, size_t len);
 // True when `[[ns::name]]` names `a`; `ns` NULL is the unscoped form.

@@ -97,6 +97,8 @@ m0 only deletes. Gaps found while cutting are recorded here instead of being fil
 | Directive routes | Gone in m0 (`@comptime`, `@shared`, `@emit`, `@build`, `@test` on directives, `@define` and friends). Comptime-only and shared includes, emitted directives and mode gates use `#pragma cccc` blocks and the mode macros; a comptime block's `#define` is now an ordinary file-scope macro | done |
 | System headers in comptime | `--comptime-include-all` is gone; a system header reaches comptime only through a `comptime` or `shared` block | no action: describes behaviour |
 | `mode`, `transparent_union`, `may_alias` | Modelled ([step 9](PLAN-m1-step9.md)) | done |
+| `vector_size` | Layout only: size, alignment and elements, no operations. No lowered C spelling ([#200](https://github.com/takeiteasy/cccc/issues/200)); `aligned` on a non-vector typedef cannot lower ([#201](https://github.com/takeiteasy/cccc/issues/201)) | m2+ |
+| `_Float128` | glibc's own `<tgmath.h>` needs it, so cccc's copy is always used ([#199](https://github.com/takeiteasy/cccc/issues/199)) | m2+ |
 | Inert GNU attributes | `weak` and `alias` implemented; the rest printed in lowered C. `nothrow`, `no_sanitize*`, `availability` and `format_arg` stay ignored ([step 9](PLAN-m1-step9.md)) | done |
 | Repetition groups in syntax macros | `$( ... ),*` in patterns and templates (sr.ht #1704); step 5 ships without them, several cases cover most alternatives | m2+ |
 | gcc/clang disagreements | Fixed answers since step 11 (`docs/types.md`); a `-c=native` host compiler of the other family can disagree on `__builtin_types_compatible_p` | m2+ |

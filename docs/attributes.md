@@ -26,7 +26,7 @@ Status: **yes** has full semantics, **~** is parsed and mostly informational.
 | `optimize(...)` | GNU, CCCC | ~ | Syntax-checked, then ignored with a warning |
 | `unsequenced`, `reproducible` | C23, `gnu::`, GNU | ~ | Placement-checked, no effect ([attributes-gnu.md](attributes-gnu.md#unsequenced-and-reproducible)) |
 | `assume(e)` | GNU, `gnu::`, `clang::` | yes | Optimizer hint: `[[gnu::assume(n > 0)]];` type-checks `e` and does not evaluate it |
-| any other `__attribute__`, `gnu::` or `clang::` name, such as `vector_size` or `mode` | GNU, clang | no | An error; `__has_attribute` is 0 |
+| any other `__attribute__`, `gnu::` or `clang::` name | GNU, clang | no | An error; `__has_attribute` is 0 |
 | other recognized names | both | ~ | Parsed and ignored ([attributes-ignored.md](attributes-ignored.md)) |
 
 ## Pages
@@ -34,7 +34,7 @@ Status: **yes** has full semantics, **~** is parsed and mostly informational.
 | Page | Covers |
 |---|---|
 | [attributes-feature-tests.md](attributes-feature-tests.md) | `__has_attribute`, `__has_feature` and the other `__has_*` operators |
-| [attributes-layout.md](attributes-layout.md) | `aligned`, `packed`, `mode`, `may_alias`, `transparent_union`, `unused`, `deprecated` |
+| [attributes-layout.md](attributes-layout.md) | `aligned`, `packed`, `mode`, `vector_size`, `may_alias`, `transparent_union`, `unused`, `deprecated` |
 | [attributes-format.md](attributes-format.md) | `format` |
 | [attributes-cccc.md](attributes-cccc.md) | CCCC-specific `comptime`, `emit` and include forms |
 | [attributes-gnu.md](attributes-gnu.md) | `pure`, `const`, `unsequenced`, `reproducible`, `optimize`, `sentinel`, `alloc_size`, `malloc`, `designated_init`, `unavailable` |

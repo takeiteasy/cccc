@@ -73,6 +73,8 @@ static const AttrDef attr_table[] = {
      ATTR_OUT_NO_GNU, attr_no_unique_address},
     // GNU (`__attribute__((name))`)
     GNU_ROW("aligned", 0, attr_aligned),
+    // Layout only, so __has_attribute stays 0 and SIMD code takes its scalar path.
+    {"vector_size", ATTR_GNU, false, 0, ATTR_NS_GNU, "gnu::", 0, attr_vector_size},
     GNU_ROW("packed", 0, attr_packed),
     GNU_ROW("mode", 0, attr_mode),
     GNU_ROW("may_alias", 0, attr_may_alias),

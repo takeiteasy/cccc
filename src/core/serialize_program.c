@@ -6789,6 +6789,10 @@ static void serialize_program_adapter(void *p) {
 void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
                           bool generated_only, bool emit_test_harness,
                           bool no_emit_tests) {
+    // TODO(#200): print the type as vector_size
+    if (vm->compiler.user_vector)
+        error_tok(vm, vm->compiler.user_vector,
+                  "'vector_size' has no lowered C spelling yet");
     SerializeArgs args = {f,
                           vm,
                           prog,

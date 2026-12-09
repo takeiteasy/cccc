@@ -263,6 +263,8 @@ static Type *union_decl(VirtualMachine *vm, Token **rest, Token *tok,
 // we returns the current type object.
 static Token *skip_optional_args(Token *tok);
 static Type  *mode_type(VirtualMachine *vm, Type *ty, Token *mode);
+static Type  *vector_type(VirtualMachine *vm, Type *ty, long long bytes,
+                          Token *tok);
 static void   add_opaque(VirtualMachine *vm, VarAttr *attr, const char *prefix,
                          Token *start, Token *end, const char *suffix);
 
@@ -719,6 +721,11 @@ declspec_done:
         ty              = mode_type(vm, ty, spec_attr->mode);
         spec_attr->mode = NULL;
     }
+    if (spec_attr->vector_tok) {
+        ty = vector_type(vm, ty, spec_attr->vector_bytes,
+                         spec_attr->vector_tok);
+        spec_attr->vector_tok = NULL;
+    }
 
     if (attr && (attr->is_maybe_unused || attr->is_deprecated)) {
         ty                  = copy_type(vm, ty);
@@ -756,6 +763,8 @@ declspec_done:
 
 static Type *func_params(VirtualMachine *vm, Token **rest, Token *tok,
                          Type *ty) {
+    if (ty->is_vector && !vm->compiler.in_type_lookahead)
+        error_tok(vm, tok, "a function cannot return a vector");
     if (equal(tok, "void") && equal(tok->next, ")")) {
         *rest = tok->next->next;
         return func_type(vm, ty);
@@ -812,6 +821,8 @@ static Type *func_params(VirtualMachine *vm, Token **rest, Token *tok,
 
         Token *name = dn.tok;
 
+        if (ty2->is_vector && !vm->compiler.in_type_lookahead)
+            error_tok(vm, param_tok, "a vector cannot be passed by value");
         if (ty2->kind == TY_ARRAY) {
             // "array of T" is converted to "pointer to T" only in the parameter
             // context. For example, *argv[] is converted to **argv by this.
@@ -1175,7 +1186,10 @@ static Type *declarator_suffix(VirtualMachine *vm, Token **rest, Token *tok,
         // this basety (`int b __attribute__((aligned(16))), c;`).
         if (suffix_attr.gnu_align) {
             ty = copy_type(vm, ty);
-            if (suffix_attr.gnu_align > ty->decl_align)
+            // TODO(#201): any typedef may lower, not only a vector
+            if (ty->is_vector)
+                ty->align = suffix_attr.gnu_align;
+            else if (suffix_attr.gnu_align > ty->decl_align)
                 ty->decl_align = suffix_attr.gnu_align;
         }
 
@@ -2370,10 +2384,14 @@ Type *apply_var_attrs_to_type(VirtualMachine *vm, Type *ty, VarAttr *attr) {
          !attr->is_constructor && !attr->is_destructor && !attr->is_sentinel &&
          !attr->alloc_size_idx && !attr->is_malloc && !attr->opaque &&
          !attr->is_weak && !attr->alias_target && !attr->mode &&
-         !attr->may_alias && !attr->transparent_union))
+         !attr->vector_tok && !attr->may_alias && !attr->transparent_union))
         return ty;
     if (attr->mode)
         ty = mode_type(vm, ty, attr->mode);
+    if (attr->vector_tok) {
+        ty = vector_type(vm, ty, attr->vector_bytes, attr->vector_tok);
+        attr->vector_tok = NULL;
+    }
     ty = apply_type_flags(vm, ty, attr);
 
     ty = copy_type(vm, ty);
@@ -2745,6 +2763,44 @@ Token *attr_mode(VirtualMachine *vm, Token *tok, const AttrSite *site,
     if (attr && !vm->compiler.in_type_lookahead)
         attr->mode = tok->next;
     return tok->next->next->next;
+}
+
+Token *attr_vector_size(VirtualMachine *vm, Token *tok, const AttrSite *site,
+                        Type *ty, VarAttr *attr) {
+    (void)ty;
+    tok            = skip(vm, tok, "(");
+    long long size = const_expr(vm, &tok, tok);
+    tok            = skip(vm, tok, ")");
+    if (attr && !vm->compiler.in_type_lookahead) {
+        attr->vector_bytes = size;
+        attr->vector_tok   = site->name_tok;
+    } else if (!vm->compiler.in_type_lookahead) {
+        error_tok(vm, site->name_tok,
+                  "'vector_size' applies to a declaration's type");
+    }
+    return tok;
+}
+
+// An array of `bytes / sizeof(ty)` scalars. It has a vector's size and
+// alignment but no vector operations: a value of it is an error (see
+// reject_vector_value).
+static Type *vector_type(VirtualMachine *vm, Type *ty, long long bytes,
+                         Token *tok) {
+    if (!is_integer(ty) && !(is_flonum(ty) && !is_complex(ty)))
+        error_tok(vm, tok, "'vector_size' needs an integer or floating element");
+    if (bytes <= 0 || bytes % ty->size)
+        error_tok(vm, tok,
+                  "'vector_size' must be a multiple of the element size");
+    Type *vec   = array_of(vm, ty, (int)(bytes / ty->size));
+    vec->is_vector = true;
+#if defined(__aarch64__)
+    vec->align = bytes < 16 ? (int)bytes : 16;
+#else
+    vec->align = (int)bytes;
+#endif
+    if (!tok->file->is_system_header && !vm->compiler.user_vector)
+        vm->compiler.user_vector = tok;
+    return vec;
 }
 
 Token *attr_may_alias(VirtualMachine *vm, Token *tok, const AttrSite *site,

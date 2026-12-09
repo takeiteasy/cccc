@@ -1,22 +1,9 @@
 // CCCC_FLAGS: --testing
 // CCCC_NATIVE_SKIP: negative (error=) tests
-// SIMD vector attributes are rejected, not silently ignored.
+// SIMD vector attributes other than vector_size are rejected, not silently
+// ignored.
 
 #pragma cccc suite begin "unsupported_vectors"
-
-[[cccc::test(error = "'vector_size' is not supported")]]
-void test_vector_size_is_rejected(void) {
-    typedef int v4 __attribute__((vector_size(16)));
-    v4          v;
-    (void)v;
-}
-
-[[cccc::test(error = "'vector_size' is not supported")]]
-void test_vector_size_c23_spelling_is_rejected(void) {
-    typedef int v4 [[gnu::vector_size(16)]];
-    v4          v;
-    (void)v;
-}
 
 [[cccc::test(error = "'ext_vector_type' is not supported")]]
 void test_ext_vector_type_is_rejected(void) {

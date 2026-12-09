@@ -44,7 +44,7 @@ The comptime engine lives in cccc: the core offers mid-parse callbacks and a "ru
 | Nested functions | Kept | — |
 | MS extensions | The few that exist are kept | — |
 | Apple blocks | Kept | — |
-| SIMD vectors | Cut; `vector_size`, `ext_vector_type`, `neon_vector_type` and `neon_polyvector_type` are errors | — |
+| SIMD vectors | Cut; `vector_size` gives a layout and no operations, `ext_vector_type`, `neon_vector_type` and `neon_polyvector_type` are errors | — |
 | `__builtin_*`, `__atomic_*`, `__sync_*` | Only what the kept headers and C23 need | — |
 | Attributes | C23 standard, layout, and the GNU ones cccc implements (`cleanup`, `constructor`/`destructor`, `format`, `nonnull`, `returns_nonnull`, `sentinel`, `warn_unused_result`, `alloc_size`, `malloc`, `error`/`warning`, `unavailable`, `designated_init`). `alias`, `weak`, `section`, `visibility`, `used` and the advisory ones (`pure`, `const`, `cold`, `hot`, `always_inline`, `noinline`, `flatten`, `target`, `gnu_inline`) are recognized but inert, as are unknown ones | Pass-through to lowered output (m1) |
 

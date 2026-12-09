@@ -1088,6 +1088,7 @@ struct Type {
     bool is_malloc       : 1; // __attribute__((malloc)): informational
     bool is_constructor  : 1; // run before main(), ordered by init_priority
     bool is_destructor : 1; // run after main() returns normally, reverse order
+    bool is_vector : 1; // vector_size: an array of scalars with layout only
 
     struct Type *origin; // for type compatibility check
     // Pointer-to or array-of type. The same member represents the pointer/array
@@ -3265,6 +3266,7 @@ typedef struct Compiler {
     bool                draining_member_attrs;
     int  fn_nesting_depth;  // Current function nesting depth (0 = top-level)
     bool in_type_lookahead; // Parsing a declarator only to classify it
+    Token *user_vector;     // first vector_size outside a system header
     bool  in_generic_assoc;     // Parsing the type-name of a _Generic
                                 // association: a C23 `enum E : T` underlying
                                 // type may not be spelled here -- the `:`

@@ -2974,9 +2974,13 @@ char *search_include_paths(VirtualMachine *vm, char *filename, int filename_len,
     // currently knows about.
     bool owned = is_compiler_owned_header(filename);
 
+    // glibc's <tgmath.h> needs GCC 8+ and _Float128, which cccc lacks, so a
+    // `-I /usr/include` never replaces cccc's own copy.
+    bool own_first = !strcmp(filename, "tgmath.h");
+
     // For "..." includes the caller handles current-file-relative lookup and
     // this helper searches -I paths.
-    for (int i = 0; i < vm->compiler.include_paths.len; i++) {
+    for (int i = 0; !own_first && i < vm->compiler.include_paths.len; i++) {
         char *path =
             format("%s/%s", vm->compiler.include_paths.data[i], filename);
         if (file_exists(path)) {

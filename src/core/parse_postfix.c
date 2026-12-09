@@ -1663,6 +1663,7 @@ Node *call_check_arg(VirtualMachine *vm, CallCheck *cc, Node *arg, Token *tok) {
     if (cc->deferred)
         return arg;
 
+    reject_vector(vm, arg, tok);
     Type *param_ty = cc->param_ty;
     if (!param_ty && !cc->fn_ty->is_variadic) {
         if (vm->collect_errors &&

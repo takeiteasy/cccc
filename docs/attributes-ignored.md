@@ -62,4 +62,4 @@ Native output keeps `weak`. Uses of an alias are printed as uses of its target a
 | `no_unique_address` | C23 | VM optimisation not done |
 | `gnu_inline` | GNU | On an `extern inline` definition: inline-only, compiled only when called. A later non-inline definition in the same file, or a real definition in another file, takes precedence. `-c=native` gives a called one a weak out-of-line copy |
 
-`vector_size` and other layout-changing attributes cccc does not model are unknown vendor names, so they are errors. `__has_attribute` is 0 for them, so a header that tests first takes its fallback. [`mode`, `may_alias` and `transparent_union`](attributes-layout.md) are modelled.
+Other layout-changing attributes cccc does not model are unknown vendor names, so they are errors. `__has_attribute` is 0 for them, so a header that tests first takes its fallback. [`mode`, `vector_size`, `may_alias` and `transparent_union`](attributes-layout.md) are modelled.

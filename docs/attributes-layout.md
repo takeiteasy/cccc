@@ -1,6 +1,6 @@
 # Layout and Diagnostic Attributes
 
-`aligned`, `packed`, `mode`, `may_alias`, `transparent_union`, `unused` and `deprecated`.
+`aligned`, `packed`, `mode`, `vector_size`, `may_alias`, `transparent_union`, `unused` and `deprecated`.
 
 ## `aligned(N)`
 
@@ -73,6 +73,25 @@ typedef unsigned int u8 __attribute__((mode(QI)));
 | `HC` | The size and alignment of a complex `_Float16`; arithmetic on it is an error |
 
 Any other mode, or one of the wrong class for the type, is an error.
+
+## `vector_size(N)`
+
+Makes an integer or floating type `N` bytes wide, so a header such as glibc's `<link.h>` lays out its structs. A vector has a size, an alignment and elements, and no operations.
+
+```c
+typedef float xmm __attribute__((vector_size(16)));
+typedef float ymm __attribute__((vector_size(32), aligned(16)));   // aligned may lower it
+
+xmm a = {1, 2, 3, 4};
+a[2] = 7;                   // elements are indexed like an array
+```
+
+| | |
+|---|---|
+| Alignment | `N` on x86_64, at most 16 on aarch64; `aligned(M)` in the typedef sets it to `M` |
+| Errors | `N` not a multiple of the element size; a vector operand of an arithmetic or comparison operator, a cast, a call argument, a parameter or a return type |
+| `__has_attribute(vector_size)` | 0, so code that tests first takes its scalar path |
+| `-c=native` | A `vector_size` outside a system header is an error |
 
 ## `may_alias`
 
