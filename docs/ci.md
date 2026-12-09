@@ -53,14 +53,14 @@ colima start cccc-linux-amd64 --runtime containerd --arch aarch64 \
 ```sh
 ./cccc --build build.c --build-target=linux_amd64_build    # nerdctl build --platform linux/amd64
 ./cccc --build build.c --build-target=linux_amd64_smoke    # + uname/file/exit-42 check
-./cccc --build build.c --build-target=linux_amd64_test     # + the `test` target in the container
+./cccc --build build.c --build-target=linux_amd64_test     # + host_tests, test_vm and test_native in the container
 ```
 
 | Target | Does |
 |---|---|
 | `linux_amd64_build` | Builds the image, tagged `cccc-linux-amd64`, with `--platform linux/amd64` |
 | `linux_amd64_smoke` | Requires `uname -m` = `x86_64` and `file ./cccc` to show an x86-64 ELF (`tools/linux_container_smoke.sh`, shared with aarch64) |
-| `linux_amd64_test` | Depends on smoke, then runs the `test` target inside the container under a 600 s `timeout` (`tools/linux_amd64_test.sh`) |
+| `linux_amd64_test` | Depends on smoke, then runs `host_tests`, `test_vm` and `test_native` inside one container, each under its own `timeout` (1200 s for `host_tests`, 600 s for the others; `tools/linux_amd64_test.sh`) |
 
 All three take optional positional arguments (profile, image, jobs) to override the `cccc-linux-amd64` and `8` defaults; see each script's header in `tools/`.
 
