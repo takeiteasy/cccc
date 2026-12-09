@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: a diagnostic on a source line over 256 bytes shows a window of the line around the error, with `...` where text is cut, and keeps its caret and message. Before, a line over 4 KB printed only the truncated line and `1 error generated.`; the caret was also misplaced past column 1024.
+
 - Fixed: a declarator or abstract declarator nested in parentheses parses in time proportional to its depth. It used to double at each level (`int ((((((((((((((((((((((x))))))))))))))))))))));` took seconds).
 
 - Fixed: a braced value under a range designator (`[0 ... 3] = {...}`) parses in linear time in its expressions instead of quadratic.

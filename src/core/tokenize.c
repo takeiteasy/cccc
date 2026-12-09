@@ -399,6 +399,45 @@ static CompileError *build_expansion_notes(VirtualMachine *vm,
     return head;
 }
 
+// A source line longer than this is shown as a window around the error, so a
+// minified line cannot push the caret and message out of the report.
+#define DIAG_LINE_MAX 256
+#define DIAG_LINE_WINDOW 120
+
+typedef struct {
+    char *from, *to;
+    bool  head, tail; // Text was cut before `from` / after `to`
+} LineView;
+
+static LineView line_view(char *line, char *end, char *loc) {
+    LineView v = {line, end, false, false};
+    if (end - line <= DIAG_LINE_MAX)
+        return v;
+    if (loc - line > DIAG_LINE_WINDOW) {
+        v.from = loc - DIAG_LINE_WINDOW;
+        while (v.from > line && (*v.from & 0xC0) == 0x80)
+            v.from--;
+        v.head = true;
+    }
+    if (end - loc > DIAG_LINE_WINDOW) {
+        v.to = loc + DIAG_LINE_WINDOW;
+        while (v.to < end && (*v.to & 0xC0) == 0x80)
+            v.to++;
+        v.tail = true;
+    }
+    return v;
+}
+
+// Caret padding for `loc` under the line as `v` shows it.
+static void view_caret_padding(VirtualMachine *vm, LineView v, char *loc,
+                               char *pad, int cap) {
+    int n = v.head ? snprintf(pad, cap, "...") : 0;
+    // The "..." takes three columns the caret must skip.
+    if (v.head)
+        memset(pad, ' ', n);
+    caret_padding(vm, v.from, (int)(loc - v.from), pad + n, cap - n);
+}
+
 //               ^ error: <message here>
 static void vdiagnostic_at(VirtualMachine *vm, const char *filename, char *input,
                            int line_no, char *loc, const char *kind,
@@ -482,20 +521,20 @@ static void vdiagnostic_at(VirtualMachine *vm, const char *filename, char *input
         }
         memset(msg, 0, 4096);
 
-        // TODO(#211): a source line over ~4 KB fills the buffer and drops the
-        // caret line and message.
+        LineView view = line_view(line, end, loc);
         // Format the diagnostic message
         int pos = snprintf(msg, 4096, "%s:%d: ", filename, line_no);
         if (pos > 4096)
             pos = 4096;
-        pos +=
-            snprintf(msg + pos, 4096 - pos, "%.*s\n", (int)(end - line), line);
+        pos += snprintf(msg + pos, 4096 - pos, "%s%.*s%s\n",
+                        view.head ? "..." : "", (int)(view.to - view.from),
+                        view.from, view.tail ? "..." : "");
         if (pos > 4096)
             pos = 4096;
 
         int indent     = strlen(filename) + snprintf(NULL, 0, ":%d: ", line_no);
         char pad[1024];
-        caret_padding(vm, line, (int)(loc - line), pad, sizeof(pad));
+        view_caret_padding(vm, view, loc, pad, sizeof(pad));
         pos += snprintf(msg + pos, 4096 - pos, "%*s%s^ %s: ", indent, "", pad,
                         kind);
 
@@ -528,12 +567,14 @@ static void vdiagnostic_at(VirtualMachine *vm, const char *filename, char *input
     }
 
     // Normal mode: print to stderr
-    int indent = fprintf(stderr, "%s:%d: ", filename, line_no);
-    fprintf(stderr, "%.*s\n", (int)(end - line), line);
+    LineView view   = line_view(line, end, loc);
+    int      indent = fprintf(stderr, "%s:%d: ", filename, line_no);
+    fprintf(stderr, "%s%.*s%s\n", view.head ? "..." : "",
+            (int)(view.to - view.from), view.from, view.tail ? "..." : "");
 
     // Show the error message.
     char pad[1024];
-    caret_padding(vm, line, (int)(loc - line), pad, sizeof(pad));
+    view_caret_padding(vm, view, loc, pad, sizeof(pad));
     fprintf(stderr, "%*s%s^ %s: ", indent, "", pad, kind);
     vfprintf(stderr, fmt, ap);
     if (warn_name)
