@@ -1206,17 +1206,41 @@ static Type *declarator_suffix(VirtualMachine *vm, Token **rest, Token *tok,
     return ty;
 }
 
-// The token after the `)` closing a `(` that `tok` follows.
-// TODO(#212): rescans every nesting level, O(depth * tokens); record each `(`
-// match in one pass if deep declarators matter.
-static Token *skip_to_close_paren(VirtualMachine *vm, Token *tok) {
-    for (int depth = 1;; tok = tok->next) {
-        if (tok->kind == TK_EOF)
+// The `)` matches found while scanning one outermost declarator, so each
+// nested level finds its own in O(1).
+typedef struct {
+    HashMap closes; // Token after a `(` -> token after its `)`
+} ParenMemo;
+
+// The token after the `)` closing a `(` that `tok` follows. Every inner pair
+// seen on the way goes into `memo`.
+static Token *skip_to_close_paren(VirtualMachine *vm, Token *tok,
+                                  ParenMemo *memo) {
+    Token *hit = hashmap_get2(&memo->closes, (char *)&tok, sizeof tok);
+    if (hit)
+        return hit;
+
+    Token **opens = NULL;
+    int     depth = 0, cap = 0;
+    for (;; tok = tok->next) {
+        if (tok->kind == TK_EOF) {
+            free(opens);
             error_tok(vm, tok, "expected ')'");
-        if (equal(tok, "("))
-            depth++;
-        else if (equal(tok, ")") && --depth == 0)
-            return tok->next;
+        }
+        if (equal(tok, "(")) {
+            if (depth == cap) {
+                cap   = cap ? cap * 2 : 16;
+                opens = realloc(opens, cap * sizeof *opens);
+            }
+            opens[depth++] = tok->next;
+        } else if (equal(tok, ")")) {
+            if (depth == 0) {
+                free(opens);
+                return tok->next;
+            }
+            Token *open = opens[--depth];
+            hashmap_put2(&memo->closes, (char *)&open, sizeof open, tok->next);
+        }
     }
 }
 
@@ -1230,8 +1254,8 @@ static Type *with_cleanup(VirtualMachine *vm, Type *ty, Obj *cleanup_fn) {
 
 // declarator = attribute? pointers ("(" ident ")" | "(" declarator ")" | ident)
 // type-suffix attribute?
-Type *declarator(VirtualMachine *vm, Token **rest, Token *tok, Type *ty,
-                 DeclName *dn) {
+static Type *declarator_memo(VirtualMachine *vm, Token **rest, Token *tok,
+                             Type *ty, DeclName *dn, ParenMemo *memo) {
     cc_stack_check(vm, tok);
     if (dn)
         *dn = (DeclName){};
@@ -1267,7 +1291,7 @@ Type *declarator(VirtualMachine *vm, Token **rest, Token *tok, Type *ty,
     // find the block's own parameter list, then parsed again over the block.
     if (equal(tok, "(") && equal(tok->next, "^")) {
         Token *inner = tok->next->next;
-        Token *after = skip_to_close_paren(vm, inner);
+        Token *after = skip_to_close_paren(vm, inner, memo);
 
         // Now parse the parameter list: (params)
         // This creates the function signature that the block will have
@@ -1280,7 +1304,7 @@ Type *declarator(VirtualMachine *vm, Token **rest, Token *tok, Type *ty,
         inherit_semantic_attrs(vm, block_ty, ty);
 
         Token *unused;
-        Type  *result = declarator(vm, &unused, inner, block_ty, dn);
+        Type  *result = declarator_memo(vm, &unused, inner, block_ty, dn, memo);
         if (cleanup_fn)
             type_attrs_mut(vm, result)->cleanup_fn = cleanup_fn;
         return result;
@@ -1288,7 +1312,7 @@ Type *declarator(VirtualMachine *vm, Token **rest, Token *tok, Type *ty,
 
     if (equal(tok, "(")) {
         Token *start = tok;
-        tok          = skip_to_close_paren(vm, start->next);
+        tok          = skip_to_close_paren(vm, start->next, memo);
         bool fn_suffix = equal(tok, "(");
         ty             = type_suffix(vm, rest, tok, ty);
 
@@ -1300,7 +1324,7 @@ Type *declarator(VirtualMachine *vm, Token **rest, Token *tok, Type *ty,
         ty = with_custom_attrs(vm, ty, type_attr.custom_attrs);
         ty = apply_var_attrs_to_type(vm, ty, &type_attr);
 
-        ty                = declarator(vm, &tok, start->next, ty, dn);
+        ty                = declarator_memo(vm, &tok, start->next, ty, dn, memo);
         int requested     = dn ? dn->align : 0;
         ty = declarator_suffix(vm, rest, after, ty, false, &requested);
         if (dn)
@@ -1342,10 +1366,18 @@ Type *declarator(VirtualMachine *vm, Token **rest, Token *tok, Type *ty,
     return ty;
 }
 
+Type *declarator(VirtualMachine *vm, Token **rest, Token *tok, Type *ty,
+                 DeclName *dn) {
+    ParenMemo memo = {};
+    Type     *result = declarator_memo(vm, rest, tok, ty, dn, &memo);
+    hashmap_deinit(&memo.closes);
+    return result;
+}
+
 // abstract-declarator = attribute? pointers ("(" abstract-declarator ")")?
 // type-suffix attribute?
-Type *abstract_declarator(VirtualMachine *vm, Token **rest, Token *tok,
-                          Type *ty) {
+static Type *abstract_declarator_memo(VirtualMachine *vm, Token **rest,
+                                      Token *tok, Type *ty, ParenMemo *memo) {
     cc_stack_check(vm, tok);
     // Handle __attribute__ before abstract declarator
     VarAttr prefix_attr = {};
@@ -1379,12 +1411,20 @@ Type *abstract_declarator(VirtualMachine *vm, Token **rest, Token *tok,
     if (equal(tok, "(") && !equal(tok->next, ")") && !equal(tok->next, "...") &&
         !is_typename_ex(vm, tok->next, false)) {
         Token *start = tok;
-        tok          = skip_to_close_paren(vm, start->next);
+        tok          = skip_to_close_paren(vm, start->next, memo);
         ty           = type_suffix(vm, rest, tok, ty);
-        return abstract_declarator(vm, &tok, start->next, ty);
+        return abstract_declarator_memo(vm, &tok, start->next, ty, memo);
     }
 
     return type_suffix(vm, rest, tok, ty);
+}
+
+Type *abstract_declarator(VirtualMachine *vm, Token **rest, Token *tok,
+                          Type *ty) {
+    ParenMemo memo   = {};
+    Type     *result = abstract_declarator_memo(vm, rest, tok, ty, &memo);
+    hashmap_deinit(&memo.closes);
+    return result;
 }
 
 // type-name = declspec abstract-declarator
