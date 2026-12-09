@@ -1706,6 +1706,27 @@ static void collect_node_types(SerializeContext *ctx, Node *node) {
     collect_node_types(ctx, node->next);
 }
 
+// A typedef's lowered copy of a tagged type only aliases it: the tag's own
+// type owns the definition and the layout guards.
+static Type *tag_owner_type(Type *ty) {
+    while (ty->align_set && ty->origin &&
+           (type_agg(ty)->struct_tag || type_agg(ty)->enum_tag))
+        ty = ty->origin;
+    return ty;
+}
+
+// Spells a lowered typedef copy by its typedef name, which carries the
+// alignment; the tag would name the type without it.
+static bool serialize_lowered_alias(FILE *f, SerializeContext *ctx, Type *ty) {
+    if (!ty->align_set)
+        return false;
+    TypeName *alias = find_typedef_name_exact(ctx, ty);
+    if (!alias)
+        return false;
+    fprintf(f, "%.*s", alias->name_len, alias->name);
+    return true;
+}
+
 static void collect_type(SerializeContext *ctx, Type *ty) {
     if (!ty) {
         return;
@@ -1750,6 +1771,7 @@ static void collect_type(SerializeContext *ctx, Type *ty) {
         return;
 
     ty = flexible_declared_type(ty);
+    ty = tag_owner_type(ty);
 
     // Resolving a Type pointer again changes nothing, and the nominal scans
     // below compare against every collected definition.
@@ -3004,6 +3026,8 @@ void serialize_type(FILE *f, SerializeContext *ctx, Type *ty) {
         case TY_STRUCT: {
             TypeName *tag   = find_tag_name(ctx, ty);
             TypeName *alias = find_typedef_name(ctx, ty);
+            if (serialize_lowered_alias(f, ctx, ty))
+                break;
             // #1186: an opaque handle typedef -- `typedef struct __cccc_X
             // X;` in a bundled header -- deliberately never completes its tag
             // (ty->members stays NULL forever; the guest only ever passes
@@ -3041,6 +3065,8 @@ void serialize_type(FILE *f, SerializeContext *ctx, Type *ty) {
         case TY_UNION: {
             TypeName *tag   = find_tag_name(ctx, ty);
             TypeName *alias = find_typedef_name(ctx, ty);
+            if (serialize_lowered_alias(f, ctx, ty))
+                break;
             if (tag)
                 fprintf(f, "union %.*s", tag->name_len, tag->name);
             else if (alias)
@@ -3054,6 +3080,8 @@ void serialize_type(FILE *f, SerializeContext *ctx, Type *ty) {
         case TY_ENUM: {
             TypeName *tag   = find_tag_name(ctx, ty);
             TypeName *alias = find_typedef_name(ctx, ty);
+            if (serialize_lowered_alias(f, ctx, ty))
+                break;
             if (tag)
                 fprintf(f, "enum %.*s", tag->name_len, tag->name);
             else if (alias)
@@ -3171,6 +3199,24 @@ static void print_aggregate_head(FILE *f, Type *ty) {
 static void serialize_layout_guards(FILE *f, SerializeContext *ctx, Type *ty,
                                     TypeName *tag, TypeName *alias, int indent);
 
+// A tagless body cannot lower its own alignment, only a typedef of it can: the
+// body takes a placeholder name and the typedef the real one. True when it did.
+static bool serialize_body_name(FILE *f, Type *ty, TypeName *tag,
+                                TypeName *alias) {
+    if (tag || !alias)
+        return false;
+    fprintf(f, " %s%.*s", ty->align_set ? "__cccc_unaligned_" : "",
+            alias->name_len, alias->name);
+    return ty->align_set;
+}
+
+static void serialize_lowered_typedef(FILE *f, TypeName *alias, int align) {
+    fprintf(f,
+            "typedef __cccc_unaligned_%.*s %.*s "
+            "__attribute__((__aligned__(%d)));\n",
+            alias->name_len, alias->name, alias->name_len, alias->name, align);
+}
+
 static void serialize_struct_def(FILE *f, SerializeContext *ctx, Type *ty) {
     if (!ty)
         return;
@@ -3231,19 +3277,10 @@ static void serialize_struct_def(FILE *f, SerializeContext *ctx, Type *ty) {
     fprintf(f, "}");
     serialize_aggregate_attrs(f, ty);
 
-    // A struct body cannot lower its own alignment, only a typedef of it can.
-    bool lowered = !tag && alias && ty->align_set;
-    if (lowered)
-        fprintf(f, " __cccc_unaligned_%.*s", alias->name_len, alias->name);
-    else if (!tag && alias)
-        fprintf(f, " %.*s", alias->name_len, alias->name);
+    bool lowered = serialize_body_name(f, ty, tag, alias);
     fprintf(f, ";\n");
     if (lowered)
-        fprintf(f,
-                "typedef __cccc_unaligned_%.*s %.*s "
-                "__attribute__((__aligned__(%d)));\n",
-                alias->name_len, alias->name, alias->name_len, alias->name,
-                ty->align);
+        serialize_lowered_typedef(f, alias, ty->align);
 
     if (ty->pack_align)
         fprintf(f, "#pragma pack(pop)\n");
@@ -3310,9 +3347,10 @@ static void serialize_enum_def(FILE *f, SerializeContext *ctx, Type *ty) {
     if (ty->is_packed && !type_agg(ty)->enum_base_type)
         fprintf(f, " __attribute__((packed))");
 
-    if (!tag && alias)
-        fprintf(f, " %.*s", alias->name_len, alias->name);
+    bool lowered = serialize_body_name(f, ty, tag, alias);
     fprintf(f, ";\n");
+    if (lowered)
+        serialize_lowered_typedef(f, alias, ty->align);
 
     serialize_layout_guards(f, ctx, ty, tag, alias, 0);
     fprintf(f, "\n");
@@ -4337,6 +4375,17 @@ static void ensure_typedef_for_type_emitted(FILE *f, SerializeContext *ctx,
         for (Type *p = ty->params; p; p = p->next)
             ensure_typedef_for_type_emitted(f, ctx, p, owner_fn, typedef_done);
         return;
+    }
+    // A lowered copy is spelled by its typedef name, so the typedef is the
+    // dependency, whether the type is tagged or not.
+    if (ty->align_set && (ty->kind == TY_STRUCT || ty->kind == TY_UNION ||
+                          ty->kind == TY_ENUM)) {
+        TypeName *alias = find_typedef_name_exact(ctx, ty);
+        if (alias) {
+            emit_typedef_and_deps(f, ctx, (int)(alias - ctx->typedefs),
+                                  owner_fn, typedef_done);
+            return;
+        }
     }
     if (ty->kind == TY_STRUCT || ty->kind == TY_UNION) {
         // #1046: `ty` may itself be an untagged aggregate whose only

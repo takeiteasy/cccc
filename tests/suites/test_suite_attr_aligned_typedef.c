@@ -18,11 +18,25 @@ typedef struct { double d; } sd;
 typedef sd sd4 __attribute__((aligned(4)));
 typedef union { double d; char c; } ud;
 typedef ud ud4 __attribute__((aligned(4)));
+struct tagged { double d; };
+typedef struct tagged tagged4 __attribute__((aligned(4)));
+union utagged { double d; char c; };
+typedef union utagged utagged4 __attribute__((aligned(4)));
+enum E { E_A = 1LL << 40 };
+typedef enum E E2 __attribute__((aligned(2)));
+typedef enum { F_A = 1LL << 40 } E4 __attribute__((aligned(4)));
+typedef E2 E2l __attribute__((aligned(1)));
+typedef enum E Ebig __attribute__((aligned(16)));
 
 struct M { char c; ll x; };
 struct N { char c; sd4 s; };
 struct R { char c; long long v __attribute__((aligned(4))); };
 struct S { char c; d4l y; };
+struct T { char c; tagged4 t; };
+struct U { char c; utagged4 u; };
+struct V { char c; E2 e; };
+struct W { char c; E4 e; };
+struct X { char c; E2l e; };
 
 [[cccc::test]] void test_lowers_a_typedef(void) {
     AssertEq(_Alignof(d4), 32);
@@ -83,4 +97,34 @@ struct S { char c; d4l y; };
     AssertEq(a[0] + a[1], 42);
     sd4 s = {2.5};
     AssertEq((int)(s.d * 2), 5);
+}
+
+[[cccc::test]] void test_tagged_aggregates(void) {
+    AssertEq(_Alignof(tagged4), 4);
+    AssertEq(_Alignof(struct tagged), 8);
+    AssertEq(_Alignof(utagged4), 4);
+    AssertEq(_Alignof(union utagged), 8);
+    AssertEq(offsetof(struct T, t), 4);
+    AssertEq(sizeof(struct T), 12);
+    AssertEq(offsetof(struct U, u), 4);
+}
+
+[[cccc::test]] void test_enums(void) {
+    AssertEq(_Alignof(E2), 2);
+    AssertEq(_Alignof(E4), 4);
+    AssertEq(_Alignof(E2l), 1);
+    AssertEq(_Alignof(Ebig), 16);
+    AssertEq(_Alignof(enum E), 8);
+    AssertEq(offsetof(struct V, e), 2);
+    AssertEq(offsetof(struct W, e), 4);
+    AssertEq(offsetof(struct X, e), 1);
+}
+
+[[cccc::test]] void test_enum_values(void) {
+    E2 a = E_A;
+    E4 b = F_A;
+    AssertEq(a == E_A, 1);
+    AssertEq(b == F_A, 1);
+    AssertEq((long long)a + 2, (1LL << 40) + 2);
+    AssertEq(__alignof__(a + 1), 8);
 }

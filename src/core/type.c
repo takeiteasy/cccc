@@ -1125,6 +1125,11 @@ static Type *arith_common_type(VirtualMachine *vm, Type *ty1, Type *ty2) {
     // Step 4: Otherwise, integer promotions are performed on both operands
     ty1 = integer_promotion(ty1);
     ty2 = integer_promotion(ty2);
+    // An enum promotes to its integer type, which has no typedef's aligned(N).
+    if (ty1->kind == TY_ENUM && ty1->align_set)
+        ty1 = without_typedef_align(vm, ty1);
+    if (ty2->kind == TY_ENUM && ty2->align_set)
+        ty2 = without_typedef_align(vm, ty2);
 
     // Step 5: If both operands have the same type, no further conversion is
     // needed. For _BitInt, also require matching bit_width (different widths go

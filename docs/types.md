@@ -125,6 +125,7 @@ CCCC takes one reading wherever the two compilers differ:
 | `_Alignof((i64)x)` for a typedef `i64` with `aligned(N)` | `N`: a cast keeps the typedef's alignment |
 | `_Alignof(x + g)` for `int x` and an aligned `i64 g` | the plain type's alignment: two `aligned(N)` variants meet at the plain type |
 | `long long g __attribute__((aligned(2)));` then `extern long long g;` | the request sticks: `2` (clang); gcc gives `8` |
+| `struct T; typedef struct T T4 __attribute__((aligned(4))); struct T { double d; };` | an error (clang lowers `T4`, gcc ignores it) |
 | a typedef with two `aligned` (`aligned(16)) __attribute__((aligned(4))`) | the largest request: `16` |
 | `&a[i]` of a `vector_size` vector `a` | accepted (gcc); clang rejects it |
 | `int f(...)` before C23 | an error |

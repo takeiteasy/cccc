@@ -66,22 +66,23 @@ static void detach_type_custom_attrs(VirtualMachine *vm, Type *ty) {
 }
 
 // A typedef's aligned(N) sets its alignment outright, lowering it as well as
-// raising it; the largest request wins. A variable or member only raises.
-static Type *typedef_alignment(VirtualMachine *vm, Type *ty, const VarAttr *attr,
-                               int suffix) {
+// raising it; the largest request wins. A member only raises.
+static Type *typedef_alignment(VirtualMachine *vm, Token *tok, Type *ty,
+                               const VarAttr *attr, int suffix) {
     int align = attr->gnu_align > suffix ? attr->gnu_align : suffix;
     if (!align)
         return ty;
-    // TODO(#204): an enum typedef only raises; its lowered C has no spelling for lowering
-    if (ty->kind == TY_ENUM) {
-        if (align > ty->decl_align) {
-            ty             = copy_type(vm, ty);
-            ty->decl_align = align;
-        }
-        return ty;
-    }
-    if (ty->kind == TY_STRUCT || ty->kind == TY_UNION)
+    bool tagged = ty->kind == TY_STRUCT || ty->kind == TY_UNION ||
+                  ty->kind == TY_ENUM;
+    if (tagged) {
+        // The copy is a snapshot; a body that comes later would not reach it.
+        bool incomplete = ty->kind == TY_ENUM ? !type_agg(ty)->enum_constants
+                                              : ty->size < 0;
+        if (incomplete)
+            error_tok(vm, tok,
+                      "aligned on a typedef of an incomplete type");
         ty = copy_type(vm, ty);
+    }
     ty->align      = align;
     ty->decl_align = align;
     ty->align_set  = true;
@@ -143,7 +144,7 @@ Token *parse_typedef(VirtualMachine *vm, Token *tok, Type *basety,
             ty = copy_type(vm, ty);
         // Written among the specifiers; the declarator applies its own.
         ty = apply_type_flags(vm, ty, attr);
-        ty = typedef_alignment(vm, ty, attr, dn.align);
+        ty = typedef_alignment(vm, dn.tok, ty, attr, dn.align);
         ignore_linkage(vm, ty, attr, dn.tok, "a typedef");
         drop_cleanup_attr(vm, ty, attr, dn.tok);
         if ((ty->kind == TY_STRUCT || ty->kind == TY_UNION) &&
