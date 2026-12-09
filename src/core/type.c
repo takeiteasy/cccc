@@ -1015,20 +1015,37 @@ static int get_integer_rank(Type *ty) {
 // keeps it only when an operand's own type is the common type; two operands of
 // the same type with different requests yield the plain type, as in gcc/clang.
 // A fresh copy, so the operand's qualifiers don't leak into the result.
+// A copy of `ty` with its natural alignment, for a result that drops a
+// typedef's aligned(N).
+static Type *without_typedef_align(VirtualMachine *vm, Type *ty) {
+    Type *natural = ty;
+    while (natural->align_set && natural->origin)
+        natural = natural->origin;
+    Type *copy       = copy_type(vm, ty);
+    copy->align      = natural->align;
+    copy->align_set  = false;
+    copy->decl_align = 0;
+    return copy;
+}
+
 static Type *common_keeping_align(VirtualMachine *vm, Type *plain, Type *a,
                                   Type *b) {
-    bool ma = a->kind == plain->kind, mb = b->kind == plain->kind;
-    int  align = 0;
+    bool  ma = a->kind == plain->kind, mb = b->kind == plain->kind;
+    Type *src = NULL;
     if (ma && mb)
-        align = a->decl_align == b->decl_align ? a->decl_align : 0;
+        src = a->decl_align == b->decl_align ? a : NULL;
     else if (ma)
-        align = a->decl_align;
+        src = a;
     else if (mb)
-        align = b->decl_align;
-    if (!align)
+        src = b;
+    if (!src || !src->decl_align)
         return plain;
     Type *ty       = copy_type(vm, plain);
-    ty->decl_align = align;
+    ty->decl_align = src->decl_align;
+    if (src->align_set) {
+        ty->align     = src->align;
+        ty->align_set = true;
+    }
     return ty;
 }
 
@@ -1118,9 +1135,7 @@ static Type *arith_common_type(VirtualMachine *vm, Type *ty1, Type *ty2) {
         if (ty1->decl_align == ty2->decl_align)
             return ty1;
         // Two aligned(N) variants of one type: the result drops both.
-        Type *ty       = copy_type(vm, ty1);
-        ty->decl_align = 0;
-        return ty;
+        return without_typedef_align(vm, ty1);
     }
 
     // Step 6: If both operands have signed integer types or both have unsigned
@@ -1152,9 +1167,8 @@ static Type *arith_common_type(VirtualMachine *vm, Type *ty1, Type *ty2) {
     // A copy's `origin` is the signed type, which compatibility unwraps to.
     if (signed_ty->kind == TY_LONG)
         return signed_ty->is_long_long ? ty_ullong : ty_ulong;
-    Type *result        = copy_type(vm, signed_ty);
+    Type *result        = without_typedef_align(vm, signed_ty);
     result->is_unsigned = true;
-    result->decl_align  = 0;
     return result;
 }
 

@@ -398,6 +398,7 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
 typedef struct {
     Token *tok;
     Token *pos;
+    int    align; // the largest aligned(N) after the declarator, 0 if none
 } DeclName;
 
 // `dn` (optional) receives the declared name; it is never stored on `ty`.

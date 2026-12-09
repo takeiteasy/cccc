@@ -65,6 +65,29 @@ static void detach_type_custom_attrs(VirtualMachine *vm, Type *ty) {
         type_attrs_mut(vm, ty)->custom_attrs = NULL;
 }
 
+// A typedef's aligned(N) sets its alignment outright, lowering it as well as
+// raising it; the largest request wins. A variable or member only raises.
+static Type *typedef_alignment(VirtualMachine *vm, Type *ty, const VarAttr *attr,
+                               int suffix) {
+    int align = attr->gnu_align > suffix ? attr->gnu_align : suffix;
+    if (!align)
+        return ty;
+    // TODO(#204): an enum typedef only raises; its lowered C has no spelling for lowering
+    if (ty->kind == TY_ENUM) {
+        if (align > ty->decl_align) {
+            ty             = copy_type(vm, ty);
+            ty->decl_align = align;
+        }
+        return ty;
+    }
+    if (ty->kind == TY_STRUCT || ty->kind == TY_UNION)
+        ty = copy_type(vm, ty);
+    ty->align      = align;
+    ty->decl_align = align;
+    ty->align_set  = true;
+    return ty;
+}
+
 Token *parse_typedef(VirtualMachine *vm, Token *tok, Type *basety,
                      VarAttr *attr, Node **cur) {
     bool first = true;
@@ -120,6 +143,7 @@ Token *parse_typedef(VirtualMachine *vm, Token *tok, Type *basety,
             ty = copy_type(vm, ty);
         // Written among the specifiers; the declarator applies its own.
         ty = apply_type_flags(vm, ty, attr);
+        ty = typedef_alignment(vm, ty, attr, dn.align);
         ignore_linkage(vm, ty, attr, dn.tok, "a typedef");
         drop_cleanup_attr(vm, ty, attr, dn.tok);
         if ((ty->kind == TY_STRUCT || ty->kind == TY_UNION) &&

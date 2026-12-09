@@ -1172,7 +1172,8 @@ static Type *with_custom_attrs(VirtualMachine *vm, Type *ty,
 // either order (glibc's __REDIRECT_NTH puts the asm-label first), so loop
 // until a pass consumes nothing.
 static Type *declarator_suffix(VirtualMachine *vm, Token **rest, Token *tok,
-                               Type *ty, bool after_fn_declarator) {
+                               Type *ty, bool after_fn_declarator,
+                               int *requested) {
     for (;;) {
         Token  *before      = tok;
         VarAttr suffix_attr = {.after_fn_declarator = after_fn_declarator};
@@ -1186,11 +1187,10 @@ static Type *declarator_suffix(VirtualMachine *vm, Token **rest, Token *tok,
         // this basety (`int b __attribute__((aligned(16))), c;`).
         if (suffix_attr.gnu_align) {
             ty = copy_type(vm, ty);
-            // TODO(#201): any typedef may lower, not only a vector
-            if (ty->is_vector)
-                ty->align = suffix_attr.gnu_align;
-            else if (suffix_attr.gnu_align > ty->decl_align)
+            if (suffix_attr.gnu_align > ty->decl_align)
                 ty->decl_align = suffix_attr.gnu_align;
+            if (suffix_attr.gnu_align > *requested)
+                *requested = suffix_attr.gnu_align;
         }
 
         char *label = NULL;
@@ -1291,7 +1291,10 @@ Type *declarator(VirtualMachine *vm, Token **rest, Token *tok, Type *ty,
         ty = apply_var_attrs_to_type(vm, ty, &type_attr);
 
         ty                = declarator(vm, &tok, start->next, ty, dn);
-        ty = declarator_suffix(vm, rest, after, ty, false);
+        int requested     = dn ? dn->align : 0;
+        ty = declarator_suffix(vm, rest, after, ty, false, &requested);
+        if (dn)
+            dn->align = requested;
         return with_cleanup(vm, ty, cleanup_fn);
     }
 
@@ -1319,11 +1322,12 @@ Type *declarator(VirtualMachine *vm, Token **rest, Token *tok, Type *ty,
             type_attrs_mut(vm, ty)->nodiscard_msg = prefix_attr.nodiscard_msg;
     }
 
-    ty           = declarator_suffix(vm, &tok, *rest, ty, fn_suffix);
-    ty           = with_cleanup(vm, ty, cleanup_fn);
+    int requested = 0;
+    ty            = declarator_suffix(vm, &tok, *rest, ty, fn_suffix, &requested);
+    ty            = with_cleanup(vm, ty, cleanup_fn);
 
     if (dn)
-        *dn = (DeclName){name, name_pos};
+        *dn = (DeclName){name, name_pos, requested};
     *rest = tok;
     return ty;
 }

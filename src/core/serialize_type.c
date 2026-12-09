@@ -2736,11 +2736,13 @@ static void serialize_aggregate_members(FILE *f, SerializeContext *ctx,
     }
 }
 
-static void serialize_alias_flags(FILE *f, Type *ty) {
+static void serialize_alias_flags(FILE *f, Type *ty, bool with_align) {
     if (ty->is_may_alias)
         fprintf(f, " __attribute__((__may_alias__))");
     if (ty->is_transparent_union)
         fprintf(f, " __attribute__((__transparent_union__))");
+    if (with_align && ty->align_set)
+        fprintf(f, " __attribute__((__aligned__(%d)))", ty->align);
 }
 
 // #1129/#1163: the type-level counterpart of serialize_aggregate_members --
@@ -2768,7 +2770,7 @@ static void serialize_aggregate_attrs(FILE *f, Type *ty) {
 
     bool has_align = ty->align > natural;
 
-    serialize_alias_flags(f, ty);
+    serialize_alias_flags(f, ty, false);
     if (!ty->is_packed && !has_align)
         return;
 
@@ -3212,9 +3214,19 @@ static void serialize_struct_def(FILE *f, SerializeContext *ctx, Type *ty) {
     fprintf(f, "}");
     serialize_aggregate_attrs(f, ty);
 
-    if (!tag && alias)
+    // A struct body cannot lower its own alignment, only a typedef of it can.
+    bool lowered = !tag && alias && ty->align_set;
+    if (lowered)
+        fprintf(f, " __cccc_unaligned_%.*s", alias->name_len, alias->name);
+    else if (!tag && alias)
         fprintf(f, " %.*s", alias->name_len, alias->name);
     fprintf(f, ";\n");
+    if (lowered)
+        fprintf(f,
+                "typedef __cccc_unaligned_%.*s %.*s "
+                "__attribute__((__aligned__(%d)));\n",
+                alias->name_len, alias->name, alias->name_len, alias->name,
+                ty->align);
 
     if (ty->pack_align)
         fprintf(f, "#pragma pack(pop)\n");
@@ -4257,7 +4269,7 @@ static void serialize_typedef_alias(FILE *f, SerializeContext *ctx,
     alias->ty     = NULL;
     fprintf(f, "typedef ");
     serialize_type_decl(f, ctx, real_ty, name);
-    serialize_alias_flags(f, real_ty);
+    serialize_alias_flags(f, real_ty, true);
     fprintf(f, ";\n\n");
     alias->ty = real_ty;
 }

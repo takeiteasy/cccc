@@ -1089,6 +1089,7 @@ struct Type {
     bool is_constructor  : 1; // run before main(), ordered by init_priority
     bool is_destructor : 1; // run after main() returns normally, reverse order
     bool is_vector : 1; // vector_size: an array of scalars with layout only
+    bool align_set : 1; // typedef aligned(N): `align` is the request, may lower
 
     struct Type *origin; // for type compatibility check
     // Pointer-to or array-of type. The same member represents the pointer/array
