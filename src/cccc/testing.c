@@ -51,10 +51,17 @@ typedef struct {
 static CCCCTestRunState     *s_run         = NULL;
 
 static volatile sig_atomic_t s_alarm_fired = 0;
+// After the timer fires it refires at this interval until the test is over.
+#define TIMEOUT_GRACE_MS 200
 #ifdef _POSIX_VERSION
 static volatile pid_t s_fork_child_pid = 0;
 #endif
+static void disarm_timer(void) {
+    struct itimerval zero = {{0, 0}, {0, 0}};
+    setitimer(ITIMER_REAL, &zero, NULL);
+}
 static void jump_timed_out(void) {
+    disarm_timer(); // the grace-period refire is over
     longjmp(s_run->jmp, 2); // 2 = timeout sentinel
 }
 static void request_abandon(VirtualMachine *vm, unsigned epoch) {
@@ -77,13 +84,22 @@ static void handle_alarm(int sig) {
         pthread_kill(s_run->owner, SIGALRM);
         return;
     }
-    if (cccc_unwind_hold_defer(jump_timed_out)) {
-        // The hand-off may be waiting on a thread that never releases the GIL.
-        if (s_run->vm)
-            request_abandon(s_run->vm, s_run->epoch);
-        return;
+    // The jump runs at the next VM dispatch poll. The timer fires again after
+    // a grace period; a request still untaken then means this thread is stuck
+    // in host code, so jump from here.
+    switch (cccc_unwind_request(jump_timed_out)) {
+        case CCCC_UNWIND_HELD:
+            // The hand-off may be waiting on a thread that never releases the
+            // GIL.
+            if (s_run->vm)
+                request_abandon(s_run->vm, s_run->epoch);
+            break;
+        case CCCC_UNWIND_OVERDUE:
+            jump_timed_out();
+            break;
+        default:
+            break;
     }
-    jump_timed_out();
 }
 
 // Stops the guest threads test `epoch` started and never joined: a thread
@@ -1390,17 +1406,19 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
     signal(SIGALRM, handle_alarm);
 
     // Helper: arm/cancel timer with millisecond precision via setitimer.
-    // Called with ms <= 0 to cancel, ms > 0 to set a one-shot timer.
+    // Called with ms <= 0 to cancel, ms > 0 to arm it, refiring every
+    // TIMEOUT_GRACE_MS after the first expiry.
     // Defined here (C89-compatible) so the lambda-like usage reads inline.
     long global_timeout_ms =
         (opts && opts->test_timeout > 0) ? opts->test_timeout * 1000L : 0;
 #define SET_TIMEOUT(ms)                                                        \
     do {                                                                       \
         long _t = (ms);                                                        \
+        cccc_unwind_cancel();                                                  \
         if (_t > 0) {                                                          \
             struct itimerval _itv;                                             \
             _itv.it_interval.tv_sec  = 0;                                      \
-            _itv.it_interval.tv_usec = 0;                                      \
+            _itv.it_interval.tv_usec = TIMEOUT_GRACE_MS * 1000;                \
             _itv.it_value.tv_sec     = _t / 1000;                              \
             _itv.it_value.tv_usec    = (_t % 1000) * 1000;                     \
             setitimer(ITIMER_REAL, &_itv, NULL);                               \

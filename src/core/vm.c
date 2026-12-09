@@ -576,6 +576,14 @@ dispatch:
     if (__builtin_expect(_cccc_any_pending != 0, 0)) {
         _cccc_any_pending   = 0;
         bool _still_pending = false;
+        /* #95: a handler asked this thread to unwind; here no host code is
+           mid-way through. Another thread's request stays raised. */
+        if (__builtin_expect(_cccc_unwind_pending != 0, 0)) {
+            void (*_jump)(void) = cccc_unwind_take();
+            if (_jump)
+                _jump();
+            _still_pending = true;
+        }
         /* #1585: a thread of an abandoned test ends here. While one is being
            reaped every other thread keeps the request alive, in case the
            thread it is aimed at runs next. */
@@ -1246,10 +1254,13 @@ void cccc_gil_destroy(VirtualMachine *vm) {
 }
 
 // A jump out of a signal handler that lands in a GIL hand-off leaves the mutex
-// or its owner fields unusable, so it waits for the hand-off to finish.
-// TODO(#95): other host code, such as malloc, is not protected.
+// or its owner fields unusable, so it waits for the hand-off to finish. Other
+// host code is protected the same way: the jump waits for the dispatch poll.
 static _Thread_local volatile sig_atomic_t t_hold_depth;
 static _Thread_local void (*volatile t_held_jump)(void);
+// Raised while some thread has a request, so a poll on another thread leaves
+// the wake-up for the one it is for.
+volatile sig_atomic_t _cccc_unwind_pending;
 
 void cccc_unwind_hold_begin(void) {
     t_hold_depth++;
@@ -1259,15 +1270,33 @@ void cccc_unwind_hold_end(void) {
     if (--t_hold_depth == 0 && t_held_jump) {
         void (*jump)(void) = t_held_jump;
         t_held_jump        = NULL;
+        _cccc_unwind_pending = 0;
         jump();
     }
 }
 
-bool cccc_unwind_hold_defer(void (*jump)(void)) {
-    if (!t_hold_depth)
-        return false;
-    t_held_jump = jump;
-    return true;
+int cccc_unwind_request(void (*jump)(void)) {
+    bool overdue         = t_held_jump != NULL;
+    t_held_jump          = jump;
+    _cccc_unwind_pending = 1;
+    _cccc_any_pending    = 1;
+    if (t_hold_depth)
+        return CCCC_UNWIND_HELD;
+    return overdue ? CCCC_UNWIND_OVERDUE : CCCC_UNWIND_QUEUED;
+}
+
+void cccc_unwind_cancel(void) {
+    t_held_jump          = NULL;
+    _cccc_unwind_pending = 0;
+}
+
+void (*cccc_unwind_take(void))(void) {
+    void (*jump)(void) = t_held_jump;
+    if (t_hold_depth || !jump)
+        return NULL;
+    t_held_jump          = NULL;
+    _cccc_unwind_pending = 0;
+    return jump;
 }
 
 void cccc_gil_acquire(VirtualMachine *vm) {

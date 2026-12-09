@@ -216,6 +216,8 @@ Set a global timeout for all tests:
 
 Kills any test that runs longer than 5 seconds. Timed-out tests are reported in the selected format (e.g. `not ok N # TIMEOUT` in TAP, `✗ name (TIMEOUT)` in plain, `"status":"timeout"` in JSON). Remaining tests continue to run. Uses `SIGALRM` internally; test code that also installs `SIGALRM` handlers may interfere.
 
+A timed-out test stops between two VM instructions, so a timeout never lands inside `malloc` or `stdio` code. A test blocked in a host call (`system`, a read that never returns) is stopped 200 ms after the timeout instead, which can leave that call's host state behind.
+
 ### Per-function timeout
 
 Override the global timeout for a specific test with `timeout = <ms>`:

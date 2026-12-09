@@ -1466,8 +1466,22 @@ bool cccc_main_enter(VirtualMachine *vm);
 void cccc_main_leave(VirtualMachine *vm, bool entered);
 void cccc_unwind_hold_begin(void);
 void cccc_unwind_hold_end(void);
-// From a signal handler: true if `jump` now runs when the hold ends.
-bool cccc_unwind_hold_defer(void (*jump)(void));
+
+// A signal handler asks its thread to leave guest code through `jump`. It runs
+// at the thread's next VM dispatch poll, where no host code is mid-way
+// through, or when the hold ends. Returns:
+enum {
+    CCCC_UNWIND_QUEUED,  // `jump` runs at the next poll
+    CCCC_UNWIND_HELD,    // inside a hold: `jump` runs when it ends
+    CCCC_UNWIND_OVERDUE, // an earlier request was never taken, so the thread
+                         // is stuck in host code and the caller must jump
+};
+int cccc_unwind_request(void (*jump)(void));
+// Drops the thread's request, if any.
+void cccc_unwind_cancel(void);
+// The dispatch poll: the pending jump if it may run now.
+void (*cccc_unwind_take(void))(void);
+extern volatile sig_atomic_t _cccc_unwind_pending;
 
 // State a longjmp out of cc_run_at (a failed Assert or a timeout) can leave
 // stale, snapshotted before each harness setjmp and restored where it lands.
