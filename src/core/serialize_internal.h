@@ -267,6 +267,7 @@ typedef struct {
     int va_fwd_seq;
     int seq_seq; // names the `__cccc_sN` evaluation-order temporaries
     int seq_pure; // >0 while printing a subtree with no side effects
+    HashMap seq_effects; // Node * -> 1 (no side effects) or 2 (has them)
     // #1095: true only while serialize_type_decl() is emitting the
     // declarator for a local, or a global with no byte-image initializer
     // (var->init_data == NULL) -- the two shapes where re-materializing a
@@ -447,6 +448,7 @@ void serialize_native_accessor_shims(FILE *f, Obj *prog);
 void serialize_c23_math_shims(FILE *f, VirtualMachine *vm, Obj *prog);
 void serialize_c23_mem_shims(FILE *f, VirtualMachine *vm, Obj *prog);
 void serialize_int_ub_shims(FILE *f);
+bool seq_pair_needs_order(SerializeContext *ctx, Node *a, Node *b);
 void serialize_c23_strtol_shims(FILE *f, VirtualMachine *vm, Obj *prog);
 // #1123: emits the __cccc_biK container typedef(s) and the wide-_BitInt
 // (N>128) runtime helper functions whenever any are reachable from `prog` --

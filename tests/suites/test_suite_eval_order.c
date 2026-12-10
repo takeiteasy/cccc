@@ -135,3 +135,63 @@ void other_operand_types(void) {
     snprintf(buf, sizeof buf, "%d%c%d", t(1), s.c, t(2));
     AssertEq(strcmp(buf, "1a2"), 0);
 }
+
+struct holder {
+    int a[2];
+};
+static struct holder make_holder(int x) {
+    t(x);
+    return (struct holder){{x, x + 1}};
+}
+static int second(int *p, int y) { return p[1] * 10 + y; }
+
+[[cccc::test]]
+void atomic_operands(void) {
+    trace[0] = 0;
+    __atomic_store_n(slot(1), t(2), __ATOMIC_SEQ_CST);
+    AssertEq(strcmp(trace, "21"), 0);
+
+    trace[0] = 0;
+    int expected = 0;
+    v[1]         = 0;
+    __atomic_compare_exchange_n(slot(1), (t(2), &expected), t(3), 0,
+                                __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
+    AssertEq(strcmp(trace, "123"), 0);
+
+    trace[0] = 0;
+    __atomic_exchange_n(slot(1), t(2), __ATOMIC_SEQ_CST);
+    AssertEq(strcmp(trace, "12"), 0);
+
+    trace[0] = 0;
+    __atomic_fetch_add(slot(1), t(2), __ATOMIC_SEQ_CST);
+    AssertEq(strcmp(trace, "12"), 0);
+}
+
+[[cccc::test]]
+void block_call_arguments(void) {
+    int (^add)(int, int) = ^(int a, int b) { return a * 10 + b; };
+    trace[0]             = 0;
+    AssertEq(add(t(1), t(2)), 12);
+    AssertEq(strcmp(trace, "12"), 0);
+    g = 1;
+    AssertEq(add(g, bump()), 21);
+}
+
+[[cccc::test]]
+void returned_struct_array(void) {
+    trace[0] = 0;
+    AssertEq(second(make_holder(1).a, t(5)), 25);
+    AssertEq(strcmp(trace, "15"), 0);
+}
+
+[[cccc::test]]
+void locals_nothing_else_writes(void) {
+    int x = 1;
+    AssertEq(two(x, x = 5), 15);
+    int i = 0;
+    AssertEq(two(i, i++), 0);
+    int y = 2;
+    AssertEq(two(y, ({ y = 3; y; })), 23);
+    g = 1;
+    AssertEq(two(x, bump()), 61);
+}

@@ -39,7 +39,7 @@ return g + bump();                  // source
 return ({ __auto_type __cccc_s0 = g; __cccc_s0 + bump(); });   // output
 ```
 
-Operands of `__atomic_*` builtins keep the host's order.[^order]
+This holds for the operands of `__atomic_*` builtins and the arguments of a block call too. A local that no other operand writes and whose address is never taken stays in place; so does everything without side effects.[^order]
 
 ## Undefined behaviour
 
@@ -125,7 +125,7 @@ s.tag = 7; // (*(int *)((unsigned char *)&s + 0)) = 7
 
 A global initializer holding a pointer inside a union, or at a misaligned (`packed`) offset, is stored by a startup constructor, and the global is emitted without its top-level `const`.[^ctor] A `_Thread_local` or function-local global holding such a pointer is refused.
 
-[^order]: So do the arguments of a block call, and an array member read from a returned struct (`f().a`). Limitation: not pinned yet (#114).
+[^order]: An array member read from a returned struct (`f().a`) is held by holding the struct, unless the expression's value is a pointer (`*off(f().a, g())`), which the host orders.
 
 [^ctor]: The constructor has priority 101 (none on gcc for macOS), so a user constructor of priority 101 or lower that runs first sees a null pointer.
 

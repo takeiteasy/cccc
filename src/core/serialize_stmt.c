@@ -615,7 +615,12 @@ void serialize_stmt(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
             // See the ND_ASTORE case in serialize_expr for the value-producing
             // form.
             print_indent_level(f, indent);
-            if (atomic_serializable_pointee(node->lhs)) {
+            if (seq_pair_needs_order(ctx, node->rhs, node->lhs)) {
+                // The value form reads the value before the address, as the
+                // VM does.
+                serialize_expr(f, vm, ctx, node, 0);
+                fprintf(f, ";\n");
+            } else if (atomic_serializable_pointee(node->lhs)) {
                 fprintf(f, "__atomic_store_n(");
                 // #1101: strip _Atomic from the operand's static type.
                 serialize_atomic_addr(f, vm, ctx, node->lhs);

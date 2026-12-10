@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: `-c=native` evaluates the operands of `__atomic_*` builtins (a store's value before its address), the arguments of a block call and an array member of a returned struct (`take(f().a, g())`) in the VM's order under any host compiler. A local whose address is never taken, and that no other operand writes, is no longer copied to a temporary, and `-m` output for a long operator chain around a call is produced in linear time.
+
 - Fixed: `-c=native` output behaves as the VM where C leaves behaviour undefined. The host compile gets `-fwrapv` and `-fno-strict-aliasing`; a shift by a count outside the operand's width shifts 64 bits by `count & 63` and narrows (`1 << 33` is `0` for an `int`); integer `/` and `%` by zero stop with `DIVISION BY ZERO` (exit 255) and `INT_MIN / -1` wraps, on aarch64 and x86_64 alike. Pass `-fwrapv -fno-strict-aliasing` when compiling `-m` output by hand. In the VM, a signed `int` division narrows its result (`INT_MIN / -1 == INT_MIN` compares equal) and `LLONG_MIN % -1` is `0` on every host.
 
 - Fixed: `_Generic` rejects two `long` (or two `long long`) associations as compatible types, as gcc and clang do; `long:` next to `long long:` stays valid.
