@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Changed: libffi is built from a copy in the source tree, so building cccc needs only a C compiler: no `libffi-dev`, Homebrew or `pkg-config`. The REPL has built-in line editing and history on a terminal (linenoise) instead of the optional GNU readline, and `make` no longer looks for readline. `Ctrl-C` at the prompt still raises SIGINT; `Ctrl-D` on an empty line exits.
+
 - Fixed: `#pragma STDC FP_CONTRACT`, `FENV_ACCESS` and `CX_LIMITED_RANGE`, and the loop hints `GCC unroll`, `clang loop`, `unroll` and `nounroll`, keep their place in `-m` and `-c=native` output (as `_Pragma`) instead of being hoisted to the top, out of their function. A loop hint at file scope and a bad `STDC` value are errors. `#pragma clang assume_nonnull` is dropped.
 
 - Fixed: `#pragma GCC optimize`, `target`, `push_options`, `pop_options` and `reset_options` apply to the functions defined in their region in `-m` and `-c=native` output, as attributes, instead of being replayed at the top where they did nothing. `__attribute__((optimize(...)))` is carried into that output too (through a guard, so clang hosts do not warn). `#pragma clang attribute` is an error in a user file.

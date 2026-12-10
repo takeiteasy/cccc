@@ -450,20 +450,35 @@ static void send_line(Child *c, const char *line) {
         perror("write");
 }
 
-// `:load` a file, edit it, and see the reload without typing anything.
+// `:load` a file, edit it, and see the reload without typing anything. A
+// terminal's Enter key sends CR; a pipe needs LF.
 static void test_repl_watch(const char *dir, bool pty) {
     const char *what = pty ? "repl watch (pty)" : "repl watch (pipe)";
+    const char *nl   = pty ? "\r" : "\n";
+    char        cmd[64];
     write_file(dir, "rw.c", "int f(void) { return 41; }\n");
     char *argv[] = {cccc, "--repl", "--watch", NULL};
     Child c;
     spawn_repl(&c, dir, argv, pty);
-    send_line(&c, ":load rw.c\n");
-    send_line(&c, "f()\n");
+    snprintf(cmd, sizeof cmd, ":load rw.c%s", nl);
+    send_line(&c, cmd);
+    snprintf(cmd, sizeof cmd, "f()%s", nl);
+    send_line(&c, cmd);
     long at = EXPECT(&c, "(int) 41", 0, what);
     write_file(dir, "rw.c", "int f(void) { return 42; }\n");
     at = EXPECT(&c, "reloaded rw.c: 1 changed", (size_t)at, what);
-    send_line(&c, "f()\n");
-    EXPECT(&c, "(int) 42", (size_t)at, what);
+    send_line(&c, cmd);
+    at = EXPECT(&c, "(int) 42", (size_t)at, what);
+    if (pty) {
+        // A save while a line is half typed keeps the line.
+        send_line(&c, "f(");
+        write_file(dir, "rw.c", "int f(void) { return 43; }\n");
+        at = EXPECT(&c, "reloaded rw.c: 1 changed", (size_t)at,
+                    "repl watch (pty): half-typed line");
+        send_line(&c, ")\r");
+        EXPECT(&c, "(int) 43", (size_t)at,
+               "repl watch (pty): half-typed line completes");
+    }
     if (c.in != c.fd)
         close(c.in);
     reap(&c);

@@ -39,61 +39,52 @@
 #include <stdlib.h>
 #include <string.h>
 
-// ---- libffi probing -------------------------------------------------------
+// ---- libffi (vendor/libffi plus the src/ffi/ config) -----------------------
+// Built once as a static library that every cccc-family target links, with
+// its own flags (no -std=c23, warnings off). Sanitizer builds link the same
+// uninstrumented archive.
 
-// A libffi.pc can name an SDK that a toolchain update has removed (Homebrew
-// keys its .pc files on the macOS major version). A -I that does not hold
-// ffi.h means the file is stale, so pkg-config's answer is discarded rather
-// than trusted into a broken build.
-static bool libffi_pkg_config_usable(Builder *ctx) {
-    const char *out = CaptureCommand(ctx, "pkg-config --cflags-only-I libffi");
-    if (!out)
-        return false;
-    bool  usable = true;
-    char *copy   = strdup(out);
-    for (char *tok = strtok(copy, " \t\n\r"); tok;
-         tok       = strtok(NULL, " \t\n\r")) {
-        if (strncmp(tok, "-I", 2) != 0)
-            continue;
-        char hdr[1024];
-        snprintf(hdr, sizeof(hdr), "%s/ffi.h", tok + 2);
-        if (!FileExists(ctx, hdr))
-            usable = false;
-    }
-    free(copy);
-    return usable;
+#define LIBFFI_DIR "vendor/libffi"
+
+static const char *libffi_arch(Builder *ctx) {
+    const char *m = CaptureCommand(ctx, "uname -m");
+    return (m && (strstr(m, "x86_64") || strstr(m, "amd64"))) ? "x86"
+                                                              : "aarch64";
 }
 
-static void probe_libffi(Builder *ctx, BuildTarget *t) {
-    // On macOS the SDK's own ffi directory comes first, so the headers and
-    // the compiler's sysroot agree.
-    if (strcmp(BuildHost(ctx), "darwin") == 0) {
-        const char *sdk = CaptureCommand(ctx, "xcrun --show-sdk-path");
-        if (sdk && sdk[0]) {
-            char dir[1024], hdr[1024];
-            snprintf(dir, sizeof(dir), "%s/usr/include/ffi", sdk);
-            snprintf(hdr, sizeof(hdr), "%s/ffi.h", dir);
-            if (FileExists(ctx, hdr)) {
-                AddInclude(t, dir);
-                AddLib(t, "ffi");
-                return;
-            }
-        }
-    }
-    if (HaveTool(ctx, "pkg-config") && libffi_pkg_config_usable(ctx) &&
-        PkgConfig(t, "libffi") == 0)
-        return;
-    // pkg-config not available, stale or failed; fall back to well-known paths
-    if (strcmp(BuildHost(ctx), "darwin") == 0) {
-        AddInclude(t, "/opt/homebrew/opt/libffi/include");
-        AddInclude(t, "/usr/local/opt/libffi/include");
-        AddLibPath(t, "/opt/homebrew/opt/libffi/lib");
-        AddLibPath(t, "/usr/local/opt/libffi/lib");
+static BuildTarget *make_libffi(Builder *ctx) {
+    static BuildTarget *lib;
+    if (lib)
+        return lib;
+    const char *arch = libffi_arch(ctx);
+    lib              = StaticLib(ctx, "ffi");
+    AddCFlag(lib, "-O2");
+    AddCFlag(lib, "-g");
+    AddCFlag(lib, "-w");
+    if (strcmp(BuildHost(ctx), "linux") == 0)
+        AddDefine(lib, "_GNU_SOURCE", (const char *)0);
+    AddInclude(lib, "src/ffi");
+    AddInclude(lib, LIBFFI_DIR "/include");
+    char arch_dir[64];
+    snprintf(arch_dir, sizeof arch_dir, LIBFFI_DIR "/src/%s", arch);
+    AddInclude(lib, arch_dir);
+    AddSource(lib, LIBFFI_DIR "/src/prep_cif.c");
+    AddSource(lib, LIBFFI_DIR "/src/types.c");
+    AddSource(lib, LIBFFI_DIR "/src/raw_api.c");
+    AddSource(lib, LIBFFI_DIR "/src/java_raw_api.c");
+    AddSource(lib, LIBFFI_DIR "/src/closures.c");
+    AddSource(lib, LIBFFI_DIR "/src/tramp.c");
+    AddSource(lib, LIBFFI_DIR "/src/debug.c");
+    if (strcmp(arch, "x86") == 0) {
+        AddSource(lib, LIBFFI_DIR "/src/x86/ffi64.c");
+        AddSource(lib, LIBFFI_DIR "/src/x86/ffiw64.c");
+        AddSource(lib, LIBFFI_DIR "/src/x86/unix64.S");
+        AddSource(lib, LIBFFI_DIR "/src/x86/win64.S");
     } else {
-        AddInclude(t, "/usr/include");
-        AddInclude(t, "/usr/local/include");
+        AddSource(lib, LIBFFI_DIR "/src/aarch64/ffi.c");
+        AddSource(lib, LIBFFI_DIR "/src/aarch64/sysv.S");
     }
-    AddLib(t, "ffi");
+    return lib;
 }
 
 // ---- libcurl (optional; controlled by CCCC_HAS_CURL env var) -------------
@@ -223,12 +214,14 @@ static bool building_embed_lib;
 static BuildTarget *embed_lib(Builder *ctx, BuildTarget *bt);
 
 static const char *const cccc_source_globs[] = {
-    "src/*.c", "src/stdlib/*.c", "src/core/*.c", "src/cccc/*.c", NULL};
+    "src/*.c", "src/stdlib/*.c", "src/core/*.c", "src/cccc/*.c", "vendor/*.c",
+    NULL};
 
 static void add_cccc_includes(BuildTarget *t) {
     AddInclude(t, "src");
     AddInclude(t, "src/core");
     AddInclude(t, "src/cccc");
+    AddInclude(t, "vendor");
 }
 
 // gcc 13 only knows -std=c2x; the answer is kept per compiler.
@@ -270,7 +263,15 @@ static void add_cccc_flags_opt(Builder *ctx, BuildTarget *t, BuildTarget *bt,
         AddLdFlag(t, "-framework");
         AddLdFlag(t, "CoreServices");
     }
-    probe_libffi(ctx, t);
+    AddInclude(t, "src/ffi");
+    AddInclude(t, LIBFFI_DIR "/include");
+    {
+        char arch_dir[64];
+        snprintf(arch_dir, sizeof arch_dir, LIBFFI_DIR "/src/%s",
+                 libffi_arch(ctx));
+        AddInclude(t, arch_dir);
+    }
+    LinkWith(t, make_libffi(ctx));
     maybe_add_curl(ctx, t);
     if (bt) {
         AddDefine(t, "CCCC_HAS_BACKTRACE", "1");

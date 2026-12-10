@@ -6,19 +6,13 @@ scripts for your *own* projects, see [build.md](build.md).
 ## Prerequisites
 
 - A host C compiler (`cc` / `clang` / `gcc`) and `make`. gcc 13 or newer, or a clang that accepts `-std=c2x`; the build uses `-std=c23` where the compiler knows it and `-std=c2x` otherwise.
-- **libffi** — required, for the VM's foreign-function interface.
-  - macOS: ships with the system / Xcode CLT.
-  - Linux: `apt install libffi-dev` (or your distro's equivalent).
-
-After a macOS upgrade, a build that stops at `fatal error: 'ffi.h' file not
-found` usually means a third-party `pkg-config` is still answering for the
-previous OS.[^staleffi]
+libffi (native FFI calls) and the REPL line editor (linenoise) are vendored and
+built by `make`; there is nothing to install for them.
 
 Everything else is optional and probed at build time:
 
 | Optional dependency | Enables | Notes |
 |---|---|---|
-| GNU **readline** | line editing/history in the REPL | probed via `pkg-config`; Homebrew fallback on macOS |
 | **CoreServices** (macOS) | `--watch`, through FSEvents | ships with the system; linked on every macOS build |
 | **libbacktrace** | symbolic host C stack traces on a crash | git submodule at `vendor/libbacktrace`, **on by default** when the submodule is initialised |
 | **libcurl** | URL `#include`/`#embed` and URL-aware `__has_include`/`__has_embed` | off by default |
@@ -36,7 +30,7 @@ it. `build.c` is the same build expressed through cccc's own `--build` API: its
 default target produces `build/cccc`, and it drives the extra targets below
 (`test` builds its own `build/cccc` and tests that).
 
-`make` detects the optional features itself: libbacktrace, readline, and the
+`make` detects the optional features itself: libbacktrace and the
 `CCCC_HAS_*` opt-ins below. Clone with `--recurse-submodules` (or run
 `git submodule update --init`) to get libbacktrace.
 
@@ -90,13 +84,3 @@ CCCC_HAS_CURL=1 make
 
 The published API docs are at <https://takeiteasy.github.io/cccc/>; the `docs`
 output is gitignored and regenerated locally on demand.
-
-[^staleffi]: Homebrew keys its bundled `.pc` files on the macOS major version
-    and bakes the directory into `pkgconf` at install time, so after an upgrade
-    `pkg-config --cflags libffi` can still name an SDK a Command Line Tools
-    update has since deleted. Check with `pkg-config --variable pc_path
-    pkg-config` and reinstall `pkgconf`. The build prefers the SDK's own ffi
-    directory on macOS and ignores a `pkg-config` include path that holds no
-    `ffi.h`, so this only bites a toolchain that also has the old path baked in
-    — a Homebrew `gcc`, whose `--with-sysroot` is fixed at install time, needs
-    the same reinstall.

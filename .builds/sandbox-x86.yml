@@ -3,7 +3,6 @@ packages:
   - clang
   - make
   - pkg-config
-  - libffi-dev
   - libgdbm-compat-dev
   - python3
 sources:

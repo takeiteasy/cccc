@@ -6,9 +6,8 @@
 // the build exits with a non-zero code (treated as a negative_pass by the
 // test runner when CCCC_EXPECT_STDERR is set in --build mode).
 //
-// This test guards the exit-code patch in the vendored paul_shell.h — before
-// that patch, command_execute discarded the child exit status and the custom
-// step would spuriously report success.
+// This test guards that the shell reports a command's real exit status; a
+// discarded status would let a failing custom step report success.
 
 [[cccc::build]]
 int build_main(Builder *ctx) {

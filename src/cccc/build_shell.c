@@ -17,17 +17,14 @@
  along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-// build_shell.c — implementation TU for the vendored paul_shell.h.
-//
-// paul_shell.h is a single-header library; defining PAUL_SHELL_IMPLEMENTATION
-// here pulls in the implementation in a dedicated translation unit, keeping
-// its file-static helpers (die, xmalloc, eprintf, peek, advance, …) isolated
-// from build.c.
+// build_shell.c — the shell behind RunCustom build steps (see build_shell.h).
+// Kept in its own translation unit so its file-static helpers (die, xmalloc,
+// eprintf, peek, advance, …) stay isolated from build.c.
 
 #include "./internal.h"
 #include <stdarg.h>
 #include <sys/wait.h>
-#include "paul_shell.h"
+#include "build_shell.h"
 #include "wait_stop.h"
 
 /* --- Globals --- */

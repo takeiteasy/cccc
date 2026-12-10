@@ -44,7 +44,7 @@
 #include <time.h>
 #endif
 
-#include "paul_shell.h"
+#include "build_shell.h"
 #include "watch.h"
 
 #if defined(__APPLE__)

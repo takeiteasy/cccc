@@ -1,32 +1,24 @@
-/* paul_shell.h -- https://git.sr.ht/~takeiteasy/paul
-   Vendored into CCCC from the original at ../paul/paul_shell.h.
+/* build_shell.h -- the POSIX-like shell behind RunCustom build steps.
 
-   CCCC-local patches on top of the original:
-     - Added `cmd_allowlist` field to shell_ctx (allowlist of permitted
- commands).
-     - Added `shell_ctx_allowlist_cmd()` to populate the allowlist.
-     - Patched exit-code threading throughout: command_execute /
- eval_commandtail / eval_sequence / eval_redirection / eval_pipeline / ast_exec
- all propagate real child exit codes rather than always returning EXIT_SUCCESS.
-       (v1 limitation: die() still calls exit(EXIT_FAILURE) on OOM/open failure,
-       which terminates the entire process rather than failing one build step.
-       Filed: see BUILDMODE ticket for die()-abort-on-error improvement.)
-     - Added `defer_wait`/`deferred_pids`/`deferred_pid_count` to shell_ctx so
-       eval_pipeline() can fork every stage of a pipeline before waiting on
-       any of them, instead of the original fork-then-wait-immediately
-       sequencing (which deadlocked on any pipeline payload larger than a
-       pipe buffer).
-     - shell_builtin_func_t returns `int` (an exit status) rather than `void`,
-       so command_execute() reports a builtin's real result; builtins also
-       honour a stage's redirect/pipe fds (run via a forked subshell inside a
-       pipeline, via a temporary dup2 of the shell's own std fds otherwise).
+   Behaviour worth knowing:
+     - A command allowlist (`cmd_allowlist`, filled by
+       `shell_ctx_allowlist_cmd()`) limits which commands may run.
+     - Commands report their real exit codes through command_execute /
+       eval_commandtail / eval_sequence / eval_redirection / eval_pipeline /
+       ast_exec. die() still calls exit(EXIT_FAILURE) on OOM or an open
+       failure, which ends the whole process instead of failing one step.
+     - eval_pipeline() forks every stage before waiting on any of them
+       (`defer_wait`/`deferred_pids`/`deferred_pid_count` in shell_ctx), so a
+       payload larger than a pipe buffer does not deadlock.
+     - shell_builtin_func_t returns an `int` exit status. Builtins honour a
+       stage's redirect/pipe fds: a forked subshell inside a pipeline, a
+       temporary dup2 of the shell's own std fds otherwise.
      - A `cmd &` job stays in the shell's process group (so a group kill
        reaches it) and is waited for before the shell returns; its status is
        ignored.
      - eval_pipeline() sets FD_CLOEXEC on every pipe it creates, so a forked
-       stage does not inherit unrelated pipe ends across exec() -- an
-       early-exiting downstream reader (`producer | head`) now lets the
-       producer see EOF/SIGPIPE instead of hanging forever.
+       stage does not inherit unrelated pipe ends across exec(): in
+       `producer | head` the producer sees EOF/SIGPIPE when `head` exits.
 
  Copyright (C) 2025 George Watson
 
@@ -44,13 +36,8 @@
  along with this program.  If not, see <https://www.gnu.org/licenses/>. */
 
 /*!
- @header paul_shell.h
- @copyright George Watson GPLv3
- @updated 2025-09-29
- @brief Embeddable bourne-like shell (posix+windows)
- @discussion
-    Implementation is included when PAUL_SHELL_IMPLEMENTATION or
- PAUL_IMPLEMENTATION is defined.
+ @header build_shell.h
+ @brief Bourne-like shell for build steps; implemented in build_shell.c
 */
 
 #include <stdlib.h>
@@ -64,8 +51,8 @@
 #include <sys/wait.h>
 #endif
 
-#ifndef PAUL_SHELL_H
-#define PAUL_SHELL_H
+#ifndef BUILD_SHELL_H
+#define BUILD_SHELL_H
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -246,4 +233,4 @@ int shell_fmt(shell_io *io, const char *fmt, ...);
 #ifdef __cplusplus
 }
 #endif
-#endif // PAUL_SHELL_H
+#endif // BUILD_SHELL_H

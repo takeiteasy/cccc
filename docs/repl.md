@@ -114,9 +114,9 @@ session:
 - **Error recovery**: a line that fails to parse or type-check prints its
   error and rolls the session back to its state before that line -- it does
   not corrupt subsequent declarations or expressions.
-- **Line history/editing** is provided by linking against GNU readline when
-  available at build time (see [Optional readline support](#optional-readline-support)
-  below); otherwise input falls back to plain, non-editing line reads.
+- **Line history/editing** is built in on a terminal (arrow keys, `Ctrl-A`/`Ctrl-E`,
+  history with Up/Down, `Ctrl-D` on an empty line to exit). Piped input is read as
+  plain lines.
 
 ## Session commands
 
@@ -292,17 +292,3 @@ session stops the threads still running, as `exit()` does.[^repl-exit]
 - `-r`/`--repl` is VM-only: it cannot be combined with `-c=native`, `--build`,
   `--testing`, or any frontend/output mode
   (`-c`, `-d`, `-E`, `-M`, `--ast`, `--vm-profile`).
-
-## Optional readline support
-
-Line history/editing is linked dynamically against GNU readline when it is
-available at build time (probed via `pkg-config`, with a Homebrew-path
-fallback on macOS since readline there is keg-only). When readline is not
-found, the build falls back to plain unbuffered line reads (no history, no
-in-line editing) rather than failing.
-
-```bash
-make                       # builds with readline if found, else falls back
-brew install readline      # macOS: make readline discoverable
-make clean && make
-```

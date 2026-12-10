@@ -1,5 +1,5 @@
 // File watching for --watch. Implemented in src/cccc/watch.c on top of dmon
-// (src/cccc/dmon.h); deliberately free of cccc's own types so the platform headers
+// (vendor/dmon.h); deliberately free of cccc's own types so the platform headers
 // dmon pulls in (CoreServices on macOS) never meet them.
 #ifndef CCCC_WATCH_H
 #define CCCC_WATCH_H

@@ -8,10 +8,9 @@
 #
 # Optional features are detected here:
 #   libbacktrace   vendor/libbacktrace submodule (CCCC_HAS_BACKTRACE=0 opts out)
-#   readline       REPL line editing (pkg-config, then Homebrew keg paths)
 #   curl           opt-in: CCCC_HAS_CURL=1 (same variable as build.c)
-# A fresh clone with a system `cc` and libffi always produces a working
-# compiler.
+# libffi and the REPL line editor are vendored, so a fresh clone with a system
+# `cc` always produces a working compiler.
 
 CC ?= cc
 PKG_CONFIG ?= pkg-config
@@ -26,7 +25,7 @@ UNAME_S := $(shell uname -s)
 # (src/core/std_table.c, src/core/shim_table.c), so an edit to any of them relinks.
 HEADERS := $(wildcard include/*.h include/*/*.h)
 SHIMS := $(wildcard src/shims/*/*.c src/stdlib/wide_bitint/*.c src/stdlib/c23_math/*.c src/stdlib/c23_mem/*.c src/stdlib/c23_strtol/*.c)
-SRC_DIRS := src src/stdlib src/core src/cccc
+SRC_DIRS := src src/stdlib src/core src/cccc vendor
 SRCS := $(filter-out src/core/ops.c, $(wildcard $(addsuffix /*.c,$(SRC_DIRS))))
 
 # MODE=release optimizes the binary itself (mirrors build.c's release target).
@@ -48,61 +47,26 @@ else
 	LDFLAGS += -lm
 endif
 
-# libffi is required for native FFI calls. On macOS the SDK's own ffi
-# directory comes first, so the headers and the compiler's sysroot agree;
-# pkg-config is consulted next, then the Homebrew keg paths.
-ifeq ($(UNAME_S),Darwin)
-	SDK_PATH := $(shell xcrun --show-sdk-path 2>/dev/null)
-	ifneq ($(wildcard $(SDK_PATH)/usr/include/ffi/ffi.h),)
-		LIBFFI_CFLAGS ?= -I$(SDK_PATH)/usr/include/ffi
-		LIBFFI_LDFLAGS ?= -lffi
-	endif
-endif
+CFLAGS += -Isrc -Isrc/core -Isrc/cccc -Ivendor
 
-# A libffi.pc may name an SDK that a toolchain update has removed (Homebrew
-# keys its .pc files on the macOS major version), so an -I that does not hold
-# ffi.h is discarded instead of silently producing a broken build.
-PKG_FFI_CFLAGS := $(shell $(PKG_CONFIG) --cflags libffi 2>/dev/null)
-PKG_FFI_STALE := $(strip $(foreach d,$(patsubst -I%,%,$(filter -I%,$(PKG_FFI_CFLAGS))),$(if $(wildcard $(d)/ffi.h),,$(d))))
-ifeq ($(PKG_FFI_STALE),)
-	LIBFFI_CFLAGS ?= $(PKG_FFI_CFLAGS)
-	LIBFFI_LDFLAGS ?= $(shell $(PKG_CONFIG) --libs libffi 2>/dev/null)
+# libffi (native FFI calls): vendor/libffi plus the hand-written config in
+# src/ffi/. Built into build/libffi/libffi.a.
+FFI_DIR := vendor/libffi
+FFI_OUT := build/libffi
+FFI_ARCH := $(if $(filter x86_64 amd64,$(shell uname -m)),x86,aarch64)
+FFI_SRCS := $(addprefix $(FFI_DIR)/src/,prep_cif.c types.c raw_api.c java_raw_api.c closures.c tramp.c debug.c)
+ifeq ($(FFI_ARCH),x86)
+FFI_SRCS += $(addprefix $(FFI_DIR)/src/x86/,ffi64.c ffiw64.c unix64.S win64.S)
+else
+FFI_SRCS += $(addprefix $(FFI_DIR)/src/aarch64/,ffi.c sysv.S)
 endif
-
-ifeq ($(strip $(LIBFFI_LDFLAGS)),)
-	ifeq ($(UNAME_S),Darwin)
-		LIBFFI_CFLAGS := -I/opt/homebrew/opt/libffi/include -I/usr/local/opt/libffi/include
-		LIBFFI_LDFLAGS := -L/opt/homebrew/opt/libffi/lib -L/usr/local/opt/libffi/lib -lffi
-	else
-		LIBFFI_CFLAGS := -I/usr/include -I/usr/local/include
-		LIBFFI_LDFLAGS := -L/usr/lib -L/usr/local/lib -lffi
-	endif
+FFI_OBJS := $(addsuffix .o,$(basename $(patsubst $(FFI_DIR)/%,$(FFI_OUT)/%,$(FFI_SRCS))))
+FFI_CFLAGS := -O2 -g -w -Isrc/ffi -I$(FFI_DIR)/include -I$(FFI_DIR)/src/$(FFI_ARCH)
+ifneq ($(UNAME_S),Darwin)
+	FFI_CFLAGS += -D_GNU_SOURCE
 endif
-CFLAGS += $(LIBFFI_CFLAGS)
-CFLAGS += -Isrc -Isrc/core -Isrc/cccc
-LDFLAGS += $(LIBFFI_LDFLAGS)
-
-# Optional readline for the REPL (-r); falls back to plain fgets when absent.
-# readline is keg-only on Homebrew (macOS ships libedit under the same name).
-READLINE_CFLAGS := $(shell $(PKG_CONFIG) --cflags readline 2>/dev/null)
-READLINE_LDFLAGS := $(shell $(PKG_CONFIG) --libs readline 2>/dev/null)
-ifeq ($(READLINE_LDFLAGS),)
-	ifeq ($(UNAME_S),Darwin)
-		READLINE_PROBE_CFLAGS := -I/opt/homebrew/opt/readline/include -I/usr/local/opt/readline/include
-		READLINE_PROBE_LDFLAGS := -L/opt/homebrew/opt/readline/lib -L/usr/local/opt/readline/lib -lreadline
-	else
-		READLINE_PROBE_CFLAGS := -I/usr/include -I/usr/local/include
-		READLINE_PROBE_LDFLAGS := -L/usr/lib -L/usr/local/lib -lreadline
-	endif
-	ifneq ($(shell printf '\#include <stdio.h>\n\#include <readline/readline.h>\nint main(void){return 0;}\n' | $(CC) -x c - $(READLINE_PROBE_CFLAGS) $(READLINE_PROBE_LDFLAGS) -o /dev/null 2>/dev/null && echo ok),)
-		READLINE_CFLAGS := $(READLINE_PROBE_CFLAGS)
-		READLINE_LDFLAGS := $(READLINE_PROBE_LDFLAGS)
-	endif
-endif
-ifneq ($(READLINE_LDFLAGS),)
-	CFLAGS += -DHAVE_READLINE $(READLINE_CFLAGS)
-	LDFLAGS += $(READLINE_LDFLAGS)
-endif
+FFI_LIB := $(FFI_OUT)/libffi.a
+CFLAGS += -Isrc/ffi -I$(FFI_DIR)/include -I$(FFI_DIR)/src/$(FFI_ARCH)
 
 # Opt-in libcurl (URL includes).
 ifneq ($(filter-out 0,$(CCCC_HAS_CURL)),)
@@ -140,8 +104,19 @@ endif
 .PHONY: default
 default: cccc$(EXE)
 
-cccc$(EXE): $(SRCS) src/core/ops.c $(wildcard $(addsuffix /*.h,$(SRC_DIRS))) $(HEADERS) $(SHIMS) $(BT_LIB)
-	$(CC) $(CFLAGS) -o $@ $(SRCS) $(BT_LIB) $(LDFLAGS)
+cccc$(EXE): $(SRCS) src/core/ops.c $(wildcard $(addsuffix /*.h,$(SRC_DIRS))) $(HEADERS) $(SHIMS) $(FFI_LIB) $(BT_LIB)
+	$(CC) $(CFLAGS) -o $@ $(SRCS) $(FFI_LIB) $(BT_LIB) $(LDFLAGS)
+
+$(FFI_OUT)/%.o: $(FFI_DIR)/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(FFI_CFLAGS) -c -o $@ $<
+
+$(FFI_OUT)/%.o: $(FFI_DIR)/%.S
+	@mkdir -p $(dir $@)
+	$(CC) $(FFI_CFLAGS) -c -o $@ $<
+
+$(FFI_LIB): $(FFI_OBJS) src/ffi/ffi.h src/ffi/fficonfig.h
+	$(AR) rcs $@ $(FFI_OBJS)
 
 $(BT_OUT)/%.o: $(BT_DIR)/%.c
 	@mkdir -p $(BT_OUT)

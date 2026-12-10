@@ -9,7 +9,6 @@ RUN apt-get update \
         libclang-rt-dev \
         llvm \
         file \
-        libffi-dev \
         libgdbm-compat-dev \
         make \
         pkg-config \

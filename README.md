@@ -331,7 +331,7 @@ Build Options:
 	   --build-entry=NAME    Build entry function to invoke (default: build_main)
 	   --build-out-dir=PATH  Output directory for build artifacts (default: build/)
 	   --build-dry-run       Print the toolchain command lines without executing them
-	   --build-target=NAME   Build only the named target and its transitive dependencies
+	   --build-target=NAME   Build only the named target and its transitive dependencies (repeat for several)
 	   --build-tool-allow=N  Allowlist of tool names runnable via RunCustom/HaveTool/PkgConfig/CaptureCommand
 	                         Accepts comma-separated or repeated flags. Default: allow all.
 	   --build-jobs=N        Compile up to N source files in parallel per target (default: 1)
@@ -437,15 +437,15 @@ This project builds on [chibicc](https://github.com/rui314/chibicc) for the C fr
 
 [stb_sprintf.h](https://github.com/nothings/stb/blob/master/stb_sprintf.h) is used as a base for C23 compliant `*printf` functions.
 
-`--watch` uses [dmon](https://github.com/septag/dmon) by Sepehr Taghdisian (BSD 2-clause), vendored as `src/cccc/dmon.h`.
+`--watch` uses [dmon](https://github.com/septag/dmon) by Sepehr Taghdisian (BSD 2-clause), vendored as `vendor/dmon.h`.
 
-Config files are parsed with [tomlc17](https://github.com/cktan/tomlc17) by CK Tan (MIT), vendored as `src/cccc/tomlc17.c`.
+Config files are parsed with [tomlc17](https://github.com/cktan/tomlc17) by CK Tan (MIT), vendored as `vendor/tomlc17.c`.
 
 Pinning a trusted config by hash uses the SHA-256 from [libscrypt](https://github.com/technion/libscrypt) by Colin Percival (BSD 2-clause), reduced to the digest in `src/cccc/sha256.c`.
 
 Host C crash backtraces use [libbacktrace](https://github.com/ianlancetaylor/libbacktrace) by Ian Lance Taylor (BSD 3-clause), a git submodule in `vendor/libbacktrace`.
 
-Other libraries used (linked, not vendored): [libcurl](https://curl.se/libcurl/) by Daniel Stenberg, and [libffi](https://github.com/libffi/libffi) by Anthony Green.
+Native FFI calls use [libffi](https://github.com/libffi/libffi) by Anthony Green and others (MIT), vendored in `vendor/libffi`. The REPL line editor is [linenoise](https://github.com/antirez/linenoise) by Salvatore Sanfilippo and Pieter Noordhuis (BSD 2-clause), vendored as `vendor/linenoise.c`. URL includes optionally link [libcurl](https://curl.se/libcurl/) by Daniel Stenberg.
 
 ## License
 

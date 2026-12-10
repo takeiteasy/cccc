@@ -61,9 +61,10 @@
 #define CCCC_FILENO fileno
 #endif
 
-#ifdef HAVE_READLINE
-#include <readline/history.h>
-#include <readline/readline.h>
+#ifndef _WIN32
+#include "linenoise.h"
+#include <errno.h>
+#include <signal.h>
 #endif
 
 // AST-builder / gensym entry points (src/cccc/reflection.c). They read
@@ -76,8 +77,8 @@
 #define REPL_CONT_PROMPT "  ... "
 
 // ---------------------------------------------------------------------
-// Line input: interactive (readline, or plain fgets when readline is not
-// linked) or a file being fed in by :load.
+// Line input: interactive (linenoise on a terminal, plain fgets otherwise) or
+// a file being fed in by :load.
 // ---------------------------------------------------------------------
 
 typedef struct {
@@ -95,20 +96,6 @@ static void repl_apply_watch(void) {
         cc_watch_apply(repl_watch_vm);
     }
 }
-
-#ifdef HAVE_READLINE
-// Called by readline while it waits for a key; the half-typed line is
-// redrawn below the message.
-static int repl_readline_hook(void) {
-    if (_cccc_watch_pending) {
-        fputs("\n", rl_outstream);
-        repl_apply_watch();
-        rl_on_new_line();
-        rl_redisplay();
-    }
-    return 0;
-}
-#endif
 
 #ifndef _WIN32
 // Waits for input on stdin, applying saves meanwhile. stdin is unbuffered
@@ -128,20 +115,60 @@ static void repl_wait_stdin(const char *prompt) {
 }
 #endif
 
+#ifndef _WIN32
+// Edits one line on the terminal. Input is awaited in short slices so --watch
+// saves apply while the prompt is up; the half-typed line is hidden around the
+// message and redrawn after it.
+static char *repl_edit_line(const char *prompt) {
+    static char buf[65536];
+    struct linenoiseState ls;
+    if (linenoiseEditStart(&ls, -1, -1, buf, sizeof(buf), prompt) == -1)
+        return NULL;
+    char *line;
+    for (;;) {
+        struct pollfd p = {.fd = CCCC_FILENO(stdin), .events = POLLIN};
+        int n = poll(&p, 1, 100);
+        if (n < 0 && errno != EINTR) {
+            line = NULL;
+            errno = EIO;
+            break;
+        }
+        if (n <= 0) {
+            if (repl_watch_vm && _cccc_watch_pending) {
+                linenoiseHide(&ls);
+                repl_apply_watch();
+                linenoiseShow(&ls);
+            }
+            continue;
+        }
+        errno = 0; // a NULL from end-of-input leaves errno untouched
+        line  = linenoiseEditFeed(&ls);
+        if (line != linenoiseEditMore)
+            break;
+    }
+    linenoiseEditStop(&ls);
+    if (line) {
+        if (*line)
+            linenoiseHistoryAdd(line);
+        return line;
+    }
+    if (errno == EAGAIN) {
+        // Ctrl-C: the terminal is restored, so the default action applies.
+        raise(SIGINT);
+        return strdup("");
+    }
+    return NULL; // Ctrl-D or an I/O error
+}
+#endif
+
 static char *repl_read_stdin_line(void *ctx, const char *prompt) {
     (void)ctx;
     repl_apply_watch();
-#ifdef HAVE_READLINE
-    // Only hand input to readline when stdin is a real terminal -- on a
-    // pipe/redirect it has no line-editing to offer and, worse, echoes back
-    // every character it reads (there being no terminal driver doing that
-    // for it), which would duplicate piped/scripted input in the output.
-    if (CCCC_ISATTY(CCCC_FILENO(stdin))) {
-        char *line = readline(prompt);
-        if (line && *line)
-            add_history(line);
-        return line;
-    }
+#ifndef _WIN32
+    // Only a real terminal gets line editing; on a pipe it would echo every
+    // byte it reads, duplicating piped input in the output.
+    if (CCCC_ISATTY(CCCC_FILENO(stdin)))
+        return repl_edit_line(prompt);
 #endif
     fputs(prompt, stdout);
     fflush(stdout);
@@ -961,9 +988,6 @@ int cc_run_repl(VirtualMachine *vm, const char *const *startup,
     if (cc_watch_active()) {
         repl_watch_vm = vm;
         setvbuf(stdin, NULL, _IONBF, 0);
-#ifdef HAVE_READLINE
-        rl_event_hook = repl_readline_hook;
-#endif
     }
 
     for (;;) {

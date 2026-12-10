@@ -678,7 +678,7 @@ static bool files_are_same(const char *a, const char *b) {
 // search the main executable (this compiler process itself), so a static
 // name matching one of cccc's OWN exported symbols would rename differently
 // depending on which cccc binary happened to run it (stage0 `./cccc` vs.
-// the full `build/cccc` with libbacktrace/readline linked in) -- emitted C
+// the full `build/cccc` with libbacktrace linked in) -- emitted C
 // must be a function of the host libc only, never of the compiler build.
 static void *open_libc_handle_for_probe(void) {
 #if defined(_WIN32)

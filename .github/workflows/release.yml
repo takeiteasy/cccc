@@ -62,7 +62,7 @@ jobs:
           ref: ${{ env.RELEASE_TAG }}
           submodules: true
       - name: Install dependencies
-        run: sudo apt-get update && sudo apt-get install -y clang make pkg-config libffi-dev python3 gdb
+        run: sudo apt-get update && sudo apt-get install -y clang make pkg-config python3 gdb
       - name: Build ./cccc
         run: make
       - name: Build release
@@ -115,7 +115,7 @@ jobs:
           ref: ${{ env.RELEASE_TAG }}
           submodules: true
       - name: Install dependencies
-        run: sudo apt-get update && sudo apt-get install -y clang make pkg-config libffi-dev python3
+        run: sudo apt-get update && sudo apt-get install -y clang make pkg-config python3
       - name: Build ./cccc
         run: make
       - name: Build release
@@ -154,7 +154,7 @@ jobs:
           ref: ${{ env.RELEASE_TAG }}
           submodules: true
       - name: Install dependencies
-        run: brew install libffi pkg-config
+        run: brew install pkg-config
       - name: Build ./cccc
         run: make
       - name: Build release
