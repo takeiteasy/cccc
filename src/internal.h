@@ -878,6 +878,7 @@ extern Type *ty_int;
 extern Type *ty_long;
 
 extern Type *ty_uchar;
+extern Type *ty_schar;
 extern Type *ty_ushort;
 extern Type *ty_uint;
 extern Type *ty_ulong;

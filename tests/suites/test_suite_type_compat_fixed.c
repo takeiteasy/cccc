@@ -5,6 +5,8 @@
 // return-type cvr qualifiers are dropped; two `aligned(N)` variants meet at
 // the plain type; a cast to an aligned typedef keeps `N`. See docs/types.md.
 
+#include <stdint.h>
+
 typedef _Atomic int ai_t;
 typedef volatile int vf_ret_t(void);
 typedef int plain_ret_t(void);
@@ -86,5 +88,25 @@ int test_aligned_typedef(void) {
     // two aligned(N) variants of one type meet at the plain type
     if (_Alignof(x + (i64_t)x) != 4)
         return 3;
+    return 42;
+}
+
+[[cccc::test(return = 42)]]
+int test_signed_char_distinct(void) {
+    int8_t i8 = -1;
+    if (_Generic((char)0, char: 1, signed char: 2, unsigned char: 3) != 1)
+        return 1;
+    if (_Generic((signed char)0, char: 1, signed char: 2, unsigned char: 3) != 2)
+        return 2;
+    if (_Generic((unsigned char)0, char: 1, signed char: 2, unsigned char: 3) != 3)
+        return 3;
+    if (_Generic(i8, char: 1, signed char: 2, unsigned char: 3) != 2)
+        return 4;
+    if (__builtin_types_compatible_p(char, signed char))
+        return 5;
+    if (!__builtin_types_compatible_p(signed char, signed char))
+        return 6;
+    if ((signed char)0xff != -1)
+        return 7;
     return 42;
 }

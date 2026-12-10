@@ -35,6 +35,7 @@ Type *ty_int       = &(Type){TY_INT, 4, 4};
 Type *ty_long      = &(Type){TY_LONG, 8, 8};
 
 Type *ty_uchar     = &(Type){TY_CHAR, 1, 1, true};
+Type *ty_schar     = &(Type){TY_CHAR, 1, 1, .is_signed_char = true};
 Type *ty_ushort    = &(Type){TY_SHORT, 2, 2, true};
 Type *ty_uint      = &(Type){TY_INT, 4, 4, true};
 Type *ty_ulong     = &(Type){TY_LONG, 8, 8, true};
@@ -375,6 +376,8 @@ static bool compat_body(Type *t1, Type *t2, bool strict, bool atomic_strict) {
 
     switch (t1->kind) {
         case TY_CHAR:
+            return t1->is_unsigned == t2->is_unsigned &&
+                   t1->is_signed_char == t2->is_signed_char;
         case TY_SHORT:
         case TY_INT:
             return t1->is_unsigned == t2->is_unsigned;
@@ -1293,7 +1296,8 @@ static bool pointees_compatible(Type *a, Type *b) {
 static bool differs_in_sign_only(Type *a, Type *b) {
     return a->kind != TY_ENUM && a->kind != TY_BOOL && is_integer(a) &&
            a->kind == b->kind && a->size == b->size &&
-           a->is_unsigned != b->is_unsigned &&
+           (a->is_unsigned != b->is_unsigned ||
+            a->is_signed_char != b->is_signed_char) &&
            a->is_long_long == b->is_long_long;
 }
 

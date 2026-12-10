@@ -2972,7 +2972,9 @@ void serialize_type(FILE *f, SerializeContext *ctx, Type *ty) {
             fprintf(f, "_Bool");
             break;
         case TY_CHAR:
-            fprintf(f, "%schar", ty->is_unsigned ? "unsigned " : "");
+            fprintf(f, "%schar", ty->is_unsigned     ? "unsigned "
+                            : ty->is_signed_char ? "signed "
+                                                 : "");
             break;
         case TY_SHORT:
             fprintf(f, "%sshort", ty->is_unsigned ? "unsigned " : "");

@@ -396,10 +396,8 @@ bool __builtin_ast_type_exists(const char *name) {
 // Resolve a standard base-type *spelling* -- including multi-word forms
 // ("unsigned char", "long long", "signed int", "long double _Complex") --
 // to its canonical Type*. This mirrors the counter->Type switch in
-// declspec() (src/core/parse_types.c) and must stay in sync with it, including
-// the one place cccc is deliberately not C-pedantic: `signed char` resolves
-// to ty_char (cccc conflates the two). Word order is
-// irrelevant, matching C23 6.7.2p2. Returns NULL for anything that is not a
+// declspec() (src/core/parse_types.c) and must stay in sync with it. Word
+// order is irrelevant, matching C23 6.7.2p2. Returns NULL for anything that is not a
 // recognised base-type spelling; the caller then falls back to a typedef/
 // tag lookup. declspec() itself is not reused: it is a parser entry point
 // that error_tok()s on invalid combinations, warns on the empty spelling,
@@ -478,8 +476,9 @@ static Type *base_type_from_spelling(const char *name) {
         case BOOL:
             return ty_bool;
         case CHAR:
-        case SIGNED + CHAR:
             return ty_char;
+        case SIGNED + CHAR:
+            return ty_schar;
         case UNSIGNED + CHAR:
             return ty_uchar;
         case SHORT:
@@ -665,7 +664,7 @@ static const char *builtin_type_spelling(VirtualMachine *vm, Type *ty) {
         case TY_BOOL:
             return vm->compiler.c_std >= CCCC_STD_C23 ? "bool" : "_Bool";
         case TY_CHAR:
-            return u ? "unsigned char" : "char";
+            return u ? "unsigned char" : ty->is_signed_char ? "signed char" : "char";
         case TY_SHORT:
             return u ? "unsigned short" : "short";
         case TY_INT:
@@ -731,7 +730,7 @@ const char *__builtin_ast_type_c_name(Type *ty) {
             base = "bool";
             break;
         case TY_CHAR:
-            base = ty->is_unsigned ? "uchar" : "char";
+            base = ty->is_unsigned ? "uchar" : ty->is_signed_char ? "schar" : "char";
             break;
         case TY_SHORT:
             base = ty->is_unsigned ? "ushort" : "short";

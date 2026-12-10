@@ -605,8 +605,10 @@ Type *declspec(VirtualMachine *vm, Token **rest, Token *tok, VarAttr *attr) {
                 ty = ty_bool;
                 break;
             case CHAR:
-            case SIGNED + CHAR:
                 ty = ty_char;
+                break;
+            case SIGNED + CHAR:
+                ty = ty_schar;
                 break;
             case UNSIGNED + CHAR:
                 ty = ty_uchar;
@@ -2987,7 +2989,7 @@ static Type *mode_type(VirtualMachine *vm, Type *ty, Token *mode) {
     bool  u      = ty->is_unsigned;
     Type *base   = NULL;
     if (IS_MODE("QI") || IS_MODE("byte"))
-        base = !is_int ? NULL : u ? ty_uchar : ty_char;
+        base = !is_int ? NULL : u ? ty_uchar : ty_schar;
     else if (IS_MODE("HI"))
         base = !is_int ? NULL : u ? ty_ushort : ty_short;
     else if (IS_MODE("SI"))

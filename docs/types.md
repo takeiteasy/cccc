@@ -18,6 +18,10 @@ CCCC follows the C notion of compatible types:
   `const char **` — the mismatch is one level down, not at the top.
 - **`_Atomic` is significant below the top level.** `_Atomic int *` and
   `int *` are not compatible; nor are `void(_Atomic int)` and `void(int)`.
+- **`char`, `signed char` and `unsigned char` are three distinct types.**
+  Plain `char` is signed but not compatible with `signed char`, so
+  `_Generic` tells them apart and `signed char *p = char_ptr;` warns with
+  `-Wpointer-sign`.
 - **Arrays** are compatible when their element types are compatible and
   either both lengths are unspecified or the two lengths are equal. `int[3]`
   is compatible with `int[3]` and with `int[]`, but not with `int[4]`.

@@ -1905,12 +1905,9 @@ static Node *funcall(VirtualMachine *vm, Token **rest, Token *tok, Node *fn) {
 //    dispatch macros. The C notion of compatible types keeps qualifiers,
 //    so require them to agree at the top level and down every matched
 //    pointer level.
-//  - CCCC does not model `long` and `long long` as distinct types (both
-//    are TY_LONG, same size/rank), so it cannot tell a genuine `long:` /
-//    `long:` duplicate from the ubiquitous `long:` / `long long:` pair
-//    that <stdbit.h>/<tgmath.h>/... rely on. Never flag a TY_LONG-vs-
-//    TY_LONG pair -- accepting a rare real duplicate is far better than
-//    rejecting valid stdlib headers.
+//  - TODO(#221): a TY_LONG-vs-TY_LONG pair is never flagged, so a real
+//    `long:` / `long:` duplicate is accepted; is_long_long now tells it from
+//    the `long:` / `long long:` pair the bundled headers use.
 static bool assoc_types_collide(Type *a, Type *b) {
     if (!a || !b)
         return false;

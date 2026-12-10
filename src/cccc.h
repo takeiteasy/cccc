@@ -1108,6 +1108,8 @@ struct Type {
     // `long long`: a distinct type from `long` (compatibility, rank, _Generic)
     // that shares TY_LONG's size and representation.
     bool is_long_long : 1;
+    // `signed char`: distinct from plain `char`, same representation.
+    bool is_signed_char : 1;
     bool is_atomic    : 1; // true if _Atomic
     bool is_const     : 1; // true if const-qualified
     bool is_volatile  : 1; // true if volatile-qualified

@@ -4256,7 +4256,9 @@ static int write_type_str(Type *ty, char *buf, int bufsize) {
             break;
         case TY_CHAR:
             n += snprintf(buf + n, bufsize - n, "%schar",
-                          ty->is_unsigned ? "unsigned " : "");
+                          ty->is_unsigned     ? "unsigned "
+                          : ty->is_signed_char ? "signed "
+                                               : "");
             break;
         case TY_SHORT:
             n += snprintf(buf + n, bufsize - n, "%sshort",
