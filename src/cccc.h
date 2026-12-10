@@ -490,7 +490,7 @@ typedef enum {
         (1ULL << 27), // a declaration that declares nothing; on by default,
                       // named missing-declarations as in clang
     CCCC_WARN_TENTATIVE_DEFINITION_ARRAY = (1ULL << 28), // on by default
-    // TODO: this was the last free bit of the 64-bit warning mask; widen it
+    // TODO(#219): this was the last free bit of the 64-bit warning mask; widen it
     // before the next flag.
     CCCC_WARN_COMPARE_DISTINCT_POINTER_TYPES =
         (1ULL << 29), // `==`/`<` between unrelated pointer types; on by default
