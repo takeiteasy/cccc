@@ -1298,6 +1298,10 @@ Node *compound_stmt(VirtualMachine *vm, Token **rest, Token *tok,
         false; // true once first cleanup var is seen in this scope
     while (!equal(tok, "}")) {
         VarScopeNode *vars_before = vm->compiler.scope->vars;
+        for (const PendingPragma *p = tok_state(tok)->pragmas; p; p = p->next) {
+            cur = cur->next        = new_node(vm, ND_BLOCK, tok);
+            node_ctl_mut(vm, cur)->pragma_text = arena_strdup(vm, p->text);
+        }
         if (is_decl_start(vm, tok) && !equal(tok->next, ":")) {
             if (seen_stmt && vm->compiler.c_std < CCCC_STD_C99)
                 warn_tok(vm, tok, CCCC_WARN_PEDANTIC,

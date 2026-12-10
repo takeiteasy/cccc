@@ -990,7 +990,9 @@ void cc_stamp_token_state(VirtualMachine *vm, Token *tok) {
     if (!cur || cur->diag_warnings != warnings || cur->diag_werror != werror ||
         cur->pack_align != vm->compiler.pack_cur ||
         cur->visibility != vm->compiler.visibility_cur ||
-        cur->gcc_opts != vm->compiler.gcc_opts_cur) {
+        cur->gcc_opts != vm->compiler.gcc_opts_cur ||
+        cur->stdc != vm->compiler.stdc_cur ||
+        cur->pragmas != vm->compiler.pending_pragmas) {
         TokenState *fresh =
             arena_alloc(&vm->compiler.parser_arena, sizeof(TokenState));
         fresh->diag_warnings         = warnings;
@@ -999,10 +1001,14 @@ void cc_stamp_token_state(VirtualMachine *vm, Token *tok) {
         fresh->pack_align            = vm->compiler.pack_cur;
         fresh->visibility            = vm->compiler.visibility_cur;
         fresh->gcc_opts              = vm->compiler.gcc_opts_cur;
+        fresh->stdc                  = vm->compiler.stdc_cur;
+        fresh->pragmas               = vm->compiler.pending_pragmas;
         cur                          = fresh;
         vm->compiler.token_state_cur = cur;
     }
     tok->state = cur;
+    // A body pragma belongs to the one token after it.
+    vm->compiler.pending_pragmas = NULL;
 }
 
 Token *cc_token_alloc(VirtualMachine *vm) {

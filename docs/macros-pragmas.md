@@ -109,6 +109,9 @@ headers. Comptime function bodies ignore handled pragmas.
 | `#pragma GCC visibility push(kind)` / `pop` | [Visibility regions](#visibility-regions) |
 | `#pragma GCC optimize`, `target`, `push_options`, `pop_options`, `reset_options` | [Option regions](#option-regions) |
 | `#pragma clang attribute` | Error in a user file |
+| `#pragma STDC FP_CONTRACT`, `FENV_ACCESS`, `CX_LIMITED_RANGE` | [Pragmas that keep their place](#pragmas-that-keep-their-place) |
+| `#pragma GCC unroll`, `clang loop`, `unroll`, `nounroll` | [Pragmas that keep their place](#pragmas-that-keep-their-place) |
+| `#pragma clang assume_nonnull begin` / `end` | Dropped |
 
 ## Visibility regions
 
@@ -161,5 +164,40 @@ __CCCC_OPTIMIZE("O0") int f(void) { return 1; }
 `target` does not change the feature macros the code after it is preprocessed with.
 
 `#pragma clang attribute` is an error in a user file; write the attribute on each declaration.
+
+## Pragmas that keep their place
+
+`#pragma STDC FP_CONTRACT|FENV_ACCESS|CX_LIMITED_RANGE ON|OFF|DEFAULT` and the loop hints (`GCC unroll`, `clang loop`, `unroll`, `nounroll`) are printed in the lowered C where they apply, as `_Pragma`:
+
+| Written | Lowered |
+|---|---|
+| `STDC` at file scope | Around each function defined under it: set before the function, `DEFAULT` after |
+| `STDC` in a block | At the same place in the block |
+| Loop hint before a loop | Right before the loop |
+
+```c
+int sum(int n) {
+    int s = 0;
+#pragma GCC unroll 4
+    for (int i = 0; i < n; i++) s += i;
+    return s;
+}
+```
+
+```c
+    _Pragma("GCC unroll 4")
+    for (i = 0; i < n; i = i + 1)
+        s = s + i;
+```
+
+| Case | Result |
+|---|---|
+| Loop hint at file scope | Error |
+| Value other than `ON`, `OFF`, `DEFAULT` | Error |
+| Hint before a statement that is not a block item (an unbraced `if` body) | Dropped |
+| In a system header | Ignored |
+| VM | Ignored |
+
+`#pragma clang assume_nonnull begin` and `end` are dropped: the lowered C carries no nullability.
 
 Other pragmas cccc does not know are replayed at the top of the lowered output, so one that scopes a region has no effect there.

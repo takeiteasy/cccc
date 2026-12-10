@@ -1282,6 +1282,8 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
     // wrongly mark a prototype.
     fn->is_definition = true;
     apply_gcc_options(vm, fn, dn.tok);
+    if (tok_state(dn.tok)->stdc)
+        obj_attr_mut(vm, fn)->stdc = tok_state(dn.tok)->stdc;
     tok               = skip(vm, tok, "{");
 
     // Reset cleanup-scope ancestry for this function body. The ++/-- pairs in

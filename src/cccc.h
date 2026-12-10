@@ -807,6 +807,27 @@ enum {
 };
 const char *cccc_visibility_name(int kind);
 
+// `#pragma STDC` pragmas, each held as 2 bits of a state byte: 0 for the
+// implementation's default (also what `DEFAULT` sets), then ON and OFF.
+enum {
+    CCCC_STDC_FP_CONTRACT,
+    CCCC_STDC_FENV_ACCESS,
+    CCCC_STDC_CX_LIMITED_RANGE,
+    CCCC_STDC_COUNT,
+};
+enum { CCCC_STDC_DEFAULT, CCCC_STDC_ON, CCCC_STDC_OFF };
+const char *cccc_stdc_name(int kind);
+static inline int cccc_stdc_get(unsigned char state, int kind) {
+    return (state >> (kind * 2)) & 3;
+}
+
+// A pragma written inside a function body, kept for the statement it comes
+// before: it rides on that statement's first token.
+typedef struct PendingPragma {
+    struct PendingPragma *next;
+    const char           *text; // after `#pragma`
+} PendingPragma;
+
 // One `#pragma GCC optimize` / `target` string. The options in effect are a
 // chain, newest first, shared by every token and stack entry that sees it.
 typedef struct PragmaOpt {
@@ -831,6 +852,10 @@ typedef struct TokenState {
     unsigned char visibility;
     // Effective `#pragma GCC optimize` / `target` options.
     const PragmaOpt *gcc_opts;
+    // Effective file-scope `#pragma STDC` state (cccc_stdc_get).
+    unsigned char stdc;
+    // Pragmas written inside a function body just before this token.
+    const PendingPragma *pragmas;
 } TokenState;
 
 typedef struct TokenRare {
@@ -1377,6 +1402,9 @@ typedef struct NodeCtl {
     Node *static_assert_cond;
     char *static_assert_msg;
     int   static_assert_msg_len;
+    // An otherwise-empty ND_BLOCK standing for a `#pragma` written in a body:
+    // the serializer prints it as `_Pragma` where it was.
+    char *pragma_text;
     // ND_GOTO (break/continue): cleanup_scope_depth of the target.
     int               cleanup_target_depth;
     CleanupChainNode *cleanup_chain; // ND_GOTO/ND_LABEL: innermost active
@@ -1608,6 +1636,7 @@ typedef struct ObjAttr {
     char       *attr_error_msg;   // __attribute__((error("msg")))
     char       *attr_warning_msg; // __attribute__((warning("msg")))
     const char *builtin_spelling; // printed verbatim for a private builtin stub
+    unsigned char stdc; // file-scope `#pragma STDC` state at its definition
     unsigned char
         pragma_visibility; // CCCC_VIS_* of the region it was first declared in
     struct Type
@@ -3207,6 +3236,12 @@ typedef struct Compiler {
     const PragmaOpt **gcc_opts_stack;
     int               gcc_opts_depth;
     int               gcc_opts_cap;
+
+    // `#pragma STDC` at file scope, and the body pragmas waiting for the next
+    // token. pp_brace_depth is the preprocessor's nesting at the pragma.
+    unsigned char  stdc_cur;
+    PendingPragma *pending_pragmas;
+    int            pp_brace_depth;
 
     // Diagnostic output format
     bool diagnostic_json; // --json (general JSON output flag)

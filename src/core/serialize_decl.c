@@ -603,6 +603,14 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
     // serialize_function_signature's own comment. The "prototypes before
     // bodies" pass (serialize_program.c) already emitted a labeled,
     // bodyless declaration for this function ahead of here.
+    // `#pragma STDC` in force where it was defined: set around the body, and
+    // put back after it, since the functions are not printed in source order.
+    unsigned char stdc = obj_fn(fn)->body ? obj_attr(fn)->stdc : 0;
+    for (int k = 0; k < CCCC_STDC_COUNT; k++)
+        if (cccc_stdc_get(stdc, k))
+            fprintf(f, "_Pragma(\"STDC %s %s\")\n", cccc_stdc_name(k),
+                    cccc_stdc_get(stdc, k) == CCCC_STDC_ON ? "ON" : "OFF");
+
     serialize_function_signature(f, ctx, fn, /*with_asm_label=*/!obj_fn(fn)->body);
 
     if (obj_fn(fn)->body) {
@@ -987,7 +995,12 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
             serialize_stmt_list_item(f, vm, ctx, s, 1);
         }
 
-        fprintf(f, "}\n\n");
+        fprintf(f, "}\n");
+        for (int k = 0; k < CCCC_STDC_COUNT; k++)
+            if (cccc_stdc_get(stdc, k))
+                fprintf(f, "_Pragma(\"STDC %s DEFAULT\")\n",
+                        cccc_stdc_name(k));
+        fprintf(f, "\n");
         ctx->current_fn = saved_fn;
     } else {
         fprintf(f, ";\n\n");

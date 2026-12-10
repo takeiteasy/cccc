@@ -872,6 +872,24 @@ static bool is_pragma_gcc_options(Token *hash) {
            equal(name, "reset_options");
 }
 
+// Returns true for the pragmas that are not replayed at the top: `#pragma
+// STDC`, the loop hints and `clang assume_nonnull` (dropped).
+static bool is_pragma_positional(Token *hash) {
+    Token *tok = hash->next;
+    if (!tok || !equal(tok, "pragma"))
+        return false;
+    tok = tok->next;
+    if (equal(tok, "unroll") || equal(tok, "nounroll"))
+        return true;
+    Token *name = tok->next;
+    return (equal(tok, "STDC") && (equal(name, "FP_CONTRACT") ||
+                                   equal(name, "FENV_ACCESS") ||
+                                   equal(name, "CX_LIMITED_RANGE"))) ||
+           (equal(tok, "GCC") && equal(name, "unroll")) ||
+           (equal(tok, "clang") && (equal(name, "loop") ||
+                                    equal(name, "assume_nonnull")));
+}
+
 // Returns true for `#pragma omp ...`. It is ignored, and replaying it at file
 // scope would hoist a statement pragma out of its function.
 static bool is_pragma_omp(Token *hash) {
@@ -5980,6 +5998,82 @@ static Token *pragma_pack(VirtualMachine *vm, Token *tok, Token *name) {
     return handle_pragma_pack(vm, tok);
 }
 
+const char *cccc_stdc_name(int kind) {
+    static const char *const names[] = {"FP_CONTRACT", "FENV_ACCESS",
+                                        "CX_LIMITED_RANGE"};
+    return names[kind];
+}
+
+static void push_pending_pragma(VirtualMachine *vm, const char *text) {
+    PendingPragma  *p = arena_alloc(&vm->compiler.parser_arena, sizeof *p);
+    p->text           = text;
+    PendingPragma **tail = &vm->compiler.pending_pragmas;
+    while (*tail)
+        tail = &(*tail)->next;
+    *tail = p;
+}
+
+// `#pragma STDC FP_CONTRACT|FENV_ACCESS|CX_LIMITED_RANGE ON|OFF|DEFAULT`: at
+// file scope the state rides on the tokens (TokenState) and the serializer
+// wraps each function defined under it; in a body the pragma waits for the
+// next token and the parser leaves a marker statement where it was.
+static Token *pragma_stdc(VirtualMachine *vm, Token *tok, Token *name) {
+    (void)tok;
+    int kind = 0;
+    while (kind < CCCC_STDC_COUNT && !equal(name, cccc_stdc_name(kind)))
+        kind++;
+    Token *p = name->next;
+    int    state;
+    if (p->at_bol || p->kind == TK_EOF)
+        error_tok(vm, name, "expected ON, OFF or DEFAULT after '#pragma STDC %s'",
+                  cccc_stdc_name(kind));
+    if (equal(p, "ON"))
+        state = CCCC_STDC_ON;
+    else if (equal(p, "OFF"))
+        state = CCCC_STDC_OFF;
+    else if (equal(p, "DEFAULT"))
+        state = CCCC_STDC_DEFAULT;
+    else
+        error_tok(vm, p, "expected ON, OFF or DEFAULT after '#pragma STDC %s'",
+                  cccc_stdc_name(kind));
+    Token *rest = skip_line(vm, p->next);
+    // A system header's own pragma governs its own code, not the user's.
+    if (name->file && name->file->is_system_header)
+        return rest;
+    if (vm->compiler.pp_brace_depth > 0) {
+        push_pending_pragma(
+            vm, arena_format(vm, "STDC %s %.*s", cccc_stdc_name(kind), p->len,
+                             p->loc));
+        return rest;
+    }
+    vm->compiler.stdc_cur =
+        (unsigned char)((vm->compiler.stdc_cur & ~(3 << (kind * 2))) |
+                        (state << (kind * 2)));
+    return rest;
+}
+
+// `#pragma GCC unroll N`, `clang loop ...`, `unroll`, `nounroll`: a hint for
+// the loop after it, kept where it was written.
+static Token *pragma_loop_hint(VirtualMachine *vm, Token *tok, Token *name) {
+    Token *end = name;
+    while (end->kind != TK_EOF && !(end != name && end->at_bol))
+        end = end->next;
+    if (vm->compiler.pp_brace_depth == 0)
+        error_tok(vm, name,
+                  "a loop pragma applies to the loop after it, so it belongs "
+                  "inside a function");
+    if (!(name->file && name->file->is_system_header)) {
+        char  *text = NULL;
+        size_t len  = 0;
+        FILE  *f    = open_memstream(&text, &len);
+        cc_print_token_run(f, tok, end);
+        fclose(f);
+        push_pending_pragma(vm, arena_strdup(vm, text));
+        free(text);
+    }
+    return end;
+}
+
 const char *cccc_visibility_name(int kind) {
     static const char *const names[] = {NULL, "default", "hidden", "internal",
                                         "protected"};
@@ -6291,6 +6385,14 @@ static const BuiltinPragma BUILTIN_PRAGMAS[] = {
     {NULL, "comptime", pragma_removed},
     {"GCC", "diagnostic", pragma_diagnostic},
     {"GCC", "visibility", pragma_visibility},
+    {"STDC", "FP_CONTRACT", pragma_stdc},
+    {"STDC", "FENV_ACCESS", pragma_stdc},
+    {"STDC", "CX_LIMITED_RANGE", pragma_stdc},
+    {"GCC", "unroll", pragma_loop_hint},
+    {"clang", "loop", pragma_loop_hint},
+    {"clang", "assume_nonnull", pragma_ignored},
+    {NULL, "unroll", pragma_loop_hint},
+    {NULL, "nounroll", pragma_loop_hint},
     {"GCC", "optimize", pragma_gcc_options},
     {"GCC", "target", pragma_gcc_options},
     {"GCC", "push_options", pragma_gcc_options},
@@ -6671,6 +6773,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                                           tok->file->file_no, content));
                 tok = tok->next;
                 tok = skip(vm, tok, ")");
+                vm->compiler.pp_brace_depth = brace_depth;
                 if (pragma_toks->kind != TK_EOF)
                     handle_pragma_body(vm, pragma_toks, op, &cur);
                 continue;
@@ -6879,7 +6982,8 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                  cc_file_is_cccc_only(vm, start->file->name)) &&
                 !(_ac && _ac->type == CTX_COMPTIME) && !is_pragma_cccc(start) &&
                 !is_pragma_pack(start) && !is_pragma_visibility(start) &&
-                !is_pragma_gcc_options(start) && !is_pragma_omp(start) &&
+                !is_pragma_gcc_options(start) && !is_pragma_positional(start) &&
+                !is_pragma_omp(start) &&
                 !(pp_directive(tok) == PP_PRAGMA &&
                   find_pragma_handler(vm, tok->next))) {
                 char *_ac_line =
@@ -7394,6 +7498,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                 read_line_marker(vm, &tok, tok->next);
                 break;
             case PP_PRAGMA:
+                vm->compiler.pp_brace_depth = brace_depth;
                 tok = handle_pragma_body(vm, tok->next, NULL, &cur);
                 break;
             case PP_EMBED:

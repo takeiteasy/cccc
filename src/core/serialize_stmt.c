@@ -354,6 +354,17 @@ void serialize_stmt(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                     node_ctl(node)->static_assert_msg_len, node->tok, indent);
                 break;
             }
+            if (node_ctl(node)->pragma_text) {
+                print_indent_level(f, indent);
+                fprintf(f, "_Pragma(\"");
+                for (const char *c = node_ctl(node)->pragma_text; *c; c++) {
+                    if (*c == '"' || *c == '\\')
+                        fputc('\\', f);
+                    fputc(*c, f);
+                }
+                fprintf(f, "\")\n");
+                break;
+            }
             print_indent_level(f, indent);
             fprintf(f, "{\n");
             for (Node *s = node->body; s; s = s->next) {
