@@ -465,6 +465,9 @@ static int run_native_backend(VirtualMachine *vm, Obj *prog,
     // The VM never fuses `a*b+c`; gcc and clang do by default where the
     // target has the instruction.
     argv_push(&cc_args, "-ffp-contract=off");
+    // The VM wraps signed overflow and has no strict-aliasing rules.
+    argv_push(&cc_args, "-fwrapv");
+    argv_push(&cc_args, "-fno-strict-aliasing");
     if (vm->compiler.ms_extensions)
         argv_push(&cc_args, "-fms-extensions");
     // The front end already diagnosed the program under cccc's own -W

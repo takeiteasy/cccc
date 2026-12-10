@@ -759,6 +759,11 @@ void serialize_c23_math_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
         fprintf(f, "%s\n", CCCC_SHIM_c23_math_runtime);
 }
 
+// Integer division the way the VM does it; see src/shims/int_ub/div.c.
+void serialize_int_ub_shims(FILE *f) {
+    fprintf(f, "%s\n", CCCC_SHIM_int_ub_div);
+}
+
 // C23 memory functions under -c=native: the shared runtime
 // (src/stdlib/c23_mem/runtime.c) the VM also runs, emitted on every host since
 // macOS declares none of them and glibc only from 2.43.

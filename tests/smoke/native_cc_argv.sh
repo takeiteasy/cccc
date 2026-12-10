@@ -62,8 +62,10 @@ CCCC_NATIVE_CC="$TMP/w.sh" expect_exit 0 "$CCCC" -c=native -D A=1 -D B=2 -o def_
 argv_has -DA=1 || fail "-DA=1 missing: $(cat argv.log)"
 argv_has -DB=2 || fail "-DB=2 missing: $(cat argv.log)"
 
-# -fsigned-char and -ffp-contract=off are forwarded.
+# -fsigned-char, -ffp-contract=off, -fwrapv and -fno-strict-aliasing are forwarded.
 new_log
 CCCC_NATIVE_CC="$TMP/w.sh" expect_exit 0 "$CCCC" -c=native -o char_out prog.c
 argv_has -fsigned-char || fail "-fsigned-char missing: $(cat argv.log)"
 argv_has -ffp-contract=off || fail "-ffp-contract=off missing: $(cat argv.log)"
+argv_has -fwrapv || fail "-fwrapv missing: $(cat argv.log)"
+argv_has -fno-strict-aliasing || fail "-fno-strict-aliasing missing: $(cat argv.log)"

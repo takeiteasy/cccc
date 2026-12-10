@@ -108,7 +108,7 @@ static inline int op_MOD3_fn(VirtualMachine *vm) {
     }
 
     if (rd != REG_ZERO)
-        vm->regs[rd] = a % b;
+        vm->regs[rd] = b == -1 ? 0 : a % b;
     return 0;
 }
 

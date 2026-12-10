@@ -235,6 +235,32 @@ static Node *strip_casts(Node *n) {
     return n;
 }
 
+// A shift whose count is not a constant inside the operand's width.
+static bool shift_needs_vm_rule(Node *node) {
+    Type *ty = node->ty;
+    if (!ty || !is_integer(ty) || ty->size > 8)
+        return false;
+    Node *count = node->rhs;
+    while (count->kind == ND_CAST && count->lhs)
+        count = count->lhs;
+    return !(count->kind == ND_NUM && count->val >= 0 &&
+             count->val < ty->size * 8);
+}
+
+// An integer division whose divisor may be zero or -1. -c=generated output
+// has no shim to call.
+static bool division_needs_vm_rule(SerializeContext *ctx, Node *node) {
+    if ((node->kind != ND_DIV && node->kind != ND_MOD) || ctx->generated_only)
+        return false;
+    Type *ty = node->ty;
+    if (!ty || !is_integer(ty) || ty->size > 8)
+        return false;
+    Node *d = node->rhs;
+    while (d->kind == ND_CAST && d->lhs)
+        d = d->lhs;
+    return !(d->kind == ND_NUM && d->val != 0 && d->val != -1);
+}
+
 static bool node_is_pointerish(Node *n) {
     // #964: TY_VLA decays the same as TY_ARRAY in pointer arithmetic (`v + 1`
     // on a VLA `v`) -- without it here, the ND_ADD/ND_SUB case below falls
@@ -2087,6 +2113,20 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             // A shift only promotes each operand to `int`, so the ND_CAST
             // arm's kept widening-past-`int` cast decides the shift width:
             // `(long long)x << 32` is 64-bit, `x << 32` is undefined.
+            if (shift_needs_vm_rule(node)) {
+                // The VM shifts 64 bits by `count & 63`, then narrows.
+                bool left = node->kind == ND_SHL;
+                fprintf(f, "((");
+                serialize_type(f, ctx, node->ty);
+                fprintf(f, ")((%s)(", left || node->ty->is_unsigned
+                                          ? "unsigned long long"
+                                          : "long long");
+                serialize_expr(f, vm, ctx, node->lhs, 0);
+                fprintf(f, ") %s ((long long)(", get_binary_op_str(node->kind));
+                serialize_expr(f, vm, ctx, node->rhs, 0);
+                fprintf(f, ") & 63)))");
+                break;
+            }
             serialize_expr(f, vm, ctx, node->lhs,
                            operand_prec(node->kind, node->lhs, node_prec));
             fprintf(f, " %s ", get_binary_op_str(node->kind));
@@ -2106,6 +2146,14 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
         case ND_LE:
         case ND_LOGAND:
         case ND_LOGOR:
+            if (division_needs_vm_rule(ctx, node)) {
+                fprintf(f, "__CCCC_IDIV(");
+                serialize_expr(f, vm, ctx, node->lhs, 2);
+                fprintf(f, ", ");
+                serialize_expr(f, vm, ctx, node->rhs, 2);
+                fprintf(f, ", %d)", node->kind == ND_MOD);
+                break;
+            }
             serialize_expr(f, vm, ctx, node->lhs,
                            operand_prec(node->kind, node->lhs, node_prec));
             fprintf(f, " %s ", get_binary_op_str(node->kind));

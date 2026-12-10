@@ -853,7 +853,9 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                 if (node->ty->kind == TY_BITINT)
                     emit_bitint_trunc(vm, node->ty, dest_reg);
                 else if (node->kind == ND_ADD || node->kind == ND_SUB ||
-                         node->kind == ND_MUL || node->kind == ND_SHL)
+                         node->kind == ND_MUL || node->kind == ND_SHL ||
+                         // INT_MIN / -1 is 2^31 in the 64-bit register.
+                         (node->kind == ND_DIV && !node->ty->is_unsigned))
                     emit_int32_wrap(vm, node->ty, dest_reg);
 
                 free_temp_reg(r_free);

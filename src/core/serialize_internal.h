@@ -446,6 +446,7 @@ void serialize_dlfcn_shims(FILE *f, VirtualMachine *vm, Obj *prog);
 void serialize_native_accessor_shims(FILE *f, Obj *prog);
 void serialize_c23_math_shims(FILE *f, VirtualMachine *vm, Obj *prog);
 void serialize_c23_mem_shims(FILE *f, VirtualMachine *vm, Obj *prog);
+void serialize_int_ub_shims(FILE *f);
 void serialize_c23_strtol_shims(FILE *f, VirtualMachine *vm, Obj *prog);
 // #1123: emits the __cccc_biK container typedef(s) and the wide-_BitInt
 // (N>128) runtime helper functions whenever any are reachable from `prog` --

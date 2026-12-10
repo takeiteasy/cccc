@@ -41,6 +41,21 @@ return ({ __auto_type __cccc_s0 = g; __cccc_s0 + bump(); });   // output
 
 Operands of `__atomic_*` builtins keep the host's order.[^order]
 
+## Undefined behaviour
+
+Where C leaves a result undefined, the VM defines it and native output matches:
+
+| Construct | VM | Native |
+|---|---|---|
+| Signed overflow | Wraps | `-fwrapv` |
+| Access through a pointer of another type | No aliasing rules | `-fno-strict-aliasing` |
+| Shift count outside the operand's width, or negative | Shifts 64 bits by `count & 63`, then narrows: `int 1 << 33` is `0` | Same, spelled out where the count is not a constant inside the width |
+| Integer `/` or `%` by zero | `DIVISION BY ZERO`, exit 255 | Same message and exit code, through `__CCCC_IDIV` |
+| `INT_MIN / -1`, `INT_MIN % -1` | `INT_MIN`, `0` | Same |
+| Float to integer out of range | Saturates | Same |
+
+`-c=generated` output keeps the plain `/` and `%`; `__int128` and wide `_BitInt` operands keep the host's shift and divide.
+
 ## Behaviour differences
 
 The emitted C behaves as the VM does, except:
@@ -55,7 +70,6 @@ The emitted C behaves as the VM does, except:
 | `__builtin_unreachable`, `__builtin_trap` | Trap | `__builtin_trap()` |
 | Call through a null function pointer | `call through a null function pointer`, exit 255 | `SIGSEGV`/`SIGBUS` |
 | Call through an invalid function pointer | `invalid indirect call target`, exit 255 | `SIGSEGV`/`SIGBUS` |
-| Integer divide by zero | `DIVISION BY ZERO`, exit 255 | aarch64 yields 0; x86_64 raises `SIGFPE` |
 | `__builtin_alloca` with a VLA in a loop | Fresh address per call | Host-defined; clang `-O0` may reuse a slot |
 | Backward `goto` to above a VLA, with an earlier VLA in scope | Old copy freed | Host-defined; clang `-O0` keeps every copy and can overflow the stack |
 | Unused call to a `pure` or `const` function | Skipped | The host decides: gcc skips it even at `-O0`, clang `-O0` runs it |
