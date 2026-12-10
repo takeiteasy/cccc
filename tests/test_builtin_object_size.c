@@ -940,3 +940,45 @@ void test_object_size_member_of_unknown_object(void) {
     AssertEq((unsigned long long)member_bos0(&s),
              (unsigned long long)(size_t)-1);
 }
+
+typedef struct {
+    int  n;
+    char d[];
+} ObjszFlex;
+
+typedef struct {
+    int  n;
+    char d[4];
+    int  tail;
+} ObjszFixedTail;
+
+[[cccc::test]]
+void test_object_size_flexible_member_of_heap_struct(void) {
+    ObjszFlex *f = malloc(sizeof *f + 20);
+    AssertEq((unsigned long long)__builtin_object_size(f->d, 0), 20ULL);
+    AssertEq((unsigned long long)__builtin_object_size(f->d, 1), 20ULL);
+    AssertEq((unsigned long long)__builtin_object_size(&f->d[3], 0), 17ULL);
+    AssertEq((unsigned long long)__builtin_object_size(&f->n, 0), 24ULL);
+    // A non-trailing scalar member bounds a subobject query.
+    AssertEq((unsigned long long)__builtin_object_size(&f->n, 1), 4ULL);
+    free(f);
+}
+
+[[cccc::test]]
+void test_object_size_member_of_heap_struct_bounds_subobject(void) {
+    ObjszFixedTail *h = malloc(sizeof *h);
+    AssertEq((unsigned long long)__builtin_object_size(h->d, 0), 8ULL);
+    AssertEq((unsigned long long)__builtin_object_size(h->d, 1), 4ULL);
+    AssertEq((unsigned long long)__builtin_object_size(&h->tail, 1), 4ULL);
+    free(h);
+}
+
+[[cccc::test]]
+void test_object_size_flexible_member_reassigned_pointer_is_unknown(void) {
+    ObjszFlex *f = malloc(sizeof *f + 20);
+    free(f);
+    f = malloc(8);
+    AssertEq((unsigned long long)__builtin_object_size(f->d, 0),
+             (unsigned long long)(size_t)-1);
+    free(f);
+}

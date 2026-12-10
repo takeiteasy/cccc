@@ -1094,14 +1094,36 @@ bool objsize_alloc_from_call(VirtualMachine *vm, Node *rhs, int *out) {
 // *out_base; shared by the #697 inline-interior-pointer builtin-argument case
 // and the #700/#701 `q = p +/- const` derived-declaration case.
 bool objsize_peel_offset_chain(VirtualMachine *vm, Node *node, Obj **out_base,
-                               int *out_offset) {
+                               int *out_offset, int member_type) {
     Node   *p      = node;
     int64_t offset = 0;
+    bool    outer_member = true;
     for (;;) {
         if (p->kind == ND_CAST) {
             p = p->lhs;
         } else if (p->kind == ND_ADDR && p->lhs && p->lhs->kind == ND_DEREF) {
             p = p->lhs->lhs; // `&buf[i]` is `buf + i`
+        } else if (member_type >= 0 &&
+                   ((p->kind == ND_ADDR && p->lhs &&
+                     p->lhs->kind == ND_MEMBER) ||
+                    (p->kind == ND_MEMBER && p->ty &&
+                     p->ty->kind == TY_ARRAY))) {
+            // `&p->m`, or an array member decaying: p plus the member's offset.
+            // A subobject query (type 1/3) is bounded by the member itself
+            // unless it is a trailing array, which may be flexible.
+            Node *m = p->kind == ND_ADDR ? p->lhs : p;
+            if (outer_member && (member_type & 1) &&
+                !objsize_member_is_trailing_array(m))
+                return false;
+            outer_member = false;
+            for (; m->kind == ND_MEMBER; m = m->lhs) {
+                if (!m->member || m->member->is_bitfield)
+                    return false;
+                offset += m->member->offset;
+            }
+            if (m->kind != ND_DEREF)
+                return false;
+            p = m->lhs;
         } else if (p->kind == ND_ADD && is_const_expr(vm, p->rhs)) {
             offset += eval(vm, p->rhs);
             p       = p->lhs;

@@ -204,7 +204,7 @@ static Node *static_objsize(VirtualMachine *vm, Node *ptr, long long type_arg,
         // later reassignment -- see resolve_objsize_queries.
         Obj *base;
         int  base_offset;
-        if (objsize_peel_offset_chain(vm, ptr, &base, &base_offset) &&
+        if (objsize_peel_offset_chain(vm, ptr, &base, &base_offset, type_arg) &&
             base->objsize_has_alloc &&
             obj_size(base)->objsize_decl_fn == vm->compiler.current_fn) {
             struct ObjSizeQuery *q = arena_alloc(&vm->compiler.parser_arena,

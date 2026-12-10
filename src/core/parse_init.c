@@ -404,7 +404,7 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
                     obj_size_mut(vm, var)->objsize_init_assign = expr;
                     obj_size_mut(vm, var)->objsize_decl_fn     = vm->compiler.current_fn;
                 } else if (objsize_peel_offset_chain(vm, expr->rhs, &base,
-                                                     &base_offset) &&
+                                                     &base_offset, -1) &&
                            ((base->objsize_has_alloc &&
                              obj_size(base)->objsize_decl_fn ==
                                  vm->compiler.current_fn) ||
