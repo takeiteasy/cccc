@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: `_Generic` rejects two `long` (or two `long long`) associations as compatible types, as gcc and clang do; `long:` next to `long long:` stays valid.
+
 - Fixed: `signed char` is a type of its own, distinct from plain `char` as in gcc and clang: `_Generic((char)0, char: 1, signed char: 2, unsigned char: 3)` selects `1`, `__builtin_types_compatible_p(char, signed char)` is `0`, `int8_t` selects the `signed char` arm, and `signed char *p = char_ptr;` warns with `-Wpointer-sign`.
 
 - Fixed: a `constexpr` struct or union initialized from another constexpr value (`constexpr struct W w = {.p = q};`, `constexpr struct P r = q;`) reads its members from that value in constant expressions, and a global or static initializer may copy one (`struct W s = {.p = q};`) at file scope and in a function. A designator after the whole value still overrides its own member.

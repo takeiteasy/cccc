@@ -1905,9 +1905,6 @@ static Node *funcall(VirtualMachine *vm, Token **rest, Token *tok, Node *fn) {
 //    dispatch macros. The C notion of compatible types keeps qualifiers,
 //    so require them to agree at the top level and down every matched
 //    pointer level.
-//  - TODO(#221): a TY_LONG-vs-TY_LONG pair is never flagged, so a real
-//    `long:` / `long:` duplicate is accepted; is_long_long now tells it from
-//    the `long:` / `long long:` pair the bundled headers use.
 static bool assoc_types_collide(Type *a, Type *b) {
     if (!a || !b)
         return false;
@@ -1916,12 +1913,8 @@ static bool assoc_types_collide(Type *a, Type *b) {
         return false;
     if (a->kind == TY_PTR && b->kind == TY_PTR)
         return assoc_types_collide(a->base, b->base);
-    if (a->kind == TY_LONG && b->kind == TY_LONG)
-        return false;
-    // #1225: honors pointee qualifiers, so the explicit TY_PTR recursion
-    // above is what still lets the long/long-long guard reach every pointer
-    // level (`long *:` / `long long *:`). Both gcc and clang accept
-    // `_Atomic int:` next to `int:` and pick the plain arm.
+    // Both gcc and clang accept `_Atomic int:` next to `int:` and pick the
+    // plain arm.
     return is_compatible_ignoring_atomic(a, b);
 }
 

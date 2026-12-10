@@ -110,3 +110,16 @@ int test_signed_char_distinct(void) {
         return 7;
     return 42;
 }
+
+[[cccc::test(return = 42)]]
+int test_generic_long_and_long_long_arms(void) {
+    long      l  = 0;
+    long long ll = 0;
+    if (_Generic(l, long: 1, long long: 2) != 1)
+        return 1;
+    if (_Generic(ll, long: 1, long long: 2) != 2)
+        return 2;
+    if (_Generic(&ll, long *: 1, long long *: 2) != 2)
+        return 3;
+    return 42;
+}
