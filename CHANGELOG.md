@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: `-Wimplicit-int` no longer fires on a parameter an identifier list names and a declaration list types (`int f(a) char a; {...}`); an unlisted one (`int f(a, b) char a; {...}`) warns at its name. A prototype followed by a K&R definition no longer warns `-Wredundant-decls`, a second K&R definition of the same function is a redefinition error, and `-Wold-style-definition` points at the definition. `int g(a);`, an identifier list with no body, is an error, as in gcc and clang.
+
 - Fixed: `__builtin_object_size` on a member of a `malloc`'d struct (`f->d`, `&f->d[3]`, `&f->n`) resolves to the allocation size minus the member's offset, as gcc and clang do, instead of `(size_t)-1`. A flexible array member of `malloc(sizeof *f + 20)` reports `20`; a subobject query on a non-trailing member is still bounded by the member.
 
 - Changed: `-Wattributes` is on by default, as in gcc and clang, so an ignored attribute is reported without a flag: `cleanup` on a `static` or `extern` declaration, an unfit `transparent_union`, `aligned` or `packed` after a closing brace, and an unknown unscoped attribute. `-Wno-attributes` silences it. `[[gnu::aligned]]` after a function declarator's suffix (`int (*fp)(void) [[gnu::aligned(16)]];`) and `cleanup` on an `extern` declaration now warn too.

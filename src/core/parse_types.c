@@ -773,6 +773,7 @@ static Type *func_params(VirtualMachine *vm, Token **rest, Token *tok,
     Type   head        = {};
     Type  *cur         = &head;
     bool   is_variadic = false;
+    bool   has_ident_list = false;
     Token *attrs_tok   = NULL;
 
     // Open a temporary prototype scope so that each parameter is visible to
@@ -800,9 +801,20 @@ static Type *func_params(VirtualMachine *vm, Token **rest, Token *tok,
 
         VarAttr attr      = {};
         Token  *param_tok = tok;
-        Type   *ty2       = declspec(vm, &tok, tok, &attr);
+        Type   *ty2;
         DeclName dn;
-        ty2 = declarator(vm, &tok, tok, ty2, &dn);
+        // An identifier-list entry: `int` until a declaration list types it.
+        bool ident_entry = tok->kind == TK_IDENT && !is_typename(vm, tok) &&
+                           (equal(tok->next, ",") || equal(tok->next, ")"));
+        if (ident_entry) {
+            has_ident_list = true;
+            dn             = (DeclName){.tok = tok, .pos = tok};
+            ty2            = ty_int;
+            tok            = tok->next;
+        } else {
+            ty2 = declspec(vm, &tok, tok, &attr);
+            ty2 = declarator(vm, &tok, tok, ty2, &dn);
+        }
         ty2 = apply_var_attrs_to_type(vm, ty2, &attr);
         drop_cleanup_attr(vm, ty2, &attr, dn.tok ? dn.tok : param_tok);
         CustomAttrUse *param_uses = NULL;
@@ -898,6 +910,13 @@ static Type *func_params(VirtualMachine *vm, Token **rest, Token *tok,
     ty->params      = head.next;
     ty->is_variadic     = is_variadic;
     ty->is_unprototyped = is_unprototyped;
+    ty->has_ident_list  = has_ident_list;
+    if (has_ident_list && !vm->compiler.in_type_lookahead &&
+        (equal(tok->next, ";") || equal(tok->next, ",") ||
+         equal(tok->next, "=")))
+        error_tok(vm, tok->next,
+                  "a parameter list without types is only allowed in a "
+                  "function definition");
     if (attrs_tok)
         queue_param_attrs(vm, ty->params, attrs_tok);
     *rest = tok->next;

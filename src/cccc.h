@@ -1123,6 +1123,9 @@ struct Type {
     // Defined with an identifier list (`int f(a) char a; {}`): the parameter
     // types are the declared ones, but callers still promote arguments.
     bool is_knr_def           : 1;
+    // Declared with an identifier list (`f(a, b)`): the entries not typed by
+    // a declaration list default to `int`.
+    bool has_ident_list       : 1;
     bool is_maybe_unused      : 1;
     bool is_deprecated        : 1;
     bool is_noreturn          : 1;

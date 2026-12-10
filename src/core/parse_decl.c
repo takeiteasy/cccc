@@ -1042,7 +1042,7 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
         // GNU lets a non-inline definition replace a gnu_inline one.
         bool replaces_gnu_inline = fn->is_definition && fn->is_gnu_inline &&
                                    defines_body && !attr->is_inline;
-        if (fn->is_definition && equal(tok, "{") && !replaces_gnu_inline)
+        if (fn->is_definition && defines_body && !replaces_gnu_inline)
             error_tok(vm, tok, "redefinition of %s", name_str);
         if (!fn->is_static && attr->is_static && !replaces_gnu_inline)
             error_tok(vm, dn.tok,
@@ -1055,11 +1055,11 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
             obj_fn_mut(vm, fn)->refs      = (StringArray){0};
         }
         if (!adopted && !fn->is_implicit && !fn->is_definition &&
-            found.visible_ty && !equal(tok, "{") &&
+            found.visible_ty && !defines_body &&
             (vm->compiler.warnings & CCCC_WARN_REDUNDANT_DECLS))
             warn_tok(vm, dn.tok, CCCC_WARN_REDUNDANT_DECLS,
                      "redundant redeclaration of '%s'", fn->name);
-        fn->is_definition    = fn->is_definition || equal(tok, "{");
+        fn->is_definition    = fn->is_definition || defines_body;
         fn->is_maybe_unused |= ty->is_maybe_unused;
         fn->is_deprecated   |= ty->is_deprecated;
         fn->is_noreturn     |= ty->is_noreturn;
@@ -1079,7 +1079,7 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
     } else {
         fn                = new_gvar_at(vm, dn.tok, ty);
         fn->is_function   = true;
-        fn->is_definition = equal(tok, "{");
+        fn->is_definition = defines_body;
         fn->is_static =
             attr->is_static || (attr->is_inline && !attr->is_extern);
         fn->is_inline = attr->is_inline;
@@ -1195,10 +1195,15 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
     // slot).
     if ((vm->compiler.warnings & CCCC_WARN_OLD_STYLE_DEFINITION) &&
         !equal(tok, "{") && tok->kind != TK_EOF && is_typename(vm, tok))
-        warn_tok(vm, fn->tok, CCCC_WARN_OLD_STYLE_DEFINITION,
+        warn_tok(vm, dn.tok, CCCC_WARN_OLD_STYLE_DEFINITION,
                  "old-style (K&R) function definition");
     bool had_knr_list =
         !equal(tok, "{") && tok->kind != TK_EOF && is_typename(vm, tok);
+    int  nparams = 0;
+    for (Type *p = ty->params; p; p = p->next)
+        nparams++;
+    bool *knr_typed = arena_alloc(&vm->compiler.parser_arena, nparams + 1);
+    memset(knr_typed, 0, nparams + 1);
     while (!equal(tok, "{") && tok->kind != TK_EOF && is_typename(vm, tok)) {
         VarAttr knr_attr = {};
         Type   *basety   = declspec(vm, &tok, tok, &knr_attr);
@@ -1208,9 +1213,11 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
             if (knr_dn.tok) {
                 char *pname = knr_dn.tok->loc;
                 int   plen  = knr_dn.tok->len;
-                for (Type *p = ty->params; p; p = p->next) {
+                int idx = 0;
+                for (Type *p = ty->params; p; p = p->next, idx++) {
                     if (p->param_name && p->param_name->len == plen &&
                         !memcmp(p->param_name->loc, pname, plen)) {
+                        knr_typed[idx]    = true;
                         Token *saved_name = p->param_name;
                         Token *saved_pos  = p->param_name_pos;
                         Type  *saved_next = p->next;
@@ -1226,6 +1233,15 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
                 break;
         }
         tok = skip(vm, tok, ";");
+    }
+
+    if (ty->has_ident_list) {
+        int idx = 0;
+        for (Type *p = ty->params; p; p = p->next, idx++)
+            if (!knr_typed[idx] && p->param_name)
+                warn_tok(vm, p->param_name, CCCC_WARN_IMPLICIT_INT,
+                         "type of '%.*s' defaults to 'int'",
+                         p->param_name->len, p->param_name->loc);
     }
 
     if (had_knr_list) {
