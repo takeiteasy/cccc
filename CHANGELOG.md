@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: the pointer-mismatch checks apply to an array or function that converts to a pointer, so `int *p = long_array;`, `take(const_int_array)` and `char *a[2]` to `const char **` are diagnosed as in gcc and clang. A string literal still converts to `char *` without a warning.
+
 - Fixed: the VM places an object declared `aligned(N)` or `_Alignas(N)` at `N` up to a page (4096 bytes), where it used to place anything above 64 at 64: globals, thread-locals, locals and a by-value parameter's copy (`&x % 128` was `64` for an `aligned(128)` parameter).
 
 - Changed: a pointer conversion that discards a qualifier one level down or changes `_Atomic` is an `-Wincompatible-pointer-types` error, as in gcc: `char **` to `const char **` (and back), `_Atomic int *` to `int *`, and a function pointer whose parameters differ in a qualifier (`void (*)(const int *)` to `void (*)(int *)`). `-Wdiscarded-qualifiers` is on by default and sees through an array pointee (`const int (*)[3]` to `int (*)[3]`).

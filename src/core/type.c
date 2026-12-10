@@ -1395,6 +1395,17 @@ void warn_implicit_conversion(VirtualMachine *vm, Node *expr, Type *to,
         !vm->compiler.in_type_lookahead)
         error_tok(vm, tok, "vector values are not supported");
 
+    // An array or function operand converts to a pointer first.
+    if (to->kind == TY_PTR && from->kind == TY_ARRAY && from->base) {
+        // A string literal is writable as far as the types go.
+        bool literal = expr->kind == ND_VAR && expr->var &&
+                       expr->var->is_string_literal;
+        from = pointer_to(vm, literal ? unqualified(vm, from->base)
+                                      : from->base);
+    }
+    else if (to->kind == TY_PTR && from->kind == TY_FUNC)
+        from = pointer_to(vm, from);
+
     // Check for discarded qualifiers in pointer assignments (e.g. const char*
     // -> char*). This must come before the early return for same-kind types
     // below.

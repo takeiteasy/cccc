@@ -6,23 +6,19 @@
 // spells that one type. Spelled inline at each use, two copies of the same
 // struct are different types to the host compiler and `p[k++] = p[i]` fails.
 
+static struct {
+    int   loc;
+    void *fn;
+} buf[4];
 typedef struct {
-    int pad;
-    struct {
-        int   loc;
-        void *fn;
-    }  *p;
-    int n;
+    int                pad;
+    __typeof__(buf[0]) *p;
+    int                n;
 } C;
 
 typedef struct {
     C c;
 } VM;
-
-static struct {
-    int   loc;
-    void *fn;
-} buf[4];
 
 int main(void) {
     VM  v          = {0};

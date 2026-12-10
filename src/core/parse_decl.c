@@ -2187,7 +2187,7 @@ static void declare_builtin_functions(VirtualMachine *vm) {
 
     // setjmp(jmp_buf) -> int
     // jmp_buf is an array type, but we'll treat it as a pointer for now.
-    // The pointee type here (long) is just the VM-side parameter shape;
+    // The pointee type here (void) is just the VM-side parameter shape;
     // it does not need to (and, under -c=native, must not -- see #1054)
     // agree with the real host jmp_buf ABI. serialize_type.c suppresses the
     // implicit cast to `long *` at each of these four call sites and
@@ -2196,13 +2196,13 @@ static void declare_builtin_functions(VirtualMachine *vm) {
     // `long long[40]` -- sized to cover every supported host's real
     // sizeof(jmp_buf) (see that header's comment).
     Type *setjmp_ty             = func_type(vm, ty_int);
-    setjmp_ty->params           = pointer_to(vm, ty_long);
+    setjmp_ty->params           = pointer_to(vm, ty_void);
     vm->compiler.builtin_setjmp = new_gvar(vm, "setjmp", 6, setjmp_ty);
     vm->compiler.builtin_setjmp->is_definition = false;
 
     // longjmp(jmp_buf, int) -> void (noreturn)
     Type *longjmp_ty             = func_type(vm, ty_void);
-    longjmp_ty->params           = pointer_to(vm, ty_long);
+    longjmp_ty->params           = pointer_to(vm, ty_void);
     longjmp_ty->params->next     = copy_type(vm, ty_int);
     vm->compiler.builtin_longjmp = new_gvar(vm, "longjmp", 7, longjmp_ty);
     vm->compiler.builtin_longjmp->is_definition = false;
