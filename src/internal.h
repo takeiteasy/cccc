@@ -90,12 +90,13 @@ static inline bool obj_is_inline_only(const Obj *fn) {
 // CCCC_FFI_TOKEN_BASE).
 #define CCCC_FFI_TOKEN_BASE (-0x4a434380LL)
 
-// #1136: widest alignment the data-segment / TLS-template allocator (and
-// the TLS per-thread/per-copy base allocation) will honour -- the widest
-// alignment any type requests today (64 bytes). An explicit
-// _Alignas(N) with N > this is placed at this alignment, not N; see
-// cc_effective_align() (src/core/codegen_emit.c) and docs/vm.md.
-#define CCCC_MAX_DATA_ALIGN 64
+// Widest alignment the VM places an object at: a page, which the data and
+// TLS segments (page-aligned) and the frame padding all cover. A larger
+// `aligned(N)`/`_Alignas(N)` is placed at this alignment.
+#define CCCC_MAX_DATA_ALIGN 4096
+
+// Alignment of the by-value return buffers.
+#define CCCC_RETURN_BUFFER_ALIGN 64
 
 // Storage held for a global declared with an incomplete type in an incremental
 // unit, so a later unit can size it without moving it.
@@ -222,7 +223,7 @@ static inline bool obj_is_inline_only(const Obj *fn) {
 // rounded up to (0 = none, 1..3 = 16/32/64), above the rd byte of LEA3's
 // operand word.
 #define LEA3_ALIGN_SHIFT 9
-#define LEA3_ALIGN_MASK  7
+#define LEA3_ALIGN_MASK  15
 
 static inline long long cc_align_up_ll(long long v, long long a) {
     return (v + a - 1) & ~(a - 1);

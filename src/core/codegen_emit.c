@@ -67,13 +67,7 @@ void check_data_capacity(VirtualMachine *vm, long long needed) {
 // this also guards against obj_align/ty_align == 0 (extern/incomplete/
 // tentative decls can plausibly carry either as unset), which would
 // otherwise collapse the round-up mask to 0 and clobber offset 0. Capped at
-// CCCC_MAX_DATA_ALIGN (64). An explicit _Alignas(N) with N > 64 is accepted
-// by the parser but only gets 64-byte placement from this allocator, not
-// the full N -- a documented limitation (see docs/vm.md), not a silent
-// truncation bug: the object is still more correctly placed than the
-// pre-#1136 hardcoded 8-byte rounding.
-// TODO: raise the cap or reject N > 64 with a diagnostic
-// (https://todo.sr.ht/~takeiteasy/cccc/1902).
+// CCCC_MAX_DATA_ALIGN.
 int cc_effective_align(int obj_align, int ty_align) {
     int a = obj_align > ty_align ? obj_align : ty_align;
     if (a < 8)

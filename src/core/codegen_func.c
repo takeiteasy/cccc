@@ -448,12 +448,9 @@ void cc_alloc_return_buffer_pool(VirtualMachine *vm) {
     if (vm->compiler.return_buffer_pool[0] != NULL)
         return;
     for (int i = 0; i < RETURN_BUFFER_POOL_SIZE; i++) {
-        // #1136: align to CCCC_MAX_DATA_ALIGN, not a hardcoded 8 -- this
-        // pool backs by-value struct/union/wide-_BitInt returns, which need
-        // the wider boundary just as much as a global of the same type would.
         long long offset = vm->data_ptr - vm->data_seg;
-        offset           = (offset + (CCCC_MAX_DATA_ALIGN - 1)) &
-                           ~(long long)(CCCC_MAX_DATA_ALIGN - 1);
+        offset           = (offset + (CCCC_RETURN_BUFFER_ALIGN - 1)) &
+                           ~(long long)(CCCC_RETURN_BUFFER_ALIGN - 1);
         check_data_capacity(vm, offset + vm->compiler.return_buffer_size);
         vm->data_ptr                          = vm->data_seg + offset;
         vm->compiler.return_buffer_pool[i]    = vm->data_ptr;

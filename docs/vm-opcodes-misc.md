@@ -84,7 +84,7 @@ so re-stating it as a pragma in the temporary source would be redundant.
 |--------|-------------|
 | `RETBUF` | Return the next buffer from the rotating pool (for non-scalar returns) |
 
-The pool itself (`alloc_return_buffer_pool`, `src/core/codegen_func.c`) is allocated in the data segment at `CCCC_MAX_DATA_ALIGN` (64-byte) alignment. Host functions that return a struct by value write into the same pool.
+The pool itself (`alloc_return_buffer_pool`, `src/core/codegen_func.c`) is allocated in the data segment at `CCCC_RETURN_BUFFER_ALIGN` (64-byte) alignment. Host functions that return a struct by value write into the same pool.
 
 A registered FFI cfunc (`cc_register_cfunc`) must honor this convention on
 both ends, not just the host C ABI's own: a struct/union argument arrives as
