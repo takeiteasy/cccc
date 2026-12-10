@@ -876,6 +876,55 @@ static void validate_main_signature(VirtualMachine *vm, Obj *fn) {
                  "second parameter of 'main' should be 'char **'");
 }
 
+// The `#pragma GCC optimize` / `target` options in effect at the function's
+// name become attributes ahead of its own, which take precedence.
+static void apply_gcc_options(VirtualMachine *vm, Obj *fn, Token *name) {
+    const PragmaOpt *chain = tok_state(name)->gcc_opts;
+    if (!chain)
+        return;
+    int n = 0;
+    for (const PragmaOpt *o = chain; o; o = o->prev)
+        n++;
+    const PragmaOpt **oldest_first = alloca(n * sizeof *oldest_first);
+    int total = n;
+    for (const PragmaOpt *o = chain; o; o = o->prev)
+        oldest_first[--n] = o;
+
+    char  *optimize = NULL, *target = NULL;
+    size_t optimize_len = 0, target_len = 0;
+    FILE  *opt_f = open_memstream(&optimize, &optimize_len);
+    FILE  *tgt_f = open_memstream(&target, &target_len);
+    bool   any_optimize = false, any_target = false;
+    for (int i = 0; i < total; i++) {
+        const PragmaOpt *o = oldest_first[i];
+        if (o->is_target) {
+            fprintf(tgt_f, "%s%s", any_target ? "," : "", o->text);
+            any_target = true;
+        } else {
+            fprintf(opt_f, "%s%s", any_optimize ? ", " : "", o->text);
+            any_optimize = true;
+        }
+    }
+    fclose(opt_f);
+    fclose(tgt_f);
+
+    OpaqueAttr *region = NULL, **tail = &region;
+    if (any_optimize) {
+        *tail = arena_alloc(&vm->compiler.parser_arena, sizeof **tail);
+        (*tail)->text = arena_format(vm, "__CCCC_OPTIMIZE(%s)", optimize);
+        tail          = &(*tail)->next;
+    }
+    if (any_target) {
+        *tail = arena_alloc(&vm->compiler.parser_arena, sizeof **tail);
+        (*tail)->text =
+            arena_format(vm, "__attribute__((target(\"%s\")))", target);
+    }
+    free(optimize);
+    free(target);
+    obj_attr_mut(vm, fn)->opaque =
+        cc_opaque_merge(vm, region, obj_attr(fn)->opaque);
+}
+
 Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
     if (attr->is_constexpr)
         error_tok(vm, tok,
@@ -1232,6 +1281,7 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
     // only a real definition ever reaches this point, so this can't
     // wrongly mark a prototype.
     fn->is_definition = true;
+    apply_gcc_options(vm, fn, dn.tok);
     tok               = skip(vm, tok, "{");
 
     // Reset cleanup-scope ancestry for this function body. The ++/-- pairs in

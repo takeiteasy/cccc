@@ -5648,6 +5648,27 @@ static int init_order_key(Obj *fn) {
     return prio == CCCC_NO_INIT_PRIORITY ? INT_MAX : prio;
 }
 
+// `__CCCC_OPTIMIZE(...)` is `optimize` where the host has it (clang does not).
+static bool uses_optimize_attr(Obj *prog) {
+    for (Obj *obj = prog; obj; obj = obj->next)
+        for (const OpaqueAttr *o = obj_attr(obj)->opaque; o; o = o->next)
+            if (strstr(o->text, "__CCCC_OPTIMIZE"))
+                return true;
+    return false;
+}
+
+static void serialize_optimize_preamble(FILE *f) {
+    fputs("#if defined(__has_attribute)\n"
+          "#if __has_attribute(optimize)\n"
+          "#define __CCCC_OPTIMIZE(...) __attribute__((optimize(__VA_ARGS__)))\n"
+          "#endif\n"
+          "#endif\n"
+          "#ifndef __CCCC_OPTIMIZE\n"
+          "#define __CCCC_OPTIMIZE(...)\n"
+          "#endif\n\n",
+          f);
+}
+
 static void serialize_init_dispatch_preamble(FILE *f) {
     fputs("#if defined(__APPLE__) && !defined(__clang__)\n"
           "#define __CCCC_CTOR\n"
@@ -5833,6 +5854,8 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
             obj_attr(obj)->init_priority != CCCC_NO_INIT_PRIORITY;
     if (ctx.init_dispatch)
         serialize_init_dispatch_preamble(f);
+    if (uses_optimize_attr(prog))
+        serialize_optimize_preamble(f);
 
     // Re-emit libraries queued via #pragma cccc link() using CCCC's own
     // spelling, so the queue round-trips if this output is ever re-fed to

@@ -23,7 +23,7 @@ Status: **yes** has full semantics, **~** is parsed and mostly informational.
 | `sentinel`, `alloc_size`, `designated_init` | GNU | yes | [attributes-gnu.md](attributes-gnu.md) |
 | `pure`, `const` | GNU | yes | An unused call is skipped; forwarded under `-c=native` ([attributes-gnu.md](attributes-gnu.md#pure-and-const)) |
 | `malloc` | GNU | ~ | No VM effect; forwarded under `-c=native` ([attributes-gnu.md](attributes-gnu.md#malloc)) |
-| `optimize(...)` | GNU, CCCC | ~ | Syntax-checked, then ignored with a warning |
+| `optimize(...)` | GNU, CCCC | ~ | Syntax-checked, then ignored in the VM with a warning; forwarded to gcc |
 | `unsequenced`, `reproducible` | C23, `gnu::`, GNU | ~ | Placement-checked, no effect ([attributes-gnu.md](attributes-gnu.md#unsequenced-and-reproducible)) |
 | `assume(e)` | GNU, `gnu::`, `clang::` | yes | Optimizer hint: `[[gnu::assume(n > 0)]];` type-checks `e` and does not evaluate it |
 | any other `__attribute__`, `gnu::` or `clang::` name | GNU, clang | no | An error; `__has_attribute` is 0 |

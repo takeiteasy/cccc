@@ -3028,7 +3028,10 @@ Token *attr_optimize(VirtualMachine *vm, Token *tok, const AttrSite *site,
                   "optimize attribute requires a level argument, "
                   "e.g. [[cccc::optimize(2)]] or "
                   "[[cccc::optimize(\"O2\")]]");
-    return parse_optimize_attr(vm, tok, ty, attr);
+    Token *end = parse_optimize_attr(vm, tok, ty, attr);
+    if (attr && !vm->compiler.in_type_lookahead)
+        add_opaque(vm, attr, "__CCCC_OPTIMIZE", tok, end, "");
+    return end;
 }
 
 // Scope-exit callback.

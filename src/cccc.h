@@ -807,6 +807,14 @@ enum {
 };
 const char *cccc_visibility_name(int kind);
 
+// One `#pragma GCC optimize` / `target` string. The options in effect are a
+// chain, newest first, shared by every token and stack entry that sees it.
+typedef struct PragmaOpt {
+    const struct PragmaOpt *prev;
+    bool                    is_target;
+    const char             *text;
+} PragmaOpt;
+
 // Diagnostic and pack state stamped by the preprocessor.
 // Immutable once stamped and shared by the tokens of a run
 // (cc_stamp_token_state).
@@ -821,6 +829,8 @@ typedef struct TokenState {
     int pack_align;
     // Effective `#pragma GCC visibility` (CCCC_VIS_*).
     unsigned char visibility;
+    // Effective `#pragma GCC optimize` / `target` options.
+    const PragmaOpt *gcc_opts;
 } TokenState;
 
 typedef struct TokenRare {
@@ -3190,6 +3200,13 @@ typedef struct Compiler {
     unsigned char *visibility_stack;
     int            visibility_depth;
     int            visibility_cap;
+
+    // `#pragma GCC push_options/pop_options`: the options in effect and the
+    // saved ones.
+    const PragmaOpt  *gcc_opts_cur;
+    const PragmaOpt **gcc_opts_stack;
+    int               gcc_opts_depth;
+    int               gcc_opts_cap;
 
     // Diagnostic output format
     bool diagnostic_json; // --json (general JSON output flag)

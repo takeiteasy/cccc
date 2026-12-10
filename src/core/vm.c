@@ -1555,6 +1555,7 @@ void cc_destroy(VirtualMachine *vm) {
     if (vm->compiler.pack_stack)
         free(vm->compiler.pack_stack);
     free(vm->compiler.visibility_stack);
+    free(vm->compiler.gcc_opts_stack);
 
     // Free comptime/emit context stack
     if (vm->compiler.ctx_stack)

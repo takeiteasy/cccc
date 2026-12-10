@@ -859,6 +859,19 @@ static bool is_pragma_visibility(Token *hash) {
            equal(tok->next->next, "visibility");
 }
 
+// Returns true for `#pragma GCC optimize`, `target` and the `*_options`
+// pragmas. The serializer prints the options on each function defined in the
+// region, so replaying the pragma would scope nothing.
+static bool is_pragma_gcc_options(Token *hash) {
+    Token *tok = hash->next;
+    if (!tok || !equal(tok, "pragma") || !equal(tok->next, "GCC"))
+        return false;
+    Token *name = tok->next->next;
+    return equal(name, "optimize") || equal(name, "target") ||
+           equal(name, "push_options") || equal(name, "pop_options") ||
+           equal(name, "reset_options");
+}
+
 // Returns true for `#pragma omp ...`. It is ignored, and replaying it at file
 // scope would hoist a statement pragma out of its function.
 static bool is_pragma_omp(Token *hash) {
@@ -6015,6 +6028,105 @@ static Token *pragma_visibility(VirtualMachine *vm, Token *tok, Token *name) {
               "after '#pragma GCC visibility'");
 }
 
+static void gcc_opts_append(VirtualMachine *vm, bool is_target,
+                            const char *text) {
+    PragmaOpt *opt =
+        arena_alloc(&vm->compiler.parser_arena, sizeof(PragmaOpt));
+    opt->prev                = vm->compiler.gcc_opts_cur;
+    opt->is_target           = is_target;
+    opt->text                = text;
+    vm->compiler.gcc_opts_cur = opt;
+}
+
+// `#pragma GCC optimize("O2", ...)` / `target("avx2", ...)`: each string is
+// added to the options in effect.
+static Token *gcc_option_strings(VirtualMachine *vm, Token *name,
+                                 bool is_target) {
+    Token *p = name->next;
+    if (p->at_bol || !equal(p, "("))
+        error_tok(vm, name, "expected '(' after '#pragma GCC %.*s'",
+                  name->len, name->loc);
+    p = p->next;
+    for (;;) {
+        char *text = NULL;
+        if (p->at_bol || p->kind == TK_EOF)
+            error_tok(vm, name, "unterminated '#pragma GCC %.*s'", name->len,
+                      name->loc);
+        if (p->kind == TK_STR) {
+            // Source spelling for optimize; the bare string for target, whose
+            // strings are joined into one.
+            const char *s = tok_lit(p)->str;
+            if (is_target)
+                text = arena_strdup(vm, s);
+            else
+                text = arena_format(vm, "\"%s\"", s);
+        } else if (!is_target && (p->kind == TK_NUM || p->kind == TK_PP_NUM)) {
+            text = arena_strndup(vm, p->loc, p->len);
+        } else {
+            error_tok(vm, p, "expected a string%s in '#pragma GCC %.*s'",
+                      is_target ? "" : " or a number", name->len, name->loc);
+        }
+        gcc_opts_append(vm, is_target, text);
+        p = p->next;
+        if (!p->at_bol && equal(p, ",")) {
+            p = p->next;
+            continue;
+        }
+        break;
+    }
+    if (p->at_bol || !equal(p, ")"))
+        error_tok(vm, p, "expected ')' in '#pragma GCC %.*s'", name->len,
+                  name->loc);
+    return skip_line(vm, p->next);
+}
+
+// `#pragma GCC optimize` / `target` / `push_options` / `pop_options` /
+// `reset_options`: the options in effect ride on the tokens (TokenState), and
+// the serializer prints them on each function defined in the region.
+static Token *pragma_gcc_options(VirtualMachine *vm, Token *tok, Token *name) {
+    if (equal(name, "optimize") || equal(name, "target"))
+        return gcc_option_strings(vm, name, equal(name, "target"));
+    if (equal(name, "reset_options")) {
+        vm->compiler.gcc_opts_cur = NULL;
+        return skip_line(vm, name->next);
+    }
+    if (equal(name, "pop_options")) {
+        if (vm->compiler.gcc_opts_depth == 0)
+            error_tok(vm, name,
+                      "'#pragma GCC pop_options' with no matching "
+                      "push_options");
+        vm->compiler.gcc_opts_cur =
+            vm->compiler.gcc_opts_stack[--vm->compiler.gcc_opts_depth];
+        return skip_line(vm, name->next);
+    }
+    if (vm->compiler.gcc_opts_depth >= vm->compiler.gcc_opts_cap) {
+        vm->compiler.gcc_opts_cap =
+            vm->compiler.gcc_opts_cap ? vm->compiler.gcc_opts_cap * 2 : 4;
+        vm->compiler.gcc_opts_stack =
+            realloc(vm->compiler.gcc_opts_stack,
+                    vm->compiler.gcc_opts_cap * sizeof(PragmaOpt *));
+    }
+    vm->compiler.gcc_opts_stack[vm->compiler.gcc_opts_depth++] =
+        vm->compiler.gcc_opts_cur;
+    (void)tok;
+    return skip_line(vm, name->next);
+}
+
+// `#pragma clang attribute push/pop` applies an attribute to every matching
+// declaration; a system header's is ignored, a user's is refused.
+static Token *pragma_clang_attribute(VirtualMachine *vm, Token *tok,
+                                     Token *name) {
+    if (!name->file || !name->file->is_system_header)
+        error_tok(vm, name,
+                  "'#pragma clang attribute' is not supported: write the "
+                  "attribute on each declaration");
+    (void)tok;
+    Token *t = name->next;
+    while (t->kind != TK_EOF && !t->at_bol)
+        t = t->next;
+    return t;
+}
+
 static char *resolve_comptime_include_path(VirtualMachine *vm,
                                            Token *start_tok, char *filename,
                                            int filename_len, bool is_dquote);
@@ -6179,7 +6291,13 @@ static const BuiltinPragma BUILTIN_PRAGMAS[] = {
     {NULL, "comptime", pragma_removed},
     {"GCC", "diagnostic", pragma_diagnostic},
     {"GCC", "visibility", pragma_visibility},
+    {"GCC", "optimize", pragma_gcc_options},
+    {"GCC", "target", pragma_gcc_options},
+    {"GCC", "push_options", pragma_gcc_options},
+    {"GCC", "pop_options", pragma_gcc_options},
+    {"GCC", "reset_options", pragma_gcc_options},
     {"clang", "diagnostic", pragma_diagnostic},
+    {"clang", "attribute", pragma_clang_attribute},
     {"cccc", "comptime", pragma_comptime},
     {"cccc", "emit", pragma_emit},
     {"cccc", "shared", pragma_shared},
@@ -6761,7 +6879,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                  cc_file_is_cccc_only(vm, start->file->name)) &&
                 !(_ac && _ac->type == CTX_COMPTIME) && !is_pragma_cccc(start) &&
                 !is_pragma_pack(start) && !is_pragma_visibility(start) &&
-                !is_pragma_omp(start) &&
+                !is_pragma_gcc_options(start) && !is_pragma_omp(start) &&
                 !(pp_directive(tok) == PP_PRAGMA &&
                   find_pragma_handler(vm, tok->next))) {
                 char *_ac_line =

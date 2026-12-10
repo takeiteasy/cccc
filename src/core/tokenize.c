@@ -989,7 +989,8 @@ void cc_stamp_token_state(VirtualMachine *vm, Token *tok) {
     const TokenState *cur      = vm->compiler.token_state_cur;
     if (!cur || cur->diag_warnings != warnings || cur->diag_werror != werror ||
         cur->pack_align != vm->compiler.pack_cur ||
-        cur->visibility != vm->compiler.visibility_cur) {
+        cur->visibility != vm->compiler.visibility_cur ||
+        cur->gcc_opts != vm->compiler.gcc_opts_cur) {
         TokenState *fresh =
             arena_alloc(&vm->compiler.parser_arena, sizeof(TokenState));
         fresh->diag_warnings         = warnings;
@@ -997,6 +998,7 @@ void cc_stamp_token_state(VirtualMachine *vm, Token *tok) {
         fresh->diag_stamped          = true;
         fresh->pack_align            = vm->compiler.pack_cur;
         fresh->visibility            = vm->compiler.visibility_cur;
+        fresh->gcc_opts              = vm->compiler.gcc_opts_cur;
         cur                          = fresh;
         vm->compiler.token_state_cur = cur;
     }

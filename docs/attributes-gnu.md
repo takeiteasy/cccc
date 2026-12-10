@@ -6,7 +6,7 @@ Purity, optimization, sentinel, allocation, designated-init and unavailable attr
 |---|---|---|---|
 | `pure` | An unused call is skipped | Forwarded to the host `cc` | `-Wattributes` on a `void` function |
 | `const` | An unused call is skipped | Forwarded | `-Wattributes` on a `void` function |
-| `optimize(...)` | Ignored with `-Wignored-features` | Use `-c=native -O<n>` instead | |
+| `optimize(...)` | Ignored with `-Wignored-features` | Forwarded where the host has it (gcc); clang ignores it | |
 | `sentinel`, `sentinel(N)` | Call-site check | | `-Wsentinel` (in `-Wall`) |
 | `alloc_size(n)`, `alloc_size(n,m)` | Marks heap allocators for `__builtin_object_size` | | |
 | `malloc` | None | Forwarded | |
@@ -48,7 +48,7 @@ int (*hash)(int) [[reproducible]];
 
 ## `optimize`
 
-Syntax-checked, then ignored with `-Wignored-features`, because there is no optimiser. A malformed argument is still an error.
+Syntax-checked, then ignored in the VM with `-Wignored-features`, because there is no optimiser. `-m` and `-c=native` forward it to hosts that have the attribute (gcc) and drop it on those that do not (clang). A malformed argument is still an error.
 
 | Spelling | Accepts |
 |---|---|

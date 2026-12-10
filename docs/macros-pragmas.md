@@ -107,6 +107,8 @@ headers. Comptime function bodies ignore handled pragmas.
 | `#pragma cccc end` | Closes a `comptime`, `suite` or `reader` block |
 | `#pragma once`, `#pragma pack` | |
 | `#pragma GCC visibility push(kind)` / `pop` | [Visibility regions](#visibility-regions) |
+| `#pragma GCC optimize`, `target`, `push_options`, `pop_options`, `reset_options` | [Option regions](#option-regions) |
+| `#pragma clang attribute` | Error in a user file |
 
 ## Visibility regions
 
@@ -132,4 +134,32 @@ __attribute__((visibility("hidden"))) void g(void);
 | Redeclaration outside the region | Keeps the visibility of the first declaration |
 | `pop` without `push`, or an unknown kind | Error |
 
-Other pragmas cccc does not know are replayed at the top of the lowered output, so one that scopes a region (`push_options`/`pop_options`, `clang attribute push`) has no effect there.
+## Option regions
+
+`#pragma GCC optimize("O2", ...)` and `target("avx2", ...)` add to the options in effect; `push_options` saves them, `pop_options` restores them and `reset_options` clears them. The lowered C carries the options as attributes on each function *defined* in the region, `static` ones included:
+
+```c
+#pragma GCC push_options
+#pragma GCC optimize("O0")
+int f(void) { return 1; }
+#pragma GCC pop_options
+```
+
+```c
+__CCCC_OPTIMIZE("O0") int f(void);
+__CCCC_OPTIMIZE("O0") int f(void) { return 1; }
+```
+
+| Case | Result |
+|---|---|
+| Function with its own `optimize` or `target` attribute | Its own wins |
+| Variables, types | Unaffected |
+| VM | Ignored |
+| `__CCCC_OPTIMIZE` on a host without the `optimize` attribute (clang) | Nothing, with no warning |
+| `pop_options` without `push_options` | Error |
+
+`target` does not change the feature macros the code after it is preprocessed with.
+
+`#pragma clang attribute` is an error in a user file; write the attribute on each declaration.
+
+Other pragmas cccc does not know are replayed at the top of the lowered output, so one that scopes a region has no effect there.
