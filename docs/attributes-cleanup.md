@@ -28,9 +28,9 @@ __typeof__(c) e;                         // no cleanup: not inherited
 int v[n] __attribute__((cleanup(rel)));  // VLA: rel(&v), a pointer to the array
 ```
 
-As in GCC, the attribute is ignored on a typedef, struct member, parameter,
-function, global or `static` local (`-Wattributes` warns `'cleanup' attribute
-ignored`). In a type-name (cast, compound literal, `sizeof`, `typeof`), or as
+The attribute is ignored on a typedef, struct member, parameter, function,
+global, `extern` declaration or `static` local (`-Wattributes` warns
+`'cleanup' attribute ignored`). In a type-name (cast, compound literal, `sizeof`, `typeof`), or as
 a C23 `[[gnu::cleanup(fn)]]` after the type specifier or a `*`, it applies to
 the type and is ignored (`'cleanup' attribute does not apply to types`).
 

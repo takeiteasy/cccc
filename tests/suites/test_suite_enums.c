@@ -29,7 +29,7 @@ enum BigVal : long long {
 
 // --- Forward declaration with underlying type, then definition ---
 enum Fwd : int;
-enum Fwd { FWD_A = 10, FWD_B = 20 };
+enum Fwd : int { FWD_A = 10, FWD_B = 20 };
 
 // --- Plain int-sized enum still works (no underlying type) ---
 enum Plain { P_X = 7, P_Y = 42 };
@@ -428,20 +428,9 @@ enum tc_1175_wide_unsigned64 { TC_1175_WU64 = 0x7FFFFFFF00000000ULL };
 enum tc_1175_small { TC_1175_SMALL = 1 };
 enum tc_1175_neg { TC_1175_NEG = -1 };
 
-// #1205 regression: a body with no `: type` of its own, completing a
-// forward declaration that HAD one, must adopt the forward declaration's
-// fixed base rather than let #1205's own selection guess from the
-// enumerator values -- gcc-16/clang both reject this exact program
-// outright (C23 6.7.2.2p4 requires a redeclaration to repeat the fixed
-// type), so CCCC's behavior here is unconstrained by the standard, but it
-// must not silently flip from signed to unsigned relative to what a
-// forward declaration already fixed (a real regression #1205 introduced
-// before this guard: `enum E : int;` then `enum E { A = 1 };` used to stay
-// signed by coincidence pre-#1205, since the default was signed `int`
-// too -- post-#1205 the body's own all-non-negative selection would have
-// silently made it unsigned instead, contradicting the declared `: int`).
+// A definition repeating the forward declaration's fixed type stays signed.
 enum tc_1205_fwd_decl : int;
-enum tc_1205_fwd_decl { TC_1205_FWD = 1 };
+enum tc_1205_fwd_decl : int { TC_1205_FWD = 1 };
 
 [[cccc::test(return = 42)]]
 int test_wide_enum_underlying_type(void) {
@@ -573,6 +562,23 @@ void test_packed_enum_round_trip(void) {
     enum PkSignedByte n = PK_NEG;
     AssertEq(s, 40000);
     AssertEq(n, -1);
+}
+
+#define BODY_T(x)                                                              \
+    _Generic(x, int: 1, unsigned: 2, long: 3, unsigned long: 4, default: 0)
+enum BodyInt { BI_A = 0x7fffffff, BI_B, BI_TY = BODY_T(BI_B) * 10 + sizeof(BI_B) };
+enum BodyUnsigned { BU_A = 0xfffffffeu, BU_B, BU_TY = BODY_T(BU_B) * 10 + sizeof(BU_B) };
+enum BodyUnsignedWide { BW_A = 0xffffffffu, BW_B, BW_TY = BODY_T(BW_B) * 10 + sizeof(BW_B) };
+enum BodyUnsignedFits { BF_A = 5u, BF_TY = BODY_T(BF_A) * 10 + sizeof(BF_A) };
+enum BodyLong { BL_A = 0x80000000L, BL_TY = BODY_T(BL_A) * 10 + sizeof(BL_A) };
+
+[[cccc::test]]
+void test_enumerator_type_inside_body(void) {
+    AssertEq(BI_TY, 38);
+    AssertEq(BU_TY, 24);
+    AssertEq(BW_TY, 48);
+    AssertEq(BF_TY, 14);
+    AssertEq(BL_TY, 38);
 }
 
 #pragma cccc suite end

@@ -3500,7 +3500,17 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
                 // `unsigned int` there (matching gcc-16/clang), but
                 // C17/C23 6.7.2.2p3 still types each enumerator identifier
                 // `int`, not the enum's own compatible type.
-                if (sc->enum_ty->enum_members_are_int) {
+                EnumConstant *open_ec = NULL;
+                if (type_agg(sc->enum_ty)->enum_in_body) {
+                    for (open_ec = type_agg(sc->enum_ty)->enum_constants;
+                         open_ec; open_ec = open_ec->next)
+                        if (!strncmp(open_ec->name, tok->loc, tok->len) &&
+                            !open_ec->name[tok->len])
+                            break;
+                }
+                if (open_ec && open_ec->body_ty) {
+                    num->ty = open_ec->body_ty;
+                } else if (sc->enum_ty->enum_members_are_int) {
                     num->ty             = ty_int;
                     num->enum_source_ty = sc->enum_ty; // #1205, see cccc.h
                 } else {

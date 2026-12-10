@@ -816,6 +816,9 @@ int64_t const_expr(VirtualMachine *vm, Token **rest, Token *tok);
 bool node_layout_const(Node *node, Type **out_ty, LayoutOp *out_align);
 int64_t const_expr_layout(VirtualMachine *vm, Token **rest, Token *tok,
                           Type **out_ty, LayoutOp *out_align);
+// As const_expr_layout, also giving the expression's own type.
+int64_t const_expr_typed(VirtualMachine *vm, Token **rest, Token *tok,
+                         Type **out_ty, LayoutOp *out_align, Type **expr_ty);
 // #815/#816: shared duplicate/overlapping case-label check -- used by the
 // switch-statement epilogue here and by the comptime reflection switch
 // builders in reflection.c.

@@ -600,6 +600,7 @@ typedef enum {
 // What is enabled, and what is an error, without any -W option.
 #define CCCC_WARN_ON_BY_DEFAULT                                                \
     ((uint64_t)CCCC_WARN_UNKNOWN_ATTRIBUTES |                                  \
+     (uint64_t)CCCC_WARN_ATTRIBUTES |                                          \
      (uint64_t)CCCC_WARN_INCOMPATIBLE_POINTER_TYPES |                          \
      (uint64_t)CCCC_WARN_DESIGNATED_INIT |                                     \
      (uint64_t)CCCC_WARN_EMPTY_DECLARATION |                                   \
@@ -731,6 +732,9 @@ typedef struct EnumConstant {
     // scope yet this early in the file (Type itself is defined below).
     struct Type *layout_ty;
     LayoutOp     layout_is_align;
+    // The enumerator's type while its enum's body is still being parsed
+    // (C23 6.7.2.2); NULL once the body is complete.
+    struct Type *body_ty;
 } EnumConstant;
 
 /*!
@@ -1026,6 +1030,7 @@ typedef struct TypeAgg {
     struct StaticAssertRecord *member_asserts;
     Token *struct_tag; // tag name token (survives declarator name-overwrite)
     EnumConstant *enum_constants;
+    bool          enum_in_body; // body being parsed: see EnumConstant.body_ty
     struct Type  *enum_base_type; // C23: underlying type (NULL = default int)
     Token *enum_tag; // tag name token (survives declarator name-overwrite)
     Token      *typedef_name; // first typedef naming an untagged aggregate; the

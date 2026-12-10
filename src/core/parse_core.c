@@ -1368,9 +1368,8 @@ void claim_cleanup(VirtualMachine *vm, Obj *var, VarAttr *attr) {
     fn->is_root         = true;
 }
 
-// Only automatic variables have a scope to clean up; gcc ignores the
-// attribute everywhere else. A NULL tok drops it silently, as gcc does for an
-// extern declaration.
+// Only automatic variables have a scope to clean up; the attribute is ignored
+// everywhere else. A NULL tok drops it silently.
 void drop_cleanup_attr(VirtualMachine *vm, Type *ty, VarAttr *attr,
                        Token *tok) {
     if (!type_attrs(ty)->cleanup_fn && !(attr && attr->cleanup_fn))

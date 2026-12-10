@@ -1632,7 +1632,7 @@ Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
         char *var_name     = get_ident(vm, dn.tok);
         int   var_name_len = (int)dn.tok->len;
 
-        drop_cleanup_attr(vm, ty, attr, attr->is_extern ? NULL : dn.tok);
+        drop_cleanup_attr(vm, ty, attr, dn.tok);
 
         if (type_has_vla(ty))
             error_tok(vm, dn.tok, "variably modified '%s' at file scope",

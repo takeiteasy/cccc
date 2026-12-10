@@ -1317,10 +1317,13 @@ static Type *declarator_memo(VirtualMachine *vm, Token **rest, Token *tok,
         ty             = type_suffix(vm, rest, tok, ty);
 
         // A C23 attribute directly after the type-suffix appertains to that
-        // type (gcc ignores `int (*fp)(void) [[gnu::aligned(16)]]`); the rest
-        // of the suffix belongs to the declared entity.
+        // type, where `aligned` has no effect; the rest of the suffix belongs
+        // to the declared entity.
         VarAttr type_attr = {.after_fn_declarator = fn_suffix};
         Token  *after     = c23_attribute_list(vm, *rest, NULL, &type_attr);
+        if (type_attr.gnu_align && !vm->compiler.in_type_lookahead)
+            warn_tok(vm, *rest, CCCC_WARN_ATTRIBUTES,
+                     "'aligned' attribute ignored on a type");
         ty = with_custom_attrs(vm, ty, type_attr.custom_attrs);
         ty = apply_var_attrs_to_type(vm, ty, &type_attr);
 
@@ -1546,6 +1549,34 @@ static bool same_union_members(Type *a, Type *b) {
     for (Member *mb = type_agg(b)->members; mb; mb = mb->next)
         count_b++;
     return count_a == count_b;
+}
+
+static bool enum_value_fits(int64_t v, Type *t) {
+    if (t->size >= 8)
+        return true;
+    int bits = t->size * 8;
+    if (t->is_unsigned)
+        return v >= 0 && (uint64_t)v < (1ULL << bits);
+    return v >= -(int64_t)(1ULL << (bits - 1)) &&
+           v < (int64_t)(1ULL << (bits - 1));
+}
+
+// C23 6.7.2.2: while the body is open, an enumerator with an initializer is
+// `int` when its value fits and otherwise has the initializer's type; one
+// without takes the previous enumerator's type, widened if the value no
+// longer fits.
+static Type *enum_body_type(int64_t v, Type *prev, Type *init_ty) {
+    if (init_ty) {
+        if (enum_value_fits(v, ty_int))
+            return ty_int;
+        if (is_integer(init_ty) && enum_value_fits(v, init_ty))
+            return init_ty;
+        return v < 0 ? ty_long : ty_ulong;
+    }
+    Type *t = prev ? prev : ty_int;
+    if (enum_value_fits(v, t))
+        return t;
+    return t->is_unsigned ? ty_ulong : ty_long;
 }
 
 static EnumConstant *find_enum_constant(Type *ty, char *name) {
@@ -1792,6 +1823,7 @@ static Type *enum_specifier(VirtualMachine *vm, Token **rest, Token *tok,
     tok         = skip(vm, tok, "{");
     *defined    = true;
     mark_block_scope(vm, ty);
+    type_agg_mut(vm, ty)->enum_in_body = true;
 
     // Read an enum-list.
     int                  i         = 0;
@@ -1828,9 +1860,15 @@ static Type *enum_specifier(VirtualMachine *vm, Token **rest, Token *tok,
         bool  had_eq              = equal(tok, "=");
         Type *val_layout_ty       = NULL;
         LayoutOp val_layout_is_align = LAYOUT_SIZEOF;
+        Type *init_ty = NULL;
         if (had_eq)
-            val = const_expr_layout(vm, &tok, tok->next, &val_layout_ty,
-                                    &val_layout_is_align);
+            val = const_expr_typed(vm, &tok, tok->next, &val_layout_ty,
+                                   &val_layout_is_align, &init_ty);
+        Type *body_ty =
+            type_agg(ty)->enum_base_type
+                ? NULL
+                : enum_body_type(val, enum_tail ? enum_tail->body_ty : NULL,
+                                 init_ty);
 
         // #1095: this enumerator has no `=` of its own, so its value is
         // CCCC's own folded `<previous val> + 1` -- if the *previous*
@@ -1892,6 +1930,7 @@ static Type *enum_specifier(VirtualMachine *vm, Token **rest, Token *tok,
         ec->value           = val;
         ec->layout_ty       = val_layout_ty; // #1095
         ec->layout_is_align = val_layout_is_align;
+        ec->body_ty         = body_ty;
         ec->next            = NULL;
 
         if (enum_tail) {
@@ -1920,6 +1959,10 @@ static Type *enum_specifier(VirtualMachine *vm, Token **rest, Token *tok,
     *rest =
         c23_attribute_list_ex(vm, *rest, ty, NULL, /*allow_ty_align=*/false);
 
+    type_agg_mut(vm, ty)->enum_in_body = false;
+    for (EnumConstant *ec = type_agg(ty)->enum_constants; ec; ec = ec->next)
+        ec->body_ty = NULL;
+
     // #1175/#1205: select the underlying type from the enumerator values
     // actually seen, matching gcc-16/clang -- C23 6.7.2.2 requires the type
     // be able to represent every enumerator, and both reference compilers
@@ -1937,18 +1980,16 @@ static Type *enum_specifier(VirtualMachine *vm, Token **rest, Token *tok,
     // this Type itself is unsigned. Verified: `enum G { G1 = 1 };
     // (enum G)-1 < 0` is false and `-1 < G1` is true on both gcc-16 and
     // clang, `-std=c17` and `-std=c23` alike.
-    // #1205: a completed body with no `: type` of its own, following a
-    // forward declaration that HAD one (`enum E : int; enum E { A = 1 };`),
-    // is ill-formed C23 (6.7.2.2p4 requires a redeclaration to repeat the
-    // fixed type) -- both gcc-16 and clang reject it outright, verified
-    // directly. CCCC doesn't diagnose that (a pre-existing, wider gap, not
-    // this fix's scope), but it must not let this selection silently widen
-    // or unsign past what the forward declaration already fixed -- adopt
-    // the existing tag's base instead of guessing from the enumerator
-    // values, so `install_tag_definition`'s own wholesale `*existing = *ty`
-    // overwrite below can't drop a real fixed base #1205 never asked to
-    // touch.
+    // A definition following a forward declaration with a fixed type must
+    // repeat it (C23 6.7.2.2p4); the existing base is kept either way so
+    // `install_tag_definition`'s wholesale `*existing = *ty` overwrite below
+    // cannot drop it.
     if (existing_tag && type_agg(existing_tag)->enum_base_type) {
+        if (!type_agg(ty)->enum_base_type && tag)
+            error_tok(vm, tag,
+                      "enum '%.*s' was declared with a fixed underlying type; "
+                      "its definition must repeat it",
+                      (int)tag->len, tag->loc);
         type_agg_mut(vm, ty)->enum_base_type =
             type_agg(existing_tag)->enum_base_type;
         ty->size        = type_agg(existing_tag)->enum_base_type->size;

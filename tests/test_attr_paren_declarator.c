@@ -1,7 +1,7 @@
 // Attributes and asm-labels after a parenthesised declarator apply to the
 // declared entity. A C23 attribute directly after the type-suffix applies to
 // that type instead, so [[gnu::aligned]] there leaves the member unaligned.
-// CCCC_FLAGS: -Wall -Werror
+// CCCC_FLAGS: -Wall -Werror -Wno-attributes
 #include <stddef.h>
 #include <stdlib.h>
 

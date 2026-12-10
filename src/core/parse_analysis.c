@@ -723,11 +723,20 @@ bool node_layout_const(Node *node, Type **out_ty, LayoutOp *out_align) {
 // every const_expr()/eval() consumer that wants to re-materialize a
 // sizeof/_Alignof of a from_include type (array dimensions, case labels,
 // enum values) needs this instead of a plain const_expr() call.
-int64_t const_expr_layout(VirtualMachine *vm, Token **rest, Token *tok,
-                          Type **out_ty, LayoutOp *out_align) {
+int64_t const_expr_typed(VirtualMachine *vm, Token **rest, Token *tok,
+                         Type **out_ty, LayoutOp *out_align, Type **expr_ty) {
     Node *node = cc_expand_const_macro_calls(vm, conditional(vm, rest, tok));
     node_layout_const(node, out_ty, out_align);
+    if (expr_ty) {
+        add_type(vm, node);
+        *expr_ty = node->ty;
+    }
     return eval(vm, node);
+}
+
+int64_t const_expr_layout(VirtualMachine *vm, Token **rest, Token *tok,
+                          Type **out_ty, LayoutOp *out_align) {
+    return const_expr_typed(vm, rest, tok, out_ty, out_align, NULL);
 }
 
 // static_branch_value — decide whether a condition node is a compile-time

@@ -7,6 +7,12 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Changed: `-Wattributes` is on by default, as in gcc and clang, so an ignored attribute is reported without a flag: `cleanup` on a `static` or `extern` declaration, an unfit `transparent_union`, `aligned` or `packed` after a closing brace, and an unknown unscoped attribute. `-Wno-attributes` silences it. `[[gnu::aligned]]` after a function declarator's suffix (`int (*fp)(void) [[gnu::aligned(16)]];`) and `cleanup` on an `extern` declaration now warn too.
+
+- Fixed: inside an enum body an enumerator has the type C23 gives it: `int` when the value fits, else the initializer's type (`A = 0xffffffffu` is `unsigned int`), and an enumerator without an initializer takes the previous one's type, widened when it overflows (`{A = 0xffffffffu, B}` makes `B` an `unsigned long`). They were `long` for any value above `INT_MAX`, which changed `sizeof` and `_Generic` in the body and in `-c=native` output.
+
+- Fixed: `enum E : int;` followed by `enum E { A };` is an error, as in gcc and clang; the definition must repeat the underlying type.
+
 - Changed: libffi is built from a copy in the source tree, so building cccc needs only a C compiler: no `libffi-dev`, Homebrew or `pkg-config`. The REPL has built-in line editing and history on a terminal (linenoise) instead of the optional GNU readline, and `make` no longer looks for readline. `Ctrl-C` at the prompt still raises SIGINT; `Ctrl-D` on an empty line exits.
 
 - Fixed: `#pragma STDC FP_CONTRACT`, `FENV_ACCESS` and `CX_LIMITED_RANGE`, and the loop hints `GCC unroll`, `clang loop`, `unroll` and `nounroll`, keep their place in `-m` and `-c=native` output (as `_Pragma`) instead of being hoisted to the top, out of their function. A loop hint at file scope and a bad `STDC` value are errors. `#pragma clang assume_nonnull` is dropped.
