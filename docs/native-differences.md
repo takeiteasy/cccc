@@ -64,6 +64,7 @@ The emitted C behaves as the VM does, except:
 | `%L` on integer conversions | `L` is `ll` | Host libc: glibc agrees, BSD/Apple use 32 bits |
 | Zero-sized union through varargs | Consumes no slot | Host ABI passes a register; the read is garbage |
 | `constructor(N)` priority | Honoured | Honoured by clang and Linux gcc; on gcc for macOS a dispatcher calls the constructors in priority order[^prio] |
+| A struct with an unnamed bit-field, `-c=native` with gcc on macOS | Apple layout, as clang | Fails to compile: gcc lays it out per AAPCS64, so the layout guard rejects the struct |
 | `= {0}` on an array, `static`, union or compound literal of `mbstate_t`, `fenv_t`, `max_align_t` | Zeroed | Host compile error |
 | `sizeof`/`_Alignof` of a host-header type in a bit-field width or initialized-global image | Folded against CCCC's layout | Stays folded |
 

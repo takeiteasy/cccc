@@ -123,12 +123,13 @@ CCCC takes one reading wherever the two compilers differ:
 | a function type's own return-type `const`/`volatile` (`volatile int(void)` vs `int(void)`) | `1`: dropped |
 | `__builtin_types_compatible_p` on a function parameter's `_Atomic` | significant; its `const` is not |
 | `_Alignof((i64)x)` for a typedef `i64` with `aligned(N)` | `N`: a cast keeps the typedef's alignment |
-| `_Alignof(x + g)` for `int x` and an aligned `i64 g` | the plain type's alignment: two `aligned(N)` variants meet at the plain type |
+| `_Alignof(x + g)` for `int x` and `typedef int i64 aligned(64)` `g` | `4`, the plain type's alignment (clang); gcc gives `64` or `4` by operand order |
 | `long long g __attribute__((aligned(2)));` then `extern long long g;` | the request sticks: `2` (clang); gcc gives `8` |
 | `struct T; typedef struct T T4 __attribute__((aligned(4))); struct T { double d; };` | an error (clang lowers `T4`, gcc ignores it) |
 | a typedef with two `aligned` (`aligned(16)) __attribute__((aligned(4))`) | the largest request: `16` |
 | a `vector_size` vector initialised or assigned from a vector of another element type, or `xmm b = {a}` | an error (gcc); clang accepts both |
 | `&a[i]` of a `vector_size` vector `a` | accepted (gcc); clang rejects it |
+| assigning `char **` to `const char **` (or back) | an error (gcc); clang warns |
 | `int f(...)` before C23 | an error |
 | `auto *p = &x;`, `auto a = 1, b = 2;` | accepted, with `-Wauto-declarator` |
 
@@ -168,8 +169,8 @@ expression, as both compilers do.
 
 `auto` (C23) and GNU `__auto_type` infer a variable's type from its
 initializer. ISO C leaves a pointer declarator and several declarators in one
-declaration undefined, gcc rejects both, and clang accepts both. CCCC accepts
-them when every declarator infers the same type, and `-Wauto-declarator` (part
+declaration undefined, gcc rejects both, and clang accepts them when every
+declarator infers the same type. CCCC accepts them on that condition, and `-Wauto-declarator` (part
 of `-Wall`) flags the gcc-rejected forms:
 
 | declaration | |
