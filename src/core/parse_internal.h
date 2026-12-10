@@ -391,7 +391,8 @@ Node *compound_stmt(VirtualMachine *vm, Token **rest, Token *tok,
                     Token **close_tok);
 Node *compute_vla_size(VirtualMachine *vm, Type *ty, Token *tok);
 Node *conditional(VirtualMachine *vm, Token **rest, Token *tok);
-Node *constexpr_expr_for_node(Node *node);
+Node        *constexpr_expr_for_node(Node *node);
+Initializer *constexpr_init_for_node(Node *node);
 bool consume_end(Token **rest, Token *tok);
 int count_auto_ptr_depth(Type *ty);
 int count_ptr_depth(Type *ty);

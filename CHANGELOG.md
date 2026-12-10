@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: a `constexpr` struct or union initialized from another constexpr value (`constexpr struct W w = {.p = q};`, `constexpr struct P r = q;`) reads its members from that value in constant expressions, and a global or static initializer may copy one (`struct W s = {.p = q};`) at file scope and in a function. A designator after the whole value still overrides its own member.
+
 - Fixed: the pointer-mismatch checks apply to an array or function that converts to a pointer, so `int *p = long_array;`, `take(const_int_array)` and `char *a[2]` to `const char **` are diagnosed as in gcc and clang. A string literal still converts to `char *` without a warning.
 
 - Fixed: the VM places an object declared `aligned(N)` or `_Alignas(N)` at `N` up to a page (4096 bytes), where it used to place anything above 64 at 64: globals, thread-locals, locals and a by-value parameter's copy (`&x % 128` was `64` for an `aligned(128)` parameter).

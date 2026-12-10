@@ -27,24 +27,26 @@ int64_t eval(VirtualMachine *vm, Node *node) {
     return eval2(vm, node, NULL);
 }
 
-// TODO(#105): a member of a whole struct value has no initializer of its own.
-static Initializer *constexpr_init_for_node(Node *node) {
+// The initializer of a constexpr object or of a member of one. A member the
+// initializer left to a whole struct or union value is read from that value.
+Initializer *constexpr_init_for_node(Node *node) {
     if (!node)
         return NULL;
     if (node->kind == ND_VAR && node->var && node->var->is_constexpr)
         return (Initializer *)obj_init(node->var)->constexpr_init;
-    if (node->kind == ND_MEMBER) {
-        Initializer *base = constexpr_init_for_node(node->lhs);
-        if (!base || !node->member)
+    if (node->kind != ND_MEMBER)
+        return NULL;
+    Initializer *base = constexpr_init_for_node(node->lhs);
+    while (base && node->member) {
+        bool is_union = base->ty->kind == TY_UNION;
+        if (!is_union && base->ty->kind != TY_STRUCT)
             return NULL;
-        if (base->ty->kind == TY_UNION) {
-            if (base->mem != node->member)
-                return NULL;
-            return base->children[node->member->idx];
-        }
-        if (base->ty->kind != TY_STRUCT)
-            return NULL;
-        return base->children[node->member->idx];
+        Initializer *child = base->children[node->member->idx];
+        if (is_union ? base->mem == node->member : child->touched)
+            return child;
+        if (!base->expr)
+            return is_union ? NULL : child;
+        base = constexpr_init_for_node(base->expr);
     }
     return NULL;
 }

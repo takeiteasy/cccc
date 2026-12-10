@@ -2018,14 +2018,18 @@ static Relocation *write_gvar_data(VirtualMachine *vm, Relocation *cur,
     if (init->replaced && ty->size > 0)
         memset(buf + offset, 0, ty->size);
 
-    // A whole value is only a constant as a compound literal, which here is a
-    // reference to an anonymous constant global: copy its bytes and
-    // relocations, then apply any designators over them. Copying another
-    // object by value is rejected, as gcc and clang do.
+    // A whole value is only a constant as a constexpr object or a compound
+    // literal, which here is a reference to an anonymous constant global: copy
+    // its bytes and relocations, then apply any designators over them. Copying
+    // another object by value is rejected, as gcc and clang do.
     if (init->expr && (ty->kind == TY_STRUCT || ty->kind == TY_UNION ||
                        ty->kind == TY_ARRAY)) {
-        Node *src = init->expr;
-        if (src->kind == ND_VAR && src->var && src->var->is_compound_literal) {
+        Node        *src       = init->expr;
+        Initializer *src_const = constexpr_init_for_node(src);
+        if (src_const) {
+            cur = write_gvar_data(vm, cur, src_const, ty, buf, offset);
+        } else if (src->kind == ND_VAR && src->var &&
+                   src->var->is_compound_literal) {
             memcpy(buf + offset, src->var->init_data, ty->size);
             for (Relocation *r = obj_init(src->var)->rel; r; r = r->next) {
                 if (is_rewritten(init, ty, r->offset, true))

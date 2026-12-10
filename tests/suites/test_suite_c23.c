@@ -1926,4 +1926,46 @@ int test_ckd_add_operands_with_calls(void) {
     return 42;
 }
 
+struct CxP { int x, y; };
+struct CxW { struct CxP p; int z; };
+struct CxD { double d; };
+struct CxDW { struct CxD d; };
+union CxU { struct CxP p; int i; };
+
+constexpr struct CxP cx_q = {5, 6};
+constexpr struct CxW cx_w = {.p = cx_q};
+constexpr struct CxW cx_wo = {.p = cx_q, .p.x = 9};
+constexpr struct CxP cx_r = cx_q;
+constexpr struct CxW cx_w2 = cx_w;
+constexpr union CxU cx_u = {.p = cx_q};
+constexpr union CxU cx_v = cx_u;
+constexpr struct CxD cx_qd = {1.5};
+constexpr struct CxDW cx_dw = {.d = cx_qd};
+struct CxW cx_s = {.p = cx_q};
+struct CxP cx_rg = cx_q;
+struct CxW cx_sw = cx_w2;
+
+static_assert(cx_w.p.y == 6);
+static_assert(cx_wo.p.x == 9 && cx_wo.p.y == 6);
+static_assert(cx_r.y == 6);
+static_assert(cx_w2.p.y == 6);
+static_assert(cx_u.p.y == 6);
+static_assert(cx_v.p.y == 6);
+static_assert(cx_dw.d.d == 1.5);
+
+[[cccc::test(return = 42)]]
+int test_constexpr_whole_struct_value(void) {
+    constexpr struct CxP lq = {5, 6};
+    constexpr struct CxW lw = {.p = lq};
+    static_assert(lw.p.y == 6);
+    constexpr struct CxW lc = {.p = cx_w.p};
+    static_assert(lc.p.y == 6);
+    static struct CxW ls = {.p = lq};
+    if (cx_s.p.y != 6 || cx_rg.x != 5 || cx_sw.p.y != 6)
+        return 1;
+    if (ls.p.y != 6 || ls.p.x != 5)
+        return 2;
+    return lw.p.y == 6 ? 42 : 3;
+}
+
 #pragma cccc suite end
