@@ -99,6 +99,8 @@ static const WarningInfo warning_infos[] = {
     {"enum-compare", CCCC_WARN_ENUM_COMPARE, false},
     {"old-style-definition", CCCC_WARN_OLD_STYLE_DEFINITION, false},
     {"incompatible-pointer-types", CCCC_WARN_INCOMPATIBLE_POINTER_TYPES, false},
+    {"compare-distinct-pointer-types", CCCC_WARN_COMPARE_DISTINCT_POINTER_TYPES,
+     false},
     {"cast-qual", CCCC_WARN_CAST_QUAL, false},
     {"cast-align", CCCC_WARN_CAST_ALIGN, false},
     {"missing-prototypes", CCCC_WARN_MISSING_PROTOTYPES, false},

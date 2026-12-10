@@ -490,6 +490,10 @@ typedef enum {
         (1ULL << 27), // a declaration that declares nothing; on by default,
                       // named missing-declarations as in clang
     CCCC_WARN_TENTATIVE_DEFINITION_ARRAY = (1ULL << 28), // on by default
+    // TODO: this was the last free bit of the 64-bit warning mask; widen it
+    // before the next flag.
+    CCCC_WARN_COMPARE_DISTINCT_POINTER_TYPES =
+        (1ULL << 29), // `==`/`<` between unrelated pointer types; on by default
     CCCC_WARN_DUPLICATED_BRANCHES = (1ULL << 30), // identical then/else bodies
     CCCC_WARN_DUPLICATED_COND =
         (1ULL << 31), // same condition repeated in if/else-if chain
@@ -590,7 +594,7 @@ typedef enum {
         CCCC_WARN_OVERRIDE_INIT | CCCC_WARN_NONNULL | CCCC_WARN_SENTINEL |
         CCCC_WARN_INT_CONVERSION | CCCC_WARN_NATIVE_NAME_COLLISION |
         CCCC_WARN_EXCESS_INIT | CCCC_WARN_AUTO_DECLARATOR |
-        CCCC_WARN_POINTER_SIGN,
+        CCCC_WARN_POINTER_SIGN | CCCC_WARN_COMPARE_DISTINCT_POINTER_TYPES,
     CCCC_WARN_EXTRA = CCCC_WARN_SHADOW | CCCC_WARN_SIGN_COMPARE |
         CCCC_WARN_CONVERSION | CCCC_WARN_POINTER_ARITH | CCCC_WARN_FALLTHROUGH |
         CCCC_WARN_STRICT_PROTOTYPES | CCCC_WARN_OLD_STYLE_DEFINITION |
@@ -602,6 +606,8 @@ typedef enum {
     ((uint64_t)CCCC_WARN_UNKNOWN_ATTRIBUTES |                                  \
      (uint64_t)CCCC_WARN_ATTRIBUTES |                                          \
      (uint64_t)CCCC_WARN_INCOMPATIBLE_POINTER_TYPES |                          \
+     (uint64_t)CCCC_WARN_DISCARDED_QUALIFIERS |                                \
+     (uint64_t)CCCC_WARN_COMPARE_DISTINCT_POINTER_TYPES |                      \
      (uint64_t)CCCC_WARN_DESIGNATED_INIT |                                     \
      (uint64_t)CCCC_WARN_EMPTY_DECLARATION |                                   \
      (uint64_t)CCCC_WARN_TENTATIVE_DEFINITION_ARRAY)

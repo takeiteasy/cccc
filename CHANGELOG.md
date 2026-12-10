@@ -7,6 +7,10 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Changed: a pointer conversion that discards a qualifier one level down or changes `_Atomic` is an `-Wincompatible-pointer-types` error, as in gcc: `char **` to `const char **` (and back), `_Atomic int *` to `int *`, and a function pointer whose parameters differ in a qualifier (`void (*)(const int *)` to `void (*)(int *)`). `-Wdiscarded-qualifiers` is on by default and sees through an array pointee (`const int (*)[3]` to `int (*)[3]`).
+
+- Added: `-Wcompare-distinct-pointer-types`, on by default and in `-Wall`, warns on `==`, `!=` and the ordered comparisons between pointers to unrelated types (not `void *`).
+
 - Fixed: `-Wimplicit-int` no longer fires on a parameter an identifier list names and a declaration list types (`int f(a) char a; {...}`); an unlisted one (`int f(a, b) char a; {...}`) warns at its name. A prototype followed by a K&R definition no longer warns `-Wredundant-decls`, a second K&R definition of the same function is a redefinition error, and `-Wold-style-definition` points at the definition. `int g(a);`, an identifier list with no body, is an error, as in gcc and clang.
 
 - Fixed: `__builtin_object_size` on a member of a `malloc`'d struct (`f->d`, `&f->d[3]`, `&f->n`) resolves to the allocation size minus the member's offset, as gcc and clang do, instead of `(size_t)-1`. A flexible array member of `malloc(sizeof *f + 20)` reports `20`; a subobject query on a non-trailing member is still bounded by the member.

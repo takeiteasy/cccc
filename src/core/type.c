@@ -1286,7 +1286,7 @@ static bool pointees_compatible(Type *a, Type *b) {
         (a->is_unprototyped || b->is_unprototyped || a->is_knr_def ||
          b->is_knr_def))
         return is_compatible_fn_redecl(a, false, b, false);
-    return is_compatible(a, b);
+    return is_compatible_qualified(a, b);
 }
 
 // gcc and clang reject other pointer mismatches but only warn about this one.
@@ -1346,6 +1346,28 @@ static Type *cond_pointee(VirtualMachine *vm, Token *tok, Type *tb, Type *eb) {
     return base;
 }
 
+// `==`, `!=`, `<` and the like on two pointers to unrelated types (C23
+// 6.5.9p2, 6.5.9p6 and 6.5.8p2).
+static void warn_distinct_pointer_compare(VirtualMachine *vm, Node *node) {
+    if (vm->compiler.in_type_lookahead)
+        return;
+    Type *l = node->lhs->ty;
+    Type *r = node->rhs->ty;
+    if (!l || !r)
+        return;
+    if (l->kind == TY_ARRAY)
+        l = pointer_to(vm, l->base);
+    if (r->kind == TY_ARRAY)
+        r = pointer_to(vm, r->base);
+    if (l->kind != TY_PTR || r->kind != TY_PTR || !l->base || !r->base ||
+        l->base->kind == TY_VOID || r->base->kind == TY_VOID ||
+        pointees_compatible(l->base, r->base) ||
+        differs_in_sign_only(l->base, r->base))
+        return;
+    warn_tok(vm, node->tok, CCCC_WARN_COMPARE_DISTINCT_POINTER_TYPES,
+             "comparison of distinct pointer types");
+}
+
 // Emit a -Wconversion / -Wsign-conversion / -Wfloat-conversion warning if the
 // implicit conversion from expr->ty to `to` is lossy.  Call this BEFORE
 // new_cast() so expr->ty is still the source type.
@@ -1379,25 +1401,32 @@ void warn_implicit_conversion(VirtualMachine *vm, Node *expr, Type *to,
     if (from->kind == TY_PTR && to->kind == TY_PTR) {
         Type *from_base = from->base;
         Type *to_base   = to->base;
-        if (from_base && to_base) {
+        // An array's element qualifiers are its own.
+        Type *from_elem = from_base;
+        Type *to_elem   = to_base;
+        while (from_elem && from_elem->kind == TY_ARRAY)
+            from_elem = from_elem->base;
+        while (to_elem && to_elem->kind == TY_ARRAY)
+            to_elem = to_elem->base;
+        if (from_elem && to_elem) {
             char buf[128];
             buf[0] = '\0';
-            if (from_base->is_const && !to_base->is_const)
+            if (from_elem->is_const && !to_elem->is_const)
                 strcat(buf, "'const'");
-            if (from_base->is_volatile && !to_base->is_volatile) {
+            if (from_elem->is_volatile && !to_elem->is_volatile) {
                 if (buf[0])
                     strcat(buf, ", ");
                 strcat(buf, "'volatile'");
             }
-            if (from_base->is_restrict && !to_base->is_restrict) {
+            if (from_elem->is_restrict && !to_elem->is_restrict) {
                 if (buf[0])
                     strcat(buf, ", ");
                 strcat(buf, "'restrict'");
             }
             if (buf[0]) {
-                int count = (from_base->is_const && !to_base->is_const) +
-                            (from_base->is_volatile && !to_base->is_volatile) +
-                            (from_base->is_restrict && !to_base->is_restrict);
+                int count = (from_elem->is_const && !to_elem->is_const) +
+                            (from_elem->is_volatile && !to_elem->is_volatile) +
+                            (from_elem->is_restrict && !to_elem->is_restrict);
                 warn_tok(vm, tok, CCCC_WARN_DISCARDED_QUALIFIERS,
                          "assignment discards %s qualifier%s from pointer "
                          "target type",
@@ -1945,6 +1974,7 @@ void add_type(VirtualMachine *vm, Node *node) {
                 return;
             }
             check_sign_compare(vm, node->lhs, node->rhs, node->tok);
+            warn_distinct_pointer_compare(vm, node);
             usual_arith_conv(vm, &node->lhs, &node->rhs);
             node->ty = ty_int;
             return;
@@ -1955,6 +1985,7 @@ void add_type(VirtualMachine *vm, Node *node) {
                     vm, node->tok,
                     "ordered comparison of complex values is not supported");
             check_sign_compare(vm, node->lhs, node->rhs, node->tok);
+            warn_distinct_pointer_compare(vm, node);
             usual_arith_conv(vm, &node->lhs, &node->rhs);
             node->ty = ty_int;
             return;

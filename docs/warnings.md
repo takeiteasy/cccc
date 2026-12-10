@@ -1,6 +1,6 @@
 # Warnings and Diagnostics
 
-gcc/clang-style warning categories. Everything is off by default except `-Wattributes`, `-Wunknown-attributes`, `-Wdesignated-init`, `-Wtentative-definition-array`, the empty-declaration half of `-Wmissing-declarations` and `-Wincompatible-pointer-types`, which is an error (`-Wno-error=incompatible-pointer-types` makes it a warning).
+gcc/clang-style warning categories. Everything is off by default except `-Wattributes`, `-Wunknown-attributes`, `-Wdesignated-init`, `-Wtentative-definition-array`, the empty-declaration half of `-Wmissing-declarations`, `-Wdiscarded-qualifiers`, `-Wcompare-distinct-pointer-types` and `-Wincompatible-pointer-types`, which is an error (`-Wno-error=incompatible-pointer-types` makes it a warning).
 
 Warnings inside cccc's own headers, including `testing.h`, are not reported. Neither are `-Wpedantic` warnings for what their macros expand to in your code. Headers of your own warn as usual.
 
@@ -109,7 +109,7 @@ Group: **A** is in `-Wall`, **E** in `-Wextra`, **D** on by default, blank is st
 | `old-style-definition` | E | K&R function definition |
 | `redundant-decls` | E | Same name declared twice with the same linkage in one scope |
 | `static-array-size` | A | An array argument has fewer elements than the parameter's `static N` |
-| `discarded-qualifiers` | A | A pointer assignment drops a qualifier |
+| `discarded-qualifiers` | A D | A pointer assignment drops a qualifier, including an array element's (`const int (*)[3]` to `int (*)[3]`) |
 | `duplicated-branches` | | `then` and `else` are identical |
 | `duplicated-cond` | | A condition repeats in an `if`/`else if` chain |
 | `unused-value` | | A discarded expression has no side effects (`x + y;`) |
@@ -126,7 +126,8 @@ Group: **A** is in `-Wall`, **E** in `-Wextra`, **D** on by default, blank is st
 | `logical-op` | A | Constant operand of `&&` or `||` |
 | `tautological-compare` | A | Self-comparison or an always-true/false unsigned range check (neither fires inside `#if`/`#elif`) |
 | `sizeof-pointer-memaccess` | A | `sizeof(pointer)` as the size in `memset`/`memcpy`/`memmove`/`memcmp` |
-| `incompatible-pointer-types` | A D | Implicit pointer conversion, or `?:` arms, between incompatible pointee types (not `void *`); an error by default |
+| `incompatible-pointer-types` | A D | Implicit pointer conversion, or `?:` arms, between incompatible pointee types (not `void *`), including a nested qualifier (`char **` to `const char **`), a function pointer whose parameters differ in a qualifier, and `_Atomic T *` to `T *`; an error by default |
+| `compare-distinct-pointer-types` | A D | `==`, `!=`, `<`, `<=`, `>`, `>=` between pointers to unrelated types (not `void *`) |
 | `pointer-sign` | A | The same between integer types that differ only in signedness |
 | `int-conversion` | A | Integer to pointer or back without a cast, in assignment, initialization, `return` and prototyped arguments; the null constant `0` is exempt; file-scope initializers are not checked |
 | `cast-qual` | | A cast removes `const`, `volatile` or `restrict` |
