@@ -4540,6 +4540,11 @@ static void scan_and_execute_global_calls(VirtualMachine *vm,
             equal(tok->next, "(") && prev && equal(prev, ":"))
             preregister_operator(vm, tok);
 
+        // An operator bound to a comptime function applies from here too.
+        if (vm->compiler.in_preparse_calls && brace_depth == 0 &&
+            paren_depth == 0 && cc_is_operator_bind(tok))
+            cc_parse_operator_bind(vm, tok);
+
         // Only match standalone file-scope calls (outside braces/parens, not in
         // initializers)
         if (brace_depth == 0 && paren_depth == 0 && !in_init &&

@@ -58,7 +58,6 @@ The preprocessor leaves a marker where a comptime function with an operator was,
 
 ## Limits
 
-- File-scope generation does not see operators defined on comptime functions ([#213](https://github.com/takeiteasy/cccc/issues/213)).
 - Struct operands of `<=>` are an error; `[[cccc::operator]]` on C's own operators stays cut.
 
 ## Tests

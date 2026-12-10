@@ -3439,6 +3439,13 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
             hid_macro_program_global = true;
         }
 
+        // A call to a comptime function written in generated code is a macro
+        // call, not a call of the comptime program's copy of the function.
+        if (!vm->compiler.in_macro_mode && sc && sc->var &&
+            sc->var->is_function && sc->var->is_macro_program_global &&
+            equal(tok->next, "(") && find_macro_fn(vm, tok))
+            sc = NULL;
+
         // A declaration-only extern of the comptime program has no storage:
         // code generated before the parse needs a declaration in the runtime
         // unit, which the linker ties to the definition.
