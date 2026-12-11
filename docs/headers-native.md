@@ -27,6 +27,10 @@ A comptime-generated declaration must use a type from a header that is captured 
 
 An included file that supplies function bodies (a `.c` amalgamation, or a header using an `#define FOO_IMPLEMENTATION` idiom) already provides them; nothing is serialized on top of the replayed `#include`. When several inputs include the same library, one line survives, placed so every input's configuration macro is in effect.[^impl]
 
+### Statics in a header
+
+Each input has its own copy of a header's `static` objects, as in the VM. The output keeps the replayed header's definition for one input and prints a renamed copy (`h__cccc_dup0`) for each other input, with the same initializer. A header `static` function that uses such an object, or has a `static` local, gets its own renamed copy per input too; one that uses no static state stays the single replayed copy.
+
 ## Headers that call back into your code
 
 A header configured by macros can call your functions or statics from its bodies:

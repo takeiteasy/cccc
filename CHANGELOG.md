@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: under `-c=native`, each input has its own copy of a `static` object defined in a shared header, as in the VM, instead of one object shared by every input. A header `static` function that uses one, or has a `static` local, is copied per input too.
+
 - Fixed: in the VM, a nested function reads and writes its parent's by-value struct, union or `_Complex` parameter and its `__block` variables instead of reading garbage or crashing. A block literal captures a `_Complex` parameter, and a `__block` variable reached through a block, a nested function and another block, the same way.
 
 - Fixed: `constexpr auto n = 4;` at file scope is a constant (`int a[n];` is a valid array), and `const auto` and `constexpr auto` objects, at file and block scope, keep their `const`, so assigning to one is an error.

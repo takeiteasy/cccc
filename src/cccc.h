@@ -1858,6 +1858,8 @@ struct Obj {
                                   // so no header can supply its definition
     bool is_string_literal   : 1; // anonymous global holding a string literal's
                                   // bytes
+    bool is_per_input_static : 1; // a header's static that -c=native prints as
+                                  // this input's own renamed copy
     bool has_pending_macro_init  : 1; // gvar init deferred: init expr contains
                                       // ND_MACRO_CALL
     bool is_inline               : 1;

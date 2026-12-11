@@ -768,7 +768,132 @@ static bool replay_is_cccc_only_include(VirtualMachine *vm,
     return resolved && cc_file_is_cccc_only(vm, resolved);
 }
 
-// TODO(#128): a replayed header's static is one object for every input.
+// -c=native replays a header's `#include` once, so a header's `static` objects
+// and the static functions that use them would be one copy for every input.
+// All but one input's copy of each (the first in `prog` order, or the one a
+// replayed external body refers to) is renamed and printed from its own Obj;
+// a static function with no such state stays the replayed one.
+static Token *token_expansion_site(Token *t);
+
+typedef struct {
+    VirtualMachine *vm;
+    HashMap         cand;   // Obj* -> group key
+    HashMap         keeper; // group key -> Obj* that keeps the plain name
+    HashMap         forced; // group key -> Obj* a replayed body refers to
+    bool            refs_member;
+    bool            has_static_local;
+    Obj            *owner;
+} PerInputStatics;
+
+static const char *per_input_key(PerInputStatics *pi, Obj *obj) {
+    Token *t = token_expansion_site(obj->tok);
+    return arena_format(pi->vm, "%s\n%s", obj->name,
+                        cc_canonical_path_key(pi->vm, t->file->name));
+}
+
+static void per_input_force_visit(Node *n, void *user) {
+    PerInputStatics *pi = user;
+    if (n->kind != ND_VAR || !n->var)
+        return;
+    const char *key = hashmap_get_int(&pi->cand, (long long)(intptr_t)n->var);
+    if (!key)
+        return;
+    Obj *prev = hashmap_get(&pi->forced, key);
+    if (prev && prev != n->var)
+        error("cccc: static '%s' of a header is used by two inputs' replayed "
+              "bodies; -c=native cannot give each input its own copy",
+              n->var->name);
+    hashmap_put(&pi->forced, key, n->var);
+}
+
+static void per_input_refs_visit(Node *n, void *user) {
+    PerInputStatics *pi = user;
+    if (n->kind != ND_VAR || !n->var)
+        return;
+    Obj *v = n->var;
+    if (v->is_per_input_static)
+        pi->refs_member = true;
+    else if (v->is_anon_synthesized && !v->is_string_literal && !v->is_local &&
+             !v->is_function)
+        pi->has_static_local = true;
+}
+
+static void split_header_statics_per_input(VirtualMachine *vm, Obj *prog,
+                                           SerializeContext *ctx) {
+    if (ctx->generated_only)
+        return;
+    PerInputStatics pi = {.vm = vm};
+    int             n  = 0;
+    for (Obj *obj = prog; obj; obj = obj->next) {
+        if (!obj->is_static || obj->name[0] == '.' || obj->is_nested ||
+            obj->is_macro_generated || obj->is_anon_synthesized ||
+            obj->is_string_literal || !obj->tok || !obj->tok->file)
+            continue;
+        bool supplied =
+            obj->is_function
+                ? function_is_header_supplied(vm, ctx, obj)
+                : (obj->is_definition || obj->is_tentative) &&
+                      global_is_header_supplied(vm, ctx, obj);
+        if (!supplied)
+            continue;
+        const char *key = per_input_key(&pi, obj);
+        hashmap_put_int(&pi.cand, (long long)(intptr_t)obj, (void *)key);
+        if (!hashmap_get(&pi.keeper, key))
+            hashmap_put(&pi.keeper, key, obj);
+        n++;
+    }
+    if (!n)
+        return;
+
+    // A replayed external-linkage body names the plain spelling of the
+    // statics it uses, so those copies keep it.
+    for (Obj *fn = prog; fn; fn = fn->next) {
+        if (!fn->is_function || fn->is_static || !obj_fn(fn)->body ||
+            !function_is_header_supplied(vm, ctx, fn))
+            continue;
+        serialize_ast_walk(obj_fn(fn)->body, per_input_force_visit, &pi);
+    }
+    for (Obj *obj = prog; obj; obj = obj->next) {
+        const char *key = hashmap_get_int(&pi.cand, (long long)(intptr_t)obj);
+        Obj        *forced = key ? hashmap_get(&pi.forced, key) : NULL;
+        if (forced)
+            hashmap_put(&pi.keeper, key, forced);
+    }
+
+    for (Obj *obj = prog; obj; obj = obj->next) {
+        const char *key = hashmap_get_int(&pi.cand, (long long)(intptr_t)obj);
+        if (!key || obj->is_function || hashmap_get(&pi.keeper, key) == obj)
+            continue;
+        obj->is_per_input_static = true;
+        serialize_rename_global(obj, arena_format(vm, "%s__cccc_dup%d",
+                                                  obj->name,
+                                                  ctx->anon_global_counter++));
+    }
+
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (Obj *fn = prog; fn; fn = fn->next) {
+            const char *key =
+                hashmap_get_int(&pi.cand, (long long)(intptr_t)fn);
+            if (!key || !fn->is_function || fn->is_per_input_static)
+                continue;
+            pi.refs_member = pi.has_static_local = false;
+            serialize_ast_walk(obj_fn(fn)->body, per_input_refs_visit, &pi);
+            if (!pi.refs_member &&
+                !(pi.has_static_local && hashmap_get(&pi.keeper, key) != fn))
+                continue;
+            fn->is_per_input_static = true;
+            serialize_rename_global(fn, arena_format(vm, "%s__cccc_dup%d",
+                                                     fn->name,
+                                                     ctx->anon_global_counter++));
+            changed = true;
+        }
+    }
+    hashmap_deinit(&pi.cand);
+    hashmap_deinit(&pi.keeper);
+    hashmap_deinit(&pi.forced);
+}
+
 static void rename_colliding_static_names(VirtualMachine *vm, Obj *prog,
                                           SerializeContext *ctx) {
     HashMap anchors = {0}; // name -> the non-static Obj* that owns it
@@ -3341,7 +3466,8 @@ static Token *token_expansion_site(Token *t) {
 
 bool function_is_header_supplied(VirtualMachine *vm, SerializeContext *ctx,
                                  Obj *obj) {
-    if (!obj_fn(obj)->body || obj->is_macro_generated)
+    if (!obj_fn(obj)->body || obj->is_macro_generated ||
+        obj->is_per_input_static)
         return false;
     Token *t = obj->tok;
     if (!t || !t->file)
@@ -3532,7 +3658,7 @@ bool global_is_header_supplied(VirtualMachine *vm, SerializeContext *ctx,
     // its forward declaration and its definition while
     // serialize_reloc_init() still emitted a reference to it, producing an
     // "undeclared identifier" from the host compiler.
-    if (obj->is_anon_synthesized)
+    if (obj->is_anon_synthesized || obj->is_per_input_static)
         return false;
     Token *t = obj->tok;
     if (!t || !t->file)
@@ -5766,6 +5892,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
     same_type_memo_begin();
     collect_scope_names(&ctx, vm);
     rename_anon_globals(vm, prog, &ctx);
+    split_header_statics_per_input(vm, prog, &ctx);
     rename_colliding_static_names(vm, prog, &ctx);   // #1002
     rename_colliding_type_tags(vm, prog, &ctx);      // #1014
     rename_colliding_typedef_names(vm, prog, &ctx);  // #1293
