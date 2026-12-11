@@ -1626,6 +1626,26 @@ static void check_sign_compare(VirtualMachine *vm, Node *lhs, Node *rhs,
              "comparison of integers with different signs");
 }
 
+// A struct or union with a const member at any depth is not a modifiable
+// lvalue (C23 6.3.3.1).
+static bool has_const_member(Type *ty) {
+    while (ty && (ty->kind == TY_ARRAY || ty->kind == TY_VLA))
+        ty = ty->base;
+    if (!ty || (ty->kind != TY_STRUCT && ty->kind != TY_UNION))
+        return false;
+    for (Member *m = type_agg(ty)->members; m; m = m->next) {
+        Type *mt = m->ty;
+        while (mt && (mt->kind == TY_ARRAY || mt->kind == TY_VLA)) {
+            if (mt->is_const)
+                return true;
+            mt = mt->base;
+        }
+        if (mt && (mt->is_const || has_const_member(mt)))
+            return true;
+    }
+    return false;
+}
+
 static bool lhs_targets_initializing_var(Node *node, Obj *var) {
     if (!node || !var)
         return false;
@@ -2029,16 +2049,19 @@ void add_type(VirtualMachine *vm, Node *node) {
             bool is_initialization = lhs_targets_initializing_var(
                 node->lhs, vm->compiler.initializing_var);
 
-            if (node->lhs->ty->is_const && !is_initialization) {
+            if ((node->lhs->ty->is_const || has_const_member(node->lhs->ty)) &&
+                !is_initialization) {
+                const char *msg =
+                    node->lhs->ty->is_const
+                        ? "cannot assign to const-qualified variable"
+                        : "cannot assign to a struct or union with a "
+                          "const-qualified member";
                 if (vm->collect_errors &&
-                    error_tok_recover(
-                        vm, node->lhs->tok,
-                        "cannot assign to const-qualified variable")) {
+                    error_tok_recover(vm, node->lhs->tok, "%s", msg)) {
                     node->ty = ty_error;
                     return;
                 }
-                error_tok(vm, node->lhs->tok,
-                          "cannot assign to const-qualified variable");
+                error_tok(vm, node->lhs->tok, "%s", msg);
             }
             if (node->rhs && is_dependent(node->rhs->ty)) {
                 node->rhs = cc_defer_conversion(
