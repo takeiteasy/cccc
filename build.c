@@ -247,6 +247,7 @@ static void add_cccc_flags_opt(Builder *ctx, BuildTarget *t, BuildTarget *bt,
                                const char *opt_flag) {
     add_cccc_includes(t);
     AddCFlag(t, "-Wall");
+    AddCFlag(t, "-Wframe-larger-than=131072");
     AddCFlag(t, opt_flag);
     AddCFlag(t, "-g");
     AddCFlag(t, host_cstd(ctx));

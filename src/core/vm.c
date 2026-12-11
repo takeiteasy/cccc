@@ -275,16 +275,36 @@ long long cccc_rt_dlerror(VirtualMachine *vm) {
 
 #include "ops.c"
 
+// The counts are heap-allocated: inline they made VirtualMachine ~500 KB.
 // Trigram tables are OP_COUNT^3 counters; an allocation failure only drops
 // the trigram section.
-void cc_vm_profile_enable(VirtualMachine *vm) {
-    vm->vm_profile_enabled = true;
-    vm->vm_profile_run.trigram_counts =
-        calloc((size_t)OP_COUNT * OP_COUNT * OP_COUNT, sizeof(uint64_t));
-    vm->vm_profile_comptime = calloc(1, sizeof(VmProfileCounts));
-    if (vm->vm_profile_comptime)
-        vm->vm_profile_comptime->trigram_counts =
+static VmProfileCounts *profile_counts_new(void) {
+    VmProfileCounts *p = calloc(1, sizeof(VmProfileCounts));
+    if (p)
+        p->trigram_counts =
             calloc((size_t)OP_COUNT * OP_COUNT * OP_COUNT, sizeof(uint64_t));
+    return p;
+}
+
+static void profile_counts_free(VmProfileCounts *p) {
+    if (p)
+        free(p->trigram_counts);
+    free(p);
+}
+
+void cc_vm_profile_enable(VirtualMachine *vm) {
+    if (vm->vm_profile_enabled)
+        return;
+    vm->vm_profile_run      = profile_counts_new();
+    vm->vm_profile_comptime = profile_counts_new();
+    if (!vm->vm_profile_run || !vm->vm_profile_comptime) {
+        profile_counts_free(vm->vm_profile_run);
+        profile_counts_free(vm->vm_profile_comptime);
+        vm->vm_profile_run      = NULL;
+        vm->vm_profile_comptime = NULL;
+        return;
+    }
+    vm->vm_profile_enabled = true;
 }
 
 static void print_profile_counts(FILE *f, const VmProfileCounts *p) {
@@ -316,7 +336,9 @@ static void print_profile_counts(FILE *f, const VmProfileCounts *p) {
     if (p->bigram_total == 0)
         return;
 
-    bool bg_printed[OP_COUNT * OP_COUNT] = {0};
+    bool *bg_printed = calloc((size_t)OP_COUNT * OP_COUNT, sizeof(bool));
+    if (!bg_printed)
+        return;
     for (int shown = 0; shown < 25; shown++) {
         int best = -1;
         for (int i = 0; i < OP_COUNT * OP_COUNT; i++) {
@@ -337,6 +359,7 @@ static void print_profile_counts(FILE *f, const VmProfileCounts *p) {
                 cn ? cn : "UNKNOWN", (unsigned long long)p->bigram_counts[best],
                 bpct);
     }
+    free(bg_printed);
 }
 
 // The comptime section is printed when comptime ran or when there is no run
@@ -356,8 +379,8 @@ void cc_vm_profile_print(VirtualMachine *vm, FILE *f, bool include_run) {
 
     fprintf(f, "\nVM opcode profile\n");
     fprintf(f, "total_opcodes: %llu\n",
-            (unsigned long long)vm->vm_profile_run.total);
-    print_profile_counts(f, &vm->vm_profile_run);
+            (unsigned long long)vm->vm_profile_run->total);
+    print_profile_counts(f, vm->vm_profile_run);
 }
 
 static void json_escape(FILE *f, const char *s) {
@@ -510,7 +533,7 @@ int cc_vm_profile_write_json(VirtualMachine *vm, FILE *f, const char *mode,
     fprintf(f, "\"");
     if (include_run) {
         fprintf(f, ",\n");
-        write_profile_counts_json(f, &vm->vm_profile_run, "  ");
+        write_profile_counts_json(f, vm->vm_profile_run, "  ");
     }
     if (vm->vm_profile_comptime) {
         fprintf(f, ",\n  \"comptime\": {\n");
@@ -713,7 +736,7 @@ dispatch:
         if (__builtin_expect(vm->vm_profile_enabled, 0)) {
             VmProfileCounts *p = vm->vm_profile_in_comptime
                                      ? vm->vm_profile_comptime
-                                     : &vm->vm_profile_run;
+                                     : vm->vm_profile_run;
             p->counts[op]++;
             p->total++;
             if (p->bigram_started) {
@@ -1500,13 +1523,10 @@ void cc_destroy(VirtualMachine *vm) {
     vm->tls_live_size   = 0;
     vm->unsized_slots   = 0;
     // return_buffer is part of data_seg, no need to free separately
-    free(vm->vm_profile_run.trigram_counts);
-    vm->vm_profile_run.trigram_counts = NULL;
-    if (vm->vm_profile_comptime) {
-        free(vm->vm_profile_comptime->trigram_counts);
-        free(vm->vm_profile_comptime);
-        vm->vm_profile_comptime = NULL;
-    }
+    profile_counts_free(vm->vm_profile_run);
+    profile_counts_free(vm->vm_profile_comptime);
+    vm->vm_profile_run      = NULL;
+    vm->vm_profile_comptime = NULL;
     // #877: async-delivery register-snapshot save area, lazily malloc'd on
     // first use -- see AsyncRegSave in src/cccc.h.
     if (vm->async_reg_saves) {

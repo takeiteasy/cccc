@@ -3911,7 +3911,7 @@ struct VirtualMachine {
     // counted in vm_profile_comptime while vm_profile_in_comptime is set.
     bool             vm_profile_enabled;
     bool             vm_profile_in_comptime;
-    VmProfileCounts  vm_profile_run;
+    VmProfileCounts *vm_profile_run;
     VmProfileCounts *vm_profile_comptime;
 
     // Debugger state (enable via CCCC_ENABLE_DEBUGGER flag)
@@ -4052,6 +4052,10 @@ struct VirtualMachine {
     bool          collect_errors;     // Enable error collection mode
     bool          warnings_as_errors; // Treat warnings as errors (--Werror)
 };
+
+// A VirtualMachine lives on the stack; gcc on aarch64 emits wrong unwind
+// info for frames this large and a host backtrace crashes.
+_Static_assert(sizeof(VirtualMachine) <= 65536, "VirtualMachine too large");
 
 /*!
  @brief Initialize an CCCC instance.
