@@ -913,6 +913,17 @@ static long long ct_hook(void) {
     CHECK(vm.error_count == 0, "diagnostics are cleared");
     CHECK(eval("f()") == 42, "the session survives builtin errors");
 
+    snprintf(var, sizeof(var),
+             "%sint ct_twice_of(int x) { return x * 2; }\n"
+             "[[cccc::comptime]] Node *dbl(void) { return "
+             "MakeIntLiteral(ct_twice_of(21)); }",
+             val42);
+    // Last: dbl stays in the comptime program, and the reloads after this
+    // one add no comptime code to rebuild it without ct_twice_of.
+    write_ct(var, "dbl()", "3", "");
+    CHECK(cc_debug_reload(&vm, ct_path) == 0, "comptime calls a file function");
+    CHECK(eval("f()") == 42, "the file function's copy runs at comptime");
+
     write_ct(val42, "val() + 1", "4", "");
     CHECK(cc_debug_reload(&vm, ct_path) == 0, "reload after refusals");
     CHECK(cc_redefine_function(&vm, "int g(void) { return val() + 5; }") == 0,

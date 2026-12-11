@@ -793,7 +793,7 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
         if ((vm->compiler.macro_fns != old_fns ||
              vm->compiler.comptime_vars != old_vars) &&
             !cc_comptime_reload(vm, old_fns, old_vars, old_pending, &ctr, NULL,
-                                NULL))
+                                tok))
             longjmp(jb, 1);
 
         Obj *generated = NULL;
@@ -885,6 +885,7 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
         cc_expr_snapshot_discard(&snap);
         cc_preprocessor_discard(&pp);
         cc_comptime_reload_commit(&ctr);
+        cc_session_add_input(vm, tok);
         vm->compiler.cur_input        = old_input;
         vm->compiler.runtime_forwards = old_forwards;
         cccc_main_leave(vm, entered);

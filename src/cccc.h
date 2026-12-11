@@ -3189,6 +3189,11 @@ typedef struct Compiler {
     struct OperatorDef *operator_attrs; // parsed, not yet bound to a function
     HashMap comptime_decl_ends; // last token of an indexed decl -> ComptimeDecl*
     bool    has_comptime_decl_index; // True once the index above has been built
+    bool    indexing_session; // the index being built is a REPL session's
+    // Each REPL unit that succeeded, preprocessed: the session's input, which
+    // a comptime rebuild indexes as a build indexes its files.
+    Token **session_inputs;
+    int     session_input_count, session_input_cap;
     // Runtime functions the comptime program calls whose bodies hold a syntax
     // macro use, each waiting for the expansion walk to reach its end.
     struct ComptimePending *comptime_pending;
@@ -4625,8 +4630,9 @@ typedef struct CcComptimeReload {
         preprocessed.
  @param path The reloaded file, or NULL for a REPL line (no per-name notes,
         and errors without "reload:").
- @param tok The reloaded file's tokens; comptime code may name its runtime
-        globals, as in a build.
+ @param tok The reloaded file's tokens, or the REPL line's; comptime code may
+        name their runtime globals and functions, as in a build. In a REPL
+        session the session's earlier input (session_inputs) is indexed too.
  @return false, with the session unchanged and the reason printed, if the
          rebuild fails. Longjmps after the same cleanup on a compile error.
 */
@@ -4640,6 +4646,11 @@ bool cc_comptime_reload(VirtualMachine *vm, MacroFn *old_fns,
         past the point where it can be undone.
 */
 void cc_comptime_reload_commit(CcComptimeReload *st);
+
+/*!
+ @brief Add a REPL unit that succeeded, preprocessed, to the session's input.
+*/
+void cc_session_add_input(VirtualMachine *vm, Token *tok);
 
 /*!
  @brief Put back the comptime program that cc_comptime_reload replaced.

@@ -395,6 +395,8 @@ typedef struct ComptimeDecl {
     // The body holds a syntax macro use that the expansion walk has not
     // reached yet, so def_last is unset until it has (cc_comptime_index_body).
     bool body_pending;
+    // Typed in a REPL session, all of which counts as the primary file.
+    bool from_session;
 } ComptimeDecl;
 
 // A place that refers to a pending function: it holds the trap stub's address
@@ -714,8 +716,9 @@ static void index_declaration(VirtualMachine *vm, Token *start, Token *semi,
     decl->initializer_self_contained =
         has_top_level_eq && eq_tok &&
         initializer_is_self_contained(eq_tok, semi);
-    decl->synth_semi = is_definition;
-    decl->state      = CD_NEW;
+    decl->synth_semi   = is_definition;
+    decl->state        = CD_NEW;
+    decl->from_session = vm->compiler.indexing_session;
     // #1243: record the full definition range (through the closing '}') so a
     // later call from comptime code can pull the whole body in, not just the
     // signature. `semi` is the body's opening '{' when is_definition.
@@ -1028,6 +1031,10 @@ static Token *materialize_comptime_range(VirtualMachine *vm, Token *start,
 // several files register the same name under the requested kind (the
 // multi-input-file duplicate-name case); otherwise takes the first
 // matching-kind registration.
+static bool decl_is_primary(VirtualMachine *vm, const ComptimeDecl *decl) {
+    return decl->from_session || in_primary_file(vm, decl->file);
+}
+
 static bool has_internal_linkage(const ComptimeDecl *decl) {
     for (Token *t = decl->start; t && t != decl->last && !equal(t, "=");
          t        = t->next)
@@ -1115,7 +1122,7 @@ static bool comptime_index_splice(VirtualMachine *vm, HashMap *map,
             pick = r;
             break;
         }
-        if (!prefer && in_primary_file(vm, r->decl->file))
+        if (!prefer && decl_is_primary(vm, r->decl))
             prefer = r;
     }
     if (prefer && !(own && pick->decl->input == vm->compiler.cur_input))
@@ -1175,10 +1182,11 @@ static bool comptime_index_splice(VirtualMachine *vm, HashMap *map,
             decl->state = CD_FAILED;
             return false;
         }
-        bool is_primary = in_primary_file(vm, decl->file);
-        bool allowed    = decl->has_top_level_eq
-                              ? (is_primary && decl->initializer_self_contained)
-                              : comptime_ctx_file_allowed(vm, decl->filename);
+        bool allowed = decl->has_top_level_eq
+                           ? (decl_is_primary(vm, decl) &&
+                              decl->initializer_self_contained)
+                           : (decl->from_session ||
+                              comptime_ctx_file_allowed(vm, decl->filename));
         if (!allowed) {
             decl->state = CD_FAILED;
             if (decl->has_top_level_eq)
@@ -2170,6 +2178,7 @@ static void patch_macro_call_addresses(VirtualMachine *vm, Obj *macro_prog) {
                 vm->text_seg[loc] = (Pc)obj_fn(stub)->code_addr;
                 continue;
             }
+            // TODO(#233): error() exits, ending a REPL session or reload.
             error("undefined function in macro bytecode: '%s' -- comptime "
                   "code calls it but no body is available to the comptime "
                   "pass; define it in a source file cccc is given, or pull "
@@ -2252,7 +2261,7 @@ static ComptimeDecl *find_comptime_fn_definition(VirtualMachine *vm,
             pick = d;
         // Prefer a definition in the primary file when several inputs define
         // the same name -- same tie-break comptime_index_splice applies.
-        if (in_primary_file(vm, d->file))
+        if (decl_is_primary(vm, d))
             return d;
     }
     return pick;
@@ -2415,7 +2424,7 @@ static ComptimeDecl *find_pending_decl(VirtualMachine *vm, const char *name) {
             continue;
         if (!pick)
             pick = d;
-        if (in_primary_file(vm, d->file))
+        if (decl_is_primary(vm, d))
             return d;
     }
     return pick;
@@ -2448,6 +2457,35 @@ static bool add_pending_stub(VirtualMachine *vm, Obj *fn, Obj **macro_prog) {
     return true;
 }
 
+typedef struct {
+    VirtualMachine *vm;
+    Obj            *prog;
+    HashMap        *ref_names;
+    bool            spliced;
+} OutsideRefs;
+
+// A function comptime code names through a scope below the comptime program
+// (a REPL session's): its signature is spliced in from the index, so the
+// sweep below forwards the body and the patches find it by name.
+static int declare_outside_fn_iter(char *key, int keylen, void *val,
+                                   void *data) {
+    (void)keylen;
+    (void)val;
+    OutsideRefs *w  = data;
+    Obj         *fn = (Obj *)key;
+    if (!fn->is_function || fn->is_macro_program_global ||
+        hashmap_get(w->ref_names, fn->name) ||
+        find_macro_function(w->prog, fn->name) ||
+        ffi_index_for_obj(w->vm, fn) >= 0 ||
+        !find_comptime_fn_definition(w->vm, fn->name))
+        return 0;
+    hashmap_put_borrowed(w->ref_names, fn->name, (void *)1);
+    w->spliced |= comptime_index_splice(
+        w->vm, &w->vm->compiler.comptime_decl_index, fn->name,
+        (int)strlen(fn->name), 1u << CDK_PROTO);
+    return 0;
+}
+
 static void splice_missing_macro_fn_bodies(VirtualMachine *vm,
                                            Obj           **macro_prog) {
     // Cross-round memos (all local, freed on exit; none may live on an Obj --
@@ -2466,6 +2504,10 @@ static void splice_missing_macro_fn_bodies(VirtualMachine *vm,
         // exactly the speculative forwarding #1261 removed. A successful
         // splice's new body is simply picked up on the next round.
         harvest_macro_prog_refs(*macro_prog, &scanned, &refs, &ref_names);
+        OutsideRefs outside = {vm, *macro_prog, &ref_names, false};
+        hashmap_foreach(&refs, declare_outside_fn_iter, &outside);
+        if (outside.spliced)
+            *macro_prog = vm->compiler.globals;
         bool progress = false;
         for (Obj *fn = *macro_prog; fn; fn = fn->next) {
             if (!fn->is_function || obj_fn(fn)->body)
@@ -3293,19 +3335,45 @@ static int carry_inputs_iter(char *key, int keylen, void *val, void *data) {
     return 0;
 }
 
+// Indexes a REPL session's input, oldest unit first so the newest definition
+// of a name is found first, then `tok`, the input being run or reloaded. All
+// of it counts as the primary file. A session unit's input number is -2 - i,
+// which no file's takes.
+// (Speed: the session is indexed again on every comptime rebuild, which
+// already recompiles the whole comptime program.)
+static void index_session(VirtualMachine *vm, Token *tok, int tok_input) {
+    int n = vm->compiler.session_input_count;
+    vm->compiler.indexing_session = true;
+    for (int i = 0; i < n; i++) {
+        vm->compiler.cur_input = -2 - i;
+        index_input(vm, vm->compiler.session_inputs[i]);
+    }
+    vm->compiler.cur_input = tok_input;
+    index_input(vm, tok);
+    vm->compiler.indexing_session        = false;
+    vm->compiler.has_comptime_decl_index = true;
+}
+
 // A reload's comptime rebuild and file-scope calls name declarations as a
-// build's do, so each gets an index of the reloaded tokens. Returns the live
+// build's do, so each gets an index of the reloaded tokens; the rebuild in a
+// REPL session also gets the session's. Returns the live
 // one, to put back, and sets cur_input to the reloaded file's input.
 // (Speed: the file is indexed once for each; sharing one index would carry
 // splice state from the rebuild into the calls' parse.)
 static ComptimeIndex index_reloaded_file(VirtualMachine *vm, const char *path,
-                                         Token *tok) {
+                                         Token *tok, bool with_session) {
     IndexWalk     w    = {.vm = vm, .path = path, .input = vm->compiler.cur_input};
     ComptimeIndex live = take_comptime_index(vm);
-    hashmap_foreach(&live.decls, find_input_iter, &w);
+    if (path)
+        hashmap_foreach(&live.decls, find_input_iter, &w);
+    else
+        w.input = -2 - vm->compiler.session_input_count;
     vm->compiler.cur_input = w.input;
 
-    index_input(vm, tok);
+    if (with_session && (!path || vm->compiler.session_input_count))
+        index_session(vm, tok, w.input);
+    else
+        index_input(vm, tok);
     vm->compiler.has_comptime_decl_index = true;
 
     w.into = &vm->compiler.comptime_decl_index;
@@ -3313,6 +3381,20 @@ static ComptimeIndex index_reloaded_file(VirtualMachine *vm, const char *path,
     w.into = &vm->compiler.comptime_tag_index;
     hashmap_foreach(&live.tags, carry_inputs_iter, &w);
     return live;
+}
+
+void cc_session_add_input(VirtualMachine *vm, Token *tok) {
+    int n = vm->compiler.session_input_count;
+    if (n == vm->compiler.session_input_cap) {
+        int     cap  = n ? n * 2 : 16;
+        Token **grow = arena_alloc(&vm->compiler.parser_arena,
+                                   (size_t)cap * sizeof *grow);
+        if (n)
+            memcpy(grow, vm->compiler.session_inputs, (size_t)n * sizeof *grow);
+        vm->compiler.session_inputs    = grow;
+        vm->compiler.session_input_cap = cap;
+    }
+    vm->compiler.session_inputs[vm->compiler.session_input_count++] = tok;
 }
 
 static void reload_note(const char *kind, const char *name, bool is_new) {
@@ -3457,12 +3539,13 @@ bool cc_comptime_reload(VirtualMachine *vm, MacroFn *old_fns,
     vm->compiler.scope = base;
     int           saved_input = vm->compiler.cur_input;
     ComptimeIndex live_index  = {};
-    if (path)
-        live_index = index_reloaded_file(vm, path, tok);
+    bool          indexed     = tok != NULL;
+    if (indexed)
+        live_index = index_reloaded_file(vm, path, tok, true);
     if (setjmp(jb) == 0) {
         int errors = vm->error_count;
         bool ok    = compile_macro_program_ex(vm, st);
-        if (path)
+        if (indexed)
             put_comptime_index(vm, live_index);
         vm->compiler.cur_input = saved_input;
         vm->error_jmp_buf  = saved_jb;
@@ -3484,7 +3567,7 @@ bool cc_comptime_reload(VirtualMachine *vm, MacroFn *old_fns,
                 prefix);
         return false;
     }
-    if (path)
+    if (indexed)
         put_comptime_index(vm, live_index);
     vm->compiler.cur_input = saved_input;
     for (Scope *sc = vm->compiler.scope; sc && sc != base; sc = sc->next) {
@@ -5113,7 +5196,7 @@ Obj *cc_run_file_scope_calls(VirtualMachine *vm, const char *path,
     bool       saved_preparse     = vm->compiler.in_preparse_calls;
     Scope     *saved_file_scope   = vm->compiler.runtime_file_scope;
     bool       saved_redefine     = vm->compiler.allow_fn_redefinition;
-    ComptimeIndex live_index      = index_reloaded_file(vm, path, *tok);
+    ComptimeIndex live_index      = index_reloaded_file(vm, path, *tok, false);
     // The calls are outside any function, and declare into a map of their own.
     HashMap saved_decls = hashmap_snapshot(&vm->compiler.global_decl_map);
     hashmap_deinit(&vm->compiler.global_decl_map);

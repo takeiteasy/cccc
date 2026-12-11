@@ -103,6 +103,73 @@ static void test_refused(void) {
     CHECK(eval("ct()") == 7, "a refused redefinition");
 }
 
+// Comptime code sees a copy of a session global made from its initializer.
+static void test_session_globals(void) {
+    run("int sg = 40;");
+    run("[[cccc::comptime]] Node *read_sg(void) {"
+        " return MakeIntLiteral(sg + 2); }");
+    CHECK(eval("read_sg()") == 42, "an initialized global");
+    run("int sz;");
+    run("[[cccc::comptime]] Node *read_sz(void) {"
+        " return MakeIntLiteral(sz); }");
+    CHECK(eval("read_sz()") == 0, "an uninitialized global");
+    run("int sl = 9; [[cccc::comptime]] Node *read_sl(void) {"
+        " return MakeIntLiteral(sl); }");
+    CHECK(eval("read_sl()") == 9, "a global of the same line");
+
+    eval("sg = 50");
+    run("[[cccc::comptime]] Node *reread_sg(void) {"
+        " return MakeIntLiteral(sg); }");
+    CHECK(eval("reread_sg()") == 40, "the initializer's value, not the live one");
+
+    run("int *sp = &sg;");
+    refused("[[cccc::comptime]] Node *read_sp(void) {"
+            " return MakeIntLiteral(sp != 0); }");
+    refused("int lost = 3; int bad = nope;");
+    refused("[[cccc::comptime]] Node *read_lost(void) {"
+            " return MakeIntLiteral(lost); }");
+
+    char  path[] = "/tmp/cccc-repl-glob-XXXXXX";
+    FILE *f      = fdopen(mkstemp(path), "w");
+    fputs("int loaded_g = 17;\n", f);
+    fclose(f);
+    CHECK(cc_repl_load_file(&vm, path) == 0, "load");
+    unlink(path);
+    run("[[cccc::comptime]] Node *read_loaded(void) {"
+        " return MakeIntLiteral(loaded_g); }");
+    CHECK(eval("read_loaded()") == 17, "a global of a loaded file");
+}
+
+// Comptime code gets a copy of a session function when it is rebuilt.
+static void test_session_functions(void) {
+    run("int add(int a, int b) { return a + b; }");
+    run("[[cccc::comptime]] Node *call_add(void) {"
+        " return MakeIntLiteral(add(40, 2)); }");
+    CHECK(eval("call_add()") == 42, "a session function");
+    CHECK(eval("add(1, 2)") == 3, "the runtime function is unchanged");
+
+    run("int base = 2;");
+    run("int twice(int a) { return add(a, a) + base; }");
+    run("[[cccc::comptime]] Node *call_twice(void) {"
+        " return MakeIntLiteral(twice(20)); }");
+    CHECK(eval("call_twice()") == 42, "a helper calling a helper and a global");
+
+    run("#include <string.h>");
+    run("[[cccc::comptime]] Node *call_strlen(void) {"
+        " return MakeIntLiteral(strlen(\"abc\")); }");
+    CHECK(eval("call_strlen()") == 3, "a host function");
+
+    run("int ver(void) { return 1; }");
+    run("[[cccc::comptime]] Node *read_ver(void) {"
+        " return MakeIntLiteral(ver()); }");
+    CHECK(eval("read_ver()") == 1, "before a redefinition");
+    run("int ver(void) { return 2; }");
+    CHECK(eval("read_ver()") == 1, "a redefinition waits for a rebuild");
+    run("[[cccc::comptime]] Node *read_ver2(void) {"
+        " return MakeIntLiteral(ver()); }");
+    CHECK(eval("read_ver2()") == 2, "a rebuild sees the redefinition");
+}
+
 // Comptime code that runs while the line is parsed.
 static void test_parse_time(void) {
     run("int sized[ct()];");
@@ -205,6 +272,8 @@ int main(void) {
 
     test_calls();
     test_session_types();
+    test_session_globals();
+    test_session_functions();
     test_variables();
     test_generators();
     test_refused();

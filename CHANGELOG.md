@@ -7,6 +7,10 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: REPL comptime code can name a global typed in the session, reading a copy made from its initializer as a build does, instead of failing with "undefined variable".
+
+- Fixed: REPL comptime code can call a function typed in the session, which it gets a copy of when the comptime program is built, instead of failing with "undefined function in macro bytecode".
+
 - Fixed: a program thread that runs while a `--watch` or debugger `reload`'s comptime code waits on a thread or lock runs as program code, instead of under the comptime capability classes and aborting with "return through a corrupted frame".
 
 - Changed: a comptime call's threads end when it returns, detached ones included, as returning from `main` ends a program's threads, so a comptime thread that never finishes no longer runs on beside the compiler.

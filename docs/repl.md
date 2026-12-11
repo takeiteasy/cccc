@@ -65,6 +65,8 @@ cccc> answer()
 | Case | Behavior |
 |---|---|
 | Comptime code naming a type | Sees types typed on earlier lines. |
+| Comptime code naming a global typed in the session | Reads a copy made from its initializer, as in a build: a later assignment at the prompt does not reach it. Only a constant initializer is copied. |
+| Comptime code calling a function typed in the session | Calls a copy taken when the comptime program is built. A later redefinition reaches comptime code once a comptime function or variable is added or changed. |
 | `name();` typed at the prompt, `void` function | A file-scope call that generates declarations. |
 | `name();` typed at the prompt, any other function | An expression; its value prints. |
 | `name();` in a `:load`-ed file or header | A file-scope call, as in a program. |
@@ -73,14 +75,8 @@ cccc> answer()
 | `int a[size()];`, an attribute handler, a member hook | Runs while the line is parsed, as in a program. |
 | A line that fails | Leaves the comptime program as it was. |
 
-Two things are not supported in a session:
-
-- Syntax macros and pragma handlers
-  ([#193](https://github.com/takeiteasy/cccc/issues/193)).
-- Comptime code calling an ordinary function typed at the prompt
-  ([#189](https://github.com/takeiteasy/cccc/issues/189)).
-- Comptime code naming a global typed at the prompt
-  ([#232](https://github.com/takeiteasy/cccc/issues/232)).
+Syntax macros and pragma handlers are not applied in a session
+([#193](https://github.com/takeiteasy/cccc/issues/193)).
 
 ## Warnings
 

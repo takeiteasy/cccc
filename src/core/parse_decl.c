@@ -405,8 +405,14 @@ static FnDecl find_fn_decl(VirtualMachine *vm, char *name, int name_len,
     if (current_scope_only) {
         vs = find_var_in_current_scope(vm, name, name_len);
     } else {
-        for (Scope *sc = vm->compiler.scope; sc && !vs; sc = sc->next)
+        for (Scope *sc = vm->compiler.scope; sc && !vs; sc = sc->next) {
             vs = scope_find_var(sc, name, name_len);
+            // The comptime program declares its own copy of a runtime
+            // function, never the runtime Obj.
+            if (vm->compiler.in_macro_mode &&
+                sc == vm->compiler.macro_file_scope)
+                break;
+        }
     }
     if (vs) {
         if (vs->var && vs->var->is_function) {
