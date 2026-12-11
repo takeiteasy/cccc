@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Added: a debugger breakpoint condition and the value of `return <expr>` can call comptime functions, which run on top of the paused program when the expression compiles.
+
 - Fixed: a comptime global or `static` whose initializer names a function with no definition refuses the REPL line, `--watch` save or debugger `reload` instead of ending the session, and the error points at the global's declaration.
 
 - Fixed: a comptime function or variable refused by the REPL, `--watch` or debugger `reload` gives back the code it generated, instead of leaving it above the live program.

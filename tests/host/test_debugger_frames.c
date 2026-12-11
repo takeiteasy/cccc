@@ -755,6 +755,58 @@ static void test_condition_trailing_tokens(void) {
     cc_remove_breakpoint(&vm, undef);
 }
 
+// A condition's comptime calls expand in the paused frame's scope.
+static void test_condition_comptime(void) {
+    decl("[[cccc::comptime]] Node *ct_four(void) {"
+         " return MakeIntLiteral(4); }");
+    decl("[[cccc::comptime]] Node *ct_same(Node *n) { return n; }");
+    decl("[[cccc::comptime]] Node *ct_fails(void) {"
+         " MacroErrorAt(NULL, \"no condition\"); return NULL; }");
+    Pc in;
+    decl_fn("ct_f", &in, NULL);
+
+    int b = cond_bp(in, "x == ct_four()");
+    CHECK(eval("ct_f(3)") == 3, "ct_f(3)");
+    CHECK(vm.dbg.breakpoints[b].hit_count == 0, "false comptime condition");
+    CHECK(eval("ct_f(4)") == 4, "ct_f(4)");
+    CHECK(vm.dbg.breakpoints[b].hit_count == 1, "true comptime condition: %d",
+          vm.dbg.breakpoints[b].hit_count);
+    cc_remove_breakpoint(&vm, b);
+
+    b = cond_bp(in, "ct_same(x) == 4");
+    eval("ct_f(4)");
+    CHECK(vm.dbg.breakpoints[b].hit_count == 1,
+          "a local passed to comptime code reads the frame: %d",
+          vm.dbg.breakpoints[b].hit_count);
+    cc_remove_breakpoint(&vm, b);
+
+    b = cond_bp(in, "ct_fails() == 1");
+    CHECK(eval("ct_f(4)") == 4, "the program runs on");
+    CHECK(vm.dbg.breakpoints[b].cond_compile_failed,
+          "a comptime error fails the condition");
+    cc_remove_breakpoint(&vm, b);
+
+    // Not compiled again into a hole: that would run the comptime code again.
+    int plain = cond_bp(in, "x == 99");
+    eval("ct_f(1)");
+    decl("int ct_live(void) { return 7; }");
+    Pc top = vm.text_ptr;
+    cc_remove_breakpoint(&vm, plain);
+    CHECK(vm.compiler.num_text_holes >= 1, "the plain wrapper left a hole");
+    b = cond_bp(in, "x == ct_four()");
+    eval("ct_f(4)");
+    CHECK(vm.dbg.breakpoints[b].hit_count == 1, "comptime condition above");
+    CHECK(obj_fn(vm.dbg.breakpoints[b].cond_fn)->code_addr >= top,
+          "a comptime condition stays above the live code");
+    cc_remove_breakpoint(&vm, b);
+    plain = cond_bp(in, "x == 4");
+    eval("ct_f(4)");
+    CHECK(obj_fn(vm.dbg.breakpoints[plain].cond_fn)->code_addr < top,
+          "a plain condition moves into the hole");
+    cc_remove_breakpoint(&vm, plain);
+    CHECK(eval("ct_live()") == 7, "live code untouched");
+}
+
 // A wrapper that only reads program state gives back its string literals; one
 // that could leave an address behind keeps them.
 static void test_confined_data(void) {
@@ -1089,6 +1141,7 @@ int main(void) {
     test_reclaim();
     test_condition_stale_tag();
     test_condition_trailing_tokens();
+    test_condition_comptime();
     test_confined_data();
     test_confined_text();
     test_frame_locals();

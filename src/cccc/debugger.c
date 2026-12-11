@@ -1639,11 +1639,13 @@ static Obj *debugger_frame_var(VirtualMachine *vm) {
 // rewrite its locals to reach the frame at __cccc_dbg_frame, and compile it
 // into a zero-argument wrapper function. A non-NULL `result_ty` converts the
 // value to that type; otherwise the expression must have scalar type. Returns
-// NULL after printing the diagnostic.
+// NULL after printing the diagnostic. `*comptime` (if given) is set when the
+// expression called comptime code.
 static Obj *debugger_compile_expr_at_file_scope(VirtualMachine *vm,
                                                 const char *src, Obj *scope_fn,
                                                 Type       *result_ty,
-                                                CcCodeMark *mark) {
+                                                CcCodeMark *mark,
+                                                bool       *comptime) {
     if (!debugger_frame_var(vm))
         return NULL;
 
@@ -1668,6 +1670,7 @@ static Obj *debugger_compile_expr_at_file_scope(VirtualMachine *vm,
     Scope condition_scope = {0};
     Scope parse_scope     = {0};
     vm->error_jmp_buf     = &jb;
+    cc_session_comptime_begin(vm);
 
     if (setjmp(jb) == 0) {
         Token *tok = tokenize(vm, &temp_file);
@@ -1686,19 +1689,28 @@ static Obj *debugger_compile_expr_at_file_scope(VirtualMachine *vm,
         parse_scope.next     = &condition_scope;
         vm->compiler.scope   = &parse_scope;
         Token *rest          = NULL;
-        // TODO(#194): a comptime call here is never expanded.
         Node  *expr          = cc_parse_expr(vm, &rest, tok);
-        vm->compiler.scope   = saved_scope;
-        debugger_free_condition_scope(scope_vars);
-        scope_vars = NULL;
-        hashmap_deinit_borrowed(&parse_scope.var_map);
-        hashmap_deinit_borrowed(&parse_scope.tag_map);
         if (!expr)
             error_tok(vm, tok, "failed to parse the expression");
         if (rest->kind != TK_EOF)
             error_tok(vm, rest, "unexpected token after expression: '%.*s'",
                       rest->len, rest->loc);
         add_type(vm, expr);
+        // Expanded in the frame's scope, so generated code can name its locals.
+        if (cc_find_comptime_call(vm, tok, NULL)) {
+            if (!vm->compiler.macro_prog)
+                error_tok(vm, tok,
+                          "comptime functions are not compiled in this session");
+            cc_session_expand_macros(vm, vm->compiler.globals, &expr);
+            if (comptime)
+                *comptime = true;
+        }
+        cc_session_comptime_end(vm);
+        vm->compiler.scope = saved_scope;
+        debugger_free_condition_scope(scope_vars);
+        scope_vars = NULL;
+        hashmap_deinit_borrowed(&parse_scope.var_map);
+        hashmap_deinit_borrowed(&parse_scope.tag_map);
 
         if (result_ty &&
             (result_ty->kind == TY_STRUCT || result_ty->kind == TY_UNION)) {
@@ -1729,6 +1741,7 @@ static Obj *debugger_compile_expr_at_file_scope(VirtualMachine *vm,
 
     vm->error_jmp_buf  = saved_jmp_buf;
     vm->compiler.scope = saved_scope;
+    cc_session_comptime_end(vm);
     debugger_free_condition_scope(scope_vars);
     hashmap_deinit_borrowed(&parse_scope.var_map);
     hashmap_deinit_borrowed(&parse_scope.tag_map);
@@ -1742,7 +1755,7 @@ static Obj *debugger_compile_expr_at_file_scope(VirtualMachine *vm,
 
 static Obj *debugger_compile_expr(VirtualMachine *vm, const char *src,
                                   Obj *scope_fn, Type *result_ty,
-                                  CcCodeMark *mark) {
+                                  CcCodeMark *mark, bool *comptime) {
     // gen_function leaves current_fn set; the expression parses at file scope
     // (a compound literal would otherwise attach to the last compiled
     // function). Likewise compiler.locals still lists the last parsed
@@ -1751,8 +1764,8 @@ static Obj *debugger_compile_expr(VirtualMachine *vm, const char *src,
     Obj *saved_locals       = vm->compiler.locals;
     vm->compiler.current_fn = NULL;
     vm->compiler.locals     = NULL;
-    Obj *fn =
-        debugger_compile_expr_at_file_scope(vm, src, scope_fn, result_ty, mark);
+    Obj *fn = debugger_compile_expr_at_file_scope(vm, src, scope_fn, result_ty,
+                                                  mark, comptime);
     vm->compiler.current_fn = saved_fn;
     vm->compiler.locals     = saved_locals;
     return fn;
@@ -1787,10 +1800,10 @@ static void debugger_move_into_hole(VirtualMachine *vm, Breakpoint *bp,
                        .hole_end        = hole_end,
                        .data_hole_start = data_hole_start,
                        .data_hole_end   = data_hole_end};
-    Obj *fn = debugger_compile_expr(vm, bp->condition, scope, NULL, &hole);
+    Obj *fn = debugger_compile_expr(vm, bp->condition, scope, NULL, &hole, NULL);
     if (!fn) {
         hole = (CcCodeMark){0};
-        fn   = debugger_compile_expr(vm, bp->condition, scope, NULL, &hole);
+        fn = debugger_compile_expr(vm, bp->condition, scope, NULL, &hole, NULL);
     }
     bp->cond_fn   = fn;
     hole.confined = mark->confined;
@@ -1814,11 +1827,15 @@ static bool debugger_compile_condition_once(VirtualMachine *vm,
         }
     }
 
-    CcCodeMark mark = {0};
-    bp->cond_fn = debugger_compile_expr(vm, bp->condition, scope, NULL, &mark);
+    CcCodeMark mark     = {0};
+    bool       comptime = false;
+    bp->cond_fn =
+        debugger_compile_expr(vm, bp->condition, scope, NULL, &mark, &comptime);
     if (bp->cond_fn) {
         mark.confined = cc_wrapper_is_confined(vm, bp->cond_fn, true);
-        debugger_move_into_hole(vm, bp, scope, &mark);
+        // Compiling again would run the comptime code again.
+        if (!comptime)
+            debugger_move_into_hole(vm, bp, scope, &mark);
     }
     bp->cond_compile_failed = !bp->cond_fn;
     if (!bp->cond_fn)
@@ -2126,7 +2143,8 @@ int cc_debug_return(VirtualMachine *vm, int frame, const char *expr,
         }
         CcCodeMark mark = {0};
         Obj       *wrapper =
-            debugger_compile_expr(vm, blank, f.bp ? f.fn : NULL, ret_ty, &mark);
+            debugger_compile_expr(vm, blank, f.bp ? f.fn : NULL, ret_ty, &mark,
+                                  NULL);
         if (!wrapper)
             return -1;
         Obj *frame_var = vm->dbg.dbg_frame_var;
