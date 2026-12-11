@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: the VM's `printf` family prints `inf` and `nan` (`INF` and `NAN` for `%F`, `%E`, `%G` and `%A`) as C requires, instead of `Inf` and `NaN`. A precision no longer cuts them short (`%.1g` of infinity was `I`), the `0` flag no longer pads them, and `%a` of infinity or NaN prints `inf`/`nan` instead of `0x1.000000p+1024`. `%a` without a precision prints the exact value (`0.1` is `0x1.999999999999ap-4`, `1.0` is `0x1p+0`) and `%A` starts with `0X`.
+
 - Fixed: `-c=native` initializes a struct with a const member (`struct S s = {1, 2};`, `&(struct S){1, 2}`, a const bit-field, a const array member, a union) instead of failing in the host compiler. The struct definition in the output leaves member `const` off, as it already does for a local's own `const`.
 
 - Fixed: `c ? p : q` with compatible but different pointer arms has the composite type, as in gcc and clang: `int (*)[]` against `int (*)[3]` is `int (*)[3]` (so `sizeof *(c ? p : q)` is `12`), a VLA beats an unknown size, a prototype beats `()`, and function return and parameter types merge.

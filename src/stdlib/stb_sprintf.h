@@ -2,12 +2,11 @@
 // originally by Jeff Roberts / RAD Game Tools, 2015/10/20
 // http://github.com/nothings/stb
 //
-// Vendored into cccc for the printf-family %b/%B (C23 binary integer)
-// formatting core (ticket #394). stb_sprintf already implements %b/%B
-// (see the 'b'/'B' case below) with full flag/width/# support, so no
-// functional changes were needed - only STB_SPRINTF_DECORATE is
-// overridden (to cccc_stbsp_*) by format_printf.c before inclusion to
-// avoid symbol collisions with any host-provided stb_sprintf.
+// Vendored into cccc as the printf-family formatting core. Local changes:
+// STB_SPRINTF_DECORATE is overridden (to cccc_stbsp_*) by format_printf.c to
+// avoid symbol collisions with a host stb_sprintf; inf/nan print as lowercase
+// (uppercase for %F/%E/%G/%A) ignoring precision and the 0 flag; %a without a
+// precision prints the exact value, and %A prefixes 0X.
 //
 // allowed types:  sc uidBboXx p AaGgEef n
 // lengths      :  hh h ll j z t I64 I32 I
@@ -283,7 +282,8 @@ static stbsp__int32 stbsp__real_to_str(char const **start, stbsp__uint32 *len,
                                        double value, stbsp__uint32 frac_digits);
 static stbsp__int32 stbsp__real_to_parts(stbsp__int64 *bits, stbsp__int32 *expo,
                                          double value);
-#define STBSP__SPECIAL 0x7000
+static char const *stbsp__special_str(double value, int upper,
+                                      stbsp__int32 *negative);
 #endif
 
 static char stbsp__period = '.';
@@ -766,8 +766,8 @@ STBSP__PUBLICDEF int STB_SPRINTF_DECORATE(vsprintfcb)(STBSP_SPRINTFCB *callback,
             case 'a':                            // hex float
                 h  = (f[0] == 'A') ? hexu : hex;
                 fv = STBSP__FETCH_FLOAT(va, fl); // #1180
-                if (pr == -1)
-                    pr = 6;                      // default is 6
+                if ((sn = stbsp__special_str(fv, f[0] == 'A', &dp)) != NULL)
+                    goto dospecial;
                 // read the double into a string
                 if (stbsp__real_to_parts((stbsp__int64 *)&n64, &dp, fv))
                     fl |= STBSP__NEGATIVE;
@@ -781,6 +781,15 @@ STBSP__PUBLICDEF int STB_SPRINTF_DECORATE(vsprintfcb)(STBSP_SPRINTFCB *callback,
                 else
                     n64 |= (((stbsp__uint64)1) << 52);
                 n64 <<= (64 - 56);
+                if (pr == -1) {
+                    // no precision: every significant fraction digit
+                    stbsp__uint64 fr = n64 >> 8;
+                    pr               = 13;
+                    while (pr > 0 && (fr & 15) == 0) {
+                        fr >>= 4;
+                        --pr;
+                    }
+                }
                 if (pr < 15)
                     n64 += ((((stbsp__uint64)8) << 56) >> (pr * 4));
                 // add leading chars
@@ -790,7 +799,7 @@ STBSP__PUBLICDEF int STB_SPRINTF_DECORATE(vsprintfcb)(STBSP_SPRINTFCB *callback,
                 *s++ = 'x';
 #else
                 lead[1 + lead[0]]  = '0';
-                lead[2 + lead[0]]  = 'x';
+                lead[2 + lead[0]]  = h[16];
                 lead[0]           += 2;
 #endif
                 *s++   = h[(n64 >> 60) & 15];
@@ -838,6 +847,8 @@ STBSP__PUBLICDEF int STB_SPRINTF_DECORATE(vsprintfcb)(STBSP_SPRINTFCB *callback,
             case 'g': // float
                 h  = (f[0] == 'G') ? hexu : hex;
                 fv = STBSP__FETCH_FLOAT(va, fl); // #1180
+                if ((sn = stbsp__special_str(fv, f[0] == 'G', &dp)) != NULL)
+                    goto dospecial;
                 if (pr == -1)
                     pr = 6;
                 else if (pr == 0)
@@ -878,6 +889,8 @@ STBSP__PUBLICDEF int STB_SPRINTF_DECORATE(vsprintfcb)(STBSP_SPRINTFCB *callback,
             case 'e': // float
                 h  = (f[0] == 'E') ? hexu : hex;
                 fv = STBSP__FETCH_FLOAT(va, fl); // #1180
+                if ((sn = stbsp__special_str(fv, f[0] == 'E', &dp)) != NULL)
+                    goto dospecial;
                 if (pr == -1)
                     pr = 6;                      // default is 6
                 // read the double into a string
@@ -886,12 +899,6 @@ STBSP__PUBLICDEF int STB_SPRINTF_DECORATE(vsprintfcb)(STBSP_SPRINTFCB *callback,
             doexpfromg:
                 tail[0] = 0;
                 stbsp__lead_sign(fl, lead);
-                if (dp == STBSP__SPECIAL) {
-                    s  = (char *)sn;
-                    cs = 0;
-                    pr = 0;
-                    goto scopy;
-                }
                 s = num + 64;
                 // handle leading chars
                 *s++ = sn[0];
@@ -931,17 +938,25 @@ STBSP__PUBLICDEF int STB_SPRINTF_DECORATE(vsprintfcb)(STBSP_SPRINTFCB *callback,
                 cs = 1 + (3 << 24); // how many tens
                 goto flt_lead;
 
-            // Pre-existing gap, unrelated to #829: this vendored fork had no
-            // 'F' case at all in the real (non-STB_SPRINTF_NOFLOAT) float path
-            // -- plain %F fell to the "unknown conversion" default: below and
-            // never consumed its argument. Folding it into 'f' here (matching
-            // how 'G'/ 'g' and 'E'/'e' already share a case) fixes that as a
-            // side effect; full C99 case-sensitivity (uppercase INF/NAN on the
-            // *binary* path) is still not implemented, since
-            // stbsp__real_to_str doesn't carry a case flag.
+            dospecial:
+                // dp holds the sign. inf/nan have no digits: precision and
+                // the 0 flag do not apply
+                if (dp)
+                    fl |= STBSP__NEGATIVE;
+                fl &= ~STBSP__LEADINGZERO;
+                stbsp__lead_sign(fl, lead);
+                tail[0] = 0;
+                s       = (char *)sn;
+                l       = 3;
+                cs      = 0;
+                pr      = 0;
+                goto scopy;
+
             case 'F': // float
             case 'f': // float
                 fv = STBSP__FETCH_FLOAT(va, fl); // #1180
+                if ((sn = stbsp__special_str(fv, f[0] == 'F', &dp)) != NULL)
+                    goto dospecial;
             doafloat:
                 // do kilos
                 if (fl & STBSP__METRIC_SUFFIX) {
@@ -964,12 +979,6 @@ STBSP__PUBLICDEF int STB_SPRINTF_DECORATE(vsprintfcb)(STBSP_SPRINTFCB *callback,
             dofloatfromg:
                 tail[0] = 0;
                 stbsp__lead_sign(fl, lead);
-                if (dp == STBSP__SPECIAL) {
-                    s  = (char *)sn;
-                    cs = 0;
-                    pr = 0;
-                    goto scopy;
-                }
                 s = num + 64;
 
                 // handle the three decimal varieties
@@ -1684,6 +1693,21 @@ static stbsp__int32 stbsp__real_to_parts(stbsp__int64 *bits, stbsp__int32 *expo,
     return (stbsp__int32)((stbsp__uint64)b >> 63);
 }
 
+// inf/nan spelled for the conversion's case, or NULL for a finite value;
+// *negative receives the sign bit.
+static char const *stbsp__special_str(double value, int upper,
+                                      stbsp__int32 *negative) {
+    stbsp__int64 bits = 0;
+    double       d    = value;
+    STBSP__COPYFP(bits, d);
+    if (((bits >> 52) & 2047) != 2047)
+        return NULL;
+    *negative = (stbsp__int32)((stbsp__uint64)bits >> 63);
+    if (bits & ((((stbsp__uint64)1) << 52) - 1))
+        return upper ? "NAN" : "nan";
+    return upper ? "INF" : "inf";
+}
+
 static double const stbsp__bot[23] = {
     1e+000, 1e+001, 1e+002, 1e+003, 1e+004, 1e+005, 1e+006, 1e+007,
     1e+008, 1e+009, 1e+010, 1e+011, 1e+012, 1e+013, 1e+014, 1e+015,
@@ -1905,14 +1929,6 @@ static stbsp__int32 stbsp__real_to_str(char const **start, stbsp__uint32 *len,
     if (ng)
         d = -d;
 
-    if (expo == 2047) // is nan or inf?
-    {
-        *start = (bits & ((((stbsp__uint64)1) << 52) - 1)) ? "NaN" : "Inf";
-        *decimal_pos = STBSP__SPECIAL;
-        *len         = 3;
-        return ng;
-    }
-
     if (expo == 0)                           // is zero or denormal
     {
         if (((stbsp__uint64)bits << 1) == 0) // do zero
@@ -2043,7 +2059,6 @@ static stbsp__int32 stbsp__real_to_str(char const **start, stbsp__uint32 *len,
 #undef stbsp__ddrenorm
 #undef stbsp__ddmultlo
 #undef stbsp__ddmultlos
-#undef STBSP__SPECIAL
 #undef STBSP__COPYFP
 
 #endif // STB_SPRINTF_NOFLOAT
