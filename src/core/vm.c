@@ -1776,9 +1776,9 @@ void cc_destroy(VirtualMachine *vm) {
     Compiler *c = &vm->compiler;
     if (c->has_cli_macro_snapshot)
         hashmap_deinit(&c->cli_macro_snapshot);
-    for (int i = 0; i < c->syntax_table_count; i++)
-        hashmap_deinit(&c->syntax_tables[i]);
-    free(c->syntax_tables);
+    for (int i = 0; i < c->input_macro_count; i++)
+        hashmap_deinit(&c->input_macros[i]);
+    free(c->input_macros);
     hashmap_deinit(&c->cccc_only_files);
     hashmap_deinit(&c->include_children);
     hashmap_deinit(&c->cccc_only_cache);

@@ -3436,11 +3436,31 @@ static ComptimeIndex index_reloaded_file(VirtualMachine *vm, const char *path,
     return live;
 }
 
+typedef struct {
+    VirtualMachine *vm;
+    const char     *path;
+    int             input;
+} IncluderWalk;
+
+// The input of a root whose preprocessing read `path`.
+static int find_includer_iter(char *key, int keylen, void *val, void *data) {
+    IncluderWalk *w    = data;
+    void         *slot = hashmap_get2(&w->vm->compiler.tu_inputs, key, keylen);
+    if (!slot || !hashmap_get((HashMap *)val, w->path))
+        return 0;
+    w->input = (int)(intptr_t)slot - 1;
+    return 1;
+}
+
 int cc_reload_input(VirtualMachine *vm, const char *path, bool *root) {
     void *slot = hashmap_get(&vm->compiler.tu_inputs, path);
     *root      = slot != NULL;
     if (slot)
         return (int)(intptr_t)slot - 1;
+    IncluderWalk iw = {vm, path, CC_SESSION_INPUT};
+    hashmap_foreach(&vm->compiler.tu_deps, find_includer_iter, &iw);
+    if (iw.input >= 0)
+        return iw.input;
     IndexWalk w = {.vm = vm, .path = path, .input = CC_SESSION_INPUT};
     hashmap_foreach(&vm->compiler.comptime_decl_index, find_input_iter, &w);
     return w.input >= 0 ? w.input : CC_SESSION_INPUT;

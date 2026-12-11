@@ -433,6 +433,8 @@ static int reload_locked(VirtualMachine *vm, const char *path,
     CcSyntaxReplaced old_syntax;
     cc_syntax_replace_begin(vm, input, root ? NULL : resolved, &old_syntax);
     CcSyntaxMark syntax = cc_syntax_mark(vm);
+    // What a session file's #defines become once the reload is kept.
+    HashMap *volatile reread = NULL;
 
     cc_session_comptime_begin(vm);
     if (setjmp(jb) == 0) {
@@ -447,6 +449,10 @@ static int reload_locked(VirtualMachine *vm, const char *path,
             error("failed to preprocess %s", path);
         if (root)
             cc_syntax_end_input(vm, input, tok);
+        if (input == CC_SESSION_INPUT) {
+            reread  = malloc(sizeof(HashMap));
+            *reread = hashmap_snapshot(&vm->compiler.macros);
+        }
         cc_preprocessor_restore(vm, pp);
         pp_active = false;
 
@@ -511,6 +517,8 @@ static int reload_locked(VirtualMachine *vm, const char *path,
         cc_deps_commit(vm);
         cc_comptime_reload_commit(&ctr);
         cc_syntax_replace_commit(&old_syntax);
+        if (reread)
+            cc_preprocessor_merge_file(vm, reread, resolved);
         rc = 0;
         goto done;
     }
@@ -542,6 +550,10 @@ refused:
     vm->compiler.comptime_vars = old_vars;
     vm->compiler.macro_globals = old_macro_globals;
 done:
+    if (reread) {
+        hashmap_deinit(reread);
+        free(reread);
+    }
     free(promoted.v);
     vm->compiler.cur_input        = old_input;
     vm->compiler.runtime_forwards = old_forwards;

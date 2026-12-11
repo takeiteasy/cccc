@@ -1653,9 +1653,12 @@ static Obj *debugger_compile_expr_at_file_scope(VirtualMachine *vm,
     // handler (the REPL's, or the program's).
     CcExprSnapshot snap = cc_expr_snapshot(vm);
     // A directive or _Pragma in the expression must not reach the program's
-    // macro table.
+    // macro table. The expression sees the macros of its function's file.
     CcPreprocessorState pp        = cc_preprocessor_save(vm);
     volatile bool       pp_active = true;
+    HashMap            *file_macros = cc_fn_input_macros(vm, scope_fn);
+    if (file_macros)
+        hashmap_restore(&vm->compiler.macros, hashmap_snapshot(file_macros));
     jmp_buf        jb;
     jmp_buf       *saved_jmp_buf = vm->error_jmp_buf;
     Scope         *saved_scope        = vm->compiler.scope;

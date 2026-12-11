@@ -3132,8 +3132,9 @@ typedef struct Compiler {
     bool        pp_records_syntax; // inside cc_preprocess of an input file
     Token      *pp_out_first;      // its output so far, as a definition is read
     Token      *pp_out_last;
-    HashMap    *syntax_tables; // each input's macros after preprocessing it
-    int         syntax_table_count;
+    HashMap    *input_macros; // each input's macros after preprocessing it, for
+                              // handler output and debugger expressions
+    int         input_macro_count;
     struct SyntaxAttempt *syntax_try; // the syntax macro case that is running
     struct Obj *macro_prog;          // The compiled comptime program, kept so a
                                      // live session can regenerate its code
@@ -4544,6 +4545,11 @@ CcPreprocessorState cc_preprocessor_save(VirtualMachine *vm);
 void cc_preprocessor_restore(VirtualMachine *vm, CcPreprocessorState saved);
 void cc_preprocessor_discard(CcPreprocessorState *saved);
 CcPreprocessorState cc_preprocessor_begin_reload(VirtualMachine *vm);
+// The live table takes the macros `reread` (a table a reload of the file at
+// real path `path` ended with) defines there, and loses the ones that file
+// defined before and no longer does.
+void cc_preprocessor_merge_file(VirtualMachine *vm, HashMap *reread,
+                                const char *path);
 Token *cc_expand_macros_only(VirtualMachine *vm, Token *tok);
 void cc_record_emit_source(VirtualMachine *vm, const char *source);
 void cc_record_emit_object(VirtualMachine *vm, Obj *obj);
@@ -4742,6 +4748,11 @@ void cc_syntax_replace_begin(VirtualMachine *vm, int input, const char *path,
         of no input belongs to the session (CC_SESSION_INPUT).
 */
 int  cc_reload_input(VirtualMachine *vm, const char *path, bool *root);
+/*!
+ @brief The macros of the input `fn` was compiled in, as they stood at its end,
+        or NULL (a session's function: the live table applies).
+*/
+HashMap *cc_fn_input_macros(VirtualMachine *vm, Obj *fn);
 /*! @brief Keep the new registrations. */
 void cc_syntax_replace_commit(CcSyntaxReplaced *old);
 /*! @brief Drop the registrations made since `since` and put `old` back. */

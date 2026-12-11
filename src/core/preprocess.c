@@ -811,6 +811,39 @@ void cc_preprocessor_discard(CcPreprocessorState *saved) {
     hashmap_deinit(&saved->guard_macros);
 }
 
+typedef struct {
+    HashMap    *into, *reread;
+    const char *path;
+} MergeWalk;
+
+static bool defined_in(Macro *m, const char *path) {
+    char buf[PATH_MAX];
+    return m->define_tok && realpath(m->define_tok->file->name, buf) &&
+           !strcmp(buf, path);
+}
+
+static int take_file_macro_iter(char *key, int keylen, void *val, void *data) {
+    MergeWalk *w = data;
+    if (defined_in(val, w->path))
+        hashmap_put2(w->into, key, keylen, val);
+    return 0;
+}
+
+static int drop_file_macro_iter(char *key, int keylen, void *val, void *data) {
+    MergeWalk *w = data;
+    Macro     *now = hashmap_get2(w->reread, key, keylen);
+    if (defined_in(val, w->path) && !(now && defined_in(now, w->path)))
+        hashmap_delete2(w->into, key, keylen);
+    return 0;
+}
+
+void cc_preprocessor_merge_file(VirtualMachine *vm, HashMap *reread,
+                                const char *path) {
+    MergeWalk w = {&vm->compiler.macros, reread, path};
+    hashmap_foreach(&vm->compiler.macros, drop_file_macro_iter, &w);
+    hashmap_foreach(reread, take_file_macro_iter, &w);
+}
+
 // Starts a clean preprocessor state for re-reading a file in a live session:
 // predefined and command-line macros stay, source #defines, include guards and
 // #pragma once state go. cc_preprocessor_restore puts the session's own state

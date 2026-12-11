@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: a debugger condition or `return <expr>` expands macros as the paused function's own file defines them, instead of the last file compiled, and a `reload` or `:reload` that changes a `#define` updates it instead of keeping the old definition.
+
 - Added: syntax macros and pragma handlers apply in a REPL session, to every line after the one that defines them and to `:load`-ed files, and a debugger `reload` or `--watch` save replaces a file's handlers and expands its uses again, instead of failing with "undefined variable".
 
 - Fixed: a `:load`-ed file whose declaration has its attributes on a line of their own loads, instead of failing with "expected a declaration", and its errors name the file's own lines instead of counting from each declaration.

@@ -882,9 +882,9 @@ void cc_syntax_replace_begin(VirtualMachine *vm, int input, const char *path,
         *tail            = copy;
         tail             = &copy->next;
     }
-    if (!path && input < vm->compiler.syntax_table_count) {
-        old->table = vm->compiler.syntax_tables[input];
-        memset(&vm->compiler.syntax_tables[input], 0, sizeof(HashMap));
+    if (!path && input < vm->compiler.input_macro_count) {
+        old->table = vm->compiler.input_macros[input];
+        memset(&vm->compiler.input_macros[input], 0, sizeof(HashMap));
     }
 }
 
@@ -899,35 +899,41 @@ void cc_syntax_replace_rollback(VirtualMachine *vm, CcSyntaxReplaced *old,
     append_regs(&vm->compiler.pragma_regs, old->pragma);
     vm->compiler.pragma_misses = old->misses;
     int input = old->input;
-    if (old->whole && input < vm->compiler.syntax_table_count) {
-        hashmap_deinit(&vm->compiler.syntax_tables[input]);
-        vm->compiler.syntax_tables[input] = old->table;
+    if (old->whole && input < vm->compiler.input_macro_count) {
+        hashmap_deinit(&vm->compiler.input_macros[input]);
+        vm->compiler.input_macros[input] = old->table;
     }
 }
 
+HashMap *cc_fn_input_macros(VirtualMachine *vm, Obj *fn) {
+    char path[PATH_MAX];
+    if (!fn || !fn->tok || !fn->tok->file ||
+        !realpath(fn->tok->file->name, path))
+        return NULL;
+    bool root;
+    int  input = cc_reload_input(vm, path, &root);
+    if (input < 0 || input >= vm->compiler.input_macro_count ||
+        !vm->compiler.input_macros[input].buckets)
+        return NULL;
+    return &vm->compiler.input_macros[input];
+}
+
 void cc_syntax_end_input(VirtualMachine *vm, int input, Token *first) {
-    bool any = false;
     for (SyntaxReg *r = vm->compiler.syntax_regs; r; r = r->next)
-        if (r->input == input) {
+        if (r->input == input)
             r->first = first;
-            any      = true;
-        }
-    for (SyntaxReg *r = vm->compiler.pragma_regs; r; r = r->next)
-        any |= r->input == input;
-    if (!any)
-        return;
-    if (input >= vm->compiler.syntax_table_count) {
+    if (input >= vm->compiler.input_macro_count) {
         int      count  = input + 1;
-        HashMap *tables = realloc(vm->compiler.syntax_tables,
+        HashMap *tables = realloc(vm->compiler.input_macros,
                                   count * sizeof(HashMap));
         if (!tables)
             error("out of memory");
-        memset(tables + vm->compiler.syntax_table_count, 0,
-               (count - vm->compiler.syntax_table_count) * sizeof(HashMap));
-        vm->compiler.syntax_tables      = tables;
-        vm->compiler.syntax_table_count = count;
+        memset(tables + vm->compiler.input_macro_count, 0,
+               (count - vm->compiler.input_macro_count) * sizeof(HashMap));
+        vm->compiler.input_macros      = tables;
+        vm->compiler.input_macro_count = count;
     }
-    vm->compiler.syntax_tables[input] = hashmap_snapshot(&vm->compiler.macros);
+    vm->compiler.input_macros[input] = hashmap_snapshot(&vm->compiler.macros);
 }
 
 typedef struct {
@@ -1468,9 +1474,9 @@ static Token *prepare_output(Expander *x, Token *list, Token *site,
     list = finish_list(vm, &head, cur);
 
     HashMap *table = x->input >= 0 &&
-                             x->input < vm->compiler.syntax_table_count &&
-                             vm->compiler.syntax_tables[x->input].buckets
-                         ? &vm->compiler.syntax_tables[x->input]
+                             x->input < vm->compiler.input_macro_count &&
+                             vm->compiler.input_macros[x->input].buckets
+                         ? &vm->compiler.input_macros[x->input]
                          : NULL;
     // Swapped, so each map has one owner if an error leaves from here.
     HashMap live;

@@ -32,7 +32,7 @@ break 22 if half(fx) > 2.0 && sum_point(pt) == 7
 | Type | The controlling expression must be scalar, as in an `if`; the whole text must be one expression (`x == 1 garbage` is an error) |
 | Blocks (`^{ ... }`) | May use the paused frame's locals, copied when evaluated; capturing an array or a `__block` local is an error |
 | `__block` locals, VLAs, struct or union parameters | Read as in the source |
-| Macros | `#define` macros expand as in a [REPL](repl.md) line (`break 9 if i == SQ(LIMIT)`); a directive or `_Pragma` in the condition cannot change them[^macros] |
+| Macros | `#define` macros expand as they stand at the end of the paused function's file, updated by a `reload` (`break 9 if i == SQ(LIMIT)`); a directive or `_Pragma` in the condition cannot change them[^macros] |
 | Comptime calls | Expanded each time the condition compiles (its first hit, and again after a `reload`), on top of the paused stack[^comptime] |
 
 ## Commands
@@ -146,5 +146,5 @@ New value: 10
 
 [^snapshot]: Under `-g` every function entry copies the argument registers (about 200 bytes), so `restart` never depends on parameters the body has since overwritten. Sessions that enabled the debugger only for crash trapping take no snapshots.
 [^cleanup]: The compiler records, per function, the code ranges in which each cleanup variable is live, and the debugger looks up the pc each popped frame resumes at. A frame paused inside one of its own handlers does not run that handler, or any that ran before it, again.
-[^macros]: Limitation ([#237](https://github.com/takeiteasy/cccc/issues/237)): the macros are the ones left by the last input file compiled. A program built from several files sees only the last file's macros, and a `reload` that changes a `#define` keeps the old definition.
+[^macros]: A macro the file `#undef`s before its end is not available. A function typed in a REPL session sees the session's macros.
 [^comptime]: The comptime code is generated above the paused program, runs with the debugger off, and is given back before the wrapper is compiled. A condition that calls comptime code keeps its wrapper above the live code rather than moving it into a reclaimed gap, so the comptime code runs once per compile.

@@ -1342,6 +1342,22 @@ static void test_syntax_reload(void) {
     CHECK(eval("sx_get() + sx_val") == 4, "the handler is put back");
 }
 
+// The session takes a reloaded file's #defines.
+static void test_reload_defines(void) {
+    char *p = write_file("rd.c", "#define RD 3\nint rd(void) { return RD; }\n");
+    load(p);
+    CHECK(eval("RD") == 3, "loaded");
+    write_file("rd.c", "#define RD 4\nint rd(void) { return RD; }\n");
+    CHECK(cc_debug_reload(&vm, p) == 0, "reload");
+    CHECK(eval("RD * 10 + rd()") == 44, "the new definition");
+    write_file("rd.c", "int rd(void) { return RD_GONE; }\n");
+    CHECK(cc_debug_reload(&vm, p) != 0, "refused");
+    CHECK(eval("RD") == 4, "a refused reload keeps the definition");
+    write_file("rd.c", "int rd(void) { return 5; }\n");
+    CHECK(cc_debug_reload(&vm, p) == 0, "reload without the define");
+    CHECK(cc_repl_eval(&vm, "RD", NULL) != 0, "the definition is gone");
+}
+
 // Comptime code calls later() before its body, which uses a syntax macro, is
 // expanded; the body is linked into the comptime program once it is.
 static char *write_late(int value, const char *body) {
@@ -1390,6 +1406,7 @@ static char *bx_path;
 static void write_bx(int value, bool handler) {
     char text[512];
     snprintf(text, sizeof(text),
+             "#define BX_STAMP_%d\n"
              "%s"
              "int bx_get(void) {\n"
              "    return bx_val;\n"
@@ -1399,6 +1416,7 @@ static void write_bx(int value, bool handler) {
              "    reload_hook();\n"
              "    return bx_get();\n"
              "}\n",
+             value,
              handler ? (value == 1 ? "[[cccc::comptime(syntax(\"bx_val\"))]]\n"
                                      "Token *bx_val(TokCursor *c) { return `1`; }\n"
                                    : "[[cccc::comptime(syntax(\"bx_val\"))]]\n"
@@ -1407,14 +1425,30 @@ static void write_bx(int value, bool handler) {
     write_file("bx.c", text);
 }
 
+// The macros debugger expressions in bx_get see carry `stamp`.
+static bool bx_stamped(int stamp) {
+    Obj *fn = NULL;
+    for (Obj *o = vm.compiler.globals; o && !fn; o = o->next)
+        if (o->is_function && obj_fn(o)->body && !strcmp(o->name, "bx_get"))
+            fn = o;
+    HashMap *table = cc_fn_input_macros(&vm, fn);
+    char     name[32];
+    snprintf(name, sizeof(name), "BX_STAMP_%d", stamp);
+    return table && hashmap_get(table, name) &&
+           !hashmap_get(table, stamp == 1 ? "BX_STAMP_2" : "BX_STAMP_1");
+}
+
 static long long bx_hook(void) {
+    CHECK(bx_stamped(1), "the file's macros");
     write_bx(2, true);
     CHECK(cc_debug_reload(&vm, bx_path) == 0, "reload with a changed handler");
     CHECK(eval("bx_get()") == 2, "expanded with the new handler");
-    write_bx(2, false);
+    CHECK(bx_stamped(2), "the reloaded file's macros");
+    write_bx(3, false);
     CHECK(cc_debug_reload(&vm, bx_path) != 0,
           "a use without its handler is refused");
     CHECK(eval("bx_get()") == 2, "the reloaded definition stays");
+    CHECK(bx_stamped(2), "a refused reload keeps the macros");
     return 0;
 }
 
@@ -1467,6 +1501,7 @@ int main(void) {
     test_refusals();
     test_syntax_reload();
     test_syntax_reload_pending();
+    test_reload_defines();
     cc_destroy(&vm);
     test_running_program();
     test_running_program_thread_local();

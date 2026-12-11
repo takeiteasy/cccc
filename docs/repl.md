@@ -41,7 +41,8 @@ block [pragma](macros-pragmas.md) stays open until its `end`. Errors in a
 `:load`-ed file name its own lines.
 
 `:reload` reads a file on its own, so the file must include and define what it
-uses rather than rely on lines typed at the prompt.
+uses rather than rely on lines typed at the prompt. Its new `#define`s replace
+the ones it made before, and a macro it no longer defines is gone.
 
 The standard library's functions are registered at startup, so a prototype
 typed by hand works too. `-S` turns that off.
