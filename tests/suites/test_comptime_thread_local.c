@@ -182,6 +182,9 @@ Node *ct_detach_late(void) {
     thrd_t t;
     thrd_create(&t, ct_late, NULL);
     thrd_detach(t);
+    // Lets the thread start and sleep, so the call ends it mid-sleep.
+    struct timespec d = {0, 5000000};
+    thrd_sleep(&d, NULL);
     return MakeIntLiteral(*ct_flag());
 }
 

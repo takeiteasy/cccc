@@ -65,6 +65,8 @@ struct ThreadRecord {
     int    comptime_level;
     // Its comptime run has returned: quit at the next GIL acquire.
     bool   comptime_ended;
+    // The VM was torn down while it ran: it exits before touching the VM again.
+    int    orphaned;
     // Set when THIS thread called pthread_exit()/thrd_exit() itself (as
     // opposed to just returning from its start function). Only meaningful
     // for the main thread's record today: cc_run (vm.c) checks it after
@@ -227,7 +229,13 @@ static void save_and_release_gil(VirtualMachine *vm, GilPause *pause) {
     cccc_unwind_hold_end();
 }
 
+static void exit_if_orphaned(void) {
+    if (t_self_rec && __atomic_load_n(&t_self_rec->orphaned, __ATOMIC_ACQUIRE))
+        pthread_exit(NULL);
+}
+
 static void acquire_and_restore_gil(VirtualMachine *vm, const GilPause *pause) {
+    exit_if_orphaned();
     cccc_unwind_hold_begin();
     cccc_gil_acquire(vm);
     // The VM's state is someone else's now: leave before restoring this one,
@@ -438,6 +446,7 @@ static void *vm_thread_start(void *arg) {
     t_ended_jmp = &ended;
     if (setjmp(ended) != 0)
         return end_comptime_thread(vm, rec);
+    exit_if_orphaned();
     cccc_gil_acquire(vm);
     if (rec->comptime_ended)
         return end_comptime_thread(vm, rec);
@@ -1312,6 +1321,17 @@ int cccc_pthread_reap_abandoned(VirtualMachine *vm, unsigned epoch,
     return blocked;
 }
 
+// How long teardown waits for a thread whose comptime call ended, asleep or
+// blocked outside the VM, to take the GIL and stop.
+#define ENDED_GRACE_MS 200
+
+static bool ended_comptime_running(VirtualMachine *vm, ThreadRecord *main) {
+    for (ThreadRecord *t = vm->thread_records; t; t = t->next)
+        if (t != main && t->comptime_ended && !t->exited)
+            return true;
+    return false;
+}
+
 void cccc_pthread_cleanup(VirtualMachine *vm) {
     if (!vm)
         return;
@@ -1320,13 +1340,22 @@ void cccc_pthread_cleanup(VirtualMachine *vm) {
     vm->test_threads  = NULL;
     ThreadRecord *main_thread =
         vm->pthread_state ? &vm->pthread_state->main_thread : NULL;
+    bool entered = vm->gil_initialized && !cccc_gil_held(vm);
+    if (entered)
+        cccc_gil_acquire(vm);
+    // A thread whose comptime call ended stops when it next takes the GIL.
+    for (int waited = 0; entered && waited < ENDED_GRACE_MS &&
+                         ended_comptime_running(vm, main_thread);
+         waited++) {
+        cccc_gil_release(vm);
+        usleep(1000);
+        cccc_gil_acquire(vm);
+    }
     bool live_threads = false;
     for (ThreadRecord *t = vm->thread_records; t; t = t->next)
         if (t != main_thread && !t->exited)
             live_threads = true;
     // A still-running thread may be blocked on a handle, so leave them.
-    // TODO(#240): an ended comptime thread still asleep here leaks them, and
-    // wakes into its freed record below; wait for such threads to end.
     SyncHandle *handle = vm->sync_handles;
     while (handle && !live_threads) {
         SyncHandle *next = handle->next;
@@ -1341,9 +1370,22 @@ void cccc_pthread_cleanup(VirtualMachine *vm) {
         if (rec != main_thread) {
             if (!rec->joined && !rec->detached)
                 pthread_detach(rec->host_thread);
-            free_thread_record(rec);
+            // It keeps its record, the one thing it reads when it wakes.
+            if (rec->exited)
+                free_thread_record(rec);
+            else
+                __atomic_store_n(&rec->orphaned, 1, __ATOMIC_RELEASE);
         }
         rec = next;
+    }
+    // A running thread may be waiting for the GIL: it stays taken, so that
+    // thread never runs VM code again, and is not destroyed.
+    if (live_threads) {
+        vm->gil_mutex       = NULL;
+        vm->gil_initialized = 0;
+        vm->gil_depth       = 0;
+    } else if (entered) {
+        cccc_gil_release(vm);
     }
     if (main_thread) {
         CCCCPthreadValue *value = main_thread->values;

@@ -648,6 +648,52 @@ static void test_failed_comptime_abandons_threads(void) {
           "a failed comptime run ends its threads (status %d)", status);
 }
 
+// A comptime thread still asleep past teardown's wait exits when it wakes,
+// without touching the destroyed VM.
+static void test_teardown_orphans_sleeping_thread(void) {
+    pid_t child = fork();
+    if (child == 0) {
+        alarm(30);
+        char *path = write_file(
+            "doze.c",
+            "#include <threads.h>\n"
+            "#include <time.h>\n"
+            "[[cccc::comptime]] int ct_doze(void *p) {\n"
+            "  struct timespec d = {0, 600000000};\n"
+            "  thrd_sleep(&d, 0);\n"
+            "  return 0;\n"
+            "}\n"
+            "[[cccc::comptime]] Node *ct_start(void) {\n"
+            "  thrd_t t;\n"
+            "  thrd_create(&t, ct_doze, 0);\n"
+            "  thrd_detach(t);\n"
+            "  struct timespec d = {0, 5000000};\n"
+            "  thrd_sleep(&d, 0);\n"
+            "  return MakeIntLiteral(1);\n"
+            "}\n"
+            "int main(void) { return ct_start(); }\n");
+        cc_init(&vm, 0);
+        init_mode_macros(&vm);
+        register_stdlib_functions(&vm);
+        register_threads_functions(&vm);
+        vm.comptime_allow = 1u << CT_THREAD;
+
+        Token *tok    = cc_preprocess(&vm, path);
+        Obj   *prog   = cc_parse(&vm, tok);
+        Obj   *merged = cc_link_progs(&vm, &prog, 1);
+        cc_expand_macros(&vm, merged);
+        cc_compile(&vm, merged);
+        CHECK(cc_run_at(&vm, (Pc)vm.text_seg[0], 0, NULL) == 1, "program runs");
+        cc_destroy(&vm);
+        memset(&vm, 0xAB, sizeof(vm));
+        usleep(1000000); // the thread wakes
+        _exit(failed);
+    }
+    int status = -1;
+    CHECK(child > 0 && waitpid(child, &status, 0) == child && status == 0,
+          "an orphaned comptime thread wakes and exits (status %d)", status);
+}
+
 // The comptime code is regenerated for each expansion, so a reload or fix can
 // call a live comptime function. A reload that changes or adds comptime code
 // builds the comptime program again: statics and variables that still match
@@ -1507,6 +1553,7 @@ int main(void) {
     test_running_program_thread_local();
     test_parked_thread_during_comptime();
     test_failed_comptime_abandons_threads();
+    test_teardown_orphans_sleeping_thread();
     test_comptime();
     test_comptime_runtime_globals();
     test_comptime_state();
