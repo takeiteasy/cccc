@@ -1554,14 +1554,18 @@ static void merge_global_decl(VirtualMachine *vm, Obj *prev, Type *ty,
         error_tok(vm, name_tok,
                   "non-static declaration of '%s' follows static declaration",
                   prev->name);
+    // C11 6.7.1p3: every declaration of a thread-local says so.
+    if (attr->is_tls != prev->is_tls)
+        error_tok(vm, name_tok, "%s declaration of '%s' follows %s declaration",
+                  attr->is_tls ? "thread-local" : "non-thread-local",
+                  prev->name,
+                  attr->is_tls ? "non-thread-local" : "thread-local");
     bool is_def_now = !attr->is_extern;
 
     if (is_def_now)
         prev->is_definition = true;
     if (attr->is_static)
         prev->is_static = true;
-    if (attr->is_tls)
-        prev->is_tls = true;
 
     if (attr->is_constexpr) {
         if (attr->is_extern || attr->is_tls)

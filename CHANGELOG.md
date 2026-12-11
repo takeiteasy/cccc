@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: a static initializer that takes the address of a thread-local, or of one's element or member, is refused as not a constant instead of pointing at the wrong memory, and a declaration of an object that disagrees with an earlier one about `thread_local` is an error.
+
 - Fixed: a thread started by comptime code that is still asleep when cccc exits is given a moment to stop and, if it has not, exits when it wakes, instead of resuming on freed memory and leaking the mutexes the program never destroyed.
 
 - Fixed: a debugger condition or `return <expr>` expands macros as the paused function's own file defines them, instead of the last file compiled, and a `reload` or `:reload` that changes a `#define` updates it instead of keeping the old definition.

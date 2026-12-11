@@ -57,6 +57,18 @@ Node *constexpr_expr_for_node(Node *node) {
 }
 
 static int64_t eval_rval(VirtualMachine *vm, Node *node, char ***label);
+
+// Each thread has its own copy of a thread-local, so its address is not a
+// constant.
+static int64_t relocate_to_global(VirtualMachine *vm, Node *node,
+                                  char ***label) {
+    if (node->var->is_tls)
+        error_tok(vm, node->tok,
+                  "not a compile-time constant (address of thread-local)");
+    link_hidden_builtin(vm, node->var);
+    *label = &node->var->name;
+    return 0;
+}
 static bool    is_offsetof_chain(VirtualMachine *vm, Node *node);
 
 // ========== Wide (>8-byte) compile-time constant folding (#1122) ==========
@@ -559,9 +571,7 @@ int64_t eval2(VirtualMachine *vm, Node *node, char ***label) {
                 error_tok(vm, node->tok,
                           "invalid initializer (expected address of array or "
                           "function)");
-            link_hidden_builtin(vm, node->var);
-            *label = &node->var->name;
-            return 0;
+            return relocate_to_global(vm, node, label);
         case ND_NUM:
             return node->val;
         default:
@@ -595,9 +605,7 @@ static int64_t eval_rval(VirtualMachine *vm, Node *node, char ***label) {
             if (node->var->is_local)
                 error_tok(vm, node->tok,
                           "not a compile-time constant (local variable)");
-            link_hidden_builtin(vm, node->var);
-            *label = &node->var->name;
-            return 0;
+            return relocate_to_global(vm, node, label);
         case ND_DEREF:
             return eval2(vm, node->lhs, label);
         case ND_MEMBER:

@@ -317,8 +317,15 @@ static void relocate_var(VirtualMachine *vm, Obj *var, Obj *prog,
                 hashmap_deinit_borrowed(index);
                 cc_unsized_error(vm, var->tok, target);
             }
-            // TODO(#146): refuse a thread-local target, whose offset is not
-            // a data-segment one.
+            // The parse refuses &tls, but a later declaration can make the
+            // target thread-local.
+            if (target->is_tls) {
+                hashmap_deinit_borrowed(index);
+                error_tok(vm, var->tok,
+                          "initializer element is not a compile-time "
+                          "constant (address of thread-local '%s')",
+                          target->name);
+            }
             segment       = 0;
             target_offset = target->offset;
             value = (long long)(vm->data_seg + target_offset + rel->addend);
