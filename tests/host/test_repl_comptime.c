@@ -98,6 +98,12 @@ static void test_refused(void) {
     refused("[[cccc::comptime]] Node *broken(void) { return nope; }");
     refused("broken()");
     CHECK(eval("ct()") == 7, "the earlier program still expands");
+    run("int no_body(int);");
+    refused("[[cccc::comptime]] Node *calls_no_body(void) {"
+            " return MakeIntLiteral(no_body(1)); }");
+    refused("[[cccc::comptime]] Node *takes_no_body(void) {"
+            " int (*p)(int) = no_body; return MakeIntLiteral(p != 0); }");
+    CHECK(eval("ct()") == 7, "after a function with no body");
     refused("#if 1\n[[cccc::comptime]] Node *ct(void) {"
             " return MakeIntLiteral(1); }\nint bad = nope;\n#endif");
     CHECK(eval("ct()") == 7, "a refused redefinition");

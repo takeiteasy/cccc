@@ -2159,6 +2159,22 @@ static void apply_macro_global_relocations(VirtualMachine *vm,
     }
 }
 
+// Reported at the declaration, so a REPL session or reload refuses the input
+// instead of exiting.
+static noreturn void no_comptime_body(VirtualMachine *vm, Obj *fn,
+                                      bool address) {
+    char       *fmt  = "undefined function%s in macro bytecode: '%s' -- "
+                       "comptime code %s but no body is available to the "
+                       "comptime pass; define it in a source file cccc is "
+                       "given, or pull the definition in textually with "
+                       "'#include \"file.c\"' inside a comptime block";
+    const char *kind = address ? " address" : "";
+    const char *use  = address ? "takes its address" : "calls it";
+    if (fn->tok)
+        error_tok(vm, fn->tok, fmt, kind, fn->name, use);
+    error(fmt, kind, fn->name, use);
+}
+
 static void patch_macro_call_addresses(VirtualMachine *vm, Obj *macro_prog) {
     for (int i = 0; i < vm->compiler.num_call_patches; i++) {
         Obj *fn     = vm->compiler.call_patches[i].function;
@@ -2178,13 +2194,7 @@ static void patch_macro_call_addresses(VirtualMachine *vm, Obj *macro_prog) {
                 vm->text_seg[loc] = (Pc)obj_fn(stub)->code_addr;
                 continue;
             }
-            // TODO(#233): error() exits, ending a REPL session or reload.
-            error("undefined function in macro bytecode: '%s' -- comptime "
-                  "code calls it but no body is available to the comptime "
-                  "pass; define it in a source file cccc is given, or pull "
-                  "the definition in textually with "
-                  "'#include \"file.c\"' inside a comptime block",
-                  fn->name);
+            no_comptime_body(vm, fn, false);
         }
         vm->text_seg[loc] = (Pc)obj_fn(fn_def)->code_addr;
     }
@@ -2215,12 +2225,7 @@ static void patch_macro_call_addresses(VirtualMachine *vm, Obj *macro_prog) {
                 cc_write_i64_at(vm, loc, CCCC_FFI_TOKEN_BASE - ffi_idx);
                 continue;
             }
-            error("undefined function address in macro bytecode: '%s' -- "
-                  "comptime code takes its address but no body is available "
-                  "to the comptime pass; define it in a source file cccc is "
-                  "given, or pull the definition in textually with "
-                  "'#include \"file.c\"' inside a comptime block",
-                  fn->name);
+            no_comptime_body(vm, fn, true);
         }
         cc_write_i64_at(vm, loc, cc_pc_to_byte_offset((Pc)obj_fn(fn_def)->code_addr));
     }
