@@ -368,6 +368,9 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
             // initializations happen sequentially
             vm->compiler.initializing_var = var;
             Node *expr = lvar_initializer(vm, &tok, tok->next, var);
+            // Typed here: initializing_var names only the declarator being
+            // parsed, so a later one would make this a const assignment.
+            add_type(vm, expr);
             // #973 follow-up: a pointer-to-VLA local's declarator reads a
             // runtime variable (`int (*p)[n]`), so it can't be hoisted to
             // the top of the function -- record this initializer as the
