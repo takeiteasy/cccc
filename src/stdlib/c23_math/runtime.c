@@ -633,6 +633,16 @@ static inline double __cccc_native_dsqrtl(long double x) {
     return __cccc_c23_dsqrt((double)x);
 }
 
+// ---- long double payload and ordering ----
+// These read the host's long double encoding: binary64 (macOS aarch64),
+// x87 extended (x86_64) or binary128 (Linux aarch64). The bits are viewed
+// as hi:lo with the sign at bit 63 of hi, the 15-bit exponent below it and
+// the significand after, so one body orders and builds NaNs for all three.
+// x87 keeps an explicit integer bit at bit 47 of hi, which binary128 lacks.
+// The payload range matches the double functions.
+
+#if __LDBL_MANT_DIG__ == 53
+
 static inline int __cccc_native_totalorderl(const long double *x,
                                             const long double *y) {
     return __cccc_native_totalorder((const double *)x, (const double *)y);
@@ -656,6 +666,143 @@ static inline int __cccc_native_setpayloadsigl(long double *x,
                                                long double  payload) {
     return __cccc_native_setpayloadsig((double *)x, (double)payload);
 }
+
+#elif __LDBL_MANT_DIG__ == 64 || __LDBL_MANT_DIG__ == 113
+
+typedef struct {
+    uint64_t hi, lo;
+} __cccc_c23_ldbits;
+
+#define __CCCC_C23_LD_EXP 0x7FFF000000000000ULL
+#define __CCCC_C23_LD_SIGN 0x8000000000000000ULL
+#if __LDBL_MANT_DIG__ == 64
+#define __CCCC_C23_LD_INT   0x0000800000000000ULL
+#define __CCCC_C23_LD_QUIET 0x0000400000000000ULL
+#else
+#define __CCCC_C23_LD_INT   0ULL
+#define __CCCC_C23_LD_QUIET 0x0000800000000000ULL
+#endif
+
+static inline __cccc_c23_ldbits __cccc_c23_ld2b(const long double *x) {
+    __cccc_c23_ldbits b;
+#if __LDBL_MANT_DIG__ == 64
+    uint64_t m;
+    uint16_t se;
+    __builtin_memcpy(&m, x, 8);
+    __builtin_memcpy(&se, (const char *)x + 8, 2);
+    b.hi = ((uint64_t)se << 48) | (m >> 16);
+    b.lo = m << 48;
+#else
+    __builtin_memcpy(&b.lo, x, 8);
+    __builtin_memcpy(&b.hi, (const char *)x + 8, 8);
+#endif
+    return b;
+}
+
+static inline void __cccc_c23_b2ld(long double *x, __cccc_c23_ldbits b) {
+    long double v = 0.0L;
+    __builtin_memcpy(x, &v, sizeof v);
+#if __LDBL_MANT_DIG__ == 64
+    uint64_t m  = (b.hi << 16) | (b.lo >> 48);
+    uint16_t se = (uint16_t)(b.hi >> 48);
+    __builtin_memcpy(x, &m, 8);
+    __builtin_memcpy((char *)x + 8, &se, 2);
+#else
+    __builtin_memcpy(x, &b.lo, 8);
+    __builtin_memcpy((char *)x + 8, &b.hi, 8);
+#endif
+}
+
+// Keys compare as unsigned hi:lo, as __cccc_c23_order_key64 does for double.
+static inline __cccc_c23_ldbits __cccc_c23_ld_key(__cccc_c23_ldbits b) {
+    uint64_t flip = (b.hi & __CCCC_C23_LD_SIGN) ? ~0ULL : 0ULL;
+    b.hi ^= flip ^ (flip ? 0 : __CCCC_C23_LD_SIGN);
+    b.lo ^= flip;
+    return b;
+}
+static inline int __cccc_c23_ld_key_le(__cccc_c23_ldbits a,
+                                       __cccc_c23_ldbits b) {
+    return a.hi < b.hi || (a.hi == b.hi && a.lo <= b.lo);
+}
+
+static inline int __cccc_native_totalorderl(const long double *x,
+                                            const long double *y) {
+    return __cccc_c23_ld_key_le(__cccc_c23_ld_key(__cccc_c23_ld2b(x)),
+                                __cccc_c23_ld_key(__cccc_c23_ld2b(y)));
+}
+static inline int __cccc_native_totalordermagl(const long double *x,
+                                               const long double *y) {
+    __cccc_c23_ldbits a = __cccc_c23_ld2b(x), b = __cccc_c23_ld2b(y);
+    a.hi &= ~__CCCC_C23_LD_SIGN;
+    b.hi &= ~__CCCC_C23_LD_SIGN;
+    return __cccc_c23_ld_key_le(__cccc_c23_ld_key(a), __cccc_c23_ld_key(b));
+}
+
+// An x87 value with the integer bit clear below the all-ones or non-zero
+// exponent (pseudo-NaN, pseudo-infinity, unnormal) has no valid meaning.
+static inline int __cccc_native_canonicalizel(long double       *cx,
+                                              const long double *x) {
+#if __LDBL_MANT_DIG__ == 64
+    __cccc_c23_ldbits b = __cccc_c23_ld2b(x);
+    if ((b.hi & __CCCC_C23_LD_EXP) && !(b.hi & __CCCC_C23_LD_INT)) {
+        *cx = __builtin_nanl("");
+        return 1;
+    }
+#endif
+    *cx = *x;
+    return 0;
+}
+
+static inline long double __cccc_native_getpayloadl(const long double *x) {
+    if (!__builtin_isnan(*x))
+        return -1.0L;
+    __cccc_c23_ldbits b = __cccc_c23_ld2b(x);
+#if __LDBL_MANT_DIG__ == 64
+    return (long double)(((b.hi & 0x00003FFFFFFFFFFFULL) << 16) |
+                         (b.lo >> 48));
+#else
+    return (long double)(b.hi & 0x00007FFFFFFFFFFFULL) *
+               18446744073709551616.0L +
+           (long double)b.lo;
+#endif
+}
+
+static inline int __cccc_c23_setpayloadl(long double *x, long double payload,
+                                         int quiet) {
+    if (!(payload >= 0.0L) ||
+        payload > (long double)__CCCC_C23_DBL_PAYLOAD_MAX ||
+        payload != (long double)(uint64_t)payload ||
+        (!quiet && (uint64_t)payload == 0)) {
+        *x = 0.0L;
+        return 1;
+    }
+    __cccc_c23_ldbits b;
+    b.hi = __CCCC_C23_LD_EXP | __CCCC_C23_LD_INT |
+           (quiet ? __CCCC_C23_LD_QUIET : 0);
+    b.lo = 0;
+    uint64_t p = (uint64_t)payload;
+#if __LDBL_MANT_DIG__ == 64
+    b.hi |= p >> 16;
+    b.lo = p << 48;
+#else
+    b.lo = p;
+#endif
+    __cccc_c23_b2ld(x, b);
+    return 0;
+}
+static inline int __cccc_native_setpayloadl(long double *x,
+                                            long double  payload) {
+    return __cccc_c23_setpayloadl(x, payload, 1);
+}
+static inline int __cccc_native_setpayloadsigl(long double *x,
+                                               long double  payload) {
+    return __cccc_c23_setpayloadl(x, payload, 0);
+}
+
+#else
+#error "unsupported long double format"
+#endif
+
 static inline long __cccc_native_llogbl(long double x) {
     return __cccc_native_llogb((double)x);
 }

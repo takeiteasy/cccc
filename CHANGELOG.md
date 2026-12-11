@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: under `-c=native` on Linux, `setpayloadl`, `setpayloadsigl`, `getpayloadl`, `totalorderl`, `totalordermagl` and `canonicalizel` work on the host's `long double` (binary128 on aarch64, x87 on x86_64) instead of reading it as a `double`. A failed `setpayloadl` stores zero, and `setpayloadsigl` makes a signaling NaN.
+
 - Fixed: a cccc built with gcc no longer segfaults at startup on Linux aarch64. `VirtualMachine` is about 20 KB instead of 500 KB because `--vm-profile` counts live on the heap, and the build warns about stack frames over 128 KB.
 
 - Fixed: every declarator of a declaration may initialize a const object. `const int a = 1, b = 2;` and `struct S s = {1}, t = {2};` (with a const member) were rejected as assignments to a const variable at the second declarator.
