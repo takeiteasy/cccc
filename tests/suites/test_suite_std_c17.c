@@ -125,4 +125,16 @@ void test_c23_label_before_decl_error(void) {
     (void)v;
 }
 
+
+// ?: of an unprototyped `()` and a prototyped function pointer
+int c17_cond_twice(int x) {
+    return x * 2;
+}
+
+[[cccc::test(return = 42)]]
+int test_c17_cond_unprototyped_composite(void) {
+    int (*fp)() = c17_cond_twice;
+    return (1 ? fp : c17_cond_twice)(21);
+}
+
 #pragma cccc suite end

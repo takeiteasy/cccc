@@ -941,7 +941,14 @@ static Node *postfix(VirtualMachine *vm, Token **rest, Token *tok) {
             node = new_var_node(vm, var, start);
         } else {
             Obj *var = new_lvar(vm, "", 0, ty);
+            var->is_compound_literal = true;
+            // Typed as an initialization, so a const literal accepts its own
+            // initializer.
+            Obj *outer                    = vm->compiler.initializing_var;
+            vm->compiler.initializing_var = var;
             Node *lhs = lvar_initializer(vm, rest, tok, var);
+            add_type(vm, lhs);
+            vm->compiler.initializing_var = outer;
             if (type_contains_vla(ty))
                 lhs = new_binary(vm, ND_COMMA, compute_vla_size(vm, ty, start),
                                  lhs, start);

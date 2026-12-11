@@ -1237,4 +1237,16 @@ void test_range_large_braced_value(void) {
     }
 }
 
+
+// A compound literal keeps its qualifiers
+[[cccc::test(return = 42)]]
+int test_compound_literal_qualified(void) {
+    const int    *c = &(const int){5};
+    volatile int *v = &(volatile int){6};
+    static_assert(_Generic(&(const int){0}, const int *: 1, default: 0));
+    static_assert(_Generic(&(volatile int){0}, volatile int *: 1, default: 0));
+    static_assert(_Generic((const int){0}, int: 1, default: 0));
+    return *c + *v == 11 ? 42 : 1;
+}
+
 #pragma cccc suite end

@@ -410,4 +410,24 @@ int test_atomic_compound_ops(void) {
                                                                           : 1;
 }
 
+
+// Atomic operations on a compound literal
+[[cccc::test(return = 42)]]
+int test_atomic_compound_literal(void) {
+    if (atomic_exchange(&(_Atomic int){7}, 9) != 7)
+        return 1;
+    if (atomic_load(&(_Atomic int){6}) != 6)
+        return 2;
+    if (atomic_fetch_add(&(_Atomic int){5}, 1) != 5)
+        return 3;
+    atomic_store(&(_Atomic int){1}, 2);
+    int expected = 4;
+    if (!atomic_compare_exchange_strong(&(_Atomic int){4}, &expected, 8))
+        return 4;
+    atomic_int *p = &(_Atomic int){3};
+    if (atomic_load(p) != 3)
+        return 5;
+    return 42;
+}
+
 #pragma cccc suite end

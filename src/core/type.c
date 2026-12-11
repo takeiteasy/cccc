@@ -1318,6 +1318,85 @@ static bool is_null_ptr_const(VirtualMachine *vm, Node *n) {
     return ty && is_integer(ty) && is_const_expr(vm, n) && eval(vm, n) == 0;
 }
 
+static bool fn_is_prototyped(Type *t) {
+    return !t->is_unprototyped && !t->is_knr_def;
+}
+
+// C23 6.2.7p3: the composite of two compatible types. `a` itself comes back
+// when nothing differs, so the common case allocates nothing.
+static Type *composite_type(VirtualMachine *vm, Type *a, Type *b) {
+    if (a == b || !a || !b)
+        return a;
+    bool arrays = (a->kind == TY_ARRAY || a->kind == TY_VLA) &&
+                  (b->kind == TY_ARRAY || b->kind == TY_VLA);
+    if (a->kind != b->kind && !arrays)
+        return a;
+    switch (a->kind) {
+        case TY_ARRAY:
+        case TY_VLA: {
+            // A sized array beats a VLA, which beats an unknown size.
+            Type *win = a;
+            if (b->kind == TY_ARRAY && b->array_len >= 0 &&
+                !(a->kind == TY_ARRAY && a->array_len >= 0))
+                win = b;
+            else if (b->kind == TY_VLA && a->kind == TY_ARRAY && a->array_len < 0)
+                win = b;
+            Type *elem = composite_type(vm, win->base,
+                                        win == a ? b->base : a->base);
+            if (elem == win->base)
+                return win;
+            Type *ty = win->kind == TY_VLA
+                           ? vla_of(vm, elem, type_arr(win)->vla_len)
+                           : array_of(vm, elem, win->array_len);
+            ty->is_const    = win->is_const;
+            ty->is_volatile = win->is_volatile;
+            return ty;
+        }
+        case TY_PTR: {
+            Type *base = composite_type(vm, a->base, b->base);
+            if (base == a->base)
+                return a;
+            Type *ty        = copy_type(vm, a);
+            ty->base        = base;
+            return ty;
+        }
+        case TY_FUNC: {
+            if (fn_is_prototyped(a) != fn_is_prototyped(b)) {
+                Type *proto = fn_is_prototyped(a) ? a : b;
+                return proto;
+            }
+            if (!fn_is_prototyped(a))
+                return a;
+            Type *ret     = composite_type(vm, a->return_ty, b->return_ty);
+            bool  changed = ret != a->return_ty;
+            Type  head    = {};
+            Type *cur     = &head;
+            Type *pa      = a->params, *pb = b->params;
+            for (; pa && pb; pa = pa->next, pb = pb->next) {
+                Type *pc = composite_type(vm, pa, pb);
+                if (pc != pa) {
+                    changed = true;
+                    pc      = copy_type(vm, pc);
+                    pc->param_name     = pa->param_name;
+                    pc->param_name_pos = pa->param_name_pos;
+                } else {
+                    pc = copy_type(vm, pa);
+                }
+                cur = cur->next = pc;
+                cur->next       = NULL;
+            }
+            if (!changed)
+                return a;
+            Type *ty      = copy_type(vm, a);
+            ty->return_ty = ret;
+            ty->params    = head.next;
+            return ty;
+        }
+        default:
+            return a;
+    }
+}
+
 // The `?:` result pointee for two pointer arms (C23 6.5.15p7), with both
 // arms' qualifiers. Incompatible pointees give `void`, diagnosed like
 // assignment.
@@ -1327,7 +1406,7 @@ static Type *cond_pointee(VirtualMachine *vm, Token *tok, Type *tb, Type *eb) {
         base = ty_void;
     } else if (pointees_compatible(unqualified(vm, tb),
                                    unqualified(vm, eb))) {
-        base = tb;
+        base = composite_type(vm, unqualified(vm, tb), unqualified(vm, eb));
     } else {
         if (differs_in_sign_only(tb, eb))
             warn_tok(vm, tok, CCCC_WARN_POINTER_SIGN,
@@ -2091,7 +2170,11 @@ void add_type(VirtualMachine *vm, Node *node) {
             return;
         }
         case ND_COMMA:
-            node->ty = unqualified(vm, node->rhs->ty);
+            // A compound literal is an lvalue of its qualified type.
+            node->ty = !node->is_user_comma && node->rhs->kind == ND_VAR &&
+                               node->rhs->var->is_compound_literal
+                           ? node->rhs->ty
+                           : unqualified(vm, node->rhs->ty);
             return;
         case ND_MEMBER:
             node->ty = node->member->ty;

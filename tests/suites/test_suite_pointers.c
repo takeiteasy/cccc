@@ -1172,4 +1172,45 @@ int test_cond_pointer_arm_types(void) {
     return 42;
 }
 
+
+// ?: composite type of compatible pointees (C23 6.2.7p3)
+[[cccc::test(return = 42)]]
+int test_cond_composite_array(void) {
+    int  a[3];
+    int (*p)[]  = nullptr;
+    int (*q)[3] = &a;
+    if (sizeof *(1 ? p : q) != sizeof(int[3]))
+        return 1;
+    if (sizeof *(0 ? q : p) != sizeof(int[3]))
+        return 2;
+    int (*pp)[][3]  = nullptr;
+    int (*qq)[2][3] = nullptr;
+    if (sizeof *(1 ? pp : qq) != sizeof(int[2][3]))
+        return 3;
+    return 42;
+}
+
+[[cccc::test(return = 42)]]
+int test_cond_composite_vla(void) {
+    int n = 3;
+    int (*u)[]  = nullptr;
+    int (*v)[n] = nullptr;
+    return sizeof *(1 ? u : v) == 3 * sizeof(int) ? 42 : 1;
+}
+
+static int (*cond_ret_open(void))[] {
+    return nullptr;
+}
+
+static int (*cond_ret_sized(void))[3] {
+    return nullptr;
+}
+
+[[cccc::test(return = 42)]]
+int test_cond_composite_function_return(void) {
+    int (*(*f)(void))[] = cond_ret_open;
+    int (*(*g)(void))[3] = cond_ret_sized;
+    return sizeof *(1 ? f : g)() == sizeof(int[3]) ? 42 : 1;
+}
+
 #pragma cccc suite end
