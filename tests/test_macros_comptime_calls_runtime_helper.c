@@ -1,5 +1,4 @@
-// EXPECT_COMPILE_ERROR
-// Ordinary runtime functions are not lazily compiled into macro bytecode.
+// Comptime code calls an ordinary function defined earlier in the file.
 
 int runtime_helper(int n) {
     return n + 1;
