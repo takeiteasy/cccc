@@ -204,6 +204,40 @@ static void test_refused_parse_keeps_weak(void) {
     CHECK(eval("&wk_rm == 0") == 1, "the weak declaration is null");
 }
 
+#define ATTR_HANDLER                                                           \
+    "[[cccc::comptime(attribute(\"weight\"))]] void weight_member(\n"           \
+    "    AttrTarget *target, Node *w) {\n"                                      \
+    "  if (!StringLiteralValue(w)[0]) MacroErrorAt(0, \"empty weight\");\n"      \
+    "}\n"
+
+// A handler that rejects its member ends the drain early: the next reload
+// must still run handlers.
+static void test_refused_attr_handler_keeps_draining(void) {
+    char *p = write_file("ah.c", ATTR_HANDLER
+                         "struct AhS { int a @weight(\"x\"); };\n"
+                         "int ah_pad(void) { return 0; }\n");
+    load(p);
+    for (int i = 0; i < 2; i++) {
+        write_file("ah.c", ATTR_HANDLER
+                   "struct AhS { int a @weight(\"\"); };\n"
+                   "int ah_pad(void) { return 0; }\n");
+        CHECK(cc_debug_reload(&vm, p) != 0,
+              "a handler that rejects its member refuses the reload: %d", i);
+        CHECK(!vm.compiler.draining_member_attrs,
+              "a refused reload leaves no drain open: %d", i);
+    }
+    write_file("ah.c", ATTR_HANDLER
+               "struct AhS { int a @weight(\"x\"); int b(; };\n");
+    CHECK(cc_debug_reload(&vm, p) != 0, "a broken struct refused");
+    CHECK(!vm.compiler.pending_member_attrs,
+          "a refused reload leaves no member attribute queued");
+    write_file("ah.c", ATTR_HANDLER
+               "struct AhS { int a @weight(\"x\"); };\n"
+               "int ah_pad(void) { return 1; }\n");
+    CHECK(cc_debug_reload(&vm, p) == 0, "a valid member reloads");
+    CHECK(eval("ah_pad()") == 1, "the new body runs");
+}
+
 static void test_reload_keeps_thread_local_static(void) {
     char *p = write_file(
         "tls.c", "int tls_bump(void) { static _Thread_local int n; "
@@ -1064,6 +1098,7 @@ int main(void) {
     test_reload_sizes_array();
     test_reload_keeps_file_names();
     test_refused_parse_keeps_weak();
+    test_refused_attr_handler_keeps_draining();
     test_reload_keeps_thread_local_static();
     test_reload_defines_extern();
     test_refusals();

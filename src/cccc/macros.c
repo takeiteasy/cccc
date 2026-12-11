@@ -3127,6 +3127,7 @@ bool cc_session_expand_macros(VirtualMachine *vm, Obj *old_head, Node **expr) {
     Obj               *saved_fn     = vm->compiler.current_fn;
     Obj               *saved_locals = vm->compiler.locals;
     Scope             *saved_scope  = vm->compiler.scope;
+    CcParseTransient   saved_transient = cc_parse_transient_save(vm);
     vm->error_jmp_buf = &jb;
 
     if (setjmp(jb) == 0) {
@@ -3172,6 +3173,7 @@ bool cc_session_expand_macros(VirtualMachine *vm, Obj *old_head, Node **expr) {
     vm->compiler.current_fn = saved_fn;
     vm->compiler.locals     = saved_locals;
     vm->compiler.scope      = saved_scope;
+    cc_parse_transient_restore(vm, &saved_transient);
     longjmp(*saved_jb, 1);
 }
 
@@ -3311,6 +3313,7 @@ bool cc_comptime_reload(VirtualMachine *vm, MacroFn *old_fns,
     // parse() also starts the declaration map and the comptime file scope
     // afresh.
     Scope   *saved_scope      = vm->compiler.scope;
+    CcParseTransient saved_transient = cc_parse_transient_save(vm);
     Obj     *saved_globals    = vm->compiler.globals;
     int      saved_calls      = vm->compiler.num_call_patches;
     int      saved_func_addrs = vm->compiler.num_func_addr_patches;
@@ -3376,6 +3379,7 @@ bool cc_comptime_reload(VirtualMachine *vm, MacroFn *old_fns,
     hashmap_restore(&vm->compiler.global_decl_map, saved_decls);
     vm->compiler.macro_file_scope = saved_file_scope;
     cc_comptime_reload_rollback(vm, st);
+    cc_parse_transient_restore(vm, &saved_transient);
     vm->error_jmp_buf = saved_jb;
     longjmp(*saved_jb, 1);
 }
@@ -5082,6 +5086,7 @@ Obj *cc_run_file_scope_calls(VirtualMachine *vm, const char *path,
 
     jmp_buf    jb;
     jmp_buf   *saved_jb = vm->error_jmp_buf;
+    CcParseTransient saved_transient = cc_parse_transient_save(vm);
     vm->error_jmp_buf   = &jb;
     if (setjmp(jb) == 0) {
         session_comptime_ready(vm);
@@ -5131,6 +5136,7 @@ Obj *cc_run_file_scope_calls(VirtualMachine *vm, const char *path,
     vm->compiler.in_preparse_calls        = saved_preparse;
     vm->compiler.runtime_file_scope       = saved_file_scope;
     put_comptime_index(vm, live_index);
+    cc_parse_transient_restore(vm, &saved_transient);
     vm->error_jmp_buf = saved_jb;
     longjmp(*saved_jb, 1);
 }

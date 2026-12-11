@@ -1348,7 +1348,7 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
         Token *body_start = tok;
         // ...and the parser state an error can leave mid-change.
         Scope *body_scope      = vm->compiler.scope;
-        bool   body_lookahead  = vm->compiler.in_type_lookahead;
+        CcParseTransient body_transient = cc_parse_transient_save(vm);
 
         if (setjmp(neg_jmp_buf) == 0) {
             obj_fn_mut(vm, fn)->body = compound_stmt(vm, &tok, tok, &close_brace);
@@ -1372,7 +1372,7 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
             // the opening '{', so body_start is the first token *inside* the
             // body — start at depth 1.
             vm->compiler.scope             = body_scope;
-            vm->compiler.in_type_lookahead = body_lookahead;
+            cc_parse_transient_restore(vm, &body_transient);
             leave_scope(vm);
             int depth = 1;
             for (Token *t = body_start; t && t->kind != TK_EOF; t = t->next) {
@@ -2480,6 +2480,7 @@ bool cc_parse_splice_range(VirtualMachine *vm, Token *tok) {
     Obj     *saved_current_fn    = vm->compiler.current_fn;
     Scope   *saved_scope         = vm->compiler.scope;
     bool     saved_lookahead     = vm->compiler.in_type_lookahead;
+    CcParseTransient saved_transient = cc_parse_transient_save(vm);
     bool     saved_splice_active = vm->compiler.comptime_splice_active;
     uint64_t saved_warnings      = vm->compiler.warnings;
     uint64_t saved_werror        = vm->compiler.warning_errors;
@@ -2523,6 +2524,7 @@ bool cc_parse_splice_range(VirtualMachine *vm, Token *tok) {
         ok = (vm->error_count == saved_error_count);
     } else {
         ok = false;
+        cc_parse_transient_restore(vm, &saved_transient);
     }
 
     vm->error_jmp_buf                   = saved_jmp;
@@ -2673,9 +2675,11 @@ void cc_leave_top_file_scope(VirtualMachine *vm) {
         leave_scope(vm);
 }
 
-// The flags and open-construct state a parse sets and clears around a
-// declaration, statement or expression. An error unwinds past the clearing, so
-// a top-level entry that survives errors zeroes them and puts them back.
+// The flags, open-construct state and attribute queues a parse sets and clears
+// around a declaration, statement or expression. An error unwinds past the
+// clearing, so a place that survives errors saves them and puts them back
+// (restore also drops what the failed parse queued). A top-level entry zeroes
+// them first.
 CcParseTransient cc_parse_transient_save(VirtualMachine *vm) {
     Compiler        *c = &vm->compiler;
     CcParseTransient saved = {
@@ -2683,6 +2687,11 @@ CcParseTransient cc_parse_transient_save(VirtualMachine *vm) {
         .in_const_gvar_init  = c->in_const_gvar_init,
         .in_bitfield_width   = c->in_bitfield_width,
         .in_generic_assoc    = c->in_generic_assoc,
+        .draining_member_attrs     = c->draining_member_attrs,
+        .type_name_candidate       = c->type_name_candidate,
+        .pending_member_attrs      = c->pending_member_attrs,
+        .pending_member_attrs_tail = c->pending_member_attrs_tail,
+        .pending_param_attrs       = c->pending_param_attrs,
         .proto_params        = c->proto_params,
         .dead_code_depth     = c->dead_code_depth,
         .fn_nesting_depth    = c->fn_nesting_depth,
@@ -2713,6 +2722,11 @@ void cc_parse_transient_restore(VirtualMachine *vm, const CcParseTransient *t) {
     c->in_const_gvar_init    = t->in_const_gvar_init;
     c->in_bitfield_width     = t->in_bitfield_width;
     c->in_generic_assoc      = t->in_generic_assoc;
+    c->draining_member_attrs = t->draining_member_attrs;
+    c->type_name_candidate   = t->type_name_candidate;
+    c->pending_member_attrs  = t->pending_member_attrs;
+    c->pending_member_attrs_tail = t->pending_member_attrs_tail;
+    c->pending_param_attrs   = t->pending_param_attrs;
     c->proto_params          = t->proto_params;
     c->dead_code_depth       = t->dead_code_depth;
     c->fn_nesting_depth      = t->fn_nesting_depth;

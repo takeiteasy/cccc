@@ -4844,6 +4844,10 @@ typedef struct {
                           cont_cleanup_depth;
     Obj                  *initializing_var;
     struct RangeScope    *range;
+    bool                  draining_member_attrs;
+    Token                *type_name_candidate;
+    PendingMemberAttrs   *pending_member_attrs, *pending_member_attrs_tail;
+    PendingParamAttrs    *pending_param_attrs;
     Node                 *current_switch, *gotos, *labels;
     char                 *brk_label, *cont_label;
     CleanupChainNode     *cur_cleanup_chain;
