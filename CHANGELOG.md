@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Changed: calls into host functions reuse the libffi call description prepared for the first call of the same shape, so a loop of host calls runs about 10% faster.
+
 - Fixed: a file-scope call can generate the definition of a prototyped function that an earlier call's generated block named, instead of failing with "redefinition".
 
 - Fixed: a block that a file-scope call generates can call a function the program defines, or one an earlier call generated behind a prototype, instead of failing with "undefined function".

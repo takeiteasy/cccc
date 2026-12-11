@@ -2585,9 +2585,17 @@ typedef struct {
     unsigned char ret_kind;
     unsigned char *arg_kinds;
     int           nargs;
-    bool          int128_args; // an argument is an __int128 (see ops.c)
+    bool          int128_args; // an argument is an __int128 (see ffi_cif_cache.c)
     const char   *reject;
 } FfiSig;
+
+// Open-addressing table of prepared cifs (ffi_cif_cache.c).
+typedef struct FfiCifSlot FfiCifSlot;
+typedef struct {
+    FfiCifSlot *slots;
+    int         capacity; // a power of two, or 0
+    int         count;
+} FfiCifCache;
 
 // A host object an undefined `extern` global binds to (cc_register_cdata).
 typedef struct {
@@ -3669,6 +3677,7 @@ typedef struct Compiler {
     FfiSig     **ffi_sigs;     // calls with by-value slots, indexed from 1
     int          ffi_sig_count;
     int          ffi_sig_capacity;
+    FfiCifCache  ffi_cifs;     // prepared cifs by call shape (ffi_cif_cache.c)
 
     // Host data objects bound to undefined extern globals (LDHA3)
     HostData *cdata_table;

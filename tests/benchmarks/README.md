@@ -15,6 +15,7 @@ Each C program is plain C99/C11, prints a single `result: …` line on stdout an
 | `binary_tree.c` | BST insert + inorder traversal | `N=100,000` |
 | `ackermann.c` | `ack(3, 8)` | `M=3, N=8` |
 | `dispatch.c` | Accumulator machine dispatched with computed goto | `N=1,000,000` |
+| `ffi_calls.c` | Host libc calls: `snprintf`, `strlen`, `sqrt` | `N=1,000,000` |
 
 ## Running
 

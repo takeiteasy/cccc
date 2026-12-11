@@ -1292,6 +1292,23 @@ DynamicSymbol *cccc_find_dynamic_symbol(VirtualMachine *vm, long long token);
 // returns the 1-based index into compiler.ffi_sigs, or 0 when there are none.
 int cc_ffi_sig_for_call(VirtualMachine *vm, Type *fn_ty, Node *args);
 
+// A cif prepared once per call shape. `pad_before[i]` (NULL when `npad` is 0)
+// puts a dummy word ahead of argument i; see ffi_cif_cache.c.
+typedef struct {
+    ffi_cif    cif;
+    ffi_type **arg_types;
+    bool      *pad_before;
+    int        npad;
+    bool       needs_ld_scratch;
+} FfiCifEntry;
+
+// NULL after reporting a prep failure. The caller holds the GIL.
+FfiCifEntry *cc_ffi_cif_get(VirtualMachine *vm, int nargs, int nfixed,
+                            int is_variadic, uint64_t double_mask,
+                            uint64_t float_mask, int returns_double,
+                            int returns_float, const FfiSig *sig);
+void cc_ffi_cif_cache_free(VirtualMachine *vm);
+
 int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
                               const char *name, long long *args,
                               int actual_nargs, uint64_t double_arg_mask,

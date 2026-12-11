@@ -3498,41 +3498,6 @@ void cccc_msan_unpoison_callback_args(const long long *args, int nargs) {
 #define CCCC_FFI_BUFFER_INITIALISED(p, n) ((void)0)
 #endif
 
-#if defined(__aarch64__) && !defined(__APPLE__)
-// AAPCS64 starts an __int128 on an even general register, which libffi does
-// not do. A dummy word ahead of it fills the odd register the ABI skips; where
-// libffi is right it finds the register already even and adds nothing.
-static int aapcs64_gprs(const ffi_type *t, int ngrn) {
-    switch (t->type) {
-        case FFI_TYPE_FLOAT:
-        case FFI_TYPE_DOUBLE:
-        case FFI_TYPE_LONGDOUBLE:
-        case FFI_TYPE_COMPLEX:
-            return ngrn;
-        case FFI_TYPE_STRUCT: {
-            int  n    = 0;
-            bool hfa  = true;
-            int  kind = -1;
-            for (ffi_type **e = t->elements; *e; e++, n++) {
-                if (kind < 0)
-                    kind = (*e)->type;
-                hfa &= ((*e)->type == FFI_TYPE_FLOAT ||
-                        (*e)->type == FFI_TYPE_DOUBLE) &&
-                       (*e)->type == kind;
-            }
-            if (hfa && n >= 1 && n <= 4)
-                return ngrn;
-            if (t->size > 16)
-                return ngrn + 1;
-            int words = (int)((t->size + 7) / 8);
-            return ngrn + words > 8 ? 8 : ngrn + words;
-        }
-        default:
-            return ngrn + 1;
-    }
-}
-#endif
-
 int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
                               const char *name, long long *args,
                               int actual_nargs, uint64_t double_arg_mask,
@@ -3556,96 +3521,24 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
             return -1;
     }
 
-    ffi_cif    cif;
-    ffi_type **arg_types   = NULL;
-    ffi_type  *return_type = sig && sig->ret ? sig->ret
-                             : returns_float ? &ffi_type_float
-                             : returns_double ? &ffi_type_double
-                                              : &ffi_type_sint64;
+    FfiCifEntry *entry = cc_ffi_cif_get(
+        vm, actual_nargs, num_fixed_args, is_variadic, double_arg_mask,
+        float_arg_mask, returns_double, returns_float, sig);
+    if (!entry)
+        return -1;
+    ffi_cif    *cif        = &entry->cif;
+    const bool *pad_before = entry->pad_before;
+    int         npad       = entry->npad;
 
-    // #1180: BOTH mask bits set marks a `long double` variadic argument (an
-    // otherwise-impossible float+double combination -- see the CALLF/CALLN
-    // emitters in codegen_expr.c). The VM carries it as an 8-byte double bit
-    // pattern in args[i]; it is widened back to a real host `long double`
-    // below so a variadic host callee (glibc printf's %Lf: 80-bit x87 on
-    // Linux/x86-64) reads the correct width. Never set for a FIXED parameter
-    // -- CCCC's ...l libc bindings are double-precision shims (#491), so
-    // those stay plain ffi_type_double. On macOS arm64 ffi_type_longdouble
-    // aliases ffi_type_double, so this is a harmless no-op there.
+    // BOTH mask bits set marks a `long double` variadic argument. The
+    // VM carries it as an 8-byte double bit pattern in args[i]; it is widened
+    // back to a real host `long double` below so a variadic host callee
+    // (glibc printf's %Lf: 80-bit x87 on Linux/x86-64) reads the correct
+    // width. On macOS arm64 ffi_type_longdouble aliases ffi_type_double.
     uint64_t     ldouble_arg_mask = double_arg_mask & float_arg_mask;
     long double *ld_scratch       = NULL;
-
-    if (actual_nargs > 0) {
-        arg_types = alloca((size_t)actual_nargs * sizeof(ffi_type *));
-        bool sig_has_ldouble = false;
-        for (int i = 0; sig && i < sig->nargs; i++)
-            sig_has_ldouble |= sig->arg_kinds[i] == FFI_SLOT_LDOUBLE;
-        if (ldouble_arg_mask || sig_has_ldouble)
-            ld_scratch = alloca((size_t)actual_nargs * sizeof(long double));
-        for (int i = 0; i < actual_nargs; i++) {
-            if (sig && i < sig->nargs && sig->args[i])
-                arg_types[i] = sig->args[i];
-            else if (i < 64 && (ldouble_arg_mask & (1ULL << i)))
-                arg_types[i] = &ffi_type_longdouble;
-            else if (i < 64 && (float_arg_mask & (1ULL << i)))
-                arg_types[i] = &ffi_type_float;
-            else if (i < 64 && (double_arg_mask & (1ULL << i)))
-                arg_types[i] = &ffi_type_double;
-            else
-                arg_types[i] = &ffi_type_sint64;
-        }
-    }
-
-    // pad_before[i]: a dummy word goes ahead of slot i's value.
-    bool *pad_before = NULL;
-    int   npad       = 0;
-#if defined(__aarch64__) && !defined(__APPLE__)
-    if (sig && sig->int128_args && actual_nargs > 0) {
-        pad_before = alloca((size_t)actual_nargs);
-        memset(pad_before, 0, (size_t)actual_nargs);
-        int ngrn = 0;
-        for (int i = 0; i < actual_nargs; i++) {
-            if (arg_types[i] == &cc_ffi_int128_type) {
-                if ((ngrn & 1) && ngrn < 7) {
-                    pad_before[i] = true;
-                    npad++;
-                    ngrn++;
-                }
-                ngrn += 2;
-            } else {
-                ngrn = aapcs64_gprs(arg_types[i], ngrn);
-            }
-            if (ngrn > 8)
-                ngrn = 8;
-        }
-        if (npad) {
-            ffi_type **padded = alloca(
-                (size_t)(actual_nargs + npad) * sizeof(ffi_type *));
-            for (int i = 0, j = 0; i < actual_nargs; i++) {
-                if (pad_before[i])
-                    padded[j++] = &ffi_type_uint64;
-                padded[j++] = arg_types[i];
-            }
-            arg_types = padded;
-        }
-    }
-#endif
-
-    ffi_status status;
-    if (is_variadic) {
-        status = ffi_prep_cif_var(
-            &cif, FFI_DEFAULT_ABI, (unsigned int)(num_fixed_args + npad),
-            (unsigned int)(actual_nargs + npad), return_type, arg_types);
-    } else {
-        status = ffi_prep_cif(&cif, FFI_DEFAULT_ABI,
-                              (unsigned int)(actual_nargs + npad), return_type,
-                              arg_types);
-    }
-
-    if (status != FFI_OK) {
-        printf("error: failed to prepare FFI cif (status=%d)\n", status);
-        return -1;
-    }
+    if (entry->needs_ld_scratch && actual_nargs > 0)
+        ld_scratch = alloca((size_t)actual_nargs * sizeof(long double));
 
     // Float args are stored in the low 32 bits of each 64-bit slot (host is
     // little-endian), so &args[i] is also a valid ffi_type_float source.
@@ -3683,12 +3576,12 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
     int status_code = 0;
     if (sig && sig->ret_kind == FFI_SLOT_LDOUBLE) {
         long double result;
-        ffi_call(&cif, FFI_FN(func_ptr), &result, arg_ptrs);
+        ffi_call(cif, FFI_FN(func_ptr), &result, arg_ptrs);
         CCCC_FFI_RESULT_INITIALISED(result);
         cccc_freg_set_f64(vm, FREG_A0, (double)result);
     } else if (sig && sig->ret_kind == FFI_SLOT_HALF) {
         float result;
-        ffi_call(&cif, FFI_FN(func_ptr), &result, arg_ptrs);
+        ffi_call(cif, FFI_FN(func_ptr), &result, arg_ptrs);
         CCCC_FFI_RESULT_INITIALISED(result);
         uint32_t bits;
         memcpy(&bits, &result, sizeof bits);
@@ -3697,7 +3590,7 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
     } else if (sig && sig->ret_kind == FFI_SLOT_ADDR) {
         void *result = next_return_buffer(vm);
         if (result) {
-            ffi_call(&cif, FFI_FN(func_ptr), result, arg_ptrs);
+            ffi_call(cif, FFI_FN(func_ptr), result, arg_ptrs);
             CCCC_FFI_BUFFER_INITIALISED(result, sig->ret->size);
             vm->regs[REG_A0] = (long long)(intptr_t)result;
         } else {
@@ -3705,17 +3598,17 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
         }
     } else if (returns_float) {
         float result;
-        ffi_call(&cif, FFI_FN(func_ptr), &result, arg_ptrs);
+        ffi_call(cif, FFI_FN(func_ptr), &result, arg_ptrs);
         CCCC_FFI_RESULT_INITIALISED(result);
         cccc_freg_set_f32(vm, FREG_A0, result);
     } else if (returns_double) {
         double result;
-        ffi_call(&cif, FFI_FN(func_ptr), &result, arg_ptrs);
+        ffi_call(cif, FFI_FN(func_ptr), &result, arg_ptrs);
         CCCC_FFI_RESULT_INITIALISED(result);
         cccc_freg_set_f64(vm, FREG_A0, result);
     } else {
         long long result;
-        ffi_call(&cif, FFI_FN(func_ptr), &result, arg_ptrs);
+        ffi_call(cif, FFI_FN(func_ptr), &result, arg_ptrs);
         CCCC_FFI_RESULT_INITIALISED(result);
         ffi_msan_unpoison_pointee(result);
         if (vm->comptime_hooks)

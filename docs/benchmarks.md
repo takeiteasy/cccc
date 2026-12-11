@@ -1,6 +1,6 @@
 # Benchmarks
 
-The VM runs about 1.6x slower than Lua and about 19x slower than `gcc -O2`. Use `-c=native` when speed matters.
+The VM runs about 1.6x slower than Lua and about 15x slower than `gcc -O2`. Use `-c=native` when speed matters.
 
 ## Running code
 
@@ -16,18 +16,19 @@ Apple M1, macOS 27, release-built `cccc`, 3 timed runs after 1 warmup.
 
 | Benchmark | `cccc` | `lua` | `gcc-O0` | `gcc-O2` |
 |---|---|---|---|---|
-| ackermann | 118.5 | 52.7 | 16.0 | 4.7 |
-| binary_tree | 179.5 | 124.7 | 20.3 | 17.2 |
-| dispatch | 199.5 | 170.6 | 14.4 | 8.9 |
-| fib | 113.2 | 55.9 | 10.0 | 8.3 |
-| mandelbrot | 399.0 | 388.8 | 61.3 | 28.7 |
-| matrix_mul | 415.5 | 234.7 | 19.7 | 7.1 |
-| nqueens | 73.6 | 59.5 | 11.7 | 9.6 |
-| quicksort | 151.3 | 63.2 | 14.8 | 11.7 |
-| sieve | 447.3 | 321.1 | 34.5 | 19.4 |
-| **Geometric mean** | **194.4** | **123.9** | **19.1** | **11.1** |
+| ackermann | 117.8 | 48.5 | 16.2 | 7.7 |
+| binary_tree | 186.0 | 114.7 | 18.8 | 17.4 |
+| dispatch | 198.2 | 170.2 | 15.3 | 9.4 |
+| ffi_calls | 330.1 | 204.1 | 43.0 | 44.0 |
+| fib | 112.8 | 53.5 | 10.2 | 8.4 |
+| mandelbrot | 396.1 | 398.7 | 61.6 | 29.0 |
+| matrix_mul | 411.5 | 234.7 | 19.6 | 8.5 |
+| nqueens | 73.0 | 59.8 | 12.2 | 10.7 |
+| quicksort | 151.6 | 63.0 | 14.8 | 11.3 |
+| sieve | 443.3 | 321.7 | 34.0 | 19.2 |
+| **Geometric mean** | **204.7** | **127.9** | **20.8** | **13.9** |
 
-The VM is 1.03x to 2.4x slower than Lua (1.6x on the geometric mean) and 8x to 59x slower than `gcc -O2` (17x), worst on tight double-precision loops such as `matrix_mul`. Tiny native timings (`fib`, `binary_tree`) are dominated by process start-up, so `gcc-O0` can beat `gcc-O2` there.
+The VM is up to 2.4x slower than Lua (1.6x on the geometric mean; level on `mandelbrot`) and 7x to 48x slower than `gcc -O2` (15x), worst on tight double-precision loops such as `matrix_mul`. `ffi_calls` measures calls into the host C library (`snprintf`, `strlen`, `sqrt`), so its native columns are mostly libc time. Tiny native timings (`fib`, `binary_tree`) are dominated by process start-up, so `gcc-O0` can beat `gcc-O2` there.
 
 `-c=native` hands the program to a host compiler and runs at native speed.
 
@@ -57,6 +58,7 @@ Running the benchmarks, in MB. The `cccc` column is compile and run in one proce
 | ackermann | 8.9 | 2.4 | 1.7 | 1.6 |
 | binary_tree | 19.0 | 12.2 | 4.7 | 4.7 |
 | dispatch | 8.8 | 1.9 | 1.6 | 1.6 |
+| ffi_calls | 9.2 | 1.9 | 1.6 | 1.6 |
 | fib | 8.7 | 1.9 | 1.6 | 1.6 |
 | mandelbrot | 8.9 | 1.9 | 1.6 | 1.6 |
 | matrix_mul | 10.0 | 4.1 | 2.6 | 2.6 |

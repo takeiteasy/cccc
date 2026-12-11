@@ -125,7 +125,8 @@ static ffi_type *aggregate_ffi_type(VirtualMachine *vm, Type *ty,
 
 // _BitInt(65..128), which includes __int128 (the VM refuses wider ones): the host passes it in a register
 // pair, which libffi describes as a 16-aligned pair of words. Linux aarch64
-// libffi does not start the pair on an even register; ops.c pads for it.
+// libffi does not start the pair on an even register; ffi_cif_cache.c pads
+// for it.
 static ffi_type *int128_elems[] = {&ffi_type_uint64, &ffi_type_uint64, NULL};
 ffi_type cc_ffi_int128_type = {.size      = 16,
                                .alignment = 16,

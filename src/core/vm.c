@@ -1674,6 +1674,7 @@ void cc_destroy(VirtualMachine *vm) {
     }
     free(vm->compiler.asm_passthru_src);
     free(vm->compiler.ffi_sigs);
+    cc_ffi_cif_cache_free(vm);
     free(vm->compiler.incomplete_copies);
 
     for (int i = 0; i < vm->dynlib_count; i++) {
@@ -2896,9 +2897,11 @@ static void cc_run_atexit_entries(VirtualMachine *vm) {
             if (ffi_idx < 0 || ffi_idx >= vm->compiler.ffi_count)
                 continue;
             ForeignFunc *ff = &vm->compiler.ffi_table[ffi_idx];
+            cccc_gil_acquire(vm);
             cccc_call_native_function(vm, ff->func_ptr, ff->name, NULL, 0, 0, 0,
                                       0, 0, ff->is_variadic,
                                       ff->num_fixed_args, NULL);
+            cccc_gil_release(vm);
             continue;
         }
         Pc entry = cc_byte_offset_to_pc(fn_value);
