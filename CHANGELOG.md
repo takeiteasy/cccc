@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: a `--watch` or debugger `reload` accepts comptime code that names a runtime global of the file, as a build does, whether the reload adds the global or the program already had it.
+
 - Fixed: comptime code run with `--comptime-allow=thread` can start, join and exit threads instead of aborting with "return through a corrupted frame" or hanging the program. Each comptime thread has its own copy of the comptime thread-locals.
 
 - Fixed: under `-g`, the debugger's `restart` and `return` find a frame's entry snapshot when other threads have called functions since the frame was entered.

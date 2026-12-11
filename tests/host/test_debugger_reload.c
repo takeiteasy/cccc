@@ -816,6 +816,81 @@ static void test_comptime(void) {
     cc_destroy(&vm);
 }
 
+// Comptime code a reload adds may name a runtime global of the file, as in a
+// build: it reads the comptime program's copy, made from the initializer.
+static const char *rg_path;
+
+static void write_rg(int stage, const char *val, const char *f) {
+    static const char *const globals[] = {
+        "",
+        "int ti = 40;\n"
+        "[[cccc::comptime]] Node *rti(void) { return MakeIntLiteral(ti + 2); }\n",
+        "static int ts = 50;\n"
+        "[[cccc::comptime]] Node *rts(void) { return MakeIntLiteral(ts + 2); }\n",
+        "_Thread_local int tt = 60;\n"
+        "[[cccc::comptime]] Node *rtt(void) { return MakeIntLiteral(tt + 2); }\n",
+    };
+    char text[2048] = "";
+    for (int i = 1; i <= stage; i++)
+        strcat(text, globals[i]);
+    char rest[512];
+    snprintf(rest, sizeof(rest),
+             "[[cccc::comptime]] Node *val(void) { return MakeIntLiteral(%s); }\n"
+             "int f(void) { return %s; }\n"
+             "int reload_hook(void);\n"
+             "int main(void) { reload_hook(); return f(); }\n",
+             val, f);
+    strcat(text, rest);
+    write_file("rg.c", text);
+}
+
+static long long rg_hook(void) {
+    write_rg(1, "1", "rti()");
+    CHECK(cc_debug_reload(&vm, rg_path) == 0, "new int global named");
+    CHECK(eval("f()") == 42, "comptime reads the int: %lld", eval("f()"));
+    CHECK(eval("ti") == 40, "the program has its own int");
+
+    write_rg(2, "1", "rts()");
+    CHECK(cc_debug_reload(&vm, rg_path) == 0, "new static global named");
+    CHECK(eval("f()") == 52, "comptime reads the static: %lld", eval("f()"));
+
+    write_rg(3, "1", "rtt()");
+    CHECK(cc_debug_reload(&vm, rg_path) == 0, "new thread-local named");
+    CHECK(eval("f()") == 62, "comptime reads the thread-local: %lld",
+          eval("f()"));
+
+    // The program writes its copy; a rebuilt comptime program still starts
+    // from the initializer.
+    eval("ti = 1");
+    write_rg(3, "2", "rti() + val()");
+    CHECK(cc_debug_reload(&vm, rg_path) == 0, "rebuild names an older global");
+    CHECK(eval("f()") == 44, "comptime keeps its own copy: %lld", eval("f()"));
+    CHECK(eval("ti") == 1, "the program keeps its value");
+    return 0;
+}
+
+static void test_comptime_runtime_globals(void) {
+    rg_path = write_file("rg.c", "");
+    write_rg(0, "1", "val()");
+
+    cc_init(&vm, 0);
+    vm.collect_errors = true;
+    init_mode_macros(&vm);
+    register_stdlib_functions(&vm);
+    cc_register_cfunc(&vm, "reload_hook", (void *)rg_hook, 0, 0);
+
+    Token *tok = cc_preprocess(&vm, rg_path);
+    CHECK(tok != NULL, "preprocess");
+    Obj *prog   = cc_parse(&vm, tok);
+    Obj *merged = cc_link_progs(&vm, &prog, 1);
+    cc_expand_macros(&vm, merged);
+    cc_compile(&vm, merged);
+
+    int rc = cc_run_at(&vm, (Pc)vm.text_seg[0], 0, NULL);
+    CHECK(rc == 44, "program result %d", rc);
+    cc_destroy(&vm);
+}
+
 // Comptime globals keep their values between expansions, a function pointer
 // held in one follows the regenerated code, and the paused frames below the
 // expansion keep their locals.
@@ -1125,6 +1200,7 @@ int main(void) {
     test_running_program();
     test_running_program_thread_local();
     test_comptime();
+    test_comptime_runtime_globals();
     test_comptime_state();
     test_spliced_definition(false);
     test_spliced_definition(true);

@@ -443,7 +443,7 @@ static int reload_locked(VirtualMachine *vm, const char *path,
         pp_active = false;
 
         if (!cc_comptime_reload(vm, old_fns, old_vars, old_pending, &ctr,
-                                false))
+                                resolved, tok))
             goto refused;
         Obj *generated = cc_run_file_scope_calls(vm, resolved, &tok);
         // The parse resolves the generated globals' extern declarations.

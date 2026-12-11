@@ -4618,13 +4618,17 @@ typedef struct CcComptimeReload {
  @param old_vars Head of the variable list before the file was preprocessed.
  @param old_pending Number of queued comptime includes before the file was
         preprocessed.
- @param session A REPL line: no per-name notes, and errors without "reload:".
+ @param path The reloaded file, or NULL for a REPL line (no per-name notes,
+        and errors without "reload:").
+ @param tok The reloaded file's tokens; comptime code may name its runtime
+        globals, as in a build.
  @return false, with the session unchanged and the reason printed, if the
          rebuild fails. Longjmps after the same cleanup on a compile error.
 */
 bool cc_comptime_reload(VirtualMachine *vm, MacroFn *old_fns,
                         ComptimeVar *old_vars, int old_pending,
-                        CcComptimeReload *st, bool session);
+                        CcComptimeReload *st, const char *path,
+                        Token *tok);
 
 /*!
  @brief Release what a rebuilt comptime program replaced, once the reload is

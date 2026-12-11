@@ -792,7 +792,8 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
 
         if ((vm->compiler.macro_fns != old_fns ||
              vm->compiler.comptime_vars != old_vars) &&
-            !cc_comptime_reload(vm, old_fns, old_vars, old_pending, &ctr, true))
+            !cc_comptime_reload(vm, old_fns, old_vars, old_pending, &ctr, NULL,
+                                NULL))
             longjmp(jb, 1);
 
         Obj *generated = NULL;

@@ -275,6 +275,15 @@ static bool starts_file_scope_call(Token *tok) {
 // deliberately narrower than "any non-system header": declarations in a
 // third file that defines no comptime code of its own still need a shared block
 // to reach the comptime pass, matching #551/#552's isolation intent.
+// A reload tokenizes the primary file again, into a new File whose name may
+// spell the path differently.
+static bool in_primary_file(VirtualMachine *vm, const File *f) {
+    const File *p = vm->compiler.primary_file;
+    return p && f &&
+           (f == p || !strcmp(cc_canonical_path_key(vm, f->name),
+                              cc_canonical_path_key(vm, p->name)));
+}
+
 static bool comptime_ctx_file_allowed(VirtualMachine *vm,
                                       const char     *filename) {
     if (!filename)
@@ -1106,8 +1115,7 @@ static bool comptime_index_splice(VirtualMachine *vm, HashMap *map,
             pick = r;
             break;
         }
-        if (!prefer && vm->compiler.primary_file &&
-            r->decl->file == vm->compiler.primary_file)
+        if (!prefer && in_primary_file(vm, r->decl->file))
             prefer = r;
     }
     if (prefer && !(own && pick->decl->input == vm->compiler.cur_input))
@@ -1167,8 +1175,7 @@ static bool comptime_index_splice(VirtualMachine *vm, HashMap *map,
             decl->state = CD_FAILED;
             return false;
         }
-        bool is_primary = vm->compiler.primary_file &&
-                          decl->file == vm->compiler.primary_file;
+        bool is_primary = in_primary_file(vm, decl->file);
         bool allowed    = decl->has_top_level_eq
                               ? (is_primary && decl->initializer_self_contained)
                               : comptime_ctx_file_allowed(vm, decl->filename);
@@ -2245,7 +2252,7 @@ static ComptimeDecl *find_comptime_fn_definition(VirtualMachine *vm,
             pick = d;
         // Prefer a definition in the primary file when several inputs define
         // the same name -- same tie-break comptime_index_splice applies.
-        if (vm->compiler.primary_file && d->file == vm->compiler.primary_file)
+        if (in_primary_file(vm, d->file))
             return d;
     }
     return pick;
@@ -2408,7 +2415,7 @@ static ComptimeDecl *find_pending_decl(VirtualMachine *vm, const char *name) {
             continue;
         if (!pick)
             pick = d;
-        if (vm->compiler.primary_file && d->file == vm->compiler.primary_file)
+        if (in_primary_file(vm, d->file))
             return d;
     }
     return pick;
@@ -3210,6 +3217,104 @@ static void dedupe_pending_includes(VirtualMachine *vm, int from) {
     p->len = out;
 }
 
+typedef struct {
+    HashMap decls, tags, ends;
+    bool    built;
+} ComptimeIndex;
+
+static ComptimeIndex take_comptime_index(VirtualMachine *vm) {
+    ComptimeIndex ix = {vm->compiler.comptime_decl_index,
+                        vm->compiler.comptime_tag_index,
+                        vm->compiler.comptime_decl_ends,
+                        vm->compiler.has_comptime_decl_index};
+    vm->compiler.comptime_decl_index     = (HashMap){0};
+    vm->compiler.comptime_tag_index      = (HashMap){0};
+    vm->compiler.comptime_decl_ends      = (HashMap){0};
+    vm->compiler.has_comptime_decl_index = false;
+    return ix;
+}
+
+static void put_comptime_index(VirtualMachine *vm, ComptimeIndex ix) {
+    hashmap_deinit(&vm->compiler.comptime_decl_index);
+    hashmap_deinit(&vm->compiler.comptime_tag_index);
+    hashmap_deinit_borrowed(&vm->compiler.comptime_decl_ends);
+    vm->compiler.comptime_decl_index     = ix.decls;
+    vm->compiler.comptime_tag_index      = ix.tags;
+    vm->compiler.comptime_decl_ends      = ix.ends;
+    vm->compiler.has_comptime_decl_index = ix.built;
+}
+
+typedef struct {
+    VirtualMachine *vm;
+    HashMap        *into;
+    const char     *path; // the reloaded file
+    int             input;
+} IndexWalk;
+
+static int find_input_iter(char *key, int keylen, void *val, void *data) {
+    (void)key;
+    (void)keylen;
+    IndexWalk *w = data;
+    for (ComptimeDeclName *r = val; r; r = r->next) {
+        char buf[PATH_MAX];
+        if (r->decl->file && realpath(r->decl->file->name, buf) &&
+            !strcmp(buf, w->path)) {
+            w->input = r->decl->input;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+// Appends the other inputs' entries, unresolved, behind the reloaded file's.
+static int carry_inputs_iter(char *key, int keylen, void *val, void *data) {
+    IndexWalk        *w    = data;
+    ComptimeDeclName *head = hashmap_get2(w->into, key, keylen), *tail = head;
+    while (tail && tail->next)
+        tail = tail->next;
+    for (ComptimeDeclName *r = val; r; r = r->next) {
+        if (r->decl->input == w->input)
+            continue;
+        ComptimeDeclName *copy =
+            arena_alloc(&w->vm->compiler.parser_arena, sizeof(*copy));
+        copy->decl  = arena_alloc(&w->vm->compiler.parser_arena,
+                                  sizeof(*copy->decl));
+        *copy->decl = *r->decl;
+        copy->decl->state = CD_NEW;
+        copy->kind        = r->kind;
+        if (tail)
+            tail->next = copy;
+        else
+            head = copy;
+        tail = copy;
+    }
+    if (head)
+        hashmap_put2(w->into, key, keylen, head);
+    return 0;
+}
+
+// A reload's comptime rebuild and file-scope calls name declarations as a
+// build's do, so each gets an index of the reloaded tokens. Returns the live
+// one, to put back, and sets cur_input to the reloaded file's input.
+// (Speed: the file is indexed once for each; sharing one index would carry
+// splice state from the rebuild into the calls' parse.)
+static ComptimeIndex index_reloaded_file(VirtualMachine *vm, const char *path,
+                                         Token *tok) {
+    IndexWalk     w    = {.vm = vm, .path = path, .input = vm->compiler.cur_input};
+    ComptimeIndex live = take_comptime_index(vm);
+    hashmap_foreach(&live.decls, find_input_iter, &w);
+    vm->compiler.cur_input = w.input;
+
+    index_input(vm, tok);
+    vm->compiler.has_comptime_decl_index = true;
+
+    w.into = &vm->compiler.comptime_decl_index;
+    hashmap_foreach(&live.decls, carry_inputs_iter, &w);
+    w.into = &vm->compiler.comptime_tag_index;
+    hashmap_foreach(&live.tags, carry_inputs_iter, &w);
+    return live;
+}
+
 static void reload_note(const char *kind, const char *name, bool is_new) {
     printf("note: comptime %s '%s' %s\n", kind, name,
            is_new ? "is new" : "changed");
@@ -3217,8 +3322,10 @@ static void reload_note(const char *kind, const char *name, bool is_new) {
 
 bool cc_comptime_reload(VirtualMachine *vm, MacroFn *old_fns,
                         ComptimeVar *old_vars, int old_pending,
-                        CcComptimeReload *st, bool session) {
-    const char *prefix = session ? "" : "reload: ";
+                        CcComptimeReload *st, const char *path,
+                        Token *tok) {
+    bool        session = !path;
+    const char *prefix  = session ? "" : "reload: ";
     // Nothing of the old program may sit under the rebuilt one.
     session_comptime_drop(vm);
     *st                = (CcComptimeReload){0};
@@ -3348,9 +3455,16 @@ bool cc_comptime_reload(VirtualMachine *vm, MacroFn *old_fns,
     Scope *base =
         st->context_scope ? st->context_scope->next : vm->compiler.scope;
     vm->compiler.scope = base;
+    int           saved_input = vm->compiler.cur_input;
+    ComptimeIndex live_index  = {};
+    if (path)
+        live_index = index_reloaded_file(vm, path, tok);
     if (setjmp(jb) == 0) {
         int errors = vm->error_count;
         bool ok    = compile_macro_program_ex(vm, st);
+        if (path)
+            put_comptime_index(vm, live_index);
+        vm->compiler.cur_input = saved_input;
         vm->error_jmp_buf  = saved_jb;
         vm->compiler.scope = saved_scope;
         hashmap_deinit(&saved_macros);
@@ -3370,6 +3484,9 @@ bool cc_comptime_reload(VirtualMachine *vm, MacroFn *old_fns,
                 prefix);
         return false;
     }
+    if (path)
+        put_comptime_index(vm, live_index);
+    vm->compiler.cur_input = saved_input;
     for (Scope *sc = vm->compiler.scope; sc && sc != base; sc = sc->next) {
         free_scope_maps(sc);
     }
@@ -4968,103 +5085,6 @@ static void prepend_generated_decls(VirtualMachine *vm, Obj *generated,
             input_tokens[fi] = decl;
         }
     }
-}
-
-typedef struct {
-    HashMap decls, tags, ends;
-    bool    built;
-} ComptimeIndex;
-
-static ComptimeIndex take_comptime_index(VirtualMachine *vm) {
-    ComptimeIndex ix = {vm->compiler.comptime_decl_index,
-                        vm->compiler.comptime_tag_index,
-                        vm->compiler.comptime_decl_ends,
-                        vm->compiler.has_comptime_decl_index};
-    vm->compiler.comptime_decl_index     = (HashMap){0};
-    vm->compiler.comptime_tag_index      = (HashMap){0};
-    vm->compiler.comptime_decl_ends      = (HashMap){0};
-    vm->compiler.has_comptime_decl_index = false;
-    return ix;
-}
-
-static void put_comptime_index(VirtualMachine *vm, ComptimeIndex ix) {
-    hashmap_deinit(&vm->compiler.comptime_decl_index);
-    hashmap_deinit(&vm->compiler.comptime_tag_index);
-    hashmap_deinit_borrowed(&vm->compiler.comptime_decl_ends);
-    vm->compiler.comptime_decl_index     = ix.decls;
-    vm->compiler.comptime_tag_index      = ix.tags;
-    vm->compiler.comptime_decl_ends      = ix.ends;
-    vm->compiler.has_comptime_decl_index = ix.built;
-}
-
-typedef struct {
-    VirtualMachine *vm;
-    HashMap        *into;
-    const char     *path; // the reloaded file
-    int             input;
-} IndexWalk;
-
-static int find_input_iter(char *key, int keylen, void *val, void *data) {
-    (void)key;
-    (void)keylen;
-    IndexWalk *w = data;
-    for (ComptimeDeclName *r = val; r; r = r->next) {
-        char buf[PATH_MAX];
-        if (r->decl->file && realpath(r->decl->file->name, buf) &&
-            !strcmp(buf, w->path)) {
-            w->input = r->decl->input;
-            return 1;
-        }
-    }
-    return 0;
-}
-
-// Appends the other inputs' entries, unresolved, behind the reloaded file's.
-static int carry_inputs_iter(char *key, int keylen, void *val, void *data) {
-    IndexWalk        *w    = data;
-    ComptimeDeclName *head = hashmap_get2(w->into, key, keylen), *tail = head;
-    while (tail && tail->next)
-        tail = tail->next;
-    for (ComptimeDeclName *r = val; r; r = r->next) {
-        if (r->decl->input == w->input)
-            continue;
-        ComptimeDeclName *copy =
-            arena_alloc(&w->vm->compiler.parser_arena, sizeof(*copy));
-        copy->decl  = arena_alloc(&w->vm->compiler.parser_arena,
-                                  sizeof(*copy->decl));
-        *copy->decl = *r->decl;
-        copy->decl->state = CD_NEW;
-        copy->kind        = r->kind;
-        if (tail)
-            tail->next = copy;
-        else
-            head = copy;
-        tail = copy;
-    }
-    if (head)
-        hashmap_put2(w->into, key, keylen, head);
-    return 0;
-}
-
-// File-scope calls run by a reload name declarations as a build's do, so they
-// get an index of the reloaded tokens. (Speed: it is built for a file with no
-// file-scope call too; skipping those would save a scan per reload.) Returns the live one, to put back, and
-// sets cur_input to the reloaded file's input.
-static ComptimeIndex index_reloaded_file(VirtualMachine *vm, const char *path,
-                                         Token *tok) {
-    IndexWalk     w    = {.vm = vm, .path = path, .input = vm->compiler.cur_input};
-    ComptimeIndex live = take_comptime_index(vm);
-    hashmap_foreach(&live.decls, find_input_iter, &w);
-    vm->compiler.cur_input = w.input;
-
-    index_input(vm, tok);
-    vm->compiler.has_comptime_decl_index = true;
-
-    w.into = &vm->compiler.comptime_decl_index;
-    hashmap_foreach(&live.decls, carry_inputs_iter, &w);
-    w.into = &vm->compiler.comptime_tag_index;
-    hashmap_foreach(&live.tags, carry_inputs_iter, &w);
-    return live;
 }
 
 // Runs the file-scope calls in `*tok` against the live comptime program, for a

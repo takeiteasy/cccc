@@ -79,6 +79,8 @@ Two things are not supported in a session:
   ([#193](https://github.com/takeiteasy/cccc/issues/193)).
 - Comptime code calling an ordinary function typed at the prompt
   ([#189](https://github.com/takeiteasy/cccc/issues/189)).
+- Comptime code naming a global typed at the prompt
+  ([#232](https://github.com/takeiteasy/cccc/issues/232)).
 
 ## Warnings
 

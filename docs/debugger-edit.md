@@ -75,6 +75,7 @@ A new or changed function may call a comptime function, in `reload` and `fix`; t
 | Changed function | Replaced; `static` locals matching by name and type keep their values |
 | Variable with an edited declaration | Initialized again |
 | Unchanged variable | Keeps its value |
+| Comptime code naming a global of the reloaded file | Reads its own copy, made from the initializer, as in a build ([macros-execution.md](macros-execution.md)) |
 | Function that calls comptime code, in the reloaded file | Expanded again, even if its own text is unchanged |
 | Same, in another file | Keeps its old expansion; reload that file |
 | Comptime code removed | Stays, with no note |
