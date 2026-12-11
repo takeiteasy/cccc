@@ -9,7 +9,9 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 - Fixed: a program thread that runs while a `--watch` or debugger `reload`'s comptime code waits on a thread or lock runs as program code, instead of under the comptime capability classes and aborting with "return through a corrupted frame".
 
-- Changed: a comptime call waits for the threads it started, detached ones included, before the build goes on; when the comptime code fails, those threads end at their next instruction.
+- Changed: a comptime call's threads end when it returns, detached ones included, as returning from `main` ends a program's threads, so a comptime thread that never finishes no longer runs on beside the compiler.
+
+- Fixed: a compile error or fault in a thread started by comptime code fails the comptime call with that error, instead of hanging the build or going unreported.
 
 - Fixed: a `--watch` or debugger `reload` accepts comptime code that names a runtime global of the file, as a build does, whether the reload adds the global or the program already had it.
 

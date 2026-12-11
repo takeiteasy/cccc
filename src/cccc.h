@@ -3923,8 +3923,9 @@ struct VirtualMachine {
     // starts begins at its creator's depth).
     unsigned               comptime_allow;
     int                    comptime_depth;
-    // Comptime threads abandoned by a failed run that have not yet exited.
-    int                    comptime_abandoned;
+    // The comptime depth of a thread that failed with an error or fault: the
+    // run at that depth stops (0 when none has).
+    int                    comptime_failed_level;
     const ComptimeVmHooks *comptime_hooks;
     void
         *comptime_registry; // handle and host-pointer maps, see comptime_args.c

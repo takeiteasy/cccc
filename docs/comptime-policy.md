@@ -52,9 +52,32 @@ int decimal_point_width(void) {
 
 ## Threads
 
-With `--comptime-allow=thread`, a thread that comptime code starts is comptime code too: the classes apply to its calls. A comptime call returns only once every thread it started has ended, detached ones included, so a thread that never ends stops the build. When the comptime code fails, its threads end at their next instruction instead.
+With `--comptime-allow=thread`, a thread that comptime code starts is comptime code too: the classes apply to its calls. Comptime code that waits for its threads works as in any C program:
 
-A program thread that runs while comptime code waits — during a `--watch` or debugger `reload` of a running program — stays program code, with no comptime restrictions.
+```c
+[[cccc::comptime]]
+int work(void *arg) {
+    (void)arg;
+    return 42;
+}
+
+[[cccc::comptime]]
+Node *sum_in_thread(void) {
+    thrd_t t;
+    int    r;
+    thrd_create(&t, work, NULL);
+    thrd_join(t, &r);
+    return MakeIntLiteral(r);
+}
+```
+
+| Event | What happens |
+|---|---|
+| The comptime call returns | Its threads end, detached ones included, as returning from `main` ends a program's threads. A thread that spins or waits forever never holds up the build. |
+| A comptime thread hits a compile error or a fault | The whole comptime call fails with that error, as if the comptime code itself had hit it. |
+| A program thread runs while comptime code waits (`--watch` or a debugger `reload` of a running program) | It stays program code, with no comptime restrictions. |
+
+A thread ended this way stops where it is: a lock it holds stays locked, and a handle to it can no longer be joined.
 
 ## Recording grants in a config
 

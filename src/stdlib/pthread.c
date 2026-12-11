@@ -63,7 +63,8 @@ struct ThreadRecord {
     size_t tls_size;
     // The creator's comptime depth (0 for a program thread).
     int    comptime_level;
-    bool   comptime_abandoned; // counted in vm->comptime_abandoned
+    // Its comptime run has returned: quit at the next GIL acquire.
+    bool   comptime_ended;
     // Set when THIS thread called pthread_exit()/thrd_exit() itself (as
     // opposed to just returning from its start function). Only meaningful
     // for the main thread's record today: cc_run (vm.c) checks it after
@@ -97,6 +98,9 @@ static VirtualMachine *current_vm(void) {
 
 // The guest thread running on this host thread (NULL on main and elsewhere).
 static _Thread_local ThreadRecord *t_self_rec;
+// Where a comptime thread whose run has ended leaves its frames (in
+// vm_thread_start, holding the GIL).
+static _Thread_local jmp_buf *t_ended_jmp;
 
 // Whether the calling guest thread belongs to a test the harness has given up
 // on. Call with the GIL held. The result is sticky: a thread that wakes in a
@@ -226,6 +230,12 @@ static void save_and_release_gil(VirtualMachine *vm, GilPause *pause) {
 static void acquire_and_restore_gil(VirtualMachine *vm, const GilPause *pause) {
     cccc_unwind_hold_begin();
     cccc_gil_acquire(vm);
+    // The VM's state is someone else's now: leave before restoring this one,
+    // handing the record what it owns so cleanup frees it.
+    if (t_self_rec && t_self_rec->comptime_ended) {
+        t_self_rec->exec = pause->exec;
+        longjmp(*t_ended_jmp, 1);
+    }
     vm->active_thread   = pause->active_thread;
     vm->current_tls_seg  = pause->tls_seg;
     vm->current_tls_size = pause->tls_size;
@@ -261,32 +271,32 @@ bool cccc_pthread_any_live(VirtualMachine *vm) {
     return false;
 }
 
-static bool comptime_thread_live(VirtualMachine *vm, int level) {
+void cccc_pthread_end_comptime(VirtualMachine *vm, int level) {
     for (ThreadRecord *rec = vm->thread_records; rec; rec = rec->next)
         if (!rec->exited && rec->comptime_level >= level)
-            return true;
-    return false;
+            rec->comptime_ended = true;
 }
 
-void cccc_pthread_wait_comptime(VirtualMachine *vm, int level) {
-    while (comptime_thread_live(vm, level)) {
-        GilPause pause;
-        save_and_release_gil(vm, &pause);
-        usleep(1000);
-        acquire_and_restore_gil(vm, &pause);
+// The record stays linked, so a handle comptime code kept is still valid: a
+// later join of it fails with EINVAL.
+static void *end_comptime_thread(VirtualMachine *vm, ThreadRecord *rec) {
+    cccc_host_signal_unwind_thread();
+    cccc_callback_chains_abandon();
+    rec->exited = 1;
+    if (!rec->detached) {
+        pthread_detach(rec->host_thread);
+        rec->detached = 1;
     }
+    cccc_gil_release(vm);
+    return NULL;
 }
 
-void cccc_pthread_abandon_comptime(VirtualMachine *vm, int level) {
-    for (ThreadRecord *rec = vm->thread_records; rec; rec = rec->next) {
-        if (rec->exited || rec->comptime_level < level ||
-            rec->comptime_abandoned)
-            continue;
-        rec->abandoned          = 1;
-        rec->comptime_abandoned = true;
-        vm->comptime_abandoned++;
-        _cccc_any_pending = 1;
-    }
+// An error or fault in a comptime thread fails the run that started it.
+static void comptime_thread_failed(VirtualMachine *vm, ThreadRecord *rec) {
+    int failed = vm->comptime_failed_level;
+    if (!failed || rec->comptime_level < failed)
+        vm->comptime_failed_level = rec->comptime_level;
+    _cccc_any_pending = 1;
 }
 
 static void free_thread_record(ThreadRecord *rec) {
@@ -424,7 +434,13 @@ static void *vm_thread_start(void *arg) {
     VirtualMachine *vm  = rec->vm;
 
     t_self_rec = rec;
+    jmp_buf ended;
+    t_ended_jmp = &ended;
+    if (setjmp(ended) != 0)
+        return end_comptime_thread(vm, rec);
     cccc_gil_acquire(vm);
+    if (rec->comptime_ended)
+        return end_comptime_thread(vm, rec);
     ThreadRecord *saved_active  = vm->active_thread;
     char         *saved_tls_seg  = vm->current_tls_seg;
     size_t        saved_tls_size = vm->current_tls_size;
@@ -444,18 +460,36 @@ static void *vm_thread_start(void *arg) {
     }
     // vm_eval's value is the start function's own return (REG_A0) on a clean
     // return; only reaching the sentinel pc says the thread did not trap.
-    int rc      = vm_eval(vm);
+    // A compile error in a comptime thread unwinds to its own handler.
+    CcUnwindPoint unwind;
+    cccc_unwind_point_save(vm, &unwind);
+    jmp_buf       error_jb;
+    volatile int  rc      = 0;
+    volatile bool errored = false;
+    if (!rec->comptime_level) {
+        rc = vm_eval(vm);
+    } else if (setjmp(error_jb) == 0) {
+        vm->error_jmp_buf = &error_jb;
+        rc                = vm_eval(vm);
+    } else {
+        cccc_unwind_point_restore_state(vm, &unwind);
+        cccc_gil_release_to(vm, unwind.gil_depth);
+        errored = true;
+    }
+    vm->error_jmp_buf = NULL;
     // Before the TSS destructors, which call back into the guest.
     cccc_thread_exit_end();
     cccc_heap_marks_unwind_thread(vm);
-    rec->vm_rc  = vm->pc == CCCC_INVALID_PC ? 0 : (rc ? rc : -1);
+    rec->vm_rc  = errored                    ? -1
+                  : vm->pc == CCCC_INVALID_PC ? 0
+                                              : (rc ? rc : -1);
+    if (rec->vm_rc && rec->comptime_level)
+        comptime_thread_failed(vm, rec);
     // pthread_exit recorded its value; REG_A0 may be a restored callback
     // frame's.
     if (!rec->exited_via_pthread_exit)
         rec->retval = (void *)vm->regs[REG_A0];
     rec->exited = 1;
-    if (rec->comptime_abandoned)
-        vm->comptime_abandoned--;
     // Run TSS destructors here, before anything below unwinds this thread's
     // VM context -- this is the only point where active_thread == rec,
     // current_tls_seg == rec->tls_seg, and sp/bp are still the worker's, all

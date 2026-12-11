@@ -595,8 +595,8 @@ static void test_parked_thread_during_comptime(void) {
           "a parked program thread during comptime (status %d)", status);
 }
 
-// A failed comptime run does not wait for its threads: each ends at its next
-// instruction.
+// A comptime run's threads end with it, here a failed one: each quits when it
+// next takes the GIL, without touching the paused program's state.
 #define ABANDONED(f_body)                                                      \
     "#include <threads.h>\n"                                                   \
     "int abandon_hook(void);\n"                                                \
@@ -613,7 +613,7 @@ static void test_parked_thread_during_comptime(void) {
 static int abandon_hook(void) {
     write_file("abandon.c", ABANDONED("ct_fail()"));
     CHECK(cc_debug_reload(&vm, hook_path) != 0, "the comptime error refuses");
-    CHECK(vm.comptime_abandoned == 1, "its thread is abandoned");
+    CHECK(cccc_pthread_any_live(&vm), "its thread waits for the GIL");
     return 0;
 }
 
@@ -637,15 +637,15 @@ static void test_failed_comptime_abandons_threads(void) {
 
         int rc = cc_run_at(&vm, (Pc)vm.text_seg[0], 0, NULL);
         CHECK(rc == 3, "the program keeps its old f: %d", rc);
-        for (int i = 0; i < 2000 && vm.comptime_abandoned; i++)
+        for (int i = 0; i < 2000 && cccc_pthread_any_live(&vm); i++)
             usleep(1000);
-        CHECK(vm.comptime_abandoned == 0, "the abandoned thread ended");
+        CHECK(!cccc_pthread_any_live(&vm), "the comptime thread ended");
         cc_destroy(&vm);
         _exit(failed);
     }
     int status = -1;
     CHECK(child > 0 && waitpid(child, &status, 0) == child && status == 0,
-          "a failed comptime run abandons its threads (status %d)", status);
+          "a failed comptime run ends its threads (status %d)", status);
 }
 
 // The comptime code is regenerated for each expansion, so a reload or fix can

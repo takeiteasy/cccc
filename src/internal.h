@@ -1471,6 +1471,7 @@ typedef struct ExecState {
     ComptimeFrames     comptime_frames;
     FrameRecords       frame_records;
     int                comptime_depth;
+    jmp_buf           *error_jmp_buf;
 } ExecState;
 
 void cccc_exec_state_save(VirtualMachine *vm, ExecState *state);
@@ -1602,6 +1603,9 @@ void cccc_callback_chains_abandon(void);
 void cccc_slot_saves_unwind_to(CcSlotSave *head);
 
 // host_signal.c: one landing pad per vm_eval call.
+// Takes down the host fault handlers and eval landings of frames the calling
+// thread leaves without returning through them.
+void  cccc_host_signal_unwind_thread(void);
 void *cccc_eval_landing_current(void);
 void  cccc_eval_landing_set(void *landing);
 _Noreturn void cccc_eval_landing_jump(void *landing);
@@ -1840,11 +1844,10 @@ void cccc_pthread_main_unwinding(VirtualMachine *vm);
 void cccc_pthread_main_park(VirtualMachine *vm);
 void cccc_pthread_main_reclaim(VirtualMachine *vm);
 bool cccc_pthread_any_live(VirtualMachine *vm);
-// The threads a comptime run at `level` started (at that depth or deeper):
-// wait for them to end, or have each end at its next instruction. Call with
-// the GIL held once.
-void cccc_pthread_wait_comptime(VirtualMachine *vm, int level);
-void cccc_pthread_abandon_comptime(VirtualMachine *vm, int level);
+// Ends the threads a comptime run at `level` started (at that depth or
+// deeper), as returning from main ends a program's: each quits when it next
+// takes the GIL, without touching the VM. Call with the GIL held.
+void cccc_pthread_end_comptime(VirtualMachine *vm, int level);
 int  cccc_pthread_reap_abandoned(VirtualMachine *vm, unsigned epoch,
                                  int grace_ms);
 void register_signal_functions(VirtualMachine *vm);

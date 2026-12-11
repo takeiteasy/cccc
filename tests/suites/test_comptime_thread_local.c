@@ -221,7 +221,7 @@ void test_comptime_thread_has_its_own_thread_local(void) {
 }
 
 [[cccc::test]]
-void test_comptime_call_waits_for_a_detached_thread(void) {
+void test_comptime_call_ends_its_threads(void) {
     AssertEq(ct_detach_late(), 0);
-    AssertEq(ct_flag_now(), 1);
+    AssertEq(ct_flag_now(), 0);
 }

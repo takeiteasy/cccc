@@ -278,6 +278,13 @@ void cccc_eval_landing_set(void *landing) {
     eval_landing = landing;
 }
 
+void cccc_host_signal_unwind_thread(void) {
+    while (active_guard)
+        uninstall_host_handlers(active_guard);
+    native_call  = NULL;
+    eval_landing = NULL;
+}
+
 // Undoes, while the abandoned frames are still live, what they would have
 // undone on return, then continues in the vm_eval that owns `landing`.
 _Noreturn void cccc_eval_landing_jump(void *landing) {
@@ -388,6 +395,8 @@ void cccc_host_native_leave(void) {}
 void *cccc_eval_landing_current(void) {
     return NULL;
 }
+
+void cccc_host_signal_unwind_thread(void) {}
 
 void cccc_eval_landing_set(void *landing) {
     (void)landing;

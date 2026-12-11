@@ -607,12 +607,18 @@ dispatch:
                 _jump();
             _still_pending = true;
         }
-        /* #1585: a thread of an abandoned test or failed comptime run ends
-           here. While one is being reaped every other thread keeps the
-           request alive, in case the thread it is aimed at runs next. */
-        if (__builtin_expect(vm->abandon_epoch != 0 ||
-                                 vm->comptime_abandoned != 0,
-                             0)) {
+        /* A comptime thread failed: the comptime code of its run stops. */
+        if (__builtin_expect(vm->comptime_failed_level != 0, 0)) {
+            if (vm->comptime_depth >= vm->comptime_failed_level) {
+                vm->pc = CCCC_INVALID_PC;
+                return 0;
+            }
+            _still_pending = true;
+        }
+        /* #1585: a thread of an abandoned test ends here. While one is being
+           reaped every other thread keeps the request alive, in case the
+           thread it is aimed at runs next. */
+        if (__builtin_expect(vm->abandon_epoch != 0, 0)) {
             if (cccc_pthread_should_abandon(vm)) {
                 cccc_thread_exit_begin();
                 vm->regs[REG_A0] = 0;
@@ -860,6 +866,7 @@ void cccc_exec_state_save(VirtualMachine *vm, ExecState *state) {
     state->comptime_frames = vm->comptime_frames;
     state->frame_records   = vm->dbg.frame_records;
     state->comptime_depth  = vm->comptime_depth;
+    state->error_jmp_buf   = vm->error_jmp_buf;
 }
 
 void cccc_exec_state_restore(VirtualMachine *vm, const ExecState *state) {
@@ -879,6 +886,7 @@ void cccc_exec_state_restore(VirtualMachine *vm, const ExecState *state) {
     vm->comptime_frames = state->comptime_frames;
     vm->dbg.frame_records = state->frame_records;
     vm->comptime_depth    = state->comptime_depth;
+    vm->error_jmp_buf     = state->error_jmp_buf;
 }
 
 int cccc_exec_state_alloc_stack(VirtualMachine *vm, ExecState *state) {
@@ -2575,11 +2583,16 @@ int cc_run_comptime(VirtualMachine *vm, Pc entry, CcRunSetup setup,
         heap_marks_truncate_to(vm, base_sp);
     }
     vm->error_jmp_buf = outer;
-    // The compiler goes on using the VM once this returns.
-    if (*failed)
-        cccc_pthread_abandon_comptime(vm, level);
-    else
-        cccc_pthread_wait_comptime(vm, level);
+    // A thread of this run (or an outer one) failed; a fault it hit is the
+    // caller's to report.
+    int failed_level = vm->comptime_failed_level;
+    if (failed_level && failed_level <= level) {
+        if (failed_level == level)
+            vm->comptime_failed_level = 0;
+        if (!vm->runtime_fault)
+            *failed = true;
+    }
+    cccc_pthread_end_comptime(vm, level);
     vm->comptime_depth--;
     vm->comptime_frames.len    = vm->comptime_frames.base;
     vm->comptime_frames.base   = saved_frames_base;
@@ -2601,6 +2614,9 @@ int cc_run_comptime(VirtualMachine *vm, Pc entry, CcRunSetup setup,
     vm->current_tls_size    = saved_tls_size;
     if (took_gil)
         cccc_gil_release_to(vm, 0);
+    // A thread's error was reported but nothing is set up to unwind to.
+    if (*failed && !outer)
+        exit(1);
     return eval_rc;
 }
 
