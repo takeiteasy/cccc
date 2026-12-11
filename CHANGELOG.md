@@ -7,6 +7,10 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Added: syntax macros and pragma handlers apply in a REPL session, to every line after the one that defines them and to `:load`-ed files, and a debugger `reload` or `--watch` save replaces a file's handlers and expands its uses again, instead of failing with "undefined variable".
+
+- Fixed: a `:load`-ed file whose declaration has its attributes on a line of their own loads, instead of failing with "expected a declaration", and its errors name the file's own lines instead of counting from each declaration.
+
 - Fixed: a debugger breakpoint condition and the value of `return <expr>` expand `#define` macros, instead of failing with "failed to compile expression".
 
 - Added: a debugger breakpoint condition and the value of `return <expr>` can call comptime functions, which run on top of the paused program when the expression compiles.

@@ -805,6 +805,106 @@ void __builtin_tok_toplevel(Token *tokens) {
         a->hoisted_tail = copy_token_onto(vm, a->hoisted_tail, t);
 }
 
+static SyntaxReg *last_reg(SyntaxReg *r) {
+    while (r && r->next)
+        r = r->next;
+    return r;
+}
+
+CcSyntaxMark cc_syntax_mark(VirtualMachine *vm) {
+    return (CcSyntaxMark){.syntax = last_reg(vm->compiler.syntax_regs),
+                          .pragma = last_reg(vm->compiler.pragma_regs),
+                          .misses = vm->compiler.pragma_misses};
+}
+
+SyntaxReg *cc_syntax_since(VirtualMachine *vm, const CcSyntaxMark *m) {
+    return m->syntax ? m->syntax->next : vm->compiler.syntax_regs;
+}
+
+void cc_syntax_rollback(VirtualMachine *vm, const CcSyntaxMark *m) {
+    if (m->syntax)
+        m->syntax->next = NULL;
+    else
+        vm->compiler.syntax_regs = NULL;
+    if (m->pragma)
+        m->pragma->next = NULL;
+    else
+        vm->compiler.pragma_regs = NULL;
+    vm->compiler.pragma_misses = m->misses;
+}
+
+// Whether `r` was made by `input` in `path` (NULL: anywhere in it).
+static bool made_by(SyntaxReg *r, int input, const char *path) {
+    if (r->input != input)
+        return false;
+    char buf[PATH_MAX];
+    return !path || (realpath(r->def_tok->file->name, buf) && !strcmp(buf, path));
+}
+
+// Moves the registrations `made_by` matches from `*list` to `*out`, in order.
+static void take_regs(SyntaxReg **list, SyntaxReg **out, int input,
+                      const char *path) {
+    SyntaxReg **tail = out;
+    while (*list) {
+        SyntaxReg *r = *list;
+        if (made_by(r, input, path)) {
+            *list   = r->next;
+            r->next = NULL;
+            *tail   = r;
+            tail    = &r->next;
+        } else {
+            list = &r->next;
+        }
+    }
+}
+
+static void append_regs(SyntaxReg **list, SyntaxReg *regs) {
+    while (*list)
+        list = &(*list)->next;
+    *list = regs;
+}
+
+void cc_syntax_replace_begin(VirtualMachine *vm, int input, const char *path,
+                             CcSyntaxReplaced *old) {
+    *old = (CcSyntaxReplaced){.input  = input,
+                              .whole  = !path,
+                              .misses = vm->compiler.pragma_misses};
+    take_regs(&vm->compiler.syntax_regs, &old->syntax, input, path);
+    take_regs(&vm->compiler.pragma_regs, &old->pragma, input, path);
+    // A copy without the file's, so the list itself can be put back.
+    PragmaMiss **tail = &vm->compiler.pragma_misses;
+    *tail             = NULL;
+    for (PragmaMiss *m = old->misses; m; m = m->next) {
+        if (!path && m->input == input)
+            continue;
+        PragmaMiss *copy = arena_alloc(&vm->compiler.parser_arena, sizeof(*copy));
+        *copy            = (PragmaMiss){m->tok, m->input, NULL};
+        *tail            = copy;
+        tail             = &copy->next;
+    }
+    if (!path && input < vm->compiler.syntax_table_count) {
+        old->table = vm->compiler.syntax_tables[input];
+        memset(&vm->compiler.syntax_tables[input], 0, sizeof(HashMap));
+    }
+}
+
+void cc_syntax_replace_commit(CcSyntaxReplaced *old) {
+    hashmap_deinit(&old->table);
+}
+
+void cc_syntax_replace_rollback(VirtualMachine *vm, CcSyntaxReplaced *old,
+                                const CcSyntaxMark *since) {
+    cc_syntax_rollback(vm, since);
+    append_regs(&vm->compiler.syntax_regs, old->syntax);
+    append_regs(&vm->compiler.pragma_regs, old->pragma);
+    vm->compiler.pragma_misses = old->misses;
+    int input = old->input;
+    if (old->whole && input < vm->compiler.syntax_table_count) {
+        hashmap_deinit(&vm->compiler.syntax_tables[input]);
+        vm->compiler.syntax_tables[input] = old->table;
+    }
+}
+
 void cc_syntax_end_input(VirtualMachine *vm, int input, Token *first) {
     bool any = false;
     for (SyntaxReg *r = vm->compiler.syntax_regs; r; r = r->next)
@@ -868,14 +968,15 @@ static void activate(Expander *x, SyntaxReg *reg) {
 // The walk has passed `tok`.
 static void activate_after(Expander *x, Token *tok) {
     for (SyntaxReg *r = x->vm->compiler.syntax_regs; r; r = r->next)
-        if (!r->seen && r->input == x->input && r->after == tok)
+        if (!r->seen && cc_syntax_reg_applies(r, x->input) && r->after == tok)
             activate(x, r);
 }
 
 // The walk has reached `tok`: registrations at the start of its input.
 static void activate_at_start(Expander *x, Token *tok) {
     for (SyntaxReg *r = x->vm->compiler.syntax_regs; r; r = r->next)
-        if (!r->seen && r->input == x->input && !r->after && r->first == tok)
+        if (!r->seen && cc_syntax_reg_applies(r, x->input) && !r->after &&
+            r->first == tok)
             activate(x, r);
 }
 
@@ -1366,7 +1467,8 @@ static Token *prepare_output(Expander *x, Token *list, Token *site,
     }
     list = finish_list(vm, &head, cur);
 
-    HashMap *table = x->input < vm->compiler.syntax_table_count &&
+    HashMap *table = x->input >= 0 &&
+                             x->input < vm->compiler.syntax_table_count &&
                              vm->compiler.syntax_tables[x->input].buckets
                          ? &vm->compiler.syntax_tables[x->input]
                          : NULL;
@@ -1584,40 +1686,58 @@ static void walk(Expander *x, Token *dummy) {
     }
 }
 
+// Expands the uses in `*tok`, the tokens of `input`. In a session, the
+// registrations before `own` (the stream's first; NULL: it made none) are
+// active from the start.
+static void expand_input(VirtualMachine *vm, int input, Token **tok,
+                         bool session, SyntaxReg *own) {
+    int  regs = 0;
+    bool any  = false;
+    for (SyntaxReg *r = vm->compiler.syntax_regs; r; r = r->next) {
+        regs++;
+        any |= cc_syntax_reg_applies(r, input);
+        if (r->pattern && !r->compiled)
+            r->compiled = compile_pattern(vm, r);
+    }
+    for (SyntaxReg *r = vm->compiler.pragma_regs; r; r = r->next)
+        any |= cc_syntax_reg_applies(r, input);
+    if (!any || !*tok)
+        return;
+
+    Expander x = {
+        .vm     = vm,
+        .input  = input,
+        .active = arena_alloc(&vm->compiler.parser_arena,
+                              regs * sizeof(SyntaxReg *)),
+    };
+    SyntaxReg *r = vm->compiler.syntax_regs;
+    for (; session && r && r != own; r = r->next)
+        if (cc_syntax_reg_applies(r, input))
+            activate(&x, r);
+    vm->compiler.cur_input = input;
+    Token dummy            = {.next = *tok};
+    walk(&x, &dummy);
+    *tok = dummy.next;
+
+    for (; r; r = r->next)
+        if (cc_syntax_reg_applies(r, input) && !r->seen && r->after)
+            error_tok(vm, r->def_tok,
+                      "internal error: syntax macro '%s' never took effect",
+                      r->name);
+    if (x.changed)
+        cc_join_adjacent_literals(vm, *tok);
+}
+
 void cc_expand_syntax_macros(VirtualMachine *vm, Token **input_tokens,
                              int count) {
-    int regs = 0;
-    for (SyntaxReg *r = vm->compiler.syntax_regs; r; r = r->next)
-        regs++;
-    SyntaxReg **active =
-        arena_alloc(&vm->compiler.parser_arena, regs * sizeof(*active));
-    for (SyntaxReg *r = vm->compiler.syntax_regs; r; r = r->next)
-        if (r->pattern)
-            r->compiled = compile_pattern(vm, r);
+    for (int fi = 0; fi < count; fi++)
+        expand_input(vm, fi, &input_tokens[fi], false, NULL);
+}
 
-    for (int fi = 0; fi < count; fi++) {
-        if (!input_tokens[fi])
-            continue;
-        bool any = false;
-        for (SyntaxReg *r = vm->compiler.syntax_regs; r; r = r->next)
-            any |= r->input == fi;
-        for (SyntaxReg *r = vm->compiler.pragma_regs; r; r = r->next)
-            any |= r->input == fi;
-        if (!any)
-            continue;
-
-        Expander x             = {.vm = vm, .input = fi, .active = active};
-        vm->compiler.cur_input = fi;
-        Token dummy            = {.next = input_tokens[fi]};
-        walk(&x, &dummy);
-        input_tokens[fi] = dummy.next;
-
-        for (SyntaxReg *r = vm->compiler.syntax_regs; r; r = r->next)
-            if (r->input == fi && !r->seen && r->after)
-                error_tok(vm, r->def_tok,
-                          "internal error: syntax macro '%s' never took effect",
-                          r->name);
-        if (x.changed)
-            cc_join_adjacent_literals(vm, input_tokens[fi]);
-    }
+void cc_expand_syntax_session(VirtualMachine *vm, int input, Token **tok,
+                              SyntaxReg *own) {
+    for (SyntaxReg *r = own; r; r = r->next)
+        if (!r->after)
+            r->first = *tok;
+    expand_input(vm, input, tok, true, own);
 }

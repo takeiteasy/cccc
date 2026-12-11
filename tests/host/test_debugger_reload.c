@@ -1312,6 +1312,136 @@ static void test_spliced_definition(bool in_build) {
     cc_destroy(&vm);
 }
 
+static char *write_sx(const char *handler) {
+    char text[512];
+    snprintf(text, sizeof(text),
+             "%s"
+             "int sx_get(void) {\n"
+             "    return sx_val;\n"
+             "}\n",
+             handler);
+    return write_file("sx.c", text);
+}
+
+#define SX_HANDLER(value)                                                      \
+    "[[cccc::comptime(syntax(\"sx_val\"))]]\n"                                 \
+    "Token *sx_val(TokCursor *c) {\n"                                          \
+    "    return `" #value "`;\n"                                               \
+    "}\n"
+
+// A reload replaces the file's syntax macros and expands it with them.
+static void test_syntax_reload(void) {
+    char *p = write_sx(SX_HANDLER(1));
+    load(p);
+    CHECK(eval("sx_get()") == 1, "loaded");
+    write_sx(SX_HANDLER(2));
+    CHECK(cc_debug_reload(&vm, p) == 0, "reload with a changed handler");
+    CHECK(eval("sx_get()") == 2, "expanded with the new handler");
+    write_sx("");
+    CHECK(cc_debug_reload(&vm, p) != 0, "a use without its handler is refused");
+    CHECK(eval("sx_get() + sx_val") == 4, "the handler is put back");
+}
+
+// Comptime code calls later() before its body, which uses a syntax macro, is
+// expanded; the body is linked into the comptime program once it is.
+static char *write_late(int value, const char *body) {
+    char text[1024];
+    snprintf(text, sizeof(text),
+             "int ext(int);\n"
+             "[[cccc::comptime(syntax(\"lf\"))]]\n"
+             "Token *lf(TokCursor *c) {\n"
+             "    return `%d`;\n"
+             "}\n"
+             "static int later(void) {\n"
+             "%s"
+             "}\n"
+             "[[cccc::comptime(syntax(\"call_late\"))]]\n"
+             "Token *call_late(TokCursor *c) {\n"
+             "    return later() == %d ? `42` : `0`;\n"
+             "}\n"
+             "int use_late(void) {\n"
+             "    return call_late;\n"
+             "}\n",
+             value, body, value);
+    return write_file("late.c", text);
+}
+
+static void test_syntax_reload_pending(void) {
+    char *p = write_late(40, "    return lf;\n");
+    load(p);
+    CHECK(eval("use_late()") == 42, "loaded");
+    write_late(41, "    return lf;\n");
+    CHECK(cc_debug_reload(&vm, p) == 0, "reload links the pending body");
+    CHECK(eval("use_late() + lf") == 83, "comptime code ran the new body");
+
+    write_late(41, "    return ext(lf);\n");
+    CHECK(cc_debug_reload(&vm, p) != 0, "a call with no body is refused");
+    write_late(41, "    static int (*p)(int) = ext;\n"
+                   "    return p ? lf : 0;\n");
+    CHECK(cc_debug_reload(&vm, p) != 0,
+          "a static naming a function with no body is refused");
+    CHECK(eval("use_late()") == 42, "the session keeps working");
+    CHECK(eval("1 + 2") == 3, "and compiles new lines");
+}
+
+// A command-line input's handlers are replaced while its program runs.
+static char *bx_path;
+
+static void write_bx(int value, bool handler) {
+    char text[512];
+    snprintf(text, sizeof(text),
+             "%s"
+             "int bx_get(void) {\n"
+             "    return bx_val;\n"
+             "}\n"
+             "int reload_hook(void);\n"
+             "int main(void) {\n"
+             "    reload_hook();\n"
+             "    return bx_get();\n"
+             "}\n",
+             handler ? (value == 1 ? "[[cccc::comptime(syntax(\"bx_val\"))]]\n"
+                                     "Token *bx_val(TokCursor *c) { return `1`; }\n"
+                                   : "[[cccc::comptime(syntax(\"bx_val\"))]]\n"
+                                     "Token *bx_val(TokCursor *c) { return `2`; }\n")
+                     : "");
+    write_file("bx.c", text);
+}
+
+static long long bx_hook(void) {
+    write_bx(2, true);
+    CHECK(cc_debug_reload(&vm, bx_path) == 0, "reload with a changed handler");
+    CHECK(eval("bx_get()") == 2, "expanded with the new handler");
+    write_bx(2, false);
+    CHECK(cc_debug_reload(&vm, bx_path) != 0,
+          "a use without its handler is refused");
+    CHECK(eval("bx_get()") == 2, "the reloaded definition stays");
+    return 0;
+}
+
+static void test_syntax_reload_build(void) {
+    bx_path = path_of("bx.c");
+    write_bx(1, true);
+
+    cc_init(&vm, 0);
+    vm.collect_errors = true;
+    init_mode_macros(&vm);
+    register_stdlib_functions(&vm);
+    cc_register_cfunc(&vm, "reload_hook", (void *)bx_hook, 0, 0);
+
+    Token *tok = cc_preprocess(&vm, bx_path);
+    CHECK(tok != NULL, "preprocess");
+    cc_syntax_end_input(&vm, 0, tok);
+    cc_execute_inline_macros(&vm, &tok, 1);
+    vm.compiler.parse_seed = cc_preparse_seed(&vm, 0);
+    Obj *progs[2]          = {cc_parse(&vm, tok), vm.compiler.macro_globals};
+    Obj *merged = cc_link_progs(&vm, progs, progs[1] ? 2 : 1);
+    cc_expand_macros(&vm, merged);
+    cc_compile(&vm, merged);
+    CHECK(cc_run_at(&vm, (Pc)vm.text_seg[0], 0, NULL) == 2,
+          "the program calls the reloaded function");
+    cc_destroy(&vm);
+}
+
 int main(void) {
     snprintf(dir, sizeof(dir), "%s/cccc-reload-XXXXXX",
              getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp");
@@ -1335,6 +1465,8 @@ int main(void) {
     test_reload_keeps_thread_local_static();
     test_reload_defines_extern();
     test_refusals();
+    test_syntax_reload();
+    test_syntax_reload_pending();
     cc_destroy(&vm);
     test_running_program();
     test_running_program_thread_local();
@@ -1345,6 +1477,7 @@ int main(void) {
     test_comptime_state();
     test_spliced_definition(false);
     test_spliced_definition(true);
+    test_syntax_reload_build();
     for (int i = 0; i < 4; i++)
         test_file_scope_globals(i & 1, i & 2);
 

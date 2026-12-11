@@ -48,6 +48,7 @@
 
 #include "./internal.h"
 #include "./watch.h"
+#include <ctype.h>
 #include <setjmp.h>
 
 #if defined(_WIN32)
@@ -84,7 +85,10 @@
 typedef struct {
     char *(*next)(void       *ctx,
                   const char *prompt); // malloc'd line, or NULL at EOF
-    void *ctx;
+    void           *ctx;
+    VirtualMachine *vm;    // whose block pragmas hold a unit open, or NULL
+    int             lines; // read so far
+    int             start; // the line the last unit starts on
 } LineSource;
 
 // --watch: saves to :load-ed files are applied while the prompt waits.
@@ -323,6 +327,69 @@ static void repl_scan_balance(BalanceState *st, const char *buf) {
     }
 }
 
+// A line holding only attributes, which belong to the declaration below.
+static bool attributes_only(const char *line) {
+    while (*line == ' ' || *line == '\t')
+        line++;
+    if (strncmp(line, "[[", 2) && *line != '@' &&
+        strncmp(line, "__attribute__", 13))
+        return false;
+    return !strpbrk(line, ";{}");
+}
+
+// The next word of a directive line, or NULL at its end.
+static const char *directive_word(const char **p, size_t *len) {
+    while (**p == ' ' || **p == '\t')
+        (*p)++;
+    *len = 0;
+    while (isalnum((unsigned char)(*p)[*len]) || (*p)[*len] == '_')
+        (*len)++;
+    const char *word = *p;
+    *p += *len;
+    return *len ? word : NULL;
+}
+
+// Whether `buf` opens a block pragma of the session's handlers and does not
+// end it.
+static bool open_block_pragmas(VirtualMachine *vm, const char *buf) {
+    if (!vm)
+        return false;
+    int open = 0;
+    for (const char *line = buf, *next; line; line = next) {
+        next = strchr(line, '\n');
+        if (next)
+            next++;
+        const char *p = line;
+        size_t      len;
+        while (*p == ' ' || *p == '\t')
+            p++;
+        if (*p++ != '#')
+            continue;
+        const char *w = directive_word(&p, &len);
+        if (!w || len != 6 || strncmp(w, "pragma", 6))
+            continue;
+        const char *ns   = directive_word(&p, &len);
+        size_t      nlen = len;
+        const char *name = directive_word(&p, &len);
+        size_t      mlen = len;
+        const char *edge = directive_word(&p, &len);
+        if (!ns || !name || !edge)
+            continue;
+        for (SyntaxReg *r = vm->compiler.pragma_regs; r; r = r->next) {
+            if (!r->block || !cc_syntax_reg_applies(r, CC_SESSION_INPUT) ||
+                strlen(r->ns) != nlen || strncmp(r->ns, ns, nlen) ||
+                strlen(r->pragma) != mlen || strncmp(r->pragma, name, mlen))
+                continue;
+            if (len == 5 && !strncmp(edge, "begin", 5))
+                open++;
+            else if (len == 3 && !strncmp(edge, "end", 3))
+                open--;
+            break;
+        }
+    }
+    return open > 0;
+}
+
 // Read one logical unit of input: one or more lines, newline-joined,
 // continuing while braces/parens/brackets are unbalanced, an #if block, a
 // string/char literal or a block comment is still open, or the line ends with
@@ -338,6 +405,7 @@ static char *repl_read_unit(LineSource *src, bool interactive,
     char  *buf     = NULL;
     size_t buf_len = 0;
     bool   first   = true;
+    src->start     = src->lines + 1;
 
     for (;;) {
         const char *prompt =
@@ -348,6 +416,7 @@ static char *repl_read_unit(LineSource *src, bool interactive,
                 return NULL;
             break; // EOF mid-continuation: submit whatever was accumulated
         }
+        src->lines++;
 
         if (first && allow_commands && line[0] == ':') {
             free(buf);
@@ -355,7 +424,8 @@ static char *repl_read_unit(LineSource *src, bool interactive,
         }
 
         size_t line_len      = strlen(line);
-        bool   explicit_cont = line_len > 0 && line[line_len - 1] == '\\';
+        bool   explicit_cont = (line_len > 0 && line[line_len - 1] == '\\') ||
+                             attributes_only(line);
 
         size_t sep = (buf_len > 0) ? 1 : 0; // room for the joining '\n'
         buf        = realloc(buf, buf_len + sep + line_len + 1);
@@ -369,7 +439,8 @@ static char *repl_read_unit(LineSource *src, bool interactive,
         BalanceState st;
         repl_scan_balance(&st, buf);
         if (!explicit_cont && st.depth <= 0 && st.cond <= 0 && !st.in_string &&
-            !st.in_char && !st.in_block_comment)
+            !st.in_char && !st.in_block_comment &&
+            !open_block_pragmas(src->vm, buf))
             break;
     }
     return buf;
@@ -515,8 +586,9 @@ void cc_expr_snapshot_restore(VirtualMachine *vm, CcExprSnapshot *snap) {
 }
 
 Token *cc_session_preprocess(VirtualMachine *vm, const char *name,
-                             const char *text) {
-    Token *tok = tokenize_string(vm, name, text);
+                             const char *text, int line) {
+    Token *tok           = tokenize_string(vm, name, text);
+    tok->file->line_delta = line - 1;
     if (vm->compiler.skip_preprocess) {
         cc_finish_pp_tokens(vm, tok);
         cc_warn_line_comments(vm);
@@ -650,7 +722,7 @@ static void repl_cmd_type(VirtualMachine *vm, char *arg) {
 
     cc_session_comptime_begin(vm);
     if (setjmp(jb) == 0) {
-        Token *tok = cc_session_preprocess(vm, "<repl:type>", arg);
+        Token *tok = cc_session_preprocess(vm, "<repl:type>", arg, 1);
         if (vm->compiler.macro_fns != fns || vm->compiler.comptime_vars != vars)
             error_tok(vm, tok, ":type takes an expression, not a definition");
         Token *rest;
@@ -684,6 +756,8 @@ static void repl_process_unit(VirtualMachine *vm, const char *text);
 // Name the units being compiled carry: the file under :load, so :reload finds
 // what it defined.
 static const char *repl_unit_name = CCCC_REPL_UNIT;
+// The line of that file the unit starts on.
+static int repl_unit_line = 1;
 
 static void repl_cmd_reload(VirtualMachine *vm, char *arg) {
     while (*arg == ' ' || *arg == '\t')
@@ -703,7 +777,7 @@ int cc_repl_load_file(VirtualMachine *vm, const char *path) {
         return 1;
     }
 
-    LineSource src = {.next = repl_read_file_line, .ctx = f};
+    LineSource src = {.next = repl_read_file_line, .ctx = f, .vm = vm};
     // Files keep the name for the life of the session.
     repl_unit_name = arena_strdup(vm, path);
     for (;;) {
@@ -711,10 +785,12 @@ int cc_repl_load_file(VirtualMachine *vm, const char *path) {
                                     /*allow_commands=*/false);
         if (!unit)
             break;
+        repl_unit_line = src.start;
         repl_process_unit(vm, unit);
         free(unit);
     }
     repl_unit_name = CCCC_REPL_UNIT;
+    repl_unit_line = 1;
     fclose(f);
     if (cc_watch_active()) {
         cc_watch_add(path);
@@ -780,15 +856,21 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
     int              old_forwards      = vm->compiler.runtime_forwards;
     int              old_input         = vm->compiler.cur_input;
     CcComptimeReload ctr               = {0};
+    CcSyntaxMark     syntax            = cc_syntax_mark(vm);
+    // `fix` text is the program's, and uses its last file's syntax macros.
+    int input = expand_macros && old_input >= 0 ? old_input : CC_SESSION_INPUT;
+    vm->compiler.cur_input = input;
 
     cc_session_comptime_begin(vm);
     if (setjmp(jb) == 0) {
-        // TODO(#193): syntax macros and pragma handlers are not applied.
+        vm->compiler.pp_records_syntax = !expand_macros;
         Token *tok =
             expand_macros
                 ? cc_expand_macros_only(
                       vm, tokenize_string(vm, repl_unit_name, text))
-                : cc_session_preprocess(vm, repl_unit_name, text);
+                : cc_session_preprocess(vm, repl_unit_name, text,
+                                        repl_unit_line);
+        vm->compiler.pp_records_syntax = false;
 
         if ((vm->compiler.macro_fns != old_fns ||
              vm->compiler.comptime_vars != old_vars) &&
@@ -796,13 +878,21 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
                                 tok))
             longjmp(jb, 1);
 
-        Obj *generated = NULL;
+        Obj *generated = cc_session_expand_syntax(
+            vm, repl_unit_name, input, &tok, cc_syntax_since(vm, &syntax));
         if (!expand_macros && vm->compiler.macro_prog &&
             cc_find_comptime_call(vm, tok, NULL)) {
-            generated = cc_run_file_scope_calls(vm, repl_unit_name, &tok);
-            // The parse resolves the generated globals' extern declarations.
-            vm->compiler.macro_globals = generated;
+            Obj *calls = cc_run_file_scope_calls(vm, repl_unit_name, &tok);
+            if (calls) {
+                Obj *tail = calls;
+                while (tail->next)
+                    tail = tail->next;
+                tail->next = generated;
+                generated  = calls;
+            }
         }
+        // The parse resolves the generated globals' extern declarations.
+        vm->compiler.macro_globals = generated;
 
         Node        *expr_node = NULL;
         ReplUnitKind kind      = cc_parse_repl_unit(vm, tok, &expr_node);
@@ -891,8 +981,10 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
         cccc_main_leave(vm, entered);
         return 0;
     }
-    vm->error_jmp_buf       = saved_jmp_buf;
-    vm->compiler.current_fn = saved_fn;
+    vm->error_jmp_buf              = saved_jmp_buf;
+    vm->compiler.current_fn        = saved_fn;
+    vm->compiler.pp_records_syntax = false;
+    cc_syntax_rollback(vm, &syntax);
     repl_print_pending_error(vm);
     cc_session_comptime_end(vm);
     // Discard first: it finds the refused bodies by their code addresses.
@@ -974,6 +1066,7 @@ void cc_repl_init(VirtualMachine *vm) {
     cccc_reset_run_state(vm);
 
     vm->compiler.allow_fn_redefinition = true;
+    vm->compiler.cur_input             = CC_SESSION_INPUT;
 }
 
 int cc_run_repl(VirtualMachine *vm, const char *const *startup,
@@ -986,7 +1079,7 @@ int cc_run_repl(VirtualMachine *vm, const char *const *startup,
     printf("CCCC interactive REPL. Type :help for session commands, :quit to "
            "exit.\n");
 
-    LineSource src         = {.next = repl_read_stdin_line, .ctx = NULL};
+    LineSource src = {.next = repl_read_stdin_line, .ctx = NULL, .vm = vm};
     bool       interactive = CCCC_ISATTY(CCCC_FILENO(stdin));
 
     if (cc_watch_active()) {

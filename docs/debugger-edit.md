@@ -78,6 +78,7 @@ A new or changed function may call a comptime function, in `reload` and `fix`; t
 | Comptime code naming a global of the reloaded file | Reads its own copy, made from the initializer, as in a build ([macros-execution.md](macros-execution.md)) |
 | Function that calls comptime code, in the reloaded file | Expanded again, even if its own text is unchanged |
 | Same, in another file | Keeps its old expansion; reload that file |
+| [Syntax macro](macros-syntax.md) or [pragma handler](macros-pragmas.md) of the reloaded file | Replaced by the ones the new text defines, and the file's uses expanded again; one the file no longer defines stops applying to it |
 | Comptime code removed | Stays, with no note |
 | File-scope comptime call (`gen();`) | Runs again[^file-scope-calls] |
 

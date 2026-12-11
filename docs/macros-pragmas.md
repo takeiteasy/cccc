@@ -77,7 +77,9 @@ from another handler's output. A block needs the directive form.
 ## Order and scope
 
 A handler applies from its definition onward, per input file, including through
-headers. Comptime function bodies ignore handled pragmas.
+headers. In a [REPL](repl.md#comptime-functions) session it applies to every
+later line and `:load`-ed file, and a [`reload`](debugger-edit.md#comptime-code)
+replaces the file's handlers with the ones its new text defines. Comptime function bodies ignore handled pragmas.
 
 | Pragma with no handler at that point | Result |
 |---|---|

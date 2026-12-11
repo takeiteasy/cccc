@@ -428,24 +428,41 @@ static int reload_locked(VirtualMachine *vm, const char *path,
     Promoted      promoted           = {0};
     int           rc                 = -1;
     vm->error_jmp_buf                = &jb;
+    bool             root;
+    int              input = cc_reload_input(vm, resolved, &root);
+    CcSyntaxReplaced old_syntax;
+    cc_syntax_replace_begin(vm, input, root ? NULL : resolved, &old_syntax);
+    CcSyntaxMark syntax = cc_syntax_mark(vm);
 
     cc_session_comptime_begin(vm);
     if (setjmp(jb) == 0) {
         vm->compiler.macro_fns_floor     = old_fns;
         vm->compiler.comptime_vars_floor = old_vars;
+        vm->compiler.cur_input           = input;
         Token *tok                       = cc_preprocess(vm, resolved);
         vm->compiler.macro_fns_floor     = NULL;
         vm->compiler.comptime_vars_floor = NULL;
         deps_changed = true;
         if (!tok)
             error("failed to preprocess %s", path);
+        if (root)
+            cc_syntax_end_input(vm, input, tok);
         cc_preprocessor_restore(vm, pp);
         pp_active = false;
 
         if (!cc_comptime_reload(vm, old_fns, old_vars, old_pending, &ctr,
                                 resolved, tok))
             goto refused;
-        Obj *generated = cc_run_file_scope_calls(vm, resolved, &tok);
+        Obj *generated = cc_session_expand_syntax(
+            vm, resolved, input, &tok, cc_syntax_since(vm, &syntax));
+        Obj *calls = cc_run_file_scope_calls(vm, resolved, &tok);
+        if (calls) {
+            Obj *tail = calls;
+            while (tail->next)
+                tail = tail->next;
+            tail->next = generated;
+            generated  = calls;
+        }
         // The parse resolves the generated globals' extern declarations.
         vm->compiler.macro_globals = generated;
         fresh                      = cc_parse_file_isolated(vm, tok);
@@ -493,6 +510,7 @@ static int reload_locked(VirtualMachine *vm, const char *path,
                    st.changed, st.unchanged, st.added);
         cc_deps_commit(vm);
         cc_comptime_reload_commit(&ctr);
+        cc_syntax_replace_commit(&old_syntax);
         rc = 0;
         goto done;
     }
@@ -512,6 +530,7 @@ static int reload_locked(VirtualMachine *vm, const char *path,
     if (!deps_changed)
         cc_deps_abort(vm, saved_deps);
 refused:
+    cc_syntax_replace_rollback(vm, &old_syntax, &syntax);
     rollback_promoted(&promoted);
     cc_session_comptime_end(vm);
     cc_comptime_reload_rollback(vm, &ctr);

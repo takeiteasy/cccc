@@ -1669,7 +1669,7 @@ static Obj *debugger_compile_expr_at_file_scope(VirtualMachine *vm,
     cc_session_comptime_begin(vm);
 
     if (setjmp(jb) == 0) {
-        Token *tok = cc_session_preprocess(vm, "<condition>", src);
+        Token *tok = cc_session_preprocess(vm, "<condition>", src, 1);
         cc_preprocessor_restore(vm, pp);
         pp_active = false;
 

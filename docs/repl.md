@@ -35,7 +35,10 @@ cccc> printf("%d\n", N)
 ```
 
 A line stays open until its `#if` block reaches `#endif`, so a `:load`-ed file
-with an include guard is one unit: an error anywhere refuses the whole file.
+with an include guard is one unit: an error anywhere refuses the whole file. A
+line that holds only attributes stays open for the declaration below it, and a
+block [pragma](macros-pragmas.md) stays open until its `end`. Errors in a
+`:load`-ed file name its own lines.
 
 `:reload` reads a file on its own, so the file must include and define what it
 uses rather than rely on lines typed at the prompt.
@@ -74,9 +77,13 @@ cccc> answer()
 | `:type name()` | Runs the call and prints the type of its result. |
 | `int a[size()];`, an attribute handler, a member hook | Runs while the line is parsed, as in a program. |
 | A line that fails | Leaves the comptime program as it was. |
+| A [syntax macro](macros-syntax.md) or [pragma handler](macros-pragmas.md) typed or `:load`-ed | Applies from its line on, to every later line and `:load`-ed file. A line that fails takes back the ones it defined. |
 
-Syntax macros and pragma handlers are not applied in a session
-([#193](https://github.com/takeiteasy/cccc/issues/193)).
+```bash
+cccc> [[cccc::comptime(syntax("forty"))]] Token *forty(TokCursor *c) { return `40`; }
+cccc> forty + 2
+(int) 42
+```
 
 ## Warnings
 

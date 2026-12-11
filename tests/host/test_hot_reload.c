@@ -176,6 +176,18 @@ static void test_mid_recursion(void) {
     CHECK(eval("rec(2)") == 200, "new calls run the new body");
 }
 
+// A redefinition uses the session's syntax macros.
+static void test_syntax_macro(void) {
+    CHECK(cc_repl_eval(&vm,
+                       "[[cccc::comptime(syntax(\"seven\"))]]\n"
+                       "Token *seven(TokCursor *c) { return `7`; }",
+                       NULL) == 0,
+          "handler");
+    decl("int sm(void) { return 1; }");
+    decl("int sm(void) { return seven; }");
+    CHECK(eval("sm()") == 7, "the redefinition expanded the use");
+}
+
 int main(void) {
     cc_init(&vm, 0);
     init_mode_macros(&vm);
@@ -192,6 +204,7 @@ int main(void) {
     test_rejections();
     test_static_inline();
     test_mid_recursion();
+    test_syntax_macro();
 
     cc_destroy(&vm);
     if (!failed)

@@ -91,7 +91,10 @@ closing one moves out.
   error. Earlier uses are ordinary identifiers.
 - A use tries only the cases registered before it.
 - A registration applies in its file and in files that include it, never in
-  another command-line input.
+  another command-line input. In a [REPL](repl.md#comptime-functions) session
+  it applies to every later line and `:load`-ed file.
+- A [`reload`](debugger-edit.md#comptime-code) replaces the file's
+  registrations with the ones its new text makes.
 - Comptime function bodies do not expand syntax macros.
 - Comptime code calls a runtime function whose body uses a syntax macro once
   that body is expanded; a call before then is an error.[^lookup]

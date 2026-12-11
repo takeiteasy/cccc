@@ -3447,6 +3447,7 @@ static int dep_free_iter(char *key, int keylen, void *val, void *user_data) {
 void cc_deps_free_all(VirtualMachine *vm) {
     hashmap_foreach(&vm->compiler.tu_deps, dep_free_iter, NULL);
     hashmap_deinit(&vm->compiler.tu_deps);
+    hashmap_deinit(&vm->compiler.tu_inputs);
     cc_deps_commit(vm);
     dep_free(vm->compiler.dep_set);
     vm->compiler.dep_set = NULL;
@@ -6456,8 +6457,8 @@ static SyntaxReg *find_pragma_handler(VirtualMachine *vm, Token *tok) {
     if (tok->next->at_bol || tok->next->kind == TK_EOF)
         return NULL;
     for (SyntaxReg *r = vm->compiler.pragma_regs; r; r = r->next)
-        if (r->input == vm->compiler.cur_input && equal(tok, r->ns) &&
-            equal(tok->next, r->pragma))
+        if (cc_syntax_reg_applies(r, vm->compiler.cur_input) &&
+            equal(tok, r->ns) && equal(tok->next, r->pragma))
             return r;
     return NULL;
 }
@@ -6515,7 +6516,8 @@ static Token *unknown_pragma(VirtualMachine *vm, Token *tok) {
     if (tok->file && tok->file->is_system_header)
         return pragma_ignored(vm, tok, tok);
     for (SyntaxReg *r = vm->compiler.pragma_regs; r; r = r->next)
-        if (r->input == vm->compiler.cur_input && equal(tok, r->ns))
+        if (cc_syntax_reg_applies(r, vm->compiler.cur_input) &&
+            equal(tok, r->ns))
             error_tok(vm, tok,
                       "no handler for this pragma is defined at this point, "
                       "and namespace '%s' has handlers",

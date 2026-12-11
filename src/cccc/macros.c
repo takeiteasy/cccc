@@ -664,7 +664,8 @@ static bool names_syntax_macro(VirtualMachine *vm, Token *from, Token *to) {
             return true;
         if (t->kind == TK_IDENT)
             for (SyntaxReg *r = vm->compiler.syntax_regs; r; r = r->next)
-                if (!r->reader && r->input == vm->compiler.cur_input &&
+                if (!r->reader &&
+                    cc_syntax_reg_applies(r, vm->compiler.cur_input) &&
                     equal(t, r->name))
                     return true;
     }
@@ -987,8 +988,10 @@ void cc_comptime_index_body(VirtualMachine *vm, Token *brace, Token *close) {
     if (!decl || decl->def_last)
         return;
     decl->def_last = close;
+    // A session's rebuild indexed the same tokens into an index of its own.
     for (ComptimePending *p = vm->compiler.comptime_pending; p; p = p->next)
-        if (p->decl == decl) {
+        if (p->decl == decl || p->decl->last == brace) {
+            p->decl = decl;
             link_pending_body(vm, p);
             break;
         }
@@ -2276,9 +2279,14 @@ static ComptimeDecl *find_comptime_fn_definition(VirtualMachine *vm,
     ComptimeDeclName *chain = hashmap_get2(&vm->compiler.comptime_decl_index,
                                            name, (int)strlen(name));
     ComptimeDecl     *pick  = NULL;
+    // A session definition whose body is still to be expanded hides the
+    // session's older ones, which come after it.
+    bool              hidden = false;
     for (ComptimeDeclName *r = chain; r; r = r->next) {
         ComptimeDecl *d = r->decl;
-        if (!d->def_last || d->body_spliced || d->body_failed)
+        hidden |= d->body_pending && !d->def_last && d->from_session;
+        if (!d->def_last || d->body_spliced || d->body_failed ||
+            (hidden && d->from_session))
             continue;
         if (!pick)
             pick = d;
@@ -2500,7 +2508,8 @@ static int declare_outside_fn_iter(char *key, int keylen, void *val,
         hashmap_get(w->ref_names, fn->name) ||
         find_macro_function(w->prog, fn->name) ||
         ffi_index_for_obj(w->vm, fn) >= 0 ||
-        !find_comptime_fn_definition(w->vm, fn->name))
+        (!find_comptime_fn_definition(w->vm, fn->name) &&
+         !find_pending_decl(w->vm, fn->name)))
         return 0;
     hashmap_put_borrowed(w->ref_names, fn->name, (void *)1);
     w->spliced |= comptime_index_splice(
@@ -3425,6 +3434,16 @@ static ComptimeIndex index_reloaded_file(VirtualMachine *vm, const char *path,
     w.into = &vm->compiler.comptime_tag_index;
     hashmap_foreach(&live.tags, carry_inputs_iter, &w);
     return live;
+}
+
+int cc_reload_input(VirtualMachine *vm, const char *path, bool *root) {
+    void *slot = hashmap_get(&vm->compiler.tu_inputs, path);
+    *root      = slot != NULL;
+    if (slot)
+        return (int)(intptr_t)slot - 1;
+    IndexWalk w = {.vm = vm, .path = path, .input = CC_SESSION_INPUT};
+    hashmap_foreach(&vm->compiler.comptime_decl_index, find_input_iter, &w);
+    return w.input >= 0 ? w.input : CC_SESSION_INPUT;
 }
 
 void cc_session_add_input(VirtualMachine *vm, Token *tok) {
@@ -5149,10 +5168,16 @@ void cc_ensure_preparse_seeds(VirtualMachine *vm, int count) {
     }
 }
 
+static PreparseSeed *generation_seed(VirtualMachine *vm) {
+    return vm->compiler.session_seed
+               ? vm->compiler.session_seed
+               : &vm->compiler.preparse_seeds[vm->compiler.cur_input];
+}
+
 // Brackets one run of a syntax macro or reader, whose AST builders declare in
 // the current input.
 void cc_generation_begin(VirtualMachine *vm, CcGeneration *g) {
-    PreparseSeed *seed = &vm->compiler.preparse_seeds[vm->compiler.cur_input];
+    PreparseSeed *seed = generation_seed(vm);
     *g = (CcGeneration){.globals   = vm->compiler.globals,
                         .scope     = vm->compiler.scope,
                         .recording = vm->compiler.macro_emit_recording};
@@ -5169,7 +5194,7 @@ void cc_generation_begin(VirtualMachine *vm, CcGeneration *g) {
 // list without an EOF; NULL if there are none.
 Token *cc_generation_end(VirtualMachine *vm, const CcGeneration *g,
                          Token *site) {
-    PreparseSeed *seed = &vm->compiler.preparse_seeds[vm->compiler.cur_input];
+    PreparseSeed *seed = generation_seed(vm);
     seed->scope->next  = vm->compiler.preparse_root;
     // The declarations name types by what the input's scope knows them as.
     vm->compiler.scope                = seed->scope;
@@ -5306,6 +5331,53 @@ Obj *cc_run_file_scope_calls(VirtualMachine *vm, const char *path,
     cc_parse_transient_restore(vm, &saved_transient);
     vm->error_jmp_buf = saved_jb;
     longjmp(*saved_jb, 1);
+}
+
+// Runs the expansion pass over `*tok`, a session unit or a reloaded file, as a
+// build does before its parse. The handlers' AST builders declare in a scope
+// over the live one. Returns what they defined, newest first, for the caller
+// to add as it adds cc_run_file_scope_calls' result. Longjmps on an error.
+Obj *cc_session_expand_syntax(VirtualMachine *vm, const char *path, int input,
+                              Token **tok, SyntaxReg *own) {
+    if (!vm->compiler.syntax_regs && !vm->compiler.pragma_regs)
+        return NULL;
+    Scope           *scope           = vm->compiler.scope;
+    Scope           *temp            = new_scope(vm);
+    PreparseSeed     seed            = {.scope = temp};
+    Obj             *saved_globals   = vm->compiler.macro_globals;
+    Scope           *saved_root      = vm->compiler.preparse_root;
+    jmp_buf          jb;
+    jmp_buf         *saved_jb        = vm->error_jmp_buf;
+    CcParseTransient saved_transient = cc_parse_transient_save(vm);
+    ComptimeIndex    live_index = index_reloaded_file(vm, path, *tok, false);
+    temp->next                  = scope;
+    vm->compiler.cur_input      = input;
+    vm->compiler.macro_globals  = NULL;
+    vm->compiler.preparse_root  = scope;
+    vm->compiler.session_seed   = &seed;
+    vm->error_jmp_buf           = &jb;
+    bool failed                 = false;
+    if (setjmp(jb) == 0) {
+        session_comptime_ready(vm);
+        cc_expand_syntax_session(vm, input, tok, own);
+    } else {
+        failed = true;
+    }
+    Obj *generated              = vm->compiler.macro_globals;
+    vm->error_jmp_buf           = saved_jb;
+    vm->compiler.session_seed   = NULL;
+    vm->compiler.preparse_root  = saved_root;
+    vm->compiler.macro_globals  = saved_globals;
+    vm->compiler.scope          = scope;
+    vm->compiler.cur_input      = input;
+    put_comptime_index(vm, live_index);
+    hashmap_deinit_borrowed(&temp->var_map);
+    hashmap_deinit_borrowed(&temp->tag_map);
+    if (failed) {
+        cc_parse_transient_restore(vm, &saved_transient);
+        longjmp(*saved_jb, 1);
+    }
+    return generated;
 }
 
 PreparseSeed *cc_preparse_seed(VirtualMachine *vm, int fi) {

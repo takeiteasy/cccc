@@ -1020,6 +1020,11 @@ void cc_comptime_index_body(VirtualMachine *vm, Token *brace, Token *close);
 void     cc_syntax_end_input(VirtualMachine *vm, int input, Token *first);
 void     cc_expand_syntax_macros(VirtualMachine *vm, Token **input_tokens,
                                  int count);
+// Expands one session unit or reloaded file. The registrations before `own`,
+// its first (NULL: it made none), that apply to `input` are active from its
+// start.
+void     cc_expand_syntax_session(VirtualMachine *vm, int input, Token **tok,
+                                  SyntaxReg *own);
 // The common scope and one per input for what pre-parse comptime code declares.
 void cc_ensure_preparse_seeds(VirtualMachine *vm, int count);
 typedef struct {

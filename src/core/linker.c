@@ -46,6 +46,10 @@ static Token *preprocess_file(VirtualMachine *vm, const char *path) {
                                                  vm->compiler.forced_includes[i]));
 
     HashMap *outer_deps = cc_deps_begin(vm, path);
+    char     real[PATH_MAX];
+    if (vm->compiler.cur_input >= 0 && realpath(path, real))
+        hashmap_put(&vm->compiler.tu_inputs, real,
+                    (void *)(intptr_t)(vm->compiler.cur_input + 1));
 
     // Tokenize and parse.
     Token *tok2 = must_tokenize_file(vm, (char *)path);

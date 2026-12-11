@@ -2016,6 +2016,15 @@ typedef struct SyntaxReg {
     struct SyntaxReg *next;   // registration order
 } SyntaxReg;
 
+// The input of a registration made in a REPL session. It applies to every
+// later session unit, whose inputs are below it (-2 - unit).
+#define CC_SESSION_INPUT (-1)
+
+static inline bool cc_syntax_reg_applies(const SyntaxReg *r, int input) {
+    return r->input == input ||
+           (r->input == CC_SESSION_INPUT && input < CC_SESSION_INPUT);
+}
+
 typedef enum { PRAGMA_LINE, PRAGMA_BEGIN, PRAGMA_END } PragmaEdge;
 
 typedef struct PragmaUse {
@@ -3065,6 +3074,8 @@ typedef struct Compiler {
     int  preparse_seed_count;
     Scope           *preparse_root; // the scope the seeds sit on
     PreparseSeed    *parse_seed; // for the next runtime parse(), or NULL
+    PreparseSeed    *session_seed; // in place of the input's, during a session
+                                   // unit's or reload's expansion pass
     int              cur_input;  // input whose calls run or whose text parses
     Scope       *runtime_file_scope;
     Scope       *all_scopes; // every new_scope(), whose maps cc_destroy frees
@@ -3310,6 +3321,7 @@ typedef struct Compiler {
     // Include graph (--watch): root file realpath -> HashMap* (a set) of the
     // realpaths of the non-system files its preprocessing read.
     HashMap  tu_deps;
+    HashMap  tu_inputs;    // command-line input realpath -> its input + 1
     HashMap *dep_set;      // set being filled by the running preprocess
     HashMap *dep_replaced; // set the latest install replaced, for rollback
 
@@ -4588,9 +4600,10 @@ bool cc_session_expand_macros(VirtualMachine *vm, Obj *old_head, Node **expr);
  @brief Tokenize and preprocess one piece of session text (a REPL line, a
         debugger expression) against the session's live macro table.
  @param name The file name diagnostics show.
+ @param line The line of that file the text starts on.
 */
 Token *cc_session_preprocess(VirtualMachine *vm, const char *name,
-                             const char *text);
+                             const char *text, int line);
 
 /*!
  @brief Let comptime code run during a REPL unit or reload.
@@ -4683,6 +4696,57 @@ Token *cc_find_comptime_call(VirtualMachine *vm, Token *from, Token *to);
 */
 Obj *cc_run_file_scope_calls(VirtualMachine *vm, const char *path,
                              Token **tok);
+
+/*!
+ @brief Expand the syntax macros and pragma handlers of a token stream in a
+        live session, as a build does before its parse.
+ @param input The input the stream's registrations were made under.
+ @param own The first registration the stream made (NULL: none). Those before
+        it that apply to `input` are active from the stream's start.
+ @return The definitions the handlers' AST builders generate, or NULL.
+*/
+Obj *cc_session_expand_syntax(VirtualMachine *vm, const char *path, int input,
+                              Token **tok, SyntaxReg *own);
+
+/*! @brief The syntax macro and pragma handler registrations so far. */
+typedef struct {
+    SyntaxReg  *syntax, *pragma; // the last of each list
+    PragmaMiss *misses;
+} CcSyntaxMark;
+
+CcSyntaxMark cc_syntax_mark(VirtualMachine *vm);
+/*! @brief The first syntax macro registration made after `m`, or NULL. */
+SyntaxReg   *cc_syntax_since(VirtualMachine *vm, const CcSyntaxMark *m);
+/*! @brief Drop the registrations made after `m`. */
+void         cc_syntax_rollback(VirtualMachine *vm, const CcSyntaxMark *m);
+
+/*! @brief What a file re-read by a reload had registered. */
+typedef struct {
+    SyntaxReg  *syntax, *pragma;
+    PragmaMiss *misses; // the whole list before
+    HashMap     table;  // the input's macro table for handler output
+    int         input;
+    bool        whole;  // the whole input's, `table` included
+} CcSyntaxReplaced;
+
+/*!
+ @brief Take out the registrations a file made under `input`, before it is read
+        again: those in `path` (a real path), or with `path` NULL the whole
+        input's, whose macro table for handler output goes too.
+*/
+void cc_syntax_replace_begin(VirtualMachine *vm, int input, const char *path,
+                             CcSyntaxReplaced *old);
+/*!
+ @brief The input the file at real path `path` was read as. `*root` is set when
+        it is a command-line input itself rather than a header of one. A file
+        of no input belongs to the session (CC_SESSION_INPUT).
+*/
+int  cc_reload_input(VirtualMachine *vm, const char *path, bool *root);
+/*! @brief Keep the new registrations. */
+void cc_syntax_replace_commit(CcSyntaxReplaced *old);
+/*! @brief Drop the registrations made since `since` and put `old` back. */
+void cc_syntax_replace_rollback(VirtualMachine *vm, CcSyntaxReplaced *old,
+                                const CcSyntaxMark *since);
 
 /*!
  @brief Expand a single ND_MACRO_CALL node using the already-compiled macros.

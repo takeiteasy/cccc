@@ -275,6 +275,57 @@ static void test_loaded_file(void) {
     unlink(path);
 }
 
+static void test_syntax_macros(void) {
+    run("[[cccc::comptime(syntax(\"forty\"))]]\n"
+        "Token *forty(TokCursor *c) { return `40`; }");
+    CHECK(eval("forty + 2") == 42, "a use on a later line");
+    run("int uses_forty(void) { return forty; }");
+    run("[[cccc::comptime(syntax(\"unless ($cond:expr) $body:block\"))]]\n"
+        "Token *unless(Token *cond, Token *body) {"
+        " return `if (!(${cond})) ${body}`; }\n"
+        "int sign(int n) { unless (n > 0) { return -1; } return 1; }");
+    CHECK(eval("sign(-3) * 10 + sign(3)") == -9, "a pattern case, same line");
+    run("[[cccc::comptime(syntax(\"forty\"))]]\n"
+        "Token *forty(TokCursor *c) { return `41`; }");
+    CHECK(eval("forty") == 41, "a redefinition");
+    CHECK(eval("uses_forty()") == 40, "compiled code keeps its expansion");
+
+    run("[[cccc::comptime(syntax(\"made\"))]]\n"
+        "Token *made(TokCursor *c) {"
+        " Obj *fn = MakeFunction(\"made_fn\", GetType(\"int\"));"
+        " FnSetBody(fn, MakeReturn(MakeIntLiteral(9)));"
+        " return `made_fn()`; }");
+    CHECK(eval("made") == 9, "a handler's AST builders");
+    CHECK(eval("made_fn()") == 9, "what they built stays");
+
+    refused("[[cccc::comptime(syntax(\"gone\"))]]\n"
+            "Token *gone(TokCursor *c) { return `1`; }\n"
+            "int no_such = missing;");
+    run("int gone = 5;");
+    CHECK(eval("gone") == 5, "a refused line takes its syntax macro back");
+}
+
+static void test_pragma_handlers(void) {
+    run("[[cccc::comptime(pragma(\"demo\", \"getter\"))]]\n"
+        "Token *getter(TokCursor *args) {"
+        " Token *name = TokExpectIdent(args);"
+        " return `int ${name}(void) { return ${TokRest(args)}; }`; }");
+    run("#pragma demo getter answer 6 * 7");
+    CHECK(eval("answer()") == 42, "a line pragma");
+    run("[[cccc::comptime(pragma(\"demo\", \"twice\"))]]\n"
+        "Token *repeat_block(TokCursor *args, Token *body) {"
+        " return `${body} ${body}`; }");
+    run("int twice_count(void) {\n"
+        "    int n = 0;\n"
+        "#pragma demo twice begin\n"
+        "    n++;\n"
+        "#pragma demo twice end\n"
+        "    return n;\n"
+        "}");
+    CHECK(eval("twice_count()") == 2, "a block pragma");
+    refused("#pragma demo missing");
+}
+
 int main(void) {
     cc_init(&vm, 0);
     init_mode_macros(&vm);
@@ -291,6 +342,8 @@ int main(void) {
     test_parse_time();
     test_loaded_generator();
     test_loaded_file();
+    test_syntax_macros();
+    test_pragma_handlers();
 
     cc_destroy(&vm);
     if (!failed)
