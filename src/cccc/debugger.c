@@ -1676,6 +1676,7 @@ static Obj *debugger_compile_expr_at_file_scope(VirtualMachine *vm,
         Token *tok = tokenize(vm, &temp_file);
         if (!tok)
             error("failed to tokenize the expression");
+        // TODO(#235): not preprocessed, so a #define macro is not expanded.
         convert_pp_tokens(vm, tok);
 
         for (Obj *obj = vm->compiler.globals; obj; obj = obj->next)

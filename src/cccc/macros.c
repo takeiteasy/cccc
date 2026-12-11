@@ -2565,6 +2565,8 @@ static void splice_missing_macro_fn_bodies(VirtualMachine *vm,
 // The body of the pending function `pd` is expanded: adds it to the compiled
 // comptime program and points everything that waited on it at the new code. A
 // body that does not parse stays pending.
+// TODO(#236): an error in the compile skips the restores below; only a build
+// reaches it until sessions apply syntax macros.
 static void link_pending_body(VirtualMachine *vm, ComptimePending *pd) {
     Obj *old_head = vm->compiler.macro_prog;
     if (!old_head)
