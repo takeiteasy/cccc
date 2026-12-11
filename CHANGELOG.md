@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: `-c=native` initializes a struct with a const member (`struct S s = {1, 2};`, `&(struct S){1, 2}`, a const bit-field, a const array member, a union) instead of failing in the host compiler. The struct definition in the output leaves member `const` off, as it already does for a local's own `const`.
+
 - Fixed: `c ? p : q` with compatible but different pointer arms has the composite type, as in gcc and clang: `int (*)[]` against `int (*)[3]` is `int (*)[3]` (so `sizeof *(c ? p : q)` is `12`), a VLA beats an unknown size, a prototype beats `()`, and function return and parameter types merge.
 
 - Fixed: a block-scope compound literal keeps its qualifiers. `&(const int){5}` is `const int *`, `&(_Atomic int){0}` is `_Atomic int *`, and a `const` literal accepts its own initializer. `atomic_exchange(&(_Atomic int){0}, 1)` and the other `atomic_*` calls on a compound literal compile under `-c=native`.

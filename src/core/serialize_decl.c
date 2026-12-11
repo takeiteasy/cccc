@@ -472,7 +472,7 @@ static bool aggregate_spine_is_qualified(Type *ty) {
 // bases only; a pointer local's pointee qualifier (`const char *p`)
 // is deliberately left alone, same as #1029. Returns ty untouched when
 // there is nothing to strip.
-static Type *hoist_mutable_type(VirtualMachine *vm, Type *ty) {
+Type *hoist_mutable_type(VirtualMachine *vm, Type *ty) {
     if (!ty)
         return ty;
     bool agg = ty->kind == TY_ARRAY || ty->kind == TY_VLA;

@@ -533,6 +533,7 @@ bool type_needs_reloc_patch(Type *ty);
 Type *serialize_global_decl_type(VirtualMachine *vm, Obj *var);
 void serialize_local_var_type_decl(FILE *f, SerializeContext *ctx, Type *ty,
                                    const char *name);
+Type *hoist_mutable_type(VirtualMachine *vm, Type *ty);
 void serialize_hoisted_local_decl(FILE *f, VirtualMachine *vm,
                                   SerializeContext *ctx, Obj *var);
 bool serialize_aliased_ptr_type_decl(FILE *f, SerializeContext *ctx, Type *ty,

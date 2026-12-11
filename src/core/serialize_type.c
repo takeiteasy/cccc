@@ -2749,8 +2749,11 @@ static void serialize_aggregate_members(FILE *f, SerializeContext *ctx,
         // bit-field and applies packed or not, verified against gcc-16).
         // Re-emit it the same way, as a trailing GNU attribute after the
         // width instead of a declspec prefix.
+        // Native initializers are ordered member stores, which the host
+        // rejects for a const member, so its const is not carried over.
+        Type *mty = hoist_mutable_type(ctx->vm, m->ty);
         if (m->is_bitfield) {
-            serialize_type_decl(f, ctx, m->ty, name);
+            serialize_type_decl(f, ctx, mty, name);
             fprintf(f, " : %d", m->bit_width);
             if (m->explicit_align > 1)
                 fprintf(f, " __attribute__((aligned(%d)))", m->explicit_align);
@@ -2766,9 +2769,10 @@ static void serialize_aggregate_members(FILE *f, SerializeContext *ctx,
             } else if (ty->is_flexible && !m->next && m->ty->kind == TY_ARRAY &&
                        m->ty->array_len == 0) {
                 strncat(name, "[]", sizeof(name) - strlen(name) - 1);
-                serialize_type_decl(f, ctx, m->ty->base, name);
+                serialize_type_decl(f, ctx, hoist_mutable_type(ctx->vm, m->ty->base),
+                                    name);
             } else {
-                serialize_type_decl(f, ctx, m->ty, name);
+                serialize_type_decl(f, ctx, mty, name);
             }
         }
         fprintf(f, ";\n");
