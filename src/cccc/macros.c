@@ -2086,6 +2086,20 @@ int find_ffi_function(VirtualMachine *vm, const char *name);
 int ffi_index_for_obj(VirtualMachine *vm, Obj *obj);
 const char *obj_external_name(Obj *obj);
 
+// Reported at the global's declaration, so a REPL session or reload refuses
+// the input instead of exiting.
+static noreturn void bad_macro_relocation(VirtualMachine *vm, Obj *var,
+                                          const char *fmt, ...) {
+    char    msg[512];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(msg, sizeof msg, fmt, ap);
+    va_end(ap);
+    if (var->tok)
+        error_tok(vm, var->tok, "%s", msg);
+    error("%s", msg);
+}
+
 // Apply relocations for macro global initializers that reference other
 // globals or comptime functions. Must run after gen_function has assigned
 // code_addr to every macro function (Step 2), since function-pointer table
@@ -2105,16 +2119,17 @@ static void apply_macro_global_relocations(VirtualMachine *vm,
         if (skipped)
             continue;
 
-        // TODO(#234): these error() calls exit, ending a REPL session or
-        // reload.
         for (Relocation *rel = obj_init(var)->rel; rel; rel = rel->next) {
             if (!rel->label || !*rel->label)
-                error("invalid macro function global relocation");
+                bad_macro_relocation(vm, var,
+                                     "invalid macro function global relocation");
 
             Obj *target = find_macro_obj(macro_prog, *rel->label);
             if (!target)
-                error("undefined macro function global relocation target: %s",
-                      *rel->label);
+                bad_macro_relocation(
+                    vm, var,
+                    "undefined macro function global relocation target: %s",
+                    *rel->label);
 
             long long  data_offset = var->offset + rel->offset;
             long long *slot =
@@ -2146,9 +2161,10 @@ static void apply_macro_global_relocations(VirtualMachine *vm,
                     // independent, so no data reloc is recorded.
                     int ffi_idx = ffi_index_for_obj(vm, target);
                     if (ffi_idx < 0)
-                        error("unsupported macro relocation to undefined "
-                              "function: %s",
-                              target->name);
+                        bad_macro_relocation(vm, var,
+                                             "unsupported macro relocation to "
+                                             "undefined function: %s",
+                                             target->name);
                     *slot = CCCC_FFI_TOKEN_BASE - ffi_idx;
                     continue;
                 }
@@ -2926,10 +2942,9 @@ static bool compile_macro_program_ex(VirtualMachine    *vm,
     // its new place.
     MacroFnSlot *old_slots = NULL;
     int          n_slots   = 0;
-    CcCodeMark   mark      = {0};
     if (rl) {
         old_slots = collect_fn_slots(vm, rl->prog, &n_slots);
-        cc_code_mark_begin(vm, &mark);
+        cc_code_mark_begin(vm, &rl->code);
         vm->compiler.comptime_on_live_stack = true;
     }
 
@@ -2979,10 +2994,11 @@ static bool compile_macro_program_ex(VirtualMachine    *vm,
                     cc_pc_to_byte_offset((Pc)obj_fn(target)->code_addr) +
                     old_slots[i].addend;
         }
-        cc_code_mark_end(vm, &mark, count, 0);
-        mark.confined                       = true;
+        cc_code_mark_end(vm, &rl->code, count, 0);
+        rl->code.confined                   = true;
         vm->compiler.comptime_on_live_stack = false;
-        cc_code_discard(vm, &mark);
+        cc_code_discard(vm, &rl->code);
+        rl->code = (CcCodeMark){0};
     }
 
     vm->compiler.locals                = saved_locals;
@@ -3619,6 +3635,8 @@ void cc_comptime_reload_commit(CcComptimeReload *st) {
 void cc_comptime_reload_rollback(VirtualMachine *vm, CcComptimeReload *st) {
     if (!st->fn_nodes)
         return;
+    // An error in the rebuild left its code above the live code.
+    cc_code_discard(vm, &st->code);
     for (int i = 0; i < st->fn_count; i++)
         *st->fn_nodes[i] = st->fn_saved[i];
     for (int i = 0; i < st->var_count; i++)

@@ -7,6 +7,10 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: a comptime global or `static` whose initializer names a function with no definition refuses the REPL line, `--watch` save or debugger `reload` instead of ending the session, and the error points at the global's declaration.
+
+- Fixed: a comptime function or variable refused by the REPL, `--watch` or debugger `reload` gives back the code it generated, instead of leaving it above the live program.
+
 - Fixed: comptime code that calls, or takes the address of, a function with no definition refuses the REPL line, `--watch` save or debugger `reload` instead of ending the session, and the error points at the function's declaration.
 
 - Fixed: REPL comptime code can name a global typed in the session, reading a copy made from its initializer as a build does, instead of failing with "undefined variable".

@@ -4613,6 +4613,7 @@ typedef struct CcComptimeReload {
     char         *data_ptr; /**< Data segment top before fresh storage. */
     int pending_len;        /**< Queued comptime includes before the reload. */
     bool compiled_before;   /**< macro_fns_compiled before the reload. */
+    CcCodeMark code;        /**< The rebuild's code above the live code. */
 } CcComptimeReload;
 
 /*!
