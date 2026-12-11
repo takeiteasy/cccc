@@ -1,5 +1,5 @@
 // CCCC_FLAGS: -m
-// CCCC_EXPECT_STDOUT: \btwo\(x, bump\(\)\)
+// CCCC_EXPECT_STDOUT: = two\(x, bump\(\)\)
 // CCCC_EXPECT_STDOUT: __auto_type __cccc_s[0-9]+ = x; two\(__cccc_s[0-9]+, x = 5\)
 // A local nothing else writes stays in place; one that is written is held.
 static int g;
