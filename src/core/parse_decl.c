@@ -1703,9 +1703,16 @@ Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
                 push_scope(vm, var_name, var_name_len)->var = prev;
                 var                                         = prev;
             } else {
-                // TODO(#127): a constexpr object is not marked as one here.
-                var            = new_file_gvar(vm, dn.tok, deduced);
-                var->is_static = attr->is_static;
+                var               = new_file_gvar(vm, dn.tok, deduced);
+                var->is_static    = attr->is_static;
+                var->is_constexpr = attr->is_constexpr;
+                if (var->is_constexpr) {
+                    if (attr->is_tls)
+                        error_tok(vm, dn.tok,
+                                  "constexpr object must be a definition with "
+                                  "internal storage");
+                    var->is_static = true;
+                }
                 set_var_align(vm, var, dn.tok, deduced, attr, dn.align);
                 hashmap_put(&vm->compiler.global_decl_map, var_name, var);
             }

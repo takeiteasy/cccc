@@ -2106,10 +2106,32 @@ Type *auto_deduced_type(VirtualMachine *vm, Type *ty) {
     return unqualified(vm, ty);
 }
 
+// Puts the declaration's own const/volatile (`const auto`, `auto *const`, the
+// const `constexpr` implies) back on the deduced type, level by level.
+static Type *auto_requalify(VirtualMachine *vm, Type *decl, Type *deduced) {
+    Type *out = deduced;
+    if (decl->kind == TY_PTR && deduced->kind == TY_PTR) {
+        Type *inner = auto_requalify(vm, decl->base, deduced->base);
+        if (inner != deduced->base) {
+            out       = copy_type(vm, deduced);
+            out->base = inner;
+        }
+    }
+    if ((decl->is_const && !out->is_const) ||
+        (decl->is_volatile && !out->is_volatile)) {
+        if (out == deduced)
+            out = copy_type(vm, deduced);
+        out->is_const |= decl->is_const;
+        out->is_volatile |= decl->is_volatile;
+    }
+    return out;
+}
+
 // The deduced type of an `auto` declarator, carrying the variable-level
 // attributes parsed onto its declarator (`decl`) the way they ride on a
 // declared type.
 Type *auto_declared_type(VirtualMachine *vm, Type *decl, Type *deduced) {
+    deduced = auto_requalify(vm, decl, deduced);
     if (!decl->is_maybe_unused && !decl->is_deprecated && !decl->decl_align &&
         !type_attrs(decl)->cleanup_fn && !type_attrs(decl)->custom_attrs &&
         !type_attrs(decl)->asm_label)

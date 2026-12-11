@@ -23,6 +23,9 @@
 
 #include "./parse_internal.h"
 
+static void validate_constexpr_initializer(VirtualMachine *vm, Obj *var,
+                                           Initializer *init, Token *tok);
+
 // Generate code for computing a VLA size. The length expression runs here,
 // once, into a temporary that replaces vla_len: later spellings of the type
 // (declarator, cast, typedef use) read the temporary instead of re-running it.
@@ -225,6 +228,7 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
                 var->is_local_symbol = true;
                 var->is_tls          = attr->is_tls;
                 obj_fn_mut(vm, var)->static_owner    = vm->compiler.current_fn;
+                var->is_constexpr    = attr->is_constexpr;
                 var->is_maybe_unused = ty->is_maybe_unused;
                 var->is_deprecated   = ty->is_deprecated;
                 obj_set_deprecated_msg(vm, var, type_attrs(ty)->deprecated_msg);
@@ -240,6 +244,12 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
             set_var_align(vm, var, name_tok, deduced, attr, dn.align);
             if (attr->is_block_var)
                 var->is_block_var = true;
+            if (attr->is_constexpr) {
+                var->is_constexpr = true;
+                Initializer *cinit = new_initializer(vm, deduced, false);
+                cinit->expr        = init_expr;
+                validate_constexpr_initializer(vm, var, cinit, eq_tok->next);
+            }
             claim_cleanup(vm, var, attr);
             Node *marker = NULL;
             if (obj_attr(var)->cleanup_fn)

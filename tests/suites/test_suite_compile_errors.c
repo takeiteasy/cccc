@@ -589,6 +589,28 @@ void test_constexpr_nonconstant_init_error(void) {
     (void)n;
 }
 
+[[cccc::test(expect_compile_error = true,
+             error = "cannot assign to const-qualified variable")]]
+void test_constexpr_auto_assign_error(void) {
+    constexpr auto n = 3;
+    n                = 4;
+}
+
+[[cccc::test(expect_compile_error = true,
+             error = "cannot assign to const-qualified variable")]]
+void test_const_auto_assign_error(void) {
+    const auto n = 3;
+    n            = 4;
+}
+
+[[cccc::test(expect_compile_error = true,
+             error = "constexpr initializer is not a constant expression")]]
+void test_constexpr_auto_nonconstant_init_error(void) {
+    int              x = 1;
+    constexpr auto n = x;
+    (void)n;
+}
+
 // --- C23 empty params (C23 default: int f() means f(void)) ---
 
 // [from test_c23_empty_params_error]

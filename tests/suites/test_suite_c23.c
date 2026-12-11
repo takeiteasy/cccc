@@ -1968,4 +1968,19 @@ int test_constexpr_whole_struct_value(void) {
     return lw.p.y == 6 ? 42 : 3;
 }
 
+constexpr auto ca_n = 4;
+int            ca_arr[ca_n];
+static_assert(ca_n == 4);
+
+[[cccc::test(return = 42)]]
+int test_constexpr_auto_is_constant(void) {
+    constexpr auto k = 3;
+    int            local[k];
+    if (sizeof ca_arr != 4 * sizeof(int))
+        return 1;
+    if (sizeof local != 3 * sizeof(int))
+        return 2;
+    return 42;
+}
+
 #pragma cccc suite end
