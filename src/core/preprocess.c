@@ -965,6 +965,21 @@ static Token *skip_attr_group(Token *tok) {
     return t;
 }
 
+Token *cc_skip_declarator_suffix(Token *tok) {
+    if ((equal(tok, "asm") || equal(tok, "__asm") || equal(tok, "__asm__")) &&
+        equal(tok->next, "(")) {
+        int depth = 0;
+        for (Token *t = tok->next; t->kind != TK_EOF; t = t->next) {
+            if (equal(t, "("))
+                depth++;
+            else if (equal(t, ")") && --depth == 0)
+                return t->next;
+        }
+        return tok;
+    }
+    return skip_attr_group(tok);
+}
+
 // The token after the braces at `tok`, or `tok` when none start there.
 static Token *skip_brace_group(Token *tok) {
     if (!equal(tok, "{"))

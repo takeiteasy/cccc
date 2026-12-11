@@ -559,6 +559,45 @@ static Token *find_matching_open_paren(Token *seg_start, Token *close) {
     return NULL;
 }
 
+// The last token of [seg_start, seg_last] before any trailing run of
+// attribute groups and asm labels (`x __attribute__((aligned(16)))`), which
+// would otherwise hide the declared name. NULL if nothing else is left.
+static Token *trim_declarator_suffix(Token *seg_start, Token *seg_last) {
+    if (!seg_last)
+        return NULL;
+    Token *end        = seg_last->next;
+    Token *run_start  = NULL;
+    Token *before_run = NULL;
+    Token *prev       = NULL;
+    int    depth      = 0;
+    for (Token *t = seg_start; t != end;) {
+        if (depth == 0) {
+            Token *past = cc_skip_declarator_suffix(t);
+            // A leading attribute stays: only a run after a token is a suffix.
+            if (past != t && prev) {
+                if (!run_start) {
+                    run_start  = t;
+                    before_run = prev;
+                }
+                Token *last = t;
+                while (last != seg_last && last->next != past)
+                    last = last->next;
+                prev = last;
+                t    = last->next;
+                continue;
+            }
+        }
+        if (equal(t, "(") || equal(t, "[") || equal(t, "{"))
+            depth++;
+        else if (equal(t, ")") || equal(t, "]") || equal(t, "}"))
+            depth--;
+        run_start = NULL;
+        prev      = t;
+        t         = t->next;
+    }
+    return run_start ? before_run : seg_last;
+}
+
 // Extract the declared name from one comma-delimited declarator segment
 // [seg_start, seg_last]. Handles plain declarators (skipping trailing
 // arrays), simple function prototypes ("NAME ( ... )"), and function-pointer
@@ -569,7 +608,6 @@ static Token *find_matching_open_paren(Token *seg_start, Token *close) {
 // can tell a function prototype apart from a function-pointer object/typedef
 // declarator (both end in ')', but only the former needs CDK_PROTO instead
 // of CDK_OBJECT/CDK_TYPEDEF).
-// TODO(#125): `alignas` and a trailing __attribute__ hide the declared name.
 static Token *extract_declarator_name(Token *seg_start, Token *seg_last,
                                       bool *is_simple_proto) {
     *is_simple_proto = false;
@@ -782,6 +820,7 @@ static void index_declaration(VirtualMachine *vm, Token *start, Token *semi,
                         break;
                 }
             }
+            seg_last = trim_declarator_suffix(seg_start, seg_last);
             if (seg_last) {
                 bool   is_simple_proto = false;
                 Token *name = extract_declarator_name(seg_start, seg_last,
@@ -997,13 +1036,17 @@ bool cc_comptime_names_internal_object(VirtualMachine *vm, const char *name) {
     return false;
 }
 
-// TODO(#129): a static function an initializer names stays declared, bodyless.
 // Turns the objects declared since `stop` into declarations the runtime parse
 // defines: the linker ties an extern one to its definition, and the definition
-// of an internal one takes over the Obj.
+// of an internal one takes over the Obj. A bodyless static function an
+// initializer named is dropped, so a relocation finds the real definition.
 static void demote_to_forward(VirtualMachine *vm, Obj *stop) {
     for (Obj **p = &vm->compiler.globals; *p && *p != stop;) {
         Obj *o = *p;
+        if (o->is_function && o->is_static && !obj_fn(o)->body) {
+            *p = o->next;
+            continue;
+        }
         if (!o->is_function) {
             // An initializer's literals belong to the runtime definition.
             if (o->is_string_literal || o->name[0] == '.') {

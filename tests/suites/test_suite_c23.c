@@ -1983,4 +1983,21 @@ int test_constexpr_auto_is_constant(void) {
     return 42;
 }
 
+// alignas and alignof are C23 keywords
+alignas(16) int ka_global;
+struct KaMember {
+    alignas(8) char c;
+    int             i;
+};
+
+[[cccc::test(return = 42)]]
+int test_c23_alignas_alignof_keywords(void) {
+    alignas(32) char buf[4];
+    if (alignof(int) != 4 || alignof(ka_global) != 16)
+        return 1;
+    if (alignof(struct KaMember) != 8 || (unsigned long)buf % 32)
+        return 2;
+    return 42;
+}
+
 #pragma cccc suite end

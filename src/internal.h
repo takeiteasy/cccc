@@ -740,6 +740,10 @@ typedef struct AttrDef {
 extern const char cc_operator_bind_text[];
 bool              cc_is_operator_bind(Token *tok);
 
+// The token after the attribute group or asm label at `tok`, or `tok` when none
+// starts there.
+Token *cc_skip_declarator_suffix(Token *tok);
+
 // The list `a` followed by what `b` adds to it; neither is modified.
 OpaqueAttr *cc_opaque_merge(VirtualMachine *vm, OpaqueAttr *a,
                             const OpaqueAttr *b);

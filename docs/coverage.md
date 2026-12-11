@@ -144,6 +144,7 @@ language coverage figures apply.
 | `typeof` / `typeof_unqual` | ✓ | |
 | `constexpr` for objects | ✓ | Object definitions require constant initializers and may be used in constant-expression contexts; constexpr functions are not supported |
 | `thread_local` storage-class spelling | ✓ | C23 keyword; allocates in the TLS segment |
+| `alignas` / `alignof` | ✓ | C23 keywords for `_Alignas` / `_Alignof`; ordinary identifiers below C23 |
 | Compound literal storage classes | ✓ | C23 `(static T){...}`, `(constexpr T){...}`, `(register T){...}`, and TLS spellings are parsed; static/constexpr/TLS literals use anonymous static storage, while register keeps automatic storage |
 | `auto` type inference | ✓ | Deduces type as `typeof_unqual(initializer)` with array-to-pointer and function-to-pointer decay; initializer required; `const`, `volatile` and `constexpr` on the declaration stay on the variable; declarator attributes (`unused`, `aligned`, `cleanup`, …) apply to the variable. [^n11] |
 | `nullptr` keyword / `nullptr_t` | ✓ | `nullptr_t` is defined in `<stddef.h>` via `typeof(nullptr)`. Serializes under `-c=native`/`-m`/`-c=generated`: cast destinations spell `(void *)`, since casting *to* `nullptr_t` is not valid C23 syntax; declarations keep the typedef name |

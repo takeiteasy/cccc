@@ -2284,8 +2284,10 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         return sn;
     }
 
+    bool is_c_alignof = equal(tok, "_Alignof") ||
+                        (tok->kind == TK_KEYWORD && equal(tok, "alignof"));
     bool is_gnu_alignof = equal(tok, "__alignof__") || equal(tok, "__alignof");
-    if ((equal(tok, "_Alignof") || is_gnu_alignof) && equal(tok->next, "(") &&
+    if ((is_c_alignof || is_gnu_alignof) && equal(tok->next, "(") &&
         is_type_name_start(vm, tok->next->next)) {
         Type *ty = typename(vm, &tok, tok->next->next);
         *rest    = skip(vm, tok, ")");
@@ -2300,7 +2302,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         return sn;
     }
 
-    if (equal(tok, "_Alignof") || is_gnu_alignof) {
+    if (is_c_alignof || is_gnu_alignof) {
         vm->compiler.unevaluated++;
         Node *node = unary(vm, rest, tok->next);
         add_type(vm, node);

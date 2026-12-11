@@ -7,6 +7,12 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: comptime code can name a global declared with a trailing `__attribute__`, `[[...]]` attribute or asm label (`int x __attribute__((aligned(16)));`).
+
+- Fixed: naming a global whose initializer takes a `static` function's address (`int (*fp)(int) = tw;`) from comptime code no longer stops the build with `unsupported relocation to undefined function`.
+
+- Added: `alignas` and `alignof` are C23 keywords, spelled as `_Alignas` and `_Alignof` without `<stdalign.h>`. Below C23 they are ordinary identifiers.
+
 - Fixed: under `-c=native`, a block inside a nested function that is inside another nested function and a block can capture a variable (including a `__block` one) of an outer function, as in the VM. It was an undeclared identifier.
 
 - Fixed: under `-c=native`, two inputs may include different headers that define a `static` object or function of the same name. The later header's definition is renamed instead of failing as a redefinition.

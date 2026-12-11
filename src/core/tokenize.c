@@ -1152,7 +1152,9 @@ static void init_keyword_map(void) {
         "true",
         "false",
         "nullptr",
-        "thread_local", // C23 keywords
+        "thread_local",
+        "alignas",
+        "alignof", // C23 keywords
         "_BitInt",
         "_Decimal32",
         "_Decimal64",
@@ -1885,7 +1887,7 @@ static bool keyword_std_ok(VirtualMachine *vm, Token *t) {
         if (KW("constexpr") || KW("static_assert"))
             return false;
         if (KW("bool") || KW("true") || KW("false") || KW("nullptr") ||
-            KW("thread_local"))
+            KW("thread_local") || KW("alignas") || KW("alignof"))
             return false;
         if (KW("_BitInt") || KW("_Decimal32") || KW("_Decimal64") ||
             KW("_Decimal128"))

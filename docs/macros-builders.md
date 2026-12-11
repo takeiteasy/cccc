@@ -36,7 +36,7 @@ sees only a [snapshot of the initial value](macros-execution.md).
 
 A `static` or `constexpr` global is named the same way from its own input file,
 and a `constexpr` one works in the built code's constant expressions
-(`int a[size];`, `case tag:`). Naming another input's is an error.[^globals]
+(`int a[size];`, `case tag:`). Naming another input's is an error.
 
 ## Calls
 
@@ -271,8 +271,3 @@ void gen_lookup(void) {
 gen_lookup();
 ```
 
-[^globals]: Limitation: a global declared with
-    `alignas` or a trailing `__attribute__` cannot be named
-    ([#125](https://github.com/takeiteasy/cccc/issues/125)). Naming one whose
-    initializer takes a `static` function's address stops the build
-    ([#129](https://github.com/takeiteasy/cccc/issues/129)).

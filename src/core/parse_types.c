@@ -115,7 +115,9 @@ DeclKw declspec_kw(Token *tok) {
                     break;
             }
             break;
-        case 7: // _Atomic, __block, _BitInt, typedef
+        case 7: // _Atomic, __block, _BitInt, alignas, typedef
+            if (s[0] == 'a' && memcmp(s + 1, "lignas", 6) == 0)
+                return tok->kind == TK_KEYWORD ? DK_ALIGNAS : DK_NONE;
             if (s[0] == '_') {
                 if (s[1] == 'A' && memcmp(s + 2, "tomic", 5) == 0)
                     return DK_ATOMIC;

@@ -66,7 +66,8 @@ bool is_typename_ex(VirtualMachine *vm, Token *tok, bool allow_splice) {
     // deliberately not added to the hashmap above (which matches by text
     // regardless of token kind).
     return tok->kind == TK_KEYWORD &&
-           (equal(tok, "bool") || equal(tok, "thread_local"));
+           (equal(tok, "bool") || equal(tok, "thread_local") ||
+            equal(tok, "alignas"));
 }
 
 bool is_typename(VirtualMachine *vm, Token *tok) {
