@@ -1325,6 +1325,8 @@ void cccc_pthread_cleanup(VirtualMachine *vm) {
         if (t != main_thread && !t->exited)
             live_threads = true;
     // A still-running thread may be blocked on a handle, so leave them.
+    // TODO(#240): an ended comptime thread still asleep here leaks them, and
+    // wakes into its freed record below; wait for such threads to end.
     SyncHandle *handle = vm->sync_handles;
     while (handle && !live_threads) {
         SyncHandle *next = handle->next;

@@ -105,6 +105,13 @@ Handoff *ct_handoff(void) {
 }
 
 [[cccc::comptime]]
+void ct_handoff_free(Handoff *h) {
+    mtx_destroy(&h->gate);
+    mtx_destroy(&h->lock);
+    free(h);
+}
+
+[[cccc::comptime]]
 int ct_parent_calls_while_child_parked(void) {
     Handoff *h = ct_handoff();
     mtx_lock(&h->gate);
@@ -116,7 +123,7 @@ int ct_parent_calls_while_child_parked(void) {
     int d = ct_depth(4);
     mtx_unlock(&h->gate);
     thrd_join(t, &r);
-    free(h);
+    ct_handoff_free(h);
     return d + r;
 }
 
@@ -130,7 +137,7 @@ int ct_join_deep(int n) {
     if (thrd_create(&t, ct_parked_child, h) != thrd_success)
         return -100;
     thrd_join(t, &r);
-    free(h);
+    ct_handoff_free(h);
     return r == 3 ? 0 : -100;
 }
 
