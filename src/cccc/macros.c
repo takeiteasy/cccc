@@ -2562,34 +2562,10 @@ static void splice_missing_macro_fn_bodies(VirtualMachine *vm,
     hashmap_deinit_borrowed(&no_def);
 }
 
-// The body of the pending function `pd` is expanded: adds it to the compiled
-// comptime program and points everything that waited on it at the new code. A
-// body that does not parse stays pending.
-// TODO(#236): an error in the compile skips the restores below; only a build
-// reaches it until sessions apply syntax macros.
-static void link_pending_body(VirtualMachine *vm, ComptimePending *pd) {
-    Obj *old_head = vm->compiler.macro_prog;
-    if (!old_head)
-        return;
-
-    HashMap known = {};
-    for (Obj *o = old_head; o; o = o->next)
-        hashmap_put_int(&known, (long long)(intptr_t)o,
-                        o->is_function && obj_fn(o)->body ? (void *)2
-                                                          : (void *)1);
-
-    Obj  *saved_locals                = vm->compiler.locals;
-    Obj  *saved_current_fn            = vm->compiler.current_fn;
-    Obj  *saved_globals               = vm->compiler.globals;
-    int   saved_num_call_patches      = vm->compiler.num_call_patches;
-    int   saved_num_func_addr_patches = vm->compiler.num_func_addr_patches;
-    bool  saved_in_macro_mode         = vm->compiler.in_macro_mode;
-    vm->compiler.in_macro_mode         = true;
-    vm->compiler.locals                = NULL;
-    vm->compiler.current_fn            = NULL;
-    vm->compiler.num_call_patches      = 0;
-    vm->compiler.num_func_addr_patches = 0;
-
+// Compiles the body of `pd` into the comptime program starting at `old_head`,
+// whose objects compiled before are in `known`.
+static void compile_pending_body(VirtualMachine *vm, ComptimePending *pd,
+                                 Obj *old_head, HashMap *known) {
     Obj *prog = old_head;
     vm->compiler.globals = prog;
     Obj *proto = NULL;
@@ -2603,20 +2579,20 @@ static void link_pending_body(VirtualMachine *vm, ComptimePending *pd) {
         int n_new = 0;
         for (Obj *o = prog; o; o = o->next)
             n_new += !o->is_function &&
-                     !hashmap_get_int(&known, (long long)(intptr_t)o);
+                     !hashmap_get_int(known, (long long)(intptr_t)o);
         Obj **fresh = arena_alloc(&vm->compiler.parser_arena,
                                   (size_t)(n_new + 1) * sizeof *fresh);
         int   i     = n_new;
         for (Obj *o = prog; o; o = o->next)
             if (!o->is_function &&
-                !hashmap_get_int(&known, (long long)(intptr_t)o))
+                !hashmap_get_int(known, (long long)(intptr_t)o))
                 fresh[--i] = o;
         for (i = 0; i < n_new; i++)
             alloc_macro_global(vm, fresh[i]);
 
         for (Obj *o = prog; o; o = o->next)
             if (o->is_function && obj_fn(o)->body &&
-                hashmap_get_int(&known, (long long)(intptr_t)o) != (void *)2)
+                hashmap_get_int(known, (long long)(intptr_t)o) != (void *)2)
                 gen_function(vm, o);
         cc_asm_passthru_flush(vm);
         cc_free_local_sets(vm, prog);
@@ -2645,14 +2621,57 @@ static void link_pending_body(VirtualMachine *vm, ComptimePending *pd) {
         }
         vm->compiler.macro_prog = prog;
     }
+}
+
+// The body of the pending function `pd` is expanded: adds it to the compiled
+// comptime program and points everything that waited on it at the new code. A
+// body that does not parse stays pending. An error restores the compiler state
+// before it reaches the caller's handler.
+static void link_pending_body(VirtualMachine *vm, ComptimePending *pd) {
+    Obj *old_head = vm->compiler.macro_prog;
+    if (!old_head)
+        return;
+
+    HashMap known = {};
+    for (Obj *o = old_head; o; o = o->next)
+        hashmap_put_int(&known, (long long)(intptr_t)o,
+                        o->is_function && obj_fn(o)->body ? (void *)2
+                                                          : (void *)1);
+
+    Obj  *saved_locals                = vm->compiler.locals;
+    Obj  *saved_current_fn            = vm->compiler.current_fn;
+    Obj  *saved_globals               = vm->compiler.globals;
+    int   saved_num_call_patches      = vm->compiler.num_call_patches;
+    int   saved_num_func_addr_patches = vm->compiler.num_func_addr_patches;
+    bool  saved_in_macro_mode         = vm->compiler.in_macro_mode;
+    jmp_buf *saved_jb                 = vm->error_jmp_buf;
+    vm->compiler.in_macro_mode         = true;
+    vm->compiler.locals                = NULL;
+    vm->compiler.current_fn            = NULL;
+    vm->compiler.num_call_patches      = 0;
+    vm->compiler.num_func_addr_patches = 0;
+
+    jmp_buf jb;
+    bool    failed    = false;
+    vm->error_jmp_buf = &jb;
+    if (setjmp(jb) == 0)
+        compile_pending_body(vm, pd, old_head, &known);
+    else
+        failed = true;
     hashmap_deinit_borrowed(&known);
 
+    vm->error_jmp_buf                  = saved_jb;
     vm->compiler.in_macro_mode         = saved_in_macro_mode;
     vm->compiler.locals                = saved_locals;
     vm->compiler.current_fn            = saved_current_fn;
     vm->compiler.globals               = saved_globals;
     vm->compiler.num_call_patches      = saved_num_call_patches;
     vm->compiler.num_func_addr_patches = saved_num_func_addr_patches;
+    if (failed) {
+        if (!saved_jb)
+            exit(1);
+        longjmp(*saved_jb, 1);
+    }
 }
 
 // hashmap_foreach callback: delete the key from the macros table so that
