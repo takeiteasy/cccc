@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Added: a function from a `-l` library or `dlsym` can take one of the program's own functions as a callback, with any number of integer, pointer, `float` and `double` arguments and returns. A libc function passed as a callback reaches the host as its real address, and a callback the host calls from another thread or after `main` has returned stops the program with an error instead of crashing.
+
 - Changed: calls into host functions reuse the libffi call description prepared for the first call of the same shape, so a loop of host calls runs about 10% faster.
 
 - Fixed: a file-scope call can generate the definition of a prototyped function that an earlier call's generated block named, instead of failing with "redefinition".

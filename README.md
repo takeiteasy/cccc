@@ -202,6 +202,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 |---|---|
 | [vm-heap.md](docs/vm-heap.md) | The VM heap, `alloca`/VLA reclamation, `-V` |
 | [ffi.md](docs/ffi.md) | `--ffi-allow`, `--ffi-deny`, `--disable-ffi`, FFI error handling |
+| [ffi-callbacks.md](docs/ffi-callbacks.md) | Passing your functions to host libraries as callbacks |
 | [warnings.md](docs/warnings.md) | `-W` categories, `-Werror`, pragma suppression |
 | [threading.md](docs/threading.md) | Threads, the global lock, `--thread-safety`, `<threads.h>`, atomics |
 

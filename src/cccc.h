@@ -2572,7 +2572,18 @@ typedef enum {
     FFI_SLOT_ADDR,    // the VM holds the value's address; the host gets a copy
     FFI_SLOT_LDOUBLE, // the VM holds a double; the host's long double
     FFI_SLOT_HALF,    // the host returns a _Float16
+    FFI_SLOT_CALLBACK, // a function pointer; a guest function becomes a closure
 } FfiSlot;
+
+// The host signature a guest function takes when passed as a callback,
+// interned by shape. `reject` names a prototype no closure can carry.
+typedef struct FfiCallback {
+    ffi_type           *ret;
+    ffi_type          **args;
+    int                 nargs;
+    const char         *reject;
+    struct FfiCallback *next;
+} FfiCallback;
 
 extern ffi_type cc_ffi_int128_type; // an __int128 argument or return
 
@@ -2587,6 +2598,7 @@ typedef struct {
     int           nargs;
     bool          int128_args; // an argument is an __int128 (see ffi_cif_cache.c)
     const char   *reject;
+    FfiCallback **callbacks; // per argument, set for FFI_SLOT_CALLBACK; or NULL
 } FfiSig;
 
 // Open-addressing table of prepared cifs (ffi_cif_cache.c).
@@ -3678,6 +3690,9 @@ typedef struct Compiler {
     int          ffi_sig_count;
     int          ffi_sig_capacity;
     FfiCifCache  ffi_cifs;     // prepared cifs by call shape (ffi_cif_cache.c)
+    FfiCallback *ffi_callbacks; // interned callback prototypes (ffi_aggr.c)
+    HashMap      ffi_closures;  // guest functions made host-callable
+                                // (ffi_closure.c)
 
     // Host data objects bound to undefined extern globals (LDHA3)
     HostData *cdata_table;

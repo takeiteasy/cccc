@@ -1675,6 +1675,7 @@ void cc_destroy(VirtualMachine *vm) {
     free(vm->compiler.asm_passthru_src);
     free(vm->compiler.ffi_sigs);
     cc_ffi_cif_cache_free(vm);
+    cc_ffi_closures_free(vm);
     free(vm->compiler.incomplete_copies);
 
     for (int i = 0; i < vm->dynlib_count; i++) {
@@ -2738,9 +2739,9 @@ int cc_run_at1(VirtualMachine *vm, Pc entry, void *arg) {
 //     Reentering vm_eval on the same C stack is safe because op_LEV3_fn
 //     recognizes a `0` return-address sentinel as "stop here" (the same
 //     mechanism debugger_exec_condition_wrapper in debugger.c already
-//     relies on for zero-argument condition wrappers); this generalizes
-//     that pattern to N integer arguments in REG_A0.. and restores every
-//     piece of state a nested call could disturb.
+//     relies on for zero-argument condition wrappers).
+//     cccc_call_guest_function places the arguments as a guest call does and
+//     restores every piece of state a nested call could disturb.
 int cccc_call_guest_callback(VirtualMachine *vm, long long fn_value,
                              const long long *args, int nargs,
                              long long *out_ival) {
@@ -2764,7 +2765,16 @@ int cccc_call_guest_callback(VirtualMachine *vm, long long fn_value,
     }
 
     cccc_msan_unpoison_callback_args(args, nargs);
+    CcGuestArgs a = {.nints = nargs};
+    for (int i = 0; i < nargs; i++)
+        a.ints[i] = args[i];
+    double fval;
+    return cccc_call_guest_function(vm, fn_value, &a, out_ival, &fval);
+}
 
+int cccc_call_guest_function(VirtualMachine *vm, long long fn_value,
+                             const CcGuestArgs *a, long long *out_ival,
+                             double *out_fval) {
     Pc entry = cc_byte_offset_to_pc(fn_value);
     if (entry == 0 || entry == CCCC_INVALID_PC || entry > vm->text_ptr)
         return -1;
@@ -2774,6 +2784,7 @@ int cccc_call_guest_callback(VirtualMachine *vm, long long fn_value,
     // unwinding.
     if (cccc_thread_exiting()) {
         *out_ival = 0;
+        *out_fval = 0;
         vm->pc    = CCCC_INVALID_PC;
         return 0;
     }
@@ -2793,7 +2804,7 @@ int cccc_call_guest_callback(VirtualMachine *vm, long long fn_value,
     long long *saved_step_out_bp           = vm->dbg.step_out_bp;
     int        saved_debugger_attached     = vm->dbg.debugger_attached;
 
-    if (check_stack_overflow(vm, 1))
+    if (check_stack_overflow(vm, 1 + a->nstack))
         return -1;
 
     CcCallbackFrame frame = {.previous = t_callback_frame,
@@ -2808,8 +2819,16 @@ int cccc_call_guest_callback(VirtualMachine *vm, long long fn_value,
     vm->dbg.step_out           = 0;
     vm->dbg.debugger_attached  = 0;
 
-    for (int i = 0; i < nargs; i++)
-        vm->regs[REG_A0 + i] = args[i];
+    for (int i = 0; i < a->nints; i++)
+        vm->regs[REG_A0 + i] = a->ints[i];
+    for (int i = 0; i < a->nflts; i++) {
+        if (a->f32[i])
+            cccc_freg_set_f32(vm, FREG_A0 + i, (float)a->flts[i]);
+        else
+            cccc_freg_set_f64(vm, FREG_A0 + i, a->flts[i]);
+    }
+    for (int i = a->nstack - 1; i >= 0; i--)
+        *--vm->sp = a->stack[i];
 
     *--vm->sp = 0; // sentinel return address, recognized by op_LEV3_fn
     vm->pc    = entry;
@@ -2823,8 +2842,8 @@ int cccc_call_guest_callback(VirtualMachine *vm, long long fn_value,
     // vm->regs[REG_A0]` completion paths in cccc_vm_eval_dispatch,
     // src/core/vm.c). That register holds the *callback's own* return value,
     // which is legitimately negative for the extremely common case of a
-    // three-way comparator (tsearch/tfind/tdelete/lfind/lsearch/qsort/
-    // bsearch), so treating a negative vm_eval() result as failure here
+    // three-way comparator (qsort/bsearch), so treating a negative vm_eval()
+    // result as failure here
     // silently misreported every "a < b" comparison as a callback fault.
     // The actual, unambiguous signal for "did we return cleanly" is
     // whether vm->pc reached CCCC_INVALID_PC via that sentinel -- any
@@ -2832,6 +2851,7 @@ int cccc_call_guest_callback(VirtualMachine *vm, long long fn_value,
     // sentinel) means a genuine trap.
     int       completed_cleanly = (vm->pc == CCCC_INVALID_PC);
     long long ival              = vm->regs[REG_A0];
+    double    fval              = cccc_freg_get_f64(vm, FREG_A0);
 
     memcpy(vm->regs, saved_regs, sizeof(saved_regs));
     memcpy(vm->fregs, saved_fregs, sizeof(saved_fregs));
@@ -2849,12 +2869,14 @@ int cccc_call_guest_callback(VirtualMachine *vm, long long fn_value,
     // The callback ended its thread: restoring saved_pc would resume it.
     if (cccc_thread_exiting()) {
         *out_ival = 0;
+        *out_fval = 0;
         vm->pc    = CCCC_INVALID_PC;
         return 0;
     }
     if (!completed_cleanly)
         return -1;
     *out_ival = ival;
+    *out_fval = fval;
     return 0;
 }
 

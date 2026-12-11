@@ -6,7 +6,8 @@ The allow/deny/disable policy applies to registered FFI calls and runtime
 native symbols returned by VM-managed `dlsym`.
 
 Comptime code has its own capability classes on top of these flags; see
-[comptime-policy.md](comptime-policy.md).
+[comptime-policy.md](comptime-policy.md). Passing your own functions to a host
+library as callbacks is covered in [ffi-callbacks.md](ffi-callbacks.md).
 
 ## By-value structs
 

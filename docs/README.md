@@ -40,6 +40,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 |---|---|
 | [vm-heap.md](vm-heap.md) | The VM heap, `alloca`/VLA reclamation, `-V` |
 | [ffi.md](ffi.md) | `--ffi-allow`, `--ffi-deny`, `--disable-ffi`, FFI error handling |
+| [ffi-callbacks.md](ffi-callbacks.md) | Passing your functions to host libraries as callbacks |
 | [warnings.md](warnings.md) | `-W` categories, `-Werror`, pragma suppression |
 | [threading.md](threading.md) | Threads, the global lock, `--thread-safety`, `<threads.h>`, atomics |
 

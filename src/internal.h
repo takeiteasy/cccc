@@ -1309,6 +1309,17 @@ FfiCifEntry *cc_ffi_cif_get(VirtualMachine *vm, int nargs, int nfixed,
                             int returns_float, const FfiSig *sig);
 void cc_ffi_cif_cache_free(VirtualMachine *vm);
 
+// The host pointer for a value passed where a host function takes `proto`: a
+// guest function becomes a closure, a token its host address, anything else
+// passes through. Returns -1 after reporting a refusal. The caller holds the
+// GIL.
+int cc_ffi_callback_arg(VirtualMachine *vm, long long value,
+                        const FfiCallback *proto, const char *passed_to,
+                        void **out);
+// Reads and clears this thread's "a closure's guest function faulted" latch.
+bool cc_ffi_callback_take_fault(void);
+void cc_ffi_closures_free(VirtualMachine *vm);
+
 int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
                               const char *name, long long *args,
                               int actual_nargs, uint64_t double_arg_mask,
@@ -1323,34 +1334,38 @@ void cccc_ffi_vm_reset(void);
 // Used by race detection in ops.c; implemented in stdlib/pthread.c.
 int cccc_thread_held_lock_count(VirtualMachine *vm);
 
-// Synchronously call a guest function-pointer VALUE (as produced by a bare
-// function-name expression: either a byte offset into vm->text_seg, or an
-// FFI token for an already-registered host function taken as a value, e.g.
-// `qsort(a, n, sz, alphasort)`) from host C code that is already executing
-// inside a native/FFI call on the current thread with the GIL held.
+// Synchronously call a guest function-pointer VALUE (a byte offset into
+// vm->text_seg, or an FFI token for a registered host function taken as a
+// value) from host code running inside a native call on this thread with the
+// GIL held: qsort/bsearch comparators, call_once and TSS destructors, and the
+// ffi_closure trampolines of ffi_closure.c. Not for an async signal handler
+// or a context with no live vm_eval on the C stack; after cc_run_at(main) has
+// returned, run the handler with cc_run_at/cc_run_at1 instead.
 //
-// This is for host libc functions that invoke a guest-supplied callback
-// synchronously and expect an ordinary C return value back (qsort/bsearch
-// comparators, glob's errfunc, atexit/at_quick_exit handlers run from
-// wrap_exit/wrap_quick_exit while still inside that FFI call, ...). It must
-// NOT be used from an async signal handler or any context without the GIL
-// held and a live vm_eval on the C stack. A post-GIL-release context (e.g.
-// cc_run's normal-return atexit drain in vm.c) must instead call cc_run_at
-// directly with each handler's byte offset converted to a Pc -- the same
-// top-level cc_run_at cycle already used for constructors/destructors.
-//
-// args/nargs: up to 8 plain integer/pointer arguments (REG_A0..REG_A7) --
-// sufficient for every current use site; no float/double argument or return
-// support is implemented since none of the callers need it.
-// out_ival: receives the callee's integer/pointer return value (REG_A0) on
-// success.
-// Returns 0 on success, -1 if fn_value doesn't resolve to a callable target
-// or if the nested vm_eval reports an error (e.g. the guest callback itself
-// faulted).
+// cccc_call_guest_callback takes up to 8 integer/pointer arguments and
+// returns REG_A0 in *out_ival. Both return -1 when fn_value is not callable
+// or the guest function faults.
 void cccc_msan_unpoison_callback_args(const long long *args, int nargs);
 int cccc_call_guest_callback(VirtualMachine *vm, long long fn_value,
                              const long long *args, int nargs,
                              long long *out_ival);
+
+// Arguments for cccc_call_guest_function, laid out as a guest call places
+// them: the first 8 positions in integer or float registers by class,
+// positions 8 and up as raw words (a float as its 32 bits) in `stack`.
+typedef struct {
+    long long        ints[8];
+    double           flts[8];
+    bool             f32[8];
+    const long long *stack;
+    int              nints, nflts, nstack;
+} CcGuestArgs;
+
+// A guest function (fn_value a byte offset) with any scalar arguments. The
+// integer return is REG_A0, the float return FREG_A0 widened to double.
+int cccc_call_guest_function(VirtualMachine *vm, long long fn_value,
+                             const CcGuestArgs *a, long long *out_ival,
+                             double *out_fval);
 
 // Runs `entry` as a complete, non-nested top-level VM execution cycle (same
 // machinery as cc_run_at) with a single pointer argument in REG_A0 --
@@ -1539,11 +1554,10 @@ extern volatile sig_atomic_t _cccc_unwind_pending;
 
 // State a longjmp out of cc_run_at (a failed Assert or a timeout) can leave
 // stale, snapshotted before each harness setjmp and restored where it lands.
-// Host resources a callback held (qsort scratch, scandir/glob allocations)
-// are not recoverable.
+// Host resources a callback held (qsort scratch) are not recoverable.
 //
 // A callback wrapper that parks per-call state in a thread-local slot (qsort's
-// comparator, glob's errfunc) pushes the slot's old value here and pops it
+// comparator) pushes the slot's old value here and pops it
 // after the host call. A guest longjmp out of the callback skips the pop, so
 // the unwind restores every entry newer than the landing pad.
 typedef struct CcSlotSave CcSlotSave;

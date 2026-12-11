@@ -142,6 +142,14 @@ static const char *reject_message(VirtualMachine *vm, const char *what,
     return msg;
 }
 
+// The prototyped function type a pointer argument of type `ty` calls, if any.
+// TODO(#247): a guest function cast to void * or stored in memory the host
+// reads is not one, and reaches the host as a byte offset.
+static Type *callback_type(Type *ty) {
+    Type *fn = ty->kind == TY_PTR ? ty->base : ty;
+    return fn && fn->kind == TY_FUNC && !fn->is_unprototyped ? fn : NULL;
+}
+
 typedef struct {
     ffi_type *type;
     FfiSlot   kind;
@@ -186,10 +194,98 @@ static SlotDesc describe_slot(VirtualMachine *vm, Type *ty, bool is_return) {
                 d.kind = FFI_SLOT_HALF;
             }
             break;
+        case TY_FUNC:
+        case TY_PTR:
+            if (!is_return && callback_type(ty)) {
+                d.type = &ffi_type_pointer;
+                d.kind = FFI_SLOT_CALLBACK;
+            }
+            break;
         default:
             break;
     }
     return d;
+}
+
+// The scalar a callback parameter or return crosses as, or NULL with `why`.
+static ffi_type *callback_scalar(VirtualMachine *vm, Type *ty,
+                                 const char **why) {
+    switch (ty->kind) {
+        case TY_BOOL:
+        case TY_CHAR:
+        case TY_SHORT:
+        case TY_INT:
+        case TY_LONG:
+        case TY_ENUM:
+        case TY_PTR:
+        case TY_NULLPTR_T:
+        case TY_FLOAT:
+        case TY_DOUBLE:
+            return leaf_ffi_type(vm, ty, why);
+        case TY_ARRAY:
+        case TY_FUNC:
+            return &ffi_type_pointer;
+        case TY_STRUCT:
+            *why = "a struct by value";
+            return NULL;
+        case TY_UNION:
+            *why = "a union by value";
+            return NULL;
+        case TY_LDOUBLE:
+            *why = "a long double";
+            return NULL;
+        case TY_FLOAT16:
+            *why = "a _Float16";
+            return NULL;
+        case TY_COMPLEX:
+            *why = "a complex number";
+            return NULL;
+        default:
+            *why = "a _BitInt or decimal value";
+            return NULL;
+    }
+}
+
+static const char *callback_reject(VirtualMachine *vm, const char *what,
+                                   bool variadic) {
+    const char *fmt = variadic ? "its callback type is variadic"
+                               : "its callback type takes or returns %s, "
+                                 "which a host callback cannot carry";
+    size_t      len = strlen(fmt) + (what ? strlen(what) : 0) + 1;
+    char       *msg = arena_alloc(&vm->compiler.parser_arena, len);
+    snprintf(msg, len, fmt, what);
+    return msg;
+}
+
+// TODO(#243): callbacks taking or returning structs, long double, _Float16,
+// complex, __int128 or `...` are refused when a guest function is passed.
+static FfiCallback *callback_proto(VirtualMachine *vm, Type *fn) {
+    Arena      *arena = &vm->compiler.parser_arena;
+    const char *why   = NULL;
+    int         n     = 0;
+    for (Type *p = fn->params; p; p = p->next)
+        n++;
+    ffi_type **args = arena_alloc(arena, (n + 1) * sizeof(*args));
+    ffi_type  *ret  = fn->return_ty->kind == TY_VOID
+                          ? &ffi_type_void
+                          : callback_scalar(vm, fn->return_ty, &why);
+    int        i    = 0;
+    for (Type *p = fn->params; p && !why; p = p->next)
+        args[i++] = callback_scalar(vm, p, &why);
+
+    FfiCallback *cb = arena_alloc(arena, sizeof(*cb));
+    *cb = (FfiCallback){.ret = ret, .args = args, .nargs = n};
+    if (why || fn->is_variadic) {
+        cb->reject = callback_reject(vm, why, !why);
+        return cb;
+    }
+    for (FfiCallback *c = vm->compiler.ffi_callbacks; c; c = c->next)
+        if (c->nargs == n && c->ret == ret &&
+            !memcmp(c->args, args, n * sizeof(*args)))
+            return c;
+    cb->next                   = vm->compiler.ffi_callbacks;
+    vm->compiler.ffi_callbacks = cb;
+    return cb;
 }
 
 static const char *slot_noun(Type *ty) {
@@ -247,6 +343,14 @@ int cc_ffi_sig_for_call(VirtualMachine *vm, Type *fn_ty, Node *args) {
         } else {
             sig->args[i]      = ad.type;
             sig->arg_kinds[i] = ad.kind;
+            if (ad.kind == FFI_SLOT_CALLBACK) {
+                if (!sig->callbacks) {
+                    sig->callbacks =
+                        arena_alloc(arena, nargs * sizeof(*sig->callbacks));
+                    memset(sig->callbacks, 0, nargs * sizeof(*sig->callbacks));
+                }
+                sig->callbacks[i] = callback_proto(vm, callback_type(a->ty));
+            }
         }
         param = param ? param->next : NULL;
     }

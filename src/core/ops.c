@@ -3547,10 +3547,18 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
         sizeof(void *));
     static const uint64_t pad_word = 0;
     void                **slot     = arg_ptrs;
+    void **callback_ptrs =
+        sig && sig->callbacks ? alloca((size_t)sig->nargs * sizeof(void *))
+                              : NULL;
     for (int i = 0; i < actual_nargs; i++, slot++) {
         if (pad_before && pad_before[i])
             *slot++ = (void *)&pad_word;
-        if (sig && i < sig->nargs && sig->arg_kinds[i] == FFI_SLOT_ADDR) {
+        if (sig && i < sig->nargs && sig->arg_kinds[i] == FFI_SLOT_CALLBACK) {
+            if (cc_ffi_callback_arg(vm, args[i], sig->callbacks[i], name,
+                                    &callback_ptrs[i]) != 0)
+                return -1;
+            *slot = &callback_ptrs[i];
+        } else if (sig && i < sig->nargs && sig->arg_kinds[i] == FFI_SLOT_ADDR) {
             // The slot holds the value's address; the callee gets a copy.
             *slot = alloca(sig->args[i]->size);
             memcpy(*slot, (void *)args[i], sig->args[i]->size);
@@ -3573,6 +3581,8 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
     if (__builtin_expect(vm->comptime_depth != 0, 0))
         cccc_host_native_enter(name);
 
+    if (callback_ptrs)
+        cc_ffi_callback_take_fault();
     int status_code = 0;
     if (sig && sig->ret_kind == FFI_SLOT_LDOUBLE) {
         long double result;
@@ -3617,6 +3627,10 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
         vm->regs[REG_A0] = result;
     }
 
+    // A guest callback that faulted already reported its error; the host
+    // function's result is not trusted.
+    if (callback_ptrs && cc_ffi_callback_take_fault())
+        status_code = -1;
 #ifdef CCCC_MSAN
     ffi_msan_unpoison_written(vm, name, args, actual_nargs, double_arg_mask,
                               float_arg_mask);
