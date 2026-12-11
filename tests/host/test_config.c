@@ -96,9 +96,13 @@ static void test_class_spot_checks(void) {
 
 // --- running the binary --------------------------------------------------
 
+enum { RUN_OUT_SIZE = 1 << 14 };
+
+// `out` is on the heap and never freed: a by-value Run holding the buffer put
+// a 16 KiB temporary in the caller's frame per call.
 typedef struct {
-    int  rc;
-    char out[1 << 14]; // stdout and stderr
+    int   rc;
+    char *out; // stdout and stderr
 } Run;
 
 static void write_file(const char *dir, const char *name, const char *text) {
@@ -122,8 +126,10 @@ static void make_dir(const char *dir, const char *name) {
 // Runs cccc in `dir` with HOME and XDG_CONFIG_HOME inside `root`, so no real
 // user config is read and prompting is off.
 static Run run(const char *dir, char *const argv[]) {
-    Run r = {0};
+    Run r = {.out = calloc(1, RUN_OUT_SIZE)};
     int fd[2];
+    if (!r.out)
+        exit(2);
     if (pipe(fd) != 0)
         exit(2);
     pid_t pid = fork();
@@ -148,7 +154,7 @@ static Run run(const char *dir, char *const argv[]) {
     close(fd[1]);
     size_t  len = 0;
     ssize_t n;
-    while ((n = read(fd[0], r.out + len, sizeof r.out - 1 - len)) > 0)
+    while ((n = read(fd[0], r.out + len, RUN_OUT_SIZE - 1 - len)) > 0)
         len += (size_t)n;
     close(fd[0]);
     int st;

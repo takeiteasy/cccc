@@ -21,9 +21,6 @@
 // code receives raw `Node::kind` numbers. AST_JUMP_* is JumpKind + 1.
 
 #define __CCCC_TAG(n)        n
-#define NodeKind             PublicNodeKind
-#define TypeKind             PublicTypeKind
-#define AttrTargetKind       PublicAttrTargetKind
 #define ATTR_TARGET_TYPEDEF  PUBLIC_ATTR_TARGET_TYPEDEF
 #define ATTR_TARGET_TYPE     PUBLIC_ATTR_TARGET_TYPE
 #define ATTR_TARGET_FUNCTION PUBLIC_ATTR_TARGET_FUNCTION
@@ -37,9 +34,14 @@
 #undef ATTR_TARGET_GLOBAL
 #undef ATTR_TARGET_MEMBER
 #undef ATTR_TARGET_PARAM
+// The public names are also accessor macros; drop those and rename the
+// internal enums, which share the public typedef names.
 #undef NodeKind
 #undef TypeKind
 #undef AttrTargetKind
+#define NodeKind       InternalNodeKind
+#define TypeKind       InternalTypeKind
+#define AttrTargetKind InternalAttrTargetKind
 
 #include "internal.h"
 

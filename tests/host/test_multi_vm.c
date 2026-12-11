@@ -60,8 +60,10 @@ int main(void) {
     write_file(file_b, "int b;\n");
     write_file(file_c, "int c;\n");
 
+    // The VMs are static so main's frame stays under -Wframe-larger-than.
+    static VirtualMachine vm1, vm2, vm3, vm4, vm5, vm6;
+
     // First VM: tokenize three files, advancing file_no to 3.
-    VirtualMachine vm1;
     cc_init(&vm1, 0);
     tokenize_file(&vm1, (char *)file_a, true);
     tokenize_file(&vm1, (char *)file_b, true);
@@ -72,7 +74,6 @@ int main(void) {
 
     // Second, independent VM in the same process: file_no and input_files
     // must start fresh, not continue from vm1's counters.
-    VirtualMachine vm2;
     cc_init(&vm2, 0);
     tokenize_file(&vm2, (char *)file_a, true);
 
@@ -93,7 +94,6 @@ int main(void) {
     cc_destroy(&vm2);
 
     // Third VM: embedded_file_no must also start fresh.
-    VirtualMachine vm3;
     cc_init(&vm3, 0);
     tokenize_string(&vm3, "<embed1>", "int x;\n");
     CHECK(vm3.compiler.embedded_file_no == 1,
@@ -101,9 +101,9 @@ int main(void) {
           vm3.compiler.embedded_file_no);
     cc_destroy(&vm3);
 
-    // The comptime handle and host-pointer registries belong to one VM.
-    int             handle, host;
-    VirtualMachine  vm4, vm5;
+    // The comptime handle and host-pointer registries belong to one VM; only
+    // the addresses of `handle` and `host` are used as keys.
+    int handle = 0, host = 0;
     cc_init(&vm4, 0);
     cc_init(&vm5, 0);
     cccc_comptime_handle_add(&vm4, &handle, CC_H_NODE);
@@ -123,7 +123,6 @@ int main(void) {
     cc_destroy(&vm4);
     cc_destroy(&vm5);
 
-    VirtualMachine vm6;
     cc_init(&vm6, 0);
     CHECK(!cccc_comptime_handle_ok(&vm6, &handle, CC_H_NODE),
           "a new VM inherited a destroyed VM's handle");
