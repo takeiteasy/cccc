@@ -5366,12 +5366,29 @@ static long long copy_key(const void *p) {
     return (long long)(uintptr_t)p;
 }
 
-// TODO(#140): unwinding from here leaks the copy's tables.
-static void copy_node_refuse(CopyCtx *cx, const Node *n, const char *why) {
+static void copy_ctx_free(CopyCtx *cx) {
+    hashmap_deinit(&cx->seen);
+    hashmap_deinit(&cx->declared);
+    hashmap_deinit(&cx->types);
+    free(cx->cvars);
+    free(cx->clones);
+    hashmap_deinit(&cx->labels);
+    hashmap_deinit(&cx->nodes);
+    hashmap_deinit(&cx->objs);
+    free(cx->gotos);
+}
+
+static noreturn void copy_node_fail(CopyCtx *cx, const char *msg) {
+    copy_ctx_free(cx);
+    reflect_link_error(cx->vm, msg);
+}
+
+static noreturn void copy_node_refuse(CopyCtx *cx, const Node *n,
+                                      const char *why) {
     char buf[160];
     snprintf(buf, sizeof buf, "CopyNode cannot copy %s (%s)",
              cc_node_kind_name(n->kind), why);
-    reflect_link_error(cx->vm, buf);
+    copy_node_fail(cx, buf);
 }
 
 static bool copy_node_kind_ok(const Node *n) {
@@ -5452,7 +5469,7 @@ static void copy_node_check(CopyCtx *cx, Node *n) {
         return;
     hashmap_put_int(&cx->seen, copy_key(n), (void *)1);
     if (++cx->depth > 4096)
-        reflect_link_error(cx->vm, "CopyNode: tree is nested too deeply");
+        copy_node_fail(cx, "CopyNode: tree is nested too deeply");
 
     if (!copy_node_kind_ok(n))
         copy_node_refuse(cx, n, "this kind of node is not supported");
@@ -5750,15 +5767,7 @@ Node *__builtin_ast_copy_node(Node *n) {
         if (m)
             obj_size_mut(vm, c)->deferred_vla_ptr_init = m;
     }
-    hashmap_deinit(&cx.seen);
-    hashmap_deinit(&cx.declared);
-    hashmap_deinit(&cx.types);
-    free(cx.cvars);
-    free(cx.clones);
-    hashmap_deinit(&cx.labels);
-    hashmap_deinit(&cx.nodes);
-    hashmap_deinit(&cx.objs);
-    free(cx.gotos);
+    copy_ctx_free(&cx);
     return copy;
 }
 

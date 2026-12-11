@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: a `CopyNode` refused during a `--watch` or debugger `reload` frees its work tables instead of leaking them on every refused reload.
+
 - Fixed: a reload refused because a custom attribute handler rejected a member or parameter no longer stops later reloads from running attribute handlers, and a refused struct leaves no member attribute queued for the next declaration.
 
 - Fixed: after a reload or REPL line is refused for an error in a parameter list, later reloads keep honouring `[[gnu::weak]]` and `__attribute__((weak))` on declarations.
