@@ -7,6 +7,10 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: comptime code run with `--comptime-allow=thread` can start, join and exit threads instead of aborting with "return through a corrupted frame" or hanging the program. Each comptime thread has its own copy of the comptime thread-locals.
+
+- Fixed: under `-g`, the debugger's `restart` and `return` find a frame's entry snapshot when other threads have called functions since the frame was entered.
+
 - Fixed: comptime code can read and write a `_Thread_local` variable. Comptime code has its own copy, apart from the program's, and it keeps its value between comptime calls and across a `--watch` or debugger `reload`.
 
 - Fixed: a `CopyNode` refused during a `--watch` or debugger `reload` frees its work tables instead of leaking them on every refused reload.

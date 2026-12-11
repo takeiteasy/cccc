@@ -2911,6 +2911,13 @@ typedef struct FrameRecord {
     FReg       fregs[8];  /**< FREG_A0..A7 on entry. */
 } FrameRecord;
 
+/*! One thread's frame records, outermost first; bp strictly decreasing. */
+typedef struct FrameRecords {
+    FrameRecord *v;
+    int          len;
+    int          cap;
+} FrameRecords;
+
 /*! Frame operation scheduled by the debugger, applied at the next dispatch
     safe point. */
 typedef enum {
@@ -2928,9 +2935,7 @@ typedef struct DebuggerState {
 
     // Frame control (`restart` / `return`)
     bool         frame_records_on; // ENT3 snapshots frames (explicit -g only)
-    FrameRecord *frame_records;    // Outermost first; bp strictly decreasing
-    int          num_frame_records;
-    int          frame_records_cap;
+    FrameRecords frame_records;    // The running thread's; saved with its ExecState
     int          selected_frame;   // Frame the REPL inspects; 0 = innermost
     FrameOp      pending_op;
     long long   *pending_bp;       // Target frame; NULL = paused at its entry
@@ -3779,6 +3784,20 @@ typedef struct {
     int         capacity;
 } HeapMarks;
 
+// Saved bp and return address of each live frame a thread entered under
+// comptime, outermost first, kept outside VM memory so guest stores cannot
+// forge them.
+typedef struct {
+    struct ComptimeFrame {
+        long long *bp;
+        long long  saved_bp;
+        long long  ret_addr;
+    } *v;
+    int len;
+    int cap;
+    int base; // records below belong to an outer vm_eval
+} ComptimeFrames;
+
 // The alloca and VLA blocks a thread has live, oldest first. Released by
 // heap_marks_* when their frame or block ends.
 typedef struct {
@@ -3905,17 +3924,8 @@ struct VirtualMachine {
     const ComptimeVmHooks *comptime_hooks;
     void
         *comptime_registry; // handle and host-pointer maps, see comptime_args.c
-    // Saved bp and return address of each live frame entered under comptime,
-    // outermost first, kept outside VM memory so guest stores cannot forge
-    // them.
-    struct ComptimeFrame {
-        long long *bp;
-        long long  saved_bp;
-        long long  ret_addr;
-    }  *comptime_frames;
-    int comptime_frames_len;
-    int comptime_frames_cap;
-    int comptime_frames_base; // records below belong to an outer vm_eval
+    // The running thread's; saved with its ExecState.
+    ComptimeFrames comptime_frames;
 
     // VM opcode execution profiling (--vm-profile). Comptime execution is
     // counted in vm_profile_comptime while vm_profile_in_comptime is set.

@@ -241,6 +241,46 @@ static void test_restart(void) {
     CHECK(eval("caller(10)") == 11, "state consistent afterwards");
 }
 
+// Each thread keeps its own entry snapshots: frames another thread enters and
+// leaves meanwhile, on a stack above or below, do not discard them.
+static void test_restart_threads(void) {
+    decl("typedef void *thrd_t;");
+    decl("int thrd_create(thrd_t *t, int (*f)(void *), void *a);");
+    decl("int thrd_join(thrd_t t, int *res);");
+    decl("void thrd_yield(void);");
+    decl("thrd_t th;");
+
+    // A worker enters frames between the main thread's entry and its restart.
+    decl("volatile int a_ready, a_go; int a_entries;");
+    decl("int a_park(int n){ if (n) return a_park(n - 1) + 1; a_ready = 1; "
+         "while (!a_go) thrd_yield(); return 0; }");
+    decl("int a_child(void *p){ return a_park(3); }");
+    decl("int a_inner(int x){ x += 1000; if (++a_entries == 1) { "
+         "thrd_create(&th, a_child, 0); while (!a_ready) thrd_yield(); } "
+         "hook(); return x; }");
+    decl("int a_main(void){ int v = a_inner(5); a_go = 1; int r = 0; "
+         "thrd_join(th, &r); return v + r; }");
+    arm(0, NULL);
+    CHECK(eval("a_main()") == 1005 + 3, "main thread restart result");
+    CHECK(plan.rc == 0, "main thread frame keeps its snapshot");
+    CHECK(eval("a_entries") == 2, "main thread frame re-entered");
+
+    // The main thread enters frames between a worker's entry and its restart.
+    decl("volatile int b_ready, b_go; int b_entries;");
+    decl("int b_leaf(int x){ x += 1000; if (++b_entries == 1) { b_ready = 1; "
+         "while (!b_go) thrd_yield(); } hook(); return x; }");
+    decl("int b_child(void *p){ return b_leaf(5); }");
+    decl("int b_depth(int n){ return n ? b_depth(n - 1) + 1 : 0; }");
+    decl("int b_main(void){ thrd_create(&th, b_child, 0); "
+         "while (!b_ready) thrd_yield(); int d = b_depth(4); b_go = 1; "
+         "int r = 0; thrd_join(th, &r); return d + r; }");
+    arm(0, NULL);
+    CHECK(eval("b_main()") == 4 + 1005, "worker restart result");
+    CHECK(plan.rc == 0, "worker frame keeps its snapshot");
+    CHECK(eval("b_entries") == 2, "worker frame re-entered");
+    plan.fire = 0;
+}
+
 static void test_rejections(void) {
     decl("int rj(void){ hook(); return 3; }");
 
@@ -1024,6 +1064,7 @@ int main(void) {
     cc_init(&vm, CCCC_ENABLE_DEBUGGER);
     init_mode_macros(&vm);
     register_stdlib_functions(&vm);
+    register_threads_functions(&vm);
     cc_register_cfunc(&vm, "hook", (void *)hook, 0, 0);
     cc_register_cfunc(&vm, "session_hook", (void *)session_hook, 0, 0);
     cc_register_cfunc(&vm, "fix_hook", (void *)fix_hook, 0, 0);
@@ -1039,6 +1080,7 @@ int main(void) {
     test_return_locals();
     test_return_types();
     test_restart();
+    test_restart_threads();
     test_rejections();
     test_session();
     test_cleanup();

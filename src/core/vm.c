@@ -855,6 +855,8 @@ void cccc_exec_state_save(VirtualMachine *vm, ExecState *state) {
     state->stack_committed = vm->stack_committed;
     state->heap_marks      = vm->heap_marks;
     state->frame_allocs    = vm->frame_allocs;
+    state->comptime_frames = vm->comptime_frames;
+    state->frame_records   = vm->dbg.frame_records;
 }
 
 void cccc_exec_state_restore(VirtualMachine *vm, const ExecState *state) {
@@ -871,6 +873,8 @@ void cccc_exec_state_restore(VirtualMachine *vm, const ExecState *state) {
     vm->stack_committed = state->stack_committed;
     vm->heap_marks      = state->heap_marks;
     vm->frame_allocs    = state->frame_allocs;
+    vm->comptime_frames = state->comptime_frames;
+    vm->dbg.frame_records = state->frame_records;
 }
 
 int cccc_exec_state_alloc_stack(VirtualMachine *vm, ExecState *state) {
@@ -913,6 +917,10 @@ void cccc_exec_state_release_stack(VirtualMachine *vm, ExecState *state) {
         heap_alloc_free(vm->heap_alloc, state->frame_allocs.ptrs[i]);
     free(state->frame_allocs.ptrs);
     state->frame_allocs = (FrameAllocs){0};
+    free(state->comptime_frames.v);
+    state->comptime_frames = (ComptimeFrames){0};
+    free(state->frame_records.v);
+    state->frame_records = (FrameRecords){0};
     state->stack_seg  = NULL;
 }
 
@@ -1794,8 +1802,8 @@ void cc_destroy(VirtualMachine *vm) {
         free(vm->dbg.conds[i].text);
     free(vm->dbg.conds);
     free(vm->dbg.source_index);
-    free(vm->dbg.frame_records);
-    free(vm->comptime_frames);
+    free(vm->dbg.frame_records.v);
+    free(vm->comptime_frames.v);
 
     // Free watchpoint expressions
     for (int i = 0; i < MAX_WATCHPOINTS; i++) {
@@ -2533,9 +2541,16 @@ int cc_run_comptime(VirtualMachine *vm, Pc entry, CcRunSetup setup,
     vm->runtime_fault_op   = NULL;
     bool saved_in_comptime = vm->vm_profile_in_comptime;
     vm->vm_profile_in_comptime = vm->vm_profile_comptime != NULL;
-    int saved_frames_base      = vm->comptime_frames_base;
-    vm->comptime_frames_base   = vm->comptime_frames_len;
+    int saved_frames_base      = vm->comptime_frames.base;
+    vm->comptime_frames.base   = vm->comptime_frames.len;
+    // TODO(#231): one depth per VM, so a program thread resumed while comptime
+    // code waits runs as comptime code; make it per thread (ExecState).
     vm->comptime_depth++;
+    // A compile-time run holds no GIL; a thread the comptime code starts
+    // hands it back and forth.
+    bool took_gil = !cccc_gil_held(vm);
+    if (took_gil)
+        cccc_gil_acquire(vm);
 
     // A builtin's compile error longjmps out of the comptime code. The program
     // may be paused below it, so put everything back first.
@@ -2558,9 +2573,11 @@ int cc_run_comptime(VirtualMachine *vm, Pc entry, CcRunSetup setup,
         heap_marks_truncate_to(vm, base_sp);
     }
     vm->error_jmp_buf = outer;
+    if (took_gil)
+        cccc_gil_release_to(vm, 0);
     vm->comptime_depth--;
-    vm->comptime_frames_len    = vm->comptime_frames_base;
-    vm->comptime_frames_base   = saved_frames_base;
+    vm->comptime_frames.len    = vm->comptime_frames.base;
+    vm->comptime_frames.base   = saved_frames_base;
     vm->vm_profile_in_comptime = saved_in_comptime;
     fenv_barrier_end(fenv_saved_round);
     vm->debug_vm = saved_debug;

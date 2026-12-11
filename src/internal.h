@@ -1468,6 +1468,8 @@ typedef struct ExecState {
     size_t     stack_committed;
     HeapMarks          heap_marks;
     FrameAllocs        frame_allocs;
+    ComptimeFrames     comptime_frames;
+    FrameRecords       frame_records;
     // Set by the POSIX blocking helpers (posix_util.c) so a thread resuming
     // from a blocking call gets back its own active thread and TLS.
     void *gil_active_thread;

@@ -659,19 +659,18 @@ static void heap_marks_truncate_to(VirtualMachine *vm, long long *new_bp) {
 // below the new one: the stack grows down) are dropped here, so LEV3, CALLT and
 // longjmp need no hook of their own.
 static void frame_record_push(VirtualMachine *vm) {
-    DebuggerState *d = &vm->dbg;
-    while (d->num_frame_records > 0 &&
-           d->frame_records[d->num_frame_records - 1].bp <= vm->bp)
-        d->num_frame_records--;
-    if (d->num_frame_records == d->frame_records_cap) {
-        int          cap = d->frame_records_cap ? d->frame_records_cap * 2 : 64;
-        FrameRecord *p   = realloc(d->frame_records, (size_t)cap * sizeof(*p));
+    FrameRecords *fr = &vm->dbg.frame_records;
+    while (fr->len > 0 && fr->v[fr->len - 1].bp <= vm->bp)
+        fr->len--;
+    if (fr->len == fr->cap) {
+        int          cap = fr->cap ? fr->cap * 2 : 64;
+        FrameRecord *p   = realloc(fr->v, (size_t)cap * sizeof(*p));
         if (!p)
             return; // restart of this frame reports "no record"
-        d->frame_records     = p;
-        d->frame_records_cap = cap;
+        fr->v   = p;
+        fr->cap = cap;
     }
-    FrameRecord *r = &d->frame_records[d->num_frame_records++];
+    FrameRecord *r = &fr->v[fr->len++];
     r->bp          = vm->bp;
     memcpy(r->regs, &vm->regs[REG_A0], sizeof(r->regs));
     memcpy(r->fregs, &vm->fregs[FREG_A0], sizeof(r->fregs));
@@ -684,9 +683,10 @@ static void vm_unwind_frames(VirtualMachine *vm, long long *new_bp) {
 }
 
 FrameRecord *cc_find_frame_record(VirtualMachine *vm, long long *bp) {
-    for (int i = vm->dbg.num_frame_records - 1; i >= 0; i--)
-        if (vm->dbg.frame_records[i].bp == bp)
-            return &vm->dbg.frame_records[i];
+    FrameRecords *fr = &vm->dbg.frame_records;
+    for (int i = fr->len - 1; i >= 0; i--)
+        if (fr->v[i].bp == bp)
+            return &fr->v[i];
     return NULL;
 }
 
@@ -735,38 +735,33 @@ void cc_apply_frame_op(VirtualMachine *vm) {
 // a return compares them, so a forged slot aborts instead of running on a bad
 // frame. Records of frames a longjmp discarded sit at or below the live bp and
 // are dropped lazily; a nested vm_eval restarts the stack, so it never prunes
-// below comptime_frames_base.
+// below comptime_frames.base. Each thread has its own list (ExecState).
 static void comptime_frame_push(VirtualMachine *vm) {
-    while (vm->comptime_frames_len > vm->comptime_frames_base &&
-           vm->comptime_frames[vm->comptime_frames_len - 1].bp <= vm->bp)
-        vm->comptime_frames_len--;
-    if (vm->comptime_frames_len == vm->comptime_frames_cap) {
-        int cap = vm->comptime_frames_cap ? vm->comptime_frames_cap * 2 : 64;
-        struct ComptimeFrame *p =
-            realloc(vm->comptime_frames, (size_t)cap * sizeof(*p));
+    ComptimeFrames *cf = &vm->comptime_frames;
+    while (cf->len > cf->base && cf->v[cf->len - 1].bp <= vm->bp)
+        cf->len--;
+    if (cf->len == cf->cap) {
+        int                   cap = cf->cap ? cf->cap * 2 : 64;
+        struct ComptimeFrame *p   = realloc(cf->v, (size_t)cap * sizeof(*p));
         if (!p)
             return;
-        vm->comptime_frames     = p;
-        vm->comptime_frames_cap = cap;
+        cf->v   = p;
+        cf->cap = cap;
     }
-    vm->comptime_frames[vm->comptime_frames_len++] =
-        (struct ComptimeFrame){vm->bp, vm->bp[0], vm->bp[1]};
+    cf->v[cf->len++] = (struct ComptimeFrame){vm->bp, vm->bp[0], vm->bp[1]};
 }
 
 // Pops the current frame's record; a missing or mismatched one is a forged
 // frame. A failed push leaves no record, so allocation failure also aborts.
 static int comptime_frame_check(VirtualMachine *vm) {
-    while (vm->comptime_frames_len > vm->comptime_frames_base &&
-           vm->comptime_frames[vm->comptime_frames_len - 1].bp < vm->bp)
-        vm->comptime_frames_len--;
-    struct ComptimeFrame *f =
-        vm->comptime_frames_len > vm->comptime_frames_base
-            ? &vm->comptime_frames[vm->comptime_frames_len - 1]
-            : NULL;
+    ComptimeFrames *cf = &vm->comptime_frames;
+    while (cf->len > cf->base && cf->v[cf->len - 1].bp < vm->bp)
+        cf->len--;
+    struct ComptimeFrame *f = cf->len > cf->base ? &cf->v[cf->len - 1] : NULL;
     if (!f || f->bp != vm->bp || vm->bp[0] != f->saved_bp ||
         vm->bp[1] != f->ret_addr)
         return cccc_comptime_abort(vm, "return through a corrupted frame");
-    vm->comptime_frames_len--;
+    cf->len--;
     return 0;
 }
 
