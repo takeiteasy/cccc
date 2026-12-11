@@ -753,4 +753,138 @@ int test_inline_stmt_expr_local_keeps_caller_frame(void) {
     return (o[2] == 7 && r == 4) ? 42 : 1;
 }
 
+// A nested function reaches its parent's by-value struct/complex parameter
+// through the parent's frame, whose slot holds the value's address.
+typedef struct {
+    char c;
+    int  i;
+} NestedParamS;
+
+typedef struct {
+    long a, b, d;
+    int  i;
+} NestedParamBig;
+
+typedef struct {
+    _Alignas(32) char c;
+    int i;
+} NestedParamAligned;
+
+static int nested_param_use(NestedParamS s) {
+    return s.i;
+}
+
+static int nested_param_read(NestedParamS o) {
+    int get(void) {
+        return o.i;
+    }
+    return get();
+}
+
+[[cccc::test(return = 42)]]
+int test_nested_reads_parent_struct_param(void) {
+    NestedParamS o = {0};
+    o.i            = 42;
+    return nested_param_read(o);
+}
+
+static int nested_param_write(NestedParamS o) {
+    int set(void) {
+        o.i = 42;
+        return 0;
+    }
+    set();
+    return o.i;
+}
+
+[[cccc::test(return = 42)]]
+int test_nested_writes_parent_struct_param(void) {
+    NestedParamS o = {0};
+    int          r = nested_param_write(o);
+    return (r == 42 && o.i == 0) ? 42 : 1;
+}
+
+static int nested_param_pass(NestedParamS o) {
+    int get(void) {
+        return nested_param_use(o);
+    }
+    return get();
+}
+
+[[cccc::test(return = 42)]]
+int test_nested_passes_parent_struct_param(void) {
+    NestedParamS o = {0};
+    o.i            = 42;
+    return nested_param_pass(o);
+}
+
+static int nested_param_copy(NestedParamS o) {
+    int get(void) {
+        NestedParamS c = o;
+        return c.i;
+    }
+    return get();
+}
+
+[[cccc::test(return = 42)]]
+int test_nested_copies_parent_struct_param(void) {
+    NestedParamS o = {0};
+    o.i            = 42;
+    return nested_param_copy(o);
+}
+
+static int nested_param_return(NestedParamS o) {
+    NestedParamS get(void) {
+        return o;
+    }
+    return get().i;
+}
+
+[[cccc::test(return = 42)]]
+int test_nested_returns_parent_struct_param(void) {
+    NestedParamS o = {0};
+    o.i            = 42;
+    return nested_param_return(o);
+}
+
+static int nested_param_big(NestedParamBig o) {
+    int get(void) {
+        return o.i;
+    }
+    return get();
+}
+
+[[cccc::test(return = 42)]]
+int test_nested_reads_parent_wide_struct_param(void) {
+    NestedParamBig o = {0};
+    o.i              = 42;
+    return nested_param_big(o);
+}
+
+static int nested_param_aligned(NestedParamAligned o) {
+    int get(void) {
+        return o.i;
+    }
+    return get();
+}
+
+[[cccc::test(return = 42)]]
+int test_nested_reads_parent_overaligned_struct_param(void) {
+    NestedParamAligned o = {0};
+    o.i                  = 42;
+    return nested_param_aligned(o);
+}
+
+static int nested_param_complex(_Complex double z) {
+    int get(void) {
+        return z == 42.0;
+    }
+    return get();
+}
+
+[[cccc::test(return = 42)]]
+int test_nested_reads_parent_complex_param(void) {
+    return nested_param_complex(42.0) ? 42 : 1;
+}
+
 #pragma cccc suite end

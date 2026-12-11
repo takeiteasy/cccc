@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: in the VM, a nested function reads and writes its parent's by-value struct, union or `_Complex` parameter and its `__block` variables instead of reading garbage or crashing. A block literal captures a `_Complex` parameter, and a `__block` variable reached through a block, a nested function and another block, the same way.
+
 - Fixed: `constexpr auto n = 4;` at file scope is a constant (`int a[n];` is a valid array), and `const auto` and `constexpr auto` objects, at file and block scope, keep their `const`, so assigning to one is an error.
 
 - Fixed: under `-c=native`, an array of `jmp_buf`, a pointer to one, or a cast to `jmp_buf *` compiles. It is spelled as `long long[40]`, so its size is the same 320 bytes as in the VM.

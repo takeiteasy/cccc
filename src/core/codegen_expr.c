@@ -2840,38 +2840,28 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                     // enclosing frame (slot address only feeds the immediate
                     // load, #676) or, per #1076, owned by one of enc_fn's own
                     // ancestors -- reached via the static-link chase instead.
-                    if (outer_owner)
+                    if (outer_owner) {
                         emit_static_chain_var_addr(vm, enc_fn, outer_owner, cap,
                                                    r_val);
-                    else
+                    } else {
                         emit_lea3_var(vm, r_val, cap);
-                    emit_rr(vm, LDR_D, r_val, r_val);
+                        emit_rr(vm, LDR_D, r_val, r_val);
+                    }
                 } else if (cap->is_local) {
                     // Regular local: copy value. Either directly in the
                     // enclosing stack (slot address only feeds the immediate
                     // load, #676, unless it's the MCPY source address itself,
                     // wide_copy) or, per #1076, owned by one of enc_fn's own
                     // ancestors -- reached via the static-link chase instead.
-                    if (outer_owner)
+                    if (outer_owner) {
                         emit_static_chain_var_addr(vm, enc_fn, outer_owner, cap,
                                                    r_val);
-                    else
+                    } else {
                         emit_lea3_var(vm, r_val, cap);
-                    // A struct/union/wide-_BitInt/_Decimal
-                    // *parameter*'s frame slot holds a pointer to the value,
-                    // not the value's own bytes -- same ABI fact gen_addr's
-                    // plain ND_VAR case already accounts for (codegen.c,
-                    // search "passed by pointer too"). One extra dereference
-                    // is needed here before r_val is a usable source address
-                    // (or, for a non-wide type that still hits this rule --
-                    // none do today, but the check is by kind not size, same
-                    // as block_capture_needs_mcpy -- before emit_load below).
-                    if (cap->is_param &&
-                        (cap->ty->kind == TY_STRUCT ||
-                         cap->ty->kind == TY_UNION || is_wide_bitint(cap->ty) ||
-                         is_decimal(cap->ty)))
-                        emit_rr(vm, LDR_D, r_val,
-                                r_val); // load pointer from slot
+                        // A by-pointer param's slot holds the value's address.
+                        if (cap->is_param && param_slot_holds_pointer(cap->ty))
+                            emit_rr(vm, LDR_D, r_val, r_val);
+                    }
                     if (!wide_copy)
                         emit_load(vm, cap->ty, r_val, r_val);
                 } else {

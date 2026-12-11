@@ -674,6 +674,10 @@ void emit_static_chain_var_addr(VirtualMachine *vm, Obj *current_fn,
         emit_addi3(vm, dest_reg, dest_reg, align - 1);
         emit_rri(vm, ANDI3, dest_reg, dest_reg, -align);
     }
+    // A by-pointer param or __block var's slot holds the storage address.
+    if ((var->is_param && param_slot_holds_pointer(var->ty)) ||
+        var->is_block_var)
+        emit_rr(vm, LDR_D, dest_reg, dest_reg);
 }
 
 // Returns true when a ND_VAR node can be loaded/stored with a fused

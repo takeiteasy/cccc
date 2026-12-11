@@ -693,4 +693,61 @@ int test_blocks_function_pointer_returning_block(void) {
     return r;
 }
 
+typedef struct {
+    char c;
+    int  i;
+} BlockParamS;
+
+[[cccc::test(return = 42)]]
+int test_nested_fn_writes_parent_block_var(void) {
+    __block int v = 1;
+    int         set(void) {
+        v = 42;
+        return 0;
+    }
+    set();
+    return v;
+}
+
+static int block_captures_complex_param(_Complex double z) {
+    int (^b)(void) = ^{
+        return z == 42.0;
+    };
+    return b();
+}
+
+[[cccc::test(return = 42)]]
+int test_block_captures_complex_param(void) {
+    return block_captures_complex_param(42.0) ? 42 : 1;
+}
+
+static int block_in_nested_captures_struct_param(BlockParamS o) {
+    int mid(void) {
+        int (^b)(void) = ^{
+            return o.i;
+        };
+        return b();
+    }
+    return mid();
+}
+
+[[cccc::test(return = 42)]]
+int test_block_in_nested_captures_struct_param(void) {
+    BlockParamS o = {0};
+    o.i           = 42;
+    return block_in_nested_captures_struct_param(o);
+}
+
+[[cccc::test(return = 42)]]
+int test_block_in_nested_captures_block_var(void) {
+    __block int v = 42;
+    int         mid(void) {
+        int (^b)(void) = ^{
+            return v;
+        };
+        return b();
+    }
+    return mid();
+}
+
 #pragma cccc suite end
