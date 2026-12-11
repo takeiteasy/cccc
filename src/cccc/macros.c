@@ -2105,6 +2105,8 @@ static void apply_macro_global_relocations(VirtualMachine *vm,
         if (skipped)
             continue;
 
+        // TODO(#234): these error() calls exit, ending a REPL session or
+        // reload.
         for (Relocation *rel = obj_init(var)->rel; rel; rel = rel->next) {
             if (!rel->label || !*rel->label)
                 error("invalid macro function global relocation");
