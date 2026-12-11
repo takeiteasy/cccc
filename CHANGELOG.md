@@ -9,6 +9,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 - Fixed: `constexpr auto n = 4;` at file scope is a constant (`int a[n];` is a valid array), and `const auto` and `constexpr auto` objects, at file and block scope, keep their `const`, so assigning to one is an error.
 
+- Fixed: under `-c=native`, an array of `jmp_buf`, a pointer to one, or a cast to `jmp_buf *` compiles. It is spelled as `long long[40]`, so its size is the same 320 bytes as in the VM.
+
 - Fixed: under `-c=native` on Linux, `setpayloadl`, `setpayloadsigl`, `getpayloadl`, `totalorderl`, `totalordermagl` and `canonicalizel` work on the host's `long double` (binary128 on aarch64, x87 on x86_64) instead of reading it as a `double`. A failed `setpayloadl` stores zero, and `setpayloadsigl` makes a signaling NaN.
 
 - Fixed: a cccc built with gcc no longer segfaults at startup on Linux aarch64. `VirtualMachine` is about 20 KB instead of 500 KB because `--vm-profile` counts live on the heap, and the build warns about stack frames over 128 KB.

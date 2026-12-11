@@ -2518,7 +2518,10 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                     dst && dst->kind == TY_PTR && dst->base
                         ? find_typedef_name_exact(ctx, dst->base)
                         : NULL;
-                if (ptr_alias && ptr_alias->from_include)
+                // <setjmp.h> is never replayed, so `jmp_buf` has no host
+                // declaration to name.
+                if (ptr_alias && ptr_alias->from_include &&
+                    !path_basename_is(ptr_alias->file_path, "setjmp.h"))
                     fprintf(f, "%.*s *", ptr_alias->name_len, ptr_alias->name);
                 else if (dst && dst->is_atomic && dst->kind != TY_PTR) {
                     // The value of a cast is an rvalue; clang keeps the
