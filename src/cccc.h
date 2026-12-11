@@ -3841,8 +3841,16 @@ struct VirtualMachine {
     size_t tls_template_cap;  // Allocated capacity of tls_template
     char  *current_tls_seg;   // Active thread's private TLS copy (updated on
                               // context switch)
+    size_t current_tls_size;  // Bytes valid at current_tls_seg
     char  *main_tls_seg;      // The main thread's copy, reserved so it can grow
     size_t tls_live_size;     // Bytes of it initialized from tls_template
+    // Comptime code's thread-locals, apart from the program's: the same
+    // template / main-copy pair, current while comptime code runs.
+    char  *ct_tls_template;
+    size_t ct_tls_template_size;
+    size_t ct_tls_template_cap;
+    char  *ct_tls_seg;
+    size_t ct_tls_live_size;
     int    unsized_slots;     // Headroom slots taken from the top of data_seg
     char  *heap_seg;          // Heap segment (for VM malloc/free)
     char  *heap_end;          // End of heap segment

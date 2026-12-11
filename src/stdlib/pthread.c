@@ -57,8 +57,11 @@ struct ThreadRecord {
     void **held_locks; // array of CCCCUserMutex* currently held
     int    held_locks_count;
     int    held_locks_cap;
-    // Per-thread TLS segment (copy of vm->tls_template made at thread creation)
-    char *tls_seg;
+    // Per-thread TLS segment (copy of vm->tls_template made at thread creation,
+    // or of vm->ct_tls_template when comptime code made the thread)
+    char  *tls_seg;
+    size_t tls_size;
+    bool   tls_comptime;
     // Set when THIS thread called pthread_exit()/thrd_exit() itself (as
     // opposed to just returning from its start function). Only meaningful
     // for the main thread's record today: cc_run (vm.c) checks it after
@@ -152,6 +155,7 @@ typedef struct {
     ExecState     exec;
     ThreadRecord *active_thread;
     char         *tls_seg;
+    size_t        tls_size;
 } GilPause;
 
 // Main thread only, and only under --testing (vm->thread_epoch != 0).
@@ -195,7 +199,8 @@ void cccc_pthread_main_reclaim(VirtualMachine *vm) {
     vm->active_thread   = snap->active;
     // Not snapshotted: a reload can give main its first thread-local while the
     // snapshot is parked.
-    vm->current_tls_seg = vm->main_tls_seg;
+    vm->current_tls_seg  = vm->main_tls_seg;
+    vm->current_tls_size = vm->tls_live_size;
     snap->released      = 0;
 }
 
@@ -209,6 +214,7 @@ static void save_and_release_gil(VirtualMachine *vm, GilPause *pause) {
     cccc_unwind_hold_begin();
     pause->active_thread = vm->active_thread;
     pause->tls_seg       = vm->current_tls_seg;
+    pause->tls_size      = vm->current_tls_size;
     cccc_exec_state_save(vm, &pause->exec);
     cccc_pthread_main_released(vm, &pause->exec);
     cccc_gil_release(vm);
@@ -219,7 +225,8 @@ static void acquire_and_restore_gil(VirtualMachine *vm, const GilPause *pause) {
     cccc_unwind_hold_begin();
     cccc_gil_acquire(vm);
     vm->active_thread   = pause->active_thread;
-    vm->current_tls_seg = pause->tls_seg;
+    vm->current_tls_seg  = pause->tls_seg;
+    vm->current_tls_size = pause->tls_size;
     cccc_exec_state_restore(vm, &pause->exec);
     cccc_pthread_main_resumed(vm);
     // The dispatch loop's safe point ends the thread on its next instruction.
@@ -389,11 +396,14 @@ static void *vm_thread_start(void *arg) {
     t_self_rec = rec;
     cccc_gil_acquire(vm);
     ThreadRecord *saved_active  = vm->active_thread;
-    char         *saved_tls_seg = vm->current_tls_seg;
-    vm->active_thread           = rec;
+    char         *saved_tls_seg  = vm->current_tls_seg;
+    size_t        saved_tls_size = vm->current_tls_size;
+    vm->active_thread            = rec;
     // Point current_tls_seg at this thread's private TLS copy
-    if (rec->tls_seg)
-        vm->current_tls_seg = rec->tls_seg;
+    if (rec->tls_seg) {
+        vm->current_tls_seg  = rec->tls_seg;
+        vm->current_tls_size = rec->tls_size;
+    }
     cccc_exec_state_restore(vm, &rec->exec);
     // Created but not yet scheduled when its test was abandoned: end without
     // running guest code.
@@ -425,8 +435,9 @@ static void *vm_thread_start(void *arg) {
     if (!rec->abandoned)
         run_tss_destructors(vm, rec);
     cccc_exec_state_save(vm, &rec->exec);
-    vm->active_thread   = saved_active;
-    vm->current_tls_seg = saved_tls_seg;
+    vm->active_thread    = saved_active;
+    vm->current_tls_seg  = saved_tls_seg;
+    vm->current_tls_size = saved_tls_size;
 
     if (rec->detached) {
         unlink_thread(vm, rec);
@@ -465,17 +476,24 @@ static long long wrap_pthread_create(long long threadp, long long start_fn,
         free(rec);
         return EAGAIN;
     }
-    // Per-thread TLS copy initialised from the template. posix_memalign, not
-    // malloc: LDTLS3 needs the base itself aligned, not just the offset into it.
-    if (vm->tls_template_size > 0) {
+    // Per-thread TLS copy initialised from the creator's template.
+    // posix_memalign, not malloc: LDTLS3 needs the base itself aligned, not
+    // just the offset into it.
+    rec->tls_comptime =
+        (vm->ct_tls_seg && vm->current_tls_seg == vm->ct_tls_seg) ||
+        (t_self_rec && t_self_rec->tls_comptime);
+    const char *tmpl  = rec->tls_comptime ? vm->ct_tls_template : vm->tls_template;
+    rec->tls_size     = rec->tls_comptime ? vm->ct_tls_template_size
+                                          : vm->tls_template_size;
+    if (rec->tls_size > 0) {
         rec->tls_seg = NULL;
         if (posix_memalign((void **)&rec->tls_seg, CCCC_MAX_DATA_ALIGN,
-                           vm->tls_template_size) != 0) {
+                           rec->tls_size) != 0) {
             cccc_exec_state_release_stack(vm, &rec->exec);
             free(rec);
             return EAGAIN;
         }
-        memcpy(rec->tls_seg, vm->tls_template, vm->tls_template_size);
+        memcpy(rec->tls_seg, tmpl, rec->tls_size);
     }
     cccc_exec_state_prepare_call(vm, &rec->exec, entry, arg);
     link_thread(vm, rec);

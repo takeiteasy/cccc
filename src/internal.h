@@ -1207,6 +1207,9 @@ int vm_data_ensure(VirtualMachine *vm, long long needed);
 // thread's segment. The segment never moves.
 void cc_tls_sync(VirtualMachine *vm);
 
+// Lays out a comptime-program thread-local in the comptime TLS template.
+void cc_comptime_tls_alloc(VirtualMachine *vm, Obj *var);
+
 // Bytes from `p` to the end of the data holding it (the emitted segment, or its
 // headroom slot), or 0 when `p` is in neither.
 size_t cc_data_left(const VirtualMachine *vm, const void *p);

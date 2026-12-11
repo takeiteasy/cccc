@@ -594,6 +594,25 @@ static long long ct_hook(void) {
     CHECK(cc_debug_reload(&vm, ct_path) == 0, "changed comptime static");
     CHECK(eval("f()") == 16, "a static keeps its value: %lld", eval("f()"));
 
+    snprintf(tick, sizeof(tick),
+             "%s[[cccc::comptime]] Node *tick(void) { "
+             "static _Thread_local int tl = 3; tl += 10; "
+             "return MakeIntLiteral(tl); }",
+             val42);
+    write_ct(tick, "tick()", "3", "");
+    CHECK(cc_debug_reload(&vm, ct_path) == 0, "comptime thread-local");
+    CHECK(eval("f()") == 13, "comptime reads its thread-local: %lld",
+          eval("f()"));
+    snprintf(tick, sizeof(tick),
+             "%s[[cccc::comptime]] Node *tick(void) { "
+             "static _Thread_local int tl = 3; tl += 20; "
+             "return MakeIntLiteral(tl); }",
+             val42);
+    write_ct(tick, "tick()", "3", "");
+    CHECK(cc_debug_reload(&vm, ct_path) == 0, "changed comptime thread-local");
+    CHECK(eval("f()") == 33, "a comptime thread-local keeps its value: %lld",
+          eval("f()"));
+
     char var[512];
     snprintf(var, sizeof(var),
              "%s[[cccc::comptime]] int base = 100;\n"

@@ -1697,6 +1697,16 @@ static Obj *find_macro_obj(Obj *prog, const char *name) {
     return NULL;
 }
 
+// A comptime-program global's bytes. A thread-local's are in the comptime
+// main thread's copy once a run has made it, else in the template.
+static char *macro_global_addr(VirtualMachine *vm, Obj *var) {
+    if (!var->is_tls)
+        return vm->data_seg + var->offset;
+    return ((size_t)var->offset < vm->ct_tls_live_size ? vm->ct_tls_seg
+                                                        : vm->ct_tls_template) +
+           var->offset;
+}
+
 // Read a scalar value from the macro VM's data segment.
 // Valid after init_macro_globals has allocated storage; the value may have
 // been written by a constant-initializer memcpy, by __builtin_comptime_init, or
@@ -1706,7 +1716,7 @@ static bool read_comptime_scalar(VirtualMachine *vm, Obj *obj,
                                  double *float_out) {
     if (!obj)
         return false;
-    char    *base = vm->data_seg + obj->offset;
+    char    *base = macro_global_addr(vm, obj);
     TypeKind kind = obj->ty->kind;
     switch (kind) {
         case TY_FLOAT:
@@ -1752,7 +1762,7 @@ static Obj *make_comptime_shadow_obj(VirtualMachine *vm, Obj *src) {
     dst->is_definition      = true;
     dst->is_macro_generated = true;
     dst->init_data = arena_alloc(&vm->compiler.parser_arena, src->ty->size);
-    memcpy(dst->init_data, vm->data_seg + src->offset, src->ty->size);
+    memcpy(dst->init_data, macro_global_addr(vm, src), src->ty->size);
     return dst;
 }
 
@@ -1837,7 +1847,7 @@ static void evaluate_comptime_vars(VirtualMachine *vm, Obj *macro_prog) {
             }
 
             cv->is_struct = true;
-            char *base    = vm->data_seg + obj->offset;
+            char *base    = macro_global_addr(vm, obj);
             for (Member *mem = type_agg(obj->ty)->members; mem;
                  mem         = mem->next) {
                 if (mem->is_bitfield)
@@ -1915,6 +1925,10 @@ static void evaluate_comptime_vars(VirtualMachine *vm, Obj *macro_prog) {
 // Data segment storage for one comptime-program global, with its constant
 // initializer bytes.
 static void alloc_macro_global(VirtualMachine *vm, Obj *var) {
+    if (var->is_tls) {
+        cc_comptime_tls_alloc(vm, var);
+        return;
+    }
     long long offset = vm->data_ptr - vm->data_seg;
     offset           = (offset + 7) & ~7;
     vm->data_ptr     = vm->data_seg + offset;
@@ -1953,8 +1967,8 @@ static void init_macro_globals(VirtualMachine *vm, Obj *macro_prog) {
 // Whether `a` and `b` are the same comptime-program storage: a named global,
 // or a static of the same function with the same name and layout.
 static bool same_macro_storage(Obj *a, Obj *b) {
-    if (a->is_function || b->is_function || !a->ty || !b->ty ||
-        !types_same_layout(a->ty, b->ty))
+    if (a->is_function || b->is_function || a->is_tls != b->is_tls || !a->ty ||
+        !b->ty || !types_same_layout(a->ty, b->ty))
         return false;
     if (obj_fn(a)->static_owner || obj_fn(b)->static_owner)
         return obj_fn(a)->static_owner && obj_fn(b)->static_owner &&
@@ -2085,17 +2099,24 @@ static void apply_macro_global_relocations(VirtualMachine *vm,
                 error("undefined macro function global relocation target: %s",
                       *rel->label);
 
-            long long data_offset = var->offset + rel->offset;
+            long long  data_offset = var->offset + rel->offset;
+            long long *slot =
+                (long long *)(macro_global_addr(vm, var) + rel->offset);
             if (target->is_function) {
                 Obj *stub = obj_fn(target)->body
                                 ? NULL
                                 : pending_stub(vm, target->name);
                 if (stub) {
+                    // A pending site is a data segment offset.
+                    if (var->is_tls)
+                        error_tok(vm, var->tok,
+                                  "comptime thread-local '%s' cannot point "
+                                  "to '%s' before it is defined",
+                                  var->name, target->name);
                     pending_record(vm, target->name, PS_DATA, data_offset,
                                    rel->addend);
-                    *(long long *)(vm->data_seg + data_offset) =
-                        cc_pc_to_byte_offset((Pc)obj_fn(stub)->code_addr) +
-                        rel->addend;
+                    *slot = cc_pc_to_byte_offset((Pc)obj_fn(stub)->code_addr) +
+                            rel->addend;
                     continue;
                 }
                 if (!obj_fn(target)->body) {
@@ -2111,15 +2132,13 @@ static void apply_macro_global_relocations(VirtualMachine *vm,
                         error("unsupported macro relocation to undefined "
                               "function: %s",
                               target->name);
-                    *(long long *)(vm->data_seg + data_offset) =
-                        CCCC_FFI_TOKEN_BASE - ffi_idx;
+                    *slot = CCCC_FFI_TOKEN_BASE - ffi_idx;
                     continue;
                 }
-                *(long long *)(vm->data_seg + data_offset) =
-                    cc_pc_to_byte_offset((Pc)obj_fn(target)->code_addr) + rel->addend;
+                *slot = cc_pc_to_byte_offset((Pc)obj_fn(target)->code_addr) +
+                        rel->addend;
             } else {
-                *(long long *)(vm->data_seg + data_offset) =
-                    (long long)(vm->data_seg + target->offset + rel->addend);
+                *slot = (long long)(vm->data_seg + target->offset + rel->addend);
             }
         }
     }
@@ -2669,12 +2688,12 @@ static MacroFnSlot *collect_fn_slots(VirtualMachine *vm, Obj *prog, int *n) {
             if (!target || !target->is_function || !obj_fn(target)->body)
                 continue;
             add_fn_slot(vm, &sc,
-                        (long long *)(vm->data_seg + var->offset + rel->offset),
+                        (long long *)(macro_global_addr(vm, var) + rel->offset),
                         cc_pc_to_byte_offset((Pc)obj_fn(target)->code_addr) +
                             rel->addend,
                         target, rel->addend);
         }
-        scan_fn_ptr_words(vm, &sc, var->ty, vm->data_seg + var->offset);
+        scan_fn_ptr_words(vm, &sc, var->ty, macro_global_addr(vm, var));
     }
     *n = sc.count;
     return sc.slots;
@@ -3614,7 +3633,6 @@ static Node *execute_macro_fn_ex(VirtualMachine *vm, MacroFn *pm,
 
 // Plain macro-call wrapper (EXPANSION_MACRO_CALL frame) -- kept as the name
 // every pre-#966 call site already uses.
-// TODO(#148): no thread-local segment, so comptime code cannot read one.
 static Node *execute_macro_fn(VirtualMachine *vm, MacroFn *pm, Token *call_tok,
                               Node *args, int arg_count,
                               long long *fixed_arg_values,

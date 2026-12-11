@@ -408,7 +408,7 @@ static size_t comptime_vm_region_left(VirtualMachine *vm, const void *p,
          (size_t)vm->unsized_slots * CCCC_UNSIZED_SLOT, false},
         {vm->heap_seg, vm->heap_committed, false},
         {vm->stack_base, vm->stack_committed, false},
-        {vm->current_tls_seg, vm->tls_template_size, false},
+        {vm->current_tls_seg, vm->current_tls_size, false},
         {vm->text_seg, vm->text_committed, true},
     };
     for (size_t i = 0; i < sizeof(regions) / sizeof(regions[0]); i++) {

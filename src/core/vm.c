@@ -992,22 +992,29 @@ size_t cc_data_left(const VirtualMachine *vm, const void *p) {
     return (size_t)((top - at - 1) % CCCC_UNSIZED_SLOT) + 1;
 }
 
-void cc_tls_sync(VirtualMachine *vm) {
-    size_t size = vm->tls_template_size;
-    size_t live = vm->tls_live_size;
-    if (size <= live)
-        return;
+// Brings `*seg` up to `size` bytes of `tmpl`; false when there was nothing new.
+static bool tls_sync(VirtualMachine *vm, char **seg, size_t *live,
+                     const char *tmpl, size_t size) {
+    if (size <= *live)
+        return false;
     // Page-aligned, which covers CCCC_MAX_DATA_ALIGN.
-    if (!vm->main_tls_seg &&
-        !(vm->main_tls_seg = cccc_vm_reserve((size_t)vm->poolsize_max)))
+    if (!*seg && !(*seg = cccc_vm_reserve((size_t)vm->poolsize_max)))
         error("failed to reserve the thread-local segment");
     if (size > (size_t)vm->poolsize_max ||
-        cccc_vm_commit(vm->main_tls_seg, live, size - live) != 0)
+        cccc_vm_commit(*seg, *live, size - *live) != 0)
         error("thread-local storage overflow (limit: %d bytes)",
               vm->poolsize_max);
-    memcpy(vm->main_tls_seg + live, vm->tls_template + live, size - live);
-    vm->tls_live_size   = size;
-    vm->current_tls_seg = vm->main_tls_seg;
+    memcpy(*seg + *live, tmpl + *live, size - *live);
+    *live = size;
+    return true;
+}
+
+void cc_tls_sync(VirtualMachine *vm) {
+    if (!tls_sync(vm, &vm->main_tls_seg, &vm->tls_live_size, vm->tls_template,
+                  vm->tls_template_size))
+        return;
+    vm->current_tls_seg  = vm->main_tls_seg;
+    vm->current_tls_size = vm->tls_live_size;
 }
 
 void cc_storage_rollback(VirtualMachine *vm, size_t tls_size, int slots) {
@@ -1511,7 +1518,7 @@ void cc_destroy(VirtualMachine *vm) {
                         (size_t)vm->poolsize_max * sizeof(long long));
     if (vm->heap_seg)
         cccc_vm_release(vm->heap_seg, (size_t)vm->poolsize_max);
-    // TLS template and main-thread TLS copy (simple malloc, not mmap'd)
+    // TLS templates (malloc'd) and main-thread copies (reserved)
     free(vm->tls_template);
     vm->tls_template      = NULL;
     vm->tls_template_size = 0;
@@ -1519,8 +1526,17 @@ void cc_destroy(VirtualMachine *vm) {
     if (vm->main_tls_seg)
         cccc_vm_release(vm->main_tls_seg, (size_t)vm->poolsize_max);
     vm->main_tls_seg    = NULL;
-    vm->current_tls_seg = NULL;
     vm->tls_live_size   = 0;
+    free(vm->ct_tls_template);
+    vm->ct_tls_template      = NULL;
+    vm->ct_tls_template_size = 0;
+    vm->ct_tls_template_cap  = 0;
+    if (vm->ct_tls_seg)
+        cccc_vm_release(vm->ct_tls_seg, (size_t)vm->poolsize_max);
+    vm->ct_tls_seg       = NULL;
+    vm->ct_tls_live_size = 0;
+    vm->current_tls_seg  = NULL;
+    vm->current_tls_size = 0;
     vm->unsized_slots   = 0;
     // return_buffer is part of data_seg, no need to free separately
     profile_counts_free(vm->vm_profile_run);
@@ -2484,7 +2500,15 @@ int cc_run_comptime(VirtualMachine *vm, Pc entry, CcRunSetup setup,
     long long *saved_bp = vm->bp;
     long long  saved_regs[NUM_REGS];
     memcpy(saved_regs, vm->regs, sizeof(saved_regs));
-    Obj          *saved_current_fn = vm->compiler.current_fn;
+    Obj   *saved_current_fn  = vm->compiler.current_fn;
+    // Saved and restored around each GIL handoff, so a program thread that
+    // runs while comptime code blocks keeps its own copy.
+    char  *saved_tls_seg     = vm->current_tls_seg;
+    size_t saved_tls_size    = vm->current_tls_size;
+    tls_sync(vm, &vm->ct_tls_seg, &vm->ct_tls_live_size, vm->ct_tls_template,
+             vm->ct_tls_template_size);
+    vm->current_tls_seg      = vm->ct_tls_seg;
+    vm->current_tls_size     = vm->ct_tls_live_size;
 
     bool          live             = vm->compiler.comptime_on_live_stack;
     LiveStackSave live_save;
@@ -2551,6 +2575,8 @@ int cc_run_comptime(VirtualMachine *vm, Pc entry, CcRunSetup setup,
     if (live)
         live_stack_leave(vm, &live_save);
     vm->compiler.current_fn = saved_current_fn;
+    vm->current_tls_seg     = saved_tls_seg;
+    vm->current_tls_size    = saved_tls_size;
     return eval_rc;
 }
 

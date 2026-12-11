@@ -92,20 +92,36 @@ int cc_effective_align(int obj_align, int ty_align) {
     return a;
 }
 
-// Grow tls_template to hold at least `needed` bytes.
-void check_tls_capacity(VirtualMachine *vm, size_t needed) {
-    if (needed <= vm->tls_template_cap)
+static void grow_tls_template(char **tmpl, size_t *cap, size_t needed) {
+    if (needed <= *cap)
         return;
-    size_t new_cap = vm->tls_template_cap ? vm->tls_template_cap * 2 : 256;
+    size_t new_cap = *cap ? *cap * 2 : 256;
     while (new_cap < needed)
         new_cap *= 2;
-    char *p = realloc(vm->tls_template, new_cap);
+    char *p = realloc(*tmpl, new_cap);
     if (!p)
         error("codegen: TLS template allocation failed");
-    if (new_cap > vm->tls_template_cap)
-        memset(p + vm->tls_template_cap, 0, new_cap - vm->tls_template_cap);
-    vm->tls_template     = p;
-    vm->tls_template_cap = new_cap;
+    memset(p + *cap, 0, new_cap - *cap);
+    *tmpl = p;
+    *cap  = new_cap;
+}
+
+// Grow tls_template to hold at least `needed` bytes.
+void check_tls_capacity(VirtualMachine *vm, size_t needed) {
+    grow_tls_template(&vm->tls_template, &vm->tls_template_cap, needed);
+}
+
+void cc_comptime_tls_alloc(VirtualMachine *vm, Obj *var) {
+    int    align  = cc_effective_align(var->align, var->ty->align);
+    size_t size   = (size_t)var->ty->size;
+    size_t offset = (vm->ct_tls_template_size + (size_t)(align - 1)) &
+                    ~(size_t)(align - 1);
+    grow_tls_template(&vm->ct_tls_template, &vm->ct_tls_template_cap,
+                      offset + size);
+    var->offset = (long long)offset;
+    if (var->init_data)
+        memcpy(vm->ct_tls_template + offset, var->init_data, size);
+    vm->ct_tls_template_size = offset + size;
 }
 
 void emit(VirtualMachine *vm, int instruction) {

@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: comptime code can read and write a `_Thread_local` variable. Comptime code has its own copy, apart from the program's, and it keeps its value between comptime calls and across a `--watch` or debugger `reload`.
+
 - Fixed: a `CopyNode` refused during a `--watch` or debugger `reload` frees its work tables instead of leaking them on every refused reload.
 
 - Fixed: a reload refused because a custom attribute handler rejected a member or parameter no longer stops later reloads from running attribute handlers, and a refused struct leaves no member attribute queued for the next declaration.
