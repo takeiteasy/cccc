@@ -45,6 +45,44 @@ typedef struct {
     int changed, unchanged, added, removed;
 } ReloadStats;
 
+// The live declarations this reload turned into definitions.
+typedef struct {
+    CcSavedGlobal *v;
+    int            n, cap;
+} Promoted;
+
+static void promote_to_definition(VirtualMachine *vm, Promoted *pr, Obj *root,
+                                  Obj *def) {
+    if (pr->n == pr->cap) {
+        pr->cap = pr->cap ? pr->cap * 2 : 4;
+        pr->v   = realloc(pr->v, (size_t)pr->cap * sizeof *pr->v);
+        if (!pr->v)
+            error("out of memory for a reload");
+    }
+    pr->v[pr->n++] = (CcSavedGlobal){.obj   = root,
+                                     .saved = *root,
+                                     .attr  = *obj_attr(root),
+                                     .init  = *obj_init(root)};
+    if (root->storage_unsized)
+        root->ty = def->ty;
+    root->is_definition = true;
+    root->is_tentative  = false;
+    root->init_data     = def->init_data;
+    obj_set_rel(vm, root, obj_init(def)->rel);
+}
+
+static void rollback_promoted(Promoted *pr) {
+    for (int i = pr->n - 1; i >= 0; i--) {
+        CcSavedGlobal *g = &pr->v[i];
+        *g->obj          = g->saved;
+        if (g->saved.ext_attr)
+            *g->saved.ext_attr = g->attr;
+        if (g->saved.ext_init)
+            *g->saved.ext_init = g->init;
+    }
+    pr->n = 0;
+}
+
 static char *file_key(const File *f) {
     char buf[PATH_MAX];
     if (!f || !f->name)
@@ -197,7 +235,7 @@ static Obj *static_definition(VirtualMachine *vm, Obj *old_head, Obj *decl) {
 // Pairs every new file-scope Obj with the live one it replaces. Returns false
 // after printing why the reload is refused.
 static bool match_objects(VirtualMachine *vm, Obj *old_head, ReloadStats *st,
-                          bool comptime_rebuilt) {
+                          Promoted *promoted, bool comptime_rebuilt) {
     for (Obj *nw = vm->compiler.globals; nw != old_head; nw = nw->next) {
         if (!is_file_scope_obj(nw))
             continue;
@@ -257,10 +295,17 @@ static bool match_objects(VirtualMachine *vm, Obj *old_head, ReloadStats *st,
                 return false;
             }
         }
-        // TODO(#149): a definition replacing an extern gets new storage, and
-        // unchanged functions keep addressing the old.
-        if (old->is_definition || !nw->is_definition)
-            obj_fn_mut(vm, nw)->reuse_of = old;
+        // The definition takes over the declaration's storage, which the
+        // unchanged functions already address.
+        if (nw->is_definition && !old->is_definition) {
+            Obj *root = reuse_root(old);
+            if (!root->storage_unsized && !types_same_layout(root->ty, nw->ty)) {
+                reload_fail(vm, "global '%s' changes its type", nw->name, NULL);
+                return false;
+            }
+            promote_to_definition(vm, promoted, root, nw);
+        }
+        obj_fn_mut(vm, nw)->reuse_of = old;
     }
     return true;
 }
@@ -380,6 +425,7 @@ static int reload_locked(VirtualMachine *vm, const char *path,
     size_t        old_tls            = vm->tls_template_size;
     int           old_slots          = vm->unsized_slots;
     ReloadStats   st                 = {0};
+    Promoted      promoted           = {0};
     int           rc                 = -1;
     vm->error_jmp_buf                = &jb;
 
@@ -425,7 +471,7 @@ static int reload_locked(VirtualMachine *vm, const char *path,
             free(name);
             goto refused;
         }
-        if (!match_objects(vm, old_head, &st, ctr.rebuilt))
+        if (!match_objects(vm, old_head, &st, &promoted, ctr.rebuilt))
             goto refused;
         cc_session_expand_macros(vm, old_head, NULL);
         cc_session_comptime_end(vm);
@@ -466,6 +512,7 @@ static int reload_locked(VirtualMachine *vm, const char *path,
     if (!deps_changed)
         cc_deps_abort(vm, saved_deps);
 refused:
+    rollback_promoted(&promoted);
     cc_session_comptime_end(vm);
     cc_comptime_reload_rollback(vm, &ctr);
     cc_storage_rollback(vm, old_tls, old_slots);
@@ -476,6 +523,7 @@ refused:
     vm->compiler.comptime_vars = old_vars;
     vm->compiler.macro_globals = old_macro_globals;
 done:
+    free(promoted.v);
     vm->compiler.cur_input        = old_input;
     vm->compiler.runtime_forwards = old_forwards;
     flush_errors(vm, err_tail, err_count);

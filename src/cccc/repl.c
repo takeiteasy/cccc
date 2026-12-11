@@ -436,6 +436,7 @@ static void repl_save_global(CcExprSnapshot *snap, Obj *o) {
 CcExprSnapshot cc_expr_snapshot(VirtualMachine *vm) {
     Scope         *sc = vm->compiler.scope;
     CcExprSnapshot snap;
+    snap.transient    = cc_parse_transient_save(vm);
     snap.var_map_snap = repl_hashmap_snapshot_borrowed(&sc->var_map);
     snap.tag_map_snap = repl_hashmap_snapshot_borrowed(&sc->tag_map);
     snap.vars_head    = sc->vars;
@@ -480,6 +481,7 @@ void cc_expr_snapshot_discard(CcExprSnapshot *snap) {
 // rather than being freed (documented known limitation).
 void cc_expr_snapshot_restore(VirtualMachine *vm, CcExprSnapshot *snap) {
     Scope *sc = vm->compiler.scope;
+    cc_parse_transient_restore(vm, &snap->transient);
     repl_hashmap_restore_borrowed(&sc->var_map, snap->var_map_snap);
     repl_hashmap_restore_borrowed(&sc->tag_map, snap->tag_map_snap);
     sc->vars             = snap->vars_head;

@@ -763,14 +763,15 @@ static Obj *find_reloaded_static(VirtualMachine *vm, Obj *var, Obj **arr,
     Obj *prev  = obj_fn(owner)->reload_of ? obj_fn(owner)->reload_of : obj_fn(owner)->reuse_of;
     Obj *found = NULL;
     for (Obj *c = vm->compiler.globals; c; c = c->next) {
-        if (c->is_function || obj_fn(c)->static_owner != prev || c == var ||
+        if (c->is_function || c->is_tls != var->is_tls ||
+            obj_fn(c)->static_owner != prev || c == var ||
             !c->display_name || !var->display_name ||
             strcmp(c->display_name, var->display_name) ||
             c->ty->size != var->ty->size || !is_compatible(c->ty, var->ty))
             continue;
         bool claimed = false;
         for (int j = 0; j < i && !claimed; j++)
-            claimed = arr[j]->offset == c->offset && !arr[j]->is_tls &&
+            claimed = arr[j]->offset == c->offset && arr[j]->is_tls == c->is_tls &&
                       obj_fn(arr[j])->static_owner == obj_fn(var)->static_owner;
         if (!claimed)
             found = c; // keep walking: the list is newest-first
@@ -1332,11 +1333,14 @@ void cc_repl_compile_new_marked(VirtualMachine *vm, Obj *old_head,
                     cc_unsized_error(vm, var->tok, root);
                 continue;
             }
-            // TODO(#147): a reloaded static _Thread_local loses its value.
-            Obj *prev =
-                var->is_tls ? NULL : find_reloaded_static(vm, var, arr, i);
+            Obj *prev      = find_reloaded_static(vm, var, arr, i);
             long long size = prev ? 0 : storage_size(var);
-            if (var->is_tls) {
+            if (prev) {
+                var->offset = prev->offset;
+                if (!var->is_tls)
+                    add_debug_symbol(vm, var->name, var->offset, var->ty, 0,
+                                     NULL, 0);
+            } else if (var->is_tls) {
                 // A running thread's copy cannot grow.
                 if (cccc_pthread_any_live(vm))
                     cc_undefined_error(vm, var->tok,
@@ -1355,10 +1359,6 @@ void cc_repl_compile_new_marked(VirtualMachine *vm, Obj *old_head,
                     memcpy(vm->tls_template + tls_offset, var->init_data,
                            (size_t)size);
                 vm->tls_template_size = tls_offset + (size_t)size;
-            } else if (prev) {
-                var->offset = prev->offset;
-                add_debug_symbol(vm, var->name, var->offset, var->ty, 0, NULL,
-                                 0);
             } else if (var->storage_unsized && take_headroom_slot(vm, var)) {
                 add_debug_symbol(vm, var->name, var->offset, var->ty, 0, NULL,
                                  0);

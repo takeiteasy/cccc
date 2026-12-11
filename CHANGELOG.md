@@ -7,6 +7,12 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: after a reload or REPL line is refused for an error in a parameter list, later reloads keep honouring `[[gnu::weak]]` and `__attribute__((weak))` on declarations.
+
+- Fixed: reloading a changed function keeps the value of its `static _Thread_local` variables instead of resetting them and taking new thread-local storage each time.
+
+- Fixed: a reload that defines a variable the file declared `extern` stores the definition's initializer in the declaration's storage, so functions the reload leaves unchanged see it. A definition of another type is refused.
+
 - Fixed: comptime code can name a global declared with a trailing `__attribute__`, `[[...]]` attribute or asm label (`int x __attribute__((aligned(16)));`).
 
 - Fixed: naming a global whose initializer takes a `static` function's address (`int (*fp)(int) = tw;`) from comptime code no longer stops the build with `unsupported relocation to undefined function`.

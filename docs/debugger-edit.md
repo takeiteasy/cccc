@@ -28,7 +28,7 @@ With `$VISUAL` or `$EDITOR` set and a terminal on stdin and stdout, `fix` opens 
 | Source lines | The new body belongs to the file `<repl>`: `break <repl>:2` |
 | Breakpoints | `break <function>` follows the new body. A `file:line` breakpoint inside the old body is removed with a message; set it again on `<repl>:line` |
 | Macros | The last file's macros expand; `#` directives are rejected, and a macro the file later `#undef`s is unavailable |
-| Statics | A block-scope `static` keeps its storage when the new body declares one of the same name and type |
+| Statics | A block-scope `static`, `_Thread_local` included, keeps its storage when the new body declares one of the same name and type |
 
 ## Reloading a file
 
@@ -48,6 +48,7 @@ reloaded prog.c: 2 changed, 1 unchanged, 0 new
 | Unchanged function | Not recompiled; code, breakpoints and line numbers stay |
 | New function or global | Added and callable; a global runs its initializer |
 | Global, file-scope `static`, block-scope `static` | Keep storage and value; an edited initializer is ignored |
+| Global declared `extern`, now defined | The definition's initializer is stored in the declaration's storage, which unchanged functions already use |
 | Definition removed | Stays, with a note |
 
 A function counts as changed when its expanded tokens differ, so editing a macro or header it uses changes it too. Macros and include guards are read afresh from the file; the session's macros are unaffected.

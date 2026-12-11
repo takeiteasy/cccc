@@ -2673,6 +2673,62 @@ void cc_leave_top_file_scope(VirtualMachine *vm) {
         leave_scope(vm);
 }
 
+// The flags and open-construct state a parse sets and clears around a
+// declaration, statement or expression. An error unwinds past the clearing, so
+// a top-level entry that survives errors zeroes them and puts them back.
+CcParseTransient cc_parse_transient_save(VirtualMachine *vm) {
+    Compiler        *c = &vm->compiler;
+    CcParseTransient saved = {
+        .in_type_lookahead   = c->in_type_lookahead,
+        .in_const_gvar_init  = c->in_const_gvar_init,
+        .in_bitfield_width   = c->in_bitfield_width,
+        .in_generic_assoc    = c->in_generic_assoc,
+        .proto_params        = c->proto_params,
+        .dead_code_depth     = c->dead_code_depth,
+        .fn_nesting_depth    = c->fn_nesting_depth,
+        .cleanup_scope_depth = c->cleanup_scope_depth,
+        .brk_cleanup_depth   = c->brk_cleanup_depth,
+        .cont_cleanup_depth  = c->cont_cleanup_depth,
+        .initializing_var    = c->initializing_var,
+        .range               = c->range,
+        .current_switch      = c->current_switch,
+        .gotos               = c->gotos,
+        .labels              = c->labels,
+        .brk_label           = c->brk_label,
+        .cont_label          = c->cont_label,
+        .cur_cleanup_chain   = c->cur_cleanup_chain,
+    };
+    return saved;
+}
+
+CcParseTransient cc_parse_transient_reset(VirtualMachine *vm) {
+    CcParseTransient saved = cc_parse_transient_save(vm);
+    cc_parse_transient_restore(vm, &(CcParseTransient){0});
+    return saved;
+}
+
+void cc_parse_transient_restore(VirtualMachine *vm, const CcParseTransient *t) {
+    Compiler *c              = &vm->compiler;
+    c->in_type_lookahead     = t->in_type_lookahead;
+    c->in_const_gvar_init    = t->in_const_gvar_init;
+    c->in_bitfield_width     = t->in_bitfield_width;
+    c->in_generic_assoc      = t->in_generic_assoc;
+    c->proto_params          = t->proto_params;
+    c->dead_code_depth       = t->dead_code_depth;
+    c->fn_nesting_depth      = t->fn_nesting_depth;
+    c->cleanup_scope_depth   = t->cleanup_scope_depth;
+    c->brk_cleanup_depth     = t->brk_cleanup_depth;
+    c->cont_cleanup_depth    = t->cont_cleanup_depth;
+    c->initializing_var      = t->initializing_var;
+    c->range                 = t->range;
+    c->current_switch        = t->current_switch;
+    c->gotos                 = t->gotos;
+    c->labels                = t->labels;
+    c->brk_label             = t->brk_label;
+    c->cont_label            = t->cont_label;
+    c->cur_cleanup_chain     = t->cur_cleanup_chain;
+}
+
 // Parses a whole file into a fresh file scope of its own, adding its Objs in
 // front of the live globals list. The session's scope, declaration map and
 // current function are put back; the file's scope is returned for the caller
@@ -2682,6 +2738,7 @@ Scope *cc_parse_file_isolated(VirtualMachine *vm, Token *tok) {
     HashMap saved_decls  = hashmap_snapshot(&vm->compiler.global_decl_map);
     Obj    *saved_fn     = vm->compiler.current_fn;
     Obj    *saved_locals = vm->compiler.locals;
+    CcParseTransient saved_transient = cc_parse_transient_reset(vm);
 
     vm->compiler.scope   = NULL;
     enter_scope(vm);
@@ -2693,7 +2750,6 @@ Scope *cc_parse_file_isolated(VirtualMachine *vm, Token *tok) {
     vm->compiler.locals     = NULL;
 
     // A parse error puts the session state back before it propagates.
-    // TODO(#133): after one in a parameter list, later parses ignore weak.
     jmp_buf  jb;
     jmp_buf *saved_jb = vm->error_jmp_buf;
     vm->error_jmp_buf = &jb;
@@ -2712,6 +2768,7 @@ Scope *cc_parse_file_isolated(VirtualMachine *vm, Token *tok) {
     vm->compiler.scope      = saved_scope;
     vm->compiler.current_fn = saved_fn;
     vm->compiler.locals     = saved_locals;
+    cc_parse_transient_restore(vm, &saved_transient);
     if (failed)
         longjmp(*saved_jb, 1);
     return file_scope;

@@ -177,6 +177,114 @@ static void test_reload_keeps_file_names(void) {
           "the added function does not make another file part of the program");
 }
 
+static void test_refused_parse_keeps_weak(void) {
+    char *p = write_file("wk.c", "int wk_pad(void) { return 0; }\n");
+    load(p);
+    const char *weak[] = {"[[gnu::weak]]", "__attribute__((weak))"};
+    for (int i = 0; i < 2; i++) {
+        write_file("wk.c", "int wk_pad(void) { return 0; }\nint wk_n(\n");
+        CHECK(cc_debug_reload(&vm, p) != 0, "parameter-list error refused: %d",
+              i);
+        CHECK(!vm.compiler.in_type_lookahead,
+              "a refused reload leaves no lookahead: %d", i);
+        char text[256];
+        snprintf(text, sizeof(text),
+                 "%s int wk_maybe%d(void);\n"
+                 "int wk_pad(void) { return wk_maybe%d ? 1 : 2; }\n",
+                 weak[i], i, i);
+        write_file("wk.c", text);
+        CHECK(cc_debug_reload(&vm, p) == 0, "weak function reloads: %d", i);
+        CHECK(eval("wk_pad()") == 2, "the weak function is null: %d", i);
+    }
+
+    CHECK(cc_repl_eval(&vm, "int wk_r(;", NULL) != 0, "bad REPL line refused");
+    CHECK(!vm.compiler.in_type_lookahead, "a refused line leaves no lookahead");
+    CHECK(cc_repl_eval(&vm, "[[gnu::weak]] int wk_rm(void);", NULL) == 0,
+          "weak declaration after a refused line");
+    CHECK(eval("&wk_rm == 0") == 1, "the weak declaration is null");
+}
+
+static void test_reload_keeps_thread_local_static(void) {
+    char *p = write_file(
+        "tls.c", "int tls_bump(void) { static _Thread_local int n; "
+                 "return ++n; }\n");
+    load(p);
+    eval("tls_bump()");
+    CHECK(eval("tls_bump()") == 2, "thread-local static counts");
+    write_file("tls.c", "int tls_bump(void) { static _Thread_local int n; "
+                        "return ++n + 100; }\n");
+    CHECK(cc_debug_reload(&vm, p) == 0, "reload a changed body");
+    CHECK(eval("tls_bump()") == 103, "the thread-local static is kept");
+    size_t tls = vm.tls_template_size;
+    write_file("tls.c", "int tls_bump(void) { static _Thread_local int n; "
+                        "return ++n + 200; }\n");
+    CHECK(cc_debug_reload(&vm, p) == 0, "reload again");
+    CHECK(vm.tls_template_size == tls, "no new thread-local storage");
+    CHECK(eval("tls_bump()") == 204, "still kept");
+}
+
+static void test_reload_defines_extern(void) {
+    char *p = write_file("ex.c", "extern int ex_x;\n"
+                                 "int ex_get(void) { return ex_x; }\n");
+    load(p);
+    write_file("ex.c", "int ex_x = 5;\n"
+                       "int ex_get(void) { return ex_x; }\n");
+    CHECK(cc_debug_reload(&vm, p) == 0, "reload defines the extern");
+    CHECK(eval("ex_get()") == 5, "an unchanged function sees the definition");
+    CHECK(eval("ex_x") == 5, "the variable holds its initializer");
+    eval("ex_x = 9");
+    CHECK(cc_debug_reload(&vm, p) == 0, "reload again");
+    CHECK(eval("ex_get()") == 9, "the live value is kept");
+
+    write_file("ex.c", "int ex_x = 5;\n"
+                       "int *ex_px = &ex_x;\n"
+                       "int ex_get(void) { return ex_x + 1; }\n");
+    CHECK(cc_debug_reload(&vm, p) == 0, "a new pointer to it and a new body");
+    CHECK(eval("*ex_px") == 9 && eval("ex_get()") == 10, "both see one object");
+
+    p = write_file("ey.c", "extern int ey_x;\n"
+                           "int ey_get(void) { return ey_x; }\n");
+    load(p);
+    write_file("ey.c", "long ey_x = 5;\n"
+                       "int ey_get(void) { return ey_x; }\n");
+    CHECK(cc_debug_reload(&vm, p) != 0, "a definition of another type refused");
+    write_file("ey.c", "int ey_x = 5;\n"
+                       "int ey_get(void) { return ey_nowhere(); }\n"
+                       "int ey_nowhere(void);\n");
+    CHECK(cc_debug_reload(&vm, p) != 0, "an undefined function refused");
+    write_file("ey.c", "int ey_x = 7;\n"
+                       "int ey_get(void) { return ey_x; }\n");
+    CHECK(cc_debug_reload(&vm, p) == 0, "defined after a refusal");
+    CHECK(eval("ey_get()") == 7, "the refusal left no value behind");
+
+    p = write_file("ez.c", "extern int *ez_p;\n"
+                           "int ez_get(void) { return ez_p ? *ez_p : -1; }\n");
+    load(p);
+    CHECK(eval("ez_get()") == -1, "the declaration is null");
+    write_file("ez.c", "int ez_y = 3;\n"
+                       "int *ez_p = &ez_y;\n"
+                       "int ez_get(void) { return ez_p ? *ez_p : -1; }\n");
+    CHECK(cc_debug_reload(&vm, p) == 0, "a pointer definition");
+    CHECK(eval("ez_get()") == 3, "its relocation is applied");
+
+    p = write_file("eu.c", "extern int eu_a[];\n"
+                           "int eu_get(void) { return eu_a[2]; }\n");
+    load(p);
+    write_file("eu.c", "int eu_a[3] = {1, 2, 3};\n"
+                       "int eu_get(void) { return eu_a[2]; }\n");
+    CHECK(cc_debug_reload(&vm, p) == 0, "an incomplete array is defined");
+    CHECK(eval("eu_get()") == 3, "the array is initialized in place");
+
+    p = write_file("ew.c", "[[gnu::weak]] extern int ew_x;\n"
+                           "int ew_get(void) { return &ew_x ? ew_x : -1; }\n");
+    load(p);
+    CHECK(eval("ew_get()") == -1, "the weak declaration is null");
+    write_file("ew.c", "int ew_x = 4;\n"
+                       "int ew_get(void) { return &ew_x ? ew_x : -1; }\n");
+    CHECK(cc_debug_reload(&vm, p) == 0, "a weak declaration is defined");
+    CHECK(eval("ew_x") == 4, "the definition holds its value");
+}
+
 static void test_refusals(void) {
     char *p = write_file("b.c", "struct P { int x; };\n"
                                 "int gv = 4;\n"
@@ -955,6 +1063,9 @@ int main(void) {
     test_reload_adds_storage();
     test_reload_sizes_array();
     test_reload_keeps_file_names();
+    test_refused_parse_keeps_weak();
+    test_reload_keeps_thread_local_static();
+    test_reload_defines_extern();
     test_refusals();
     cc_destroy(&vm);
     test_running_program();

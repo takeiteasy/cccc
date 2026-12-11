@@ -4837,6 +4837,20 @@ typedef struct {
            breakpoint evaluator (src/cccc/debugger.c, ticket 113).
 */
 typedef struct {
+    bool                  in_type_lookahead, in_const_gvar_init,
+                          in_bitfield_width, in_generic_assoc;
+    int                   proto_params, dead_code_depth, fn_nesting_depth,
+                          cleanup_scope_depth, brk_cleanup_depth,
+                          cont_cleanup_depth;
+    Obj                  *initializing_var;
+    struct RangeScope    *range;
+    Node                 *current_switch, *gotos, *labels;
+    char                 *brk_label, *cont_label;
+    CleanupChainNode     *cur_cleanup_chain;
+} CcParseTransient;
+
+typedef struct {
+    CcParseTransient transient;
     HashMap       var_map_snap;
     HashMap       tag_map_snap;
     VarScopeNode *vars_head;
@@ -4856,6 +4870,9 @@ typedef struct {
  @param vm The CCCC instance. vm->compiler.scope must be non-NULL.
 */
 CcExprSnapshot cc_expr_snapshot(VirtualMachine *vm);
+CcParseTransient cc_parse_transient_save(VirtualMachine *vm);
+CcParseTransient cc_parse_transient_reset(VirtualMachine *vm);
+void cc_parse_transient_restore(VirtualMachine *vm, const CcParseTransient *t);
 
 /*!
  @brief Free the bucket-array copies taken by cc_expr_snapshot, for a unit
