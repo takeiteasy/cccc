@@ -991,6 +991,11 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
         find_fn_decl(vm, name_str, dn.tok->len,
                      attr->is_static || (is_nested && defines_body), dn.tok);
     Obj *fn           = found.fn;
+    // A file-scope call's definition is parsed again with the program, which
+    // defines the input's own declaration then.
+    if (fn && fn->is_input_splice && defines_body &&
+        vm->compiler.in_preparse_calls)
+        fn = NULL;
     bool adopted      = adopt_hidden_builtin(vm, fn, ty, dn.tok, attr);
     // Save prototype state before the if/else can mutate fn->is_implicit.
     bool had_prior_decl = (fn != NULL) && !fn->is_implicit && !adopted;
