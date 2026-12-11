@@ -50,6 +50,12 @@ int decimal_point_width(void) {
 
 `localeconv` is safe, so this needs no flag; reading a file with `fopen` needs `cccc --comptime-allow=fs prog.c`. A `[[cccc::comptime]]` attribute, a source comment or a `[[cccc::test(flags=...)]]` string cannot grant access, so a cloned project cannot widen its own permissions.
 
+## Threads
+
+With `--comptime-allow=thread`, a thread that comptime code starts is comptime code too: the classes apply to its calls. A comptime call returns only once every thread it started has ended, detached ones included, so a thread that never ends stops the build. When the comptime code fails, its threads end at their next instruction instead.
+
+A program thread that runs while comptime code waits — during a `--watch` or debugger `reload` of a running program — stays program code, with no comptime restrictions.
+
 ## Recording grants in a config
 
 A project can list the classes it needs in its `.cccc.toml` instead of repeating them on every command:

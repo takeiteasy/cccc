@@ -1470,10 +1470,7 @@ typedef struct ExecState {
     FrameAllocs        frame_allocs;
     ComptimeFrames     comptime_frames;
     FrameRecords       frame_records;
-    // Set by the POSIX blocking helpers (posix_util.c) so a thread resuming
-    // from a blocking call gets back its own active thread and TLS.
-    void *gil_active_thread;
-    char *gil_tls_seg;
+    int                comptime_depth;
 } ExecState;
 
 void cccc_exec_state_save(VirtualMachine *vm, ExecState *state);
@@ -1843,6 +1840,11 @@ void cccc_pthread_main_unwinding(VirtualMachine *vm);
 void cccc_pthread_main_park(VirtualMachine *vm);
 void cccc_pthread_main_reclaim(VirtualMachine *vm);
 bool cccc_pthread_any_live(VirtualMachine *vm);
+// The threads a comptime run at `level` started (at that depth or deeper):
+// wait for them to end, or have each end at its next instruction. Call with
+// the GIL held once.
+void cccc_pthread_wait_comptime(VirtualMachine *vm, int level);
+void cccc_pthread_abandon_comptime(VirtualMachine *vm, int level);
 int  cccc_pthread_reap_abandoned(VirtualMachine *vm, unsigned epoch,
                                  int grace_ms);
 void register_signal_functions(VirtualMachine *vm);

@@ -6,6 +6,7 @@
 
 #include <stdlib.h>
 #include <threads.h>
+#include <time.h>
 
 _Thread_local int tl_n = 40;
 _Thread_local int tl_bumps;
@@ -154,6 +155,34 @@ Node *ct_thread_copy(void) {
     return MakeIntLiteral(seen * 1000 + tl_own);
 }
 
+[[cccc::comptime]]
+int *ct_flag(void) {
+    static int flag;
+    return &flag;
+}
+
+[[cccc::comptime]]
+int ct_late(void *arg) {
+    (void)arg;
+    struct timespec d = {0, 20000000};
+    thrd_sleep(&d, NULL);
+    *ct_flag() = 1;
+    return 0;
+}
+
+[[cccc::comptime]]
+Node *ct_detach_late(void) {
+    thrd_t t;
+    thrd_create(&t, ct_late, NULL);
+    thrd_detach(t);
+    return MakeIntLiteral(*ct_flag());
+}
+
+[[cccc::comptime]]
+Node *ct_flag_now(void) {
+    return MakeIntLiteral(*ct_flag());
+}
+
 [[cccc::test]]
 void test_comptime_reads_thread_local(void) {
     AssertEq(tl_read(), 42);
@@ -189,4 +218,10 @@ void test_comptime_threads_interleave_frames(void) {
 void test_comptime_thread_has_its_own_thread_local(void) {
     AssertEq(ct_thread_copy(), 40099);
     AssertEq(tl_own, 40);
+}
+
+[[cccc::test]]
+void test_comptime_call_waits_for_a_detached_thread(void) {
+    AssertEq(ct_detach_late(), 0);
+    AssertEq(ct_flag_now(), 1);
 }

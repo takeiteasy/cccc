@@ -20,11 +20,13 @@
 // Host-side test for cc_debug_reload: a file loaded into a REPL session is
 // edited on disk and reloaded.
 
+#include "comptime_policy.h"
 #include "internal.h"
 
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 static int failed = 0;
@@ -518,6 +520,132 @@ static void test_running_program_thread_local(void) {
     int rc = cc_run_at(&vm, (Pc)vm.text_seg[0], 0, NULL);
     CHECK(rc == 65, "program result %d", rc);
     cc_destroy(&vm);
+}
+
+// A program thread that wakes while a reload's comptime code waits on a thread
+// of its own runs as program code: it returns through the frames it entered
+// before the reload.
+#define PARKED_WORKER(f_body)                                                  \
+    "#include <threads.h>\n"                                                   \
+    "#include <time.h>\n"                                                      \
+    "int parked_hook(void);\n"                                                 \
+    "mtx_t m;\n"                                                               \
+    "volatile int parked;\n"                                                   \
+    "[[cccc::comptime]] int ct_nap(void *p) {\n"                               \
+    "  struct timespec d = {0, 50000000};\n"                                   \
+    "  thrd_sleep(&d, 0);\n"                                                   \
+    "  return 7;\n"                                                            \
+    "}\n"                                                                      \
+    "[[cccc::comptime]] Node *ct_join(void) {\n"                               \
+    "  thrd_t t;\n"                                                            \
+    "  int r = 0;\n"                                                           \
+    "  thrd_create(&t, ct_nap, 0);\n"                                          \
+    "  thrd_join(t, &r);\n"                                                    \
+    "  return MakeIntLiteral(r);\n"                                            \
+    "}\n"                                                                      \
+    "int f(void) { return " f_body "; }\n"                                     \
+    "int inner(void) { parked = 1; mtx_lock(&m); mtx_unlock(&m); return 5; }\n" \
+    "int outer(void *p) { return inner() + 1; }\n"                             \
+    "int main(void) {\n"                                                       \
+    "  thrd_t w;\n"                                                            \
+    "  int r = 0;\n"                                                           \
+    "  mtx_init(&m, mtx_plain);\n"                                             \
+    "  mtx_lock(&m);\n"                                                        \
+    "  thrd_create(&w, outer, 0);\n"                                           \
+    "  while (!parked) thrd_yield();\n"                                        \
+    "  mtx_unlock(&m);\n"                                                      \
+    "  parked_hook();\n"                                                       \
+    "  thrd_join(w, &r);\n"                                                    \
+    "  return r * 10 + f();\n"                                                 \
+    "}\n"
+
+static int parked_hook(void) {
+    write_file("parked.c", PARKED_WORKER("ct_join()"));
+    CHECK(cc_debug_reload(&vm, hook_path) == 0,
+          "reload while a program thread is parked");
+    return 0;
+}
+
+static void test_parked_thread_during_comptime(void) {
+    pid_t child = fork();
+    if (child == 0) {
+        alarm(30);
+        hook_path = write_file("parked.c", PARKED_WORKER("0"));
+        cc_init(&vm, 0);
+        init_mode_macros(&vm);
+        register_stdlib_functions(&vm);
+        register_threads_functions(&vm);
+        vm.comptime_allow = 1u << CT_THREAD;
+        cc_register_cfunc(&vm, "parked_hook", (void *)parked_hook, 0, 0);
+
+        Token *tok    = cc_preprocess(&vm, hook_path);
+        Obj   *prog   = cc_parse(&vm, tok);
+        Obj   *merged = cc_link_progs(&vm, &prog, 1);
+        cc_expand_macros(&vm, merged);
+        cc_compile(&vm, merged);
+
+        // The worker returns 6; f() is the comptime thread's 7.
+        int rc = cc_run_at(&vm, (Pc)vm.text_seg[0], 0, NULL);
+        CHECK(rc == 67, "program result %d", rc);
+        cc_destroy(&vm);
+        _exit(failed);
+    }
+    int status = -1;
+    CHECK(child > 0 && waitpid(child, &status, 0) == child && status == 0,
+          "a parked program thread during comptime (status %d)", status);
+}
+
+// A failed comptime run does not wait for its threads: each ends at its next
+// instruction.
+#define ABANDONED(f_body)                                                      \
+    "#include <threads.h>\n"                                                   \
+    "int abandon_hook(void);\n"                                                \
+    "[[cccc::comptime]] int ct_spin(void *p) { for (;;) thrd_yield(); }\n"     \
+    "[[cccc::comptime]] Node *ct_fail(void) {\n"                               \
+    "  thrd_t t;\n"                                                            \
+    "  thrd_create(&t, ct_spin, 0);\n"                                         \
+    "  GetType(\"nope\");\n"                                                   \
+    "  return MakeIntLiteral(1);\n"                                            \
+    "}\n"                                                                      \
+    "int f(void) { return " f_body "; }\n"                                     \
+    "int main(void) { abandon_hook(); return f(); }\n"
+
+static int abandon_hook(void) {
+    write_file("abandon.c", ABANDONED("ct_fail()"));
+    CHECK(cc_debug_reload(&vm, hook_path) != 0, "the comptime error refuses");
+    CHECK(vm.comptime_abandoned == 1, "its thread is abandoned");
+    return 0;
+}
+
+static void test_failed_comptime_abandons_threads(void) {
+    pid_t child = fork();
+    if (child == 0) {
+        alarm(30);
+        hook_path = write_file("abandon.c", ABANDONED("3"));
+        cc_init(&vm, 0);
+        init_mode_macros(&vm);
+        register_stdlib_functions(&vm);
+        register_threads_functions(&vm);
+        vm.comptime_allow = 1u << CT_THREAD;
+        cc_register_cfunc(&vm, "abandon_hook", (void *)abandon_hook, 0, 0);
+
+        Token *tok    = cc_preprocess(&vm, hook_path);
+        Obj   *prog   = cc_parse(&vm, tok);
+        Obj   *merged = cc_link_progs(&vm, &prog, 1);
+        cc_expand_macros(&vm, merged);
+        cc_compile(&vm, merged);
+
+        int rc = cc_run_at(&vm, (Pc)vm.text_seg[0], 0, NULL);
+        CHECK(rc == 3, "the program keeps its old f: %d", rc);
+        for (int i = 0; i < 2000 && vm.comptime_abandoned; i++)
+            usleep(1000);
+        CHECK(vm.comptime_abandoned == 0, "the abandoned thread ended");
+        cc_destroy(&vm);
+        _exit(failed);
+    }
+    int status = -1;
+    CHECK(child > 0 && waitpid(child, &status, 0) == child && status == 0,
+          "a failed comptime run abandons its threads (status %d)", status);
 }
 
 // The comptime code is regenerated for each expansion, so a reload or fix can
@@ -1199,6 +1327,8 @@ int main(void) {
     cc_destroy(&vm);
     test_running_program();
     test_running_program_thread_local();
+    test_parked_thread_during_comptime();
+    test_failed_comptime_abandons_threads();
     test_comptime();
     test_comptime_runtime_globals();
     test_comptime_state();

@@ -607,10 +607,12 @@ dispatch:
                 _jump();
             _still_pending = true;
         }
-        /* #1585: a thread of an abandoned test ends here. While one is being
-           reaped every other thread keeps the request alive, in case the
-           thread it is aimed at runs next. */
-        if (__builtin_expect(vm->abandon_epoch != 0, 0)) {
+        /* #1585: a thread of an abandoned test or failed comptime run ends
+           here. While one is being reaped every other thread keeps the
+           request alive, in case the thread it is aimed at runs next. */
+        if (__builtin_expect(vm->abandon_epoch != 0 ||
+                                 vm->comptime_abandoned != 0,
+                             0)) {
             if (cccc_pthread_should_abandon(vm)) {
                 cccc_thread_exit_begin();
                 vm->regs[REG_A0] = 0;
@@ -857,6 +859,7 @@ void cccc_exec_state_save(VirtualMachine *vm, ExecState *state) {
     state->frame_allocs    = vm->frame_allocs;
     state->comptime_frames = vm->comptime_frames;
     state->frame_records   = vm->dbg.frame_records;
+    state->comptime_depth  = vm->comptime_depth;
 }
 
 void cccc_exec_state_restore(VirtualMachine *vm, const ExecState *state) {
@@ -875,6 +878,7 @@ void cccc_exec_state_restore(VirtualMachine *vm, const ExecState *state) {
     vm->frame_allocs    = state->frame_allocs;
     vm->comptime_frames = state->comptime_frames;
     vm->dbg.frame_records = state->frame_records;
+    vm->comptime_depth    = state->comptime_depth;
 }
 
 int cccc_exec_state_alloc_stack(VirtualMachine *vm, ExecState *state) {
@@ -2503,6 +2507,11 @@ static void fenv_barrier_end(int saved_round) {
 
 int cc_run_comptime(VirtualMachine *vm, Pc entry, CcRunSetup setup,
                     void *setup_data, long long *ret, bool *failed) {
+    // A compile-time run holds no GIL; a thread the comptime code starts
+    // hands it back and forth. Everything below is the running thread's.
+    bool took_gil = !cccc_gil_held(vm);
+    if (took_gil)
+        cccc_gil_acquire(vm);
     Pc         saved_pc = vm->pc;
     long long *saved_sp = vm->sp;
     long long *saved_bp = vm->bp;
@@ -2543,14 +2552,7 @@ int cc_run_comptime(VirtualMachine *vm, Pc entry, CcRunSetup setup,
     vm->vm_profile_in_comptime = vm->vm_profile_comptime != NULL;
     int saved_frames_base      = vm->comptime_frames.base;
     vm->comptime_frames.base   = vm->comptime_frames.len;
-    // TODO(#231): one depth per VM, so a program thread resumed while comptime
-    // code waits runs as comptime code; make it per thread (ExecState).
-    vm->comptime_depth++;
-    // A compile-time run holds no GIL; a thread the comptime code starts
-    // hands it back and forth.
-    bool took_gil = !cccc_gil_held(vm);
-    if (took_gil)
-        cccc_gil_acquire(vm);
+    int level                  = ++vm->comptime_depth;
 
     // A builtin's compile error longjmps out of the comptime code. The program
     // may be paused below it, so put everything back first.
@@ -2573,8 +2575,11 @@ int cc_run_comptime(VirtualMachine *vm, Pc entry, CcRunSetup setup,
         heap_marks_truncate_to(vm, base_sp);
     }
     vm->error_jmp_buf = outer;
-    if (took_gil)
-        cccc_gil_release_to(vm, 0);
+    // The compiler goes on using the VM once this returns.
+    if (*failed)
+        cccc_pthread_abandon_comptime(vm, level);
+    else
+        cccc_pthread_wait_comptime(vm, level);
     vm->comptime_depth--;
     vm->comptime_frames.len    = vm->comptime_frames.base;
     vm->comptime_frames.base   = saved_frames_base;
@@ -2594,6 +2599,8 @@ int cc_run_comptime(VirtualMachine *vm, Pc entry, CcRunSetup setup,
     vm->compiler.current_fn = saved_current_fn;
     vm->current_tls_seg     = saved_tls_seg;
     vm->current_tls_size    = saved_tls_size;
+    if (took_gil)
+        cccc_gil_release_to(vm, 0);
     return eval_rc;
 }
 

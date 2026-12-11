@@ -3918,9 +3918,13 @@ struct VirtualMachine {
     int    enable_ffi_type_checking;
 
     // Comptime native-call policy: classes granted by --comptime-allow
-    // (ComptimeClass bits) and how many comptime vm_eval calls are active.
+    // (ComptimeClass bits) and how many comptime vm_eval calls the running
+    // thread is inside (saved with its ExecState; a thread comptime code
+    // starts begins at its creator's depth).
     unsigned               comptime_allow;
     int                    comptime_depth;
+    // Comptime threads abandoned by a failed run that have not yet exited.
+    int                    comptime_abandoned;
     const ComptimeVmHooks *comptime_hooks;
     void
         *comptime_registry; // handle and host-pointer maps, see comptime_args.c

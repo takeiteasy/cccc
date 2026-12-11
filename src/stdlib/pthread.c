@@ -61,7 +61,9 @@ struct ThreadRecord {
     // or of vm->ct_tls_template when comptime code made the thread)
     char  *tls_seg;
     size_t tls_size;
-    bool   tls_comptime;
+    // The creator's comptime depth (0 for a program thread).
+    int    comptime_level;
+    bool   comptime_abandoned; // counted in vm->comptime_abandoned
     // Set when THIS thread called pthread_exit()/thrd_exit() itself (as
     // opposed to just returning from its start function). Only meaningful
     // for the main thread's record today: cc_run (vm.c) checks it after
@@ -259,6 +261,34 @@ bool cccc_pthread_any_live(VirtualMachine *vm) {
     return false;
 }
 
+static bool comptime_thread_live(VirtualMachine *vm, int level) {
+    for (ThreadRecord *rec = vm->thread_records; rec; rec = rec->next)
+        if (!rec->exited && rec->comptime_level >= level)
+            return true;
+    return false;
+}
+
+void cccc_pthread_wait_comptime(VirtualMachine *vm, int level) {
+    while (comptime_thread_live(vm, level)) {
+        GilPause pause;
+        save_and_release_gil(vm, &pause);
+        usleep(1000);
+        acquire_and_restore_gil(vm, &pause);
+    }
+}
+
+void cccc_pthread_abandon_comptime(VirtualMachine *vm, int level) {
+    for (ThreadRecord *rec = vm->thread_records; rec; rec = rec->next) {
+        if (rec->exited || rec->comptime_level < level ||
+            rec->comptime_abandoned)
+            continue;
+        rec->abandoned          = 1;
+        rec->comptime_abandoned = true;
+        vm->comptime_abandoned++;
+        _cccc_any_pending = 1;
+    }
+}
+
 static void free_thread_record(ThreadRecord *rec) {
     if (!rec)
         return;
@@ -424,6 +454,8 @@ static void *vm_thread_start(void *arg) {
     if (!rec->exited_via_pthread_exit)
         rec->retval = (void *)vm->regs[REG_A0];
     rec->exited = 1;
+    if (rec->comptime_abandoned)
+        vm->comptime_abandoned--;
     // Run TSS destructors here, before anything below unwinds this thread's
     // VM context -- this is the only point where active_thread == rec,
     // current_tls_seg == rec->tls_seg, and sp/bp are still the worker's, all
@@ -479,12 +511,12 @@ static long long wrap_pthread_create(long long threadp, long long start_fn,
     // Per-thread TLS copy initialised from the creator's template.
     // posix_memalign, not malloc: LDTLS3 needs the base itself aligned, not
     // just the offset into it.
-    rec->tls_comptime =
-        (vm->ct_tls_seg && vm->current_tls_seg == vm->ct_tls_seg) ||
-        (t_self_rec && t_self_rec->tls_comptime);
-    const char *tmpl  = rec->tls_comptime ? vm->ct_tls_template : vm->tls_template;
-    rec->tls_size     = rec->tls_comptime ? vm->ct_tls_template_size
-                                          : vm->tls_template_size;
+    rec->comptime_level        = vm->comptime_depth;
+    rec->exec.comptime_depth   = vm->comptime_depth;
+    bool        comptime       = rec->comptime_level != 0;
+    const char *tmpl  = comptime ? vm->ct_tls_template : vm->tls_template;
+    rec->tls_size     = comptime ? vm->ct_tls_template_size
+                                 : vm->tls_template_size;
     if (rec->tls_size > 0) {
         rec->tls_seg = NULL;
         if (posix_memalign((void **)&rec->tls_seg, CCCC_MAX_DATA_ALIGN,
