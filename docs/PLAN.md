@@ -98,9 +98,31 @@ The cut detectors (dangling stack pointers, use-after-free, bounds, overflow, un
 
 A SLIME + SBCL style workflow on a running VM, local or over a socket: an editor connects to a live program, recompiles single definitions into it, and uses the REPL, debugger restarts, inspector, cross-references (who calls, who references), macro and pass expansion, and `trace` against it. Images save and restore like `save-lisp-and-die`: the VM's heap, globals and bytecode go to a file and start again later. Builds on `--watch`/reload, the REPL, the debugger and reflection; needs a wire protocol, a side thread serving it, and a way to snapshot or refuse host pointers and FFI handles. Changing the layout of a type with live instances is rejected.
 
+### Ideas
+
+Not planned; notes only.
+
+**Directives from macro expansion.** C23 6.10.5.4 stops expanded tokens from acting as a directive, so a macro reaches one through `_Pragma`: built-in `#pragma cccc include`, `define` and `undef` rows in `BUILTIN_PRAGMAS`, which makes an X-macro of headers plain C.
+
+```c
+#define STR(x) #x
+#define INC(h) _Pragma(STR(cccc include h))
+#define HEADERS(X) X(<stdio.h>) X("mylib.h")
+HEADERS(INC)
+```
+
+- They are built-in rows because comptime pragma handlers run after preprocessing ([^pp-handlers]), too late to add macros.
+- Each takes effect from the token after its `_Pragma`, the rest of the same expansion included.
+- No conditionals: a generated `#if`/`#endif` could leave a conditional unbalanced across expansions.
+- `_Pragma` currently drops a handler's result; `include` needs it to splice the returned tokens before the rest of the stream.
+- `include` goes through `include_file`, so `#pragma once`, guards, `--watch` and the build cache track it. Under `-c=native` it should be re-emitted as an `#include` line, not inlined.
+- It adds to the built-in `#pragma cccc` set the libraries are meant to shrink; a preprocess-time handler seam is the alternative.
+
 ## Open questions
 
 | Question | Options |
 |---|---|
 | When to rewrite the preprocessor, parser and AST | Decided per subsystem by the size of the rewrite: small ones during m1 alongside the seams, large ones after m1 |
 | Diagnostics on lowered output | `#line` mapping, or cccc's own checks |
+
+[^pp-handlers]: The preprocessor leaves a marker for a user pragma (`mark_pragma_use`, `src/core/preprocess.c`), and the expansion pass in `src/cccc/syntax.c` runs the handler.
