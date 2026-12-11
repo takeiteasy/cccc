@@ -807,6 +807,34 @@ static void test_condition_comptime(void) {
     CHECK(eval("ct_live()") == 7, "live code untouched");
 }
 
+// A condition expands the session's macros and cannot change them.
+static void test_condition_macro(void) {
+    decl("#define CM_FOUR 4");
+    decl("#define CM_SQ(v) ((v) * (v))");
+    Pc in;
+    decl_fn("cm_f", &in, NULL);
+
+    int b = cond_bp(in, "x == CM_FOUR");
+    eval("cm_f(3)");
+    CHECK(vm.dbg.breakpoints[b].hit_count == 0, "false macro condition");
+    eval("cm_f(4)");
+    CHECK(vm.dbg.breakpoints[b].hit_count == 1, "object-like macro: %d",
+          vm.dbg.breakpoints[b].hit_count);
+    cc_remove_breakpoint(&vm, b);
+
+    b = cond_bp(in, "CM_SQ(x) == 16");
+    eval("cm_f(4)");
+    CHECK(vm.dbg.breakpoints[b].hit_count == 1, "function-like macro: %d",
+          vm.dbg.breakpoints[b].hit_count);
+    cc_remove_breakpoint(&vm, b);
+
+    b = cond_bp(in, "#define CM_FOUR 5");
+    CHECK(eval("cm_f(4)") == 4, "the program runs on");
+    CHECK(vm.dbg.breakpoints[b].cond_compile_failed, "a directive fails");
+    cc_remove_breakpoint(&vm, b);
+    CHECK(eval("CM_FOUR") == 4, "the directive left the table alone");
+}
+
 // A wrapper that only reads program state gives back its string literals; one
 // that could leave an address behind keeps them.
 static void test_confined_data(void) {
@@ -1141,6 +1169,7 @@ int main(void) {
     test_reclaim();
     test_condition_stale_tag();
     test_condition_trailing_tokens();
+    test_condition_macro();
     test_condition_comptime();
     test_confined_data();
     test_confined_text();

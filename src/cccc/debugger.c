@@ -1649,17 +1649,13 @@ static Obj *debugger_compile_expr_at_file_scope(VirtualMachine *vm,
     if (!debugger_frame_var(vm))
         return NULL;
 
-    char buf[512];
-    snprintf(buf, sizeof(buf), "%s\n", src);
-    File temp_file = {.name         = "<condition>",
-                      .file_no      = 0,
-                      .contents     = buf,
-                      .display_name = NULL,
-                      .line_delta   = 0};
-
     // A parse or codegen error longjmps here instead of into the caller's
     // handler (the REPL's, or the program's).
     CcExprSnapshot snap = cc_expr_snapshot(vm);
+    // A directive or _Pragma in the expression must not reach the program's
+    // macro table.
+    CcPreprocessorState pp        = cc_preprocessor_save(vm);
+    volatile bool       pp_active = true;
     jmp_buf        jb;
     jmp_buf       *saved_jmp_buf = vm->error_jmp_buf;
     Scope         *saved_scope        = vm->compiler.scope;
@@ -1673,11 +1669,9 @@ static Obj *debugger_compile_expr_at_file_scope(VirtualMachine *vm,
     cc_session_comptime_begin(vm);
 
     if (setjmp(jb) == 0) {
-        Token *tok = tokenize(vm, &temp_file);
-        if (!tok)
-            error("failed to tokenize the expression");
-        // TODO(#235): not preprocessed, so a #define macro is not expanded.
-        convert_pp_tokens(vm, tok);
+        Token *tok = cc_session_preprocess(vm, "<condition>", src);
+        cc_preprocessor_restore(vm, pp);
+        pp_active = false;
 
         for (Obj *obj = vm->compiler.globals; obj; obj = obj->next)
             debugger_add_condition_scope_var(&condition_scope.vars, obj);
@@ -1742,6 +1736,8 @@ static Obj *debugger_compile_expr_at_file_scope(VirtualMachine *vm,
 
     vm->error_jmp_buf  = saved_jmp_buf;
     vm->compiler.scope = saved_scope;
+    if (pp_active)
+        cc_preprocessor_restore(vm, pp);
     cc_session_comptime_end(vm);
     debugger_free_condition_scope(scope_vars);
     hashmap_deinit_borrowed(&parse_scope.var_map);

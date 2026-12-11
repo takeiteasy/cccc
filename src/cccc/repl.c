@@ -514,8 +514,8 @@ void cc_expr_snapshot_restore(VirtualMachine *vm, CcExprSnapshot *snap) {
     cc_storage_rollback(vm, snap->tls_size, snap->unsized_slots);
 }
 
-static Token *repl_preprocess(VirtualMachine *vm, const char *name,
-                              const char *text) {
+Token *cc_session_preprocess(VirtualMachine *vm, const char *name,
+                             const char *text) {
     Token *tok = tokenize_string(vm, name, text);
     if (vm->compiler.skip_preprocess) {
         cc_finish_pp_tokens(vm, tok);
@@ -650,7 +650,7 @@ static void repl_cmd_type(VirtualMachine *vm, char *arg) {
 
     cc_session_comptime_begin(vm);
     if (setjmp(jb) == 0) {
-        Token *tok = repl_preprocess(vm, "<repl:type>", arg);
+        Token *tok = cc_session_preprocess(vm, "<repl:type>", arg);
         if (vm->compiler.macro_fns != fns || vm->compiler.comptime_vars != vars)
             error_tok(vm, tok, ":type takes an expression, not a definition");
         Token *rest;
@@ -788,7 +788,7 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
             expand_macros
                 ? cc_expand_macros_only(
                       vm, tokenize_string(vm, repl_unit_name, text))
-                : repl_preprocess(vm, repl_unit_name, text);
+                : cc_session_preprocess(vm, repl_unit_name, text);
 
         if ((vm->compiler.macro_fns != old_fns ||
              vm->compiler.comptime_vars != old_vars) &&

@@ -4585,6 +4585,14 @@ void cc_expand_macros(VirtualMachine *vm, Obj *prog);
 bool cc_session_expand_macros(VirtualMachine *vm, Obj *old_head, Node **expr);
 
 /*!
+ @brief Tokenize and preprocess one piece of session text (a REPL line, a
+        debugger expression) against the session's live macro table.
+ @param name The file name diagnostics show.
+*/
+Token *cc_session_preprocess(VirtualMachine *vm, const char *name,
+                             const char *text);
+
+/*!
  @brief Let comptime code run during a REPL unit or reload.
  @details The comptime code is generated above the live code the first time any
           of it runs, and runs on top of the live stack.
