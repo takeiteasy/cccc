@@ -1845,6 +1845,9 @@ struct Obj {
     // A static or constexpr global named before the parse, which its runtime
     // definition has yet to take over.
     bool is_runtime_forward      : 1;
+    // The input's own declaration, parsed into its file scope because a
+    // file-scope call named it.
+    bool is_input_splice         : 1;
     bool is_tls                  : 1;
     // Codegen materialized this global's storage address. Distinct from
     // is_used, which the parser sets on any identifier lookup including

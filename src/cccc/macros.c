@@ -1236,6 +1236,9 @@ static bool comptime_index_splice(VirtualMachine *vm, HashMap *map,
         decl->state                  = previous;
         if (ok)
             demote_to_forward(vm, globals_before);
+    } else if (ok && own && vm->compiler.runtime_file_scope) {
+        for (Obj *o = vm->compiler.globals; o != globals_before; o = o->next)
+            o->is_input_splice = true;
     }
     if (!ok) {
         vm->compiler.globals = globals_before;
@@ -4794,17 +4797,35 @@ Token *cc_find_comptime_call(VirtualMachine *vm, Token *from, Token *to) {
     return NULL;
 }
 
+static void drain_object(VirtualMachine *vm, Obj *o, Token *site) {
+    cc_record_emit_object(vm, o);
+    obj_fn_mut(vm, o)->gen_site  = site;
+    obj_fn_mut(vm, o)->gen_input = vm->compiler.cur_input;
+    o->next                      = vm->compiler.macro_globals;
+    vm->compiler.macro_globals   = o;
+}
+
 // Moves what has been declared since `stop` into macro_globals.
 static void drain_generated(VirtualMachine *vm, Obj *stop, Token *site) {
     Obj *o = vm->compiler.globals;
     while (o && o != stop) {
         Obj *next_obj = o->next;
-        cc_record_emit_object(vm, o);
-        obj_fn_mut(vm, o)->gen_site  = site;
-        obj_fn_mut(vm, o)->gen_input = vm->compiler.cur_input;
-        o->next                      = vm->compiler.macro_globals;
-        vm->compiler.macro_globals   = o;
-        o                            = next_obj;
+        drain_object(vm, o, site);
+        o = next_obj;
+    }
+    vm->compiler.globals = stop;
+}
+
+// Drops what has been declared since `stop`, except the input's own
+// declarations, which move into macro_globals as drain_generated would: the
+// parse of the input completes those.
+static void discard_generated(VirtualMachine *vm, Obj *stop, Token *site) {
+    Obj *o = vm->compiler.globals;
+    while (o && o != stop) {
+        Obj *next_obj = o->next;
+        if (o->is_input_splice)
+            drain_object(vm, o, site);
+        o = next_obj;
     }
     vm->compiler.globals = stop;
 }
@@ -5096,21 +5117,13 @@ static void scan_and_execute_global_calls(VirtualMachine *vm,
                         // compound_stmt adds declarations as side effects so
                         // block->body may be NULL; use tok-level injection.
                         //
-                        // #1034: the splice decision must be made *before* the
-                        // globals drain below, not after -- the objects this
-                        // macro call just built while evaluating block_result
-                        // (globals_before..vm->compiler.globals) are the *same*
-                        // declarations the re-parse below is about to produce
-                        // again from source text. Draining them into
-                        // macro_globals unconditionally (the old order) left
-                        // both copies in the merged program (main.c), so
-                        // -c=native/-c=generated emitted two conflicting
-                        // prototypes/bodies per generated function -- the VM
-                        // silently tolerated the duplicate Obj chain, so this
-                        // only ever showed up downstream. When splicing,
-                        // discard this call's generated objects entirely
-                        // (rewind vm->compiler.globals, skip the drain) and
-                        // let the re-parse be the sole source of truth.
+                        // The objects this call built while evaluating
+                        // block_result are the declarations the re-parse
+                        // produces again from source, so they are discarded
+                        // rather than drained (draining both copies emits two
+                        // conflicting definitions under -c=native). The
+                        // input's own declarations the block named are kept:
+                        // the parse binds their definitions to those Objs.
                         if (block_result && block_result->kind == ND_BLOCK &&
                             block_result->tok &&
                             block_result->tok->kind != TK_EOF &&
@@ -5130,7 +5143,7 @@ static void scan_and_execute_global_calls(VirtualMachine *vm,
                                 body_last = t;
                             }
                             if (body_last) {
-                                vm->compiler.globals = globals_before;
+                                discard_generated(vm, globals_before, tok);
                                 body_last->next      = next_tok;
                                 if (prev)
                                     prev->next = body_first;

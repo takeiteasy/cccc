@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: a block that a file-scope call generates can call a function the program defines, or one an earlier call generated behind a prototype, instead of failing with "undefined function".
+
 - Fixed: a static initializer that takes the address of a thread-local, or of one's element or member, is refused as not a constant instead of pointing at the wrong memory, and a declaration of an object that disagrees with an earlier one about `thread_local` is an error.
 
 - Fixed: a thread started by comptime code that is still asleep when cccc exits is given a moment to stop and, if it has not, exits when it wakes, instead of resuming on freed memory and leaking the mutexes the program never destroyed.
