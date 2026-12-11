@@ -3184,17 +3184,27 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                 // yields the shared box pointer (copied verbatim, same as
                 // the enc_idx branch above); for a plain capture it yields
                 // the value itself.
-                Obj *anc_owner = NULL;
+                Obj *anc_owner   = NULL;
+                Obj *block_owner = NULL;
                 if (enc_idx < 0 && cap->is_local &&
                     ctx->current_fn->is_nested && !ctx->current_fn->is_block &&
                     !nested_var_is_own(ctx->current_fn, cap)) {
                     for (Obj *anc = obj_fn(ctx->current_fn)->parent_fn; anc;
-                         anc      = obj_fn(anc)->parent_fn)
+                         anc      = obj_fn(anc)->parent_fn) {
                         if (nested_var_is_own(anc, cap)) {
                             anc_owner = anc;
                             break;
                         }
+                        // A block ancestor already captured it into its
+                        // descriptor; the chase ends there.
+                        if (anc->is_block) {
+                            block_owner = anc;
+                            break;
+                        }
+                    }
                 }
+                int block_idx =
+                    block_owner ? block_capture_index(block_owner, cap) : -1;
                 int anc_idx = -1;
                 if (anc_owner) {
                     for (int i = 0; i < ctx->nested_envs_len; i++)
@@ -3217,6 +3227,11 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                     // value itself.
                     fprintf(f, "((%s *)__static_link)->__cap%d", enc_env,
                             enc_idx);
+                } else if (block_idx >= 0) {
+                    fprintf(f, "%s->__cap%d",
+                            block_ancestor_desc_ptr_expr(
+                                vm, ctx, ctx->current_fn, block_owner),
+                            block_idx);
                 } else if (anc_owner && anc_idx >= 0) {
                     fprintf(f, "(*%s->__uv%d)",
                             nested_env_ptr_expr(vm, ctx, ctx->current_fn,

@@ -318,6 +318,14 @@ typedef struct {
     int         patch_seq;
     // -c=generated: template instances and their hidden constants that
     // generated code reaches.
+    // Names a replayed header's static is renamed from, wrapped around that
+    // header's `#include` as `#define old new` ... `#undef old`.
+    struct HeaderRename {
+        const char *path_key;
+        const char *old_name;
+        const char *new_name;
+    } *header_renames;
+    int header_renames_len;
 } SerializeContext;
 
 // ========== Cross-file forward declarations ==========

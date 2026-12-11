@@ -7,6 +7,10 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: under `-c=native`, a block inside a nested function that is inside another nested function and a block can capture a variable (including a `__block` one) of an outer function, as in the VM. It was an undeclared identifier.
+
+- Fixed: under `-c=native`, two inputs may include different headers that define a `static` object or function of the same name. The later header's definition is renamed instead of failing as a redefinition.
+
 - Fixed: under `-c=native`, each input has its own copy of a `static` object defined in a shared header, as in the VM, instead of one object shared by every input. A header `static` function that uses one, or has a `static` local, is copied per input too.
 
 - Fixed: in the VM, a nested function reads and writes its parent's by-value struct, union or `_Complex` parameter and its `__block` variables instead of reading garbage or crashing. A block literal captures a `_Complex` parameter, and a `__block` variable reached through a block, a nested function and another block, the same way.

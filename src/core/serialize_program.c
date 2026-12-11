@@ -889,6 +889,37 @@ static void split_header_statics_per_input(VirtualMachine *vm, Obj *prog,
             changed = true;
         }
     }
+
+    // Two different headers defining the same static: the later header keeps
+    // its text, and a macro around its replayed `#include` renames it.
+    HashMap first_path = {0}, renamed = {0};
+    for (Obj *obj = prog; obj; obj = obj->next) {
+        const char *key = hashmap_get_int(&pi.cand, (long long)(intptr_t)obj);
+        if (!key || obj->is_per_input_static)
+            continue;
+        const char *path = strchr(key, '\n') + 1;
+        const char *seen = hashmap_get(&first_path, obj->name);
+        if (!seen) {
+            hashmap_put_borrowed(&first_path, obj->name, (void *)path);
+            continue;
+        }
+        if (!strcmp(seen, path))
+            continue;
+        const char *new_name = hashmap_get(&renamed, key);
+        if (!new_name) {
+            new_name = arena_format(vm, "%s__cccc_dup%d", obj->name,
+                                    ctx->anon_global_counter++);
+            hashmap_put_borrowed(&renamed, key, (void *)new_name);
+            ctx->header_renames =
+                realloc(ctx->header_renames, sizeof(*ctx->header_renames) *
+                                                 (ctx->header_renames_len + 1));
+            ctx->header_renames[ctx->header_renames_len++] =
+                (struct HeaderRename){path, obj->name, new_name};
+        }
+        serialize_rename_global(obj, (char *)new_name);
+    }
+    hashmap_deinit_borrowed(&first_path);
+    hashmap_deinit_borrowed(&renamed);
     hashmap_deinit(&pi.cand);
     hashmap_deinit(&pi.keeper);
     hashmap_deinit(&pi.forced);
@@ -6511,7 +6542,16 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
             continue;
         if (resolved)
             prelude_emit(f, &ctx, &prelude, resolved);
+        const char *replay_key =
+            resolved ? cc_canonical_path_key(vm, resolved) : NULL;
+        for (int r = 0; replay_key && r < ctx.header_renames_len; r++)
+            if (!strcmp(ctx.header_renames[r].path_key, replay_key))
+                fprintf(f, "#define %s %s\n", ctx.header_renames[r].old_name,
+                        ctx.header_renames[r].new_name);
         fprintf(f, "%s\n", line);
+        for (int r = 0; replay_key && r < ctx.header_renames_len; r++)
+            if (!strcmp(ctx.header_renames[r].path_key, replay_key))
+                fprintf(f, "#undef %s\n", ctx.header_renames[r].old_name);
         if (line_is_define_or_undef_directive(line))
             macro_lines[macro_lines_len++] = line;
         if (resolved)
@@ -6520,6 +6560,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
     prelude_check(vm, &prelude);
     undef_live_user_macros(f, macro_lines, macro_lines_len);
     free(macro_lines);
+    free(ctx.header_renames);
     hashmap_deinit(&candidate_index);
     hashmap_foreach(&prelude.reach, prelude_free_reach, NULL);
     hashmap_deinit(&prelude.reach);

@@ -31,6 +31,8 @@ An included file that supplies function bodies (a `.c` amalgamation, or a header
 
 Each input has its own copy of a header's `static` objects, as in the VM. The output keeps the replayed header's definition for one input and prints a renamed copy (`h__cccc_dup0`) for each other input, with the same initializer. A header `static` function that uses such an object, or has a `static` local, gets its own renamed copy per input too; one that uses no static state stays the single replayed copy.
 
+Two different headers that define a `static` of the same name can be included by different inputs. The output wraps the later header's replayed `#include` in `#define h h__cccc_dup0` and `#undef h`, so its definition takes the new name. A struct member, label or parameter of that name inside the header is renamed too, and a use of that member outside the header then fails in the host compiler.
+
 ## Headers that call back into your code
 
 A header configured by macros can call your functions or statics from its bodies:
