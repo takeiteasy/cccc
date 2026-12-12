@@ -245,3 +245,4 @@ The guest reads and writes `counter` in place. An owned slot is VM-allocated and
 | [vm-opcodes.md](vm-opcodes.md) | Core opcodes |
 | [vm-opcodes-memory.md](vm-opcodes-memory.md) | Memory management opcodes |
 | [vm-opcodes-misc.md](vm-opcodes-misc.md) | Non-local jumps, FFI and misc opcodes |
+| [vm-opcodes-safety.md](vm-opcodes-safety.md) | Safety opcodes |

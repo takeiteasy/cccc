@@ -94,6 +94,7 @@ int main(void) {
 | Feature | Details |
 |---|---|
 | **VM heap** | `malloc`/`free` on a VM-managed heap with double-free detection and `alloca`/VLA reclamation ([vm-heap.md](docs/vm-heap.md)) |
+| **VM safety** | `-0`..`-3` and `--safety=` turn on bounds, use-after-free, dangling-pointer, uninitialised-read, overflow, canary, leak, type and control-flow checks; `--test-run` smoke-tests a program before a native build ([safety.md](docs/safety.md)) |
 | **Thread checks** | Double-lock, lock-order, data-race and mixed atomic access diagnostics with `--thread-safety` ([threading.md](docs/threading.md#race-and-deadlock-checks)) |
 | **Sandboxing** | `--sandbox` and comptime policy for untrusted code ([security.md](docs/security.md), [comptime-policy.md](docs/comptime-policy.md)) |
 
@@ -204,6 +205,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [vm-heap.md](docs/vm-heap.md) | The VM heap, `alloca`/VLA reclamation, `-V` |
 | [ffi.md](docs/ffi.md) | `--ffi-allow`, `--ffi-deny`, `--disable-ffi`, FFI error handling |
 | [ffi-callbacks.md](docs/ffi-callbacks.md) | Passing your functions to host libraries as callbacks |
+| [safety.md](docs/safety.md) | *hub* — `-0`..`-3`, `--safety=`, `--test-run`, the detectors |
 | [warnings.md](docs/warnings.md) | `-W` categories, `-Werror`, pragma suppression |
 | [threading.md](docs/threading.md) | Threads, the global lock, `--thread-safety`, `<threads.h>`, atomics |
 
@@ -293,6 +295,9 @@ Options:
 	                         to PATH, for a build system to track header deps.
 	   --run                 Run main() in the VM (the default); after --testing or
 	                         --build, runs only if they succeed.
+	   --test-run[=LEVEL]    Run the program under the VM first (LEVEL: none, basic,
+	                         standard or max (default), or 0-3); compile with -c=native
+	                         only if it runs clean.
 	-o/--out <file>          Output file. For -c=native, defaults to ./a.out if omitted.
 	                         For -c=generated, defaults to ./a.gen.c if omitted.
 	-d/--disassemble         Disassemble compiled bytecode to stdout
@@ -375,7 +380,18 @@ Warning Options:
 	-T/--thread-safety           Threading safety diagnostics: race detection, lock-order
 	                             inversion, double-lock, and atomic cast warnings
 	-V/--no-vm-heap             VM heap is on by default; pass -V to route malloc/free
-	                             through the host allocator instead
+	                             through the host allocator instead (not with -1..-3
+	                             or a detector that needs the heap)
+
+Safety (VM only):
+	-0..-3                      Safety level: none, basic, standard, max (-1 and up
+	                             also use the VM heap)
+	   --safety=LIST            Comma-separated detectors added to the level; -NAME
+	                             removes one: bounds, uaf, types, uninit, overflow,
+	                             stack-canaries, heap-canaries, leaks, stack,
+	                             stack-errors, dangling, alignment, provenance,
+	                             arith, format, random-canaries, poison, tagging, cfi;
+	                             pointers = bounds,uaf,types
 
 FFI Safety Options:
 	   --ffi-allow=list       Allow only comma-separated native function names

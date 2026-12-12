@@ -7,6 +7,10 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Added: VM safety checks. `-0` to `-3` pick a level and `--safety=LIST` adds or removes (`-name`) detectors: `overflow`, `format`, `stack-canaries`, `heap-canaries`, `leaks`, `bounds`, `uaf`, `types`, `uninit`, `poison`, `dangling`, `alignment`, `provenance`, `arith`, `stack`, `stack-errors`, `random-canaries`, `tagging` and `cfi`. `#pragma cccc config(...)` sets them from source, and a violation stops the debugger with the detector's name when a terminal is attached. The checks add nothing to a program run at `-0`.
+
+- Added: `--test-run[=LEVEL]` runs the program under the VM's safety checks and compiles with `-c=native` only if it ran clean.
+
 - Fixed: a program that cannot be lowered to C reports the error at its source location where it has one, through the usual diagnostics; a comptime `RunNative` returns a failure status instead of ending the compile.
 
 - Changed: `RunNative` builds the program `UnitCompile` produced instead of compiling its sources again, so comptime code runs once, pass sources apply, and `#pragma cccc link` libraries are linked. `UnitNative(u)` compiles a unit for `RunNative` only, so it may use `_Decimal` and `_BitInt` wider than 128. `RunNative` takes `RunOptions` like `RunVM`: with options it builds in a forked child that writes its output to `stdout_path`/`stderr_path` and stops at `timeout_ms`.

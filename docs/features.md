@@ -33,6 +33,7 @@ CCCC is a C23 compiler that runs programs on a built-in bytecode VM or lowers th
 | Feature | Details |
 |---|---|
 | **VM heap** | `malloc`/`free` on a VM-managed heap with double-free detection and `alloca`/VLA reclamation ([vm-heap.md](vm-heap.md)) |
+| **VM safety** | `-0`..`-3` and `--safety=` turn on bounds, use-after-free, dangling-pointer, uninitialised-read, overflow, canary, leak, type and control-flow checks; `--test-run` smoke-tests a program before a native build ([safety.md](safety.md)) |
 | **Thread checks** | Double-lock, lock-order, data-race and mixed atomic access diagnostics with `--thread-safety` ([threading.md](threading.md#race-and-deadlock-checks)) |
 | **Sandboxing** | `--sandbox` and comptime policy for untrusted code ([security.md](security.md), [comptime-policy.md](comptime-policy.md)) |
 

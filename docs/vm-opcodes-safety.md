@@ -1,0 +1,44 @@
+# Safety Opcodes
+
+The opcodes behind the [safety detectors](safety.md). Codegen emits them only when their flag is on, so `-0` bytecode has none. None has a `-c=native` equivalent.
+
+## Dispatch
+
+Every safety opcode is declared `XS(...)` in `OPS_X` and shares one label, `op_safety`, in the dispatch loop. The handlers live in `src/core/safety_*.c` and run through `cc_safety_exec`. A fault returns nonzero, sets `vm->runtime_fault_op` to the opcode's name and takes the same trap path as other VM errors, so [debug-on-crash](debugger-crash.md#auto-debug-on-crash) stops with that name.
+
+## Pointer checks
+
+| Opcode | Description | Flag |
+|---|---|---|
+| `CHKP3` | Pointer validity: NULL, use after free, heap range, dangling stack | `uaf`, `tagging`, `dangling`, `bounds` |
+| `CHKB`, `CHKBN` | `p + n` and `p - n` against the allocation `p` points into | `bounds` |
+| `CHKD` | A dereference of `access_size` bytes against the allocation | `bounds` |
+| `CHKBS` | A scaled offset against a compile-time array size | `bounds` |
+| `CHKA3` | Alignment of an address | `alignment` |
+| `MARKP`, `CHKPA` | Record provenance; check arithmetic against it | `provenance`, `arith` |
+| `CHKT3` | Effective type: check, stamp, clear, copy or set a range | `types` |
+
+`CHKT3` carries a mode: check on a load, stamp on a store, clear for a union member store, and copy or clear after `MCPY` and `MSET`. The shadow is one byte per heap and global byte, allocated on first use.
+
+## Frame opcodes
+
+A function compiled under `stack-canaries`, `dangling`, `stack`, `uninit` or `cfi` has `FRMENT` right after `ENT3` and `FRMEXIT` before `LEV3` or `CALLT`.
+
+| Opcode | Description |
+|---|---|
+| `FRMENT` | Writes the canary at `bp[-1]` (shifting spilled parameters down one slot), pushes the frame epoch and the CFI entry, clears the new frame's uninit marks, and checks stack use |
+| `FRMEXIT` | Checks the canary, retires the epoch, compares the return address with the CFI entry |
+| `LEA3R` | `LEA3` that tags the address with the frame epoch, or drops a stale tag |
+| `STKTAG` | Tags a local aggregate's address range |
+| `SCOPEIN`, `SCOPEOUT`, `CHKL`, `MARKR`, `MARKW` | Scope liveness and read/write counts for `stack` |
+| `CHKI`, `MARKI` | Read check and write mark for `uninit` |
+
+The `FRMENT` operand holds flag bits (canary, epoch for aggregates, epoch for scalars, CFI) and the spilled parameter count above bit 8. `FRMEXIT` holds canary, epoch and CFI bits.
+
+## Per-thread state
+
+Epochs, intervals and the CFI entries live in `ExecState` and are swapped with the thread. `longjmp` and the debugger's return and restart drop the entries of the frames they discard through `cc_safety_frames_unwind`.
+
+## Arithmetic
+
+`ADDC`, `SUBC`, `MULC` and `DIVC` are the overflow-checked forms of the integer operations.
