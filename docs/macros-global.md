@@ -78,6 +78,9 @@ static struct { int x, y; } p = {1, ct_val()};
 | Pointer or struct result | "not a compile-time constant" |
 | `constexpr` variable | Not allowed; use a plain global |
 | Function returning `int` or `void` | "expression-position comptime functions must return Node*" |
+| Parameter that is not `Node *` | "parameter N of comptime function 'f' is not 'Node \*'" |
+
+Arguments arrive as `Node *`, as at any [call site](macros-call-site.md); only a file-scope call passes strings.
 
 ## Comptime in constant expressions
 

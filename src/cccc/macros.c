@@ -4182,6 +4182,26 @@ static MacroFn *find_macro_fn_by_name(VirtualMachine *vm, const char *name) {
 // frees. Lookups fall back to the linked lists once the maps are dropped.
 static Node *execute_in_macro_scope(VirtualMachine *vm, MacroFn *pm,
                                     Node *node) {
+    // The call passes each argument as its AST; a file-scope call of the same
+    // function passes strings instead, so the check is at the call.
+    Node *arg = node->args;
+    int   i   = 0;
+    for (Type *param = pm->compiled_fn->ty->params;
+         param && (!pm->is_variadic || i < pm->fixed_param_count);
+         param = param->next, i++) {
+        if (!is_reflect_ptr(param, "Node")) {
+            Token *name = param->param_name;
+            error_tok(vm, arg ? arg->tok : node->tok,
+                      "parameter %d%s%.*s%s of comptime function '%s' is not "
+                      "'Node *'; a comptime call in an expression passes each "
+                      "argument as a Node *",
+                      i + 1, name ? " ('" : "", name ? name->len : 0,
+                      name ? name->loc : "", name ? "')" : "", pm->name);
+        }
+        if (arg)
+            arg = arg->next;
+    }
+
     Scope *saved     = vm->compiler.scope;
     Scope *sc        = node_misc(node)->macro_scope;
     bool   vars_cold = sc && !sc->var_map.buckets;

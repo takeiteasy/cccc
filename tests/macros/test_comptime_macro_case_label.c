@@ -2,7 +2,7 @@
 // constant in a case label (including a GNU range).
 
 [[cccc::comptime]]
-Node *K(int unused_marker) {
+Node *K(Node *unused_marker) {
     return MakeIntLiteral(7);
 }
 

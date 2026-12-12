@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Changed: a comptime call in an expression, a case label or an initializer is a compile error when the function has a parameter that is not `Node *`; such a parameter used to receive the argument's node pointer.
+
 - Added: comptime code can compile other programs and run them through `<cccc/driver.h>`: `Unit`/`Program` handles, `RunVM` in a VM of their own (in-process, or forked with `isolate`, a timeout and captured output), `RunNative` and `Spawn`.
 
 - Changed: a URL that cannot be included because cccc was built without curl reports "URL includes and embeds require CCCC to be built with CCCC_HAS_CURL=1" for both `#include` and `#embed`.

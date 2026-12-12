@@ -6,8 +6,8 @@
         MacroErrorAt(0, "expectation failed at test line %d", line);
 }
 
-[[cccc::comptime]] Node *answer(int a) {
-    return MakeIntLiteral(a);
+[[cccc::comptime]] Node *answer(Node *a) {
+    return a;
 }
 
 [[cccc::comptime(attribute("inspect"))]] void inspect(AttrTarget *target) {

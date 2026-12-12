@@ -178,4 +178,3 @@ Signal pending tables (`signal.c`) stay process-wide: a signal goes to the inner
 - The `--testing=native` harness and `ret_fields_pending` stay until step 13.
 - A `Program` runs once: a second `RunVM` returns -1 (its globals keep the first run's values).
 - `RunNative` runs `cccc -c=native` on the sources again ([#257](https://github.com/takeiteasy/cccc/issues/257)).
-- Comptime expression calls pass string-literal arguments, and read local arrays, outside VM memory ([#256](https://github.com/takeiteasy/cccc/issues/256)); the driver tests build their text inside the comptime function.
