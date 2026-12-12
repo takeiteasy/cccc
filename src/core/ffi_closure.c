@@ -299,6 +299,7 @@ void cc_ffi_closures_free(VirtualMachine *vm) {
     pthread_mutex_unlock(&closure_lock);
 
     // A callback still running on another thread may be waiting for the GIL.
+    // TODO(#251): unbounded; a callback that never returns hangs teardown.
     int depth = cccc_gil_held(vm) ? vm->gil_depth : 0;
     cccc_gil_release_to(vm, 0);
     for (;;) {
