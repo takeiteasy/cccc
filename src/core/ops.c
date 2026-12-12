@@ -3656,7 +3656,7 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
         call_host(vm, unlocked, cif, func_ptr, &result, arg_ptrs);
         CCCC_FFI_RESULT_INITIALISED(result);
         ffi_msan_unpoison_pointee(result);
-        // TODO(#250): runs a builtin-table bsearch on every runtime host call.
+        // TODO(#242): runs a builtin-table bsearch on every runtime host call.
         if (vm->comptime_hooks)
             vm->comptime_hooks->ffi_result(vm, func_ptr, name, args,
                                            actual_nargs, &result);

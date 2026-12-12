@@ -278,7 +278,7 @@ static const char *callback_reject(VirtualMachine *vm, const char *what,
     return msg;
 }
 
-// TODO(#243): callbacks taking or returning structs, long double, _Float16,
+// TODO(#215): callbacks taking or returning structs, long double, _Float16,
 // complex, __int128 or `...` are refused when a guest function is passed.
 static FfiCallback *callback_proto(VirtualMachine *vm, Type *fn) {
     Arena      *arena = &vm->compiler.parser_arena;
