@@ -2837,6 +2837,49 @@ static void restore_macro_compile_state(VirtualMachine *vm, Obj *saved_locals,
 // With `rl`, rebuilds the program of a live session: its globals keep their
 // storage where they match the old program, and the code made for the
 // initializers is given back. Installs the new program as macro_prog.
+static bool is_reflect_ptr(Type *ty, const char *tag) {
+    return ty->kind == TY_PTR && is_reflect_struct(ty->base, tag);
+}
+
+// The first fixed parameter from `first` (0-based) that is not `Node *`, its
+// index in *at; NULL when there is none.
+static Type *non_node_param(MacroFn *pm, int first, int *at) {
+    Type *param = pm->compiled_fn->ty->params;
+    for (int i = 0; param && (!pm->is_variadic || i < pm->fixed_param_count);
+         param = param->next, i++)
+        if (i >= first && !is_reflect_ptr(param, "Node")) {
+            *at = i;
+            return param;
+        }
+    return NULL;
+}
+
+static void report_non_node_param(VirtualMachine *vm, Token *tok, MacroFn *pm,
+                                  Type *param, int at, const char *what) {
+    Token *name = param->param_name;
+    error_tok(vm, tok,
+              "parameter %d%s%.*s%s of comptime function '%s' is not "
+              "'Node *'; %s passes each argument as a Node *",
+              at + 1, name ? " ('" : "", name ? name->len : 0,
+              name ? name->loc : "", name ? "')" : "", pm->name, what);
+}
+
+// An attribute handler takes the target, then each argument as a Node *.
+static void check_attribute_handler(VirtualMachine *vm, MacroFn *pm) {
+    Type *first = pm->compiled_fn->ty->params;
+    Token *tok  = pm->compiled_fn->tok;
+    if (!first || (pm->is_variadic && pm->fixed_param_count == 0) ||
+        !is_reflect_ptr(first, "AttrTarget"))
+        error_tok(vm, tok,
+                  "attribute handler '%s' must take 'AttrTarget *' as its "
+                  "first parameter",
+                  pm->name);
+    int   at;
+    Type *param = non_node_param(pm, 1, &at);
+    if (param)
+        report_non_node_param(vm, tok, pm, param, at, "an attribute");
+}
+
 static bool compile_macro_program_ex(VirtualMachine    *vm,
                                      CcComptimeReload *rl) {
     int count = 0;
@@ -2952,6 +2995,9 @@ static bool compile_macro_program_ex(VirtualMachine    *vm,
         macros[i]->compiled_fn = func;
         macros[i]->is_compiled = true;
     }
+    for (int i = 0; i < count; i++)
+        if (macros[i]->is_attribute_handler)
+            check_attribute_handler(vm, macros[i]);
 
     // #1243: pull in the bodies of ordinary functions the comptime code
     // calls but only has a signature for (definitions living in another
@@ -3929,35 +3975,6 @@ static Node *execute_macro_fn(VirtualMachine *vm, MacroFn *pm, Token *call_tok,
                                fixed_arg_values, fixed_arg_count, NULL);
 }
 
-static bool is_reflect_ptr(Type *ty, const char *tag) {
-    return ty->kind == TY_PTR && is_reflect_struct(ty->base, tag);
-}
-
-// The fixed parameters from `first` (0-based) on receive `args` as their
-// ASTs. A file-scope call of the same function passes strings instead, so
-// the check is at the call.
-static void check_node_params(VirtualMachine *vm, MacroFn *pm, int first,
-                              Node *args, Token *call_tok, const char *what) {
-    Type *param = pm->compiled_fn->ty->params;
-    for (int i = 0; param && i < first; i++)
-        param = param->next;
-    Node *arg = args;
-    for (int i = first;
-         param && (!pm->is_variadic || i < pm->fixed_param_count);
-         param = param->next, i++) {
-        if (!is_reflect_ptr(param, "Node")) {
-            Token *name = param->param_name;
-            error_tok(vm, arg ? arg->tok : call_tok,
-                      "parameter %d%s%.*s%s of comptime function '%s' is not "
-                      "'Node *'; %s passes each argument as a Node *",
-                      i + 1, name ? " ('" : "", name ? name->len : 0,
-                      name ? name->loc : "", name ? "')" : "", pm->name, what);
-        }
-        if (arg)
-            arg = arg->next;
-    }
-}
-
 // A cursor case takes the cursor; a pattern case one `Token *` per capture,
 // matched by name.
 static void check_syntax_signature(VirtualMachine *vm, SyntaxReg *reg,
@@ -4098,7 +4115,6 @@ static void comptime_execute_attribute(VirtualMachine *vm, MacroFn *pm,
                   "attribute macro '%s' called with %d arguments; expected at "
                   "least %d",
                   pm->name, total_args, pm->fixed_param_count);
-    check_node_params(vm, pm, 1, args, tok, "an attribute");
 
     int fixed_count = pm->is_variadic ? pm->fixed_param_count : total_args;
     long long *fixed_values =
@@ -4208,8 +4224,17 @@ static MacroFn *find_macro_fn_by_name(VirtualMachine *vm, const char *name) {
 // frees. Lookups fall back to the linked lists once the maps are dropped.
 static Node *execute_in_macro_scope(VirtualMachine *vm, MacroFn *pm,
                                     Node *node) {
-    check_node_params(vm, pm, 0, node->args, node->tok,
-                      "a comptime call in an expression");
+    // A file-scope call of the same function passes strings, so the check is
+    // at the call.
+    int   at;
+    Type *param = non_node_param(pm, 0, &at);
+    if (param) {
+        Node *arg = node->args;
+        for (int i = 0; arg && i < at; i++)
+            arg = arg->next;
+        report_non_node_param(vm, arg ? arg->tok : node->tok, pm, param, at,
+                              "a comptime call in an expression");
+    }
     Scope *saved     = vm->compiler.scope;
     Scope *sc        = node_misc(node)->macro_scope;
     bool   vars_cold = sc && !sc->var_map.buckets;
@@ -5940,7 +5965,6 @@ static Node *comptime_member_call(VirtualMachine *vm, ParseSite *site) {
 
     Node *recv = site->node;
     recv->next = site->args;
-    check_node_params(vm, pm, 0, recv, site->tok, "a member hook call");
     Node *result =
         execute_macro_fn(vm, pm, site->tok, recv, site->argc + 1, NULL, 0);
     if (!result)
@@ -5961,9 +5985,14 @@ void __builtin_register_member_hook(Type *ty, const char *member, Obj *hook) {
         error_tok(vm, tok, "member hook: type is not a struct or union");
     if (!member || !*member)
         error_tok(vm, tok, "member hook: member name is empty");
-    if (!hook || !find_macro_fn_by_name(vm, hook->name))
+    MacroFn *pm = hook ? find_macro_fn_by_name(vm, hook->name) : NULL;
+    if (!pm)
         error_tok(vm, tok, "member hook '%s' is not a comptime function",
                   hook ? hook->name : "(null)");
+    int   at;
+    Type *param = pm->is_compiled ? non_node_param(pm, 0, &at) : NULL;
+    if (param)
+        report_non_node_param(vm, tok, pm, param, at, "a member hook call");
     if (!cc_add_member_hook(vm, ty, member, hook))
         error_tok(vm, tok, "member hook '%s' is already registered", member);
 }
