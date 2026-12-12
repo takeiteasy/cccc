@@ -1,6 +1,6 @@
 # m1 step 11: VM safety
 
-**Status: in progress.** Part of [PLAN-m1.md](PLAN-m1.md), issue [#254](https://github.com/takeiteasy/cccc/issues/254). Trunk's VM safety comes back as a core VM feature, ported from the m0 cut (`f31b3b21`) and reporting through [step 10](PLAN-m1-step10.md)'s `DBG_STOP_FAULT`.
+**Status: done.** Part of [PLAN-m1.md](PLAN-m1.md), issue [#254](https://github.com/takeiteasy/cccc/issues/254). Trunk's VM safety comes back as a core VM feature, ported from the m0 cut (`f31b3b21`) and reporting through [step 10](PLAN-m1-step10.md)'s `DBG_STOP_FAULT`.
 
 ## Done when
 
@@ -86,3 +86,19 @@ Each commit restores the tests for its detectors from `f31b3b21^`: 132 deleted t
 
 - Trunk's `docs/safety-threads.md` describes safety with pthreads; it is rewritten for `<threads.h>` now and revisited in step 15.
 - `--safety=` names are new; the table above is the starting list and may change while the guides are written.
+
+## Outcome
+
+| Area | Result |
+|---|---|
+| Dispatch | Safety opcodes are `XS` entries sharing one `op_safety` label; extra labels in the dispatch loop cost up to 80% at `-0` |
+| `-0` speed | `bench_compare` geomean 0.976 of the baseline (lua control 0.987); no benchmark above +0.9% |
+| CFI | Return addresses recorded at `FRMENT` and compared at `FRMEXIT`, keyed by `bp`, instead of a `CALL`/`LEV3` shadow stack |
+| `tagging` | Never reuses a freed block: raw pointers carry no generation to compare |
+| `types` | One shadow byte per heap and global byte; no page sweep, no per-function FFI rules (host calls that take a pointer clear the stamps) |
+
+Known limits, for later work:
+
+- `stack` block-scope liveness does not fire: block locals register under the function scope.
+- The linear interval scan in the dangling detector is tracked in [#263](https://github.com/takeiteasy/cccc/issues/263).
+- The canary cases of the cut `test_suite_stack_safety` are not restored.
