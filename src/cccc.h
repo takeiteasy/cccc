@@ -2824,6 +2824,14 @@ typedef struct {
     int                 capacity;
 } FrameEpochs;
 
+/*! @brief CFI shadow call stack: the return address each frame entered with. */
+typedef struct {
+    long long **bps;  // bp of each frame, innermost last
+    long long  *rets; // parallel: its return address at entry
+    int         count;
+    int         capacity;
+} ShadowStack;
+
 /*! @brief Stack address ranges tagged by STKTAG, kept after their frame dies. */
 typedef struct {
     struct {
@@ -4328,6 +4336,7 @@ struct VirtualMachine {
     // live_epochs holds the epoch of every frame still on the stack.
     unsigned long long frame_epoch_counter;
     FrameEpochs        frame_epochs;
+    ShadowStack        cfi_shadow;
     HashMap            live_epochs;
     HashMap            stack_ptr_epochs;
     StackIntervals     stack_intervals;

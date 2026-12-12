@@ -460,7 +460,9 @@ int cc_debug_run_wrapper(VirtualMachine *vm, Obj *fn, long long *ival,
     long long *saved_step_out_bp            = vm->dbg.step_out_bp;
     int        saved_debugger_attached      = vm->dbg.debugger_attached;
 
-    vm->flags                              &= ~CCCC_ENABLE_DEBUGGER;
+    // Wrapper code reads raw addresses in frames the program still owns, which
+    // carry no live epoch tag.
+    vm->flags &= ~(CCCC_ENABLE_DEBUGGER | CCCC_DANGLING_DETECT);
     vm->dbg.single_step                     = 0;
     vm->dbg.step_over                       = 0;
     vm->dbg.step_out                        = 0;
@@ -594,7 +596,8 @@ static int run_owed(VirtualMachine *vm, const DbgOwed *o) {
         return -1;
     long long ival;
     double    fval;
-    return cc_debug_run_wrapper(vm, def, &ival, &fval, &arg);
+    int rc = cc_debug_run_wrapper(vm, def, &ival, &fval, &arg);
+    return rc;
 }
 
 // Frames 0..last_frame are about to be popped. Runs the handlers they owe, or

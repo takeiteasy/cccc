@@ -249,6 +249,11 @@ static void usage(const char *argv0, int exit_code) {
         "\t   --run                 Run main() in the VM (the default); after "
         "--testing or\n");
     printf("\t                         --build, runs only if they succeed.\n");
+    printf("\t   --test-run[=LEVEL]    Run the program under the VM first "
+           "(LEVEL: none, basic,\n");
+    printf("\t                         standard or max (default), or 0-3); "
+           "compile with -c=native\n");
+    printf("\t                         only if it runs clean.\n");
     printf("\t-o/--out <file>          Output file. For -c=native, defaults to "
            "./a.out if omitted.\n");
     printf("\t                         For -c=generated, defaults to "
@@ -1004,6 +1009,8 @@ int main(int argc, const char *argv[]) {
     size_t url_max_size    = 0;       // --url-max-size (0 = use default)
 #endif
     int      run_mode              = 0; // --run
+    int      test_run_mode         = 0; // --test-run[=LEVEL]
+    uint32_t test_run_flags        = 0; // safety bits for the --test-run smoke run
     int native_object = 0; // -c=object: native compile, stop before linking
     int compile_only = 0; // -c (set whenever -c/--compile is given; semantics:
                           //   "compile, do not execute". -c=native hands off to
@@ -1644,6 +1651,32 @@ int main(int argc, const char *argv[]) {
             case 1151: // --run
                 run_mode = 1;
                 break;
+            case 1121: { // --test-run[=LEVEL]
+                test_run_mode     = 1;
+                const char *level = optarg;
+                if (level && level[0] == '=')
+                    level++;
+                int n = -1;
+                if (!level || !*level || strcmp(level, "max") == 0)
+                    n = 3;
+                else if (strcmp(level, "none") == 0)
+                    n = 0;
+                else if (strcmp(level, "basic") == 0)
+                    n = 1;
+                else if (strcmp(level, "standard") == 0)
+                    n = 2;
+                else if (level[0] >= '0' && level[0] <= '3' && !level[1])
+                    n = level[0] - '0';
+                if (n < 0) {
+                    fprintf(stderr,
+                            "error: invalid --test-run level '%s' (use "
+                            "none/basic/standard/max or 0/1/2/3)\n",
+                            level);
+                    usage(argv[0], 1);
+                }
+                test_run_flags = n ? cc_safety_level_bits(n) : CCCC_VM_HEAP;
+                break;
+            }
             case 1133: // --watch-restart
                 watch_restart = true;
                 watch         = true;
@@ -1734,13 +1767,13 @@ int main(int argc, const char *argv[]) {
     }
 
     if (run_mode) {
-        if (repl_mode || compile_format != COMPILE_NONE ||
+        if (repl_mode || test_run_mode || compile_format != COMPILE_NONE ||
             testing_backend == TESTING_BACKEND_NATIVE || disassemble ||
             preprocess_only || dump_expanded_only || print_tokens ||
             output_json || output_ffi_decls || dump_ast) {
             fprintf(stderr, "error: --run runs the program in the VM; it "
-                            "cannot be combined with --repl, -c, "
-                            "--testing=native, -d, -E, -m, -p, --ast, -j or "
+                            "cannot be combined with --repl, --test-run, "
+                            "-c, --testing=native, -d, -E, -m, -p, --ast, -j or "
                             "-J\n");
             usage(argv[0], 1);
         }
@@ -1749,6 +1782,25 @@ int main(int argc, const char *argv[]) {
                             "--build --run\n");
             usage(argv[0], 1);
         }
+    }
+
+    if (test_run_mode) {
+        // A VM smoke run before compiling needs a compile pipeline to slot
+        // into; --testing is its own compile-then-run-tests pipeline.
+        if (repl_mode || build_mode || testing_mode || disassemble ||
+            preprocess_only || dump_expanded_only || print_tokens ||
+            output_json || output_ffi_decls || dump_ast) {
+            fprintf(stderr, "error: --test-run cannot be combined with "
+                            "--repl, --build, --testing, -d, -E, -m, --ast, "
+                            "-j, -J, or other output modes\n");
+            usage(argv[0], 1);
+        }
+        if (compile_format == COMPILE_NONE)
+            compile_format = COMPILE_NATIVE;
+        compile_only = 1;
+        // The smoke run compiles with the safety bits; the native artifact is
+        // built from the AST and carries none of them.
+        flags |= test_run_flags;
     }
 
     if (testing_backend == TESTING_BACKEND_NATIVE) {
@@ -1896,7 +1948,8 @@ int main(int argc, const char *argv[]) {
         }
         // -c=native hands off to the host toolchain and cannot enforce the
         // VM-only flags -- warn and drop the bits instead of refusing.
-        flags = warn_ignored_vm_flags(flags, "-c=native");
+        if (!test_run_mode)
+            flags = warn_ignored_vm_flags(flags, "-c=native");
         if (ffi_allow_args_count || ffi_deny_args_count || disable_all_ffi ||
             ffi_errors_fatal || enable_ffi_type_checking) {
             fprintf(stderr, "error: -c=native cannot be combined with CCCC FFI "
@@ -1904,9 +1957,10 @@ int main(int argc, const char *argv[]) {
             usage(argv[0], 1);
         }
         if (native_object) {
-            if (testing_backend == TESTING_BACKEND_NATIVE) {
+            if (test_run_mode || testing_backend == TESTING_BACKEND_NATIVE) {
                 fprintf(stderr, "error: -c=object produces no executable; it "
-                                "cannot be combined with --testing=native\n");
+                                "cannot be combined with --test-run or "
+                                "--testing=native\n");
                 usage(argv[0], 1);
             }
             if (libs_count || lib_paths_count || link_args_count) {
@@ -2419,6 +2473,55 @@ int main(int argc, const char *argv[]) {
     if (vm.warning_count > 0) {
         cc_print_all_errors(&vm);
         cc_clear_errors(&vm);
+    }
+
+    // --test-run: smoke-test the program in a forked child (cc_run mutates
+    // guest globals, and the native build below must see them untouched).
+    if (test_run_mode) {
+        int    prog_argc = 0;
+        char **prog_argv =
+            build_source_argv(&prog_argc, argc, argv, optind, dashdash);
+        pid_t pid = fork();
+        if (pid < 0) {
+            fprintf(stderr, "error: --test-run: fork failed: %s\n",
+                    strerror(errno));
+            exit_code = 1;
+            goto BAIL;
+        }
+        if (pid == 0) {
+            alarm(test_timeout > 0 ? (unsigned)test_timeout : 30);
+            int rc = cc_run(&vm, prog_argc, prog_argv);
+            fflush(NULL); // _exit() would drop the violation report
+            _exit(rc);
+        }
+        int  status = 0;
+        bool ok     = false;
+        if (cc_wait_resume(pid, &status, 0) < 0) {
+            fprintf(stderr, "error: --test-run: lost the VM smoke test "
+                            "process -- refusing to compile\n");
+        } else if (WIFSIGNALED(status)) {
+            fprintf(stderr,
+                    "error: --test-run: program terminated by signal %d (%s) "
+                    "under the VM smoke test -- refusing to compile\n",
+                    WTERMSIG(status), strsignal(WTERMSIG(status)));
+        } else if (WIFEXITED(status) && WEXITSTATUS(status) == 255) {
+            // 255 is the VM's exit status for a detected safety violation.
+            fprintf(stderr, "error: --test-run: safety violation detected "
+                            "under the VM smoke test -- refusing to compile\n");
+        } else {
+            // Any other exit status passes: a program may return nonzero
+            // legitimately.
+            ok = WIFEXITED(status);
+            if (!ok)
+                fprintf(stderr, "error: --test-run: program did not exit "
+                                "cleanly under the VM smoke test -- refusing "
+                                "to compile\n");
+        }
+        free(prog_argv);
+        if (!ok) {
+            exit_code = 1;
+            goto BAIL;
+        }
     }
 
     // -c/--compile: hand off to native (or serialize generated C) and exit.

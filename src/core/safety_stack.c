@@ -50,10 +50,63 @@ static void frame_epoch_truncate_to(VirtualMachine *vm, long long *new_bp) {
     }
 }
 
+// ---- control-flow integrity (--safety=cfi) ----
+//
+// FRMENT records the return address a frame entered with and FRMEXIT compares
+// it with the slot as the frame leaves, so an overwritten return address is
+// caught before LEV3 jumps through it. Entries are keyed by bp: a tail call
+// reuses the frame (its callee pushes a fresh entry at the same bp), and
+// longjmp and the debugger drop the frames they discard.
+
+static void cfi_shadow_push(VirtualMachine *vm) {
+    ShadowStack *sh = &vm->cfi_shadow;
+    while (sh->count > 0 && sh->bps[sh->count - 1] <= vm->bp)
+        sh->count--; // a dead frame at or below this one
+    if (vm->bp + 1 >= vm->initial_sp)
+        return; // entered from the host: no return slot
+    if (sh->count == sh->capacity) {
+        int         cap   = sh->capacity ? sh->capacity * 2 : 64;
+        long long **nbps  = realloc(sh->bps, (size_t)cap * sizeof *nbps);
+        if (nbps)
+            sh->bps = nbps;
+        long long *nrets = realloc(sh->rets, (size_t)cap * sizeof *nrets);
+        if (nrets)
+            sh->rets = nrets;
+        if (!nbps || !nrets)
+            return; // unchecked frame
+        sh->capacity = cap;
+    }
+    sh->bps[sh->count]  = vm->bp;
+    sh->rets[sh->count] = vm->bp[1];
+    sh->count++;
+}
+
+static int cfi_shadow_check(VirtualMachine *vm) {
+    ShadowStack *sh = &vm->cfi_shadow;
+    if (sh->count == 0 || sh->bps[sh->count - 1] != vm->bp)
+        return 0;
+    sh->count--;
+    long long expected = sh->rets[sh->count];
+    long long actual   = vm->bp[1];
+    if (expected == actual)
+        return 0;
+    printf("\n========== CFI VIOLATION ==========\n");
+    printf("Control flow integrity violation detected!\n");
+    printf("Expected return address: 0x%llx\n", expected);
+    printf("Actual return address:   0x%llx\n", actual);
+    printf("Current PC offset:       %lld\n", (long long)vm->pc);
+    printf("This indicates a ROP attack or stack corruption.\n");
+    printf("====================================\n");
+    return -1;
+}
+
 // Retire every frame below `new_bp` (longjmp, or the debugger's return).
 void cc_safety_frames_unwind(VirtualMachine *vm, long long *new_bp) {
     if (vm->frame_epochs.count)
         frame_epoch_truncate_to(vm, new_bp);
+    ShadowStack *sh = &vm->cfi_shadow;
+    while (sh->count > 0 && sh->bps[sh->count - 1] < new_bp)
+        sh->count--;
 }
 
 // FRMENT [flags|spill_count<<8]: runs right after ENT3 in a function with frame
@@ -70,6 +123,8 @@ static int cc_op_FRMENT(VirtualMachine *vm) {
     // Only a frame that owns an escaping local needs an epoch: STKTAG and a
     // recorded LEA3R are the sole readers of the current one, and every frame
     // exit pops by bp, so frames that skip the push stay in step.
+    if (word & FRMENT_CFI)
+        cfi_shadow_push(vm);
     if ((vm->flags & CCCC_UNINIT_DETECTION) && vm->init_state.used > 0)
         for (long long *a = vm->sp; a < vm->bp; a++) // the new frame's slots
             hashmap_delete_int(&vm->init_state, (long long)a);
@@ -116,6 +171,8 @@ static int cc_op_FRMEXIT(VirtualMachine *vm) {
     }
     if (flags & FRMEXIT_EPOCH)
         frame_epoch_pop_if_owner(vm);
+    if (flags & FRMEXIT_CFI)
+        return cfi_shadow_check(vm);
     return 0;
 }
 

@@ -224,7 +224,8 @@ void emit_markw(VirtualMachine *vm, long long offset);
 // Whether functions get FRMENT after ENT3 (and FRMEXIT on the way out).
 static inline bool frame_safety_enabled(VirtualMachine *vm) {
     return (vm->flags & (CCCC_STACK_CANARIES | CCCC_DANGLING_DETECT |
-                         CCCC_STACK_INSTR | CCCC_UNINIT_DETECTION)) != 0;
+                         CCCC_STACK_INSTR | CCCC_UNINIT_DETECTION |
+                         CCCC_CFI)) != 0;
 }
 // Slots bp[-1] reserves for the stack canary (0 or 1).
 static inline int frame_canary_bias(VirtualMachine *vm) {

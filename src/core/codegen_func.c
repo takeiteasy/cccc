@@ -257,6 +257,7 @@ static void gen_function_body(VirtualMachine *vm, Obj *fn) {
         vm->compiler.frame_enter_loc = emit_word_ptr(vm);
         vm->text_seg[vm->compiler.frame_enter_loc] =
             ((vm->flags & CCCC_STACK_CANARIES) ? FRMENT_CANARY : 0) |
+            ((vm->flags & CCCC_CFI) ? FRMENT_CFI : 0) |
             ((InstrWord)spill_param_count << FRMENT_SPILL_SHIFT);
     }
 

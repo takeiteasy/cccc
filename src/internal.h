@@ -239,11 +239,13 @@ static inline bool obj_is_inline_only(const Obj *fn) {
 #define FRMENT_CANARY       ((InstrWord)1)
 #define FRMENT_EPOCH_AGG    ((InstrWord)2)
 #define FRMENT_EPOCH_SCALAR ((InstrWord)4)
+#define FRMENT_CFI          ((InstrWord)8)
 #define FRMENT_SPILL_SHIFT  8
 
 // FRMEXIT operand bits.
 #define FRMEXIT_CANARY 1
 #define FRMEXIT_EPOCH  2
+#define FRMEXIT_CFI    4
 
 static inline long long stack_var_meta_key(int scope_id, long long offset) {
     return ((long long)scope_id << 32) ^ (offset & 0xFFFFFFFFLL);
@@ -1568,6 +1570,7 @@ typedef struct ExecState {
     FrameAllocs        frame_allocs;
     unsigned long long frame_epoch_counter;
     FrameEpochs        frame_epochs;
+    ShadowStack        cfi_shadow;
     HashMap            live_epochs;
     HashMap            stack_ptr_epochs;
     StackIntervals     stack_intervals;
