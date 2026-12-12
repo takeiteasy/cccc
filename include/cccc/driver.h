@@ -34,14 +34,17 @@
 typedef struct __CCCC_TAG(Unit) Unit;
 typedef struct __CCCC_TAG(Program) Program;
 
-/*! @brief How RunVM and Spawn run a program; NULL means all defaults. */
+/*! @brief How RunVM, RunNative and Spawn run; NULL means all defaults. */
 typedef struct RunOptions {
     int          argc;        /*!< Arguments after the program name. */
     const char **argv;
     bool         isolate;     /*!< RunVM: run in a forked child. */
-    int          timeout_ms;  /*!< With isolate or Spawn: kill after this; 0 waits. */
-    const char  *stdout_path; /*!< With isolate or Spawn: write stdout here. */
-    const char  *stderr_path; /*!< With isolate or Spawn: write stderr here. */
+    int          timeout_ms;  /*!< With isolate, RunNative or Spawn: kill after
+                                   this; 0 waits. */
+    const char  *stdout_path; /*!< With isolate, RunNative or Spawn: write
+                                   stdout here. */
+    const char  *stderr_path; /*!< With isolate, RunNative or Spawn: write
+                                   stderr here. */
 } RunOptions;
 
 /*! @brief A new, empty unit. */
@@ -71,8 +74,9 @@ void __builtin_unit_free(Unit *u);
  *  second run, or a UnitNative program). */
 int __builtin_run_vm(Program *p, const RunOptions *o);
 /*! @brief Lowers the compiled program to C and builds an executable at `out`
- *  with the host compiler: 0 on success. Comptime code is not run again. */
-int __builtin_run_native(Program *p, const char *out);
+ *  with the host compiler: 0 on success. Comptime code is not run again.
+ *  With options, the build runs in a forked child that honours them. */
+int __builtin_run_native(Program *p, const char *out, const RunOptions *o);
 /*! @brief Runs a host command, `argv[0]` searched in PATH: its exit status,
  *  128 + N when signal N ends it, or -1 when it cannot start. */
 int __builtin_spawn(const char **argv, int argc, const RunOptions *o);
@@ -89,6 +93,6 @@ void __builtin_program_free(Program *p);
 #define UnitCompile(u)                   __builtin_unit_compile(u)
 #define UnitFree(u)                      __builtin_unit_free(u)
 #define RunVM(p, o)                      __builtin_run_vm(p, o)
-#define RunNative(p, out)                __builtin_run_native(p, out)
+#define RunNative(p, out, o)             __builtin_run_native(p, out, o)
 #define Spawn(argv, argc, o)             __builtin_spawn(argv, argc, o)
 #define ProgramFree(p)                   __builtin_program_free(p)

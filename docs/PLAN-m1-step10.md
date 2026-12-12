@@ -124,7 +124,7 @@ typedef struct RunOptions {
 } RunOptions;
 
 int  RunVM(Program *p, const RunOptions *o);   // exit status
-int  RunNative(Program *p, const char *out);   // 0 after writing an executable
+int  RunNative(Program *p, const char *out, const RunOptions *o); // 0 after writing an executable
 int  Spawn(const char **argv, int argc, const RunOptions *o); // a counted array, which the builtin checks
 void ProgramFree(Program *p);
 ```

@@ -162,7 +162,7 @@ int native_status(Program *p) {
     char path[L_tmpnam];
     if (!p)
         return -100;
-    if (RunNative(p, tmpnam(path)) != 0)
+    if (RunNative(p, tmpnam(path), NULL) != 0)
         return -101;
     const char *argv[1];
     argv[0] = path;
@@ -182,16 +182,25 @@ Node *native_build(void) {
     return MakeIntLiteral(rc);
 }
 
-// A failed host build is a status; the compile goes on.
+// A failed host build is a status, its output goes where the options say,
+// and the compile goes on.
 [[cccc::comptime]]
 Node *native_build_fails(void) {
-    Unit *u = UnitNew();
+    char       errors[L_tmpnam];
+    RunOptions o  = {0};
+    o.stderr_path = tmpnam(errors);
+    Unit *u       = UnitNew();
     UnitAddSourceText(u, "native.c", "int main(void) { return 0; }");
     Program *p = UnitCompile(u);
     UnitFree(u);
-    int rc = p ? RunNative(p, "/nonexistent-cccc-dir/out") : -100;
+    int rc = p ? RunNative(p, "/nonexistent-cccc-dir/out", &o) : -100;
     ProgramFree(p);
-    return MakeIntLiteral(rc != 0 && rc != -100);
+    FILE *f        = fopen(errors, "r");
+    bool  reported = f && fgetc(f) != EOF;
+    if (f)
+        fclose(f);
+    remove(errors);
+    return MakeIntLiteral(rc != 0 && rc != -100 && reported);
 }
 
 [[cccc::comptime]]

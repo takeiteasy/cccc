@@ -59,7 +59,7 @@ register_answer();
 | Call | Result |
 |---|---|
 | `RunVM(p, options)` | Runs `main` once; a second call, or a `UnitNative` program, returns `-1` |
-| `RunNative(p, out)` | Lowers the compiled program to C and builds an executable at `out` with the host compiler; `0` on success |
+| `RunNative(p, out, options)` | Lowers the compiled program to C and builds an executable at `out` with the host compiler; `0` on success |
 | `Spawn(argv, argc, options)` | Runs a host command, `argv[0]` searched in `PATH` |
 | `ProgramFree(p)` | Frees the program |
 
@@ -73,8 +73,16 @@ Each returns the status a shell would report: what `main` returns or `exit` is g
 |---|---|
 | `argc`, `argv` | Arguments after the program name |
 | `isolate` | `RunVM` runs the program in a forked child |
-| `timeout_ms` | With `isolate`, or for `Spawn`: kill the child after this long (status `137`) |
-| `stdout_path`, `stderr_path` | With `isolate`, or for `Spawn`: write the output to these files |
+| `timeout_ms` | With `isolate`, or for `RunNative` and `Spawn`: kill the child after this long (status `137`) |
+| `stdout_path`, `stderr_path` | With `isolate`, or for `RunNative` and `Spawn`: write the output to these files |
+
+`RunNative` with options builds in a forked child, so the lowering diagnostics and the host compiler's output follow `stdout_path` and `stderr_path`:
+
+```c
+RunOptions o  = {0};
+o.stderr_path = "build-errors.txt";
+int rc = RunNative(p, "prog", &o); // non-zero when the build fails
+```
 
 ### In-process or isolated
 

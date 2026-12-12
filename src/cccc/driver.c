@@ -563,10 +563,7 @@ int __builtin_spawn(const char **argv, int argc, const RunOptions *o) {
     return rc;
 }
 
-CC_BUILTIN(__builtin_run_native, 2);
-int __builtin_run_native(Program *p, const char *out) {
-    if (!p || !out)
-        return -1;
+static int native_build_here(Program *p, const char *out) {
     VirtualMachine *vm    = &p->vm;
     VirtualMachine *outer = __builtin_current_vm, *running = cc_running_vm;
     StringArray    *link  = &vm->compiler.pragma_link_libs;
@@ -597,4 +594,23 @@ int __builtin_run_native(Program *p, const char *out) {
     cc_running_vm            = running;
     __builtin_current_vm     = outer;
     return rc;
+}
+
+// With options, the build runs in a forked child, so its output can go to
+// files and a timeout can stop it.
+CC_BUILTIN(__builtin_run_native, 3);
+int __builtin_run_native(Program *p, const char *out, const RunOptions *o) {
+    if (!p || !out)
+        return -1;
+    if (!o)
+        return native_build_here(p, out);
+    fflush(NULL);
+    pid_t pid = fork();
+    if (pid == 0) {
+        child_setup(o);
+        int rc = native_build_here(p, out);
+        fflush(NULL);
+        _exit(rc & 0xff);
+    }
+    return pid < 0 ? -1 : wait_child(pid, o->timeout_ms);
 }
