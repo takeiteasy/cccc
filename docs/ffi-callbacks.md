@@ -64,7 +64,9 @@ that received the callback, from a later call, or from a thread of its own.
 | After the program ended, from the program's own thread (the library's `atexit` handler) | `error: ... was called back after the program ended`, then abort |
 
 A library thread runs your function as a thread of the program, with its own
-thread-local variables, and waits its turn with your other threads. It runs
+thread-local variables, and waits its turn with your other threads. When the
+library's thread exits, the `tss_create` destructors of the values it set
+run on it. It runs
 while your program is inside a call to a `-l` or `dlsym` library, or waiting
 in one of the calls [that let other threads run](threading.md#the-global-lock)[^gil].
 So a library that starts a worker and waits for it inside one call works:
@@ -111,7 +113,9 @@ pairs a program passes, about 200 bytes each[^lifetime].
 - A library thread cannot call back while compile-time code runs: that
   reports `error: ... was called back from another thread while compile-time
   code ran`, then aborts.
-- `tss_create` destructors do not run when a library's thread exits.
+- A library thread's `tss_create` destructors are skipped when it exits
+  while the program is in `exit()` or running compile-time code, or while
+  a callback on another thread waits for it in a library call.
 - A callback on a library thread that is running a long computation when
   the program ends, without blocking, delays the exit until it returns.
 - A function pointer reaches the host as a callback only when the argument's

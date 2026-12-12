@@ -67,6 +67,15 @@ static void *call_later(void *f) {
 }
 void start_worker(void (*f)(int)) { pthread_create(&worker, 0, call_later, (void *)f); }
 void join_worker(void) { pthread_join(worker, 0); }
+static void *call_then_linger(void *f) {
+    ((void (*)(int))f)(7);
+    usleep(100000);
+    return 0;
+}
+void start_lingering_worker(void (*f)(int)) {
+    pthread_create(&worker, 0, call_then_linger, (void *)f);
+    atexit(join_worker);
+}
 static pthread_mutex_t started_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t  started_cond = PTHREAD_COND_INITIALIZER;
 static int             started;
@@ -123,6 +132,7 @@ void fill_ops(struct ops *);
 void *keep(void *);
 void start_worker(void (*)(int));
 void join_worker(void);
+void start_lingering_worker(void (*)(int));
 void signal_started(void);
 void wait_started(void);
 void sleep_ms(int);
@@ -406,3 +416,70 @@ int main(void) {
     return 42;
 }
 C
+
+# A library thread that set thread-specific values runs their destructors as
+# it exits; a deleted key's does not run.
+cat >tssexit.c <<'C'
+#include <stdio.h>
+#include <stdlib.h>
+#include <threads.h>
+#include "decls.h"
+static tss_t counted, freed, deleted;
+static int ran;
+static void count(void *p) {
+    ran += *(int *)p + 100;
+    free(p);
+}
+static void wrong(void *p) {
+    (void)p;
+    ran = -1000;
+}
+static void note(int v) {
+    int *p = malloc(sizeof *p);
+    *p     = v;
+    tss_set(counted, p);
+    tss_set(freed, malloc(8));
+    tss_set(deleted, &ran);
+    tss_delete(deleted);
+}
+int main(void) {
+    tss_create(&counted, count);
+    tss_create(&freed, free);
+    tss_create(&deleted, wrong);
+    start_worker(note);
+    join_worker();
+    printf("%d\n", ran);
+    return 42;
+}
+C
+expect_exit 42 "$CCCC" --run -L . -l cb tssexit.c
+[ "$(cat out.txt)" = "107" ] || { cat out.txt err.txt >&2; fail "library thread tss destructors"; }
+expect_exit 0 "$CCCC" -c=native -L . -l cb -o nativetss tssexit.c
+LD_LIBRARY_PATH=. DYLD_LIBRARY_PATH=. ./nativetss >native.txt
+[ "$(cat native.txt)" = "107" ] || fail "native tss destructors differ"
+
+# exit() keeps the VM while a library's atexit handler joins a thread that is
+# ending with thread-specific values: their destructors are skipped.
+cat >tssatexit.c <<'C'
+#include <stdatomic.h>
+#include <stdlib.h>
+#include <threads.h>
+#include "decls.h"
+static tss_t k;
+static atomic_int done;
+static void dtor(void *p) { (void)p; }
+static void note(int v) {
+    tss_set(k, &k);
+    atomic_store(&done, v);
+}
+int main(void) {
+    tss_create(&k, dtor);
+    start_lingering_worker(note);
+    while (!atomic_load(&done))
+        thrd_yield();
+    exit(42);
+}
+C
+start=$(date +%s)
+expect_exit 42 "$CCCC" --run -L . -l cb tssatexit.c
+[ $(($(date +%s) - start)) -lt 10 ] || fail "exit() waited on a library thread's destructors"

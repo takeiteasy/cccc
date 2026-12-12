@@ -330,6 +330,13 @@ void cc_ffi_gate_leave(CallbackGate *gate) {
     pthread_mutex_unlock(&closure_lock);
 }
 
+bool cc_ffi_gate_closed(CallbackGate *gate) {
+    pthread_mutex_lock(&closure_lock);
+    bool closed = gate->closed;
+    pthread_mutex_unlock(&closure_lock);
+    return closed;
+}
+
 static bool gate_busy(CallbackGate *gate) {
     pthread_mutex_lock(&closure_lock);
     bool busy = gate->running > 0;

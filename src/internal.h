@@ -1335,6 +1335,7 @@ void cc_ffi_closures_free(VirtualMachine *vm);
 typedef struct CallbackGate CallbackGate;
 CallbackGate *cc_ffi_gate_enter(VirtualMachine *vm);
 void          cc_ffi_gate_leave(CallbackGate *gate);
+bool          cc_ffi_gate_closed(CallbackGate *gate);
 // How long teardown waits for a thread still running, or blocked, in the VM.
 #define CCCC_ENDED_GRACE_MS 200
 

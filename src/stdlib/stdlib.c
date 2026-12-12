@@ -216,6 +216,7 @@ static void drain_destructors_nested(VirtualMachine *vm) {
 void cccc_guest_exit(int status) {
     VirtualMachine *vm = cccc_current_ffi_vm();
     if (vm) {
+        __atomic_store_n(&vm->exit_started, 1, __ATOMIC_RELEASE);
         drain_exit_handlers_nested(vm, &vm->atexit_handlers, &vm->atexit_count);
         drain_destructors_nested(vm);
         void (*hook)(VirtualMachine *, void *) = vm->on_guest_exit;
@@ -233,6 +234,8 @@ static long long wrap_exit(long long status) {
 
 static long long wrap_quick_exit(long long status) {
     VirtualMachine *vm = cccc_current_ffi_vm();
+    if (vm)
+        __atomic_store_n(&vm->exit_started, 1, __ATOMIC_RELEASE);
     if (vm)
         drain_exit_handlers_nested(vm, &vm->at_quick_exit_handlers,
                                    &vm->at_quick_exit_count);

@@ -561,9 +561,94 @@ static void release_adopted_storage(ThreadRecord *rec) {
     rec->vm = NULL;
 }
 
-// TODO(#249): guest thread-specific storage destructors do not run when a
-// host library thread exits.
+// The VM's state stays its owner's: a thread taking the GIL without
+// restoring its own (teardown, a run after main) still finds it.
+typedef struct {
+    GilPause        owner;
+    ThreadRecord   *self;
+    VirtualMachine *ffi_vm;
+} AdoptedRun;
+
+// Call with the GIL held.
+static void adopted_enter(VirtualMachine *vm, ThreadRecord *rec,
+                          AdoptedRun *run) {
+    run->owner.active_thread = vm->active_thread;
+    run->owner.tls_seg       = vm->current_tls_seg;
+    run->owner.tls_size      = vm->current_tls_size;
+    cccc_exec_state_save(vm, &run->owner.exec);
+    run->self         = t_self_rec;
+    run->ffi_vm       = cccc_current_ffi_vm();
+    t_self_rec        = rec;
+    rec->in_callback  = true;
+    vm->active_thread = rec;
+    if (rec->tls_seg) {
+        vm->current_tls_seg  = rec->tls_seg;
+        vm->current_tls_size = rec->tls_size;
+    }
+    cccc_exec_state_prepare_call(vm, &rec->exec, 0, 0);
+    cccc_exec_state_restore(vm, &rec->exec);
+    cccc_ffi_vm_set(vm);
+}
+
+static void adopted_leave(VirtualMachine *vm, ThreadRecord *rec,
+                          const AdoptedRun *run) {
+    cccc_ffi_vm_set(run->ffi_vm);
+    cccc_exec_state_save(vm, &rec->exec);
+    cccc_exec_state_restore(vm, &run->owner.exec);
+    vm->active_thread    = run->owner.active_thread;
+    vm->current_tls_seg  = run->owner.tls_seg;
+    vm->current_tls_size = run->owner.tls_size;
+    t_self_rec           = run->self;
+    rec->in_callback     = false;
+}
+
+static void run_exit_tss_destructors(VirtualMachine *vm, ThreadRecord *rec);
+
+static bool has_tss_values(const ThreadRecord *rec) {
+    for (const CCCCPthreadValue *value = rec->values; value; value = value->next)
+        if (value->value)
+            return true;
+    return false;
+}
+
+// A GIL holder may be waiting for this thread to end: a library's atexit
+// handler joining it after the program called exit(), or a compile-time
+// host call. The destructors are skipped then.
+static bool take_gil_at_exit(VirtualMachine *vm, CallbackGate *gate) {
+    for (;;) {
+        if (cccc_gil_try_acquire(vm)) {
+            if (!__atomic_load_n(&vm->comptime_depth, __ATOMIC_RELAXED))
+                return true;
+            cccc_gil_release(vm);
+            return false;
+        }
+        if (__atomic_load_n(&vm->exit_started, __ATOMIC_ACQUIRE) ||
+            __atomic_load_n(&vm->comptime_depth, __ATOMIC_RELAXED) ||
+            cc_ffi_gate_closed(gate))
+            return false;
+        usleep(1000);
+    }
+}
+
+// Runs the thread's tss_create destructors in each VM still alive, then
+// frees its records. Never takes the GIL under adopted_lock (lock order:
+// GIL, then adopted_lock).
 static void adopted_thread_exit(void *head) {
+    for (ThreadRecord *rec = head; rec; rec = rec->host_next) {
+        pthread_mutex_lock(&adopted_lock);
+        VirtualMachine *vm   = rec->vm;
+        CallbackGate   *gate = NULL;
+        if (vm && has_tss_values(rec))
+            gate = cc_ffi_gate_enter(vm);
+        pthread_mutex_unlock(&adopted_lock);
+        if (!gate)
+            continue;
+        if (take_gil_at_exit(vm, gate)) {
+            run_exit_tss_destructors(vm, rec);
+            cccc_gil_release(vm);
+        }
+        cc_ffi_gate_leave(gate);
+    }
     pthread_mutex_lock(&adopted_lock);
     for (ThreadRecord *rec = head, *next; rec; rec = next) {
         next = rec->host_next;
@@ -629,36 +714,10 @@ int cccc_pthread_call_adopted(VirtualMachine *vm, long long fn_value,
         cccc_gil_release(vm);
         return -1;
     }
-    // The VM's state stays its owner's: a thread taking the GIL without
-    // restoring its own (teardown, a run after main) still finds it.
-    GilPause        owner;
-    owner.active_thread            = vm->active_thread;
-    owner.tls_seg                  = vm->current_tls_seg;
-    owner.tls_size                 = vm->current_tls_size;
-    cccc_exec_state_save(vm, &owner.exec);
-    ThreadRecord   *saved_self     = t_self_rec;
-    VirtualMachine *saved_ffi_vm   = cccc_current_ffi_vm();
-    t_self_rec                     = rec;
-    rec->in_callback               = true;
-    vm->active_thread              = rec;
-    if (rec->tls_seg) {
-        vm->current_tls_seg  = rec->tls_seg;
-        vm->current_tls_size = rec->tls_size;
-    }
-    cccc_exec_state_prepare_call(vm, &rec->exec, 0, 0);
-    cccc_exec_state_restore(vm, &rec->exec);
-    cccc_ffi_vm_set(vm);
-
+    AdoptedRun run;
+    adopted_enter(vm, rec, &run);
     int rc = cccc_call_guest_function(vm, fn_value, a, out_ival, out_fval);
-
-    cccc_ffi_vm_set(saved_ffi_vm);
-    cccc_exec_state_save(vm, &rec->exec);
-    cccc_exec_state_restore(vm, &owner.exec);
-    vm->active_thread    = owner.active_thread;
-    vm->current_tls_seg  = owner.tls_seg;
-    vm->current_tls_size = owner.tls_size;
-    t_self_rec           = saved_self;
-    rec->in_callback     = false;
+    adopted_leave(vm, rec, &run);
     cccc_gil_release(vm);
     return rc;
 }
@@ -1010,26 +1069,73 @@ static void run_tss_destructors(VirtualMachine *vm, ThreadRecord *rec) {
 // tss_create(&key, free) -- an idiomatic and fully valid C11 program) calls
 // straight through via cccc_call_native_function; a guest byte offset runs
 // via cc_run_at1, a complete top-level VM execution cycle.
+// A destructor that is a host function, registered or from a library: calls
+// it and returns true. Call with the GIL held.
+static bool call_host_destructor(VirtualMachine *vm, long long value,
+                                 void *arg) {
+    long long argbuf[1] = {(long long)arg};
+    if (value <= CCCC_FFI_TOKEN_BASE) {
+        int ffi_idx = (int)(CCCC_FFI_TOKEN_BASE - value);
+        if (ffi_idx >= 0 && ffi_idx < vm->compiler.ffi_count) {
+            ForeignFunc *ff = &vm->compiler.ffi_table[ffi_idx];
+            cccc_call_native_function(vm, ff->func_ptr, ff->name, argbuf, 1, 0,
+                                      0, 0, 0, ff->is_variadic,
+                                      ff->num_fixed_args, NULL, false);
+        }
+        return true;
+    }
+    DynamicSymbol *sym = cccc_find_dynamic_symbol(vm, value);
+    if (!sym)
+        return false;
+    cccc_call_native_function(vm, sym->func_ptr, sym->name, argbuf, 1, 0, 0, 0,
+                              0, false, 0, NULL, false);
+    return true;
+}
+
 static void call_tss_destructor_top_level(VirtualMachine *vm,
                                           long long       destructor_value,
                                           void           *arg) {
-    if (destructor_value <= CCCC_FFI_TOKEN_BASE) {
-        int ffi_idx = (int)(CCCC_FFI_TOKEN_BASE - destructor_value);
-        if (ffi_idx < 0 || ffi_idx >= vm->compiler.ffi_count)
-            return;
-        ForeignFunc *ff        = &vm->compiler.ffi_table[ffi_idx];
-        long long    argbuf[1] = {(long long)arg};
-        cccc_gil_acquire(vm);
-        cccc_call_native_function(vm, ff->func_ptr, ff->name, argbuf, 1, 0, 0,
-                                  0, 0, ff->is_variadic, ff->num_fixed_args, NULL,
-                                  false);
-        cccc_gil_release(vm);
+    cccc_gil_acquire(vm);
+    bool host = call_host_destructor(vm, destructor_value, arg);
+    cccc_gil_release(vm);
+    if (host)
         return;
-    }
     Pc entry = cc_guest_fn_entry(vm, destructor_value);
     if (entry == CCCC_INVALID_PC || entry > vm->text_ptr)
         return;
     cc_run_at1(vm, entry, arg);
+}
+
+// Like run_tss_destructors, for a library thread ending: no guest frame is on
+// its stack, so each destructor is a call of its own. Call with the GIL held.
+static void run_exit_tss_destructors(VirtualMachine *vm, ThreadRecord *rec) {
+    AdoptedRun run;
+    adopted_enter(vm, rec, &run);
+    for (int pass = 0; pass < CCCC_TSS_DTOR_ITERATIONS; pass++) {
+        int ran_any = 0;
+        for (CCCCPthreadValue *value = rec->values; value;
+             value                   = value->next) {
+            if (!value->value)
+                continue;
+            PthreadKeyRecord *keyrec = find_key(vm, value->key);
+            if (!keyrec || keyrec->deleted || !keyrec->destructor_value)
+                continue;
+            void *slot_value = value->value;
+            value->value     = NULL;
+            if (!call_host_destructor(vm, keyrec->destructor_value,
+                                      slot_value)) {
+                CcGuestArgs a = {.ints = {(long long)slot_value}, .nints = 1};
+                long long   ival;
+                double      fval;
+                cccc_call_guest_function(vm, keyrec->destructor_value, &a,
+                                         &ival, &fval);
+            }
+            ran_any = 1;
+        }
+        if (!ran_any)
+            break;
+    }
+    adopted_leave(vm, rec, &run);
 }
 
 // Drains the main thread's TSS/pthread-key destructors after pthread_exit()

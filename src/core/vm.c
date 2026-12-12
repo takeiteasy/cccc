@@ -886,7 +886,9 @@ void cccc_exec_state_restore(VirtualMachine *vm, const ExecState *state) {
     vm->frame_allocs    = state->frame_allocs;
     vm->comptime_frames = state->comptime_frames;
     vm->dbg.frame_records = state->frame_records;
-    vm->comptime_depth    = state->comptime_depth;
+    // Read without the GIL by a library thread calling back.
+    __atomic_store_n(&vm->comptime_depth, state->comptime_depth,
+                     __ATOMIC_RELAXED);
     vm->error_jmp_buf     = state->error_jmp_buf;
 }
 
@@ -2592,7 +2594,7 @@ int cc_run_comptime(VirtualMachine *vm, Pc entry, CcRunSetup setup,
     vm->vm_profile_in_comptime = vm->vm_profile_comptime != NULL;
     int saved_frames_base      = vm->comptime_frames.base;
     vm->comptime_frames.base   = vm->comptime_frames.len;
-    int level                  = ++vm->comptime_depth;
+    int level = __atomic_add_fetch(&vm->comptime_depth, 1, __ATOMIC_RELAXED);
 
     // A builtin's compile error longjmps out of the comptime code. The program
     // may be paused below it, so put everything back first.
@@ -2625,7 +2627,7 @@ int cc_run_comptime(VirtualMachine *vm, Pc entry, CcRunSetup setup,
             *failed = true;
     }
     cccc_pthread_end_comptime(vm, level);
-    vm->comptime_depth--;
+    __atomic_sub_fetch(&vm->comptime_depth, 1, __ATOMIC_RELAXED);
     vm->comptime_frames.len    = vm->comptime_frames.base;
     vm->comptime_frames.base   = saved_frames_base;
     vm->vm_profile_in_comptime = saved_in_comptime;
