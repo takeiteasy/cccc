@@ -167,6 +167,8 @@ static void gen_function_body(VirtualMachine *vm, Obj *fn) {
             obj_attr_mut(vm, v)->cleanup_cur = NULL;
 
     vm->compiler.ent3_extra_stack = 0;
+    vm->compiler.frame_has_esc_agg    = false;
+    vm->compiler.frame_has_esc_scalar = false;
 
     // Reset label tracking for this function
     reset_labels();
@@ -212,8 +214,13 @@ static void gen_function_body(VirtualMachine *vm, Obj *fn) {
         }
     }
 
-    // Register all params and locals as debug symbols.
+    int fn_scope_id                = vm->compiler.scope_id_counter++;
+    vm->compiler.function_scope_id = fn_scope_id;
+
+    // Register all params and locals as debug symbols (and, under
+    // --safety=stack, as tracked variables).
     for (Obj *param = obj_fn(fn)->params; param; param = param->next) {
+        add_stack_var_meta(vm, param->name, param->offset, fn_scope_id);
         add_debug_symbol(vm, param->name, param->offset, param->ty, 1, fn,
                          local_align_log(param));
     }
@@ -226,6 +233,7 @@ static void gen_function_body(VirtualMachine *vm, Obj *fn) {
             }
         bool is_builtin = (var == obj_fn(fn)->va_area) || (var == obj_fn(fn)->alloca_bottom);
         if (!is_param && !is_builtin) {
+            add_stack_var_meta(vm, var->name, var->offset, fn_scope_id);
             add_debug_symbol(vm, var->name, var->offset, var->ty, 1, fn,
                              local_align_log(var));
         }
@@ -241,6 +249,20 @@ static void gen_function_body(VirtualMachine *vm, Obj *fn) {
     emit_i64(vm, ent3_masks);
     vm->compiler.ent3_base_stack  = stack_size;
     vm->compiler.ent3_extra_stack = 0;
+
+    // The frame checks run right after ENT3; the epoch flags are patched in
+    // once the body has been generated.
+    if (frame_safety_enabled(vm)) {
+        emit(vm, FRMENT);
+        vm->compiler.frame_enter_loc = emit_word_ptr(vm);
+        vm->text_seg[vm->compiler.frame_enter_loc] =
+            ((vm->flags & CCCC_STACK_CANARIES) ? FRMENT_CANARY : 0) |
+            ((InstrWord)spill_param_count << FRMENT_SPILL_SHIFT);
+    }
+
+    // Mark the function's variables live; parameters arrive in registers.
+    if (vm->flags & CCCC_STACK_INSTR)
+        emit_scopein(vm, fn_scope_id);
 
     // Allocate heap storage for __block variables
     // Each __block variable gets heap allocation of its type's size
@@ -272,7 +294,7 @@ static void gen_function_body(VirtualMachine *vm, Obj *fn) {
     // 8-aligned. assign_stack_offsets gave it a padded slot (param->offset);
     // copy the spilled value there so &param is correctly aligned.
     {
-        int spill_off = -1;
+        int spill_off = -1 - frame_canary_bias(vm);
         for (Obj *param = obj_fn(fn)->params; param; param = param->next, spill_off--) {
             if (!local_align_log(param))
                 continue;
@@ -377,6 +399,15 @@ static void gen_function_body(VirtualMachine *vm, Obj *fn) {
         vm->text_seg[vm->compiler.ent3_stack_loc + 1] = cc_i64_hi(new_operand);
     }
 
+    // Now that the body is generated, say whether this frame owns an escaping
+    // local and so must push an epoch.
+    if (frame_safety_enabled(vm)) {
+        if (vm->compiler.frame_has_esc_agg)
+            vm->text_seg[vm->compiler.frame_enter_loc] |= FRMENT_EPOCH_AGG;
+        if (vm->compiler.frame_has_esc_scalar)
+            vm->text_seg[vm->compiler.frame_enter_loc] |= FRMENT_EPOCH_SCALAR;
+    }
+
     // Patch all forward jumps (break/continue/goto)
     patch_labels(vm);
 
@@ -386,6 +417,9 @@ static void gen_function_body(VirtualMachine *vm, Obj *fn) {
     if (strncmp(fn->name, entry_fn, strlen(entry_fn) + 1) == 0) {
         emit_li3(vm, REG_A0, 0);
     }
+    if (vm->flags & CCCC_STACK_INSTR)
+        emit_scopeout(vm, fn_scope_id);
+    emit_frame_exit(vm);
     emit_restore_promoted_registers(vm);
     emit(vm, LEV3);
     cg_peep_function(vm, fn, peep_mark);

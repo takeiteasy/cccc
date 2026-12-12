@@ -572,10 +572,27 @@ static inline void cccc_vm_note_fault(VirtualMachine *vm, const char *op_name) {
     vm->runtime_fault_pc = vm->pc;
 }
 
+// A fault was just noted. With the debugger attached to crashes, stop in it and
+// let the run go on (the user may have fixed the state); otherwise the caller
+// ends the run. Out of line: the dispatch loop has hundreds of trap sites, and
+// each one inlined makes its register allocation worse.
+static __attribute__((noinline, cold)) bool vm_fault_trap(VirtualMachine *vm) {
+    if (!vm_crash_trap_active(vm))
+        return false;
+    cc_debug_stop(vm, &(DbgStop){.reason = DBG_STOP_FAULT,
+                                 .what   = vm->runtime_fault_op});
+    vm->runtime_fault = false;
+    return true;
+}
+
+int cc_safety_exec_ops(VirtualMachine *vm, int op);
+
 int cccc_vm_eval_dispatch(VirtualMachine *vm, volatile Pc *current_pc) {
     static void *op_table[] = {
-#define X(NAME, OPERANDS) [NAME] = &&op_##NAME,
+#define X(NAME, OPERANDS)  [NAME] = &&op_##NAME,
+#define XS(NAME, OPERANDS) [NAME] = &&op_safety,
         OPS_X
+#undef XS
 #undef X
     };
 
@@ -591,12 +608,8 @@ dispatch:
  * before. Defined inside vm_eval so it can `goto dispatch`. */
 #define VM_TRAP_OR_RETURN(rc)                                                  \
     do {                                                                       \
-        if (vm_crash_trap_active(vm)) {                                        \
-            cc_debug_stop(vm, &(DbgStop){.reason = DBG_STOP_FAULT,             \
-                                         .what   = vm->runtime_fault_op});     \
-            vm->runtime_fault = false;                                         \
+        if (vm_fault_trap(vm))                                                 \
             goto dispatch;                                                     \
-        }                                                                      \
         return (rc);                                                           \
     } while (0)
 
@@ -803,8 +816,24 @@ dispatch:
             return (int)vm->regs[REG_A0];                                      \
         goto dispatch;                                                         \
     }
+#define XS(NAME, OPERANDS)
     OPS_X
+#undef XS
 #undef X
+
+    // The stack-safety opcodes (XS) share this one label: the -0 loop never
+    // sees their handlers, and each costs it nothing.
+op_safety : {
+        int _op = (int)vm->text_seg[vm->pc - 1];
+        int _r  = cc_safety_exec_ops(vm, _op);
+        if (__builtin_expect(_r != 0, 0)) {
+            cccc_vm_note_fault(vm, cc_opcode_name(_op));
+            VM_TRAP_OR_RETURN(_r);
+        }
+        if (__builtin_expect(vm->pc == CCCC_INVALID_PC, 0))
+            return (int)vm->regs[REG_A0];
+        goto dispatch;
+    }
 
 #undef VM_TRAP_OR_RETURN
     return -1;
@@ -878,6 +907,11 @@ void cccc_exec_state_save(VirtualMachine *vm, ExecState *state) {
     state->stack_committed = vm->stack_committed;
     state->heap_marks      = vm->heap_marks;
     state->frame_allocs    = vm->frame_allocs;
+    state->frame_epoch_counter = vm->frame_epoch_counter;
+    state->frame_epochs        = vm->frame_epochs;
+    state->live_epochs         = vm->live_epochs;
+    state->stack_ptr_epochs    = vm->stack_ptr_epochs;
+    state->stack_intervals     = vm->stack_intervals;
     state->comptime_frames = vm->comptime_frames;
     state->frame_records   = vm->dbg.frame_records;
     state->comptime_depth  = vm->comptime_depth;
@@ -898,6 +932,11 @@ void cccc_exec_state_restore(VirtualMachine *vm, const ExecState *state) {
     vm->stack_committed = state->stack_committed;
     vm->heap_marks      = state->heap_marks;
     vm->frame_allocs    = state->frame_allocs;
+    vm->frame_epoch_counter = state->frame_epoch_counter;
+    vm->frame_epochs        = state->frame_epochs;
+    vm->live_epochs         = state->live_epochs;
+    vm->stack_ptr_epochs    = state->stack_ptr_epochs;
+    vm->stack_intervals     = state->stack_intervals;
     vm->comptime_frames = state->comptime_frames;
     vm->dbg.frame_records = state->frame_records;
     // Read without the GIL by a library thread calling back.
@@ -942,6 +981,13 @@ void cccc_exec_state_release_stack(VirtualMachine *vm, ExecState *state) {
     free(state->heap_marks.depths);
     free(state->heap_marks.marks);
     state->heap_marks = (HeapMarks){0};
+    hashmap_deinit(&state->live_epochs);
+    hashmap_deinit(&state->stack_ptr_epochs);
+    free(state->frame_epochs.bps);
+    free(state->frame_epochs.epochs);
+    free(state->stack_intervals.iv);
+    state->frame_epochs    = (FrameEpochs){0};
+    state->stack_intervals = (StackIntervals){0};
     for (int i = 0; i < state->frame_allocs.count; i++)
         heap_alloc_free(vm->heap_alloc, state->frame_allocs.ptrs[i]);
     free(state->frame_allocs.ptrs);
@@ -1704,6 +1750,24 @@ void cc_destroy(VirtualMachine *vm) {
         }
         hashmap_deinit(&vm->provenance);
     }
+
+    if (vm->stack_var_meta.buckets) {
+        for (int i = 0; i < vm->stack_var_meta.capacity; i++) {
+            HashEntry *entry = &vm->stack_var_meta.buckets[i];
+            if (entry->key && entry->key != (char *)-1)
+                free(entry->val);
+        }
+        hashmap_deinit(&vm->stack_var_meta);
+    }
+    hashmap_deinit(&vm->stack_var_active); // borrows the records freed above
+    for (int i = 0; i < vm->scope_vars_capacity; i++)
+        free(vm->scope_vars[i].v);
+    free(vm->scope_vars);
+    hashmap_deinit(&vm->live_epochs);
+    hashmap_deinit(&vm->stack_ptr_epochs);
+    free(vm->frame_epochs.bps);
+    free(vm->frame_epochs.epochs);
+    free(vm->stack_intervals.iv);
 
     heap_alloc_destroy(vm->heap_alloc);
     vm->heap_alloc = NULL;

@@ -103,8 +103,10 @@ void debugger_print_stack(VirtualMachine *vm, int count) {
 
 static const char *opcode_name(int op) {
     static const char *names[] = {
-#define X(NAME, OPERANDS) #NAME,
+#define X(NAME, OPERANDS)  #NAME,
+#define XS(NAME, OPERANDS) X(NAME, OPERANDS)
         OPS_X
+#undef XS
 #undef X
     };
     if (op >= 0 && op < (int)(sizeof(names) / sizeof(names[0])))

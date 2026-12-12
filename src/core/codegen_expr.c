@@ -307,6 +307,18 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                     .tok = node->tok;
                 vm->compiler.num_func_addr_patches++;
             } else {
+                // Scalar locals only: aggregates and wide values are addressed
+                // through pointers and carry no liveness record of their own.
+                if ((vm->flags & CCCC_STACK_INSTR) && node->var->is_local &&
+                    !node->var->is_param && node->var->ty &&
+                    node->var->ty->kind != TY_ARRAY &&
+                    node->var->ty->kind != TY_STRUCT &&
+                    node->var->ty->kind != TY_UNION &&
+                    !is_wide_bitint(node->var->ty) &&
+                    !is_decimal(node->var->ty)) {
+                    emit_chkl(vm, node->var->offset);
+                    emit_markr(vm, node->var->offset);
+                }
                 if (is_promoted_local(vm, node->var) ||
                     is_fp_promoted_local(vm, node->var)) {
                     emit_promoted_read(vm, node->var, dest_reg);
@@ -1164,6 +1176,18 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                 // Standard store
                 emit_store_ex(vm, node->ty, r_val, r_addr,
                               !addr_is_local_frame(vm, node->lhs));
+            }
+
+            // --safety=stack: count the write to a scalar local.
+            if ((vm->flags & CCCC_STACK_INSTR)) {
+                if (node->lhs->kind == ND_VLA_PTR)
+                    emit_markw(vm, node->lhs->var->offset);
+                else if (node->lhs->kind == ND_VAR && node->lhs->var->is_local &&
+                         !node->lhs->var->is_param && node->lhs->var->ty &&
+                         node->lhs->var->ty->kind != TY_ARRAY &&
+                         node->lhs->var->ty->kind != TY_STRUCT &&
+                         node->lhs->var->ty->kind != TY_UNION)
+                    emit_markw(vm, node->lhs->var->offset);
             }
 
             if (r_addr >= 0)
@@ -2307,7 +2331,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                         emit_lea3(vm, REG_A0, static_link->offset);
                         emit_rr(vm, LDR_D, REG_A0, REG_A0);
                         // Walk chain if needed.
-                        int hop = static_link_hop_bytes();
+                        int hop = static_link_hop_bytes(vm);
                         for (Obj *fn = obj_fn(current_fn)->parent_fn;
                              fn && fn != callee_parent; fn = obj_fn(fn)->parent_fn) {
                             // #1081 residual (tracked separately, not fixed
@@ -2570,6 +2594,10 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                 error_tok(vm, node->tok,
                           "'va_start' used in function with fixed arguments");
             int named = 0;
+            if (node->val) {
+                emit_li3(vm, dest_reg, frame_canary_bias(vm));
+                return;
+            }
             for (Obj *p = obj_fn(cur)->params; p; p = p->next)
                 named++;
             emit_li3(vm, dest_reg, named);

@@ -5874,6 +5874,7 @@ static void pragma_config_set_bits(VirtualMachine *vm, Token *key,
             vm->flags |= CCCC_VM_HEAP;
         }
         vm->flags |= bits;
+        cc_safety_seed_canary(vm);
     } else
         vm->flags &= ~bits;
 }

@@ -127,6 +127,11 @@ void gen_stmt(VirtualMachine *vm, Node *node) {
     switch (node->kind) {
         case ND_BLOCK: {
             int vla_depth = vm->vla_depth;
+            int block_scope_id = -1;
+            if (vm->flags & CCCC_STACK_INSTR) {
+                block_scope_id = vm->compiler.scope_id_counter++;
+                emit_scopein(vm, block_scope_id);
+            }
 
             // Push a cleanup scope entry if this block declared cleanup vars.
             CleanupScopeEntry  cleanup_entry = {};
@@ -156,6 +161,8 @@ void gen_stmt(VirtualMachine *vm, Node *node) {
                 vm->vla_depth = vla_depth;
             }
 
+            if (block_scope_id >= 0)
+                emit_scopeout(vm, block_scope_id);
             return;
         }
 
@@ -218,6 +225,9 @@ void gen_stmt(VirtualMachine *vm, Node *node) {
                 if (vm->compiler.pending_tail_callee) {
                     Obj *tco_fn = vm->compiler.pending_tail_callee;
                     vm->compiler.pending_tail_callee = NULL;
+                    if (vm->flags & CCCC_STACK_INSTR)
+                        emit_scopeout(vm, vm->compiler.function_scope_id);
+                    emit_frame_exit(vm);
                     emit_restore_promoted_registers(vm);
                     emit(vm, CALLT);
                     Pc tco_patch            = emit_word_ptr(vm);
@@ -338,6 +348,9 @@ void gen_stmt(VirtualMachine *vm, Node *node) {
                 }
             }
 
+            if (vm->flags & CCCC_STACK_INSTR)
+                emit_scopeout(vm, vm->compiler.function_scope_id);
+            emit_frame_exit(vm);
             emit_restore_promoted_registers(vm);
             emit(vm, LEV3);
             cleanup_ranges_reopen(vm);
@@ -710,11 +723,16 @@ int assign_stack_offsets(VirtualMachine *vm, Obj *fn) {
     bool is_variadic       = fn->ty && fn->ty->is_variadic;
     int  spill_param_count = is_variadic && param_count < 8 ? 8 : param_count;
 
-    // Stack size starts with space for parameters (at negative offsets).
-    int stack_size = spill_param_count;
+    // With stack canaries FRMENT reserves bp[-1] for the canary and spills
+    // parameters and locals one slot lower, so offsets are shifted here.
+    int canary_bias = frame_canary_bias(vm);
 
-    // Assign parameter offsets (negative): bp[-1], bp[-2], ...
-    int param_offset = -1;
+    // Stack size starts with space for parameters (at negative offsets), plus
+    // the canary slot.
+    int stack_size = spill_param_count + canary_bias;
+
+    // Assign parameter offsets (negative): bp[-1-bias], bp[-2-bias], ...
+    int param_offset = -1 - canary_bias;
     for (Obj *param = obj_fn(fn)->params; param; param = param->next) {
         param->offset   = param_offset;
         param->is_local = true;

@@ -210,12 +210,30 @@ Pc emit_lta3(VirtualMachine *vm, int rd, long long offset) {
     return emit_ri(vm, LTA3, rd, offset);
 }
 
-// LEA3: rd = bp + offset, rounded up to the 8<<align_log alignment.
+// LEA3: rd = bp + offset, rounded up to the 8<<align_log alignment. Under
+// --safety=dangling it is LEA3R, which tags the address with the frame's epoch
+// when `record` (an address that may outlive the frame) and otherwise drops a
+// stale tag a dead frame left there.
 static Pc emit_lea3_ex(VirtualMachine *vm, int rd, long long offset,
-                       int align_log) {
-    emit_word(vm, LEA3);
-    emit_word(vm, ENCODE_R(rd) | ((InstrWord)align_log << LEA3_ALIGN_SHIFT));
+                       int align_log, bool record) {
+    InstrWord word = ENCODE_R(rd) | ((InstrWord)align_log << LEA3_ALIGN_SHIFT);
+    if (vm->flags & CCCC_DANGLING_DETECT) {
+        emit_word(vm, LEA3R);
+        word |= record ? 0 : LEA3_NO_RECORD;
+    } else {
+        emit_word(vm, LEA3);
+    }
+    emit_word(vm, word);
     return emit_i64(vm, offset);
+}
+
+// STKTAG: tag [bp+offset, bp+offset+size) with the frame's epoch.
+Pc emit_stktag(VirtualMachine *vm, long long offset, long long size,
+               int align_log) {
+    emit_word(vm, STKTAG);
+    emit_word(vm, (InstrWord)align_log << LEA3_ALIGN_SHIFT);
+    emit_i64(vm, offset);
+    return emit_i64(vm, size);
 }
 
 // log2(align/8) for an alignment already normalised by cc_effective_align.
@@ -246,18 +264,42 @@ int local_align_log(Obj *var) {
 }
 
 Pc emit_lea3(VirtualMachine *vm, int rd, long long offset) {
-    return emit_lea3_ex(vm, rd, offset, 0);
+    return emit_lea3_ex(vm, rd, offset, 0, false);
 }
 
 // LEA3 for a local Obj's own base address, e.g. `&var`/array-or-struct
-// base materialization.
+// base materialization. Recorded when the address escapes the function. An
+// escaping array or struct also gets STKTAG, so an interior pointer computed
+// at run time (`&arr[i]`) resolves to this frame. Either one means the frame
+// needs an epoch, which gen_function patches into FRMENT.
 Pc emit_lea3_var(VirtualMachine *vm, int rd, Obj *var) {
-    return emit_lea3_ex(vm, rd, var->offset, local_align_log(var));
+    int  align_log = local_align_log(var);
+    Pc   pc = emit_lea3_ex(vm, rd, var->offset, align_log, var->addr_escapes);
+    if (!(vm->flags & CCCC_DANGLING_DETECT) || !var->addr_escapes)
+        return pc;
+    if (var->ty->kind == TY_ARRAY || var->ty->kind == TY_STRUCT ||
+        var->ty->kind == TY_UNION) {
+        emit_stktag(vm, var->offset, var->ty->size, align_log);
+        vm->compiler.frame_has_esc_agg = true;
+    } else {
+        vm->compiler.frame_has_esc_scalar = true;
+    }
+    return pc;
 }
 
 Pc emit_lea3_aligned(VirtualMachine *vm, int rd, long long offset,
                      int align_log) {
-    return emit_lea3_ex(vm, rd, offset, align_log);
+    return emit_lea3_ex(vm, rd, offset, align_log, false);
+}
+
+// FRMEXIT before a frame is torn down (LEV3 or CALLT) in a function that began
+// with FRMENT.
+void emit_frame_exit(VirtualMachine *vm) {
+    if (!frame_safety_enabled(vm))
+        return;
+    emit_word(vm, FRMEXIT);
+    emit_word(vm, ((vm->flags & CCCC_STACK_CANARIES) ? FRMEXIT_CANARY : 0) |
+                      ((vm->flags & CCCC_DANGLING_DETECT) ? FRMEXIT_EPOCH : 0));
 }
 
 // ADDI3: rd = rs + immediate

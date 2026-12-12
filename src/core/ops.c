@@ -747,6 +747,7 @@ static void frame_record_push(VirtualMachine *vm) {
 // Retire every per-frame record of frames below `new_bp`: heap watermarks (what
 // longjmp does when it discards frames).
 static void vm_unwind_frames(VirtualMachine *vm, long long *new_bp) {
+    cc_safety_frames_unwind(vm, new_bp);
     heap_marks_truncate_to(vm, new_bp);
 }
 
@@ -2995,6 +2996,8 @@ static inline int op_CHKP3_fn(VirtualMachine *vm) {
         printf("============================================\n");
         return -1;
     }
+    if (vm->flags & CCCC_DANGLING_DETECT)
+        return cc_safety_chkp3_dangling(vm, ptr);
     return 0;
 }
 
@@ -5128,4 +5131,24 @@ static inline int op_FSTR_LOCAL_F32_fn(VirtualMachine *vm) {
     long long offset            = cc_read_i64(vm);
     *(float *)(vm->bp + offset) = cccc_freg_get_f32(vm, rd);
     return 0;
+}
+
+// The check opcodes (XS in OPS_X) the dispatch loop reaches through its single
+// `op_safety` label. They sit here, beside the handlers they call.
+int cc_safety_exec_ops(VirtualMachine *vm, int op) {
+    switch (op) {
+        case ADDC:  return op_ADDC_fn(vm);
+        case SUBC:  return op_SUBC_fn(vm);
+        case MULC:  return op_MULC_fn(vm);
+        case DIVC:  return op_DIVC_fn(vm);
+        case CHKP3: return op_CHKP3_fn(vm);
+        case CHKA3: return op_CHKA3_fn(vm);
+        case CHKB:  return op_CHKB_fn(vm);
+        case CHKBN: return op_CHKBN_fn(vm);
+        case CHKD:  return op_CHKD_fn(vm);
+        case CHKBS: return op_CHKBS_fn(vm);
+        case CHKPA: return op_CHKPA_fn(vm);
+        case MARKP: return op_MARKP_fn(vm);
+    }
+    return cc_safety_exec(vm, op);
 }

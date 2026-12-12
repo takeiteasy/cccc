@@ -199,7 +199,7 @@ void add_static_function_def(HashMap *static_defs, Obj *fn);
 // canonical for every call and function pointer.
 Obj *fn_canonical(Obj *fn);
 Obj *find_static_link_var(Obj *fn);
-int static_link_hop_bytes(void);
+int static_link_hop_bytes(VirtualMachine *vm);
 Pc emit_addi3(VirtualMachine *vm, int rd, int rs, long long imm);
 Pc emit_i64(VirtualMachine *vm, long long val);
 Pc emit_jnz3(VirtualMachine *vm, int rs);
@@ -207,6 +207,25 @@ Pc emit_jz3(VirtualMachine *vm, int rs);
 Pc emit_lda3(VirtualMachine *vm, int rd, long long offset);
 Pc emit_ldtls3(VirtualMachine *vm, int rd, long long offset);
 Pc emit_lea3(VirtualMachine *vm, int rd, long long offset);
+Pc emit_stktag(VirtualMachine *vm, long long offset, long long size,
+               int align_log);
+void emit_frame_exit(VirtualMachine *vm);
+void add_stack_var_meta(VirtualMachine *vm, const char *name, long long offset,
+                        int scope_id);
+void emit_scopein(VirtualMachine *vm, int scope_id);
+void emit_scopeout(VirtualMachine *vm, int scope_id);
+void emit_chkl(VirtualMachine *vm, long long offset);
+void emit_markr(VirtualMachine *vm, long long offset);
+void emit_markw(VirtualMachine *vm, long long offset);
+// Whether functions get FRMENT after ENT3 (and FRMEXIT on the way out).
+static inline bool frame_safety_enabled(VirtualMachine *vm) {
+    return (vm->flags & (CCCC_STACK_CANARIES | CCCC_DANGLING_DETECT |
+                         CCCC_STACK_INSTR)) != 0;
+}
+// Slots bp[-1] reserves for the stack canary (0 or 1).
+static inline int frame_canary_bias(VirtualMachine *vm) {
+    return (vm->flags & CCCC_STACK_CANARIES) ? 1 : 0;
+}
 // LEA3 for a user local's own storage that honours its over-alignment (#1137),
 // unlike emit_lea3(var->offset).
 Pc emit_lea3_var(VirtualMachine *vm, int rd, Obj *var);

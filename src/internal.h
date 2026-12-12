@@ -231,6 +231,24 @@ static inline bool obj_is_inline_only(const Obj *fn) {
 #define LEA3_ALIGN_SHIFT 9
 #define LEA3_ALIGN_MASK  15
 
+// LEA3R operand-word bit: the address stays unrecorded, and any stale tag a
+// dead frame left there is dropped.
+#define LEA3_NO_RECORD ((InstrWord)(1 << 8))
+
+// FRMENT operand: flags in the low byte, the spilled parameter count above.
+#define FRMENT_CANARY       ((InstrWord)1)
+#define FRMENT_EPOCH_AGG    ((InstrWord)2)
+#define FRMENT_EPOCH_SCALAR ((InstrWord)4)
+#define FRMENT_SPILL_SHIFT  8
+
+// FRMEXIT operand bits.
+#define FRMEXIT_CANARY 1
+#define FRMEXIT_EPOCH  2
+
+static inline long long stack_var_meta_key(int scope_id, long long offset) {
+    return ((long long)scope_id << 32) ^ (offset & 0xFFFFFFFFLL);
+}
+
 static inline long long cc_align_up_ll(long long v, long long a) {
     return (v + a - 1) & ~(a - 1);
 }
@@ -496,8 +514,10 @@ static inline void cccc_freg_set_raw_f32(VirtualMachine *vm, int reg,
 
 static inline int cc_opcode_operand_words(int op) {
     static const int operand_words[] = {
-#define X(NAME, OPERANDS) [NAME] = OPERANDS,
+#define X(NAME, OPERANDS)  [NAME] = OPERANDS,
+#define XS(NAME, OPERANDS) X(NAME, OPERANDS)
         OPS_X
+#undef XS
 #undef X
     };
     if (op < 0 || op >= (int)(sizeof(operand_words) / sizeof(operand_words[0])))
@@ -512,8 +532,10 @@ static inline int cc_instr_words(int op) {
 
 static inline const char *cc_opcode_name(int op) {
     static const char *names[] = {
-#define X(NAME, OPERANDS) [NAME] = #NAME,
+#define X(NAME, OPERANDS)  [NAME] = #NAME,
+#define XS(NAME, OPERANDS) X(NAME, OPERANDS)
         OPS_X
+#undef XS
 #undef X
     };
     if (op < 0 || op >= (int)(sizeof(names) / sizeof(names[0])) || !names[op])
@@ -1541,6 +1563,11 @@ typedef struct ExecState {
     size_t     stack_committed;
     HeapMarks          heap_marks;
     FrameAllocs        frame_allocs;
+    unsigned long long frame_epoch_counter;
+    FrameEpochs        frame_epochs;
+    HashMap            live_epochs;
+    HashMap            stack_ptr_epochs;
+    StackIntervals     stack_intervals;
     ComptimeFrames     comptime_frames;
     FrameRecords       frame_records;
     int                comptime_depth;
@@ -1929,6 +1956,11 @@ bool cc_safety_apply_list(const char *list, uint32_t *flags, uint32_t *named,
                           char *bad, size_t bad_size);
 // The name of the single-detector bit `bit`, or NULL.
 const char *cc_safety_bit_name(uint32_t bit);
+void cc_safety_seed_canary(VirtualMachine *vm);
+// Stack-side handlers (src/core/safety_stack.c).
+int  cc_safety_chkp3_dangling(VirtualMachine *vm, long long ptr);
+void cc_safety_frames_unwind(VirtualMachine *vm, long long *new_bp);
+int  cc_safety_exec(VirtualMachine *vm, int op);
 
 // preprocess.c — parse a whitespace-separated CLI-flag string (as allowed in
 // Parses a whitespace-separated CLI-flag string from

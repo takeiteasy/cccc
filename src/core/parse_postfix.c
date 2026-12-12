@@ -2399,11 +2399,14 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
     // VM-internal subtree under -c=native. Never reached directly from
     // user source -- only from these four macros' own expansion -- so no
     // diagnostic-quality error text is needed for malformed input.
-    if (equal(tok, "__cccc_va_named_count")) {
+    if (equal(tok, "__cccc_va_named_count") ||
+        equal(tok, "__cccc_va_canary_slots")) {
+        bool canary = equal(tok, "__cccc_va_canary_slots");
         tok        = skip(vm, tok->next, "(");
         *rest      = skip(vm, tok, ")");
         Node *node = new_node(vm, ND_VA_NAMED_COUNT, start);
         node->ty   = ty_int;
+        node->val  = canary; // 1: the slots FRMENT keeps for the stack canary
         return node;
     }
 

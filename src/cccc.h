@@ -396,20 +396,31 @@ extern "C" {
     /* Checked signed arithmetic, emitted only under --safety=overflow:          \
        [rd:8|rs1:8|rs2:8|width:8], width = signed bits of the operation's type;  \
        a result outside it, or division by zero, is a runtime error. */          \
-    X(ADDC, 1)                                                                   \
-    X(SUBC, 1)                                                                   \
-    X(MULC, 1)                                                                   \
-    X(DIVC, 1)                                                                   \
+    XS(ADDC, 1)                                                                   \
+    XS(SUBC, 1)                                                                   \
+    XS(MULC, 1)                                                                   \
+    XS(DIVC, 1)                                                                   \
     /* Pointer checks, emitted under --safety=bounds, uaf, types, dangling,      \
        alignment, provenance and arith. */                                       \
-    X(CHKP3, 1) /* Check pointer validity: regs[rs] */                           \
-    X(CHKA3, 3) /* Check alignment: regs[rs], immediate alignment */             \
-    X(CHKB, 1)  /* Check `p + n` against p's allocation: [rs1:base, rs2:off] */  \
-    X(CHKBN, 1) /* Same for `p - n`: the offset is subtracted */                 \
-    X(CHKD, 3)  /* Check a dereference of regs[rs_addr] of access_size bytes */  \
-    X(CHKBS, 3) /* Check a scaled offset against a compile-time array bound */   \
-    X(CHKPA, 1) /* Check `p + n` / `p - n` against p's provenance: as CHKB */      \
-    X(MARKP, 4) /* Record provenance: [rs_ptr:8|rs_base:8] origin size */
+    XS(CHKP3, 1) /* Check pointer validity: regs[rs] */                           \
+    XS(CHKA3, 3) /* Check alignment: regs[rs], immediate alignment */             \
+    XS(CHKB, 1)  /* Check `p + n` against p's allocation: [rs1:base, rs2:off] */  \
+    XS(CHKBN, 1) /* Same for `p - n`: the offset is subtracted */                 \
+    XS(CHKD, 3)  /* Check a dereference of regs[rs_addr] of access_size bytes */  \
+    XS(CHKBS, 3) /* Check a scaled offset against a compile-time array bound */   \
+    XS(CHKPA, 1) /* Check `p + n` / `p - n` against p's provenance: as CHKB */      \
+    XS(MARKP, 4) /* Record provenance: [rs_ptr:8|rs_base:8] origin size */         \
+    /* Stack checks, emitted under --safety=stack-canaries, dangling and stack.  \
+       XS opcodes (every safety opcode) share one dispatch label, so they cost the -0 loop nothing. */ \
+    XS(FRMENT, 1)  /* After ENT3: reserve the canary slot, push the frame epoch */ \
+    XS(FRMEXIT, 1) /* Before LEV3/CALLT: check the canary, retire the epoch */    \
+    XS(LEA3R, 3)   /* LEA3 that tags the address with the frame's epoch */        \
+    XS(STKTAG, 5)  /* Tag [bp+off, +size) with the frame's epoch: [align] off size */ \
+    XS(SCOPEIN, 1)  /* Mark a scope's variables live: [scope_id] */               \
+    XS(SCOPEOUT, 1) /* Mark a scope's variables dead: [scope_id] */               \
+    XS(CHKL, 3)     /* Check a variable is live: [offset:i64] [scope_id] */       \
+    XS(MARKR, 2)    /* Count a read of the variable at bp+offset */               \
+    XS(MARKW, 2)    /* Count a write of the variable at bp+offset */
 
 typedef uint32_t InstrWord;
 typedef uint32_t Pc;
@@ -425,8 +436,10 @@ typedef uint32_t Pc;
 #define CCCC_LIBM_BUILTINS 22
 
 typedef enum {
-#define X(NAME, OPERANDS) NAME,
+#define X(NAME, OPERANDS)  NAME,
+#define XS(NAME, OPERANDS) X(NAME, OPERANDS)
     OPS_X
+#undef XS
 #undef X
         OP_COUNT,
 } CCCC_OP;
@@ -2772,6 +2785,43 @@ typedef enum {
 /*! @brief The VM heap allocator (src/core/heap_alloc.c). */
 typedef struct HeapAlloc HeapAlloc;
 
+/*! @brief Declaration-level record of one stack variable (--safety=stack). */
+typedef struct StackVarMeta {
+    char     *name;
+    long long bp;     /**< bp of the most recent activation. */
+    long long offset; /**< Offset from bp. */
+    int       scope_id;
+    int       is_alive;
+    int       initialized;
+    long long read_count;
+    long long write_count;
+} StackVarMeta;
+
+/*! @brief The variables declared in one scope, activated by SCOPEIN. */
+typedef struct {
+    StackVarMeta **v;
+    int            count;
+    int            capacity;
+} ScopeVars;
+
+/*! @brief One live frame's epoch: the dangling-pointer detector's frame identity. */
+typedef struct {
+    long long         **bps;    // bp of each frame that pushed an epoch
+    unsigned long long *epochs; // parallel: the epoch it was given
+    int                 count;
+    int                 capacity;
+} FrameEpochs;
+
+/*! @brief Stack address ranges tagged by STKTAG, kept after their frame dies. */
+typedef struct {
+    struct {
+        long long          lo, hi; // [lo, hi)
+        unsigned long long epoch;
+    }  *iv;
+    int count;
+    int capacity;
+} StackIntervals;
+
 /*!
  @brief Tracks pointer provenance (origin) for validation.
 */
@@ -3903,6 +3953,13 @@ typedef struct Compiler {
 
     // ENT3 stack patching for inlined locals
     Pc  ent3_stack_loc;   // PC of ENT3 stack_size low word (for patching)
+    Pc  frame_enter_loc;  // PC of FRMENT's operand word (epoch-push bits)
+    // This function's body emits STKTAG for an escaping aggregate / a recorded
+    // LEA3 for an escaping scalar, so its frame must push an epoch.
+    bool frame_has_esc_agg;
+    bool frame_has_esc_scalar;
+    int  scope_id_counter;      // Next scope id (--safety=stack)
+    int  function_scope_id;     // The function being generated
     int ent3_base_stack;  // Original stack_size before inlining additions
     int ent3_extra_stack; // Additional scratch stack slots
 
@@ -4230,6 +4287,22 @@ struct VirtualMachine {
     // lock. Value is ThreadRecord* for worker threads or (void*)1 for main
     // thread.
     HashMap provenance; // pointer -> ProvenanceInfo (--safety=provenance)
+
+    // --safety=stack: declared variables by (scope, offset), the variables of
+    // each scope, and the activations currently live keyed by bp+offset.
+    HashMap    stack_var_meta;
+    HashMap    stack_var_active;
+    ScopeVars *scope_vars;
+    int        scope_vars_capacity;
+
+    // --safety=dangling: the running thread's frame epochs (swapped with
+    // ExecState). stack_ptr_epochs maps a recorded &local to its frame's epoch;
+    // live_epochs holds the epoch of every frame still on the stack.
+    unsigned long long frame_epoch_counter;
+    FrameEpochs        frame_epochs;
+    HashMap            live_epochs;
+    HashMap            stack_ptr_epochs;
+    StackIntervals     stack_intervals;
     HashMap race_shadow;
     // Atomic shadow map: address -> thread id that last accessed it atomically.
     // Used by check_race_access to detect non-atomic access to

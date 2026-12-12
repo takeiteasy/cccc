@@ -2,6 +2,7 @@
 // One table serves the command line, `#pragma cccc config` and per-test flags.
 
 #include "internal.h"
+#include <time.h>
 
 typedef struct {
     const char *name;
@@ -94,4 +95,22 @@ const char *cc_safety_bit_name(uint32_t bit) {
         if (safety_names[i].bits == bit)
             return safety_names[i].name;
     return NULL;
+}
+
+// With random-canaries, a canary drawn from the OS once per VM replaces the
+// fixed one. Called whenever the flag may have just come on; a canary already
+// replaced stays, so blocks armed earlier keep matching.
+void cc_safety_seed_canary(VirtualMachine *vm) {
+    if (!(vm->flags & CCCC_RANDOM_CANARIES) || vm->stack_canary != STACK_CANARY)
+        return;
+    long long canary = 0;
+    FILE     *f      = fopen("/dev/urandom", "rb");
+    if (!f || fread(&canary, sizeof canary, 1, f) != 1)
+        canary = STACK_CANARY ^ (long long)time(NULL);
+    if (f)
+        fclose(f);
+    // A zero byte and an 0xFF byte keep a string overflow from forging it.
+    canary &= ~0xFF00000000000000LL;
+    canary |= 0x00FF000000000000LL;
+    vm->stack_canary = canary;
 }
