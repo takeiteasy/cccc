@@ -37,7 +37,7 @@ A pointer to a local that may outlive the frame is tagged with the frame's epoch
 
 | Limit | Detail |
 |---|---|
-| Scope tracking | Locals register under their function, so a read after a nested block ends is not reported |
+| Scope tracking | Locals register under their function, so a read after a nested block ends is not reported ([#264](https://github.com/takeiteasy/cccc/issues/264)) |
 
 ## Control-flow integrity
 

@@ -820,6 +820,8 @@ void emit_markp(VirtualMachine *vm, int rs_ptr, int rs_base, int origin_type,
 
 // Declare a stack variable for --safety=stack. Keyed by (scope_id, offset):
 // locals of different functions share offsets.
+// TODO: callers register every local under the function scope, so block exit
+// never marks one dead; use the block scope (#264).
 void add_stack_var_meta(VirtualMachine *vm, const char *name, long long offset,
                         int scope_id) {
     if (!(vm->flags & CCCC_STACK_INSTR))
