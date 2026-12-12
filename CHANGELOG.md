@@ -7,6 +7,12 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Added: comptime code can compile other programs and run them through `<cccc/driver.h>`: `Unit`/`Program` handles, `RunVM` in a VM of their own (in-process, or forked with `isolate`, a timeout and captured output), `RunNative` and `Spawn`.
+
+- Changed: a URL that cannot be included because cccc was built without curl reports "URL includes and embeds require CCCC to be built with CCCC_HAS_CURL=1" for both `#include` and `#embed`.
+
+- Changed: `cc_add_breakpoint`, `cc_remove_breakpoint` and `cc_add_watchpoint` no longer print; `cc_remove_breakpoint` returns 0, or -1 for an index with no breakpoint, and `cc_add_breakpoint` returns the existing breakpoint at a PC that has one.
+
 - Changed: once a program has passed a callback to a library, each call into a `-l` or `dlsym` function costs about 12% less on macOS.
 
 - Fixed: `test_leaks` no longer reports, on some runs, the lock that cccc keeps for threads still running when a program or compile-time call ends.

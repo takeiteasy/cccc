@@ -30,7 +30,9 @@ int __builtin_ast_type_size(Type *ty) { ... }
 
 Adding a builtin means a prototype in `reflection.h`, the definition in
 `src/cccc/reflection.c` (or `src/cccc/macros.c`, for the few that need direct compiler
-state), and its `CC_BUILTIN` line.
+state), and its `CC_BUILTIN` line. The [driver API](driver.md) is the exception: its
+prototypes are in `include/cccc/driver.h` and its definitions in `src/cccc/driver.c`,
+with `Unit` and `Program` as their own handle kinds (`CC_H_UNIT`, `CC_H_PROGRAM`).
 
 `reflection.h` also hand-copies three of the compiler's internal enums for
 macro code to use: `TypeKind` (`TK_*`), `NodeKind` (`NK_*`, one per `ND_*`),

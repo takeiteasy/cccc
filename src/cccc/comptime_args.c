@@ -409,6 +409,8 @@ static const struct {
     {"AttrTarget", CC_H_ATTR_TARGET},
     {"TokCursor", CC_H_TOK_CURSOR},
     {"Reader", CC_H_READER},
+    {"Unit", CC_H_UNIT},
+    {"Program", CC_H_PROGRAM},
 };
 
 static const char *handle_kind_name(int kind) {
@@ -506,14 +508,18 @@ static const char *param_spec_token(const Type *p, int handle_kind) {
     }
 }
 
-// Only the reflection.h prototype counts, so a user's own declaration of a
-// builtin name cannot weaken its checks.
+static bool ends_with(const char *s, size_t len, const char *tail) {
+    size_t n = strlen(tail);
+    return len >= n && strcmp(s + len - n, tail) == 0;
+}
+
+// Only the bundled headers' prototypes count, so a user's own declaration of
+// a builtin name cannot weaken its checks.
 static bool is_reflection_header(const char *file) {
-    static const char tail[] = "cccc/reflection.h";
-    size_t            len    = file ? strlen(file) : 0;
+    size_t len = file ? strlen(file) : 0;
     return file && (strcmp(file, "<implicit-reflection.h>") == 0 ||
-                    (len >= sizeof tail - 1 &&
-                     strcmp(file + len - (sizeof tail - 1), tail) == 0));
+                    ends_with(file, len, "cccc/reflection.h") ||
+                    ends_with(file, len, "cccc/driver.h"));
 }
 
 void cccc_builtin_note_signature(const char *name, const Type *fn_ty,

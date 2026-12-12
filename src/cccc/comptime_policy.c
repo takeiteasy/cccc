@@ -32,6 +32,10 @@
 #include "internal.h"
 
 static const char *const FS_NAMES[] = {
+    "__builtin_unit_add_pass_source",
+    "__builtin_unit_add_source",
+    "__builtin_unit_add_source_text",
+    "__builtin_unit_compile",
     "fgetws",
     "clearerr",
     "fclose",
@@ -71,6 +75,9 @@ static const char *const DLOPEN_NAMES[] = {
 // Process-wide state: running commands, the environment, and exit handlers
 // that outlive the comptime call that registered them.
 static const char *const PROCESS_NAMES[] = {
+    "__builtin_run_native",
+    "__builtin_run_vm",
+    "__builtin_spawn",
     "at_quick_exit",
     "atexit",
     "getenv",

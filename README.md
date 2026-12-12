@@ -182,6 +182,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [macros-readers.md](docs/macros-readers.md) | Readers: raw text or files to C |
 | [macros-pragmas.md](docs/macros-pragmas.md) | Pragma handlers and the built-in pragmas |
 | [macros-operators.md](docs/macros-operators.md) | Operator definitions, `<=>` and `^^` |
+| [driver.md](docs/driver.md) | Compiling and running other programs from comptime code |
 | [comptime-policy.md](docs/comptime-policy.md) | What comptime code may call, and `--comptime-allow` |
 | [comptime-limits.md](docs/comptime-limits.md) | Memory confinement and node-list checks for comptime code |
 | [security.md](docs/security.md) | What runs or downloads while compiling, `--sandbox`, untrusted code |

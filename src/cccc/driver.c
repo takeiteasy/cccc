@@ -211,3 +211,371 @@ int cc_unit_link(VirtualMachine *vm, CcUnit *u, bool allow_empty) {
     cc_expand_macros(vm, prog);
     return cc_unit_report(vm);
 }
+
+// ---- Comptime driver API (include/cccc/driver.h) ----
+
+#define __CCCC_TAG(n) n
+#include "../include/cccc/driver.h"
+#include <signal.h>
+#include <fcntl.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+typedef struct {
+    char **v;
+    int    n;
+} StrList;
+
+static void strlist_add(StrList *l, const char *s) {
+    l->v         = realloc(l->v, sizeof(char *) * (size_t)(l->n + 1));
+    l->v[l->n++] = s ? strdup(s) : NULL;
+}
+
+static void strlist_free(StrList *l) {
+    for (int i = 0; i < l->n; i++)
+        free(l->v[i]);
+    free(l->v);
+    *l = (StrList){0};
+}
+
+struct Unit {
+    StrList sources; // a path, or a name whose text is in `texts`
+    StrList texts;   // parallel to `sources`: NULL for a file
+    StrList passes;
+    StrList include_dirs;
+    StrList defines; // "NAME=value"
+};
+
+struct Program {
+    VirtualMachine vm;
+    StrList        sources;      // the input files, temporaries included
+    StrList        inputs;       // sources then passes; borrowed by the VM
+    StrList        temps;        // written from source text, removed on free
+    StrList        include_dirs; // for RunNative
+    StrList        defines;
+    bool           ran;
+};
+
+CC_BUILTIN(__builtin_unit_new, 0);
+Unit *__builtin_unit_new(void) {
+    Unit *u = calloc(1, sizeof *u);
+    cccc_comptime_handle_add(__builtin_current_vm, u, CC_H_UNIT);
+    return u;
+}
+
+CC_BUILTIN(__builtin_unit_add_source, 2);
+void __builtin_unit_add_source(Unit *u, const char *path) {
+    if (!u || !path)
+        return;
+    strlist_add(&u->sources, path);
+    strlist_add(&u->texts, NULL);
+}
+
+CC_BUILTIN(__builtin_unit_add_source_text, 3);
+void __builtin_unit_add_source_text(Unit *u, const char *name,
+                                    const char *text) {
+    if (!u || !name || !text)
+        return;
+    strlist_add(&u->sources, name);
+    strlist_add(&u->texts, text);
+}
+
+// A temporary file holding `text`, named after `name`'s extension.
+static char *write_temp_source(const char *name, const char *text) {
+    const char *dot  = strrchr(name, '.');
+    char       *path = make_tmp_path(dot ? dot : ".c");
+    FILE       *f    = path ? fopen(path, "w") : NULL;
+    // Diagnostics name the source as the caller did.
+    bool ok = f && fprintf(f, "#line 1 \"%s\"\n", name) > 0 &&
+              fputs(text, f) != EOF;
+    if (f && fclose(f) != 0)
+        ok = false;
+    if (!ok)
+        error("UnitAddSourceText: cannot write a temporary file for %s",
+              name);
+    return path;
+}
+
+CC_BUILTIN(__builtin_unit_add_pass_source, 2);
+void __builtin_unit_add_pass_source(Unit *u, const char *path) {
+    if (u && path)
+        strlist_add(&u->passes, path);
+}
+
+CC_BUILTIN(__builtin_unit_include, 2);
+void __builtin_unit_include(Unit *u, const char *dir) {
+    if (u && dir)
+        strlist_add(&u->include_dirs, dir);
+}
+
+CC_BUILTIN(__builtin_unit_define, 3);
+void __builtin_unit_define(Unit *u, const char *name,
+                           const char *value) {
+    if (!u || !name)
+        return;
+    size_t len = strlen(name) + (value ? strlen(value) : 1) + 2;
+    char  *def = malloc(len);
+    snprintf(def, len, "%s=%s", name, value ? value : "1");
+    strlist_add(&u->defines, def);
+    free(def);
+}
+
+CC_BUILTIN(__builtin_unit_free, 1);
+void __builtin_unit_free(Unit *u) {
+    if (!u)
+        return;
+    strlist_free(&u->sources);
+    strlist_free(&u->texts);
+    strlist_free(&u->passes);
+    strlist_free(&u->include_dirs);
+    strlist_free(&u->defines);
+    free(u);
+}
+
+static void strlist_copy(StrList *to, const StrList *from) {
+    for (int i = 0; i < from->n; i++)
+        strlist_add(to, from->v[i]);
+}
+
+// The compile stages on `vm`; 1 after printing errors.
+static int compile_unit(VirtualMachine *vm, CcUnit *cu) {
+    jmp_buf jb;
+    vm->collect_errors = true;
+    vm->error_jmp_buf  = &jb;
+    if (setjmp(jb)) {
+        cc_print_all_errors(vm);
+        vm->error_jmp_buf = NULL;
+        return 1;
+    }
+    cc_unit_setup(vm, cu);
+    int failed = cc_unit_preprocess(vm, cu) || cc_unit_parse(vm, cu) ||
+                 cc_unit_link(vm, cu, false);
+    if (!failed) {
+        cc_compile(vm, cu->prog);
+        failed = cc_unit_report(vm);
+    }
+    if (!failed)
+        cc_patch_cdata_relocs(vm);
+    vm->error_jmp_buf = NULL;
+    return failed;
+}
+
+CC_BUILTIN(__builtin_unit_compile, 1);
+Program *__builtin_unit_compile(Unit *u) {
+    VirtualMachine *outer = __builtin_current_vm;
+    if (!outer || !u || !u->sources.n)
+        return NULL;
+    Program *p = calloc(1, sizeof *p);
+    for (int i = 0; i < u->sources.n; i++) {
+        if (!u->texts.v[i]) {
+            strlist_add(&p->sources, u->sources.v[i]);
+            continue;
+        }
+        char *path = write_temp_source(u->sources.v[i], u->texts.v[i]);
+        strlist_add(&p->temps, path);
+        strlist_add(&p->sources, path);
+        free(path);
+    }
+    strlist_copy(&p->include_dirs, &u->include_dirs);
+    strlist_copy(&p->defines, &u->defines);
+    strlist_copy(&p->inputs, &p->sources);
+    strlist_copy(&p->inputs, &u->passes);
+    CcUnit cu = {
+        .inputs        = (const char **)p->inputs.v,
+        .ninputs       = p->inputs.n,
+        .include_dirs  = (const char **)u->include_dirs.v,
+        .ninclude_dirs = u->include_dirs.n,
+        .defines       = (const char **)u->defines.v,
+        .ndefines      = u->defines.n,
+    };
+
+    VirtualMachine *running = cc_running_vm;
+    cc_init(&p->vm, 0);
+    p->vm.max_errors = 20;
+    int failed       = compile_unit(&p->vm, &cu);
+    cc_running_vm        = running;
+    __builtin_current_vm = outer;
+    free(cu.tokens);
+    free(cu.progs);
+    if (failed) {
+        __builtin_program_free(p);
+        return NULL;
+    }
+    cccc_comptime_handle_add(outer, p, CC_H_PROGRAM);
+    return p;
+}
+
+CC_BUILTIN(__builtin_program_free, 1);
+void __builtin_program_free(Program *p) {
+    if (!p)
+        return;
+    VirtualMachine *outer = __builtin_current_vm, *running = cc_running_vm;
+    cc_destroy(&p->vm);
+    cc_running_vm        = running;
+    __builtin_current_vm = outer;
+    for (int i = 0; i < p->temps.n; i++)
+        unlink(p->temps.v[i]);
+    strlist_free(&p->temps);
+    strlist_free(&p->sources);
+    strlist_free(&p->include_dirs);
+    strlist_free(&p->defines);
+    strlist_free(&p->inputs);
+    free(p);
+}
+
+// In a forked child: its own process group (a timeout kills the group) and
+// the requested output files.
+static void child_setup(const RunOptions *o) {
+    setpgid(0, 0);
+    const char *paths[2] = {o ? o->stdout_path : NULL,
+                            o ? o->stderr_path : NULL};
+    for (int i = 0; i < 2; i++) {
+        if (!paths[i])
+            continue;
+        int fd = open(paths[i], O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (fd < 0)
+            _exit(127);
+        dup2(fd, 1 + i);
+        close(fd);
+    }
+}
+
+// The child's status as a shell reports it; a timeout kills its group.
+static int wait_child(pid_t pid, int timeout_ms) {
+    int             status;
+    struct timespec tick = {0, 5 * 1000 * 1000};
+    long            left = timeout_ms;
+    for (;;) {
+        pid_t r = waitpid(pid, &status, timeout_ms ? WNOHANG : 0);
+        if (r == pid)
+            break;
+        if (r < 0 && errno != EINTR)
+            return -1;
+        if (r == 0) {
+            if (left <= 0) {
+                kill(-pid, SIGKILL);
+                kill(pid, SIGKILL);
+                while (waitpid(pid, &status, 0) < 0 && errno == EINTR)
+                    ;
+                break;
+            }
+            nanosleep(&tick, NULL);
+            left -= 5;
+        }
+    }
+    if (WIFEXITED(status))
+        return WEXITSTATUS(status);
+    return WIFSIGNALED(status) ? 128 + WTERMSIG(status) : -1;
+}
+
+// argv for a run: the program name, then the options' arguments.
+static char **program_argv(const Program *p, const RunOptions *o,
+                       int *argc) {
+    int    n    = o && o->argv ? o->argc : 0;
+    char **argv = calloc((size_t)n + 2, sizeof(char *));
+    argv[0]     = p->inputs.v[0];
+    for (int i = 0; i < n; i++)
+        argv[i + 1] = (char *)o->argv[i];
+    *argc = n + 1;
+    return argv;
+}
+
+static int run_in_process(Program *p, int argc, char **argv) {
+    VirtualMachine *outer = __builtin_current_vm, *running = cc_running_vm;
+    VirtualMachine *ffi_vm = cccc_current_ffi_vm();
+    p->vm.exit_ends_run    = true;
+    fflush(NULL);
+    int rc = cc_run(&p->vm, argc, argv);
+    fflush(NULL);
+    // exit() ends the run by marking the thread as ending.
+    cccc_thread_exit_end();
+    cccc_ffi_vm_set(ffi_vm);
+    cc_running_vm        = running;
+    __builtin_current_vm = outer;
+    return rc;
+}
+
+CC_BUILTIN(__builtin_run_vm, 2);
+int __builtin_run_vm(Program *p, const RunOptions *o) {
+    if (!p || p->ran)
+        return -1;
+    p->ran   = true;
+    int    argc;
+    char **argv = program_argv(p, o, &argc);
+    int    rc;
+    if (o && o->isolate) {
+        fflush(NULL);
+        pid_t pid = fork();
+        if (pid == 0) {
+            child_setup(o);
+            // A crash ends the child with its signal: drop the fault
+            // handling the parent's comptime run installed.
+            cccc_host_signal_unwind_thread();
+            int fatal[] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT};
+            for (size_t i = 0; i < sizeof fatal / sizeof *fatal; i++)
+                signal(fatal[i], SIG_DFL);
+            p->vm.exit_ends_run = true;
+            int code            = cc_run(&p->vm, argc, argv);
+            fflush(NULL);
+            _exit(code & 0xff);
+        }
+        rc = pid < 0 ? -1 : wait_child(pid, o->timeout_ms);
+    } else {
+        rc = run_in_process(p, argc, argv);
+    }
+    free(argv);
+    return rc;
+}
+
+static int spawn_argv(char **argv, const RunOptions *o) {
+    fflush(NULL);
+    pid_t pid = fork();
+    if (pid == 0) {
+        child_setup(o);
+        execvp(argv[0], argv);
+        _exit(127);
+    }
+    return pid < 0 ? -1 : wait_child(pid, o ? o->timeout_ms : 0);
+}
+
+CC_BUILTIN(__builtin_spawn, 3);
+int __builtin_spawn(const char **argv, int argc, const RunOptions *o) {
+    if (!argv || argc < 1)
+        return -1;
+    char **v = calloc((size_t)argc + 1, sizeof(char *));
+    for (int i = 0; i < argc; i++)
+        v[i] = (char *)argv[i];
+    int rc = spawn_argv(v, o);
+    free(v);
+    return rc;
+}
+
+// TODO(#257): RunNative runs `cccc -c=native` on the unit's sources, which
+// parses them again; lower the compiled program directly once
+// run_native_backend moves out of main.c.
+CC_BUILTIN(__builtin_run_native, 2);
+int __builtin_run_native(Program *p, const char *out) {
+    char self[PATH_MAX];
+    if (!p || !out || !cccc_self_path(self, sizeof self))
+        return -1;
+    ArgVec args = {0};
+    argv_push(&args, self);
+    argv_push(&args, "-c=native");
+    argv_push(&args, "-o");
+    argv_push(&args, out);
+    for (int i = 0; i < p->include_dirs.n; i++) {
+        argv_push(&args, "-I");
+        argv_push(&args, p->include_dirs.v[i]);
+    }
+    for (int i = 0; i < p->defines.n; i++) {
+        argv_push(&args, "-D");
+        argv_push(&args, p->defines.v[i]);
+    }
+    for (int i = 0; i < p->sources.n; i++)
+        argv_push(&args, p->sources.v[i]);
+    argv_push(&args, NULL);
+    int rc = spawn_argv((char **)args.data, NULL);
+    free(args.data);
+    return rc;
+}

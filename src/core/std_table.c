@@ -21,6 +21,7 @@
       "register_complex_functions")                                            \
     X(std_ctype_h, "ctype.h", "include/ctype.h", "register_ctype_functions")   \
     X(std_dlfcn_h, "dlfcn.h", "include/dlfcn.h", 0)                            \
+    X(std_driver_h, "driver.h", "include/cccc/driver.h", 0)                   \
     X(std_errno_h, "errno.h", "include/errno.h", "register_errno_functions")   \
     X(std_fenv_h, "fenv.h", "include/fenv.h", "register_fenv_functions")       \
     X(std_float_h, "float.h", "include/float.h", 0)                            \

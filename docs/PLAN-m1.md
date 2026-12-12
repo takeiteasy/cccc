@@ -51,7 +51,7 @@ Hooks and passes first, since everything else registers through them. The compti
 | 7 | Namespaced attribute definitions | [#29](https://github.com/takeiteasy/cccc/issues/29) | Done ([PLAN-m1-step7.md](PLAN-m1-step7.md)): handlers keyed by namespace and name, reached only through the namespace; the [`@` shorthand](#-shorthand) |
 | 8 | Pragma definitions | [#30](https://github.com/takeiteasy/cccc/issues/30) | Done ([PLAN-m1-step8.md](PLAN-m1-step8.md)): line and block handlers, `#pragma cccc reader`, one-line `comptime`/`shared` includes |
 | 9 | Attribute pass-through | [#31](https://github.com/takeiteasy/cccc/issues/31) | Done ([PLAN-m1-step9.md](PLAN-m1-step9.md)): inert GNU attributes and `__declspec` printed in lowered C, `weak`/`alias` linked, `mode`/`transparent_union`/`may_alias` modelled, `-E` re-spelling kept. `#pragma GCC visibility` regions are carried per declaration; other unknown pragmas still print at the top |
-| 10 | Driver API and debugger split | [#32](https://github.com/takeiteasy/cccc/issues/32) | Planned ([PLAN-m1-step10.md](PLAN-m1-step10.md)): `VmDebugHooks` (stop, watch access, fault report, watch reload) replaces the VM's calls into `debugger.c` and `reload.c`; the breakpoint, step and frame-operation engine and `cc_is_valid_vm_address` move to core; the REPL stays in cccc |
+| 10 | Driver API and debugger split | [#32](https://github.com/takeiteasy/cccc/issues/32) | Done ([PLAN-m1-step10.md](PLAN-m1-step10.md)): `VmDebugHooks` (stop, watch access, fault report, watch reload) replaces the VM's calls into `debugger.c` and `reload.c`; the breakpoint, step and frame-operation engine and `cc_is_valid_vm_address` move to core; the REPL stays in cccc |
 | 11 | VM safety | [#254](https://github.com/takeiteasy/cccc/issues/254) | Planned ([PLAN-m1-step11.md](PLAN-m1-step11.md)): port `-0`..`-3` from trunk (`f31b3b21` is the reference), docs and tests with it; reports through the step-10 fault slot; `bench_compare` re-run |
 | 12 | CLI for libraries | [#33](https://github.com/takeiteasy/cccc/issues/33) | `cccc run` runs; bare `cccc file.c` compiles; `cccc debug` runs the debugger UI; safety flags belong to `run`, `debug` and `test` |
 | 13 | Test mode and build as libraries | [#34](https://github.com/takeiteasy/cccc/issues/34) | `--build` is removed here; every caller migrates in the same step |
@@ -115,13 +115,10 @@ m0 only deletes. Gaps found while cutting are recorded here instead of being fil
 
 ## Seam inventory
 
-Every place `src/core/` (and `src/stdlib/`) still reaches into `src/cccc/`, from the symbols each object file leaves undefined and from `#include` lines. m0 places each file whole; m1 turns these into callbacks or moves the callee.
+Every place `src/core/` (and `src/stdlib/`) still reaches into `src/cccc/`, from the symbols each object file leaves undefined and from `#include` lines. m0 places each file whole; m1 turns these into callbacks or moves the callee. `tests/smoke/core_seam.sh` fails on a symbol edge this table does not list.
 
 | Seam | Edges | m1 item |
 |---|---|---|
-| VM runs tooling | `vm.c` calls `cc_debug_repl`, `debugger_check_breakpoint`, `debugger_check_watchpoint`, `debugger_init`, `debugger_run` (`debugger.c`) and `cccc_watch_pending`, `cc_watch_apply` (`reload.c`); `host_signal.c` calls `cc_debug_repl_host_fault` | step 10, Driver API |
-| Debugger address check | `dump.c` calls `cc_is_valid_vm_address`, defined in `debugger.c` | step 10, moves to core with the debugger engine |
-| Preprocessor URLs | `preprocess.c` and `serialize_program.c` call `is_url` (`url_fetch.c`) | step 10, URL include as a reader or driver feature |
 | Test harness | `serialize_program.c` reads `ret_fields_pending` (`testing.c`) to emit the `--testing=native` harness | step 13, Test mode as a library |
 | Shared headers | `src/cccc.h` (5,139 lines) and `src/internal.h` stay in `src/` and carry comptime, debugger, test and watch state in `VirtualMachine`/`Compiler` (about 190 and 35 mentions); `internal.h` includes `comptime_policy.h`; `preprocess.c` and `std_table.c` include `cccc/reflection.h` | step 17, Header split |
 

@@ -3598,7 +3598,7 @@ static Token *include_file(VirtualMachine *vm, Token *tok, char *path,
 // must keep failing (see test_builtin_reflection_header_unavailable.c).
 static bool is_private_embedded_header(const char *name) {
     return !strcmp(name, "reflection.h") || !strcmp(name, "testing.h") ||
-           !strcmp(name, "building.h");
+           !strcmp(name, "building.h") || !strcmp(name, "driver.h");
 }
 
 // #891: the embedded src/core/std_table.c table's fallback for a standard

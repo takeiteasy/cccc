@@ -4133,6 +4133,11 @@ struct VirtualMachine {
     bool                 callbacks_orphaned; // teardown gave up on one
     int                  teardown_stop; // other threads stop at their next instruction
     int                  exit_started;       // guest exit() is running
+    // exit, _Exit, quick_exit and abort end the run (cc_run returns the
+    // status) instead of the process; a nested VM run sets it.
+    bool                 exit_ends_run;
+    bool                 run_ended;     // an exit call has ended the run
+    int                  run_end_status; // the first such call's status
 
     // Threading safety diagnostics (CCCC_THREAD_SAFETY)
     // Lock graph for lock-order inversion detection: parallel arrays of

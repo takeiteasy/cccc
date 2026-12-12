@@ -1,6 +1,6 @@
 # m1 step 10: driver API and debugger split
 
-**Status: planned.** Part of [PLAN-m1.md](PLAN-m1.md), issue [#32](https://github.com/takeiteasy/cccc/issues/32). Step 10 takes the core's last calls into tooling and turns them into hooks, and gives comptime libraries a way to compile and run other programs. [Step 11](PLAN-m1-step11.md) (VM safety) builds on the fault slot added here.
+**Status: done** (`7312fcd2` hooks, `7442108c` include resolver, `af775620` pipeline, then the driver API; user guide [driver.md](driver.md)). Part of [PLAN-m1.md](PLAN-m1.md), issue [#32](https://github.com/takeiteasy/cccc/issues/32). Step 10 takes the core's last calls into tooling and turns them into hooks, and gives comptime libraries a way to compile and run other programs. [Step 11](PLAN-m1-step11.md) (VM safety) builds on the fault slot added here.
 
 ## Done when
 
@@ -111,7 +111,6 @@ void     UnitAddSource(Unit *u, const char *path);
 void     UnitAddSourceText(Unit *u, const char *name, const char *text);
 void     UnitInclude(Unit *u, const char *dir);
 void     UnitDefine(Unit *u, const char *name, const char *value);
-void     UnitOption(Unit *u, const char *key, const char *value); // "std", "O", ...
 void     UnitAddPassSource(Unit *u, const char *path);
 Program *UnitCompile(Unit *u);             // NULL after diagnostics
 void     UnitFree(Unit *u);
@@ -126,11 +125,11 @@ typedef struct RunOptions {
 
 int  RunVM(Program *p, const RunOptions *o);   // exit status
 int  RunNative(Program *p, const char *out);   // 0 after writing an executable
-int  Spawn(const char *const argv[], const RunOptions *o);
+int  Spawn(const char **argv, int argc, const RunOptions *o); // a counted array, which the builtin checks
 void ProgramFree(Program *p);
 ```
 
-- `UnitOption` keys are the command-line option names, checked against the `config.c` rows, so a library and the CLI accept the same options. Step 11 adds the safety ones.
+- A general `UnitOption` (command-line option names checked against `config.c`) is left for step 12, where the CLI shares the option table; step 11 needs it for the safety levels.
 - A `Program` owns its own `VirtualMachine`. `UnitCompile` runs the unit's comptime code in it, under the caller's comptime policy.
 - `UnitAddPassSource` adds a file that only the nested comptime sees; its `RegisterPass` calls apply to the unit. Step 12's `--use=lib` is the same thing on the command line.
 - The builtins register with `CC_BUILTIN` in `driver.c`; comptime code gets the prototypes by including `<cccc/driver.h>`, which needs a `src/core/std_table.c` row.
@@ -144,7 +143,7 @@ void ProgramFree(Program *p);
 | `main` returns | status returned |
 | `exit`, `_Exit`, `quick_exit`, `abort` | the nested VM registers versions that run its handlers, then unwind to `RunVM` with the status (`abort` is 134) |
 | VM fault (trap, bad opcode, safety from step 11) | `vm_eval` returns; status 134, message printed |
-| host signal in guest code | the `host_signal.c` guard returns `CCCC_HOST_SIGNAL_RC`; status 128 + signal |
+| host signal in guest code | not caught: a plain run installs no guard, so the crash ends the compile; `isolate` reports it as 128 + signal |
 
 Before nesting works, the per-thread and global state a run sets has to be saved and restored around the nested run, or made per-VM:
 
@@ -177,4 +176,6 @@ Signal pending tables (`signal.c`) stay process-wide: a signal goes to the inner
 ## Open points
 
 - The `--testing=native` harness and `ret_fields_pending` stay until step 13.
-- Whether `Program` can be run more than once, or needs a fresh compile per run, is settled in commit 4 (globals keep their values after a run).
+- A `Program` runs once: a second `RunVM` returns -1 (its globals keep the first run's values).
+- `RunNative` runs `cccc -c=native` on the sources again ([#257](https://github.com/takeiteasy/cccc/issues/257)).
+- Comptime expression calls pass string-literal arguments, and read local arrays, outside VM memory ([#256](https://github.com/takeiteasy/cccc/issues/256)); the driver tests build their text inside the comptime function.

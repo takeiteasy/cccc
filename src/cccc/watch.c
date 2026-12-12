@@ -439,7 +439,7 @@ char **cc_watch_take(int *count) {
     return v;
 }
 
-static bool self_path(char *out, size_t cap) {
+bool cccc_self_path(char *out, size_t cap) {
 #ifdef __APPLE__
     (void)cap;
     char     raw[PATH_MAX];
@@ -458,7 +458,7 @@ static bool self_path(char *out, size_t cap) {
 
 void cc_watch_reexec(void) {
     char self[PATH_MAX];
-    if (!self_path(self, sizeof self)) {
+    if (!cccc_self_path(self, sizeof self)) {
         fprintf(stderr, "error: watch: cannot find the cccc executable\n");
         _exit(1);
     }

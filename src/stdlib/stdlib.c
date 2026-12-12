@@ -213,6 +213,24 @@ static void drain_destructors_nested(VirtualMachine *vm) {
     }
 }
 
+// Ends the run instead of the process (vm->exit_ends_run): the whole thread
+// unwinds and vm_eval returns the status, which the caller leaves in REG_A0.
+// The first call wins, as it would end the process (_Exit in an atexit
+// handler).
+static long long end_run(VirtualMachine *vm, int status) {
+    if (!vm->run_ended) {
+        vm->run_ended      = true;
+        vm->run_end_status = status;
+    }
+    cccc_thread_exit_begin();
+    vm->pc = CCCC_INVALID_PC;
+    return vm->run_end_status;
+}
+
+static bool ends_run(VirtualMachine *vm) {
+    return vm && vm->exit_ends_run;
+}
+
 void cccc_guest_exit(int status) {
     VirtualMachine *vm = cccc_current_ffi_vm();
     if (vm) {
@@ -228,6 +246,12 @@ void cccc_guest_exit(int status) {
 }
 
 static long long wrap_exit(long long status) {
+    VirtualMachine *vm = cccc_current_ffi_vm();
+    if (ends_run(vm)) {
+        drain_exit_handlers_nested(vm, &vm->atexit_handlers, &vm->atexit_count);
+        drain_destructors_nested(vm);
+        return end_run(vm, (int)status);
+    }
     cccc_guest_exit((int)status);
     return 0; /* unreachable */
 }
@@ -239,8 +263,24 @@ static long long wrap_quick_exit(long long status) {
     if (vm)
         drain_exit_handlers_nested(vm, &vm->at_quick_exit_handlers,
                                    &vm->at_quick_exit_count);
+    if (ends_run(vm))
+        return end_run(vm, (int)status);
     quick_exit((int)status);
     return 0; /* unreachable */
+}
+
+static long long wrap__Exit(long long status) {
+    VirtualMachine *vm = cccc_current_ffi_vm();
+    if (ends_run(vm))
+        return end_run(vm, (int)status);
+    _Exit((int)status);
+}
+
+static long long wrap_abort(void) {
+    VirtualMachine *vm = cccc_current_ffi_vm();
+    if (ends_run(vm))
+        return end_run(vm, 128 + SIGABRT);
+    abort();
 }
 
 // Wrapper for realloc that matches C11 semantics
@@ -481,9 +521,9 @@ void register_stdlib_functions(VirtualMachine *vm) {
                       (void *)__cccc_native_memset_explicit, 3, 0);
 
     // Process control
-    cc_register_cfunc(vm, "abort", (void *)abort, 0, 0);
+    cc_register_cfunc(vm, "abort", (void *)wrap_abort, 0, 0);
     cc_register_cfunc(vm, "exit", (void *)wrap_exit, 1, 0);
-    cc_register_cfunc(vm, "_Exit", (void *)_Exit, 1, 0);
+    cc_register_cfunc(vm, "_Exit", (void *)wrap__Exit, 1, 0);
     cc_register_cfunc(vm, "atexit", (void *)wrap_atexit, 1, 0);
     cc_register_cfunc(vm, "at_quick_exit", (void *)wrap_at_quick_exit, 1, 0);
     cc_register_cfunc(vm, "quick_exit", (void *)wrap_quick_exit, 1, 0);

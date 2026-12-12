@@ -1879,6 +1879,9 @@ void print_escaped_string(FILE *f, const char *str);
 //
 
 void init_url_cache(VirtualMachine *vm);
+
+// watch.c: the running cccc executable's absolute path.
+bool cccc_self_path(char *out, size_t cap);
 void clear_url_cache(VirtualMachine *vm);
 char *fetch_url_to_cache(VirtualMachine *vm, const char *url);
 
@@ -2110,7 +2113,8 @@ void register_wide_functions(VirtualMachine *vm);
 void register_wide_bitint_functions(VirtualMachine *vm);
 
 // Comptime reflection builtins: CC_BUILTIN(fn, nargs) goes directly above the
-// definition (prototype comes from include/cccc/reflection.h) and registers it
+// definition (prototype comes from include/cccc/reflection.h, or driver.h for
+// the driver API) and registers it
 // as an FFI function. nargs counts fixed arguments for _VARIADIC.
 typedef struct CcBuiltin CcBuiltin;
 typedef enum {
@@ -2133,6 +2137,8 @@ typedef enum {
     CC_H_TOK_CURSOR,
     CC_H_READER,
     CC_H_STR,
+    CC_H_UNIT,
+    CC_H_PROGRAM,
     CC_H_KIND_MASK = 0x0f,
     CC_H_ARRAY     = 0x10,
 } CcHandleKind;
