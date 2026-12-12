@@ -83,6 +83,14 @@ function you passed, so `get_handler() == add` holds. A pointer read from
 memory the host filled (a struct field) is callable, but compares unequal
 to the original[^handback].
 
+## Lifetime
+
+Each function you pass gets one callback per callback type, made on first
+use and kept for the rest of the process, so a host library may hold it
+indefinitely. A callback outliving its program reports an error instead of
+running freed code. Memory grows with the distinct function and callback type
+pairs a program passes, about 200 bytes each[^lifetime].
+
 ## Limitations
 
 - A function pointer reaches the host as a callback only when the argument's
@@ -94,3 +102,6 @@ to the original[^handback].
 
 [^handback]: The host holds a callback's own address. Only a typed return
     is translated back to your function; memory the host writes is not.
+
+[^lifetime]: A program that embeds cccc and creates several VMs gets
+    separate callbacks for each, kept after the VM is destroyed.

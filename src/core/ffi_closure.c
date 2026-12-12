@@ -154,9 +154,8 @@ static void free_guest_closure(GuestClosure *gc) {
     free(gc);
 }
 
-// TODO(#245): closures live until the VM is destroyed and are then retired, not
-// freed; the memory grows with the distinct (function, prototype) pairs a
-// program passes.
+// A closure lives until the VM is destroyed and is then retired, never freed:
+// a host may hold it for as long as the process runs.
 static void *guest_closure(VirtualMachine *vm, long long fn_value,
                            const FfiCallback *proto, const char *passed_to) {
     ClosureKey    key = {fn_value, proto};
