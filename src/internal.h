@@ -1264,6 +1264,7 @@ typedef struct {
     size_t    requested; // bytes the allocation asked for
     int       kind;      // AllocKind
     bool      canary;    // a rear canary follows the requested bytes
+    bool      freed;     // released, but kept out of reuse (uaf, tagging)
     long long pc;        // text offset of the allocating instruction
 } HeapBlockInfo;
 
@@ -1282,6 +1283,8 @@ bool heap_alloc_find(HeapAlloc *a, const void *p, HeapBlockInfo *out);
 bool heap_alloc_resize(HeapAlloc *a, void *p, size_t bytes);
 // Records that the live block at `p` carries a rear canary.
 void heap_alloc_set_canary(HeapAlloc *a, void *p, bool on);
+// Marks the live block at `p` released by the program, yet still owned.
+void heap_alloc_set_freed(HeapAlloc *a, void *p);
 // Calls `fn` for every live block, lowest address first.
 void heap_alloc_each(HeapAlloc *a, void (*fn)(const HeapBlockInfo *, void *),
                      void *user);
@@ -1961,6 +1964,15 @@ void cc_safety_seed_canary(VirtualMachine *vm);
 int  cc_safety_chkp3_dangling(VirtualMachine *vm, long long ptr);
 void cc_safety_frames_unwind(VirtualMachine *vm, long long *new_bp);
 int  cc_safety_exec(VirtualMachine *vm, int op);
+// Heap-side handlers (src/core/safety_heap.c).
+int  cc_safety_exec_heap(VirtualMachine *vm, int op);
+int  cc_safety_chkp3_heap(VirtualMachine *vm, long long ptr);
+void cc_safety_release(VirtualMachine *vm, const HeapBlockInfo *info);
+void cc_safety_release_frame(VirtualMachine *vm, void *p);
+void cc_safety_heap_destroy(VirtualMachine *vm);
+void cc_safety_clear_host_args(VirtualMachine *vm, const long long *args, int n);
+void cc_safety_shadow_copy(VirtualMachine *vm, void *dst, const void *src,
+                           size_t len);
 
 // preprocess.c — parse a whitespace-separated CLI-flag string (as allowed in
 // Parses a whitespace-separated CLI-flag string from

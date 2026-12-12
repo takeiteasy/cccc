@@ -857,6 +857,23 @@ void add_stack_var_meta(VirtualMachine *vm, const char *name, long long offset,
     sv->v[sv->count++] = meta;
 }
 
+// A member access directly on a union (`u.m`): its bytes may legally carry
+// more than one effective type, so it is never type-checked or stamped.
+bool is_union_member_access(Node *node) {
+    return node && node->kind == ND_MEMBER && node->lhs && node->lhs->ty &&
+           node->lhs->ty->kind == TY_UNION;
+}
+
+void emit_chki(VirtualMachine *vm, long long offset) {
+    emit(vm, CHKI);
+    emit_i64(vm, offset);
+}
+
+void emit_marki(VirtualMachine *vm, long long offset) {
+    emit(vm, MARKI);
+    emit_i64(vm, offset);
+}
+
 void emit_scopein(VirtualMachine *vm, int scope_id) {
     emit(vm, SCOPEIN);
     emit_word(vm, scope_id);

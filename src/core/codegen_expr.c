@@ -319,6 +319,17 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                     emit_chkl(vm, node->var->offset);
                     emit_markr(vm, node->var->offset);
                 }
+                // An address-taken local may be written through a pointer, which
+                // never marks it; track only the ones assigned by name.
+                if ((vm->flags & CCCC_UNINIT_DETECTION) && node->var->is_local &&
+                    !node->var->is_param && node->var->ty &&
+                    node->var->ty->kind != TY_ARRAY &&
+                    node->var->ty->kind != TY_STRUCT &&
+                    node->var->ty->kind != TY_UNION &&
+                    !is_wide_bitint(node->var->ty) &&
+                    !is_decimal(node->var->ty) && !node->var->addr_taken &&
+                    !node->var->is_captured && !node->var->is_block_var)
+                    emit_chki(vm, node->var->offset);
                 if (is_promoted_local(vm, node->var) ||
                     is_fp_promoted_local(vm, node->var)) {
                     emit_promoted_read(vm, node->var, dest_reg);
@@ -1091,6 +1102,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                 emit_mov3(vm, REG_A1, r_src);
                 emit_li3(vm, REG_A2, node->ty->size);
                 emit(vm, MCPY);
+                emit_mem_shadow(vm, CHKT3_MODE_MCPY);
 
                 free_temp_reg(r_src);
                 free_temp_reg(r_dest);
@@ -1163,6 +1175,10 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                 need_free = true;
             }
 
+            bool lhs_saved_union_flag = vm->compiler.in_union_member_access;
+            vm->compiler.in_union_member_access =
+                is_union_member_access(node->lhs);
+
             // Handle Bitfields specially (Read-Modify-Write)
             if (node->lhs->kind == ND_MEMBER &&
                 node->lhs->member->is_bitfield) {
@@ -1176,6 +1192,21 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                 // Standard store
                 emit_store_ex(vm, node->ty, r_val, r_addr,
                               !addr_is_local_frame(vm, node->lhs));
+            }
+
+            vm->compiler.in_union_member_access = lhs_saved_union_flag;
+
+            // --safety=uninit: a written scalar local is initialised. A VLA
+            // declaration assigns through ND_VLA_PTR.
+            if (vm->flags & CCCC_UNINIT_DETECTION) {
+                if (node->lhs->kind == ND_VLA_PTR)
+                    emit_marki(vm, node->lhs->var->offset);
+                else if (node->lhs->kind == ND_VAR && node->lhs->var->is_local &&
+                         !node->lhs->var->is_param && node->lhs->var->ty &&
+                         node->lhs->var->ty->kind != TY_ARRAY &&
+                         node->lhs->var->ty->kind != TY_STRUCT &&
+                         node->lhs->var->ty->kind != TY_UNION)
+                    emit_marki(vm, node->lhs->var->offset);
             }
 
             // --safety=stack: count the write to a scalar local.
@@ -1250,6 +1281,9 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
             int  r_addr    = temp_addr ? alloc_temp_reg() : dest_reg;
             gen_addr(vm, node, r_addr);
 
+            bool saved_union_flag = vm->compiler.in_union_member_access;
+            vm->compiler.in_union_member_access = is_union_member_access(node);
+
             if (node->member->is_bitfield) {
                 Member *mem = node->member;
                 if (is_wide_bitint(mem->ty)) {
@@ -1292,6 +1326,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                     emit_load_ex(vm, node->ty, dest_reg, r_addr, !local_frame);
                 }
             }
+            vm->compiler.in_union_member_access = saved_union_flag;
             if (temp_addr)
                 free_temp_reg(r_addr);
             return;
@@ -2542,6 +2577,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                 emit_li3(vm, REG_A2, node->var->ty->size); // byte count -> A2
             }
             emit(vm, MSET);
+            emit_mem_shadow(vm, CHKT3_MODE_MSET);
             return;
 
         case ND_LOGAND:
@@ -3044,6 +3080,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                     emit_mov3(vm, REG_A1, r_val);
                     emit_li3(vm, REG_A2, (long long)cap->ty->size);
                     emit(vm, MCPY);
+                    emit_mem_shadow(vm, CHKT3_MODE_MCPY);
                 } else {
                     emit_rr(vm, STR_D, r_val, r_cap_addr);
                 }

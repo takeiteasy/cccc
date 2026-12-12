@@ -210,6 +210,10 @@ Pc emit_lea3(VirtualMachine *vm, int rd, long long offset);
 Pc emit_stktag(VirtualMachine *vm, long long offset, long long size,
                int align_log);
 void emit_frame_exit(VirtualMachine *vm);
+bool is_union_member_access(Node *node);
+void emit_chki(VirtualMachine *vm, long long offset);
+void emit_marki(VirtualMachine *vm, long long offset);
+void emit_mem_shadow(VirtualMachine *vm, int mode);
 void add_stack_var_meta(VirtualMachine *vm, const char *name, long long offset,
                         int scope_id);
 void emit_scopein(VirtualMachine *vm, int scope_id);
@@ -220,7 +224,7 @@ void emit_markw(VirtualMachine *vm, long long offset);
 // Whether functions get FRMENT after ENT3 (and FRMEXIT on the way out).
 static inline bool frame_safety_enabled(VirtualMachine *vm) {
     return (vm->flags & (CCCC_STACK_CANARIES | CCCC_DANGLING_DETECT |
-                         CCCC_STACK_INSTR)) != 0;
+                         CCCC_STACK_INSTR | CCCC_UNINIT_DETECTION)) != 0;
 }
 // Slots bp[-1] reserves for the stack canary (0 or 1).
 static inline int frame_canary_bias(VirtualMachine *vm) {

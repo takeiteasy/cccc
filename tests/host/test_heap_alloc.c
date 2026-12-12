@@ -201,6 +201,25 @@ static void each(char *heap) {
     heap_alloc_destroy(a);
 }
 
+// A block marked freed stays found (and out of reuse) until it is really freed;
+// a reused block starts unmarked.
+static void freed_mark(char *heap) {
+    HeapAlloc *a = heap_alloc_create(heap, HEAP_BYTES);
+    char      *p = heap_alloc_alloc(a, 64, 16, 0, 0);
+    char      *q = heap_alloc_alloc(a, 64, 16, 0, 0);
+    HeapBlockInfo info;
+    CHECK(p && q && heap_alloc_find(a, p, &info) && !info.freed, "fresh");
+    heap_alloc_set_freed(a, p);
+    CHECK(heap_alloc_find(a, p + 8, &info) && info.freed, "marked freed");
+    char *r = heap_alloc_alloc(a, 64, 16, 0, 0);
+    CHECK(r != p && r != q, "a marked block is not handed out again");
+    heap_alloc_free(a, p);
+    p = heap_alloc_alloc(a, 64, 16, 0, 0);
+    CHECK(heap_alloc_find(a, p, &info) && !info.freed,
+          "a reused block starts unmarked");
+    heap_alloc_destroy(a);
+}
+
 int main(void) {
     char *heap = aligned_alloc(4096, HEAP_BYTES);
     if (!heap)
@@ -208,6 +227,7 @@ int main(void) {
     churn(heap);
     reject(heap);
     each(heap);
+    freed_mark(heap);
     free(heap);
     if (!failed)
         printf("PASS: heap_alloc\n");

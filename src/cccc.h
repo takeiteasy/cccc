@@ -420,7 +420,10 @@ extern "C" {
     XS(SCOPEOUT, 1) /* Mark a scope's variables dead: [scope_id] */               \
     XS(CHKL, 3)     /* Check a variable is live: [offset:i64] [scope_id] */       \
     XS(MARKR, 2)    /* Count a read of the variable at bp+offset */               \
-    XS(MARKW, 2)    /* Count a write of the variable at bp+offset */
+    XS(MARKW, 2)    /* Count a write of the variable at bp+offset */                 \
+    XS(CHKI, 2)     /* Fail if the local at bp+offset was never written */        \
+    XS(MARKI, 2)    /* Mark the local at bp+offset written */                     \
+    XS(CHKT3, 3)    /* Effective-type check, stamp or clear: [rs|mode] size|kind */
 
 typedef uint32_t InstrWord;
 typedef uint32_t Pc;
@@ -434,6 +437,15 @@ typedef uint32_t Pc;
 */
 // Rows in the libm_builtins table (src/core/parse_decl.c).
 #define CCCC_LIBM_BUILTINS 22
+
+// CHKT3 modes: check a load, stamp a store, or forget a range (union members).
+typedef enum {
+    CHKT3_MODE_CHECK = 0,
+    CHKT3_MODE_STAMP = 1,
+    CHKT3_MODE_CLEAR = 2,
+    CHKT3_MODE_MCPY  = 3, // after MCPY: copy the stamps
+    CHKT3_MODE_MSET  = 4, // after MSET: forget the stamps
+} Chkt3Mode;
 
 typedef enum {
 #define X(NAME, OPERANDS)  NAME,
@@ -3958,6 +3970,7 @@ typedef struct Compiler {
     // LEA3 for an escaping scalar, so its frame must push an epoch.
     bool frame_has_esc_agg;
     bool frame_has_esc_scalar;
+    bool in_union_member_access; // generating a union member access (types)
     int  scope_id_counter;      // Next scope id (--safety=stack)
     int  function_scope_id;     // The function being generated
     int ent3_base_stack;  // Original stack_size before inlining additions
@@ -4294,6 +4307,21 @@ struct VirtualMachine {
     HashMap    stack_var_active;
     ScopeVars *scope_vars;
     int        scope_vars_capacity;
+
+    // --safety=uninit: stack slots written so far, keyed by address.
+    HashMap init_state;
+
+    // --safety=uaf: freed blocks held back from reuse, oldest first.
+    struct {
+        void  **ptrs;
+        size_t  head, count, cap;
+        size_t  bytes;
+    } quarantine;
+
+    // --safety=types: one TypeKind byte per heap and global byte (0 = no
+    // effective type yet), allocated on first use.
+    unsigned char *heap_shadow;
+    unsigned char *data_shadow;
 
     // --safety=dangling: the running thread's frame epochs (swapped with
     // ExecState). stack_ptr_epochs maps a recorded &local to its frame's epoch;

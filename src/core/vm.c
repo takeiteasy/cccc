@@ -989,7 +989,7 @@ void cccc_exec_state_release_stack(VirtualMachine *vm, ExecState *state) {
     state->frame_epochs    = (FrameEpochs){0};
     state->stack_intervals = (StackIntervals){0};
     for (int i = 0; i < state->frame_allocs.count; i++)
-        heap_alloc_free(vm->heap_alloc, state->frame_allocs.ptrs[i]);
+        cc_safety_release_frame(vm, state->frame_allocs.ptrs[i]);
     free(state->frame_allocs.ptrs);
     state->frame_allocs = (FrameAllocs){0};
     free(state->comptime_frames.v);
@@ -1149,13 +1149,13 @@ int vm_stack_grow(VirtualMachine *vm, int slots_needed) {
 // ========== End segment helpers ==========
 
 static void leak_count(const HeapBlockInfo *b, void *n) {
-    if (b->kind == ALLOC_KIND_USER)
+    if (b->kind == ALLOC_KIND_USER && !b->freed)
         ++*(int *)n;
 }
 
 static void leak_print(const HeapBlockInfo *b, void *unused) {
     (void)unused;
-    if (b->kind == ALLOC_KIND_USER)
+    if (b->kind == ALLOC_KIND_USER && !b->freed)
         printf("  0x%llx  %zu bytes  (alloc PC: %lld)\n", (long long)b->base,
                b->requested, b->pc);
 }
@@ -1769,6 +1769,7 @@ void cc_destroy(VirtualMachine *vm) {
     free(vm->frame_epochs.epochs);
     free(vm->stack_intervals.iv);
 
+    cc_safety_heap_destroy(vm);
     heap_alloc_destroy(vm->heap_alloc);
     vm->heap_alloc = NULL;
     free(vm->frame_allocs.ptrs);

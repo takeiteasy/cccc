@@ -2336,7 +2336,7 @@ static void frame_allocs_release(VirtualMachine *vm, int mark,
         if (keep)
             fa->ptrs[kept++] = fa->ptrs[i];
         else
-            heap_alloc_free(vm->heap_alloc, fa->ptrs[i]);
+            cc_safety_release_frame(vm, fa->ptrs[i]);
     }
     if (mark < fa->count)
         fa->count = kept;
@@ -2611,7 +2611,8 @@ int cccc_vm_heap_free(VirtualMachine *vm, void *ptr) {
 
     HeapBlockInfo info;
     if (!heap_alloc_find(vm->heap_alloc, ptr, &info) || info.base != ptr ||
-        info.kind == ALLOC_KIND_FRAME || info.kind == ALLOC_KIND_ALLOCA) {
+        info.freed || info.kind == ALLOC_KIND_FRAME ||
+        info.kind == ALLOC_KIND_ALLOCA) {
         printf("\n========== DOUBLE FREE ==========\n");
         printf("Pointer already freed or not an allocation: 0x%llx\n",
                (long long)ptr);
@@ -2622,7 +2623,7 @@ int cccc_vm_heap_free(VirtualMachine *vm, void *ptr) {
         return -1;
     if ((vm->flags & CCCC_MEMORY_POISONING) && info.kind == ALLOC_KIND_USER)
         memset(info.base, 0xDD, info.requested);
-    heap_alloc_free(vm->heap_alloc, ptr);
+    cc_safety_release(vm, &info);
 
     if (vm->debug_vm) {
         printf("MFRE: freed pointer 0x%llx\n", (long long)ptr);
@@ -2780,7 +2781,8 @@ static void *vm_heap_realloc_block(VirtualMachine *vm, void *ptr,
                                    long long new_size, bool *invalid) {
     HeapBlockInfo old;
     if (!heap_alloc_find(vm->heap_alloc, ptr, &old) || old.base != ptr ||
-        old.kind == ALLOC_KIND_FRAME || old.kind == ALLOC_KIND_ALLOCA) {
+        old.freed || old.kind == ALLOC_KIND_FRAME ||
+        old.kind == ALLOC_KIND_ALLOCA) {
         *invalid = cccc_vm_heap_free(vm, ptr) != 0;
         return NULL;
     }
@@ -2811,7 +2813,12 @@ static void *vm_heap_realloc_block(VirtualMachine *vm, void *ptr,
            old.requested < (size_t)new_size ? old.requested : (size_t)new_size);
     if (vm->flags & CCCC_MEMORY_POISONING)
         memset(ptr, 0xDD, old.requested);
-    heap_alloc_free(vm->heap_alloc, ptr);
+    if (vm->flags & CCCC_TYPE_CHECKS)
+        cc_safety_shadow_copy(vm, new_ptr, ptr,
+                              old.requested < (size_t)new_size
+                                  ? old.requested
+                                  : (size_t)new_size);
+    cc_safety_release(vm, &old);
     return new_ptr;
 }
 
@@ -2996,8 +3003,13 @@ static inline int op_CHKP3_fn(VirtualMachine *vm) {
         printf("============================================\n");
         return -1;
     }
-    if (vm->flags & CCCC_DANGLING_DETECT)
-        return cc_safety_chkp3_dangling(vm, ptr);
+    if (vm->flags & CCCC_DANGLING_DETECT) {
+        int r = cc_safety_chkp3_dangling(vm, ptr);
+        if (r)
+            return r;
+    }
+    if (vm->flags & (CCCC_UAF_DETECTION | CCCC_MEMORY_TAGGING))
+        return cc_safety_chkp3_heap(vm, ptr);
     return 0;
 }
 
@@ -4068,6 +4080,9 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
                                           actual_nargs))
             return -1;
     }
+
+    if (__builtin_expect(vm->flags & CCCC_TYPE_CHECKS, 0))
+        cc_safety_clear_host_args(vm, args, actual_nargs);
 
     if (__builtin_expect(vm->flags & CCCC_FORMAT_STR_CHECKS, 0) && name &&
         ffi_format_check(vm, name, args, actual_nargs, double_arg_mask,

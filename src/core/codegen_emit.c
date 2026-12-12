@@ -550,6 +550,32 @@ void emit_load_safety_checks(VirtualMachine *vm, Type *ty, int rs_addr,
         emit_ri(vm, CHKA3, rs_addr, ty->align);
 }
 
+// CHKT3 for a scalar access through a pointer: check a load, stamp a store
+// (clear it for a union member).
+static void emit_type_check(VirtualMachine *vm, Type *ty, int rs_addr,
+                            int mode) {
+    if (!(vm->flags & CCCC_TYPE_CHECKS))
+        return;
+    switch (ty->kind) {
+        case TY_BOOL: case TY_CHAR: case TY_SHORT: case TY_INT: case TY_LONG:
+        case TY_FLOAT: case TY_DOUBLE: case TY_ENUM: case TY_PTR:
+            break;
+        default:
+            return;
+    }
+    if (vm->compiler.in_union_member_access)
+        mode = mode == CHKT3_MODE_CHECK ? -1 : CHKT3_MODE_CLEAR;
+    if (mode >= 0)
+        emit_rri(vm, CHKT3, rs_addr, mode,
+                 ((long long)ty->size << 8) | (long long)ty->kind);
+}
+
+// After MCPY or MSET: the type stamps follow the bytes.
+void emit_mem_shadow(VirtualMachine *vm, int mode) {
+    if (vm->flags & CCCC_TYPE_CHECKS)
+        emit_rri(vm, CHKT3, REG_ZERO, mode, 0);
+}
+
 // The fused indexed form of a plain load/store opcode.
 static int indexed_form(int op) {
     switch (op) {
@@ -598,8 +624,10 @@ static void emit_load_impl(VirtualMachine *vm, Type *ty, int rd, int rs_addr,
                            bool dangling_check, const IndexedRegs *ix) {
     if (is_float16(ty))
         ty = ty_ushort;
-    if (!ix)
+    if (!ix) {
         emit_load_safety_checks(vm, ty, rs_addr, dangling_check);
+        emit_type_check(vm, ty, rs_addr, CHKT3_MODE_CHECK);
+    }
     if (ty->kind == TY_CHAR || ty->kind == TY_BOOL) {
         emit_mem_rr(vm, ty->is_unsigned || ty->kind == TY_BOOL ? LDR_UB : LDR_B,
                     rd, rs_addr, ix);
@@ -759,8 +787,10 @@ static void emit_store_impl(VirtualMachine *vm, Type *ty, int rd_val,
                             const IndexedRegs *ix) {
     if (is_float16(ty))
         ty = ty_ushort;
-    if (!ix)
+    if (!ix) {
         emit_load_safety_checks(vm, ty, rs_addr, dangling_check);
+        emit_type_check(vm, ty, rs_addr, CHKT3_MODE_STAMP);
+    }
     if (ty->kind == TY_CHAR || ty->kind == TY_BOOL) {
         emit_mem_rr(vm, STR_B, rd_val, rs_addr, ix);
     } else if (ty->kind == TY_SHORT) {
@@ -781,6 +811,7 @@ static void emit_store_impl(VirtualMachine *vm, Type *ty, int rd_val,
             emit_mov3(vm, REG_A1, rd_val);
             emit_li3(vm, REG_A2, ty->size);
             emit(vm, MCPY);
+            emit_mem_shadow(vm, CHKT3_MODE_MCPY);
         } else if (ty->size == 1) {
             emit_mem_rr(vm, STR_B, rd_val, rs_addr, ix);
         } else if (ty->size == 2) {

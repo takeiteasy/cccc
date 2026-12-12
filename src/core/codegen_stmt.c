@@ -281,6 +281,7 @@ void gen_stmt(VirtualMachine *vm, Node *node) {
                     emit_li3(vm, REG_A2, node->lhs->ty->size); // count
                     emit_mov3(vm, REG_A0, r_dest); // dest = buffer address
                     emit(vm, MCPY);
+                    emit_mem_shadow(vm, CHKT3_MODE_MCPY);
 
                     // Return buffer address in REG_A0 (already there from
                     // r_dest)

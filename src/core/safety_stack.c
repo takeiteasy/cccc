@@ -70,6 +70,9 @@ static int cc_op_FRMENT(VirtualMachine *vm) {
     // Only a frame that owns an escaping local needs an epoch: STKTAG and a
     // recorded LEA3R are the sole readers of the current one, and every frame
     // exit pops by bp, so frames that skip the push stay in step.
+    if ((vm->flags & CCCC_UNINIT_DETECTION) && vm->init_state.used > 0)
+        for (long long *a = vm->sp; a < vm->bp; a++) // the new frame's slots
+            hashmap_delete_int(&vm->init_state, (long long)a);
     if ((word & FRMENT_EPOCH_AGG) ||
         ((word & FRMENT_EPOCH_SCALAR) && (vm->flags & CCCC_DANGLING_DETECT)))
         frame_epoch_push(vm, vm->bp, ++vm->frame_epoch_counter);
@@ -357,6 +360,32 @@ static int cc_op_MARKW(VirtualMachine *vm) {
     return 0;
 }
 
+static int cc_op_CHKI(VirtualMachine *vm) {
+    long long offset = cc_read_i64(vm);
+    if (!(vm->flags & CCCC_UNINIT_DETECTION))
+        return 0;
+    long long addr = (long long)(vm->bp + offset);
+    if (hashmap_get_int(&vm->init_state, addr))
+        return 0;
+    printf("\n========== UNINITIALIZED VARIABLE READ ==========\n");
+    printf("Attempted to read uninitialized variable\n");
+    printf("Stack offset: %lld\n", offset);
+    printf("Address:      0x%llx\n", addr);
+    printf("BP:           0x%llx\n", (long long)vm->bp);
+    printf("PC:           0x%llx (offset: %lld)\n", (long long)vm->pc,
+           (long long)vm->pc);
+    printf("================================================\n");
+    return -1;
+}
+
+static int cc_op_MARKI(VirtualMachine *vm) {
+    long long offset = cc_read_i64(vm);
+    if (vm->flags & CCCC_UNINIT_DETECTION)
+        hashmap_put_int(&vm->init_state, (long long)(vm->bp + offset),
+                        (void *)1);
+    return 0;
+}
+
 // One entry for every stack-safety opcode; the dispatch loop's `op_safety`
 // label calls it. Nonzero is a violation, as for any handler.
 int cc_safety_exec(VirtualMachine *vm, int op) {
@@ -370,6 +399,9 @@ int cc_safety_exec(VirtualMachine *vm, int op) {
         case CHKL:     return cc_op_CHKL(vm);
         case MARKR:    return cc_op_MARKR(vm);
         case MARKW:    return cc_op_MARKW(vm);
+        case CHKI:     return cc_op_CHKI(vm);
+        case MARKI:    return cc_op_MARKI(vm);
+        case CHKT3:    return cc_safety_exec_heap(vm, op);
     }
     return -1;
 }

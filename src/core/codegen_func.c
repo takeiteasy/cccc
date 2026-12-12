@@ -260,6 +260,11 @@ static void gen_function_body(VirtualMachine *vm, Obj *fn) {
             ((InstrWord)spill_param_count << FRMENT_SPILL_SHIFT);
     }
 
+    // Parameters arrive written.
+    if (vm->flags & CCCC_UNINIT_DETECTION)
+        for (Obj *param = obj_fn(fn)->params; param; param = param->next)
+            emit_marki(vm, param->offset);
+
     // Mark the function's variables live; parameters arrive in registers.
     if (vm->flags & CCCC_STACK_INSTR)
         emit_scopein(vm, fn_scope_id);
@@ -349,6 +354,7 @@ static void gen_function_body(VirtualMachine *vm, Obj *fn) {
         emit_mov3(vm, REG_A1, r_src);             // copy src
         emit_li3(vm, REG_A2, param->ty->size);    // copy count
         emit(vm, MCPY);                           // clobbers A0-A2
+        emit_mem_shadow(vm, CHKT3_MODE_MCPY);
         free_temp_reg(r_src);
         // Rebind the param's slot to point at the copy, not the caller's
         // object. emit_lea3(copy_off) is recomputed since MCPY
