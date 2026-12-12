@@ -182,6 +182,18 @@ Node *native_build(void) {
     return MakeIntLiteral(rc);
 }
 
+// A failed host build is a status; the compile goes on.
+[[cccc::comptime]]
+Node *native_build_fails(void) {
+    Unit *u = UnitNew();
+    UnitAddSourceText(u, "native.c", "int main(void) { return 0; }");
+    Program *p = UnitCompile(u);
+    UnitFree(u);
+    int rc = p ? RunNative(p, "/nonexistent-cccc-dir/out") : -100;
+    ProgramFree(p);
+    return MakeIntLiteral(rc != 0 && rc != -100);
+}
+
 [[cccc::comptime]]
 Node *native_pass(void) {
     Unit *u = UnitNew();
@@ -257,7 +269,8 @@ static const int returned = status_return(), exited = status_exit(),
                  captured = isolated_capture(), spawned = spawn_status(),
                  native = native_build(), native_passed = native_pass(),
                  native_compiled = native_from_compiled(),
-                 native_vm = native_after_vm(), native_wide = native_only_type();
+                 native_vm = native_after_vm(), native_wide = native_only_type(),
+                 native_failed = native_build_fails();
 
 [[cccc::test]]
 void run_vm_returns_the_status(void) {
@@ -310,6 +323,7 @@ void run_native_builds_the_compiled_program(void) {
     AssertEq(native_passed, 42);
     AssertEq(native_compiled, 3);
     AssertEq(native_vm, 505);
+    AssertEq(native_failed, 1);
 }
 
 [[cccc::test]]
