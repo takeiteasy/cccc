@@ -79,6 +79,10 @@ struct ThreadRecord {
     unsigned             epoch;
     int                  abandoned;
     struct ThreadRecord *test_next; // vm->test_threads, while epoch != 0
+    // A host library thread's record: vm->adopted_threads and the host
+    // thread's own list, both under adopted_lock.
+    struct ThreadRecord *adopted_next;
+    struct ThreadRecord *host_next;
 };
 
 struct PthreadState {
@@ -138,33 +142,8 @@ static ThreadRecord *current_thread(VirtualMachine *vm) {
     return vm->active_thread ? vm->active_thread : &state->main_thread;
 }
 
-// #1202/#1203: bundles ExecState with the two other pieces of "which thread
-// am I" context that live in single VM-wide fields -- vm->active_thread and
-// vm->current_tls_seg (the latter a raw pointer, not indexed by thread, per
-// LDTLS3's "current_tls_seg + offset" scheme, ops.c). vm_thread_start
-// (above) already saves/restores both of these correctly across a whole
-// thread's start-to-exit lifetime with local saved_active/saved_tls_seg
-// vars -- but every *nested* GIL release inside that lifetime (mutex lock,
-// cond wait, thrd_sleep, thrd_join, thrd_yield -- anywhere a thread blocks
-// GIL-free so another thread can run) used to restore only the ExecState
-// half via cccc_exec_state_restore, leaving vm->active_thread/
-// current_tls_seg exactly as some OTHER thread left them. A thread resuming
-// after such a release would then run with a stale current_tls_seg -- e.g.
-// reading/writing another thread's _Thread_local storage -- until it next
-// happened to pass back through vm_thread_start's own (correct) outer
-// restore, which for a long-lived thread could be never. Undetectable
-// before #1202 fixed thrd_yield to actually release the GIL (a spin loop
-// synchronized via thrd_yield alone never gave another thread a chance to
-// run, so the two threads' TLS never actually interleaved); still latent
-// via thrd_sleep/mutex/cond, which already released the GIL correctly.
-// Not caller-visible: the two fields are captured/restored as an opaque
-// unit alongside the exec-state snapshot every caller already carries.
-typedef struct {
-    ExecState     exec;
-    ThreadRecord *active_thread;
-    char         *tls_seg;
-    size_t        tls_size;
-} GilPause;
+// A GilPause (internal.h) restores vm->active_thread and current_tls_seg with
+// the exec state: another thread changes them while this one waits.
 
 // Main thread only, and only under --testing (vm->thread_epoch != 0).
 void cccc_pthread_main_released(VirtualMachine *vm, const ExecState *exec) {
@@ -223,6 +202,7 @@ static void save_and_release_gil(VirtualMachine *vm, GilPause *pause) {
     pause->active_thread = vm->active_thread;
     pause->tls_seg       = vm->current_tls_seg;
     pause->tls_size      = vm->current_tls_size;
+    pause->gil_takes     = vm->gil_takes;
     cccc_exec_state_save(vm, &pause->exec);
     cccc_pthread_main_released(vm, &pause->exec);
     cccc_gil_release(vm);
@@ -244,15 +224,37 @@ static void acquire_and_restore_gil(VirtualMachine *vm, const GilPause *pause) {
         t_self_rec->exec = pause->exec;
         longjmp(*t_ended_jmp, 1);
     }
-    vm->active_thread   = pause->active_thread;
-    vm->current_tls_seg  = pause->tls_seg;
-    vm->current_tls_size = pause->tls_size;
-    cccc_exec_state_restore(vm, &pause->exec);
+    // Unless no other thread has had the GIL since, which leaves the VM as
+    // this thread left it.
+    if (vm->gil_takes != pause->gil_takes + 1) {
+        vm->active_thread    = pause->active_thread;
+        vm->current_tls_seg  = pause->tls_seg;
+        vm->current_tls_size = pause->tls_size;
+        cccc_exec_state_restore(vm, &pause->exec);
+    }
     cccc_pthread_main_resumed(vm);
     // The dispatch loop's safe point ends the thread on its next instruction.
     if (cccc_pthread_should_abandon(vm))
         _cccc_any_pending = 1;
     cccc_unwind_hold_end();
+}
+
+static _Thread_local CcHostCall *t_host_call;
+
+void cccc_host_call_begin(VirtualMachine *vm, CcHostCall *call) {
+    call->vm    = vm;
+    call->outer = t_host_call;
+    t_host_call = call;
+    save_and_release_gil(vm, &call->pause);
+}
+
+void cccc_host_call_end(VirtualMachine *vm, CcHostCall *call) {
+    acquire_and_restore_gil(vm, &call->pause);
+    t_host_call = call->outer;
+}
+
+CcHostCall *cccc_host_call_current(VirtualMachine *vm) {
+    return t_host_call && t_host_call->vm == vm ? t_host_call : NULL;
 }
 
 static void link_thread(VirtualMachine *vm, ThreadRecord *rec) {
@@ -523,6 +525,134 @@ static void *vm_thread_start(void *arg) {
 
     cccc_gil_release(vm);
     return rec->retval;
+}
+
+// Host library threads that called back into the program. A record is made
+// on the thread's first callback into a VM and kept until the thread exits
+// or the VM is destroyed, whichever comes first.
+static pthread_mutex_t             adopted_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_key_t               adopted_key;
+static pthread_once_t              adopted_once = PTHREAD_ONCE_INIT;
+static _Thread_local ThreadRecord *t_adopted;
+
+// A callback's frames are gone by the time it returns, so nothing here needs
+// the VM's heap or the GIL. Call under adopted_lock.
+static void release_adopted_storage(ThreadRecord *rec) {
+    CCCCPthreadValue *value = rec->values;
+    while (value) {
+        CCCCPthreadValue *next = value->next;
+        free(value);
+        value = next;
+    }
+    rec->values = NULL;
+    free(rec->held_locks);
+    rec->held_locks = NULL;
+    free(rec->tls_seg);
+    rec->tls_seg = NULL;
+    cccc_exec_state_release_stack(rec->vm, &rec->exec);
+    rec->vm = NULL;
+}
+
+// TODO(#249): guest thread-specific storage destructors do not run when a
+// host library thread exits.
+static void adopted_thread_exit(void *head) {
+    pthread_mutex_lock(&adopted_lock);
+    for (ThreadRecord *rec = head, *next; rec; rec = next) {
+        next = rec->host_next;
+        if (rec->vm) {
+            ThreadRecord **cur = &rec->vm->adopted_threads;
+            while (*cur != rec)
+                cur = &(*cur)->adopted_next;
+            *cur = rec->adopted_next;
+            release_adopted_storage(rec);
+        }
+        free(rec);
+    }
+    pthread_mutex_unlock(&adopted_lock);
+}
+
+static void make_adopted_key(void) {
+    pthread_key_create(&adopted_key, adopted_thread_exit);
+}
+
+// Call with the GIL held.
+static ThreadRecord *adopt_thread(VirtualMachine *vm) {
+    for (ThreadRecord *rec = t_adopted; rec; rec = rec->host_next)
+        if (rec->vm == vm)
+            return rec;
+    pthread_once(&adopted_once, make_adopted_key);
+    ThreadRecord *rec = calloc(1, sizeof(*rec));
+    if (!rec)
+        return NULL;
+    rec->vm          = vm;
+    rec->host_thread = pthread_self();
+    rec->detached    = 1;
+    if (cccc_exec_state_alloc_stack(vm, &rec->exec) != 0) {
+        free(rec);
+        return NULL;
+    }
+    rec->tls_size = vm->tls_template_size;
+    if (rec->tls_size > 0) {
+        if (posix_memalign((void **)&rec->tls_seg, CCCC_MAX_DATA_ALIGN,
+                           rec->tls_size) != 0) {
+            cccc_exec_state_release_stack(vm, &rec->exec);
+            free(rec);
+            return NULL;
+        }
+        memcpy(rec->tls_seg, vm->tls_template, rec->tls_size);
+    }
+    pthread_mutex_lock(&adopted_lock);
+    rec->adopted_next   = vm->adopted_threads;
+    vm->adopted_threads = rec;
+    rec->host_next      = t_adopted;
+    t_adopted           = rec;
+    pthread_mutex_unlock(&adopted_lock);
+    pthread_setspecific(adopted_key, t_adopted);
+    return rec;
+}
+
+int cccc_pthread_call_adopted(VirtualMachine *vm, long long fn_value,
+                              const CcGuestArgs *a, long long *out_ival,
+                              double *out_fval) {
+    cccc_gil_acquire(vm);
+    ThreadRecord *rec = adopt_thread(vm);
+    if (!rec) {
+        cccc_gil_release(vm);
+        return -1;
+    }
+    ThreadRecord   *saved_self     = t_self_rec;
+    ThreadRecord   *saved_active   = vm->active_thread;
+    char           *saved_tls_seg  = vm->current_tls_seg;
+    size_t          saved_tls_size = vm->current_tls_size;
+    VirtualMachine *saved_ffi_vm   = cccc_current_ffi_vm();
+    t_self_rec                     = rec;
+    vm->active_thread              = rec;
+    if (rec->tls_seg) {
+        vm->current_tls_seg  = rec->tls_seg;
+        vm->current_tls_size = rec->tls_size;
+    }
+    cccc_exec_state_prepare_call(vm, &rec->exec, 0, 0);
+    cccc_exec_state_restore(vm, &rec->exec);
+    cccc_ffi_vm_set(vm);
+
+    int rc = cccc_call_guest_function(vm, fn_value, a, out_ival, out_fval);
+
+    cccc_ffi_vm_set(saved_ffi_vm);
+    cccc_exec_state_save(vm, &rec->exec);
+    vm->active_thread    = saved_active;
+    vm->current_tls_seg  = saved_tls_seg;
+    vm->current_tls_size = saved_tls_size;
+    t_self_rec           = saved_self;
+    cccc_gil_release(vm);
+    return rc;
+}
+
+void cccc_pthread_release_adopted(VirtualMachine *vm) {
+    pthread_mutex_lock(&adopted_lock);
+    for (ThreadRecord *rec = vm->adopted_threads; rec; rec = rec->adopted_next)
+        release_adopted_storage(rec);
+    vm->adopted_threads = NULL;
+    pthread_mutex_unlock(&adopted_lock);
 }
 
 static long long wrap_pthread_create(long long threadp, long long start_fn,
@@ -862,7 +992,8 @@ static void call_tss_destructor_top_level(VirtualMachine *vm,
         long long    argbuf[1] = {(long long)arg};
         cccc_gil_acquire(vm);
         cccc_call_native_function(vm, ff->func_ptr, ff->name, argbuf, 1, 0, 0,
-                                  0, 0, ff->is_variadic, ff->num_fixed_args, NULL);
+                                  0, 0, ff->is_variadic, ff->num_fixed_args, NULL,
+                                  false);
         cccc_gil_release(vm);
         return;
     }

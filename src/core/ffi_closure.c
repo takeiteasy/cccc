@@ -1,9 +1,11 @@
 // Guest functions handed to the host as callbacks: each becomes an
-// ffi_closure whose handler re-enters the VM on the calling thread.
+// ffi_closure whose handler runs the function in the VM, on whichever thread
+// the host calls it from.
 
 #include "internal.h"
 
 #include <pthread.h>
+#include <unistd.h>
 
 typedef struct {
     long long          fn_value;
@@ -13,7 +15,7 @@ typedef struct {
 // Owns its cif and argument types: the interned prototype lives in the
 // parser arena, and a retired closure outlives the VM.
 typedef struct GuestClosure {
-    VirtualMachine      *vm;
+    VirtualMachine      *vm; // NULL once retired; read under closure_lock
     long long            fn_value;
     char                *passed_to; // the host function first given it
     ffi_cif              cif;
@@ -28,7 +30,7 @@ static _Thread_local int t_closure_faulted;
 // Closures of destroyed VMs, kept so a host library still holding one gets a
 // diagnostic instead of a jump into freed memory.
 static GuestClosure   *retired;
-static pthread_mutex_t retired_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t closure_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static long long read_int_arg(const ffi_type *t, const void *p) {
     switch (t->type) {
@@ -87,15 +89,44 @@ static void refuse(const GuestClosure *gc, const char *when) {
     abort();
 }
 
+// A callback on a thread that already runs the VM, or one parked in a host
+// call it made, continues that thread; any other thread gets a guest thread
+// of its own.
+static int run_guest(VirtualMachine *vm, const GuestClosure *gc,
+                     const CcGuestArgs *a, long long *ival, double *fval) {
+    long long fn_value = gc->fn_value;
+    if (cccc_gil_held(vm))
+        return cccc_call_guest_function(vm, fn_value, a, ival, fval);
+    CcHostCall *call = cccc_host_call_current(vm);
+    if (call) {
+        cccc_host_call_end(vm, call);
+        int rc = cccc_call_guest_function(vm, fn_value, a, ival, fval);
+        cccc_host_call_begin(vm, call);
+        return rc;
+    }
+    // A comptime host call keeps the GIL, so this thread could never take it.
+    if (__atomic_load_n(&vm->comptime_depth, __ATOMIC_RELAXED))
+        refuse(gc, "from another thread while compile-time code ran");
+    // The fault is reported, but no guest frame on this thread can stop.
+    if (cccc_pthread_call_adopted(vm, fn_value, a, ival, fval) != 0) {
+        fflush(NULL);
+        _exit(1);
+    }
+    return 0;
+}
+
 static void closure_entry(ffi_cif *cif, void *ret, void **args, void *data) {
-    GuestClosure   *gc = data;
+    GuestClosure *gc = data;
+    // A callback from a thread not already in the VM keeps teardown waiting;
+    // the VM cannot be torn down under one that is.
+    pthread_mutex_lock(&closure_lock);
     VirtualMachine *vm = gc->vm;
-    // TODO(#244): a callback on a thread that is not running the program is
-    // refused; running it needs host calls to release the GIL around
-    // ffi_call and the thread adopted as vm_thread_start does.
-    if (cccc_current_ffi_vm() != vm || !cccc_gil_held(vm))
-        refuse(gc, "from outside the running program (another thread, or "
-                   "after main returned)");
+    bool foreign = vm && !cccc_gil_held(vm) && !cccc_host_call_current(vm);
+    if (foreign)
+        vm->callbacks_running++;
+    pthread_mutex_unlock(&closure_lock);
+    if (!vm)
+        refuse(gc, "after the program ended");
 
     int         nargs = (int)cif->nargs;
     CcGuestArgs a     = {0};
@@ -122,8 +153,14 @@ static void closure_entry(ffi_cif *cif, void *ret, void **args, void *data) {
 
     long long ival = 0;
     double    fval = 0;
-    if (cccc_call_guest_function(vm, gc->fn_value, &a, &ival, &fval) != 0)
+    if (run_guest(vm, gc, &a, &ival, &fval) != 0)
         t_closure_faulted = 1;
+
+    if (foreign) {
+        pthread_mutex_lock(&closure_lock);
+        vm->callbacks_running--;
+        pthread_mutex_unlock(&closure_lock);
+    }
 
     switch (cif->rtype->type) {
         case FFI_TYPE_VOID:
@@ -137,13 +174,6 @@ static void closure_entry(ffi_cif *cif, void *ret, void **args, void *data) {
         default:
             write_int_ret(cif->rtype, ret, ival);
     }
-}
-
-static void retired_entry(ffi_cif *cif, void *ret, void **args, void *data) {
-    (void)cif;
-    (void)ret;
-    (void)args;
-    refuse(data, "after the program ended");
 }
 
 static void free_guest_closure(GuestClosure *gc) {
@@ -258,18 +288,31 @@ static int retire_closure(char *key, int keylen, void *val, void *user_data) {
     (void)user_data;
     GuestClosure *gc = val;
     gc->vm           = NULL;
-    if (ffi_prep_closure_loc(gc->closure, &gc->cif, retired_entry, gc,
-                             gc->code) != FFI_OK)
-        return 0;
-    pthread_mutex_lock(&retired_lock);
     gc->next_retired = retired;
     retired          = gc;
-    pthread_mutex_unlock(&retired_lock);
     return 0;
 }
 
 void cc_ffi_closures_free(VirtualMachine *vm) {
+    pthread_mutex_lock(&closure_lock);
     hashmap_foreach(&vm->compiler.ffi_closures, retire_closure, NULL);
+    pthread_mutex_unlock(&closure_lock);
+
+    // A callback still running on another thread may be waiting for the GIL.
+    int depth = cccc_gil_held(vm) ? vm->gil_depth : 0;
+    cccc_gil_release_to(vm, 0);
+    for (;;) {
+        pthread_mutex_lock(&closure_lock);
+        int running = vm->callbacks_running;
+        pthread_mutex_unlock(&closure_lock);
+        if (!running)
+            break;
+        usleep(1000);
+    }
+    while (depth--)
+        cccc_gil_acquire(vm);
+
+    cccc_pthread_release_adopted(vm);
     hashmap_deinit(&vm->compiler.ffi_closures);
     hashmap_deinit(&vm->compiler.ffi_closure_codes);
 }

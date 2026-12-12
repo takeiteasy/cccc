@@ -53,20 +53,28 @@ error: a guest function cannot be passed to 'apply': its callback type takes or 
 
 ## When the host calls back
 
-A callback runs on the thread that made the host call, while that call is in
-progress: `qsort`-style comparators, visitors and event handlers called before
-the library function returns.
+A library can call back at any time while the program runs: during the call
+that received the callback, from a later call, or from a thread of its own.
 
 | The host calls the callback | Result |
 |---|---|
-| During the call, on the same thread | Runs |
-| After storing it, from a later call on the same thread | Runs |
-| From a thread of its own | `error: ... was called back from outside the running program`, then abort |
+| During a call, on the same thread | Runs on that thread |
+| From a thread of its own (a worker, an event loop) | Runs on that thread |
 | After `main` has returned (the library's own `atexit` handler) | `error: ... was called back after the program ended`, then abort |
+
+A library thread runs your function as a thread of the program, with its own
+thread-local variables, and waits its turn with your other threads. It can
+run while your program is inside a call to the library or blocked in
+`thrd_join`, `mtx_lock` and the like[^gil]. So a library that starts a worker
+and waits for it inside one call works:
+
+```c
+fire_on_thread(note); // the library's thread calls note, then is joined
+```
 
 A runtime error inside the callback (a division by zero, a failed check) is
 reported and ends the program, as it would outside a callback. `longjmp` out
-of a callback works.
+of a callback works on the thread that made the host call.
 
 ## Callbacks the host hands back
 
@@ -93,6 +101,10 @@ pairs a program passes, about 200 bytes each[^lifetime].
 
 ## Limitations
 
+- A library thread cannot call back while compile-time code runs: that
+  reports `error: ... was called back from another thread while compile-time
+  code ran`, then aborts.
+- `tss_create` destructors do not run when a library's thread exits.
 - A function pointer reaches the host as a callback only when the argument's
   own type is a function pointer. One converted to `void *`, or stored in a
   struct or array that the host reads, arrives as a VM address and crashes
@@ -105,3 +117,7 @@ pairs a program passes, about 200 bytes each[^lifetime].
 
 [^lifetime]: A program that embeds cccc and creates several VMs gets
     separate callbacks for each, kept after the VM is destroyed.
+
+[^gil]: Only one thread runs your program's code at a time. Once a program has
+    passed a callback, each call into a `-l` or `dlsym` library lets other
+    threads run until it returns.

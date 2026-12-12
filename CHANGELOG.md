@@ -7,13 +7,15 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Added: a host library can call a callback from a thread of its own, such as a worker it starts and joins inside one call, or an event thread that fires later. The callback runs as a thread of the program with its own thread-local variables, and other threads run while the program waits in a call to the library.
+
 - Documented: callbacks made for a host library are kept for the life of the process, so a library may hold one indefinitely.
 
 - Added: `-Wignored-features` warns when a function converted to `void *` or another non-function type is passed to a `-l` library function, which receives a VM address it cannot call. Warnings raised while generating code are printed instead of dropped.
 
 - Added: a callback the host hands back, as a function-pointer return or through memory it fills, is callable from the program, and a function-pointer return compares equal to the function the program passed.
 
-- Added: a function from a `-l` library or `dlsym` can take one of the program's own functions as a callback, with any number of integer, pointer, `float` and `double` arguments and returns. A libc function passed as a callback reaches the host as its real address, and a callback the host calls from another thread or after `main` has returned stops the program with an error instead of crashing.
+- Added: a function from a `-l` library or `dlsym` can take one of the program's own functions as a callback, with any number of integer, pointer, `float` and `double` arguments and returns. A libc function passed as a callback reaches the host as its real address, and a callback the host calls after `main` has returned stops the program with an error instead of crashing.
 
 - Changed: calls into host functions reuse the libffi call description prepared for the first call of the same shape, so a loop of host calls runs about 10% faster.
 

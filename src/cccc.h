@@ -4056,6 +4056,7 @@ struct VirtualMachine {
     void *gil_mutex;
     int   gil_initialized;
     int   gil_depth;        // recursive levels held by the GIL owner
+    unsigned gil_takes;     // times a thread has taken the free GIL
     ThreadRecord     *active_thread;
     ThreadRecord     *thread_records;
     SyncHandle       *sync_handles; // live host mutex/cond handles
@@ -4068,6 +4069,11 @@ struct VirtualMachine {
     volatile unsigned abandon_epoch;
     void             *main_snapshot; // MainSnapshot, src/stdlib/pthread.c
     ThreadRecord     *test_threads;  // guest threads made during a test
+    // Host library threads given a stack to run callbacks on (pthread.c), and
+    // callbacks running on them now (ffi_closure.c), each under its file's
+    // lock.
+    ThreadRecord     *adopted_threads;
+    int               callbacks_running;
 
     // Threading safety diagnostics (CCCC_THREAD_SAFETY)
     // Lock graph for lock-order inversion detection: parallel arrays of

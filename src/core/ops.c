@@ -2066,7 +2066,8 @@ static inline int op_CALLN_fn(VirtualMachine *vm) {
             rc = cccc_call_native_function(
                 vm, ff->func_ptr, ff->name, args, actual_nargs, double_arg_mask,
                 float_arg_mask, ff->returns_double, ff->returns_float,
-                ff->is_variadic, ff->num_fixed_args, sig);
+                ff->is_variadic, ff->num_fixed_args, sig,
+                ff->is_dynamic_placeholder);
         } else {
             rc = cccc_call_native_function(
                 vm, sym->func_ptr, sym->name, args, actual_nargs,
@@ -2074,7 +2075,7 @@ static inline int op_CALLN_fn(VirtualMachine *vm) {
                 returns_float || returns_half, callsite_is_variadic,
                 callsite_is_variadic ? callsite_fixed_param_count
                                      : actual_nargs,
-                sig);
+                sig, true);
         }
         free(heap_args);
         if (returns_half && rc == 0)
@@ -3500,12 +3501,24 @@ void cccc_msan_unpoison_callback_args(const long long *args, int nargs) {
 #define CCCC_FFI_BUFFER_INITIALISED(p, n) ((void)0)
 #endif
 
+// With `unlocked` set the GIL is released for the call, and taken back before
+// the caller touches the VM again.
+static void call_host(VirtualMachine *vm, CcHostCall *unlocked, ffi_cif *cif,
+                      void *fn, void *ret, void **args) {
+    if (unlocked)
+        cccc_host_call_begin(vm, unlocked);
+    ffi_call(cif, FFI_FN(fn), ret, args);
+    if (unlocked)
+        cccc_host_call_end(vm, unlocked);
+}
+
 int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
                               const char *name, long long *args,
                               int actual_nargs, uint64_t double_arg_mask,
                               uint64_t float_arg_mask, int returns_double,
                               int returns_float, int is_variadic,
-                              int num_fixed_args, const FfiSig *sig) {
+                              int num_fixed_args, const FfiSig *sig,
+                              bool release_gil) {
     if (!func_ptr) {
         printf("error: native function '%s' not resolved\n",
                name ? name : "<anonymous>");
@@ -3585,24 +3598,44 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
 
     if (callback_ptrs)
         cc_ffi_callback_take_fault();
-    int status_code = 0;
+    // Only a host holding one of the program's callbacks can call back from
+    // a thread of its own. A comptime run, or a thread holding the GIL more
+    // than once, keeps it.
+    CcHostCall  host_call;
+    CcHostCall *unlocked =
+        release_gil && vm->compiler.ffi_closures.used &&
+                vm->comptime_depth == 0 && vm->gil_depth == 1 &&
+                cccc_gil_held(vm)
+            ? &host_call
+            : NULL;
+    int         status_code = 0;
     if (sig && sig->ret_kind == FFI_SLOT_LDOUBLE) {
         long double result;
-        ffi_call(cif, FFI_FN(func_ptr), &result, arg_ptrs);
+        call_host(vm, unlocked, cif, func_ptr, &result, arg_ptrs);
         CCCC_FFI_RESULT_INITIALISED(result);
         cccc_freg_set_f64(vm, FREG_A0, (double)result);
     } else if (sig && sig->ret_kind == FFI_SLOT_HALF) {
         float result;
-        ffi_call(cif, FFI_FN(func_ptr), &result, arg_ptrs);
+        call_host(vm, unlocked, cif, func_ptr, &result, arg_ptrs);
         CCCC_FFI_RESULT_INITIALISED(result);
         uint32_t bits;
         memcpy(&bits, &result, sizeof bits);
         cccc_freg_set_f32(vm, FREG_A0, result);
         vm->regs[REG_A0] = (long long)(unsigned short)bits;
     } else if (sig && sig->ret_kind == FFI_SLOT_ADDR) {
-        void *result = next_return_buffer(vm);
+        // The shared buffer pool is only taken from with the GIL held.
+        void *result =
+            unlocked ? alloca(sig->ret->size) : next_return_buffer(vm);
         if (result) {
-            ffi_call(cif, FFI_FN(func_ptr), result, arg_ptrs);
+            call_host(vm, unlocked, cif, func_ptr, result, arg_ptrs);
+            if (unlocked) {
+                void *buf = next_return_buffer(vm);
+                if (buf)
+                    memcpy(buf, result, sig->ret->size);
+                result = buf;
+            }
+        }
+        if (result) {
             CCCC_FFI_BUFFER_INITIALISED(result, sig->ret->size);
             vm->regs[REG_A0] = (long long)(intptr_t)result;
         } else {
@@ -3610,19 +3643,20 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
         }
     } else if (returns_float) {
         float result;
-        ffi_call(cif, FFI_FN(func_ptr), &result, arg_ptrs);
+        call_host(vm, unlocked, cif, func_ptr, &result, arg_ptrs);
         CCCC_FFI_RESULT_INITIALISED(result);
         cccc_freg_set_f32(vm, FREG_A0, result);
     } else if (returns_double) {
         double result;
-        ffi_call(cif, FFI_FN(func_ptr), &result, arg_ptrs);
+        call_host(vm, unlocked, cif, func_ptr, &result, arg_ptrs);
         CCCC_FFI_RESULT_INITIALISED(result);
         cccc_freg_set_f64(vm, FREG_A0, result);
     } else {
         long long result;
-        ffi_call(cif, FFI_FN(func_ptr), &result, arg_ptrs);
+        call_host(vm, unlocked, cif, func_ptr, &result, arg_ptrs);
         CCCC_FFI_RESULT_INITIALISED(result);
         ffi_msan_unpoison_pointee(result);
+        // TODO(#250): runs a builtin-table bsearch on every runtime host call.
         if (vm->comptime_hooks)
             vm->comptime_hooks->ffi_result(vm, func_ptr, name, args,
                                            actual_nargs, &result);
@@ -4092,7 +4126,8 @@ static inline int op_CALLF_fn(VirtualMachine *vm) {
         ff->num_fixed_args,
         ff->sig && ff->is_dynamic_placeholder
             ? vm->compiler.ffi_sigs[ff->sig - 1]
-            : NULL);
+            : NULL,
+        ff->is_dynamic_placeholder);
     free(heap_args);
     return rc;
 }

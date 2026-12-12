@@ -1327,15 +1327,19 @@ long long cc_ffi_closure_guest_fn(VirtualMachine *vm, long long value);
 Pc cc_guest_fn_entry(VirtualMachine *vm, long long value);
 // Reads and clears this thread's "a closure's guest function faulted" latch.
 bool cc_ffi_callback_take_fault(void);
+// Retires the VM's closures, waiting for callbacks still running on other
+// threads; a later call of one reports that the program ended.
 void cc_ffi_closures_free(VirtualMachine *vm);
 
+// `release_gil` marks a function from a host library (-l, dlsym), called
+// without the GIL so the library's threads can call back meanwhile.
 int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
                               const char *name, long long *args,
                               int actual_nargs, uint64_t double_arg_mask,
                               uint64_t float_arg_mask, int returns_double,
                               int returns_float, int is_variadic,
-                              int num_fixed_args,
-                              const FfiSig *sig);
+                              int num_fixed_args, const FfiSig *sig,
+                              bool release_gil);
 VirtualMachine *cccc_current_ffi_vm(void);
 void cccc_ffi_vm_reset(void);
 
@@ -1529,6 +1533,35 @@ void cccc_exec_state_release_stack(VirtualMachine *vm, ExecState *state);
 void cccc_heap_marks_unwind_thread(VirtualMachine *vm);
 void cccc_exec_state_prepare_call(VirtualMachine *vm, ExecState *state,
                                   Pc entry, long long arg);
+
+// The running thread's share of the VM, kept while it waits without the GIL.
+typedef struct {
+    ExecState     exec;
+    ThreadRecord *active_thread;
+    char         *tls_seg;
+    size_t        tls_size;
+    unsigned      gil_takes; // vm->gil_takes when the GIL was let go
+} GilPause;
+
+// A call into a host library made without the GIL, so library threads can
+// call back into the program while it runs (pthread.c).
+typedef struct CcHostCall {
+    VirtualMachine    *vm;
+    GilPause           pause;
+    struct CcHostCall *outer;
+} CcHostCall;
+void cccc_host_call_begin(VirtualMachine *vm, CcHostCall *call);
+void cccc_host_call_end(VirtualMachine *vm, CcHostCall *call);
+// This thread's host call into `vm` in progress without the GIL, or NULL.
+CcHostCall *cccc_host_call_current(VirtualMachine *vm);
+// Runs guest function `fn_value` on a host thread with no guest frame (a
+// library's own thread), giving the thread a stack and thread-local storage
+// of its own on first use. Returns cccc_call_guest_function's result.
+int cccc_pthread_call_adopted(VirtualMachine *vm, long long fn_value,
+                              const CcGuestArgs *a, long long *out_ival,
+                              double *out_fval);
+// Frees the stacks of `vm`'s adopted threads; called once no callback runs.
+void cccc_pthread_release_adopted(VirtualMachine *vm);
 void cccc_gil_init(VirtualMachine *vm);
 void cccc_gil_destroy(VirtualMachine *vm);
 void cccc_gil_acquire(VirtualMachine *vm);

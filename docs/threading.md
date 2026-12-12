@@ -45,6 +45,7 @@ These release the lock while they wait:
 |---|---|
 | Threads | `thrd_join`, `thrd_sleep`, `thrd_yield` |
 | Locks | `mtx_lock`, `mtx_timedlock`, `cnd_wait`, `cnd_timedwait` |
+| Host libraries | any `-l` or `dlsym` function, once the program has passed one a [callback](ffi-callbacks.md#when-the-host-calls-back) |
 
 ### Spinning
 

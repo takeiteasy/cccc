@@ -59,6 +59,13 @@ int (*get_handler(void))(int, int) { return handler; }
 struct ops { int (*op)(int, int); };
 void fill_ops(struct ops *o) { o->op = handler; }
 void *keep(void *p) { return p; }
+static pthread_t worker;
+static void *call_later(void *f) {
+    ((void (*)(int))f)(7);
+    return 0;
+}
+void start_worker(void (*f)(int)) { pthread_create(&worker, 0, call_later, (void *)f); }
+void join_worker(void) { pthread_join(worker, 0); }
 C
 "$cc" -shared -fPIC -o libcb."$ext" lib.c -lpthread ||
     fail "cannot build the test library"
@@ -84,6 +91,8 @@ int (*get_handler(void))(int, int);
 struct ops { int (*op)(int, int); };
 void fill_ops(struct ops *);
 void *keep(void *);
+void start_worker(void (*)(int));
+void join_worker(void);
 C
 
 cat >calls.c <<'C'
@@ -194,11 +203,6 @@ int apply1(int (*)(struct S), int);
 static int get(struct S s) { return s.x; }
 int main(void) { return apply1(get, 1); }
 C
-refused "passed to 'fire_on_thread' was called back from outside" <<'C'
-#include "decls.h"
-static void note(int v) { (void)v; }
-int main(void) { fire_on_thread(note); return 42; }
-C
 refused "passed to 'fire_at_exit' was called back after the program ended" <<'C'
 #include "decls.h"
 static void note(int v) { (void)v; }
@@ -223,3 +227,41 @@ expect_exit 42 "$CCCC" -Wall --run -L . -l cb converted.c
     { cat err.txt >&2; fail "expected two converted-function warnings"; }
 expect_exit 42 "$CCCC" --run -L . -l cb converted.c
 if grep -q warning err.txt; then fail "warning raised without -Wall"; fi
+
+# A library thread calls back: one the host joins inside the call, one that
+# runs while the program waits in a later call. Each gets its own
+# thread-locals.
+cat >threads.c <<'C'
+#include <stdio.h>
+#include "decls.h"
+static _Thread_local int calls;
+static int total;
+static void note(int v) {
+    calls++;
+    total += v * calls;
+}
+int main(void) {
+    calls = 100;
+    fire_on_thread(note);
+    start_worker(note);
+    join_worker();
+    fire_on_thread(note);
+    printf("%d %d\n", total, calls);
+    return 42;
+}
+C
+expect_exit 42 "$CCCC" --run -L . -l cb threads.c
+[ "$(cat out.txt)" = "9 100" ] || { cat out.txt err.txt >&2; fail "thread callbacks"; }
+expect_exit 0 "$CCCC" -c=native -L . -l cb -o nativethreads threads.c
+LD_LIBRARY_PATH=. DYLD_LIBRARY_PATH=. ./nativethreads >native.txt
+[ "$(cat native.txt)" = "9 100" ] || fail "native thread callbacks differ"
+
+# A fault in a callback on a library thread ends the program.
+cat >threadfault.c <<'C'
+#include "decls.h"
+static int zero;
+static void divide(int v) { zero = v / zero; }
+int main(void) { fire_on_thread(divide); return 42; }
+C
+expect_exit 1 "$CCCC" --run -L . -l cb threadfault.c
+grep -q "DIVISION BY ZERO" out.txt err.txt || fail "thread fault not reported"

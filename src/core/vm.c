@@ -1227,14 +1227,15 @@ void cc_init(VirtualMachine *vm, uint32_t flags) {
 // a pthread_mutex_t *.
 typedef struct {
     pthread_mutex_t mutex;
-    pthread_t       owner; // valid while owned
+    pthread_t       owner; // valid while owned; read by any thread
     atomic_bool     owned;
 } Gil;
 
 static bool gil_held_by_caller(const VirtualMachine *vm) {
     const Gil *gil = vm->gil_mutex;
     return gil && atomic_load(&gil->owned) &&
-           pthread_equal(gil->owner, pthread_self());
+           pthread_equal(__atomic_load_n(&gil->owner, __ATOMIC_RELAXED),
+                         pthread_self());
 }
 #endif
 
@@ -1329,8 +1330,9 @@ void cccc_gil_acquire(VirtualMachine *vm) {
     cccc_unwind_hold_begin();
     pthread_mutex_lock(&gil->mutex);
     if (vm->gil_depth++ == 0) {
-        gil->owner = pthread_self();
+        __atomic_store_n(&gil->owner, pthread_self(), __ATOMIC_RELAXED);
         atomic_store(&gil->owned, true);
+        vm->gil_takes++;
     }
     cccc_unwind_hold_end();
 #endif
@@ -1344,8 +1346,9 @@ bool cccc_gil_try_acquire(VirtualMachine *vm) {
     cccc_unwind_hold_begin();
     bool locked = pthread_mutex_trylock(&gil->mutex) == 0;
     if (locked && vm->gil_depth++ == 0) {
-        gil->owner = pthread_self();
+        __atomic_store_n(&gil->owner, pthread_self(), __ATOMIC_RELAXED);
         atomic_store(&gil->owned, true);
+        vm->gil_takes++;
     }
     cccc_unwind_hold_end();
     return locked;
@@ -1521,6 +1524,8 @@ void cc_destroy(VirtualMachine *vm) {
         vm->compiler.has_macro_snapshot = false;
     }
 
+    // Before threads: a library thread may still be running a callback.
+    cc_ffi_closures_free(vm);
     cccc_pthread_cleanup(vm);
     cccc_gil_destroy(vm);
     if (vm->comptime_hooks)
@@ -1675,7 +1680,6 @@ void cc_destroy(VirtualMachine *vm) {
     free(vm->compiler.asm_passthru_src);
     free(vm->compiler.ffi_sigs);
     cc_ffi_cif_cache_free(vm);
-    cc_ffi_closures_free(vm);
     free(vm->compiler.incomplete_copies);
 
     for (int i = 0; i < vm->dynlib_count; i++) {
@@ -2758,7 +2762,7 @@ int cccc_call_guest_callback(VirtualMachine *vm, long long fn_value,
             argbuf[i] = args[i];
         if (cccc_call_native_function(vm, ff->func_ptr, ff->name, argbuf, nargs,
                                       0, 0, 0, 0, ff->is_variadic,
-                                      ff->num_fixed_args, NULL) != 0)
+                                      ff->num_fixed_args, NULL, false) != 0)
             return -1;
         *out_ival = vm->regs[REG_A0];
         return 0;
@@ -2922,7 +2926,7 @@ static void cc_run_atexit_entries(VirtualMachine *vm) {
             cccc_gil_acquire(vm);
             cccc_call_native_function(vm, ff->func_ptr, ff->name, NULL, 0, 0, 0,
                                       0, 0, ff->is_variadic,
-                                      ff->num_fixed_args, NULL);
+                                      ff->num_fixed_args, NULL, false);
             cccc_gil_release(vm);
             continue;
         }
