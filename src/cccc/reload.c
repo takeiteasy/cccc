@@ -583,7 +583,7 @@ volatile sig_atomic_t _cccc_watch_pending;
 
 void cc_watch_notify(void) {
     _cccc_watch_pending = 1;
-    _cccc_any_pending   = 1;
+    __atomic_store_n(&_cccc_any_pending, 1, __ATOMIC_RELAXED);
 }
 
 typedef struct {
@@ -676,5 +676,5 @@ void cc_watch_apply(VirtualMachine *vm) {
 
     applying = false;
     if (_cccc_watch_pending)
-        _cccc_any_pending = 1;
+        __atomic_store_n(&_cccc_any_pending, 1, __ATOMIC_RELAXED);
 }

@@ -243,7 +243,7 @@ static void acquire_and_restore_gil(VirtualMachine *vm, const GilPause *pause) {
     cccc_pthread_main_resumed(vm);
     // The dispatch loop's safe point ends the thread on its next instruction.
     if (cccc_pthread_should_abandon(vm))
-        _cccc_any_pending = 1;
+        __atomic_store_n(&_cccc_any_pending, 1, __ATOMIC_RELAXED);
     cccc_unwind_hold_end();
 }
 
@@ -314,7 +314,7 @@ static void comptime_thread_failed(VirtualMachine *vm, ThreadRecord *rec) {
     int failed = vm->comptime_failed_level;
     if (!failed || rec->comptime_level < failed)
         vm->comptime_failed_level = rec->comptime_level;
-    _cccc_any_pending = 1;
+    __atomic_store_n(&_cccc_any_pending, 1, __ATOMIC_RELAXED);
 }
 
 static void free_thread_record(ThreadRecord *rec) {

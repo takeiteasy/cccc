@@ -597,8 +597,9 @@ dispatch:
         cccc_signal_poll_handler_returns(vm);
 
     /* Poll pending signals (fast path: branch predicted not-taken) */
-    if (__builtin_expect(_cccc_any_pending != 0, 0)) {
-        _cccc_any_pending   = 0;
+    if (__builtin_expect(
+            __atomic_load_n(&_cccc_any_pending, __ATOMIC_RELAXED) != 0, 0)) {
+        __atomic_store_n(&_cccc_any_pending, 0, __ATOMIC_RELAXED);
         bool _still_pending = false;
         /* #95: a handler asked this thread to unwind; here no host code is
            mid-way through. Another thread's request stays raised. */
@@ -689,7 +690,7 @@ dispatch:
                    be missed until some unrelated event re-sets it. */
                 for (int _k = 1; _k < CCCC_NSIG; _k++) {
                     if (_cccc_pending[_k]) {
-                        _cccc_any_pending = 1;
+                        __atomic_store_n(&_cccc_any_pending, 1, __ATOMIC_RELAXED);
                         break;
                     }
                 }
@@ -700,7 +701,7 @@ dispatch:
             raise(_sig);
         }
         if (_still_pending)
-            _cccc_any_pending = 1;
+            __atomic_store_n(&_cccc_any_pending, 1, __ATOMIC_RELAXED);
     }
 
     if (vm->flags & CCCC_ENABLE_DEBUGGER) {
@@ -1331,7 +1332,7 @@ int cccc_unwind_request(void (*jump)(void)) {
     bool overdue         = t_held_jump != NULL;
     t_held_jump          = jump;
     _cccc_unwind_pending = 1;
-    _cccc_any_pending    = 1;
+    __atomic_store_n(&_cccc_any_pending, 1, __ATOMIC_RELAXED);
     if (t_hold_depth)
         return CCCC_UNWIND_HELD;
     return overdue ? CCCC_UNWIND_OVERDUE : CCCC_UNWIND_QUEUED;

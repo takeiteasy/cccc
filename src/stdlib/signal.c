@@ -14,7 +14,7 @@ volatile sig_atomic_t _cccc_any_pending;
 void _cccc_sig_shim(int sig) {
     if (sig > 0 && sig < CCCC_NSIG) {
         _cccc_pending[sig] = 1;
-        _cccc_any_pending  = 1;
+        __atomic_store_n(&_cccc_any_pending, 1, __ATOMIC_RELAXED);
     }
 }
 
@@ -105,7 +105,7 @@ void _cccc_sig_shim_info(int sig, siginfo_t *info, void *ucontext) {
             _cccc_si_errno[sig]  = info->si_errno;
         }
         _cccc_pending[sig] = 1;
-        _cccc_any_pending  = 1;
+        __atomic_store_n(&_cccc_any_pending, 1, __ATOMIC_RELAXED);
     }
 }
 
@@ -238,7 +238,7 @@ void cccc_signal_poll_handler_returns(VirtualMachine *vm) {
             memcpy(vm->fregs, save->fregs, sizeof(save->fregs));
         }
         /* A signal deferred while blocked may now be deliverable. */
-        _cccc_any_pending = 1;
+        __atomic_store_n(&_cccc_any_pending, 1, __ATOMIC_RELAXED);
     }
 }
 

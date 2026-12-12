@@ -66,7 +66,7 @@ static void jump_timed_out(void) {
 }
 static void request_abandon(VirtualMachine *vm, unsigned epoch) {
     __atomic_store_n(&vm->abandon_epoch, epoch, __ATOMIC_SEQ_CST);
-    _cccc_any_pending = 1;
+    __atomic_store_n(&_cccc_any_pending, 1, __ATOMIC_RELAXED);
 }
 static void handle_alarm(int sig) {
     (void)sig;

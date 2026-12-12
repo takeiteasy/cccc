@@ -77,7 +77,7 @@ static void host_fault_handler(int sig, siginfo_t *info, void *context) {
     SigSlot *slot = &guard->vm->vm_sigslots[sig];
     if (slot->action != 0) {
         _cccc_pending[sig] = 1;
-        _cccc_any_pending  = 1;
+        __atomic_store_n(&_cccc_any_pending, 1, __ATOMIC_RELAXED);
 
         /* Asynchronous signals can return to the interrupted instruction and
          * will be delivered at the next dispatch. A synchronous hardware

@@ -4249,7 +4249,7 @@ static inline int op_VRAISE_fn(VirtualMachine *vm) {
        signal is unblocked (sa_mask/SA_NODEFER expire on handler return). */
     if (vm->sig_blocked & (1u << (unsigned)(sig - 1))) {
         _cccc_pending[sig] = 1;
-        _cccc_any_pending  = 1;
+        __atomic_store_n(&_cccc_any_pending, 1, __ATOMIC_RELAXED);
         vm->regs[REG_A0]   = 0;
         return 0;
     }

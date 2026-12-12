@@ -364,7 +364,7 @@ void cc_ffi_closures_free(VirtualMachine *vm) {
         // A thread that took the GIL meanwhile and runs without blocking
         // would keep it.
         __atomic_store_n(&vm->teardown_stop, 1, __ATOMIC_RELEASE);
-        _cccc_any_pending = 1;
+        __atomic_store_n(&_cccc_any_pending, 1, __ATOMIC_RELAXED);
         cccc_gil_acquire(vm);
         __atomic_store_n(&vm->teardown_stop, 0, __ATOMIC_RELEASE);
         if (gate_busy(gate)) {
