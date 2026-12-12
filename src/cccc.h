@@ -4074,6 +4074,7 @@ struct VirtualMachine {
     ThreadRecord        *adopted_threads;
     struct CallbackGate *callback_gate;
     bool                 callbacks_orphaned; // teardown gave up on one
+    int                  teardown_stop; // other threads stop at their next instruction
     int                  exit_started;       // guest exit() is running
 
     // Threading safety diagnostics (CCCC_THREAD_SAFETY)

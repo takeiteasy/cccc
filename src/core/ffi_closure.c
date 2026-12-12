@@ -361,9 +361,12 @@ void cc_ffi_closures_free(VirtualMachine *vm) {
         for (int waited = 0; waited < CCCC_ENDED_GRACE_MS && gate_busy(gate);
              waited++)
             usleep(1000);
-        // TODO(#252): a callback running guest code that never blocks keeps
-        // the GIL, so this still waits for it.
+        // A thread that took the GIL meanwhile and runs without blocking
+        // would keep it.
+        __atomic_store_n(&vm->teardown_stop, 1, __ATOMIC_RELEASE);
+        _cccc_any_pending = 1;
         cccc_gil_acquire(vm);
+        __atomic_store_n(&vm->teardown_stop, 0, __ATOMIC_RELEASE);
         if (gate_busy(gate)) {
             cccc_pthread_orphan_adopted(vm);
             vm->callbacks_orphaned = true;

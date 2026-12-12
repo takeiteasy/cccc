@@ -1571,6 +1571,9 @@ int cccc_pthread_call_adopted(VirtualMachine *vm, long long fn_value,
 // Marks the adopted threads blocked inside a callback: they never run in the
 // VM again. Call with the GIL held.
 void cccc_pthread_orphan_adopted(VirtualMachine *vm);
+// At teardown's request (vm->teardown_stop), a thread running guest code
+// lets the GIL go and never runs in the VM again. Returns on main.
+void cccc_pthread_stop_for_teardown(VirtualMachine *vm);
 // Detaches `vm`'s adopted threads, freeing the stacks of all but the orphaned.
 void cccc_pthread_release_adopted(VirtualMachine *vm);
 void cccc_gil_init(VirtualMachine *vm);

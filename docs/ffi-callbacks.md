@@ -76,10 +76,10 @@ fire_on_thread(note); // the library's thread calls note, then is joined
 ```
 
 When the program ends while a library thread is still in a callback, cccc
-waits up to 200 ms for it to return. A callback still blocked after that (in
-a library call that never returns, or on a lock the program held) is given
-up on: its thread waits forever once it wakes, and the program exits with
-its own status[^blocked].
+waits up to 200 ms for it to return. A callback still running after that (in
+a library call that never returns, on a lock the program held, or in a loop)
+is given up on: its thread stops before running any more of your code and
+waits forever, and the program exits with its own status[^blocked].
 
 A runtime error inside the callback (a division by zero, a failed check) is
 reported and ends the program, as it would outside a callback. `longjmp` out
@@ -116,8 +116,6 @@ pairs a program passes, about 200 bytes each[^lifetime].
 - A library thread's `tss_create` destructors are skipped when it exits
   while the program is in `exit()` or running compile-time code, or while
   a callback on another thread waits for it in a library call.
-- A callback on a library thread that is running a long computation when
-  the program ends, without blocking, delays the exit until it returns.
 - A function pointer reaches the host as a callback only when the argument's
   own type is a function pointer. One converted to `void *`, or stored in a
   struct or array that the host reads, arrives as a VM address and crashes

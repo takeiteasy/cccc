@@ -628,6 +628,11 @@ dispatch:
             }
             _still_pending = true;
         }
+        if (__builtin_expect(
+                __atomic_load_n(&vm->teardown_stop, __ATOMIC_RELAXED), 0)) {
+            cccc_pthread_stop_for_teardown(vm);
+            _still_pending = true;
+        }
         if (__builtin_expect(_cccc_watch_pending != 0, 0)) {
             _cccc_watch_pending = 0;
             cc_watch_apply(vm);

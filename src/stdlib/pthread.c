@@ -722,6 +722,16 @@ int cccc_pthread_call_adopted(VirtualMachine *vm, long long fn_value,
     return rc;
 }
 
+void cccc_pthread_stop_for_teardown(VirtualMachine *vm) {
+    if (!t_self_rec || !__atomic_load_n(&vm->teardown_stop, __ATOMIC_ACQUIRE))
+        return;
+    __atomic_store_n(&t_self_rec->orphaned, 1, __ATOMIC_RELEASE);
+    // Teardown owns the VM from the last release: nothing here reads it after.
+    for (int depth = vm->gil_depth; depth > 0; depth--)
+        cccc_gil_release(vm);
+    exit_if_orphaned();
+}
+
 void cccc_pthread_orphan_adopted(VirtualMachine *vm) {
     pthread_mutex_lock(&adopted_lock);
     for (ThreadRecord *rec = vm->adopted_threads; rec; rec = rec->adopted_next)

@@ -417,6 +417,46 @@ int main(void) {
 }
 C
 
+# A thread that takes the GIL while teardown waits, then never blocks, is
+# stopped: a library thread's callback, or a guest thread.
+blocked "busy callback" <<'C'
+#include "decls.h"
+static volatile int n;
+static void busy(int v) {
+    signal_started();
+    sleep_ms(100);
+    for (;;)
+        n += v;
+}
+int main(void) {
+    start_worker(busy);
+    wait_started();
+    return 42;
+}
+C
+blocked "busy thread" <<'C'
+#include <threads.h>
+#include "decls.h"
+static volatile int n;
+static int busy(void *p) {
+    (void)p;
+    thrd_sleep(&(struct timespec){.tv_nsec = 100000000}, 0);
+    for (;;)
+        n++;
+}
+static void stuck(int v) {
+    signal_started();
+    sleep_ms(60000 + v);
+}
+int main(void) {
+    thrd_t t;
+    thrd_create(&t, busy, 0);
+    start_worker(stuck);
+    wait_started();
+    return 42;
+}
+C
+
 # A library thread that set thread-specific values runs their destructors as
 # it exits; a deleted key's does not run.
 cat >tssexit.c <<'C'
