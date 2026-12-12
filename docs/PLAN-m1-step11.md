@@ -1,6 +1,6 @@
 # m1 step 11: VM safety
 
-**Status: planned.** Part of [PLAN-m1.md](PLAN-m1.md), issue [#254](https://github.com/takeiteasy/cccc/issues/254). Trunk's VM safety comes back as a core VM feature, ported from the m0 cut (`f31b3b21`) and reporting through [step 10](PLAN-m1-step10.md)'s `DBG_STOP_FAULT`.
+**Status: in progress.** Part of [PLAN-m1.md](PLAN-m1.md), issue [#254](https://github.com/takeiteasy/cccc/issues/254). Trunk's VM safety comes back as a core VM feature, ported from the m0 cut (`f31b3b21`) and reporting through [step 10](PLAN-m1-step10.md)'s `DBG_STOP_FAULT`.
 
 ## Done when
 
@@ -54,7 +54,7 @@ Trunk's safety bits are 0-19 (`CCCC_VM_HEAP` at bit 17 stayed); none collides wi
 | `tagging` | `CCCC_MEMORY_TAGGING` | 3 |
 | `cfi` | `CCCC_CFI` | 3 |
 
-Levels follow trunk's presets: `-1` is `CCCC_SAFETY_BASIC`, `-2` `CCCC_SAFETY_STANDARD`, `-3` `CCCC_SAFETY_MAX`; each also turns on the VM heap. `--safety=` adds to the level, and `--safety=-name` removes one. Options go in `config.c` as free class, and `UnitOption` (step 10) accepts the same names. `--test-run` is command-line only, as before.
+Levels follow trunk's presets: `-1` is `CCCC_SAFETY_BASIC`, `-2` `CCCC_SAFETY_STANDARD`, `-3` `CCCC_SAFETY_MAX`; each also turns on the VM heap. `--safety=` adds to the level, and `--safety=-name` removes one. Options go in `config.c` as free class. The driver API gets safety through step 12's `UnitOption`; until then a `Unit` runs at `-0`. `--test-run` is command-line only, as before.
 
 ## Fault reports
 
