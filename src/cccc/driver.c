@@ -245,6 +245,7 @@ struct Unit {
     StrList passes;
     StrList include_dirs;
     StrList defines; // "NAME=value"
+    bool    native;
 };
 
 struct Program {
@@ -254,6 +255,8 @@ struct Program {
     StrList        temps;        // written from source text, removed on free
     StrList        include_dirs; // for RunNative
     StrList        defines;
+    Obj           *prog;
+    bool           native; // built for RunNative only
     bool           ran;
 };
 
@@ -319,6 +322,12 @@ void __builtin_unit_define(Unit *u, const char *name,
     snprintf(def, len, "%s=%s", name, value ? value : "1");
     strlist_add(&u->defines, def);
     free(def);
+}
+
+CC_BUILTIN(__builtin_unit_native, 1);
+void __builtin_unit_native(Unit *u) {
+    if (u)
+        u->native = true;
 }
 
 CC_BUILTIN(__builtin_unit_free, 1);
@@ -392,8 +401,11 @@ Program *__builtin_unit_compile(Unit *u) {
 
     VirtualMachine *running = cc_running_vm;
     cc_init(&p->vm, 0);
-    p->vm.max_errors = 20;
-    int failed       = compile_unit(&p->vm, &cu);
+    p->vm.max_errors              = 20;
+    p->native                     = u->native;
+    p->vm.compiler.native_mode    = u->native;
+    int failed                    = compile_unit(&p->vm, &cu);
+    p->prog                       = cu.prog;
     cc_running_vm        = running;
     __builtin_current_vm = outer;
     free(cu.tokens);
@@ -498,7 +510,7 @@ static int run_in_process(Program *p, int argc, char **argv) {
 
 CC_BUILTIN(__builtin_run_vm, 2);
 int __builtin_run_vm(Program *p, const RunOptions *o) {
-    if (!p || p->ran)
+    if (!p || p->ran || p->native)
         return -1;
     p->ran   = true;
     int    argc;
@@ -551,31 +563,36 @@ int __builtin_spawn(const char **argv, int argc, const RunOptions *o) {
     return rc;
 }
 
-// TODO(#257): RunNative runs `cccc -c=native` on the unit's sources, which
-// parses them again; lower the compiled program directly once
-// run_native_backend moves out of main.c.
 CC_BUILTIN(__builtin_run_native, 2);
 int __builtin_run_native(Program *p, const char *out) {
-    char self[PATH_MAX];
-    if (!p || !out || !cccc_self_path(self, sizeof self))
+    if (!p || !out)
         return -1;
-    ArgVec args = {0};
-    argv_push(&args, self);
-    argv_push(&args, "-c=native");
-    argv_push(&args, "-o");
-    argv_push(&args, out);
-    for (int i = 0; i < p->include_dirs.n; i++) {
-        argv_push(&args, "-I");
-        argv_push(&args, p->include_dirs.v[i]);
-    }
-    for (int i = 0; i < p->defines.n; i++) {
-        argv_push(&args, "-D");
-        argv_push(&args, p->defines.v[i]);
-    }
-    for (int i = 0; i < p->sources.n; i++)
-        argv_push(&args, p->sources.v[i]);
-    argv_push(&args, NULL);
-    int rc = spawn_argv((char **)args.data, NULL);
-    free(args.data);
+    VirtualMachine *vm    = &p->vm;
+    VirtualMachine *outer = __builtin_current_vm, *running = cc_running_vm;
+    StringArray    *link  = &vm->compiler.pragma_link_libs;
+    CcNativeBuild   b     = {
+              .out           = out,
+              .include_dirs  = (const char **)p->include_dirs.v,
+              .ninclude_dirs = p->include_dirs.n,
+              .defines       = (const char **)p->defines.v,
+              .ndefines      = p->defines.n,
+              .libs          = (const char **)link->data,
+              .nlibs         = link->len,
+    };
+    // Lowering for the host never emits `#pragma cccc link`.
+    bool    saved_native = vm->compiler.native_mode;
+    jmp_buf jb;
+    int     rc               = 1;
+    vm->compiler.native_mode = true;
+    vm->collect_errors       = true;
+    vm->error_jmp_buf        = &jb;
+    if (setjmp(jb))
+        cc_print_all_errors(vm);
+    else
+        rc = cc_native_build(vm, p->prog, &b);
+    vm->error_jmp_buf        = NULL;
+    vm->compiler.native_mode = saved_native;
+    cc_running_vm            = running;
+    __builtin_current_vm     = outer;
     return rc;
 }

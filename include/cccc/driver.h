@@ -58,15 +58,20 @@ void __builtin_unit_add_pass_source(Unit *u, const char *path);
 void __builtin_unit_include(Unit *u, const char *dir);
 /*! @brief `-D name=value`; a NULL value defines it as 1. */
 void __builtin_unit_define(Unit *u, const char *name, const char *value);
+/*! @brief Compiles the unit for RunNative only: it may use types the VM
+ *  cannot run (_Decimal, _BitInt wider than 128), and RunVM refuses it. */
+void __builtin_unit_native(Unit *u);
 /*! @brief Compiles the unit; NULL after printing its diagnostics. */
 Program *__builtin_unit_compile(Unit *u);
 /*! @brief Frees a unit; the programs it compiled stay valid. */
 void __builtin_unit_free(Unit *u);
 
 /*! @brief Runs `main`, once per program: its status, the status passed to
- *  exit, 134 for abort, 128 + N for signal N, or -1 when it cannot run. */
+ *  exit, 134 for abort, 128 + N for signal N, or -1 when it cannot run (a
+ *  second run, or a UnitNative program). */
 int __builtin_run_vm(Program *p, const RunOptions *o);
-/*! @brief Builds an executable at `out` with the host compiler: 0 on success. */
+/*! @brief Lowers the compiled program to C and builds an executable at `out`
+ *  with the host compiler: 0 on success. Comptime code is not run again. */
 int __builtin_run_native(Program *p, const char *out);
 /*! @brief Runs a host command, `argv[0]` searched in PATH: its exit status,
  *  128 + N when signal N ends it, or -1 when it cannot start. */
@@ -80,6 +85,7 @@ void __builtin_program_free(Program *p);
 #define UnitAddPassSource(u, path)       __builtin_unit_add_pass_source(u, path)
 #define UnitInclude(u, dir)              __builtin_unit_include(u, dir)
 #define UnitDefine(u, name, value)       __builtin_unit_define(u, name, value)
+#define UnitNative(u)                    __builtin_unit_native(u)
 #define UnitCompile(u)                   __builtin_unit_compile(u)
 #define UnitFree(u)                      __builtin_unit_free(u)
 #define RunVM(p, o)                      __builtin_run_vm(p, o)

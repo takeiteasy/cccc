@@ -477,7 +477,7 @@ bool cc_file_is_own_header(VirtualMachine *vm, const char *filename) {
 
 // #896: mark `filename` as containing cccc-only syntax (pragma blocks, comptime
 // attributes) -- never valid to hand to a downstream
-// system compiler as raw text. See run_native_backend's re-emission filter
+// system compiler as raw text. See cc_native_build's re-emission filter
 // (main.c) and cc_file_is_cccc_only below.
 static void mark_cccc_only_file(VirtualMachine *vm, const char *filename) {
     if (!filename)
@@ -629,7 +629,7 @@ static void mark_transitive_include_target(VirtualMachine *vm,
 // entry that resolved one of CCCC's own bundled std headers
 // (search_include_paths()'s is_std hit, below). See
 // Compiler.cccc_bundled_include_dirs' own comment (src/cccc.h) for why
-// run_native_backend() (main.c) needs this.
+// cc_native_build() (native.c) needs this.
 static void mark_cccc_bundled_include_dir(VirtualMachine *vm, const char *dir) {
     if (!dir)
         return;
@@ -652,7 +652,7 @@ bool cc_include_dir_is_cccc_bundled(VirtualMachine *vm, const char *dir) {
     return own;
 }
 
-// #1143 regression: run_native_backend()'s directory-wide -idirafter
+// #1143 regression: cc_native_build()'s directory-wide -idirafter
 // demotion (main.c) is correct for the hand-off headers #1143 was fixing
 // (errno.h/fenv.h/etc, each with its own #ifdef __CCCC__ / #else
 // #include_next body) and for locale.h (deliberately no body of
@@ -681,7 +681,7 @@ bool cc_include_dir_is_cccc_bundled(VirtualMachine *vm, const char *dir) {
 // `basename` isn't actually present there.
 // A relative -I entry (e.g. the test harness's `-I./include`) resolves
 // against *this process's* CWD, but the host cc compiling the generated C
-// runs from a different directory (run_native_backend's own temp file) --
+// runs from a different directory (cc_native_build's own temp file) --
 // canonicalize to an absolute path so the emitted #include stays valid
 // there too. `path` is always freed; returns a freshly strdup'd absolute
 // path on success, or NULL if realpath() itself fails (a dangling/
@@ -3081,7 +3081,7 @@ char *search_include_paths(VirtualMachine *vm, char *filename, int filename_len,
                          path);
             // #1143: this -I entry just resolved one of CCCC's own bundled
             // std headers (e.g. a test harness's `-I./include`) -- record
-            // it so run_native_backend() (main.c) forwards it demoted
+            // it so cc_native_build() (native.c) forwards it demoted
             // (`-idirafter`) rather than as a plain `-I` that would shadow
             // the real host headers -c=native needs.
             if (is_std)
@@ -6896,7 +6896,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
 
         // Directives inside a comptime or shared block are never valid to a
         // downstream system compiler, so their file can't be re-emitted as a
-        // raw #include for -c=native (see run_native_backend's re-emission
+        // raw #include for -c=native (see cc_native_build's re-emission
         // filter).
         ComptimeCtxEntry *dir_ctx = ctx_top(vm);
         // A one-line include is an `#include` in a block that holds only it.

@@ -133,7 +133,7 @@ void ProgramFree(Program *p);
 - A `Program` owns its own `VirtualMachine`. `UnitCompile` runs the unit's comptime code in it, under the caller's comptime policy.
 - `UnitAddPassSource` adds a file that only the nested comptime sees; its `RegisterPass` calls apply to the unit. Step 12's `--use=lib` is the same thing on the command line.
 - The builtins register with `CC_BUILTIN` in `driver.c`; comptime code gets the prototypes by including `<cccc/driver.h>`, which needs a `src/core/std_table.c` row.
-- `RunNative` lowers and calls the host compiler as `-c=native` does (`run_native_backend`). `Spawn` wraps `run_argv_env` (`src/core/exec.c`).
+- `RunNative` lowers and calls the host compiler as `-c=native` does (`cc_native_build`, `src/cccc/native.c`, shared with the CLI). `UnitNative` compiles a unit for `RunNative` only. `Spawn` wraps `run_argv_env` (`src/core/exec.c`).
 - `RunVM`, `RunNative` and `Spawn` are `process` class in `comptime_policy.c`; `UnitAddSource` is `fs`.
 
 ### `RunVM` in-process
@@ -177,4 +177,3 @@ Signal pending tables (`signal.c`) stay process-wide: a signal goes to the inner
 
 - The `--testing=native` harness and `ret_fields_pending` stay until step 13.
 - A `Program` runs once: a second `RunVM` returns -1 (its globals keep the first run's values).
-- `RunNative` runs `cccc -c=native` on the sources again ([#257](https://github.com/takeiteasy/cccc/issues/257)).

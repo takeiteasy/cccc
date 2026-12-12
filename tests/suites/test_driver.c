@@ -155,22 +155,97 @@ Node *spawn_status(void) {
     return MakeIntLiteral(Spawn(argv, 3, NULL));
 }
 
+// Builds `p` with the host compiler and runs it: its status, or -100 when
+// there is no program and -101 when the build fails.
+[[cccc::comptime]]
+int native_status(Program *p) {
+    char path[L_tmpnam];
+    if (!p)
+        return -100;
+    if (RunNative(p, tmpnam(path)) != 0)
+        return -101;
+    const char *argv[1];
+    argv[0] = path;
+    int rc  = Spawn(argv, 1, NULL);
+    remove(path);
+    return rc;
+}
+
 [[cccc::comptime]]
 Node *native_build(void) {
-    char  path[L_tmpnam];
     Unit *u = UnitNew();
     UnitAddSourceText(u, "native.c", "int main(void) { return 11; }");
     Program *p = UnitCompile(u);
     UnitFree(u);
-    int rc = p ? RunNative(p, tmpnam(path)) : -100;
+    int rc = native_status(p);
     ProgramFree(p);
-    if (rc == 0) {
-        const char *argv[1];
-        argv[0] = path;
-        rc      = Spawn(argv, 1, NULL);
-    }
+    return MakeIntLiteral(rc);
+}
+
+[[cccc::comptime]]
+Node *native_pass(void) {
+    Unit *u = UnitNew();
+    UnitAddSourceText(u, "child.c", "int main(void) { return 1; }");
+    UnitAddPassSource(u, "tests/suites/driver_pass_input.c");
+    Program *p = UnitCompile(u);
+    UnitFree(u);
+    int rc = native_status(p);
+    ProgramFree(p);
+    return MakeIntLiteral(rc);
+}
+
+// The source changes after the compile; the build follows the compile.
+[[cccc::comptime]]
+Node *native_from_compiled(void) {
+    char  path[L_tmpnam + 2];
+    FILE *f;
+    snprintf(path, sizeof path, "%s.c", tmpnam(NULL));
+    f = fopen(path, "w");
+    fputs("int main(void) { return 3; }\n", f);
+    fclose(f);
+    Unit *u = UnitNew();
+    UnitAddSource(u, path);
+    Program *p = UnitCompile(u);
+    UnitFree(u);
+    f = fopen(path, "w");
+    fputs("int main(void) { return 2; }\n", f);
+    fclose(f);
+    int rc = native_status(p);
+    ProgramFree(p);
     remove(path);
     return MakeIntLiteral(rc);
+}
+
+[[cccc::comptime]]
+Node *native_after_vm(void) {
+    Unit *u = UnitNew();
+    UnitAddSourceText(u, "child.c",
+                      "int n = 2; int main(void) { return n += 3; }");
+    Program *p = UnitCompile(u);
+    UnitFree(u);
+    int vm_rc  = p ? RunVM(p, NULL) : -100;
+    int nat_rc = native_status(p);
+    ProgramFree(p);
+    return MakeIntLiteral(vm_rc * 100 + nat_rc);
+}
+
+// A native unit may use a type the VM cannot run, and RunVM refuses it.
+[[cccc::comptime]]
+Node *native_only_type(void) {
+    Unit *u = UnitNew();
+    UnitNative(u);
+    UnitAddSourceText(u, "wide.c",
+                      "int main(void) {\n"
+                      "    unsigned _BitInt(200) x = 1;\n"
+                      "    x <<= 150;\n"
+                      "    return (int)(x >> 148);\n"
+                      "}\n");
+    Program *p = UnitCompile(u);
+    UnitFree(u);
+    int vm_rc  = p ? RunVM(p, NULL) : -100;
+    int nat_rc = native_status(p);
+    ProgramFree(p);
+    return MakeIntLiteral(vm_rc * 100 + nat_rc);
 }
 
 static const int returned = status_return(), exited = status_exit(),
@@ -180,7 +255,9 @@ static const int returned = status_return(), exited = status_exit(),
                  passed = pass_from_source(),
                  crashed = isolated_crash(), timed_out = isolated_timeout(),
                  captured = isolated_capture(), spawned = spawn_status(),
-                 native = native_build();
+                 native = native_build(), native_passed = native_pass(),
+                 native_compiled = native_from_compiled(),
+                 native_vm = native_after_vm(), native_wide = native_only_type();
 
 [[cccc::test]]
 void run_vm_returns_the_status(void) {
@@ -226,4 +303,16 @@ void isolated_runs_report_signals_and_timeouts(void) {
 void spawn_and_native_builds(void) {
     AssertEq(spawned, 4);
     AssertEq(native, 11);
+}
+
+[[cccc::test]]
+void run_native_builds_the_compiled_program(void) {
+    AssertEq(native_passed, 42);
+    AssertEq(native_compiled, 3);
+    AssertEq(native_vm, 505);
+}
+
+[[cccc::test]]
+void a_native_unit_builds_but_does_not_run_in_the_vm(void) {
+    AssertEq(native_wide, -1 * 100 + 4); // RunVM -1, native 4
 }

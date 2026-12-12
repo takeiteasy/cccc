@@ -35,6 +35,7 @@ A `Unit` collects what one compile needs; `UnitCompile` turns it into a `Program
 | `UnitAddPassSource(u, path)` | Adds a file whose comptime code registers [passes](macros.md) on this unit only |
 | `UnitInclude(u, dir)` | `-I dir` |
 | `UnitDefine(u, name, value)` | `-D name=value`; a `NULL` value defines it as `1` |
+| `UnitNative(u)` | Compiles for `RunNative` only: the program may use types the VM cannot run (`_Decimal32/64/128`, `_BitInt` wider than 128), and `RunVM` returns `-1` |
 | `UnitCompile(u)` | Compiles: a `Program`, or `NULL` |
 | `UnitFree(u)` | Frees the unit; its programs stay valid |
 
@@ -57,10 +58,12 @@ register_answer();
 
 | Call | Result |
 |---|---|
-| `RunVM(p, options)` | Runs `main` once; a second call returns `-1` |
-| `RunNative(p, out)` | Builds an executable at `out` with the host compiler; `0` on success |
+| `RunVM(p, options)` | Runs `main` once; a second call, or a `UnitNative` program, returns `-1` |
+| `RunNative(p, out)` | Lowers the compiled program to C and builds an executable at `out` with the host compiler; `0` on success |
 | `Spawn(argv, argc, options)` | Runs a host command, `argv[0]` searched in `PATH` |
 | `ProgramFree(p)` | Frees the program |
+
+`RunNative` builds the program `UnitCompile` produced, before or after a `RunVM`: comptime code and passes do not run again, and the libraries named by `#pragma cccc link` are linked.
 
 Each returns the status a shell would report: what `main` returns or `exit` is given, `134` for `abort`, `128 + N` when signal `N` ends the program, and `-1` when it cannot run.
 

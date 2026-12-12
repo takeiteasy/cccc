@@ -3568,7 +3568,7 @@ typedef struct Compiler {
     // untainted file that itself #includes a tainted one has the same problem
     // once the system compiler opens it). See cc_file_is_cccc_only() /
     // mark_cccc_only_file() / record_include_edge() in preprocess.c and
-    // run_native_backend's re-emission filter (main.c).
+    // cc_native_build's re-emission filter (native.c).
     HashMap cccc_only_files;  // filename -> (void*)1
     HashMap include_children; // filename -> StringArray* of #include'd child
     HashMap cccc_only_cache;  // filename -> 1 (no) / 2 (yes); see
@@ -3602,7 +3602,7 @@ typedef struct Compiler {
     HashMap cccc_bundled_include_dirs; // -I/-isystem dir string -> (void*)1
     HashMap
         emit_include_paths; // auto-captured #include directive line text ->
-                            // resolved on-disk path, so run_native_backend's
+                            // resolved on-disk path, so cc_native_build's
                             // re-emission filter can test
     // cc_file_is_cccc_only() against the path a line in
     // emit_directives actually resolved to

@@ -2297,7 +2297,7 @@ static void serialize_synth_f2i_helpers(FILE *f, SerializeContext *ctx,
 // __builtin_creal*/__builtin_cimag*/__builtin_conj at AST level, but any
 // plain spelled call that survives into the generated text as an ordinary
 // identifier gets expanded by the HOST compiler instead -- and because
-// run_native_backend forwards the guest's -I paths to the host cc
+// cc_native_build forwards the guest's -I paths to the host cc
 // (src/cccc/main.c), a replayed `#include <complex.h>`/`#include <tgmath.h>`
 // resolves to CCCC's OWN bundled copies, whose macros then expand to
 // __cccc_* names nothing ever defined for the host ("use of undeclared
@@ -6025,7 +6025,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
     // recognizes -- so this loses nothing for a plain downstream `cc`.
     //
     // Skipped entirely under -c=native: main.c's own pragma_link_libs -> -l
-    // merge (before run_native_backend is ever called) already gets the
+    // merge (before cc_native_build is ever called) already gets the
     // library to the host linker, so the pragma here would be pure noise
     // sitting next to a real -l for the same name.
     if (!vm->compiler.native_mode) {
@@ -6303,7 +6303,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
     // transitively through its own plain #includes) contains cccc-only
     // pragma blocks (#pragma cccc comptime/shared/emit) is never re-emitted
     // here -- a downstream system compiler opening that file directly would
-    // choke on syntax it doesn't understand (see run_native_backend, main.c).
+    // choke on syntax it doesn't understand (see cc_native_build, native.c).
     // serialize_typedef_alias / serialize_type_defs_for_owner compensate by no
     // longer treating that file's types as from_include, so their definitions
     // are still emitted below instead of being silently dropped.

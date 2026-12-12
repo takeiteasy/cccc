@@ -35,4 +35,31 @@ int  cc_unit_link(VirtualMachine *vm, CcUnit *u, bool allow_empty);
 // Prints pending diagnostics: 1 when any is an error.
 int  cc_unit_report(VirtualMachine *vm);
 
+// How cc_native_build lowers a program and calls the host compiler. Arrays
+// are borrowed.
+typedef struct CcNativeBuild {
+    const char  *out;
+    const char **include_dirs; // -I
+    int          ninclude_dirs;
+    const char **lib_dirs; // -L
+    int          nlib_dirs;
+    const char **libs; // -l
+    int          nlibs;
+    const char **link_args;
+    int          nlink_args;
+    const char **defines; // -D
+    int          ndefines;
+    const char **undefs; // -U
+    int          nundefs;
+    const char  *std; // --std=, or NULL
+    bool         test_harness;
+    bool         no_emit_tests;
+    bool         object_only; // -c: an object file, nothing linked
+    int          opt_level;   // forwarded as -O<n> when nonzero
+} CcNativeBuild;
+
+// Lowers `prog` to C and builds it at b->out: the host compiler's status, or
+// 1 after printing an error.
+int cc_native_build(VirtualMachine *vm, Obj *prog, const CcNativeBuild *b);
+
 #endif

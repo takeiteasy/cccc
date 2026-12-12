@@ -38,24 +38,6 @@
 #define CCCC_FILENO fileno
 #endif
 
-// Host-side dirname, for the -I forwarded to the native compiler below.
-// Doesn't mutate its argument (unlike POSIX dirname()) and doesn't need
-// <libgen.h> (which is a CCCC-guest-only polyfill, not a host header here).
-static char *host_dirname_dup(const char *path) {
-    if (!path || !*path)
-        return strdup(".");
-    const char *slash = strrchr(path, '/');
-    if (!slash)
-        return strdup(".");
-    if (slash == path)
-        return strdup("/");
-    size_t len = (size_t)(slash - path);
-    char  *dir = malloc(len + 1);
-    memcpy(dir, path, len);
-    dir[len] = '\0';
-    return dir;
-}
-
 // --deps-file=PATH (#1308): write a make-style dependency rule naming every
 // on-disk file the front end opened -- primary sources, -include files, and
 // #includes resolved from disk (embedded standard headers go through
@@ -111,24 +93,6 @@ static int write_deps_file(const char *deps_path, const char *target,
     return 1;
 }
 
-// #1006: run_native_backend()'s -I forwarding used to name only
-// dirname(primary_file) -- fine when every replayed #include came from
-// input_files[0], but #1006 widened auto-capture (preprocess.c) to replay
-// every command-line input file's own #includes, so a non-primary TU's
-// quoted `#include "local.h"` needs its own directory forwarded too or the
-// host compiler can't resolve it. Iterates vm->compiler.command_line_inputs
-// (populated in main() before preprocessing, keyed by the exact strings
-// input_files[] held) pushing one -I per distinct directory; dedup is by
-// string identity against what's already been pushed, not path
-// canonicalization -- consistent with cc_file_is_command_line_input()'s own
-// no-canonicalization contract.
-typedef struct {
-    ArgVec *cc_args;
-    char  **seen;
-    int     seen_len;
-    int     seen_cap;
-} NativeIncludeDirCtx;
-
 // The #include line for a --prelude[-std] argument. A quoted header found in
 // the working directory is named by its full path, so the host compiler finds
 // it from wherever the lowered C lands.
@@ -152,374 +116,6 @@ static char *forced_include_line(const char *arg, bool system) {
              name);
     free(name);
     return line;
-}
-
-static int push_input_dir_i(char *key, int keylen, void *val, void *user_data) {
-    (void)keylen;
-    (void)val;
-    NativeIncludeDirCtx *ctx = user_data;
-    char                *dir = host_dirname_dup(key);
-    for (int i = 0; i < ctx->seen_len; i++) {
-        if (strcmp(ctx->seen[i], dir) == 0) {
-            free(dir);
-            return 0;
-        }
-    }
-    if (ctx->seen_len == ctx->seen_cap) {
-        ctx->seen_cap = ctx->seen_cap ? ctx->seen_cap * 2 : 8;
-        ctx->seen     = realloc(ctx->seen, sizeof(char *) * ctx->seen_cap);
-    }
-    ctx->seen[ctx->seen_len++] = dir;
-    argv_push(ctx->cc_args, "-I");
-    argv_push(ctx->cc_args, dir);
-    return 0;
-}
-
-// Defined in src/core/codegen_regalloc.c, declared in codegen_internal.h.
-int find_ffi_function(VirtualMachine *vm, const char *name);
-
-// #1065: argv_push() (src/core/exec.c) stores the pointer it's given, it does
-// not copy the string -- so a flag assembled into a stack buffer (as
-// run_native_backend() used to do for -std/-D/-U/-l) is either out of
-// scope by exec() time, or -- for a buffer declared inside a loop body --
-// reused across iterations, silently collapsing "-DA=1 -DB=2" into two
-// identical "-DB=2" entries. Heap-allocate instead and track the
-// allocation in `owned` so it survives to exec() and gets freed
-// afterward, mirroring push_compile_flags()'s own StringArray pattern
-// (src/cccc/build.c).
-static void push_owned_flag(ArgVec *cc_args, StringArray *owned,
-                            const char *prefix, const char *value) {
-    size_t len  = strlen(prefix) + strlen(value) + 1;
-    char  *flag = malloc(len);
-    if (!flag)
-        error("failed to allocate native cc flag");
-    snprintf(flag, len, "%s%s", prefix, value);
-    strarray_push(owned, flag);
-    argv_push(cc_args, flag);
-}
-
-// #1053/#1073/#1187/#1218/#1273: the host `-std=` ladder itself now lives in
-// src/core/exec.c (cccc_resolve_host_std() et al, declared in internal.h) --
-// shared with --build's native targets (#1274, src/cccc/build.c). See the
-// rationale comment above build_std_candidates() there. The two call sites
-// below always pass CCCC_STD_PROBE_PREFER_GNU | CCCC_STD_PROBE_C11_FLOOR:
-// -c=native's serializer emits GNU constructs and a fixed GNU C11 floor
-// unconditionally, regardless of --std= (docs/native.md).
-#define NATIVE_STD_PROBE_FLAGS                                                 \
-    (CCCC_STD_PROBE_PREFER_GNU | CCCC_STD_PROBE_C11_FLOOR)
-
-static int run_native_backend(VirtualMachine *vm, Obj *prog,
-                              const char *out_file, const char **inc_paths,
-                              int inc_paths_count, const char **lib_paths,
-                              int lib_paths_count, const char **libs,
-                              int libs_count, const char **link_args,
-                              int link_args_count, const char **defines,
-                              int defines_count, const char **undefs,
-                              int undefs_count, const char *std_arg,
-                              bool emit_test_harness, bool no_emit_tests,
-                              int opt_level, bool object_only) {
-    if (!out_file) {
-        fprintf(stderr,
-                "error: -c=native requires -o <file> (no output path given)\n");
-        return 1;
-    }
-
-    char *cc = cccc_find_native_cc();
-    if (!cc)
-        return 1;
-
-    // #1218: resolve the target dialect BEFORE serializing, not after. The
-    // serializer itself is std-agnostic (fixed GNU C11 floor -- see
-    // docs/native.md), so this does not change what gets emitted; it exists
-    // so an explicit --std= the host cc cannot honour is a plain CCCC error
-    // here, rather than a confusing host-compiler failure later. The
-    // resolver memoizes its probe, so the call at the -std= forwarding site
-    // below reuses this result at no cost.
-    // #1273: CCCC_STD_PROBE_C11_FLOOR means a --std= naming a pre-C11
-    // standard (c99/c89) is resolved to a C11 spelling here, not refused --
-    // the emitted file is C11 regardless of what --std= named, so promoting
-    // the forwarded spelling describes it honestly instead of mis-describing
-    // it as the older standard. Refusal now means the host honours NO C11
-    // spelling at all.
-    if (std_arg &&
-        !cccc_resolve_host_std(
-            vm, cc, NATIVE_STD_PROBE_FLAGS | CCCC_STD_PROBE_EXPLICIT)) {
-        char spellings[96];
-        cccc_host_std_spellings(
-            vm, NATIVE_STD_PROBE_FLAGS | CCCC_STD_PROBE_EXPLICIT, spellings,
-            sizeof(spellings));
-        fprintf(stderr,
-                "error: -c=native: --std=%s: the emitted C requires a C11 "
-                "host dialect and compiler '%s' accepts none of the -std= "
-                "spellings tried (%s)\n",
-                std_arg, cc, spellings);
-        free(cc);
-        return 1;
-    }
-    // #1273: implicit path (no --std= named at all) -- the ladder forwards
-    // nothing and the host's own default dialect applies. That default still
-    // has to cover the serializer's unconditional C11 floor; check it
-    // explicitly rather than letting a pre-C11-by-default host (no known
-    // gcc/clang ships one, but nothing enforces it) fail deep inside the
-    // host compiler's own diagnostics.
-    if (!std_arg && !cccc_resolve_host_std(vm, cc, NATIVE_STD_PROBE_FLAGS) &&
-        !cccc_host_default_has_c11(cc)) {
-        fprintf(stderr,
-                "error: -c=native: host compiler '%s' accepts no -std= "
-                "spelling of C11 or later, and its own default dialect does "
-                "not implement _Atomic/_Thread_local/_Static_assert/"
-                "_Alignas/_Complex, which the emitted C requires\n",
-                cc);
-        free(cc);
-        return 1;
-    }
-
-    char *source_path = make_tmp_path(".c");
-    if (!source_path) {
-        fprintf(stderr, "error: failed to create native source file\n");
-        free(cc);
-        return 1;
-    }
-
-    char *exe_path = strdup(out_file);
-    if (!exe_path) {
-        fprintf(stderr, "error: failed to duplicate native output path\n");
-        unlink(source_path);
-        free(source_path);
-        free(cc);
-        return 1;
-    }
-
-    FILE *f = fopen(source_path, "w");
-    if (!f) {
-        fprintf(stderr, "error: failed to open %s: %s\n", source_path,
-                strerror(errno));
-        unlink(source_path);
-        free(source_path);
-        free(exe_path);
-        free(cc);
-        return 1;
-    }
-    cc_serialize_program(f, vm, prog, false, emit_test_harness, no_emit_tests);
-    // #1017: cc_serialize_program() can itself queue a warning (e.g.
-    // CCCC_WARN_NATIVE_NAME_COLLISION) via warn_tok()/vm->collect_errors --
-    // nothing upstream of this call flushes vm->errors again, so print (and
-    // clear, matching every other checkpoint's own cc_has_errors()/
-    // cc_clear_errors() pairing, e.g. the one right before the -m/
-    // -c=generated bail-out this function's sibling call site guards) right
-    // here or it's silently dropped.
-    bool serialize_failed = cc_has_errors(vm);
-    if (cc_has_errors(vm) || vm->warning_count > 0) {
-        cc_print_all_errors(vm);
-        cc_clear_errors(vm);
-    }
-    // #1260: cc_serialize_program() reports an unserializable construct via
-    // the error list, not a return value -- without this the driver went on
-    // to spawn cc on a partial .c and, if that happened to compile, exited 0.
-    if (serialize_failed) {
-        fclose(f);
-        unlink(source_path);
-        free(source_path);
-        free(exe_path);
-        free(cc);
-        return 1;
-    }
-    if (fclose(f) != 0) {
-        fprintf(stderr, "error: failed to write %s: %s\n", source_path,
-                strerror(errno));
-        unlink(source_path);
-        free(source_path);
-        free(exe_path);
-        free(cc);
-        return 1;
-    }
-
-    ArgVec      cc_args = {0};
-    StringArray owned   = {0}; // #1065: heap-backed flags freed after the spawn
-    argv_push(&cc_args, cc);
-    argv_push(&cc_args, source_path);
-    if (object_only)
-        argv_push(&cc_args, "-c");
-    argv_push(&cc_args, "-o");
-    argv_push(&cc_args, exe_path);
-    // #1073: an explicit --std= used to be forwarded byte-for-byte,
-    // bypassing the ladder entirely and hitting the exact spelling
-    // asymmetry it exists to route around (e.g. GCC rejects "-std=c23"
-    // but accepts "-std=c2x"). Route it through the same probe, restricted
-    // to spellings of the SAME standard (explicit_std=true).
-    // #1218: an explicit --std= that survives to here has already been
-    // probe-verified above (the pre-serialization bail-out), so the ladder
-    // returns a real spelling. There is no literal-spelling fallback any
-    // more -- it could only ever forward a spelling the probe just
-    // rejected, i.e. a guaranteed host-compiler failure with a worse
-    // diagnostic than the one we now emit ourselves. Implicit --std=
-    // (nothing named): ladder NULL still means "forward nothing".
-    const char *resolved_std = cccc_resolve_host_std(
-        vm, cc,
-        NATIVE_STD_PROBE_FLAGS | (std_arg ? CCCC_STD_PROBE_EXPLICIT : 0));
-    if (resolved_std)
-        push_owned_flag(&cc_args, &owned, "-std=", resolved_std);
-    // #891/#1006: cccc auto-captures each command-line input file's own
-    // #include directives (preprocess.c) and re-emits them verbatim into
-    // source_path, which lives in a temp directory -- so a quoted
-    // `#include "local.h"` that cccc itself resolved relative to some input
-    // file's own directory would otherwise be unresolvable to the native
-    // compiler. Forward every input file's directory explicitly (not just
-    // the primary one, #1006 widened auto-capture to every input file) so
-    // re-emitted quoted includes still find it.
-    NativeIncludeDirCtx incdir_ctx = {&cc_args, NULL, 0, 0};
-    hashmap_foreach(&vm->compiler.command_line_inputs, push_input_dir_i,
-                    &incdir_ctx);
-    // #1143: a user -I/-isystem entry that also happens to hold CCCC's own
-    // bundled std headers (this repo's own test targets' `-I./include` is
-    // exactly that) must not shadow the real
-    // host headers the rest of this function relies on being reachable
-    // (pthread.h's own #include_next hand-off, #1022, and everything it
-    // transitively reaches) -- confirmed to otherwise collide (struct
-    // sched_param/lconv/locale_t redefinitions, undeclared SIG_SETMASK/
-    // htonl, static-vs-extern gethostbyname_r). cc_include_dir_is_cccc_
-    // bundled() (preprocess.c) reports exactly the entries search_include_
-    // paths() actually resolved one of CCCC's own bundled headers from;
-    // forward those as `-idirafter` (supported by both gcc and clang, the
-    // only compilers cccc_find_native_cc targets) instead of `-I`/
-    // `-isystem`, so the real host header always wins the search while a
-    // header the host genuinely lacks still resolves as a last resort.
-    // Matches the policy docs/headers.md already documents ("CCCC's own
-    // bundled include directory is never forwarded to the native
-    // compiler") for the case that policy didn't actually cover: the
-    // directory named by a *user* -I, not cccc's own builtin_include_dir.
-    for (int i = 0; i < inc_paths_count; i++) {
-        bool bundled = cc_include_dir_is_cccc_bundled(vm, inc_paths[i]);
-        argv_push(&cc_args, bundled ? "-idirafter" : "-I");
-        argv_push(&cc_args, inc_paths[i]);
-    }
-    // #1324: a URL #include reached only through an ordinary project header
-    // (not a command-line input, not one of CCCC's own bundled/cccc-only
-    // headers) is never auto-captured, so #1313's emit_include_paths rewrite
-    // never sees it and the includer's own captured text is replayed
-    // verbatim -- the raw `https://` line reaches the host cc unchanged. Any
-    // fetched URL is now also mirrored on disk under a URL-shaped path
-    // (fetch_url_to_cache(), src/cccc/url_fetch.c) so that raw line resolves as
-    // written, given this directory in the search path. `-idirafter`
-    // (last-resort) like the bundled-dir forwarding above: a URL-shaped
-    // path can never collide with a real header, so a real host header
-    // should still win when both exist.
-    if (vm->compiler.url_mirror_used && vm->compiler.url_cache_dir) {
-        argv_push(&cc_args, "-idirafter");
-        argv_push(&cc_args, vm->compiler.url_cache_dir);
-    }
-    for (int i = 0; i < defines_count; i++)
-        push_owned_flag(&cc_args, &owned, "-D", defines[i]);
-    for (int i = 0; i < undefs_count; i++)
-        push_owned_flag(&cc_args, &owned, "-U", undefs[i]);
-    if (!object_only) {
-        for (int i = 0; i < lib_paths_count; i++) {
-            argv_push(&cc_args, "-L");
-            argv_push(&cc_args, lib_paths[i]);
-        }
-        for (int i = 0; i < libs_count; i++)
-            push_owned_flag(&cc_args, &owned, "-l", libs[i]);
-        for (int i = 0; i < link_args_count; i++)
-            argv_push(&cc_args, (char *)link_args[i]);
-        // #1051: libm is never linked otherwise -- a guest program calling any
-        // math.h function CCCC's own bundled header declares (fmaximum/
-        // totalorder/etc, the whole C23 IEC 60559:2020 family CCCC implements
-        // in software) fails to *link* on a host where those specific symbols
-        // haven't been folded into libc itself. This stayed invisible until
-        // #1037's math test hit it, because glibc >= 2.34 already folds the
-        // *common* math functions (sin/sqrt/etc.) into libc.so.6, so most
-        // native programs linked fine with no -lm at all. Appended last (after
-        // every other -l flag) so it can satisfy an unresolved libm symbol left
-        // by a preceding static archive on a linker that resolves strictly
-        // left-to-right; harmless everywhere else -- an unused -lm is dropped
-        // by the linker, and on a host where libm is already folded into libc
-        // (glibc's newer functions aside) or into libSystem (macOS), the flag
-        // is simply a no-op.
-        argv_push(&cc_args, "-lm");
-        // #1088: pthread is never linked otherwise -- the <threads.h> shims
-        // (serialize_threads_shims, src/core/serialize_shims.c) call real
-        // pthread_create/ pthread_mutex_*/pthread_cond_*/pthread_key_*
-        // directly, as any pthread user would. This
-        // stayed invisible for pthread until now for the same reason -lm did
-        // (#1051): glibc >= 2.34 folds libpthread into libc.so.6 and macOS
-        // always had it in libSystem, so every existing native pthread test
-        // linked fine with no flag at all. An older glibc (< 2.34) needs it
-        // explicitly. Harmless where unnecessary, same rationale as -lm just
-        // above.
-        argv_push(&cc_args, "-pthread");
-    }
-    // #1064: plain `char` is signed under every one of CCCC's own type
-    // rules (ty_char, src/core/type.c), but a real host's plain `char` isn't
-    // universally signed -- measured directly in the cccc-linux-arm64
-    // container: glibc/aarch64 defines __CHAR_UNSIGNED__ (x86_64 does not).
-    // A plain `char` compared against a signed constant (-1, -11, ...)
-    // silently gave the wrong answer there with no compile error -- confirmed
-    // by hand-compiling -m output with -funsigned-char and reproducing the
-    // ticket's exact exit codes. Forwarded unconditionally and unprobed, unlike
-    // #1053's -std ladder: -fsigned-char has existed in both gcc and clang for
-    // decades on every target, so a run_argv_quiet() probe would only add
-    // a spawn per native compile with nothing plausible to fall back to.
-    // Scope: this only covers the compile -c=native drives itself -- -m/
-    // -c=generated output compiled by hand still needs the flag passed
-    // explicitly (documented in docs/native.md).
-    argv_push(&cc_args, "-fsigned-char");
-    // The VM never fuses `a*b+c`; gcc and clang do by default where the
-    // target has the instruction.
-    argv_push(&cc_args, "-ffp-contract=off");
-    // The VM wraps signed overflow and has no strict-aliasing rules.
-    argv_push(&cc_args, "-fwrapv");
-    argv_push(&cc_args, "-fno-strict-aliasing");
-    if (vm->compiler.ms_extensions)
-        argv_push(&cc_args, "-fms-extensions");
-    // The front end already diagnosed the program under cccc's own -W
-    // options; host warnings about the generated C are noise.
-    argv_push(&cc_args, "-w");
-    // A program's own definition of a library function such as fabs replaces
-    // the library one in the VM; the host compiler would otherwise still
-    // expand calls to it as its builtin. `alloca` is no FFI native but is a
-    // builtin of the host's GNU dialect.
-    for (Obj *obj = prog; obj; obj = obj->next)
-        if (obj->is_function && obj_fn(obj)->body && !obj->is_static &&
-            (find_ffi_function(vm, obj->name) >= 0 ||
-             !strcmp(obj->name, "alloca")))
-            push_owned_flag(&cc_args, &owned, "-fno-builtin-", obj->name);
-    // #1159: -O<n> used to be a hard error under -c=native (it tunes the VM's
-    // own bytecode pipeline, which the native path never runs), so the host
-    // cc always built at its own default (-O0 for both clang and gcc) --
-    // which performs no tail-call elimination, so a deeply tail-recursive
-    // guest program relying on CCCC's own VM-side TCO guarantee (CALLT,
-    // -O1+) overflowed the host stack natively even though the VM itself
-    // handles it in constant stack space (confirmed: identical tail-
-    // recursive C via host clang segfaults at -O0, returns correctly at
-    // -O2). The two concepts (VM bytecode optimization level vs. host
-    // compiler optimization level) are unrelated, but reusing the same
-    // -O<n> spelling for "the level the host cc should build at" is the
-    // obvious, least-surprising interface -- -c=native's own admissibility
-    // check (below, in main()) now lets opt_level through instead of
-    // rejecting it, and forwards it here verbatim. No -O on the command
-    // line means opt_level == 0 and nothing is forwarded, so the host's own
-    // default (-O0) is unchanged from before this fix -- every existing
-    // divergence this project documents as depending on that default (e.g.
-    // __builtin_dynamic_object_size, docs/native.md) keeps its meaning.
-    if (opt_level != 0) {
-        char buf[2] = {(char)('0' + opt_level), '\0'};
-        push_owned_flag(&cc_args, &owned, "-O", buf);
-    }
-
-    int rc = run_argv((char *const *)cc_args.data);
-
-    unlink(source_path);
-    free(cc_args.data);
-    free(source_path);
-    free(exe_path);
-    free(cc);
-    for (int i = 0; i < incdir_ctx.seen_len; i++)
-        free(incdir_ctx.seen[i]);
-    free(incdir_ctx.seen);
-    for (int i = 0; i < owned.len; i++)
-        free(owned.data[i]);
-    free(owned.data);
-    return rc;
 }
 
 static void print_version(void) {
@@ -2234,7 +1830,7 @@ int main(int argc, const char *argv[]) {
             usage(argv[0], 1);
         }
         // #1159: -O<n> under -c=native does not mean "optimise CCCC's own
-        // bytecode" (there is none) -- run_native_backend() forwards it to the
+        // bytecode" (there is none) -- cc_native_build() forwards it to the
         // host cc as the level to build with. -d/--entry stay rejected: they
         // only make sense against the VM's own pipeline.
         if (disassemble || entry_name) {
@@ -2686,7 +2282,7 @@ int main(int argc, const char *argv[]) {
         vm.compiler.globals = merged_prog;
         cc_serialize_program(f, &vm, merged_prog, emit_generated_only, false,
                              (bool)no_emit_tests);
-        // #1017: as above (run_native_backend) -- a warning queued by
+        // #1017: as above (cc_native_build) -- a warning queued by
         // cc_serialize_program() itself (e.g. CCCC_WARN_NATIVE_NAME_COLLISION)
         // is otherwise silently dropped, since this path bails out to BAIL
         // right after without ever reaching the later cc_has_errors()/
@@ -2960,12 +2556,27 @@ int main(int argc, const char *argv[]) {
         }
         // -c=native defaults out_file to "a.out" above, so exe_path is
         // always a non-NULL path here.
-        exit_code = run_native_backend(
-            &vm, merged_prog, out_file, inc_paths, inc_paths_count, lib_paths,
-            lib_paths_count, libs, libs_count, link_args, link_args_count,
-            defines, defines_count, undefs, undefs_count, std_arg,
-            testing_backend == TESTING_BACKEND_NATIVE, (bool)no_emit_tests,
-            opt_level, (bool)native_object);
+        CcNativeBuild native = {
+            .out           = out_file,
+            .include_dirs  = inc_paths,
+            .ninclude_dirs = inc_paths_count,
+            .lib_dirs      = lib_paths,
+            .nlib_dirs     = lib_paths_count,
+            .libs          = libs,
+            .nlibs         = libs_count,
+            .link_args     = link_args,
+            .nlink_args    = link_args_count,
+            .defines       = defines,
+            .ndefines      = defines_count,
+            .undefs        = undefs,
+            .nundefs       = undefs_count,
+            .std           = std_arg,
+            .test_harness  = testing_backend == TESTING_BACKEND_NATIVE,
+            .no_emit_tests = no_emit_tests,
+            .object_only   = native_object,
+            .opt_level     = opt_level,
+        };
+        exit_code = cc_native_build(&vm, merged_prog, &native);
         if (exit_code == 0 && testing_backend == TESTING_BACKEND_NATIVE) {
             // execvp searches PATH for a slash-less name.
             size_t exe_len = strlen(out_file) + 3;

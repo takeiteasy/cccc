@@ -202,7 +202,7 @@ int run_argv_quiet(char *const argv[]) {
 // Host `-std=` ladder (#1053/#1073/#1187/#1218/#1273/#1274)
 // ============================================================================
 //
-// Shared by -c=native (run_native_backend(), src/cccc/main.c) and --build
+// Shared by -c=native (cc_native_build(), src/cccc/native.c) and --build
 // native targets (push_compile_flags(), src/cccc/build.c): both hand a
 // fixed-dialect emitted/compiled TU to a host cc and need to know which
 // -std=<spelling> (if any) that specific host compiler actually accepts.
