@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: a program whose callback is blocked on a library thread when it ends, in a library call or on a lock the program held, exits after a short wait instead of hanging.
+
 - Fixed: linking a library with `-l` no longer replaces cccc's own versions of standard functions with the ones the library depends on; on Linux a `-l` program using `thrd_create` crashed, and `thrd_yield` stopped letting other threads run.
 
 - Fixed: `thrd_yield` lets a thread waiting for its turn run before the caller continues, instead of often taking the turn straight back.

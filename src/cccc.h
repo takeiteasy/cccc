@@ -4070,10 +4070,11 @@ struct VirtualMachine {
     void             *main_snapshot; // MainSnapshot, src/stdlib/pthread.c
     ThreadRecord     *test_threads;  // guest threads made during a test
     // Host library threads given a stack to run callbacks on (pthread.c), and
-    // callbacks running on them now (ffi_closure.c), each under its file's
-    // lock.
-    ThreadRecord     *adopted_threads;
-    int               callbacks_running;
+    // the gate counting those inside the VM now (ffi_closure.c).
+    ThreadRecord        *adopted_threads;
+    struct CallbackGate *callback_gate;
+    bool                 callbacks_orphaned; // teardown gave up on one
+    int                  exit_started;       // guest exit() is running
 
     // Threading safety diagnostics (CCCC_THREAD_SAFETY)
     // Lock graph for lock-order inversion detection: parallel arrays of

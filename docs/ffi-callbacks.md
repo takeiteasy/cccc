@@ -73,6 +73,12 @@ So a library that starts a worker and waits for it inside one call works:
 fire_on_thread(note); // the library's thread calls note, then is joined
 ```
 
+When the program ends while a library thread is still in a callback, cccc
+waits up to 200 ms for it to return. A callback still blocked after that (in
+a library call that never returns, or on a lock the program held) is given
+up on: its thread waits forever once it wakes, and the program exits with
+its own status[^blocked].
+
 A runtime error inside the callback (a division by zero, a failed check) is
 reported and ends the program, as it would outside a callback. `longjmp` out
 of a callback works on the thread that made the host call.
@@ -106,6 +112,8 @@ pairs a program passes, about 200 bytes each[^lifetime].
   reports `error: ... was called back from another thread while compile-time
   code ran`, then aborts.
 - `tss_create` destructors do not run when a library's thread exits.
+- A callback on a library thread that is running a long computation when
+  the program ends, without blocking, delays the exit until it returns.
 - A function pointer reaches the host as a callback only when the argument's
   own type is a function pointer. One converted to `void *`, or stored in a
   struct or array that the host reads, arrives as a VM address and crashes
@@ -118,6 +126,9 @@ pairs a program passes, about 200 bytes each[^lifetime].
 
 [^lifetime]: A program that embeds cccc and creates several VMs gets
     separate callbacks for each, kept after the VM is destroyed.
+
+[^blocked]: Its thread-local storage and stack are kept, because the
+    blocked call may still be using them.
 
 [^gil]: Only one thread runs your program's code at a time. Once a program has
     passed a callback, each call into a `-l` or `dlsym` library lets other

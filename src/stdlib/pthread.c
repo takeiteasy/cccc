@@ -83,6 +83,8 @@ struct ThreadRecord {
     // thread's own list, both under adopted_lock.
     struct ThreadRecord *adopted_next;
     struct ThreadRecord *host_next;
+    bool                 adopted;
+    bool                 in_callback; // under the GIL
 };
 
 struct PthreadState {
@@ -209,9 +211,15 @@ static void save_and_release_gil(VirtualMachine *vm, GilPause *pause) {
     cccc_unwind_hold_end();
 }
 
+// A host library's thread is not ours to end: it waits, and the process exits
+// around it.
 static void exit_if_orphaned(void) {
-    if (t_self_rec && __atomic_load_n(&t_self_rec->orphaned, __ATOMIC_ACQUIRE))
-        pthread_exit(NULL);
+    if (!t_self_rec || !__atomic_load_n(&t_self_rec->orphaned, __ATOMIC_ACQUIRE))
+        return;
+    if (t_self_rec->adopted)
+        for (;;)
+            pause();
+    pthread_exit(NULL);
 }
 
 static void acquire_and_restore_gil(VirtualMachine *vm, const GilPause *pause) {
@@ -587,6 +595,7 @@ static ThreadRecord *adopt_thread(VirtualMachine *vm) {
     rec->vm          = vm;
     rec->host_thread = pthread_self();
     rec->detached    = 1;
+    rec->adopted     = true;
     if (cccc_exec_state_alloc_stack(vm, &rec->exec) != 0) {
         free(rec);
         return NULL;
@@ -630,6 +639,7 @@ int cccc_pthread_call_adopted(VirtualMachine *vm, long long fn_value,
     ThreadRecord   *saved_self     = t_self_rec;
     VirtualMachine *saved_ffi_vm   = cccc_current_ffi_vm();
     t_self_rec                     = rec;
+    rec->in_callback               = true;
     vm->active_thread              = rec;
     if (rec->tls_seg) {
         vm->current_tls_seg  = rec->tls_seg;
@@ -648,14 +658,28 @@ int cccc_pthread_call_adopted(VirtualMachine *vm, long long fn_value,
     vm->current_tls_seg  = owner.tls_seg;
     vm->current_tls_size = owner.tls_size;
     t_self_rec           = saved_self;
+    rec->in_callback     = false;
     cccc_gil_release(vm);
     return rc;
 }
 
-void cccc_pthread_release_adopted(VirtualMachine *vm) {
+void cccc_pthread_orphan_adopted(VirtualMachine *vm) {
     pthread_mutex_lock(&adopted_lock);
     for (ThreadRecord *rec = vm->adopted_threads; rec; rec = rec->adopted_next)
-        release_adopted_storage(rec);
+        if (rec->in_callback)
+            __atomic_store_n(&rec->orphaned, 1, __ATOMIC_RELEASE);
+    pthread_mutex_unlock(&adopted_lock);
+}
+
+// An orphaned thread's host call may still be using its stack.
+void cccc_pthread_release_adopted(VirtualMachine *vm) {
+    pthread_mutex_lock(&adopted_lock);
+    for (ThreadRecord *rec = vm->adopted_threads; rec; rec = rec->adopted_next) {
+        if (rec->orphaned)
+            rec->vm = NULL;
+        else
+            release_adopted_storage(rec);
+    }
     vm->adopted_threads = NULL;
     pthread_mutex_unlock(&adopted_lock);
 }
@@ -1461,10 +1485,6 @@ int cccc_pthread_reap_abandoned(VirtualMachine *vm, unsigned epoch,
     return blocked;
 }
 
-// How long teardown waits for a thread whose comptime call ended, asleep or
-// blocked outside the VM, to take the GIL and stop.
-#define ENDED_GRACE_MS 200
-
 static bool ended_comptime_running(VirtualMachine *vm, ThreadRecord *main) {
     for (ThreadRecord *t = vm->thread_records; t; t = t->next)
         if (t != main && t->comptime_ended && !t->exited)
@@ -1484,14 +1504,14 @@ void cccc_pthread_cleanup(VirtualMachine *vm) {
     if (entered)
         cccc_gil_acquire(vm);
     // A thread whose comptime call ended stops when it next takes the GIL.
-    for (int waited = 0; entered && waited < ENDED_GRACE_MS &&
+    for (int waited = 0; entered && waited < CCCC_ENDED_GRACE_MS &&
                          ended_comptime_running(vm, main_thread);
          waited++) {
         cccc_gil_release(vm);
         usleep(1000);
         cccc_gil_acquire(vm);
     }
-    bool live_threads = false;
+    bool live_threads = vm->callbacks_orphaned;
     for (ThreadRecord *t = vm->thread_records; t; t = t->next)
         if (t != main_thread && !t->exited)
             live_threads = true;

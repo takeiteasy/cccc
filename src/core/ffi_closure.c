@@ -12,10 +12,18 @@ typedef struct {
     const FfiCallback *proto;
 } ClosureKey;
 
+// Host threads inside a VM from outside it. Outlives the VM when teardown
+// gives up on one of them. Read under closure_lock.
+struct CallbackGate {
+    int  running;
+    bool closed;
+};
+
 // Owns its cif and argument types: the interned prototype lives in the
 // parser arena, and a retired closure outlives the VM.
 typedef struct GuestClosure {
     VirtualMachine      *vm; // NULL once retired; read under closure_lock
+    CallbackGate        *gate;
     long long            fn_value;
     char                *passed_to; // the host function first given it
     ffi_cif              cif;
@@ -134,7 +142,7 @@ static void closure_entry(ffi_cif *cif, void *ret, void **args, void *data) {
     VirtualMachine *vm = gc->vm;
     bool foreign = vm && !cccc_gil_held(vm) && !cccc_host_call_current(vm);
     if (foreign)
-        vm->callbacks_running++;
+        gc->gate->running++;
     pthread_mutex_unlock(&closure_lock);
     if (!vm)
         after_end(gc);
@@ -167,11 +175,8 @@ static void closure_entry(ffi_cif *cif, void *ret, void **args, void *data) {
     if (run_guest(vm, gc, &a, &ival, &fval) != 0)
         t_closure_faulted = 1;
 
-    if (foreign) {
-        pthread_mutex_lock(&closure_lock);
-        vm->callbacks_running--;
-        pthread_mutex_unlock(&closure_lock);
-    }
+    if (foreign)
+        cc_ffi_gate_leave(gc->gate);
 
     switch (cif->rtype->type) {
         case FFI_TYPE_VOID:
@@ -205,10 +210,13 @@ static void *guest_closure(VirtualMachine *vm, long long fn_value,
     if (gc)
         return gc->code;
 
+    if (!vm->callback_gate && !(vm->callback_gate = calloc(1, sizeof(CallbackGate))))
+        return NULL;
     gc = calloc(1, sizeof(*gc));
     if (!gc)
         return NULL;
     gc->vm        = vm;
+    gc->gate      = vm->callback_gate;
     gc->fn_value  = fn_value;
     gc->passed_to = strdup(passed_to ? passed_to : "<anonymous>");
     gc->arg_types =
@@ -305,27 +313,66 @@ static int retire_closure(char *key, int keylen, void *val, void *user_data) {
     return 0;
 }
 
+CallbackGate *cc_ffi_gate_enter(VirtualMachine *vm) {
+    pthread_mutex_lock(&closure_lock);
+    CallbackGate *gate = vm->callback_gate;
+    if (gate && !gate->closed)
+        gate->running++;
+    else
+        gate = NULL;
+    pthread_mutex_unlock(&closure_lock);
+    return gate;
+}
+
+void cc_ffi_gate_leave(CallbackGate *gate) {
+    pthread_mutex_lock(&closure_lock);
+    gate->running--;
+    pthread_mutex_unlock(&closure_lock);
+}
+
+static bool gate_busy(CallbackGate *gate) {
+    pthread_mutex_lock(&closure_lock);
+    bool busy = gate->running > 0;
+    pthread_mutex_unlock(&closure_lock);
+    return busy;
+}
+
+// Waits a short while for host threads still inside the VM. One that stays
+// blocked is given up on: the GIL stays taken, so it never runs in the VM
+// again, and what it may still be using is kept.
 void cc_ffi_closures_free(VirtualMachine *vm) {
+    CallbackGate *gate = vm->callback_gate;
     pthread_mutex_lock(&closure_lock);
     hashmap_foreach(&vm->compiler.ffi_closures, retire_closure, NULL);
+    if (gate)
+        gate->closed = true;
     pthread_mutex_unlock(&closure_lock);
 
-    // A callback still running on another thread may be waiting for the GIL.
-    // TODO(#251): unbounded; a callback that never returns hangs teardown.
-    int depth = cccc_gil_held(vm) ? vm->gil_depth : 0;
-    cccc_gil_release_to(vm, 0);
-    for (;;) {
-        pthread_mutex_lock(&closure_lock);
-        int running = vm->callbacks_running;
-        pthread_mutex_unlock(&closure_lock);
-        if (!running)
-            break;
-        usleep(1000);
-    }
-    while (depth--)
+    if (gate) {
+        int depth = cccc_gil_held(vm) ? vm->gil_depth : 0;
+        cccc_gil_release_to(vm, 0);
+        for (int waited = 0; waited < CCCC_ENDED_GRACE_MS && gate_busy(gate);
+             waited++)
+            usleep(1000);
+        // TODO(#252): a callback running guest code that never blocks keeps
+        // the GIL, so this still waits for it.
         cccc_gil_acquire(vm);
+        if (gate_busy(gate)) {
+            cccc_pthread_orphan_adopted(vm);
+            vm->callbacks_orphaned = true;
+        } else if (depth == 0) {
+            cccc_gil_release(vm);
+        }
+        while (depth-- > 1)
+            cccc_gil_acquire(vm);
+    }
 
+    // Clears every record's VM, which an exiting host thread reads to reach
+    // the gate.
     cccc_pthread_release_adopted(vm);
+    if (!vm->callbacks_orphaned)
+        free(gate);
+    vm->callback_gate = NULL;
     hashmap_deinit(&vm->compiler.ffi_closures);
     hashmap_deinit(&vm->compiler.ffi_closure_codes);
 }

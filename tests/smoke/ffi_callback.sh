@@ -300,14 +300,14 @@ C
 expect_exit 1 "$CCCC" --run -L . -l cb threadfault.c
 grep -q "DIVISION BY ZERO" out.txt err.txt || fail "thread fault not reported"
 
-# The program ends while a library thread is still in a callback: teardown
-# waits for it, then exits cleanly.
+# The program ends while a library thread is still in a callback that is
+# nearly done: teardown waits for it, then exits cleanly.
 cat >exitduring.c <<'C'
 #include <stdio.h>
 #include "decls.h"
 static void slow(int v) {
     signal_started();
-    sleep_ms(300);
+    sleep_ms(50);
     printf("callback %d\n", v);
 }
 int main(void) {
@@ -368,3 +368,41 @@ int main(void) {
 }
 C
 expect_exit 42 "$CCCC" --run -L . -l cb ownthreads.c
+
+# The program ends while a library thread's callback is blocked, in a library
+# call or on a lock main holds: teardown gives up on it after a short wait.
+blocked() {
+    cat >blocked.c
+    start=$(date +%s)
+    expect_exit 42 "$CCCC" --run -L . -l cb blocked.c
+    [ $(($(date +%s) - start)) -lt 10 ] || fail "exit waited for a blocked callback: $1"
+}
+blocked "library call" <<'C'
+#include "decls.h"
+static void stuck(int v) {
+    signal_started();
+    sleep_ms(60000 + v);
+}
+int main(void) {
+    start_worker(stuck);
+    wait_started();
+    return 42;
+}
+C
+blocked "guest lock" <<'C'
+#include <threads.h>
+#include "decls.h"
+static mtx_t m;
+static void stuck(int v) {
+    (void)v;
+    signal_started();
+    mtx_lock(&m);
+}
+int main(void) {
+    mtx_init(&m, mtx_plain);
+    mtx_lock(&m);
+    start_worker(stuck);
+    wait_started();
+    return 42;
+}
+C

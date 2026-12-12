@@ -1327,9 +1327,16 @@ long long cc_ffi_closure_guest_fn(VirtualMachine *vm, long long value);
 Pc cc_guest_fn_entry(VirtualMachine *vm, long long value);
 // Reads and clears this thread's "a closure's guest function faulted" latch.
 bool cc_ffi_callback_take_fault(void);
-// Retires the VM's closures, waiting for callbacks still running on other
-// threads; a later call of one reports that the program ended.
+// Retires the VM's closures, waiting up to CCCC_ENDED_GRACE_MS for callbacks
+// still running on other threads; a later call of one never enters the VM.
 void cc_ffi_closures_free(VirtualMachine *vm);
+// Counts a host thread into the VM from outside it, so teardown waits for it;
+// NULL once teardown has begun.
+typedef struct CallbackGate CallbackGate;
+CallbackGate *cc_ffi_gate_enter(VirtualMachine *vm);
+void          cc_ffi_gate_leave(CallbackGate *gate);
+// How long teardown waits for a thread still running, or blocked, in the VM.
+#define CCCC_ENDED_GRACE_MS 200
 
 // `release_gil` marks a function from a host library (-l, dlsym), called
 // without the GIL so the library's threads can call back meanwhile.
@@ -1560,7 +1567,10 @@ CcHostCall *cccc_host_call_current(VirtualMachine *vm);
 int cccc_pthread_call_adopted(VirtualMachine *vm, long long fn_value,
                               const CcGuestArgs *a, long long *out_ival,
                               double *out_fval);
-// Frees the stacks of `vm`'s adopted threads; called once no callback runs.
+// Marks the adopted threads blocked inside a callback: they never run in the
+// VM again. Call with the GIL held.
+void cccc_pthread_orphan_adopted(VirtualMachine *vm);
+// Detaches `vm`'s adopted threads, freeing the stacks of all but the orphaned.
 void cccc_pthread_release_adopted(VirtualMachine *vm);
 void cccc_gil_init(VirtualMachine *vm);
 void cccc_gil_destroy(VirtualMachine *vm);
