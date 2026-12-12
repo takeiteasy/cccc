@@ -69,7 +69,8 @@ afterwards.
 
 A hook is a `[[cccc::comptime]]` function `Node *hook(Node *recv, ...)`. The
 parser parses the call's arguments, and `recv` is the receiver as an lvalue
-(`*p` for `p->f()`). The hook returns an expression; it is typed in place, so
+(`*p` for `p->f()`). Its fixed parameters must all be `Node *`; another type is
+a compile error at the call. The hook returns an expression; it is typed in place, so
 `v.f() * 2.0f` has the hook's result type. A hook reads its arguments with
 `VarargAt` and builds the call with `MakeFuncCall`, which checks it like a
 written call.

@@ -9,7 +9,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 - Changed: `RunNative` builds the program `UnitCompile` produced instead of compiling its sources again, so comptime code runs once, pass sources apply, and `#pragma cccc link` libraries are linked. `UnitNative(u)` compiles a unit for `RunNative` only, so it may use `_Decimal` and `_BitInt` wider than 128.
 
-- Changed: a comptime call in an expression, a case label or an initializer is a compile error when the function has a parameter that is not `Node *`; such a parameter used to receive the argument's node pointer.
+- Changed: a comptime call in an expression, a case label or an initializer, an attribute handler's arguments and a member hook call are a compile error when the function has a parameter (after an attribute handler's `AttrTarget *`) that is not `Node *`; such a parameter used to receive the argument's node pointer.
 
 - Added: comptime code can compile other programs and run them through `<cccc/driver.h>`: `Unit`/`Program` handles, `RunVM` in a VM of their own (in-process, or forked with `isolate`, a timeout and captured output), `RunNative` and `Spawn`.
 

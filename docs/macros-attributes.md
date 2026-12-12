@@ -62,8 +62,9 @@ A handler is reached only through its namespace: `[[name]]` and
 | A second function for the same namespace and name | One handler per attribute |
 
 The handler's first parameter is always `AttrTarget *`. Fixed parameters
-after that receive attribute arguments as `Node *` expression nodes, so
-`@answer(123)` calls a handler shaped like:
+after that receive attribute arguments as `Node *` expression nodes (a
+parameter of another type is a compile error), so `@answer(123)` calls a
+handler shaped like:
 
 ```c
 [[cccc::comptime(attribute("answer"))]]
