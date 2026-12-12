@@ -31,7 +31,7 @@ The comptime engine lives in cccc: the core offers mid-parse callbacks and a "ru
 | `^^name` | Becomes the keyword builtin `__cccc_reflect(name)` | Prefix operator definition (m1) |
 | Backtick templates | Cut | Token quotes and readers (m1 step 5); `Node *` templates are `Quote()` |
 | Directive routes (`@comptime`, `@shared`, `@emit`, `@build`, `@test` on `#include`, `#define`, `#ifdef`, ...) | Cut for good. Comptime-only includes go in `#pragma cccc comptime begin`/`end`, emitted ones in `#pragma cccc emit begin`/`end`, mode gates use `__CCCC_BUILD_MODE__`/`__CCCC_TEST_MODE__`. File-scope macros are visible to comptime; `#pragma cccc shared begin`/`end` sends an include in a comptime block or extra input to runtime code too | — |
-| `#pragma cccc` set | Kept built in: `comptime`, `emit`, `shared`, `suite`, `link`, `diagnostic`, `reader` (`checked` goes with checked pointers) | Pragma definitions (m1); all but `comptime` move to libraries (m2+) |
+| `#pragma cccc` set | Kept built in: `comptime`, `emit`, `shared`, `suite`, `link`, `diagnostic`, `reader` (`checked` goes with checked pointers); `config` returns with safety (m1 step 11) | Pragma definitions (m1); all but `comptime` move to libraries (m2+) |
 | Templates, `@specialize`, packs | Cut | Hooks + passes (m2+) |
 | Methods, `[[cccc::operator]]`, struct-body forms | Cut | Hooks, syntax macros (m2+) |
 | `<=>` | Cut | Operator definition (m1 [step 6](PLAN-m1-step6.md)) |
