@@ -2067,7 +2067,7 @@ static inline int op_CALLN_fn(VirtualMachine *vm) {
                 vm, ff->func_ptr, ff->name, args, actual_nargs, double_arg_mask,
                 float_arg_mask, ff->returns_double, ff->returns_float,
                 ff->is_variadic, ff->num_fixed_args, sig,
-                ff->is_dynamic_placeholder);
+                ff->is_dynamic_placeholder, &ff->verdict);
         } else {
             rc = cccc_call_native_function(
                 vm, sym->func_ptr, sym->name, args, actual_nargs,
@@ -2075,7 +2075,7 @@ static inline int op_CALLN_fn(VirtualMachine *vm) {
                 returns_float || returns_half, callsite_is_variadic,
                 callsite_is_variadic ? callsite_fixed_param_count
                                      : actual_nargs,
-                sig, true);
+                sig, true, &sym->verdict);
         }
         free(heap_args);
         if (returns_half && rc == 0)
@@ -2997,35 +2997,45 @@ static int cccc_check_ffi_name_policy(VirtualMachine *vm, const char *name) {
     return 1;
 }
 
-static int cccc_check_ffi_policy(VirtualMachine *vm, void *func_ptr,
-                                 const char *name, int actual_nargs,
-                                 int is_variadic, int num_fixed_args) {
-    // In --build mode the builder API (the __builtin_build_* runtime injected
-    // by building.h) is the build runtime itself, not user FFI. It is always
-    // callable regardless of --ffi-allow/--ffi-deny/--disable-ffi, exactly as
-    // the host-spawned cc/ar/ld are. Only the tool calls a script makes are
-    // gated by the FFI policy.
+typedef enum {
+    FFI_CALLEE_PLAIN,
+    FFI_CALLEE_BUILD_API, // --build's builder API, outside the FFI policy
+    FFI_CALLEE_BUILTIN,   // a comptime builtin: only the comptime policy
+    FFI_CALLEE_FPCLASS,   // behind __builtin_isnan and friends: reads its arg
+} FfiCalleeKind;
+
+static FfiCalleeKind ffi_callee_kind(VirtualMachine *vm, const void *func_ptr,
+                                     const char *name, FfiVerdict *verdict) {
+    if (verdict && verdict->for_ptr == func_ptr)
+        return verdict->kind;
+    FfiCalleeKind kind = FFI_CALLEE_PLAIN;
     if (vm->compiler.build_mode && name && strlen(name) >= 16 &&
         memcmp(name, "__builtin_build_", 16) == 0)
-        return 1;
+        kind = FFI_CALLEE_BUILD_API;
+    else if (vm->comptime_hooks && vm->comptime_hooks->is_builtin(func_ptr))
+        kind = FFI_CALLEE_BUILTIN;
+    else if (cc_is_fpclass_function(name))
+        kind = FFI_CALLEE_FPCLASS;
+    if (verdict)
+        *verdict = (FfiVerdict){.for_ptr = func_ptr, .kind = kind};
+    return kind;
+}
 
-    // Comptime builtins skip the FFI flags but still pass the comptime policy.
-    const ComptimeVmHooks *hooks = vm->comptime_hooks;
-    if (hooks && hooks->is_builtin(func_ptr)) {
-        hooks->enforce(vm, name);
+static int cccc_check_ffi_policy(VirtualMachine *vm, FfiCalleeKind kind,
+                                 const char *name, int actual_nargs,
+                                 int is_variadic, int num_fixed_args) {
+    if (kind == FFI_CALLEE_BUILD_API)
         return 1;
+    if (kind == FFI_CALLEE_PLAIN &&
+        (vm->disable_all_ffi || vm->ffi_allow_count || vm->ffi_deny_count)) {
+        int policy = cccc_check_ffi_name_policy(vm, name);
+        if (policy != 1)
+            return policy;
     }
-
-    // The functions behind __builtin_isnan and friends only read their
-    // argument.
-    int policy = cc_is_fpclass_function(name)
-                     ? 1
-                     : cccc_check_ffi_name_policy(vm, name);
-    if (policy != 1)
-        return policy;
-
-    if (hooks)
-        hooks->enforce(vm, name);
+    if (__builtin_expect(vm->comptime_depth != 0, 0))
+        vm->comptime_hooks->enforce(vm, name);
+    if (kind == FFI_CALLEE_BUILTIN)
+        return 1;
 
     if (vm->enable_ffi_type_checking) {
         if (is_variadic) {
@@ -3518,15 +3528,16 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
                               uint64_t float_arg_mask, int returns_double,
                               int returns_float, int is_variadic,
                               int num_fixed_args, const FfiSig *sig,
-                              bool release_gil) {
+                              bool release_gil, FfiVerdict *verdict) {
     if (!func_ptr) {
         printf("error: native function '%s' not resolved\n",
                name ? name : "<anonymous>");
         return -1;
     }
 
-    int policy = cccc_check_ffi_policy(vm, func_ptr, name, actual_nargs,
-                                       is_variadic, num_fixed_args);
+    FfiCalleeKind kind   = ffi_callee_kind(vm, func_ptr, name, verdict);
+    int           policy = cccc_check_ffi_policy(vm, kind, name, actual_nargs,
+                                                 is_variadic, num_fixed_args);
     if (policy <= 0)
         return policy;
 
@@ -3656,8 +3667,7 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
         call_host(vm, unlocked, cif, func_ptr, &result, arg_ptrs);
         CCCC_FFI_RESULT_INITIALISED(result);
         ffi_msan_unpoison_pointee(result);
-        // TODO(#242): runs a builtin-table bsearch on every runtime host call.
-        if (vm->comptime_hooks)
+        if (kind == FFI_CALLEE_BUILTIN || vm->comptime_depth != 0)
             vm->comptime_hooks->ffi_result(vm, func_ptr, name, args,
                                            actual_nargs, &result);
         if (sig && sig->ret_kind == FFI_SLOT_CALLBACK)
@@ -4127,7 +4137,7 @@ static inline int op_CALLF_fn(VirtualMachine *vm) {
         ff->sig && ff->is_dynamic_placeholder
             ? vm->compiler.ffi_sigs[ff->sig - 1]
             : NULL,
-        ff->is_dynamic_placeholder);
+        ff->is_dynamic_placeholder, &ff->verdict);
     free(heap_args);
     return rc;
 }

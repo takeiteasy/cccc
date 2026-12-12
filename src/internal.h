@@ -1341,13 +1341,14 @@ bool          cc_ffi_gate_closed(CallbackGate *gate);
 
 // `release_gil` marks a function from a host library (-l, dlsym), called
 // without the GIL so the library's threads can call back meanwhile.
+// `verdict` caches the policy's view of the callee (NULL works it out).
 int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
                               const char *name, long long *args,
                               int actual_nargs, uint64_t double_arg_mask,
                               uint64_t float_arg_mask, int returns_double,
                               int returns_float, int is_variadic,
                               int num_fixed_args, const FfiSig *sig,
-                              bool release_gil);
+                              bool release_gil, FfiVerdict *verdict);
 VirtualMachine *cccc_current_ffi_vm(void);
 void cccc_ffi_vm_reset(void);
 

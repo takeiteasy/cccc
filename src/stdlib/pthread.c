@@ -1090,7 +1090,8 @@ static bool call_host_destructor(VirtualMachine *vm, long long value,
             ForeignFunc *ff = &vm->compiler.ffi_table[ffi_idx];
             cccc_call_native_function(vm, ff->func_ptr, ff->name, argbuf, 1, 0,
                                       0, 0, 0, ff->is_variadic,
-                                      ff->num_fixed_args, NULL, false);
+                                      ff->num_fixed_args, NULL, false,
+                                      &ff->verdict);
         }
         return true;
     }
@@ -1098,7 +1099,7 @@ static bool call_host_destructor(VirtualMachine *vm, long long value,
     if (!sym)
         return false;
     cccc_call_native_function(vm, sym->func_ptr, sym->name, argbuf, 1, 0, 0, 0,
-                              0, false, 0, NULL, false);
+                              0, false, 0, NULL, false, &sym->verdict);
     return true;
 }
 

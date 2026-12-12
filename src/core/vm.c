@@ -2817,7 +2817,8 @@ int cccc_call_guest_callback(VirtualMachine *vm, long long fn_value,
             argbuf[i] = args[i];
         if (cccc_call_native_function(vm, ff->func_ptr, ff->name, argbuf, nargs,
                                       0, 0, 0, 0, ff->is_variadic,
-                                      ff->num_fixed_args, NULL, false) != 0)
+                                      ff->num_fixed_args, NULL, false,
+                                      &ff->verdict) != 0)
             return -1;
         *out_ival = vm->regs[REG_A0];
         return 0;
@@ -2981,7 +2982,8 @@ static void cc_run_atexit_entries(VirtualMachine *vm) {
             cccc_gil_acquire(vm);
             cccc_call_native_function(vm, ff->func_ptr, ff->name, NULL, 0, 0, 0,
                                       0, 0, ff->is_variadic,
-                                      ff->num_fixed_args, NULL, false);
+                                      ff->num_fixed_args, NULL, false,
+                                      &ff->verdict);
             cccc_gil_release(vm);
             continue;
         }
