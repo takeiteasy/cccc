@@ -1878,6 +1878,9 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                                 error_tok(vm, node->tok, "%s", why);
                             ff->sig = sig;
                         }
+                        if (!vm->compiler.native_mode)
+                            cc_ffi_warn_converted_functions(vm, node->args,
+                                                            ff->name);
                     }
                     emit(vm, CALLF);
                     emit_word(vm, ffi_idx);

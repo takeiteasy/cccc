@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Added: `-Wignored-features` warns when a function converted to `void *` or another non-function type is passed to a `-l` library function, which receives a VM address it cannot call. Warnings raised while generating code are printed instead of dropped.
+
 - Added: a callback the host hands back, as a function-pointer return or through memory it fills, is callable from the program, and a function-pointer return compares equal to the function the program passed.
 
 - Added: a function from a `-l` library or `dlsym` can take one of the program's own functions as a callback, with any number of integer, pointer, `float` and `double` arguments and returns. A libc function passed as a callback reaches the host as its real address, and a callback the host calls from another thread or after `main` has returned stops the program with an error instead of crashing.

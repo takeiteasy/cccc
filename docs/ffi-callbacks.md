@@ -88,7 +88,9 @@ to the original[^handback].
 - A function pointer reaches the host as a callback only when the argument's
   own type is a function pointer. One converted to `void *`, or stored in a
   struct or array that the host reads, arrives as a VM address and crashes
-  when called.
+  when called. `-Wignored-features` (part of `-Wall`) warns when a function
+  converted to another type is passed straight to a `-l` library function;
+  a struct field or a call through a `dlsym` pointer is not checked.
 
 [^handback]: The host holds a callback's own address. Only a typed return
     is translated back to your function; memory the host writes is not.

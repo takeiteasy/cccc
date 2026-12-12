@@ -143,11 +143,30 @@ static const char *reject_message(VirtualMachine *vm, const char *what,
 }
 
 // The prototyped function type a pointer argument of type `ty` calls, if any.
-// TODO(#247): a guest function cast to void * or stored in memory the host
-// reads is not one, and reaches the host as a byte offset.
 static Type *callback_type(Type *ty) {
     Type *fn = ty->kind == TY_PTR ? ty->base : ty;
     return fn && fn->kind == TY_FUNC && !fn->is_unprototyped ? fn : NULL;
+}
+
+static bool is_function_value(Type *ty) {
+    return ty && (ty->kind == TY_FUNC ||
+                  (ty->kind == TY_PTR && ty->base->kind == TY_FUNC));
+}
+
+void cc_ffi_warn_converted_functions(VirtualMachine *vm, Node *args,
+                                     const char *callee) {
+    for (Node *a = args; a; a = a->next) {
+        if (a->kind != ND_CAST || is_function_value(a->ty))
+            continue;
+        Node *inner = a;
+        while (inner->kind == ND_CAST)
+            inner = inner->lhs;
+        if (is_function_value(inner->ty))
+            warn_tok(vm, inner->tok, CCCC_WARN_IGNORED_FEATURES,
+                     "a function converted to another type reaches host "
+                     "function '%s' as a VM address, which it cannot call",
+                     callee);
+    }
 }
 
 typedef struct {

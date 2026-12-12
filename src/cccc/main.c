@@ -3026,11 +3026,15 @@ int main(int argc, const char *argv[]) {
     // Compile the merged program
     cc_compile(&vm, merged_prog);
 
-    // Check for errors after code generation
+    // Code generation can also warn.
     if (cc_has_errors(&vm)) {
         cc_print_all_errors(&vm);
         exit_code = 1;
         goto BAIL;
+    }
+    if (vm.warning_count > 0) {
+        cc_print_all_errors(&vm);
+        cc_clear_errors(&vm);
     }
 
     // -c/--compile: hand off to native (or serialize generated C) and exit.

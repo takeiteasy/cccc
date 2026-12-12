@@ -58,6 +58,7 @@ void set_handler(int (*f)(int, int)) { handler = f; }
 int (*get_handler(void))(int, int) { return handler; }
 struct ops { int (*op)(int, int); };
 void fill_ops(struct ops *o) { o->op = handler; }
+void *keep(void *p) { return p; }
 C
 "$cc" -shared -fPIC -o libcb."$ext" lib.c -lpthread ||
     fail "cannot build the test library"
@@ -82,6 +83,7 @@ void set_handler(int (*)(int, int));
 int (*get_handler(void))(int, int);
 struct ops { int (*op)(int, int); };
 void fill_ops(struct ops *);
+void *keep(void *);
 C
 
 cat >calls.c <<'C'
@@ -202,3 +204,22 @@ refused "passed to 'fire_at_exit' was called back after the program ended" <<'C'
 static void note(int v) { (void)v; }
 int main(void) { fire_at_exit(note); return 42; }
 C
+
+# A function converted to another type reaches the host uncallable: warn.
+cat >converted.c <<'C'
+#include <stdint.h>
+#include "decls.h"
+static int add(int a, int b) { return a + b; }
+int main(void) {
+    int (*f)(int, int) = add;
+    keep(f);
+    keep((void *)&add);
+    keep((void *)(intptr_t)42);
+    return 42;
+}
+C
+expect_exit 42 "$CCCC" -Wall --run -L . -l cb converted.c
+[ "$(grep -c "converted to another type reaches host function 'keep'" err.txt)" -eq 2 ] ||
+    { cat err.txt >&2; fail "expected two converted-function warnings"; }
+expect_exit 42 "$CCCC" --run -L . -l cb converted.c
+if grep -q warning err.txt; then fail "warning raised without -Wall"; fi

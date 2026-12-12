@@ -1291,6 +1291,10 @@ DynamicSymbol *cccc_find_dynamic_symbol(VirtualMachine *vm, long long token);
 // Describes the by-value structs a call through `fn_ty` with `args` moves;
 // returns the 1-based index into compiler.ffi_sigs, or 0 when there are none.
 int cc_ffi_sig_for_call(VirtualMachine *vm, Type *fn_ty, Node *args);
+// Warns for each argument that converts a function's address to a type other
+// than a function pointer, which reaches host function `callee` uncallable.
+void cc_ffi_warn_converted_functions(VirtualMachine *vm, Node *args,
+                                     const char *callee);
 
 // A cif prepared once per call shape. `pad_before[i]` (NULL when `npad` is 0)
 // puts a dummy word ahead of argument i; see ffi_cif_cache.c.
