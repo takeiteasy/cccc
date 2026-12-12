@@ -63,10 +63,10 @@ that received the callback, from a later call, or from a thread of its own.
 | After `main` has returned (the library's own `atexit` handler) | `error: ... was called back after the program ended`, then abort |
 
 A library thread runs your function as a thread of the program, with its own
-thread-local variables, and waits its turn with your other threads. It can
-run while your program is inside a call to the library or blocked in
-`thrd_join`, `mtx_lock` and the like[^gil]. So a library that starts a worker
-and waits for it inside one call works:
+thread-local variables, and waits its turn with your other threads. It runs
+while your program is inside a call to a `-l` or `dlsym` library, or waiting
+in one of the calls [that let other threads run](threading.md#the-global-lock)[^gil].
+So a library that starts a worker and waits for it inside one call works:
 
 ```c
 fire_on_thread(note); // the library's thread calls note, then is joined

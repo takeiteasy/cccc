@@ -620,10 +620,14 @@ int cccc_pthread_call_adopted(VirtualMachine *vm, long long fn_value,
         cccc_gil_release(vm);
         return -1;
     }
+    // The VM's state stays its owner's: a thread taking the GIL without
+    // restoring its own (teardown, a run after main) still finds it.
+    GilPause        owner;
+    owner.active_thread            = vm->active_thread;
+    owner.tls_seg                  = vm->current_tls_seg;
+    owner.tls_size                 = vm->current_tls_size;
+    cccc_exec_state_save(vm, &owner.exec);
     ThreadRecord   *saved_self     = t_self_rec;
-    ThreadRecord   *saved_active   = vm->active_thread;
-    char           *saved_tls_seg  = vm->current_tls_seg;
-    size_t          saved_tls_size = vm->current_tls_size;
     VirtualMachine *saved_ffi_vm   = cccc_current_ffi_vm();
     t_self_rec                     = rec;
     vm->active_thread              = rec;
@@ -639,9 +643,10 @@ int cccc_pthread_call_adopted(VirtualMachine *vm, long long fn_value,
 
     cccc_ffi_vm_set(saved_ffi_vm);
     cccc_exec_state_save(vm, &rec->exec);
-    vm->active_thread    = saved_active;
-    vm->current_tls_seg  = saved_tls_seg;
-    vm->current_tls_size = saved_tls_size;
+    cccc_exec_state_restore(vm, &owner.exec);
+    vm->active_thread    = owner.active_thread;
+    vm->current_tls_seg  = owner.tls_seg;
+    vm->current_tls_size = owner.tls_size;
     t_self_rec           = saved_self;
     cccc_gil_release(vm);
     return rc;

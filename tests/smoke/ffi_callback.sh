@@ -13,6 +13,7 @@ cat >lib.c <<'C'
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdlib.h>
+#include <unistd.h>
 typedef long L;
 int apply_ii(int (*f)(int, int), int a, int b) { return f(a, b); }
 double apply_mixed(double (*f)(double, float, int), double x) {
@@ -66,6 +67,22 @@ static void *call_later(void *f) {
 }
 void start_worker(void (*f)(int)) { pthread_create(&worker, 0, call_later, (void *)f); }
 void join_worker(void) { pthread_join(worker, 0); }
+static pthread_mutex_t started_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t  started_cond = PTHREAD_COND_INITIALIZER;
+static int             started;
+void signal_started(void) {
+    pthread_mutex_lock(&started_lock);
+    started = 1;
+    pthread_cond_signal(&started_cond);
+    pthread_mutex_unlock(&started_lock);
+}
+void wait_started(void) {
+    pthread_mutex_lock(&started_lock);
+    while (!started)
+        pthread_cond_wait(&started_cond, &started_lock);
+    pthread_mutex_unlock(&started_lock);
+}
+void sleep_ms(int ms) { usleep(ms * 1000); }
 C
 "$cc" -shared -fPIC -o libcb."$ext" lib.c -lpthread ||
     fail "cannot build the test library"
@@ -93,6 +110,9 @@ void fill_ops(struct ops *);
 void *keep(void *);
 void start_worker(void (*)(int));
 void join_worker(void);
+void signal_started(void);
+void wait_started(void);
+void sleep_ms(int);
 C
 
 cat >calls.c <<'C'
@@ -265,3 +285,40 @@ int main(void) { fire_on_thread(divide); return 42; }
 C
 expect_exit 1 "$CCCC" --run -L . -l cb threadfault.c
 grep -q "DIVISION BY ZERO" out.txt err.txt || fail "thread fault not reported"
+
+# The program ends while a library thread is still in a callback: teardown
+# waits for it, then exits cleanly.
+cat >exitduring.c <<'C'
+#include <stdio.h>
+#include "decls.h"
+static void slow(int v) {
+    signal_started();
+    sleep_ms(300);
+    printf("callback %d\n", v);
+}
+int main(void) {
+    start_worker(slow);
+    wait_started();
+    return 42;
+}
+C
+expect_exit 42 "$CCCC" --run -L . -l cb exitduring.c
+[ "$(cat out.txt)" = "callback 7" ] || { cat out.txt err.txt >&2; fail "exit during a callback"; }
+
+# A library thread calls back while the program waits in the VM's own
+# blocking calls rather than in a call to the library.
+cat >yielding.c <<'C'
+#include <stdatomic.h>
+#include <threads.h>
+#include "decls.h"
+static atomic_int done;
+static void note(int v) { atomic_store(&done, v); }
+int main(void) {
+    start_worker(note);
+    while (!atomic_load(&done))
+        thrd_yield();
+    join_worker();
+    return atomic_load(&done) == 7 ? 42 : 1;
+}
+C
+expect_exit 42 "$CCCC" --run -L . -l cb yielding.c
