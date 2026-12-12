@@ -220,7 +220,7 @@ language coverage figures apply.
 A subset of MSVC's compiler extensions is recognised by CCCC. The feasibility,
 no-op policy, and the question of which extensions to support versus reject
 are open design questions tracked in
-[#289](https://todo.sr.ht/~takeiteasy/cccc/289). The table below mirrors the
+#289. The table below mirrors the
 groups from that ticket.
 
 | Feature | Status | Notes |
@@ -241,9 +241,9 @@ groups from that ticket.
 | `__noop` | ✗ | Variable-arg no-op builtin — pending |
 | `__debugbreak` | ✗ | Trap opcode — pending |
 | `__int8` / `__int16` / `__int32` / `__int64` | ✗ | Spelling aliases of `<stdint.h>` types — pending |
-| `__try` / `__except` / `__finally` / `__leave` | ✗ | SEH; parsing is non-trivial and tied to the Windows kernel unwinder — see [#289](https://todo.sr.ht/~takeiteasy/cccc/289) |
-| `__declspec(uuid)` / `__uuidof` | ✗ | COM-specific; not applicable to C — see [#289](https://todo.sr.ht/~takeiteasy/cccc/289) |
-| `__clrcall` / `__interface` / `__if_exists` / `#pragma managed` | ✗ | C++/CLI-specific; rejected — see [#289](https://todo.sr.ht/~takeiteasy/cccc/289) |
+| `__try` / `__except` / `__finally` / `__leave` | ✗ | SEH; parsing is non-trivial and tied to the Windows kernel unwinder — see #289 |
+| `__declspec(uuid)` / `__uuidof` | ✗ | COM-specific; not applicable to C — see #289 |
+| `__clrcall` / `__interface` / `__if_exists` / `#pragma managed` | ✗ | C++/CLI-specific; rejected — see #289 |
 | `__readfsbyte` / `__readgsbyte` / `__readcr*` | ✗ | Segment-prefix intrinsics — pending |
 | `_ReturnAddress` / `_AddressOfReturnAddress` | ✗ | VM frame inspection opcode — pending |
 | `_InterlockedCompareExchange*` / `_InterlockedExchange*` / `_InterlockedIncrement*` / `_InterlockedAdd*` | ✗ | Layered on existing `__atomic_*` opcodes — pending |

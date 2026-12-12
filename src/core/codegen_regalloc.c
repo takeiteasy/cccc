@@ -432,7 +432,6 @@ void add_debug_symbol(VirtualMachine *vm, char *name, long long offset,
 // CCCC instances compiled in the same process. Move them onto the CCCC/Compiler
 // struct as part of the thread-safety work tracked in ticket #139 so two CCCC
 // instances (or two threads) can compile in parallel.
-// Ticket: https://todo.sr.ht/~takeiteasy/cccc/161
 static unsigned int temp_reg_in_use = 0;
 
 static const int    temp_reg_map[]  = {REG_T0, REG_T1, REG_T2, REG_T3,

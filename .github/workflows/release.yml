@@ -2,8 +2,7 @@ name: Release
 
 # Builds and publishes GitHub release artifacts for the three supported
 # platform quadrants on every `v*` tag push (#883). ci.yml's linux-aarch64/
-# macos-arm64 jobs (and this workflow's linux-amd64 job, which
-# ci.yml deliberately omits -- sr.ht already covers amd64 per-push CI)
+# macos-arm64 jobs (and this workflow's linux-amd64 job)
 # share the same build shape; this workflow
 # additionally builds the `release` target (build.c, host -O2 -g -DNDEBUG)
 # instead of the debug default, and runs the full test suite against that

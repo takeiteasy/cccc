@@ -4,9 +4,8 @@ name: Docs
 # Branching notes): it builds the HTML for the public headers under
 # include/cccc/, checks the doc links and publishes to GitHub Pages
 # (https://takeiteasy.github.io/cccc/) on a `v*` tag push (a release) or by
-# hand (Actions > Docs > Run workflow). sr.ht's .builds/linux-amd64.yml
-# builds and tests the compiler on every push; this workflow needs no `cccc`
-# binary, since Doxyfile's INPUT is just the public headers and `doxygen
+# hand (Actions > Docs > Run workflow).
+# This workflow needs no `cccc` binary, since Doxyfile's INPUT is just the public headers and `doxygen
 # Doxyfile` runs standalone. WARN_AS_ERROR in Doxyfile makes it a completeness
 # gate on @param/@return coverage.
 on:

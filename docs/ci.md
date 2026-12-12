@@ -4,28 +4,18 @@ How each platform is built and tested. `make` builds `./cccc` ([install.md](inst
 
 ## CI hosts
 
-CI is split by host and by when it runs, because no one provider covers all three release quadrants.
+CI runs on GitHub Actions.
 
-| What | Host | Manifest | Trigger |
-|---|---|---|---|
-| Linux amd64 build and test (**canonical**) | sr.ht | [`.builds/linux-amd64.yml`](../.builds/linux-amd64.yml) | Every push to `trunk` (other refs exit in a guard task); a failure sends an email |
-| Doxygen build, link check, publish to GitHub Pages | GitHub Actions | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | `v*` tag push, or run by hand (`workflow_dispatch`) |
-| Linux aarch64 and macOS arm64 build, test and package | GitHub Actions | [`.github/workflows/release.yml`](../.github/workflows/release.yml) | `v*` tag push only |
-| `--sandbox` host test on native x86-64 (seccomp, x32 rule) | sr.ht | [`.builds/sandbox-x86.yml`](../.builds/sandbox-x86.yml) | Manual submit only (`hut builds submit`); fails if the sandbox is unavailable |
+| What | Manifest | Trigger |
+|---|---|---|
+| Doxygen build, link check, publish to GitHub Pages | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | `v*` tag push, or run by hand (`workflow_dispatch`) |
+| Linux amd64, Linux aarch64 and macOS arm64 build, test and package | [`.github/workflows/release.yml`](../.github/workflows/release.yml) | `v*` tag push only |
 
-sr.ht runs (`-j 8`) `make`, then `./cccc --build build.c --build-target=test --build-jobs=8 --build-keep-going`. `release.yml` runs `test_release` (the suites against the `-O2` binary) then `test_extra` (all area targets plus `test_smoke`) with `--build-jobs=4`, since hosted runners have fewer cores and parallel-load timing is what surfaced the flaky signal tests. Area targets and smoke scripts therefore run only at release time: run the matching area target locally when touching that area. The release procedure is in [releasing.md](releasing.md).
+`release.yml` runs `test_release` (the suites against the `-O2` binary) then `test_extra` (all area targets plus `test_smoke`) with `--build-jobs=4`, since hosted runners have fewer cores and parallel-load timing is what surfaced the flaky signal tests. Area targets and smoke scripts therefore run only at release time: run the matching area target locally when touching that area. The release procedure is in [releasing.md](releasing.md).
 
 | Fact | Consequence |
 |---|---|
-| `builds.sr.ht` cannot run arm64 images (every arm64 cell in its compatibility matrix is empty, and three images failed with "Image .. is not available for arch .arm64.") | Those quadrants live on GitHub, so an aarch64 or macOS regression is caught at release time, not on the commit that caused it |
 | No CI job builds with `CCCC_HAS_CURL=1` | `test_url_include_basic.c`, `test_url_embed_basic.c` and `test_url_probes.c` are guarded on `__CCCC_HAS_CURL__` and become stubs, so URL include and embed fetching and their native replay have **no automated coverage**. Verify them in a `CCCC_HAS_CURL=1 ./cccc --build build.c --build-target=cccc` build ([headers-native.md](headers-native.md#url-includes)) |
-| Doxygen left sr.ht | Its `ubuntu/lts` image ships a doxygen that hangs when graphviz's `dot` is missing. The GitHub `ci.yml` job installs both and needs no `cccc` binary (`Doxyfile`'s `INPUT` is the public headers). `WARN_AS_ERROR` makes it a completeness gate. `./cccc --build build.c --build-target=docs` works locally |
-
-The repo is mirrored to GitHub as a manual second remote; no credentials live in either CI system, so nothing pushes on its own. `trunk` goes to both:
-
-```sh
-git push origin trunk && git push mirror trunk
-```
 
 ### Compiler selection
 
@@ -43,7 +33,7 @@ The last two ignore `CC` and each other. They were once one variable, so pointin
 
 ### Linux amd64 (VZ/Rosetta)
 
-The root Dockerfile builds Ubuntu 24.04 with Clang, libffi and `file` for arm64 and amd64, running `make` in the image (as `.builds/linux-amd64.yml` does). On Apple Silicon, VZ/Rosetta is the supported amd64 path. Create the profile once:
+The root Dockerfile builds Ubuntu 24.04 with Clang, libffi and `file` for arm64 and amd64, running `make` in the image. On Apple Silicon, VZ/Rosetta is the supported amd64 path. Create the profile once:
 
 ```sh
 colima start cccc-linux-amd64 --runtime containerd --arch aarch64 \
@@ -67,7 +57,7 @@ All three take optional positional arguments (profile, image, jobs) to override 
 | Gotcha | Detail |
 |---|---|
 | The Colima VM is aarch64 | Apple Silicon cannot run an x86_64 VM. x86_64 appears only inside the `--platform linux/amd64` container, via VZ-Rosetta binfmt. `colima ssh -p cccc-linux-amd64` enters the VM host, where `uname -m` correctly says `aarch64`; ad-hoc probes there check aarch64 twice. Run them inside the amd64 container, e.g. `colima -p cccc-linux-amd64 nerdctl -- run --platform linux/amd64 cccc-linux-amd64 uname -m` |
-| Not a perfect proxy for sr.ht | The container is the only local way to reproduce Linux-specific behaviour, but its glibc may differ from sr.ht's. Once the `test_serialize_*` round trips passed here and failed on the next sr.ht push with a different glibc symbol collision. Treat green as "passes on one Linux/glibc combination"; the real push is the acceptance test. The old Python runner also deadlocked once under `-j8` here, never on native macOS |
+| Not a perfect proxy for CI | The container is the only local way to reproduce Linux-specific behaviour, but its glibc may differ from the runners'. Treat green as "passes on one Linux/glibc combination" |
 
 ### Linux aarch64 (native)
 

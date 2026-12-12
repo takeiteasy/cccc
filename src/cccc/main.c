@@ -171,7 +171,7 @@ static void sandbox_collect_reads(const char ***out, int *count,
 
 static void usage(const char *argv0, int exit_code) {
     printf("CCCC: Comprehensive C Compensation Compiler\n");
-    printf("https://git.sr.ht/~takeiteasy/cccc\n\n");
+    printf("https://github.com/takeiteasy/cccc\n\n");
     printf("Usage: %s [options] file...\n\n", argv0);
     printf("Options:\n");
     printf("\t-h/--help                Show this message\n");

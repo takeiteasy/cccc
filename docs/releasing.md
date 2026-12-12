@@ -74,8 +74,7 @@ sh tools/release.sh 0.1.0
 ```
 
 Verifies: clean working tree, `CCCC_RELEASE_VERSION` matches the requested
-version, `CHANGELOG.md` has a matching `## [0.1.0]` section, that sr.ht's
-Linux amd64 job passed for the commit (below), then runs the
+version, `CHANGELOG.md` has a matching `## [0.1.0]` section, then runs the
 full `test` and `test_extra` build targets. On success it creates an annotated `v0.1.0` tag
 locally (message = the matching `CHANGELOG.md` section) and prints the push
 commands — it does **not** push anything itself.
@@ -91,36 +90,14 @@ Review the tag, then push deliberately:
 
 ```
 git push origin trunk
-git push mirror trunk
 git push origin v0.1.0
-git push mirror v0.1.0
 ```
 
-(`origin` is github, `mirror` is sr.ht.) `trunk` is pushed to both remotes on every ordinary push
-too, not just at release time — `origin` needs to stay current since it hosts
-the Doxygen docs (GitHub Pages, via `.github/workflows/ci.yml`, deployed on
-every `v*` tag push or by hand). What's release-specific here is the **tag** push:
-pushing a `v*` tag to `origin` is what triggers
-`.github/workflows/release.yml` (see below), which is also where the two
-non-amd64 quadrants (Linux aarch64, macOS arm64) get built and tested —
-`mirror` (sr.ht) always runs `.builds/linux-amd64.yml` on every push
-regardless of tags, but GitHub's regular-push workflow is docs-only, so those
-two quadrants are only exercised at release time.
-
-### sr.ht check
-
-`tools/check_srht.sh` needs `hut` and `jq`. It finds the `trunk` job of
-`.builds/linux-amd64.yml` for the commit and requires its `test` task to have
-passed. It fails when the job is missing, still running or red, printing the
-job URL.
-
-| Situation | Result |
-|-----------|--------|
-| `HEAD` is trunk's tip, or has trunk's tree (a merge) | checked |
-| `HEAD` differs from trunk (a hotfix branch) | fails |
-| `CCCC_RELEASE_SKIP_SRHT=1 sh tools/release.sh 0.1.1` | check skipped |
-
-A failed `linux-amd64.yml` job also emails the maintainer.
+`origin` hosts the Doxygen docs (GitHub Pages, via `.github/workflows/ci.yml`, deployed on
+every `v*` tag push or by hand). Pushing a `v*` tag to `origin` is what triggers
+`.github/workflows/release.yml` (see below), which is also where all three
+quadrants get built and tested. GitHub's regular-push workflow is docs-only, so
+they are only exercised at release time.
 
 ## GitHub release automation
 
@@ -129,10 +106,9 @@ A failed `linux-amd64.yml` job also emails the maintainer.
 build the `release` target, run the full test suite against that exact
 release binary, then package `cccc-<version>-<os>-<arch>.tar.gz` (binary +
 `LICENSE` + `README.md`), emit `SHA256SUMS`, and publish everything to the
-GitHub release for that tag. This is the only place Linux aarch64/macOS
-arm64 get built and tested at all — `ci.yml` only builds and publishes the
-Doxygen docs, so those two quadrants have no per-push coverage between
-releases.
+GitHub release for that tag. This is the only place the compiler is built and
+tested in CI — `ci.yml` only builds and publishes the Doxygen docs, so there is
+no per-push coverage between releases.
 
 Testing the release binary itself (not just the debug build) before
 publishing is deliberate — an artifact that skipped the audit gate on its
