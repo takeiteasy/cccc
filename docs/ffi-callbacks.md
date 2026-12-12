@@ -60,7 +60,8 @@ that received the callback, from a later call, or from a thread of its own.
 |---|---|
 | During a call, on the same thread | Runs on that thread |
 | From a thread of its own (a worker, an event loop) | Runs on that thread |
-| After `main` has returned (the library's own `atexit` handler) | `error: ... was called back after the program ended`, then abort |
+| After the program ended, from a thread of its own (a timer still ticking) | The thread waits forever; the process exits with the program's status |
+| After the program ended, from the program's own thread (the library's `atexit` handler) | `error: ... was called back after the program ended`, then abort |
 
 A library thread runs your function as a thread of the program, with its own
 thread-local variables, and waits its turn with your other threads. It runs
@@ -95,8 +96,8 @@ to the original[^handback].
 
 Each function you pass gets one callback per callback type, made on first
 use and kept for the rest of the process, so a host library may hold it
-indefinitely. A callback outliving its program reports an error instead of
-running freed code. Memory grows with the distinct function and callback type
+indefinitely. A callback outliving its program never runs freed code: it
+stops its thread, or reports an error as the table above shows. Memory grows with the distinct function and callback type
 pairs a program passes, about 200 bytes each[^lifetime].
 
 ## Limitations

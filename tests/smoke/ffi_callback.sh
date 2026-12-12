@@ -83,6 +83,19 @@ void wait_started(void) {
     pthread_mutex_unlock(&started_lock);
 }
 void sleep_ms(int ms) { usleep(ms * 1000); }
+static void *tick(void *f) {
+    for (;;) {
+        ((void (*)(int))f)(1);
+        usleep(100);
+    }
+    return 0;
+}
+static void linger(void) { usleep(50000); }
+void start_ticker(void (*f)(int)) {
+    pthread_t t;
+    pthread_create(&t, 0, tick, (void *)f);
+    atexit(linger);
+}
 C
 "$cc" -shared -fPIC -o libcb."$ext" lib.c -lpthread ||
     fail "cannot build the test library"
@@ -113,6 +126,7 @@ void join_worker(void);
 void signal_started(void);
 void wait_started(void);
 void sleep_ms(int);
+void start_ticker(void (*)(int));
 C
 
 cat >calls.c <<'C'
@@ -322,3 +336,20 @@ int main(void) {
 }
 C
 expect_exit 42 "$CCCC" --run -L . -l cb yielding.c
+
+# A library thread that keeps calling back after main returns is parked:
+# the program exits with its own status.
+cat >ticker.c <<'C'
+#include "decls.h"
+static int ticks;
+static void tick(int v) { ticks += v; }
+int main(void) {
+    start_ticker(tick);
+    while (ticks < 20)
+        sleep_ms(1);
+    return 42;
+}
+C
+for _ in 1 2 3 4 5; do
+    expect_exit 42 "$CCCC" --run -L . -l cb ticker.c
+done

@@ -23,6 +23,7 @@ typedef struct GuestClosure {
     ffi_closure         *closure;
     void                *code;
     struct GuestClosure *next_retired;
+    pthread_t            retired_by; // the thread that destroyed the VM
 } GuestClosure;
 
 static _Thread_local int t_closure_faulted;
@@ -115,6 +116,16 @@ static int run_guest(VirtualMachine *vm, const GuestClosure *gc,
     return 0;
 }
 
+// A library thread calling back after the program ended waits forever, never
+// touching the VM, and the process exits around it. The thread that ended the
+// program cannot wait: it is the one exiting (a library's atexit handler).
+static void after_end(const GuestClosure *gc) {
+    if (pthread_equal(pthread_self(), gc->retired_by))
+        refuse(gc, "after the program ended");
+    for (;;)
+        pause();
+}
+
 static void closure_entry(ffi_cif *cif, void *ret, void **args, void *data) {
     GuestClosure *gc = data;
     // A callback from a thread not already in the VM keeps teardown waiting;
@@ -126,7 +137,7 @@ static void closure_entry(ffi_cif *cif, void *ret, void **args, void *data) {
         vm->callbacks_running++;
     pthread_mutex_unlock(&closure_lock);
     if (!vm)
-        refuse(gc, "after the program ended");
+        after_end(gc);
 
     int         nargs = (int)cif->nargs;
     CcGuestArgs a     = {0};
@@ -289,6 +300,7 @@ static int retire_closure(char *key, int keylen, void *val, void *user_data) {
     GuestClosure *gc = val;
     gc->vm           = NULL;
     gc->next_retired = retired;
+    gc->retired_by   = pthread_self();
     retired          = gc;
     return 0;
 }

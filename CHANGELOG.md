@@ -15,7 +15,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 - Added: a callback the host hands back, as a function-pointer return or through memory it fills, is callable from the program, and a function-pointer return compares equal to the function the program passed.
 
-- Added: a function from a `-l` library or `dlsym` can take one of the program's own functions as a callback, with any number of integer, pointer, `float` and `double` arguments and returns. A libc function passed as a callback reaches the host as its real address, and a callback the host calls after `main` has returned stops the program with an error instead of crashing.
+- Added: a function from a `-l` library or `dlsym` can take one of the program's own functions as a callback, with any number of integer, pointer, `float` and `double` arguments and returns. A libc function passed as a callback reaches the host as its real address, and a callback the host calls after the program has ended stops the calling library thread, or, on the program's own thread, reports an error, instead of crashing.
 
 - Changed: calls into host functions reuse the libffi call description prepared for the first call of the same shape, so a loop of host calls runs about 10% faster.
 
