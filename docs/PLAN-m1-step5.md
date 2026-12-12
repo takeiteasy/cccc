@@ -213,7 +213,7 @@ Each `lisp` call is its own namespace. The file input, the `fs` capability it ne
 | Piece | Side |
 |---|---|
 | Raw-body token kind in the tokenizer, piece merging, `-E` re-emission, the parser's error for an unexpanded use | core |
-| `syntax(...)`/`reader(...)` options in comptime extraction (`read_macro_attr_options`) | core, where extraction already lives; moves with it in step 16 |
+| `syntax(...)`/`reader(...)` options in comptime extraction (`read_macro_attr_options`) | core, where extraction already lives; moves with it in step 17 |
 | Registry, matcher, cursor, expansion pass (`src/cccc/syntax.c`), token quote lowering in comptime compilation | cccc |
 | Output macro expansion | a core preprocessor entry point called from cccc |
 

@@ -1,6 +1,6 @@
 # Lean plan: a C23 core with comptime on top
 
-**Status: m0 done; m1 planned, not started ([epic #43](https://github.com/takeiteasy/cccc/issues/43)).** Branch `lean`, pushed to `origin` and `mirror`. Tickets are GitHub issues on `takeiteasy/cccc`; trunk's sr.ht tickets move to GitHub when `lean` merges into trunk. If the fork fails, trunk continues unchanged.
+**Status: m0 done; m1 in progress ([epic #43](https://github.com/takeiteasy/cccc/issues/43)).** Branch `lean`, pushed to `origin` and `mirror`. Tickets are GitHub issues on `takeiteasy/cccc`; trunk's sr.ht tickets move to GitHub when `lean` merges into trunk. If the fork fails, trunk continues unchanged.
 
 `lean` cuts cccc down to standard C23 plus comptime, then rebuilds the extensions as comptime libraries on a small set of extension points. Old trunk is the reference implementation for everything that comes back.
 
@@ -14,10 +14,10 @@
 
 | Layer | Contents |
 |---|---|
-| **Core** (`src/core/`) | Preprocessor, C23 parser and type checker, VM, codegen and optimiser, lowering (`-c=native`, `-m`, `-c=generated`), standard runtime, debugger's VM side. Exposes seams; knows nothing about comptime features |
-| **cccc** (`src/cccc/`) | Comptime engine and builtins, test mode, tooling (REPL, watch, reload, debugger UI, config, sandbox, URL includes, fuzzing), and the libraries rebuilt in m2+ |
+| **Core** (`src/core/`) | Preprocessor, C23 parser and type checker, VM, codegen and optimiser, VM safety (detectors, `-0`..`-3`), lowering (`-c=native`, `-m`, `-c=generated`), standard runtime, debugger engine (breakpoints, watchpoints, stepping, frame operations, fault stops) behind hooks. Exposes seams; knows nothing about comptime features |
+| **cccc** (`src/cccc/`) | Comptime engine and builtins, test mode, tooling (REPL, watch, reload, debugger UI as `cccc debug`, config, sandbox, URL includes, fuzzing), and the libraries rebuilt in m2+ |
 
-The comptime engine lives in cccc: the core offers mid-parse callbacks and a "run this bytecode" entry. Both layers stay in one repository and one project. The core is embeddable: m0 sorted files into the two directories, m1 splits the headers, builds the core as its own library with an include-direction check, and adds build-time options for minimal builds. Anything cccc needs from the core goes through the core's public API.
+The comptime engine lives in cccc: the core offers mid-parse callbacks and a "run this bytecode" entry. The debugger is split the same way: the core stops the VM and reports through a hook struct, and cccc's UI registers the hooks, so conditions and `fix` keep macros and comptime. Both layers stay in one repository through m1; the core then moves to a repository of its own as a standalone C23 VM (m2+). The core is embeddable: m0 sorted files into the two directories, m1 splits the headers, builds the core as its own library with an include-direction check, and adds build-time options for minimal builds (the lowering serializer and VM safety are optional modules). Anything cccc needs from the core goes through the core's public API.
 
 ## Decisions
 
@@ -71,7 +71,7 @@ Constant folding covers integers up to 128 bits. Wider and decimal constant expr
 | Locale and wide characters | Kept, forwarded to host libc |
 | Generic FFI to host libraries | Kept, including guest `<dlfcn.h>` (`dlopen`, `dlsym`, `dlclose`, `dlerror`) as the one POSIX exception |
 | Headers | Pruned to the C23 set in m0; rewritten fresh in m1 |
-| VM safety (`-0`..`-3`, detectors, canaries, CFI, `--test-run`) | Cut; returns as a library (m2+), see [Safety](#safety) |
+| VM safety (`-0`..`-3`, detectors, canaries, CFI, `--test-run`) | Cut; returns built into the core VM (m1 step 11), see [Safety](#safety) |
 | VM heap (`-V`), `-T/--thread-safety`, `--trap-fp-divzero` | Kept |
 | Optimiser | Kept; safety-only paths pruned |
 | `-c=native`, `-m`, `-c=generated` | Kept; one portable dialect (C23 + kept GNU subset). From m1 a bare `cccc file.c` builds natively and `cccc run` runs in the VM |
@@ -88,11 +88,11 @@ Constant folding covers integers up to 128 bits. Wider and decimal constant expr
 
 ## m2+: libraries
 
-Rebuilt on [m1](PLAN-m1.md), roughly in order: methods and operators, derive, templates, the [safety](#safety) library, checked pointers, overloading, the gcc/clang layer, a `dec64`/`dec128` library type, self-hosting, [live images](#live-images). Comptime helpers cut in m1 return here as libraries: `Serialize`/`Deserialize` and `EnumToString`/`EnumFromString` (deep pointer-aware serialization was sr.ht #1614). Then: merge `lean` into trunk, migrate the sr.ht tickets. Trunk's tracking ticket (sr.ht #2178) stays open until the merge.
+First the core moves to its own repository, which cccc then builds against. Then, rebuilt on [m1](PLAN-m1.md), roughly in order: methods and operators, derive, templates, checked pointers, overloading, the gcc/clang layer, a `dec64`/`dec128` library type, self-hosting, [live images](#live-images). Comptime helpers cut in m1 return here as libraries: `Serialize`/`Deserialize` and `EnumToString`/`EnumFromString` (deep pointer-aware serialization was sr.ht #1614). Then: merge `lean` into trunk, migrate the sr.ht tickets. Trunk's tracking ticket (sr.ht #2178) stays open until the merge.
 
 ### Safety
 
-The cut detectors (dangling stack pointers, use-after-free, bounds, overflow, uninitialised reads, canaries) return as a library. The core gains small generic hooks, such as frame enter/exit and a checked dereference, and the library holds the policy. If the hooks do not carry it, the fallbacks are a pass that instruments code against a runtime library, or trunk's built-in VM checks ported back into the core. Which detectors return is decided when the library is planned.
+All of trunk's VM safety returns as a core VM feature in m1 [step 11](PLAN-m1.md#steps): the `-0`..`-3` levels, bounds, dangling pointers and epochs, use-after-free, uninitialised reads, overflow, canaries, CFI, type shadow and `--test-run`. It is ported from trunk, with `f31b3b21` (the m0 cut) as the reference diff. Violations report through the fault slot of the debugger hooks from step 10, so debug-on-crash stops on them. The checks run in the VM only; `-c=native` output carries none. Minimal builds can leave safety out.
 
 ### Live images
 

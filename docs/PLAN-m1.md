@@ -22,21 +22,23 @@
 | Namespaced attribute definitions | Handlers keyed by namespace and name, `[[cccc::comptime(attribute("ns", "name"))]]` for `[[ns::name]]`, so libraries cannot collide with each other or with built-ins; a handler that names no namespace is `cccc`; today's lookup (`find_attribute_macro`) matches the bare name only |
 | Pragma definitions | `[[cccc::comptime(pragma("ns", "name"))]]` handlers for line pragmas and `begin`/`end` blocks, defined before use; `_Pragma` works through them |
 | Driver API | `CompileFile`, `AddPass`, `RunVM`, `RunNative`, `Spawn` |
-| CLI for libraries | Subcommands own their argv (`cccc run`, `cccc test`, `cccc build`); a bare `cccc file.c` compiles and `cccc run` runs; add-ons load with `--use=lib` and read `-X key=value`. Project commands in `.cccc.toml` are trust class |
+| Debugger split | The engine (breakpoints, watchpoints, stepping, frame operations, `cc_is_valid_vm_address`, fault stops) in core behind a `VmDebugHooks` struct; the REPL UI in cccc as `cccc debug` |
+| VM safety | Trunk's `-0`..`-3` detectors ported back into the core VM, reporting through the debugger hooks' fault slot ([Safety](PLAN.md#safety)) |
+| CLI for libraries | Subcommands own their argv (`cccc run`, `cccc test`, `cccc build`, `cccc debug`); a bare `cccc file.c` compiles and `cccc run` runs; add-ons load with `--use=lib` and read `-X key=value`. Project commands in `.cccc.toml` are trust class |
 | Comptime API redesign | Around passes and hooks |
 | Test mode and build as libraries | Test mode as an `after_unit` pass; `--build` scaffolding removed once `cccc build` runs `build.c` |
 | Test suite rewrite | The suites rewritten on the comptime test library |
 | Threading rework | The VM's thread support rebuilt around the C11 `<threads.h>` model |
 | Header split | `src/cccc.h` includes only the public API headers; `src/internal.h` is split per subsystem and removed |
-| Embeddable core | Core library target and include-direction check, starting from the [seam inventory](#seam-inventory); serializer placement; `examples/embed/` |
-| Minimal builds | Build-time options that leave optional parts out of the core library and the `cccc` binary |
+| Embeddable core | Core library target and include-direction check, starting from the [seam inventory](#seam-inventory); the serializer stays in core; `examples/embed/` |
+| Minimal builds | Build-time options that leave optional parts out of the core library and the `cccc` binary, the serializer and VM safety among them |
 | Header rewrite | Fresh C23 set matching each host's ABI |
 | Comptime headers | `reflection.h` split into topic headers; comptime, test and build headers included explicitly |
 | Attribute pass-through | Opaque slots for unknown attributes, `__declspec`, asm labels, pragmas |
 
 ## Steps
 
-Hooks and passes first, since everything else registers through them. The comptime API is redesigned right after them, so syntax macros, operators and attribute and pragma definitions are built on the new API once. Tooling follows, then the libraries that replace test mode and `--build`, then the headers; the header split and the embeddable core come last because every earlier step removes seam edges, and minimal builds need the finished boundary.
+Hooks and passes first, since everything else registers through them. The comptime API is redesigned right after them, so syntax macros, operators and attribute and pragma definitions are built on the new API once. Tooling follows; VM safety comes right after the driver API, so the debugger hooks get their fault slot when they are designed. Then the libraries that replace test mode and `--build`, then the headers; the header split and the embeddable core come last because every earlier step removes seam edges, and minimal builds need the finished boundary.
 
 | # | Step | Issue | Notes |
 |---|---|---|---|
@@ -49,23 +51,24 @@ Hooks and passes first, since everything else registers through them. The compti
 | 7 | Namespaced attribute definitions | [#29](https://github.com/takeiteasy/cccc/issues/29) | Done ([PLAN-m1-step7.md](PLAN-m1-step7.md)): handlers keyed by namespace and name, reached only through the namespace; the [`@` shorthand](#-shorthand) |
 | 8 | Pragma definitions | [#30](https://github.com/takeiteasy/cccc/issues/30) | Done ([PLAN-m1-step8.md](PLAN-m1-step8.md)): line and block handlers, `#pragma cccc reader`, one-line `comptime`/`shared` includes |
 | 9 | Attribute pass-through | [#31](https://github.com/takeiteasy/cccc/issues/31) | Done ([PLAN-m1-step9.md](PLAN-m1-step9.md)): inert GNU attributes and `__declspec` printed in lowered C, `weak`/`alias` linked, `mode`/`transparent_union`/`may_alias` modelled, `-E` re-spelling kept. `#pragma GCC visibility` regions are carried per declaration; other unknown pragmas still print at the top |
-| 10 | Driver API | [#32](https://github.com/takeiteasy/cccc/issues/32) | |
-| 11 | CLI for libraries | [#33](https://github.com/takeiteasy/cccc/issues/33) | `cccc run` runs; bare `cccc file.c` compiles |
-| 12 | Test mode and build as libraries | [#34](https://github.com/takeiteasy/cccc/issues/34) | `--build` is removed here; every caller migrates in the same step |
-| 13 | Test suite rewrite | [#35](https://github.com/takeiteasy/cccc/issues/35) | |
-| 14 | Threading rework | [#36](https://github.com/takeiteasy/cccc/issues/36) | Takes the `SigSlot` code in `signal.c` with it: no signal item exists |
-| 15 | Header rewrite | [#37](https://github.com/takeiteasy/cccc/issues/37) | |
-| 16 | Header split | [#77](https://github.com/takeiteasy/cccc/issues/77) | `cccc.h` becomes the public umbrella; `internal.h` split and removed; tooling state leaves `VirtualMachine`/`Compiler` |
-| 17 | Embeddable core | [#78](https://github.com/takeiteasy/cccc/issues/78) | Library target, include-direction check, serializer placement (replaces #38, #48), `examples/embed/` |
-| 18 | Minimal builds | [#79](https://github.com/takeiteasy/cccc/issues/79) | Build-time options for leaving optional parts out |
-| 19 | Close out | [#39](https://github.com/takeiteasy/cccc/issues/39) | Acceptance on three platforms and the sanitizers, benchmarks |
+| 10 | Driver API and debugger split | [#32](https://github.com/takeiteasy/cccc/issues/32) | `VmDebugHooks` (stop, watch access, fault report, watch reload) replaces the VM's calls into `debugger.c` and `reload.c`; the breakpoint, step and frame-operation engine and `cc_is_valid_vm_address` move to core; the REPL stays in cccc |
+| 11 | VM safety | [#254](https://github.com/takeiteasy/cccc/issues/254) | Port `-0`..`-3` from trunk (`f31b3b21` is the reference), docs and tests with it; reports through the step-10 fault slot; `bench_compare` re-run |
+| 12 | CLI for libraries | [#33](https://github.com/takeiteasy/cccc/issues/33) | `cccc run` runs; bare `cccc file.c` compiles; `cccc debug` runs the debugger UI; safety flags belong to `run`, `debug` and `test` |
+| 13 | Test mode and build as libraries | [#34](https://github.com/takeiteasy/cccc/issues/34) | `--build` is removed here; every caller migrates in the same step |
+| 14 | Test suite rewrite | [#35](https://github.com/takeiteasy/cccc/issues/35) | |
+| 15 | Threading rework | [#36](https://github.com/takeiteasy/cccc/issues/36) | Takes the `SigSlot` code in `signal.c` with it: no signal item exists |
+| 16 | Header rewrite | [#37](https://github.com/takeiteasy/cccc/issues/37) | |
+| 17 | Header split | [#77](https://github.com/takeiteasy/cccc/issues/77) | `cccc.h` becomes the public umbrella; `internal.h` split and removed; tooling state leaves `VirtualMachine`/`Compiler` |
+| 18 | Embeddable core | [#78](https://github.com/takeiteasy/cccc/issues/78) | Library target, include-direction check, `examples/embed/`; the serializer stays in core |
+| 19 | Minimal builds | [#79](https://github.com/takeiteasy/cccc/issues/79) | Build-time options for leaving optional parts out (serializer, VM safety, ...) |
+| 20 | Close out | [#39](https://github.com/takeiteasy/cccc/issues/39) | Acceptance on three platforms and the sanitizers, benchmarks |
 
 Not yet ordered:
 
 | Item | Issue | After |
 |---|---|---|
 | Split `reflection.h` into topic headers, keeping it as the umbrella | [#84](https://github.com/takeiteasy/cccc/issues/84) | |
-| Include comptime headers explicitly | [#85](https://github.com/takeiteasy/cccc/issues/85) | steps 8 and 12, #84 |
+| Include comptime headers explicitly | [#85](https://github.com/takeiteasy/cccc/issues/85) | steps 8 and 13, #84 |
 
 ## `@` shorthand
 
@@ -84,8 +87,9 @@ Arguments carry over (`@x(args)`), and `-E` treats the result as it treats the `
 | When | Run |
 |---|---|
 | Every step | `test`, the loose area targets the step touched, `test_smoke` when smoke scripts change, `tools/doclinks.c` |
-| Step 12 onward | The same through `cccc build`, once `--build` is gone |
-| Step 19 | The [Done when](#done-when) list, plus `test_extra` and the sanitizers |
+| Step 11 | Also `bench_compare`, with slowdowns reported |
+| Step 13 onward | The same through `cccc build`, once `--build` is gone |
+| Step 20 | The [Done when](#done-when) list, plus `test_extra` and the sanitizers |
 
 ## Deferred from m0
 
@@ -104,10 +108,10 @@ m0 only deletes. Gaps found while cutting are recorded here instead of being fil
 | gcc/clang disagreements | Fixed answers since step 11 (`docs/types.md`); a `-c=native` host compiler of the other family can disagree on `__builtin_types_compatible_p` | m2+ |
 | `-E` re-spelling | Kept in a reduced form (cccc attributes dropped, standard ones follow `--std`, the rest print as `__attribute__`), so `-E` output feeds gcc and clang | done |
 | Self-hosting | Gone in m0 with `--use-system-headers`: cccc no longer compiles itself. Returns when the bundled C23 header set is complete enough to build cccc's own sources (`docs/selfhosting.md` is a stub until then) | m2+ |
-| Guest POSIX layer | Gone in m0: every POSIX header and native, `--posix-emulation`, `CCCC_HAS_NDBM`, canonical `_SC_*`/`_PC_*`/`SCHED_*` numbering, the SIGEV_THREAD/aio delivery path, and the non-C23 extras of the kept headers (`popen`, `getline`, `setenv`, `strtok_r`, `clock_gettime`, `sigaction`, `newlocale`, `posix_memalign`, `reallocarray`, `sigsetjmp`). Returns, if at all, as a library on the m1 seams. Async signals reduce to C `signal()`/`raise()`; the `SigSlot` mask/`SA_NODEFER` delivery code is left in `signal.c` and can go with the signal rework | m2+; signal code: 14 |
-| Sandbox probes | The `--sandbox` raw `syscall()` probe and the leaked-descriptor output-capture test are deleted: `syscall`, `socket`, `dup` and `bind` are not guest-callable. Landlock/seccomp enforcement itself stays; probe it from a library once the m1 seams exist | 13 |
-| POSIX constants in kept headers | `<errno.h>` still carries the POSIX `E*` codes, `<signal.h>` the POSIX `SIG*` numbers and `<time.h>`'s `struct tm` the `tm_gmtoff`/`tm_zone` members, all host values; C23 needs only `EDOM`/`EILSEQ`/`ERANGE`, six signals and neither member. The header rewrite decides; `<threads.h>` takes `thrd_busy`/`thrd_timedout`/`thrd_nomem` from `EBUSY`/`ETIMEDOUT`/`ENOMEM` today | 15 |
-| `-idirafter` demotion | `run_native_backend` demotes every bundled include directory to `-idirafter` so `-I./include` does not shadow the host headers a `#include_next` hand-off reaches. Only `errno.h`, `fenv.h`, `locale.h` and a few others hand off now; check whether the demotion, `cccc_bundled_include_dirs` and `find_cccc_bundled_header_path` can be simplified, or go with the header rewrite | 15 |
+| Guest POSIX layer | Gone in m0: every POSIX header and native, `--posix-emulation`, `CCCC_HAS_NDBM`, canonical `_SC_*`/`_PC_*`/`SCHED_*` numbering, the SIGEV_THREAD/aio delivery path, and the non-C23 extras of the kept headers (`popen`, `getline`, `setenv`, `strtok_r`, `clock_gettime`, `sigaction`, `newlocale`, `posix_memalign`, `reallocarray`, `sigsetjmp`). Returns, if at all, as a library on the m1 seams. Async signals reduce to C `signal()`/`raise()`; the `SigSlot` mask/`SA_NODEFER` delivery code is left in `signal.c` and can go with the signal rework | m2+; signal code: 15 |
+| Sandbox probes | The `--sandbox` raw `syscall()` probe and the leaked-descriptor output-capture test are deleted: `syscall`, `socket`, `dup` and `bind` are not guest-callable. Landlock/seccomp enforcement itself stays; probe it from a library once the m1 seams exist | 14 |
+| POSIX constants in kept headers | `<errno.h>` still carries the POSIX `E*` codes, `<signal.h>` the POSIX `SIG*` numbers and `<time.h>`'s `struct tm` the `tm_gmtoff`/`tm_zone` members, all host values; C23 needs only `EDOM`/`EILSEQ`/`ERANGE`, six signals and neither member. The header rewrite decides; `<threads.h>` takes `thrd_busy`/`thrd_timedout`/`thrd_nomem` from `EBUSY`/`ETIMEDOUT`/`ENOMEM` today | 16 |
+| `-idirafter` demotion | `run_native_backend` demotes every bundled include directory to `-idirafter` so `-I./include` does not shadow the host headers a `#include_next` hand-off reaches. Only `errno.h`, `fenv.h`, `locale.h` and a few others hand off now; check whether the demotion, `cccc_bundled_include_dirs` and `find_cccc_bundled_header_path` can be simplified, or go with the header rewrite | 16 |
 
 ## Seam inventory
 
@@ -116,10 +120,10 @@ Every place `src/core/` (and `src/stdlib/`) still reaches into `src/cccc/`, from
 | Seam | Edges | m1 item |
 |---|---|---|
 | VM runs tooling | `vm.c` calls `cc_debug_repl`, `debugger_check_breakpoint`, `debugger_check_watchpoint`, `debugger_init`, `debugger_run` (`debugger.c`) and `cccc_watch_pending`, `cc_watch_apply` (`reload.c`); `host_signal.c` calls `cc_debug_repl_host_fault` | step 10, Driver API |
-| Debugger address check | `dump.c` calls `cc_is_valid_vm_address`, defined in `debugger.c` | Step 10, Move to the VM when the debugger is split |
+| Debugger address check | `dump.c` calls `cc_is_valid_vm_address`, defined in `debugger.c` | step 10, moves to core with the debugger engine |
 | Preprocessor URLs | `preprocess.c` and `serialize_program.c` call `is_url` (`url_fetch.c`) | step 10, URL include as a reader or driver feature |
-| Test harness | `serialize_program.c` reads `ret_fields_pending` (`testing.c`) to emit the `--testing=native` harness | step 12, Test mode as a library |
-| Shared headers | `src/cccc.h` (5,139 lines) and `src/internal.h` stay in `src/` and carry comptime, debugger, test and watch state in `VirtualMachine`/`Compiler` (about 190 and 35 mentions); `internal.h` includes `comptime_policy.h`; `preprocess.c` and `std_table.c` include `cccc/reflection.h` | step 16, Header split |
+| Test harness | `serialize_program.c` reads `ret_fields_pending` (`testing.c`) to emit the `--testing=native` harness | step 13, Test mode as a library |
+| Shared headers | `src/cccc.h` (5,139 lines) and `src/internal.h` stay in `src/` and carry comptime, debugger, test and watch state in `VirtualMachine`/`Compiler` (about 190 and 35 mentions); `internal.h` includes `comptime_policy.h`; `preprocess.c` and `std_table.c` include `cccc/reflection.h` | step 17, Header split |
 
 Placed in core because core uses them: `wait_stop.h` (`exec.c`, `codegen_addr.c`) and `json.c` (`dump.c`; also serves `--ffi-decls`). `src/stdlib/`, `src/shims/` and `src/backtrace/` stay where they are and count as core.
 
