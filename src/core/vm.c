@@ -1695,6 +1695,16 @@ void cc_destroy(VirtualMachine *vm) {
     // insert); values are integers, arena-allocated, or freed separately.
     hashmap_deinit(&vm->compiler.included_headers);
 
+    // Provenance entries are malloc'd values under integer keys.
+    if (vm->provenance.buckets) {
+        for (int i = 0; i < vm->provenance.capacity; i++) {
+            HashEntry *entry = &vm->provenance.buckets[i];
+            if (entry->key && entry->key != (char *)-1)
+                free(entry->val);
+        }
+        hashmap_deinit(&vm->provenance);
+    }
+
     heap_alloc_destroy(vm->heap_alloc);
     vm->heap_alloc = NULL;
     free(vm->frame_allocs.ptrs);

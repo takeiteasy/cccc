@@ -2962,6 +2962,260 @@ static inline int op_DYNOBJSZ_fn(VirtualMachine *vm) {
     return 0;
 }
 
+// ========== Pointer checks ==========
+//
+// The VM heap block holding `ptr` (a base or interior pointer), with `ptr`'s
+// offset into it. False for an address outside the VM heap or one that starts
+// no live block. A block's bound is the bytes the allocation asked for.
+static bool heap_block_for_ptr(VirtualMachine *vm, long long ptr,
+                               HeapBlockInfo *b, size_t *off) {
+    if (ptr < (long long)vm->heap_seg || ptr >= (long long)vm->heap_end)
+        return false;
+    if (!heap_alloc_find(vm->heap_alloc, (void *)ptr, b))
+        return false;
+    *off = (size_t)(ptr - (long long)b->base);
+    return true;
+}
+
+static inline int op_CHKP3_fn(VirtualMachine *vm) {
+    // Format: [CHKP3] [rs:8|unused:56]
+    long long operands = cc_read_word(vm);
+    int       rs;
+    DECODE_R(operands, rs);
+    long long ptr = vm->regs[rs];
+
+    if (!(vm->flags & CCCC_POINTER_CHECKS))
+        return 0;
+
+    if (ptr == 0) {
+        printf("\n========== NULL POINTER DEREFERENCE ==========\n");
+        printf("Attempted to dereference NULL pointer\n");
+        printf("PC: 0x%llx (offset: %lld)\n", (long long)vm->pc,
+               (long long)vm->pc);
+        printf("============================================\n");
+        return -1;
+    }
+    return 0;
+}
+
+static inline int op_CHKA3_fn(VirtualMachine *vm) {
+    // Format: [CHKA3] [rs:8|unused:56] [alignment:64]
+    long long operands = cc_read_word(vm);
+    int       rs;
+    DECODE_R(operands, rs);
+    size_t    alignment = (size_t)cc_read_i64(vm);
+    long long ptr       = vm->regs[rs];
+
+    if (!(vm->flags & CCCC_ALIGNMENT_CHECKS))
+        return 0;
+    if (ptr == 0)
+        return 0; // CHKP3 reports NULL
+
+    if (alignment > 1 && ((unsigned long long)ptr % alignment) != 0) {
+        printf("\n========== ALIGNMENT ERROR ==========\n");
+        printf("Pointer is misaligned for type\n");
+        printf("Address:       0x%llx\n", ptr);
+        printf("Required alignment: %zu bytes\n", alignment);
+        printf("Current PC:    0x%llx (offset: %lld)\n", (long long)vm->pc,
+               (long long)vm->pc);
+        printf("=====================================\n");
+        return -1;
+    }
+    return 0;
+}
+
+// CHKB (`p + n`, and so `a[i]`) and CHKBN (`p - n`): the offset is added to or
+// subtracted from p's offset into its block. This is the pointer-formation half
+// of the bounds check: a result exactly one past the block's end is legal C to
+// form, so only a result before the start or past that end is an error. CHKD
+// is the dereference half.
+static inline int chkb_common(VirtualMachine *vm, int rs1, int rs2,
+                              bool is_sub) {
+    if (!(vm->flags & CCCC_BOUNDS_CHECKS))
+        return 0;
+
+    long long base          = vm->regs[rs1];
+    long long scaled_offset = vm->regs[rs2];
+
+    // The bound is checked against the offset from the block's own start, so a
+    // negative offset is only an error when it steps before the block (`p =
+    // q + 2; p[-1]` is valid, `p[-3]` is not).
+    HeapBlockInfo b;
+    size_t        base_off;
+    if (heap_block_for_ptr(vm, base, &b, &base_off)) {
+        long long eff = is_sub ? (long long)base_off - scaled_offset
+                               : (long long)base_off + scaled_offset;
+        if (eff < 0 || eff > (long long)b.requested) {
+            printf("\n========== ARRAY BOUNDS ERROR ==========\n");
+            printf("Array index out of bounds\n");
+            printf("Scaled offset: %lld bytes (base offset %zu)\n",
+                   scaled_offset, base_off);
+            printf("Array size:    %zu bytes\n", b.requested);
+            printf("Base address:  0x%llx\n", base);
+            printf("Allocated at PC offset: %lld\n", b.pc);
+            printf("PC: 0x%llx (offset: %lld)\n", (long long)vm->pc,
+                   (long long)vm->pc);
+            printf("=========================================\n");
+            return -1;
+        }
+    }
+    // A base outside the VM heap has no known bound here: a subscript over a
+    // fixed-size array is checked statically by CHKBS, and a negative offset
+    // from an arbitrary interior pointer is legal (`p--`).
+    return 0;
+}
+
+static inline int op_CHKB_fn(VirtualMachine *vm) {
+    // Format: [CHKB] [rs1:base, rs2:scaled_offset]
+    long long operands = cc_read_word(vm);
+    int       rs1, rs2;
+    DECODE_RR(operands, rs1, rs2);
+    return chkb_common(vm, rs1, rs2, false);
+}
+
+static inline int op_CHKBN_fn(VirtualMachine *vm) {
+    // Format: [CHKBN] [rs1:base, rs2:scaled_offset]
+    long long operands = cc_read_word(vm);
+    int       rs1, rs2;
+    DECODE_RR(operands, rs1, rs2);
+    return chkb_common(vm, rs1, rs2, true);
+}
+
+// The dereference half of the bounds check: traps when the access_size bytes at
+// regs[rs_addr] run past the block's end. Silent for NULL (CHKP3's job) and for
+// an address that is not in a live VM heap block, which has no bound to check.
+static inline int op_CHKD_fn(VirtualMachine *vm) {
+    // Format: [CHKD] [rs_addr:8|unused:8] [access_size:i64]
+    long long operands = cc_read_word(vm);
+    int       rs_addr, unused;
+    DECODE_RR(operands, rs_addr, unused);
+    (void)unused;
+    long long access_size = cc_read_i64(vm);
+
+    if (!(vm->flags & CCCC_BOUNDS_CHECKS))
+        return 0;
+
+    long long ptr = vm->regs[rs_addr];
+    if (ptr == 0)
+        return 0;
+
+    HeapBlockInfo b;
+    size_t        base_off;
+    if (!heap_block_for_ptr(vm, ptr, &b, &base_off))
+        return 0;
+
+    if ((long long)base_off + access_size > (long long)b.requested) {
+        printf("\n========== ARRAY BOUNDS ERROR ==========\n");
+        printf("Dereference out of bounds\n");
+        printf("Access offset: %zu bytes (accessing %lld bytes)\n", base_off,
+               access_size);
+        printf("Array size:    %zu bytes\n", b.requested);
+        printf("Base address:  0x%llx\n", ptr);
+        printf("Allocated at PC offset: %lld\n", b.pc);
+        printf("PC: 0x%llx (offset: %lld)\n", (long long)vm->pc,
+               (long long)vm->pc);
+        printf("=========================================\n");
+        return -1;
+    }
+    return 0;
+}
+
+// A scaled offset into a fixed-size array whose byte limit is known at compile
+// time, which CHKB cannot resolve for stack or global storage.
+static inline int op_CHKBS_fn(VirtualMachine *vm) {
+    // Format: [CHKBS] [rs_off:8|unused:8] [limit:i64]
+    long long operands = cc_read_word(vm);
+    int       rs_off, unused;
+    DECODE_RR(operands, rs_off, unused);
+    (void)unused;
+    long long limit = cc_read_i64(vm);
+
+    if (!(vm->flags & CCCC_BOUNDS_CHECKS))
+        return 0;
+
+    long long off = vm->regs[rs_off];
+    if (off < 0 || off > limit) {
+        printf("\n========== ARRAY BOUNDS ERROR ==========\n");
+        printf("Array index out of bounds\n");
+        printf("Scaled offset: %lld bytes\n", off);
+        printf("Largest valid offset: %lld bytes\n", limit);
+        printf("PC: 0x%llx (offset: %lld)\n", (long long)vm->pc,
+               (long long)vm->pc);
+        printf("=========================================\n");
+        return -1;
+    }
+    return 0;
+}
+
+// Pointer arithmetic against a recorded object (MARKP): `base +/- off` must
+// stay within [object base, object end], one past the end included. Only the
+// pointer `&obj` produced is recorded, so only arithmetic on it is checked: a
+// result carries no record, because an entry left behind by a returned frame
+// would be mistaken for a later pointer at the same address.
+static inline int op_CHKPA_fn(VirtualMachine *vm) {
+    // Format: [CHKPA] [rs1:base, rs2:scaled_offset | CHKPA_SUB]
+    long long operands = cc_read_word(vm);
+    int       rs1, rs2;
+    DECODE_RR(operands, rs1, rs2);
+    bool is_sub = (operands & CHKPA_SUB) != 0;
+
+    if (!(vm->flags & CCCC_INVALID_ARITH) ||
+        !(vm->flags & CCCC_PROVENANCE_TRACK))
+        return 0;
+
+    long long from = vm->regs[rs1];
+    if (from == 0)
+        return 0;
+    long long ptr = is_sub ? from - vm->regs[rs2] : from + vm->regs[rs2];
+
+    ProvenanceInfo *info =
+        (ProvenanceInfo *)hashmap_get_int(&vm->provenance, from);
+    if (info) {
+        long long end = info->base + (long long)info->size;
+        if (ptr < info->base || ptr > end) {
+            const char *origins[] = {"HEAP", "STACK", "GLOBAL"};
+            printf("\n========== INVALID POINTER ARITHMETIC ==========\n");
+            printf("Pointer arithmetic result outside object bounds\n");
+            printf("Origin:      %s\n", origins[info->origin_type]);
+            printf("Object base: 0x%llx\n", info->base);
+            printf("Object size: %zu bytes\n", info->size);
+            printf("Result ptr:  0x%llx\n", ptr);
+            printf("Offset:      %lld bytes from base\n", ptr - info->base);
+            printf("PC:          0x%llx (offset: %lld)\n", (long long)vm->pc,
+                   (long long)vm->pc);
+            printf("===============================================\n");
+            return -1;
+        }
+    }
+    return 0;
+}
+
+static inline int op_MARKP_fn(VirtualMachine *vm) {
+    // Format: [MARKP] [rs_ptr:8 | rs_base:8] [origin_type] [size:i64]
+    long long operands = cc_read_word(vm);
+    int       rs_ptr, rs_base;
+    DECODE_RR(operands, rs_ptr, rs_base);
+    int    origin_type = (int)cc_read_word(vm);
+    size_t size        = (size_t)cc_read_i64(vm);
+
+    if (!(vm->flags & CCCC_PROVENANCE_TRACK))
+        return 0;
+
+    long long       ptr  = vm->regs[rs_ptr];
+    long long       base = vm->regs[rs_base];
+
+    ProvenanceInfo *info = hashmap_get_int(&vm->provenance, ptr);
+    if (!info)
+        info = malloc(sizeof(ProvenanceInfo));
+    if (!info)
+        return 0;
+    info->origin_type = origin_type;
+    info->base        = base;
+    info->size        = size;
+    hashmap_put_int(&vm->provenance, ptr, info);
+    return 0;
+}
+
 static inline int op_HOLE_fn(VirtualMachine *vm) {
     printf("\nError: executed reclaimed code at PC %lld\n",
            (long long)vm->pc - 1);

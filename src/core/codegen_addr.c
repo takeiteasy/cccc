@@ -438,7 +438,8 @@ void cccc_default_asm_passthru(VirtualMachine *vm, Node *node) {
                 emit_store(vm, ty_ulong, r_p, r_t);
                 if (node_asm(node)->asm_ops[i].constraint[0] == '+') {
                     int r_v = alloc_temp_reg();
-                    emit_bitfield_load(vm, a->member, r_v, r_p);
+                    emit_bitfield_load(vm, a->member, r_v, r_p,
+                                       !addr_is_local_frame(vm, a));
                     emit_lea3_aligned(vm, r_t, slot, 0);
                     emit_store(vm, a->ty, r_v, r_t);
                     free_temp_reg(r_v);
@@ -492,7 +493,8 @@ void cccc_default_asm_passthru(VirtualMachine *vm, Node *node) {
         emit_load(vm, ty_ulong, r_p, r_t);
         emit_lea3_aligned(vm, r_t, base + n_ops + i, 0);
         emit_load(vm, a->ty, r_v, r_t);
-        emit_bitfield_store(vm, a->member, r_v, r_p);
+        emit_bitfield_store(vm, a->member, r_v, r_p,
+                            !addr_is_local_frame(vm, a));
         free_temp_reg(r_v);
         free_temp_reg(r_p);
         free_temp_reg(r_t);
@@ -712,6 +714,108 @@ bool is_simple_local_scalar(VirtualMachine *vm, Node *node) {
            !is_wide_bitint(node->ty);
 }
 
+// True iff gen_addr(node) is guaranteed to produce a bp-relative address of
+// the CURRENT function's own live frame: built entirely from a plain local's
+// frame offset, with no intervening pointer *value* load (captured-var
+// descriptor, static-link chain, by-pointer aggregate param, __block heap
+// wrapper, or an actual ND_DEREF). No pointer check can reject such an
+// address, so loads and stores through it skip them.
+//
+// An ND_DEREF is local only for a pointer arithmetic chain rooted in an array
+// object of this frame (`buf[i]`, `m[i][j]`, `s.arr[i]`), the debugger's own
+// frame-local derefs, and to_assign()'s `*tmp` of a local lvalue. A
+// pointer-typed base (`p[i]`) stays checked: only its runtime value says whose
+// frame it points into.
+static bool ptr_is_local_array_rooted(VirtualMachine *vm, Node *ptr) {
+    while (ptr &&
+           (ptr->kind == ND_ADD || ptr->kind == ND_SUB ||
+            (ptr->kind == ND_CAST && ptr->ty && ptr->ty->kind == TY_PTR)))
+        ptr = ptr->lhs;
+    return ptr && ptr->ty && ptr->ty->kind == TY_ARRAY &&
+           (ptr->kind == ND_VAR || ptr->kind == ND_MEMBER ||
+            ptr->kind == ND_DEREF) &&
+           addr_is_local_frame(vm, ptr);
+}
+
+bool addr_is_local_frame(VirtualMachine *vm, Node *node) {
+    // A malformed AST (e.g. an ND_MEMBER recovery node with a NULL lhs) must
+    // not crash codegen: false keeps the runtime check.
+    if (!node)
+        return false;
+    switch (node->kind) {
+        case ND_VAR: {
+            Obj *var = node->var;
+            if (var->is_function || !var->is_local || var->is_block_var)
+                return false;
+            Obj *current_fn = vm->compiler.current_fn;
+            if (current_fn && current_fn->is_block &&
+                find_capture_index(current_fn, var) >= 0)
+                return false;
+            if (belongs_to_outer_function(vm, current_fn, var))
+                return false;
+            if (var->is_param && param_slot_holds_pointer(var->ty))
+                return false;
+            return true;
+        }
+        case ND_VLA_PTR: // the hidden pointer slot of a non-param local VLA
+            return true;
+        case ND_MEMBER:
+            return addr_is_local_frame(vm, node->lhs);
+        case ND_COMMA:
+            return addr_is_local_frame(vm, node->rhs);
+        case ND_DEREF:
+            if (node->dbg_frame_local)
+                return true;
+            return node_chk(node)->rmw_lvalue
+                       ? addr_is_local_frame(vm, node_chk(node)->rmw_lvalue)
+                       : ptr_is_local_array_rooted(vm, node->lhs);
+        default:
+            return false;
+    }
+}
+
+static Node *peel_ptr_casts(Node *n) {
+    while (n && n->kind == ND_CAST && n->ty && n->ty->kind == TY_PTR)
+        n = n->lhs;
+    return n;
+}
+
+// Accessing an element through `m[i][j]` also requires row `m[i]` to exist, so
+// each enclosing row subscript is an access of the whole row.
+static void mark_row_accesses(Node *add) {
+    for (Node *row = peel_ptr_casts(add->lhs);
+         row && row->kind == ND_DEREF && row->ty && row->ty->kind == TY_ARRAY &&
+         row->lhs && row->lhs->kind == ND_ADD;
+         row = peel_ptr_casts(row->lhs->lhs))
+        row->lhs->deref_bytes = row->ty->size;
+}
+
+// Byte size of the fixed-size array a pointer-add is being formed over (the
+// pointer operand is the array object itself, decayed), or -1 when no static
+// bound applies: pointer values, unsized arrays, and a struct's trailing
+// array, which doubles as the flexible-array idiom (`char data[1]`).
+long long static_array_bound(Node *ptr) {
+    ptr = peel_ptr_casts(ptr);
+    if (!ptr || !ptr->ty || ptr->ty->kind != TY_ARRAY || ptr->ty->size <= 0)
+        return -1;
+    if (ptr->kind == ND_MEMBER) {
+        if (!ptr->member || !ptr->member->next)
+            return -1;
+    } else if (ptr->kind != ND_VAR && ptr->kind != ND_DEREF)
+        return -1;
+    return ptr->ty->size;
+}
+
+// Emit MARKP (mark provenance): rs_ptr and rs_base hold the pointer and its
+// allocation base.
+void emit_markp(VirtualMachine *vm, int rs_ptr, int rs_base, int origin_type,
+                size_t size) {
+    emit(vm, MARKP);
+    emit_word(vm, ENCODE_RR(rs_ptr, rs_base));
+    emit_word(vm, origin_type);
+    emit_i64(vm, (long long)size);
+}
+
 // Emit HMRK for a VLA-declaring block's heap-reclamation watermark (#981).
 void emit_hmrk(VirtualMachine *vm, int depth) {
     emit(vm, HMRK);
@@ -856,6 +960,12 @@ void gen_addr(VirtualMachine *vm, Node *node, int dest_reg) {
 
         case ND_DEREF:
             // Address of *ptr is just ptr
+            if (node->lhs->kind == ND_ADD && !node->no_deref_access &&
+                node->ty->kind != TY_ARRAY && node->ty->kind != TY_VLA &&
+                node->ty->kind != TY_FUNC) {
+                node->lhs->deref_bytes = node->ty->size;
+                mark_row_accesses(node->lhs);
+            }
             gen_expr(vm, node->lhs, dest_reg);
             return;
 
@@ -964,6 +1074,8 @@ void gen_complex_arg_ptr(VirtualMachine *vm, Node *arg, int addr_reg) {
     int       align_log = align_log_of(cc_effective_align(0, arg->ty->align));
     long long off       = alloc_aligned_temp(vm, arg->ty->size, align_log);
     emit_lea3_aligned(vm, addr_reg, off, align_log);
+    if (vm->flags & CCCC_POINTER_CHECKS)
+        emit_rr(vm, CHKP3, addr_reg, 0);
     emit_complex_store(vm, arg->ty, br, bi, addr_reg);
     free_temp_reg(bi);
     free_temp_reg(br);
@@ -1056,6 +1168,8 @@ void gen_complex_expr(VirtualMachine *vm, Node *node, int real_reg,
             int r_addr = alloc_temp_reg();
             gen_expr(vm, node, r_addr);
             mark_temp_reg_used(r_addr);
+            if (vm->flags & CCCC_POINTER_CHECKS)
+                emit_rr(vm, CHKP3, r_addr, 0);
             emit_complex_load(vm, node->ty, real_reg, imag_reg, r_addr);
             free_temp_reg(r_addr);
             return;

@@ -399,7 +399,17 @@ extern "C" {
     X(ADDC, 1)                                                                   \
     X(SUBC, 1)                                                                   \
     X(MULC, 1)                                                                   \
-    X(DIVC, 1)
+    X(DIVC, 1)                                                                   \
+    /* Pointer checks, emitted under --safety=bounds, uaf, types, dangling,      \
+       alignment, provenance and arith. */                                       \
+    X(CHKP3, 1) /* Check pointer validity: regs[rs] */                           \
+    X(CHKA3, 3) /* Check alignment: regs[rs], immediate alignment */             \
+    X(CHKB, 1)  /* Check `p + n` against p's allocation: [rs1:base, rs2:off] */  \
+    X(CHKBN, 1) /* Same for `p - n`: the offset is subtracted */                 \
+    X(CHKD, 3)  /* Check a dereference of regs[rs_addr] of access_size bytes */  \
+    X(CHKBS, 3) /* Check a scaled offset against a compile-time array bound */   \
+    X(CHKPA, 1) /* Check `p + n` / `p - n` against p's provenance: as CHKB */      \
+    X(MARKP, 4) /* Record provenance: [rs_ptr:8|rs_base:8] origin size */
 
 typedef uint32_t InstrWord;
 typedef uint32_t Pc;
@@ -1484,6 +1494,13 @@ typedef struct NodeCtl {
     int          init_start_index; // positional field/element index
 } NodeCtl;
 
+// On the synthesized `*tmp` derefs of to_assign()'s RMW desugar: the original
+// lvalue, so addr_is_local_frame() classifies by what the user wrote rather
+// than by the opaque temp.
+typedef struct NodeChk {
+    struct Node *rmw_lvalue;
+} NodeChk;
+
 // Atomic compare-and-swap and `op=` operators.
 typedef struct NodeAtom {
     struct Node *cas_addr;
@@ -1605,6 +1622,10 @@ struct Node {
     bool dbg_frame_local     : 1; // ND_DEREF the debugger builds for a
                                   // paused-frame local: skips the dangling
                                   // check a stale tag would trip
+    // Static array bounds check: an ND_DEREF under `&` only forms an address
+    // (no_deref_access); otherwise its pointer-add records the bytes accessed
+    // (deref_bytes) so the check rejects the one-past-the-end element.
+    bool no_deref_access : 1;
     // Serializer-only annotations on desugared nodes
     bool is_inc_dec_result : 1; // outer ND_CAST of a postfix `A++`/`A--`: a
                                 // discard context peels it
@@ -1618,6 +1639,7 @@ struct Node {
     // the op (0 = not one). The VM runs the CAS loop; the serializer emits the
     // host builtin instead when it accepts the operand.
     NodeKind     atomic_fetch_op;
+    int          deref_bytes;
 
     struct Node *next; // Next node
     Type  *ty;  /**< Resolved type of this node (after semantic analysis). */
@@ -1643,6 +1665,7 @@ struct Node {
     Type     *enum_source_ty;
 
     NodeCtl  *ctl;
+    NodeChk  *chk;
     NodeAtom *atom;
     NodeAsm  *asmx;
     NodeLit  *lit;
@@ -1650,10 +1673,11 @@ struct Node {
 };
 
 _Static_assert(sizeof(Node) <= 168,
-               "Node grew: put cold fields in a NodeCtl/NodeAtom/"
+               "Node grew: put cold fields in a NodeCtl/NodeChk/NodeAtom/"
                "NodeAsm/NodeLit/NodeMisc group");
 
 static const NodeCtl  node_ctl_none  = {0};
+static const NodeChk  node_chk_none  = {0};
 static const NodeAtom node_atom_none = {0};
 static const NodeAsm  node_asm_none  = {0};
 static const NodeLit  node_lit_none  = {0};
@@ -1664,12 +1688,14 @@ static const NodeMisc node_misc_none = {0};
         return n->field ? n->field : &fn##_none;                               \
     }
 NODE_GROUP_READER(node_ctl, ctl, NodeCtl)
+NODE_GROUP_READER(node_chk, chk, NodeChk)
 NODE_GROUP_READER(node_atom, atom, NodeAtom)
 NODE_GROUP_READER(node_asm, asmx, NodeAsm)
 NODE_GROUP_READER(node_lit, lit, NodeLit)
 NODE_GROUP_READER(node_misc, misc, NodeMisc)
 #undef NODE_GROUP_READER
 NodeCtl *node_ctl_mut(VirtualMachine *vm, Node *n);
+NodeChk *node_chk_mut(VirtualMachine *vm, Node *n);
 NodeAtom *node_atom_mut(VirtualMachine *vm, Node *n);
 NodeAsm *node_asm_mut(VirtualMachine *vm, Node *n);
 NodeLit *node_lit_mut(VirtualMachine *vm, Node *n);
@@ -2745,6 +2771,15 @@ typedef enum {
 
 /*! @brief The VM heap allocator (src/core/heap_alloc.c). */
 typedef struct HeapAlloc HeapAlloc;
+
+/*!
+ @brief Tracks pointer provenance (origin) for validation.
+*/
+typedef struct ProvenanceInfo {
+    int       origin_type; /**< Type of origin: 0=HEAP, 1=STACK, 2=GLOBAL. */
+    long long base;        /**< Base address of the original object. */
+    size_t    size;        /**< Size of the original object. */
+} ProvenanceInfo;
 
 /*!
  @brief Maps bytecode offsets to source file locations for debugger support.
@@ -4194,6 +4229,7 @@ struct VirtualMachine {
     // Race detection shadow map: address -> last thread that wrote without a
     // lock. Value is ThreadRecord* for worker threads or (void*)1 for main
     // thread.
+    HashMap provenance; // pointer -> ProvenanceInfo (--safety=provenance)
     HashMap race_shadow;
     // Atomic shadow map: address -> thread id that last accessed it atomically.
     // Used by check_race_access to detect non-atomic access to

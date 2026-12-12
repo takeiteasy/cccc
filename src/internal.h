@@ -222,6 +222,9 @@ static inline bool obj_is_inline_only(const Obj *fn) {
         rd = (operands) & 0xFF;                                                \
     } while (0)
 
+// CHKPA's operand-word bit for the `p - n` form (the RR bytes use 16 bits).
+#define CHKPA_SUB ((InstrWord)1 << 16)
+
 // LEA3 alignment field (#1137): log2(A/8) of the alignment the address is
 // rounded up to (0 = none, 1..3 = 16/32/64), above the rd byte of LEA3's
 // operand word.

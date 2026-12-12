@@ -61,8 +61,9 @@ static long long bitfield_mask(const Member *mem) {
 
 // Loads the bit-field at the container address in r_addr into dest, sign- or
 // zero-extended per the declared type. Narrow (<= 64-bit) fields only.
-void emit_bitfield_load(VirtualMachine *vm, Member *mem, int dest, int r_addr) {
-    emit_load(vm, mem->ty, dest, r_addr);
+void emit_bitfield_load(VirtualMachine *vm, Member *mem, int dest, int r_addr,
+                        bool dangling_check) {
+    emit_load_ex(vm, mem->ty, dest, r_addr, dangling_check);
 
     if (bitfield_is_unsigned(mem->ty)) {
         if (mem->bit_offset > 0)
@@ -77,11 +78,11 @@ void emit_bitfield_load(VirtualMachine *vm, Member *mem, int dest, int r_addr) {
 // Read-modify-write of the bit-field at the container address in r_addr with
 // the low bit_width bits of r_val. Narrow (<= 64-bit) fields only.
 void emit_bitfield_store(VirtualMachine *vm, Member *mem, int r_val,
-                         int r_addr) {
+                         int r_addr, bool dangling_check) {
     int       r_container = alloc_temp_reg();
     long long mask        = bitfield_mask(mem);
 
-    emit_load(vm, mem->ty, r_container, r_addr);
+    emit_load_ex(vm, mem->ty, r_container, r_addr, dangling_check);
     if (cg_opt_enabled(vm)) {
         emit_bfi(vm, r_container, r_container, r_val, mem->bit_offset,
                  mem->bit_width);
@@ -96,7 +97,7 @@ void emit_bitfield_store(VirtualMachine *vm, Member *mem, int r_val,
         emit_rrr(vm, OR3, r_container, r_container, r_new);
         free_temp_reg(r_new);
     }
-    emit_store(vm, mem->ty, r_container, r_addr);
+    emit_store_ex(vm, mem->ty, r_container, r_addr, dangling_check);
 
     free_temp_reg(r_container);
 }
@@ -321,7 +322,8 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                     // regs.
                     int r_addr = alloc_temp_reg();
                     gen_addr(vm, node, r_addr);
-                    emit_load(vm, node->ty, dest_reg, r_addr);
+                    emit_load_ex(vm, node->ty, dest_reg, r_addr,
+                                 !addr_is_local_frame(vm, node));
                     free_temp_reg(r_addr);
                 } else {
                     gen_addr(vm, node, dest_reg);
@@ -331,7 +333,8 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                         node->ty->kind != TY_STRUCT &&
                         node->ty->kind != TY_UNION &&
                         !is_wide_bitint(node->ty)) {
-                        emit_load(vm, node->ty, dest_reg, dest_reg);
+                        emit_load_ex(vm, node->ty, dest_reg, dest_reg,
+                                     !addr_is_local_frame(vm, node));
                     }
                 }
             }
@@ -361,7 +364,8 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
             if (node->ty->kind != TY_ARRAY && node->ty->kind != TY_STRUCT &&
                 node->ty->kind != TY_UNION && node->ty->kind != TY_FUNC &&
                 node->ty->kind != TY_VLA && !is_wide_bitint(node->ty)) {
-                emit_load(vm, node->ty, dest_reg, dest_reg);
+                emit_load_ex(vm, node->ty, dest_reg, dest_reg,
+                             !addr_is_local_frame(vm, node));
             }
             return;
         }
@@ -382,7 +386,17 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                 gen_expr(vm, node->lhs, dest_reg);
                 return;
             }
+            if (node->lhs->kind == ND_DEREF && !node->is_rmw_temp_addr)
+                node->lhs->no_deref_access = true;
             gen_addr(vm, node->lhs, dest_reg);
+            // Track an explicit `&local` for --safety=provenance.
+            if (node->lhs->kind == ND_VAR && node->lhs->var->is_local &&
+                !node->lhs->var->is_block_var && !node->rmw_addr_feeds_temp &&
+                (vm->flags & CCCC_PROVENANCE_TRACK)) {
+                size_t var_size =
+                    node->lhs->var->ty ? node->lhs->var->ty->size : 8;
+                emit_markp(vm, dest_reg, dest_reg, 1 /* STACK */, var_size);
+            }
             return;
 
         case ND_NEG:
@@ -683,6 +697,10 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                     emit_mov3(vm, REG_A2, r_rhs); // shift amount is scalar (A2)
                     emit_li3(vm, REG_A3, words);
                     emit_li3(vm, REG_A4, width);
+                    if (vm->flags & CCCC_POINTER_CHECKS) {
+                        emit_rr(vm, CHKP3, REG_A0, 0);
+                        emit_rr(vm, CHKP3, REG_A1, 0);
+                    }
                     emit_wide_op(vm, wide_opcode);
                     emit_lea3(vm, dest_reg, dst_offset);
                 } else if (is_cmp) {
@@ -733,6 +751,11 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                     emit_li3(vm, REG_A4, width);
                     if (node->kind == ND_DIV || node->kind == ND_MOD)
                         emit_li3(vm, REG_A5, is_signed ? 1 : 0);
+                    if (vm->flags & CCCC_POINTER_CHECKS) {
+                        emit_rr(vm, CHKP3, REG_A0, 0);
+                        emit_rr(vm, CHKP3, REG_A1, 0);
+                        emit_rr(vm, CHKP3, REG_A2, 0);
+                    }
                     emit_wide_op(vm, wide_opcode);
                     emit_lea3(vm, dest_reg, dst_offset);
                 }
@@ -845,6 +868,42 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                     default:
                         error("unsupported int op");
                 }
+                // Pointer add/sub: bounds check (CHKB/CHKBN) before the add,
+                // provenance check (CHKPA) after.
+                bool is_ptr_arith =
+                    (node->kind == ND_ADD || node->kind == ND_SUB) &&
+                    node->lhs->ty && node->lhs->ty->base;
+                // A pointer difference (`&a - &b`, an integer result) is also
+                // an ND_SUB with a pointer lhs, but its rhs is the
+                // subtrahend's address, not a scaled byte offset, so CHKB
+                // does not apply. `p - n` is told apart by the result being a
+                // pointer.
+                bool is_ptr_diff = node->kind == ND_SUB && node->lhs->ty &&
+                                   node->lhs->ty->base && node->ty &&
+                                   !node->ty->base;
+                if (is_ptr_arith && !is_ptr_diff &&
+                    (vm->flags & CCCC_BOUNDS_CHECKS))
+                    emit_rr(vm, node->kind == ND_SUB ? CHKBN : CHKB, r_lhs_op,
+                            r_rhs_op);
+                // A fixed-size array has a compile-time bound, which CHKB
+                // cannot resolve for stack/global storage.
+                long long array_bound = (is_ptr_arith && node->kind == ND_ADD &&
+                                         (vm->flags & CCCC_BOUNDS_CHECKS))
+                                            ? static_array_bound(node->lhs)
+                                            : -1;
+                if (array_bound >= node->deref_bytes && array_bound > 0)
+                    emit_rri(vm, CHKBS, r_rhs_op, 0,
+                             array_bound - node->deref_bytes);
+                // --safety=arith: the result must stay inside the object the
+                // pointer was recorded for (CHKPA also passes the record on).
+                if (is_ptr_arith && !is_ptr_diff &&
+                    (vm->flags & CCCC_INVALID_ARITH) &&
+                    (vm->flags & CCCC_PROVENANCE_TRACK)) {
+                    emit(vm, CHKPA);
+                    emit_word(vm, ENCODE_RR(r_lhs_op, r_rhs_op) |
+                                      (node->kind == ND_SUB ? CHKPA_SUB : 0));
+                }
+
                 // Unsigned 64-bit comparison: use dedicated ULT3/ULE3 opcodes.
                 // Shorter types (≤32-bit) are kept zero/sign-extended in 64-bit
                 // registers (see emit_int32_wrap) so SLT3/SLE3 already give the
@@ -936,6 +995,11 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                 int r_val = alloc_temp_reg();
                 emit_local_load(vm, ty_long, r_val, r_src_spill);
 
+                if (vm->flags & CCCC_POINTER_CHECKS) {
+                    mark_temp_reg_used(r_val);
+                    emit_rr(vm, CHKP3, r_dest, 0);
+                    emit_rr(vm, CHKP3, r_val, 0);
+                }
 
                 emit_mov3(vm, REG_A0, r_dest);
                 emit_mov3(vm, REG_A1, r_val);
@@ -986,6 +1050,28 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                     emit_local_load(vm, ty_long, r_reload, r_src_spill);
                     free_temp_reg(r_src);
                     r_src = r_reload;
+                }
+
+                // Struct/union/wide-_BitInt assignment reaches memory only
+                // through this MCPY, so it carries its own checks. A
+                // compile-time-known local-frame address needs none.
+                if (vm->flags & (CCCC_POINTER_CHECKS | CCCC_BOUNDS_CHECKS)) {
+                    mark_temp_reg_used(r_dest);
+                    mark_temp_reg_used(r_src);
+                    if (!addr_is_local_frame(vm, node->lhs)) {
+                        if (vm->flags & CCCC_POINTER_CHECKS)
+                            emit_rr(vm, CHKP3, r_dest, 0);
+                        if (vm->flags & CCCC_BOUNDS_CHECKS)
+                            emit_rri(vm, CHKD, r_dest, 0,
+                                     (long long)node->ty->size);
+                    }
+                    if (!addr_is_local_frame(vm, node->rhs)) {
+                        if (vm->flags & CCCC_POINTER_CHECKS)
+                            emit_rr(vm, CHKP3, r_src, 0);
+                        if (vm->flags & CCCC_BOUNDS_CHECKS)
+                            emit_rri(vm, CHKD, r_src, 0,
+                                     (long long)node->ty->size);
+                    }
                 }
 
                 // MCPY: REG_A0=dest, REG_A1=src, REG_A2=size
@@ -1068,14 +1154,16 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
             // Handle Bitfields specially (Read-Modify-Write)
             if (node->lhs->kind == ND_MEMBER &&
                 node->lhs->member->is_bitfield) {
-                emit_bitfield_store(vm, node->lhs->member, r_val, r_addr);
+                emit_bitfield_store(vm, node->lhs->member, r_val, r_addr,
+                                    !addr_is_local_frame(vm, node->lhs));
             } else if (lhs_fused) {
                 emit_local_store(vm, node->ty, r_val, node->lhs->var->offset);
             } else if (lhs_indexed) {
                 emit_store_indexed(vm, node->ty, r_val, &ix);
             } else {
                 // Standard store
-                emit_store(vm, node->ty, r_val, r_addr);
+                emit_store_ex(vm, node->ty, r_val, r_addr,
+                              !addr_is_local_frame(vm, node->lhs));
             }
 
             if (r_addr >= 0)
@@ -1133,6 +1221,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
             // address so it never aliases the value register the load targets.
             // Bitfields are always integer-typed, so temp_addr is only set on
             // the standard-member path below.
+            bool local_frame = addr_is_local_frame(vm, node);
             bool temp_addr = !node->member->is_bitfield && is_flonum(node->ty);
             int  r_addr    = temp_addr ? alloc_temp_reg() : dest_reg;
             gen_addr(vm, node, r_addr);
@@ -1165,16 +1254,18 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                     emit_li3(vm, REG_A3, mem->bit_width);
                     emit_li3(vm, REG_A4, words);
                     emit_li3(vm, REG_A5, mem->ty->is_unsigned ? 0 : 1);
+                    if (vm->flags & CCCC_POINTER_CHECKS)
+                        emit_rr(vm, CHKP3, REG_A1, 0);
                     emit_wide_helper(vm, "__cccc_bitfield_extract", 6);
                     emit_lea3(vm, dest_reg, dst_offset);
                 } else {
-                    emit_bitfield_load(vm, mem, dest_reg, r_addr);
+                    emit_bitfield_load(vm, mem, dest_reg, r_addr, !local_frame);
                 }
             } else {
                 // Standard member
                 if (node->ty->kind != TY_ARRAY && node->ty->kind != TY_STRUCT &&
                     node->ty->kind != TY_UNION) {
-                    emit_load(vm, node->ty, dest_reg, r_addr);
+                    emit_load_ex(vm, node->ty, dest_reg, r_addr, !local_frame);
                 }
             }
             if (temp_addr)
@@ -2596,6 +2687,11 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                 !is_flonum(base_ty)) {
                 long long width_enc =
                     ((long long)sz << 1) | (base_ty->is_unsigned ? 1 : 0);
+                // ALDR bypasses emit_load_ex, so it carries its own CHKD. No
+                // local-frame exemption: the operand is a pointer value, and
+                // CHKD no-ops for an address outside the VM heap anyway.
+                if (vm->flags & CCCC_BOUNDS_CHECKS)
+                    emit_rri(vm, CHKD, r_addr, 0, (long long)sz);
                 emit_rri(vm, ALDR, dest_reg, r_addr, width_enc);
             } else {
                 emit_load(vm, base_ty, dest_reg, r_addr);
@@ -2626,6 +2722,8 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                 !is_flonum(base_ty)) {
                 long long width_enc =
                     ((long long)sz << 1) | (base_ty->is_unsigned ? 1 : 0);
+                if (vm->flags & CCCC_BOUNDS_CHECKS)
+                    emit_rri(vm, CHKD, r_addr, 0, (long long)sz);
                 emit_rri(vm, ASTR, r_val, r_addr, width_enc);
             } else {
                 emit_store(vm, base_ty, r_val, r_addr);
@@ -2669,6 +2767,10 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
             long long width_enc =
                 ((long long)sz << 1) | (base_ty->is_unsigned ? 1 : 0);
             gen_operands_to_arg_regs(vm, (Node *[]){node->lhs, node->rhs}, 2);
+            // A standalone CHKD ahead of AXCHG: it leaves AXCHG's own operand
+            // word alone.
+            if (vm->flags & CCCC_BOUNDS_CHECKS)
+                emit_rri(vm, CHKD, REG_A0, 0, (long long)sz);
             emit_with_arg(vm, AXCHG, width_enc);
             // old value returned in REG_A0
             if (dest_reg != REG_A0)
@@ -2695,6 +2797,12 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                                                 node_atom(node)->cas_new},
                                      3);
 
+            // ACAS reads and writes through `expected` on failure, so both
+            // the object and `expected` are dereferenced.
+            if (vm->flags & CCCC_BOUNDS_CHECKS) {
+                emit_rri(vm, CHKD, REG_A0, 0, (long long)sz);
+                emit_rri(vm, CHKD, REG_A1, 0, (long long)sz);
+            }
             emit_with_arg(vm, ACAS, width_enc);
             // bool result in REG_A0
             if (dest_reg != REG_A0)
@@ -2878,8 +2986,11 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                         if (cap->is_param && param_slot_holds_pointer(cap->ty))
                             emit_rr(vm, LDR_D, r_val, r_val);
                     }
+                    // A slot of this frame is a known bp-relative address, so
+                    // only the static-chain case needs a pointer check.
                     if (!wide_copy)
-                        emit_load(vm, cap->ty, r_val, r_val);
+                        emit_load_ex(vm, cap->ty, r_val, r_val,
+                                     outer_owner != NULL);
                 } else {
                     // Global
                     emit_lda3(vm, r_val, cap->offset);
@@ -2896,6 +3007,11 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                 if (wide_copy) {
                     mark_temp_reg_used(r_val);
                     mark_temp_reg_used(r_cap_addr);
+                    // The destination is this call's own descriptor local, a
+                    // known frame address; only the source can be a pointer
+                    // chased through __static_link.
+                    if (vm->flags & CCCC_BOUNDS_CHECKS)
+                        emit_rri(vm, CHKD, r_val, 0, (long long)cap->ty->size);
                     emit_mov3(vm, REG_A0, r_cap_addr);
                     emit_mov3(vm, REG_A1, r_val);
                     emit_li3(vm, REG_A2, (long long)cap->ty->size);

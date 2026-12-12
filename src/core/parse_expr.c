@@ -423,11 +423,13 @@ static Node *to_assign_impl(VirtualMachine *vm, Node *binary, bool yield_old) {
             vm, ND_MEMBER,
             new_unary(vm, ND_DEREF, new_var_node(vm, var, tok), tok), tok);
         expr2->member          = binary->lhs->member;
+        node_chk_mut(vm, expr2->lhs)->rmw_lvalue = binary->lhs->lhs;
 
         Node *expr3            = new_unary(
             vm, ND_MEMBER,
             new_unary(vm, ND_DEREF, new_var_node(vm, var, tok), tok), tok);
         expr3->member          = binary->lhs->member;
+        node_chk_mut(vm, expr3->lhs)->rmw_lvalue = binary->lhs->lhs;
 
         Node *expr4            = new_binary(
             vm, ND_ASSIGN, expr2,
@@ -448,7 +450,10 @@ static Node *to_assign_impl(VirtualMachine *vm, Node *binary, bool yield_old) {
     Node *store_deref =
         new_unary(vm, ND_DEREF, new_var_node(vm, var, tok), tok);
 
+    node_chk_mut(vm, store_deref)->rmw_lvalue = binary->lhs;
+
     Node *load_deref = new_unary(vm, ND_DEREF, new_var_node(vm, var, tok), tok);
+    node_chk_mut(vm, load_deref)->rmw_lvalue = binary->lhs;
 
     Node *expr2            = new_binary(
         vm, ND_ASSIGN, store_deref,

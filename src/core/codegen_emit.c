@@ -454,6 +454,10 @@ void gen_wide_bitint_unary(VirtualMachine *vm, Node *node, int dest_reg,
     emit_mov3(vm, REG_A1, r_src);
     emit_li3(vm, REG_A2, words);
     emit_li3(vm, REG_A3, ty->bit_width);
+    if (vm->flags & CCCC_POINTER_CHECKS) {
+        emit_rr(vm, CHKP3, REG_A0, 0);
+        emit_rr(vm, CHKP3, REG_A1, 0);
+    }
     emit_wide_helper(vm, helper, 4);
     emit_lea3(vm, dest_reg, dst_offset);
     free_temp_reg(r_src);
@@ -486,6 +490,22 @@ void gen_cond_expr(VirtualMachine *vm, Node *node, int dest_reg) {
         emit_wide_helper(vm, "__cccc_bitint_nonzero", 2);
         emit_mov3(vm, dest_reg, REG_A0);
     }
+}
+
+// dangling_check false: rs_addr is a compile-time-known bp-relative local-frame
+// address (see addr_is_local_frame), which no pointer check could reject, so
+// none is emitted. Pass true for any address that could hold an arbitrary
+// pointer value.
+void emit_load_safety_checks(VirtualMachine *vm, Type *ty, int rs_addr,
+                             bool dangling_check) {
+    if (!dangling_check)
+        return;
+    if (vm->flags & CCCC_POINTER_CHECKS)
+        emit_rr(vm, CHKP3, rs_addr, 0);
+    if (vm->flags & CCCC_BOUNDS_CHECKS)
+        emit_rri(vm, CHKD, rs_addr, 0, (long long)ty->size);
+    if ((vm->flags & CCCC_ALIGNMENT_CHECKS) && ty->align > 1)
+        emit_ri(vm, CHKA3, rs_addr, ty->align);
 }
 
 // The fused indexed form of a plain load/store opcode.
@@ -533,9 +553,11 @@ static void emit_mem_rr(VirtualMachine *vm, int op, int rd, int rs_addr,
 }
 
 static void emit_load_impl(VirtualMachine *vm, Type *ty, int rd, int rs_addr,
-                           const IndexedRegs *ix) {
+                           bool dangling_check, const IndexedRegs *ix) {
     if (is_float16(ty))
         ty = ty_ushort;
+    if (!ix)
+        emit_load_safety_checks(vm, ty, rs_addr, dangling_check);
     if (ty->kind == TY_CHAR || ty->kind == TY_BOOL) {
         emit_mem_rr(vm, ty->is_unsigned || ty->kind == TY_BOOL ? LDR_UB : LDR_B,
                     rd, rs_addr, ix);
@@ -586,13 +608,18 @@ static void emit_load_impl(VirtualMachine *vm, Type *ty, int rd, int rs_addr,
     }
 }
 
-void emit_load(VirtualMachine *vm, Type *ty, int rd, int rs_addr) {
-    emit_load_impl(vm, ty, rd, rs_addr, NULL);
+void emit_load_ex(VirtualMachine *vm, Type *ty, int rd, int rs_addr,
+                  bool dangling_check) {
+    emit_load_impl(vm, ty, rd, rs_addr, dangling_check, NULL);
 }
 
 void emit_load_indexed(VirtualMachine *vm, Type *ty, int rd,
                        const IndexedRegs *ix) {
-    emit_load_impl(vm, ty, rd, -1, ix);
+    emit_load_impl(vm, ty, rd, -1, false, ix);
+}
+
+void emit_load(VirtualMachine *vm, Type *ty, int rd, int rs_addr) {
+    emit_load_ex(vm, ty, rd, rs_addr, true);
 }
 
 // Fused load from bp-relative local slot — replaces LEA3+LDR
@@ -684,11 +711,14 @@ void emit_local_store(VirtualMachine *vm, Type *ty, int rd_val,
     }
 }
 
-// Store operations based on type.
+// Store operations based on type. dangling_check: see emit_load_safety_checks.
 static void emit_store_impl(VirtualMachine *vm, Type *ty, int rd_val,
-                            int rs_addr, const IndexedRegs *ix) {
+                            int rs_addr, bool dangling_check,
+                            const IndexedRegs *ix) {
     if (is_float16(ty))
         ty = ty_ushort;
+    if (!ix)
+        emit_load_safety_checks(vm, ty, rs_addr, dangling_check);
     if (ty->kind == TY_CHAR || ty->kind == TY_BOOL) {
         emit_mem_rr(vm, STR_B, rd_val, rs_addr, ix);
     } else if (ty->kind == TY_SHORT) {
@@ -726,13 +756,18 @@ static void emit_store_impl(VirtualMachine *vm, Type *ty, int rd_val,
     }
 }
 
-void emit_store(VirtualMachine *vm, Type *ty, int rd_val, int rs_addr) {
-    emit_store_impl(vm, ty, rd_val, rs_addr, NULL);
+void emit_store_ex(VirtualMachine *vm, Type *ty, int rd_val, int rs_addr,
+                   bool dangling_check) {
+    emit_store_impl(vm, ty, rd_val, rs_addr, dangling_check, NULL);
 }
 
 void emit_store_indexed(VirtualMachine *vm, Type *ty, int rd_val,
                         const IndexedRegs *ix) {
-    emit_store_impl(vm, ty, rd_val, -1, ix);
+    emit_store_impl(vm, ty, rd_val, -1, false, ix);
+}
+
+void emit_store(VirtualMachine *vm, Type *ty, int rd_val, int rs_addr) {
+    emit_store_ex(vm, ty, rd_val, rs_addr, true);
 }
 
 // Truncate register to _BitInt(N) value semantics via shift pair.

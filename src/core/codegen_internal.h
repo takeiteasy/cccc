@@ -95,7 +95,7 @@ extern CleanupScopeEntry *g_cleanup_scope;
 #define CCCC_FUSION_UNSAFE_FLAGS                                               \
     (CCCC_POINTER_CHECKS | CCCC_TYPE_CHECKS | CCCC_OVERFLOW_CHECKS |           \
      CCCC_UNINIT_DETECTION | CCCC_STACK_INSTR | CCCC_PROVENANCE_TRACK |        \
-     CCCC_INVALID_ARITH)
+     CCCC_INVALID_ARITH | CCCC_ALIGNMENT_CHECKS)
 
 // Registers of a fused indexed access: base + index * scale + offset.
 typedef struct {
@@ -144,7 +144,13 @@ void patch_list_resolve(VirtualMachine *vm, PatchList *list, Pc target);
 // than the one that defines it, so each lost its `static` and gained a
 // prototype here. Defining file noted only where not obvious from the name.
 
+bool addr_is_local_frame(VirtualMachine *vm, Node *node);
 Obj *belongs_to_outer_function(VirtualMachine *vm, Obj *current_fn, Obj *var);
+void emit_load_safety_checks(VirtualMachine *vm, Type *ty, int rs_addr,
+                             bool dangling_check);
+long long static_array_bound(Node *ptr);
+void emit_markp(VirtualMachine *vm, int rs_ptr, int rs_base, int origin_type,
+                size_t size);
 void emit_static_chain_var_addr(VirtualMachine *vm, Obj *current_fn,
                                 Obj *owner_fn, Obj *var, int dest_reg);
 bool block_capture_needs_mcpy(Type *ty);
@@ -247,15 +253,20 @@ void emit_int32_wrap(VirtualMachine *vm, Type *ty, int reg);
 int checked_width(Type *ty);
 void emit_cleanups_to_depth(VirtualMachine *vm, int target_depth,
                             int seq_limit);
-void emit_bitfield_load(VirtualMachine *vm, Member *mem, int dest, int r_addr);
+void emit_bitfield_load(VirtualMachine *vm, Member *mem, int dest, int r_addr,
+                        bool dangling_check);
 void emit_bitfield_store(VirtualMachine *vm, Member *mem, int r_val,
-                         int r_addr);
+                         int r_addr, bool dangling_check);
 void emit_fmov3(VirtualMachine *vm, int rd, int rs);
 void emit_fround_f32(VirtualMachine *vm, int rd, int rs);
 void emit_frr(VirtualMachine *vm, int op, int rd, int rs1);
 void emit_frrr(VirtualMachine *vm, int op, int rd, int rs1, int rs2);
 void emit_hmrk(VirtualMachine *vm, int depth);
 void emit_hrel(VirtualMachine *vm, int depth);
+// With dangling_check false, no pointer check is emitted: the address is a
+// compile-time-known bp-relative one (see addr_is_local_frame).
+void emit_load_ex(VirtualMachine *vm, Type *ty, int rd, int rs_addr,
+                  bool dangling_check);
 void emit_load(VirtualMachine *vm, Type *ty, int rd, int rs_addr);
 void emit_load_indexed(VirtualMachine *vm, Type *ty, int rd,
                        const IndexedRegs *ix);
@@ -299,6 +310,8 @@ void emit_source_location(VirtualMachine *vm, Node *node);
 void emit_sparse_switch_tree(VirtualMachine *vm, SwitchCasePatch *cases, int lo,
                              int hi, int r_val, int r_cmp, bool is_unsigned,
                              PatchList *fail_patches);
+void emit_store_ex(VirtualMachine *vm, Type *ty, int rd_val, int rs_addr,
+                   bool dangling_check);
 void emit_store(VirtualMachine *vm, Type *ty, int rd_val, int rs_addr);
 void emit_wide_op(VirtualMachine *vm, int op);
 void emit_with_arg(VirtualMachine *vm, int instruction, long long arg);

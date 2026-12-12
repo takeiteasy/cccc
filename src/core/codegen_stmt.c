@@ -291,6 +291,8 @@ void gen_stmt(VirtualMachine *vm, Node *node) {
                     emit(vm, RETBUF);
                     int r_dest = alloc_temp_reg();
                     emit_mov3(vm, r_dest, REG_A0);
+                    if (vm->flags & CCCC_POINTER_CHECKS)
+                        emit_rr(vm, CHKP3, r_dest, 0);
                     emit_complex_store(vm, node->lhs->ty, br, bi, r_dest);
                     emit_mov3(vm, REG_A0, r_dest);
 
