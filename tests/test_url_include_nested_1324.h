@@ -8,5 +8,5 @@
 // survive formatting untouched.
 
 #ifdef __CCCC_HAS_CURL__
-#include "https://raw.githubusercontent.com/nothings/stb/master/stb_sprintf.h"
+#include "https://raw.githubusercontent.com/nothings/stb_sprintf/d9d1bb37d2ea313eb8a734452b178b2c27bbb951/stb_sprintf.h"
 #endif

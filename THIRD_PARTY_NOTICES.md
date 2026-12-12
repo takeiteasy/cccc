@@ -6,7 +6,7 @@ following third-party code; each notice is reproduced as its license requires.
 | Component | Used for | License |
 |---|---|---|
 | [chibicc](https://github.com/rui314/chibicc) | C frontend the parser descends from | MIT |
-| [stb_sprintf](https://github.com/nothings/stb) (`src/stdlib/stb_sprintf.h`) | C23 `*printf` family | MIT (or public domain) |
+| [stb_sprintf](https://github.com/nothings/stb_sprintf) (`src/stdlib/stb_sprintf.h`) | C23 `*printf` family | MIT (or public domain) |
 | [dmon](https://github.com/septag/dmon) (`vendor/dmon.h`) | `--watch` file watching | BSD 2-clause |
 | [tomlc17](https://github.com/cktan/tomlc17) (`vendor/tomlc17.c`, `vendor/tomlc17.h`) | Config file parsing | MIT |
 | SHA-256 from [libscrypt](https://github.com/technion/libscrypt) (`src/cccc/sha256.c`) | Pinning a trusted config by hash | BSD 2-clause |
