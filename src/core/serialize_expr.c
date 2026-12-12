@@ -1640,8 +1640,8 @@ static void serialize_opaque_bitfield_write(FILE *f, VirtualMachine *vm,
     Type   *ty  = m->ty;
     int     seq = ctx->wide_bitint_seq++;
     if (!node_is_lvalue(lhs->lhs, 0))
-        error("cccc: cannot serialize an assignment to a bit-field of a "
-              "non-lvalue in native mode\n\n1 error generated.");
+        serialize_fail(vm, node->tok, "cannot serialize an assignment to a "
+                       "bit-field of a non-lvalue in native mode");
     OpaqueBase ob = {lhs->lhs, seq, false};
     fprintf(f, "({ ");
     if (ty->size > 16)
@@ -2227,9 +2227,9 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
 
         case ND_ASSIGN:
             if (stores_through_host_opaque(ctx, node->lhs))
-                error("cccc: error: cannot serialize a non-zero initializer of a "
-                      "host-owned type in native mode: its layout is the "
-                      "host's, not cccc's");
+                serialize_fail(vm, node->tok, "cannot serialize a non-zero "
+                               "initializer of a host-owned type in native "
+                               "mode: its layout is the host's, not cccc's");
             serialize_assign_target(f, vm, ctx, node->lhs, node_prec);
             fprintf(f, " %s ", get_binary_op_str(node->kind));
             serialize_value_expr(f, vm, ctx, node->rhs, node_prec + 1);
@@ -2589,17 +2589,10 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                          node->lhs->var == vm->compiler.builtin_pc_to_source)
                     pc_builtin = "__builtin_pc_source_location";
                 if (pc_builtin) {
-                    if (node->tok)
-                        error_tok(vm, node->tok,
-                                  "%s cannot be serialized to C: it resolves a "
-                                  "VM bytecode offset via the VM's symbol "
-                                  "table, which does not exist natively",
-                                  pc_builtin);
-                    else
-                        error("cccc: %s cannot be serialized to C: it resolves "
-                              "a VM bytecode offset via the VM's symbol table, "
-                              "which does not exist natively",
-                              pc_builtin);
+                    serialize_fail(vm, node->tok, "%s cannot be serialized to "
+                                   "C: it resolves a VM bytecode offset via the "
+                                   "VM's symbol table, which does not exist "
+                                   "natively", pc_builtin);
                 }
             }
             // __builtin_alloca_with_align shares builtin_alloca's Obj; the
@@ -3122,28 +3115,17 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                 // function ever runs, so reaching here means one of those
                 // invariants was violated upstream; fail loudly instead of
                 // emitting a null expression.
-                if (node->tok)
-                    error_tok(vm, node->tok,
-                              "internal error: block literal is missing its "
-                              "descriptor local, function, or env struct at "
-                              "serialization time");
-                else
-                    error("cccc: internal error: block literal is missing its "
-                          "descriptor local, function, or env struct at "
-                          "serialization time");
+                serialize_fail(vm, node->tok, "internal error: block literal is "
+                               "missing its descriptor local, function, or env "
+                               "struct at serialization time");
                 break;
             }
             if (!ctx->current_fn) {
                 // A block literal's descriptor is a *local* -- there is no
                 // enclosing frame to hold one at file scope.
-                if (node->tok)
-                    error_tok(vm, node->tok,
-                              "a block literal cannot be serialized at file "
-                              "scope (its descriptor needs an enclosing "
-                              "function's frame)");
-                else
-                    error("cccc: a block literal cannot be serialized at file "
-                          "scope");
+                serialize_fail(vm, node->tok, "a block literal cannot be "
+                               "serialized at file scope (its descriptor needs "
+                               "an enclosing function's frame)");
             }
 
             const char *desc = node_misc(node)->block_desc_var->name;
@@ -3316,17 +3298,10 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             // an internal invariant violation, not user-writable input -- fail
             // loudly and name the kind rather than emitting a silently-dropped
             // comment.
-            if (node->tok)
-                error_tok(vm, node->tok,
-                          "internal error: %s reached the serializer "
-                          "unexpanded (should have been resolved during "
-                          "macro/comptime expansion)",
-                          cc_node_kind_name(node->kind));
-            else
-                error("cccc: internal error: %s reached the serializer "
-                      "unexpanded (should have been resolved during "
-                      "macro/comptime expansion)",
-                      cc_node_kind_name(node->kind));
+            serialize_fail(vm, node->tok, "internal error: %s reached the "
+                           "serializer unexpanded (should have been resolved "
+                           "during macro/comptime expansion)",
+                           cc_node_kind_name(node->kind));
             break;
 
         default:

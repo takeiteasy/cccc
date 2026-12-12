@@ -800,9 +800,9 @@ static void per_input_force_visit(Node *n, void *user) {
         return;
     Obj *prev = hashmap_get(&pi->forced, key);
     if (prev && prev != n->var)
-        error("cccc: static '%s' of a header is used by two inputs' replayed "
-              "bodies; -c=native cannot give each input its own copy",
-              n->var->name);
+        serialize_fail(pi->vm, n->tok, "static '%s' of a header is used by two "
+                       "inputs' replayed bodies; -c=native cannot give each "
+                       "input its own copy", n->var->name);
     hashmap_put(&pi->forced, key, n->var);
 }
 
@@ -3851,10 +3851,9 @@ static bool emit_url_include_rewrite(FILE *f, VirtualMachine *vm,
         // stream and returns before the URL fetch branch (and its
         // emit_include_paths registration) ever runs, so this can also mean
         // "never fetched at all".
-        error("cccc: URL #include was never resolved to a cache entry "
-              "(fetch failed, or the directive bypassed the normal fetch "
-              "path, e.g. an include in an emit block): %s",
-              line);
+        error_vm(vm, "URL #include was never resolved to a cache entry (fetch "
+                 "failed, or the directive bypassed the normal fetch path, e.g. "
+                 "an include in an emit block): %s", line);
     fprintf(f, "#include \"%s\"\n", resolved);
     return true;
 }

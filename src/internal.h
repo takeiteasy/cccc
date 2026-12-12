@@ -590,6 +590,8 @@ noreturn void error_at(VirtualMachine *vm, char *loc, char *fmt, ...)
     __attribute__((cold, format(printf, 3, 4)));
 noreturn void error_tok(VirtualMachine *vm, Token *tok, char *fmt, ...)
     __attribute__((cold, format(printf, 3, 4)));
+noreturn void error_vm(VirtualMachine *vm, char *fmt, ...)
+    __attribute__((cold, format(printf, 2, 3)));
 bool error_tok_recover(VirtualMachine *vm, Token *tok, char *fmt, ...)
     __attribute__((cold, format(printf, 3, 4)));
 void warn_at(VirtualMachine *vm, char *loc, CCCCWarning category, char *fmt,

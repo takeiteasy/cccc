@@ -1118,8 +1118,8 @@ static void serialize_reloc_init(FILE *f, VirtualMachine *vm,
                                  SerializeContext *ctx, Obj *var, Type *ty,
                                  Relocation *rel) {
     if (!rel->label || !*rel->label)
-        error("cccc: invalid relocation in initializer for global '%s'",
-              var->name);
+        serialize_fail(vm, var->tok, "invalid relocation in initializer for "
+                       "global '%s'", var->name);
 
     const char *target_name = *rel->label;
     Obj        *target      = serialize_find_global(vm, target_name);
@@ -1150,9 +1150,9 @@ static void serialize_reloc_init(FILE *f, VirtualMachine *vm,
         // loudly policy intact rather than deferring to the host's own,
         // less specific error.
         if (!label || !var_is_deferred_label_static(ctx, var))
-            error("cccc: cannot serialize initializer for global '%s' in "
-                  "native mode: unresolved relocation target '%s'",
-                  var->name, target_name);
+            serialize_fail(vm, var->tok, "cannot serialize initializer for "
+                           "global '%s' in native mode: unresolved relocation "
+                           "target '%s'", var->name, target_name);
         fprintf(f, "(");
         serialize_type(f, ctx, ty);
         fprintf(f, ")((char *)&&%s + %lld)", label->label,
@@ -1189,19 +1189,19 @@ static void serialize_reloc_init(FILE *f, VirtualMachine *vm,
     // walks) -- fail loudly rather than emit a reference to a symbol that
     // was never defined (#918's fail-loudly policy).
     if (target->name[0] == '.')
-        error("cccc: cannot serialize initializer for global '%s' in native "
-              "mode: relocation target '%s' was never assigned a valid name",
-              var->name, target_name);
+        serialize_fail(vm, var->tok, "cannot serialize initializer for global "
+                       "'%s' in native mode: relocation target '%s' was never "
+                       "assigned a valid name", var->name, target_name);
 
     if (rel->addend != 0 && target->ty &&
         type_layout_is_host_owned(ctx, target->ty, 0)) {
         char path[256] = "";
         if (!reloc_designator_path(target->ty, (long)rel->addend, path,
                                    sizeof path))
-            error("cccc: cannot serialize initializer for global '%s' in "
-                  "native mode: offset %lld into '%s' has no host-layout "
-                  "spelling",
-                  var->name, (long long)rel->addend, target->name);
+            serialize_fail(vm, var->tok, "cannot serialize initializer for "
+                           "global '%s' in native mode: offset %lld into '%s' "
+                           "has no host-layout spelling",
+                           var->name, (long long)rel->addend, target->name);
         fprintf(f, "(");
         serialize_type(f, ctx, ty);
         fprintf(f, ")&%s%s", target->name, path);
@@ -1255,16 +1255,15 @@ static void serialize_agg_member_list(FILE *f, VirtualMachine *vm,
             if (!largest || m->ty->size > largest->ty->size)
                 largest = m;
         if (!largest)
-            error("cccc: cannot serialize initializer for global '%s' in "
-                  "native mode: union has no members",
-                  var->name);
+            serialize_fail(vm, var->tok, "cannot serialize initializer for "
+                           "global '%s' in native mode: union has no members",
+                           var->name);
         for (int i = offset + largest->ty->size; i < offset + ty->size; i++)
             if (var->init_data[i] != 0 || serialize_find_reloc(var, i))
-                error("cccc: cannot serialize initializer for global '%s' "
-                      "in native mode: union's padding past its largest "
-                      "member is unexpectedly non-zero (internal "
-                      "inconsistency)",
-                      var->name);
+                serialize_fail(vm, var->tok, "cannot serialize initializer for "
+                               "global '%s' in native mode: union's padding "
+                               "past its largest member is unexpectedly "
+                               "non-zero (internal inconsistency)", var->name);
         if (largest->name) {
             if (!*first)
                 fprintf(f, ", ");
@@ -1313,10 +1312,9 @@ static void serialize_agg_member_list(FILE *f, VirtualMachine *vm,
             // object, so it's correct for any bit_offset/bit_width
             // combination, not just the wide case.
             if (m->bit_width > 128)
-                error("cccc: cannot serialize initializer for "
-                      "global '%s' in native mode: bitfield wider "
-                      "than 128 bits",
-                      var->name);
+                serialize_fail(vm, var->tok, "cannot serialize initializer for "
+                               "global '%s' in native mode: bitfield wider than "
+                               "128 bits", var->name);
             int               start = m->offset * 8 + m->bit_offset;
             unsigned __int128 bits  = 0;
             for (int i = 0; i < m->bit_width; i++) {
@@ -1447,9 +1445,8 @@ static void serialize_init_bytes(FILE *f, VirtualMachine *vm,
                                  SerializeContext *ctx, Obj *var, Type *ty,
                                  int offset) {
     if (!ty)
-        error("cccc: cannot serialize initializer for global '%s' in native "
-              "mode: unknown type",
-              var->name);
+        serialize_fail(vm, var->tok, "cannot serialize initializer for global "
+                       "'%s' in native mode: unknown type", var->name);
 
     // A decimal is not folded; its initializer is printed as written.
     if (offset == 0 && ty == var->ty && obj_init(var)->init_expr &&
@@ -1680,9 +1677,9 @@ static void serialize_init_bytes(FILE *f, VirtualMachine *vm,
     // fail loudly rather than guess (#918's whole point -- emitting a
     // plausible-but-wrong initializer is the bug class being fixed, not a
     // shape to reproduce for cases this function doesn't yet handle).
-    error("cccc: cannot serialize initializer for global '%s' in native "
-          "mode: unsupported initializer type (kind %d)",
-          var->name, ty->kind);
+    serialize_fail(vm, var->tok, "cannot serialize initializer for global '%s' "
+                   "in native mode: unsupported initializer type (kind %d)",
+                   var->name, ty->kind);
 }
 
 // Serialize global variable
@@ -1763,11 +1760,11 @@ static void serialize_reloc_patches(FILE *f, VirtualMachine *vm,
                                     SerializeContext *ctx, Obj *var,
                                     bool force_static) {
     if (var->is_tls || force_static)
-        error("cccc: cannot serialize initializer for global '%s' in native "
-              "mode: a pointer in a union or at a misaligned offset inside a "
-              "struct/union with a _BitInt(N>128) bit-field needs a "
-              "file-scope, non-thread-local global\n\n1 error generated.",
-              var->name);
+        serialize_fail(vm, var->tok, "cannot serialize initializer for global "
+                       "'%s' in native mode: a pointer in a union or at a "
+                       "misaligned offset inside a struct/union with a "
+                       "_BitInt(N>128) bit-field needs a file-scope, "
+                       "non-thread-local global", var->name);
     Type *void_ptr = pointer_to(vm, ty_void);
     if (!ctx->patch_seq)
         fprintf(f,

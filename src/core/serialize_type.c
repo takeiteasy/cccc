@@ -2840,11 +2840,10 @@ static void serialize_anon_aggregate(FILE *f, SerializeContext *ctx, Type *ty) {
     // problem: it always emits its own top-level, one-definition-per-line
     // statement.
     if (ty->pack_align)
-        error("cccc: an anonymous struct/union under #pragma pack(%d) has "
-              "no tag or typedef name -- give it one so its definition can "
-              "be emitted at file scope, wrapped in "
-              "#pragma pack(push, %d)/pop",
-              ty->pack_align, ty->pack_align);
+        error_vm(ctx->vm, "an anonymous struct/union under #pragma pack(%d) has "
+                 "no tag or typedef name -- give it one so its definition can "
+                 "be emitted at file scope, wrapped in #pragma pack(push, "
+                 "%d)/pop", ty->pack_align, ty->pack_align);
     fprintf(f, "%s {\n", ty->kind == TY_UNION ? "union" : "struct");
     serialize_aggregate_members(f, ctx, ty);
     fprintf(f, "}");
@@ -3180,9 +3179,8 @@ void serialize_type(FILE *f, SerializeContext *ctx, Type *ty) {
             // confusing failure. Fail immediately and name the kind instead, so
             // the next TypeKind added without a case here is caught at
             // implementation/test time rather than silently miscompiling.
-            error("cccc: internal error: no serializer case for TypeKind '%s' "
-                  "(kind %d)",
-                  cc_type_kind_name(ty->kind), ty->kind);
+            error_vm(ctx->vm, "internal error: no serializer case for TypeKind "
+                     "'%s' (kind %d)", cc_type_kind_name(ty->kind), ty->kind);
             break;
     }
 }

@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: a program that cannot be lowered to C reports the error at its source location where it has one, through the usual diagnostics; a comptime `RunNative` returns a failure status instead of ending the compile.
+
 - Changed: `RunNative` builds the program `UnitCompile` produced instead of compiling its sources again, so comptime code runs once, pass sources apply, and `#pragma cccc link` libraries are linked. `UnitNative(u)` compiles a unit for `RunNative` only, so it may use `_Decimal` and `_BitInt` wider than 128. `RunNative` takes `RunOptions` like `RunVM`: with options it builds in a forked child that writes its output to `stdout_path`/`stderr_path` and stops at `timeout_ms`.
 
 - Changed: a comptime call in an expression, a case label or an initializer is a compile error when the function has a parameter that is not `Node *`; such a parameter used to receive the argument's node pointer. An attribute handler must take `AttrTarget *` and then `Node *` parameters, checked where it is defined, and a member hook only `Node *` parameters, checked by `RegisterMemberHook`.

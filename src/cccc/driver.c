@@ -583,8 +583,6 @@ static int native_build_here(Program *p, const char *out) {
     vm->compiler.native_mode = true;
     vm->collect_errors       = true;
     vm->error_jmp_buf        = &jb;
-    // TODO(#258): the serializer's plain error() exits the process, past
-    // this guard.
     if (setjmp(jb))
         cc_print_all_errors(vm);
     else

@@ -343,6 +343,10 @@ const char *atomic_mo_name(uint8_t mo, int kind);
 // The success and failure names of a compare-and-swap; the failure order is
 // never stronger than the success order.
 void atomic_cas_mo_names(Node *cas, const char **succ, const char **fail);
+// An error at `tok`, or with no location when there is none.
+#define serialize_fail(vm, tok, ...)                                           \
+    ((tok) ? error_tok(vm, tok, __VA_ARGS__) : error_vm(vm, __VA_ARGS__))
+
 bool function_is_header_supplied(VirtualMachine *vm, SerializeContext *ctx,
                                  Obj *obj);
 bool gnu_inline_needs_body(Obj *fn);

@@ -724,6 +724,29 @@ void error_tok(VirtualMachine *vm, Token *tok, char *fmt, ...) {
     exit(1);
 }
 
+// An error with no source location.
+void error_vm(VirtualMachine *vm, char *fmt, ...) {
+    char    text[1024];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(text, sizeof text, fmt, ap);
+    va_end(ap);
+    if (vm && vm->compiler.diagnostic_json) {
+        fprintf(stderr, "{\"severity\":\"error\",\"file\":null,\"message\":\"");
+        print_escaped_string_fp(stderr, text);
+        fprintf(stderr, "\",\"option\":null}\n");
+    } else if (vm && (vm->error_jmp_buf || vm->collect_errors)) {
+        vm->error_message = arena_format(vm, "error: %s\n", text);
+        vm->error_text    = arena_strndup(vm, text, strlen(text));
+        collect_compile_error(vm, NULL, 0, 0);
+    } else {
+        fprintf(stderr, "error: %s\n", text);
+    }
+    if (vm && vm->error_jmp_buf)
+        jump_to_error_handler(vm);
+    exit(1);
+}
+
 // Error reporting with recovery support (Level 2)
 // Returns true if parsing should continue with recovery, false if max errors
 // hit
