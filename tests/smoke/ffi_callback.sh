@@ -353,3 +353,18 @@ C
 for _ in 1 2 3 4 5; do
     expect_exit 42 "$CCCC" --run -L . -l cb ticker.c
 done
+
+# A -l library does not replace cccc's own functions with its dependencies'
+# (glibc's thrd_create, reached through libcb's link to libc).
+cat >ownthreads.c <<'C'
+#include <threads.h>
+static int run(void *p) { return *(int *)p; }
+int main(void) {
+    int v = 42, r = 0;
+    thrd_t t;
+    thrd_create(&t, run, &v);
+    thrd_join(t, &r);
+    return r;
+}
+C
+expect_exit 42 "$CCCC" --run -L . -l cb ownthreads.c

@@ -7,6 +7,10 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: linking a library with `-l` no longer replaces cccc's own versions of standard functions with the ones the library depends on; on Linux a `-l` program using `thrd_create` crashed, and `thrd_yield` stopped letting other threads run.
+
+- Fixed: `thrd_yield` lets a thread waiting for its turn run before the caller continues, instead of often taking the turn straight back.
+
 - Added: a host library can call a callback from a thread of its own, such as a worker it starts and joins inside one call, or an event thread that fires later. The callback runs as a thread of the program with its own thread-local variables, and other threads run while the program waits in a call to the library.
 
 - Documented: callbacks made for a host library are kept for the life of the process, so a library may hold one indefinitely.

@@ -25,6 +25,7 @@
 #include <fenv.h>   // host fenv.h -- #832, cc_run()'s pre-execution reset
 #if !defined(_WIN32) && !defined(_WIN64)
 #include <pthread.h>
+#include <sched.h>
 #include <stdatomic.h>
 #endif
 
@@ -1229,6 +1230,7 @@ typedef struct {
     pthread_mutex_t mutex;
     pthread_t       owner; // valid while owned; read by any thread
     atomic_bool     owned;
+    atomic_int      waiting; // threads blocked taking it
 } Gil;
 
 static bool gil_held_by_caller(const VirtualMachine *vm) {
@@ -1328,11 +1330,13 @@ void cccc_gil_acquire(VirtualMachine *vm) {
 #if !defined(_WIN32) && !defined(_WIN64)
     Gil *gil = vm->gil_mutex;
     cccc_unwind_hold_begin();
+    atomic_fetch_add(&gil->waiting, 1);
     pthread_mutex_lock(&gil->mutex);
+    atomic_fetch_sub(&gil->waiting, 1);
     if (vm->gil_depth++ == 0) {
         __atomic_store_n(&gil->owner, pthread_self(), __ATOMIC_RELAXED);
         atomic_store(&gil->owned, true);
-        vm->gil_takes++;
+        __atomic_fetch_add(&vm->gil_takes, 1, __ATOMIC_RELEASE);
     }
     cccc_unwind_hold_end();
 #endif
@@ -1348,7 +1352,7 @@ bool cccc_gil_try_acquire(VirtualMachine *vm) {
     if (locked && vm->gil_depth++ == 0) {
         __atomic_store_n(&gil->owner, pthread_self(), __ATOMIC_RELAXED);
         atomic_store(&gil->owned, true);
-        vm->gil_takes++;
+        __atomic_fetch_add(&vm->gil_takes, 1, __ATOMIC_RELEASE);
     }
     cccc_unwind_hold_end();
     return locked;
@@ -1383,6 +1387,22 @@ static int gil_depth_of_caller(const VirtualMachine *vm) {
 
 bool cccc_gil_held(const VirtualMachine *vm) {
     return gil_depth_of_caller(vm) > 0;
+}
+
+// Gives the GIL, already released, to a thread waiting for it before the
+// caller takes it back: unlocking alone can hand the mutex straight back to
+// the caller every time.
+void cccc_gil_let_waiter_in(VirtualMachine *vm, unsigned takes) {
+#if !defined(_WIN32) && !defined(_WIN64)
+    Gil *gil = vm->gil_mutex;
+    do
+        sched_yield();
+    while (gil && atomic_load(&gil->waiting) &&
+           __atomic_load_n(&vm->gil_takes, __ATOMIC_ACQUIRE) == takes);
+#else
+    (void)vm;
+    (void)takes;
+#endif
 }
 
 bool cccc_main_enter(VirtualMachine *vm) {
@@ -2289,6 +2309,10 @@ int cc_dlopen(VirtualMachine *vm, const char *lib_path) {
             total_count--;
             continue;
         }
+        // A registered function keeps its own entry point: dlsym searches
+        // the library's dependencies too, and would swap a cccc wrapper
+        // (thrd_create) for libc's. A match still counts as resolved.
+        bool keep = !ff->is_dynamic_placeholder && ff->func_ptr;
 
 #ifdef _WIN32
         // Look up the symbol
@@ -2301,7 +2325,8 @@ int cc_dlopen(VirtualMachine *vm, const char *lib_path) {
                     "warning: failed to resolve symbol '%s': error code %lu\n",
                     ff->name, err);
         } else {
-            ff->func_ptr = func_ptr;
+            if (!keep)
+                ff->func_ptr = func_ptr;
             success_count++;
             if (vm->debug_vm)
                 printf("Resolved FFI function '%s' at %p\n", ff->name,
@@ -2320,7 +2345,8 @@ int cc_dlopen(VirtualMachine *vm, const char *lib_path) {
                 fprintf(stderr, "warning: failed to resolve symbol '%s': %s\n",
                         ff->name, error);
         } else {
-            ff->func_ptr = func_ptr;
+            if (!keep)
+                ff->func_ptr = func_ptr;
             success_count++;
             if (vm->debug_vm)
                 printf("Resolved FFI function '%s' at %p\n", ff->name,

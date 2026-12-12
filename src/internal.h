@@ -1568,6 +1568,9 @@ void cccc_gil_acquire(VirtualMachine *vm);
 void cccc_gil_release(VirtualMachine *vm);
 void cccc_gil_release_to(VirtualMachine *vm, int depth);
 bool cccc_gil_held(const VirtualMachine *vm);
+// After releasing the GIL with vm->gil_takes at `takes`: returns once no
+// thread waits for it, or one has taken it.
+void cccc_gil_let_waiter_in(VirtualMachine *vm, unsigned takes);
 bool cccc_gil_try_acquire(VirtualMachine *vm);
 // Brackets host-side work on a VM whose guest threads outlive it (a REPL
 // session): no thread runs inside, and main gets its execution state back.

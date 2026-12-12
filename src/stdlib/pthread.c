@@ -1106,11 +1106,13 @@ static long long wrap_thrd_yield(void) {
     // the multi-hour CI wedges this most likely explains.
     VirtualMachine *vm = current_vm();
     GilPause        caller_state;
-    if (vm)
-        save_and_release_gil(vm, &caller_state);
-    sched_yield();
-    if (vm)
-        acquire_and_restore_gil(vm, &caller_state);
+    if (!vm) {
+        sched_yield();
+        return 0;
+    }
+    save_and_release_gil(vm, &caller_state);
+    cccc_gil_let_waiter_in(vm, caller_state.gil_takes);
+    acquire_and_restore_gil(vm, &caller_state);
     return 0;
 }
 
