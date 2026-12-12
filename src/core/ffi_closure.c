@@ -188,7 +188,24 @@ static void *guest_closure(VirtualMachine *vm, long long fn_value,
         return NULL;
     }
     hashmap_put2(map, (const char *)&key, sizeof key, gc);
+    hashmap_put2(&vm->compiler.ffi_closure_codes, (const char *)&gc->code,
+                 sizeof gc->code, gc);
     return gc->code;
+}
+
+long long cc_ffi_closure_guest_fn(VirtualMachine *vm, long long value) {
+    void         *code = (void *)(intptr_t)value;
+    GuestClosure *gc   = hashmap_get2(&vm->compiler.ffi_closure_codes,
+                                      (const char *)&code, sizeof code);
+    return gc ? gc->fn_value : value;
+}
+
+Pc cc_guest_fn_entry(VirtualMachine *vm, long long value) {
+    Pc entry = cc_byte_offset_to_pc(value);
+    if (entry != CCCC_INVALID_PC && entry <= vm->text_ptr)
+        return entry;
+    long long fn = cc_ffi_closure_guest_fn(vm, value);
+    return fn == value ? CCCC_INVALID_PC : cc_byte_offset_to_pc(fn);
 }
 
 int cc_ffi_callback_arg(VirtualMachine *vm, long long value,
@@ -212,8 +229,7 @@ int cc_ffi_callback_arg(VirtualMachine *vm, long long value,
     }
     Pc entry = cc_byte_offset_to_pc(value);
     if (entry == 0 || entry == CCCC_INVALID_PC || entry > vm->text_ptr) {
-        // Already a host address. TODO(#246): a closure address the host
-        // hands back is called by the guest as a byte offset.
+        // Already a host address, a closure among them.
         *out = (void *)(intptr_t)value;
         return 0;
     }
@@ -256,4 +272,5 @@ static int retire_closure(char *key, int keylen, void *val, void *user_data) {
 void cc_ffi_closures_free(VirtualMachine *vm) {
     hashmap_foreach(&vm->compiler.ffi_closures, retire_closure, NULL);
     hashmap_deinit(&vm->compiler.ffi_closures);
+    hashmap_deinit(&vm->compiler.ffi_closure_codes);
 }

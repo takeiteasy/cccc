@@ -3693,6 +3693,7 @@ typedef struct Compiler {
     FfiCallback *ffi_callbacks; // interned callback prototypes (ffi_aggr.c)
     HashMap      ffi_closures;  // guest functions made host-callable
                                 // (ffi_closure.c)
+    HashMap      ffi_closure_codes; // the same closures by code address
 
     // Host data objects bound to undefined extern globals (LDHA3)
     HostData *cdata_table;

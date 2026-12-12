@@ -531,7 +531,7 @@ static long long wrap_pthread_create(long long threadp, long long start_fn,
     if (!vm || !threadp || !start_fn)
         return EINVAL;
 
-    Pc entry = cc_byte_offset_to_pc(start_fn);
+    Pc entry = cc_guest_fn_entry(vm, start_fn);
     if (entry == CCCC_INVALID_PC || entry > vm->text_ptr)
         return EINVAL;
 
@@ -866,7 +866,7 @@ static void call_tss_destructor_top_level(VirtualMachine *vm,
         cccc_gil_release(vm);
         return;
     }
-    Pc entry = cc_byte_offset_to_pc(destructor_value);
+    Pc entry = cc_guest_fn_entry(vm, destructor_value);
     if (entry == CCCC_INVALID_PC || entry > vm->text_ptr)
         return;
     cc_run_at1(vm, entry, arg);

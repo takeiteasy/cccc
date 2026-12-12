@@ -196,7 +196,9 @@ static SlotDesc describe_slot(VirtualMachine *vm, Type *ty, bool is_return) {
             break;
         case TY_FUNC:
         case TY_PTR:
-            if (!is_return && callback_type(ty)) {
+            // A returned closure maps back to the guest function it runs.
+            if (is_return ? ty->kind == TY_PTR && ty->base->kind == TY_FUNC
+                          : callback_type(ty) != NULL) {
                 d.type = &ffi_type_pointer;
                 d.kind = FFI_SLOT_CALLBACK;
             }

@@ -1316,6 +1316,11 @@ void cc_ffi_cif_cache_free(VirtualMachine *vm);
 int cc_ffi_callback_arg(VirtualMachine *vm, long long value,
                         const FfiCallback *proto, const char *passed_to,
                         void **out);
+// The guest function value a closure's code address wraps, else `value`.
+long long cc_ffi_closure_guest_fn(VirtualMachine *vm, long long value);
+// The entry of the guest function `value` names, a byte offset or a closure
+// handed back by the host; CCCC_INVALID_PC for anything else.
+Pc cc_guest_fn_entry(VirtualMachine *vm, long long value);
 // Reads and clears this thread's "a closure's guest function faulted" latch.
 bool cc_ffi_callback_take_fault(void);
 void cc_ffi_closures_free(VirtualMachine *vm);

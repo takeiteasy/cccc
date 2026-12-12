@@ -53,6 +53,11 @@ void fire_at_exit(void (*f)(int)) {
     stored = f;
     atexit(fire_stored);
 }
+static int (*handler)(int, int);
+void set_handler(int (*f)(int, int)) { handler = f; }
+int (*get_handler(void))(int, int) { return handler; }
+struct ops { int (*op)(int, int); };
+void fill_ops(struct ops *o) { o->op = handler; }
 C
 "$cc" -shared -fPIC -o libcb."$ext" lib.c -lpthread ||
     fail "cannot build the test library"
@@ -73,6 +78,10 @@ int apply_va(int, ...);
 int apply1(int (*)(int), int);
 void fire_on_thread(void (*)(int));
 void fire_at_exit(void (*)(int));
+void set_handler(int (*)(int, int));
+int (*get_handler(void))(int, int);
+struct ops { int (*op)(int, int); };
+void fill_ops(struct ops *);
 C
 
 cat >calls.c <<'C'
@@ -117,6 +126,12 @@ int main(void) {
     if (!v)
         apply_ii(escape, 40, 2);
     printf("%d\n", v);
+    set_handler(add);
+    int (*h)(int, int) = get_handler();
+    printf("%d %d\n", h == add, h(40, 2));
+    struct ops o;
+    fill_ops(&o);
+    printf("%d %d\n", o.op(30, 12), apply_ii(o.op, 40, 2));
     return 42;
 }
 C
@@ -133,6 +148,8 @@ cat >expected.txt <<'T'
 42
 42
 42
+1 42
+42 42
 T
 expect_exit 42 "$CCCC" --run -L . -l cb calls.c
 diff expected.txt out.txt >&2 || fail "VM callback results differ"

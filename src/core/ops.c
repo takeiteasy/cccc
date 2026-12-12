@@ -2094,7 +2094,9 @@ static inline int op_CALLN_fn(VirtualMachine *vm) {
         return -1;
     *--vm->sp = ret_addr;
     Pc target = cc_byte_offset_to_pc(target_value);
-    if (target == CCCC_INVALID_PC || target > vm->text_ptr) {
+    if (target == CCCC_INVALID_PC || target > vm->text_ptr)
+        target = cc_guest_fn_entry(vm, target_value);
+    if (target == CCCC_INVALID_PC) {
         printf("error: invalid indirect call target: %lld\n", target_value);
         return -1;
     }
@@ -3624,6 +3626,8 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
         if (vm->comptime_hooks)
             vm->comptime_hooks->ffi_result(vm, func_ptr, name, args,
                                            actual_nargs, &result);
+        if (sig && sig->ret_kind == FFI_SLOT_CALLBACK)
+            result = cc_ffi_closure_guest_fn(vm, result);
         vm->regs[REG_A0] = result;
     }
 
@@ -4211,7 +4215,7 @@ static inline int op_VRAISE_fn(VirtualMachine *vm) {
             vm->regs[REG_A0] = 0;
             return 0;
         case 2: { /* VM handler: push return address and jump to handler */
-            Pc target = cc_byte_offset_to_pc(slot->handler_fn);
+            Pc target = cc_guest_fn_entry(vm, slot->handler_fn);
             if (target == CCCC_INVALID_PC || target > vm->text_ptr) {
                 fprintf(stderr,
                         "error: invalid signal handler address for sig %d\n",

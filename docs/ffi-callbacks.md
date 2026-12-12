@@ -68,11 +68,27 @@ A runtime error inside the callback (a division by zero, a failed check) is
 reported and ends the program, as it would outside a callback. `longjmp` out
 of a callback works.
 
+## Callbacks the host hands back
+
+A callback the host returns or stores can be called again from your code:
+
+```c
+set_handler(add);
+int (*h)(int, int) = get_handler(); // from -l mylib
+h(40, 2);                           // runs add: 42
+```
+
+A host function whose return type is a function pointer gives back the
+function you passed, so `get_handler() == add` holds. A pointer read from
+memory the host filled (a struct field) is callable, but compares unequal
+to the original[^handback].
+
 ## Limitations
 
 - A function pointer reaches the host as a callback only when the argument's
   own type is a function pointer. One converted to `void *`, or stored in a
   struct or array that the host reads, arrives as a VM address and crashes
   when called.
-- A callback that the host hands back (`f = get_handler()`) cannot be called
-  from your code.
+
+[^handback]: The host holds a callback's own address. Only a typed return
+    is translated back to your function; memory the host writes is not.

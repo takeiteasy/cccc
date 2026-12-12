@@ -72,7 +72,7 @@ cccc_find_dynamic_library(VirtualMachine *vm, long long token, int *idx_out) {
     if (!vm)
         return NULL;
     for (int i = 0; i < vm->dynlib_count; i++) {
-        if (vm->dynlibs[i].token == (int)token && !vm->dynlibs[i].is_closed) {
+        if (vm->dynlibs[i].token == token && !vm->dynlibs[i].is_closed) {
             if (idx_out)
                 *idx_out = i;
             return &vm->dynlibs[i];
@@ -86,7 +86,7 @@ DynamicSymbol *cccc_find_dynamic_symbol(VirtualMachine *vm, long long token) {
         return NULL;
     for (int i = 0; i < vm->dynsym_count; i++) {
         DynamicSymbol *sym = &vm->dynsyms[i];
-        if (sym->token == (int)token && sym->is_live)
+        if (sym->token == token && sym->is_live)
             return sym;
     }
     return NULL;
@@ -655,7 +655,7 @@ dispatch:
                 continue; /* IGN */
             if (_slot->action == 2) {
                 /* VM handler: push return address and jump to handler */
-                Pc _target = cc_byte_offset_to_pc(_slot->handler_fn);
+                Pc _target = cc_guest_fn_entry(vm, _slot->handler_fn);
                 if (_target == CCCC_INVALID_PC || _target > vm->text_ptr) {
                     fprintf(stderr,
                             "error: invalid signal handler for sig %d\n", _sig);
@@ -2775,7 +2775,7 @@ int cccc_call_guest_callback(VirtualMachine *vm, long long fn_value,
 int cccc_call_guest_function(VirtualMachine *vm, long long fn_value,
                              const CcGuestArgs *a, long long *out_ival,
                              double *out_fval) {
-    Pc entry = cc_byte_offset_to_pc(fn_value);
+    Pc entry = cc_guest_fn_entry(vm, fn_value);
     if (entry == 0 || entry == CCCC_INVALID_PC || entry > vm->text_ptr)
         return -1;
 
@@ -2926,7 +2926,7 @@ static void cc_run_atexit_entries(VirtualMachine *vm) {
             cccc_gil_release(vm);
             continue;
         }
-        Pc entry = cc_byte_offset_to_pc(fn_value);
+        Pc entry = cc_guest_fn_entry(vm, fn_value);
         if (entry == 0 || entry == CCCC_INVALID_PC || entry > vm->text_ptr)
             continue;
         cc_run_at(vm, entry, 0, NULL);
