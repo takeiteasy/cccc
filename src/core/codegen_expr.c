@@ -393,6 +393,10 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
             gen_expr(vm, node->lhs, dest_reg);
             if (is_flonum(node->ty)) {
                 emit_frr(vm, fop_for_type(node->ty, FNEG3), dest_reg, dest_reg);
+            } else if ((vm->flags & CCCC_OVERFLOW_CHECKS) &&
+                       !node->ty->is_unsigned && !node->ty->base) {
+                emit_rrrs(vm, SUBC, dest_reg, REG_ZERO, dest_reg,
+                          checked_width(node->ty));
             } else {
                 emit_rr(vm, NEG3, dest_reg, dest_reg);
                 emit_int32_wrap(vm, node->ty, dest_reg);
@@ -790,18 +794,23 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                 }
 
                 int  op;
+                bool checked_arith = (vm->flags & CCCC_OVERFLOW_CHECKS) &&
+                                     !node->ty->is_unsigned &&
+                                     !(node->lhs->ty && node->lhs->ty->base);
                 switch (node->kind) {
                     case ND_ADD:
-                        op = ADD3;
+                        op = checked_arith ? ADDC : ADD3;
                         break;
                     case ND_SUB:
-                        op = SUB3;
+                        op = checked_arith ? SUBC : SUB3;
                         break;
                     case ND_MUL:
-                        op = MUL3;
+                        op = checked_arith ? MULC : MUL3;
                         break;
                     case ND_DIV:
-                        op = node->ty->is_unsigned ? UDIV3 : DIV3;
+                        op = node->ty->is_unsigned
+                                 ? UDIV3
+                                 : (checked_arith ? DIVC : DIV3);
                         break;
                     case ND_MOD:
                         op = node->ty->is_unsigned ? UMOD3 : MOD3;
@@ -848,7 +857,11 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                     op = (node->kind == ND_LT) ? ULT3 : ULE3;
                 }
 
-                emit_rrr(vm, op, dest_reg, r_lhs_op, r_rhs_op);
+                if (op == ADDC || op == SUBC || op == MULC || op == DIVC)
+                    emit_rrrs(vm, op, dest_reg, r_lhs_op, r_rhs_op,
+                              checked_width(node->ty));
+                else
+                    emit_rrr(vm, op, dest_reg, r_lhs_op, r_rhs_op);
 
                 if (node->ty->kind == TY_BITINT)
                     emit_bitint_trunc(vm, node->ty, dest_reg);

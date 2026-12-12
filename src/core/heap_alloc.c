@@ -46,6 +46,7 @@ typedef struct {
     uint32_t  fprev, fnext; // free list
     uint8_t   free;
     uint8_t   kind;
+    uint8_t   canary; // a rear canary follows the requested bytes
     size_t    requested;
     long long pc;
 } HeapRec;
@@ -256,6 +257,7 @@ void *heap_alloc_alloc(HeapAlloc *a, size_t bytes, size_t align, int kind,
     HeapRec *b   = &a->recs[id];
     b->requested = bytes;
     b->kind      = (uint8_t)kind;
+    b->canary    = 0;
     b->pc        = pc;
     a->rec_at[b->gran] = id;
     start_set(a, b->gran, true);
@@ -322,8 +324,32 @@ bool heap_alloc_find(HeapAlloc *a, const void *p, HeapBlockInfo *out) {
     out->size      = sz;
     out->requested = r->requested;
     out->kind      = r->kind;
+    out->canary    = r->canary;
     out->pc        = r->pc;
     return true;
+}
+
+void heap_alloc_set_canary(HeapAlloc *a, void *p, bool on) {
+    uint32_t id = live_at(a, p);
+    if (id)
+        a->recs[id].canary = on;
+}
+
+void heap_alloc_each(HeapAlloc *a,
+                     void (*fn)(const HeapBlockInfo *, void *), void *user) {
+    for (size_t w = 0; w <= a->total / 64; w++) {
+        for (uint64_t m = a->starts[w]; m; m &= m - 1) {
+            uint32_t g = (uint32_t)(w << 6) + (uint32_t)__builtin_ctzll(m);
+            HeapRec *r = &a->recs[a->rec_at[g]];
+            HeapBlockInfo info = {.base      = a->base + (size_t)g * GRAN,
+                                  .size      = (size_t)r->ngran * GRAN,
+                                  .requested = r->requested,
+                                  .kind      = r->kind,
+                                  .canary    = r->canary,
+                                  .pc        = r->pc};
+            fn(&info, user);
+        }
+    }
 }
 
 bool heap_alloc_resize(HeapAlloc *a, void *p, size_t bytes) {

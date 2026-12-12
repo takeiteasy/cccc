@@ -392,7 +392,14 @@ extern "C" {
     X(LDR_LOCAL_UB, 3)                                                           \
     X(LDR_LOCAL_UW, 3)                                                           \
     X(LDR_INDEX_UB, 3)                                                           \
-    X(LDR_INDEX_UW, 3)
+    X(LDR_INDEX_UW, 3)                                                           \
+    /* Checked signed arithmetic, emitted only under --safety=overflow:          \
+       [rd:8|rs1:8|rs2:8|width:8], width = signed bits of the operation's type;  \
+       a result outside it, or division by zero, is a runtime error. */          \
+    X(ADDC, 1)                                                                   \
+    X(SUBC, 1)                                                                   \
+    X(MULC, 1)                                                                   \
+    X(DIVC, 1)
 
 typedef uint32_t InstrWord;
 typedef uint32_t Pc;
@@ -456,6 +463,8 @@ typedef enum {
 
     CCCC_POINTER_SANITIZER =
         (CCCC_BOUNDS_CHECKS | CCCC_UAF_DETECTION | CCCC_TYPE_CHECKS),
+    CCCC_POINTER_CHECKS = (CCCC_UAF_DETECTION | CCCC_BOUNDS_CHECKS |
+                           CCCC_DANGLING_DETECT | CCCC_MEMORY_TAGGING),
     // Every detector; the VM heap is not one.
     CCCC_SAFETY_DETECTORS = 0x000FFFFF & ~CCCC_VM_HEAP,
     // The VM heap is switched on by these (their metadata lives in it).
@@ -4028,6 +4037,7 @@ struct VirtualMachine {
 
     // Runtime flags (bitwise combination of CCCCFlags)
     uint32_t  flags; // CCCCFlags bitfield for all safety and runtime features
+    long long stack_canary; // Canary written by the stack and heap canaries
     int in_vm_alloc; // Reentrancy guard: prevents HashMap from triggering VM
                      // heap recursion
 

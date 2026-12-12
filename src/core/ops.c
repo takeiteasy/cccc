@@ -89,6 +89,74 @@ static inline int op_DIV3_fn(VirtualMachine *vm) {
     return 0;
 }
 
+// Signed range of a `width`-bit operation (width 64 is the full register).
+static inline bool fits_signed_width(long long v, int width) {
+    if (width <= 0 || width >= 64)
+        return true;
+    int shift = 64 - width;
+    return (long long)((unsigned long long)v << shift) >> shift == v;
+}
+
+static int report_checked_overflow(VirtualMachine *vm, const char *what,
+                                   long long a, char op, long long b,
+                                   int width) {
+    printf("\n========== INTEGER OVERFLOW ==========\n");
+    printf("%s overflow detected\n", what);
+    printf("Operands: %lld %c %lld (%d-bit)\n", a, op, b, width);
+    printf("PC:       0x%llx (offset: %lld)\n", (long long)vm->pc,
+           (long long)vm->pc);
+    printf("======================================\n");
+    return -1;
+}
+
+// ADDC/SUBC/MULC/DIVC: [rd:8|rs1:8|rs2:8|width:8], width = signed bits of the
+// operation's type; the result must fit it.
+#define CHECKED_ARITH_OP(NAME, WHAT, SYM, BUILTIN)                             \
+    static inline int op_##NAME##_fn(VirtualMachine *vm) {                     \
+        long long operands = cc_read_word(vm);                                 \
+        int       rd, rs1, rs2, width;                                         \
+        DECODE_RRRS(operands, rd, rs1, rs2, width);                            \
+        long long a = vm->regs[rs1];                                           \
+        long long b = vm->regs[rs2];                                           \
+        long long result;                                                      \
+        if (BUILTIN(a, b, &result) || !fits_signed_width(result, width))       \
+            return report_checked_overflow(vm, WHAT, a, SYM, b, width);        \
+        if (rd != REG_ZERO)                                                    \
+            vm->regs[rd] = result;                                             \
+        return 0;                                                              \
+    }
+
+CHECKED_ARITH_OP(ADDC, "Addition", '+', __builtin_add_overflow)
+CHECKED_ARITH_OP(SUBC, "Subtraction", '-', __builtin_sub_overflow)
+CHECKED_ARITH_OP(MULC, "Multiplication", '*', __builtin_mul_overflow)
+
+static inline int op_DIVC_fn(VirtualMachine *vm) {
+    long long operands = cc_read_word(vm);
+    int       rd, rs1, rs2, width;
+    DECODE_RRRS(operands, rd, rs1, rs2, width);
+    long long a = vm->regs[rs1];
+    long long b = vm->regs[rs2];
+
+    if (b == 0) {
+        printf("\n========== DIVISION BY ZERO ==========\n");
+        printf("Attempted division by zero\n");
+        printf("Operands: %lld / 0\n", a);
+        printf("PC:       0x%llx (offset: %lld)\n", (long long)vm->pc,
+               (long long)vm->pc);
+        printf("======================================\n");
+        return -1;
+    }
+
+    // MIN / -1 does not fit: LLONG_MIN at 64 bits, -(2^(width-1)) narrower.
+    if (b == -1 &&
+        (a == LLONG_MIN || (width < 64 && !fits_signed_width(-a, width))))
+        return report_checked_overflow(vm, "Division", a, '/', b, width);
+
+    if (rd != REG_ZERO)
+        vm->regs[rd] = a / b;
+    return 0;
+}
+
 static inline int op_MOD3_fn(VirtualMachine *vm) {
     long long operands = cc_read_word(vm);
     int       rd, rs1, rs2;
@@ -2292,6 +2360,34 @@ static void frame_allocs_push(VirtualMachine *vm, void *ptr) {
 // scalar type (__int128), and what the host malloc gives.
 #define VM_HEAP_MIN_ALIGN 16
 
+// A heap canary is the 8 bytes after a block's requested bytes; the block's
+// rounding always leaves room for it.
+#define CANARY_BYTES sizeof(long long)
+
+// Sizes the block to `size` and writes the canary after it.
+static void heap_canary_arm(VirtualMachine *vm, void *ptr, size_t size) {
+    heap_alloc_resize(vm->heap_alloc, ptr, size);
+    heap_alloc_set_canary(vm->heap_alloc, ptr, true);
+    memcpy((char *)ptr + size, &vm->stack_canary, CANARY_BYTES);
+}
+
+// Reports (and returns true) when the canary after `b`'s bytes was overwritten.
+static bool heap_canary_corrupt(VirtualMachine *vm, const HeapBlockInfo *b) {
+    long long rear;
+    memcpy(&rear, b->base + b->requested, CANARY_BYTES);
+    if (rear == vm->stack_canary)
+        return false;
+    printf("\n========== HEAP CANARY CORRUPTED ==========\n");
+    printf("Rear canary overwritten: heap overflow past allocation at "
+           "0x%llx\n",
+           (long long)b->base);
+    printf("Allocation size: %zu bytes\n", b->requested);
+    printf("Expected: 0x%llx\n", vm->stack_canary);
+    printf("Found:    0x%llx\n", rear);
+    printf("===========================================\n");
+    return true;
+}
+
 // Allocates `requested_size` bytes aligned to `alignment` (a power of two the
 // caller has validated, at least VM_HEAP_MIN_ALIGN). `kind` marks what the
 // block is (AllocKind): anything other than ALLOC_KIND_USER is compiler-
@@ -2305,10 +2401,17 @@ static inline void *vm_heap_alloc_ex(VirtualMachine *vm,
                                      size_t alignment, AllocKind kind) {
     if (requested_size <= 0)
         return NULL;
-    void *ptr = heap_alloc_alloc(vm->heap_alloc, (size_t)requested_size,
-                                 alignment, kind,
-                                 vm->text_seg ? (long long)vm->pc : 0);
-    if (ptr && (kind == ALLOC_KIND_FRAME || kind == ALLOC_KIND_ALLOCA))
+    bool canary = kind == ALLOC_KIND_USER && (vm->flags & CCCC_HEAP_CANARIES);
+    void *ptr   = heap_alloc_alloc(
+        vm->heap_alloc, (size_t)requested_size + (canary ? CANARY_BYTES : 0),
+        alignment, kind, vm->text_seg ? (long long)vm->pc : 0);
+    if (!ptr)
+        return NULL;
+    if (canary)
+        heap_canary_arm(vm, ptr, (size_t)requested_size);
+    if (kind == ALLOC_KIND_USER && (vm->flags & CCCC_MEMORY_POISONING))
+        memset(ptr, 0xCD, (size_t)requested_size);
+    if (kind == ALLOC_KIND_FRAME || kind == ALLOC_KIND_ALLOCA)
         frame_allocs_push(vm, ptr);
     return ptr;
 }
@@ -2514,6 +2617,10 @@ int cccc_vm_heap_free(VirtualMachine *vm, void *ptr) {
         printf("===================================\n");
         return -1;
     }
+    if (info.canary && heap_canary_corrupt(vm, &info))
+        return -1;
+    if ((vm->flags & CCCC_MEMORY_POISONING) && info.kind == ALLOC_KIND_USER)
+        memset(info.base, 0xDD, info.requested);
     heap_alloc_free(vm->heap_alloc, ptr);
 
     if (vm->debug_vm) {
@@ -2676,13 +2783,33 @@ static void *vm_heap_realloc_block(VirtualMachine *vm, void *ptr,
         *invalid = cccc_vm_heap_free(vm, ptr) != 0;
         return NULL;
     }
-    if (heap_alloc_resize(vm->heap_alloc, ptr, (size_t)new_size))
+    if (old.canary && heap_canary_corrupt(vm, &old)) {
+        *invalid = true;
+        return NULL;
+    }
+    bool grows = (size_t)new_size > old.requested;
+    if (old.canary) {
+        if (heap_alloc_resize(vm->heap_alloc, ptr,
+                              (size_t)new_size + CANARY_BYTES)) {
+            heap_canary_arm(vm, ptr, (size_t)new_size);
+            if (grows && (vm->flags & CCCC_MEMORY_POISONING))
+                memset((char *)ptr + old.requested, 0xCD,
+                       (size_t)new_size - old.requested);
+            return ptr;
+        }
+    } else if (heap_alloc_resize(vm->heap_alloc, ptr, (size_t)new_size)) {
+        if (grows && (vm->flags & CCCC_MEMORY_POISONING))
+            memset((char *)ptr + old.requested, 0xCD,
+                   (size_t)new_size - old.requested);
         return ptr;
+    }
     void *new_ptr = vm_heap_alloc(vm, new_size, VM_HEAP_MIN_ALIGN);
     if (!new_ptr)
         return NULL;
     memcpy(new_ptr, ptr,
            old.requested < (size_t)new_size ? old.requested : (size_t)new_size);
+    if (vm->flags & CCCC_MEMORY_POISONING)
+        memset(ptr, 0xDD, old.requested);
     heap_alloc_free(vm->heap_alloc, ptr);
     return new_ptr;
 }
@@ -3522,6 +3649,144 @@ static void call_host(VirtualMachine *vm, CcHostCall *unlocked, ffi_cif *cif,
         cccc_host_call_end(vm, unlocked);
 }
 
+// #768: how many bytes are safe to read starting at `p`, or 0 if `p` isn't
+// inside any segment the VM knows the extent of. CCCC has no guest/host
+// address translation -- a guest pointer already *is* a host pointer  -- so this is a plain range check, mirroring
+// is_valid_vm_address (src/cccc/debugger.c). Checked in likely-hit order: data
+// segment (string literals), heap, then stack (a %s/vararg buffer could
+// technically be a local, though a *format string* living on the stack is
+// rare).
+static size_t fmt_readable_bound(VirtualMachine *vm, const char *p) {
+    if (cc_data_left(vm, p))
+        return cc_data_left(vm, p);
+    HeapBlockInfo block;
+    if (p >= vm->heap_seg && p < vm->heap_end &&
+        heap_alloc_find(vm->heap_alloc, p, &block))
+        return block.size - (size_t)(p - block.base);
+    char *stack_lo = (char *)vm->stack_seg;
+    char *stack_hi = (char *)vm->stack_seg + vm->poolsize;
+    if (p >= stack_lo && p < stack_hi)
+        return (size_t)(stack_hi - p);
+    return 0;
+}
+
+// --safety=format: the printf-family functions that take their arguments
+// directly, and the index of the format string among them.
+static const struct {
+    const char *name;
+    int         fmt_arg;
+} printf_family[] = {{"printf", 0},  {"fprintf", 1}, {"dprintf", 1},
+                     {"sprintf", 1}, {"snprintf", 2}};
+
+static int report_format_error(VirtualMachine *vm, const char *fn,
+                               const char *fmt, const char *what) {
+    printf("\n========== FORMAT STRING ERROR ==========\n");
+    printf("%s: %s\n", fn, what);
+    if (fmt)
+        printf("Format:   \"%s\"\n", fmt);
+    printf("PC:       0x%llx (offset: %lld)\n", (long long)vm->pc,
+           (long long)vm->pc);
+    printf("=========================================\n");
+    return -1;
+}
+
+// Checks a call to a printf-family function against its format string: the
+// format is a string, every conversion is a known one, `%n` is not used, the
+// call passes at least as many arguments as the format consumes, each
+// argument is the kind its conversion reads, and a `%s` argument is not NULL
+// or unterminated. A format or string argument whose extent the VM does not
+// know (host memory) is not checked. Returns -1 after reporting an error.
+static int ffi_format_check(VirtualMachine *vm, const char *name,
+                            const long long *args, int nargs,
+                            uint64_t double_arg_mask, uint64_t float_arg_mask) {
+    int fmt_arg = -1;
+    for (size_t i = 0; i < sizeof printf_family / sizeof *printf_family; i++)
+        if (!strcmp(name, printf_family[i].name))
+            fmt_arg = printf_family[i].fmt_arg;
+    if (fmt_arg < 0 || fmt_arg >= nargs)
+        return 0;
+
+    const char *fmt = (const char *)args[fmt_arg];
+    if (!fmt)
+        return report_format_error(vm, name, NULL, "format string is NULL");
+    size_t bound = fmt_readable_bound(vm, fmt);
+    if (!bound)
+        return 0;
+    if (!memchr(fmt, 0, bound))
+        return report_format_error(vm, name, NULL,
+                                   "format string is not terminated");
+
+    int next = fmt_arg + 1; // the argument the next conversion reads
+    for (const char *p = fmt; *p; p++) {
+        if (*p != '%')
+            continue;
+        if (*++p == '%')
+            continue;
+        while (*p && strchr("-+ #0'", *p))
+            p++;
+        for (int star = 0; star < 2; star++) {
+            if (star)
+                p += *p == '.';
+            if (*p == '*') {
+                if (next >= nargs)
+                    return report_format_error(
+                        vm, name, fmt,
+                        "format reads more arguments than the call passes");
+                if (next < 64 && ((double_arg_mask | float_arg_mask) >> next & 1))
+                    return report_format_error(
+                        vm, name, fmt, "'*' width or precision is not an int");
+                next++;
+                p++;
+            } else {
+                while (*p >= '0' && *p <= '9')
+                    p++;
+            }
+        }
+        while (*p && strchr("hlLqjzt", *p))
+            p++;
+        char conv = *p;
+        if (!conv)
+            return report_format_error(vm, name, fmt,
+                                       "format ends inside a conversion");
+        if (conv == 'n')
+            return report_format_error(
+                vm, name, fmt, "%n writes through a pointer argument");
+        bool is_float = strchr("eEfFgGaA", conv) != NULL;
+        if (!is_float && !strchr("diouxXcCsSpbBm", conv)) {
+            char what[48];
+            snprintf(what, sizeof what, "unknown conversion '%%%c'", conv);
+            return report_format_error(vm, name, fmt, what);
+        }
+        if (conv == 'm')
+            continue; // glibc: strerror(errno), takes no argument
+        if (next >= nargs)
+            return report_format_error(
+                vm, name, fmt,
+                "format reads more arguments than the call passes");
+        bool arg_float =
+            next < 64 && ((double_arg_mask | float_arg_mask) >> next & 1);
+        if (is_float != arg_float) {
+            char what[80];
+            snprintf(what, sizeof what,
+                     "'%%%c' is given %s argument", conv,
+                     arg_float ? "a floating-point" : "an integer or pointer");
+            return report_format_error(vm, name, fmt, what);
+        }
+        if (conv == 's') {
+            const char *str = (const char *)args[next];
+            if (!str)
+                return report_format_error(vm, name, fmt,
+                                           "'%s' is given a NULL pointer");
+            size_t sb = fmt_readable_bound(vm, str);
+            if (sb && !memchr(str, 0, sb))
+                return report_format_error(
+                    vm, name, fmt, "'%s' is given an unterminated string");
+        }
+        next++;
+    }
+    return 0;
+}
+
 int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
                               const char *name, long long *args,
                               int actual_nargs, uint64_t double_arg_mask,
@@ -3546,6 +3811,11 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
                                           actual_nargs))
             return -1;
     }
+
+    if (__builtin_expect(vm->flags & CCCC_FORMAT_STR_CHECKS, 0) && name &&
+        ffi_format_check(vm, name, args, actual_nargs, double_arg_mask,
+                         float_arg_mask))
+        return -1;
 
     FfiCifEntry *entry = cc_ffi_cif_get(
         vm, actual_nargs, num_fixed_args, is_variadic, double_arg_mask,
@@ -3845,27 +4115,6 @@ static const FfiShadowRule *ffi_shadow_classify(const char *name) {
             return &ffi_shadow_rules[i];
     }
     return NULL;
-}
-
-// #768: how many bytes are safe to read starting at `p`, or 0 if `p` isn't
-// inside any segment the VM knows the extent of. CCCC has no guest/host
-// address translation -- a guest pointer already *is* a host pointer  -- so this is a plain range check, mirroring
-// is_valid_vm_address (src/cccc/debugger.c). Checked in likely-hit order: data
-// segment (string literals), heap, then stack (a %s/vararg buffer could
-// technically be a local, though a *format string* living on the stack is
-// rare).
-static size_t fmt_readable_bound(VirtualMachine *vm, const char *p) {
-    if (cc_data_left(vm, p))
-        return cc_data_left(vm, p);
-    HeapBlockInfo block;
-    if (p >= vm->heap_seg && p < vm->heap_end &&
-        heap_alloc_find(vm->heap_alloc, p, &block))
-        return block.size - (size_t)(p - block.base);
-    char *stack_lo = (char *)vm->stack_seg;
-    char *stack_hi = (char *)vm->stack_seg + vm->poolsize;
-    if (p >= stack_lo && p < stack_hi)
-        return (size_t)(stack_hi - p);
-    return 0;
 }
 
 // #768: conservative %n scan -- true if `fmt` may contain a %n conversion,

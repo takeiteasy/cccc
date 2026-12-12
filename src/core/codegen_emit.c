@@ -165,6 +165,13 @@ Pc emit_rri(VirtualMachine *vm, int op, int rd, int rs, long long imm) {
     return emit_i64(vm, imm);
 }
 
+// 3 registers + an 8-bit scale: [OP] [rd:8|rs1:8|rs2:8|scale:8].
+void emit_rrrs(VirtualMachine *vm, int op, int rd, int rs1, int rs2,
+               int scale) {
+    emit_word(vm, op);
+    emit_word(vm, ENCODE_RRRS(rd, rs1, rs2, scale));
+}
+
 Pc emit_rrrs_i(VirtualMachine *vm, int op, int rd, int base, int index,
                int scale, long long offset) {
     emit_word(vm, op);
@@ -742,6 +749,10 @@ void emit_bitint_trunc(VirtualMachine *vm, Type *ty, int reg) {
 // Wrap a 32-bit int/enum arithmetic result to its width, so the 64-bit
 // register always holds the value the type denotes. The peephole drops the wrap
 // when nothing reads the upper half and fuses it into ADD/SUB/MUL/SHLI.
+int checked_width(Type *ty) {
+    return ty->kind == TY_BITINT ? ty->bit_width : ty->size * 8;
+}
+
 void emit_int32_wrap(VirtualMachine *vm, Type *ty, int reg) {
     if (ty->size == 4 && (ty->kind == TY_INT || ty->kind == TY_ENUM))
         emit_rr(vm, ty->is_unsigned ? ZX4 : SX4, reg, reg);
@@ -1005,7 +1016,8 @@ static Node *fold_index_constant(Node *index, int scale, long long *offset) {
 
 static bool match_indexed_addr(VirtualMachine *vm, Node *deref,
                                IndexedAddr *out) {
-    if (!deref || deref->kind != ND_DEREF || !indexed_type_ok(deref->ty))
+    if (!deref || deref->kind != ND_DEREF || !indexed_type_ok(deref->ty) ||
+        (vm->flags & CCCC_FUSION_UNSAFE_FLAGS))
         return false;
     Node *add = strip_ptr_casts(deref->lhs);
     if (!add || add->kind != ND_ADD)
@@ -1614,7 +1626,7 @@ bool gen_imm_operand_op(VirtualMachine *vm, Node *node, int dest_reg) {
 }
 
 bool gen_fused_muladd(VirtualMachine *vm, Node *node, int dest_reg) {
-    if (dest_reg == REG_ZERO ||
+    if (dest_reg == REG_ZERO || (vm->flags & CCCC_FUSION_UNSAFE_FLAGS) ||
         temp_regs_free() <= TEMP_REG_SPILL_THRESHOLD + 3 || !node->ty ||
         contains_funcall(node->lhs) || contains_funcall(node->rhs))
         return false;

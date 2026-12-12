@@ -1102,12 +1102,37 @@ int vm_stack_grow(VirtualMachine *vm, int slots_needed) {
 
 // ========== End segment helpers ==========
 
+static void leak_count(const HeapBlockInfo *b, void *n) {
+    if (b->kind == ALLOC_KIND_USER)
+        ++*(int *)n;
+}
+
+static void leak_print(const HeapBlockInfo *b, void *unused) {
+    (void)unused;
+    if (b->kind == ALLOC_KIND_USER)
+        printf("  0x%llx  %zu bytes  (alloc PC: %lld)\n", (long long)b->base,
+               b->requested, b->pc);
+}
+
+// Lists every user block still live, before the heap is released.
+static void report_leaks(VirtualMachine *vm) {
+    int count = 0;
+    heap_alloc_each(vm->heap_alloc, leak_count, &count);
+    if (!count)
+        return;
+    printf("\n========== MEMORY LEAK DETECTED ==========\n");
+    printf("%d allocation(s) not freed:\n", count);
+    heap_alloc_each(vm->heap_alloc, leak_print, NULL);
+    printf("==========================================\n");
+}
+
 void cc_init(VirtualMachine *vm, uint32_t flags) {
     // Zero-initialize the VM struct
     memset(vm, 0, sizeof(VirtualMachine));
 
     // Set runtime flags
-    vm->flags = flags;
+    vm->flags        = flags;
+    vm->stack_canary = STACK_CANARY;
 
     vm->compiler.parse_site = cc_parse_site_default;
     vm->comptime_hooks      = cc_comptime_hooks_default;
@@ -1613,7 +1638,9 @@ void cc_destroy(VirtualMachine *vm) {
     if (vm->comptime_hooks)
         vm->comptime_hooks->registry_free(vm);
 
-    // Report memory leaks before releasing segments
+    if ((vm->flags & CCCC_MEMORY_LEAK_DETECT) && vm->heap_alloc)
+        report_leaks(vm);
+
     // Release reserved virtual ranges (base pointers never moved)
     if (vm->text_seg)
         cccc_vm_release(vm->text_seg,

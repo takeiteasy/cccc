@@ -797,9 +797,11 @@ static bool body_calls_setjmp(Node *node) {
 }
 
 // The always-on bytecode optimisations (promotion, immediate operands, the
-// per-function peephole pass) stay off whenever an explicit debugger would
-// observe a local's frame slot or an instruction.
+// per-function peephole pass) stay off whenever a safety check or an explicit
+// debugger would observe a local's frame slot or an instruction.
 bool cg_opt_enabled(VirtualMachine *vm) {
+    if (vm->flags & CCCC_FUSION_UNSAFE_FLAGS)
+        return false;
     if ((vm->flags & CCCC_ENABLE_DEBUGGER) && !vm->dbg.crash_debug_auto)
         return false;
     return true;

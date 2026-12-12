@@ -89,6 +89,14 @@ extern CleanupScopeEntry *g_cleanup_scope;
 // Defined in codegen_regalloc.c, used from codegen_expr.c.
 #define TEMP_REG_SPILL_THRESHOLD 2
 
+// Flags that emit checks on the plain address / multiply / add paths. The
+// fused indexed and multiply-add opcodes skip those checks, so codegen fuses
+// only when none of these is set.
+#define CCCC_FUSION_UNSAFE_FLAGS                                               \
+    (CCCC_POINTER_CHECKS | CCCC_TYPE_CHECKS | CCCC_OVERFLOW_CHECKS |           \
+     CCCC_UNINIT_DETECTION | CCCC_STACK_INSTR | CCCC_PROVENANCE_TRACK |        \
+     CCCC_INVALID_ARITH)
+
 // Registers of a fused indexed access: base + index * scale + offset.
 typedef struct {
     int       base;
@@ -235,6 +243,8 @@ void emit_bitint_trunc(VirtualMachine *vm, Type *ty, int reg);
 int  cc_scalar_ext_code(Type *ty);
 void emit_normalize_scalar(VirtualMachine *vm, Type *ty, int reg);
 void emit_int32_wrap(VirtualMachine *vm, Type *ty, int reg);
+// Signed bit width a checked arithmetic opcode (ADDC etc.) tests for `ty`.
+int checked_width(Type *ty);
 void emit_cleanups_to_depth(VirtualMachine *vm, int target_depth,
                             int seq_limit);
 void emit_bitfield_load(VirtualMachine *vm, Member *mem, int dest, int r_addr);
@@ -279,6 +289,8 @@ void emit_pop3(VirtualMachine *vm, int rd);
 void emit_psh3(VirtualMachine *vm, int rs);
 void emit_rr(VirtualMachine *vm, int op, int rd, int rs1);
 void emit_rrr(VirtualMachine *vm, int op, int rd, int rs1, int rs2);
+void emit_rrrs(VirtualMachine *vm, int op, int rd, int rs1, int rs2,
+               int scale);
 void emit_bfi(VirtualMachine *vm, int rd, int rs1, int rs2, int off, int w);
 void emit_scope_cleanups(VirtualMachine *vm, CleanupScopeEntry *scope);
 void cleanup_range_open(VirtualMachine *vm, Obj *var);

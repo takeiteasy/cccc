@@ -154,12 +154,60 @@ static void reject(char *heap) {
     heap_alloc_destroy(a);
 }
 
+typedef struct {
+    int    n;
+    char  *bases[8];
+    size_t requested[8];
+    int    canaries;
+} Seen;
+
+static void see(const HeapBlockInfo *b, void *user) {
+    Seen *s = user;
+    if (s->n < 8) {
+        s->bases[s->n]     = b->base;
+        s->requested[s->n] = b->requested;
+    }
+    s->n++;
+    s->canaries += b->canary;
+}
+
+// heap_alloc_each visits live blocks lowest address first; the canary mark
+// follows a block through find and is gone once the block is freed.
+static void each(char *heap) {
+    HeapAlloc *a = heap_alloc_create(heap, HEAP_BYTES);
+    CHECK(a, "create");
+    char *p = heap_alloc_alloc(a, 10, 16, 0, 0);
+    char *q = heap_alloc_alloc(a, 40, 16, 0, 0);
+    char *r = heap_alloc_alloc(a, 7, 16, 0, 0);
+    CHECK(p && q && r, "alloc");
+    heap_alloc_set_canary(a, q, true);
+
+    Seen seen = {0};
+    heap_alloc_each(a, see, &seen);
+    CHECK(seen.n == 3 && seen.bases[0] == p && seen.bases[1] == q &&
+              seen.bases[2] == r && seen.requested[1] == 40 &&
+              seen.canaries == 1,
+          "each: %d blocks, %d canaries", seen.n, seen.canaries);
+
+    HeapBlockInfo info;
+    CHECK(heap_alloc_find(a, q + 5, &info) && info.canary, "find sees canary");
+    heap_alloc_free(a, q);
+    seen = (Seen){0};
+    heap_alloc_each(a, see, &seen);
+    CHECK(seen.n == 2 && seen.canaries == 0, "freed block is not visited");
+    q = heap_alloc_alloc(a, 40, 16, 0, 0);
+    CHECK(heap_alloc_find(a, q, &info) && !info.canary,
+          "a reused block starts without a canary mark");
+    heap_alloc_destroy(a);
+}
+
 int main(void) {
     char *heap = aligned_alloc(4096, HEAP_BYTES);
     if (!heap)
         return 2;
     churn(heap);
     reject(heap);
+    each(heap);
     free(heap);
     if (!failed)
         printf("PASS: heap_alloc\n");

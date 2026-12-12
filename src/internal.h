@@ -66,6 +66,9 @@
 #define CCCC_GIT_DESC ""
 #endif
 
+// Value of the stack and heap canaries (--safety=stack-canaries,heap-canaries).
+#define STACK_CANARY 0xDEADBEEFCAFEBABELL
+
 // A function whose body is emitted only when something calls it: `static
 // inline`, or a GNU `extern inline` definition (see Obj.is_gnu_inline).
 static inline bool obj_is_inline_only(const Obj *fn) {
@@ -1235,6 +1238,7 @@ typedef struct {
     size_t    size;      // bytes the block holds
     size_t    requested; // bytes the allocation asked for
     int       kind;      // AllocKind
+    bool      canary;    // a rear canary follows the requested bytes
     long long pc;        // text offset of the allocating instruction
 } HeapBlockInfo;
 
@@ -1251,6 +1255,11 @@ bool heap_alloc_free(HeapAlloc *a, void *p);
 bool heap_alloc_find(HeapAlloc *a, const void *p, HeapBlockInfo *out);
 // Keeps the block and records `bytes` as its size when it fits.
 bool heap_alloc_resize(HeapAlloc *a, void *p, size_t bytes);
+// Records that the live block at `p` carries a rear canary.
+void heap_alloc_set_canary(HeapAlloc *a, void *p, bool on);
+// Calls `fn` for every live block, lowest address first.
+void heap_alloc_each(HeapAlloc *a, void (*fn)(const HeapBlockInfo *, void *),
+                     void *user);
 
 // Grow the stack segment downward to accommodate 'slots_needed' more slots
 // below the current stack_base.  Updates stack_base on success.
