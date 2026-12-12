@@ -112,6 +112,11 @@ static const struct {
     {"build-cache", CFG_TRUST},
 
     // Everything else.
+    {"0", CFG_FREE},
+    {"1", CFG_FREE},
+    {"2", CFG_FREE},
+    {"3", CFG_FREE},
+    {"safety", CFG_FREE},
     {"verbose", CFG_FREE},
     {"v", CFG_FREE},
     {"no-preprocess", CFG_FREE},
@@ -182,6 +187,7 @@ static const struct {
 
 // Keys that may hold an array, each item becoming its own option.
 static const char *const list_keys[] = {
+    "safety",
     "define",
     "D",
     "undef",

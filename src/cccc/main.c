@@ -386,7 +386,24 @@ static void usage(const char *argv0, int exit_code) {
     printf("\t-V/--no-vm-heap             VM heap is on by default; pass -V to "
            "route malloc/free\n");
     printf("\t                             through the host allocator "
-           "instead\n");
+           "instead (not with -1..-3\n");
+    printf("\t                             or a detector that needs the "
+           "heap)\n");
+    printf("\nSafety (VM only):\n");
+    printf("\t-0..-3                      Safety level: none, basic, "
+           "standard, max (-1 and up\n");
+    printf("\t                             also use the VM heap)\n");
+    printf("\t   --safety=LIST            Comma-separated detectors added to "
+           "the level; -NAME\n");
+    printf("\t                             removes one: bounds, uaf, types, "
+           "uninit, overflow,\n");
+    printf("\t                             stack-canaries, heap-canaries, "
+           "leaks, stack,\n");
+    printf("\t                             stack-errors, dangling, alignment, "
+           "provenance,\n");
+    printf("\t                             arith, format, random-canaries, "
+           "poison, tagging, cfi;\n");
+    printf("\t                             pointers = bounds,uaf,types\n");
     printf("\nFFI Safety Options:\n");
     printf("\t   --ffi-allow=list       Allow only comma-separated native "
            "function names\n");
@@ -848,7 +865,7 @@ static const struct {
 // to hard error here; now they warn and continue, matching how a real C
 // compiler treats an option it can't honour).
 static uint32_t warn_ignored_vm_flags(uint32_t flags, const char *context) {
-    uint32_t relevant = 0;
+    uint32_t relevant = CCCC_SAFETY_DETECTORS;
     for (size_t i = 0;
          i < sizeof(ignored_vm_flag_names) / sizeof(ignored_vm_flag_names[0]);
          i++)
@@ -857,6 +874,13 @@ static uint32_t warn_ignored_vm_flags(uint32_t flags, const char *context) {
         return flags;
     fprintf(stderr, "warning: %s ignores VM runtime options (", context);
     bool first = true;
+    for (int b = 0; b < 20; b++) {
+        const char *n = (flags >> b) & 1 ? cc_safety_bit_name(1u << b) : NULL;
+        if (!n)
+            continue;
+        fprintf(stderr, "%s--safety=%s", first ? "" : ", ", n);
+        first = false;
+    }
     for (size_t i = 0;
          i < sizeof(ignored_vm_flag_names) / sizeof(ignored_vm_flag_names[0]);
          i++) {
@@ -956,6 +980,8 @@ int main(int argc, const char *argv[]) {
     bool vm_heap_disable_requested =
         false; // True if -V/--no-vm-heap was passed (now toggles the heap off)
                // (#665)
+    uint32_t cli_flags_mask = 0; // Safety bits named on the command line; they
+                                 // win over #pragma cccc config
     int   print_tokens        = 0;    // -p
     int   preprocess_only     = 0;    // -E
     int   dump_expanded_only  = 0;    // -m
@@ -1169,6 +1195,25 @@ int main(int argc, const char *argv[]) {
             case 'T': // --thread-safety
                 flags |= CCCC_THREAD_SAFETY;
                 break;
+            case '0':
+            case '1':
+            case '2':
+            case '3':
+                // A level replaces the detectors chosen so far.
+                flags = (flags & ~(uint32_t)CCCC_SAFETY_DETECTORS) |
+                        cc_safety_level_bits(opt - '0');
+                cli_flags_mask |= CCCC_SAFETY_DETECTORS;
+                break;
+            case 1012: { // --safety=LIST
+                char bad[64];
+                if (!cc_safety_apply_list(optarg, &flags, &cli_flags_mask, bad,
+                                          sizeof bad)) {
+                    fprintf(stderr, "error: unknown --safety detector '%s'\n",
+                            bad);
+                    usage(argv[0], 1);
+                }
+                break;
+            }
             case 'V':
                 // VM heap is on by default; -V/--no-vm-heap toggles it off.
                 vm_heap_disable_requested = true;
@@ -1654,8 +1699,19 @@ int main(int argc, const char *argv[]) {
         }
     }
 
-    if (vm_heap_disable_requested)
-        flags &= ~CCCC_VM_HEAP;
+    // Level 1 and up, and every detector that keeps its metadata in the VM
+    // heap, need it.
+    if (vm_heap_disable_requested) {
+        if (flags & CCCC_VM_HEAP_TRIGGERS & ~(uint32_t)CCCC_VM_HEAP) {
+            fprintf(stderr, "error: -V/--no-vm-heap cannot be combined with "
+                            "-1..-3 or a safety detector that needs the VM "
+                            "heap (bounds, uaf, types, heap-canaries, leaks, "
+                            "tagging)\n");
+            usage(argv[0], 1);
+        }
+        flags          &= ~CCCC_VM_HEAP;
+        cli_flags_mask |= CCCC_VM_HEAP;
+    }
 
     /* Remaining arguments are input files (positional, up to "--" if present)
      */
@@ -1916,6 +1972,11 @@ int main(int argc, const char *argv[]) {
         vm.dbg.frame_records_on = false; // restart/return need an explicit -g
     }
     vm.compiler.native_mode             = (compile_format == COMPILE_NATIVE);
+    vm.compiler.cli_flags_mask          = cli_flags_mask;
+    vm.compiler.vm_flags_ignored_in =
+        compile_format == COMPILE_NATIVE ? "-c=native"
+        : dump_expanded_only ? (emit_generated_only ? "-c=generated" : "-m")
+                             : NULL;
     // As GCC/clang: -O1 and above define __OPTIMIZE__.
     if (opt_level > 0)
         define_macro(&vm, "__OPTIMIZE__", "1");

@@ -421,7 +421,27 @@ typedef enum {
  Flags can be combined with bitwise OR.
 */
 typedef enum {
-    CCCC_VM_HEAP         = (1 << 17), // 0x00020000 - Force VM-managed heap
+    // Safety detectors (bits 0-19; `--safety=` names in src/core/safety.c)
+    CCCC_BOUNDS_CHECKS      = (1 << 0),
+    CCCC_UAF_DETECTION      = (1 << 1),
+    CCCC_TYPE_CHECKS        = (1 << 2),
+    CCCC_UNINIT_DETECTION   = (1 << 3),
+    CCCC_OVERFLOW_CHECKS    = (1 << 4),
+    CCCC_STACK_CANARIES     = (1 << 5),
+    CCCC_HEAP_CANARIES      = (1 << 6),
+    CCCC_MEMORY_LEAK_DETECT = (1 << 7),
+    CCCC_STACK_INSTR        = (1 << 8),
+    CCCC_DANGLING_DETECT    = (1 << 9),
+    CCCC_ALIGNMENT_CHECKS   = (1 << 10),
+    CCCC_PROVENANCE_TRACK   = (1 << 11),
+    CCCC_INVALID_ARITH      = (1 << 12),
+    CCCC_FORMAT_STR_CHECKS  = (1 << 13),
+    CCCC_RANDOM_CANARIES    = (1 << 14),
+    CCCC_MEMORY_POISONING   = (1 << 15),
+    CCCC_MEMORY_TAGGING     = (1 << 16),
+    CCCC_VM_HEAP            = (1 << 17), // 0x00020000 - Force VM-managed heap
+    CCCC_CFI                = (1 << 18),
+    CCCC_STACK_INSTR_ERRORS = (1 << 19),
     CCCC_ENABLE_DEBUGGER = (1 << 20), // 0x00100000 - Interactive debugger
     CCCC_THREAD_SAFETY = (1 << 21), // 0x00200000 - Threading safety diagnostics
     CCCC_NO_DEBUG_ON_CRASH =
@@ -433,6 +453,16 @@ typedef enum {
         (1 << 25),        // 0x02000000 - Abort on float division by zero
                           // (--trap-fp-divzero); IEEE-754 semantics (+-Inf/NaN)
                           // are the default and are not UB, so this is opt-in
+
+    CCCC_POINTER_SANITIZER =
+        (CCCC_BOUNDS_CHECKS | CCCC_UAF_DETECTION | CCCC_TYPE_CHECKS),
+    // Every detector; the VM heap is not one.
+    CCCC_SAFETY_DETECTORS = 0x000FFFFF & ~CCCC_VM_HEAP,
+    // The VM heap is switched on by these (their metadata lives in it).
+    CCCC_VM_HEAP_TRIGGERS =
+        (CCCC_VM_HEAP | CCCC_HEAP_CANARIES | CCCC_MEMORY_LEAK_DETECT |
+         CCCC_UAF_DETECTION | CCCC_BOUNDS_CHECKS | CCCC_TYPE_CHECKS |
+         CCCC_MEMORY_TAGGING),
 } CCCCFlags;
 
 /*!
@@ -3812,6 +3842,10 @@ typedef struct Compiler {
     bool        native_mode;       // True when compile_format == COMPILE_NATIVE
     bool        serializes_output; // -c=native, -m or -c=generated: the AST is
                                    // emitted as C, not run by the VM
+    const char *vm_flags_ignored_in; // "-c=native" and the like: the mode
+                                     // that makes #pragma cccc config a no-op
+    uint32_t    cli_flags_mask; // safety bits the command line named; the
+                                // pragma leaves them alone
     int   unevaluated;    // inside sizeof/_Alignof/typeof operand
 
     // Tail-call context (used during codegen for return f(args) TCO)

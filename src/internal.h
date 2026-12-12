@@ -1905,6 +1905,19 @@ extern VirtualMachine *__builtin_current_vm;
 // cc_inject_test_header's definition (src/cccc/testing.c) for the full contract.
 Token *cc_inject_test_header(VirtualMachine *vm);
 
+// safety.c: detector names and the -0..-3 levels.
+// The bits of detector `name` (`-` and `_` alike) or of a group such as
+// `pointers`; false for an unknown name.
+bool cc_safety_name_bits(const char *name, size_t len, uint32_t *bits);
+// What level 0..3 turns on, the VM heap included (0 for level 0).
+uint32_t cc_safety_level_bits(int level);
+// Applies a `--safety=` list ("uaf,-leaks") to *flags and adds the bits it
+// names to *named (may be NULL). On an unknown name, copies it to `bad`.
+bool cc_safety_apply_list(const char *list, uint32_t *flags, uint32_t *named,
+                          char *bad, size_t bad_size);
+// The name of the single-detector bit `bit`, or NULL.
+const char *cc_safety_bit_name(uint32_t bit);
+
 // preprocess.c — parse a whitespace-separated CLI-flag string (as allowed in
 // Parses a whitespace-separated CLI-flag string from
 // [[cccc::test(flags="...")]] into a CcTestFlagsDelta.  Supports safety

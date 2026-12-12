@@ -20,7 +20,7 @@
 #include "config.h"
 
 const char *const cccc_optstring =
-    "haI:L:D:U:o:c::dvgPEXSjJVCl:W:e:O::bt::Tmpn:rs:Awx:f:";
+    "0123haI:L:D:U:o:c::dvgPEXSjJVCl:W:e:O::bt::Tmpn:rs:Awx:f:";
 
 const struct option cccc_long_options[] = {
     {"help", no_argument, 0, 'h'},
@@ -38,6 +38,7 @@ const struct option cccc_long_options[] = {
     {"compile", optional_argument, 0, 'c'},
     {"debug", no_argument, 0, 'g'},
     {"deps-file", required_argument, 0, 1124},
+    {"safety", required_argument, 0, 1012},
     {"no-vm-heap", no_argument, 0, 'V'},
     {"no-comptime", no_argument, 0, 'C'},
     {"thread-safety", no_argument, 0, 'T'},

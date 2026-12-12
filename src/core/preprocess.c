@@ -5841,6 +5841,115 @@ static bool pragma_config_read_int(Token *tok, long *out) {
     return true;
 }
 
+// Reads a `true`/`false` identifier or `1`/`0` literal.
+static bool pragma_config_read_bool(Token *tok, bool *out) {
+    if (!tok)
+        return false;
+    if (tok->kind == TK_IDENT) {
+        if (equal(tok, "true") || equal(tok, "false")) {
+            *out = equal(tok, "true");
+            return true;
+        }
+        return false;
+    }
+    long v;
+    if (pragma_config_read_int(tok, &v) && (v == 0 || v == 1)) {
+        *out = v != 0;
+        return true;
+    }
+    return false;
+}
+
+// Sets or clears detector bits, unless the command line named them.
+static void pragma_config_set_bits(VirtualMachine *vm, Token *key,
+                                   uint32_t bits, bool enable) {
+    bits &= ~vm->compiler.cli_flags_mask;
+    if (enable) {
+        if ((bits & CCCC_VM_HEAP_TRIGGERS) && !(vm->flags & CCCC_VM_HEAP)) {
+            if (vm->compiler.cli_flags_mask & CCCC_VM_HEAP)
+                error_tok(vm, key,
+                          "#pragma cccc config: '%.*s' needs the VM heap, "
+                          "which -V turned off",
+                          (int)key->len, key->loc);
+            vm->flags |= CCCC_VM_HEAP;
+        }
+        vm->flags |= bits;
+    } else
+        vm->flags &= ~bits;
+}
+
+// Applies one `key [= value]` of `#pragma cccc config(...)`: `safety = 0..3`,
+// or a detector name (`-` spelled `_`) as a bare key or `= true/false`.
+static void pragma_config_apply(VirtualMachine *vm, Token *key, Token *value) {
+    if (vm->compiler.vm_flags_ignored_in)
+        warn_tok(vm, key, CCCC_WARN_IGNORED_FEATURES,
+                 "#pragma cccc config(%.*s) has no effect in %s mode "
+                 "-- it configures the VM only",
+                 (int)key->len, key->loc, vm->compiler.vm_flags_ignored_in);
+    if (equal(key, "safety")) {
+        long level = 0;
+        if (!value || !pragma_config_read_int(value, &level) || level < 0 ||
+            level > 3)
+            error_tok(
+                vm, value ? value : key,
+                "#pragma cccc config: 'safety' requires an integer value 0..3");
+        if (vm->compiler.vm_flags_ignored_in)
+            return;
+        uint32_t keep = vm->compiler.cli_flags_mask;
+        vm->flags     = (vm->flags & (~(uint32_t)CCCC_SAFETY_DETECTORS | keep));
+        pragma_config_set_bits(vm, key, cc_safety_level_bits((int)level), true);
+        return;
+    }
+    uint32_t bits;
+    if (!cc_safety_name_bits(key->loc, key->len, &bits))
+        error_tok(vm, key, "#pragma cccc config: unknown option '%.*s'",
+                  (int)key->len, key->loc);
+    bool enable = true; // a bare key is `= true`
+    if (value && !pragma_config_read_bool(value, &enable))
+        error_tok(vm, value,
+                  "#pragma cccc config: '%.*s' requires a boolean value "
+                  "(true/false)",
+                  (int)key->len, key->loc);
+    if (!vm->compiler.vm_flags_ignored_in)
+        pragma_config_set_bits(vm, key, bits, enable);
+}
+
+// Parses `config ( key [= value] (, key [= value])* )`; `sub` is the "config"
+// token.
+static Token *handle_pragma_config(VirtualMachine *vm, Token *sub) {
+    Token *p = sub->next;
+    if (!p || p->at_bol || !equal(p, "("))
+        error_tok(vm, p && !p->at_bol && p->kind != TK_EOF ? p : sub,
+                  "expected '(' after '#pragma cccc config'");
+    p = p->next;
+    if (equal(p, ")"))
+        error_tok(vm, p, "#pragma cccc config requires at least one option");
+    for (;;) {
+        if (!p || p->kind != TK_IDENT)
+            error_tok(vm, p && p->kind != TK_EOF ? p : sub,
+                      "expected an option name in '#pragma cccc config'");
+        Token *key   = p;
+        Token *value = NULL;
+        p            = p->next;
+        if (equal(p, "=")) {
+            value = p->next;
+            p     = value ? value->next : NULL;
+        }
+        pragma_config_apply(vm, key, value);
+        if (equal(p, ",")) {
+            p = p->next;
+            continue;
+        }
+        if (equal(p, ")")) {
+            p = p->next;
+            break;
+        }
+        error_tok(vm, p && p->kind != TK_EOF ? p : key,
+                  "expected ',' or ')' in '#pragma cccc config'");
+    }
+    return skip_line(vm, p);
+}
+
 // Parses `link ( "name" (, "name")* )` and queues each string for FFI
 // library resolution alongside -l/--library (#357). `sub` is the "link" token.
 static Token *handle_pragma_link(VirtualMachine *vm, Token *sub) {
@@ -6297,6 +6406,11 @@ static Token *pragma_reader(VirtualMachine *vm, Token *tok, Token *name) {
     return call;
 }
 
+static Token *pragma_config(VirtualMachine *vm, Token *tok, Token *name) {
+    (void)tok;
+    return handle_pragma_config(vm, name);
+}
+
 static Token *pragma_link(VirtualMachine *vm, Token *tok, Token *name) {
     return handle_pragma_link(vm, name);
 }
@@ -6453,6 +6567,7 @@ static const BuiltinPragma BUILTIN_PRAGMAS[] = {
     {"cccc", "end", pragma_end},
     {"cccc", "suite", pragma_suite},
     {"cccc", "link", pragma_link},
+    {"cccc", "config", pragma_config},
     {"cccc", "reader", pragma_reader},
     {"cccc", "diagnostic", pragma_diagnostic},
 };
@@ -8560,7 +8675,25 @@ void cc_parse_test_flags(VirtualMachine *vm, Token *src_tok,
         out->or_bits  |= (uint32_t)(bit);                                      \
         out->set_mask |= (uint32_t)(bit);                                      \
     } while (0)
-        if (strcmp(tok, "--thread-safety") == 0) {
+        if (strlen(tok) == 2 && tok[0] == '-' && tok[1] >= '0' &&
+            tok[1] <= '3') {
+            // A level replaces the detectors chosen so far.
+            uint32_t level = cc_safety_level_bits(tok[1] - '0');
+            out->or_bits   = (out->or_bits & ~(uint32_t)CCCC_SAFETY_DETECTORS) |
+                           (level & CCCC_SAFETY_DETECTORS);
+            out->set_mask |= CCCC_SAFETY_DETECTORS;
+            if (level & CCCC_VM_HEAP)
+                SET_FLAG(CCCC_VM_HEAP);
+        } else if (strncmp(tok, "--safety=", 9) == 0) {
+            uint32_t flags = out->or_bits;
+            char     bad[64];
+            if (!cc_safety_apply_list(tok + 9, &flags, &out->set_mask, bad,
+                                      sizeof bad))
+                error_tok(vm, src_tok,
+                          "test '%s': unknown --safety detector '%s'",
+                          test_name ? test_name : "?", bad);
+            out->or_bits = flags;
+        } else if (strcmp(tok, "--thread-safety") == 0) {
             SET_FLAG(CCCC_THREAD_SAFETY);
         } else if (strcmp(tok, "-V") == 0 ||
                    strcmp(tok, "--require-vm-heap") == 0) {
