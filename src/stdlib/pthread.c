@@ -1654,15 +1654,10 @@ void cccc_pthread_cleanup(VirtualMachine *vm) {
         }
         rec = next;
     }
-    // A running thread may be waiting for the GIL: it stays taken, so that
-    // thread never runs VM code again, and is not destroyed.
-    if (live_threads) {
-        vm->gil_mutex       = NULL;
-        vm->gil_initialized = 0;
-        vm->gil_depth       = 0;
-    } else if (entered) {
+    if (live_threads)
+        cccc_gil_abandon(vm);
+    else if (entered)
         cccc_gil_release(vm);
-    }
     if (main_thread) {
         CCCCPthreadValue *value = main_thread->values;
         while (value) {

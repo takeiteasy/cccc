@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: `test_leaks` no longer reports, on some runs, the lock that cccc keeps for threads still running when a program or compile-time call ends.
+
 - Fixed: a program whose library-thread callback, or one of its own threads, starts running without blocking while the program ends exits after the short wait instead of hanging.
 
 - Added: when a host library's thread that called back into the program exits, the `tss_create` destructors of the values it set run, as they do for the program's own threads.

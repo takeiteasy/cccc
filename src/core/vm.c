@@ -1233,12 +1233,16 @@ void cc_init(VirtualMachine *vm, uint32_t flags) {
 #if !defined(_WIN32) && !defined(_WIN64)
 // What vm->gil_mutex points at. The mutex stays first so the pointer is also
 // a pthread_mutex_t *.
-typedef struct {
+typedef struct Gil {
     pthread_mutex_t mutex;
     pthread_t       owner; // valid while owned; read by any thread
     atomic_bool     owned;
     atomic_int      waiting; // threads blocked taking it
+    struct Gil     *next_abandoned;
 } Gil;
+
+// Abandoned GILs stay reachable, so leak checkers do not report them.
+static Gil *abandoned_gils;
 
 static bool gil_held_by_caller(const VirtualMachine *vm) {
     const Gil *gil = vm->gil_mutex;
@@ -1281,6 +1285,24 @@ void cccc_gil_destroy(VirtualMachine *vm) {
 #endif
     vm->gil_mutex       = NULL;
     vm->gil_initialized = 0;
+}
+
+// Threads still running may be waiting for the GIL: it stays taken, so they
+// never run VM code again, and is never destroyed.
+void cccc_gil_abandon(VirtualMachine *vm) {
+#if !defined(_WIN32) && !defined(_WIN64)
+    Gil *gil = vm->gil_mutex;
+    if (gil) {
+        gil->next_abandoned = __atomic_load_n(&abandoned_gils, __ATOMIC_RELAXED);
+        while (!__atomic_compare_exchange_n(&abandoned_gils,
+                                            &gil->next_abandoned, gil, true,
+                                            __ATOMIC_RELEASE, __ATOMIC_RELAXED))
+            ;
+    }
+#endif
+    vm->gil_mutex       = NULL;
+    vm->gil_initialized = 0;
+    vm->gil_depth       = 0;
 }
 
 // A jump out of a signal handler that lands in a GIL hand-off leaves the mutex
