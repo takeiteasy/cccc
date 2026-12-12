@@ -95,8 +95,8 @@ typedef struct {
 static VirtualMachine *repl_watch_vm;
 
 static void repl_apply_watch(void) {
-    if (repl_watch_vm && _cccc_watch_pending) {
-        _cccc_watch_pending = 0;
+    if (repl_watch_vm && cc_safe_point_pending) {
+        cc_safe_point_pending = 0;
         cc_watch_apply(repl_watch_vm);
     }
 }
@@ -109,7 +109,7 @@ static void repl_wait_stdin(const char *prompt) {
         struct pollfd p = {.fd = CCCC_FILENO(stdin), .events = POLLIN};
         if (poll(&p, 1, 100) != 0)
             return;
-        if (_cccc_watch_pending) {
+        if (cc_safe_point_pending) {
             fputs("\n", stdout);
             repl_apply_watch();
             fputs(prompt, stdout);
@@ -138,7 +138,7 @@ static char *repl_edit_line(const char *prompt) {
             break;
         }
         if (n <= 0) {
-            if (repl_watch_vm && _cccc_watch_pending) {
+            if (repl_watch_vm && cc_safe_point_pending) {
                 linenoiseHide(&ls);
                 repl_apply_watch();
                 linenoiseShow(&ls);

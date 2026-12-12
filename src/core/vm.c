@@ -39,6 +39,13 @@ VirtualMachine *cc_running_vm = NULL;
 
 const ComptimeVmHooks *cc_comptime_hooks_default; // installed by the engine
 
+volatile sig_atomic_t cc_safe_point_pending;
+
+void cc_request_safe_point(void) {
+    cc_safe_point_pending = 1;
+    __atomic_store_n(&_cccc_any_pending, 1, __ATOMIC_RELAXED);
+}
+
 #define CCCC_DYN_TOKEN_BASE (-0x4a434300LL)
 
 static void cccc_set_dyn_error(VirtualMachine *vm, const char *fmt, ...) {
@@ -584,7 +591,8 @@ dispatch:
 #define VM_TRAP_OR_RETURN(rc)                                                  \
     do {                                                                       \
         if (vm_crash_trap_active(vm)) {                                        \
-            cc_debug_repl(vm);                                                 \
+            cc_debug_stop(vm, &(DbgStop){.reason = DBG_STOP_FAULT,             \
+                                         .what   = vm->runtime_fault_op});     \
             vm->runtime_fault = false;                                         \
             goto dispatch;                                                     \
         }                                                                      \
@@ -634,9 +642,10 @@ dispatch:
             cccc_pthread_stop_for_teardown(vm);
             _still_pending = true;
         }
-        if (__builtin_expect(_cccc_watch_pending != 0, 0)) {
-            _cccc_watch_pending = 0;
-            cc_watch_apply(vm);
+        if (__builtin_expect(cc_safe_point_pending != 0, 0)) {
+            cc_safe_point_pending = 0;
+            if (vm->debug_hooks && vm->debug_hooks->safe_point)
+                vm->debug_hooks->safe_point(vm);
         }
         for (int _sig = 1; _sig < CCCC_NSIG; _sig++) {
             if (!_cccc_pending[_sig])
@@ -711,26 +720,24 @@ dispatch:
             cc_apply_frame_op(vm);
             goto dispatch;
         }
-        if (debugger_check_breakpoint(vm)) {
-            printf("\nBreakpoint hit at PC %u\n", vm->pc);
-            cc_debug_repl(vm);
+        int bp_hit = cc_debug_check_breakpoint(vm);
+        if (bp_hit >= 0) {
+            cc_debug_stop(vm, &(DbgStop){.reason = DBG_STOP_BREAKPOINT,
+                                         .index  = bp_hit});
             if (vm->dbg.pending_op)
                 goto dispatch;
         }
-        if (vm->dbg.single_step) {
-            cc_debug_repl(vm);
-            if (vm->dbg.pending_op)
-                goto dispatch;
-        }
+        bool stepped = vm->dbg.single_step;
         if (vm->dbg.step_over && vm->pc == vm->dbg.step_over_return_addr) {
             vm->dbg.step_over = 0;
-            cc_debug_repl(vm);
-            if (vm->dbg.pending_op)
-                goto dispatch;
+            stepped           = true;
         }
         if (vm->dbg.step_out && vm->bp != vm->dbg.step_out_bp) {
             vm->dbg.step_out = 0;
-            cc_debug_repl(vm);
+            stepped          = true;
+        }
+        if (stepped) {
+            cc_debug_stop(vm, &(DbgStop){.reason = DBG_STOP_STEP});
             if (vm->dbg.pending_op)
                 goto dispatch;
         }
@@ -1103,6 +1110,7 @@ void cc_init(VirtualMachine *vm, uint32_t flags) {
 
     vm->compiler.parse_site = cc_parse_site_default;
     vm->comptime_hooks      = cc_comptime_hooks_default;
+    vm->debug_hooks         = cc_debug_hooks_default;
 
     // restart/return need ENT3 frame snapshots, so they exist only when the
     // debugger was asked for (main() clears this for crash-only debugging).
@@ -1223,7 +1231,7 @@ void cc_init(VirtualMachine *vm, uint32_t flags) {
     vm->warnings_as_errors = false; // Disabled by default
 
     if (vm->flags & CCCC_ENABLE_DEBUGGER) {
-        debugger_init(vm);
+        cc_debug_init(vm);
     }
 
     cccc_gil_init(vm);
@@ -2709,11 +2717,9 @@ int cc_run_comptime(VirtualMachine *vm, Pc entry, CcRunSetup setup,
 // destructors when pthread_exit() is called on the main thread -- #863).
 // Everything from GIL acquire through vm_eval/teardown is common "run a
 // complete top-level VM execution cycle" setup; only how the two argument
-// registers are populated, and what debugger_run is told argc/argv were,
-// differs between the two callers.
+// registers are populated differs between the two callers.
 static int cc_run_at_regs(VirtualMachine *vm, Pc entry, long long a0,
-                          long long a1, int debugger_argc,
-                          char **debugger_argv) {
+                          long long a1) {
     if (!vm || !vm->text_seg) {
         error("VM not initialized - call cc_compile first");
     }
@@ -2774,7 +2780,7 @@ static int cc_run_at_regs(VirtualMachine *vm, Pc entry, long long a0,
     *--vm->sp = 0;
 
     int rc = ((vm->flags & CCCC_ENABLE_DEBUGGER) && !vm->dbg.crash_debug_auto)
-                 ? debugger_run(vm, debugger_argc, debugger_argv)
+                 ? cc_debug_run(vm)
                  : vm_eval(vm);
     if (rc == CCCC_HOST_SIGNAL_RC && vm->dbg.host_fault_signal > 0)
         rc = 128 + vm->dbg.host_fault_signal;
@@ -2787,7 +2793,7 @@ static int cc_run_at_regs(VirtualMachine *vm, Pc entry, long long a0,
 }
 
 int cc_run_at(VirtualMachine *vm, Pc entry, int argc, char **argv) {
-    return cc_run_at_regs(vm, entry, argc, (long long)argv, argc, argv);
+    return cc_run_at_regs(vm, entry, argc, (long long)argv);
 }
 
 // Runs `entry` with a single pointer argument in REG_A0 (matching a
@@ -2797,14 +2803,10 @@ int cc_run_at(VirtualMachine *vm, Pc entry, int argc, char **argv) {
 // cc_run_at(main) has already returned -- the GIL is released and there is
 // no live vm_eval on the C stack, so cccc_call_guest_callback's nested-
 // reentry mechanism does not apply (same reasoning as cc_run_atexit_entries
-// just below). If the debugger is enabled, debugger_run is told argc=0/
-// argv=NULL, same as every other non-main cc_run_at caller (ctors/dtors,
-// test functions) -- debugger_run always re-locates "main" internally
-// regardless of what entry point was actually requested, a pre-existing
-// characteristic of every one of those call sites, not something this
-// function changes.
+// just below). Under the debugger, cc_debug_run starts at "main" whatever
+// entry was requested, as for every other non-main cc_run_at caller.
 int cc_run_at1(VirtualMachine *vm, Pc entry, void *arg) {
-    return cc_run_at_regs(vm, entry, (long long)arg, 0, 0, NULL);
+    return cc_run_at_regs(vm, entry, (long long)arg, 0);
 }
 
 // Synchronously invoke a guest function-pointer value from host C code that
@@ -2820,7 +2822,7 @@ int cc_run_at1(VirtualMachine *vm, Pc entry, void *arg) {
 //   - A byte offset (any other value): a real guest bytecode function.
 //     Reentering vm_eval on the same C stack is safe because op_LEV3_fn
 //     recognizes a `0` return-address sentinel as "stop here" (the same
-//     mechanism debugger_exec_condition_wrapper in debugger.c already
+//     mechanism cc_debug_run_wrapper in debug.c already
 //     relies on for zero-argument condition wrappers).
 //     cccc_call_guest_function places the arguments as a guest call does and
 //     restores every piece of state a nested call could disturb.

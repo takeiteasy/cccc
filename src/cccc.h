@@ -3027,6 +3027,40 @@ typedef struct DebuggerState {
     int         cond_depth; // condition wrappers running; their code stays put
 } DebuggerState;
 
+typedef enum {
+    DBG_STOP_ENTRY,       // at main, before it runs
+    DBG_STOP_BREAKPOINT,  // `index` is the breakpoint
+    DBG_STOP_STEP,        // single step, step over or step out finished
+    DBG_STOP_WATCH,       // `index`, `access` and `addr` describe the access
+    DBG_STOP_TRAP,        // BTRAP, or raise(SIGTRAP) when `signal` is set
+    DBG_STOP_FAULT,       // a VM-detected error; `what` names it
+    DBG_STOP_HOST_SIGNAL, // `signal` at `addr` in native code; cannot resume
+} DbgStopReason;
+
+typedef struct DbgStop {
+    DbgStopReason reason;
+    int           index;
+    int           access; // WATCH_READ or WATCH_WRITE
+    int           signal;
+    void         *addr;
+    const char   *what;
+} DbgStop;
+
+// What the VM asks of a debugger UI. A NULL table, or a NULL slot, leaves
+// that event unanswered: a stop returns at once and a conditional breakpoint
+// never fires. The UI in src/cccc/debugger.c installs one.
+typedef struct VmDebugHooks {
+    // The program is paused; returns to resume it. May schedule a frame
+    // operation (vm->dbg.pending_op).
+    void (*stop)(VirtualMachine *vm, const DbgStop *why);
+    bool (*condition)(VirtualMachine *vm, Breakpoint *bp);
+    // A removed breakpoint's compiled condition, or NULL.
+    void (*drop_condition)(VirtualMachine *vm, struct Obj *cond_fn);
+    // Runs at a dispatch safe point after cc_request_safe_point.
+    void (*safe_point)(VirtualMachine *vm);
+} VmDebugHooks;
+extern const VmDebugHooks *cc_debug_hooks_default;
+
 #ifndef MAX_CALLS
 #define MAX_CALLS 16384
 #endif
@@ -3982,6 +4016,7 @@ struct VirtualMachine {
     // run at that depth stops (0 when none has).
     int                    comptime_failed_level;
     const ComptimeVmHooks *comptime_hooks;
+    const VmDebugHooks    *debug_hooks;
     void
         *comptime_registry; // handle and host-pointer maps, see comptime_args.c
     // The running thread's; saved with its ExecState.
@@ -5140,7 +5175,8 @@ void cc_output_source_map_json(VirtualMachine *vm, FILE *f);
  @brief Add a breakpoint at a specific program counter.
  @param vm The CCCC instance.
  @param pc Instruction-word index where breakpoint should be set.
- @return Breakpoint index, or -1 if failed (too many breakpoints).
+ @return Breakpoint index (an existing one at `pc` is reused), or -1 when
+           every slot is taken.
 */
 int cc_add_breakpoint(VirtualMachine *vm, Pc pc);
 
@@ -5148,8 +5184,9 @@ int cc_add_breakpoint(VirtualMachine *vm, Pc pc);
  @brief Remove a breakpoint by index.
  @param vm The CCCC instance.
  @param index Breakpoint index to remove.
+ @return 0, or -1 when no breakpoint has that index.
 */
-void cc_remove_breakpoint(VirtualMachine *vm, int index);
+int cc_remove_breakpoint(VirtualMachine *vm, int index);
 
 /*!
  @brief Enter interactive debugger REPL (Read-Eval-Print Loop).

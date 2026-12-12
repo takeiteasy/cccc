@@ -1260,7 +1260,7 @@ int vm_stack_grow(VirtualMachine *vm, int slots_needed);
 #define WATCHPOINT_CHECK(vm, addr, size, kind)                                 \
     do {                                                                       \
         if ((vm)->flags & CCCC_ENABLE_DEBUGGER)                                \
-            debugger_check_watchpoint((vm), (addr), (size), (kind));           \
+            cc_debug_check_watchpoint((vm), (addr), (size), (kind));           \
     } while (0)
 
 static inline int check_stack_overflow(VirtualMachine *vm, int slots_needed) {
@@ -1724,14 +1724,57 @@ bool cccc_thread_exiting(void);
 void cccc_thread_exit_end(void);
 
 //
-// debugger.c
+// debug.c: the debugger engine
 //
 
-void debugger_init(VirtualMachine *vm);
-void cc_debug_repl_host_fault(VirtualMachine *vm, int sig, void *fault_addr);
+#define DBG_MAX_FRAMES 1024
+
+typedef struct {
+    long long *bp;  // NULL: function paused at its entry, frame not created yet
+    Pc         pc;  // outer frames: the call instruction
+    Obj       *fn;
+    long long  ret; // return address (0 at the root of a vm_eval)
+} DbgFrame;
+
+void  cc_debug_init(VirtualMachine *vm);
+void  cc_debug_stop(VirtualMachine *vm, const DbgStop *why);
+int   cc_debug_run(VirtualMachine *vm);
+int   cc_debug_check_breakpoint(VirtualMachine *vm);
+int   cc_debug_check_watchpoint(VirtualMachine *vm, void *addr, int size,
+                                int access_type);
+Obj  *cc_debug_function_at(VirtualMachine *vm, Pc pc);
+int   cc_debug_frames(VirtualMachine *vm, DbgFrame *out, int max);
+// Frame `frame`, or -1 with a diagnostic on stderr.
+int   cc_debug_frame_at(VirtualMachine *vm, int frame, DbgFrame *out);
+// The selected frame's bp and function; either output may be NULL.
+void  cc_debug_active_frame(VirtualMachine *vm, long long **bp, Obj **fn);
+void *cc_debug_symbol_address(VirtualMachine *vm, DebugSymbol *sym);
+// False, with a diagnostic, once a host fault has ended execution.
+bool  cc_debug_can_resume(VirtualMachine *vm, const char *what);
+int   cc_debug_run_wrapper(VirtualMachine *vm, Obj *fn, long long *ival,
+                           double *fval, const long long *a0);
+// Runs the [[cleanup]] handlers frames 0..last_frame owe (or, with `run`
+// false, warns about them); -1 when one fails.
+int   cc_debug_finish_frames(VirtualMachine *vm, int last_frame, bool run);
+// Text, data, heap or stack: the bounds dump.c checks before dereferencing.
+int   cc_is_valid_vm_address(VirtualMachine *vm, void *addr);
+bool  cc_pc_in_replaced_body(VirtualMachine *vm, Pc pc);
+void  cc_build_source_index(VirtualMachine *vm);
+FrameRecord *cc_find_frame_record(VirtualMachine *vm, long long *bp);
+void  cc_apply_frame_op(VirtualMachine *vm);
+
+// A safe-point request (--watch reload): set from any thread or a signal
+// handler; the dispatch loop runs the safe_point hook.
+extern volatile sig_atomic_t cc_safe_point_pending;
+
+//
+// debugger.c: the REPL UI
+//
+
 void debugger_disassemble_current(VirtualMachine *vm);
 void debugger_print_stack(VirtualMachine *vm, int count);
-int debugger_check_breakpoint(VirtualMachine *vm);
+void debugger_print_registers(VirtualMachine *vm);
+void debugger_reresolve_breakpoints(VirtualMachine *vm);
 Node *cc_ast_var_node(VirtualMachine *vm, Obj *var); // reflection.c
 
 typedef struct {
@@ -1743,18 +1786,6 @@ void       cc_comptime_bodies_end(VirtualMachine *vm, CcBodyMark mark, bool ok);
 char *cc_repl_read_unit_stdin(const char *prompt);
 const char *cc_function_source(const Obj *fn, size_t *len);
 int cc_debug_fix_edit(VirtualMachine *vm, const char *name, const char *editor);
-bool cc_pc_in_replaced_body(VirtualMachine *vm, Pc pc);
-void cc_build_source_index(VirtualMachine *vm);
-FrameRecord *cc_find_frame_record(VirtualMachine *vm, long long *bp);
-void cc_apply_frame_op(VirtualMachine *vm);
-int debugger_check_watchpoint(VirtualMachine *vm, void *addr, int size,
-                              int access_type);
-void debugger_print_registers(VirtualMachine *vm);
-int debugger_run(VirtualMachine *vm, int argc, char **argv);
-int cc_is_valid_vm_address(
-    VirtualMachine *vm,
-    void *addr); // text/data/heap/stack segment bounds check (used by dump.c's
-                 // cc_dump_value, #666)
 
 //
 // host_signal.c
@@ -1958,10 +1989,10 @@ void register_signal_functions(VirtualMachine *vm);
 extern volatile sig_atomic_t _cccc_pending[CCCC_NSIG];
 extern volatile sig_atomic_t _cccc_any_pending;
 
-/* --watch: set by cc_watch_notify() on the watcher's thread, drained by the
-   dispatch loop's safe point through cc_watch_apply() (src/cccc/reload.c). Raises
-   _cccc_any_pending so the hot path needs no check of its own. */
-extern volatile sig_atomic_t _cccc_watch_pending;
+/* --watch: cc_watch_notify() requests a safe point (cc_request_safe_point)
+   from the watcher's thread; the dispatch loop then runs cc_watch_apply()
+   (src/cccc/reload.c) through the safe_point hook. */
+void cc_request_safe_point(void);
 void cc_watch_notify(void);
 void cc_watch_apply(VirtualMachine *vm);
 

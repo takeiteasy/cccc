@@ -62,8 +62,8 @@ function at an address nested in whatever the VM is doing, loads the arguments
 through a callback, and restores the VM's registers, stack and current function
 afterwards.
 
-`tests/smoke/core_macros_seam.sh` fails when a core object references a symbol
-that the engine's files define.
+`tests/smoke/core_seam.sh` fails when a core object references a symbol that a
+`src/cccc/` file defines.
 
 ### Member-call hooks
 

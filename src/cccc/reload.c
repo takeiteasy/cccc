@@ -579,11 +579,8 @@ int cc_debug_reload(VirtualMachine *vm, const char *path) {
     return reload_file(vm, path, false);
 }
 
-volatile sig_atomic_t _cccc_watch_pending;
-
 void cc_watch_notify(void) {
-    _cccc_watch_pending = 1;
-    __atomic_store_n(&_cccc_any_pending, 1, __ATOMIC_RELAXED);
+    cc_request_safe_point();
 }
 
 typedef struct {
@@ -634,7 +631,7 @@ void cc_watch_apply(VirtualMachine *vm) {
     // the safe point again; the nested save waits for the outer reload.
     static bool applying;
     if (applying) {
-        _cccc_watch_pending = 1;
+        cc_safe_point_pending = 1;
         return;
     }
     applying = true;
@@ -675,6 +672,6 @@ void cc_watch_apply(VirtualMachine *vm) {
         cc_watch_arm();
 
     applying = false;
-    if (_cccc_watch_pending)
+    if (cc_safe_point_pending)
         __atomic_store_n(&_cccc_any_pending, 1, __ATOMIC_RELAXED);
 }

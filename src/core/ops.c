@@ -4155,8 +4155,7 @@ static inline int op_RETBUF_fn(VirtualMachine *vm) {
 
 static inline int op_BTRAP_fn(VirtualMachine *vm) {
     if (vm->flags & CCCC_ENABLE_DEBUGGER) {
-        printf("\nBTRAP: debugger break-in at PC %u\n", vm->pc);
-        cc_debug_repl(vm);
+        cc_debug_stop(vm, &(DbgStop){.reason = DBG_STOP_TRAP});
         return 0;
     }
     fprintf(stderr, "BTRAP: trap executed at PC %u\n", vm->pc);
@@ -4237,8 +4236,8 @@ static inline int op_VRAISE_fn(VirtualMachine *vm) {
     /* SIGTRAP with debugger active: break into REPL */
 #ifdef SIGTRAP
     if (sig == SIGTRAP && (vm->flags & CCCC_ENABLE_DEBUGGER)) {
-        printf("\nSIGTRAP: debugger break-in at PC %u\n", vm->pc);
-        cc_debug_repl(vm);
+        cc_debug_stop(vm,
+                      &(DbgStop){.reason = DBG_STOP_TRAP, .signal = SIGTRAP});
         vm->regs[REG_A0] = 0;
         return 0;
     }

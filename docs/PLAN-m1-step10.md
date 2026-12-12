@@ -40,7 +40,8 @@ typedef enum {
 typedef struct DbgStop {
     DbgStopReason reason;
     int           index;      // breakpoint or watchpoint
-    int           signal;     // DBG_STOP_HOST_SIGNAL
+    int           access;     // WATCH_READ or WATCH_WRITE
+    int           signal;     // DBG_STOP_HOST_SIGNAL, SIGTRAP
     void         *addr;       // fault or watch address
     const char   *what;       // fault kind, NULL otherwise
 } DbgStop;
@@ -48,13 +49,14 @@ typedef struct DbgStop {
 typedef struct VmDebugHooks {
     void (*stop)(VirtualMachine *vm, const DbgStop *why);
     bool (*condition)(VirtualMachine *vm, Breakpoint *bp);
+    void (*drop_condition)(VirtualMachine *vm, Obj *cond_fn);
     void (*safe_point)(VirtualMachine *vm); // --watch reload
 } VmDebugHooks;
 ```
 
 - `stop` is today's `cc_debug_repl`. It may schedule a frame operation (`vm->dbg.pending_op`), which the dispatch loop applies as it does now.
 - `condition` evaluates a conditional breakpoint. Conditions compile through the comptime session, so they stay in cccc; a breakpoint with a condition and no hook never fires.
-- `safe_point` replaces the direct `cc_watch_apply` call. `_cccc_watch_pending` becomes a VM field (`vm->safe_point_pending`).
+- `safe_point` replaces the direct `cc_watch_apply` call. `_cccc_watch_pending` becomes the core's `cc_safe_point_pending`, set through `cc_request_safe_point()`; it stays process-wide because the watcher thread that sets it has no VM.
 
 ### Call sites
 
@@ -63,7 +65,7 @@ typedef struct VmDebugHooks {
 | `VM_TRAP_OR_RETURN` → `cc_debug_repl` (`vm.c:581`) | `stop(DBG_STOP_FAULT)`, `what` from `cccc_vm_note_fault` |
 | breakpoint, step, step-over and step-out checks (`vm.c:707-735`) | core engine, then `stop(...)` |
 | `cc_watch_apply` (`vm.c:637`) | `safe_point` |
-| `debugger_init` (`vm.c:1226`) | core engine init |
+| `debugger_init` (`vm.c:1226`) | `cc_debug_init` |
 | `debugger_run` (`vm.c:2777`) | core: set PC to `main`, `stop(DBG_STOP_ENTRY)`, `vm_eval` |
 | `op_BTRAP_fn`, SIGTRAP in `raise` (`ops.c`) | `stop(DBG_STOP_TRAP)` |
 | `cc_debug_repl_host_fault` (`host_signal.c:352`) | `stop(DBG_STOP_HOST_SIGNAL)` |
@@ -164,7 +166,7 @@ Signal pending tables (`signal.c`) stay process-wide: a signal goes to the inner
 
 | # | Commit | Tests |
 |---|---|---|
-| 0 | `bench_compare` baseline on the tree before step 10, recorded in `docs/benchmarks.md`; step 11 measures against it too | — |
+| 0 | `bench_compare` baseline on the tree before step 10 (`799c4558`, run `20261212T124709Z`, cccc geomean 195.4 ms); step 11 measures against it too | — |
 | 1 | `VmDebugHooks`; engine moved to `src/core/debug.c`; call sites switched | existing debugger loose tests and smoke scripts unchanged; a smoke check that core objects leave no `debugger_*`, `cc_debug_repl*` or `cc_watch_apply` undefined |
 | 2 | Include resolver; `is_url` leaves core | URL include tests (curl build), `__has_include` of a URL, `-m` output without the URL line |
 | 3 | Pipeline moved into `driver.c`; `main.c` calls it | `test`, `test_native_loose`, `test_extra` unchanged |

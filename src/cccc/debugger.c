@@ -14,76 +14,6 @@
 
 #define STREQ_LIT(s, lit) (strncmp((s), (lit), sizeof(lit)) == 0)
 
-// Exposed as cc_is_valid_vm_address (src/internal.h) for src/core/dump.c's
-// cc_dump_value (#666): the shared REPL/debugger aggregate value formatter
-// validates every pointer before dereferencing it, the same check the
-// debugger's memory-inspection commands already rely on.
-int cc_is_valid_vm_address(VirtualMachine *vm, void *addr) {
-    long long ptr = (long long)addr;
-    // Text segment
-    if (ptr >= (long long)vm->text_seg &&
-        ptr < (long long)(vm->text_seg + vm->text_ptr + 1))
-        return 1;
-    // Data segment
-    if (cc_data_left(vm, addr))
-        return 1;
-    // Heap segment
-    if (ptr >= (long long)vm->heap_seg && ptr < (long long)vm->heap_end)
-        return 1;
-    // Stack segment: grows downward from the top of the poolsize_max-sized
-    // reservation. The committed (and only ever live) range is
-    // [vm->stack_base, vm->initial_sp) -- stack_base tracks vm_stack_grow's
-    // downward commits (src/core/vm.c) and initial_sp is the fixed top of the
-    // reservation, set identically by both vm_alloc_segments (src/core/vm.c)
-    // and repl_init_stack (src/cccc/repl.c). Previously checked [stack_seg,
-    // stack_seg + poolsize), the low end of the much larger poolsize_max
-    // reservation, which never actually holds live stack data
-    // (#958).
-    if (vm->stack_base && vm->initial_sp && ptr >= (long long)vm->stack_base &&
-        ptr < (long long)vm->initial_sp)
-        return 1;
-    return 0;
-}
-
-// ============================================================================
-// Public PC-to-symbol API (cc_pc_to_name / cc_pc_to_source)
-// These are the building blocks for __builtin_pc_function_name and
-// __builtin_pc_source_location, exposed via the FFI shims below, and also
-// directly callable by embedders through cccc.h.
-// ============================================================================
-
-const char *cc_pc_to_name(VirtualMachine *vm, Pc pc) {
-    if (!vm || pc == CCCC_INVALID_PC)
-        return NULL;
-    long long pc_offset = (long long)pc;
-    for (Obj *fn = vm->compiler.globals; fn; fn = fn->next) {
-        if (!fn->is_function || !obj_fn(fn)->body || !fn->name)
-            continue;
-        if (pc_offset >= obj_fn(fn)->code_addr && pc_offset < obj_fn(fn)->code_end_addr)
-            return fn->name;
-    }
-    return NULL;
-}
-
-int cc_pc_to_source(VirtualMachine *vm, Pc pc, const char **out_file,
-                    int *out_line) {
-    if (out_file)
-        *out_file = NULL;
-    if (out_line)
-        *out_line = 0;
-    if (!vm || pc == CCCC_INVALID_PC)
-        return 0;
-    File *file    = NULL;
-    int   line_no = 0;
-    if (!cc_get_source_location(vm, pc, &file, &line_no, NULL))
-        return 0;
-    if (out_file)
-        *out_file = file ? file->name : NULL;
-    if (out_line)
-        *out_line = line_no;
-    return 1;
-}
-
 // ============================================================================
 // FFI shims: thin wrappers called from VM bytecode via the CALLF path.
 // They read cc_running_vm (set by cc_run_at) to obtain the live VM pointer.
@@ -98,117 +28,6 @@ static int __cccc_pc_to_source(void *pc, const char **out_file, int *out_line) {
                            out_line);
 }
 
-extern Obj *fn_canonical(Obj *fn); // codegen_regalloc.c
-
-// The function whose body (current or replaced) contains `pc`.
-static Obj *debugger_function_at(VirtualMachine *vm, Pc pc) {
-    if (!vm || pc == CCCC_INVALID_PC)
-        return NULL;
-    long long pc_offset = pc;
-    for (Obj *fn = vm->compiler.globals; fn; fn = fn->next) {
-        if (!fn->is_function || !obj_fn(fn)->body)
-            continue;
-        if (pc_offset >= obj_fn(fn)->code_addr && pc_offset < obj_fn(fn)->code_end_addr)
-            return fn;
-    }
-    return NULL;
-}
-
-static Obj *debugger_current_function(VirtualMachine *vm) {
-    return vm ? debugger_function_at(vm, vm->pc) : NULL;
-}
-
-// ---- Call frames (bt / frame / return / restart) ----
-
-#define DBG_MAX_FRAMES 1024
-
-typedef struct {
-    long long *bp;  // NULL: function paused at its entry, frame not created yet
-    Pc         pc;  // outer frames: the call instruction
-    Obj       *fn;
-    long long  ret; // return address (0 at the root of a vm_eval)
-} DbgFrame;
-
-// A frame is the root of its vm_eval when it returns to the sentinel 0 (main,
-// host callbacks) or was entered by a signal handler.
-static bool debugger_frame_is_root(VirtualMachine *vm, long long ret,
-                                   long long *ret_slot) {
-    if (ret == 0)
-        return true;
-    for (int i = 0; i < vm->sig_depth; i++)
-        if (vm->sig_frames[i].sp_at_entry == ret_slot)
-            return true;
-    return false;
-}
-
-static bool debugger_pc_is_entry(VirtualMachine *vm, Pc pc) {
-    for (Obj *fn = vm->compiler.globals; fn; fn = fn->next)
-        if (fn->is_function && obj_fn(fn)->body && obj_fn(fn)->code_addr == (long long)pc)
-            return true;
-    return false;
-}
-
-// Fills `out` innermost first; returns the frame count.
-static int debugger_collect_frames(VirtualMachine *vm, DbgFrame *out, int max) {
-    int        n  = 0;
-    long long *bp = vm->bp;
-    Pc         pc = vm->pc;
-    if (!vm->initial_sp || pc == CCCC_INVALID_PC)
-        return 0;
-
-    if (debugger_pc_is_entry(vm, pc)) {
-        long long ret = *vm->sp;
-        out[n++]      = (DbgFrame){NULL, pc, debugger_function_at(vm, pc), ret};
-        if (debugger_frame_is_root(vm, ret, vm->sp))
-            return n;
-        pc = (Pc)(ret - 1);
-    }
-    while (n < max && bp >= vm->sp && bp < vm->initial_sp) {
-        long long ret = bp[1];
-        out[n++]      = (DbgFrame){bp, pc, debugger_function_at(vm, pc), ret};
-        if (debugger_frame_is_root(vm, ret, bp + 1))
-            break;
-        bp = (long long *)bp[0];
-        pc = (Pc)(ret - 1);
-    }
-    return n;
-}
-
-// The frame `print` and symbol lookups read: the selected one. Either output
-// may be NULL.
-static void debugger_active_frame(VirtualMachine *vm, long long **bp,
-                                  Obj **fn) {
-    long long *active_bp = vm->bp;
-    Obj       *active_fn = debugger_current_function(vm);
-    if (vm->dbg.selected_frame > 0) {
-        DbgFrame frames[DBG_MAX_FRAMES];
-        int      n = debugger_collect_frames(vm, frames, DBG_MAX_FRAMES);
-        int      i = vm->dbg.selected_frame;
-        if (i < n && frames[i].bp) {
-            active_bp = frames[i].bp;
-            active_fn = frames[i].fn;
-        }
-    }
-    if (bp)
-        *bp = active_bp;
-    if (fn)
-        *fn = active_fn;
-}
-
-static void *debugger_symbol_address(VirtualMachine *vm, DebugSymbol *sym) {
-    if (!sym)
-        return NULL;
-    if (sym->is_local) {
-        long long *frame_bp;
-        debugger_active_frame(vm, &frame_bp, NULL);
-        void *addr = (void *)(frame_bp + sym->offset);
-        if (sym->align_log)
-            addr =
-                (void *)cc_align_up_ll((long long)addr, 8LL << sym->align_log);
-        return addr;
-    }
-    return (void *)(vm->data_seg + sym->offset);
-}
 
 static int debugger_resolve_watch_expr(VirtualMachine *vm, const char *expr,
                                        void **addr, int *size) {
@@ -223,139 +42,11 @@ static int debugger_resolve_watch_expr(VirtualMachine *vm, const char *expr,
     if (!sym)
         return 0;
 
-    *addr = debugger_symbol_address(vm, sym);
+    *addr = cc_debug_symbol_address(vm, sym);
     *size = sym->ty ? sym->ty->size : 8;
     return cc_is_valid_vm_address(vm, *addr);
 }
 
-void debugger_init(VirtualMachine *vm) {
-    vm->flags               |= CCCC_ENABLE_DEBUGGER; // Make sure it's enabled
-    vm->dbg.num_breakpoints  = 0;
-    vm->dbg.num_watchpoints  = 0; // Initialize watchpoint counter
-    vm->dbg.single_step      = 0;
-    vm->dbg.step_over        = 0;
-    vm->dbg.step_out         = 0;
-    vm->dbg.step_over_return_addr = CCCC_INVALID_PC;
-    vm->dbg.step_out_bp           = NULL;
-    vm->dbg.debugger_attached     = 0;
-    vm->dbg.dbg_frame_var         = NULL;
-
-    // Initialize all breakpoints
-    for (int i = 0; i < MAX_BREAKPOINTS; i++) {
-        vm->dbg.breakpoints[i].pc                  = CCCC_INVALID_PC;
-        vm->dbg.breakpoints[i].enabled             = 0;
-        vm->dbg.breakpoints[i].hit_count           = 0;
-        vm->dbg.breakpoints[i].condition           = NULL;
-        vm->dbg.breakpoints[i].cond_fn             = NULL;
-        vm->dbg.breakpoints[i].cond_compile_failed = false;
-    }
-
-    // Initialize all watchpoints
-    for (int i = 0; i < MAX_WATCHPOINTS; i++) {
-        vm->dbg.watchpoints[i].address   = NULL;
-        vm->dbg.watchpoints[i].enabled   = 0;
-        vm->dbg.watchpoints[i].size      = 0;
-        vm->dbg.watchpoints[i].type      = 0;
-        vm->dbg.watchpoints[i].expr      = NULL;
-        vm->dbg.watchpoints[i].hit_count = 0;
-        vm->dbg.watchpoints[i].old_value = 0;
-    }
-}
-
-static void debugger_drop_condition(VirtualMachine *vm, Obj *wrapper);
-
-int cc_add_breakpoint(VirtualMachine *vm, Pc pc) {
-    if (vm->dbg.num_breakpoints >= MAX_BREAKPOINTS) {
-        printf("Error: Maximum number of breakpoints (%d) reached\n",
-               MAX_BREAKPOINTS);
-        return -1;
-    }
-
-    // Check if breakpoint already exists at this PC
-    for (int i = 0; i < MAX_BREAKPOINTS; i++) {
-        if (vm->dbg.breakpoints[i].enabled && vm->dbg.breakpoints[i].pc == pc) {
-            printf("Breakpoint already exists at PC %u\n", pc);
-            return i;
-        }
-    }
-
-    // Find first available slot
-    for (int i = 0; i < MAX_BREAKPOINTS; i++) {
-        if (!vm->dbg.breakpoints[i].enabled) {
-            vm->dbg.breakpoints[i].pc                  = pc;
-            vm->dbg.breakpoints[i].enabled             = 1;
-            vm->dbg.breakpoints[i].hit_count           = 0;
-            vm->dbg.breakpoints[i].condition           = NULL;
-            vm->dbg.breakpoints[i].cond_fn             = NULL;
-            vm->dbg.breakpoints[i].cond_compile_failed = false;
-            vm->dbg.breakpoints[i].src_file            = NULL;
-            vm->dbg.breakpoints[i].src_line            = 0;
-            vm->dbg.breakpoints[i].func                = NULL;
-            vm->dbg.num_breakpoints++;
-
-            // Calculate offset from text_seg for display
-            printf("Breakpoint #%d set at PC %u\n", i, pc);
-            return i;
-        }
-    }
-
-    return -1;
-}
-
-void cc_remove_breakpoint(VirtualMachine *vm, int index) {
-    if (index < 0 || index >= MAX_BREAKPOINTS) {
-        printf("Error: Invalid breakpoint index %d\n", index);
-        return;
-    }
-
-    if (!vm->dbg.breakpoints[index].enabled) {
-        printf("Error: No breakpoint at index %d\n", index);
-        return;
-    }
-
-    vm->dbg.breakpoints[index].enabled   = 0;
-    vm->dbg.breakpoints[index].pc        = CCCC_INVALID_PC;
-    vm->dbg.breakpoints[index].hit_count = 0;
-    if (vm->dbg.breakpoints[index].condition) {
-        free(vm->dbg.breakpoints[index].condition);
-        vm->dbg.breakpoints[index].condition = NULL;
-    }
-    debugger_drop_condition(vm, vm->dbg.breakpoints[index].cond_fn);
-    vm->dbg.breakpoints[index].cond_fn             = NULL;
-    vm->dbg.breakpoints[index].cond_compile_failed = false;
-    free(vm->dbg.breakpoints[index].func);
-    vm->dbg.breakpoints[index].func     = NULL;
-    vm->dbg.breakpoints[index].src_file = NULL;
-    vm->dbg.num_breakpoints--;
-
-    printf("Breakpoint #%d removed\n", index);
-}
-
-static int debugger_eval_condition(VirtualMachine *vm, Breakpoint *bp);
-
-int debugger_check_breakpoint(VirtualMachine *vm) {
-    // Safety check
-    if (!vm) {
-        return 0;
-    }
-
-    for (int i = 0; i < MAX_BREAKPOINTS; i++) {
-        if (vm->dbg.breakpoints[i].enabled &&
-            vm->dbg.breakpoints[i].pc == vm->pc) {
-            // Check condition if one exists
-            if (vm->dbg.breakpoints[i].condition != NULL) {
-                if (!debugger_eval_condition(vm, &vm->dbg.breakpoints[i])) {
-                    // Condition not met, don't trigger breakpoint
-                    continue;
-                }
-            }
-
-            vm->dbg.breakpoints[i].hit_count++;
-            return 1;
-        }
-    }
-    return 0;
-}
 
 static void debugger_list_breakpoints(VirtualMachine *vm) {
     if (vm->dbg.num_breakpoints == 0) {
@@ -588,7 +279,7 @@ static void debugger_print_frame_line(VirtualMachine *vm, int idx,
 
 static void debugger_print_backtrace(VirtualMachine *vm) {
     DbgFrame frames[DBG_MAX_FRAMES];
-    int      n = debugger_collect_frames(vm, frames, DBG_MAX_FRAMES);
+    int      n = cc_debug_frames(vm, frames, DBG_MAX_FRAMES);
     if (n == 0)
         printf("No frames.\n");
     for (int i = 0; i < n; i++)
@@ -628,7 +319,7 @@ static void debugger_stop_after_frame_op(VirtualMachine *vm) {
 static void debugger_select_and_show(VirtualMachine *vm, int frame) {
     if (cc_debug_select_frame(vm, frame) == 0) {
         DbgFrame frames[DBG_MAX_FRAMES];
-        debugger_collect_frames(vm, frames, DBG_MAX_FRAMES);
+        cc_debug_frames(vm, frames, DBG_MAX_FRAMES);
         debugger_print_frame_line(vm, frame, &frames[frame]);
     }
 }
@@ -699,6 +390,50 @@ static Pc debugger_resolve_location(VirtualMachine *vm, char *arg,
             *out_func = strdup(arg);
     }
     return bp_pc;
+}
+
+static const char *watch_kind(int type) {
+    if ((type & WATCH_READ) && (type & WATCH_WRITE))
+        return "access";
+    if (type & WATCH_WRITE)
+        return "write";
+    if (type & WATCH_READ)
+        return "read";
+    return "";
+}
+
+static void debugger_add_watchpoint(VirtualMachine *vm, void *addr, int size,
+                                    int type, const char *expr) {
+    int i = cc_add_watchpoint(vm, addr, size, type, expr);
+    if (i < 0) {
+        printf("Error: Maximum number of watchpoints (%d) reached\n",
+               MAX_WATCHPOINTS);
+        return;
+    }
+    printf("Watchpoint #%d (%s) set at %p", i, watch_kind(type), addr);
+    if (expr)
+        printf(" (%s)", expr);
+    printf("\n");
+}
+
+static void debugger_watch_report(VirtualMachine *vm, const DbgStop *why) {
+    Watchpoint *wp      = &vm->dbg.watchpoints[why->index];
+    File       *file    = NULL;
+    int         line_no = 0;
+    cc_get_source_location(vm, vm->pc, &file, &line_no, NULL);
+
+    printf("\n========== WATCHPOINT TRIGGERED ==========\n");
+    printf("Watchpoint #%d hit\n", why->index);
+    printf("Type:       %s watchpoint (%s access)\n", watch_kind(wp->type),
+           (why->access & WATCH_READ) ? "read" : "write");
+    printf("Address:    %p\n", wp->address);
+    printf("Size:       %d bytes\n", wp->size);
+    if (wp->expr)
+        printf("Expression: %s\n", wp->expr);
+    printf("Hit count:  %d\n", wp->hit_count);
+    if (file && line_no)
+        printf("Location:   %s:%d\n", file->name, line_no);
+    printf("==========================================\n\n");
 }
 
 static void debug_repl(VirtualMachine *vm, bool inspect_only) {
@@ -898,7 +633,16 @@ static void debug_repl(VirtualMachine *vm, bool inspect_only) {
                 bp_pc = debugger_resolve_location(vm, arg, &spec_file,
                                                   &spec_line, &spec_func);
                 if (bp_pc != CCCC_INVALID_PC) {
+                    int had    = vm->dbg.num_breakpoints;
                     int bp_idx = cc_add_breakpoint(vm, bp_pc);
+                    if (bp_idx < 0)
+                        printf("Error: Maximum number of breakpoints (%d) "
+                               "reached\n",
+                               MAX_BREAKPOINTS);
+                    else if (vm->dbg.num_breakpoints == had)
+                        printf("Breakpoint already exists at PC %u\n", bp_pc);
+                    else
+                        printf("Breakpoint #%d set at PC %u\n", bp_idx, bp_pc);
                     if (bp_idx >= 0) {
                         Breakpoint *bp = &vm->dbg.breakpoints[bp_idx];
                         if (!bp->func && !bp->src_file) {
@@ -929,7 +673,10 @@ static void debug_repl(VirtualMachine *vm, bool inspect_only) {
         else if (STREQ_LIT(cmd, "delete") || STREQ_LIT(cmd, "d")) {
             int num;
             if (sscanf(line, "%*s %d", &num) == 1) {
-                cc_remove_breakpoint(vm, num);
+                if (cc_remove_breakpoint(vm, num) == 0)
+                    printf("Breakpoint #%d removed\n", num);
+                else
+                    printf("Error: No breakpoint at index %d\n", num);
             } else {
                 printf("Usage: delete <breakpoint_number>\n");
             }
@@ -964,7 +711,7 @@ static void debug_repl(VirtualMachine *vm, bool inspect_only) {
             if (sscanf(line, "%*s %127s", expr) == 1) {
                 DebugSymbol *sym = cc_lookup_symbol(vm, expr);
                 if (sym) {
-                    void *addr = debugger_symbol_address(vm, sym);
+                    void *addr = cc_debug_symbol_address(vm, sym);
                     if (cc_is_valid_vm_address(vm, addr)) {
                         printf("%s = (", expr);
                         cc_dump_type(stdout, sym->ty);
@@ -999,8 +746,8 @@ static void debug_repl(VirtualMachine *vm, bool inspect_only) {
                 void *addr = NULL;
                 int   size = 0;
                 if (debugger_resolve_watch_expr(vm, expr, &addr, &size)) {
-                    cc_add_watchpoint(vm, addr, size,
-                                      WATCH_WRITE | WATCH_CHANGE, expr);
+                    debugger_add_watchpoint(vm, addr, size,
+                                            WATCH_WRITE | WATCH_CHANGE, expr);
                 } else {
                     printf("Error: Unable to resolve watch expression '%s'\n",
                            expr);
@@ -1016,7 +763,7 @@ static void debug_repl(VirtualMachine *vm, bool inspect_only) {
                 void *addr = NULL;
                 int   size = 0;
                 if (debugger_resolve_watch_expr(vm, expr, &addr, &size)) {
-                    cc_add_watchpoint(vm, addr, size, WATCH_READ, expr);
+                    debugger_add_watchpoint(vm, addr, size, WATCH_READ, expr);
                 } else {
                     printf("Error: Unable to resolve watch expression '%s'\n",
                            expr);
@@ -1032,8 +779,8 @@ static void debug_repl(VirtualMachine *vm, bool inspect_only) {
                 void *addr = NULL;
                 int   size = 0;
                 if (debugger_resolve_watch_expr(vm, expr, &addr, &size)) {
-                    cc_add_watchpoint(vm, addr, size, WATCH_READ | WATCH_WRITE,
-                                      expr);
+                    debugger_add_watchpoint(vm, addr, size,
+                                            WATCH_READ | WATCH_WRITE, expr);
                 } else {
                     printf("Error: Unable to resolve watch expression '%s'\n",
                            expr);
@@ -1118,185 +865,41 @@ static const char *host_signal_name(int sig) {
     }
 }
 
-void cc_debug_repl_host_fault(VirtualMachine *vm, int sig, void *fault_addr) {
-    fprintf(stderr, "\nHost fault: %s (%d)", host_signal_name(sig), sig);
-    fprintf(stderr, " at %p", fault_addr);
-    fprintf(stderr,
-            "\nThe native VM frame was unwound; execution cannot continue.\n");
-    fflush(stderr);
-    debug_repl(vm, true);
-}
-
-int debugger_run(VirtualMachine *vm, int argc, char **argv) {
-    // Find main function
-    Obj *main_fn = NULL;
-    for (Obj *obj = vm->compiler.globals; obj; obj = obj->next) {
-        if (obj->is_function && obj->name && STREQ_LIT(obj->name, "main")) {
-            main_fn = obj;
+// The VmDebugHooks stop slot: says why the program paused, then runs the REPL.
+static void debugger_stop(VirtualMachine *vm, const DbgStop *why) {
+    switch (why->reason) {
+        case DBG_STOP_ENTRY:
+            printf("\n========================================\n");
+            printf("    CCCC Debugger\n");
+            printf("========================================\n");
+            printf("Type 'help' for commands, 'c' to continue\n\n");
+            printf("Starting debugger at main (PC: %u)\n", vm->pc);
             break;
-        }
+        case DBG_STOP_BREAKPOINT:
+            printf("\nBreakpoint hit at PC %u\n", vm->pc);
+            break;
+        case DBG_STOP_WATCH:
+            debugger_watch_report(vm, why);
+            break;
+        case DBG_STOP_TRAP:
+            printf("\n%s: debugger break-in at PC %u\n",
+                   why->signal ? "SIGTRAP" : "BTRAP", vm->pc);
+            break;
+        case DBG_STOP_HOST_SIGNAL:
+            fprintf(stderr, "\nHost fault: %s (%d) at %p",
+                    host_signal_name(why->signal), why->signal, why->addr);
+            fprintf(stderr, "\nThe native VM frame was unwound; execution "
+                            "cannot continue.\n");
+            fflush(stderr);
+            break;
+        case DBG_STOP_STEP:
+        case DBG_STOP_FAULT:
+            break;
     }
-
-    if (!main_fn) {
-        printf("Error: main function not found\n");
-        return -1;
-    }
-
-    printf("\n========================================\n");
-    printf("    CCCC Debugger\n");
-    printf("========================================\n");
-    printf("Type 'help' for commands, 'c' to continue\n\n");
-
-    // Override PC to main; cc_run_at already set up the stack, registers,
-    // and sentinel return address correctly using poolsize_max.
-    vm->pc = (Pc)obj_fn(main_fn)->code_addr;
-
-    printf("Starting debugger at main (PC: %u)\n", vm->pc);
-
-    // Enter debugger at start
-    cc_debug_repl(vm);
-
-    // Main execution loop with debugger support
-    // Call vm_eval which handles all the debugger hooks (breakpoints, stepping,
-    // etc.)
-    return vm_eval(vm);
+    debug_repl(vm, why->reason == DBG_STOP_HOST_SIGNAL);
 }
 
-// ============================================================================
-// Source Mapping Functions (for source-level debugging)
-// ============================================================================
 
-int cc_get_source_location(VirtualMachine *vm, Pc pc, File **out_file,
-                           int *out_line, int *out_col) {
-    if (!(vm->flags & CCCC_ENABLE_DEBUGGER) || !vm->dbg.source_map ||
-        vm->dbg.source_map_count == 0) {
-        return 0;
-    }
-
-    long long pc_offset = pc;
-
-    // Binary search for the source mapping
-    // Find the largest offset <= pc_offset
-    int left     = 0;
-    int right    = vm->dbg.source_map_count - 1;
-    int best_idx = -1;
-
-    while (left <= right) {
-        int mid = left + (right - left) / 2;
-        if (vm->dbg.source_map[mid].pc_offset <= pc_offset) {
-            best_idx = mid;
-            left     = mid + 1;
-        } else {
-            right = mid - 1;
-        }
-    }
-
-    if (best_idx == -1) {
-        return 0; // No mapping found
-    }
-
-    // Return the found mapping
-    if (out_file) {
-        *out_file = vm->dbg.source_map[best_idx].file;
-    }
-    if (out_line) {
-        *out_line = vm->dbg.source_map[best_idx].line_no;
-    }
-    if (out_col) {
-        *out_col = vm->dbg.source_map[best_idx].col_no;
-    }
-
-    return 1;
-}
-
-Pc cc_find_pc_for_source(VirtualMachine *vm, File *file, int line) {
-    if (!(vm->flags & CCCC_ENABLE_DEBUGGER) || !vm->dbg.source_index ||
-        vm->dbg.source_index_count == 0) {
-        return CCCC_INVALID_PC;
-    }
-
-    // When file is NULL (search any file), linear scan through the deduplicated
-    // index — still faster than scanning the full source_map.
-    if (!file) {
-        for (int i = 0; i < vm->dbg.source_index_count; i++) {
-            if (vm->dbg.source_index[i].line_no == line)
-                return vm->dbg.source_index[i].first_pc;
-        }
-        return CCCC_INVALID_PC;
-    }
-
-    // Binary search by (file, line_no) in the sorted source_index
-    uintptr_t ufile = (uintptr_t)file;
-    int       left  = 0;
-    int       right = vm->dbg.source_index_count - 1;
-
-    while (left <= right) {
-        int          mid   = left + (right - left) / 2;
-        SourceIndex *entry = &vm->dbg.source_index[mid];
-
-        if (entry->file == file && entry->line_no == line)
-            return entry->first_pc;
-
-        if ((uintptr_t)entry->file < ufile ||
-            ((uintptr_t)entry->file == ufile && entry->line_no < line)) {
-            left = mid + 1;
-        } else {
-            right = mid - 1;
-        }
-    }
-
-    return CCCC_INVALID_PC;
-}
-
-Pc cc_find_function_entry(VirtualMachine *vm, const char *name) {
-    if (!name) {
-        return CCCC_INVALID_PC;
-    }
-
-    // Search through global symbols for function
-    for (Obj *fn = vm->compiler.globals; fn; fn = fn->next) {
-        if (fn->is_function && fn->name && strlen(fn->name) == strlen(name) &&
-            strncmp(fn->name, name, strlen(name)) == 0) {
-            if (obj_fn(fn)->code_addr >= 0) {
-                return (Pc)obj_fn(fn)->code_addr;
-            }
-        }
-    }
-
-    return CCCC_INVALID_PC;
-}
-
-DebugSymbol *cc_lookup_symbol(VirtualMachine *vm, const char *name) {
-    if (!(vm->flags & CCCC_ENABLE_DEBUGGER) || !name) {
-        return NULL;
-    }
-
-    Obj *current_fn;
-    debugger_active_frame(vm, NULL, &current_fn);
-
-    // Search locals in the current function first.
-    for (int i = vm->dbg.num_debug_symbols - 1; i >= 0; i--) {
-        if (vm->dbg.debug_symbols[i].name &&
-            vm->dbg.debug_symbols[i].is_local &&
-            vm->dbg.debug_symbols[i].owner_fn == current_fn &&
-            strlen(vm->dbg.debug_symbols[i].name) == strlen(name) &&
-            strncmp(vm->dbg.debug_symbols[i].name, name, strlen(name)) == 0) {
-            return &vm->dbg.debug_symbols[i];
-        }
-    }
-
-    // Then fall back to globals.
-    for (int i = vm->dbg.num_debug_symbols - 1; i >= 0; i--) {
-        if (vm->dbg.debug_symbols[i].name &&
-            !vm->dbg.debug_symbols[i].is_local &&
-            strlen(vm->dbg.debug_symbols[i].name) == strlen(name) &&
-            strncmp(vm->dbg.debug_symbols[i].name, name, strlen(name)) == 0) {
-            return &vm->dbg.debug_symbols[i];
-        }
-    }
-
-    return NULL;
-}
 
 // ============================================================================
 // Condition Evaluator for Conditional Breakpoints (ticket 113)
@@ -1816,7 +1419,7 @@ static void debugger_move_into_hole(VirtualMachine *vm, Breakpoint *bp,
 // re-print the same diagnostic every time).
 static bool debugger_compile_condition_once(VirtualMachine *vm,
                                             Breakpoint     *bp) {
-    Obj *scope = debugger_current_function(vm);
+    Obj *scope = cc_debug_function_at(vm, vm->pc);
     for (int i = 0; i < vm->dbg.num_conds; i++) {
         DbgCond *c = &vm->dbg.conds[i];
         if (c->scope_fn == scope && !strcmp(c->text, bp->condition)) {
@@ -1876,71 +1479,12 @@ static void debugger_drop_condition(VirtualMachine *vm, Obj *wrapper) {
     }
 }
 
-// Run a compiled expression wrapper once. Mirrors
-// the save/reset/run/restore pattern the old debugger_eval_direct_call used
-// for a direct CCCC call: unlike cc_expr_exec_wrapper (REPL's variant), this
-// does *not* reset vm->sp/vm->bp to vm->initial_sp/initial_bp -- those would
-// overwrite the live paused program's own call stack, which occupies exactly
-// that address range. Instead it keeps vm->bp (the wrapper establishes its
-// own frame on entry, same as any real call) and only pushes a fresh return
-// sentinel below the current vm->sp, exactly like a normal nested call.
-static int debugger_run_wrapper(VirtualMachine *vm, Obj *fn, long long *ival,
-                                double *fval, const long long *a0) {
-    long long saved_regs[NUM_REGS];
-    FReg      saved_fregs[NUM_REGS];
-    memcpy(saved_regs, vm->regs, sizeof(saved_regs));
-    memcpy(saved_fregs, vm->fregs, sizeof(saved_fregs));
-    Pc         saved_pc                     = vm->pc;
-    long long *saved_bp                     = vm->bp;
-    long long *saved_sp                     = vm->sp;
-    uint32_t   saved_flags                  = vm->flags;
-    int        saved_single_step            = vm->dbg.single_step;
-    int        saved_step_over              = vm->dbg.step_over;
-    int        saved_step_out               = vm->dbg.step_out;
-    Pc         saved_step_over_return_addr  = vm->dbg.step_over_return_addr;
-    long long *saved_step_out_bp            = vm->dbg.step_out_bp;
-    int        saved_debugger_attached      = vm->dbg.debugger_attached;
-
-    vm->flags                              &= ~CCCC_ENABLE_DEBUGGER;
-    vm->dbg.single_step                     = 0;
-    vm->dbg.step_over                       = 0;
-    vm->dbg.step_out                        = 0;
-    vm->dbg.debugger_attached               = 0;
-    if (a0)
-        vm->regs[REG_A0] = *a0;
-    *--vm->sp      = 0; // sentinel return address
-    vm->pc         = (Pc)obj_fn(fn)->code_addr;
-    // vm_eval returns the wrapper's value on success, so a negative value is
-    // indistinguishable from an error code; a completed run leaves pc invalid.
-    vm->dbg.cond_depth++;
-    vm_eval(vm);
-    vm->dbg.cond_depth--;
-    int rc = vm->pc == CCCC_INVALID_PC ? 0 : -1;
-    *ival  = vm->regs[REG_A0];
-    *fval  = vm->fregs[FREG_A0].f64;
-
-    memcpy(vm->regs, saved_regs, sizeof(saved_regs));
-    memcpy(vm->fregs, saved_fregs, sizeof(saved_fregs));
-    vm->pc                        = saved_pc;
-    vm->bp                        = saved_bp;
-    vm->sp                        = saved_sp;
-    vm->flags                     = saved_flags;
-    vm->dbg.single_step           = saved_single_step;
-    vm->dbg.step_over             = saved_step_over;
-    vm->dbg.step_out              = saved_step_out;
-    vm->dbg.step_over_return_addr = saved_step_over_return_addr;
-    vm->dbg.step_out_bp           = saved_step_out_bp;
-    vm->dbg.debugger_attached     = saved_debugger_attached;
-
-    cc_code_retry_dead(vm);
-    return rc;
-}
 
 static bool debugger_exec_condition_wrapper(VirtualMachine *vm, Obj *fn,
                                             Type *cond_ty) {
     long long ival;
     double    fval;
-    if (debugger_run_wrapper(vm, fn, &ival, &fval, NULL) < 0) {
+    if (cc_debug_run_wrapper(vm, fn, &ival, &fval, NULL) < 0) {
         printf("Error: Condition evaluation failed\n");
         return false;
     }
@@ -1951,15 +1495,15 @@ static bool debugger_exec_condition_wrapper(VirtualMachine *vm, Obj *fn,
 // condition on the first hit (see debugger_compile_condition_once) and
 // reuses the cached wrapper on every later hit -- only the live frame
 // pointer varies between hits.
-static int debugger_eval_condition(VirtualMachine *vm, Breakpoint *bp) {
+static bool debugger_eval_condition(VirtualMachine *vm, Breakpoint *bp) {
     if (!bp->condition || !*bp->condition)
-        return 1; // Empty condition is always true
+        return true;
 
     if (bp->cond_compile_failed)
-        return 0;
+        return false;
 
     if (!bp->cond_fn && !debugger_compile_condition_once(vm, bp))
-        return 0;
+        return false;
 
     Obj *frame_var                               = vm->dbg.dbg_frame_var;
     *(void **)(vm->data_seg + frame_var->offset) = (void *)vm->bp;
@@ -1968,160 +1512,13 @@ static int debugger_eval_condition(VirtualMachine *vm, Breakpoint *bp) {
     return debugger_exec_condition_wrapper(vm, bp->cond_fn, cond_ty);
 }
 
-// ============================================================================
-// Frame control: cc_debug_return / cc_debug_restart
-// ============================================================================
-
-static bool debugger_frame_op_allowed(VirtualMachine *vm, const char *what) {
-    if (vm->dbg.host_fault_signal) {
-        fprintf(stderr,
-                "error: cannot %s after a host fault; execution cannot "
-                "resume\n",
-                what);
-        return false;
-    }
-    return true;
-}
-
-static int debugger_frame_by_index(VirtualMachine *vm, int frame,
-                                   DbgFrame *out) {
-    DbgFrame frames[DBG_MAX_FRAMES];
-    int      n = debugger_collect_frames(vm, frames, DBG_MAX_FRAMES);
-    if (frame < 0 || frame >= n) {
-        fprintf(stderr, "error: no frame %d (%d frames)\n", frame, n);
-        return -1;
-    }
-    *out = frames[frame];
-    return 0;
-}
-
-// A [[cleanup]] handler a popped frame still owes.
-typedef struct {
-    Obj       *var;
-    Obj       *fn; // function whose frame owes it
-    long long *bp;
-} DbgOwed;
-
-extern int ffi_index_for_callee(VirtualMachine *vm, Obj *callee);
-
-// Handlers owed by frames 0..last_frame, innermost frame first and latest
-// declared first within a frame. A frame is owed those whose range covers the
-// pc it resumes at: its own pc, or the instruction after the call it is in.
-static DbgOwed *debugger_collect_owed(VirtualMachine *vm,
-                                      const DbgFrame *frames, int n,
-                                      int last_frame, int *count) {
-    DbgOwed *owed = NULL;
-    int      len = 0, cap = 0;
-    for (int i = 0; i <= last_frame && i < n; i++) {
-        if (!frames[i].fn || !frames[i].bp)
-            continue;
-        long long pc    = i == 0 ? frames[i].pc : (long long)frames[i].pc + 1;
-        int       first = len;
-        for (CleanupRange *r = obj_attr(frames[i].fn)->cleanup_ranges; r; r = r->next) {
-            if (pc < r->start || (r->end >= 0 && pc >= r->end))
-                continue;
-            if (len == cap) {
-                cap  = cap ? cap * 2 : 8;
-                owed = realloc(owed, (size_t)cap * sizeof(*owed));
-            }
-            DbgOwed o = {r->var, frames[i].fn, frames[i].bp};
-            int     j = len++;
-            while (j > first &&
-                   obj_attr(owed[j - 1].var)->cleanup_seq < obj_attr(o.var)->cleanup_seq) {
-                owed[j] = owed[j - 1];
-                j--;
-            }
-            owed[j] = o;
-        }
-    }
-    *count = len;
-    return owed;
-}
-
-static Obj *debugger_handler_definition(VirtualMachine *vm, Obj *handler) {
-    if (obj_fn(handler)->body)
-        return fn_canonical(handler);
-    for (Obj *g = vm->compiler.globals; g; g = g->next)
-        if (g->is_function && obj_fn(g)->body && !strcmp(g->name, handler->name))
-            return fn_canonical(g);
-    return NULL;
-}
-
-// Runs one handler on its variable, as the frame's own exit code would.
-static int debugger_run_owed(VirtualMachine *vm, const DbgOwed *o) {
-    Obj  *var       = o->var;
-    void *addr      = o->bp + var->offset;
-    int   align_log = local_align_log(var);
-    if (align_log)
-        addr = (void *)cc_align_up_ll((long long)addr, 8LL << align_log);
-    if (var->ty->kind == TY_VLA || var->is_block_var)
-        addr = *(void **)addr;
-    long long arg = (long long)addr;
-
-    int       ffi = ffi_index_for_callee(vm, obj_attr(var)->cleanup_fn);
-    if (ffi >= 0) {
-        long long ignored;
-        return cccc_call_guest_callback(vm, CCCC_FFI_TOKEN_BASE - ffi, &arg, 1,
-                                        &ignored);
-    }
-    Obj *def = debugger_handler_definition(vm, obj_attr(var)->cleanup_fn);
-    if (!def)
-        return -1;
-    long long ival;
-    double    fval;
-    return debugger_run_wrapper(vm, def, &ival, &fval, &arg);
-}
-
-// Frames 0..last_frame are about to be popped. Runs the handlers they owe, or
-// with `run` false says which functions skip any. A failing handler stops the
-// pop.
-static int debugger_finish_frames(VirtualMachine *vm, int last_frame,
-                                  bool run) {
-    DbgFrame frames[DBG_MAX_FRAMES];
-    int      n     = debugger_collect_frames(vm, frames, DBG_MAX_FRAMES);
-    int      count = 0;
-    DbgOwed *owed  = debugger_collect_owed(vm, frames, n, last_frame, &count);
-    int      rc    = 0;
-    for (int i = 0; i < count; i++) {
-        if (!run) {
-            if (i == 0 || owed[i].bp != owed[i - 1].bp)
-                fprintf(stderr, "warning: skipped [[cleanup]] handlers in %s\n",
-                        owed[i].fn->name);
-            continue;
-        }
-        if (debugger_run_owed(vm, &owed[i]) < 0) {
-            fprintf(stderr,
-                    "error: [[cleanup]] handler %s for '%s' in %s failed; "
-                    "frame not popped\n",
-                    obj_attr(owed[i].var)->cleanup_fn->name, owed[i].var->name,
-                    owed[i].fn->name);
-            rc = -1;
-            break;
-        }
-    }
-    free(owed);
-    return rc;
-}
-
-int cc_debug_frame_count(VirtualMachine *vm) {
-    DbgFrame frames[DBG_MAX_FRAMES];
-    return debugger_collect_frames(vm, frames, DBG_MAX_FRAMES);
-}
-
-int cc_debug_select_frame(VirtualMachine *vm, int frame) {
-    DbgFrame f;
-    if (debugger_frame_by_index(vm, frame, &f))
-        return -1;
-    vm->dbg.selected_frame = frame;
-    return 0;
-}
 
 int cc_debug_return(VirtualMachine *vm, int frame, const char *expr,
                     bool run_cleanups) {
-    if (!debugger_frame_op_allowed(vm, "return"))
+    if (!cc_debug_can_resume(vm, "return"))
         return -1;
     DbgFrame f;
-    if (debugger_frame_by_index(vm, frame, &f))
+    if (cc_debug_frame_at(vm, frame, &f))
         return -1;
 
     bool        has_value = false;
@@ -2150,7 +1547,7 @@ int cc_debug_return(VirtualMachine *vm, int frame, const char *expr,
         Obj *frame_var = vm->dbg.dbg_frame_var;
         *(void **)(vm->data_seg + frame_var->offset) =
             (void *)(f.bp ? f.bp : vm->bp);
-        int run_rc = debugger_run_wrapper(vm, wrapper, &ival, &fval, NULL);
+        int run_rc = cc_debug_run_wrapper(vm, wrapper, &ival, &fval, NULL);
         cc_code_discard(vm, &mark);
         if (run_rc < 0) {
             fprintf(stderr, "error: evaluating the return value failed\n");
@@ -2159,7 +1556,7 @@ int cc_debug_return(VirtualMachine *vm, int frame, const char *expr,
         has_value = true;
     }
 
-    if (debugger_finish_frames(vm, frame, run_cleanups))
+    if (cc_debug_finish_frames(vm, frame, run_cleanups))
         return -1;
     vm->dbg.pending_op          = CC_FRAME_OP_RETURN;
     vm->dbg.pending_bp          = f.bp;
@@ -2169,31 +1566,6 @@ int cc_debug_return(VirtualMachine *vm, int frame, const char *expr,
     return 0;
 }
 
-int cc_debug_restart(VirtualMachine *vm, int frame, bool run_cleanups) {
-    if (!debugger_frame_op_allowed(vm, "restart"))
-        return -1;
-    DbgFrame f;
-    if (debugger_frame_by_index(vm, frame, &f))
-        return -1;
-    if (!f.fn) {
-        fprintf(stderr, "error: frame %d is not in a known function\n", frame);
-        return -1;
-    }
-    if (f.bp &&
-        (!vm->dbg.frame_records_on || !cc_find_frame_record(vm, f.bp))) {
-        fprintf(stderr,
-                "error: restart needs -g: frame %d has no entry snapshot\n",
-                frame);
-        return -1;
-    }
-
-    if (debugger_finish_frames(vm, frame, run_cleanups))
-        return -1;
-    vm->dbg.pending_op    = CC_FRAME_OP_RESTART;
-    vm->dbg.pending_bp    = f.bp;
-    vm->dbg.pending_entry = (Pc)obj_fn(fn_canonical(f.fn))->code_addr;
-    return 0;
-}
 
 // ============================================================================
 // Edit and continue: cc_debug_fix
@@ -2220,6 +1592,7 @@ void debugger_reresolve_breakpoints(VirtualMachine *vm) {
                    "counterpart\n",
                    i);
             cc_remove_breakpoint(vm, i);
+            printf("Breakpoint #%d removed\n", i);
         } else if (new_pc != bp->pc) {
             printf("Breakpoint #%d moved to PC %u\n", i, new_pc);
             bp->pc = new_pc;
@@ -2272,7 +1645,7 @@ const char *cc_function_source(const Obj *fn, size_t *len) {
 }
 
 int cc_debug_fix(VirtualMachine *vm, const char *name, const char *src) {
-    if (!debugger_frame_op_allowed(vm, "fix")) // host fault: nothing resumes
+    if (!cc_debug_can_resume(vm, "fix")) // host fault: nothing resumes
         return -1;
     Obj *old = debugger_fix_target(vm, name);
     if (!old)
@@ -2318,7 +1691,7 @@ static bool debugger_blank(const char *s) {
 
 int cc_debug_fix_edit(VirtualMachine *vm, const char *name,
                       const char *editor) {
-    if (!debugger_frame_op_allowed(vm, "fix"))
+    if (!cc_debug_can_resume(vm, "fix"))
         return -1;
     Obj *old = debugger_fix_target(vm, name);
     if (!old)
@@ -2402,190 +1775,6 @@ int cc_debug_fix_edit(VirtualMachine *vm, const char *name,
 }
 
 // ============================================================================
-// Watchpoint Management Functions
-// ============================================================================
-
-int cc_add_watchpoint(VirtualMachine *vm, void *address, int size, int type,
-                      const char *expr) {
-    if (vm->dbg.num_watchpoints >= MAX_WATCHPOINTS) {
-        printf("Error: Maximum number of watchpoints (%d) reached\n",
-               MAX_WATCHPOINTS);
-        return -1;
-    }
-
-    // Find first available slot
-    for (int i = 0; i < MAX_WATCHPOINTS; i++) {
-        if (!vm->dbg.watchpoints[i].enabled) {
-            vm->dbg.watchpoints[i].address = address;
-            vm->dbg.watchpoints[i].size    = size;
-            vm->dbg.watchpoints[i].type    = type;
-            switch (size) {
-                case 1:
-                    vm->dbg.watchpoints[i].old_value = *(char *)address;
-                    break;
-                case 2:
-                    vm->dbg.watchpoints[i].old_value = *(short *)address;
-                    break;
-                case 4:
-                    vm->dbg.watchpoints[i].old_value = *(int *)address;
-                    break;
-                case 8:
-                    vm->dbg.watchpoints[i].old_value = *(long long *)address;
-                    break;
-                default:
-                    vm->dbg.watchpoints[i].old_value = 0;
-                    break;
-            }
-            vm->dbg.watchpoints[i].expr      = expr ? strdup(expr) : NULL;
-            vm->dbg.watchpoints[i].enabled   = 1;
-            vm->dbg.watchpoints[i].hit_count = 0;
-            vm->dbg.num_watchpoints++;
-
-            const char *type_str = "";
-            if (type & WATCH_READ && type & WATCH_WRITE) {
-                type_str = "access";
-            } else if (type & WATCH_WRITE) {
-                type_str = "write";
-            } else if (type & WATCH_READ) {
-                type_str = "read";
-            }
-
-            printf("Watchpoint #%d (%s) set at %p", i, type_str, address);
-            if (expr) {
-                printf(" (%s)", expr);
-            }
-            printf("\n");
-
-            return i;
-        }
-    }
-
-    return -1;
-}
-
-// Check if a memory access triggers any watchpoints
-// Returns: watchpoint index if triggered, -1 otherwise
-int debugger_check_watchpoint(VirtualMachine *vm, void *addr, int size,
-                              int access_type) {
-    // Safety checks
-    if (!vm || !(vm->flags & CCCC_ENABLE_DEBUGGER) ||
-        vm->dbg.num_watchpoints == 0 || !addr) {
-        return -1;
-    }
-
-    // Don't check watchpoints if we're already in the debugger REPL
-    if (vm->dbg.debugger_attached) {
-        return -1;
-    }
-
-    // Don't check if VM isn't fully initialized (pc, bp, sp should be valid)
-    if (vm->pc == CCCC_INVALID_PC || !vm->bp || !vm->sp || !vm->text_seg) {
-        return -1;
-    }
-
-    for (int i = 0; i < MAX_WATCHPOINTS; i++) {
-        if (!vm->dbg.watchpoints[i].enabled) {
-            continue;
-        }
-
-        Watchpoint *wp = &vm->dbg.watchpoints[i];
-
-        // Check if the access overlaps with this watchpoint
-        // Watchpoint range: [wp->address, wp->address + wp->size)
-        // Access range: [addr, addr + size)
-        long long wp_start     = (long long)wp->address;
-        long long wp_end       = wp_start + wp->size;
-        long long access_start = (long long)addr;
-        long long access_end   = access_start + size;
-
-        // Check for overlap
-        if (access_start >= wp_end || access_end <= wp_start) {
-            continue; // No overlap
-        }
-
-        // Check if this watchpoint type matches the access type
-        if ((wp->type & access_type) == 0) {
-            continue; // Type doesn't match
-        }
-
-        // If this is a WATCH_CHANGE watchpoint, check if value changed
-        if ((wp->type & WATCH_CHANGE) && (access_type & WATCH_WRITE)) {
-            // Read current value
-            long long current_value = 0;
-            switch (wp->size) {
-                case 1:
-                    current_value = *(char *)wp->address;
-                    break;
-                case 2:
-                    current_value = *(short *)wp->address;
-                    break;
-                case 4:
-                    current_value = *(int *)wp->address;
-                    break;
-                case 8:
-                    current_value = *(long long *)wp->address;
-                    break;
-                default:
-                    current_value = *(long long *)wp->address;
-                    break;
-            }
-
-            // Check if value changed
-            if (current_value == wp->old_value) {
-                continue; // Value didn't change, don't trigger
-            }
-
-            // Update old value for next check
-            wp->old_value = current_value;
-        }
-
-        // Watchpoint triggered!
-        wp->hit_count++;
-
-        // Get source location if available
-        File *file    = NULL;
-        int   line_no = 0;
-        cc_get_source_location(vm, vm->pc, &file, &line_no, NULL);
-
-        // Print watchpoint info
-        printf("\n========== WATCHPOINT TRIGGERED ==========\n");
-        printf("Watchpoint #%d hit\n", i);
-
-        const char *type_str = "";
-        if ((wp->type & WATCH_READ) && (wp->type & WATCH_WRITE)) {
-            type_str = "access";
-        } else if (wp->type & WATCH_WRITE) {
-            type_str = "write";
-        } else if (wp->type & WATCH_READ) {
-            type_str = "read";
-        }
-
-        const char *access_str = (access_type & WATCH_READ) ? "read" : "write";
-
-        printf("Type:       %s watchpoint (%s access)\n", type_str, access_str);
-        printf("Address:    %p\n", wp->address);
-        printf("Size:       %d bytes\n", wp->size);
-        if (wp->expr) {
-            printf("Expression: %s\n", wp->expr);
-        }
-        printf("Hit count:  %d\n", wp->hit_count);
-
-        if (file && line_no) {
-            printf("Location:   %s:%d\n", file->name, line_no);
-        }
-
-        printf("==========================================\n\n");
-
-        // Enter debugger REPL
-        cc_debug_repl(vm);
-
-        return i;
-    }
-
-    return -1;
-}
-
-// ============================================================================
 // Symbolize runtime registration
 // Register the FFI shims so that __builtin_pc_function_name /
 // __builtin_pc_source_location work in every compilation (not just --testing).
@@ -2604,3 +1793,13 @@ void cc_load_symbolize_runtime(VirtualMachine *vm) {
                       0);
 }
 
+static const VmDebugHooks debugger_hooks = {
+    .stop           = debugger_stop,
+    .condition      = debugger_eval_condition,
+    .drop_condition = debugger_drop_condition,
+    .safe_point     = cc_watch_apply,
+};
+
+__attribute__((constructor)) static void debugger_install_hooks(void) {
+    cc_debug_hooks_default = &debugger_hooks;
+}

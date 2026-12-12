@@ -349,8 +349,9 @@ int vm_eval(VirtualMachine *vm) {
             vm->pc                    = current_pc;
             if (debugger) {
                 handlers_suspended = 1;
-                cc_debug_repl_host_fault(vm, guard.signal,
-                                         (void *)guard.fault_addr);
+                cc_debug_stop(vm, &(DbgStop){.reason = DBG_STOP_HOST_SIGNAL,
+                                             .signal = guard.signal,
+                                             .addr = (void *)guard.fault_addr});
                 handlers_suspended = 0;
             }
             native_call = outer_native;
