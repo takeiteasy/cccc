@@ -2113,6 +2113,18 @@ typedef struct ComptimeVmHooks {
 } ComptimeVmHooks;
 extern const ComptimeVmHooks *cc_comptime_hooks_default;
 
+// Include names the preprocessor does not search for itself (URLs): `claims`
+// picks them out (judging a prefix only: the name may run on past the
+// operand), `resolve` returns a local file holding the contents, or
+// NULL after writing the reason into `why`. Used by #include, #embed,
+// __has_include and __has_embed. src/cccc/url_fetch.c installs one.
+typedef struct IncludeResolver {
+    bool (*claims)(const char *name);
+    char *(*resolve)(VirtualMachine *vm, const char *name, char *why,
+                     size_t why_len);
+} IncludeResolver;
+extern const IncludeResolver *cc_include_resolver_default;
+
 // A struct member value captured from a comptime struct variable.
 typedef struct ComptimeVarMember {
     char                     *name;
@@ -4017,6 +4029,7 @@ struct VirtualMachine {
     int                    comptime_failed_level;
     const ComptimeVmHooks *comptime_hooks;
     const VmDebugHooks    *debug_hooks;
+    const IncludeResolver *include_resolver;
     void
         *comptime_registry; // handle and host-pointer maps, see comptime_args.c
     // The running thread's; saved with its ExecState.

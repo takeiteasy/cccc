@@ -38,6 +38,7 @@
 VirtualMachine *cc_running_vm = NULL;
 
 const ComptimeVmHooks *cc_comptime_hooks_default; // installed by the engine
+const IncludeResolver *cc_include_resolver_default; // installed by url_fetch.c
 
 volatile sig_atomic_t cc_safe_point_pending;
 
@@ -1111,6 +1112,7 @@ void cc_init(VirtualMachine *vm, uint32_t flags) {
     vm->compiler.parse_site = cc_parse_site_default;
     vm->comptime_hooks      = cc_comptime_hooks_default;
     vm->debug_hooks         = cc_debug_hooks_default;
+    vm->include_resolver    = cc_include_resolver_default;
 
     // restart/return need ENT3 frame snapshots, so they exist only when the
     // debugger was asked for (main() clears this for crash-only debugging).

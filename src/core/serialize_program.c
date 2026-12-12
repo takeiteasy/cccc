@@ -3813,7 +3813,8 @@ static bool line_is_include_directive(const char *line) {
 // (`#include "https://..."` or `#include <https://...>`) -- the shape
 // emit_url_include_rewrite() below must intercept before it ever reaches a
 // verbatim fprintf, since a real host cc has no concept of a URL #include.
-static bool line_is_url_include_directive(const char *line) {
+static bool line_is_url_include_directive(VirtualMachine *vm,
+                                          const char *line) {
     if (!line_is_include_directive(line))
         return false;
     const char *start = strchr(line, '<');
@@ -3821,11 +3822,9 @@ static bool line_is_url_include_directive(const char *line) {
         start = strchr(line, '"');
     if (!start)
         return false;
-    // is_url() (src/cccc/url_fetch.c) only strncmp()s a fixed "http://"/
-    // "https://" prefix, so it is safe to call directly on the operand's
-    // start -- it never reads past the prefix length, regardless of where
-    // the closing '>'/'"' actually is.
-    return is_url(start + 1);
+    // The resolver's claims() only compares a prefix, so the operand's
+    // unterminated tail is safe to pass.
+    return vm->include_resolver && vm->include_resolver->claims(start + 1);
 }
 
 // #1313: shared choke point for every site that replays a captured
@@ -3843,7 +3842,7 @@ static bool line_is_url_include_directive(const char *line) {
 // should print it itself.
 static bool emit_url_include_rewrite(FILE *f, VirtualMachine *vm,
                                      const char *line) {
-    if (!line_is_url_include_directive(line))
+    if (!line_is_url_include_directive(vm, line))
         return false;
     char *resolved = hashmap_get(&vm->compiler.emit_include_paths, line);
     if (!resolved)

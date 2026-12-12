@@ -19,7 +19,7 @@
 
 #include "./internal.h"
 
-bool is_url(const char *filename) {
+static bool is_url(const char *filename) {
     return (strncmp(filename, "http://", 7) == 0) ||
            (strncmp(filename, "https://", 8) == 0);
 }
@@ -267,7 +267,7 @@ static size_t write_callback(void *ptr, size_t size, size_t nmemb,
     return fwrite(ptr, size, nmemb, (FILE *)stream);
 }
 
-const char *url_denied_hint(const VirtualMachine *vm) {
+static const char *url_denied_hint(const VirtualMachine *vm) {
     return vm->compiler.url_denied ? " (not cached; pass --allow-url to download)"
                                    : "";
 }
@@ -369,9 +369,27 @@ char *fetch_url_to_cache(VirtualMachine *vm, const char *url) {
     (void)url;
     return NULL; // URL support not compiled in
 }
-
-const char *url_denied_hint(const VirtualMachine *vm) {
-    (void)vm;
-    return "";
-}
 #endif // CCCC_HAS_CURL
+
+static char *url_resolve(VirtualMachine *vm, const char *url, char *why,
+                         size_t why_len) {
+#ifdef CCCC_HAS_CURL
+    char *path = fetch_url_to_cache(vm, url);
+    if (!path)
+        snprintf(why, why_len, "failed to fetch URL: %s%s", url,
+                 url_denied_hint(vm));
+    return path;
+#else
+    (void)vm;
+    (void)url;
+    snprintf(why, why_len, "URL includes and embeds require CCCC to be built "
+                           "with CCCC_HAS_CURL=1");
+    return NULL;
+#endif
+}
+
+static const IncludeResolver url_resolver = {is_url, url_resolve};
+
+__attribute__((constructor)) static void url_install_resolver(void) {
+    cc_include_resolver_default = &url_resolver;
+}

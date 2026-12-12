@@ -85,6 +85,16 @@ struct Macro {
 };
 
 static Token *preprocess2(VirtualMachine *vm, Token *tok);
+
+static bool include_claimed(VirtualMachine *vm, const char *name) {
+    return vm->include_resolver && vm->include_resolver->claims(name);
+}
+
+// A claimed name's local copy, or NULL with the reason in `why`.
+static char *include_resolve(VirtualMachine *vm, const char *name, char *why,
+                             size_t why_len) {
+    return vm->include_resolver->resolve(vm, name, why, why_len);
+}
 static Macro *find_macro(VirtualMachine *vm, Token *tok);
 static bool probe_function_definition(Token *tok);
 static bool file_exists(char *path);
@@ -1886,12 +1896,9 @@ static int eval_has_include(VirtualMachine *vm, Token **rest, Token *tok) {
     // URL probes fetch into the shared cache (cache-first), so a probe
     // answers exactly what a following `#include` of the same URL would
     // do -- including reusing an already-cached copy without network I/O.
-    if (is_url(filename)) {
-#ifdef CCCC_HAS_CURL
-        return fetch_url_to_cache(vm, filename) != NULL;
-#else
-        return 0;
-#endif
+    if (include_claimed(vm, filename)) {
+        char why[256];
+        return include_resolve(vm, filename, why, sizeof why) != NULL;
     }
 
     char *path =
@@ -2058,18 +2065,16 @@ static bool eval_pp_operator(VirtualMachine *vm, Token **rest, Token *tok,
         // Determine result: 0 = not found, 1 = non-empty, 2 = empty
         int result = 0;
 
-        if (is_url(filename)) {
-            // Same URL policy as __has_include above: fetch into the
-            // shared cache and judge the cached copy, so both probes
-            // agree with each other and with a real `#embed`.
-#ifdef CCCC_HAS_CURL
-            char *cache_path = fetch_url_to_cache(vm, filename);
+        if (include_claimed(vm, filename)) {
+            // Judged on the resolved copy, as __has_include is, so both
+            // probes agree with each other and with a real `#embed`.
+            char  why[256];
+            char *cache_path = include_resolve(vm, filename, why, sizeof why);
             if (cache_path) {
                 struct stat st;
                 if (!stat(cache_path, &st))
                     result = (st.st_size == 0) ? 2 : 1;
             }
-#endif
         } else {
             char *path = resolve_include_probe(vm, start, filename,
                                                filename_len, is_dquote);
@@ -3811,23 +3816,16 @@ static Token *handle_embed_directive(VirtualMachine *vm, Token *tok,
     // Resolve file path
     char *path = NULL;
 
-    if (is_url(filename)) {
-        // URL embeds fetch into the same cache URL #include uses, then
-        // embed from the cached copy; limit/prefix/suffix/if_empty apply
-        // to the fetched bytes exactly as they do for local files.
-#ifdef CCCC_HAS_CURL
-        char *cache_path = fetch_url_to_cache(vm, filename);
-        if (!cache_path) {
-            error_tok(vm, directive_start, "failed to fetch URL: %s%s",
-                      filename, url_denied_hint(vm));
-        }
+    if (include_claimed(vm, filename)) {
+        // Embedded from the resolved copy; limit/prefix/suffix/if_empty
+        // apply to its bytes exactly as they do for local files.
+        char  why[512];
+        char *cache_path = include_resolve(vm, filename, why, sizeof why);
+        if (!cache_path)
+            error_tok(vm, directive_start, "%s", why);
         // Track URL -> cache path mapping for error reporting
         hashmap_put(&vm->compiler.url_to_path, cache_path, (void *)filename);
         path = cache_path;
-#else
-        error_tok(vm, directive_start,
-                  "URL embeds require CCCC to be built with CCCC_HAS_CURL=1");
-#endif
     } else if (filename[0] == '/') {
         // Absolute path
         path = filename;
@@ -6598,7 +6596,7 @@ static void queue_comptime_include(VirtualMachine *vm, const char *filename,
 static char *resolve_comptime_include_path(VirtualMachine *vm, Token *start_tok,
                                            char *filename, int filename_len,
                                            bool is_dquote) {
-    if (is_url(filename))
+    if (include_claimed(vm, filename))
         return NULL;
     char *resolved = NULL;
     if (filename[0] != '/' && is_dquote) {
@@ -7149,14 +7147,13 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                 }
                 tok = skip_line(vm, tok);
 
-                // Check for URL includes (supported with both <...> and "...")
-                if (is_url(filename)) {
-#ifdef CCCC_HAS_CURL
-                    char *cache_path = fetch_url_to_cache(vm, filename);
-                    if (!cache_path) {
-                        error_tok(vm, start->next, "failed to fetch URL: %s%s",
-                                  filename, url_denied_hint(vm));
-                    }
+                // Claimed names (URLs, with both <...> and "...")
+                if (include_claimed(vm, filename)) {
+                    char  why[512];
+                    char *cache_path =
+                        include_resolve(vm, filename, why, sizeof why);
+                    if (!cache_path)
+                        error_tok(vm, start->next, "%s", why);
                     // Track URL -> cache path mapping for error reporting
                     hashmap_put(&vm->compiler.url_to_path, cache_path,
                                 (void *)filename);
@@ -7177,11 +7174,6 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                     tok = include_file(vm, tok, cache_path, start->next->next,
                                        filename, false);
                     continue;
-#else
-                    error_tok(vm, start->next,
-                              "URL includes require CCCC to be built with "
-                              "CCCC_HAS_CURL=1");
-#endif
                 }
 
                 if (filename[0] != '/' && is_dquote) {

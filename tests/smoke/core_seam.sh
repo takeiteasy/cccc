@@ -19,9 +19,9 @@ done
 nm -u "$TMP"/core/*.o | awk 'NF>0 {print $NF}' | sort -u >"$TMP/undef.txt"
 nm -g --defined-only "$TMP"/core/*.o | awk 'NF==3 {print $3}' | sort -u >"$TMP/core_def.txt"
 nm -g --defined-only "$TMP"/cccc/*.o | awk 'NF==3 {print $3}' | sort -u >"$TMP/cccc_def.txt"
-# Seams still open: URL includes (step 10) and the --testing=native harness
+# The seam still open: the --testing=native harness
 # (step 13).
 comm -23 "$TMP/undef.txt" "$TMP/core_def.txt" | comm -12 - "$TMP/cccc_def.txt" |
-    grep -Ev '^_?(is_url|ret_fields_pending)$' >"$TMP/leak.txt"
+    grep -Ev '^_?ret_fields_pending$' >"$TMP/leak.txt"
 [ -s "$TMP/leak.txt" ] && fail "core calls into src/cccc: $(tr '\n' ' ' <"$TMP/leak.txt")"
 exit 0
