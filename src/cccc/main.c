@@ -20,6 +20,7 @@
 #include "cccc.h"
 #include "internal.h"
 #include "config.h"
+#include "driver.h"
 #include "watch.h"
 #include "wait_stop.h"
 #include "os_sandbox.h"
@@ -1097,42 +1098,6 @@ static char *read_stdin_to_tmp(void) {
 #endif
 }
 
-static void parse_define(VirtualMachine *vm, char *arg) {
-    // #1065: used to split in place (`*eq = '\0'`), permanently truncating
-    // the `defines[]` entry this is called on at its '=' -- harmless the
-    // first time (cc_define()/define_macro() copy what they're given), but
-    // that same `defines[]` array is reused later by run_native_backend()
-    // to build -D flags for the host cc, which then saw a bare "-DA"
-    // instead of "-DA=1" for every defines entry with a value. Split via a
-    // bounded copy instead so the original string survives for that later
-    // reuse.
-    char *eq = strchr(arg, '=');
-    if (eq) {
-        size_t name_len = (size_t)(eq - arg);
-        char  *name     = malloc(name_len + 1);
-        if (!name)
-            error("failed to allocate -D name");
-        memcpy(name, arg, name_len);
-        name[name_len] = '\0';
-        cc_define(vm, name, eq + 1);
-        free(name);
-    } else
-        cc_define(vm, arg, "1");
-}
-
-static void apply_preprocessor_options(VirtualMachine *vm,
-                                       const char **inc_paths, int inc_count,
-                                       const char **defines, int define_count,
-                                       const char **undefs, int undef_count) {
-    // User include paths take precedence via search order.
-    for (int i = 0; i < inc_count; i++)
-        cc_include(vm, inc_paths[i]);
-    for (int i = 0; i < define_count; i++)
-        parse_define(vm, (char *)defines[i]);
-    for (int i = 0; i < undef_count; i++)
-        cc_undef(vm, (char *)undefs[i]);
-}
-
 static size_t parse_size(const char *str, const char *flag_name) {
     char  *endptr;
     double value = strtod(str, &endptr);
@@ -1362,14 +1327,6 @@ static void report_vm_profile_on_exit(VirtualMachine *vm, void *ctx) {
     report_vm_profile(vm, ctx, 0);
 }
 
-static bool declares_object(const Obj *prog) {
-    for (const Obj *o = prog; o; o = o->next)
-        if (!o->is_function && !o->is_definition && !o->is_tentative &&
-            !o->init_data)
-            return true;
-    return false;
-}
-
 int main(int argc, const char *argv[]) {
     /* Initialise and install libbacktrace crash handler as early as possible
      * so that any fault during parse/codegen/VM produces a symbolic host
@@ -1380,8 +1337,7 @@ int main(int argc, const char *argv[]) {
     int          exit_code           = 0;
     const char **input_files         = NULL;
     int          input_files_count   = 0;
-    Obj **volatile input_progs       = NULL;
-    Token **volatile input_tokens    = NULL;
+    CcUnit *volatile unit            = NULL;
     const char **inc_paths           = NULL; // -I
     int          inc_paths_count     = 0;
     const char **lib_paths           = NULL; // -L / --library-path
@@ -2564,6 +2520,24 @@ int main(int argc, const char *argv[]) {
     vm.compiler.warning_errors    = warning_errors;
     vm.compiler.warning_no_errors = warning_no_errors;
 
+    unit  = calloc(1, sizeof *unit);
+    *unit = (CcUnit){
+        .inputs          = input_files,
+        .ninputs         = input_files_count,
+        .include_dirs    = inc_paths,
+        .ninclude_dirs   = inc_paths_count,
+        .defines         = defines,
+        .ndefines        = defines_count,
+        .undefs          = undefs,
+        .nundefs         = undefs_count,
+        .preludes        = preludes,
+        .npreludes       = preludes_count,
+        .skip_stdlib     = skip_stdlib,
+        .skip_preprocess = skip_preprocess,
+        .testing         = testing_mode,
+        .building        = build_mode,
+    };
+
     if (repl_mode) {
         // Interactive read-eval-print loop: persistent VM, no input file.
         // See src/cccc/repl.c for the session driver.
@@ -2571,8 +2545,7 @@ int main(int argc, const char *argv[]) {
             vm.compiler.macro_recursion_limit = macro_recursion_limit;
         if (!skip_stdlib)
             cc_load_stdlib(&vm);
-        apply_preprocessor_options(&vm, inc_paths, inc_paths_count, defines,
-                                   defines_count, undefs, undefs_count);
+        cc_unit_apply_options(&vm, unit);
         vm.compiler.skip_preprocess = skip_preprocess;
         if (watch) {
             // :load adds the files to watch; a save is applied at the prompt.
@@ -2603,131 +2576,12 @@ int main(int argc, const char *argv[]) {
         goto BAIL;
     }
 
-    if (!skip_stdlib)
-        cc_load_stdlib(&vm);
-
-    // CCCC's standard library header directory is no longer pushed as an
-    // -I entry here: search_include_paths() resolves standard headers from
-    // the embedded src/core/std_table.c table first, with
-    // vm->compiler.builtin_include_dir (set in cc_init) as an on-disk fallback.
-    // See docs/headers.md.
-
-    apply_preprocessor_options(&vm, inc_paths, inc_paths_count, defines,
-                               defines_count, undefs, undefs_count);
-
-    // Baseline for each translation unit's macro table (-D/-U only).
-    vm.compiler.cli_macro_snapshot     = hashmap_snapshot(&vm.compiler.macros);
-    vm.compiler.has_cli_macro_snapshot = true;
-
-    vm.compiler.skip_preprocess        = skip_preprocess;
-    vm.compiler.forced_includes        = preludes;
-    vm.compiler.forced_includes_count  = preludes_count;
-
-    // #1002 (investigation): record every command-line input path before
-    // preprocessing any of them, so the serializer can ask "was this Obj
-    // written in a file the user asked to compile" for *any* input index,
-    // not just the first (vm.compiler.primary_file, set by cc_preprocess/
-    // linker.c, only ever names input_files[0] -- see
-    // file_is_command_line_input in serialize_program.c). Keys are borrowed:
-    // these strings are strdup'd once at argv-parsing time and outlive the vm.
-    for (int i = 0; i < input_files_count; i++)
-        hashmap_put_borrowed(&vm.compiler.command_line_inputs, input_files[i],
-                             (void *)(intptr_t)1);
-
-    input_tokens = calloc(input_files_count, sizeof(Token *));
-    // #1305/#1306: one entry per TU, recording where its own captured
-    // directives begin in emit_directives -- see that field's own comment
-    // (cccc.h) for who reads it.
-    vm.compiler.emit_directives_tu_starts =
-        calloc((size_t)input_files_count, sizeof(int));
-    vm.compiler.emit_directives_tu_starts_count = input_files_count;
-    for (int i = 0; i < input_files_count; i++) {
-        vm.compiler.emit_directives_tu_starts[i] =
-            vm.compiler.emit_directives.len;
-
-        // #1001: each command-line input file is its own translation unit,
-        // so it gets its own preprocessor state -- a #define, #pragma once,
-        // or include guard set while preprocessing file i must not still be
-        // in effect when file i+1 is preprocessed. Skipped before the
-        // first file (nothing to reset yet).
-        if (i > 0)
-            cc_reset_preprocessor_state_for_next_tu(&vm);
-
-        // #1272: a TU that didn't ask for --testing/--build may still carry
-        // its own [[cccc::test]]/[[cccc::build]] (or
-        // __attribute__((test))/((build))) attribute alongside main() --
-        // scan the raw source for one so the header injection below still
-        // fires for it. Deliberately demand-driven, not unconditional:
-        // building.h/testing.h declare ~90 generic names (Build, Executable,
-        // ReadFile, GetEnv, Assert, ...) that would collide with ordinary
-        // user code in a plain compile. See cc_scan_source_for_mode_attrs's
-        // own comment for what does and doesn't trigger it.
-        bool wants_test = false, wants_build = false;
-        cc_scan_source_for_mode_attrs(input_files[i], &wants_test,
-                                      &wants_build);
-
-        // #1007: inject mode headers (testing.h/building.h) into *every*
-        // TU's own parse stream, not just input_tokens[0]. Their real
-        // payload is a side effect of preprocessing them -- registering the
-        // Assert*/build macros into vm.compiler.macros -- and
-        // cc_reset_preprocessor_state_for_next_tu() above deliberately
-        // undoes that (#1001) ahead of each TU after the first, restoring
-        // the macro table to the -D/-U CLI baseline. A one-shot injection
-        // done before this loop (the pre-#1007 shape) therefore only ever
-        // benefited TU 0: a later TU never saw the Assert* macros expand at
-        // all (an "undefined function: AssertEq" from a still-unexpanded
-        // macro call, not a missing __builtin_assert_eq prototype), and even
-        // if it had, the prototypes themselves were only ever spliced onto
-        // input_tokens[0]. When both --testing and --build are active, both
-        // headers are injected and their declaration lists are chained
-        // together, same as before.
-        Token *test_decls = NULL;
-        if (testing_mode || wants_test)
-            test_decls = cc_inject_test_header(&vm);
-        if (build_mode || wants_build) {
-            Token *build_decls = cc_inject_build_header(&vm);
-            if (build_decls && test_decls) {
-                Token *tail = build_decls;
-                while (tail->next && tail->next->kind != TK_EOF)
-                    tail = tail->next;
-                tail->next = test_decls;
-                test_decls = build_decls;
-            } else if (build_decls) {
-                test_decls = build_decls;
-            }
-        }
-
-        vm.compiler.cur_input = i;
-        input_tokens[i]       = cc_preprocess(&vm, input_files[i]);
-        if (!input_tokens[i]) {
-            fprintf(stderr, "error: failed to preprocess %s\n", input_files[i]);
-            exit_code = 1;
-            goto BAIL;
-        }
-        cc_syntax_end_input(&vm, i, input_tokens[i]);
-
-        // Prepend this TU's injected header declarations onto its own
-        // parse stream (mirrors the pre-#1007 input_tokens[0]-only splice,
-        // now applied per TU).
-        if (test_decls) {
-            Token *last = test_decls;
-            while (last->next && last->next->kind != TK_EOF)
-                last = last->next;
-            last->next      = input_tokens[i];
-            input_tokens[i] = test_decls;
-        }
-    }
-
-    // Check for errors and warnings after preprocessing
-    if (cc_has_errors(&vm) || vm.warning_count > 0) {
-        cc_print_all_errors(&vm);
-        if (cc_has_errors(&vm)) {
-            exit_code = 1;
-            goto BAIL;
-        }
-        // #686: warnings have been printed; clear them so later checkpoints
-        // (which reprint the whole vm->errors list) don't print them again.
-        cc_clear_errors(&vm);
+    // CCCC's standard headers resolve from the embedded table
+    // (src/core/std_table.c), not from an -I entry; see docs/headers.md.
+    cc_unit_setup(&vm, unit);
+    if (cc_unit_preprocess(&vm, unit)) {
+        exit_code = 1;
+        goto BAIL;
     }
 
     // If -E flag is set, output preprocessed source and exit
@@ -2741,7 +2595,7 @@ int main(int argc, const char *argv[]) {
                 goto BAIL;
             }
 
-            cc_output_preprocessed(f, &vm, input_tokens[i]);
+            cc_output_preprocessed(f, &vm, unit->tokens[i]);
             if (f != stdout)
                 fclose(f);
         }
@@ -2751,70 +2605,7 @@ int main(int argc, const char *argv[]) {
         goto BAIL;
     }
 
-    // Execute inline (#pragma macro inline) macros before parsing.
-    // This compiles and runs them now, synthesises forward declarations for
-    // any functions they generate, and prepends those declarations to every
-    // input token stream so the parser can resolve calls without manual
-    // forward declarations.
-    cc_execute_inline_macros(&vm, input_tokens, input_files_count);
-
-    // Register test-runtime FFI symbols after the comptime pass so that any
-    // [[cccc::comptime]] calling Assert produces an unresolved-symbol error
-    // instead of longjmp-ing through an uninitialised jmp_buf (ticket #334).
-    // #1272: also loaded when a TU registered [[cccc::test]]/[[cccc::build]]
-    // functions on its own (inline test/build alongside main(), no
-    // --testing/--build flag) -- the registries are populated by the
-    // preprocess-time attribute scan (preprocess.c) regardless of mode, so
-    // this also covers a manual `#include <cccc/testing.h>`.
-    if (testing_mode || vm.compiler.test_fns)
-        cc_load_test_runtime(&vm);
-    if (build_mode || vm.compiler.build_fns || vm.compiler.build_target_fns)
-        cc_load_build_runtime(&vm);
-    cc_load_symbolize_runtime(&vm);
-
-    input_progs = calloc(input_files_count, sizeof(Obj *));
-    for (int i = 0; i < input_files_count; i++) {
-        // #1001: leave the *previous* TU's file scope before parsing this
-        // one, so this TU's declarations can't be resolved through an
-        // earlier TU's typedefs/tags/file-scope variables (find_var(),
-        // parse.c, walks the whole scope chain). Deliberately not done
-        // after every parse (e.g. inside cc_parse() itself): the *last*
-        // TU's file scope must stay reachable afterward, since
-        // compile_macro_program() (macros.c, run later via
-        // cc_expand_macros) relies on it to resolve a `^^identifier`
-        // reflect-operator reference to a runtime symbol from inside a
-        // macro function body -- see cc_leave_top_file_scope's comment
-        // (parse.c) for the full reasoning.
-        if (i > 0)
-            cc_leave_top_file_scope(&vm);
-        vm.compiler.parse_seed = cc_preparse_seed(&vm, i);
-        vm.compiler.cur_input  = i;
-        input_progs[i]         = cc_parse(&vm, input_tokens[i]);
-        // #999: parse() returning NULL is not on its own a failure -- its
-        // own comment says outright it "returns NULL when no new globals
-        // were created", which is the ordinary, successful outcome for a
-        // TU holding only typedefs/prototypes and no definitions, not just
-        // the macro_globals case handled below. Treating it as fatal
-        // unconditionally used to print a bogus "failed to parse" message
-        // while leaving exit_code at its default 0 (silent success dressed
-        // up as a failure) -- and, worse, masked a *genuine* parse error
-        // recorded via error_tok_recover (which also leaves globals empty
-        // when every top-level declaration in the TU failed to recover
-        // into one) behind that same generic message instead of the real
-        // diagnostic. Do nothing here in either case: a NULL prog
-        // contributes no globals to cc_link_progs (which already tolerates
-        // one -- its per-Obj loop over `progs[i]` just doesn't execute,
-        // same as if this TU had never been linked at all), and any real
-        // error is caught with its actual message and exit_code = 1 by the
-        // cc_has_errors() check immediately below this loop.
-        if (!input_progs[i] && vm.compiler.macro_globals &&
-            input_files_count == 1)
-            input_progs[i] = vm.compiler.macro_globals;
-    }
-
-    // Check for errors after parsing
-    if (cc_has_errors(&vm)) {
-        cc_print_all_errors(&vm);
+    if (cc_unit_parse(&vm, unit)) {
         exit_code = 1;
         goto BAIL;
     }
@@ -2836,11 +2627,11 @@ int main(int argc, const char *argv[]) {
     if (output_ffi_decls) {
         // Link programs, but don't fail if linking fails (e.g., no main() in
         // header file)
-        Obj *merged_prog = cc_link_progs(&vm, input_progs, input_files_count);
+        Obj *merged_prog = cc_link_progs(&vm, unit->progs, input_files_count);
         if (!merged_prog && input_files_count == 1) {
             // If linking failed and we have a single file, just use that file's
             // AST
-            merged_prog = input_progs[0];
+            merged_prog = unit->progs[0];
         } else if (!merged_prog) {
             fprintf(stderr, "error: failed to link programs for JSON output\n");
             exit_code = 1;
@@ -2859,76 +2650,11 @@ int main(int argc, const char *argv[]) {
         goto BAIL;
     }
 
-    // Link all programs together. With several inputs the generated
-    // definitions are linked as a program of their own, so the linker merges
-    // template instances and rejects a second definition like it does for the
-    // inputs. So are they when they declare an object an input defines.
-    bool generated_linked =
-        vm.compiler.macro_globals &&
-        (input_files_count > 1 ||
-         (vm.compiler.macro_globals != input_progs[0] &&
-          declares_object(vm.compiler.macro_globals)));
-    Obj **link_in          = input_progs;
-    if (generated_linked) {
-        link_in    = malloc(sizeof(Obj *) * (input_files_count + 1));
-        link_in[0] = vm.compiler.macro_globals;
-        memcpy(link_in + 1, input_progs, sizeof(Obj *) * input_files_count);
-    }
-    Obj *merged_prog =
-        cc_link_progs(&vm, link_in, input_files_count + generated_linked);
-    if (generated_linked)
-        free(link_in);
-    // #1266: cc_link_progs returns NULL when every input TU parsed to an
-    // empty global list -- an all-comptime file that publishes nothing and
-    // defines no ordinary function. For -m / -c=generated that is a valid
-    // (near-empty) serialization, so let it through; the dump_expanded_only
-    // branch below tolerates a NULL program. Every other path genuinely has
-    // nothing to compile or run: emit a clear diagnostic and a non-zero
-    // exit, rather than the old "failed to link programs" which also left
-    // exit_code at 0 (stderr text with a success status -- a Makefile
-    // footgun), and rather than letting it reach gen()'s "main() function
-    // not found" which is suppressed under --build / --testing / -c.
-    if (!merged_prog && !dump_expanded_only) {
-        fprintf(stderr, "error: input defines no functions or variables\n");
+    if (cc_unit_link(&vm, unit, dump_expanded_only)) {
         exit_code = 1;
         goto BAIL;
     }
-
-    // Inject inline-macro-generated function definitions into the program.
-    // These Objs were created by __builtin_ast_function during pre-parse inline
-    // macro execution and stashed in vm.compiler.macro_globals. They must be
-    // in the prog list so cc_compile calls gen_function on them and the
-    // call-patcher can resolve calls to them by name.
-    // If macro_globals IS the main program (parse() returned it because no
-    // new globals were created), don't double-prepend it.
-    if (!generated_linked && vm.compiler.macro_globals &&
-        merged_prog != vm.compiler.macro_globals) {
-        Obj *tail = vm.compiler.macro_globals;
-        while (tail->next)
-            tail = tail->next;
-        tail->next  = merged_prog;
-        merged_prog = vm.compiler.macro_globals;
-    }
-
-    // Expansion sees the one linked program: the generated definitions are
-    // part of it, and the per-input lists no longer are lists of their own.
-    vm.compiler.globals       = merged_prog;
-    vm.compiler.macro_globals = NULL;
-
-    // Expand macros in the AST
-    cc_expand_macros(&vm, merged_prog);
-
-    // Check for errors and warnings after macro expansion (ticket #78)
-    if (cc_has_errors(&vm) || vm.warning_count > 0) {
-        cc_print_all_errors(&vm);
-        if (cc_has_errors(&vm)) {
-            exit_code = 1;
-            goto BAIL;
-        }
-        // #686: warnings have been printed; clear them so later checkpoints
-        // (which reprint the whole vm->errors list) don't print them again.
-        cc_clear_errors(&vm);
-    }
+    Obj *merged_prog = unit->prog;
 
     // If -m/--dump-expanded (or -c=generated) is set, output
     // macro-expanded/serialized source and exit.
@@ -3001,7 +2727,7 @@ int main(int argc, const char *argv[]) {
     if (print_tokens) {
         for (int i = 0; i < input_files_count; i++) {
             printf("=== Tokens for %s ===\n", input_files[i]);
-            cc_print_tokens(input_tokens[i]);
+            cc_print_tokens(unit->tokens[i]);
             printf("\n");
         }
         goto BAIL;
@@ -3368,12 +3094,11 @@ BAIL:
             exit_code = report_vm_profile(&vm, &profile_ctx, exit_code);
     }
     cc_destroy(&vm);
-    if (input_tokens)
-        free(input_tokens);
-    if (input_progs) {
-        // Don't free individual Obj* - they're arena-allocated and freed by
-        // cc_destroy()
-        free(input_progs);
+    if (unit) {
+        // The Objs are arena-allocated and freed by cc_destroy().
+        free(unit->tokens);
+        free(unit->progs);
+        free(unit);
     }
     if (out_file)
         free(out_file);
