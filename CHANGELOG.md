@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Changed: once a program has passed a callback to a library, each call into a `-l` or `dlsym` function costs about 12% less on macOS.
+
 - Fixed: `test_leaks` no longer reports, on some runs, the lock that cccc keeps for threads still running when a program or compile-time call ends.
 
 - Changed: calls into host functions skip looking the callee up in the compile-time builtin table on every call, so a loop of calls to a trivial library function runs about twice as fast.

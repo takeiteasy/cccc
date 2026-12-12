@@ -1582,6 +1582,9 @@ void cccc_gil_destroy(VirtualMachine *vm);
 void cccc_gil_abandon(VirtualMachine *vm);
 void cccc_gil_acquire(VirtualMachine *vm);
 void cccc_gil_release(VirtualMachine *vm);
+// For a caller inside cccc_unwind_hold_begin/end.
+void cccc_gil_acquire_held(VirtualMachine *vm);
+void cccc_gil_release_held(VirtualMachine *vm);
 void cccc_gil_release_to(VirtualMachine *vm, int depth);
 bool cccc_gil_held(const VirtualMachine *vm);
 // After releasing the GIL with vm->gil_takes at `takes`: returns once no
@@ -1594,8 +1597,12 @@ bool cccc_gil_try_acquire(VirtualMachine *vm);
 // holds the GIL.
 bool cccc_main_enter(VirtualMachine *vm);
 void cccc_main_leave(VirtualMachine *vm, bool entered);
-void cccc_unwind_hold_begin(void);
-void cccc_unwind_hold_end(void);
+// begin returns this thread's hold, which end_on takes back without a
+// second thread-local lookup.
+typedef struct CcUnwindHold CcUnwindHold;
+CcUnwindHold *cccc_unwind_hold_begin(void);
+void          cccc_unwind_hold_end(void);
+void          cccc_unwind_hold_end_on(CcUnwindHold *hold);
 
 // A signal handler asks its thread to leave guest code through `jump`. It runs
 // at the thread's next VM dispatch poll, where no host code is mid-way
@@ -1935,8 +1942,6 @@ void register_errno_functions(VirtualMachine *vm);
 void register_threads_functions(VirtualMachine *vm);
 void cccc_pthread_cleanup(VirtualMachine *vm);
 bool cccc_pthread_should_abandon(VirtualMachine *vm);
-void cccc_pthread_main_released(VirtualMachine *vm, const ExecState *exec);
-void cccc_pthread_main_resumed(VirtualMachine *vm);
 void cccc_pthread_main_unwinding(VirtualMachine *vm);
 void cccc_pthread_main_park(VirtualMachine *vm);
 void cccc_pthread_main_reclaim(VirtualMachine *vm);

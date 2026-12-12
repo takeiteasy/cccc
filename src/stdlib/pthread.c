@@ -104,8 +104,14 @@ static VirtualMachine *current_vm(void) {
     return cccc_current_ffi_vm();
 }
 
-// The guest thread running on this host thread (NULL on main and elsewhere).
-static _Thread_local ThreadRecord *t_self_rec;
+// `self` is the guest thread running on this host thread (NULL on main and
+// elsewhere); `host_call` the innermost GIL-less host call. Together, so the
+// hand-off around a host call reads them with one thread-local lookup.
+typedef struct {
+    ThreadRecord *self;
+    CcHostCall   *host_call;
+} ThreadLocals;
+static _Thread_local ThreadLocals t_locals;
 // Where a comptime thread whose run has ended leaves its frames (in
 // vm_thread_start, holding the GIL).
 static _Thread_local jmp_buf *t_ended_jmp;
@@ -113,8 +119,7 @@ static _Thread_local jmp_buf *t_ended_jmp;
 // Whether the calling guest thread belongs to a test the harness has given up
 // on. Call with the GIL held. The result is sticky: a thread that wakes in a
 // later test still reports true.
-bool cccc_pthread_should_abandon(VirtualMachine *vm) {
-    ThreadRecord *rec = t_self_rec;
+static bool should_abandon(VirtualMachine *vm, ThreadRecord *rec) {
     if (!rec || rec->vm != vm)
         return false;
     if (!rec->abandoned) {
@@ -124,6 +129,10 @@ bool cccc_pthread_should_abandon(VirtualMachine *vm) {
         rec->abandoned = 1;
     }
     return true;
+}
+
+bool cccc_pthread_should_abandon(VirtualMachine *vm) {
+    return should_abandon(vm, t_locals.self);
 }
 
 static PthreadState *pthread_state(VirtualMachine *vm) {
@@ -148,8 +157,9 @@ static ThreadRecord *current_thread(VirtualMachine *vm) {
 // the exec state: another thread changes them while this one waits.
 
 // Main thread only, and only under --testing (vm->thread_epoch != 0).
-void cccc_pthread_main_released(VirtualMachine *vm, const ExecState *exec) {
-    if (t_self_rec || !vm->thread_epoch)
+static void main_released(VirtualMachine *vm, const ThreadRecord *self,
+                          const ExecState *exec) {
+    if (self || !vm->thread_epoch)
         return;
     MainSnapshot *snap = vm->main_snapshot;
     if (!snap && !(snap = vm->main_snapshot = calloc(1, sizeof(*snap))))
@@ -162,7 +172,7 @@ void cccc_pthread_main_released(VirtualMachine *vm, const ExecState *exec) {
 // Main still holds the GIL: keep its state before other threads can overwrite
 // the VM's.
 void cccc_pthread_main_park(VirtualMachine *vm) {
-    if (t_self_rec)
+    if (t_locals.self)
         return;
     MainSnapshot *snap = vm->main_snapshot;
     if (!snap && !(snap = vm->main_snapshot = calloc(1, sizeof(*snap))))
@@ -182,7 +192,7 @@ void cccc_pthread_main_unwinding(VirtualMachine *vm) {
 // the GIL left its own stack, TLS and epochs in the VM's fields.
 void cccc_pthread_main_reclaim(VirtualMachine *vm) {
     MainSnapshot *snap = vm->main_snapshot;
-    if (t_self_rec || !snap || !snap->released)
+    if (t_locals.self || !snap || !snap->released)
         return;
     cccc_exec_state_restore(vm, &snap->exec);
     vm->active_thread   = snap->active;
@@ -193,43 +203,54 @@ void cccc_pthread_main_reclaim(VirtualMachine *vm) {
     snap->released      = 0;
 }
 
-void cccc_pthread_main_resumed(VirtualMachine *vm) {
+static void main_resumed(VirtualMachine *vm, const ThreadRecord *self) {
     MainSnapshot *snap = vm->main_snapshot;
-    if (!t_self_rec && snap)
+    if (!self && snap)
         snap->released = 0;
 }
 
-static void save_and_release_gil(VirtualMachine *vm, GilPause *pause) {
-    cccc_unwind_hold_begin();
+// The hand-off reads each thread-local once: on macOS every read is a call.
+static void release_gil_as(VirtualMachine *vm, GilPause *pause,
+                           const ThreadRecord *self) {
+    CcUnwindHold *hold = cccc_unwind_hold_begin();
     pause->active_thread = vm->active_thread;
     pause->tls_seg       = vm->current_tls_seg;
     pause->tls_size      = vm->current_tls_size;
     pause->gil_takes     = vm->gil_takes;
     cccc_exec_state_save(vm, &pause->exec);
-    cccc_pthread_main_released(vm, &pause->exec);
-    cccc_gil_release(vm);
-    cccc_unwind_hold_end();
+    main_released(vm, self, &pause->exec);
+    cccc_gil_release_held(vm);
+    cccc_unwind_hold_end_on(hold);
+}
+
+static void save_and_release_gil(VirtualMachine *vm, GilPause *pause) {
+    release_gil_as(vm, pause, t_locals.self);
 }
 
 // A host library's thread is not ours to end: it waits, and the process exits
 // around it.
-static void exit_if_orphaned(void) {
-    if (!t_self_rec || !__atomic_load_n(&t_self_rec->orphaned, __ATOMIC_ACQUIRE))
+static void exit_if_orphaned_rec(const ThreadRecord *self) {
+    if (!self || !__atomic_load_n(&self->orphaned, __ATOMIC_ACQUIRE))
         return;
-    if (t_self_rec->adopted)
+    if (self->adopted)
         for (;;)
             pause();
     pthread_exit(NULL);
 }
 
-static void acquire_and_restore_gil(VirtualMachine *vm, const GilPause *pause) {
-    exit_if_orphaned();
-    cccc_unwind_hold_begin();
-    cccc_gil_acquire(vm);
+static void exit_if_orphaned(void) {
+    exit_if_orphaned_rec(t_locals.self);
+}
+
+static void acquire_gil_as(VirtualMachine *vm, const GilPause *pause,
+                           ThreadRecord *self) {
+    exit_if_orphaned_rec(self);
+    CcUnwindHold *hold = cccc_unwind_hold_begin();
+    cccc_gil_acquire_held(vm);
     // The VM's state is someone else's now: leave before restoring this one,
     // handing the record what it owns so cleanup frees it.
-    if (t_self_rec && t_self_rec->comptime_ended) {
-        t_self_rec->exec = pause->exec;
+    if (self && self->comptime_ended) {
+        self->exec = pause->exec;
         longjmp(*t_ended_jmp, 1);
     }
     // Unless no other thread has had the GIL since, which leaves the VM as
@@ -240,29 +261,34 @@ static void acquire_and_restore_gil(VirtualMachine *vm, const GilPause *pause) {
         vm->current_tls_size = pause->tls_size;
         cccc_exec_state_restore(vm, &pause->exec);
     }
-    cccc_pthread_main_resumed(vm);
+    main_resumed(vm, self);
     // The dispatch loop's safe point ends the thread on its next instruction.
-    if (cccc_pthread_should_abandon(vm))
+    if (should_abandon(vm, self))
         __atomic_store_n(&_cccc_any_pending, 1, __ATOMIC_RELAXED);
-    cccc_unwind_hold_end();
+    cccc_unwind_hold_end_on(hold);
 }
 
-static _Thread_local CcHostCall *t_host_call;
+static void acquire_and_restore_gil(VirtualMachine *vm, const GilPause *pause) {
+    acquire_gil_as(vm, pause, t_locals.self);
+}
 
 void cccc_host_call_begin(VirtualMachine *vm, CcHostCall *call) {
-    call->vm    = vm;
-    call->outer = t_host_call;
-    t_host_call = call;
-    save_and_release_gil(vm, &call->pause);
+    ThreadLocals *locals = &t_locals;
+    call->vm             = vm;
+    call->outer          = locals->host_call;
+    locals->host_call    = call;
+    release_gil_as(vm, &call->pause, locals->self);
 }
 
 void cccc_host_call_end(VirtualMachine *vm, CcHostCall *call) {
-    acquire_and_restore_gil(vm, &call->pause);
-    t_host_call = call->outer;
+    ThreadLocals *locals = &t_locals;
+    acquire_gil_as(vm, &call->pause, locals->self);
+    locals->host_call = call->outer;
 }
 
 CcHostCall *cccc_host_call_current(VirtualMachine *vm) {
-    return t_host_call && t_host_call->vm == vm ? t_host_call : NULL;
+    CcHostCall *call = t_locals.host_call;
+    return call && call->vm == vm ? call : NULL;
 }
 
 static void link_thread(VirtualMachine *vm, ThreadRecord *rec) {
@@ -451,7 +477,7 @@ static void *vm_thread_start(void *arg) {
     ThreadRecord   *rec = arg;
     VirtualMachine *vm  = rec->vm;
 
-    t_self_rec = rec;
+    t_locals.self = rec;
     jmp_buf ended;
     t_ended_jmp = &ended;
     if (setjmp(ended) != 0)
@@ -576,9 +602,9 @@ static void adopted_enter(VirtualMachine *vm, ThreadRecord *rec,
     run->owner.tls_seg       = vm->current_tls_seg;
     run->owner.tls_size      = vm->current_tls_size;
     cccc_exec_state_save(vm, &run->owner.exec);
-    run->self         = t_self_rec;
+    run->self         = t_locals.self;
     run->ffi_vm       = cccc_current_ffi_vm();
-    t_self_rec        = rec;
+    t_locals.self        = rec;
     rec->in_callback  = true;
     vm->active_thread = rec;
     if (rec->tls_seg) {
@@ -598,7 +624,7 @@ static void adopted_leave(VirtualMachine *vm, ThreadRecord *rec,
     vm->active_thread    = run->owner.active_thread;
     vm->current_tls_seg  = run->owner.tls_seg;
     vm->current_tls_size = run->owner.tls_size;
-    t_self_rec           = run->self;
+    t_locals.self           = run->self;
     rec->in_callback     = false;
 }
 
@@ -723,9 +749,9 @@ int cccc_pthread_call_adopted(VirtualMachine *vm, long long fn_value,
 }
 
 void cccc_pthread_stop_for_teardown(VirtualMachine *vm) {
-    if (!t_self_rec || !__atomic_load_n(&vm->teardown_stop, __ATOMIC_ACQUIRE))
+    if (!t_locals.self || !__atomic_load_n(&vm->teardown_stop, __ATOMIC_ACQUIRE))
         return;
-    __atomic_store_n(&t_self_rec->orphaned, 1, __ATOMIC_RELEASE);
+    __atomic_store_n(&t_locals.self->orphaned, 1, __ATOMIC_RELEASE);
     // Teardown owns the VM from the last release: nothing here reads it after.
     for (int depth = vm->gil_depth; depth > 0; depth--)
         cccc_gil_release(vm);

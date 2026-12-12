@@ -1309,57 +1309,65 @@ void cccc_gil_abandon(VirtualMachine *vm) {
 // A jump out of a signal handler that lands in a GIL hand-off leaves the mutex
 // or its owner fields unusable, so it waits for the hand-off to finish. Other
 // host code is protected the same way: the jump waits for the dispatch poll.
-static _Thread_local volatile sig_atomic_t t_hold_depth;
-static _Thread_local void (*volatile t_held_jump)(void);
+// One struct, so the pair costs one thread-local lookup.
+struct CcUnwindHold {
+    volatile sig_atomic_t depth;
+    void (*volatile jump)(void);
+};
+static _Thread_local CcUnwindHold t_hold;
 // Raised while some thread has a request, so a poll on another thread leaves
 // the wake-up for the one it is for.
 volatile sig_atomic_t _cccc_unwind_pending;
 
-void cccc_unwind_hold_begin(void) {
-    t_hold_depth++;
+CcUnwindHold *cccc_unwind_hold_begin(void) {
+    CcUnwindHold *hold = &t_hold;
+    hold->depth++;
+    return hold;
 }
 
 void cccc_unwind_hold_end(void) {
-    if (--t_hold_depth == 0 && t_held_jump) {
-        void (*jump)(void) = t_held_jump;
-        t_held_jump        = NULL;
+    cccc_unwind_hold_end_on(&t_hold);
+}
+
+void cccc_unwind_hold_end_on(CcUnwindHold *hold) {
+    if (--hold->depth == 0 && hold->jump) {
+        void (*jump)(void)   = hold->jump;
+        hold->jump           = NULL;
         _cccc_unwind_pending = 0;
         jump();
     }
 }
 
 int cccc_unwind_request(void (*jump)(void)) {
-    bool overdue         = t_held_jump != NULL;
-    t_held_jump          = jump;
+    bool overdue         = t_hold.jump != NULL;
+    t_hold.jump          = jump;
     _cccc_unwind_pending = 1;
     __atomic_store_n(&_cccc_any_pending, 1, __ATOMIC_RELAXED);
-    if (t_hold_depth)
+    if (t_hold.depth)
         return CCCC_UNWIND_HELD;
     return overdue ? CCCC_UNWIND_OVERDUE : CCCC_UNWIND_QUEUED;
 }
 
 void cccc_unwind_cancel(void) {
-    t_held_jump          = NULL;
+    t_hold.jump          = NULL;
     _cccc_unwind_pending = 0;
 }
 
 void (*cccc_unwind_take(void))(void) {
-    void (*jump)(void) = t_held_jump;
-    if (t_hold_depth || !jump)
+    void (*jump)(void) = t_hold.jump;
+    if (t_hold.depth || !jump)
         return NULL;
-    t_held_jump          = NULL;
+    t_hold.jump          = NULL;
     _cccc_unwind_pending = 0;
     return jump;
 }
 
-void cccc_gil_acquire(VirtualMachine *vm) {
-    if (!vm)
-        return;
+// The caller holds the unwind hold.
+void cccc_gil_acquire_held(VirtualMachine *vm) {
     if (!vm->gil_initialized)
         cccc_gil_init(vm);
 #if !defined(_WIN32) && !defined(_WIN64)
     Gil *gil = vm->gil_mutex;
-    cccc_unwind_hold_begin();
     atomic_fetch_add(&gil->waiting, 1);
     pthread_mutex_lock(&gil->mutex);
     atomic_fetch_sub(&gil->waiting, 1);
@@ -1368,8 +1376,15 @@ void cccc_gil_acquire(VirtualMachine *vm) {
         atomic_store(&gil->owned, true);
         __atomic_fetch_add(&vm->gil_takes, 1, __ATOMIC_RELEASE);
     }
-    cccc_unwind_hold_end();
 #endif
+}
+
+void cccc_gil_acquire(VirtualMachine *vm) {
+    if (!vm)
+        return;
+    cccc_unwind_hold_begin();
+    cccc_gil_acquire_held(vm);
+    cccc_unwind_hold_end();
 }
 
 bool cccc_gil_try_acquire(VirtualMachine *vm) {
@@ -1391,17 +1406,24 @@ bool cccc_gil_try_acquire(VirtualMachine *vm) {
 #endif
 }
 
-void cccc_gil_release(VirtualMachine *vm) {
-    if (!vm || !vm->gil_initialized)
+// The caller holds the unwind hold.
+void cccc_gil_release_held(VirtualMachine *vm) {
+    if (!vm->gil_initialized)
         return;
 #if !defined(_WIN32) && !defined(_WIN64)
     Gil *gil = vm->gil_mutex;
-    cccc_unwind_hold_begin();
     if (--vm->gil_depth == 0)
         atomic_store(&gil->owned, false);
     pthread_mutex_unlock(&gil->mutex);
-    cccc_unwind_hold_end();
 #endif
+}
+
+void cccc_gil_release(VirtualMachine *vm) {
+    if (!vm || !vm->gil_initialized)
+        return;
+    cccc_unwind_hold_begin();
+    cccc_gil_release_held(vm);
+    cccc_unwind_hold_end();
 }
 
 // Levels of the GIL the calling thread holds (0 when another thread owns it).
