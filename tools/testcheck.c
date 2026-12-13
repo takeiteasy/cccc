@@ -294,8 +294,8 @@ static int bare_only(const char *f) {
     static const char *const exact[] = {
         "-a",  "--ast",           "-p",       "--print-tokens", "-E",
         "--preprocess", "-m",     "--dump-expanded", "-J",      "--ffi-decls",
-        "-b",  "--build",         "-r",       "--repl",         "-o",
-        "--out", "--link-arg",    "--testing=native"};
+        "-b",  "--build",         "-o",
+        "--out", "--link-arg"};
     static const char *const prefix[] = {"-c", "--compile", "--build-",
                                          "--test-run", "--deps-file"};
     for (size_t i = 0; i < sizeof(exact) / sizeof(*exact); i++)
@@ -307,13 +307,36 @@ static int bare_only(const char *f) {
     return 0;
 }
 
+static int flag_is(const char *f, const char *a, const char *b) {
+    return !strcmp(f, a) || (b && !strcmp(f, b));
+}
+
+// The subcommand a header's flags select, or NULL for a bare invocation.
 static const char *subcommand_for(const Header *h) {
     if (h->testing)
         return "test";
+    for (int i = 0; i < h->nflags; i++) {
+        if (flag_is(h->flags[i], "--repl", "-r"))
+            return "repl";
+        if (flag_is(h->flags[i], "--debug", "-g"))
+            return "debug";
+    }
     for (int i = 0; i < h->nflags; i++)
         if (bare_only(h->flags[i]))
             return NULL;
     return "run";
+}
+
+// A header flag that the subcommand replaces, and what it becomes (or NULL).
+static int replaced_flag(const char *f, const char **to) {
+    *to = NULL;
+    if (flag_is(f, "--testing", "-t") || !strcmp(f, "--testing=vm"))
+        return 1;
+    if (!strcmp(f, "--testing=native")) {
+        *to = "--native";
+        return 1;
+    }
+    return flag_is(f, "--repl", "-r") || flag_is(f, "--debug", "-g");
 }
 
 static int is_subcommand(const char *w) {
@@ -1019,10 +1042,19 @@ int main(int argc, char **argv) {
     // The embedded headers resolve without it.
     if (!native && !h.no_include_dir)
         args[n++] = "-I./include";
-    for (int i = 0; i < h.nflags; i++)
-        args[n++] = native && !strcmp(h.flags[i], "--testing")
-                        ? "--testing=native"
-                        : h.flags[i];
+    for (int i = 0; i < h.nflags; i++) {
+        const char *to;
+        if (build_bin) {
+            args[n++] = h.flags[i];
+        } else if (replaced_flag(h.flags[i], &to)) {
+            if (to)
+                args[n++] = (char *)to;
+        } else {
+            args[n++] = h.flags[i];
+        }
+    }
+    if (native && h.testing && !build_bin)
+        args[n++] = "--native";
     if (build_bin) {
         args[n++] = "-c=native";
         args[n++] = "-o";

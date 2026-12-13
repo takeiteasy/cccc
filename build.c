@@ -487,19 +487,17 @@ static int suite_header_value(const char *path, const char *key, char *out,
     return found;
 }
 
-// `--testing` becomes `--testing=native` when native is set.
+// Every suite runs under `cccc test`; `--testing` is dropped and native adds
+// `--native`.
 static void suite_command(char *cmd, size_t cap, const char *cccc_path,
                           const char *flags, const char *file, int native) {
-    int  n = snprintf(cmd, cap, "env CCCC_NO_CONFIG=1 \"%s\" test -I./include",
-                      cccc_path);
+    int  n = snprintf(cmd, cap, "env CCCC_NO_CONFIG=1 \"%s\" test -I./include%s",
+                      cccc_path, native ? " --native" : "");
     char copy[512];
     snprintf(copy, sizeof(copy), "%s", flags);
-    for (char *tok = strtok(copy, " \t"); tok; tok = strtok(NULL, " \t")) {
-        const char *t  = (native && strcmp(tok, "--testing") == 0)
-                             ? "--testing=native"
-                             : tok;
-        n             += snprintf(cmd + n, cap - n, " %s", t);
-    }
+    for (char *tok = strtok(copy, " \t"); tok; tok = strtok(NULL, " \t"))
+        if (strcmp(tok, "--testing") != 0)
+            n += snprintf(cmd + n, cap - n, " %s", tok);
     snprintf(cmd + n, cap - n, " %s", file);
 }
 

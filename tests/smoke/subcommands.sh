@@ -37,10 +37,21 @@ printf 'int main(void) { int x = 1; for (int i = 0; i < 1; i++) x++; return 42; 
 expect_fail env -u CCCC_NO_CONFIG "$CCCC" run c99.c
 
 # run is the VM and nothing else; -d and -j belong to it.
-for opt in -c=native -c=generated --testing=native --repl -E -m -p --ast -J --build; do
+for opt in -c=native -c=generated -E -m -p --ast -J --build; do
     expect_fail "$CCCC" run "$opt" plain.c
     grep -q "cccc run" err.txt || fail "run $opt: no diagnostic naming cccc run"
 done
 expect_exit 0 "$CCCC" run -d plain.c
 expect_exit 42 "$CCCC" run -j plain.c
 expect_exit 0 "$CCCC" test --list-tests suite.c
+
+# Test options belong to test; -t/--testing and -r/--repl are gone.
+expect_fail "$CCCC" run --fail-fast plain.c
+grep -q "option of cccc test" err.txt || fail "--fail-fast under run: no diagnostic"
+expect_exit 0 "$CCCC" test --fail-fast suite.c
+expect_fail "$CCCC" --testing suite.c
+expect_fail "$CCCC" -r
+expect_fail "$CCCC" test -c suite.c
+grep -q "builds nothing" err.txt || fail "test -c: no diagnostic"
+expect_fail "$CCCC" test --build suite.c
+grep -q "cannot be combined with cccc test" err.txt || fail "test --build: no diagnostic"

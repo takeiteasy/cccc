@@ -20,7 +20,7 @@
 #include "config.h"
 
 const char *const cccc_optstring =
-    "0123haI:L:D:U:o:c::dvgPEXSjJVCl:W:e:O::bt::Tmpn:rs:Awx:f:";
+    "0123haI:L:D:U:o:c::dvgPEXSjJVCl:W:e:O::bTmpn:s:Awx:f:";
 
 const struct option cccc_long_options[] = {
     {"help", no_argument, 0, 'h'},
@@ -62,7 +62,6 @@ const struct option cccc_long_options[] = {
     {"embed-hard-limit", no_argument, 0, 1060},
     {"optimize", optional_argument, 0, 'O'},
     {"macro-recursion-limit", required_argument, 0, 1115},
-    {"repl", no_argument, 0, 'r'},
     {"std", required_argument, 0, 's'},
     {"ffi-allow", required_argument, 0, 1052},
     {"ffi-deny", required_argument, 0, 1053},
@@ -73,7 +72,7 @@ const struct option cccc_long_options[] = {
     {"vm-profile", no_argument, 0, 1056},
     {"entry", required_argument, 0, 'e'},
     {"asm-passthru", no_argument, 0, 'A'},
-    {"testing", optional_argument, 0, 't'},
+    {"native", no_argument, 0, 1160},
     {"test", required_argument, 0, 1061},
     {"test-suite", required_argument, 0, 1062},
     {"list-tests", no_argument, 0, 1063},

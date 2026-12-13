@@ -7,7 +7,7 @@ EX=$ROOT/examples/readme
 expect_exit 0 "$CCCC" run "$EX/comptime.c"
 grep -q '^256 32$' out.txt || fail "comptime.c output: $(cat out.txt)"
 
-expect_exit 0 "$CCCC" --testing "$EX/comptime.c"
+expect_exit 0 "$CCCC" test "$EX/comptime.c"
 grep -q '^ok 1 - dot_product$' out.txt || fail "comptime.c test"
 
 expect_exit 0 "$CCCC" -c=native -o comptime "$EX/comptime.c"

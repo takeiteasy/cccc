@@ -290,8 +290,6 @@ static void usage(const char *argv0, int exit_code) {
     printf("\t-g/--debug               Enable interactive debugger\n");
     printf("\t   --no-debug-on-crash   Disable auto-drop into debugger on "
            "crash (for test harnesses)\n");
-    printf("\t-r/--repl                Start an interactive read-eval-print "
-           "loop (no input file)\n");
     printf("\t   --prelude <header>    #include \"header\" ahead of each input "
            "and of a REPL session,\n");
     printf("\t                         or <header> when written so; also "
@@ -306,27 +304,20 @@ static void usage(const char *argv0, int exit_code) {
            "profile as JSON to stdout\n");
     printf("\t                         (stderr under -c=native, "
            "-c=generated, -m)\n");
-    printf("\nTesting Options:\n");
-    printf("\t-t/--testing[=vm|native]\n");
-    printf("\t                         Discover and run [[cccc::test]] "
-           "functions. Bare -t/--testing\n");
-    printf("\t                         (default =vm) runs them in-process; "
-           "=native serializes the\n");
-    printf("\t                         harness itself and runs\n");
-    printf("\t                         it as a standalone binary via "
-           "CCCC_NATIVE_CC (implies -c=native;\n");
-    printf("\t                         [[cccc::test_setup/teardown]] hooks "
-           "and negative tests are not\n");
-    printf("\t                         supported under =native, see "
-           "docs/testing.md)\n");
-    printf("\t   --test=GLOB           Run only tests whose name matches GLOB "
-           "(implies --testing)\n");
+    printf("\nTest Options (cccc test):\n");
+    printf("\t   --native              Serialize the harness, build it with "
+           "CCCC_NATIVE_CC and run\n");
+    printf("\t                         the binary instead of running the "
+           "tests in-process\n");
+    printf("\t                         ([[cccc::test_setup/teardown]] hooks "
+           "and negative tests are\n");
+    printf("\t                         not supported, see docs/testing.md)\n");
+    printf("\t   --test=GLOB           Run only tests whose name matches GLOB\n");
     printf("\t   --test-suite=NAME     Run tests in NAME and its sub-suites "
            "(prefix match);\n");
     printf("\t                         glob metacharacters (*?[) switch to "
-           "fnmatch (implies --testing)\n");
-    printf("\t   --list-tests          List test names without running "
-           "(implies --testing)\n");
+           "fnmatch\n");
+    printf("\t   --list-tests          List test names without running\n");
     printf("\t   --fail-fast           Stop after the first failing test\n");
     printf("\t   --test-timeout=N      Per-test timeout in seconds (0 = no "
            "timeout;\n");
@@ -1002,7 +993,7 @@ int main(int argc, const char *argv[]) {
     const char **undefs              = NULL; // -U
     int          undefs_count        = 0;
     char        *out_file            = NULL; // -o (single)
-    bool         out_file_is_tmp     = false; // --testing=native, no -o
+    bool         out_file_is_tmp     = false; // cccc test --native, no -o
     int          dump_ast            = 0;    // -a
     int          disassemble         = 0;    // -d
     int          verbose             = 0;    // -v
@@ -1052,7 +1043,7 @@ int main(int argc, const char *argv[]) {
     size_t embed_limit           = 0;  // --embed-limit (0 = use default)
     int    embed_hard_error      = 0;  // --embed-hard-limit
     int    macro_recursion_limit = -1; // --macro-recursion-limit
-    int    repl_mode             = 0;  // -r / --repl
+    int    repl_mode             = 0;  // cccc repl
     char **preludes              = NULL; // --prelude[-std], as #include
     int    preludes_count        = 0;
     int opt_level = 0; // -O<n>: VM no-op; forwarded to host cc under -c=native
@@ -1078,7 +1069,8 @@ int main(int argc, const char *argv[]) {
     } compile_format            = COMPILE_NONE;
     int no_comptime             = 0; // --no-comptime / -C
     bool ms_extensions          = false;
-    int testing_mode = 0; // any --testing[=...]/--test*/--list-tests flag
+    int         testing_mode  = 0; // cccc test
+    const char *test_only_opt = NULL; // last test-only option on the command line
     // --testing[=vm|native]: bare -t/--testing defaults to VM (today's
     // behaviour, unchanged); =native drives a serialized-harness -c=native
     // round-trip (#1033).
@@ -1431,9 +1423,6 @@ int main(int argc, const char *argv[]) {
                     usage(argv[0], 1);
                 }
                 break;
-            case 'r':    // --repl
-                repl_mode = 1;
-                break;
             case 1115: { // --macro-recursion-limit
                 char *end = NULL;
                 long  val = strtol(optarg, &end, 10);
@@ -1503,41 +1492,35 @@ int main(int argc, const char *argv[]) {
             case 'A':  // --asm-passthru
                 asm_passthru = 1;
                 break;
-            case 't':  // --testing[=vm|native]
-                testing_mode = 1;
-                if (optarg) {
-                    if (strcmp(optarg, "vm") == 0) {
-                        testing_backend = TESTING_BACKEND_VM;
-                    } else if (strcmp(optarg, "native") == 0) {
-                        testing_backend = TESTING_BACKEND_NATIVE;
-                    } else {
-                        fprintf(stderr,
-                                "error: --testing: unknown backend '%s' "
-                                "(expected vm or native)\n",
-                                optarg);
-                        usage(argv[0], 1);
-                    }
-                }
+            case 1160: // --native
+                testing_backend = TESTING_BACKEND_NATIVE;
+                if (optind > first_cli_arg)
+                    test_only_opt = "--native";
                 break;
             case 1061: // --test=GLOB
-                test_glob    = optarg;
-                testing_mode = 1;
+                test_glob     = optarg;
+                if (optind > first_cli_arg)
+                    test_only_opt = "--test";
                 break;
             case 1062: // --test-suite=NAME
-                suite_filter = optarg;
-                testing_mode = 1;
+                suite_filter  = optarg;
+                if (optind > first_cli_arg)
+                    test_only_opt = "--test-suite";
                 break;
             case 1063: // --list-tests
-                list_tests   = 1;
-                testing_mode = 1;
+                list_tests    = 1;
+                if (optind > first_cli_arg)
+                    test_only_opt = "--list-tests";
                 break;
             case 1064: // --fail-fast
-                fail_fast    = 1;
-                testing_mode = 1;
+                fail_fast     = 1;
+                if (optind > first_cli_arg)
+                    test_only_opt = "--fail-fast";
                 break;
             case 1065: // --test-timeout=N
-                test_timeout = atoi(optarg);
-                testing_mode = 1;
+                test_timeout  = atoi(optarg);
+                if (optind > first_cli_arg)
+                    test_only_opt = "--test-timeout";
                 break;
             case 1124: // --deps-file=PATH (#1308)
                 free(deps_file);
@@ -1730,7 +1713,8 @@ int main(int argc, const char *argv[]) {
                             optarg);
                     usage(argv[0], 1);
                 }
-                testing_mode = 1;
+                if (optind > first_cli_arg)
+                    test_only_opt = "--test-format";
                 break;
             case 1125: // --no-emit-tests (#1272)
                 no_emit_tests = 1;
@@ -1814,6 +1798,16 @@ int main(int argc, const char *argv[]) {
         case SUB_COMPILE:
             break;
     }
+    if (test_only_opt && sub != SUB_TEST) {
+        fprintf(stderr, "error: %s is an option of cccc test\n",
+                test_only_opt);
+        usage(argv[0], 1);
+    }
+    if (build_mode && sub != SUB_COMPILE && sub != SUB_BUILD) {
+        fprintf(stderr, "error: --build cannot be combined with cccc %s\n",
+                subcommands[sub - 1].name);
+        usage(argv[0], 1);
+    }
     // If no input files, error (the REPL is the one mode that runs without one)
     if (input_files_count == 0 && !repl_mode) {
         fprintf(stderr, "error: no input files\n");
@@ -1850,18 +1844,25 @@ int main(int argc, const char *argv[]) {
         flags |= test_run_flags;
     }
 
+    if (testing_mode && testing_backend != TESTING_BACKEND_NATIVE &&
+        compile_format != COMPILE_NONE) {
+        fprintf(stderr, "error: cccc test runs the suite and builds nothing; "
+                        "cccc test --native builds the test harness\n");
+        usage(argv[0], 1);
+    }
+
     if (testing_backend == TESTING_BACKEND_NATIVE) {
-        // --testing=native serializes the [[cccc::test]] harness itself and
+        // cccc test --native serializes the [[cccc::test]] harness itself and
         // hands off to the host toolchain (#1033) -- it's a compile-then-run
         // pipeline in the same spirit as -c=native, not the
-        // in-process cc_run_tests path --testing=vm uses.
+        // in-process cc_run_tests path cccc test uses.
         if (build_mode || repl_mode ||
             (compile_format != COMPILE_NONE &&
              compile_format != COMPILE_NATIVE) ||
             disassemble || preprocess_only || dump_expanded_only ||
             print_tokens || output_json || output_ffi_decls || dump_ast) {
             fprintf(stderr,
-                    "error: --testing=native cannot be combined with "
+                    "error: cccc test --native cannot be combined with "
                     "--build, --repl, -c=generated, "
                     "-d, -E, -m, --ast, -j, -J, or other output modes\n");
             usage(argv[0], 1);
@@ -2007,7 +2008,7 @@ int main(int argc, const char *argv[]) {
             if (test_run_mode || testing_backend == TESTING_BACKEND_NATIVE) {
                 fprintf(stderr, "error: -c=object produces no executable; it "
                                 "cannot be combined with --test-run or "
-                                "--testing=native\n");
+                                "cccc test --native\n");
                 usage(argv[0], 1);
             }
             if (libs_count || lib_paths_count || link_args_count) {
@@ -2576,32 +2577,10 @@ int main(int argc, const char *argv[]) {
     // -c=native can short-circuit out of the VM runtime path. The order is
     // also the fix for ticket #300: previously `compile_only` short-circuited
     // at `goto BAIL;` before that branch, silently swallowing `-c -o <file>`.
-    // --testing=native skips cc_run_tests entirely -- there's no in-process
+    // cccc test --native skips cc_run_tests entirely -- there's no in-process
     // harness to run against; control falls through to the
     // compile_format == COMPILE_NATIVE dispatch below, which serializes the
     // [[cccc::test]] harness itself into the generated C (#1033).
-    // The vm backend runs the suite as a pre-pass (#1106): on a passing (or
-    // --list-tests) run, control falls through into the -c dispatches below,
-    // so `--testing -c=native` really does compile after the tests; a
-    // failing suite bails before any artifact is written.
-    if (testing_mode && testing_backend != TESTING_BACKEND_NATIVE &&
-        compile_format == COMPILE_NATIVE && !native_object && !build_mode) {
-        const char *entry = entry_name ? entry_name : "main";
-        bool        found = false;
-        for (Obj *o = merged_prog; o && !found; o = o->next)
-            found = o->is_function && o->name && strcmp(o->name, entry) == 0 &&
-                    o->is_definition;
-        if (!found) {
-            fprintf(stderr,
-                    "error: --testing -c=native builds an executable but the "
-                    "input defines no %s(); use --testing=native to build the "
-                    "test harness\n",
-                    entry);
-            exit_code = 1;
-            goto BAIL;
-        }
-    }
-
     if (testing_mode && testing_backend != TESTING_BACKEND_NATIVE) {
         CcTestOptions test_opts = {
             .test_glob    = test_glob,
@@ -2613,16 +2592,7 @@ int main(int argc, const char *argv[]) {
         };
 
         exit_code = cc_run_tests(&vm, merged_prog, &test_opts);
-
-        // Fall through into the compile dispatch below only when there is a
-        // compile step to run AND the suite passed (#1106): --testing acts as
-        // a pre-pass guard, so -c=native/--build both refuse to produce an
-        // artifact once any test has failed. This is deliberately independent
-        // of --fail-fast, which only stops the test *run* early; a red suite
-        // never reaches the compile step.
-        if (exit_code != 0 ||
-            (!build_mode && compile_format != COMPILE_NATIVE))
-            goto BAIL;
+        goto BAIL;
     }
 
     if (build_mode) {
@@ -2709,7 +2679,7 @@ int main(int argc, const char *argv[]) {
             if (no_emit_tests) {
                 fprintf(stderr,
                         "error: --no-emit-tests is incompatible with "
-                        "--testing=native (the harness needs the tests it "
+                        "cccc test --native (the harness needs the tests it "
                         "would drop)\n");
                 exit_code = 1;
                 goto BAIL;
@@ -2720,7 +2690,7 @@ int main(int argc, const char *argv[]) {
             for (Obj *o = merged_prog; o; o = o->next) {
                 if (o->is_function && o->name && strcmp(o->name, "main") == 0) {
                     fprintf(stderr,
-                            "error: --testing=native: input must not define "
+                            "error: cccc test --native: input must not define "
                             "main() -- the generated harness supplies its "
                             "own\n");
                     exit_code = 1;
@@ -2737,28 +2707,28 @@ int main(int argc, const char *argv[]) {
             // AST for source that was never meant to compile cleanly --
             // not something safe to hand to a real host compiler. Both are
             // narrow in practice (7 and 4 files respectively in this
-            // repo's own suite corpus) and stay on --testing=vm.
+            // repo's own suite corpus) and stay on cccc test.
             if (vm.compiler.test_setups) {
                 fprintf(stderr,
-                        "error: --testing=native: [[cccc::test_setup]] / "
+                        "error: cccc test --native: [[cccc::test_setup]] / "
                         "[[cccc::test_teardown]] hooks are not supported "
-                        "(#1033 v1) -- use --testing=vm\n");
+                        "(#1033 v1) -- use cccc test\n");
                 exit_code = 1;
                 goto BAIL;
             }
             for (TestFnRecord *r = vm.compiler.test_fns; r; r = r->next) {
                 if (r->error_pat || r->expect_compile_error) {
                     fprintf(stderr,
-                            "error: --testing=native: negative test '%s' "
+                            "error: cccc test --native: negative test '%s' "
                             "(error=/expect_compile_error=) is not "
-                            "supported (#1033 v1) -- use --testing=vm\n",
+                            "supported (#1033 v1) -- use cccc test\n",
                             r->display_name ? r->display_name : r->name);
                     exit_code = 1;
                     goto BAIL;
                 }
             }
             if (!vm.compiler.test_fns) {
-                fprintf(stderr, "error: --testing=native: no [[cccc::test]] "
+                fprintf(stderr, "error: cccc test --native: no [[cccc::test]] "
                                 "functions found in any input file\n");
                 exit_code = 1;
                 goto BAIL;
