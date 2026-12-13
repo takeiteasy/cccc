@@ -24,7 +24,7 @@
 | Driver API | `CompileFile`, `AddPass`, `RunVM`, `RunNative`, `Spawn` |
 | Debugger split | The engine (breakpoints, watchpoints, stepping, frame operations, `cc_is_valid_vm_address`, fault stops) in core behind a `VmDebugHooks` struct; the REPL UI in cccc as `cccc debug` |
 | VM safety | Trunk's `-0`..`-3` detectors ported back into the core VM, reporting through the debugger hooks' fault slot ([Safety](PLAN.md#safety)) |
-| CLI for libraries | Subcommands own their argv (`cccc run`, `cccc test`, `cccc build`, `cccc debug`); a bare `cccc file.c` compiles and `cccc run` runs; add-ons load with `--use=lib` and read `-X key=value`. Project commands in `.cccc.toml` are trust class |
+| CLI for libraries | Subcommands own their argv (`cccc run`, `cccc test`, `cccc build`, `cccc debug`); a bare `cccc file.c` compiles and `cccc run` runs; add-ons load with `--plugin=lib` and read `--plugin-opt=key=value`. Project commands in `.cccc.toml` are trust class |
 | Comptime API redesign | Around passes and hooks |
 | Test mode and build as libraries | Test mode as an `after_unit` pass; `--build` scaffolding removed once `cccc build` runs `build.c` |
 | Test suite rewrite | The suites rewritten on the comptime test library |
@@ -53,7 +53,7 @@ Hooks and passes first, since everything else registers through them. The compti
 | 9 | Attribute pass-through | [#31](https://github.com/takeiteasy/cccc/issues/31) | Done ([PLAN-m1-step9.md](PLAN-m1-step9.md)): inert GNU attributes and `__declspec` printed in lowered C, `weak`/`alias` linked, `mode`/`transparent_union`/`may_alias` modelled, `-E` re-spelling kept. `#pragma GCC visibility` regions are carried per declaration; other unknown pragmas still print at the top |
 | 10 | Driver API and debugger split | [#32](https://github.com/takeiteasy/cccc/issues/32) | Done ([PLAN-m1-step10.md](PLAN-m1-step10.md)): `VmDebugHooks` (stop, watch access, fault report, watch reload) replaces the VM's calls into `debugger.c` and `reload.c`; the breakpoint, step and frame-operation engine and `cc_is_valid_vm_address` move to core; the REPL stays in cccc |
 | 11 | VM safety | [#254](https://github.com/takeiteasy/cccc/issues/254) | Done ([PLAN-m1-step11.md](PLAN-m1-step11.md)): `-0`..`-3`, `--safety=`, `#pragma cccc config`, every detector and `--test-run` ported from trunk; reports through the step-10 fault slot; `-0` bytecode and speed unchanged |
-| 12 | CLI for libraries | [#33](https://github.com/takeiteasy/cccc/issues/33) | `cccc run` runs; bare `cccc file.c` compiles; `cccc debug` runs the debugger UI; safety flags belong to `run`, `debug` and `test`; `UnitOption` lands here and takes the step-11 safety names; the native lowering is already out of `main.c` (`cc_native_build`, `src/cccc/native.c`) |
+| 12 | CLI for libraries | [#33](https://github.com/takeiteasy/cccc/issues/33) | In progress ([PLAN-m1-step12.md](PLAN-m1-step12.md)). 12a: `cccc run`/`test`/`debug`/`build`/`repl`, a bare `cccc file.c` builds, `-c` is an object, `--lowered`, cc letters. 12b: `--plugin`/`--plugin-opt`, `UnitOption` (takes the step-11 safety names), `[commands]` in `.cccc.toml` |
 | 13 | Test mode and build as libraries | [#34](https://github.com/takeiteasy/cccc/issues/34) | `--build` is removed here; every caller migrates in the same step |
 | 14 | Test suite rewrite | [#35](https://github.com/takeiteasy/cccc/issues/35) | |
 | 15 | Threading rework | [#36](https://github.com/takeiteasy/cccc/issues/36) | Takes the `SigSlot` code in `signal.c` with it: no signal item exists |

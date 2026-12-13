@@ -131,7 +131,7 @@ void ProgramFree(Program *p);
 
 - A general `UnitOption` (command-line option names checked against `config.c`) is left for step 12, where the CLI shares the option table; step 11 leaves a `Unit` at `-0` until then.
 - A `Program` owns its own `VirtualMachine`. `UnitCompile` runs the unit's comptime code in it, under the caller's comptime policy.
-- `UnitAddPassSource` adds a file that only the nested comptime sees; its `RegisterPass` calls apply to the unit. Step 12's `--use=lib` is the same thing on the command line.
+- `UnitAddPassSource` adds a file that only the nested comptime sees; its `RegisterPass` calls apply to the unit. Step 12's `--plugin=lib` is the same thing on the command line.
 - The builtins register with `CC_BUILTIN` in `driver.c`; comptime code gets the prototypes by including `<cccc/driver.h>`, which needs a `src/core/std_table.c` row.
 - `RunNative` lowers and calls the host compiler as `-c=native` does (`cc_native_build`, `src/cccc/native.c`, shared with the CLI). `UnitNative` compiles a unit for `RunNative` only. `Spawn` wraps `run_argv_env` (`src/core/exec.c`).
 - `RunVM`, `RunNative` and `Spawn` are `process` class in `comptime_policy.c`; `UnitAddSource` is `fs`.

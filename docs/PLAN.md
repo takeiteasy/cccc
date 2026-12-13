@@ -75,7 +75,7 @@ Constant folding covers integers up to 128 bits. Wider and decimal constant expr
 | VM heap (`-V`), `-T/--thread-safety`, `--trap-fp-divzero` | Kept |
 | Optimiser | Kept; safety-only paths pruned |
 | `-c=native`, `-m`, `-c=generated` | Kept; one portable dialect (C23 + kept GNU subset). From m1 a bare `cccc file.c` builds natively and `cccc run` runs in the VM |
-| `--output-compiler`, per-compiler masks, `-E` re-spelling, `--attr-target`, `--emit-cccc` | Cut; gcc/clang layer returns as a `--use` library (m2+) |
+| `--output-compiler`, per-compiler masks, `-E` re-spelling, `--attr-target`, `--emit-cccc` | Cut; gcc/clang layer returns as a `--plugin` library (m2+) |
 | `--use-system-headers`, `--sysroot`, `-F`/`--iframework`, `-i`/`--isystem`, `--no-layout-guards`, `--no-builtin-includes`, fortify `_chk` builtins, libc bounds table | Cut |
 | `-c=object`, `-O`, `-j`, `-a`, `-p`, `-d`, `-X`, `-S`, `-C`, `-e`, `-n`, `--vm-profile`, `--run`, `--ffi-*` | Kept |
 | Test mode (`[[cccc::test]]`) | Built in for m0; becomes a comptime library (m1) |
