@@ -1,6 +1,10 @@
 # cccc
 
+> [!WARNING]
 > **WARNING!** Work in progress. It relatively stable and able to fully compile itself but expect api/syntax/features changes.
+
+> [!NOTE]
+> This project was made largely or entirely with AI.
 
 `CCCC` (**C**omprehensive **C** **C**ompensation **C**ompiler) is a C23 compiler. It compiles C to custom bytecode and runs it in a built-in VM, or lowers the program to portable C for a native compiler (`cc` / `clang` / `gcc`) to build. CCCC is not designed to be a replacement for those compilers, instead it's a drop-in frontend for them.
 
