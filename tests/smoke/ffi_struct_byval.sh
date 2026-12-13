@@ -94,7 +94,7 @@ int main(void) {
 }
 C
 } >externs.c
-expect_exit 42 "$CCCC" --run -L . -l shapes externs.c
+expect_exit 42 "$CCCC" run -L . -l shapes externs.c
 expect_exit 0 "$CCCC" -c=native -L . -l shapes -o nativeprog externs.c
 LD_LIBRARY_PATH=. DYLD_LIBRARY_PATH=. ./nativeprog
 [ $? -eq 42 ] || fail "native reference run did not exit 42"
@@ -126,7 +126,7 @@ int main(int argc, char **argv) {
 }
 C
 } >pointers.c
-expect_exit 42 "$CCCC" --run pointers.c -- "./libshapes.$ext"
+expect_exit 42 "$CCCC" run pointers.c -- "./libshapes.$ext"
 
 # A -l extern taken as a pointer goes through the same path.
 cat >taken.c <<'C'
@@ -137,7 +137,7 @@ int main(void) {
     return make(40, 2).x + 2;
 }
 C
-expect_exit 42 "$CCCC" --run -L . -l shapes taken.c
+expect_exit 42 "$CCCC" run -L . -l shapes taken.c
 
 # A guest function pointer is unaffected by the host's limits.
 cat >guest.c <<'C'
@@ -148,11 +148,11 @@ int main(void) {
     return f((union U){42});
 }
 C
-expect_exit 42 "$CCCC" --run guest.c
+expect_exit 42 "$CCCC" run guest.c
 
 reject_static() {
     cat >reject.c
-    expect_fail "$CCCC" --run -L . -l shapes reject.c
+    expect_fail "$CCCC" run -L . -l shapes reject.c
     grep -q "$1" err.txt || fail "expected: $1"
 }
 
@@ -197,6 +197,6 @@ int main(int argc, char **argv) {
     return f((union U){1});
 }
 C
-expect_fail "$CCCC" --run dyn_union.c -- "./libshapes.$ext"
+expect_fail "$CCCC" run dyn_union.c -- "./libshapes.$ext"
 grep -q "a union cannot be passed to a host function by value" out.txt err.txt ||
     fail "dlsym union not reported"

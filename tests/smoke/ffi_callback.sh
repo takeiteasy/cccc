@@ -206,7 +206,7 @@ cat >expected.txt <<'T'
 1 42
 42 42
 T
-expect_exit 42 "$CCCC" --run -L . -l cb calls.c
+expect_exit 42 "$CCCC" run -L . -l cb calls.c
 diff expected.txt out.txt >&2 || fail "VM callback results differ"
 expect_exit 0 "$CCCC" -c=native -L . -l cb -o nativeprog calls.c
 LD_LIBRARY_PATH=. DYLD_LIBRARY_PATH=. ./nativeprog >native.txt
@@ -224,7 +224,7 @@ int main(int argc, char **argv) {
     return apply(add, 40, 2);
 }
 C
-expect_exit 42 "$CCCC" --run pointers.c -- "./libcb.$ext"
+expect_exit 42 "$CCCC" run pointers.c -- "./libcb.$ext"
 
 # A fault inside the callback stops the program instead of returning junk.
 cat >fault.c <<'C'
@@ -232,12 +232,12 @@ cat >fault.c <<'C'
 static int divide(int a, int b) { return a / (b - b); }
 int main(void) { return apply_ii(divide, 1, 2) == 0 ? 42 : 1; }
 C
-expect_fail "$CCCC" --run -L . -l cb fault.c
+expect_fail "$CCCC" run -L . -l cb fault.c
 grep -q "DIVISION BY ZERO" out.txt err.txt || fail "fault not reported"
 
 refused() {
     cat >refused.c
-    expect_fail "$CCCC" --run -L . -l cb refused.c
+    expect_fail "$CCCC" run -L . -l cb refused.c
     grep -q "$1" out.txt err.txt || fail "expected: $1"
 }
 
@@ -266,10 +266,10 @@ int main(void) {
     return 42;
 }
 C
-expect_exit 42 "$CCCC" -Wall --run -L . -l cb converted.c
+expect_exit 42 "$CCCC" run -Wall -L . -l cb converted.c
 [ "$(grep -c "converted to another type reaches host function 'keep'" err.txt)" -eq 2 ] ||
     { cat err.txt >&2; fail "expected two converted-function warnings"; }
-expect_exit 42 "$CCCC" --run -L . -l cb converted.c
+expect_exit 42 "$CCCC" run -L . -l cb converted.c
 if grep -q warning err.txt; then fail "warning raised without -Wall"; fi
 
 # A library thread calls back: one the host joins inside the call, one that
@@ -294,7 +294,7 @@ int main(void) {
     return 42;
 }
 C
-expect_exit 42 "$CCCC" --run -L . -l cb threads.c
+expect_exit 42 "$CCCC" run -L . -l cb threads.c
 [ "$(cat out.txt)" = "9 100" ] || { cat out.txt err.txt >&2; fail "thread callbacks"; }
 expect_exit 0 "$CCCC" -c=native -L . -l cb -o nativethreads threads.c
 LD_LIBRARY_PATH=. DYLD_LIBRARY_PATH=. ./nativethreads >native.txt
@@ -307,7 +307,7 @@ static int zero;
 static void divide(int v) { zero = v / zero; }
 int main(void) { fire_on_thread(divide); return 42; }
 C
-expect_exit 1 "$CCCC" --run -L . -l cb threadfault.c
+expect_exit 1 "$CCCC" run -L . -l cb threadfault.c
 grep -q "DIVISION BY ZERO" out.txt err.txt || fail "thread fault not reported"
 
 # The program ends while a library thread is still in a callback that is
@@ -326,7 +326,7 @@ int main(void) {
     return 42;
 }
 C
-expect_exit 42 "$CCCC" --run -L . -l cb exitduring.c
+expect_exit 42 "$CCCC" run -L . -l cb exitduring.c
 [ "$(cat out.txt)" = "callback 7" ] || { cat out.txt err.txt >&2; fail "exit during a callback"; }
 
 # A library thread calls back while the program waits in the VM's own
@@ -345,7 +345,7 @@ int main(void) {
     return atomic_load(&done) == 7 ? 42 : 1;
 }
 C
-expect_exit 42 "$CCCC" --run -L . -l cb yielding.c
+expect_exit 42 "$CCCC" run -L . -l cb yielding.c
 
 # A library thread that keeps calling back after main returns is parked:
 # the program exits with its own status.
@@ -361,7 +361,7 @@ int main(void) {
 }
 C
 for _ in 1 2 3 4 5; do
-    expect_exit 42 "$CCCC" --run -L . -l cb ticker.c
+    expect_exit 42 "$CCCC" run -L . -l cb ticker.c
 done
 
 # A -l library does not replace cccc's own functions with its dependencies'
@@ -377,14 +377,14 @@ int main(void) {
     return r;
 }
 C
-expect_exit 42 "$CCCC" --run -L . -l cb ownthreads.c
+expect_exit 42 "$CCCC" run -L . -l cb ownthreads.c
 
 # The program ends while a library thread's callback is blocked, in a library
 # call or on a lock main holds: teardown gives up on it after a short wait.
 blocked() {
     cat >blocked.c
     start=$(date +%s)
-    expect_exit 42 "$CCCC" --run -L . -l cb blocked.c
+    expect_exit 42 "$CCCC" run -L . -l cb blocked.c
     [ $(($(date +%s) - start)) -lt 10 ] || fail "exit waited for a blocked callback: $1"
 }
 blocked "library call" <<'C'
@@ -492,7 +492,7 @@ int main(void) {
     return 42;
 }
 C
-expect_exit 42 "$CCCC" --run -L . -l cb tssexit.c
+expect_exit 42 "$CCCC" run -L . -l cb tssexit.c
 [ "$(cat out.txt)" = "107" ] || { cat out.txt err.txt >&2; fail "library thread tss destructors"; }
 expect_exit 0 "$CCCC" -c=native -L . -l cb -o nativetss tssexit.c
 LD_LIBRARY_PATH=. DYLD_LIBRARY_PATH=. ./nativetss >native.txt
@@ -521,5 +521,5 @@ int main(void) {
 }
 C
 start=$(date +%s)
-expect_exit 42 "$CCCC" --run -L . -l cb tssatexit.c
+expect_exit 42 "$CCCC" run -L . -l cb tssatexit.c
 [ $(($(date +%s) - start)) -lt 10 ] || fail "exit() waited on a library thread's destructors"

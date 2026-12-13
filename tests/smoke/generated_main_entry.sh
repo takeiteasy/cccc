@@ -14,7 +14,7 @@ gen_program();
 EOS
 
 cc=$(real_cc)
-expect_exit 42 "$CCCC" gen_main.c
+expect_exit 42 "$CCCC" run gen_main.c
 expect_exit 0 "$CCCC" -c=native -o native_out gen_main.c
 expect_exit 42 ./native_out
 expect_exit 0 "$CCCC" -c=generated -o gen_main.gen.c gen_main.c

@@ -15,7 +15,7 @@ C
 # reject <message> <code>
 reject() {
     printf '#include "head.h"\n%s\nint main(void) { return 42; }\n' "$2" >t.c
-    expect_fail "$CCCC" t.c
+    expect_fail "$CCCC" run t.c
     grep -qF "$1" err.txt || fail "$2: no '$1' in $(cat err.txt)"
 }
 

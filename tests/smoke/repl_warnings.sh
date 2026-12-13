@@ -4,15 +4,15 @@
 printf '%s\n' 'int f(void) { int unused; return 1; }' 'int g(void) { return 7; }' \
     'g()' >session
 
-"$CCCC" -r -Wall <session >out.txt 2>err.txt || fail "-Wall exited $?"
+"$CCCC" repl -Wall <session >out.txt 2>err.txt || fail "-Wall exited $?"
 grep -q "warning: unused variable 'unused'" err.txt || fail "-Wall: no warning"
 
-"$CCCC" -r -Wall -Werror <session >out.txt 2>err.txt || fail "-Werror exited $?"
+"$CCCC" repl -Wall -Werror <session >out.txt 2>err.txt || fail "-Werror exited $?"
 grep -q "error: unused variable 'unused'" err.txt || fail "-Werror: no error"
 ! grep -q 'generated' err.txt || fail "-Werror: error trailer"
 grep -qxF '(int) 7' out.txt || fail "-Werror: the session did not carry on"
 
-expect_fail "$CCCC" -r --max-errors=3
+expect_fail "$CCCC" repl --max-errors=3
 grep -qF -- '--repl cannot be combined with --max-errors' err.txt ||
     fail "--max-errors was not refused"
 
@@ -20,4 +20,4 @@ grep -qF -- '--repl cannot be combined with --max-errors' err.txt ||
 mkdir -p home/cccc
 echo 'max-errors = 3' >home/cccc/config.toml
 unset CCCC_NO_CONFIG
-XDG_CONFIG_HOME=$TMP/home expect_exit 0 "$CCCC" -r
+XDG_CONFIG_HOME=$TMP/home expect_exit 0 "$CCCC" repl

@@ -131,7 +131,7 @@ int main(void) {
 }
 C
 } >externs.c
-expect_exit 42 "$CCCC" --run -L . -l scalars externs.c
+expect_exit 42 "$CCCC" run -L . -l scalars externs.c
 expect_exit 0 "$CCCC" -c=native -L . -l scalars -o nativeprog externs.c
 LD_LIBRARY_PATH=. DYLD_LIBRARY_PATH=. ./nativeprog
 [ $? -eq 42 ] || fail "native reference run did not exit 42"
@@ -179,7 +179,7 @@ int main(int argc, char **argv) {
 }
 C
 } >pointers.c
-expect_exit 42 "$CCCC" --run pointers.c -- "./libscalars.$ext"
+expect_exit 42 "$CCCC" run pointers.c -- "./libscalars.$ext"
 
 # A host value type is only converted for host code; a registered libc
 # function taken as a pointer keeps its own convention.
@@ -191,11 +191,11 @@ int main(void) {
     return creal(z) == 1.0 && cimag(z) == 0.0 ? 42 : 1;
 }
 C
-expect_exit 42 "$CCCC" --run libc_ptr.c
+expect_exit 42 "$CCCC" run libc_ptr.c
 
 reject_static() {
     cat >reject.c
-    expect_fail "$CCCC" --run -L . -l scalars reject.c
+    expect_fail "$CCCC" run -L . -l scalars reject.c
     grep -q "$1" err.txt || fail "expected: $1"
 }
 

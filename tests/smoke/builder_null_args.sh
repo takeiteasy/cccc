@@ -24,7 +24,7 @@ typedef enum { A, B } E;
 gen();
 int main(void) { return 0; }
 EOF2
-    expect_fail "$CCCC" "bad$n.c"
+    expect_fail "$CCCC" run "bad$n.c"
     grep -qF -- "$2" err.txt || {
         cat err.txt >&2
         fail "bad$n.c ($1): expected '$2'"

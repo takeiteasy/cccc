@@ -16,8 +16,8 @@ C
 echo 'int other(void) { return MINE; }' >src/other.c
 
 set -- --prelude mine.h --prelude-std string.h
-expect_exit 42 "$CCCC" "$@" src/main.c src/other.c
-expect_exit 42 "$CCCC" -include mine.h -include='<string.h>' src/main.c src/other.c
+expect_exit 42 "$CCCC" run "$@" src/main.c src/other.c
+expect_exit 42 "$CCCC" run -include mine.h -include='<string.h>' src/main.c src/other.c
 expect_exit 0 "$CCCC" "$@" -c=native -o prog src/main.c src/other.c
 expect_exit 42 ./prog
 expect_exit 0 "$CCCC" "$@" -m src/main.c src/other.c
@@ -28,10 +28,10 @@ grep -q 'return 40' out.txt || fail "-E did not apply the prelude"
 
 # A header only on the include paths.
 echo 'int main(void) { return FROM_INC * 21; }' >inc.c
-expect_exit 42 "$CCCC" -I inc --prelude inc.h inc.c
-expect_exit 42 "$CCCC" --include-path inc --prelude inc.h inc.c
+expect_exit 42 "$CCCC" run -I inc --prelude inc.h inc.c
+expect_exit 42 "$CCCC" run --include-path inc --prelude inc.h inc.c
 
-expect_exit 1 "$CCCC" --prelude missing.h inc.c
+expect_exit 1 "$CCCC" run --prelude missing.h inc.c
 expect_fail "$CCCC" --prelude mine.h --build inc.c
 grep -q 'cannot be combined with --build' err.txt || fail "--build"
 expect_fail "$CCCC" --prelude mine.h -X inc.c

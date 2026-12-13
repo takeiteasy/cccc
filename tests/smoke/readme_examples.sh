@@ -4,7 +4,7 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 . "$(dirname "$0")/lib.sh"
 EX=$ROOT/examples/readme
 
-expect_exit 0 "$CCCC" "$EX/comptime.c"
+expect_exit 0 "$CCCC" run "$EX/comptime.c"
 grep -q '^256 32$' out.txt || fail "comptime.c output: $(cat out.txt)"
 
 expect_exit 0 "$CCCC" --testing "$EX/comptime.c"

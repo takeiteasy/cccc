@@ -14,7 +14,7 @@ g + 1
 :type [[cccc::comptime]] Node *no(void) { return 0; }
 no()
 C
-"$CCCC" -r <session >out.txt 2>err.txt || fail "-r exited $?"
+"$CCCC" repl <session >out.txt 2>err.txt || fail "-r exited $?"
 for line in '(char[3]) "hi"' '=> long' '(int) 42'; do
     grep -qxF "$line" out.txt || {
         cat out.txt err.txt >&2
@@ -29,8 +29,8 @@ grep -q "undeclared function 'no'" err.txt || fail ":type kept a definition"
 printf '%s\n' '[[cccc::comptime]] int knob = 5;' \
     '[[cccc::comptime]] Node *rd(void) { return MakeIntLiteral(knob); }' \
     'rd()' >session
-"$CCCC" -r <session >out.txt 2>err.txt || fail "-r exited $?"
+"$CCCC" repl <session >out.txt 2>err.txt || fail "-r exited $?"
 grep -qxF '(long) 5' out.txt || fail "a variable declared first"
 
 printf '%s\n' '[[cccc::comptime]] Node *ct(void) { return MakeIntLiteral(1); }' >session
-"$CCCC" -r -C <session >out.txt 2>err.txt || fail "-r -C exited $?"
+"$CCCC" repl -C <session >out.txt 2>err.txt || fail "-r -C exited $?"

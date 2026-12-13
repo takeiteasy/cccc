@@ -20,7 +20,7 @@ C
 # expect_stop COND I: `break 9 if COND` first stops with i == I.
 expect_stop() {
     printf '%s\n' "break 9 if $1" continue 'print i' continue >session
-    "$CCCC" -g prog.c <session >out.txt 2>err.txt || {
+    "$CCCC" debug prog.c <session >out.txt 2>err.txt || {
         cat out.txt err.txt >&2
         fail "'$1': -g exited $?"
     }
@@ -38,7 +38,7 @@ expect_stop 'i == CT' 4
 # expect_return CMDS...: the session CMDS, then `return THREE`, exits 3.
 expect_return() {
     printf '%s\n' "$@" 'return THREE' continue >session
-    "$CCCC" -g prog.c <session >out.txt 2>err.txt
+    "$CCCC" debug prog.c <session >out.txt 2>err.txt
     got=$?
     [ "$got" -eq 3 ] || {
         cat out.txt err.txt >&2
@@ -59,7 +59,7 @@ C
 sed 's/^int main/int other(void);\nint main/; s/return 0;/return other();/' \
     prog.c >two.c
 printf '%s\n' 'break 10 if i == THREE' continue 'print i' continue >session
-"$CCCC" -g two.c other.c <session >out.txt 2>err.txt || {
+"$CCCC" debug two.c other.c <session >out.txt 2>err.txt || {
     cat out.txt err.txt >&2
     fail "two files: -g exited $?"
 }

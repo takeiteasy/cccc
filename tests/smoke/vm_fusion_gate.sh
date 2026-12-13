@@ -20,8 +20,8 @@ int main(void) {
 EOF
 FUSED='(LDR|STR)_INDEX_|FLDR_INDEX|FSTR_INDEX|MULADD3|MULADDI3|MULI3|FMADD3'
 
-expect_exit 42 "$CCCC" prog.c
-expect_exit 0 "$CCCC" -d prog.c
+expect_exit 42 "$CCCC" run prog.c
+expect_exit 0 "$CCCC" run -d prog.c
 for op in LDR_INDEX_W STR_INDEX_W FLDR_INDEX MULADD3 MULADDI3 MULI3 FMADD3; do
     grep -q "$op" out.txt || fail "$op not emitted by default"
 done

@@ -105,7 +105,6 @@ const struct option cccc_long_options[] = {
     {"watch-debounce", required_argument, 0, 1131},
     {"watch-clear", no_argument, 0, 1132},
     {"watch-restart", no_argument, 0, 1133},
-    {"run", no_argument, 0, 1151},
     {"test-run", optional_argument, 0, 1121},
     {"prelude", required_argument, 0, 1152},
     {"prelude-std", required_argument, 0, 1153},

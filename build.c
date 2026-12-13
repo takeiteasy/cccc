@@ -490,7 +490,7 @@ static int suite_header_value(const char *path, const char *key, char *out,
 // `--testing` becomes `--testing=native` when native is set.
 static void suite_command(char *cmd, size_t cap, const char *cccc_path,
                           const char *flags, const char *file, int native) {
-    int  n = snprintf(cmd, cap, "env CCCC_NO_CONFIG=1 \"%s\" -I./include",
+    int  n = snprintf(cmd, cap, "env CCCC_NO_CONFIG=1 \"%s\" test -I./include",
                       cccc_path);
     char copy[512];
     snprintf(copy, sizeof(copy), "%s", flags);
@@ -1095,7 +1095,7 @@ BuildTarget *profile_cpu(Builder *ctx) {
     char cmd[512];
     snprintf(cmd, sizeof(cmd),
              "mkdir -p profile && env CPUPROFILE=profile/cpu.prof %s "
-             "-I./include tests/benchmarks/mandelbrot.c || true",
+             "run -I./include tests/benchmarks/mandelbrot.c || true",
              TargetOutput(t));
     BuildTarget *step = RunCustom(ctx, "profile-cpu", cmd);
     DependsOn(step, t);
@@ -1109,7 +1109,7 @@ BuildTarget *profile_mem(Builder *ctx) {
     char         cmd[512];
     if (strcmp(BuildHost(ctx), "darwin") == 0)
         snprintf(cmd, sizeof(cmd),
-                 "mkdir -p profile && leaks -atExit -- %s -I./include "
+                 "mkdir -p profile && leaks -atExit -- %s run -I./include "
                  "tests/benchmarks/mandelbrot.c "
                  "> profile/mem-leaks.txt 2>&1 || true",
                  TargetOutput(cccc));
@@ -1117,7 +1117,7 @@ BuildTarget *profile_mem(Builder *ctx) {
         snprintf(cmd, sizeof(cmd),
                  "mkdir -p profile && valgrind --tool=massif "
                  "--massif-out-file=profile/mem.massif "
-                 "%s -I./include tests/benchmarks/mandelbrot.c || true",
+                 "%s run -I./include tests/benchmarks/mandelbrot.c || true",
                  TargetOutput(cccc));
     BuildTarget *step = RunCustom(ctx, "profile-mem", cmd);
     DependsOn(step, cccc);
@@ -1337,7 +1337,7 @@ BuildTarget *bench(Builder *ctx) {
     char cmd[512];
     snprintf(cmd, sizeof(cmd),
              "mkdir -p profile && hyperfine --warmup 3 --ignore-failure "
-             "--export-json profile/bench.json '%s -I./include "
+             "--export-json profile/bench.json '%s run -I./include "
              "tests/benchmarks/mandelbrot.c'",
              TargetOutput(cccc));
     BuildTarget *step = RunCustom(ctx, "bench", cmd);

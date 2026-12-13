@@ -27,7 +27,7 @@ colima -p "$PROFILE" nerdctl -- run --rm --platform "$PLATFORM" "$IMAGE" sh -c "
     file ./cccc
     file ./cccc | grep -Eq \"$FILE_PATTERN\"
     rc=0
-    ./cccc -I./include tests/test_fortytwo.c || rc=\$?
+    ./cccc run -I./include tests/test_fortytwo.c || rc=\$?
     test \"\$rc\" -eq 42
 "
 echo "linux-$UNAME_ARCH-smoke ($IMAGE): OK"

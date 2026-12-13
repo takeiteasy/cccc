@@ -25,7 +25,7 @@ int bad = nope;
 C
 printf '%s\n' ':load handlers.c' 'kept_a + kept_b + 1' 'forty + 2' \
     ':load broken.c' >session
-"$CCCC" -r <session >out.txt 2>err.txt || fail "-r exited $?"
+"$CCCC" repl <session >out.txt 2>err.txt || fail "-r exited $?"
 [ "$(grep -cxF '(int) 42' out.txt)" -eq 2 ] || {
     cat out.txt err.txt >&2
     fail "the handlers did not apply"

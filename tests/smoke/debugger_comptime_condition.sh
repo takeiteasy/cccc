@@ -15,7 +15,7 @@ int main(void) {
 }
 C
 printf '%s\n' 'break 7 if i == ct()' continue 'print i' continue >session
-"$CCCC" -g prog.c <session >out.txt 2>err.txt || {
+"$CCCC" debug prog.c <session >out.txt 2>err.txt || {
     cat out.txt err.txt >&2
     fail "-g exited $?"
 }
@@ -29,7 +29,7 @@ grep -q 'failed to compile' out.txt err.txt && fail "the condition did not compi
 
 # `return` takes a comptime value too.
 printf '%s\n' 'break 7' continue 'return ct()' continue >session
-"$CCCC" -g prog.c <session >out.txt 2>err.txt
+"$CCCC" debug prog.c <session >out.txt 2>err.txt
 got=$?
 [ "$got" -eq 3 ] || {
     cat out.txt err.txt >&2

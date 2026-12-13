@@ -13,11 +13,11 @@ EOS
 cat >h.c <<'EOS'
 int from_h(void) { return 2; }
 EOS
-expect_exit 42 "$CCCC" g.c h.c
+expect_exit 42 "$CCCC" run g.c h.c
 cat >h_bad.c <<'EOS'
 int from_h(void) { MyInt y = 2; return y; }
 EOS
-expect_fail "$CCCC" g.c h_bad.c
+expect_fail "$CCCC" run g.c h_bad.c
 grep -q "MyInt" err.txt || fail "MyInt not reported: $(cat err.txt)"
 
 # A generated function is declared in the input whose call made it only.
@@ -33,14 +33,14 @@ EOS
 cat >l.c <<'EOS'
 int from_l(void) { return made_in_k() + 2; }
 EOS
-expect_fail "$CCCC" k.c l.c
+expect_fail "$CCCC" run k.c l.c
 grep -q "call to undeclared function 'made_in_k'" err.txt ||
     fail "no undeclared-function error: $(cat err.txt)"
 cat >l_proto.c <<'EOS'
 int made_in_k(void);
 int from_l(void) { return made_in_k() + 2; }
 EOS
-expect_exit 42 "$CCCC" k.c l_proto.c
+expect_exit 42 "$CCCC" run k.c l_proto.c
 
 # A generated signature naming the generator's own typedef is not prepended to
 # an input that cannot spell it.
@@ -57,7 +57,7 @@ EOS
 cat >n.c <<'EOS'
 int from_n(void) { return 2; }
 EOS
-expect_exit 42 "$CCCC" m.c n.c
+expect_exit 42 "$CCCC" run m.c n.c
 
 # Both inputs generate `helper`.
 for x in p q; do
@@ -73,7 +73,7 @@ for x in p q; do
         echo "int helper(void);"
     } >dup_$x.c
 done
-expect_fail "$CCCC" dup_p.c dup_q.c
+expect_fail "$CCCC" run dup_p.c dup_q.c
 grep -q "redefinition of 'helper'" err.txt ||
     fail "no duplicate-name error: $(cat err.txt)"
 
@@ -85,7 +85,7 @@ gen_$x();
 EOS
 done
 echo 'int main(void) { return 0; }' >>dupg_p.c
-expect_fail "$CCCC" dupg_p.c dupg_q.c
+expect_fail "$CCCC" run dupg_p.c dupg_q.c
 grep -q "redefinition of 'counter'" err.txt ||
     fail "no duplicate-global error: $(cat err.txt)"
 
@@ -97,7 +97,7 @@ gen1();
 gen2();
 int main(void) { return 0; }
 EOS
-expect_fail "$CCCC" twice.c
+expect_fail "$CCCC" run twice.c
 grep -q "expected unique generated function name" err.txt ||
     fail "no same-input duplicate error: $(cat err.txt)"
 cat >twiceg.c <<'EOS'
@@ -107,7 +107,7 @@ gen1();
 gen2();
 int main(void) { return 0; }
 EOS
-expect_fail "$CCCC" twiceg.c
+expect_fail "$CCCC" run twiceg.c
 grep -q "expected unique generated global name" err.txt ||
     fail "no same-input duplicate global error: $(cat err.txt)"
 
@@ -121,7 +121,7 @@ cat >s_one.c <<'EOS'
 gen();
 int main(void) { return helper(); }
 EOS
-expect_exit 42 "$CCCC" s_one.c
+expect_exit 42 "$CCCC" run s_one.c
 for x in p q; do
     v=40
     [ $x = q ] && v=2
@@ -138,7 +138,7 @@ EOS
 done
 echo 'int from_q(void); int main(void) { counter = 40; return helper() + from_q() + counter; }' >>st_p.c
 echo 'int from_q(void) { counter = 2; return counter - 2; }' >>st_q.c
-expect_exit 80 "$CCCC" st_p.c st_q.c
+expect_exit 80 "$CCCC" run st_p.c st_q.c
 expect_exit 0 "$CCCC" -c=native -o st_out st_p.c st_q.c
 expect_exit 80 ./st_out
 
@@ -161,7 +161,7 @@ cat >mx_q.c <<'EOS'
 gen_q();
 int from_q(void) { return helper(); }
 EOS
-expect_exit 42 "$CCCC" mx_p.c mx_q.c
+expect_exit 42 "$CCCC" run mx_p.c mx_q.c
 expect_exit 0 "$CCCC" -c=native -o mx_out mx_p.c mx_q.c
 expect_exit 42 ./mx_out
 expect_exit 0 "$CCCC" -c=native -o mx_out2 mx_q.c mx_p.c
@@ -192,7 +192,7 @@ cat >fn_b.c <<'EOS'
 gen_fb();
 int fa(void);
 EOS
-expect_exit 42 "$CCCC" fn_a.c fn_b.c
+expect_exit 42 "$CCCC" run fn_a.c fn_b.c
 expect_exit 0 "$CCCC" -c=native -o fn_out fn_a.c fn_b.c
 expect_exit 42 ./fn_out
 
@@ -227,7 +227,7 @@ extern int shared;
 }
 gen_q();
 EOS
-expect_exit 42 "$CCCC" ls_p.c ls_q.c
+expect_exit 42 "$CCCC" run ls_p.c ls_q.c
 expect_exit 0 "$CCCC" -c=native -o ls_out ls_p.c ls_q.c
 expect_exit 42 ./ls_out
 
@@ -251,7 +251,7 @@ static int s = 2;
 }
 gen_q();
 EOS
-expect_exit 42 "$CCCC" sg_p.c sg_q.c
+expect_exit 42 "$CCCC" run sg_p.c sg_q.c
 expect_exit 0 "$CCCC" -c=native -o sg_out sg_p.c sg_q.c
 expect_exit 42 ./sg_out
 cat >sg_bad.c <<'EOS'
@@ -261,7 +261,7 @@ cat >sg_bad.c <<'EOS'
 }
 gen_q();
 EOS
-expect_fail "$CCCC" sg_p.c sg_bad.c
+expect_fail "$CCCC" run sg_p.c sg_bad.c
 grep -q "'only_p' is static or constexpr in another input" err.txt ||
     fail "no other-input static error: $(cat err.txt)"
 
@@ -286,4 +286,4 @@ cat >sh_q.c <<'EOS'
 gen_q();
 int other(void) { h = 1; return get_q(); }
 EOS
-expect_exit 42 "$CCCC" sh_p.c sh_q.c
+expect_exit 42 "$CCCC" run sh_p.c sh_q.c

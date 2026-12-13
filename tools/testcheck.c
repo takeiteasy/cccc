@@ -288,6 +288,40 @@ static int drives_output(const char *f) {
     return 0;
 }
 
+// A flag that only a bare invocation (compile, dump or build) accepts; every
+// other test runs under `cccc run` or `cccc test`.
+static int bare_only(const char *f) {
+    static const char *const exact[] = {
+        "-a",  "--ast",           "-p",       "--print-tokens", "-E",
+        "--preprocess", "-m",     "--dump-expanded", "-J",      "--ffi-decls",
+        "-b",  "--build",         "-r",       "--repl",         "-o",
+        "--out", "--link-arg",    "--testing=native"};
+    static const char *const prefix[] = {"-c", "--compile", "--build-",
+                                         "--test-run", "--deps-file"};
+    for (size_t i = 0; i < sizeof(exact) / sizeof(*exact); i++)
+        if (!strcmp(f, exact[i]))
+            return 1;
+    for (size_t i = 0; i < sizeof(prefix) / sizeof(*prefix); i++)
+        if (!strncmp(f, prefix[i], strlen(prefix[i])))
+            return 1;
+    return 0;
+}
+
+static const char *subcommand_for(const Header *h) {
+    if (h->testing)
+        return "test";
+    for (int i = 0; i < h->nflags; i++)
+        if (bare_only(h->flags[i]))
+            return NULL;
+    return "run";
+}
+
+static int is_subcommand(const char *w) {
+    return w && (!strcmp(w, "run") || !strcmp(w, "test") ||
+                 !strcmp(w, "debug") || !strcmp(w, "build") ||
+                 !strcmp(w, "repl"));
+}
+
 static void parse_header(Header *h, const char *file) {
     FILE *f = fopen(file, "r");
     if (!f)
@@ -841,9 +875,12 @@ static int leak_pass(const Header *h, char *const *args, int timeout,
     argv[n++] = "--quiet";
 #endif
     argv[n++] = args[0];
+    int first = 1;
+    if (is_subcommand(args[1])) // -V belongs after the subcommand
+        argv[n++] = args[first++];
     if (!h->testing && !h->leaks_keep_vm_heap && !uses_vm_heap(h))
         argv[n++] = "-V";
-    for (int i = 1; args[i]; i++)
+    for (int i = first; args[i]; i++)
         argv[n++] = args[i];
     argv[n]    = NULL;
 
@@ -974,6 +1011,11 @@ int main(int argc, char **argv) {
     char *args[MAX_ARGS * 2 + 8];
     int   n   = 0;
     args[n++] = (char *)cccc;
+    if (!build_bin) {
+        const char *sub = subcommand_for(&h);
+        if (sub)
+            args[n++] = (char *)sub;
+    }
     // The embedded headers resolve without it.
     if (!native && !h.no_include_dir)
         args[n++] = "-I./include";

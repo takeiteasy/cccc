@@ -20,4 +20,4 @@ make_get();
 SRC
 printf 'struct S;\nextern int get(struct S *);\nextern struct S the_s;\nint main(void) { return get(&the_s); }\n' >b.c
 
-expect_exit 42 "$CCCC" a.c b.c
+expect_exit 42 "$CCCC" run a.c b.c

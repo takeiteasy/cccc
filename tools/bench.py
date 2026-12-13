@@ -175,7 +175,7 @@ def run_benchmark(src, args, root, build_dir, log):
 
         def make_cccc():
             profile_args = ["--vm-profile", "--json"] if profile_path else []
-            cmd = [args.cccc, args.include, *extra, *profile_args, str(src)]
+            cmd = [args.cccc, *args.run_words, args.include, *extra, *profile_args, str(src)]
             return run_cmd(cmd, root)
 
         r = time_runs(make_cccc, args.runs, args.warmup)
@@ -446,6 +446,9 @@ def main():
         print(f"error: cccc binary not found: {cccc_path}", file=sys.stderr)
         sys.exit(1)
     args.cccc = str(cccc_path)
+    # A binary from before the subcommands runs a file with no `run` word.
+    help_text = subprocess.run([args.cccc, "-h"], capture_output=True, text=True).stdout
+    args.run_words = ["run"] if "\nCommands:\n" in help_text else []
 
     if is_clang_disguised_as_gcc(args.gcc):
         real = find_real_gcc()

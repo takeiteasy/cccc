@@ -8,7 +8,7 @@ echo 'static inline int mine(void) { return 7; }' >mine.h
 
 # session ARGS...: run the lines of ./session through cccc -r.
 session() {
-    "$CCCC" -r "$@" <session >out.txt 2>err.txt || fail "-r $* exited $?"
+    "$CCCC" repl "$@" <session >out.txt 2>err.txt || fail "-r $* exited $?"
 }
 expect_line() {
     grep -qxF "$1" out.txt || {
@@ -31,7 +31,7 @@ printf '%s\n' 'int abs(int);' 'abs(-9)' >session
 session -S
 grep -q 'undefined function: abs' err.txt || fail "-S still registered abs"
 
-expect_exit 1 "$CCCC" -r --prelude missing.h
+expect_exit 1 "$CCCC" repl --prelude missing.h
 
 # Only the last expression of a line prints.
 printf '%s\n' 'int v; v = 40; v + 1; v + 2' >session
