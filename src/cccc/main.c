@@ -169,11 +169,41 @@ static void sandbox_collect_reads(const char ***out, int *count,
         (*out)[(*count)++] = list[i];
 }
 
+typedef enum {
+    SUB_COMPILE, // no subcommand
+    SUB_RUN,
+    SUB_TEST,
+    SUB_DEBUG,
+    SUB_BUILD,
+    SUB_REPL,
+} Subcommand;
+
+static const struct {
+    const char *name;
+    Subcommand  sub;
+} subcommands[] = {
+    {"run", SUB_RUN},     {"test", SUB_TEST}, {"debug", SUB_DEBUG},
+    {"build", SUB_BUILD}, {"repl", SUB_REPL},
+};
+
+static Subcommand subcommand_named(const char *word) {
+    for (size_t i = 0; i < sizeof subcommands / sizeof *subcommands; i++)
+        if (!strcmp(word, subcommands[i].name))
+            return subcommands[i].sub;
+    return SUB_COMPILE;
+}
+
 static void usage(const char *argv0, int exit_code) {
     printf("CCCC: Comprehensive C Compensation Compiler\n");
     printf("https://github.com/takeiteasy/cccc\n\n");
-    printf("Usage: %s [options] file...\n\n", argv0);
-    printf("Options:\n");
+    printf("Usage: %s [command] [options] file...\n\n", argv0);
+    printf("Commands:\n");
+    printf("\trun      Run main() in the VM\n");
+    printf("\ttest     Run [[cccc::test]] functions\n");
+    printf("\tdebug    Run main() under the interactive debugger\n");
+    printf("\tbuild    Run a build script (same as --build)\n");
+    printf("\trepl     Start an interactive read-eval-print loop\n");
+    printf("\nOptions:\n");
     printf("\t-h/--help                Show this message\n");
     printf("\t   --version             Print version, git describe, host "
            "triple, and enabled features\n");
@@ -1101,10 +1131,22 @@ int main(int argc, const char *argv[]) {
 
     const struct option *long_options = cccc_long_options;
     const char         **orig_argv = argv; // watch restarts re-read the config
-    int orig_argc                  = argc;
-    argv                           = cccc_config_expand(&argc, argv);
+    Subcommand           sub       = subcommand_named(argv[1]);
+    if (sub != SUB_COMPILE) {
+        // Peeled before the config splice, which inserts at argv[1].
+        const char **peeled = malloc(sizeof *peeled * (size_t)argc);
+        if (!peeled)
+            error("out of memory");
+        peeled[0] = argv[0];
+        for (int i = 2; i <= argc; i++)
+            peeled[i - 1] = argv[i]; // argv[argc] is the terminator
+        argv = peeled;
+        argc--;
+    }
+    int cmd_argc = argc;
+    argv         = cccc_config_expand(&argc, argv, sub == SUB_BUILD);
     // The config files' options come first, then the command line's.
-    int first_cli_arg = argc - orig_argc + 1;
+    int first_cli_arg = argc - cmd_argc + 1;
 
     for (int i = 1; i < argc && strcmp(argv[i], "--"); i++) {
         // getopt_long would take --include for --include-path.
@@ -1759,6 +1801,25 @@ int main(int argc, const char *argv[]) {
                                                    (input_files_count + 1));
             input_files[input_files_count++] = strdup(a);
         }
+    }
+    switch (sub) {
+        case SUB_RUN:
+            run_mode = 1;
+            break;
+        case SUB_TEST:
+            testing_mode = 1;
+            break;
+        case SUB_DEBUG:
+            flags |= CCCC_ENABLE_DEBUGGER;
+            break;
+        case SUB_BUILD:
+            build_mode = 1;
+            break;
+        case SUB_REPL:
+            repl_mode = 1;
+            break;
+        case SUB_COMPILE:
+            break;
     }
     // If no input files, error (the REPL is the one mode that runs without one)
     if (input_files_count == 0 && !repl_mode) {
@@ -2811,11 +2872,13 @@ int main(int argc, const char *argv[]) {
         goto BAIL;
     }
 
-    // Run the program. If "--" was given, forward only args after it; otherwise
-    // fall back to the old behaviour of passing all positional args.
-    int    prog_argc = 0;
-    char **prog_argv =
-        build_source_argv(&prog_argc, argc, argv, optind, dashdash);
+    // Run the program. If "--" was given, forward only args after it. The run
+    // and debug subcommands pass nothing without it; a bare invocation passes
+    // all positional args.
+    int  prog_argc = 0;
+    bool sources_only = dashdash < 0 && (sub == SUB_RUN || sub == SUB_DEBUG);
+    char **prog_argv = build_source_argv(&prog_argc, argc, argv,
+                                         sources_only ? argc : optind, dashdash);
     if (watch) {
         CcWatchOptions watch_opts = {
             .debounce_ms = watch_debounce,

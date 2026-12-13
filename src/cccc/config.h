@@ -24,7 +24,8 @@ char *cccc_config_dir(void);
 
 // Returns a fresh argv holding the global config's options, the trusted
 // project config's options, then the command line. Updates *argc. Exits on a
-// config error and for --trust, --untrust and --show-config.
-const char **cccc_config_expand(int *argc, const char **argv);
+// config error and for --trust, --untrust and --show-config. `no_config` skips
+// the files as --no-config does (the build subcommand passes it).
+const char **cccc_config_expand(int *argc, const char **argv, bool no_config);
 
 #endif

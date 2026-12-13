@@ -897,8 +897,8 @@ static char *resolve_target(const char *spec) {
     return path;
 }
 
-const char **cccc_config_expand(int *argc, const char **argv) {
-    bool        skip    = false;
+const char **cccc_config_expand(int *argc, const char **argv, bool no_config) {
+    bool        skip    = no_config;
     bool        show    = false;
     bool        build   = false; // a build script is its own configuration
     const char *trust   = NULL;
