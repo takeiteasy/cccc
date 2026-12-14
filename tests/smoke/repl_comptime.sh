@@ -33,4 +33,4 @@ printf '%s\n' '[[cccc::comptime]] int knob = 5;' \
 grep -qxF '(long) 5' out.txt || fail "a variable declared first"
 
 printf '%s\n' '[[cccc::comptime]] Node *ct(void) { return MakeIntLiteral(1); }' >session
-"$CCCC" repl -C <session >out.txt 2>err.txt || fail "-r -C exited $?"
+"$CCCC" repl --no-comptime <session >out.txt 2>err.txt || fail "repl --no-comptime exited $?"

@@ -45,7 +45,12 @@ static const struct {
 } classes[] = {
     // Modes and actions.
     {"debug", CFG_CLI_ONLY},
-    {"g", CFG_CLI_ONLY},
+    {"debug-info", CFG_FREE},
+    {"assembly", CFG_TRUST},
+    {"keep-comments", CFG_FREE},
+    {"no-warnings", CFG_FREE},
+    {"strip", CFG_FREE},
+    {"g", CFG_FREE},
     {"help", CFG_CLI_ONLY},
     {"h", CFG_CLI_ONLY},
     {"version", CFG_CLI_ONLY},
@@ -120,7 +125,7 @@ static const struct {
     {"no-preprocess", CFG_FREE},
     {"X", CFG_FREE},
     {"no-stdlib", CFG_FREE},
-    {"S", CFG_FREE},
+    {"S", CFG_TRUST},
     {"no-vm-heap", CFG_FREE},
     {"V", CFG_FREE},
     {"P", CFG_FREE},

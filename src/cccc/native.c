@@ -154,8 +154,14 @@ int cc_native_build(VirtualMachine *vm, Obj *prog, const CcNativeBuild *b) {
     StringArray owned   = {0};
     argv_push(&cc_args, cc);
     argv_push(&cc_args, source_path);
-    if (b->object_only)
+    if (b->asm_only)
+        argv_push(&cc_args, "-S");
+    else if (b->object_only)
         argv_push(&cc_args, "-c");
+    if (b->debug_info)
+        argv_push(&cc_args, "-g");
+    if (b->strip && !b->object_only)
+        argv_push(&cc_args, "-s");
     argv_push(&cc_args, "-o");
     argv_push(&cc_args, b->out);
     // Spellings differ between compilers (gcc wants -std=c2x for c23).

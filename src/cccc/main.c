@@ -1001,6 +1001,8 @@ int main(int argc, const char *argv[]) {
     int      run_mode              = 0; // cccc run
     int      test_run_mode         = 0; // --test-run[=LEVEL]
     uint32_t test_run_flags        = 0; // safety bits for the --test-run smoke run
+    bool debug_info = false, strip_binary = false, asm_only = false;
+    bool no_warnings = false, keep_comments = false;
     int native_object = 0; // -c=object: native compile, stop before linking
     int compile_only = 0; // -c (set whenever -c/--compile is given; semantics:
                           //   "compile, do not execute". -c=native hands off to
@@ -1125,6 +1127,12 @@ int main(int argc, const char *argv[]) {
                             "compile builds an executable\n");
             usage(argv[0], 1);
         }
+        if (!strncmp(argv[i], "-std=", 5)) {
+            size_t len   = strlen(argv[i]) + 2;
+            char  *alias = malloc(len);
+            snprintf(alias, len, "-%s", argv[i]);
+            argv[i] = alias;
+        }
         // getopt_long would read -include as a bundle of short options.
         if (!strcmp(argv[i], "-include"))
             argv[i] = "--prelude";
@@ -1178,6 +1186,9 @@ int main(int argc, const char *argv[]) {
                 dump_ast = 1;
                 break;
             case 'g':
+                debug_info = true;
+                break;
+            case 1162: // --debug
                 flags |= CCCC_ENABLE_DEBUGGER;
                 break;
             case 'I':
@@ -1240,7 +1251,10 @@ int main(int argc, const char *argv[]) {
                 // VM heap is on by default; -V/--no-vm-heap toggles it off.
                 vm_heap_disable_requested = true;
                 break;
-            case 'C':
+            case 'C': // -C: keep comments (with -E)
+                keep_comments = true;
+                break;
+            case 1165: // --no-comptime
                 no_comptime = 1;
                 break;
             case 'P': // gcc's -P: -E never prints line markers
@@ -1271,7 +1285,7 @@ int main(int argc, const char *argv[]) {
                     usage(argv[0], 1);
                 }
                 break;
-            case 'S':
+            case 1163: // --no-stdlib
                 skip_stdlib = 1;
                 break;
             case 'j':
@@ -1286,6 +1300,17 @@ int main(int argc, const char *argv[]) {
                 compile_format = COMPILE_NATIVE;
                 compile_only   = 1;
                 native_object  = 1;
+                break;
+            case 'S': // -S: host assembly, no assemble or link
+                if (compile_format != COMPILE_NONE && compile_format != COMPILE_NATIVE) {
+                    fprintf(stderr,
+                            "error: -c and --lowered cannot be combined\n");
+                    usage(argv[0], 1);
+                }
+                compile_format = COMPILE_NATIVE;
+                compile_only   = 1;
+                native_object  = 1;
+                asm_only       = true;
                 break;
             case 1161: // --lowered
                 if (compile_format != COMPILE_NONE && compile_format != COMPILE_GENERATED) {
@@ -1346,7 +1371,10 @@ int main(int argc, const char *argv[]) {
                     usage(argv[0], 1);
                 }
                 break;
-            case 'w': // --Werror
+            case 'w': // -w: silence warnings
+                no_warnings = true;
+                break;
+            case 1164: // --Werror
                 warnings_as_errors = 1;
                 warning_no_errors  = 0;
                 break;
@@ -1392,7 +1420,10 @@ int main(int argc, const char *argv[]) {
                 macro_recursion_limit = (int)val;
                 break;
             }
-            case 's':  // --std=<standard>
+            case 's': // -s: strip
+                strip_binary = true;
+                break;
+            case 1166: // --std=<standard>
                 std_arg = optarg;
                 break;
             case 1052: // --ffi-allow
@@ -1783,6 +1814,15 @@ int main(int argc, const char *argv[]) {
                 subcommands[sub - 1].name);
         usage(argv[0], 1);
     }
+    // TODO(#266): -C should keep comments in the -E output; the tokenizer drops them.
+    if (keep_comments) {
+        fprintf(stderr, "error: -C is not supported yet\n");
+        usage(argv[0], 1);
+    }
+    if ((debug_info || strip_binary || asm_only) && sub != SUB_COMPILE) {
+        fprintf(stderr, "error: -g, -s and -S belong to a bare cccc compile\n");
+        usage(argv[0], 1);
+    }
     if (test_only_opt && sub != SUB_TEST) {
         fprintf(stderr, "error: %s is an option of cccc test\n",
                 test_only_opt);
@@ -2016,7 +2056,8 @@ int main(int argc, const char *argv[]) {
                 size_t      stem =
                     dot && dot != base ? (size_t)(dot - base) : strlen(base);
                 out_file = malloc(stem + 3);
-                snprintf(out_file, stem + 3, "%.*s.o", (int)stem, base);
+                snprintf(out_file, stem + 3, "%.*s.%c", (int)stem, base,
+                         asm_only ? 's' : 'o');
             }
         }
         if (!out_file && testing_backend == TESTING_BACKEND_NATIVE) {
@@ -2260,6 +2301,8 @@ int main(int argc, const char *argv[]) {
     // _Atomic cast stripping is diagnosed without requiring -Wall.
     if (flags & CCCC_THREAD_SAFETY)
         warnings |= CCCC_WARN_DISCARDED_QUALIFIERS;
+    if (no_warnings)
+        warnings = 0;
     vm.compiler.warnings          = warnings;
     vm.compiler.warning_errors    = warning_errors;
     vm.compiler.warning_no_errors = warning_no_errors;
@@ -2739,6 +2782,9 @@ int main(int argc, const char *argv[]) {
             .test_harness  = testing_backend == TESTING_BACKEND_NATIVE,
             .no_emit_tests = no_emit_tests,
             .object_only   = native_object,
+            .asm_only      = asm_only,
+            .debug_info    = debug_info,
+            .strip         = strip_binary,
             .opt_level     = opt_level,
         };
         exit_code = cc_native_build(&vm, merged_prog, &native);

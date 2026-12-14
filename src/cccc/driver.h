@@ -55,6 +55,9 @@ typedef struct CcNativeBuild {
     bool         test_harness;
     bool         no_emit_tests;
     bool         object_only; // -c: an object file, nothing linked
+    bool         asm_only;    // -S: assembly, nothing assembled
+    bool         debug_info;  // -g
+    bool         strip;       // -s: strip the linked binary
     int          opt_level;   // forwarded as -O<n> when nonzero
 } CcNativeBuild;
 

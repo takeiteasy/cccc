@@ -329,7 +329,7 @@ static const char *subcommand_for(const Header *h) {
     for (int i = 0; i < h->nflags; i++) {
         if (flag_is(h->flags[i], "--repl", "-r"))
             return "repl";
-        if (flag_is(h->flags[i], "--debug", "-g"))
+        if (flag_is(h->flags[i], "--debug", NULL))
             return "debug";
     }
     for (int i = 0; i < h->nflags; i++)
@@ -347,7 +347,7 @@ static int replaced_flag(const char *f, const char **to) {
         *to = "--native";
         return 1;
     }
-    return flag_is(f, "--repl", "-r") || flag_is(f, "--debug", "-g");
+    return flag_is(f, "--repl", "-r") || flag_is(f, "--debug", NULL);
 }
 
 static int is_subcommand(const char *w) {
