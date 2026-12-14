@@ -140,7 +140,7 @@ CCCC takes one reading wherever the two compilers differ:
 The policy is a **parse-time** decision: it feeds folded `sizeof`, member
 offsets, and `_Static_assert` constants that the VM and the native backends
 must all agree on. A host compiler of the other family can answer a
-`__builtin_types_compatible_p` differently under `-c=native`.
+`__builtin_types_compatible_p` differently under a native build.
 
 A function redeclaration must agree with the earlier declaration, otherwise
 it is an error (`conflicting types for 'g'`): `int g(int); int g(double);`

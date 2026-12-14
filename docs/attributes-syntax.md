@@ -46,7 +46,7 @@ A GNU attribute needs its namespace: `@packed` is `[[cccc::packed]]`. `@` is lef
 
 ## Output
 
-`-E` prints each attribute in its home spelling and drops CCCC-only attributes. Other attributes pass through. `-m`, `-c=generated` and `-c=native` print only the attributes the output needs, in GNU spelling[^serializer].
+`-E` prints each attribute in its home spelling and drops CCCC-only attributes. Other attributes pass through. `-m`, `--lowered` and a native build print only the attributes the output needs, in GNU spelling[^serializer].
 
 | Home | `-E` prints | Examples |
 |---|---|---|
@@ -146,4 +146,4 @@ int main(void) {
 }
 ```
 
-A label on a global variable changes nothing in the VM; `-m` and `-c=native` keep it, so the host compiler names the symbol by it.
+A label on a global variable changes nothing in the VM; `-m` and a native build keep it, so the host compiler names the symbol by it.

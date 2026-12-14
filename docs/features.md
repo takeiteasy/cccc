@@ -12,7 +12,7 @@ CCCC is a C23 compiler that runs programs on a built-in bytecode VM or lowers th
 | **Pragma handlers** | Comptime functions that handle your own `#pragma` lines and `begin`/`end` blocks ([macros-pragmas.md](macros-pragmas.md)) |
 | **Attributes** | GNU `__attribute__`, C23 `[[...]]` and the `@name` shorthand ([attributes.md](attributes.md)) |
 | **C23 and extensions** | C89 through C23, GNU and MS extensions ([coverage.md](coverage.md)) |
-| **Decimal floating point** | `_Decimal32/64/128` parse, type-check and lower to `-c=native`/`-m` output; the VM does not run them |
+| **Decimal floating point** | `_Decimal32/64/128` parse, type-check and lower to a native build/`-m` output; the VM does not run them |
 
 ## Tooling
 
@@ -41,5 +41,5 @@ CCCC is a C23 compiler that runs programs on a built-in bytecode VM or lowers th
 
 | Feature | Details |
 |---|---|
-| **Lowering to C** | `-c=native` lowers the program to portable C and builds it with a host compiler; `-m` and `-c=generated` write the C out ([native.md](native.md)) |
+| **Lowering to C** | a native build lowers the program to portable C and builds it with a host compiler; `-m` and `--lowered` write the C out ([native.md](native.md)) |
 | **Source maps** | JSON export for IDE integrations ([debugger-source-map.md](debugger-source-map.md)) |

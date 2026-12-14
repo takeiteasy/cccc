@@ -24,7 +24,7 @@ int main(void) {
 Build with the include paths:
 
 ```sh
-cccc -Iexamples/ccccl/include/ccccl -Iexamples/ccccl/runtime \
+cccc run -Iexamples/ccccl/include/ccccl -Iexamples/ccccl/runtime \
      -Iexamples/ccccl/src main.c
 ```
 

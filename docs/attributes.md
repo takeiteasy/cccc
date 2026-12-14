@@ -21,8 +21,8 @@ Status: **yes** has full semantics, **~** is parsed and mostly informational.
 | `unavailable` | GNU, `clang::` | yes | A call is an error ([attributes-gnu.md](attributes-gnu.md#unavailable)) |
 | `cleanup(fn)`, `constructor`, `destructor` | GNU | yes | [attributes-cleanup.md](attributes-cleanup.md) |
 | `sentinel`, `alloc_size`, `designated_init` | GNU | yes | [attributes-gnu.md](attributes-gnu.md) |
-| `pure`, `const` | GNU | yes | An unused call is skipped; forwarded under `-c=native` ([attributes-gnu.md](attributes-gnu.md#pure-and-const)) |
-| `malloc` | GNU | ~ | No VM effect; forwarded under `-c=native` ([attributes-gnu.md](attributes-gnu.md#malloc)) |
+| `pure`, `const` | GNU | yes | An unused call is skipped; forwarded under a native build ([attributes-gnu.md](attributes-gnu.md#pure-and-const)) |
+| `malloc` | GNU | ~ | No VM effect; forwarded under a native build ([attributes-gnu.md](attributes-gnu.md#malloc)) |
 | `optimize(...)` | GNU, CCCC | ~ | Syntax-checked, then ignored in the VM with a warning; forwarded to gcc |
 | `unsequenced`, `reproducible` | C23, `gnu::`, GNU | ~ | Placement-checked, no effect ([attributes-gnu.md](attributes-gnu.md#unsequenced-and-reproducible)) |
 | `assume(e)` | GNU, `gnu::`, `clang::` | yes | Optimizer hint: `[[gnu::assume(n > 0)]];` type-checks `e` and does not evaluate it |

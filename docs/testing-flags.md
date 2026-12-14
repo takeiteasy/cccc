@@ -43,7 +43,7 @@ Parse-time flags cannot be applied per test, because the lazy recompile only re-
 |---|---|
 | Recompile | `flags=` recompiles the whole program just before the test; adjacent tests with the same flags share one compile, and unflagged tests pay nothing |
 | Precedence | Per-test flags beat CLI flags; unmentioned settings inherit |
-| `--testing=native` | A test with `flags=` is marked `SKIP` in the TAP output (it would need its own binary) |
+| `cccc test --native` | A test with `flags=` is marked `SKIP` in the TAP output (it would need its own binary) |
 
 ## Output assertions
 

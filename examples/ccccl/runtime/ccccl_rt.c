@@ -37,7 +37,7 @@ static void ccccl_rt_fatal(const char *msg) {
 
 /* Two-part variant, so callers can name an operator without `snprintf`.
  * `snprintf` is a fortify macro (`__builtin___snprintf_chk`) in the macOS
- * SDK headers; cccc's `-c=native` serializer emits its own plain
+ * SDK headers; cccc's a native build serializer emits its own plain
  * `int snprintf(...)` prototype for it when no shared TU pulls <stdio.h>
  * directly (a "program"-mode .lisp file has no hand-written host TU that
  * would), and that plain prototype then collides with the macro. `fprintf`

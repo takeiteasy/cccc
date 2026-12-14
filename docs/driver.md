@@ -20,7 +20,7 @@ int status = child_status(); // 7
 ```
 
 ```sh
-cccc -I./include --comptime-allow=fs,process prog.c
+cccc run -I./include --comptime-allow=fs,process prog.c
 ```
 
 ## Units

@@ -20,9 +20,9 @@ Idle slots are not redistributed: two targets under `-j4` get one source slot ea
 |---|---|
 | `CCCC_BUILD_CC` (else `cc`, `clang`, `gcc`) | The compiler for `--build` targets, including cccc's own bootstrap |
 | `CCCC_BUILD_AR` (else `ar`) | The archiver |
-| `CCCC_NATIVE_CC` | Only the compiler `-c=native` hands its generated C to |
+| `CCCC_NATIVE_CC` | Only the compiler a native build hands its generated C to |
 
-A real gcc works: `CCCC_BUILD_CC=/opt/homebrew/bin/gcc-16 ./cccc --build build.c --build-target=cccc`.
+A real gcc works: `CCCC_BUILD_CC=/opt/homebrew/bin/gcc-16 ./cccc build build.c --build-target=cccc`.
 
 ## Incremental builds
 
@@ -38,4 +38,4 @@ A source with no `.d` in its objdir never touches the content-addressed store, b
 
 ### `CcccExecutable` and `CcccObject`
 
-These have no per-source `.o` and no host `cc` to pass `-MMD` to. The builder instead runs `cccc --compile=native --deps-file=<objdir>/<target>.d`, which lists every file the front end opened. Their content goes into the target's cache key and is mtime-checked like Level 1, so editing an included header invalidates the binary with no `AddInput`. `AddInput` remains for data a comptime read pulls in without an `#include` ([build-sources.md](build-sources.md)).
+These have no per-source `.o` and no host `cc` to pass `-MMD` to. The builder instead runs a bare `cccc --deps-file=<objdir>/<target>.d`, which lists every file the front end opened. Their content goes into the target's cache key and is mtime-checked like Level 1, so editing an included header invalidates the binary with no `AddInput`. `AddInput` remains for data a comptime read pulls in without an `#include` ([build-sources.md](build-sources.md)).

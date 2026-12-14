@@ -7,9 +7,11 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Changed: the command line is a `cc` drop-in. A bare `cccc file.c` builds a native executable (`./a.out`, or `-o`), `-c` writes an object file, `-S` assembly and `--lowered` lowered C. `cccc run`, `test`, `debug`, `build` and `repl` are subcommands that own their arguments; program arguments follow `--`. `-c=native`, `-c=generated`, `-c=object`, `-t`/`--testing`, `-r`/`--repl`, `--run` and test-gated builds are removed. VM-only options (`-0`..`-3`, `--safety=`, `-V`, `-T`, `--trap-fp-divzero`, `--vm-profile`, `-d`, `--watch`) are errors on a bare compile that name `cccc run`; the same options in `.cccc.toml` are skipped by a compile and apply under `run`, `debug` and `test`. `-g`, `-s`, `-S`, `-w` and `-std=` have their `cc` meanings; the old `-g`, `-s` and `-w` meanings are the long options `--debug`, `--no-stdlib` and `--Werror`. See `docs/cli.md`.
+
 - Added: VM safety checks. `-0` to `-3` pick a level and `--safety=LIST` adds or removes (`-name`) detectors: `overflow`, `format`, `stack-canaries`, `heap-canaries`, `leaks`, `bounds`, `uaf`, `types`, `uninit`, `poison`, `dangling`, `alignment`, `provenance`, `arith`, `stack`, `stack-errors`, `random-canaries`, `tagging` and `cfi`. `#pragma cccc config(...)` sets them from source, and a violation stops the debugger with the detector's name when a terminal is attached. The checks add nothing to a program run at `-0`.
 
-- Added: `--test-run[=LEVEL]` runs the program under the VM's safety checks and compiles with `-c=native` only if it ran clean.
+- Added: `--test-run[=LEVEL]` runs the program under the VM's safety checks and builds natively only if it ran clean.
 
 - Fixed: a program that cannot be lowered to C reports the error at its source location where it has one, through the usual diagnostics; a comptime `RunNative` returns a failure status instead of ending the compile.
 

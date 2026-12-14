@@ -79,7 +79,7 @@ int main() {
 ```
 
 ```bash
-$ ./cccc --ffi-allow=printf0 test_ffi_allow.c
+$ ./cccc run --ffi-allow=printf0 test_ffi_allow.c
 
 This call is allowed
 
@@ -112,7 +112,7 @@ int main() {
 ```
 
 ```bash
-$ ./cccc --ffi-deny=printf0 test_ffi_deny.c
+$ ./cccc run --ffi-deny=printf0 test_ffi_deny.c
 
 ========== FFI SAFETY ERROR ==========
 Error type: FFI Access Denied
@@ -145,7 +145,7 @@ int main() {
 ```
 
 ```bash
-$ ./cccc --disable-ffi test_disable_ffi.c
+$ ./cccc run --disable-ffi test_disable_ffi.c
 
 ========== FFI SAFETY ERROR ==========
 Error type: FFI Disabled
@@ -166,11 +166,11 @@ PC offset:  12
 
 ```bash
 # Default behavior: warnings only
-$ ./cccc --ffi-deny=printf0 test.c
+$ ./cccc run --ffi-deny=printf0 test.c
 <FFI error printed, program continues, returns 0>
 
 # Fatal mode: abort on error
-$ ./cccc --ffi-deny=printf0 --ffi-errors-fatal test.c
+$ ./cccc run --ffi-deny=printf0 --ffi-errors-fatal test.c
 <FFI error printed, program aborts as a runtime error>
 ```
 
@@ -197,7 +197,7 @@ int main() {
 ```
 
 ```bash
-$ ./cccc --ffi-type-checking test_ffi_arg_count.c
+$ ./cccc run --ffi-type-checking test_ffi_arg_count.c
 
 error: FFI function 'strcmp': argument count mismatch (requires 2, called with 1)
 ```
@@ -215,7 +215,7 @@ int main() {
 ```
 
 ```bash
-$ ./cccc --ffi-type-checking test_ffi_type_mismatch.c
+$ ./cccc run --ffi-type-checking test_ffi_type_mismatch.c
 
 test_ffi_type_mismatch.c:7: FFI function 'strlen': argument 1 type mismatch
   Expected: char*
@@ -239,7 +239,7 @@ int main() {
 ```
 
 ```bash
-$ ./cccc --ffi-type-checking test_ffi_valid.c
+$ ./cccc run --ffi-type-checking test_ffi_valid.c
 <Program compiles and runs successfully>
 ```
 

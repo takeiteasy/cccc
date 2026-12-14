@@ -22,7 +22,7 @@ Everything else is optional and probed at build time:
 
 ```sh
 make                       # one pass: ./cccc
-./cccc --build build.c --build-list-targets
+./cccc build build.c --build-list-targets
 ```
 
 `make` is the main build and produces `./cccc`; `make MODE=release` optimizes
@@ -59,7 +59,7 @@ CCCC_HAS_CURL=1 make
   builds `--build` targets (the sanitizer and release builds of `cccc`
   included). `CCCC_BUILD_AR` (else `ar`) selects the archiver. `make` uses `CC`.
 - This is separate from `CCCC_NATIVE_CC`, which only selects the compiler
-  `-c=native` hands its *generated* C to.
+  a native build hands its *generated* C to.
 - A real gcc is supported, e.g. on macOS:
   `make CC=/opt/homebrew/bin/gcc-16`.
 - Limitation: a gcc build on Linux aarch64 with libbacktrace crashes at startup; build with `CCCC_HAS_BACKTRACE=0` (#121).
@@ -79,7 +79,7 @@ CCCC_HAS_CURL=1 make
 | `clean` | remove build outputs |
 
 ```sh
-./cccc --build build.c --build-list-targets   # list them all
+./cccc build build.c --build-list-targets   # list them all
 ```
 
 The published API docs are at <https://takeiteasy.github.io/cccc/>; the `docs`

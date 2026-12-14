@@ -3,10 +3,10 @@
 Comptime code can call a safe subset of libc by default. Anything that touches files, processes, the environment, shared libraries or threads needs an explicit `--comptime-allow` on the command line. Running the compiled program is never restricted.
 
 ```sh
-cccc prog.c                          # string, math, ctype, snprintf, malloc, printf
-cccc --comptime-allow=fs prog.c      # + files and directories
-cccc --comptime-allow=fs,process prog.c # + commands, environment, exit handlers
-cccc --comptime-allow=all prog.c     # everything the VM registers
+cccc run prog.c                          # string, math, ctype, snprintf, malloc, printf
+cccc run --comptime-allow=fs prog.c      # + files and directories
+cccc run --comptime-allow=fs,process prog.c # + commands, environment, exit handlers
+cccc run --comptime-allow=all prog.c     # everything the VM registers
 ```
 
 ## Classes
@@ -48,7 +48,7 @@ int decimal_point_width(void) {
 }
 ```
 
-`localeconv` is safe, so this needs no flag; reading a file with `fopen` needs `cccc --comptime-allow=fs prog.c`. A `[[cccc::comptime]]` attribute, a source comment or a `[[cccc::test(flags=...)]]` string cannot grant access, so a cloned project cannot widen its own permissions.
+`localeconv` is safe, so this needs no flag; reading a file with `fopen` needs `cccc run --comptime-allow=fs prog.c`. A `[[cccc::comptime]]` attribute, a source comment or a `[[cccc::test(flags=...)]]` string cannot grant access, so a cloned project cannot widen its own permissions.
 
 ## Threads
 

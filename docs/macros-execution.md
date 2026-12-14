@@ -89,7 +89,7 @@ int main(void) { return f(); }   // 42, computed at compile time
 ```
 
 ```sh
-cccc main.c helper.c
+cccc run main.c helper.c
 ```
 
 | Callee | Needs |

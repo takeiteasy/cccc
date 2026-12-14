@@ -152,9 +152,9 @@ not ok 1 - test_divides_by_zero
 
 The error's own diagnostic banner (e.g. `DIVISION BY ZERO`)
 is printed directly above this message, since it comes from the same
-mechanism used outside `--testing` mode. Code after the trap point —
+mechanism used outside `cccc test`. Code after the trap point —
 including any `Assert*` call or `printf` meant to prove non-completion —
-never runs, exactly as it wouldn't outside `--testing`. A fault inside a
+never runs, exactly as it wouldn't outside `cccc test`. A fault inside a
 setup or teardown hook is attributed the same way. Use an `exit_code =`
 test (above) instead if the point of the test is to assert on the specific
 exit code a crash produces.

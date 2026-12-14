@@ -4,7 +4,7 @@ Watching, bootstrapping, the tool allowlist, FFI policy and what is not supporte
 
 ## Watching
 
-`cccc --watch build.c` runs the build again whenever a source, header or other
+`cccc build --watch build.c` runs the build again whenever a source, header or other
 input changes. The script can add to the watch set with `Watch`, `WatchGlob` and
 `IgnoreWatch`, and ask `BuildWatching`. See [watch.md](watch.md).
 
@@ -22,8 +22,8 @@ by `HaveTool`, `PkgConfig`, or `RunCustom`. Comma-separated names or repeated
 flags both work:
 
 ```sh
-cccc --build build.c --build-tool-allow=pkg-config,python3
-cccc --build build.c --build-tool-allow=pkg-config --build-tool-allow=python3
+cccc build build.c --build-tool-allow=pkg-config,python3
+cccc build build.c --build-tool-allow=pkg-config --build-tool-allow=python3
 ```
 
 The native build-runtime tools (`cc`/`ar`/`ld`) are invoked directly by the
@@ -54,8 +54,8 @@ are not redistributed between a parallel target build and its children (see
 
 - [install.md](install.md) — building `cccc` itself (`make` and the `build.c` targets).
 - [watch.md](watch.md) — `--watch`: rebuild on save.
-- [testing.md](testing.md) — `--testing` mode, the working analog this mode mirrors.
+- [testing.md](testing.md) — `cccc test`, the working analog this mode mirrors.
 - [macros.md](macros.md) — the `[[cccc::comptime]]` system reused for interception.
 - [coverage.md](coverage.md) — the C surface a build script can use.
-- [native.md](native.md) — `-c=native` lowering scope and limitations; the
+- [native.md](native.md) — a native build lowering scope and limitations; the
   backend a `CcccExecutable` target uses.

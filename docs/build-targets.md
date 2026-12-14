@@ -30,8 +30,8 @@ This avoids the DAG-dedup problem that would arise if the entry re-created the
 same targets the factories already made.
 
 ```sh
-cccc --build build.c --build-target=app   # calls app(ctx) directly; build_main not invoked
-cccc --build build.c --build-target=app --build-target=tool   # runs both factories
+cccc build build.c --build-target=app   # calls app(ctx) directly; build_main not invoked
+cccc build build.c --build-target=app --build-target=tool   # runs both factories
 ```
 
 Several `--build-target` names must all be factories or all be registered
@@ -42,7 +42,7 @@ a process of its own, and stop at the first failure unless
 **Listing factories:** `--build-list-targets` prints all factory names and exits:
 
 ```sh
-cccc --build build.c --build-list-targets
+cccc build build.c --build-list-targets
 # app
 # lib
 ```
@@ -79,16 +79,16 @@ __attribute__((cccc::build_target))
 | Executable | `Executable(name)` | `bin/<name>` | system `cc` |
 | Static library | `StaticLib(name)` | `lib/lib<name>.a` | `ar rcs` |
 | Dynamic library | `DynamicLib(name)` | `lib/lib<name>.{so,dylib}` | `cc -shared` |
-| cccc executable | `CcccExecutable(name)` | `bin/<name>` | `cccc --compile=native` |
-| cccc object | `CcccObject(name)` | `obj/<name>.o` | `cccc --compile=object` |
+| cccc executable | `CcccExecutable(name)` | `bin/<name>` | bare `cccc` |
+| cccc object | `CcccObject(name)` | `obj/<name>.o` | `cccc -c` |
 | Custom step | `RunCustom(name, cmd)` | (none) | vendored shell |
 
 A **`CcccExecutable`** target is compiled by the running `cccc` itself, not a
-system `cc`: one whole-program `cccc --compile=native <sources...> -o
+system `cc`: one whole-program bare `cccc <sources...> -o
 bin/<name>` invocation, so its sources may contain `[[cccc::comptime]]`. It has
 no per-source object files — it caches per target, not per source (see
 [Incremental builds](build-incremental.md#ccccexecutable-and-ccccobject) below) — and
-accepts only the flags `cccc --compile=native` understands:
+accepts only the flags a bare `cccc` understands:
 `-I`/`-D`/`-U`/`-L`/`-l`/`--std=`/`--link-arg`. `AddLdFlag` and
 `AddFramework` are sent as `--link-arg` to the host link line; add an object
 passed that way with `AddInput` too, so the target rebuilds when it changes.
@@ -97,7 +97,7 @@ there is no compile-side host-`cc` flag pass-through. Use `SetTargetEnv(t, "CCCC
 "...")` to choose the host compiler that links the emitted C — e.g. `cosmocc`
 for a portable binary.
 
-A **`CcccObject`** target compiles its sources with one `cccc --compile=object`
+A **`CcccObject`** target compiles its sources with one `cccc -c`
 invocation and does not link, so the sources need no `main`. Other targets take
 the object with `LinkWith`:
 

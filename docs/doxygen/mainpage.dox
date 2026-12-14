@@ -5,7 +5,7 @@ CCCC (**C**omprehensive **C** **C**ompensation **C**ompiler) compiles C to
 bytecode and runs it in a built-in VM. It is a drop-in frontend for `cc`,
 `clang` and `gcc`: a compile-time pass between the preprocessor and the parser
 runs `[[cccc::comptime]]` functions and expands their results, and
-`-c=native` hands the result to a host compiler.
+a native build hands the result to a host compiler.
 
 This site documents the public headers. The user guides live in
 [docs/](https://github.com/takeiteasy/cccc/tree/trunk/docs).
@@ -37,6 +37,6 @@ int main(void) { return square(6); }   // 36, folded at compile time
 
 ```sh
 cccc demo.c                    # run in the VM
-cccc -c=native demo.c -o demo  # lower to C and build with the host compiler
+cccc demo.c -o demo  # lower to C and build with the host compiler
 ```
 */

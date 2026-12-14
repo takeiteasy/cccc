@@ -10,13 +10,13 @@ Contributor notes: the test layout, suites, loose tests and harnesses.
 ## Gist
 
 The 72 `[[cccc::test]]` suites in `tests/suites/` are the main framework.
-`./cccc --build build.c --build-target=test` runs each suite once in VM mode
-and once in `-c=native` mode, one build target per suite. Loose single-file
+`./cccc build build.c --build-target=test` runs each suite once in VM mode
+and once in native mode, one build target per suite. Loose single-file
 tests run by area target and are secondary. Everything is driven by
 `build.c`; there is no Python test runner.
 
 ```bash
-./cccc --build build.c --build-target=test --build-jobs=8 --build-keep-going
+./cccc build build.c --build-target=test --build-jobs=8 --build-keep-going
 ```
 
 (`make` builds `./cccc`; `build.c` builds `build/cccc` and every test target
@@ -38,7 +38,7 @@ builds its own fresh copy, so `make` is not required first. See
 
 | Target | Runs |
 |---|---|
-| `test` | Every suite in VM mode, then in `-c=native` mode (`--testing=native`) |
+| `test` | Every suite in VM mode, then in native mode (`cccc test --native`) |
 | `test_vm` / `test_native` | One pass only |
 | `test_release` | `test` against the `-O2` `cccc-release` binary |
 | `test_msan` | `test` against an MSan build (Linux + clang) |
@@ -57,15 +57,15 @@ start-up on `personality(ADDR_NO_RANDOMIZE)`.
 A suite's leading comment takes two optional lines (full table in
 [testing.md](testing-suites.md#test-file-header-directives)):
 
-- `// CCCC_FLAGS: <flags>` — flags for the suite (default `--testing`); in the
-  native pass `--testing` becomes `--testing=native`.
+- `// CCCC_FLAGS: <flags>` — flags for the suite (default `--testing`, which the runner turns into `cccc test`); in the
+  native pass `--testing` becomes `cccc test --native`.
 - `// CCCC_NATIVE_SKIP: <reason>` — leave the suite out of the native pass.
 
 A suite has no platform or compiler-family keyed skips: it is either in the
 native pass or carries `CCCC_NATIVE_SKIP`. A loose test can skip itself under
 gcc on macOS with `CCCC_NATIVE_GCC_MACOS_SKIP` (below).
 
-`--testing=native` serializes a standalone TAP harness into the generated C
+`cccc test --native` serializes a standalone TAP harness into the generated C
 (a table of the program's `[[cccc::test]]` records and a `main()` that forks
 each test, giving per-test isolation, `exit_code=` support, stdout/stderr
 regex capture and timeouts). Not supported natively, refused by the compiler
@@ -81,7 +81,7 @@ To reproduce a native divergence against a specific host compiler, set
 `/opt/homebrew/bin/gcc-16`):
 
 ```bash
-CCCC_NATIVE_CC=/opt/homebrew/bin/gcc-16 ./cccc --build build.c --build-target=test_native
+CCCC_NATIVE_CC=/opt/homebrew/bin/gcc-16 ./cccc build build.c --build-target=test_native
 ```
 
 ## Loose tests (area targets)
@@ -118,16 +118,16 @@ A test that passes `--timeout` (600s by default) is killed together with every p
 | `test_parallel` | `test_kernel_*`, `test_opencl_*`, `test_openmp_*` |
 | `test_macros` | `tests/macros/` |
 | `test_misc` | everything else |
-| `test_native_loose` | every loose test again, built with `-c=native` |
+| `test_native_loose` | every loose test again, built with a native build |
 | `test_smoke` | `tests/smoke/*.sh` multi-step checks |
 | `test_extra` | all of the above plus `test_smoke` |
 
 These are secondary: run the matching target when work touches that area, not
 on every push. No sharding — use `--build-jobs`.
 
-The native pass (`testcheck --native`) compiles each test with `-c=native`
+The native pass (`testcheck --native`) compiles each test with a native build
 and runs the binary with `CCCC_RUN_ARGS`; a `--testing` test runs as
-`--testing=native`. Compile and run output are checked together against the
+`cccc test --native`. Compile and run output are checked together against the
 test's patterns. It skips (prints `SKIP`, passes) a test that:
 
 - carries `// CCCC_NATIVE_SKIP: <reason>` — VM-only semantics, or a native bug
@@ -186,7 +186,7 @@ exit-code-42 convention). They are chained `&&` in one command, so the first
 failure stops the run. The `test` target runs them too; to run only them:
 
 ```bash
-./cccc --build build.c --build-target=host_tests
+./cccc build build.c --build-target=host_tests
 ```
 
 `test_doc_attr_namespaces.c` checks every `[[ns::name]]` in `docs/`,
@@ -198,7 +198,7 @@ block.
 ## Fuzz replay
 
 ```bash
-./cccc --build build.c --build-target=fuzz_replay
+./cccc build build.c --build-target=fuzz_replay
 ```
 
 Runs `tools/fuzz_replay.py --binary PATH`, compiling every
@@ -207,12 +207,12 @@ Runs `tools/fuzz_replay.py --binary PATH`, compiling every
 ## Native-backend serializer tests
 
 The serializer that reconstructs a runtime translation unit only runs under
-`-m`/`-c=generated`/`-c=native`, so suites run through the VM never touch it.
+`-m`/`--lowered`/a native build, so suites run through the VM never touch it.
 Three kinds of loose test cover it:
 
 | Kind | Where | How |
 |---|---|---|
-| Round trip | `tests/test_native_*.c`, most `test_serialize_*.c` | plain exit-42 programs; the VM pass and the `-c=native` pass of `test_native_loose` both run them |
+| Round trip | `tests/test_native_*.c`, most `test_serialize_*.c` | plain exit-42 programs; the VM pass and the native pass of `test_native_loose` both run them |
 | Output shape | `tests/test_serialize_*_m.c` | `CCCC_FLAGS: -m` (or `-c=generated -o /dev/stdout`) with `CCCC_EXPECT_STDOUT`/`CCCC_REJECT_STDOUT` on the text |
 | Multi-step | `tests/smoke/*.sh` | one script per scenario, run by `test_smoke` |
 
@@ -240,7 +240,7 @@ and helpers (`expect_exit`, `expect_fail`, `logging_wrapper`, `find_family`).
 The scripts cover what one `testcheck` run cannot: the argv handed to the host
 compiler through a `CCCC_NATIVE_CC` wrapper, artifacts written or refused by
 `--testing`, default output names (`a.out`, `a.gen.c`), linking
-`-c=generated` output, and the width-0 bit-field layout guard against a real
+`--lowered` output, and the width-0 bit-field layout guard against a real
 clang and gcc. `find_family` skips a compiler that cannot build a program that
 includes `<stdio.h>`, such as a Homebrew llvm clang with no matching SDK.
 

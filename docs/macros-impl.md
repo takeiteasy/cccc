@@ -87,7 +87,7 @@ side effects.
 
 `run_passes` (`src/cccc/macros.c`) runs at the end of `cc_expand_macros`, after
 every comptime call is expanded and before `main.c` writes `-m` or
-`-c=generated` output or compiles. The registry is `Compiler.passes`, one list
+`--lowered` output or compiles. The registry is `Compiler.passes`, one list
 per kind, appended by `RegisterPass`; registration order is the run
 order, and the driver API's `AddPass` appends to the same lists.
 

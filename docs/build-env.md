@@ -170,7 +170,7 @@ command line without hacking environment variables.  Pass one or more
 `--build-option=key=value` flags; the build script queries them at runtime:
 
 ```bash
-cccc --build build.c --build-option=sanitize=asan --build-option=lto=1
+cccc build build.c --build-option=sanitize=asan --build-option=lto=1
 ```
 
 ```c
@@ -202,7 +202,7 @@ User-facing build steps (e.g. `install`, `test`, `clean`) can be passed as
 positional arguments after `--` on the command line:
 
 ```bash
-cccc --build build.c -- install --prefix=/usr/local
+cccc build build.c -- install --prefix=/usr/local
 ```
 
 Inside the build script, read them with `BuildArgc` and `BuildArgv`:

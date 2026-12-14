@@ -19,7 +19,7 @@ A header that checks `__has_attribute(cold)` before using it compiles cleanly un
 
 ## Passed to the host compiler
 
-The VM does nothing with these. `-m` and `-c=native` print them on the declaration as written, so the host compiler acts on them, and rejects what it cannot do (Apple clang wants `section("segment,section")`, and errors on `hot` with `cold`).
+The VM does nothing with these. `-m` and a native build print them on the declaration as written, so the host compiler acts on them, and rejects what it cannot do (Apple clang wants `section("segment,section")`, and errors on `hot` with `cold`).
 
 | Attribute | In the VM |
 |-----------|-----------|
@@ -61,6 +61,6 @@ Native output keeps `weak`. Uses of an alias are printed as uses of its target a
 | Attribute | Example | Result |
 |-----------|---------|--------|
 | `no_unique_address` | C23 | VM optimisation not done |
-| `gnu_inline` | GNU | On an `extern inline` definition: inline-only, compiled only when called. A later non-inline definition in the same file, or a real definition in another file, takes precedence. `-c=native` gives a called one a weak out-of-line copy |
+| `gnu_inline` | GNU | On an `extern inline` definition: inline-only, compiled only when called. A later non-inline definition in the same file, or a real definition in another file, takes precedence. A native build gives a called one a weak out-of-line copy |
 
 Other layout-changing attributes cccc does not model are unknown vendor names, so they are errors. `__has_attribute` is 0 for them, so a header that tests first takes its fallback. [`mode`, `vector_size`, `may_alias` and `transparent_union`](attributes-layout.md) are modelled.

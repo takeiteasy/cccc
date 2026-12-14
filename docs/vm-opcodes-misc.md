@@ -51,14 +51,14 @@ ignored.
 The pragma accepts one or more comma-separated string literals (`link("a", "b")`)
 and goes through the same `find_requested_library` / `cc_dlopen` /
 `register_dynamic_externs` path as `-l`, so the requested libraries are also
-passed to the system linker when compiling with `-c=native`.
+passed to the system linker when compiling with a native build.
 
-When using `-E` (preprocessed output) or `-m`/`-c=generated` (serialized C
+When using `-E` (preprocessed output) or `-m`/`--lowered` (serialized C
 output), any queued libraries are re-emitted at the top of the output as
 `#pragma cccc link("name")` — CCCC's own spelling, ignored as a harmless
 unknown pragma by a plain downstream `cc` but parsed back into
 `pragma_link_libs` if the output is ever re-fed to cccc itself, so the
-requirement round-trips. `-c=native` emits neither spelling: the
+requirement round-trips. A native build emits neither spelling: the
 library already reaches the host linker directly via the `-l` merge above,
 so re-stating it as a pragma in the temporary source would be redundant.
 
@@ -104,7 +104,7 @@ that marshal explicitly, `src/stdlib/stdlib.c`.
 
 | Opcode | Description |
 |--------|-------------|
-| `BTRAP` | Unreachable / builtin trap.  Breaks into the debugger REPL when `-g` is active; otherwise prints a message and aborts.  Emitted for `__builtin_unreachable()` and `__builtin_trap()`. |
+| `BTRAP` | Unreachable / builtin trap.  Breaks into the debugger REPL under `cccc debug`; otherwise prints a message and aborts.  Emitted for `__builtin_unreachable()` and `__builtin_trap()`. |
 | `VSIGNAL` | VM-managed `signal(sig, handler)`. Stores the per-signal action (DFL / IGN / VM function pointer) in `vm_sigslots`. Native dispositions are coordinated with the host-fault dispatcher so guest handlers and `SIG_IGN` take precedence without removing an active default crash trap. Returns the previous handler. |
 | `VRAISE` | VM-managed `raise(sig)`. Delivers the signal synchronously from VM context: IGN is a no-op; DFL delegates to the host OS (and may enter the host-fault debugger); a VM handler is invoked by pushing the return address and jumping to the handler. `SIGTRAP` with `-g` enters the debugger REPL instead. |
 

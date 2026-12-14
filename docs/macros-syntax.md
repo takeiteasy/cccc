@@ -130,7 +130,7 @@ Token *foreach(Token *x, Token *coll, Token *body) {
 - `TokError(c, msg)` is fatal; a failed `TokExpect*` only rejects the case.
 - A use under `--no-comptime` is an error.
 
-To see the expansion, use `-m`; `-c=generated` holds only generated
+To see the expansion, use `-m`; `--lowered` holds only generated
 definitions. `-E` prints uses as written.
 
 [^lookup]: A declaration that uses a syntax macro is visible only to uses after

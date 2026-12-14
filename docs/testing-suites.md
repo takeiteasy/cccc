@@ -83,9 +83,9 @@ Use `--test-suite=NAME` to run only tests whose suite matches `NAME`:
 - **Glob:** If `NAME` contains glob metacharacters (`*`, `?`, `[`), it is matched with `fnmatch` against the full suite path. For example, `--test-suite='math/*'` selects all direct children of `math`.
 
 ```bash
-./cccc --testing --test-suite=math       myfile.c  # math + all sub-suites
-./cccc --testing --test-suite=math/trig  myfile.c  # only math/trig (and deeper)
-./cccc --testing --test-suite='math/*'   myfile.c  # glob: direct children only
+./cccc test --test-suite=math       myfile.c  # math + all sub-suites
+./cccc test --test-suite=math/trig  myfile.c  # only math/trig (and deeper)
+./cccc test --test-suite='math/*'   myfile.c  # glob: direct children only
 ```
 
 > **Note:** Setup/teardown hooks are matched against suites by exact name by default.
@@ -95,17 +95,17 @@ Use `--test-suite=NAME` to run only tests whose suite matches `NAME`:
 ## Test-File Header Directives
 
 The `[[cccc::test]]` suites in `tests/suites/` are the main test framework:
-`./cccc --build build.c --build-target=test` runs each one in VM and
-`-c=native` mode. A suite's leading comment block takes two optional lines:
+`./cccc build build.c --build-target=test` runs each one in VM and
+native mode. A suite's leading comment block takes two optional lines:
 
 | Directive | Meaning |
 |---|---|
-| `// CCCC_FLAGS: <flags>` | Flags for this suite (default `--testing`). |
-| `// CCCC_NATIVE_SKIP: <reason>` | Leave the suite out of the `-c=native` pass. |
+| `// CCCC_FLAGS: <flags>` | Flags for this suite (default `--testing`, which the runner turns into `cccc test`). |
+| `// CCCC_NATIVE_SKIP: <reason>` | Leave the suite out of the native pass. |
 
 Single-file tests (`tests/test_*.c`, `tests/macros/test_*.c`) cover what a
-suite can't express: warnings, diagnostics, `-m` / `-c=generated` output,
-`--build` scripts. Each file is compiled with `cccc -I./include <flags> file.c`
+suite can't express: warnings, diagnostics, `-m` / `--lowered` output,
+`--build` scripts. Each file is compiled with `cccc run -I./include <flags> file.c`
 and passes when it exits 42, unless its header says otherwise. They run by
 area:
 
@@ -121,7 +121,7 @@ area:
 | `test_extra` | all of the above plus `test_smoke` |
 
 ```bash
-./cccc --build build.c --build-target=test_warnings --build-jobs=8
+./cccc build build.c --build-target=test_warnings --build-jobs=8
 ```
 
 Directives, one per comment line, anchored as the first token:
@@ -136,8 +136,8 @@ Directives, one per comment line, anchored as the first token:
 | `CCCC_REJECT_STDOUT: <regex>` | stdout must not match. |
 | `CCCC_EXPECT_STDERR: <regex>` | stdout + stderr must match. |
 | `CCCC_REJECT_STDERR: <regex>` | stdout + stderr must not match. |
-| `CCCC_NATIVE_SKIP: <reason>` | Left out of the `-c=native` pass. |
-| `CCCC_NATIVE_GCC_MACOS_SKIP: <reason>` | Left out of the `-c=native` pass when the host compiler is gcc on macOS. |
+| `CCCC_NATIVE_SKIP: <reason>` | Left out of the native pass. |
+| `CCCC_NATIVE_GCC_MACOS_SKIP: <reason>` | Left out of the native pass when the host compiler is gcc on macOS. |
 
 Example:
 
@@ -148,11 +148,11 @@ Example:
 
 A directive can repeat; every line applies. `EXPECT_*_ERROR` may share a line
 with one following directive (`// EXPECT_RUNTIME_ERROR CCCC_FLAGS: --trap-fp-divzero`). A
-`--testing` test also passes on exit 0, and a test with `CCCC_EXPECT_STDOUT`
-on exit 0 or 42. A `--testing` or `--build` test with `CCCC_EXPECT_STDERR`
+test run under `cccc test` also passes on exit 0, and a test with `CCCC_EXPECT_STDOUT`
+on exit 0 or 42. A `cccc test` or `cccc build` test with `CCCC_EXPECT_STDERR`
 may exit non-zero.[^regex]
 
-Two rules keep a `--testing` file from passing on the wrong line:
+Two rules keep a `cccc test` file from passing on the wrong line:
 
 - An `ok` pattern is written `^ok 2 - name`. An unanchored `ok 2 - name` also
   matches inside `not ok 2 - name`, so `testcheck` rejects it.

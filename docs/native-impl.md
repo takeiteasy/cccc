@@ -25,11 +25,11 @@ When cccc compiles its own `src/stdlib/*.c` as guest input, a bundled header who
 
 Type layout re-materializes as source text (`sizeof(struct tm)`) and the host compiler resolves it, so it self-corrects. `fenv_t` is host-sized (`__CCCC_SIZEOF_FENV_T__`), and `FE_DFL_ENV`, an opaque host address, is re-emitted as the bare identifier by `serialize_expr.c`.
 
-Check `-m` or the `-c=native` output when debugging this class: `-E` shows pre-serialization text, where a correct sentinel can look wrong.
+Check `-m` or the native build output when debugging this class: `-E` shows pre-serialization text, where a correct sentinel can look wrong.
 
 ## Dropped build bodies
 
-`[[cccc::build]]`/`[[cccc::build_target]]` bodies are always dropped from native output: the build runtime's `__builtin_build_*` calls are host-side only (`cc_load_build_runtime`) and have no native lowering, so emitting them would fail to link. `[[cccc::test]]` bodies are emitted with the same `__builtin_assert_*` runtime `--testing=native` uses, which is inert without a harness.
+`[[cccc::build]]`/`[[cccc::build_target]]` bodies are always dropped from native output: the build runtime's `__builtin_build_*` calls are host-side only (`cc_load_build_runtime`) and have no native lowering, so emitting them would fail to link. `[[cccc::test]]` bodies are emitted with the same `__builtin_assert_*` runtime `cccc test --native` uses, which is inert without a harness.
 
 ## Shared runtimes
 

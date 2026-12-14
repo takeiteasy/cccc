@@ -15,7 +15,7 @@ CI runs on GitHub Actions.
 
 | Fact | Consequence |
 |---|---|
-| No CI job builds with `CCCC_HAS_CURL=1` | `test_url_include_basic.c`, `test_url_embed_basic.c` and `test_url_probes.c` are guarded on `__CCCC_HAS_CURL__` and become stubs, so URL include and embed fetching and their native replay have **no automated coverage**. Verify them in a `CCCC_HAS_CURL=1 ./cccc --build build.c --build-target=cccc` build ([headers-native.md](headers-native.md#url-includes)) |
+| No CI job builds with `CCCC_HAS_CURL=1` | `test_url_include_basic.c`, `test_url_embed_basic.c` and `test_url_probes.c` are guarded on `__CCCC_HAS_CURL__` and become stubs, so URL include and embed fetching and their native replay have **no automated coverage**. Verify them in a `CCCC_HAS_CURL=1 ./cccc build build.c --build-target=cccc` build ([headers-native.md](headers-native.md#url-includes)) |
 
 ### Compiler selection
 
@@ -24,10 +24,10 @@ Ubuntu's plain `cc` is gcc, which rejects `-std=c23`, and `ubuntu-24.04-arm` pre
 | Variable | Selects | Default search |
 |---|---|---|
 | `CC` | The compiler `make` uses (`CC ?= cc` in the Makefile) | `cc` |
-| `CCCC_BUILD_CC` | What `./cccc --build build.c` compiles and links with, including cccc's own release build (`cccc_find_build_cc()`, `src/core/vm.c`) | `cc`, `clang`, `gcc` in that order |
-| `CCCC_NATIVE_CC` | What `-c=native` hands its generated C to (`cccc_find_native_cc()`), used by the native pass of the suites | Same |
+| `CCCC_BUILD_CC` | What `./cccc build build.c` compiles and links with, including cccc's own release build (`cccc_find_build_cc()`, `src/core/vm.c`) | `cc`, `clang`, `gcc` in that order |
+| `CCCC_NATIVE_CC` | What a native build hands its generated C to (`cccc_find_native_cc()`), used by the native pass of the suites | Same |
 
-The last two ignore `CC` and each other. They were once one variable, so pointing `CCCC_NATIVE_CC` at another compiler family silently retargeted the compiler that builds cccc itself. A `-c=native` compile on a gcc host no longer fails outright, because the `-std` ladder now probes the implicit-default and explicit `--std=` cases ([native-std.md](native-std.md)).
+The last two ignore `CC` and each other. They were once one variable, so pointing `CCCC_NATIVE_CC` at another compiler family silently retargeted the compiler that builds cccc itself. A a native build compile on a gcc host no longer fails outright, because the `-std` ladder now probes the implicit-default and explicit `--std=` cases ([native-std.md](native-std.md)).
 
 ## Container workflows
 
@@ -41,9 +41,9 @@ colima start cccc-linux-amd64 --runtime containerd --arch aarch64 \
 ```
 
 ```sh
-./cccc --build build.c --build-target=linux_amd64_build    # nerdctl build --platform linux/amd64
-./cccc --build build.c --build-target=linux_amd64_smoke    # + uname/file/exit-42 check
-./cccc --build build.c --build-target=linux_amd64_test     # + host_tests, test_vm and test_native in the container
+./cccc build build.c --build-target=linux_amd64_build    # nerdctl build --platform linux/amd64
+./cccc build build.c --build-target=linux_amd64_smoke    # + uname/file/exit-42 check
+./cccc build build.c --build-target=linux_amd64_test     # + host_tests, test_vm and test_native in the container
 ```
 
 | Target | Does |
@@ -65,9 +65,9 @@ A Colima arm64 VM, with no emulation or binfmt stall:
 
 ```sh
 colima start cccc-linux-arm64 --runtime containerd --arch aarch64 --vm-type vz --cpu 4 --memory 4
-./cccc --build build.c --build-target=linux_aarch64_build    # nerdctl build --platform linux/arm64
-./cccc --build build.c --build-target=linux_aarch64_smoke    # uname -m == aarch64; run test_fortytwo.c
-./cccc --build build.c --build-target=linux_aarch64_test     # the `test` target in the container
+./cccc build build.c --build-target=linux_aarch64_build    # nerdctl build --platform linux/arm64
+./cccc build build.c --build-target=linux_aarch64_smoke    # uname -m == aarch64; run test_fortytwo.c
+./cccc build build.c --build-target=linux_aarch64_test     # the `test` target in the container
 ```
 
 The smoke target checks `uname -m` and that `file ./cccc` shows an aarch64 ELF; the test target runs `test --build-jobs=8 --build-keep-going` under a 600 s `timeout`.
@@ -77,7 +77,7 @@ The smoke target checks `uname -m` and that `file ./cccc` shows an aarch64 ELF; 
 MSan is Linux-only (clang). The `linux-aarch64` release job runs `test_msan` on every tag; a failure blocks the release. `linux_amd64_msan_test` builds `cccc-msan` (`--build-target=cccc_msan`) in the container and runs `test_msan` against it. It catches uninitialized reads ASan cannot.
 
 ```sh
-./cccc --build build.c --build-target=linux_amd64_msan_test
+./cccc build build.c --build-target=linux_amd64_msan_test
 ```
 
 The host libc and libffi are not MSan-instrumented, so `cccc_call_native_function` (`src/core/ops.c`) marks host-call results, the bytes a host function writes through its pointer arguments, returned host allocations and guest-callback arguments as initialised.[^msan] In a container, run with `--security-opt seccomp=unconfined`; on a hosted runner, lower `vm.mmap_rnd_bits` to 28.

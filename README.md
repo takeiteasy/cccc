@@ -49,7 +49,7 @@ int main(void) {
     return 0;
 }
 
-// Discovered and run by `cccc --testing comptime.c`.
+// Discovered and run by `cccc test comptime.c`.
 [[cccc::test]] void dot_product(void) {
     Vec2 a = { 3, 4 }, b = { square(2), 5 };
     AssertEq(vec2_dot(a, b), 32);
@@ -63,7 +63,7 @@ int main(void) {
 }
 ```
 
-`cccc comptime.c` runs `main()` on the VM, `cccc -c=native -o demo comptime.c` builds a native binary, `cccc --testing comptime.c` runs the `[[cccc::test]]`, and `cccc --build comptime.c` runs the `[[cccc::build_target]]`. See [docs/macros.md](docs/macros.md), [docs/testing.md](docs/testing.md) and [docs/build.md](docs/build.md).
+`cccc run comptime.c` runs `main()` on the VM, `cccc -o demo comptime.c` builds a native binary, `cccc test comptime.c` runs the `[[cccc::test]]`, and `cccc build comptime.c` runs the `[[cccc::build_target]]`. See [docs/macros.md](docs/macros.md), [docs/testing.md](docs/testing.md) and [docs/build.md](docs/build.md).
 
 ## Features
 
@@ -77,7 +77,7 @@ int main(void) {
 | **Pragma handlers** | Comptime functions that handle your own `#pragma` lines and `begin`/`end` blocks ([macros-pragmas.md](docs/macros-pragmas.md)) |
 | **Attributes** | GNU `__attribute__`, C23 `[[...]]` and the `@name` shorthand ([attributes.md](docs/attributes.md)) |
 | **C23 and extensions** | C89 through C23, GNU and MS extensions ([coverage.md](docs/coverage.md)) |
-| **Decimal floating point** | `_Decimal32/64/128` parse, type-check and lower to `-c=native`/`-m` output; the VM does not run them |
+| **Decimal floating point** | `_Decimal32/64/128` parse, type-check and lower to a native build/`-m` output; the VM does not run them |
 
 ### Tooling
 
@@ -106,12 +106,12 @@ int main(void) {
 
 | Feature | Details |
 |---|---|
-| **Lowering to C** | `-c=native` lowers the program to portable C and builds it with a host compiler; `-m` and `-c=generated` write the C out ([native.md](docs/native.md)) |
+| **Lowering to C** | a native build lowers the program to portable C and builds it with a host compiler; `-m` and `--lowered` write the C out ([native.md](docs/native.md)) |
 | **Source maps** | JSON export for IDE integrations ([debugger-source-map.md](docs/debugger-source-map.md)) |
 
 ## Getting started
 
-Install `cccc`, run a C file on the VM, and pick a mode.
+Install `cccc`, build a C file, and pick a subcommand.
 
 ### Install
 
@@ -124,9 +124,9 @@ cd cccc && make        # produces ./cccc
 
 Supported: macOS (aarch64) and Linux (aarch64, x86_64). See [install.md](docs/install.md) for optional dependencies.
 
-### Run a file
+### Build and run a file
 
-`cccc file.c` compiles to bytecode and runs `main()` on the built-in VM. The process exit code is `main`'s return value.
+`cccc file.c` is a `cc` drop-in: it builds a native executable with the host compiler (`./a.out`, or `-o`). `cccc run file.c` compiles to bytecode and runs `main()` on the built-in VM; the process exit code is `main`'s return value.
 
 ```c
 #include <stdio.h>
@@ -134,19 +134,22 @@ int main(void) { puts("hello"); return 0; }
 ```
 
 ```sh
-./cccc hello.c        # hello
+./cccc run hello.c            # hello, on the VM
+./cccc hello.c && ./a.out     # hello, native
 ```
 
-### Four ways to run one file
+### Subcommands
 
 | Command | What happens |
 |---|---|
-| `cccc file.c` | Run `main()` on the VM |
-| `cccc -c=native -o out file.c` | Lower to C and build a native binary with `cc` ([native.md](docs/native.md)) |
-| `cccc --testing file.c` | Run the `[[cccc::test]]` functions ([testing.md](docs/testing.md)) |
-| `cccc --build file.c` | Run the `[[cccc::build_target]]` recipes ([build.md](docs/build.md)) |
+| `cccc file.c` | Build a native executable with `cc` ([native.md](docs/native.md)) |
+| `cccc run file.c` | Run `main()` on the VM |
+| `cccc test file.c` | Run the `[[cccc::test]]` functions ([testing.md](docs/testing.md)) |
+| `cccc debug file.c` | Run under the debugger ([debugger.md](docs/debugger.md)) |
+| `cccc build file.c` | Run the `[[cccc::build_target]]` recipes ([build.md](docs/build.md)) |
+| `cccc repl` | Interactive prompt ([repl.md](docs/repl.md)) |
 
-All four work on the same file: tests, build recipes and `main()` live side by side. `--run` runs `main()` after a passing `--testing` or `--build`.
+All of them work on the same file: tests, build recipes and `main()` live side by side. [cli.md](docs/cli.md) lists every option.
 
 ### Compile-time code
 
@@ -158,12 +161,13 @@ A function marked `[[cccc::comptime]]` is ordinary C that runs *while compiling*
 |---|---|
 | Write tests | [testing.md](docs/testing.md) |
 | Replace `make` for your project | [build.md](docs/build.md) |
+| Every subcommand and option | [cli.md](docs/cli.md) |
 | Explore interactively | [repl.md](docs/repl.md), [debugger.md](docs/debugger.md) |
 | Set defaults per project | [config.md](docs/config.md) |
 
 ## Speed
 
-Compiling cccc's own sources takes about 2 minutes with `cccc -c=native` and 19 seconds with a parallel host `cc -O2` build (Apple M1). The VM is roughly 55x to 870x slower than `gcc -O2`; `-c=native` runs at native speed. Details are in [docs/benchmarks.md](docs/benchmarks.md).
+Compiling cccc's own sources takes about 2 minutes with a bare `cccc` build and 19 seconds with a parallel host `cc -O2` build (Apple M1). The VM is roughly 55x to 870x slower than `gcc -O2`; a native build runs at native speed. Details are in [docs/benchmarks.md](docs/benchmarks.md).
 
 ## Documentation
 
@@ -173,9 +177,10 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 
 | Guide | Covers |
 |---|---|
-| [getting-started.md](docs/getting-started.md) | Install, first run, and the four ways to run a file |
+| [getting-started.md](docs/getting-started.md) | Install, first build, and the subcommands |
 | [features.md](docs/features.md) | What CCCC does, one line per feature |
 | [install.md](docs/install.md) | Building `cccc` from source: dependencies, `make`, `CCCC_HAS_*` options |
+| [cli.md](docs/cli.md) | Subcommands, output modes, cc letters, VM-only options |
 | [config.md](docs/config.md) | `.cccc.toml` files, the trust prompt, pinning an approval by hash |
 
 **Compile-time macros**
@@ -217,7 +222,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 
 | Guide | Covers |
 |---|---|
-| [native.md](docs/native.md) | `-c=native`: lowering to portable C and handing it to a host compiler |
+| [native.md](docs/native.md) | a native build: lowering to portable C and handing it to a host compiler |
 | [headers.md](docs/headers.md) | *hub* — `#include` resolution, system headers, host-header hand-off |
 | [inline-asm.md](docs/inline-asm.md) | Inline `asm` in the VM, `--asm-passthru`, native hand-off |
 
@@ -256,7 +261,18 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 CCCC: Comprehensive C Compensation Compiler
 https://github.com/takeiteasy/cccc
 
-Usage: ./cccc [options] file...
+Usage: ./cccc [command] [options] file...
+
+A bare invocation is a cc drop-in: it builds a native executable
+(./a.out, or -o). -c writes an object file, -S assembly and
+--lowered lowered C.
+
+Commands:
+	run      Run main() in the VM (program arguments follow --)
+	test     Run [[cccc::test]] functions
+	debug    Run main() under the interactive debugger
+	build    Run a build script (same as --build)
+	repl     Start an interactive read-eval-print loop
 
 Options:
 	-h/--help                Show this message
@@ -265,7 +281,7 @@ Options:
 	-I/--include-path <path> Add <path> to include search paths
 	-L/--library-path <path> Add <path> to dynamic library search paths
 	-l/--library <name>      Link dynamic library by name or path
-	   --link-arg <arg>      With -c=native: pass <arg> verbatim to the host cc link line (repeatable; e.g. -framework X, a .o)
+	   --link-arg <arg>      Pass <arg> verbatim to the host cc link line (repeatable; e.g. -framework X, a .o)
 	   --url-cache-dir <path> Directory for caching #include/#embed <https://...> fetches
 	   --url-cache-clear     Clear the URL fetch cache and exit
 	   --allow-url           Let #include/#embed <https://...> download files that are not already cached
@@ -280,61 +296,46 @@ Options:
 	-j/--json                Emit JSON for all eligible output (diagnostics, header declarations, etc.)
 	-J/--ffi-decls           Emit parsed function/struct/enum declarations as JSON (for FFI wrapper generation)
 	-X/--no-preprocess       Disable preprocessing step
-	-S/--no-stdlib           Do not link standard library
-	-c[FMT]/--compile[=FMT]  Compile only; do not execute. FMT: native (default), object, generated
-	                         native: build a native executable via CCCC_NATIVE_CC
-	                                 (cc, clang, or gcc); writes to -o file, or ./a.out
-	                                 if -o omitted
-	                         object: like native but stop before linking; writes
-	                                 to -o file, or <input>.o (-o required for
-	                                 several inputs); -l/-L/--link-arg are rejected
-	                         generated: serialize the runtime TU + macro-generated
-	                                    objects to C; writes to -o file, or ./a.gen.c
-	                                    if -o omitted
-	                         Aliases: native=n, object=obj=o, generated=gen=g. Use
-	                         -cnative or --compile=native (short form must be
-	                         attached; long form may use '=' or separate arg).
-	   --deps-file=PATH      With -c=native/-m/-c=generated: write a make-style
+	   --no-stdlib           Do not link standard library
+	-c/--compile             Write an object file (<input>.o, or -o) and do not link
+	-S/--assembly            Write host assembly (<input>.s, or -o)
+	   --lowered             Write the program as lowered C (./a.gen.c, or -o)
+	-g/--debug-info          Pass -g to the host compiler
+	-s/--strip               Pass -s to the host linker
+	   --deps-file=PATH      With a compile, -m or --lowered: write a make-style
 	                         dependency rule (`out: sources + resolved #includes`)
 	                         to PATH, for a build system to track header deps.
-	   --run                 Run main() in the VM (the default); after --testing or
-	                         --build, runs only if they succeed.
 	   --test-run[=LEVEL]    Run the program under the VM first (LEVEL: none, basic,
-	                         standard or max (default), or 0-3); compile with -c=native
+	                         standard or max (default), or 0-3); compile natively
 	                         only if it runs clean.
-	-o/--out <file>          Output file. For -c=native, defaults to ./a.out if omitted.
-	                         For -c=generated, defaults to ./a.gen.c if omitted.
-	-d/--disassemble         Disassemble compiled bytecode to stdout
+	-o/--out <file>          Output file. For a native build, defaults to ./a.out if omitted.
+	                         For --lowered, defaults to ./a.gen.c if omitted.
+	-d/--disassemble         Disassemble compiled bytecode (cccc run) to stdout
 	-v/--verbose             Enable debug logging
-	-g/--debug               Enable interactive debugger
+	   --debug               Start the interactive debugger (cccc debug)
 	   --no-debug-on-crash   Disable auto-drop into debugger on crash (for test harnesses)
-	-r/--repl                Start an interactive read-eval-print loop (no input file)
 	   --prelude <header>    #include "header" ahead of each input and of a REPL session,
 	                         or <header> when written so; also -include <header> (repeatable)
 	   --prelude-std <header> #include <header> the same way (repeatable)
 	-e/--entry <name>        Set the entry-point function (default: main)
 	   --vm-profile          Count executed VM opcodes, comptime included, and print a report
 	                         Combine with --json to also dump the profile as JSON to stdout
-	                         (stderr under -c=native, -c=generated, -m)
 
-Testing Options:
-	-t/--testing[=vm|native]
-	                         Discover and run [[cccc::test]] functions. Bare -t/--testing
-	                         (default =vm) runs them in-process; =native serializes the
-	                         harness itself and runs
-	                         it as a standalone binary via CCCC_NATIVE_CC (implies -c=native;
-	                         [[cccc::test_setup/teardown]] hooks and negative tests are not
-	                         supported under =native, see docs/testing.md)
-	   --test=GLOB           Run only tests whose name matches GLOB (implies --testing)
+Test Options (cccc test):
+	   --native              Serialize the harness, build it with CCCC_NATIVE_CC and run
+	                         the binary instead of running the tests in-process
+	                         ([[cccc::test_setup/teardown]] hooks and negative tests are
+	                         not supported, see docs/testing.md)
+	   --test=GLOB           Run only tests whose name matches GLOB
 	   --test-suite=NAME     Run tests in NAME and its sub-suites (prefix match);
-	                         glob metacharacters (*?[) switch to fnmatch (implies --testing)
-	   --list-tests          List test names without running (implies --testing)
+	                         glob metacharacters (*?[) switch to fnmatch
+	   --list-tests          List test names without running
 	   --fail-fast           Stop after the first failing test
 	   --test-timeout=N      Per-test timeout in seconds (0 = no timeout;
 	                         individual tests may override via
 	                         [[cccc::test(timeout = ms)]])
 	   --test-format=FMT     Output format for test results: tap (default), plain, json
-	   --no-emit-tests       -c=native/-c=generated: drop [[cccc::test]] bodies from the
+	   --no-emit-tests       A native build or --lowered: drop [[cccc::test]] bodies from the
 	                         output instead of emitting them inert
 
 Build Options:
@@ -354,7 +355,7 @@ Build Options:
 	   --build-triple=TRIPLE Cross-compile target triple (e.g. aarch64-linux-gnu; clang only)
 	   --build-cc=COMPILER   Override CC binary for all targets (e.g. aarch64-linux-gnu-gcc)
 	                         Env equivalent: CCCC_BUILD_CC (else cc/clang/gcc PATH search --
-	                         separate from -c=native's own CCCC_NATIVE_CC)
+	                         separate from a native build's own CCCC_NATIVE_CC)
 	   --build-cache[=PATH]  Enable incremental builds: mtime+content-hash cache.
 	                         Default cache dir: <out-dir>/.cccc-cache
 	   --build-option=K=V    Pass a typed build option to the build script (GetBuildOption/HaveBuildOption).
@@ -378,7 +379,8 @@ Warning Options:
 	-Wextra             Enable extra warning categories
 	-W<name>            Enable a warning category
 	-Wno-<name>         Disable a warning category
-	-w/--Werror         Treat enabled warnings as errors
+	-w/--no-warnings    Silence every warning
+	   --Werror         Treat enabled warnings as errors
 	-Werror=<name>      Treat one warning category as an error
 	-Wno-error=<name>   Do not promote one warning category
 	-T/--thread-safety           Threading safety diagnostics: race detection, lock-order
@@ -387,7 +389,7 @@ Warning Options:
 	                             through the host allocator instead (not with -1..-3
 	                             or a detector that needs the heap)
 
-Safety (VM only):
+Safety (cccc run, debug and test):
 	-0..-3                      Safety level: none, basic, standard, max (-1 and up
 	                             also use the VM heap)
 	   --safety=LIST            Comma-separated detectors added to the level; -NAME
@@ -421,7 +423,7 @@ Configuration (see docs/config.md):
 Language Standard:
 	-fms-extensions      A tagged or typedef'd struct with no member name is a
 	                     member
-	-s/--std=<std>       Select C language standard (default: gnu23)
+	   --std=<std>       Select C language standard (default: gnu23)
 	                     Supported: c89/c90, c99, c11, c17/c18, c23/c2x
 	                     GNU variants: gnu89/gnu90, gnu99, gnu11, gnu17/gnu18, gnu23/gnu2x
 	                     Gates predefined macros, tokenizer syntax (e.g. C23 attributes/
@@ -432,12 +434,12 @@ Preprocessor Options:
 	   --embed-hard-limit         Make #embed limit a hard error instead of warning
 	   --macro-recursion-limit=N  Limit recursive comptime macro expansion (default: 256, 0=unlimited)
 	-n/--max-errors=N             Cap diagnostics at N (default: 20)
-	-C/--no-comptime              Skip the comptime/macro phase entirely (for
+	   --no-comptime              Skip the comptime/macro phase entirely (for
 	                              large TUs that don't use [[cccc::comptime]])
 
 Optimization:
 	-O/--optimize[=LEVEL]        No effect in VM mode (the VM does not optimise).
-	                             Under -c=native it is forwarded verbatim as -O<n>
+	                             Under a native build it is forwarded verbatim as -O<n>
 	                             to the host cc. LEVEL: 0..4.
 	--trap-fp-divzero            Abort on float division by zero instead of IEEE +-Inf/NaN
 

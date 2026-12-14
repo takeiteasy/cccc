@@ -9,8 +9,8 @@ depending on the active mode:
 
 | Macro | Defined when |
 |---|---|
-| `__CCCC_TEST_MODE__` | `--testing` is active |
-| `__CCCC_BUILD_MODE__` | `--build` is active |
+| `__CCCC_TEST_MODE__` | `cccc test` is running |
+| `__CCCC_BUILD_MODE__` | `cccc build` is running |
 | `__CCCC_COMP_MODE__` | Neither (normal compilation) |
 
 Use `#ifdef` / `#ifndef` to branch at compile time:

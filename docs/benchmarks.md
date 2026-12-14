@@ -1,6 +1,6 @@
 # Benchmarks
 
-The VM runs about 1.5x slower than Lua and about 15x slower than `gcc -O2`. Use `-c=native` when speed matters.
+The VM runs about 1.5x slower than Lua and about 15x slower than `gcc -O2`. Use a native build when speed matters.
 
 ## Running code
 
@@ -30,7 +30,7 @@ Apple M1, macOS 27, release-built `cccc`, 3 timed runs after 1 warmup.
 
 The VM is up to 2.4x slower than Lua (1.5x on the geometric mean; level on `mandelbrot`, slightly ahead on `ffi_calls`) and 4.5x to 57x slower than `gcc -O2` (15x), worst on tight double-precision loops such as `matrix_mul`. `ffi_calls` measures calls into the host C library (`snprintf`, `strlen`, `sqrt`), so its native columns are mostly libc time. Tiny native timings (`fib`, `binary_tree`) are dominated by process start-up, so `gcc-O0` can beat `gcc-O2` there.
 
-`-c=native` hands the program to a host compiler and runs at native speed.
+A native build hands the program to a host compiler and runs at native speed.
 
 ## Safety levels
 
@@ -82,7 +82,7 @@ The VM's baseline is about 9 MB, so it stays within a few megabytes of `gcc` on 
 ## Reproducing
 
 ```sh
-./cccc --build build.c --build-target=bench_compare   # builds the release binary, runs everything
+./cccc build build.c --build-target=bench_compare   # builds the release binary, runs everything
 python3 tools/bench.py --cccc build/cccc-release --filter fib.c   # one benchmark
 ```
 

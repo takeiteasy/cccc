@@ -1,6 +1,6 @@
 # Safety Opcodes
 
-The opcodes behind the [safety detectors](safety.md). Codegen emits them only when their flag is on, so `-0` bytecode has none. None has a `-c=native` equivalent.
+The opcodes behind the [safety detectors](safety.md). Codegen emits them only when their flag is on, so `-0` bytecode has none. None has a native build equivalent.
 
 ## Dispatch
 

@@ -14,7 +14,7 @@ int main(void) {
 }
 ```
 
-The same program compiled with `-c=native` passes `add` directly and behaves
+The same program compiled with native passes `add` directly and behaves
 the same.
 
 ## What can be passed

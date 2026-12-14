@@ -1,6 +1,6 @@
 # Threading
 
-Guest threads work in the VM and in `-c=native`, but they run differently. The
+Guest threads work in the VM and in a native build, but they run differently. The
 VM runs one thread at a time under a global lock. Native output runs threads in
 parallel on real host threads.
 
@@ -19,13 +19,13 @@ int main(void) {
 ```
 
 ```sh
-cccc threads.c               # VM: threads take turns
-cccc -c=native threads.c     # native: threads run in parallel
+cccc run threads.c           # VM: threads take turns
+cccc threads.c               # native: threads run in parallel
 ```
 
 ## VM and native
 
-| | VM | `-c=native`, `-m`, `-c=generated` |
+| | VM | a native build, `-m`, `--lowered` |
 |---|---|---|
 | Execution | One thread at a time | Parallel |
 | `<threads.h>` | VM wrappers over host pthreads | A shim over the host pthreads[^1] |
@@ -73,7 +73,7 @@ threads.
 - Each thread has its own stack and VM execution state.
 - Atomic operations stay atomic. `atomic_fetch_add`, `atomic_load` and the rest
   are real atomic operations on both back ends, with no lock needed.
-- There is no parallel speed-up. Use `-c=native` for that.
+- There is no parallel speed-up. Use a native build for that.
 
 ## Thread-local storage
 
@@ -97,7 +97,7 @@ run when a thread exits, not on a plain `return` from `main`.[^2]
 Mixed-access detection is forward-only: the atomic access must come first. `atomic_load`, `atomic_store` and the `_explicit` forms tag the address, as do `atomic_fetch_add/sub/or/xor/and` and `atomic_exchange` / `atomic_compare_exchange`.
 
 The VM hides many races because only one thread runs at a time. Code that
-passes in the VM can still race under `-c=native`. Build the native output with
+passes in the VM can still race under a native build. Build the native output with
 `-fsanitize=thread` to find them.
 
 ## Float division by zero

@@ -7,8 +7,8 @@ Install built artifacts, and pick flag presets. Custom steps are in [build-steps
 `InstallArtifact` copies artifacts to a prefix after a successful build, but only with `--build-install`; without it the call does nothing.
 
 ```sh
-cccc --build build.c --build-install               # /usr/local
-PREFIX=/opt/myapp cccc --build build.c --build-install
+cccc build build.c --build-install               # /usr/local
+PREFIX=/opt/myapp cccc build build.c --build-install
 ```
 
 ```c
@@ -46,7 +46,7 @@ int build_main(Builder *ctx) {
 | `minsizerel` | `-Os` | `-DNDEBUG` |
 
 ```sh
-cccc --build build.c --build-profile=release
+cccc build build.c --build-profile=release
 ```
 
 ```c

@@ -1,6 +1,6 @@
 # Include Blocks and Mode Macros
 
-Choose which context a header reaches with `#pragma cccc` blocks, and gate directives on `--build` or `--testing` with the mode macros.
+Choose which context a header reaches with `#pragma cccc` blocks, and gate directives on `cccc build` or `cccc test` with the mode macros.
 
 ## Include blocks
 
@@ -13,7 +13,7 @@ Choose which context a header reaches with `#pragma cccc` blocks, and gate direc
 
 A plain `#include`'s types, tags, prototypes and enum constants already reach comptime on demand ([macros-execution.md](macros-execution.md#what-comptime-code-can-see)), except from system headers. A block is needed for a system header, and to keep a comptime-only header out of the runtime unit.
 
-`-c=native` re-emits a plain `#include` line for the downstream compiler; a file that includes headers in a `comptime` or `shared` block is never re-emitted that way.
+a native build re-emits a plain `#include` line for the downstream compiler; a file that includes headers in a `comptime` or `shared` block is never re-emitted that way.
 
 ### `comptime` block
 
@@ -55,7 +55,7 @@ int main(void) {
 }
 ```
 
-An extra input file (a comptime-support module) contributes no directives to `-c=generated` output; a `shared` block opts its includes in.
+An extra input file (a comptime-support module) contributes no directives to `--lowered` output; a `shared` block opts its includes in.
 
 An opaque-handle idiom (`typedef struct Foo Foo;`) works in a `shared` header, including alongside comptime functions:
 
@@ -102,7 +102,7 @@ A file-scope `#define` is visible to comptime function bodies. A `#define` insid
 
 ## Mode macros
 
-`__CCCC_BUILD_MODE__` and `__CCCC_TEST_MODE__` are defined while `--build` or `--testing` is active. Guard any directive on them:
+`__CCCC_BUILD_MODE__` is defined under `cccc build` and `__CCCC_TEST_MODE__` under `cccc test`. Guard any directive on them:
 
 ```c
 #ifdef __CCCC_BUILD_MODE__
@@ -114,4 +114,4 @@ A file-scope `#define` is visible to comptime function bodies. A `#define` insid
 #endif
 ```
 
-`__CCCC_COMP_MODE__` is defined in plain compile mode.
+`__CCCC_COMP_MODE__` is defined under every other subcommand.

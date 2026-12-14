@@ -3,12 +3,12 @@
 Runtime detection of common C bugs in the VM, from no overhead to maximum checking.
 
 ```sh
-./cccc -2 program.c                       # a level
-./cccc -1 --safety=cfi,uaf program.c      # a level plus detectors
-./cccc --safety=bounds,-leaks program.c   # -name removes one
+./cccc run -2 program.c                       # a level
+./cccc run -1 --safety=cfi,uaf program.c      # a level plus detectors
+./cccc run --safety=bounds,-leaks program.c   # -name removes one
 ```
 
-The checks run in the VM only. `-c=native` output carries none of them; the command prints a warning and drops the options.
+The checks run in the VM only. A native build output carries none of them; the command prints a warning and drops the options.
 
 ## Levels
 
@@ -52,7 +52,7 @@ A violation prints a report and ends the program with status 255. With a termina
 
 ## Smoke-testing before a compile
 
-`--test-run[=LEVEL]` runs the program once under the VM and compiles with `-c=native` only if it ran clean. `LEVEL` is `none`, `basic`, `standard`, `max` or `0` to `3`, and defaults to `max`.
+`--test-run[=LEVEL]` runs the program once under the VM and compiles with a native build only if it ran clean. `LEVEL` is `none`, `basic`, `standard`, `max` or `0` to `3`, and defaults to `max`.
 
 ```sh
 ./cccc --test-run=2 -o app main.c
@@ -63,7 +63,7 @@ A violation prints a report and ends the program with status 255. With a termina
 | Exit 255 (a violation), a signal, or a timeout | No binary; the command fails |
 | Any other exit status | The binary is built |
 
-The run is capped by `--test-timeout` (30 seconds by default). `--test-run` cannot be combined with `--repl`, `--build`, `--testing` or the output modes (`-d`, `-E`, `-m`, `--ast`, `-j`, `-J`).
+The run is capped by `--test-timeout` (30 seconds by default). `--test-run` cannot be combined with `repl`, `build`, `test` or the output modes (`-d`, `-E`, `-m`, `--ast`, `-j`, `-J`).
 
 ## Configuring from source
 
@@ -79,7 +79,7 @@ The run is capped by `--test-timeout` (30 seconds by default). `--test-run` cann
 | `safety` | `0` to `3` |
 | A detector name, with `_` for `-` (`stack_canaries`) | `true`, `false` or bare for `true` |
 
-The last write to a key wins. An explicit `-N` or `--safety=` on the command line overrides the pragma for that setting. Under `-c=native` and `-m` the pragma changes nothing and warns under `-Wignored-features`. An unknown key is an error.
+The last write to a key wins. An explicit `-N` or `--safety=` on the command line overrides the pragma for that setting. Under a native build and `-m` the pragma changes nothing and warns under `-Wignored-features`. An unknown key is an error.
 
 ## Pages
 

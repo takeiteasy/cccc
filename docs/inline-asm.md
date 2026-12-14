@@ -1,13 +1,13 @@
 # Inline Assembly
 
 Inline `asm` is a no-op in the VM unless you pass `--asm-passthru`. Under
-`-c=native` the statement is emitted verbatim and the host compiler handles it.
+a native build the statement is emitted verbatim and the host compiler handles it.
 
 | Mode | `asm("nop")` | Extended `asm("..." : outs : ins : clobbers)` |
 |---|---|---|
 | VM (default) | skipped | skipped; outputs keep their value, `asm goto` never jumps (`-Wignored-features`) |
 | VM + `--asm-passthru` | runs on the host CPU | runs on the host CPU, reading and writing VM variables |
-| `-c=native`, `-m`, `-c=generated` | emitted verbatim | emitted verbatim |
+| a native build, `-m`, `--lowered` | emitted verbatim | emitted verbatim |
 
 ## File-scope asm
 
@@ -22,8 +22,8 @@ __asm__(".globl answer\nanswer: .byte 42\n");
 |---|---|
 | VM (default) | skipped (`-Wignored-features`) |
 | VM + `--asm-passthru` | assembled into the host library; the VM cannot reference its symbols |
-| `-c=native`, `-m` | emitted verbatim as `__asm__("...");` |
-| `-c=generated` | not emitted; the original source already carries it |
+| a native build, `-m` | emitted verbatim as `__asm__("...");` |
+| `--lowered` | not emitted; the original source already carries it |
 
 Only a single string literal is accepted; operands and qualifiers are
 function-scope only.
@@ -43,7 +43,7 @@ int main(void) {
 ```
 
 ```
-cccc --asm-passthru demo.c
+cccc run --asm-passthru demo.c
 ```
 
 Templates, constraints, `[names]`, qualifiers and clobbers pass to the host

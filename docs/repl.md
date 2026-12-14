@@ -5,12 +5,10 @@ declarations and expressions directly at a prompt, distinct from the
 breakpoint-time [interactive debugger](debugger.md) (which
 inspects an already-running program, not a persistent session of its own).
 
-**Enable with:** `-r` or `--repl` (takes no input file). Note that `-r` was
-previously the short form of `--macro-recursion-limit`; that option's short
-form has been removed and only the long form remains.
+**Start with:** `cccc repl` (takes no input file).
 
 ```bash
-$ ./cccc --repl
+$ ./cccc repl
 CCCC interactive REPL. Type :help for session commands, :quit to exit.
 cccc> int x = 40;
 cccc> x + 2
@@ -90,7 +88,7 @@ cccc> forty + 2
 
 `-W` and `-Werror` apply to each entry and to preludes. `-Werror` refuses an
 entry that warns. An entry stops at its first error, so `--max-errors` is not
-accepted with `-r`.
+accepted with `cccc repl`.
 
 ## How it works
 
@@ -235,7 +233,7 @@ session back like any other failing line.
 
 Each call to a redefined function costs one extra jump.[^jump]
 
-The debugger redefines functions of a program stopped under `-g` the same way:
+The debugger redefines functions of a program stopped under `cccc debug` the same way:
 see [Edit and continue](debugger-edit.md).
 
 ### Embedding
@@ -295,6 +293,5 @@ session stops the threads still running, as `exit()` does.[^repl-exit]
 - A refused line, a use of a never-defined function included, leaves nothing
   behind: a function it defined from a prototype is only a prototype again.
   Hitting a hard resource limit such as data-segment overflow ends the process.
-- `-r`/`--repl` is VM-only: it cannot be combined with `-c=native`, `--build`,
-  `--testing`, or any frontend/output mode
-  (`-c`, `-d`, `-E`, `-M`, `--ast`, `--vm-profile`).
+- `cccc repl` is VM-only: it takes no input file and no output mode
+  (`-c`, `-d`, `-E`, `-m`, `--ast`, `--vm-profile`).

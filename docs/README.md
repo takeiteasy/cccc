@@ -6,9 +6,10 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 
 | Guide | Covers |
 |---|---|
-| [getting-started.md](getting-started.md) | Install, first run, and the four ways to run a file |
+| [getting-started.md](getting-started.md) | Install, first build, and the subcommands |
 | [features.md](features.md) | What CCCC does, one line per feature |
 | [install.md](install.md) | Building `cccc` from source: dependencies, `make`, `CCCC_HAS_*` options |
+| [cli.md](cli.md) | Subcommands, output modes, cc letters, VM-only options |
 | [config.md](config.md) | `.cccc.toml` files, the trust prompt, pinning an approval by hash |
 
 **Compile-time macros**
@@ -50,7 +51,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 
 | Guide | Covers |
 |---|---|
-| [native.md](native.md) | `-c=native`: lowering to portable C and handing it to a host compiler |
+| [native.md](native.md) | a native build: lowering to portable C and handing it to a host compiler |
 | [headers.md](headers.md) | *hub* — `#include` resolution, system headers, host-header hand-off |
 | [inline-asm.md](inline-asm.md) | Inline `asm` in the VM, `--asm-passthru`, native hand-off |
 

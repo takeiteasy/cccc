@@ -15,7 +15,7 @@ order:
    or more `[[cccc::build_target]]` factories, every factory is invoked and
    the union of their declared targets is built — equivalent to calling
    `BuildAll(ctx)` from an entry that did nothing but invoke each factory.
-   This is what makes `cccc --build demo.c` work on a file whose only build
+   This is what makes `cccc build demo.c` work on a file whose only build
    recipe is an inline `[[cccc::build_target]]` next to `main()` — see
    [Discoverable factory functions](build-targets.md#discoverable-factory-functions) below.
 
@@ -40,7 +40,7 @@ int  build_main(Builder *ctx);   // non-zero return = build failure
 void build_main(Builder *ctx);   // success iff all targets built
 ```
 
-The same file is still valid C: in default mode (`cccc build.c`) the
+The same file is still valid C: under `cccc run build.c` the
 `[[cccc::build]]` attribute is consumed and the entry is simply not called.
 
 ## Build recipes in a program file
@@ -65,10 +65,9 @@ int main(void) {
 
 | Command | Behaviour |
 |---|---|
-| `cccc demo.c` | Runs `main()` on the VM. The build recipe compiles but is never invoked. |
-| `cccc -c=native -o demo demo.c` | Native binary of `main()`. The `[[cccc::build_target]]`/`[[cccc::build]]` bodies are never emitted — see [native.md](native.md). |
-| `cccc --build demo.c` | Runs the build recipe (here, the entry-less factory fallback above). `main()` is ignored. |
-| `cccc --build --run demo.c` | Runs the build recipe, then `main()` on the VM if the build succeeded. A failed build skips `main()` and exits nonzero. |
+| `cccc run demo.c` | Runs `main()` on the VM. The build recipe compiles but is never invoked. |
+| `cccc demo.c -o demo` | Native binary of `main()`. The `[[cccc::build_target]]`/`[[cccc::build]]` bodies are never emitted — see [native.md](native.md). |
+| `cccc build demo.c` | Runs the build recipe (here, the entry-less factory fallback above). `main()` is ignored. |
 
 `building.h` (the `Builder`/`BuildTarget` types and every `Build*`/`Executable`/
 etc. macro) is injected automatically whenever the file's own source carries a
@@ -89,9 +88,9 @@ depending on the active mode:
 
 | Macro | Defined when |
 |---|---|
-| `__CCCC_BUILD_MODE__` | `--build` is active |
-| `__CCCC_TEST_MODE__` | `--testing` is active |
-| `__CCCC_COMP_MODE__` | Neither `--build` nor `--testing` (normal compilation) |
+| `__CCCC_BUILD_MODE__` | `cccc build` is running |
+| `__CCCC_TEST_MODE__` | `cccc test` is running |
+| `__CCCC_COMP_MODE__` | Neither `cccc build` nor `cccc test` (every other subcommand) |
 
 Use `#ifdef` / `#ifndef` to branch on these at compile time:
 
@@ -103,7 +102,7 @@ Use `#ifdef` / `#ifndef` to branch on these at compile time:
 
 ## Conditional directives
 
-`__CCCC_BUILD_MODE__` is defined while `--build` is active. Guard any directive on it:
+`__CCCC_BUILD_MODE__` is defined under `cccc build`. Guard any directive on it:
 
 ```c
 #ifdef __CCCC_BUILD_MODE__

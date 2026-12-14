@@ -92,8 +92,8 @@ replaces the file's handlers with the ones its new text defines. Comptime functi
 | Mode | Pragma uses |
 |---|---|
 | `-E` | Printed as written |
-| `-m`, `-c=native` | Replaced by the handler's output |
-| `-c=generated` | Holds only generated definitions, not the output that replaces a use |
+| `-m`, a native build | Replaced by the handler's output |
+| `--lowered` | Holds only generated definitions, not the output that replaces a use |
 | `--no-comptime` | Error |
 
 ## Built-in pragmas
@@ -117,7 +117,7 @@ replaces the file's handlers with the ones its new text defines. Comptime functi
 
 ## Visibility regions
 
-`#pragma GCC visibility push(default|hidden|internal|protected)` and `pop` set the visibility of the external declarations between them. The lowered C (`-m`, `-c=native`) carries it as an attribute on each declaration, so it holds wherever the serializer prints them:
+`#pragma GCC visibility push(default|hidden|internal|protected)` and `pop` set the visibility of the external declarations between them. The lowered C (`-m`, a native build) carries it as an attribute on each declaration, so it holds wherever the serializer prints them:
 
 ```c
 #pragma GCC visibility push(hidden)

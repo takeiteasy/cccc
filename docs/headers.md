@@ -5,8 +5,8 @@ How `#include` finds CCCC's bundled standard headers and your project's headers.
 ## Quick start
 
 ```sh
-cccc program.c                                  # <stdio.h>, <stdbool.h>, ... work from any directory
-cccc -I./myproject/include program.c            # project headers still need -I
+cccc run program.c                                  # <stdio.h>, <stdbool.h>, ... work from any directory
+cccc run -I./myproject/include program.c            # project headers still need -I
 ```
 
 ## Search order
@@ -36,7 +36,7 @@ A prelude header is included ahead of every input, as if its `#include` were the
 first line, and ahead of a [REPL](repl.md) session.
 
 ```sh
-cccc --prelude config.h --prelude-std stdio.h main.c util.c
+cccc run --prelude config.h --prelude-std stdio.h main.c util.c
 ```
 
 | Option | Includes |
@@ -49,7 +49,7 @@ cccc --prelude config.h --prelude-std stdio.h main.c util.c
 - The options repeat, in order.
 - A quoted header is looked up in the working directory, then on the include
   paths, not beside the input.
-- `-E` shows its contents; `-m` and `-c=native` keep the `#include` line, with a
+- `-E` shows its contents; `-m` and a native build keep the `#include` line, with a
   header found in the working directory written as a full path.
 - Prelude headers cannot be combined with `--build` or `--no-preprocess`.
 
@@ -57,4 +57,4 @@ cccc --prelude config.h --prelude-std stdio.h main.c util.c
 
 | Page | Covers |
 |---|---|
-| [headers-native.md](headers-native.md) | Includes under `-c=native`, URL includes, bundled headers |
+| [headers-native.md](headers-native.md) | Includes under a native build, URL includes, bundled headers |

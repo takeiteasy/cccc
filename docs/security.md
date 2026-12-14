@@ -21,10 +21,10 @@ Grants come from the command line or from a config you approved. Source code, at
 | `asm` statements under `--asm-passthru` | `--comptime-allow=all` at comptime | Thunks run host assembly |
 | `#include`/`#embed <https://…>` | `--allow-url` | A URL already in the cache resolves without it; `__has_include` never downloads without it |
 | `dlopen` in the running program | Not being under `--disable-ffi` | `--disable-ffi` makes it return `NULL` |
-| `#pragma cccc link(lib)`, `-l` | Nothing | Loaded when the program runs, never while compiling (`-c=native`, `-m`, `-E`) |
+| `#pragma cccc link(lib)`, `-l` | Nothing | Loaded when the program runs, never while compiling (a native build, `-m`, `-E`) |
 | `#embed "file"`, `#pragma cccc reader name "path"` | Nothing | A plain file read, like `#include` |
 | `--watch` | Nothing extra | Restarts cccc with the same arguments, so the same policy applies |
-| `cccc --build build.c` | Nothing | The script is a program: `RunCustom` runs commands by design |
+| `cccc build build.c` | Nothing | The script is a program: `RunCustom` runs commands by design |
 
 ## Not isolation
 
@@ -43,13 +43,13 @@ The allowlist prevents accidents. It is not a sandbox:
 | Reading the inputs and their directories, the working directory, `-I`/`-L` paths, `--sandbox-read` paths, the cccc config, and the system and toolchain directories | Reading anything else, such as `~/.ssh` |
 | | Network access |
 | Writing the `-o` directory (or the working directory when `-o` is omitted in a compile mode), `--deps-file`, `--url-cache-dir`, `--build-out-dir`, `--build-cache`, `/tmp` and `$TMPDIR` | Writing anywhere else |
-| Running cccc itself, the `--sandbox-exec` programs and, in `-c=native`, `--build` and `--asm-passthru` runs, the exact programs the host C compiler runs | Running anything else, including the C compiler in every other run |
+| Running cccc itself, the `--sandbox-exec` programs and, in a native build, `--build` and `--asm-passthru` runs, the exact programs the host C compiler runs | Running anything else, including the C compiler in every other run |
 
 ```sh
-cccc --sandbox prog.c                          # compile and run, confined
-cccc --sandbox -c=native -o prog prog.c        # compile with the host cc, confined
-cccc --sandbox --comptime-allow=all prog.c     # comptime still cannot escape
-cccc --sandbox --sandbox-read=/data prog.c     # also let the run read /data
+cccc run --sandbox prog.c                          # compile and run, confined
+cccc --sandbox -o prog prog.c        # compile with the host cc, confined
+cccc run --sandbox --comptime-allow=all prog.c     # comptime still cannot escape
+cccc run --sandbox --sandbox-read=/data prog.c     # also let the run read /data
 ```
 
 - Running from `$HOME` makes all of `$HOME` readable, because the working directory is always readable. Run from the project directory.
@@ -57,7 +57,7 @@ cccc --sandbox --sandbox-read=/data prog.c     # also let the run read /data
 - A `--build` run probes `--build-cc=` (else `CCCC_BUILD_CC`, else `cc`). A compiler a build script sets per target with `SetToolchain` is only known after the sandbox closes, so name it with `--sandbox-exec=<cc>` and its install directory with `--sandbox-read=<dir>`.
 - `--sandbox-exec=<path>` (repeatable) adds a program, or a directory of programs, the run may start. It is a trust option too. Use it for a toolchain the automatic grants miss.
 
-- The program a sandboxed `cccc prog.c` runs is confined too. Use `-c=native` and run the result outside the sandbox when it needs the network or other files.
+- The program a sandboxed `cccc run prog.c` runs is confined too. Use a native build and run the result outside the sandbox when it needs the network or other files.
 - Child cccc processes started by `--build` and `--watch` inherit the sandbox.
 - A `--build` script under `--sandbox` can only write its output directory, so steps that write elsewhere or run other commands fail.
 - `--sandbox` cannot be combined with `--allow-url`.
@@ -67,8 +67,8 @@ Put `sandbox = true` in `~/.config/cccc/config.toml` to confine every run. A pro
 
 ## Running an untrusted repository
 
-1. `cccc --sandbox prog.c` rather than a plain `cccc prog.c`.
+1. `cccc run --sandbox prog.c` rather than a plain `cccc run prog.c`.
 2. Leave `--comptime-allow`, `--allow-url` and the config trust prompt (`.cccc.toml`; `--trust-hash` makes any later edit ask again) unapproved until you have read what they ask for.
-3. Do not run `cccc --build build.c` on it without `--sandbox`: the script runs as a program.
+3. Do not run `cccc build build.c` on it without `--sandbox`: the script runs as a program.
 
 [^1]: macOS uses `sandbox_init`; Linux uses landlock (kernel 5.13 or newer) for files and exec, plus a seccomp filter that refuses inet sockets and the other routes to one: `io_uring`, x32-ABI syscall numbers (x86-64) and syscalls from a foreign architecture. A raw `syscall()` call meets the same landlock and seccomp rules as the wrapped functions. Reads use `file-read-data` rules on macOS and landlock read rights on Linux; file names and metadata stay visible. The programs allowed to run come from `cc -###` and `-print-prog-name`, and the compiler's own directories from `-print-search-dirs`; a run that never reaches the compiler skips this probe. When the probe finds no programs, cccc warns and allows the toolchain directories instead. When an allowed program is a script (Xcode's `as` is a zsh script), its `#!` interpreter and `realpath`, `dirname` and `basename` are allowed too: macOS lets the interpreter start only as a script's interpreter, while Linux allows it as an ordinary program. On Linux the readable part of `/etc` is `ld.so.cache`, the `ld.so.conf` tree, `nsswitch.conf`, `localtime`, `passwd` and `group`.

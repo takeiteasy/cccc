@@ -80,6 +80,6 @@ After the pass the body is typed, its labels are bound and its address-taken loc
 | Case | Result |
 |---|---|
 | Functions a pass generates | Join the program; function passes do not run on them |
-| `-m`, `-c=generated`, `-c=native` | The rewritten bodies are what is lowered |
+| `-m`, `--lowered`, a native build | The rewritten bodies are what is lowered |
 | Comptime functions | Not part of the program, so passes do not see them |
 | `GlobalCount()`, `GlobalAt(i)` | List the program's globals, not the compiler's string-literal globals (`.L..N`) |

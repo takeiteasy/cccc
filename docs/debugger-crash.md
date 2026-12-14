@@ -4,9 +4,9 @@ Stop at a chosen point, debug on crash, and read host C backtraces.
 
 ## Programmatic break-in
 
-With `-g`, these drop into the debugger from inside the program:
+With `cccc debug`, these drop into the debugger from inside the program:
 
-| Call | Under `-g` | Without `-g` |
+| Call | Under `cccc debug` | Without `cccc debug` |
 |---|---|---|
 | `__builtin_trap()` | Enters the debugger; `continue` resumes | Aborts |
 | `raise(SIGTRAP)` with a VM handler registered | Enters the debugger (as native trap instructions do on AArch64 Apple) | |
@@ -16,7 +16,7 @@ With `-g`, these drop into the debugger from inside the program:
 
 int main(void) {
     int x = compute();
-    __builtin_trap();        // pauses here under -g
+    __builtin_trap();        // pauses here under cccc debug
     printf("x = %d\n", x);
     return 0;
 }
@@ -24,7 +24,7 @@ int main(void) {
 
 ## Auto-debug-on-crash
 
-CCCC drops into the debugger when a program hits a fatal VM error or a host `SIGSEGV`, `SIGBUS`, `SIGFPE`, `SIGILL` or `SIGABRT`: NULL or out-of-bounds accesses the VM traps, double frees, stack overflow, invalid control-flow targets and unknown instructions. Runtime and comptime execution use the same path. You do not need `-g`.
+CCCC drops into the debugger when a program hits a fatal VM error or a host `SIGSEGV`, `SIGBUS`, `SIGFPE`, `SIGILL` or `SIGABRT`: NULL or out-of-bounds accesses the VM traps, double frees, stack overflow, invalid control-flow targets and unknown instructions. Runtime and comptime execution use the same path. You do not need `cccc debug`.
 
 | Cause | What the debugger offers |
 |---|---|
@@ -36,10 +36,10 @@ It activates **only when stdin and stdout are both TTYs**; under a pipe, redirec
 | Setting | Effect |
 |---|---|
 | `--no-debug-on-crash` | Never trap. Use it from a harness that happens to run on a TTY (a `script` or `tmux` session) |
-| `-g` | Also stops at the entry of `main` |
+| `cccc debug` | Also stops at the entry of `main` |
 | Guest `signal()` handlers, `SIG_IGN` | Stay authoritative: delivered at the normal safe point, never replaced. Restoring `SIG_DFL` restores the debugger trap |
 
-`--testing`, `--test` and `--test-suite` disable the auto-detection themselves, since their child processes would inherit the TTY and hang.
+`cccc test` disables the auto-detection, since its child processes would inherit the TTY and hang.
 
 ## Host C backtrace on crash
 

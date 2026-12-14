@@ -1,6 +1,6 @@
 # Native Output Differences
 
-Where `-c=native`, `-m` and `-c=generated` output differs from the VM, and what they refuse.
+Where a native build, `-m` and `--lowered` output differs from the VM, and what they refuse.
 
 ## Refused
 
@@ -20,9 +20,9 @@ Constructs with VM-only semantics are a compile error rather than divergent C:
 | Local variables | Hoisted to one declaration list at the top of each function; initializers become assignments. Braces are kept for readability only. |
 | Name clash | A local that collides with a global, function or typedef it also uses is renamed `name__cccc_N`; the global is never renamed. Grep for the suffix if a local seems missing. |
 | Typedef shadowing a header's | A program's own `typedef struct token_t token_t;` beside a system header's `typedef struct au_token token_t;` is renamed `token_t__cccc_dupN`; the header keeps the name and uses of the struct are spelled `struct token_t`. |
-| Anonymous struct/union | Tag `__cccc_anon<N>` in `-m`/`-c=native`; every use names the same type |
+| Anonymous struct/union | Tag `__cccc_anon<N>` in `-m`/a native build; every use names the same type |
 | C11 anonymous members, header-owned types | Keep their inline spelling |
-| `-c=generated` | Anonymous aggregates stay inline |
+| `--lowered` | Anonymous aggregates stay inline |
 | Evaluation order | Operands whose order could be observed are held in `__cccc_sN` temporaries, so the host compiler's order does not matter |
 
 ```c
@@ -54,7 +54,7 @@ Where C leaves a result undefined, the VM defines it and native output matches:
 | `INT_MIN / -1`, `INT_MIN % -1` | `INT_MIN`, `0` | Same |
 | Float to integer out of range | Saturates | Same |
 
-`-c=generated` output keeps the plain `/` and `%`; `__int128` and wide `_BitInt` operands keep the host's shift and divide.
+`--lowered` output keeps the plain `/` and `%`; `__int128` and wide `_BitInt` operands keep the host's shift and divide.
 
 ## Behaviour differences
 
@@ -78,7 +78,7 @@ The emitted C behaves as the VM does, except:
 | `%L` on integer conversions | `L` is `ll` | Host libc: glibc agrees, BSD/Apple use 32 bits |
 | Zero-sized union through varargs | Consumes no slot | Host ABI passes a register; the read is garbage |
 | `constructor(N)` priority | Honoured | Honoured by clang and Linux gcc; on gcc for macOS a dispatcher calls the constructors in priority order[^prio] |
-| A struct with an unnamed bit-field, `-c=native` with gcc on macOS | Apple layout, as clang | Fails to compile: gcc lays it out per AAPCS64, so the layout guard rejects the struct |
+| A struct with an unnamed bit-field, a native build with gcc on macOS | Apple layout, as clang | Fails to compile: gcc lays it out per AAPCS64, so the layout guard rejects the struct |
 | `= {0}` on an array, `static`, union or compound literal of `mbstate_t`, `fenv_t`, `max_align_t` | Zeroed | Host compile error |
 | `sizeof`/`_Alignof` of a host-header type in a bit-field width or initialized-global image | Folded against CCCC's layout | Stays folded |
 

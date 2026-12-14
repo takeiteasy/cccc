@@ -1,0 +1,77 @@
+# Command line
+
+`cccc` is a `cc` drop-in: a bare `cccc file.c` builds a native executable. Subcommands run, test, debug and build.
+
+## Subcommands
+
+The first word may name one. It owns the rest of the command line.
+
+| Command | Does |
+|---|---|
+| `cccc file.c...` | Build a native executable: `./a.out`, or `-o` ([native.md](native.md)) |
+| `cccc run file.c... [-- args]` | Run `main()` on the VM; the words after `--` are the program's arguments |
+| `cccc test file.c...` | Run the `[[cccc::test]]` functions ([testing.md](testing.md)) |
+| `cccc debug file.c... [-- args]` | Run under the interactive debugger ([debugger.md](debugger.md)) |
+| `cccc build file.c` | Run a build script ([build.md](build.md)); `--build` is a synonym |
+| `cccc repl` | Interactive prompt, no input file ([repl.md](repl.md)) |
+
+`cccc -` compiles standard input; `cccc run -` runs it.
+
+```sh
+cccc hello.c && ./a.out
+cccc run a.c b.c -- x y        # sources up to --, program arguments after
+cccc test suite.c --fail-fast
+```
+
+## Output of a bare compile
+
+| Flag | Writes |
+|---|---|
+| *(none)* | An executable (`-o`, default `./a.out`) |
+| `-c` | An object file (`-o`, default `<input>.o`); several inputs need `-o` |
+| `-S` | Assembly (`-o`, default `<input>.s`) |
+| `--lowered` | The program as lowered C (`-o`, default `./a.gen.c`) |
+| `-E`, `-m`, `-p`, `-a`, `-J` | Text to standard output: preprocessed source, macro-expanded C, tokens, AST, declarations as JSON |
+
+The dump modes and `--lowered` belong to a bare `cccc`; under a subcommand they are errors naming the bare form. `-d` (disassemble) belongs to `run` and `debug`.
+
+## cc letters
+
+| Flag | Meaning |
+|---|---|
+| `-c`, `-S`, `-o`, `-I`, `-D`, `-U`, `-L`, `-l`, `-O<n>` | As in `cc` |
+| `-g` | Debug info, forwarded to the host compiler |
+| `-s` | Strip the binary |
+| `-w` | Silence every warning |
+| `-std=X` | Same as `--std=X` |
+| `-x c` | Accepted; every input is C |
+
+`-C` (keep comments with `-E`) is not supported yet.
+
+Options with no cc meaning are long-only: `--debug`, `--no-stdlib`, `--Werror`, `--no-comptime`, `--std=`.
+
+## VM-only options
+
+The VM runs only under `run`, `debug` and `test`. A bare compile rejects the options that configure it and names the fix:
+
+```
+$ cccc -2 prog.c
+error: -0..-3 is a VM option; use cccc run
+```
+
+| Option | Does |
+|---|---|
+| `-0`..`-3`, `--safety=` | [Safety](safety.md) detectors |
+| `-V`, `-T`, `--trap-fp-divzero` | Host allocator, thread-safety diagnostics, FP divide trap |
+| `--vm-profile`, `-d` | Opcode profile, disassembly |
+| `--watch` and its options | [Hot reload](watch.md) |
+
+The same option read from `.cccc.toml` is skipped by a bare compile and applied by `run`, `debug` and `test`, so one config file serves both ([config.md](config.md)). `--test-run` stays a compile option: it runs the program on the VM first, then builds ([safety.md](safety.md)).
+
+## Test options
+
+`--test=`, `--test-suite=`, `--list-tests`, `--fail-fast`, `--test-timeout=`, `--test-format=` and `--native` belong to `cccc test`; `cccc run` rejects them.
+
+## See also
+
+[getting-started.md](getting-started.md) · [config.md](config.md) · [native.md](native.md) · [testing-running.md](testing-running.md)

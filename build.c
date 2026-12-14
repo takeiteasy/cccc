@@ -22,7 +22,7 @@
 //   test_native / test_release / test_msan / test_ubsan /
 //   test_asan / test_tsan; test_extra (the loose tests) = test_warnings /
 //   test_serialize / test_build_mode / test_macros / test_misc /
-//   test_native_loose (the loose tests under -c=native) docs Doxygen HTML API
+//   test_native_loose (the loose tests as native builds) docs Doxygen HTML API
 //   docs for include/cccc/*.h (needs doxygen) build_cache_toolchain_smoke #1198
 //   regression guard (same-arch, different-compiler-family --build-cache reuse;
 //   skips if only one compiler family is on PATH) linux_amd64_build /
@@ -206,7 +206,7 @@ static BuildTarget *make_libbacktrace(Builder *ctx) {
 // packaging time (see tools/release.sh), not compile time, so a release
 // binary a user hands back a crash report from is still debuggable.
 
-// src/core/std_table.c and src/core/shim_table.c embed every bundled header and -c=native
+// src/core/std_table.c and src/core/shim_table.c embed every bundled header and native build
 // shim chunk with `.incbin`, which the host compiler's depfile never reports,
 // so they get a library of their own whose inputs are those files: editing one
 // recompiles only these two files.
@@ -457,7 +457,7 @@ BuildTarget *release(Builder *ctx) {
 // parallel and `--build-keep-going` reports every failing suite. A suite's
 // flags come from a `// CCCC_FLAGS:` line in its leading comment block
 // (default `--testing`); `// CCCC_NATIVE_SKIP: <reason>` leaves it out of the
-// -c=native pass.
+// native build pass.
 
 static int suite_header_value(const char *path, const char *key, char *out,
                               size_t cap) {
@@ -785,7 +785,7 @@ BuildTarget *fuzz_replay(Builder *ctx) {
 }
 
 // ---- test_smoke ------------------------------------------------------------
-// Multi-step checks of the -m / -c=generated / -c=native output that a single
+// Multi-step checks of the -m / --lowered / native build output that a single
 // testcheck run cannot express (host compiler argv, artifacts written or not,
 // linking generated output): one tests/smoke/*.sh script per step, each given
 // the cccc binary.
@@ -857,7 +857,7 @@ static BuildTarget *make_testcheck(Builder *ctx) {
     return t;
 }
 
-// `native` runs each test through `testcheck --native` (-c=native); `leaks`
+// `native` runs each test through `testcheck --native` (native build); `leaks`
 // through `testcheck --leaks`.
 enum { LOOSE_VM, LOOSE_NATIVE, LOOSE_LEAKS };
 
@@ -918,7 +918,7 @@ static BuildTarget *area_tests(Builder *ctx, int area) {
     return area_tests_with(ctx, cccc, make_testcheck(ctx), area, LOOSE_VM);
 }
 
-// Every area's loose tests built and run with -c=native.
+// Every area's loose tests built and run with native build.
 static BuildTarget *native_loose_tests(Builder *ctx, BuildTarget *cccc,
                                        BuildTarget *check) {
     BuildTarget *all = RunCustom(ctx, "test-native-loose", "true");

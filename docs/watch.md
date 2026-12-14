@@ -4,16 +4,15 @@
 in place and keeps its state; a `--build` script is run again.
 
 ```sh
-cccc --watch app.c            # edit app.c: changed functions are redefined
-cccc --watch build.c          # build.c has [[cccc::build]]: rebuild on every save
+cccc run --watch app.c            # edit app.c: changed functions are redefined
+cccc build --watch build.c          # build.c has [[cccc::build]]: rebuild on every save
 ```
 
 | You run | A save does |
 |---|---|
-| `cccc --watch app.c` | Reloads the changed functions into the running program |
-| `cccc --watch --watch-restart app.c` | Restarts the program |
-| `cccc --watch --build build.c` | Builds again |
-| `cccc --watch build.c` with `[[cccc::build]]` in the file | Builds again (`--build` is implied) |
+| `cccc run --watch app.c` | Reloads the changed functions into the running program |
+| `cccc run --watch --watch-restart app.c` | Restarts the program |
+| `cccc build --watch build.c` | Builds again |
 
 ## Running a program
 
@@ -24,7 +23,7 @@ globals and statics keep their values, and a frame already inside an old body
 finishes in it.
 
 ```
-$ cccc --watch app.c
+$ cccc run --watch app.c
 count=1
 count=2
 reloaded app.c: 1 changed, 2 unchanged, 0 new
@@ -44,7 +43,7 @@ count=20
   the old code keeps running.
 - **Blocking calls:** a program inside `read`, `sleep` or another blocking call
   picks up a reload when the call returns.[^gil]
-- **Under `-g`:** a save made while the debugger is at its prompt is applied
+- **Under `cccc debug`:** a save made while the debugger is at its prompt is applied
   when the program resumes.
 
 Use `--watch-restart` when a change is outside what a reload accepts, or when
@@ -52,12 +51,12 @@ the program should start fresh each time.
 
 ## In the REPL
 
-`cccc --repl --watch` reloads each file `:load` read when it is saved, as
+`cccc repl --watch` reloads each file `:load` read when it is saved, as
 `:reload` would. The message appears at the prompt without pressing Enter, and a
 half-typed line is redrawn below it.
 
 ```
-$ cccc --repl --watch
+$ cccc repl --watch
 cccc> :load f.c
 cccc> f()
 (int) 41
@@ -75,7 +74,7 @@ With `--build`, the build runs again from scratch on every save. Each run is a
 new `cccc` process, so edits to the build script itself apply too.
 
 ```
-$ cccc --watch build.c
+$ cccc build --watch build.c
 build succeeded (1 target, 0 errors)
 watch: 4 files; waiting for changes
 ```
@@ -128,7 +127,7 @@ These calls do nothing without `--watch`.
 
 ## Limits
 
-`--watch` cannot be combined with `--testing`, `-c`, `-d`, `-E`,
+`--watch` cannot be combined with `cccc test`, `-c`, `-d`, `-E`,
 `-m`, `-p`, `--ast`, `--vm-profile` or `-o`, and cannot read standard input.
 
 A reload follows the rules in [debugger.md](debugger-edit.md#reloading-a-file): no

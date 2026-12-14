@@ -141,7 +141,7 @@ The wide forms are `[op][rs | imm hi24 << 8][target][imm lo32]`, four words, the
 
 ### Wide _BitInt Operations (64 < N ≤ 128)
 
-Multi-word arithmetic and shift opcodes for `_BitInt(N)` types of 65 to 128 bits (and `__int128`); a wider type is refused by the VM with an error naming `-c=native`. They call the helpers in `src/stdlib/wide_bitint.c`, which compute on the host's `__int128`. All are operand-free — source and destination registers are read from the fixed argument register block (REG_A0–REG_A5):
+Multi-word arithmetic and shift opcodes for `_BitInt(N)` types of 65 to 128 bits (and `__int128`); a wider type is refused by the VM with an error naming a native build. They call the helpers in `src/stdlib/wide_bitint.c`, which compute on the host's `__int128`. All are operand-free — source and destination registers are read from the fixed argument register block (REG_A0–REG_A5):
 
 - **Arithmetic:** `REG_A0` = dst, `REG_A1` = a, `REG_A2` = b, `REG_A3` = word-count, `REG_A4` = bit-width
 - **Division/remainder:** additionally `REG_A5` = is_signed flag
@@ -250,7 +250,7 @@ Atomic load, store, and read-modify-write opcodes for concurrency. The access wi
 | `AXCHG` | 2 | Atomic exchange: `old = *(T*)REG_A0; *(T*)REG_A0 = (T)REG_A1; REG_A0 = old`; `width_enc` in i64 |
 | `ACAS` | 2 | Atomic compare-and-swap: if `*(T*)REG_A0 == *(T*)REG_A1` then `*(T*)REG_A0 = (T)REG_A2; REG_A0 = 1` else `*(T*)REG_A1 = *(T*)REG_A0; REG_A0 = 0`; `width_enc` in i64 |
 
-`atomic_thread_fence`/`atomic_signal_fence` get no opcode at all — they lower to `ND_FENCE`, which just evaluates the `order` argument (for its side effects) and emits nothing. The GIL is held for the whole `vm_eval` and released only at explicit blocking cfunc points, never between bytecode instructions, so no cross-thread reordering of guest memory accesses is ever observable under the VM; guest signal handlers dispatch at safe points (`cccc_call_guest_callback`) rather than asynchronously, so `atomic_signal_fence` needs no barrier here either. `-c=native` has no GIL and gets a real `__atomic_thread_fence`/`__atomic_signal_fence` instead.
+`atomic_thread_fence`/`atomic_signal_fence` get no opcode at all — they lower to `ND_FENCE`, which just evaluates the `order` argument (for its side effects) and emits nothing. The GIL is held for the whole `vm_eval` and released only at explicit blocking cfunc points, never between bytecode instructions, so no cross-thread reordering of guest memory accesses is ever observable under the VM; guest signal handlers dispatch at safe points (`cccc_call_guest_callback`) rather than asynchronously, so `atomic_signal_fence` needs no barrier here either. A native build has no GIL and gets a real `__atomic_thread_fence`/`__atomic_signal_fence` instead.
 
 ### Floating-Point Operations
 

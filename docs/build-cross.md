@@ -12,7 +12,7 @@ host.  They can be used independently or together.
 
 ```sh
 # Global: all targets get --target=aarch64-linux-gnu
-cccc --build build.c --build-triple=aarch64-linux-gnu
+cccc build build.c --build-triple=aarch64-linux-gnu
 
 # Or per-target from inside the script:
 SetTargetTriple(t, "aarch64-linux-gnu");
@@ -24,7 +24,7 @@ SetTargetTriple(t, "aarch64-linux-gnu");
 
 ```sh
 # Global: every target uses the prefixed compiler
-cccc --build build.c --build-cc=aarch64-linux-gnu-gcc
+cccc build build.c --build-cc=aarch64-linux-gnu-gcc
 
 # Or per-target from inside the script:
 SetToolchain(t, "aarch64-linux-gnu-gcc");

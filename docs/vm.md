@@ -6,7 +6,7 @@ Contributor notes: architecture, encoding, execution model and performance.
 
 ## Overview
 
-CCCC's C frontend produces a portable, register-based bytecode that runs on a built-in interpreter (the **VM**).  The VM is the runtime that powers `[[cccc::comptime]]` execution and doubles as a self-contained, introspectable runtime for the debugger, the profiler, and any program run without `-c=native`.  It is intentionally not a JIT-to-machine-code backend: every opcode is interpreted, which keeps the same binary that parses C also able to execute it (or to hand macro-expanded C off to `cc` / `clang` / `gcc` via `-c=native` — see the [README](../README.md)).  This design trades raw execution speed for portability and deep runtime instrumentation in a single self-contained binary. VM pointers are host pointers, so the VM is not a sandbox; comptime alone confines its memory accesses to VM memory (`COMPTIME_CONTAIN` in `src/core/ops.c`).
+CCCC's C frontend produces a portable, register-based bytecode that runs on a built-in interpreter (the **VM**).  The VM is the runtime that powers `[[cccc::comptime]]` execution and doubles as a self-contained, introspectable runtime for the debugger, the profiler, and any program run without a native build.  It is intentionally not a JIT-to-machine-code backend: every opcode is interpreted, which keeps the same binary that parses C also able to execute it (or to hand macro-expanded C off to `cc` / `clang` / `gcc` via native build — see the [README](../README.md)).  This design trades raw execution speed for portability and deep runtime instrumentation in a single self-contained binary. VM pointers are host pointers, so the VM is not a sandbox; comptime alone confines its memory accesses to VM memory (`COMPTIME_CONTAIN` in `src/core/ops.c`).
 
 Key properties:
 
@@ -203,15 +203,15 @@ The VM can collect dynamic execution statistics:
 
 Enable profiling with `--vm-profile` (text report to stderr). Combine it with `--json` to also write the same data as JSON to stdout.  The JSON schema includes `total_opcodes`, `total_bigrams`, per-opcode arrays, and per-bigram arrays with percentages. The report is also written when the program calls `exit()`, after its `atexit` handlers and destructors; `_Exit()`, `quick_exit()` and `abort()` end the run without one.
 
-Comptime execution (`execute_macro_fn_ex`, `__builtin_comptime_init`) is counted into a separate `VmProfileCounts` bucket while `vm->vm_profile_in_comptime` is set, and emitted as a nested `"comptime"` object with the same keys. Counts accumulate across all top-level `cc_run_at` calls (init entries, `main`, atexit entries); nothing resets them between calls. Under `-c=native`/`-c=generated`/`-m` the JSON goes to stderr, without the run keys.
+Comptime execution (`execute_macro_fn_ex`, `__builtin_comptime_init`) is counted into a separate `VmProfileCounts` bucket while `vm->vm_profile_in_comptime` is set, and emitted as a nested `"comptime"` object with the same keys. Counts accumulate across all top-level `cc_run_at` calls (init entries, `main`, atexit entries); nothing resets them between calls. Under a native build/`--lowered`/`-m` the JSON goes to stderr, without the run keys.
 
 ## Performance Notes
 
-The VM is the runtime for compile-time macro bodies and for VM-only workflows (the debugger, the profiler, quick iteration without a system compiler).  For production code, `-c=native` hands macro-expanded C to `cc` / `clang` / `gcc` and skips the VM entirely, so the interpreter cost only matters for the things that *run on it*.
+The VM is the runtime for compile-time macro bodies and for VM-only workflows (the debugger, the profiler, quick iteration without a system compiler).  For production code, a native build hands macro-expanded C to `cc` / `clang` / `gcc` and skips the VM entirely, so the interpreter cost only matters for the things that *run on it*.
 
 **VM execution speed is an explicit non-goal.** There are no optimisation
 levels or per-pass flags: the VM compiles C to bytecode and interprets it.
-`-O<n>` optimises only under `-c=native`, where it is forwarded to the host
+`-O<n>` optimises only under a native build, where it is forwarded to the host
 cc; in the VM it just defines `__OPTIMIZE__` (`-O1` and above). A fixed set of
 always-on lowerings and clean-ups keeps the interpreter from doing needless
 work:
