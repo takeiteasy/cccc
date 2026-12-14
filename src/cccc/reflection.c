@@ -23,6 +23,7 @@
 #include "internal.h"
 #include "serialize_internal.h"
 #include "parse_internal.h"
+#include "driver.h"
 
 // reflection.h's prototypes make any drift from a definition below a compile
 // error (conflicting declaration).
@@ -223,6 +224,11 @@ const char *__builtin_gensym(const char *prefix) {
         return NULL;
     return arena_format(vm, "%s__%d", prefix,
                         vm->compiler.macro_gensym_counter++);
+}
+
+CC_BUILTIN_CSTR(__builtin_plugin_option, 1);
+const char *__builtin_plugin_option(const char *key) {
+    return cccc_plugin_opt_get(key);
 }
 
 CC_BUILTIN(__builtin_ast_current_token, 0);

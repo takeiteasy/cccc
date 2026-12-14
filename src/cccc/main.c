@@ -218,6 +218,10 @@ static void usage(const char *argv0, int exit_code) {
     printf("\t-l/--library <name>      Link dynamic library by name or path\n");
     printf("\t   --link-arg <arg>      Pass <arg> verbatim to "
            "the host cc link line (repeatable; e.g. -framework X, a .o)\n");
+    printf("\t   --plugin <name|file>   Load a comptime add-on (a path, or "
+           "<name>.c in the -I directories)\n");
+    printf("\t   --plugin-opt <k=v>    A value for the add-ons' "
+           "PluginOption(\"k\") (repeatable)\n");
 #ifdef CCCC_HAS_CURL
     printf("\t   --url-cache-dir <path> Directory for caching #include/#embed "
            "<https://...> fetches\n");
@@ -926,6 +930,20 @@ static void report_vm_profile_on_exit(VirtualMachine *vm, void *ctx) {
     report_vm_profile(vm, ctx, 0);
 }
 
+// A path as given, else <name>.c in the -I directories. The bundled plugin
+// directory is empty until the libraries ship.
+static char *resolve_plugin(const char *name, const char **dirs, int ndirs) {
+    if (access(name, R_OK) == 0)
+        return strdup(name);
+    char path[4096];
+    for (int i = 0; i < ndirs; i++) {
+        snprintf(path, sizeof path, "%s/%s.c", dirs[i], name);
+        if (access(path, R_OK) == 0)
+            return strdup(path);
+    }
+    return NULL;
+}
+
 int main(int argc, const char *argv[]) {
     /* Initialise and install libbacktrace crash handler as early as possible
      * so that any fault during parse/codegen/VM produces a symbolic host
@@ -945,6 +963,9 @@ int main(int argc, const char *argv[]) {
     int          libs_count          = 0;
     const char **link_args           = NULL; // --link-arg
     int          link_args_count     = 0;
+    const char **plugins             = NULL; // --plugin
+    const char **unit_inputs         = NULL; // inputs, then resolved plugins
+    int          plugins_count       = 0;
     const char **defines             = NULL; // -D
     int          defines_count       = 0;
     const char **undefs              = NULL; // -U
@@ -1443,6 +1464,17 @@ int main(int argc, const char *argv[]) {
                 }
                 break;
             }
+            case 1168: // --plugin
+                plugins = realloc(plugins, sizeof(*plugins) * (plugins_count + 1));
+                plugins[plugins_count++] = strdup(optarg);
+                break;
+            case 1169: // --plugin-opt
+                if (!strchr(optarg, '=')) {
+                    fprintf(stderr, "error: --plugin-opt wants key=value\n");
+                    usage(argv[0], 1);
+                }
+                cccc_plugin_opt_add(optarg);
+                break;
             case 1136: // --link-arg
                 link_args = realloc(link_args,
                                     sizeof(*link_args) * (link_args_count + 1));
@@ -2291,10 +2323,26 @@ int main(int argc, const char *argv[]) {
     vm.compiler.warning_errors    = warning_errors;
     vm.compiler.warning_no_errors = warning_no_errors;
 
+    // Plugins compile with the inputs but are not inputs: they never name the
+    // output and do not count toward "one file".
+    unit_inputs =
+        calloc(input_files_count + plugins_count + 1, sizeof(*unit_inputs));
+    if (input_files_count)
+        memcpy(unit_inputs, input_files,
+               sizeof(*unit_inputs) * input_files_count);
+    for (int i = 0; i < plugins_count; i++) {
+        unit_inputs[input_files_count + i] =
+            resolve_plugin(plugins[i], inc_paths, inc_paths_count);
+        if (!unit_inputs[input_files_count + i]) {
+            fprintf(stderr, "error: plugin '%s' not found\n", plugins[i]);
+            exit_code = 1;
+            goto BAIL;
+        }
+    }
     unit  = calloc(1, sizeof *unit);
     *unit = (CcUnit){
-        .inputs          = input_files,
-        .ninputs         = input_files_count,
+        .inputs          = unit_inputs,
+        .ninputs         = input_files_count + plugins_count,
         .include_dirs    = inc_paths,
         .ninclude_dirs   = inc_paths_count,
         .defines         = defines,
@@ -2954,6 +3002,13 @@ BAIL:
             free((void *)input_files[i]);
         free(input_files);
     }
+    for (int i = 0; i < plugins_count; i++) {
+        free((void *)plugins[i]);
+        if (unit_inputs)
+            free((void *)unit_inputs[input_files_count + i]);
+    }
+    free(plugins);
+    free(unit_inputs);
     for (int i = 0; i < preludes_count; i++)
         free(preludes[i]);
     free(preludes);

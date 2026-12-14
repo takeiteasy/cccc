@@ -83,3 +83,25 @@ After the pass the body is typed, its labels are bound and its address-taken loc
 | `-m`, `--lowered`, a native build | The rewritten bodies are what is lowered |
 | Comptime functions | Not part of the program, so passes do not see them |
 | `GlobalCount()`, `GlobalAt(i)` | List the program's globals, not the compiler's string-literal globals (`.L..N`) |
+
+## Plugins
+
+`--plugin=NAME` loads a file of passes and attribute handlers into any compile, so a library ships a pass without the program naming it. A path is used as given; a bare name is the first `NAME.c` in the `-I` directories. The file compiles with the inputs, takes no part in naming the output and adds no code to the program.
+
+```sh
+cccc run --plugin=answer_pass prog.c
+cccc -Ilibs --plugin=trace --plugin-opt=level=2 prog.c
+```
+
+`--plugin-opt=key=value` repeats; `PluginOption("key")` returns the last value given for the key, or `NULL`:
+
+```c
+[[cccc::comptime]] Node *trace_pass(Obj *fn) {
+    const char *level = PluginOption("level");
+    if (!level)
+        return NULL;
+    // ...
+}
+```
+
+`plugin` is a [trust option](config.md#trust) because it runs code; `plugin-opt` is free. A plugin is the command-line form of [`UnitAddPassSource`](driver.md#units).

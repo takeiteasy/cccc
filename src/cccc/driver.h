@@ -24,6 +24,10 @@ typedef struct CcUnit {
     Obj    *prog;   // linked and expanded, from cc_unit_link
 } CcUnit;
 
+// --plugin-opt key=value, read by PluginOption.
+void        cccc_plugin_opt_add(const char *kv);
+const char *cccc_plugin_opt_get(const char *key); // the last value, or NULL
+
 // The stages run in order on a VM set up by cc_init. Each returns 0, or 1
 // after printing the errors; warnings are printed and cleared.
 void cc_unit_apply_options(VirtualMachine *vm, const CcUnit *u);

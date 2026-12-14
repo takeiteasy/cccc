@@ -239,6 +239,21 @@ static void strlist_free(StrList *l) {
     *l = (StrList){0};
 }
 
+static StrList plugin_opts; // "key=value", from --plugin-opt
+
+void cccc_plugin_opt_add(const char *kv) {
+    strlist_add(&plugin_opts, kv);
+}
+
+const char *cccc_plugin_opt_get(const char *key) {
+    size_t n = key ? strlen(key) : 0;
+    // The last --plugin-opt for a key wins.
+    for (int i = plugin_opts.n - 1; n && i >= 0; i--)
+        if (!strncmp(plugin_opts.v[i], key, n) && plugin_opts.v[i][n] == '=')
+            return plugin_opts.v[i] + n + 1;
+    return NULL;
+}
+
 struct Unit {
     StrList sources; // a path, or a name whose text is in `texts`
     StrList texts;   // parallel to `sources`: NULL for a file

@@ -68,6 +68,10 @@ error: -0..-3 is a VM option; use cccc run
 
 The same option read from `.cccc.toml` is skipped by a bare compile and applied by `run`, `debug` and `test`, so one config file serves both ([config.md](config.md)). `--test-run` stays a compile option: it runs the program on the VM first, then builds ([safety.md](safety.md)).
 
+## Plugins
+
+`--plugin=NAME` loads a comptime add-on into any compile or run, and `--plugin-opt=key=value` configures it ([macros-passes.md](macros-passes.md#plugins)).
+
 ## Test options
 
 `--test=`, `--test-suite=`, `--list-tests`, `--fail-fast`, `--test-timeout=`, `--test-format=` and `--native` belong to `cccc test`; `cccc run` rejects them.

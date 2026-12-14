@@ -291,6 +291,11 @@ typedef enum {
  */
 const char *__builtin_gensym(const char *prefix);
 
+/*! @brief The value of `--plugin-opt=key=value` (the last one given for
+ *  @a key), or NULL.
+ * @details Convenience wrapper: PluginOption(key). */
+const char *__builtin_plugin_option(const char *key);
+
 /*! @brief Lisp-style single-step macro expansion (macroexpand-1 semantics).
  * @details If @a node is an @c NK_MACRO_CALL node, execute the macro once
  *             and return the resulting node without splicing it into the AST
@@ -2156,6 +2161,7 @@ const char *__builtin_dump_ast_gen_to_string(Node *node);
  * @brief Generate a unique identifier string for macro-created symbols.
  * @param prefix Prefix for the generated name. */
 #define Gensym(prefix) __builtin_gensym(prefix)
+#define PluginOption(key) __builtin_plugin_option(key)
 /*! @def Tokenize
  * @brief Tokenize C source text into a token list.
  * @param src The source text. */

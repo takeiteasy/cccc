@@ -45,6 +45,8 @@ const struct option cccc_long_options[] = {
     {"no-vm-heap", no_argument, 0, 'V'},
     {"keep-comments", no_argument, 0, 'C'},
     {"no-comptime", no_argument, 0, 1165},
+    {"plugin", required_argument, 0, 1168},
+    {"plugin-opt", required_argument, 0, 1169},
     {"thread-safety", no_argument, 0, 'T'},
     {"include-path", required_argument, 0, 'I'},
     {"library-path", required_argument, 0, 'L'},

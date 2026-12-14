@@ -104,6 +104,7 @@ that receives it.
 | `MakeVarRef(name)` | Variable reference; an unknown name stops the compile |
 | `MakeParamRef(fn, name)` | Generated function parameter reference |
 | `Gensym(prefix)` | Unique arena-allocated symbol name using `__builtin_gensym` |
+| `PluginOption(key)` | The value of `--plugin-opt=key=value`, or `NULL` ([plugins](macros-passes.md#plugins)) |
 | `MacroExpand1(node)` | Single-step macro expansion (identity if not a macro call) |
 | `MacroExpand(node)` | Full macro expansion — repeats until the top-level form is stable |
 | `CurrentToken()` | The active macro call site, as a one-token list |
