@@ -282,6 +282,8 @@ Options:
 	-L/--library-path <path> Add <path> to dynamic library search paths
 	-l/--library <name>      Link dynamic library by name or path
 	   --link-arg <arg>      Pass <arg> verbatim to the host cc link line (repeatable; e.g. -framework X, a .o)
+	   --plugin <name|file>   Load a comptime add-on (a path, or <name>.c in the -I directories)
+	   --plugin-opt <k=v>    A value for the add-ons' PluginOption("k") (repeatable)
 	   --url-cache-dir <path> Directory for caching #include/#embed <https://...> fetches
 	   --url-cache-clear     Clear the URL fetch cache and exit
 	   --allow-url           Let #include/#embed <https://...> download files that are not already cached

@@ -1,6 +1,6 @@
 # m1 step 12: CLI for libraries
 
-**Status: in progress, split into 12a and 12b.** Part of [PLAN-m1.md](PLAN-m1.md), issue [#33](https://github.com/takeiteasy/cccc/issues/33). Subcommands own their argv, a bare `cccc file.c` is a cc drop-in, and comptime add-ons load from the command line.
+**Status: done, in two parts (12a and 12b).** Part of [PLAN-m1.md](PLAN-m1.md), issue [#33](https://github.com/takeiteasy/cccc/issues/33). Subcommands own their argv, a bare `cccc file.c` is a cc drop-in, and comptime add-ons load from the command line.
 
 ## Done when
 
@@ -55,3 +55,12 @@ Both parts: `test` and the touched loose area targets pass, and `CHANGELOG.md` h
 | 5 | cc letters (done; `-C` waits on #266) | old letters were migrated in 2 and 3 |
 | 6 | Config classes and `-h` text (done) | |
 | 7 | Docs, README, `docs/cli.md`, `CHANGELOG.md` (done) | |
+
+## Order (12b)
+
+| # | Change |
+|---|---|
+| 1 | `--plugin`, `--plugin-opt` and `PluginOption` (done) |
+| 2 | `UnitOption` (done): the VM flag options (`-0`..`-3`, `--safety=`, `-T`, `--trap-fp-divzero`) are shared with the command line; `-V` and `--std=` are not covered |
+| 3 | `[commands]` (done) |
+| 4 | Docs, `CHANGELOG.md` (done) |
