@@ -32,6 +32,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 #include <errno.h>
 #include <sys/file.h>
 #include <sys/stat.h>
@@ -423,6 +424,146 @@ static char *find_local(void) {
 
 // --- parsing -----------------------------------------------------------------
 
+// --- project commands -------------------------------------------------------
+//
+// [commands] maps a name to a cccc argv: `cccc bench` runs `cccc run -2 ...`.
+// Each entry rides in Opts as a trust grant "commands.NAME=ARGV" with the
+// ARGV text as its arg; expand() moves the survivors out of the option list.
+
+typedef struct {
+    char  *name;
+    char **words;
+    int    nwords;
+} Command;
+
+static Command *commands;
+static int      ncommands;
+static int      nconfig_opts; // options the last expand() spliced in
+
+// Keep in step with the table in main.c.
+bool cccc_is_subcommand(const char *word) {
+    static const char *const names[] = {"run", "test", "debug", "build", "repl"};
+    for (size_t i = 0; i < sizeof names / sizeof *names; i++)
+        if (!strcmp(word, names[i]))
+            return true;
+    return false;
+}
+
+static bool is_command_pair(const char *pair) {
+    return pair && !strncmp(pair, "commands.", 9);
+}
+
+// Splits like a shell word list: whitespace, '...', "..." and backslash
+// escapes; no expansion of any kind. NULL on an unterminated quote.
+static char **split_words(const char *s, int *n) {
+    char **v   = NULL;
+    int    cnt = 0;
+    char  *buf = xstrdup(s);
+    for (const char *p = s; *p;) {
+        while (*p == ' ' || *p == '\t')
+            p++;
+        if (!*p)
+            break;
+        size_t k = 0;
+        while (*p && *p != ' ' && *p != '\t') {
+            if (*p == '\'' || *p == '"') {
+                char q = *p++;
+                while (*p && *p != q) {
+                    if (q == '"' && *p == '\\' && p[1])
+                        p++;
+                    buf[k++] = *p++;
+                }
+                if (!*p) {
+                    free(buf);
+                    free(v);
+                    return NULL;
+                }
+                p++;
+            } else {
+                if (*p == '\\' && p[1])
+                    p++;
+                buf[k++] = *p++;
+            }
+        }
+        buf[k] = 0;
+        v      = realloc(v, sizeof *v * (size_t)(cnt + 2));
+        v[cnt++] = xstrdup(buf);
+    }
+    free(buf);
+    if (v)
+        v[cnt] = NULL;
+    *n = cnt;
+    return v ? v : calloc(1, sizeof *v);
+}
+
+static void parse_commands(Opts *o, toml_datum_t tab) {
+    for (int i = 0; i < tab.u.tab.size; i++) {
+        const char  *name = tab.u.tab.key[i];
+        toml_datum_t v    = tab.u.tab.value[i];
+        if (!*name)
+            cccc_toml_fail(v, "a command needs a name");
+        for (const char *c = name; *c; c++)
+            if (!isalnum((unsigned char)*c) && *c != '_' && *c != '-')
+                cccc_toml_fail(v, "command name '%s' may hold only letters, "
+                                  "digits, '-' and '_'", name);
+        if (cccc_is_subcommand(name))
+            cccc_toml_fail(v, "command '%s' would shadow the subcommand of "
+                              "that name", name);
+        if (v.type != TOML_STRING)
+            cccc_toml_fail(v, "command '%s' must be a string, found %s", name,
+                           cccc_toml_type_name(v.type));
+        int    n;
+        char **w = split_words(v.u.s, &n);
+        if (!w)
+            cccc_toml_fail(v, "command '%s' has an unterminated quote", name);
+        if (!n)
+            cccc_toml_fail(v, "command '%s' is empty", name);
+        for (int j = 0; j < n; j++)
+            free(w[j]);
+        free(w);
+        opts_push(o, xstrdup(v.u.s), xasprintf("commands.%s=%s", name, v.u.s));
+    }
+}
+
+// Moves the command entries out of `o` into the command table.
+static void take_commands(Opts *o) {
+    int kept = 0;
+    for (int i = 0; i < o->n; i++) {
+        if (!is_command_pair(o->pair[i])) {
+            o->arg[kept]  = o->arg[i];
+            o->pair[kept] = o->pair[i];
+            kept++;
+            continue;
+        }
+        const char *name = o->pair[i] + 9;
+        size_t      nl   = (size_t)(strchr(name, '=') - name);
+        Command     c    = {.name = strndup(name, nl)};
+        c.words          = split_words(o->arg[i], &c.nwords);
+        // A later definition (project over user) replaces an earlier one.
+        int at = -1;
+        for (int j = 0; j < ncommands; j++)
+            if (!strcmp(commands[j].name, c.name))
+                at = j;
+        if (at < 0) {
+            commands = realloc(commands, sizeof *commands * (size_t)(ncommands + 1));
+            at       = ncommands++;
+        }
+        commands[at] = c;
+    }
+    o->n = kept;
+}
+
+static const Command *find_command(const char *name) {
+    for (int i = 0; i < ncommands; i++)
+        if (!strcmp(commands[i].name, name))
+            return &commands[i];
+    return NULL;
+}
+
+int cccc_config_option_count(void) {
+    return nconfig_opts;
+}
+
 static const char *cfg_dir;   // directory of the file being parsed
 static bool        cfg_local; // the file being parsed is a project config
 
@@ -501,8 +642,13 @@ static void parse_file(const char *path, Opts *o, bool local, char *hex) {
     for (int i = 0; i < r.toptab.u.tab.size; i++) {
         const char  *key = r.toptab.u.tab.key[i];
         toml_datum_t v   = r.toptab.u.tab.value[i];
+        if (v.type == TOML_TABLE && !strcmp(key, "commands")) {
+            parse_commands(o, v);
+            continue;
+        }
         if (v.type == TOML_TABLE)
-            cccc_toml_fail(v, "tables are not supported in a config file");
+            cccc_toml_fail(v, "tables are not supported in a config file "
+                              "except [commands]");
         int arity = key_arity(key);
         if (arity < 0)
             cccc_toml_fail(v, "unknown key '%s'", key);
@@ -1009,9 +1155,17 @@ const char **cccc_config_expand(int *argc, const char **argv, bool no_config) {
             apply_trust(&lo, local, hex, last_trust_hash(all.arg, all.n, false),
                         true, show);
             for (int i = 0; i < lo.n; i++)
-                opts_push(&all, lo.arg[i], NULL);
+                opts_push(&all, lo.arg[i],
+                          is_command_pair(lo.pair[i]) ? lo.pair[i] : NULL);
         }
+        take_commands(&all);
         if (show) {
+            for (int i = 0; i < ncommands; i++) {
+                printf("command: %s =", commands[i].name);
+                for (int j = 0; j < commands[i].nwords; j++)
+                    printf(" %s", commands[i].words[j]);
+                printf("\n");
+            }
             printf("options:");
             for (int i = 0; i < all.n; i++)
                 printf(" %s", all.arg[i]);
@@ -1023,18 +1177,33 @@ const char **cccc_config_expand(int *argc, const char **argv, bool no_config) {
         exit(0);
     }
 
-    if (!all.n)
+    // `cccc NAME ...` runs a project command: its subcommand word first (so
+    // the caller can peel it), then the config options, then its other words
+    // and the rest of the command line.
+    const Command *cmd = (*argc > 1 && argv[1][0] != '-' &&
+                          strcmp(argv[1], "--"))
+                             ? find_command(argv[1])
+                             : NULL;
+    nconfig_opts       = all.n;
+    if (!all.n && !cmd)
         return argv;
-    const char **out = malloc(sizeof(*out) * (size_t)(*argc + all.n + 1));
+    int ncmd = cmd ? cmd->nwords : 0;
+    const char **out = malloc(sizeof(*out) *
+                              (size_t)(*argc + all.n + ncmd + 1));
     if (!out) {
         fprintf(stderr, "error: out of memory\n");
         exit(1);
     }
     int n    = 0;
+    int w    = 0;
     out[n++] = argv[0];
+    if (cmd && cccc_is_subcommand(cmd->words[0]))
+        out[n++] = cmd->words[w++];
     for (int i = 0; i < all.n; i++)
         out[n++] = all.arg[i];
-    for (int i = 1; i < *argc; i++)
+    for (; w < ncmd; w++)
+        out[n++] = cmd->words[w];
+    for (int i = cmd ? 2 : 1; i < *argc; i++)
         out[n++] = argv[i];
     out[n] = NULL;
     *argc  = n;

@@ -1101,21 +1101,30 @@ int main(int argc, const char *argv[]) {
     const struct option *long_options = cccc_long_options;
     const char         **orig_argv = argv; // watch restarts re-read the config
     Subcommand           sub       = subcommand_named(argv[1]);
-    if (sub != SUB_COMPILE) {
-        // Peeled before the config splice, which inserts at argv[1].
-        const char **peeled = malloc(sizeof *peeled * (size_t)argc);
-        if (!peeled)
-            error("out of memory");
-        peeled[0] = argv[0];
-        for (int i = 2; i <= argc; i++)
-            peeled[i - 1] = argv[i]; // argv[argc] is the terminator
-        argv = peeled;
-        argc--;
+    // Drops the subcommand word, since the config splice inserts at argv[1].
+    #define PEEL_SUBCOMMAND()                                                  \
+        do {                                                                   \
+            const char **peeled = malloc(sizeof *peeled * (size_t)argc);       \
+            if (!peeled)                                                       \
+                error("out of memory");                                        \
+            peeled[0] = argv[0];                                               \
+            for (int i = 2; i <= argc; i++)                                    \
+                peeled[i - 1] = argv[i]; /* argv[argc] is the terminator */    \
+            argv = peeled;                                                     \
+            argc--;                                                            \
+        } while (0)
+    if (sub != SUB_COMPILE)
+        PEEL_SUBCOMMAND();
+    argv = cccc_config_expand(&argc, argv, sub == SUB_BUILD);
+    // A project command expands to its own subcommand word.
+    if (sub == SUB_COMPILE && argc > 1 &&
+        subcommand_named(argv[1]) != SUB_COMPILE) {
+        sub = subcommand_named(argv[1]);
+        PEEL_SUBCOMMAND();
     }
-    int cmd_argc = argc;
-    argv         = cccc_config_expand(&argc, argv, sub == SUB_BUILD);
+    #undef PEEL_SUBCOMMAND
     // The config files' options come first, then the command line's.
-    int first_cli_arg = argc - cmd_argc + 1;
+    int first_cli_arg = 1 + cccc_config_option_count();
 
     for (int i = 1; i < argc && strcmp(argv[i], "--"); i++) {
         // getopt_long would take --include for --include-path.

@@ -40,11 +40,25 @@ A key is any long option name, or a one-letter option such as `D`, `I`, `W`, `f`
 
 Relative values of `include-path`, `library-path`, `out`, `deps-file`, `url-cache-dir`, `build-out-dir` and `watch-path` are resolved against the file's directory; command-line paths stay relative to where you run cccc.
 
-Only strings, integers, booleans and arrays of strings are accepted. Tables (`[name]`, `a.b = 1`), floats, dates, a repeated key and control characters in any key or string are errors that name the file and line:[^1]
+Only strings, integers, booleans and arrays of strings are accepted. The one table is [`[commands]`](#project-commands); other tables (`[name]`, `a.b = 1`), floats, dates, a repeated key and control characters in any key or string are errors that name the file and line:[^1]
 
 ```
 error: /work/proj/.cccc.toml:2: unknown key 'repl'
 ```
+
+## Project commands
+
+A `[commands]` table names cccc command lines for the project:
+
+```toml
+[commands]
+bench = "run -2 bench.c -- 100"
+lib   = "-c --plugin=trace src/lib.c"
+```
+
+`cccc bench` runs `cccc run -2 bench.c -- 100`, with any further words appended. The value is split like a shell word list (spaces, `'...'`, `"..."`, backslash); nothing is expanded, so there is no `$`, glob or pipe. A command may start with a subcommand, as `bench` does, or be a plain compile. It cannot name another command or take a subcommand's name (`run`, `test`, `debug`, `build`, `repl`), and `--no-config` and `cccc build` ignore commands.
+
+A project's commands are a [trust](#trust) grant, recorded as `commands.bench=run -2 bench.c -- 100`; an untrusted command is ignored with a warning and `cccc bench` then treats `bench` as a file. A command in the user config needs no grant, and a project command replaces a user command of the same name. `--show-config` lists each command.
 
 ## Which options a config can set
 

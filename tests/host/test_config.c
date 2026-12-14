@@ -307,6 +307,14 @@ static void test_bad_input(const char *proj) {
                  ".cccc.toml:2: 'debug' cannot be set");
     expect_error(proj, "bogus = 1\n", ".cccc.toml:1: unknown key 'bogus'");
     expect_error(proj, "[section]\n", ".cccc.toml:1: tables are not supported");
+    expect_error(proj, "[commands]\nrun = \"run x.c\"\n",
+                 ".cccc.toml:2: command 'run' would shadow");
+    expect_error(proj, "[commands]\nb = 3\n", "command 'b' must be a string");
+    expect_error(proj, "[commands]\nb = \"run \\\"x\"\n",
+                 "unterminated quote");
+    expect_error(proj, "[commands]\nb = \"  \"\n", "command 'b' is empty");
+    expect_error(proj, "[commands]\n\"a b\" = \"run x.c\"\n",
+                 "may hold only letters");
     expect_error(proj, "D.x = \"1\"\n",
                  ".cccc.toml:1: tables are not supported");
     expect_error(proj, "trap-fp-divzero = \"maybe\"\n", "is a flag");

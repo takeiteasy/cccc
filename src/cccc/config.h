@@ -19,6 +19,14 @@ typedef enum {
 // when the key has no class.
 int cccc_config_class(const char *key);
 
+// True when `word` names a subcommand (run, test, ...); a project command may
+// not take its name.
+bool cccc_is_subcommand(const char *word);
+
+// How many options the last cccc_config_expand spliced in ahead of the command
+// line. A project command's words count as command line.
+int cccc_config_option_count(void);
+
 // The user config directory (malloc'd), or NULL when there is no home.
 char *cccc_config_dir(void);
 
