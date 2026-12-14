@@ -74,7 +74,7 @@
  * comment on isnan_f/etc -- an unconditional `extern` here would conflict
  * with the `static` definition serialize.c's native_accessor_shims emits
  * once __cccc_flt_rounds is used, when a real host compiler reprocesses
- * this replayed #include during -c=native/-c=generated. */
+ * this replayed #include during a native build/--lowered. */
 #ifdef __CCCC__
 extern int __cccc_flt_rounds(void);
 #endif

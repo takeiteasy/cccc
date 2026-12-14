@@ -80,7 +80,7 @@ bool type_is_cccc_va_list(Type *ty) {
 
 // #1062: CCCC's own va_list (a plain struct, always genuinely by-value
 // since #1078) is forwarded verbatim as a function parameter's *type* under
-// -c=native -- the type name resolves correctly (the user's own `#include
+// a native build -- the type name resolves correctly (the user's own `#include
 // <stdarg.h>` is replayed and picks up the real host header), but the real
 // host's own va_list has different by-value semantics depending on host:
 // macOS's is a bare `char *` (an ordinary scalar, genuinely by-value,
@@ -99,7 +99,7 @@ bool type_is_cccc_va_list(Type *ty) {
 // current by-value semantics are the parity target (this batch's own
 // scope: native must match the VM, not match a native gcc build of the
 // same source); or (b) diagnosing/rejecting a va_list parameter under
-// -c=native on Linux -- the batch's own policy reserves rejection for "no
+// a native build on Linux -- the batch's own policy reserves rejection for "no
 // cheap translation available", which isn't true here.
 //
 // The shim changes only the emitted parameter's *name*, never the
@@ -217,7 +217,7 @@ void serialize_function_signature(FILE *f, SerializeContext *ctx, Obj *fn,
 
     // #1020:
     // __attribute__((constructor[(priority)]))/((destructor[(priority)])) was
-    // never lowered here at all -- under -c=native the function was emitted as
+    // never lowered here at all -- under a native build the function was emitted as
     // an ordinary function nothing calls, so it simply never ran. Emitted as a
     // *prefix* attribute (not appended after the declarator the way asm_label
     // is below): GCC rejects a trailing attribute on a function *definition*
@@ -634,7 +634,7 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
         // Every ND_VAR reference inside the body still reads Obj->name
         // (unchanged, still the original name) and now resolves to this
         // local instead of the parameter -- restoring the VM's own
-        // by-value va_list semantics under -c=native on every host,
+        // by-value va_list semantics under a native build on every host,
         // including glibc (whose real va_list is an array type that would
         // otherwise decay to a pointer in parameter position and alias the
         // caller's va_list, C17 6.7.6.3p7). va_end is deliberately not
@@ -714,7 +714,7 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
             // #965: __static_link (block_literal(), parse.c) is spliced
             // into fn->params but never marked is_param -- that flag is
             // only ever set by assign_lvar_offsets (codegen.c), which
-            // -m/-c=native never run. Match by list membership instead of
+            // -m/a native build never run. Match by list membership instead of
             // trusting the flag, so it isn't re-declared here as an
             // ordinary local (it's already a parameter, printed by
             // serialize_function_signature). codegen.c's own
@@ -890,7 +890,7 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                 if (var->is_block_var)
                     error_tok(vm, var->tok,
                               "a __block variable with a cleanup attribute "
-                              "is not supported under -c=native");
+                              "is not supported under a native build");
                 continue;
             }
 
@@ -1683,7 +1683,7 @@ static void serialize_init_bytes(FILE *f, VirtualMachine *vm,
 }
 
 // Serialize global variable
-// #1022: `include/pthread.h` hands off `-c=native`'s replayed
+// #1022: `include/pthread.h` hands off `a native build`'s replayed
 // `#include <pthread.h>` to the real host header (#1021/#1040-style
 // #include_next guard), so a static of type pthread_mutex_t/pthread_cond_t
 // initialized with PTHREAD_MUTEX_INITIALIZER/PTHREAD_COND_INITIALIZER can no
@@ -1734,7 +1734,7 @@ static const char *pthread_initializer_macro(SerializeContext *ctx, Obj *var) {
 }
 
 // #1136: an explicit _Alignas(N) (Obj.align) requesting more than the
-// type's own natural alignment is otherwise dropped by -c=native -- neither
+// type's own natural alignment is otherwise dropped by a native build -- neither
 // _Alignas nor __attribute__((aligned)) was emitted anywhere in this file,
 // so `_Alignas(32) int g;` compiled fine but round-tripped through native
 // output as a plain `int g;`, silently losing the requested alignment (the
@@ -1840,7 +1840,7 @@ static void serialize_var_definition(FILE *f, VirtualMachine *vm,
     // instance instead of getting its own copy (confirmed:
     // test_thread_local_isolation.c's cross-thread-visibility check would
     // pass, i.e. the isolation it exists to test would be gone, under
-    // -c=native). Emitted right after static/extern per C11 6.7.1's
+    // a native build). Emitted right after static/extern per C11 6.7.1's
     // storage-class-specifier ordering.
     if (var->is_tls)
         fprintf(f, "_Thread_local ");

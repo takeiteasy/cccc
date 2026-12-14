@@ -387,7 +387,7 @@ static Node *to_assign_impl(VirtualMachine *vm, Node *binary, bool yield_old) {
         node->body          = head.next;
         node->is_atomic_rmw = true;
         // + - & | ^ on an integer operand are one host fetch-and-op builtin
-        // under -c=native; the serializer still gates on the operand type.
+        // under a native build; the serializer still gates on the operand type.
         // A pointer's operand is already scaled to bytes, as GCC's builtin
         // takes it.
         if ((binary->kind == ND_ADD || binary->kind == ND_SUB ||

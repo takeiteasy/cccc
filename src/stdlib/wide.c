@@ -110,7 +110,7 @@ static long long wrap_iswctype(long long c, long long desc) {
 
 // #1141: src/serialize.c's serialize_uchar_shims() carries a hand-ported
 // copy of every fallback in this #ifndef/#endif pair (and the
-// CCCC_HAVE_NATIVE_MBRTOC8 pair below it) for -c=native, guarded by the
+// CCCC_HAVE_NATIVE_MBRTOC8 pair below it) for a native build, guarded by the
 // identical __GLIBC_PREREQ feature test. The two copies have no shared
 // source -- this one is compiled into CCCC itself, the other is text
 // emitted into the generated guest program's own .c file -- and must be

@@ -2110,7 +2110,7 @@ static void declare_builtin_functions(VirtualMachine *vm) {
     // not in global scope, so it doesn't conflict with (or require) the
     // user's own <string.h> declaration for the VM path. Signatures mirror
     // include/string.h's own memset/memcpy/memmove/memcmp exactly. #1154
-    // fixed the matching -c=native/-m/-c=generated gap: serialize_expr.c's
+    // fixed the matching a native build/-m/--lowered gap: serialize_expr.c's
     // ND_VAR case now prints these (and strlen/strcmp above) using their
     // literal __builtin_ spelling, the same way it already did for
     // builtin_alloca, so no native declaration is ever needed either.
@@ -2126,7 +2126,7 @@ static void declare_builtin_functions(VirtualMachine *vm) {
     // singleton; setting is_const on it directly would corrupt every
     // plain `void` in the rest of the compile (confirmed: without the
     // copy, `void plain_ctor(void)` reserialized as `const void
-    // plain_ctor(void)` under -c=native's own ctor/dtor smoke test).
+    // plain_ctor(void)` under a native build's own ctor/dtor smoke test).
     Type *memcpy_ty         = func_type(vm, pointer_to(vm, ty_void));
     memcpy_ty->params       = pointer_to(vm, ty_void);
     memcpy_ty->params->next = pointer_to(vm, copy_type(vm, ty_void));
@@ -2210,7 +2210,7 @@ static void declare_builtin_functions(VirtualMachine *vm) {
     // setjmp(jmp_buf) -> int
     // jmp_buf is an array type, but we'll treat it as a pointer for now.
     // The pointee type here (void) is just the VM-side parameter shape;
-    // it does not need to (and, under -c=native, must not -- see #1054)
+    // it does not need to (and, under a native build, must not -- see #1054)
     // agree with the real host jmp_buf ABI. serialize_type.c suppresses the
     // implicit cast to `long *` at each of these four call sites and
     // prints `(void *)` instead, so the emitted C never claims the arg is

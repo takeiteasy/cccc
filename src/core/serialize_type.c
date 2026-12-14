@@ -78,7 +78,7 @@
 //     caller uses the un-memoized but still guard-protected path.
 //
 // Not thread-safe -- same_type_or_origin() and its callers only ever run
-// during the single-threaded `-c=native`/`-c=generated`/`-m` serialize pass.
+// during the single-threaded `a native build`/`--lowered`/`-m` serialize pass.
 #define SAME_TYPE_PAIR_STACK_CEILING 200000
 static Type  **g_stp_a   = NULL;
 static Type  **g_stp_b   = NULL;
@@ -2006,7 +2006,7 @@ void reorder_defs_by_byval_deps(SerializeContext *ctx) {
     free(done);
 }
 
-// #956: -c=generated support -- tracks which macro-generated functions
+// #956: --lowered support -- tracks which macro-generated functions
 // already have a prototype in the output (either from a preceding
 // forward-declare or their own definition), so a function body that
 // references another generated function whose own emit event hasn't been
@@ -2899,7 +2899,7 @@ void serialize_type(FILE *f, SerializeContext *ctx, Type *ty) {
     if (ty->is_const && !suppress_ptr_qual)
         fprintf(f, "const ");
     // #1291: was previously never emitted at all -- a header-declared
-    // `extern volatile sig_atomic_t g;` re-declared by -c=native/-m as plain
+    // `extern volatile sig_atomic_t g;` re-declared by a native build/-m as plain
     // `sig_atomic_t g;` collides with the replayed header's own `volatile`
     // declaration ("redeclaration... with a different type") the moment
     // that global is re-spelled anywhere (the #918 forward-declare-every-
@@ -3037,7 +3037,7 @@ void serialize_type(FILE *f, SerializeContext *ctx, Type *ty) {
             // X;` in a bundled header -- deliberately never completes its tag
             // (ty->members stays NULL forever; the guest only ever passes
             // the pointer back to host-backed functions, never dereferences
-            // it). Under -c=native the replayed #include hands the real
+            // it). Under a native build the replayed #include hands the real
             // host header's own X to the compiled output (the
             // #1143 -idirafter demotion lets the host header win the
             // search), so `struct __cccc_X` and the host's `X` are two
@@ -3161,7 +3161,7 @@ void serialize_type(FILE *f, SerializeContext *ctx, Type *ty) {
             // serialization. TY_ERROR only exists after a compile error has
             // already been recorded (which bails out before this function is
             // ever reached); TY_AUTO (C23 `auto`) is resolved to the inferred
-            // concrete type at parse time, before -m/-c=native/-c=generated's
+            // concrete type at parse time, before -m/a native build/--lowered's
             // serialization pass runs. Reaching either case here means an
             // internal invariant was violated upstream, not that the user wrote
             // something unsupported -- hence a hard error naming the kind
@@ -3596,7 +3596,7 @@ static void exclude_member_aggregates(TypeVec *ex, Type *ty, bool only_unnamed,
 // each use spells the one type instead of a fresh inline `struct { ... }`,
 // which the host compiler treats as a different type at every spelling.
 // Types the host owns (members of a header's definition) and C11 anonymous
-// members keep their inline spelling. Skipped for -c=generated, which keeps
+// members keep their inline spelling. Skipped for --lowered, which keeps
 // its output literal.
 void synthesize_anon_aggregate_tags(VirtualMachine *vm, SerializeContext *ctx) {
     if (ctx->generated_only)
@@ -3643,7 +3643,7 @@ void synthesize_anon_aggregate_tags(VirtualMachine *vm, SerializeContext *ctx) {
 
 // #953: true when `path` (a type's declaring file, TypeName.file_path) is
 // one of the resolved include paths auto-capture actually re-emitted into
-// generated_only (-c=generated) output -- see the ctx->captured_paths
+// generated_only (--lowered) output -- see the ctx->captured_paths
 // population in cc_serialize_program. A NULL path (no declaring token) or a
 // path not in the set means nothing else supplies this definition, so the
 // caller must still serialize it despite from_include being true.
@@ -3796,7 +3796,7 @@ static bool type_def_is_from_include_suppressed(SerializeContext *ctx,
             path_is_captured(ctx, provenance_source->file_path));
 }
 
-// #1241: `-c=generated` skips header typedefs unconditionally under
+// #1241: `--lowered` skips header typedefs unconditionally under
 // generated_only ("output is consumed alongside normal headers",
 // SerializeContext.generated_only's own comment) -- fine when the header
 // really is replayed into the output (an include in a shared block reaches
@@ -3809,7 +3809,7 @@ static bool type_def_is_from_include_suppressed(SerializeContext *ctx,
 // guards), so it's never left dangling the way a typedef *alias* is;
 // type_def_is_from_include_suppressed()'s own tag-priority ordering just
 // above is the reason a tagged type doesn't hit this at all. Only checked
-// under generated_only: the !generated_only path (-c=native, plain -m) has
+// under generated_only: the !generated_only path (a native build, plain -m) has
 // no equivalent gap -- #993 already guarantees any header a type is
 // actually reachable through is replayed ahead of everything that could
 // use it.
@@ -3877,7 +3877,7 @@ static bool type_header_is_compiler_owned(SerializeContext *ctx, Type *ty) {
 }
 
 // #1031: true when a folded `sizeof`/`_Alignof` of `ty` can no longer be
-// trusted under -c=native -- either `ty` itself is a from_include struct/
+// trusted under a native build -- either `ty` itself is a from_include struct/
 // union/enum whose body serialize_type_defs_for_owner() suppresses (member
 // access re-resolves correctly against the replayed #include's real host
 // layout, but a value guest-side parsing already folded into a plain
@@ -3899,7 +3899,7 @@ static bool type_header_is_compiler_owned(SerializeContext *ctx, Type *ty) {
 // same_type_or_origin() has no structural arm for scalars at all. This made
 // an ordinary, entirely user-defined aggregate with a scalar member (or a
 // bare `sizeof(int)`) get judged host-owned, re-materializing
-// `sizeof(struct Loc)` textually under -c=native/-m instead of folding to a
+// `sizeof(struct Loc)` textually under a native build/-m instead of folding to a
 // plain literal -- cosmetic once #1167 landed (the definition is emitted
 // either way), but needlessly verbose/fragile-looking output, and the one
 // *unguarded* consumer of this function (serialize_expr.c's ND_COMMA #1103
@@ -4269,7 +4269,7 @@ static bool aggregate_typedef_is_definition(SerializeContext *ctx,
     return !type_has_tag_for_owner(ctx, alias->ty, alias->owner_fn);
 }
 
-// #891: in !generated_only mode (-c=native, -m without -c=generated), a
+// #891: in !generated_only mode (a native build, -m without --lowered), a
 // header-sourced typedef would collide with the consumer's own #include of
 // the same header (auto-capture re-emits that #include verbatim) -- e.g.
 // `typedef void FILE;` from CCCC's own stdio.h polyfill alongside a real
@@ -4670,7 +4670,7 @@ void serialize_type_defs_for_owner(FILE *f, SerializeContext *ctx,
         // (find_tag_name/find_typedef_name above are unaffected); only the
         // standalone definition is suppressed.
         //
-        // #953: generated_only (-c=generated) output can ALSO already
+        // #953: generated_only (--lowered) output can ALSO already
         // contain this definition via an auto-captured `#include` -- the
         // capture (preprocess.c) records source text into emit_events_head
         // regardless of generated_only, and cc_serialize_program's

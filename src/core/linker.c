@@ -401,7 +401,7 @@ static Obj *link_progs(VirtualMachine *vm, Obj **progs, int count) {
                 // reason above, which has nothing to do with is_used) --
                 // the canonical Obj kept whatever is_used it started with,
                 // silently losing every other TU's usage. This is what let
-                // -c=native's own accessor-shim gating (native_accessor_
+                // a native build's own accessor-shim gating (native_accessor_
                 // shims, src/core/serialize_shims.c, matched by checking
                 // obj->is_used on the merged program's canonical Obj) skip
                 // emitting `__cccc_stdout`/`__cccc_stderr` whenever the only

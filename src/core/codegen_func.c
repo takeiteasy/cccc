@@ -59,7 +59,7 @@ static void refuse_native_only(VirtualMachine *vm, NativeOnlyUse use) {
     else
         snprintf(name, sizeof name, "_BitInt(%d)", use.ty->bit_width);
     error_tok(vm, use.tok,
-              "%s is not supported in the VM; compile with -c=native", name);
+              "%s is not supported in the VM; build natively (bare cccc)", name);
 }
 
 // ========== Intrinsic address stubs ==========
@@ -149,7 +149,7 @@ static void gen_function_body(VirtualMachine *vm, Obj *fn) {
     // gen_addr)
     vm->compiler.current_fn = fn;
 
-    // -c=native compiles the program for the VM too but never runs it, so a
+    // a native build compiles the program for the VM too but never runs it, so a
     // function using such a type is left without code there.
     NativeOnlyUse native_only = find_native_only_use(fn);
     if (native_only.ty) {
@@ -320,7 +320,7 @@ static void gen_function_body(VirtualMachine *vm, Obj *fn) {
     // param branch, codegen_addr.c) -- nothing ever copied it, so a write
     // through the parameter inside this function silently aliased the
     // caller's argument for this function's whole lifetime. Every real
-    // host C compiler, and -c=native, copies the argument; only the VM's
+    // host C compiler, and a native build, copies the argument; only the VM's
     // own calling convention didn't. Fixed here, once, in the callee's own
     // prologue (rather than at each caller-side arg-passing site): copy each
     // struct/union param into a fresh

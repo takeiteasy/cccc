@@ -453,14 +453,14 @@ static long long wrap_lldiv(long long numer, long long denom) {
     return (long long)(intptr_t)slot;
 }
 
-// C23 memory functions shared with -c=native output. free_sized/
+// C23 memory functions shared with a native build output. free_sized/
 // free_aligned_sized called through a function pointer bypass codegen's MFRE
 // routing, so they free through cccc_ffi_free like free() itself.
 #define __CCCC_C23_FREE cccc_ffi_free
 #include "c23_mem/runtime.c"
 
 // C23: strtol/strtoll/strtoul/strtoull accept an optional "0b"/"0B" prefix;
-// shared with -c=native output.
+// shared with a native build output.
 #include "c23_strtol/runtime.c"
 
 // #1229: bind the real host strtold but narrow its result to `double` in C,

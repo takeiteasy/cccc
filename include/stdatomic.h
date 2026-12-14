@@ -39,7 +39,7 @@ typedef enum {
 #define ATOMIC_VAR_INIT(value) (value)
 #endif
 /* #1188: real fences, lowered via the new ND_FENCE node (parse_postfix.c, */
-/* type.c, codegen_expr.c, serialize_expr.c). Under -c=native this emits a */
+/* type.c, codegen_expr.c, serialize_expr.c). Under a native build this emits a */
 /* genuine __atomic_thread_fence/__atomic_signal_fence with the requested */
 /* order (not a fixed __ATOMIC_SEQ_CST like every other operation on this */
 /* page -- a fence with no order does nothing at all, unlike seq_cst being */
@@ -60,7 +60,7 @@ typedef enum {
 #endif
 #define atomic_is_lock_free(x)     1
 
-/* A constant `order` reaches -c=native/-m as the host __atomic_* order (a */
+/* A constant `order` reaches a native build/-m as the host __atomic_* order (a */
 /* computed one is seq_cst); the VM runs every operation sequentially */
 /* consistent, which is never weaker than a requested order. */
 /* TODO #2167: clang rejects __atomic_*_n on an _Atomic object. */
@@ -101,7 +101,7 @@ typedef enum {
 #endif
 
 /* The VM's compare-exchange never fails spuriously, so weak behaves as */
-/* strong there; -c=native emits the weak flag. */
+/* strong there; a native build emits the weak flag. */
 #define atomic_compare_exchange_strong_explicit(obj, expected, desired, succ,  \
                                                 fail)                          \
     __atomic_compare_exchange_n((obj), (expected), (desired), 0, (succ), (fail))

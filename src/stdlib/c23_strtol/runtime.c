@@ -1,7 +1,7 @@
 // C23 strtol/strtoll/strtoul/strtoull accept an optional "0b"/"0B" prefix when
 // base is 0 or 2; host libcs differ (macOS and glibc before 2.38 reject it).
 // Compiled into the VM by src/stdlib/stdlib.c and emitted verbatim as
-// -c=native/-m shim text, so both run the same code. Guest calls are renamed to
+// a native build/-m shim text, so both run the same code. Guest calls are renamed to
 // __cccc_native_<name>.
 //
 // The text includes no headers: the host <stdlib.h> the guest included declares

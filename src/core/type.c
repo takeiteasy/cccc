@@ -60,7 +60,7 @@ Type *ty_double = &(Type){TY_DOUBLE, 8, 8};
 // precision gap tracked by #491, not introduced or fixed by this). Before
 // this fix the hardcoded 16/16 was silently wrong on macOS arm64 only,
 // reproduced as a real out-of-bounds write on every folded long-double
-// stride/offset under -c=native/-m (#1174).
+// stride/offset under a native build/-m (#1174).
 #if defined(__APPLE__) && defined(__aarch64__)
 Type *ty_ldouble = &(Type){TY_LDOUBLE, 8, 8};
 #else
@@ -88,7 +88,7 @@ Type *ty_ldcomplex = &(Type){.kind  = TY_COMPLEX,
 #endif
 
 // C23 decimal floating-point. Declarations, sizeof, struct layout, literals
-// and arithmetic type-check and lower to -c=native/-m/-c=generated output;
+// and arithmetic type-check and lower to a native build/-m/--lowered output;
 // the VM does not run them and nothing is folded.
 Type *ty_decimal32  = &(Type){.kind = TY_DECIMAL32, .size = 4, .align = 4};
 Type *ty_decimal64  = &(Type){.kind = TY_DECIMAL64, .size = 8, .align = 8};
@@ -158,7 +158,7 @@ Type *bitint_type(VirtualMachine *vm, Token *tok, int width, bool is_unsigned) {
     // confirmed no native_resolve_std_ladder rung passes _BitInt(N) through
     // directly. So giving every 16-byte container align 16 here keeps
     // parse-time sizeof/_Alignof (folded at guest parse time, e.g. into a
-    // malloc() argument -- see #1127) matching what -c=native/-m's host
+    // malloc() argument -- see #1127) matching what a native build/-m's host
     // compiler actually lays out on all four targets, closing the VM<->
     // native split that was #1127's whole failure mode. The cost is a
     // deliberate divergence from clang's own native _BitInt(65..128) on
@@ -219,7 +219,7 @@ bool is_decimal(Type *ty) {
 }
 
 // _Decimal32/64/128 and _BitInt(N>128): parsed, type-checked and lowered by
-// -c=native, -m and -c=generated, but never folded and never run by the VM.
+// a native build, -m and --lowered, but never folded and never run by the VM.
 bool type_native_only(Type *ty) {
     return ty &&
            (is_decimal(ty) || (ty->kind == TY_BITINT && ty->bit_width > 128));

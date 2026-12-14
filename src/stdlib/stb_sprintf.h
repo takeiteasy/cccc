@@ -319,7 +319,7 @@ STBSP__PUBLICDEF void STB_SPRINTF_DECORATE(set_separators)(char pcomma,
 // float conversion arms to fetch a real `long double` off the varargs
 // frame. CCCC's VM widens its 8-byte `long double` (modeled at `double`
 // precision, #491) to the host representation at the FFI boundary
-// (src/core/ops.c), and for -c=native glibc's own printf receives a genuine
+// (src/core/ops.c), and for a native build glibc's own printf receives a genuine
 // `long double` -- either way `%Lf` must pull the wider slot here or the
 // argument frame desyncs. The value is then narrowed back to the `double`
 // this engine formats in.
@@ -645,7 +645,7 @@ STBSP__PUBLICDEF int STB_SPRINTF_DECORATE(vsprintfcb)(STBSP_SPRINTFCB *callback,
             // so set STBSP__INTMAX too or `%Ld` would read a 32-bit slot and
             // desync every later argument. ISO C leaves this undefined and
             // BSD/Apple libc treats `L` as a no-op here, so following glibc
-            // is a deliberate VM/-c=native divergence on a non-glibc host --
+            // is a deliberate VM/a native build divergence on a non-glibc host --
             // tracked in #1231, documented in docs/native.md's serialized-
             // output table. The two flags are independent: the float arms
             // consult only LONGDOUBLE, the radixnum / u,i,d arms consult only
@@ -710,7 +710,7 @@ STBSP__PUBLICDEF int STB_SPRINTF_DECORATE(vsprintfcb)(STBSP_SPRINTFCB *callback,
                 // src/stdlib/format_scanf.c so the printf and scanf %n stores
                 // agree. glibc and Apple libc both write exactly the modifier's
                 // width here; storing a plain 4-byte int (as this arm used to)
-                // both diverges from -c=native and clobbers 2/3 bytes past a
+                // both diverges from a native build and clobbers 2/3 bytes past a
                 // `signed char *`/`short *` the caller sized correctly.
                 void              *d = va_arg(va, void *);
                 unsigned long long v =

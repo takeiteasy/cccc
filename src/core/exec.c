@@ -123,7 +123,7 @@ int run_argv_env(char *const argv[], char *const envp[]) {
 #if defined(_WIN32)
     (void)argv;
     (void)envp;
-    fprintf(stderr, "error: -c=native is not supported on Windows yet\n");
+    fprintf(stderr, "error: a native build is not supported on Windows yet\n");
     return 1;
 #else
     pid_t pid = cc_run_fork ? cc_run_fork() : fork();
@@ -202,13 +202,13 @@ int run_argv_quiet(char *const argv[]) {
 // Host `-std=` ladder (#1053/#1073/#1187/#1218/#1273/#1274)
 // ============================================================================
 //
-// Shared by -c=native (cc_native_build(), src/cccc/native.c) and --build
+// Shared by a native build (cc_native_build(), src/cccc/native.c) and --build
 // native targets (push_compile_flags(), src/cccc/build.c): both hand a
 // fixed-dialect emitted/compiled TU to a host cc and need to know which
 // -std=<spelling> (if any) that specific host compiler actually accepts.
 //
 // CCCC's own frontend is uniformly permissive across every C standard it
-// parses, and the -c=native serializer emits a fixed GNU C11 floor no matter
+// parses, and the a native build serializer emits a fixed GNU C11 floor no matter
 // what --std= was passed (see docs/native.md) -- so a strict ISO `c<NN>`
 // spelling forwarded to the host compiler is a promise the rest of CCCC does
 // not keep. A real host GCC's strict `-std=c89` rejects constructs (`//`
@@ -216,7 +216,7 @@ int run_argv_quiet(char *const argv[]) {
 // initializers) that CCCC's own `--std=c89` only pedantic-warns on -- the
 // identical guest program that compiled and ran fine under the VM would then
 // fail to compile natively for a dialect reason CCCC itself never enforced.
-// CCCC_STD_PROBE_PREFER_GNU (-c=native only, #1187) tries "gnu<NN>" before
+// CCCC_STD_PROBE_PREFER_GNU (a native build only, #1187) tries "gnu<NN>" before
 // "c<NN>", falling back to "c<NN>" only if the host rejects it, restoring
 // "VM passes => native passes" without weakening anything: a host that
 // accepts neither spelling still gets nothing forwarded. --build targets
@@ -231,7 +231,7 @@ int run_argv_quiet(char *const argv[]) {
 // the implicit-default path uses (nothing was named, so falling back is
 // fine).
 //
-// CCCC_STD_PROBE_C11_FLOOR (-c=native only, #1273): the serializer's fixed
+// CCCC_STD_PROBE_C11_FLOOR (a native build only, #1273): the serializer's fixed
 // GNU C11 floor (_Atomic, _Thread_local, _Alignas/_Alignof, _Static_assert,
 // _Complex) is emitted unconditionally regardless of --std=, so forwarding a
 // pre-C11 spelling (e.g. -std=gnu99) mis-describes the file to the host --
@@ -325,7 +325,7 @@ void cccc_host_std_spellings(VirtualMachine *vm, int flags, char *buf,
     }
 }
 
-// #1274: -c=native can call this at most a handful of times per process with
+// #1274: a native build can call this at most a handful of times per process with
 // a small, fixed set of (cc, flags) pairs; --build can call it once per
 // target, each potentially resolving a different compiler
 // (effective_cc_for_target()) -- unlike the single-cc, single-flags memo

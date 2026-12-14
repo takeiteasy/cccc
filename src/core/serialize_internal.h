@@ -27,7 +27,7 @@ typedef struct {
     int   name_len;
     Obj  *owner_fn;
     // #891: mirrors TypeNameRecord.from_include/always_emit (cccc.h) -- used
-    // in !generated_only mode (-c=native, -m without -c=generated) to avoid
+    // in !generated_only mode (a native build, -m without --lowered) to avoid
     // re-emitting a definition the consumer's own #include already provides.
     bool from_include;
     bool always_emit;
@@ -150,7 +150,7 @@ typedef struct {
     int anon_global_counter; // names non-string-literal `.L..N` globals (#925)
     int anon_tag_counter; // names synthesized `__cccc_anon<N>` aggregate tags
     // #953: resolved paths of headers actually auto-captured into
-    // generated_only (-c=generated) output -- built once in
+    // generated_only (--lowered) output -- built once in
     // cc_serialize_program from vm->compiler.emit_include_paths. Only
     // consulted in generated_only mode; see serialize_type_defs_for_owner.
     // A VLA's length is an expression node, so serializing its declarator
@@ -316,7 +316,7 @@ typedef struct {
     int         patches_len;
     int         patches_cap;
     int         patch_seq;
-    // -c=generated: template instances and their hidden constants that
+    // --lowered: template instances and their hidden constants that
     // generated code reaches.
     // Names a replayed header's static is renamed from, wrapped around that
     // header's `#include` as `#define old new` ... `#undef old`.
@@ -466,7 +466,7 @@ void serialize_c23_strtol_shims(FILE *f, VirtualMachine *vm, Obj *prog);
 // (N>128) runtime helper functions whenever any are reachable from `prog` --
 // see the function's own comment (src/core/serialize_shims.c) for the collection
 // pass. Unlike its neighbours above, deliberately NOT !generated_only-gated:
-// this is a language lowering (needed for -c=generated too), not a libc
+// this is a language lowering (needed for --lowered too), not a libc
 // replacement tied to the replayed #include pass.
 void serialize_wide_bitint_preamble(FILE *f, Obj *prog);
 // #1123: wraps a wide-_BitInt(N>128) `node` with __cccc_bitint_nonzero()

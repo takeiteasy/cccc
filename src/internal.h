@@ -584,7 +584,7 @@ static inline bool node_is_deferred_vla_ptr_init(Node *n) {
 // containing such a declarator has to stay unbraced when serialized -- see
 // serialize_stmt_list_item() in serialize_stmt.c.
 // The no-op statement declaration() leaves where a cleanup var is declared, so
-// -c=native can declare it there with the host's cleanup attribute.
+// a native build can declare it there with the host's cleanup attribute.
 static inline bool node_is_cleanup_decl(Node *n) {
     return n && n->kind == ND_EXPR_STMT && n->var && obj_attr(n->var)->cleanup_fn &&
            n->lhs && n->lhs->kind == ND_NULL_EXPR;
@@ -681,7 +681,7 @@ unsigned char *read_binary_file(VirtualMachine *vm, char *path,
 char *cccc_path_find_executable(const char *name);
 char *cccc_find_native_cc(void);
 char *cccc_find_build_cc(
-    void); // #1198: --build's own compiler, separate from -c=native's
+    void); // #1198: --build's own compiler, separate from a native build's
 void define_std_macros(VirtualMachine *vm);
 const char *get_std_header(const char *filename);
 const char *get_stdlib_reg_fn_name(const char *header);
@@ -1988,7 +1988,7 @@ void cc_parse_test_flags(VirtualMachine *vm, Token *src_tok,
                          CcTestFlagsDelta *out);
 
 // exec.c: shared infrastructure for spawning host toolchain processes
-// (cc/ar/ld), used by both -c=native (main.c) and --build (build.c).
+// (cc/ar/ld), used by both a native build (main.c) and --build (build.c).
 typedef struct {
     const char **data;
     int          len;
@@ -2005,7 +2005,7 @@ extern void (*cc_run_reap)(pid_t);
 int run_argv_quiet(char *const argv[]);
 
 // Host `-std=` ladder (#1053/#1073/#1187/#1218/#1273/#1274): shared by
-// -c=native (src/cccc/main.c) and --build native targets (src/cccc/build.c). See the
+// a native build (src/cccc/main.c) and --build native targets (src/cccc/build.c). See the
 // rationale comment above build_std_candidates() in src/core/exec.c.
 enum {
     CCCC_STD_PROBE_EXPLICIT   = 1 << 0, // user named --std=: never descend
@@ -2021,7 +2021,7 @@ const char *cccc_resolve_host_std(VirtualMachine *vm, const char *cc,
 void cccc_host_std_spellings(VirtualMachine *vm, int flags, char *buf,
                              size_t n);
 // Does `cc`, with no -std= forwarded at all, accept the C11 constructs the
-// -c=native serializer emits unconditionally? Memoized per cc.
+// a native build serializer emits unconditionally? Memoized per cc.
 bool cccc_host_default_has_c11(const char *cc);
 
 // Preprocess include/cccc/building.h; see cc_inject_build_header's

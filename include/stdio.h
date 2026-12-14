@@ -24,7 +24,7 @@
 /* the host's real `stdout` is a plain object/macro with no such loop. */
 /* __CCCC__ is defined unconditionally by CCCC's own preprocessor before any */
 /* header is read, so its absence here means a genuine host compiler is */
-/* reprocessing this file -- only possible during -c=native/-c=generated */
+/* reprocessing this file -- only possible during a native build/--lowered */
 /* serializer replay. */
 #ifdef __CCCC__
 

@@ -2810,7 +2810,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
             // handlers don't break this either: they dispatch at safe points
             // via cccc_call_guest_callback (nested vm_eval reentry) rather
             // than asynchronously preempting bytecode, so atomic_signal_fence
-            // needs no barrier here either. -c=native has no GIL and gets a
+            // needs no barrier here either. a native build has no GIL and gets a
             // real __atomic_thread_fence/__atomic_signal_fence instead (see
             // serialize_expr.c's ND_FENCE case) -- that backend is where this
             // matters. The order expression is still evaluated, since C

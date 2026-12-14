@@ -1,4 +1,4 @@
-// -c=native: lower a compiled program to C and build it with the host
+// a native build: lower a compiled program to C and build it with the host
 // compiler. Used by the command line and by RunNative.
 
 #include "internal.h"
@@ -100,7 +100,7 @@ static int write_lowered(VirtualMachine *vm, Obj *prog, const char *path,
 int cc_native_build(VirtualMachine *vm, Obj *prog, const CcNativeBuild *b) {
     if (!b->out) {
         fprintf(stderr,
-                "error: -c=native requires -o <file> (no output path given)\n");
+                "error: a native build requires -o <file> (no output path given)\n");
         return 1;
     }
 
@@ -118,7 +118,7 @@ int cc_native_build(VirtualMachine *vm, Obj *prog, const CcNativeBuild *b) {
             vm, NATIVE_STD_PROBE_FLAGS | CCCC_STD_PROBE_EXPLICIT, spellings,
             sizeof(spellings));
         fprintf(stderr,
-                "error: -c=native: --std=%s: the emitted C requires a C11 "
+                "error: a native build: --std=%s: the emitted C requires a C11 "
                 "host dialect and compiler '%s' accepts none of the -std= "
                 "spellings tried (%s)\n",
                 b->std, cc, spellings);
@@ -128,7 +128,7 @@ int cc_native_build(VirtualMachine *vm, Obj *prog, const CcNativeBuild *b) {
     if (!b->std && !cccc_resolve_host_std(vm, cc, NATIVE_STD_PROBE_FLAGS) &&
         !cccc_host_default_has_c11(cc)) {
         fprintf(stderr,
-                "error: -c=native: host compiler '%s' accepts no -std= "
+                "error: a native build: host compiler '%s' accepts no -std= "
                 "spelling of C11 or later, and its own default dialect does "
                 "not implement _Atomic/_Thread_local/_Static_assert/"
                 "_Alignas/_Complex, which the emitted C requires\n",

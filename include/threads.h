@@ -56,13 +56,13 @@ enum {
 /* call_once: #1088 -- this used to be a macro expanding to a plain
    `if (!*flag) { *flag = 1; func(); }`, safe only because the VM's GIL
    serialises bytecode execution. That expansion happens in CCCC's own
-   preprocessor, before either backend (VM cfunc dispatch or -c=native's
-   serializer) ever sees it, so a -c=native shim could never intercept it --
+   preprocessor, before either backend (VM cfunc dispatch or a native build's
+   serializer) ever sees it, so a a native build shim could never intercept it --
    the AST already holds the racy expansion with no record it started life
-   as call_once. Under -c=native's real parallelism two threads could both
+   as call_once. Under a native build's real parallelism two threads could both
    observe the flag unset and both run func(). Made a real function instead,
    backed by an atomic CAS on the flag on both backends (VM: wrap_call_once,
-   src/stdlib/pthread.c; -c=native: the threads_native_shims entry,
+   src/stdlib/pthread.c; a native build: the threads_native_shims entry,
    src/serialize.c) -- so it's race-free everywhere, not just under the GIL.
 
    #1183: the type itself is named __cccc_once_flag, with `once_flag`
@@ -70,7 +70,7 @@ enum {
    own <stdlib.h> (pulled in unconditionally by serialize_threads_shims for
    the call_once shim below) declares its own `once_flag` under any C11/GNU
    dialect (bits/types/once_flag.h, gated on __USE_ISOC11, which a plain
-   `-c=native` compile enables by default) -- a real `typedef struct
+   `a native build` compile enables by default) -- a real `typedef struct
    __once_flag {...} once_flag;` that collides outright with a same-named
    typedef of a different underlying type ("conflicting types for
    'once_flag'"). This #define is guest-side only: it's expanded away by
@@ -80,7 +80,7 @@ enum {
    shim text (src/core/serialize_shims.c), which spells the type
    __cccc_once_flag directly for the same reason.
 
-   NOTE: this #define/#undef pair is dropped from -c=native/-m's own
+   NOTE: this #define/#undef pair is dropped from a native build/-m's own
    auto-captured directive replay entirely (line_is_threads_h_private_alias_directive(),
    src/core/serialize_program.c) -- do not "fix" a leaked-macro collision here by
    adding a matching #undef right after call_once's prototype below. An
@@ -103,7 +103,7 @@ enum {
    function is privately named __cccc_call_once, with `call_once` aliased
    onto it -- see the VM-side registration (wrap_call_once,
    src/stdlib/pthread.c, registered under "__cccc_call_once") and the
-   -c=native shim (src/core/serialize_shims.c) for the matching rename. */
+   a native build shim (src/core/serialize_shims.c) for the matching rename. */
 typedef _Atomic int __cccc_once_flag;
 #define once_flag      __cccc_once_flag
 #define ONCE_FLAG_INIT 0

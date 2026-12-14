@@ -1,7 +1,7 @@
 // _BitInt(N) helpers for 64 < N <= 128, which is also what __int128 is. The VM
 // calls them for runtime arithmetic and the constant folder for global
 // initializers; both compute on the host's unsigned __int128. A wider
-// _BitInt is lowered by -c=native instead (src/stdlib/wide_bitint/runtime.c,
+// _BitInt is lowered by a native build instead (src/stdlib/wide_bitint/runtime.c,
 // shim text only) and is refused by the VM.
 //
 // Values are little-endian word arrays whose bits above `width` are zero. A

@@ -18,10 +18,10 @@
 */
 
 // Serialization: native-accessor/threads/uchar/posix-compat/
-// canonical-const accessor shims for -c=native output (#1150).
+// canonical-const accessor shims for a native build output (#1150).
 #include "serialize_internal.h"
 
-// -c=native support-shim text: one `CCCC_SHIM_<group>_<name>` string per chunk
+// a native build support-shim text: one `CCCC_SHIM_<group>_<name>` string per chunk
 // file under src/shims/, embedded by src/core/shim_table.c. Gating and
 // rationale for each shim stay here, next to the code that selects it.
 #include "shims.h"
@@ -35,7 +35,7 @@
 // globals (#736). That macro expansion happens during preprocessing,
 // before this backend ever runs, so the AST already contains a call to
 // e.g. __cccc_stdout() with no record that it started life as `stdout`.
-// Under -c=native the #901 fix correctly declines to serialize a
+// Under a native build the #901 fix correctly declines to serialize a
 // prototype for these (they're declared in CCCC's own header, not the
 // primary file, so #901's from_include check excludes them) -- but with
 // no prototype AND no definition, the generated call is entirely
@@ -209,7 +209,7 @@ void serialize_native_accessor_shims(FILE *f, Obj *prog) {
 }
 
 // Real definitions for the C11 <threads.h> family (thrd_*/mtx_*/cnd_*/tss_*/
-// call_once) under -c=native. <threads.h> is on is_cccc_supplied_only_header()
+// call_once) under a native build. <threads.h> is on is_cccc_supplied_only_header()
 // (preprocess.c), so its own #include is suppressed and its types are
 // re-derived. The functions are VM cfuncs (src/stdlib/pthread.c), which a
 // native binary cannot call.
@@ -513,7 +513,7 @@ void serialize_threads_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
     // guest thread can't even enter wrap_call_once until the winning
     // thread's own call (guest callback included) has already returned and
     // released the GIL, so the winner's func() is unconditionally done by
-    // the time any loser observes the flag. -c=native has no GIL, so a
+    // the time any loser observes the flag. a native build has no GIL, so a
     // losing thread reaching the two-state version could return, and a
     // caller relying on call_once to have initialized shared state before
     // proceeding (the standard idiom) would race -- caught by stress-
@@ -533,7 +533,7 @@ void serialize_threads_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
 // conversions (mbrtoc16/c16rtomb/mbrtoc32/c32rtomb, mbrtoc8/c8rtomb).
 // uchar.h is on is_cccc_supplied_only_header() (preprocess.c) like
 // threads.h -- its declarations are re-derived from CCCC's own
-// include/uchar.h, but until now no *definition* reached -c=native's
+// include/uchar.h, but until now no *definition* reached a native build's
 // output for any of the six, since they're VM cfuncs
 // (src/stdlib/wide.c) with nothing for a native binary to link against.
 //
@@ -719,7 +719,7 @@ void serialize_dlfcn_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
     fprintf(f, "\n");
 }
 
-// C23 <math.h> functions under -c=native: the shared runtime
+// C23 <math.h> functions under a native build: the shared runtime
 // (src/stdlib/c23_math/runtime.c) the VM also runs. Every guest call is
 // renamed to __cccc_native_<name> and the runtime is emitted on every host,
 // since host libms differ (macOS has none of these, glibc gained fmaximum in
@@ -764,7 +764,7 @@ void serialize_int_ub_shims(FILE *f) {
     fprintf(f, "%s\n", CCCC_SHIM_int_ub_div);
 }
 
-// C23 memory functions under -c=native: the shared runtime
+// C23 memory functions under a native build: the shared runtime
 // (src/stdlib/c23_mem/runtime.c) the VM also runs, emitted on every host since
 // macOS declares none of them and glibc only from 2.43.
 void serialize_c23_mem_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
@@ -780,7 +780,7 @@ void serialize_c23_mem_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
         fprintf(f, "%s\n", CCCC_SHIM_c23_mem_runtime);
 }
 
-// C23 strtol family "0b" prefix under -c=native: the shared runtime
+// C23 strtol family "0b" prefix under a native build: the shared runtime
 // (src/stdlib/c23_strtol/runtime.c) the VM also runs, emitted on every host
 // since libcs differ on the prefix (macOS and glibc before 2.38 reject it).
 // Also renames declarations from the host's own headers (--use-system-headers),
@@ -929,8 +929,8 @@ static void wide_bitint_scan_node(Node *node, WideBitintNeed *need,
 // (serialize_program.c), before serialize_type_defs_for_owner -- a struct
 // definition may itself contain a __cccc_biK member, so the typedef must
 // already be visible. Deliberately NOT gated on !generated_only: this is
-// language lowering, not a libc-accessor replacement, so -c=generated needs
-// it exactly as -c=native/-m do.
+// language lowering, not a libc-accessor replacement, so --lowered needs
+// it exactly as a native build/-m do.
 void serialize_wide_bitint_preamble(FILE *f, Obj *prog) {
     WideBitintNeed need = {0};
     WideBitintSeen seen = {0};

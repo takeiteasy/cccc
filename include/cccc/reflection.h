@@ -3209,7 +3209,7 @@ const char *__builtin_dump_ast_gen_to_string(Node *node);
  * @param ret The return type.
  * @details Use FnAddParam for parameters and PublishNode to expose it in
  * scope. A published prototype that never receives a body via FnSetBody
- * still appears in `-c=generated`/`-m` output as a bare declaration. */
+ * still appears in `--lowered`/`-m` output as a bare declaration. */
 #define FnPrototype(name, ret) __builtin_ast_function_prototype(name, ret)
 
 // Mode attribute registration for AST-generated functions.

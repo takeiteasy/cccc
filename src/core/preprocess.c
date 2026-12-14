@@ -364,7 +364,7 @@ static void push_emit_directive(VirtualMachine *vm, char *line, bool dedup) {
             // (e.g. a vendored single-header library's own `#include
             // "lib.h"`, re-included by a second TU that never repeats any
             // other directive) used to be a pure no-op here -- the first
-            // TU's position always won, permanently. -c=native/-m replay
+            // TU's position always won, permanently. a native build/-m replay
             // every captured directive into ONE accumulated macro
             // namespace, so if any #define/#undef was captured in between
             // (typically that second TU's own `#define FOO_IMPLEMENTATION`
@@ -719,7 +719,7 @@ char *find_cccc_bundled_header_path(VirtualMachine *vm, const char *basename) {
 // vm->compiler.primary_file (pinned to input_files[0] forever,
 // cc_preprocess/linker.c) the way they did before -- that mismatch is what
 // #1006 was about: a type or #include written in input_files[1..N] was
-// treated as "not written by the user" and dropped from -c=native/-m
+// treated as "not written by the user" and dropped from a native build/-m
 // output. Keyed by File.name, which new_file() (tokenize.c) sets to the
 // exact string main.c passed to cc_preprocess(), so a straight lookup is
 // sufficient -- no path canonicalization is attempted, matching
@@ -2973,7 +2973,7 @@ static char *resolve_embedded_relative_header(VirtualMachine *vm,
 //
 // #1031: not static -- src/core/serialize_type.c's type_layout_is_host_owned() also
 // needs this list, to exclude stdarg.h's va_list/setjmp.h's jmp_buf from
-// -c=native's general sizeof/_Alignof re-materialization. Those two
+// a native build's general sizeof/_Alignof re-materialization. Those two
 // deliberately use the opposite strategy from an ordinary from_include
 // type (widen CCCC's own layout to cover every supported host's real one,
 // so the *guest-folded* constant stays a safe upper bound on purpose --
@@ -2998,7 +2998,7 @@ bool is_compiler_owned_header(const char *name) {
 // header some platforms haven't shipped yet (stdbit.h, stdckdint.h,
 // threads.h, uchar.h), or a CCCC-specific extension header
 // with no standard name to collide with in the first place.
-// `-c=native`/`-m`/`-c=generated` auto-capture a plain #include and replay
+// `a native build`/`-m`/`--lowered` auto-capture a plain #include and replay
 // it verbatim into the generated C (see docs/headers.md) -- correct for a
 // header the host is expected to have, but for one of these it produces an
 // unresolvable "file not found" from the downstream compiler even though
@@ -3083,7 +3083,7 @@ char *search_include_paths(VirtualMachine *vm, char *filename, int filename_len,
             // std headers (e.g. a test harness's `-I./include`) -- record
             // it so cc_native_build() (native.c) forwards it demoted
             // (`-idirafter`) rather than as a plain `-I` that would shadow
-            // the real host headers -c=native needs.
+            // the real host headers a native build needs.
             if (is_std)
                 mark_cccc_bundled_include_dir(
                     vm, vm->compiler.include_paths.data[i]);
@@ -3435,7 +3435,7 @@ static void register_stdlib_for_header(VirtualMachine *vm,
 // two-spellings-one-file hazard: `path_is_captured()`'s plain strcmp()
 // against an un-canonicalized key let one TU's replayed #include register
 // under a spelling the other TU's check never matched, so the same header
-// got replayed twice under -c=generated ("typedef redefinition").
+// got replayed twice under --lowered ("typedef redefinition").
 static unsigned g_cwd_epoch;
 
 void cc_cwd_changed(void) {
@@ -5313,7 +5313,7 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
     // marked where the *directive* is written), there was previously no
     // marking at all for this attribute form, so a header reached only via
     // a plain `#include` -- never routed -- but containing its own
-    // `[[cccc::comptime]]` declarations replayed verbatim into -c=native
+    // `[[cccc::comptime]]` declarations replayed verbatim into a native build
     // output, and the host compiler choked on the comptime-only body text
     // past the (harmlessly ignored) unknown-attribute warning. `[[cccc::
     // test]]`/`build`/etc are deliberately not marked here -- those leave
@@ -7012,7 +7012,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
 
         // Directives inside a comptime or shared block are never valid to a
         // downstream system compiler, so their file can't be re-emitted as a
-        // raw #include for -c=native (see cc_native_build's re-emission
+        // raw #include for a native build (see cc_native_build's re-emission
         // filter).
         ComptimeCtxEntry *dir_ctx = ctx_top(vm);
         // A one-line include is an `#include` in a block that holds only it.
@@ -7047,9 +7047,9 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
 
         // Auto-capture: when not using --emit-only, record directives from any
         // command-line input file (not just input_files[0]) that are outside
-        // comptime blocks verbatim, so they appear in -c=generated output
+        // comptime blocks verbatim, so they appear in --lowered output
         // without needing [[cccc::emit]] annotations, and get replayed into
-        // -c=native/-m output for the host compiler.
+        // a native build/-m output for the host compiler.
         // Skip during the macro-compilation preprocessing pass (in_macro_mode)
         // since those token streams re-use primary_file pointers but are not
         // part of the user-visible source.
@@ -7090,14 +7090,14 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
         bool ac_transitive_capture = false;
         {
             ComptimeCtxEntry *_ac = dir_ctx;
-            // #1262: under -c=generated, an unrouted directive from a
+            // #1262: under --lowered, an unrouted directive from a
             // *non-primary* command-line input is not replayed. Additional
             // inputs there are comptime-support modules (their bodies are
             // forwarded into the comptime program by #1243, on demand) --
             // none of their runtime code reaches the serialized output, so
             // their own #include/#define scaffolding has no business in it
             // either, and a downstream `cc` should not need the extra -I to
-            // resolve a leaked quoted include. -c=native/-m are unaffected
+            // resolve a leaked quoted include. a native build/-m are unaffected
             // (the whole program is emitted there, so #1006's widening still
             // applies); a shared block still opts a directive in
             // from any file.
@@ -7173,7 +7173,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                        // #1297: the includer itself must not be one of
                        // CCCC's own bundled/cccc-only headers -- `#include
                        // <uchar.h>` replays to the *host's* uchar.h under
-                       // -c=native, whose own include graph is not CCCC's
+                       // a native build, whose own include graph is not CCCC's
                        // to vouch for (uchar.h -> "wchar.h" is the
                        // case) needs this exact exclusion to keep
                        // re-deriving/replaying as before). Mixed key convention
@@ -7274,7 +7274,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                     hashmap_put(&vm->compiler.url_to_path, cache_path,
                                 (void *)filename);
                     // #1313: register the fetched cache path so the
-                    // -c=native/-m/-c=generated replay loop
+                    // a native build/-m/--lowered replay loop
                     // (cc_serialize_program, serialize_program.c) can rewrite
                     // this directive to the on-disk cache entry instead of
                     // re-emitting the raw URL, which the host cc cannot
@@ -7421,7 +7421,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                         // early- returns on its #pragma once/include-guard
                         // check without reaching any registration of its own.
                         // The #include line is still replayed verbatim into
-                        // -c=generated output regardless (emit_directives,
+                        // --lowered output regardless (emit_directives,
                         // above), so path_is_captured() (serialize_type.c)
                         // needs to know this key is supplied by it -- otherwise
                         // serialize_type_defs_for_owner() re-derives the type's
@@ -7430,7 +7430,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                         //
                         // Deliberately NOT paired with a record_include_edge()
                         // call the way the two on-disk branches above are:
-                        // under -c=native/-c=generated the downstream compiler
+                        // under a native build/--lowered the downstream compiler
                         // opens the real system header, not CCCC's embedded
                         // copy, so a cc_file_is_cccc_only() closure computed
                         // over the embedded copy would answer a question about
@@ -8219,7 +8219,7 @@ void init_macros(VirtualMachine *vm) {
     define_macro(vm, "__STDC_UTF_32__", "1");
     // GCC's real __ATOMIC_* memory-order values, so a guest that compares them
     // sees what a real compiler gives. The VM runs every operation seq_cst;
-    // -c=native emits a constant order.
+    // a native build emits a constant order.
     define_macro(vm, "__ATOMIC_RELAXED", "0");
     define_macro(vm, "__ATOMIC_CONSUME", "1");
     define_macro(vm, "__ATOMIC_ACQUIRE", "2");

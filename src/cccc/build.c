@@ -1540,7 +1540,7 @@ static long long impl_build_host(long long ctx) {
 }
 // CcccPath: absolute path of the running cccc (#1133). A CcccExecutable target
 // uses it as its compiler automatically; this exposes it to a RunCustom command
-// that wants to invoke the same cccc (e.g. for -c=generated or -E). "" if
+// that wants to invoke the same cccc (e.g. for --lowered or -E). "" if
 // unresolved.
 static long long impl_build_cccc_path(long long ctx) {
     (void)ctx;
@@ -1596,7 +1596,7 @@ static long long impl_set_profile(long long t, long long p) {
     const char  *prof = (const char *)p;
     if (!tgt || !prof)
         return 0;
-    // #1133: a profile emits -g / -O2 / -Os as host-cc flags; -c=native has no
+    // #1133: a profile emits -g / -O2 / -Os as host-cc flags; a native build has no
     // pass-through for -g (it is warn-and-dropped) and the profile machinery is
     // all-or-nothing. A cccc target that wants optimisation passes -O<n> on the
     // cccc command line (forwarded from the CLI defaults).
@@ -1809,8 +1809,8 @@ Token *cc_inject_build_header(VirtualMachine *vm) {
 // Returns a newly-allocated string; caller must free.
 //
 // #1198: this used to fall through to cccc_find_native_cc() (CCCC_NATIVE_CC)
-// -- the same resolver -c=native uses for the GUEST host compiler -- so
-// setting CCCC_NATIVE_CC to exercise -c=native under a different compiler
+// -- the same resolver a native build uses for the GUEST host compiler -- so
+// setting CCCC_NATIVE_CC to exercise a native build under a different compiler
 // family (e.g. Homebrew gcc-16 on macOS) silently retargeted the compiler
 // that builds cccc's OWN object files too, which then failed to link.
 // cccc_find_build_cc() is a separate resolver reading its own CCCC_BUILD_CC
@@ -1895,10 +1895,10 @@ static void push_compile_flags(ArgVec *args, const Builder *ctx,
                                const BuildTarget *t, const char *cc,
                                StringArray *owned) {
     const CcNativeCompileArgs *d = ctx->defaults;
-    // #1274: route through the same probed ladder -c=native uses (#1073/
+    // #1274: route through the same probed ladder a native build uses (#1073/
     // #1187/#1218), restricted to alias spellings of the NAMED standard
     // only (no CCCC_STD_PROBE_PREFER_GNU, no CCCC_STD_PROBE_C11_FLOOR) --
-    // unlike -c=native's serializer output, a --build target compiles the
+    // unlike a native build's serializer output, a --build target compiles the
     // user's own source, so neither the "prefer GNU" nor the "C11 floor"
     // rationale applies here; the user's own c/gnu prefix and named
     // standard are honoured exactly, just with the c23-vs-c2x spelling
@@ -3367,7 +3367,7 @@ static int build_target(Builder *ctx, const char *cc, BuildTarget *t, int *step,
     // resolves to, and a target whose compiler honours none of the named
     // standard's spellings should fail cleanly here, not with a host-cc
     // parse error deep inside the first source file. Per-target, not
-    // process-fatal (unlike -c=native, a build graph has many targets and
+    // process-fatal (unlike a native build, a build graph has many targets and
     // --build-keep-going exists) -- this only fails the target the caller
     // already handles failure for via `rc`/`goto done` below.
     if (ctx->defaults && ctx->defaults->std_arg &&
@@ -3701,7 +3701,7 @@ static int run_graph_set(Builder *ctx, BuildTarget *const *only, int n_only) {
         return 1;
     }
 
-    // #1198: was cccc_find_native_cc() -- the -c=native guest-compiler
+    // #1198: was cccc_find_native_cc() -- the a native build guest-compiler
     // resolver, unrelated to --build. cccc_find_build_cc() reads its own
     // CCCC_BUILD_CC instead. This still resolves (and hard-fails on) a
     // global default even when every target already has its own

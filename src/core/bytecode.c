@@ -145,7 +145,7 @@ void cc_compile(VirtualMachine *vm, Obj *prog) {
     vm->compiler.globals = prog;
 
     // Generate bytecode from AST using new register-based codegen. The VM has
-    // no bytecode optimiser: -O<n> only affects -c=native, where it is
+    // no bytecode optimiser: -O<n> only affects a native build, where it is
     // forwarded to the host cc (#1159).
     GenArgs args = {vm, prog};
     cc_on_large_stack(vm, gen_adapter, &args);

@@ -1,6 +1,6 @@
 // C23 <math.h> functions absent from some host libms: exp10, the pi-scaled
 // trig family and the IEC 60559 interchange functions. Compiled into the VM
-// by src/stdlib/math.c and emitted verbatim as -c=native/-m shim text, so
+// by src/stdlib/math.c and emitted verbatim as a native build/-m shim text, so
 // both run the same code. Guest calls are renamed to __cccc_native_<name>.
 //
 // The text never includes <math.h> and only uses math through __builtin_*:

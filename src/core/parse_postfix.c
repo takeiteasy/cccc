@@ -435,7 +435,7 @@ static FpWidth fpclass_width(Node *arg) {
 }
 
 // The classification function for one width, declared in the program on first
-// use so that -c=native emits its shim.
+// use so that a native build emits its shim.
 static Obj *fpclass_function(VirtualMachine *vm, FpClass row, FpWidth width) {
     char *name = arena_format(vm, "__cccc_%s_%c", fpclass_builtin_name(row),
                               "fdl"[width]);
@@ -740,7 +740,7 @@ static Node *new_inc_dec(VirtualMachine *vm, Node *node, Token *tok,
         return rmw;
     Node *cast = new_cast(vm, new_add(vm, rmw, new_num(vm, -addend, tok), tok),
                           unqualified(vm, node->ty));
-    // #1235: let the -c=native serializer recognise this shape and drop the
+    // #1235: let the a native build serializer recognise this shape and drop the
     // dead `+ -addend` value-reconstruction term in a discard context.
     cast->is_inc_dec_result = true;
     return cast;
@@ -2396,7 +2396,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
     // stamped with enough annotation (Node.va_form et al, src/cccc.h) for
     // the serializer (src/core/serialize_stmt.c/src/serialize_expr.c) to
     // print the real host <stdarg.h> form instead of walking `impl`'s
-    // VM-internal subtree under -c=native. Never reached directly from
+    // VM-internal subtree under a native build. Never reached directly from
     // user source -- only from these four macros' own expansion -- so no
     // diagnostic-quality error text is needed for malformed input.
     if (equal(tok, "__cccc_va_named_count") ||
@@ -2532,7 +2532,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
     // Every memory-order argument is parsed as a full assignment expression
     // (not const_expr -- C11 makes these functions, matching the reasoning
     // on __builtin_atomic_thread_fence just above). A constant order is kept
-    // on the node for the -c=native serializer; a computed one, and the VM,
+    // on the node for the a native build serializer; a computed one, and the VM,
     // are seq_cst, which is never weaker than any order a caller can request.
     if (equal(tok, "__atomic_load_n")) {
         Node *node = new_node(vm, ND_ALOAD, tok);
@@ -2571,7 +2571,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
     if (equal(tok, "__atomic_compare_exchange_n")) {
         // (obj, *expected, desired, weak, order_success, order_failure) ->
         // bool. The VM's CAS never fails spuriously, so weak is strong there;
-        // -c=native emits the recorded flag and orders.
+        // a native build emits the recorded flag and orders.
         Node *node     = new_node(vm, ND_CAS, tok);
         tok            = skip(vm, tok->next, "(");
         node_atom_mut(vm, node)->cas_addr = assign(vm, &tok, tok);
@@ -3595,13 +3595,13 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
             // compiled fine on the VM (an implicit call resolves as an FFI
             // symbol at codegen with no declaration needed at all -- see
             // find_ffi_function()/ffi_index_for_callee(), src/codegen_
-            // regalloc.c), but -c=native intentionally never emits a
+            // regalloc.c), but a native build intentionally never emits a
             // prototype for the guessed `int f(...)` signature (see the
             // obj->is_implicit skip in cc_serialize_program(), src/
             // serialize_program.c) since it could conflict with a real one
             // from a replayed header -- so the generated C referenced an
             // undeclared function and the host compiler rejected it. Under
-            // -c=native the same divergence exists even at --std=c89: the
+            // a native build the same divergence exists even at --std=c89: the
             // synthesized signature is still never emitted, so the host
             // compiler still fails, just with cccc's own message.
             if (vm->compiler.c_std >= CCCC_STD_C99 ||

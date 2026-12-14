@@ -197,8 +197,11 @@ static void usage(const char *argv0, int exit_code) {
     printf("CCCC: Comprehensive C Compensation Compiler\n");
     printf("https://github.com/takeiteasy/cccc\n\n");
     printf("Usage: %s [command] [options] file...\n\n", argv0);
+    printf("A bare invocation is a cc drop-in: it builds a native executable\n"
+           "(./a.out, or -o). -c writes an object file, -S assembly and\n"
+           "--lowered lowered C.\n\n");
     printf("Commands:\n");
-    printf("\trun      Run main() in the VM\n");
+    printf("\trun      Run main() in the VM (program arguments follow --)\n");
     printf("\ttest     Run [[cccc::test]] functions\n");
     printf("\tdebug    Run main() under the interactive debugger\n");
     printf("\tbuild    Run a build script (same as --build)\n");
@@ -213,7 +216,7 @@ static void usage(const char *argv0, int exit_code) {
     printf("\t-L/--library-path <path> Add <path> to dynamic library search "
            "paths\n");
     printf("\t-l/--library <name>      Link dynamic library by name or path\n");
-    printf("\t   --link-arg <arg>      With -c=native: pass <arg> verbatim to "
+    printf("\t   --link-arg <arg>      Pass <arg> verbatim to "
            "the host cc link line (repeatable; e.g. -framework X, a .o)\n");
 #ifdef CCCC_HAS_CURL
     printf("\t   --url-cache-dir <path> Directory for caching #include/#embed "
@@ -242,33 +245,15 @@ static void usage(const char *argv0, int exit_code) {
            "declarations "
            "as JSON (for FFI wrapper generation)\n");
     printf("\t-X/--no-preprocess       Disable preprocessing step\n");
-    printf("\t-S/--no-stdlib           Do not link standard library\n");
-    printf("\t-c[FMT]/--compile[=FMT]  Compile only; do not execute. FMT: "
-           "native (default), "
-           "object, generated\n");
-    printf("\t                         native: build a native executable via "
-           "CCCC_NATIVE_CC\n");
-    printf("\t                                 (cc, clang, or gcc); writes to "
-           "-o file, or ./a.out\n");
-    printf("\t                                 if -o omitted\n");
-    printf("\t                         object: like native but stop before "
-           "linking; writes\n");
-    printf("\t                                 to -o file, or <input>.o "
-           "(-o required for\n");
-    printf("\t                                 several inputs); -l/-L/"
-           "--link-arg are rejected\n");
-    printf("\t                         generated: serialize the runtime TU + "
-           "macro-generated\n");
-    printf("\t                                    objects to C; writes to -o "
-           "file, or ./a.gen.c\n");
-    printf("\t                                    if -o omitted\n");
-    printf("\t                         Aliases: native=n, object=obj=o, "
-           "generated=gen=g. Use\n");
-    printf("\t                         -cnative or --compile=native (short "
-           "form must be\n");
-    printf("\t                         attached; long form may use '=' or "
-           "separate arg).\n");
-    printf("\t   --deps-file=PATH      With -c=native/-m/--lowered: write a "
+    printf("\t   --no-stdlib           Do not link standard library\n");
+    printf("\t-c/--compile             Write an object file (<input>.o, or -o) "
+           "and do not link\n");
+    printf("\t-S/--assembly            Write host assembly (<input>.s, or -o)\n");
+    printf("\t   --lowered             Write the program as lowered C (./a.gen.c, "
+           "or -o)\n");
+    printf("\t-g/--debug-info          Pass -g to the host compiler\n");
+    printf("\t-s/--strip               Pass -s to the host linker\n");
+    printf("\t   --deps-file=PATH      With a compile, -m or --lowered: write a "
            "make-style\n");
     printf(
         "\t                         dependency rule (`out: sources + resolved "
@@ -278,16 +263,16 @@ static void usage(const char *argv0, int exit_code) {
     printf("\t   --test-run[=LEVEL]    Run the program under the VM first "
            "(LEVEL: none, basic,\n");
     printf("\t                         standard or max (default), or 0-3); "
-           "compile with -c=native\n");
+           "compile natively\n");
     printf("\t                         only if it runs clean.\n");
-    printf("\t-o/--out <file>          Output file. For -c=native, defaults to "
+    printf("\t-o/--out <file>          Output file. For a native build, defaults to "
            "./a.out if omitted.\n");
     printf("\t                         For --lowered, defaults to "
            "./a.gen.c if omitted.\n");
-    printf("\t-d/--disassemble         Disassemble compiled bytecode to "
+    printf("\t-d/--disassemble         Disassemble compiled bytecode (cccc run) to "
            "stdout\n");
     printf("\t-v/--verbose             Enable debug logging\n");
-    printf("\t-g/--debug               Enable interactive debugger\n");
+    printf("\t   --debug               Start the interactive debugger (cccc debug)\n");
     printf("\t   --no-debug-on-crash   Disable auto-drop into debugger on "
            "crash (for test harnesses)\n");
     printf("\t   --prelude <header>    #include \"header\" ahead of each input "
@@ -302,8 +287,6 @@ static void usage(const char *argv0, int exit_code) {
            "included, and print a report\n");
     printf("\t                         Combine with --json to also dump the "
            "profile as JSON to stdout\n");
-    printf("\t                         (stderr under -c=native, "
-           "--lowered, -m)\n");
     printf("\nTest Options (cccc test):\n");
     printf("\t   --native              Serialize the harness, build it with "
            "CCCC_NATIVE_CC and run\n");
@@ -325,7 +308,7 @@ static void usage(const char *argv0, int exit_code) {
     printf("\t                         [[cccc::test(timeout = ms)]])\n");
     printf("\t   --test-format=FMT     Output format for test results: tap "
            "(default), plain, json\n");
-    printf("\t   --no-emit-tests       -c=native/--lowered: drop "
+    printf("\t   --no-emit-tests       A native build or --lowered: drop "
            "[[cccc::test]] bodies from the\n");
     printf("\t                         output instead of emitting them "
            "inert\n");
@@ -362,7 +345,7 @@ static void usage(const char *argv0, int exit_code) {
            "(e.g. aarch64-linux-gnu-gcc)\n");
     printf("\t                         Env equivalent: CCCC_BUILD_CC (else "
            "cc/clang/gcc PATH search --\n");
-    printf("\t                         separate from -c=native's own "
+    printf("\t                         separate from a native build's own "
            "CCCC_NATIVE_CC)\n");
     printf("\t   --build-cache[=PATH]  Enable incremental builds: "
            "mtime+content-hash cache.\n");
@@ -398,7 +381,8 @@ static void usage(const char *argv0, int exit_code) {
     printf("\t-Wextra             Enable extra warning categories\n");
     printf("\t-W<name>            Enable a warning category\n");
     printf("\t-Wno-<name>         Disable a warning category\n");
-    printf("\t-w/--Werror         Treat enabled warnings as errors\n");
+    printf("\t-w/--no-warnings    Silence every warning\n");
+    printf("\t   --Werror         Treat enabled warnings as errors\n");
     printf("\t-Werror=<name>      Treat one warning category as an error\n");
     printf("\t-Wno-error=<name>   Do not promote one warning category\n");
     printf("\t-T/--thread-safety           Threading safety diagnostics: race "
@@ -411,7 +395,7 @@ static void usage(const char *argv0, int exit_code) {
            "instead (not with -1..-3\n");
     printf("\t                             or a detector that needs the "
            "heap)\n");
-    printf("\nSafety (VM only):\n");
+    printf("\nSafety (cccc run, debug and test):\n");
     printf("\t-0..-3                      Safety level: none, basic, "
            "standard, max (-1 and up\n");
     printf("\t                             also use the VM heap)\n");
@@ -464,7 +448,7 @@ static void usage(const char *argv0, int exit_code) {
     printf("\t-fms-extensions      A tagged or typedef'd struct with no member "
            "name is a\n\t                     member\n");
     printf(
-        "\t-s/--std=<std>       Select C language standard (default: gnu23)\n");
+        "\t   --std=<std>       Select C language standard (default: gnu23)\n");
     printf("\t                     Supported: c89/c90, c99, c11, c17/c18, "
            "c23/c2x\n");
     printf("\t                     GNU variants: gnu89/gnu90, gnu99, gnu11, "
@@ -483,14 +467,14 @@ static void usage(const char *argv0, int exit_code) {
            "expansion (default: 256, 0=unlimited)\n");
     printf(
         "\t-n/--max-errors=N             Cap diagnostics at N (default: 20)\n");
-    printf("\t-C/--no-comptime              Skip the comptime/macro phase "
+    printf("\t   --no-comptime              Skip the comptime/macro phase "
            "entirely (for\n");
     printf("\t                              large TUs that don't use "
            "[[cccc::comptime]])\n");
     printf("\nOptimization:\n");
     printf("\t-O/--optimize[=LEVEL]        No effect in VM mode (the VM does "
            "not optimise).\n");
-    printf("\t                             Under -c=native it is forwarded "
+    printf("\t                             Under a native build it is forwarded "
            "verbatim as -O<n>\n");
     printf("\t                             to the host cc. LEVEL: 0..4.\n");
     printf("\t--trap-fp-divzero            Abort on float division by zero "
@@ -1003,9 +987,9 @@ int main(int argc, const char *argv[]) {
     uint32_t test_run_flags        = 0; // safety bits for the --test-run smoke run
     bool debug_info = false, strip_binary = false, asm_only = false;
     bool no_warnings = false, keep_comments = false;
-    int native_object = 0; // -c=object: native compile, stop before linking
+    int native_object = 0; // -c: native compile, stop before linking
     int compile_only = 0; // -c (set whenever -c/--compile is given; semantics:
-                          //   "compile, do not execute". -c=native hands off to
+                          //   "compile, do not execute". a native build hands off to
                           //   the system compiler.)
     int      max_errors         = 20; // --max-errors (default: 20)
     bool     max_errors_on_cli  = false;
@@ -1021,7 +1005,7 @@ int main(int argc, const char *argv[]) {
     int    repl_mode             = 0;  // cccc repl
     char **preludes              = NULL; // --prelude[-std], as #include
     int    preludes_count        = 0;
-    int opt_level = 0; // -O<n>: VM no-op; forwarded to host cc under -c=native
+    int opt_level = 0; // -O<n>: VM no-op; forwarded to host cc under a native build
     int asm_passthru                      = 0;    // --asm-passthru
     const char  *std_arg                  = NULL; // --std=<standard>
     const char **ffi_allow_args           = NULL;
@@ -1048,7 +1032,7 @@ int main(int argc, const char *argv[]) {
     int         testing_mode  = 0; // cccc test
     const char *test_only_opt = NULL; // last test-only option on the command line
     // --testing[=vm|native]: bare -t/--testing defaults to VM (today's
-    // behaviour, unchanged); =native drives a serialized-harness -c=native
+    // behaviour, unchanged); =native drives a serialized-harness a native build
     // round-trip (#1033).
     enum {
         TESTING_BACKEND_VM,
@@ -1392,7 +1376,7 @@ int main(int argc, const char *argv[]) {
             case 'O':  // --optimize / -O (also matches --optimize via
                        // long_options)
                 // The VM has no bytecode optimiser. -O<n> is accepted and,
-                // under -c=native, forwarded verbatim to the host cc (#1159);
+                // under a native build, forwarded verbatim to the host cc (#1159);
                 // in plain VM mode it is a no-op (a warning is emitted later,
                 // once the compile mode is known).
                 if (optarg == NULL) {
@@ -1845,7 +1829,7 @@ int main(int argc, const char *argv[]) {
          testing_backend == TESTING_BACKEND_NATIVE || preprocess_only ||
          dump_expanded_only || print_tokens || output_ffi_decls || dump_ast)) {
         fprintf(stderr, "error: cccc run runs the program in the VM; it "
-                        "cannot be combined with --repl, --build, --testing, "
+                        "cannot be combined with repl, --build, test, "
                         "--test-run, -c, -E, -m, -p, --ast or -J\n");
         usage(argv[0], 1);
     }
@@ -1857,7 +1841,7 @@ int main(int argc, const char *argv[]) {
             preprocess_only || dump_expanded_only || print_tokens ||
             output_json || output_ffi_decls || dump_ast) {
             fprintf(stderr, "error: --test-run cannot be combined with "
-                            "--repl, --build, --testing, -d, -E, -m, --ast, "
+                            "repl, --build, test, -d, -E, -m, --ast, "
                             "-j, -J, or other output modes\n");
             usage(argv[0], 1);
         }
@@ -1879,7 +1863,7 @@ int main(int argc, const char *argv[]) {
     if (testing_backend == TESTING_BACKEND_NATIVE) {
         // cccc test --native serializes the [[cccc::test]] harness itself and
         // hands off to the host toolchain (#1033) -- it's a compile-then-run
-        // pipeline in the same spirit as -c=native, not the
+        // pipeline in the same spirit as a native build, not the
         // in-process cc_run_tests path cccc test uses.
         if (build_mode || repl_mode ||
             (compile_format != COMPILE_NONE &&
@@ -1959,7 +1943,7 @@ int main(int argc, const char *argv[]) {
             vm_profile) {
             fprintf(stderr,
                     "error: --repl cannot be combined with --build, --testing, "
-                    "-c (incl. -c=native), -d, "
+                    "-c, -d, "
                     "-E, -m, --ast, --vm-profile, or other output modes\n");
             usage(argv[0], 1);
         }
@@ -1993,58 +1977,58 @@ int main(int argc, const char *argv[]) {
     // read by src/cccc/build.c to invalidate a CcccExecutable's cache. `dump_
     // expanded_only` covers both -m and --lowered.
     if (deps_file && compile_format != COMPILE_NATIVE && !dump_expanded_only) {
-        fprintf(stderr, "error: --deps-file requires -c=native, -m, or "
+        fprintf(stderr, "error: --deps-file requires a native build, -m, or "
                         "--lowered\n");
         usage(argv[0], 1);
     }
 
     if (link_args_count && compile_format != COMPILE_NATIVE) {
-        fprintf(stderr, "error: --link-arg requires -c=native\n");
+        fprintf(stderr, "error: --link-arg requires a native build\n");
         usage(argv[0], 1);
     }
 
     if (compile_format == COMPILE_NATIVE) {
         if (preprocess_only || dump_expanded_only || print_tokens ||
             output_json || output_ffi_decls || dump_ast) {
-            fprintf(stderr, "error: -c=native cannot be combined with frontend "
+            fprintf(stderr, "error: a native build cannot be combined with frontend "
                             "output modes\n");
             usage(argv[0], 1);
         }
-        // #1159: -O<n> under -c=native does not mean "optimise CCCC's own
+        // #1159: -O<n> under a native build does not mean "optimise CCCC's own
         // bytecode" (there is none) -- cc_native_build() forwards it to the
         // host cc as the level to build with. -d/--entry stay rejected: they
         // only make sense against the VM's own pipeline.
         if (disassemble || entry_name) {
-            fprintf(stderr, "error: -c=native cannot be combined with VM "
+            fprintf(stderr, "error: a native build cannot be combined with VM "
                             "bytecode options\n");
             usage(argv[0], 1);
         }
-        // -c=native hands off to the host toolchain and cannot enforce the
+        // a native build hands off to the host toolchain and cannot enforce the
         // VM-only flags -- warn and drop the bits instead of refusing.
         if (!test_run_mode)
             flags = strip_vm_flags(flags);
         if (ffi_allow_args_count || ffi_deny_args_count || disable_all_ffi ||
             ffi_errors_fatal || enable_ffi_type_checking) {
-            fprintf(stderr, "error: -c=native cannot be combined with CCCC FFI "
+            fprintf(stderr, "error: a native build cannot be combined with CCCC FFI "
                             "policy options\n");
             usage(argv[0], 1);
         }
         if (native_object) {
             if (test_run_mode || testing_backend == TESTING_BACKEND_NATIVE) {
-                fprintf(stderr, "error: -c=object produces no executable; it "
+                fprintf(stderr, "error: -c produces no executable; it "
                                 "cannot be combined with --test-run or "
                                 "cccc test --native\n");
                 usage(argv[0], 1);
             }
             if (libs_count || lib_paths_count || link_args_count) {
-                fprintf(stderr, "error: -c=object does not link; -l, -L and "
+                fprintf(stderr, "error: -c does not link; -l, -L and "
                                 "--link-arg are not allowed\n");
                 usage(argv[0], 1);
             }
             if (!out_file &&
                 (input_files_count > 1 ||
                  (input_files_count == 1 && !strcmp(input_files[0], "-")))) {
-                fprintf(stderr, "error: -c=object with several inputs or stdin "
+                fprintf(stderr, "error: -c with several inputs or stdin "
                                 "requires -o\n");
                 usage(argv[0], 1);
             }
@@ -2068,13 +2052,13 @@ int main(int argc, const char *argv[]) {
             }
             out_file_is_tmp = true;
         } else if (!out_file) {
-            // Match cc/clang/gcc's a.out convention: -c=native with no -o
+            // Match cc/clang/gcc's a.out convention: a native build with no -o
             // builds ./a.out instead of erroring.
             out_file = strdup("a.out");
         }
     }
 
-    // Dropped before parse, as for -c=native.
+    // Dropped before parse, as for a native build.
     if (dump_expanded_only)
         flags = strip_vm_flags(flags);
 
@@ -2102,7 +2086,7 @@ int main(int argc, const char *argv[]) {
     vm.compiler.cli_flags_mask          = cli_flags_mask;
     cc_safety_seed_canary(&vm);
     vm.compiler.vm_flags_ignored_in =
-        compile_format == COMPILE_NATIVE ? "-c=native"
+        compile_format == COMPILE_NATIVE ? "native"
         : dump_expanded_only ? (emit_generated_only ? "--lowered" : "-m")
                              : NULL;
     // As GCC/clang: -O1 and above define __OPTIMIZE__.
@@ -2231,14 +2215,14 @@ int main(int argc, const char *argv[]) {
     }
 
     // Optimisation level. The VM has no bytecode optimiser: -O<n> only has an
-    // effect under -c=native, where it is forwarded verbatim to the host cc
+    // effect under a native build, where it is forwarded verbatim to the host cc
     // (#1159). In plain VM mode it only defines __OPTIMIZE__; warn once so
     // the user is not surprised. The warning is suppressed under --testing because
     // a test's CCCC_FLAGS carries -O for the native round-trip leg on purpose.
     if (opt_level != 0 && compile_format != COMPILE_NATIVE && !testing_mode)
         fprintf(stderr,
                 "warning: -O%d only defines __OPTIMIZE__ in VM mode (the VM "
-                "does not optimise); use -c=native for host -O\n",
+                "does not optimise); use a native build for host -O\n",
                 opt_level);
     if (macro_recursion_limit >= 0)
         vm.compiler.macro_recursion_limit = macro_recursion_limit;
@@ -2446,7 +2430,7 @@ int main(int argc, const char *argv[]) {
     // If -m/--dump-expanded (or --lowered) is set, output
     // macro-expanded/serialized source and exit.
     if (dump_expanded_only) {
-        // --lowered defaults its output file the same way -c=native
+        // --lowered defaults its output file the same way a native build
         // does (a.out), unlike plain -m which still falls back to stdout
         // when -o is omitted (#936).
         if (compile_format == COMPILE_GENERATED && !out_file)
@@ -2468,7 +2452,7 @@ int main(int argc, const char *argv[]) {
         // earlier TU than the one holding the initializer was reported as
         // an unresolved relocation even though it's really just not merged
         // in yet. Mirrors bytecode.c's own `vm->compiler.globals = prog`
-        // assignment (the -c=native path, which runs cc_compile() first
+        // assignment (the a native build path, which runs cc_compile() first
         // and already sees the merged list) for the same reason.
         vm.compiler.globals = merged_prog;
         cc_serialize_program(f, &vm, merged_prog, emit_generated_only, false,
@@ -2498,7 +2482,7 @@ int main(int argc, const char *argv[]) {
     }
 
     // Merge libraries requested via #pragma cccc link(...) into the
-    // -l/--library list (#357), so they get FFI-resolved (and, for -c=native,
+    // -l/--library list (#357), so they get FFI-resolved (and, for a native build,
     // linked) the same as -l. Copies are made so `libs[]` and
     // vm.compiler.pragma_link_libs each own their own strings (both are freed
     // independently at cleanup).
@@ -2601,7 +2585,7 @@ int main(int argc, const char *argv[]) {
 
     // -c/--compile: hand off to native (or serialize generated C) and exit.
     // This runs BEFORE the legacy bare "-o with no -c" error branch below so
-    // -c=native can short-circuit out of the VM runtime path. The order is
+    // a native build can short-circuit out of the VM runtime path. The order is
     // also the fix for ticket #300: previously `compile_only` short-circuited
     // at `goto BAIL;` before that branch, silently swallowing `-c -o <file>`.
     // cccc test --native skips cc_run_tests entirely -- there's no in-process
@@ -2762,7 +2746,7 @@ int main(int argc, const char *argv[]) {
             }
             vm.compiler.test_format = test_format;
         }
-        // -c=native defaults out_file to "a.out" above, so exe_path is
+        // a native build defaults out_file to "a.out" above, so exe_path is
         // always a non-NULL path here.
         CcNativeBuild native = {
             .out           = out_file,
@@ -2847,12 +2831,10 @@ int main(int argc, const char *argv[]) {
     }
 
     if (out_file) {
-        // -o with no -c/--compile format has no artifact left to write --
-        // on-disk bytecode output was removed. Use -c=native (or
-        // --lowered) to produce a file.
-        fprintf(stderr,
-                "error: -o requires -c/--compile (native or generated); "
-                "plain -o with no compile format has nothing to write\n");
+        // The VM modes write no artifact, so -o has nothing to name.
+        fprintf(stderr, "error: -o needs a bare compile, -c, -S or --lowered; "
+                        "cccc %s writes no file\n",
+                sub == SUB_COMPILE ? "-E/-m/-a/-p/-J" : subcommands[sub - 1].name);
         exit_code = 1;
         goto BAIL;
     }

@@ -228,7 +228,7 @@ static const char *get_unary_op_str(NodeKind kind) {
 // still-bogus pointer-typed cast unstripped: `(char *)x + (char *)(offset)`,
 // an "invalid operands" error on two `char *`s (confirmed: reproduces with
 // no cccc source involved at all, any `(char *)an_int_expr + offsetof(...)`
-// pattern under -c=native).
+// pattern under a native build).
 static Node *strip_casts(Node *n) {
     if (n && n->kind == ND_CAST && n->lhs)
         n = n->lhs;
@@ -305,7 +305,7 @@ static bool shift_needs_vm_rule(Node *node) {
              count->val < ty->size * 8);
 }
 
-// An integer division whose divisor may be zero or -1. -c=generated output
+// An integer division whose divisor may be zero or -1. --lowered output
 // has no shim to call.
 static bool division_needs_vm_rule(SerializeContext *ctx, Node *node) {
     if ((node->kind != ND_DIV && node->kind != ND_MOD) || ctx->generated_only)
@@ -1943,7 +1943,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                 // precision out-of-band in wide_digits/wide_base (cccc.h) --
                 // node->val alone is truncated to 64 bits by the tokenizer
                 // (tokenize.c). Only the VM path previously consumed
-                // wide_digits (codegen_expr.c); this arm is the -m/-c=native
+                // wide_digits (codegen_expr.c); this arm is the -m/a native build
                 // counterpart. bit_width > 128 doesn't reach here:
                 // serialize_wide_bitint_expr() handles it first.
                 unsigned __int128 v = decode_wide_digits(
@@ -2323,7 +2323,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             // #1035: include/fenv.h's FE_DFL_ENV sentinel is spelled
             // `((const fenv_t *)-1)` -- a value src/stdlib/fenv.c's wrap_fe*()
             // functions recognize and substitute the real host FE_DFL_ENV for
-            // under the VM, but under -c=native the literal -1 pointer reaches
+            // under the VM, but under a native build the literal -1 pointer reaches
             // the real host libm directly and gets dereferenced (SIGSEGV). The
             // generated C's own re-included <fenv.h> falls through to the
             // host's real header via #include_next (see that file's own
@@ -2577,7 +2577,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             // table it reads exists natively, so there is nothing to lower to
             // -- reject here rather than emit a call the host compiler rejects
             // by its internal name. Deliberately not rejected at parse time
-            // (primary(), parse.c): under -c=generated only *generated* code is
+            // (primary(), parse.c): under --lowered only *generated* code is
             // serialized, and a __builtin_pc_* call in VM-only code is legal
             // there.
             if (node->lhs && node->lhs->kind == ND_VAR && node->lhs->var) {
@@ -3288,7 +3288,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             // function ever runs -- ND_MACRO_CALL is compiled away by
             // compile_all_macros/cc_eager_expand_macro_call during
             // cc_expand_macros (main.c), which always runs ahead of the
-            // -m/-c=native/-c=generated serialization pass, and the one path
+            // -m/a native build/--lowered serialization pass, and the one path
             // that could defer one into a global initializer
             // (has_pending_macro_init, parse.c) is resolved to concrete .data
             // bytes by cc_finalize_macro_gvar_inits, also inside
@@ -3334,7 +3334,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
 }
 
 // #1124: does `ty` need an explicit width mask after a value-producing
-// operation under -c=native/-m? serialize_type's TY_BITINT case (above)
+// operation under a native build/-m? serialize_type's TY_BITINT case (above)
 // picks a container purely from ty->size -- signed char/short/int/long/
 // __int128 -- and nowhere re-masks a computed value back down to
 // ty->bit_width the way the VM's own emit_bitint_trunc

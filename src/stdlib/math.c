@@ -73,7 +73,7 @@ static float cccc___nextafterf16(float a, float b) {
     return f16_out(cccc_f16_to_double(h));
 }
 
-// C23 functions shared with -c=native output (see c23_math/runtime.c). The
+// C23 functions shared with a native build output (see c23_math/runtime.c). The
 // VM passes pointers as long long, models long double as double and reads a
 // full 64-bit return, so pointer-taking and int-returning entries need these
 // adapters; the rest are registered directly.

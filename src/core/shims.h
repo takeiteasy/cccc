@@ -1,4 +1,4 @@
-// shims.h -- the -c=native support shims.
+// shims.h -- the a native build support shims.
 //
 // Each shim is a chunk of C under src/shims/<group>/<name>.c (never compiled
 // by cccc itself), embedded into the binary by src/core/shim_table.c as

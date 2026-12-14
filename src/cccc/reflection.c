@@ -1871,8 +1871,8 @@ Node *__builtin_ast_string_literal(const char *str) {
     // new_string_literal() (parse.c), for a literal written directly in
     // source. This is the reflection API's programmatic equivalent -- same
     // contract (raw string bytes in init_data), so it needs the same flag,
-    // or the serializer's `-c=generated` path (which doesn't run the
-    // -m/-c=native-only rename_anon_globals pre-pass) treats it as an
+    // or the serializer's `--lowered` path (which doesn't run the
+    // -m/a native build-only rename_anon_globals pre-pass) treats it as an
     // unrecognized dotted name instead of inlining it as string text.
     var->is_string_literal = true;
 
@@ -2753,9 +2753,9 @@ static Node *make_gvar_compound_literal(VirtualMachine *vm, Type *ty,
                                         Node **inits, int n) {
     Obj *var       = reflect_new_anon_gvar(vm, ty);
     var->is_static = true;
-    // #928: mark this reachable via the -c=generated emit-event walk
+    // #928: mark this reachable via the --lowered emit-event walk
     // (cc_record_emit_object, emit_events.c) the same way MakeFunction/MakeGlobalVar
-    // are -- without this, -c=generated never emits a definition for the anon
+    // are -- without this, --lowered never emits a definition for the anon
     // gvar this node references.
     var->is_macro_generated = true;
 
@@ -2892,7 +2892,7 @@ Node *__builtin_ast_init_struct(Type *ty, const char **fields, Node **values,
         Obj *var       = reflect_new_anon_gvar(vm, ty);
         var->is_static = true;
         // #928: see make_gvar_compound_literal()'s identical comment --
-        // needed so the -c=generated emit-event walk ever emits a definition
+        // needed so the --lowered emit-event walk ever emits a definition
         // for this.
         var->is_macro_generated = true;
         char *buf = arena_alloc(&vm->compiler.parser_arena, ty->size);
@@ -3278,7 +3278,7 @@ static void relink_orphan_block_parents(VirtualMachine *vm, Node *node,
         // adopts this body onto a generated fn, here). Propagate it so the
         // block's own definition is recorded as an emit event
         // (cc_record_emit_object, emit_events.c) the same way MakeFunction/
-        // PublishNode does -- otherwise -c=generated silently drops the
+        // PublishNode does -- otherwise --lowered silently drops the
         // lifted function's body while still emitting calls to it.
         // Recurse into the block's own body (not reached by the generic
         // node->body walk below -- that field holds the *block literal
@@ -5817,7 +5817,7 @@ static void reflect_push_tag_scope(VirtualMachine *vm, const char *name,
     rec->is_tag   = true;
     // #891: comptime/reflection-synthesized -- no primary-file token to
     // check provenance against, and it must never be silently dropped from
-    // -c=native / -M output the way a header-sourced type now is.
+    // a native build / -M output the way a header-sourced type now is.
     rec->always_emit        = true;
     rec->next               = vm->compiler.type_names;
     vm->compiler.type_names = rec;

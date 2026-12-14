@@ -1293,7 +1293,7 @@ void cc_init(VirtualMachine *vm, uint32_t flags) {
     // src/core/std_table.c table first). Deliberately not pushed into
     // include_paths: standard headers need no search-path entry to resolve
     // (see docs/headers.md), and keeping it out means a user -I always wins,
-    // and -c=native never forwards CCCC's polyfill headers to the native
+    // and a native build never forwards CCCC's polyfill headers to the native
     // compiler.
     vm->compiler.builtin_include_dir = "./include";
 
@@ -3296,7 +3296,7 @@ static char *find_cc_via_env_or_path(const char *env_name,
     return NULL;
 }
 
-// Selects the host compiler -c=native hands its serialized C to. Reads
+// Selects the host compiler a native build hands its serialized C to. Reads
 // CCCC_NATIVE_CC only -- unrelated to which compiler builds cccc ITSELF
 // (see cccc_find_build_cc() below, #1198).
 char *cccc_find_native_cc(void) {
@@ -3307,7 +3307,7 @@ char *cccc_find_native_cc(void) {
 // any build.c target's) object files. A separate env var from
 // CCCC_NATIVE_CC (#1198): the two used to be conflated via a shared
 // cccc_find_native_cc() call, so pointing CCCC_NATIVE_CC at a different
-// compiler family to exercise -c=native (e.g. Homebrew gcc-16 on macOS)
+// compiler family to exercise a native build (e.g. Homebrew gcc-16 on macOS)
 // silently retargeted the bootstrap build too, which then failed to link
 // (extern-inline/linkage divergence the untouched compiler was never built
 // against -- tracked as its own follow-up, not fixed here). Terminal

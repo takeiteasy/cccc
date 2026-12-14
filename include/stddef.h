@@ -10,7 +10,7 @@ typedef unsigned long size_t;
  * (AAPCS64) defines it unsigned, matching clang/gcc's own __WCHAR_TYPE__
  * there; every other platform CCCC supports (macOS arm64/x86_64, Linux
  * x86_64) keeps it signed int. A hardcoded `int` here compiled fine on
- * three of four platforms and only failed loudly under -c=native/-m on
+ * three of four platforms and only failed loudly under a native build/-m on
  * Linux aarch64, where the replayed real host <stddef.h> redefines wchar_t
  * as unsigned int -- 'typedef redefinition with different types'. */
 #if defined(__linux__) && defined(__aarch64__)

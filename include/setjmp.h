@@ -22,8 +22,8 @@
  * [12..15] - callee-saved float registers FS0-FS3
  * [16..] - reserved for future use / native-backend headroom (see below)
  *
- * Sizing under -c=native (#1054/#1030):
- * Under -c=native, setjmp()/longjmp() are emitted as calls to the *real*
+ * Sizing under a native build (#1054/#1030):
+ * Under a native build, setjmp()/longjmp() are emitted as calls to the *real*
  * host libc setjmp()/longjmp() (setjmp.h is on is_compiler_owned_header's
  * list, but there is no VM-equivalent host ABI to translate to -- the VM's
  * own [0..3] layout above has no meaning outside VM bytecode). The host
@@ -38,7 +38,7 @@
  *   - glibc aarch64:   ulonglong[22] + int + sigset_t   = 312 bytes  (max)
  * 40 long longs (320 bytes) covers the measured max with headroom. The VM
  * itself only ever indexes slots [0]-[15] (src/core/ops.c SETJMP/LONGJMP) --
- * the rest exists solely so a -c=native build's real host setjmp/longjmp
+ * the rest exists solely so a a native build build's real host setjmp/longjmp
  * has somewhere safe to write.
  *
  * Implementation Strategy:
@@ -84,7 +84,7 @@
  * - Alignment: 8 bytes (natural alignment of long long)
  * - Size: 320 bytes total (40 * 8 bytes)
  * - Only [0]-[3] are VM state (see the file header comment above); the
- *   rest is headroom for -c=native's real host setjmp()/longjmp().
+ *   rest is headroom for a native build's real host setjmp()/longjmp().
  */
 typedef long long jmp_buf[40];
 

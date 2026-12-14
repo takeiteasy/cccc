@@ -29,7 +29,7 @@
 /* #1040 follow-on: this header is also what a real host cc resolves */
 /* `#include <stdarg.h>` to while compiling under --build (push_compile_flags */
 /* forwards cccc's own -I./include to every target's real compile command) */
-/* or while re-lexing a -c=native/-c=generated serializer replay -- same */
+/* or while re-lexing a a native build/--lowered serializer replay -- same */
 /* header-shadow trap as include/stdio.h/getopt.h/stdint.h (#1040), just not */
 /* noticed there because it doesn't collide on its own; it only surfaces */
 /* transitively: glibc's own <stdio.h> does `#include <stdarg.h>` to pick up */
@@ -51,7 +51,7 @@
 /* container, clang 18: `grep __STDARG_H */
 /* $(clang -print-resource-dir)/include/stdarg.h`). This was invisible */
 /* until #1018 actually made a variadic function *definition* compile */
-/* natively at all -- before that, every -c=native build of a variadic */
+/* natively at all -- before that, every a native build build of a variadic */
 /* function failed on the VM-ABI leak long before reaching this header's */
 /* own #include_next hand-off, so the collision never got exercised. Same */
 /* failure shape as the GCC collision below (guard already defined -> real */
@@ -111,7 +111,7 @@
  * - reg_count: number of register-spill slots remaining before switching
  *
  * #1059: the real fields above total 20 bytes (24 with reg_count's
- * trailing pad). -c=native folds sizeof(va_list)/offsetof(...) against
+ * trailing pad). a native build folds sizeof(va_list)/offsetof(...) against
  * *this* layout at guest compile time, but replays the user's own
  * `#include <stdarg.h>` verbatim, which resolves to the real host's own
  * <stdarg.h> at native-compile time (see the #include_next guard below) --
@@ -155,7 +155,7 @@ typedef struct __cccc_va_list va_list;
  * stack-canaries, FRMENT reserves bp[-1] for the canary and shifts everything
  * one slot lower; __cccc_va_canary_slots() is 1 then, else 0.
  *
- * -c=native: __cccc_va_start() (src/core/parse_postfix.c) wraps this expansion as
+ * a native build: __cccc_va_start() (src/core/parse_postfix.c) wraps this expansion as
  * its trailing argument and stamps `ap`/`last` onto it as serializer
  * annotation (Node.va_form, src/cccc.h). VM codegen sees only this expansion;
  * the serializer (serialize_stmt, src/serialize.c) prints the real host

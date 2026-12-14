@@ -14,7 +14,7 @@
  * __CCCC__ is defined unconditionally by CCCC's own preprocessor
  * (init_macros(), src/core/preprocess.c) before any header is ever read, so its
  * absence here means this exact physical file is being read by a genuine
- * host compiler instead -- during -c=native/-c=generated serializer
+ * host compiler instead -- during a native build/--lowered serializer
  * replay, which is the only way a non-CCCC compiler ever sees this path at
  * all. In that case, hand off to #include_next: found via -I (searched
  * before the system dirs), this file's own #include_next continues the

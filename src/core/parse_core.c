@@ -1185,7 +1185,7 @@ void record_type_name(VirtualMachine *vm, Type *ty, char *name, int name_len,
     // the *first* input file forever) -- so a typedef/struct/enum written
     // in input_files[1..N] (a non-primary translation unit) was wrongly
     // treated as header-supplied and its definition dropped from
-    // -c=native/-m output, even though nothing actually supplies it (its
+    // a native build/-m output, even though nothing actually supplies it (its
     // own TU's directives were never replayed either -- see the matching
     // preprocess.c fix). cc_file_is_command_line_input() is the same test
     // #1002 already established for serialize_program.c's function passes.

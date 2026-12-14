@@ -37,7 +37,7 @@
  * RTLD_SELF/RTLD_MAIN_ONLY). cccc_rt_dlsym (src/core/vm.c) resolves its handle
  * argument through the VM's own dynamic-library registry, not a raw host
  * handle, so a pseudo-handle would behave differently between the VM and
- * -c=native -- see docs/stdlib.md's <dlfcn.h> entry. */
+ * a native build -- see docs/stdlib.md's <dlfcn.h> entry. */
 #define RTLD_LAZY   __CCCC_RTLD_LAZY__
 #define RTLD_NOW    __CCCC_RTLD_NOW__
 #define RTLD_LOCAL  __CCCC_RTLD_LOCAL__

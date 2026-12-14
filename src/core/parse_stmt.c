@@ -85,7 +85,7 @@ static char *asm_string_literal(VirtualMachine *vm, Token *tok,
 }
 
 // An output must name modifiable storage; gen_addr's own check never runs
-// under -c=native, so reject here.
+// under a native build, so reject here.
 static void asm_check_output(VirtualMachine *vm, Node *e, Token *tok) {
     add_type(vm, e);
     reject_rvalue(vm, e, "asm output operand is not an lvalue");
@@ -592,7 +592,7 @@ static Node *stmt_or_decl(VirtualMachine *vm, Token **rest, Token *tok,
 // #1098: out_cond/out_msg/out_msg_len (may be NULL, ignored) hand back the
 // parsed condition Node and its exact message text/length -- eval() folds
 // and discards val the same as before, but a caller that wants to
-// re-emit the assert for -c=native (serialize_type.c's serialize_static_assert)
+// re-emit the assert for a native build (serialize_type.c's serialize_static_assert)
 // needs the Node itself, not just the folded int64_t. tok->str/tok->len is
 // the already-decoded string (escapes resolved), which is what a caller
 // re-emitting the message must reuse rather than the raw source spelling.

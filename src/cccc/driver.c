@@ -189,7 +189,7 @@ int cc_unit_link(VirtualMachine *vm, CcUnit *u, bool allow_empty) {
     if (generated_linked)
         free(link_in);
     // An all-comptime input links to nothing: valid lowered output (-m,
-    // -c=generated), nothing to compile or run otherwise.
+    // --lowered), nothing to compile or run otherwise.
     if (!prog && !allow_empty) {
         fprintf(stderr, "error: input defines no functions or variables\n");
         return 1;

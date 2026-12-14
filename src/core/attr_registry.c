@@ -102,7 +102,7 @@ static const AttrDef attr_table[] = {
      "clang::", 0, attr_unavailable},
     // An unregistered vendor attribute may change layout or representation, so
     // it is an error. The VM has no per-function ISA, inliner, branch layout or
-    // symbol-level DCE for these; -c=native passes them on.
+    // symbol-level DCE for these; a native build passes them on.
     GNU_ROW("visibility", 0, attr_opaque),
     GNU_ROW("section", 0, attr_opaque),
     GNU_ROW("weak", 0, attr_weak),

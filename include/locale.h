@@ -3,7 +3,7 @@
  * LC_* numbering is CCCC's own canonical numbering, not the host's -- macOS
  * and glibc disagree. wrap_setlocale (src/stdlib/locale.c) translates it to
  * the host's real values before calling the host setlocale(), and the
- * -c=native shim does the same, so compiled bytecode stays portable across
+ * a native build shim does the same, so compiled bytecode stays portable across
  * hosts.
  */
 
@@ -24,7 +24,7 @@
  * #include_next. __CCCC__ is defined unconditionally by CCCC's own
  * preprocessor before any header is read, so its absence here means a
  * genuine host compiler is reprocessing this file -- only possible during
- * -c=native/-c=generated serializer replay. */
+ * a native build/--lowered serializer replay. */
 #ifdef __CCCC__
 
 #include "stddef.h" /* C requires <locale.h> to define NULL */

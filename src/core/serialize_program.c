@@ -72,14 +72,14 @@ static void serialize_asm_prefix_preamble(FILE *f, Obj *prog) {
 // __DEC64_MAX__ (both macOS gcc-16 and Linux gcc 15.2); clang implements
 // neither, on either platform, and rejects the syntax outright ("GNU
 // decimal type extension not supported"). test_suite_decimal.c already
-// passes -c=native under CCCC_NATIVE_CC=gcc -- an unconditional refusal here
+// passes a native build under CCCC_NATIVE_CC=gcc -- an unconditional refusal here
 // would regress that working configuration.
 //
 // So refusal is deferred to the HOST preprocessor instead of cccc's own
 // error(): whichever compiler actually reads this file evaluates
 // __DEC64_MAX__ itself, which is exactly the axis that decides whether the
 // decimal syntax below will compile. This can't be a real cccc-side
-// error() -- unlike -c=native (which knows its own host cc via
+// error() -- unlike a native build (which knows its own host cc via
 // cccc_find_native_cc()), -m's whole point is that cccc doesn't know who
 // will read the output. Latched via ctx->saw_decimal (collect_type(),
 // serialize_type.c), set during the pre-emission collection walk that
@@ -101,9 +101,9 @@ static void serialize_decimal_native_guard(FILE *f, SerializeContext *ctx) {
 // identifier character, so every non-string-literal use needs a real name
 // before anything below references it. Runs once, before any
 // collection/emission pass, so every later `is_string_literal`/dotted-name
-// check sees the final state. Also runs under generated_only (-c=generated):
+// check sees the final state. Also runs under generated_only (--lowered):
 // #928 found that reflection API compound-literal/init-struct globals built
-// while running under -c=generated (e.g. a comptime macro calling
+// while running under --lowered (e.g. a comptime macro calling
 // CompoundLiteral()/ InitArray()/InitStruct() at file scope) hit this exact gap
 // when renaming was skipped here -- the emit-event walk's own dotted-name skip
 // (see `obj->name[0] != '.'` further down) only prevented emitting a bogus
@@ -340,7 +340,7 @@ void serialize_collect_outer_jumps(SerializeContext *ctx, Node *body) {
 // two expansions of it in one function each get their own ND_LABEL with a
 // distinct `unique_label` but the *same* source spelling. That is fine for
 // the VM (labels match by unique_label pointer) but the serializer prints
-// source spellings, so `-c=native`/`-c=generated` would emit two identical C
+// source spellings, so `a native build`/`--lowered` would emit two identical C
 // labels in one function. Give every expansion after the first a fresh
 // spelling, and rewrite the goto/&&label references that resolve to it (they
 // carry the same `unique_label`, so keyed matching by that string is exact).
@@ -430,7 +430,7 @@ static void var_ref_visit(Node *n, void *vctx) {
 
 // True when deferring `var` into `owner`'s body would leave a reference to it
 // somewhere it is not in scope: another function's body (a block literal or
-// nested function, which -c=native lifts out to file scope), or another
+// nested function, which a native build lifts out to file scope), or another
 // global's initializer taking its address. `siblings` are the other statics
 // being deferred into `owner`, whose own initializers may refer to `var`.
 static bool static_referenced_elsewhere(VirtualMachine *vm, Obj *prog, Obj *var,
@@ -480,7 +480,7 @@ static bool static_referenced_elsewhere(VirtualMachine *vm, Obj *prog, Obj *var,
 // immediately after the renaming passes above and before anything else
 // reads obj->name/rel. A candidate referenced from more than one function
 // (a block literal or nested function lexically inside the owner, which
-// -c=native lifts to its own separate file-scope C function, #965/#1074) is
+// a native build lifts to its own separate file-scope C function, #965/#1074) is
 // deliberately left undeferred -- deferring it would only trade today's
 // clean "unresolved relocation target" diagnostic for a "use of undeclared
 // identifier" one from the host compiler, the opposite of the #918
@@ -492,7 +492,7 @@ static void collect_deferred_static_labels(VirtualMachine *vm, Obj *prog,
     // least one non-function global has a Relocation that doesn't resolve
     // to a real Obj -- true only for a labels-as-values dispatch table, a
     // vanishingly rare construct. Every other program (the overwhelming
-    // majority compiled with `-m`/`-c=native`) skips straight past this
+    // majority compiled with `-m`/`a native build`) skips straight past this
     // function for free.
     bool any_unresolved_reloc = false;
     for (Obj *var = prog; var && !any_unresolved_reloc; var = var->next) {
@@ -646,7 +646,7 @@ static bool files_are_same(const char *a, const char *b) {
 // inputs each defining `static int helper(void)` contribute two distinct
 // Objs, both named "helper", into the one flat merged `prog` list this file
 // serializes. The VM doesn't care (each Obj has its own body/bytecode), but
-// -c=native/-m print by name, so the host compiler sees two definitions of
+// a native build/-m print by name, so the host compiler sees two definitions of
 // the same identifier ("redefinition of 'helper'"). Renames every
 // static Obj's name but the first for any name shared by Objs declared in
 // more than one distinct file, so a name with no collision -- the common
@@ -761,14 +761,14 @@ static bool any_real_include_replayed(VirtualMachine *vm) {
 }
 
 // A captured `#include` of a cccc-only header (stdbit.h, uchar.h, ...) names a
-// file the host compiler cannot find, so -c=generated never replays it.
+// file the host compiler cannot find, so --lowered never replays it.
 static bool replay_is_cccc_only_include(VirtualMachine *vm,
                                         const char     *source) {
     char *resolved = hashmap_get(&vm->compiler.emit_include_paths, source);
     return resolved && cc_file_is_cccc_only(vm, resolved);
 }
 
-// -c=native replays a header's `#include` once, so a header's `static` objects
+// a native build replays a header's `#include` once, so a header's `static` objects
 // and the static functions that use them would be one copy for every input.
 // All but one input's copy of each (the first in `prog` order, or the one a
 // replayed external body refers to) is renamed and printed from its own Obj;
@@ -801,7 +801,7 @@ static void per_input_force_visit(Node *n, void *user) {
     Obj *prev = hashmap_get(&pi->forced, key);
     if (prev && prev != n->var)
         serialize_fail(pi->vm, n->tok, "static '%s' of a header is used by two "
-                       "inputs' replayed bodies; -c=native cannot give each "
+                       "inputs' replayed bodies; a native build cannot give each "
                        "input its own copy", n->var->name);
     hashmap_put(&pi->forced, key, n->var);
 }
@@ -935,7 +935,7 @@ static void rename_colliding_static_names(VirtualMachine *vm, Obj *prog,
     // <unistd.h>` comes AFTER the static definition -- a later, weaker
     // declaration of an already-defined static doesn't redefine it) --
     // confirmed directly, `clang -fsyntax-only` on the real source compiles
-    // clean. -c=native's own #include-replay block hoists every captured
+    // clean. a native build's own #include-replay block hoists every captured
     // include to the very top of the output, unconditionally, ahead of
     // every prototype/definition -- inverting that legal order and
     // manufacturing a "static declaration follows non-static declaration"
@@ -1853,7 +1853,7 @@ static void rename_colliding_enum_constants(VirtualMachine *vm, Obj *prog,
             // renamed without breaking something else) and is left for the
             // host compiler to report; see docs/native.md. #1017: at
             // least point at it first, since the host compiler's own
-            // diagnostic names a deleted /tmp temp file under -c=native
+            // diagnostic names a deleted /tmp temp file under a native build
             // with no indication cccc's renamer is involved. Guard
             // colliding_obj->tok != NULL -- a comptime-synthesized Obj
             // need not carry a token, and warn_tok() dereferences
@@ -1967,13 +1967,13 @@ static bool node_calls_obj(Node *node, Obj *target) {
 // #1050: a comptime builder (e.g. Memcpy()) can call memcpy/strlen/strcmp/etc
 // through reflection.h's own <string.h> include, which the user's TU never
 // wrote. The ordinary auto-capture machinery has nothing to replay for it,
-// and -c=native would otherwise print a bare, undeclared call. Emit the real
+// and a native build would otherwise print a bare, undeclared call. Emit the real
 // header instead of a prototype (a prototype's necessarily-loose signature --
 // void* args, unsigned long size -- could conflict with the exact one
 // <string.h> itself brings in, transitively, elsewhere in the same TU); reuses
 // node_calls_obj's identity match, so a program that never calls a given
 // synthesized decl doesn't get its header either. Deliberately not attempted
-// for -c=generated (generated_only returns earlier in cc_serialize_program,
+// for --lowered (generated_only returns earlier in cc_serialize_program,
 // replaying includes via CCCC_EMIT_SOURCE events instead) -- residual, not this
 // ticket's scope.
 // #1050: true if `prog` contains a *different* Obj, written in one of the
@@ -2046,7 +2046,7 @@ static void serialize_synth_libc_includes(FILE *f, VirtualMachine *vm,
 // own jmp_buf is a VM-bytecode-specific 5-slot layout with no host ABI
 // equivalent (include/setjmp.h) -- but unlike every *other* owned header
 // (stdbool.h/stdint.h/etc, type-only, nothing to call), setjmp.h also
-// declares real functions that -c=native's generated C needs to actually
+// declares real functions that a native build's generated C needs to actually
 // *call* into the real host libc. Relying on the auto-captured `#include
 // <setjmp.h>` line to resolve to the real host header at native-compile
 // time is fragile: it depends on include search-path ordering the
@@ -2054,7 +2054,7 @@ static void serialize_synth_libc_includes(FILE *f, VirtualMachine *vm,
 // contain CCCC's own bundled headers -- e.g. the whole test suite's own
 // `-I./include` -- shadows the real header with CCCC's declaration-free
 // copy, "call to undeclared library function"). Sidestep entirely: never
-// replay `#include <setjmp.h>` into -c=native/-m output (see this
+// replay `#include <setjmp.h>` into a native build/-m output (see this
 // function's caller), and instead declare exactly the two symbols these
 // four builtins are unconditionally lowered to (see the ND_FUNCALL case
 // below) ourselves, with a signature (`void *`) that needs no jmp_buf type
@@ -2149,7 +2149,7 @@ static void serialize_synth_setjmp_decls(FILE *f, VirtualMachine *vm,
 }
 
 // #1068: real-floating -> non-floating cast helpers, emitted on demand for
-// -c=native/-m output -- see the ND_CAST case in serialize_expr (above in
+// a native build/-m output -- see the ND_CAST case in serialize_expr (above in
 // this file) for the full rationale. Near-verbatim ports of
 // cccc_f64_to_i64/cccc_f32_to_i64/cccc_f64_to_u64/cccc_f32_to_u64
 // (src/internal.h, #775/#780) so native output agrees with the VM's own
@@ -2161,7 +2161,7 @@ static void serialize_synth_setjmp_decls(FILE *f, VirtualMachine *vm,
 // take on that dependency here when a bit-pattern NaN test needs nothing
 // from any header -- `x != x` is a reliable IEEE-754 NaN test (NaN is the
 // only value unequal to itself) as long as the host isn't built with
-// -ffast-math, which -c=native's own invocation never passes. The 2^63/2^64
+// -ffast-math, which a native build's own invocation never passes. The 2^63/2^64
 // bounds and INT64_MIN/UINT64_MAX values are spelled as literals for the
 // same reason internal.h's own versions are: `(double)LLONG_MAX` rounds
 // *up* to exactly 2^63, so a "<=" guard against it would wrongly admit
@@ -2258,7 +2258,7 @@ static void node_scan_f2i_native(Node *node, F2ISynthNeed *need) {
     node_scan_f2i_native(node->next, need);
 }
 
-// -c=generated emits only the macro-generated objects.
+// --lowered emits only the macro-generated objects.
 static bool generated_only_skips(bool generated_only, SerializeContext *ctx,
                                  Obj *obj) {
     (void)ctx;
@@ -2492,7 +2492,7 @@ static void serialize_synth_complex_decls(FILE *f, VirtualMachine *vm,
 // include/stddef.h with no #include of it ever appearing in the TU. That
 // leaves the recorded TypeNameRecord marked from_include=true (record_type_
 // name, parse_core.c), so typedef_alias_header_suppressed() drops its alias
-// line under -c=native/-m -- correctly, since the ordinary assumption is
+// line under a native build/-m -- correctly, since the ordinary assumption is
 // that the user's own #include supplies it -- but nothing here ever does,
 // leaving a bare, undeclared name. Scoped to the trio verified to match the
 // real host's own typedef on every supported combo (LP64 macOS/Linux x
@@ -2693,7 +2693,7 @@ static void serialize_synth_typedef_includes(FILE *f, SerializeContext *ctx,
             // #1318: a bodiless function *declaration* (e.g. a real SDK
             // prototype like setattrlistat/getattrlistbulk, forwarded as a
             // header-supplied declaration under --use-system-headers) still
-            // reaches -c=native output and can still reference a suppressed
+            // reaches a native build output and can still reference a suppressed
             // typedef in its return type or parameters -- don't skip it.
             // obj_needs_synth_typedef_header()/node_needs_synth_typedef_
             // header() are already NULL-safe for a NULL obj->body, so there
@@ -3307,7 +3307,7 @@ static void serialize_block_preamble(FILE *f, VirtualMachine *vm,
     }
 
     // #990: gated on the same `reachable` condition the #989 hoist loop
-    // below uses -- under generated_only (-c=generated), a call inside an
+    // below uses -- under generated_only (--lowered), a call inside an
     // ordinary (non-macro-generated) function never reaches the output, so
     // scanning it here would emit a copy-impl/free declaration nothing
     // actually calls.
@@ -3349,7 +3349,7 @@ static void serialize_block_preamble(FILE *f, VirtualMachine *vm,
     // condition the emit-event loop further down uses to decide what
     // actually reaches the output (#969's precedent: hoist only what is
     // actually serialized, not what merely exists in `prog`) -- under
-    // generated_only (-c=generated), an ordinary (non-macro-generated)
+    // generated_only (--lowered), an ordinary (non-macro-generated)
     // block's code is never emitted at all, so hoisting its capture's type
     // here would push a real file-scope tag into output that could collide
     // with the consumer's own.
@@ -3444,11 +3444,11 @@ emit_copy_and_free:
 // header (dandy's `internal.h`, `static inline` NaN-boxing accessors,
 // #999). Mirrors the from_primary check the prototype pass already uses
 // for a *bodyless* declaration just below, generalized to also cover a
-// function that has one. In generated_only mode (-c=generated), the same
+// function that has one. In generated_only mode (--lowered), the same
 // header text is only in scope if it was actually auto-captured -- see
 // #953's identical reasoning for a struct/enum tag definition just above
 // this function -- so path_is_captured() gates it there; a plain -m/
-// -c=native always replays every captured #include verbatim, so
+// a native build always replays every captured #include verbatim, so
 // from_primary alone is sufficient.
 // #1002 (investigation): true when `name` is the exact path of one of the
 // files the user listed on the command line, as opposed to a header any of
@@ -3457,7 +3457,7 @@ emit_copy_and_free:
 // pin primary_file to the *first* input file forever) -- so a static
 // function or bodiless declaration written in input_files[1..N] used to be
 // misidentified as "supplied by a replayed header" and silently dropped
-// from -c=native/-m output (found investigating #1002; not what that ticket
+// from a native build/-m output (found investigating #1002; not what that ticket
 // itself reported, but blocks it -- see CLAUDE.md). #1006: promoted to a
 // shared cc_file_is_command_line_input() (preprocess.c) so record_type_name()
 // (parse.c) and the auto-capture gate (preprocess.c) could adopt the exact
@@ -3518,7 +3518,7 @@ bool function_is_header_supplied(VirtualMachine *vm, SerializeContext *ctx,
     // (the header). Since format_printf.c is a command-line input, this
     // gate wrongly returned false immediately, before the external-
     // linkage branch's own (correct) body_exp-based check ever ran --
-    // "redefinition of 'cccc_stbsp_vsprintfcb'" et al under -c=native
+    // "redefinition of 'cccc_stbsp_vsprintfcb'" et al under a native build
     // (the header's own replayed body collides with CCCC's own
     // independently re-serialized one). #1301's own fixture never hit
     // this because its DECORATE macro is defined INSIDE the header, where
@@ -3663,7 +3663,7 @@ static bool bodyless_decl_from_input_or_bundled(VirtualMachine   *vm,
 // all -- the #918 forward-declare-every-global pass and serialize_global_var
 // both only checked is_function/is_string_literal/init_data-presence, so a
 // header declaring `static int x = 0;` produced three copies of `x` in
-// -c=native output: the replayed `#include`, the forward declaration, and
+// a native build output: the replayed `#include`, the forward declaration, and
 // the definition -- a hard "redefinition" from the host compiler. Same
 // safe-default guards as the function version (no token/file -> emit
 // rather than silently drop; macro-generated -> emit, it has no header of
@@ -3721,7 +3721,7 @@ bool global_is_header_supplied(VirtualMachine *vm, SerializeContext *ctx,
 // from ordinary replay. Matches on the directive word after `#` and
 // optional whitespace; deliberately textual rather than pp_directive()
 // (token-level, not available on this already-flattened string).
-// #1263: split into open/middle/close so the -c=generated replay can pair an
+// #1263: split into open/middle/close so the --lowered replay can pair an
 // `#if*` with its matching `#endif` and drop a shell that CCCC's own
 // preprocessor already emptied (a `#define`-only include guard whose
 // `#define` a command-line `-D` pre-empted).
@@ -3828,15 +3828,15 @@ static bool line_is_url_include_directive(VirtualMachine *vm,
 }
 
 // #1313: shared choke point for every site that replays a captured
-// directive line verbatim (the -c=native/-m emit_directives loop and both
-// the leading-run and resumed halves of the -c=generated CCCC_EMIT_SOURCE
+// directive line verbatim (the a native build/-m emit_directives loop and both
+// the leading-run and resumed halves of the --lowered CCCC_EMIT_SOURCE
 // replay) -- a URL #include must never reach the host cc as-is (it fetched
 // fine on the VM path via fetch_url_to_cache(), but the host cc has no
 // concept of an https:// #include). Rewrites to the on-disk cache path the
 // preprocess.c PP_INCLUDE URL branch registered in emit_include_paths, keyed
 // on this exact line text -- the two replay channels do NOT share the same
 // pointer (cc_record_emit_source, emit_events.c, arena-copies its argument
-// for the -c=generated channel), but the lookup is still sound because
+// for the --lowered channel), but the lookup is still sound because
 // hashmap_get() compares key *bytes*, not identity. Returns true (and has
 // already printed) when `line` was a URL include; false means the caller
 // should print it itself.
@@ -3863,7 +3863,7 @@ static bool emit_url_include_rewrite(FILE *f, VirtualMachine *vm,
 // depth, and return the matching `#endif` event iff the whole span is
 // *empty* -- every event between the open and its close is either another
 // conditional directive (open/middle/close, at any depth) or a
-// CCCC_EMIT_OBJECT the -c=generated replay loop would itself skip
+// CCCC_EMIT_OBJECT the --lowered replay loop would itself skip
 // (`!obj || !obj->is_macro_generated`, mirroring that loop's own filter).
 // A span carrying any real emitted content, or one that never closes
 // before the event list ends, returns NULL -- so a live conditional and
@@ -3994,7 +3994,7 @@ static void undef_live_user_macros(FILE *f, char **lines, int n) {
 // #1184-adjacent (found verifying #1157 on real sr.ht Linux hardware): a
 // captured `#define once_flag ...`/`#define ONCE_FLAG_INIT ...`/
 // `#define call_once ...` line from include/threads.h's own #1183/#1184
-// private-name aliases must never be replayed into -c=native/-m output.
+// private-name aliases must never be replayed into a native build/-m output.
 // Unlike every other captured macro, these aliases are guest-side only by
 // construction -- every guest use of `once_flag`/`ONCE_FLAG_INIT`/
 // `call_once` is already resolved by CCCC's own preprocessor before the
@@ -5177,7 +5177,7 @@ static void serialize_test_harness(FILE *f, VirtualMachine *vm, Obj *prog) {
     // #1186: `for (int i = ...)` is a C99 declaration -- the harness main()
     // this function emits is itself run through a compiled --std=c89 test
     // (test_suite_std_c89.c, whose own CCCC_FLAGS carry --testing, routed
-    // to --testing=native under -c=native), which rejects it outright
+    // to --testing=native under a native build), which rejects it outright
     // ("'for' loop initial declarations are only allowed in C99 or C11
     // mode"). `i` hoisted to an ordinary top-of-block declaration, which
     // c89 allows, keeps every C standard this harness might be compiled
@@ -5905,7 +5905,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
     // the bodiless-declaration prototype pass below needs path_is_captured()
     // to tell a *replayed* bundled-header #include (already supplying the
     // declaration) apart from an unreplayed one (which does not) in plain
-    // -m/-c=native output too. Safe for every existing caller:
+    // -m/a native build output too. Safe for every existing caller:
     // type_def_is_from_include_suppressed()'s own path_is_captured() call is
     // still gated `!ctx->generated_only || path_is_captured(...)`, so it
     // short-circuits before ever consulting captured_paths whenever
@@ -5988,9 +5988,9 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
     // is replayed by its includer verbatim (never auto-captured, so #1313's
     // emit_include_paths rewrite never sees it) and resolves only because
     // fetch_url_to_cache() (src/cccc/url_fetch.c) also mirrors the fetch under
-    // a URL-shaped path in the cache directory. -c=native forwards that
+    // a URL-shaped path in the cache directory. a native build forwards that
     // directory to the host cc itself (`-idirafter`, src/cccc/main.c); a -m/
-    // -c=generated dump is compiled by the caller, who has no other way to
+    // --lowered dump is compiled by the caller, who has no other way to
     // learn it needs this flag -- so name it here.
     if (vm->compiler.url_mirror_used && vm->compiler.url_cache_dir)
         fprintf(
@@ -6023,7 +6023,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
     // "#pragma comment(lib, ...)" -- neither is a pragma either compiler
     // recognizes -- so this loses nothing for a plain downstream `cc`.
     //
-    // Skipped entirely under -c=native: main.c's own pragma_link_libs -> -l
+    // Skipped entirely under a native build: main.c's own pragma_link_libs -> -l
     // merge (before cc_native_build is ever called) already gets the
     // library to the host linker, so the pragma here would be pure noise
     // sitting next to a real -l for the same name.
@@ -6083,11 +6083,11 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
              ev && ev->kind == CCCC_EMIT_SOURCE &&
              !line_is_conditional_directive(ev->source);
              ev = ev->next) {
-            // #1264: the emit-event channel that feeds this -c=generated
+            // #1264: the emit-event channel that feeds this --lowered
             // replay never deduped identical #include lines, unlike its
-            // push_emit_directive sibling that feeds -c=native/-m. A single
+            // push_emit_directive sibling that feeds a native build/-m. A single
             // primary file that included the same header twice therefore
-            // emitted one #include under -c=native but two here. This
+            // emitted one #include under a native build but two here. This
             // leading run is the contiguous *unconditional* prefix (the
             // loop stops at the first conditional shell), so dropping a
             // duplicate #include here cannot leave an empty #ifdef branch.
@@ -6157,7 +6157,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
             // #1241: this global's own type is a header typedef that
             // nothing in the generated output ever declares (the header
             // was reached only inside a comptime block, which is never
-            // replayed into -c=generated output). Ordering
+            // replayed into --lowered output). Ordering
             // can't fix this the way the leading-directive hoist above
             // fixes a merely-late #include; fail loudly instead of writing
             // C the host compiler will reject with "unknown type name".
@@ -6326,7 +6326,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
     // since it doesn't call the C23 IEEE family this substitution exists
     // for).
     bool seen_tgmath_h = false;
-    // #1292: -c=native/-m's #include-replay loop (unlike its -c=generated
+    // #1292: a native build/-m's #include-replay loop (unlike its --lowered
     // sibling above, fixed by #1264) never deduped two *different* literal
     // spellings of one on-disk header ("./cccc.h" vs "cccc.h" -- both
     // resolve to the same file). A header without its own guard/#pragma
@@ -6366,7 +6366,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
     // Token typedefs before their own #include of reflection.h)
     // has already been processed. The result: internal.h's replayed
     // #include landed AFTER reflection.h's own need for it --
-    // "unknown type name 'Node'"/'Type'/'Obj'/'Token' under -c=native.
+    // "unknown type name 'Node'"/'Type'/'Obj'/'Token' under a native build.
     //
     // #1307: scoping the check to the current occurrence's own TU (as
     // #1306 first did, mirroring push_emit_directive's own #1305 fix) is
@@ -6598,7 +6598,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
 
     // #904: real symbols for internal host-accessor shims (stdout/errno/
     // etc) -- only meaningful once the real headers above are visible, and
-    // only outside generated_only (-c=generated), matching the from_include
+    // only outside generated_only (--lowered), matching the from_include
     // filter's gating for the same reason (see the comment on this function).
     if (!generated_only) {
         serialize_native_accessor_shims(f, prog);
@@ -6789,7 +6789,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
     // which is the only real ordering constraint (no global depends on a
     // preceding assert or vice versa). Every record here came from a
     // hand-written source declaration (never macro-generated -- there is
-    // no synthesis path that produces one), so -c=generated (which only
+    // no synthesis path that produces one), so --lowered (which only
     // re-emits macro-generated additions layered onto the original
     // source) skips this pass entirely, the same reasoning the
     // global-variable loop just below applies per-Obj via is_macro_generated.
@@ -6874,7 +6874,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
             // declaring close()) is NOT supplied by the auto-captured
             // #include the way a real host header's transitively-reached
             // declaration is -- the replayed `#include <fcntl.h>` resolves
-            // to the *host's* fcntl.h under -c=native, which may not
+            // to the *host's* fcntl.h under a native build, which may not
             // declare it (the real bug this whole branch is scoped to
             // catch: see is_compiler_owned_header's own scope note and
             // test_sys_mount_statfs.c). Only applies when that bundled
@@ -6911,7 +6911,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
         serialize_test_harness(f, vm, prog);
     // #1272: [[cccc::test]] bodies reaching this native/generated output
     // with no harness driving them (an inline [[cccc::test]] alongside main(),
-    // or -c=native with no --testing=native) still call __builtin_assert_* --
+    // or a native build with no --testing=native) still call __builtin_assert_* --
     // emit just that runtime, not the fork-per-test TAP harness, so the call
     // sites link. With no __cccc_s_run installed each assert prints "...
     // called outside a test run" and returns, i.e. the test is inert. Every

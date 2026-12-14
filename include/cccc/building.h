@@ -92,7 +92,7 @@ int __builtin_build_watching(Builder *ctx);
  * @brief Absolute path of the running @c cccc executable.
  * @details A @c CcccExecutable target uses this as its compiler automatically;
  *            this accessor exposes it to a @c RunCustom command that wants to
- *            invoke the same @c cccc (e.g. for @c -c=generated or @c -E).
+ *            invoke the same @c cccc (e.g. for @c --lowered or @c -E).
  * @param ctx Build context.
  * @return The @c cccc path, as an interned string (@c "" if unresolved).
  */

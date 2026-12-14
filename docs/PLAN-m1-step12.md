@@ -53,5 +53,5 @@ Both parts: `test` and the touched loose area targets pass, and `CHANGELOG.md` h
 | 3 | A bare invocation builds; `-c` is an object; `--lowered` (done) | every caller already says `run` |
 | 4 | VM-only options error on a compile | callers use `run` |
 | 5 | cc letters (done; `-C` waits on #266) | old letters were migrated in 2 and 3 |
-| 6 | Config classes and `-h` text | |
+| 6 | Config classes and `-h` text (done) | |
 | 7 | Docs, README, `docs/cli.md`, `CHANGELOG.md` | |

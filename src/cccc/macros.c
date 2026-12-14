@@ -3115,7 +3115,7 @@ static bool compile_macro_program_ex(VirtualMachine    *vm,
     // therefore never reached codegen's data-segment offset-allocation
     // loop (codegen_func.c, which walks `prog`), so its offset stayed 0
     // and every GetComptimePtr() result silently aliased the same address
-    // -- a wrong answer on the plain VM path, not just a -c=native gap.
+    // -- a wrong answer on the plain VM path, not just a a native build gap.
     // Linking now happens in cc_expand_macros() itself, once prog is known.
 
     if (vm->debug_vm) {
@@ -5174,7 +5174,7 @@ static void scan_and_execute_global_calls(VirtualMachine *vm,
                         // block_result are the declarations the re-parse
                         // produces again from source, so they are discarded
                         // rather than drained (draining both copies emits two
-                        // conflicting definitions under -c=native). The
+                        // conflicting definitions under a native build). The
                         // input's own declarations the block named are kept:
                         // the parse binds their definitions to those Objs.
                         if (block_result && block_result->kind == ND_BLOCK &&

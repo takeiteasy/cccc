@@ -1671,7 +1671,7 @@ static Type *install_tag_definition(VirtualMachine *vm, Token *tag, Type *ty,
         // token. The forward declaration's record -- created by
         // push_tag_scope with the header token -- has from_include true, so
         // serialize_type.c's #891 filter (serialize_type_defs_for_owner) would
-        // suppress the standalone definition from -m/-c=native output on the
+        // suppress the standalone definition from -m/a native build output on the
         // assumption the re-emitted #include supplies the header. Provenance
         // belongs to the definition, not the first mention (the same rule
         // Type.struct_tag was added for in #892/#897).
@@ -2745,7 +2745,7 @@ static Token *parse_optimize_attr(VirtualMachine *vm, Token *tok, Type *ty,
     if (!vm->compiler.in_type_lookahead)
         warn_tok(vm, attr_tok, CCCC_WARN_IGNORED_FEATURES,
                  "'optimize' attribute ignored: the VM has no optimiser (use "
-                 "-c=native for host -O)");
+                 "a native build for host -O)");
 
     tok = skip(vm, tok, ")");
     return tok;
@@ -3824,7 +3824,7 @@ static Type *struct_union_decl(VirtualMachine *vm, Token **rest, Token *tok,
 // 8/4 and 4/4 too -- gcc simply never implemented Apple's AAPCS64
 // deviation there (`targetm.align_anon_bitfields()` is unconditionally
 // true for the whole AArch64 target in gcc, Darwin included), so it is
-// the one WONT_FIX outlier, not a second axis. Since -c=native shells out
+// the one WONT_FIX outlier, not a second axis. Since a native build shells out
 // to the real host `cc` (clang on Darwin, gcc-or-clang elsewhere) and this
 // project's own reference target is that host, follow the true ABI rather
 // than either compiler family uniformly. A *named* bit-field of any width
@@ -3901,7 +3901,7 @@ static Type *struct_decl(VirtualMachine *vm, Token **rest, Token *tok,
             // *offsets* and bit packing above are already correct; only this
             // struct-level rounding was missing, silently under-allocating
             // every bitfield struct relative to every real-world ABI this
-            // project targets (confirmed: `-c=native`/`-m` then emits a
+            // project targets (confirmed: `a native build`/`-m` then emits a
             // `sizeof`-folded `malloc()` call too small for the struct the
             // host compiler itself lays out, a real heap overflow, not a
             // cosmetic-only mismatch).

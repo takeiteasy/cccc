@@ -628,7 +628,7 @@ typedef enum {
     CCCC_WARN_INT_CONVERSION =
         (1ULL << 59), // implicit integer <-> pointer conversion with no cast
     CCCC_WARN_NATIVE_NAME_COLLISION =
-        (1ULL << 60), // -m/-c=native/-c=generated: a colliding name reaches the
+        (1ULL << 60), // -m/a native build/--lowered: a colliding name reaches the
                       // serializer's rename passes but can't be renamed (e.g. a
                       // header-exposed enumerator vs. a file-scope identifier,
                       // #1017)
@@ -764,11 +764,11 @@ typedef struct StringArray {
  @brief #1050: one entry per libc Obj a reflection-API comptime builder
         (Memcpy()/Strlen()/Strcmp() et al)
         resolved a call to, with no #include of the real host header
-        reaching -c=native output on its own: the genuine Obj reflection.h's
+        reaching a native build output on its own: the genuine Obj reflection.h's
         own internal `#include <string.h>` parse left in scope (never a
         captured user #include). It is registered by
         register_synth_libc_call() (reflection.c), reached via
-        var_ref_lookup(), so -c=native can emit the real header on
+        var_ref_lookup(), so a native build can emit the real header on
         demand (src/core/serialize_program.c) instead of printing a prototype
  that could collide with the real one. See vm->compiler.synth_libc_decls.
 */
@@ -1062,7 +1062,7 @@ typedef enum {
     TY_BITINT =
         20,       // C23 _BitInt(N), N in [1,256]; N>64 uses multi-word storage
     TY_AUTO = 21, // C23 auto type-inference sentinel (never reaches codegen)
-    // C23 _Decimal32/64/128: lowered by -c=native/-m/-c=generated, never run
+    // C23 _Decimal32/64/128: lowered by a native build/-m/--lowered, never run
     // by the VM.
     TY_DECIMAL32  = 22,
     TY_DECIMAL64  = 23,
@@ -1119,7 +1119,7 @@ typedef struct TypeAgg {
     struct Obj *scope_fn; // block_scope: the named function it is declared in
 } TypeAgg;
 
-// An attribute cccc does not act on, as the source text -c=native prints.
+// An attribute cccc does not act on, as the source text a native build prints.
 typedef struct OpaqueAttr OpaqueAttr;
 struct OpaqueAttr {
     const char *text;
@@ -1558,7 +1558,7 @@ typedef struct NodeLit {
 // Everything else that is set on a few node kinds.
 typedef struct NodeMisc {
     Obj *ret_buffer; // call: struct-return slot
-    // ND_NUM folded from sizeof/_Alignof of this type: -c=native re-emits the
+    // ND_NUM folded from sizeof/_Alignof of this type: a native build re-emits the
     // operator when the type's layout is host-owned.
     Type    *layout_ty;
     LayoutOp layout_is_align; // layout_ty came from _Alignof, not sizeof
@@ -1890,7 +1890,7 @@ struct Obj {
     bool is_proto_param : 1; // prototype-scope stand-in for a parameter named
                              // in a later parameter's array length
     bool vla_extent_impure : 1; // param whose pointee extent has side effects:
-                                // -c=native takes it as `void *` and declares
+                                // a native build takes it as `void *` and declares
                                 // it after the entry-time size statements
     bool is_captured       : 1; // true if accessed by a nested function
     // Escape analysis for LEA3 epoch-recording pruning: set whenever this
@@ -1951,7 +1951,7 @@ struct Obj {
                                   // so no header can supply its definition
     bool is_string_literal   : 1; // anonymous global holding a string literal's
                                   // bytes
-    bool is_per_input_static : 1; // a header's static that -c=native prints as
+    bool is_per_input_static : 1; // a header's static that a native build prints as
                                   // this input's own renamed copy
     bool has_pending_macro_init  : 1; // gvar init deferred: init expr contains
                                       // ND_MACRO_CALL
@@ -2474,7 +2474,7 @@ typedef struct ComptimeVar {
           clobbered the *next* enumerator's own name pointer/length (or, from
           the other direction, EnumAddConstant's name/name_len writes were
           read back as a bogus Type* and bool), corrupting scope lookups on
-          the VM path and segfaulting the -c=native serializer when it
+          the VM path and segfaulting the a native build serializer when it
           dereferenced the forged Type*. A `static_assert` in parse_core.c
           pins this invariant so it can't drift again silently.
 */
@@ -2895,7 +2895,7 @@ typedef struct TypeNameRecord {
     Obj  *owner_fn;
     bool  is_tag;
     // #891: provenance, used by cc_serialize_program's !generated_only path
-    // (-c=native, -m without -c=generated) to avoid re-emitting a definition
+    // (a native build, -m without --lowered) to avoid re-emitting a definition
     // the consumer's own #include already provides -- e.g. `typedef void FILE;`
     // alongside an auto-captured `#include <stdio.h>` colliding with the
     // real system stdio.h's `struct __sFILE`. from_include is true when the
@@ -2909,7 +2909,7 @@ typedef struct TypeNameRecord {
     bool in_system_header; // declared in a `<...>`-included header
     // #953: the declaring token's resolved file path (NULL when there is no
     // token, i.e. always_emit records). Lets cc_serialize_program's
-    // generated_only path (-c=generated) tell a from_include type whose
+    // generated_only path (--lowered) tell a from_include type whose
     // header was actually auto-captured into the output (safe to skip
     // re-deriving) apart from one reached only via a never-captured
     // include inside a comptime block, which has
@@ -3667,7 +3667,7 @@ typedef struct Compiler {
     // project header (never auto-captured, so #1313's emit_include_paths
     // rewrite never sees it) still resolve as-written against a forwarded
     // `-idirafter <url_cache_dir>` (src/cccc/main.c) / a banner naming that flag
-    // (-m/-c=generated, src/core/serialize_program.c).
+    // (-m/--lowered, src/core/serialize_program.c).
     bool        url_mirror_used;
     StringArray emit_directives;    // Preprocessor directives to prepend to
                                     // serialized output
@@ -3687,7 +3687,7 @@ typedef struct Compiler {
                                     // program.c, #1306) to resolve any index
                                     // to its owning TU.
     int  emit_directives_tu_starts_count;
-    bool emit_generated_only;       // -c=generated (not -m alone): narrows
+    bool emit_generated_only;       // --lowered (not -m alone): narrows
                               // auto-capture so only the primary input's own
                               // unrouted directives are replayed. Additional
                               // command-line inputs are comptime-support
@@ -3727,7 +3727,7 @@ typedef struct Compiler {
     // but one sourced from CCCC's bundled chain (a bundled header's own
     // quoted #include of a sibling bundled header) is not -- the replayed
     // `#include <hdr.h>` resolves to the *host's* hdr.h under
-    // -c=native, which may not declare it. See
+    // a native build, which may not declare it. See
     // cc_file_is_cccc_bundled()/mark_cccc_bundled_file() in preprocess.c.
     HashMap cccc_bundled_files; // filename/embedded-key -> (void*)1
     // #1143: user-supplied `-I`/`-isystem` directory strings (the exact
@@ -3786,7 +3786,7 @@ typedef struct Compiler {
     // #1050: Obj -> host-header records for libc functions a comptime
     // reflection-API builder called (e.g. memcpy()/strlen() via the
     // Memcpy()/Strlen()/Strcmp() macros) without the TU #include-ing
-    // the declaring header itself. -c=native has no #include to auto-
+    // the declaring header itself. a native build has no #include to auto-
     // capture for these, so serialize_program.c emits the header on demand for
     // whichever entries are actually called, keyed off this registry
     // rather than a prototype (which could conflict with the real
@@ -3954,9 +3954,9 @@ typedef struct Compiler {
     int counter_macro_value;  // __COUNTER__ macro value
 
     bool        native_mode;       // True when compile_format == COMPILE_NATIVE
-    bool        serializes_output; // -c=native, -m or -c=generated: the AST is
+    bool        serializes_output; // a native build, -m or --lowered: the AST is
                                    // emitted as C, not run by the VM
-    const char *vm_flags_ignored_in; // "-c=native" and the like: the mode
+    const char *vm_flags_ignored_in; // "a native build" and the like: the mode
                                      // that makes #pragma cccc config a no-op
     uint32_t    cli_flags_mask; // safety bits the command line named; the
                                 // pragma leaves them alone
@@ -5089,7 +5089,7 @@ void cc_finalize_macro_gvar_inits(VirtualMachine *vm, Obj *prog);
 
 /*!
  @brief Serialize a program AST back to C source code.
- @details Used with -m/--dump-expanded and -c=generated to output
+ @details Used with -m/--dump-expanded and --lowered to output
              macro-expanded source that can be compiled with gcc or other
              C compilers.
  @param f Output file stream.
@@ -5097,7 +5097,7 @@ void cc_finalize_macro_gvar_inits(VirtualMachine *vm, Obj *prog);
  @param prog Program AST to serialize.
  @param generated_only If true, only serialize objects created by pragma macros
                        (those with is_macro_generated set). Used with
- -c=generated.
+ --lowered.
  @param emit_test_harness If true, additionally emit a standalone TAP test
                           harness (assert runtime, test table, main()) for
                           the program's [[cccc::test]] functions. Used with
@@ -5675,7 +5675,7 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts);
 char *make_tmp_path(const char *suffix);
 
 // Native compile flags extracted from a CCCC vm instance, forwarded to
-// -c=native and --build target compiles.
+// a native build and --build target compiles.
 typedef struct {
     const char **inc_paths;
     int          inc_paths_count;
