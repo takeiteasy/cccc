@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -c=generated -o /dev/stdout
+// CCCC_FLAGS: --lowered -o /dev/stdout
 // CCCC_EXPECT_STDOUT: static const unsigned char my_bytes_1265\[4\];
 // CCCC_EXPECT_STDOUT: long long get_ll_1265\(void\)
 // CCCC_EXPECT_STDOUT: unsigned int get_ui_1265\(void\)

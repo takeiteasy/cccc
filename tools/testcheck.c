@@ -12,7 +12,7 @@
 // heap (-V, --testing, or CCCC_LEAKS_KEEP_VM_HEAP). An
 // EXPECT_COMPILE_ERROR test is not rerun: error() exits without teardown.
 //
-// --native builds the test with -c=native and runs the binary (a --testing
+// --native builds the test as a native executable and runs the binary (a --testing
 // test runs as --testing=native). It skips tests that expect a compile error,
 // carry CCCC_NATIVE_SKIP, or pick their own output mode (-c, -m, -o, -E,
 // --build*, --watch).
@@ -36,7 +36,7 @@
 //                                  program (repeatable)
 //   CCCC_NO_INCLUDE_DIR            do not pass -I./include (headers come from
 //                                  the embedded table, as under --native)
-//   CCCC_HOST_CC[: flags]          the stdout (-m, -c=generated -o /dev/stdout)
+//   CCCC_HOST_CC[: flags]          the stdout (-m, --lowered -o /dev/stdout)
 //                                  must compile as C with $CC (default cc)
 //   CCCC_EXPECT_LEAK[: reason]     a leak found by --leaks is not a failure
 //   CCCC_LEAKS_KEEP_VM_HEAP        --leaks does not inject -V
@@ -277,8 +277,8 @@ static char *apply_directive(Header *h, char *p, const char *file) {
 
 static int drives_output(const char *f) {
     static const char *const exact[] = {
-        "-c", "-m", "-o", "-E", "--dump-expanded", "--watch"};
-    static const char *const prefix[] = {"-c=", "--build"};
+        "-c", "-m", "-o", "-E", "--dump-expanded", "--lowered", "--watch"};
+    static const char *const prefix[] = {"--build"};
     for (size_t i = 0; i < sizeof(exact) / sizeof(*exact); i++)
         if (!strcmp(f, exact[i]))
             return 1;
@@ -294,7 +294,7 @@ static int bare_only(const char *f) {
     static const char *const exact[] = {
         "-a",  "--ast",           "-p",       "--print-tokens", "-E",
         "--preprocess", "-m",     "--dump-expanded", "-J",      "--ffi-decls",
-        "-b",  "--build",         "-o",
+        "-b",  "--build",         "-o",       "--lowered",
         "--out", "--link-arg"};
     static const char *const prefix[] = {"-c", "--compile", "--build-",
                                          "--test-run", "--deps-file"};
@@ -715,7 +715,7 @@ static void print_tail(const char *label, const Buf *b) {
 // Exit statuses that pass when no EXPECT_COMPILE_ERROR / EXPECT_RUNTIME_ERROR.
 // 42 always; 0 for --testing suites and tests that check stdout; and any
 // non-zero status for --testing / --build tests that EXPECT_STDERR a failure.
-// The compiler -c=native uses: $CCCC_NATIVE_CC, else cc.
+// The compiler a native build uses: $CCCC_NATIVE_CC, else cc.
 static int native_cc_is_gcc_on_macos(void) {
 #ifdef __APPLE__
     static int cached = -1;
@@ -1056,7 +1056,6 @@ int main(int argc, char **argv) {
     if (native && h.testing && !build_bin)
         args[n++] = "--native";
     if (build_bin) {
-        args[n++] = "-c=native";
         args[n++] = "-o";
         args[n++] = bin;
     }

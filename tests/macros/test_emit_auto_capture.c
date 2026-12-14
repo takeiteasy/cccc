@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -c=generated -o /dev/stdout
+// CCCC_FLAGS: --lowered -o /dev/stdout
 // CCCC_EXPECT_STDOUT: #include <stddef.h>
 // Test: directives outside comptime are auto-captured into -c=generated output.
 

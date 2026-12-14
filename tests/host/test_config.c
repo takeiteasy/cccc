@@ -81,13 +81,13 @@ static bool option_exists(const char *key) {
 static void test_class_spot_checks(void) {
     // Keys the docs name must exist and keep their class.
     const char *must[] = {"comptime-allow", "library", "out",  "std", "D",
-                          "build",          "repl",    "trust"};
+                          "build",          "native",  "trust"};
     for (size_t i = 0; i < sizeof must / sizeof *must; i++)
         CHECK(option_exists(must[i]), "%s is not an option", must[i]);
     CHECK(cccc_config_class("comptime-allow") == CFG_TRUST, "comptime-allow");
     CHECK(cccc_config_class("library") == CFG_TRUST, "library");
     CHECK(cccc_config_class("std") == CFG_FREE, "std");
-    CHECK(cccc_config_class("repl") == CFG_CLI_ONLY, "repl");
+    CHECK(cccc_config_class("native") == CFG_CLI_ONLY, "native");
     CHECK(cccc_config_class("debug") == CFG_CLI_ONLY, "debug opens a prompt");
     CHECK(cccc_config_class("ffi-allow") == CFG_TRUST, "ffi-allow can widen");
     CHECK(cccc_config_class("asm-passthru") == CFG_TRUST, "asm-passthru");
@@ -163,7 +163,9 @@ static Run run(const char *dir, char *const argv[]) {
     return r;
 }
 
-#define RUN(dir, ...) run(dir, (char *const[]){cccc, __VA_ARGS__, NULL})
+#define RUN(dir, ...) \
+    run(dir, (char *const[]){cccc, "run", __VA_ARGS__, NULL})
+#define RUN_BARE(dir, ...) run(dir, (char *const[]){cccc, __VA_ARGS__, NULL})
 
 static const char ANSWER_C[] = "int main(void) {\n"
                                "#ifdef ANSWER\n"
@@ -301,8 +303,8 @@ static void expect_error(const char *proj, const char *text,
 }
 
 static void test_bad_input(const char *proj) {
-    expect_error(proj, "std = \"c17\"\nrepl = true\n",
-                 ".cccc.toml:2: 'repl' cannot be set");
+    expect_error(proj, "std = \"c17\"\ndebug = true\n",
+                 ".cccc.toml:2: 'debug' cannot be set");
     expect_error(proj, "bogus = 1\n", ".cccc.toml:1: unknown key 'bogus'");
     expect_error(proj, "[section]\n", ".cccc.toml:1: tables are not supported");
     expect_error(proj, "D.x = \"1\"\n",
@@ -366,7 +368,7 @@ static void test_control_characters(const char *proj) {
 
 static void test_build_ignores_config(const char *proj) {
     write_file(proj, ".cccc.toml", "D = \"ANSWER=42\"\n");
-    Run r = RUN(proj, "--build", "--show-config", "answer.c");
+    Run r = RUN_BARE(proj, "--build", "--show-config", "answer.c");
     CHECK(strstr(r.out, "config disabled"), "--build skips config: %s", r.out);
 }
 
@@ -410,7 +412,7 @@ static void test_trust(const char *proj) {
     CHECK(strstr(r.out, "untrusted  comptime-allow=fs"), "show-config: %s",
           r.out);
 
-    r = RUN(proj, "--trust");
+    r = RUN_BARE(proj, "--trust");
     CHECK(r.rc == 0 && strstr(r.out, "comptime-allow=fs"), "--trust: %s",
           r.out);
     r = RUN(proj, "fs.c");
@@ -422,7 +424,7 @@ static void test_trust(const char *proj) {
               !strstr(r.out, "ignoring comptime-allow=fs "),
           "only the new grant is withheld: rc=%d %s", r.rc, r.out);
 
-    r = RUN(proj, "--untrust");
+    r = RUN_BARE(proj, "--untrust");
     CHECK(r.rc == 0, "--untrust: %s", r.out);
     write_file(proj, ".cccc.toml", "comptime-allow = \"fs\"\n");
     r = RUN(proj, "fs.c");
@@ -450,7 +452,7 @@ static int count_of(const char *hay, const char *needle) {
 
 static void test_trust_hash(const char *proj) {
     write_file(proj, ".cccc.toml", "comptime-allow = [\"fs\"]\n");
-    Run r = RUN(proj, "--trust", "--trust-hash");
+    Run r = RUN_BARE(proj, "--trust", "--trust-hash");
     CHECK(r.rc == 0 && strstr(r.out, "pinned by sha256"), "--trust-hash: %s",
           r.out);
     r = RUN(proj, "fs.c");
@@ -472,7 +474,7 @@ static void test_trust_hash(const char *proj) {
           "show changed: %s", r.out);
 
     // A plain --trust keeps the pin and refreshes the hash.
-    r = RUN(proj, "--trust");
+    r = RUN_BARE(proj, "--trust");
     CHECK(r.rc == 0 && strstr(r.out, "pinned by sha256"), "repin: %s", r.out);
     r = RUN(proj, "fs.c");
     CHECK(r.rc == 42, "repinned file applies: rc=%d %s", r.rc, r.out);
@@ -481,18 +483,18 @@ static void test_trust_hash(const char *proj) {
     CHECK(count_of(list, "comptime-allow=fs") == 1, "grant not duplicated: %s",
           list);
 
-    r = RUN(proj, "--trust", "--trust-hash=off");
+    r = RUN_BARE(proj, "--trust", "--trust-hash=off");
     CHECK(r.rc == 0 && strstr(r.out, "no longer pinned"), "unpin: %s", r.out);
     write_file(proj, ".cccc.toml", "comptime-allow = [\"fs\"]\n# again\n");
     r = RUN(proj, "fs.c");
     CHECK(r.rc == 42, "unpinned file ignores edits: rc=%d %s", r.rc, r.out);
 
-    r = RUN(proj, "--trust", "--trust-hash=maybe");
+    r = RUN_BARE(proj, "--trust", "--trust-hash=maybe");
     CHECK(r.rc != 0 && strstr(r.out, "takes on or off"), "bad value: %s",
           r.out);
 
-    RUN(proj, "--trust", "--trust-hash");
-    r = RUN(proj, "--untrust");
+    RUN_BARE(proj, "--trust", "--trust-hash");
+    r = RUN_BARE(proj, "--untrust");
     CHECK(r.rc == 0 && !strstr(read_trusted(), "@sha256="),
           "--untrust clears the pin: %s", read_trusted());
 }
@@ -502,14 +504,14 @@ static void test_trust_hash_user_default(const char *proj) {
     snprintf(g, sizeof g, "%s/home/xdg/cccc", root);
     write_file(g, "config.toml", "trust-hash = true\n");
     write_file(proj, ".cccc.toml", "comptime-allow = [\"fs\"]\n");
-    Run r = RUN(proj, "--trust");
+    Run r = RUN_BARE(proj, "--trust");
     CHECK(r.rc == 0 && strstr(r.out, "pinned by sha256"),
           "user default pins: %s", r.out);
     write_file(proj, ".cccc.toml", "comptime-allow = [\"fs\"]\n# edited\n");
     r = RUN(proj, "fs.c");
     CHECK(r.rc != 42 && strstr(r.out, "changed since trusted"),
           "user default catches edits: rc=%d %s", r.rc, r.out);
-    r = RUN(proj, "--trust", "--trust-hash=off");
+    r = RUN_BARE(proj, "--trust", "--trust-hash=off");
     CHECK(r.rc == 0 && strstr(r.out, "no longer pinned"),
           "command line overrides the default: %s", r.out);
     CHECK(!strstr(read_trusted(), "@sha256="), "no pin left: %s",

@@ -1,6 +1,6 @@
 # A guest function passed where a host function takes a function pointer
 # becomes a host callback, through -l externs and dlsym pointers, and behaves
-# as it does under -c=native. Callbacks the VM cannot run are refused.
+# as it does in a native build. Callbacks the VM cannot run are refused.
 . "$(dirname "$0")/lib.sh"
 
 cc=$(real_cc)
@@ -208,7 +208,7 @@ cat >expected.txt <<'T'
 T
 expect_exit 42 "$CCCC" run -L . -l cb calls.c
 diff expected.txt out.txt >&2 || fail "VM callback results differ"
-expect_exit 0 "$CCCC" -c=native -L . -l cb -o nativeprog calls.c
+expect_exit 0 "$CCCC" -L . -l cb -o nativeprog calls.c
 LD_LIBRARY_PATH=. DYLD_LIBRARY_PATH=. ./nativeprog >native.txt
 [ $? -eq 42 ] || fail "native reference run did not exit 42"
 diff expected.txt native.txt >&2 || fail "native callback results differ"
@@ -296,7 +296,7 @@ int main(void) {
 C
 expect_exit 42 "$CCCC" run -L . -l cb threads.c
 [ "$(cat out.txt)" = "9 100" ] || { cat out.txt err.txt >&2; fail "thread callbacks"; }
-expect_exit 0 "$CCCC" -c=native -L . -l cb -o nativethreads threads.c
+expect_exit 0 "$CCCC" -L . -l cb -o nativethreads threads.c
 LD_LIBRARY_PATH=. DYLD_LIBRARY_PATH=. ./nativethreads >native.txt
 [ "$(cat native.txt)" = "9 100" ] || fail "native thread callbacks differ"
 
@@ -494,7 +494,7 @@ int main(void) {
 C
 expect_exit 42 "$CCCC" run -L . -l cb tssexit.c
 [ "$(cat out.txt)" = "107" ] || { cat out.txt err.txt >&2; fail "library thread tss destructors"; }
-expect_exit 0 "$CCCC" -c=native -L . -l cb -o nativetss tssexit.c
+expect_exit 0 "$CCCC" -L . -l cb -o nativetss tssexit.c
 LD_LIBRARY_PATH=. DYLD_LIBRARY_PATH=. ./nativetss >native.txt
 [ "$(cat native.txt)" = "107" ] || fail "native tss destructors differ"
 

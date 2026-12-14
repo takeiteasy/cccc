@@ -1,5 +1,5 @@
 // CCCC_FLAGS: --build --build-out-dir=build/test_cccc_object_out
-// CCCC_EXPECT_STDOUT: --compile=object
+// CCCC_EXPECT_STDOUT: -c -o 
 // CCCC_EXPECT_STDOUT: cccc_object_ran: sum = 10
 // CCCC_EXPECT_STDOUT: build succeeded
 //

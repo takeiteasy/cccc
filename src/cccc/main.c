@@ -268,7 +268,7 @@ static void usage(const char *argv0, int exit_code) {
            "form must be\n");
     printf("\t                         attached; long form may use '=' or "
            "separate arg).\n");
-    printf("\t   --deps-file=PATH      With -c=native/-m/-c=generated: write a "
+    printf("\t   --deps-file=PATH      With -c=native/-m/--lowered: write a "
            "make-style\n");
     printf(
         "\t                         dependency rule (`out: sources + resolved "
@@ -282,7 +282,7 @@ static void usage(const char *argv0, int exit_code) {
     printf("\t                         only if it runs clean.\n");
     printf("\t-o/--out <file>          Output file. For -c=native, defaults to "
            "./a.out if omitted.\n");
-    printf("\t                         For -c=generated, defaults to "
+    printf("\t                         For --lowered, defaults to "
            "./a.gen.c if omitted.\n");
     printf("\t-d/--disassemble         Disassemble compiled bytecode to "
            "stdout\n");
@@ -303,7 +303,7 @@ static void usage(const char *argv0, int exit_code) {
     printf("\t                         Combine with --json to also dump the "
            "profile as JSON to stdout\n");
     printf("\t                         (stderr under -c=native, "
-           "-c=generated, -m)\n");
+           "--lowered, -m)\n");
     printf("\nTest Options (cccc test):\n");
     printf("\t   --native              Serialize the harness, build it with "
            "CCCC_NATIVE_CC and run\n");
@@ -325,7 +325,7 @@ static void usage(const char *argv0, int exit_code) {
     printf("\t                         [[cccc::test(timeout = ms)]])\n");
     printf("\t   --test-format=FMT     Output format for test results: tap "
            "(default), plain, json\n");
-    printf("\t   --no-emit-tests       -c=native/-c=generated: drop "
+    printf("\t   --no-emit-tests       -c=native/--lowered: drop "
            "[[cccc::test]] bodies from the\n");
     printf("\t                         output instead of emitting them "
            "inert\n");
@@ -861,7 +861,7 @@ static char **build_source_argv(int *prog_argc, int argc, const char *argv[],
 }
 
 // VM-only runtime flags (debug and trap options) and their
-// CLI spelling, for the "-c=native"/"-m"/"-c=generated ignores these" warning
+// CLI spelling, for the "-c=native"/"-m"/"--lowered ignores these" warning
 // below (#924). Deliberately excludes
 // CCCC_VM_HEAP (forcing the VM-managed heap allocator is meaningless outside
 // the VM -- it was never one of these bits) and CCCC_FFI_ERRORS_FATAL (already
@@ -883,7 +883,7 @@ static const struct {
 // (--a, --b, ...): they are enforced by the CCCC VM only" for every bit of
 // `flags` that names a VM-only feature, then returns `flags` with those
 // bits cleared -- the caller passes the result on instead of the flags
-// enforcement can't actually apply to (#924: -c=native/-m/-c=generated used
+// enforcement can't actually apply to (#924: -c=native/-m/--lowered used
 // to hard error here; now they warn and continue, matching how a real C
 // compiler treats an option it can't honour).
 static uint32_t warn_ignored_vm_flags(uint32_t flags, const char *context) {
@@ -1007,7 +1007,7 @@ int main(int argc, const char *argv[]) {
     int   print_tokens        = 0;    // -p
     int   preprocess_only     = 0;    // -E
     int   dump_expanded_only  = 0;    // -m
-    int   emit_generated_only = 0;    // -c=generated
+    int   emit_generated_only = 0;    // --lowered
     int   skip_preprocess     = 0;    // -X
     int   skip_stdlib         = 0;    // -S
     int   output_json         = 0;    // -j (general "emit JSON" flag)
@@ -1143,6 +1143,12 @@ int main(int argc, const char *argv[]) {
             fprintf(stderr, "error: unknown option --include; use "
                             "--include-path, or -include for a prelude "
                             "header\n");
+            usage(argv[0], 1);
+        }
+        if (!strncmp(argv[i], "-c=", 3) || !strncmp(argv[i], "--compile=", 10)) {
+            fprintf(stderr, "error: -c takes no format: -c writes an object "
+                            "file and --lowered writes lowered C; a bare "
+                            "compile builds an executable\n");
             usage(argv[0], 1);
         }
         // getopt_long would read -include as a bundle of short options.
@@ -1292,53 +1298,26 @@ int main(int argc, const char *argv[]) {
             case 'j':
                 output_json = 1;
                 break;
-            case 'c': { // -c[FMT]/--compile[=FMT]
-                // Bare -c / --compile defaults to native. The optional
-                // argument selects the format. Note: GNU getopt's `::` only
-                // supports attached form for short options (e.g. `-cnative`),
-                // not `-c=native`. The long form accepts `--compile=native`
-                // and `--compile native` (the latter as a separate arg). Strip
-                // a leading `=` to be friendly to BSD getopt / `-c=native`
-                // callers even though GNU's getopt rejects that form outright.
-                const char *fmt = optarg;
-                if (fmt && fmt[0] == '=')
-                    fmt++;
-                bool new_object = false, new_generated = false;
-                if (!fmt || !*fmt || strcmp(fmt, "native") == 0 ||
-                    strcmp(fmt, "n") == 0) {
-                } else if (strcmp(fmt, "object") == 0 ||
-                           strcmp(fmt, "obj") == 0 || strcmp(fmt, "o") == 0) {
-                    new_object = true;
-                } else if (strcmp(fmt, "generated") == 0 ||
-                           strcmp(fmt, "gen") == 0 || strcmp(fmt, "g") == 0) {
-                    new_generated = true;
-                } else {
+            case 'c': // -c: an object file, no link
+                if (compile_format != COMPILE_NONE && compile_format != COMPILE_NATIVE) {
                     fprintf(stderr,
-                            "error: invalid --compile format '%s' "
-                            "(use 'native', 'object' or 'generated')\n",
-                            fmt);
+                            "error: -c and --lowered cannot be combined\n");
                     usage(argv[0], 1);
                 }
-                if (compile_format != COMPILE_NONE &&
-                    ((compile_format == COMPILE_GENERATED) != new_generated ||
-                     (bool)native_object != new_object)) {
-                    fprintf(stderr, "error: conflicting -c formats\n");
-                    usage(argv[0], 1);
-                }
-                if (new_generated) {
-                    // -c=generated (#936) reuses the -m serialization path and
-                    // does not set compile_only; compile_format only picks its
-                    // default output filename.
-                    compile_format      = COMPILE_GENERATED;
-                    dump_expanded_only  = 1;
-                    emit_generated_only = 1;
-                } else {
-                    compile_format = COMPILE_NATIVE;
-                    compile_only   = 1;
-                    native_object  = new_object;
-                }
+                compile_format = COMPILE_NATIVE;
+                compile_only   = 1;
+                native_object  = 1;
                 break;
-            }
+            case 1161: // --lowered
+                if (compile_format != COMPILE_NONE && compile_format != COMPILE_GENERATED) {
+                    fprintf(stderr,
+                            "error: -c and --lowered cannot be combined\n");
+                    usage(argv[0], 1);
+                }
+                compile_format      = COMPILE_GENERATED;
+                dump_expanded_only  = 1;
+                emit_generated_only = 1;
+                break;
 #ifdef CCCC_HAS_CURL
             case 1008:
                 url_cache_dir = strdup(optarg);
@@ -1796,6 +1775,12 @@ int main(int argc, const char *argv[]) {
             repl_mode = 1;
             break;
         case SUB_COMPILE:
+            if (compile_format == COMPILE_NONE && !build_mode &&
+                !preprocess_only && !dump_expanded_only && !print_tokens &&
+                !output_ffi_decls && !dump_ast && !disassemble) {
+                compile_format = COMPILE_NATIVE;
+                compile_only   = 1;
+            }
             break;
     }
     if (test_only_opt && sub != SUB_TEST) {
@@ -1863,7 +1848,7 @@ int main(int argc, const char *argv[]) {
             print_tokens || output_json || output_ffi_decls || dump_ast) {
             fprintf(stderr,
                     "error: cccc test --native cannot be combined with "
-                    "--build, --repl, -c=generated, "
+                    "--build, --repl, --lowered, "
                     "-d, -E, -m, --ast, -j, -J, or other output modes\n");
             usage(argv[0], 1);
         }
@@ -1966,10 +1951,10 @@ int main(int argc, const char *argv[]) {
     // --deps-file (#1308) only makes sense for a mode that opens the full set
     // of source and header files and then exits without running the VM: it is
     // read by src/cccc/build.c to invalidate a CcccExecutable's cache. `dump_
-    // expanded_only` covers both -m and -c=generated.
+    // expanded_only` covers both -m and --lowered.
     if (deps_file && compile_format != COMPILE_NATIVE && !dump_expanded_only) {
         fprintf(stderr, "error: --deps-file requires -c=native, -m, or "
-                        "-c=generated\n");
+                        "--lowered\n");
         usage(argv[0], 1);
     }
 
@@ -2051,7 +2036,7 @@ int main(int argc, const char *argv[]) {
     // Dropped before parse, as for -c=native.
     if (dump_expanded_only)
         flags = warn_ignored_vm_flags(
-            flags, emit_generated_only ? "-c=generated" : "-m");
+            flags, emit_generated_only ? "--lowered" : "-m");
 
     // Auto-enable the interactive debugger when running interactively, so a
     // fatal runtime error traps into the debugger instead of just exiting
@@ -2078,7 +2063,7 @@ int main(int argc, const char *argv[]) {
     cc_safety_seed_canary(&vm);
     vm.compiler.vm_flags_ignored_in =
         compile_format == COMPILE_NATIVE ? "-c=native"
-        : dump_expanded_only ? (emit_generated_only ? "-c=generated" : "-m")
+        : dump_expanded_only ? (emit_generated_only ? "--lowered" : "-m")
                              : NULL;
     // As GCC/clang: -O1 and above define __OPTIMIZE__.
     if (opt_level > 0)
@@ -2416,10 +2401,10 @@ int main(int argc, const char *argv[]) {
     }
     Obj *merged_prog = unit->prog;
 
-    // If -m/--dump-expanded (or -c=generated) is set, output
+    // If -m/--dump-expanded (or --lowered) is set, output
     // macro-expanded/serialized source and exit.
     if (dump_expanded_only) {
-        // -c=generated defaults its output file the same way -c=native
+        // --lowered defaults its output file the same way -c=native
         // does (a.out), unlike plain -m which still falls back to stdout
         // when -o is omitted (#936).
         if (compile_format == COMPILE_GENERATED && !out_file)
@@ -2430,7 +2415,7 @@ int main(int argc, const char *argv[]) {
             exit_code = 1;
             goto BAIL;
         }
-        // #999: this path (-m / -c=generated) bails out before cc_compile()
+        // #999: this path (-m / --lowered) bails out before cc_compile()
         // ever runs, so vm.compiler.globals still holds whatever the *last*
         // TU's own parse() call left it as (each TU's parse() resets it to
         // that TU's own list -- see the #957 comment in parse()), not the
@@ -2819,7 +2804,7 @@ int main(int argc, const char *argv[]) {
     if (out_file) {
         // -o with no -c/--compile format has no artifact left to write --
         // on-disk bytecode output was removed. Use -c=native (or
-        // -c=generated) to produce a file.
+        // --lowered) to produce a file.
         fprintf(stderr,
                 "error: -o requires -c/--compile (native or generated); "
                 "plain -o with no compile format has nothing to write\n");

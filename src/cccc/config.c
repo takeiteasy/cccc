@@ -97,6 +97,7 @@ static const struct {
     {"L", CFG_TRUST},
     {"link-arg", CFG_TRUST},
     {"compile", CFG_TRUST},
+    {"lowered", CFG_TRUST},
     {"c", CFG_TRUST},
     {"out", CFG_TRUST},
     {"o", CFG_TRUST},

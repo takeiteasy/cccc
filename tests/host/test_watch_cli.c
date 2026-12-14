@@ -167,7 +167,7 @@ static void test_comptime_reload(const char *dir) {
     char src[2048];
     snprintf(src, sizeof src, FMT, 42, "1");
     write_file(dir, "ct.c", src);
-    char *argv[] = {cccc, "--watch", "ct.c", NULL};
+    char *argv[] = {cccc, "run", "--watch", "ct.c", NULL};
     Child c;
     spawn(&c, dir, argv);
     long at = EXPECT(&c, "c=1\n", 0, "comptime reload: first run");
@@ -185,7 +185,7 @@ static void test_hot_reload(const char *dir) {
     char src[2048];
     snprintf(src, sizeof src, LOOP_F, 1);
     write_file(dir, "p.c", src);
-    char *argv[] = {cccc, "--watch", "p.c", NULL};
+    char *argv[] = {cccc, "run", "--watch", "p.c", NULL};
     Child c;
     spawn(&c, dir, argv);
     long at = EXPECT(&c, "f=1\n", 0, "hot reload: first run");
@@ -208,7 +208,7 @@ static void test_refused_reload(const char *dir) {
                      "    return 0;\n"
                      "}\n";
     write_file(dir, "r.c", v1);
-    char *argv[] = {cccc, "--watch", "r.c", NULL};
+    char *argv[] = {cccc, "run", "--watch", "r.c", NULL};
     Child c;
     spawn(&c, dir, argv);
     long at = EXPECT(&c, "v=1\n", 0, "refused reload: first run");
@@ -250,7 +250,7 @@ static void test_comptime_error_reload(const char *dir) {
     char src[2048];
     snprintf(src, sizeof src, FMT, "int", 1);
     write_file(dir, "ce.c", src);
-    char *argv[] = {cccc, "--watch", "ce.c", NULL};
+    char *argv[] = {cccc, "run", "--watch", "ce.c", NULL};
     Child c;
     spawn(&c, dir, argv);
     long at = EXPECT(&c, "g=1\n", 0, "comptime error: first run");
@@ -287,7 +287,7 @@ static void test_file_scope_global_reload(const char *dir) {
     char src[2048];
     snprintf(src, sizeof src, FMT, 0);
     write_file(dir, "fg.c", src);
-    char *argv[] = {cccc, "--watch", "fg.c", NULL};
+    char *argv[] = {cccc, "run", "--watch", "fg.c", NULL};
     Child c;
     spawn(&c, dir, argv);
     long at = EXPECT(&c, "s=1\n", 0, "file-scope global: first run");
@@ -315,7 +315,7 @@ static void test_undefined_reload(const char *dir) {
     char src[2048];
     snprintf(src, sizeof src, FMT, "1");
     write_file(dir, "ud.c", src);
-    char *argv[] = {cccc, "--watch", "ud.c", NULL};
+    char *argv[] = {cccc, "run", "--watch", "ud.c", NULL};
     Child c;
     spawn(&c, dir, argv);
     long at = EXPECT(&c, "g=1\n", 0, "undefined: first run");
@@ -352,7 +352,7 @@ static void test_rebuild_arguments(const char *dir) {
     char src[2048];
     snprintf(src, sizeof src, FMT, 0, 7);
     write_file(dir, "ra.c", src);
-    char *argv[] = {cccc, "--watch", "ra.c", NULL};
+    char *argv[] = {cccc, "run", "--watch", "ra.c", NULL};
     Child c;
     spawn(&c, dir, argv);
     long at = EXPECT(&c, "g=7\n", 0, "rebuild arguments: first run");
@@ -379,7 +379,7 @@ static void test_header_reload(const char *dir) {
     write_file(dir, "h_b.h", "#define B 1\n");
     write_file(dir, "h_c.h", "#define C 10\n");
     write_file(dir, "h_b.c", "#include \"h_b.h\"\nint fb(void) { return B; }\n");
-    char *argv[] = {cccc, "--watch", "h_main.c", "h_b.c", NULL};
+    char *argv[] = {cccc, "run", "--watch", "h_main.c", "h_b.c", NULL};
     Child c;
     spawn(&c, dir, argv);
     long at = EXPECT(&c, "fb=1\n", 0, "header reload: first run");
@@ -457,7 +457,7 @@ static void test_repl_watch(const char *dir, bool pty) {
     const char *nl   = pty ? "\r" : "\n";
     char        cmd[64];
     write_file(dir, "rw.c", "int f(void) { return 41; }\n");
-    char *argv[] = {cccc, "--repl", "--watch", NULL};
+    char *argv[] = {cccc, "repl", "--watch", NULL};
     Child c;
     spawn_repl(&c, dir, argv, pty);
     snprintf(cmd, sizeof cmd, ":load rw.c%s", nl);
@@ -489,7 +489,7 @@ static void test_restart(const char *dir) {
                "#include <stdio.h>\n#include <threads.h>\n#include <time.h>\n"
                "int main(void) { puts(\"started A\"); fflush(stdout);"
                " thrd_sleep(&(struct timespec){30, 0}, 0); return 0; }\n");
-    char *argv[] = {cccc, "--watch", "--watch-restart", "s.c", NULL};
+    char *argv[] = {cccc, "run", "--watch", "--watch-restart", "s.c", NULL};
     Child c;
     spawn(&c, dir, argv);
     long at = EXPECT(&c, "started A", 0, "restart: first run");
@@ -505,7 +505,7 @@ static void test_exit_waits(const char *dir) {
     write_file(
         dir, "e.c",
         "#include <stdio.h>\nint main(void) { puts(\"run 1\"); return 3; }\n");
-    char *argv[] = {cccc, "--watch", "e.c", NULL};
+    char *argv[] = {cccc, "run", "--watch", "e.c", NULL};
     Child c;
     spawn(&c, dir, argv);
     long at = EXPECT(&c, "exited with 3; waiting", 0, "exit: waits for change");
@@ -537,8 +537,8 @@ static void test_build(const char *dir) {
                "        puts(\"(watching)\");\n"
                "    return BuildDefault(ctx);\n"
                "}\n");
-    // --watch alone: [[cccc::build]] in the file implies --build.
-    char *argv[] = {cccc, "--watch", "--build-quiet", "build.c", NULL};
+    // build --watch rebuilds on a change.
+    char *argv[] = {cccc, "build", "--watch", "--build-quiet", "build.c", NULL};
     Child c;
     spawn(&c, dir, argv);
     long at = EXPECT(&c, "(watching)", 0, "build: BuildWatching is true");

@@ -74,6 +74,6 @@ int main(void) { return libget() + 35; }
 C
 expect_exit 42 "$CCCC" run -L . -l data functions_only.c
 
-expect_exit 0 "$CCCC" -c=native -L . -l data -o nativeprog use.c
+expect_exit 0 "$CCCC" -L . -l data -o nativeprog use.c
 LD_LIBRARY_PATH=. DYLD_LIBRARY_PATH=. ./nativeprog
 [ $? -eq 42 ] || fail "native build of use.c did not exit 42"

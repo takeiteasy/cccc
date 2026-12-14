@@ -1,6 +1,6 @@
 # A system header macro that expands to a member path ending in its own name
 # (glibc's `sa_handler`) must not be expanded a second time by the host cc
-# when the serialized program is built with -c=native.
+# when the serialized program is built natively.
 . "$(dirname "$0")/lib.sh"
 
 mkdir inc
@@ -25,5 +25,5 @@ int main(void) {
 }
 C
 
-expect_exit 0 "$CCCC" -I inc -c=native -o prog prog.c
+expect_exit 0 "$CCCC" -I inc -o prog prog.c
 expect_exit 42 ./prog

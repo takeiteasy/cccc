@@ -3,7 +3,7 @@
 //
 // #1133: companion to test_build_cccc_reject_cflag — the same declaration-time
 // rejection covers SetTargetTriple (and SetProfile),
-// neither of which `cccc --compile=native` can honour.
+// neither of which a bare `cccc` can honour.
 
 [[cccc::build]]
 int build_main(Builder *ctx) {

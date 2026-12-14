@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -c=generated -o /dev/stdout
+// CCCC_FLAGS: --lowered -o /dev/stdout
 // CCCC_EXPECT_STDOUT: #ifndef LIVE_1263
 // CCCC_EXPECT_STDOUT: #define LIVE_1263 "on"
 // CCCC_EXPECT_STDOUT: #endif

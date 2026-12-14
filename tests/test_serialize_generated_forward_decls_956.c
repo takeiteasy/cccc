@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -c=generated -o /dev/stdout
+// CCCC_FLAGS: --lowered -o /dev/stdout
 // CCCC_EXPECT_STDOUT: gen_c\(int x\);
 // CCCC_EXPECT_STDOUT: gen_b\(int x\);(.|\n)*gen_a\(int x\) \{
 // CCCC_HOST_CC

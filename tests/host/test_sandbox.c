@@ -19,7 +19,7 @@
 
 // --sandbox: comptime code that tries to run a command, write outside the
 // output directories and bind a socket is stopped by the OS, while a write to
-// the temp directory and a -c=native build still work. The binary is
+// the temp directory and a build still work. The binary is
 // $CCCC_BIN, else build/cccc, else ./cccc. Skipped when none exists or the
 // kernel cannot enforce the sandbox (Linux without landlock). A write to the
 // working directory must be denied too, except from inside a temp directory,
@@ -167,13 +167,13 @@ int main(void) {
     write_file(probe, src);
 
     int failed = 0;
-    int rc     = run("%s --sandbox %s/ok.c >/dev/null 2>&1", cccc, indir);
+    int rc     = run("%s run --sandbox %s/ok.c >/dev/null 2>&1", cccc, indir);
     if (rc != 42) {
         printf("SKIP: sandbox (not enforceable here: exit %d)\n", rc);
         goto done;
     }
 
-    rc = run("%s --comptime-allow=all %s >/dev/null 2>&1", cccc, probe);
+    rc = run("%s run --comptime-allow=all %s >/dev/null 2>&1", cccc, probe);
     if ((rc & 127) != 123) {
         printf("SKIP: sandbox (unconfined probe exited %d, not 123)\n", rc);
         goto done;
@@ -182,14 +182,14 @@ int main(void) {
     unlink(escape); // the unconfined run above wrote both
     unlink(cwd_escape);
 
-    rc = run("%s --sandbox --comptime-allow=all %s >/dev/null 2>&1", cccc,
+    rc = run("%s run --sandbox --comptime-allow=all %s >/dev/null 2>&1", cccc,
              probe);
     if ((rc & confined_bits) != 40) {
         fprintf(stderr, "FAIL: sandboxed probe exited %d, expected 40\n", rc);
         failed = 1;
     }
 
-    rc = run("%s --sandbox --sandbox-read=%s --comptime-allow=all %s "
+    rc = run("%s run --sandbox --sandbox-read=%s --comptime-allow=all %s "
              ">/dev/null 2>&1",
              cccc, secret, probe);
     if ((rc & confined_bits) != 56) {
@@ -202,7 +202,7 @@ int main(void) {
 
     // --sandbox-exec lets the run start a program: sh runs `true` (macOS's
     // sh re-executes bash).
-    rc = run("%s --sandbox --sandbox-exec=/bin/sh --sandbox-exec=/bin/bash "
+    rc = run("%s run --sandbox --sandbox-exec=/bin/sh --sandbox-exec=/bin/bash "
              "--comptime-allow=all %s >/dev/null 2>&1",
              cccc, probe);
     if ((rc & confined_bits) != 41) {
@@ -215,10 +215,10 @@ int main(void) {
 
     char out[PATH_MAX];
     snprintf(out, sizeof out, "%s/ok.out", root);
-    if (run("%s --sandbox -c=native -o %s %s/ok.c >/dev/null 2>&1", cccc, out,
+    if (run("%s --sandbox -o %s %s/ok.c >/dev/null 2>&1", cccc, out,
             indir) != 0 ||
         run("%s", out) != 42) {
-        fprintf(stderr, "FAIL: -c=native under --sandbox did not build\n");
+        fprintf(stderr, "FAIL: under --sandbox did not build\n");
         failed = 1;
     }
 
@@ -266,11 +266,11 @@ int main(void) {
             failed = 1;
         }
         unlink(out);
-        if (run("CCCC_NATIVE_CC=%s %s --sandbox -c=native -o %s %s/ok.c "
+        if (run("CCCC_NATIVE_CC=%s %s --sandbox -o %s %s/ok.c "
                 ">/dev/null 2>&1",
                 other_cc, cccc, out, indir) != 0 ||
             run("%s", out) != 42) {
-            fprintf(stderr, "FAIL: -c=native with %s under --sandbox\n",
+            fprintf(stderr, "FAIL: with %s under --sandbox\n",
                     other_cc);
             failed = 1;
         }
@@ -281,9 +281,9 @@ int main(void) {
     snprintf(tests_c, sizeof tests_c, "%s/t.c", indir);
     snprintf(tests_out, sizeof tests_out, "%s/t.out", root);
     write_file(tests_c, "[[cccc::test]] void t(void) { }\n");
-    if (run("%s --sandbox --testing=native -o %s %s >/dev/null 2>&1", cccc,
+    if (run("%s test --native --sandbox -o %s %s >/dev/null 2>&1", cccc,
             tests_out, tests_c) != 0) {
-        fprintf(stderr, "FAIL: --testing=native under --sandbox\n");
+        fprintf(stderr, "FAIL: test --native under --sandbox\n");
         failed = 1;
     }
 
@@ -292,8 +292,8 @@ int main(void) {
     snprintf(asm_c, sizeof asm_c, "%s/asm.c", indir);
     write_file(asm_c, "int main(void) { __asm__ volatile(\"nop\"); "
                       "return 42; }\n");
-    if (run("%s -A %s >/dev/null 2>&1", cccc, asm_c) == 42 &&
-        run("%s --sandbox -A %s >/dev/null 2>&1", cccc, asm_c) != 42) {
+    if (run("%s run -A %s >/dev/null 2>&1", cccc, asm_c) == 42 &&
+        run("%s run --sandbox -A %s >/dev/null 2>&1", cccc, asm_c) != 42) {
         fprintf(stderr, "FAIL: --asm-passthru under --sandbox\n");
         failed = 1;
     }
@@ -312,11 +312,11 @@ int main(void) {
                gcc);
     else if (access(gcc, X_OK) == 0) {
         unlink(out);
-        if (run("CCCC_NATIVE_CC=%s %s --sandbox -c=native -o %s %s/ok.c "
+        if (run("CCCC_NATIVE_CC=%s %s --sandbox -o %s %s/ok.c "
                 ">/dev/null 2>&1",
                 gcc, cccc, out, indir) != 0 ||
             run("%s", out) != 42) {
-            fprintf(stderr, "FAIL: -c=native with %s under --sandbox\n", gcc);
+            fprintf(stderr, "FAIL: with %s under --sandbox\n", gcc);
             failed = 1;
         }
     }
@@ -348,9 +348,9 @@ int main(void) {
             etc_files[i]);
         snprintf(etc_c, sizeof etc_c, "%s/etc.c", indir);
         write_file(etc_c, etc_src);
-        if (run("%s --comptime-allow=all %s >/dev/null 2>&1", cccc, etc_c) !=
+        if (run("%s run --comptime-allow=all %s >/dev/null 2>&1", cccc, etc_c) !=
                 1 ||
-            run("%s --sandbox --comptime-allow=all %s >/dev/null 2>&1", cccc,
+            run("%s run --sandbox --comptime-allow=all %s >/dev/null 2>&1", cccc,
                 etc_c) != 0) {
             fprintf(stderr, "FAIL: --sandbox read of %s, expected denied\n",
                     etc_files[i]);
@@ -360,7 +360,7 @@ int main(void) {
     }
 #endif
 
-    if (run("%s --sandbox --allow-url %s/ok.c >/dev/null 2>&1", cccc, indir) ==
+    if (run("%s run --sandbox --allow-url %s/ok.c >/dev/null 2>&1", cccc, indir) ==
         42) {
         fprintf(stderr, "FAIL: --sandbox accepted --allow-url\n");
         failed = 1;

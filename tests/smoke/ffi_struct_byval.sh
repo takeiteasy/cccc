@@ -95,7 +95,7 @@ int main(void) {
 C
 } >externs.c
 expect_exit 42 "$CCCC" run -L . -l shapes externs.c
-expect_exit 0 "$CCCC" -c=native -L . -l shapes -o nativeprog externs.c
+expect_exit 0 "$CCCC" -L . -l shapes -o nativeprog externs.c
 LD_LIBRARY_PATH=. DYLD_LIBRARY_PATH=. ./nativeprog
 [ $? -eq 42 ] || fail "native reference run did not exit 42"
 

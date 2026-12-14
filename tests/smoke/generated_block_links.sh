@@ -1,5 +1,5 @@
 # A block literal lifted while building a macro-generated function body is
-# emitted by -c=generated, and the output links against a hand-written main.
+# emitted by --lowered, and the output links against a hand-written main.
 . "$(dirname "$0")/lib.sh"
 
 cat >gen.c <<'EOS'
@@ -27,9 +27,9 @@ int main(void) {
 EOS
 
 cc=$(real_cc)
-expect_exit 0 "$CCCC" -c=generated -o gen.gen.c gen.c
+expect_exit 0 "$CCCC" --lowered -o gen.gen.c gen.c
 n=$(grep -o __cccc_block_0 gen.gen.c | wc -l)
-[ "$n" -ge 3 ] || fail "-c=generated output does not define __cccc_block_0 ($n occurrences)"
+[ "$n" -ge 3 ] || fail "--lowered output does not define __cccc_block_0 ($n occurrences)"
 expect_exit 0 "$cc" -c gen.gen.c -o gen.o
 expect_exit 0 "$cc" -c harness.c -o harness.o
 expect_exit 0 "$cc" -o prog gen.o harness.o

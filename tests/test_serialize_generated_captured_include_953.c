@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -c=generated -o /dev/stdout
+// CCCC_FLAGS: --lowered -o /dev/stdout
 // CCCC_EXPECT_STDOUT: touch_lobj
 // CCCC_EXPECT_STDOUT: #include "fixtures/lobj_types_953\.h"
 // CCCC_REJECT_STDOUT: struct LObj \{

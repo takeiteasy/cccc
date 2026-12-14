@@ -16,7 +16,7 @@
 [[cccc::build]]
 int build_main(Builder *ctx) {
     const char *result =
-        CaptureCommand(ctx, "sh -c '\"./cccc\" "
+        CaptureCommand(ctx, "sh -c '\"./cccc\" run "
                             "\"tests/fixtures/global_canon_957_main.c\" "
                             "\"tests/fixtures/global_canon_957_defs.c\"; "
                             "echo \"exit=$?\"'");

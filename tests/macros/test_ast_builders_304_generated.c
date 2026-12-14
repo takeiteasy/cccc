@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -c=generated -o /dev/stdout
+// CCCC_FLAGS: --lowered -o /dev/stdout
 // CCCC_REJECT_STDOUT: \.L\.\.
 // CCCC_EXPECT_STDOUT: static struct FPt __cccc_
 // CCCC_EXPECT_STDOUT: static int __cccc_

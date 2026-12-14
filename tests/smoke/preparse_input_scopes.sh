@@ -139,7 +139,7 @@ done
 echo 'int from_q(void); int main(void) { counter = 40; return helper() + from_q() + counter; }' >>st_p.c
 echo 'int from_q(void) { counter = 2; return counter - 2; }' >>st_q.c
 expect_exit 80 "$CCCC" run st_p.c st_q.c
-expect_exit 0 "$CCCC" -c=native -o st_out st_p.c st_q.c
+expect_exit 0 "$CCCC" -o st_out st_p.c st_q.c
 expect_exit 80 ./st_out
 
 # An external generated function and a static one of the same name.
@@ -162,9 +162,9 @@ gen_q();
 int from_q(void) { return helper(); }
 EOS
 expect_exit 42 "$CCCC" run mx_p.c mx_q.c
-expect_exit 0 "$CCCC" -c=native -o mx_out mx_p.c mx_q.c
+expect_exit 0 "$CCCC" -o mx_out mx_p.c mx_q.c
 expect_exit 42 ./mx_out
-expect_exit 0 "$CCCC" -c=native -o mx_out2 mx_q.c mx_p.c
+expect_exit 0 "$CCCC" -o mx_out2 mx_q.c mx_p.c
 expect_exit 42 ./mx_out2
 
 # Both inputs include one header that declares a function and each call builds
@@ -193,7 +193,7 @@ gen_fb();
 int fa(void);
 EOS
 expect_exit 42 "$CCCC" run fn_a.c fn_b.c
-expect_exit 0 "$CCCC" -c=native -o fn_out fn_a.c fn_b.c
+expect_exit 0 "$CCCC" -o fn_out fn_a.c fn_b.c
 expect_exit 42 ./fn_out
 
 # Expansion lists every input's globals once, a generated one among them, and a
@@ -228,7 +228,7 @@ extern int shared;
 gen_q();
 EOS
 expect_exit 42 "$CCCC" run ls_p.c ls_q.c
-expect_exit 0 "$CCCC" -c=native -o ls_out ls_p.c ls_q.c
+expect_exit 0 "$CCCC" -o ls_out ls_p.c ls_q.c
 expect_exit 42 ./ls_out
 
 # A call binds to its own input's static, and cannot name another's.
@@ -252,7 +252,7 @@ static int s = 2;
 gen_q();
 EOS
 expect_exit 42 "$CCCC" run sg_p.c sg_q.c
-expect_exit 0 "$CCCC" -c=native -o sg_out sg_p.c sg_q.c
+expect_exit 0 "$CCCC" -o sg_out sg_p.c sg_q.c
 expect_exit 42 ./sg_out
 cat >sg_bad.c <<'EOS'
 [[cccc::comptime]] void gen_q(void) {

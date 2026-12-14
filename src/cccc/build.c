@@ -70,11 +70,11 @@ typedef enum {
     CCCC_TGT_STATIC,
     CCCC_TGT_DYNAMIC,
     CCCC_TGT_CUSTOM,      // arbitrary shell command (#544)
-    CCCC_TGT_NATIVE_CCCC, // whole-program compile via `cccc --compile=native`
+    CCCC_TGT_NATIVE_CCCC, // whole-program compile via `cccc`
                           // (#1133): the running cccc is the compiler, not a
                           // host cc. No per-source .o — one invocation per
                           // target, cached per target.
-    CCCC_TGT_OBJECT_CCCC, // `cccc --compile=object`: one host object, no link
+    CCCC_TGT_OBJECT_CCCC, // `cccc -c`: one host object, no link
 } CcTargetKind;
 
 static int is_cccc_kind(CcTargetKind k) {
@@ -734,14 +734,14 @@ static long long impl_dynamic_lib(long long ctx, long long name) {
                                            (const char *)name);
 }
 // #1133: an executable whose compiler is the running cccc, invoked
-// `cccc --compile=native <sources...> -o bin/<name>`. Whole-program: no
+// `cccc <sources...> -o bin/<name>`. Whole-program: no
 // per-source .o, no host `cc -c`. Its sources may contain [[cccc::comptime]].
 static long long impl_cccc_executable(long long ctx, long long name) {
     (void)ctx;
     return (long long)(intptr_t)new_target(CCCC_TGT_NATIVE_CCCC,
                                            (const char *)name);
 }
-// An object file compiled by the running cccc (`--compile=object`), consumed by
+// An object file compiled by the running cccc (`cccc -c`), consumed by
 // other targets through LinkWith.
 static long long impl_cccc_object(long long ctx, long long name) {
     (void)ctx;
@@ -750,7 +750,7 @@ static long long impl_cccc_object(long long ctx, long long name) {
 }
 
 // Reject a builder call that has no meaning for a cccc-compiled target
-// (#1133). `cccc --compile=native` accepts only -I/-i/-D/-U/-L/-l/--std=/-O<n>
+// (#1133). `cccc` accepts only -I/-i/-D/-U/-L/-l/--std=/-O<n>
 // and --link-arg; compile-side host-cc flags have no pass-through, so silently
 // dropping -Wall / -fsanitize=… / a cross triple would be a quiet correctness
 // change. Hard-error naming the call, like check_name_unique() —
@@ -758,12 +758,12 @@ static long long impl_cccc_object(long long ctx, long long name) {
 static void reject_for_cccc_target(const BuildTarget *t, const char *call) {
     if (t->kind == CCCC_TGT_NATIVE_CCCC)
         error("build: %s is not supported on a CcccExecutable target ('%s') — "
-              "cccc --compile=native takes only -I/-D/-U/"
+              "a bare cccc compile takes only -I/-D/-U/"
               "-L/-l/--std=/-O<n> and --link-arg",
               call, t->name);
     if (t->kind == CCCC_TGT_OBJECT_CCCC)
         error("build: %s is not supported on a CcccObject target ('%s') — "
-              "cccc --compile=object takes only -I/-D/-U/"
+              "cccc -c takes only -I/-D/-U/"
               "--std=/-O<n>",
               call, t->name);
 }
@@ -846,7 +846,7 @@ static long long impl_declare_output(long long t, long long path) {
 //
 // On a CcccExecutable target (#1133) it is the ONLY way to make a header — or a
 // comptime data file read via -D, which no depfile could ever see (there is no
-// -MMD under `--compile=native`) — invalidate the target's cache. Its contents
+// -MMD under a bare `cccc` compile) — invalidate the target's cache. Its contents
 // fold into the per-target cache key.
 //
 // On a host-cc Executable/StaticLib/DynamicLib target it names files an object
@@ -2375,12 +2375,11 @@ static int link_output_is_current(const char *out_abs, char *const *obj_paths,
 }
 
 // ============================================================================
-// #1133 — CcccExecutable target: whole-program `cccc --compile=native`
+// #1133 — CcccExecutable target: whole-program `cccc`
 // ============================================================================
 
-// Compile-side flags a CcccExecutable target forwards to `cccc
-// --compile=native`. Deliberately narrow: `cccc --compile=native` understands
-// only -I/-i/-D/-U/-L/-l/--std=/-O<n>, and there is no compile-side host-cc
+// Compile-side flags a CcccExecutable target forwards to a bare
+// `cccc`. Deliberately narrow: it understands only -I/-i/-D/-U/-L/-l/--std=/-O<n>, and there is no compile-side host-cc
 // flag pass-through, so AddCflag/SetProfile/SetTargetTriple are rejected at
 // declaration time (reject_for_cccc_target). AddLdflag/AddFramework reach the
 // host link line as --link-arg (see the CcccExecutable invocation). --std= is
@@ -2503,13 +2502,13 @@ static void collect_policy_args(StringArray *out, const VirtualMachine *vm) {
 // written into the target's own objdir stamp. Folds:
 //   - a namespace prefix, so it can never collide with a source_cache_key()
 //   - CCCC_HOST_ARCH_TAG (kept, not exempted like the retired .c4 targets:
-//     `--compile=native` output IS architecture-specific)
+//     a bare `cccc` output IS architecture-specific)
 //   - the running cccc's own content hash (the identity stamp #1133 requires:
 //     rebuilding cccc's serializer must invalidate every CcccExecutable object)
 //   - every argv token except the -o <path> pair
 //   - the content of every source and every AddInput()-declared path
 //   - the content of every header prerequisite in `prereqs` (#1308; from the
-//     `--deps-file` list cccc --compile=native just wrote -- the equivalent of
+//     `--deps-file` list cccc just wrote -- the equivalent of
 //     folding a host cc's -MMD .d into source_cache_key()). `prereqs` may be
 //     NULL, which a caller does only when no deps file exists yet for this
 //     target (first build): the same "cannot trust it / not zero headers"
@@ -2621,7 +2620,7 @@ static int cccc_native_output_is_current(Builder *ctx, const BuildTarget *t,
 }
 
 // Build one CcccExecutable target: a single
-// `<cccc> <sources...> --compile=native -o <out_abs> <flags>` invocation.
+// `<cccc> <sources...> -o <out_abs> <flags>` invocation.
 static int build_cccc_native_target(Builder *ctx, BuildTarget *t,
                                     const char *out_abs, const char *tobjdir,
                                     int *step, int total) {
@@ -2644,11 +2643,8 @@ static int build_cccc_native_target(Builder *ctx, BuildTarget *t,
     for (int i = 0; i < t->sources.len; i++)
         if (!source_is_excluded(t, t->sources.data[i]))
             argv_push(&a, t->sources.data[i]);
-    // Long form: `-c` takes an optional_argument, so the space-separated short
-    // form would swallow the next token as a source file (same reason the
-    // retired --compile=bytecode path used the long form).
-    argv_push(&a, t->kind == CCCC_TGT_OBJECT_CCCC ? "--compile=object"
-                                                  : "--compile=native");
+    if (t->kind == CCCC_TGT_OBJECT_CCCC)
+        argv_push(&a, "-c");
     argv_push(&a, "-o");
     argv_push(&a, (char *)out_abs);
     push_compile_flags_cccc(&a, ctx, t, &owned);
@@ -3339,8 +3335,8 @@ static int build_target(Builder *ctx, const char *cc, BuildTarget *t, int *step,
         return 1;
     }
 
-    // #1133: a CcccExecutable target is one whole-program `cccc
-    // --compile=native` invocation — no host cc, no per-source .o, no --std=
+    // #1133: a CcccExecutable target is one whole-program bare `cccc`
+    // invocation — no host cc, no per-source .o, no --std=
     // host probe. Handle it here, before effective_cc_for_target()/the --std=
     // probe both of which assume a host compiler.
     if (is_cccc_kind(t->kind)) {
@@ -3546,7 +3542,7 @@ static int count_steps(BuildTarget **order, int n) {
     for (int i = 0; i < n; i++) {
         if (order[i]->kind == CCCC_TGT_CUSTOM || is_cccc_kind(order[i]->kind))
             total += 1; // one step: the custom command, or one whole-program
-                        // `cccc --compile=native` invocation
+                        // `cccc` invocation
         else
             total +=
                 order[i]->sources.len + 1; // one compile per source + 1 link/ar

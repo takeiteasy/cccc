@@ -26,7 +26,7 @@ Both parts: `test` and the touched loose area targets pass, and `CHANGELOG.md` h
 |---|---|
 | `cccc build` | Sets `--build` mode; `--build` stays as a synonym until step 13 |
 | `cccc test` | Subcommand; `-t/--testing` goes. `--test=`, `--test-suite=`, `--list-tests`, `--fail-fast`, `--test-timeout=`, `--test-format=` and `--native` belong to it |
-| `--run` | Removed |
+| `--run` | Removed; so are the test-gated builds (`--testing` combined with `-c`/`--build`) |
 | Program arguments | Sources run up to `--`; the program gets `argv[0]` plus what follows |
 | `cccc debug` | `cccc debug [opts] files [-- args]`; debug-on-crash stays automatic under `run` on a terminal |
 | `cccc repl` | Subcommand; `-r/--repl` goes |
@@ -48,9 +48,9 @@ Both parts: `test` and the touched loose area targets pass, and `CHANGELOG.md` h
 
 | # | Change | Keeps `test` green because |
 |---|---|---|
-| 1 | Subcommand dispatch, additive | a bare invocation still runs |
-| 2 | Runners, scripts and smoke tests move to `run`/`test`/`debug`/`repl` | both spellings work |
-| 3 | A bare invocation builds; `-c` is an object; `--lowered` | every caller already says `run` |
+| 1 | Subcommand dispatch, additive (done) | a bare invocation still runs |
+| 2 | Runners, scripts and smoke tests move to `run`/`test`/`debug`/`repl` (done) | both spellings work |
+| 3 | A bare invocation builds; `-c` is an object; `--lowered` (done) | every caller already says `run` |
 | 4 | VM-only options error on a compile | callers use `run` |
 | 5 | cc letters | old letters were migrated in 2 and 3 |
 | 6 | Config classes and `-h` text | |

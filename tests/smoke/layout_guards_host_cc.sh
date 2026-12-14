@@ -1,5 +1,5 @@
 # The width-0 unnamed bit-field struct's layout guard against a real clang and
-# a real gcc host: -c=native succeeds when the host lays the struct out as
+# a real gcc host: succeeds when the host lays the struct out as
 # cccc folded it, and otherwise fails naming the type.
 . "$(dirname "$0")/lib.sh"
 
@@ -35,11 +35,11 @@ check_host() {
     expect_exit 0 ./probe_out
     actual=$(cat out.txt)
     if [ "$actual" = "$folded" ]; then
-        CCCC_NATIVE_CC=$2 expect_exit 0 "$CCCC" -c=native -o zw_out zw.c
+        CCCC_NATIVE_CC=$2 expect_exit 0 "$CCCC" -o zw_out zw.c
         expect_exit 42 ./zw_out
         echo "ok: $1 agrees with cccc's $folded"
     else
-        CCCC_NATIVE_CC=$2 expect_fail "$CCCC" -c=native -o zw_out zw.c
+        CCCC_NATIVE_CC=$2 expect_fail "$CCCC" -o zw_out zw.c
         grep -q lg1172_zero_width_bitfield err.txt || {
             cat err.txt >&2
             fail "$1 lays the struct out as $actual (cccc folded $folded); the guard should name the type"

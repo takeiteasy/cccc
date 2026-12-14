@@ -1,9 +1,9 @@
 // CCCC_FLAGS: --build --build-dry-run
-// CCCC_EXPECT_STDOUT: --compile=native
+// CCCC_EXPECT_STDOUT: cccc .*-o .*build/bin/
 // CCCC_EXPECT_STDOUT: build succeeded \(1 target, 0 errors\)
 // CCCC_REJECT_STDOUT: -MMD
 //
-// #1133: a CcccExecutable target lowers to a single `cccc --compile=native`
+// #1133: a CcccExecutable target lowers to a single a bare `cccc`
 // invocation — the long form (not bare `-c`, which takes an optional
 // argument and would eat the next source path). It is one whole-program
 // step, so the step counter reads [1/1], and it never emits `-MMD`/`-MF`

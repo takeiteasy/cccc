@@ -18,7 +18,7 @@ echo 'int other(void) { return MINE; }' >src/other.c
 set -- --prelude mine.h --prelude-std string.h
 expect_exit 42 "$CCCC" run "$@" src/main.c src/other.c
 expect_exit 42 "$CCCC" run -include mine.h -include='<string.h>' src/main.c src/other.c
-expect_exit 0 "$CCCC" "$@" -c=native -o prog src/main.c src/other.c
+expect_exit 0 "$CCCC" "$@" -o prog src/main.c src/other.c
 expect_exit 42 ./prog
 expect_exit 0 "$CCCC" "$@" -m src/main.c src/other.c
 grep -q '#include ".*/mine.h"' out.txt || fail "-m dropped the prelude"

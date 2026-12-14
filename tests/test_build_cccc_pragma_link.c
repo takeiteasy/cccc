@@ -5,7 +5,7 @@
 // #1133 / #1149: a source that queues a library via `#pragma cccc link(...)`
 // must still work when it reaches cccc through a CcccExecutable target.
 // build.c only lists the source files on the cccc command line; the pragma
-// is handled inside cccc exactly as for a direct `cccc --compile=native`
+// is handled inside cccc exactly as for a direct a bare `cccc`
 // invocation. Builds a program that calls a <math.h> function and runs it.
 
 #include <stdio.h>

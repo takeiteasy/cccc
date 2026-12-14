@@ -1,13 +1,13 @@
-# -c=generated writes the float-to-integer helpers a generated function's cast
+# --lowered writes the float-to-integer helpers a generated function's cast
 # calls, and only those, and the output builds with the host compiler.
 . "$(dirname "$0")/lib.sh"
 
 CC=$(real_cc)
 
-# check NAME HELPER: build NAME.c with -c=generated, link a plain-C main and
+# check NAME HELPER: build NAME.c with --lowered, link a plain-C main and
 # expect 42 and exactly one definition of HELPER.
 check() {
-    expect_exit 0 "$CCCC" -c=generated -o "$1.gen.c" "$1.c"
+    expect_exit 0 "$CCCC" --lowered -o "$1.gen.c" "$1.c"
     printf '%s\n' "$MAIN" >>"$1.gen.c"
     "$CC" -w -Werror=implicit-function-declaration -o "$1" "$1.gen.c" -lm ||
         fail "$1: host compiler rejected the output"
@@ -72,5 +72,5 @@ gen();
 int user(double x) { return (int)x; }
 int main(void) { return conv() + user(1.5) - 1; }
 EOF2
-expect_exit 0 "$CCCC" -c=generated -o user_only.gen.c user_only.c
+expect_exit 0 "$CCCC" --lowered -o user_only.gen.c user_only.c
 ! grep -q "__cccc_f2i" user_only.gen.c || fail "user-only cast pulled in a helper"

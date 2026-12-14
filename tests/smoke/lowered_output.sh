@@ -1,5 +1,4 @@
-# -c=generated with no -o writes ./a.gen.c; -cgen, -cg and --compile=generated
-# alias it; -G is gone.
+# --lowered with no -o writes ./a.gen.c; -c takes no format.
 . "$(dirname "$0")/lib.sh"
 
 cat >gen.c <<'EOS'
@@ -14,13 +13,16 @@ int main(void) { return c_generated_answer(); }
 EOS
 
 rm -f a.gen.c
-expect_exit 0 "$CCCC" -c=generated gen.c
+expect_exit 0 "$CCCC" --lowered gen.c
 [ -f a.gen.c ] || fail "./a.gen.c was not written"
 grep -q c_generated_answer a.gen.c || fail "a.gen.c is missing the generated function"
 
-for alias in -cgen -cg --compile=generated; do
-    expect_exit 0 "$CCCC" "$alias" -o alias.c gen.c
-    cmp -s alias.c a.gen.c || fail "$alias output differs from -c=generated's"
-done
+expect_exit 0 "$CCCC" --lowered -o alias.c gen.c
+cmp -s alias.c a.gen.c || fail "-o changes the lowered output"
 
+for old in -c=generated -c=native -c=object -cgen --compile=generated; do
+    expect_fail "$CCCC" "$old" gen.c
+done
+grep -q "c takes no format" err.txt || fail "--compile=generated: no diagnostic"
+expect_fail "$CCCC" --lowered -c gen.c
 expect_fail "$CCCC" -G gen.c

@@ -1,5 +1,5 @@
 // EXPECT_COMPILE_ERROR
-// CCCC_FLAGS: -c=native -o build/test_native_hostlayout_nonzero_error
+// CCCC_FLAGS: -o build/test_native_hostlayout_nonzero_error
 // CCCC_EXPECT_STDERR: non-zero initializer of a host-owned
 //
 // A non-zero store into a host-owned type has no spelling in the host's layout.

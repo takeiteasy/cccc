@@ -17,7 +17,7 @@
  along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-// End-to-end test of `-c=native --link-arg`: a helper object compiled by the
+// End-to-end test of a native build with `--link-arg`: a helper object compiled by the
 // host cc is linked into a program through --link-arg. The
 // binary is $CCCC_BIN, else build/cccc, else ./cccc; the test is skipped when
 // none exists.
@@ -84,10 +84,10 @@ int main(void) {
     if (run("cc -c %s/helper.c -o %s/helper.o", root, root) != 0) {
         fprintf(stderr, "FAIL: host cc could not build helper.o\n");
         failed = 1;
-    } else if (run("%s -c=native %s/main.c --link-arg=%s/helper.o -o %s/app "
+    } else if (run("%s %s/main.c --link-arg=%s/helper.o -o %s/app "
                    ">/dev/null 2>&1",
                    cccc, root, root, root) != 0) {
-        fprintf(stderr, "FAIL: -c=native with --link-arg=helper.o failed\n");
+        fprintf(stderr, "FAIL: with --link-arg=helper.o failed\n");
         failed = 1;
     } else if (run("%s/app", root) != 42) {
         fprintf(stderr, "FAIL: linked program did not return 42\n");
@@ -95,7 +95,7 @@ int main(void) {
     }
 
     // Without the object the link fails, so the success above came from it.
-    if (!failed && run("%s -c=native %s/main.c -o %s/app2 >/dev/null 2>&1",
+    if (!failed && run("%s %s/main.c -o %s/app2 >/dev/null 2>&1",
                        cccc, root, root) == 0) {
         fprintf(stderr, "FAIL: link succeeded without helper.o\n");
         failed = 1;
