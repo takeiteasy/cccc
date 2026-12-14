@@ -55,3 +55,9 @@ expect_fail "$CCCC" test -c suite.c
 grep -q "builds nothing" err.txt || fail "test -c: no diagnostic"
 expect_fail "$CCCC" test --build suite.c
 grep -q "cannot be combined with cccc test" err.txt || fail "test --build: no diagnostic"
+
+# VM-only options belong to run; a bare compile names it.
+for opt in -2 --safety=bounds -V -T --trap-fp-divzero --vm-profile -d --watch; do
+    expect_fail "$CCCC" "$opt" plain.c
+    grep -q "use cccc run" err.txt || fail "bare $opt: no diagnostic naming cccc run"
+done

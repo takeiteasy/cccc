@@ -860,15 +860,8 @@ static char **build_source_argv(int *prog_argc, int argc, const char *argv[],
     return prog_argv;
 }
 
-// VM-only runtime flags (debug and trap options) and their
-// CLI spelling, for the "-c=native"/"-m"/"--lowered ignores these" warning
-// below (#924). Deliberately excludes
-// CCCC_VM_HEAP (forcing the VM-managed heap allocator is meaningless outside
-// the VM -- it was never one of these bits) and CCCC_FFI_ERRORS_FATAL (already
-// has its own dedicated hard error in the "-c=native cannot be combined with
-// CCCC FFI policy options" check, keyed off the ffi_errors_fatal bool rather
-// than this flags word -- listing it here too would claim it's merely "ignored"
-// when it actually still errors).
+// VM-only runtime flags a config file can supply. Excludes CCCC_VM_HEAP and
+// CCCC_FFI_ERRORS_FATAL, which have their own checks.
 static const struct {
     uint32_t    bit;
     const char *name;
@@ -879,40 +872,20 @@ static const struct {
     {CCCC_TRAP_FP_DIVZERO, "--trap-fp-divzero"},
 };
 
-// Prints "warning: <context> ignores VM runtime options
-// (--a, --b, ...): they are enforced by the CCCC VM only" for every bit of
-// `flags` that names a VM-only feature, then returns `flags` with those
-// bits cleared -- the caller passes the result on instead of the flags
-// enforcement can't actually apply to (#924: -c=native/-m/--lowered used
-// to hard error here; now they warn and continue, matching how a real C
-// compiler treats an option it can't honour).
-static uint32_t warn_ignored_vm_flags(uint32_t flags, const char *context) {
+// A VM-only option typed on the command line (not from a config file).
+#define NOTE_VM_ONLY(name)                          \
+    do {                                            \
+        if (optind > first_cli_arg && !vm_only_opt) \
+            vm_only_opt = (name);                   \
+    } while (0)
+
+// Drops the VM-only bits a config file supplied; a compile cannot enforce them.
+static uint32_t strip_vm_flags(uint32_t flags) {
     uint32_t relevant = CCCC_SAFETY_DETECTORS;
     for (size_t i = 0;
          i < sizeof(ignored_vm_flag_names) / sizeof(ignored_vm_flag_names[0]);
          i++)
         relevant |= ignored_vm_flag_names[i].bit;
-    if (!(flags & relevant))
-        return flags;
-    fprintf(stderr, "warning: %s ignores VM runtime options (", context);
-    bool first = true;
-    for (int b = 0; b < 20; b++) {
-        const char *n = (flags >> b) & 1 ? cc_safety_bit_name(1u << b) : NULL;
-        if (!n)
-            continue;
-        fprintf(stderr, "%s--safety=%s", first ? "" : ", ", n);
-        first = false;
-    }
-    for (size_t i = 0;
-         i < sizeof(ignored_vm_flag_names) / sizeof(ignored_vm_flag_names[0]);
-         i++) {
-        if (!(flags & ignored_vm_flag_names[i].bit))
-            continue;
-        fprintf(stderr, "%s%s", first ? "" : ", ",
-                ignored_vm_flag_names[i].name);
-        first = false;
-    }
-    fprintf(stderr, "): they are enforced by the CCCC VM only\n");
     return flags & ~relevant;
 }
 
@@ -1058,6 +1031,7 @@ int main(int argc, const char *argv[]) {
     int          ffi_errors_fatal         = 0;
     int          enable_ffi_type_checking = 0;
     int          vm_profile               = 0;
+    const char  *vm_only_opt              = NULL; // first VM-only option typed on the command line
     int          vm_profile_text          = 0;
     int          vm_profile_ran           = 0;
     VmProfileReport profile_ctx                 = {0};
@@ -1194,6 +1168,7 @@ int main(int argc, const char *argv[]) {
                 entry_name = optarg;
                 break;
             case 'd':
+                NOTE_VM_ONLY("-d");
                 disassemble = 1;
                 break;
             case 'v':
@@ -1236,18 +1211,21 @@ int main(int argc, const char *argv[]) {
                 undefs[undefs_count++] = strdup(optarg);
                 break;
             case 'T': // --thread-safety
+                NOTE_VM_ONLY("-T");
                 flags |= CCCC_THREAD_SAFETY;
                 break;
             case '0':
             case '1':
             case '2':
             case '3':
+                NOTE_VM_ONLY("-0..-3");
                 // A level replaces the detectors chosen so far.
                 flags = (flags & ~(uint32_t)CCCC_SAFETY_DETECTORS) |
                         cc_safety_level_bits(opt - '0');
                 cli_flags_mask |= CCCC_SAFETY_DETECTORS;
                 break;
             case 1012: { // --safety=LIST
+                NOTE_VM_ONLY("--safety");
                 char bad[64];
                 if (!cc_safety_apply_list(optarg, &flags, &cli_flags_mask, bad,
                                           sizeof bad)) {
@@ -1258,6 +1236,7 @@ int main(int argc, const char *argv[]) {
                 break;
             }
             case 'V':
+                NOTE_VM_ONLY("-V");
                 // VM heap is on by default; -V/--no-vm-heap toggles it off.
                 vm_heap_disable_requested = true;
                 break;
@@ -1459,12 +1438,14 @@ int main(int argc, const char *argv[]) {
                 flags            |= CCCC_FFI_ERRORS_FATAL;
                 break;
             case 1116: // --trap-fp-divzero
+                NOTE_VM_ONLY("--trap-fp-divzero");
                 flags |= CCCC_TRAP_FP_DIVZERO;
                 break;
             case 1024:
                 enable_ffi_type_checking = 1;
                 break;
             case 1056: // --vm-profile
+                NOTE_VM_ONLY("--vm-profile");
                 vm_profile      = 1;
                 vm_profile_text = 1;
                 break;
@@ -1610,10 +1591,13 @@ int main(int argc, const char *argv[]) {
                 build_mode    = 1;
                 break;
             case 1128:   // --watch
+                NOTE_VM_ONLY("--watch");
                 watch = true;
                 break;
             case 1129:   // --watch-path=PATH
+                NOTE_VM_ONLY("--watch-path");
             case 1130: { // --watch-ignore=GLOB
+                NOTE_VM_ONLY("--watch-ignore");
                 bool         path_opt = opt == 1129;
                 const char **list     = path_opt ? watch_paths : watch_ignores;
                 int         *count =
@@ -1632,6 +1616,7 @@ int main(int argc, const char *argv[]) {
                 break;
             }
             case 1131: { // --watch-debounce=MS
+                NOTE_VM_ONLY("--watch-debounce");
                 char *end = NULL;
                 long  ms  = strtol(optarg, &end, 10);
                 if (*optarg == 0 || *end || ms < 0 || ms > 60000) {
@@ -1645,6 +1630,7 @@ int main(int argc, const char *argv[]) {
                 break;
             }
             case 1132: // --watch-clear
+                NOTE_VM_ONLY("--watch-clear");
                 watch_clear = true;
                 watch       = true;
                 break;
@@ -1675,6 +1661,7 @@ int main(int argc, const char *argv[]) {
                 break;
             }
             case 1133: // --watch-restart
+                NOTE_VM_ONLY("--watch-restart");
                 watch_restart = true;
                 watch         = true;
                 break;
@@ -1782,6 +1769,19 @@ int main(int argc, const char *argv[]) {
                 compile_only   = 1;
             }
             break;
+    }
+    if (sub == SUB_COMPILE && vm_only_opt && !build_mode) {
+        fprintf(stderr, "error: %s is a VM option; use cccc run\n",
+                vm_only_opt);
+        usage(argv[0], 1);
+    }
+    if (sub != SUB_COMPILE && (preprocess_only || dump_expanded_only ||
+                               print_tokens || output_ffi_decls || dump_ast)) {
+        fprintf(stderr,
+                "error: -E, -m, -a, -p, -J and --lowered belong to a bare "
+                "cccc, not cccc %s\n",
+                subcommands[sub - 1].name);
+        usage(argv[0], 1);
     }
     if (test_only_opt && sub != SUB_TEST) {
         fprintf(stderr, "error: %s is an option of cccc test\n",
@@ -1982,7 +1982,7 @@ int main(int argc, const char *argv[]) {
         // -c=native hands off to the host toolchain and cannot enforce the
         // VM-only flags -- warn and drop the bits instead of refusing.
         if (!test_run_mode)
-            flags = warn_ignored_vm_flags(flags, "-c=native");
+            flags = strip_vm_flags(flags);
         if (ffi_allow_args_count || ffi_deny_args_count || disable_all_ffi ||
             ffi_errors_fatal || enable_ffi_type_checking) {
             fprintf(stderr, "error: -c=native cannot be combined with CCCC FFI "
@@ -2035,8 +2035,7 @@ int main(int argc, const char *argv[]) {
 
     // Dropped before parse, as for -c=native.
     if (dump_expanded_only)
-        flags = warn_ignored_vm_flags(
-            flags, emit_generated_only ? "--lowered" : "-m");
+        flags = strip_vm_flags(flags);
 
     // Auto-enable the interactive debugger when running interactively, so a
     // fatal runtime error traps into the debugger instead of just exiting

@@ -307,6 +307,17 @@ static int bare_only(const char *f) {
     return 0;
 }
 
+// An option only the VM honours; a native build of the same test drops it.
+static int vm_only_flag(const char *f) {
+    static const char *const exact[] = {"-0", "-1", "-2", "-3", "-T", "-V",
+                                        "--thread-safety", "--no-vm-heap",
+                                        "--trap-fp-divzero", "--vm-profile"};
+    for (size_t i = 0; i < sizeof(exact) / sizeof(*exact); i++)
+        if (!strcmp(f, exact[i]))
+            return 1;
+    return !strncmp(f, "--safety=", 9);
+}
+
 static int flag_is(const char *f, const char *a, const char *b) {
     return !strcmp(f, a) || (b && !strcmp(f, b));
 }
@@ -1045,7 +1056,8 @@ int main(int argc, char **argv) {
     for (int i = 0; i < h.nflags; i++) {
         const char *to;
         if (build_bin) {
-            args[n++] = h.flags[i];
+            if (!vm_only_flag(h.flags[i]))
+                args[n++] = h.flags[i];
         } else if (replaced_flag(h.flags[i], &to)) {
             if (to)
                 args[n++] = (char *)to;
