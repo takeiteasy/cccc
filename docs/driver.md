@@ -35,6 +35,7 @@ A `Unit` collects what one compile needs; `UnitCompile` turns it into a `Program
 | `UnitAddPassSource(u, path)` | Adds a file whose comptime code registers [passes](macros.md) on this unit only |
 | `UnitInclude(u, dir)` | `-I dir` |
 | `UnitDefine(u, name, value)` | `-D name=value`; a `NULL` value defines it as `1` |
+| `UnitOption(u, word)` | One command-line word for the unit's VM: `"-2"`, `"--safety=bounds"`, `"-T"`, `"--trap-fp-divzero"` ([safety.md](safety.md)). A unit with no option runs with no detectors. An unknown word or a command-line-only option is a compile error |
 | `UnitNative(u)` | Compiles for `RunNative` only: the program may use types the VM cannot run (`_Decimal32/64/128`, `_BitInt` wider than 128), and `RunVM` returns `-1` |
 | `UnitCompile(u)` | Compiles: a `Program`, or `NULL` |
 | `UnitFree(u)` | Frees the unit; its programs stay valid |

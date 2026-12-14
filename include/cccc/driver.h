@@ -64,6 +64,10 @@ void __builtin_unit_define(Unit *u, const char *name, const char *value);
 /*! @brief Compiles the unit for RunNative only: it may use types the VM
  *  cannot run (_Decimal, _BitInt wider than 128), and RunVM refuses it. */
 void __builtin_unit_native(Unit *u);
+/*! @brief Applies one command-line word to the unit's VM, such as "-2" or
+ *  "--safety=bounds". A bad word is a compile error; an option that widens
+ *  what runs needs --comptime-allow=process. */
+void __builtin_unit_option(Unit *u, const char *opt);
 /*! @brief Compiles the unit; NULL after printing its diagnostics. */
 Program *__builtin_unit_compile(Unit *u);
 /*! @brief Frees a unit; the programs it compiled stay valid. */
@@ -90,6 +94,7 @@ void __builtin_program_free(Program *p);
 #define UnitInclude(u, dir)              __builtin_unit_include(u, dir)
 #define UnitDefine(u, name, value)       __builtin_unit_define(u, name, value)
 #define UnitNative(u)                    __builtin_unit_native(u)
+#define UnitOption(u, opt)               __builtin_unit_option(u, opt)
 #define UnitCompile(u)                   __builtin_unit_compile(u)
 #define UnitFree(u)                      __builtin_unit_free(u)
 #define RunVM(p, o)                      __builtin_run_vm(p, o)

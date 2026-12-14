@@ -12,6 +12,8 @@
 
 #include "internal.h"
 #include "driver.h"
+#include "config.h"
+#include "comptime_policy.h"
 
 static void define_from_option(VirtualMachine *vm, const char *arg) {
     // Split on a copy: the option string is reused for the host compiler.
@@ -260,6 +262,7 @@ struct Unit {
     StrList passes;
     StrList include_dirs;
     StrList defines; // "NAME=value"
+    StrList options; // UnitOption words
     bool    native;
 };
 
@@ -339,6 +342,78 @@ void __builtin_unit_define(Unit *u, const char *name,
     free(def);
 }
 
+bool cccc_vm_flag_option(int opt, const char *arg, uint32_t *flags,
+                         uint32_t *named, char *bad, size_t bad_size) {
+    switch (opt) {
+        case '0':
+        case '1':
+        case '2':
+        case '3':
+            // A level replaces the detectors chosen so far.
+            *flags = (*flags & ~(uint32_t)CCCC_SAFETY_DETECTORS) |
+                     cc_safety_level_bits(opt - '0');
+            *named |= CCCC_SAFETY_DETECTORS;
+            return true;
+        case 1012: // --safety=LIST
+            return cc_safety_apply_list(arg, flags, named, bad, bad_size);
+        case 'T':
+            *flags |= CCCC_THREAD_SAFETY;
+            return true;
+        case 1116: // --trap-fp-divzero
+            *flags |= CCCC_TRAP_FP_DIVZERO;
+            return true;
+    }
+    snprintf(bad, bad_size, "%s", "option");
+    return false;
+}
+
+// Applies one UnitOption word ("-2", "--safety=bounds") to `flags`; an error
+// stops compilation.
+static void apply_unit_option(const char *word, uint32_t *flags,
+                              uint32_t *named) {
+    int         opt = 0;
+    const char *arg = NULL, *key = NULL;
+    char        letter[2] = {0, 0};
+    if (word[0] == '-' && word[1] && word[1] != '-' && !word[2]) {
+        opt       = (unsigned char)word[1];
+        letter[0] = word[1];
+        key       = letter;
+    } else if (!strncmp(word, "--", 2)) {
+        size_t n = strcspn(word + 2, "=");
+        for (const struct option *o = cccc_long_options; o->name; o++)
+            if (strlen(o->name) == n && !strncmp(o->name, word + 2, n)) {
+                opt = o->val;
+                key = o->name;
+                if (word[2 + n] == '=')
+                    arg = word + 3 + n;
+                if ((o->has_arg == required_argument) != (arg != NULL))
+                    key = NULL;
+                break;
+            }
+    }
+    int cls = key ? cccc_config_class(key) : -1;
+    if (cls < 0)
+        error("error: UnitOption: unknown option '%s'", word);
+    if (cls == CFG_CLI_ONLY || cls == CFG_USER_ONLY)
+        error("error: UnitOption: '%s' is a command-line option", word);
+    if (cls == CFG_TRUST &&
+        !(__builtin_current_vm->comptime_allow & (1u << CT_PROCESS)))
+        error("error: UnitOption: '%s' needs --comptime-allow=process", word);
+    char bad[64];
+    if (!cccc_vm_flag_option(opt, arg, flags, named, bad, sizeof bad))
+        error("error: UnitOption: '%s' is not supported by a unit", word);
+}
+
+CC_BUILTIN(__builtin_unit_option, 2);
+void __builtin_unit_option(Unit *u, const char *opt) {
+    if (!u || !opt)
+        return;
+    // Checked now so a bad word fails at the call, not at UnitCompile.
+    uint32_t flags = 0, named = 0;
+    apply_unit_option(opt, &flags, &named);
+    strlist_add(&u->options, opt);
+}
+
 CC_BUILTIN(__builtin_unit_native, 1);
 void __builtin_unit_native(Unit *u) {
     if (u)
@@ -354,6 +429,7 @@ void __builtin_unit_free(Unit *u) {
     strlist_free(&u->passes);
     strlist_free(&u->include_dirs);
     strlist_free(&u->defines);
+    strlist_free(&u->options);
     free(u);
 }
 
@@ -415,7 +491,11 @@ Program *__builtin_unit_compile(Unit *u) {
     };
 
     VirtualMachine *running = cc_running_vm;
-    cc_init(&p->vm, 0);
+    uint32_t flags = 0, named = 0;
+    for (int i = 0; i < u->options.n; i++)
+        apply_unit_option(u->options.v[i], &flags, &named);
+    cc_init(&p->vm, flags);
+    p->vm.compiler.cli_flags_mask = named;
     p->vm.max_errors              = 20;
     p->native                     = u->native;
     p->vm.compiler.native_mode    = u->native;

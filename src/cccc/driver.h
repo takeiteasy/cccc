@@ -28,6 +28,12 @@ typedef struct CcUnit {
 void        cccc_plugin_opt_add(const char *kv);
 const char *cccc_plugin_opt_get(const char *key); // the last value, or NULL
 
+// The VM flag options (-0..-3, --safety=, -T, --trap-fp-divzero) shared by the
+// command line and UnitOption. Sets *flags and *named; false (with `bad`
+// filled) for an unknown safety detector or an option it does not cover.
+bool cccc_vm_flag_option(int opt, const char *arg, uint32_t *flags,
+                         uint32_t *named, char *bad, size_t bad_size);
+
 // The stages run in order on a VM set up by cc_init. Each returns 0, or 1
 // after printing the errors; warnings are printed and cleared.
 void cc_unit_apply_options(VirtualMachine *vm, const CcUnit *u);

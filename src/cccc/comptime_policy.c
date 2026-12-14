@@ -36,6 +36,7 @@ static const char *const FS_NAMES[] = {
     "__builtin_unit_add_source",
     "__builtin_unit_add_source_text",
     "__builtin_unit_compile",
+    "__builtin_unit_option",
     "fgetws",
     "clearerr",
     "fclose",

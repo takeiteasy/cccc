@@ -1228,23 +1228,20 @@ int main(int argc, const char *argv[]) {
                 break;
             case 'T': // --thread-safety
                 NOTE_VM_ONLY("-T");
-                flags |= CCCC_THREAD_SAFETY;
+                cccc_vm_flag_option(opt, NULL, &flags, &cli_flags_mask, NULL, 0);
                 break;
             case '0':
             case '1':
             case '2':
             case '3':
                 NOTE_VM_ONLY("-0..-3");
-                // A level replaces the detectors chosen so far.
-                flags = (flags & ~(uint32_t)CCCC_SAFETY_DETECTORS) |
-                        cc_safety_level_bits(opt - '0');
-                cli_flags_mask |= CCCC_SAFETY_DETECTORS;
+                cccc_vm_flag_option(opt, NULL, &flags, &cli_flags_mask, NULL, 0);
                 break;
             case 1012: { // --safety=LIST
                 NOTE_VM_ONLY("--safety");
                 char bad[64];
-                if (!cc_safety_apply_list(optarg, &flags, &cli_flags_mask, bad,
-                                          sizeof bad)) {
+                if (!cccc_vm_flag_option(opt, optarg, &flags, &cli_flags_mask,
+                                         bad, sizeof bad)) {
                     fprintf(stderr, "error: unknown --safety detector '%s'\n",
                             bad);
                     usage(argv[0], 1);
@@ -1486,7 +1483,7 @@ int main(int argc, const char *argv[]) {
                 break;
             case 1116: // --trap-fp-divzero
                 NOTE_VM_ONLY("--trap-fp-divzero");
-                flags |= CCCC_TRAP_FP_DIVZERO;
+                cccc_vm_flag_option(opt, NULL, &flags, &cli_flags_mask, NULL, 0);
                 break;
             case 1024:
                 enable_ffi_type_checking = 1;

@@ -287,6 +287,36 @@ Node *native_only_type(void) {
     return MakeIntLiteral(vm_rc * 100 + nat_rc);
 }
 
+// Safety options reach the unit's VM; without one the overrun goes unseen.
+[[cccc::comptime]]
+int oob_status(const char *opt) {
+    Unit *u = UnitNew();
+    if (opt)
+        UnitOption(u, opt);
+    UnitAddSourceText(u, "child.c",
+                      "int main(void) {\n"
+                      "    int a[4] = {0};\n"
+                      "    volatile int i = 6;\n"
+                      "    a[i] = 1;\n"
+                      "    return 7;\n"
+                      "}\n");
+    Program *p = UnitCompile(u);
+    UnitFree(u);
+    int rc = p ? RunVM(p, NULL) : -100;
+    ProgramFree(p);
+    return rc;
+}
+
+[[cccc::comptime]]
+Node *unit_option_safety(void) {
+    bool plain_ok = oob_status(0) == 7;
+    bool level    = oob_status("-2") != 7;
+    bool named    = oob_status("--safety=bounds") != 7;
+    return MakeIntLiteral(plain_ok && level && named);
+}
+
+static const int detected = unit_option_safety();
+
 static const int returned = status_return(), exited = status_exit(),
                  aborted = status_abort(), atexit_ran = status_atexit(),
                  args_seen = status_args(), not_compiled = status_compile_error(),
@@ -306,6 +336,11 @@ void run_vm_returns_the_status(void) {
     AssertEq(exited, 9);
     AssertEq(aborted, 134);
     AssertEq(args_seen, 5);
+}
+
+[[cccc::test]]
+void unit_option_enables_safety_detectors(void) {
+    AssertEq(detected, 1);
 }
 
 [[cccc::test]]
