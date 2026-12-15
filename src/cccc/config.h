@@ -23,6 +23,14 @@ int cccc_config_class(const char *key);
 // not take its name.
 bool cccc_is_subcommand(const char *word);
 
+// True when `word` names a project command ([commands] in a config file).
+// Loads the config files on the first call.
+bool cccc_config_is_command(const char *word);
+
+// Runs `cccc CMD ... CMD2 ...` as separate commands in order, stopping at the
+// first non-zero status. Returns -1 when the line is a single command.
+int cccc_chain_run(int argc, const char **argv);
+
 // How many options the last cccc_config_expand spliced in ahead of the command
 // line. A project command's words count as command line.
 int cccc_config_option_count(void);

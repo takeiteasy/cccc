@@ -1097,6 +1097,9 @@ int main(int argc, const char *argv[]) {
 
     if (argc <= 1)
         usage(argv[0], 1);
+    int chained = cccc_chain_run(argc, argv);
+    if (chained >= 0)
+        return chained;
 
     const struct option *long_options = cccc_long_options;
     const char         **orig_argv = argv; // watch restarts re-read the config

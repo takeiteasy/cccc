@@ -560,6 +560,17 @@ static const Command *find_command(const char *name) {
     return NULL;
 }
 
+bool cccc_config_is_command(const char *word) {
+    static bool loaded;
+    if (!loaded) {
+        loaded           = true;
+        int         ac   = 1;
+        const char *av[] = {"cccc", NULL};
+        (void)cccc_config_expand(&ac, av, false);
+    }
+    return find_command(word) != NULL;
+}
+
 int cccc_config_option_count(void) {
     return nconfig_opts;
 }
