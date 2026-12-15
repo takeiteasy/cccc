@@ -11,8 +11,7 @@ Node *ct_twenty_plus_twenty_two(void) {
     return MakeIntLiteral(ct_add(20, 22));
 }
 
-[[cccc::build]]
-int build_main(void) {
+int main(void) {
     int result = ct_twenty_plus_twenty_two();
     return result == 42 ? 42 : 1;
 }

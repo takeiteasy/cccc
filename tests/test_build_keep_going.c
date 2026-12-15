@@ -7,8 +7,8 @@
 // with no dependency on it; with keep-going both are attempted and the final
 // summary lists the one failure.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     // This step will fail; without --build-keep-going the build stops here.
     BuildTarget *bad = RunCustom(ctx, "mustfail", "false");
     (void)bad;

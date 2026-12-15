@@ -62,7 +62,7 @@ cc main.c lib.o -o app
 | In a bare build | Behaviour |
 |---|---|
 | `[[cccc::test]]` bodies | Emitted, but each `Assert*` prints "called outside a test run" and returns |
-| `[[cccc::build]]` / `[[cccc::build_target]]` | Always dropped |
+| `@build` | Always dropped |
 
 See [build-recipes.md](build-recipes.md#build-recipes-in-a-program-file) and [testing.md](testing.md).
 

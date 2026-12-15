@@ -242,7 +242,7 @@ static void test_thread_local_with_threads(void) {
 
 int main(void) {
     cc_init(&vm, 0);
-    init_mode_macros(&vm);
+    init_mode_macros(&vm, NULL);
     register_stdlib_functions(&vm);
     register_threads_functions(&vm);
     cc_repl_init(&vm);

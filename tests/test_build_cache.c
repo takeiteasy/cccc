@@ -6,8 +6,8 @@
 // still produce a working build.  Uses the same demo sources as
 // test_build_jobs.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     const char  *inc = "examples/build_demo/include";
 
     BuildTarget *app = Executable(ctx, "cache_app");

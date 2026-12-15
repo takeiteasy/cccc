@@ -3138,7 +3138,7 @@ Token *tokenize_private_header(VirtualMachine *vm, char *name, char *tag) {
 //
 // A name counts only in an attribute position: immediately preceded (modulo
 // whitespace) by "cccc::", or by "((" whose own preceding identifier
-// is "__attribute__". This deliberately does NOT match a bare `build_main`
+// is "__attribute__". This deliberately does NOT match a bare `build`
 // function definition -- see cc_scan_source_for_mode_attrs's caller for why
 // (a bare identifier in ordinary code position is exactly the collision this
 // scan exists to avoid triggering on).
@@ -3248,7 +3248,7 @@ static void mode_attr_name(const char *name, size_t len, void *ud) {
     if (marker == ATTR_MARK_TEST || marker == ATTR_MARK_TEST_SETUP ||
         marker == ATTR_MARK_TEST_TEARDOWN)
         *scan->wants_test = true;
-    if (marker == ATTR_MARK_BUILD || marker == ATTR_MARK_BUILD_TARGET)
+    if (marker == ATTR_MARK_BUILD)
         *scan->wants_build = true;
 }
 
@@ -5103,28 +5103,18 @@ static void register_pragmas(VirtualMachine *vm, SyntaxReg *reg,
     }
 }
 
-// The options of build_target(...); `p` is the first token inside the
-// parentheses. `kind=native` is the only one.
-static void read_build_target_options(VirtualMachine *vm, Token *p,
-                                      char **kind) {
-    while (p && !equal(p, ")") && p->kind != TK_EOF) {
-        if (equal(p, "kind") && p->next && equal(p->next, "=") &&
-            p->next->next && p->next->next->kind == TK_IDENT) {
-            Token *kind_tok = p->next->next;
-            if (!equal(kind_tok, "native"))
-                error_tok(vm, kind_tok,
-                          "build_target(kind=%.*s) is not supported -- the "
-                          "only valid value is kind=native",
-                          kind_tok->len, kind_tok->loc);
-            *kind = strndup(kind_tok->loc, kind_tok->len);
-            p     = kind_tok->next;
-        } else if (equal(p, ",")) {
-            p = p->next;
-        } else {
-            error_tok(vm, p, "unknown build_target option '%.*s'", p->len,
-                      p->loc);
-        }
+// The argument of build("default"); `p` is the first token inside the
+// parentheses.
+static void read_build_options(VirtualMachine *vm, Token *p, bool *is_default) {
+    if (p && p->kind == TK_STR && p->next && equal(p->next, ")")) {
+        if (p->len != 9 || memcmp(p->loc, "\"default\"", 9))
+            error_tok(vm, p, "build(%.*s): the only option is \"default\"",
+                      p->len, p->loc);
+        *is_default = true;
+        return;
     }
+    if (p && !equal(p, ")"))
+        error_tok(vm, p, "build takes no argument but \"default\"");
 }
 
 bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
@@ -5148,10 +5138,8 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
     bool  is_test_kind         = false;
     bool  is_setup_kind        = false;
     bool  is_teardown_kind     = false;
-    bool  is_build_kind        = false;
-    bool  is_build_target_kind = false;
-    char *build_target_kind =
-        NULL; // "native" (default) when is_build_target_kind
+    bool  is_build_kind    = false;
+    bool  build_is_default = false;
     StringArray attribute_names = {0};
     char      *syntax_name = NULL;
     SyntaxReg *pragmas     = NULL;
@@ -5262,11 +5250,8 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
                 break;
             case ATTR_MARK_BUILD:
                 is_build_kind = true;
-                break;
-            case ATTR_MARK_BUILD_TARGET:
-                is_build_target_kind = true;
                 if (args)
-                    read_build_target_options(vm, args, &build_target_kind);
+                    read_build_options(vm, args, &build_is_default);
                 break;
             case ATTR_MARK_NONE:
                 break;
@@ -5300,7 +5285,7 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
 
     // Only act on a positive comptime/test/setup/teardown/build match.
     if ((!is_comptime_kind && !is_test_kind && !is_setup_kind &&
-         !is_teardown_kind && !is_build_kind && !is_build_target_kind) ||
+         !is_teardown_kind && !is_build_kind) ||
         !attr_end)
         return false;
 
@@ -5470,38 +5455,18 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
         return true;
     }
 
-    // [[cccc::build]] / __attribute__((build)): record the build-entry function
-    // name, strip the attribute, keep the function in the normal compilation
-    // stream (the runner finds and invokes it by name in --build mode).
+    // [[cccc::build]] / @build / @build("default"): record the factory
+    // function; the runner finds and invokes it by name. The function stays in
+    // the normal compilation stream.
     if (is_build_kind) {
         Token *probe = declared_function_name(attr_end);
         if (probe) {
-            BuildFnRecord *rec     = calloc(1, sizeof(BuildFnRecord));
-            rec->name              = strndup(probe->loc, probe->len);
-            rec->next              = vm->compiler.build_fns;
-            vm->compiler.build_fns = rec;
-        }
-        *tok_ptr = attr_end;
-        return true;
-    }
-
-    // [[cccc::build_target]] / [[cccc::build_target(kind=native)]]: record
-    // the factory function name and kind.  "native" is the only supported
-    // (and default) kind.  The attribute is stripped; the function stays in
-    // the normal compilation stream so the runner can find and invoke it by
-    // address.
-    if (is_build_target_kind) {
-        const char *kind  = build_target_kind ? build_target_kind : "native";
-        Token      *probe = declared_function_name(attr_end);
-        if (probe) {
-            BuildTargetFnRecord *rec =
-                calloc(1, sizeof(BuildTargetFnRecord));
-            rec->name                     = strndup(probe->loc, probe->len);
-            rec->kind                     = strdup(kind);
-            rec->next                     = vm->compiler.build_target_fns;
+            BuildTargetFnRecord *rec = calloc(1, sizeof(BuildTargetFnRecord));
+            rec->name                = strndup(probe->loc, probe->len);
+            rec->is_default          = build_is_default;
+            rec->next                = vm->compiler.build_target_fns;
             vm->compiler.build_target_fns = rec;
         }
-        free(build_target_kind);
         *tok_ptr = attr_end;
         return true;
     }
@@ -6810,7 +6775,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
             while (try_rewrite_at_attr(vm, &tok) ||
                    try_rewrite_cccc_keyword_attr(vm, &tok)) {
             }
-            // Scan for [[cccc::test]]/[[cccc::build]]/[[cccc::build_target]] in
+            // Scan for [[cccc::test]]/[[cccc::build]] in
             // emitted tokens so comptime emit blocks can generate
             // mode-attributed functions. Use a local pointer so the emit loop's
             // tok is unaffected.
@@ -8386,16 +8351,10 @@ void init_macros(VirtualMachine *vm) {
     define_macro(vm, "__TIME__", format_time(vm, tm));
 }
 
-// Called after vm->compiler.build_mode / testing_mode are set in main.
-// Defines __CCCC_BUILD_MODE__, __CCCC_TEST_MODE__, or __CCCC_COMP_MODE__
-// (only the active one) so user code can #ifdef on the current mode.
-void init_mode_macros(VirtualMachine *vm) {
-    if (vm->compiler.build_mode)
-        define_macro(vm, "__CCCC_BUILD_MODE__", "1");
-    if (vm->compiler.testing_mode)
-        define_macro(vm, "__CCCC_TEST_MODE__", "1");
-    if (!vm->compiler.build_mode && !vm->compiler.testing_mode)
-        define_macro(vm, "__CCCC_COMP_MODE__", "1");
+// Defines the mode macro for the active mode, __CCCC_BUILD_MODE__ or
+// __CCCC_TEST_MODE__ (`mode_macro`), or __CCCC_COMP_MODE__ when it is NULL.
+void init_mode_macros(VirtualMachine *vm, const char *mode_macro) {
+    define_macro(vm, (char *)(mode_macro ? mode_macro : "__CCCC_COMP_MODE__"), "1");
 }
 
 typedef enum {

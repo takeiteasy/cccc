@@ -8,8 +8,8 @@
 // and the link step must NOT contain -lgen (DependsOn is order-only, not
 // link-with).
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     // Custom codegen step
     BuildTarget *gen = RunCustom(ctx, "gen", "echo hello from custom step");
 

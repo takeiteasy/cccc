@@ -7,8 +7,8 @@
 // The test verifies that `cc` (always available in the CI environment that can
 // run the build tests at all) is found.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     int found = HaveTool(ctx, "cc");
     // Return 42 (test passes) when cc is found; 1 otherwise.
     return found ? 42 : 1;

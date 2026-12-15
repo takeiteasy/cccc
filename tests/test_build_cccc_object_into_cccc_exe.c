@@ -8,8 +8,8 @@
 
 #include <stdio.h>
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *obj = CcccObject(ctx, "cccc_object_exe_sum");
     AddSource(obj, "examples/build_demo/src/lib/sum.c");
     AddInclude(obj, "examples/build_demo/include");

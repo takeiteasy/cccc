@@ -2,8 +2,8 @@
 //
 // GlobFiles: expand a glob pattern and return a NULL-terminated array of paths.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     // tests/ contains many .c files — glob should return at least one.
     const char **matches = GlobFiles(ctx, "tests/*.c");
     if (!matches)

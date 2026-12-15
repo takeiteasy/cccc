@@ -25,8 +25,8 @@ static void wait_one_second(void) {
     thrd_sleep(&ts, 0);
 }
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     WriteFile(ctx, "build/gen/hdrdep.h", "#define HDRDEP_VAL 42\n");
     WriteFile(ctx, "build/gen/hdrdep_main.c",
               "#include \"hdrdep.h\"\n"

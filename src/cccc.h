@@ -2193,6 +2193,8 @@ typedef struct ComptimeVmHooks {
     void (*enforce)(VirtualMachine *vm, const char *name);
     // True for a function of the comptime API, which skips the --ffi flags.
     bool (*is_builtin)(const void *func_ptr);
+    // True for a host API outside the --ffi flags (the build runner's natives).
+    bool (*is_host_api)(const char *name);
     // Before a native call at comptime: -1 after a diagnostic.
     int (*ffi_check)(VirtualMachine *vm, const void *func_ptr, const char *name,
                      long long *args, int nargs);
@@ -2363,14 +2365,6 @@ struct TestSetupRecord {
     TestSetupRecord *next;
 };
 
-// A build-entry function registered via [[cccc::build]]. Only the C function
-// name is recorded; the --build runner resolves and invokes it by address.
-typedef struct BuildFnRecord BuildFnRecord;
-struct BuildFnRecord {
-    char          *name; // C function name (used for address lookup)
-    BuildFnRecord *next;
-};
-
 // A bodyless `[[cccc::comptime]] ret name(params);` declaration (#884).
 // Forward declarations are unnecessary -- compile_macro_program already
 // emits prototypes for every captured comptime function before any
@@ -2411,14 +2405,12 @@ struct FileAsmRecord {
     FileAsmRecord *next;
 };
 
-// A factory function registered via [[cccc::build_target]] (or with
-// kind=native). When --build-target=NAME matches a factory name the runner
-// calls the factory directly (skipping build_main) and builds its returned
-// target.
+// A factory function marked [[cccc::build]]. The runner invokes it by name and
+// builds the target it returns.
 typedef struct BuildTargetFnRecord BuildTargetFnRecord;
 struct BuildTargetFnRecord {
     char                *name; // C function name
-    char                *kind; // "native" (default) or "bytecode" (#545)
+    bool                 is_default; // @build("default")
     BuildTargetFnRecord *next;
 };
 
@@ -3326,11 +3318,9 @@ typedef struct Compiler {
     CcTestFormat  test_format; // --testing=native harness output format
     TestSetupRecord
         *test_setups; // Linked list of [[cccc::test_setup/teardown]] records
-    BuildFnRecord
-        *build_fns;   // Linked list of [[cccc::build]] entry function names
     BuildTargetFnRecord *
-        build_target_fns; // Linked list of [[cccc::build_target]] factory names
-    bool  build_mode;     // True when running under --build (no main required)
+        build_target_fns; // Linked list of [[cccc::build]] factory names
+    bool  entry_optional; // The program needs no entry function (a build script)
     bool  testing_mode;  // True when running under --testing (no main required)
     char *current_suite; // Active suite path ("a/b/c") set by nested #pragma
                          // cccc suite begin
@@ -5105,7 +5095,7 @@ void cc_finalize_macro_gvar_inits(VirtualMachine *vm, Obj *prog);
                           generated_only is true.
  @param no_emit_tests If true, [[cccc::test]] function bodies are dropped
                       entirely instead of being emitted inert (#1272).
-                      [[cccc::build]]/[[cccc::build_target]] bodies are
+                      [[cccc::build]] bodies are
                       always dropped regardless of this flag -- their
                       __builtin_build_* calls have no native lowering.
 */
@@ -5631,7 +5621,7 @@ DebugSymbol *cc_lookup_symbol(VirtualMachine *vm, const char *name);
 void cc_output_preprocessed(FILE *f, VirtualMachine *vm, Token *tok);
 
 // preprocess.c
-void init_mode_macros(VirtualMachine *vm);
+void init_mode_macros(VirtualMachine *vm, const char *mode_macro);
 
 // vm.c
 void cc_vm_profile_print(VirtualMachine *vm, FILE *f, bool include_run);
@@ -5692,7 +5682,6 @@ typedef struct {
 
 // build.c (--build mode)
 typedef struct {
-    const char *entry_name;  // --build-entry override, or NULL
     const char **target_names; // --build-target names; target_count == 0 builds all
     int          target_count;
     const char *out_dir;     // -O/--build-out-dir, or NULL (default "build")
@@ -5727,6 +5716,7 @@ typedef struct {
 } CcBuildOptions;
 
 void cc_load_build_runtime(VirtualMachine *vm);
+bool cccc_build_runtime_loaded(void);
 /*!
  @brief Run a [[cccc::build]] script's build graph.
  @param vm The CCCC instance.

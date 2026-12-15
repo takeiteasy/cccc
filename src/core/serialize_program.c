@@ -5342,22 +5342,17 @@ static void serialize_test_harness(FILE *f, VirtualMachine *vm, Obj *prog) {
     free(skip);
 }
 
-// #1272: an inline [[cccc::build]]/[[cccc::build_target]] function's body
-// calls __builtin_build_* FFI that has no native lowering (the build runtime
+// #1272: an inline [[cccc::build]] function's body calls __builtin_build_* FFI that has no native lowering (the build runtime
 // is host-side only, see cc_load_build_runtime) -- so unlike [[cccc::test]]
 // bodies (which stay valid, inert C via CCCC_TEST_ASSERT_RUNTIME_SRC) a
 // build function must never reach generated/native output, or the downstream
 // system compiler fails to link on the undefined __builtin_build_* symbols.
-// Matches by name against the same two registries cc_run_build() reads
-// (build_fns for the [[cccc::build]] entry, build_target_fns for
-// [[cccc::build_target]] factories) -- same shape as serialize_test_harness's
-// own test_fns name-matching walk just above.
+// Matches by name against the registry cc_run_build() reads (build_target_fns)
+// -- same shape as serialize_test_harness's own test_fns name-matching walk
+// just above.
 static bool obj_is_build_fn(VirtualMachine *vm, const Obj *o) {
     if (!o->is_function || !o->name)
         return false;
-    for (BuildFnRecord *r = vm->compiler.build_fns; r; r = r->next)
-        if (!strcmp(r->name, o->name))
-            return true;
     for (BuildTargetFnRecord *r = vm->compiler.build_target_fns; r; r = r->next)
         if (!strcmp(r->name, o->name))
             return true;
@@ -6820,7 +6815,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
             continue;
         if (!obj->is_function)
             continue;
-        // #1272: [[cccc::build]]/[[cccc::build_target]] bodies never reach
+        // #1272: [[cccc::build]] bodies never reach
         // native/generated output (see obj_is_build_fn's comment); a
         // [[cccc::test]] body is dropped too when --no-emit-tests is set.
         if (obj_is_build_fn(vm, obj))

@@ -5,8 +5,8 @@
 // just as valid as `cmd < in > out`) -- command()'s fix loops over any
 // number/order of trailing '<'/'>' tokens rather than checking each once.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     RunCustom(ctx, "seed", "printf 'world\\n' > cccc_test_1311m_in.txt");
     RunCustom(ctx, "redirect",
               "cat > cccc_test_1311m_out.txt < cccc_test_1311m_in.txt");

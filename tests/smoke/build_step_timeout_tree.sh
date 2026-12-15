@@ -10,15 +10,15 @@ cleanup() {
 trap cleanup EXIT
 
 cat >inner.c <<EOS
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     RunCustom(ctx, "inner", "sh -c 'echo \$\$ > $TMP/desc.pid; exec sleep 600'");
     return BuildDefault(ctx);
 }
 EOS
 cat >outer.c <<EOS
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *t = RunCustom(ctx, "outer", "$CCCC --build inner.c");
     StepTimeout(t, 3);
     return BuildDefault(ctx);

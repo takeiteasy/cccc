@@ -9,8 +9,8 @@
 // has two sources (so the pool path runs) and asserts the wrapper "compiler"
 // still sees the variable. Modelled on test_build_set_target_env.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     WriteFile(ctx, "build/gen/pool_echo_cc.sh",
               "#!/bin/sh\n"
               "echo \"saw CCCC_TEST_ENV_MARKER=$CCCC_TEST_ENV_MARKER\"\n"

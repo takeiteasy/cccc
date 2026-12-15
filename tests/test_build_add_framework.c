@@ -7,8 +7,8 @@
 
 #include <string.h>
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *t = Executable(ctx, "fw_test");
     AddSourceStr(t, "fw_test.c", "int main(void) { return 0; }\n");
     AddFramework(t, "CoreFoundation");

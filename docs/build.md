@@ -22,8 +22,8 @@ This guide is about writing `build.c` scripts for your own project. To build
 
 ```c
 // build.c
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *core = StaticLib(ctx, "core");
     AddSource(core, "src/lib/sum.c");
     AddInclude(core, "include");
@@ -49,7 +49,7 @@ build succeeded (2 targets, 0 errors)
 A runnable example lives in [`examples/build_demo/`](../examples/build_demo).
 
 `build.c` is a naming convention, not a requirement — the build script is
-just the path passed to `--build`, so `cccc build tools/mybuild.c` works
+just the path passed to `cccc build`, so `cccc build tools/mybuild.c` works
 identically.
 
 ## How it works
@@ -59,9 +59,9 @@ identically.
                  │
                  ▼
   1. Preprocess build.c (inject building.h)
-  2. Parse; intercept [[cccc::build]]
-  3. Resolve the build entry (flag / attribute / name)
-  4. Compile the entry into the CCCC VM
+  2. Parse; collect @build factories
+  3. Pick the entry (the default factories, else main)
+  4. Compile it into the CCCC VM
   5. Invoke the entry inside the VM:
        ├─ entry calls factories → builds the BuildTarget graph (data only)
        └─ entry calls Build*()
@@ -81,7 +81,6 @@ go through the VM's FFI layer and are not subject to FFI policy.
 
 ```
 cccc build build.c                           # run the build entry in build.c
-cccc build build.c --build-entry=foo         # use `foo` as the entry
 cccc build build.c --build-out-dir=out       # output directory (default: build/)
 cccc build build.c --build-dry-run           # print command lines, run nothing
 cccc build build.c --build-target=NAME       # build only NAME and its transitive deps (repeat for several)
@@ -97,7 +96,6 @@ cccc build build.c --build-cache=~/.cache/cccc  # incremental builds with explic
 | Flag | Default | Meaning |
 |------|---------|---------|
 | `-b`/`--build` | (off) | Switch to build mode. The input is a build script; `main()` is not required, and if present is simply ignored — never called. |
-| `--build-entry=NAME` | `build_main`, or every `[[cccc::build_target]]` factory if none is found | Symbol to invoke as the build entry. |
 | `--build-out-dir=PATH` | `build/` | Output directory for artifacts. |
 | `--build-dry-run` | off | Topo-sort and print the resolved command lines without executing them. |
 | `--build-target=NAME` | (all) | Build only the named registered target and its transitive dependencies. Repeat the option to build several; an unknown name fails the run before anything is built. Pruning happens at `Build*` call time — the full graph is declared first, then the filter is applied. |
@@ -106,7 +104,7 @@ cccc build build.c --build-cache=~/.cache/cccc  # incremental builds with explic
 | `--build-keep-going` | off | Continue building independent targets when one fails, rather than stopping at the first error. Failed target names are listed in the final summary. Targets whose dependency chain includes a failed target are skipped (not attempted) and listed as `skipped:` in the summary. |
 | `--build-quiet` | off | Suppress per-step `[N/M] cc ...` lines. Errors and the final summary are still printed. Overridden by `--build-verbose`. |
 | `--build-verbose` | off | Print a per-target header (`>> target 'name' [kind, N source(s)]`) before each target and show all command lines. Overrides `--build-quiet`. `-v` also enables this. |
-| `--build-list-targets` | off | Print the names of all `[[cccc::build_target]]` factory functions (one per line) and exit without running the build entry. |
+| `--build-list-targets` | off | Print the names of all `@build` factory functions (one per line) and exit without running the build entry. |
 | `--build-profile=NAME` | (none) | Set a global build profile for all targets: `debug`, `release`, `relwithdebinfo`, or `minsizerel`. Individual targets can override with `SetProfile`. |
 | `--build-cache[=PATH]` | (off) | Enable incremental builds. Two-level strategy: (1) mtime fast path — skips recompile when the existing output is newer than all sources *and* every header prerequisite recorded by `-MMD`, gated by a per-target host-architecture-and-compiler stamp (see below); (2) content-hash CAS — on a mtime miss, looks up `hash(host-arch + source_content + header_content + compile_flags)` in a content-addressable store and restores the cached output without recompiling (the resolved compiler's own path is part of `compile_flags` here, via `argv[0]`, so the CAS already discriminates by compiler). Native `Executable`/`StaticLib`/`DynamicLib` targets cache at per-source (`.o`) granularity, plus a separate link/archive-step check. A `CcccExecutable` target is whole-program — no per-source `.o` — so it caches **per target**: a single key over the host-arch tag, the running `cccc`'s own content hash (a rebuilt `cccc` invalidates every `CcccExecutable` output), the invocation, the content of every source, every path declared with `AddInput`, *and* every header prerequisite `a bare cccc` reported through a `--deps-file` depfile (the front end's own record of the files it opened — the equivalent of `-MMD` for this mode). It never touches the shared CAS. Outputs compiled fresh are stored in the CAS for future reuse. Default cache directory: `<out-dir>/.cccc-cache`. Pass `=PATH` to use a shared or cross-build cache directory — for genuine cross-compiles the target triple set via `--build-cc`/`--build-triple` is folded into the compile flags and thus the key; for two *native* builds sharing an out-dir but differing in host architecture (e.g. arm64 and Rosetta x86_64 macOS binaries) or resolved compiler (e.g. clang then `--build-cc=`/`CCCC_BUILD_CC=` a different gcc), a per-target toolchain stamp (`<out-dir>/obj/<target>/.cccc-toolchain`, arch tag + compiler path) additionally invalidates the mtime fast path on either changing, so a build dir reused across architectures or compilers always recompiles instead of linking mismatched objects. |
 | `--build-option=KEY=VALUE` | (none) | Pass a typed build option to the build script. Queried via `GetBuildOption(ctx, key)` / `HaveBuildOption(ctx, key)`. Repeated flags accumulate. |

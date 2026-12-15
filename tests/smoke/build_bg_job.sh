@@ -26,23 +26,23 @@ await() {
 JOB="sh -c 'exec >/dev/null 2>\&1; echo \$\$ > $TMP/job.pid; exec sleep 600' \&"
 
 cat >timeout.c <<EOS
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *t = RunCustom(ctx, "bg", "$JOB");
     StepTimeout(t, 2);
     return BuildDefault(ctx);
 }
 EOS
 cat >plain.c <<EOS
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     RunCustom(ctx, "bg", "$JOB");
     return BuildDefault(ctx);
 }
 EOS
 cat >wait.c <<EOS
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     RunCustom(ctx, "bg", "sh -c 'exec >/dev/null 2>\&1; sleep 1; touch $TMP/waited' \&");
     return BuildDefault(ctx);
 }

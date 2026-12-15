@@ -11,8 +11,8 @@
 
 #include <stdio.h>
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *gen = RunCustom(ctx, "gen", "true");
     DeclareOutput(gen, "src/generated.inc");
 

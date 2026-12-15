@@ -12,8 +12,8 @@ trap cleanup EXIT
 # The step records the command's own pid: a shell is free to exec the last
 # command of a -c string, so the command cannot be found by its arguments.
 cat >build.c <<EOS
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     RunCustom(ctx, "wedged", "sh -c 'echo \$\$ > $TMP/step.pid; exec sleep 600'");
     return BuildDefault(ctx);
 }

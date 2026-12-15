@@ -31,8 +31,8 @@
 // a bug, but it isn't; the real defect was the fd leak above. Kept here so
 // a future change can't silently flip this to the wrong behavior.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     RunCustom(ctx, "seed", "printf 'hello\\n' > in.txt");
     RunCustom(ctx, "leak_check",
               "ls /dev/fd | wc -l > n1.txt ; "

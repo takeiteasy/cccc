@@ -10,8 +10,8 @@
 
 #include <stdio.h>
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *app = CcccExecutable(ctx, "cccc_target_app");
     AddSource(app, "examples/build_demo/src/lib/sum.c");
     AddSource(app, "examples/build_demo/src/greet.c");

@@ -5,8 +5,8 @@
 // rejection covers SetTargetTriple (and SetProfile),
 // neither of which a bare `cccc` can honour.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *app = CcccExecutable(ctx, "cccc_reject_triple");
     AddSource(app, "examples/build_demo/src/main.c");
     SetTargetTriple(app, "aarch64-linux-gnu");

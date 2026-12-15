@@ -55,15 +55,15 @@ int main(void) {
     AssertEq(vec2_dot(a, b), 32);
 }
 
-// Run by `cccc --build comptime.c`.
-[[cccc::build_target]] BuildTarget *demo(Builder *ctx) {
+// Run by `cccc build comptime.c`.
+@build("default") BuildTarget *demo(Builder *ctx) {
     BuildTarget *t = CcccExecutable(ctx, "demo");
     AddSource(t, "comptime.c");
     return t;
 }
 ```
 
-`cccc run comptime.c` runs `main()` on the VM, `cccc -o demo comptime.c` builds a native binary, `cccc test comptime.c` runs the `[[cccc::test]]`, and `cccc build comptime.c` runs the `[[cccc::build_target]]`. See [docs/macros.md](docs/macros.md), [docs/testing.md](docs/testing.md) and [docs/build.md](docs/build.md).
+`cccc run comptime.c` runs `main()` on the VM, `cccc -o demo comptime.c` builds a native binary, `cccc test comptime.c` runs the `[[cccc::test]]`, and `cccc build comptime.c` runs the `@build` recipe. See [docs/macros.md](docs/macros.md), [docs/testing.md](docs/testing.md) and [docs/build.md](docs/build.md).
 
 ## Features
 
@@ -146,7 +146,7 @@ int main(void) { puts("hello"); return 0; }
 | `cccc run file.c` | Run `main()` on the VM |
 | `cccc test file.c` | Run the `[[cccc::test]]` functions ([testing.md](docs/testing.md)) |
 | `cccc debug file.c` | Run under the debugger ([debugger.md](docs/debugger.md)) |
-| `cccc build file.c` | Run the `[[cccc::build_target]]` recipes ([build.md](docs/build.md)) |
+| `cccc build file.c` | Run the `@build` recipes, or a build script's `main` ([build.md](docs/build.md)) |
 | `cccc repl` | Interactive prompt ([repl.md](docs/repl.md)) |
 
 All of them work on the same file: tests, build recipes and `main()` live side by side. [cli.md](docs/cli.md) lists every option.
@@ -342,7 +342,6 @@ Test Options (cccc test):
 
 Build Options:
 	-b/--build               Run the input as a build script (declares native targets)
-	   --build-entry=NAME    Build entry function to invoke (default: build_main)
 	   --build-out-dir=PATH  Output directory for build artifacts (default: build/)
 	   --build-dry-run       Print the toolchain command lines without executing them
 	   --build-target=NAME   Build only the named target and its transitive dependencies (repeat for several)

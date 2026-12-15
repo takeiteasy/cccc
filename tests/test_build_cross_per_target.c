@@ -4,8 +4,8 @@
 // SetTargetTriple() applies --target=<triple> to a single target.
 // Verified via dry-run so no cross-compiler is needed.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *t = Executable(ctx, "cross_app");
     AddSource(t, "src/cccc/main.c");
     SetTargetTriple(t, "aarch64-linux-gnu");

@@ -10,8 +10,8 @@
 #include <stdio.h>
 #include <string.h>
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     const char *src = "build/test_cccc_object_cache_src/val.c";
     WriteFile(ctx, src, "int val(void) { return 1; }\n");
     WriteFile(ctx, "build/test_cccc_object_cache_src/main.c",

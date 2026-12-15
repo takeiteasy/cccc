@@ -3405,8 +3405,8 @@ static FfiCalleeKind ffi_callee_kind(VirtualMachine *vm, const void *func_ptr,
     if (verdict && verdict->for_ptr == func_ptr)
         return verdict->kind;
     FfiCalleeKind kind = FFI_CALLEE_PLAIN;
-    if (vm->compiler.build_mode && name && strlen(name) >= 16 &&
-        memcmp(name, "__builtin_build_", 16) == 0)
+    if (name && vm->comptime_hooks && vm->comptime_hooks->is_host_api &&
+        vm->comptime_hooks->is_host_api(name))
         kind = FFI_CALLEE_BUILD_API;
     else if (vm->comptime_hooks && vm->comptime_hooks->is_builtin(func_ptr))
         kind = FFI_CALLEE_BUILTIN;

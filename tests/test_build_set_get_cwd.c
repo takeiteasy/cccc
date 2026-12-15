@@ -4,8 +4,8 @@
 
 #include <string.h>
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     // GetCwd returns a non-NULL string.
     const char *orig = GetCwd(ctx);
     if (!orig || orig[0] == '\0')

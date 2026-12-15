@@ -6,8 +6,8 @@
 // Global is debug (-g -O0) but the target is set to release (-O2 -DNDEBUG).
 // The dry-run must show -O2 and must NOT show -O0.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *t = Executable(ctx, "app");
     AddSource(t, "src/cccc/main.c");
     SetProfile(t, "release"); // per-target override

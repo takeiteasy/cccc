@@ -1,6 +1,6 @@
 // CCCC_FLAGS: --build --build-dry-run --build-target=emitted_factory
 // CCCC_EXPECT_STDOUT: emitted_source\.c
-// Ticket #610: [[cccc::build_target]] inside emit blocks must be registered
+// Ticket #610: @build inside emit blocks must be registered
 // and selectable via --build-target.
 //
 // Executable/AddSource are preprocessor macros, so we use their underlying
@@ -11,7 +11,7 @@ void __builtin_build_add_source(BuildTarget *t, const char *path);
 
 #pragma cccc comptime begin
 #pragma cccc emit begin
-[[cccc::build_target]]
+[[cccc::build]]
 BuildTarget *emitted_factory(Builder *ctx) {
     BuildTarget *t = __builtin_build_executable(ctx, "emitted_app");
     __builtin_build_add_source(t, "emitted_source.c");

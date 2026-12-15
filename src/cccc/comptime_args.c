@@ -1509,6 +1509,10 @@ static bool hook_is_builtin(const void *func_ptr) {
     return find_compiler_builtin(func_ptr) != NULL;
 }
 
+static bool hook_is_host_api(const char *name) {
+    return cccc_build_runtime_loaded() && !strncmp(name, "__builtin_build_", 16);
+}
+
 static int hook_ffi_check(VirtualMachine *vm, const void *func_ptr,
                           const char *name, long long *args, int nargs) {
     if (cccc_comptime_check_args(vm, name, args, nargs))
@@ -1549,6 +1553,7 @@ static const ComptimeVmHooks comptime_vm_hooks = {
     .host_data       = cccc_comptime_host_data,
     .enforce         = cccc_comptime_enforce,
     .is_builtin      = hook_is_builtin,
+    .is_host_api     = hook_is_host_api,
     .ffi_check       = hook_ffi_check,
     .ffi_result      = hook_ffi_result,
 };

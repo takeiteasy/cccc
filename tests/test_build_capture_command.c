@@ -5,8 +5,8 @@
 
 #include <string.h>
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     const char *out = CaptureCommand(ctx, "echo hello");
     if (!out)
         return 1;

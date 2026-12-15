@@ -7,8 +7,8 @@
 // the point via exit code: if the right side ran unconditionally, the build
 // would report failure instead of success here.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *step = RunCustom(ctx, "ortest", "true || false");
     return BuildDefault(ctx);
 }

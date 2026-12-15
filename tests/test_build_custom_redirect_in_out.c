@@ -9,8 +9,8 @@
 // end-to-end: write a file, redirect it through `cat` into another file
 // with both redirects on one command, then read the result back out.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     RunCustom(ctx, "seed", "printf 'hello\\n' > cccc_test_1311_in.txt");
     RunCustom(ctx, "redirect",
               "cat < cccc_test_1311_in.txt > cccc_test_1311_out.txt");

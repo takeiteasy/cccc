@@ -4,8 +4,8 @@
 // Only the left side of `&` is a background job: the command after it runs in
 // the foreground and its exit status is the step's.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     RunCustom(ctx, "bgstatus", "sleep 0 & false");
     return BuildDefault(ctx);
 }

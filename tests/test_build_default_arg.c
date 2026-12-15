@@ -1,11 +1,10 @@
 // CCCC_FLAGS: --build --build-dry-run --build-target=my_target
 // CCCC_EXPECT_STDOUT: bin/app
 //
-// kind=native is the only valid [[cccc::build_target]] option (on-disk
-// bytecode targets were removed, #1215). Dry-run must still print the
-// factory-returned target's native executable output path.
+// A factory is selected by name; @build("default") is the marker for the one
+// a build without a target runs. Dry-run prints the returned target's output.
 
-[[cccc::build_target(kind = native)]]
+@build("default")
 BuildTarget *my_target(Builder *ctx) {
     BuildTarget *t = Executable(ctx, "app");
     AddSource(t, "examples/build_demo/src/main.c");
@@ -13,9 +12,4 @@ BuildTarget *my_target(Builder *ctx) {
     AddSource(t, "examples/build_demo/src/lib/sum.c");
     AddInclude(t, "examples/build_demo/include");
     return t;
-}
-
-[[cccc::build]]
-int build_main(Builder *ctx) {
-    return 0;
 }

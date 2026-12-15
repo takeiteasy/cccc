@@ -3,8 +3,8 @@
 //
 // --build-verbose emits a per-target header before each target is compiled.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *app = Executable(ctx, "verbose_app");
     AddSource(app, "examples/build_demo/src/main.c");
     AddSource(app, "examples/build_demo/src/greet.c");

@@ -3,8 +3,7 @@
 // and that __CCCC_COMP_MODE__ / __CCCC_TEST_MODE__ are not.
 #include <stdlib.h>
 
-[[cccc::build]]
-int build_main(void) {
+int main(void) {
 #ifndef __CCCC_BUILD_MODE__
     return 1;
 #endif

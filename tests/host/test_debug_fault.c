@@ -70,7 +70,7 @@ static void expect_fault(const char *decl_src, const char *call,
 static void run_case(uint64_t flags, const char *decl_src, const char *call,
                      const char *detector) {
     cc_init(&vm, CCCC_ENABLE_DEBUGGER | flags);
-    init_mode_macros(&vm);
+    init_mode_macros(&vm, NULL);
     register_stdlib_functions(&vm);
     cc_repl_init(&vm);
     vm.debug_hooks = &hooks;

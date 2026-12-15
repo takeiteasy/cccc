@@ -1,11 +1,10 @@
 // Build script for the demo project. Run with:
 //
-//     cccc --build examples/build_demo/build.c
+//     cccc build examples/build_demo/build.c
 //
 // It declares three native targets — a static library, a dynamic library, and
 // an executable that links against both — and builds them with the system
-// toolchain. The same file is an ordinary C source: the [[cccc::build]] entry
-// is only invoked in --build mode.
+// toolchain. With no @build factories, `main` is the build script.
 //
 // Also demonstrates:
 //   - AddSourcesGlob / ExcludeSource  (#542)
@@ -13,8 +12,8 @@
 //   - HaveTool / PkgConfig            (#543)
 //   - RunCustom / DependsOn           (#544)
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     const char *inc = "examples/build_demo/include";
 
     // --- core static library ---

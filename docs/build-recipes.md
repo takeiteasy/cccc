@@ -4,54 +4,36 @@ How the build entry is found, and recipes embedded in a program file.
 
 ## The build entry
 
-The entry is the function the runner invokes. It is identified in precedence
-order:
+`cccc build` runs one of two things, in this order:
 
-1. **Explicit flag:** `--build-entry=NAME`.
-2. **Attribute:** a function tagged `[[cccc::build]]`. Exactly one is required;
-   more than one is an ambiguity error listing every candidate.
-3. **Default name:** a function named `build_main`.
-4. **Every factory:** if none of the above is found but the file declares one
-   or more `[[cccc::build_target]]` factories, every factory is invoked and
-   the union of their declared targets is built — equivalent to calling
-   `BuildAll(ctx)` from an entry that did nothing but invoke each factory.
-   This is what makes `cccc build demo.c` work on a file whose only build
-   recipe is an inline `[[cccc::build_target]]` next to `main()` — see
-   [Discoverable factory functions](build-targets.md#discoverable-factory-functions) below.
-
-A `[[cccc::build]]`-tagged function can be named anything — the tag alone
-resolves it. The `build_main` fallback only applies when a script has no
-`[[cccc::build]]` attribute and no `--build-entry` flag at all; it is not a
-second requirement layered on top of the attribute. The factory fallback only
-applies when neither of those exists either.
-
-The attribute accepts the C23 and GNU forms, like `[[cccc::comptime]]`:
+1. **`@build` factories.** If the file has any, they own the build: the
+   `@build("default")` ones run, or the named ones with `--build-target`. With
+   none marked default and no name given, the build fails and lists the
+   factories. `main()` stays the program's and is never called.
+2. **`main`.** A file with no factories is a build script: its plain
+   `int main(int argc, char **argv)` is the entry. It gets the build context
+   from `BuildNew` and returns non-zero to fail the build.
 
 ```c
-[[cccc::build]]                     // C23
-__attribute__((build))              // GNU
-__attribute__((cccc::build))        // GNU namespaced
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
+    BuildTarget *t = Executable(ctx, "app");
+    AddSource(t, "app.c");
+    return BuildDefault(ctx);
+}
 ```
 
-Signature (the build context is passed as the first parameter):
-
-```c
-int  build_main(Builder *ctx);   // non-zero return = build failure
-void build_main(Builder *ctx);   // success iff all targets built
-```
-
-The same file is still valid C: under `cccc run build.c` the
-`[[cccc::build]]` attribute is consumed and the entry is simply not called.
+`@build` takes the C23, GNU and `@` spellings of any `cccc` attribute; see
+[Discoverable factory functions](build-targets.md#discoverable-factory-functions).
 
 ## Build recipes in a program file
 
 A build script does not need its own file. A single `.c` that defines
-`main()`, `[[cccc::test]]` functions, and a `[[cccc::build]]`/
-`[[cccc::build_target]]` recipe all in one place works exactly as you would
-expect from each flag on its own:
+`main()`, `[[cccc::test]]` functions and `@build` factories works as each
+command suggests:
 
 ```c
-[[cccc::build_target]]
+@build("default")
 BuildTarget *demo(Builder *ctx) {
     BuildTarget *t = Executable(ctx, "demo");
     AddSource(t, "demo.c");
@@ -65,21 +47,16 @@ int main(void) {
 
 | Command | Behaviour |
 |---|---|
-| `cccc run demo.c` | Runs `main()` on the VM. The build recipe compiles but is never invoked. |
-| `cccc demo.c -o demo` | Native binary of `main()`. The `[[cccc::build_target]]`/`[[cccc::build]]` bodies are never emitted — see [native.md](native.md). |
-| `cccc build demo.c` | Runs the build recipe (here, the entry-less factory fallback above). `main()` is ignored. |
+| `cccc run demo.c` | Runs `main()` on the VM. The factory compiles but is never invoked. |
+| `cccc demo.c -o demo` | Native binary of `main()`. `@build` bodies are never emitted ([native.md](native.md)). |
+| `cccc build demo.c` | Runs the default factory. `main()` is ignored. |
 
 `building.h` (the `Builder`/`BuildTarget` types and every `Build*`/`Executable`/
-etc. macro) is injected automatically whenever the file's own source carries a
-`[[cccc::build]]`/`[[cccc::build_target]]` attribute (`[[cccc::build]]`/`[[cccc::build_target]]`,
-`[[cccc::build...]]`, or `__attribute__((build...))`) — you don't need
-`--build` just to get the file to parse. This is demand-driven, not
-unconditional: a file with no such attribute anywhere sees none of
-`building.h`'s ~90 names, so an ordinary program is free to define its own
-`Build`/`Executable`/etc. without a collision. The scan only looks at the
-file's own text, so an attribute produced by macro expansion, or written only
-in an `#include`d header, is not enough by itself — pass `--build` explicitly
-in that case, or `#include <cccc/building.h>` directly.
+etc. macro) is injected under `cccc build`, and whenever the file's own source
+carries a `@build` attribute. A file with neither sees none of `building.h`'s
+names, so an ordinary program is free to define its own `Build`/`Executable`.
+The scan only looks at the file's own text: an attribute produced by macro
+expansion or written in an `#include`d header needs `cccc build`.
 
 ## Mode predefined macros
 

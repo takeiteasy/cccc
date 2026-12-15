@@ -35,7 +35,7 @@ int main(void) { puts("hello"); return 0; }
 | `cccc run file.c` | Run `main()` on the VM |
 | `cccc test file.c` | Run the `[[cccc::test]]` functions ([testing.md](testing.md)) |
 | `cccc debug file.c` | Run under the debugger ([debugger.md](debugger.md)) |
-| `cccc build file.c` | Run the `[[cccc::build_target]]` recipes ([build.md](build.md)) |
+| `cccc build file.c` | Run the `@build` recipes, or a build script's `main` ([build.md](build.md)) |
 | `cccc repl` | Interactive prompt ([repl.md](repl.md)) |
 
 All of them work on the same file: tests, build recipes and `main()` live side by side. [cli.md](cli.md) lists every option.

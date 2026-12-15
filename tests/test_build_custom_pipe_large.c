@@ -22,8 +22,8 @@
 // another test's scratch name is possible) and are removed by the final
 // `cleanup` step below on a passing run.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     RunCustom(ctx, "seed",
               "head -c 300000 /dev/urandom > cccc_test_1322_big.txt");
     RunCustom(ctx, "pipe",

@@ -8,8 +8,7 @@
     KIND_BYTECODE = 1,
 };
 
-[[cccc::build]]
-int build_main(void) {
+int main(void) {
     enum MyBuildKind k = KIND_BYTECODE;
     return k == 1 ? 42 : 1;
 }

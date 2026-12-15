@@ -64,12 +64,12 @@ gen_windows_helpers();
 
 `--lowered` replays the lines as written.
 
-Functions in an emit block may carry `[[cccc::test]]`, `[[cccc::build]]`, `[[cccc::build_target]]`, `[[cccc::test_setup]]` and `[[cccc::test_teardown]]`; they register as in normal source:
+Functions in an emit block may carry `[[cccc::test]]`, `[[cccc::build]]`, `[[cccc::test_setup]]` and `[[cccc::test_teardown]]`; they register as in normal source:
 
 ```c
 #pragma cccc emit begin
 [[cccc::test]]  void generated_test(void) { }                     // runs under cccc test
-[[cccc::build]] int generated_build(Builder *ctx) { return 42; }  // runs under --build
+@build("default") BuildTarget *generated_build(Builder *ctx) { return 0; }  // a factory under cccc build
 #pragma cccc emit end
 ```
 
@@ -89,13 +89,13 @@ gen_tests();
 
 ```c
 AddAttribute(fn, "cccc::build");
-AddAttribute(fn, "cccc::build_target(kind=native)");
+AddAttribute(fn, "cccc::build(\"default\")");
 AddAttribute(fn, "nodiscard(\"check return value\")");
 AddAttribute(fn, "__attribute__((noreturn))");
 AddAttribute(fn, "__attribute__((myattr))");           // custom attribute handler
 ```
 
-`MarkAsTest(fn)` and `MarkAsBuild(fn)` are shorthands; use `AddAttribute` for build targets, test options or standard attributes (`AddAttribute(fn, "cccc::build_target(kind=native)")`).
+`MarkAsTest(fn)` and `MarkAsBuild(fn)` are shorthands; use `AddAttribute` for the default build factory, test options or standard attributes (`AddAttribute(fn, "cccc::build(\"default\")")`).
 
 ## Directives while a macro runs
 

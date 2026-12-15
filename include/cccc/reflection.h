@@ -1927,7 +1927,7 @@ Obj *__builtin_ast_function_prototype(const char *name, Type *return_type);
  *                  GNU form __attribute__((…)) is also accepted as the full
  * string.
  * @details Parses attr_text through the existing attribute pipeline and applies
- *             the result to fn.  Supports mode attrs (test/build/build_target/
+ *             the result to fn.  Supports mode attrs (test/build/
  *             test_setup/test_teardown), standard C23/GNU attrs (nodiscard,
  * noreturn, pure, aligned, …), and custom attribute handlers. cccc::comptime
  * cannot be applied this way and will error. Convenience wrapper:

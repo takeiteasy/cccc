@@ -90,7 +90,6 @@ const struct option cccc_long_options[] = {
     {"no-emit-tests", no_argument, 0, 1125}, // #1272
     {"no-debug-on-crash", no_argument, 0, 1071},
     {"build", no_argument, 0, 'b'},
-    {"build-entry", required_argument, 0, 1074},
     {"build-out-dir", required_argument, 0, 1075},
     {"build-dry-run", no_argument, 0, 1076},
     {"build-target", required_argument, 0, 1077},

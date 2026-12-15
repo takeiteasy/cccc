@@ -1,7 +1,7 @@
 // CCCC_FLAGS: --build --build-dry-run --build-target=gen_target
 // CCCC_EXPECT_STDOUT: gen_app
 // AddAttribute registers a programmatically generated function as a
-// [[cccc::build_target]] factory, selectable via --build-target.
+// @build factory, selectable via --build-target.
 
 BuildTarget *__builtin_build_executable(Builder *ctx, const char *name);
 
@@ -18,6 +18,6 @@ void gen_bt_fn(void) {
         FnSetBody(fn, MakeReturn(call));
     }
     PublishNode(fn);
-    AddAttribute(fn, "cccc::build_target(kind=native)");
+    AddAttribute(fn, "cccc::build");
 }
 gen_bt_fn();

@@ -6,8 +6,8 @@
 // code cannot run a command (the allowed counterpart is
 // test_build_cccc_policy_forward).
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *app = CcccExecutable(ctx, "cccc_policy_denied_app");
     AddSource(app, "tests/data/build_policy_child.c");
     return BuildDefault(ctx);

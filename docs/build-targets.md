@@ -4,19 +4,19 @@ Factory functions, target kinds and the core builder calls.
 
 ## Discoverable factory functions
 
-`[[cccc::build_target]]` tags a *factory function* — an alternative to putting
-everything inside `build_main`. Each factory is a self-contained, individually
-invocable target builder:
+`@build` tags a *factory function*: a self-contained, individually selectable
+target builder. A script with factories needs no `main`; `@build("default")`
+marks the factory a bare `cccc build` runs.
 
 ```c
-[[cccc::build_target]]                // kind=native is the default
+@build("default")
 BuildTarget *app(Builder *ctx) {
     BuildTarget *t = Executable(ctx, "app");
     AddSource(t, "src/cccc/main.c");
     return t;
 }
 
-[[cccc::build_target(kind=native)]]   // explicit
+@build
 BuildTarget *lib(Builder *ctx) {
     BuildTarget *t = StaticLib(ctx, "core");
     AddSource(t, "src/lib.c");
@@ -24,22 +24,17 @@ BuildTarget *lib(Builder *ctx) {
 }
 ```
 
-**Factory-direct invocation:** when `--build-target=NAME` matches a factory name
-the runner calls that factory *directly* — `build_main` is skipped entirely.
-This avoids the DAG-dedup problem that would arise if the entry re-created the
-same targets the factories already made.
-
-```sh
-cccc build build.c --build-target=app   # calls app(ctx) directly; build_main not invoked
-cccc build build.c --build-target=app --build-target=tool   # runs both factories
-```
+| Command | Runs |
+|---|---|
+| `cccc build build.c` | Every `@build("default")` factory; with none marked, an error that lists the factories |
+| `cccc build build.c --build-target=lib` | The factory `lib` only |
+| `cccc build build.c --build-target=app --build-target=lib` | Both, one after another, each in a process of its own; they stop at the first failure unless `--build-keep-going` is set |
 
 Several `--build-target` names must all be factories or all be registered
-targets; mixing the two is an error. Factories run one after another, each in
-a process of its own, and stop at the first failure unless
-`--build-keep-going` is set.
+targets; mixing the two is an error. A name that is no factory selects among
+the targets the default factories register.
 
-**Listing factories:** `--build-list-targets` prints all factory names and exits:
+`--build-list-targets` prints the factory names and exits:
 
 ```sh
 cccc build build.c --build-list-targets
@@ -47,29 +42,19 @@ cccc build build.c --build-list-targets
 # lib
 ```
 
-**Programmatic enumeration** inside the build entry:
+A factory may return a `CcccExecutable` (compiled by `cccc` itself, see
+[Target kinds](#target-kinds)) just as it returns an `Executable`.
+
+The attribute accepts the C23, GNU and `@` forms: `@build`, `[[cccc::build]]`,
+`[[cccc::build("default")]]`, `__attribute__((build))`,
+`__attribute__((cccc::build))`.
+
+**Programmatic enumeration** from a script's `main`:
 
 ```c
 int n = BuildTargetCount(ctx);
 for (int i = 0; i < n; i++)
     printf("factory: %s\n", BuildTargetName(ctx, i));
-```
-
-`kind=native` is the only supported value (on-disk bytecode targets were
-removed) -- it exists mainly so the attribute has an explicit form to
-match its C23/GNU spellings below. It describes the *factory*, not the
-target the factory returns: a factory is free to return a `CcccExecutable`
-(compiled by `cccc` itself — see [Target kinds](#target-kinds)) just as it
-returns an `Executable`.
-
-The attribute accepts C23 and GNU forms:
-
-```c
-[[cccc::build_target]]
-[[cccc::build_target(kind=native)]]
-__attribute__((build_target))
-__attribute__((build_target(kind=native)))
-__attribute__((cccc::build_target))
 ```
 
 ## Target kinds
@@ -214,7 +199,7 @@ void        SetToolchain(BuildTarget *t, const char *cc);        // override CC 
 const char *BuildTargetTriple(Builder *ctx); // global triple from --build-triple (or NULL)
 
 // Factory reflection
-int         BuildTargetCount(Builder *ctx);     // number of [[cccc::build_target]] factories
+int         BuildTargetCount(Builder *ctx);     // number of @build factories
 const char *BuildTargetName(Builder *ctx, int i); // name of factory i (0-based)
 
 // Run (synchronous; returns 0 on success)

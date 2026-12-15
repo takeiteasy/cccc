@@ -13,8 +13,8 @@
 // incompatible real compiler would. Verified via dry-run: this must fail
 // before compile_sources() ever spawns the (bogus) compiler for real.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *t = Executable(ctx, "app");
     AddSource(t, "examples/build_demo/src/main.c");
     return Build(ctx, t);

@@ -10,8 +10,8 @@
 // "shell: execvp: No such file or directory". Covers: a plain
 // substitution, one nested inside another, and the parity-check shape.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     RunCustom(ctx, "plain", "echo $(printf 'sub%s\\n' ok)");
     RunCustom(ctx, "nested", "echo $(echo $(echo nested-ok))");
     RunCustom(ctx, "parity",

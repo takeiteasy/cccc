@@ -758,7 +758,7 @@ void reject_stray_param_attrs(VirtualMachine *vm) {
 
 // Ticket #619: generic programmatic attribute application for AST-generated
 // Objs. Parses attr_text as though it appeared in [[attr_text]] in source and
-// applies it to fn. Handles mode attrs (test/build/build_target/…), standard
+// applies it to fn. Handles mode attrs (test/build/…), standard
 // C23/GNU attrs, and custom @attrs.
 void cc_apply_attr_to_fn(VirtualMachine *vm, Obj *fn, const char *attr_text,
                          Token *site_tok) {
@@ -787,7 +787,7 @@ void cc_apply_attr_to_fn(VirtualMachine *vm, Obj *fn, const char *attr_text,
         }
     }
 
-    // Try mode attributes (test/build/build_target/test_setup/test_teardown).
+    // Try mode attributes (test/build/test_setup/test_teardown).
     // emit_scan=true: register records but do NOT re-extract as a comptime
     // function.
     Token *tok_ptr = toks;

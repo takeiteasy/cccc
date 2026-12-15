@@ -34,8 +34,8 @@ int main(void) {
     AssertEq(vec2_dot(a, b), 32);
 }
 
-// Run by `cccc --build comptime.c`.
-[[cccc::build_target]] BuildTarget *demo(Builder *ctx) {
+// Run by `cccc build comptime.c`.
+@build("default") BuildTarget *demo(Builder *ctx) {
     BuildTarget *t = CcccExecutable(ctx, "demo");
     AddSource(t, "comptime.c");
     return t;

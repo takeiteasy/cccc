@@ -190,7 +190,7 @@ static void test_syntax_macro(void) {
 
 int main(void) {
     cc_init(&vm, 0);
-    init_mode_macros(&vm);
+    init_mode_macros(&vm, NULL);
     register_stdlib_functions(&vm);
     cc_register_cfunc(&vm, "hook_reload_rec", (void *)hook_reload_rec, 0, 0);
     cc_repl_init(&vm);

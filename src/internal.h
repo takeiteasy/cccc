@@ -734,7 +734,6 @@ typedef enum {
     ATTR_MARK_TEST_SETUP,
     ATTR_MARK_TEST_TEARDOWN,
     ATTR_MARK_BUILD,
-    ATTR_MARK_BUILD_TARGET,
 } AttrMarker;
 typedef struct VarAttr VarAttr;
 struct AttrDef;

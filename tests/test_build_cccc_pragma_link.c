@@ -10,8 +10,8 @@
 
 #include <stdio.h>
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     WriteFile(ctx, "build/gen/pragma_link_src.c",
               "#pragma cccc link(\"m\")\n"
               "#include <math.h>\n"

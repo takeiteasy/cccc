@@ -5,7 +5,7 @@ in place and keeps its state; a `--build` script is run again.
 
 ```sh
 cccc run --watch app.c            # edit app.c: changed functions are redefined
-cccc build --watch build.c          # build.c has [[cccc::build]]: rebuild on every save
+cccc build --watch build.c          # rebuild on every save
 ```
 
 | You run | A save does |
@@ -97,8 +97,8 @@ build cannot trigger itself.
 tells the script whether it runs under `--watch`.
 
 ```c
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *app = Executable(ctx, "app");
     AddSource(app, "src/cccc/main.c");
 

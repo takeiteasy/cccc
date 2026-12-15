@@ -6,8 +6,8 @@
 
 #include <string.h>
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     // Two args: "hello" and "world"
     if (BuildArgc(ctx) != 2)
         return 1;

@@ -779,7 +779,7 @@ void gen(VirtualMachine *vm, Obj *prog) {
     }
 
     if (!vm->compiler.compile_only && !vm->compiler.testing_mode &&
-        !vm->compiler.build_mode)
+        !vm->compiler.entry_optional)
         error("%s() function not found", entry);
 }
 

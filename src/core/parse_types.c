@@ -3608,7 +3608,6 @@ static Token *apply_attr(VirtualMachine *vm, Token *tok, const AttrSite *site,
     // Registered by the preprocessor's emit-block scan; the tokens stay.
     if (def && !def->apply &&
         (def->marker == ATTR_MARK_TEST || def->marker == ATTR_MARK_BUILD ||
-         def->marker == ATTR_MARK_BUILD_TARGET ||
          def->marker == ATTR_MARK_TEST_SETUP ||
          def->marker == ATTR_MARK_TEST_TEARDOWN) &&
         site->ns)

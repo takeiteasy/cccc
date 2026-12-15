@@ -1144,7 +1144,7 @@ static void test_many_symbols(void) {
 int main(void) {
     cc_init(&vm, CCCC_ENABLE_DEBUGGER | CCCC_CFI | CCCC_STACK_CANARIES |
                      CCCC_DANGLING_DETECT);
-    init_mode_macros(&vm);
+    init_mode_macros(&vm, NULL);
     register_stdlib_functions(&vm);
     register_threads_functions(&vm);
     cc_register_cfunc(&vm, "hook", (void *)hook, 0, 0);

@@ -5,21 +5,21 @@
 //
 // Several factory names each run their factory; the others do not.
 
-[[cccc::build_target]]
+[[cccc::build]]
 BuildTarget *first(Builder *ctx) {
     BuildTarget *t = Executable(ctx, "first_app");
     AddSource(t, "factory_first.c");
     return t;
 }
 
-[[cccc::build_target]]
+[[cccc::build]]
 BuildTarget *second(Builder *ctx) {
     BuildTarget *t = Executable(ctx, "second_app");
     AddSource(t, "factory_second.c");
     return t;
 }
 
-[[cccc::build_target]]
+[[cccc::build]]
 BuildTarget *third(Builder *ctx) {
     BuildTarget *t = Executable(ctx, "third_app");
     AddSource(t, "factory_third.c");

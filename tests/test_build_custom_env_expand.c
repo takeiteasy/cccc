@@ -9,8 +9,8 @@
 // the literal text -- confirmed with a name unlikely to ever be set in a
 // test environment.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     // Unset var expands to empty: "pre" + "" + "post" == "prepost".
     RunCustom(ctx, "unset_expand", "echo pre${UNSET_CCCC_TEST_VAR_XYZ}post");
     // Single-quoted: no expansion, the literal "$NAME" text passes through.

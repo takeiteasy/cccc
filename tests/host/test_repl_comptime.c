@@ -328,7 +328,7 @@ static void test_pragma_handlers(void) {
 
 int main(void) {
     cc_init(&vm, 0);
-    init_mode_macros(&vm);
+    init_mode_macros(&vm, NULL);
     cc_load_stdlib(&vm);
     cc_repl_init(&vm);
 

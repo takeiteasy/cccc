@@ -55,7 +55,7 @@ static char *write_source(const char *src) {
 
 static void build(VirtualMachine *vm) {
     cc_init(vm, 0);
-    init_mode_macros(vm);
+    init_mode_macros(vm, NULL);
     register_stdlib_functions(vm);
 }
 

@@ -40,8 +40,8 @@ static void wait_one_second(void) {
     thrd_sleep(&ts, 0);
 }
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     const char *outdir = BuildOutDir(ctx);
     char        objdir[512], objpath[512], binpath[512];
     snprintf(objdir, sizeof(objdir), "%s/obj/hdrdep_app", outdir);

@@ -9,8 +9,8 @@
 // Verified end-to-end (not dry-run, since the codegen step must actually
 // execute): the compile line for the generated source must appear.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *gen =
         RunCustom(ctx, "gen-extra",
                   "rm -rf build/test_glob_deferred_gen && mkdir -p "

@@ -528,8 +528,8 @@ static void test_build(const char *dir) {
                "int main(void) { puts(MSG); return 0; }\n");
     write_file(dir, "build.c",
                "#include <stdio.h>\n"
-               "[[cccc::build]]\n"
-               "int build_main(Builder *ctx) {\n"
+               "int main(int argc, char **argv) {\n"
+               "    Builder *ctx = BuildNew(argc, argv);\n"
                "    BuildTarget *app = Executable(ctx, \"app\");\n"
                "    AddSource(app, \"src/app.c\");\n"
                "    AddInclude(app, \"inc\");\n"
@@ -562,7 +562,7 @@ static void test_build(const char *dir) {
           "build: output change must not rebuild");
 
     // A broken script waits for the fix.
-    write_file(dir, "build.c", "[[cccc::build]]\nint build_main( {\n");
+    write_file(dir, "build.c", "int main( {\n");
     at = EXPECT(&c, "failed with", (size_t)at, "build: broken script waits");
     reap(&c);
 }

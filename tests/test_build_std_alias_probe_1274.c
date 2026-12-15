@@ -18,8 +18,8 @@
 // is host-portable regardless of which one the local host cc actually
 // prefers.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *t = Executable(ctx, "app");
     AddSource(t, "examples/build_demo/src/main.c");
     return Build(ctx, t);

@@ -5,8 +5,8 @@
 // NULL. The entry never calls Build* so its return value is the exit code
 // directly.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     // "CaptureCommand" is NOT in the allowlist (only "HaveTool" is).
     const char *out = CaptureCommand(ctx, "echo should_not_run");
     return out == (void *)0 ? 42 : 1;

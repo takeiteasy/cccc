@@ -6,8 +6,8 @@
 // (runs in-process, not forked with jobs=1).  Correctness only; timing is not
 // asserted.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *app = Executable(ctx, "lone_app");
     AddSource(app, "examples/build_demo/src/lib/sum.c");
     AddSource(app, "examples/build_demo/src/greet.c");

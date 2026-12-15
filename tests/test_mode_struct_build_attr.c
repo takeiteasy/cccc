@@ -7,8 +7,7 @@
     int verbose;
 };
 
-[[cccc::build]]
-int build_main(void) {
+int main(void) {
     struct BuildConfig cfg = {.jobs = 20, .verbose = 22};
     return cfg.jobs + cfg.verbose == 42 ? 42 : 1;
 }

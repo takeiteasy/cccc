@@ -8,8 +8,8 @@
 // does not exist yet); an immediately following second Build() call on the
 // same target must be skipped.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     WriteFile(ctx, "build/test_input_skip_src/in.txt", "hello\n");
 
     BuildTarget *gen = RunCustom(ctx, "gen-input-skip",

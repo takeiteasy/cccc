@@ -13,9 +13,7 @@ cat >fail.c <<'EOS'
 int main(void) { return 0; }
 EOS
 cat >build.c <<'EOS'
-[[cccc::build]]
-int build_main(Builder *ctx) { return 0; }
-int main(void) { return 42; }
+int main(void) { return 0; }
 EOS
 
 expect_exit 42 "$CCCC" run plain.c

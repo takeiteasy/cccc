@@ -5,8 +5,8 @@
 // step (companion to test_build_custom_quoting.c, which exercises the
 // successful decoding paths).
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     RunCustom(ctx, "badquote", "echo 'unterminated");
     return BuildDefault(ctx);
 }

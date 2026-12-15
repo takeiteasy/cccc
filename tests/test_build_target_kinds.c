@@ -9,8 +9,8 @@
 // lib, and a bare `cccc` for the CcccExecutable — confirming the
 // correct backend per kind.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *slib = StaticLib(ctx, "mystat");
     AddSource(slib, "examples/build_demo/src/lib/sum.c");
 

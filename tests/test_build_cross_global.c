@@ -4,8 +4,8 @@
 // --build-triple applies the triple to all targets (multi-target case).
 // Verified via dry-run so no cross-compiler is needed.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *a = Executable(ctx, "app");
     AddSource(a, "src/cccc/main.c");
     BuildTarget *b = StaticLib(ctx, "mylib");

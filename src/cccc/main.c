@@ -319,8 +319,6 @@ static void usage(const char *argv0, int exit_code) {
     printf("\nBuild Options:\n");
     printf("\t-b/--build               Run the input as a build script "
            "(declares native targets)\n");
-    printf("\t   --build-entry=NAME    Build entry function to invoke "
-           "(default: build_main)\n");
     printf("\t   --build-out-dir=PATH  Output directory for build artifacts "
            "(default: build/)\n");
     printf("\t   --build-dry-run       Print the toolchain command lines "
@@ -339,7 +337,7 @@ static void usage(const char *argv0, int exit_code) {
            "show errors and summary\n");
     printf("\t   --build-verbose       Print per-target headers and all "
            "command lines\n");
-    printf("\t   --build-list-targets  List [[cccc::build_target]] factory "
+    printf("\t   --build-list-targets  List @build factory "
            "names and exit\n");
     printf("\t   --build-profile=NAME  Set build profile: debug | release | "
            "relwithdebinfo | minsizerel\n");
@@ -1067,7 +1065,6 @@ int main(int argc, const char *argv[]) {
     CcTestFormat test_format   = TEST_FORMAT_TAP; // --test-format=FORMAT
     int          no_emit_tests = 0;               // --no-emit-tests (#1272)
     int          build_mode    = 0;               // --build
-    const char  *build_entry   = NULL;            // --build-entry=NAME
     const char **build_targets      = NULL; // --build-target=NAME, repeatable
     int          build_target_count = 0;
     const char  *build_out_dir = NULL; // --build-out-dir=PATH (default "build")
@@ -1547,10 +1544,6 @@ int main(int argc, const char *argv[]) {
                 break;
             case 'b':  // --build
                 build_mode = 1;
-                break;
-            case 1074: // --build-entry=NAME
-                build_entry = optarg;
-                build_mode  = 1;
                 break;
             case 1075: // --build-out-dir=PATH
                 build_out_dir = optarg;
@@ -2142,8 +2135,10 @@ int main(int argc, const char *argv[]) {
     vm.compiler.emit_generated_only     = (bool)emit_generated_only;
     vm.compiler.entry_name       = (char *)entry_name;
     vm.compiler.testing_mode     = (bool)testing_mode;
-    vm.compiler.build_mode       = (bool)build_mode;
-    init_mode_macros(&vm);
+    vm.compiler.entry_optional   = (bool)build_mode;
+    init_mode_macros(&vm, build_mode     ? "__CCCC_BUILD_MODE__"
+                          : testing_mode ? "__CCCC_TEST_MODE__"
+                                         : NULL);
     vm.compiler.diagnostic_json = output_json;
     vm.disable_all_ffi          = disable_all_ffi;
     vm.comptime_allow           = comptime_allow_mask;
@@ -2682,7 +2677,6 @@ int main(int argc, const char *argv[]) {
             .std_arg             = std_arg,
         };
         CcBuildOptions build_opts = {
-            .entry_name          = build_entry,
             .target_names        = build_targets,
             .target_count        = build_target_count,
             .out_dir             = build_out_dir,

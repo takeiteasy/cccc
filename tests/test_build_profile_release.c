@@ -4,8 +4,8 @@
 //
 // --build-profile=release prepends -O2 and -DNDEBUG.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *t = Executable(ctx, "app");
     AddSource(t, "src/cccc/main.c");
     return BuildDefault(ctx);

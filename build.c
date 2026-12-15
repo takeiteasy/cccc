@@ -359,7 +359,7 @@ static BuildTarget *make_cccc_exe_named(Builder *ctx, BuildTarget *bt,
     return make_cccc_exe_named_opt(ctx, bt, name, "-O0", false);
 }
 
-// ---- [[cccc::build_target]] factories (invoked via --build-target=NAME) --
+// ---- @build factories (invoked via --build-target=NAME) --
 
 // Shared by the four cccc_* sanitizer factories below and by sanitizers()
 // (which must build all four in ONE graph, so it passes in a single shared
@@ -389,34 +389,34 @@ static BuildTarget *make_sanitizer_variant(Builder *ctx, BuildTarget *bt,
     return t;
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *cccc_asan(Builder *ctx) {
     BuildTarget *bt = make_libbacktrace(ctx);
     return make_sanitizer_variant(ctx, bt, "cccc-asan",
                                   "-fsanitize=address,undefined");
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *cccc_ubsan(Builder *ctx) {
     BuildTarget *bt = make_libbacktrace(ctx);
     return make_sanitizer_variant(ctx, bt, "cccc-ubsan",
                                   UBSAN_FLAG);
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *cccc_tsan(Builder *ctx) {
     BuildTarget *bt = make_libbacktrace(ctx);
     return make_sanitizer_variant(ctx, bt, "cccc-tsan", "-fsanitize=thread");
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *cccc_msan(Builder *ctx) {
     // MemorySanitizer requires Linux + clang; will fail to link on macOS
     BuildTarget *bt = make_libbacktrace(ctx);
     return make_sanitizer_variant(ctx, bt, "cccc-msan", "-fsanitize=memory");
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *fuzz_harness(Builder *ctx) {
     BuildTarget *bt = make_libbacktrace(ctx);
     BuildTarget *t  = Executable(ctx, "fuzz_harness");
@@ -429,7 +429,7 @@ BuildTarget *fuzz_harness(Builder *ctx) {
     return t;
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *libcccc(Builder *ctx) {
     BuildTarget *bt = make_libbacktrace(ctx);
     BuildTarget *t  = DynamicLib(ctx, "cccc"); // -> lib/libcccc.{dylib,so}
@@ -446,7 +446,7 @@ BuildTarget *libcccc(Builder *ctx) {
 // cccc-release (not cccc) so it never collides with a debug build sitting in
 // the same out_dir.
 
-[[cccc::build_target]]
+@build
 BuildTarget *release(Builder *ctx) {
     BuildTarget *bt = make_libbacktrace(ctx);
     return make_cccc_exe_named_opt(ctx, bt, "cccc-release", "-O2", true);
@@ -574,17 +574,17 @@ static BuildTarget *make_opt_test(Builder *ctx, const char *level,
     return make_test_step(ctx, cccc, step_name);
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *opt_test_O1(Builder *ctx) {
     return make_opt_test(ctx, "O1", "-O1");
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *opt_test_O2(Builder *ctx) {
     return make_opt_test(ctx, "O2", "-O2");
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *opt_test_O3(Builder *ctx) {
     return make_opt_test(ctx, "O3", "-O3");
 }
@@ -594,7 +594,7 @@ BuildTarget *opt_test_O3(Builder *ctx) {
 // DependsOn's the four (three on macOS: msan needs Linux+clang) sanitizer
 // targets is the cheapest correct shape.
 
-[[cccc::build_target]]
+@build
 BuildTarget *sanitizers(Builder *ctx) {
     BuildTarget *bt   = make_libbacktrace(ctx);
     BuildTarget *asan = make_sanitizer_variant(ctx, bt, "cccc-asan",
@@ -622,7 +622,7 @@ BuildTarget *sanitizers(Builder *ctx) {
 // cleaned explicitly too. Deletions run as side effects of calling this
 // factory; the returned target is a no-op placeholder for run_graph.
 
-[[cccc::build_target]]
+@build
 BuildTarget *clean(Builder *ctx) {
     DeleteDir(ctx, BuildOutDir(ctx));
     DeleteDir(ctx, "fuzz/seeds");
@@ -692,7 +692,7 @@ static BuildTarget *make_host_tests(Builder *ctx, BuildTarget *bt,
     return step;
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *host_tests(Builder *ctx) {
     BuildTarget *bt = make_libbacktrace(ctx);
     return make_host_tests(ctx, bt, make_cccc_exe_named(ctx, bt, "cccc"));
@@ -701,7 +701,7 @@ BuildTarget *host_tests(Builder *ctx) {
 // ---- test / test-vm / test-native --
 
 // The suites in both passes, plus the host tests.
-[[cccc::build_target]]
+@build
 BuildTarget *test(Builder *ctx) {
     BuildTarget *bt   = make_libbacktrace(ctx);
     BuildTarget *cccc = make_cccc_exe_named(ctx, bt, "cccc");
@@ -712,7 +712,7 @@ BuildTarget *test(Builder *ctx) {
 
 // The suites against the -O2 release binary, and against the MSan build
 // (Linux + clang only).
-[[cccc::build_target]]
+@build
 BuildTarget *test_release(Builder *ctx) {
     BuildTarget *bt = make_libbacktrace(ctx);
     return make_test_step(
@@ -720,7 +720,7 @@ BuildTarget *test_release(Builder *ctx) {
         "test-release");
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *test_msan(Builder *ctx) {
     BuildTarget *bt = make_libbacktrace(ctx);
     return make_test_step(
@@ -728,7 +728,7 @@ BuildTarget *test_msan(Builder *ctx) {
         "test-msan");
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *test_ubsan(Builder *ctx) {
     BuildTarget *bt = make_libbacktrace(ctx);
     return make_test_step(
@@ -737,7 +737,7 @@ BuildTarget *test_ubsan(Builder *ctx) {
         "test-ubsan");
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *test_asan(Builder *ctx) {
     BuildTarget *bt = make_libbacktrace(ctx);
     return make_test_step(
@@ -747,7 +747,7 @@ BuildTarget *test_asan(Builder *ctx) {
         "test-asan");
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *test_tsan(Builder *ctx) {
     BuildTarget *bt = make_libbacktrace(ctx);
     return make_test_step_timed(
@@ -755,14 +755,14 @@ BuildTarget *test_tsan(Builder *ctx) {
         "test-tsan", TSAN_SUITE_TIMEOUT);
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *test_vm(Builder *ctx) {
     BuildTarget *bt   = make_libbacktrace(ctx);
     BuildTarget *cccc = make_cccc_exe_named(ctx, bt, "cccc");
     return suite_tests(ctx, cccc, "test-vm", 0);
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *test_native(Builder *ctx) {
     BuildTarget *bt   = make_libbacktrace(ctx);
     BuildTarget *cccc = make_cccc_exe_named(ctx, bt, "cccc");
@@ -772,7 +772,7 @@ BuildTarget *test_native(Builder *ctx) {
 // ---- fuzz_replay -----------------------------------------------------------
 // Replays tests/fuzz/corpus/*.c through the built cccc (compile-only).
 
-[[cccc::build_target]]
+@build
 BuildTarget *fuzz_replay(Builder *ctx) {
     BuildTarget *bt   = make_libbacktrace(ctx);
     BuildTarget *cccc = make_cccc_exe_named(ctx, bt, "cccc");
@@ -809,7 +809,7 @@ static BuildTarget *make_smoke(Builder *ctx, BuildTarget *cccc) {
     return agg;
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *test_smoke(Builder *ctx) {
     BuildTarget *bt = make_libbacktrace(ctx);
     return make_smoke(ctx, make_cccc_exe_named(ctx, bt, "cccc"));
@@ -927,32 +927,32 @@ static BuildTarget *native_loose_tests(Builder *ctx, BuildTarget *cccc,
     return all;
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *test_warnings(Builder *ctx) {
     return area_tests(ctx, 0);
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *test_serialize(Builder *ctx) {
     return area_tests(ctx, 1);
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *test_build_mode(Builder *ctx) {
     return area_tests(ctx, 2);
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *test_macros(Builder *ctx) {
     return area_tests(ctx, 3);
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *test_misc(Builder *ctx) {
     return area_tests(ctx, 4);
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *test_extra(Builder *ctx) {
     BuildTarget *bt    = make_libbacktrace(ctx);
     BuildTarget *cccc  = make_cccc_exe_named(ctx, bt, "cccc");
@@ -993,7 +993,7 @@ static BuildTarget *leak_suite_tests(Builder *ctx, BuildTarget *cccc,
     return agg;
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *test_leaks(Builder *ctx) {
     const char *tool =
         strcmp(BuildHost(ctx), "darwin") == 0 ? "leaks" : "valgrind";
@@ -1013,7 +1013,7 @@ BuildTarget *test_leaks(Builder *ctx) {
     return all;
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *test_native_loose(Builder *ctx) {
     BuildTarget *bt   = make_libbacktrace(ctx);
     BuildTarget *cccc = make_cccc_exe_named(ctx, bt, "cccc");
@@ -1023,9 +1023,9 @@ BuildTarget *test_native_loose(Builder *ctx) {
 // Doxygen HTML API docs for the public headers.
 // Needs no cccc binary, but doxygen is an external dependency, so it's guarded with
 // HaveTool the way bench() guards on hyperfine. Output is gitignored
-// (build/docs/) and never committed; not part of build_main() so the
+// (build/docs/) and never committed; not part of the default target so the
 // default build stays dependency-free.
-[[cccc::build_target]]
+@build
 BuildTarget *docs(Builder *ctx) {
     if (!HaveTool(ctx, "doxygen")) {
         fprintf(
@@ -1057,18 +1057,18 @@ static BuildTarget *make_bench_compare(Builder *ctx, const char *name,
     return step;
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *bench_compare(Builder *ctx) {
     return make_bench_compare(ctx, "bench-compare", "--runs 3 --warmup 1");
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *bench_compare_quick(Builder *ctx) {
     return make_bench_compare(ctx, "bench-compare-quick",
                               "--runs 2 --warmup 1");
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *bench_compare_json(Builder *ctx) {
     return make_bench_compare(ctx, "bench-compare-json",
                               "--format json --runs 3 --warmup 1");
@@ -1076,7 +1076,7 @@ BuildTarget *bench_compare_json(Builder *ctx) {
 
 // ---- profile-cpu / profile-mem (Makefile:566-599) --------------------------
 
-[[cccc::build_target]]
+@build
 BuildTarget *profile_cpu(Builder *ctx) {
     BuildTarget *bt = make_libbacktrace(ctx);
     BuildTarget *t  = Executable(ctx, "cccc-prof");
@@ -1100,7 +1100,7 @@ BuildTarget *profile_cpu(Builder *ctx) {
     return step;
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *profile_mem(Builder *ctx) {
     BuildTarget *bt   = make_libbacktrace(ctx);
     BuildTarget *cccc = make_cccc_exe_named(ctx, bt, "cccc");
@@ -1124,7 +1124,7 @@ BuildTarget *profile_mem(Builder *ctx) {
 
 // ---- dsym (Makefile:608-617, macOS-only) -----------------------------------
 
-[[cccc::build_target]]
+@build
 BuildTarget *dsym(Builder *ctx) {
     BuildTarget *bt   = make_libbacktrace(ctx);
     BuildTarget *cccc = make_cccc_exe_named(ctx, bt, "cccc");
@@ -1155,7 +1155,7 @@ static const char *find_afl_cc(Builder *ctx) {
     return FindTool(ctx, "afl-clang");
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *afl(Builder *ctx) {
     const char *afl_cc = find_afl_cc(ctx);
     if (!afl_cc) {
@@ -1172,7 +1172,7 @@ BuildTarget *afl(Builder *ctx) {
     return t;
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *afl_asan(Builder *ctx) {
     const char *afl_cc = find_afl_cc(ctx);
     if (!afl_cc) {
@@ -1199,7 +1199,7 @@ BuildTarget *afl_asan(Builder *ctx) {
 // recompile) -- via a single freshly-built "cccc" so the smoke isn't at the
 // mercy of a possibly-stale repo-root ./cccc. Skips cleanly (not a failure)
 // if only one compiler family is reachable on PATH.
-[[cccc::build_target]]
+@build
 BuildTarget *build_cache_toolchain_smoke(Builder *ctx) {
     const char *other_cc = CaptureCommand(
         ctx, "sh -c 'if cc --version 2>/dev/null | grep -qi clang; then "
@@ -1253,7 +1253,7 @@ BuildTarget *build_cache_toolchain_smoke(Builder *ctx) {
 // (tools/linux_container_smoke.sh, tools/linux_amd64_test.sh,
 // tools/linux_amd64_msan_test.sh) rather than inlined into RunCustom strings.
 
-[[cccc::build_target]]
+@build
 BuildTarget *linux_amd64_build(Builder *ctx) {
     return RunCustom(
         ctx, "linux-amd64-build",
@@ -1261,7 +1261,7 @@ BuildTarget *linux_amd64_build(Builder *ctx) {
         "-t cccc-linux-amd64 .");
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *linux_aarch64_build(Builder *ctx) {
     return RunCustom(
         ctx, "linux-aarch64-build",
@@ -1269,7 +1269,7 @@ BuildTarget *linux_aarch64_build(Builder *ctx) {
         "-t cccc-linux-arm64 .");
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *linux_amd64_smoke(Builder *ctx) {
     BuildTarget *step = RunCustom(
         ctx, "linux-amd64-smoke",
@@ -1279,7 +1279,7 @@ BuildTarget *linux_amd64_smoke(Builder *ctx) {
     return step;
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *linux_aarch64_smoke(Builder *ctx) {
     BuildTarget *step = RunCustom(
         ctx, "linux-aarch64-smoke",
@@ -1289,7 +1289,7 @@ BuildTarget *linux_aarch64_smoke(Builder *ctx) {
     return step;
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *linux_amd64_test(Builder *ctx) {
     BuildTarget *step = RunCustom(
         ctx, "linux-amd64-test",
@@ -1298,7 +1298,7 @@ BuildTarget *linux_amd64_test(Builder *ctx) {
     return step;
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *linux_aarch64_test(Builder *ctx) {
     BuildTarget *step = RunCustom(
         ctx, "linux-aarch64-test",
@@ -1313,7 +1313,7 @@ BuildTarget *linux_aarch64_test(Builder *ctx) {
 // report failures: an uninstrumented libc/libffi MSan blind spot
 // (documented in docs/test-infrastructure.md, #844) accounts for ~262/700 of them --
 // not a regression on its own, compare against that documented baseline.
-[[cccc::build_target]]
+@build
 BuildTarget *linux_amd64_msan_test(Builder *ctx) {
     BuildTarget *step = RunCustom(ctx, "linux-amd64-msan-test",
                                   "sh tools/linux_amd64_msan_test.sh "
@@ -1322,7 +1322,7 @@ BuildTarget *linux_amd64_msan_test(Builder *ctx) {
     return step;
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *bench(Builder *ctx) {
     BuildTarget *bt   = make_libbacktrace(ctx);
     BuildTarget *cccc = make_cccc_exe_named(ctx, bt, "cccc");
@@ -1343,13 +1343,12 @@ BuildTarget *bench(Builder *ctx) {
     return step;
 }
 
-// ---- Default build entry -------------------------------------------------
+// ---- Default target -------------------------------------------------------
 // Builds: libbacktrace (vendored) and the final build/cccc executable. All
 // other targets are available via --build-target=NAME.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+@build("default")
+BuildTarget *cccc(Builder *ctx) {
     BuildTarget *bt = make_libbacktrace(ctx);
-    make_cccc_exe_named(ctx, bt, "cccc");
-    return BuildAll(ctx);
+    return make_cccc_exe_named(ctx, bt, "cccc");
 }

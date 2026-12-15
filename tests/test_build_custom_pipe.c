@@ -7,8 +7,8 @@
 // unnoticed. A plain three-stage pipeline must still route data correctly
 // end to end.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     RunCustom(ctx, "pipe", "printf 'one\\ntwo\\nthree\\n' | tail -n 1 | cat");
     return BuildDefault(ctx);
 }

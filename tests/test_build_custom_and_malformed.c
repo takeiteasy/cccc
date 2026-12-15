@@ -6,8 +6,8 @@
 // path: a parse failure must propagate as a non-zero exit, never as a
 // quietly-successful no-op.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *step = RunCustom(ctx, "badcmd", "echo a &&");
     return BuildDefault(ctx);
 }

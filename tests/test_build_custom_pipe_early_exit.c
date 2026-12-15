@@ -11,8 +11,8 @@
 // platforms (~16KB macOS, ~64KB Linux). A regression makes this step hang
 // rather than fail, which testcheck's timeout catches.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     RunCustom(ctx, "producer_head", "yes | head -c 200000 > c1327_out.txt");
     RunCustom(ctx, "check_size",
               "test \"$(wc -c < c1327_out.txt)\" -eq 200000");

@@ -11,8 +11,8 @@
 
 #include <stdio.h>
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     WriteFile(ctx, "build/gen/cccc_env_cc.sh",
               "#!/bin/sh\n"
               "echo \"saw CCCC_NATIVE_CC wrapper\"\n"

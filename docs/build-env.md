@@ -174,8 +174,8 @@ cccc build build.c --build-option=sanitize=asan --build-option=lto=1
 ```
 
 ```c
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *app = Executable(ctx, "myapp");
     AddSource(app, "src/cccc/main.c");
 
@@ -208,8 +208,8 @@ cccc build build.c -- install --prefix=/usr/local
 Inside the build script, read them with `BuildArgc` and `BuildArgv`:
 
 ```c
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *app = Executable(ctx, "myapp");
     AddSource(app, "src/cccc/main.c");
 

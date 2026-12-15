@@ -13,8 +13,8 @@
 
 #include <stdio.h>
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     const char *result =
         CaptureCommand(ctx, "sh -c '\"./cccc\" run "
                             "\"tests/fixtures/global_canon_957_main.c\" "

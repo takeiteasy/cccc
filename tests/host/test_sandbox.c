@@ -225,8 +225,8 @@ int main(void) {
     // A build script and the cccc and cc it runs, all confined.
     char script[2 * PATH_MAX];
     snprintf(script, sizeof script,
-             "[[cccc::build]]\n"
-             "int build_main(Builder *ctx) {\n"
+             "int main(int argc, char **argv) {\n"
+             "    Builder *ctx = BuildNew(argc, argv);\n"
              "    BuildTarget *app = Executable(ctx, \"app\");\n"
              "    AddSource(app, \"%s/ok.c\");\n"
              "    return BuildDefault(ctx);\n"

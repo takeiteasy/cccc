@@ -5,8 +5,8 @@
 // (par_sum and par_greet) build simultaneously, then the executable that
 // links both.  Uses build_demo sources to stay self-contained.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     const char  *inc     = "examples/build_demo/include";
 
     BuildTarget *par_sum = StaticLib(ctx, "par_sum");

@@ -6,7 +6,7 @@
 // -c=generated). In any other mode — here --build — it must hard-error
 // rather than be silently ignored.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     return BuildDefault(ctx);
 }

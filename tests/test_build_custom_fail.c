@@ -9,8 +9,8 @@
 // This test guards that the shell reports a command's real exit status; a
 // discarded status would let a failing custom step report success.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *step = RunCustom(ctx, "mustfail", "false");
     return BuildDefault(ctx);
 }

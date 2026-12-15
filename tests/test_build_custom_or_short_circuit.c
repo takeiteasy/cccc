@@ -6,8 +6,8 @@
 // tokens and there was no SHELL_AST_OR at all) and the right-hand side must
 // run because the left-hand side failed.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *step = RunCustom(ctx, "ortest", "false || true");
     return BuildDefault(ctx);
 }

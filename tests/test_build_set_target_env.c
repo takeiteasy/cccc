@@ -9,8 +9,8 @@
 // shell-script "compiler" (wired in via SetToolchain) that echoes the
 // variable before delegating to the real cc.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     WriteFile(ctx, "build/gen/echo_cc.sh",
               "#!/bin/sh\n"
               "echo \"saw CCCC_TEST_ENV_MARKER=$CCCC_TEST_ENV_MARKER\"\n"

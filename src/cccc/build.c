@@ -162,7 +162,7 @@ struct Builder {
     // go through run_argv, not the shell).
     const char **tool_allow;
     int          tool_allow_count;
-    // [[cccc::build_target]] factory names (#540): copied from compiler state
+    // [[cccc::build]] factory names (#540): copied from compiler state
     // before the entry runs; used by --build-list-targets and factory-direct
     // --build-target=NAME invocation.
     const char **factory_names;
@@ -1612,10 +1612,10 @@ static long long impl_build_profile(long long ctx) {
 }
 
 // ============================================================================
-// #540 — build_target factory reflection
+// #540 — @build factory reflection
 // ============================================================================
 
-// BuildTargetCount: returns the number of [[cccc::build_target]] factories
+// BuildTargetCount: returns the number of [[cccc::build]] factories
 // registered in the current build script.
 static long long impl_target_count(long long ctx) {
     (void)ctx;
@@ -1640,7 +1640,21 @@ static long long impl_delete_file(long long ctx, long long path);
 static long long impl_mkdir(long long ctx, long long path);
 static long long impl_delete_dir(long long ctx, long long path);
 
+static bool build_runtime_loaded;
+
+bool cccc_build_runtime_loaded(void) { return build_runtime_loaded; }
+
+// BuildNew: the context of the running build. The script's own argc and argv
+// are not read here.
+static long long impl_build_new(long long argc, long long argv) {
+    (void)argc;
+    (void)argv;
+    return (long long)(intptr_t)s_ctx;
+}
+
 void cc_load_build_runtime(VirtualMachine *vm) {
+    build_runtime_loaded = true;
+    cc_register_cfunc(vm, "__builtin_build_new", (void *)impl_build_new, 2, 0);
     cc_register_cfunc(vm, "__builtin_build_executable", (void *)impl_executable,
                       2, 0);
     cc_register_cfunc(vm, "__builtin_build_static_lib", (void *)impl_static_lib,
@@ -3951,25 +3965,6 @@ static Obj *find_fn(Obj *prog, const char *name) {
     return NULL;
 }
 
-// Resolve the build entry name: explicit flag, else a single [[cccc::build]],
-// else "build_main".  Returns NULL and prints a diagnostic on ambiguity.
-static const char *resolve_entry(VirtualMachine *vm, const char *flag) {
-    if (flag)
-        return flag;
-    BuildFnRecord *list = vm->compiler.build_fns;
-    if (list) {
-        if (list->next) {
-            fprintf(stderr, "build: multiple [[cccc::build]] entries found:\n");
-            for (BuildFnRecord *b = list; b; b = b->next)
-                fprintf(stderr, "  %s\n", b->name);
-            fprintf(stderr, "  use --build-entry=NAME to disambiguate\n");
-            return NULL;
-        }
-        return list->name;
-    }
-    return "build_main";
-}
-
 static void free_target(BuildTarget *t) {
     free(t->name);
     free(t->output);
@@ -4230,7 +4225,7 @@ static int run_install(Builder *ctx) {
     return failed;
 }
 
-// Runs one [[cccc::build_target]] factory directly (build_main is skipped)
+// Runs one [[cccc::build]] factory directly (main is skipped)
 // and builds the target it returns. Returns the exit code.
 static int run_factory(VirtualMachine *vm, Obj *prog, const CcBuildOptions *opts,
                        const char **factory_names, int factory_count,
@@ -4265,7 +4260,7 @@ static int run_factory(VirtualMachine *vm, Obj *prog, const CcBuildOptions *opts
 }
 
 int cc_run_build(VirtualMachine *vm, Obj *prog, const CcBuildOptions *opts) {
-    // Count [[cccc::build_target]] factories and copy their names so they are
+    // Count [[cccc::build]] factories and copy their names so they are
     // accessible from FFI impls (impl_target_count / impl_target_name) and for
     // the --build-list-targets and factory-direct --build-target logic below.
     int factory_count = 0;
@@ -4284,7 +4279,7 @@ int cc_run_build(VirtualMachine *vm, Obj *prog, const CcBuildOptions *opts) {
     // entry.
     if (opts->list_targets) {
         if (factory_count == 0) {
-            printf("(no [[cccc::build_target]] factories found)\n");
+            printf("(no @build factories found)\n");
         } else {
             for (int i = 0; i < factory_count; i++)
                 printf("%s\n", factory_names[i]);
@@ -4293,8 +4288,8 @@ int cc_run_build(VirtualMachine *vm, Obj *prog, const CcBuildOptions *opts) {
         return 0;
     }
 
-    // --build-target=NAME...: when every NAME is a [[cccc::build_target]]
-    // factory, invoke those factories directly (skipping build_main) and build
+    // --build-target=NAME...: when every NAME is a [[cccc::build]]
+    // factory, invoke those factories directly (skipping main) and build
     // their targets.
     int matched_factories = 0;
     for (int t = 0; t < opts->target_count; t++)
@@ -4341,19 +4336,20 @@ int cc_run_build(VirtualMachine *vm, Obj *prog, const CcBuildOptions *opts) {
         free(factory_names);
         return exit_code;
     }
-    // No name matched a factory; fall through to the entry-based flow, where
-    // run_graph matches each against the registered target names.
-
-    // #1272: entry-less flow -- no --build-entry, no [[cccc::build]] entry,
-    // and no conventional "build_main" name, but one or more
-    // [[cccc::build_target]] factories exist. Run every factory (each
-    // registers its own target(s) into ctx.targets as a side effect of
-    // Executable()/StaticLib()/...) and then build everything, same as
-    // BuildAll(ctx) would from inside an explicit entry. This is what makes
-    // `cccc --build demo.c` work on a file whose only build recipe is an
-    // inline `@build_target` next to main() -- see docs/build.md.
-    if (!opts->entry_name && !vm->compiler.build_fns && factory_count > 0 &&
-        !find_fn(prog, "build_main")) {
+    // Factories own the build: the default ones run, or every one when targets
+    // are named, and the graph is built (filtered by the names).
+    if (factory_count > 0) {
+        bool has_default = false;
+        for (BuildTargetFnRecord *r = vm->compiler.build_target_fns; r;
+             r                      = r->next)
+            has_default |= r->is_default;
+        if (!has_default && opts->target_count == 0) {
+            fprintf(stderr, "build: no default target; name one:\n");
+            for (int i = 0; i < factory_count; i++)
+                fprintf(stderr, "  %s\n", factory_names[i]);
+            free(factory_names);
+            return 1;
+        }
         Builder ctx;
         init_builder_ctx(&ctx, vm, opts, factory_names, factory_count);
         ctx.target_filter       = opts->target_names;
@@ -4362,6 +4358,8 @@ int cc_run_build(VirtualMachine *vm, Obj *prog, const CcBuildOptions *opts) {
         int failed_factory = 0;
         for (BuildTargetFnRecord *r = vm->compiler.build_target_fns; r;
              r                      = r->next) {
+            if (has_default && !r->is_default)
+                continue;
             Obj *factory_fn = find_fn(prog, r->name);
             if (!factory_fn || !factory_fn->is_function) {
                 fprintf(stderr,
@@ -4391,17 +4389,11 @@ int cc_run_build(VirtualMachine *vm, Obj *prog, const CcBuildOptions *opts) {
         return exit_code;
     }
 
-    // Entry-based flow: resolve and invoke build_main (or the --build-entry
-    // function), then run_graph filters by --build-target if set.
-    const char *entry = resolve_entry(vm, opts->entry_name);
-    if (!entry) {
-        free(factory_names);
-        return 1;
-    }
-
-    Obj *fn = find_fn(prog, entry);
+    // No factories: `main` is the build script; it calls BuildNew and a
+    // Build* function.
+    Obj *fn = find_fn(prog, "main");
     if (!fn || !fn->is_function) {
-        fprintf(stderr, "build: entry '%s' not found\n", entry);
+        fprintf(stderr, "build: no @build function and no main() found\n");
         free(factory_names);
         return 1;
     }
@@ -4411,8 +4403,9 @@ int cc_run_build(VirtualMachine *vm, Obj *prog, const CcBuildOptions *opts) {
     ctx.target_filter       = opts->target_names;
     ctx.target_filter_count = opts->target_count;
 
+    char *main_argv[] = {"build", NULL};
     s_ctx             = &ctx;
-    cc_run_at(vm, (Pc)obj_fn(fn)->code_addr, 0, NULL);
+    cc_run_at(vm, (Pc)obj_fn(fn)->code_addr, 1, main_argv);
     long long ret = vm->regs[REG_A0];
     s_ctx         = NULL;
 

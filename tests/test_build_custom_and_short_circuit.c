@@ -11,8 +11,8 @@
 // trailing `echo` would succeed and the build would report success here —
 // so a failing build already proves the right-hand side never ran.)
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *step =
         RunCustom(ctx, "andtest", "false && echo SHOULD_NOT_PRINT");
     return BuildDefault(ctx);

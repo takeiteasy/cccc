@@ -4,8 +4,8 @@
 
 #include <string.h>
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     // Use a unique temp directory to avoid collisions.
     const char *tmpdir = "/tmp/cccc_test_fsops";
 

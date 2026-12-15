@@ -8,8 +8,8 @@
 // A CcccObject lowers to one `cccc -c` step that carries the
 // compile-side options only.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *obj = CcccObject(ctx, "cccc_object_dry");
     AddSource(obj, "examples/build_demo/src/lib/sum.c");
     AddInclude(obj, "examples/build_demo/include");

@@ -5,8 +5,8 @@
 // AddLdFlag and AddFramework on a CcccExecutable forward to the host link line
 // as --link-arg, in declaration order.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *app = CcccExecutable(ctx, "cccc_link_arg");
     AddSource(app, "examples/build_demo/src/main.c");
     AddFramework(app, "CoreFoundation");

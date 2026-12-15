@@ -5,8 +5,8 @@
 // host-cc flag pass-through, so silently dropping AddCFlag("-Wall") would be
 // a quiet correctness change. It must hard-error naming the call.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *app = CcccExecutable(ctx, "cccc_reject_cflag");
     AddSource(app, "examples/build_demo/src/main.c");
     AddCFlag(app, "-Wall");

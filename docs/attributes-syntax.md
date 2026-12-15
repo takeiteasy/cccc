@@ -127,7 +127,7 @@ struct [[cccc::packed]] S { char c; int x; };
 
 A namespaced custom handler takes its namespace and name even where the table lacks it, as `[[acme::cold]]` would. An unknown `gnu::` or `clang::` name is an error; one in another namespace is ignored with a `-Wattributes` warning. `__has_c_attribute(ns::name)` follows the same table: `__has_c_attribute(gnu::packed)` is 1, `__has_c_attribute(packed)` and `__has_c_attribute(cccc::packed)` are 0. <!-- attr-ns: ok -->
 
-The structural markers `comptime`, `test`, `test_setup`, `test_teardown`, `build` and `build_target` take `cccc::` or no namespace. In any other namespace they are an error: `[[gnu::test]]` reports `'test' is a cccc attribute; write [[cccc::test]]`. <!-- attr-ns: ok -->
+The structural markers `comptime`, `test`, `test_setup`, `test_teardown`, `build` take `cccc::` or no namespace. In any other namespace they are an error: `[[gnu::test]]` reports `'test' is a cccc attribute; write [[cccc::test]]`. <!-- attr-ns: ok -->
 
 ## `asm("symbol")` labels
 

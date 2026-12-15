@@ -10,8 +10,8 @@
 // "double free detected in tcache" on Linux, ASan double-free abort on
 // macOS. Reproduced with -fsanitize=address,undefined before the fix.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *core = StaticLib(ctx, "core");
     AddSource(core, "tests/test_build_missing_source_no_crash_NONEXISTENT.c");
     return BuildDefault(ctx);

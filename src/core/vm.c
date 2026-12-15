@@ -2080,20 +2080,11 @@ void cc_destroy(VirtualMachine *vm) {
     }
     vm->compiler.test_setups = NULL;
 
-    // Free build-entry records (build_fns linked list)
-    for (BuildFnRecord *b = vm->compiler.build_fns, *nb; b; b = nb) {
-        nb = b->next;
-        free(b->name);
-        free(b);
-    }
-    vm->compiler.build_fns = NULL;
-
-    // Free build-target factory records (#540)
+    // Free build factory records
     for (BuildTargetFnRecord *b = vm->compiler.build_target_fns, *nb; b;
          b                      = nb) {
         nb = b->next;
         free(b->name);
-        free(b->kind);
         free(b);
     }
     vm->compiler.build_target_fns = NULL;

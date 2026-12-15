@@ -6,8 +6,8 @@
 // ExcludeSource removes a matching file.  Verified via dry-run: the cc command
 // for main.c must appear but greet.c must be absent (excluded).
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *lib = StaticLib(ctx, "demo");
     // Glob matches both greet.c and main.c under src/
     AddSourcesGlob(lib, "examples/build_demo/src/*.c");

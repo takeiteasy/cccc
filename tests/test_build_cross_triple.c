@@ -4,8 +4,8 @@
 // --build-triple=TRIPLE appends --target=<triple> to compile and link
 // invocations.  Verified via dry-run so no cross-compiler is needed.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *t = Executable(ctx, "app");
     AddSource(t, "src/cccc/main.c");
     return BuildDefault(ctx);

@@ -479,7 +479,7 @@ static void test_running_program(void) {
                           "}\n");
 
     cc_init(&vm, 0);
-    init_mode_macros(&vm);
+    init_mode_macros(&vm, NULL);
     register_stdlib_functions(&vm);
     cc_register_cfunc(&vm, "reload_hook", (void *)hook, 0, 0);
 
@@ -507,7 +507,7 @@ static void test_running_program_thread_local(void) {
                                    "  return get() * 10 + kept;\n"
                                    "}\n");
     cc_init(&vm, 0);
-    init_mode_macros(&vm);
+    init_mode_macros(&vm, NULL);
     register_stdlib_functions(&vm);
     cc_register_cfunc(&vm, "tl_hook", (void *)thread_local_hook, 0, 0);
 
@@ -572,7 +572,7 @@ static void test_parked_thread_during_comptime(void) {
         alarm(30);
         hook_path = write_file("parked.c", PARKED_WORKER("0"));
         cc_init(&vm, 0);
-        init_mode_macros(&vm);
+        init_mode_macros(&vm, NULL);
         register_stdlib_functions(&vm);
         register_threads_functions(&vm);
         vm.comptime_allow = 1u << CT_THREAD;
@@ -623,7 +623,7 @@ static void test_failed_comptime_abandons_threads(void) {
         alarm(30);
         hook_path = write_file("abandon.c", ABANDONED("3"));
         cc_init(&vm, 0);
-        init_mode_macros(&vm);
+        init_mode_macros(&vm, NULL);
         register_stdlib_functions(&vm);
         register_threads_functions(&vm);
         vm.comptime_allow = 1u << CT_THREAD;
@@ -673,7 +673,7 @@ static void test_teardown_orphans_sleeping_thread(void) {
             "}\n"
             "int main(void) { return ct_start(); }\n");
         cc_init(&vm, 0);
-        init_mode_macros(&vm);
+        init_mode_macros(&vm, NULL);
         register_stdlib_functions(&vm);
         register_threads_functions(&vm);
         vm.comptime_allow = 1u << CT_THREAD;
@@ -985,7 +985,7 @@ static void test_comptime(void) {
 
     cc_init(&vm, 0);
     vm.collect_errors           = true;
-    init_mode_macros(&vm);
+    init_mode_macros(&vm, NULL);
     register_stdlib_functions(&vm);
     cc_register_cfunc(&vm, "reload_hook", (void *)ct_hook, 0, 0);
 
@@ -1060,7 +1060,7 @@ static void test_comptime_runtime_globals(void) {
 
     cc_init(&vm, 0);
     vm.collect_errors = true;
-    init_mode_macros(&vm);
+    init_mode_macros(&vm, NULL);
     register_stdlib_functions(&vm);
     cc_register_cfunc(&vm, "reload_hook", (void *)rg_hook, 0, 0);
 
@@ -1124,7 +1124,7 @@ static void test_comptime_state(void) {
 
     cc_init(&vm, 0);
     vm.collect_errors           = true;
-    init_mode_macros(&vm);
+    init_mode_macros(&vm, NULL);
     register_stdlib_functions(&vm);
     cc_register_cfunc(&vm, "reload_hook", (void *)state_hook, 0, 0);
 
@@ -1246,7 +1246,7 @@ static void test_file_scope_globals(bool by_arg, bool reloaded_first) {
 
     cc_init(&vm, 0);
     vm.collect_errors = true;
-    init_mode_macros(&vm);
+    init_mode_macros(&vm, NULL);
     register_stdlib_functions(&vm);
     cc_register_cfunc(&vm, "reload_hook", (void *)gl_hook, 0, 0);
 
@@ -1342,7 +1342,7 @@ static void test_spliced_definition(bool in_build) {
 
     cc_init(&vm, 0);
     vm.collect_errors = true;
-    init_mode_macros(&vm);
+    init_mode_macros(&vm, NULL);
     register_stdlib_functions(&vm);
     cc_register_cfunc(&vm, "reload_hook", (void *)sp_hook, 0, 0);
 
@@ -1504,7 +1504,7 @@ static void test_syntax_reload_build(void) {
 
     cc_init(&vm, 0);
     vm.collect_errors = true;
-    init_mode_macros(&vm);
+    init_mode_macros(&vm, NULL);
     register_stdlib_functions(&vm);
     cc_register_cfunc(&vm, "reload_hook", (void *)bx_hook, 0, 0);
 
@@ -1530,7 +1530,7 @@ int main(void) {
         return 1;
     }
     cc_init(&vm, CCCC_ENABLE_DEBUGGER);
-    init_mode_macros(&vm);
+    init_mode_macros(&vm, NULL);
     register_stdlib_functions(&vm);
     cc_repl_init(&vm);
 

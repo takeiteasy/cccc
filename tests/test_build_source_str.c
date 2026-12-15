@@ -5,8 +5,8 @@
 // adds it to the target's compile list.  Verified via dry-run: the generated
 // path (containing "gen/generated.c") must appear in the cc command line.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *lib = StaticLib(ctx, "genlib");
     AddSourceStr(lib, "generated.c",
                  "int generated_add(int a, int b) { return a + b; }\n");

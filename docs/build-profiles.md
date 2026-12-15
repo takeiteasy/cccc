@@ -12,8 +12,8 @@ PREFIX=/opt/myapp cccc build build.c --build-install
 ```
 
 ```c
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     SetInstallPrefix(ctx, "/opt/myapp");
     BuildTarget *app = Executable(ctx, "myapp");
     AddSource(app, "src/cccc/main.c");

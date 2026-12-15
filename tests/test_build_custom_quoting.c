@@ -18,8 +18,8 @@
 // `exit`/`cd`/`pwd` are shell builtins), so its stdout is a direct readout
 // of what argv the child actually received.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     RunCustom(ctx, "quote1", "echo pre'mid'post");
     RunCustom(ctx, "quote2", "echo -DX='\"s\"'");
     RunCustom(ctx, "quote3", "echo \"a\\\"b\"");

@@ -5,8 +5,7 @@
 [[cccc::build]]
 int build_counter = 10;
 
-[[cccc::build]]
-int build_main(void) {
+int main(void) {
     build_counter += 32;
     return build_counter == 42 ? 42 : 1;
 }

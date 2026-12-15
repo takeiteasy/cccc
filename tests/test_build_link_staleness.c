@@ -26,8 +26,8 @@ static void wait_one_second(void) {
     thrd_sleep(&ts, 0);
 }
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *app = Executable(ctx, "linkstale_app");
     AddSource(app, "examples/build_demo/src/main.c");
     AddSource(app, "examples/build_demo/src/greet.c");

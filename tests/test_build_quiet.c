@@ -5,8 +5,8 @@
 // final summary.  We verify the summary is present; the test runner would
 // fail if the build itself errored out.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *app = Executable(ctx, "quiet_app");
     AddSource(app, "examples/build_demo/src/main.c");
     AddSource(app, "examples/build_demo/src/greet.c");
