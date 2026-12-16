@@ -128,7 +128,7 @@ semantics.
   `main()` or later destructors: each of these runs as an independent
   `cc_run_at` cycle with its own freshly-copied TLS segment. Non-TLS globals
   are unaffected — they live in the shared data segment.
-- Constructors/destructors only run around `main()` (`cc_run`). `cccc test`
+- Constructors/destructors only run around `main()` (`cc_run`). `cccc --testing`
   (`[[cccc::test]]` discovery) invokes test functions
   directly and does not go through `cc_run`, so they do not run in that mode.
 

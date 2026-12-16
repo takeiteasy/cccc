@@ -39,7 +39,7 @@ It activates **only when stdin and stdout are both TTYs**; under a pipe, redirec
 | `cccc debug` | Also stops at the entry of `main` |
 | Guest `signal()` handlers, `SIG_IGN` | Stay authoritative: delivered at the normal safe point, never replaced. Restoring `SIG_DFL` restores the debugger trap |
 
-`cccc test` disables the auto-detection, since its child processes would inherit the TTY and hang.
+`cccc --testing` disables the auto-detection, since its child processes would inherit the TTY and hang.
 
 ## Host C backtrace on crash
 

@@ -1,4 +1,4 @@
-# The first word may name a subcommand: run, test, debug, build, repl.
+# The first word may name a subcommand: run, debug, build, repl; --testing runs the suite.
 . "$(dirname "$0")/lib.sh"
 
 cat >plain.c <<'EOS'
@@ -18,8 +18,8 @@ EOS
 
 expect_exit 42 "$CCCC" run plain.c
 expect_exit 7 "$CCCC" run plain.c -- extra
-expect_exit 0 "$CCCC" test suite.c
-expect_exit 1 "$CCCC" test fail.c
+expect_exit 0 "$CCCC" --testing suite.c
+expect_exit 1 "$CCCC" --testing fail.c
 expect_exit 0 "$CCCC" build build.c
 expect_exit 42 "$CCCC" debug plain.c
 expect_fail "$CCCC" run
@@ -41,16 +41,40 @@ for opt in -c --emit=lowered --emit=preprocessed --emit=expanded --emit=tokens -
 done
 expect_exit 0 "$CCCC" run -d plain.c
 expect_exit 42 "$CCCC" run -j plain.c
-expect_exit 0 "$CCCC" test --list-tests suite.c
+expect_exit 0 "$CCCC" --testing --list-tests suite.c
 
-# Test options belong to test; -t/--testing and -r/--repl are gone.
+# Test options need --testing; -r/--repl is gone.
 expect_fail "$CCCC" run --fail-fast plain.c
-grep -q "option of cccc test" err.txt || fail "--fail-fast under run: no diagnostic"
-expect_exit 0 "$CCCC" test --fail-fast suite.c
-expect_fail "$CCCC" --testing suite.c
+grep -q "needs --testing" err.txt || fail "--fail-fast under run: no diagnostic"
+expect_exit 0 "$CCCC" --testing --fail-fast suite.c
 expect_fail "$CCCC" -r
-expect_fail "$CCCC" test -c suite.c
-grep -q "builds nothing" err.txt || fail "test -c: no diagnostic"
+expect_fail "$CCCC" test suite.c
+
+# --testing with another mode gates it: the suite runs first and a failure
+# stops the mode before it starts.
+cat >guard.c <<'EOS'
+#include <stdio.h>
+[[cccc::test(return = 42)]] int t_pass(void) { return 42; }
+int main(void) { puts("main ran"); return 42; }
+EOS
+sed 's/return = 42)\]\] int t_pass(void) { return 42/return = 999)]] int t_pass(void) { return 1/' guard.c >guardfail.c
+expect_exit 42 "$CCCC" run --testing guard.c
+grep -q "main ran" out.txt || fail "run --testing: main did not run"
+expect_exit 1 "$CCCC" run --testing guardfail.c
+grep -q "main ran" out.txt && fail "run --testing: main ran after a failing test"
+expect_exit 0 "$CCCC" --testing guard.c -o gated
+[ -x gated ] || fail "--testing -o: no executable"
+rm -f gated
+expect_exit 1 "$CCCC" --testing guardfail.c -o gated
+[ -e gated ] && fail "--testing -o: built after a failing test"
+cat >gated_build.c <<'EOS'
+[[cccc::test(return = 42)]] int t_pass(void) { return 42; }
+@build("default")
+BuildTarget *one(Builder *b) { return RunCustom(b, "one", "echo ran-one"); }
+EOS
+expect_exit 0 "$CCCC" build --testing gated_build.c
+grep -q ran-one out.txt || fail "build --testing: the target did not run"
+expect_fail "$CCCC" repl --testing
 
 # VM-only options belong to run; a bare compile names it.
 for opt in -2 --safety=bounds -fno-vm-heap -fthread-safety -ftrap-fp-divzero --vm-profile -d --watch; do

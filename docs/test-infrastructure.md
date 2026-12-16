@@ -38,7 +38,7 @@ builds its own fresh copy, so `make` is not required first. See
 
 | Target | Runs |
 |---|---|
-| `test` | Every suite in VM mode, then in native mode (`cccc test --native`) |
+| `test` | Every suite in VM mode, then in native mode (`cccc --testing --native`) |
 | `test_vm` / `test_native` | One pass only |
 | `test_release` | `test` against the `-O2` `cccc-release` binary |
 | `test_msan` | `test` against an MSan build (Linux + clang) |
@@ -57,15 +57,15 @@ start-up on `personality(ADDR_NO_RANDOMIZE)`.
 A suite's leading comment takes two optional lines (full table in
 [testing.md](testing-suites.md#test-file-header-directives)):
 
-- `// CCCC_FLAGS: <flags>` — flags for the suite (default `--testing`, which the runner turns into `cccc test`); in the
-  native pass `--testing` becomes `cccc test --native`.
+- `// CCCC_FLAGS: <flags>` — flags for the suite (default `--testing`, which the runner turns into `cccc --testing`); in the
+  native pass `--testing` becomes `cccc --testing --native`.
 - `// CCCC_NATIVE_SKIP: <reason>` — leave the suite out of the native pass.
 
 A suite has no platform or compiler-family keyed skips: it is either in the
 native pass or carries `CCCC_NATIVE_SKIP`. A loose test can skip itself under
 gcc on macOS with `CCCC_NATIVE_GCC_MACOS_SKIP` (below).
 
-`cccc test --native` serializes a standalone TAP harness into the generated C
+`cccc --testing --native` serializes a standalone TAP harness into the generated C
 (a table of the program's `[[cccc::test]]` records and a `main()` that forks
 each test, giving per-test isolation, `exit_code=` support, stdout/stderr
 regex capture and timeouts). Not supported natively, refused by the compiler
@@ -91,7 +91,7 @@ Loose tests are checked by `tools/testcheck.c`, which `build.c` builds as
 
 ```bash
 build/testcheck <cccc> <test.c>      # run one test
-build/testcheck --native <cccc> <test.c>  # build it with -c=native, run the binary
+build/testcheck --native <cccc> <test.c>  # build it natively, run the binary
 build/testcheck --lint <files>       # check every directive pattern compiles
 ```
 
@@ -127,7 +127,7 @@ on every push. No sharding — use `-j`.
 
 The native pass (`testcheck --native`) compiles each test with a native build
 and runs the binary with `CCCC_RUN_ARGS`; a `--testing` test runs as
-`cccc test --native`. Compile and run output are checked together against the
+`cccc --testing --native`. Compile and run output are checked together against the
 test's patterns. It skips (prints `SKIP`, passes) a test that:
 
 - carries `// CCCC_NATIVE_SKIP: <reason>` — VM-only semantics, or a native bug
@@ -213,7 +213,7 @@ Three kinds of loose test cover it:
 | Kind | Where | How |
 |---|---|---|
 | Round trip | `tests/test_native_*.c`, most `test_serialize_*.c` | plain exit-42 programs; the VM pass and the native pass of `test_native_loose` both run them |
-| Output shape | `tests/test_serialize_*_m.c` | `CCCC_FLAGS: -m` (or `-c=generated -o /dev/stdout`) with `CCCC_EXPECT_STDOUT`/`CCCC_REJECT_STDOUT` on the text |
+| Output shape | `tests/test_serialize_*_m.c` | `CCCC_FLAGS: --emit=expanded` (or `--emit=lowered -o /dev/stdout`) with `CCCC_EXPECT_STDOUT`/`CCCC_REJECT_STDOUT` on the text |
 | Multi-step | `tests/smoke/*.sh` | one script per scenario, run by `test_smoke` |
 
 Helper sources shared by several tests (headers, extra translation units)
@@ -248,5 +248,4 @@ includes `<stdio.h>`, such as a Homebrew llvm clang with no matching SDK.
 
 | Page | Covers |
 |---|---|
-| [selfhosting.md](selfhosting.md) | The self-hosting gate |
 | [ci.md](ci.md) | Per-architecture workflows and continuous integration |

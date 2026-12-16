@@ -22,7 +22,7 @@
 #include <string.h>
 
 const char *const cccc_optstring =
-    "0123hI:L:D:U:o:cdvSjl:W:e:n:wf:";
+    "0123hI:L:D:U:o:cdvSjl:W:e:n:wf:t";
 
 // -fNAME flags; `code` is the value main() dispatches on.
 const struct cccc_f_flag cccc_f_flags[] = {
@@ -78,6 +78,7 @@ const struct option cccc_long_options[] = {
     {"ffi-type-checking", no_argument, 0, 1024},
     {"vm-profile", no_argument, 0, 1056},
     {"entry", required_argument, 0, 'e'},
+    {"testing", no_argument, 0, 't'},
     {"native", no_argument, 0, 1160},
     {"test", required_argument, 0, 1061},
     {"test-suite", required_argument, 0, 1062},

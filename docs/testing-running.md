@@ -5,7 +5,7 @@ Output formats, backends, filters and timeouts.
 ## Running Tests
 
 ```
-./cccc test myfile.c
+./cccc --testing myfile.c
 ```
 
 Select the output format with `--test-format`:
@@ -73,17 +73,17 @@ Line-delimited JSON objects, one per test, wrapped in an array:
 
 The process exits with code `0` if all tests pass, `1` if any fail.
 
-### Native backend (`cccc test --native`)
+### Native backend (`cccc --testing --native`)
 
-`cccc test` runs the suite on the VM. `cccc test --native` serializes the
+`cccc --testing` runs the suite on the VM. `cccc --testing --native` serializes the
 harness itself into a standalone native binary, builds it with the host
 compiler, runs it and exits with its status (`0` all passed, `1` any failed).
 Each test runs in a forked child, so `exit_code=`, stdout/stderr capture and
 timeouts work as on the VM.
 
 ```
-./cccc test --native suite.c               # build in a temp file, run, delete
-./cccc test --native -o suite_bin suite.c  # same run, binary kept at suite_bin
+./cccc --testing --native suite.c               # build in a temp file, run, delete
+./cccc --testing --native -o suite_bin suite.c  # same run, binary kept at suite_bin
 ```
 
 The harness takes the same selection flags as the VM runner, so a kept binary
@@ -98,7 +98,7 @@ accepts them directly:
 | `--list-tests` | list the selected tests without running them |
 
 ```
-./cccc test --native -o suite_bin suite.c
+./cccc --testing --native -o suite_bin suite.c
 ./suite_bin --test='math_*' --fail-fast
 ```
 
@@ -110,9 +110,7 @@ Not supported natively (refused with a diagnostic): `test_setup`/`test_teardown`
 hooks and negative tests (`error=`, `expect_compile_error=`). A per-test
 `flags=` delta is `SKIP`ped in the TAP output.
 
-`cccc test` builds nothing, so it refuses `-c`, `-S`, `--emit=lowered` and the other
-output modes. `cccc build` cannot be combined with it. `cccc build` runs the suites
-a build script registers.
+`--testing` on its own builds nothing. Next to `-c`, `-S`, `-o`, `--emit`, `run`, `debug` or `build` it is a gate: the suite runs first and the mode starts only if every test passes ([cli.md](cli.md#gating-a-mode-on-tests)). A script's `TestStep` runs suites inside a build.
 
 ## Filtering Tests
 
@@ -121,7 +119,7 @@ Run a subset of tests without modifying the source file.
 ### By name (glob pattern)
 
 ```
-./cccc test --test='test_assert_*' myfile.c
+./cccc --testing --test='test_assert_*' myfile.c
 ```
 
 Standard glob wildcards (`*`, `?`, `[...]`) are supported. The pattern matches against the display name (or C function name if no display name is set).
@@ -129,7 +127,7 @@ Standard glob wildcards (`*`, `?`, `[...]`) are supported. The pattern matches a
 ### By suite
 
 ```
-./cccc test --test-suite=math myfile.c
+./cccc --testing --test-suite=math myfile.c
 ```
 
 Only tests belonging to the named suite are run.
@@ -137,7 +135,7 @@ Only tests belonging to the named suite are run.
 ### List without running
 
 ```
-./cccc test --list-tests myfile.c
+./cccc --testing --list-tests myfile.c
 ```
 
 Prints all test names (and their suites) without executing them:
@@ -151,12 +149,12 @@ test_equality                            [suite: strings]
 test_empty                               [suite: strings]
 ```
 
-These options belong to `cccc test`; `cccc run` rejects them.
+These options need `--testing`; without it they are errors.
 
 ### Stop after first failure
 
 ```
-./cccc test --fail-fast myfile.c
+./cccc --testing --fail-fast myfile.c
 ```
 
 Stops after the first failing test. Passes and failures already emitted remain in the TAP output; subsequent tests are not run.
@@ -166,7 +164,7 @@ Stops after the first failing test. Passes and failures already emitted remain i
 Set a global timeout for all tests:
 
 ```
-./cccc test --test-timeout=5 myfile.c
+./cccc --testing --test-timeout=5 myfile.c
 ```
 
 Kills any test that runs longer than 5 seconds. Timed-out tests are reported in the selected format (e.g. `not ok N # TIMEOUT` in TAP, `✗ name (TIMEOUT)` in plain, `"status":"timeout"` in JSON). Remaining tests continue to run. Uses `SIGALRM` internally; test code that also installs `SIGALRM` handlers may interfere.

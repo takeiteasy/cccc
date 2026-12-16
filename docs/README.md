@@ -55,11 +55,6 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [headers.md](headers.md) | *hub* — `#include` resolution, system headers, host-header hand-off |
 | [inline-asm.md](inline-asm.md) | Inline `asm` in the VM, `-fasm-passthru`, native hand-off |
 
-**Parallel code**
-
-| Guide | Covers |
-|---|---|
-
 **Reference**
 
 | Guide | Covers |
@@ -76,7 +71,6 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 |---|---|
 | [test-infrastructure.md](test-infrastructure.md) | Test layout, suites, loose tests and harnesses |
 | [ci.md](ci.md) | Per-architecture workflows and continuous integration |
-| [selfhosting.md](selfhosting.md) | Compiling cccc with itself |
 | [releasing.md](releasing.md) | Cutting a release: version stamping, tags, release automation |
 | [fuzzing.md](fuzzing.md) | AFL++ and libFuzzer harnesses |
 | [vm.md](vm.md) | *hub* — VM architecture, encoding, execution model, opcode reference |

@@ -323,7 +323,7 @@ static const char *subcommand_for(const Header *h) {
     if (h->build)
         return "build";
     if (h->testing)
-        return "test";
+        return NULL;
     for (int i = 0; i < h->nflags; i++) {
         if (flag_is(h->flags[i], "--repl", "-r"))
             return "repl";
@@ -349,7 +349,7 @@ static int replaced_flag(const char *f, const char **to) {
 }
 
 static int is_subcommand(const char *w) {
-    return w && (!strcmp(w, "run") || !strcmp(w, "test") ||
+    return w && (!strcmp(w, "run") ||
                  !strcmp(w, "debug") || !strcmp(w, "build") ||
                  !strcmp(w, "repl"));
 }
@@ -1065,6 +1065,8 @@ int main(int argc, char **argv) {
         if (sub)
             args[n++] = (char *)sub;
     }
+    if (h.testing && !build_bin)
+        args[n++] = "--testing";
     // The embedded headers resolve without it.
     if (!native && !h.no_include_dir)
         args[n++] = "-I./include";

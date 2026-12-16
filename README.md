@@ -49,7 +49,7 @@ int main(void) {
     return 0;
 }
 
-// Discovered and run by `cccc test comptime.c`.
+// Discovered and run by `cccc --testing comptime.c`.
 [[cccc::test]] void dot_product(void) {
     Vec2 a = { 3, 4 }, b = { square(2), 5 };
     AssertEq(vec2_dot(a, b), 32);
@@ -63,7 +63,7 @@ int main(void) {
 }
 ```
 
-`cccc run comptime.c` runs `main()` on the VM, `cccc -o demo comptime.c` builds a native binary, `cccc test comptime.c` runs the `[[cccc::test]]`, and `cccc build comptime.c` runs the `@build` recipe. See [docs/macros.md](docs/macros.md), [docs/testing.md](docs/testing.md) and [docs/build.md](docs/build.md).
+`cccc run comptime.c` runs `main()` on the VM, `cccc -o demo comptime.c` builds a native binary, `cccc --testing comptime.c` runs the `[[cccc::test]]`, and `cccc build comptime.c` runs the `@build` recipe. See [docs/macros.md](docs/macros.md), [docs/testing.md](docs/testing.md) and [docs/build.md](docs/build.md).
 
 ## Features
 
@@ -111,7 +111,7 @@ int main(void) {
 
 ## Getting started
 
-Install `cccc`, build a C file, and pick a subcommand.
+Install `cccc`, build a C file, and pick a command.
 
 ### Install
 
@@ -138,18 +138,18 @@ int main(void) { puts("hello"); return 0; }
 ./cccc hello.c && ./a.out     # hello, native
 ```
 
-### Subcommands
+### Commands
 
 | Command | What happens |
 |---|---|
 | `cccc file.c` | Build a native executable with `cc` ([native.md](docs/native.md)) |
 | `cccc run file.c` | Run `main()` on the VM |
-| `cccc test file.c` | Run the `[[cccc::test]]` functions ([testing.md](docs/testing.md)) |
+| `cccc --testing file.c` | Run the `[[cccc::test]]` functions ([testing.md](docs/testing.md)) |
 | `cccc debug file.c` | Run under the debugger ([debugger.md](docs/debugger.md)) |
 | `cccc build file.c` | Run the `@build` recipes, or a build script's `main` ([build.md](docs/build.md)) |
 | `cccc repl` | Interactive prompt ([repl.md](docs/repl.md)) |
 
-All of them work on the same file: tests, build recipes and `main()` live side by side. [cli.md](docs/cli.md) lists every option.
+All of them work on the same file: tests, build recipes and `main()` live side by side. `--testing` also gates the other commands: `cccc --testing file.c -o app` builds only if the tests pass. [cli.md](docs/cli.md) lists every option.
 
 ### Compile-time code
 
@@ -161,7 +161,7 @@ A function marked `[[cccc::comptime]]` is ordinary C that runs *while compiling*
 |---|---|
 | Write tests | [testing.md](docs/testing.md) |
 | Replace `make` for your project | [build.md](docs/build.md) |
-| Every subcommand and option | [cli.md](docs/cli.md) |
+| Every command and option | [cli.md](docs/cli.md) |
 | Explore interactively | [repl.md](docs/repl.md), [debugger.md](docs/debugger.md) |
 | Set defaults per project | [config.md](docs/config.md) |
 
@@ -226,11 +226,6 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [headers.md](docs/headers.md) | *hub* — `#include` resolution, system headers, host-header hand-off |
 | [inline-asm.md](docs/inline-asm.md) | Inline `asm` in the VM, `-fasm-passthru`, native hand-off |
 
-**Parallel code**
-
-| Guide | Covers |
-|---|---|
-
 **Reference**
 
 | Guide | Covers |
@@ -247,7 +242,6 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 |---|---|
 | [test-infrastructure.md](docs/test-infrastructure.md) | Test layout, suites, loose tests and harnesses |
 | [ci.md](docs/ci.md) | Per-architecture workflows and continuous integration |
-| [selfhosting.md](docs/selfhosting.md) | Compiling cccc with itself |
 | [releasing.md](docs/releasing.md) | Cutting a release: version stamping, tags, release automation |
 | [fuzzing.md](docs/fuzzing.md) | AFL++ and libFuzzer harnesses |
 | [vm.md](docs/vm.md) | *hub* — VM architecture, encoding, execution model, opcode reference |
@@ -263,11 +257,10 @@ https://github.com/takeiteasy/cccc
 
 Usage: ./cccc [options] file... [-- cc-args]
 
-A bare invocation is a cc drop-in: it builds a native executable.
+A bare invocation is a cc drop-in: it builds a native executable; --testing runs the tests first.
 
 Commands:
   run     Run main() in the VM
-  test    Run the [[cccc::test]] functions
   debug   Run main() under the interactive debugger
   build   Run a build script
   repl    Start an interactive read-eval-print loop
@@ -295,6 +288,7 @@ Options:
                            it over FFI
   -j, --json               Diagnostics and dumps as JSON
   -v, --verbose            Debug logging
+  -e, --entry NAME         Entry-point function (default main)
 
 Compile:
   -o, --out FILE      Output file (default ./a.out)
@@ -312,6 +306,23 @@ Compile:
   -- WORDS            Words after -- go last on the host cc line (-O2, -g, -s,
                       -framework X, an object)
 
+Run:
+  --vm-profile         Count executed opcodes and print a report
+  --no-debug-on-crash  Do not drop into the debugger on a crash
+
+Test (--testing):
+  -t, --testing      Run the [[cccc::test]] functions; with a compile, run or
+                     build, run them first and stop if one fails
+  --native           Build the test harness with CCCC_NATIVE_CC and run the
+                     binary; words after -- go to the host cc
+  --test=GLOB        Run only tests whose name matches GLOB
+  --test-suite=NAME  Run NAME and its sub-suites (a glob switches to fnmatch)
+  --list-tests       List test names without running
+  --fail-fast        Stop after the first failing test
+  --test-timeout=N   Per-test timeout in seconds, 0 for none (a test's timeout
+                     = ms overrides it)
+  --test-format=FMT  Result format: tap (default), plain or json
+
 Warnings:
   -Wall, -Wextra         Common and extra warning categories
   -W<name>, -Wno-<name>  Enable or disable one category
@@ -327,7 +338,20 @@ Preprocessor:
   --macro-recursion-limit=N  Comptime macro recursion depth (default 256, 0
                              unlimited)
 
+Safety (run, debug, --testing):
+  -0 .. -3           Safety level: none, basic, standard, max
+  --safety=LIST      Detectors added to the level, -NAME removes one
+                     (docs/safety.md)
+  -fno-vm-heap       Use the host allocator, not the VM heap
+  -fthread-safety    Race and lock-order diagnostics
+  -ftrap-fp-divzero  Abort on float division by zero
+
 FFI and capabilities:
+  --ffi-allow=LIST       Allow only these native functions
+  --ffi-deny=LIST        Deny these native functions
+  --disable-ffi          Block every native call
+  --ffi-errors-fatal     Abort on an FFI policy violation
+  --ffi-type-checking    Check registered FFI call arity
   --comptime-allow=LIST  Grant comptime fs, process, dlopen, thread or all
   --sandbox              Confine the process: no network, writes to output and
                          temp only

@@ -1,6 +1,6 @@
 # Getting started
 
-Install `cccc`, build a C file, and pick a subcommand.
+Install `cccc`, build a C file, and pick a command.
 
 ## Install
 
@@ -27,18 +27,18 @@ int main(void) { puts("hello"); return 0; }
 ./cccc hello.c && ./a.out     # hello, native
 ```
 
-## Subcommands
+## Commands
 
 | Command | What happens |
 |---|---|
 | `cccc file.c` | Build a native executable with `cc` ([native.md](native.md)) |
 | `cccc run file.c` | Run `main()` on the VM |
-| `cccc test file.c` | Run the `[[cccc::test]]` functions ([testing.md](testing.md)) |
+| `cccc --testing file.c` | Run the `[[cccc::test]]` functions ([testing.md](testing.md)) |
 | `cccc debug file.c` | Run under the debugger ([debugger.md](debugger.md)) |
 | `cccc build file.c` | Run the `@build` recipes, or a build script's `main` ([build.md](build.md)) |
 | `cccc repl` | Interactive prompt ([repl.md](repl.md)) |
 
-All of them work on the same file: tests, build recipes and `main()` live side by side. [cli.md](cli.md) lists every option.
+All of them work on the same file: tests, build recipes and `main()` live side by side. `--testing` also gates the other commands: `cccc --testing file.c -o app` builds only if the tests pass. [cli.md](cli.md) lists every option.
 
 ## Compile-time code
 
@@ -50,6 +50,6 @@ A function marked `[[cccc::comptime]]` is ordinary C that runs *while compiling*
 |---|---|
 | Write tests | [testing.md](testing.md) |
 | Replace `make` for your project | [build.md](build.md) |
-| Every subcommand and option | [cli.md](cli.md) |
+| Every command and option | [cli.md](cli.md) |
 | Explore interactively | [repl.md](repl.md), [debugger.md](debugger.md) |
 | Set defaults per project | [config.md](config.md) |

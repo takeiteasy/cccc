@@ -28,7 +28,7 @@ int main(void) {
     return 0;
 }
 
-// Discovered and run by `cccc test comptime.c`.
+// Discovered and run by `cccc --testing comptime.c`.
 [[cccc::test]] void dot_product(void) {
     Vec2 a = { 3, 4 }, b = { square(2), 5 };
     AssertEq(vec2_dot(a, b), 32);

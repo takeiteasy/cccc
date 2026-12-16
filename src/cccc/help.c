@@ -25,12 +25,12 @@
 // One bit per command, in the order of main.c's Subcommand enum.
 #define BARE  (1u << 0)
 #define RUN   (1u << 1)
-#define TEST  (1u << 2)
-#define DEBUG (1u << 3)
-#define BUILD (1u << 4)
-#define REPL  (1u << 5)
-#define ALL   (BARE | RUN | TEST | DEBUG | BUILD | REPL)
-#define VM    (RUN | TEST | DEBUG | REPL)
+#define DEBUG (1u << 2)
+#define BUILD (1u << 3)
+#define REPL  (1u << 4)
+#define ALL   (BARE | RUN | DEBUG | BUILD | REPL)
+#define VM    (BARE | RUN | DEBUG | REPL)
+#define TEST  (BARE | RUN | DEBUG | BUILD)
 
 enum { WRAP = 78, FLAG_MAX = 30 };
 
@@ -83,10 +83,10 @@ static const Section sections[] = {
             {"-j, --json", "Diagnostics and dumps as JSON", ALL},
             {"-v, --verbose", "Debug logging", ALL},
             {"-e, --entry NAME", "Entry-point function (default main)",
-             RUN | TEST | DEBUG}),
+             RUN | DEBUG | BARE}),
 
     SECTION("Compile",
-            {"-o, --out FILE", "Output file (default ./a.out)", BARE | TEST},
+            {"-o, --out FILE", "Output file (default ./a.out)", BARE},
             {"-c, --compile", "Write an object file and do not link", BARE},
             {"-S, --assembly", "Write host assembly", BARE},
             {"--emit=KIND",
@@ -107,18 +107,22 @@ static const Section sections[] = {
             {"-- WORDS",
              "Words after -- go last on the host cc line (-O2, -g, -s, "
              "-framework X, an object)",
-             BARE | TEST}),
+             BARE}),
 
     SECTION("Run",
             {"-d, --disassemble", "Disassemble the compiled bytecode", RUN | DEBUG},
             {"--debug", "Start the interactive debugger", RUN},
             {"--vm-profile", "Count executed opcodes and print a report",
-             RUN | DEBUG | TEST},
+             RUN | DEBUG | BARE},
             {"--no-debug-on-crash", "Do not drop into the debugger on a crash",
-             RUN | DEBUG | TEST},
+             RUN | DEBUG | BARE},
             {"-- ARGS", "Arguments for the program", RUN | DEBUG}),
 
-    SECTION("Test",
+    SECTION("Test (--testing)",
+            {"-t, --testing",
+             "Run the [[cccc::test]] functions; with a compile, run or build, "
+             "run them first and stop if one fails",
+             TEST},
             {"--native",
              "Build the test harness with CCCC_NATIVE_CC and run the binary; "
              "words after -- go to the host cc",
@@ -181,7 +185,7 @@ static const Section sections[] = {
             {"--macro-recursion-limit=N",
              "Comptime macro recursion depth (default 256, 0 unlimited)", ALL}),
 
-    SECTION("Safety (VM)",
+    SECTION("Safety (run, debug, --testing)",
             {"-0 .. -3", "Safety level: none, basic, standard, max", VM},
             {"--safety=LIST",
              "Detectors added to the level, -NAME removes one (docs/safety.md)",
@@ -233,8 +237,6 @@ static const struct {
     {"(none)", "Build a native executable (./a.out, or -o)",
      "[options] file... [-- cc-args]"},
     {"run", "Run main() in the VM", "run [options] file... [-- args]"},
-    {"test", "Run the [[cccc::test]] functions",
-     "test [options] file... [-- cc-args with --native]"},
     {"debug", "Run main() under the interactive debugger",
      "debug [options] file... [-- args]"},
     {"build", "Run a build script",
@@ -299,7 +301,7 @@ void cccc_print_help(const char *argv0, int sub) {
     printf("Usage: %s %s\n", argv0, commands[sub].usage);
     if (sub == 0) {
         printf("\nA bare invocation is a cc drop-in: it builds a native "
-               "executable.\n\nCommands:\n");
+               "executable; --testing runs the tests first.\n\nCommands:\n");
         for (int i = 1; i < (int)(sizeof commands / sizeof *commands); i++)
             printf("  %-6s  %s\n", commands[i].name, commands[i].summary);
     } else {

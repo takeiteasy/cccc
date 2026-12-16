@@ -1195,7 +1195,7 @@ static long long impl_run_custom(long long ctx, long long name, long long cmd) {
 
 
 // The `// CCCC_FLAGS:` line a test file carries in its leading comment, minus
-// `--testing`, which `cccc test` implies.
+// `--testing`, which every test step passes.
 static char *test_file_flags(const char *path) {
     FILE *f = fopen(path, "r");
     if (!f)
@@ -1228,7 +1228,7 @@ static char *test_file_flags(const char *path) {
     return r;
 }
 
-// TestStep: one `cccc test` step per file matching `glob`, under an aggregate
+// TestStep: one `cccc --testing` step per file matching `glob`, under an aggregate
 // target `name`. `tool` is the cccc to run (NULL = the running one).
 static long long impl_test_step(long long ctx, long long tool, long long name,
                                 long long pattern, long long flags) {
@@ -1249,7 +1249,7 @@ static long long impl_test_step(long long ctx, long long tool, long long name,
         char *own = test_file_flags(file);
         char  stepname[256], cmd[2048];
         snprintf(stepname, sizeof stepname, "%s-%s", (const char *)name, base);
-        snprintf(cmd, sizeof cmd, "env CCCC_NO_CONFIG=1 \"%s\" test %s %s \"%s\"",
+        snprintf(cmd, sizeof cmd, "env CCCC_NO_CONFIG=1 \"%s\" --testing %s %s \"%s\"",
                  bin ? bin : "cccc", flags ? (const char *)flags : "", own,
                  file);
         free(own);

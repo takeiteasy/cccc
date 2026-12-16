@@ -83,9 +83,9 @@ Use `--test-suite=NAME` to run only tests whose suite matches `NAME`:
 - **Glob:** If `NAME` contains glob metacharacters (`*`, `?`, `[`), it is matched with `fnmatch` against the full suite path. For example, `--test-suite='math/*'` selects all direct children of `math`.
 
 ```bash
-./cccc test --test-suite=math       myfile.c  # math + all sub-suites
-./cccc test --test-suite=math/trig  myfile.c  # only math/trig (and deeper)
-./cccc test --test-suite='math/*'   myfile.c  # glob: direct children only
+./cccc --testing --test-suite=math       myfile.c  # math + all sub-suites
+./cccc --testing --test-suite=math/trig  myfile.c  # only math/trig (and deeper)
+./cccc --testing --test-suite='math/*'   myfile.c  # glob: direct children only
 ```
 
 > **Note:** Setup/teardown hooks are matched against suites by exact name by default.
@@ -100,7 +100,7 @@ native mode. A suite's leading comment block takes two optional lines:
 
 | Directive | Meaning |
 |---|---|
-| `// CCCC_FLAGS: <flags>` | Flags for this suite (default `--testing`, which the runner turns into `cccc test`). |
+| `// CCCC_FLAGS: <flags>` | Flags for this suite (default `--testing`, which the runner turns into `cccc --testing`). |
 | `// CCCC_NATIVE_SKIP: <reason>` | Leave the suite out of the native pass. |
 
 Single-file tests (`tests/test_*.c`, `tests/macros/test_*.c`) cover what a
@@ -148,11 +148,11 @@ Example:
 
 A directive can repeat; every line applies. `EXPECT_*_ERROR` may share a line
 with one following directive (`// EXPECT_RUNTIME_ERROR CCCC_FLAGS: -ftrap-fp-divzero`). A
-test run under `cccc test` also passes on exit 0, and a test with `CCCC_EXPECT_STDOUT`
-on exit 0 or 42. A `cccc test` or `cccc build` test with `CCCC_EXPECT_STDERR`
+test run under `cccc --testing` also passes on exit 0, and a test with `CCCC_EXPECT_STDOUT`
+on exit 0 or 42. A `cccc --testing` or `cccc build` test with `CCCC_EXPECT_STDERR`
 may exit non-zero.[^regex]
 
-Two rules keep a `cccc test` file from passing on the wrong line:
+Two rules keep a `cccc --testing` file from passing on the wrong line:
 
 - An `ok` pattern is written `^ok 2 - name`. An unanchored `ok 2 - name` also
   matches inside `not ok 2 - name`, so `testcheck` rejects it.

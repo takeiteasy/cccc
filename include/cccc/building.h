@@ -247,13 +247,13 @@ void __builtin_build_add_input(BuildTarget *t, const char *path);
 void __builtin_build_step_timeout(BuildTarget *t, int secs);
 
 /*!
- * @brief Add one @c cccc test step per file matching @c glob.
+ * @brief Add one @c cccc --testing step per file matching @c glob.
  * @param tool The @c cccc to run (a @c CcccExecutable target), or NULL for
  *            the running one.
  * @param name Aggregate target; depend on it to gate other targets on the
  *            tests.
  * @param glob Test files.
- * @param flags Extra words for @c cccc test; a file's own leading
+ * @param flags Extra words for @c cccc --testing; a file's own leading
  *            @c "// CCCC_FLAGS:" line is added.
  * @return The aggregate target.
  */
@@ -883,12 +883,12 @@ int __builtin_build_run_default(Builder *ctx);
 #define AddInput(t, p) __builtin_build_add_input(t, p)
 
 /*! @def TestStep
- * @brief Run @c cccc test on every file matching @c glob with the running
+ * @brief Run @c cccc --testing on every file matching @c glob with the running
  *            @c cccc. Returns the aggregate target named @c name.
  * @param ctx Build context.
  * @param name Aggregate target name.
  * @param glob Test files.
- * @param flags Extra words for @c cccc test, or "". */
+ * @param flags Extra words for @c cccc --testing, or "". */
 #define TestStep(ctx, name, glob, flags) \
     __builtin_build_test_step(ctx, (BuildTarget *)0, name, glob, flags)
 

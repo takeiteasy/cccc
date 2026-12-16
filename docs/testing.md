@@ -1,6 +1,6 @@
 # Testing
 
-Write tests in C with `[[cccc::test]]` and run them with `cccc test`.
+Write tests in C with `[[cccc::test]]` and run them with `cccc --testing`.
 
 CCCC includes a built-in test framework for writing tests directly in C,
 using the `[[cccc::test]]` attribute to mark test functions and `Assert*`
@@ -41,19 +41,19 @@ void test_pointers(void) {
 }
 ```
 
-No `#include` is required — the assertion macros and their backing declarations are injected automatically under `cccc test`, or when the file's own source carries a `[[cccc::test]]`/`[[cccc::test]]`/`__attribute__((test))` attribute even without `--testing` (see [Tests alongside `main()`](#tests-alongside-main) below). Outside `--testing` the test functions still compile, but nothing calls them.
+No `#include` is required — the assertion macros and their backing declarations are injected automatically under `cccc --testing`, or when the file's own source carries a `[[cccc::test]]`/`[[cccc::test]]`/`__attribute__((test))` attribute even without `--testing` (see [Tests alongside `main()`](#tests-alongside-main) below). Outside `--testing` the test functions still compile, but nothing calls them.
 
-### Multi-file `cccc test` invocations
+### Multi-file `cccc --testing` invocations
 
-`cccc test a.c b.c` compiles both files as independent translation
+`cccc --testing a.c b.c` compiles both files as independent translation
 units, exactly like an ordinary multi-file build. The assertion macros and
 `__builtin_assert_*` declarations are injected into *every* input file's own
 parse stream, so `[[cccc::test]]` functions can live in any file regardless
-of its position on the command line — `cccc test helper.c tests.c` and
-`cccc test tests.c helper.c` behave identically.
+of its position on the command line — `cccc --testing helper.c tests.c` and
+`cccc --testing tests.c helper.c` behave identically.
 
-A `cccc test` run that collects zero `[[cccc::test]]` functions across every
-input file is a hard error (`error: cccc test: no [[cccc::test]] functions
+A `cccc --testing` run that collects zero `[[cccc::test]]` functions across every
+input file is a hard error (`error: cccc --testing: no [[cccc::test]] functions
 found in any input file`, exit 1), not a silent `TAP version 13 / 1..0` pass
 — this catches an invocation whose test file's declarations never reached
 the parser. A `--test=GLOB`/`--test-suite=` filter that matches nothing is
@@ -61,13 +61,13 @@ unaffected and keeps exiting 0 (that's a filter miss, not a broken build).
 
 ### Tests alongside `main()`
 
-A file does not need `cccc test` to compile a `[[cccc::test]]` function next
+A file does not need `cccc --testing` to compile a `[[cccc::test]]` function next
 to `main()` — `testing.h` (the `Assert*` macros and their
 `__builtin_assert_*` backing declarations) is injected automatically whenever
 the file's own source carries a `[[cccc::test]]`/`[[cccc::test_setup]]`/
 `[[cccc::test_teardown]]` attribute (`[[cccc::test]]`, `[[cccc::test]]`, or
 `__attribute__((test))`, all recognized), the same way it always is under
-`cccc test`:
+`cccc --testing`:
 
 ```c
 int main(void) {
@@ -85,7 +85,7 @@ What each invocation does with that file:
 |---|---|
 | `cccc run demo.c` | Runs `main()` on the VM. `it_works` compiles but is never run. |
 | `cccc -o demo demo.c` | Native binary of `main()`. `it_works` is emitted (inert) alongside the assert runtime — see [native.md](native.md). |
-| `cccc test demo.c` | Discovers and runs `it_works`, exactly as if it were the whole file. |
+| `cccc --testing demo.c` | Discovers and runs `it_works`, exactly as if it were the whole file. |
 
 This is demand-driven, not unconditional: a file with no `[[cccc::test]]`/
 `[[cccc::test...]]` attribute anywhere sees none of `testing.h`'s `Assert*`
@@ -93,7 +93,7 @@ macros, so an ordinary program is free to define its own function named
 `Assert` (or any other assertion-macro name) without a collision. The scan
 only looks at the file's own text, so an attribute produced by macro
 expansion, or written only in an `#include`d header, is not enough by
-itself — run it under `cccc test` in that case, or
+itself — run it under `cccc --testing` in that case, or
 `#include <cccc/testing.h>` directly.
 
 ### Programmatic test generation via emit blocks
@@ -106,7 +106,7 @@ comptime macros to generate test functions programmatically:
 #pragma cccc comptime begin
 #pragma cccc emit begin
 [[cccc::test]]
-void generated_test(void) { }   // registered and run under cccc test
+void generated_test(void) { }   // registered and run under cccc --testing
 #pragma cccc emit end
 #pragma cccc comptime end
 ```

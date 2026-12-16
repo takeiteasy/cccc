@@ -68,7 +68,7 @@ Functions in an emit block may carry `[[cccc::test]]`, `[[cccc::build]]`, `[[ccc
 
 ```c
 #pragma cccc emit begin
-[[cccc::test]]  void generated_test(void) { }                     // runs under cccc test
+[[cccc::test]]  void generated_test(void) { }                     // runs under cccc --testing
 @build("default") BuildTarget *generated_build(Builder *ctx) { return 0; }  // a factory under cccc build
 #pragma cccc emit end
 ```

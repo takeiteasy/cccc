@@ -54,7 +54,7 @@ are not redistributed between a parallel target build and its children (see
 
 - [install.md](install.md) — building `cccc` itself (`make` and the `build.c` targets).
 - [watch.md](watch.md) — `--watch`: rebuild on save.
-- [testing.md](testing.md) — `cccc test`, the working analog this mode mirrors.
+- [testing.md](testing.md) — `cccc --testing`, the working analog this mode mirrors.
 - [macros.md](macros.md) — the `[[cccc::comptime]]` system reused for interception.
 - [coverage.md](coverage.md) — the C surface a build script can use.
 - [native.md](native.md) — a native build lowering scope and limitations; the

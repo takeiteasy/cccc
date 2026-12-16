@@ -71,7 +71,7 @@ A project's commands are a [trust](#trust) grant, recorded as `commands.bench=ru
 
 Trust options widen what runs on your machine or where cccc writes, so a cloned repository must not be able to switch them on by itself.
 
-The subcommands are not keys. A config file's VM-only options (`safety`, `vm-profile`, `trap-fp-divzero`, ...) apply under `cccc run`, `debug` and `test` and are skipped by a bare compile, so one `.cccc.toml` serves both; typed on the command line, the same option is an error on a bare compile ([cli.md](cli.md#vm-only-options)).
+The subcommands are not keys. A config file's VM-only options (`safety`, `vm-profile`, `trap-fp-divzero`, ...) apply under `cccc run`, `debug` and `--testing` and are skipped by a bare compile, so one `.cccc.toml` serves both; typed on the command line, the same option is an error on a bare compile ([cli.md](cli.md#vm-only-options)).
 
 ## Trust
 

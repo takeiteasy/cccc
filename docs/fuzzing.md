@@ -32,7 +32,7 @@ Starts `afl-fuzz` in the background with sensible defaults:
 - Output: `fuzz/out/`
 - Timeout: 1000ms
 - Memory: none (unlimited)
-- Flags: `-I./include -c=generated` (serialize-and-exit, no `main()` required, no host toolchain invoked)
+- Flags: `-I./include --emit=lowered` (serialize-and-exit, no `main()` required, no host toolchain invoked)
 
 ### 4. Inspect crashes
 

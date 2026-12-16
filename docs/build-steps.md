@@ -44,7 +44,7 @@ With at least one input and one output, the step is skipped (`(up to date)`) whe
 
 ## Test steps
 
-`TestStep` runs `cccc test` on every file matching a glob, one step each, under an aggregate target other targets can depend on:
+`TestStep` runs `cccc --testing` on every file matching a glob, one step each, under an aggregate target other targets can depend on:
 
 ```c
 BuildTarget *tests = TestStep(ctx, "tests", "tests/test_*.c", "-Iinclude");

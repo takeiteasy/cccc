@@ -26,4 +26,4 @@ expect_exit 0 "$CCCC" -c prog.c -o prog.o -- -O2
 expect_fail "$CCCC" -g prog.c
 expect_fail "$CCCC" -C --emit=preprocessed prog.c
 expect_fail "$CCCC" --emit=ast prog.c -- -O2
-expect_fail "$CCCC" test prog.c -- -O2
+expect_fail "$CCCC" --testing prog.c -- -O2

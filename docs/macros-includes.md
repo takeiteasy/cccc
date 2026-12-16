@@ -1,6 +1,6 @@
 # Include Blocks and Mode Macros
 
-Choose which context a header reaches with `#pragma cccc` blocks, and gate directives on `cccc build` or `cccc test` with the mode macros.
+Choose which context a header reaches with `#pragma cccc` blocks, and gate directives on `cccc build` or `cccc --testing` with the mode macros.
 
 ## Include blocks
 
@@ -102,7 +102,7 @@ A file-scope `#define` is visible to comptime function bodies. A `#define` insid
 
 ## Mode macros
 
-`__CCCC_BUILD_MODE__` is defined under `cccc build` and `__CCCC_TEST_MODE__` under `cccc test`. Guard any directive on them:
+`__CCCC_BUILD_MODE__` is defined under `cccc build` and `__CCCC_TEST_MODE__` under `cccc --testing`. Guard any directive on them:
 
 ```c
 #ifdef __CCCC_BUILD_MODE__
@@ -114,4 +114,4 @@ A file-scope `#define` is visible to comptime function bodies. A `#define` insid
 #endif
 ```
 
-`__CCCC_COMP_MODE__` is defined under every other subcommand.
+`__CCCC_COMP_MODE__` is defined under every other command.

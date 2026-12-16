@@ -56,6 +56,8 @@ static const struct {
     {"prelude-std", CFG_CLI_ONLY},
     {"b", CFG_CLI_ONLY},
     {"test", CFG_CLI_ONLY},
+    {"testing", CFG_CLI_ONLY},
+    {"t", CFG_CLI_ONLY},
     {"native", CFG_CLI_ONLY},
     {"test-run", CFG_CLI_ONLY},
     {"test-suite", CFG_CLI_ONLY},
@@ -398,7 +400,7 @@ static int      nconfig_opts; // options the last expand() spliced in
 
 // Keep in step with the table in main.c.
 bool cccc_is_subcommand(const char *word) {
-    static const char *const names[] = {"run", "test", "debug", "build", "repl"};
+    static const char *const names[] = {"run", "debug", "build", "repl"};
     for (size_t i = 0; i < sizeof names / sizeof *names; i++)
         if (!strcmp(word, names[i]))
             return true;

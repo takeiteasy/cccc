@@ -63,7 +63,7 @@ A violation prints a report and ends the program with status 255. With a termina
 | Exit 255 (a violation), a signal, or a timeout | No binary; the command fails |
 | Any other exit status | The binary is built |
 
-The run is capped by `--test-timeout` (30 seconds by default). `--test-run` cannot be combined with `repl`, `build`, `test` or the output modes (`-d`, `--emit=preprocessed`, `--emit=expanded`, `--emit=ast`, `-j`, `--emit=decls`).
+The run is capped by `--test-timeout` (30 seconds by default). `--test-run` cannot be combined with `repl`, `build`, `--testing` or the output modes (`-d`, `--emit=preprocessed`, `--emit=expanded`, `--emit=ast`, `-j`, `--emit=decls`).
 
 ## Configuring from source
 

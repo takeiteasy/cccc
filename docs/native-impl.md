@@ -29,7 +29,7 @@ Check `--emit=expanded` or the native build output when debugging this class: `-
 
 ## Dropped build bodies
 
-`@build` bodies are always dropped from native output: the build runtime's `__builtin_build_*` calls are host-side only (`cc_load_build_runtime`) and have no native lowering, so emitting them would fail to link. `[[cccc::test]]` bodies are emitted with the same `__builtin_assert_*` runtime `cccc test --native` uses, which is inert without a harness.
+`@build` bodies are always dropped from native output: the build runtime's `__builtin_build_*` calls are host-side only (`cc_load_build_runtime`) and have no native lowering, so emitting them would fail to link. `[[cccc::test]]` bodies are emitted with the same `__builtin_assert_*` runtime `cccc --testing --native` uses, which is inert without a harness.
 
 ## Shared runtimes
 

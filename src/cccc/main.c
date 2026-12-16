@@ -173,7 +173,6 @@ static void sandbox_collect_reads(const char ***out, int *count,
 typedef enum {
     SUB_COMPILE, // no subcommand
     SUB_RUN,
-    SUB_TEST,
     SUB_DEBUG,
     SUB_BUILD,
     SUB_REPL,
@@ -183,7 +182,7 @@ static const struct {
     const char *name;
     Subcommand  sub;
 } subcommands[] = {
-    {"run", SUB_RUN},     {"test", SUB_TEST}, {"debug", SUB_DEBUG},
+    {"run", SUB_RUN},     {"debug", SUB_DEBUG},
     {"build", SUB_BUILD}, {"repl", SUB_REPL},
 };
 
@@ -684,7 +683,7 @@ int main(int argc, const char *argv[]) {
     const char **undefs              = NULL; // -U
     int          undefs_count        = 0;
     char        *out_file            = NULL; // -o (single)
-    bool         out_file_is_tmp     = false; // cccc test --native, no -o
+    bool         out_file_is_tmp     = false; // --testing --native, no -o
     int          dump_ast            = 0;    // --emit=ast
     int          disassemble         = 0;    // -d
     int          verbose             = 0;    // -v
@@ -763,7 +762,8 @@ int main(int argc, const char *argv[]) {
     } compile_format            = COMPILE_NONE;
     int no_comptime             = 0; // -fno-comptime
     bool ms_extensions          = false;
-    int         testing_mode  = 0; // cccc test
+    int         testing_mode  = 0; // the suite runs now (--testing alone, or the guard's child)
+    bool        testing_flag  = false; // --testing
     const char *test_only_opt = NULL; // last test-only option on the command line
     // --testing[=vm|native]: bare -t/--testing defaults to VM (today's
     // behaviour, unchanged); =native drives a serialized-harness a native build
@@ -868,7 +868,7 @@ int main(int argc, const char *argv[]) {
         }
     }
     int         getopt_argc = (dashdash >= 0) ? dashdash : argc;
-    if (dashdash >= 0 && (sub == SUB_COMPILE || sub == SUB_TEST)) {
+    if (dashdash >= 0 && sub == SUB_COMPILE) {
         cc_args       = argv + dashdash + 1;
         cc_args_count = argc - dashdash - 1;
     }
@@ -1198,6 +1198,9 @@ int main(int argc, const char *argv[]) {
             case 'A':  // -fasm-passthru
                 asm_passthru = 1;
                 break;
+            case 't': // --testing
+                testing_flag = true;
+                break;
             case 1160: // --native
                 testing_backend = TESTING_BACKEND_NATIVE;
                 if (optind > first_cli_arg)
@@ -1387,12 +1390,63 @@ int main(int argc, const char *argv[]) {
             input_files[input_files_count++] = strdup(a);
         }
     }
+    // --testing alone runs the suite. With another mode it is a guard: the suite
+    // runs first in a child, and the mode goes on only if every test passes.
+    if (testing_flag) {
+        bool outputs = compile_format != COMPILE_NONE || preprocess_only ||
+                       dump_expanded_only || print_tokens || output_ffi_decls ||
+                       dump_ast || test_run_mode || disassemble ||
+                       (out_file && testing_backend != TESTING_BACKEND_NATIVE);
+        if (sub == SUB_REPL) {
+            fprintf(stderr, "error: --testing cannot be combined with repl\n");
+            usage(argv[0], 1);
+        }
+        if (sub == SUB_COMPILE && !outputs) {
+            testing_mode = 1;
+        } else if (list_tests) {
+            fprintf(stderr, "error: --list-tests cannot be combined with "
+                            "another mode\n");
+            usage(argv[0], 1);
+        } else {
+            fflush(stdout);
+            fflush(stderr);
+            pid_t pid = fork();
+            if (pid < 0) {
+                fprintf(stderr, "error: --testing: fork failed: %s\n",
+                        strerror(errno));
+                exit(1);
+            }
+            if (pid == 0) {
+                testing_mode        = 1;
+                sub                 = SUB_COMPILE;
+                compile_format      = COMPILE_NONE;
+                compile_only        = 0;
+                native_object       = 0;
+                asm_only            = false;
+                preprocess_only     = dump_expanded_only = print_tokens = 0;
+                output_ffi_decls    = dump_ast = emit_generated_only = 0;
+                test_run_mode       = 0;
+                disassemble         = 0;
+                flags              &= ~(uint32_t)CCCC_ENABLE_DEBUGGER;
+                deps_file           = NULL;
+                if (testing_backend != TESTING_BACKEND_NATIVE) {
+                    out_file      = NULL;
+                    cc_args_count = 0;
+                }
+            } else {
+                int st;
+                while (waitpid(pid, &st, 0) < 0 && errno == EINTR)
+                    ;
+                if (!WIFEXITED(st) || WEXITSTATUS(st))
+                    exit(WIFEXITED(st) ? WEXITSTATUS(st) : 1);
+                testing_backend = TESTING_BACKEND_VM;
+                test_only_opt   = NULL;
+            }
+        }
+    }
     switch (sub) {
         case SUB_RUN:
             run_mode = 1;
-            break;
-        case SUB_TEST:
-            testing_mode = 1;
             break;
         case SUB_DEBUG:
             flags |= CCCC_ENABLE_DEBUGGER;
@@ -1404,7 +1458,7 @@ int main(int argc, const char *argv[]) {
             repl_mode = 1;
             break;
         case SUB_COMPILE:
-            if (compile_format == COMPILE_NONE && !build_mode &&
+            if (!testing_mode && compile_format == COMPILE_NONE && !build_mode &&
                 !preprocess_only && !dump_expanded_only && !print_tokens &&
                 !output_ffi_decls && !dump_ast && !disassemble) {
                 compile_format = COMPILE_NATIVE;
@@ -1412,7 +1466,7 @@ int main(int argc, const char *argv[]) {
             }
             break;
     }
-    if (sub == SUB_COMPILE && vm_only_opt && !build_mode) {
+    if (sub == SUB_COMPILE && vm_only_opt && !build_mode && !testing_flag) {
         fprintf(stderr, "error: %s is a VM option; use cccc run\n",
                 vm_only_opt);
         usage(argv[0], 1);
@@ -1428,8 +1482,8 @@ int main(int argc, const char *argv[]) {
         fprintf(stderr, "error: -S belongs to a bare cccc compile\n");
         usage(argv[0], 1);
     }
-    if (test_only_opt && sub != SUB_TEST) {
-        fprintf(stderr, "error: %s is an option of cccc test\n",
+    if (test_only_opt && !testing_flag) {
+        fprintf(stderr, "error: %s needs --testing\n",
                 test_only_opt);
         usage(argv[0], 1);
     }
@@ -1471,23 +1525,23 @@ int main(int argc, const char *argv[]) {
 
     if (testing_mode && testing_backend != TESTING_BACKEND_NATIVE &&
         compile_format != COMPILE_NONE) {
-        fprintf(stderr, "error: cccc test runs the suite and builds nothing; "
-                        "cccc test --native builds the test harness\n");
+        fprintf(stderr, "error: --testing runs the suite and builds nothing; "
+                        "--testing --native builds the test harness\n");
         usage(argv[0], 1);
     }
 
     if (testing_backend == TESTING_BACKEND_NATIVE) {
-        // cccc test --native serializes the [[cccc::test]] harness itself and
+        // --testing --native serializes the [[cccc::test]] harness itself and
         // hands off to the host toolchain (#1033) -- it's a compile-then-run
         // pipeline in the same spirit as a native build, not the
-        // in-process cc_run_tests path cccc test uses.
+        // in-process cc_run_tests path --testing uses.
         if (build_mode || repl_mode ||
             (compile_format != COMPILE_NONE &&
              compile_format != COMPILE_NATIVE) ||
             disassemble || preprocess_only || dump_expanded_only ||
             print_tokens || output_json || output_ffi_decls || dump_ast) {
             fprintf(stderr,
-                    "error: cccc test --native cannot be combined with "
+                    "error: --testing --native cannot be combined with "
                     "build, --repl, --lowered, "
                     "-d, -E, -m, --ast, -j, -J, or other output modes\n");
             usage(argv[0], 1);
@@ -1603,7 +1657,7 @@ int main(int argc, const char *argv[]) {
 
     if (cc_args_count && compile_format != COMPILE_NATIVE) {
         fprintf(stderr, "error: words after -- go to the host compiler and "
-                        "need a native build (cccc test needs --native)\n");
+                        "need a native build (--testing needs --native)\n");
         usage(argv[0], 1);
     }
 
@@ -1634,7 +1688,7 @@ int main(int argc, const char *argv[]) {
             if (test_run_mode || testing_backend == TESTING_BACKEND_NATIVE) {
                 fprintf(stderr, "error: -c produces no executable; it "
                                 "cannot be combined with --test-run or "
-                                "cccc test --native\n");
+                                "--testing --native\n");
                 usage(argv[0], 1);
             }
             if (libs_count || lib_paths_count) {
@@ -2215,7 +2269,7 @@ int main(int argc, const char *argv[]) {
     // a native build can short-circuit out of the VM runtime path. The order is
     // also the fix for ticket #300: previously `compile_only` short-circuited
     // at `goto BAIL;` before that branch, silently swallowing `-c -o <file>`.
-    // cccc test --native skips cc_run_tests entirely -- there's no in-process
+    // --testing --native skips cc_run_tests entirely -- there's no in-process
     // harness to run against; control falls through to the
     // compile_format == COMPILE_NATIVE dispatch below, which serializes the
     // [[cccc::test]] harness itself into the generated C (#1033).
@@ -2296,7 +2350,7 @@ int main(int argc, const char *argv[]) {
             if (no_emit_tests) {
                 fprintf(stderr,
                         "error: --no-emit-tests is incompatible with "
-                        "cccc test --native (the harness needs the tests it "
+                        "--testing --native (the harness needs the tests it "
                         "would drop)\n");
                 exit_code = 1;
                 goto BAIL;
@@ -2307,7 +2361,7 @@ int main(int argc, const char *argv[]) {
             for (Obj *o = merged_prog; o; o = o->next) {
                 if (o->is_function && o->name && strcmp(o->name, "main") == 0) {
                     fprintf(stderr,
-                            "error: cccc test --native: input must not define "
+                            "error: --testing --native: input must not define "
                             "main() -- the generated harness supplies its "
                             "own\n");
                     exit_code = 1;
@@ -2324,28 +2378,28 @@ int main(int argc, const char *argv[]) {
             // AST for source that was never meant to compile cleanly --
             // not something safe to hand to a real host compiler. Both are
             // narrow in practice (7 and 4 files respectively in this
-            // repo's own suite corpus) and stay on cccc test.
+            // repo's own suite corpus) and stay on --testing.
             if (vm.compiler.test_setups) {
                 fprintf(stderr,
-                        "error: cccc test --native: [[cccc::test_setup]] / "
+                        "error: --testing --native: [[cccc::test_setup]] / "
                         "[[cccc::test_teardown]] hooks are not supported "
-                        "(#1033 v1) -- use cccc test\n");
+                        "(#1033 v1) -- use --testing\n");
                 exit_code = 1;
                 goto BAIL;
             }
             for (TestFnRecord *r = vm.compiler.test_fns; r; r = r->next) {
                 if (r->error_pat || r->expect_compile_error) {
                     fprintf(stderr,
-                            "error: cccc test --native: negative test '%s' "
+                            "error: --testing --native: negative test '%s' "
                             "(error=/expect_compile_error=) is not "
-                            "supported (#1033 v1) -- use cccc test\n",
+                            "supported (#1033 v1) -- use --testing\n",
                             r->display_name ? r->display_name : r->name);
                     exit_code = 1;
                     goto BAIL;
                 }
             }
             if (!vm.compiler.test_fns) {
-                fprintf(stderr, "error: cccc test --native: no [[cccc::test]] "
+                fprintf(stderr, "error: --testing --native: no [[cccc::test]] "
                                 "functions found in any input file\n");
                 exit_code = 1;
                 goto BAIL;

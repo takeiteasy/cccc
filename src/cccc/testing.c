@@ -1341,7 +1341,7 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
     // not a broken build, and keeps its existing exit-0 behavior.
     if (!vm->compiler.test_fns) {
         fprintf(stderr,
-                "error: cccc test: no [[cccc::test]] functions found in "
+                "error: --testing: no [[cccc::test]] functions found in "
                 "any input file\n");
         for (TestListNode *n2 = ordered, *nx; n2; n2 = nx) {
             nx = n2->next;

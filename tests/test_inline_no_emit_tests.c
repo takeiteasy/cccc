@@ -1,5 +1,5 @@
 // CCCC_FLAGS: --testing --testing=native --no-emit-tests
-// CCCC_EXPECT_STDERR: --no-emit-tests is incompatible with cccc test --native
+// CCCC_EXPECT_STDERR: --no-emit-tests is incompatible with --testing --native
 // Not run natively: already IS a --testing=native invocation (that's the
 // point of the test); the native pass's bare "--testing" ->
 // "--testing=native" rewrite would be redundant with what this file

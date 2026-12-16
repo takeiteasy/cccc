@@ -281,9 +281,9 @@ int main(void) {
     snprintf(tests_c, sizeof tests_c, "%s/t.c", indir);
     snprintf(tests_out, sizeof tests_out, "%s/t.out", root);
     write_file(tests_c, "[[cccc::test]] void t(void) { }\n");
-    if (run("%s test --native --sandbox -o %s %s >/dev/null 2>&1", cccc,
+    if (run("%s --testing --native --sandbox -o %s %s >/dev/null 2>&1", cccc,
             tests_out, tests_c) != 0) {
-        fprintf(stderr, "FAIL: test --native under --sandbox\n");
+        fprintf(stderr, "FAIL: --testing --native under --sandbox\n");
         failed = 1;
     }
 

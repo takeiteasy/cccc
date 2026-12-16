@@ -25,4 +25,3 @@ expect_exit 42 ./basic_out
 expect_exit 0 "$CCCC" --test-run=none -o none_out oob.c
 expect_fail "$CCCC" --test-run=3 -o three_out oob.c
 expect_fail "$CCCC" --test-run=bogus -o bogus_out clean.c
-expect_fail "$CCCC" test --test-run clean.c

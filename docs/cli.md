@@ -1,6 +1,6 @@
 # Command line
 
-`cccc` is a `cc` drop-in: a bare `cccc file.c` builds a native executable. Subcommands run, test, debug and build.
+`cccc` is a `cc` drop-in: a bare `cccc file.c` builds a native executable. Subcommands run, debug, build and repl; `--testing` runs the tests.
 
 ## Subcommands
 
@@ -10,28 +10,30 @@ The first word may name one. It owns the rest of the command line.
 |---|---|
 | `cccc file.c...` | Build a native executable: `./a.out`, or `-o` ([native.md](native.md)) |
 | `cccc run file.c... [-- args]` | Run `main()` on the VM; the words after `--` are the program's arguments |
-| `cccc test file.c...` | Run the `[[cccc::test]]` functions ([testing.md](testing.md)) |
 | `cccc debug file.c... [-- args]` | Run under the interactive debugger ([debugger.md](debugger.md)) |
 | `cccc build file.c` | Run a build script ([build.md](build.md)); `cccc build` is a synonym |
 | `cccc repl` | Interactive prompt, no input file ([repl.md](repl.md)) |
+| `cccc --testing file.c...` | Run the `[[cccc::test]]` functions ([testing.md](testing.md)); a flag, not a subcommand |
 
 `cccc -` compiles standard input; `cccc run -` runs it.
 
 ```sh
 cccc hello.c && ./a.out
 cccc run a.c b.c -- x y        # sources up to --, program arguments after
-cccc test suite.c --fail-fast
+cccc --testing suite.c --fail-fast
 ```
 
-## Gating a build on tests
+## Gating a mode on tests
 
-`&&` stops at the first failure:
+`--testing` alone runs the suite. With a compile, `run`, `debug` or `build` it runs the suite first and stops if a test fails:
 
 ```sh
-cccc test suite.c && cccc build build.c -j8     # build only if the tests pass
+cccc --testing app.c -o app       # build app only if its tests pass
+cccc run --testing app.c          # run main() only if they pass
+cccc build --testing build.c -j8  # run the script's tests, then the build
 ```
 
-Inside a build script, `TestStep` makes a target depend on tests ([build-steps.md](build-steps.md#test-steps)).
+The tests are the ones in the command's own inputs; the exit status of a failed gate is the suite's. A file with no tests is an error. `--native` runs the native harness (`cccc --testing --native suite.c`); with `-o` and no `-c`/`-S`/`--emit` the `-o` names that harness. Inside a build script, `TestStep` makes a target depend on tests ([build-steps.md](build-steps.md#test-steps)).
 
 ## Output of a bare compile
 
@@ -52,17 +54,17 @@ Words after `--` go last on the host compiler's command line, so they can overri
 ```sh
 cccc app.c -o app -- -O2 -g -framework Cocoa
 cccc -c lib.c -- -O2
-cccc test --native suite.c -- -fsanitize=address
+cccc --testing --native suite.c -- -fsanitize=address
 ```
 
 | Command | Words after `--` |
 |---|---|
 | `cccc file.c`, `-c`, `-S`, `--test-run` | The host compiler |
-| `cccc test --native` | The host compiler |
+| `cccc --testing --native` | The host compiler |
 | `cccc run`, `cccc debug` | The program's arguments |
 | `cccc build` | The build script's `BuildArgv` |
 
-A bare compile that builds nothing (`--emit=ast`) and plain `cccc test` reject words after `--`. They have no config key.
+A bare compile that builds nothing (`--emit=ast`) and `--testing` without `--native` reject words after `--`. They have no config key.
 
 ## cc letters
 
@@ -83,11 +85,11 @@ In `.cccc.toml` a flag is a key named without the `-f`: `thread-safety = true`.
 
 ## Help
 
-`cccc -h` lists the commands and the options of a bare compile. `cccc run -h`, `cccc test -h`, `cccc debug -h`, `cccc build -h` and `cccc repl -h` list the options that command takes.
+`cccc -h` lists the commands and the options of a bare compile. `cccc run -h`, `cccc debug -h`, `cccc build -h` and `cccc repl -h` list the options that command takes.
 
 ## VM-only options
 
-The VM runs only under `run`, `debug` and `test`. A bare compile rejects the options that configure it and names the fix:
+The VM runs only under `run`, `debug` and `--testing`. A bare compile rejects the options that configure it and names the fix:
 
 ```
 $ cccc -2 prog.c
@@ -101,7 +103,7 @@ error: -0..-3 is a VM option; use cccc run
 | `--vm-profile`, `-d` | Opcode profile, disassembly |
 | `--watch` and its options | [Hot reload](watch.md) |
 
-The same option read from `.cccc.toml` is skipped by a bare compile and applied by `run`, `debug` and `test`, so one config file serves both ([config.md](config.md)). `--test-run` stays a compile option: it runs the program on the VM first, then builds ([safety.md](safety.md)).
+The same option read from `.cccc.toml` is skipped by a bare compile and applied by `run`, `debug` and `--testing`, so one config file serves both ([config.md](config.md)). `--test-run` stays a compile option: it runs the program on the VM first, then builds ([safety.md](safety.md)).
 
 `cccc NAME` also runs a project command from the `[commands]` table in `.cccc.toml` ([config.md](config.md#project-commands)).
 
@@ -111,7 +113,7 @@ The same option read from `.cccc.toml` is skipped by a bare compile and applied 
 
 ## Test options
 
-`--test=`, `--test-suite=`, `--list-tests`, `--fail-fast`, `--test-timeout=`, `--test-format=` and `--native` belong to `cccc test`; `cccc run` rejects them.
+`--test=`, `--test-suite=`, `--list-tests`, `--fail-fast`, `--test-timeout=`, `--test-format=` and `--native` need `--testing`; without it they are errors.
 
 ## See also
 

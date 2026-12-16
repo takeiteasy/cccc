@@ -23,7 +23,7 @@ expect_exit 0 "$CCCC" build build.c -j 2 --out-dir=out two
 expect_fail "$CCCC" build build.c --bogus
 expect_fail "$CCCC" build build.c -j0
 
-# TestStep runs `cccc test` per file under an aggregate target.
+# TestStep runs `cccc --testing` per file under an aggregate target.
 cat >suite.c <<'EOS'
 [[cccc::test(return = 42)]] int t_pass(void) { return 42; }
 EOS

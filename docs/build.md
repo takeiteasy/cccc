@@ -12,7 +12,7 @@ A target can also be built by `cccc` itself — a `CcccExecutable` (see
 
 There is no DSL and no separate config language: the build script is C, compiled
 by the same preprocessor / parser / VM as every other CCCC source file. The mode
-mirrors `cccc test` (see [testing.md](testing.md)) and reuses the
+mirrors `cccc --testing` (see [testing.md](testing.md)) and reuses the
 `[[cccc::comptime]]` interception machinery (see [macros.md](macros.md)).
 
 This guide is about writing `build.c` scripts for your own project. To build
@@ -68,7 +68,7 @@ identically.
   6. The host runner (native C, behind the FFI boundary) topologically sorts the
      graph and dispatches it: with `-jN > 1` and multiple simultaneously-
      ready targets it forks up to N children in parallel; with only one ready target
-     it runs in-process (preserving source-level parallelism from `--jobs`).
+     it runs in-process (preserving source-level parallelism from `-j`).
      Spawns cc/ar/ld to compile and link.
   7. Exit with the entry's return value (non-zero = build failure).
 ```
