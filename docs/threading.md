@@ -84,7 +84,7 @@ run when a thread exits, not on a plain `return` from `main`.[^2]
 
 ## Race and deadlock checks
 
-`--thread-safety` (`-T`) turns on VM diagnostics for `mtx_*` locks and shared accesses. It is off by default.
+`-fthread-safety` turns on VM diagnostics for `mtx_*` locks and shared accesses. It is off by default.
 
 | Check | Reported as |
 |---|---|
@@ -102,7 +102,7 @@ passes in the VM can still race under a native build. Build the native output wi
 
 ## Float division by zero
 
-Float and double division follows IEEE-754 by default: a finite value over `0.0` gives a correctly signed infinity (and raises `FE_DIVBYZERO`), `0.0/0.0` gives NaN (and raises `FE_INVALID`). `--trap-fp-divzero` makes a zero divisor abort with the `DIVISION BY ZERO` diagnostic integer division uses.
+Float and double division follows IEEE-754 by default: a finite value over `0.0` gives a correctly signed infinity (and raises `FE_DIVBYZERO`), `0.0/0.0` gives NaN (and raises `FE_INVALID`). `-ftrap-fp-divzero` makes a zero divisor abort with the `DIVISION BY ZERO` diagnostic integer division uses.
 
 ## Other threading features
 

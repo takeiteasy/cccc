@@ -2351,7 +2351,7 @@ static void reset_cdata(VirtualMachine *vm) {
     }
 }
 
-// Reserves an FFI slot for an --asm-passthru thunk; cc_asm_passthru_flush
+// Reserves an FFI slot for an -fasm-passthru thunk; cc_asm_passthru_flush
 // fills in func_ptr once the batch is compiled.
 int cc_register_asm_passthru_slot(VirtualMachine *vm, const char *name) {
     ensure_ffi_capacity(vm, "cc_register_asm_passthru_slot");

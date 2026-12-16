@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -X
+// CCCC_FLAGS: -fno-preprocess
 static const char joined[] = "a"
                              "b";
 

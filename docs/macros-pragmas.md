@@ -94,7 +94,7 @@ replaces the file's handlers with the ones its new text defines. Comptime functi
 | `--emit=preprocessed` | Printed as written |
 | `--emit=expanded`, a native build | Replaced by the handler's output |
 | `--emit=lowered` | Holds only generated definitions, not the output that replaces a use |
-| `--no-comptime` | Error |
+| `-fno-comptime` | Error |
 
 ## Built-in pragmas
 

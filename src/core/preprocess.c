@@ -8606,7 +8606,7 @@ Token *cc_expand_macros_only(VirtualMachine *vm, Token *tok) {
 // [[cccc::test(flags = "...")]] into a CcTestFlagsDelta for per-test
 // recompilation.  Supports:
 //   optimisation levels (-O/-On/--optimize=N)
-//   individual CCCCFlags runtime flags (--thread-safety, -V, -g, etc.)
+//   individual CCCCFlags runtime flags (-fthread-safety, -V, -g, etc.)
 //   warning flags (-W*, -Wno-*, -Werror, -Werror=*, -Wno-error=*)   [#612]
 //   optimisation-pass flags (-f<pass>, -fno-<pass>)                  [#612]
 //
@@ -8661,13 +8661,13 @@ void cc_parse_test_flags(VirtualMachine *vm, Token *src_tok,
                           "test '%s': unknown --safety detector '%s'",
                           test_name ? test_name : "?", bad);
             out->or_bits = flags;
-        } else if (strcmp(tok, "--thread-safety") == 0) {
+        } else if (strcmp(tok, "-fthread-safety") == 0) {
             SET_FLAG(CCCC_THREAD_SAFETY);
         } else if (strcmp(tok, "-V") == 0 ||
                    strcmp(tok, "--require-vm-heap") == 0) {
             // Test-dialect only: -V/--require-vm-heap means "this test
             // requires the VM heap" (force it on). Deliberately NOT the CLI's
-            // --no-vm-heap, which means the opposite (disable the heap) --
+            // -fno-vm-heap, which means the opposite (disable the heap) --
             // accepting it here would silently force the heap on for a test
             // that asked to disable it.
             SET_FLAG(CCCC_VM_HEAP);
@@ -8675,7 +8675,7 @@ void cc_parse_test_flags(VirtualMachine *vm, Token *src_tok,
             SET_FLAG(CCCC_ENABLE_DEBUGGER);
         } else if (strcmp(tok, "--ffi-errors-fatal") == 0) {
             SET_FLAG(CCCC_FFI_ERRORS_FATAL);
-        } else if (strcmp(tok, "--trap-fp-divzero") == 0) {
+        } else if (strcmp(tok, "-ftrap-fp-divzero") == 0) {
             SET_FLAG(CCCC_TRAP_FP_DIVZERO);
         } else if (strncmp(tok, "--ffi-allow=", 12) == 0) {
             const char *name = tok + 12;

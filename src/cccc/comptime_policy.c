@@ -495,7 +495,7 @@ int cccc_comptime_class_of(const char *name) {
         is_half_math_name(name, len))
         return CT_SAFE;
 
-    // --asm-passthru thunks run arbitrary host assembly.
+    // -fasm-passthru thunks run arbitrary host assembly.
     if (strncmp(name, "__cccc_asm_passthru_", 20) == 0)
         return -1;
 

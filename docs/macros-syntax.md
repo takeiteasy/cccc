@@ -128,7 +128,7 @@ Token *foreach(Token *x, Token *coll, Token *body) {
 - An error in expanded code points at the use, with a note naming the macro and
   its definition.
 - `TokError(c, msg)` is fatal; a failed `TokExpect*` only rejects the case.
-- A use under `--no-comptime` is an error.
+- A use under `-fno-comptime` is an error.
 
 To see the expansion, use `--emit=expanded`; `--emit=lowered` holds only generated
 definitions. `--emit=preprocessed` prints uses as written.

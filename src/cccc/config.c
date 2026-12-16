@@ -48,6 +48,7 @@ static const struct {
     {"debug", CFG_CLI_ONLY},
     {"assembly", CFG_TRUST},
     {"no-warnings", CFG_FREE},
+    {"f", CFG_CLI_ONLY},
     {"help", CFG_CLI_ONLY},
     {"h", CFG_CLI_ONLY},
     {"version", CFG_CLI_ONLY},
@@ -99,15 +100,13 @@ static const struct {
     {"verbose", CFG_FREE},
     {"v", CFG_FREE},
     {"no-preprocess", CFG_FREE},
-    {"X", CFG_FREE},
     {"no-stdlib", CFG_FREE},
     {"S", CFG_TRUST},
     {"no-vm-heap", CFG_FREE},
-    {"V", CFG_FREE},
     {"no-comptime", CFG_FREE},
+    {"ms-extensions", CFG_FREE},
     {"plugin-opt", CFG_FREE},
     {"thread-safety", CFG_FREE},
-    {"T", CFG_FREE},
     {"include-path", CFG_FREE},
     {"I", CFG_FREE},
     {"define", CFG_FREE},
@@ -133,7 +132,6 @@ static const struct {
     {"ffi-type-checking", CFG_FREE},
     {"vm-profile", CFG_FREE},
     {"asm-passthru", CFG_TRUST},
-    {"A", CFG_TRUST},
     {"fail-fast", CFG_FREE},
     {"test-timeout", CFG_FREE},
     {"test-format", CFG_FREE},
@@ -148,7 +146,6 @@ static const struct {
     {"w", CFG_FREE},
     {"Werror", CFG_FREE},
     {"W", CFG_FREE},
-    {"f", CFG_FREE},
 };
 
 #define NCLASSES (sizeof(classes) / sizeof(classes[0]))
@@ -167,7 +164,6 @@ static const char *const list_keys[] = {
     "library-path",
     "L",
     "W",
-    "f",
     "comptime-allow",
     "ffi-allow",
     "ffi-deny",
@@ -217,6 +213,8 @@ static bool is_list_key(const char *key) {
 
 // no_argument / required_argument / optional_argument for a key, or -1.
 static int key_arity(const char *key) {
+    if (cccc_f_flag_code(key))
+        return no_argument;
     if (key[0] && !key[1]) {
         const char *p = key[0] == ':' ? NULL : strchr(cccc_optstring, key[0]);
         if (!p)
@@ -559,7 +557,8 @@ static void emit(Opts *o, const char *key, const char *val, CfgClass cls) {
         val      = resolved;
     }
     bool  is_short = key[0] && !key[1];
-    char *arg      = !val       ? join(is_short ? "-" : "--", key)
+    char *arg      = cccc_f_flag_code(key) ? join("-f", key)
+                     : !val       ? join(is_short ? "-" : "--", key)
                      : is_short ? xasprintf("-%s%s", key, val)
                                 : xasprintf("--%s=%s", key, val);
     char *pair     = NULL;

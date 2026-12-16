@@ -1,5 +1,5 @@
 // EXPECT_COMPILE_ERROR
-// CCCC_FLAGS: --asm-passthru
+// CCCC_FLAGS: -fasm-passthru
 // CCCC_EXPECT_STDERR: cannot be a bit-field
 //
 // A bit-field has no address, so a memory constraint cannot name it.

@@ -359,7 +359,7 @@ bool cccc_vm_flag_option(int opt, const char *arg, uint32_t *flags,
         case 'T':
             *flags |= CCCC_THREAD_SAFETY;
             return true;
-        case 1116: // --trap-fp-divzero
+        case 1116: // -ftrap-fp-divzero
             *flags |= CCCC_TRAP_FP_DIVZERO;
             return true;
     }
@@ -374,10 +374,14 @@ static void apply_unit_option(const char *word, uint32_t *flags,
     int         opt = 0;
     const char *arg = NULL, *key = NULL;
     char        letter[2] = {0, 0};
-    if (word[0] == '-' && word[1] && word[1] != '-' && !word[2]) {
+    if (word[0] == '-' && word[1] && word[1] != '-' && word[1] != 'f' &&
+        !word[2]) {
         opt       = (unsigned char)word[1];
         letter[0] = word[1];
         key       = letter;
+    } else if (!strncmp(word, "-f", 2) && cccc_f_flag_code(word + 2)) {
+        opt = cccc_f_flag_code(word + 2);
+        key = word + 2;
     } else if (!strncmp(word, "--", 2)) {
         size_t n = strcspn(word + 2, "=");
         for (const struct option *o = cccc_long_options; o->name; o++)

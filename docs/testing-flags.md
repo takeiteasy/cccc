@@ -7,7 +7,7 @@ Compile flags scoped to one test, and checks on what a test prints.
 `flags = "..."` overrides compiler flags for one test:
 
 ```c
-[[cccc::test(flags = "--thread-safety")]]
+[[cccc::test(flags = "-fthread-safety")]]
 void test_with_thread_safety(void) {
     int arr[3] = {1, 2, 3};
     AssertEq(arr[0], 1);
@@ -21,10 +21,10 @@ The value is a whitespace-separated list of CLI flags. An unknown flag is a comp
 
 | Kind | Flags |
 |---|---|
-| VM options | `--thread-safety`, `--trap-fp-divzero`, `-V`/`--require-vm-heap`, `--ffi-errors-fatal`, `--ffi-allow=NAME` (adds to any suite allow list) |
+| VM options | `-fthread-safety`, `-ftrap-fp-divzero`, `-V`/`--require-vm-heap`, `--ffi-errors-fatal`, `--ffi-allow=NAME` (adds to any suite allow list) |
 | Warnings | `-W<name>`, `-Wno-<name>`, `-Wall`, `-Wextra`, `-Wpedantic`, `-Werror`, `-Werror=<name>`, `-Wno-error=<name>` |
 
-`-V`/`--require-vm-heap` means "this test needs the VM heap" and forces it on, the opposite of the CLI's `-V`/`--no-vm-heap`. The CLI's disable form is not accepted here, because `flags="--no-vm-heap"` would read as off but force the heap on. A heap-dependent test with `-V` keeps the heap even under `--leaks`.
+`-V`/`--require-vm-heap` means "this test needs the VM heap" and forces it on, the opposite of the CLI's `-fno-vm-heap`. The CLI's disable form is not accepted here, because `flags="-fno-vm-heap"` would read as off but force the heap on. A heap-dependent test with `-V` keeps the heap even under `--leaks`.
 
 ### Flags that stay at file scope
 

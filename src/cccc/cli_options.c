@@ -19,28 +19,37 @@
 
 #include "config.h"
 
+#include <string.h>
+
 const char *const cccc_optstring =
-    "0123hI:L:D:U:o:cdvXSjVl:W:e:Tn:Awf:";
+    "0123hI:L:D:U:o:cdvSjl:W:e:n:wf:";
+
+// -fNAME flags; `code` is the value main() dispatches on.
+const struct cccc_f_flag cccc_f_flags[] = {
+    {"ms-extensions", 1171},
+    {"no-comptime", 1165},
+    {"no-stdlib", 1163},
+    {"no-preprocess", 'X'},
+    {"asm-passthru", 'A'},
+    {"no-vm-heap", 'V'},
+    {"thread-safety", 'T'},
+    {"trap-fp-divzero", 1116},
+    {0, 0}};
 
 const struct option cccc_long_options[] = {
     {"help", no_argument, 0, 'h'},
     {"out", required_argument, 0, 'o'},
     {"disassemble", no_argument, 0, 'd'},
     {"verbose", no_argument, 0, 'v'},
-    {"no-preprocess", no_argument, 0, 'X'},
     {"assembly", no_argument, 0, 'S'},
-    {"no-stdlib", no_argument, 0, 1163},
     {"json", no_argument, 0, 'j'},
     {"compile", no_argument, 0, 'c'},
     {"emit", required_argument, 0, 1170},
     {"debug", no_argument, 0, 1162},
     {"deps-file", required_argument, 0, 1124},
     {"safety", required_argument, 0, 1012},
-    {"no-vm-heap", no_argument, 0, 'V'},
-    {"no-comptime", no_argument, 0, 1165},
     {"plugin", required_argument, 0, 1168},
     {"plugin-opt", required_argument, 0, 1169},
-    {"thread-safety", no_argument, 0, 'T'},
     {"include-path", required_argument, 0, 'I'},
     {"library-path", required_argument, 0, 'L'},
     {"library", required_argument, 0, 'l'},
@@ -69,7 +78,6 @@ const struct option cccc_long_options[] = {
     {"ffi-type-checking", no_argument, 0, 1024},
     {"vm-profile", no_argument, 0, 1056},
     {"entry", required_argument, 0, 'e'},
-    {"asm-passthru", no_argument, 0, 'A'},
     {"native", no_argument, 0, 1160},
     {"test", required_argument, 0, 1061},
     {"test-suite", required_argument, 0, 1062},
@@ -89,7 +97,6 @@ const struct option cccc_long_options[] = {
     {"prelude", required_argument, 0, 1152},
     {"prelude-std", required_argument, 0, 1153},
     // System-header mode
-    {"trap-fp-divzero", no_argument, 0, 1116},
     {"version", no_argument, 0, 1118},
     {"no-config", no_argument, 0, 1142},
     {"show-config", no_argument, 0, 1143},
@@ -97,3 +104,10 @@ const struct option cccc_long_options[] = {
     {"untrust", optional_argument, 0, 1145},
     {"trust-hash", optional_argument, 0, 1148},
     {0, 0, 0, 0}};
+
+int cccc_f_flag_code(const char *name) {
+    for (const struct cccc_f_flag *f = cccc_f_flags; f->name; f++)
+        if (!strcmp(f->name, name))
+            return f->code;
+    return 0;
+}

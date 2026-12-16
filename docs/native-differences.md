@@ -62,7 +62,7 @@ The emitted C behaves as the VM does, except:
 
 | Construct | VM | Native |
 |---|---|---|
-| `asm(...)` | No-op; `--asm-passthru` calls it via FFI | Emitted verbatim, run by the host |
+| `asm(...)` | No-op; `-fasm-passthru` calls it via FFI | Emitted verbatim, run by the host |
 | File-scope `asm("...")` | No-op (`-Wignored-features`) | Emitted verbatim ([inline-asm.md](inline-asm.md#file-scope-asm)) |
 | Extended `asm` / `asm goto` | No-op; outputs keep their value | Emitted verbatim with qualifiers, operands, clobbers, labels |
 | `__builtin_return_address(n)` | VM bytecode offset | Real host address |

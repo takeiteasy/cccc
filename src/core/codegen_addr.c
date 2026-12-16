@@ -241,11 +241,11 @@ static void passthru_classify(VirtualMachine *vm, Node *node, Node **args,
             if (!mem_only)
                 error_tok(vm, a->tok,
                           "aggregate asm operand needs a memory constraint "
-                          "with --asm-passthru");
+                          "with -fasm-passthru");
             if (!passthru_is_lvalue(a))
                 error_tok(vm, a->tok,
                           "asm memory operand is not addressable with "
-                          "--asm-passthru");
+                          "-fasm-passthru");
             snprintf(ops->type[i], sizeof(ops->type[i]), "unsigned char[%d]",
                      ty->size);
             continue;
@@ -255,10 +255,10 @@ static void passthru_classify(VirtualMachine *vm, Node *node, Node **args,
         else if (!passthru_scalar_type(ty, ops->type[i],
                                        sizeof(ops->type[i])))
             error_tok(vm, a->tok,
-                      "asm operand type is not supported with --asm-passthru");
+                      "asm operand type is not supported with -fasm-passthru");
         if (out && !passthru_is_lvalue(a) && !passthru_is_bitfield(a))
             error_tok(vm, a->tok, "asm output operand is not addressable with "
-                                  "--asm-passthru");
+                                  "-fasm-passthru");
     }
 }
 
@@ -279,27 +279,27 @@ static void *compile_passthru_so(const char *src, size_t len) {
     char src_template[] = "/tmp/cccc-asm-XXXXXX";
     int  src_fd         = mkstemp(src_template);
     if (src_fd < 0)
-        passthru_fail("--asm-passthru: failed to create temp source file");
+        passthru_fail("-fasm-passthru: failed to create temp source file");
     close(src_fd);
     char src_path[sizeof(src_template) + 3];
     snprintf(src_path, sizeof(src_path), "%s.c", src_template);
     if (rename(src_template, src_path) != 0) {
         unlink(src_template);
-        passthru_fail("--asm-passthru: failed to rename temp source file");
+        passthru_fail("-fasm-passthru: failed to rename temp source file");
     }
     FILE *f = fopen(src_path, "w");
     if (!f || fwrite(src, 1, len, f) != len) {
         if (f)
             fclose(f);
         unlink(src_path);
-        passthru_fail("--asm-passthru: failed to write temp source file");
+        passthru_fail("-fasm-passthru: failed to write temp source file");
     }
     fclose(f);
 
     char *cc = cccc_find_native_cc();
     if (!cc) {
         unlink(src_path);
-        passthru_fail("--asm-passthru: no native C compiler found");
+        passthru_fail("-fasm-passthru: no native C compiler found");
     }
 
     char so_template[] = "/tmp/cccc-asm-XXXXXX";
@@ -307,7 +307,7 @@ static void *compile_passthru_so(const char *src, size_t len) {
     if (so_fd < 0) {
         unlink(src_path);
         free(cc);
-        passthru_fail("--asm-passthru: failed to create temp output file");
+        passthru_fail("-fasm-passthru: failed to create temp output file");
     }
     close(so_fd);
 
@@ -316,7 +316,7 @@ static void *compile_passthru_so(const char *src, size_t len) {
         unlink(src_path);
         unlink(so_template);
         free(cc);
-        passthru_fail("--asm-passthru: fork failed");
+        passthru_fail("-fasm-passthru: fork failed");
     }
     if (pid == 0) {
 #if defined(__APPLE__)
@@ -333,13 +333,13 @@ static void *compile_passthru_so(const char *src, size_t len) {
     free(cc);
     if (!waited || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
         unlink(so_template);
-        passthru_fail("--asm-passthru: native compilation failed");
+        passthru_fail("-fasm-passthru: native compilation failed");
     }
 
     void *handle = dlopen(so_template, RTLD_NOW | RTLD_LOCAL);
     unlink(so_template);
     if (!handle)
-        passthru_fail("--asm-passthru: dlopen failed: %s", dlerror());
+        passthru_fail("-fasm-passthru: dlopen failed: %s", dlerror());
     return handle;
 }
 
@@ -347,7 +347,7 @@ static void passthru_append(VirtualMachine *vm, const char *buf, size_t blen) {
     size_t need  = vm->compiler.asm_passthru_len + blen + 1;
     char  *grown = realloc(vm->compiler.asm_passthru_src, need);
     if (!grown)
-        passthru_fail("--asm-passthru: out of memory");
+        passthru_fail("-fasm-passthru: out of memory");
     memcpy(grown + vm->compiler.asm_passthru_len, buf, blen + 1);
     vm->compiler.asm_passthru_src = grown;
     vm->compiler.asm_passthru_len += blen;
@@ -362,7 +362,7 @@ void cc_asm_passthru_add_file_asm(VirtualMachine *vm, const char *text) {
     size_t blen = 0;
     FILE  *f    = open_memstream(&buf, &blen);
     if (!f)
-        passthru_fail("--asm-passthru: out of memory");
+        passthru_fail("-fasm-passthru: out of memory");
     fprintf(f, "__asm__(");
     serialize_string_n(f, text, (int)strlen(text));
     fprintf(f, ");\n");
@@ -381,9 +381,9 @@ void cccc_default_asm_passthru(VirtualMachine *vm, Node *node) {
     int n_ops = n_out + node_asm(node)->asm_n_inputs;
     if (node->asm_flags & ASM_GOTO)
         error_tok(vm, node->tok, "asm goto is not supported with "
-                                 "--asm-passthru");
+                                 "-fasm-passthru");
     if (n_ops > PASSTHRU_MAX_OPS)
-        error_tok(vm, node->tok, "too many asm operands for --asm-passthru");
+        error_tok(vm, node->tok, "too many asm operands for -fasm-passthru");
 
     Node       *args[PASSTHRU_MAX_OPS];
     PassthruOps ops = {0};
@@ -401,7 +401,7 @@ void cccc_default_asm_passthru(VirtualMachine *vm, Node *node) {
     size_t blen = 0;
     FILE  *f   = open_memstream(&buf, &blen);
     if (!f)
-        passthru_fail("--asm-passthru: out of memory");
+        passthru_fail("-fasm-passthru: out of memory");
     fprintf(f, "void %s(%s) {\n", sym_name, n_ops ? "void **ops" : "void");
     fprintf(f, "#line %d ", node->tok->line_no);
     serialize_string_n(f, node->tok->file->name,
@@ -502,7 +502,7 @@ void cccc_default_asm_passthru(VirtualMachine *vm, Node *node) {
     reset_temp_regs();
 #else
     (void)node;
-    error("--asm-passthru is not supported on Windows");
+    error("-fasm-passthru is not supported on Windows");
 #endif
 }
 
@@ -520,7 +520,7 @@ void cc_asm_passthru_flush(VirtualMachine *vm) {
             continue;
         ff->func_ptr = dlsym(handle, ff->name);
         if (!ff->func_ptr)
-            error("--asm-passthru: dlsym failed: %s", dlerror());
+            error("-fasm-passthru: dlsym failed: %s", dlerror());
     }
     vm->compiler.asm_passthru_len = 0;
     if (vm->compiler.asm_passthru_src)

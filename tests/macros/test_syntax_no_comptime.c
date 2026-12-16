@@ -1,6 +1,6 @@
 // EXPECT_COMPILE_ERROR
-// CCCC_FLAGS: --no-comptime
-// CCCC_EXPECT_STDERR: 'swap' is a syntax macro and --no-comptime is set
+// CCCC_FLAGS: -fno-comptime
+// CCCC_EXPECT_STDERR: 'swap' is a syntax macro and -fno-comptime is set
 // A use needs the comptime pass.
 
 [[cccc::comptime(syntax("swap"))]]

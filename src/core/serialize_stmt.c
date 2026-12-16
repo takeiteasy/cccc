@@ -92,7 +92,7 @@ static void emit_deferred_nested_upvar_store(FILE *f, VirtualMachine *vm,
 
 // Writes `__asm__ [quals] ("tpl" : outs : ins : clobbers : labels)` without
 // indent or terminator. `writer` (if set) prints each operand expression;
-// --asm-passthru uses it to rebind operands to its thunk arguments.
+// -fasm-passthru uses it to rebind operands to its thunk arguments.
 void serialize_asm_stmt(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                         Node *node, AsmOperandWriter writer, void *ud) {
     fprintf(f, "__asm__");
@@ -644,7 +644,7 @@ void serialize_stmt(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
 
         case ND_ASM:
             // asm is the one construct deliberately emitted verbatim even
-            // though the VM does not execute it by default (--asm-passthru opts
+            // though the VM does not execute it by default (-fasm-passthru opts
             // into VM execution): there is no way to evaluate host assembly in
             // the VM, so native output hands it to the host compiler. See
             // native.md.

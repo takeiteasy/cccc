@@ -220,7 +220,7 @@ void serialize_native_accessor_shims(FILE *f, Obj *prog) {
 // literals at guest compile time, and Darwin has no <threads.h>.
 //
 // Each function is a near-verbatim port of its VM cfunc in
-// src/stdlib/pthread.c, minus the GIL and --thread-safety bookkeeping. The
+// src/stdlib/pthread.c, minus the GIL and -fthread-safety bookkeeping. The
 // exception is lazy mtx_t/cnd_t allocation: ensure_mtx/ensure_cond are
 // check-then-malloc-then-store, safe only because the GIL serializes every
 // VM cfunc call. Two native threads racing that check could each store their

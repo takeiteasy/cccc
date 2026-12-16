@@ -32,7 +32,7 @@ error: comptime call to 'fopen' denied (class fs); pass --comptime-allow=fs
 
 A host global the program declares as `extern` is checked by name like a function: `stdin`, `stdout` and `stderr` are safe.
 
-A function that no class lists (for example one bound from a shared library with `extern`, or an `asm` statement under `--asm-passthru`) is denied until `--comptime-allow=all`.
+A function that no class lists (for example one bound from a shared library with `extern`, or an `asm` statement under `-fasm-passthru`) is denied until `--comptime-allow=all`.
 
 ## Example: reading host state at comptime
 

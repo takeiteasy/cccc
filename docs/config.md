@@ -29,14 +29,14 @@ Options apply in the order user, project, command line. A single-value option ta
 |---|---|
 | `key = "value"` | `--key=value`, or `-Kvalue` for a one-letter key |
 | `max-errors = 5` | an integer is passed as its decimal text |
-| `openmp = true` | a flag; `false` leaves it off |
+| `thread-safety = true` | a flag; `false` leaves it off. A `-f` flag is passed as `-fNAME` |
 | `D = ["A=1", "B(x,y)=2"]` | a list key takes an array, one option per item; `D` and `U` take function-like macros |
 | `D = "A=1"` | a list key also takes a single string |
 | `plugin-opt = ["k=a,b"]` | values are passed as written; commas and parentheses need no escaping |
 | `I = "include"` | a relative path is taken from the config file's directory, so it works from any subdirectory |
 | `# note` | comment |
 
-A key is any long option name, or a one-letter option such as `D`, `I`, `W`, `f`. List keys are `D`, `U`, `I`, `library`, `library-path`, `W`, `f`, `comptime-allow`, `ffi-allow`, `ffi-deny`, `watch-path`, `watch-ignore`, `plugin` and `plugin-opt`. Any other key takes one value.
+A key is any long option name, a one-letter option such as `D`, `I`, `W`, or the name of a `-f` flag (`thread-safety = true` is `-fthread-safety`). List keys are `D`, `U`, `I`, `library`, `library-path`, `W`, `comptime-allow`, `ffi-allow`, `ffi-deny`, `watch-path`, `watch-ignore`, `plugin` and `plugin-opt`. Any other key takes one value.
 
 Relative values of `include-path`, `library-path`, `out`, `deps-file`, `url-cache-dir` and `watch-path` are resolved against the file's directory; command-line paths stay relative to where you run cccc.
 
@@ -64,7 +64,7 @@ A project's commands are a [trust](#trust) grant, recorded as `commands.bench=ru
 
 | Class | Options | Rule |
 |---|---|---|
-| Free | `std`, `D`, `U`, `I`, `W`, `f`, `thread-safety`, `ffi-deny`, `disable-ffi`, `sandbox`, `test-timeout`, `max-errors`, ... | always applied |
+| Free | `std`, `D`, `U`, `I`, `W`, `thread-safety`, `ffi-deny`, `disable-ffi`, `sandbox`, `test-timeout`, `max-errors`, ... | always applied |
 | Trust | `comptime-allow`, `ffi-allow`, `asm-passthru`, `allow-url`, `library`, `library-path`, `plugin`, `out`, `deps-file`, `url-cache-dir`, `assembly`, `sandbox-read`, `sandbox-exec` | applied from the user file; from a project file only once approved |
 | User config only | `trust-hash` | applied from the user file and the command line; an error in a project file |
 | Command line only | `help`, `version`, `watch`, `entry`, `emit`, `json`, `trust`, `untrust`, `show-config`, `no-config` | an error in a config |

@@ -263,7 +263,7 @@ The `FMADD3`/`FMSUB3`/`FNMSUB3` family replaces a multiply feeding an add or sub
 | `FADD3` | `fregs[rd] = fregs[rs1] + fregs[rs2]` (f64) |
 | `FSUB3` | `fregs[rd] = fregs[rs1] - fregs[rs2]` (f64) |
 | `FMUL3` | `fregs[rd] = fregs[rs1] * fregs[rs2]` (f64) |
-| `FDIV3` | `fregs[rd] = fregs[rs1] / fregs[rs2]` (f64; IEEE-754 semantics -- finite/0.0 is a correctly-signed infinity, 0.0/0.0 is NaN, neither is UB; traps only under the opt-in `--trap-fp-divzero`) |
+| `FDIV3` | `fregs[rd] = fregs[rs1] / fregs[rs2]` (f64; IEEE-754 semantics -- finite/0.0 is a correctly-signed infinity, 0.0/0.0 is NaN, neither is UB; traps only under the opt-in `-ftrap-fp-divzero`) |
 | `FMOV3` | `fregs[rd] = fregs[rs1]` (f64) |
 | `FNEG3` | `fregs[rd] = -fregs[rs1]` (f64) |
 | `FMADD3` / `FMADD3_F32` | `fregs[rd] = fregs[rs1] + fregs[rs2] * fregs[rs3]` |

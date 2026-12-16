@@ -68,7 +68,7 @@ See [build-recipes.md](build-recipes.md#build-recipes-in-a-program-file) and [te
 
 | Option | In native modes |
 |---|---|
-| `-0`..`-3`, `--safety=`, `-V`, `-T`, `--trap-fp-divzero`, `--vm-profile`, `-d`, `--watch` | Errors on the command line, naming `cccc run`; skipped when they come from `.cccc.toml`[^vmopts] |
+| `-0`..`-3`, `--safety=`, `-fno-vm-heap`, `-fthread-safety`, `-ftrap-fp-divzero`, `--vm-profile`, `-d`, `--watch` | Errors on the command line, naming `cccc run`; skipped when they come from `.cccc.toml`[^vmopts] |
 
 System headers and URL includes work as described in [headers.md](headers.md) and [headers-native.md](headers-native.md).
 

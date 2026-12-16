@@ -7,6 +7,16 @@
 extern const struct option cccc_long_options[];
 extern const char *const   cccc_optstring;
 
+// The -fNAME flags: -fms-extensions, -fno-comptime, ...
+struct cccc_f_flag {
+    const char *name;
+    int         code;
+};
+extern const struct cccc_f_flag cccc_f_flags[];
+
+// The dispatch code of -fNAME, or 0 when there is no such flag.
+int cccc_f_flag_code(const char *name);
+
 // Whether an option may appear in a config file.
 typedef enum {
     CFG_FREE,  // applies from any config

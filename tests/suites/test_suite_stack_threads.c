@@ -349,7 +349,7 @@ int test_frame_params_threads(void) {
 
 // [from test_thread_safety_double_lock]
 // Thread safety: double-lock detection → DEADLOCK on stderr (exit 42).
-[[cccc::test(return = 42, flags = "--thread-safety",
+[[cccc::test(return = 42, flags = "-fthread-safety",
                     expect_stderr = "DEADLOCK")]]
 int test_thread_safety_double_lock(void) {
     static mtx_t ts_m;
@@ -372,7 +372,7 @@ int test_thread_safety_double_lock(void) {
 
 // [from test_thread_safety_lock_order]
 // Thread safety: lock-order inversion → LOCK ORDER on stderr (exit 42).
-[[cccc::test(return = 42, flags = "--thread-safety",
+[[cccc::test(return = 42, flags = "-fthread-safety",
                     expect_stderr = "LOCK ORDER")]]
 int test_thread_safety_lock_order(void) {
     static mtx_t ts_l1, ts_l2;
@@ -409,7 +409,7 @@ int test_thread_safety_lock_order(void) {
 // [from test_thread_safety_race]
 // Thread safety: unsynchronized shared-counter race → DATA RACE DETECTED (exit
 // 42).
-[[cccc::test(return = 42, flags = "--thread-safety",
+[[cccc::test(return = 42, flags = "-fthread-safety",
                     expect_stderr = "DATA RACE DETECTED")]]
 int test_thread_safety_race(void) {
     static int *ts_shared;
@@ -434,7 +434,7 @@ int test_thread_safety_race(void) {
 // Thread safety: mixed atomic/non-atomic access → MIXED ATOMIC/NON-ATOMIC (exit
 // 42).
 #include <stdatomic.h>
-[[cccc::test(return = 42, flags = "--thread-safety",
+[[cccc::test(return = 42, flags = "-fthread-safety",
                     expect_stderr = "MIXED ATOMIC/NON-ATOMIC ACCESS DETECTED")]]
 int test_thread_safety_atomic_mix_runtime(void) {
     static _Atomic int ts_shared_at = 0;

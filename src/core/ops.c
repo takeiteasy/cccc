@@ -981,7 +981,7 @@ static inline int op_FDIV3_fn(VirtualMachine *vm) {
     // IEEE-754 finite/0.0 is well-defined (a correctly-signed infinity,
     // raising FE_DIVBYZERO) and 0.0/0.0 is NaN (raising FE_INVALID) --
     // neither is UB, unlike integer division by zero, so this is a plain
-    // divide by default (#773). --trap-fp-divzero opts back into the old
+    // divide by default (#773). -ftrap-fp-divzero opts back into the old
     // abort-on-any-zero-divisor behavior for debugging.
     if ((vm->flags & CCCC_TRAP_FP_DIVZERO) &&
         cccc_freg_get_f64(vm, rs2) == 0.0) {

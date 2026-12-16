@@ -51,7 +51,7 @@ cccc run --prelude config.h --prelude-std stdio.h main.c util.c
   paths, not beside the input.
 - `--emit=preprocessed` shows its contents; `--emit=expanded` and a native build keep the `#include` line, with a
   header found in the working directory written as a full path.
-- Prelude headers cannot be combined with `cccc build` or `--no-preprocess`.
+- Prelude headers cannot be combined with `cccc build` or `-fno-preprocess`.
 
 ## Related
 

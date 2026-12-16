@@ -1,6 +1,6 @@
 # Threads and Floating-Point Traps
 
-Safety with threads, `--thread-safety` diagnostics and `--trap-fp-divzero`.
+Safety with threads, `-fthread-safety` diagnostics and `-ftrap-fp-divzero`.
 
 ## Threads
 
@@ -12,7 +12,7 @@ The VM runs one guest thread at a time under a global lock ([threading.md](threa
 | Dangling-pointer and CFI bookkeeping | Per thread. A pointer escaping across threads (a worker's local address used by another thread after the worker exits) is not detected |
 | Heap checks | Shared: a block freed by one thread is a freed block to every thread |
 
-## `--thread-safety`
+## `-fthread-safety`
 
 Off by default and not part of any level.
 
@@ -28,4 +28,4 @@ Mixed-access detection is forward-only: the atomic access must come first.
 
 ## Floating-point traps
 
-Float division follows IEEE 754: a finite value over `0.0` is an infinity and `0.0/0.0` is NaN, neither undefined behaviour, so no level traps them. `--trap-fp-divzero` aborts on a zero divisor with the `DIVISION BY ZERO` report.
+Float division follows IEEE 754: a finite value over `0.0` is an infinity and `0.0/0.0` is NaN, neither undefined behaviour, so no level traps them. `-ftrap-fp-divzero` aborts on a zero divisor with the `DIVISION BY ZERO` report.

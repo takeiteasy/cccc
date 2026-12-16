@@ -1,6 +1,6 @@
 // EXPECT_COMPILE_ERROR
-// CCCC_FLAGS: --no-comptime
-// CCCC_EXPECT_STDERR: 'one' is a reader and --no-comptime is set
+// CCCC_FLAGS: -fno-comptime
+// CCCC_EXPECT_STDERR: 'one' is a reader and -fno-comptime is set
 
 [[cccc::comptime(reader("one"))]]
 Token *one(const char *text, Reader *r) {

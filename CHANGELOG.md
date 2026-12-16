@@ -13,6 +13,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 - Removed: `-O`/`--optimize` (and `__OPTIMIZE__` from the VM), `-g`/`--debug-info`, `-s`/`--strip`, `--link-arg`, `-x`, `-P` and `-C`; pass host flags after `--`.
 
+- Changed: boolean switches are `-fNAME` flags: `-fms-extensions`, `-fno-comptime`, `-fno-stdlib`, `-fno-preprocess`, `-fasm-passthru`, `-fno-vm-heap`, `-fthread-safety` and `-ftrap-fp-divzero` replace `--no-comptime`, `--no-stdlib`, `-X`/`--no-preprocess`, `-A`/`--asm-passthru`, `-V`/`--no-vm-heap`, `-T`/`--thread-safety` and `--trap-fp-divzero`. `.cccc.toml` keeps the bare names (`thread-safety = true`), `UnitOption` and a test's `flags=` take the `-f` spelling.
+
 - Changed: `cccc -h` lists the commands and the options of a bare compile, and `cccc run -h`, `test -h`, `debug -h`, `build -h` and `repl -h` list only the options that command takes. The URL options have a section of their own, and an option error prints a one-line hint instead of the whole help.
 
 - Removed: `--build`, `-b` and the `--build-NAME` options. `cccc build FILE [targets] [options]` is the only way to run a build script; `--build-target=app --build-jobs=8` is `app -j8` after the file, and `.cccc.toml` no longer takes `build-*` keys.

@@ -90,5 +90,5 @@ The last write to a key wins. An explicit `-N` or `--safety=` on the command lin
 | [safety-type-checks.md](safety-type-checks.md) | Effective types, uninitialised reads |
 | [safety-overflow.md](safety-overflow.md) | Integer overflow, format strings |
 | [safety-dangling.md](safety-dangling.md) | Stack canaries, dangling pointers, stack use, CFI |
-| [safety-threads.md](safety-threads.md) | Safety with threads, `--thread-safety`, floating-point traps |
+| [safety-threads.md](safety-threads.md) | Safety with threads, `-fthread-safety`, floating-point traps |
 | [vm-opcodes-safety.md](vm-opcodes-safety.md) | The safety opcodes |

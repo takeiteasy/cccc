@@ -18,7 +18,7 @@ Grants come from the command line or from a config you approved. Source code, at
 | Path | Needs | Notes |
 |---|---|---|
 | Comptime `fopen`, `system`, `getenv`, `dlopen`, … | `--comptime-allow=fs,process,dlopen` | See [comptime-policy.md](comptime-policy.md) |
-| `asm` statements under `--asm-passthru` | `--comptime-allow=all` at comptime | Thunks run host assembly |
+| `asm` statements under `-fasm-passthru` | `--comptime-allow=all` at comptime | Thunks run host assembly |
 | `#include`/`#embed <https://…>` | `--allow-url` | A URL already in the cache resolves without it; `__has_include` never downloads without it |
 | `dlopen` in the running program | Not being under `--disable-ffi` | `--disable-ffi` makes it return `NULL` |
 | `#pragma cccc link(lib)`, `-l` | Nothing | Loaded when the program runs, never while compiling (a native build, `--emit=expanded`, `--emit=preprocessed`) |
@@ -43,7 +43,7 @@ The allowlist prevents accidents. It is not a sandbox:
 | Reading the inputs and their directories, the working directory, `-I`/`-L` paths, `--sandbox-read` paths, the cccc config, and the system and toolchain directories | Reading anything else, such as `~/.ssh` |
 | | Network access |
 | Writing the `-o` directory (or the working directory when `-o` is omitted in a compile mode), `--deps-file`, `--url-cache-dir`, `--out-dir`, `--cache`, `/tmp` and `$TMPDIR` | Writing anywhere else |
-| Running cccc itself, the `--sandbox-exec` programs and, in a native build, `cccc build` and `--asm-passthru` runs, the exact programs the host C compiler runs | Running anything else, including the C compiler in every other run |
+| Running cccc itself, the `--sandbox-exec` programs and, in a native build, `cccc build` and `-fasm-passthru` runs, the exact programs the host C compiler runs | Running anything else, including the C compiler in every other run |
 
 ```sh
 cccc run --sandbox prog.c                          # compile and run, confined

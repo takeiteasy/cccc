@@ -1543,7 +1543,7 @@ static void expand_use(Expander *x, SyntaxReg *reg, Token **prev,
     Token          *site = copy_token_alone(vm, use);
     const char     *what = cc_syntax_what(reg);
     if (vm->compiler.no_comptime)
-        error_tok(vm, site, "'%s' is a %s and --no-comptime is set", reg->name,
+        error_tok(vm, site, "'%s' is a %s and -fno-comptime is set", reg->name,
                   what);
 
     int depth = 0;

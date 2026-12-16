@@ -447,7 +447,7 @@ static Obj *fpclass_function(VirtualMachine *vm, FpClass row, FpWidth width) {
     if (found && ((VarScope *)found)->var)
         return ((VarScope *)found)->var;
 
-    register_fpclass_functions(vm); // there even under --no-stdlib
+    register_fpclass_functions(vm); // there even under -fno-stdlib
     Type *ty   = func_type(vm, ty_int);
     ty->params = copy_type(vm, fpclass_type(width));
     if (row >= FPC_ISEQSIG)

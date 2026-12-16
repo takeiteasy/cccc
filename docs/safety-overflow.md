@@ -9,7 +9,7 @@ int x = 2147483647;
 x += 1;           // INTEGER OVERFLOW
 ```
 
-Unsigned arithmetic wraps by definition and is never reported. Floating-point division by zero follows IEEE 754 unless [`--trap-fp-divzero`](safety-threads.md#floating-point-traps) is given.
+Unsigned arithmetic wraps by definition and is never reported. Floating-point division by zero follows IEEE 754 unless [`-ftrap-fp-divzero`](safety-threads.md#floating-point-traps) is given.
 
 ## Format strings
 

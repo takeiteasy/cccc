@@ -3,7 +3,7 @@
 // CCCC_REJECT_STDOUT: unsupported expr kind
 //
 // `asm(...)` is the one construct deliberately emitted verbatim even though
-// the VM does not execute it by default (`--asm-passthru` opts into VM
+// the VM does not execute it by default (`-fasm-passthru` opts into VM
 // execution via the native CC + FFI). Every other node kind is serialized to
 // match VM behaviour; this one cannot be, because there is no way to
 // evaluate host assembly inside the VM at all. Native output therefore hands

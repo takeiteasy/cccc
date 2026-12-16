@@ -61,6 +61,8 @@ static void test_every_option_has_a_class(void) {
                   "--%s and -%c have different classes", name, val);
         }
     }
+    for (const struct cccc_f_flag *f = cccc_f_flags; f->name; f++)
+        CHECK(cccc_config_class(f->name) >= 0, "-f%s has no class", f->name);
     for (const char *p = cccc_optstring; *p; p++) {
         if (*p == ':')
             continue;
@@ -263,12 +265,12 @@ static void test_values(const char *proj) {
 
     write_file(proj, ".cccc.toml", "trap-fp-divzero = true\n");
     r = RUN(proj, "--show-config", "answer.c");
-    CHECK(strstr(r.out, "options: --trap-fp-divzero"), "a true flag: %s",
+    CHECK(strstr(r.out, "options: -ftrap-fp-divzero"), "a true flag: %s",
           r.out);
 
     write_file(proj, ".cccc.toml", "trap-fp-divzero = false\n");
     r = RUN(proj, "--show-config", "answer.c");
-    CHECK(!strstr(r.out, "--trap-fp-divzero"), "a false flag adds nothing: %s",
+    CHECK(!strstr(r.out, "-ftrap-fp-divzero"), "a false flag adds nothing: %s",
           r.out);
 
     char g[PATH_MAX + 32];

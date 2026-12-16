@@ -28,7 +28,7 @@ typedef struct CcUnit {
 void        cccc_plugin_opt_add(const char *kv);
 const char *cccc_plugin_opt_get(const char *key); // the last value, or NULL
 
-// The VM flag options (-0..-3, --safety=, -T, --trap-fp-divzero) shared by the
+// The VM flag options (-0..-3, --safety=, -fthread-safety, -ftrap-fp-divzero) shared by the
 // command line and UnitOption. Sets *flags and *named; false (with `bad`
 // filled) for an unknown safety detector or an option it does not cover.
 bool cccc_vm_flag_option(int opt, const char *arg, uint32_t *flags,

@@ -1,6 +1,6 @@
-// CCCC_FLAGS: --asm-passthru
+// CCCC_FLAGS: -fasm-passthru
 //
-// --asm-passthru passes extended-asm operands to the host by address:
+// -fasm-passthru passes extended-asm operands to the host by address:
 // outputs, read-write, inputs, constants, memory, floating point, pointers.
 
 #if defined(__aarch64__)

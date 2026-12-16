@@ -42,7 +42,7 @@ The floating-point register file (`fregs[32]`) uses the **same indices** and sto
 | **Text** | Upward | Bytecode instructions (`InstrWord`, 32-bit words) |
 | **Data** | Upward | Global variables, string literals, static initialisers |
 | **Stack** | Downward | Activation records, locals, spilled arguments |
-| **Heap** | Upward | `malloc` / `free` when the VM heap allocator is active (the default; `-V`/`--no-vm-heap` routes it to the host allocator) |
+| **Heap** | Upward | `malloc` / `free` when the VM heap allocator is active (the default; `-fno-vm-heap` routes it to the host allocator) |
 | **TLS** | Upward | Per-thread copy of thread-local (`_Thread_local` / `__thread`) variables |
 
 All segments are reserved upfront as large virtual ranges and committed in `poolsize` chunks (default 256 KiB elements, max 64 MiB elements).  This gives the VM stable base pointers while keeping resident memory modest.

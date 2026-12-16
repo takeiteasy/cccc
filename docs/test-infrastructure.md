@@ -157,13 +157,13 @@ valgrind error that is not a leak (an uninitialised read) is labelled
 the pass because `error()` exits without teardown. cccc frees its own
 exit-time state through `free_compiler_exit_state` in `src/cccc/main.c`.
 
-Guest `malloc` is made visible to the tool with `-V`, except for tests that
-use `--testing`, `-V`, or carry `CCCC_LEAKS_KEEP_VM_HEAP`.
+Guest `malloc` is made visible to the tool with `-fno-vm-heap`, except for tests that
+use `--testing`, `-fno-vm-heap`, or carry `CCCC_LEAKS_KEEP_VM_HEAP`.
 
 | Directive | Effect |
 |---|---|
 | `CCCC_EXPECT_LEAK[: reason]` | a leak is not a failure (a deliberate one, a known compiler leak, or one inside the host libc) |
-| `CCCC_LEAKS_KEEP_VM_HEAP` | do not inject `-V` (the test needs the VM heap) |
+| `CCCC_LEAKS_KEEP_VM_HEAP` | do not inject `-fno-vm-heap` (the test needs the VM heap) |
 | `CCCC_LEAKS_SKIP: reason` | left out of the pass; the reason cites the open ticket for a known compiler bug, or names what cccc cannot follow (a guest fork) or what the leak tool reports in the host libc |
 
 A suite takes `CCCC_LEAKS_SKIP` in its header like the other two lines.

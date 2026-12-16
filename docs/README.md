@@ -40,12 +40,12 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 
 | Guide | Covers |
 |---|---|
-| [vm-heap.md](vm-heap.md) | The VM heap, `alloca`/VLA reclamation, `-V` |
+| [vm-heap.md](vm-heap.md) | The VM heap, `alloca`/VLA reclamation, `-fno-vm-heap` |
 | [ffi.md](ffi.md) | `--ffi-allow`, `--ffi-deny`, `--disable-ffi`, FFI error handling |
 | [ffi-callbacks.md](ffi-callbacks.md) | Passing your functions to host libraries as callbacks |
 | [safety.md](safety.md) | *hub* — `-0`..`-3`, `--safety=`, `--test-run`, the detectors |
 | [warnings.md](warnings.md) | `-W` categories, `-Werror`, pragma suppression |
-| [threading.md](threading.md) | Threads, the global lock, `--thread-safety`, `<threads.h>`, atomics |
+| [threading.md](threading.md) | Threads, the global lock, `-fthread-safety`, `<threads.h>`, atomics |
 
 **Native output and headers**
 
@@ -53,7 +53,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 |---|---|
 | [native.md](native.md) | a native build: lowering to portable C and handing it to a host compiler |
 | [headers.md](headers.md) | *hub* — `#include` resolution, system headers, host-header hand-off |
-| [inline-asm.md](inline-asm.md) | Inline `asm` in the VM, `--asm-passthru`, native hand-off |
+| [inline-asm.md](inline-asm.md) | Inline `asm` in the VM, `-fasm-passthru`, native hand-off |
 
 **Parallel code**
 

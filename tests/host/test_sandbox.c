@@ -287,14 +287,14 @@ int main(void) {
         failed = 1;
     }
 
-    // --asm-passthru builds a thunk with the host cc.
+    // -fasm-passthru builds a thunk with the host cc.
     char asm_c[PATH_MAX];
     snprintf(asm_c, sizeof asm_c, "%s/asm.c", indir);
     write_file(asm_c, "int main(void) { __asm__ volatile(\"nop\"); "
                       "return 42; }\n");
     if (run("%s run -A %s >/dev/null 2>&1", cccc, asm_c) == 42 &&
         run("%s run --sandbox -A %s >/dev/null 2>&1", cccc, asm_c) != 42) {
-        fprintf(stderr, "FAIL: --asm-passthru under --sandbox\n");
+        fprintf(stderr, "FAIL: -fasm-passthru under --sandbox\n");
         failed = 1;
     }
 

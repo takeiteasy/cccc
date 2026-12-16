@@ -2,7 +2,7 @@
 // float division by zero. Unlike integer division by zero (genuinely UB),
 // IEEE-754 finite/0.0 is well-defined (a correctly-signed infinity,
 // raising FE_DIVBYZERO) and 0.0/0.0 is NaN (raising FE_INVALID) -- neither
-// is UB, so plain IEEE division is now the default (no --trap-fp-divzero).
+// is UB, so plain IEEE division is now the default (no -ftrap-fp-divzero).
 #include <fenv.h>
 
 int main(void) {

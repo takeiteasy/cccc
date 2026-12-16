@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -V
+// CCCC_FLAGS: -fno-vm-heap
 // Comptime allocations stay usable when -V turns the VM heap off for the program.
 #pragma cccc comptime begin
 #include <stdlib.h>

@@ -568,9 +568,9 @@ static const struct {
     const char *name;
 } ignored_vm_flag_names[] = {
     {CCCC_ENABLE_DEBUGGER, "--debug"},
-    {CCCC_THREAD_SAFETY, "--thread-safety"},
+    {CCCC_THREAD_SAFETY, "-fthread-safety"},
     {CCCC_NO_DEBUG_ON_CRASH, "--no-debug-on-crash"},
-    {CCCC_TRAP_FP_DIVZERO, "--trap-fp-divzero"},
+    {CCCC_TRAP_FP_DIVZERO, "-ftrap-fp-divzero"},
 };
 
 // A VM-only option typed on the command line (not from a config file).
@@ -691,7 +691,7 @@ int main(int argc, const char *argv[]) {
     uint32_t flags = CCCC_VM_HEAP; // CCCCFlags bitfield for runtime features;
                                    // VM heap is on by default (#665)
     bool vm_heap_disable_requested =
-        false; // True if -V/--no-vm-heap was passed (now toggles the heap off)
+        false; // True if -fno-vm-heap was passed (now toggles the heap off)
                // (#665)
     uint32_t cli_flags_mask = 0; // Safety bits named on the command line; they
                                  // win over #pragma cccc config
@@ -740,7 +740,7 @@ int main(int argc, const char *argv[]) {
     int    repl_mode             = 0;  // cccc repl
     char **preludes              = NULL; // --prelude[-std], as #include
     int    preludes_count        = 0;
-    int asm_passthru                      = 0;    // --asm-passthru
+    int asm_passthru                      = 0;    // -fasm-passthru
     const char  *std_arg                  = NULL; // --std=<standard>
     const char **ffi_allow_args           = NULL;
     int          ffi_allow_args_count     = 0;
@@ -761,7 +761,7 @@ int main(int argc, const char *argv[]) {
         COMPILE_NATIVE,
         COMPILE_GENERATED
     } compile_format            = COMPILE_NONE;
-    int no_comptime             = 0; // --no-comptime / -C
+    int no_comptime             = 0; // -fno-comptime
     bool ms_extensions          = false;
     int         testing_mode  = 0; // cccc test
     const char *test_only_opt = NULL; // last test-only option on the command line
@@ -893,6 +893,13 @@ int main(int argc, const char *argv[]) {
     opterr = 0; // we'll handle errors explicitly
     while ((opt = getopt_long(getopt_argc, (char *const *)argv, optstring,
                               long_options, NULL)) != -1) {
+        if (opt == 'f') { // -fNAME dispatches as the option it names
+            opt = cccc_f_flag_code(optarg);
+            if (!opt) {
+                fprintf(stderr, "error: unknown option -f%s\n", optarg);
+                usage(argv[0], 1);
+            }
+        }
         switch (opt) {
             case 'h':
                 usage(argv[0], 0);
@@ -950,8 +957,8 @@ int main(int argc, const char *argv[]) {
                 undefs = realloc(undefs, sizeof(*undefs) * (undefs_count + 1));
                 undefs[undefs_count++] = strdup(optarg);
                 break;
-            case 'T': // --thread-safety
-                NOTE_VM_ONLY("-T");
+            case 'T': // -fthread-safety
+                NOTE_VM_ONLY("-fthread-safety");
                 cccc_vm_flag_option(opt, NULL, &flags, &cli_flags_mask, NULL, 0);
                 break;
             case '0':
@@ -973,24 +980,20 @@ int main(int argc, const char *argv[]) {
                 break;
             }
             case 'V':
-                NOTE_VM_ONLY("-V");
-                // VM heap is on by default; -V/--no-vm-heap toggles it off.
+                NOTE_VM_ONLY("-fno-vm-heap");
+                // VM heap is on by default; -fno-vm-heap toggles it off.
                 vm_heap_disable_requested = true;
                 break;
-            case 1165: // --no-comptime
+            case 1165: // -fno-comptime
                 no_comptime = 1;
                 break;
-            case 'X':
+            case 'X': // -fno-preprocess
                 skip_preprocess = 1;
                 break;
-            case 'f':
-                if (strcmp(optarg, "ms-extensions")) {
-                    fprintf(stderr, "error: unknown option -f%s\n", optarg);
-                    usage(argv[0], 1);
-                }
+            case 1171: // -fms-extensions
                 ms_extensions = true;
                 break;
-            case 1163: // --no-stdlib
+            case 1163: // -fno-stdlib
                 skip_stdlib = 1;
                 break;
             case 'j':
@@ -1180,8 +1183,8 @@ int main(int argc, const char *argv[]) {
                 ffi_errors_fatal  = 1;
                 flags            |= CCCC_FFI_ERRORS_FATAL;
                 break;
-            case 1116: // --trap-fp-divzero
-                NOTE_VM_ONLY("--trap-fp-divzero");
+            case 1116: // -ftrap-fp-divzero
+                NOTE_VM_ONLY("-ftrap-fp-divzero");
                 cccc_vm_flag_option(opt, NULL, &flags, &cli_flags_mask, NULL, 0);
                 break;
             case 1024:
@@ -1192,7 +1195,7 @@ int main(int argc, const char *argv[]) {
                 vm_profile      = 1;
                 vm_profile_text = 1;
                 break;
-            case 'A':  // --asm-passthru
+            case 'A':  // -fasm-passthru
                 asm_passthru = 1;
                 break;
             case 1160: // --native
@@ -1360,7 +1363,7 @@ int main(int argc, const char *argv[]) {
     // heap, need it.
     if (vm_heap_disable_requested) {
         if (flags & CCCC_VM_HEAP_TRIGGERS & ~(uint32_t)CCCC_VM_HEAP) {
-            fprintf(stderr, "error: -V/--no-vm-heap cannot be combined with "
+            fprintf(stderr, "error: -fno-vm-heap cannot be combined with "
                             "-1..-3 or a safety detector that needs the VM "
                             "heap (bounds, uaf, types, heap-canaries, leaks, "
                             "tagging)\n");
@@ -1531,7 +1534,7 @@ int main(int argc, const char *argv[]) {
     if (preludes_count && (build_mode || skip_preprocess)) {
         fprintf(stderr, "error: --prelude and --prelude-std cannot be combined "
                         "with %s\n",
-                build_mode ? "cccc build" : "--no-preprocess");
+                build_mode ? "cccc build" : "-fno-preprocess");
         usage(argv[0], 1);
     }
 
@@ -1889,7 +1892,7 @@ int main(int argc, const char *argv[]) {
     vm.compiler.allow_url = allow_url;
 
     vm.warnings_as_errors = warnings_as_errors;
-    // --thread-safety implicitly enables the discarded-qualifiers warning so
+    // -fthread-safety implicitly enables the discarded-qualifiers warning so
     // _Atomic cast stripping is diagnosed without requiring -Wall.
     if (flags & CCCC_THREAD_SAFETY)
         warnings |= CCCC_WARN_DISCARDED_QUALIFIERS;

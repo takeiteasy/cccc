@@ -99,7 +99,7 @@ int main(void) {
 |---|---|
 | **VM heap** | `malloc`/`free` on a VM-managed heap with double-free detection and `alloca`/VLA reclamation ([vm-heap.md](docs/vm-heap.md)) |
 | **VM safety** | `-0`..`-3` and `--safety=` turn on bounds, use-after-free, dangling-pointer, uninitialised-read, overflow, canary, leak, type and control-flow checks; `--test-run` smoke-tests a program before a native build ([safety.md](docs/safety.md)) |
-| **Thread checks** | Double-lock, lock-order, data-race and mixed atomic access diagnostics with `--thread-safety` ([threading.md](docs/threading.md#race-and-deadlock-checks)) |
+| **Thread checks** | Double-lock, lock-order, data-race and mixed atomic access diagnostics with `-fthread-safety` ([threading.md](docs/threading.md#race-and-deadlock-checks)) |
 | **Sandboxing** | `--sandbox` and comptime policy for untrusted code ([security.md](docs/security.md), [comptime-policy.md](docs/comptime-policy.md)) |
 
 ### Output
@@ -211,12 +211,12 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 
 | Guide | Covers |
 |---|---|
-| [vm-heap.md](docs/vm-heap.md) | The VM heap, `alloca`/VLA reclamation, `-V` |
+| [vm-heap.md](docs/vm-heap.md) | The VM heap, `alloca`/VLA reclamation, `-fno-vm-heap` |
 | [ffi.md](docs/ffi.md) | `--ffi-allow`, `--ffi-deny`, `--disable-ffi`, FFI error handling |
 | [ffi-callbacks.md](docs/ffi-callbacks.md) | Passing your functions to host libraries as callbacks |
 | [safety.md](docs/safety.md) | *hub* — `-0`..`-3`, `--safety=`, `--test-run`, the detectors |
 | [warnings.md](docs/warnings.md) | `-W` categories, `-Werror`, pragma suppression |
-| [threading.md](docs/threading.md) | Threads, the global lock, `--thread-safety`, `<threads.h>`, atomics |
+| [threading.md](docs/threading.md) | Threads, the global lock, `-fthread-safety`, `<threads.h>`, atomics |
 
 **Native output and headers**
 
@@ -224,7 +224,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 |---|---|
 | [native.md](docs/native.md) | a native build: lowering to portable C and handing it to a host compiler |
 | [headers.md](docs/headers.md) | *hub* — `#include` resolution, system headers, host-header hand-off |
-| [inline-asm.md](docs/inline-asm.md) | Inline `asm` in the VM, `--asm-passthru`, native hand-off |
+| [inline-asm.md](docs/inline-asm.md) | Inline `asm` in the VM, `-fasm-passthru`, native hand-off |
 
 **Parallel code**
 
@@ -288,10 +288,10 @@ Options:
   --prelude-std HEADER     #include <HEADER> ahead of each input
   --plugin NAME|FILE       Load a comptime add-on
   --plugin-opt K=V         A value for the add-on's PluginOption("K")
-  --no-comptime            Skip the comptime phase
-  --no-stdlib              Do not link the standard library
-  -X, --no-preprocess      Skip the preprocessor
-  -A, --asm-passthru       Compile asm("...") with the host compiler and call
+  -fno-comptime            Skip the comptime phase
+  -fno-stdlib              Do not link the standard library
+  -fno-preprocess          Skip the preprocessor
+  -fasm-passthru           Compile asm("...") with the host compiler and call
                            it over FFI
   -j, --json               Diagnostics and dumps as JSON
   -v, --verbose            Debug logging

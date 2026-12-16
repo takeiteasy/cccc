@@ -68,6 +68,19 @@ A bare compile that builds nothing (`--emit=ast`) and plain `cccc test` reject w
 
 `-c`, `-S`, `-o`, `-I`, `-D`, `-U`, `-L`, `-l` and `-w` mean what they do in `cc`, `-std=X` is `--std=X` and `-include` is `--prelude`. `-O`, `-g`, `-s` and `-x` are not options; pass them after `--`.
 
+## -f flags
+
+Boolean switches are `-fNAME`, as in `cc`:
+
+| Flag | Does |
+|---|---|
+| `-fms-extensions` | A tagged struct with no member name is a member |
+| `-fno-comptime`, `-fno-stdlib`, `-fno-preprocess` | Skip the comptime phase, the standard library, the preprocessor |
+| `-fasm-passthru` | Compile `asm` statements with the host compiler |
+| `-fno-vm-heap`, `-fthread-safety`, `-ftrap-fp-divzero` | [VM-only](#vm-only-options) switches |
+
+In `.cccc.toml` a flag is a key named without the `-f`: `thread-safety = true`.
+
 ## Help
 
 `cccc -h` lists the commands and the options of a bare compile. `cccc run -h`, `cccc test -h`, `cccc debug -h`, `cccc build -h` and `cccc repl -h` list the options that command takes.
@@ -84,7 +97,7 @@ error: -0..-3 is a VM option; use cccc run
 | Option | Does |
 |---|---|
 | `-0`..`-3`, `--safety=` | [Safety](safety.md) detectors |
-| `-V`, `-T`, `--trap-fp-divzero` | Host allocator, thread-safety diagnostics, FP divide trap |
+| `-fno-vm-heap`, `-fthread-safety`, `-ftrap-fp-divzero` | Host allocator, thread-safety diagnostics, FP divide trap |
 | `--vm-profile`, `-d` | Opcode profile, disassembly |
 | `--watch` and its options | [Hot reload](watch.md) |
 

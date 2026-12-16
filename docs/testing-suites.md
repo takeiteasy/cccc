@@ -147,7 +147,7 @@ Example:
 ```
 
 A directive can repeat; every line applies. `EXPECT_*_ERROR` may share a line
-with one following directive (`// EXPECT_RUNTIME_ERROR CCCC_FLAGS: --trap-fp-divzero`). A
+with one following directive (`// EXPECT_RUNTIME_ERROR CCCC_FLAGS: -ftrap-fp-divzero`). A
 test run under `cccc test` also passes on exit 0, and a test with `CCCC_EXPECT_STDOUT`
 on exit 0 or 42. A `cccc test` or `cccc build` test with `CCCC_EXPECT_STDERR`
 may exit non-zero.[^regex]

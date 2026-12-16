@@ -305,9 +305,9 @@ static int bare_only(const char *f) {
 
 // An option only the VM honours; a native build of the same test drops it.
 static int vm_only_flag(const char *f) {
-    static const char *const exact[] = {"-0", "-1", "-2", "-3", "-T", "-V",
-                                        "--thread-safety", "--no-vm-heap",
-                                        "--trap-fp-divzero", "--vm-profile"};
+    static const char *const exact[] = {"-0", "-1", "-2", "-3",
+                                        "-fthread-safety", "-fno-vm-heap",
+                                        "-ftrap-fp-divzero", "--vm-profile"};
     for (size_t i = 0; i < sizeof(exact) / sizeof(*exact); i++)
         if (!strcmp(f, exact[i]))
             return 1;
@@ -898,7 +898,7 @@ static int lint(char **files, int n) {
 // ---- --leaks ---------------------------------------------------------------
 
 static int uses_vm_heap(const Header *h) {
-    static const char *const flags[] = {"-V"};
+    static const char *const flags[] = {"-fno-vm-heap"};
     for (int i = 0; i < h->nflags; i++)
         for (size_t j = 0; j < sizeof(flags) / sizeof(*flags); j++)
             if (!strcmp(h->flags[i], flags[j]))
@@ -925,10 +925,10 @@ static int leak_pass(const Header *h, char *const *args, int timeout,
 #endif
     argv[n++] = args[0];
     int first = 1;
-    if (is_subcommand(args[1])) // -V belongs after the subcommand
+    if (is_subcommand(args[1])) // -fno-vm-heap belongs after the subcommand
         argv[n++] = args[first++];
     if (!h->testing && !h->leaks_keep_vm_heap && !uses_vm_heap(h))
-        argv[n++] = "-V";
+        argv[n++] = "-fno-vm-heap";
     for (int i = first; args[i]; i++)
         argv[n++] = args[i];
     argv[n]    = NULL;

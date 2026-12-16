@@ -13,7 +13,7 @@
 // array, constant-offset chain) the result is computed at compile time
 // (identical to __builtin_object_size).
 //
-// Runtime path, heap: uses the VM heap (-V / --no-vm-heap) so that malloc/
+// Runtime path, heap: uses the VM heap (-V / -fno-vm-heap) so that malloc/
 // calloc/realloc are routed through the MALC/CALC/REALC opcodes, which record
 // each block in the heap allocator.  DYNOBJSZ finds the block containing the
 // pointer (base or interior) and returns its requested size - offset.
@@ -33,7 +33,7 @@
 
 // ---------------------------------------------------------------------------
 // Static fold — same as __builtin_object_size for statically-known objects.
-// No -V/--no-vm-heap needed: these are resolved at compile time.
+// No -V/-fno-vm-heap needed: these are resolved at compile time.
 // ---------------------------------------------------------------------------
 
 [[cccc::test]]
@@ -91,7 +91,7 @@ void test_dynobj_static_struct_subobject(void) {
 
 // ---------------------------------------------------------------------------
 // Runtime heap sizing via DYNOBJSZ.
-// Requires the VM heap (i.e. no -V/--no-vm-heap) so malloc/calloc/realloc
+// Requires the VM heap (i.e. no -V/-fno-vm-heap) so malloc/calloc/realloc
 // go through MALC/CALC/REALC and the allocator records the block DYNOBJSZ
 // reads at runtime.
 // ---------------------------------------------------------------------------
@@ -305,7 +305,7 @@ void test_dynobj_fortify_style_heap(void) {
 // ---------------------------------------------------------------------------
 // alloca()/VLA buffers. They are blocks of the VM heap like malloc's, so they
 // resolve through the same path -- no new mechanism, just a regression lock
-// proving it. No -V/--no-vm-heap needed: ALCA always allocates from the VM
+// proving it. No -V/-fno-vm-heap needed: ALCA always allocates from the VM
 // heap.
 // ---------------------------------------------------------------------------
 
