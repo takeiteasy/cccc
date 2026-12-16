@@ -119,7 +119,7 @@ are rejected on the `cccc build` command line. (This is about the CLI flag
 that is unrelated.)
 
 A `CcccExecutable`/`CcccObject` child `cccc` also receives the build's own
-`--comptime-allow`, `--allow-url`, `--disable-ffi`, `--ffi-allow` and
+`--comptime-allow`, `--allow-url`, `-fno-ffi`, `--ffi-allow` and
 `--ffi-deny`, and never reads `.cccc.toml` files (`--no-config`).
 
 ### How `--std=` is handled

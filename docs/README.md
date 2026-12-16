@@ -41,7 +41,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | Guide | Covers |
 |---|---|
 | [vm-heap.md](vm-heap.md) | The VM heap, `alloca`/VLA reclamation, `-fno-vm-heap` |
-| [ffi.md](ffi.md) | `--ffi-allow`, `--ffi-deny`, `--disable-ffi`, FFI error handling |
+| [ffi.md](ffi.md) | `--ffi-allow`, `--ffi-deny`, `-fno-ffi`, FFI error handling |
 | [ffi-callbacks.md](ffi-callbacks.md) | Passing your functions to host libraries as callbacks |
 | [safety.md](safety.md) | *hub* — `-0`..`-3`, `--safety=`, `--test-run`, the detectors |
 | [warnings.md](warnings.md) | `-W` categories, `-Werror`, pragma suppression |

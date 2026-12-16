@@ -122,7 +122,7 @@ PC offset:  12
 ======================================
 ```
 
-## `--disable-ffi` — Disable all FFI calls
+## `-fno-ffi` — Disable all FFI calls
 
 - Completely blocks all foreign function calls at runtime
 - `dlopen` returns `NULL` and `dlerror()` reports the flag
@@ -145,12 +145,12 @@ int main() {
 ```
 
 ```bash
-$ ./cccc run --disable-ffi test_disable_ffi.c
+$ ./cccc run -fno-ffi test_disable_ffi.c
 
 ========== FFI SAFETY ERROR ==========
 Error type: FFI Disabled
 Function:   printf0
-Details:    All FFI calls are disabled via --disable-ffi
+Details:    All FFI calls are disabled via -fno-ffi
 PC offset:  12
 ======================================
 ```

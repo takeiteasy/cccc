@@ -13,9 +13,8 @@ The first word may name one. It owns the rest of the command line.
 | `cccc debug file.c... [-- args]` | Run under the interactive debugger ([debugger.md](debugger.md)) |
 | `cccc build file.c` | Run a build script ([build.md](build.md)); `cccc build` is a synonym |
 | `cccc repl` | Interactive prompt, no input file ([repl.md](repl.md)) |
-| `cccc --testing file.c...` | Run the `[[cccc::test]]` functions ([testing.md](testing.md)); a flag, not a subcommand |
 
-`cccc -` compiles standard input; `cccc run -` runs it.
+`cccc -` compiles standard input; `cccc run -` runs it. `cccc --testing file.c...` runs the `[[cccc::test]]` functions ([testing.md](testing.md)); it is a flag, so it also gates the commands above.
 
 ```sh
 cccc hello.c && ./a.out
@@ -79,7 +78,7 @@ Boolean switches are `-fNAME`, as in `cc`:
 | `-fms-extensions` | A tagged struct with no member name is a member |
 | `-fno-comptime`, `-fno-stdlib`, `-fno-preprocess` | Skip the comptime phase, the standard library, the preprocessor |
 | `-fasm-passthru` | Compile `asm` statements with the host compiler |
-| `-fno-vm-heap`, `-fthread-safety`, `-ftrap-fp-divzero` | [VM-only](#vm-only-options) switches |
+| `-fno-vm-heap`, `-fthread-safety`, `-ftrap-fp-divzero`, `-fno-ffi` | [VM-only](#vm-only-options) switches |
 
 In `.cccc.toml` a flag is a key named without the `-f`: `thread-safety = true`.
 

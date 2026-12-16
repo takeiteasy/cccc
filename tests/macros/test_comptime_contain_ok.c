@@ -1,5 +1,5 @@
 // CCCC_NATIVE_SKIP: -c=native rejects FFI policy options
-// CCCC_FLAGS: --disable-ffi
+// CCCC_FLAGS: -fno-ffi
 // Comptime reads and writes of VM memory and builtin results stay allowed.
 
 struct Pair { int a, b; };

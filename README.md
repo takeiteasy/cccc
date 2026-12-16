@@ -144,12 +144,13 @@ int main(void) { puts("hello"); return 0; }
 |---|---|
 | `cccc file.c` | Build a native executable with `cc` ([native.md](docs/native.md)) |
 | `cccc run file.c` | Run `main()` on the VM |
-| `cccc --testing file.c` | Run the `[[cccc::test]]` functions ([testing.md](docs/testing.md)) |
 | `cccc debug file.c` | Run under the debugger ([debugger.md](docs/debugger.md)) |
 | `cccc build file.c` | Run the `@build` recipes, or a build script's `main` ([build.md](docs/build.md)) |
 | `cccc repl` | Interactive prompt ([repl.md](docs/repl.md)) |
 
-All of them work on the same file: tests, build recipes and `main()` live side by side. `--testing` also gates the other commands: `cccc --testing file.c -o app` builds only if the tests pass. [cli.md](docs/cli.md) lists every option.
+All of them work on the same file: tests, build recipes and `main()` live side by side.
+
+`--testing` is a flag, not a command: `cccc --testing file.c` runs the `[[cccc::test]]` functions ([testing.md](docs/testing.md)), and next to a compile, `run`, `debug` or `build` it runs them first (`cccc --testing file.c -o app` builds only if the tests pass). [cli.md](docs/cli.md) lists every option.
 
 ### Compile-time code
 
@@ -212,7 +213,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | Guide | Covers |
 |---|---|
 | [vm-heap.md](docs/vm-heap.md) | The VM heap, `alloca`/VLA reclamation, `-fno-vm-heap` |
-| [ffi.md](docs/ffi.md) | `--ffi-allow`, `--ffi-deny`, `--disable-ffi`, FFI error handling |
+| [ffi.md](docs/ffi.md) | `--ffi-allow`, `--ffi-deny`, `-fno-ffi`, FFI error handling |
 | [ffi-callbacks.md](docs/ffi-callbacks.md) | Passing your functions to host libraries as callbacks |
 | [safety.md](docs/safety.md) | *hub* — `-0`..`-3`, `--safety=`, `--test-run`, the detectors |
 | [warnings.md](docs/warnings.md) | `-W` categories, `-Werror`, pragma suppression |
@@ -301,8 +302,6 @@ Compile:
                       --emit=expanded/lowered
   --test-run[=LEVEL]  Run the program under the VM first (none, basic,
                       standard or max, or 0-3); compile only if it runs clean
-  --no-emit-tests     Drop [[cccc::test]] bodies from a native build or
-                      lowered C
   -- WORDS            Words after -- go last on the host cc line (-O2, -g, -s,
                       -framework X, an object)
 
@@ -349,7 +348,7 @@ Safety (run, debug, --testing):
 FFI and capabilities:
   --ffi-allow=LIST       Allow only these native functions
   --ffi-deny=LIST        Deny these native functions
-  --disable-ffi          Block every native call
+  -fno-ffi               Block every native call
   --ffi-errors-fatal     Abort on an FFI policy violation
   --ffi-type-checking    Check registered FFI call arity
   --comptime-allow=LIST  Grant comptime fs, process, dlopen, thread or all

@@ -17,7 +17,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 - Removed: `-O`/`--optimize` (and `__OPTIMIZE__` from the VM), `-g`/`--debug-info`, `-s`/`--strip`, `--link-arg`, `-x`, `-P` and `-C`; pass host flags after `--`.
 
-- Changed: boolean switches are `-fNAME` flags: `-fms-extensions`, `-fno-comptime`, `-fno-stdlib`, `-fno-preprocess`, `-fasm-passthru`, `-fno-vm-heap`, `-fthread-safety` and `-ftrap-fp-divzero` replace `--no-comptime`, `--no-stdlib`, `-X`/`--no-preprocess`, `-A`/`--asm-passthru`, `-V`/`--no-vm-heap`, `-T`/`--thread-safety` and `--trap-fp-divzero`. `.cccc.toml` keeps the bare names (`thread-safety = true`), `UnitOption` and a test's `flags=` take the `-f` spelling.
+- Changed: boolean switches are `-fNAME` flags: `-fms-extensions`, `-fno-comptime`, `-fno-stdlib`, `-fno-preprocess`, `-fasm-passthru`, `-fno-vm-heap`, `-fthread-safety`, `-ftrap-fp-divzero` and `-fno-ffi` replace `--no-comptime`, `--no-stdlib`, `-X`/`--no-preprocess`, `-A`/`--asm-passthru`, `-V`/`--no-vm-heap`, `-T`/`--thread-safety`, `--trap-fp-divzero` and `--disable-ffi`. `.cccc.toml` keeps the bare names (`thread-safety = true`), `UnitOption` and a test's `flags=` take the `-f` spelling.
 
 - Changed: `cccc -h` lists the commands and the options of a bare compile, and `cccc run -h`, `test -h`, `debug -h`, `build -h` and `repl -h` list only the options that command takes. The URL options have a section of their own, and an option error prints a one-line hint instead of the whole help.
 

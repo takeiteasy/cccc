@@ -33,6 +33,7 @@ const struct cccc_f_flag cccc_f_flags[] = {
     {"asm-passthru", 'A'},
     {"no-vm-heap", 'V'},
     {"thread-safety", 'T'},
+    {"no-ffi", 1134},
     {"trap-fp-divzero", 1116},
     {0, 0}};
 
@@ -72,7 +73,6 @@ const struct option cccc_long_options[] = {
     {"std", required_argument, 0, 1166},
     {"ffi-allow", required_argument, 0, 1052},
     {"ffi-deny", required_argument, 0, 1053},
-    {"disable-ffi", no_argument, 0, 1134},
     {"comptime-allow", required_argument, 0, 1141},
     {"ffi-errors-fatal", no_argument, 0, 1055},
     {"ffi-type-checking", no_argument, 0, 1024},

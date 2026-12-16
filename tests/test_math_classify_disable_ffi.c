@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --disable-ffi
+// CCCC_FLAGS: -fno-ffi
 // CCCC_NATIVE_SKIP: VM FFI policy
 // CCCC_REJECT_STDOUT: FFI SAFETY ERROR
 

@@ -1,5 +1,5 @@
 // CCCC_NATIVE_SKIP: -c=native rejects FFI policy options
-// CCCC_FLAGS: --disable-ffi
+// CCCC_FLAGS: -fno-ffi
 // Builtin names come back as writable VM copies, and builtins work with FFI off.
 
 

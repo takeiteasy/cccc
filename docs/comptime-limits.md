@@ -51,7 +51,7 @@ Comptime code can read what libc returns, whichever way libc owns it:
 | libc's static buffer | A VM-heap copy | `getenv`, `localeconv`, `strerror`, `localtime` |
 | A buffer you free | A VM-heap copy, freed with `free` as usual | `strdup` |
 
-Compiler builtins (`__builtin_*`, `MakeFunction`, ...) stay callable under `--disable-ffi`; they return names and arrays as VM copies.
+Compiler builtins (`__builtin_*`, `MakeFunction`, ...) stay callable under `-fno-ffi`; they return names and arrays as VM copies.
 
 A fault the checks miss (a native `SIGSEGV`, `SIGBUS`, `SIGFPE`, `SIGILL` or `SIGABRT` inside a libc call) is also a compile error, with or without a terminal. cccc prints a host backtrace first:
 

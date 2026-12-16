@@ -36,7 +36,7 @@ script may call any native function without ceremony. Passing `--ffi-allow=a,b,c
 switches build mode into FFI allowlist mode — only the named C functions are
 callable. The builder API (`__builtin_build_*` / PascalCase macros) and the
 host-spawned `cc`/`ar`/`ld` are the build runtime itself and are always
-available regardless of `--ffi-allow`/`--ffi-deny`/`--disable-ffi`.
+available regardless of `--ffi-allow`/`--ffi-deny`/`-fno-ffi`.
 
 For gating which **tool executables** may be probed or run via `RunCustom`,
 use `--tool-allow` (see above).

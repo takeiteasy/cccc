@@ -160,7 +160,7 @@ long long cccc_rt_dlopen(VirtualMachine *vm, const char *path, int mode) {
         vm->comptime_hooks->enforce(vm, "dlopen");
     cccc_clear_dyn_error(vm);
     if (vm->disable_all_ffi) {
-        cccc_set_dyn_error(vm, "dlopen disabled by --disable-ffi");
+        cccc_set_dyn_error(vm, "dlopen disabled by -fno-ffi");
         return 0;
     }
 

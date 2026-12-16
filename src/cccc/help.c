@@ -194,7 +194,7 @@ static const Section sections[] = {
     SECTION("FFI and capabilities",
             {"--ffi-allow=LIST", "Allow only these native functions", VM},
             {"--ffi-deny=LIST", "Deny these native functions", VM},
-            {"--disable-ffi", "Block every native call", VM},
+            {"-fno-ffi", "Block every native call", VM},
             {"--ffi-errors-fatal", "Abort on an FFI policy violation", VM},
             {"--ffi-type-checking", "Check registered FFI call arity", VM},
             {"--comptime-allow=LIST",

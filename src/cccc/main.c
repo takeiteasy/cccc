@@ -1146,7 +1146,7 @@ int main(int argc, const char *argv[]) {
                             sizeof(*ffi_deny_args) * (ffi_deny_args_count + 1));
                 ffi_deny_args[ffi_deny_args_count++] = strdup(optarg);
                 break;
-            case 1134: // --disable-ffi
+            case 1134: // -fno-ffi
                 disable_all_ffi = 1;
                 break;
             case 1142: // --no-config, --show-config, --trust, --untrust:

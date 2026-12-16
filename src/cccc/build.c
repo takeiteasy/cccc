@@ -176,7 +176,7 @@ struct Builder {
     // target spawns this exact binary as its compiler; its content hash also
     // folds into that target's cache key so a rebuilt cccc invalidates.
     const char *cccc_self;
-    // Policy flags (--comptime-allow, --allow-url, --disable-ffi, --ffi-*) of
+    // Policy flags (--comptime-allow, --allow-url, -fno-ffi, --ffi-*) of
     // the cccc running the build, forwarded to every cccc child process.
     StringArray policy_args;
     uint64_t    cccc_self_hash; // fnv1a of cccc_self's bytes; 0 = not computed
@@ -2573,7 +2573,7 @@ static void collect_policy_args(StringArray *out, const VirtualMachine *vm) {
     if (vm->compiler.allow_url)
         strarray_push(out, xstrdup("--allow-url"));
     if (vm->disable_all_ffi)
-        strarray_push(out, xstrdup("--disable-ffi"));
+        strarray_push(out, xstrdup("-fno-ffi"));
     for (int i = 0; i < vm->ffi_allow_count; i++)
         strarray_push(out, format("--ffi-allow=%s", vm->ffi_allow_list[i]));
     for (int i = 0; i < vm->ffi_deny_count; i++)

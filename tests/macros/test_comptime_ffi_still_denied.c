@@ -1,7 +1,7 @@
 // CCCC_NATIVE_SKIP: -c=native rejects FFI policy options
-// CCCC_FLAGS: --disable-ffi
+// CCCC_FLAGS: -fno-ffi
 // CCCC_EXPECT_STDOUT: Error type: FFI Disabled
-// A libc call at comptime is still refused under --disable-ffi (it yields 0).
+// A libc call at comptime is still refused under -fno-ffi (it yields 0).
 #pragma cccc comptime begin
 #include <stdlib.h>
 #pragma cccc comptime end

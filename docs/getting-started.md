@@ -33,12 +33,13 @@ int main(void) { puts("hello"); return 0; }
 |---|---|
 | `cccc file.c` | Build a native executable with `cc` ([native.md](native.md)) |
 | `cccc run file.c` | Run `main()` on the VM |
-| `cccc --testing file.c` | Run the `[[cccc::test]]` functions ([testing.md](testing.md)) |
 | `cccc debug file.c` | Run under the debugger ([debugger.md](debugger.md)) |
 | `cccc build file.c` | Run the `@build` recipes, or a build script's `main` ([build.md](build.md)) |
 | `cccc repl` | Interactive prompt ([repl.md](repl.md)) |
 
-All of them work on the same file: tests, build recipes and `main()` live side by side. `--testing` also gates the other commands: `cccc --testing file.c -o app` builds only if the tests pass. [cli.md](cli.md) lists every option.
+All of them work on the same file: tests, build recipes and `main()` live side by side.
+
+`--testing` is a flag, not a command: `cccc --testing file.c` runs the `[[cccc::test]]` functions ([testing.md](testing.md)), and next to a compile, `run`, `debug` or `build` it runs them first (`cccc --testing file.c -o app` builds only if the tests pass). [cli.md](cli.md) lists every option.
 
 ## Compile-time code
 

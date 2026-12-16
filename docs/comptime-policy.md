@@ -91,6 +91,6 @@ cccc applies the line only after you approve it (`cccc --trust`, or `y` at the p
 
 ## Combining with the FFI flags
 
-At comptime a call must pass both the comptime classes and `--ffi-allow` / `--ffi-deny` / `--disable-ffi`. The FFI flags can only narrow what a class grants.
+At comptime a call must pass both the comptime classes and `--ffi-allow` / `--ffi-deny` / `-fno-ffi`. The FFI flags can only narrow what a class grants.
 
 The memory checks that bound what comptime code can touch are in [comptime-limits.md](comptime-limits.md). The policy is accident prevention, not isolation: compile untrusted code with `--sandbox` ([security.md](security.md)).

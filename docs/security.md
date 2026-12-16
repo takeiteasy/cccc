@@ -6,7 +6,7 @@ cccc runs code while it compiles. This page says what runs, who can allow what, 
 
 | Phase | Default | To widen it |
 |---|---|---|
-| Running your program | Unrestricted | `--disable-ffi`, `--ffi-allow`, `--ffi-deny` narrow it |
+| Running your program | Unrestricted | `-fno-ffi`, `--ffi-allow`, `--ffi-deny` narrow it |
 | `[[cccc::comptime]]` code | Safe libc only (strings, math, allocation) | `--comptime-allow=<classes>` |
 | Network downloads (`#include <https://…>`) | Off | `--allow-url` |
 | The whole process | Unconfined | `--sandbox` narrows it |
@@ -20,7 +20,7 @@ Grants come from the command line or from a config you approved. Source code, at
 | Comptime `fopen`, `system`, `getenv`, `dlopen`, … | `--comptime-allow=fs,process,dlopen` | See [comptime-policy.md](comptime-policy.md) |
 | `asm` statements under `-fasm-passthru` | `--comptime-allow=all` at comptime | Thunks run host assembly |
 | `#include`/`#embed <https://…>` | `--allow-url` | A URL already in the cache resolves without it; `__has_include` never downloads without it |
-| `dlopen` in the running program | Not being under `--disable-ffi` | `--disable-ffi` makes it return `NULL` |
+| `dlopen` in the running program | Not being under `-fno-ffi` | `-fno-ffi` makes it return `NULL` |
 | `#pragma cccc link(lib)`, `-l` | Nothing | Loaded when the program runs, never while compiling (a native build, `--emit=expanded`, `--emit=preprocessed`) |
 | `#embed "file"`, `#pragma cccc reader name "path"` | Nothing | A plain file read, like `#include` |
 | `--watch` | Nothing extra | Restarts cccc with the same arguments, so the same policy applies |

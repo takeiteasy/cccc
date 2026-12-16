@@ -3373,13 +3373,13 @@ static int cccc_handle_ffi_policy_error(VirtualMachine *vm, const char *kind,
     return vm->ffi_errors_fatal ? -1 : 0;
 }
 
-// --disable-ffi / --ffi-allow / --ffi-deny verdict for `name`: 1 to proceed,
+// -fno-ffi / --ffi-allow / --ffi-deny verdict for `name`: 1 to proceed,
 // otherwise cccc_handle_ffi_policy_error's result.
 static int cccc_check_ffi_name_policy(VirtualMachine *vm, const char *name) {
     if (vm->disable_all_ffi)
         return cccc_handle_ffi_policy_error(
             vm, "FFI Disabled", name,
-            "All FFI calls are disabled via --disable-ffi");
+            "All FFI calls are disabled via -fno-ffi");
 
     if (vm->ffi_allow_count > 0 &&
         !cccc_ffi_name_in_list(vm->ffi_allow_list, vm->ffi_allow_count, name))

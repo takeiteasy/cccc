@@ -129,7 +129,7 @@ static const struct {
     {"std", CFG_FREE},
     {"ffi-allow", CFG_TRUST},
     {"ffi-deny", CFG_FREE},
-    {"disable-ffi", CFG_FREE},
+    {"no-ffi", CFG_FREE},
     {"ffi-errors-fatal", CFG_FREE},
     {"ffi-type-checking", CFG_FREE},
     {"vm-profile", CFG_FREE},

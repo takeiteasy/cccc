@@ -64,7 +64,7 @@ A project's commands are a [trust](#trust) grant, recorded as `commands.bench=ru
 
 | Class | Options | Rule |
 |---|---|---|
-| Free | `std`, `D`, `U`, `I`, `W`, `thread-safety`, `ffi-deny`, `disable-ffi`, `sandbox`, `test-timeout`, `max-errors`, ... | always applied |
+| Free | `std`, `D`, `U`, `I`, `W`, `thread-safety`, `ffi-deny`, `no-ffi`, `sandbox`, `test-timeout`, `max-errors`, ... | always applied |
 | Trust | `comptime-allow`, `ffi-allow`, `asm-passthru`, `allow-url`, `library`, `library-path`, `plugin`, `out`, `deps-file`, `url-cache-dir`, `assembly`, `sandbox-read`, `sandbox-exec` | applied from the user file; from a project file only once approved |
 | User config only | `trust-hash` | applied from the user file and the command line; an error in a project file |
 | Command line only | `help`, `version`, `watch`, `entry`, `emit`, `json`, `trust`, `untrust`, `show-config`, `no-config` | an error in a config |

@@ -34,7 +34,7 @@ Parse-time flags cannot be applied per test, because the lazy recompile only re-
 |---|---|
 | `--std=c89`/`c99`/`c11`/`c17`/`c23` | `test_suite_std_c89.c`, `test_suite_std_c17.c`, ... |
 | `--ffi-deny=NAME` | `test_suite_ffi_deny.c` (one file per deny set) |
-| `--disable-ffi` | `test_suite_ffi_disable.c` |
+| `-fno-ffi` | `test_suite_ffi_disable.c` |
 
 ### Semantics
 
