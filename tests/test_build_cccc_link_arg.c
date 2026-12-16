@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build --build-dry-run
+// CCCC_FLAGS: build --dry-run
 // CCCC_EXPECT_STDOUT: --link-arg=-framework --link-arg=CoreFoundation
 // CCCC_EXPECT_STDOUT: --link-arg=-lm
 //

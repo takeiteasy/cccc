@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 // CCCC_EXPECT_STDOUT: three
 //
 // #1322: baseline pipeline coverage. There was no RunCustom test exercising

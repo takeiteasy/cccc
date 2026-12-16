@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 // [[cccc::build]] on an enum is attribute-stripped: the enum is compiled
 // and accessible in build mode.
 // Note: 'BuildTarget' is a reserved name in building.h - use a distinct name.

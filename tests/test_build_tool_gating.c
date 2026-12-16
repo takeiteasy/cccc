@@ -1,6 +1,6 @@
-// CCCC_FLAGS: --build --build-tool-allow=make
+// CCCC_FLAGS: build --tool-allow=make
 //
-// #543: --build-tool-allow restricts which tools may be probed via HaveTool.
+// #543: --tool-allow restricts which tools may be probed via HaveTool.
 // With only "make" in the allowlist, probing for "cc" must return 0 (blocked).
 //
 // The entry never calls Build*, so its return value is used directly as the

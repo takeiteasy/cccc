@@ -65,7 +65,7 @@ jobs:
       - name: Build ./cccc
         run: make
       - name: Build release
-        run: ./cccc --build build.c --build-target=release
+        run: ./cccc build build.c release
       - name: Test release binary
         timeout-minutes: 20
         # After 10 minutes, print every thread's stack of the cccc processes
@@ -81,10 +81,10 @@ jobs:
             echo "::endgroup::"
           ) &
           trap 'pkill -P $! 2>/dev/null || true; kill $! 2>/dev/null || true' EXIT
-          ./cccc --build build.c --build-target=test_release --build-jobs=4
+          ./cccc build build.c test_release -j4
       - name: Test loose tests
         timeout-minutes: 30
-        run: ./cccc --build build.c --build-target=test_extra --build-jobs=4 --build-keep-going
+        run: ./cccc build build.c test_extra -j4 -k
       - name: Package
         run: |
           set -e
@@ -118,17 +118,17 @@ jobs:
       - name: Build ./cccc
         run: make
       - name: Build release
-        run: ./cccc --build build.c --build-target=release
+        run: ./cccc build build.c release
       - name: Test release binary
-        run: ./cccc --build build.c --build-target=test_release --build-jobs=4
+        run: ./cccc build build.c test_release -j4
       - name: Test with MemorySanitizer
         timeout-minutes: 40
         # MSan aborts on a kernel with high ASLR entropy.
         run: |
           sudo sysctl vm.mmap_rnd_bits=28
-          ./cccc --build build.c --build-target=test_msan --build-jobs=4
+          ./cccc build build.c test_msan -j4
       - name: Test loose tests
-        run: ./cccc --build build.c --build-target=test_extra --build-jobs=4 --build-keep-going
+        run: ./cccc build build.c test_extra -j4 -k
       - name: Package
         run: |
           set -e
@@ -157,11 +157,11 @@ jobs:
       - name: Build ./cccc
         run: make
       - name: Build release
-        run: ./cccc --build build.c --build-target=release
+        run: ./cccc build build.c release
       - name: Test release binary
-        run: ./cccc --build build.c --build-target=test_release --build-jobs=4
+        run: ./cccc build build.c test_release -j4
       - name: Test loose tests
-        run: ./cccc --build build.c --build-target=test_extra --build-jobs=4 --build-keep-going
+        run: ./cccc build build.c test_extra -j4 -k
       - name: Package
         run: |
           set -e

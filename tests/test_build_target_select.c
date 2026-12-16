@@ -1,8 +1,8 @@
-// CCCC_FLAGS: --build --build-dry-run --build-target=core
+// CCCC_FLAGS: build --dry-run --target=core
 // CCCC_EXPECT_STDOUT: ar rcs
 // CCCC_REJECT_STDOUT: myapp
 //
-// --build-target=core prunes to that single target; the exe and dynamic lib
+// --target=core prunes to that single target; the exe and dynamic lib
 // must not appear in the dry-run output.
 
 int main(int argc, char **argv) {

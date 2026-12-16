@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 //
 // #543: HaveTool(ctx, name) returns 1 when the named tool is found in PATH and
 // not blocked by the tool allowlist.  Since we call no Build* function, the

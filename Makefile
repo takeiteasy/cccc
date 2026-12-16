@@ -1,10 +1,10 @@
 # Makefile -- builds ./cccc, the one compiler binary.
 #
 #   make                       # produce ./cccc (one pass, no generators)
-#   ./cccc --build build.c     # everything else: test, clean, sanitizers,
+#   ./cccc build build.c       # everything else: test, clean, sanitizers,
 #                              # afl, bench, profile-*, the Linux Colima
 #                              # targets, ...
-#   ./cccc --build build.c --build-list-targets
+#   ./cccc build build.c --list
 #
 # Optional features are detected here:
 #   libbacktrace   vendor/libbacktrace submodule (CCCC_HAS_BACKTRACE=0 opts out)

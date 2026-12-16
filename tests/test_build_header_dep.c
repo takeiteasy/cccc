@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build --build-cache=build/test_header_dep_cache --build-out-dir=build/test_header_dep_out
+// CCCC_FLAGS: build --cache=build/test_header_dep_cache --out-dir=build/test_header_dep_out
 // CCCC_EXPECT_STDOUT: header_dep_ok
 //
 // #851: header-dependency (-MMD) tracking, and the CAS soundness rule that
@@ -17,7 +17,7 @@
 //      keyed on unchanged header content); either way main.o's mtime must
 //      advance.
 //   3. Wipe the objdir (deleting its .d files) but keep the shared
-//      --build-cache, change the header's real CONTENT, and rebuild. A
+//      --cache, change the header's real CONTENT, and rebuild. A
 //      header-less cache key must never be looked up or stored -- otherwise
 //      this fresh objdir could restore the stale object from step 1/2. The
 //      resulting binary is actually executed and its exit code checked, so
@@ -82,7 +82,7 @@ int main(int argc, char **argv) {
     }
 
     // --- Phase 3: CAS soundness. Wipe the objdir (dropping its .d files)
-    // while keeping the shared --build-cache, change the header's real
+    // while keeping the shared --cache, change the header's real
     // content, and rebuild. ---
     if (DeleteDir(ctx, objdir) != 0)
         exit(1);

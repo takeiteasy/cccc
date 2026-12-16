@@ -1,7 +1,7 @@
-// CCCC_FLAGS: --build --build-dry-run --build-target=gen_target
+// CCCC_FLAGS: build --dry-run --target=gen_target
 // CCCC_EXPECT_STDOUT: gen_app
 // AddAttribute registers a programmatically generated function as a
-// @build factory, selectable via --build-target.
+// @build factory, selectable via --target.
 
 BuildTarget *__builtin_build_executable(Builder *ctx, const char *name);
 

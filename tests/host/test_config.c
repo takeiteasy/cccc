@@ -376,8 +376,8 @@ static void test_control_characters(const char *proj) {
 
 static void test_build_ignores_config(const char *proj) {
     write_file(proj, ".cccc.toml", "D = \"ANSWER=42\"\n");
-    Run r = RUN_BARE(proj, "--build", "--show-config", "answer.c");
-    CHECK(strstr(r.out, "config disabled"), "--build skips config: %s", r.out);
+    Run r = RUN_BARE(proj, "build", "--show-config", "answer.c");
+    CHECK(strstr(r.out, "config disabled"), "build skips config: %s", r.out);
 }
 
 static void test_symlinked_global_config(const char *proj) {

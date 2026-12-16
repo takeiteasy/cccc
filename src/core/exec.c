@@ -202,7 +202,7 @@ int run_argv_quiet(char *const argv[]) {
 // Host `-std=` ladder (#1053/#1073/#1187/#1218/#1273/#1274)
 // ============================================================================
 //
-// Shared by a native build (cc_native_build(), src/cccc/native.c) and --build
+// Shared by a native build (cc_native_build(), src/cccc/native.c) and cccc build
 // native targets (push_compile_flags(), src/cccc/build.c): both hand a
 // fixed-dialect emitted/compiled TU to a host cc and need to know which
 // -std=<spelling> (if any) that specific host compiler actually accepts.
@@ -219,7 +219,7 @@ int run_argv_quiet(char *const argv[]) {
 // CCCC_STD_PROBE_PREFER_GNU (a native build only, #1187) tries "gnu<NN>" before
 // "c<NN>", falling back to "c<NN>" only if the host rejects it, restoring
 // "VM passes => native passes" without weakening anything: a host that
-// accepts neither spelling still gets nothing forwarded. --build targets
+// accepts neither spelling still gets nothing forwarded. cccc build targets
 // compile the user's own source rather than serializer output, so that
 // rationale does not transfer -- omitting the flag keeps the ladder to
 // alias spellings of the user's own prefix (#1274).
@@ -237,7 +237,7 @@ int run_argv_quiet(char *const argv[]) {
 // pre-C11 spelling (e.g. -std=gnu99) mis-describes the file to the host --
 // the identical invariant violation CCCC_STD_PROBE_PREFER_GNU fixed one rung
 // up. With this flag, a c_std below CCCC_STD_C11 is treated as CCCC_STD_C11
-// when building the candidate list; --build targets compile the user's own
+// when building the candidate list; cccc build targets compile the user's own
 // (possibly genuinely pre-C11) source, so they never pass it.
 // CCCC_STD_PROBE_* flags themselves are declared in internal.h (shared with
 // src/cccc/build.c).
@@ -326,7 +326,7 @@ void cccc_host_std_spellings(VirtualMachine *vm, int flags, char *buf,
 }
 
 // #1274: a native build can call this at most a handful of times per process with
-// a small, fixed set of (cc, flags) pairs; --build can call it once per
+// a small, fixed set of (cc, flags) pairs; cccc build can call it once per
 // target, each potentially resolving a different compiler
 // (effective_cc_for_target()) -- unlike the single-cc, single-flags memo
 // this replaces, the cache must be keyed on both, or a later target could

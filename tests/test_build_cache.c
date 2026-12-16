@@ -1,7 +1,7 @@
-// CCCC_FLAGS: --build --build-out-dir=build/test_cache_out --build-cache
+// CCCC_FLAGS: build --out-dir=build/test_cache_out --cache
 // CCCC_EXPECT_STDOUT: build succeeded \(1 target, 0 errors\)
 //
-// Smoke test for --build-cache (no explicit path): the runner should enable
+// Smoke test for --cache (no explicit path): the runner should enable
 // incremental caching with the default cache dir (<out-dir>/.cccc-cache) and
 // still produce a working build.  Uses the same demo sources as
 // test_build_jobs.

@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 // CCCC_EXPECT_STDERR: custom step 'badquote' failed
 //
 // An unterminated quote in a RunCustom command string must still fail the

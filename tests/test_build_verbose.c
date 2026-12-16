@@ -1,7 +1,7 @@
-// CCCC_FLAGS: --build --build-out-dir=build/test_verbose_out --build-verbose
+// CCCC_FLAGS: build --out-dir=build/test_verbose_out --verbose
 // CCCC_EXPECT_STDOUT: >> target 'verbose_app' \[executable
 //
-// --build-verbose emits a per-target header before each target is compiled.
+// --verbose emits a per-target header before each target is compiled.
 
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);

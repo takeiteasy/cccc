@@ -15,6 +15,6 @@ expect_exit 0 ./comptime
 grep -q '^256 32$' out.txt || fail "native comptime output"
 
 cp "$EX/comptime.c" .
-expect_exit 0 "$CCCC" --build comptime.c
+expect_exit 0 "$CCCC" build comptime.c
 expect_exit 0 build/bin/demo
 grep -q '^256 32$' out.txt || fail "built demo output"

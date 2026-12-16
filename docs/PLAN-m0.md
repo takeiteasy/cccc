@@ -7,7 +7,7 @@ Rule for every step: delete the feature, its docs and its tests together, keep `
 ## Done when
 
 - Every row of the [cut map](#cut-map) is removed.
-- `./cccc --build build.c --build-target=test` passes (suites, VM and `-c=native`) on macOS arm64, Linux arm64 and Linux x86_64.
+- `./cccc build build.c test` passes (suites, VM and `-c=native`) on macOS arm64, Linux arm64 and Linux x86_64.
 - `test_msan`, `test_asan` and `test_ubsan` pass in the Linux container.
 - Loose tests and smoke scripts for cut features are deleted; `test_extra` passes.
 - `bench_compare` re-run and `docs/benchmarks.md` updated, with slowdowns reported.

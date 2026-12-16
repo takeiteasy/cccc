@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 // CCCC_EXPECT_STDERR: unterminated \$\(
 // CCCC_EXPECT_STDERR: custom step 'badsubst' failed
 //

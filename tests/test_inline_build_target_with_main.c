@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build --build-dry-run
+// CCCC_FLAGS: build --dry-run
 // CCCC_EXPECT_STDOUT: bt_demo
 //
 // A @build("default") factory alongside main(): the build runs the factory and

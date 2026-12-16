@@ -538,7 +538,7 @@ static void test_build(const char *dir) {
                "    return BuildDefault(ctx);\n"
                "}\n");
     // build --watch rebuilds on a change.
-    char *argv[] = {cccc, "build", "--watch", "--build-quiet", "build.c", NULL};
+    char *argv[] = {cccc, "build", "--watch", "build.c", "-q", NULL};
     Child c;
     spawn(&c, dir, argv);
     long at = EXPECT(&c, "(watching)", 0, "build: BuildWatching is true");

@@ -1,7 +1,7 @@
 # Watch mode (`--watch`)
 
 `--watch` reruns your work when a source file is saved. A program is hot-reloaded
-in place and keeps its state; a `--build` script is run again.
+in place and keeps its state; a `cccc build` script is run again.
 
 ```sh
 cccc run --watch app.c            # edit app.c: changed functions are redefined
@@ -70,7 +70,7 @@ A file with statements at file scope cannot be reloaded, as with `:reload`.
 
 ## Building
 
-With `--build`, the build runs again from scratch on every save. Each run is a
+With `cccc build`, the build runs again from scratch on every save. Each run is a
 new `cccc` process, so edits to the build script itself apply too.
 
 ```

@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 //
 // WriteFile: write a string to a file, creating parent directories as needed.
 

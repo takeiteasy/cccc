@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build --build-dry-run
+// CCCC_FLAGS: build --dry-run
 // CCCC_EXPECT_STDERR: AddCFlag is not supported on a CcccExecutable target
 //
 // #1133: a bare `cccc` takes only -I/-D/-U/-L/-l/--std= and has no

@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 // CCCC_EXPECT_STDERR: custom step 'andtest' failed
 //
 // #842: regression test for the vendored RunCustom shell's `&&` operator.

@@ -1,7 +1,7 @@
-// CCCC_FLAGS: --build --build-out-dir=build/test_quiet_out --build-quiet
+// CCCC_FLAGS: build --out-dir=build/test_quiet_out --quiet
 // CCCC_EXPECT_STDOUT: build succeeded \(1 target, 0 errors\)
 //
-// --build-quiet suppresses per-step command lines but still prints the
+// --quiet suppresses per-step command lines but still prints the
 // final summary.  We verify the summary is present; the test runner would
 // fail if the build itself errored out.
 

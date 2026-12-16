@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build --build-dry-run
+// CCCC_FLAGS: build --dry-run
 // CCCC_EXPECT_STDERR: SetTargetTriple is not supported on a CcccExecutable target
 //
 // #1133: companion to test_build_cccc_reject_cflag — the same declaration-time

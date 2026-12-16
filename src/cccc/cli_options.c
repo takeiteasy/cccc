@@ -20,7 +20,7 @@
 #include "config.h"
 
 const char *const cccc_optstring =
-    "0123haI:L:D:U:o:cdvgPEXSjJVCl:W:e:O::bTmpn:sAwx:f:";
+    "0123haI:L:D:U:o:cdvgPEXSjJVCl:W:e:O::Tmpn:sAwx:f:";
 
 const struct option cccc_long_options[] = {
     {"help", no_argument, 0, 'h'},
@@ -89,22 +89,6 @@ const struct option cccc_long_options[] = {
     {"test-format", required_argument, 0, 1066},
     {"no-emit-tests", no_argument, 0, 1125}, // #1272
     {"no-debug-on-crash", no_argument, 0, 1071},
-    {"build", no_argument, 0, 'b'},
-    {"build-out-dir", required_argument, 0, 1075},
-    {"build-dry-run", no_argument, 0, 1076},
-    {"build-target", required_argument, 0, 1077},
-    {"build-tool-allow", required_argument, 0, 1082},
-    {"build-jobs", required_argument, 0, 1083},
-    {"build-keep-going", no_argument, 0, 1084},
-    {"build-quiet", no_argument, 0, 1085},
-    {"build-verbose", no_argument, 0, 1086},
-    {"build-list-targets", no_argument, 0, 1087},
-    {"build-profile", required_argument, 0, 1088},
-    {"build-triple", required_argument, 0, 1089},
-    {"build-cc", required_argument, 0, 1090},
-    {"build-cache", optional_argument, 0, 1091},
-    {"build-option", required_argument, 0, 1092},
-    {"build-install", no_argument, 0, 1093},
     {"watch", no_argument, 0, 1128},
     {"watch-path", required_argument, 0, 1129},
     {"watch-ignore", required_argument, 0, 1130},

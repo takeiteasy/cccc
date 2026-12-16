@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 // CCCC_EXPECT_STDERR: duplicate target name 'dup'
 //
 // #842: two-pass builds (e.g. pass1/pass2 compiling the same output name

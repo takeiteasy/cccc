@@ -1,12 +1,12 @@
 // build.c — self-hosting build script for CCCC.
 //
 // The main build is `make` (see Makefile), which produces ./cccc. This script
-// is the same build expressed through cccc's own --build API, and drives the
+// is the same build expressed through cccc's own cccc build API, and drives the
 // extra targets (tests, sanitizers, fuzzing, ...):
-//   ./cccc --build build.c [--build-target=NAME]
+//   ./cccc build build.c [NAME]
 // The default build produces build/cccc.
 //
-// Selective builds via --build-target=NAME:
+// Selective builds via --target=NAME:
 //   cccc_asan          AddressSanitizer + UBSan build  → cccc-asan
 //   cccc_ubsan         UndefinedBehaviourSanitizer      → cccc-ubsan
 //   cccc_tsan          ThreadSanitizer                  → cccc-tsan
@@ -24,7 +24,7 @@
 //   test_serialize / test_build_mode / test_macros / test_misc /
 //   test_native_loose (the loose tests as native builds) docs Doxygen HTML API
 //   docs for include/cccc/*.h (needs doxygen) build_cache_toolchain_smoke #1198
-//   regression guard (same-arch, different-compiler-family --build-cache reuse;
+//   regression guard (same-arch, different-compiler-family --cache reuse;
 //   skips if only one compiler family is on PATH) linux_amd64_build /
 //   linux_aarch64_build    build the Colima container image linux_amd64_smoke /
 //   linux_aarch64_smoke    + container arch/exit-42 sanity check
@@ -359,7 +359,7 @@ static BuildTarget *make_cccc_exe_named(Builder *ctx, BuildTarget *bt,
     return make_cccc_exe_named_opt(ctx, bt, name, "-O0", false);
 }
 
-// ---- @build factories (invoked via --build-target=NAME) --
+// ---- @build factories (invoked via --target=NAME) --
 
 // Shared by the four cccc_* sanitizer factories below and by sanitizers()
 // (which must build all four in ONE graph, so it passes in a single shared
@@ -453,8 +453,8 @@ BuildTarget *release(Builder *ctx) {
 }
 
 // ---- suite tests -----------------------------------------------------------
-// One RunCustom per tests/suites/test_*.c, so `--build-jobs=N` runs suites in
-// parallel and `--build-keep-going` reports every failing suite. A suite's
+// One RunCustom per tests/suites/test_*.c, so `-j=N` runs suites in
+// parallel and `-k` reports every failing suite. A suite's
 // flags come from a `// CCCC_FLAGS:` line in its leading comment block
 // (default `--testing`); `// CCCC_NATIVE_SKIP: <reason>` leaves it out of the
 // native build pass.
@@ -1147,7 +1147,7 @@ BuildTarget *dsym(Builder *ctx) {
 
 // ---- afl / afl-asan (Makefile:229-252) -------------------------------------
 // AFL++ compiler wrappers are found via FindTool (subject to
-// --build-tool-allow) rather than PATH-searched by the shell directly, so
+// --tool-allow) rather than PATH-searched by the shell directly, so
 // the tool-allowlist gate that already governs HaveTool/PkgConfig/
 // CaptureCommand applies here too.
 
@@ -1193,12 +1193,12 @@ BuildTarget *afl_asan(Builder *ctx) {
     return t;
 }
 
-// #1198 regression guard: reusing the same --build-cache across two DIFFERENT
+// #1198 regression guard: reusing the same --cache across two DIFFERENT
 // COMPILER FAMILIES (not architectures) must not serve the wrong family's
 // objects to the link step off the Level 1 mtime fast path. Builds
-// tests/test_build_cache.c into a shared --build-cache dir three times --
+// tests/test_build_cache.c into a shared --cache dir three times --
 // default compiler, same compiler again (must cache-hit), then
-// --build-cc=<other family> (must NOT cache-hit, i.e. must actually
+// --cc=<other family> (must NOT cache-hit, i.e. must actually
 // recompile) -- via a single freshly-built "cccc" so the smoke isn't at the
 // mercy of a possibly-stale repo-root ./cccc. Skips cleanly (not a failure)
 // if only one compiler family is reachable on PATH.
@@ -1226,15 +1226,15 @@ BuildTarget *build_cache_toolchain_smoke(Builder *ctx) {
     char cmd[2048];
     snprintf(cmd, sizeof(cmd),
              "rm -rf build/build_cache_toolchain_smoke && "
-             "%s -I./include --build "
-             "--build-out-dir=build/build_cache_toolchain_smoke --build-cache "
-             "tests/test_build_cache.c >/dev/null && "
-             "%s -I./include --build "
-             "--build-out-dir=build/build_cache_toolchain_smoke --build-cache "
-             "tests/test_build_cache.c | grep -q '(cached)' && "
-             "%s -I./include --build "
-             "--build-out-dir=build/build_cache_toolchain_smoke --build-cache "
-             "--build-cc=%s tests/test_build_cache.c | grep -q -- '%s' && "
+             "%s build -I./include tests/test_build_cache.c "
+             "--out-dir=build/build_cache_toolchain_smoke --cache "
+             ">/dev/null && "
+             "%s build -I./include tests/test_build_cache.c "
+             "--out-dir=build/build_cache_toolchain_smoke --cache "
+             "| grep -q '(cached)' && "
+             "%s build -I./include tests/test_build_cache.c "
+             "--out-dir=build/build_cache_toolchain_smoke --cache "
+             "--cc=%s | grep -q -- '%s' && "
              "rm -rf build/build_cache_toolchain_smoke && "
              "echo 'build-cache-toolchain-smoke: OK'",
              TargetOutput(cccc), TargetOutput(cccc), TargetOutput(cccc),
@@ -1306,8 +1306,8 @@ BuildTarget *linux_aarch64_test(Builder *ctx) {
     BuildTarget *step = RunCustom(
         ctx, "linux-aarch64-test",
         "colima -p cccc-linux-arm64 nerdctl -- run --rm --platform linux/arm64 "
-        "cccc-linux-arm64 timeout 600 ./cccc --build build.c "
-        "--build-target=test --build-jobs=8 --build-keep-going");
+        "cccc-linux-arm64 timeout 600 ./cccc build build.c "
+        "--target=test -j8 -k");
     DependsOn(step, linux_aarch64_smoke(ctx));
     return step;
 }
@@ -1348,7 +1348,7 @@ BuildTarget *bench(Builder *ctx) {
 
 // ---- Default target -------------------------------------------------------
 // Builds: libbacktrace (vendored) and the final build/cccc executable. All
-// other targets are available via --build-target=NAME.
+// other targets are available via --target=NAME.
 
 @build("default")
 BuildTarget *cccc(Builder *ctx) {

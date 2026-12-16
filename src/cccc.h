@@ -5665,7 +5665,7 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts);
 char *make_tmp_path(const char *suffix);
 
 // Native compile flags extracted from a CCCC vm instance, forwarded to
-// a native build and --build target compiles.
+// a native build and cccc build target compiles.
 typedef struct {
     const char **inc_paths;
     int          inc_paths_count;
@@ -5680,33 +5680,33 @@ typedef struct {
     const char  *std_arg;
 } CcNativeCompileArgs;
 
-// build.c (--build mode)
+// build.c (cccc build mode)
 typedef struct {
     const char **target_names; // target names; target_count == 0 runs the defaults
     int          target_count;
-    const char *out_dir;     // -O/--build-out-dir, or NULL (default "build")
+    const char *out_dir;     // -O/--out-dir, or NULL (default "build")
     int         verbose;     // -v (also enables host-runner verbose output)
-    int build_verbose; // --build-verbose: per-target headers + command lines
-    int quiet;         // --build-quiet: suppress per-step command lines
-    int keep_going;    // --build-keep-going: continue past target failures
-    int dry_run;       // --build-dry-run: print commands, run nothing
-    int jobs; // --build-jobs=N: parallel source compile slots (0/1 = serial)
+    int build_verbose; // --verbose: per-target headers + command lines
+    int quiet;         // --quiet: suppress per-step command lines
+    int keep_going;    // -k: continue past target failures
+    int dry_run;       // --dry-run: print commands, run nothing
+    int jobs; // -j=N: parallel source compile slots (0/1 = serial)
     const CcNativeCompileArgs
                 *defaults;   // CLI -I/-D/-U/--std forwarded to each target
-    const char **tool_allow; // --build-tool-allow names (NULL = allow-all)
+    const char **tool_allow; // --tool-allow names (NULL = allow-all)
     int          tool_allow_count;
-    int list_targets;    // --build-list-targets: print factory names and exit
-    const char *profile; // --build-profile=NAME:
+    int list_targets;    // --list: print factory names and exit
+    const char *profile; // --profile=NAME:
                          // debug|release|relwithdebinfo|minsizerel
-    const char *cross_triple; // --build-triple=TRIPLE: clang-style cross target
+    const char *cross_triple; // --triple=TRIPLE: clang-style cross target
                               // triple (#547)
     const char
-        *cross_cc; // --build-cc=COMPILER: override CC binary globally (#547)
-    const char *build_cache; // --build-cache[=PATH]: NULL=off, ""=default path,
+        *cross_cc; // --cc=COMPILER: override CC binary globally (#547)
+    const char *build_cache; // --cache[=PATH]: NULL=off, ""=default path,
                              // else given path (#546)
-    const char **build_options; // --build-option=key=value strings (#559)
+    const char **build_options; // --opt=key=value strings (#559)
     int          build_options_count;
-    int  build_install; // --build-install: copy artifacts after build (#560)
+    int  build_install; // --install: copy artifacts after build (#560)
     bool watch;         // --watch: register the build's inputs with the watcher
     const char **user_args; // positional args after -- on the CLI (#558)
     int          user_args_count;

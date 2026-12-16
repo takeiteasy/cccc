@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 // CCCC_RUN_ARGS: hello world
 //
 // BuildArgc / BuildArgv: user args forwarded to the build entry via the --

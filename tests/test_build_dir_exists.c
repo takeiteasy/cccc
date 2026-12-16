@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 //
 // DirExists: 1 if path exists and is a directory, 0 otherwise.
 

@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build --build-out-dir=build/test_cccc_pragma_link_out
+// CCCC_FLAGS: build --out-dir=build/test_cccc_pragma_link_out
 // CCCC_EXPECT_STDOUT: cccc_pragma_link_ran: 3
 // CCCC_EXPECT_STDOUT: build succeeded
 //

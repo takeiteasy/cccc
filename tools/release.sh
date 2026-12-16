@@ -35,8 +35,8 @@ fi
 
 # 4. Full test suite and the loose-test areas (what the release workflow runs)
 #    must pass before anything is tagged.
-./cccc --build build.c --build-target=test --build-jobs=8 --build-keep-going
-./cccc --build build.c --build-target=test_extra --build-jobs=8 --build-keep-going
+./cccc build build.c test -j8 -k
+./cccc build build.c test_extra -j8 -k
 
 # 5. Extract the CHANGELOG section for this version as the tag message.
 NOTES=$(mktemp)

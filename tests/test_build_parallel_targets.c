@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build --build-out-dir=build/test_par_out --build-jobs=2
+// CCCC_FLAGS: build --out-dir=build/test_par_out --jobs=2
 // CCCC_EXPECT_STDOUT: build succeeded \(3 targets, 0 errors\)
 //
 // Verify target-level DAG parallelism (#557): two independent static libs

@@ -11,7 +11,7 @@
  *
  * On Linux the -g build embeds DWARF inline → full file:line out of the box.
  * On macOS the binary carries only a debug map; run
- * `./cccc --build build.c --build-target=dsym` first to produce cccc.dSYM
+ * `./cccc build build.c dsym` first to produce cccc.dSYM
  * and unlock file:line resolution. Without a dSYM, libbacktrace reports "no
  * debug info" during its warm-up pass on every run -- expected, and kept
  * silent (see bt_init_error_cb below) rather than printed on every

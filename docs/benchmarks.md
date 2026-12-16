@@ -82,7 +82,7 @@ The VM's baseline is about 9 MB, so it stays within a few megabytes of `gcc` on 
 ## Reproducing
 
 ```sh
-./cccc build build.c --build-target=bench_compare   # builds the release binary, runs everything
+./cccc build build.c --target=bench_compare   # builds the release binary, runs everything
 python3 tools/bench.py --cccc build/cccc-release --filter fib.c   # one benchmark
 ```
 

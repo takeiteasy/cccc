@@ -79,7 +79,7 @@ Constant folding covers integers up to 128 bits. Wider and decimal constant expr
 | `--use-system-headers`, `--sysroot`, `-F`/`--iframework`, `-i`/`--isystem`, `--no-layout-guards`, `--no-builtin-includes`, fortify `_chk` builtins, libc bounds table | Cut |
 | `-c=object`, `-O`, `-j`, `-a`, `-p`, `-d`, `-X`, `-S`, `-C`, `-e`, `-n`, `--vm-profile`, `--run`, `--ffi-*` | Kept |
 | Test mode (`[[cccc::test]]`) | Built in for m0; becomes a comptime library (m1) |
-| `--build` | Frozen scaffolding: it runs the suites, CI and benchmarks until the m1 build library replaces it |
+| `cccc build` | Frozen scaffolding: it runs the suites, CI and benchmarks until the m1 build library replaces it |
 | Debugger, REPL, watch, reload, source maps | Kept |
 | Config + trust, sandbox + comptime policy, URL includes (`CCCC_HAS_CURL`), fuzzing, libbacktrace crash traces | Kept; comptime policy classes list only functions the kept runtime registers |
 | `-W` warnings, `--ffi-decls`, cc drop-in flags | Kept |

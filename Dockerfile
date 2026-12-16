@@ -26,8 +26,8 @@ RUN make
 FROM build AS test
 
 # Suites in VM and -c=native mode in one run.
-RUN ./cccc --build build.c --build-target=test --build-jobs=8 --build-keep-going
+RUN ./cccc build build.c test -j8 -k
 
 FROM build AS runtime
 
-CMD ["./cccc", "--build", "build.c", "--build-target=test", "--build-jobs=8"]
+CMD ["./cccc", "build", "build.c", "test", "-j8"]

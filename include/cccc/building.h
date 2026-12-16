@@ -1,9 +1,9 @@
 /*!
  * @file building.h
- * @brief CCCC Build System — builder API injected in --build mode.
+ * @brief CCCC Build System — builder API injected under cccc build.
  *
- * This header is automatically injected when CCCC is invoked with the @c
- * --build flag and should not be included directly.  It declares the opaque
+ * This header is automatically injected under @c cccc @c build and should not
+ * be included directly.  It declares the opaque
  * build types, the underlying @c __builtin_build_* FFI-callable functions, and
  * PascalCase macro wrappers that forward an explicit build context parameter.
  *
@@ -83,7 +83,7 @@ const char *__builtin_build_host(Builder *ctx);
 /*!
  * @brief Non-zero when verbose output was requested.
  * @param ctx Build context.
- * @return 1 if @c --build-verbose was passed, 0 otherwise.
+ * @return 1 if @c --verbose was passed, 0 otherwise.
  */
 int __builtin_build_verbose(Builder *ctx);
 
@@ -452,7 +452,7 @@ BuildTarget *__builtin_build_run_custom(Builder *ctx, const char *name,
 
 /*!
  * @brief Set the build profile for target @c t, overriding any global
- *            @c --build-profile default.
+ *            @c --profile default.
  * @details Profile flags are prepended before the target's own @c AddCFlag
  *            entries, so per-target flags can override them:
  *
@@ -471,14 +471,14 @@ void __builtin_build_set_profile(BuildTarget *t, const char *profile);
 /*!
  * @brief Return the global build profile name.
  * @param ctx Build context.
- * @return The profile set via @c --build-profile, or @c NULL if none is set.
+ * @return The profile set via @c --profile, or @c NULL if none is set.
  */
 const char *__builtin_build_profile(Builder *ctx);
 
 /*!
  * @brief Override the compiler binary for @c t (e.g. @c
  * "aarch64-linux-gnu-gcc").
- * @details Takes precedence over @c --build-cc and the system default. Use
+ * @details Takes precedence over @c --cc and the system default. Use
  *            for GCC-style cross-compilers that are identified by a
  *            prefixed name.
  * @param t Target to modify.
@@ -499,7 +499,7 @@ void __builtin_build_set_target_triple(BuildTarget *t, const char *triple);
 /*!
  * @brief Return the global cross-compilation triple.
  * @param ctx Build context.
- * @return The triple set via @c --build-triple, or @c NULL if none is set.
+ * @return The triple set via @c --triple, or @c NULL if none is set.
  */
 const char *__builtin_build_target_triple(Builder *ctx);
 
@@ -532,7 +532,7 @@ const char *__builtin_build_target_name(Builder *ctx, int i);
 const char *__builtin_build_find_tool(Builder *ctx, const char *name);
 
 /*!
- * @brief Return the value of a @c --build-option=key=value option passed on
+ * @brief Return the value of a @c --opt=key=value option passed on
  *            the command line.
  * @param ctx Build context.
  * @param name Option key.
@@ -541,10 +541,10 @@ const char *__builtin_build_find_tool(Builder *ctx, const char *name);
 const char *__builtin_build_get_build_option(Builder *ctx, const char *name);
 
 /*!
- * @brief Check whether a @c --build-option was passed on the command line.
+ * @brief Check whether a @c --opt was passed on the command line.
  * @param ctx Build context.
  * @param name Option key.
- * @return 1 if @c --build-option=key (or @c --build-option=key=...) was
+ * @return 1 if @c --opt=key (or @c --opt=key=...) was
  *            passed, 0 otherwise.
  */
 int __builtin_build_have_build_option(Builder *ctx, const char *name);
@@ -582,8 +582,8 @@ const char *__builtin_build_argv(Builder *ctx, int i);
 void __builtin_build_set_install_prefix(Builder *ctx, const char *path);
 
 /*!
- * @brief Register @c t for installation when @c --build-install is active.
- * @details A no-op if @c --build-install was not passed. The copy happens
+ * @brief Register @c t for installation when @c --install is active.
+ * @details A no-op if @c --install was not passed. The copy happens
  *            after the build entry returns and the build succeeded.
  * @param ctx Build context.
  * @param t Target to install.
@@ -593,7 +593,7 @@ void __builtin_build_install_artifact(Builder *ctx, BuildTarget *t);
 /*!
  * @brief Check whether install was requested.
  * @param ctx Build context.
- * @return 1 if @c --build-install was passed on the command line, 0 otherwise.
+ * @return 1 if @c --install was passed on the command line, 0 otherwise.
  */
 int __builtin_build_wants_install(Builder *ctx);
 
@@ -1089,14 +1089,14 @@ int __builtin_build_run_default(Builder *ctx);
 #define RunCustom(ctx, name, cmd) __builtin_build_run_custom(ctx, name, cmd)
 
 /*! @def GetBuildOption
- * @brief Return the value of a @c --build-option=key=value option passed
+ * @brief Return the value of a @c --opt=key=value option passed
  *            on the command line.
  * @param ctx Build context.
  * @param name Option key. */
 #define GetBuildOption(ctx, name) __builtin_build_get_build_option(ctx, name)
 
 /*! @def HaveBuildOption
- * @brief Check whether a @c --build-option was passed on the command line.
+ * @brief Check whether a @c --opt was passed on the command line.
  * @param ctx Build context.
  * @param name Option key. */
 #define HaveBuildOption(ctx, name) __builtin_build_have_build_option(ctx, name)
@@ -1133,7 +1133,7 @@ int __builtin_build_run_default(Builder *ctx);
     __builtin_build_set_install_prefix(ctx, path)
 
 /*! @def InstallArtifact
- * @brief Register @c t for installation when @c --build-install is active.
+ * @brief Register @c t for installation when @c --install is active.
  * @param ctx Build context.
  * @param t Target to install. */
 #define InstallArtifact(ctx, t) __builtin_build_install_artifact(ctx, t)
@@ -1145,7 +1145,7 @@ int __builtin_build_run_default(Builder *ctx);
 
 /*! @def SetProfile
  * @brief Set the build profile for target @c t, overriding any global
- *            @c --build-profile default.
+ *            @c --profile default.
  * @param t Target to modify.
  * @param p Profile name: @c "debug", @c "release", @c "relwithdebinfo",
  *            or @c "minsizerel". */

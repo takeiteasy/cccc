@@ -1,7 +1,7 @@
-// CCCC_FLAGS: --build --build-dry-run
+// CCCC_FLAGS: build --dry-run
 // CCCC_EXPECT_STDOUT: build succeeded \(3 targets, 0 errors\)
 //
-// Smoke test for --build mode: declares a static lib, a dynamic lib, and an
+// Smoke test for cccc build mode: declares a static lib, a dynamic lib, and an
 // executable linking both, then dry-runs the host runner (prints the toolchain
 // command lines without spawning cc/ar/ld). Exercises topo-sort, all three
 // target kinds, dependency linking and define forwarding deterministically.

@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build --build-dry-run
+// CCCC_FLAGS: build --dry-run
 // CCCC_EXPECT_STDOUT: \(custom\) echo hello from custom step
 // CCCC_EXPECT_STDOUT: build succeeded
 //

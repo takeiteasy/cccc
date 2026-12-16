@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 // CCCC_EXPECT_STDOUT: hello
 //
 // #1311: a single RunCustom command carrying BOTH an input and an output

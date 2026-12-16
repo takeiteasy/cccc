@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 //
 // CaptureCommand: run a shell command and return its stdout (trailing
 // whitespace stripped) as a NUL-terminated string.

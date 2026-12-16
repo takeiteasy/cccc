@@ -45,7 +45,7 @@
 // glibc's __extern_inline (`extern __inline __attribute__((__gnu_inline__))`),
 // leaving a bare `extern __inline` -- a C99 external definition under
 // -std=c23 -- so every TU reaching <ctype.h> emitted all 53 ctype/wctype
-// helpers and --build's own link died on duplicate symbols (#1199). Clang
+// helpers and cccc build's own link died on duplicate symbols (#1199). Clang
 // was never affected: its __header_inline resolves to plain `inline`, so
 // there was nothing for the strip to break. The strip only exists for
 // compilers with no __attribute__ support at all; keep it for those alone.
@@ -681,7 +681,7 @@ unsigned char *read_binary_file(VirtualMachine *vm, char *path,
 char *cccc_path_find_executable(const char *name);
 char *cccc_find_native_cc(void);
 char *cccc_find_build_cc(
-    void); // #1198: --build's own compiler, separate from a native build's
+    void); // #1198: cccc build's own compiler, separate from a native build's
 void define_std_macros(VirtualMachine *vm);
 const char *get_std_header(const char *filename);
 const char *get_stdlib_reg_fn_name(const char *header);
@@ -1987,7 +1987,7 @@ void cc_parse_test_flags(VirtualMachine *vm, Token *src_tok,
                          CcTestFlagsDelta *out);
 
 // exec.c: shared infrastructure for spawning host toolchain processes
-// (cc/ar/ld), used by both a native build (main.c) and --build (build.c).
+// (cc/ar/ld), used by both a native build (main.c) and cccc build (build.c).
 typedef struct {
     const char **data;
     int          len;
@@ -2004,7 +2004,7 @@ extern void (*cc_run_reap)(pid_t);
 int run_argv_quiet(char *const argv[]);
 
 // Host `-std=` ladder (#1053/#1073/#1187/#1218/#1273/#1274): shared by
-// a native build (src/cccc/main.c) and --build native targets (src/cccc/build.c). See the
+// a native build (src/cccc/main.c) and cccc build native targets (src/cccc/build.c). See the
 // rationale comment above build_std_candidates() in src/core/exec.c.
 enum {
     CCCC_STD_PROBE_EXPLICIT   = 1 << 0, // user named --std=: never descend
@@ -2028,7 +2028,7 @@ bool cccc_host_default_has_c11(const char *cc);
 Token *cc_inject_build_header(VirtualMachine *vm);
 
 //
-// build.c (--build mode)
+// build.c (cccc build mode)
 //
 char *cccc_find_native_tool(const char *tool);
 char *cccc_path_find_executable(

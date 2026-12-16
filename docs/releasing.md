@@ -34,7 +34,7 @@ by tagging and pushing the tag (see Tagging, below) in the same sitting.
 ## Release build mode
 
 ```
-./cccc build build.c --build-target=release
+./cccc build build.c --target=release
 ```
 
 Builds `cccc-release` at `-O2 -g -DNDEBUG` (the *host* compiler optimizing
@@ -48,13 +48,13 @@ binary a user hands back a crash report from is still debuggable locally.
 Before tagging, run the full matrix that the earlier work established:
 
 ```
-./cccc build build.c --build-target=test         # baseline
-./cccc build build.c --build-target=opt_test_O1   # host -O1
-./cccc build build.c --build-target=opt_test_O2   # host -O2
-./cccc build build.c --build-target=opt_test_O3   # host -O3
-./cccc build build.c --build-target=test_ubsan   # suites against cccc-ubsan
-./cccc build build.c --build-target=test_asan    # suites against cccc-asan
-./cccc build build.c --build-target=test_tsan    # suites against cccc-tsan
+./cccc build build.c --target=test         # baseline
+./cccc build build.c --target=opt_test_O1   # host -O1
+./cccc build build.c --target=opt_test_O2   # host -O2
+./cccc build build.c --target=opt_test_O3   # host -O3
+./cccc build build.c --target=test_ubsan   # suites against cccc-ubsan
+./cccc build build.c --target=test_asan    # suites against cccc-asan
+./cccc build build.c --target=test_tsan    # suites against cccc-tsan
 ```
 
 The `opt_test_*` targets exist to catch UB the interpreter gets away with at

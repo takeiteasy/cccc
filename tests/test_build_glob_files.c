@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 //
 // GlobFiles: expand a glob pattern and return a NULL-terminated array of paths.
 

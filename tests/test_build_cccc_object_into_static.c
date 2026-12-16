@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build --build-dry-run
+// CCCC_FLAGS: build --dry-run
 // CCCC_EXPECT_STDOUT: ar rcs .*libcccc_object_ar\.a .*cccc_object_ar_sum\.o
 //
 // A CcccObject linked into a StaticLib is added to the archive.

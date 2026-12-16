@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 //
 // ReadFile: read a small file into a NUL-terminated string.
 

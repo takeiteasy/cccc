@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 // [[cccc::build]] on a struct declaration is attribute-stripped: the struct
 // is compiled and accessible in build mode.
 

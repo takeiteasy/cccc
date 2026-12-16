@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 // CCCC_EXPECT_STDOUT: YES
 //
 // #842: `true && echo YES` must parse and run the right-hand side once the

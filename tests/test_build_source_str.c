@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build --build-dry-run
+// CCCC_FLAGS: build --dry-run
 // CCCC_EXPECT_STDOUT: gen/generated\.c
 //
 // #542: AddSourceStr writes inline source content to <out_dir>/gen/<name> and

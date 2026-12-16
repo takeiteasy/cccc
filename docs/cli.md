@@ -12,7 +12,7 @@ The first word may name one. It owns the rest of the command line.
 | `cccc run file.c... [-- args]` | Run `main()` on the VM; the words after `--` are the program's arguments |
 | `cccc test file.c...` | Run the `[[cccc::test]]` functions ([testing.md](testing.md)) |
 | `cccc debug file.c... [-- args]` | Run under the interactive debugger ([debugger.md](debugger.md)) |
-| `cccc build file.c` | Run a build script ([build.md](build.md)); `--build` is a synonym |
+| `cccc build file.c` | Run a build script ([build.md](build.md)); `cccc build` is a synonym |
 | `cccc repl` | Interactive prompt, no input file ([repl.md](repl.md)) |
 
 `cccc -` compiles standard input; `cccc run -` runs it.

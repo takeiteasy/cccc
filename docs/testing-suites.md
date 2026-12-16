@@ -95,7 +95,7 @@ Use `--test-suite=NAME` to run only tests whose suite matches `NAME`:
 ## Test-File Header Directives
 
 The `[[cccc::test]]` suites in `tests/suites/` are the main test framework:
-`./cccc build build.c --build-target=test` runs each one in VM and
+`./cccc build build.c --target=test` runs each one in VM and
 native mode. A suite's leading comment block takes two optional lines:
 
 | Directive | Meaning |
@@ -105,7 +105,7 @@ native mode. A suite's leading comment block takes two optional lines:
 
 Single-file tests (`tests/test_*.c`, `tests/macros/test_*.c`) cover what a
 suite can't express: warnings, diagnostics, `-m` / `--lowered` output,
-`--build` scripts. Each file is compiled with `cccc run -I./include <flags> file.c`
+`cccc build` scripts. Each file is compiled with `cccc run -I./include <flags> file.c`
 and passes when it exits 42, unless its header says otherwise. They run by
 area:
 
@@ -121,7 +121,7 @@ area:
 | `test_extra` | all of the above plus `test_smoke` |
 
 ```bash
-./cccc build build.c --build-target=test_warnings --build-jobs=8
+./cccc build build.c --target=test_warnings -j8
 ```
 
 Directives, one per comment line, anchored as the first token:
@@ -130,7 +130,7 @@ Directives, one per comment line, anchored as the first token:
 |---|---|
 | `EXPECT_COMPILE_ERROR` | `cccc` must fail with a diagnostic (see [Negative Tests](testing-negative.md#negative-tests)). |
 | `EXPECT_RUNTIME_ERROR` | The program must exit 255 via a VM runtime-error trap (see [Runtime Errors](testing-negative.md#runtime-errors)). |
-| `CCCC_FLAGS: <flags>` | Extra `cccc` flags. |
+| `CCCC_FLAGS: <flags>` | Extra `cccc` flags. A `build` word makes it a `cccc build` run: flags before it are cccc's, flags after it follow the file as build words. |
 | `CCCC_RUN_ARGS: <args>` | Arguments for the program, after `--`. |
 | `CCCC_EXPECT_STDOUT: <regex>` | stdout must match. |
 | `CCCC_REJECT_STDOUT: <regex>` | stdout must not match. |

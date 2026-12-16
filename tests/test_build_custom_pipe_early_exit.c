@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 // CCCC_EXPECT_STDOUT: build succeeded
 //
 // #1327: a pipeline whose upstream stage never terminates on its own

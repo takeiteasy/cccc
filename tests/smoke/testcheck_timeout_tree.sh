@@ -1,5 +1,5 @@
 # testcheck's timeout kills the whole process tree under the test, including a
-# descendant that made a process group of its own (every --build step does).
+# descendant that made a process group of its own (every cccc build step does).
 SRC=$(cd "$(dirname "$0")/../.." && pwd)
 . "$(dirname "$0")/lib.sh"
 

@@ -19,7 +19,7 @@ CCCC is a C23 compiler that runs programs on a built-in bytecode VM or lowers th
 | Feature | Details |
 |---|---|
 | **Testing** | `[[cccc::test]]` and `Assert*` in the same file as `main()`, TAP output ([testing.md](testing.md)) |
-| **Build system** | `--build` scripts written in C, with targets, profiles, cross-compilation and caching ([build.md](build.md)) |
+| **Build system** | `cccc build` scripts written in C, with targets, profiles, cross-compilation and caching ([build.md](build.md)) |
 | **Debugger** | GDB-like breakpoints, watchpoints, edit-and-continue, debug-on-crash ([debugger.md](debugger.md)) |
 | **REPL** | Declarations persist across the session; expressions print a typed result ([repl.md](repl.md)) |
 | **Watch** | `--watch` reloads a program or rebuilds on save ([watch.md](watch.md)) |

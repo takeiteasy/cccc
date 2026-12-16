@@ -18,7 +18,7 @@ Idle slots are not redistributed: two targets under `-j4` get one source slot ea
 
 | Variable | Selects |
 |---|---|
-| `CCCC_BUILD_CC` (else `cc`, `clang`, `gcc`) | The compiler for `--build` targets, including cccc's own bootstrap |
+| `CCCC_BUILD_CC` (else `cc`, `clang`, `gcc`) | The compiler for `cccc build` targets, including cccc's own bootstrap |
 | `CCCC_BUILD_AR` (else `ar`) | The archiver |
 | `CCCC_NATIVE_CC` | Only the compiler a native build hands its generated C to |
 

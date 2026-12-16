@@ -3395,7 +3395,7 @@ static int cccc_check_ffi_name_policy(VirtualMachine *vm, const char *name) {
 
 typedef enum {
     FFI_CALLEE_PLAIN,
-    FFI_CALLEE_BUILD_API, // --build's builder API, outside the FFI policy
+    FFI_CALLEE_BUILD_API, // cccc build's builder API, outside the FFI policy
     FFI_CALLEE_BUILTIN,   // a comptime builtin: only the comptime policy
     FFI_CALLEE_FPCLASS,   // behind __builtin_isnan and friends: reads its arg
 } FfiCalleeKind;

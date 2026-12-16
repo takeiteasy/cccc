@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build --build-cache=build/test_link_staleness_cache --build-out-dir=build/test_link_staleness_out
+// CCCC_FLAGS: build --cache=build/test_link_staleness_cache --out-dir=build/test_link_staleness_out
 // CCCC_EXPECT_STDOUT: \(up to date\) linkstale_app
 // CCCC_EXPECT_STDOUT: link_staleness_ok
 //

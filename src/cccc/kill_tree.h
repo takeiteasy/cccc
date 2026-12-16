@@ -19,7 +19,7 @@
 
 // kill_tree.h — killing a child and everything below it.
 //
-// A process group is not enough: every --build step runs in a group of its own,
+// A process group is not enough: every cccc build step runs in a group of its own,
 // so a step that runs another build leaves that build's steps outside the
 // group of the step being killed. Shared by the build driver (StepTimeout) and
 // tools/testcheck.c (--timeout), which includes it by relative path so that it

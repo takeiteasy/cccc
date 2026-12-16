@@ -35,7 +35,7 @@ printf 'int main(void) { int x = 1; for (int i = 0; i < 1; i++) x++; return 42; 
 expect_fail env -u CCCC_NO_CONFIG "$CCCC" run c99.c
 
 # run is the VM and nothing else; -d and -j belong to it.
-for opt in -c --lowered -E -m -p --ast -J --build; do
+for opt in -c --lowered -E -m -p --ast -J; do
     expect_fail "$CCCC" run "$opt" plain.c
     grep -q "cccc run" err.txt || fail "run $opt: no diagnostic naming cccc run"
 done
@@ -51,8 +51,6 @@ expect_fail "$CCCC" --testing suite.c
 expect_fail "$CCCC" -r
 expect_fail "$CCCC" test -c suite.c
 grep -q "builds nothing" err.txt || fail "test -c: no diagnostic"
-expect_fail "$CCCC" test --build suite.c
-grep -q "cannot be combined with cccc test" err.txt || fail "test --build: no diagnostic"
 
 # VM-only options belong to run; a bare compile names it.
 for opt in -2 --safety=bounds -V -T --trap-fp-divzero --vm-profile -d --watch; do

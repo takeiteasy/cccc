@@ -6,7 +6,7 @@
 
 - Every row of [Items](#items) is in place.
 - The core builds as its own library target, an include-direction check keeps `src/core/` from including `src/cccc/`, and `examples/embed/` embeds it through the public headers.
-- Test mode and the build tool run as comptime libraries; the `--build` scaffolding is gone.
+- Test mode and the build tool run as comptime libraries; the `cccc build` scaffolding is gone.
 - The suites run on the comptime test library.
 
 ## Items
@@ -26,7 +26,7 @@
 | VM safety | Trunk's `-0`..`-3` detectors ported back into the core VM, reporting through the debugger hooks' fault slot ([Safety](PLAN.md#safety)) |
 | CLI for libraries | Subcommands own their argv (`cccc run`, `cccc test`, `cccc build`, `cccc debug`); a bare `cccc file.c` compiles and `cccc run` runs; add-ons load with `--plugin=lib` and read `--plugin-opt=key=value`. Project commands in `.cccc.toml` are trust class |
 | Comptime API redesign | Around passes and hooks |
-| Build as a library | `cccc build` runs `@build` factories or a plain `main`; `--build` scaffolding removed once every caller migrates. Test mode stays in core |
+| Build as a library | `cccc build` runs `@build` factories or a plain `main`; `cccc build` scaffolding removed once every caller migrates. Test mode stays in core |
 | Test suite rewrite | The suites rewritten on the comptime test library |
 | Threading rework | The VM's thread support rebuilt around the C11 `<threads.h>` model |
 | Header split | `src/cccc.h` includes only the public API headers; `src/internal.h` is split per subsystem and removed |
@@ -38,7 +38,7 @@
 
 ## Steps
 
-Hooks and passes first, since everything else registers through them. The comptime API is redesigned right after them, so syntax macros, operators and attribute and pragma definitions are built on the new API once. Tooling follows; VM safety comes right after the driver API, so the debugger hooks get their fault slot when they are designed. Then the libraries that replace test mode and `--build`, then the headers; the header split and the embeddable core come last because every earlier step removes seam edges, and minimal builds need the finished boundary.
+Hooks and passes first, since everything else registers through them. The comptime API is redesigned right after them, so syntax macros, operators and attribute and pragma definitions are built on the new API once. Tooling follows; VM safety comes right after the driver API, so the debugger hooks get their fault slot when they are designed. Then the libraries that replace test mode and `cccc build`, then the headers; the header split and the embeddable core come last because every earlier step removes seam edges, and minimal builds need the finished boundary.
 
 | # | Step | Issue | Notes |
 |---|---|---|---|
@@ -54,7 +54,7 @@ Hooks and passes first, since everything else registers through them. The compti
 | 10 | Driver API and debugger split | [#32](https://github.com/takeiteasy/cccc/issues/32) | Done ([PLAN-m1-step10.md](PLAN-m1-step10.md)): `VmDebugHooks` (stop, watch access, fault report, watch reload) replaces the VM's calls into `debugger.c` and `reload.c`; the breakpoint, step and frame-operation engine and `cc_is_valid_vm_address` move to core; the REPL stays in cccc |
 | 11 | VM safety | [#254](https://github.com/takeiteasy/cccc/issues/254) | Done ([PLAN-m1-step11.md](PLAN-m1-step11.md)): `-0`..`-3`, `--safety=`, `#pragma cccc config`, every detector and `--test-run` ported from trunk; reports through the step-10 fault slot; `-0` bytecode and speed unchanged |
 | 12 | CLI for libraries | [#33](https://github.com/takeiteasy/cccc/issues/33) | Done ([PLAN-m1-step12.md](PLAN-m1-step12.md)). 12a: `cccc run`/`test`/`debug`/`build`/`repl`, a bare `cccc file.c` builds, `-c` is an object, `--lowered`, cc letters. 12b: `--plugin`/`--plugin-opt`, `UnitOption` (takes the step-11 safety names), `[commands]` in `.cccc.toml` |
-| 13 | Build as a library | [#34](https://github.com/takeiteasy/cccc/issues/34) | In progress ([PLAN-m1-step13.md](PLAN-m1-step13.md)): `@build` factories, a plain `main` entry, build options as words after the file, `TestStep`. `--build` is removed in 13f and every caller migrates there. Test mode stays in core |
+| 13 | Build as a library | [#34](https://github.com/takeiteasy/cccc/issues/34) | Done ([PLAN-m1-step13.md](PLAN-m1-step13.md)): `@build` factories, a plain `main` entry, build options as words after the file, `TestStep`; `--build` is gone. Test mode stays in core |
 | 14 | Test suite rewrite | [#35](https://github.com/takeiteasy/cccc/issues/35) | |
 | 15 | Threading rework | [#36](https://github.com/takeiteasy/cccc/issues/36) | Takes the `SigSlot` code in `signal.c` with it: no signal item exists |
 | 16 | Header rewrite | [#37](https://github.com/takeiteasy/cccc/issues/37) | |
@@ -88,7 +88,7 @@ Arguments carry over (`@x(args)`), and `-E` treats the result as it treats the `
 |---|---|
 | Every step | `test`, the loose area targets the step touched, `test_smoke` when smoke scripts change, `tools/doclinks.c` |
 | Step 11 | Also `bench_compare`, with slowdowns reported |
-| Step 13 onward | The same through `cccc build`, once `--build` is gone |
+| Step 13 onward | The same through `cccc build`, once `cccc build` is gone |
 | Step 20 | The [Done when](#done-when) list, plus `test_extra` and the sanitizers |
 
 ## Deferred from m0

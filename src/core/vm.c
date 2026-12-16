@@ -3294,7 +3294,7 @@ char *cccc_find_native_cc(void) {
     return find_cc_via_env_or_path("CCCC_NATIVE_CC", getenv("CCCC_NATIVE_CC"));
 }
 
-// Selects the host compiler `--build` uses to compile/link cccc's own (or
+// Selects the host compiler `cccc build` uses to compile/link cccc's own (or
 // any build.c target's) object files. A separate env var from
 // CCCC_NATIVE_CC (#1198): the two used to be conflated via a shared
 // cccc_find_native_cc() call, so pointing CCCC_NATIVE_CC at a different
@@ -3303,12 +3303,12 @@ char *cccc_find_native_cc(void) {
 // (extern-inline/linkage divergence the untouched compiler was never built
 // against -- tracked as its own follow-up, not fixed here). Terminal
 // fallback of effective_cc_for_target() (src/cccc/build.c) below
-// t->cc_override/ctx->cross_cc (--build-cc=).
+// t->cc_override/ctx->cross_cc (--cc=).
 char *cccc_find_build_cc(void) {
     return find_cc_via_env_or_path("CCCC_BUILD_CC", getenv("CCCC_BUILD_CC"));
 }
 
-// Locate a toolchain tool (e.g. "ar") for --build mode. An uppercased
+// Locate a toolchain tool (e.g. "ar") for cccc build mode. An uppercased
 // CCCC_BUILD_<TOOL> env var overrides the PATH lookup (#1198: renamed from
 // CCCC_NATIVE_<TOOL> -- this is already build-mode-only, so it belongs in
 // the CCCC_BUILD_* family alongside CCCC_BUILD_CC, not CCCC_NATIVE_*).

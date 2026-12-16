@@ -51,7 +51,7 @@ cccc run --prelude config.h --prelude-std stdio.h main.c util.c
   paths, not beside the input.
 - `-E` shows its contents; `-m` and a native build keep the `#include` line, with a
   header found in the working directory written as a full path.
-- Prelude headers cannot be combined with `--build` or `--no-preprocess`.
+- Prelude headers cannot be combined with `cccc build` or `--no-preprocess`.
 
 ## Related
 

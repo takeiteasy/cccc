@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build --build-dry-run --build-target=app
+// CCCC_FLAGS: build --dry-run --target=app
 // CCCC_EXPECT_STDOUT: app output: build/bin/app
 // CCCC_EXPECT_STDOUT: gen output: src/generated.inc
 //

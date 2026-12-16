@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 // CCCC_EXPECT_STDOUT: build succeeded
 //
 // #1322: eval_redirection() hardcoded ctx->input_fd/output_fd to -1 on exit

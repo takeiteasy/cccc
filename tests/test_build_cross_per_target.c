@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build --build-dry-run
+// CCCC_FLAGS: build --dry-run
 // CCCC_EXPECT_STDOUT: --target=aarch64-linux-gnu
 //
 // SetTargetTriple() applies --target=<triple> to a single target.

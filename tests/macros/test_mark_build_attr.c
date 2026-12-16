@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build --build-dry-run --build-target=gen_target
+// CCCC_FLAGS: build --dry-run --target=gen_target
 // CCCC_EXPECT_STDOUT: gen_marked
 // MarkAsBuild registers a programmatically generated function as a @build
 // factory.

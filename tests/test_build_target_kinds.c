@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build --build-dry-run
+// CCCC_FLAGS: build --dry-run
 // CCCC_EXPECT_STDOUT: build succeeded \(4 targets, 0 errors\)
 // CCCC_EXPECT_STDOUT: ar rcs
 // CCCC_EXPECT_STDOUT: -shared

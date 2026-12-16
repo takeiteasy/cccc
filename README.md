@@ -84,7 +84,7 @@ int main(void) {
 | Feature | Details |
 |---|---|
 | **Testing** | `[[cccc::test]]` and `Assert*` in the same file as `main()`, TAP output ([testing.md](docs/testing.md)) |
-| **Build system** | `--build` scripts written in C, with targets, profiles, cross-compilation and caching ([build.md](docs/build.md)) |
+| **Build system** | `cccc build` scripts written in C, with targets, profiles, cross-compilation and caching ([build.md](docs/build.md)) |
 | **Debugger** | GDB-like breakpoints, watchpoints, edit-and-continue, debug-on-crash ([debugger.md](docs/debugger.md)) |
 | **REPL** | Declarations persist across the session; expressions print a typed result ([repl.md](docs/repl.md)) |
 | **Watch** | `--watch` reloads a program or rebuilds on save ([watch.md](docs/watch.md)) |
@@ -202,7 +202,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | Guide | Covers |
 |---|---|
 | [testing.md](docs/testing.md) | *hub* — `[[cccc::test]]`, suites, assertions, hooks, filtering |
-| [build.md](docs/build.md) | *hub* — `--build` scripts: targets, profiles, cross-compilation |
+| [build.md](docs/build.md) | *hub* — `cccc build` scripts: targets, profiles, cross-compilation |
 | [watch.md](docs/watch.md) | `--watch`: reload a program or rebuild when a file is saved |
 | [repl.md](docs/repl.md) | The interactive read-eval-print loop |
 | [debugger.md](docs/debugger.md) | *hub* — the source-level debugger, crash handling, the source-map API |
@@ -271,7 +271,7 @@ Commands:
 	run      Run main() in the VM (program arguments follow --)
 	test     Run [[cccc::test]] functions
 	debug    Run main() under the interactive debugger
-	build    Run a build script (same as --build)
+	build    Run a build script (cccc build FILE [targets] [build options])
 	repl     Start an interactive read-eval-print loop
 
 Options:
@@ -340,33 +340,16 @@ Test Options (cccc test):
 	   --no-emit-tests       A native build or --lowered: drop [[cccc::test]] bodies from the
 	                         output instead of emitting them inert
 
-Build Options:
-	-b/--build               Run the input as a build script (declares native targets)
-	   --build-out-dir=PATH  Output directory for build artifacts (default: build/)
-	   --build-dry-run       Print the toolchain command lines without executing them
-	   --build-target=NAME   Build only the named target and its transitive dependencies (repeat for several)
-	   --build-tool-allow=N  Allowlist of tool names runnable via RunCustom/HaveTool/PkgConfig/CaptureCommand
-	                         Accepts comma-separated or repeated flags. Default: allow all.
-	   --build-jobs=N        Compile up to N source files in parallel per target (default: 1)
-	   --build-keep-going    Continue building independent targets after a failure
-	   --build-quiet         Suppress per-step command lines; only show errors and summary
-	   --build-verbose       Print per-target headers and all command lines
-	   --build-list-targets  List [[cccc::build_target]] factory names and exit
-	   --build-profile=NAME  Set build profile: debug | release | relwithdebinfo | minsizerel
-	   --build-triple=TRIPLE Cross-compile target triple (e.g. aarch64-linux-gnu; clang only)
-	   --build-cc=COMPILER   Override CC binary for all targets (e.g. aarch64-linux-gnu-gcc)
-	                         Env equivalent: CCCC_BUILD_CC (else cc/clang/gcc PATH search --
-	                         separate from a native build's own CCCC_NATIVE_CC)
-	   --build-cache[=PATH]  Enable incremental builds: mtime+content-hash cache.
-	                         Default cache dir: <out-dir>/.cccc-cache
-	   --build-option=K=V    Pass a typed build option to the build script (GetBuildOption/HaveBuildOption).
-	                         Accepts repeated flags: --build-option=foo=bar --build-option=baz=1
-	   --build-install       After a successful build copy artifacts registered with InstallArtifact
-	                         to the install prefix (default: PREFIX env var or /usr/local).
-	   -- [args...]          Forward positional args to the build entry (BuildArgc/BuildArgv).
+Build Options (words after the build file; see docs/build.md):
+	   NAME...               Build only the named targets
+	   -jN, -k, -n, -q, -v   Jobs, keep going, dry run, quiet, verbose
+	   --list                List @build factory names and exit
+	   --out-dir=PATH, --profile=NAME, --triple=T, --cc=CC,
+	   --cache[=PATH], --tool-allow=N, --opt=K=V, --install
+	   -- [args...]          Forward args to the build entry (BuildArgc/BuildArgv)
 
 Watch Options:
-	--watch              Hot-reload the program when a source file is saved; with --build,
+	--watch              Hot-reload the program when a source file is saved; with cccc build,
 	                    rebuild instead (implied by [[cccc::build]] in the file);
 	                    with --repl, reload the files :load read
 	--watch-path=PATH    Also watch a file or directory (repeatable)

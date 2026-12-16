@@ -1,7 +1,7 @@
-// CCCC_FLAGS: --build --build-option=foo=bar --build-option=baz=1 --build-option=empty=
+// CCCC_FLAGS: build --option=foo=bar --option=baz=1 --option=empty=
 //
 // GetBuildOption / HaveBuildOption: query Zig-style typed build options
-// passed via --build-option=key=value on the CLI.
+// passed via --opt=key=value on the CLI.
 
 #include <string.h>
 

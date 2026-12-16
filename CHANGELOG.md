@@ -7,7 +7,9 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
-- Changed: the words after the build file are the build's own. `cccc build build.c app lib -j8 -k --out-dir=out` names targets (bare words or `--target=`) and takes `-jN`, `-k`, `-n`, `-q`, `-v`, `--list`, `--profile=`, `--triple=`, `--cc=`, `--cache[=PATH]`, `--tool-allow=`, `--opt=K=V`, `--install` and `--` for `BuildArgv`; cccc's own options go before the file. The `--build-NAME` spellings still work. An unknown build option is an error.
+- Removed: `--build`, `-b` and the `--build-NAME` options. `cccc build FILE [targets] [options]` is the only way to run a build script; `--build-target=app --build-jobs=8` is `app -j8` after the file, and `.cccc.toml` no longer takes `build-*` keys.
+
+- Changed: the words after the build file are the build's own. `cccc build build.c app lib -j8 -k --out-dir=out` names targets (bare words or `--target=`) and takes `-jN`, `-k`, `-n`, `-q`, `-v`, `--list`, `--profile=`, `--triple=`, `--cc=`, `--cache[=PATH]`, `--tool-allow=`, `--opt=K=V`, `--install` and `--` for `BuildArgv`; cccc's own options go before the file. An unknown build option is an error.
 
 - Added: `TestStep(ctx, name, glob, flags)` and `TestStepWith(ctx, tool, name, glob, flags)` run `cccc test` on every file matching `glob` (plus the file's own `// CCCC_FLAGS:` line) under one target, so other targets can `DependsOn` the tests.
 

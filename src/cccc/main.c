@@ -204,7 +204,7 @@ static void usage(const char *argv0, int exit_code) {
     printf("\trun      Run main() in the VM (program arguments follow --)\n");
     printf("\ttest     Run [[cccc::test]] functions\n");
     printf("\tdebug    Run main() under the interactive debugger\n");
-    printf("\tbuild    Run a build script (same as --build)\n");
+    printf("\tbuild    Run a build script (cccc build FILE [targets] [build options])\n");
     printf("\trepl     Start an interactive read-eval-print loop\n");
     printf("\nOptions:\n");
     printf("\t-h/--help                Show this message\n");
@@ -316,56 +316,18 @@ static void usage(const char *argv0, int exit_code) {
            "[[cccc::test]] bodies from the\n");
     printf("\t                         output instead of emitting them "
            "inert\n");
-    printf("\nBuild Options:\n");
-    printf("\t-b/--build               Run the input as a build script "
-           "(declares native targets)\n");
-    printf("\t   --build-out-dir=PATH  Output directory for build artifacts "
-           "(default: build/)\n");
-    printf("\t   --build-dry-run       Print the toolchain command lines "
-           "without executing them\n");
-    printf("\t   --build-target=NAME   Build only the named target and its "
-           "transitive dependencies (repeat for several)\n");
-    printf("\t   --build-tool-allow=N  Allowlist of tool names runnable via "
-           "RunCustom/HaveTool/PkgConfig/CaptureCommand\n");
-    printf("\t                         Accepts comma-separated or repeated "
-           "flags. Default: allow all.\n");
-    printf("\t   --build-jobs=N        Compile up to N source files in "
-           "parallel per target (default: 1)\n");
-    printf("\t   --build-keep-going    Continue building independent targets "
-           "after a failure\n");
-    printf("\t   --build-quiet         Suppress per-step command lines; only "
-           "show errors and summary\n");
-    printf("\t   --build-verbose       Print per-target headers and all "
-           "command lines\n");
-    printf("\t   --build-list-targets  List @build factory "
-           "names and exit\n");
-    printf("\t   --build-profile=NAME  Set build profile: debug | release | "
-           "relwithdebinfo | minsizerel\n");
-    printf("\t   --build-triple=TRIPLE Cross-compile target triple (e.g. "
-           "aarch64-linux-gnu; clang only)\n");
-    printf("\t   --build-cc=COMPILER   Override CC binary for all targets "
-           "(e.g. aarch64-linux-gnu-gcc)\n");
-    printf("\t                         Env equivalent: CCCC_BUILD_CC (else "
-           "cc/clang/gcc PATH search --\n");
-    printf("\t                         separate from a native build's own "
-           "CCCC_NATIVE_CC)\n");
-    printf("\t   --build-cache[=PATH]  Enable incremental builds: "
-           "mtime+content-hash cache.\n");
-    printf("\t                         Default cache dir: "
-           "<out-dir>/.cccc-cache\n");
-    printf("\t   --build-option=K=V    Pass a typed build option to the build "
-           "script (GetBuildOption/HaveBuildOption).\n");
-    printf("\t                         Accepts repeated flags: "
-           "--build-option=foo=bar --build-option=baz=1\n");
-    printf("\t   --build-install       After a successful build copy artifacts "
-           "registered with InstallArtifact\n");
-    printf("\t                         to the install prefix (default: PREFIX "
-           "env var or /usr/local).\n");
-    printf("\t   -- [args...]          Forward positional args to the build "
-           "entry (BuildArgc/BuildArgv).\n");
+    printf("\nBuild Options (words after the build file; see docs/build.md):\n");
+    printf("\t   NAME...               Build only the named targets\n");
+    printf("\t   -jN, -k, -n, -q, -v   Jobs, keep going, dry run, quiet, "
+           "verbose\n");
+    printf("\t   --list                List @build factory names and exit\n");
+    printf("\t   --out-dir=PATH, --profile=NAME, --triple=T, --cc=CC,\n"
+           "\t   --cache[=PATH], --tool-allow=N, --opt=K=V, --install\n");
+    printf("\t   -- [args...]          Forward args to the build entry "
+           "(BuildArgc/BuildArgv)\n");
     printf("\nWatch Options:\n");
     printf("\t--watch              Hot-reload the program when a source file "
-           "is saved; with --build,\n");
+           "is saved; with cccc build,\n");
     printf("\t                    rebuild instead (implied by "
            "[[cccc::build]] in the file);\n");
     printf("\t                    with --repl, reload the files :load read\n");
@@ -1064,7 +1026,7 @@ int main(int argc, const char *argv[]) {
     int          test_timeout  = 0;               // --test-timeout=N
     CcTestFormat test_format   = TEST_FORMAT_TAP; // --test-format=FORMAT
     int          no_emit_tests = 0;               // --no-emit-tests (#1272)
-    int          build_mode    = 0;               // --build
+    int          build_mode    = 0;               // cccc build
     CcBuildOptions build_opts = {.jobs = 1}; // filled from build_words
     const char   **build_words      = NULL; // words after the build file
     int            build_words_count = 0;
@@ -1149,10 +1111,7 @@ int main(int argc, const char *argv[]) {
         }
     }
     int         getopt_argc = (dashdash >= 0) ? dashdash : argc;
-    bool        wants_build = sub == SUB_BUILD;
-    for (int i = 1; i < getopt_argc; i++)
-        wants_build |= !strcmp(argv[i], "--build") || !strcmp(argv[i], "-b");
-    if (wants_build) {
+    if (sub == SUB_BUILD) {
         // Everything after the build file belongs to the build.
         for (int i = 1; i < getopt_argc; i++) {
             if (argv[i][0] == '-' && argv[i][1]) {
@@ -1543,26 +1502,6 @@ int main(int argc, const char *argv[]) {
             case 1071: // --no-debug-on-crash
                 flags |= CCCC_NO_DEBUG_ON_CRASH;
                 break;
-            case 'b':  // --build
-                build_mode = 1;
-                break;
-            case 1075 ... 1093: { // --build-NAME[=V], a word after the file
-                build_mode = 1;
-                for (const struct option *o = long_options; o->name; o++) {
-                    if (o->val != opt)
-                        continue;
-                    size_t len =
-                        strlen(o->name) + (optarg ? strlen(optarg) : 0) + 4;
-                    char *word = malloc(len);
-                    snprintf(word, len, "--%s%s%s", o->name, optarg ? "=" : "",
-                             optarg ? optarg : "");
-                    build_words = realloc(build_words,
-                                          sizeof *build_words *
-                                              (build_words_count + 1));
-                    build_words[build_words_count++] = word;
-                }
-                break;
-            }
             case 1128:   // --watch
                 NOTE_VM_ONLY("--watch");
                 watch = true;
@@ -1770,11 +1709,6 @@ int main(int argc, const char *argv[]) {
                 test_only_opt);
         usage(argv[0], 1);
     }
-    if (build_mode && sub != SUB_COMPILE && sub != SUB_BUILD) {
-        fprintf(stderr, "error: --build cannot be combined with cccc %s\n",
-                subcommands[sub - 1].name);
-        usage(argv[0], 1);
-    }
     // If no input files, error (the REPL is the one mode that runs without one)
     if (input_files_count == 0 && !repl_mode) {
         fprintf(stderr, "error: no input files\n");
@@ -1787,7 +1721,7 @@ int main(int argc, const char *argv[]) {
          testing_backend == TESTING_BACKEND_NATIVE || preprocess_only ||
          dump_expanded_only || print_tokens || output_ffi_decls || dump_ast)) {
         fprintf(stderr, "error: cccc run runs the program in the VM; it "
-                        "cannot be combined with repl, --build, test, "
+                        "cannot be combined with repl, build, test, "
                         "--test-run, -c, -E, -m, -p, --ast or -J\n");
         usage(argv[0], 1);
     }
@@ -1799,7 +1733,7 @@ int main(int argc, const char *argv[]) {
             preprocess_only || dump_expanded_only || print_tokens ||
             output_json || output_ffi_decls || dump_ast) {
             fprintf(stderr, "error: --test-run cannot be combined with "
-                            "repl, --build, test, -d, -E, -m, --ast, "
+                            "repl, build, test, -d, -E, -m, --ast, "
                             "-j, -J, or other output modes\n");
             usage(argv[0], 1);
         }
@@ -1830,7 +1764,7 @@ int main(int argc, const char *argv[]) {
             print_tokens || output_json || output_ffi_decls || dump_ast) {
             fprintf(stderr,
                     "error: cccc test --native cannot be combined with "
-                    "--build, --repl, --lowered, "
+                    "build, --repl, --lowered, "
                     "-d, -E, -m, --ast, -j, -J, or other output modes\n");
             usage(argv[0], 1);
         }
@@ -1863,7 +1797,7 @@ int main(int argc, const char *argv[]) {
         }
         if (watch_restart && (build_mode || repl_mode)) {
             fprintf(stderr, "error: --watch-restart applies to a run, not to "
-                            "--build or --repl\n");
+                            "build or --repl\n");
             usage(argv[0], 1);
         }
         for (int i = 0; i < input_files_count; i++)
@@ -1876,14 +1810,14 @@ int main(int argc, const char *argv[]) {
     if (preludes_count && (build_mode || skip_preprocess)) {
         fprintf(stderr, "error: --prelude and --prelude-std cannot be combined "
                         "with %s\n",
-                build_mode ? "--build" : "--no-preprocess");
+                build_mode ? "cccc build" : "--no-preprocess");
         usage(argv[0], 1);
     }
 
     if (repl_mode) {
         // --repl is an interactive VM-only mode: it takes no input files and
         // is mutually exclusive with every other frontend/output/execution
-        // mode (mirrors the --build validation block below).
+        // mode (mirrors the build validation block below).
         if (input_files_count != 0) {
             fprintf(stderr, "error: --repl does not take input files\n");
             usage(argv[0], 1);
@@ -1900,7 +1834,7 @@ int main(int argc, const char *argv[]) {
             print_tokens || output_json || output_ffi_decls || dump_ast ||
             vm_profile) {
             fprintf(stderr,
-                    "error: --repl cannot be combined with --build, --testing, "
+                    "error: --repl cannot be combined with build, --testing, "
                     "-c, -d, "
                     "-E, -m, --ast, --vm-profile, or other output modes\n");
             usage(argv[0], 1);
@@ -1911,18 +1845,18 @@ int main(int argc, const char *argv[]) {
                                              &build_opts))
         usage(argv[0], 1);
     if (build_mode) {
-        // --build runs the build script in the VM; the host runner compiles the
+        // build runs the build script in the VM; the host runner compiles the
         // declared targets. VM-only and output modes do not apply here.
         if (compile_format != COMPILE_NONE || disassemble || opt_level != 0 ||
             vm_profile || out_file || preprocess_only || dump_expanded_only ||
             print_tokens || output_json || output_ffi_decls || dump_ast) {
             fprintf(stderr,
-                    "error: --build cannot be combined with VM/output options "
+                    "error: cccc build cannot be combined with VM/output options "
                     "(-c, -d, -O<n>, --vm-profile, -o, -E, -m, --ast, ...)\n");
             usage(argv[0], 1);
         }
         if (flags & CCCC_ENABLE_DEBUGGER) {
-            fprintf(stderr, "error: --build cannot be combined with --debug\n");
+            fprintf(stderr, "error: cccc build cannot be combined with --debug\n");
             usage(argv[0], 1);
         }
     }
@@ -2590,7 +2524,7 @@ int main(int argc, const char *argv[]) {
     }
 
     if (build_mode) {
-        // #1272: main(), if present, is simply ignored under --build --
+        // #1272: main(), if present, is simply ignored under build --
         // cc_run_build() below never calls it, only the resolved build
         // entry/factory. This lets a single file carry both a runnable
         // main() and its own build recipe (see docs/build.md).
@@ -2658,7 +2592,7 @@ int main(int argc, const char *argv[]) {
                 goto BAIL;
             }
             // The generated harness supplies its own main(); a test file
-            // that defines one too would collide (mirrors the --build
+            // that defines one too would collide (mirrors the build
             // check above).
             for (Obj *o = merged_prog; o; o = o->next) {
                 if (o->is_function && o->name && strcmp(o->name, "main") == 0) {

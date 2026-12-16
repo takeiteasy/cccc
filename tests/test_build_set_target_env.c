@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 // CCCC_EXPECT_STDOUT: saw CCCC_TEST_ENV_MARKER=hello_from_build_script
 // CCCC_EXPECT_STDOUT: build succeeded
 //

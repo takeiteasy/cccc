@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 // CCCC_EXPECT_STDOUT: cwd_isolation_ok
 //
 // #568 regression: RunCustom must run the shell in a forked child.

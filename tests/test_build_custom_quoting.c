@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 // CCCC_EXPECT_STDOUT: premidpost
 // CCCC_EXPECT_STDOUT: -DX="s"
 // CCCC_EXPECT_STDOUT: a"b

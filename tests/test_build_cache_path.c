@@ -1,7 +1,7 @@
-// CCCC_FLAGS: --build --build-out-dir=build/test_cache_path_out --build-cache=build/test_cache_path_dir
+// CCCC_FLAGS: build --out-dir=build/test_cache_path_out --cache=build/test_cache_path_dir
 // CCCC_EXPECT_STDOUT: build succeeded \(1 target, 0 errors\)
 //
-// Smoke test for --build-cache=PATH (explicit cache directory): verifies that
+// Smoke test for --cache=PATH (explicit cache directory): verifies that
 // an explicit cache path is accepted and the build completes successfully.
 
 int main(int argc, char **argv) {

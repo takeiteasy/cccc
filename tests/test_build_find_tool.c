@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 //
 // FindTool: return the full executable path or NULL.
 // Unlike HaveTool, FindTool returns the path string so the caller can embed

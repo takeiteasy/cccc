@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 //
 // #569: CopyFile, MoveFile, DeleteFile, MkDir, DeleteDir build API helpers.
 

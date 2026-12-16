@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 // CCCC_EXPECT_STDOUT: build succeeded
 //
 // #842: regression test for the vendored RunCustom shell's `||` operator.

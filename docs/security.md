@@ -31,7 +31,7 @@ Grants come from the command line or from a config you approved. Source code, at
 The allowlist prevents accidents. It is not a sandbox:
 
 - Comptime loads, stores, the safe libc calls and function returns (saved frame pointer and return address) are confined to VM memory. Compiler builtins check their handle, string and buffer arguments. Libc calls you grant with `--comptime-allow` (`fs`, `process`, ...) are trusted.
-- `--build` scripts run with your full permissions.
+- `cccc build` scripts run with your full permissions.
 - A cloned repository's code can run when you compile it, so use `--sandbox` for code you did not write.
 
 ## `--sandbox`
@@ -42,8 +42,8 @@ The allowlist prevents accidents. It is not a sandbox:
 |---|---|
 | Reading the inputs and their directories, the working directory, `-I`/`-L` paths, `--sandbox-read` paths, the cccc config, and the system and toolchain directories | Reading anything else, such as `~/.ssh` |
 | | Network access |
-| Writing the `-o` directory (or the working directory when `-o` is omitted in a compile mode), `--deps-file`, `--url-cache-dir`, `--build-out-dir`, `--build-cache`, `/tmp` and `$TMPDIR` | Writing anywhere else |
-| Running cccc itself, the `--sandbox-exec` programs and, in a native build, `--build` and `--asm-passthru` runs, the exact programs the host C compiler runs | Running anything else, including the C compiler in every other run |
+| Writing the `-o` directory (or the working directory when `-o` is omitted in a compile mode), `--deps-file`, `--url-cache-dir`, `--out-dir`, `--cache`, `/tmp` and `$TMPDIR` | Writing anywhere else |
+| Running cccc itself, the `--sandbox-exec` programs and, in a native build, `cccc build` and `--asm-passthru` runs, the exact programs the host C compiler runs | Running anything else, including the C compiler in every other run |
 
 ```sh
 cccc run --sandbox prog.c                          # compile and run, confined
@@ -54,12 +54,12 @@ cccc run --sandbox --sandbox-read=/data prog.c     # also let the run read /data
 
 - Running from `$HOME` makes all of `$HOME` readable, because the working directory is always readable. Run from the project directory.
 - `--sandbox-read=<path>` (repeatable) adds a readable file or directory. It is a trust option, so a project `.cccc.toml` needs approval to use it.
-- A `--build` run probes `--build-cc=` (else `CCCC_BUILD_CC`, else `cc`). A compiler a build script sets per target with `SetToolchain` is only known after the sandbox closes, so name it with `--sandbox-exec=<cc>` and its install directory with `--sandbox-read=<dir>`.
+- A `cccc build` run probes `--cc=` (else `CCCC_BUILD_CC`, else `cc`). A compiler a build script sets per target with `SetToolchain` is only known after the sandbox closes, so name it with `--sandbox-exec=<cc>` and its install directory with `--sandbox-read=<dir>`.
 - `--sandbox-exec=<path>` (repeatable) adds a program, or a directory of programs, the run may start. It is a trust option too. Use it for a toolchain the automatic grants miss.
 
 - The program a sandboxed `cccc run prog.c` runs is confined too. Use a native build and run the result outside the sandbox when it needs the network or other files.
-- Child cccc processes started by `--build` and `--watch` inherit the sandbox.
-- A `--build` script under `--sandbox` can only write its output directory, so steps that write elsewhere or run other commands fail.
+- Child cccc processes started by `cccc build` and `--watch` inherit the sandbox.
+- A `cccc build` script under `--sandbox` can only write its output directory, so steps that write elsewhere or run other commands fail.
 - `--sandbox` cannot be combined with `--allow-url`.
 - If the platform cannot enforce the sandbox, cccc stops with `error: --sandbox unavailable: …` rather than running unconfined.[^1]
 

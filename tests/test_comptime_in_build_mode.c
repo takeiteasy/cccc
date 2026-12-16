@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 // comptime macros work inside [[cccc::build]] functions.
 
 [[cccc::comptime]]

@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 // CCCC_EXPECT_STDOUT: build succeeded
 //
 // #1325: a shell builtin (cd/pwd/exit) honours the stage's redirect and pipe

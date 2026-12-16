@@ -17,7 +17,7 @@ rc=0
 for stage in host_tests:1200 test_vm:600 test_native:600; do
     target=${stage%:*}
     echo "== $target"
-    timeout ${stage#*:} ./cccc --build build.c --build-target=$target \
-        --build-jobs='"$JOBS"' --build-keep-going || rc=1
+    timeout ${stage#*:} ./cccc build build.c $target \
+        -j'"$JOBS"' -k || rc=1
 done
 exit $rc'

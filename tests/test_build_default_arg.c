@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build --build-dry-run --build-target=my_target
+// CCCC_FLAGS: build --dry-run --target=my_target
 // CCCC_EXPECT_STDOUT: bin/app
 //
 // A factory is selected by name; @build("default") is the marker for the one

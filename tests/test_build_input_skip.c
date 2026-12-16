@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 // CCCC_EXPECT_STDOUT: \(custom\) cp build/test_input_skip_src/in\.txt
 // CCCC_EXPECT_STDOUT: \(up to date\) gen-input-skip
 //

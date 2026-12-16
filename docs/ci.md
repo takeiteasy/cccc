@@ -1,6 +1,6 @@
 # CI and Architecture Workflows
 
-How each platform is built and tested. `make` builds `./cccc` ([install.md](install.md)); each workflow below has a `--build-target=NAME` equivalent in `build.c`.
+How each platform is built and tested. `make` builds `./cccc` ([install.md](install.md)); each workflow below has a `--target=NAME` equivalent in `build.c`.
 
 ## CI hosts
 
@@ -11,11 +11,11 @@ CI runs on GitHub Actions.
 | Doxygen build, link check, publish to GitHub Pages | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | `v*` tag push, or run by hand (`workflow_dispatch`) |
 | Linux amd64, Linux aarch64 and macOS arm64 build, test and package | [`.github/workflows/release.yml`](../.github/workflows/release.yml) | `v*` tag push only |
 
-`release.yml` runs `test_release` (the suites against the `-O2` binary) then `test_extra` (all area targets plus `test_smoke`) with `--build-jobs=4`, since hosted runners have fewer cores and parallel-load timing is what surfaced the flaky signal tests. Area targets and smoke scripts therefore run only at release time: run the matching area target locally when touching that area. The release procedure is in [releasing.md](releasing.md).
+`release.yml` runs `test_release` (the suites against the `-O2` binary) then `test_extra` (all area targets plus `test_smoke`) with `-j4`, since hosted runners have fewer cores and parallel-load timing is what surfaced the flaky signal tests. Area targets and smoke scripts therefore run only at release time: run the matching area target locally when touching that area. The release procedure is in [releasing.md](releasing.md).
 
 | Fact | Consequence |
 |---|---|
-| No CI job builds with `CCCC_HAS_CURL=1` | `test_url_include_basic.c`, `test_url_embed_basic.c` and `test_url_probes.c` are guarded on `__CCCC_HAS_CURL__` and become stubs, so URL include and embed fetching and their native replay have **no automated coverage**. Verify them in a `CCCC_HAS_CURL=1 ./cccc build build.c --build-target=cccc` build ([headers-native.md](headers-native.md#url-includes)) |
+| No CI job builds with `CCCC_HAS_CURL=1` | `test_url_include_basic.c`, `test_url_embed_basic.c` and `test_url_probes.c` are guarded on `__CCCC_HAS_CURL__` and become stubs, so URL include and embed fetching and their native replay have **no automated coverage**. Verify them in a `CCCC_HAS_CURL=1 ./cccc build build.c --target=cccc` build ([headers-native.md](headers-native.md#url-includes)) |
 
 ### Compiler selection
 
@@ -41,9 +41,9 @@ colima start cccc-linux-amd64 --runtime containerd --arch aarch64 \
 ```
 
 ```sh
-./cccc build build.c --build-target=linux_amd64_build    # nerdctl build --platform linux/amd64
-./cccc build build.c --build-target=linux_amd64_smoke    # + uname/file/exit-42 check
-./cccc build build.c --build-target=linux_amd64_test     # + host_tests, test_vm and test_native in the container
+./cccc build build.c --target=linux_amd64_build    # nerdctl build --platform linux/amd64
+./cccc build build.c --target=linux_amd64_smoke    # + uname/file/exit-42 check
+./cccc build build.c --target=linux_amd64_test     # + host_tests, test_vm and test_native in the container
 ```
 
 | Target | Does |
@@ -65,19 +65,19 @@ A Colima arm64 VM, with no emulation or binfmt stall:
 
 ```sh
 colima start cccc-linux-arm64 --runtime containerd --arch aarch64 --vm-type vz --cpu 4 --memory 4
-./cccc build build.c --build-target=linux_aarch64_build    # nerdctl build --platform linux/arm64
-./cccc build build.c --build-target=linux_aarch64_smoke    # uname -m == aarch64; run test_fortytwo.c
-./cccc build build.c --build-target=linux_aarch64_test     # the `test` target in the container
+./cccc build build.c --target=linux_aarch64_build    # nerdctl build --platform linux/arm64
+./cccc build build.c --target=linux_aarch64_smoke    # uname -m == aarch64; run test_fortytwo.c
+./cccc build build.c --target=linux_aarch64_test     # the `test` target in the container
 ```
 
-The smoke target checks `uname -m` and that `file ./cccc` shows an aarch64 ELF; the test target runs `test --build-jobs=8 --build-keep-going` under a 600 s `timeout`.
+The smoke target checks `uname -m` and that `file ./cccc` shows an aarch64 ELF; the test target runs `test -j8 -k` under a 600 s `timeout`.
 
 ### MemorySanitizer
 
-MSan is Linux-only (clang). The `linux-aarch64` release job runs `test_msan` on every tag; a failure blocks the release. `linux_amd64_msan_test` builds `cccc-msan` (`--build-target=cccc_msan`) in the container and runs `test_msan` against it. It catches uninitialized reads ASan cannot.
+MSan is Linux-only (clang). The `linux-aarch64` release job runs `test_msan` on every tag; a failure blocks the release. `linux_amd64_msan_test` builds `cccc-msan` (`--target=cccc_msan`) in the container and runs `test_msan` against it. It catches uninitialized reads ASan cannot.
 
 ```sh
-./cccc build build.c --build-target=linux_amd64_msan_test
+./cccc build build.c --target=linux_amd64_msan_test
 ```
 
 The host libc and libffi are not MSan-instrumented, so `cccc_call_native_function` (`src/core/ops.c`) marks host-call results, the bytes a host function writes through its pointer arguments, returned host allocations and guest-callback arguments as initialised.[^msan] In a container, run with `--security-opt seccomp=unconfined`; on a hosted runner, lower `vm.mmap_rnd_bits` to 28.

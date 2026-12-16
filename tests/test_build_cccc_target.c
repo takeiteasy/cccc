@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build --build-out-dir=build/test_cccc_target_out
+// CCCC_FLAGS: build --out-dir=build/test_cccc_target_out
 // CCCC_EXPECT_STDOUT: cccc .*-o .*/bin/
 // CCCC_EXPECT_STDOUT: cccc_target_ran: sum = 10
 // CCCC_EXPECT_STDOUT: build succeeded

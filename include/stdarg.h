@@ -27,7 +27,7 @@
  */
 
 /* #1040 follow-on: this header is also what a real host cc resolves */
-/* `#include <stdarg.h>` to while compiling under --build (push_compile_flags */
+/* `#include <stdarg.h>` to while compiling under cccc build (push_compile_flags */
 /* forwards cccc's own -I./include to every target's real compile command) */
 /* or while re-lexing a a native build/--lowered serializer replay -- same */
 /* header-shadow trap as include/stdio.h/getopt.h/stdint.h (#1040), just not */
@@ -36,7 +36,7 @@
 /* __gnuc_va_list, and since -I./include is searched first, it got this */
 /* file's CCCC-only struct va_list instead, which doesn't define */
 /* __gnuc_va_list -- "unknown type name '__gnuc_va_list'" throughout glibc's */
-/* stdio.h the moment any real project source under --build includes */
+/* stdio.h the moment any real project source under cccc build includes */
 /* <stdio.h> (confirmed: examples/build_demo/src/greet.c). Guarded the same */
 /* way, handing off to the host's own <stdarg.h> via #include_next whenever */
 /* a genuine host compiler (not CCCC's own preprocessor, which always */

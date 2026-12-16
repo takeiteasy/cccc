@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build --build-dry-run
+// CCCC_FLAGS: build --dry-run
 // CCCC_EXPECT_STDOUT: -framework CoreFoundation
 //
 // AddFramework: macOS -framework Name shorthand verified via dry-run output.

@@ -57,12 +57,7 @@ static const struct {
     {"version", CFG_CLI_ONLY},
     {"prelude", CFG_CLI_ONLY},
     {"prelude-std", CFG_CLI_ONLY},
-    {"build", CFG_CLI_ONLY},
     {"b", CFG_CLI_ONLY},
-    {"build-target", CFG_CLI_ONLY},
-    {"build-dry-run", CFG_CLI_ONLY},
-    {"build-list-targets", CFG_CLI_ONLY},
-    {"build-install", CFG_CLI_ONLY},
     {"test", CFG_CLI_ONLY},
     {"native", CFG_CLI_ONLY},
     {"test-run", CFG_CLI_ONLY},
@@ -109,11 +104,6 @@ static const struct {
     {"o", CFG_TRUST},
     {"deps-file", CFG_TRUST},
     {"url-cache-dir", CFG_TRUST},
-    {"build-cc", CFG_TRUST},
-    {"build-tool-allow", CFG_TRUST},
-    {"build-option", CFG_TRUST},
-    {"build-out-dir", CFG_TRUST},
-    {"build-cache", CFG_TRUST},
 
     // Everything else.
     {"0", CFG_FREE},
@@ -169,12 +159,6 @@ static const struct {
     {"test-format", CFG_FREE},
     {"no-emit-tests", CFG_FREE},
     {"no-debug-on-crash", CFG_FREE},
-    {"build-jobs", CFG_FREE},
-    {"build-keep-going", CFG_FREE},
-    {"build-quiet", CFG_FREE},
-    {"build-verbose", CFG_FREE},
-    {"build-profile", CFG_FREE},
-    {"build-triple", CFG_FREE},
     {"watch-path", CFG_FREE},
     {"watch-ignore", CFG_FREE},
     {"watch-debounce", CFG_FREE},
@@ -210,8 +194,6 @@ static const char *const list_keys[] = {
     "ffi-deny",
     "watch-path",
     "watch-ignore",
-    "build-tool-allow",
-    "build-option",
     "link-arg",
     "plugin",
     "plugin-opt",
@@ -229,7 +211,6 @@ static const char *const path_keys[] = {
     "o",
     "deps-file",
     "url-cache-dir",
-    "build-out-dir",
     "watch-path",
     "sandbox-read",
     "sandbox-exec",
@@ -1077,15 +1058,12 @@ static char *resolve_target(const char *spec) {
 const char **cccc_config_expand(int *argc, const char **argv, bool no_config) {
     bool        skip    = no_config;
     bool        show    = false;
-    bool        build   = false; // a build script is its own configuration
     const char *trust   = NULL;
     const char *untrust = NULL;
     int         cli_hash = -1;    // --trust-hash on the command line, if any
     for (int i = 1; i < *argc && strcmp(argv[i], "--"); i++) {
         if (!strcmp(argv[i], "--no-config"))
             skip = true;
-        else if (!strcmp(argv[i], "--build") || !strcmp(argv[i], "-b"))
-            build = true;
         else if (!strcmp(argv[i], "--show-config"))
             show = true;
         else if (flag_value(argv[i], "--trust"))
@@ -1097,8 +1075,6 @@ const char **cccc_config_expand(int *argc, const char **argv, bool no_config) {
     }
     const char *env = getenv("CCCC_NO_CONFIG");
     if (env && env[0] && strcmp(env, "0"))
-        skip = true;
-    if (build)
         skip = true;
 
     if (trust || untrust) {

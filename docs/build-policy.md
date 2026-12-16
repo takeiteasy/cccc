@@ -10,7 +10,7 @@ input changes. The script can add to the watch set with `Watch`, `WatchGlob` and
 
 ## Bootstrapping
 
-`make` builds `./cccc`; `--build` then drives everything else for CCCC itself.
+`make` builds `./cccc`; `cccc build` then drives everything else for CCCC itself.
 That path and the full target list `build.c` exposes are covered in
 [install.md](install.md).
 

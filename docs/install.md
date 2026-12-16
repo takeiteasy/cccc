@@ -22,11 +22,11 @@ Everything else is optional and probed at build time:
 
 ```sh
 make                       # one pass: ./cccc
-./cccc build build.c --build-list-targets
+./cccc build build.c --list
 ```
 
 `make` is the main build and produces `./cccc`; `make MODE=release` optimizes
-it. `build.c` is the same build expressed through cccc's own `--build` API: its
+it. `build.c` is the same build expressed through cccc's own `cccc build` API: its
 default target produces `build/cccc`, and it drives the extra targets below
 (`test` builds its own `build/cccc` and tests that).
 
@@ -56,7 +56,7 @@ CCCC_HAS_CURL=1 make
 ## Selecting the toolchain
 
 - `CCCC_BUILD_CC` (else `cc` / `clang` / `gcc`) selects the compiler that
-  builds `--build` targets (the sanitizer and release builds of `cccc`
+  builds `cccc build` targets (the sanitizer and release builds of `cccc`
   included). `CCCC_BUILD_AR` (else `ar`) selects the archiver. `make` uses `CC`.
 - This is separate from `CCCC_NATIVE_CC`, which only selects the compiler
   a native build hands its *generated* C to.
@@ -79,7 +79,7 @@ CCCC_HAS_CURL=1 make
 | `clean` | remove build outputs |
 
 ```sh
-./cccc build build.c --build-list-targets   # list them all
+./cccc build build.c --list   # list them all
 ```
 
 The published API docs are at <https://takeiteasy.github.io/cccc/>; the `docs`

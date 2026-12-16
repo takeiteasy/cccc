@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build --build-out-dir=build/test_out
+// CCCC_FLAGS: build --out-dir=build/test_out
 // CCCC_EXPECT_STDOUT: build succeeded \(3 targets, 0 errors\)
 //
 // Real end-to-end build: invokes cc/ar/ld to produce actual artifacts under

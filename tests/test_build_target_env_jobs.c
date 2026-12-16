@@ -1,8 +1,8 @@
-// CCCC_FLAGS: --build --build-jobs=4 --build-out-dir=build/test_target_env_jobs_out
+// CCCC_FLAGS: build --jobs=4 --out-dir=build/test_target_env_jobs_out
 // CCCC_EXPECT_STDOUT: saw CCCC_TEST_ENV_MARKER=hello_from_pool
 // CCCC_EXPECT_STDOUT: build succeeded
 //
-// #1309: under --build-jobs>1 the parallel source-compile pool forks and
+// #1309: under -j>1 the parallel source-compile pool forks and
 // execs the compiler directly, bypassing run_step()/run_argv_env() -- the
 // only place SetTargetEnv (t->env) was applied. So a per-target environment
 // override was silently dropped for the compile stage under -j. This test

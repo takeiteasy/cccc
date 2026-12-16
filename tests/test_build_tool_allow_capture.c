@@ -1,6 +1,6 @@
-// CCCC_FLAGS: --build --build-tool-allow=HaveTool
+// CCCC_FLAGS: build --tool-allow=HaveTool
 //
-// #568: CaptureCommand is gated by --build-tool-allow.
+// #568: CaptureCommand is gated by --tool-allow.
 // With an allowlist that does NOT include "CaptureCommand", it must return
 // NULL. The entry never calls Build* so its return value is the exit code
 // directly.

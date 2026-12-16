@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build --build-cache=build/test_cccc_hdrdep_cache --build-out-dir=build/test_cccc_hdrdep_out
+// CCCC_FLAGS: build --cache=build/test_cccc_hdrdep_cache --out-dir=build/test_cccc_hdrdep_out
 // CCCC_EXPECT_STDOUT: \(up to date\) cccc_hdrdep_app
 // CCCC_EXPECT_STDOUT: hdrdep_ok
 //

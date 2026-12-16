@@ -3126,7 +3126,7 @@ Token *tokenize_private_header(VirtualMachine *vm, char *name, char *tag) {
 }
 
 // #1272: cheap pre-parse scan deciding whether a TU that did NOT ask for
-// --testing/--build should still get testing.h/building.h auto-injected,
+// --testing/cccc build should still get testing.h/building.h auto-injected,
 // because it carries its own [[cccc::test]]/[[cccc::build]] (or
 // __attribute__((test))/((build))) attribute. Deliberately a raw
 // byte scan, not a real tokenize_file() pass -- calling tokenize_file() here

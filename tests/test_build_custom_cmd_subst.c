@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 // CCCC_EXPECT_STDOUT: subok
 // CCCC_EXPECT_STDOUT: parity-ok
 //

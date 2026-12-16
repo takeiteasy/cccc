@@ -111,7 +111,7 @@ hooks and negative tests (`error=`, `expect_compile_error=`). A per-test
 `flags=` delta is `SKIP`ped in the TAP output.
 
 `cccc test` builds nothing, so it refuses `-c`, `-S`, `--lowered` and the other
-output modes. `--build` cannot be combined with it. `cccc build` runs the suites
+output modes. `cccc build` cannot be combined with it. `cccc build` runs the suites
 a build script registers.
 
 ## Filtering Tests

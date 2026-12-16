@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build --build-out-dir=build/test_out
+// CCCC_FLAGS: build --out-dir=build/test_out
 // CCCC_EXPECT_STDERR: target 'core' failed
 //
 // Regression test (#825): a target whose source file doesn't exist must

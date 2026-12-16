@@ -622,7 +622,7 @@ static void sbpl_subpath(char *out, size_t size, size_t *len,
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 bool cccc_sandbox_enter(const CcccSandboxPaths *p, char *err, size_t err_size) {
-    // A cccc this sandboxed process started (--watch restart, --build child)
+    // A cccc this sandboxed process started (--watch restart, cccc build child)
     // is already confined, and macOS refuses to nest.
     if (getenv("CCCC_SANDBOXED") && sandbox_check(getpid(), NULL, 0) != 0)
         return true;

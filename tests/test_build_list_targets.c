@@ -1,8 +1,8 @@
-// CCCC_FLAGS: --build --build-list-targets
+// CCCC_FLAGS: build --list-targets
 // CCCC_EXPECT_STDOUT: make_lib
 // CCCC_EXPECT_STDOUT: make_app
 //
-// --build-list-targets prints the names of all [[cccc::build]] factories
+// --list prints the names of all [[cccc::build]] factories
 // and exits without invoking build_main.
 
 [[cccc::build]]
@@ -21,6 +21,6 @@ BuildTarget *make_app(Builder *ctx) {
 
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
-    // Should NOT run with --build-list-targets.
+    // Should NOT run with --list.
     return BuildDefault(ctx);
 }

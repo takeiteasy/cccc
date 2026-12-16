@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 // CCCC_EXPECT_STDERR: custom step 'wedged' timed out after 1 second
 //
 // StepTimeout caps a RunCustom step's wall-clock time. The step runs in its

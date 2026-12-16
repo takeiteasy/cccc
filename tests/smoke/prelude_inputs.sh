@@ -32,7 +32,7 @@ expect_exit 42 "$CCCC" run -I inc --prelude inc.h inc.c
 expect_exit 42 "$CCCC" run --include-path inc --prelude inc.h inc.c
 
 expect_exit 1 "$CCCC" run --prelude missing.h inc.c
-expect_fail "$CCCC" --prelude mine.h --build inc.c
-grep -q 'cannot be combined with --build' err.txt || fail "--build"
+expect_fail "$CCCC" build --prelude mine.h inc.c
+grep -q 'cannot be combined with cccc build' err.txt || fail "build"
 expect_fail "$CCCC" --prelude mine.h -X inc.c
 grep -q 'cannot be combined with --no-preprocess' err.txt || fail "-X"

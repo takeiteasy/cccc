@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 //
 // GetEnv: return an environment variable value, or NULL if unset.
 // PATH is always set in any environment that can run the test suite.

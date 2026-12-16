@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 // CCCC_EXPECT_STDERR: custom step 'bgstatus' failed
 //
 // Only the left side of `&` is a background job: the command after it runs in

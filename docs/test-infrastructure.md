@@ -10,13 +10,13 @@ Contributor notes: the test layout, suites, loose tests and harnesses.
 ## Gist
 
 The 72 `[[cccc::test]]` suites in `tests/suites/` are the main framework.
-`./cccc build build.c --build-target=test` runs each suite once in VM mode
+`./cccc build build.c --target=test` runs each suite once in VM mode
 and once in native mode, one build target per suite. Loose single-file
 tests run by area target and are secondary. Everything is driven by
 `build.c`; there is no Python test runner.
 
 ```bash
-./cccc build build.c --build-target=test --build-jobs=8 --build-keep-going
+./cccc build build.c --target=test -j8 -k
 ```
 
 (`make` builds `./cccc`; `build.c` builds `build/cccc` and every test target
@@ -45,8 +45,8 @@ builds its own fresh copy, so `make` is not required first. See
 | `test_ubsan` / `test_asan` / `test_tsan` | `test` against a UBSan, ASan+UBSan or TSan build; `test_ubsan` and `test_asan` abort on any UBSan report. `test_tsan` caps each suite step at 600s (`StepTimeout`), so a stall fails fast |
 | `opt_test_O1` / `_O2` / `_O3` | `test` against cccc built at that host `-O` level |
 
-Each suite is its own build target, so `--build-jobs=8` parallelises across
-suites and `--build-keep-going` reports every failing suite in one run.
+Each suite is its own build target, so `-j8` parallelises across
+suites and `-k` reports every failing suite in one run.
 
 `test_msan` marks host-call results, the bytes a host function writes through
 its pointer arguments and the host allocations it returns as initialised,
@@ -81,7 +81,7 @@ To reproduce a native divergence against a specific host compiler, set
 `/opt/homebrew/bin/gcc-16`):
 
 ```bash
-CCCC_NATIVE_CC=/opt/homebrew/bin/gcc-16 ./cccc build build.c --build-target=test_native
+CCCC_NATIVE_CC=/opt/homebrew/bin/gcc-16 ./cccc build build.c --target=test_native
 ```
 
 ## Loose tests (area targets)
@@ -101,12 +101,12 @@ Directives (`EXPECT_COMPILE_ERROR`, `EXPECT_RUNTIME_ERROR`, `CCCC_FLAGS`,
 [testing.md](testing-suites.md#test-file-header-directives). Patterns are POSIX
 ERE and every line applies; an unknown `CCCC_*:` directive is an error. A test
 passes on exit 42 (also 0 for `--testing` or when `CCCC_EXPECT_STDOUT` is
-set; non-zero is accepted for `--testing`/`--build` with
+set; non-zero is accepted for `--testing`/`cccc build` with
 `CCCC_EXPECT_STDERR`). `ok` patterns must be anchored (`^ok 1 - name`), and a
 `--testing` run fails on any `not ok` / `✗` / JSON fail line that no expect
 pattern matches (`testcheck` reports `unexpected failure line`).
 
-A test that passes `--timeout` (600s by default) is killed together with every process below it, including descendants in a process group of their own, such as the steps of a `--build` test. On Linux that includes a descendant that daemonised first;[^daemon] macOS leaves such a process running.
+A test that passes `--timeout` (600s by default) is killed together with every process below it, including descendants in a process group of their own, such as the steps of a `cccc build` test. On Linux that includes a descendant that daemonised first;[^daemon] macOS leaves such a process running.
 
 [^daemon]: `testcheck` is a child subreaper (`PR_SET_CHILD_SUBREAPER`), so an orphan reparents to it and the process walk finds it. macOS has no equivalent.
 
@@ -123,7 +123,7 @@ A test that passes `--timeout` (600s by default) is killed together with every p
 | `test_extra` | all of the above plus `test_smoke` |
 
 These are secondary: run the matching target when work touches that area, not
-on every push. No sharding — use `--build-jobs`.
+on every push. No sharding — use `-j`.
 
 The native pass (`testcheck --native`) compiles each test with a native build
 and runs the binary with `CCCC_RUN_ARGS`; a `--testing` test runs as
@@ -134,7 +134,7 @@ test's patterns. It skips (prints `SKIP`, passes) a test that:
   with its open ticket;
 - expects a compile error (the front end is shared, so it adds nothing);
 - picks its own output mode: `-c`, `-m`/`--dump-expanded`, `-o`, `-E`,
-  `--build*`, `--watch`.
+  `cccc build*`, `--watch`.
 
 ### Leak pass
 
@@ -186,7 +186,7 @@ exit-code-42 convention). They are chained `&&` in one command, so the first
 failure stops the run. The `test` target runs them too; to run only them:
 
 ```bash
-./cccc build build.c --build-target=host_tests
+./cccc build build.c --target=host_tests
 ```
 
 `test_doc_attr_namespaces.c` checks every `[[ns::name]]` in `docs/`,
@@ -198,7 +198,7 @@ block.
 ## Fuzz replay
 
 ```bash
-./cccc build build.c --build-target=fuzz_replay
+./cccc build build.c --target=fuzz_replay
 ```
 
 Runs `tools/fuzz_replay.py --binary PATH`, compiling every

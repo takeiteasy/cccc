@@ -55,7 +55,7 @@ cccc -c a.c b.c -o ab.o       # several inputs need -o
 cc main.c lib.o -o app
 ```
 
-`-l`, `-L` and `--link-arg` are errors with `-c`, `#pragma cccc link` libraries are dropped, and `cccc test --native` cannot be combined with it. A `--build` script gets objects from a [`CcccObject` target](build-targets.md#target-kinds).
+`-l`, `-L` and `--link-arg` are errors with `-c`, `#pragma cccc link` libraries are dropped, and `cccc test --native` cannot be combined with it. A `cccc build` script gets objects from a [`CcccObject` target](build-targets.md#target-kinds).
 
 ## Tests and build recipes in the same file
 
@@ -79,4 +79,4 @@ System headers and URL includes work as described in [headers.md](headers.md) an
 [native-differences.md](native-differences.md) · [native-std.md](native-std.md) · [headers.md](headers.md) · [coverage.md](coverage.md) · [build.md](build.md)
 
 [^vmopts]: One `.cccc.toml` serves both `cccc run` and a bare build; the file's VM-only options apply to `run`, `debug` and `test` and are skipped by a compile.
-[^deps]: Lists command-line sources, `-include` files and every `#include` resolved from disk; bundled headers served from memory do not appear. It never runs the program, and `--build` uses it for `CcccExecutable` header tracking ([build-incremental.md](build-incremental.md#ccccexecutable-and-ccccobject)).
+[^deps]: Lists command-line sources, `-include` files and every `#include` resolved from disk; bundled headers served from memory do not appear. It never runs the program, and `cccc build` uses it for `CcccExecutable` header tracking ([build-incremental.md](build-incremental.md#ccccexecutable-and-ccccobject)).

@@ -19,13 +19,13 @@ EOS
 cat >outer.c <<EOS
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
-    BuildTarget *t = RunCustom(ctx, "outer", "$CCCC --build inner.c");
+    BuildTarget *t = RunCustom(ctx, "outer", "$CCCC build inner.c");
     StepTimeout(t, 3);
     return BuildDefault(ctx);
 }
 EOS
 
-expect_fail "$CCCC" --build outer.c
+expect_fail "$CCCC" build outer.c
 grep -q "timed out" err.txt out.txt || fail "the step did not time out"
 DESC=$(cat desc.pid 2>/dev/null)
 [ -n "$DESC" ] || fail "the nested step never started"

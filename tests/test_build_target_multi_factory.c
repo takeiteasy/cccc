@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build --build-dry-run --build-target=first --build-target=second
+// CCCC_FLAGS: build --dry-run --target=first --target=second
 // CCCC_EXPECT_STDOUT: factory_first\.c
 // CCCC_EXPECT_STDOUT: factory_second\.c
 // CCCC_REJECT_STDOUT: factory_third\.c

@@ -1,9 +1,9 @@
-// CCCC_FLAGS: --build --build-dry-run --build-target=core --build-target=greet
+// CCCC_FLAGS: build --dry-run --target=core --target=greet
 // CCCC_EXPECT_STDOUT: ar rcs
 // CCCC_EXPECT_STDOUT: greet\.c
 // CCCC_REJECT_STDOUT: myapp
 //
-// Every --build-target is built; the target left unnamed is not.
+// Every --target is built; the target left unnamed is not.
 
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);

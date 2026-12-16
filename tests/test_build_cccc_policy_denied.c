@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build --build-out-dir=build/test_cccc_policy_denied_out
+// CCCC_FLAGS: build --out-dir=build/test_cccc_policy_denied_out
 // CCCC_EXPECT_STDOUT: build failed \(1 error\)
 // CCCC_EXPECT_STDERR: comptime call to .system. denied
 //

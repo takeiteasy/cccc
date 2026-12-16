@@ -14,8 +14,8 @@ echo "$out" | grep -q ran-two && fail "non-default target ran"
 
 "$CCCC" build build.c two 2>&1 | grep -q ran-two || fail "named target did not run"
 "$CCCC" build build.c --target=two 2>&1 | grep -q ran-two || fail "--target did not run"
-"$CCCC" build build.c --build-target=two 2>&1 | grep -q ran-two || fail "old spelling"
-"$CCCC" --build --build-target=two build.c 2>&1 | grep -q ran-two || fail "old spelling before the file"
+"$CCCC" build build.c --build-target=two >/dev/null 2>&1 && fail "--build-target accepted"
+"$CCCC" --build build.c >/dev/null 2>&1 && fail "--build accepted"
 
 "$CCCC" build build.c --list | grep -q two || fail "--list"
 expect_exit 0 "$CCCC" build build.c -j2 -k -q

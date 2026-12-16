@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build --build-out-dir=build/test_cccc_target_env_out
+// CCCC_FLAGS: build --out-dir=build/test_cccc_target_env_out
 // CCCC_EXPECT_STDOUT: saw CCCC_NATIVE_CC wrapper
 // CCCC_EXPECT_STDOUT: cccc_target_env_ok
 // CCCC_EXPECT_STDOUT: build succeeded

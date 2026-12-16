@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build --build-dry-run
+// CCCC_FLAGS: build --dry-run
 // CCCC_EXPECT_STDOUT: -UOLD_DEFINE
 // CCCC_EXPECT_STDOUT: -ffast-math
 // CCCC_EXPECT_STDOUT: -Wl,-rpath,/opt/lib

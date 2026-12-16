@@ -10,9 +10,9 @@ typedef struct {
     bool        default_out;   // an output is written to the working directory
     const char *deps_file;     // --deps-file
     const char *url_cache_dir; // --url-cache-dir
-    const char *build_out_dir; // --build-out-dir
-    const char *build_cache;   // --build-cache=PATH
-    const char *self;          // the running cccc, which --build runs again
+    const char *build_out_dir; // --out-dir
+    const char *build_cache;   // --cache=PATH
+    const char *self;          // the running cccc, which cccc build runs again
 
     // Readable besides the toolchain and system directories: directories as
     // they are, files by their directory.

@@ -17,7 +17,7 @@
  along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-// --build mode runtime.  Mirrors src/cccc/testing.c: it injects a private
+// cccc build mode runtime.  Mirrors src/cccc/testing.c: it injects a private
 // header (building.h), registers the builder API as FFI-callable cfuncs, then
 // finds and invokes the build entry in the VM.  The entry only *declares* a
 // target graph (pure data); the host-side runner in this file compiles and
@@ -143,14 +143,14 @@ struct Builder {
     char           *root;
     char           *out_dir;
     const char     *host;
-    const char *const *target_filter; // --build-target names; NULL = build all
+    const char *const *target_filter; // --target names; NULL = build all
     int                target_filter_count;
-    int   verbose;    // -v or --build-verbose: enables per-target headers
-    int   quiet;      // --build-quiet: suppress per-step command lines
-    int   keep_going; // --build-keep-going: continue past target failures
+    int   verbose;    // -v or --verbose: enables per-target headers
+    int   quiet;      // --quiet: suppress per-step command lines
+    int   keep_going; // -k: continue past target failures
     int   dry_run;
-    int   jobs;       // --build-jobs=N: max parallel cc -c slots (<=1 = serial)
-    char *cache_dir; // --build-cache[=PATH]: content-addressable cache root, or
+    int   jobs;       // -j=N: max parallel cc -c slots (<=1 = serial)
+    char *cache_dir; // --cache[=PATH]: content-addressable cache root, or
                      // NULL (#546)
     BuildTarget              **targets;
     int                        targets_count, targets_cap;
@@ -163,14 +163,14 @@ struct Builder {
     const char **tool_allow;
     int          tool_allow_count;
     // [[cccc::build]] factory names (#540): copied from compiler state
-    // before the entry runs; used by --build-list-targets and factory-direct
-    // --build-target=NAME invocation.
+    // before the entry runs; used by --list and factory-direct
+    // --target=NAME invocation.
     const char **factory_names;
     int          factory_count;
-    const char  *profile; // --build-profile=NAME global default (#548)
+    const char  *profile; // --profile=NAME global default (#548)
     const char
-        *cross_triple;    // --build-triple=TRIPLE global target triple (#547)
-    const char *cross_cc; // --build-cc=COMPILER global CC override (#547)
+        *cross_triple;    // --triple=TRIPLE global target triple (#547)
+    const char *cross_cc; // --cc=COMPILER global CC override (#547)
     // Absolute path to the running cccc, resolved once at cc_run_build entry
     // before any SetCwd() can move the process (#1133). A CCCC_TGT_NATIVE_CCCC
     // target spawns this exact binary as its compiler; its content hash also
@@ -184,14 +184,14 @@ struct Builder {
     // Strings returned by CaptureCommand/GlobFiles/ReadFile; freed at teardown.
     char **captures;
     int    captures_count, captures_cap;
-    // Build options from --build-option=key=value CLI flags (#559)
+    // Build options from --opt=key=value CLI flags (#559)
     const char **build_options;
     int          build_options_count;
     // Install support (#560)
     char         *install_prefix; // default: PREFIX env or /usr/local
     BuildTarget **install_targets;
     int           install_count, install_cap;
-    int           build_install;  // --build-install flag
+    int           build_install;  // --install flag
     // User args forwarded from -- on the CLI (#558)
     const char **user_args;
     int          user_args_count;
@@ -199,7 +199,7 @@ struct Builder {
     char *original_cwd;
 };
 
-// The active build context for the current --build run.  Set by cc_run_build
+// The active build context for the current cccc build run.  Set by cc_run_build
 // before invoking the entry and cleared afterward.  The builder API ignores its
 // cosmetic `ctx` handle (a 64-bit pointer cannot be threaded through
 // cc_run_at's int argc slot) and uses this singleton instead -- one build run,
@@ -984,7 +984,7 @@ static long long impl_add_libpath(long long t, long long path) {
 // `pat` (relative to build root) and appends each match to `into`. POSIX
 // glob(3) only; a no-op with a diagnostic on non-POSIX platforms. Matches are
 // returned in sorted order (no GLOB_NOSORT, #851 item 4) so compile order —
-// and therefore --build-verbose output and object-file enumeration order —
+// and therefore --verbose output and object-file enumeration order —
 // is reproducible across machines/runs.
 static void glob_into(StringArray *into, const char *pat) {
     if (!pat || !*pat)
@@ -1360,7 +1360,7 @@ static long long impl_find_tool(long long ctx, long long name) {
     return (long long)(intptr_t)builder_intern(s_ctx, path);
 }
 
-// GetBuildOption: return the value of a --build-option=key=value option, or
+// GetBuildOption: return the value of a --opt=key=value option, or
 // NULL.
 static long long impl_get_build_option(long long ctx, long long name) {
     (void)ctx;
@@ -1376,7 +1376,7 @@ static long long impl_get_build_option(long long ctx, long long name) {
     return 0;
 }
 
-// HaveBuildOption: return 1 if --build-option=key[=...] was given.
+// HaveBuildOption: return 1 if --opt=key[=...] was given.
 static long long impl_have_build_option(long long ctx, long long name) {
     (void)ctx;
     const char *key = (const char *)name;
@@ -1443,7 +1443,7 @@ static long long impl_install_artifact(long long ctx, long long t) {
     if (!s_ctx || !tgt)
         return 0;
     if (!s_ctx->build_install)
-        return 0; // no-op without --build-install
+        return 0; // no-op without --install
     if (s_ctx->install_count >= s_ctx->install_cap) {
         s_ctx->install_cap = s_ctx->install_cap ? s_ctx->install_cap * 2 : 4;
         BuildTarget **tmp =
@@ -1890,7 +1890,7 @@ Token *cc_inject_build_header(VirtualMachine *vm) {
 
 // Determine the effective compiler binary for a target:
 //   1. t->cc_override (per-target SetToolchain)
-//   2. ctx->cross_cc  (global --build-cc)
+//   2. ctx->cross_cc  (global --cc)
 //   3. cccc_find_build_cc() (CCCC_BUILD_CC env var, else system default)
 // Returns a newly-allocated string; caller must free.
 //
@@ -1984,7 +1984,7 @@ static void push_compile_flags(ArgVec *args, const Builder *ctx,
     // #1274: route through the same probed ladder a native build uses (#1073/
     // #1187/#1218), restricted to alias spellings of the NAMED standard
     // only (no CCCC_STD_PROBE_PREFER_GNU, no CCCC_STD_PROBE_C11_FLOOR) --
-    // unlike a native build's serializer output, a --build target compiles the
+    // unlike a native build's serializer output, a cccc build target compiles the
     // user's own source, so neither the "prefer GNU" nor the "C11 floor"
     // rationale applies here; the user's own c/gnu prefix and named
     // standard are honoured exactly, just with the c23-vs-c2x spelling
@@ -2128,7 +2128,7 @@ static int source_is_excluded(const BuildTarget *t, const char *src) {
 // then links against wrong-arch object files. The compiler/linker cccc
 // spawns inherit its own process architecture, so the arch cccc itself was
 // built for is a direct, cheap discriminator (no subprocess query needed).
-// Real cross builds (--build-cc/--build-triple) already fold their target
+// Real cross builds (--cc/--triple) already fold their target
 // triple into argv and are unaffected. Bytecode (.c4) output is portable
 // across same-OS architectures, so this tag is only used for native objects.
 #if defined(__x86_64__) || defined(__amd64__)
@@ -2399,7 +2399,7 @@ static void toolchain_stamp_write(const char *objdir, const char *cc) {
 // link/archive step: a native EXE/STATIC/DYNAMIC target relinked
 // unconditionally every build even when every .o and the link command line
 // were unchanged. Gated on ctx->cache_dir, matching Levels 1/2 -- without
-// --build-cache, build.c's two-pass stdlib comment explicitly relies on
+// --cache, build.c's two-pass stdlib comment explicitly relies on
 // every step rebuilding unconditionally, and an ungated link check would
 // break that invariant.
 
@@ -2552,7 +2552,7 @@ static char *linked_object_path(Builder *ctx, const BuildTarget *t, int i) {
 
 // Content hash of the running cccc binary, memoized on the Builder (#1133).
 // ccccl declares eight CcccExecutable targets; without memoization each one
-// would re-read the multi-MB binary on every --build.
+// would re-read the multi-MB binary on every cccc build.
 static uint64_t cccc_self_content_hash(Builder *ctx) {
     if (!ctx->cccc_self_hashed) {
         ctx->cccc_self_hash =
@@ -3036,7 +3036,7 @@ static int compile_sources(Builder *ctx, const char *cc, BuildTarget *t,
     // stamp matches both the arch cccc itself is running as AND the
     // compiler resolved for this build; otherwise a reused build dir from a
     // different-arch cccc binary, or the same arch under a different
-    // compiler (#1198: e.g. clang then gcc-16 into the same --build-cache),
+    // compiler (#1198: e.g. clang then gcc-16 into the same --cache),
     // would look "up to date" by mtime alone (#730). On mismatch/first-use,
     // (re)write the stamp so subsequent builds in this objdir can use the
     // fast path again.
@@ -3164,7 +3164,7 @@ static int compile_sources(Builder *ctx, const char *cc, BuildTarget *t,
             // matches. Only attempted when a .d already exists for this
             // source in THIS objdir: a header-less key must never touch the
             // CAS (see source_cache_key's comment) since a fresh objdir
-            // sharing a global --build-cache would otherwise "hit" an
+            // sharing a global --cache would otherwise "hit" an
             // object some other objdir compiled against different headers.
             StringArray prereqs    = {0};
             int         have_dfile = 0;
@@ -3454,7 +3454,7 @@ static int build_target(Builder *ctx, const char *cc, BuildTarget *t, int *step,
     // standard's spellings should fail cleanly here, not with a host-cc
     // parse error deep inside the first source file. Per-target, not
     // process-fatal (unlike a native build, a build graph has many targets and
-    // --build-keep-going exists) -- this only fails the target the caller
+    // -k exists) -- this only fails the target the caller
     // already handles failure for via `rc`/`goto done` below.
     if (ctx->defaults && ctx->defaults->std_arg &&
         !cccc_resolve_host_std(ctx->vm, eff_cc, CCCC_STD_PROBE_EXPLICIT)) {
@@ -3730,7 +3730,7 @@ static int run_graph(Builder *ctx, BuildTarget *only) {
 static int run_graph_set(Builder *ctx, BuildTarget *const *only, int n_only) {
     ctx->run_invoked = 1;
 
-    // --build-target=NAME...: if the CLI filter is set, resolve it now (after
+    // --target=NAME...: if the CLI filter is set, resolve it now (after
     // the entry has populated the full target graph) and override `only`.  A
     // CLI selection beats an explicit cccc_build_run(x) argument (zig build
     // <step> model).
@@ -3742,7 +3742,7 @@ static int run_graph_set(Builder *ctx, BuildTarget *const *only, int n_only) {
             if (selected[i])
                 continue;
             fprintf(stderr,
-                    "build: --build-target '%s' does not match any declared "
+                    "build: --target '%s' does not match any declared "
                     "target\n",
                     ctx->target_filter[i]);
             if (ctx->targets_count > 0) {
@@ -3788,10 +3788,10 @@ static int run_graph_set(Builder *ctx, BuildTarget *const *only, int n_only) {
     }
 
     // #1198: was cccc_find_native_cc() -- the a native build guest-compiler
-    // resolver, unrelated to --build. cccc_find_build_cc() reads its own
+    // resolver, unrelated to cccc build. cccc_find_build_cc() reads its own
     // CCCC_BUILD_CC instead. This still resolves (and hard-fails on) a
     // global default even when every target already has its own
-    // cc_override or ctx->cross_cc (--build-cc=) covers it -- a real gap
+    // cc_override or ctx->cross_cc (--cc=) covers it -- a real gap
     // (a bogus/missing CCCC_BUILD_CC can abort a build that never needed
     // it), but narrower and pre-existing; left as-is rather than growing
     // this change, see the CCCC_BUILD_CC follow-up ticket.
@@ -4063,7 +4063,7 @@ static void free_target(BuildTarget *t) {
 }
 
 // #1272: shared Builder-context setup used by all three cc_run_build()
-// drivers (factory-direct --build-target=NAME, the entry-less "run every
+// drivers (factory-direct --target=NAME, the entry-less "run every
 // factory" fallback, and the ordinary entry-based flow) -- previously
 // duplicated verbatim across the first two. factory_names/factory_count are
 // passed separately rather than read off opts because the entry-less
@@ -4340,8 +4340,7 @@ static void add_word(const char ***v, int *n, const char *w) {
     (*v)[(*n)++] = w;
 }
 
-// Words after the build file: targets, then build options. The old
-// `--build-NAME` spellings are the same words.
+// Words after the build file: targets, then build options.
 int cccc_build_parse_words(int argc, const char **argv, CcBuildOptions *o) {
     static const struct {
         const char *name;
@@ -4364,8 +4363,6 @@ int cccc_build_parse_words(int argc, const char **argv, CcBuildOptions *o) {
             add_word(&o->target_names, &o->target_count, w);
             continue;
         }
-        if (!strncmp(w, "--build-", 8))
-            w += 6; // "--build-x" reads as "--x"
         const char *val = NULL;
         int         k   = -1;
         if (w[1] == '-') {
@@ -4440,7 +4437,7 @@ int cccc_build_parse_words(int argc, const char **argv, CcBuildOptions *o) {
 int cc_run_build(VirtualMachine *vm, Obj *prog, const CcBuildOptions *opts) {
     // Count [[cccc::build]] factories and copy their names so they are
     // accessible from FFI impls (impl_target_count / impl_target_name) and for
-    // the --build-list-targets and factory-direct --build-target logic below.
+    // the --list and factory-direct --target logic below.
     int factory_count = 0;
     for (BuildTargetFnRecord *r = vm->compiler.build_target_fns; r; r = r->next)
         factory_count++;
@@ -4453,7 +4450,7 @@ int cc_run_build(VirtualMachine *vm, Obj *prog, const CcBuildOptions *opts) {
             factory_names[fi++] = r->name;
     }
 
-    // --build-list-targets: print factory names and exit without running the
+    // --list: print factory names and exit without running the
     // entry.
     if (opts->list_targets) {
         if (factory_count == 0) {
@@ -4466,7 +4463,7 @@ int cc_run_build(VirtualMachine *vm, Obj *prog, const CcBuildOptions *opts) {
         return 0;
     }
 
-    // --build-target=NAME...: when every NAME is a [[cccc::build]]
+    // --target=NAME...: when every NAME is a [[cccc::build]]
     // factory, invoke those factories directly (skipping main) and build
     // their targets.
     int matched_factories = 0;
@@ -4477,7 +4474,7 @@ int cc_run_build(VirtualMachine *vm, Obj *prog, const CcBuildOptions *opts) {
                 break;
             }
     if (matched_factories > 0 && matched_factories < opts->target_count) {
-        fprintf(stderr, "build: --build-target mixes factory names with "
+        fprintf(stderr, "build: --target mixes factory names with "
                         "other targets; name only one kind\n");
         free(factory_names);
         return 1;

@@ -24,9 +24,9 @@ Both parts: `test` and the touched loose area targets pass, and `CHANGELOG.md` h
 
 | Question | Decision |
 |---|---|
-| `cccc build` | Sets `--build` mode; `--build` stays as a synonym until step 13 |
+| `cccc build` | Sets `cccc build` mode; `cccc build` stays as a synonym until step 13 |
 | `cccc test` | Subcommand; `-t/--testing` goes. `--test=`, `--test-suite=`, `--list-tests`, `--fail-fast`, `--test-timeout=`, `--test-format=` and `--native` belong to it |
-| `--run` | Removed; so are the test-gated builds (`--testing` combined with `-c`/`--build`) |
+| `--run` | Removed; so are the test-gated builds (`--testing` combined with `-c`/`cccc build`) |
 | Program arguments | Sources run up to `--`; the program gets `argv[0]` plus what follows |
 | `cccc debug` | `cccc debug [opts] files [-- args]`; debug-on-crash stays automatic under `run` on a terminal |
 | `cccc repl` | Subcommand; `-r/--repl` goes |

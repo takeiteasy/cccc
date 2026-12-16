@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build --build-dry-run
+// CCCC_FLAGS: build --dry-run
 // CCCC_EXPECT_STDOUT: -c -o .*obj/cccc_object_dry\.o
 // CCCC_EXPECT_STDOUT: -DX=1
 // CCCC_EXPECT_STDOUT: build succeeded \(1 target, 0 errors\)

@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 // CCCC_EXPECT_STDOUT: exit=42
 //
 // #957: the reverse of test_cross_tu_global_offset.c's file order. That

@@ -49,7 +49,7 @@ int main(int argc, char **argv) {
 EOS
 
 # Timeout: the step fails and the job is gone.
-expect_fail "$CCCC" --build timeout.c
+expect_fail "$CCCC" build timeout.c
 grep -q "timed out" err.txt out.txt || fail "the step did not time out"
 JOB_PID=$(cat job.pid 2>/dev/null)
 [ -n "$JOB_PID" ] || fail "the job never started"
@@ -73,7 +73,7 @@ int main(int argc, char **argv) {
 EOS
 "$(real_cc)" -w -o launch launch.c || fail "cannot build the launcher"
 
-./launch "$CCCC" --build plain.c </dev/null >drv.txt 2>&1 &
+./launch "$CCCC" build plain.c </dev/null >drv.txt 2>&1 &
 driver=$!
 await '[ -s "$TMP/job.pid" ]' || {
     cat drv.txt >&2
@@ -87,6 +87,6 @@ JOB_PID=
 wait "$driver" 2>/dev/null
 
 # Wait: the step does not return before the job has finished.
-expect_exit 0 "$CCCC" --build wait.c
+expect_exit 0 "$CCCC" build wait.c
 [ -f waited ] || fail "the step returned before its job finished"
 exit 0

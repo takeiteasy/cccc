@@ -5,7 +5,7 @@
 # ~90 libc/POSIX polyfill headers that must not be swept into this
 # documentation.
 #
-# Run via `./cccc --build build.c --build-target=docs` (see build.c's `docs`
+# Run via `./cccc build build.c docs` (see build.c's `docs`
 # target) or directly with `doxygen Doxyfile` from the repo root. Output is
 # gitignored (build/docs/) and never committed -- see docs/install.md for the
 # build-target writeup.

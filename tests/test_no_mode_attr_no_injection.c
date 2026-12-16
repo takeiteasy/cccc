@@ -2,7 +2,7 @@
 // Executable -- two of building.h's own macro-wrapped names -- but carries
 // no [[cccc::test]]/[[cccc::build]] attribute anywhere
 // and passes no
-// --testing/--build flag. The attribute-position scan must not fire on a
+// --testing/cccc build flag. The attribute-position scan must not fire on a
 // bare identifier in ordinary code position, or these definitions would
 // collide with the injected building.h declarations and fail to compile.
 // Regression guard for the demand-driven injection staying demand-driven.

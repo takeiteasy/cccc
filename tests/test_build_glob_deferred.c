@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build --build-out-dir=build/test_glob_deferred_out
+// CCCC_FLAGS: build --out-dir=build/test_glob_deferred_out
 // CCCC_EXPECT_STDOUT: gen_extra\.c
 // CCCC_EXPECT_STDOUT: build succeeded
 //

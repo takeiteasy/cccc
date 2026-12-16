@@ -20,8 +20,8 @@ Each C program is plain C99/C11, prints a single `result: …` line on stdout an
 ## Running
 
 ```sh
-./cccc --build build.c --build-target=bench_compare         # builds build/cccc-release, then runs everything
-./cccc --build build.c --build-target=bench_compare_quick   # 2 timed runs
+./cccc build build.c bench_compare         # builds build/cccc-release, then runs everything
+./cccc build build.c bench_compare_quick   # 2 timed runs
 python3 tools/bench.py --cccc build/cccc-release --filter fib.c   # one benchmark
 python3 tools/bench.py --cccc build/cccc-release --vm-profile     # also write VM opcode profiles
 ```

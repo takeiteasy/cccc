@@ -237,10 +237,10 @@ int main(void) {
     write_file(build_c, script);
     char built[PATH_MAX];
     snprintf(built, sizeof built, "%s/bo/bin/app", root);
-    if (run("%s --sandbox --build-out-dir=%s/bo --build %s >/dev/null 2>&1",
-            cccc, root, build_c) != 0 ||
+    if (run("%s build --sandbox %s --out-dir=%s/bo >/dev/null 2>&1",
+            cccc, build_c, root) != 0 ||
         run("%s", built) != 42) {
-        fprintf(stderr, "FAIL: --build under --sandbox\n");
+        fprintf(stderr, "FAIL: build under --sandbox\n");
         failed = 1;
     }
 
@@ -257,11 +257,11 @@ int main(void) {
                other_cc);
     else if (access(other_cc, X_OK) == 0) {
         snprintf(built, sizeof built, "%s/bo2/bin/app", root);
-        if (run("%s --sandbox --build-cc=%s --build-out-dir=%s/bo2 --build %s "
+        if (run("%s build --sandbox %s --cc=%s --out-dir=%s/bo2 "
                 ">/dev/null 2>&1",
-                cccc, other_cc, root, build_c) != 0 ||
+                cccc, build_c, other_cc, root) != 0 ||
             run("%s", built) != 42) {
-            fprintf(stderr, "FAIL: --build --build-cc=%s under --sandbox\n",
+            fprintf(stderr, "FAIL: build --cc=%s under --sandbox\n",
                     other_cc);
             failed = 1;
         }

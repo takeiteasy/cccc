@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 // [[cccc::build]] on a global variable is attribute-stripped: the global is
 // compiled and accessible in build mode.
 

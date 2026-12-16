@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build --build-cache=build/test_cccc_cache_cache --build-out-dir=build/test_cccc_cache_out
+// CCCC_FLAGS: build --cache=build/test_cccc_cache_cache --out-dir=build/test_cccc_cache_out
 // CCCC_EXPECT_STDOUT: \(up to date\) cccc_cache_app
 // CCCC_EXPECT_STDOUT: cccc_cache_ok
 //

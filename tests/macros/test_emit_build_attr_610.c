@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build --build-dry-run
+// CCCC_FLAGS: build --dry-run
 // CCCC_EXPECT_STDOUT: emitted_default
 // Ticket #610: a @build factory inside an emit block must be registered and
 // run by the build runner.

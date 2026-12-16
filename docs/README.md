@@ -31,7 +31,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | Guide | Covers |
 |---|---|
 | [testing.md](testing.md) | *hub* — `[[cccc::test]]`, suites, assertions, hooks, filtering |
-| [build.md](build.md) | *hub* — `--build` scripts: targets, profiles, cross-compilation |
+| [build.md](build.md) | *hub* — `cccc build` scripts: targets, profiles, cross-compilation |
 | [watch.md](watch.md) | `--watch`: reload a program or rebuild when a file is saved |
 | [repl.md](repl.md) | The interactive read-eval-print loop |
 | [debugger.md](debugger.md) | *hub* — the source-level debugger, crash handling, the source-map API |

@@ -1,5 +1,5 @@
 # A signal sent to the build driver alone (not its process group) reaches the
-# children it forked: the per-target children under --build-jobs, the compiler
+# children it forked: the per-target children under -j, the compiler
 # children of the compile pool and the serial path's compiler.
 . "$(dirname "$0")/lib.sh"
 
@@ -39,7 +39,7 @@ int main(int argc, char **argv) {
 }
 EOS
 
-"$CCCC" --build targets.c --build-jobs=2 </dev/null >drv.txt 2>&1 &
+"$CCCC" build targets.c -j2 </dev/null >drv.txt 2>&1 &
 driver=$!
 PIDS=$driver
 await '[ -s "$TMP/a.pid" ] && [ -s "$TMP/b.pid" ]' || {
@@ -71,7 +71,7 @@ int main(int argc, char **argv) {
 }
 EOS
 
-CCCC_BUILD_CC="$TMP/slowcc" "$CCCC" --build compile.c --build-jobs=2 \
+CCCC_BUILD_CC="$TMP/slowcc" "$CCCC" build compile.c -j2 \
     </dev/null >drv2.txt 2>&1 &
 driver=$!
 PIDS=$driver
@@ -88,7 +88,7 @@ wait "$driver" 2>/dev/null
 
 # The serial path: one compiler at a time.
 rm -f cc.pids
-CCCC_BUILD_CC="$TMP/slowcc" "$CCCC" --build compile.c --build-jobs=1 \
+CCCC_BUILD_CC="$TMP/slowcc" "$CCCC" build compile.c -j1 \
     </dev/null >drv3.txt 2>&1 &
 driver=$!
 PIDS=$driver

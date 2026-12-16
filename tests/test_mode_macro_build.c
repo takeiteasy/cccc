@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 // Tests that __CCCC_BUILD_MODE__ is defined in build mode,
 // and that __CCCC_COMP_MODE__ / __CCCC_TEST_MODE__ are not.
 #include <stdlib.h>
