@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Changed: `[[cccc::test]]` functions are left out of native, `-c`, `-S`, `--emit=lowered` and `--emit=expanded` output; only the `--testing --native` harness contains them. `--no-emit-tests` is removed.
+
 - Changed: `--testing` (`-t`) runs the `[[cccc::test]]` functions, and there is no `test` subcommand. Next to a compile, `run`, `debug` or `build` it is a gate: the suite runs first and the mode starts only if every test passes (`cccc --testing app.c -o app`, `cccc build --testing build.c`). `--native`, `--test=`, `--test-suite=`, `--list-tests`, `--fail-fast`, `--test-timeout=` and `--test-format=` need `--testing`.
 
 - Changed: the output modes are one option, `--emit=KIND`: `preprocessed`, `expanded`, `tokens`, `ast`, `decls` and `lowered` replace `-E`, `-m`, `-p`, `-a`, `-J` and `--lowered` (and their long names). `--emit=lowered` writes `-o`, default `./a.gen.c`; the rest print to standard output. It belongs to a bare compile and cannot be combined with `-c` or `-S`.

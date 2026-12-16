@@ -81,8 +81,7 @@ static int write_lowered(VirtualMachine *vm, Obj *prog, const char *path,
                 strerror(errno));
         return 1;
     }
-    cc_serialize_program(f, vm, prog, false, b->test_harness,
-                         b->no_emit_tests);
+    cc_serialize_program(f, vm, prog, false, b->test_harness);
     // The serializer reports through the error list, warnings included.
     bool failed = cc_has_errors(vm);
     if (failed || vm->warning_count > 0) {

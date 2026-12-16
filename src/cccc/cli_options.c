@@ -86,7 +86,6 @@ const struct option cccc_long_options[] = {
     {"fail-fast", no_argument, 0, 1064},
     {"test-timeout", required_argument, 0, 1065},
     {"test-format", required_argument, 0, 1066},
-    {"no-emit-tests", no_argument, 0, 1125}, // #1272
     {"no-debug-on-crash", no_argument, 0, 1071},
     {"watch", no_argument, 0, 1128},
     {"watch-path", required_argument, 0, 1129},

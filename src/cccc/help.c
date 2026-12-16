@@ -101,9 +101,6 @@ static const Section sections[] = {
              "Run the program under the VM first (none, basic, standard or "
              "max, or 0-3); compile only if it runs clean",
              BARE},
-            {"--no-emit-tests",
-             "Drop [[cccc::test]] bodies from a native build or lowered C",
-             BARE},
             {"-- WORDS",
              "Words after -- go last on the host cc line (-O2, -g, -s, "
              "-framework X, an object)",

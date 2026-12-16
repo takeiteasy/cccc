@@ -36,7 +36,6 @@ The program is whole: all inputs are linked into one AST, serialized to one temp
 | `--deps-file=PATH` | Writes a make-style dependency rule for every file the front end opened[^deps] |
 | `-S` | Write assembly (`-o`, default `<input>.s`) |
 | `-w` | Silence cccc's warnings |
-| `--no-emit-tests` | Drops `[[cccc::test]]` bodies from the output |
 
 Always added: `-lm`, `-pthread`, `-fsigned-char` (CCCC's `char` is signed everywhere), `-ffp-contract=off` (the VM never fuses `a*b+c`), `-fwrapv` and `-fno-strict-aliasing` (the VM wraps signed overflow and has no aliasing rules) and `-w`. `-fms-extensions` is forwarded when given. Pass `-fsigned-char -ffp-contract=off -fwrapv -fno-strict-aliasing` when compiling `--emit=expanded` or `--emit=lowered` output by hand, plus `-fms-extensions` if the program needs it. Warnings come from CCCC's `-W` options, not the host. A program defining its own library-named function (`double fabs(double)`) also gets `-fno-builtin-fabs`, and one defining `alloca` gets `-fno-builtin-alloca`; pass the same flags when compiling `--emit=expanded` output by hand.
 
@@ -59,7 +58,7 @@ cc main.c lib.o -o app
 
 | In a bare build | Behaviour |
 |---|---|
-| `[[cccc::test]]` bodies | Emitted, but each `Assert*` prints "called outside a test run" and returns |
+| `[[cccc::test]]` bodies | Dropped, except under `--testing --native`, whose harness runs them |
 | `@build` | Always dropped |
 
 See [build-recipes.md](build-recipes.md#build-recipes-in-a-program-file) and [testing.md](testing.md).

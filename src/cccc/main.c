@@ -778,7 +778,6 @@ int main(int argc, const char *argv[]) {
     int          fail_fast     = 0;               // --fail-fast
     int          test_timeout  = 0;               // --test-timeout=N
     CcTestFormat test_format   = TEST_FORMAT_TAP; // --test-format=FORMAT
-    int          no_emit_tests = 0;               // --no-emit-tests (#1272)
     int          build_mode    = 0;               // cccc build
     CcBuildOptions build_opts = {.jobs = 1}; // filled from build_words
     const char   **build_words      = NULL; // words after the build file
@@ -1329,9 +1328,6 @@ int main(int argc, const char *argv[]) {
                 }
                 if (optind > first_cli_arg)
                     test_only_opt = "--test-format";
-                break;
-            case 1125: // --no-emit-tests (#1272)
-                no_emit_tests = 1;
                 break;
             case '?': {
                 const char *typed = argv[optind - 1];
@@ -2136,8 +2132,7 @@ int main(int argc, const char *argv[]) {
         // assignment (the a native build path, which runs cc_compile() first
         // and already sees the merged list) for the same reason.
         vm.compiler.globals = merged_prog;
-        cc_serialize_program(f, &vm, merged_prog, emit_generated_only, false,
-                             (bool)no_emit_tests);
+        cc_serialize_program(f, &vm, merged_prog, emit_generated_only, false);
         // #1017: as above (cc_native_build) -- a warning queued by
         // cc_serialize_program() itself (e.g. CCCC_WARN_NATIVE_NAME_COLLISION)
         // is otherwise silently dropped, since this path bails out to BAIL
@@ -2344,17 +2339,6 @@ int main(int argc, const char *argv[]) {
 
     if (compile_format == COMPILE_NATIVE) {
         if (testing_backend == TESTING_BACKEND_NATIVE) {
-            // #1272: --no-emit-tests would drop the very tests the
-            // generated harness exists to run -- reject the combination
-            // outright rather than silently producing an empty suite.
-            if (no_emit_tests) {
-                fprintf(stderr,
-                        "error: --no-emit-tests is incompatible with "
-                        "--testing --native (the harness needs the tests it "
-                        "would drop)\n");
-                exit_code = 1;
-                goto BAIL;
-            }
             // The generated harness supplies its own main(); a test file
             // that defines one too would collide (mirrors the build
             // check above).
@@ -2424,7 +2408,6 @@ int main(int argc, const char *argv[]) {
             .nundefs       = undefs_count,
             .std           = std_arg,
             .test_harness  = testing_backend == TESTING_BACKEND_NATIVE,
-            .no_emit_tests = no_emit_tests,
             .object_only   = native_object,
             .asm_only      = asm_only,
         };

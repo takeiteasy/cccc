@@ -63,7 +63,6 @@ typedef struct CcNativeBuild {
     int          nundefs;
     const char  *std; // --std=, or NULL
     bool         test_harness;
-    bool         no_emit_tests;
     bool         object_only; // -c: an object file, nothing linked
     bool         asm_only;    // -S: assembly, nothing assembled
 } CcNativeBuild;

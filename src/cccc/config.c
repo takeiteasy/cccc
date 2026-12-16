@@ -137,7 +137,6 @@ static const struct {
     {"fail-fast", CFG_FREE},
     {"test-timeout", CFG_FREE},
     {"test-format", CFG_FREE},
-    {"no-emit-tests", CFG_FREE},
     {"no-debug-on-crash", CFG_FREE},
     {"watch-path", CFG_FREE},
     {"watch-ignore", CFG_FREE},

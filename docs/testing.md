@@ -84,7 +84,7 @@ What each invocation does with that file:
 | Command | Behaviour |
 |---|---|
 | `cccc run demo.c` | Runs `main()` on the VM. `it_works` compiles but is never run. |
-| `cccc -o demo demo.c` | Native binary of `main()`. `it_works` is emitted (inert) alongside the assert runtime — see [native.md](native.md). |
+| `cccc -o demo demo.c` | Native binary of `main()`. `it_works` is left out of the output — see [native.md](native.md). |
 | `cccc --testing demo.c` | Discovers and runs `it_works`, exactly as if it were the whole file. |
 
 This is demand-driven, not unconditional: a file with no `[[cccc::test]]`/

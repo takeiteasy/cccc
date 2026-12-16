@@ -6912,8 +6912,6 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
     // called outside a test run" and returns, i.e. the test is inert. Every
     // definition in CCCC_TEST_ASSERT_RUNTIME_SRC is __attribute__((unused))
     // for exactly this path, where nothing may call some of them.
-    else if (!generated_only && !no_emit_tests && vm->compiler.test_fns)
-        fputs(CCCC_TEST_ASSERT_RUNTIME_SRC, f);
 
     // Serialize functions
     for (Obj *obj = prog; obj; obj = obj->next) {
@@ -6974,14 +6972,14 @@ static void serialize_program_adapter(void *p) {
 }
 
 void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
-                          bool generated_only, bool emit_test_harness,
-                          bool no_emit_tests) {
+                          bool generated_only, bool emit_test_harness) {
+    // [[cccc::test]] bodies are emitted only for the harness that runs them.
     SerializeArgs args = {f,
                           vm,
                           prog,
                           generated_only,
                           emit_test_harness,
-                          no_emit_tests};
+                          !emit_test_harness};
     // TODO: a deep chain still has a ceiling; walk left-associative chains in
     // a loop (#116)
     cc_on_large_stack(vm, serialize_program_adapter, &args);
