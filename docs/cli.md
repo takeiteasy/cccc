@@ -23,21 +23,15 @@ cccc run a.c b.c -- x y        # sources up to --, program arguments after
 cccc test suite.c --fail-fast
 ```
 
-## Chaining commands
+## Gating a build on tests
 
-A subcommand word, or a [project command](config.md), after a command's own words starts the next command. The commands run in order and the chain stops at the first non-zero status, which becomes `cccc`'s.
+`&&` stops at the first failure:
 
 ```sh
-cccc test suite.c build build.c -j8   # build only if the tests pass
-cccc test a.c run b.c -- arg         # arguments after -- belong to the program
+cccc test suite.c && cccc build build.c -j8     # build only if the tests pass
 ```
 
-| Rule | Example |
-|---|---|
-| `build` takes the rest of the line, so it is always last | `cccc test a.c build build.c test` builds the target `test` |
-| Words after `--` are program arguments, never commands | `cccc run a.c -- test` |
-| The value of an option is not a command | `cccc run -I test a.c` |
-| A file named like a command is written `./name` | `cccc run ./run` |
+Inside a build script, `TestStep` makes a target depend on tests ([build-steps.md](build-steps.md#test-steps)).
 
 ## Output of a bare compile
 

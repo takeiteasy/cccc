@@ -4269,6 +4269,14 @@ void cc_free_ret_fields(TestRetField *f) {
     }
 }
 
+bool ret_fields_pending(const TestRetField *f) {
+    for (; f; f = f->next)
+        if (f->kind == RET_PENDING ||
+            (f->kind == RET_STRUCT && ret_fields_pending(f->val.sub)))
+            return true;
+    return false;
+}
+
 static bool is_ret_restrict(Token *t) {
     return equal(t, "restrict") || equal(t, "__restrict") ||
            equal(t, "__restrict__");

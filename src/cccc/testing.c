@@ -992,14 +992,6 @@ static bool check_output_pattern(const char *pat, const char *buf, bool negate,
 }
 #endif
 
-bool ret_fields_pending(const TestRetField *f) {
-    for (; f; f = f->next)
-        if (f->kind == RET_PENDING ||
-            (f->kind == RET_STRUCT && ret_fields_pending(f->val.sub)))
-            return true;
-    return false;
-}
-
 // --- RET_STRUCT comparison (#353, #489) ---------------------------------
 
 //

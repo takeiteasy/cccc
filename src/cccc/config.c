@@ -559,15 +559,30 @@ static const Command *find_command(const char *name) {
     return NULL;
 }
 
-bool cccc_config_is_command(const char *word) {
-    static bool loaded;
-    if (!loaded) {
-        loaded           = true;
-        int         ac   = 1;
-        const char *av[] = {"cccc", NULL};
-        (void)cccc_config_expand(&ac, av, false);
+// True when `w` is an option whose value is the next word.
+bool cccc_option_takes_value(const char *w) {
+    if (!strcmp(w, "-include"))
+        return true;
+    if (w[0] != '-' || !w[1] || !strcmp(w, "--"))
+        return false;
+    if (w[1] == '-') {
+        if (strchr(w, '='))
+            return false;
+        for (const struct option *o = cccc_long_options; o->name; o++)
+            if (!strcmp(o->name, w + 2))
+                return o->has_arg == required_argument;
+        return false;
     }
-    return find_command(word) != NULL;
+    for (const char *c = w + 1; *c; c++) {
+        const char *at = strchr(cccc_optstring, *c);
+        if (!at || *c == ':')
+            return false;
+        if (at[1] == ':' && at[2] != ':')
+            return c[1] == 0; // -I dir takes the next word; -Idir does not
+        if (at[1] == ':')
+            return false;
+    }
+    return false;
 }
 
 int cccc_config_option_count(void) {

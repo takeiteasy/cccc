@@ -175,5 +175,5 @@ Signal pending tables (`signal.c`) stay process-wide: a signal goes to the inner
 
 ## Open points
 
-- The `--testing=native` harness and `ret_fields_pending` stay until step 13.
+- The `--testing=native` harness stays in core.
 - A `Program` runs once: a second `RunVM` returns -1 (its globals keep the first run's values).

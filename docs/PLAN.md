@@ -88,7 +88,7 @@ Constant folding covers integers up to 128 bits. Wider and decimal constant expr
 
 ## m2+: libraries
 
-First the core moves to its own repository, which cccc then builds against. Then, rebuilt on [m1](PLAN-m1.md), roughly in order: methods and operators, derive, templates, checked pointers, overloading, the gcc/clang layer, a `dec64`/`dec128` library type, the build runner rewritten in guest C on a runtime process API (m1 keeps it as host natives), self-hosting, [live images](#live-images). Comptime helpers cut in m1 return here as libraries: `Serialize`/`Deserialize` and `EnumToString`/`EnumFromString` (deep pointer-aware serialization was sr.ht #1614). Then: merge `lean` into trunk, migrate the sr.ht tickets. Trunk's tracking ticket (sr.ht #2178) stays open until the merge.
+First the core moves to its own repository, which cccc then builds against. Then, rebuilt on [m1](PLAN-m1.md), roughly in order: methods and operators, derive, templates, checked pointers, overloading, the gcc/clang layer, a `dec64`/`dec128` library type, the build runner (and possibly the test runner) rewritten in guest C on a runtime process API (m1 keeps them as host natives), self-hosting, [live images](#live-images). Comptime helpers cut in m1 return here as libraries: `Serialize`/`Deserialize` and `EnumToString`/`EnumFromString` (deep pointer-aware serialization was sr.ht #1614). Then: merge `lean` into trunk, migrate the sr.ht tickets. Trunk's tracking ticket (sr.ht #2178) stays open until the merge.
 
 ### Safety
 
