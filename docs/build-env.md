@@ -125,7 +125,7 @@ if (WriteFile(ctx, "build/gen/config.h", contents) != 0) {
 ## Toolchain probing
 
 **`HaveTool(ctx, name)`** returns 1 when `name` is executable (found in `$PATH`)
-and not blocked by `--build-tool-allow`:
+and not blocked by `--tool-allow`:
 
 ```c
 if (HaveTool(ctx, "pkg-config")) {
@@ -157,7 +157,7 @@ if (strcmp(BuildHost(ctx), "darwin") == 0) {
 }
 ```
 
-All tool probing functions are subject to `--build-tool-allow`: if an allowlist
+All tool probing functions are subject to `--tool-allow`: if an allowlist
 is set, the tool name must appear in it or the probe/spawn is refused.
 `CaptureCommand` is also gated by the allowlist — include the literal string
 `"CaptureCommand"` to allow it when an allowlist is active. `cc`/`ar`/`ld`
@@ -167,10 +167,10 @@ invocations by the host runner bypass the allowlist entirely.
 
 Zig-style typed build options let users parameterise a build script from the
 command line without hacking environment variables.  Pass one or more
-`--build-option=key=value` flags; the build script queries them at runtime:
+`--opt=key=value` flags; the build script queries them at runtime:
 
 ```bash
-cccc build build.c --build-option=sanitize=asan --build-option=lto=1
+cccc build build.c --opt=sanitize=asan --opt=lto=1
 ```
 
 ```c
@@ -191,9 +191,9 @@ int main(int argc, char **argv) {
 ```
 
 **`GetBuildOption(ctx, name)`** returns the value part of
-`--build-option=name=value`, or `NULL` if `name` was not given.
+`--opt=name=value`, or `NULL` if `name` was not given.
 
-**`HaveBuildOption(ctx, name)`** returns 1 if `--build-option=name` (with or
+**`HaveBuildOption(ctx, name)`** returns 1 if `--opt=name` (with or
 without a value) was passed.
 
 ## Passing arguments to the build entry

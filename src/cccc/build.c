@@ -1194,6 +1194,76 @@ static long long impl_run_custom(long long ctx, long long name, long long cmd) {
     return (long long)(intptr_t)t;
 }
 
+
+// The `// CCCC_FLAGS:` line a test file carries in its leading comment, minus
+// `--testing`, which `cccc test` implies.
+static char *test_file_flags(const char *path) {
+    FILE *f = fopen(path, "r");
+    if (!f)
+        return xstrdup("");
+    char line[512], *out = xstrdup("");
+    for (int i = 0; i < 40 && fgets(line, sizeof line, f); i++) {
+        const char *p = line;
+        if (strncmp(p, "//", 2))
+            continue;
+        p += 2;
+        while (*p == ' ')
+            p++;
+        if (strncmp(p, "CCCC_FLAGS:", 11))
+            continue;
+        p += 11;
+        line[strcspn(line, "\n")] = 0;
+        free(out);
+        out = xstrdup(p);
+        break;
+    }
+    fclose(f);
+    char *r = calloc(strlen(out) + 1, 1);
+    for (char *tok = strtok(out, " \t"); tok; tok = strtok(NULL, " \t"))
+        if (strcmp(tok, "--testing")) {
+            if (*r)
+                strcat(r, " ");
+            strcat(r, tok);
+        }
+    free(out);
+    return r;
+}
+
+// TestStep: one `cccc test` step per file matching `glob`, under an aggregate
+// target `name`. `tool` is the cccc to run (NULL = the running one).
+static long long impl_test_step(long long ctx, long long tool, long long name,
+                                long long pattern, long long flags) {
+    (void)ctx;
+    if (!s_ctx)
+        error("build: TestStep called outside a build run");
+    BuildTarget *tl  = (BuildTarget *)(intptr_t)tool;
+    const char  *bin = tl ? resolved_target_output(s_ctx, tl) : s_ctx->cccc_self;
+    BuildTarget *agg = new_target(CCCC_TGT_CUSTOM, (const char *)name);
+    agg->command     = xstrdup("true");
+    glob_t g;
+    if (glob((const char *)pattern, GLOB_TILDE, NULL, &g))
+        return (long long)(intptr_t)agg;
+    for (size_t i = 0; i < g.gl_pathc; i++) {
+        const char *file = g.gl_pathv[i];
+        const char *base = strrchr(file, '/');
+        base             = base ? base + 1 : file;
+        char *own = test_file_flags(file);
+        char  stepname[256], cmd[2048];
+        snprintf(stepname, sizeof stepname, "%s-%s", (const char *)name, base);
+        snprintf(cmd, sizeof cmd, "env CCCC_NO_CONFIG=1 \"%s\" test %s %s \"%s\"",
+                 bin ? bin : "cccc", flags ? (const char *)flags : "", own,
+                 file);
+        free(own);
+        BuildTarget *step = new_target(CCCC_TGT_CUSTOM, stepname);
+        step->command     = xstrdup(cmd);
+        if (tl)
+            add_dep(step, tl, 0);
+        add_dep(agg, step, 0);
+    }
+    globfree(&g);
+    return (long long)(intptr_t)agg;
+}
+
 // ============================================================================
 // Environment and filesystem helpers
 // ============================================================================
@@ -1709,6 +1779,8 @@ void cc_load_build_runtime(VirtualMachine *vm) {
                       2, 0);
     cc_register_cfunc(vm, "__builtin_build_pkg_config", (void *)impl_pkg_config,
                       2, 0);
+    cc_register_cfunc(vm, "__builtin_build_test_step", (void *)impl_test_step,
+                      5, 0);
     cc_register_cfunc(vm, "__builtin_build_run_custom", (void *)impl_run_custom,
                       3, 0);
     cc_register_cfunc(vm, "__builtin_build_get_env", (void *)impl_get_env, 2,
@@ -4257,6 +4329,112 @@ static int run_factory(VirtualMachine *vm, Obj *prog, const CcBuildOptions *opts
 
     teardown_builder_ctx(&ctx);
     return exit_code;
+}
+
+
+static void add_word(const char ***v, int *n, const char *w) {
+    const char **t = realloc(*v, sizeof **v * (size_t)(*n + 1));
+    if (!t)
+        error("out of memory");
+    *v = t;
+    (*v)[(*n)++] = w;
+}
+
+// Words after the build file: targets, then build options. The old
+// `--build-NAME` spellings are the same words.
+int cccc_build_parse_words(int argc, const char **argv, CcBuildOptions *o) {
+    static const struct {
+        const char *name;
+        char        shortname;
+        bool        value; // takes a value (--name=V, --name V, or -jV)
+    } opts[] = {
+        {"jobs", 'j', true},       {"keep-going", 'k', false},
+        {"dry-run", 'n', false},   {"quiet", 'q', false},
+        {"verbose", 'v', false},   {"list", 0, false},
+        {"list-targets", 0, false}, {"install", 0, false},
+        {"cache", 0, false}, // optional value: --cache[=PATH]
+        {"out-dir", 0, true},      {"profile", 0, true},
+        {"triple", 0, true},       {"cc", 0, true},
+        {"tool-allow", 0, true},   {"target", 0, true},
+        {"opt", 0, true},          {"option", 0, true},
+    };
+    for (int i = 0; i < argc; i++) {
+        const char *w = argv[i];
+        if (w[0] != '-' || !w[1]) {
+            add_word(&o->target_names, &o->target_count, w);
+            continue;
+        }
+        if (!strncmp(w, "--build-", 8))
+            w += 6; // "--build-x" reads as "--x"
+        const char *val = NULL;
+        int         k   = -1;
+        if (w[1] == '-') {
+            const char *eq  = strchr(w + 2, '=');
+            size_t      len = eq ? (size_t)(eq - (w + 2)) : strlen(w + 2);
+            for (size_t j = 0; j < sizeof opts / sizeof *opts; j++)
+                if (strlen(opts[j].name) == len &&
+                    !strncmp(opts[j].name, w + 2, len))
+                    k = (int)j;
+            val = eq ? eq + 1 : NULL;
+        } else {
+            for (size_t j = 0; j < sizeof opts / sizeof *opts; j++)
+                if (opts[j].shortname && opts[j].shortname == w[1])
+                    k = (int)j;
+            val = w[2] ? w + 2 : NULL; // -j8
+        }
+        if (k < 0) {
+            fprintf(stderr, "build: unknown option %s\n", argv[i]);
+            return -1;
+        }
+        const char *name = opts[k].name;
+        if (opts[k].value && !val) {
+            if (i + 1 >= argc) {
+                fprintf(stderr, "build: %s needs a value\n", argv[i]);
+                return -1;
+            }
+            val = argv[++i];
+        }
+        if (!strcmp(name, "jobs")) {
+            if (atoi(val) < 1) {
+                fprintf(stderr, "build: --jobs needs a positive integer\n");
+                return -1;
+            }
+            o->jobs = atoi(val);
+        } else if (!strcmp(name, "keep-going"))
+            o->keep_going = 1;
+        else if (!strcmp(name, "dry-run"))
+            o->dry_run = 1;
+        else if (!strcmp(name, "quiet"))
+            o->quiet = 1;
+        else if (!strcmp(name, "verbose"))
+            o->build_verbose = 1;
+        else if (!strcmp(name, "list") || !strcmp(name, "list-targets"))
+            o->list_targets = 1;
+        else if (!strcmp(name, "install"))
+            o->build_install = 1;
+        else if (!strcmp(name, "cache"))
+            o->build_cache = val ? val : "";
+        else if (!strcmp(name, "out-dir"))
+            o->out_dir = val;
+        else if (!strcmp(name, "profile"))
+            o->profile = val;
+        else if (!strcmp(name, "triple"))
+            o->cross_triple = val;
+        else if (!strcmp(name, "cc"))
+            o->cross_cc = val;
+        else if (!strcmp(name, "target"))
+            add_word(&o->target_names, &o->target_count, val);
+        else if (!strcmp(name, "opt") || !strcmp(name, "option"))
+            add_word(&o->build_options, &o->build_options_count, val);
+        else if (!strcmp(name, "tool-allow")) {
+            char *tmp = strdup(val), *save = NULL;
+            for (char *t = strtok_r(tmp, ",", &save); t;
+                 t        = strtok_r(NULL, ",", &save))
+                add_word(&o->tool_allow, &o->tool_allow_count, strdup(t));
+            free(tmp);
+        }
+    }
+    return 0;
 }
 
 int cc_run_build(VirtualMachine *vm, Obj *prog, const CcBuildOptions *opts) {

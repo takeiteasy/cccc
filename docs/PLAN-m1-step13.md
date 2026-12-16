@@ -20,7 +20,7 @@
 |---|---|---|
 | 13a | [#268](https://github.com/takeiteasy/cccc/issues/268) | Command chaining (done) |
 | 13b | [#269](https://github.com/takeiteasy/cccc/issues/269) | Build entry, `@build`, `build_mode` out of core (done; the `@build` marker and its records stay in core's preprocessor until the mode plumbing goes) |
-| 13c | [#270](https://github.com/takeiteasy/cccc/issues/270) | Build options as script argv, `TestStep` |
+| 13c | [#270](https://github.com/takeiteasy/cccc/issues/270) | Build options as script argv, `TestStep` (done; `main.c` keeps the `--build-NAME` spellings as words until 13f) |
 | 13d | [#271](https://github.com/takeiteasy/cccc/issues/271) | Test library; the `ret_fields_pending` seam goes |
 | 13e | [#272](https://github.com/takeiteasy/cccc/issues/272) | Negative tests through the driver API |
 | 13f | [#273](https://github.com/takeiteasy/cccc/issues/273) | Remove `--build`, migrate every caller |

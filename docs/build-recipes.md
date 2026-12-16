@@ -7,7 +7,7 @@ How the build entry is found, and recipes embedded in a program file.
 `cccc build` runs one of two things, in this order:
 
 1. **`@build` factories.** If the file has any, they own the build: the
-   `@build("default")` ones run, or the named ones with `--build-target`. With
+   `@build("default")` ones run, or the ones named after the file (`cccc build build.c app`). With
    none marked default and no name given, the build fails and lists the
    factories. `main()` stays the program's and is never called.
 2. **`main`.** A file with no factories is a build script: its plain

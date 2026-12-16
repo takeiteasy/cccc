@@ -5682,7 +5682,7 @@ typedef struct {
 
 // build.c (--build mode)
 typedef struct {
-    const char **target_names; // --build-target names; target_count == 0 builds all
+    const char **target_names; // target names; target_count == 0 runs the defaults
     int          target_count;
     const char *out_dir;     // -O/--build-out-dir, or NULL (default "build")
     int         verbose;     // -v (also enables host-runner verbose output)
@@ -5725,6 +5725,12 @@ bool cccc_build_runtime_loaded(void);
  @return Process exit code (0 on success).
 */
 int cc_run_build(VirtualMachine *vm, Obj *prog, const CcBuildOptions *opts);
+
+/*!
+ @brief Parse the words after the build file into @p o (targets and options).
+ @return 0, or -1 after printing an error.
+*/
+int cccc_build_parse_words(int argc, const char **argv, CcBuildOptions *o);
 
 #ifdef __cplusplus
 }

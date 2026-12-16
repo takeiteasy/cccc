@@ -506,6 +506,9 @@ static void suite_command(char *cmd, size_t cap, const char *cccc_path,
 static BuildTarget *suite_tests_timed(Builder *ctx, BuildTarget *cccc,
                                       const char *prefix, int native,
                                       int timeout) {
+    if (!native && timeout <= 0)
+        return TestStepWith(ctx, cccc, prefix, "tests/suites/test_*.c",
+                            "-I./include");
     char agg_name[64];
     snprintf(agg_name, sizeof(agg_name), "%s", prefix);
     BuildTarget *agg   = RunCustom(ctx, agg_name, "true");

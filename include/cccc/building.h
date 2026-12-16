@@ -247,6 +247,21 @@ void __builtin_build_add_input(BuildTarget *t, const char *path);
 void __builtin_build_step_timeout(BuildTarget *t, int secs);
 
 /*!
+ * @brief Add one @c cccc test step per file matching @c glob.
+ * @param tool The @c cccc to run (a @c CcccExecutable target), or NULL for
+ *            the running one.
+ * @param name Aggregate target; depend on it to gate other targets on the
+ *            tests.
+ * @param glob Test files.
+ * @param flags Extra words for @c cccc test; a file's own leading
+ *            @c "// CCCC_FLAGS:" line is added.
+ * @return The aggregate target.
+ */
+BuildTarget *__builtin_build_test_step(Builder *ctx, BuildTarget *tool,
+                                       const char *name, const char *glob,
+                                       const char *flags);
+
+/*!
  * @brief Add a C source file to the target.
  * @param t Target to add the source to.
  * @param path Source file path, relative to the build root.
@@ -866,6 +881,22 @@ int __builtin_build_run_default(Builder *ctx);
  * @param t Target to record against.
  * @param p Input path the target reads. */
 #define AddInput(t, p) __builtin_build_add_input(t, p)
+
+/*! @def TestStep
+ * @brief Run @c cccc test on every file matching @c glob with the running
+ *            @c cccc. Returns the aggregate target named @c name.
+ * @param ctx Build context.
+ * @param name Aggregate target name.
+ * @param glob Test files.
+ * @param flags Extra words for @c cccc test, or "". */
+#define TestStep(ctx, name, glob, flags) \
+    __builtin_build_test_step(ctx, (BuildTarget *)0, name, glob, flags)
+
+/*! @def TestStepWith
+ * @brief As @c TestStep with the @c cccc built by @c tool, which each step
+ *            depends on. */
+#define TestStepWith(ctx, tool, name, glob, flags) \
+    __builtin_build_test_step(ctx, tool, name, glob, flags)
 
 /*! @def StepTimeout
  * @brief Wall-clock limit for a @c RunCustom target's command.

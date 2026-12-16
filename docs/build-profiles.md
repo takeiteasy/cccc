@@ -4,11 +4,11 @@ Install built artifacts, and pick flag presets. Custom steps are in [build-steps
 
 ## Install
 
-`InstallArtifact` copies artifacts to a prefix after a successful build, but only with `--build-install`; without it the call does nothing.
+`InstallArtifact` copies artifacts to a prefix after a successful build, but only with `--install`; without it the call does nothing.
 
 ```sh
-cccc build build.c --build-install               # /usr/local
-PREFIX=/opt/myapp cccc build build.c --build-install
+cccc build build.c --install               # /usr/local
+PREFIX=/opt/myapp cccc build build.c --install
 ```
 
 ```c
@@ -26,7 +26,7 @@ int main(int argc, char **argv) {
 |---|---|
 | `SetInstallPrefix(ctx, path)` | Install root; default is `$PREFIX`, else `/usr/local` |
 | `InstallArtifact(ctx, t)` | Register `t` for install |
-| `BuildWantsInstall(ctx)` | 1 if `--build-install` was passed |
+| `BuildWantsInstall(ctx)` | 1 if `--install` was passed |
 
 | Target kind | Destination |
 |---|---|
@@ -34,7 +34,7 @@ int main(int argc, char **argv) {
 | Static lib | `{prefix}/lib/lib{name}.a` |
 | Dynamic lib | `{prefix}/lib/lib{name}.{so\|dylib}` |
 
-`--build-dry-run` prints the destinations without copying.
+`--dry-run` prints the destinations without copying.
 
 ## Profiles
 
@@ -46,7 +46,7 @@ int main(int argc, char **argv) {
 | `minsizerel` | `-Os` | `-DNDEBUG` |
 
 ```sh
-cccc build build.c --build-profile=release
+cccc build build.c --profile=release
 ```
 
 ```c

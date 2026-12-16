@@ -14,16 +14,16 @@ input changes. The script can add to the watch set with `Watch`, `WatchGlob` and
 That path and the full target list `build.c` exposes are covered in
 [install.md](install.md).
 
-## Tool allowlist (`--build-tool-allow`)
+## Tool allowlist (`--tool-allow`)
 
 By default, build mode allows all tools to be probed and run. Passing
-`--build-tool-allow` switches to allowlist mode: only named tools may be used
+`--tool-allow` switches to allowlist mode: only named tools may be used
 by `HaveTool`, `PkgConfig`, or `RunCustom`. Comma-separated names or repeated
 flags both work:
 
 ```sh
-cccc build build.c --build-tool-allow=pkg-config,python3
-cccc build build.c --build-tool-allow=pkg-config --build-tool-allow=python3
+cccc build build.c --tool-allow=pkg-config,python3
+cccc build build.c --tool-allow=pkg-config --tool-allow=python3
 ```
 
 The native build-runtime tools (`cc`/`ar`/`ld`) are invoked directly by the
@@ -39,7 +39,7 @@ host-spawned `cc`/`ar`/`ld` are the build runtime itself and are always
 available regardless of `--ffi-allow`/`--ffi-deny`/`--disable-ffi`.
 
 For gating which **tool executables** may be probed or run via `RunCustom`,
-use `--build-tool-allow` (see above).
+use `--tool-allow` (see above).
 
 ## Not yet supported
 

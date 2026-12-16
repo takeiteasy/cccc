@@ -20,7 +20,7 @@ static void forward_signal(int sig) {
 }
 
 // True when argv[i] is an option whose value is the next word.
-static bool takes_next_word(const char *w) {
+bool cccc_option_takes_value(const char *w) {
     if (!strcmp(w, "-include"))
         return true;
     if (w[0] != '-' || !w[1] || !strcmp(w, "--"))
@@ -102,7 +102,7 @@ int cccc_chain_run(int argc, const char **argv) {
         const char *w = argv[i];
         if (!strcmp(w, "--"))
             break;
-        if (takes_next_word(w)) {
+        if (cccc_option_takes_value(w)) {
             i++;
             continue;
         }

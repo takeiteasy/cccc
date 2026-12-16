@@ -1065,24 +1065,9 @@ int main(int argc, const char *argv[]) {
     CcTestFormat test_format   = TEST_FORMAT_TAP; // --test-format=FORMAT
     int          no_emit_tests = 0;               // --no-emit-tests (#1272)
     int          build_mode    = 0;               // --build
-    const char **build_targets      = NULL; // --build-target=NAME, repeatable
-    int          build_target_count = 0;
-    const char  *build_out_dir = NULL; // --build-out-dir=PATH (default "build")
-    int          build_dry_run = 0;    // --build-dry-run
-    int          build_verbose = 0;    // --build-verbose
-    int          build_quiet   = 0;    // --build-quiet
-    int          build_keep_going       = 0;    // --build-keep-going
-    int          build_jobs             = 1;    // --build-jobs=N
-    int          build_list_targets     = 0;    // --build-list-targets (#540)
-    const char  *build_profile          = NULL; // --build-profile=NAME (#548)
-    const char  *build_triple           = NULL; // --build-triple=TRIPLE (#547)
-    const char  *build_cc               = NULL; // --build-cc=COMPILER (#547)
-    const char  *build_cache            = NULL; // --build-cache[=PATH] (#546)
-    const char **build_tool_allow       = NULL; // --build-tool-allow=name,...
-    int          build_tool_allow_count = 0;
-    const char **build_options       = NULL;  // --build-option=key=value (#559)
-    int          build_options_count = 0;
-    int          build_install       = 0;     // --build-install (#560)
+    CcBuildOptions build_opts = {.jobs = 1}; // filled from build_words
+    const char   **build_words      = NULL; // words after the build file
+    int            build_words_count = 0;
     bool         watch                  = false; // --watch
     bool         watch_clear            = false; // --watch-clear
     bool         watch_restart          = false; // --watch-restart
@@ -1167,6 +1152,25 @@ int main(int argc, const char *argv[]) {
         }
     }
     int         getopt_argc = (dashdash >= 0) ? dashdash : argc;
+    bool        wants_build = sub == SUB_BUILD;
+    for (int i = 1; i < getopt_argc; i++)
+        wants_build |= !strcmp(argv[i], "--build") || !strcmp(argv[i], "-b");
+    if (wants_build) {
+        // Everything after the build file belongs to the build.
+        for (int i = 1; i < getopt_argc; i++) {
+            if (argv[i][0] == '-' && argv[i][1]) {
+                if (cccc_option_takes_value(argv[i]))
+                    i++;
+                continue;
+            }
+            build_words_count = getopt_argc - i - 1;
+            build_words = malloc(sizeof *build_words * (build_words_count + 1));
+            memcpy(build_words, argv + i + 1,
+                   sizeof *build_words * build_words_count);
+            getopt_argc = i + 1;
+            break;
+        }
+    }
     const char *optstring   = cccc_optstring;
     int         opt;
     opterr = 0; // we'll handle errors explicitly
@@ -1545,100 +1549,23 @@ int main(int argc, const char *argv[]) {
             case 'b':  // --build
                 build_mode = 1;
                 break;
-            case 1075: // --build-out-dir=PATH
-                build_out_dir = optarg;
-                build_mode    = 1;
-                break;
-            case 1076: // --build-dry-run
-                build_dry_run = 1;
-                build_mode    = 1;
-                break;
-            case 1077: // --build-target=NAME
-                build_targets = realloc(build_targets,
-                                        sizeof(*build_targets) *
-                                            (build_target_count + 1));
-                build_targets[build_target_count++] = optarg;
-                build_mode                          = 1;
-                break;
-            case 1082: { // --build-tool-allow=name[,name,...]
-                // Accept comma-separated names:
-                // --build-tool-allow=cc,ar,pkg-config or repeated flags:
-                // --build-tool-allow=cc --build-tool-allow=ar
-                char *tmp     = strdup(optarg);
-                char *saveptr = NULL;
-                char *tok     = strtok_r(tmp, ",", &saveptr);
-                while (tok) {
-                    build_tool_allow = realloc(
-                        build_tool_allow, sizeof(*build_tool_allow) *
-                                              (build_tool_allow_count + 1));
-                    build_tool_allow[build_tool_allow_count++] = strdup(tok);
-                    tok = strtok_r(NULL, ",", &saveptr);
-                }
-                free(tmp);
+            case 1075 ... 1093: { // --build-NAME[=V], a word after the file
                 build_mode = 1;
+                for (const struct option *o = long_options; o->name; o++) {
+                    if (o->val != opt)
+                        continue;
+                    size_t len =
+                        strlen(o->name) + (optarg ? strlen(optarg) : 0) + 4;
+                    char *word = malloc(len);
+                    snprintf(word, len, "--%s%s%s", o->name, optarg ? "=" : "",
+                             optarg ? optarg : "");
+                    build_words = realloc(build_words,
+                                          sizeof *build_words *
+                                              (build_words_count + 1));
+                    build_words[build_words_count++] = word;
+                }
                 break;
             }
-            case 1083: { // --build-jobs=N
-                int n = atoi(optarg);
-                if (n < 1) {
-                    fprintf(
-                        stderr,
-                        "error: --build-jobs requires a positive integer\n");
-                    usage(argv[0], 1);
-                }
-                build_jobs = n;
-                build_mode = 1;
-                break;
-            }
-            case 1084: // --build-keep-going
-                build_keep_going = 1;
-                build_mode       = 1;
-                break;
-            case 1085: // --build-quiet
-                build_quiet = 1;
-                build_mode  = 1;
-                break;
-            case 1086: // --build-verbose
-                build_verbose = 1;
-                build_mode    = 1;
-                break;
-            case 1087: // --build-list-targets
-                build_list_targets = 1;
-                build_mode         = 1;
-                break;
-            case 1088: // --build-profile=NAME
-                build_profile = optarg;
-                build_mode    = 1;
-                break;
-            case 1089: // --build-triple=TRIPLE
-                build_triple = optarg;
-                build_mode   = 1;
-                break;
-            case 1090: // --build-cc=COMPILER
-                build_cc   = optarg;
-                build_mode = 1;
-                break;
-            case 1091: // --build-cache[=PATH]
-                build_cache = optarg ? optarg : "";
-                build_mode  = 1;
-                break;
-            case 1092: { // --build-option=key[=value]
-                const char **tmp =
-                    realloc(build_options,
-                            (build_options_count + 1) * sizeof(*build_options));
-                if (!tmp) {
-                    fprintf(stderr, "error: out of memory\n");
-                    return 1;
-                }
-                build_options                        = tmp;
-                build_options[build_options_count++] = optarg;
-                build_mode                           = 1;
-                break;
-            }
-            case 1093: // --build-install
-                build_install = 1;
-                build_mode    = 1;
-                break;
             case 1128:   // --watch
                 NOTE_VM_ONLY("--watch");
                 watch = true;
@@ -1983,6 +1910,9 @@ int main(int argc, const char *argv[]) {
         }
     }
 
+    if (build_mode && cccc_build_parse_words(build_words_count, build_words,
+                                             &build_opts))
+        usage(argv[0], 1);
     if (build_mode) {
         // --build runs the build script in the VM; the host runner compiles the
         // declared targets. VM-only and output modes do not apply here.
@@ -2168,7 +2098,8 @@ int main(int argc, const char *argv[]) {
             compile_format == COMPILE_NATIVE || build_mode || asm_passthru;
         char *sb_cc = !sb_toolchain ? NULL
                       : build_mode
-                          ? (build_cc && *build_cc ? strdup(build_cc)
+                          ? (build_opts.cross_cc && *build_opts.cross_cc
+                                ? strdup(build_opts.cross_cc)
                                                    : cccc_find_build_cc())
                           : cccc_find_native_cc();
         CcccSandboxPaths sb_paths = {
@@ -2179,8 +2110,11 @@ int main(int argc, const char *argv[]) {
             .url_cache_dir = url_cache_dir,
 #endif
             .build_out_dir =
-                build_mode ? (build_out_dir ? build_out_dir : "build") : NULL,
-            .build_cache     = build_cache && *build_cache ? build_cache : NULL,
+                build_mode ? (build_opts.out_dir ? build_opts.out_dir : "build")
+                       : NULL,
+            .build_cache     = build_opts.build_cache && *build_opts.build_cache
+                                   ? build_opts.build_cache
+                                   : NULL,
             .self            = sandbox_self_path(argv[0]),
             .read_paths      = sb_reads,
             .read_count      = sb_nreads,
@@ -2676,35 +2610,15 @@ int main(int argc, const char *argv[]) {
             .undefs_count        = undefs_count,
             .std_arg             = std_arg,
         };
-        CcBuildOptions build_opts = {
-            .target_names        = build_targets,
-            .target_count        = build_target_count,
-            .out_dir             = build_out_dir,
-            .verbose             = verbose,
-            .build_verbose       = build_verbose,
-            .quiet               = build_quiet,
-            .keep_going          = build_keep_going,
-            .dry_run             = build_dry_run,
-            .jobs                = build_jobs,
-            .defaults            = &build_defaults,
-            .tool_allow          = build_tool_allow,
-            .tool_allow_count    = build_tool_allow_count,
-            .list_targets        = build_list_targets,
-            .profile             = build_profile,
-            .cross_triple        = build_triple,
-            .cross_cc            = build_cc,
-            .build_cache         = build_cache,
-            .build_options       = build_options,
-            .build_options_count = build_options_count,
-            .build_install       = build_install,
-            .user_args           = (dashdash >= 0 && dashdash + 1 < argc)
-                                       ? argv + dashdash + 1
-                                       : NULL,
-            .user_args_count     = (dashdash >= 0 && dashdash + 1 < argc)
-                                       ? argc - dashdash - 1
-                                       : 0,
-            .argv0               = argv[0],
-        };
+        build_opts.verbose         = verbose;
+        build_opts.defaults        = &build_defaults;
+        build_opts.user_args       = (dashdash >= 0 && dashdash + 1 < argc)
+                                         ? argv + dashdash + 1
+                                         : NULL;
+        build_opts.user_args_count = (dashdash >= 0 && dashdash + 1 < argc)
+                                         ? argc - dashdash - 1
+                                         : 0;
+        build_opts.argv0           = argv[0];
 
         CcWatchOptions watch_opts = {
             .debounce_ms = watch_debounce,
@@ -2714,7 +2628,7 @@ int main(int argc, const char *argv[]) {
         if (watch) {
             watch_begin(&vm, &watch_opts, watch_paths, watch_paths_count,
                         watch_ignores, watch_ignores_count);
-            cc_watch_exclude(build_out_dir ? build_out_dir : "build");
+            cc_watch_exclude(build_opts.out_dir ? build_opts.out_dir : "build");
             build_opts.watch = true;
         }
 
@@ -3015,12 +2929,11 @@ BAIL:
     for (int i = 0; i < preludes_count; i++)
         free(preludes[i]);
     free(preludes);
-    free(build_options);
-    free(build_targets);
-    if (build_tool_allow) {
-        for (int i = 0; i < build_tool_allow_count; i++)
-            free((void *)build_tool_allow[i]);
-        free(build_tool_allow);
-    }
+    free(build_words);
+    free(build_opts.build_options);
+    free(build_opts.target_names);
+    for (int i = 0; i < build_opts.tool_allow_count; i++)
+        free((void *)build_opts.tool_allow[i]);
+    free(build_opts.tool_allow);
     return exit_code;
 }

@@ -27,17 +27,17 @@ BuildTarget *lib(Builder *ctx) {
 | Command | Runs |
 |---|---|
 | `cccc build build.c` | Every `@build("default")` factory; with none marked, an error that lists the factories |
-| `cccc build build.c --build-target=lib` | The factory `lib` only |
-| `cccc build build.c --build-target=app --build-target=lib` | Both, one after another, each in a process of its own; they stop at the first failure unless `--build-keep-going` is set |
+| `cccc build build.c lib` | The factory `lib` only |
+| `cccc build build.c app lib` | Both, one after another, each in a process of its own; they stop at the first failure unless `--keep-going` is set |
 
-Several `--build-target` names must all be factories or all be registered
+Several target names must all be factories or all be registered
 targets; mixing the two is an error. A name that is no factory selects among
 the targets the default factories register.
 
-`--build-list-targets` prints the factory names and exits:
+`--list` prints the factory names and exits:
 
 ```sh
-cccc build build.c --build-list-targets
+cccc build build.c --list
 # app
 # lib
 ```
@@ -174,8 +174,8 @@ int          PkgConfig(BuildTarget *t, const char *pkg);     // run pkg-config, 
 void         AddFramework(BuildTarget *t, const char *name); // macOS -framework Name shorthand
 
 // Build options
-const char  *GetBuildOption(Builder *ctx, const char *name); // value of --build-option=key=value or NULL
-int          HaveBuildOption(Builder *ctx, const char *name); // 1 if --build-option=key[=...] was passed
+const char  *GetBuildOption(Builder *ctx, const char *name); // value of --opt=key=value or NULL
+int          HaveBuildOption(Builder *ctx, const char *name); // 1 if --opt=key[=...] was passed
 
 // User args — positional args after -- on the CLI
 int          BuildArgc(Builder *ctx);                // number of args after --
@@ -183,8 +183,8 @@ const char  *BuildArgv(Builder *ctx, int i);         // i-th arg (0-based), or N
 
 // Install
 void SetInstallPrefix(Builder *ctx, const char *path); // override install root (default: PREFIX or /usr/local)
-void InstallArtifact(Builder *ctx, BuildTarget *t);    // register t for installation (requires --build-install)
-int  BuildWantsInstall(Builder *ctx);                  // 1 if --build-install was passed
+void InstallArtifact(Builder *ctx, BuildTarget *t);    // register t for installation (requires --install)
+int  BuildWantsInstall(Builder *ctx);                  // 1 if --install was passed
 
 // Custom steps
 BuildTarget *RunCustom(Builder *ctx, const char *name, const char *cmd);
@@ -196,7 +196,7 @@ const char *BuildProfile(Builder *ctx);  // global profile name (or NULL)
 // Cross-compilation
 void        SetTargetTriple(BuildTarget *t, const char *triple); // --target=<triple> (clang-style)
 void        SetToolchain(BuildTarget *t, const char *cc);        // override CC binary per-target
-const char *BuildTargetTriple(Builder *ctx); // global triple from --build-triple (or NULL)
+const char *BuildTargetTriple(Builder *ctx); // global triple from --triple (or NULL)
 
 // Factory reflection
 int         BuildTargetCount(Builder *ctx);     // number of @build factories
