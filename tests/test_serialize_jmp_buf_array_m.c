@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: long long \(\*q\)\[40\]
 // CCCC_REJECT_STDOUT: jmp_buf
 // -m output spells every jmp_buf use as long long[40]: <setjmp.h> is not replayed.

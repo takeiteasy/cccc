@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: int use_block\(void\);\s*\n\s*\nstatic int __cccc_block_0\(void \*__static_link\);
 // CCCC_EXPECT_STDOUT: static int __cccc_block_0\(void \*__static_link\) \{
 //

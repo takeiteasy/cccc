@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: #if !defined\(__DEC64_MAX__\).*#error "cccc: _Decimal32/64/128 has no native/-m lowering
 //
 // #1113(a): clang implements no GNU decimal extension at all and rejects

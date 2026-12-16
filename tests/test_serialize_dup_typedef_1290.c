@@ -1,4 +1,4 @@
-// CCCC_FLAGS: tests/fixtures/dup_typedef_1290_a.c -m
+// CCCC_FLAGS: tests/fixtures/dup_typedef_1290_a.c --emit=expanded
 // CCCC_EXPECT_STDOUT: #include "dup_typedef_1290\.h"
 // CCCC_EXPECT_STDOUT: int dup_typedef_1290_sum\(DupTypedef1290 v\)
 // CCCC_REJECT_STDOUT: \} DupTypedef1290;

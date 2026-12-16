@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: struct Early \{(.|\n)*struct Holder \{
 // -m output defines struct Early before struct Holder.
 

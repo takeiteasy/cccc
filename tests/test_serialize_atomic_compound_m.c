@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: __atomic_add_fetch
 // CCCC_EXPECT_STDOUT: __atomic_sub_fetch
 // CCCC_EXPECT_STDOUT: __atomic_and_fetch

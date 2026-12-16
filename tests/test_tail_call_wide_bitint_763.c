@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --testing -O2
+// CCCC_FLAGS: --testing -- -O2
 //
 // The VM eliminates eligible tail calls unconditionally; the -O2 above is
 // retained only for the -c=native round-trip leg (forwarded verbatim to the

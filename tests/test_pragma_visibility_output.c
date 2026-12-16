@@ -1,5 +1,5 @@
 // The lowered C carries a visibility region on each declaration, in place of the pragma.
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_HOST_CC
 // CCCC_EXPECT_STDOUT: __attribute__\(\(visibility\("hidden"\)\)\) (extern )?int in_region;
 // CCCC_EXPECT_STDOUT: __attribute__\(\(visibility\("hidden"\)\)\) void g\(void\);

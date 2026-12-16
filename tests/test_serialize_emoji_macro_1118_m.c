@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: ^#define ascii_worm
 // CCCC_REJECT_STDOUT: ^[^\n]*(define|undef)[^\n]*[^ -~\t\n]
 // -m output replays no #define or #undef line containing non-ASCII characters.

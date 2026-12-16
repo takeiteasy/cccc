@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: , &__cccc_tmp[0-9]+(\.x|\.y)?\).*&\(\*__cccc_tmp[0-9]+\)\.y
 // CCCC_REJECT_STDOUT: &\(__builtin_memset|&\(__cccc_tmp[0-9]+ =|\)\.x;|\*__cccc_tmp[0-9]+\.y
 //

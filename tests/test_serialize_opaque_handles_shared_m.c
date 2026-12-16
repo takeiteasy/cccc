@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: struct Alpha
 // CCCC_EXPECT_STDOUT: struct Beta
 // CCCC_REJECT_STDOUT: AttrTarget

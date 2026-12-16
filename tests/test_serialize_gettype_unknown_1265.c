@@ -1,5 +1,5 @@
 // EXPECT_COMPILE_ERROR
-// CCCC_FLAGS: --lowered -o /dev/stdout
+// CCCC_FLAGS: --emit=lowered -o /dev/stdout
 // CCCC_EXPECT_STDERR: GetType: unknown type name 'NoSuchType1265'
 //
 // Ticket #1265: an unresolved GetType() name used to return NULL, which

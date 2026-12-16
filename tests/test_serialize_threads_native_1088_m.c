@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: int thrd_create\(thrd_t \*thr, thrd_start_t func, void \*arg\) \{
 // CCCC_EXPECT_STDOUT: void __cccc_call_once\(__cccc_once_flag \*flag, void \(\*func\)\(void\)\) \{
 // CCCC_REJECT_STDOUT: #define once_flag

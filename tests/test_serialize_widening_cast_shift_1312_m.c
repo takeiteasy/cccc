@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: \(long long\)spill_param_count << 32
 // -m output keeps the cast on the shifted operand.
 static long long pack(int stack_size, int spill_param_count) {

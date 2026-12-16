@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -E
+// CCCC_FLAGS: --emit=preprocessed
 // CCCC_EXPECT_STDOUT: int t\(void\)
 // CCCC_REJECT_STDOUT: cccc::
 // CCCC_REJECT_STDOUT: __test

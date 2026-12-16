@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: #include "fixtures/setjmp_transitive_1299\.h"
 // CCCC_REJECT_STDOUT: extern int _setjmp
 // CCCC_REJECT_STDOUT: extern void _longjmp

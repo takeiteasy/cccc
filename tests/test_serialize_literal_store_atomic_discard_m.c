@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: int main
 // CCCC_REJECT_STDOUT: \+ -1
 // CCCC_HOST_CC: -std=gnu11 -Wunused-value -Werror -Wno-unused-variable

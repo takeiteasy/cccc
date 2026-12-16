@@ -23,7 +23,6 @@ The value is a whitespace-separated list of CLI flags. An unknown flag is a comp
 |---|---|
 | VM options | `--thread-safety`, `--trap-fp-divzero`, `-V`/`--require-vm-heap`, `--ffi-errors-fatal`, `--ffi-allow=NAME` (adds to any suite allow list) |
 | Warnings | `-W<name>`, `-Wno-<name>`, `-Wall`, `-Wextra`, `-Wpedantic`, `-Werror`, `-Werror=<name>`, `-Wno-error=<name>` |
-| Not accepted | `-O<n>` (no optimiser; put it in the file's `CCCC_FLAGS:` for the native leg) |
 
 `-V`/`--require-vm-heap` means "this test needs the VM heap" and forces it on, the opposite of the CLI's `-V`/`--no-vm-heap`. The CLI's disable form is not accepted here, because `flags="--no-vm-heap"` would read as off but force the heap on. A heap-dependent test with `-V` keeps the heap even under `--leaks`.
 

@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: __cccc_dup
 // -m output renames the nested function that collides with the outer one.
 int add(int a, int b) {

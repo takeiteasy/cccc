@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: int main
 // CCCC_REJECT_STDOUT:  ,  ,
 // CCCC_REJECT_STDOUT:  , ;

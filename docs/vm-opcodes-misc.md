@@ -53,7 +53,7 @@ and goes through the same `find_requested_library` / `cc_dlopen` /
 `register_dynamic_externs` path as `-l`, so the requested libraries are also
 passed to the system linker when compiling with a native build.
 
-When using `-E` (preprocessed output) or `-m`/`--lowered` (serialized C
+When using `--emit=preprocessed` (preprocessed output) or `--emit=expanded`/`--emit=lowered` (serialized C
 output), any queued libraries are re-emitted at the top of the output as
 `#pragma cccc link("name")` — CCCC's own spelling, ignored as a harmless
 unknown pragma by a plain downstream `cc` but parsed back into

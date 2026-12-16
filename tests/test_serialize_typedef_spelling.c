@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: MyValue box\(MyValue t\)
 // CCCC_REJECT_STDOUT: unsigned long box
 //

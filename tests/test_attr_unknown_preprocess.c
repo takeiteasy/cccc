@@ -1,5 +1,5 @@
 // Tests that -E passes through __attribute__((...)) text verbatim.
-// CCCC_FLAGS: -E
+// CCCC_FLAGS: --emit=preprocessed
 // CCCC_EXPECT_STDOUT: __attribute__\(\(used\)\)
 // CCCC_EXPECT_STDOUT: __attribute__\(\(visibility\("default"\)\)\)
 

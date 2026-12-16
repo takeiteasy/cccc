@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --lowered -o /dev/stdout
+// CCCC_FLAGS: --emit=lowered -o /dev/stdout
 // CCCC_EXPECT_STDOUT: #include "fixtures/shared_typedef_1241\.h"(.|\n)*static const MyByte1241 my_table_1241
 // CCCC_HOST_CC: -Itests
 // -c=generated output places the shared header include ahead of the global that

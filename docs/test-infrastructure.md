@@ -133,7 +133,7 @@ test's patterns. It skips (prints `SKIP`, passes) a test that:
 - carries `// CCCC_NATIVE_SKIP: <reason>` — VM-only semantics, or a native bug
   with its open ticket;
 - expects a compile error (the front end is shared, so it adds nothing);
-- picks its own output mode: `-c`, `-m`/`--dump-expanded`, `-o`, `-E`,
+- picks its own output mode: `-c`, `--emit=expanded`/`--emit=expanded`, `-o`, `--emit=preprocessed`,
   `cccc build*`, `--watch`.
 
 ### Leak pass
@@ -207,7 +207,7 @@ Runs `tools/fuzz_replay.py --binary PATH`, compiling every
 ## Native-backend serializer tests
 
 The serializer that reconstructs a runtime translation unit only runs under
-`-m`/`--lowered`/a native build, so suites run through the VM never touch it.
+`--emit=expanded`/`--emit=lowered`/a native build, so suites run through the VM never touch it.
 Three kinds of loose test cover it:
 
 | Kind | Where | How |
@@ -240,7 +240,7 @@ and helpers (`expect_exit`, `expect_fail`, `logging_wrapper`, `find_family`).
 The scripts cover what one `testcheck` run cannot: the argv handed to the host
 compiler through a `CCCC_NATIVE_CC` wrapper, artifacts written or refused by
 `--testing`, default output names (`a.out`, `a.gen.c`), linking
-`--lowered` output, and the width-0 bit-field layout guard against a real
+`--emit=lowered` output, and the width-0 bit-field layout guard against a real
 clang and gcc. `find_family` skips a compiler that cannot build a program that
 includes `<stdio.h>`, such as a Homebrew llvm clang with no matching SDK.
 

@@ -25,7 +25,7 @@ When cccc compiles its own `src/stdlib/*.c` as guest input, a bundled header who
 
 Type layout re-materializes as source text (`sizeof(struct tm)`) and the host compiler resolves it, so it self-corrects. `fenv_t` is host-sized (`__CCCC_SIZEOF_FENV_T__`), and `FE_DFL_ENV`, an opaque host address, is re-emitted as the bare identifier by `serialize_expr.c`.
 
-Check `-m` or the native build output when debugging this class: `-E` shows pre-serialization text, where a correct sentinel can look wrong.
+Check `--emit=expanded` or the native build output when debugging this class: `--emit=preprocessed` shows pre-serialization text, where a correct sentinel can look wrong.
 
 ## Dropped build bodies
 

@@ -2,9 +2,9 @@
 
 Control what reaches generated output: preprocessor directives, emit blocks and attributes on generated functions.
 
-## What `--lowered` captures
+## What `--emit=lowered` captures
 
-Preprocessor directives in the primary file's runtime code (outside comptime blocks) are captured verbatim at the top of `--lowered` output: `#include`, `#define`, `#ifdef`/`#endif` and the rest.
+Preprocessor directives in the primary file's runtime code (outside comptime blocks) are captured verbatim at the top of `--emit=lowered` output: `#include`, `#define`, `#ifdef`/`#endif` and the rest.
 
 ```c
 #include <string.h>   // outside comptime: captured automatically
@@ -20,7 +20,7 @@ Preprocessor directives in the primary file's runtime code (outside comptime blo
 | Plain unconditional directive | Always ahead of every generated declaration |
 | Directive in a conditional shell | Keeps its interleaved position; an emptied shell is dropped |
 | Header reached only through a `comptime` block | Never replayed: an error names the type. Include it in a `shared` block. |
-| Nothing published, no ordinary function | `--lowered` writes a near-empty file; without it: `input defines no functions or variables` |
+| Nothing published, no ordinary function | `--emit=lowered` writes a near-empty file; without it: `input defines no functions or variables` |
 
 Inside comptime blocks auto-capture does not apply, so use an emit block for what must reach the output:
 
@@ -62,7 +62,7 @@ gen_windows_helpers();
 ```
  Macros such as `AssertEq` or `Executable` are **not** expanded inside, so use the `__builtin_*` functions directly.
 
-`--lowered` replays the lines as written.
+`--emit=lowered` replays the lines as written.
 
 Functions in an emit block may carry `[[cccc::test]]`, `[[cccc::build]]`, `[[cccc::test_setup]]` and `[[cccc::test_teardown]]`; they register as in normal source:
 

@@ -1,6 +1,6 @@
 // A symbol attribute on a typedef reaches no variable of that type, and typeof
 // does not copy one from a declaration.
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_REJECT_STDOUT: __attribute__\(\([a-z]+\)\) (extern )?(W|T|U) 
 // CCCC_REJECT_STDOUT: __attribute__\(\(weak\)\) (extern )?int copy
 // CCCC_EXPECT_STDOUT: __attribute__\(\(weak\)\) int own

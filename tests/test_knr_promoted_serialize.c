@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --std=c17 -m
+// CCCC_FLAGS: --std=c17 --emit=expanded
 // CCCC_EXPECT_STDOUT: int g\(double __cccc_knr_param_f\)
 // CCCC_EXPECT_STDOUT: float f = __cccc_knr_param_f;
 // CCCC_EXPECT_STDOUT: int k\(int __cccc_knr_param_c, int __cccc_knr_param_s\)

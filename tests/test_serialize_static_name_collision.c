@@ -1,4 +1,4 @@
-// CCCC_FLAGS: tests/fixtures/static_name_collision_1002_a.c -m
+// CCCC_FLAGS: tests/fixtures/static_name_collision_1002_a.c --emit=expanded
 // CCCC_EXPECT_STDOUT: static int collide_1002__cccc_dup\d+\(void\)
 //
 // #1002: two different .c inputs, each independently defining

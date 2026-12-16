@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --lowered -o /dev/stdout
+// CCCC_FLAGS: --emit=lowered -o /dev/stdout
 // CCCC_EXPECT_STDOUT: #include <stdio\.h>
 // CCCC_REJECT_STDOUT: #include <stdio\.h>[\s\S]*#include <stdio\.h>
 //

@@ -49,7 +49,7 @@ cccc run --prelude config.h --prelude-std stdio.h main.c util.c
 - The options repeat, in order.
 - A quoted header is looked up in the working directory, then on the include
   paths, not beside the input.
-- `-E` shows its contents; `-m` and a native build keep the `#include` line, with a
+- `--emit=preprocessed` shows its contents; `--emit=expanded` and a native build keep the `#include` line, with a
   header found in the working directory written as a full path.
 - Prelude headers cannot be combined with `cccc build` or `--no-preprocess`.
 

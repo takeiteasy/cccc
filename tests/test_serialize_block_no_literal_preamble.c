@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: struct __cccc_block \{
 //
 // #990/#993: serialize_block_preamble() used to bail out entirely (no

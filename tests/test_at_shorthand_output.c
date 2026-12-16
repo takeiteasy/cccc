@@ -1,5 +1,5 @@
 // -E prints the bracket form and drops cccc attributes.
-// CCCC_FLAGS: -E
+// CCCC_FLAGS: --emit=preprocessed
 // CCCC_EXPECT_STDOUT: \[\[nodiscard\]\]
 // CCCC_EXPECT_STDOUT: __attribute__\(\(packed\)\)
 // CCCC_EXPECT_STDOUT: "@literal"

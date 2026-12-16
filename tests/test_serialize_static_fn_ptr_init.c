@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: static int none_open\(void\);[\s\S]*static const VT
 // kNoneVT = \{ \.open = \(int \(\*\)\(void\)\)\(\(char \*\)&none_open
 //

@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: index__cccc_dup
 // CCCC_REJECT_STDOUT: static int index\(int base
 // -m output renames the static function that collides with libc.

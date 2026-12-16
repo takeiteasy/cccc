@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: __atomic_fetch_add\(.*&i, 1, __ATOMIC_RELAXED\)
 // CCCC_EXPECT_STDOUT: __atomic_fetch_sub\(.*&q, .*1, __ATOMIC_SEQ_CST\)
 // CCCC_EXPECT_STDOUT: __atomic_compare_exchange_n\(

@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: for \(; 1LL; \)
 // CCCC_EXPECT_STDOUT: if \(i == 3\)
 // CCCC_EXPECT_STDOUT: break;

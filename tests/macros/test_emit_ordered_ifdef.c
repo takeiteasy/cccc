@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --lowered -o /dev/stdout
+// CCCC_FLAGS: --emit=lowered -o /dev/stdout
 // CCCC_EXPECT_STDOUT: #ifdef _WIN32.*int generated_answer\(void\);.*#endif
 // CCCC_REJECT_STDOUT: #endif.*int generated_answer\(void\);
 #pragma cccc emit begin

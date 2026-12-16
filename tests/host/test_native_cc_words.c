@@ -17,8 +17,8 @@
  along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-// End-to-end test of a native build with `--link-arg`: a helper object compiled by the
-// host cc is linked into a program through --link-arg. The
+// End-to-end test of a native build with words after `--`: a helper object compiled by the
+// host cc is linked into a program through them. The
 // binary is $CCCC_BIN, else build/cccc, else ./cccc; the test is skipped when
 // none exists.
 
@@ -65,10 +65,10 @@ static void write_file(const char *path, const char *text) {
 int main(void) {
     alarm(120);
     if (!find_cccc()) {
-        printf("SKIP: native link-arg (no cccc binary; set CCCC_BIN)\n");
+        printf("SKIP: native cc words (no cccc binary; set CCCC_BIN)\n");
         return 0;
     }
-    char root[] = "/tmp/cccc_link_arg_XXXXXX";
+    char root[] = "/tmp/cccc_cc_words_XXXXXX";
     if (!mkdtemp(root))
         return 2;
 
@@ -84,10 +84,10 @@ int main(void) {
     if (run("cc -c %s/helper.c -o %s/helper.o", root, root) != 0) {
         fprintf(stderr, "FAIL: host cc could not build helper.o\n");
         failed = 1;
-    } else if (run("%s %s/main.c --link-arg=%s/helper.o -o %s/app "
+    } else if (run("%s %s/main.c -o %s/app -- %s/helper.o "
                    ">/dev/null 2>&1",
                    cccc, root, root, root) != 0) {
-        fprintf(stderr, "FAIL: with --link-arg=helper.o failed\n");
+        fprintf(stderr, "FAIL: with -- helper.o failed\n");
         failed = 1;
     } else if (run("%s/app", root) != 42) {
         fprintf(stderr, "FAIL: linked program did not return 42\n");
@@ -108,6 +108,6 @@ int main(void) {
     }
     rmdir(root);
     if (!failed)
-        printf("PASS: native link-arg\n");
+        printf("PASS: native cc words\n");
     return failed;
 }

@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: #include "fixtures/transitive_capture_1288_a\.h"
 // CCCC_REJECT_STDOUT: \(memset\)\(
 // CCCC_REJECT_STDOUT: \(memcpy\)\(

@@ -1,6 +1,6 @@
 # Native Output Differences
 
-Where a native build, `-m` and `--lowered` output differs from the VM, and what they refuse.
+Where a native build, `--emit=expanded` and `--emit=lowered` output differs from the VM, and what they refuse.
 
 ## Refused
 
@@ -20,9 +20,9 @@ Constructs with VM-only semantics are a compile error rather than divergent C:
 | Local variables | Hoisted to one declaration list at the top of each function; initializers become assignments. Braces are kept for readability only. |
 | Name clash | A local that collides with a global, function or typedef it also uses is renamed `name__cccc_N`; the global is never renamed. Grep for the suffix if a local seems missing. |
 | Typedef shadowing a header's | A program's own `typedef struct token_t token_t;` beside a system header's `typedef struct au_token token_t;` is renamed `token_t__cccc_dupN`; the header keeps the name and uses of the struct are spelled `struct token_t`. |
-| Anonymous struct/union | Tag `__cccc_anon<N>` in `-m`/a native build; every use names the same type |
+| Anonymous struct/union | Tag `__cccc_anon<N>` in `--emit=expanded`/a native build; every use names the same type |
 | C11 anonymous members, header-owned types | Keep their inline spelling |
-| `--lowered` | Anonymous aggregates stay inline |
+| `--emit=lowered` | Anonymous aggregates stay inline |
 | Evaluation order | Operands whose order could be observed are held in `__cccc_sN` temporaries, so the host compiler's order does not matter |
 
 ```c
@@ -54,7 +54,7 @@ Where C leaves a result undefined, the VM defines it and native output matches:
 | `INT_MIN / -1`, `INT_MIN % -1` | `INT_MIN`, `0` | Same |
 | Float to integer out of range | Saturates | Same |
 
-`--lowered` output keeps the plain `/` and `%`; `__int128` and wide `_BitInt` operands keep the host's shift and divide.
+`--emit=lowered` output keeps the plain `/` and `%`; `__int128` and wide `_BitInt` operands keep the host's shift and divide.
 
 ## Behaviour differences
 
@@ -73,7 +73,7 @@ The emitted C behaves as the VM does, except:
 | `__builtin_alloca` with a VLA in a loop | Fresh address per call | Host-defined; clang `-O0` may reuse a slot |
 | Backward `goto` to above a VLA, with an earlier VLA in scope | Old copy freed | Host-defined; clang `-O0` keeps every copy and can overflow the stack |
 | Unused call to a `pure` or `const` function | Skipped | The host decides: gcc skips it even at `-O0`, clang `-O0` runs it |
-| Tail calls | Constant stack | Best effort; use `-O2` |
+| Tail calls | Constant stack | Best effort; pass `-- -O2` |
 | `void` entry function falling off the end | Exit 0 | Whatever the ABI left in the return register |
 | `%L` on integer conversions | `L` is `ll` | Host libc: glibc agrees, BSD/Apple use 32 bits |
 | Zero-sized union through varargs | Consumes no slot | Host ABI passes a register; the read is garbage |

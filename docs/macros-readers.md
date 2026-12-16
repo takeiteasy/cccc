@@ -18,8 +18,8 @@ int n = calc`6 * 7`;
 
 Register with `[[cccc::comptime(reader("name"))]]` on a
 `Token *f(const char *text, Reader *r)`. A name has one reader, and is not also
-a [syntax macro](macros-syntax.md). Output, scope, rescanning and the `-E`,
-`-m` and `--no-comptime` rules are those of syntax macros
+a [syntax macro](macros-syntax.md). Output, scope, rescanning and the `--emit=preprocessed`,
+`--emit=expanded` and `--no-comptime` rules are those of syntax macros
 ([Trigger and scope](macros-syntax.md#trigger-and-scope),
 [Output](macros-syntax.md#output)).
 

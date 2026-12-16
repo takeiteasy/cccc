@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: __attribute__\(\(__pure__\)\) int reads
 // CCCC_EXPECT_STDOUT: __attribute__\(\(__const__\)\) static int twice
 // CCCC_EXPECT_STDOUT: __attribute__\(\(__malloc__\)\) void \*make

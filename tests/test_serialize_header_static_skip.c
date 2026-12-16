@@ -1,4 +1,4 @@
-// CCCC_FLAGS: tests/fixtures/header_static_skip_999_a.c -m
+// CCCC_FLAGS: tests/fixtures/header_static_skip_999_a.c --emit=expanded
 // CCCC_EXPECT_STDOUT: int header_static_skip_999_a\(void\)
 // CCCC_REJECT_STDOUT: static int header_static_skip_999_helper
 //

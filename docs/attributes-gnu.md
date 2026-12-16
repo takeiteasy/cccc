@@ -23,7 +23,7 @@ Purity, optimization, sentinel, allocation, designated-init and unavailable attr
 |---|---|
 | Unused result | The VM skips the call, direct, through an attributed function pointer or into the host. Arguments are still evaluated |
 | `void` return | Ignored with `-Wattributes` |
-| Native output | a native build, `--lowered` and `-m` put `__pure__`/`__const__` on function declarations, not on function-pointer types or nested functions |
+| Native output | a native build, `--emit=lowered` and `--emit=expanded` put `__pure__`/`__const__` on function declarations, not on function-pointer types or nested functions |
 
 | Spellings |
 |---|
@@ -48,7 +48,7 @@ int (*hash)(int) [[reproducible]];
 
 ## `optimize`
 
-Syntax-checked, then ignored in the VM with `-Wignored-features`, because there is no optimiser. `-m` and a native build forward it to hosts that have the attribute (gcc) and drop it on those that do not (clang). A malformed argument is still an error.
+Syntax-checked, then ignored in the VM with `-Wignored-features`, because there is no optimiser. `--emit=expanded` and a native build forward it to hosts that have the attribute (gcc) and drop it on those that do not (clang). A malformed argument is still an error.
 
 | Spelling | Accepts |
 |---|---|
@@ -99,7 +99,7 @@ int main(void) {
 
 ## `malloc`
 
-Marks a function as returning a fresh, non-aliasing pointer. The VM does not use it, and it does not imply `nonnull` (an allocator may return `NULL`). A native build, `--lowered` and `-m` put `__malloc__` on function declarations. libc's `malloc`, `calloc` and `aligned_alloc` carry it; `realloc` does not, since it may return their input block.
+Marks a function as returning a fresh, non-aliasing pointer. The VM does not use it, and it does not imply `nonnull` (an allocator may return `NULL`). A native build, `--emit=lowered` and `--emit=expanded` put `__malloc__` on function declarations. libc's `malloc`, `calloc` and `aligned_alloc` carry it; `realloc` does not, since it may return their input block.
 
 ## `designated_init`
 

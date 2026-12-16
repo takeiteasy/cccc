@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: struct P \{[\s\S]*struct __cccc_block_env_0
 // CCCC_REJECT_STDOUT: declared inside a function
 //

@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: __builtin_memset\(&st, 0, sizeof\(st\)\)
 // CCCC_REJECT_STDOUT: __opaque
 //

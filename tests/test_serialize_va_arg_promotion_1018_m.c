@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: va_arg\(ap, double\)
 // CCCC_EXPECT_STDOUT: va_arg\(ap, int\)
 // CCCC_REJECT_STDOUT: va_arg\(ap, float\)

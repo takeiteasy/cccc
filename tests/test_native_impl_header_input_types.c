@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: enum Color \{.*typedef int my_t;.*static my_t by_alias\(my_t k\);.*struct P \{.*struct P;\nstatic int by_ptr\(struct P \*p\);\n#include "native_impl_header_types.h"
 // CCCC_REJECT_STDOUT: #include "native_impl_header_types.h".*(enum Color \{|typedef int my_t;|struct P \{)
 // -m/-c=native: an includer function a replayed implementation-style header

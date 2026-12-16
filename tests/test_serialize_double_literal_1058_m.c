@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: 55\.0
 // -m output prints an integral double literal with its decimal point.
 #include <stdio.h>

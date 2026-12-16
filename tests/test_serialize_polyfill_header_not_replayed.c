@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_REJECT_STDOUT: #include <stdbit\.h>
 // CCCC_EXPECT_STDOUT: static unsigned int stdc_leading_zeros_ui\(unsigned int
 // x\)

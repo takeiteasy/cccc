@@ -1,10 +1,10 @@
 // CCCC_FLAGS: build --out-dir=build/test_cccc_object_exe_out
-// CCCC_EXPECT_STDOUT: --link-arg=.*cccc_object_exe_sum\.o
+// CCCC_EXPECT_STDOUT: -- .*cccc_object_exe_sum\.o
 // CCCC_EXPECT_STDOUT: cccc_object_exe_ran: sum = 10
 // CCCC_EXPECT_STDOUT: build succeeded
 //
 // A CcccObject linked into a CcccExecutable reaches the host link line as
-// --link-arg.
+// a word after --.
 
 #include <stdio.h>
 

@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: int \(abs\)\(int
 //
 // #1303 (bodyless_decl_from_input_or_bundled() counterpart to #1301's

@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: #pragma cccc link\("m"\)
 // CCCC_REJECT_STDOUT: comment\(lib
 

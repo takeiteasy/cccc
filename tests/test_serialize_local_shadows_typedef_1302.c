@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: int local_shadows_typedef_1302_Widget__cccc_\d+;
 // CCCC_REJECT_STDOUT: \n {4}int local_shadows_typedef_1302_Widget;\n
 //

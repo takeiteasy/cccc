@@ -7,7 +7,7 @@ a native build the statement is emitted verbatim and the host compiler handles i
 |---|---|---|
 | VM (default) | skipped | skipped; outputs keep their value, `asm goto` never jumps (`-Wignored-features`) |
 | VM + `--asm-passthru` | runs on the host CPU | runs on the host CPU, reading and writing VM variables |
-| a native build, `-m`, `--lowered` | emitted verbatim | emitted verbatim |
+| a native build, `--emit=expanded`, `--emit=lowered` | emitted verbatim | emitted verbatim |
 
 ## File-scope asm
 
@@ -22,8 +22,8 @@ __asm__(".globl answer\nanswer: .byte 42\n");
 |---|---|
 | VM (default) | skipped (`-Wignored-features`) |
 | VM + `--asm-passthru` | assembled into the host library; the VM cannot reference its symbols |
-| a native build, `-m` | emitted verbatim as `__asm__("...");` |
-| `--lowered` | not emitted; the original source already carries it |
+| a native build, `--emit=expanded` | emitted verbatim as `__asm__("...");` |
+| `--emit=lowered` | not emitted; the original source already carries it |
 
 Only a single string literal is accepted; operands and qualifiers are
 function-scope only.

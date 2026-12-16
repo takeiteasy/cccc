@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: \(void \*\)0.*\(void \*\)np != \(void \*\)0
 // CCCC_REJECT_STDOUT: \((nullptr_t|typeof\(nullptr\))\)
 //

@@ -1,6 +1,6 @@
 # Headers Under Native Output
 
-How `#include` behaves when a native build, `-m` or `--lowered` emit C for a host compiler.
+How `#include` behaves when a native build, `--emit=expanded` or `--emit=lowered` emit C for a host compiler.
 
 ## What gets replayed
 
@@ -8,8 +8,8 @@ CCCC re-emits the source's top-level `#include` lines into the generated C and f
 
 | Mode | Includes replayed from |
 |---|---|
-| a native build, `-m` | Every input file |
-| `--lowered` | The primary input only[^generated] |
+| a native build, `--emit=expanded` | Every input file |
+| `--emit=lowered` | The primary input only[^generated] |
 
 | Situation | Result |
 |---|---|
@@ -21,7 +21,7 @@ CCCC re-emits the source's top-level `#include` lines into the generated C and f
 | Function an input declares before a replayed `#include`, called by that header's bodies | Prototyped ahead of the `#include` |
 | Header that includes a CCCC-only header or uses a comptime block | Not replayed; its types and functions come from the generated C |
 
-A comptime-generated declaration must use a type from a header that is captured into the output. An include in a `shared` block qualifies; one in a `comptime` block does not, and `--lowered` reports an error rather than write C nothing declares the type in. See [macros-global.md](macros-emit.md#what---lowered-captures).
+A comptime-generated declaration must use a type from a header that is captured into the output. An include in a `shared` block qualifies; one in a `comptime` block does not, and `--emit=lowered` reports an error rather than write C nothing declares the type in. See [macros-global.md](macros-emit.md#what---emitlowered-captures).
 
 ### Single-header libraries
 
@@ -62,7 +62,7 @@ A URL `#include`/`#embed` needs a curl build ([install.md](install.md)) and `--a
 | Mode | What happens |
 |---|---|
 | a native build | The cache directory is passed to the host compiler (`-idirafter`); a top-level URL include is rewritten to the cached absolute path |
-| `-m`, `--lowered` | The output starts with a comment naming the `-idirafter <cache-dir>` flag to add |
+| `--emit=expanded`, `--emit=lowered` | The output starts with a comment naming the `-idirafter <cache-dir>` flag to add |
 | `#embed` | Bytes are spliced in at parse time; the directive is dropped |
 
 Saved output that includes a cached path only works while that cache entry exists, so it breaks across machines or after `--url-cache-clear`.
@@ -71,5 +71,5 @@ Saved output that includes a cached path only works while that cache entry exist
 
 `reflection.h`, `testing.h` and `building.h` are injected implicitly for comptime, test and build files; `#include <reflection.h>` in user code does not resolve, and the public spelling is `<cccc/reflection.h>`.
 
-[^generated]: Other inputs under `--lowered` are comptime-support modules whose runtime code never reaches the output. Put a directive in an emit block, or an include in a `shared` block, to opt it in.
+[^generated]: Other inputs under `--emit=lowered` are comptime-support modules whose runtime code never reaches the output. Put a directive in an emit block, or an include in a `shared` block, to opt it in.
 [^impl]: Details, and the host-layout rule for self-hosting: [native-impl.md](native-impl.md#replayed-includes).

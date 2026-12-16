@@ -67,7 +67,7 @@ calls, the return value is preserved across cleanup invocations. For integer or
 pointer returns, the value is saved via a stack push; for float/double returns,
 a dedicated stack slot is used.
 
-Under a native build, `-m` and `--lowered`, a cleanup variable is declared
+Under a native build, `--emit=expanded` and `--emit=lowered`, a cleanup variable is declared
 where it appears in the source with the host compiler's own `cleanup`
 attribute, so the native program runs the same cleanups.
 

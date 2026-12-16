@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: struct __cccc_anon[0-9]+ \{[\s\S]*_Static_assert\(sizeof\(struct __cccc_anon[0-9]+\)
 // CCCC_REJECT_STDOUT: \(struct \{
 //

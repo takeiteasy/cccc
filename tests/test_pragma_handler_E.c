@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -E
+// CCCC_FLAGS: --emit=preprocessed
 // CCCC_EXPECT_STDOUT: ^#pragma demo define g$
 // CCCC_EXPECT_STDOUT: ^#pragma cccc reader raw$
 // CCCC_REJECT_STDOUT: comptime

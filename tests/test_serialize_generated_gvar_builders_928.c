@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --lowered -o /dev/stdout
+// CCCC_FLAGS: --emit=lowered -o /dev/stdout
 // CCCC_EXPECT_STDOUT: gvar_cl_x
 // CCCC_EXPECT_STDOUT: static struct FPt __cccc_[A-Za-z0-9_]+;
 // CCCC_EXPECT_STDOUT: static int __cccc_[A-Za-z0-9_]+\[3\];

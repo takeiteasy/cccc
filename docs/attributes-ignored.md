@@ -19,7 +19,7 @@ A header that checks `__has_attribute(cold)` before using it compiles cleanly un
 
 ## Passed to the host compiler
 
-The VM does nothing with these. `-m` and a native build print them on the declaration as written, so the host compiler acts on them, and rejects what it cannot do (Apple clang wants `section("segment,section")`, and errors on `hot` with `cold`).
+The VM does nothing with these. `--emit=expanded` and a native build print them on the declaration as written, so the host compiler acts on them, and rejects what it cannot do (Apple clang wants `section("segment,section")`, and errors on `hot` with `cold`).
 
 | Attribute | In the VM |
 |-----------|-----------|

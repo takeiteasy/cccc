@@ -1,4 +1,4 @@
-// CCCC_FLAGS: tests/fixtures/dup_enum_obj_1016_a.c tests/fixtures/dup_enum_obj_1016_b.c -m -Wall
+// CCCC_FLAGS: tests/fixtures/dup_enum_obj_1016_a.c tests/fixtures/dup_enum_obj_1016_b.c --emit=expanded -Wall
 // CCCC_EXPECT_STDOUT: AA1016__cccc_dup[0-9]+ = 100,
 // CCCC_EXPECT_STDOUT: BB1016__cccc_dup[0-9]+ = 101,
 // CCCC_EXPECT_STDOUT: CC1016__cccc_dup[0-9]+ = 102

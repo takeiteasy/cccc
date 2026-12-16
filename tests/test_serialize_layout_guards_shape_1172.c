@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: _Static_assert\(sizeof\(struct lg1172_plain\) == 16,
 // CCCC_EXPECT_STDOUT: _Static_assert\(_Alignof\(struct lg1172_plain\) == 8,
 // CCCC_EXPECT_STDOUT: _Static_assert\(__builtin_offsetof\(struct lg1172_plain, a\) == 0,

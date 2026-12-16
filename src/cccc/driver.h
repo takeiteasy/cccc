@@ -55,8 +55,8 @@ typedef struct CcNativeBuild {
     int          nlib_dirs;
     const char **libs; // -l
     int          nlibs;
-    const char **link_args;
-    int          nlink_args;
+    const char **cc_args; // words after "--", last on the host cc line
+    int          ncc_args;
     const char **defines; // -D
     int          ndefines;
     const char **undefs; // -U
@@ -66,9 +66,6 @@ typedef struct CcNativeBuild {
     bool         no_emit_tests;
     bool         object_only; // -c: an object file, nothing linked
     bool         asm_only;    // -S: assembly, nothing assembled
-    bool         debug_info;  // -g
-    bool         strip;       // -s: strip the linked binary
-    int          opt_level;   // forwarded as -O<n> when nonzero
 } CcNativeBuild;
 
 // Lowers `prog` to C and builds it at b->out: the host compiler's status, or

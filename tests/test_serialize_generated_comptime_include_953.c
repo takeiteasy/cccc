@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --lowered -o /dev/stdout
+// CCCC_FLAGS: --emit=lowered -o /dev/stdout
 // CCCC_EXPECT_STDOUT: struct LObj \{
 // CCCC_REJECT_STDOUT: #include [[cccc::comptime]]
 // CCCC_REJECT_STDOUT: #include "fixtures/lobj_types_953b\.h"

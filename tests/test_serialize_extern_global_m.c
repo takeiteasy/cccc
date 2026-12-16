@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: extern int g;
 // -m output for an extern global keeps extern, never a bare tentative
 // definition.

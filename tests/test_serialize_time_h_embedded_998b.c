@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --lowered -o /dev/stdout
+// CCCC_FLAGS: --emit=lowered -o /dev/stdout
 // CCCC_EXPECT_STDOUT: struct tm \{
 // CCCC_REJECT_STDOUT: #include <time\.h>
 // CCCC_HOST_CC

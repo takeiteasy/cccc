@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: #include <stddef\.h>
 // -m output carries the synthesized #include <stddef.h>.
 [[cccc::comptime]]

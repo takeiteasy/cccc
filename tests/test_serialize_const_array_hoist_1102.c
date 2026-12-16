@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: int carr\[3\];.*= 1 , \(\*\(\(int \*\)
 // CCCC_REJECT_STDOUT: const int carr
 //

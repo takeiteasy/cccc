@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: disagreement: struct lg1172_holds_anon
 // CCCC_EXPECT_STDOUT: disagreement: struct lg1172_plain_amid_includes
 // CCCC_EXPECT_STDOUT: sizeof\(struct lg1172_plain_amid_includes\) == 16

@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -E
+// CCCC_FLAGS: --emit=preprocessed
 // CCCC_EXPECT_STDOUT: single = `a b`;
 // CCCC_EXPECT_STDOUT: empty = ``;
 // CCCC_EXPECT_STDOUT: tick = `a\\` b`;

@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: __cccc_c8state
 //
 // #1141: <uchar.h>'s C11/C23 conversions (mbrtoc16/c16rtomb/mbrtoc32/

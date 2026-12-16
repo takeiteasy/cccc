@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: 64
 // -m output folds sizeof(va_list).
 #include <stdarg.h>

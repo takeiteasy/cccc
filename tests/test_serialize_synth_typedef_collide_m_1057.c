@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: int main
 // CCCC_REJECT_STDOUT: #include <stddef\.h>
 // -m output does not force #include <stddef.h> on top of the program's own

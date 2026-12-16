@@ -77,7 +77,7 @@ int main(void) {
 | **Pragma handlers** | Comptime functions that handle your own `#pragma` lines and `begin`/`end` blocks ([macros-pragmas.md](docs/macros-pragmas.md)) |
 | **Attributes** | GNU `__attribute__`, C23 `[[...]]` and the `@name` shorthand ([attributes.md](docs/attributes.md)) |
 | **C23 and extensions** | C89 through C23, GNU and MS extensions ([coverage.md](docs/coverage.md)) |
-| **Decimal floating point** | `_Decimal32/64/128` parse, type-check and lower to a native build/`-m` output; the VM does not run them |
+| **Decimal floating point** | `_Decimal32/64/128` parse, type-check and lower to a native build/`--emit=expanded` output; the VM does not run them |
 
 ### Tooling
 
@@ -91,7 +91,7 @@ int main(void) {
 | **Config files** | `.cccc.toml` with a trust prompt ([config.md](docs/config.md)) |
 | **Warnings** | gcc/clang-style `-W` categories and `-Werror` ([warnings.md](docs/warnings.md)) |
 | **URL includes** | `#include <https://...>` and `#embed <https://...>`, opt-in ([headers-native.md](docs/headers-native.md)) |
-| **JSON reflection** | `--ffi-decls` dumps declarations for FFI wrapper generators |
+| **JSON reflection** | `--emit=decls` dumps declarations for FFI wrapper generators |
 
 ### Runtime
 
@@ -106,7 +106,7 @@ int main(void) {
 
 | Feature | Details |
 |---|---|
-| **Lowering to C** | a native build lowers the program to portable C and builds it with a host compiler; `-m` and `--lowered` write the C out ([native.md](docs/native.md)) |
+| **Lowering to C** | a native build lowers the program to portable C and builds it with a host compiler; `--emit=expanded` and `--emit=lowered` write the C out ([native.md](docs/native.md)) |
 | **Source maps** | JSON export for IDE integrations ([debugger-source-map.md](docs/debugger-source-map.md)) |
 
 ## Getting started
@@ -261,180 +261,97 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 CCCC: Comprehensive C Compensation Compiler
 https://github.com/takeiteasy/cccc
 
-Usage: ./cccc [command] [options] file...
+Usage: ./cccc [options] file... [-- cc-args]
 
-A bare invocation is a cc drop-in: it builds a native executable
-(./a.out, or -o). -c writes an object file, -S assembly and
---lowered lowered C.
+A bare invocation is a cc drop-in: it builds a native executable.
 
 Commands:
-	run      Run main() in the VM (program arguments follow --)
-	test     Run [[cccc::test]] functions
-	debug    Run main() under the interactive debugger
-	build    Run a build script (cccc build FILE [targets] [build options])
-	repl     Start an interactive read-eval-print loop
+  run     Run main() in the VM
+  test    Run the [[cccc::test]] functions
+  debug   Run main() under the interactive debugger
+  build   Run a build script
+  repl    Start an interactive read-eval-print loop
 
 Options:
-	-h/--help                Show this message
-	   --version             Print version, git describe, host triple, and enabled features
-	-x c                    Read every input as C (accepted for cc compatibility)
-	-I/--include-path <path> Add <path> to include search paths
-	-L/--library-path <path> Add <path> to dynamic library search paths
-	-l/--library <name>      Link dynamic library by name or path
-	   --link-arg <arg>      Pass <arg> verbatim to the host cc link line (repeatable; e.g. -framework X, a .o)
-	   --plugin <name|file>   Load a comptime add-on (a path, or <name>.c in the -I directories)
-	   --plugin-opt <k=v>    A value for the add-ons' PluginOption("k") (repeatable)
-	   --url-cache-dir <path> Directory for caching #include/#embed <https://...> fetches
-	   --url-cache-clear     Clear the URL fetch cache and exit
-	   --allow-url           Let #include/#embed <https://...> download files that are not already cached
-	   --url-timeout=SECONDS Set URL fetch timeout in seconds (default: 30)
-	   --url-max-size=SIZE   Cap fetched URL payload size (e.g., 50MB, default: 10MB)
-	-D/--define <name>[(params)][=def] Define a macro
-	-U/--undef <macro>       Undefine a macro
-	-a/--ast                 Dump AST
-	-p/--print-tokens        Print preprocessed tokens to stdout
-	-E/--preprocess          Output preprocessed source code (traditional C -E)
-	-m/--dump-expanded       Output macro-expanded source code (for gcc compatibility)
-	-j/--json                Emit JSON for all eligible output (diagnostics, header declarations, etc.)
-	-J/--ffi-decls           Emit parsed function/struct/enum declarations as JSON (for FFI wrapper generation)
-	-X/--no-preprocess       Disable preprocessing step
-	   --no-stdlib           Do not link standard library
-	-c/--compile             Write an object file (<input>.o, or -o) and do not link
-	-S/--assembly            Write host assembly (<input>.s, or -o)
-	   --lowered             Write the program as lowered C (./a.gen.c, or -o)
-	-g/--debug-info          Pass -g to the host compiler
-	-s/--strip               Pass -s to the host linker
-	   --deps-file=PATH      With a compile, -m or --lowered: write a make-style
-	                         dependency rule (`out: sources + resolved #includes`)
-	                         to PATH, for a build system to track header deps.
-	   --test-run[=LEVEL]    Run the program under the VM first (LEVEL: none, basic,
-	                         standard or max (default), or 0-3); compile natively
-	                         only if it runs clean.
-	-o/--out <file>          Output file. For a native build, defaults to ./a.out if omitted.
-	                         For --lowered, defaults to ./a.gen.c if omitted.
-	-d/--disassemble         Disassemble compiled bytecode (cccc run) to stdout
-	-v/--verbose             Enable debug logging
-	   --debug               Start the interactive debugger (cccc debug)
-	   --no-debug-on-crash   Disable auto-drop into debugger on crash (for test harnesses)
-	   --prelude <header>    #include "header" ahead of each input and of a REPL session,
-	                         or <header> when written so; also -include <header> (repeatable)
-	   --prelude-std <header> #include <header> the same way (repeatable)
-	-e/--entry <name>        Set the entry-point function (default: main)
-	   --vm-profile          Count executed VM opcodes, comptime included, and print a report
-	                         Combine with --json to also dump the profile as JSON to stdout
+  -h, --help               Show this message
+  --version                Print the version, host triple and features
+  -I, --include-path DIR   Add DIR to the include path
+  -L, --library-path DIR   Add DIR to the library search path
+  -l, --library NAME       Link a dynamic library by name or path
+  -D, --define NAME[=VAL]  Define a macro
+  -U, --undef NAME         Undefine a macro
+  --std=STD                C standard: c89, c99, c11, c17, c23 or a gnu
+                           variant (default gnu23)
+  -fms-extensions          A tagged struct with no member name is a member
+  --prelude HEADER         #include "HEADER" ahead of each input (also
+                           -include)
+  --prelude-std HEADER     #include <HEADER> ahead of each input
+  --plugin NAME|FILE       Load a comptime add-on
+  --plugin-opt K=V         A value for the add-on's PluginOption("K")
+  --no-comptime            Skip the comptime phase
+  --no-stdlib              Do not link the standard library
+  -X, --no-preprocess      Skip the preprocessor
+  -A, --asm-passthru       Compile asm("...") with the host compiler and call
+                           it over FFI
+  -j, --json               Diagnostics and dumps as JSON
+  -v, --verbose            Debug logging
 
-Test Options (cccc test):
-	   --native              Serialize the harness, build it with CCCC_NATIVE_CC and run
-	                         the binary instead of running the tests in-process
-	                         ([[cccc::test_setup/teardown]] hooks and negative tests are
-	                         not supported, see docs/testing.md)
-	   --test=GLOB           Run only tests whose name matches GLOB
-	   --test-suite=NAME     Run tests in NAME and its sub-suites (prefix match);
-	                         glob metacharacters (*?[) switch to fnmatch
-	   --list-tests          List test names without running
-	   --fail-fast           Stop after the first failing test
-	   --test-timeout=N      Per-test timeout in seconds (0 = no timeout;
-	                         individual tests may override via
-	                         [[cccc::test(timeout = ms)]])
-	   --test-format=FMT     Output format for test results: tap (default), plain, json
-	   --no-emit-tests       A native build or --lowered: drop [[cccc::test]] bodies from the
-	                         output instead of emitting them inert
+Compile:
+  -o, --out FILE      Output file (default ./a.out)
+  -c, --compile       Write an object file and do not link
+  -S, --assembly      Write host assembly
+  --emit=KIND         Write to stdout instead: preprocessed, expanded, tokens,
+                      ast or decls; lowered writes lowered C to -o (default
+                      ./a.gen.c)
+  --deps-file=PATH    Write a make-style dependency rule for a compile or
+                      --emit=expanded/lowered
+  --test-run[=LEVEL]  Run the program under the VM first (none, basic,
+                      standard or max, or 0-3); compile only if it runs clean
+  --no-emit-tests     Drop [[cccc::test]] bodies from a native build or
+                      lowered C
+  -- WORDS            Words after -- go last on the host cc line (-O2, -g, -s,
+                      -framework X, an object)
 
-Build Options (words after the build file; see docs/build.md):
-	   NAME...               Build only the named targets
-	   -jN, -k, -n, -q, -v   Jobs, keep going, dry run, quiet, verbose
-	   --list                List @build factory names and exit
-	   --out-dir=PATH, --profile=NAME, --triple=T, --cc=CC,
-	   --cache[=PATH], --tool-allow=N, --opt=K=V, --install
-	   -- [args...]          Forward args to the build entry (BuildArgc/BuildArgv)
+Warnings:
+  -Wall, -Wextra         Common and extra warning categories
+  -W<name>, -Wno-<name>  Enable or disable one category
+  -w, --no-warnings      Silence every warning
+  --Werror               Treat enabled warnings as errors
+  -Werror=<name>         Promote one category
+  -Wno-error=<name>      Do not promote one category
+  -n, --max-errors=N     Cap diagnostics at N (default 20)
 
-Watch Options:
-	--watch              Hot-reload the program when a source file is saved; with cccc build,
-	                    rebuild instead (implied by [[cccc::build]] in the file);
-	                    with --repl, reload the files :load read
-	--watch-path=PATH    Also watch a file or directory (repeatable)
-	--watch-ignore=GLOB  Ignore matching paths (repeatable)
-	--watch-debounce=MS  Quiet time that ends a burst of saves (default 100)
-	--watch-clear        Clear the terminal before each restart or rebuild
-	--watch-restart      Restart the program on a change instead of reloading it
+Preprocessor:
+  --embed-limit=SIZE         #embed size warning limit (default 10MB)
+  --embed-hard-limit         Make that limit an error
+  --macro-recursion-limit=N  Comptime macro recursion depth (default 256, 0
+                             unlimited)
 
-Warning Options:
-	-Wall               Enable common warning categories
-	-Wextra             Enable extra warning categories
-	-W<name>            Enable a warning category
-	-Wno-<name>         Disable a warning category
-	-w/--no-warnings    Silence every warning
-	   --Werror         Treat enabled warnings as errors
-	-Werror=<name>      Treat one warning category as an error
-	-Wno-error=<name>   Do not promote one warning category
-	-T/--thread-safety           Threading safety diagnostics: race detection, lock-order
-	                             inversion, double-lock, and atomic cast warnings
-	-V/--no-vm-heap             VM heap is on by default; pass -V to route malloc/free
-	                             through the host allocator instead (not with -1..-3
-	                             or a detector that needs the heap)
+FFI and capabilities:
+  --comptime-allow=LIST  Grant comptime fs, process, dlopen, thread or all
+  --sandbox              Confine the process: no network, writes to output and
+                         temp only
+  --sandbox-read PATH    Let --sandbox read PATH too
+  --sandbox-exec PATH    Let --sandbox run PATH too
 
-Safety (cccc run, debug and test):
-	-0..-3                      Safety level: none, basic, standard, max (-1 and up
-	                             also use the VM heap)
-	   --safety=LIST            Comma-separated detectors added to the level; -NAME
-	                             removes one: bounds, uaf, types, uninit, overflow,
-	                             stack-canaries, heap-canaries, leaks, stack,
-	                             stack-errors, dangling, alignment, provenance,
-	                             arith, format, random-canaries, poison, tagging, cfi;
-	                             pointers = bounds,uaf,types
+URL includes:
+  --allow-url            Download uncached #include/#embed <https://...>
+  --url-cache-dir DIR    Directory for cached fetches
+  --url-cache-clear      Clear the cache and exit
+  --url-timeout=SECONDS  Fetch timeout (default 30)
+  --url-max-size=SIZE    Largest fetched payload (default 10MB)
 
-FFI Safety Options:
-	   --ffi-allow=list       Allow only comma-separated native function names
-	   --ffi-deny=list        Deny comma-separated native function names
-	   --disable-ffi         Block all registered and dynamic native calls
-	   --comptime-allow=list  Grant comptime code capability classes beyond the safe default:
-	                         fs, process, dlopen, thread, all
-	   --sandbox              Confine this process with the OS sandbox: no network, writes only to output
-	                         and temp directories, reads only inputs, include/library paths and the toolchain,
-	                         exec only of cccc and the C toolchain
-	   --sandbox-read <path>  Let --sandbox read <path> too (repeatable)
-	   --sandbox-exec <path>  Let --sandbox run <path> too (repeatable)
-	   --ffi-errors-fatal     Abort execution on FFI policy violations
-	   --ffi-type-checking    Validate registered FFI call arity at runtime
+Configuration (docs/config.md):
+  --no-config            Ignore config.toml and .cccc.toml
+  --show-config          Print the config files read and what they add
+  --trust[=PATH]         Approve a project .cccc.toml's grants
+  --untrust[=PATH]       Withdraw that approval
+  --trust-hash[=on|off]  With --trust: pin the file by SHA-256
 
-Configuration (see docs/config.md):
-	   --no-config            Ignore ~/.config/cccc/config.toml and .cccc.toml files
-	   --show-config          Print the config files read and the options they add
-	   --trust[=path]         Approve a project .cccc.toml's capability grants
-	   --untrust[=path]       Withdraw that approval
-	   --trust-hash[=on|off]  With --trust: pin the file by its SHA-256
-
-Language Standard:
-	-fms-extensions      A tagged or typedef'd struct with no member name is a
-	                     member
-	   --std=<std>       Select C language standard (default: gnu23)
-	                     Supported: c89/c90, c99, c11, c17/c18, c23/c2x
-	                     GNU variants: gnu89/gnu90, gnu99, gnu11, gnu17/gnu18, gnu23/gnu2x
-	                     Gates predefined macros, tokenizer syntax (e.g. C23 attributes/
-	                     digit separators), and preprocessor features per standard
-
-Preprocessor Options:
-	   --embed-limit=SIZE         Set #embed file size warning limit (e.g., 50MB, 100mb, default: 10MB)
-	   --embed-hard-limit         Make #embed limit a hard error instead of warning
-	   --macro-recursion-limit=N  Limit recursive comptime macro expansion (default: 256, 0=unlimited)
-	-n/--max-errors=N             Cap diagnostics at N (default: 20)
-	   --no-comptime              Skip the comptime/macro phase entirely (for
-	                              large TUs that don't use [[cccc::comptime]])
-
-Optimization:
-	-O/--optimize[=LEVEL]        No effect in VM mode (the VM does not optimise).
-	                             Under a native build it is forwarded verbatim as -O<n>
-	                             to the host cc. LEVEL: 0..4.
-	--trap-fp-divzero            Abort on float division by zero instead of IEEE +-Inf/NaN
-
-Inline Assembly:
-	-A/--asm-passthru   Compile asm("...") statements via native C compiler
-	                    and execute them via FFI (default: no-op)
+Run './cccc COMMAND -h' for the options of one command.
 
 Example:
-	./cccc -o hello hello.c
-	./cccc -I ./include -D DEBUG -o prog prog.c
-	echo 'int main() { return 42; }' | ./cccc -
+  ./cccc -I include -D DEBUG -o prog prog.c -- -O2
 ```
 
 ## Credits

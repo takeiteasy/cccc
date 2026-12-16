@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: static const void \*__cccc_tab_0.*=.*&&zero
 // CCCC_REJECT_STDOUT: unresolved relocation
 //

@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: __CCCC_CTOR void plain_ctor
 // CCCC_EXPECT_STDOUT: __CCCC_CTOR_P\(150\) void prio_ctor
 // -m output keeps each constructor and its priority, spelled through the macros.

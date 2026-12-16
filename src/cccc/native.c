@@ -158,10 +158,6 @@ int cc_native_build(VirtualMachine *vm, Obj *prog, const CcNativeBuild *b) {
         argv_push(&cc_args, "-S");
     else if (b->object_only)
         argv_push(&cc_args, "-c");
-    if (b->debug_info)
-        argv_push(&cc_args, "-g");
-    if (b->strip && !b->object_only)
-        argv_push(&cc_args, "-s");
     argv_push(&cc_args, "-o");
     argv_push(&cc_args, b->out);
     // Spellings differ between compilers (gcc wants -std=c2x for c23).
@@ -197,8 +193,6 @@ int cc_native_build(VirtualMachine *vm, Obj *prog, const CcNativeBuild *b) {
         }
         for (int i = 0; i < b->nlibs; i++)
             push_owned_flag(&cc_args, &owned, "-l", b->libs[i]);
-        for (int i = 0; i < b->nlink_args; i++)
-            argv_push(&cc_args, b->link_args[i]);
         // Older glibc keeps the C23 math functions in libm and pthreads (the
         // <threads.h> shims call them) in libpthread; last, so they satisfy
         // archives named before them.
@@ -222,10 +216,9 @@ int cc_native_build(VirtualMachine *vm, Obj *prog, const CcNativeBuild *b) {
             (find_ffi_function(vm, obj->name) >= 0 ||
              !strcmp(obj->name, "alloca")))
             push_owned_flag(&cc_args, &owned, "-fno-builtin-", obj->name);
-    if (b->opt_level != 0) {
-        char buf[2] = {(char)('0' + b->opt_level), '\0'};
-        push_owned_flag(&cc_args, &owned, "-O", buf);
-    }
+    // The caller's own flags go last, so they can override the ones above.
+    for (int i = 0; i < b->ncc_args; i++)
+        argv_push(&cc_args, b->cc_args[i]);
 
     int rc = run_argv((char *const *)cc_args.data);
 

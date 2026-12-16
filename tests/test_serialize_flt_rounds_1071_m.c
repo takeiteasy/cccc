@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: fegetround
 // CCCC_REJECT_STDOUT: __builtin_flt_rounds
 // -m output implements FLT_ROUNDS with fegetround, not a compiler builtin.

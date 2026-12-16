@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: __builtin_strlen\(
 // CCCC_EXPECT_STDOUT: __builtin_strcmp\(
 // CCCC_EXPECT_STDOUT: __builtin_memset\(

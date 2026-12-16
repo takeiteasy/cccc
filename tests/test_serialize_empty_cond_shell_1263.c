@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --lowered -o /dev/stdout -DFOO_1263=1 -DBAR_1263=1
+// CCCC_FLAGS: --emit=lowered -o /dev/stdout -DFOO_1263=1 -DBAR_1263=1
 // CCCC_EXPECT_STDOUT: int empty_shell_answer_1263\(void\)
 // CCCC_REJECT_STDOUT: #(ifndef|ifdef|endif)
 //

@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: __builtin_complex\(
 // CCCC_REJECT_STDOUT: cannot serialize initializer
 // -m output for a non-zero-imaginary _Complex global uses __builtin_complex.

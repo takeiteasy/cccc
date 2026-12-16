@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: __CCCC_CTOR_P\(101\) void early\(void\)
 // CCCC_EXPECT_STDOUT: __CCCC_CTOR void plain\(void\)
 // CCCC_EXPECT_STDOUT: __CCCC_DTOR_P\(200\) void fini\(void\)

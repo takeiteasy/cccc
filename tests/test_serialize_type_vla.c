@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: int v\[__cccc_tmp[0-9]+\]
 // CCCC_REJECT_STDOUT: unknown type
 //

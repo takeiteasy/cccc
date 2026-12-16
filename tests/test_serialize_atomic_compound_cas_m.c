@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: __atomic_compare_exchange_n
 // CCCC_REJECT_STDOUT: __atomic_(add|sub|and|or|xor)_fetch
 // -m output keeps the compare-exchange loop for an operator or operand the

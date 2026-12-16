@@ -1,4 +1,4 @@
-// CCCC_FLAGS: tests/fixtures/opaque_handle_1010_def.c -m
+// CCCC_FLAGS: tests/fixtures/opaque_handle_1010_def.c --emit=expanded
 // CCCC_EXPECT_STDOUT: struct DyAtoms1010 \{[\s\S]*int x;[\s\S]*\};
 // CCCC_REJECT_STDOUT: struct DyAtoms1010;\n|unsupported expr kind
 //

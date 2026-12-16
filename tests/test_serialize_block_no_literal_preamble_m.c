@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: struct __cccc_block \{
 // CCCC_EXPECT_STDOUT: __cccc_block_copy_impl
 // CCCC_EXPECT_STDOUT: extern void free\(void \*\);

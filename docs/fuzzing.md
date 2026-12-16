@@ -49,21 +49,21 @@ make fuzz-minimize   # minimize all crashes with afl-tmin
 cp tests/test_*.c fuzz/seeds/
 
 # Run AFL++ (single instance)
-afl-fuzz -i fuzz/seeds -o fuzz/out -m none -t 1000 -- ./cccc-afl -I./include --lowered @@
+afl-fuzz -i fuzz/seeds -o fuzz/out -m none -t 1000 -- ./cccc-afl -I./include --emit=lowered @@
 
 # Run with ASan + AFL++ (slower but catches more bugs)
 make afl-asan
-afl-fuzz -i fuzz/seeds -o fuzz/out -m none -t 1000 -- ./cccc-afl-asan -I./include --lowered @@
+afl-fuzz -i fuzz/seeds -o fuzz/out -m none -t 1000 -- ./cccc-afl-asan -I./include --emit=lowered @@
 
 # Resume a stopped session
-afl-fuzz -i - -o fuzz/out -m none -t 1000 -- ./cccc-afl -I./include --lowered @@
+afl-fuzz -i - -o fuzz/out -m none -t 1000 -- ./cccc-afl -I./include --emit=lowered @@
 ```
 
 ## Corpus Tips
 
 - The existing `tests/` suite provides excellent seeds — they cover many C constructs.
 - AFL++ will mutate these; even removing `main()` is fine because
-  `--lowered` does not require an entry point.
+  `--emit=lowered` does not require an entry point.
 - For deeper fuzzing, add hand-crafted seeds for edge cases:
   - Empty files
   - Very long identifiers

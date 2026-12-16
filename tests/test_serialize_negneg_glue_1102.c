@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: \? -\(-5\) : .*= -\(-v\);
 // CCCC_REJECT_STDOUT: --5|--v
 //

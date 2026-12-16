@@ -82,6 +82,8 @@ typedef struct {
     int   nrun_args;
     char *build_words[MAX_ARGS]; // flags after `build`: they follow the file
     int   nbuild_words;
+    char *cc_words[MAX_ARGS]; // flags after `--`: host cc words, native only
+    int   ncc_words;
     char *expect_out[MAX_PATTERNS], *reject_out[MAX_PATTERNS];
     char *expect_err[MAX_PATTERNS], *reject_err[MAX_PATTERNS];
     int   nexpect_out, nreject_out, nexpect_err, nreject_err;
@@ -279,22 +281,19 @@ static char *apply_directive(Header *h, char *p, const char *file) {
 
 static int drives_output(const char *f) {
     static const char *const exact[] = {
-        "-c", "-m", "-o", "-E", "--dump-expanded", "--lowered", "--watch"};
+        "-c", "-o", "--watch"};
     for (size_t i = 0; i < sizeof(exact) / sizeof(*exact); i++)
         if (!strcmp(f, exact[i]))
             return 1;
-    return 0;
+    return !strncmp(f, "--emit", 6);
 }
 
 // A flag that only a bare invocation (compile, dump or build) accepts; every
 // other test runs under `cccc run` or `cccc test`.
 static int bare_only(const char *f) {
-    static const char *const exact[] = {
-        "-a",  "--ast",           "-p",       "--print-tokens", "-E",
-        "--preprocess", "-m",     "--dump-expanded", "-J",      "--ffi-decls",
-        "-o",  "--lowered",       "--out",    "--link-arg"};
+    static const char *const exact[] = {"-o", "--out"};
     static const char *const prefix[] = {"-c", "--compile", "--test-run",
-                                         "--deps-file"};
+                                         "--deps-file", "--emit"};
     for (size_t i = 0; i < sizeof(exact) / sizeof(*exact); i++)
         if (!strcmp(f, exact[i]))
             return 1;
@@ -393,6 +392,15 @@ static void parse_header(Header *h, const char *file) {
             h->drives_output = 1;
             break;
         }
+    if (!h->build)
+        for (int i = 0; i < h->nflags; i++)
+            if (!strcmp(h->flags[i], "--")) {
+                h->ncc_words = h->nflags - i - 1;
+                memcpy(h->cc_words, h->flags + i + 1,
+                       (size_t)h->ncc_words * sizeof(char *));
+                h->nflags = i;
+                break;
+            }
     for (int i = 0; i < h->nflags; i++) {
         if (!strcmp(h->flags[i], "--testing") ||
             !strncmp(h->flags[i], "--testing=", 10))
@@ -1081,7 +1089,13 @@ int main(int argc, char **argv) {
     args[n++] = (char *)file;
     for (int i = 0; i < h.nbuild_words; i++)
         args[n++] = h.build_words[i];
-    if (h.nrun_args && !build_bin) {
+    // The host cc words only mean something to a native build.
+    if (h.ncc_words && (build_bin || (native && h.testing) ||
+                        (!h.testing && !subcommand_for(&h)))) {
+        args[n++] = "--";
+        for (int i = 0; i < h.ncc_words; i++)
+            args[n++] = h.cc_words[i];
+    } else if (h.nrun_args && !build_bin) {
         args[n++] = "--";
         for (int i = 0; i < h.nrun_args; i++)
             args[n++] = h.run_args[i];

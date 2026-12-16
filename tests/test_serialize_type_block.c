@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: struct __cccc_block \* take_block
 // CCCC_REJECT_STDOUT: unknown type
 //

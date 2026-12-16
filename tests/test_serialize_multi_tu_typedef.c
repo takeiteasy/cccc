@@ -1,4 +1,4 @@
-// CCCC_FLAGS: tests/fixtures/multi_tu_typedef_1006_a.c -m
+// CCCC_FLAGS: tests/fixtures/multi_tu_typedef_1006_a.c --emit=expanded
 // CCCC_EXPECT_STDOUT: #include <stdlib\.h>
 // CCCC_EXPECT_STDOUT: typedef enum \{
 // CCCC_REJECT_STDOUT: unsupported expr kind

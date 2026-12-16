@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: long long ll_triple
 // -m output keeps long long in the header prototype.
 #include "fixtures/ll_1234_smoke.h"

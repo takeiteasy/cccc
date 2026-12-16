@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: j = \(
 // CCCC_EXPECT_STDOUT: \+ -1
 // CCCC_REJECT_STDOUT: ^[ \t]*for \([^\n]*(\+ -1\)|\+ -1\.0)

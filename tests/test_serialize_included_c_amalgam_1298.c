@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: #include "fixtures/amalgam_1298_ops\.c"
 // CCCC_REJECT_STDOUT: int amalgam_1298_add\(int
 //

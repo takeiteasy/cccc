@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: va_list __cccc_va_param_ap
 // CCCC_EXPECT_STDOUT: va_copy\(ap, __cccc_va_param_ap\)
 // CCCC_REJECT_STDOUT: reg_ptr

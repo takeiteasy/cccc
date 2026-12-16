@@ -1,4 +1,4 @@
-// CCCC_FLAGS: tests/fixtures/enum_hdr_collision_1017_a.c tests/fixtures/enum_hdr_collision_1017_b.c -m -Wall
+// CCCC_FLAGS: tests/fixtures/enum_hdr_collision_1017_a.c tests/fixtures/enum_hdr_collision_1017_b.c --emit=expanded -Wall
 // CCCC_EXPECT_STDOUT: #include "enum_hdr_collision_1017\.h"
 // CCCC_EXPECT_STDOUT: static int AA1017;
 // CCCC_EXPECT_STDOUT: static int AA1017 = 3;

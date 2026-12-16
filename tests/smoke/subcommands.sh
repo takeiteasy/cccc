@@ -35,7 +35,7 @@ printf 'int main(void) { int x = 1; for (int i = 0; i < 1; i++) x++; return 42; 
 expect_fail env -u CCCC_NO_CONFIG "$CCCC" run c99.c
 
 # run is the VM and nothing else; -d and -j belong to it.
-for opt in -c --lowered -E -m -p --ast -J; do
+for opt in -c --emit=lowered --emit=preprocessed --emit=expanded --emit=tokens --emit=ast --emit=decls; do
     expect_fail "$CCCC" run "$opt" plain.c
     grep -q "cccc run" err.txt || fail "run $opt: no diagnostic naming cccc run"
 done

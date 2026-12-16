@@ -9,8 +9,8 @@ The front end (preprocessor, parser, comptime) is the same as a VM build; only w
 | Flag | Does | Use |
 |---|---|---|
 | `cccc run` | Compile to bytecode, run in the VM | Debugger, safety checks, no system compiler needed |
-| `-m` / `--dump-expanded` | Print the serialized C to stdout | See what the host compiler would get |
-| `--lowered` | Write C to `-o` (default `./a.gen.c`) | Build systems that run their own `cc` |
+| `--emit=expanded` / `--emit=expanded` | Print the serialized C to stdout | See what the host compiler would get |
+| `--emit=lowered` | Write C to `-o` (default `./a.gen.c`) | Build systems that run their own `cc` |
 | *(none)* | Compile and link (`-o`, default `./a.out`) | The production path |
 | `-c` | Compile to an object (`-o`, default `<input>.o`) | Libraries, custom linking |
 
@@ -30,17 +30,15 @@ The program is whole: all inputs are linked into one AST, serialized to one temp
 
 | Flag | Effect |
 |---|---|
-| `-I`, `-D`, `-U`, `-L`, `-l`, `-O<n>` | Forwarded to the host compiler |
+| `-I`, `-D`, `-U`, `-L`, `-l` | Forwarded to the host compiler |
 | `--std=` | Only picks the `-std=` spelling forwarded ([native-std.md](native-std.md)); the output is always GNU C11 |
-| `--link-arg=ARG` | Appended verbatim to the link line (repeatable; not with `-c`) |
+| `-- WORDS` | Appended last to the host compiler line (`-O2`, `-g`, `-s`, `-framework X`, an object); see [cli.md](cli.md#forwarding-to-the-host-compiler) |
 | `--deps-file=PATH` | Writes a make-style dependency rule for every file the front end opened[^deps] |
-| `-g` | Debug info, forwarded to the host compiler |
-| `-s` | Strip the binary (link only) |
 | `-S` | Write assembly (`-o`, default `<input>.s`) |
 | `-w` | Silence cccc's warnings |
 | `--no-emit-tests` | Drops `[[cccc::test]]` bodies from the output |
 
-Always added: `-lm`, `-pthread`, `-fsigned-char` (CCCC's `char` is signed everywhere), `-ffp-contract=off` (the VM never fuses `a*b+c`), `-fwrapv` and `-fno-strict-aliasing` (the VM wraps signed overflow and has no aliasing rules) and `-w`. `-fms-extensions` is forwarded when given. Pass `-fsigned-char -ffp-contract=off -fwrapv -fno-strict-aliasing` when compiling `-m` or `--lowered` output by hand, plus `-fms-extensions` if the program needs it. Warnings come from CCCC's `-W` options, not the host. A program defining its own library-named function (`double fabs(double)`) also gets `-fno-builtin-fabs`, and one defining `alloca` gets `-fno-builtin-alloca`; pass the same flags when compiling `-m` output by hand.
+Always added: `-lm`, `-pthread`, `-fsigned-char` (CCCC's `char` is signed everywhere), `-ffp-contract=off` (the VM never fuses `a*b+c`), `-fwrapv` and `-fno-strict-aliasing` (the VM wraps signed overflow and has no aliasing rules) and `-w`. `-fms-extensions` is forwarded when given. Pass `-fsigned-char -ffp-contract=off -fwrapv -fno-strict-aliasing` when compiling `--emit=expanded` or `--emit=lowered` output by hand, plus `-fms-extensions` if the program needs it. Warnings come from CCCC's `-W` options, not the host. A program defining its own library-named function (`double fabs(double)`) also gets `-fno-builtin-fabs`, and one defining `alloca` gets `-fno-builtin-alloca`; pass the same flags when compiling `--emit=expanded` output by hand.
 
 ```sh
 cccc main.c --link-arg=helper.o -o app
@@ -55,7 +53,7 @@ cccc -c a.c b.c -o ab.o       # several inputs need -o
 cc main.c lib.o -o app
 ```
 
-`-l`, `-L` and `--link-arg` are errors with `-c`, `#pragma cccc link` libraries are dropped, and `cccc test --native` cannot be combined with it. A `cccc build` script gets objects from a [`CcccObject` target](build-targets.md#target-kinds).
+`-l` and `-L` are errors with `-c`, `#pragma cccc link` libraries are dropped, and `cccc test --native` cannot be combined with it. A `cccc build` script gets objects from a [`CcccObject` target](build-targets.md#target-kinds).
 
 ## Tests and build recipes in the same file
 

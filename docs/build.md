@@ -113,7 +113,7 @@ there is no default name.
 
 Existing flags forwarded to every target's compile as defaults: `-I`, `-i`, `-D`,
 `-U`, `--std=`, `-L`, `-l`. VM-only / output options (`-c`, `-d`/`--disassemble`,
-`-O<n>`/`--optimize`, `--vm-profile`, `--debug`, `-o`, `-E`, `-m`, `--ast`)
+`--vm-profile`, `--debug`, `-o`, `--emit=preprocessed`, `--emit=expanded`, `--emit=ast`)
 are rejected on the `cccc build` command line. (This is about the CLI flag
 `-c`; a `CcccExecutable` target invokes a bare `cccc` internally, and
 that is unrelated.)

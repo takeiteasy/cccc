@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: static struct Foo1011 __cccc_a_0;
 // CCCC_REJECT_STDOUT: __cccc_a_0;[\s]*static struct Foo1011 __cccc_a_0;
 //

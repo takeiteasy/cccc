@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --std=c17 -m
+// CCCC_FLAGS: --std=c17 --emit=expanded
 // CCCC_EXPECT_STDOUT: int \(\*fp\)\(\);
 // CCCC_EXPECT_STDOUT: \(int \(\*\)\(\)\)g
 // CCCC_EXPECT_STDOUT: int t\(\);

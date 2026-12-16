@@ -16,11 +16,14 @@ rm -f a.out
 expect_exit 0 sh -c "\"$CCCC\" - <prog.c"
 expect_exit 42 ./a.out
 
-# The cc letters: -S assembly, -g debug info, -s strip, -w, -std=.
+# The cc letters: -S assembly, -w, -std=; words after -- go to the host cc.
 rm -f prog.s
 expect_exit 0 "$CCCC" -S prog.c
 [ -s prog.s ] || fail "-S wrote no prog.s"
-expect_exit 0 "$CCCC" -g -s -w -std=c11 prog.c -o letters
+expect_exit 0 "$CCCC" -w -std=c11 prog.c -o letters -- -g -s
 expect_exit 42 ./letters
-expect_fail "$CCCC" -C -E prog.c
-expect_fail "$CCCC" run -g prog.c
+expect_exit 0 "$CCCC" -c prog.c -o prog.o -- -O2
+expect_fail "$CCCC" -g prog.c
+expect_fail "$CCCC" -C --emit=preprocessed prog.c
+expect_fail "$CCCC" --emit=ast prog.c -- -O2
+expect_fail "$CCCC" test prog.c -- -O2

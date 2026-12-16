@@ -243,8 +243,8 @@ static int add_exec_from_dryrun(Roots *r, const char *cc,
                                 const CcccSandboxPaths *p) {
     char cmd[8192];
     snprintf(cmd, sizeof cmd, "'%s' -###", cc);
-    for (int i = 0; i < p->link_args_count; i++)
-        append_quoted(cmd, sizeof cmd, p->link_args[i]);
+    for (int i = 0; i < p->cc_args_count; i++)
+        append_quoted(cmd, sizeof cmd, p->cc_args[i]);
     strncat(cmd, " -x c /dev/null -o /dev/null 2>&1",
             sizeof cmd - strlen(cmd) - 1);
     char *out = capture(cmd);

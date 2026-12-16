@@ -127,8 +127,8 @@ These calls do nothing without `--watch`.
 
 ## Limits
 
-`--watch` cannot be combined with `cccc test`, `-c`, `-d`, `-E`,
-`-m`, `-p`, `--ast`, `--vm-profile` or `-o`, and cannot read standard input.
+`--watch` cannot be combined with `cccc test`, `-c`, `-d`, `--emit=preprocessed`,
+`--emit=expanded`, `--emit=tokens`, `--emit=ast`, `--vm-profile` or `-o`, and cannot read standard input.
 
 A reload follows the rules in [debugger.md](debugger-edit.md#reloading-a-file): no
 layout changes. Edited comptime code is applied, the functions of the file that

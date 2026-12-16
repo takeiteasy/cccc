@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: const char \*name
 // CCCC_EXPECT_STDOUT: struct LObj \*car
 // CCCC_REJECT_STDOUT: va_list

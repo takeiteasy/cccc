@@ -40,25 +40,37 @@ Inside a build script, `TestStep` makes a target depend on tests ([build-steps.m
 | *(none)* | An executable (`-o`, default `./a.out`) |
 | `-c` | An object file (`-o`, default `<input>.o`); several inputs need `-o` |
 | `-S` | Assembly (`-o`, default `<input>.s`) |
-| `--lowered` | The program as lowered C (`-o`, default `./a.gen.c`) |
-| `-E`, `-m`, `-p`, `-a`, `-J` | Text to standard output: preprocessed source, macro-expanded C, tokens, AST, declarations as JSON |
+| `--emit=lowered` | The program as lowered C (`-o`, default `./a.gen.c`) |
+| `--emit=KIND` | Text to standard output; `KIND` is `preprocessed`, `expanded` (macro-expanded C), `tokens`, `ast` or `decls` (declarations as JSON) |
 
-The dump modes and `--lowered` belong to a bare `cccc`; under a subcommand they are errors naming the bare form. `-d` (disassemble) belongs to `run` and `debug`.
+`--emit` belongs to a bare `cccc`; under a subcommand it is an error naming the bare form, and it cannot be combined with `-c` or `-S`. `-d` (disassemble) belongs to `run` and `debug`.
+
+## Forwarding to the host compiler
+
+Words after `--` go last on the host compiler's command line, so they can override the flags `cccc` adds:
+
+```sh
+cccc app.c -o app -- -O2 -g -framework Cocoa
+cccc -c lib.c -- -O2
+cccc test --native suite.c -- -fsanitize=address
+```
+
+| Command | Words after `--` |
+|---|---|
+| `cccc file.c`, `-c`, `-S`, `--test-run` | The host compiler |
+| `cccc test --native` | The host compiler |
+| `cccc run`, `cccc debug` | The program's arguments |
+| `cccc build` | The build script's `BuildArgv` |
+
+A bare compile that builds nothing (`--emit=ast`) and plain `cccc test` reject words after `--`. They have no config key.
 
 ## cc letters
 
-| Flag | Meaning |
-|---|---|
-| `-c`, `-S`, `-o`, `-I`, `-D`, `-U`, `-L`, `-l`, `-O<n>` | As in `cc` |
-| `-g` | Debug info, forwarded to the host compiler |
-| `-s` | Strip the binary |
-| `-w` | Silence every warning |
-| `-std=X` | Same as `--std=X` |
-| `-x c` | Accepted; every input is C |
+`-c`, `-S`, `-o`, `-I`, `-D`, `-U`, `-L`, `-l` and `-w` mean what they do in `cc`, `-std=X` is `--std=X` and `-include` is `--prelude`. `-O`, `-g`, `-s` and `-x` are not options; pass them after `--`.
 
-`-C` (keep comments with `-E`) is not supported yet.
+## Help
 
-Options with no cc meaning are long-only: `--debug`, `--no-stdlib`, `--Werror`, `--no-comptime`, `--std=`.
+`cccc -h` lists the commands and the options of a bare compile. `cccc run -h`, `cccc test -h`, `cccc debug -h`, `cccc build -h` and `cccc repl -h` list the options that command takes.
 
 ## VM-only options
 

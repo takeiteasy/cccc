@@ -144,9 +144,9 @@ BuildTarget *__builtin_build_dynamic_lib(Builder *ctx, const char *name);
  *            Only @c AddSource / @c AddInclude / @c AddDefine / @c AddUndef /
  *            @c AddLib / @c AddLibPath / @c AddInput / @c LinkWith /
  *            @c DependsOn / @c SetOutput / @c SetTargetEnv apply, and
- *            @c AddLdFlag / @c AddFramework are sent as @c --link-arg.
+ *            @c AddLdFlag / @c AddFramework are sent to the host link line.
  *            @c AddCFlag / @c SetProfile / @c SetTargetTriple are rejected:
- *            @c cccc @c --compile=native takes only
+ *            @c cccc takes only
  *            @c -I/-D/-U/-L/-l/--std= and has no host-cc flag pass-through.
  * @param ctx Build context.
  * @param name Target name.
@@ -162,7 +162,7 @@ BuildTarget *__builtin_build_cccc_executable(Builder *ctx, const char *name);
  *            invocation: no link step. Other targets consume the object with
  *            @c LinkWith (an @c Executable, @c DynamicLib or @c StaticLib
  *            links or archives it; a @c CcccExecutable passes it as
- *            @c --link-arg), and rebuild when it changes.
+ *            as a link word), and rebuild when it changes.
  *
  *            Only @c AddSource / @c AddInclude / @c AddDefine / @c AddUndef /
  *            @c AddInput / @c DependsOn / @c SetOutput / @c SetTargetEnv apply.

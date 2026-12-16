@@ -1,5 +1,5 @@
 // EXPECT_COMPILE_ERROR
-// CCCC_FLAGS: --lowered -o /dev/stdout
+// CCCC_FLAGS: --emit=lowered -o /dev/stdout
 // CCCC_EXPECT_STDERR: uses type 'MyByte1241' from a header that is not included in the generated output
 //
 // Ticket #1241 follow-up: when a published global's element type comes

@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -E
+// CCCC_FLAGS: --emit=preprocessed
 // CCCC_EXPECT_STDOUT: #pragma cccc link\("m"\)
 // CCCC_REJECT_STDOUT: comment\(lib
 

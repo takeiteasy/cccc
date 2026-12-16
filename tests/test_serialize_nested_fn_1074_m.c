@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: __static_link
 // CCCC_EXPECT_STDOUT: __cccc_nenv
 // -m output threads the static link through nested-function call sites.

@@ -12,7 +12,7 @@ CCCC is a C23 compiler that runs programs on a built-in bytecode VM or lowers th
 | **Pragma handlers** | Comptime functions that handle your own `#pragma` lines and `begin`/`end` blocks ([macros-pragmas.md](macros-pragmas.md)) |
 | **Attributes** | GNU `__attribute__`, C23 `[[...]]` and the `@name` shorthand ([attributes.md](attributes.md)) |
 | **C23 and extensions** | C89 through C23, GNU and MS extensions ([coverage.md](coverage.md)) |
-| **Decimal floating point** | `_Decimal32/64/128` parse, type-check and lower to a native build/`-m` output; the VM does not run them |
+| **Decimal floating point** | `_Decimal32/64/128` parse, type-check and lower to a native build/`--emit=expanded` output; the VM does not run them |
 
 ## Tooling
 
@@ -26,7 +26,7 @@ CCCC is a C23 compiler that runs programs on a built-in bytecode VM or lowers th
 | **Config files** | `.cccc.toml` with a trust prompt ([config.md](config.md)) |
 | **Warnings** | gcc/clang-style `-W` categories and `-Werror` ([warnings.md](warnings.md)) |
 | **URL includes** | `#include <https://...>` and `#embed <https://...>`, opt-in ([headers-native.md](headers-native.md)) |
-| **JSON reflection** | `--ffi-decls` dumps declarations for FFI wrapper generators |
+| **JSON reflection** | `--emit=decls` dumps declarations for FFI wrapper generators |
 
 ## Runtime
 
@@ -41,5 +41,5 @@ CCCC is a C23 compiler that runs programs on a built-in bytecode VM or lowers th
 
 | Feature | Details |
 |---|---|
-| **Lowering to C** | a native build lowers the program to portable C and builds it with a host compiler; `-m` and `--lowered` write the C out ([native.md](native.md)) |
+| **Lowering to C** | a native build lowers the program to portable C and builds it with a host compiler; `--emit=expanded` and `--emit=lowered` write the C out ([native.md](native.md)) |
 | **Source maps** | JSON export for IDE integrations ([debugger-source-map.md](debugger-source-map.md)) |

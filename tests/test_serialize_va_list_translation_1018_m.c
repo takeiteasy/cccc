@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: va_start\(
 // CCCC_EXPECT_STDOUT: va_arg\(
 // CCCC_EXPECT_STDOUT: va_copy\(

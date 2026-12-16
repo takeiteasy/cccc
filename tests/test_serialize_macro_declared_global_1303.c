@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: int g1303_thing = 21;
 //
 // #1303 (global_is_header_supplied() counterpart to #1301's function fix):

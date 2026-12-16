@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: \(long\)1 \* \(\(long long\)sizeof\(max_align_t\)\)
 // CCCC_EXPECT_STDOUT: / \(long\)\(\(long long\)sizeof\(max_align_t\)\)
 // CCCC_EXPECT_STDOUT: gp = \(max_align_t \*\)&a\[2\]

@@ -1,4 +1,4 @@
-// CCCC_FLAGS: tests/fixtures/dup_tag_1014_private.c tests/fixtures/dup_tag_1014_impl.c -m
+// CCCC_FLAGS: tests/fixtures/dup_tag_1014_private.c tests/fixtures/dup_tag_1014_impl.c --emit=expanded
 // CCCC_EXPECT_STDOUT: struct DyGC1014 \{[\s\S]*int v;
 // CCCC_EXPECT_STDOUT: struct DyGC1014__cccc_dup[0-9]+ \{[\s\S]*double d;
 // CCCC_REJECT_STDOUT: struct DyGC1014 \{[\s\S]*\};\n\nstruct DyGC1014 \{

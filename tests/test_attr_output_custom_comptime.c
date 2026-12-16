@@ -1,5 +1,5 @@
 // -E drops a cccc handler's uses and keeps a namespaced handler's as written.
-// CCCC_FLAGS: -E
+// CCCC_FLAGS: --emit=preprocessed
 // CCCC_EXPECT_STDOUT: struct +A \{
 // CCCC_EXPECT_STDOUT: struct +\[\[acme::tag\]\] +B \{
 // CCCC_EXPECT_STDOUT: \[\[nodiscard\]\] int f\(void\);

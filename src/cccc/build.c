@@ -750,21 +750,20 @@ static long long impl_cccc_object(long long ctx, long long name) {
 }
 
 // Reject a builder call that has no meaning for a cccc-compiled target
-// (#1133). `cccc` accepts only -I/-i/-D/-U/-L/-l/--std=/-O<n>
-// and --link-arg; compile-side host-cc flags have no pass-through, so silently
-// dropping -Wall / -fsanitize=… / a cross triple would be a quiet correctness
-// change. Hard-error naming the call, like check_name_unique() —
-// declaration-time, fatal.
+// (#1133). The invocation carries only -I/-D/-U/-L/-l/--std= and the link
+// words (AddLdFlag, objects), so silently dropping -Wall / -fsanitize=… / a
+// cross triple would be a quiet correctness change. Hard-error naming the
+// call, like check_name_unique() — declaration-time, fatal.
 static void reject_for_cccc_target(const BuildTarget *t, const char *call) {
     if (t->kind == CCCC_TGT_NATIVE_CCCC)
         error("build: %s is not supported on a CcccExecutable target ('%s') — "
               "a bare cccc compile takes only -I/-D/-U/"
-              "-L/-l/--std=/-O<n> and --link-arg",
+              "-L/-l/--std= and link words",
               call, t->name);
     if (t->kind == CCCC_TGT_OBJECT_CCCC)
         error("build: %s is not supported on a CcccObject target ('%s') — "
               "cccc -c takes only -I/-D/-U/"
-              "--std=/-O<n>",
+              "--std=",
               call, t->name);
 }
 
@@ -1666,10 +1665,8 @@ static long long impl_set_profile(long long t, long long p) {
     const char  *prof = (const char *)p;
     if (!tgt || !prof)
         return 0;
-    // #1133: a profile emits -g / -O2 / -Os as host-cc flags; a native build has no
-    // pass-through for -g (it is warn-and-dropped) and the profile machinery is
-    // all-or-nothing. A cccc target that wants optimisation passes -O<n> on the
-    // cccc command line (forwarded from the CLI defaults).
+    // #1133: a profile emits -g / -O2 / -Os as host-cc flags, which a cccc
+    // target's invocation does not carry.
     reject_for_cccc_target(tgt, "SetProfile");
     free(tgt->profile);
     tgt->profile = xstrdup(prof);
@@ -2465,10 +2462,10 @@ static int link_output_is_current(const char *out_abs, char *const *obj_paths,
 // ============================================================================
 
 // Compile-side flags a CcccExecutable target forwards to a bare
-// `cccc`. Deliberately narrow: it understands only -I/-i/-D/-U/-L/-l/--std=/-O<n>, and there is no compile-side host-cc
+// `cccc`. Deliberately narrow: it understands only -I/-i/-D/-U/-L/-l/--std=, and there is no compile-side host-cc
 // flag pass-through, so AddCflag/SetProfile/SetTargetTriple are rejected at
 // declaration time (reject_for_cccc_target). AddLdflag/AddFramework reach the
-// host link line as --link-arg (see the CcccExecutable invocation). --std= is
+// host link line as words after "--" (see the CcccExecutable invocation). --std= is
 // forwarded byte-for-byte (not through cccc_resolve_host_std — that probes a
 // *host* cc; cccc applies its own C11 floor internally). `owned` accumulates
 // heap strings freed after the spawn, exactly like push_compile_flags().
@@ -2724,6 +2721,7 @@ static int build_cccc_native_target(Builder *ctx, BuildTarget *t,
     }
 
     ArgVec      a     = {0};
+    ArgVec      host  = {0}; // the words after "--", for the host cc
     StringArray owned = {0};
     argv_push(&a, (char *)ctx->cccc_self);
     for (int i = 0; i < t->sources.len; i++)
@@ -2738,8 +2736,8 @@ static int build_cccc_native_target(Builder *ctx, BuildTarget *t,
     for (int i = 0; i < ctx->policy_args.len; i++)
         argv_push(&a, ctx->policy_args.data[i]);
     // LinkWith deps: -L<out>/lib -l<dep>, mirroring the native EXE link branch.
-    // A CcccObject dep is a file, not a library: it goes on as --link-arg and
-    // is hashed into the cache key below.
+    // A CcccObject dep is a file, not a library: it goes to the host link line
+    // and is hashed into the cache key below.
     char *libdir      = join(ctx->out_dir, "lib");
     int   have_libdir = 0;
     for (int i = 0; i < t->deps_count; i++) {
@@ -2747,11 +2745,8 @@ static int build_cccc_native_target(Builder *ctx, BuildTarget *t,
             continue; // DependsOn: ordering only
         if (t->deps[i]->kind == CCCC_TGT_OBJECT_CCCC) {
             char *p = resolved_target_output(ctx, t->deps[i]);
-            char *f = malloc(strlen(p) + 12);
-            snprintf(f, strlen(p) + 12, "--link-arg=%s", p);
-            free(p);
-            strarray_push(&owned, f);
-            argv_push(&a, f);
+            strarray_push(&owned, p);
+            argv_push(&host, p);
             continue;
         }
         if (!have_libdir) {
@@ -2765,13 +2760,8 @@ static int build_cccc_native_target(Builder *ctx, BuildTarget *t,
         argv_push(&a, f);
     }
 
-    for (int i = 0; i < t->ldflags.len; i++) {
-        char *f = malloc(strlen(t->ldflags.data[i]) + 12);
-        snprintf(f, strlen(t->ldflags.data[i]) + 12, "--link-arg=%s",
-                 t->ldflags.data[i]);
-        strarray_push(&owned, f);
-        argv_push(&a, f);
-    }
+    for (int i = 0; i < t->ldflags.len; i++)
+        argv_push(&host, t->ldflags.data[i]);
 
     // #1308: ask cccc for the set of files its front end opened (sources +
     // resolved #includes) so a header change invalidates the cached binary
@@ -2785,6 +2775,12 @@ static int build_cccc_native_target(Builder *ctx, BuildTarget *t,
         strarray_push(&owned, deps_flag);
         argv_push(&a, deps_flag);
     }
+    if (host.len) {
+        argv_push(&a, "--");
+        for (int i = 0; i < host.len; i++)
+            argv_push(&a, host.data[i]);
+    }
+    free(host.data);
 
     uint64_t key = 0;
     if (ctx->cache_dir && !ctx->dry_run) {

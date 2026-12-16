@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: return 42;
 // CCCC_REJECT_STDOUT: return 1;
 // The pass's rewrite reaches lowered output.

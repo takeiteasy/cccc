@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: struct __cccc_anon0 \{[\s\S]*struct __cccc_block_env_0
 // CCCC_REJECT_STDOUT: unsupported expr kind
 //

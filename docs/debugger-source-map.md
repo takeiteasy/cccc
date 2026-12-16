@@ -31,7 +31,7 @@ void print_caller_info(void) {
 }
 ```
 
-The two `__builtin_pc_*` builtins are VM only: both are a compile error under a native build, `-m` and `--lowered`. `__builtin_return_address` alone still works there, returning a real host address ([native-differences.md](native-differences.md#behaviour-differences)).
+The two `__builtin_pc_*` builtins are VM only: both are a compile error under a native build, `--emit=expanded` and `--emit=lowered`. `__builtin_return_address` alone still works there, returning a real host address ([native-differences.md](native-differences.md#behaviour-differences)).
 
 ## From an embedder
 

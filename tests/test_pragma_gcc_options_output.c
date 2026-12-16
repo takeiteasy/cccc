@@ -1,5 +1,5 @@
 // The lowered C carries the GCC option regions on each function defined in them, in place of the pragmas.
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_HOST_CC
 // CCCC_EXPECT_STDOUT: __CCCC_OPTIMIZE\("O0"\) int in_region\(void\) \{
 // CCCC_EXPECT_STDOUT: __CCCC_OPTIMIZE\("O0"\) int in_region\(void\);

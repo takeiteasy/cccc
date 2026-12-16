@@ -1,5 +1,5 @@
 // The lowered C carries the attributes the VM does not act on.
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: __attribute__\(\(used\)\) static int a
 // CCCC_EXPECT_STDOUT: __attribute__\(\(visibility\("hidden"\)\)\)
 // CCCC_EXPECT_STDOUT: __attribute__\(\(cold\)\) void f

@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m tests/fixtures/self_ref_1233_smoke_a.c tests/fixtures/self_ref_1233_smoke_b.c
+// CCCC_FLAGS: --emit=expanded tests/fixtures/self_ref_1233_smoke_a.c tests/fixtures/self_ref_1233_smoke_b.c
 // CCCC_EXPECT_STDOUT: int main
 // CCCC_REJECT_STDOUT: __cccc_dup
 // -m output does not rename a tag both TUs complete identically.

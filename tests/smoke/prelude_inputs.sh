@@ -20,10 +20,10 @@ expect_exit 42 "$CCCC" run "$@" src/main.c src/other.c
 expect_exit 42 "$CCCC" run -include mine.h -include='<string.h>' src/main.c src/other.c
 expect_exit 0 "$CCCC" "$@" -o prog src/main.c src/other.c
 expect_exit 42 ./prog
-expect_exit 0 "$CCCC" "$@" -m src/main.c src/other.c
+expect_exit 0 "$CCCC" "$@" --emit=expanded src/main.c src/other.c
 grep -q '#include ".*/mine.h"' out.txt || fail "-m dropped the prelude"
 grep -q '#include <string.h>' out.txt || fail "-m dropped the system prelude"
-expect_exit 0 "$CCCC" --prelude mine.h -E src/other.c
+expect_exit 0 "$CCCC" --prelude mine.h --emit=preprocessed src/other.c
 grep -q 'return 40' out.txt || fail "-E did not apply the prelude"
 
 # A header only on the include paths.

@@ -28,7 +28,7 @@ Options apply left to right. `-Werror=<name>` is sticky: a later `-Wno-error=<na
 #pragma cccc diagnostic error   "-Wunused"   // promote to an error
 ```
 
-`push` and `pop` nest; an unmatched `pop` reports `-Wcpp`. `#pragma GCC diagnostic` and `#pragma clang diagnostic` act the same, so existing headers work unchanged, and unlike the `cccc` form they are passed through to `--lowered` output. State is per token and takes effect at the pragma's position, including for the implicit-return warning at the end of a function.
+`push` and `pop` nest; an unmatched `pop` reports `-Wcpp`. `#pragma GCC diagnostic` and `#pragma clang diagnostic` act the same, so existing headers work unchanged, and unlike the `cccc` form they are passed through to `--emit=lowered` output. State is per token and takes effect at the pragma's position, including for the implicit-return warning at the end of a function.
 
 ## Per-test flags
 
@@ -99,7 +99,7 @@ Group: **A** is in `-Wall`, **E** in `-Wextra`, **D** on by default, blank is st
 | `large-file-embed` | A | A large `#embed` |
 | `cccc-macro` | A | CCCC comptime macro issues |
 | `comptime-block-leak` | E | A `#pragma cccc comptime begin` block in an included header is left unclosed at EOF and auto-closed |
-| `ignored-features` | A | A construct the VM does not honour: `_Atomic`, ignored attributes, file-scope `asm`, extended `asm` with outputs or `goto` labels, a function converted to `void *` and passed to a `-l` library function (not raised under a native build/`-m`/`--lowered`, where the asm runs) |
+| `ignored-features` | A | A construct the VM does not honour: `_Atomic`, ignored attributes, file-scope `asm`, extended `asm` with outputs or `goto` labels, a function converted to `void *` and passed to a `-l` library function (not raised under a native build/`--emit=expanded`/`--emit=lowered`, where the asm runs) |
 | `attributes` | A D | Unknown unscoped or foreign-namespace attribute names and ignored ones `__has_attribute` does not report ([attributes-ignored.md](attributes-ignored.md)), misuse such as `sentinel` on a non-variadic function, and the messages of `warning("msg")` |
 | `user-defined-warnings` | A | Alias of `attributes`, Clang's name for user-defined warnings |
 | `unknown-attributes` | D | An unknown `[[cccc::name]]` with no registered handler. An unknown `[[name]]` reports under `attributes`; an unknown `__attribute__((name))` is an error. Silence with `-Wno-unknown-attributes` |
@@ -143,7 +143,7 @@ Group: **A** is in `-Wall`, **E** in `-Wextra`, **D** on by default, blank is st
 | `sentinel` | A | Missing or non-pointer-typed `NULL` sentinel ([attributes-gnu.md](attributes-gnu.md#sentinel)) |
 | `tentative-definition-array` | D | A file-scope array is never given a size (`int a[];`), so it has one element |
 | `designated-init` | D | Positional initializer for a `designated_init` struct ([attributes-gnu.md](attributes-gnu.md#designated_init)) |
-| `native-name-collision` | A | `-m`/a native build/`--lowered`: a header-exposed enumerator collides with a file-scope identifier in a unit that does not include that header. Points at the declaration and the header, since the host compiler's own message names a deleted temp file |
+| `native-name-collision` | A | `--emit=expanded`/a native build/`--emit=lowered`: a header-exposed enumerator collides with a file-scope identifier in a unit that does not include that header. Points at the declaration and the header, since the host compiler's own message names a deleted temp file |
 
 Registered but emitting no compile-time diagnostic (a later release adds passes for them): `null-dereference`, `restrict`, `array-bounds`, `stringop-overflow`, `stringop-truncation`.
 

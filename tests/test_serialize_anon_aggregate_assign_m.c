@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: struct __cccc_anon0 \{
 // CCCC_REJECT_STDOUT: \(struct \{
 // -m output names an assigned anonymous aggregate instead of casting to an

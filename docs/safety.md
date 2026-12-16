@@ -63,7 +63,7 @@ A violation prints a report and ends the program with status 255. With a termina
 | Exit 255 (a violation), a signal, or a timeout | No binary; the command fails |
 | Any other exit status | The binary is built |
 
-The run is capped by `--test-timeout` (30 seconds by default). `--test-run` cannot be combined with `repl`, `build`, `test` or the output modes (`-d`, `-E`, `-m`, `--ast`, `-j`, `-J`).
+The run is capped by `--test-timeout` (30 seconds by default). `--test-run` cannot be combined with `repl`, `build`, `test` or the output modes (`-d`, `--emit=preprocessed`, `--emit=expanded`, `--emit=ast`, `-j`, `--emit=decls`).
 
 ## Configuring from source
 
@@ -79,7 +79,7 @@ The run is capped by `--test-timeout` (30 seconds by default). `--test-run` cann
 | `safety` | `0` to `3` |
 | A detector name, with `_` for `-` (`stack_canaries`) | `true`, `false` or bare for `true` |
 
-The last write to a key wins. An explicit `-N` or `--safety=` on the command line overrides the pragma for that setting. Under a native build and `-m` the pragma changes nothing and warns under `-Wignored-features`. An unknown key is an error.
+The last write to a key wins. An explicit `-N` or `--safety=` on the command line overrides the pragma for that setting. Under a native build and `--emit=expanded` the pragma changes nothing and warns under `-Wignored-features`. An unknown key is an error.
 
 ## Pages
 

@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: int gen_locals_996\(void\) \{\s*\n\s*int
 // (x|y);\s*\n\s*int (x|y);
 //

@@ -46,9 +46,9 @@ A GNU attribute needs its namespace: `@packed` is `[[cccc::packed]]`. `@` is lef
 
 ## Output
 
-`-E` prints each attribute in its home spelling and drops CCCC-only attributes. Other attributes pass through. `-m`, `--lowered` and a native build print only the attributes the output needs, in GNU spelling[^serializer].
+`--emit=preprocessed` prints each attribute in its home spelling and drops CCCC-only attributes. Other attributes pass through. `--emit=expanded`, `--emit=lowered` and a native build print only the attributes the output needs, in GNU spelling[^serializer].
 
-| Home | `-E` prints | Examples |
+| Home | `--emit=preprocessed` prints | Examples |
 |---|---|---|
 | CCCC | Nothing | `[[cccc::test]]`, `@serialize` |
 | A custom handler in another namespace | `[[ns::name]]` in C23 mode, else nothing | `@liba::tag` |
@@ -146,4 +146,4 @@ int main(void) {
 }
 ```
 
-A label on a global variable changes nothing in the VM; `-m` and a native build keep it, so the host compiler names the symbol by it.
+A label on a global variable changes nothing in the VM; `--emit=expanded` and a native build keep it, so the host compiler names the symbol by it.

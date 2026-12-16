@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: \} Pair;
 // CCCC_EXPECT_STDOUT: \} Span;
 // CCCC_REJECT_STDOUT: struct Tag A

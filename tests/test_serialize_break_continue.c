@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: [^[:alnum:]_]break;
 // CCCC_EXPECT_STDOUT: [^[:alnum:]_]continue;
 // CCCC_REJECT_STDOUT: goto \(null\)|goto \.L

@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: struct Point
 // CCCC_REJECT_STDOUT: struct q
 // -m output for a struct-by-value parameter names the real tag, never the

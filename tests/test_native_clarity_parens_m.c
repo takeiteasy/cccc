@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: r = a & \(b != 0\);
 // CCCC_EXPECT_STDOUT: s = \(a \+ b\) << 1;
 // CCCC_EXPECT_STDOUT: t = a \|\| \(b && c\);

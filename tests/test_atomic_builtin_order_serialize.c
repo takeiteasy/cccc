@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: __atomic_load_n\(&x, __ATOMIC_ACQUIRE\)
 // CCCC_EXPECT_STDOUT: __atomic_load_n\(&x, __ATOMIC_RELAXED\)
 // CCCC_EXPECT_STDOUT: __atomic_store_n\(&x, 1, __ATOMIC_RELEASE\)

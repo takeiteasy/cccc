@@ -7,7 +7,7 @@ CC=$(real_cc)
 # check NAME HELPER: build NAME.c with --lowered, link a plain-C main and
 # expect 42 and exactly one definition of HELPER.
 check() {
-    expect_exit 0 "$CCCC" --lowered -o "$1.gen.c" "$1.c"
+    expect_exit 0 "$CCCC" --emit=lowered -o "$1.gen.c" "$1.c"
     printf '%s\n' "$MAIN" >>"$1.gen.c"
     "$CC" -w -Werror=implicit-function-declaration -o "$1" "$1.gen.c" -lm ||
         fail "$1: host compiler rejected the output"
@@ -72,5 +72,5 @@ gen();
 int user(double x) { return (int)x; }
 int main(void) { return conv() + user(1.5) - 1; }
 EOF2
-expect_exit 0 "$CCCC" --lowered -o user_only.gen.c user_only.c
+expect_exit 0 "$CCCC" --emit=lowered -o user_only.gen.c user_only.c
 ! grep -q "__cccc_f2i" user_only.gen.c || fail "user-only cast pulled in a helper"

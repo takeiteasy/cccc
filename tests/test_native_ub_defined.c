@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -O2
+// CCCC_FLAGS: -- -O2
 // What C leaves undefined behaves as in the VM, in native output at -O2.
 #include <limits.h>
 

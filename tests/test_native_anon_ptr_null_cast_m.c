@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: __builtin_memset\(&p, 0, sizeof\(p\)\)
 // CCCC_REJECT_STDOUT: \(struct \{
 // A `{0}` initializer needs no store to a pointer-to-anonymous-struct member,

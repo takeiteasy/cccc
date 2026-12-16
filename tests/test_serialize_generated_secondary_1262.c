@@ -1,4 +1,4 @@
-// CCCC_FLAGS: tests/fixtures/serialize_generated_secondary_1262.c --lowered -o /dev/stdout
+// CCCC_FLAGS: tests/fixtures/serialize_generated_secondary_1262.c --emit=lowered -o /dev/stdout
 // CCCC_EXPECT_STDOUT: #include <wctype\.h>
 // CCCC_EXPECT_STDOUT: int answer_1262\(void\)
 // CCCC_REJECT_STDOUT: (?:#include <iso646\.h>|#define CCCC_1262_SECONDARY_LEAK)

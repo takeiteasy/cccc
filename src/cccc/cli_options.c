@@ -20,30 +20,23 @@
 #include "config.h"
 
 const char *const cccc_optstring =
-    "0123haI:L:D:U:o:cdvgPEXSjJVCl:W:e:O::Tmpn:sAwx:f:";
+    "0123hI:L:D:U:o:cdvXSjVl:W:e:Tn:Awf:";
 
 const struct option cccc_long_options[] = {
     {"help", no_argument, 0, 'h'},
     {"out", required_argument, 0, 'o'},
     {"disassemble", no_argument, 0, 'd'},
     {"verbose", no_argument, 0, 'v'},
-    {"ast", no_argument, 0, 'a'},
-    {"print-tokens", no_argument, 0, 'p'},
-    {"preprocess", no_argument, 0, 'E'},
-    {"dump-expanded", no_argument, 0, 'm'},
     {"no-preprocess", no_argument, 0, 'X'},
     {"assembly", no_argument, 0, 'S'},
     {"no-stdlib", no_argument, 0, 1163},
     {"json", no_argument, 0, 'j'},
-    {"ffi-decls", no_argument, 0, 'J'},
     {"compile", no_argument, 0, 'c'},
-    {"lowered", no_argument, 0, 1161},
-    {"debug-info", no_argument, 0, 'g'},
+    {"emit", required_argument, 0, 1170},
     {"debug", no_argument, 0, 1162},
     {"deps-file", required_argument, 0, 1124},
     {"safety", required_argument, 0, 1012},
     {"no-vm-heap", no_argument, 0, 'V'},
-    {"keep-comments", no_argument, 0, 'C'},
     {"no-comptime", no_argument, 0, 1165},
     {"plugin", required_argument, 0, 1168},
     {"plugin-opt", required_argument, 0, 1169},
@@ -51,7 +44,6 @@ const struct option cccc_long_options[] = {
     {"include-path", required_argument, 0, 'I'},
     {"library-path", required_argument, 0, 'L'},
     {"library", required_argument, 0, 'l'},
-    {"link-arg", required_argument, 0, 1136},
     {"define", required_argument, 0, 'D'},
     {"undef", required_argument, 0, 'U'},
     {"url-cache-dir", required_argument, 0, 1008},
@@ -67,9 +59,7 @@ const struct option cccc_long_options[] = {
     {"Werror", no_argument, 0, 1164},
     {"embed-limit", required_argument, 0, 1048},
     {"embed-hard-limit", no_argument, 0, 1060},
-    {"optimize", optional_argument, 0, 'O'},
     {"macro-recursion-limit", required_argument, 0, 1115},
-    {"strip", no_argument, 0, 's'},
     {"std", required_argument, 0, 1166},
     {"ffi-allow", required_argument, 0, 1052},
     {"ffi-deny", required_argument, 0, 1053},

@@ -55,7 +55,7 @@ int main(void) {
 }
 ```
 
-An extra input file (a comptime-support module) contributes no directives to `--lowered` output; a `shared` block opts its includes in.
+An extra input file (a comptime-support module) contributes no directives to `--emit=lowered` output; a `shared` block opts its includes in.
 
 An opaque-handle idiom (`typedef struct Foo Foo;`) works in a `shared` header, including alongside comptime functions:
 

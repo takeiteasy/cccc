@@ -20,10 +20,10 @@ typedef struct {
     int                read_count;
     const char *const *inputs; // input files; their directories are readable
     int                inputs_count;
-    // Flags the toolchain probe passes to the host cc (--link-arg), so the
-    // programs it names are the ones the link will run.
-    const char *const *link_args;
-    int                link_args_count;
+    // Flags the toolchain probe passes to the host cc (the words after --),
+    // so the programs it names are the ones the link will run.
+    const char *const *cc_args;
+    int                cc_args_count;
     // Programs the run may exec in addition to the toolchain (--sandbox-exec).
     const char *const *exec_paths;
     int                exec_count;

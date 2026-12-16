@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: struct T \{\n    int a;\n    struct \{\n    int x;\n\};
 // CCCC_REJECT_STDOUT: struct __cccc_anon[0-9]+;
 //

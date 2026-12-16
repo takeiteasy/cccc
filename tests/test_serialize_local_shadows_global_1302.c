@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: int local_shadows_global_1302_helper__cccc_\d+;
 // CCCC_EXPECT_STDOUT: int local_shadows_global_1302_g__cccc_\d+;
 // CCCC_REJECT_STDOUT: \n {4}int local_shadows_global_1302_helper;\n

@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: int main\(void\)
 // CCCC_EXPECT_STDOUT: static int __cccc_[A-Za-z0-9_]*arr[A-Za-z0-9_]*\[3\]
 // CCCC_EXPECT_STDOUT: static struct S __cccc_[A-Za-z0-9_]+ = \{ \.a = 1, \.b = 2 \}

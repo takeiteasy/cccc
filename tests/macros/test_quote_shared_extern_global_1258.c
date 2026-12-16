@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --lowered -o /dev/stdout
+// CCCC_FLAGS: --emit=lowered -o /dev/stdout
 // CCCC_EXPECT_STDOUT: return shared_base_1258 \+ shared_bump_1258;
 //
 // #1258: the #1249/#1250 comptime-global splice guard must not hide a

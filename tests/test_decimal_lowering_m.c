@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: _Decimal32 d32;
 // CCCC_EXPECT_STDOUT: _Decimal64 g64 = 1\.5dd;
 // CCCC_EXPECT_STDOUT: d32 = \(_Decimal32\)2\.5df;

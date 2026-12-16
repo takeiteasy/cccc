@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: _Atomic _Bool f
 // CCCC_REJECT_STDOUT: atomic_flag
 //

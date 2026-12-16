@@ -1,5 +1,5 @@
 // EXPECT_COMPILE_ERROR
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDERR: multi-dimensional variable-length-array local
 //
 // #1221 (follow-up to #1209): a fully multi-dimensional VLA -- every

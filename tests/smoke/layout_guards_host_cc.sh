@@ -23,7 +23,7 @@ struct lg1172_zero_width_bitfield g_zw;
 int main(void) { return 42; }
 EOS
 
-expect_exit 0 "$CCCC" -m zw.c
+expect_exit 0 "$CCCC" --emit=expanded zw.c
 size=$(sed -n 's/.*sizeof(struct lg1172_zero_width_bitfield) == \([0-9]*\).*/\1/p' out.txt | head -1)
 align=$(sed -n 's/.*_Alignof(struct lg1172_zero_width_bitfield) == \([0-9]*\).*/\1/p' out.txt | head -1)
 [ -n "$size" ] && [ -n "$align" ] || fail "cannot read the folded layout from -m output"

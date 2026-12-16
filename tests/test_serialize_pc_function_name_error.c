@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDERR: __builtin_pc_function_name cannot be serialized to C
 //

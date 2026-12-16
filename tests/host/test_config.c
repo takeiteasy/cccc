@@ -81,7 +81,7 @@ static bool option_exists(const char *key) {
 static void test_class_spot_checks(void) {
     // Keys the docs name must exist and keep their class.
     const char *must[] = {"comptime-allow", "library", "out",  "std", "D",
-                          "build",          "native",  "trust"};
+                          "emit",           "native",  "trust"};
     for (size_t i = 0; i < sizeof must / sizeof *must; i++)
         CHECK(option_exists(must[i]), "%s is not an option", must[i]);
     CHECK(cccc_config_class("comptime-allow") == CFG_TRUST, "comptime-allow");
@@ -257,9 +257,9 @@ static void test_values(const char *proj) {
     r = RUN(proj, "--show-config", "answer.c");
     CHECK(strstr(r.out, "-UX -DX"), "keys keep file order: %s", r.out);
 
-    write_file(proj, ".cccc.toml", "max-errors = 5\nO = 2\n");
+    write_file(proj, ".cccc.toml", "max-errors = 5\nmacro-recursion-limit = 2\n");
     r = RUN(proj, "--show-config", "answer.c");
-    CHECK(strstr(r.out, "--max-errors=5 -O2"), "integers: %s", r.out);
+    CHECK(strstr(r.out, "--max-errors=5 --macro-recursion-limit=2"), "integers: %s", r.out);
 
     write_file(proj, ".cccc.toml", "trap-fp-divzero = true\n");
     r = RUN(proj, "--show-config", "answer.c");
@@ -273,9 +273,9 @@ static void test_values(const char *proj) {
 
     char g[PATH_MAX + 32];
     snprintf(g, sizeof g, "%s/home/xdg/cccc", root);
-    write_file(g, "config.toml", "link-arg = [\"-Wl,-rpath,x\", \"-lm\"]\n");
+    write_file(g, "config.toml", "plugin-opt = [\"a=1,2\", \"b=3\"]\n");
     r = RUN(proj, "--show-config", "answer.c");
-    CHECK(strstr(r.out, "--link-arg=-Wl,-rpath,x --link-arg=-lm"),
+    CHECK(strstr(r.out, "--plugin-opt=a=1,2 --plugin-opt=b=3"),
           "a value with commas passes through: %s", r.out);
 }
 

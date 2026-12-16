@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: extern void free\(void \*\);
 //
 // #990: Block_release(b) falls back to vm->compiler.builtin_free (#458)

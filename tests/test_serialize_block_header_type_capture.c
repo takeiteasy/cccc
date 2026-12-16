@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: #include <time\.h>[\s\S]*struct __cccc_block_env_
 //
 // #993: serialize_block_preamble() used to run ahead of the #include

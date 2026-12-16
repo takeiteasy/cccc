@@ -16,7 +16,7 @@ generate_answer();
 int main(void) { return answer(); }
 ```
 
-In `--lowered` and `-m` output each generated function gets a prototype ahead of any other generated function that calls it, so mutual recursion compiles under a plain `cc`. A `FnPrototype()` with no body is emitted as a bare declaration.
+In `--emit=lowered` and `--emit=expanded` output each generated function gets a prototype ahead of any other generated function that calls it, so mutual recursion compiles under a plain `cc`. A `FnPrototype()` with no body is emitted as a bare declaration.
 
 ### Arguments
 

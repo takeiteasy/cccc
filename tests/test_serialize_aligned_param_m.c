@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: take\(Over __cccc_aligned_param_o\)
 // CCCC_EXPECT_STDOUT: Over o = __cccc_aligned_param_o;
 // An over-aligned by-value parameter is taken under a shim name and copied to

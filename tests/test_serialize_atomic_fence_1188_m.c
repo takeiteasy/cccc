@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: __atomic_thread_fence\(__ATOMIC_SEQ_CST\)
 // CCCC_EXPECT_STDOUT: __atomic_signal_fence\(order\)
 // CCCC_REJECT_STDOUT: [^_]atomic_thread_fence\(

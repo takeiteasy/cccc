@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: __cccc_blk->__invoke\)\(__cccc_blk, 21\)
 // CCCC_REJECT_STDOUT: unsupported expr kind
 //

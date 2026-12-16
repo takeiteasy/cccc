@@ -74,8 +74,8 @@ bin/<name>` invocation, so its sources may contain `[[cccc::comptime]]`. It has
 no per-source object files — it caches per target, not per source (see
 [Incremental builds](build-incremental.md#ccccexecutable-and-ccccobject) below) — and
 accepts only the flags a bare `cccc` understands:
-`-I`/`-D`/`-U`/`-L`/`-l`/`--std=`/`--link-arg`. `AddLdFlag` and
-`AddFramework` are sent as `--link-arg` to the host link line; add an object
+`-I`/`-D`/`-U`/`-L`/`-l`/`--std=`. `AddLdFlag` and
+`AddFramework` are sent to the host link line (as words after `--`); add an object
 passed that way with `AddInput` too, so the target rebuilds when it changes.
 `AddCFlag`, `SetProfile`, and `SetTargetTriple` are rejected on this kind;
 there is no compile-side host-`cc` flag pass-through. Use `SetTargetEnv(t, "CCCC_NATIVE_CC",
@@ -96,7 +96,7 @@ LinkWith(app, core);                        // links obj/core.o
 ```
 
 An `Executable` or `DynamicLib` links the object, a `StaticLib` archives it,
-and a `CcccExecutable` passes it as `--link-arg`. Each consumer rebuilds when
+and a `CcccExecutable` passes it to the host link line. Each consumer rebuilds when
 the object changes. `AddSource`, `AddInclude`, `AddDefine`, `AddUndef`, `AddInput`, `DependsOn`, `SetOutput` and `SetTargetEnv` apply. Link options
 (`AddLdFlag`, `AddFramework`, `AddLib`, `AddLibPath`, `LinkWith`,
 `PkgConfig`) and `AddCFlag`, `SetProfile` and `SetTargetTriple` are errors;

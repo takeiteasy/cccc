@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: __builtin_frame_address\(0\)
 // CCCC_EXPECT_STDOUT: __builtin_dynamic_object_size\(
 // CCCC_REJECT_STDOUT: unsupported expr kind

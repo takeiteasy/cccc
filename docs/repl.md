@@ -294,4 +294,4 @@ session stops the threads still running, as `exit()` does.[^repl-exit]
   behind: a function it defined from a prototype is only a prototype again.
   Hitting a hard resource limit such as data-segment overflow ends the process.
 - `cccc repl` is VM-only: it takes no input file and no output mode
-  (`-c`, `-d`, `-E`, `-m`, `--ast`, `--vm-profile`).
+  (`-c`, `-d`, `--emit=preprocessed`, `--emit=expanded`, `--emit=ast`, `--vm-profile`).

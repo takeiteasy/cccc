@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: __builtin_add_overflow\(
 // CCCC_REJECT_STDOUT: unsupported expr kind
 //

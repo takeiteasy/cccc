@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: #include <stdio\.h>
 // A plain #include <stdio.h> resolved from the embedded header table stays in
 // -m output.

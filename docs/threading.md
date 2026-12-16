@@ -25,7 +25,7 @@ cccc threads.c               # native: threads run in parallel
 
 ## VM and native
 
-| | VM | a native build, `-m`, `--lowered` |
+| | VM | a native build, `--emit=expanded`, `--emit=lowered` |
 |---|---|---|
 | Execution | One thread at a time | Parallel |
 | `<threads.h>` | VM wrappers over host pthreads | A shim over the host pthreads[^1] |

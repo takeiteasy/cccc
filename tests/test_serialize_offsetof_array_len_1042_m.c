@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: char padding\[16\];
 // CCCC_REJECT_STDOUT: padding\[\(
 // CCCC_REJECT_STDOUT: padding\[&

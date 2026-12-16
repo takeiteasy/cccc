@@ -1,4 +1,4 @@
-// CCCC_FLAGS: tests/fixtures/enum_obj_no_collision_1016_a.c tests/fixtures/enum_obj_no_collision_1016_b.c -m -Wall
+// CCCC_FLAGS: tests/fixtures/enum_obj_no_collision_1016_a.c tests/fixtures/enum_obj_no_collision_1016_b.c --emit=expanded -Wall
 // CCCC_EXPECT_STDOUT: DD1016 = 1,
 // CCCC_EXPECT_STDOUT: int unrelated_global_1016 = 5;
 // CCCC_REJECT_STDOUT: __cccc_dup

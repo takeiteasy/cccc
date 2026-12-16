@@ -1,5 +1,5 @@
 // The lowered C keeps `#pragma STDC` and loop hints where they apply, instead of hoisting them.
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_HOST_CC
 // CCCC_EXPECT_STDOUT: ^_Pragma\("STDC FP_CONTRACT OFF"\)$
 // CCCC_EXPECT_STDOUT: ^_Pragma\("STDC FP_CONTRACT DEFAULT"\)$

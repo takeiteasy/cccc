@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: __atomic_compare_exchange_n\(&x, &expected, 15, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST\)
 // CCCC_REJECT_STDOUT: unsupported expr kind
 //

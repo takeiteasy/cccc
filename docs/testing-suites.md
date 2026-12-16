@@ -104,7 +104,7 @@ native mode. A suite's leading comment block takes two optional lines:
 | `// CCCC_NATIVE_SKIP: <reason>` | Leave the suite out of the native pass. |
 
 Single-file tests (`tests/test_*.c`, `tests/macros/test_*.c`) cover what a
-suite can't express: warnings, diagnostics, `-m` / `--lowered` output,
+suite can't express: warnings, diagnostics, `--emit=expanded` / `--emit=lowered` output,
 `cccc build` scripts. Each file is compiled with `cccc run -I./include <flags> file.c`
 and passes when it exits 42, unless its header says otherwise. They run by
 area:
