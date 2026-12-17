@@ -1,7 +1,8 @@
 // CCCC_FLAGS: --testing
 // CCCC_NATIVE_SKIP: negative (error=) test
 // Consolidated suite: deep expressions, multi-VM isolation, parameter frame
-// layouts, thread safety runtime diagnostics, large frames
+// layouts (plain and with stack canaries), thread safety runtime diagnostics,
+// large frames
 
 #include <threads.h>
 #include <setjmp.h>
@@ -338,6 +339,57 @@ int test_frame_params_threads(void) {
     if (rb != 100 * 20 + 4950)
         return 4;
     // And a param-carrying call on the main thread too.
+    if (_frame_params_threads_add(20, 22) != 42)
+        return 5;
+    return 42;
+}
+
+// The same four layouts with a canary slot at the bottom of every frame:
+// parameters and locals shift down one slot.
+
+// test_stack_canary_float
+[[cccc::test(return = 42, flags = "--safety=stack-canaries")]]
+int test_stack_canary_float(void) {
+    if (fadd(20.5, 21.5) != 42.0)
+        return 1;
+    if (mix(10, 1.0f) != 22.0f)
+        return 2;
+    return 42;
+}
+
+// test_stack_canary_many_params
+[[cccc::test(return = 42, flags = "--safety=stack-canaries")]]
+int test_stack_canary_many_params(void) {
+    if (sum10(1, 2, 3, 4, 5, 6, 7, 8, 9, 10) != 55)
+        return 1;
+    return 42;
+}
+
+// test_stack_canary_params
+[[cccc::test(return = 42, flags = "--safety=stack-canaries")]]
+int test_stack_canary_params(void) {
+    if (add(20, 22) != 42)
+        return 1;
+    if (weighted(10, 5, 7) != 18)
+        return 2;
+    return 42;
+}
+
+// test_stack_canary_threads
+[[cccc::test(return = 42, flags = "--safety=stack-canaries")]]
+int test_stack_canary_threads(void) {
+    thrd_t a, b;
+    if (thrd_create(&a, worker, (void *)(long long)10) != thrd_success)
+        return 1;
+    if (thrd_create(&b, worker, (void *)(long long)20) != thrd_success)
+        return 2;
+    int ra = 0, rb = 0;
+    thrd_join(a, &ra);
+    thrd_join(b, &rb);
+    if (ra != 100 * 10 + 4950)
+        return 3;
+    if (rb != 100 * 20 + 4950)
+        return 4;
     if (_frame_params_threads_add(20, 22) != 42)
         return 5;
     return 42;
