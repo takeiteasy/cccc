@@ -208,19 +208,14 @@ Pc emit_lda3(VirtualMachine *vm, int rd, long long offset);
 Pc emit_ldtls3(VirtualMachine *vm, int rd, long long offset);
 Pc emit_lea3(VirtualMachine *vm, int rd, long long offset);
 Pc emit_stktag(VirtualMachine *vm, long long offset, long long size,
-               int align_log);
+               int align_log, int scope);
 void emit_frame_exit(VirtualMachine *vm);
 bool is_union_member_access(Node *node);
 void emit_chki(VirtualMachine *vm, long long offset);
 void emit_marki(VirtualMachine *vm, long long offset);
 void emit_mem_shadow(VirtualMachine *vm, int mode);
-void add_stack_var_meta(VirtualMachine *vm, const char *name, long long offset,
-                        int scope_id);
-void emit_scopein(VirtualMachine *vm, int scope_id);
-void emit_scopeout(VirtualMachine *vm, int scope_id);
-void emit_chkl(VirtualMachine *vm, long long offset);
-void emit_markr(VirtualMachine *vm, long long offset);
-void emit_markw(VirtualMachine *vm, long long offset);
+void emit_scopein(VirtualMachine *vm, int depth);
+void emit_scopeout(VirtualMachine *vm, int depth);
 // Whether functions get FRMENT after ENT3 (and FRMEXIT on the way out).
 static inline bool frame_safety_enabled(VirtualMachine *vm) {
     return (vm->flags & (CCCC_STACK_CANARIES | CCCC_DANGLING_DETECT |

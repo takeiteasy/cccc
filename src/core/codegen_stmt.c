@@ -118,7 +118,79 @@ static bool rotatable_cond(Node *node, int *budget) {
     }
 }
 
+// A local whose address escapes and whose lifetime is its block's.
+static bool owns_block_epoch(const Obj *v) {
+    return v && v->is_local && !v->is_param && !v->is_static &&
+           !v->is_captured && !v->is_block_var && v->addr_escapes && v->ty &&
+           v->ty->kind != TY_VLA;
+}
+
+// Apply `fn` to each local the block declares directly.
+static void block_decl_vars(VirtualMachine *vm, Node *block,
+                            void (*fn)(VirtualMachine *, Obj *, int *),
+                            int *arg) {
+    for (Node *c = block->body; c; c = c->next) {
+        if (c->kind != ND_BLOCK || !c->is_decl_group)
+            continue;
+        for (int i = 0; i < node_ctl(c)->decl_var_count; i++)
+            fn(vm, node_ctl(c)->decl_vars[i], arg);
+    }
+}
+
+static void count_epoch_var(VirtualMachine *vm, Obj *v, int *count) {
+    (void)vm;
+    *count += owns_block_epoch(v);
+}
+
+static void set_epoch_var_depth(VirtualMachine *vm, Obj *v, int *depth) {
+    if (owns_block_epoch(v))
+        obj_attr_mut(vm, v)->scope_depth = *depth;
+}
+
+// --safety=dangling: a block that declares a local whose address escapes gets
+// an epoch of its own, so a pointer to the local is dangling once the block
+// ends. Returns the block's depth, or 0 when it has no epoch.
+static int enter_block_epoch(VirtualMachine *vm, Node *block) {
+    if (!(vm->flags & CCCC_DANGLING_DETECT) ||
+        vm->compiler.block_depth >= MAX_BLOCK_EPOCH_DEPTH ||
+        block->is_decl_group || !vm->compiler.current_fn ||
+        block == obj_fn(vm->compiler.current_fn)->body)
+        return 0;
+    int owned = 0;
+    block_decl_vars(vm, block, count_epoch_var, &owned);
+    if (!owned)
+        return 0;
+    int depth = ++vm->compiler.block_depth;
+    vm->compiler.epoch_blocks++;
+    block_decl_vars(vm, block, set_epoch_var_depth, &depth);
+    emit_scopein(vm, depth);
+    return depth;
+}
+
+static void leave_block_epoch(VirtualMachine *vm, Node *block, int depth) {
+    int none = 0;
+    emit_scopeout(vm, depth);
+    block_decl_vars(vm, block, set_epoch_var_depth, &none);
+    vm->compiler.block_depth--;
+}
+
+static void gen_stmt_inner(VirtualMachine *vm, Node *node);
+
+// A loop or switch can be left by break or continue past the SCOPEOUT of a
+// block inside it, so its exit retires them.
+// TODO: a goto out of a block is not retired until the function returns; retire
+// at the label (#276)
 void gen_stmt(VirtualMachine *vm, Node *node) {
+    int depth  = vm->compiler.block_depth;
+    int opened = vm->compiler.epoch_blocks;
+    gen_stmt_inner(vm, node);
+    if (node && vm->compiler.epoch_blocks != opened &&
+        (node->kind == ND_FOR || node->kind == ND_DO ||
+         node->kind == ND_SWITCH))
+        emit_scopeout(vm, depth + 1);
+}
+
+static void gen_stmt_inner(VirtualMachine *vm, Node *node) {
     if (!node)
         return;
 
@@ -127,11 +199,7 @@ void gen_stmt(VirtualMachine *vm, Node *node) {
     switch (node->kind) {
         case ND_BLOCK: {
             int vla_depth = vm->vla_depth;
-            int block_scope_id = -1;
-            if (vm->flags & CCCC_STACK_INSTR) {
-                block_scope_id = vm->compiler.scope_id_counter++;
-                emit_scopein(vm, block_scope_id);
-            }
+            int epoch_depth = enter_block_epoch(vm, node);
 
             // Push a cleanup scope entry if this block declared cleanup vars.
             CleanupScopeEntry  cleanup_entry = {};
@@ -161,8 +229,8 @@ void gen_stmt(VirtualMachine *vm, Node *node) {
                 vm->vla_depth = vla_depth;
             }
 
-            if (block_scope_id >= 0)
-                emit_scopeout(vm, block_scope_id);
+            if (epoch_depth)
+                leave_block_epoch(vm, node, epoch_depth);
             return;
         }
 
@@ -225,8 +293,6 @@ void gen_stmt(VirtualMachine *vm, Node *node) {
                 if (vm->compiler.pending_tail_callee) {
                     Obj *tco_fn = vm->compiler.pending_tail_callee;
                     vm->compiler.pending_tail_callee = NULL;
-                    if (vm->flags & CCCC_STACK_INSTR)
-                        emit_scopeout(vm, vm->compiler.function_scope_id);
                     emit_frame_exit(vm);
                     emit_restore_promoted_registers(vm);
                     emit(vm, CALLT);
@@ -349,8 +415,6 @@ void gen_stmt(VirtualMachine *vm, Node *node) {
                 }
             }
 
-            if (vm->flags & CCCC_STACK_INSTR)
-                emit_scopeout(vm, vm->compiler.function_scope_id);
             emit_frame_exit(vm);
             emit_restore_promoted_registers(vm);
             emit(vm, LEV3);

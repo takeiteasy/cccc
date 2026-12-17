@@ -818,47 +818,6 @@ void emit_markp(VirtualMachine *vm, int rs_ptr, int rs_base, int origin_type,
     emit_i64(vm, (long long)size);
 }
 
-// Declare a stack variable for --safety=stack. Keyed by (scope_id, offset):
-// locals of different functions share offsets.
-// TODO: callers register every local under the function scope, so block exit
-// never marks one dead; use the block scope (#264).
-void add_stack_var_meta(VirtualMachine *vm, const char *name, long long offset,
-                        int scope_id) {
-    if (!(vm->flags & CCCC_STACK_INSTR))
-        return;
-    StackVarMeta *meta = calloc(1, sizeof *meta);
-    if (!meta)
-        error("failed to allocate stack variable metadata");
-    meta->name     = (char *)name;
-    meta->offset   = offset;
-    meta->scope_id = scope_id;
-    hashmap_put_int(&vm->stack_var_meta, stack_var_meta_key(scope_id, offset),
-                    meta);
-
-    if (scope_id >= vm->scope_vars_capacity) {
-        int cap = vm->scope_vars_capacity ? vm->scope_vars_capacity : 64;
-        while (cap <= scope_id)
-            cap *= 2;
-        ScopeVars *nsv = realloc(vm->scope_vars, (size_t)cap * sizeof *nsv);
-        if (!nsv)
-            error("failed to allocate scope variable lists");
-        memset(nsv + vm->scope_vars_capacity, 0,
-               (size_t)(cap - vm->scope_vars_capacity) * sizeof *nsv);
-        vm->scope_vars          = nsv;
-        vm->scope_vars_capacity = cap;
-    }
-    ScopeVars *sv = &vm->scope_vars[scope_id];
-    if (sv->count == sv->capacity) {
-        int            cap = sv->capacity ? sv->capacity * 2 : 4;
-        StackVarMeta **nv  = realloc(sv->v, (size_t)cap * sizeof *nv);
-        if (!nv)
-            error("failed to allocate scope variable lists");
-        sv->v        = nv;
-        sv->capacity = cap;
-    }
-    sv->v[sv->count++] = meta;
-}
-
 // A member access directly on a union (`u.m`): its bytes may legally carry
 // more than one effective type, so it is never type-checked or stamped.
 bool is_union_member_access(Node *node) {
@@ -876,32 +835,14 @@ void emit_marki(VirtualMachine *vm, long long offset) {
     emit_i64(vm, offset);
 }
 
-void emit_scopein(VirtualMachine *vm, int scope_id) {
+void emit_scopein(VirtualMachine *vm, int depth) {
     emit(vm, SCOPEIN);
-    emit_word(vm, scope_id);
+    emit_word(vm, depth);
 }
 
-void emit_scopeout(VirtualMachine *vm, int scope_id) {
+void emit_scopeout(VirtualMachine *vm, int depth) {
     emit(vm, SCOPEOUT);
-    emit_word(vm, scope_id);
-}
-
-// CHKL: the variable at bp+offset must be live; scope_id only names it in the
-// report.
-void emit_chkl(VirtualMachine *vm, long long offset) {
-    emit(vm, CHKL);
-    emit_i64(vm, offset);
-    emit_word(vm, vm->compiler.function_scope_id);
-}
-
-void emit_markr(VirtualMachine *vm, long long offset) {
-    emit(vm, MARKR);
-    emit_i64(vm, offset);
-}
-
-void emit_markw(VirtualMachine *vm, long long offset) {
-    emit(vm, MARKW);
-    emit_i64(vm, offset);
+    emit_word(vm, depth);
 }
 
 // Emit HMRK for a VLA-declaring block's heap-reclamation watermark (#981).

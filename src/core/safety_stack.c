@@ -7,12 +7,14 @@
 // ---- frame epochs (--safety=dangling) ----
 //
 // Each frame that owns an escaping local pushes an epoch at FRMENT and retires
-// it at FRMEXIT (or when longjmp or the debugger discards the frame).
-// live_epochs answers "is the frame that made this pointer still on the
-// stack?" in O(1); frame_epochs keeps the order for truncation.
+// it at FRMEXIT (or when longjmp or the debugger discards the frame). A block
+// that declares an escaping local pushes one of its own at SCOPEIN, above its
+// frame's, and retires it at SCOPEOUT or with the frame. live_epochs answers
+// "is the scope that made this pointer still live?" in O(1); frame_epochs
+// keeps the order for truncation.
 
 static void frame_epoch_push(VirtualMachine *vm, long long *bp,
-                             unsigned long long epoch) {
+                             unsigned long long epoch, unsigned char depth) {
     FrameEpochs *fe = &vm->frame_epochs;
     if (fe->count == fe->capacity) {
         int                 cap  = fe->capacity ? fe->capacity * 2 : 64;
@@ -23,31 +25,60 @@ static void frame_epoch_push(VirtualMachine *vm, long long *bp,
             realloc(fe->epochs, (size_t)cap * sizeof *nep);
         if (nep)
             fe->epochs = nep;
-        if (!nbps || !nep)
-            return; // untracked frame: its pointers fall back to the range check
+        unsigned char *ndp = realloc(fe->depths, (size_t)cap * sizeof *ndp);
+        if (ndp)
+            fe->depths = ndp;
+        if (!nbps || !nep || !ndp)
+            return; // untracked scope: its pointers fall back to the range check
         fe->capacity = cap;
     }
     fe->bps[fe->count]    = bp;
     fe->epochs[fe->count] = epoch;
+    fe->depths[fe->count] = depth;
     fe->count++;
     hashmap_put_int(&vm->live_epochs, (long long)epoch, (void *)1);
 }
 
+static inline void frame_epoch_pop(VirtualMachine *vm) {
+    FrameEpochs *fe = &vm->frame_epochs;
+    fe->count--;
+    hashmap_delete_int(&vm->live_epochs, (long long)fe->epochs[fe->count]);
+}
+
+// Retire the running frame's epoch and its blocks'.
 static inline void frame_epoch_pop_if_owner(VirtualMachine *vm) {
     FrameEpochs *fe = &vm->frame_epochs;
-    if (fe->count > 0 && fe->bps[fe->count - 1] == vm->bp) {
-        fe->count--;
-        hashmap_delete_int(&vm->live_epochs, (long long)fe->epochs[fe->count]);
+    while (fe->count > 0 && fe->bps[fe->count - 1] == vm->bp)
+        frame_epoch_pop(vm);
+}
+
+// Retire the running frame's blocks at `depth` or deeper.
+static void block_epochs_retire(VirtualMachine *vm, int depth) {
+    FrameEpochs *fe = &vm->frame_epochs;
+    while (fe->count > 0 && fe->bps[fe->count - 1] == vm->bp &&
+           fe->depths[fe->count - 1] >= depth)
+        frame_epoch_pop(vm);
+}
+
+// The running frame's epoch for scope `depth` (0 = the frame itself); false
+// when that scope is not open, as after a jump into a block.
+static bool scope_epoch(VirtualMachine *vm, int depth,
+                        unsigned long long *out) {
+    FrameEpochs *fe = &vm->frame_epochs;
+    for (int i = fe->count - 1; i >= 0 && fe->bps[i] == vm->bp; i--) {
+        if (fe->depths[i] == depth) {
+            *out = fe->epochs[i];
+            return true;
+        }
     }
+    return false;
 }
 
 // Retire every frame below `new_bp` (longjmp can discard several at once).
 static void frame_epoch_truncate_to(VirtualMachine *vm, long long *new_bp) {
     FrameEpochs *fe = &vm->frame_epochs;
-    while (fe->count > 0 && fe->bps[fe->count - 1] < new_bp) {
-        fe->count--;
-        hashmap_delete_int(&vm->live_epochs, (long long)fe->epochs[fe->count]);
-    }
+    while (fe->count > 0 && fe->bps[fe->count - 1] < new_bp)
+        frame_epoch_pop(vm);
 }
 
 // ---- control-flow integrity (--safety=cfi) ----
@@ -130,7 +161,7 @@ static int cc_op_FRMENT(VirtualMachine *vm) {
             hashmap_delete_int(&vm->init_state, (long long)a);
     if ((word & FRMENT_EPOCH_AGG) ||
         ((word & FRMENT_EPOCH_SCALAR) && (vm->flags & CCCC_DANGLING_DETECT)))
-        frame_epoch_push(vm, vm->bp, ++vm->frame_epoch_counter);
+        frame_epoch_push(vm, vm->bp, ++vm->frame_epoch_counter, 0);
 
     if (vm->flags & CCCC_STACK_INSTR) {
         // Past 75% of the initial stack is a warning, or an error under
@@ -176,15 +207,17 @@ static int cc_op_FRMEXIT(VirtualMachine *vm) {
     return 0;
 }
 
-// LEA3R: LEA3 that also tags the address with the current frame's epoch, so a
-// pointer to a local can be recognised as dangling after its frame has gone,
-// even once a deeper call's frame has re-covered the address.
+// LEA3R: LEA3 that also tags the address with the epoch of the scope that owns
+// the local, so a pointer to a local can be recognised as dangling after its
+// frame or block has gone, even once a deeper call's frame has re-covered the
+// address.
 static int cc_op_LEA3R(VirtualMachine *vm) {
     long long operands = cc_read_word(vm);
     int       rd;
     DECODE_R(operands, rd);
     bool      no_record = (operands & LEA3_NO_RECORD) != 0;
     int align_log = (int)((operands >> LEA3_ALIGN_SHIFT) & LEA3_ALIGN_MASK);
+    int scope     = (int)(operands >> LEA3_SCOPE_SHIFT);
     long long offset    = cc_read_i64(vm);
 
     if (rd == REG_ZERO)
@@ -197,10 +230,10 @@ static int cc_op_LEA3R(VirtualMachine *vm) {
     if (!(vm->flags & CCCC_DANGLING_DETECT))
         return 0;
     if (!no_record) {
-        if (vm->frame_epochs.count > 0)
+        unsigned long long epoch;
+        if (scope_epoch(vm, scope, &epoch))
             hashmap_put_int(&vm->stack_ptr_epochs, addr,
-                            (void *)(intptr_t)vm->frame_epochs
-                                .epochs[vm->frame_epochs.count - 1]);
+                            (void *)(intptr_t)epoch);
     } else if (vm->stack_ptr_epochs.used > 0) {
         // A live frame owns addr now, so a tag a dead frame left is stale.
         hashmap_delete_int(&vm->stack_ptr_epochs, addr);
@@ -293,22 +326,23 @@ static bool stack_interval_stab(VirtualMachine *vm, long long ptr,
     return true;
 }
 
-// STKTAG: tag an escaping aggregate's extent with the frame's epoch so an
+// STKTAG: tag an escaping aggregate's extent with its scope's epoch so an
 // interior pointer (`&arr[i]`, never recorded by LEA3R) resolves to it.
-// Format: [STKTAG] [align:..] [offset:i64] [size:i64]
+// Format: [STKTAG] [align:..|scope:..] [offset:i64] [size:i64]
 static int cc_op_STKTAG(VirtualMachine *vm) {
     long long operands = cc_read_word(vm);
     int align_log = (int)((operands >> LEA3_ALIGN_SHIFT) & LEA3_ALIGN_MASK);
+    int scope     = (int)(operands >> LEA3_SCOPE_SHIFT);
     long long offset = cc_read_i64(vm);
     long long size   = cc_read_i64(vm);
 
-    if ((vm->flags & CCCC_DANGLING_DETECT) && vm->frame_epochs.count > 0) {
+    unsigned long long epoch;
+    if ((vm->flags & CCCC_DANGLING_DETECT) &&
+        scope_epoch(vm, scope, &epoch)) {
         long long lo = (long long)(vm->bp + offset);
         if (align_log)
             lo = cc_align_up_ll(lo, 8LL << align_log);
-        stack_interval_insert(
-            vm, lo, lo + size,
-            vm->frame_epochs.epochs[vm->frame_epochs.count - 1]);
+        stack_interval_insert(vm, lo, lo + size, epoch);
     }
     return 0;
 }
@@ -344,18 +378,17 @@ int cc_safety_chkp3_dangling(VirtualMachine *vm, long long ptr) {
     }
     if (range_dangling || epoch_dangling) {
         printf("\n========== DANGLING STACK POINTER ==========\n");
-        printf("Dereferenced a pointer into a stack frame that has "
-               "already returned\n");
+        printf("Dereferenced a pointer to a local whose frame has returned "
+               "or whose block has ended\n");
         printf("Address:    0x%llx\n", (unsigned long long)p);
         if (range_dangling)
             printf("Current SP: 0x%llx (address is below live stack -> "
                    "frame is dead)\n",
                    (unsigned long long)(uintptr_t)vm->sp);
         else
-            printf("Creating frame's epoch is no longer live "
-                   "(dereferenced through %s)\n",
-                   interior ? "an interior pointer into a deeper call"
-                            : "a deeper call");
+            printf("The scope that owns it is no longer live "
+                   "(%s pointer)\n",
+                   interior ? "an interior" : "an exact");
         printf("Current PC: 0x%llx (offset: %lld)\n", (long long)vm->pc,
                (long long)vm->pc);
         printf("============================================\n");
@@ -364,90 +397,30 @@ int cc_safety_chkp3_dangling(VirtualMachine *vm, long long ptr) {
     return 0;
 }
 
-// ---- --safety=stack: liveness of declared variables ----
+// ---- block epochs (--safety=dangling) ----
 
+// SCOPEIN [depth]: enter a block that owns an escaping local. A jump out of an
+// earlier visit (break, continue, goto) skipped its SCOPEOUT, so any epoch at
+// this depth or deeper is stale and goes first.
 static int cc_op_SCOPEIN(VirtualMachine *vm) {
-    int scope_id = (int)cc_read_word(vm);
-    if (!(vm->flags & CCCC_STACK_INSTR) || scope_id >= vm->scope_vars_capacity)
+    int depth = (int)cc_read_word(vm);
+    if (!(vm->flags & CCCC_DANGLING_DETECT))
         return 0;
-    ScopeVars *sv = &vm->scope_vars[scope_id];
-    for (int i = 0; i < sv->count; i++) {
-        StackVarMeta *meta = sv->v[i];
-        meta->is_alive     = 1;
-        meta->bp           = (long long)vm->bp;
-        // One entry per activation, keyed by address: recursion enters the
-        // same scope with different bps.
-        hashmap_put_int(&vm->stack_var_active,
-                        (long long)vm->bp + meta->offset, meta);
-    }
+    block_epochs_retire(vm, depth);
+    frame_epoch_push(vm, vm->bp, ++vm->frame_epoch_counter,
+                     (unsigned char)depth);
     return 0;
 }
 
+// SCOPEOUT [depth]: leave the block at `depth`; its locals are dead.
 static int cc_op_SCOPEOUT(VirtualMachine *vm) {
-    int scope_id = (int)cc_read_word(vm);
-    if (!(vm->flags & CCCC_STACK_INSTR) || scope_id >= vm->scope_vars_capacity)
-        return 0;
-    ScopeVars *sv = &vm->scope_vars[scope_id];
-    for (int i = 0; i < sv->count; i++) {
-        StackVarMeta *meta = sv->v[i];
-        hashmap_delete_int(&vm->stack_var_active,
-                           (long long)vm->bp + meta->offset);
-        if (meta->bp == (long long)vm->bp)
-            meta->is_alive = 0;
-    }
+    int depth = (int)cc_read_word(vm);
+    if (vm->flags & CCCC_DANGLING_DETECT)
+        block_epochs_retire(vm, depth);
     return 0;
 }
 
-// CHKL [offset:i64] [scope_id]: the variable must be live in this activation.
-static int cc_op_CHKL(VirtualMachine *vm) {
-    long long offset   = cc_read_i64(vm);
-    int       scope_id = (int)cc_read_word(vm);
-    if (!(vm->flags & CCCC_STACK_INSTR))
-        return 0;
-    if (hashmap_get_int(&vm->stack_var_active, (long long)vm->bp + offset))
-        return 0;
-    StackVarMeta *meta = (StackVarMeta *)hashmap_get_int(
-        &vm->stack_var_meta, stack_var_meta_key(scope_id, offset));
-    if (!meta)
-        return 0;
-    if (vm->flags & CCCC_STACK_INSTR_ERRORS) {
-        printf("\n========== USE AFTER SCOPE/RETURN DETECTED ==========\n");
-        printf("Variable '%s' at bp%+lld accessed while not live (its scope "
-               "has exited or its function has returned)\n",
-               meta->name, meta->offset);
-        printf("PC: 0x%llx (offset: %lld)\n", (long long)vm->pc,
-               (long long)vm->pc);
-        printf("=======================================================\n");
-        return -1;
-    }
-    if (vm->debug_vm)
-        printf("WARNING: Variable '%s' accessed while not live\n", meta->name);
-    return 0;
-}
-
-static int cc_op_MARKR(VirtualMachine *vm) {
-    long long offset = cc_read_i64(vm);
-    if (!(vm->flags & CCCC_STACK_INSTR))
-        return 0;
-    StackVarMeta *meta = (StackVarMeta *)hashmap_get_int(
-        &vm->stack_var_active, (long long)vm->bp + offset);
-    if (meta)
-        meta->read_count++;
-    return 0;
-}
-
-static int cc_op_MARKW(VirtualMachine *vm) {
-    long long offset = cc_read_i64(vm);
-    if (!(vm->flags & CCCC_STACK_INSTR))
-        return 0;
-    StackVarMeta *meta = (StackVarMeta *)hashmap_get_int(
-        &vm->stack_var_active, (long long)vm->bp + offset);
-    if (meta) {
-        meta->write_count++;
-        meta->initialized = 1;
-    }
-    return 0;
-}
+// ---- --safety=uninit ----
 
 static int cc_op_CHKI(VirtualMachine *vm) {
     long long offset = cc_read_i64(vm);
@@ -485,9 +458,6 @@ int cc_safety_exec(VirtualMachine *vm, int op) {
         case STKTAG:   return cc_op_STKTAG(vm);
         case SCOPEIN:  return cc_op_SCOPEIN(vm);
         case SCOPEOUT: return cc_op_SCOPEOUT(vm);
-        case CHKL:     return cc_op_CHKL(vm);
-        case MARKR:    return cc_op_MARKR(vm);
-        case MARKW:    return cc_op_MARKW(vm);
         case CHKI:     return cc_op_CHKI(vm);
         case MARKI:    return cc_op_MARKI(vm);
         case CHKT3:    return cc_safety_exec_heap(vm, op);

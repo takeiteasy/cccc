@@ -987,6 +987,7 @@ void cccc_exec_state_release_stack(VirtualMachine *vm, ExecState *state) {
     hashmap_deinit(&state->stack_ptr_epochs);
     free(state->frame_epochs.bps);
     free(state->frame_epochs.epochs);
+    free(state->frame_epochs.depths);
     free(state->stack_intervals.iv);
     free(state->cfi_shadow.bps);
     free(state->cfi_shadow.rets);
@@ -1756,22 +1757,11 @@ void cc_destroy(VirtualMachine *vm) {
         hashmap_deinit(&vm->provenance);
     }
 
-    if (vm->stack_var_meta.buckets) {
-        for (int i = 0; i < vm->stack_var_meta.capacity; i++) {
-            HashEntry *entry = &vm->stack_var_meta.buckets[i];
-            if (entry->key && entry->key != (char *)-1)
-                free(entry->val);
-        }
-        hashmap_deinit(&vm->stack_var_meta);
-    }
-    hashmap_deinit(&vm->stack_var_active); // borrows the records freed above
-    for (int i = 0; i < vm->scope_vars_capacity; i++)
-        free(vm->scope_vars[i].v);
-    free(vm->scope_vars);
     hashmap_deinit(&vm->live_epochs);
     hashmap_deinit(&vm->stack_ptr_epochs);
     free(vm->frame_epochs.bps);
     free(vm->frame_epochs.epochs);
+    free(vm->frame_epochs.depths);
     free(vm->cfi_shadow.bps);
     free(vm->cfi_shadow.rets);
     free(vm->stack_intervals.iv);

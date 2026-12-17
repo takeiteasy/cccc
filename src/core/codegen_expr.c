@@ -307,18 +307,6 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                     .tok = node->tok;
                 vm->compiler.num_func_addr_patches++;
             } else {
-                // Scalar locals only: aggregates and wide values are addressed
-                // through pointers and carry no liveness record of their own.
-                if ((vm->flags & CCCC_STACK_INSTR) && node->var->is_local &&
-                    !node->var->is_param && node->var->ty &&
-                    node->var->ty->kind != TY_ARRAY &&
-                    node->var->ty->kind != TY_STRUCT &&
-                    node->var->ty->kind != TY_UNION &&
-                    !is_wide_bitint(node->var->ty) &&
-                    !is_decimal(node->var->ty)) {
-                    emit_chkl(vm, node->var->offset);
-                    emit_markr(vm, node->var->offset);
-                }
                 // An address-taken local may be written through a pointer, which
                 // never marks it; track only the ones assigned by name.
                 if ((vm->flags & CCCC_UNINIT_DETECTION) && node->var->is_local &&
@@ -1207,18 +1195,6 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                          node->lhs->var->ty->kind != TY_STRUCT &&
                          node->lhs->var->ty->kind != TY_UNION)
                     emit_marki(vm, node->lhs->var->offset);
-            }
-
-            // --safety=stack: count the write to a scalar local.
-            if ((vm->flags & CCCC_STACK_INSTR)) {
-                if (node->lhs->kind == ND_VLA_PTR)
-                    emit_markw(vm, node->lhs->var->offset);
-                else if (node->lhs->kind == ND_VAR && node->lhs->var->is_local &&
-                         !node->lhs->var->is_param && node->lhs->var->ty &&
-                         node->lhs->var->ty->kind != TY_ARRAY &&
-                         node->lhs->var->ty->kind != TY_STRUCT &&
-                         node->lhs->var->ty->kind != TY_UNION)
-                    emit_markw(vm, node->lhs->var->offset);
             }
 
             if (r_addr >= 0)

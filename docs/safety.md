@@ -37,12 +37,12 @@ Each level adds detectors and cost. `-2` suits development and testing.
 | `types` | `-2` | Reading memory as a type other than the one stored | [safety-type-checks.md](safety-type-checks.md#effective-types) |
 | `uninit` | `-2` | Reading a local that was never written | [safety-type-checks.md](safety-type-checks.md#uninitialised-reads) |
 | `poison` | `-2` | Fills new heap memory with `0xCD` and freed memory with `0xDD` | [safety-memory.md](safety-memory.md#poisoning) |
-| `dangling` | `-3` | A pointer to a local used after its frame returned | [safety-dangling.md](safety-dangling.md#dangling-pointers) |
+| `dangling` | `-3` | A pointer to a local used after its frame returned or its block ended | [safety-dangling.md](safety-dangling.md#dangling-pointers) |
 | `alignment` | `-3` | Misaligned loads and stores | [safety-bounds.md](safety-bounds.md#alignment) |
 | `provenance` | `-3` | Pointer arithmetic that leaves its origin object | [safety-bounds.md](safety-bounds.md#provenance) |
 | `arith` | `-3` | Invalid pointer arithmetic | [safety-bounds.md](safety-bounds.md#provenance) |
-| `stack` | `-3` | Stack use above 75%, reads and writes of out-of-scope locals | [safety-dangling.md](safety-dangling.md#stack-instrumentation) |
-| `stack-errors` | `-3` | Makes the stack-use warning an error | [safety-dangling.md](safety-dangling.md#stack-instrumentation) |
+| `stack` | `-3` | Stack use above 75% | [safety-dangling.md](safety-dangling.md#stack-use) |
+| `stack-errors` | `-3` | Makes the stack-use warning an error | [safety-dangling.md](safety-dangling.md#stack-use) |
 | `random-canaries` | `-3` | A fresh random canary value per run | [safety-dangling.md](safety-dangling.md#stack-canaries) |
 | `tagging` | `-3` | Use after free, with freed blocks never reused | [safety-memory.md](safety-memory.md#tagging) |
 | `cfi` | `-3` | An overwritten return address | [safety-dangling.md](safety-dangling.md#control-flow-integrity) |

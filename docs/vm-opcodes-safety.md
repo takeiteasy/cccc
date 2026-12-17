@@ -27,13 +27,13 @@ A function compiled under `stack-canaries`, `dangling`, `stack`, `uninit` or `cf
 | Opcode | Description |
 |---|---|
 | `FRMENT` | Writes the canary at `bp[-1]` (shifting spilled parameters down one slot), pushes the frame epoch and the CFI entry, clears the new frame's uninit marks, and checks stack use |
-| `FRMEXIT` | Checks the canary, retires the epoch, compares the return address with the CFI entry |
-| `LEA3R` | `LEA3` that tags the address with the frame epoch, or drops a stale tag |
-| `STKTAG` | Tags a local aggregate's address range |
-| `SCOPEIN`, `SCOPEOUT`, `CHKL`, `MARKR`, `MARKW` | Scope liveness and read/write counts for `stack` |
+| `FRMEXIT` | Checks the canary, retires the frame's epoch and its blocks', compares the return address with the CFI entry |
+| `LEA3R` | `LEA3` that tags the address with the epoch of the scope that owns the local, or drops a stale tag |
+| `STKTAG` | Tags a local aggregate's address range with that epoch |
+| `SCOPEIN`, `SCOPEOUT` | Open and close a block's own epoch under `dangling`, for a block that declares a local whose address escapes |
 | `CHKI`, `MARKI` | Read check and write mark for `uninit` |
 
-The `FRMENT` operand holds flag bits (canary, epoch for aggregates, epoch for scalars, CFI) and the spilled parameter count above bit 8. `FRMEXIT` holds canary, epoch and CFI bits.
+The `FRMENT` operand holds flag bits (canary, epoch for aggregates, epoch for scalars, CFI) and the spilled parameter count above bit 8. `FRMEXIT` holds canary, epoch and CFI bits. `LEA3R` and `STKTAG` carry the depth of the owning block above bit 13 (0 is the frame); `SCOPEIN` and `SCOPEOUT` take that depth, and `SCOPEIN` first retires any epoch at that depth or deeper left by a jump out of an earlier visit.
 
 ## Per-thread state
 

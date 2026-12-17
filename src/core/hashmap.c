@@ -99,7 +99,7 @@ static void rehash(HashMap *map) {
             // start and can hit an empty slot before reaching the real
             // entry, silently reporting "not found" for a live key. This
             // corrupted every int-keyed HashMap in the VM under load
-            // (ptr_tags, provenance, stack_var_active, race_shadow,
+            // (ptr_tags, provenance, race_shadow,
             // atomic_shadow, init_state, ...) -- see #674. Found while
             // implementing #673's frame-epoch tracking, whose churn was
             // the first workload to hit it reliably.

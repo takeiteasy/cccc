@@ -1,6 +1,6 @@
 # Stack Safety
 
-Canaries, dangling pointers, stack instrumentation and control-flow integrity. All of them are checked when a function returns or when a pointer is used.
+Canaries, dangling pointers, stack use and control-flow integrity. All of them are checked when a function returns or when a pointer is used.
 
 ## Stack canaries
 
@@ -17,7 +17,7 @@ The overrun is reported at the return, not at the write. `--safety=random-canari
 
 ## Dangling pointers
 
-`--safety=dangling` reports a dereference of a pointer into a frame that has already returned.
+`--safety=dangling` reports a dereference of a pointer to a local whose frame has returned or whose block has ended.
 
 ```c
 int *leak(void) {
@@ -29,15 +29,24 @@ int main(void) {
 }
 ```
 
-A pointer to a local that may outlive the frame is tagged with the frame's epoch. The check fails when that epoch is no longer live, even after a deeper call has reused the same stack addresses. Interior pointers into an array or struct are tracked through the ranges the frame registers. Each thread has its own epochs; a pointer passed to another thread is not tracked.
+```c
+int main(void) {
+    int *p;
+    {
+        int x = 41;
+        p = &x;
+    }
+    return *p;         // DANGLING STACK POINTER
+}
+```
 
-## Stack instrumentation
+A pointer to a local that may outlive its scope is tagged with the scope's epoch: the frame's, or the block's when the block declares the local. The check fails when that epoch is no longer live, even after a deeper call has reused the same stack addresses. Interior pointers into an array or struct are tracked through the ranges the scope registers. Each thread has its own epochs; a pointer passed to another thread is not tracked.
 
-`--safety=stack` warns when stack use passes 75% of the stack, and counts reads and writes of locals. `--safety=stack-errors` makes the stack warning an error.
+A block ends the epoch of its locals at its closing brace, and a loop or `switch` ends those of the blocks inside it when it exits, so leaving with `break` or `continue` is caught. A `goto` out of a block is not: its locals stay live until the function returns.
 
-| Limit | Detail |
-|---|---|
-| Scope tracking | Locals register under their function, so a read after a nested block ends is not reported ([#264](https://github.com/takeiteasy/cccc/issues/264)) |
+## Stack use
+
+`--safety=stack` warns when stack use passes 75% of the stack. `--safety=stack-errors` makes the warning an error.
 
 ## Control-flow integrity
 

@@ -215,11 +215,12 @@ Pc emit_lta3(VirtualMachine *vm, int rd, long long offset) {
 // when `record` (an address that may outlive the frame) and otherwise drops a
 // stale tag a dead frame left there.
 static Pc emit_lea3_ex(VirtualMachine *vm, int rd, long long offset,
-                       int align_log, bool record) {
+                       int align_log, bool record, int scope) {
     InstrWord word = ENCODE_R(rd) | ((InstrWord)align_log << LEA3_ALIGN_SHIFT);
     if (vm->flags & CCCC_DANGLING_DETECT) {
         emit_word(vm, LEA3R);
-        word |= record ? 0 : LEA3_NO_RECORD;
+        word |= (record ? 0 : LEA3_NO_RECORD) |
+                ((InstrWord)scope << LEA3_SCOPE_SHIFT);
     } else {
         emit_word(vm, LEA3);
     }
@@ -227,11 +228,13 @@ static Pc emit_lea3_ex(VirtualMachine *vm, int rd, long long offset,
     return emit_i64(vm, offset);
 }
 
-// STKTAG: tag [bp+offset, bp+offset+size) with the frame's epoch.
+// STKTAG: tag [bp+offset, bp+offset+size) with the epoch of block `scope`
+// (0 = the frame).
 Pc emit_stktag(VirtualMachine *vm, long long offset, long long size,
-               int align_log) {
+               int align_log, int scope) {
     emit_word(vm, STKTAG);
-    emit_word(vm, (InstrWord)align_log << LEA3_ALIGN_SHIFT);
+    emit_word(vm, ((InstrWord)align_log << LEA3_ALIGN_SHIFT) |
+                      ((InstrWord)scope << LEA3_SCOPE_SHIFT));
     emit_i64(vm, offset);
     return emit_i64(vm, size);
 }
@@ -264,32 +267,36 @@ int local_align_log(Obj *var) {
 }
 
 Pc emit_lea3(VirtualMachine *vm, int rd, long long offset) {
-    return emit_lea3_ex(vm, rd, offset, 0, false);
+    return emit_lea3_ex(vm, rd, offset, 0, false, 0);
 }
 
 // LEA3 for a local Obj's own base address, e.g. `&var`/array-or-struct
 // base materialization. Recorded when the address escapes the function. An
 // escaping array or struct also gets STKTAG, so an interior pointer computed
-// at run time (`&arr[i]`) resolves to this frame. Either one means the frame
-// needs an epoch, which gen_function patches into FRMENT.
+// at run time (`&arr[i]`) resolves to the scope that owns it: the block that
+// declares it when that block has an epoch of its own, else the frame. A
+// frame-scoped one means the frame needs an epoch, which gen_function patches
+// into FRMENT.
 Pc emit_lea3_var(VirtualMachine *vm, int rd, Obj *var) {
     int  align_log = local_align_log(var);
-    Pc   pc = emit_lea3_ex(vm, rd, var->offset, align_log, var->addr_escapes);
+    int  scope     = var->is_local ? obj_attr(var)->scope_depth : 0;
+    Pc   pc = emit_lea3_ex(vm, rd, var->offset, align_log, var->addr_escapes,
+                           scope);
     if (!(vm->flags & CCCC_DANGLING_DETECT) || !var->addr_escapes)
         return pc;
     if (var->ty->kind == TY_ARRAY || var->ty->kind == TY_STRUCT ||
         var->ty->kind == TY_UNION) {
-        emit_stktag(vm, var->offset, var->ty->size, align_log);
-        vm->compiler.frame_has_esc_agg = true;
+        emit_stktag(vm, var->offset, var->ty->size, align_log, scope);
+        vm->compiler.frame_has_esc_agg |= scope == 0;
     } else {
-        vm->compiler.frame_has_esc_scalar = true;
+        vm->compiler.frame_has_esc_scalar |= scope == 0;
     }
     return pc;
 }
 
 Pc emit_lea3_aligned(VirtualMachine *vm, int rd, long long offset,
                      int align_log) {
-    return emit_lea3_ex(vm, rd, offset, align_log, false);
+    return emit_lea3_ex(vm, rd, offset, align_log, false, 0);
 }
 
 // FRMEXIT before a frame is torn down (LEV3 or CALLT) in a function that began
@@ -457,10 +464,10 @@ void emit_wide_op(VirtualMachine *vm, int op) {
 // Allocate a fresh stack slot for a wide _BitInt intermediate result.
 // Returns the bp-relative offset (negative).  words = number of 64-bit words.
 // Wide _BitInt storage is written via a raw pointer (CALLF helper or a
-// WIDE_* opcode), never through STR_LOCAL, so no MARKI/MARKW liveness mark
-// is emitted for it. This is intentional: wide _BitInt is address-based like
-// structs/unions, so the ND_VAR read-side instrumentation guard excludes it
-// (mirroring TY_STRUCT/UNION), keeping both sides symmetric. Fixed in #457.
+// WIDE_* opcode), never through STR_LOCAL, so no MARKI mark is emitted for it.
+// This is intentional: wide _BitInt is address-based like structs/unions, so
+// the ND_VAR read-side CHKI guard excludes it (mirroring TY_STRUCT/UNION),
+// keeping both sides symmetric. Fixed in #457.
 long long alloc_wide_bitint_temp(VirtualMachine *vm, int words) {
     vm->compiler.ent3_extra_stack += words;
     return -(long long)(vm->compiler.ent3_base_stack +

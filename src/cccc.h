@@ -414,13 +414,10 @@ extern "C" {
        XS opcodes (every safety opcode) share one dispatch label, so they cost the -0 loop nothing. */ \
     XS(FRMENT, 1)  /* After ENT3: reserve the canary slot, push the frame epoch */ \
     XS(FRMEXIT, 1) /* Before LEV3/CALLT: check the canary, retire the epoch */    \
-    XS(LEA3R, 3)   /* LEA3 that tags the address with the frame's epoch */        \
-    XS(STKTAG, 5)  /* Tag [bp+off, +size) with the frame's epoch: [align] off size */ \
-    XS(SCOPEIN, 1)  /* Mark a scope's variables live: [scope_id] */               \
-    XS(SCOPEOUT, 1) /* Mark a scope's variables dead: [scope_id] */               \
-    XS(CHKL, 3)     /* Check a variable is live: [offset:i64] [scope_id] */       \
-    XS(MARKR, 2)    /* Count a read of the variable at bp+offset */               \
-    XS(MARKW, 2)    /* Count a write of the variable at bp+offset */                 \
+    XS(LEA3R, 3)   /* LEA3 that tags the address with its scope's epoch */       \
+    XS(STKTAG, 5)  /* Tag [bp+off, +size) with its scope's epoch: [align|scope] off size */ \
+    XS(SCOPEIN, 1)  /* Enter a block with its own epoch: [depth] */               \
+    XS(SCOPEOUT, 1) /* Leave the block at depth, retiring its epoch: [depth] */   \
     XS(CHKI, 2)     /* Fail if the local at bp+offset was never written */        \
     XS(MARKI, 2)    /* Mark the local at bp+offset written */                     \
     XS(CHKT3, 3)    /* Effective-type check, stamp or clear: [rs|mode] size|kind */
@@ -1752,6 +1749,8 @@ typedef struct ObjAttr {
     struct Obj   *cleanup_fn;     // non-NULL: void fn(T*) called at scope exit
                                   // (__attribute__((cleanup)))
     int           cleanup_seq;    // declaration order among cleanup vars
+    int           scope_depth;    // local: depth of the block epoch that tags
+                                  // its address, while codegen is inside it
     CleanupRange *cleanup_ranges; // function: where each handler is owed
     CleanupRange *cleanup_cur;    // cleanup local: its open range in codegen
     int cleanup_fp_retval_offset; // stack offset for float retval save slot
@@ -2789,29 +2788,11 @@ typedef enum {
 /*! @brief The VM heap allocator (src/core/heap_alloc.c). */
 typedef struct HeapAlloc HeapAlloc;
 
-/*! @brief Declaration-level record of one stack variable (--safety=stack). */
-typedef struct StackVarMeta {
-    char     *name;
-    long long bp;     /**< bp of the most recent activation. */
-    long long offset; /**< Offset from bp. */
-    int       scope_id;
-    int       is_alive;
-    int       initialized;
-    long long read_count;
-    long long write_count;
-} StackVarMeta;
-
-/*! @brief The variables declared in one scope, activated by SCOPEIN. */
+/*! @brief The live epochs: a frame's own, and one per block that owns a local whose address escapes. */
 typedef struct {
-    StackVarMeta **v;
-    int            count;
-    int            capacity;
-} ScopeVars;
-
-/*! @brief One live frame's epoch: the dangling-pointer detector's frame identity. */
-typedef struct {
-    long long         **bps;    // bp of each frame that pushed an epoch
+    long long         **bps;    // bp of the frame that pushed each epoch
     unsigned long long *epochs; // parallel: the epoch it was given
+    unsigned char      *depths; // parallel: 0 for the frame, else the block depth
     int                 count;
     int                 capacity;
 } FrameEpochs;
@@ -3970,8 +3951,8 @@ typedef struct Compiler {
     bool frame_has_esc_agg;
     bool frame_has_esc_scalar;
     bool in_union_member_access; // generating a union member access (types)
-    int  scope_id_counter;      // Next scope id (--safety=stack)
-    int  function_scope_id;     // The function being generated
+    int  block_depth;  // Blocks with their own epoch now open (--safety=dangling)
+    int  epoch_blocks; // Blocks with their own epoch emitted so far
     int ent3_base_stack;  // Original stack_size before inlining additions
     int ent3_extra_stack; // Additional scratch stack slots
 
@@ -4300,13 +4281,6 @@ struct VirtualMachine {
     // thread.
     HashMap provenance; // pointer -> ProvenanceInfo (--safety=provenance)
 
-    // --safety=stack: declared variables by (scope, offset), the variables of
-    // each scope, and the activations currently live keyed by bp+offset.
-    HashMap    stack_var_meta;
-    HashMap    stack_var_active;
-    ScopeVars *scope_vars;
-    int        scope_vars_capacity;
-
     // --safety=uninit: stack slots written so far, keyed by address.
     HashMap init_state;
 
@@ -4418,14 +4392,6 @@ void cc_clear_errors(VirtualMachine *vm);
  @param vm The CCCC instance.
 */
 void cc_print_all_errors(VirtualMachine *vm);
-
-/*!
- @brief Print stack instrumentation statistics and report.
- @details Outputs stack usage statistics including high water mark,
-             variable access counts, and scope information. Only useful
-             when stack instrumentation is enabled.
- @param vm The CCCC instance.
-*/
 
 /*!
  @brief Add a directory to the compiler's header search paths.

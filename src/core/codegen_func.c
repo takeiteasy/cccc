@@ -214,13 +214,10 @@ static void gen_function_body(VirtualMachine *vm, Obj *fn) {
         }
     }
 
-    int fn_scope_id                = vm->compiler.scope_id_counter++;
-    vm->compiler.function_scope_id = fn_scope_id;
+    vm->compiler.block_depth = 0;
 
-    // Register all params and locals as debug symbols (and, under
-    // --safety=stack, as tracked variables).
+    // Register all params and locals as debug symbols.
     for (Obj *param = obj_fn(fn)->params; param; param = param->next) {
-        add_stack_var_meta(vm, param->name, param->offset, fn_scope_id);
         add_debug_symbol(vm, param->name, param->offset, param->ty, 1, fn,
                          local_align_log(param));
     }
@@ -233,7 +230,6 @@ static void gen_function_body(VirtualMachine *vm, Obj *fn) {
             }
         bool is_builtin = (var == obj_fn(fn)->va_area) || (var == obj_fn(fn)->alloca_bottom);
         if (!is_param && !is_builtin) {
-            add_stack_var_meta(vm, var->name, var->offset, fn_scope_id);
             add_debug_symbol(vm, var->name, var->offset, var->ty, 1, fn,
                              local_align_log(var));
         }
@@ -265,10 +261,6 @@ static void gen_function_body(VirtualMachine *vm, Obj *fn) {
     if (vm->flags & CCCC_UNINIT_DETECTION)
         for (Obj *param = obj_fn(fn)->params; param; param = param->next)
             emit_marki(vm, param->offset);
-
-    // Mark the function's variables live; parameters arrive in registers.
-    if (vm->flags & CCCC_STACK_INSTR)
-        emit_scopein(vm, fn_scope_id);
 
     // Allocate heap storage for __block variables
     // Each __block variable gets heap allocation of its type's size
@@ -424,8 +416,6 @@ static void gen_function_body(VirtualMachine *vm, Obj *fn) {
     if (strncmp(fn->name, entry_fn, strlen(entry_fn) + 1) == 0) {
         emit_li3(vm, REG_A0, 0);
     }
-    if (vm->flags & CCCC_STACK_INSTR)
-        emit_scopeout(vm, fn_scope_id);
     emit_frame_exit(vm);
     emit_restore_promoted_registers(vm);
     emit(vm, LEV3);

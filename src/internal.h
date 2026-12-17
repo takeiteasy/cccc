@@ -235,6 +235,11 @@ static inline bool obj_is_inline_only(const Obj *fn) {
 // dead frame left there is dropped.
 #define LEA3_NO_RECORD ((InstrWord)(1 << 8))
 
+// LEA3R and STKTAG operand words: the depth of the block whose epoch tags the
+// address (0 = the frame's), above the alignment field.
+#define LEA3_SCOPE_SHIFT 13
+#define MAX_BLOCK_EPOCH_DEPTH 255
+
 // FRMENT operand: flags in the low byte, the spilled parameter count above.
 #define FRMENT_CANARY       ((InstrWord)1)
 #define FRMENT_EPOCH_AGG    ((InstrWord)2)
@@ -246,10 +251,6 @@ static inline bool obj_is_inline_only(const Obj *fn) {
 #define FRMEXIT_CANARY 1
 #define FRMEXIT_EPOCH  2
 #define FRMEXIT_CFI    4
-
-static inline long long stack_var_meta_key(int scope_id, long long offset) {
-    return ((long long)scope_id << 32) ^ (offset & 0xFFFFFFFFLL);
-}
 
 static inline long long cc_align_up_ll(long long v, long long a) {
     return (v + a - 1) & ~(a - 1);
