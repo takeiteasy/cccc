@@ -32,14 +32,14 @@ The VM is up to 2.4x slower than Lua (1.5x on the geometric mean; level on `mand
 
 A native build hands the program to a host compiler and runs at native speed.
 
-## Safety levels
+## Safety checks
 
-`-0` runs the same bytecode as a build without safety. Seconds for one run of a release-built `cccc`, Apple M1:
+Seconds for one run of a release-built `cccc`, Apple M1. The first column has no `--safety`; the last turns on `bounds`, `uaf`, `types` and `dangling` together:
 
-| Benchmark | `-0` | `-1` | `-2` | `-3` |
-|---|---|---|---|---|
-| fib | 0.12 | 0.19 | 0.35 | 0.42 |
-| sieve | 0.45 | 1.87 | 3.80 | 6.23 |
+| Benchmark | none | `overflow` | `bounds` | `uaf` | `types` | `dangling` | all four |
+|---|---|---|---|---|---|---|---|
+| fib | 0.12 | 0.16 | 0.15 | 0.15 | 0.15 | 0.18 | 0.18 |
+| sieve | 0.45 | 1.84 | 2.29 | 1.81 | 1.91 | 1.90 | 2.61 |
 
 Array-heavy code pays most: the checks turn off the fused indexed loads and promoted locals the VM otherwise uses ([safety.md](safety.md)).
 
