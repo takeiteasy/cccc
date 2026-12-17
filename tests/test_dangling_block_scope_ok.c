@@ -93,5 +93,34 @@ int main(void) {
         if (*b != 9)
             return 4;
     }
+    // A computed goto to a label in an enclosing block keeps that block's
+    // locals while another label sits in a sibling block; a label passed by
+    // falling through retires nothing.
+    {
+        int keep = 6;
+        int *k   = &keep;
+        void *to = &&back;
+        {
+            int gone = 1;
+            int *g   = &gone;
+            if (*g == 1)
+                goto *to;
+        }
+        {
+            int other = 2;
+            int *o    = &other;
+        sib:
+            if (*o != 2)
+                return 5;
+        }
+    back:
+        if (*k != 6)
+            return 6;
+        goto sib2;
+        {
+        sib2:
+            keep += 0;
+        }
+    }
     return 42;
 }

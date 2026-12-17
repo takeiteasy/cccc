@@ -18,6 +18,7 @@
 */
 
 #include "./codegen_internal.h"
+#include <limits.h>
 
 // ========== Statement Generation ==========
 
@@ -167,6 +168,11 @@ struct EpochScope {
     int         depth;
 };
 
+typedef struct {
+    const char *name; // unique_label
+    EpochScope *scope;
+} EpochLabel;
+
 // A function's epoch blocks and, for each label, the ones around it, so a goto
 // retires the epochs of the blocks it leaves.
 typedef struct EpochScan {
@@ -176,6 +182,8 @@ typedef struct EpochScan {
     int               count, cap;
     HashMap           blocks; // Node * -> EpochScope *
     HashMap           labels; // unique_label -> EpochScope *
+    EpochLabel       *label_list; // the same, in order, for a computed goto
+    int               nlabels, label_cap;
     EpochScope       *open;   // innermost scope being generated
     bool              mismatch;
 } EpochScan;
@@ -207,6 +215,16 @@ static void epoch_scan_walk(VirtualMachine *vm, EpochScan *s, Node *node,
             hashmap_put_int(&s->blocks, (long long)(intptr_t)node, inner);
         } else if (node->kind == ND_LABEL && node_ctl(node)->unique_label) {
             hashmap_put_borrowed(&s->labels, node_ctl(node)->unique_label, cur);
+            if (s->nlabels == s->label_cap) {
+                s->label_cap  = s->label_cap ? s->label_cap * 2 : 8;
+                s->label_list = realloc(s->label_list,
+                                        (size_t)s->label_cap *
+                                            sizeof *s->label_list);
+                if (!s->label_list)
+                    error("out of memory");
+            }
+            s->label_list[s->nlabels++] =
+                (EpochLabel){node_ctl(node)->unique_label, cur};
         }
         epoch_scan_walk(vm, s, node->lhs, inner);
         epoch_scan_walk(vm, s, node->rhs, inner);
@@ -248,21 +266,17 @@ void epoch_scan_end(VirtualMachine *vm) {
     for (int i = 0; i < s->count; i++)
         free(s->scopes[i]);
     free(s->scopes);
+    free(s->label_list);
     hashmap_deinit(&s->blocks);
     hashmap_deinit_borrowed(&s->labels);
     free(s);
 }
 
-// A goto to a label in another block leaves the epoch blocks around it that
-// do not also surround the label.
-static void retire_epochs_for_goto(VirtualMachine *vm, Node *go) {
-    EpochScan *s = g_epoch;
-    if (!s || s->mismatch)
-        return;
-    EpochScope *to = hashmap_get(&s->labels, node_ctl(go)->unique_label);
-    if (!to)
-        return;
-    EpochScope *a = s->open, *b = to;
+// The depth from which a jump out of the open block to a label in `to` retires
+// epochs, or 0 when it leaves none: the blocks around the open point that do
+// not also surround the label.
+static int goto_retire_from(EpochScope *open, EpochScope *to) {
+    EpochScope *a = open, *b = to;
     while (a->depth > b->depth)
         a = a->parent;
     while (b->depth > a->depth)
@@ -271,8 +285,50 @@ static void retire_epochs_for_goto(VirtualMachine *vm, Node *go) {
         a = a->parent;
         b = b->parent;
     }
-    if (s->open->depth > a->depth)
-        emit_scopeout(vm, a->depth + 1);
+    return open->depth > a->depth ? a->depth + 1 : 0;
+}
+
+static void retire_epochs_for_goto(VirtualMachine *vm, Node *go) {
+    EpochScan *s = g_epoch;
+    if (!s || s->mismatch)
+        return;
+    EpochScope *to = hashmap_get(&s->labels, node_ctl(go)->unique_label);
+    int         from = to ? goto_retire_from(s->open, to) : 0;
+    if (from)
+        emit_scopeout(vm, from);
+}
+
+// `goto *p` may reach any label of the function: retire what every target
+// leaves, then compare `p` with each label that leaves more.
+static void retire_epochs_for_computed_goto(VirtualMachine *vm, int r_target) {
+    EpochScan *s = g_epoch;
+    if (!s || s->mismatch || !s->nlabels)
+        return;
+    int common = 0; // 0 once any label leaves nothing
+    for (int i = 0; i < s->nlabels; i++) {
+        int from = goto_retire_from(s->open, s->label_list[i].scope);
+        if (!from) {
+            common = 0;
+            break;
+        }
+        if (from > common)
+            common = from;
+    }
+    if (common)
+        emit_scopeout(vm, common);
+    int r_label = alloc_temp_reg();
+    for (int i = 0; i < s->nlabels; i++) {
+        int from = goto_retire_from(s->open, s->label_list[i].scope);
+        if (!from || from >= (common ? common : INT_MAX))
+            continue;
+        Pc loc = emit_lta3(vm, r_label, 0);
+        add_label_patch((char *)s->label_list[i].name, loc, true);
+        emit_rrr(vm, SNE3, r_label, r_target, r_label);
+        Pc skip = emit_jnz3(vm, r_label);
+        emit_scopeout(vm, from);
+        vm->text_seg[skip] = vm->text_ptr + 1;
+    }
+    free_temp_reg(r_label);
 }
 
 // --safety=dangling: a block that declares a local whose address escapes gets
@@ -860,10 +916,6 @@ static void gen_stmt_inner(VirtualMachine *vm, Node *node) {
                           "internal error: label '%s' was never resolved",
                           node_ctl(node)->label ? node_ctl(node)->label : "?");
             define_label(vm, node_ctl(node)->unique_label);
-            // A computed goto leaves blocks too: retire what lies below the
-            // label's own block.
-            if (vm->flags & CCCC_DANGLING_DETECT)
-                emit_scopeout(vm, vm->compiler.block_depth + 1);
             gen_stmt(vm, node->lhs);
             return;
 
@@ -885,6 +937,7 @@ static void gen_stmt_inner(VirtualMachine *vm, Node *node) {
             reset_temp_regs();
             int r_target = alloc_temp_reg();
             gen_expr(vm, node->lhs, r_target);
+            retire_epochs_for_computed_goto(vm, r_target);
             // Emit JMPI - jump indirect to address in register
             emit(vm, JMPI);
             emit_word(vm, ENCODE_R(r_target));
