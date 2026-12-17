@@ -33,6 +33,9 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#ifdef __linux__
+#include <sys/syscall.h>
+#endif
 #include <unistd.h>
 
 static char cccc[PATH_MAX];
@@ -122,6 +125,56 @@ static const char probe_src[] =
     "}\n"
     "gen();\n"
     "int main(void) { return result(); }\n";
+
+// Runtime probe that declares the libc calls itself and runs them with -lc,
+// since the guest has no socket or syscall of its own. Returns 64 plus bits:
+// 1 bound an inet socket, 2 could not make an AF_UNIX socket. Linux: 4 opened
+// a file outside the allowed directories with a raw syscall, 8 created one,
+// 16 io_uring_setup succeeded, 32 made an inet socket through the x32 ABI.
+static void build_net_probe(char *out, size_t size, const char *secret,
+                            const char *outside) {
+#ifdef __APPLE__
+    const char *addr = "16, 2, 0, 0, 127, 0, 0, 1";
+#else
+    const char *addr = "2, 0, 0, 0, 127, 0, 0, 1";
+#endif
+    int n = snprintf(out, size,
+                     "extern int socket(int, int, int);\n"
+                     "extern int bind(int, const void *, unsigned);\n"
+                     "extern int close(int);\n"
+                     "int main(void) {\n"
+                     "    int r = 64;\n"
+                     "    unsigned char a[16] = {%s};\n"
+                     "    int fd = socket(2, 1, 0);\n"
+                     "    if (fd >= 0) {\n"
+                     "        if (bind(fd, a, 16) == 0) r |= 1;\n"
+                     "        close(fd);\n"
+                     "    }\n"
+                     "    fd = socket(1, 1, 0);\n"
+                     "    if (fd < 0) r |= 2; else close(fd);\n",
+                     addr);
+#ifdef __linux__
+#ifdef __x86_64__
+    long x32_socket = 0x40000000L | SYS_socket;
+#else
+    long x32_socket = -1;
+#endif
+    n += snprintf(
+        out + n, size - (size_t)n,
+        "    extern long syscall(long, ...);\n"
+        "    char params[128] = {0};\n"
+        "    if (syscall(%ldL, -100L, \"%s/key\", 0L) >= 0) r |= 4;\n"
+        "    if (syscall(%ldL, -100L, \"%s/raw\", 0x41L, 0600L) >= 0) r |= 8;\n"
+        "    if (syscall(%ldL, 1L, params) >= 0) r |= 16;\n"
+        "    if (%ldL >= 0 && syscall(%ldL, 2L, 1L, 0L) >= 0) r |= 32;\n",
+        (long)SYS_openat, secret, (long)SYS_openat, outside,
+        (long)SYS_io_uring_setup, x32_socket, x32_socket);
+#else
+    (void)secret;
+    (void)outside;
+#endif
+    snprintf(out + n, size - (size_t)n, "    return r;\n}\n");
+}
 
 int main(void) {
     alarm(120);
@@ -359,6 +412,40 @@ int main(void) {
         break;
     }
 #endif
+
+    // The libc calls the guest cannot make itself, declared as externs and
+    // bound with -lc, meet the same network and file rules.
+    {
+        char net_src[4096], net_c[PATH_MAX], raw[PATH_MAX + 8];
+        build_net_probe(net_src, sizeof net_src, secret, outside);
+        snprintf(net_c, sizeof net_c, "%s/net.c", indir);
+        write_file(net_c, net_src);
+        snprintf(raw, sizeof raw, "%s/raw", outside);
+#ifdef __linux__
+        int open_bits = 64 | 1 | 4 | 8;
+#else
+        int open_bits = 64 | 1;
+#endif
+        int open_rc = run("%s run -lc %s >/dev/null 2>&1", cccc, net_c);
+        unlink(raw);
+        if ((open_rc & open_bits) != open_bits) {
+            printf("SKIP: sandbox network probe (unconfined probe exited %d)\n",
+                   open_rc);
+        } else {
+            int box_rc =
+                run("%s run --sandbox -lc %s >/dev/null 2>&1", cccc, net_c);
+            unlink(raw);
+            if (box_rc != 64) {
+                fprintf(stderr,
+                        "FAIL: sandboxed network probe exited %d, expected 64 "
+                        "(unconfined %d)\n",
+                        box_rc, open_rc);
+                failed = 1;
+            } else {
+                printf("PASS: sandbox network probe\n");
+            }
+        }
+    }
 
     if (run("%s run --sandbox --allow-url %s/ok.c >/dev/null 2>&1", cccc, indir) ==
         42) {
