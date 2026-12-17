@@ -30,7 +30,7 @@ A function compiled under `stack-canaries`, `dangling`, `stack`, `uninit` or `cf
 | `FRMEXIT` | Checks the canary, retires the frame's epoch and its blocks', compares the return address with the CFI entry |
 | `LEA3R` | `LEA3` that tags the address with the epoch of the scope that owns the local, or drops a stale tag |
 | `STKTAG` | Tags a local aggregate's address range with that epoch |
-| `SCOPEIN`, `SCOPEOUT` | Open and close a block's own epoch under `dangling`, for a block that declares a local whose address escapes |
+| `SCOPEIN`, `SCOPEOUT` | Open and close a block's own epoch under `dangling`, for a block that declares a local whose address escapes; also emitted before a `goto` that leaves epoch blocks and after each label |
 | `CHKI`, `MARKI` | Read check and write mark for `uninit` |
 
 The `FRMENT` operand holds flag bits (canary, epoch for aggregates, epoch for scalars, CFI) and the spilled parameter count above bit 8. `FRMEXIT` holds canary, epoch and CFI bits. `LEA3R` and `STKTAG` carry the depth of the owning block above bit 13 (0 is the frame); `SCOPEIN` and `SCOPEOUT` take that depth, and `SCOPEIN` first retires any epoch at that depth or deeper left by a jump out of an earlier visit.

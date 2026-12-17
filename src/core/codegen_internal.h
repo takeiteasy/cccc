@@ -344,6 +344,8 @@ void gen_complex_expr(VirtualMachine *vm, Node *node, int real_reg,
 void gen_cond_expr(VirtualMachine *vm, Node *node, int dest_reg);
 void gen_expr(VirtualMachine *vm, Node *node, int dest_reg);
 void gen_stmt(VirtualMachine *vm, Node *node);
+void epoch_scan_begin(VirtualMachine *vm, Node *body);
+void epoch_scan_end(VirtualMachine *vm);
 void gen_complex_arg_ptr(VirtualMachine *vm, Node *arg, int addr_reg);
 void emit_complex_store(VirtualMachine *vm, Type *ty, int real_reg,
                         int imag_reg, int addr_reg);

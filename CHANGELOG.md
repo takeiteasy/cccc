@@ -7,7 +7,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
-- Added: `--safety=dangling` reports a pointer to a block's local used after the block ends (`p = &x;` inside `{ }`, `*p` after it), including when the block is left with `break` or `continue`. A `goto` out of a block is not caught until the function returns.
+- Added: `--safety=dangling` reports a pointer to a block's local used after the block ends (`p = &x;` inside `{ }`, `*p` after it), including when the block is left with `break`, `continue` or `goto`.
 
 - Removed: `--safety=stack` no longer tracks local variable liveness or counts local reads and writes; it keeps the 75% stack-use warning (`stack-errors` makes it an error). Use `--safety=dangling` for use after scope.
 

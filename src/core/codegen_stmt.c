@@ -147,21 +147,151 @@ static void set_epoch_var_depth(VirtualMachine *vm, Obj *v, int *depth) {
         obj_attr_mut(vm, v)->scope_depth = *depth;
 }
 
+// A block that declares an escaping local has an epoch of its own; `depth` is
+// the number of such blocks open around it.
+static bool block_owns_epoch(VirtualMachine *vm, Node *block, int depth) {
+    if (depth >= MAX_BLOCK_EPOCH_DEPTH || block->is_decl_group ||
+        !vm->compiler.current_fn ||
+        block == obj_fn(vm->compiler.current_fn)->body)
+        return false;
+    int owned = 0;
+    block_decl_vars(vm, block, count_epoch_var, &owned);
+    return owned > 0;
+}
+
+// The epoch blocks around a point of the function being generated, innermost
+// first; `depth` is the block's own depth.
+typedef struct EpochScope EpochScope;
+struct EpochScope {
+    EpochScope *parent;
+    int         depth;
+};
+
+// A function's epoch blocks and, for each label, the ones around it, so a goto
+// retires the epochs of the blocks it leaves.
+typedef struct EpochScan {
+    struct EpochScan *prev;
+    EpochScope        root; // outside every epoch block
+    EpochScope      **scopes;
+    int               count, cap;
+    HashMap           blocks; // Node * -> EpochScope *
+    HashMap           labels; // unique_label -> EpochScope *
+    EpochScope       *open;   // innermost scope being generated
+    bool              mismatch;
+} EpochScan;
+
+static EpochScan *g_epoch;
+
+static EpochScope *epoch_scope_new(EpochScan *s, EpochScope *parent) {
+    if (s->count == s->cap) {
+        s->cap    = s->cap ? s->cap * 2 : 8;
+        s->scopes = realloc(s->scopes, (size_t)s->cap * sizeof *s->scopes);
+        if (!s->scopes)
+            error("out of memory");
+    }
+    EpochScope *sc = calloc(1, sizeof *sc);
+    if (!sc)
+        error("out of memory");
+    sc->parent = parent;
+    sc->depth  = parent->depth + 1;
+    return s->scopes[s->count++] = sc;
+}
+
+// Walks every node under `node`; the `next` chain is iterated, not recursed on.
+static void epoch_scan_walk(VirtualMachine *vm, EpochScan *s, Node *node,
+                            EpochScope *cur) {
+    for (; node; node = node->next) {
+        EpochScope *inner = cur;
+        if (node->kind == ND_BLOCK && block_owns_epoch(vm, node, cur->depth)) {
+            inner = epoch_scope_new(s, cur);
+            hashmap_put_int(&s->blocks, (long long)(intptr_t)node, inner);
+        } else if (node->kind == ND_LABEL && node_ctl(node)->unique_label) {
+            hashmap_put_borrowed(&s->labels, node_ctl(node)->unique_label, cur);
+        }
+        epoch_scan_walk(vm, s, node->lhs, inner);
+        epoch_scan_walk(vm, s, node->rhs, inner);
+        epoch_scan_walk(vm, s, node_ctl(node)->cond, inner);
+        epoch_scan_walk(vm, s, node_ctl(node)->then, inner);
+        epoch_scan_walk(vm, s, node_ctl(node)->els, inner);
+        epoch_scan_walk(vm, s, node_ctl(node)->init, inner);
+        epoch_scan_walk(vm, s, node_ctl(node)->inc, inner);
+        epoch_scan_walk(vm, s, node->body, inner);
+        epoch_scan_walk(vm, s, node_atom(node)->cas_addr, inner);
+        epoch_scan_walk(vm, s, node_atom(node)->cas_old, inner);
+        epoch_scan_walk(vm, s, node_atom(node)->cas_new, inner);
+        epoch_scan_walk(vm, s, node_atom(node)->atomic_expr, inner);
+        epoch_scan_walk(vm, s, node_misc(node)->va_ap, inner);
+        epoch_scan_walk(vm, s, node_misc(node)->va_src, inner);
+        for (Node *a = node->args; a; a = a->next)
+            epoch_scan_walk(vm, s, a, inner);
+    }
+}
+
+// Call before generating a function's body, and epoch_scan_end after it.
+void epoch_scan_begin(VirtualMachine *vm, Node *body) {
+    if (!(vm->flags & CCCC_DANGLING_DETECT))
+        return;
+    EpochScan *s = calloc(1, sizeof *s);
+    if (!s)
+        error("out of memory");
+    s->prev = g_epoch;
+    s->open = &s->root;
+    epoch_scan_walk(vm, s, body, &s->root);
+    g_epoch = s;
+}
+
+void epoch_scan_end(VirtualMachine *vm) {
+    if (!(vm->flags & CCCC_DANGLING_DETECT) || !g_epoch)
+        return;
+    EpochScan *s = g_epoch;
+    g_epoch      = s->prev;
+    for (int i = 0; i < s->count; i++)
+        free(s->scopes[i]);
+    free(s->scopes);
+    hashmap_deinit(&s->blocks);
+    hashmap_deinit_borrowed(&s->labels);
+    free(s);
+}
+
+// A goto to a label in another block leaves the epoch blocks around it that
+// do not also surround the label.
+static void retire_epochs_for_goto(VirtualMachine *vm, Node *go) {
+    EpochScan *s = g_epoch;
+    if (!s || s->mismatch)
+        return;
+    EpochScope *to = hashmap_get(&s->labels, node_ctl(go)->unique_label);
+    if (!to)
+        return;
+    EpochScope *a = s->open, *b = to;
+    while (a->depth > b->depth)
+        a = a->parent;
+    while (b->depth > a->depth)
+        b = b->parent;
+    while (a != b) {
+        a = a->parent;
+        b = b->parent;
+    }
+    if (s->open->depth > a->depth)
+        emit_scopeout(vm, a->depth + 1);
+}
+
 // --safety=dangling: a block that declares a local whose address escapes gets
 // an epoch of its own, so a pointer to the local is dangling once the block
 // ends. Returns the block's depth, or 0 when it has no epoch.
 static int enter_block_epoch(VirtualMachine *vm, Node *block) {
     if (!(vm->flags & CCCC_DANGLING_DETECT) ||
-        vm->compiler.block_depth >= MAX_BLOCK_EPOCH_DEPTH ||
-        block->is_decl_group || !vm->compiler.current_fn ||
-        block == obj_fn(vm->compiler.current_fn)->body)
-        return 0;
-    int owned = 0;
-    block_decl_vars(vm, block, count_epoch_var, &owned);
-    if (!owned)
+        !block_owns_epoch(vm, block, vm->compiler.block_depth))
         return 0;
     int depth = ++vm->compiler.block_depth;
     vm->compiler.epoch_blocks++;
+    if (g_epoch) {
+        EpochScope *sc = hashmap_get_int(&g_epoch->blocks,
+                                         (long long)(intptr_t)block);
+        if (sc && sc->parent == g_epoch->open && sc->depth == depth)
+            g_epoch->open = sc;
+        else
+            g_epoch->mismatch = true;
+    }
     block_decl_vars(vm, block, set_epoch_var_depth, &depth);
     emit_scopein(vm, depth);
     return depth;
@@ -172,14 +302,14 @@ static void leave_block_epoch(VirtualMachine *vm, Node *block, int depth) {
     emit_scopeout(vm, depth);
     block_decl_vars(vm, block, set_epoch_var_depth, &none);
     vm->compiler.block_depth--;
+    if (g_epoch && g_epoch->open->parent)
+        g_epoch->open = g_epoch->open->parent;
 }
 
 static void gen_stmt_inner(VirtualMachine *vm, Node *node);
 
 // A loop or switch can be left by break or continue past the SCOPEOUT of a
 // block inside it, so its exit retires them.
-// TODO: a goto out of a block is not retired until the function returns; retire
-// at the label (#276)
 void gen_stmt(VirtualMachine *vm, Node *node) {
     int depth  = vm->compiler.block_depth;
     int opened = vm->compiler.epoch_blocks;
@@ -712,6 +842,7 @@ static void gen_stmt_inner(VirtualMachine *vm, Node *node) {
             if (g_cleanup_scope)
                 emit_cleanups_to_depth(vm, node_ctl(node)->cleanup_target_depth,
                                        node_ctl(node)->cleanup_seq_limit);
+            retire_epochs_for_goto(vm, node);
             emit(vm, JMP);
             Pc patch            = emit_word_ptr(vm);
             vm->text_seg[patch] = 0;
@@ -729,6 +860,10 @@ static void gen_stmt_inner(VirtualMachine *vm, Node *node) {
                           "internal error: label '%s' was never resolved",
                           node_ctl(node)->label ? node_ctl(node)->label : "?");
             define_label(vm, node_ctl(node)->unique_label);
+            // A computed goto leaves blocks too: retire what lies below the
+            // label's own block.
+            if (vm->flags & CCCC_DANGLING_DETECT)
+                emit_scopeout(vm, vm->compiler.block_depth + 1);
             gen_stmt(vm, node->lhs);
             return;
 

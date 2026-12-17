@@ -42,7 +42,9 @@ int main(void) {
 
 A pointer to a local that may outlive its scope is tagged with the scope's epoch: the frame's, or the block's when the block declares the local. The check fails when that epoch is no longer live, even after a deeper call has reused the same stack addresses. Interior pointers into an array or struct are tracked through the ranges the scope registers. Each thread has its own epochs; a pointer passed to another thread is not tracked.
 
-A block ends the epoch of its locals at its closing brace, and a loop or `switch` ends those of the blocks inside it when it exits, so leaving with `break` or `continue` is caught. A `goto` out of a block is not: its locals stay live until the function returns.
+A block ends the epoch of its locals at its closing brace, and a loop or `switch` ends those of the blocks inside it when it exits, so leaving with `break` or `continue` is caught. A `goto` ends the epochs of the blocks it leaves, so a pointer saved in them is reported after the jump.
+
+A computed `goto *p` ends the blocks below its target label, but cannot end a sibling block it leaves at the same depth; a pointer saved there goes unreported.
 
 ## Stack use
 

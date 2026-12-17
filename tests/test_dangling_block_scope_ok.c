@@ -67,5 +67,31 @@ int main(void) {
         g  = 5;
         n += *gp;
     }
-    return n == 5 && *outer == sum ? 42 : 3;
+    if (n != 5 || *outer != sum)
+        return 3;
+
+    // A goto from depth 2 to a label at depth 1 keeps the depth-1 block's
+    // locals; a backward goto re-enters a block.
+    {
+        int base = 4;
+        int *b   = &base;
+        int again = 0;
+    top:
+        {
+            int mid = 3;
+            int *m  = &mid;
+            {
+                int deep = 2;
+                int *d   = &deep;
+                if (again++ < 2)
+                    goto top;
+                base += *d + *m;
+                goto fin;
+            }
+        }
+    fin:
+        if (*b != 9)
+            return 4;
+    }
+    return 42;
 }

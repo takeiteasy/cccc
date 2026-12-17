@@ -384,7 +384,9 @@ static void gen_function_body(VirtualMachine *vm, Obj *fn) {
     emit_save_promoted_registers(vm);
 
     // Generate function body
+    epoch_scan_begin(vm, obj_fn(fn)->body);
     gen_stmt(vm, obj_fn(fn)->body);
+    epoch_scan_end(vm);
 
     // Patch ENT3 stack size if scratch temporaries were allocated
     if (vm->compiler.ent3_extra_stack > 0) {
