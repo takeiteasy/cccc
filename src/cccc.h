@@ -2824,7 +2824,8 @@ typedef struct {
     int         capacity;
 } ShadowStack;
 
-/*! @brief Stack address ranges tagged by STKTAG, kept after their frame dies. */
+/*! @brief Stack address ranges tagged by STKTAG, kept after their frame dies.
+ *  Sorted by `lo` and disjoint: a later range replaces what it overlaps. */
 typedef struct {
     struct {
         long long          lo, hi; // [lo, hi)

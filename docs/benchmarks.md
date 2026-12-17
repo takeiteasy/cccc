@@ -43,6 +43,15 @@ A native build hands the program to a host compiler and runs at native speed.
 
 Array-heavy code pays most: the checks turn off the fused indexed loads and promoted locals the VM otherwise uses ([safety.md](safety.md)).
 
+## Dangling-pointer checks
+
+`--safety=dangling` finds the frame behind an interior pointer (`&a[i]`) with one binary search over the ranges frames have tagged, so a check costs the same however many ranges a program has tagged. Seconds for one run of a release-built `cccc` with `--safety=dangling`, Apple M1, median of 3:
+
+| Workload | Seconds |
+|---|---|
+| Recursion 2,000 deep with an escaping array and an interior dereference per level, 200 times | 0.45 |
+| 1.3 million interior dereferences with 2,000 tagged ranges retained | 0.28 |
+
 ## Compile time
 
 Seconds to compile and run `int f(int x) { return x + x + ... + x; }`, a release-built `cccc`, Apple M1:

@@ -209,56 +209,88 @@ static int cc_op_LEA3R(VirtualMachine *vm) {
 }
 
 // Retained stack address ranges. Stack addresses are reused across frames, so
-// a range is kept after its frame dies; only an exact repeat of [lo, hi) is
-// refreshed in place.
+// a range is kept after its frame dies. Ranges are disjoint and sorted: the
+// newest range wins where two overlap, because a live frame's locals never
+// overlap a deeper, newer frame's.
 static void stack_interval_insert(VirtualMachine *vm, long long lo,
                                   long long hi, unsigned long long epoch) {
+    if (hi <= lo)
+        return;
     StackIntervals *si = &vm->stack_intervals;
-    for (int i = 0; i < si->count; i++) {
-        if (si->iv[i].lo == lo && si->iv[i].hi == hi) {
-            si->iv[i].epoch = epoch;
-            return;
-        }
+    typedef typeof(*si->iv) Iv;
+
+    // [first, last) overlaps [lo, hi): first is the first range ending past lo,
+    // last the first starting at or after hi.
+    int first = 0;
+    for (int b = si->count; first < b;) {
+        int m = first + (b - first) / 2;
+        if (si->iv[m].hi > lo)
+            b = m;
+        else
+            first = m + 1;
     }
-    if (si->count == si->capacity) {
-        int   cap = si->capacity ? si->capacity * 2 : 64;
+    int last = first;
+    for (int b = si->count; last < b;) {
+        int m = last + (b - last) / 2;
+        if (si->iv[m].lo >= hi)
+            b = m;
+        else
+            last = m + 1;
+    }
+
+    if (last == first + 1 && si->iv[first].lo == lo && si->iv[first].hi == hi) {
+        si->iv[first].epoch = epoch; // an exact repeat, the hot-loop case
+        return;
+    }
+
+    Iv left = {0}, right = {0};
+    bool has_left  = first < last && si->iv[first].lo < lo;
+    bool has_right = first < last && si->iv[last - 1].hi > hi;
+    if (has_left)
+        left = (Iv){si->iv[first].lo, lo, si->iv[first].epoch};
+    if (has_right)
+        right = (Iv){hi, si->iv[last - 1].hi, si->iv[last - 1].epoch};
+
+    int removed = last - first;
+    int added   = 1 + has_left + has_right;
+    int need    = si->count - removed + added;
+    if (need > si->capacity) {
+        int cap = si->capacity ? si->capacity : 64;
+        while (cap < need)
+            cap *= 2;
         void *niv = realloc(si->iv, (size_t)cap * sizeof *si->iv);
         if (!niv)
             return; // untracked range: falls back to the range check
         si->iv       = niv;
         si->capacity = cap;
     }
-    si->iv[si->count].lo    = lo;
-    si->iv[si->count].hi    = hi;
-    si->iv[si->count].epoch = epoch;
-    si->count++;
+    memmove(si->iv + first + added, si->iv + last,
+            (size_t)(si->count - last) * sizeof *si->iv);
+    int at = first;
+    if (has_left)
+        si->iv[at++] = left;
+    si->iv[at++] = (Iv){lo, hi, epoch};
+    if (has_right)
+        si->iv[at++] = right;
+    si->count = need;
 }
 
-// The epoch of the range holding `ptr`. A live frame's range wins over a dead
-// sibling's that overlaps it; with no live range, the newest dead one answers.
-// TODO: linear scan over every retained range; an interval tree if a hot loop
-// retains many (#263).
+// The epoch of the range holding `ptr`.
 static bool stack_interval_stab(VirtualMachine *vm, long long ptr,
                                 unsigned long long *out_epoch) {
-    bool               found = false, found_live = false;
-    unsigned long long best = 0, best_live = 0;
-    for (int i = 0; i < vm->stack_intervals.count; i++) {
-        if (ptr < vm->stack_intervals.iv[i].lo ||
-            ptr >= vm->stack_intervals.iv[i].hi)
-            continue;
-        unsigned long long epoch = vm->stack_intervals.iv[i].epoch;
-        if (!found || epoch > best) {
-            best  = epoch;
-            found = true;
-        }
-        if (hashmap_get_int(&vm->live_epochs, (long long)epoch) &&
-            (!found_live || epoch > best_live)) {
-            best_live  = epoch;
-            found_live = true;
-        }
+    const StackIntervals *si = &vm->stack_intervals;
+    int                   a = 0, b = si->count;
+    while (a < b) { // first range ending past ptr
+        int m = a + (b - a) / 2;
+        if (si->iv[m].hi > ptr)
+            b = m;
+        else
+            a = m + 1;
     }
-    *out_epoch = found_live ? best_live : best;
-    return found;
+    if (a == si->count || si->iv[a].lo > ptr)
+        return false;
+    *out_epoch = si->iv[a].epoch;
+    return true;
 }
 
 // STKTAG: tag an escaping aggregate's extent with the frame's epoch so an

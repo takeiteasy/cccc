@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Changed: `--safety=dangling` finds the frame behind an interior pointer with a binary search, so its cost no longer grows with the number of stack ranges a program has tagged.
+
 - Changed: `[[cccc::test]]` functions are left out of native, `-c`, `-S`, `--emit=lowered` and `--emit=expanded` output; only the `--testing --native` harness contains them. `--no-emit-tests` is removed.
 
 - Changed: `--testing` (`-t`) runs the `[[cccc::test]]` functions, and there is no `test` subcommand. Next to a compile, `run`, `debug` or `build` it is a gate: the suite runs first and the mode starts only if every test passes (`cccc --testing app.c -o app`, `cccc build --testing build.c`). `--native`, `--test=`, `--test-suite=`, `--list-tests`, `--fail-fast`, `--test-timeout=` and `--test-format=` need `--testing`.
