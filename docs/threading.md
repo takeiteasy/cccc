@@ -120,9 +120,9 @@ still race in a native build. Build the native output with
 
 - A thread that spins without calling anything that blocks hangs in the VM; see [Spinning](#spinning).
 
-[^1]: The host's own `<threads.h>` is never used: Darwin has none, and glibc's
-    error codes differ from CCCC's. `call_once` is a real function on both back
-    ends. See [Serialized-output divergences](native-differences.md#behaviour-differences).
+[^1]: The host's own `<threads.h>` is never used: Darwin has none. The
+    status codes are CCCC's own, the same on both back ends. `call_once` is a
+    real function on both back ends. See [Serialized-output divergences](native-differences.md#behaviour-differences).
 [^2]: An explicit `thrd_exit()` on the main thread does run them.
 [^3]: Signal handlers run on a VM thread at a safe point in the dispatch loop.
     They never start a guest-visible thread.

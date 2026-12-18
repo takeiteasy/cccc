@@ -57,7 +57,7 @@ Hooks and passes first, since everything else registers through them. The compti
 | 13 | Build as a library | [#34](https://github.com/takeiteasy/cccc/issues/34) | Done ([PLAN-m1-step13.md](PLAN-m1-step13.md)): `@build` factories, a plain `main` entry, build options as words after the file, `TestStep`; `--build` is gone. Test mode stays in core |
 | 14 | Test suite rewrite | [#35](https://github.com/takeiteasy/cccc/issues/35) | |
 | 15 | Threading rework | [#36](https://github.com/takeiteasy/cccc/issues/36) | Done ([PLAN-m1-step15.md](PLAN-m1-step15.md)): `threads.c` is the C11 runtime, mutex, `call_once` and handle fixes, the `SigSlot` flag and mask code is gone and handler state is per thread |
-| 16 | Header rewrite | [#37](https://github.com/takeiteasy/cccc/issues/37) | |
+| 16 | Header rewrite | [#37](https://github.com/takeiteasy/cccc/issues/37) | Done ([PLAN-m1-step16.md](PLAN-m1-step16.md)): C23-only `errno.h`/`signal.h`, host-sized `fpos_t`/`lconv`/stdint fast types, complete `inttypes.h`, no `#include_next` hand-offs |
 | 17 | Header split | [#77](https://github.com/takeiteasy/cccc/issues/77) | `cccc.h` becomes the public umbrella; `internal.h` split and removed; tooling state leaves `VirtualMachine`/`Compiler` |
 | 18 | Embeddable core | [#78](https://github.com/takeiteasy/cccc/issues/78) | Library target, include-direction check, `examples/embed/`; the serializer stays in core |
 | 19 | Minimal builds | [#79](https://github.com/takeiteasy/cccc/issues/79) | Build-time options for leaving optional parts out (serializer, VM safety, ...) |
@@ -109,8 +109,8 @@ m0 only deletes. Gaps found while cutting are recorded here instead of being fil
 | `-E` re-spelling | Kept in a reduced form (cccc attributes dropped, standard ones follow `--std`, the rest print as `__attribute__`), so `-E` output feeds gcc and clang | done |
 | Self-hosting | Gone in m0 with `--use-system-headers`: cccc no longer compiles itself. Returns when the bundled C23 header set is complete enough to build cccc's own sources (`docs/selfhosting.md` is a stub until then) | m2+ |
 | Guest POSIX layer | Gone in m0: every POSIX header and native, `--posix-emulation`, `CCCC_HAS_NDBM`, canonical `_SC_*`/`_PC_*`/`SCHED_*` numbering, the SIGEV_THREAD/aio delivery path, and the non-C23 extras of the kept headers (`popen`, `getline`, `setenv`, `strtok_r`, `clock_gettime`, `sigaction`, `newlocale`, `posix_memalign`, `reallocarray`, `sigsetjmp`). Returns, if at all, as a library on the m1 seams. Async signals reduce to C `signal()`/`raise()`; the `SigSlot` mask/`SA_NODEFER` delivery code went in step 15 | m2+ |
-| POSIX constants in kept headers | `<errno.h>` still carries the POSIX `E*` codes, `<signal.h>` the POSIX `SIG*` numbers and `<time.h>`'s `struct tm` the `tm_gmtoff`/`tm_zone` members, all host values; C23 needs only `EDOM`/`EILSEQ`/`ERANGE`, six signals and neither member. The header rewrite decides; `<threads.h>` takes `thrd_busy`/`thrd_timedout`/`thrd_nomem` from `EBUSY`/`ETIMEDOUT`/`ENOMEM` today | 16 |
-| `-idirafter` demotion | `run_native_backend` demotes every bundled include directory to `-idirafter` so `-I./include` does not shadow the host headers a `#include_next` hand-off reaches. Only `errno.h`, `fenv.h`, `locale.h` and a few others hand off now; check whether the demotion, `cccc_bundled_include_dirs` and `find_cccc_bundled_header_path` can be simplified, or go with the header rewrite | 16 |
+| POSIX constants in kept headers | `<errno.h>` is `EDOM`/`ERANGE`/`EILSEQ`, `<signal.h>` the six C signals plus `SIGTRAP`, `struct tm` keeps the host's two extra members as reserved `__tm_*` storage, and the `thrd_*` codes are 0-4 ([step 16](PLAN-m1-step16.md)) | done |
+| `-idirafter` demotion | A directory holding cccc's headers is left off the host compile line; the `#include_next` hand-offs and `find_cccc_bundled_header_path` are gone ([step 16](PLAN-m1-step16.md)) | done |
 
 ## Seam inventory
 

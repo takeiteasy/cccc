@@ -66,18 +66,9 @@
 #define DBL_SNAN      (__builtin_nans(""))
 #define LDBL_SNAN     (__builtin_nansl(""))
 
-/* Rounding mode as last set by fesetround() (<fenv.h>); required by C11 to
- * track the dynamic rounding mode rather than being a static constant.
- * Declared here (not via #include <fenv.h>) so <float.h> stays standalone.
- *
- * #1021: guarded on __CCCC__, same reasoning as include/math.h's matching
- * comment on isnan_f/etc -- an unconditional `extern` here would conflict
- * with the `static` definition serialize.c's native_accessor_shims emits
- * once __cccc_flt_rounds is used, when a real host compiler reprocesses
- * this replayed #include during a native build/--lowered. */
-#ifdef __CCCC__
+/* Rounding mode as last set by fesetround() (<fenv.h>); C11 has FLT_ROUNDS
+ * track the dynamic rounding mode rather than being a static constant. */
 extern int __cccc_flt_rounds(void);
-#endif
 #define FLT_ROUNDS (__cccc_flt_rounds())
 
 #if (defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202311L) ||              \

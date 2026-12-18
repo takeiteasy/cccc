@@ -6,7 +6,6 @@
 #endif
 
 #include "time.h"
-#include <errno.h>
 
 /* A thread handle: the VM's thread record. */
 typedef void *thrd_t;
@@ -41,10 +40,10 @@ enum {
 
 enum {
     thrd_success  = 0,
-    thrd_error    = 1,
-    thrd_timedout = ETIMEDOUT,
-    thrd_busy     = EBUSY,
-    thrd_nomem    = ENOMEM,
+    thrd_busy     = 1,
+    thrd_error    = 2,
+    thrd_nomem    = 3,
+    thrd_timedout = 4,
 };
 
 /* once_flag and call_once go by private names because glibc's <stdlib.h>

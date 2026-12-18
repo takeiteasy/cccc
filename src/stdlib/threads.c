@@ -13,10 +13,10 @@
 
 enum {
     THRD_SUCCESS  = 0,
-    THRD_ERROR    = 1,
-    THRD_TIMEDOUT = ETIMEDOUT,
-    THRD_BUSY     = EBUSY,
-    THRD_NOMEM    = ENOMEM,
+    THRD_BUSY     = 1,
+    THRD_ERROR    = 2,
+    THRD_NOMEM    = 3,
+    THRD_TIMEDOUT = 4,
 };
 
 enum { MTX_RECURSIVE = 1, MTX_TIMED = 2 };

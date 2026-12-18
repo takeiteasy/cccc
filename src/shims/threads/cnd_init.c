@@ -1,5 +1,5 @@
 int cnd_init(cnd_t *cond) {
-    if (!cond) return 1;
+    if (!cond) return __CCCC_THRD_ERROR;
     cond->__handle = NULL;
-    return __cccc_ensure_cnd(cond) ? 0 : 1;
+    return __cccc_ensure_cnd(cond) ? 0 : __CCCC_THRD_ERROR;
 }

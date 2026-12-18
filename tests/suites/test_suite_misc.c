@@ -1266,16 +1266,16 @@ int test_signal(void) {
         return 3;
     misc_sig_handler_called = 0;
     misc_sig_handler_sig    = 0;
-    if (signal(SIGUSR1, misc_on_usr1) == SIG_ERR)
+    if (signal(SIGTERM, misc_on_usr1) == SIG_ERR)
         return 4;
-    if (raise(SIGUSR1) != 0)
+    if (raise(SIGTERM) != 0)
         return 5;
-    if (!misc_sig_handler_called || misc_sig_handler_sig != SIGUSR1)
+    if (!misc_sig_handler_called || misc_sig_handler_sig != SIGTERM)
         return 6;
     misc_sig_handler_called = 0;
-    if (signal(SIGUSR1, SIG_IGN) == SIG_ERR)
+    if (signal(SIGTERM, SIG_IGN) == SIG_ERR)
         return 7;
-    if (raise(SIGUSR1) != 0)
+    if (raise(SIGTERM) != 0)
         return 8;
     if (misc_sig_handler_called)
         return 9;

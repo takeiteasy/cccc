@@ -3667,19 +3667,9 @@ typedef struct Compiler {
     // a native build, which may not declare it. See
     // cc_file_is_cccc_bundled()/mark_cccc_bundled_file() in preprocess.c.
     HashMap cccc_bundled_files; // filename/embedded-key -> (void*)1
-    // #1143: user-supplied `-I`/`-isystem` directory strings (the exact
-    // argv text cc_include()/cc_system_include() stored, no
-    // canonicalization -- same no-canonicalization contract as
-    // cc_file_is_command_line_input()) that search_include_paths()
-    // resolved one of CCCC's own bundled std headers from. run_native_
-    // backend() (main.c) uses this to demote exactly those entries to
-    // `-idirafter` instead of `-I`/`-isystem` when forwarding to the host
-    // compiler: a user -I that happens to also contain CCCC's own guest-
-    // side polyfills (this repo's own test harness's `-I./include` is
-    // exactly that) must never shadow the real host headers the
-    // #include_next hand-offs transitively reach -- confirmed to otherwise
-    // collide (struct lconv/locale_t redefinitions). See
-    // cc_include_dir_is_cccc_bundled() in preprocess.c.
+    // User `-I`/`-isystem` directory strings (the argv text, uncanonicalised)
+    // that resolved one of cccc's own headers. cc_native_build leaves them off
+    // the host compile line. See cc_include_dir_is_cccc_bundled().
     HashMap cccc_bundled_include_dirs; // -I/-isystem dir string -> (void*)1
     HashMap
         emit_include_paths; // auto-captured #include directive line text ->
@@ -4722,8 +4712,6 @@ bool cc_file_is_cccc_bundled(VirtualMachine *vm,
                              const char     *filename);              // #1096
 bool cc_include_dir_is_cccc_bundled(VirtualMachine *vm,
                                     const char     *dir);            // #1143
-char *find_cccc_bundled_header_path(VirtualMachine *vm,
-                                    const char *basename); // #1143 regression
 bool cc_file_is_command_line_input(VirtualMachine *vm,
                                    const char     *name);  // #1006
 void cc_reject_pragma_operators(VirtualMachine *vm, Token *toks);

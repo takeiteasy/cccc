@@ -1998,7 +1998,11 @@ static void push_compile_flags(ArgVec *args, const Builder *ctx,
             argv_push(args, f);
         }
     }
+    // The host compiler uses its own headers: a directory holding cccc's
+    // copies is left out.
     for (int i = 0; d && i < d->inc_paths_count; i++) {
+        if (cc_include_dir_is_cccc_bundled(ctx->vm, d->inc_paths[i]))
+            continue;
         argv_push(args, "-I");
         argv_push(args, d->inc_paths[i]);
     }

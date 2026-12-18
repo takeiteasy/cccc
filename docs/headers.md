@@ -16,10 +16,12 @@ For a standard header CCCC knows about:
 | Step | Source | Notes |
 |---|---|---|
 | 1 | User `-I` paths | Always wins, even over a bundled copy |
-| 2 | The embedded table (`src/core/std_table.c`) | Linked into the binary: no filesystem access, no working-directory dependency |
-| 3 | `./include` on disk | Fallback for a header with no table row |
+| 2 | `./include` on disk | Wins over the table when the working directory is the repository root |
+| 3 | The embedded table (`src/core/std_table.c`) | Linked into the binary: no filesystem access, no working-directory dependency |
 
 A header CCCC has never heard of (your `"local.h"`) skips steps 2 and 3 and resolves only through `-I`.
+
+A native build compiles against the host's own headers, never CCCC's copies: a `-I` directory that holds CCCC's headers is left off the host compile line. Values that depend on the host (`EILSEQ`, `fpos_t`, `L_tmpnam`, `struct lconv`, the `int_fast` types) are filled in for the host CCCC runs on.
 
 ## Owned and known headers
 

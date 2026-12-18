@@ -1,6 +1,6 @@
 int mtx_timedlock(mtx_t *mtx, const struct timespec *ts) {
     pthread_mutex_t *host = __cccc_ensure_mtx(mtx);
-    if (!host || !ts || !(mtx->__type & 2)) return 1;
+    if (!host || !ts || !(mtx->__type & 2)) return __CCCC_THRD_ERROR;
     int rc;
 #if defined(__linux__)
     rc = pthread_mutex_timedlock(host, ts);
@@ -20,5 +20,5 @@ int mtx_timedlock(mtx_t *mtx, const struct timespec *ts) {
     }
 #endif
     if (rc == 0) return 0;
-    return rc == ETIMEDOUT ? ETIMEDOUT : 1;
+    return rc == ETIMEDOUT ? __CCCC_THRD_TIMEDOUT : __CCCC_THRD_ERROR;
 }

@@ -52,7 +52,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | Guide | Covers |
 |---|---|
 | [native.md](native.md) | a native build: lowering to portable C and handing it to a host compiler |
-| [headers.md](headers.md) | *hub* — `#include` resolution, system headers, host-header hand-off |
+| [headers.md](headers.md) | *hub* — `#include` resolution, bundled and host headers |
 | [inline-asm.md](inline-asm.md) | Inline `asm` in the VM, `-fasm-passthru`, native hand-off |
 
 **Reference**

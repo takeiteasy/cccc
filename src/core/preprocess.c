@@ -48,6 +48,7 @@
 #include "./parse_internal.h"
 #include <fenv.h>  // host <fenv.h>, for init_fenv_macros() (#771)
 #include <errno.h> // host <errno.h>, for init_errno_macros() (#813)
+#include <stdio.h> // host <stdio.h>, for init_stdio_macros()
 #if !defined(_WIN32) && !defined(_WIN64)
 #include <dlfcn.h> // host <dlfcn.h>, for init_dlfcn_macros() (#1152)
 #endif
@@ -624,12 +625,7 @@ static void mark_transitive_include_target(VirtualMachine *vm,
         vm->compiler.setjmp_h_reached_transitively = true;
 }
 
-// #1143: mark `dir` (one of vm->compiler.include_paths' own stored strings --
-// cc_include(), src/core/vm.c) as an
-// entry that resolved one of CCCC's own bundled std headers
-// (search_include_paths()'s is_std hit, below). See
-// Compiler.cccc_bundled_include_dirs' own comment (src/cccc.h) for why
-// cc_native_build() (native.c) needs this.
+// Records an -I directory that resolved one of cccc's own headers.
 static void mark_cccc_bundled_include_dir(VirtualMachine *vm, const char *dir) {
     if (!dir)
         return;
@@ -650,62 +646,6 @@ bool cc_include_dir_is_cccc_bundled(VirtualMachine *vm, const char *dir) {
     if (own)
         mark_cccc_bundled_include_dir(vm, dir);
     return own;
-}
-
-// #1143 regression: cc_native_build()'s directory-wide -idirafter
-// demotion (main.c) is correct for the hand-off headers #1143 was fixing
-// (errno.h/fenv.h/etc, each with its own #ifdef __CCCC__ / #else
-// #include_next body) and for locale.h (deliberately no body of
-// its own, relying entirely on directory order to reach the real host
-// copy) -- but it demotes the *whole* -I/-isystem entry the instant it
-// resolves ANY std header from it, sweeping in headers that were never
-// meant to hand off at all (math.h/float.h: zero #include_next in either
-// file, documented in docs/headers.md as complete, self-contained
-// polyfills). Once demoted, a replayed `#include <math.h>` reaches the
-// real host's math.h instead, which doesn't declare the C23 IEEE family
-// (fmaximum/setpayload/etc) the way CCCC's bundled copy unconditionally
-// does -- "undeclared identifier" on both platforms (a regression from the
-// documented pre-#1143 behaviour of failing only at *link* time on macOS,
-// per #1037).
-//
-// Fix: for a header that must never be handed off, find the specific
-// bundled directory (there's normally exactly one; cc_include_dir_is_cccc_
-// bundled() already tracks which -I/-isystem entries qualify) and hand
-// back its on-disk path to `basename` so serialize_program.c's
-// include-replay loop can substitute an absolute-path #include, bypassing
-// directory-search order entirely -- no new flag, no directory-layout
-// change, same "force CCCC's own copy" outcome #1143 relied on setjmp.h's
-// own dedicated suppression for (serialize_synth_setjmp_decls). Returns
-// NULL when no directory was ever marked bundled (the demotion never fired
-// in the first place, so the bare replay already resolves correctly) or
-// `basename` isn't actually present there.
-// A relative -I entry (e.g. the test harness's `-I./include`) resolves
-// against *this process's* CWD, but the host cc compiling the generated C
-// runs from a different directory (cc_native_build's own temp file) --
-// canonicalize to an absolute path so the emitted #include stays valid
-// there too. `path` is always freed; returns a freshly strdup'd absolute
-// path on success, or NULL if realpath() itself fails (a dangling/
-// unreadable entry, treated as "not found" by the caller).
-static char *canonicalize_and_free(char *path) {
-    char  resolved[PATH_MAX];
-    char *abs = realpath(path, resolved);
-    free(path);
-    return abs ? strdup(abs) : NULL;
-}
-
-char *find_cccc_bundled_header_path(VirtualMachine *vm, const char *basename) {
-    if (!basename)
-        return NULL;
-    for (int i = 0; i < vm->compiler.include_paths.len; i++) {
-        char *dir = vm->compiler.include_paths.data[i];
-        if (!cc_include_dir_is_cccc_bundled(vm, dir))
-            continue;
-        char *path = format("%s/%s", dir, basename);
-        if (file_exists(path))
-            return canonicalize_and_free(path);
-        free(path);
-    }
-    return NULL;
 }
 
 // #1006 (investigation, filed as part of #1005/#1006's fix): true when
@@ -3079,12 +3019,9 @@ char *search_include_paths(VirtualMachine *vm, char *filename, int filename_len,
         if (file_exists(path)) {
             hashmap_put2(&vm->compiler.include_cache, filename, filename_len,
                          path);
-            // #1143: this -I entry just resolved one of CCCC's own bundled
-            // std headers (e.g. a test harness's `-I./include`) -- record
-            // it so cc_native_build() (native.c) forwards it demoted
-            // (`-idirafter`) rather than as a plain `-I` that would shadow
-            // the real host headers a native build needs.
-            if (is_std)
+            // A directory that holds cccc's own copy of a header is not
+            // forwarded to the host compiler (cc_native_build).
+            if (is_std && path_is_cccc_copy(filename, path))
                 mark_cccc_bundled_include_dir(
                     vm, vm->compiler.include_paths.data[i]);
             return path;
@@ -7849,66 +7786,24 @@ static void init_fenv_macros(VirtualMachine *vm) {
                  arena_format(vm, "%d", (int)sizeof(fenv_t)));
 }
 
-// Inject the real host <errno.h> values for the ~44 POSIX error codes that
-// differ across platforms, so include/errno.h (which guest programs see)
-// can define these in terms of __CCCC_E*__ instead of a hand-maintained
-// #ifdef __APPLE__ / #else table. #779 was exactly this failure mode:
-// EDEADLK/EAGAIN were hardcoded at one platform's values outside any
-// conditional, so the guest macro didn't match what the host libc actually
-// returned on the other platform. Deriving every value straight from this
-// binary's own compile-time <errno.h> (same reasoning as init_fenv_macros
-// above, #813) makes that class of bug structurally impossible: whichever
-// platform builds cccc is the platform whose real errno numbers get baked
-// in, with nothing to transcribe or keep in sync by hand.
+// EILSEQ is the one C23 error code whose value differs between macOS and
+// Linux, so it comes from the host <errno.h> this binary was built against.
 static void init_errno_macros(VirtualMachine *vm) {
-#define E(name)                                                                \
-    define_macro(vm, "__CCCC_" #name "__", arena_format(vm, "%d", name))
-    E(EAGAIN);
-    E(EDEADLK);
-    E(EWOULDBLOCK);
-    E(EINPROGRESS);
-    E(EALREADY);
-    E(ENOTSOCK);
-    E(EDESTADDRREQ);
-    E(EMSGSIZE);
-    E(EPROTOTYPE);
-    E(ENOPROTOOPT);
-    E(ENOTSUP);
-    E(EAFNOSUPPORT);
-    E(EADDRINUSE);
-    E(EADDRNOTAVAIL);
-    E(ENETDOWN);
-    E(ENETUNREACH);
-    E(ECONNABORTED);
-    E(ECONNRESET);
-    E(ENOBUFS);
-    E(EISCONN);
-    E(ENOTCONN);
-    E(ETIMEDOUT);
-    E(ECONNREFUSED);
-    E(ELOOP);
-    E(ENAMETOOLONG);
-    E(EHOSTUNREACH);
-    E(ENOTEMPTY);
-    E(ENOSYS);
-    E(ECANCELED);
-    E(EIDRM);
-    E(ENOMSG);
-    E(EOVERFLOW);
-    E(EBADMSG);
-    E(EMULTIHOP);
-    E(EILSEQ);
-    E(ENOLINK);
-    E(EPROTO);
-    E(ENOLCK);
-    E(EOPNOTSUPP);
-    E(ENOTRECOVERABLE);
-    E(EOWNERDEAD);
-    E(ESTALE);
-    E(EDQUOT);
-    E(ETXTBSY);
-    E(ENOTBLK);
-#undef E
+    define_macro(vm, "__CCCC_EILSEQ__", arena_format(vm, "%d", EILSEQ));
+}
+
+// The host <stdio.h> sizes include/stdio.h repeats: fpos_t is 8 bytes on macOS
+// and 16 on glibc, L_tmpnam is 1024 and 20, and a buffer sized by the guest's
+// constant must hold what the host function writes.
+static void init_stdio_macros(VirtualMachine *vm) {
+#define S(name, v) define_macro(vm, "__CCCC_" name "__", arena_format(vm, "%d", (int)(v)))
+    S("BUFSIZ", BUFSIZ);
+    S("FILENAME_MAX", FILENAME_MAX);
+    S("FOPEN_MAX", FOPEN_MAX);
+    S("L_tmpnam", L_tmpnam);
+    S("TMP_MAX", TMP_MAX);
+    S("SIZEOF_FPOS_T", sizeof(fpos_t));
+#undef S
 }
 
 // Inject the real host <dlfcn.h> RTLD_* values, so include/dlfcn.h (which
@@ -8162,6 +8057,7 @@ void init_macros(VirtualMachine *vm) {
     init_target_macros(vm);
     init_fenv_macros(vm);
     init_errno_macros(vm);
+    init_stdio_macros(vm);
     init_dlfcn_macros(vm);
     define_macro(vm, "__C99_MACRO_WITH_VA_ARGS", "1");
     define_macro(vm, "__SIZEOF_DOUBLE__", "8");

@@ -48,8 +48,10 @@ struct tm {
     int   tm_wday;
     int   tm_yday;
     int   tm_isdst;
-    long  tm_gmtoff;
-    char *tm_zone;
+    /* The host's mktime, timegm and localtime_r write these two members of
+       their struct tm, so the guest struct keeps the room. */
+    long        __tm_gmtoff;
+    const char *__tm_zone;
 };
 
 extern clock_t clock(void);

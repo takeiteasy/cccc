@@ -7,6 +7,14 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Changed: the bundled headers hold the C23 surface. `<errno.h>` defines `EDOM`, `ERANGE` and `EILSEQ`, `<signal.h>` the six C signals (plus `SIGTRAP`, which enters the debugger), and `struct tm` has no `tm_gmtoff` or `tm_zone`. The `thrd_*` status codes are 0 to 4 in glibc's order, and no longer the host's `EBUSY`, `ETIMEDOUT` and `ENOMEM`.
+
+- Changed: a native build, and the host compile of a `cccc build` target, leave a `-I` directory that holds cccc's own headers off the compiler's command line, so the host compiles against its own headers.
+
+- Fixed: `fpos_t`, `BUFSIZ`, `FILENAME_MAX`, `FOPEN_MAX`, `L_tmpnam` and `TMP_MAX` take the host's sizes, so `fgetpos` on Linux and `tmpnam` on macOS stay inside the guest's object.
+
+- Added: `struct lconv` has the C99 `int_*` members. `<stdint.h>` has the least and fast types, the `_WIDTH` macros and the `_C` macros that match `int64_t`. `<inttypes.h>` has every `PRI*` and `SCN*` macro, `imaxabs`, `imaxdiv`, `strtoimax` and `strtoumax`.
+
 - Added: the C23 `<math.h>` functions `exp2m1`, `exp10m1`, `log2p1`, `log10p1`, `logp1`, `rsqrt`, `powr`, `pown`, `rootn` and `compoundn` (with `f` and `l` variants) and their `<tgmath.h>` macros.
 
 - Fixed: `mtx_init` with `mtx_recursive | mtx_timed` makes a recursive mutex, and `-fthread-safety` no longer reports a second lock of a recursive mutex as a double lock.

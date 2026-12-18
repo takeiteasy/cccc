@@ -491,6 +491,9 @@ void register_stdlib_functions(VirtualMachine *vm) {
     cc_register_cfunc(vm, "strtoll", (void *)__cccc_native_strtoll, 3, 0);
     cc_register_cfunc(vm, "strtoul", (void *)__cccc_native_strtoul, 3, 0);
     cc_register_cfunc(vm, "strtoull", (void *)__cccc_native_strtoull, 3, 0);
+    // <inttypes.h>: intmax_t is long
+    cc_register_cfunc(vm, "strtoimax", (void *)__cccc_native_strtol, 3, 0);
+    cc_register_cfunc(vm, "strtoumax", (void *)__cccc_native_strtoul, 3, 0);
 
     // Random number generation
     cc_register_cfunc(vm, "rand", (void *)rand, 0, 0);
@@ -546,6 +549,8 @@ void register_stdlib_functions(VirtualMachine *vm) {
     cc_register_cfunc(vm, "div", (void *)wrap_div, 2, 0);
     cc_register_cfunc(vm, "ldiv", (void *)wrap_ldiv, 2, 0);
     cc_register_cfunc(vm, "lldiv", (void *)wrap_lldiv, 2, 0);
+    cc_register_cfunc(vm, "imaxabs", (void *)labs, 1, 0);
+    cc_register_cfunc(vm, "imaxdiv", (void *)wrap_ldiv, 2, 0);
 
     // Multibyte/wide character conversion
     cc_register_cfunc(vm, "mblen", (void *)wrap_mblen, 2, 0);

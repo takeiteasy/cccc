@@ -157,7 +157,7 @@ static void on_usr1(int sig) {
 
 static int raiser(void *arg) {
     (void)arg;
-    raise(SIGUSR1);
+    raise(SIGTERM);
     return 0;
 }
 
@@ -168,18 +168,18 @@ int test_signal_block_is_per_thread(void) {
     atomic_store(&sig_calls, 0);
     atomic_store(&sig_inside, 0);
     atomic_store(&sig_release, 0);
-    if (signal(SIGUSR1, on_usr1) == SIG_ERR)
+    if (signal(SIGTERM, on_usr1) == SIG_ERR)
         return 1;
     thrd_t t;
     if (thrd_create(&t, raiser, 0) != thrd_success)
         return 2;
     while (!atomic_load(&sig_inside))
         thrd_yield();
-    raise(SIGUSR1);
+    raise(SIGTERM);
     int calls = atomic_load(&sig_calls);
     atomic_store(&sig_release, 1);
     thrd_join(t, 0);
-    signal(SIGUSR1, SIG_DFL);
+    signal(SIGTERM, SIG_DFL);
     return calls == 2 ? 42 : 3;
 }
 

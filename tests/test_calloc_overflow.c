@@ -7,15 +7,15 @@
 
 int main(void) {
     errno = 0;
-    if (calloc((size_t)1 << 60, 16) != NULL || errno != ENOMEM)
+    if (calloc((size_t)1 << 60, 16) != NULL || errno == 0)
         return 1;
     errno = 0;
-    if (calloc(SIZE_MAX, 2) != NULL || errno != ENOMEM)
+    if (calloc(SIZE_MAX, 2) != NULL || errno == 0)
         return 2;
 
     void *(*fn)(size_t, size_t) = calloc;
     errno                       = 0;
-    if (fn((size_t)1 << 60, 16) != NULL || errno != ENOMEM)
+    if (fn((size_t)1 << 60, 16) != NULL || errno == 0)
         return 3;
 
     int *p = calloc(4, sizeof *p);

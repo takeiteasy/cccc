@@ -19,9 +19,9 @@ The output does not depend on which compiler, version or architecture builds it.
 - **Expansion site decides.** Whether a header supplies a function body, a bodiless declaration or a global is keyed on where the text is written (the macro expansion site), not on the spelling location of a token-pasted name. A macro in a captured header that defines something only when invoked elsewhere is attributed to the invoking input.
 - **Repeated library includes.** The replayed output shares one macro namespace. The surviving `#include` goes at the *last* input's position when a captured `#define`/`#undef` sits between occurrences, so every configuration macro is live, and at the first occurrence otherwise. An earlier input defining a colliding configuration macro after its own include would see it applied twice; no real usage does this.
 
-## Host-owned layouts under self-hosting
+## Host-owned layouts
 
-When cccc compiles its own `src/stdlib/*.c` as guest input, a bundled header whose real host layout differs from CCCC's projection (`fenv.h` `fenv_t`, `time.h` `struct tm`) needs a `#ifdef __CCCC__` / `#include_next` hand-off. The `-idirafter` demotion covers user `-I` entries only.
+A bundled header whose real host layout differs from CCCC's projection (`fenv.h` `fenv_t`, `stdio.h` `fpos_t`, `time.h` `struct tm`) is sized from the host, or padded to cover every host. A native build never reads CCCC's copy of the header, so the host's own layout is the one compiled.
 
 Type layout re-materializes as source text (`sizeof(struct tm)`) and the host compiler resolves it, so it self-corrects. `fenv_t` is host-sized (`__CCCC_SIZEOF_FENV_T__`), and `FE_DFL_ENV`, an opaque host address, is re-emitted as the bare identifier by `serialize_expr.c`.
 

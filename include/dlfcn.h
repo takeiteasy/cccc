@@ -3,25 +3,6 @@
 #ifndef __DLFCN_H
 #define __DLFCN_H
 
-#ifdef _WIN32
-#error "<dlfcn.h> is only available on POSIX targets in CCCC"
-#endif
-
-/* #1152: see include/errno.h's matching comment -- this exact file is also
- * what a native/generated re-emission's replayed `#include <dlfcn.h>`
- * resolves to when a caller passes `-I` at CCCC's own bundled include dir
- * (a native round-trip test does exactly this; see docs/headers.md's "Passing
- * -I at CCCC's own bundled headers" section), but a real host compiler
- * reprocessing the CCCC-flavored content below has never heard of the
- * __CCCC_RTLD_*__ macros init_dlfcn_macros() (src/core/preprocess.c) injects.
- * __CCCC__ is absent only when a genuine host compiler is reading this
- * physical file, which only happens during serializer replay -- hand off to
- * #include_next for the host's own, self-contained <dlfcn.h> in that case.
- * The RTLD_* values below are already baked into the AST as plain integer
- * literals by the time any of this runs (CCCC's own guest-side parsing
- * constant-folds every use), so skipping their (re)definition here costs
- * nothing. */
-#ifdef __CCCC__
 
 /* RTLD_LAZY/RTLD_NOW/RTLD_LOCAL/RTLD_GLOBAL, and any of RTLD_NOLOAD/
  * RTLD_NODELETE/RTLD_FIRST/RTLD_DEEPBIND/RTLD_BINDING_MASK the host libdl
@@ -62,11 +43,5 @@ extern void *dlopen(const char *path, int mode);
 extern void *dlsym(void *handle, const char *symbol);
 extern int dlclose(void *handle);
 extern char *dlerror(void);
-
-#else /* !__CCCC__ */
-
-#include_next <dlfcn.h>
-
-#endif /* __CCCC__ */
 
 #endif /* __DLFCN_H */

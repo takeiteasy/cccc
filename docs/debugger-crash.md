@@ -9,7 +9,7 @@ With `cccc debug`, these drop into the debugger from inside the program:
 | Call | Under `cccc debug` | Without `cccc debug` |
 |---|---|---|
 | `__builtin_trap()` | Enters the debugger; `continue` resumes | Aborts |
-| `raise(SIGTRAP)` with a VM handler registered | Enters the debugger (as native trap instructions do on AArch64 Apple) | |
+| `raise(SIGTRAP)` with a VM handler registered (`SIGTRAP` is a cccc extension to `<signal.h>`) | Enters the debugger (as native trap instructions do on AArch64 Apple) | |
 
 ```c
 #include <stdio.h>

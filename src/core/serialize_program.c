@@ -6320,7 +6320,6 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
     // (this file's own real declarations were always sufficient there,
     // since it doesn't call the C23 IEEE family this substitution exists
     // for).
-    bool seen_tgmath_h = false;
     // #1292: a native build/-m's #include-replay loop (unlike its --lowered
     // sibling above, fixed by #1264) never deduped two *different* literal
     // spellings of one on-disk header ("./cccc.h" vs "cccc.h" -- both
@@ -6492,41 +6491,6 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
         // per-line filters in both mechanism and cost.
         if (line_macro_name_is_non_ascii(line))
             continue;
-        // #1143 regression: math.h/float.h are complete, self-contained
-        // polyfills with no #include_next hand-off of their own (unlike
-        // pthread.h/errno.h/etc, or sched.h/locale.h -- see
-        // find_cccc_bundled_header_path's own comment, src/core/preprocess.c),
-        // so a replayed bare `#include <math.h>`/`<float.h>` must never be
-        // allowed to resolve to the real host's copy the way #1143's
-        // directory-wide -idirafter demotion otherwise lets it -- the real
-        // host doesn't declare the C23 IEEE family (fmaximum/setpayload/
-        // etc) the way CCCC's bundled copy unconditionally does. Substitute
-        // an absolute-path include to CCCC's own copy instead of the bare
-        // replay when a bundled dir was actually marked (the only scenario
-        // the demotion, and therefore this hazard, can fire); otherwise
-        // fall through to the ordinary replay below, unchanged.
-        if (!seen_tgmath_h && resolved &&
-            (path_basename_is(resolved, "math.h") ||
-             path_basename_is(resolved, "float.h"))) {
-            char *bundled_path = find_cccc_bundled_header_path(
-                vm,
-                path_basename_is(resolved, "math.h") ? "math.h" : "float.h");
-            // Only when the parse used the bundled copy: a parsed SDK
-            // <math.h> declares its own helpers (`__inline_isnand`) that the
-            // bundled one lacks.
-            bool parsed_bundled =
-                bundled_path &&
-                !strcmp(cc_canonical_path_key(vm, resolved),
-                        cc_canonical_path_key(vm, bundled_path));
-            if (parsed_bundled) {
-                fprintf(f, "#include \"%s\"\n", bundled_path);
-                free(bundled_path);
-                continue;
-            }
-            free(bundled_path);
-        }
-        if (resolved && path_basename_is(resolved, "tgmath.h"))
-            seen_tgmath_h = true;
         // #1313: resolved is NULL for a URL #include (nothing in the
         // per-basename substitutions above could have matched it either),
         // so this is the last chance to intercept it before the plain

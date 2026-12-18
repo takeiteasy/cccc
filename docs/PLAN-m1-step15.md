@@ -37,7 +37,7 @@
 
 ## Names
 
-`pthread.c` is `threads.c`; `cccc_pthread_*` are `cccc_thrd_*`; `PthreadKeyRecord`, `vm->pthread_keys` and `exited_via_pthread_exit` are `TssKey`, `vm->tss_keys` and `exited_via_thrd_exit`. The `thrd_*` status codes inside `threads.c` repeat `include/threads.h`; the header rewrite ([step 16](PLAN-m1.md#steps)) owns their values.
+`pthread.c` is `threads.c`; `cccc_pthread_*` are `cccc_thrd_*`; `PthreadKeyRecord`, `vm->pthread_keys` and `exited_via_pthread_exit` are `TssKey`, `vm->tss_keys` and `exited_via_thrd_exit`. The `thrd_*` status codes inside `threads.c` repeat `include/threads.h` (0-4, set in [step 16](PLAN-m1-step16.md)).
 
 ## Outcome
 

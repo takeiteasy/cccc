@@ -168,11 +168,12 @@ int cc_native_build(VirtualMachine *vm, Obj *prog, const CcNativeBuild *b) {
     NativeIncludeDirCtx incdir_ctx = {&cc_args, NULL, 0, 0};
     hashmap_foreach(&vm->compiler.command_line_inputs, push_input_dir_i,
                     &incdir_ctx);
-    // A directory holding cccc's own headers goes last, so it cannot shadow
-    // the host headers an #include_next hand-off reaches.
+    // The host compiler uses its own headers: a directory holding cccc's
+    // copies is left out.
     for (int i = 0; i < b->ninclude_dirs; i++) {
-        bool bundled = cc_include_dir_is_cccc_bundled(vm, b->include_dirs[i]);
-        argv_push(&cc_args, bundled ? "-idirafter" : "-I");
+        if (cc_include_dir_is_cccc_bundled(vm, b->include_dirs[i]))
+            continue;
+        argv_push(&cc_args, "-I");
         argv_push(&cc_args, b->include_dirs[i]);
     }
     // Fetched URLs are mirrored under URL-shaped paths, so a URL #include
