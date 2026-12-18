@@ -46,5 +46,5 @@
 | `test`, `test_native`, `test_extra` (macOS) | Pass |
 | `test` on Linux arm64 | Pass |
 | `test_tsan` | Pass |
-| `test_asan` | `test_deep_expression.c` overflows the stack in `gen_expr`, as it does before this step ([#278](https://github.com/takeiteasy/cccc/issues/278)) |
+| `test_asan` | Pass, after the compile stack under ASan became 1 GB (`test_deep_expression.c` overflowed it in `gen_expr` before this step); `gen_expr` has no stack check ([#279](https://github.com/takeiteasy/cccc/issues/279)) |
 | `bench_compare` against the commit before | No benchmark slower; every VM benchmark but `ffi_calls` 2–10% faster, a layout effect of removing the inline frames from `VirtualMachine` and the SigFrame code from the dispatch loop |

@@ -28,7 +28,23 @@
 // KB, so deep input overflows the 8 MB main stack. Run them on a thread with
 // a large lazily committed stack. An error longjmps to a landing pad on that
 // thread and is re-raised after the join.
+//
+// Under AddressSanitizer a codegen frame is several times larger than the
+// parser's, so input the parser accepts can still overflow the stack there;
+// the stack is four times as large.
+#if defined(__SANITIZE_ADDRESS__)
+#define LARGE_STACK_ASAN 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define LARGE_STACK_ASAN 1
+#endif
+#endif
+
+#ifdef LARGE_STACK_ASAN
+#define LARGE_STACK_BYTES ((size_t)1 << 30)
+#else
 #define LARGE_STACK_BYTES ((size_t)256 << 20)
+#endif
 
 // Room kept free below the guard for the diagnostic and the unwind.
 #define STACK_GUARD_MARGIN ((size_t)1 << 20)
