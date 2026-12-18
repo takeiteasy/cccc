@@ -1,6 +1,6 @@
 # m1 step 16: Header rewrite
 
-**Status: done, Linux unverified.** Part of [PLAN-m1.md](PLAN-m1.md), issue [#37](https://github.com/takeiteasy/cccc/issues/37). The bundled headers hold the C23 surface and take every host-dependent value from the host cccc runs on.
+**Status: done.** Part of [PLAN-m1.md](PLAN-m1.md), issue [#37](https://github.com/takeiteasy/cccc/issues/37). The bundled headers hold the C23 surface and take every host-dependent value from the host cccc runs on.
 
 ## Decisions
 
@@ -22,9 +22,19 @@
 | `<stdint.h>` had no least or fast types, `_WIDTH` macros, or `INT64_C` matching `int64_t` | Rewritten; the fast types follow the host |
 | `<inttypes.h>` had six macros | Every `PRI*`/`SCN*` macro, `imaxabs`, `imaxdiv`, `strtoimax`, `strtoumax` |
 
+## Outcome
+
+| Check | Result |
+|---|---|
+| `test`, `test_extra`, `test_native_loose` (macOS) | Pass |
+| `test`, `test_native_loose`, `test_smoke`, `test_misc` (Linux arm64) | Pass |
+| `test_vm`, `test_native_loose`, `test_smoke`, `test_misc` (Linux amd64) | Pass |
+
+Linux found two faults the macOS run hid: glibc's `cbrt(27)` is not exactly 3, so `rootn` polishes it, and `char` is unsigned on aarch64 Linux, so a test cannot compare `lconv` members with `CHAR_MAX`.
+
 ## Not done
 
 | Item | Note |
 |---|---|
-| `wcstoimax`, `wcstoumax` | Not provided |
-| Linux aarch64 and x86_64 | Not run: the `fpos_t`, `struct lconv` order, `int_fast` and `L_tmpnam` values were taken from the glibc headers from memory. Run `test`, `test_native_loose` and `test_smoke` in the Linux containers before release |
+| `wcstoimax`, `wcstoumax` | [#280](https://github.com/takeiteasy/cccc/issues/280) |
+| Flaky `munmap_chunk` abort in `test_destroy_forgets_lock_order` under parallel load on Linux arm64 | [#281](https://github.com/takeiteasy/cccc/issues/281) |
