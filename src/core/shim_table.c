@@ -13,3 +13,4 @@ EMBED_ASM(CCCC_SHIM_wide_bitint_runtime, "src/stdlib/wide_bitint/runtime.c");
 EMBED_ASM(CCCC_SHIM_c23_math_runtime, "src/stdlib/c23_math/runtime.c");
 EMBED_ASM(CCCC_SHIM_c23_mem_runtime, "src/stdlib/c23_mem/runtime.c");
 EMBED_ASM(CCCC_SHIM_c23_strtol_runtime, "src/stdlib/c23_strtol/runtime.c");
+EMBED_ASM(CCCC_SHIM_c23_wcstol_runtime, "src/stdlib/c23_wcstol/runtime.c");

@@ -59,6 +59,10 @@ static long long wrap_wcsncmp(long long a, long long b, long long n) {
     return (long long)wcsncmp((const wchar_t *)a, (const wchar_t *)b,
                               (size_t)n);
 }
+// C23: wcstol/wcstoll/wcstoul/wcstoull accept an optional L"0b"/L"0B" prefix;
+// shared with a native build output.
+#include "c23_wcstol/runtime.c"
+
 // #1229: narrow the host wcstold result to `double` in C -- the VM has no
 // FFI return slot for a real host `long double`, so registering bare wcstold
 // with returns_double=1 would have libffi misread the return register on
@@ -489,13 +493,13 @@ void register_wide_functions(VirtualMachine *vm) {
                          0); // returns float (#777: was incorrectly 1/double)
     cc_register_cfunc_ex(vm, "wcstold", (void *)cccc_wcstold, 2, 1,
                          0); // #1229: double-narrowing shim, see cccc_wcstold
-    cc_register_cfunc(vm, "wcstol", (void *)wcstol, 3, 0);
-    cc_register_cfunc(vm, "wcstoll", (void *)wcstoll, 3, 0);
-    cc_register_cfunc(vm, "wcstoul", (void *)wcstoul, 3, 0);
-    cc_register_cfunc(vm, "wcstoull", (void *)wcstoull, 3, 0);
+    cc_register_cfunc(vm, "wcstol", (void *)__cccc_native_wcstol, 3, 0);
+    cc_register_cfunc(vm, "wcstoll", (void *)__cccc_native_wcstoll, 3, 0);
+    cc_register_cfunc(vm, "wcstoul", (void *)__cccc_native_wcstoul, 3, 0);
+    cc_register_cfunc(vm, "wcstoull", (void *)__cccc_native_wcstoull, 3, 0);
     // <inttypes.h>: intmax_t is long
-    cc_register_cfunc(vm, "wcstoimax", (void *)wcstol, 3, 0);
-    cc_register_cfunc(vm, "wcstoumax", (void *)wcstoul, 3, 0);
+    cc_register_cfunc(vm, "wcstoimax", (void *)__cccc_native_wcstoimax, 3, 0);
+    cc_register_cfunc(vm, "wcstoumax", (void *)__cccc_native_wcstoumax, 3, 0);
     cc_register_cfunc(vm, "wctob", (void *)wrap_wctob, 1, 0);
     cc_register_cfunc(vm, "btowc", (void *)wrap_btowc, 1, 0);
 

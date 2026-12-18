@@ -325,6 +325,7 @@ static BuildTarget *embed_lib(Builder *ctx, BuildTarget *bt) {
     AddInput(lib, "src/stdlib/c23_math/runtime.c");
     AddInput(lib, "src/stdlib/c23_mem/runtime.c");
     AddInput(lib, "src/stdlib/c23_strtol/runtime.c");
+    AddInput(lib, "src/stdlib/c23_wcstol/runtime.c");
     return lib;
 }
 

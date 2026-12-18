@@ -4,8 +4,12 @@
 // a native build/-m shim text, so both run the same code. Guest calls are renamed to
 // __cccc_native_<name>.
 //
-// The text includes no headers: the host <stdlib.h> the guest included declares
-// strtoll/strtoull, and everything else goes through __builtin_*.
+// The text includes no headers: the redeclarations below stand in for the host
+// <stdlib.h> a program that only includes <inttypes.h> never pulled in, and
+// everything else goes through __builtin_*.
+
+extern long long          strtoll(const char *, char **, int);
+extern unsigned long long strtoull(const char *, char **, int);
 
 #define __CCCC_BIN_SPACE(c) ((c) == ' ' || ((c) >= '\t' && (c) <= '\r'))
 
@@ -72,4 +76,14 @@ static inline long __cccc_native_strtol(const char *nptr, char **endptr,
 static inline unsigned long __cccc_native_strtoul(const char *nptr,
                                                   char **endptr, int base) {
     return (unsigned long)__cccc_native_strtoull(nptr, endptr, base);
+}
+
+static inline __INTMAX_TYPE__ __cccc_native_strtoimax(const char *nptr,
+                                                      char **endptr, int base) {
+    return (__INTMAX_TYPE__)__cccc_native_strtoll(nptr, endptr, base);
+}
+
+static inline __UINTMAX_TYPE__
+__cccc_native_strtoumax(const char *nptr, char **endptr, int base) {
+    return (__UINTMAX_TYPE__)__cccc_native_strtoull(nptr, endptr, base);
 }

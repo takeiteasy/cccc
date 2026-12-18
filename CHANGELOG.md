@@ -19,6 +19,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 - Added: `<inttypes.h>` has `wcstoimax` and `wcstoumax`, and `strtoimax`, `strtoumax` and both wide forms are bounds-checked on their `endptr` like `strtol`.
 
+- Fixed: `wcstol`, `wcstoll`, `wcstoul`, `wcstoull`, `wcstoimax` and `wcstoumax` accept the C23 `0b` prefix for base 0 and 2, and a native build gives `strtoimax` and `strtoumax` the same `0b` handling as the VM.
+
 - Fixed: a test's unjoined threads are stopped when the test returns, not only when it fails. A detached thread left running by a passing test no longer races the next test's recompile, and a detached thread frees its record before it releases the interpreter lock.
 
 - Fixed: `mtx_init` with `mtx_recursive | mtx_timed` makes a recursive mutex, and `-fthread-safety` no longer reports a second lock of a recursive mutex as a double lock.

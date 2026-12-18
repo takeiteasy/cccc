@@ -492,8 +492,8 @@ void register_stdlib_functions(VirtualMachine *vm) {
     cc_register_cfunc(vm, "strtoul", (void *)__cccc_native_strtoul, 3, 0);
     cc_register_cfunc(vm, "strtoull", (void *)__cccc_native_strtoull, 3, 0);
     // <inttypes.h>: intmax_t is long
-    cc_register_cfunc(vm, "strtoimax", (void *)__cccc_native_strtol, 3, 0);
-    cc_register_cfunc(vm, "strtoumax", (void *)__cccc_native_strtoul, 3, 0);
+    cc_register_cfunc(vm, "strtoimax", (void *)__cccc_native_strtoimax, 3, 0);
+    cc_register_cfunc(vm, "strtoumax", (void *)__cccc_native_strtoumax, 3, 0);
 
     // Random number generation
     cc_register_cfunc(vm, "rand", (void *)rand, 0, 0);

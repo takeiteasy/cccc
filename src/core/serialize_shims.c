@@ -803,8 +803,33 @@ void serialize_c23_strtol_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
     for (size_t i = 0; i < sizeof(names) / sizeof(*names); i++)
         any |= rename_bundled_extern_for_native_shim(vm, prog, names[i],
                                                      "stdlib.h");
+    any |= rename_bundled_extern_for_native_shim(vm, prog, "strtoimax",
+                                                 "inttypes.h");
+    any |= rename_bundled_extern_for_native_shim(vm, prog, "strtoumax",
+                                                 "inttypes.h");
     if (any)
         fprintf(f, "%s\n", CCCC_SHIM_c23_strtol_runtime);
+}
+
+// The wide twin of serialize_c23_strtol_shims
+// (src/stdlib/c23_wcstol/runtime.c).
+void serialize_c23_wcstol_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
+    for (Obj *obj = prog; obj; obj = obj->next)
+        if (obj->is_function && obj_fn(obj)->body &&
+            strcmp(obj->name, "__cccc_wbin_strip") == 0)
+            return;
+    bool                     any     = false;
+    static const char *const names[] = {"wcstol", "wcstoll", "wcstoul",
+                                        "wcstoull"};
+    for (size_t i = 0; i < sizeof(names) / sizeof(*names); i++)
+        any |= rename_bundled_extern_for_native_shim(vm, prog, names[i],
+                                                     "wchar.h");
+    any |= rename_bundled_extern_for_native_shim(vm, prog, "wcstoimax",
+                                                 "inttypes.h");
+    any |= rename_bundled_extern_for_native_shim(vm, prog, "wcstoumax",
+                                                 "inttypes.h");
+    if (any)
+        fprintf(f, "%s\n", CCCC_SHIM_c23_wcstol_runtime);
 }
 
 // ---------- #1123: wide _BitInt (N>128) multi-word lowering ----------

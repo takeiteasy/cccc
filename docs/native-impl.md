@@ -33,4 +33,4 @@ Check `--emit=expanded` or the native build output when debugging this class: `-
 
 ## Shared runtimes
 
-`c23_math`, `c23_mem` and `c23_strtol` each have one `runtime.c` that is both compiled into the VM and emitted verbatim as the native shim, so both agree by construction. `wide_bitint/runtime.c` is shim text only: the multi-word runtime for `_BitInt(N>128)`, which the VM refuses. The VM's own `_BitInt(65..128)` helpers are `src/stdlib/wide_bitint.c`.
+`c23_math`, `c23_mem`, `c23_strtol` and `c23_wcstol` each have one `runtime.c` that is both compiled into the VM and emitted verbatim as the native shim, so both agree by construction. `wide_bitint/runtime.c` is shim text only: the multi-word runtime for `_BitInt(N>128)`, which the VM refuses. The VM's own `_BitInt(65..128)` helpers are `src/stdlib/wide_bitint.c`.

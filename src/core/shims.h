@@ -16,7 +16,7 @@
 //   canonical_const  canonical-to-host constants: setlocale
 //   dlfcn            <dlfcn.h> over the VM's library registry
 //
-// wide_bitint, c23_math, c23_mem and c23_strtol each have one chunk,
+// wide_bitint, c23_math, c23_mem, c23_strtol and c23_wcstol each have one chunk,
 // src/stdlib/<group>/runtime.c,
 // also compiled into the VM; they are declared by hand below.
 // clang-format on
@@ -105,6 +105,7 @@ CCCC_SHIM_DECL(wide_bitint, runtime)
 CCCC_SHIM_DECL(c23_math, runtime)
 CCCC_SHIM_DECL(c23_mem, runtime)
 CCCC_SHIM_DECL(c23_strtol, runtime)
+CCCC_SHIM_DECL(c23_wcstol, runtime)
 #undef CCCC_SHIM_DECL
 
 #endif
