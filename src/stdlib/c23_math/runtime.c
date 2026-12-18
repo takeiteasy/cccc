@@ -641,16 +641,15 @@ static inline double __cccc_native_pown(double x, long long n) {
     return (__builtin_signbit(x) && (n & 1)) ? -r : r;
 }
 
-// ax^(1/m) for m >= 1, with one Newton step to undo the rounding of 1/m.
+// ax^(1/m) for m >= 1, with one Newton step to undo the rounding of 1/m (and
+// of a libm cbrt that is not exact for perfect cubes).
 static inline double __cccc_c23_rootn_pos(double ax, unsigned long long m) {
     if (m == 1)
         return ax;
     if (m == 2)
         return __builtin_sqrt(ax);
-    if (m == 3)
-        return __builtin_cbrt(ax);
     double dm = (double)m;
-    double r = __builtin_pow(ax, 1.0 / dm);
+    double r = m == 3 ? __builtin_cbrt(ax) : __builtin_pow(ax, 1.0 / dm);
     if (r > 0.0 && r < __builtin_inf() && m <= 1048576ULL)
         r += (ax / __builtin_pow(r, dm - 1.0) - r) / dm;
     return r;

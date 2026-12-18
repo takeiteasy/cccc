@@ -6,7 +6,7 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 
 if cc -std=c23 -x c -E /dev/null >/dev/null 2>&1; then STD=c23; else STD=c2x; fi
 [ "$(uname -s)" = Darwin ] || FEATURE="-D_DEFAULT_SOURCE -D_POSIX_C_SOURCE=200809L"
-CFLAGS="-std=$STD $FEATURE -w -O0 -I$ROOT/src -I$ROOT/src/core -I$ROOT/src/cccc -I$ROOT/vendor $(pkg-config --cflags libffi 2>/dev/null)"
+CFLAGS="-std=$STD $FEATURE -w -O0 -I$ROOT/src -I$ROOT/src/core -I$ROOT/src/cccc -I$ROOT/vendor -I$ROOT/src/ffi -I$ROOT/vendor/libffi/include $(pkg-config --cflags libffi 2>/dev/null)"
 cd "$ROOT" || exit 2
 mkdir "$TMP/core" "$TMP/cccc"
 for f in src/core/*.c src/stdlib/*.c; do
