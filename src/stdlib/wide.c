@@ -493,6 +493,9 @@ void register_wide_functions(VirtualMachine *vm) {
     cc_register_cfunc(vm, "wcstoll", (void *)wcstoll, 3, 0);
     cc_register_cfunc(vm, "wcstoul", (void *)wcstoul, 3, 0);
     cc_register_cfunc(vm, "wcstoull", (void *)wcstoull, 3, 0);
+    // <inttypes.h>: intmax_t is long
+    cc_register_cfunc(vm, "wcstoimax", (void *)wcstol, 3, 0);
+    cc_register_cfunc(vm, "wcstoumax", (void *)wcstoul, 3, 0);
     cc_register_cfunc(vm, "wctob", (void *)wrap_wctob, 1, 0);
     cc_register_cfunc(vm, "btowc", (void *)wrap_btowc, 1, 0);
 

@@ -42,5 +42,8 @@ int main(void) {
     char *end;
     if (strtoimax("-123x", &end, 10) != -123 || *end != 'x' || strtoumax("ff", NULL, 16) != 255)
         return 11;
+    wchar_t *wend;
+    if (wcstoimax(L"-123x", &wend, 10) != -123 || *wend != L'x' || wcstoumax(L"ff", NULL, 16) != 255)
+        return 12;
     return 42;
 }

@@ -228,6 +228,13 @@
 #define SCNXPTR "l" "X"
 #define SCNbPTR "l" "b"
 
+/* The same type as <stddef.h>'s; a repeated typedef is legal in C11 and later. */
+#if defined(__linux__) && defined(__aarch64__)
+typedef unsigned int wchar_t;
+#else
+typedef int wchar_t;
+#endif
+
 typedef struct {
     intmax_t quot;
     intmax_t rem;
@@ -237,5 +244,7 @@ extern intmax_t imaxabs(intmax_t j);
 extern imaxdiv_t imaxdiv(intmax_t numer, intmax_t denom);
 extern intmax_t strtoimax(const char *nptr, char **endptr, int base);
 extern uintmax_t strtoumax(const char *nptr, char **endptr, int base);
+extern intmax_t wcstoimax(const wchar_t *nptr, wchar_t **endptr, int base);
+extern uintmax_t wcstoumax(const wchar_t *nptr, wchar_t **endptr, int base);
 
 #endif /* __INTTYPES_H */

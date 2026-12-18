@@ -17,6 +17,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 - Added: the C23 `<math.h>` functions `exp2m1`, `exp10m1`, `log2p1`, `log10p1`, `logp1`, `rsqrt`, `powr`, `pown`, `rootn` and `compoundn` (with `f` and `l` variants) and their `<tgmath.h>` macros.
 
+- Added: `<inttypes.h>` has `wcstoimax` and `wcstoumax`, and `strtoimax`, `strtoumax` and both wide forms are bounds-checked on their `endptr` like `strtol`.
+
 - Fixed: `mtx_init` with `mtx_recursive | mtx_timed` makes a recursive mutex, and `-fthread-safety` no longer reports a second lock of a recursive mutex as a double lock.
 
 - Changed: `mtx_init` rejects a type other than `mtx_plain`, `mtx_timed`, or either one or-ed with `mtx_recursive`, and `mtx_timedlock` is `thrd_error` on a mutex made without `mtx_timed`. `mtx_init` and `cnd_init` work on a `mtx_t` or `cnd_t` that was never cleared.
