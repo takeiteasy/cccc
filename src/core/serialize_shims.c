@@ -723,7 +723,8 @@ void serialize_dlfcn_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
 // (src/stdlib/c23_math/runtime.c) the VM also runs. Every guest call is
 // renamed to __cccc_native_<name> and the runtime is emitted on every host,
 // since host libms differ (macOS has none of these, glibc gained fmaximum in
-// 2.35 and the pi-trig family in 2.41, glibc 2.43 changed fromfp's return
+// 2.35, exp2m1 and the log*p1 family in 2.40, the pi-trig family, pown, powr,
+// rootn, rsqrt and compoundn in 2.41, glibc 2.43 changed fromfp's return
 // type) and their long double prototypes don't match CCCC's double model.
 void serialize_c23_math_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
     // Each family also has `f` and `l` variants.
@@ -743,6 +744,10 @@ void serialize_c23_math_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
         "fdiv",             "ffma",             "fsqrt",
         "dadd",             "dsub",             "dmul",
         "ddiv",             "dfma",             "dsqrt",
+        "exp2m1",           "exp10m1",          "log2p1",
+        "log10p1",          "logp1",            "rsqrt",
+        "powr",             "pown",             "rootn",
+        "compoundn",
     };
     // clang-format on
     static const char *const suffixes[] = {"", "f", "l"};

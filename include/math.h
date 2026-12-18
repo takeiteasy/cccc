@@ -214,6 +214,51 @@ double atan2pi(double, double);
 float atan2pif(float, float);
 long double atan2pil(long double, long double);
 
+/* exp2m1/exp10m1/log2p1/log10p1/logp1/rsqrt (C23). The m1 and p1 forms stay
+ * accurate for arguments near zero; logp1 is log1p. */
+double exp2m1(double);
+float exp2m1f(float);
+long double exp2m1l(long double);
+
+double exp10m1(double);
+float exp10m1f(float);
+long double exp10m1l(long double);
+
+double log2p1(double);
+float log2p1f(float);
+long double log2p1l(long double);
+
+double log10p1(double);
+float log10p1f(float);
+long double log10p1l(long double);
+
+double logp1(double);
+float logp1f(float);
+long double logp1l(long double);
+
+double rsqrt(double);
+float rsqrtf(float);
+long double rsqrtl(long double);
+
+/* powr(x, y) is exp(y * log(x)): NaN for x < 0, and for 0^0, inf^0, 1^inf. */
+double powr(double, double);
+float powrf(float, float);
+long double powrl(long double, long double);
+
+/* pown(x, n) is x^n, rootn(x, n) the n-th root (NaN for n == 0, or x < 0 with
+ * even n) and compoundn(x, n) is (1 + x)^n (NaN for x < -1). */
+double pown(double, long long);
+float pownf(float, long long);
+long double pownl(long double, long long);
+
+double rootn(double, long long);
+float rootnf(float, long long);
+long double rootnl(long double, long long);
+
+double compoundn(double, long long);
+float compoundnf(float, long long);
+long double compoundnl(long double, long long);
+
 /* Hyperbolic */
 double sinh(double);
 float sinhf(float);

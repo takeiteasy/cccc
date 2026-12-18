@@ -1,5 +1,6 @@
 // C23 <math.h> functions absent from some host libms: exp10, the pi-scaled
-// trig family and the IEC 60559 interchange functions. Compiled into the VM
+// trig family, the exp2m1/log2p1/pown/rootn family and the IEC 60559
+// interchange functions. Compiled into the VM
 // by src/stdlib/math.c and emitted verbatim as a native build/-m shim text, so
 // both run the same code. Guest calls are renamed to __cccc_native_<name>.
 //
@@ -567,9 +568,160 @@ static inline double __cccc_c23_dfma(double x, double y, double z) {
 }
 static inline double __cccc_c23_dsqrt(double x) { return __builtin_sqrt(x); }
 
+// ---- exp2m1/exp10m1/log2p1/log10p1/logp1/rsqrt/powr, pown/rootn/compoundn ----
+// Arguments near zero go through expm1/log1p so they keep their precision.
+// The float variants round the double result.
+
+#define __CCCC_C23_LN2  0.693147180559945309417232121458176568
+#define __CCCC_C23_LN10 2.302585092994045684017991454684364208
+
+static inline double __cccc_c23_invalid(void) {
+    feraiseexcept(FE_INVALID);
+    return __builtin_nan("");
+}
+static inline double __cccc_c23_pole(void) {
+    feraiseexcept(FE_DIVBYZERO);
+    return __builtin_inf();
+}
+
+static inline double __cccc_native_exp2m1(double x) {
+    if (__builtin_fabs(x) < 1.0)
+        return __builtin_expm1(x * __CCCC_C23_LN2);
+    return __builtin_exp2(x) - 1.0;
+}
+static inline double __cccc_native_exp10m1(double x) {
+    if (__builtin_fabs(x) < 1.0)
+        return __builtin_expm1(x * __CCCC_C23_LN10);
+    return __cccc_native_exp10(x) - 1.0;
+}
+static inline double __cccc_native_log2p1(double x) {
+    if (x >= 1.0)
+        return __builtin_log2(1.0 + x);
+    return __builtin_log1p(x) / __CCCC_C23_LN2;
+}
+static inline double __cccc_native_log10p1(double x) {
+    if (x >= 1.0)
+        return __builtin_log10(1.0 + x);
+    return __builtin_log1p(x) / __CCCC_C23_LN10;
+}
+static inline double __cccc_native_logp1(double x) { return __builtin_log1p(x); }
+static inline double __cccc_native_rsqrt(double x) {
+    return 1.0 / __builtin_sqrt(x);
+}
+
+static inline double __cccc_native_powr(double x, double y) {
+    if (__builtin_isnan(x) || __builtin_isnan(y))
+        return __builtin_nan("");
+    if (x < 0.0)
+        return __cccc_c23_invalid();
+    if (x == 0.0) {
+        if (y == 0.0)
+            return __cccc_c23_invalid();
+        return y > 0.0 ? 0.0 : (y == -__builtin_inf() ? __builtin_inf()
+                                                       : __cccc_c23_pole());
+    }
+    if (x == __builtin_inf()) {
+        if (y == 0.0)
+            return __cccc_c23_invalid();
+        return y > 0.0 ? x : 0.0;
+    }
+    if (x == 1.0)
+        return __builtin_isinf(y) ? __cccc_c23_invalid() : 1.0;
+    if (y == 0.0)
+        return 1.0;
+    return __builtin_pow(x, y);
+}
+
+// The sign follows the parity of n, so a huge n that a double cannot hold
+// exactly still gets the right one.
+static inline double __cccc_native_pown(double x, long long n) {
+    if (n == 0)
+        return 1.0;
+    double r = __builtin_pow(__builtin_fabs(x), (double)n);
+    return (__builtin_signbit(x) && (n & 1)) ? -r : r;
+}
+
+// ax^(1/m) for m >= 1, with one Newton step to undo the rounding of 1/m.
+static inline double __cccc_c23_rootn_pos(double ax, unsigned long long m) {
+    if (m == 1)
+        return ax;
+    if (m == 2)
+        return __builtin_sqrt(ax);
+    if (m == 3)
+        return __builtin_cbrt(ax);
+    double dm = (double)m;
+    double r = __builtin_pow(ax, 1.0 / dm);
+    if (r > 0.0 && r < __builtin_inf() && m <= 1048576ULL)
+        r += (ax / __builtin_pow(r, dm - 1.0) - r) / dm;
+    return r;
+}
+static inline double __cccc_native_rootn(double x, long long n) {
+    if (n == 0)
+        return __cccc_c23_invalid();
+    unsigned long long m =
+        n < 0 ? 0ULL - (unsigned long long)n : (unsigned long long)n;
+    int odd = (int)(m & 1);
+    if (x < 0.0 && !odd)
+        return __cccc_c23_invalid();
+    double r = __cccc_c23_rootn_pos(__builtin_fabs(x), m);
+    if (n < 0)
+        r = (r == 0.0) ? __cccc_c23_pole() : 1.0 / r;
+    return (__builtin_signbit(x) && odd) ? -r : r;
+}
+
+static inline double __cccc_native_compoundn(double x, long long n) {
+    if (x < -1.0)
+        return __cccc_c23_invalid();
+    if (n == 0)
+        return 1.0;
+    if (__builtin_isnan(x))
+        return x;
+    if (x == -1.0)
+        return n > 0 ? 0.0 : __cccc_c23_pole();
+    if (__builtin_fabs(x) < 0.5)
+        return __builtin_exp((double)n * __builtin_log1p(x));
+    return __builtin_pow(1.0 + x, (double)n);
+}
+
+#define __CCCC_C23_F1(NAME)                                                    \
+    static inline float __cccc_native_##NAME##f(float x) {                     \
+        return (float)__cccc_native_##NAME((double)x);                         \
+    }
+#define __CCCC_C23_F2(NAME)                                                    \
+    static inline float __cccc_native_##NAME##f(float x, float y) {            \
+        return (float)__cccc_native_##NAME((double)x, (double)y);              \
+    }
+#define __CCCC_C23_FN(NAME)                                                    \
+    static inline float __cccc_native_##NAME##f(float x, long long n) {        \
+        return (float)__cccc_native_##NAME((double)x, n);                      \
+    }
+__CCCC_C23_F1(exp2m1)
+__CCCC_C23_F1(exp10m1)
+__CCCC_C23_F1(log2p1)
+__CCCC_C23_F1(log10p1)
+__CCCC_C23_F1(logp1)
+__CCCC_C23_F1(rsqrt)
+__CCCC_C23_F2(powr)
+__CCCC_C23_FN(pown)
+__CCCC_C23_FN(rootn)
+__CCCC_C23_FN(compoundn)
+#undef __CCCC_C23_F1
+#undef __CCCC_C23_F2
+#undef __CCCC_C23_FN
+
 // ---- long double variants ----
 
-#define __CCCC_C23_L1(NAME)                                                    \
+#define __CCCC_C23_LN(NAME)                                                    \
+    static inline long double __cccc_native_##NAME##l(long double x,           \
+                                                      long long n) {           \
+        return __cccc_native_##NAME((double)x, n);                             \
+    }
+__CCCC_C23_LN(pown)
+__CCCC_C23_LN(rootn)
+__CCCC_C23_LN(compoundn)
+#undef __CCCC_C23_LN
+
+#define __CCCC_C23_L1(NAME)                                                  \
     static inline long double __cccc_native_##NAME##l(long double x) {         \
         return __cccc_native_##NAME((double)x);                                \
     }
@@ -579,6 +731,12 @@ static inline double __cccc_c23_dsqrt(double x) { return __builtin_sqrt(x); }
         return __cccc_native_##NAME((double)x, (double)y);                     \
     }
 __CCCC_C23_L1(exp10)
+__CCCC_C23_L1(exp2m1)
+__CCCC_C23_L1(exp10m1)
+__CCCC_C23_L1(log2p1)
+__CCCC_C23_L1(log10p1)
+__CCCC_C23_L1(logp1)
+__CCCC_C23_L1(rsqrt)
 __CCCC_C23_L1(sinpi)
 __CCCC_C23_L1(cospi)
 __CCCC_C23_L1(tanpi)
@@ -586,6 +744,7 @@ __CCCC_C23_L1(asinpi)
 __CCCC_C23_L1(acospi)
 __CCCC_C23_L1(atanpi)
 __CCCC_C23_L2(atan2pi)
+__CCCC_C23_L2(powr)
 __CCCC_C23_L2(fmaximum)
 __CCCC_C23_L2(fminimum)
 __CCCC_C23_L2(fmaximum_num)

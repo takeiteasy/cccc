@@ -562,6 +562,35 @@ void register_math_functions(VirtualMachine *vm) {
     CCCC_REG_FMAXIMUM_FAMILY(fminimum_mag_num)
 #undef CCCC_REG_FMAXIMUM_FAMILY
 
+    // C23 exp2m1/log2p1/rsqrt/powr family and the integer-exponent pown,
+    // rootn and compoundn (long double is double here)
+#define CCCC_REG_C23_UNARY(NAME)                                               \
+    cc_register_cfunc_ex(vm, #NAME, (void *)__cccc_native_##NAME, 1, 1, 0b1);  \
+    cc_register_cfunc_ex(vm, #NAME "f", (void *)__cccc_native_##NAME##f, 1, 2, \
+                         0b1);                                                 \
+    cc_register_cfunc_ex(vm, #NAME "l", (void *)__cccc_native_##NAME, 1, 1,    \
+                         0b1);
+#define CCCC_REG_C23_POWN(NAME)                                                \
+    cc_register_cfunc_ex(vm, #NAME, (void *)__cccc_native_##NAME, 2, 1, 0b01); \
+    cc_register_cfunc_ex(vm, #NAME "f", (void *)__cccc_native_##NAME##f, 2, 2, \
+                         0);                                                   \
+    cc_register_cfunc_ex(vm, #NAME "l", (void *)__cccc_native_##NAME, 2, 1,    \
+                         0b01);
+    CCCC_REG_C23_UNARY(exp2m1)
+    CCCC_REG_C23_UNARY(exp10m1)
+    CCCC_REG_C23_UNARY(log2p1)
+    CCCC_REG_C23_UNARY(log10p1)
+    CCCC_REG_C23_UNARY(logp1)
+    CCCC_REG_C23_UNARY(rsqrt)
+    CCCC_REG_C23_POWN(pown)
+    CCCC_REG_C23_POWN(rootn)
+    CCCC_REG_C23_POWN(compoundn)
+    cc_register_cfunc_ex(vm, "powr", (void *)__cccc_native_powr, 2, 1, 0b11);
+    cc_register_cfunc_ex(vm, "powrf", (void *)__cccc_native_powrf, 2, 2, 0b11);
+    cc_register_cfunc_ex(vm, "powrl", (void *)__cccc_native_powr, 2, 1, 0b11);
+#undef CCCC_REG_C23_UNARY
+#undef CCCC_REG_C23_POWN
+
     // roundeven, nextup, nextdown and the narrowing arithmetic (long double is
     // double here)
     cc_register_cfunc_ex(vm, "roundeven", (void *)__cccc_native_roundeven, 1, 1,

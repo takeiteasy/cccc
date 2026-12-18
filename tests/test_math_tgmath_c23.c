@@ -40,6 +40,12 @@ int main(void) {
     CHECK(IS(llogb(f), long) && llogb(8.0) == 3);
     CHECK(IS(exp10(f), float) && exp10(2.0) == 100.0);
     CHECK(IS(fmaximum(f, d), double) && fmaximum(1.0, 2.0) == 2.0);
+    CHECK(IS(exp2m1(f), float) && IS(log2p1(l), long double) && IS(rsqrt(d), double));
+    CHECK(IS(logp1(f), float) && IS(exp10m1(d), double) && IS(log10p1(l), long double));
+    CHECK(IS(powr(f, d), double) && powr(2.0, 3.0) == 8.0);
+    CHECK(IS(pown(f, 3), float) && IS(rootn(l, 3), long double) && IS(compoundn(d, 2), double));
+    CHECK(pown(2.0, 3) == 8.0 && rootn(27.0, 3) == 3.0 && compoundn(1.0, 3) == 8.0);
+    CHECK(exp2m1(3.0) == 7.0 && rsqrt(4.0) == 0.5);
     CHECK(fminimum_num(NAN, 3.0) == 3.0 && fmaximum_mag(-5.0, 3.0) == -5.0);
     CHECK(IS(fromfp(d, FP_INT_TONEAREST, 8), intmax_t) &&
           fromfp(2.5, FP_INT_TONEAREST, 8) == 2);
