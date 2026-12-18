@@ -613,8 +613,7 @@ dispatch:
         return (rc);                                                           \
     } while (0)
 
-    /* #787: unwind SigFrames for VM signal handlers that have returned,
-       restoring vm->sig_blocked so a deferred signal can be redelivered. */
+    /* End the frames of signal handlers that have returned. */
     if (__builtin_expect(vm->sig_depth != 0, 0))
         cccc_signal_poll_handler_returns(vm);
 
@@ -643,7 +642,7 @@ dispatch:
            reaped every other thread keeps the request alive, in case the
            thread it is aimed at runs next. */
         if (__builtin_expect(vm->abandon_epoch != 0, 0)) {
-            if (cccc_pthread_should_abandon(vm)) {
+            if (cccc_thrd_should_abandon(vm)) {
                 cccc_thread_exit_begin();
                 vm->regs[REG_A0] = 0;
                 vm->pc           = CCCC_INVALID_PC;
@@ -653,7 +652,7 @@ dispatch:
         }
         if (__builtin_expect(
                 __atomic_load_n(&vm->teardown_stop, __ATOMIC_RELAXED), 0)) {
-            cccc_pthread_stop_for_teardown(vm);
+            cccc_thrd_stop_for_teardown(vm);
             _still_pending = true;
         }
         if (__builtin_expect(cc_safe_point_pending != 0, 0)) {
@@ -664,19 +663,15 @@ dispatch:
         for (int _sig = 1; _sig < CCCC_NSIG; _sig++) {
             if (!_cccc_pending[_sig])
                 continue;
-            /* #787: a blocked signal stays pending (delivered once
-               unblocked) rather than being dropped. */
+            /* A blocked signal stays pending until it is unblocked. */
             if (vm->sig_blocked & (1u << (unsigned)(_sig - 1))) {
                 _still_pending = true;
                 continue;
             }
             SigSlot *_slot = &vm->vm_sigslots[_sig];
-            /* #877: a VM handler needs a SigFrame slot to carry its
-               register-file snapshot (async delivery can land mid-
-               instruction, unlike a call boundary). If the frame stack is
-               full, defer this delivery -- leave it pending -- rather than
-               deliver with unsaved registers. */
-            if (_slot->action == 2 && vm->sig_depth >= CCCC_SIG_FRAME_MAX) {
+            /* The handler needs a frame for its register snapshot; with none
+               free the signal stays pending. */
+            if (_slot->action == 2 && !cccc_signal_can_nest(vm)) {
                 _still_pending = true;
                 continue;
             }
@@ -694,20 +689,12 @@ dispatch:
                 if (check_stack_overflow(vm, 1))
                     VM_TRAP_OR_RETURN(-1);
                 *--vm->sp = (long long)vm->pc;
-                /* Snapshot the interrupted registers before REG_A0 carries
-                   the signal number, or the handler's return would restore
-                   the clobbered value (e.g. the result of a call that had
-                   just returned). */
-                int _flags       = cccc_signal_prepare_delivery(vm, _sig, _slot,
-                                                                /*async=*/true);
+                /* Snapshot the registers before REG_A0 takes the signal
+                   number, so the handler's return restores the interrupted
+                   value. */
+                cccc_signal_enter_handler(vm, _sig, /*async=*/true);
                 vm->regs[REG_A0] = (long long)_sig;
-                if (_flags & SA_SIGINFO) {
-                    /* #745: real captured siginfo -- this path only runs
-                       after an actual host-level signal delivery. */
-                    vm->regs[REG_A1] = cccc_guest_siginfo_for(_sig, 0);
-                    vm->regs[REG_A2] = 0; /* ucontext: not modelled */
-                }
-                vm->pc = _target;
+                vm->pc           = _target;
                 /* Other signals may still be pending behind this one --
                    don't let clearing _cccc_any_pending above cause them to
                    be missed until some unrelated event re-sets it. */
@@ -917,6 +904,9 @@ void cccc_exec_state_save(VirtualMachine *vm, ExecState *state) {
     state->frame_records   = vm->dbg.frame_records;
     state->comptime_depth  = vm->comptime_depth;
     state->error_jmp_buf   = vm->error_jmp_buf;
+    state->sig_blocked     = vm->sig_blocked;
+    state->sig_depth       = vm->sig_depth;
+    state->sig_frames      = vm->sig_frames;
 }
 
 void cccc_exec_state_restore(VirtualMachine *vm, const ExecState *state) {
@@ -945,6 +935,9 @@ void cccc_exec_state_restore(VirtualMachine *vm, const ExecState *state) {
     __atomic_store_n(&vm->comptime_depth, state->comptime_depth,
                      __ATOMIC_RELAXED);
     vm->error_jmp_buf     = state->error_jmp_buf;
+    vm->sig_blocked       = state->sig_blocked;
+    vm->sig_depth         = state->sig_depth;
+    vm->sig_frames        = state->sig_frames;
 }
 
 int cccc_exec_state_alloc_stack(VirtualMachine *vm, ExecState *state) {
@@ -979,6 +972,8 @@ void cccc_exec_state_release_stack(VirtualMachine *vm, ExecState *state) {
     size_t reserved_stack = (size_t)vm->poolsize_max * sizeof(long long);
     if (state->stack_seg)
         cccc_vm_release(state->stack_seg, reserved_stack);
+    cccc_signal_frames_free(vm, state->sig_frames);
+    state->sig_frames = NULL;
     free(state->heap_marks.bps);
     free(state->heap_marks.depths);
     free(state->heap_marks.marks);
@@ -1548,14 +1543,14 @@ bool cccc_main_enter(VirtualMachine *vm) {
     if (cccc_gil_held(vm))
         return false;
     cccc_gil_acquire(vm);
-    cccc_pthread_main_reclaim(vm);
+    cccc_thrd_main_reclaim(vm);
     return true;
 }
 
 void cccc_main_leave(VirtualMachine *vm, bool entered) {
     if (!entered)
         return;
-    cccc_pthread_main_park(vm);
+    cccc_thrd_main_park(vm);
     cccc_gil_release_to(vm, 0);
 }
 
@@ -1631,7 +1626,7 @@ static void unwind_point_restore_chains(const CcUnwindPoint *p) {
 
 void cccc_unwind_point_restore(VirtualMachine *vm, const CcUnwindPoint *p) {
     if (gil_depth_of_caller(vm) > p->gil_depth)
-        cccc_pthread_main_unwinding(vm);
+        cccc_thrd_main_unwinding(vm);
     cccc_unwind_point_restore_state(vm, p);
     unwind_point_restore_chains(p);
     cc_running_vm = NULL;
@@ -1685,7 +1680,7 @@ void cc_destroy(VirtualMachine *vm) {
 
     // Before threads: a library thread may still be running a callback.
     cc_ffi_closures_free(vm);
-    cccc_pthread_cleanup(vm);
+    cccc_thrd_cleanup(vm);
     cccc_gil_destroy(vm);
     if (vm->comptime_hooks)
         vm->comptime_hooks->registry_free(vm);
@@ -1729,12 +1724,7 @@ void cc_destroy(VirtualMachine *vm) {
     profile_counts_free(vm->vm_profile_comptime);
     vm->vm_profile_run      = NULL;
     vm->vm_profile_comptime = NULL;
-    // #877: async-delivery register-snapshot save area, lazily malloc'd on
-    // first use -- see AsyncRegSave in src/cccc.h.
-    if (vm->async_reg_saves) {
-        free(vm->async_reg_saves);
-        vm->async_reg_saves = NULL;
-    }
+    cccc_signal_frames_free_all(vm);
 
     // Free VM runtime HashMaps. Integer keys (keylen == -1) are skipped by
     // hashmap_deinit. Heap-allocated values must be freed first.
@@ -2776,7 +2766,7 @@ int cc_run_comptime(VirtualMachine *vm, Pc entry, CcRunSetup setup,
         if (!vm->runtime_fault)
             *failed = true;
     }
-    cccc_pthread_end_comptime(vm, level);
+    cccc_thrd_end_comptime(vm, level);
     __atomic_sub_fetch(&vm->comptime_depth, 1, __ATOMIC_RELAXED);
     vm->comptime_frames.len    = vm->comptime_frames.base;
     vm->comptime_frames.base   = saved_frames_base;
@@ -2819,7 +2809,7 @@ static int cc_run_at_regs(VirtualMachine *vm, Pc entry, long long a0,
     cc_running_vm = vm;
     cccc_gil_acquire(vm);
     if (vm->gil_depth == 1)
-        cccc_pthread_main_reclaim(vm);
+        cccc_thrd_main_reclaim(vm);
     vm->dbg.host_fault_signal = 0;
     // #1013: clear the previous run's fault marker so each cc_run_at cycle
     // starts clean -- otherwise a fault from an earlier call (e.g. a prior
@@ -2878,7 +2868,7 @@ static int cc_run_at_regs(VirtualMachine *vm, Pc entry, long long a0,
         rc = 128 + vm->dbg.host_fault_signal;
     // A worker may run before the next top-level run starts.
     if (vm->gil_depth == 1)
-        cccc_pthread_main_unwinding(vm);
+        cccc_thrd_main_unwinding(vm);
     cccc_gil_release(vm);
     cc_running_vm = NULL;
     return rc;
@@ -2890,7 +2880,7 @@ int cc_run_at(VirtualMachine *vm, Pc entry, int argc, char **argv) {
 
 // Runs `entry` with a single pointer argument in REG_A0 (matching a
 // void (*)(void *) signature) -- used to invoke TSS/pthread-key destructors
-// from cccc_pthread_run_main_tss_destructors (src/stdlib/pthread.c) when
+// from cccc_thrd_run_main_tss_destructors (src/stdlib/threads.c) when
 // pthread_exit() is called ON THE MAIN THREAD. That path runs after
 // cc_run_at(main) has already returned -- the GIL is released and there is
 // no live vm_eval on the C stack, so cccc_call_guest_callback's nested-
@@ -3145,13 +3135,13 @@ int cc_run(VirtualMachine *vm, int argc, char **argv) {
     // pthread_exit() called on the main thread reaches here the same way a
     // plain `return` from main() does (wrap_pthread_exit just sets pc =
     // CCCC_INVALID_PC), but POSIX/glibc DO run TSS/pthread-key destructors
-    // for the former and not the latter -- cccc_pthread_run_main_tss_
-    // destructors (stdlib/pthread.c) tells the two apart via a flag set only
+    // for the former and not the latter -- cccc_thrd_run_main_tss_
+    // destructors (stdlib/threads.c) tells the two apart via a flag set only
     // by an actual pthread_exit()/thrd_exit() call, and is a no-op otherwise
     // (#863). Must run before atexit handlers, matching a real joined
     // pthread's destructors running at thread-exit time, well before any
     // later process-level atexit.
-    cccc_pthread_run_main_tss_destructors(vm);
+    cccc_thrd_run_main_tss_destructors(vm);
     // atexit handlers and destructors run here on normal return from main().
     // An explicit guest exit() reaches this point differently -- it drains
     // both atexit_handlers and dtor_list itself (wrap_exit, stdlib.c, #680)

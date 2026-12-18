@@ -7,6 +7,15 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: `mtx_init` with `mtx_recursive | mtx_timed` makes a recursive mutex, and `-fthread-safety` no longer reports a second lock of a recursive mutex as a double lock.
+
+- Changed: `mtx_init` rejects a type other than `mtx_plain`, `mtx_timed`, or either one or-ed with `mtx_recursive`, and `mtx_timedlock` is `thrd_error` on a mutex made without `mtx_timed`. `mtx_init` and `cnd_init` work on a `mtx_t` or `cnd_t` that was never cleared.
+
+- Fixed: `call_once` makes a thread that arrives while another runs the function wait for it, and `mtx_lock` returns `thrd_error`, not `EDEADLK`, when `-fthread-safety` stops a double lock.
+
+- Fixed: `thrd_join` and `thrd_detach` return `thrd_error` for a thread already joined or detached, where they read freed memory. `thrd_detach` while the thread runs its `tss` destructors no longer frees it under them.
+
+- Fixed: a signal handler's blocked-signal mask and nesting are per thread, so a thread switch inside a handler no longer ends another thread's handler or blocks its signal.
 - Added: `--safety=dangling` reports a pointer to a block's local used after the block ends (`p = &x;` inside `{ }`, `*p` after it), including when the block is left with `break`, `continue`, `goto` or computed `goto *p`.
 
 - Removed: `--safety=stack` no longer tracks local variable liveness or counts local reads and writes; it keeps the 75% stack-use warning (`stack-errors` makes it an error). Use `--safety=dangling` for use after scope.

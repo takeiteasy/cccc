@@ -211,7 +211,7 @@ void serialize_native_accessor_shims(FILE *f, Obj *prog) {
 // Real definitions for the C11 <threads.h> family (thrd_*/mtx_*/cnd_*/tss_*/
 // call_once) under a native build. <threads.h> is on is_cccc_supplied_only_header()
 // (preprocess.c), so its own #include is suppressed and its types are
-// re-derived. The functions are VM cfuncs (src/stdlib/pthread.c), which a
+// re-derived. The functions are VM cfuncs (src/stdlib/threads.c), which a
 // native binary cannot call.
 //
 // The shims are written over the host <pthread.h> instead of handing off to a
@@ -220,7 +220,7 @@ void serialize_native_accessor_shims(FILE *f, Obj *prog) {
 // literals at guest compile time, and Darwin has no <threads.h>.
 //
 // Each function is a near-verbatim port of its VM cfunc in
-// src/stdlib/pthread.c, minus the GIL and -fthread-safety bookkeeping. The
+// src/stdlib/threads.c, minus the GIL and -fthread-safety bookkeeping. The
 // exception is lazy mtx_t/cnd_t allocation: ensure_mtx/ensure_cond are
 // check-then-malloc-then-store, safe only because the GIL serializes every
 // VM cfunc call. Two native threads racing that check could each store their
@@ -391,7 +391,7 @@ void serialize_threads_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
     // builtin on a pointer-to-plain-int instead (like __cccc_ensure_mtx's
     // ->__handle CAS above), reached by casting away once_flag's own
     // _Atomic qualifier -- the same reason that cast is needed here as for
-    // the VM-side wrap_call_once (src/stdlib/pthread.c): passing a pointer
+    // the VM-side wrap_call_once (src/stdlib/threads.c): passing a pointer
     // to an _Atomic-qualified type straight to the GCC/clang __atomic_*
     // builtins is rejected outright ("address argument to atomic operation
     // must be a pointer to integer or pointer"), since the compiler treats
@@ -411,7 +411,7 @@ void serialize_threads_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
     }
 
     if (any_mtx || any_cnd) {
-        // Port of ensure_mtx (src/stdlib/pthread.c:991-1014), with the
+        // Port of ensure_mtx (src/stdlib/threads.c), with the
         // lazy-allocation race closed by an atomic compare-exchange on
         // ->__handle instead of the VM's GIL-only check-then-store (see
         // this function's own comment above). mtx_recursive (1, CCCC's own
@@ -422,12 +422,12 @@ void serialize_threads_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
         fprintf(f, "%s", CCCC_SHIM_threads_ensure_mtx);
     }
     if (any_cnd) {
-        // Port of ensure_cond (src/stdlib/pthread.c:463-478); same
+        // Port of ensure_cond (src/stdlib/threads.c); same
         // atomic-compare-exchange race closure as __cccc_ensure_mtx above.
         fprintf(f, "%s", CCCC_SHIM_threads_ensure_cnd);
     }
 
-    // ---- Thread lifecycle (port of pthread.c:923-981) ----
+    // ---- Thread lifecycle (port of threads.c) ----
     if (use_thrd_create)
         fprintf(f, "%s", CCCC_SHIM_threads_thrd_create);
     if (use_thrd_join)
@@ -449,7 +449,7 @@ void serialize_threads_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
     if (use_thrd_equal)
         fprintf(f, "%s", CCCC_SHIM_threads_thrd_equal);
 
-    // ---- Mutex (port of pthread.c:1016-1130) ----
+    // ---- Mutex (port of threads.c) ----
     if (use_mtx_init)
         fprintf(f, "%s", CCCC_SHIM_threads_mtx_init);
     if (use_mtx_lock)
@@ -459,7 +459,7 @@ void serialize_threads_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
     if (use_mtx_timedlock)
         // #824 note: this is not new lossy emulation -- it is byte-for-byte
         // the same __linux__ / trylock-poll split the VM's own
-        // wrap_mtx_timedlock already ships (pthread.c:1067-1105), matching
+        // wrap_mtx_timedlock already ships (threads.c), matching
         // existing CCCC behaviour rather than inventing a new one. macOS has
         // no pthread_mutex_timedlock at all.
         //
@@ -475,7 +475,7 @@ void serialize_threads_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
     if (use_mtx_destroy)
         fprintf(f, "%s", CCCC_SHIM_threads_mtx_destroy);
 
-    // ---- Condition variable (port of pthread.c:1132-1178) ----
+    // ---- Condition variable (port of threads.c) ----
     if (use_cnd_init)
         fprintf(f, "%s", CCCC_SHIM_threads_cnd_init);
     if (use_cnd_wait)
@@ -489,7 +489,7 @@ void serialize_threads_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
     if (use_cnd_destroy)
         fprintf(f, "%s", CCCC_SHIM_threads_cnd_destroy);
 
-    // ---- Thread-specific storage (port of pthread.c:1180-1195) ----
+    // ---- Thread-specific storage (port of threads.c) ----
     // tss_dtor_t (`void (*)(void *)`) matches pthread's own destructor
     // signature. tss_t is `unsigned int` but macOS's pthread_key_t is
     // `unsigned long`, so tss_create narrows through a local key.

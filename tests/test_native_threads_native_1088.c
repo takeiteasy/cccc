@@ -39,7 +39,7 @@ static int detached_worker(void *arg) {
     return 99;
 }
 int main(void) {
-    if (mtx_init(&mutex, mtx_plain) != thrd_success)
+    if (mtx_init(&mutex, mtx_timed) != thrd_success)
         return 1;
     if (cnd_init(&cond) != thrd_success)
         return 2;

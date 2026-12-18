@@ -4717,30 +4717,23 @@ static inline int op_VSIGNAL_fn(VirtualMachine *vm) {
         old = 0; /* SIG_DFL */
     vm->regs[REG_A0] = old;
 
-    /* #787: POSIX signal() implies an empty mask and no flags -- without
-       this, a signal() call after a sigaction(SA_SIGINFO|SA_RESETHAND, ...)
-       on the same slot would inherit stale flags (delivering a 1-arg
-       handler with 3-arg registers set, or resetting on first delivery). */
-    slot->sa_mask  = 0;
-    slot->sa_flags = 0;
-
     if (func == 0) {
         /* SIG_DFL: restore host default */
         slot->action     = 0;
         slot->handler_fn = 0;
-        if (cccc_set_guest_signal_action(vm, sig, 0) != 0)
+        if (cccc_set_guest_signal_action(sig, 0) != 0)
             vm->regs[REG_A0] = -1;
     } else if (func == 1) {
         /* SIG_IGN: ignore on both VM and host */
         slot->action     = 1;
         slot->handler_fn = 0;
-        if (cccc_set_guest_signal_action(vm, sig, 1) != 0)
+        if (cccc_set_guest_signal_action(sig, 1) != 0)
             vm->regs[REG_A0] = -1;
     } else {
         /* VM function pointer: install async-safe shim as native handler */
         slot->action     = 2;
         slot->handler_fn = func;
-        if (cccc_set_guest_signal_action(vm, sig, 2) != 0)
+        if (cccc_set_guest_signal_action(sig, 2) != 0)
             vm->regs[REG_A0] = -1;
     }
     return 0;
@@ -4764,10 +4757,8 @@ static inline int op_VRAISE_fn(VirtualMachine *vm) {
     }
 #endif
 
-    /* #787: raise() of a currently-blocked signal generates it (marks it
-       pending) rather than delivering it synchronously -- POSIX semantics,
-       matching the dispatch loop's pending-signal poll. Delivered once the
-       signal is unblocked (sa_mask/SA_NODEFER expire on handler return). */
+    /* raise() of a blocked signal marks it pending, as the dispatch loop's
+       poll does; it is delivered once the signal is unblocked. */
     if (vm->sig_blocked & (1u << (unsigned)(sig - 1))) {
         _cccc_pending[sig] = 1;
         __atomic_store_n(&_cccc_any_pending, 1, __ATOMIC_RELAXED);
@@ -4790,17 +4781,10 @@ static inline int op_VRAISE_fn(VirtualMachine *vm) {
             }
             if (check_stack_overflow(vm, 1))
                 return -1;
+            cccc_signal_can_nest(vm);
             *--vm->sp = (long long)vm->pc;
             vm->regs[REG_A0] = (long long)sig;
-            int flags =
-                cccc_signal_prepare_delivery(vm, sig, slot, /*async=*/false);
-            if (flags & SA_SIGINFO) {
-                /* #745: raise() never goes through the host signal mechanism,
-                   so synthesize real POSIX raise() semantics instead of real
-                   captured data (si_code = SI_USER, si_pid/si_uid = self). */
-                vm->regs[REG_A1] = cccc_guest_siginfo_for(sig, 1);
-                vm->regs[REG_A2] = 0; /* ucontext: not modelled */
-            }
+            cccc_signal_enter_handler(vm, sig, /*async=*/false);
             vm->pc = target;
             return 0; /* dispatch loop will goto dispatch → execute handler */
         }

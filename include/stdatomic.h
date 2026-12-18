@@ -46,7 +46,7 @@ typedef enum {
 /* merely stronger than requested elsewhere here). Under the VM these are */
 /* no-ops: the GIL is held for the whole vm_eval and released only at */
 /* explicit blocking cfunc points (save_and_release_gil, */
-/* src/stdlib/pthread.c), never between bytecode instructions, so no */
+/* src/stdlib/threads.c), never between bytecode instructions, so no */
 /* cross-thread reordering of guest memory accesses is ever observable */
 /* there, and guest signal handlers dispatch at safe points */
 /* (cccc_call_guest_callback) rather than asynchronously -- see */

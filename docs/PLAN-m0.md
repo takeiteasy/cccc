@@ -65,7 +65,7 @@ Kept files that touch cut features (`parse_types.c`, `parse_postfix.c`, `type.c`
 | Shim `native_accessor/` | Minus the `optarg`/`optind`/`opterr`/`optopt`/`optreset`/`environ` accessors |
 | Shim `canonical_const/` locale files | `setlocale.c`; the POSIX files (`sysconf`, `pathconf`, `fpathconf`, `pc_map`, `confstr`, `sched_*`, `nl_langinfo*`, `nl_item_xlate`, `newlocale`) go |
 | `c23_math`, `c23_mem`, `c23_strtol` runtimes | Standard C23 functions host libcs lack |
-| VM heap (`-V`), `-T/--thread-safety`, `--trap-fp-divzero` | Survive the VM safety cut |
+| VM heap (`-V`), `-fthread-safety`, `--trap-fp-divzero` | Survive the VM safety cut |
 | GNU attributes cccc implements | `cleanup`, `constructor`/`destructor`, `format`, `nonnull` (and its flow checker), `returns_nonnull`, `sentinel`, `warn_unused_result`, `alloc_size`, `malloc`, `error`/`warning`, `unavailable`, `designated_init`; `[[cccc::optimize]]` |
 | `-c=object`, debug and driver flags | `-O`, `-j`, `-a`, `-p`, `-d`, `-X`, `-S`, `-C`, `-e`, `-n`, `--vm-profile`, `--run`, `--ffi-*` |
 | `CCCC_HAS_CURL`, libbacktrace | URL includes and crash traces |

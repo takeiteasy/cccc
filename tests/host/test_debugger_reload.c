@@ -613,7 +613,7 @@ static void test_parked_thread_during_comptime(void) {
 static int abandon_hook(void) {
     write_file("abandon.c", ABANDONED("ct_fail()"));
     CHECK(cc_debug_reload(&vm, hook_path) != 0, "the comptime error refuses");
-    CHECK(cccc_pthread_any_live(&vm), "its thread waits for the GIL");
+    CHECK(cccc_thrd_any_live(&vm), "its thread waits for the GIL");
     return 0;
 }
 
@@ -637,9 +637,9 @@ static void test_failed_comptime_abandons_threads(void) {
 
         int rc = cc_run_at(&vm, (Pc)vm.text_seg[0], 0, NULL);
         CHECK(rc == 3, "the program keeps its old f: %d", rc);
-        for (int i = 0; i < 2000 && cccc_pthread_any_live(&vm); i++)
+        for (int i = 0; i < 2000 && cccc_thrd_any_live(&vm); i++)
             usleep(1000);
-        CHECK(!cccc_pthread_any_live(&vm), "the comptime thread ended");
+        CHECK(!cccc_thrd_any_live(&vm), "the comptime thread ended");
         cc_destroy(&vm);
         _exit(failed);
     }

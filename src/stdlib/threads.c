@@ -7,37 +7,46 @@
 #include <pthread.h>
 #include <string.h>
 
-// Mirrors TSS_DTOR_ITERATIONS in include/threads.h (the guest-visible C11
-// macro) -- this is the host-side implementation file, compiled independently
-// of the guest stdlib headers, so the value is duplicated rather than shared.
+// The constants below repeat include/threads.h: this file is compiled apart
+// from the guest headers.
 #define CCCC_TSS_DTOR_ITERATIONS 4
 
-typedef struct CCCCUserMutex {
+enum {
+    THRD_SUCCESS  = 0,
+    THRD_ERROR    = 1,
+    THRD_TIMEDOUT = ETIMEDOUT,
+    THRD_BUSY     = EBUSY,
+    THRD_NOMEM    = ENOMEM,
+};
+
+enum { MTX_RECURSIVE = 1, MTX_TIMED = 2 };
+
+// The guest's mtx_t and cnd_t. The host mutex or condition variable is a
+// SyncHandle, made on first use.
+typedef struct {
     void *handle;
     long  state;
-    int   type; // 0 (default/normal) or PTHREAD_MUTEX_RECURSIVE/etc, set via
-                // pthread_mutexattr_settype() before the first lock/init.
-} CCCCUserMutex;
+    int   type;
+} GuestMtx;
 
-typedef struct CCCCUserCond {
+typedef struct {
     void *handle;
     long  state;
-} CCCCUserCond;
+} GuestCnd;
 
-typedef struct CCCCPthreadValue {
-    int                      key;
-    void                    *value;
-    struct CCCCPthreadValue *next;
-} CCCCPthreadValue;
+typedef struct TssValue {
+    int              key;
+    void            *value;
+    struct TssValue *next;
+} TssValue;
 
-struct PthreadKeyRecord {
+struct TssKey {
     int key;
-    // Guest byte offset (or FFI token) for the registered destructor -- NOT a
-    // host-callable pointer. Must be invoked via cccc_call_guest_callback,
-    // never called directly (see run_tss_destructors below).
-    long long                destructor_value;
-    int                      deleted;
-    struct PthreadKeyRecord *next;
+    // A guest function or FFI token, not a host pointer: call it through
+    // cccc_call_guest_callback.
+    long long      destructor_value;
+    int            deleted;
+    struct TssKey *next;
 };
 
 struct ThreadRecord {
@@ -46,15 +55,15 @@ struct ThreadRecord {
     ExecState            exec;
     long long            start_fn;
     void                *arg;
-    void                *retval;
+    int                  res; // the start function's return, or thrd_exit's code
     int                  vm_rc;
     int                  exited;
     int                  detached;
     int                  joined;
-    CCCCPthreadValue    *values;
+    TssValue            *values;
     struct ThreadRecord *next;
-    // Lock-order tracking (CCCC_THREAD_SAFETY)
-    void **held_locks; // array of CCCCUserMutex* currently held
+    // Lock-order tracking (-fthread-safety)
+    void **held_locks; // the mtx_t addresses this thread holds
     int    held_locks_count;
     int    held_locks_cap;
     // Per-thread TLS segment (copy of vm->tls_template made at thread creation,
@@ -67,13 +76,10 @@ struct ThreadRecord {
     bool   comptime_ended;
     // The VM was torn down while it ran: it exits before touching the VM again.
     int    orphaned;
-    // Set when THIS thread called pthread_exit()/thrd_exit() itself (as
-    // opposed to just returning from its start function). Only meaningful
-    // for the main thread's record today: cc_run (vm.c) checks it after
-    // cc_run_at(main) returns to decide whether to drain TSS/pthread-key
-    // destructors for main, since POSIX/glibc run them for an explicit
-    // pthread_exit() but not for a plain `return` from main() (#863).
-    int exited_via_pthread_exit;
+    // The thread called thrd_exit rather than returning. Read for the main
+    // thread only: cc_run runs its tss destructors after an explicit
+    // thrd_exit, not after a plain return from main.
+    int exited_via_thrd_exit;
     // Test that created this thread (vm->thread_epoch, 0 outside a test), and
     // whether that test was abandoned. Both only touched under the GIL.
     unsigned             epoch;
@@ -87,7 +93,7 @@ struct ThreadRecord {
     bool                 in_callback; // under the GIL
 };
 
-struct PthreadState {
+struct ThreadState {
     ThreadRecord main_thread;
 };
 
@@ -131,23 +137,23 @@ static bool should_abandon(VirtualMachine *vm, ThreadRecord *rec) {
     return true;
 }
 
-bool cccc_pthread_should_abandon(VirtualMachine *vm) {
+bool cccc_thrd_should_abandon(VirtualMachine *vm) {
     return should_abandon(vm, t_locals.self);
 }
 
-static PthreadState *pthread_state(VirtualMachine *vm) {
-    if (!vm->pthread_state) {
-        vm->pthread_state = calloc(1, sizeof(PthreadState));
-        if (!vm->pthread_state)
+static ThreadState *thread_state(VirtualMachine *vm) {
+    if (!vm->thread_state) {
+        vm->thread_state = calloc(1, sizeof(ThreadState));
+        if (!vm->thread_state)
             return NULL;
-        vm->pthread_state->main_thread.vm          = vm;
-        vm->pthread_state->main_thread.host_thread = pthread_self();
+        vm->thread_state->main_thread.vm          = vm;
+        vm->thread_state->main_thread.host_thread = pthread_self();
     }
-    return vm->pthread_state;
+    return vm->thread_state;
 }
 
 static ThreadRecord *current_thread(VirtualMachine *vm) {
-    PthreadState *state = pthread_state(vm);
+    ThreadState *state = thread_state(vm);
     if (!state)
         return NULL;
     return vm->active_thread ? vm->active_thread : &state->main_thread;
@@ -171,7 +177,7 @@ static void main_released(VirtualMachine *vm, const ThreadRecord *self,
 
 // Main still holds the GIL: keep its state before other threads can overwrite
 // the VM's.
-void cccc_pthread_main_park(VirtualMachine *vm) {
+void cccc_thrd_main_park(VirtualMachine *vm) {
     if (t_locals.self)
         return;
     MainSnapshot *snap = vm->main_snapshot;
@@ -183,14 +189,14 @@ void cccc_pthread_main_park(VirtualMachine *vm) {
 }
 
 // Main is unwinding out of a test.
-void cccc_pthread_main_unwinding(VirtualMachine *vm) {
+void cccc_thrd_main_unwinding(VirtualMachine *vm) {
     if (vm->thread_epoch && vm->test_threads)
-        cccc_pthread_main_park(vm);
+        cccc_thrd_main_park(vm);
 }
 
 // Start of a top-level run on main: a worker that ran since main last held
 // the GIL left its own stack, TLS and epochs in the VM's fields.
-void cccc_pthread_main_reclaim(VirtualMachine *vm) {
+void cccc_thrd_main_reclaim(VirtualMachine *vm) {
     MainSnapshot *snap = vm->main_snapshot;
     if (t_locals.self || !snap || !snap->released)
         return;
@@ -308,21 +314,21 @@ static void unlink_thread(VirtualMachine *vm, ThreadRecord *rec) {
     }
 }
 
-bool cccc_pthread_any_live(VirtualMachine *vm) {
+bool cccc_thrd_any_live(VirtualMachine *vm) {
     for (ThreadRecord *rec = vm->thread_records; rec; rec = rec->next)
         if (!rec->exited)
             return true;
     return false;
 }
 
-void cccc_pthread_end_comptime(VirtualMachine *vm, int level) {
+void cccc_thrd_end_comptime(VirtualMachine *vm, int level) {
     for (ThreadRecord *rec = vm->thread_records; rec; rec = rec->next)
         if (!rec->exited && rec->comptime_level >= level)
             rec->comptime_ended = true;
 }
 
-// The record stays linked, so a handle comptime code kept is still valid: a
-// later join of it fails with EINVAL.
+// The record stays linked, so a handle comptime code kept is still known: a
+// later join of it fails.
 static void *end_comptime_thread(VirtualMachine *vm, ThreadRecord *rec) {
     cccc_host_signal_unwind_thread();
     cccc_callback_chains_abandon();
@@ -353,9 +359,9 @@ static void free_thread_record(ThreadRecord *rec) {
         if (*cur)
             *cur = rec->test_next;
     }
-    CCCCPthreadValue *value = rec->values;
+    TssValue *value = rec->values;
     while (value) {
-        CCCCPthreadValue *next = value->next;
+        TssValue *next = value->next;
         free(value);
         value = next;
     }
@@ -371,10 +377,10 @@ static void free_thread_record(ThreadRecord *rec) {
 // ---------------------------------------------------------------------------
 
 int cccc_thread_held_lock_count(VirtualMachine *vm) {
-    if (!vm || !vm->pthread_state)
+    if (!vm || !vm->thread_state)
         return 0;
     ThreadRecord *tr =
-        vm->active_thread ? vm->active_thread : &vm->pthread_state->main_thread;
+        vm->active_thread ? vm->active_thread : &vm->thread_state->main_thread;
     return tr->held_locks_count;
 }
 
@@ -432,13 +438,26 @@ static void lock_graph_add_edge(VirtualMachine *vm, void *from, void *to) {
     vm->lock_graph_size++;
 }
 
-// Returns 1 if the lock attempt should be aborted (double-lock), 0 otherwise.
+static void lock_graph_forget(VirtualMachine *vm, void *mutex) {
+    int kept = 0;
+    for (int i = 0; i < vm->lock_graph_size; i++) {
+        if (vm->lock_graph_from[i] == mutex || vm->lock_graph_to[i] == mutex)
+            continue;
+        vm->lock_graph_from[kept] = vm->lock_graph_from[i];
+        vm->lock_graph_to[kept]   = vm->lock_graph_to[i];
+        kept++;
+    }
+    vm->lock_graph_size = kept;
+}
+
+// Returns 1 if the lock attempt should be abandoned (a thread locking a
+// non-recursive mutex it holds would block forever), 0 otherwise.
 static int check_lock_safety(VirtualMachine *vm, ThreadRecord *tr,
                              void *mutex) {
-    // Double-lock check: print diagnostic and return 1 so the caller returns
-    // EDEADLK immediately instead of blocking forever on a non-recursive mutex.
     for (int i = 0; i < tr->held_locks_count; i++) {
         if (tr->held_locks[i] == mutex) {
+            if (((GuestMtx *)mutex)->type & MTX_RECURSIVE)
+                return 0;
             fprintf(stderr,
                     "\n====== DEADLOCK: double-lock detected ======\n"
                     "Thread %p attempted to lock mutex %p a second time\n"
@@ -466,11 +485,6 @@ static int check_lock_safety(VirtualMachine *vm, ThreadRecord *tr,
     return 0;
 }
 
-// Forward declaration -- defined below alongside the rest of the TSS/key
-// machinery (find_key, wrap_pthread_key_create, etc). Invokes every
-// tss_create/pthread_key_create destructor still owed to `rec` per C11
-// 7.26.6.1p2, run from vm_thread_start below while the worker's VM context
-// (active_thread, current_tls_seg, sp/bp) is still live.
 static void run_tss_destructors(VirtualMachine *vm, ThreadRecord *rec);
 
 static void *vm_thread_start(void *arg) {
@@ -498,7 +512,7 @@ static void *vm_thread_start(void *arg) {
     cccc_exec_state_restore(vm, &rec->exec);
     // Created but not yet scheduled when its test was abandoned: end without
     // running guest code.
-    if (cccc_pthread_should_abandon(vm)) {
+    if (cccc_thrd_should_abandon(vm)) {
         cccc_thread_exit_begin();
         vm->regs[REG_A0] = 0;
         vm->pc           = CCCC_INVALID_PC;
@@ -530,21 +544,16 @@ static void *vm_thread_start(void *arg) {
                                               : (rc ? rc : -1);
     if (rec->vm_rc && rec->comptime_level)
         comptime_thread_failed(vm, rec);
-    // pthread_exit recorded its value; REG_A0 may be a restored callback
-    // frame's.
-    if (!rec->exited_via_pthread_exit)
-        rec->retval = (void *)vm->regs[REG_A0];
-    rec->exited = 1;
-    // Run TSS destructors here, before anything below unwinds this thread's
-    // VM context -- this is the only point where active_thread == rec,
-    // current_tls_seg == rec->tls_seg, and sp/bp are still the worker's, all
-    // of which cccc_call_guest_callback requires (see its contract in
-    // internal.h). A plain `return` from main() intentionally does NOT reach
-    // here (matches glibc); pthread_exit() called ON the main thread also
-    // doesn't run key destructors in cccc today -- that's a separate,
-    // post-GIL-release teardown path, tracked as a followup ticket.
+    // thrd_exit recorded its code; REG_A0 may be a restored callback frame's.
+    if (!rec->exited_via_thrd_exit)
+        rec->res = (int)vm->regs[REG_A0];
+    // The destructors run while active_thread, current_tls_seg and sp/bp are
+    // still this thread's, which cccc_call_guest_callback needs. The thread
+    // counts as live until they return: a thrd_detach in between must not
+    // free the record.
     if (!rec->abandoned)
         run_tss_destructors(vm, rec);
+    rec->exited = 1;
     cccc_exec_state_save(vm, &rec->exec);
     vm->active_thread    = saved_active;
     vm->current_tls_seg  = saved_tls_seg;
@@ -558,7 +567,7 @@ static void *vm_thread_start(void *arg) {
     }
 
     cccc_gil_release(vm);
-    return rec->retval;
+    return NULL;
 }
 
 // Host library threads that called back into the program. A record is made
@@ -572,9 +581,9 @@ static _Thread_local ThreadRecord *t_adopted;
 // A callback's frames are gone by the time it returns, so nothing here needs
 // the VM's heap or the GIL. Call under adopted_lock.
 static void release_adopted_storage(ThreadRecord *rec) {
-    CCCCPthreadValue *value = rec->values;
+    TssValue *value = rec->values;
     while (value) {
-        CCCCPthreadValue *next = value->next;
+        TssValue *next = value->next;
         free(value);
         value = next;
     }
@@ -631,7 +640,7 @@ static void adopted_leave(VirtualMachine *vm, ThreadRecord *rec,
 static void run_exit_tss_destructors(VirtualMachine *vm, ThreadRecord *rec);
 
 static bool has_tss_values(const ThreadRecord *rec) {
-    for (const CCCCPthreadValue *value = rec->values; value; value = value->next)
+    for (const TssValue *value = rec->values; value; value = value->next)
         if (value->value)
             return true;
     return false;
@@ -731,7 +740,7 @@ static ThreadRecord *adopt_thread(VirtualMachine *vm) {
     return rec;
 }
 
-int cccc_pthread_call_adopted(VirtualMachine *vm, long long fn_value,
+int cccc_thrd_call_adopted(VirtualMachine *vm, long long fn_value,
                               const CcGuestArgs *a, long long *out_ival,
                               double *out_fval) {
     cccc_gil_acquire(vm);
@@ -748,7 +757,7 @@ int cccc_pthread_call_adopted(VirtualMachine *vm, long long fn_value,
     return rc;
 }
 
-void cccc_pthread_stop_for_teardown(VirtualMachine *vm) {
+void cccc_thrd_stop_for_teardown(VirtualMachine *vm) {
     if (!t_locals.self || !__atomic_load_n(&vm->teardown_stop, __ATOMIC_ACQUIRE))
         return;
     __atomic_store_n(&t_locals.self->orphaned, 1, __ATOMIC_RELEASE);
@@ -758,7 +767,7 @@ void cccc_pthread_stop_for_teardown(VirtualMachine *vm) {
     exit_if_orphaned();
 }
 
-void cccc_pthread_orphan_adopted(VirtualMachine *vm) {
+void cccc_thrd_orphan_adopted(VirtualMachine *vm) {
     pthread_mutex_lock(&adopted_lock);
     for (ThreadRecord *rec = vm->adopted_threads; rec; rec = rec->adopted_next)
         if (rec->in_callback)
@@ -767,7 +776,7 @@ void cccc_pthread_orphan_adopted(VirtualMachine *vm) {
 }
 
 // An orphaned thread's host call may still be using its stack.
-void cccc_pthread_release_adopted(VirtualMachine *vm) {
+void cccc_thrd_release_adopted(VirtualMachine *vm) {
     pthread_mutex_lock(&adopted_lock);
     for (ThreadRecord *rec = vm->adopted_threads; rec; rec = rec->adopted_next) {
         if (rec->orphaned)
@@ -779,52 +788,59 @@ void cccc_pthread_release_adopted(VirtualMachine *vm) {
     pthread_mutex_unlock(&adopted_lock);
 }
 
-static long long wrap_pthread_create(long long threadp, long long start_fn,
-                                     long long arg) {
+// The record behind a handle the guest passed. NULL for one never made here or
+// already freed.
+static ThreadRecord *find_thread(VirtualMachine *vm, long long handle) {
+    for (ThreadRecord *rec = vm->thread_records; rec; rec = rec->next)
+        if ((long long)rec == handle)
+            return rec;
+    return NULL;
+}
+
+static long long wrap_thrd_create(long long thrp, long long func,
+                                  long long arg) {
     VirtualMachine *vm = current_vm();
-    if (!vm || !threadp || !start_fn)
-        return EINVAL;
+    if (!vm || !thrp || !func)
+        return THRD_ERROR;
 
-    Pc entry = cc_guest_fn_entry(vm, start_fn);
+    Pc entry = cc_guest_fn_entry(vm, func);
     if (entry == CCCC_INVALID_PC || entry > vm->text_ptr)
-        return EINVAL;
-
+        return THRD_ERROR;
 
     ThreadRecord *rec = calloc(1, sizeof(*rec));
     if (!rec)
-        return EAGAIN;
+        return THRD_NOMEM;
     rec->vm       = vm;
-    rec->start_fn = start_fn;
+    rec->start_fn = func;
     rec->arg      = (void *)arg;
     rec->epoch    = vm->thread_epoch;
-    if (rec->epoch) {
-        rec->test_next   = vm->test_threads;
-        vm->test_threads = rec;
-    }
     if (cccc_exec_state_alloc_stack(vm, &rec->exec) != 0) {
         free(rec);
-        return EAGAIN;
+        return THRD_NOMEM;
     }
-    // Per-thread TLS copy initialised from the creator's template.
-    // posix_memalign, not malloc: LDTLS3 needs the base itself aligned, not
-    // just the offset into it.
-    rec->comptime_level        = vm->comptime_depth;
-    rec->exec.comptime_depth   = vm->comptime_depth;
-    bool        comptime       = rec->comptime_level != 0;
-    const char *tmpl  = comptime ? vm->ct_tls_template : vm->tls_template;
-    rec->tls_size     = comptime ? vm->ct_tls_template_size
-                                 : vm->tls_template_size;
+    // The thread's TLS copy starts from the creator's template. LDTLS3 needs
+    // the base itself aligned, not just the offset into it.
+    rec->comptime_level      = vm->comptime_depth;
+    rec->exec.comptime_depth = vm->comptime_depth;
+    bool        comptime     = rec->comptime_level != 0;
+    const char *tmpl = comptime ? vm->ct_tls_template : vm->tls_template;
+    rec->tls_size    = comptime ? vm->ct_tls_template_size
+                                : vm->tls_template_size;
     if (rec->tls_size > 0) {
         rec->tls_seg = NULL;
         if (posix_memalign((void **)&rec->tls_seg, CCCC_MAX_DATA_ALIGN,
                            rec->tls_size) != 0) {
             cccc_exec_state_release_stack(vm, &rec->exec);
             free(rec);
-            return EAGAIN;
+            return THRD_NOMEM;
         }
         memcpy(rec->tls_seg, tmpl, rec->tls_size);
     }
     cccc_exec_state_prepare_call(vm, &rec->exec, entry, arg);
+    if (rec->epoch) {
+        rec->test_next   = vm->test_threads;
+        vm->test_threads = rec;
+    }
     link_thread(vm, rec);
 
     GilPause caller_state;
@@ -835,75 +851,71 @@ static long long wrap_pthread_create(long long threadp, long long start_fn,
     if (rc != 0) {
         unlink_thread(vm, rec);
         free_thread_record(rec);
-        return rc;
+        return rc == ENOMEM ? THRD_NOMEM : THRD_ERROR;
     }
 
-    *(void **)threadp = rec;
-    return 0;
+    *(void **)thrp = rec;
+    return THRD_SUCCESS;
 }
 
-static long long wrap_pthread_join(long long thread, long long retvalp) {
+static long long wrap_thrd_join(long long thr, long long resp) {
     VirtualMachine *vm  = current_vm();
-    ThreadRecord   *rec = (ThreadRecord *)thread;
-    if (!vm || !rec || rec->joined || rec->detached)
-        return EINVAL;
+    ThreadRecord   *rec = vm ? find_thread(vm, thr) : NULL;
+    if (!rec || rec->joined || rec->detached)
+        return THRD_ERROR;
 
+    // Claimed before the GIL goes: a second joiner is turned away.
+    rec->joined = 1;
     GilPause caller_state;
     save_and_release_gil(vm, &caller_state);
-    void *retval = NULL;
-    int   rc     = pthread_join(rec->host_thread, &retval);
+    int rc = pthread_join(rec->host_thread, NULL);
     acquire_and_restore_gil(vm, &caller_state);
-    if (rc != 0)
-        return rc;
-
-    rec->joined = 1;
-    if (retvalp) {
-        *(void **)retvalp = rec->retval ? rec->retval : retval;
+    if (rc != 0) {
+        rec->joined = 0;
+        return THRD_ERROR;
     }
+    if (resp)
+        *(int *)resp = rec->res;
     unlink_thread(vm, rec);
     free_thread_record(rec);
-    return 0;
+    return THRD_SUCCESS;
 }
 
-static long long wrap_pthread_detach(long long thread) {
-    ThreadRecord *rec = (ThreadRecord *)thread;
-    if (!rec || rec->joined)
-        return EINVAL;
-    int rc = pthread_detach(rec->host_thread);
-    if (rc == 0) {
-        rec->detached = 1;
-        if (rec->exited) {
-            VirtualMachine *vm = current_vm();
-            if (vm)
-                unlink_thread(vm, rec);
-            free_thread_record(rec);
-        }
+static long long wrap_thrd_detach(long long thr) {
+    VirtualMachine *vm  = current_vm();
+    ThreadRecord   *rec = vm ? find_thread(vm, thr) : NULL;
+    if (!rec || rec->joined || rec->detached ||
+        pthread_detach(rec->host_thread) != 0)
+        return THRD_ERROR;
+    rec->detached = 1;
+    if (rec->exited) {
+        unlink_thread(vm, rec);
+        free_thread_record(rec);
     }
-    return rc;
+    return THRD_SUCCESS;
 }
 
-static long long wrap_pthread_exit(long long retval) {
+static long long wrap_thrd_exit(long long code) {
     VirtualMachine *vm = current_vm();
     if (!vm)
         return 0;
     ThreadRecord *rec = current_thread(vm);
     if (rec) {
-        rec->retval                  = (void *)retval;
-        rec->exited_via_pthread_exit = 1;
+        rec->res                    = (int)code;
+        rec->exited_via_thrd_exit = 1;
     }
-    vm->regs[REG_A0] = retval;
+    vm->regs[REG_A0] = code;
     vm->pc           = CCCC_INVALID_PC;
     cccc_thread_exit_begin();
     return 0;
 }
 
-static long long wrap_pthread_self(void) {
+static long long wrap_thrd_current(void) {
     VirtualMachine *vm  = current_vm();
-    ThreadRecord   *rec = vm ? current_thread(vm) : NULL;
-    return (long long)rec;
+    return vm ? (long long)current_thread(vm) : 0;
 }
 
-static long long wrap_pthread_equal(long long a, long long b) {
+static long long wrap_thrd_equal(long long a, long long b) {
     return a == b;
 }
 
@@ -940,7 +952,7 @@ static void sync_handle_free(VirtualMachine *vm, void *handle) {
     free(h);
 }
 
-static pthread_cond_t *ensure_cond(CCCCUserCond *cond) {
+static pthread_cond_t *ensure_cond(GuestCnd *cond) {
     if (!cond)
         return NULL;
     if (!cond->handle) {
@@ -959,126 +971,120 @@ static pthread_cond_t *ensure_cond(CCCCUserCond *cond) {
     return (pthread_cond_t *)cond->handle;
 }
 
-static long long wrap_pthread_cond_init(long long condp) {
-    CCCCUserCond *cond = (CCCCUserCond *)condp;
+// A cnd_t from automatic storage holds garbage, so init never reads the handle.
+static long long wrap_cnd_init(long long condp) {
+    GuestCnd *cond = (GuestCnd *)condp;
     if (!cond)
-        return EINVAL;
-    if (cond->handle)
-        return EBUSY;
-    pthread_cond_t *host = ensure_cond(cond);
-    return host ? 0 : EAGAIN;
+        return THRD_ERROR;
+    cond->handle = NULL;
+    return ensure_cond(cond) ? THRD_SUCCESS : THRD_NOMEM;
 }
 
-static long long wrap_pthread_cond_destroy(long long condp) {
-    CCCCUserCond *cond = (CCCCUserCond *)condp;
+static long long wrap_cnd_destroy(long long condp) {
+    GuestCnd *cond = (GuestCnd *)condp;
     if (!cond || !cond->handle)
-        return EINVAL;
-    int rc = pthread_cond_destroy((pthread_cond_t *)cond->handle);
-    if (rc == 0) {
+        return 0;
+    if (pthread_cond_destroy((pthread_cond_t *)cond->handle) == 0) {
         sync_handle_free(current_vm(), cond->handle);
         cond->handle = NULL;
         cond->state  = 0;
     }
-    return rc;
+    return 0;
 }
 
-static long long wrap_pthread_cond_signal(long long condp) {
-    pthread_cond_t *cond = ensure_cond((CCCCUserCond *)condp);
-    return cond ? pthread_cond_signal(cond) : EINVAL;
+static long long wrap_cnd_signal(long long condp) {
+    pthread_cond_t *cond = ensure_cond((GuestCnd *)condp);
+    return cond && pthread_cond_signal(cond) == 0 ? THRD_SUCCESS : THRD_ERROR;
 }
 
-static long long wrap_pthread_cond_broadcast(long long condp) {
-    pthread_cond_t *cond = ensure_cond((CCCCUserCond *)condp);
-    return cond ? pthread_cond_broadcast(cond) : EINVAL;
+static long long wrap_cnd_broadcast(long long condp) {
+    pthread_cond_t *cond = ensure_cond((GuestCnd *)condp);
+    return cond && pthread_cond_broadcast(cond) == 0 ? THRD_SUCCESS
+                                                     : THRD_ERROR;
 }
 
-static PthreadKeyRecord *find_key(VirtualMachine *vm, int key) {
-    for (PthreadKeyRecord *rec = vm->pthread_keys; rec; rec = rec->next)
+static TssKey *find_key(VirtualMachine *vm, int key) {
+    for (TssKey *rec = vm->tss_keys; rec; rec = rec->next)
         if (rec->key == key)
             return rec;
     return NULL;
 }
 
-static long long wrap_pthread_key_create(long long keyp, long long destructor) {
+static long long wrap_tss_create(long long keyp, long long dtor) {
     VirtualMachine *vm = current_vm();
     if (!vm || !keyp)
-        return EINVAL;
-    PthreadKeyRecord *rec = calloc(1, sizeof(*rec));
+        return THRD_ERROR;
+    TssKey *rec = calloc(1, sizeof(*rec));
     if (!rec)
-        return EAGAIN;
-    rec->key              = ++vm->pthread_next_key;
-    rec->destructor_value = destructor;
-    rec->next             = vm->pthread_keys;
-    vm->pthread_keys      = rec;
+        return THRD_NOMEM;
+    rec->key              = ++vm->tss_next_key;
+    rec->destructor_value = dtor;
+    rec->next             = vm->tss_keys;
+    vm->tss_keys          = rec;
     *(unsigned int *)keyp = (unsigned int)rec->key;
+    return THRD_SUCCESS;
+}
+
+static long long wrap_tss_delete(long long key) {
+    VirtualMachine *vm  = current_vm();
+    TssKey         *rec = vm ? find_key(vm, (int)key) : NULL;
+    if (rec)
+        rec->deleted = 1;
     return 0;
 }
 
-static long long wrap_pthread_key_delete(long long key) {
-    VirtualMachine   *vm  = current_vm();
-    PthreadKeyRecord *rec = vm ? find_key(vm, (int)key) : NULL;
-    if (!rec || rec->deleted)
-        return EINVAL;
-    rec->deleted = 1;
-    return 0;
-}
-
-static long long wrap_pthread_getspecific(long long key) {
+static long long wrap_tss_get(long long key) {
     VirtualMachine *vm     = current_vm();
     ThreadRecord   *thread = vm ? current_thread(vm) : NULL;
     if (!vm || !thread)
         return 0;
-    PthreadKeyRecord *keyrec = find_key(vm, (int)key);
+    TssKey *keyrec = find_key(vm, (int)key);
     if (!keyrec || keyrec->deleted)
         return 0;
-    for (CCCCPthreadValue *value = thread->values; value; value = value->next)
+    for (TssValue *value = thread->values; value; value = value->next)
         if (value->key == (int)key)
             return (long long)value->value;
     return 0;
 }
 
-static long long wrap_pthread_setspecific(long long key, long long value) {
-    VirtualMachine   *vm     = current_vm();
-    ThreadRecord     *thread = vm ? current_thread(vm) : NULL;
-    PthreadKeyRecord *keyrec = vm ? find_key(vm, (int)key) : NULL;
+static long long wrap_tss_set(long long key, long long value) {
+    VirtualMachine *vm     = current_vm();
+    ThreadRecord   *thread = vm ? current_thread(vm) : NULL;
+    TssKey         *keyrec = vm ? find_key(vm, (int)key) : NULL;
     if (!thread || !keyrec || keyrec->deleted)
-        return EINVAL;
-    for (CCCCPthreadValue *cur = thread->values; cur; cur = cur->next) {
+        return THRD_ERROR;
+    for (TssValue *cur = thread->values; cur; cur = cur->next) {
         if (cur->key == (int)key) {
             cur->value = (void *)value;
-            return 0;
+            return THRD_SUCCESS;
         }
     }
-    CCCCPthreadValue *cur = calloc(1, sizeof(*cur));
+    TssValue *cur = calloc(1, sizeof(*cur));
     if (!cur)
-        return ENOMEM;
+        return THRD_NOMEM;
     cur->key       = (int)key;
     cur->value     = (void *)value;
     cur->next      = thread->values;
     thread->values = cur;
-    return 0;
+    return THRD_SUCCESS;
 }
 
-// C11 7.26.6.1p2 / 7.26.1p7: on thread exit, for each key whose associated
-// value in this thread is non-NULL, call its destructor with that value.
-// Re-checked up to TSS_DTOR_ITERATIONS passes since a destructor is allowed
-// to tss_set() the same (or another) key again -- the slot is nulled out
-// *before* the guest callback runs so a re-set during the callback is picked
-// up by the next pass rather than lost or looped on forever. Deleted keys
-// (tss_delete/pthread_key_delete) are skipped, matching find_key's existing
-// deleted-gate in wrap_pthread_getspecific/setspecific.
+// On thread exit, calls the destructor of each key with a non-NULL value,
+// repeating up to TSS_DTOR_ITERATIONS passes because a destructor may set a
+// key again. A slot is cleared before its destructor runs, and deleted keys
+// are skipped.
 //
-// Must run mid-vm_eval with the GIL held and rec == vm->active_thread (see
-// cccc_call_guest_callback's contract, internal.h) -- the only caller is
-// vm_thread_start, before it restores the caller's VM context.
+// Runs mid-vm_eval with the GIL held and rec == vm->active_thread (the
+// cccc_call_guest_callback contract in internal.h); the only caller is
+// vm_thread_start.
 static void run_tss_destructors(VirtualMachine *vm, ThreadRecord *rec) {
     for (int pass = 0; pass < CCCC_TSS_DTOR_ITERATIONS; pass++) {
         int ran_any = 0;
-        for (CCCCPthreadValue *value = rec->values; value;
+        for (TssValue *value = rec->values; value;
              value                   = value->next) {
             if (!value->value)
                 continue;
-            PthreadKeyRecord *keyrec = find_key(vm, value->key);
+            TssKey *keyrec = find_key(vm, value->key);
             if (!keyrec || keyrec->deleted || !keyrec->destructor_value)
                 continue;
             void *slot_value  = value->value;
@@ -1096,17 +1102,8 @@ static void run_tss_destructors(VirtualMachine *vm, ThreadRecord *rec) {
     }
 }
 
-// Invokes a single TSS/pthread-key destructor from a TOP-LEVEL (non-nested)
-// context -- no GIL-held vm_eval on the C stack, so cccc_call_guest_callback
-// cannot be used here (see its contract in internal.h). Mirrors the two
-// dispatch cases cc_run_atexit_entries (vm.c) already handles for atexit
-// handlers in this same kind of context: an FFI token (the destructor is
-// itself an already-registered host function taken as a value, e.g.
-// tss_create(&key, free) -- an idiomatic and fully valid C11 program) calls
-// straight through via cccc_call_native_function; a guest byte offset runs
-// via cc_run_at1, a complete top-level VM execution cycle.
-// A destructor that is a host function, registered or from a library: calls
-// it and returns true. Call with the GIL held.
+// A destructor that is a host function, registered or from a library (as in
+// tss_create(&key, free)): calls it and returns true. Call with the GIL held.
 static bool call_host_destructor(VirtualMachine *vm, long long value,
                                  void *arg) {
     long long argbuf[1] = {(long long)arg};
@@ -1129,6 +1126,9 @@ static bool call_host_destructor(VirtualMachine *vm, long long value,
     return true;
 }
 
+// Calls one destructor with no vm_eval on the C stack, which rules out
+// cccc_call_guest_callback: a host function directly, a guest function through
+// cc_run_at1.
 static void call_tss_destructor_top_level(VirtualMachine *vm,
                                           long long       destructor_value,
                                           void           *arg) {
@@ -1150,11 +1150,11 @@ static void run_exit_tss_destructors(VirtualMachine *vm, ThreadRecord *rec) {
     adopted_enter(vm, rec, &run);
     for (int pass = 0; pass < CCCC_TSS_DTOR_ITERATIONS; pass++) {
         int ran_any = 0;
-        for (CCCCPthreadValue *value = rec->values; value;
+        for (TssValue *value = rec->values; value;
              value                   = value->next) {
             if (!value->value)
                 continue;
-            PthreadKeyRecord *keyrec = find_key(vm, value->key);
+            TssKey *keyrec = find_key(vm, value->key);
             if (!keyrec || keyrec->deleted || !keyrec->destructor_value)
                 continue;
             void *slot_value = value->value;
@@ -1175,31 +1175,26 @@ static void run_exit_tss_destructors(VirtualMachine *vm, ThreadRecord *rec) {
     adopted_leave(vm, rec, &run);
 }
 
-// Drains the main thread's TSS/pthread-key destructors after pthread_exit()
-// was called ON THE MAIN THREAD -- POSIX/glibc run them in that case, unlike
-// a plain `return` from main() (which must NOT run them; see #863 and the
-// <threads.h> row in docs/native.md). Called exactly once, from cc_run
-// (vm.c) right after cc_run_at(main) returns and before atexit handlers/
-// destructors run -- a no-op if pthread_exit() was never called on main.
+// Runs the main thread's tss destructors when it ended with thrd_exit; a plain
+// return from main does not run them. Called once from cc_run, after
+// cc_run_at(main) returns and before the atexit handlers.
 //
-// Same re-check-up-to-CCCC_TSS_DTOR_ITERATIONS / null-before-call structure
-// as run_tss_destructors above, just dispatched via
-// call_tss_destructor_top_level instead of cccc_call_guest_callback since
-// this runs post-GIL-release with no live vm_eval on the C stack.
-void cccc_pthread_run_main_tss_destructors(VirtualMachine *vm) {
-    if (!vm || !vm->pthread_state)
+// Like run_tss_destructors, but no vm_eval is on the C stack, so each
+// destructor goes through call_tss_destructor_top_level.
+void cccc_thrd_run_main_tss_destructors(VirtualMachine *vm) {
+    if (!vm || !vm->thread_state)
         return;
-    ThreadRecord *main_thread = &vm->pthread_state->main_thread;
-    if (!main_thread->exited_via_pthread_exit)
+    ThreadRecord *main_thread = &vm->thread_state->main_thread;
+    if (!main_thread->exited_via_thrd_exit)
         return;
-    main_thread->exited_via_pthread_exit = 0;
+    main_thread->exited_via_thrd_exit = 0;
     for (int pass = 0; pass < CCCC_TSS_DTOR_ITERATIONS; pass++) {
         int ran_any = 0;
-        for (CCCCPthreadValue *value = main_thread->values; value;
+        for (TssValue *value = main_thread->values; value;
              value                   = value->next) {
             if (!value->value)
                 continue;
-            PthreadKeyRecord *keyrec = find_key(vm, value->key);
+            TssKey *keyrec = find_key(vm, value->key);
             if (!keyrec || keyrec->deleted || !keyrec->destructor_value)
                 continue;
             void *slot_value = value->value;
@@ -1213,73 +1208,25 @@ void cccc_pthread_run_main_tss_destructors(VirtualMachine *vm) {
     }
 }
 
-// ---- C11 threads.h wrappers ----
-// mtx_t layout is { void *__handle; long __state; int __type; } — the first
-// two fields alias CCCCUserMutex so we can cast and reuse ensure_mutex.
-// cnd_t layout { void *__handle; long __state; } aliases CCCCUserCond.
+// ---- C11 <threads.h> natives ----
 
 #include <sched.h>
 
-static long long wrap_thrd_create(long long thrp, long long func,
-                                  long long arg) {
-    // thrd_create(thrd_t*, thrd_start_t, void*) — maps to pthread_create with
-    // no attrs
-    long long rc = wrap_pthread_create(thrp, func, arg);
-    if (rc == 0)
-        return 0;      // thrd_success
-    if (rc == ENOMEM)
-        return ENOMEM; // thrd_nomem
-    return 1;          // thrd_error
+static void yield_gil(VirtualMachine *vm) {
+    GilPause pause;
+    save_and_release_gil(vm, &pause);
+    cccc_gil_let_waiter_in(vm, pause.gil_takes);
+    acquire_and_restore_gil(vm, &pause);
 }
 
-static long long wrap_thrd_join(long long thr, long long resp) {
-    // thrd_join(thrd_t, int*res) — retval (int) stored in *res
-    void     *retval_ptr = NULL;
-    long long rv_slot    = (long long)&retval_ptr;
-    long long rc         = wrap_pthread_join(thr, rv_slot);
-    if (rc != 0)
-        return 1; // thrd_error
-    if (resp)
-        *(int *)resp = (int)(long long)retval_ptr;
-    return 0;     // thrd_success
-}
-
-static long long wrap_thrd_exit(long long code) {
-    return wrap_pthread_exit(code);
-}
-
-static long long wrap_thrd_detach(long long thr) {
-    long long rc = wrap_pthread_detach(thr);
-    return rc == 0 ? 0 : 1;
-}
-
+// A thread holding the GIL never gives it up by itself, so a plain
+// sched_yield would leave a spinning thread's partner unscheduled.
 static long long wrap_thrd_yield(void) {
-    // #1202: this used to call sched_yield() without releasing the VM's
-    // GIL first, unlike every other blocking wrapper here (thrd_sleep just
-    // below, mutex/cond wait, thrd_join). sched_yield() only yields the
-    // *host* OS thread's CPU slot -- it says nothing about the VM's GIL,
-    // which is held for a thread's entire vm_eval run and released only at
-    // these explicit points (see include/stdatomic.h's ATOMIC_FLAG_INIT
-    // comment for the same invariant stated from the guest side). A thread
-    // spinning `while (!atomic_load(&flag)) thrd_yield();` that wins the
-    // GIL acquisition race against the thread that would set `flag` used
-    // to livelock forever: it happily yielded its own OS CPU slot on every
-    // iteration, but never let the *other* simulated thread's vm_eval ever
-    // acquire the GIL to make progress. This was timing-dependent (which
-    // thread's pthread_mutex_lock call wins the GIL race after main's
-    // thrd_join(pub) releases it), so it passed far more often than it
-    // failed locally, but reproduced reliably on sr.ht's more contended -j8
-    // hardware -- see tests/test_atomic_fence_1188.c, and #1202/#1203 for
-    // the multi-hour CI wedges this most likely explains.
     VirtualMachine *vm = current_vm();
-    GilPause        caller_state;
-    if (!vm) {
+    if (vm)
+        yield_gil(vm);
+    else
         sched_yield();
-        return 0;
-    }
-    save_and_release_gil(vm, &caller_state);
-    cccc_gil_let_waiter_in(vm, caller_state.gil_takes);
-    acquire_and_restore_gil(vm, &caller_state);
     return 0;
 }
 
@@ -1297,30 +1244,14 @@ static long long wrap_thrd_sleep(long long durp, long long remp) {
     return rc == 0 ? 0 : (errno == EINTR ? -1 : -2);
 }
 
-static long long wrap_thrd_current(void) {
-    return wrap_pthread_self();
-}
-
-static long long wrap_thrd_equal(long long a, long long b) {
-    return wrap_pthread_equal(a, b);
-}
-
-// mtx_t: wraps CCCCUserMutex with an extra type field.
-// For mtx_recursive we need PTHREAD_MUTEX_RECURSIVE.
-typedef struct {
-    void *__handle;
-    long  __state;
-    int   __type;
-} CCCCUserMtx;
-
-static pthread_mutex_t *ensure_mtx(CCCCUserMtx *mtx) {
+static pthread_mutex_t *ensure_mtx(GuestMtx *mtx) {
     if (!mtx)
         return NULL;
-    if (mtx->__handle)
-        return (pthread_mutex_t *)mtx->__handle;
+    if (mtx->handle)
+        return (pthread_mutex_t *)mtx->handle;
     pthread_mutexattr_t attr;
     pthread_mutexattr_init(&attr);
-    if (mtx->__type == 1) // mtx_recursive
+    if (mtx->type & MTX_RECURSIVE)
         pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
     VirtualMachine *vm   = current_vm();
     SyncHandle     *node = vm ? sync_handle_new(vm) : NULL;
@@ -1335,68 +1266,69 @@ static pthread_mutex_t *ensure_mtx(CCCCUserMtx *mtx) {
         return NULL;
     }
     pthread_mutexattr_destroy(&attr);
-    mtx->__handle = host;
-    mtx->__state  = 1;
+    mtx->handle = host;
+    mtx->state  = 1;
     return host;
 }
 
+// A mtx_t from automatic storage holds garbage, so init never reads the handle.
 static long long wrap_mtx_init(long long mtxp, long long type) {
-    CCCCUserMtx *mtx = (CCCCUserMtx *)mtxp;
-    if (!mtx)
-        return 1;
-    if (mtx->__handle)
-        return 1;
-    mtx->__type           = (int)type;
-    pthread_mutex_t *host = ensure_mtx(mtx);
-    return host ? 0 : 1;
+    GuestMtx *mtx = (GuestMtx *)mtxp;
+    if (!mtx || type < 0 || type > (MTX_RECURSIVE | MTX_TIMED))
+        return THRD_ERROR;
+    mtx->handle = NULL;
+    mtx->type   = (int)type;
+    return ensure_mtx(mtx) ? THRD_SUCCESS : THRD_ERROR;
+}
+
+static void note_lock_held(VirtualMachine *vm, void *mutex) {
+    if (!(vm->flags & CCCC_THREAD_SAFETY))
+        return;
+    ThreadRecord *tr = current_thread(vm);
+    if (tr)
+        thread_add_held_lock(tr, mutex);
 }
 
 static long long wrap_mtx_lock(long long mtxp) {
     VirtualMachine  *vm   = current_vm();
-    CCCCUserMtx     *mtx  = (CCCCUserMtx *)mtxp;
-    pthread_mutex_t *host = ensure_mtx(mtx);
+    pthread_mutex_t *host = ensure_mtx((GuestMtx *)mtxp);
     if (!vm || !host)
-        return 1;
+        return THRD_ERROR;
     if (vm->flags & CCCC_THREAD_SAFETY) {
         ThreadRecord *tr = current_thread(vm);
         if (tr && check_lock_safety(vm, tr, (void *)mtxp))
-            return EDEADLK;
+            return THRD_ERROR;
     }
     GilPause caller_state;
     save_and_release_gil(vm, &caller_state);
     int rc = pthread_mutex_lock(host);
     acquire_and_restore_gil(vm, &caller_state);
-    if (rc == 0 && (vm->flags & CCCC_THREAD_SAFETY)) {
-        ThreadRecord *tr = current_thread(vm);
-        if (tr)
-            thread_add_held_lock(tr, (void *)mtxp);
-    }
-    return rc == 0 ? 0 : 1;
+    if (rc != 0)
+        return THRD_ERROR;
+    note_lock_held(vm, (void *)mtxp);
+    return THRD_SUCCESS;
 }
 
 static long long wrap_mtx_trylock(long long mtxp) {
     VirtualMachine  *vm   = current_vm();
-    CCCCUserMtx     *mtx  = (CCCCUserMtx *)mtxp;
-    pthread_mutex_t *host = ensure_mtx(mtx);
-    if (!host)
-        return 1;
+    pthread_mutex_t *host = ensure_mtx((GuestMtx *)mtxp);
+    if (!vm || !host)
+        return THRD_ERROR;
     int rc = pthread_mutex_trylock(host);
     if (rc == EBUSY)
-        return EBUSY;
-    if (rc == 0 && vm && (vm->flags & CCCC_THREAD_SAFETY)) {
-        ThreadRecord *tr = current_thread(vm);
-        if (tr)
-            thread_add_held_lock(tr, (void *)mtxp);
-    }
-    return rc == 0 ? 0 : 1;
+        return THRD_BUSY;
+    if (rc != 0)
+        return THRD_ERROR;
+    note_lock_held(vm, (void *)mtxp);
+    return THRD_SUCCESS;
 }
 
 static long long wrap_mtx_timedlock(long long mtxp, long long tsp) {
     VirtualMachine  *vm   = current_vm();
-    CCCCUserMtx     *mtx  = (CCCCUserMtx *)mtxp;
+    GuestMtx        *mtx  = (GuestMtx *)mtxp;
     pthread_mutex_t *host = ensure_mtx(mtx);
-    if (!vm || !host || !tsp)
-        return 1;
+    if (!vm || !host || !tsp || !(mtx->type & MTX_TIMED))
+        return THRD_ERROR;
     const struct timespec *abs_ts = (const struct timespec *)tsp;
     GilPause               caller_state;
     save_and_release_gil(vm, &caller_state);
@@ -1404,7 +1336,7 @@ static long long wrap_mtx_timedlock(long long mtxp, long long tsp) {
 #if defined(__linux__)
     rc = pthread_mutex_timedlock(host, abs_ts);
 #else
-    // macOS lacks pthread_mutex_timedlock; poll with exponential back-off.
+    // macOS has no pthread_mutex_timedlock: poll every millisecond.
     for (;;) {
         rc = pthread_mutex_trylock(host);
         if (rc == 0)
@@ -1416,130 +1348,79 @@ static long long wrap_mtx_timedlock(long long mtxp, long long tsp) {
             rc = ETIMEDOUT;
             break;
         }
-        struct timespec delay = {0, 1000000}; // 1 ms
+        struct timespec delay = {0, 1000000};
         nanosleep(&delay, NULL);
     }
 #endif
     acquire_and_restore_gil(vm, &caller_state);
     if (rc == ETIMEDOUT)
-        return ETIMEDOUT;
-    if (rc == 0 && (vm->flags & CCCC_THREAD_SAFETY)) {
-        ThreadRecord *tr = current_thread(vm);
-        if (tr)
-            thread_add_held_lock(tr, (void *)mtxp);
-    }
-    return rc == 0 ? 0 : 1;
+        return THRD_TIMEDOUT;
+    if (rc != 0)
+        return THRD_ERROR;
+    note_lock_held(vm, (void *)mtxp);
+    return THRD_SUCCESS;
 }
 
 static long long wrap_mtx_unlock(long long mtxp) {
     VirtualMachine *vm  = current_vm();
-    CCCCUserMtx    *mtx = (CCCCUserMtx *)mtxp;
-    if (!mtx || !mtx->__handle)
-        return 1;
-    int rc = pthread_mutex_unlock((pthread_mutex_t *)mtx->__handle);
-    if (rc == 0 && vm && (vm->flags & CCCC_THREAD_SAFETY)) {
+    GuestMtx       *mtx = (GuestMtx *)mtxp;
+    if (!mtx || !mtx->handle)
+        return THRD_ERROR;
+    if (pthread_mutex_unlock((pthread_mutex_t *)mtx->handle) != 0)
+        return THRD_ERROR;
+    if (vm && (vm->flags & CCCC_THREAD_SAFETY)) {
         ThreadRecord *tr = current_thread(vm);
         if (tr)
             thread_remove_held_lock(tr, (void *)mtxp);
     }
-    return rc == 0 ? 0 : 1;
+    return THRD_SUCCESS;
 }
 
 static long long wrap_mtx_destroy(long long mtxp) {
-    CCCCUserMtx *mtx = (CCCCUserMtx *)mtxp;
-    if (!mtx || !mtx->__handle)
+    VirtualMachine *vm  = current_vm();
+    GuestMtx       *mtx = (GuestMtx *)mtxp;
+    if (!vm || !mtx || !mtx->handle)
         return 0;
-    pthread_mutex_destroy((pthread_mutex_t *)mtx->__handle);
-    sync_handle_free(current_vm(), mtx->__handle);
-    mtx->__handle = NULL;
-    mtx->__state  = 0;
+    pthread_mutex_destroy((pthread_mutex_t *)mtx->handle);
+    sync_handle_free(vm, mtx->handle);
+    lock_graph_forget(vm, mtx);
+    mtx->handle = NULL;
+    mtx->state  = 0;
     return 0;
 }
 
-static long long wrap_cnd_init(long long condp) {
-    return wrap_pthread_cond_init(condp);
-}
-
 static long long wrap_cnd_wait(long long condp, long long mtxp) {
-    // cnd_wait(cnd_t*, mtx_t*) — mtx_t aliases CCCCUserMutex at offset 0
     VirtualMachine  *vm    = current_vm();
-    CCCCUserMtx     *mtx   = (CCCCUserMtx *)mtxp;
-    pthread_cond_t  *cond  = ensure_cond((CCCCUserCond *)condp);
-    pthread_mutex_t *mutex = ensure_mtx(mtx);
+    pthread_cond_t  *cond  = ensure_cond((GuestCnd *)condp);
+    pthread_mutex_t *mutex = ensure_mtx((GuestMtx *)mtxp);
     if (!vm || !cond || !mutex)
-        return 1;
+        return THRD_ERROR;
     GilPause caller_state;
     save_and_release_gil(vm, &caller_state);
     int rc = pthread_cond_wait(cond, mutex);
     acquire_and_restore_gil(vm, &caller_state);
-    return rc == 0 ? 0 : 1;
-}
-
-static long long wrap_cnd_signal(long long condp) {
-    return wrap_pthread_cond_signal(condp);
-}
-
-static long long wrap_cnd_broadcast(long long condp) {
-    return wrap_pthread_cond_broadcast(condp);
+    return rc == 0 ? THRD_SUCCESS : THRD_ERROR;
 }
 
 static long long wrap_cnd_timedwait(long long condp, long long mtxp,
                                     long long tsp) {
     VirtualMachine  *vm    = current_vm();
-    CCCCUserMtx     *mtx   = (CCCCUserMtx *)mtxp;
-    pthread_cond_t  *cond  = ensure_cond((CCCCUserCond *)condp);
-    pthread_mutex_t *mutex = ensure_mtx(mtx);
+    pthread_cond_t  *cond  = ensure_cond((GuestCnd *)condp);
+    pthread_mutex_t *mutex = ensure_mtx((GuestMtx *)mtxp);
     if (!vm || !cond || !mutex || !tsp)
-        return 1;
+        return THRD_ERROR;
     GilPause caller_state;
     save_and_release_gil(vm, &caller_state);
     int rc = pthread_cond_timedwait(cond, mutex, (const struct timespec *)tsp);
     acquire_and_restore_gil(vm, &caller_state);
     if (rc == ETIMEDOUT)
-        return ETIMEDOUT;
-    return rc == 0 ? 0 : 1;
+        return THRD_TIMEDOUT;
+    return rc == 0 ? THRD_SUCCESS : THRD_ERROR;
 }
 
-static long long wrap_cnd_destroy(long long condp) {
-    return wrap_pthread_cond_destroy(condp);
-}
-
-static long long wrap_tss_create(long long keyp, long long dtor) {
-    return wrap_pthread_key_create(keyp, dtor);
-}
-
-static long long wrap_tss_get(long long key) {
-    return wrap_pthread_getspecific(key);
-}
-
-static long long wrap_tss_set(long long key, long long val) {
-    long long rc = wrap_pthread_setspecific(key, val);
-    return rc == 0 ? 0 : 1;
-}
-
-static long long wrap_tss_delete(long long key) {
-    return wrap_pthread_key_delete(key);
-}
-
-// call_once(once_flag *, void (*)(void)) -- #1088. Used to be a guest-side
-// macro (see include/threads.h's own comment on the change); now a real cfunc
-// so both backends share one race-free implementation instead of relying on
-// the GIL. __atomic_compare_exchange_n makes exactly one caller, among any
-// number racing on the same flag, observe the 0->1 transition and run func();
-// every other caller either sees it already 1 (already run or in progress)
-// or loses the race and returns without running func() itself. Unlike
-// call_tss_destructor_top_level/drain_exit_handlers_nested this can't spin-
-// wait for a concurrent initializer to finish (C11 doesn't require it to),
-// so a caller that loses the race may return before func() completes on
-// another thread -- matches the standard's own minimal guarantee (7.26.6.2p2:
-// "on return from call_once the completion of the function pointed to by
-// func synchronizes with all subsequent calls to call_once with the same
-// flag" -- i.e. ordering only, not "func has already run by the time we
-// return"). func is a guest function pointer, so it must be invoked through
-// cccc_call_guest_callback -- this cfunc is itself running as a nested,
-// mid-vm_eval FFI call (GIL held), exactly the context that requires,
-// matching drain_exit_handlers_nested (stdlib.c) and run_tss_destructors
-// above.
+// The flag is 0 (not run), 1 (running) or 2 (done); a caller that loses the
+// race waits for 2. `func` is a guest function pointer, so it runs through
+// cccc_call_guest_callback, as this native is itself a nested call.
 static long long wrap_call_once(long long flagp, long long func) {
     VirtualMachine *vm   = current_vm();
     int            *flag = (int *)flagp;
@@ -1550,7 +1431,12 @@ static long long wrap_call_once(long long flagp, long long func) {
                                     __ATOMIC_SEQ_CST)) {
         long long ignored;
         cccc_call_guest_callback(vm, func, NULL, 0, &ignored);
+        __atomic_store_n(flag, 2, __ATOMIC_RELEASE);
+        return 0;
     }
+    while (__atomic_load_n(flag, __ATOMIC_ACQUIRE) != 2 &&
+           !cccc_thrd_should_abandon(vm))
+        yield_gil(vm);
     return 0;
 }
 
@@ -1579,11 +1465,7 @@ void register_threads_functions(VirtualMachine *vm) {
     cc_register_cfunc(vm, "tss_get", (void *)wrap_tss_get, 1, 0);
     cc_register_cfunc(vm, "tss_set", (void *)wrap_tss_set, 2, 0);
     cc_register_cfunc(vm, "tss_delete", (void *)wrap_tss_delete, 1, 0);
-    // #1184-adjacent: registered under the private name -- CCCC's own
-    // preprocessor already rewrites every guest `call_once` spelling to
-    // `__cccc_call_once` via include/threads.h's own #define, so that's
-    // the identifier this cfunc actually needs to match at dispatch time
-    // (see that header's own comment for why the public name had to move).
+    // include/threads.h renames call_once to this.
     cc_register_cfunc(vm, "__cccc_call_once", (void *)wrap_call_once, 2, 0);
 }
 
@@ -1591,11 +1473,11 @@ void register_threads_functions(VirtualMachine *vm) {
 // them up to grace_ms to end and reaps the ones that did. Returns how many
 // are still blocked; those stay flagged and exit as soon as they wake. Call
 // with the GIL held once.
-int cccc_pthread_reap_abandoned(VirtualMachine *vm, unsigned epoch,
+int cccc_thrd_reap_abandoned(VirtualMachine *vm, unsigned epoch,
                                 int grace_ms) {
     if (!vm || !epoch)
         return 0;
-    cccc_pthread_main_reclaim(vm);
+    cccc_thrd_main_reclaim(vm);
     int blocked = 0;
     for (int waited = 0;; waited++) {
         blocked = 0;
@@ -1635,14 +1517,14 @@ static bool ended_comptime_running(VirtualMachine *vm, ThreadRecord *main) {
     return false;
 }
 
-void cccc_pthread_cleanup(VirtualMachine *vm) {
+void cccc_thrd_cleanup(VirtualMachine *vm) {
     if (!vm)
         return;
     free(vm->main_snapshot);
     vm->main_snapshot = NULL;
     vm->test_threads  = NULL;
     ThreadRecord *main_thread =
-        vm->pthread_state ? &vm->pthread_state->main_thread : NULL;
+        vm->thread_state ? &vm->thread_state->main_thread : NULL;
     bool entered = vm->gil_initialized && !cccc_gil_held(vm);
     if (entered)
         cccc_gil_acquire(vm);
@@ -1686,14 +1568,14 @@ void cccc_pthread_cleanup(VirtualMachine *vm) {
     else if (entered)
         cccc_gil_release(vm);
     if (main_thread) {
-        CCCCPthreadValue *value = main_thread->values;
+        TssValue *value = main_thread->values;
         while (value) {
-            CCCCPthreadValue *next = value->next;
+            TssValue *next = value->next;
             free(value);
             value = next;
         }
         main_thread->values = NULL;
-        // The main thread's ThreadRecord is embedded in PthreadState (not
+        // The main thread's ThreadRecord is embedded in ThreadState (not
         // heap-allocated), so it never goes through free_thread_record --
         // free its host allocations here instead. tls_seg is always NULL for
         // main (its TLS copy lives in vm->current_tls_seg, freed separately
@@ -1705,16 +1587,16 @@ void cccc_pthread_cleanup(VirtualMachine *vm) {
     }
     vm->thread_records    = NULL;
 
-    PthreadKeyRecord *key = vm->pthread_keys;
+    TssKey *key = vm->tss_keys;
     while (key) {
-        PthreadKeyRecord *next = key->next;
+        TssKey *next = key->next;
         free(key);
         key = next;
     }
-    vm->pthread_keys = NULL;
+    vm->tss_keys = NULL;
 
-    free(vm->pthread_state);
-    vm->pthread_state = NULL;
+    free(vm->thread_state);
+    vm->thread_state = NULL;
 
     free(vm->lock_graph_from);
     free(vm->lock_graph_to);
@@ -1728,11 +1610,11 @@ void register_threads_functions(VirtualMachine *vm) {
     (void)vm;
 }
 
-void cccc_pthread_cleanup(VirtualMachine *vm) {
+void cccc_thrd_cleanup(VirtualMachine *vm) {
     (void)vm;
 }
 
-void cccc_pthread_run_main_tss_destructors(VirtualMachine *vm) {
+void cccc_thrd_run_main_tss_destructors(VirtualMachine *vm) {
     (void)vm;
 }
 #endif

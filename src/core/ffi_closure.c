@@ -117,7 +117,7 @@ static int run_guest(VirtualMachine *vm, const GuestClosure *gc,
     if (__atomic_load_n(&vm->comptime_depth, __ATOMIC_RELAXED))
         refuse(gc, "from another thread while compile-time code ran");
     // The fault is reported, but no guest frame on this thread can stop.
-    if (cccc_pthread_call_adopted(vm, fn_value, a, ival, fval) != 0) {
+    if (cccc_thrd_call_adopted(vm, fn_value, a, ival, fval) != 0) {
         fflush(NULL);
         _exit(1);
     }
@@ -368,7 +368,7 @@ void cc_ffi_closures_free(VirtualMachine *vm) {
         cccc_gil_acquire(vm);
         __atomic_store_n(&vm->teardown_stop, 0, __ATOMIC_RELEASE);
         if (gate_busy(gate)) {
-            cccc_pthread_orphan_adopted(vm);
+            cccc_thrd_orphan_adopted(vm);
             vm->callbacks_orphaned = true;
         } else if (depth == 0) {
             cccc_gil_release(vm);
@@ -379,7 +379,7 @@ void cc_ffi_closures_free(VirtualMachine *vm) {
 
     // Clears every record's VM, which an exiting host thread reads to reach
     // the gate.
-    cccc_pthread_release_adopted(vm);
+    cccc_thrd_release_adopted(vm);
     if (!vm->callbacks_orphaned)
         free(gate);
     vm->callback_gate = NULL;

@@ -2780,7 +2780,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
             // opcode is emitted, deliberately. The VM's GIL is a plain
             // pthread_mutex held for the *entire* vm_eval and released only
             // at explicit blocking cfunc points (save_and_release_gil,
-            // src/stdlib/pthread.c) -- never between bytecode instructions --
+            // src/stdlib/threads.c) -- never between bytecode instructions --
             // so no cross-thread reordering of guest memory accesses is ever
             // observable under the VM, real or apparent. Guest signal
             // handlers don't break this either: they dispatch at safe points

@@ -18,7 +18,7 @@ Off by default and not part of any level.
 
 | Check | Reported as |
 |---|---|
-| A thread locks a non-recursive mutex it already holds | `DEADLOCK: double-lock detected` |
+| A thread locks a non-recursive mutex it already holds (`mtx_lock` then returns `thrd_error`) | `DEADLOCK: double-lock detected` |
 | Locks acquired in the opposite order to one seen before | `LOCK ORDER INVERSION detected` |
 | Two threads access an address without a mutex | `DATA RACE DETECTED` |
 | A plain access to an address another thread accessed atomically, without a mutex | `MIXED ATOMIC/NON-ATOMIC ACCESS DETECTED` |

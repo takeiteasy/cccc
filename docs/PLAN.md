@@ -72,7 +72,7 @@ Constant folding covers integers up to 128 bits. Wider and decimal constant expr
 | Generic FFI to host libraries | Kept, including guest `<dlfcn.h>` (`dlopen`, `dlsym`, `dlclose`, `dlerror`) as the one POSIX exception |
 | Headers | Pruned to the C23 set in m0; rewritten fresh in m1 |
 | VM safety (`-0`..`-3`, detectors, canaries, CFI, `--test-run`) | Cut; returns built into the core VM (m1 step 11), see [Safety](#safety) |
-| VM heap (`-V`), `-T/--thread-safety`, `--trap-fp-divzero` | Kept |
+| VM heap (`-V`), `-fthread-safety`, `--trap-fp-divzero` | Kept |
 | Optimiser | Kept; safety-only paths pruned |
 | `-c=native`, `-m`, `-c=generated` | Kept; one portable dialect (C23 + kept GNU subset). From m1 a bare `cccc file.c` builds natively and `cccc run` runs in the VM |
 | `--output-compiler`, per-compiler masks, `-E` re-spelling, `--attr-target`, `--emit-cccc` | Cut; gcc/clang layer returns as a `--plugin` library (m2+) |

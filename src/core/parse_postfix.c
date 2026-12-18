@@ -2527,7 +2527,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
     }
 
     // #1282: GCC/Clang __atomic_* builtin family, added to let cccc's own
-    // src/stdlib/pthread.c self-host (it calls __atomic_compare_exchange_n
+    // src/stdlib/threads.c self-host (it calls __atomic_compare_exchange_n
     // directly, not through <stdatomic.h>'s __builtin_* spellings above).
     // Every memory-order argument is parsed as a full assignment expression
     // (not const_expr -- C11 makes these functions, matching the reasoning

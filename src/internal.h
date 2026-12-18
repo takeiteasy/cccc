@@ -1394,7 +1394,7 @@ VirtualMachine *cccc_current_ffi_vm(void);
 void cccc_ffi_vm_reset(void);
 
 // Returns the number of mutexes currently held by the active VM thread.
-// Used by race detection in ops.c; implemented in stdlib/pthread.c.
+// Used by race detection in ops.c; implemented in stdlib/threads.c.
 int cccc_thread_held_lock_count(VirtualMachine *vm);
 
 // Synchronously call a guest function-pointer VALUE (a byte offset into
@@ -1433,7 +1433,7 @@ int cccc_call_guest_function(VirtualMachine *vm, long long fn_value,
 // Runs `entry` as a complete, non-nested top-level VM execution cycle (same
 // machinery as cc_run_at) with a single pointer argument in REG_A0 --
 // i.e. matching a void (*)(void *) signature. Used from
-// cccc_pthread_run_main_tss_destructors (stdlib/pthread.c) to invoke TSS/
+// cccc_thrd_run_main_tss_destructors (stdlib/threads.c) to invoke TSS/
 // pthread-key destructors after pthread_exit() on the main thread, a
 // post-GIL-release context where cccc_call_guest_callback above cannot be
 // used. See its definition in vm.c for the full rationale.
@@ -1444,9 +1444,9 @@ int cc_run_at1(VirtualMachine *vm, Pc entry, void *arg);
 // the main thread's ThreadRecord, but ONLY if pthread_exit() was actually
 // called by main -- a plain `return` from main() must NOT run them (matches
 // glibc; see docs/native.md's <threads.h> row). No-op if pthread_exit()
-// was never called on the main thread. Implemented in stdlib/pthread.c
+// was never called on the main thread. Implemented in stdlib/threads.c
 // (stubbed out under _WIN32, same as the rest of that file).
-void cccc_pthread_run_main_tss_destructors(VirtualMachine *vm);
+void cccc_thrd_run_main_tss_destructors(VirtualMachine *vm);
 
 // VM-heap-aware allocator primitives (ops.c, part of vm.c's translation
 // unit) -- back both the MALC/MALCA/MFRE opcodes (direct
@@ -1538,7 +1538,7 @@ void gen(VirtualMachine *vm, Obj *prog);
 int vm_eval(VirtualMachine *vm);
 int cccc_vm_eval_dispatch(VirtualMachine *vm, volatile Pc *current_pc);
 #define CCCC_HOST_SIGNAL_RC (-4096)
-int cccc_set_guest_signal_action(VirtualMachine *vm, int sig, int action);
+int cccc_set_guest_signal_action(int sig, int action);
 void cc_vm_profile_enable(VirtualMachine *vm);
 // Start-of-run reset of the registered host data slots.
 void cccc_reset_run_state(VirtualMachine *vm);
@@ -1578,6 +1578,9 @@ typedef struct ExecState {
     FrameRecords       frame_records;
     int                comptime_depth;
     jmp_buf           *error_jmp_buf;
+    unsigned int       sig_blocked;
+    int                sig_depth;
+    SigFrames         *sig_frames;
 } ExecState;
 
 void cccc_exec_state_save(VirtualMachine *vm, ExecState *state);
@@ -1600,7 +1603,7 @@ typedef struct {
 } GilPause;
 
 // A call into a host library made without the GIL, so library threads can
-// call back into the program while it runs (pthread.c).
+// call back into the program while it runs (threads.c).
 typedef struct CcHostCall {
     VirtualMachine    *vm;
     GilPause           pause;
@@ -1613,17 +1616,17 @@ CcHostCall *cccc_host_call_current(VirtualMachine *vm);
 // Runs guest function `fn_value` on a host thread with no guest frame (a
 // library's own thread), giving the thread a stack and thread-local storage
 // of its own on first use. Returns cccc_call_guest_function's result.
-int cccc_pthread_call_adopted(VirtualMachine *vm, long long fn_value,
+int cccc_thrd_call_adopted(VirtualMachine *vm, long long fn_value,
                               const CcGuestArgs *a, long long *out_ival,
                               double *out_fval);
 // Marks the adopted threads blocked inside a callback: they never run in the
 // VM again. Call with the GIL held.
-void cccc_pthread_orphan_adopted(VirtualMachine *vm);
+void cccc_thrd_orphan_adopted(VirtualMachine *vm);
 // At teardown's request (vm->teardown_stop), a thread running guest code
 // lets the GIL go and never runs in the VM again. Returns on main.
-void cccc_pthread_stop_for_teardown(VirtualMachine *vm);
+void cccc_thrd_stop_for_teardown(VirtualMachine *vm);
 // Detaches `vm`'s adopted threads, freeing the stacks of all but the orphaned.
-void cccc_pthread_release_adopted(VirtualMachine *vm);
+void cccc_thrd_release_adopted(VirtualMachine *vm);
 void cccc_gil_init(VirtualMachine *vm);
 void cccc_gil_destroy(VirtualMachine *vm);
 void cccc_gil_abandon(VirtualMachine *vm);
@@ -2046,17 +2049,17 @@ bool cc_is_fpclass_function(const char *name);
 void register_complex_functions(VirtualMachine *vm);
 void register_errno_functions(VirtualMachine *vm);
 void register_threads_functions(VirtualMachine *vm);
-void cccc_pthread_cleanup(VirtualMachine *vm);
-bool cccc_pthread_should_abandon(VirtualMachine *vm);
-void cccc_pthread_main_unwinding(VirtualMachine *vm);
-void cccc_pthread_main_park(VirtualMachine *vm);
-void cccc_pthread_main_reclaim(VirtualMachine *vm);
-bool cccc_pthread_any_live(VirtualMachine *vm);
+void cccc_thrd_cleanup(VirtualMachine *vm);
+bool cccc_thrd_should_abandon(VirtualMachine *vm);
+void cccc_thrd_main_unwinding(VirtualMachine *vm);
+void cccc_thrd_main_park(VirtualMachine *vm);
+void cccc_thrd_main_reclaim(VirtualMachine *vm);
+bool cccc_thrd_any_live(VirtualMachine *vm);
 // Ends the threads a comptime run at `level` started (at that depth or
 // deeper), as returning from main ends a program's: each quits when it next
 // takes the GIL, without touching the VM. Call with the GIL held.
-void cccc_pthread_end_comptime(VirtualMachine *vm, int level);
-int  cccc_pthread_reap_abandoned(VirtualMachine *vm, unsigned epoch,
+void cccc_thrd_end_comptime(VirtualMachine *vm, int level);
+int  cccc_thrd_reap_abandoned(VirtualMachine *vm, unsigned epoch,
                                  int grace_ms);
 void register_signal_functions(VirtualMachine *vm);
 
@@ -2145,39 +2148,18 @@ static inline bool apply_cmp_op_f64(CmpOp op, double a, double b, double eps) {
 
 /* Async-safe native shim installed for user-registered VM signal handlers */
 void _cccc_sig_shim(int sig);
-/* Async-safe SA_SIGINFO variant (#745) -- also captures siginfo_t fields for
-   cccc_guest_siginfo_for to materialize as a guest-layout siginfo_t later,
-   from the dispatch loop rather than from native signal context. */
-void _cccc_sig_shim_info(int sig, siginfo_t *info, void *ucontext);
-/* Returns (as a guest-visible address) a host-static, guest-layout
-   siginfo_t for signal sig, populated either from real captured async data
-   (synthesized == 0) or synthesized per raise()'s own POSIX semantics
-   (synthesized == 1: si_code = SI_USER, si_pid/si_uid = getpid()/getuid()).
-   See src/stdlib/signal.c. */
-long long cccc_guest_siginfo_for(int sig, int synthesized);
-/* #787: called by both signal-delivery sites (vm.c's dispatch-loop poll and
-   op_VRAISE_fn in ops.c) immediately after pushing the handler's return
-   address onto the VM stack and before jumping to it. Pushes a SigFrame so
-   the dispatch loop can detect the handler's return and restore
-   vm->sig_blocked, applies sa_mask/SA_NODEFER to vm->sig_blocked for the
-   duration of the handler, and -- if the slot requests SA_RESETHAND --
-   resets the disposition to SIG_DFL before returning. Returns the sa_flags
-   value as it stood at the moment of delivery (the caller's SA_SIGINFO
-   check must use this return value, not slot->sa_flags, since SA_RESETHAND
-   may have just zeroed the live slot). `async` must be true from the
-   dispatch loop's pending-signal poll (asynchronous, can land mid-
-   instruction -- takes a register-file snapshot, #877) and false from
-   op_VRAISE_fn (synchronous, runs at a call boundary -- no snapshot
-   needed). See src/stdlib/signal.c. */
-int cccc_signal_prepare_delivery(VirtualMachine *vm, int sig, SigSlot *slot,
-                                 bool async);
-/* #787: called from the dispatch loop, gated on vm->sig_depth != 0. Pops
-   any SigFrame(s) whose handler has returned (vm->sp risen back above
-   f->sp_at_entry) and restores vm->sig_blocked, so a signal deferred while
-   blocked can be redelivered. #877: also restores the register-file
-   snapshot taken at async delivery, but only on a genuine handler return
-   (not a longjmp() out of the handler). See src/stdlib/signal.c. */
+/* Whether another handler fits: the thread has a free SigFrame (made on first
+   use). Call before pushing the handler's return address. */
+bool cccc_signal_can_nest(VirtualMachine *vm);
+/* Pushes the frame that blocks the signal until its handler returns; call
+   after the return address is pushed. `async`: delivered between instructions,
+   so the registers are snapshotted. */
+void cccc_signal_enter_handler(VirtualMachine *vm, int sig, bool async);
+/* Called from the dispatch loop while sig_depth != 0: ends the frames of
+   handlers that have returned. */
 void cccc_signal_poll_handler_returns(VirtualMachine *vm);
+void cccc_signal_frames_free(VirtualMachine *vm, SigFrames *frames);
+void cccc_signal_frames_free_all(VirtualMachine *vm);
 void register_stdio_functions(VirtualMachine *vm);
 void register_stdlib_functions(VirtualMachine *vm);
 void register_string_functions(VirtualMachine *vm);

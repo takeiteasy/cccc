@@ -1133,8 +1133,8 @@ int cc_run_repl(VirtualMachine *vm, const char *const *startup,
     // cannot be torn down under them. A held GIL means one is running.
     if (!cccc_gil_try_acquire(vm))
         exit(0);
-    cccc_pthread_main_reclaim(vm);
-    if (cccc_pthread_any_live(vm))
+    cccc_thrd_main_reclaim(vm);
+    if (cccc_thrd_any_live(vm))
         exit(0);
     cccc_gil_release(vm);
     return 0;

@@ -110,7 +110,7 @@ static bool frame_is_root(VirtualMachine *vm, long long ret,
     if (ret == 0)
         return true;
     for (int i = 0; i < vm->sig_depth; i++)
-        if (vm->sig_frames[i].sp_at_entry == ret_slot)
+        if (vm->sig_frames->frame[i].sp_at_entry == ret_slot)
             return true;
     return false;
 }

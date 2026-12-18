@@ -1,6 +1,6 @@
 int mtx_timedlock(mtx_t *mtx, const struct timespec *ts) {
     pthread_mutex_t *host = __cccc_ensure_mtx(mtx);
-    if (!host || !ts) return 1;
+    if (!host || !ts || !(mtx->__type & 2)) return 1;
     int rc;
 #if defined(__linux__)
     rc = pthread_mutex_timedlock(host, ts);

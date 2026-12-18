@@ -537,7 +537,7 @@ void gen(VirtualMachine *vm, Obj *prog) {
                 // explicit _Alignas overriding its type's), not a hardcoded
                 // 8 -- see cc_effective_align()'s own comment. The
                 // per-thread base this offset is later added to
-                // (vm->current_tls_seg / pthread.c's rec->tls_seg) is
+                // (vm->current_tls_seg / threads.c's rec->tls_seg) is
                 // aligned to match, see vm.c/pthread.c.
                 int    align = cc_effective_align(var->align, var->ty->align);
                 size_t tls_offset =
@@ -1375,7 +1375,7 @@ void cc_repl_compile_new_marked(VirtualMachine *vm, Obj *old_head,
                                      NULL, 0);
             } else if (var->is_tls) {
                 // A running thread's copy cannot grow.
-                if (cccc_pthread_any_live(vm))
+                if (cccc_thrd_any_live(vm))
                     cc_undefined_error(vm, var->tok,
                                        "cannot add thread-local '%s' while "
                                        "other threads are running",

@@ -152,7 +152,7 @@ Before nesting works, the per-thread and global state a run sets has to be saved
 | `cc_running_vm`, `_cccc_unwind_pending`, `abandoned_gils` | `vm.c` globals |
 | `t_hold`, `t_callback_frame`, `cccc_slot_saves`, `t_thread_exiting` | `vm.c` thread-locals |
 | `active_guard`, `eval_landing` | `host_signal.c` thread-locals |
-| `t_locals`, `t_ended_jmp`, `t_adopted` | `pthread.c` thread-locals |
+| `t_locals`, `t_ended_jmp`, `t_adopted` | `threads.c` thread-locals |
 | the caller's GIL | held through the nested run, so the caller's other threads wait |
 
 Signal pending tables (`signal.c`) stay process-wide: a signal goes to the innermost running VM. Not caught in-process: memory corruption (guest pointers are host pointers), threads the guest leaves running, leaked descriptors. `isolate` exists for those.

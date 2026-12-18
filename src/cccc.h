@@ -1077,8 +1077,8 @@ typedef struct Obj              Obj;
 typedef struct Scope            Scope;
 typedef struct ThreadRecord     ThreadRecord;
 typedef struct SyncHandle       SyncHandle;
-typedef struct PthreadKeyRecord PthreadKeyRecord;
-typedef struct PthreadState     PthreadState;
+typedef struct TssKey TssKey;
+typedef struct ThreadState     ThreadState;
 
 typedef enum {
     CCCC_EMIT_SOURCE,
@@ -2541,58 +2541,21 @@ typedef struct VirtualMachine VirtualMachine;
 typedef struct {
     int       action;     /* 0=DFL, 1=IGN, 2=VM handler */
     long long handler_fn; /* VM function pointer when action==2 */
-    /* sa_mask/sa_flags (#738): populated and round-tripped through oact by
-       sigaction() (signal.c) for guest struct-field fidelity, mostly NOT
-       enforced at the OS level -- cccc_set_guest_signal_action only ever
-       installs a fixed handler/ignore/default disposition (same as
-       signal()/VSIGNAL), so SA_RESTART/SA_NODEFER/SA_RESETHAND etc. are
-       stored but inert. signal()/raise() (VSIGNAL/VRAISE, ops.c) leave
-       these at 0. SA_SIGINFO (#745) is the one exception: both the
-       dispatch loop's pending-signal poll (vm.c) and op_VRAISE_fn (ops.c)
-       check it and, when set, deliver via the three-argument
-       sa_sigaction(int, siginfo_t *, void *) form instead of sa_handler,
-       and cccc_set_guest_signal_action installs the matching host-level
-       SA_SIGINFO handler for action==2. */
-    unsigned int sa_mask;
-    int          sa_flags;
 } SigSlot;
 
-/* #787: sa_mask/SA_NODEFER/SA_RESETHAND enforcement needs to notice when a
-   VM-managed signal handler *returns*, so the blocked-signal mask it
-   installed on entry can be restored -- there is no bytecode-level "handler
-   return" hook, so this is detected by watermarking vm->sp at the moment
-   the handler is entered (right after its return address is pushed) and
-   comparing against the live vm->sp on each dispatch-loop poll: once sp has
-   risen back above the watermark, the handler's RET has executed and the
-   frame is popped. This is robust to a handler longjmp()ing out (the
-   watermark comparison doesn't care how sp got back above it) and needs no
-   new opcode, so it doesn't perturb the text segment or .c4 round-trip. */
+/* A signal handler that is running: its signal stays blocked until it returns.
+   There is no bytecode for a return, so the dispatch loop notices sp rising
+   above the value it had on entry (see cccc_signal_poll_handler_returns in
+   src/stdlib/signal.c). Async delivery lands between any two instructions, so
+   it also keeps a register snapshot in SigFrames::saved. */
 #define CCCC_SIG_FRAME_MAX 8
 
-/* #877: async delivery (the dispatch loop's pending-signal poll and
-   SIGEV_THREAD poll, src/core/vm.c) can land between ANY two bytecode
-   instructions, not just at a call boundary -- unlike a real hardware
-   interrupt, it wrote straight into REG_A0 (an ordinary caller-saved
-   general-purpose register, live across many instructions, e.g. inside a
-   loop body) with no save/restore, corrupting whatever the interrupted
-   code had there. Fixed by giving each async SigFrame a snapshot of the
-   full register file, taken at delivery and restored when the handler
-   genuinely returns (see save_slot/saved_pc below and
-   cccc_signal_poll_handler_returns in src/stdlib/signal.c). Synchronous
-   delivery (raise()/VRAISE, op_VRAISE_fn in ops.c) doesn't need this --
-   it runs at a call boundary, where the normal caller-saved ABI already
-   protects the caller. */
 typedef struct {
     int          sig;
     unsigned int saved_blocked;
     long long   *sp_at_entry;
-    Pc           saved_pc; /* async only: pc to compare against on return, so a
-                               longjmp() out of the handler (which also changes pc,
-                               but not back to this exact value) doesn't trigger a
-                               register restore over the jmp_buf's own REG_A0 */
-    int save_slot; /* index into vm->async_reg_saves, or -1 if this frame
-                       carries no register snapshot (sync delivery, or the
-                       save-area allocation failed) */
+    Pc           saved_pc; /* async only: where the handler returns to */
+    bool         async;
 } SigFrame;
 
 /* The floating-point register file is a flat double. The frontend already
@@ -2606,19 +2569,21 @@ typedef struct {
     double f64;
 } FReg;
 
-/* #877: one slot's worth of register-file snapshot for async signal/
-   SIGEV_THREAD delivery (see the SigFrame comment above). 32 matches
-   NUM_REGS (src/internal.h) -- duplicated as a literal here the same way
-   VirtualMachine::regs[32]/fregs[32] already are, since
-   internal.h includes this header rather than the reverse. The array of
-   CCCC_SIG_FRAME_MAX slots is lazily malloc'd on a VM's first async
-   delivery (VirtualMachine is stack-allocated in main.c/fuzzing.c -- a
-   program that never takes a signal shouldn't pay for it) and freed at VM
-   teardown. */
+/* The register file at an async delivery. 32 is NUM_REGS (src/internal.h),
+   repeated as VirtualMachine::regs[32] does. */
 typedef struct {
     long long regs[32];
     FReg      fregs[32];
 } AsyncRegSave;
+
+/* One thread's running handlers. Allocated when the thread first takes a
+   handler; vm->sig_blocks links them all. */
+typedef struct SigFrames SigFrames;
+struct SigFrames {
+    SigFrame     frame[CCCC_SIG_FRAME_MAX];
+    AsyncRegSave saved[CCCC_SIG_FRAME_MAX];
+    SigFrames   *prev, *next;
+};
 
 /*!
  @brief Callback invoked when an `asm("...")` statement is encountered
@@ -4188,15 +4153,12 @@ struct VirtualMachine {
 
     // VM-managed signal table
     SigSlot vm_sigslots[CCCC_NSIG];
-    // #787: currently-blocked signal mask (bit = signo-1) + the handler
-    // return-detection stack that unwinds it -- see SigFrame above.
-    unsigned int sig_blocked;
-    SigFrame     sig_frames[CCCC_SIG_FRAME_MAX];
+    // The running thread's handler state; each thread's own travels in its
+    // ExecState. sig_blocks links every SigFrames for teardown.
+    unsigned int sig_blocked; // bit = signo-1
     int          sig_depth;
-    // #877: register-snapshot save area for async delivery, lazily
-    // malloc'd to CCCC_SIG_FRAME_MAX slots on first use -- see AsyncRegSave
-    // and the SigFrame comment above.
-    AsyncRegSave *async_reg_saves;
+    SigFrames   *sig_frames;
+    SigFrames   *sig_blocks;
 
     // VM-managed atexit()/at_quick_exit() handler lists (#738). These hold
     // guest function-pointer values (byte offsets or FFI tokens), NOT raw
@@ -4246,16 +4208,16 @@ struct VirtualMachine {
     ThreadRecord     *active_thread;
     ThreadRecord     *thread_records;
     SyncHandle       *sync_handles; // live host mutex/cond handles
-    PthreadKeyRecord *pthread_keys;
-    int               pthread_next_key;
-    PthreadState     *pthread_state;
+    TssKey *tss_keys;
+    int               tss_next_key;
+    ThreadState     *thread_state;
     // --testing: the running test (stamped on new guest threads) and the
-    // abandoned one (0 when none). See cccc_pthread_should_abandon.
+    // abandoned one (0 when none). See cccc_thrd_should_abandon.
     volatile unsigned thread_epoch;
     volatile unsigned abandon_epoch;
-    void             *main_snapshot; // MainSnapshot, src/stdlib/pthread.c
+    void             *main_snapshot; // MainSnapshot, src/stdlib/threads.c
     ThreadRecord     *test_threads;  // guest threads made during a test
-    // Host library threads given a stack to run callbacks on (pthread.c), and
+    // Host library threads given a stack to run callbacks on (threads.c), and
     // the gate counting those inside the VM now (ffi_closure.c).
     ThreadRecord        *adopted_threads;
     struct CallbackGate *callback_gate;

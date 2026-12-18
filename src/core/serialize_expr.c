@@ -220,7 +220,7 @@ static const char *get_unary_op_str(NodeKind kind) {
 // scaled offset/pointer operand. A `while` loop here also peels *underneath*
 // a second, genuinely meaningful cast the ORIGINAL guest source itself
 // wrote -- e.g. `(char *)an_integer_variable`, an explicit integer-to-
-// pointer conversion (pthread.c's own `(int *)((char *)once_control +
+// pointer conversion (threads.c's own `(int *)((char *)once_control +
 // offsetof(pthread_once_t, __opaque))`, `once_control` a `long long`
 // parameter) -- revealing the *pre-cast* integer operand and misclassifying
 // a genuinely pointer-typed operand position as integer-ish, which fell

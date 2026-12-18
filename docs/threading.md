@@ -61,15 +61,26 @@ Wait with a mutex and condition variable, or call `thrd_yield()` in the loop.
 
 ## Mutexes and once
 
-`mtx_init` takes `mtx_plain`, `mtx_recursive` and `mtx_timed`, alone or or-ed
-together (`mtx_plain | mtx_recursive`). A recursive mutex counts its locks;
-`mtx_timedlock` needs `mtx_timed`. `call_once` runs its function once across
-threads.
+`mtx_init` takes `mtx_plain`, `mtx_timed`, or either one or-ed with
+`mtx_recursive`; any other value is `thrd_error`. A recursive mutex counts its
+locks. `mtx_timedlock` needs `mtx_timed` and is `thrd_error` on any other
+mutex. A `mtx_t` or `cnd_t` in automatic storage needs no clearing before
+`mtx_init` or `cnd_init`.
+
+`call_once` runs its function once across threads. A thread that calls it while
+another is running the function waits until that call returns.
+
+```c
+static once_flag once = ONCE_FLAG_INIT;
+call_once(&once, setup);   // every caller returns after setup has finished
+```
 
 ## What the lock gives
 
 - `thrd_join` waits for the thread, `cnd_wait` wakes on a signal and a
   recursive mutex counts its locks.
+- `thrd_join` and `thrd_detach` return `thrd_error` for a thread that was
+  already joined or detached, and for a handle `thrd_create` never gave.
 - Each thread has its own stack and VM execution state.
 - Atomic operations stay atomic. `atomic_fetch_add`, `atomic_load` and the rest
   are real atomic operations on both back ends, with no lock needed.
@@ -82,32 +93,26 @@ copy that starts from the variable's initialiser. A block-scope thread-local
 must be `static` or `extern`. `tss_create` keys work with destructors, which
 run when a thread exits, not on a plain `return` from `main`.[^2]
 
+## Signals
+
+`signal` and `raise` run guest handlers on the VM. A handler runs on the thread
+that raised the signal, with that signal blocked until the handler returns. The
+block belongs to the thread: another thread can raise and handle the same signal
+meanwhile.
+
 ## Race and deadlock checks
 
-`-fthread-safety` turns on VM diagnostics for `mtx_*` locks and shared accesses. It is off by default.
-
-| Check | Reported as |
-|---|---|
-| A thread locks a non-recursive mutex it already holds | `====== DEADLOCK: double-lock detected ======` |
-| Locks acquired in the opposite order to one seen before | `====== LOCK ORDER INVERSION detected ======` |
-| Two threads access an address without a mutex (pointer dereference and indexed array access; globals are not tracked yet) | `====== DATA RACE DETECTED ======` |
-| A cast strips `_Atomic` from a pointer | Compile-time: `warning: cast discards '_Atomic' qualifier from pointer type; non-atomic access to atomic object may cause data races` |
-| A plain access to an address another thread accessed atomically, without a mutex | `====== MIXED ATOMIC/NON-ATOMIC ACCESS DETECTED ======` |
-
-Mixed-access detection is forward-only: the atomic access must come first. `atomic_load`, `atomic_store` and the `_explicit` forms tag the address, as do `atomic_fetch_add/sub/or/xor/and` and `atomic_exchange` / `atomic_compare_exchange`.
-
-The VM hides many races because only one thread runs at a time. Code that
-passes in the VM can still race under a native build. Build the native output with
+`-fthread-safety` reports double locks, lock-order inversions and data races
+([safety-threads.md](safety-threads.md#-fthread-safety)). The VM hides many
+races because only one thread runs at a time, so code that passes there can
+still race in a native build. Build the native output with
 `-fsanitize=thread` to find them.
-
-## Float division by zero
-
-Float and double division follows IEEE-754 by default: a finite value over `0.0` gives a correctly signed infinity (and raises `FE_DIVBYZERO`), `0.0/0.0` gives NaN (and raises `FE_INVALID`). `-ftrap-fp-divzero` makes a zero divisor abort with the `DIVISION BY ZERO` diagnostic integer division uses.
 
 ## Other threading features
 
 | Feature | Guide |
 |---|---|
+| `-fthread-safety`, `-ftrap-fp-divzero` | [safety-threads.md](safety-threads.md) |
 | `<threads.h>` and `<stdatomic.h>` coverage | [stdlib.md](stdlib.md) |
 | `_Thread_local`, `_Atomic` coverage | [coverage.md](coverage.md) |
 

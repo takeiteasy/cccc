@@ -11,7 +11,7 @@
 //   native_accessor  stdin/stdout/errno, isnan/isinf/signbit/fpclassify,
 //                    FLT_ROUNDS, issignaling/iseqsig, MB_CUR_MAX
 //   int_ub           integer division where C leaves it undefined
-//   threads          C11 <threads.h>, ported from src/stdlib/pthread.c
+//   threads          C11 <threads.h>, ported from src/stdlib/threads.c
 //   uchar            C11/C23 <uchar.h>, ported from src/stdlib/wide.c
 //   canonical_const  canonical-to-host constants: setlocale
 //   dlfcn            <dlfcn.h> over the VM's library registry
