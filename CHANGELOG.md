@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Changed: a `RegisterMemberHook` or `RegisterPass` error that concerns a registered function adds a note naming where that function is defined.
+
 - Fixed: a URL `#include` or `#embed` inside an emit block is an error at the directive, not a failure at lowering with no location.
 
 - Changed: the bundled headers hold the C23 surface. `<errno.h>` defines `EDOM`, `ERANGE` and `EILSEQ`, `<signal.h>` the six C signals (plus `SIGTRAP`, which enters the debugger), and `struct tm` has no `tm_gmtoff` or `tm_zone`. The `thrd_*` status codes are 0 to 4 in glibc's order, and no longer the host's `EBUSY`, `ETIMEDOUT` and `ENOMEM`.

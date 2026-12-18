@@ -1,5 +1,6 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDERR: parameter 2 \('k'\) of comptime function 'scaled' is not 'Node \*'
+// CCCC_EXPECT_STDERR: note: 'scaled' is defined at .*test_member_hook_param_not_node\.c:9
 // A member hook receives the receiver and each argument as a Node *.
 struct V {
     int x;

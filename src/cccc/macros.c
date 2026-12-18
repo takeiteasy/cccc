@@ -2854,6 +2854,24 @@ static Type *non_node_param(MacroFn *pm, int first, int *at) {
     return NULL;
 }
 
+// `tok` carrying a note that names where `pm` is defined, for the error
+// reported at it.
+static Token *with_definition_note(VirtualMachine *vm, Token *tok,
+                                   MacroFn *pm) {
+    ExpansionFrame *frame =
+        arena_alloc(&vm->compiler.parser_arena, sizeof(ExpansionFrame));
+    frame->kind     = EXPANSION_DEFINITION;
+    frame->name     = pm->name;
+    frame->call_tok = pm->compiled_fn->tok;
+    frame->parent   = tok_rare(tok)->expansion ? tok_rare(tok)->expansion
+                                               : vm->compiler.expansion_stack;
+    Token *copy     = arena_alloc(&vm->compiler.parser_arena, sizeof(Token));
+    token_assign(vm, copy, tok);
+    copy->next                       = NULL;
+    tok_rare_mut(vm, copy)->expansion = frame;
+    return copy;
+}
+
 static void report_non_node_param(VirtualMachine *vm, Token *tok, MacroFn *pm,
                                   Type *param, int at, const char *what) {
     Token *name = param->param_name;
@@ -5721,7 +5739,10 @@ void __builtin_register_pass(int kind, Obj *pass) {
                   pass ? pass->name : "(null)");
     for (int i = 0; i < vm->compiler.num_passes[kind]; i++)
         if (vm->compiler.passes[kind][i] == pass)
-            error_tok(vm, tok, "pass '%s' is already registered", pass->name);
+            error_tok(vm,
+                      with_definition_note(
+                          vm, tok, find_macro_fn_by_name(vm, pass->name)),
+                      "pass '%s' is already registered", pass->name);
     if (vm->compiler.num_passes[kind] == vm->compiler.passes_cap[kind]) {
         int   cap   = vm->compiler.passes_cap[kind] * 2 + 4;
         Obj **grown = arena_alloc(&vm->compiler.parser_arena,
@@ -5992,9 +6013,11 @@ void __builtin_register_member_hook(Type *ty, const char *member, Obj *hook) {
     int   at;
     Type *param = pm->is_compiled ? non_node_param(pm, 0, &at) : NULL;
     if (param)
-        report_non_node_param(vm, tok, pm, param, at, "a member hook call");
+        report_non_node_param(vm, with_definition_note(vm, tok, pm), pm, param,
+                              at, "a member hook call");
     if (!cc_add_member_hook(vm, ty, member, hook))
-        error_tok(vm, tok, "member hook '%s' is already registered", member);
+        error_tok(vm, with_definition_note(vm, tok, pm),
+                  "member hook '%s' is already registered", member);
 }
 
 // The parser's comptime entry (see src/core/parse_site.c).

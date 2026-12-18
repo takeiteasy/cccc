@@ -1014,6 +1014,7 @@ typedef enum {
     EXPANSION_SYNTAX_CASE,  // a case that did not match; target_tok defines it
     EXPANSION_READER,       // run or output of a reader; target_tok defines it
     EXPANSION_PRAGMA,       // run or output of a pragma handler
+    EXPANSION_DEFINITION,   // a function an error names; call_tok is its definition
 } ExpansionKind;
 
 /*!

@@ -321,6 +321,9 @@ static char *format_expansion_frame(VirtualMachine *vm, ExpansionFrame *fr) {
                                     ? tok_diag_file(fr->target_tok)
                                     : "?",
                                 tok_line_no(fr->target_tok));
+        case EXPANSION_DEFINITION:
+            return arena_format(vm, "'%s' is defined at %s:%d:%d", name, fname,
+                                line_no, col_no);
         case EXPANSION_MACRO_BODY:
             return arena_format(vm, "expanded from macro '%s' at %s:%d:%d",
                                 name, fname, line_no, col_no);

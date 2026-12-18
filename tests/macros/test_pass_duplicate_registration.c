@@ -1,5 +1,6 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDERR: pass 'p' is already registered
+// CCCC_EXPECT_STDERR: note: 'p' is defined at .*test_pass_duplicate_registration\.c:4
 [[cccc::comptime]] Node *p(Obj *fn) {
     return NULL;
 }

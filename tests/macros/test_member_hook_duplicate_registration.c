@@ -1,5 +1,6 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDERR: already registered
+// CCCC_EXPECT_STDERR: note: 'h' is defined at .*test_member_hook_duplicate_registration\.c:8
 struct @vhooks V {
     float x;
 };
