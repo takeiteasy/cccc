@@ -70,4 +70,31 @@ int test_destroy_forgets_lock_order(void) {
     return 42;
 }
 
+static volatile int ticks;
+
+static int ticker(void *arg) {
+    struct timespec ms = {0, 1000000};
+    for (;;) {
+        ticks++;
+        thrd_sleep(&ms, 0);
+    }
+}
+
+[[cccc::test(return = 42)]]
+int test_a_passing_test_leaves_a_detached_thread_running(void) {
+    thrd_t t;
+    if (thrd_create(&t, ticker, 0) != thrd_success || thrd_detach(t) != thrd_success)
+        return 1;
+    struct timespec ms = {0, 5000000};
+    thrd_sleep(&ms, 0);
+    return 42;
+}
+
+[[cccc::test(return = 42)]]
+int test_threads_do_not_outlive_their_test(void) {
+    struct timespec ms = {0, 30000000};
+    thrd_sleep(&ms, 0);
+    return ticks == 0 ? 42 : 1;
+}
+
 #pragma cccc suite end

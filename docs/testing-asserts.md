@@ -123,11 +123,12 @@ void both_fail(void) {
 
 ### Threads left behind
 
-A test that fails or times out stops the threads it started and did not join.
-They never run again, so they cannot write into later tests' state or hold the
-interpreter lock against them. A thread blocked for good (on a condition
-nobody signals) cannot be stopped; the harness waits up to 200 ms, prints
+When a test returns, passing or not, the harness stops the threads it started
+and did not join. They never run again, so they cannot write into later tests'
+state, rewrite the program under a recompile, or hold the interpreter lock
+against them. A thread blocked for good (on a condition nobody signals) cannot
+be stopped; the harness waits up to 200 ms, prints
 `# test N: K guest thread(s) still blocked; they end when they wake` and moves
-on. Threads of a passing test, and threads started by `once` setup hooks, are
-left alone: they keep running, and what they write to globals lands in the state
-of whichever test is running then. Join them before the test returns to avoid it.
+on. Threads started by `once` setup hooks are left alone: they keep running, and
+what they write to globals lands in the state of whichever test is running then.
+Join them before the hook returns to avoid it.

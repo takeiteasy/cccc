@@ -561,8 +561,8 @@ static void *vm_thread_start(void *arg) {
 
     if (rec->detached) {
         unlink_thread(vm, rec);
-        cccc_gil_release(vm);
         free_thread_record(rec);
+        cccc_gil_release(vm);
         return NULL;
     }
 

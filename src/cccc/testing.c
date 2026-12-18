@@ -1948,14 +1948,9 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
 
         SET_TIMEOUT(0);
 
-        // Before teardown hooks: their cc_run_at would wait on a spinning
-        // worker.
-        int  blocked_threads  = 0;
-        bool threads_abandoned = false;
-        if (jval != 0 || run.failed) {
-            blocked_threads = abandon_test_threads(vm, (unsigned)test_num);
-            threads_abandoned = true;
-        }
+        // Before teardown hooks, whose cc_run_at would wait on a spinning
+        // worker, and before the next test recompiles under a live one.
+        int blocked_threads = abandon_test_threads(vm, (unsigned)test_num);
 
         // Restore stdout/stderr and drain captured output.
 #ifdef _POSIX_VERSION
@@ -2114,9 +2109,6 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
         free(captured_stderr);
 #endif
 
-        // A failure found after the body (teardown, return value, output).
-        if ((run.failed || run.timed_out) && !threads_abandoned)
-            blocked_threads = abandon_test_threads(vm, (unsigned)test_num);
         vm->thread_epoch = 0;
         if (blocked_threads)
             fprintf(stderr,

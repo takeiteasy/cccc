@@ -19,6 +19,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 - Added: `<inttypes.h>` has `wcstoimax` and `wcstoumax`, and `strtoimax`, `strtoumax` and both wide forms are bounds-checked on their `endptr` like `strtol`.
 
+- Fixed: a test's unjoined threads are stopped when the test returns, not only when it fails. A detached thread left running by a passing test no longer races the next test's recompile, and a detached thread frees its record before it releases the interpreter lock.
+
 - Fixed: `mtx_init` with `mtx_recursive | mtx_timed` makes a recursive mutex, and `-fthread-safety` no longer reports a second lock of a recursive mutex as a double lock.
 
 - Changed: `mtx_init` rejects a type other than `mtx_plain`, `mtx_timed`, or either one or-ed with `mtx_recursive`, and `mtx_timedlock` is `thrd_error` on a mutex made without `mtx_timed`. `mtx_init` and `cnd_init` work on a `mtx_t` or `cnd_t` that was never cleared.
