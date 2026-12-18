@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: a URL `#include` or `#embed` inside an emit block is an error at the directive, not a failure at lowering with no location.
+
 - Changed: the bundled headers hold the C23 surface. `<errno.h>` defines `EDOM`, `ERANGE` and `EILSEQ`, `<signal.h>` the six C signals (plus `SIGTRAP`, which enters the debugger), and `struct tm` has no `tm_gmtoff` or `tm_zone`. The `thrd_*` status codes are 0 to 4 in glibc's order, and no longer the host's `EBUSY`, `ETIMEDOUT` and `ENOMEM`.
 
 - Changed: a native build, and the host compile of a `cccc build` target, leave a `-I` directory that holds cccc's own headers off the compiler's command line, so the host compiles against its own headers.

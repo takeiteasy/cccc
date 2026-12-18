@@ -49,7 +49,7 @@ int win_init(void);            // compiled and emitted
 #pragma cccc emit end
 ```
 
-An emit block works at file scope and inside a comptime block; nesting a block in one of its own kind is an error. A directive between generated declarations keeps its position:
+An emit block works at file scope and inside a comptime block; nesting a block in one of its own kind is an error. A URL `#include` or `#embed` in a block is an error, because the block never fetches it; write it outside the block. A directive between generated declarations keeps its position:
 
 ```c
 #pragma cccc emit begin

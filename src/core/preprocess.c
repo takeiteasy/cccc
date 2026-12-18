@@ -6333,6 +6333,20 @@ static Token *one_line_include(Token *name) {
     return after && !after->at_bol && equal(after, "include") ? after : NULL;
 }
 
+// An emit block records its directives raw, so a URL `#include` or `#embed`
+// would never be fetched.
+static void reject_url_in_emit(VirtualMachine *vm, Token *hash) {
+    PPDir kind = pp_directive(hash->next);
+    if (kind != PP_INCLUDE && kind != PP_EMBED)
+        return;
+    Token *operand = hash->next->next;
+    if (operand->at_bol || (operand->kind != TK_STR && !equal(operand, "<")))
+        return;
+    if (include_claimed(vm, operand->loc + 1))
+        error_tok(vm, operand, "a URL #%s cannot be in an emit block",
+                  kind == PP_INCLUDE ? "include" : "embed");
+}
+
 static void reject_one_line_include(VirtualMachine *vm, Token *name) {
     Token *include = one_line_include(name);
     if (include)
@@ -6708,6 +6722,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                     }
                     continue;
                 }
+                reject_url_in_emit(vm, start);
                 char *line = copy_raw_directive_line(vm, start);
                 push_emit_directive(vm, line,
                                     pp_directive(start->next) == PP_INCLUDE);

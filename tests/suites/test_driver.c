@@ -208,11 +208,12 @@ Node *native_build_fails(void) {
 [[cccc::comptime]]
 Node *native_lowering_fails(void) {
     Unit *u = UnitNew();
-    UnitAddSourceText(u, "url.c",
-                      "#pragma cccc emit begin\n"
-                      "#include \"https://127.0.0.1:1/never_fetched.h\"\n"
-                      "#pragma cccc emit end\n"
-                      "int main(void) { return 0; }\n");
+    UnitAddSourceText(u, "cleanup.c",
+                      "static void rel(int *p) { (void)p; }\n"
+                      "int main(void) {\n"
+                      "    __block int x __attribute__((cleanup(rel))) = 0;\n"
+                      "    return x;\n"
+                      "}\n");
     Program *p = UnitCompile(u);
     UnitFree(u);
     char path[L_tmpnam];

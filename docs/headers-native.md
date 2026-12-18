@@ -65,6 +65,8 @@ A URL `#include`/`#embed` needs a curl build ([install.md](install.md)) and `--a
 | `--emit=expanded`, `--emit=lowered` | The output starts with a comment naming the `-idirafter <cache-dir>` flag to add |
 | `#embed` | Bytes are spliced in at parse time; the directive is dropped |
 
+A URL `#include` or `#embed` cannot be in an [emit block](macros-emit.md#emit-blocks).
+
 Saved output that includes a cached path only works while that cache entry exists, so it breaks across machines or after `--url-cache-clear`.
 
 ## Bundled headers

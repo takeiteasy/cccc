@@ -3845,15 +3845,11 @@ static bool emit_url_include_rewrite(FILE *f, VirtualMachine *vm,
     if (!line_is_url_include_directive(vm, line))
         return false;
     char *resolved = hashmap_get(&vm->compiler.emit_include_paths, line);
-    if (!resolved)
-        // #1324: not necessarily a failed fetch -- an `#include
-        // "https://..."` in an emit block pushes its line into the replay
-        // stream and returns before the URL fetch branch (and its
-        // emit_include_paths registration) ever runs, so this can also mean
-        // "never fetched at all".
-        error_vm(vm, "URL #include was never resolved to a cache entry (fetch "
-                 "failed, or the directive bypassed the normal fetch path, e.g. "
-                 "an include in an emit block): %s", line);
+    if (!resolved) {
+        error_vm(vm, "URL #include was never resolved to a cache entry (the "
+                 "fetch failed, or EmitDirective wrote it): %s", line);
+        return true;
+    }
     fprintf(f, "#include \"%s\"\n", resolved);
     return true;
 }
