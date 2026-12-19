@@ -86,7 +86,7 @@ Arguments carry over (`@x(args)`), and `-E` treats the result as it treats the `
 
 | When | Run |
 |---|---|
-| Every step | `test`, the loose area targets the step touched, `test_smoke` when smoke scripts change, `tools/doclinks.c` |
+| Every step | `test`, the loose area targets the step touched, `test_smoke` when smoke scripts change, `tools/doclinks.py` |
 | Step 11 | Also `bench_compare`, with slowdowns reported |
 | Step 13 onward | The same through `cccc build`, once `cccc build` is gone |
 | Step 20 | The [Done when](#done-when) list, plus `test_extra` and the sanitizers |

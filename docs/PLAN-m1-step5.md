@@ -227,9 +227,9 @@ A leftover backtick token is a fatal error before parsing, so `expect_compile_er
 |---|---|---|
 | 1 | **Done.** Tokenizer: single-line and fenced pieces as one raw token; preprocessor passes them through and merges adjacent ones; `-E` re-emits them; parser error on a leftover | loose `-E` and compile-error tests |
 | 2 | **Done.** `Token *` comptime API: `Tokenize` and the cursor functions (`src/cccc/syntax.c`) | `test_suite_token_api.c`, loose `tests/macros/test_tok_*.c` errors |
-| 3 | **Done.** Token quotes in comptime function bodies; `macros-quoting.md` documents them. `tools/doclinks.c` matches fence lengths, so guides can show fenced pieces | token quote suite |
+| 3 | **Done.** Token quotes in comptime function bodies; `macros-quoting.md` documents them. `tools/doclinks.py` matches fence lengths, so guides can show fenced pieces | token quote suite |
 | 4 | **Done.** Registration and the pre-parse expansion pass: cursor macros, trigger, scope, one-file rule, rescanning, output macro expansion, `TokToplevel`, non-match on a failed `TokExpect*`, diagnostics | `test_suite_syntax_macros.c` |
 | 5 | **Done.** Pattern macros on the cursor, with `TokUntil` and `TokExpectExpr` | same suite |
 | 6 | **Done.** User readers, `ReaderError`; declarations built through the AST builders by a reader or syntax macro | `test_suite_readers.c` |
 | 7 | **Done.** ccccl as a `lisp` reader | `test_suite_reader_lisp.c` |
-| 8 | **Done.** Guides (`macros-syntax.md`, `macros-readers.md`), `docs/README.md`, `CHANGELOG.md`, this plan marked done | `tools/doclinks.c` |
+| 8 | **Done.** Guides (`macros-syntax.md`, `macros-readers.md`), `docs/README.md`, `CHANGELOG.md`, this plan marked done | `tools/doclinks.py` |

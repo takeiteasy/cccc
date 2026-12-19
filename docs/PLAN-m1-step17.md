@@ -8,7 +8,7 @@
 - `src/internal.h` is gone; each source includes the subsystem headers it uses.
 - Every header compiles alone, and nothing in `src/core` or `src/stdlib` includes a `src/cccc` header.
 - Fields only `src/cccc/` uses live in `CcTooling`, not in the VM.
-- `test`, `test_extra`, `test_native` and `make` pass; `tools/doclinks.c` reports no broken links.
+- `test`, `test_extra`, `test_native` and `make` pass; `tools/doclinks.py` reports no broken links.
 
 ## Decisions
 

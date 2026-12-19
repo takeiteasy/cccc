@@ -7,7 +7,7 @@
 - `src/stdlib/threads.c` holds the C11 runtime with no `wrap_pthread_*` layer and no pthread vocabulary outside the host calls it makes.
 - The mutex, condition-variable, `call_once` and handle bugs below are fixed in the VM and in the native shims, with tests on both.
 - The `SigSlot` flag and mask code, `siginfo` and `sigaction` remnants are gone, and each thread has its own blocked-signal mask and handler stack.
-- `test`, `test_native`, `test_native_loose`, `test_macros`, `test_smoke` and `tools/doclinks.c` pass; `CHANGELOG.md` has the entry.
+- `test`, `test_native`, `test_native_loose`, `test_macros`, `test_smoke` and `tools/doclinks.py` pass; `CHANGELOG.md` has the entry.
 
 ## Decisions
 

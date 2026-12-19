@@ -8,7 +8,7 @@
 - The debugger engine lives in core; `src/cccc/debugger.c` holds only the REPL UI, conditions and `fix`.
 - `include/cccc/driver.h` gives comptime code `Unit`, `Program`, `RunVM`, `RunNative` and `Spawn`, with docs, tests and policy rows.
 - `main.c` compiles through the same pipeline the driver API uses.
-- `test`, `test_smoke`, `test_native_loose` and `tools/doclinks.c` pass; `CHANGELOG.md` has the entry.
+- `test`, `test_smoke`, `test_native_loose` and `tools/doclinks.py` pass; `CHANGELOG.md` has the entry.
 - `bench_compare` shows no benchmark more than about 3% slower than the baseline taken before the step.
 
 ## Decisions
@@ -171,7 +171,7 @@ Signal pending tables (`signal.c`) stay process-wide: a signal goes to the inner
 | 3 | Pipeline moved into `driver.c`; `main.c` calls it | `test`, `test_native_loose`, `test_extra` unchanged |
 | 4 | `driver.h`, `Unit`/`Program`, in-process `RunVM` | suite: compile and run a source string; each exit path; errors from `UnitCompile` |
 | 5 | `isolate`, `RunNative`, `Spawn`, policy rows | suite and loose tests: crash under `isolate`, timeout, native build runs; `test_comptime_policy` |
-| 6 | Guide `docs/driver.md`, `docs/README.md` row, CHANGELOG; seam rows removed from PLAN-m1; `bench_compare` against commit 0 (the hooks replace direct calls in the dispatch loop) | `tools/doclinks.c` |
+| 6 | Guide `docs/driver.md`, `docs/README.md` row, CHANGELOG; seam rows removed from PLAN-m1; `bench_compare` against commit 0 (the hooks replace direct calls in the dispatch loop) | `tools/doclinks.py` |
 
 ## Open points
 

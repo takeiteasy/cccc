@@ -98,7 +98,7 @@ Leaves first, so each step deletes code nothing else still needs.
 
 | When | Run |
 |---|---|
-| Every step | `test`, the loose area targets the step touched, `test_smoke` when smoke scripts change, `tools/doclinks.c` |
+| Every step | `test`, the loose area targets the step touched, `test_smoke` when smoke scripts change, `tools/doclinks.py` |
 | Steps 7, 9, 12, 13 | Also `test` in the Linux container |
 | Step 16 | The [Done when](#done-when) list |
 
