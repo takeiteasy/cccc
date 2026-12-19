@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: the host compiler's `-std` probe is killed with its process group after 10 seconds and counts as rejected, so a hanging compiler no longer hangs the build.
+
 - Changed: a `RegisterMemberHook` or `RegisterPass` error that concerns a registered function adds a note naming where that function is defined.
 
 - Fixed: a URL `#include` or `#embed` inside an emit block is an error at the directive, not a failure at lowering with no location.

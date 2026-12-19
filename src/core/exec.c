@@ -170,7 +170,11 @@ int run_argv(char *const argv[]) {
 // #1053: used to probe a host cc for which -std= spelling it accepts,
 // without spilling the (expected, often-rejected) diagnostic from a
 // rejected rung onto the user's terminal -- stdout/stderr are redirected
-// to /dev/null in the child before exec, unlike run_argv_env().
+// to /dev/null in the child before exec, unlike run_argv_env(). A probe
+// still running after PROBE_TIMEOUT_MS is killed with its process group and
+// counts as rejected.
+#define PROBE_TIMEOUT_MS 10000
+
 int run_argv_quiet(char *const argv[]) {
 #if defined(_WIN32)
     (void)argv;
@@ -180,6 +184,7 @@ int run_argv_quiet(char *const argv[]) {
     if (pid < 0)
         return 1;
     if (pid == 0) {
+        setpgid(0, 0);
         int devnull = open("/dev/null", O_WRONLY);
         if (devnull >= 0) {
             dup2(devnull, STDOUT_FILENO);
@@ -190,8 +195,20 @@ int run_argv_quiet(char *const argv[]) {
         _exit(127);
     }
     int status = 0;
-    if (cc_wait_resume(pid, &status, 0) < 0)
-        return 1;
+    for (int left = PROBE_TIMEOUT_MS;; left -= 5) {
+        pid_t r = cc_wait_resume(pid, &status, WNOHANG);
+        if (r < 0)
+            return 1;
+        if (r > 0)
+            break;
+        if (left <= 0) {
+            kill(-pid, SIGKILL);
+            kill(pid, SIGKILL);
+            cc_wait_resume(pid, &status, 0);
+            return 1;
+        }
+        nanosleep(&(struct timespec){0, 5000000}, NULL);
+    }
     if (WIFEXITED(status))
         return WEXITSTATUS(status);
     return 1;
