@@ -13,8 +13,8 @@
 // return nothing that aliases a stored one. A function qualifies when it only
 // reads its pointer arguments or writes them to a stream, takes no pointer to
 // store through (not strtol) and copies no bytes into memory (not memcpy).
-// Sorted for bsearch. TODO(#297): grow on demand; an unlisted function only
-// costs the wrapper its reclamation.
+// Sorted for bsearch. An unlisted function only costs the wrapper its
+// reclamation, so add one when a real program needs it.
 static const char *const keeps_no_pointer[] = {
     "atof",    "atoi",    "atol",    "atoll",   "fflush",  "fprintf",
     "fputc",   "fputs",   "fwrite",  "getenv",  "memchr",  "memcmp",
