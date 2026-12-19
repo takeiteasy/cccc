@@ -7,6 +7,10 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+## [0.38.0] - 2026-12-19
+
+The lean rewrite lands: cccc is standard C23 plus comptime, split into a core (`src/core/`) and a comptime layer (`src/cccc/`), with the extension points (syntax macros, readers, operator, attribute and pragma definitions, the driver API) the removed features return on. The removals are listed under Removed below; run `cccc` as before, or `cccc run`/`cccc test`/`cccc build` for the subcommands.
+
 ### Changed
 
 - `#include <cccc/reflection.h>` (and `<cccc/driver.h>`, `<cccc/comptime/*.h>`) works as a plain include; `#pragma cccc comptime include` still does. A comptime block in an included header keeps its text out of the runtime unit, so one header can hold runtime and comptime code. In a source file too, nothing in a `comptime` block reaches the runtime unit: types, prototypes, `static_assert`s and `#define`s stay on the comptime side, and a type both sides need goes in a `shared` block.
