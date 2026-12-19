@@ -7,6 +7,12 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: a native build under gcc no longer overruns the caller's stack when an initialised flexible-struct global larger than 16 bytes is passed by value.
+
+- Fixed: `--emit=preprocessed` output that uses `<stdatomic.h>` compiles under both clang and gcc. The `atomic_*` macros cast each address to the unqualified pointee, and `atomic_fetch_*` no longer expands to `__c11_atomic_*`.
+
+- Changed: `__typeof__` and `__typeof` are keywords, so `--emit=preprocessed` keeps them instead of printing a bare `typeof`, which strict `-std=c11` and `-std=c17` reject.
+
 - Changed: a file includes the cccc headers it uses; nothing is injected. A comptime file starts with `#pragma cccc comptime include <cccc/reflection.h>`, a test file includes `<cccc/testing.h>` and a build file `<cccc/building.h>`. A plain `#include <cccc/reflection.h>` outside comptime is an error that names the pragma.
 
 - Added: `<cccc/reflection.h>` is an umbrella over seven parts under `<cccc/comptime/>` (`handles`, `tokens`, `diag`, `types`, `ast`, `gen`, `macro`), each includable on its own. See `docs/macros-headers.md`.

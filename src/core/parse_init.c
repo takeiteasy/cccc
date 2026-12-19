@@ -2386,7 +2386,7 @@ void init_typename_map(void) {
         "_Alignas",    "signed",        "unsigned",     "const",
         "volatile",    "auto",          "register",     "restrict",
         "__auto_type", "__restrict",    "__restrict__", "_Noreturn",   "__declspec",
-        "float",       "double",        "typeof",       "typeof_unqual",
+        "float",       "double",        "typeof",       "typeof_unqual", "__typeof",    "__typeof__",
         "inline",      "_Thread_local", "__thread",     "_Atomic",
         "constexpr",   "__block",       "_Complex",     "_Imaginary",
         "_BitInt",     "_Decimal32",    "_Decimal64",   "_Decimal128",

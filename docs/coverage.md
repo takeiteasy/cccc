@@ -204,7 +204,7 @@ language coverage figures apply.
 | `__thread` storage class | ✓ | TLS segment; per-thread private storage. Accepted under every `--std` |
 | `__restrict` / `__restrict__` | ✓ | Spelling aliases for `restrict` (see `restrict` entry above). Accepted under every `--std`, including `c89` |
 | `__inline` / `__inline__` | ✓ | Spelling aliases for `inline`; recognized as GCC keyword aliases (GCC compatibility). Accepted under every `--std`, including `c89`; plain `inline` is accepted under `gnu89` and rejected only under strict `c89` |
-| `__typeof__` | ✓ | Synonym for `typeof` |
+| `__typeof__`, `__typeof` | ✓ | Keyword spellings of `typeof`, kept as written in `--emit=preprocessed` output |
 | `__auto_type` | ✓ | GNU type inference in every `--std`; same rules as C23 `auto` (see [types.md](types.md#inferred-declarations)) |
 | `asm(...)`/`__asm__(...)`/`__asm(...)` inline assembly | ✓ | `asm(...)` statements are no-ops by default; `-fasm-passthru` compiles via native CC and executes via FFI; custom callback via `cc_set_asm_callback`. [^n18] |
 | File-scope `asm("...");` (basic asm outside a function) | ✓ | One string literal. The VM skips it (`-Wignored-features`); `-fasm-passthru` assembles it into the host library; a native build/`--emit=expanded` emit `__asm__("...");` verbatim and `--emit=lowered` omits it. See [inline-asm.md](inline-asm.md#file-scope-asm) |

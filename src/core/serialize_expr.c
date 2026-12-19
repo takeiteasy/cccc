@@ -826,10 +826,38 @@ void atomic_cas_mo_names(Node *cas, const char **succ, const char **fail) {
 // cannot re-spell the atomic typedef by identity and the canonical spelling
 // ("int", "long", "_Bool", "void *"...) falls out instead. Anything else
 // serializes byte-identical to before.
+// A pointee whose qualifiers were stripped (`typeof` of a comma operand) still
+// spells as its atomic typedef, so the host would see the _Atomic type again.
+static bool pointee_spelled_atomic(SerializeContext *ctx, Type *base) {
+    if (base->is_atomic)
+        return true;
+    TypeName *name = find_typedef_name_exact(ctx, base);
+    return name && name->ty && name->ty->is_atomic;
+}
+
+// <stdatomic.h> casts every address to the unqualified pointee, and the fetch
+// lowering casts it again; such casts only re-spell the type, so they are
+// dropped before the one emitted below.
+static Node *peel_atomic_respell_cast(Node *addr) {
+    while (addr && addr->kind == ND_CAST && addr->lhs && addr->ty &&
+           addr->ty->kind == TY_PTR && addr->ty->base && addr->lhs->ty &&
+           addr->lhs->ty->kind == TY_PTR && addr->lhs->ty->base) {
+        Type *to = addr->ty->base, *from = addr->lhs->ty->base;
+        if (to->kind != from->kind || to->size != from->size ||
+            to->is_unsigned != from->is_unsigned ||
+            to->is_const != from->is_const ||
+            to->is_volatile != from->is_volatile)
+            break;
+        addr = addr->lhs;
+    }
+    return addr;
+}
+
 void serialize_atomic_addr(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                            Node *addr) {
+    addr = peel_atomic_respell_cast(addr);
     if (!addr || !addr->ty || addr->ty->kind != TY_PTR || !addr->ty->base ||
-        !addr->ty->base->is_atomic) {
+        !pointee_spelled_atomic(ctx, addr->ty->base)) {
         serialize_expr(f, vm, ctx, addr, 2);
         return;
     }
@@ -1143,7 +1171,6 @@ static bool ty_is_super_wide_bitint(Type *ty) {
     return ty && ty->kind == TY_BITINT && ty->size > 16;
 }
 
-// TODO(#290): by-value call arguments are not routed through here.
 void serialize_value_expr(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                           Node *node, int prec) {
     Node *src = node;
@@ -2769,7 +2796,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                         type_is_cccc_va_list(arg->ty))
                         fprintf(f, "%s", va_fwd_names[va_fwd_idx]);
                     else
-                        serialize_expr(f, vm, ctx, arg, 2);
+                        serialize_value_expr(f, vm, ctx, arg, 2);
                     if (arg->next)
                         fprintf(f, ", ");
                 }

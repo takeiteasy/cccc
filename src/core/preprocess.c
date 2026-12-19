@@ -961,7 +961,6 @@ static Token *skip_brace_group(Token *tok) {
 }
 
 // The token after a type specifier's parentheses (`typeof(...)`), or `tok`.
-// `__typeof__` is not yet expanded here.
 static Token *skip_specifier_group(Token *tok) {
     static const char *const words[] = {"typeof",   "typeof_unqual",
                                         "__typeof", "__typeof__",
@@ -8097,8 +8096,6 @@ void init_macros(VirtualMachine *vm) {
     define_macro(vm, "__inline__", "inline");
     define_macro(vm, "__signed__", "signed");
     define_macro(vm, "__signed", "signed");
-    define_macro(vm, "__typeof__", "typeof");
-    define_macro(vm, "__typeof", "typeof");
     define_macro(vm, "__volatile__", "volatile");
     define_macro(vm, "__CCCC__", "1");
 

@@ -289,6 +289,11 @@ int test_atomic_pointer_fetch_scaling(void) {
     if (old != a + 2 || p != a + 1)
         return 2;
 
+    long long        w[4] = {};
+    _Atomic(long long *) wp = w;
+    if (atomic_fetch_add(&wp, 3) != w || wp != w + 3)
+        return 5;
+
     // GCC's builtins move a pointer by bytes.
     int *q = a;
     if (__atomic_fetch_add(&q, 4, __ATOMIC_SEQ_CST) != a || q != a + 1)

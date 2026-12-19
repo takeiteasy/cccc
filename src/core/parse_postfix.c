@@ -2437,6 +2437,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         return impl;
     }
 
+    // TODO(#303): a struct `type` read by value returns wrong data in the VM.
     if (equal(tok, "__cccc_va_arg")) {
         tok        = skip(vm, tok->next, "(");
         Node *ap   = assign(vm, &tok, tok);

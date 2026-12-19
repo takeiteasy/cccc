@@ -1180,6 +1180,8 @@ static void init_keyword_map(void) {
         "double",
         "typeof",
         "typeof_unqual",
+        "__typeof",
+        "__typeof__",
         "asm",
         "_Thread_local",
         "__thread",

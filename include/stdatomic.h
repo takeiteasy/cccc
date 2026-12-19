@@ -63,51 +63,46 @@ typedef enum {
 /* A constant `order` reaches a native build/-m as the host __atomic_* order (a */
 /* computed one is seq_cst); the VM runs every operation sequentially */
 /* consistent, which is never weaker than a requested order. */
-/* TODO(#291): clang rejects __atomic_*_n on an _Atomic object. */
-#define atomic_load_explicit(addr, order) __atomic_load_n((addr), (order))
+/* The host __atomic_*_n builtins reject an _Atomic-qualified pointee under */
+/* clang, so every address operand is cast to the unqualified pointee type; */
+/* the comma operand drops the qualifiers without promoting (C11 6.3.2.1p2), */
+/* and every host accepts the spelling in every -std. */
+#define __CCCC_ATOMIC_PTR(obj) ((__typeof__(((void)0, *(obj))) *)(obj))
+#define atomic_load_explicit(addr, order)                                      \
+    __atomic_load_n(__CCCC_ATOMIC_PTR(addr), (order))
 #define atomic_store_explicit(addr, val, order)                                \
-    __atomic_store_n((addr), (val), (order))
+    __atomic_store_n(__CCCC_ATOMIC_PTR(addr), (val), (order))
 #define atomic_exchange_explicit(obj, val, order)                              \
-    __atomic_exchange_n((obj), (val), (order))
+    __atomic_exchange_n(__CCCC_ATOMIC_PTR(obj), (val), (order))
 
-/* Pointer operands scale by the pointee, as C11 requires (GCC's own */
-/* __atomic_fetch_add moves bytes). */
-#if __has_builtin(__c11_atomic_fetch_add)
-#define atomic_fetch_add_explicit(obj, val, order)                             \
-    __c11_atomic_fetch_add((obj), (val), (order))
-#define atomic_fetch_sub_explicit(obj, val, order)                             \
-    __c11_atomic_fetch_sub((obj), (val), (order))
-#define atomic_fetch_or_explicit(obj, val, order)                              \
-    __c11_atomic_fetch_or((obj), (val), (order))
-#define atomic_fetch_xor_explicit(obj, val, order)                             \
-    __c11_atomic_fetch_xor((obj), (val), (order))
-#define atomic_fetch_and_explicit(obj, val, order)                             \
-    __c11_atomic_fetch_and((obj), (val), (order))
-#else
-/* gcc has no __c11_atomic_*; its __atomic_fetch_add moves a pointer by bytes, */
-/* so the operand is scaled by the pointee size (1 for an integer). */
+/* __atomic_fetch_add moves a pointer by bytes, but C11 scales by the */
+/* pointee, so the operand is multiplied by the pointee size (1 for an */
+/* integer). */
 #define __CCCC_ATOMIC_SCALE(obj)                                               \
     ((__INTPTR_TYPE__)((__typeof__(*(obj) + 0))0 + 1))
 #define atomic_fetch_add_explicit(obj, val, order)                             \
-    __atomic_fetch_add((obj), (val) * __CCCC_ATOMIC_SCALE(obj), (order))
+    __atomic_fetch_add(__CCCC_ATOMIC_PTR(obj),                                 \
+                       (val) * __CCCC_ATOMIC_SCALE(obj), (order))
 #define atomic_fetch_sub_explicit(obj, val, order)                             \
-    __atomic_fetch_sub((obj), (val) * __CCCC_ATOMIC_SCALE(obj), (order))
+    __atomic_fetch_sub(__CCCC_ATOMIC_PTR(obj),                                 \
+                       (val) * __CCCC_ATOMIC_SCALE(obj), (order))
 #define atomic_fetch_or_explicit(obj, val, order)                              \
-    __atomic_fetch_or((obj), (val), (order))
+    __atomic_fetch_or(__CCCC_ATOMIC_PTR(obj), (val), (order))
 #define atomic_fetch_xor_explicit(obj, val, order)                             \
-    __atomic_fetch_xor((obj), (val), (order))
+    __atomic_fetch_xor(__CCCC_ATOMIC_PTR(obj), (val), (order))
 #define atomic_fetch_and_explicit(obj, val, order)                             \
-    __atomic_fetch_and((obj), (val), (order))
-#endif
+    __atomic_fetch_and(__CCCC_ATOMIC_PTR(obj), (val), (order))
 
 /* The VM's compare-exchange never fails spuriously, so weak behaves as */
 /* strong there; a native build emits the weak flag. */
 #define atomic_compare_exchange_strong_explicit(obj, expected, desired, succ,  \
                                                 fail)                          \
-    __atomic_compare_exchange_n((obj), (expected), (desired), 0, (succ), (fail))
+    __atomic_compare_exchange_n(__CCCC_ATOMIC_PTR(obj), (expected), (desired), \
+                                0, (succ), (fail))
 #define atomic_compare_exchange_weak_explicit(obj, expected, desired, succ,    \
                                               fail)                            \
-    __atomic_compare_exchange_n((obj), (expected), (desired), 1, (succ), (fail))
+    __atomic_compare_exchange_n(__CCCC_ATOMIC_PTR(obj), (expected), (desired), \
+                                1, (succ), (fail))
 
 #define atomic_load(addr) atomic_load_explicit((addr), memory_order_seq_cst)
 #define atomic_store(addr, val)                                                \

@@ -130,8 +130,8 @@ DeclKw declspec_kw(Token *tok) {
                 return DK_TYPEDEF;
             }
             break;
-        case 8: // _Alignas, _Complex, __thread, register, restrict, unsigned,
-                // volatile
+        case 8: // _Alignas, _Complex, __thread, __typeof, register, restrict,
+                // unsigned, volatile
             switch (s[0]) {
                 case '_':
                     switch (s[1]) {
@@ -150,6 +150,8 @@ DeclKw declspec_kw(Token *tok) {
                         case '_':
                             if (memcmp(s + 2, "thread", 6) == 0)
                                 return DK_TLS;
+                            if (memcmp(s + 2, "typeof", 6) == 0)
+                                return DK_TYPEOF;
                             break;
                     }
                     break;
@@ -188,10 +190,12 @@ DeclKw declspec_kw(Token *tok) {
                     break;
             }
             break;
-        case 10: // __restrict, _Imaginary, _Decimal32, _Decimal64, __int128_t
+        case 10: // __restrict, __typeof__, _Imaginary, _Decimal32, _Decimal64, __int128_t
             if (s[0] == '_') {
                 if (s[1] == '_' && memcmp(s + 2, "restrict", 8) == 0)
                     return DK_RESTRICT;
+                if (s[1] == '_' && memcmp(s + 2, "typeof__", 8) == 0)
+                    return DK_TYPEOF;
                 if (s[1] == 'I' && memcmp(s + 2, "maginary", 8) == 0)
                     return DK_IMAGINARY;
                 if (s[1] == 'D' && memcmp(s + 2, "ecimal32", 8) == 0)
