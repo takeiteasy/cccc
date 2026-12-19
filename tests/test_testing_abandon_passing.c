@@ -1,9 +1,10 @@
 // CCCC_NATIVE_SKIP: --testing=native refuses --test-timeout
 // CCCC_FLAGS: --testing --test-timeout=5
 // CCCC_EXPECT_STDERR: ^ok 1 - starts
-// CCCC_EXPECT_STDERR: ^worker finished
 // CCCC_EXPECT_STDERR: ^ok 2 - waits
-// A worker left running by a passing test is not stopped.
+// CCCC_REJECT_STDOUT: ^worker finished
+// CCCC_REJECT_STDERR: ^worker finished
+// A worker left running by a passing test is stopped when the test returns.
 #include <stdio.h>
 #include <threads.h>
 #include <time.h>
