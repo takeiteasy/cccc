@@ -29,6 +29,29 @@
 #define __CCCC_TAG(n) n
 #include "../include/cccc/reflection.h"
 
+Token *cc_comptime_site_tok(VirtualMachine *vm) {
+    Token *call = vm->compiler.macro_call_tok;
+    File  *file;
+    int    line, col;
+    if (!call || vm->pc <= 0 ||
+        !cc_get_source_location(vm, vm->pc - 1, &file, &line, &col) || !file)
+        return call;
+    char *at = file->contents;
+    for (int n = 1; n < line && *at; at++)
+        n += *at == '\n';
+    Token *tok = arena_alloc(&vm->compiler.parser_arena, sizeof(Token));
+    token_assign(vm, tok, call);
+    tok->next      = NULL;
+    tok->file      = file;
+    tok->filename  = file->display_name;
+    tok->loc       = at + col - 1;
+    tok->len       = 1;
+    tok->line_no   = line;
+    tok->col_no    = col;
+    tok->line_delta = file->line_delta;
+    return tok;
+}
+
 CC_BUILTIN(__builtin_ast_vararg_count, 0);
 int __builtin_ast_vararg_count(void) {
     VirtualMachine *vm = __builtin_current_vm;
@@ -41,10 +64,10 @@ Node *__builtin_ast_vararg_at(int index) {
     if (!vm)
         return NULL;
     if (vm->compiler.macro_vararg_string_mode)
-        error_tok(vm, vm->compiler.macro_call_tok,
+        error_tok(vm, cc_comptime_site_tok(vm),
                   "VarargAt is only valid for inline AST macros");
     if (index < 0 || index >= vm->compiler.macro_vararg_count)
-        error_tok(vm, vm->compiler.macro_call_tok,
+        error_tok(vm, cc_comptime_site_tok(vm),
                   "VarargAt index %d out of range (count %d)", index,
                   vm->compiler.macro_vararg_count);
     return vm->compiler.macro_vararg_nodes[index];
@@ -56,7 +79,7 @@ Node **__builtin_ast_varargs_as_array(void) {
     if (!vm)
         return NULL;
     if (vm->compiler.macro_vararg_string_mode)
-        error_tok(vm, vm->compiler.macro_call_tok,
+        error_tok(vm, cc_comptime_site_tok(vm),
                   "VarargAsArray is only valid for inline AST macros");
     if (vm->compiler.macro_vararg_count == 0)
         return NULL;
@@ -70,10 +93,10 @@ const char *__builtin_ast_vararg_str_at(int index) {
         return NULL;
     if (!vm->compiler.macro_vararg_string_mode)
         error_tok(
-            vm, vm->compiler.macro_call_tok,
+            vm, cc_comptime_site_tok(vm),
             "VarargStrAt is only valid for global-generation string macros");
     if (index < 0 || index >= vm->compiler.macro_vararg_count)
-        error_tok(vm, vm->compiler.macro_call_tok,
+        error_tok(vm, cc_comptime_site_tok(vm),
                   "VarargStrAt index %d out of range (count %d)", index,
                   vm->compiler.macro_vararg_count);
     return vm->compiler.macro_vararg_strs[index];
@@ -5731,7 +5754,7 @@ void __builtin_register_pass(int kind, Obj *pass) {
     VirtualMachine *vm = __builtin_current_vm;
     if (!vm)
         return;
-    Token *tok = vm->compiler.macro_call_tok;
+    Token *tok = cc_comptime_site_tok(vm);
     if (kind != PASS_FUNCTION && kind != PASS_UNIT)
         error_tok(vm, tok, "pass: unknown kind %d", kind);
     if (!pass || !find_macro_fn_by_name(vm, pass->name))
@@ -6001,7 +6024,7 @@ void __builtin_register_member_hook(Type *ty, const char *member, Obj *hook) {
     VirtualMachine *vm = __builtin_current_vm;
     if (!vm)
         return;
-    Token *tok = vm->compiler.macro_call_tok;
+    Token *tok = cc_comptime_site_tok(vm);
     if (!ty || (ty->kind != TY_STRUCT && ty->kind != TY_UNION))
         error_tok(vm, tok, "member hook: type is not a struct or union");
     if (!member || !*member)

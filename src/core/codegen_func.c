@@ -517,6 +517,10 @@ void gen(VirtualMachine *vm, Obj *prog) {
     vm->text_ptr = 0;
     // The comptime code compiled before this point is about to be overwritten.
     vm->compiler.macro_code_stale = true;
+    if (!(vm->flags & CCCC_ENABLE_DEBUGGER)) {
+        vm->dbg.source_map_count = 0; // only comptime entries, now stale
+        vm->dbg.last_debug_file  = NULL;
+    }
 
     // Initialize global variables in data segment (TLS vars go into
     // tls_template) Zero the template so uninitialised TLS vars start at 0

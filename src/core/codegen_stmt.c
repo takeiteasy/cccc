@@ -23,11 +23,15 @@
 // ========== Statement Generation ==========
 
 void emit_source_location(VirtualMachine *vm, Node *node) {
-    if (!(vm->flags & CCCC_ENABLE_DEBUGGER) || !node || !node->tok)
+    bool debugger = vm->flags & CCCC_ENABLE_DEBUGGER;
+    if (!(debugger || vm->compiler.in_macro_mode) || !node || !node->tok)
         return;
-    if (node->tok->file == vm->dbg.last_debug_file &&
-        node->tok->line_no == vm->dbg.last_debug_line &&
-        node->tok->col_no == vm->dbg.last_debug_col)
+    // Comptime code is mapped to where a diagnostic points, so a call through
+    // a macro such as RegisterMemberHook maps to the user's line.
+    Token *tok = debugger ? node->tok : cc_diag_site_tok(node->tok);
+    if (tok->file == vm->dbg.last_debug_file &&
+        tok->line_no == vm->dbg.last_debug_line &&
+        tok->col_no == vm->dbg.last_debug_col)
         return;
 
     if (vm->dbg.source_map_count >= vm->dbg.source_map_capacity) {
@@ -41,14 +45,14 @@ void emit_source_location(VirtualMachine *vm, Node *node) {
 
     SourceMap *entry        = &vm->dbg.source_map[vm->dbg.source_map_count++];
     entry->pc_offset        = vm->text_ptr + 1;
-    entry->file             = node->tok->file;
-    entry->line_no          = node->tok->line_no;
-    entry->col_no           = node->tok->col_no;
-    entry->end_col_no       = node->tok->col_no + node->tok->len;
+    entry->file             = tok->file;
+    entry->line_no          = tok->line_no;
+    entry->col_no           = tok->col_no;
+    entry->end_col_no       = tok->col_no + tok->len;
 
-    vm->dbg.last_debug_file = node->tok->file;
-    vm->dbg.last_debug_line = node->tok->line_no;
-    vm->dbg.last_debug_col  = node->tok->col_no;
+    vm->dbg.last_debug_file = tok->file;
+    vm->dbg.last_debug_line = tok->line_no;
+    vm->dbg.last_debug_col  = tok->col_no;
 }
 
 // A loop condition small and simple enough to generate twice: its code is

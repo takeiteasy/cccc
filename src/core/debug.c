@@ -309,8 +309,7 @@ int cc_debug_run(VirtualMachine *vm) {
 
 int cc_get_source_location(VirtualMachine *vm, Pc pc, File **out_file,
                            int *out_line, int *out_col) {
-    if (!(vm->flags & CCCC_ENABLE_DEBUGGER) || !vm->dbg.source_map ||
-        vm->dbg.source_map_count == 0) {
+    if (!vm->dbg.source_map || vm->dbg.source_map_count == 0) {
         return 0;
     }
 

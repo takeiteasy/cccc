@@ -155,8 +155,8 @@ Token *cc_one_token_list(VirtualMachine *vm, Token *tok) {
 
 // An error with no token of its own points at the macro call.
 static noreturn void fail(VirtualMachine *vm, Token *tok, const char *message) {
-    if (!tok)
-        tok = vm->compiler.macro_call_tok;
+    if (!tok && vm->compiler.macro_call_tok)
+        tok = cc_comptime_site_tok(vm);
     if (tok)
         error_tok(vm, tok, "%s", message);
     error("%s", message);

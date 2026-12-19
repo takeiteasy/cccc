@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Changed: an error from a comptime builtin such as `RegisterMemberHook`, `MakeFuncCall` or `BlockAddStmt` points at the line of comptime code that called it, not at the call that started the comptime run.
+
 - Fixed: the host compiler's `-std` probe is killed with its process group after 10 seconds and counts as rejected, so a hanging compiler no longer hangs the build.
 
 - Changed: a `RegisterMemberHook` or `RegisterPass` error that concerns a registered function adds a note naming where that function is defined.

@@ -1085,6 +1085,14 @@ bool is_reflect_struct(const Type *ty, const char *name);
 // A copy of `tok` alone, for handing a source token to comptime code; its
 // `next` would otherwise reach the rest of the file.
 Token *cc_one_token_list(VirtualMachine *vm, Token *tok);
+
+// Where the running comptime code is, for an error a builtin reports; the
+// call that started the run when that is not known.
+Token *cc_comptime_site_tok(VirtualMachine *vm);
+
+// Where a diagnostic against `tok` points: a macro body token maps to the
+// outermost invocation in user code.
+Token *cc_diag_site_tok(Token *tok);
 void cc_stamp_token_state(VirtualMachine *vm, Token *tok);
 void obj_set_asm_label(VirtualMachine *vm, Obj *o, char *value);
 void obj_set_deprecated_msg(VirtualMachine *vm, Obj *o, char *value);

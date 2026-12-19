@@ -63,7 +63,7 @@ static noreturn void builtin_error(VirtualMachine *vm, const char *fmt, ...) {
     vsnprintf(buf, sizeof(buf), fmt, ap);
     va_end(ap);
     if (vm && vm->compiler.macro_call_tok)
-        error_tok(vm, vm->compiler.macro_call_tok, "%s", buf);
+        error_tok(vm, cc_comptime_site_tok(vm), "%s", buf);
     error("%s", buf);
 }
 
@@ -71,8 +71,8 @@ static noreturn void builtin_error(VirtualMachine *vm, const char *fmt, ...) {
 // list; later compiler walks loop or recurse forever on such a cycle.
 static noreturn void reflect_link_error_at(VirtualMachine *vm, Token *fallback,
                                            const char *msg) {
-    Token *tok =
-        vm->compiler.macro_call_tok ? vm->compiler.macro_call_tok : fallback;
+    Token *tok = vm->compiler.macro_call_tok ? cc_comptime_site_tok(vm)
+                                             : fallback;
     if (tok)
         error_tok(vm, tok, "%s", msg);
     error("%s", msg);
@@ -2060,7 +2060,7 @@ Node *__builtin_ast_var_ref(const char *name) {
 
     if (vm->compiler.in_preparse_calls && vm->compiler.macro_call_tok &&
         cc_comptime_names_internal_object(vm, name))
-        error_tok(vm, vm->compiler.macro_call_tok,
+        error_tok(vm, cc_comptime_site_tok(vm),
                   "MakeVarRef: '%s' is static or constexpr in another input",
                   name);
     builtin_error(vm,

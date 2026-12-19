@@ -230,6 +230,10 @@ static Token *diag_site(Token *tok) {
     return site;
 }
 
+Token *cc_diag_site_tok(Token *tok) {
+    return diag_site(tok);
+}
+
 // A frame's call token, mapped back to the source for a rewritten attribute.
 static Token *frame_site(ExpansionFrame *fr) {
     return fr->call_tok ? spelling_site(fr->call_tok) : NULL;
