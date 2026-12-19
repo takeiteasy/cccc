@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Added: embedding through `cccc.h` alone. `VirtualMachine` is opaque there; `cc_new`/`cc_free` make and free one, and `cc_compile_file`/`cc_compile_string` compile into it. `cc_init`/`cc_destroy` still work on a VM the caller allocates when the internal headers are included.
+
 - Changed: compiler and test-harness messages no longer end in an old tracker number (`(#1081 residual)`, `(#1033 v1)`, `internal error (#1283)`); the wording is otherwise the same.
 
 - Changed: a comptime function that faults (a bad pointer, a failed bounds check) is reported at the line that faulted, with a note naming the call that ran it. A host signal in a native call, such as `abort()`, names the line that made the call.

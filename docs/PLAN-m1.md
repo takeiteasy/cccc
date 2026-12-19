@@ -58,7 +58,7 @@ Hooks and passes first, since everything else registers through them. The compti
 | 14 | Test suite rewrite | [#35](https://github.com/takeiteasy/cccc/issues/35) | |
 | 15 | Threading rework | [#36](https://github.com/takeiteasy/cccc/issues/36) | Done ([PLAN-m1-step15.md](PLAN-m1-step15.md)): `threads.c` is the C11 runtime, mutex, `call_once` and handle fixes, the `SigSlot` flag and mask code is gone and handler state is per thread |
 | 16 | Header rewrite | [#37](https://github.com/takeiteasy/cccc/issues/37) | Done ([PLAN-m1-step16.md](PLAN-m1-step16.md)): C23-only `errno.h`/`signal.h`, host-sized `fpos_t`/`lconv`/stdint fast types, complete `inttypes.h`, no `#include_next` hand-offs |
-| 17 | Header split | [#77](https://github.com/takeiteasy/cccc/issues/77) | `cccc.h` becomes the public umbrella; `internal.h` split and removed; tooling state leaves `VirtualMachine`/`Compiler` |
+| 17 | Header split | [#77](https://github.com/takeiteasy/cccc/issues/77) | Done ([PLAN-m1-step17.md](PLAN-m1-step17.md)): `cccc.h` is the public umbrella over an opaque `VirtualMachine` (`cc_new`, `cc_free`, `cc_compile_*`); `internal.h` is split per subsystem and gone; cccc-only state lives in `CcTooling`. Sub-struct grouping and the embedded comptime headers are left for later |
 | 18 | Embeddable core | [#78](https://github.com/takeiteasy/cccc/issues/78) | Library target, include-direction check, `examples/embed/`; the serializer stays in core |
 | 19 | Minimal builds | [#79](https://github.com/takeiteasy/cccc/issues/79) | Build-time options for leaving optional parts out (serializer, VM safety, ...) |
 | 20 | Close out | [#39](https://github.com/takeiteasy/cccc/issues/39) | Acceptance on three platforms and the sanitizers, benchmarks |
@@ -118,7 +118,7 @@ Every place `src/core/` (and `src/stdlib/`) still reaches into `src/cccc/`, from
 
 | Seam | Edges | m1 item |
 |---|---|---|
-| Shared headers | `src/cccc.h` (5,139 lines) and `src/internal.h` stay in `src/` and carry comptime, debugger, test and watch state in `VirtualMachine`/`Compiler` (about 190 and 35 mentions); `internal.h` includes `comptime_policy.h`; `preprocess.c` and `std_table.c` include `cccc/reflection.h` | step 17, Header split |
+| Embedded comptime headers | `std_table.c` embeds `reflection.h`, `testing.h`, `building.h`, `driver.h`; `preprocess.c` injects the first three | step 18, Embeddable core |
 
 Placed in core because core uses them: `wait_stop.h` (`exec.c`, `codegen_addr.c`) and `json.c` (`dump.c`; also serves `--ffi-decls`). `src/stdlib/`, `src/shims/` and `src/backtrace/` stay where they are and count as core.
 
