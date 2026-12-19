@@ -886,7 +886,7 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
 
         Obj *generated = cc_session_expand_syntax(
             vm, repl_unit_name, input, &tok, cc_syntax_since(vm, &syntax));
-        if (!expand_macros && vm->compiler.macro_prog &&
+        if (!expand_macros && cc_tooling(vm)->macro_prog &&
             cc_find_comptime_call(vm, tok, NULL)) {
             Obj *calls = cc_run_file_scope_calls(vm, repl_unit_name, &tok);
             if (calls) {

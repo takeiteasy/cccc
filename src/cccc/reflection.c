@@ -228,7 +228,7 @@ const char *__builtin_gensym(const char *prefix) {
     if (!vm || !prefix)
         return NULL;
     return arena_format(vm, "%s__%d", prefix,
-                        vm->compiler.macro_gensym_counter++);
+                        cc_tooling(vm)->macro_gensym_counter++);
 }
 
 CC_BUILTIN_CSTR(__builtin_plugin_option, 1);
@@ -2025,7 +2025,7 @@ static Node *var_ref_lookup(VirtualMachine *vm, const char *name,
     Obj *global = __builtin_ast_find_global(name);
     // A reload's calls see the running program, whose statics may be another
     // file's: the declaration index finds the file's own, as in a build.
-    if (global && vm->compiler.reload_file_scope_calls && global->is_static &&
+    if (global && cc_tooling(vm)->reload_file_scope_calls && global->is_static &&
         !global->is_function && !obj_fn(global)->gen_site)
         global = NULL;
     if (global) {
@@ -3056,7 +3056,7 @@ Type *__builtin_ast_make_func_ptr_type(Type *return_ty, Type **param_types,
 // generated (Obj.gen_site) are replaced, not collisions, and a live
 // declaration is left alone: the reload pairs the new definition with it.
 static bool superseded_by_reload(VirtualMachine *vm, const Obj *obj) {
-    return vm->compiler.reload_file_scope_calls &&
+    return cc_tooling(vm)->reload_file_scope_calls &&
            (obj_fn(obj)->gen_site || !obj->is_definition);
 }
 
@@ -3186,7 +3186,7 @@ Node *__builtin_ast_publish(Obj *obj, Token *tok) {
     vm->compiler.scope->vars = decl;
     hashmap_put2_borrowed(&vm->compiler.scope->var_map, decl->name,
                           decl->name_len, decl);
-    if (vm->compiler.macro_emit_recording)
+    if (cc_tooling(vm)->macro_emit_recording)
         cc_record_emit_object(vm, obj);
 
     return reflect_noop_node(vm);
@@ -3671,7 +3671,7 @@ Obj *__builtin_ast_global_var(const char *name, Type *ty) {
             obj->is_macro_generated = true;
             obj->ty                 = ty;
             obj->align              = ty->align;
-            if (vm->compiler.macro_emit_recording)
+            if (cc_tooling(vm)->macro_emit_recording)
                 cc_record_emit_object(vm, obj);
             return obj;
         }
@@ -3690,7 +3690,7 @@ Obj *__builtin_ast_global_var(const char *name, Type *ty) {
 
     var->next               = vm->compiler.globals;
     vm->compiler.globals    = var;
-    if (vm->compiler.macro_emit_recording)
+    if (cc_tooling(vm)->macro_emit_recording)
         cc_record_emit_object(vm, var);
     return var;
 }
@@ -5105,7 +5105,7 @@ static Node *quote_core(VirtualMachine *vm, const char *tmpl, Node **nodes,
     Node             *saved_labels      = vm->compiler.labels;
     CleanupChainNode *saved_clean_chain = vm->compiler.cur_cleanup_chain;
     int               saved_clean_depth = vm->compiler.cleanup_scope_depth;
-    if (vm->compiler.in_macro_expansion) {
+    if (cc_tooling(vm)->in_macro_expansion) {
         vm->compiler.cur_cleanup_chain   = NULL;
         vm->compiler.cleanup_scope_depth = 0;
     }
@@ -5147,7 +5147,7 @@ static Node *quote_core(VirtualMachine *vm, const char *tmpl, Node **nodes,
         for (Node *x = vm->compiler.gotos; x && x != saved_gotos;) {
             Node *nx   = node_ctl(x)->goto_next;
             bool  keep = (node_ctl(x)->unique_label == NULL) &&
-                         !vm->compiler.in_macro_expansion;
+                         !cc_tooling(vm)->in_macro_expansion;
             if (keep) {
                 node_ctl_mut(vm, tail_g)->goto_next = x;
                 tail_g            = x;
@@ -5761,7 +5761,7 @@ Node *__builtin_ast_copy_node(Node *n) {
     copy_node_check(&cx, n);
     for (int i = 0; i < cx.n_gotos; i++) {
         Node *g = cx.gotos[i];
-        if (!vm->compiler.in_macro_expansion &&
+        if (!cc_tooling(vm)->in_macro_expansion &&
             !hashmap_get_int(&cx.labels, copy_key(node_ctl(g)->unique_label)))
             copy_node_refuse(&cx, g, "goto to a label outside the copy");
     }

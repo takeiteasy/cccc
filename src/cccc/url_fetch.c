@@ -270,12 +270,12 @@ static size_t write_callback(void *ptr, size_t size, size_t nmemb,
 }
 
 static const char *url_denied_hint(const VirtualMachine *vm) {
-    return vm->compiler.url_denied ? " (not cached; pass --allow-url to download)"
+    return cc_tooling(vm)->url_denied ? " (not cached; pass --allow-url to download)"
                                    : "";
 }
 
 char *fetch_url_to_cache(VirtualMachine *vm, const char *url) {
-    vm->compiler.url_denied = false;
+    cc_tooling(vm)->url_denied = false;
     init_url_cache(vm);
 
     // Generate cache path
@@ -294,8 +294,8 @@ char *fetch_url_to_cache(VirtualMachine *vm, const char *url) {
     }
 
     // Cached copies are local data; only a download needs the opt-in.
-    if (!vm->compiler.allow_url) {
-        vm->compiler.url_denied = true;
+    if (!cc_tooling(vm)->allow_url) {
+        cc_tooling(vm)->url_denied = true;
         return NULL;
     }
 

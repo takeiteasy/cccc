@@ -186,7 +186,7 @@ static noreturn void cursor_error(VirtualMachine *vm, TokCursor *c,
 // anywhere else it is an error. The pattern matcher checks `failed` itself.
 static Token *expected(VirtualMachine *vm, TokCursor *c, const char *what) {
     const char           *message = arena_format(vm, "expected %s", what);
-    struct SyntaxAttempt *a       = vm->compiler.syntax_try;
+    struct SyntaxAttempt *a       = cc_tooling(vm)->syntax_try;
     bool host = a && a->depth < 0;
     // Stopping the VM only unwinds the innermost run.
     if (!host && (!a || a->fatal || vm->comptime_depth != a->depth ||
@@ -802,7 +802,7 @@ void __builtin_tok_toplevel(Token *tokens) {
     VirtualMachine *vm = __builtin_current_vm;
     if (!vm)
         return;
-    struct SyntaxAttempt *a = vm->compiler.syntax_try;
+    struct SyntaxAttempt *a = cc_tooling(vm)->syntax_try;
     if (!a)
         fail(vm, NULL,
              "TokToplevel: only a syntax macro or reader can use it");
@@ -1162,7 +1162,7 @@ static Token *expect_class(VirtualMachine *vm, TokCursor *c, PatKind kind) {
 // recorded in the attempt.
 static void match_pattern(VirtualMachine *vm, struct SyntaxPattern *p,
                           TokCursor *c, Token **captures) {
-    struct SyntaxAttempt *a = vm->compiler.syntax_try;
+    struct SyntaxAttempt *a = cc_tooling(vm)->syntax_try;
     int                   n = 0;
     for (int i = 0; i < p->count && !a->failed; i++) {
         PatStep *s = &p->steps[i];
@@ -1285,14 +1285,14 @@ static Match read_use(Expander *x, SyntaxReg *reg, Token *use, Token *site,
 
     struct SyntaxAttempt *a     = new_attempt(vm);
     a->fatal                    = true;
-    struct SyntaxAttempt *saved = vm->compiler.syntax_try;
-    vm->compiler.syntax_try     = a;
+    struct SyntaxAttempt *saved = cc_tooling(vm)->syntax_try;
+    cc_tooling(vm)->syntax_try     = a;
     long long    args[]         = {(long long)text, (long long)r};
     CcGeneration generation;
     cc_generation_begin(vm, &generation);
     Token *out = cc_run_syntax_case(vm, pm, reg, site, args, 2);
     collect_declared(declared, cc_generation_end(vm, &generation, site));
-    vm->compiler.syntax_try = saved;
+    cc_tooling(vm)->syntax_try = saved;
 
     return (Match){.reg     = reg,
                    .output  = check_output(vm, reg, site, out),
@@ -1324,8 +1324,8 @@ static Match match_use(Expander *x, Token *use, Token *site,
         struct SyntaxAttempt *a = new_attempt(vm);
         a->cursor               = c;
 
-        struct SyntaxAttempt *saved = vm->compiler.syntax_try;
-        vm->compiler.syntax_try     = a;
+        struct SyntaxAttempt *saved = cc_tooling(vm)->syntax_try;
+        cc_tooling(vm)->syntax_try     = a;
 
         struct SyntaxPattern *p        = cases[i]->compiled;
         long long             cursor   = (long long)c;
@@ -1360,7 +1360,7 @@ static Match match_use(Expander *x, Token *use, Token *site,
             collect_declared(declared,
                              cc_generation_end(vm, &generation, site));
         }
-        vm->compiler.syntax_try = saved;
+        cc_tooling(vm)->syntax_try = saved;
 
         if (a->failed) {
             int got = distance(use, a->fail_pos);
@@ -1434,13 +1434,13 @@ static Match run_pragma(Expander *x, SyntaxReg *reg, Token *use, Token *site,
     struct SyntaxAttempt *a     = new_attempt(vm);
     a->fatal                    = true;
     a->cursor                   = c;
-    struct SyntaxAttempt *saved = vm->compiler.syntax_try;
-    vm->compiler.syntax_try     = a;
+    struct SyntaxAttempt *saved = cc_tooling(vm)->syntax_try;
+    cc_tooling(vm)->syntax_try     = a;
     CcGeneration generation;
     cc_generation_begin(vm, &generation);
     Token *out = cc_run_syntax_case(vm, pm, reg, site, args, count);
     collect_declared(declared, cc_generation_end(vm, &generation, site));
-    vm->compiler.syntax_try = saved;
+    cc_tooling(vm)->syntax_try = saved;
 
     return (Match){.reg     = reg,
                    .output  = check_output(vm, reg, site, out),
@@ -1547,7 +1547,7 @@ static void expand_use(Expander *x, SyntaxReg *reg, Token **prev,
     Token          *use  = (*prev)->next;
     Token          *site = copy_token_alone(vm, use);
     const char     *what = cc_syntax_what(reg);
-    if (vm->compiler.no_comptime)
+    if (cc_tooling(vm)->no_comptime)
         error_tok(vm, site, "'%s' is a %s and -fno-comptime is set", reg->name,
                   what);
 

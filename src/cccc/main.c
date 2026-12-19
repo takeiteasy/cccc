@@ -1771,7 +1771,7 @@ int main(int argc, const char *argv[]) {
         !(testing_mode && testing_backend != TESTING_BACKEND_NATIVE);
     vm.compiler.compile_only            = compile_only;
     vm.compiler.asm_passthru            = asm_passthru;
-    vm.compiler.no_comptime             = no_comptime;
+    cc_tooling(&vm)->no_comptime             = no_comptime;
     vm.compiler.emit_generated_only     = (bool)emit_generated_only;
     vm.compiler.entry_name       = (char *)entry_name;
     vm.compiler.testing_mode     = (bool)testing_mode;
@@ -1781,7 +1781,7 @@ int main(int argc, const char *argv[]) {
                                          : NULL);
     vm.compiler.diagnostic_json = output_json;
     vm.disable_all_ffi          = disable_all_ffi;
-    vm.comptime_allow           = comptime_allow_mask;
+    cc_tooling(&vm)->comptime_allow           = comptime_allow_mask;
     if (sandbox) {
         if (allow_url) {
             fprintf(stderr, "error: --sandbox cannot be combined with "
@@ -1948,7 +1948,7 @@ int main(int argc, const char *argv[]) {
         vm.compiler.url_max_size = url_max_size;
     }
 #endif
-    vm.compiler.allow_url = allow_url;
+    cc_tooling(&vm)->allow_url = allow_url;
 
     vm.warnings_as_errors = warnings_as_errors;
     // -fthread-safety implicitly enables the discarded-qualifiers warning so

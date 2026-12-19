@@ -5,6 +5,54 @@
 #include "cccc_api.h"
 #include "lang.h"
 
+// cccc's per-VM compile state: comptime sessions, the REPL, reload, syntax
+// macros, passes and URL includes. Core holds it only as `vm->tooling`; the
+// registry hooks (comptime_args.c) make and free it.
+typedef struct CcTooling {
+    PreparseSeed
+        *preparse_seeds;         // one per input; NULL without file-scope calls
+    int  preparse_seed_count;
+    Scope           *preparse_root; // the scope the seeds sit on
+    PreparseSeed    *session_seed; // in place of the input's, during a session
+                                   // unit's or reload's expansion pass
+    bool in_macro_expansion; // True during macro AST expansion pass
+    bool        macro_fns_compiled;  // True after compile_all_macros has run
+    struct SyntaxAttempt *syntax_try; // the syntax macro case that is running
+    struct Obj *macro_prog;          // The compiled comptime program, kept so a
+                                     // live session can regenerate its code
+    bool       session_comptime;     // A REPL unit or reload is in progress
+    CcCodeMark session_comptime_mark; // Its copy of the comptime code
+    bool    no_comptime; // -fno-comptime: skip entire comptime/macro phase (for
+                         // TUs that don't use comptime)
+    Node **macro_vararg_nodes;     // Active inline macro variadic AST args
+    char **macro_vararg_strs;      // Active global macro variadic string args
+    bool macro_vararg_string_mode; // True when varargs are char* token strings
+    bool    has_comptime_decl_index; // True once the index above has been built
+    bool    indexing_session; // the index being built is a REPL session's
+    // Each REPL unit that succeeded, preprocessed: the session's input, which
+    // a comptime rebuild indexes as a build indexes its files.
+    Token **session_inputs;
+    int     session_input_count, session_input_cap;
+    // Runtime functions the comptime program calls whose bodies hold a syntax
+    // macro use, each waiting for the expansion walk to reach its end.
+    struct ComptimePending *comptime_pending;
+    bool reload_file_scope_calls; // File-scope calls run by a reload: the live
+                                  // Objs they generated earlier may be redone
+    bool macro_emit_recording;    // True while a macro call records generated
+                                  // output
+    bool    allow_url;     // --allow-url: URL includes may hit the network
+    bool    url_denied;    // last fetch refused for want of --allow-url
+    Obj       **passes[2];     // registered passes, by PASS_FUNCTION/PASS_UNIT
+    int         num_passes[2]; // in use
+    int         passes_cap[2]; // allocated
+    int macro_gensym_counter; // Counter for __cccc_gensym()
+    unsigned               comptime_allow;
+} CcTooling;
+
+static inline CcTooling *cc_tooling(VirtualMachine *vm) {
+    return vm->tooling;
+}
+
 #ifdef __cplusplus
 extern "C" {
 #endif

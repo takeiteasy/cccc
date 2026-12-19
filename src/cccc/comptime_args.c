@@ -1505,6 +1505,7 @@ static const CcBuiltin *find_compiler_builtin(const void *func_ptr) {
 
 static void hook_registry_init(VirtualMachine *vm) {
     cccc_comptime_registry_init(vm);
+    vm->tooling          = calloc(1, sizeof(CcTooling));
     __builtin_current_vm = vm;
 }
 
@@ -1513,6 +1514,8 @@ static void hook_registry_free(VirtualMachine *vm) {
     if (__builtin_current_vm == vm)
         __builtin_current_vm = NULL;
     cccc_comptime_registry_free(vm);
+    free(vm->tooling);
+    vm->tooling = NULL;
 }
 
 static bool hook_is_builtin(const void *func_ptr) {

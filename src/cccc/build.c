@@ -2573,15 +2573,15 @@ static uint64_t cccc_self_content_hash(Builder *ctx) {
 // Flags that carry the build's own policy to a cccc child process. Project
 // config files are never read there, as for the parent.
 static void collect_policy_args(StringArray *out, const VirtualMachine *vm) {
-    if (vm->comptime_allow == COMPTIME_ALLOW_ALL) {
+    if (cc_tooling(vm)->comptime_allow == COMPTIME_ALLOW_ALL) {
         strarray_push(out, xstrdup("--comptime-allow=all"));
     } else {
         for (int c = CT_SAFE + 1; c < CT_CLASS_COUNT; c++)
-            if (vm->comptime_allow & (1u << c))
+            if (cc_tooling(vm)->comptime_allow & (1u << c))
                 strarray_push(out, format("--comptime-allow=%s",
                                           cccc_comptime_class_name(c)));
     }
-    if (vm->compiler.allow_url)
+    if (cc_tooling(vm)->allow_url)
         strarray_push(out, xstrdup("--allow-url"));
     if (vm->disable_all_ffi)
         strarray_push(out, xstrdup("-fno-ffi"));

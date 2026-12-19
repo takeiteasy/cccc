@@ -1307,7 +1307,7 @@ static Obj *debugger_compile_expr_at_file_scope(VirtualMachine *vm,
         add_type(vm, expr);
         // Expanded in the frame's scope, so generated code can name its locals.
         if (cc_find_comptime_call(vm, tok, NULL)) {
-            if (!vm->compiler.macro_prog)
+            if (!cc_tooling(vm)->macro_prog)
                 error_tok(vm, tok,
                           "comptime functions are not compiled in this session");
             cc_session_expand_macros(vm, vm->compiler.globals, &expr);

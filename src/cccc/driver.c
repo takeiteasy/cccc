@@ -407,7 +407,7 @@ static void apply_unit_option(const char *word, uint32_t *flags,
     if (cls == CFG_CLI_ONLY || cls == CFG_USER_ONLY)
         error("error: UnitOption: '%s' is a command-line option", word);
     if (cls == CFG_TRUST &&
-        !(__builtin_current_vm->comptime_allow & (1u << CT_PROCESS)))
+        !(cc_tooling(__builtin_current_vm)->comptime_allow & (1u << CT_PROCESS)))
         error("error: UnitOption: '%s' needs --comptime-allow=process", word);
     char bad[64];
     if (!cccc_vm_flag_option(opt, arg, flags, named, bad, sizeof bad))

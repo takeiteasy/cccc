@@ -249,13 +249,7 @@ typedef struct Compiler {
     bool              in_index_splice;   // a declaration is being spliced in
     HashMap spliced_aggs; // `{` token of an aggregate spliced in -> its Type
     Token  *agg_body;     // `{` of the aggregate struct_union_decl just parsed
-    PreparseSeed
-        *preparse_seeds;         // one per input; NULL without file-scope calls
-    int  preparse_seed_count;
-    Scope           *preparse_root; // the scope the seeds sit on
     PreparseSeed    *parse_seed; // for the next runtime parse(), or NULL
-    PreparseSeed    *session_seed; // in place of the input's, during a session
-                                   // unit's or reload's expansion pass
     int              cur_input;  // input whose calls run or whose text parses
     Scope       *runtime_file_scope;
     Scope       *all_scopes; // every new_scope(), whose maps cc_destroy frees
@@ -299,11 +293,9 @@ typedef struct Compiler {
     int suite_stack_cap; // Allocated capacity of suite_len_stack
 
     bool in_macro_mode;      // True when compiling/executing a macro function
-    bool in_macro_expansion; // True during macro AST expansion pass
     ComptimeCtxEntry *ctx_stack;     // Stack of active comptime/emit contexts
     int               ctx_stack_len; // Number of entries in ctx_stack
     int               ctx_stack_cap; // Allocated capacity of ctx_stack
-    bool        macro_fns_compiled;  // True after compile_all_macros has run
     SyntaxReg  *syntax_regs;
     SyntaxReg  *pragma_regs;
     PragmaMiss *pragma_misses;
@@ -313,13 +305,8 @@ typedef struct Compiler {
     HashMap    *input_macros; // each input's macros after preprocessing it, for
                               // handler output and debugger expressions
     int         input_macro_count;
-    struct SyntaxAttempt *syntax_try; // the syntax macro case that is running
-    struct Obj *macro_prog;          // The compiled comptime program, kept so a
-                                     // live session can regenerate its code
     bool comptime_on_live_stack;     // Run comptime on top of the paused stack
     bool macro_code_stale;           // gen() has overwritten the comptime code
-    bool       session_comptime;     // A REPL unit or reload is in progress
-    CcCodeMark session_comptime_mark; // Its copy of the comptime code
     // Holds a copy of the hashmap_snapshot taken by compile_macro_program.
     // The snapshot is heap-allocated and must survive a longjmp exit.
     // cc_destroy frees it when has_macro_snapshot is true; normal paths
@@ -327,8 +314,6 @@ typedef struct Compiler {
     bool    has_macro_snapshot;
     HashMap macro_snapshot_backup;
     bool    any_block_type; // Set by block_type(); never cleared
-    bool    no_comptime; // -fno-comptime: skip entire comptime/macro phase (for
-                         // TUs that don't use comptime)
     HashMap *macro_scope_stack;   // Snapshot stack for per-comptime-fn macro
                                   // isolation
     int      macro_scope_stack_len;
@@ -351,10 +336,7 @@ typedef struct Compiler {
     ExpansionFrame
           *expansion_stack;         // Live comptime expansion backtrace;
                             // pushed/popped by execute_macro_fn (src/cccc/macros.c)
-    Node **macro_vararg_nodes;     // Active inline macro variadic AST args
-    char **macro_vararg_strs;      // Active global macro variadic string args
     int    macro_vararg_count;     // Number of active variadic args
-    bool macro_vararg_string_mode; // True when varargs are char* token strings
     Scope *macro_context_scope; // Parser scope produced by compiling the macro
                                 // program
     StringArray
@@ -378,15 +360,6 @@ typedef struct Compiler {
     bool    operator_first[256]; // first characters of user operator spellings
     struct OperatorDef *operator_attrs; // parsed, not yet bound to a function
     HashMap comptime_decl_ends; // last token of an indexed decl -> ComptimeDecl*
-    bool    has_comptime_decl_index; // True once the index above has been built
-    bool    indexing_session; // the index being built is a REPL session's
-    // Each REPL unit that succeeded, preprocessed: the session's input, which
-    // a comptime rebuild indexes as a build indexes its files.
-    Token **session_inputs;
-    int     session_input_count, session_input_cap;
-    // Runtime functions the comptime program calls whose bodies hold a syntax
-    // macro use, each waiting for the expansion walk to reach its end.
-    struct ComptimePending *comptime_pending;
                                      // for this compile
     Scope *macro_file_scope; // the comptime program's own file scope, so
                              // a demand-driven splice lands its declaration
@@ -407,12 +380,8 @@ typedef struct Compiler {
     bool comptime_splice_active;
     Obj *macro_globals; // Globals defined by inline macros (injected into
                         // the final program before codegen)
-    bool reload_file_scope_calls; // File-scope calls run by a reload: the live
-                                  // Objs they generated earlier may be redone
     EmitEvent *emit_events_head;  // Ordered generated-output events
     EmitEvent *emit_events_tail;
-    bool macro_emit_recording;    // True while a macro call records generated
-                                  // output
 
     // #embed directive limits
     size_t embed_limit;      // Soft limit for #embed size (default: 10MB)
@@ -614,8 +583,6 @@ typedef struct Compiler {
     int     url_timeout;   // curl fetch timeout in seconds (default 30)
     size_t  url_max_size;  // Cap on any fetched URL payload (default
                            // 10MB), independent of the #embed limits
-    bool    allow_url;     // --allow-url: URL includes may hit the network
-    bool    url_denied;    // last fetch refused for want of --allow-url
     HashMap url_to_path;   // Maps URLs to cached file paths
     // true once any URL #include/#embed has been mirrored into
     // <url_cache_dir> under a URL-shaped path (fetch_url_to_cache(),
@@ -818,9 +785,6 @@ typedef struct Compiler {
     MemberHook *member_hooks;  // registered member-call hooks
     int         num_member_hooks; // in use
     int         member_hooks_cap; // allocated
-    Obj       **passes[2];     // registered passes, by PASS_FUNCTION/PASS_UNIT
-    int         num_passes[2]; // in use
-    int         passes_cap[2]; // allocated
     void       *asm_user_data; // User-provided context for callback
     bool        asm_passthru;  // -fasm-passthru flag: compile asm via native CC
     char       *asm_passthru_src;   // thunks awaiting cc_asm_passthru_flush
@@ -896,7 +860,6 @@ typedef struct Compiler {
 
     // Per-instance state (moved from static globals for thread-safety)
     int unique_name_counter;  // Counter for new_unique_name()
-    int macro_gensym_counter; // Counter for __cccc_gensym()
     int counter_macro_value;  // __COUNTER__ macro value
 
     bool        native_mode;       // True when compile_format == COMPILE_NATIVE
@@ -1125,7 +1088,6 @@ struct VirtualMachine {
     // (ComptimeClass bits) and how many comptime vm_eval calls the running
     // thread is inside (saved with its ExecState; a thread comptime code
     // starts begins at its creator's depth).
-    unsigned               comptime_allow;
     int                    comptime_depth;
     // The comptime depth of a thread that failed with an error or fault: the
     // run at that depth stops (0 when none has).
@@ -1135,6 +1097,7 @@ struct VirtualMachine {
     const IncludeResolver *include_resolver;
     void
         *comptime_registry; // handle and host-pointer maps, see comptime_args.c
+    void *tooling; // cccc's per-VM state (CcTooling), made by the registry hook
     // The running thread's; saved with its ExecState.
     ComptimeFrames comptime_frames;
 

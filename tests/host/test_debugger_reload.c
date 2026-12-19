@@ -580,7 +580,7 @@ static void test_parked_thread_during_comptime(void) {
         init_mode_macros(&vm, NULL);
         register_stdlib_functions(&vm);
         register_threads_functions(&vm);
-        vm.comptime_allow = 1u << CT_THREAD;
+        cc_tooling(&vm)->comptime_allow = 1u << CT_THREAD;
         cc_register_cfunc(&vm, "parked_hook", (void *)parked_hook, 0, 0);
 
         Token *tok    = cc_preprocess(&vm, hook_path);
@@ -631,7 +631,7 @@ static void test_failed_comptime_abandons_threads(void) {
         init_mode_macros(&vm, NULL);
         register_stdlib_functions(&vm);
         register_threads_functions(&vm);
-        vm.comptime_allow = 1u << CT_THREAD;
+        cc_tooling(&vm)->comptime_allow = 1u << CT_THREAD;
         cc_register_cfunc(&vm, "abandon_hook", (void *)abandon_hook, 0, 0);
 
         Token *tok    = cc_preprocess(&vm, hook_path);
@@ -681,7 +681,7 @@ static void test_teardown_orphans_sleeping_thread(void) {
         init_mode_macros(&vm, NULL);
         register_stdlib_functions(&vm);
         register_threads_functions(&vm);
-        vm.comptime_allow = 1u << CT_THREAD;
+        cc_tooling(&vm)->comptime_allow = 1u << CT_THREAD;
 
         Token *tok    = cc_preprocess(&vm, path);
         Obj   *prog   = cc_parse(&vm, tok);

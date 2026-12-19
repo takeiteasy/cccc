@@ -23,6 +23,7 @@
 // every registered name is listed).
 
 #include "comptime_policy.h"
+#include "tooling.h"
 #include <ctype.h>
 #include <pthread.h>
 #include <stdint.h>
@@ -590,7 +591,7 @@ void cccc_comptime_enforce(VirtualMachine *vm, const char *name) {
     if (vm->comptime_depth == 0)
         return;
     int cls;
-    if (cccc_comptime_name_allowed(vm->comptime_allow, name, &cls))
+    if (cccc_comptime_name_allowed(cc_tooling(vm)->comptime_allow, name, &cls))
         return;
     if (cls < 0)
         error("error: comptime call to '%s' denied (not in any capability "
