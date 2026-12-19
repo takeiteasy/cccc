@@ -14,7 +14,7 @@
 |---|---|
 | Library | `core_lib` (`build.c`) and `make lib` build `src/core` + `src/stdlib`; the std and shim tables stay in `libembedded.a` |
 | Include direction | The library is compiled without `-Isrc/cccc`, so a core include of a cccc header fails the build. `header_selfcontained.sh` no longer greps for it; `core_seam.sh` still checks symbols |
-| Who links it | `cccc` itself (`make`, and the `build.c` exe targets that make `cccc`, `cccc-release` and the opt-test binaries). Sanitizer, AFL, profiling and host-test targets compile core directly so it carries their flags |
+| Who links it | `cccc` itself (`make`, and the `build.c` exe targets that make `cccc`, `cccc-release` and the opt-test binaries). The sanitizer binaries link their own instrumented copy (`cccc_core_asan`, `_tsan`, `_ubsan`, `_msan`). AFL, profiling, fuzz, `libcccc` and host-test targets compile core directly |
 | Calling guest code | `cc_call(vm, name, CcArgs *, &ret, &fret)`: integer, floating and stack arguments, the first call runs constructors; destructors and `atexit` run only in `cc_run`. `CcArgs` is the old `CcGuestArgs` |
 
 ## Serializer edges
@@ -27,4 +27,5 @@ The serializer stays in core. `serialize_*.c` reaches `dump.c` and `json.c`, bot
 |---|---|
 | `test` (macOS), Linux aarch64 `test` | Pass |
 | `examples/embed/` | Runs in `test_smoke` (`embed_example.sh`) |
+| `test_msan` (Linux amd64 container) | Pass |
 | A core file including `tooling.h` | Fails to build `core_lib` |

@@ -348,16 +348,33 @@ static void add_cccc_sources(Builder *ctx, BuildTarget *t) {
 // src/core and src/stdlib as a static library, compiled without the
 // src/cccc include root: a core file that includes a cccc header fails here.
 // The std/shim tables come from embed_lib() at link time.
+// `san` is a sanitizer flag, or NULL; the library then carries it, so the
+// executable that links it is instrumented throughout.
+static void add_sanitizer(BuildTarget *t, const char *san) {
+    AddCFlag(t, san);
+    // Any UBSan report aborts, so a regression fails the target.
+    if (strstr(san, "undefined"))
+        AddCFlag(t, "-fno-sanitize-recover=undefined");
+}
+
 static BuildTarget *make_core_lib(Builder *ctx, BuildTarget *bt,
-                                  const char *opt_flag, bool ndebug) {
-    static BuildTarget *libs[4];
-    static const char  *flags[4];
-    for (int i = 0; i < 4 && libs[i]; i++)
-        if (!strcmp(flags[i], opt_flag))
-            return libs[i];
-    char name[32];
-    snprintf(name, sizeof name, "cccc_core%s",
-             strcmp(opt_flag, "-O0") ? opt_flag : "");
+                                  const char *opt_flag, bool ndebug,
+                                  const char *san) {
+    static BuildTarget *libs[8];
+    static const char  *flags[8], *sans[8];
+    int                 n = 0;
+    for (; n < 8 && libs[n]; n++)
+        if (!strcmp(flags[n], opt_flag) &&
+            !strcmp(sans[n] ? sans[n] : "", san ? san : ""))
+            return libs[n];
+    char name[64];
+    snprintf(name, sizeof name, "cccc_core%s%s%s",
+             strcmp(opt_flag, "-O0") ? opt_flag : "", san ? "_" : "",
+             !san                                  ? ""
+             : strstr(san, "address")              ? "asan"
+             : strstr(san, "thread")               ? "tsan"
+             : strstr(san, "memory")               ? "msan"
+                                                   : "ubsan");
     BuildTarget *lib = StaticLib(ctx, name);
     AddSourcesGlob(lib, "src/core/*.c");
     AddSourcesGlob(lib, "src/stdlib/*.c");
@@ -369,13 +386,22 @@ static BuildTarget *make_core_lib(Builder *ctx, BuildTarget *bt,
     building_core_lib = false;
     if (ndebug)
         AddDefine(lib, "NDEBUG", (const char *)0);
-    for (int i = 0; i < 4; i++)
-        if (!libs[i]) {
-            libs[i]  = lib;
-            flags[i] = opt_flag;
-            break;
-        }
+    if (san)
+        add_sanitizer(lib, san);
+    if (n < 8) {
+        libs[n]  = lib;
+        flags[n] = opt_flag;
+        sans[n]  = san;
+    }
     return lib;
+}
+
+// The sources that are not the core library.
+static void add_non_core_sources(BuildTarget *t) {
+    AddSourcesGlob(t, "src/*.c");
+    AddSourcesGlob(t, "src/cccc/*.c");
+    AddSourcesGlob(t, "vendor/*.c");
+    ExcludeSource(t, "src/cccc/std_headers.c");
 }
 
 // ---- Reusable cccc executable factory ------------------------------------
@@ -387,11 +413,8 @@ static BuildTarget *make_cccc_exe_named_opt(Builder *ctx, BuildTarget *bt,
                                             const char *opt_flag, bool ndebug) {
     BuildTarget *t = Executable(ctx, name);
     SetOutput(t, name);
-    AddSourcesGlob(t, "src/*.c");
-    AddSourcesGlob(t, "src/cccc/*.c");
-    AddSourcesGlob(t, "vendor/*.c");
-    ExcludeSource(t, "src/cccc/std_headers.c");
-    LinkWith(t, make_core_lib(ctx, bt, opt_flag, ndebug));
+    add_non_core_sources(t);
+    LinkWith(t, make_core_lib(ctx, bt, opt_flag, ndebug, NULL));
     add_cccc_flags_opt(ctx, t, bt, opt_flag);
     if (ndebug)
         AddDefine(t, "NDEBUG", (const char *)0);
@@ -423,13 +446,11 @@ static BuildTarget *make_sanitizer_variant(Builder *ctx, BuildTarget *bt,
                                            const char *sanitize_flag) {
     BuildTarget *t = Executable(ctx, name);
     SetOutput(t, name);
-    add_cccc_sources(ctx, t);
+    add_non_core_sources(t);
+    LinkWith(t, make_core_lib(ctx, bt, "-O0", false, sanitize_flag));
     add_cccc_flags(ctx, t, bt);
-    AddCFlag(t, sanitize_flag);
+    add_sanitizer(t, sanitize_flag);
     AddLdFlag(t, sanitize_flag);
-    // Any UBSan report aborts, so a regression fails the target.
-    if (strstr(sanitize_flag, "undefined"))
-        AddCFlag(t, "-fno-sanitize-recover=undefined");
     return t;
 }
 
@@ -477,7 +498,7 @@ BuildTarget *fuzz_harness(Builder *ctx) {
 // tables in libembedded.a; examples/embed/ shows the link line.
 @build
 BuildTarget *core_lib(Builder *ctx) {
-    return make_core_lib(ctx, make_libbacktrace(ctx), "-O0", false);
+    return make_core_lib(ctx, make_libbacktrace(ctx), "-O0", false, NULL);
 }
 
 // examples/embed: a host program built against the public headers only.
@@ -487,7 +508,7 @@ BuildTarget *embed_example(Builder *ctx) {
     BuildTarget *t  = Executable(ctx, "embed_example");
     SetOutput(t, "embed_example");
     AddSource(t, "examples/embed/main.c");
-    LinkWith(t, make_core_lib(ctx, bt, "-O0", false));
+    LinkWith(t, make_core_lib(ctx, bt, "-O0", false, NULL));
     building_core_lib = true;
     add_cccc_flags_opt(ctx, t, bt, "-O0");
     building_core_lib = false;
