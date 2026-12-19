@@ -211,6 +211,7 @@ static BuildTarget *make_libbacktrace(Builder *ctx) {
 // host compiler's depfile never reports, so they get a library of their own
 // whose inputs are those files: editing one recompiles only these files.
 static bool building_embed_lib;
+static bool building_core_lib;
 static BuildTarget *embed_lib(Builder *ctx, BuildTarget *bt);
 
 static const char *const cccc_source_globs[] = {
@@ -220,7 +221,8 @@ static const char *const cccc_source_globs[] = {
 static void add_cccc_includes(BuildTarget *t) {
     AddInclude(t, "src");
     AddInclude(t, "src/core");
-    AddInclude(t, "src/cccc");
+    if (!building_core_lib) // the core library never sees src/cccc headers
+        AddInclude(t, "src/cccc");
     AddInclude(t, "vendor");
 }
 
@@ -280,7 +282,7 @@ static void add_cccc_flags_opt(Builder *ctx, BuildTarget *t, BuildTarget *bt,
         AddInclude(t, LIBBACKTRACE_DIR);
         LinkWith(t, bt);
     }
-    if (!building_embed_lib)
+    if (!building_embed_lib && !building_core_lib)
         LinkWith(t, embed_lib(ctx, bt));
     // Git describe stamping for --version. Absent in release
     // tarballs (no .git) -- CCCC_GIT_DESC then falls back to "" (see
@@ -341,6 +343,41 @@ static void add_cccc_sources(Builder *ctx, BuildTarget *t) {
     ExcludeSource(t, "src/cccc/std_headers.c");
 }
 
+// ---- The core library -------------------------------------------------------
+
+// src/core and src/stdlib as a static library, compiled without the
+// src/cccc include root: a core file that includes a cccc header fails here.
+// The std/shim tables come from embed_lib() at link time.
+static BuildTarget *make_core_lib(Builder *ctx, BuildTarget *bt,
+                                  const char *opt_flag, bool ndebug) {
+    static BuildTarget *libs[4];
+    static const char  *flags[4];
+    for (int i = 0; i < 4 && libs[i]; i++)
+        if (!strcmp(flags[i], opt_flag))
+            return libs[i];
+    char name[32];
+    snprintf(name, sizeof name, "cccc_core%s",
+             strcmp(opt_flag, "-O0") ? opt_flag : "");
+    BuildTarget *lib = StaticLib(ctx, name);
+    AddSourcesGlob(lib, "src/core/*.c");
+    AddSourcesGlob(lib, "src/stdlib/*.c");
+    ExcludeSource(lib, "src/core/ops.c");
+    ExcludeSource(lib, "src/core/std_table.c");
+    ExcludeSource(lib, "src/core/shim_table.c");
+    building_core_lib = true;
+    add_cccc_flags_opt(ctx, lib, bt, opt_flag);
+    building_core_lib = false;
+    if (ndebug)
+        AddDefine(lib, "NDEBUG", (const char *)0);
+    for (int i = 0; i < 4; i++)
+        if (!libs[i]) {
+            libs[i]  = lib;
+            flags[i] = opt_flag;
+            break;
+        }
+    return lib;
+}
+
 // ---- Reusable cccc executable factory ------------------------------------
 
 // opt_flag/ndebug let release() and the opt_test_* targets below reuse this
@@ -350,7 +387,11 @@ static BuildTarget *make_cccc_exe_named_opt(Builder *ctx, BuildTarget *bt,
                                             const char *opt_flag, bool ndebug) {
     BuildTarget *t = Executable(ctx, name);
     SetOutput(t, name);
-    add_cccc_sources(ctx, t);
+    AddSourcesGlob(t, "src/*.c");
+    AddSourcesGlob(t, "src/cccc/*.c");
+    AddSourcesGlob(t, "vendor/*.c");
+    ExcludeSource(t, "src/cccc/std_headers.c");
+    LinkWith(t, make_core_lib(ctx, bt, opt_flag, ndebug));
     add_cccc_flags_opt(ctx, t, bt, opt_flag);
     if (ndebug)
         AddDefine(t, "NDEBUG", (const char *)0);
@@ -429,6 +470,28 @@ BuildTarget *fuzz_harness(Builder *ctx) {
     add_cccc_flags(ctx, t, bt);
     AddCFlag(t, "-fsanitize=fuzzer,address");
     AddLdFlag(t, "-fsanitize=fuzzer,address");
+    return t;
+}
+
+// The embeddable core: link it with libffi (and libbacktrace) and the
+// tables in libembedded.a; examples/embed/ shows the link line.
+@build
+BuildTarget *core_lib(Builder *ctx) {
+    return make_core_lib(ctx, make_libbacktrace(ctx), "-O0", false);
+}
+
+// examples/embed: a host program built against the public headers only.
+@build
+BuildTarget *embed_example(Builder *ctx) {
+    BuildTarget *bt = make_libbacktrace(ctx);
+    BuildTarget *t  = Executable(ctx, "embed_example");
+    SetOutput(t, "embed_example");
+    AddSource(t, "examples/embed/main.c");
+    LinkWith(t, make_core_lib(ctx, bt, "-O0", false));
+    building_core_lib = true;
+    add_cccc_flags_opt(ctx, t, bt, "-O0");
+    building_core_lib = false;
+    LinkWith(t, embed_lib(ctx, bt));
     return t;
 }
 

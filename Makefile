@@ -26,7 +26,10 @@ UNAME_S := $(shell uname -s)
 HEADERS := $(wildcard include/*.h include/*/*.h)
 SHIMS := $(wildcard src/shims/*/*.c src/stdlib/wide_bitint/*.c src/stdlib/c23_math/*.c src/stdlib/c23_mem/*.c src/stdlib/c23_strtol/*.c src/stdlib/c23_wcstol/*.c)
 SRC_DIRS := src src/stdlib src/core src/cccc vendor
-SRCS := $(filter-out src/core/ops.c, $(wildcard $(addsuffix /*.c,$(SRC_DIRS))))
+# The core (src/core, src/stdlib) is its own archive, built without the
+# src/cccc include root; the binary is the remaining sources plus that archive.
+CORE_SRCS := $(filter-out src/core/ops.c, $(wildcard src/core/*.c src/stdlib/*.c))
+SRCS := $(wildcard src/*.c src/cccc/*.c vendor/*.c)
 
 # MODE=release optimizes the binary itself (mirrors build.c's release target).
 MODE ?= debug
@@ -101,11 +104,29 @@ BT_LIB := $(BT_OUT)/libbacktrace.a
 endif
 endif
 
-.PHONY: default
-default: cccc$(EXE)
+CORE_OBJS := $(patsubst %.c,build/core/%.o,$(CORE_SRCS))
+CORE_LIB := build/libcccc_core.a
+CORE_CFLAGS = $(filter-out -Isrc/cccc,$(CFLAGS))
+ALL_HDRS := $(wildcard $(addsuffix /*.h,$(SRC_DIRS)))
 
-cccc$(EXE): $(SRCS) src/core/ops.c $(wildcard $(addsuffix /*.h,$(SRC_DIRS))) $(HEADERS) $(SHIMS) $(FFI_LIB) $(BT_LIB)
-	$(CC) $(CFLAGS) -o $@ $(SRCS) $(FFI_LIB) $(BT_LIB) $(LDFLAGS)
+.PHONY: default lib
+default: cccc$(EXE)
+lib: $(CORE_LIB)
+
+$(CORE_OBJS): build/core/%.o: %.c $(ALL_HDRS) src/core/ops.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CORE_CFLAGS) -c -o $@ $<
+
+build/core/src/core/std_table.o: $(HEADERS)
+build/core/src/core/shim_table.o: $(SHIMS)
+src/cccc/std_headers.c: $(HEADERS)
+
+$(CORE_LIB): $(CORE_OBJS)
+	@rm -f $@
+	$(AR) rcs $@ $^
+
+cccc$(EXE): $(SRCS) $(ALL_HDRS) $(HEADERS) $(CORE_LIB) $(FFI_LIB) $(BT_LIB)
+	$(CC) $(CFLAGS) -o $@ $(SRCS) $(CORE_LIB) $(FFI_LIB) $(BT_LIB) $(LDFLAGS)
 
 $(FFI_OUT)/%.o: $(FFI_DIR)/%.c
 	@mkdir -p $(dir $@)
