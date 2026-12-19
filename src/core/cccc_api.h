@@ -37,6 +37,17 @@ typedef struct HostDataReloc {
     bool      tls;
 } HostDataReloc;
 
+// Arguments for cc_call, laid out as a guest call places them: the first 8
+// positions in integer or float registers by class, positions 8 and up as raw
+// words (a float as its 32 bits) in `stack`.
+typedef struct CcArgs {
+    long long        ints[8];
+    double           flts[8];
+    bool             f32[8];
+    const long long *stack;
+    int              nints, nflts, nstack;
+} CcArgs;
+
 /*!
  @brief Make and initialise a VM on the heap.
  @param flags Bitwise combination of CCCCFlags (0 for none).
@@ -346,6 +357,20 @@ int cc_run(VirtualMachine *vm, int argc, char **argv);
  @return Program exit code.
 */
 int cc_run_at(VirtualMachine *vm, Pc entry, int argc, char **argv);
+
+/*!
+ @brief Call a compiled function by name as a top-level run.
+ @param vm The CCCC instance containing compiled bytecode.
+ @param name The function to call.
+ @param args Its arguments, or NULL for none.
+ @param ret Receives the integer return value; may be NULL.
+ @param fret Receives the floating return value; may be NULL.
+ @return 0, or -1 when the function is missing or the call faults. The first
+         call runs the program's constructors; destructors and atexit
+         handlers do not run.
+*/
+int cc_call(VirtualMachine *vm, const char *name, const CcArgs *args,
+            long long *ret, double *fret);
 
 #ifdef __cplusplus
 }

@@ -743,7 +743,7 @@ static ThreadRecord *adopt_thread(VirtualMachine *vm) {
 }
 
 int cccc_thrd_call_adopted(VirtualMachine *vm, long long fn_value,
-                              const CcGuestArgs *a, long long *out_ival,
+                              const CcArgs *a, long long *out_ival,
                               double *out_fval) {
     cccc_gil_acquire(vm);
     ThreadRecord *rec = adopt_thread(vm);
@@ -1163,7 +1163,7 @@ static void run_exit_tss_destructors(VirtualMachine *vm, ThreadRecord *rec) {
             value->value     = NULL;
             if (!call_host_destructor(vm, keyrec->destructor_value,
                                       slot_value)) {
-                CcGuestArgs a = {.ints = {(long long)slot_value}, .nints = 1};
+                CcArgs a = {.ints = {(long long)slot_value}, .nints = 1};
                 long long   ival;
                 double      fval;
                 cccc_call_guest_function(vm, keyrec->destructor_value, &a,

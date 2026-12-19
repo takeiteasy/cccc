@@ -2800,7 +2800,7 @@ int cc_run_comptime(VirtualMachine *vm, Pc entry, CcRunSetup setup,
 // complete top-level VM execution cycle" setup; only how the two argument
 // registers are populated differs between the two callers.
 static int cc_run_at_regs(VirtualMachine *vm, Pc entry, long long a0,
-                          long long a1) {
+                          long long a1, const CcArgs *args) {
     if (!vm || !vm->text_seg) {
         error("VM not initialized - call cc_compile first");
     }
@@ -2854,6 +2854,18 @@ static int cc_run_at_regs(VirtualMachine *vm, Pc entry, long long a0,
     // calling convention).
     vm->regs[REG_A0] = a0;
     vm->regs[REG_A1] = a1;
+    if (args) {
+        for (int i = 0; i < args->nints; i++)
+            vm->regs[REG_A0 + i] = args->ints[i];
+        for (int i = 0; i < args->nflts; i++) {
+            if (args->f32[i])
+                cccc_freg_set_f32(vm, FREG_A0 + i, (float)args->flts[i]);
+            else
+                cccc_freg_set_f64(vm, FREG_A0 + i, args->flts[i]);
+        }
+        for (int i = args->nstack - 1; i >= 0; i--)
+            *--vm->sp = args->stack[i];
+    }
 
     // Push a sentinel return address (0) so LEV can detect when main returns.
     // Stack layout before main's ENT:  [ret=0] ← sp
@@ -2874,7 +2886,7 @@ static int cc_run_at_regs(VirtualMachine *vm, Pc entry, long long a0,
 }
 
 int cc_run_at(VirtualMachine *vm, Pc entry, int argc, char **argv) {
-    return cc_run_at_regs(vm, entry, argc, (long long)argv);
+    return cc_run_at_regs(vm, entry, argc, (long long)argv, NULL);
 }
 
 // Runs `entry` with a single pointer argument in REG_A0 (matching a
@@ -2887,7 +2899,7 @@ int cc_run_at(VirtualMachine *vm, Pc entry, int argc, char **argv) {
 // just below). Under the debugger, cc_debug_run starts at "main" whatever
 // entry was requested, as for every other non-main cc_run_at caller.
 int cc_run_at1(VirtualMachine *vm, Pc entry, void *arg) {
-    return cc_run_at_regs(vm, entry, (long long)arg, 0);
+    return cc_run_at_regs(vm, entry, (long long)arg, 0, NULL);
 }
 
 // Synchronously invoke a guest function-pointer value from host C code that
@@ -2931,7 +2943,7 @@ int cccc_call_guest_callback(VirtualMachine *vm, long long fn_value,
     }
 
     cccc_msan_unpoison_callback_args(args, nargs);
-    CcGuestArgs a = {.nints = nargs};
+    CcArgs a = {.nints = nargs};
     for (int i = 0; i < nargs; i++)
         a.ints[i] = args[i];
     double fval;
@@ -2939,7 +2951,7 @@ int cccc_call_guest_callback(VirtualMachine *vm, long long fn_value,
 }
 
 int cccc_call_guest_function(VirtualMachine *vm, long long fn_value,
-                             const CcGuestArgs *a, long long *out_ival,
+                             const CcArgs *a, long long *out_ival,
                              double *out_fval) {
     Pc entry = cc_guest_fn_entry(vm, fn_value);
     if (entry == 0 || entry == CCCC_INVALID_PC || entry > vm->text_ptr)
@@ -3155,6 +3167,31 @@ int cc_run(VirtualMachine *vm, int argc, char **argv) {
     vm->dtors_drained = true;
     cc_run_init_entries(vm, vm->compiler.dtor_list, vm->compiler.dtor_count);
     return rc;
+}
+
+int cc_call(VirtualMachine *vm, const char *name, const CcArgs *args,
+            long long *ret, double *fret) {
+    if (!vm || !vm->text_seg || !name || (args && (args->nints > 8 || args->nflts > 8 || args->nstack < 0)))
+        return -1;
+    Pc entry = cc_find_function_entry(vm, name);
+    if (entry == CCCC_INVALID_PC)
+        return -1;
+    if (!vm->run_started) {
+        cccc_reset_run_state(vm);
+        fesetround(FE_TONEAREST);
+        feclearexcept(FE_ALL_EXCEPT);
+        vm->run_started = true;
+        cc_run_init_entries(vm, vm->compiler.ctor_list,
+                            vm->compiler.ctor_count);
+    }
+    cc_run_at_regs(vm, entry, 0, 0, args);
+    if (vm->pc != CCCC_INVALID_PC || vm->runtime_fault)
+        return -1;
+    if (ret)
+        *ret = vm->regs[REG_A0];
+    if (fret)
+        *fret = cccc_freg_get_f64(vm, FREG_A0);
+    return 0;
 }
 
 #if defined(_WIN32) || defined(_WIN64)

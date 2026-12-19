@@ -104,7 +104,7 @@ static void refuse(const GuestClosure *gc, const char *when) {
 // call it made, continues that thread; any other thread gets a guest thread
 // of its own.
 static int run_guest(VirtualMachine *vm, const GuestClosure *gc,
-                     const CcGuestArgs *a, long long *ival, double *fval) {
+                     const CcArgs *a, long long *ival, double *fval) {
     long long fn_value = gc->fn_value;
     if (cccc_gil_held(vm))
         return cccc_call_guest_function(vm, fn_value, a, ival, fval);
@@ -150,7 +150,7 @@ static void closure_entry(ffi_cif *cif, void *ret, void **args, void *data) {
         after_end(gc);
 
     int         nargs = (int)cif->nargs;
-    CcGuestArgs a     = {0};
+    CcArgs a     = {0};
     long long   stack[nargs > 8 ? nargs - 8 : 1];
     a.stack = stack;
     for (int i = 0; i < nargs; i++) {

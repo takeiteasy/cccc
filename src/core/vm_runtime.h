@@ -208,21 +208,10 @@ int cccc_call_guest_callback(VirtualMachine *vm, long long fn_value,
                              const long long *args, int nargs,
                              long long *out_ival);
 
-// Arguments for cccc_call_guest_function, laid out as a guest call places
-// them: the first 8 positions in integer or float registers by class,
-// positions 8 and up as raw words (a float as its 32 bits) in `stack`.
-typedef struct {
-    long long        ints[8];
-    double           flts[8];
-    bool             f32[8];
-    const long long *stack;
-    int              nints, nflts, nstack;
-} CcGuestArgs;
-
 // A guest function (fn_value a byte offset) with any scalar arguments. The
 // integer return is REG_A0, the float return FREG_A0 widened to double.
 int cccc_call_guest_function(VirtualMachine *vm, long long fn_value,
-                             const CcGuestArgs *a, long long *out_ival,
+                             const CcArgs *a, long long *out_ival,
                              double *out_fval);
 
 // Runs `entry` as a complete, non-nested top-level VM execution cycle (same
@@ -348,7 +337,7 @@ CcHostCall *cccc_host_call_current(VirtualMachine *vm);
 // library's own thread), giving the thread a stack and thread-local storage
 // of its own on first use. Returns cccc_call_guest_function's result.
 int cccc_thrd_call_adopted(VirtualMachine *vm, long long fn_value,
-                              const CcGuestArgs *a, long long *out_ival,
+                              const CcArgs *a, long long *out_ival,
                               double *out_fval);
 // Marks the adopted threads blocked inside a callback: they never run in the
 // VM again. Call with the GIL held.
