@@ -1076,10 +1076,9 @@ struct VirtualMachine {
     int    ffi_errors_fatal;
     int    enable_ffi_type_checking;
 
-    // Comptime native-call policy: classes granted by --comptime-allow
-    // (ComptimeClass bits) and how many comptime vm_eval calls the running
-    // thread is inside (saved with its ExecState; a thread comptime code
-    // starts begins at its creator's depth).
+    // How many comptime vm_eval calls the running thread is inside (saved
+    // with its ExecState; a thread comptime code starts begins at its
+    // creator's depth).
     int                    comptime_depth;
     // The comptime depth of a thread that failed with an error or fault: the
     // run at that depth stops (0 when none has).
