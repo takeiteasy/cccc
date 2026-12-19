@@ -368,7 +368,7 @@ void serialize_type_stats_report(SerializeContext *ctx) {
     if (!getenv("CCCC_TYPE_STATS"))
         return;
     fprintf(stderr,
-            "[cccc type-stats #1283] same_type_or_origin: total=%lld "
+            "[cccc type-stats] same_type_or_origin: total=%lld "
             "toplevel=%lld ratio=%.1f max_depth=%d cycle_hits=%lld "
             "memo_hits=%lld wipes=%lld pending_peak=%d | tags=%d typedefs=%d "
             "defs=%d\n",
@@ -696,7 +696,7 @@ static Type *type_origin_root(Type *t) {
         // depending on start phase, silently breaking the by_root superset
         // property. Fail loud instead.
         if (++hop > 1000000)
-            error("cccc: internal error (#1283): Type.origin chain does not "
+            error("cccc: internal error: Type.origin chain does not "
                   "terminate");
         t = t->origin;
     }
@@ -1004,7 +1004,7 @@ static int cand_index_probe(CandIndex *ix, TypeName *arr, int len, Type *ty,
             for (int k = 0; k < w && !found; k++)
                 found = (buf[k] == i);
             if (!found)
-                error("cccc: internal error (#1283): type-name index missed a "
+                error("cccc: internal error: type-name index missed a "
                       "match -- entry %d (kind=%d) matches same_type_or_origin "
                       "but is not a candidate",
                       i, (int)arr[i].ty->kind);

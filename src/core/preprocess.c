@@ -1335,8 +1335,7 @@ static Token *extract_comptime_var(VirtualMachine *vm, Token *tok) {
                     error_tok(
                         vm, probe,
                         "__attribute__((comptime)): pointer/string variables "
-                        "are not supported yet (ticket #188 scope: "
-                        "int/float/struct only)");
+                        "are not supported yet (int/float/struct only)");
                     return start;
                 }
             }

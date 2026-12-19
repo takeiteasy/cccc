@@ -1,4 +1,4 @@
-// #1047 fixture: a header declaring a static global with an initializer.
+// Fixture: a header declaring a static global with an initializer.
 // Under -c=native, this header's own text is replayed verbatim as a
 // `#include`, so the global must not also be forward-declared or
 // re-defined by the serializer -- it already has exactly one definition,

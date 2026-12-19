@@ -650,7 +650,7 @@ void emit_static_chain_var_addr(VirtualMachine *vm, Obj *current_fn,
             int cap_idx = find_capture_index(anc, var);
             if (cap_idx < 0)
                 error("internal error: static-link chase reached a block "
-                      "ancestor that never captured '%s' (#1081)",
+                      "ancestor that never captured '%s'",
                       var->name);
             long cap_offset = cc_block_capture_offset(anc, cap_idx);
             emit_addi3(vm, dest_reg, dest_reg, hop);

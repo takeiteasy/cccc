@@ -3663,7 +3663,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
                 "the runtime translation unit; only constant-initialized "
                 "globals declared directly in the main source file are "
                 "forwarded to comptime bodies -- mark it [[cccc::comptime]] "
-                "(see #188), or route its value through a #define)",
+                "or route its value through a #define)",
                 tok->len, tok->loc);
         } else if (hid_macro_program_global) {
             // see the guard's own comment above.

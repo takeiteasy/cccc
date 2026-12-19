@@ -2363,7 +2363,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                                 error_tok(vm, node->tok,
                                           "calling a nested function whose "
                                           "parent is beyond a block ancestor "
-                                          "is not supported (#1081 residual)");
+                                          "is not supported");
                             emit_addi3(vm, REG_A0, REG_A0, hop);
                             emit_rr(vm, LDR_D, REG_A0, REG_A0);
                         }

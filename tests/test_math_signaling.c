@@ -19,7 +19,6 @@ int main(void) {
         if (!(e))                                                              \
             printf("line %d: %s\n", __LINE__, #e), fails++;                    \
     } while (0)
-    // TODO(#197): no float case, which the VM quiets.
     unsigned long long bits = 0x7FF0000000000001ULL;
     double             ds, q = NAN;
     memcpy(&ds, &bits, sizeof ds);

@@ -977,7 +977,7 @@ void serialize_wide_bitint_preamble(FILE *f, Obj *prog) {
     if (!need.any)
         return;
 
-    fprintf(f, "/* #1123: multi-word _BitInt(N>128) containers + runtime */\n");
+    fprintf(f, "/* multi-word _BitInt(N>128) containers + runtime */\n");
     // The word array must be spelled `uint64_t`, not `unsigned long long`:
     // every wide-_BitInt runtime helper (src/stdlib/wide_bitint/runtime.c)
     // takes `uint64_t *`, and on LP64 glibc `uint64_t` is `unsigned long`, a

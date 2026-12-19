@@ -1,4 +1,4 @@
-// #1241 fixture: a header included via `an include in a shared block`, defining
+// Fixture: a header included via `an include in a shared block`, defining
 // a typedef and a tagged struct that a comptime-generated global's element type
 // resolves to. Shared between the runtime TU and comptime execution, so
 // GetType() resolves both names -- the bug this file exercises is about where

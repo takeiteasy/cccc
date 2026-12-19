@@ -32,7 +32,7 @@
 #define PP_1319_TAKEN_1 1
 #endif
 #ifndef PP_1319_TAKEN_1
-#error "#1319: defined() reached via macro expansion evaluated wrong"
+#error "defined() reached via macro expansion evaluated wrong"
 #endif
 
 // --- Same shape, but one operand names a macro that IS defined -- guards
@@ -46,7 +46,7 @@
 #endif
 #ifndef PP_1319_TAKEN_2
 #error                                                                         \
-    "#1319: defined() of a live macro, reached via expansion, evaluated wrong"
+    "defined() of a live macro, reached via expansion, evaluated wrong"
 #endif
 
 // --- __has_builtin/__has_attribute reached through a macro expansion,
@@ -61,7 +61,7 @@
 #define PP_1319_TAKEN_3 1
 #endif
 #ifndef PP_1319_TAKEN_3
-#error "#1319: __has_builtin() reached via macro expansion evaluated wrong"
+#error "__has_builtin() reached via macro expansion evaluated wrong"
 #endif
 
 #define PP_1319_HAS_ATTR(a) __has_attribute(a)
@@ -73,7 +73,7 @@
 #define PP_1319_TAKEN_4 1
 #endif
 #ifndef PP_1319_TAKEN_4
-#error "#1319: __has_attribute() reached via macro expansion evaluated wrong"
+#error "__has_attribute() reached via macro expansion evaluated wrong"
 #endif
 
 [[cccc::test]]

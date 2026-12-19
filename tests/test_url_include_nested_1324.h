@@ -1,4 +1,4 @@
-// #1324: an ordinary project header (not a command-line input, not one of
+// An ordinary project header (not a command-line input, not one of
 // CCCC's own bundled/cccc-only headers) that itself carries a URL #include.
 // See tests/test_url_include_nested_1324.c for what this exercises.
 //

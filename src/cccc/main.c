@@ -2367,7 +2367,7 @@ int main(int argc, const char *argv[]) {
                 fprintf(stderr,
                         "error: --testing --native: [[cccc::test_setup]] / "
                         "[[cccc::test_teardown]] hooks are not supported "
-                        "(#1033 v1) -- use --testing\n");
+                        "-- use --testing\n");
                 exit_code = 1;
                 goto BAIL;
             }
@@ -2376,7 +2376,7 @@ int main(int argc, const char *argv[]) {
                     fprintf(stderr,
                             "error: --testing --native: negative test '%s' "
                             "(error=/expect_compile_error=) is not "
-                            "supported (#1033 v1) -- use --testing\n",
+                            "supported -- use --testing\n",
                             r->display_name ? r->display_name : r->name);
                     exit_code = 1;
                     goto BAIL;

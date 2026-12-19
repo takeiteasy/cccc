@@ -29,7 +29,7 @@
 #define PP_1323_TAKEN_1 0
 #endif
 #ifndef PP_1323_TAKEN_1
-#error "#1323: __has_declspec_attribute() failed to evaluate"
+#error "__has_declspec_attribute() failed to evaluate"
 #endif
 
 #if __has_warning("-Wall")
@@ -38,7 +38,7 @@
 #define PP_1323_TAKEN_2 0
 #endif
 #ifndef PP_1323_TAKEN_2
-#error "#1323: __has_warning() failed to evaluate"
+#error "__has_warning() failed to evaluate"
 #endif
 
 #if __has_include_next(<stdio.h>)
@@ -47,7 +47,7 @@
 #define PP_1323_TAKEN_3 0
 #endif
 #ifndef PP_1323_TAKEN_3
-#error "#1323: __has_include_next() failed to evaluate"
+#error "__has_include_next() failed to evaluate"
 #endif
 
 // An operator CCCC has never heard of at all -- not a real name, but the
@@ -59,10 +59,10 @@
 #define PP_1323_TAKEN_4 0
 #endif
 #ifndef PP_1323_TAKEN_4
-#error "#1323: an unknown __has_* operator failed to evaluate"
+#error "an unknown __has_* operator failed to evaluate"
 #endif
 #if PP_1323_TAKEN_4 != 0
-#error "#1323: an unknown __has_* operator must evaluate to 0"
+#error "an unknown __has_* operator must evaluate to 0"
 #endif
 
 // Same shape, reached through a macro expansion rather than literally --
@@ -76,11 +76,11 @@
 #define PP_1323_TAKEN_5 0
 #endif
 #ifndef PP_1323_TAKEN_5
-#error "#1323: an unknown __has_* operator reached via macro expansion failed"
+#error "an unknown __has_* operator reached via macro expansion failed"
 #endif
 #if PP_1323_TAKEN_5 != 0
 #error                                                                         \
-    "#1323: an unknown __has_* operator reached via macro expansion must evaluate to 0"
+    "an unknown __has_* operator reached via macro expansion must evaluate to 0"
 #endif
 
 [[cccc::test]]

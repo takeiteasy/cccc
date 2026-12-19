@@ -27,7 +27,7 @@ _Static_assert(RTLD_NOLOAD == 0x10, "RTLD_NOLOAD");
 _Static_assert(RTLD_NODELETE == 0x80, "RTLD_NODELETE");
 _Static_assert(RTLD_FIRST == 0x100, "RTLD_FIRST");
 #ifdef RTLD_DEEPBIND
-#error "RTLD_DEEPBIND should not exist on macOS (#824 no-lossy-emulation)"
+#error "RTLD_DEEPBIND should not exist on macOS"
 #endif
 #elif defined(__linux__)
 _Static_assert(RTLD_LAZY == 0x1, "RTLD_LAZY");
@@ -39,7 +39,7 @@ _Static_assert(RTLD_DEEPBIND == 0x8, "RTLD_DEEPBIND");
 _Static_assert(RTLD_NODELETE == 0x1000, "RTLD_NODELETE");
 _Static_assert(RTLD_BINDING_MASK == 0x3, "RTLD_BINDING_MASK");
 #ifdef RTLD_FIRST
-#error "RTLD_FIRST should not exist on Linux (#824 no-lossy-emulation)"
+#error "RTLD_FIRST should not exist on Linux"
 #endif
 #endif
 

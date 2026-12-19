@@ -2475,7 +2475,7 @@ static void serialize_synth_complex_decls(FILE *f, VirtualMachine *vm,
     hashmap_deinit(&seen.map);
     if (!want)
         return;
-    fprintf(f, "\n/* #1117: cccc-internal complex accessors the bundled "
+    fprintf(f, "\n/* cccc-internal complex accessors the bundled "
                "complex.h/tgmath.h\n   macros expand to; mapped onto the "
                "host's own builtins */\n\n");
     for (size_t i = 0;
@@ -2920,7 +2920,7 @@ static void record_nested_upvar(VirtualMachine *vm, SerializeContext *ctx,
             error_tok(vm, node->tok ? node->tok : fn->tok,
                       "internal error: '%s' is read by a nested function "
                       "through block ancestor but was never captured by "
-                      "it (#1081)",
+                      "it",
                       var->name);
         return;
     }
@@ -2950,7 +2950,7 @@ static void record_nested_upvar(VirtualMachine *vm, SerializeContext *ctx,
                       "variable-length-array local '%s' (every dimension "
                       "runtime-sized), read by a nested function, has no "
                       "env-struct field type an incomplete array can "
-                      "express (#1221)",
+                      "express",
                       var->name);
             return;
         }
@@ -2971,7 +2971,7 @@ static void record_nested_upvar(VirtualMachine *vm, SerializeContext *ctx,
                       "multi-dimensional variable-length-array local '%s' "
                       "(every dimension runtime-sized), read by a nested "
                       "function, has no env-struct field type an "
-                      "incomplete array can express (#1221)",
+                      "incomplete array can express",
                       var->name);
             return;
         }
@@ -2991,7 +2991,7 @@ static void record_nested_upvar(VirtualMachine *vm, SerializeContext *ctx,
         error_tok(vm, node->tok ? node->tok : fn->tok,
                   "cannot serialize to native code: a block literal's own "
                   "descriptor local '%s' cannot be captured by a nested "
-                  "function's static link (#1074)",
+                  "function's static link",
                   var->name);
         return;
     }
@@ -3038,7 +3038,7 @@ static void collect_nested_refs(VirtualMachine *vm, SerializeContext *ctx,
                           "direct callee of a call to it -- its native "
                           "signature carries a hidden static-link "
                           "parameter, so it has no portable function-"
-                          "pointer type (#1074)",
+                          "pointer type",
                           node->var->name);
         }
 
@@ -3085,8 +3085,7 @@ static void collect_nested_refs(VirtualMachine *vm, SerializeContext *ctx,
                     error_tok(vm, node->tok ? node->tok : fn->tok,
                               "cannot serialize to native code: calling "
                               "nested function '%s', whose own parent is "
-                              "beyond a block ancestor, is not supported "
-                              "(#1081 residual)",
+                              "beyond a block ancestor, is not supported",
                               node->lhs->var->name);
                     break;
                 }
@@ -4693,7 +4692,7 @@ static void serialize_test_harness(FILE *f, VirtualMachine *vm, Obj *prog) {
     if (!vm->compiler.test_fns)
         return;
 
-    fputs("\n/* #1033: --testing=native generated test harness */\n", f);
+    fputs("\n/* --testing=native generated test harness */\n", f);
     fputs(CCCC_TEST_ASSERT_RUNTIME_SRC, f);
     fputs("#include <sys/types.h>\n"
           "#include <sys/time.h>\n"
@@ -4995,7 +4994,7 @@ static void serialize_test_harness(FILE *f, VirtualMachine *vm, Obj *prog) {
             fputs(", ", f);
         }
         if (skip[i])
-            fputs("\"not supported by --testing=native (#1033 v1)\" },\n", f);
+            fputs("\"not supported by --testing=native\" },\n", f);
         else
             fputs("NULL },\n", f);
     }
@@ -6941,7 +6940,7 @@ void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
                           generated_only,
                           emit_test_harness,
                           !emit_test_harness};
-    // TODO: a deep chain still has a ceiling; walk left-associative chains in
-    // a loop
+    // TODO(#116): a deep chain still has a ceiling; walk left-associative chains
+    // in a loop
     cc_on_large_stack(vm, serialize_program_adapter, &args);
 }

@@ -1,5 +1,5 @@
 #!/bin/sh
-# release.sh -- verify and tag a CCCC release (#883).
+# release.sh -- verify and tag a CCCC release.
 #
 # Does NOT push anything. Verification, tagging, and publishing are kept as
 # separate deliberate steps: a bad tag is easy to fix locally, a bad push

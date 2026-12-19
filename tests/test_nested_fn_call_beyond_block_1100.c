@@ -28,7 +28,7 @@
 // tests/test_nested_fn_in_block_1081.c.
 //
 // EXPECT_COMPILE_ERROR
-// CCCC_EXPECT_STDERR: beyond a block ancestor[\s\S]* residual
+// CCCC_EXPECT_STDERR: beyond a block ancestor[\s\S]*is not supported
 
 int test(void) {
     int g = 7;

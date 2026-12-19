@@ -82,7 +82,7 @@ MSan is Linux-only (clang). The `linux-aarch64` release job runs `test_msan` on 
 
 The host libc and libffi are not MSan-instrumented, so `cccc_call_native_function` (`src/core/ops.c`) marks host-call results, the bytes a host function writes through its pointer arguments, returned host allocations and guest-callback arguments as initialised.[^msan] In a container, run with `--security-opt seccomp=unconfined`; on a hosted runner, lower `vm.mmap_rnd_bits` to 28.
 
-[^msan]: Stack buffers use a fixed 4096-byte window, so a larger buffer filled by an unclassified host function can stay partly poisoned (#1873).
+[^msan]: Stack buffers use a fixed 4096-byte window, so a larger buffer filled by an unclassified host function can stay partly poisoned.
 
 ### Current results
 

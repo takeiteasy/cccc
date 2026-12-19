@@ -218,7 +218,7 @@ static void print_help(bool inspect_only) {
     printf("  memory/m <addr>    - Inspect memory at address (hex)\n");
     printf("  print/p <variable> - Print a variable's value (recursively "
            "formats\n");
-    printf("                       structs/unions/arrays, #958)\n");
+    printf("                       structs/unions/arrays)\n");
     printf("\nOther:\n");
     printf("  help/h/?           - Show this help\n");
     printf("  quit/q             - Exit debugger and program\n");
