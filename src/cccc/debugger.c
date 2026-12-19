@@ -16,7 +16,7 @@
 #include "host.h"
 #include "tooling.h"
 #include "tooling.h"
-#include "./serialize_internal.h"
+#include "ast_walk.h"
 
 #define STREQ_LIT(s, lit) (strncmp((s), (lit), sizeof(lit)) == 0)
 

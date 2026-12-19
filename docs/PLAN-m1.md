@@ -31,7 +31,7 @@
 | Threading rework | The VM's thread support rebuilt around the C11 `<threads.h>` model |
 | Header split | `src/cccc.h` includes only the public API headers; `src/internal.h` is split per subsystem and removed |
 | Embeddable core | Core library target and include-direction check, starting from the [seam inventory](#seam-inventory); the serializer stays in core; `examples/embed/` |
-| Minimal builds | Build-time options that leave optional parts out of the core library and the `cccc` binary, the serializer and VM safety among them |
+| Minimal builds | One option that builds the core library without the serializer, VM safety, debugger engine and libbacktrace, for embedding |
 | Header rewrite | Fresh C23 set matching each host's ABI |
 | Comptime headers | `reflection.h` split into topic headers; comptime, test and build headers included explicitly |
 | Attribute pass-through | Opaque slots for unknown attributes, `__declspec`, asm labels, pragmas |
@@ -60,7 +60,7 @@ Hooks and passes first, since everything else registers through them. The compti
 | 16 | Header rewrite | [#37](https://github.com/takeiteasy/cccc/issues/37) | Done ([PLAN-m1-step16.md](PLAN-m1-step16.md)): C23-only `errno.h`/`signal.h`, host-sized `fpos_t`/`lconv`/stdint fast types, complete `inttypes.h`, no `#include_next` hand-offs |
 | 17 | Header split | [#77](https://github.com/takeiteasy/cccc/issues/77) | Done ([PLAN-m1-step17.md](PLAN-m1-step17.md)): `cccc.h` is the public umbrella over an opaque `VirtualMachine` (`cc_new`, `cc_free`, `cc_compile_*`); `internal.h` is split per subsystem and gone; cccc-only state lives in `CcTooling`. Shared fields are grouped as `compiler.comptime`/`test`/`deps`, and core registers the comptime headers through a call |
 | 18 | Embeddable core | [#78](https://github.com/takeiteasy/cccc/issues/78) | Done ([PLAN-m1-step18.md](PLAN-m1-step18.md)): `core_lib` static library built without `src/cccc` on the include path, `cc_call`, `examples/embed/`; the serializer stays in core |
-| 19 | Minimal builds | [#79](https://github.com/takeiteasy/cccc/issues/79) | Build-time options for leaving optional parts out (serializer, VM safety, ...) |
+| 19 | Minimal builds | [#79](https://github.com/takeiteasy/cccc/issues/79) | Done ([PLAN-m1-step19.md](PLAN-m1-step19.md)): `make lib MINIMAL=1` / `core_lib_minimal` builds the embedding library without the serializer, safety detectors, debugger engine and libbacktrace; per-part switches and presets were dropped |
 | 20 | Close out | [#39](https://github.com/takeiteasy/cccc/issues/39) | Acceptance on three platforms and the sanitizers, benchmarks |
 
 Not yet ordered:

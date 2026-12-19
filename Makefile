@@ -28,7 +28,16 @@ SHIMS := $(wildcard src/shims/*/*.c src/stdlib/wide_bitint/*.c src/stdlib/c23_ma
 SRC_DIRS := src src/stdlib src/core src/cccc vendor
 # The core (src/core, src/stdlib) is its own archive, built without the
 # src/cccc include root; the binary is the remaining sources plus that archive.
+# `make lib MINIMAL=1` builds the embedding variant instead (parser and VM only):
+# no serializer, safety detectors, debugger engine or libbacktrace, and the
+# stubs that stand in for them. The `cccc` binary needs the full core.
+MINIMAL ?= 0
 CORE_SRCS := $(filter-out src/core/ops.c, $(wildcard src/core/*.c src/stdlib/*.c))
+ifeq ($(MINIMAL),1)
+CORE_SRCS := $(filter-out $(wildcard src/core/serialize_*.c) src/core/shim_table.c src/core/safety_heap.c src/core/safety_stack.c src/core/debug.c, $(CORE_SRCS))
+else
+CORE_SRCS := $(filter-out src/core/minimal_stubs.c, $(CORE_SRCS))
+endif
 SRCS := $(wildcard src/*.c src/cccc/*.c vendor/*.c)
 
 # MODE=release optimizes the binary itself (mirrors build.c's release target).
@@ -104,21 +113,28 @@ BT_LIB := $(BT_OUT)/libbacktrace.a
 endif
 endif
 
-CORE_OBJS := $(patsubst %.c,build/core/%.o,$(CORE_SRCS))
+ifeq ($(MINIMAL),1)
+CORE_OUT := build/core_min
+CORE_LIB := build/libcccc_core_min.a
+CORE_CFLAGS = $(filter-out -Isrc/cccc -DCCCC_HAS_BACKTRACE=1,$(CFLAGS)) -DCCCC_MINIMAL=1
+else
+CORE_OUT := build/core
 CORE_LIB := build/libcccc_core.a
 CORE_CFLAGS = $(filter-out -Isrc/cccc,$(CFLAGS))
+endif
+CORE_OBJS := $(patsubst %.c,$(CORE_OUT)/%.o,$(CORE_SRCS))
 ALL_HDRS := $(wildcard $(addsuffix /*.h,$(SRC_DIRS)))
 
 .PHONY: default lib
-default: cccc$(EXE)
+default: $(if $(filter 1,$(MINIMAL)),$(CORE_LIB),cccc$(EXE))
 lib: $(CORE_LIB)
 
-$(CORE_OBJS): build/core/%.o: %.c $(ALL_HDRS) src/core/ops.c
+$(CORE_OBJS): $(CORE_OUT)/%.o: %.c $(ALL_HDRS) src/core/ops.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CORE_CFLAGS) -c -o $@ $<
 
-build/core/src/core/std_table.o: $(HEADERS)
-build/core/src/core/shim_table.o: $(SHIMS)
+$(CORE_OUT)/src/core/std_table.o: $(HEADERS)
+$(CORE_OUT)/src/core/shim_table.o: $(SHIMS)
 src/cccc/std_headers.c: $(HEADERS)
 
 $(CORE_LIB): $(CORE_OBJS)

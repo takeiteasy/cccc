@@ -21,7 +21,7 @@
 #include "debug.h"
 #include "codegen.h"
 #include "host.h"
-#include "serialize_internal.h"
+#include "ast_walk.h"
 
 // ========== Types the VM does not run ==========
 

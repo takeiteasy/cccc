@@ -340,6 +340,7 @@ static void add_cccc_sources(Builder *ctx, BuildTarget *t) {
     ExcludeSource(t, "src/core/ops.c");
     ExcludeSource(t, "src/core/std_table.c"); // linked via embed_lib()
     ExcludeSource(t, "src/core/shim_table.c");
+    ExcludeSource(t, "src/core/minimal_stubs.c");
     ExcludeSource(t, "src/cccc/std_headers.c");
 }
 
@@ -349,7 +350,9 @@ static void add_cccc_sources(Builder *ctx, BuildTarget *t) {
 // src/cccc include root: a core file that includes a cccc header fails here.
 // The std/shim tables come from embed_lib() at link time.
 // `san` is a sanitizer flag, or NULL; the library then carries it, so the
-// executable that links it is instrumented throughout.
+// executable that links it is instrumented throughout. `minimal` builds the
+// embedding variant (CCCC_MINIMAL): no serializer, safety detectors, debugger
+// engine or libbacktrace, and src/core/minimal_stubs.c in their place.
 static void add_sanitizer(BuildTarget *t, const char *san) {
     AddCFlag(t, san);
     // Any UBSan report aborts, so a regression fails the target.
@@ -359,17 +362,19 @@ static void add_sanitizer(BuildTarget *t, const char *san) {
 
 static BuildTarget *make_core_lib(Builder *ctx, BuildTarget *bt,
                                   const char *opt_flag, bool ndebug,
-                                  const char *san) {
-    static BuildTarget *libs[8];
-    static const char  *flags[8], *sans[8];
+                                  const char *san, bool minimal) {
+    static BuildTarget *libs[16];
+    static const char  *flags[16], *sans[16];
+    static bool         mins[16];
     int                 n = 0;
-    for (; n < 8 && libs[n]; n++)
-        if (!strcmp(flags[n], opt_flag) &&
+    for (; n < 16 && libs[n]; n++)
+        if (!strcmp(flags[n], opt_flag) && mins[n] == minimal &&
             !strcmp(sans[n] ? sans[n] : "", san ? san : ""))
             return libs[n];
     char name[64];
-    snprintf(name, sizeof name, "cccc_core%s%s%s",
-             strcmp(opt_flag, "-O0") ? opt_flag : "", san ? "_" : "",
+    snprintf(name, sizeof name, "cccc_core%s%s%s%s",
+             minimal ? "_min" : "", strcmp(opt_flag, "-O0") ? opt_flag : "",
+             san ? "_" : "",
              !san                                  ? ""
              : strstr(san, "address")              ? "asan"
              : strstr(san, "thread")               ? "tsan"
@@ -381,6 +386,18 @@ static BuildTarget *make_core_lib(Builder *ctx, BuildTarget *bt,
     ExcludeSource(lib, "src/core/ops.c");
     ExcludeSource(lib, "src/core/std_table.c");
     ExcludeSource(lib, "src/core/shim_table.c");
+    if (minimal) {
+        const char **serializer = GlobFiles(ctx, "src/core/serialize_*.c");
+        for (int i = 0; serializer[i]; i++)
+            ExcludeSource(lib, serializer[i]);
+        ExcludeSource(lib, "src/core/safety_heap.c");
+        ExcludeSource(lib, "src/core/safety_stack.c");
+        ExcludeSource(lib, "src/core/debug.c");
+        AddDefine(lib, "CCCC_MINIMAL", "1");
+        bt = NULL;
+    } else {
+        ExcludeSource(lib, "src/core/minimal_stubs.c");
+    }
     building_core_lib = true;
     add_cccc_flags_opt(ctx, lib, bt, opt_flag);
     building_core_lib = false;
@@ -388,10 +405,11 @@ static BuildTarget *make_core_lib(Builder *ctx, BuildTarget *bt,
         AddDefine(lib, "NDEBUG", (const char *)0);
     if (san)
         add_sanitizer(lib, san);
-    if (n < 8) {
+    if (n < 16) {
         libs[n]  = lib;
         flags[n] = opt_flag;
         sans[n]  = san;
+        mins[n]  = minimal;
     }
     return lib;
 }
@@ -414,7 +432,7 @@ static BuildTarget *make_cccc_exe_named_opt(Builder *ctx, BuildTarget *bt,
     BuildTarget *t = Executable(ctx, name);
     SetOutput(t, name);
     add_non_core_sources(t);
-    LinkWith(t, make_core_lib(ctx, bt, opt_flag, ndebug, NULL));
+    LinkWith(t, make_core_lib(ctx, bt, opt_flag, ndebug, NULL, false));
     add_cccc_flags_opt(ctx, t, bt, opt_flag);
     if (ndebug)
         AddDefine(t, "NDEBUG", (const char *)0);
@@ -447,7 +465,7 @@ static BuildTarget *make_sanitizer_variant(Builder *ctx, BuildTarget *bt,
     BuildTarget *t = Executable(ctx, name);
     SetOutput(t, name);
     add_non_core_sources(t);
-    LinkWith(t, make_core_lib(ctx, bt, "-O0", false, sanitize_flag));
+    LinkWith(t, make_core_lib(ctx, bt, "-O0", false, sanitize_flag, false));
     add_cccc_flags(ctx, t, bt);
     add_sanitizer(t, sanitize_flag);
     AddLdFlag(t, sanitize_flag);
@@ -498,22 +516,41 @@ BuildTarget *fuzz_harness(Builder *ctx) {
 // tables in libembedded.a; examples/embed/ shows the link line.
 @build
 BuildTarget *core_lib(Builder *ctx) {
-    return make_core_lib(ctx, make_libbacktrace(ctx), "-O0", false, NULL);
+    return make_core_lib(ctx, make_libbacktrace(ctx), "-O0", false, NULL,
+                         false);
+}
+
+// The embedding variant: parser and VM only (make lib MINIMAL=1).
+@build
+BuildTarget *core_lib_minimal(Builder *ctx) {
+    return make_core_lib(ctx, NULL, "-O0", false, NULL, true);
+}
+
+// A host program built against the public headers and the minimal library.
+static BuildTarget *minimal_host(Builder *ctx, const char *name,
+                                 const char *source) {
+    BuildTarget *t = Executable(ctx, name);
+    SetOutput(t, name);
+    AddSource(t, source);
+    LinkWith(t, make_core_lib(ctx, NULL, "-O0", false, NULL, true));
+    building_core_lib = true;
+    add_cccc_flags_opt(ctx, t, NULL, "-O0");
+    building_core_lib = false;
+    LinkWith(t, embed_lib(ctx, NULL));
+    return t;
 }
 
 // examples/embed: a host program built against the public headers only.
 @build
 BuildTarget *embed_example(Builder *ctx) {
-    BuildTarget *bt = make_libbacktrace(ctx);
-    BuildTarget *t  = Executable(ctx, "embed_example");
-    SetOutput(t, "embed_example");
-    AddSource(t, "examples/embed/main.c");
-    LinkWith(t, make_core_lib(ctx, bt, "-O0", false, NULL));
-    building_core_lib = true;
-    add_cccc_flags_opt(ctx, t, bt, "-O0");
-    building_core_lib = false;
-    LinkWith(t, embed_lib(ctx, bt));
-    return t;
+    return minimal_host(ctx, "embed_example", "examples/embed/main.c");
+}
+
+// tests/smoke/core_minimal.sh: what the minimal library refuses.
+@build
+BuildTarget *core_minimal_check(Builder *ctx) {
+    return minimal_host(ctx, "core_minimal_check",
+                        "tests/smoke/core_minimal_check.c");
 }
 
 @build

@@ -28,6 +28,15 @@
 #include "comptime_access.h"
 #include "float16.h"
 
+// The flag bits this library honours: a minimal build (CCCC_MINIMAL=1) has no
+// safety detectors and no debugger engine.
+#if CCCC_MINIMAL
+#define CCCC_BUILT_FLAGS                                                       \
+    (~(uint32_t)(CCCC_SAFETY_DETECTORS | CCCC_ENABLE_DEBUGGER))
+#else
+#define CCCC_BUILT_FLAGS (~(uint32_t)0)
+#endif
+
 #include <fenv.h> // for feraiseexcept(FE_INVALID) in cccc_f64_to_i64/cccc_f32_to_i64
 
 #ifndef __has_include

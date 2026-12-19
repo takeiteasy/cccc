@@ -22,7 +22,7 @@
 #include "lang.h"
 #include "vm_runtime.h"
 #include "host.h"
-#include "serialize_internal.h"
+#include "ast_walk.h"
 
 static Token *must_tokenize_file(VirtualMachine *vm, char *path) {
     Token *tok = tokenize_file(vm, path, true);

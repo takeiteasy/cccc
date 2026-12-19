@@ -720,7 +720,7 @@ dispatch:
             __atomic_store_n(&_cccc_any_pending, 1, __ATOMIC_RELAXED);
     }
 
-    if (vm->flags & CCCC_ENABLE_DEBUGGER) {
+    if (vm->flags & CCCC_BUILT_FLAGS & CCCC_ENABLE_DEBUGGER) {
         // A frame operation scheduled by an earlier REPL: an instruction
         // that entered it (BTRAP, a watchpoint) has finished by now.
         if (vm->dbg.pending_op) {
@@ -1184,7 +1184,7 @@ void cc_init(VirtualMachine *vm, uint32_t flags) {
     memset(vm, 0, sizeof(VirtualMachine));
 
     // Set runtime flags
-    vm->flags        = flags;
+    vm->flags        = flags & CCCC_BUILT_FLAGS;
     vm->stack_canary = STACK_CANARY;
 
     vm->compiler.parse_site = cc_parse_site_default;
@@ -3349,6 +3349,12 @@ char *cccc_find_native_tool(const char *tool) {
 }
 
 VirtualMachine *cc_new(uint32_t flags) {
+    if (flags & ~CCCC_BUILT_FLAGS) {
+        fprintf(stderr, "cccc: %s is not built into this library\n",
+                (flags & CCCC_ENABLE_DEBUGGER) ? "the debugger"
+                                               : "VM safety checking");
+        return NULL;
+    }
     VirtualMachine *vm = calloc(1, sizeof *vm);
     if (vm)
         cc_init(vm, flags);

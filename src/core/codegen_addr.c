@@ -21,6 +21,11 @@
 #include "./parse_internal.h"
 #include "./serialize_internal.h"
 #include "wait_stop.h"
+
+// -fasm-passthru builds thunks with the serializer and a host compiler.
+#if defined(_WIN32) || CCCC_MINIMAL
+#define NO_ASM_PASSTHRU 1
+#endif
 #if !defined(_WIN32)
 #include <sys/wait.h>
 #endif
@@ -146,7 +151,7 @@ typedef struct {
     bool  is_input[PASSTHRU_MAX_OPS];
 } PassthruOps;
 
-#if !defined(_WIN32)
+#if !NO_ASM_PASSTHRU
 
 // True for `m`, `o`, `Q`...: constraints the host satisfies from an address.
 static bool constraint_is_memory_only(const char *c) {
@@ -352,12 +357,12 @@ static void passthru_append(VirtualMachine *vm, const char *buf, size_t blen) {
     vm->compiler.asm_passthru_src = grown;
     vm->compiler.asm_passthru_len += blen;
 }
-#endif // !_WIN32
+#endif // !NO_ASM_PASSTHRU
 
 // A file-scope asm("...") joins the thunk batch verbatim, so the host shared
 // library defines whatever symbols it declares.
 void cc_asm_passthru_add_file_asm(VirtualMachine *vm, const char *text) {
-#if !defined(_WIN32)
+#if !NO_ASM_PASSTHRU
     char  *buf  = NULL;
     size_t blen = 0;
     FILE  *f    = open_memstream(&buf, &blen);
@@ -376,7 +381,7 @@ void cc_asm_passthru_add_file_asm(VirtualMachine *vm, const char *text) {
 }
 
 void cccc_default_asm_passthru(VirtualMachine *vm, Node *node) {
-#if !defined(_WIN32)
+#if !NO_ASM_PASSTHRU
     int n_out = node_asm(node)->asm_n_outputs;
     int n_ops = n_out + node_asm(node)->asm_n_inputs;
     if (node->asm_flags & ASM_GOTO)
@@ -502,14 +507,14 @@ void cccc_default_asm_passthru(VirtualMachine *vm, Node *node) {
     reset_temp_regs();
 #else
     (void)node;
-    error("-fasm-passthru is not supported on Windows");
+    error("-fasm-passthru is not supported by this build");
 #endif
 }
 
 // Compiles every pending thunk into one shared library and binds the FFI
 // slots. Called at the end of each codegen pass, before anything can run.
 void cc_asm_passthru_flush(VirtualMachine *vm) {
-#if !defined(_WIN32)
+#if !NO_ASM_PASSTHRU
     if (!vm->compiler.asm_passthru_len)
         return;
     void *handle = compile_passthru_so(vm->compiler.asm_passthru_src,

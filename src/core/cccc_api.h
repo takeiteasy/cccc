@@ -51,7 +51,10 @@ typedef struct CcArgs {
 /*!
  @brief Make and initialise a VM on the heap.
  @param flags Bitwise combination of CCCCFlags (0 for none).
- @return The VM, or NULL when allocation fails. Release it with cc_free.
+ @return The VM, or NULL when allocation fails or `flags` names a feature
+         this library was built without (a minimal library has no safety
+         detectors and no debugger; a message goes to stderr). Release it
+         with cc_free.
 */
 VirtualMachine *cc_new(uint32_t flags);
 

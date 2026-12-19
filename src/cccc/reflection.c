@@ -26,7 +26,7 @@
 #include "host.h"
 #include "tooling.h"
 #include "tooling.h"
-#include "serialize_internal.h"
+#include "ast_walk.h"
 #include "parse_internal.h"
 #include "driver.h"
 

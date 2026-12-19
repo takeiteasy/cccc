@@ -1,0 +1,74 @@
+// Stand-ins for what a minimal core library (`make lib MINIMAL=1`) leaves out:
+// the safety detectors (safety_heap.c, safety_stack.c) and the debugger engine
+// (debug.c). A VM here never has those flag bits set (CCCC_BUILT_FLAGS), so
+// none of these runs.
+#include "common.h"
+#include "debug.h"
+#include "safety.h"
+#include "vm_runtime.h"
+
+const VmDebugHooks *cc_debug_hooks_default;
+
+void cc_debug_init(VirtualMachine *vm) { (void)vm; }
+
+void cc_debug_stop(VirtualMachine *vm, const DbgStop *why) {
+    (void)vm;
+    (void)why;
+}
+
+int cc_debug_run(VirtualMachine *vm) { return vm_eval(vm); }
+
+int cc_debug_check_breakpoint(VirtualMachine *vm) {
+    (void)vm;
+    return -1;
+}
+
+int cc_debug_check_watchpoint(VirtualMachine *vm, void *addr, int size,
+                              int access_type) {
+    (void)vm, (void)addr, (void)size, (void)access_type;
+    return 0;
+}
+
+int cc_safety_exec(VirtualMachine *vm, int op) {
+    (void)vm, (void)op;
+    return -1;
+}
+
+int cc_safety_exec_heap(VirtualMachine *vm, int op) {
+    (void)vm, (void)op;
+    return -1;
+}
+
+int cc_safety_chkp3_dangling(VirtualMachine *vm, long long ptr) {
+    (void)vm, (void)ptr;
+    return 0;
+}
+
+int cc_safety_chkp3_heap(VirtualMachine *vm, long long ptr) {
+    (void)vm, (void)ptr;
+    return 0;
+}
+
+void cc_safety_frames_unwind(VirtualMachine *vm, long long *new_bp) {
+    (void)vm, (void)new_bp;
+}
+
+void cc_safety_release(VirtualMachine *vm, const HeapBlockInfo *info) {
+    (void)vm, (void)info;
+}
+
+void cc_safety_release_frame(VirtualMachine *vm, void *p) {
+    (void)vm, (void)p;
+}
+
+void cc_safety_heap_destroy(VirtualMachine *vm) { (void)vm; }
+
+void cc_safety_clear_host_args(VirtualMachine *vm, const long long *args,
+                               int n) {
+    (void)vm, (void)args, (void)n;
+}
+
+void cc_safety_shadow_copy(VirtualMachine *vm, void *dst, const void *src,
+                           size_t len) {
+    (void)vm, (void)dst, (void)src, (void)len;
+}

@@ -32,7 +32,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 |---|---|
 | [testing.md](testing.md) | *hub* — `[[cccc::test]]`, suites, assertions, hooks, filtering |
 | [build.md](build.md) | *hub* — `cccc build` scripts: targets, profiles, cross-compilation |
-| [embedding.md](embedding.md) | Linking the core into a host program: `cc_new`, `cc_compile_*`, `cc_call` |
+| [embedding.md](embedding.md) | Linking the core into a host program: `cc_new`, `cc_compile_*`, `cc_call`, the minimal library |
 | [watch.md](watch.md) | `--watch`: reload a program or rebuild when a file is saved |
 | [repl.md](repl.md) | The interactive read-eval-print loop |
 | [debugger.md](debugger.md) | *hub* — the source-level debugger, crash handling, the source-map API |

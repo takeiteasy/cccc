@@ -95,7 +95,7 @@ int vm_stack_grow(VirtualMachine *vm, int slots_needed);
 
 #define WATCHPOINT_CHECK(vm, addr, size, kind)                                 \
     do {                                                                       \
-        if ((vm)->flags & CCCC_ENABLE_DEBUGGER)                                \
+        if ((vm)->flags & CCCC_BUILT_FLAGS & CCCC_ENABLE_DEBUGGER)             \
             cc_debug_check_watchpoint((vm), (addr), (size), (kind));           \
     } while (0)
 

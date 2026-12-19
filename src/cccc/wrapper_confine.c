@@ -6,7 +6,7 @@
 #include "lang.h"
 #include "vm_runtime.h"
 #include "tooling.h"
-#include "./serialize_internal.h"
+#include "ast_walk.h"
 #include "tooling.h"
 
 // FFI functions that keep none of the pointers or blocks they are given and

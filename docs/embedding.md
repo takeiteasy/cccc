@@ -40,6 +40,19 @@ Include `cccc.h` only; it holds the public API and keeps `VirtualMachine` opaque
 
 `cc_call` takes up to 8 integer and 8 floating arguments in registers, and further words in `CcArgs.stack`. The first call runs the constructors; destructors and `atexit` handlers run only through `cc_run`.
 
+## Minimal library
+
+For a host that only needs to compile and run C (a game, say), `make lib MINIMAL=1` (or `./cccc build build.c core_lib_minimal`) builds `libcccc_core_min.a` without:
+
+| Left out | Effect in the host |
+|---|---|
+| Serializer and native backend | No lowered C, `-c=native` or `-fasm-passthru`; the last reports an error |
+| VM safety detectors | `cc_new` returns NULL for a safety flag (`CCCC_BOUNDS_CHECKS`, ...) and prints why; `#pragma cccc config(bounds)` is an error |
+| Debugger engine | `cc_new(CCCC_ENABLE_DEBUGGER)` returns NULL and prints why |
+| libbacktrace | Host crashes print no symbolised trace |
+
+Link it the same way as the full library. It has about 23% less code (1.37 MB against 1.79 MB of text at `-O0`). `./cccc build build.c embed_example` links the example against it, and the `cccc` binary always uses the full library.
+
 ## What the core leaves out
 
 The comptime engine, test mode, debugger UI, REPL, `--watch` and `cccc build` live in `src/cccc/` and are not in the library.

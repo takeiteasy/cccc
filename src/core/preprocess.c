@@ -5752,6 +5752,10 @@ static bool pragma_config_read_bool(Token *tok, bool *out) {
 static void pragma_config_set_bits(VirtualMachine *vm, Token *key,
                                    uint32_t bits, bool enable) {
     bits &= ~vm->compiler.cli_flags_mask;
+    if (enable && (bits & ~CCCC_BUILT_FLAGS))
+        error_tok(vm, key,
+                  "#pragma cccc config: '%.*s' is not built into this library",
+                  (int)key->len, key->loc);
     if (enable) {
         if ((bits & CCCC_VM_HEAP_TRIGGERS) && !(vm->flags & CCCC_VM_HEAP)) {
             if (vm->compiler.cli_flags_mask & CCCC_VM_HEAP)

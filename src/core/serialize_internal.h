@@ -8,6 +8,7 @@
 #define CCCC_SERIALIZE_INTERNAL_H
 
 #include "bytecode.h"
+#include "ast_walk.h"
 
 typedef struct {
     Obj **data;
@@ -438,11 +439,6 @@ void serialize_discard_expr(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                             Node *node, int parent_prec);
 void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                         Obj *fn);
-// iterative (explicit stack), pointer-identity-deduped AST
-// walk -- safe over cccc's own heavily-shared Node graph, unlike naive
-// recursion. Shared between serialize_program.c's label/var-ref passes and
-// serialize_decl.c's hoisted-local-vs-referenced-global collision check.
-void serialize_ast_walk(Node *root, void (*visit)(Node *, void *), void *ctx);
 void serialize_collect_outer_jumps(SerializeContext *ctx, Node *body);
 // give a fresh source spelling to each duplicate ND_LABEL a hygienic
 // Quote() template produced in `body`, rewriting references keyed by
