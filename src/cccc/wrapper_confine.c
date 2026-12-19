@@ -4,6 +4,7 @@
 // later is treated as escaping until it is listed here.
 #include "./internal.h"
 #include "./serialize_internal.h"
+#include "tooling.h"
 
 // FFI functions that keep none of the pointers or blocks they are given and
 // return nothing that aliases a stored one. Sorted for bsearch. TODO(#297): grow

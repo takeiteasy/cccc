@@ -21,6 +21,7 @@
 // one, and for what a refused unit leaves behind.
 
 #include "internal.h"
+#include "tooling.h"
 
 #include <stdio.h>
 #include <sys/wait.h>

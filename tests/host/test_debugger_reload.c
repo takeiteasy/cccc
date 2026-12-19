@@ -22,6 +22,7 @@
 
 #include "comptime_policy.h"
 #include "internal.h"
+#include "tooling.h"
 
 #include <stdio.h>
 #include <string.h>

@@ -21,6 +21,7 @@
 // Provides type introspection and AST construction functions
 
 #include "internal.h"
+#include "tooling.h"
 #include "serialize_internal.h"
 #include "parse_internal.h"
 #include "driver.h"

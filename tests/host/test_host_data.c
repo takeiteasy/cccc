@@ -23,6 +23,7 @@
 // applies to the load.
 
 #include "internal.h"
+#include "tooling.h"
 
 #include <stdio.h>
 #include <stdlib.h>

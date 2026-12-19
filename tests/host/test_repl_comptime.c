@@ -20,6 +20,7 @@
 // Host-side test for comptime functions and variables in a REPL session.
 
 #include "internal.h"
+#include "tooling.h"
 
 #include <stdio.h>
 #include <stdlib.h>

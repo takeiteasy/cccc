@@ -10,6 +10,7 @@
 */
 
 #include "./internal.h"
+#include "tooling.h"
 #include "./serialize_internal.h"
 
 #define STREQ_LIT(s, lit) (strncmp((s), (lit), sizeof(lit)) == 0)

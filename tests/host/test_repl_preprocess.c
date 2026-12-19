@@ -20,6 +20,7 @@
 // Host-side test for directives and macros in REPL units.
 
 #include "internal.h"
+#include "tooling.h"
 
 #include <stdio.h>
 #include <stdlib.h>

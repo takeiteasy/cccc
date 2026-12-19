@@ -18,6 +18,7 @@
 */
 
 #include "internal.h"
+#include "tooling.h"
 #include "wait_stop.h"
 
 #include <fnmatch.h>

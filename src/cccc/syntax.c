@@ -21,6 +21,7 @@
 // pass that expands syntax macros and readers.
 
 #include "./internal.h"
+#include "tooling.h"
 
 #define CCCC_REFLECTION_PROTOTYPES_ONLY
 #define __CCCC_TAG(n) n

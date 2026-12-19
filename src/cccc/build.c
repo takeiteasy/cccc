@@ -26,6 +26,7 @@
 // status.
 
 #include "./internal.h"
+#include "tooling.h"
 #include "kill_tree.h"
 #include "wait_stop.h"
 

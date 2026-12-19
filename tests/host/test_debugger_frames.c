@@ -23,6 +23,7 @@
 // detection, so the frame checks see every restart and return.
 
 #include "internal.h"
+#include "tooling.h"
 
 #include <stdbool.h>
 #include <stdio.h>

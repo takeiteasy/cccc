@@ -11,6 +11,7 @@
 */
 
 #include "internal.h"
+#include "tooling.h"
 #include "driver.h"
 #include "config.h"
 #include "comptime_policy.h"

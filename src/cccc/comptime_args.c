@@ -62,6 +62,7 @@
 #include <wchar.h>
 
 #include "internal.h"
+#include "tooling.h"
 
 #include <fenv.h>
 

@@ -33,6 +33,7 @@
 // own definitions.
 
 #include "internal.h"
+#include "tooling.h"
 #include "parse_internal.h"
 #include "watch.h"
 

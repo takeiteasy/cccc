@@ -22,6 +22,7 @@
 // macro calls in the AST
 
 #include "./internal.h"
+#include "tooling.h"
 #include "./parse_internal.h" // find_tag_in_current_scope, buffalo tracker
 
 // Prototypes for the comptime builtins registered below (CC_BUILTIN).

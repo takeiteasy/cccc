@@ -5,6 +5,7 @@
 // Run:   ./fuzz_harness tests/fuzz/corpus/
 
 #include "internal.h"
+#include "tooling.h"
 
 #include <string.h>
 

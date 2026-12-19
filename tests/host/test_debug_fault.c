@@ -21,6 +21,7 @@
 // names the instruction that detected it.
 
 #include "internal.h"
+#include "tooling.h"
 
 #include <stdio.h>
 #include <string.h>

@@ -21,6 +21,7 @@
 // Each case runs in a child, so a crash is a failure of that case.
 
 #include "internal.h"
+#include "tooling.h"
 
 #include <stdio.h>
 #include <sys/wait.h>

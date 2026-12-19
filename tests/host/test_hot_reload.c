@@ -23,6 +23,7 @@
 // from inside running guest code.
 
 #include "internal.h"
+#include "tooling.h"
 
 #include <stdio.h>
 #include <string.h>

@@ -47,6 +47,7 @@
 //     cc_expr_snapshot/cc_expr_snapshot_restore, declared in cccc.h).
 
 #include "./internal.h"
+#include "tooling.h"
 #include "./watch.h"
 #include <ctype.h>
 #include <setjmp.h>
