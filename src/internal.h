@@ -1090,6 +1090,9 @@ Token *cc_one_token_list(VirtualMachine *vm, Token *tok);
 // call that started the run when that is not known.
 Token *cc_comptime_site_tok(VirtualMachine *vm);
 
+// The same for the fault that ended a comptime run begun at `call`.
+Token *cc_comptime_fault_tok(VirtualMachine *vm, Token *call);
+
 // Where a diagnostic against `tok` points: a macro body token maps to the
 // outermost invocation in user code.
 Token *cc_diag_site_tok(Token *tok);

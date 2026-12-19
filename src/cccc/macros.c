@@ -29,27 +29,36 @@
 #define __CCCC_TAG(n) n
 #include "../include/cccc/reflection.h"
 
-Token *cc_comptime_site_tok(VirtualMachine *vm) {
-    Token *call = vm->compiler.macro_call_tok;
-    File  *file;
-    int    line, col;
-    if (!call || vm->pc <= 0 ||
-        !cc_get_source_location(vm, vm->pc - 1, &file, &line, &col) || !file)
+// `call` moved to the comptime source line that holds the instruction before
+// `pc`; `call` itself when no line is known.
+static Token *site_tok_at(VirtualMachine *vm, Token *call, Pc pc) {
+    File *file;
+    int   line, col;
+    if (!call || pc <= 0 ||
+        !cc_get_source_location(vm, pc - 1, &file, &line, &col) || !file)
         return call;
     char *at = file->contents;
     for (int n = 1; n < line && *at; at++)
         n += *at == '\n';
     Token *tok = arena_alloc(&vm->compiler.parser_arena, sizeof(Token));
     token_assign(vm, tok, call);
-    tok->next      = NULL;
-    tok->file      = file;
-    tok->filename  = file->display_name;
-    tok->loc       = at + col - 1;
-    tok->len       = 1;
-    tok->line_no   = line;
-    tok->col_no    = col;
+    tok->next       = NULL;
+    tok->file       = file;
+    tok->filename   = file->display_name;
+    tok->loc        = at + col - 1;
+    tok->len        = 1;
+    tok->line_no    = line;
+    tok->col_no     = col;
     tok->line_delta = file->line_delta;
     return tok;
+}
+
+Token *cc_comptime_site_tok(VirtualMachine *vm) {
+    return site_tok_at(vm, vm->compiler.macro_call_tok, vm->pc);
+}
+
+Token *cc_comptime_fault_tok(VirtualMachine *vm, Token *call) {
+    return site_tok_at(vm, call, vm->runtime_fault_pc);
 }
 
 CC_BUILTIN(__builtin_ast_vararg_count, 0);
@@ -1831,6 +1840,9 @@ static void run_comptime_var_initializers(VirtualMachine *vm, Obj *macro_prog) {
     __builtin_current_vm = saved_current_vm;
     if (failed)
         longjmp(*vm->error_jmp_buf, 1);
+    Token *fault_tok = vm->runtime_fault
+                           ? cc_comptime_fault_tok(vm, init_fn->tok)
+                           : NULL;
 
     if (eval_rc == CCCC_HOST_SIGNAL_RC) {
         int sig                   = vm->dbg.host_fault_signal;
@@ -1844,7 +1856,7 @@ static void run_comptime_var_initializers(VirtualMachine *vm, Obj *macro_prog) {
     // unchecked, the comptime var initializer silently aborts mid-run and the
     // build carries on as if nothing happened.
     else if (vm->runtime_fault)
-        error_tok(vm, init_fn->tok,
+        error_tok(vm, fault_tok,
                   "compile-time execution aborted (opcode '%s' faulted)",
                   vm->runtime_fault_op ? vm->runtime_fault_op : "?");
 
@@ -3957,6 +3969,11 @@ static Node *execute_macro_fn_ex(VirtualMachine *vm, MacroFn *pm,
                                   setup_macro_run, &run_args, &result_word,
                                   &failed);
 
+    // Mapped to its line now: cc_comptime_bodies_end below may drop the code.
+    Token *fault_tok = vm->runtime_fault
+                           ? cc_comptime_fault_tok(vm, stamped_call_tok)
+                           : NULL;
+
     // Void macros do not produce a meaningful VM return value; treat them as
     // side-effect-only.
     Node *result = pm->is_void_macro ? NULL : (Node *)result_word;
@@ -3995,7 +4012,7 @@ static Node *execute_macro_fn_ex(VirtualMachine *vm, MacroFn *pm,
     // (whatever regs[REG_A0] happened to hold) gets spliced in as if the
     // macro had completed normally.
     else if (vm->runtime_fault)
-        error_tok(vm, call_tok,
+        error_tok(vm, fault_tok,
                   "compile-time macro '%s' aborted (opcode '%s' faulted)",
                   pm->name, vm->runtime_fault_op ? vm->runtime_fault_op : "?");
 
