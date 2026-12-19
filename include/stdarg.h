@@ -116,11 +116,11 @@ typedef struct __cccc_va_list va_list;
  * and mistype the result (e.g. typing va_arg(ap,int*) as double), which then
  * breaks a dereference or member access on the result.
  *
- * A _Complex value is a third case, checked via
- * __builtin_classify_type(*(type *)0) == 9. The operand is never evaluated --
- * like sizeof(expr), only its type is inspected -- so the null dereference is
- * compile-time only. Unlike a scalar, a complex argument does NOT live
- * directly in its 8-byte slot: the call site always passes it BY POINTER to a
+ * A _Complex, struct or union value is a third case, checked via
+ * __builtin_classify_type(*(type *)0) == 9, 12 or 13. The operand is never
+ * evaluated -- like sizeof(expr), only its type is inspected -- so the null
+ * dereference is compile-time only. Unlike a scalar, such an argument does NOT
+ * live directly in its 8-byte slot: the call site always passes it BY POINTER to a
  * caller-frame scratch copy (see gen_complex_arg_ptr in
  * src/core/codegen_addr.c), so it always occupies exactly one slot and never
  * straddles the register/stack boundary. The arm therefore reads the slot as
@@ -148,7 +148,9 @@ typedef struct __cccc_va_list va_list;
                  : (*(double *)(((ap).stack_ptr) += 8,                         \
                                 ((ap).stack_ptr) - 8))),                       \
             __builtin_choose_expr(                                             \
-                __builtin_classify_type(*(type *)0) == 9,                      \
+                __builtin_classify_type(*(type *)0) == 9 ||                    \
+                    __builtin_classify_type(*(type *)0) == 12 ||               \
+                    __builtin_classify_type(*(type *)0) == 13,                 \
                 (((ap).reg_count > 0)                                          \
                      ? (--((ap).reg_count),                                    \
                         (*(type *)(*(void **)(((ap).reg_ptr) -= 8,             \

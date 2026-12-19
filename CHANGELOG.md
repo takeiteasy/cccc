@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Fixed: `va_arg(ap, struct T)` and `va_arg(ap, union U)` read the argument's address from its slot and return the wrong data in the VM.
+
 - Fixed: a native build under gcc no longer overruns the caller's stack when an initialised flexible-struct global larger than 16 bytes is passed by value.
 
 - Fixed: `--emit=preprocessed` output that uses `<stdatomic.h>` compiles under both clang and gcc. The `atomic_*` macros cast each address to the unqualified pointee, and `atomic_fetch_*` no longer expands to `__c11_atomic_*`.
