@@ -24,6 +24,7 @@
 #include "codegen_internal.h" // is_extern_func_name
 #include "parse_internal.h"   // node_has_side_effects
 #include "serialize_internal.h"
+#include "host.h"
 
 // Operator precedence (higher = binds tighter)
 static int get_precedence(NodeKind kind) {

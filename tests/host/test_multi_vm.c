@@ -29,8 +29,9 @@
 // instances sequentially in one process and asserts the second VM's
 // state is well-formed and independent of the first.
 
-#include "internal.h"
-#include "tooling.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
 #include "comptime_policy.h"
 
 #include <stdio.h>

@@ -22,7 +22,9 @@
 // in, and through a symlinked directory), and a re-preprocess can be rolled
 // back.
 
-#include "internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
 
 #include <limits.h>
 #include <stdio.h>

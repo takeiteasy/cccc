@@ -21,7 +21,9 @@
 // Kept in its own translation unit so its file-static helpers (die, xmalloc,
 // eprintf, peek, advance, …) stay isolated from build.c.
 
-#include "./internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
 #include <stdarg.h>
 #include <sys/wait.h>
 #include "build_shell.h"

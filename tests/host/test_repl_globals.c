@@ -20,7 +20,10 @@
 // Host-side test for globals declared in one REPL unit and defined in a later
 // one, and for what a refused unit leaves behind.
 
-#include "internal.h"
+#include "bytecode.h"
+#include "vm_runtime.h"
+#include "debug.h"
+#include "tooling.h"
 #include "tooling.h"
 
 #include <stdio.h>

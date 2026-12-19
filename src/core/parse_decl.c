@@ -22,6 +22,7 @@
 // (including the REPL/splice entry points used by comptime).
 
 #include "./parse_internal.h"
+#include "vm_runtime.h"
 
 // Whether the newest typedef record for `name` was declared in a system
 // header. Only consulted on the conflict path, so the list walk is cheap.

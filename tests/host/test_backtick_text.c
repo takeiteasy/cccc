@@ -1,7 +1,9 @@
 // Host-side test for backtick text: the unescaped body, the reader name and the
 // merging of adjacent pieces, none of which `-E` shows.
 
-#include "internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
 
 #include <stdio.h>
 #include <string.h>

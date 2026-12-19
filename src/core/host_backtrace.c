@@ -18,7 +18,9 @@
  * successful, non-crashing invocation.
  */
 
-#include "internal.h"
+#include "bytecode.h"
+#include "vm_runtime.h"
+#include "host.h"
 
 #ifdef CCCC_HAS_BACKTRACE
 

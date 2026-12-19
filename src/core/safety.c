@@ -1,7 +1,9 @@
 // VM safety: detector names, the -0..-3 levels and the `--safety=` list.
 // One table serves the command line, `#pragma cccc config` and per-test flags.
 
-#include "internal.h"
+#include "bytecode.h"
+#include "vm_runtime.h"
+#include "safety.h"
 #include <time.h>
 
 typedef struct {

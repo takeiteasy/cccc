@@ -2,7 +2,10 @@
 // data, a block's code, a label address) still be reachable once it has run?
 // Deny by default: only the node kinds below are accepted, so a kind added
 // later is treated as escaping until it is listed here.
-#include "./internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
+#include "tooling.h"
 #include "./serialize_internal.h"
 #include "tooling.h"
 

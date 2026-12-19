@@ -19,7 +19,9 @@
 
 // Detector names, the -0..-3 levels and `--safety=` lists (src/core/safety.c).
 
-#include "internal.h"
+#include "bytecode.h"
+#include "vm_runtime.h"
+#include "safety.h"
 
 #include <stdio.h>
 #include <string.h>

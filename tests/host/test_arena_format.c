@@ -22,7 +22,8 @@
 // exact buffer boundary and long results all come back whole and
 // NUL-terminated.
 
-#include "internal.h"
+#include "bytecode.h"
+#include "vm_runtime.h"
 
 #include <stdio.h>
 #include <string.h>

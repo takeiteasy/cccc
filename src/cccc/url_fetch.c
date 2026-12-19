@@ -17,7 +17,9 @@
  along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-#include "./internal.h"
+#include "bytecode.h"
+#include "vm_runtime.h"
+#include "tooling.h"
 
 static bool is_url(const char *filename) {
     return (strncmp(filename, "http://", 7) == 0) ||

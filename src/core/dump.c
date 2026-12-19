@@ -19,7 +19,11 @@
 
 // AST dump for -a/--ast flag
 
-#include "./internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
+#include "debug.h"
+#include "host.h"
 
 static const char *node_kind_name(NodeKind kind) {
     switch (kind) {

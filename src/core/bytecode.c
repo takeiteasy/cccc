@@ -17,7 +17,12 @@
  along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-#include "./internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "codegen.h"
+#include "vm_runtime.h"
+#include "debug.h"
+#include "host.h"
 
 static int source_index_cmp(const void *a, const void *b) {
     const SourceIndex *sa = (const SourceIndex *)a;

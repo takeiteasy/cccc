@@ -21,7 +21,9 @@
 // `__c11_atomic_*` name the parser accepts by itself, read by __has_builtin.
 // The libm family is answered by its own table in parse_decl.c.
 
-#include "internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
 
 // Sorted by strcmp; tests/host/test_builtin_list.c checks it against the
 // parser.

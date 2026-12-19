@@ -20,7 +20,10 @@
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
-#include "internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
+#include "host.h"
 #include <pthread.h>
 
 // The preprocessor, parser, linker, macro expansion, codegen and serializer

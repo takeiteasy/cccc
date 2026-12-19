@@ -17,7 +17,11 @@
  along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-#include "internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
+#include "host.h"
+#include "tooling.h"
 #include "tooling.h"
 #include "wait_stop.h"
 

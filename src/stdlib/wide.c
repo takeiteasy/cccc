@@ -1,6 +1,8 @@
 // wchar.h, wctype.h, and uchar.h stdlib function registration
 #include "../cccc.h"
-#include "../internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
 #include <errno.h>
 #include <stdarg.h>
 #include <stdio.h>

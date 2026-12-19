@@ -21,7 +21,8 @@
 // a relative path re-resolves after cc_cwd_changed(), and a path that failed
 // to resolve is looked up again once the file exists.
 
-#include "internal.h"
+#include "bytecode.h"
+#include "vm_runtime.h"
 
 #include <limits.h>
 #include <stdio.h>

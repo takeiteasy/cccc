@@ -20,7 +20,9 @@
 // Host-side test for guest threads that outlive the REPL unit creating them.
 // Each case runs in a child, so a crash is a failure of that case.
 
-#include "internal.h"
+#include "bytecode.h"
+#include "vm_runtime.h"
+#include "tooling.h"
 #include "tooling.h"
 
 #include <stdio.h>

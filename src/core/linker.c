@@ -17,7 +17,10 @@
  along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-#include "internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
+#include "host.h"
 #include "serialize_internal.h"
 
 static Token *must_tokenize_file(VirtualMachine *vm, char *path) {

@@ -20,7 +20,10 @@
 // A VM safety violation stops the debugger with DBG_STOP_FAULT, and `what`
 // names the instruction that detected it.
 
-#include "internal.h"
+#include "bytecode.h"
+#include "vm_runtime.h"
+#include "safety.h"
+#include "tooling.h"
 #include "tooling.h"
 
 #include <stdio.h>

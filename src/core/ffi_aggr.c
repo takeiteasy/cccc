@@ -2,7 +2,9 @@
 // from the VM's: structs, complex numbers and 128-bit integers by value, and
 // long double and _Float16 values.
 
-#include "internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
 
 static ffi_type *aggregate_ffi_type(VirtualMachine *vm, Type *ty,
                                     const char **why);

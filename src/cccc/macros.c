@@ -21,7 +21,12 @@
 // Compiles [[cccc::comptime]] / __attribute__((comptime)) functions and expands
 // macro calls in the AST
 
-#include "./internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "codegen.h"
+#include "vm_runtime.h"
+#include "host.h"
+#include "tooling.h"
 #include "tooling.h"
 #include "./parse_internal.h" // find_tag_in_current_scope, buffalo tracker
 

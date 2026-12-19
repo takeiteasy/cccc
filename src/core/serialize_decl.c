@@ -21,6 +21,8 @@
 // signatures and bodies, global variables and their initializer
 // bytes/relocations, alignas.
 #include "./serialize_internal.h"
+#include "serialize_internal.h"
+#include "lang.h"
 
 // Forward declaration
 // serialize_expr's actual switch-on-node->kind body, renamed so the

@@ -23,7 +23,8 @@
 // interior pointers, and coalesce back to one block. The heap's bytes are
 // overwritten throughout, because the allocator must keep nothing in them.
 
-#include "internal.h"
+#include "bytecode.h"
+#include "vm_runtime.h"
 
 #include <stdio.h>
 #include <stdlib.h>

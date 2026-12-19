@@ -2,7 +2,9 @@
 // accepts: every builtin spelled in the parser is answered by __has_builtin,
 // and every registry row is spelled in the parser.
 
-#include "internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
 
 #include <glob.h>
 #include <stdio.h>

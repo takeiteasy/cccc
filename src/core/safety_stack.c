@@ -2,7 +2,10 @@
 // The dispatch loop reaches these through its one `op_safety` label
 // (cc_safety_exec), so the -0 loop has no label of its own for them.
 
-#include "internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
+#include "safety.h"
 
 // ---- frame epochs (--safety=dangling) ----
 //

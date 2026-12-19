@@ -1,4 +1,6 @@
-#include "internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
 
 // The parser reaches comptime only through the functions here. Each hands a
 // ParseSite to the handler the comptime engine installs (cc_parse_site_default,

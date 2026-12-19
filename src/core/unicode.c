@@ -20,7 +20,9 @@
  https://github.com/rui314/chibicc
 */
 
-#include "internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
 
 // Encode a given character in UTF-8.
 int encode_utf8(char *buf, uint32_t c) {

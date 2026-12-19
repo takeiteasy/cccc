@@ -1,6 +1,8 @@
 // string.h stdlib function registration
 #include "../cccc.h"
-#include "../internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
 
 // Wrapper functions for string.h to sign-extend int return values
 long long wrap_strcmp(long long s1, long long s2) {

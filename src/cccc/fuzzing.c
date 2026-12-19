@@ -4,7 +4,10 @@
 //           src/cccc/fuzzing.c src/*.c src/stdlib/*.c -I./include
 // Run:   ./fuzz_harness tests/fuzz/corpus/
 
-#include "internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
+#include "tooling.h"
 #include "tooling.h"
 
 #include <string.h>

@@ -24,6 +24,7 @@
 
 #include <float.h>
 #include "./parse_internal.h"
+#include "host.h"
 
 DeclKw declspec_kw(Token *tok) {
     const char *s = tok->loc;

@@ -21,7 +21,13 @@
  (lotabout/write-a-C-interpreter)
 */
 
-#include "./internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
+#include "debug.h"
+#include "host.h"
+#include "safety.h"
+#include "exec.h"
 #include <fenv.h>   // host fenv.h, cc_run's pre-execution reset
 #if !defined(_WIN32) && !defined(_WIN64)
 #include <pthread.h>

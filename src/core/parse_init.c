@@ -22,6 +22,7 @@
 // codegen-facing helpers (lvar_initializer/gvar_initializer).
 
 #include "./parse_internal.h"
+#include "host.h"
 
 static void validate_constexpr_initializer(VirtualMachine *vm, Obj *var,
                                            Initializer *init, Token *tok);

@@ -10,7 +10,9 @@
 // internal injection and are not includable by user source.
 
 #include "./embed.h"
-#include "./internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
 #include <stdlib.h>
 #include <string.h>
 

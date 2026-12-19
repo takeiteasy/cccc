@@ -18,6 +18,7 @@
 */
 
 #include "./codegen_internal.h"
+#include "host.h"
 
 // ========== Function Call Detection ==========
 // Check if expression tree contains a function call (recursively)

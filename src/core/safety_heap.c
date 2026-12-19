@@ -2,7 +2,10 @@
 // effective-type shadow behind --safety=types. Reached through the dispatch
 // loop's one `op_safety` label (cc_safety_exec), like safety_stack.c.
 
-#include "internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
+#include "safety.h"
 
 // ---- uaf / tagging: freed blocks held back from reuse ----
 

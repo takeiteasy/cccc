@@ -20,7 +20,11 @@
 // Reflection API for pragma macros
 // Provides type introspection and AST construction functions
 
-#include "internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
+#include "host.h"
+#include "tooling.h"
 #include "tooling.h"
 #include "serialize_internal.h"
 #include "parse_internal.h"

@@ -25,7 +25,12 @@
 // cccc_build_run* FFI call so the entry's return value reflects the real
 // status.
 
-#include "./internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "codegen.h"
+#include "vm_runtime.h"
+#include "exec.h"
+#include "tooling.h"
 #include "tooling.h"
 #include "kill_tree.h"
 #include "wait_stop.h"

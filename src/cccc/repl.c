@@ -46,7 +46,12 @@
 //     before the line was parsed, via vm->error_jmp_buf (see
 //     cc_expr_snapshot/cc_expr_snapshot_restore, declared in cccc.h).
 
-#include "./internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
+#include "debug.h"
+#include "host.h"
+#include "tooling.h"
 #include "tooling.h"
 #include "./watch.h"
 #include <ctype.h>

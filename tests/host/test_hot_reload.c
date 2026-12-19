@@ -22,7 +22,9 @@
 // are reached by direct calls, function pointers, FFI callbacks and calls made
 // from inside running guest code.
 
-#include "internal.h"
+#include "bytecode.h"
+#include "vm_runtime.h"
+#include "tooling.h"
 #include "tooling.h"
 
 #include <stdio.h>

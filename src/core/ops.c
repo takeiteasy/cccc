@@ -23,7 +23,12 @@
  *   RI format:  [OPCODE] [rd:8|unused:56] [immediate:64]
  */
 
-#include "./internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
+#include "debug.h"
+#include "host.h"
+#include "safety.h"
 
 // ========== Arithmetic Operations ==========
 

@@ -29,7 +29,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
 
 static const char *const FS_NAMES[] = {
     "__builtin_unit_add_pass_source",

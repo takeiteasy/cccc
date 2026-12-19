@@ -22,6 +22,9 @@
 // declarations/helpers, nested-function/block preambles, test
 // harness, cc_serialize_program itself.
 #include "./serialize_internal.h"
+#include "host.h"
+#include "serialize_internal.h"
+#include "lang.h"
 
 // an asm("symbol") label names the real linker symbol directly,
 // bypassing the compiler's own C-name-mangling -- which on Darwin adds a

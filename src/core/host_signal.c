@@ -5,7 +5,10 @@
 #endif
 #endif
 
-#include "internal.h"
+#include "bytecode.h"
+#include "vm_runtime.h"
+#include "debug.h"
+#include "host.h"
 
 #if !defined(_WIN32) && !defined(_WIN64)
 

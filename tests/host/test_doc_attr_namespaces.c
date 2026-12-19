@@ -3,7 +3,9 @@
 // `attr-ns: ok` on its line, or a code block is covered by
 // `<!-- attr-ns: ok -->` on the line before its opening fence.
 
-#include "internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
 
 #include <ctype.h>
 #include <dirent.h>

@@ -25,7 +25,10 @@
 #endif
 #include "os_sandbox.h"
 #include "config.h"
-#include "internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
+#include "exec.h"
 #include <glob.h>
 #include <limits.h>
 #include <stdio.h>

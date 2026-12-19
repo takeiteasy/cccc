@@ -22,6 +22,7 @@
 // pointer arithmetic (new_add/new_sub).
 
 #include "parse_internal.h"
+#include "host.h"
 
 // expr = assign ("," expr)?
 Node *expr(VirtualMachine *vm, Token **rest, Token *tok) {

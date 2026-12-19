@@ -32,7 +32,11 @@
 // (cc_run_file_scope_calls) and what they generate is matched like the file's
 // own definitions.
 
-#include "internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
+#include "debug.h"
+#include "tooling.h"
 #include "tooling.h"
 #include "parse_internal.h"
 #include "watch.h"

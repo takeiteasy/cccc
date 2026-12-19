@@ -1,7 +1,9 @@
 // The ordered list of directives and generated definitions that
 // --lowered replays (serialize_program.c).
 
-#include "internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
 
 // NOTE: unlike cc_record_emit_object below, this does NOT dedup -- the
 // emit-event list is deliberately ordered and order-preserving, and a

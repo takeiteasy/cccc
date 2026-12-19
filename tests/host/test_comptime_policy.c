@@ -21,7 +21,9 @@
 // registered function must be listed in src/cccc/comptime_policy.c, and the class
 // parsing/grant logic must behave.
 
-#include "internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
 #include "comptime_policy.h"
 
 #include <stdio.h>

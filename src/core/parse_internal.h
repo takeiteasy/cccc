@@ -43,7 +43,8 @@
 #ifndef CCCC_PARSE_INTERNAL_H
 #define CCCC_PARSE_INTERNAL_H
 
-#include "./internal.h"
+#include "bytecode.h"
+#include "lang.h"
 #include <pthread.h> // pthread_once_t (see typename_map_once below)
 
 #ifndef MAX

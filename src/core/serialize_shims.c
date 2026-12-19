@@ -20,6 +20,7 @@
 // Serialization: native-accessor/threads/uchar/posix-compat/
 // canonical-const accessor shims for a native build output.
 #include "serialize_internal.h"
+#include "lang.h"
 
 // a native build support-shim text: one `CCCC_SHIM_<group>_<name>` string per chunk
 // file under src/shims/, embedded by src/core/shim_table.c. Gating and

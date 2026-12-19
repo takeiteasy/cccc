@@ -21,6 +21,7 @@
 // conflict checking, and the switch-fallthrough warning pass.
 
 #include "./parse_internal.h"
+#include "host.h"
 
 // `Foo y` or `Foo *y`: an identifier that starts a declaration, not an
 // expression.

@@ -22,7 +22,9 @@
 // the program wins, owned slots reset at each run start, and the FFI policy
 // applies to the load.
 
-#include "internal.h"
+#include "bytecode.h"
+#include "vm_runtime.h"
+#include "tooling.h"
 #include "tooling.h"
 
 #include <stdio.h>

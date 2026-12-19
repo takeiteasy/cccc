@@ -22,7 +22,9 @@
 // running program. Runs under CFI, stack canaries and dangling-pointer
 // detection, so the frame checks see every restart and return.
 
-#include "internal.h"
+#include "bytecode.h"
+#include "vm_runtime.h"
+#include "tooling.h"
 #include "tooling.h"
 
 #include <stdbool.h>

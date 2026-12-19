@@ -20,7 +20,10 @@
  https://github.com/rui314/chibicc
 */
 
-#include "internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
+#include "host.h"
 #include "parse_internal.h"
 
 // Type sizes now match standard C sizes with proper VM instruction support:

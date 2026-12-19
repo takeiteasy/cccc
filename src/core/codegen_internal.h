@@ -24,7 +24,9 @@
 #define CCCC_CODEGEN_INTERNAL_H
 
 #include <limits.h>
-#include "./internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
 
 // self-hosting spike: declare_builtin_functions (parse_decl.c) runs
 // once per TU and reassigns vm->compiler.builtin_setjmp/longjmp/etc. every

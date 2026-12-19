@@ -1,7 +1,10 @@
 // json.c - AST to JSON serialization for header declarations
 // Outputs functions, structs, unions, enums as JSON for FFI wrapper generation
 
-#include "internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
+#include "host.h"
 
 #include <stdlib.h>
 #include <string.h>

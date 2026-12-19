@@ -21,7 +21,9 @@
 // read by the attribute parser, the preprocessor's structural markers,
 // __has_attribute, __has_c_attribute and the preprocessed-output re-spelling.
 
-#include "internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
 
 // `apply` is the parse-time handler; `marker` names the preprocessor's
 // structural use. A row with neither is recognized and ignored. `out_ns` is

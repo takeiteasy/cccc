@@ -7,7 +7,7 @@
 #ifndef CCCC_SERIALIZE_INTERNAL_H
 #define CCCC_SERIALIZE_INTERNAL_H
 
-#include "./internal.h"
+#include "bytecode.h"
 
 typedef struct {
     Obj **data;

@@ -20,7 +20,9 @@
  https://github.com/rui314/chibicc
 */
 
-#include "internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
 
 // Initial hash bucket size
 #define INIT_SIZE 16

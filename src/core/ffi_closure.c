@@ -2,7 +2,9 @@
 // ffi_closure whose handler runs the function in the VM, on whichever thread
 // the host calls it from.
 
-#include "internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
 
 #include <pthread.h>
 #include <unistd.h>

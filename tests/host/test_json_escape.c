@@ -20,7 +20,9 @@
 // print_escaped_string (src/core/json.c) emits valid JSON strings: named escapes,
 // \u00XX for every other control byte, and everything else verbatim.
 
-#include "internal.h"
+#include "bytecode.h"
+#include "vm_runtime.h"
+#include "host.h"
 
 #include <stdio.h>
 #include <string.h>

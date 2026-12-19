@@ -10,7 +10,12 @@
  (at your option) any later version.
 */
 
-#include "internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
+#include "host.h"
+#include "safety.h"
+#include "tooling.h"
 #include "tooling.h"
 #include "driver.h"
 #include "config.h"

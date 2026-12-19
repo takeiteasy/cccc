@@ -21,6 +21,9 @@
 // collection + definition ordering, struct/enum definitions,
 // typedef aliases, tag forward declarations.
 #include "./serialize_internal.h"
+#include "host.h"
+#include "codegen_internal.h"
+#include "lang.h"
 
 // Forward declaration
 // serialize_expr's actual switch-on-node->kind body, renamed so the

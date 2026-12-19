@@ -1,6 +1,7 @@
 // signal.h stdlib: VM-managed signal handling for signal() and raise()
 #include "../cccc.h"
-#include "../internal.h"
+#include "bytecode.h"
+#include "vm_runtime.h"
 #include <signal.h>
 
 /* Set from signal context by _cccc_sig_shim, read by the dispatch loop. */

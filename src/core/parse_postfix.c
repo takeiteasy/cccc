@@ -21,6 +21,8 @@
 // postfix operators, _Generic, format-string validation, and primary() itself.
 
 #include "./parse_internal.h"
+#include "vm_runtime.h"
+#include "host.h"
 #include <float.h>
 
 static Node *postfix(VirtualMachine *vm, Token **rest, Token *tok);

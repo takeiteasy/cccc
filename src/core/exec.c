@@ -17,7 +17,10 @@
  along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-#include "./internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
+#include "exec.h"
 #include "wait_stop.h"
 #if !defined(_WIN32)
 #include <fcntl.h>

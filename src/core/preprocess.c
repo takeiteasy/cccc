@@ -44,7 +44,10 @@
 // standard's wording:
 // https://github.com/rui314/chibicc/wiki/cpp.algo.pdf
 
-#include "./internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
+#include "safety.h"
 #include "./parse_internal.h"
 #include <fenv.h>  // host <fenv.h>, for init_fenv_macros
 #include <errno.h> // host <errno.h>, for init_errno_macros
@@ -3356,8 +3359,7 @@ static void register_stdlib_for_header(VirtualMachine *vm,
 // A path string can name the same physical header under several spellings
 // in a single TU: e.g. src/cccc/macros.c includes both "./internal.h" (resolved
 // against its own dir -> "src/./internal.h") and "./parse_internal.h",
-// whose own `#include "./internal.h"` resolves against *its* dir ->
-// "src/././internal.h". Two different strings, one file. A real host cc
+// whose own `// "src/././internal.h". Two different strings, one file. A real host cc
 // doesn't hit this because its own path keys (`#pragma once`, include
 // guards) are inode/realpath-based. Canonicalize the same way
 // files_are_same (serialize_program.c) does: realpath when it

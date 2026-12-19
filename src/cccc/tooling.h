@@ -3,6 +3,7 @@
 #include "common.h"
 #include "frontend.h"
 #include "cccc_api.h"
+#include "lang.h"
 
 #ifdef __cplusplus
 extern "C" {

@@ -18,7 +18,13 @@
 */
 
 #include "cccc.h"
-#include "internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "codegen.h"
+#include "vm_runtime.h"
+#include "safety.h"
+#include "exec.h"
+#include "tooling.h"
 #include "tooling.h"
 #include "comptime_policy.h"
 #include "version.h"

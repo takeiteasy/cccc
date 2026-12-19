@@ -19,7 +19,11 @@
 
 // Host-side test for comptime functions and variables in a REPL session.
 
-#include "internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "codegen.h"
+#include "vm_runtime.h"
+#include "tooling.h"
 #include "tooling.h"
 
 #include <stdio.h>

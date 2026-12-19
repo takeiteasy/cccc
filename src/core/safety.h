@@ -2,6 +2,7 @@
 
 #include "common.h"
 #include "bytecode.h"
+#include "vm_runtime.h"
 
 // safety.c: detector names and the -0..-3 levels.
 // The bits of detector `name` (`-` and `_` alike) or of a group such as

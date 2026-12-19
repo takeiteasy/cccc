@@ -1,6 +1,7 @@
 // stdio.h stdlib function registration
 #include "../cccc.h"
-#include "../internal.h" // cccc_current_ffi_vm, cccc_vm_heap_realloc
+#include "bytecode.h"
+#include "vm_runtime.h"
 #include <errno.h>
 #include <stdarg.h>
 

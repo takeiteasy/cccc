@@ -21,7 +21,11 @@
 // edited on disk and reloaded.
 
 #include "comptime_policy.h"
-#include "internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "codegen.h"
+#include "vm_runtime.h"
+#include "tooling.h"
 #include "tooling.h"
 
 #include <stdio.h>

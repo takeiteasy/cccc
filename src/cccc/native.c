@@ -1,7 +1,10 @@
 // a native build: lower a compiled program to C and build it with the host
 // compiler. Used by the command line and by RunNative.
 
-#include "internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
+#include "exec.h"
 #include "driver.h"
 #include <unistd.h>
 

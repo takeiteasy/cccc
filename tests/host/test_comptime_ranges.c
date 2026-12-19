@@ -21,7 +21,8 @@
 // data object is left from an address, and that host data is never writable.
 // The addresses are never dereferenced.
 
-#include "internal.h"
+#include "bytecode.h"
+#include "vm_runtime.h"
 #include "comptime_policy.h"
 
 #include <stdio.h>

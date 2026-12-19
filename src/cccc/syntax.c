@@ -20,7 +20,10 @@
 // The comptime token API (Tokenize, cursors, token quotes) and the pre-parse
 // pass that expands syntax macros and readers.
 
-#include "./internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
+#include "tooling.h"
 #include "tooling.h"
 
 #define CCCC_REFLECTION_PROTOTYPES_ONLY

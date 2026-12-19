@@ -43,7 +43,9 @@
 #define TypeKind       InternalTypeKind
 #define AttrTargetKind InternalAttrTargetKind
 
-#include "internal.h"
+#include "bytecode.h"
+#include "vm_runtime.h"
+#include "host.h"
 
 #include <stdio.h>
 #include <string.h>

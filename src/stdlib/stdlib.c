@@ -1,6 +1,9 @@
 // stdlib.h stdlib function registration
 #include "../cccc.h"
-#include "../internal.h"
+#include "lang.h"
+#include "bytecode.h"
+#include "vm_runtime.h"
+#include "host.h"
 #include <wchar.h>
 #include <string.h>
 #include <errno.h>

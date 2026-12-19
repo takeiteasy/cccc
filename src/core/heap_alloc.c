@@ -17,7 +17,8 @@
  along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-#include "internal.h"
+#include "bytecode.h"
+#include "vm_runtime.h"
 #include <stdint.h>
 
 // The VM heap allocator: two-level segregated fit (the TLSF scheme of Masmano

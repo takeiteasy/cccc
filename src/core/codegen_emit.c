@@ -18,6 +18,7 @@
 */
 
 #include "./codegen_internal.h"
+#include "host.h"
 
 // ========== Emit Helpers ==========
 

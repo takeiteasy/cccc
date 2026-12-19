@@ -61,7 +61,10 @@
 #include <time.h>
 #include <wchar.h>
 
-#include "internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
+#include "tooling.h"
 #include "tooling.h"
 
 #include <fenv.h>
