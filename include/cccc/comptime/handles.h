@@ -6,6 +6,10 @@
 
 #pragma once
 
+#ifdef __CCCC__
+#pragma cccc comptime
+#endif
+
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>

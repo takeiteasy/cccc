@@ -62,10 +62,10 @@
  * ## Usage
  *
  * A comptime file includes it with
- * `#pragma cccc comptime include <cccc/reflection.h>`. It is the umbrella over
+ * `#include <cccc/reflection.h>`. It is the umbrella over
  * the parts in cccc/comptime/ (handles, tokens, diag, types, ast, gen, macro),
- * which can be included on their own. It is comptime-only: a plain #include
- * outside comptime is an error.
+ * which can be included on their own. Its text is a comptime block, so none
+ * of it reaches the runtime unit.
  * Functions that need VM context read it internally from a process-global
  * set by the compiler for the duration of macro execution -- macro authors
  * never see or pass a VM object.
@@ -87,6 +87,10 @@
 
 #ifndef CCCC_REFLECTION_H
 #define CCCC_REFLECTION_H
+
+#ifdef __CCCC__
+#pragma cccc comptime
+#endif
 
 #include "comptime/handles.h"
 #include "comptime/tokens.h"

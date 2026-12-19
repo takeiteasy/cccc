@@ -139,7 +139,12 @@ static void ctx_push(VirtualMachine *vm, ComptimeCtxType type, bool needs_end,
         (ComptimeCtxEntry){type, needs_end, file, open_tok};
 }
 
+static HashMap macro_scope_pop(VirtualMachine *vm);
+
 static void ctx_pop(VirtualMachine *vm) {
+    ComptimeCtxEntry *top = ctx_top(vm);
+    if (top->scoped)
+        hashmap_restore(&vm->compiler.macros, macro_scope_pop(vm));
     vm->compiler.comptime.ctx_stack_len--;
 }
 
@@ -3492,12 +3497,6 @@ static Token *include_file(VirtualMachine *vm, Token *tok, char *path,
     return splice_fresh(tok2, tok);
 }
 
-// The reflection API only runs at comptime; the other cccc headers are
-// ordinary includes.
-static bool is_comptime_only_header(const char *filename) {
-    return !strcmp(filename, "cccc/reflection.h") ||
-           !strncmp(filename, "cccc/comptime/", 14);
-}
 
 // The embedded table also carries the tool's comptime headers under their
 // public `cccc/...` names: `#include <cccc/reflection.h>` resolves from disk
@@ -5598,6 +5597,69 @@ static bool try_extract_comptime_block_decl(VirtualMachine *vm,
     return false;
 }
 
+// The token after the declaration at `tok`: a function definition ends at its
+// closing brace, anything else at its `;`.
+static Token *block_decl_end(Token *tok) {
+    Token *end = probe_struct_type_def_end(tok);
+    if (!end)
+        end = probe_passthrough_decl_end(tok);
+    if (end)
+        return end;
+    bool fn    = probe_function_definition(tok);
+    int  depth = 0;
+    Token *p;
+    for (p = tok; p->kind != TK_EOF; p = p->next) {
+        if (p != tok && depth == 0 && is_hash(p))
+            return p;
+        if (equal(p, "(") || equal(p, "[") || equal(p, "{"))
+            depth++;
+        else if (equal(p, ")") || equal(p, "]") || equal(p, "}")) {
+            if (--depth < 0)
+                return p == tok ? p->next : p;
+            if (depth == 0 && fn && equal(p, "}"))
+                return p->next;
+        } else if (depth == 0 && equal(p, ";"))
+            return p->next;
+    }
+    return p;
+}
+
+// Queues the source text of [first, end) for the comptime pass, keeping its
+// file and line for diagnostics.
+static void queue_comptime_text(VirtualMachine *vm, Token *first, Token *end) {
+    Token *last = first;
+    while (last->next != end && last->next->kind != TK_EOF)
+        last = last->next;
+    char *text = arena_strndup(vm, first->loc,
+                               last->loc + last->len - first->loc);
+    char *entry =
+        arena_format(vm, "#line %d \"%s\"\n%s", first->line_no + first->file->line_delta,
+                     first->file->display_name, text);
+    strarray_push(&vm->compiler.comptime_pending_includes, entry);
+}
+
+// A token of a comptime block in a source file: a function or variable becomes
+// comptime code, any other declaration goes to the comptime pass as text. A
+// file-scope call (`gen();`) and a stray brace stay in the stream: the call
+// expands there, the brace is left for the parser to reject.
+static bool capture_block_token(VirtualMachine *vm, Token **tok_ptr,
+                                Token **passthrough_end) {
+    Token *tok = *tok_ptr;
+    if (equal(tok, "{") || equal(tok, "}") || equal(tok, "_Pragma"))
+        return false;
+    if (!probe_struct_type_def_end(tok) && !probe_passthrough_decl_end(tok) &&
+        try_extract_comptime_block_decl(vm, tok_ptr))
+        return true;
+    if (tok->kind == TK_IDENT && equal(tok->next, "(")) {
+        *passthrough_end = block_decl_end(tok);
+        return false;
+    }
+    Token *end = block_decl_end(tok);
+    queue_comptime_text(vm, tok, end);
+    *tok_ptr = end;
+    return true;
+}
+
 // Handle #pragma GCC diagnostic <action> ["-Wname"]
 // Returns the token after the consumed pragma line.
 static Token *handle_gcc_diagnostic(VirtualMachine *vm, Token *tok) {
@@ -6261,6 +6323,8 @@ static Token *pragma_clang_attribute(VirtualMachine *vm, Token *tok,
 static char *resolve_comptime_include_path(VirtualMachine *vm,
                                            Token *start_tok, char *filename,
                                            int filename_len, bool is_dquote);
+static void  queue_comptime_include(VirtualMachine *vm, const char *filename,
+                                    bool is_dquote);
 
 // `#pragma cccc reader NAME "path"`; the tokenizer takes the block form.
 static Token *pragma_reader(VirtualMachine *vm, Token *tok, Token *name) {
@@ -6326,9 +6390,27 @@ static void reject_one_line_include(VirtualMachine *vm, Token *name) {
                   name->len, name->loc);
 }
 
+// Queues the whole of a bundled header, whose comptime block is its entire
+// body, for the comptime pass, which reads it with the block transparent.
+static void queue_file_for_comptime(VirtualMachine *vm, File *file) {
+    static const char EMBEDDED[] = "<embedded>/";
+    const char       *name       = file->name;
+    if (!strncmp(name, EMBEDDED, sizeof EMBEDDED - 1))
+        name += sizeof EMBEDDED - 1;
+    const char *line = arena_format(vm, "#include <%s>", name);
+    StringArray *q   = &vm->compiler.comptime_pending_includes;
+    for (int i = 0; i < q->len; i++)
+        if (!strcmp(q->data[i], line))
+            return;
+    queue_comptime_include(vm, name, false);
+}
+
 static Token *pragma_comptime(VirtualMachine *vm, Token *tok, Token *name) {
     reject_one_line_include(vm, name);
-    Token *after = name->next;
+    // The comptime pass reads the text as comptime already.
+    if (vm->compiler.comptime.in_macro_mode)
+        return skip_line(vm, name->next);
+    Token *after = name->next->at_bol ? NULL : name->next;
     if (after && equal(after, "end")) {
         ComptimeCtxEntry *top = ctx_top(vm);
         if (!top || top->type != CTX_COMPTIME || !top->needs_end)
@@ -6343,7 +6425,15 @@ static Token *pragma_comptime(VirtualMachine *vm, Token *tok, Token *name) {
     if (top && top->type == CTX_COMPTIME)
         error_tok(vm, tok, "#pragma cccc comptime: blocks cannot be nested");
     ctx_push(vm, CTX_COMPTIME, is_begin, tok->file, tok);
-    return skip_line(vm, is_begin ? after->next : after);
+    if (tok->file && cc_name_is_cccc_header(tok->file->name)) {
+        ctx_top(vm)->header_block = true;
+        mark_cccc_only_file(vm, tok->file->name);
+        queue_file_for_comptime(vm, tok->file);
+    } else {
+        macro_scope_push(vm, hashmap_snapshot(&vm->compiler.macros));
+        ctx_top(vm)->scoped = true;
+    }
+    return skip_line(vm, is_begin ? after->next : name->next);
 }
 
 static void expect_begin(VirtualMachine *vm, Token *tok, Token *name) {
@@ -6798,6 +6888,49 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
             }
         }
 
+        // Inside a comptime block the text goes to the comptime pass, never the
+        // runtime unit. Handled before macro expansion so the text is captured
+        // as written. Skipped while a #if expression is evaluated (its tokens
+        // belong to a synthetic file).
+        if (!vm->compiler.pp_const_expr_depth) {
+            ComptimeCtxEntry *cb = ctx_top(vm);
+            if (cb && cb->type == CTX_COMPTIME) {
+                if (tok->file != cb->file) {
+                    if (cb->needs_end)
+                        warn_tok(vm, tok, CCCC_WARN_COMPTIME_BLOCK_LEAK,
+                                 "unclosed #pragma cccc comptime begin in "
+                                 "included file; "
+                                 "block closed automatically");
+                    ctx_pop(vm);
+                } else if (!is_hash(tok)) {
+                    if (cb->header_block) {
+                        tok = tok->next;
+                        continue;
+                    }
+                    vm->compiler.pp_out_first = head.next;
+                    vm->compiler.pp_out_last  = cur == &head ? NULL : cur;
+                    if (try_rewrite_at_attr(vm, &tok) ||
+                        try_rewrite_cccc_keyword_attr(vm, &tok))
+                        continue;
+                    if (try_extract_attr_macro(vm, &tok, false))
+                        continue;
+                    Token *call_end = NULL;
+                    if (capture_block_token(vm, &tok, &call_end))
+                        continue;
+                    while (call_end && tok != call_end) {
+                        tok->line_delta = tok->file->line_delta;
+                        tok->filename   = tok->file->display_name;
+                        cc_stamp_token_state(vm, tok);
+                        track_brace_depth(&brace_depth, tok);
+                        cur = cur->next = tok;
+                        tok             = tok->next;
+                    }
+                    if (call_end)
+                        continue;
+                }
+            }
+        }
+
         // If it is a macro, expand it.
         if (expand_macro(vm, &tok, tok))
             continue;
@@ -6844,46 +6977,6 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                     error_tok(vm, tok, "'#embed' is not available before C23");
                 tok = handle_embed_directive(vm, tok->next->next, tok, true);
                 continue;
-            }
-
-            // Inside a #pragma cccc comptime begin...end block: intercept
-            // unannotated function definitions and variable declarations.
-            // skip this entirely while evaluating a #if/#elif constant
-            // expression (pp_const_expr_depth > 0) -- defined(...)/
-            // __has_include(...) mint synthetic tokens under a fresh File*,
-            // which must not be mistaken by the check below for "the file
-            // that opened the block has ended".
-            ComptimeCtxEntry *comptime_top =
-                vm->compiler.pp_const_expr_depth ? NULL : ctx_top(vm);
-            if (comptime_top && comptime_top->type == CTX_COMPTIME) {
-                // Auto-close if the file that opened the block has ended.
-                if (tok->file != comptime_top->file) {
-                    if (comptime_top->needs_end)
-                        warn_tok(vm, tok, CCCC_WARN_COMPTIME_BLOCK_LEAK,
-                                 "unclosed #pragma cccc comptime begin in "
-                                 "included file; "
-                                 "block closed automatically");
-                    ctx_pop(vm);
-                } else {
-                    // Type definitions, typedefs and static_asserts belong
-                    // to the runtime unit.
-                    Token *passthrough_end = probe_struct_type_def_end(tok);
-                    if (!passthrough_end)
-                        passthrough_end = probe_passthrough_decl_end(tok);
-                    if (passthrough_end) {
-                        while (tok != passthrough_end) {
-                            tok->line_delta = tok->file->line_delta;
-                            tok->filename   = tok->file->display_name;
-                            cc_stamp_token_state(vm, tok);
-                            track_brace_depth(&brace_depth, tok);
-                            cur = cur->next = tok;
-                            tok             = tok->next;
-                        }
-                        continue;
-                    }
-                    if (try_extract_comptime_block_decl(vm, &tok))
-                        continue;
-                }
             }
 
             tok->line_delta = tok->file->line_delta;
@@ -7086,6 +7179,30 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
             }
         }
 
+        if (dir_ctx && dir_ctx->type == CTX_COMPTIME && !dir_ctx->header_block &&
+            !one_line && start->file == dir_ctx->file &&
+            (pp_directive(tok) == PP_DEFINE || pp_directive(tok) == PP_UNDEF))
+            strarray_push(&vm->compiler.comptime_pending_includes,
+                          copy_raw_directive_line(vm, start));
+        if (dir_ctx && dir_ctx->type == CTX_COMPTIME && dir_ctx->header_block &&
+            start->file == dir_ctx->file) {
+            switch (pp_directive(tok)) {
+                case PP_INCLUDE:
+                case PP_INCLUDE_NEXT:
+                case PP_EMBED:
+                case PP_DEFINE:
+                case PP_UNDEF:
+                case PP_LINE:
+                case PP_ERROR:
+                case PP_WARNING:
+                    while (tok->kind != TK_EOF && !tok->at_bol)
+                        tok = tok->next;
+                    continue;
+                default:
+                    break;
+            }
+        }
+
         switch (pp_directive(tok)) {
             case PP_INCLUDE: {
                 bool         is_dquote;
@@ -7186,13 +7303,6 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                                        filename, false);
                     continue;
                 }
-
-                if (!vm->compiler.comptime.in_macro_mode &&
-                    is_comptime_only_header(filename))
-                    error_tok(vm, start->next,
-                              "<%s> is comptime-only; use #pragma cccc "
-                              "comptime include <%s>",
-                              filename, filename);
 
                 if (filename[0] != '/' && is_dquote) {
                     char *path =

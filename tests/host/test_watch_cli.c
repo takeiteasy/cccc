@@ -183,6 +183,43 @@ static void test_comptime_reload(const char *dir) {
     reap(&c);
 }
 
+// A comptime block's declarations are queued once per reload, not stacked.
+static void test_comptime_block_reload(const char *dir) {
+    static const char *FMT =
+        "#include <stdio.h>\n#include <threads.h>\n#include <time.h>\n"
+        "#include <cccc/reflection.h>\n"
+        "#pragma cccc comptime begin\n"
+        "typedef struct Ctx { int v; } Ctx;\n"
+        "#pragma cccc comptime end\n"
+        "[[cccc::comptime]] Node *val(void) {\n"
+        "    Ctx c = {%d};\n"
+        "    return MakeIntLiteral(c.v);\n"
+        "}\n"
+        "int f(void) { return val(); }\n"
+        "int main(void) {\n"
+        "    for (int i = 0; i < 400; i++) {\n"
+        "        printf(\"b=%%d\\n\", f());\n"
+        "        fflush(stdout);\n"
+        "        thrd_sleep(&(struct timespec){0, 50000000}, 0);\n"
+        "    }\n"
+        "    return 0;\n"
+        "}\n";
+    char src[2048];
+    snprintf(src, sizeof src, FMT, 5);
+    write_file(dir, "blk.c", src);
+    char *argv[] = {cccc, "run", "--watch", "blk.c", NULL};
+    Child c;
+    spawn(&c, dir, argv);
+    long at = EXPECT(&c, "b=5\n", 0, "comptime block reload: first run");
+    snprintf(src, sizeof src, FMT, 9);
+    write_file(dir, "blk.c", src);
+    at = EXPECT(&c, "b=9\n", (size_t)at, "comptime block reload: changed value");
+    snprintf(src, sizeof src, FMT, 11);
+    write_file(dir, "blk.c", src);
+    EXPECT(&c, "b=11\n", (size_t)at, "comptime block reload: second change");
+    reap(&c);
+}
+
 static void test_hot_reload(const char *dir) {
     char src[2048];
     snprintf(src, sizeof src, LOOP_F, 1);
@@ -685,6 +722,7 @@ int main(void) {
     test_rebuild_arguments(root);
     test_file_scope_global_reload(root);
     test_comptime_reload(root);
+    test_comptime_block_reload(root);
     test_header_reload(root);
     test_repl_watch(root, false);
     test_repl_watch(root, true);

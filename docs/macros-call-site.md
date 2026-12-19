@@ -25,7 +25,7 @@ inline Node *double_it(Node *value) {
 ```
 
 ```c
-#pragma cccc comptime include <cccc/reflection.h>
+#include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *double_it(Node *value) {
     return MakeBinary(NK_ADD, value, value);
@@ -130,7 +130,7 @@ Statement macros work the same way. Return a statement node such as
 `Quote(...)`.
 
 ```c
-#pragma cccc comptime include <cccc/reflection.h>
+#include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *return_if_zero(Node *value) {
     return Quote("if ($1 == 0) return 0;", value);

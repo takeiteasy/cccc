@@ -27,6 +27,10 @@
 
 #pragma once
 
+#ifdef __CCCC__
+#pragma cccc comptime
+#endif
+
 #include <stdbool.h>
 
 #ifndef __CCCC_TAG

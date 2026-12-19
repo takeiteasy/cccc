@@ -21,7 +21,7 @@ A `[[cccc::comptime]]` function is ordinary C that CCCC runs *during* compilatio
 ```c
 #include <cccc/building.h>
 #include <cccc/testing.h>
-#pragma cccc comptime include <cccc/reflection.h>
+#include <cccc/reflection.h>
 #include <stdio.h>
 
 typedef struct { int x, y; } Vec2;
@@ -145,7 +145,8 @@ int main(void) { puts("hello"); return 0; }
 
 | Command | What happens |
 |---|---|
-| `cccc file.c` | Build a native executable with `cc` ([native.md](docs/native.md)) |
+| `cccc file.c` | Build a native executable with `cc` ([native.md](docs/native.md)); what a bare `cccc` does is configurable ([config.md](docs/config.md#default-command)) |
+| `cccc compile file.c` | The same build, named: always builds, whatever the config sets |
 | `cccc run file.c` | Run `main()` on the VM |
 | `cccc debug file.c` | Run under the debugger ([debugger.md](docs/debugger.md)) |
 | `cccc build file.c` | Run the `@build` recipes, or a build script's `main` ([build.md](docs/build.md)) |

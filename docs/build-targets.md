@@ -88,7 +88,7 @@ invocation and does not link, so the sources need no `main`. Other targets take
 the object with `LinkWith`:
 
 ```c
-#pragma cccc comptime include <cccc/reflection.h>
+#include <cccc/reflection.h>
 BuildTarget *core = CcccObject(ctx, "core");
 AddSource(core, "src/core.c");              // may use [[cccc::comptime]]
 

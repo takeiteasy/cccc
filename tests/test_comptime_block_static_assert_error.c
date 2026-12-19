@@ -4,6 +4,9 @@
 #pragma cccc comptime begin
 static_assert(sizeof(int) == 1, "int is too big");
 #pragma cccc comptime end
+
+[[cccc::comptime]] Node *zero(void) { return MakeIntLiteral(0); }
+
 int main(void) {
-    return 42;
+    return zero() + 42;
 }

@@ -5,7 +5,7 @@ compilation. They can inspect compile-time types, build AST nodes, generate
 functions and global variables, and replace macro call sites with generated code.
 
 A comptime file includes the API it uses with
-`#pragma cccc comptime include <cccc/reflection.h>` ([macros-headers.md](macros-headers.md)).
+`#include <cccc/reflection.h>` ([macros-headers.md](macros-headers.md)).
 
 A macro function is declared by annotating it with `[[cccc::comptime]]` (C23
 attribute syntax) or `__attribute__((comptime))` (GNU attribute syntax). The

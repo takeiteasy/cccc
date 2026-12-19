@@ -55,7 +55,7 @@ header that fails ends the run with status 1.
 session first.
 
 ```
-cccc> #pragma cccc comptime include <cccc/reflection.h>
+cccc> #include <cccc/reflection.h>
 cccc> struct P { int x, y; };
 cccc> [[cccc::comptime]] Node *members(void) { return MakeIntLiteral(StructMemberCount(GetType("P"))); }
 cccc> members()

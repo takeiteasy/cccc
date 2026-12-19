@@ -31,7 +31,8 @@ int main(void) { puts("hello"); return 0; }
 
 | Command | What happens |
 |---|---|
-| `cccc file.c` | Build a native executable with `cc` ([native.md](native.md)) |
+| `cccc file.c` | Build a native executable with `cc` ([native.md](native.md)); what a bare `cccc` does is configurable ([config.md](config.md#default-command)) |
+| `cccc compile file.c` | The same build, named: always builds, whatever the config sets |
 | `cccc run file.c` | Run `main()` on the VM |
 | `cccc debug file.c` | Run under the debugger ([debugger.md](debugger.md)) |
 | `cccc build file.c` | Run the `@build` recipes, or a build script's `main` ([build.md](build.md)) |

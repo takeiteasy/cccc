@@ -23,7 +23,7 @@ generate_answer();
 | Comptime macro running inside another function's body, building a different function | Required: otherwise the locals cannot be told apart from the caller's, and `FnSetBody` reports a compile error naming the missing wrapper[^with] |
 
 ```c
-#pragma cccc comptime include <cccc/reflection.h>
+#include <cccc/reflection.h>
 [[cccc::comptime]] Node *gen(void) {
     Obj *fn = MakeFunction("helper", GetType("int"));
     WithFn(fn) {   // required: gen() is running inside main()

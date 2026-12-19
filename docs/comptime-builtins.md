@@ -3,7 +3,7 @@
 Contributor notes: how comptime builtins are declared and registered.
 
 The macro API is for comptime code. A comptime file includes it with
-`#pragma cccc comptime include <cccc/reflection.h>` ([macros-headers.md](macros-headers.md));
+`#include <cccc/reflection.h>` ([macros-headers.md](macros-headers.md));
 a plain `#include` outside comptime is an error.
 
 `include/cccc/reflection.h` is an umbrella over the parts in `include/cccc/comptime/`,

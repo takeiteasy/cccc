@@ -210,6 +210,9 @@ typedef struct {
     bool            needs_end; // false = bare whole-file form, true = begin/end
     File           *file;      // for comptime auto-close on file boundary
     Token          *open_tok;  // for unclosed-block diagnostics
+    bool scoped;       // macros defined in the block end with it
+    bool header_block; // the block is a bundled header's whole body: dropped
+                       // here, the comptime pass reads the header itself
 } ComptimeCtxEntry;
 
 // One __attribute__((constructor)) / ((destructor)) function, gathered by

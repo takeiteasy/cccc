@@ -6,7 +6,7 @@ Ready-made macros bundled in `reflection.h`.
 
 `include/cccc/reflection.h` ships a bundled set of helpers for common
 macro-author tasks. A comptime file includes it with
-`#pragma cccc comptime include <cccc/reflection.h>`. The
+`#include <cccc/reflection.h>`. The
 
 ### String and Memory Wrappers
 

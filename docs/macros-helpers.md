@@ -7,7 +7,7 @@ Helper functions and comptime blocks. Routing headers and mode-conditional direc
 Every `[[cccc::comptime]]` function is callable from user code; a plain helper used only by other comptime functions takes the same attribute. All of them compile together, so they can call each other whatever the order.[^inline-type] `__attribute__((comptime))` is the GNU spelling.
 
 ```c
-#pragma cccc comptime include <cccc/reflection.h>
+#include <cccc/reflection.h>
 [[cccc::comptime]] int plus_one(int n) { return n + 1; }
 
 [[cccc::comptime]] Node *make_value(void) {

@@ -3,7 +3,7 @@
 A comptime file includes the API it uses; nothing is added for it.
 
 ```c
-#pragma cccc comptime include <cccc/reflection.h>
+#include <cccc/reflection.h>
 
 [[cccc::comptime]]
 Node *answer(void) { return MakeIntLiteral(42); }
@@ -31,7 +31,7 @@ A `<cccc/...>` header is read from disk (an `-I` directory, then `./include`) an
 
 | Rule | Example |
 |---|---|
-| Include with the comptime pragma, not `#include` | A plain `#include <cccc/reflection.h>` is an error: its builtins only run at compile time |
+| Include plainly or with the pragma | `#include <cccc/reflection.h>` and `#pragma cccc comptime include <cccc/reflection.h>` are equivalent; the header's text is a comptime block, so none of it reaches the runtime unit |
 | Source macros stay out | `#define Node int` leaves the headers' own macros intact |
 | Other cccc headers are plain includes | `#include <cccc/testing.h>`, `#include <cccc/building.h>` |
 

@@ -7,6 +7,10 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+### Changed
+
+- `#include <cccc/reflection.h>` (and `<cccc/driver.h>`, `<cccc/comptime/*.h>`) works as a plain include; `#pragma cccc comptime include` still does. A comptime block in an included header keeps its text out of the runtime unit, so one header can hold runtime and comptime code. In a source file too, nothing in a `comptime` block reaches the runtime unit: types, prototypes, `static_assert`s and `#define`s stay on the comptime side, and a type both sides need goes in a `shared` block.
+
 - Added: `--testing` works with `--watch`. `cccc run --testing --watch app.c` runs the suite on each save and reloads only if every test passes; a suite that fails at startup waits for a save; `cccc --testing --watch suite.c` runs the suite on each save.
 
 - Added: `cccc compile` is a bare `cccc` by name, so `cccc compile --testing app.c` runs the tests and then builds `./a.out`.

@@ -6,6 +6,10 @@
 
 #pragma once
 
+#ifdef __CCCC__
+#pragma cccc comptime
+#endif
+
 #include "handles.h"
 
 #ifdef __cplusplus

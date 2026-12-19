@@ -62,7 +62,7 @@ int kind = describe(__cccc_reflect(Point));
 ```
 
 ```c
-#pragma cccc comptime include <cccc/reflection.h>
+#include <cccc/reflection.h>
 typedef enum { RED, GREEN, BLUE } Color;
 
 [[cccc::comptime]]
