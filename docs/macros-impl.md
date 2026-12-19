@@ -43,7 +43,7 @@ resolution as a miss.
 ## VM hooks
 
 While comptime code runs, the VM asks the engine through `ComptimeVmHooks`
-(`src/cccc.h`). `cc_init` copies the table from `cc_comptime_hooks_default`, which
+(`src/core/compiler_types.h`). `cc_init` copies the table from `cc_comptime_hooks_default`, which
 `src/cccc/comptime_args.c` fills at startup; a core built without it has no
 comptime. Every call sits behind the `comptime_depth` guard.
 

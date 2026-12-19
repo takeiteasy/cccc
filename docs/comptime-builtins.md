@@ -37,7 +37,7 @@ with `Unit` and `Program` as their own handle kinds (`CC_H_UNIT`, `CC_H_PROGRAM`
 `reflection.h` also hand-copies three of the compiler's internal enums for
 macro code to use: `TypeKind` (`TK_*`), `NodeKind` (`NK_*`, one per `ND_*`),
 and `AttrTargetKind` (`ATTR_TARGET_*`). Their numeric values must match
-`src/cccc.h`'s internal `TypeKind`/`NodeKind`/`AttrTargetKind` exactly.
+`TypeKind`/`NodeKind` (`src/core/ast.h`) and `AttrTargetKind` (`src/core/compiler_types.h`) exactly.
 `tests/host/test_reflection_node_kinds.c` checks `NodeKind`; a new `ND_*` kind
 needs an `NK_*` twin in `reflection.h`, a row in that test, and a name in
 `reflection_enum_names` in `src/cccc/macros.c`.

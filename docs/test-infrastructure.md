@@ -180,7 +180,7 @@ A suite takes `CCCC_LEAKS_SKIP` in its header like the other two lines.
 `cccc`-compiled guest source file — for example, constructing multiple
 `VirtualMachine` instances (or threads) in one process to catch cross-instance
 static-state corruption. Each `tests/host/test_*.c` links directly against the
-compiler sources (`#include "internal.h"`, like `src/cccc/fuzzing.c`), builds with
+compiler sources (`#include "lang.h"`, like `src/cccc/fuzzing.c`), builds with
 the same flags as the main binary, and `return 0`s on success (not the guest
 exit-code-42 convention). They are chained `&&` in one command, so the first
 failure stops the run. The `test` target runs them too; to run only them:
