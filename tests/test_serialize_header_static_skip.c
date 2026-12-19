@@ -1,9 +1,9 @@
-// CCCC_FLAGS: tests/fixtures/header_static_skip_999_a.c --emit=expanded
-// CCCC_EXPECT_STDOUT: int header_static_skip_999_a\(void\)
+// CCCC_FLAGS: tests/fixtures/header_static_skip_a.c --emit=expanded
+// CCCC_EXPECT_STDOUT: int header_static_skip_a\(void\)
 // CCCC_REJECT_STDOUT: static int header_static_skip_999_helper
 //
 // a `static` function defined in a plain #include'd header (no
-// #pragma once / #ifndef guard -- tests/fixtures/header_static_skip_999.h)
+// #pragma once / #ifndef guard -- tests/fixtures/header_static_skip.h)
 // and included from two translation units (fixture TU1, this file's TU2)
 // used to be re-emitted once per TU by cc_serialize_program, since
 // internal-linkage functions are deliberately left uncanonicalized across
@@ -11,15 +11,15 @@
 // "redefinition" error from the downstream host compiler. This test only
 // checks -m's shape (the definition must not appear at all in this TU's
 // portion of the output, since the header's own #include already supplies
-// it); tests/test_native_dandy_vtable_999.c is what proves
+// it); tests/test_native_dandy_vtable.c is what proves
 // the resulting -c=native output actually links.
-#include "fixtures/header_static_skip_999.h"
+#include "fixtures/header_static_skip.h"
 
-int header_static_skip_999_a(void);
+int header_static_skip_a(void);
 int header_static_skip_999_b(void) {
     return header_static_skip_999_helper(21);
 }
 
 int main(void) {
-    return header_static_skip_999_a() + header_static_skip_999_b();
+    return header_static_skip_a() + header_static_skip_999_b();
 }

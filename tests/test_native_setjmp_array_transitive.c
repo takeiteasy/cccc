@@ -1,5 +1,5 @@
 // A jmp_buf array reached through a transitive header compiles under -c=native.
-#include "fixtures/setjmp_transitive_1299_smoke.h"
+#include "fixtures/setjmp_transitive_smoke.h"
 
 static jmp_buf env[2];
 

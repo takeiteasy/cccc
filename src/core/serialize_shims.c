@@ -517,7 +517,7 @@ void serialize_threads_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
     // losing thread reaching the two-state version could return, and a
     // caller relying on call_once to have initialized shared state before
     // proceeding (the standard idiom) would race -- caught by stress-
-    // running tests/test_threads_call_once_1088.c (occasional non-42 exit
+    // running tests/test_threads_call_once.c (occasional non-42 exit
     // out of dozens of runs). The 1 (in-progress) state gives every losing
     // thread something to spin-wait on until the winner stores 2, matching
     // real pthread_once/glibc's own blocking behaviour, which is what

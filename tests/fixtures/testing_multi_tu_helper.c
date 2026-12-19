@@ -1,0 +1,9 @@
+// Fixture TU0 for tests/test_testing_multi_tu.c. Deliberately
+// has no [[cccc::test]] functions and no #include of testing.h -- the bug
+// this test guards against is that the --testing mode header (its Assert*
+// macros and __builtin_assert_* prototypes) failed to reach a *later* input
+// file's parse stream once each command-line input file became its own
+// translation unit.
+int testing_multi_tu_helper(void) {
+    return 42;
+}

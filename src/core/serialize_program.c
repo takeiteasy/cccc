@@ -3562,7 +3562,7 @@ bool function_is_header_supplied(VirtualMachine *vm, SerializeContext *ctx,
     // contains the definition. Its own expansion site is walked too
     // since the body's leading token can itself be produced by a
     // macro invoked elsewhere -- do_init(){ atomic_fetch_add(...); }
-    // (tests/test_pthread_once_1278.c) is the confirmed real shape:
+    // is the confirmed real shape:
     // <stdatomic.h>'s macro attributed that token to its own defining
     // file, not the invocation site, misclassifying an ordinary
     // command-line-input function as header-supplied and silently

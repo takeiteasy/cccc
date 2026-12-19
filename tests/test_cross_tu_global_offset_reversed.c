@@ -17,8 +17,8 @@ int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     const char *result =
         CaptureCommand(ctx, "sh -c '\"./cccc\" run "
-                            "\"tests/fixtures/global_canon_957_main.c\" "
-                            "\"tests/fixtures/global_canon_957_defs.c\"; "
+                            "\"tests/fixtures/global_canon_main.c\" "
+                            "\"tests/fixtures/global_canon_defs.c\"; "
                             "echo \"exit=$?\"'");
     if (result)
         puts(result);

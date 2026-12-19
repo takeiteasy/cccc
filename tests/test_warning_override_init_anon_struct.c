@@ -3,7 +3,7 @@
 // 'a'.*\[-Woverride-init\] Regression guard for refactor: a field
 // reached through an anonymous *struct* member already warned correctly before
 // (the ticket's premise that anonymity itself was the gap was wrong -- see
-// test_warning_override_init_anon_member_960.c's comment). This pins that
+// test_warning_override_init_anon_member.c's comment). This pins that
 // existing behaviour so the is_anon_aggregate_member()/warn_override_init_
 // member() factoring in src/parse.c doesn't regress it.
 

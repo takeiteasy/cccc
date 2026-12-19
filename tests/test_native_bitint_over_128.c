@@ -8,7 +8,7 @@
 // src/stdlib/wide_bitint.c runtime, shared verbatim with the VM), so this is
 // now a positive round-trip instead: the same construct the refusal used to
 // name, actually running to completion, under both the VM and -c=native/-m.
-// See tests/test_native_wide_bitint_1123.c for the dedicated lowering
+// See tests/test_native_wide_bitint.c for the dedicated lowering
 // coverage (arithmetic, bitwise, shifts, comparisons, all cast directions,
 // truthiness, struct members).
 unsigned _BitInt(256) pow2_256(int n) {

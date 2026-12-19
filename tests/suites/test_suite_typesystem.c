@@ -688,7 +688,7 @@ int test_wide_global_init(void) {
     // bit 90 of gb's value under -c=native/-m, found while adding native
     // coverage for. Fixed with a byte-granular extract -- this
     // assertion is now clean on both backends; dedicated native-corpus
-    // coverage lives in tests/test_wide_bitfield_global_init_1126.c.
+    // coverage lives in tests/test_wide_bitfield_global_init.c.
     struct WideBox1122 {
         _BitInt(128) f : 100;
     };
@@ -1688,7 +1688,7 @@ int test_typedef_comprehensive(void) {
 // crash (VM) or silently corrupt/overrun (parse-time global-init RMW). The
 // runtime read/write codegen coverage (bit_offset > 0, two narrow fields
 // sharing one wide container) lives in the standalone
-// tests/test_wide_bitfield_offsets_1125.c instead of here. This test keeps
+// tests/test_wide_bitfield_offsets.c instead of here. This test keeps
 // only the piece that was inherently VM-only when written: a
 // nonzero-bit_offset *global* initializer compared against the identical
 // local, extending test_wide_global_init's case 12 (bit_offset == 0 only)
@@ -1765,6 +1765,6 @@ typedef enum { E_ONE = 1, E_TWO = 2 } WrapE;
 }
 
 // own width-masking coverage lives in the standalone
-// tests/test_bitint_width_semantics_1124.c instead of here.
+// tests/test_bitint_width_semantics.c instead of here.
 
 #pragma cccc suite end

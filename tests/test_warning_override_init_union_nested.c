@@ -4,7 +4,7 @@
 // -Woverride-init check at all, so re-designating the same field of a *named*
 // (not anonymous) nested union member was silently unwarned, same as the
 // anonymous case stumbled onto
-// (test_warning_override_init_anon_member_960.c).
+// (test_warning_override_init_anon_member.c).
 
 struct S {
     union {

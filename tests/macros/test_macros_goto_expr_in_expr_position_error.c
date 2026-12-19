@@ -1,7 +1,7 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDERR: cannot be used in expression position
 //
-// The mirror of test_macros_goto_expr_stmt_1251.c: a comptime function
+// The mirror of test_macros_goto_expr_stmt.c: a comptime function
 // returning a computed goto (ND_GOTO_EXPR) used in expression position must
 // be a clear diagnostic naming the offending function, not an opaque
 // "codegen: unsupported expression node kind 34". node_is_stmt_kind() now

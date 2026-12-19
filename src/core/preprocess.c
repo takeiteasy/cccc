@@ -615,7 +615,7 @@ static bool path_ends_in_setjmp_h(const char *path) {
 // per-line suppression to intervene. A *top-level* `#include <setjmp.h>`
 // (ac_include_line's own branch) is always suppressed at replay time
 // regardless of this mark, so tracking it the same way would be a false
-// positive -- confirmed: it broke tests/test_serialize_setjmp_1054.c and
+// positive -- confirmed: it broke tests/test_serialize_setjmp.c and
 // three siblings ("use of undeclared identifier '_setjmp'") before this was
 // split out from the plain mark.
 static void mark_transitive_include_target(VirtualMachine *vm,

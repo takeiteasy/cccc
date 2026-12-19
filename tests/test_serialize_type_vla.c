@@ -12,7 +12,7 @@
 // Only the *type* is asserted here (-m does not build/run the output). The
 // full round trip -- the ND_VLA_PTR expression case, declaration-hoisting
 // order, and the subscript pointer-arithmetic fix -- is covered end-to-end
-// by tests/test_native_vla_964.c.
+// by tests/test_native_vla.c.
 
 int main(void) {
     int n = 4;

@@ -13,8 +13,8 @@
 // Fixed by canonicalizing the map key with realpath() (pragma_once_key,
 // src/core/preprocess.c) on every get and put, falling back to the literal
 // string for synthetic/embedded paths.
-#include "pragma_once_alias_1277.h"
-#include "pragma_once_alias_1277_via.h"
+#include "pragma_once_alias.h"
+#include "pragma_once_alias_via.h"
 
 int main(void) {
     return pragma_once_alias_answer();

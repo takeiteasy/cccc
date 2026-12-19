@@ -3857,7 +3857,7 @@ TypeName *find_generated_uncaptured_typedef(SerializeContext *ctx, Type *ty) {
 // padded literal with whatever the real host's own (possibly smaller, via
 // the header's own #include_next hand-off) va_list/jmp_buf size happens
 // to be, defeating the padding built specifically to avoid
-// depending on that. (Found via tests/test_serialize_va_list_size_1059_m.c
+// depending on that. (Found via tests/test_serialize_va_list_size_m.c
 // regressing when this exclusion was missing -- its "-m folds
 // sizeof(va_list) to exactly 64" assertion is exactly this invariant.)
 static bool type_header_is_compiler_owned(SerializeContext *ctx, Type *ty) {
@@ -4519,7 +4519,7 @@ static void emit_typedef_and_deps(FILE *f, SerializeContext *ctx, int idx,
 //
 // Deliberately narrow, NOT "forward-declare every tagged struct/union" (the
 // first version of this fix, reverted): that blanket form regressed
-// test_serialize_opaque_handle_1010.c's own `CCCC_REJECT_STDOUT: struct
+// test_serialize_opaque_handle.c's own `CCCC_REJECT_STDOUT: struct
 // DyAtoms1010;\n` -- an ordinary pointer member (`DyAtoms1010 *`) does NOT
 // introduce prototype scope, it declares the tag at the SAME (enclosing,
 // typically file) scope as the containing struct itself (C11 6.7.2.3p11), so
