@@ -8,6 +8,7 @@
 // the anonymous-struct-array case, but the same missing-brace/bracket
 // discipline in the same function. Left unfixed, a later use of "B" as a
 // member type (as below) misparses with an unrelated "expected ','".
+#pragma cccc comptime include <cccc/reflection.h>
 [[deprecated]] typedef struct {
     int y;
 } B;

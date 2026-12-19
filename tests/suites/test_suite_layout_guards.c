@@ -26,6 +26,7 @@
 // Unnamed bit-field layout, where gcc on macOS differs, is in
 // tests/test_layout_guard_zero_width.c.
 
+#include <cccc/testing.h>
 #include <setjmp.h>
 #include <time.h>
 

@@ -4,6 +4,7 @@
 // --cc=COMPILER overrides the compiler binary for all targets.
 // "cc" is available on any CI host.  Verified via dry-run.
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     BuildTarget *t = Executable(ctx, "app");

@@ -5,6 +5,7 @@
 // deliberate restriction: a genuine pointer/string *comptime variable* --
 // as opposed to a type declaration -- is still rejected.
 
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc comptime begin
 char *s = "hello";
 #pragma cccc comptime end

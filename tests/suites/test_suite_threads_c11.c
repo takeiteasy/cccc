@@ -2,6 +2,7 @@
 // Suite: <threads.h> flag and argument handling, the same on the VM and in a
 // native build.
 
+#include <cccc/testing.h>
 #include <signal.h>
 #include <stdatomic.h>
 #include <string.h>

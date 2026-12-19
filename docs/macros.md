@@ -4,6 +4,9 @@ Compile-time macros are C functions that CCCC compiles and runs during
 compilation. They can inspect compile-time types, build AST nodes, generate
 functions and global variables, and replace macro call sites with generated code.
 
+A comptime file includes the API it uses with
+`#pragma cccc comptime include <cccc/reflection.h>` ([macros-headers.md](macros-headers.md)).
+
 A macro function is declared by annotating it with `[[cccc::comptime]]` (C23
 attribute syntax) or `__attribute__((comptime))` (GNU attribute syntax). The
 `__comptime` and `__comptime__` keyword aliases are accepted as the same
@@ -139,6 +142,7 @@ A template cannot hold `_Pragma`: it is parsed without preprocessing.
 | [macros-call-site.md](macros-call-site.md) | Call-site expansion with `Node *` macros |
 | [macros-helpers.md](macros-helpers.md) | Helper functions and comptime blocks |
 | [macros-includes.md](macros-includes.md) | Include blocks (`comptime`, `shared`, `emit`) and mode macros |
+| [macros-headers.md](macros-headers.md) | The comptime headers and their parts |
 | [macros-variables.md](macros-variables.md) | Comptime variables and `constexpr` readback |
 | [macros-quoting.md](macros-quoting.md) | `Quote`, `QuoteN`, splicing and token quotes |
 | [macros-syntax.md](macros-syntax.md) | Syntax macros: pattern and cursor forms over tokens |

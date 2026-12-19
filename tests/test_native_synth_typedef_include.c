@@ -1,5 +1,6 @@
 // A synthesized <stddef.h> include makes GetType("size_t") resolve under
 // -c=native.
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void generate_typedef_wrappers_1057(void) {
     Obj *sz = MakeFunction("get_size_1057", GetType("size_t"));

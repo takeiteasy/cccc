@@ -4,6 +4,7 @@
 // Source tests: test_ffi_deny_zero, test_ffi_deny_dlfcn_zero,
 // test_c4_ffi_rehydrate, test_ffi_fatal_error
 
+#include <cccc/testing.h>
 #include <dlfcn.h>
 #include <string.h>
 

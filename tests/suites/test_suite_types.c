@@ -6,6 +6,7 @@
 
 // [from test_serialize_typedef_roundtrip] — file-scope type aliases for -M
 // regression
+#include <cccc/testing.h>
 typedef int        SerTR_Int;
 typedef SerTR_Int *SerTR_IntPtr;
 typedef SerTR_Int  SerTR_IntArray[3];

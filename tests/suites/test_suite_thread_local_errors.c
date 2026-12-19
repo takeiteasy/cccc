@@ -3,6 +3,7 @@
 // Suite: a thread-local's address is not a constant, and every declaration of
 // a thread-local says so.
 
+#include <cccc/testing.h>
 #pragma cccc suite begin "thread_local_errors"
 
 _Thread_local int tls_int = 4;

@@ -5,6 +5,7 @@
 // CCCC_EXPECT_STDOUT: \[\[nodiscard\]\] int f\(void\);
 // CCCC_REJECT_STDOUT: cccc
 // CCCC_REJECT_STDOUT: __attribute__
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime(attribute("tag"))]] void tag_handler(AttrTarget *t) {
     (void)t;
 }

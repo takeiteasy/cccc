@@ -5,6 +5,7 @@
 // declaration must reach the comptime pass; an explicit prototype in the
 // primary file suffices (so does [[cccc::comptime]] / @shared header routing).
 
+#pragma cccc comptime include <cccc/reflection.h>
 unsigned long strlen(const char *s);
 
 [[cccc::comptime]]

@@ -642,7 +642,8 @@ static bool any_real_include_replayed(VirtualMachine *vm) {
         char *resolved = hashmap_get(&vm->compiler.emit_include_paths, line);
         if (!resolved)
             continue; // not a captured #include line at all
-        if (cc_file_is_cccc_only(vm, resolved))
+        if (cc_file_is_cccc_only(vm, resolved) ||
+            cc_name_is_cccc_header(resolved))
             continue;
         if (path_basename_is(resolved, "setjmp.h"))
             continue;
@@ -651,12 +652,14 @@ static bool any_real_include_replayed(VirtualMachine *vm) {
     return false;
 }
 
-// A captured `#include` of a cccc-only header (stdbit.h, uchar.h, ...) names a
-// file the host compiler cannot find, so --lowered never replays it.
+// A captured `#include` of a cccc-only header (stdbit.h, uchar.h, ...) or of
+// one of the tool's own comptime headers names a file the host compiler cannot
+// find, so it is never replayed.
 static bool replay_is_cccc_only_include(VirtualMachine *vm,
                                         const char     *source) {
     char *resolved = hashmap_get(&vm->compiler.emit_include_paths, source);
-    return resolved && cc_file_is_cccc_only(vm, resolved);
+    return resolved && (cc_file_is_cccc_only(vm, resolved) ||
+                        cc_name_is_cccc_header(resolved));
 }
 
 // a native build replays a header's `#include` once, so a header's `static` objects
@@ -6311,7 +6314,8 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
             if (chosen_idx != i)
                 continue;
         }
-        if (resolved && cc_file_is_cccc_only(vm, resolved)) {
+        if (resolved && (cc_file_is_cccc_only(vm, resolved) ||
+                         cc_name_is_cccc_header(resolved))) {
             continue;
         }
         // setjmp.h is *owned* (VM-specific jmp_buf ABI), not

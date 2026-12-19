@@ -1,5 +1,6 @@
 // explicit pragma macro calls at file scope.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *generate_answer(void) {
     Type *int_ty = GetType("int");

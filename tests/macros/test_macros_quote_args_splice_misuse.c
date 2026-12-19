@@ -3,6 +3,7 @@
 // (rather than as a direct top-level argument) must produce a compile-time
 // error.
 
+#pragma cccc comptime include <cccc/reflection.h>
 #include "stdarg.h"
 
 int sum_ints(int count, ...) {

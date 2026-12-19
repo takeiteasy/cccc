@@ -60,6 +60,7 @@ Generated functions are `Obj *` values. Create the object, add parameters,
 build a body, and install the body.
 
 ```c
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void generate_is_even(void) {
     Type *int_ty = GetType("int");
@@ -112,6 +113,7 @@ size the type to match the data length; the codegen copies exactly `ty->size`
 bytes from the init data.
 
 ```c
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void embed_version(void) {
     Type *char_ty = GetType("char");

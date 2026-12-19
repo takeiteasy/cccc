@@ -1,4 +1,5 @@
 // CCCC_FLAGS: --comptime-allow=fs
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc comptime begin
 #include <stdio.h>
 #include <stdlib.h>

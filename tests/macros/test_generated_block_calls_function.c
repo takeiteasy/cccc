@@ -1,5 +1,6 @@
 // A block a file-scope call generates can call a function of the program.
 
+#pragma cccc comptime include <cccc/reflection.h>
 int base(void) {
     return 40;
 }

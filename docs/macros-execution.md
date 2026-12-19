@@ -74,6 +74,7 @@ Comptime code can call an ordinary function declared in a header, provided its d
 ```
 
 ```c
+#pragma cccc comptime include <cccc/reflection.h>
 /* main.c */
 #pragma cccc comptime begin
 #include "helper.h"

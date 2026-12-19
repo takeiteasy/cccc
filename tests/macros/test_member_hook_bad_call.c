@@ -1,5 +1,6 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDERR: too many arguments
+#pragma cccc comptime include <cccc/reflection.h>
 struct @vhooks V {
     float x;
 };

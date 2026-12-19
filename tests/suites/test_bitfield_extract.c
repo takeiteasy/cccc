@@ -3,6 +3,7 @@
 // Bit-field reads, writes and source-level shift-and-mask extracts, each
 // against a known value or the same operation with the count in a variable.
 
+#include <cccc/testing.h>
 typedef struct {
     unsigned a : 3;
     int      b : 5;

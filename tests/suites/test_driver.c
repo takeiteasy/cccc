@@ -1,6 +1,8 @@
 // CCCC_FLAGS: --testing --comptime-allow=fs,process
 // Comptime code compiles and runs other programs through <cccc/driver.h>.
 
+#include <cccc/testing.h>
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc comptime include <cccc/driver.h>
 #pragma cccc comptime include <stdio.h>
 #pragma cccc comptime include <string.h>

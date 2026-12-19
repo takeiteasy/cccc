@@ -4,6 +4,7 @@
 // CCCC_EXPECT_STDERR: warning:.*unclosed #pragma cccc comptime
 // begin.*\[-Wcomptime-block-leak\]
 
+#pragma cccc comptime include <cccc/reflection.h>
 #include "comptime_block_leak.h"
 
 [[cccc::comptime]]

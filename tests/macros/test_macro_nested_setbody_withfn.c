@@ -6,6 +6,7 @@
 // runs, so no locals are left stranded on main's list and the new
 // diagnostic must not fire.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *gen(void) {
     Obj *fn = MakeFunction("helper", GetType("int"));

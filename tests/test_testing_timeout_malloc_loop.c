@@ -4,6 +4,7 @@
 // CCCC_EXPECT_STDERR: ^ok 2 - after
 // A test timing out in a loop of host stdio calls (which allocate and take
 // stdio locks) stops between instructions, so the next test still uses stdio.
+#include <cccc/testing.h>
 #include <assert.h>
 #include <stdio.h>
 

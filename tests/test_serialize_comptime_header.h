@@ -10,6 +10,7 @@
 // there was previously no equivalent marking for this attribute form.
 #ifndef TEST_SERIALIZE_COMPTIME_HEADER_1048_H
 #define TEST_SERIALIZE_COMPTIME_HEADER_1048_H
+#pragma cccc comptime include <cccc/reflection.h>
 
 typedef int (*plan_fn_1048)(int);
 

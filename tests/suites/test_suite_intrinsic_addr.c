@@ -1,6 +1,7 @@
 // CCCC_FLAGS: --testing
 // Addresses of functions the VM lowers to opcodes: signal, raise, longjmp, dl*.
 
+#include <cccc/testing.h>
 #pragma cccc suite begin "intrinsic_addr"
 #include <dlfcn.h>
 #include <setjmp.h>

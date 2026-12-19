@@ -3,6 +3,7 @@
 // -m shape assertion alone can't see the execution-level failure this ticket
 // was about (every local in the generated body aliased frame offset 0, so the
 // block's own descriptor got clobbered and CALLI jumped to a raw host address)
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void gen(void) {
     Obj *fn = MakeFunction("use_block", GetType("int"));

@@ -9,6 +9,7 @@
 //
 // Expected return: 42
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 int is_odd(int n);
 

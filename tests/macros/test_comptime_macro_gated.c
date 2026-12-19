@@ -1,4 +1,5 @@
 // A #define from a plain #include is visible to comptime function bodies.
+#pragma cccc comptime include <cccc/reflection.h>
 #include "comptime_macro_header.h"
 
 [[cccc::comptime]]

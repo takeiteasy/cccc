@@ -4,6 +4,7 @@
 // members of them (and of compound literals) do; calls, casts, commas and
 // arithmetic do not.
 
+#include <cccc/testing.h>
 #pragma cccc suite begin "lvalue_predicate"
 
 struct LP {

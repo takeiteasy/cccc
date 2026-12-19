@@ -2,6 +2,7 @@
 // CCCC_EXPECT_STDERR: reader 'late' is not defined
 // A reader applies from its registration on.
 
+#pragma cccc comptime include <cccc/reflection.h>
 int early = late`x`;
 
 [[cccc::comptime(reader("late"))]]

@@ -3,6 +3,7 @@
 // Builtin names come back as writable VM copies, and builtins work with FFI off.
 
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *name_len(void) {
     Type *t = GetType("int");

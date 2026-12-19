@@ -1,4 +1,5 @@
 // A custom attribute after a plain declarator reaches only that declarator.
+#pragma cccc comptime include <cccc/reflection.h>
 #include <string.h>
 
 int marked_count;

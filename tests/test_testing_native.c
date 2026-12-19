@@ -5,6 +5,7 @@
 // through both --testing (VM) and --testing=native; both backends must
 // agree.
 
+#include <cccc/testing.h>
 #include <stdlib.h>
 
 [[cccc::test(return = 42)]]

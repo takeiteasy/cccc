@@ -9,6 +9,7 @@
 // step, so the step counter reads [1/1], and it never emits `-MMD`/`-MF`
 // (not cccc flags).
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     BuildTarget *app = CcccExecutable(ctx, "cccc_dryrun_app");

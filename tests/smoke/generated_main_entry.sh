@@ -3,6 +3,7 @@
 . "$(dirname "$0")/lib.sh"
 
 cat >gen_main.c <<'EOS'
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void gen_program(void) {
     Obj *m = MakeFunction("main", GetType("int"));

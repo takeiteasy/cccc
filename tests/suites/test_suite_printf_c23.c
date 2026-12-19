@@ -17,6 +17,7 @@
 // does. Permanent platform gap, same disposition as reallocarray
 // and the fmaximum family -- see native.md.
 
+#include <cccc/testing.h>
 #include <stdio.h>
 #include <stdarg.h>
 #include <string.h>

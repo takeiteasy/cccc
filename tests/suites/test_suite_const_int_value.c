@@ -2,6 +2,8 @@
 // Suite: ConstIntValue reads integer attribute and macro arguments, run on the
 // VM and under -c=native.
 
+#include <cccc/testing.h>
+#pragma cccc comptime include <cccc/reflection.h>
 enum { N = 4 };
 
 [[cccc::comptime(attribute("weight"))]] void define_weight(AttrTarget *target,

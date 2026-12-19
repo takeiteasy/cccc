@@ -1914,8 +1914,7 @@ Node *__builtin_ast_string_literal(const char *str) {
 // names reflection.h's Memcpy/Strlen/Strcmp macros can resolve
 // to, and the real host header that declares each. reflection.h itself
 // #includes <string.h> (so these macros work without the TU writing its own
-// #include); compile_macro_program()'s implicit_reflection_tokens() call
-// parses that #include for real, leaving a genuine Obj in scope whose token
+// #include); the comptime pass parses that #include for real, leaving a genuine Obj in scope whose token
 // names CCCC's own bundled include/string.h -- never a captured user
 // #include, so auto-capture has nothing to replay for it. var_ref_lookup()
 // below registers it centrally (vm->compiler.synth_libc_decls, emitted by

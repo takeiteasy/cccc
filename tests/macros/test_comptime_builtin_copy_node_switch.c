@@ -1,4 +1,5 @@
 // A copied switch dispatches to its own cases, range, default and fallthrough.
+#pragma cccc comptime include <cccc/reflection.h>
 int g, v;
 
 [[cccc::comptime]]

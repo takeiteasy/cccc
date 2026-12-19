@@ -3,6 +3,7 @@
 // the ones inside the for-header's parens must not trip multi-statement
 // detection on their own, and the real top-level ';'s must still be kept.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void gen_sum_upto(void) {
     Type *int_ty = GetType("int");

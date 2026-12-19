@@ -2,6 +2,7 @@
 . "$(dirname "$0")/lib.sh"
 
 cat >build.c <<'EOS'
+#include <cccc/building.h>
 @build("default")
 BuildTarget *one(Builder *b) { return RunCustom(b, "one", "echo ran-one"); }
 @build
@@ -25,9 +26,11 @@ expect_fail "$CCCC" build build.c -j0
 
 # TestStep runs `cccc --testing` per file under an aggregate target.
 cat >suite.c <<'EOS'
+#include <cccc/testing.h>
 [[cccc::test(return = 42)]] int t_pass(void) { return 42; }
 EOS
 cat >gate.c <<'EOS'
+#include <cccc/building.h>
 @build("default")
 BuildTarget *gate(Builder *b) { return TestStep(b, "tests", "suite.c", ""); }
 EOS

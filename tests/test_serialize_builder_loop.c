@@ -10,6 +10,7 @@
 // round trip for this composition lives in
 // tests/macros/test_macros_builder_loop_withloop.c.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void gen(void) {
     GlobalVar("i", GetType("int"));

@@ -7,6 +7,7 @@
 // the point via exit code: if the right side ran unconditionally, the build
 // would report failure instead of success here.
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     BuildTarget *step = RunCustom(ctx, "ortest", "true || false");

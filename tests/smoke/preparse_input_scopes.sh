@@ -5,6 +5,7 @@
 
 # A type a call makes is not visible in another input.
 cat >g.c <<'EOS'
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]] void gen_g(void) { MakeTypedef("MyInt", GetType("int")); }
 gen_g();
 int from_h(void);
@@ -22,6 +23,7 @@ grep -q "MyInt" err.txt || fail "MyInt not reported: $(cat err.txt)"
 
 # A generated function is declared in the input whose call made it only.
 cat >k.c <<'EOS'
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]] void gen_k(void) {
     Obj *fn = MakeFunction("made_in_k", GetType("int"));
     FnSetBody(fn, MakeReturn(MakeIntLiteral(40)));
@@ -45,6 +47,7 @@ expect_exit 42 "$CCCC" run k.c l_proto.c
 # A generated signature naming the generator's own typedef is not prepended to
 # an input that cannot spell it.
 cat >m.c <<'EOS'
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]] void gen_m(void) {
     Type *t = MakeTypedef("MyLong", GetType("long"));
     Obj *fn = MakeFunction("make_m", t);
@@ -62,6 +65,7 @@ expect_exit 42 "$CCCC" run m.c n.c
 # Both inputs generate `helper`.
 for x in p q; do
     {
+        echo '#pragma cccc comptime include <cccc/reflection.h>'
         echo "[[cccc::comptime]] void gen_$x(void) {"
         echo '    Obj *fn = MakeFunction("helper", GetType("int"));'
         [ $x = p ] && echo '    FnSetBody(fn, MakeReturn(MakeIntLiteral(40)));'
@@ -80,6 +84,7 @@ grep -q "redefinition of 'helper'" err.txt ||
 # Two external globals of one name are a link error as well.
 for x in p q; do
     cat >dupg_$x.c <<EOS
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]] void gen_$x(void) { GlobalVar("counter", GetType("int")); }
 gen_$x();
 EOS
@@ -91,6 +96,7 @@ grep -q "redefinition of 'counter'" err.txt ||
 
 # One input cannot generate a name twice.
 cat >twice.c <<'EOS'
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]] void gen1(void) { MakeFunction("dup", GetType("int")); }
 [[cccc::comptime]] void gen2(void) { MakeFunction("dup", GetType("int")); }
 gen1();
@@ -101,6 +107,7 @@ expect_fail "$CCCC" run twice.c
 grep -q "expected unique generated function name" err.txt ||
     fail "no same-input duplicate error: $(cat err.txt)"
 cat >twiceg.c <<'EOS'
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]] void gen1(void) { GlobalVar("g", GetType("int")); }
 [[cccc::comptime]] void gen2(void) { GlobalVar("g", GetType("int")); }
 gen1();
@@ -113,6 +120,7 @@ grep -q "expected unique generated global name" err.txt ||
 
 # A generated static is private to the input whose call made it.
 cat >s_one.c <<'EOS'
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]] void gen(void) {
     Obj *fn = MakeFunction("helper", GetType("int"));
     FnSetStatic(fn, true);
@@ -126,6 +134,7 @@ for x in p q; do
     v=40
     [ $x = q ] && v=2
     cat >st_$x.c <<EOS
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]] void gen_$x(void) {
     Obj *fn = MakeFunction("helper", GetType("int"));
     FnSetStatic(fn, true);
@@ -144,6 +153,7 @@ expect_exit 80 ./st_out
 
 # An external generated function and a static one of the same name.
 cat >mx_p.c <<'EOS'
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]] void gen_p(void) {
     Obj *fn = MakeFunction("helper", GetType("int"));
     FnSetBody(fn, MakeReturn(MakeIntLiteral(40)));
@@ -153,6 +163,7 @@ int from_q(void);
 int main(void) { return helper() + from_q(); }
 EOS
 cat >mx_q.c <<'EOS'
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]] void gen_q(void) {
     Obj *fn = MakeFunction("helper", GetType("int"));
     FnSetStatic(fn, true);
@@ -173,6 +184,7 @@ cat >fn_h.h <<'EOS'
 int twice(int);
 EOS
 cat >fn_a.c <<'EOS'
+#pragma cccc comptime include <cccc/reflection.h>
 #include "fn_h.h"
 [[cccc::comptime]] void gen_fa(void) {
     Obj *fn = MakeFunction("fa", GetType("int"));
@@ -184,6 +196,7 @@ int twice(int x) { return x + x; }
 int main(void) { return fa() + fb() + 2 - 40; }
 EOS
 cat >fn_b.c <<'EOS'
+#pragma cccc comptime include <cccc/reflection.h>
 #include "fn_h.h"
 [[cccc::comptime]] void gen_fb(void) {
     Obj *fn = MakeFunction("fb", GetType("int"));
@@ -199,6 +212,7 @@ expect_exit 42 ./fn_out
 # Expansion lists every input's globals once, a generated one among them, and a
 # global one input's call names is the one another defines.
 cat >ls_p.c <<'EOS'
+#pragma cccc comptime include <cccc/reflection.h>
 int shared = 40;
 [[cccc::comptime]] void gen_p(void) {
     Obj *fn = MakeFunction("one", GetType("int"));
@@ -220,6 +234,7 @@ int two(void);
 int main(void) { return once() ? one() + two() - 40 : 1; }
 EOS
 cat >ls_q.c <<'EOS'
+#pragma cccc comptime include <cccc/reflection.h>
 extern int shared;
 [[cccc::comptime]] void gen_q(void) {
     Obj *fn = MakeFunction("two", GetType("int"));
@@ -233,6 +248,7 @@ expect_exit 42 ./ls_out
 
 # A call binds to its own input's static, and cannot name another's.
 cat >sg_p.c <<'EOS'
+#pragma cccc comptime include <cccc/reflection.h>
 static int s = 1;
 static int only_p = 5;
 [[cccc::comptime]] void gen_p(void) {
@@ -244,6 +260,7 @@ int get_q(void);
 int main(void) { s = 40; return get_p() + get_q(); }
 EOS
 cat >sg_q.c <<'EOS'
+#pragma cccc comptime include <cccc/reflection.h>
 static int s = 2;
 [[cccc::comptime]] void gen_q(void) {
     Obj *fn = MakeFunction("get_q", GetType("int"));
@@ -255,6 +272,7 @@ expect_exit 42 "$CCCC" run sg_p.c sg_q.c
 expect_exit 0 "$CCCC" -o sg_out sg_p.c sg_q.c
 expect_exit 42 ./sg_out
 cat >sg_bad.c <<'EOS'
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]] void gen_q(void) {
     Obj *fn = MakeFunction("get_q", GetType("int"));
     FnSetBody(fn, MakeReturn(MakeVarRef("only_p")));
@@ -268,6 +286,7 @@ grep -q "'only_p' is static or constexpr in another input" err.txt ||
 # Each input binds its own copy of a header's static.
 echo 'static int h = 3;' >sh.h
 cat >sh_p.c <<'EOS'
+#pragma cccc comptime include <cccc/reflection.h>
 #include "sh.h"
 [[cccc::comptime]] void gen_p(void) {
     Obj *fn = MakeFunction("get_p", GetType("int"));
@@ -278,6 +297,7 @@ int other(void);
 int main(void) { h = 4; if (other() != 1) return 1; return get_p() == 4 ? 42 : 2; }
 EOS
 cat >sh_q.c <<'EOS'
+#pragma cccc comptime include <cccc/reflection.h>
 #include "sh.h"
 [[cccc::comptime]] void gen_q(void) {
     Obj *fn = MakeFunction("get_q", GetType("int"));

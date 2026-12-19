@@ -14,6 +14,7 @@
 // these tests need to actually round-trip through the `test_native` pass
 // to be worth anything, so they can't share a file with that gate.
 
+#include <cccc/testing.h>
 #include "stddef.h"
 
 struct Packed1129 {

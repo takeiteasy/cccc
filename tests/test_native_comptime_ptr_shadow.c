@@ -9,6 +9,7 @@
 // the serializer's rename/definition passes already walk. Asserts VM 42 ->
 // native 42, with a sentinel global and distinct per-shadow values so a
 // regression to shared-address aliasing can't coincidentally sum to 42 again
+#pragma cccc comptime include <cccc/reflection.h>
 int sentinel = 99;
 [[cccc::comptime]]
 int a = 7;

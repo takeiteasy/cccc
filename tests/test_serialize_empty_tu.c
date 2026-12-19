@@ -12,6 +12,7 @@
 // stdout ("42") is not asserted here since it interleaves with the
 // serialized output written to the same fd.
 
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc comptime begin
 #include <stdio.h>
 #pragma cccc comptime end

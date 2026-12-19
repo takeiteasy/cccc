@@ -4,6 +4,7 @@
 // AddAttribute is the generic programmatic attribute API.
 // MarkAsTest/MarkAsBuild are convenience shorthands over it.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void gen_add_attr_fns(void) {
     // Direct AddAttribute call with a bare mode attribute

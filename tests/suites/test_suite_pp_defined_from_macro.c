@@ -24,6 +24,7 @@
 
 // --- Minimal repro from the ticket investigation: a function-like macro
 // whose body is a `defined`/`!defined` chain, invoked from #if. ---
+#include <cccc/testing.h>
 #define PP_1319_COMPAT()                                                       \
     defined(PP_1319_UNDEF_A) &&                                                \
         (!defined(PP_1319_UNDEF_B) || (PP_1319_UNDEF_B < 1))

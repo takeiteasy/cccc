@@ -1,5 +1,6 @@
 // Code built by a file-scope call names the runtime unit's globals.
 
+#pragma cccc comptime include <cccc/reflection.h>
 struct Pair {
     int a, b;
 };

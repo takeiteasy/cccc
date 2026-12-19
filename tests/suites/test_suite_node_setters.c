@@ -2,6 +2,8 @@
 // A pass edits a body in place with the node setters and returns NULL; the
 // body is retyped and refreshed as if the pass had returned it.
 
+#include <cccc/testing.h>
+#pragma cccc comptime include <cccc/reflection.h>
 int twice(int x) {
     return x * 2;
 }

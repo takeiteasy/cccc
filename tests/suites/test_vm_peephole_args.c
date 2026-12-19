@@ -3,6 +3,7 @@
 // Each callee here checks every argument, so a definition the caller's
 // peephole dropped by mistake shows up as a wrong value.
 
+#include <cccc/testing.h>
 #include <stdio.h>
 #include <string.h>
 

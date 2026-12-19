@@ -761,6 +761,7 @@ static void test_condition_trailing_tokens(void) {
 
 // A condition's comptime calls expand in the paused frame's scope.
 static void test_condition_comptime(void) {
+    decl("#pragma cccc comptime include <cccc/reflection.h>");
     decl("[[cccc::comptime]] Node *ct_four(void) {"
          " return MakeIntLiteral(4); }");
     decl("[[cccc::comptime]] Node *ct_same(Node *n) { return n; }");

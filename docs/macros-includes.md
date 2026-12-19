@@ -20,6 +20,7 @@ a native build re-emits a plain `#include` line for the downstream compiler; a f
 The header and its types exist only in the comptime unit:
 
 ```c
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc comptime begin
 #include <locale.h>
 #pragma cccc comptime end
@@ -41,6 +42,7 @@ A block cannot nest, and must close in the file that opened it. Declarations ins
 The header is in both:
 
 ```c
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc shared begin
 #include <locale.h>
 #pragma cccc shared end
@@ -66,6 +68,7 @@ Foo *foo_make(void);
 ```
 
 ```c
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc shared begin
 #include "handle.h"
 #pragma cccc shared end

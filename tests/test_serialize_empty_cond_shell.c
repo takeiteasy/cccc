@@ -13,6 +13,7 @@
 // line survives. A live conditional -- see
 // test_serialize_nonempty_cond_shell.c -- is still emitted verbatim.
 
+#pragma cccc comptime include <cccc/reflection.h>
 #ifndef FOO_1263
 #define FOO_1263 1
 #ifndef BAR_1263

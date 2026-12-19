@@ -4,6 +4,7 @@
 // CCCC_EXPECT_STDERR: compile-time macro 'probe' aborted
 
 // The slot after the saved bp is the return address.
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void smash(void) {
     long long  slot = 0;

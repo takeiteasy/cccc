@@ -1,5 +1,6 @@
 // @shared opaque-handle idiom: two distinct opaque types next to a comptime
 // function.
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc shared begin
 #include "fixtures/opaque_handles.h"
 #pragma cccc shared end

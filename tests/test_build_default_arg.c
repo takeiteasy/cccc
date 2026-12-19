@@ -4,6 +4,7 @@
 // A factory is selected by name; @build("default") is the marker for the one
 // a build without a target runs. Dry-run prints the returned target's output.
 
+#include <cccc/building.h>
 @build("default")
 BuildTarget *my_target(Builder *ctx) {
     BuildTarget *t = Executable(ctx, "app");

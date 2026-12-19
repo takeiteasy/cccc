@@ -5,6 +5,7 @@
 // --list prints the names of all [[cccc::build]] factories
 // and exits without invoking build_main.
 
+#include <cccc/building.h>
 [[cccc::build]]
 BuildTarget *make_lib(Builder *ctx) {
     BuildTarget *t = StaticLib(ctx, "mylib");

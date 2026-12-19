@@ -12,7 +12,7 @@
 | Runner | The host C runner (graph, jobs, cache, `RunCustom` shell) stays; its natives register when `<cccc/building.h>` is in use, not by a mode flag |
 | Test-gated builds | `cccc test x.c && cccc build build.c`, or `TestStep(b, name, glob, flags)` inside the build graph |
 | Test mode | Stays in core: negative tests need their record before the function body is parsed, `#pragma cccc suite` state is gone once preprocessing ends, and the native harness is part of the serializer. A library would need early handlers, keyed arguments and marker declarations, which is more core than it removes. A guest-C test runner is a possibility for m2+ |
-| Headers | Still injected by the source scan; explicit includes are [#85](https://github.com/takeiteasy/cccc/issues/85) |
+| Headers | Included explicitly ([#85](https://github.com/takeiteasy/cccc/issues/85)) |
 
 ## Parts
 

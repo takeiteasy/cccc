@@ -5,6 +5,7 @@
 // Adds two linker tokens (-framework, <name>) so no cross-platform issue
 // arises.
 
+#include <cccc/building.h>
 #include <string.h>
 
 int main(int argc, char **argv) {

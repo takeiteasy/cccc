@@ -4,6 +4,7 @@
 // ("unsupported macro relocation to undefined function"). Mirrors the runtime
 // static-initializer path (apply_global_relocations, src/core/codegen_regalloc.c).
 
+#pragma cccc comptime include <cccc/reflection.h>
 unsigned long strlen(const char *s);
 
 [[cccc::comptime]]

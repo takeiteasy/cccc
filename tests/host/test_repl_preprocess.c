@@ -79,6 +79,7 @@ static void test_refused_unit(void) {
 }
 
 static void test_comptime_unit(void) {
+    run("#pragma cccc comptime include <cccc/reflection.h>");
     run("[[cccc::comptime]] Node *ct(void) { return MakeIntLiteral(41); }");
     CHECK(eval("ct() + 1") == 42, "a comptime call");
 }

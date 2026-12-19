@@ -7,6 +7,7 @@
 // time; the point of the test is to keep that guarantee under the new
 // resolution passes.)
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *emit_label(Node *unused) {
     return Quote("{ inner: ; }");

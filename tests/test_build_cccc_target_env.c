@@ -9,6 +9,7 @@
 // shell-script "compiler" that announces itself and delegates to the real
 // cc. Modelled on test_build_set_target_env.
 
+#include <cccc/building.h>
 #include <stdio.h>
 
 int main(int argc, char **argv) {

@@ -4,6 +4,8 @@
 // keep their values between comptime calls and never touch the program's copy.
 // A thread comptime code starts gets a copy of its own.
 
+#include <cccc/testing.h>
+#pragma cccc comptime include <cccc/reflection.h>
 #include <stdlib.h>
 #include <threads.h>
 #include <time.h>

@@ -1,5 +1,6 @@
 // static function-pointer tables inside comptime functions.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 int handler_a(void) {
     return 10;

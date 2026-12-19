@@ -69,6 +69,8 @@ static char *write_file(const char *name, const char *text) {
     FILE *f    = fopen(path, "w");
     CHECK(f != NULL, "write %s", path);
     if (f) {
+        if (strstr(text, "cccc::comptime"))
+            fputs("#pragma cccc comptime include <cccc/reflection.h>\n", f);
         fputs(text, f);
         fclose(f);
     }

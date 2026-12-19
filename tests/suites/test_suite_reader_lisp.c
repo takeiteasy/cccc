@@ -2,6 +2,7 @@
 // examples/ccccl: a Lisp compiled to C by the `lisp` reader.
 // clang-format off: it does not understand backtick text.
 
+#include <cccc/testing.h>
 #include <stdbool.h>
 #include <stdio.h>
 

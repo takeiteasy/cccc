@@ -10,6 +10,7 @@
 // MakeVarRef() node as a $N argument to each gives every splice site its own
 // reference to the identical Obj instead.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void gen(void) {
     GlobalVar("for_cnt", GetType("int"));

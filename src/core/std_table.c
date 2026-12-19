@@ -6,8 +6,8 @@
 // root.
 //
 // Rows are sorted by name: get_std_header() binary-searches them. A tool
-// registers private headers by bare name (cc_register_private_header) for
-// internal injection; user source cannot include them.
+// registers its headers by their public `cccc/...` name
+// (cc_register_private_header); they resolve from disk first, then here.
 
 #include "./embed.h"
 #include "bytecode.h"
@@ -83,7 +83,7 @@ static const StdHeader *find_std_header(const char *name) {
                    std_header_cmp);
 }
 
-#define MAX_PRIVATE_HEADERS 8
+#define MAX_PRIVATE_HEADERS 16
 #define MAX_PRIVATE_TAGS    8
 
 static struct {
@@ -98,9 +98,10 @@ static struct {
 static int private_tag_count;
 
 void cc_register_private_header(const char *name, const char *src) {
-    if (private_header_count < MAX_PRIVATE_HEADERS)
-        private_headers[private_header_count++] =
-            (typeof(private_headers[0])){name, src};
+    if (private_header_count >= MAX_PRIVATE_HEADERS)
+        error("too many private headers (raise MAX_PRIVATE_HEADERS)");
+    private_headers[private_header_count++] =
+        (typeof(private_headers[0])){name, src};
 }
 
 void cc_register_private_tag(const char *tag, bool own_header) {
@@ -118,6 +119,18 @@ const char *get_private_header(const char *name) {
 
 const char *get_private_header_name(int i) {
     return i >= 0 && i < private_header_count ? private_headers[i].name : 0;
+}
+
+// True for a path or key naming one of cccc's own registered headers
+// ("cccc/reflection.h" under any directory or the "<embedded>/" prefix).
+bool cc_name_is_cccc_header(const char *name) {
+    if (!name)
+        return false;
+    for (const char *p = name; *p; p++)
+        if ((p == name || p[-1] == '/') && !strncmp(p, "cccc/", 5) &&
+            get_private_header(p))
+            return true;
+    return false;
 }
 
 bool cc_private_tag(const char *tag, bool *own_header) {

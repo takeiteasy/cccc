@@ -12,6 +12,7 @@
 // a red herring, so it's omitted -- this test isolates the $@N/brace-wrap
 // shape specifically.)
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *gen(Node *acc) {
     Node *s1    = Quote("$1 += 1;", acc);

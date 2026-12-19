@@ -1,6 +1,7 @@
 // CCCC_FLAGS: --testing
 // A \x with no digits is accepted in text the preprocessor drops.
 // clang-format off: it does not lex invalid escapes.
+#include <cccc/testing.h>
 #include <string.h>
 
 #if 0

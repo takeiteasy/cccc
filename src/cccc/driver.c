@@ -79,29 +79,6 @@ int cc_unit_report(VirtualMachine *vm) {
     return 0;
 }
 
-// testing.h/building.h, when the mode or the input's own attributes ask for
-// them, as one declaration list.
-static Token *mode_header_decls(VirtualMachine *vm, const CcUnit *u,
-                                const char *input) {
-    bool wants_test = false, wants_build = false;
-    cc_scan_source_for_mode_attrs(input, &wants_test, &wants_build);
-    Token *decls = NULL;
-    if (u->testing || wants_test)
-        decls = cc_inject_test_header(vm);
-    if (u->building || wants_build) {
-        Token *build_decls = cc_inject_build_header(vm);
-        if (build_decls && decls) {
-            Token *tail = build_decls;
-            while (tail->next && tail->next->kind != TK_EOF)
-                tail = tail->next;
-            tail->next = decls;
-        }
-        if (build_decls)
-            decls = build_decls;
-    }
-    return decls;
-}
-
 int cc_unit_preprocess(VirtualMachine *vm, CcUnit *u) {
     u->tokens = calloc((size_t)u->ninputs, sizeof(Token *));
     vm->compiler.emit_directives_tu_starts =
@@ -112,11 +89,9 @@ int cc_unit_preprocess(VirtualMachine *vm, CcUnit *u) {
             vm->compiler.emit_directives.len;
 
         // Each input is its own translation unit with its own preprocessor
-        // state. The reset also drops the mode headers' macros, so each
-        // input gets the headers again.
+        // state.
         if (i > 0)
             cc_reset_preprocessor_state_for_next_tu(vm);
-        Token *decls = mode_header_decls(vm, u, u->inputs[i]);
 
         vm->compiler.comptime.cur_input = i;
         u->tokens[i]           = cc_preprocess(vm, u->inputs[i]);
@@ -125,14 +100,6 @@ int cc_unit_preprocess(VirtualMachine *vm, CcUnit *u) {
             return 1;
         }
         cc_syntax_end_input(vm, i, u->tokens[i]);
-
-        if (decls) {
-            Token *last = decls;
-            while (last->next && last->next->kind != TK_EOF)
-                last = last->next;
-            last->next   = u->tokens[i];
-            u->tokens[i] = decls;
-        }
     }
     return cc_unit_report(vm);
 }

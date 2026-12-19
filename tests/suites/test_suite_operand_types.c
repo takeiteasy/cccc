@@ -1,5 +1,6 @@
 // CCCC_FLAGS: --testing
 // Suite: operators accept the operand types C allows.
+#include <cccc/testing.h>
 #include <complex.h>
 
 #pragma cccc suite begin "operand_types"

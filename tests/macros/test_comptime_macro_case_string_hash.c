@@ -1,5 +1,6 @@
 // A comptime macro that hashes a string literal is usable in a case label.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *H(Node *s) {
     const char *text = StringLiteralValue(s);

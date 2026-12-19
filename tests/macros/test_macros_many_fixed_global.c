@@ -1,6 +1,7 @@
 // global-generation macros can receive fixed string parameters
 // beyond the first 8.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void gen_ninth(char *a0, char *a1, char *a2, char *a3, char *a4, char *a5,
                char *a6, char *a7, char *a8) {

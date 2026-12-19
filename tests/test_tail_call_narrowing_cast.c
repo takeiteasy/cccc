@@ -27,6 +27,7 @@
 // already normalised to the source type -- see docs/vm.md's tail-call
 // Eligibility list.
 
+#include <cccc/testing.h>
 #include <stddef.h>
 
 // ─── (1) Ticket repro: unsigned char narrowing of an int-returning call ───

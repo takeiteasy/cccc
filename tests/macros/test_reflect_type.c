@@ -1,6 +1,7 @@
 // Test __cccc_reflect(identifier) reflect operator: __cccc_reflect(SomeStruct)
 // yields a Type* Verified by passing it to TypeKind and checking TK_STRUCT.
 
+#pragma cccc comptime include <cccc/reflection.h>
 typedef struct {
     int x;
     int y;

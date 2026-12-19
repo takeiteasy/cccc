@@ -1,6 +1,7 @@
 // CCCC_FLAGS: --testing
 // Suite: return= operands that are names, macros and constant expressions.
 
+#include <cccc/testing.h>
 #include <stddef.h>
 
 #pragma cccc suite begin "return_expr"

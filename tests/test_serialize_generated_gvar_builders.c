@@ -6,6 +6,7 @@
 // CCCC_HOST_CC
 // -c=generated output for file-scope CompoundLiteral/InitArray/InitStruct
 // globals is valid, compilable C.
+#pragma cccc comptime include <cccc/reflection.h>
 struct FPt {
     int x;
     int y;

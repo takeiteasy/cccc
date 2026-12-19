@@ -2,6 +2,7 @@
 //
 // WriteFile: write a string to a file, creating parent directories as needed.
 
+#include <cccc/building.h>
 #include <string.h>
 
 int main(int argc, char **argv) {

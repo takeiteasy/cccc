@@ -1,3 +1,4 @@
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]] struct S {
     int x;
 } f(void);

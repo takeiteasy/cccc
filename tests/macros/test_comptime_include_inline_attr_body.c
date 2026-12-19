@@ -7,6 +7,7 @@
 // desyncing the macro scope stack ("internal error: unbalanced compile-time
 // macro scope stack").
 
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc comptime begin
 #include <locale.h>
 #pragma cccc comptime end

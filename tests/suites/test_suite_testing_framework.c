@@ -5,6 +5,7 @@
 //   test_include_route_test, test_return_assertion, test_return_epsilon,
 //   test_return_struct, test_return_types.
 
+#include <cccc/testing.h>
 #include <stdlib.h>
 
 // [from test_framework.c]

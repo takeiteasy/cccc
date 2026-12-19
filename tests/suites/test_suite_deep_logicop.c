@@ -5,6 +5,7 @@
 // register pressure. At depth 12 (> the 11-entry temp pool) compilation
 // aborted with "out of temporary registers". Fix: reuse dest_reg as the
 // condition scratch, matching the spill-path approach from.
+#include <cccc/testing.h>
 #include <stdbool.h>
 
 // 15-deep && chain (well past the old depth-11 limit)

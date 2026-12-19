@@ -17,6 +17,7 @@
 // tests/suites/test_suite_typesystem.c's own bit_offset>0 coverage, which
 // additionally checks a *global* of the same struct) so this file's own
 // codegen coverage stays isolated from that suite's broader surface.
+#include <cccc/testing.h>
 struct WideBitfieldOffsets1125 {
     _BitInt(128) a : 5;   // bit_offset 0
     _BitInt(128) b : 100; // bit_offset 5 -- straddles into word 1

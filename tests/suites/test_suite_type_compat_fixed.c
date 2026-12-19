@@ -5,6 +5,7 @@
 // return-type cvr qualifiers are dropped; two `aligned(N)` variants meet at
 // the plain type; a cast to an aligned typedef keeps `N`. See docs/types.md.
 
+#include <cccc/testing.h>
 #include <stdint.h>
 
 typedef _Atomic int ai_t;

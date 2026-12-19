@@ -15,6 +15,7 @@
 // Expected return: 42
 // This test verifies that VLAs are properly freed when functions return
 
+#include <cccc/testing.h>
 static int test_vla_in_function() {
     int n = 10;
     int arr[n];

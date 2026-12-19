@@ -2,6 +2,8 @@
 // A member hook builds the call for `v.f(args)` on a type with no member f; the
 // result is typed in the surrounding expression.
 
+#include <cccc/testing.h>
+#pragma cccc comptime include <cccc/reflection.h>
 struct @vhooks V {
     float x, y;
 };

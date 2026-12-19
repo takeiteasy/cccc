@@ -3,6 +3,7 @@
 Comptime code can compile other C programs and run them: in a VM of their own, in a forked child, or as a native executable. Include `<cccc/driver.h>` through a comptime block, and grant `fs` (to compile) and `process` (to run) with [`--comptime-allow`](comptime-policy.md).
 
 ```c
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc comptime include <cccc/driver.h>
 
 [[cccc::comptime]]

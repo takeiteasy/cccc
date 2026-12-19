@@ -1,6 +1,7 @@
 // Test __cccc_reflect(identifier) reflect operator: __cccc_reflect(SomeStruct)
 // as a direct call argument to a comptime macro.
 
+#pragma cccc comptime include <cccc/reflection.h>
 typedef struct {
     float r;
     float g;

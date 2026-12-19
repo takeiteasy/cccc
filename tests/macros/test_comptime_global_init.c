@@ -1,3 +1,4 @@
+#pragma cccc comptime include <cccc/reflection.h>
 #include <string.h>
 // build_macro_context_tokens used to drop every file-scope
 // declaration with a top-level '=' unconditionally, so an initialized

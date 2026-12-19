@@ -5,10 +5,12 @@ cat >plain.c <<'EOS'
 int main(int argc, char **argv) { return argc == 1 ? 42 : 7; }
 EOS
 cat >suite.c <<'EOS'
+#include <cccc/testing.h>
 [[cccc::test(return = 42)]] int t_pass(void) { return 42; }
 int main(void) { return 0; }
 EOS
 cat >fail.c <<'EOS'
+#include <cccc/testing.h>
 [[cccc::test(return = 999)]] int t_fail(void) { return 1; }
 int main(void) { return 0; }
 EOS
@@ -53,6 +55,7 @@ expect_fail "$CCCC" test suite.c
 # --testing with another mode gates it: the suite runs first and a failure
 # stops the mode before it starts.
 cat >guard.c <<'EOS'
+#include <cccc/testing.h>
 #include <stdio.h>
 [[cccc::test(return = 42)]] int t_pass(void) { return 42; }
 int main(void) { puts("main ran"); return 42; }
@@ -68,6 +71,8 @@ rm -f gated
 expect_exit 1 "$CCCC" --testing guardfail.c -o gated
 [ -e gated ] && fail "--testing -o: built after a failing test"
 cat >gated_build.c <<'EOS'
+#include <cccc/building.h>
+#include <cccc/testing.h>
 [[cccc::test(return = 42)]] int t_pass(void) { return 42; }
 @build("default")
 BuildTarget *one(Builder *b) { return RunCustom(b, "one", "echo ran-one"); }

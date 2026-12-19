@@ -1,4 +1,5 @@
 // A program with its own size_t typedef is not given a synthesized <stddef.h>.
+#pragma cccc comptime include <cccc/reflection.h>
 typedef unsigned long size_t;
 
 [[cccc::comptime]]

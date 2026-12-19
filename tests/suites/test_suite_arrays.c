@@ -12,6 +12,7 @@
 
 // Test 1: Array parameter decays to pointer
 
+#include <cccc/testing.h>
 static int sum_array(int arr[], int len) {
     int sum = 0;
     int i   = 0;

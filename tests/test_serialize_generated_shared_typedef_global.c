@@ -3,6 +3,7 @@
 // CCCC_HOST_CC: -Itests
 // -c=generated output places the shared header include ahead of the global that
 // uses its typedef.
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc shared begin
 #include "fixtures/shared_typedef.h"
 #pragma cccc shared end

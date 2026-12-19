@@ -2,6 +2,7 @@
 // #define TK_FLOAT 154) must not corrupt reflection.h's TypeKind enum.
 // implicit_reflection_tokens() now snapshots and clears the user macro table
 // before preprocessing reflection.h, so user TK_* macros cannot interfere.
+#pragma cccc comptime include <cccc/reflection.h>
 #define TK_VOID   100
 #define TK_BOOL   101
 #define TK_CHAR   102

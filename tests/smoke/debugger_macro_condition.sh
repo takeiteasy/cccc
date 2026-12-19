@@ -2,6 +2,7 @@
 . "$(dirname "$0")/lib.sh"
 
 cat >prog.c <<'C'
+#pragma cccc comptime include <cccc/reflection.h>
 #include <stdio.h>
 #define THREE 3
 #define SQ(x) ((x) * (x))
@@ -17,9 +18,9 @@ int main(void) {
 }
 C
 
-# expect_stop COND I: `break 9 if COND` first stops with i == I.
+# expect_stop COND I: `break 10 if COND` first stops with i == I.
 expect_stop() {
-    printf '%s\n' "break 9 if $1" continue 'print i' continue >session
+    printf '%s\n' "break 10 if $1" continue 'print i' continue >session
     "$CCCC" debug prog.c <session >out.txt 2>err.txt || {
         cat out.txt err.txt >&2
         fail "'$1': -g exited $?"
@@ -45,10 +46,10 @@ expect_return() {
         fail "return THREE after '$*' exited $got"
     }
 }
-expect_return 'break 9' continue
+expect_return 'break 10' continue
 
 # A directive in a condition fails it and leaves the macros alone.
-expect_return 'break 9 if #define THREE 5' 'break 11' continue
+expect_return 'break 10 if #define THREE 5' 'break 12' continue
 grep -q 'failed to compile' out.txt || fail "the directive compiled"
 
 # A condition sees its own file's macros, not the last file's.
@@ -58,7 +59,7 @@ int other(void) { return 0; }
 C
 sed 's/^int main/int other(void);\nint main/; s/return 0;/return other();/' \
     prog.c >two.c
-printf '%s\n' 'break 10 if i == THREE' continue 'print i' continue >session
+printf '%s\n' 'break 11 if i == THREE' continue 'print i' continue >session
 "$CCCC" debug two.c other.c <session >out.txt 2>err.txt || {
     cat out.txt err.txt >&2
     fail "two files: -g exited $?"

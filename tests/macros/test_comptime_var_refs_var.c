@@ -1,6 +1,7 @@
 // comptime variable initializer references another comptime
 // variable (cross-var reference, evaluated in declaration order).
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 int compute_base(void) {
     return 7;

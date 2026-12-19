@@ -1,6 +1,7 @@
 // CCCC_FLAGS: build
 // comptime macros work inside [[cccc::build]] functions.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 int ct_add(int a, int b) {
     return a + b;

@@ -26,6 +26,7 @@
 // would instead document non-TCO two-deep-chain behaviour, which is already
 // covered by test_builtin_return_address.c.
 
+#include <cccc/testing.h>
 #include <stddef.h>
 #include <string.h>
 

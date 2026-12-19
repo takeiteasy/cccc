@@ -1,4 +1,5 @@
 // Copied loops, gotos and switches spliced into a cleanup scope run the cleanup once.
+#pragma cccc comptime include <cccc/reflection.h>
 int g, v, cnt;
 void bump(int *p) { (void)p; cnt++; }
 

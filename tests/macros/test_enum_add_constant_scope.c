@@ -18,6 +18,7 @@
 // get read back). Must pass both under the plain VM run and under
 // --native.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *make_enum(void) {
     Type *e = MakeEnum("Signal1155");

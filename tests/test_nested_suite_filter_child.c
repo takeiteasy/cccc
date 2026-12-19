@@ -10,6 +10,7 @@
 // match a suite named "outerspace".
 // (See test_nested_suite_prefix_guard.c for that case.)
 
+#include <cccc/testing.h>
 #pragma cccc suite begin "outer"
 
 [[cccc::test]]

@@ -10,6 +10,7 @@
 // With --test-suite=outer the filter should include "outer" and "outer/inner"
 // but exclude "unrelated".
 
+#include <cccc/testing.h>
 #pragma cccc suite begin "outer"
 
 [[cccc::test]]

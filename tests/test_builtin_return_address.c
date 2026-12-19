@@ -22,6 +22,7 @@
 // walking. This file's tests are unaffected by that (no tail-position helper
 // chain), so it keeps full opt-level coverage.
 
+#include <cccc/testing.h>
 #include <stddef.h>
 
 // Single-depth helpers ─────────────────────────────────────────────────────

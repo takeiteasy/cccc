@@ -2,6 +2,7 @@
 // A file-scope generation sees the operators written above it, whether the
 // generated code spells the operator or calls its function.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::operator("<+>", infix, same("+"))]]
 static int add(int a, int b) { return a + b; }
 

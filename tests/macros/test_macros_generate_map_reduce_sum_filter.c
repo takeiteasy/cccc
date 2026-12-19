@@ -1,6 +1,7 @@
 // GenerateSum/GenerateMap/GenerateReduce/GenerateFilter
 // FP-style array generators for a scalar element type (int).
 
+#pragma cccc comptime include <cccc/reflection.h>
 #include <stdbool.h>
 #include <stddef.h>
 

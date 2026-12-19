@@ -7,6 +7,7 @@
  * expression even when the node is a statement, so each statement hole needs
  * its own `;` in the template.
  */
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc shared begin
 #include "ccccl_rt.h"
 #pragma cccc shared end

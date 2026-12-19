@@ -1,3 +1,4 @@
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc comptime begin
 #include <dlfcn.h>
 #pragma cccc comptime end

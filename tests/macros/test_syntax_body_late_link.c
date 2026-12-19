@@ -1,3 +1,4 @@
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime(syntax("forty"))]]
 Token *forty(TokCursor *c) {
     return `40`;

@@ -3,6 +3,7 @@
 // global variable initializer no longer crashes with SIGSEGV; it now produces
 // a clean compile error (global initializers require compile-time constants,
 // not macro-expanded values).
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 int ct_sum(int a, int b) {
     return a + b;

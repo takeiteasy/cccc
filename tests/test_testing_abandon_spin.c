@@ -3,6 +3,7 @@
 // CCCC_EXPECT_STDERR: ^ok 2 - after
 // A worker released to spin as its test fails is stopped: it neither holds
 // the GIL against later tests nor keeps running during them.
+#include <cccc/testing.h>
 #include <threads.h>
 #include <time.h>
 

@@ -1,5 +1,6 @@
 // OffsetofChain for (possibly nested) member chains.
 
+#pragma cccc comptime include <cccc/reflection.h>
 #include <stddef.h>
 
 struct Inner {

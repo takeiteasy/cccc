@@ -9,6 +9,7 @@
 // the gap only shows up before the runtime TU itself has been parsed, when
 // every name a comptime body references must come through the index.
 
+#pragma cccc comptime include <cccc/reflection.h>
 int gx = 1;
 
 void bump10(void) { gx += 10; }

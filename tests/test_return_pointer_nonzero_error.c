@@ -2,6 +2,7 @@
 // CCCC_FLAGS: --testing
 // CCCC_EXPECT_STDERR: only a null pointer can be asserted for a pointer
 
+#include <cccc/testing.h>
 int *address(void);
 
 [[cccc::test(return = 5)]]

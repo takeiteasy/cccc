@@ -4,6 +4,7 @@
 // exercises the fact that the fix routes unbraced multi-statement templates
 // through the same braced/compound_stmt path as an explicit "{ ... }".
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void gen_next(void) {
     Type *int_ty = GetType("int");

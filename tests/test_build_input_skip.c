@@ -8,6 +8,7 @@
 // does not exist yet); an immediately following second Build() call on the
 // same target must be skipped.
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     WriteFile(ctx, "build/test_input_skip_src/in.txt", "hello\n");

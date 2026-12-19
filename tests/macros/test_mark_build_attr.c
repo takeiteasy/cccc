@@ -3,6 +3,8 @@
 // MarkAsBuild registers a programmatically generated function as a @build
 // factory.
 
+#include <cccc/building.h>
+#pragma cccc comptime include <cccc/reflection.h>
 BuildTarget *__builtin_build_executable(Builder *ctx, const char *name);
 
 [[cccc::comptime]]

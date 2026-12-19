@@ -2479,6 +2479,7 @@ File *new_file(VirtualMachine *vm, const char *name, int file_no, char *contents
     file->display_name = name;
     file->file_no      = file_no;
     file->contents     = contents;
+    file->is_cccc_api  = cc_name_is_cccc_header(name);
     return file;
 }
 

@@ -3,6 +3,7 @@
 // CCCC_FLAGS: --testing
 // CCCC_EXPECT_STDERR: stray #pragma cccc suite end without matching begin
 
+#include <cccc/testing.h>
 [[cccc::test]]
 void test_dummy(void) {}
 

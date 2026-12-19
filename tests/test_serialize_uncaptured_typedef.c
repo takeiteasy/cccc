@@ -10,6 +10,7 @@
 // (test_serialize_shared_typedef.c) exercises, cc_serialize_program
 // now fails loudly (find_generated_uncaptured_typedef, serialize_type.c)
 // instead of silently writing C the host compiler will reject.
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc comptime begin
 #include "test_serialize_shared_typedef.h"
 #pragma cccc comptime end

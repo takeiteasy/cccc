@@ -1,5 +1,6 @@
 // Generated switch cases, struct fields, enum constants and block statements.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *make_scoped_switch(void) {
     Type *int_ty = GetType("int");

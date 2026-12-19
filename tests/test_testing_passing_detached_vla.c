@@ -4,6 +4,7 @@
 // CCCC_EXPECT_STDERR: ^ok 3 - vla_after_worker_ends
 // A worker that ends while later tests run VLA code does not unbalance the
 // heap-reclaim marks.
+#include <cccc/testing.h>
 #include <threads.h>
 #include <time.h>
 

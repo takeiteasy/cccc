@@ -1,4 +1,5 @@
 // A generated function returning long long agrees with a later prototype.
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]] void gen(void) {
     Obj *fn = MakeFunction("big", GetType("unsigned long long"));
     FnAddParam(fn, "x", GetType("double"));

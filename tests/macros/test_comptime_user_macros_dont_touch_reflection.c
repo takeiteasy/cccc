@@ -1,5 +1,6 @@
 // User macros named like the comptime API do not expand inside reflection.h:
 // the typedef names, the enum constants and its own wrapper macros survive.
+#pragma cccc comptime include <cccc/reflection.h>
 #define Obj      long
 #define Type     X
 #define Member   Y

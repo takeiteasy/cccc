@@ -3,6 +3,7 @@
 // CCCC_EXPECT_STDERR: ^not ok 1 - in_comparator
 // An Assert inside a qsort comparator fails its test without breaking later
 // ones.
+#include <cccc/testing.h>
 #include <stdlib.h>
 
 static int cmp(const void *a, const void *b) {

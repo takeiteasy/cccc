@@ -2,6 +2,7 @@
 // CCCC_EXPECT_STDERR: redefinition of base
 // A generated definition of a function the program defines is a redefinition.
 
+#pragma cccc comptime include <cccc/reflection.h>
 int base(void) {
     return 1;
 }

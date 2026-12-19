@@ -3,6 +3,7 @@
 // itself trigger a nested splice of "B894" (a pointer member), which loops
 // back to "A894" -- the CD_IN_PROGRESS cycle guard must let this terminate
 // rather than recursing forever.
+#pragma cccc comptime include <cccc/reflection.h>
 #include "comptime_decl_index_cycle.h"
 
 [[cccc::comptime]]

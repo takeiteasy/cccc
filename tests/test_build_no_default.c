@@ -4,6 +4,7 @@
 // Negative test: with several @build factories and none marked default, a
 // build that names no target is an error that lists the factories.
 
+#include <cccc/building.h>
 @build
 BuildTarget *build_a(Builder *ctx) {
     return Executable(ctx, "a");

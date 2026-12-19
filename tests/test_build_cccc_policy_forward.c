@@ -5,6 +5,7 @@
 // comptime code can run a command here and not when the build was given no
 // grant. It also never reads a project config file.
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     BuildTarget *app = CcccExecutable(ctx, "cccc_policy_forward_app");

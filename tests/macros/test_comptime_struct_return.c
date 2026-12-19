@@ -3,6 +3,7 @@
 // RETBUF pool backing by-value aggregate returns must be allocated for the
 // comptime pass, not just for gen()/cc_repl_compile_new().
 
+#pragma cccc comptime include <cccc/reflection.h>
 typedef struct { int a, b; } S;
 
 [[cccc::comptime]]

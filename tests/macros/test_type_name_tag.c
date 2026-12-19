@@ -16,6 +16,7 @@
 // variable *before* the comptime function below queries its name -- this
 // is exactly the sequence that clobbers ty->name in the pre-fix code.
 
+#pragma cccc comptime include <cccc/reflection.h>
 #include <string.h>
 
 struct Point {

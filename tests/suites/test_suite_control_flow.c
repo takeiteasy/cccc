@@ -8,6 +8,7 @@
 // test_switch_codegen_optimized, test_switch_debug, test_switch_dense_100,
 // test_switch_edge, test_switch_minimal, test_switch_nobreak
 
+#include <cccc/testing.h>
 #include <stdio.h>
 #include <string.h>
 #include <setjmp.h>

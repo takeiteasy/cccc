@@ -2,6 +2,7 @@
 // CCCC_FLAGS: --testing=native
 // CCCC_EXPECT_STDERR: 'struct Q' does not match the function's return type
 
+#include <cccc/testing.h>
 struct P {
     int x;
 };

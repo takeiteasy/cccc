@@ -7,6 +7,7 @@
 // of forwarded() -- still fails, now with a diagnostic that names the two
 // ways to make the body reachable instead of the bare "undefined function
 // in macro bytecode".
+#pragma cccc comptime include <cccc/reflection.h>
 int needs_link(int n);
 
 int forwarded(int n) {

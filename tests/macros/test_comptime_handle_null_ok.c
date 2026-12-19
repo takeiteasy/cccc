@@ -1,4 +1,5 @@
 // A NULL handle and handles the compiler returned are accepted.
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *probe(void) {
     Node *items[2] = {MakeIntLiteral(40), MakeIntLiteral(2)};

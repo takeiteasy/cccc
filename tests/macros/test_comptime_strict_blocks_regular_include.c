@@ -3,6 +3,7 @@
 // struct lconv from <locale.h> must be unavailable inside the comptime function
 // unless the include is inside a comptime or shared block.
 
+#pragma cccc comptime include <cccc/reflection.h>
 #include <locale.h>
 
 [[cccc::comptime]]

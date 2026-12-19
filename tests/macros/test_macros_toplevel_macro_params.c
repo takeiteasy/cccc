@@ -1,5 +1,6 @@
 // file-scope macro call publishes generated parameters.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *generate_add(void) {
     Type *int_ty = GetType("int");

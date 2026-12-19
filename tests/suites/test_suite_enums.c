@@ -3,6 +3,7 @@
 // Source tests: test_c23_enum, test_enum_advanced, test_enum_demo,
 // test_enum_simple, test_enum_sizeof, test_enum_switch
 
+#include <cccc/testing.h>
 #include <stdint.h>
 
 // [from test_c23_enum]

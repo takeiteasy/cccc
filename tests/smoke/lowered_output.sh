@@ -2,6 +2,7 @@
 . "$(dirname "$0")/lib.sh"
 
 cat >gen.c <<'EOS'
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void gen(void) {
     Obj *fn = MakeFunction("c_generated_answer", GetType("int"));

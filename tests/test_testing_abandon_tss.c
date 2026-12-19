@@ -3,6 +3,7 @@
 // CCCC_EXPECT_STDERR: ^ok 2 - after
 // CCCC_REJECT_STDERR: dtor ran
 // An abandoned worker skips its TSS destructors.
+#include <cccc/testing.h>
 #include <stdio.h>
 #include <threads.h>
 #include <time.h>

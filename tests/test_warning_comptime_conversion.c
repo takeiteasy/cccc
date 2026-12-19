@@ -3,6 +3,7 @@
 // CCCC_EXPECT_STDERR: \[-Wfloat-equal\]
 // CCCC_EXPECT_STDERR: \[-Wformat\]
 
+#pragma cccc comptime include <cccc/reflection.h>
 #include <stdio.h>
 
 [[cccc::comptime]] Node *half(void) { return MakeFloatLiteral(2.5); }

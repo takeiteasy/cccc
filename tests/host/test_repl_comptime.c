@@ -336,6 +336,7 @@ int main(void) {
     init_mode_macros(&vm, NULL);
     cc_load_stdlib(&vm);
     cc_repl_init(&vm);
+    run("#pragma cccc comptime include <cccc/reflection.h>");
 
     test_calls();
     test_session_types();

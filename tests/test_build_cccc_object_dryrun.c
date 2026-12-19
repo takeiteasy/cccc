@@ -8,6 +8,7 @@
 // A CcccObject lowers to one `cccc -c` step that carries the
 // compile-side options only.
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     BuildTarget *obj = CcccObject(ctx, "cccc_object_dry");

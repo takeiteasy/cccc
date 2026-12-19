@@ -1,6 +1,7 @@
 // A custom attribute handler walks a defined function: parameters, locals and
 // the typed statement tree.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]] void expect(int line, int ok) {
     if (!ok)
         MacroErrorAt(0, "expectation failed at test line %d", line);

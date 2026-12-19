@@ -5,6 +5,7 @@
 // (the snapshot is restored before each test, so they start at 0 each time).
 // CCCC_FLAGS: --testing
 
+#include <cccc/testing.h>
 static int inherit_count = 0;
 static int exact_count   = 0;
 

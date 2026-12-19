@@ -2,6 +2,7 @@
 // Loop locals live in callee-saved registers: values must match what the same
 // code computes through memory, across calls, longjmp, signals and tail calls.
 
+#include <cccc/testing.h>
 #include <setjmp.h>
 #include <signal.h>
 #include <stdckdint.h>

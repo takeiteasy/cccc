@@ -1,6 +1,7 @@
 // issignaling and iseqsig: the argument types, comptime calls, and
 // FE_INVALID for a NaN.
 
+#pragma cccc comptime include <cccc/reflection.h>
 #include <fenv.h>
 #include <float.h>
 #include <math.h>

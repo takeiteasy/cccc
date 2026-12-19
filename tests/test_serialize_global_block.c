@@ -12,6 +12,7 @@
 //
 // Minimized from test_global_block_expansion.c.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *emit_counter_helpers(void) {
     return Quote("{ struct Counter { int n; }; void counter_init(struct "

@@ -7,6 +7,7 @@
 // silently share the same build/obj/<name> objdir. new_target() must reject
 // a second target declared with an already-used name.
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     BuildTarget *a = Executable(ctx, "dup");

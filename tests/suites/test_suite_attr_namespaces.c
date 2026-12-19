@@ -1,6 +1,8 @@
 // CCCC_FLAGS: --testing
 // Suite: attribute handlers keyed by namespace and name, and the @ shorthand.
 
+#include <cccc/testing.h>
+#pragma cccc comptime include <cccc/reflection.h>
 #include <stdlib.h>
 #include <stdnoreturn.h>
 

@@ -2,6 +2,7 @@
 // A comptime macro that receives a char* name generates a function with
 // that name; the call happens before the main parse.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void make_named_func(char *name) {
     Type *int_ty = __builtin_ast_get_type("int");

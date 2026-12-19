@@ -4,6 +4,7 @@
 // A single @build("default") factory, whatever its name, is what a build
 // that names no target runs.
 
+#include <cccc/building.h>
 @build("default")
 BuildTarget *configure(Builder *ctx) {
     BuildTarget *t = Executable(ctx, "singletest");

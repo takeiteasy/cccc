@@ -5,8 +5,8 @@ Ready-made macros bundled in `reflection.h`.
 ## Macro Standard Library
 
 `include/cccc/reflection.h` ships a bundled set of helpers for common
-macro-author tasks. Because reflection.h is implicitly included in every
-macro/comptime TU, these are available without any extra `#include`. The
+macro-author tasks. A comptime file includes it with
+`#pragma cccc comptime include <cccc/reflection.h>`. The
 
 ### String and Memory Wrappers
 

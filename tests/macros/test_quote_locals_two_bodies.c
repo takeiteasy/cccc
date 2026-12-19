@@ -1,5 +1,6 @@
 // Each function takes only the locals its own body names, whatever else was
 // quoted before FnSetBody.
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]] void gen(void) {
     Node *a = Quote("{ int x = 1; int pad[8] = {0}; return x + pad[7]; }");
     Node *b = Quote("{ int y = 2; return y; }");

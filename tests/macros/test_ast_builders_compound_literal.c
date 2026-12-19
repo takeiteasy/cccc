@@ -1,6 +1,7 @@
 // CompoundLiteral, InitArray, InitStruct AST builders.
 // Exercises comptime macros used at both file scope and expression position.
 
+#pragma cccc comptime include <cccc/reflection.h>
 struct CLPoint {
     int x;
     int y;

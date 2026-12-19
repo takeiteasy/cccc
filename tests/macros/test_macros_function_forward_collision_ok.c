@@ -1,5 +1,6 @@
 // Test that generated functions may still promote existing declarations.
 
+#pragma cccc comptime include <cccc/reflection.h>
 int generated_answer(void);
 
 [[cccc::comptime]]

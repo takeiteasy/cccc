@@ -15,6 +15,7 @@ How the build entry is found, and recipes embedded in a program file.
    from `BuildNew` and returns non-zero to fail the build.
 
 ```c
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     BuildTarget *t = Executable(ctx, "app");
@@ -33,6 +34,7 @@ A build script does not need its own file. A single `.c` that defines
 command suggests:
 
 ```c
+#include <cccc/building.h>
 @build("default")
 BuildTarget *demo(Builder *ctx) {
     BuildTarget *t = Executable(ctx, "demo");
@@ -51,12 +53,9 @@ int main(void) {
 | `cccc demo.c -o demo` | Native binary of `main()`. `@build` bodies are never emitted ([native.md](native.md)). |
 | `cccc build demo.c` | Runs the default factory. `main()` is ignored. |
 
-`building.h` (the `Builder`/`BuildTarget` types and every `Build*`/`Executable`/
-etc. macro) is injected under `cccc build`, and whenever the file's own source
-carries a `@build` attribute. A file with neither sees none of `building.h`'s
-names, so an ordinary program is free to define its own `Build`/`Executable`.
-The scan only looks at the file's own text: an attribute produced by macro
-expansion or written in an `#include`d header needs `cccc build`.
+`<cccc/building.h>` (the `Builder`/`BuildTarget` types and every `Build*`/`Executable`/
+etc. macro) is an ordinary include. A file that does not include it is free to
+define its own `Build`/`Executable`.
 
 ## Mode predefined macros
 

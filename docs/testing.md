@@ -41,14 +41,12 @@ void test_pointers(void) {
 }
 ```
 
-No `#include` is required — the assertion macros and their backing declarations are injected automatically under `cccc --testing`, or when the file's own source carries a `[[cccc::test]]`/`[[cccc::test]]`/`__attribute__((test))` attribute even without `--testing` (see [Tests alongside `main()`](#tests-alongside-main) below). Outside `--testing` the test functions still compile, but nothing calls them.
+The assertion macros come from `<cccc/testing.h>`; a test file includes it. Outside `--testing` the test functions still compile, but nothing calls them (see [Tests alongside `main()`](#tests-alongside-main) below).
 
 ### Multi-file `cccc --testing` invocations
 
 `cccc --testing a.c b.c` compiles both files as independent translation
-units, exactly like an ordinary multi-file build. The assertion macros and
-`__builtin_assert_*` declarations are injected into *every* input file's own
-parse stream, so `[[cccc::test]]` functions can live in any file regardless
+units, exactly like an ordinary multi-file build. Each file includes `<cccc/testing.h>` itself, so `[[cccc::test]]` functions can live in any file regardless
 of its position on the command line — `cccc --testing helper.c tests.c` and
 `cccc --testing tests.c helper.c` behave identically.
 
@@ -62,14 +60,11 @@ unaffected and keeps exiting 0 (that's a filter miss, not a broken build).
 ### Tests alongside `main()`
 
 A file does not need `cccc --testing` to compile a `[[cccc::test]]` function next
-to `main()` — `testing.h` (the `Assert*` macros and their
-`__builtin_assert_*` backing declarations) is injected automatically whenever
-the file's own source carries a `[[cccc::test]]`/`[[cccc::test_setup]]`/
-`[[cccc::test_teardown]]` attribute (`[[cccc::test]]`, `[[cccc::test]]`, or
-`__attribute__((test))`, all recognized), the same way it always is under
+to `main()` — include `<cccc/testing.h>` for the `Assert*` macros, as under
 `cccc --testing`:
 
 ```c
+#include <cccc/testing.h>
 int main(void) {
     return 0;
 }

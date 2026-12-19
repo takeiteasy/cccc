@@ -27,6 +27,8 @@
 
 #pragma once
 
+#include <stdbool.h>
+
 #ifndef __CCCC_TAG
 #define __CCCC_TAG(n) __cccc_##n
 #endif

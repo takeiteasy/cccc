@@ -1,4 +1,5 @@
 // A function over an anonymous typedef round-trips under -c=native.
+#pragma cccc comptime include <cccc/reflection.h>
 typedef struct {
     int a;
     int b;

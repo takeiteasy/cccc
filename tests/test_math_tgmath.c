@@ -1,5 +1,6 @@
 // <tgmath.h>: the argument types pick the function, and the result type.
 
+#pragma cccc comptime include <cccc/reflection.h>
 #include <stdio.h>
 #include <tgmath.h>
 

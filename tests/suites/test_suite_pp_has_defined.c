@@ -3,6 +3,7 @@
 // The __has_* operators are visible to `defined` / #ifdef / #ifndef and
 // evaluate outside #if, matching clang and gcc.
 
+#include <cccc/testing.h>
 static int count_ifdef(void) {
     int n = 0;
 #ifdef __has_include

@@ -4,6 +4,7 @@
 // named `goto` inside a template emitted no jump at all, so the "backward"
 // probe only appeared to pass by falling through. Both directions are fixed.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *g(Node *unused) {
     return Quote("{ int n = 0; void *p;"

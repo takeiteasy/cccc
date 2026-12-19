@@ -1,5 +1,6 @@
 // A comptime comparator that longjmps back out of qsort lands in the macro's
 // own frame; the macro goes on to expand to 42.
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc comptime begin
 #include <setjmp.h>
 #include <stdlib.h>

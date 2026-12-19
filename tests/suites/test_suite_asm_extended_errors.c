@@ -2,6 +2,7 @@
 // CCCC_NATIVE_SKIP: negative (error=) tests
 // Consolidated suite: malformed GNU extended asm is rejected at parse time.
 
+#include <cccc/testing.h>
 #pragma cccc suite begin "asm_extended_errors"
 
 [[cccc::test(error = "must start with '=' or '+'")]]

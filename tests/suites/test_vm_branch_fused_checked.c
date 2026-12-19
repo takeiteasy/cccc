@@ -4,6 +4,7 @@
 // unsigned, must agree with the same comparison taken as a value, which is not
 // fused. The constants straddle the 24-bit and 56-bit immediate limits.
 
+#include <cccc/testing.h>
 #include <limits.h>
 
 // clang-format off

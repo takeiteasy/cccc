@@ -1,6 +1,7 @@
 // CCCC_FLAGS: --testing
 // Suite: transparent_union arguments, and may_alias.
 
+#include <cccc/testing.h>
 #include <stddef.h>
 
 typedef union {

@@ -97,6 +97,7 @@ build cannot trigger itself.
 tells the script whether it runs under `--watch`.
 
 ```c
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     BuildTarget *app = Executable(ctx, "app");

@@ -14,6 +14,7 @@
 // argument only has defined semantics under the VM. Not serializer-fixable
 // -- see native.md "Serialized-output divergences".
 
+#include <cccc/testing.h>
 #include <stdio.h>
 
 // [from test_edge_empty_union_varargs]

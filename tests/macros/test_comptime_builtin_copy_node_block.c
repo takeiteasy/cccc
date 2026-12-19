@@ -1,4 +1,5 @@
 // CopyNode lets one statement sit in two blocks; the first keeps both.
+#pragma cccc comptime include <cccc/reflection.h>
 int g;
 
 [[cccc::comptime]]

@@ -8,6 +8,7 @@
 // and the link step must NOT contain -lgen (DependsOn is order-only, not
 // link-with).
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     // Custom codegen step

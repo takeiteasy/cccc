@@ -2,6 +2,8 @@
 // Suite: one attribute, every spelling: [[gnu::x]], [[__gnu__::x]],
 // __attribute__((x)), __attribute__((__x__)), @x.
 
+#include <cccc/testing.h>
+#pragma cccc comptime include <cccc/reflection.h>
 #include <stdint.h>
 
 // Layout: observable through _Alignof / sizeof.

@@ -7,6 +7,7 @@
 // segment silently stand in for a global the comptime body should never
 // have been able to see -- this must be a loud, ordinary "undefined
 // variable" error, not a silent 0.
+#pragma cccc comptime include <cccc/reflection.h>
 #include "comptime_decl_index_object_gate.h"
 
 [[cccc::comptime]]

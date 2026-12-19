@@ -26,6 +26,7 @@ await() {
 JOB="sh -c 'exec >/dev/null 2>\&1; echo \$\$ > $TMP/job.pid; exec sleep 600' \&"
 
 cat >timeout.c <<EOS
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     BuildTarget *t = RunCustom(ctx, "bg", "$JOB");
@@ -34,6 +35,7 @@ int main(int argc, char **argv) {
 }
 EOS
 cat >plain.c <<EOS
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     RunCustom(ctx, "bg", "$JOB");
@@ -41,6 +43,7 @@ int main(int argc, char **argv) {
 }
 EOS
 cat >wait.c <<EOS
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     RunCustom(ctx, "bg", "sh -c 'exec >/dev/null 2>\&1; sleep 1; touch $TMP/waited' \&");

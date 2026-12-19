@@ -1,5 +1,6 @@
 #ifndef COMPTIME_SHARED_COMPTIME_FN_890_H
 #define COMPTIME_SHARED_COMPTIME_FN_890_H
+#pragma cccc comptime include <cccc/reflection.h>
 // Fixture for (see test_comptime_include_shared_comptime_fn.c for
 // update to this comment): a header that is @shared-included (so
 // its declarations are replayed into the comptime program by the @shared

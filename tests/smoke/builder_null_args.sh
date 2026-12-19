@@ -8,6 +8,7 @@ n=0
 bad() {
     n=$((n + 1))
     cat >"bad$n.c" <<EOF2
+#pragma cccc comptime include <cccc/reflection.h>
 typedef struct { int x; } P;
 typedef enum { A, B } E;
 [[cccc::comptime]] int cv = 1;

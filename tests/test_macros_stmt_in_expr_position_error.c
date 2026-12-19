@@ -10,6 +10,7 @@
 // unsupported expression node kind 32"; it must now be a clear diagnostic
 // naming the offending comptime function.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *gen(void) {
     return Quote("int i; i = 3; return i;");

@@ -7,6 +7,7 @@
 // test_restrict_memcpy_loop, test_restrict_memcpy_types,
 // test_restrict_noalias_opt
 
+#include <cccc/testing.h>
 #include <stddef.h>
 #include <string.h>
 

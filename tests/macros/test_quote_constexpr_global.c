@@ -1,6 +1,7 @@
 // Code built by a file-scope call reads a constexpr global, in constant
 // expressions too.
 
+#pragma cccc comptime include <cccc/reflection.h>
 constexpr int    size = 5;
 constexpr int    tag  = 7;
 constexpr double half = 0.5;

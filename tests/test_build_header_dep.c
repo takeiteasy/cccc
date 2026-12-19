@@ -24,6 +24,7 @@
 //      a regression here fails loudly rather than merely "recompiling
 //      unnecessarily often".
 
+#include <cccc/building.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <threads.h>

@@ -6,6 +6,7 @@
 // label references were never resolved at all, so this compiled silently and
 // the goto was a no-op.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *g(Node *unused) {
     return Quote("{ goto nowhere; return 1; }");

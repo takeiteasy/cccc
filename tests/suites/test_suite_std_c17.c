@@ -17,6 +17,7 @@
 //   test_std_c17_digit_separator_error, test_std_c17_embed_error
 
 // C17: int foo() with no prototype — K&R style; must be defined at file scope
+#include <cccc/testing.h>
 int c17_kr_add();
 int c17_kr_add(int a, int b) {
     return a + b;

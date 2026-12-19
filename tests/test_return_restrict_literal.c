@@ -3,6 +3,7 @@
 // CCCC_EXPECT_STDERR: 'restrict' cannot qualify the return= literal type 'Pt'
 // CCCC_REJECT_STDERR: not an integer, floating
 
+#include <cccc/testing.h>
 struct P {
     int x;
 };

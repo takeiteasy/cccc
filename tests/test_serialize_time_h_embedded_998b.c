@@ -5,6 +5,7 @@
 // CCCC_NO_INCLUDE_DIR
 // -c=generated for an embedded standard header reached only through #include
 // [[cccc::comptime]] still derives its definition.
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc comptime begin
 #include <time.h>
 #pragma cccc comptime end

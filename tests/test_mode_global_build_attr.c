@@ -2,6 +2,7 @@
 // [[cccc::build]] on a global variable is attribute-stripped: the global is
 // compiled and accessible in build mode.
 
+#include <cccc/building.h>
 [[cccc::build]]
 int build_counter = 10;
 

@@ -2,6 +2,7 @@
 //
 // ReadFile: read a small file into a NUL-terminated string.
 
+#include <cccc/building.h>
 #include <string.h>
 
 int main(int argc, char **argv) {

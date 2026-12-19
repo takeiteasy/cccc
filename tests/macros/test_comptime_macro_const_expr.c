@@ -2,6 +2,7 @@
 // enumerator values, file-scope array lengths and _Static_assert. A call used
 // as a block-scope array length stays a runtime (VLA) length.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *PLUS(Node *a, Node *b) {
     return MakeBinary(NK_ADD, a, b);

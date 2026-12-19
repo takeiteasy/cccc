@@ -3,6 +3,7 @@
 
 // Suite: what a vector_size type refuses.
 
+#include <cccc/testing.h>
 typedef float xmm __attribute__((vector_size(16)));
 typedef float ymm __attribute__((vector_size(32)));
 typedef int   xi __attribute__((vector_size(16)));

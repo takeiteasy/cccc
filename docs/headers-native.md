@@ -71,7 +71,16 @@ Saved output that includes a cached path only works while that cache entry exist
 
 ## Bundled headers
 
-`reflection.h`, `testing.h` and `building.h` are injected implicitly for comptime, test and build files; `#include <reflection.h>` in user code does not resolve, and the public spelling is `<cccc/reflection.h>`.
+cccc's own headers sit under `cccc/` and are included like any other header; a file includes the ones it uses.
+
+| Header | For | Include with |
+|---|---|---|
+| `<cccc/reflection.h>` | comptime code (umbrella over the `<cccc/comptime/*.h>` parts) | `#pragma cccc comptime include <cccc/reflection.h>` |
+| `<cccc/testing.h>` | `Assert*` macros | `#include <cccc/testing.h>` |
+| `<cccc/building.h>` | `Builder` and the build API | `#include <cccc/building.h>` |
+| `<cccc/driver.h>` | the driver API | `#pragma cccc comptime include <cccc/driver.h>` |
+
+A header is read from disk (`-I`, then `./include`) and otherwise from the binary itself, so a copied `cccc` works anywhere. Editing a header on disk takes effect without a rebuild. A plain `#include <cccc/reflection.h>` outside comptime is an error, because its builtins only run at compile time. Macros from a source file never expand inside these headers.
 
 [^generated]: Other inputs under `--emit=lowered` are comptime-support modules whose runtime code never reaches the output. Put a directive in an emit block, or an include in a `shared` block, to opt it in.
 [^impl]: Details, and the host-layout rule for self-hosting: [native-impl.md](native-impl.md#replayed-includes).

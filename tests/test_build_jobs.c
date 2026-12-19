@@ -5,6 +5,7 @@
 // produces a working executable.  Uses all three sources from the build_demo
 // to keep the test self-contained without adding fixtures.
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     const char  *inc = "examples/build_demo/include";

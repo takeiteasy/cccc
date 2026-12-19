@@ -4,6 +4,7 @@
 // runs. Each function keeps `a` in a register by looping over it.
 
 // Under `a < 5`, every test below is decided one way or the other.
+#include <cccc/testing.h>
 [[cccc::test]] void signed_below(void) {
     int total = 0;
     for (int a = -3; a < 5; a++) {

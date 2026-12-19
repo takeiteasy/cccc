@@ -1,6 +1,7 @@
 // EXPECT_COMPILE_ERROR
 // Generated functions must not clobber existing definitions.
 
+#pragma cccc comptime include <cccc/reflection.h>
 int existing_function(void) {
     return 1;
 }

@@ -4,6 +4,7 @@
 // test_blocks_mutable, test_blocks_nested, test_blocks_release_no_stdlib,
 // test_blocks_large_capture
 
+#include <cccc/testing.h>
 #include <stdlib.h>
 
 // [from test_blocks_basic]

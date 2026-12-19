@@ -18,6 +18,7 @@
 // is host-portable regardless of which one the local host cc actually
 // prefers.
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     BuildTarget *t = Executable(ctx, "app");

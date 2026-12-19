@@ -1,19 +1,13 @@
 // CCCC_FLAGS: tests/fixtures/testing_multi_tu_helper.c --testing
 //
-// `cccc -t two.c helper.c` (test file first) passed, but
-// `cccc -t helper.c two.c` (test file second) failed with
-// "undefined function: AssertEq". Root cause: cc_inject_test_header()
-// (testing.c) was called once, before the preprocess loop, so its side
-// effect -- registering the Assert* macros into vm.compiler.macros -- was
-// undone for every TU after the first by
-// cc_reset_preprocessor_state_for_next_tu (own per-TU isolation
-// fix, preprocess.c), and its returned __builtin_assert_* prototypes were
-// spliced onto input_tokens[0] only. Fixed by re-injecting the mode header
-// inside the per-TU preprocess loop in main.c, after the per-TU reset, so
-// both the macro registration and the prototype splice reach every TU.
+// A second input file includes <cccc/testing.h> for itself: each translation
+// unit has its own preprocessor state, so the Assert* macros and
+// __builtin_assert_* prototypes must reach every TU, whatever the order of
+// the files on the command line.
 //
 // This file is command-line input 1 (the helper fixture above is input 0),
 // exercising exactly the previously-broken order.
+#include <cccc/testing.h>
 int testing_multi_tu_helper(void);
 
 [[cccc::test]]

@@ -2,6 +2,7 @@
 // at that point in the parse; a later comptime function can still reflect a
 // type declared after it.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *ONE(void) {
     return MakeIntLiteral(1);

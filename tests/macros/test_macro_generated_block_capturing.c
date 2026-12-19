@@ -6,6 +6,7 @@
 // -c=generated fix below has a VM-side sibling proving 42 on this exact
 // program before the -c=generated assertion runs the same source.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void gen(void) {
     Obj *fn = MakeFunction("use_block", GetType("int"));

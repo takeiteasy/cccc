@@ -1,6 +1,7 @@
 // $@k initializer splices can mix with ordinary positional
 // elements and inferred array lengths.
 
+#pragma cccc comptime include <cccc/reflection.h>
 struct Triple {
     int a;
     int b;

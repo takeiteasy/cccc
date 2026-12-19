@@ -3,6 +3,7 @@
 // CCCC_EXPECT_STDOUT: ^ok 2 - keep_b
 // CCCC_REJECT_STDOUT: drop_c
 // --test=GLOB selects tests by name under --testing=native.
+#include <cccc/testing.h>
 [[cccc::test]]
 void keep_a(void) {}
 

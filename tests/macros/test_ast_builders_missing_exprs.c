@@ -7,6 +7,7 @@
 
 // ---- MakeCond --------------------------------------------------------
 // Returns 1 if cond is true, else 2.
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *choose(void) {
     Type *int_ty = GetType("int");

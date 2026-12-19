@@ -7,6 +7,7 @@
 // observable side effect (a stdout marker) and a nonzero return: if the runner
 // invoked it, the marker would show up or the build would fail.
 
+#include <cccc/building.h>
 #include <stdio.h>
 
 @build("default")

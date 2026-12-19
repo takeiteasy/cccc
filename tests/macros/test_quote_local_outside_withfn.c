@@ -1,5 +1,6 @@
 // A local declared by a Quote that ran before WithFn belongs to the function
 // whose body names it.
+#pragma cccc comptime include <cccc/reflection.h>
 typedef struct {
     int a, b, c, d;
 } Quad;

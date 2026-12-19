@@ -1,5 +1,6 @@
 // The second input of test_syntax_inputs.c.
 
+#pragma cccc comptime include <cccc/reflection.h>
 #include "syntax_case.h"
 
 #define LOCAL_VALUE 5

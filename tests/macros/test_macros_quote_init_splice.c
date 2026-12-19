@@ -1,6 +1,7 @@
 // $@k unquote-splicing in compound-literal initializer-list
 // position. main() returns 42 on success.
 
+#pragma cccc comptime include <cccc/reflection.h>
 struct Point {
     int x;
     int y;

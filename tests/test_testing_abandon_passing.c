@@ -5,6 +5,7 @@
 // CCCC_REJECT_STDOUT: ^worker finished
 // CCCC_REJECT_STDERR: ^worker finished
 // A worker left running by a passing test is stopped when the test returns.
+#include <cccc/testing.h>
 #include <stdio.h>
 #include <threads.h>
 #include <time.h>

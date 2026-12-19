@@ -1,6 +1,7 @@
 // CCCC_FLAGS: --std=c23
 // integer constexpr variable readable from a macro.
 
+#pragma cccc comptime include <cccc/reflection.h>
 constexpr int LIMIT = 100;
 constexpr int NEG   = -7;
 

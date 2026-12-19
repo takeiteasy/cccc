@@ -7,6 +7,7 @@
 // "undefined variable", pointing at [[cccc::comptime]] variables or
 // a #define as the supported ways to make the value visible.
 
+#pragma cccc comptime include <cccc/reflection.h>
 static int  other = 5;
 static int *p     = &other;
 

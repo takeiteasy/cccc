@@ -23,6 +23,7 @@
 // Basic struct write-through: the caller's object must be untouched.
 // ---------------------------------------------------------------------
 
+#include <cccc/testing.h>
 struct point {
     long x;
     long y;

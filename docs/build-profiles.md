@@ -12,6 +12,7 @@ PREFIX=/opt/myapp cccc build build.c --install
 ```
 
 ```c
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     SetInstallPrefix(ctx, "/opt/myapp");

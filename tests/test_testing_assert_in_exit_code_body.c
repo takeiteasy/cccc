@@ -6,6 +6,7 @@
 // CCCC_REJECT_STDERR: expected exit_code
 // An Assert in the body of an exit_code= test fails it; the forked child does
 // not resume the harness and re-run later tests.
+#include <cccc/testing.h>
 [[cccc::test]]
 void first(void) {}
 

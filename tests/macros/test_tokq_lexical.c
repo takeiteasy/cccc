@@ -2,6 +2,7 @@
 // CCCC_EXPECT_STDERR: unclosed char literal
 // A template that does not tokenize.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *f(void) {
     Token *t = ```

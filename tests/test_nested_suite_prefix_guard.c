@@ -5,6 +5,7 @@
 // CCCC_EXPECT_STDOUT: suite: outer
 // CCCC_REJECT_STDOUT: suite: outerspace
 
+#include <cccc/testing.h>
 #pragma cccc suite begin "outer"
 
 [[cccc::test]]

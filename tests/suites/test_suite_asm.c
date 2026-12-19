@@ -24,6 +24,7 @@
 // That does not make this file natively compilable -- the fakes above see to
 // that -- but it keeps the real-asm coverage honest about its target.
 
+#include <cccc/testing.h>
 [[cccc::test(return = 42)]]
 int test_asm(void) {
     int result = 10;

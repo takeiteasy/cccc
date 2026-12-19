@@ -4,6 +4,7 @@
 // BuildArgc / BuildArgv: user args forwarded to the build entry via the --
 // separator.
 
+#include <cccc/building.h>
 #include <string.h>
 
 int main(int argc, char **argv) {

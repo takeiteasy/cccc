@@ -8,6 +8,7 @@
 // Kept legacy: test_dlfcn_user_function_name — nested dlopen() can't shadow
 // <dlfcn.h> decl in suite
 
+#include <cccc/testing.h>
 #include <dlfcn.h>
 #include <string.h>
 #include <stdio.h>

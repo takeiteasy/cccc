@@ -3,6 +3,7 @@
 // fails compilation.
 
 // Macro that always errors with a located message.
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *always_error(Node *n) {
     __builtin_macro_error_at(n, "always_error: this argument is not allowed");

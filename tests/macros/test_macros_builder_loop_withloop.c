@@ -7,6 +7,7 @@
 // (bodyless) loop node first, pushes its labels, and only then parses the
 // Quote().
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void gen(void) {
     Obj *fn = MakeFunction("f", GetType("int"));

@@ -3,6 +3,7 @@
 // dependent initializer. Only "UsedOnly894" is ever referenced. None of the
 // unused declarations should be examined or spliced; this must compile
 // clean.
+#pragma cccc comptime include <cccc/reflection.h>
 #include "comptime_decl_index_unused.h"
 
 [[cccc::comptime]]

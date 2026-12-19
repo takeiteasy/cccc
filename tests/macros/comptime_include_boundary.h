@@ -1,5 +1,6 @@
 #ifndef COMPTIME_INCLUDE_BOUNDARY_890_H
 #define COMPTIME_INCLUDE_BOUNDARY_890_H
+#pragma cccc comptime include <cccc/reflection.h>
 // Fixture for: a comptime function must see file-scope declarations
 // written alongside it, whether the call site is in this file or arrives
 // via #include from a driver file.

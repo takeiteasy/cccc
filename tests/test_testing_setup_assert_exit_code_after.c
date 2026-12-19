@@ -7,6 +7,7 @@
 // CCCC_REJECT_STDERR: Host C crash
 // A setup failure before an exit_code= test that follows an ordinary test
 // fails only that test.
+#include <cccc/testing.h>
 [[cccc::test_setup(name = "code*")]]
 void setup(void) {
     AssertMsg(0, "setup said no");

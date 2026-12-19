@@ -14,6 +14,7 @@
 // depth is tracked, and the multi-word bug title ("union" in the ticket)
 // against the struct form, which fails identically.
 
+#pragma cccc comptime include <cccc/reflection.h>
 typedef struct {
     char n[32];
 } A;

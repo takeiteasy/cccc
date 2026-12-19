@@ -8,6 +8,7 @@
 // With no asm callback or passthru configured, gen_stmt()'s ND_ASM arm is a
 // no-op, so this runs on every target.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *nop_stmt(void) {
     return Quote("asm(\"nop\");");

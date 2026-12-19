@@ -6,6 +6,7 @@
 // ExcludeSource removes a matching file.  Verified via dry-run: the cc command
 // for main.c must appear but greet.c must be absent (excluded).
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     BuildTarget *lib = StaticLib(ctx, "demo");

@@ -1,4 +1,5 @@
 // EXPECT_COMPILE_ERROR: GetType: unknown type name 'union Pair'
+#pragma cccc comptime include <cccc/reflection.h>
 struct Pair {
     int a, b;
 };

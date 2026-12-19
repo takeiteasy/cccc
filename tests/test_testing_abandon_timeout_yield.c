@@ -3,6 +3,7 @@
 // CCCC_EXPECT_STDERR: ^not ok 1 - hangs # TIMEOUT
 // CCCC_EXPECT_STDERR: ^ok 2 - after
 // A test times out while it and its worker are handing the GIL back and forth.
+#include <cccc/testing.h>
 #include <threads.h>
 #include <time.h>
 

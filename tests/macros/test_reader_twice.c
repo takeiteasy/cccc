@@ -1,7 +1,8 @@
 // EXPECT_COMPILE_ERROR
-// CCCC_EXPECT_STDERR: reader 'one' is defined twice, first at .*test_reader_twice\.c:6
+// CCCC_EXPECT_STDERR: reader 'one' is defined twice, first at .*test_reader_twice\.c:7
 
 // A reader name has one function.
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime(reader("one"))]]
 Token *first(const char *text, Reader *r) {
     return `1`;

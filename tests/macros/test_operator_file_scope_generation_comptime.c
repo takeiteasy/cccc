@@ -3,6 +3,7 @@
 // function, whether the generated code spells the operator or calls the
 // function.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime(operator("<.>", infix, same("+")))]]
 Node *join(Node *a, Node *b) { return Quote("$1 + $2", a, b); }
 

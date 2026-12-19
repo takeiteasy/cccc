@@ -5,6 +5,7 @@
 // CCCC_HOST_CC
 // -c=generated output for a struct reached only through #include
 // [[cccc::comptime]] still emits its definition and does not leak the include.
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc comptime begin
 #include "fixtures/lobj_types_953b.h"
 #pragma cccc comptime end

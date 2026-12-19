@@ -10,6 +10,7 @@
 // to just the unique-local shape, no WithFn/named-local variants needed to
 // reproduce cluster A.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *doubled(Node *arg) {
     Type *ty_int = __builtin_ast_get_type("int");

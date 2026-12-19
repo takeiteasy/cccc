@@ -5,6 +5,7 @@
 
 // The operator evaluates to 0 (not a compile error) -- the test still
 // passes; the warning is the thing under test here.
+#include <cccc/testing.h>
 #if __has_frobnicate_1323(x)
 #error "should not be taken"
 #endif

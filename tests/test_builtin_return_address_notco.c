@@ -25,6 +25,7 @@
 //   level 1 → nonzero  (return to test_fn, from the CALL inside test_fn)
 //   level 2 → 0        (test_fn's sentinel)
 
+#include <cccc/testing.h>
 #include <stddef.h>
 
 // Two-depth helpers (inner called from outer, outer called from test fn) ──

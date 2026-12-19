@@ -13,6 +13,7 @@
 //  - a function-pointer typedef whose parameter is "struct S *", used to
 //    type a file-scope object a comptime body reads.
 //  - a plain prototype "int f(struct S *);" named from a comptime body.
+#pragma cccc comptime include <cccc/reflection.h>
 struct ParamTagS907 {
     int x;
 };

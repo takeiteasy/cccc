@@ -1,6 +1,7 @@
 // union comptime var whose initializer calls a comptime function.
 // Exercises the (union Tag){ ... } compound-literal cast branch.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 int compute_value(void) {
     return 0x12345678;

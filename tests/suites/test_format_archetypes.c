@@ -3,6 +3,7 @@
 // Archetypes CCCC does not check (CFString, NSString, os_trace, strfmon, ...)
 // parse silently and leave the function unvalidated.
 
+#include <cccc/testing.h>
 __attribute__((format(CFString, 1, 2))) int cf_log(const char *fmt, ...);
 __attribute__((format(__NSString__, 1, 2))) int ns_log(const char *fmt, ...);
 __attribute__((format(os_trace, 1, 2))) int trace_log(const char *fmt, ...);

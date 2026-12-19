@@ -3,6 +3,7 @@
 // malloc/free reuse freed blocks, split and coalesce, and keep alloca/VLA
 // storage bounded.
 
+#include <cccc/testing.h>
 #pragma cccc suite begin "vm_heap"
 
 #include <stdio.h>

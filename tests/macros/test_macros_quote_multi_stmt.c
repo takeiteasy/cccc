@@ -4,6 +4,7 @@
 // no return value). Verifies both statements survive and the generated
 // function returns the intended value.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void gen_pick_or_default(void) {
     Type *int_ty = GetType("int");

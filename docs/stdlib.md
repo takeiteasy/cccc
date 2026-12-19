@@ -312,7 +312,7 @@ C17 is a bug-fix release — no new language features or library functions were 
 
 | Header | Loaded | Provides |
 |---|---|---|
-| `reflection.h` | Implicitly, in every comptime program | Reflection and AST-building API, see [macros.md](macros.md) |
+| `reflection.h` | `#pragma cccc comptime include <cccc/reflection.h>` | Reflection and AST-building API, see [macros.md](macros.md) |
 `reflection.h` is private: user source cannot `#include` it.
 
 ---

@@ -3,6 +3,7 @@
 // comparison Source tests: test_comparisons, test_cmp, test_cmp_lit,
 // test_logical, test_ternary, test_ult_ule
 
+#include <cccc/testing.h>
 #include <stdint.h>
 
 #pragma cccc suite begin "comparisons"

@@ -18,6 +18,7 @@
 // `exit`/`cd`/`pwd` are shell builtins), so its stdout is a direct readout
 // of what argv the child actually received.
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     RunCustom(ctx, "quote1", "echo pre'mid'post");

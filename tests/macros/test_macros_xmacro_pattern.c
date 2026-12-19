@@ -2,6 +2,7 @@
 // file-scope CCCC macro calls, each with a stringified token argument.
 // Each expansion generates a function named after the token.
 
+#pragma cccc comptime include <cccc/reflection.h>
 #define ITEMS X(foo) X(bar) X(baz)
 
 [[cccc::comptime]]

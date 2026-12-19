@@ -8,6 +8,7 @@
 // independent target still succeeds.  Failure count must reflect only the
 // directly-failed target, not the skipped dependents.
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     BuildTarget *bad = RunCustom(ctx, "badbuild", "false");

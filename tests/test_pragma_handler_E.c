@@ -3,6 +3,7 @@
 // CCCC_EXPECT_STDOUT: ^#pragma cccc reader raw$
 // CCCC_REJECT_STDOUT: comptime
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime(pragma("demo", "define"))]]
 Token *define_global(TokCursor *args) {
     return NULL;

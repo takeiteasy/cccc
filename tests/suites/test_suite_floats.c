@@ -6,6 +6,7 @@
 // test_optimizer_fmsub, test_optimizer_fnmsub, test_optimizer_fp_promotion,
 //   test_float_comprehensive, test_fp_minimal
 
+#include <cccc/testing.h>
 #include <complex.h>
 #include <tgmath.h>
 #include <fenv.h>

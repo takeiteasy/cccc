@@ -6,6 +6,7 @@
 // vm->compiler.synth_libc_decls; serialize_synth_libc_includes() emits the
 // real header for whichever entries the emitted functions call. Asserts VM
 // 42 -> native 42
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void generate_wrappers_1050(void) {
     Obj *cpy = MakeFunction("wrap_memcpy_1050", MakePointer(GetType("void")));

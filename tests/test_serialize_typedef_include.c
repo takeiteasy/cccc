@@ -34,6 +34,7 @@
 // than spelling size_t/ptrdiff_t/wchar_t itself, so this file's own source
 // never requires them to be declared.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void generate_typedef_wrappers_1057(void) {
     Obj *sz = MakeFunction("get_size_1057", GetType("size_t"));

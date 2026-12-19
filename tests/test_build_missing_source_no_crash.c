@@ -10,6 +10,7 @@
 // "double free detected in tcache" on Linux, ASan double-free abort on
 // macOS. Reproduced with -fsanitize=address,undefined before the fix.
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     BuildTarget *core = StaticLib(ctx, "core");

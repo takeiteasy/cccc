@@ -1,6 +1,7 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDOUT: call to 'wcsrtombs' argument 1 \[0\]: Read of 4 byte\(s\) at .* is outside VM memory
 // CCCC_EXPECT_STDERR: compile-time macro 'probe' aborted
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc comptime begin
 #include <stdlib.h>
 #include <string.h>

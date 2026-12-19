@@ -1,6 +1,8 @@
 // CCCC_FLAGS: --testing
 // The conversions of reflection handles that stay allowed in comptime code.
 
+#include <cccc/testing.h>
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *take(const Node *n) {
     return (Node *)n;

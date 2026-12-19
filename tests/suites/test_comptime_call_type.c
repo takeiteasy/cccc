@@ -3,6 +3,8 @@
 // An expression holding a comptime call takes its type from what the call
 // expands to.
 
+#include <cccc/testing.h>
+#pragma cccc comptime include <cccc/reflection.h>
 #include <math.h>
 #include <stdarg.h>
 

@@ -1,6 +1,7 @@
 // CCCC_FLAGS: --testing
 // Consolidated suite: one declaration naming both functions and objects.
 
+#include <cccc/testing.h>
 #pragma cccc suite begin "mixed_declarators"
 
 static int seven(void) {

@@ -4,6 +4,8 @@
 // Places that need an expression's type while parsing refuse one that holds a
 // comptime call.
 
+#include <cccc/testing.h>
+#pragma cccc comptime include <cccc/reflection.h>
 double ct_array[3];
 _Atomic int ct_atomic;
 

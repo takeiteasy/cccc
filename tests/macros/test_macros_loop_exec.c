@@ -8,6 +8,7 @@
 // here.
 
 // ---- Globals modified by the generated loops ----
+#pragma cccc comptime include <cccc/reflection.h>
 int g_while_result;
 int g_for_result;
 int g_do_result;

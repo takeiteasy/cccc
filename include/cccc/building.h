@@ -1,9 +1,8 @@
 /*!
  * @file building.h
- * @brief CCCC Build System — builder API injected under cccc build.
+ * @brief CCCC Build System — the builder API for cccc build scripts.
  *
- * This header is automatically injected under @c cccc @c build and should not
- * be included directly.  It declares the opaque
+ * A build file includes it with `#include <cccc/building.h>`.  It declares the opaque
  * build types, the underlying @c __builtin_build_* FFI-callable functions, and
  * PascalCase macro wrappers that forward an explicit build context parameter.
  *

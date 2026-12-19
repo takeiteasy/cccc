@@ -6,6 +6,7 @@
 // CCCC_REJECT_STDOUT: after qsort
 // An Assert in a qsort comparator on a worker ends the whole worker, not just
 // the comparator; its TSS destructors still run.
+#include <cccc/testing.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <threads.h>

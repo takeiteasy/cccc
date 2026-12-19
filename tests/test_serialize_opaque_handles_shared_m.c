@@ -3,6 +3,7 @@
 // CCCC_EXPECT_STDOUT: struct Beta
 // CCCC_REJECT_STDOUT: AttrTarget
 // -m output keeps Alpha and Beta distinct and never names AttrTarget.
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc shared begin
 #include "fixtures/opaque_handles.h"
 #pragma cccc shared end

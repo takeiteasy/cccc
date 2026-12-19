@@ -1,6 +1,8 @@
 // CCCC_FLAGS: --testing
 // Suite: custom comptime attributes on function parameters.
 
+#include <cccc/testing.h>
+#pragma cccc comptime include <cccc/reflection.h>
 #include <string.h>
 
 // A parameter handler sees its parameter, position and function type.

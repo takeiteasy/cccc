@@ -1,6 +1,7 @@
 // SwitchAddCase stores a label as the condition's register holds it: an
 // unsigned 32-bit and an unsigned 64-bit condition both match their label.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *make_wide_switches(void) {
     Type *u32 = GetType("unsigned");

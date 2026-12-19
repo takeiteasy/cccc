@@ -11,6 +11,7 @@
 // the inline [[cccc::test]] is discovered and actually executed (TAP "ok 1"),
 // proving auto-injection is not merely cosmetic -- the test really runs.
 
+#include <cccc/testing.h>
 #include <stdio.h>
 
 int add(int a, int b) {

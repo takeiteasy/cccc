@@ -1,5 +1,6 @@
 // A comptime-generated function can call a static function of the program.
 
+#pragma cccc comptime include <cccc/reflection.h>
 static int add_one(int a) {
     return a + 1;
 }

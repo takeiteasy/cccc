@@ -2,6 +2,7 @@
 // A `return g(x)` of a wider value to an enum with a fixed underlying type
 // narrows to that type, as a non-tail-call return does.
 
+#include <cccc/testing.h>
 #include <stdint.h>
 
 enum U8 : unsigned char { U8_A = 0, U8_B = 255 };

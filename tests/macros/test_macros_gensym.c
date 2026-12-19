@@ -1,5 +1,6 @@
 // Test __builtin_gensym and Gensym for collision-safe generated names.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *gensym_test(void) {
     const char *a    = Gensym("helper");

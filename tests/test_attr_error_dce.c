@@ -28,6 +28,7 @@
 // Live calls in a live branch still error; that is covered by the existing
 // test_attr_error.c and test_attr_error_live*.c (compile-error tests).
 
+#include <cccc/testing.h>
 #include <stddef.h>
 
 void __chk_fail(void) __attribute__((error("buffer overflow detected")));

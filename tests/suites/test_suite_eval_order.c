@@ -1,6 +1,7 @@
 // CCCC_FLAGS: --testing
 // The order of operands is the VM's, in native output under any host compiler.
 
+#include <cccc/testing.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>

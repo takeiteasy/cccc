@@ -3,6 +3,8 @@
 // clang-format off: it does not understand backtick text.
 
 // Declarations that use a trigger name before it is registered.
+#include <cccc/testing.h>
+#pragma cccc comptime include <cccc/reflection.h>
 typedef struct {
     int forty;
 } UsesTheName;

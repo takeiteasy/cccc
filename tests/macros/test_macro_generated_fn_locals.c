@@ -7,6 +7,7 @@
 // a compile error, so it's the load-bearing proof the bug -- and the fix --
 // aren't block-specific.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void gen(void) {
     Obj *fn = MakeFunction("gen_add", GetType("int"));

@@ -2,6 +2,7 @@
 //
 // DirExists: 1 if path exists and is a directory, 0 otherwise.
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     // /tmp is a directory on both macOS and Linux.

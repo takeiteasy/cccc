@@ -8,6 +8,7 @@
 // diagnostic. GetType() now hard-errors on an unknown name, naming the
 // string and pointing at FindType()/TypeExists() as the probing entry
 // points that still return NULL/false on a miss.
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void gen(void) {
     GetType("NoSuchType1265");

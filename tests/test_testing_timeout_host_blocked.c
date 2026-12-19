@@ -4,6 +4,7 @@
 // CCCC_EXPECT_STDERR: ^ok 2 - after
 // A test blocked in a host call that never returns to the VM times out after
 // a short grace period, and the next test still runs.
+#include <cccc/testing.h>
 #include <assert.h>
 #include <stdlib.h>
 

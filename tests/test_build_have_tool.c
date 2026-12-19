@@ -7,6 +7,7 @@
 // The test verifies that `cc` (always available in the CI environment that can
 // run the build tests at all) is found.
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     int found = HaveTool(ctx, "cc");

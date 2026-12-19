@@ -1,6 +1,7 @@
 // An attribute handler runs before comptime calls in the body are expanded,
 // so the walker sees them as NK_MACRO_CALL nodes with their name and arguments.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]] void expect(int line, int ok) {
     if (!ok)
         MacroErrorAt(0, "expectation failed at test line %d", line);

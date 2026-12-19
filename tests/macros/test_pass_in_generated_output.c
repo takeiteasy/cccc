@@ -2,6 +2,7 @@
 // CCCC_EXPECT_STDOUT: return 42;
 // CCCC_REJECT_STDOUT: return 1;
 // The pass's rewrite reaches lowered output.
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]] Node *p(Obj *fn) {
     if (strcmp(ObjName(fn), "answer") != 0)
         return NULL;

@@ -1,6 +1,7 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDERR: weight expects an integer constant
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime(attribute("weight"))]] void define_weight(AttrTarget *target,
                                                            ...) {
     int64_t w = 0;

@@ -623,7 +623,7 @@ bool cc_include_dir_is_cccc_bundled(VirtualMachine *vm, const char *dir) {
         return true;
     bool own = false;
     for (int i = 0; !own && get_private_header_name(i); i++) {
-        char *marker = format("%s/cccc/%s", dir, get_private_header_name(i));
+        char *marker = format("%s/%s", dir, get_private_header_name(i));
         own          = file_exists(marker);
         free(marker);
     }
@@ -2213,15 +2213,17 @@ static CondIncl *push_cond_incl(VirtualMachine *vm, Token *tok, bool included) {
 }
 
 // A macro from a source file does not expand in the compiler's own headers
-// (reflection.h, testing.h, building.h), so `#define Node int` leaves the
+// (cccc/reflection.h, cccc/testing.h, cccc/building.h, ...), so `#define Node int` leaves the
 // comptime API intact. Those headers' own macros and system-header macros
 // still expand.
 static bool shielded_from_user_macro(const Token *tok, const Macro *m) {
-    if (!tok->file || tok->file->name[0] != '<' ||
-        !is_private_header_tag(tok->file->name))
+    if (!tok->file ||
+        !(tok->file->is_cccc_api ||
+          (tok->file->name[0] == '<' && is_private_header_tag(tok->file->name))))
         return false;
     const File *def = m->define_tok ? m->define_tok->file : NULL;
-    return def && def->name[0] != '<' && !def->is_system_header;
+    return def && def->name[0] != '<' && !def->is_system_header &&
+           !def->is_cccc_api;
 }
 
 static Macro *find_macro(VirtualMachine *vm, Token *tok) {
@@ -3030,25 +3032,9 @@ char *search_include_paths(VirtualMachine *vm, char *filename, int filename_len,
     return NULL;
 }
 
-// Tokenize one of CCCC's private headers (include/cccc/reflection.h,
-// testing.h, building.h) for internal injection (implicit_reflection_tokens,
-// cc_inject_test_header, cc_inject_build_header) from the embedded std table.
-Token *tokenize_private_header(VirtualMachine *vm, char *name, char *tag) {
-    const char *src = get_std_header(name);
-    if (src) {
-        Token *tok               = tokenize_string(vm, tag, src);
-        tok->file->line_comments = NULL;
-        return tok;
-    }
-
-    error("missing embedded header %s", name);
-    return NULL;
-}
-
-// cheap pre-parse scan deciding whether a TU that did NOT ask for
-// --testing/cccc build should still get testing.h/building.h auto-injected,
-// because it carries its own [[cccc::test]]/[[cccc::build]] (or
-// __attribute__((test))/((build))) attribute. Deliberately a raw
+// cheap pre-parse scan deciding whether a file carries its own
+// [[cccc::test]]/[[cccc::build]] (or __attribute__((test))/((build)))
+// attribute. Deliberately a raw
 // byte scan, not a real tokenize_file() pass -- calling tokenize_file() here
 // would register a second File/input_files entry for the same path (it bumps
 // vm->compiler.file_no as a side effect) ahead of the real per-TU
@@ -3488,7 +3474,7 @@ static Token *include_file(VirtualMachine *vm, Token *tok, char *path,
     if (!tok2)
         error_tok(vm, filename_tok, "%s: cannot open file: %s", path,
                   strerror(errno));
-    if (is_system && tok2->file)
+    if (is_system && tok2->file && !tok2->file->is_cccc_api)
         tok2->file->is_system_header = true;
     if (tok2->file)
         tok2->file->include_next_start =
@@ -3507,14 +3493,17 @@ static Token *include_file(VirtualMachine *vm, Token *tok, char *path,
     return splice_fresh(tok2, tok);
 }
 
-// The embedded table also carries CCCC's three *private* headers under
-// their bare names ("reflection.h", "testing.h", "building.h") -- see
-// tools/generate_stdlib.c -- because that's the exact name
-// tokenize_private_header() looks them up by for internal injection
-// (implicit_reflection_tokens et al). They are deliberately not
-// user-includable: `#include <cccc/reflection.h>` is the public spelling
-// (search_include_paths, disk-only). An ordinary `#include <reflection.h>`
-// must keep failing (see test_builtin_reflection_header_unavailable.c).
+// The reflection API only runs at comptime; the other cccc headers are
+// ordinary includes.
+static bool is_comptime_only_header(const char *filename) {
+    return !strcmp(filename, "cccc/reflection.h") ||
+           !strncmp(filename, "cccc/comptime/", 14);
+}
+
+// The embedded table also carries the tool's comptime headers under their
+// public `cccc/...` names: `#include <cccc/reflection.h>` resolves from disk
+// first, then from this table. An ordinary `#include <reflection.h>` must keep
+// failing (see test_builtin_reflection_header_unavailable.c).
 
 // the embedded src/core/std_table.c table's fallback for a standard
 // header not found on disk (foreign CWD with no ./include alongside the cccc
@@ -3525,7 +3514,7 @@ static Token *include_file(VirtualMachine *vm, Token *tok, char *path,
 // header.
 static const char *try_embedded_std_header(VirtualMachine *vm,
                                            char          *filename) {
-    if (get_private_header(filename))
+    if (get_private_header(filename) && !cc_name_is_cccc_header(filename))
         return NULL;
     const char *src = get_std_header(filename);
     if (!src)
@@ -3565,7 +3554,7 @@ static Token *include_embedded_header(VirtualMachine *vm, Token *tok,
     if (!tok2)
         error_tok(vm, filename_tok, "%s: cannot tokenize embedded header",
                   filename);
-    if (tok2->file)
+    if (tok2->file && !tok2->file->is_cccc_api)
         tok2->file->is_system_header = true;
 
     register_stdlib_for_header(vm, filename);
@@ -7199,6 +7188,13 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                     continue;
                 }
 
+                if (!vm->compiler.comptime.in_macro_mode &&
+                    is_comptime_only_header(filename))
+                    error_tok(vm, start->next,
+                              "<%s> is comptime-only; use #pragma cccc "
+                              "comptime include <%s>",
+                              filename, filename);
+
                 if (filename[0] != '/' && is_dquote) {
                     char *path =
                         format_relative_path(vm, start->file->name, filename);
@@ -7224,7 +7220,8 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                         // the *host's* uchar.h, which never declares
                         // mbrtowc()). get_std_header() identifies the target
                         // by name, same test the on-disk branch below uses.
-                        if (path_is_cccc_copy(filename, path))
+                        if (path_is_cccc_copy(filename, path) ||
+                            cc_name_is_cccc_header(path))
                             mark_cccc_bundled_file(vm, path);
                         // the mark below used to sit inside the
                         // get_std_header branch above, so the
@@ -7314,9 +7311,8 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                     // e.g. cccc running from a CWD that isn't its own repo, or
                     // a copied binary with no include/ alongside it). Fall back
                     // to the header text embedded in the binary itself
-                    // (src/core/std_table.c), the same table
-                    // tokenize_private_header() already uses for reflection.h
-                    // et al. This is what makes standard headers resolve with
+                    // (src/core/std_table.c). This is what makes standard
+                    // headers resolve with
                     // zero configuration regardless of process CWD
                     //.
                     const char *embedded_src = try_embedded_std_header(vm, filename);
@@ -7413,7 +7409,8 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                 // regardless of which of the two resolution paths a given
                 // invocation took (this on-disk path is what the test
                 // harness's standard -I./include invocation always uses).
-                if (path_is_cccc_copy(filename, path))
+                if (path_is_cccc_copy(filename, path) ||
+                    cc_name_is_cccc_header(path))
                     mark_cccc_bundled_file(vm, path ? path : filename);
                 // same widening as the quote-relative on-disk branch
                 // above -- mark every transitively-reached target, not just
@@ -8464,7 +8461,7 @@ Token *preprocess(VirtualMachine *vm, Token *tok) {
         Token      *ci_tok = vm->compiler.cond_incl->tok;
         const char *hint   = "";
         if (ci_tok->file && ci_tok->file->name &&
-            strstr(ci_tok->file->name, "implicit-reflection.h"))
+            ci_tok->file->is_cccc_api)
             hint = "\n  hint: embedded reflection.h may be truncated — run "
                    "`make` to rebuild ./cccc";
         error_tok(vm, ci_tok,

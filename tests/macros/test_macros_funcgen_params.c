@@ -1,5 +1,6 @@
 // Test: Generate a function with parameters at compile-time
 // Forward declare the function we'll generate
+#pragma cccc comptime include <cccc/reflection.h>
 int add_numbers(int a, int b);
 
 [[cccc::comptime]]

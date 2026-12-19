@@ -3,6 +3,7 @@
 // GetEnv: return an environment variable value, or NULL if unset.
 // PATH is always set in any environment that can run the test suite.
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     const char *path = GetEnv(ctx, "PATH");

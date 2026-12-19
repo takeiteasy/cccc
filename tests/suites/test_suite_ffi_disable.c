@@ -3,6 +3,7 @@
 // Consolidated suite: FFI completely disabled
 // Source tests: test_ffi_disable_dlfcn_zero
 
+#include <cccc/testing.h>
 #include <dlfcn.h>
 
 #pragma cccc suite begin "ffi_disable"

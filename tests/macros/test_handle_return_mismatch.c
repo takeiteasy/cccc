@@ -2,6 +2,7 @@
 // CCCC_EXPECT_STDERR: an Obj \* is not a Node \*
 // A returned handle must match the return type.
 
+#pragma cccc comptime include <cccc/reflection.h>
 int global;
 
 [[cccc::comptime]]

@@ -4,6 +4,7 @@
 // the template's own `done:` and unlinks both before the host's own
 // resolve_goto_labels runs.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *g(Node *unused) {
     return Quote("{ goto done; return 1; done: return 42; }");

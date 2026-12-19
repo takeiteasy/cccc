@@ -5,6 +5,7 @@
 // NULL. The entry never calls Build* so its return value is the exit code
 // directly.
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     // "CaptureCommand" is NOT in the allowlist (only "HaveTool" is).

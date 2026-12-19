@@ -7,6 +7,7 @@
 // CCCC_EXPECT_STDERR: unused label 'stray'
 // CCCC_REJECT_STDERR: unused label 'done'
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *jump_done(Node *unused) {
     return Quote("goto done;");

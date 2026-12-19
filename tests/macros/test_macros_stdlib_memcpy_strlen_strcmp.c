@@ -1,5 +1,6 @@
 // Memcpy/Strlen/Strcmp thin AST wrappers over <string.h>.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void generate_stdlib_wrappers(void) {
     Obj *cpy = MakeFunction("wrap_memcpy", MakePointer(GetType("void")));

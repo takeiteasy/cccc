@@ -8,6 +8,7 @@
 // that puts shared_plan_t/shared_plan_value in scope (nothing here is
 // eagerly forwarded any more), so this now just confirms @shared routing
 // itself still works end to end alongside a comptime-defining header.
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc shared begin
 #include "comptime_shared_comptime_fn.h"
 #pragma cccc shared end

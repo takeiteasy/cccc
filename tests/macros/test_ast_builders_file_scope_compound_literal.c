@@ -3,6 +3,7 @@
 // (outside any WithFn block in a file-scope comptime macro) produce a static
 // anonymous global var instead of a stack local.
 
+#pragma cccc comptime include <cccc/reflection.h>
 struct FPt {
     int x;
     int y;

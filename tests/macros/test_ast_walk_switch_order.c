@@ -1,6 +1,7 @@
 // Switch cases are returned in source order, ranges keep both ends, and the
 // default label is separate.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]] void expect(int line, int ok) {
     if (!ok)
         MacroErrorAt(0, "expectation failed at test line %d", line);

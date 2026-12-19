@@ -2,6 +2,8 @@
 // User tags named like reflection.h's opaque handles (Node, Type, Obj, Token,
 // ...) coexist with the implicit comptime pass.
 
+#include <cccc/testing.h>
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc suite begin "reflection_tag_collision"
 
 union Node {

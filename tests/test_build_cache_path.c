@@ -4,6 +4,7 @@
 // Smoke test for --cache=PATH (explicit cache directory): verifies that
 // an explicit cache path is accepted and the build completes successfully.
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     const char  *inc = "examples/build_demo/include";

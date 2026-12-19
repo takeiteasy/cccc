@@ -2,6 +2,7 @@
 // A registration applies in its own input and in inputs that include it. The
 // output is expanded with the macros of the input that uses it.
 
+#pragma cccc comptime include <cccc/reflection.h>
 #include "syntax_case.h"
 
 #define LOCAL_VALUE 100

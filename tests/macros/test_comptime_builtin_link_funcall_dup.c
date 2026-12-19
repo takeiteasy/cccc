@@ -1,6 +1,7 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDERR: argument node appears twice in one call
 // A builtin that would link a node into a cycle is a compile error.
+#pragma cccc comptime include <cccc/reflection.h>
 int callee(...);
 
 [[cccc::comptime]]

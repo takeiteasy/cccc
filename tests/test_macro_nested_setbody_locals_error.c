@@ -7,6 +7,7 @@
 // quoted locals land among main's own, so it is an error. The VM alone would
 // run this correctly by luck, hence a diagnostic test.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *gen(void) {
     Obj *fn = MakeFunction("helper", GetType("int"));

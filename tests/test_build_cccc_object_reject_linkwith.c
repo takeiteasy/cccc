@@ -4,6 +4,7 @@
 // A CcccObject is not linked and takes no host-cc flags, so LinkWith on it is a
 // declaration-time error.
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     BuildTarget *other = CcccObject(ctx, "cccc_object_reject_other");

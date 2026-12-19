@@ -1,5 +1,6 @@
 // Comptime code names a global whatever follows its declarator (an attribute,
 // an asm label, a further declarator) and however alignment is spelled.
+#pragma cccc comptime include <cccc/reflection.h>
 alignas(16) int with_alignas = 1;
 int             gnu_attr __attribute__((aligned(16))) = 2;
 int             std_attr [[gnu::aligned(16)]] = 3;

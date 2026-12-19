@@ -2,6 +2,7 @@
 // Suite: per-test warning and VM flags, plus parse-and-ignore
 // coverage for the per-function optimize attribute (the VM has no optimiser).
 
+#include <cccc/testing.h>
 #pragma cccc suite begin "per_test_flags"
 
 // --- Warning flag tests ---

@@ -15,6 +15,7 @@
 
 // [from test_embed_limit_constexpr]
 // Test #embed limit parameter with full constant expressions
+#include <cccc/testing.h>
 #define LIMIT_BASE      1
 #define LIMIT_EXPR      (LIMIT_BASE + 1)
 #define LIMIT_MAX(a, b) ((a) > (b) ? (a) : (b))

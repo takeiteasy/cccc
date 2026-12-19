@@ -2,6 +2,7 @@
 //
 // SetCwd / GetCwd build API helpers.
 
+#include <cccc/building.h>
 #include <string.h>
 
 int main(int argc, char **argv) {

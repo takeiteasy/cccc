@@ -3,6 +3,7 @@
 // include was replayed under a synthetic filename with no directory context,
 // so relative resolution always failed with "cannot open file".
 
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc comptime begin
 #include "comptime_relative_include.h"
 #pragma cccc comptime end

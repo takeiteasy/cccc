@@ -1,5 +1,6 @@
 // libm __builtin_ aliases need no <math.h>.
 
+#include <cccc/testing.h>
 #if !__has_builtin(__builtin_fabs) || !__has_builtin(__builtin_fmaf) ||        \
     !__has_builtin(__builtin_copysignl)
 #error "libm builtins not reported by __has_builtin"

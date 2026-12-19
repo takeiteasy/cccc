@@ -1,5 +1,6 @@
 // A copied user label gets its own target; the goto in each copy stays inside
 // it.
+#pragma cccc comptime include <cccc/reflection.h>
 int g;
 
 [[cccc::comptime]]

@@ -9,6 +9,7 @@
 // has two sources (so the pool path runs) and asserts the wrapper "compiler"
 // still sees the variable. Modelled on test_build_set_target_env.
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     WriteFile(ctx, "build/gen/pool_echo_cc.sh",

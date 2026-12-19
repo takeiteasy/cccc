@@ -1,6 +1,7 @@
 // Test pragma macro with binary expression generation
 
 // Define a pragma macro that generates: (a + b) * 2
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *double_sum(Node *a, Node *b) {
     Node *sum = __builtin_ast_binary(NK_ADD, a, b);

@@ -6,6 +6,7 @@
 // CCCC_EXPECT_STDERR: Failed: +1
 // CCCC_REJECT_STDERR: TAP version
 // --test-format=plain prints the VM runner's plain reporter.
+#include <cccc/testing.h>
 [[cccc::test]]
 void passes(void) {}
 

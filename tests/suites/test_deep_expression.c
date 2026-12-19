@@ -3,6 +3,7 @@
 // An operator chain of thousands of terms compiles and runs, in the VM and
 // through the serializer.
 
+#include <cccc/testing.h>
 #define T10(x) x + x + x + x + x + x + x + x + x + x
 #define T100(x)                                                                \
     T10(x) + T10(x) + T10(x) + T10(x) + T10(x) + T10(x) + T10(x) + T10(x) +    \

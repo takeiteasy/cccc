@@ -2,6 +2,8 @@
 // A function pass rewrites the checked body of every function it chooses; a
 // unit pass sees the whole program. Each pass picks its functions by prefix.
 
+#include <cccc/testing.h>
+#pragma cccc comptime include <cccc/reflection.h>
 #include <string.h>
 
 static int g_calls;

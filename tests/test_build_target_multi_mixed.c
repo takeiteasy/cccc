@@ -3,6 +3,7 @@
 //
 // A factory name cannot be combined with a plain target name.
 
+#include <cccc/building.h>
 [[cccc::build]]
 BuildTarget *app(Builder *ctx) {
     BuildTarget *t = Executable(ctx, "app");

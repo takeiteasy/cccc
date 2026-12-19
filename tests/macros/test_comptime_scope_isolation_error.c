@@ -3,6 +3,7 @@
 // a #define inside one [[cccc::comptime]] function body must
 // not leak into a sibling comptime function body.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]] int fn_a(void) {
 #define PRIV 9
     return PRIV;

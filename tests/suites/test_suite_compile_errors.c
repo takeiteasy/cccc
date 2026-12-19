@@ -2,6 +2,7 @@
 // CCCC_NATIVE_SKIP: negative (error=) tests
 // Consolidated suite: compile-error tests (parse-time, inside function bodies).
 //.
+#include <cccc/testing.h>
 #include <complex.h>
 
 #pragma cccc suite begin "compile_errors"

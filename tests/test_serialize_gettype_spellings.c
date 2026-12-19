@@ -12,6 +12,7 @@
 // mirroring declspec()'s counter->Type mapping -- including `long long` ->
 // ty_llong (spelling preserved for -c=native) and `signed char` -> ty_char.
 // The C23 `bool` keyword resolves alongside `_Bool`.
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc comptime begin
 #include <stdio.h>
 #pragma cccc comptime end

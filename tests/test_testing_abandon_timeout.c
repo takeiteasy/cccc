@@ -3,6 +3,7 @@
 // CCCC_EXPECT_STDERR: ^not ok 1 - hangs # TIMEOUT
 // CCCC_EXPECT_STDERR: ^ok 2 - after
 // A test that times out leaves its still-running worker behind no longer.
+#include <cccc/testing.h>
 #include <threads.h>
 #include <time.h>
 

@@ -4,6 +4,7 @@
 // InstallArtifact / SetInstallPrefix / BuildWantsInstall:
 // Register an artifact for installation and verify the install message appears.
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     // Redirect install to a temp directory so we don't touch the real system.

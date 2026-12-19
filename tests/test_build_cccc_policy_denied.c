@@ -6,6 +6,7 @@
 // code cannot run a command (the allowed counterpart is
 // test_build_cccc_policy_forward).
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     BuildTarget *app = CcccExecutable(ctx, "cccc_policy_denied_app");

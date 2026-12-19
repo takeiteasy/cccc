@@ -5,6 +5,7 @@
 //
 // Every --target is built; the target left unnamed is not.
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     BuildTarget *core = StaticLib(ctx, "core");

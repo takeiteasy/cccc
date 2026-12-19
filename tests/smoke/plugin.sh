@@ -4,6 +4,7 @@
 
 mkdir -p libs
 cat >libs/pick.c <<'EOS'
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc comptime include <string.h>
 
 [[cccc::comptime]] Node *pick_pass(Obj *fn) {

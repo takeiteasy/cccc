@@ -1,5 +1,6 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDERR: cannot be passed through '...'
+#pragma cccc comptime include <cccc/reflection.h>
 int sum(int n, ...);
 [[cccc::comptime]]
 Node *probe(Node *h) {

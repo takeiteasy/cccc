@@ -5,6 +5,7 @@
 // rejection covers SetTargetTriple (and SetProfile),
 // neither of which a bare `cccc` can honour.
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     BuildTarget *app = CcccExecutable(ctx, "cccc_reject_triple");

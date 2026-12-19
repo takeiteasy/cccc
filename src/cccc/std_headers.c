@@ -1,5 +1,5 @@
-// std_headers.c -- the comptime headers cccc injects, registered with core as
-// private headers (see core's std_table.c for the standard ones).
+// std_headers.c -- the tool's comptime headers, registered with core under
+// their public `cccc/...` names (see core's std_table.c for the standard ones).
 
 #include "embed.h"
 #include "lang.h"
@@ -8,14 +8,25 @@ EMBED_DECL(std_building_h, "include/cccc/building.h");
 EMBED_DECL(std_driver_h, "include/cccc/driver.h");
 EMBED_DECL(std_reflection_h, "include/cccc/reflection.h");
 EMBED_DECL(std_testing_h, "include/cccc/testing.h");
+EMBED_DECL(std_comptime_handles_h, "include/cccc/comptime/handles.h");
+EMBED_DECL(std_comptime_tokens_h, "include/cccc/comptime/tokens.h");
+EMBED_DECL(std_comptime_diag_h, "include/cccc/comptime/diag.h");
+EMBED_DECL(std_comptime_types_h, "include/cccc/comptime/types.h");
+EMBED_DECL(std_comptime_ast_h, "include/cccc/comptime/ast.h");
+EMBED_DECL(std_comptime_gen_h, "include/cccc/comptime/gen.h");
+EMBED_DECL(std_comptime_macro_h, "include/cccc/comptime/macro.h");
 
 void cccc_register_private_headers(void) {
-    cc_register_private_header("building.h", std_building_h);
-    cc_register_private_header("driver.h", std_driver_h);
-    cc_register_private_header("reflection.h", std_reflection_h);
-    cc_register_private_header("testing.h", std_testing_h);
-    cc_register_private_tag("<implicit-reflection.h>", true);
-    cc_register_private_tag("<building.h>", true);
-    cc_register_private_tag("<testing.h>", true);
+    cc_register_private_header("cccc/building.h", std_building_h);
+    cc_register_private_header("cccc/driver.h", std_driver_h);
+    cc_register_private_header("cccc/reflection.h", std_reflection_h);
+    cc_register_private_header("cccc/testing.h", std_testing_h);
+    cc_register_private_header("cccc/comptime/handles.h", std_comptime_handles_h);
+    cc_register_private_header("cccc/comptime/tokens.h", std_comptime_tokens_h);
+    cc_register_private_header("cccc/comptime/diag.h", std_comptime_diag_h);
+    cc_register_private_header("cccc/comptime/types.h", std_comptime_types_h);
+    cc_register_private_header("cccc/comptime/ast.h", std_comptime_ast_h);
+    cc_register_private_header("cccc/comptime/gen.h", std_comptime_gen_h);
+    cc_register_private_header("cccc/comptime/macro.h", std_comptime_macro_h);
     cc_register_private_tag("<quote>", false);
 }

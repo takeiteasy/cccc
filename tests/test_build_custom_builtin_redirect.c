@@ -8,6 +8,7 @@
 //   - `pwd | wc -c`  : the builtin's stdout reaches the pipe (subshell).
 //   - `cd <bad-dir>` : a failing builtin exits non-zero, so `||` fires.
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     RunCustom(ctx, "pwd_redir", "pwd > c1325_p.txt");

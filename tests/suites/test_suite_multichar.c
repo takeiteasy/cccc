@@ -1,5 +1,6 @@
 // CCCC_FLAGS: --testing -Wno-multichar
 
+#include <cccc/testing.h>
 static_assert('ab' == 0x6162);
 
 [[cccc::test]] void bytes_are_big_endian(void) {

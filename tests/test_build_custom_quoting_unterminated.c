@@ -5,6 +5,7 @@
 // step (companion to test_build_custom_quoting.c, which exercises the
 // successful decoding paths).
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     RunCustom(ctx, "badquote", "echo 'unterminated");

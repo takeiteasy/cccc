@@ -1,5 +1,6 @@
 // A Quote() template in a file-scope call writes the runtime global it names.
 
+#pragma cccc comptime include <cccc/reflection.h>
 int gy = 1;
 
 [[cccc::comptime]]

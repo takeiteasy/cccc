@@ -12,6 +12,7 @@
 // still-broken build reads its value instead of the intended comptime var,
 // making the failure mode visible rather than a second coincidental pass.
 
+#pragma cccc comptime include <cccc/reflection.h>
 int sentinel = 99;
 
 [[cccc::comptime]]

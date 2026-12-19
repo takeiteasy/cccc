@@ -3,6 +3,7 @@
 // Consolidated suite: one name with two meanings in a scope, and storage
 // classes a function cannot take.
 
+#include <cccc/testing.h>
 #pragma cccc suite begin "redeclaration_errors"
 
 static int file_object;

@@ -3,6 +3,7 @@
 // &&, || and ! in a condition branch straight to the targets: every context
 // keeps the C short-circuit order and result.
 
+#include <cccc/testing.h>
 int calls;
 int order[16];
 int nord;

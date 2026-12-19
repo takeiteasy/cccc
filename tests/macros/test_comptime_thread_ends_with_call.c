@@ -1,6 +1,7 @@
 // CCCC_FLAGS: --comptime-allow=thread
 // A comptime call's threads end when it returns: one that spins and one
 // blocked on a lock nobody releases do not hold up the build.
+#pragma cccc comptime include <cccc/reflection.h>
 #include <threads.h>
 
 [[cccc::comptime]]

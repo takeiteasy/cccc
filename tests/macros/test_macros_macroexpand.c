@@ -2,6 +2,7 @@
 // MacroExpand reflection API
 
 // A simple macro to expand in tests
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *make_answer(void) {
     return __builtin_ast_int_literal(42);

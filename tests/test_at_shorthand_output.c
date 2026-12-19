@@ -5,6 +5,7 @@
 // CCCC_EXPECT_STDOUT: "@literal"
 // CCCC_REJECT_STDOUT: cccc
 // CCCC_REJECT_STDOUT: @nodiscard
+#include <cccc/testing.h>
 @nodiscard
 int f(void);
 

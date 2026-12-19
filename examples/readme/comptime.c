@@ -1,3 +1,6 @@
+#include <cccc/building.h>
+#include <cccc/testing.h>
+#pragma cccc comptime include <cccc/reflection.h>
 #include <stdio.h>
 
 typedef struct { int x, y; } Vec2;

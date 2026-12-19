@@ -12,6 +12,7 @@
 // the anon gvar here is created before the functions in gen_gvar_struct()
 // -- forward-declaring it is what keeps the -c=generated output valid C).
 
+#pragma cccc comptime include <cccc/reflection.h>
 struct FPt {
     int x;
     int y;

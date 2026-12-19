@@ -11,6 +11,7 @@
 // scope. This asserts the generated function's body opens with both locals
 // actually declared.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void gen(void) {
     Obj *fn = MakeFunction("gen_locals_996", GetType("int"));

@@ -7,6 +7,7 @@
 // clobbered the descriptor's invoke-pointer slot with a raw host stack
 // address, which CALLI then tried to jump to.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void gen(void) {
     Obj *fn = MakeFunction("use_block", GetType("int"));

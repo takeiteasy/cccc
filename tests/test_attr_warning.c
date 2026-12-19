@@ -3,6 +3,7 @@
 // compile-time warning but does NOT fail compilation (non-fatal).
 // Also verifies that DCE suppression works: calls in dead branches are silent.
 
+#include <cccc/testing.h>
 void deprecated_api(void) __attribute__((warning("use new_api() instead")));
 
 void deprecated_api(void) {

@@ -4,6 +4,7 @@
 // ---- Positional list splice: $@1 ------------------------------------------
 // double_inc builds a two-statement chain (x+=1; x+=1;) and splices it
 // into a block using the positional $@1 splice.
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *double_inc(Node *x) {
     Node *s1    = __builtin_quote("$1 += 1;", x);

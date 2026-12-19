@@ -5,6 +5,7 @@
 // -c=generated forward-declares a generated function's callee published
 // earlier, and keeps a body-less published prototype.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void gen(void) {
     Type *t = GetType("int");

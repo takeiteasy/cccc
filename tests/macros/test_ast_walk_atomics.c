@@ -1,6 +1,7 @@
 // An attribute handler reads the memory orders, weak flag and operands of
 // atomic operations and fences.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]] void expect(int line, int ok) {
     if (!ok)
         MacroErrorAt(0, "expectation failed at test line %d", line);

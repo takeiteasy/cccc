@@ -6,6 +6,7 @@
 // directly and main() is skipped entirely.  The dry-run output must contain
 // the factory's source and must NOT contain main()'s source.
 
+#include <cccc/building.h>
 [[cccc::build]]
 BuildTarget *app_factory(Builder *ctx) {
     BuildTarget *t = Executable(ctx, "app_from_factory");

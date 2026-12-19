@@ -22,6 +22,7 @@ This guide is about writing `build.c` scripts for your own project. To build
 
 ```c
 // build.c
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     BuildTarget *core = StaticLib(ctx, "core");
@@ -58,7 +59,7 @@ identically.
         cccc build build.c
                  │
                  ▼
-  1. Preprocess build.c (inject building.h)
+  1. Preprocess build.c
   2. Parse; collect @build factories
   3. Pick the entry (the default factories, else main)
   4. Compile it into the CCCC VM

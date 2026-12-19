@@ -1,5 +1,6 @@
 // A function built by a file-scope call reads the global the program writes,
 // not an unallocated copy of its shared extern declaration.
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc shared begin
 #include "comptime_extern_global.h"
 #pragma cccc shared end

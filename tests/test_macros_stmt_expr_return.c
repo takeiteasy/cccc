@@ -4,6 +4,7 @@
 // value-producing expression node (ND_STMT_EXPR), not a statement, so it
 // splices cleanly into `int r = gen();`.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *gen(void) {
     return Quote("({ int i; i = 3; i; })");

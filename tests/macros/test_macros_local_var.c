@@ -2,6 +2,7 @@
 
 // Macro that creates a hygienic temporary, assigns arg*2 to it, and returns it.
 // Demonstrates that the gensym'd name doesn't collide with user locals.
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *doubled(Node *arg) {
 

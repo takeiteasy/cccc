@@ -5,6 +5,7 @@
 // An error in a token passed through points where it was written, as `#line`
 // renames it.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime(syntax("call"))]]
 Token *call(TokCursor *c) {
     return TokNext(c);

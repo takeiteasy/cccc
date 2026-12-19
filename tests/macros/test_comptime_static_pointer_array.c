@@ -1,5 +1,6 @@
 // static const pointer arrays inside comptime functions.
 
+#pragma cccc comptime include <cccc/reflection.h>
 #include <string.h>
 
 struct entry {

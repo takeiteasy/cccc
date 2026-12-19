@@ -2,6 +2,7 @@
 // CCCC_REJECT_STDOUT: after qsort
 // CCCC_EXPECT_STDERR: ^ok 1 - exit_in_comparator
 // thrd_exit inside a qsort comparator on a worker ends the worker.
+#include <cccc/testing.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <threads.h>

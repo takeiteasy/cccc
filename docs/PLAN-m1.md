@@ -67,8 +67,8 @@ Not yet ordered:
 
 | Item | Issue | After |
 |---|---|---|
-| Split `reflection.h` into topic headers, keeping it as the umbrella | [#84](https://github.com/takeiteasy/cccc/issues/84) | |
-| Include comptime headers explicitly | [#85](https://github.com/takeiteasy/cccc/issues/85) | steps 8 and 13, #84 |
+| Split `reflection.h` into topic headers, keeping it as the umbrella | [#84](https://github.com/takeiteasy/cccc/issues/84) | Done: seven parts under `include/cccc/comptime/` |
+| Include comptime headers explicitly | [#85](https://github.com/takeiteasy/cccc/issues/85) | Done: nothing is injected; `cccc/` headers resolve from disk, then the binary |
 
 ## `@` shorthand
 

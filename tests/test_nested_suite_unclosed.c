@@ -3,6 +3,7 @@
 // CCCC_FLAGS: --testing
 // CCCC_EXPECT_STDERR: unclosed #pragma cccc suite begin
 
+#include <cccc/testing.h>
 #pragma cccc suite begin "never_closed"
 
 [[cccc::test]]

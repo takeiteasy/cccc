@@ -9,6 +9,7 @@
 // For unknown pointers (function parameters, heap, etc.) we fall back to the
 // conservative defaults ((size_t)-1 for type 0/1, 0 for type 2/3).
 
+#include <cccc/testing.h>
 #include <stddef.h>
 #include <stdlib.h>
 

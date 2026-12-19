@@ -3,6 +3,7 @@
 // instead of arriving via #include. Guards against "fixing" the include
 // case by accidentally breaking the same-file case.
 
+#pragma cccc comptime include <cccc/reflection.h>
 typedef int (*plan_fn)(int);
 
 static int     plan_value;

@@ -3,6 +3,7 @@
 // CCCC_EXPECT_STDERR: error: conflicting declaration for generated global
 // variable 'conflict_name'
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *publish_conflicting_global(void) {
     Obj *g = GlobalVar("conflict_name", GetType("int"));

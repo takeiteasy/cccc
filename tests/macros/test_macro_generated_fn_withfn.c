@@ -6,6 +6,7 @@
 // local that WithFn already attached (which would otherwise mean two
 // separate assign_stack_offsets passes touching the same Obj).
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void gen(void) {
     Obj *fn = MakeFunction("gen_add_withfn", GetType("int"));

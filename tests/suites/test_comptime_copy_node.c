@@ -3,6 +3,8 @@
 // CopyNode copies labels, switches, declarations and cleanup scopes; the suite
 // also runs under -c=native, where copied labels and locals must stay distinct.
 
+#include <cccc/testing.h>
+#pragma cccc comptime include <cccc/reflection.h>
 int cp_g, cp_v, cp_cnt, cp_n = 3;
 void cp_bump(int *p) {
     (void)p;

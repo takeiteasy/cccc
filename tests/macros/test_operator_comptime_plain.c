@@ -1,6 +1,7 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDERR: a comptime function takes
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::operator("<!>", prefix)]]
 [[cccc::comptime]]
 Node *f(Node *a) { return a; }

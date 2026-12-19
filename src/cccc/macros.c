@@ -1601,71 +1601,10 @@ static void reflection_enum_names_hide(VirtualMachine *vm, void **saved) {
     }
 }
 
-static void reflection_enum_names_restore(VirtualMachine *vm, void **saved) {
-    for (int i = 0; reflection_enum_names[i]; i++)
-        if (saved[i])
-            hashmap_put(&vm->compiler.macros, (char *)reflection_enum_names[i],
-                        saved[i]);
-}
-
-static Token *implicit_reflection_tokens(VirtualMachine *vm) {
-    // Temporarily suppress user-defined TK_*/NK_* macros (TypeKind/NodeKind
-    // enum constant names) so they can't expand inside reflection.h's enum
-    // initializers.  reflection.h's own #define macros (WithFn, VM, etc.)
-    // are unaffected.  See also compile_macro_program which suppresses them
-    // for the broader comptime preprocess pass.
-    void *saved_enum_macros[REFLECTION_ENUM_NAMES_COUNT];
-    reflection_enum_names_hide(vm, saved_enum_macros);
-
-    // The user's translation unit may already have included stdbool.h,
-    // stddef.h, or stdint.h. Temporarily clear those guards so reflection.h's
-    // private macro API is processed completely in the macro compilation
-    // scope. We restore the guards afterwards so subsequent compilation phases
-    // are unaffected.
-    static const char *guards[]        = {"CCCC_REFLECTION_H", "__STDBOOL_H",
-                                          "__STDDEF_H",        "__STDINT_H",
-                                          "__STRING_H",        NULL};
-    void              *saved_guards[5] = {};
-    for (int i = 0; guards[i]; i++) {
-        saved_guards[i] = hashmap_get(&vm->compiler.macros, (char *)guards[i]);
-        if (saved_guards[i])
-            hashmap_delete(&vm->compiler.macros, (char *)guards[i]);
-    }
-
-    // Preprocessing reflection.h can trigger lookahead declaration-parsing
-    // (e.g. while scanning comptime bodies for locals) over expanded VM/$...
-    // tokens, which spuriously warns about CCCC's own internal API surface.
-    // Suppress all warnings/werrors for the duration of this internal
-    // preprocess pass; restore afterwards so the user's TU is unaffected.
-    uint64_t saved_warnings     = vm->compiler.warnings;
-    uint64_t saved_werror       = vm->compiler.warning_errors;
-    vm->compiler.warnings       = 0;
-    vm->compiler.warning_errors = 0;
-
-    Token *tokens =
-        tokenize_private_header(vm, "reflection.h", "<implicit-reflection.h>");
-    Token *result               = preprocess(vm, tokens);
-
-    vm->compiler.warnings       = saved_warnings;
-    vm->compiler.warning_errors = saved_werror;
-
-    for (int i = 0; guards[i]; i++)
-        if (saved_guards[i])
-            hashmap_put(&vm->compiler.macros, (char *)guards[i],
-                        saved_guards[i]);
-
-    reflection_enum_names_restore(vm, saved_enum_macros);
-
-    return result;
-}
-
-static Token *build_combined_macro_tokens(VirtualMachine *vm,
-                                          Token          *reflection_tokens,
-                                          MacroFn **macros, int count) {
+static Token *build_combined_macro_tokens(VirtualMachine *vm, MacroFn **macros,
+                                          int count) {
     Token  head = {};
     Token *cur  = &head;
-
-    cur         = append_token_list(vm, cur, reflection_tokens);
 
     // Inject routed comptime directives so they are processed by the comptime
     // preprocessing pass.
@@ -2969,7 +2908,7 @@ static bool compile_macro_program_ex(VirtualMachine    *vm,
     HashMap saved_macros               = vm->compiler.comptime.macro_snapshot_backup;
 
     // Suppress user-defined TK_*/NK_* macros for the ENTIRE comptime preprocess
-    // pass (both implicit_reflection_tokens and the second preprocess below).
+    // pass.
     // Primary-file macros like SQLite's #define TK_FLOAT 154 survive
     // gate_runtime_only_macros; without this they expand inside reflection.h's
     // TypeKind/NodeKind enum initializers causing "expected an identifier".
@@ -2986,10 +2925,8 @@ static bool compile_macro_program_ex(VirtualMachine    *vm,
     // comptime functions as nested in it.
     vm->compiler.current_fn            = NULL;
 
-    Token *reflection_tokens           = implicit_reflection_tokens(vm);
     drop_system_function_macros(vm);
-    Token *tokens =
-        build_combined_macro_tokens(vm, reflection_tokens, macros, count);
+    Token *tokens = build_combined_macro_tokens(vm, macros, count);
 
     // Re-stamping during this preprocess pass would otherwise apply the
     // user TU's -W flags to reflection.h's internal implementation tokens

@@ -181,6 +181,9 @@ static void test_mid_recursion(void) {
 
 // A redefinition uses the session's syntax macros.
 static void test_syntax_macro(void) {
+    CHECK(cc_repl_eval(&vm, "#pragma cccc comptime include <cccc/reflection.h>",
+                       NULL) == 0,
+          "include");
     CHECK(cc_repl_eval(&vm,
                        "[[cccc::comptime(syntax(\"seven\"))]]\n"
                        "Token *seven(TokCursor *c) { return `7`; }",

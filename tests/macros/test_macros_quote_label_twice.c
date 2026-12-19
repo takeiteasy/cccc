@@ -7,6 +7,7 @@
 // give the second expansion's `body:` a fresh spelling (two identical C
 // labels in one function are illegal).
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *chk(Node *unused) {
     return Quote("{ int r = 0; goto body; r = 99;"

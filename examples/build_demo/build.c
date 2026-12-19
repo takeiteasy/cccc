@@ -12,6 +12,7 @@
 //   - HaveTool / PkgConfig
 //   - RunCustom / DependsOn
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     const char *inc = "examples/build_demo/include";

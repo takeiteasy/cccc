@@ -1,5 +1,6 @@
 // MakeVarRef() of an enum constant: anonymous, tagged, with a fixed underlying
 // type, and inside a typedef.
+#pragma cccc comptime include <cccc/reflection.h>
 enum { ANON = 10 };
 enum Tagged { TAG = 5 };
 enum Fixed : unsigned char { FIX = 200 };

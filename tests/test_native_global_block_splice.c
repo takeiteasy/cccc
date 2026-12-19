@@ -7,9 +7,9 @@
 // synthetic "<quote>" pseudo-file) was still wrongly treated as from_include
 // (record_type_name(), parse_core.c) and its definition suppressed -- fixed by
 // recognizing exactly the "<quote>" pseudo-file as never from_include, distinct
-// from tokenize_private_header()'s own "<...>" real-header tags. Asserts VM 42
-// -> native 42
+// from the real cccc/ headers. Asserts VM 42 -> native 42
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *emit_counter_helpers(void) {
     return Quote("{ struct Counter { int n; }; void counter_init(struct "

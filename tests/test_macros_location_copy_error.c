@@ -1,6 +1,7 @@
 // EXPECT_COMPILE_ERROR
-// CCCC_EXPECT_STDERR: test_macros_location_copy_error\.c:13:.*copy_loc\(40\)
+// CCCC_EXPECT_STDERR: test_macros_location_copy_error\.c:14:.*copy_loc\(40\)
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *copy_loc(Node *value) {
     Node *node = MakeBinary(NK_ADD, value, MakeIntLiteral(1));

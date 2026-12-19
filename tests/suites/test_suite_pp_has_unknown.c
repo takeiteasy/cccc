@@ -23,6 +23,7 @@
 // assertion is that it compiles and evaluates correctly at all, mirroring
 // that file's mechanism.
 
+#include <cccc/testing.h>
 #if __has_declspec_attribute(dllexport)
 #define PP_1323_TAKEN_1 1
 #else

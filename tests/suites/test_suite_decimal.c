@@ -3,6 +3,7 @@
 // layout query needs no decimal value and runs. The VM's refusal and the
 // lowered text are checked by the loose tests tests/test_decimal_*.c.
 
+#include <cccc/testing.h>
 #pragma cccc suite begin "decimal"
 
 [[cccc::test(return = 42)]]

@@ -1,6 +1,7 @@
 // Test #pragma cccc emit captures raw preprocessor directives for serialized
 // output.
 
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc comptime begin
 #pragma cccc emit begin
 #ifdef __CCCC_TEST_EMIT_BLOCK__

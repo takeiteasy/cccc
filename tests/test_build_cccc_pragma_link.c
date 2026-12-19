@@ -8,6 +8,7 @@
 // is handled inside cccc exactly as for a direct a bare `cccc`
 // invocation. Builds a program that calls a <math.h> function and runs it.
 
+#include <cccc/building.h>
 #include <stdio.h>
 
 int main(int argc, char **argv) {

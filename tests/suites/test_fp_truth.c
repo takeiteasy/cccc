@@ -4,6 +4,7 @@
 // nonzero (NaN included), in every context: conditions, !, &&, ||, ?:, and
 // conversions to _Bool, at run time and in constant expressions.
 
+#include <cccc/testing.h>
 #include <complex.h>
 
 #define FP_TRUTH(T, N)                                                         \

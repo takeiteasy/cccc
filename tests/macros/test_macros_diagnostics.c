@@ -5,6 +5,7 @@
 
 // Macro that emits a warning at the argument's source location,
 // then returns the argument unchanged.
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *warn_if_zero(Node *n) {
     // Always emit a warning — we're testing the mechanism, not the logic

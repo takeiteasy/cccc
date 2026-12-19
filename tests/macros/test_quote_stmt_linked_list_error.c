@@ -1,6 +1,7 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDERR: \$1 has statements after it
 // `$1;` must not drop the rest of a statement list.
+#pragma cccc comptime include <cccc/reflection.h>
 static int g_calls;
 
 [[cccc::comptime]] Node *wrap_pass(Obj *fn) {

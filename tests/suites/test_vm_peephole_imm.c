@@ -3,6 +3,7 @@
 // switch's comparisons) computes what the register form did, with the constant
 // on either side and for negative, 32-bit and 64-bit values.
 
+#include <cccc/testing.h>
 #include <limits.h>
 
 int idx_s(int c) {

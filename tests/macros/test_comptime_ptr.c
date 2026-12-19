@@ -10,6 +10,7 @@
 // checked for distinctness, so a regression back to shared-address aliasing
 // fails loudly instead of coincidentally passing.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 int magic = 17;
 

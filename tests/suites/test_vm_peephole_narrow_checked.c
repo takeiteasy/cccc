@@ -3,6 +3,7 @@
 // The same cases under bounds checks, where the clean-up is off.
 
 // Every test of `i` is decided: `i` is within [0, 4].
+#include <cccc/testing.h>
 [[cccc::test]] void counter_up(void) {
     int r = 0;
     for (int i = 0; i < 5; i++) {

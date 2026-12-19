@@ -32,6 +32,7 @@
 // test file), so an in-body write is required to make corruption
 // deterministic rather than layout-dependent.
 
+#include <cccc/testing.h>
 #include <stddef.h>
 
 static volatile long g_sink;

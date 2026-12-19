@@ -5,6 +5,7 @@
 // --target=core prunes to that single target; the exe and dynamic lib
 // must not appear in the dry-run output.
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     BuildTarget *core = StaticLib(ctx, "core");

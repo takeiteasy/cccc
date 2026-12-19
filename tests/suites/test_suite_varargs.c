@@ -12,6 +12,8 @@
 //   test_variadic_comprehensive, test_varargs_many, test_vm_variadic_simple,
 //   test_vm_variadic_comprehensive
 
+#include <cccc/testing.h>
+#pragma cccc comptime include <cccc/reflection.h>
 #include "stdarg.h"
 #include <stdarg.h>
 #include <stdio.h>

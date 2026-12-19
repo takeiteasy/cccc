@@ -3,6 +3,8 @@
 // a @build factory inside an emit block must be registered and
 // run by the build runner.
 
+#include <cccc/building.h>
+#pragma cccc comptime include <cccc/reflection.h>
 BuildTarget *__builtin_build_executable(Builder *ctx, const char *name);
 
 #pragma cccc comptime begin

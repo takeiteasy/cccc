@@ -22,6 +22,7 @@ EOS
 chmod +x hang.sh
 
 cat >t.c <<'EOS'
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc comptime include <cccc/driver.h>
 
 [[cccc::comptime]] Node *build_hangs(void) {

@@ -28,6 +28,7 @@
 // a stack frame that has already returned, and any other pointer with no
 // resolvable provenance all return (size_t)-1 (type 0/1) or 0 (type 2/3).
 
+#include <cccc/testing.h>
 #include <stddef.h>
 #include <stdlib.h>
 

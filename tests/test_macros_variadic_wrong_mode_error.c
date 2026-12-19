@@ -1,6 +1,7 @@
 // EXPECT_COMPILE_ERROR
 // string vararg access is only valid for global-generation macros.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *bad_mode(...) {
     return MakeStringLiteral(VarargStrAt(0));

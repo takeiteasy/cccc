@@ -4,6 +4,7 @@
 // never run -- only main() executes. Also exercised by the native sub-suite,
 // proving the test is left out of the native output and the program links.
 
+#include <cccc/testing.h>
 #include <stdio.h>
 
 int add(int a, int b) {

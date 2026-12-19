@@ -1,4 +1,5 @@
 // A shared <stdio.h> still declares va_list for a file-scope comptime call.
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc shared begin
 #include <stdio.h>
 #pragma cccc shared end

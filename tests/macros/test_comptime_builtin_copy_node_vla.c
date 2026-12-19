@@ -1,4 +1,5 @@
 // A copied VLA has its own size and storage.
+#pragma cccc comptime include <cccc/reflection.h>
 int n = 3, g;
 
 [[cccc::comptime]]

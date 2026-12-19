@@ -1,4 +1,5 @@
 // A copied declaration gives each copy its own variable, initialised or not.
+#pragma cccc comptime include <cccc/reflection.h>
 int g;
 
 [[cccc::comptime]]

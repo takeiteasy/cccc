@@ -2,6 +2,7 @@
 // CCCC_FLAGS: --testing
 // CCCC_EXPECT_STDERR: missing value in return= compound literal
 
+#include <cccc/testing.h>
 struct P {
     int x;
 };

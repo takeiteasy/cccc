@@ -5,6 +5,7 @@
 // CCCC_EXPECT_STDERR: ^ok 2 - after
 // An Assert in a worker thread fails the test and ends the worker normally
 // (its TSS destructors run); later tests still run.
+#include <cccc/testing.h>
 #include <stdio.h>
 #include <threads.h>
 

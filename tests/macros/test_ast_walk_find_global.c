@@ -1,6 +1,7 @@
 // A comptime call in expression position finds bodies of functions defined
 // before and after it, and those bodies are typed.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]] Node *shape(Node *which) {
     Obj *fn = FindGlobal(NodeIntValue(which) ? "later" : "earlier");
     if (!fn || !ObjIsDefinition(fn))

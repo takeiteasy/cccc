@@ -1,6 +1,7 @@
 // Test #include [[cccc::emit]]: the directive is routed to serialized output
 // without entering the runtime translation unit.
 
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc emit begin
 #include <stddef.h>
 #include <stddef.h>

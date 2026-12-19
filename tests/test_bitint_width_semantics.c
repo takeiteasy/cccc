@@ -14,6 +14,7 @@
 // entirely about native/-m behavior, so keeping it isolated from that
 // suite's broader surface is the safer default.
 
+#include <cccc/testing.h>
 [[cccc::test(return = 42)]]
 int test_bitint_width_semantics(void) {
     unsigned _BitInt(5) u5 = 31;

@@ -9,6 +9,7 @@ target builder. A script with factories needs no `main`; `@build("default")`
 marks the factory a bare `cccc build` runs.
 
 ```c
+#include <cccc/building.h>
 @build("default")
 BuildTarget *app(Builder *ctx) {
     BuildTarget *t = Executable(ctx, "app");
@@ -87,6 +88,7 @@ invocation and does not link, so the sources need no `main`. Other targets take
 the object with `LinkWith`:
 
 ```c
+#pragma cccc comptime include <cccc/reflection.h>
 BuildTarget *core = CcccObject(ctx, "core");
 AddSource(core, "src/core.c");              // may use [[cccc::comptime]]
 
@@ -104,11 +106,11 @@ put link options on the consuming target. `InstallArtifact` does not accept it.
 
 ## Builder API
 
-All of the following are declared in the auto-injected `building.h`; do not
-include it directly.
+All of the following are declared in `<cccc/building.h>`, which a build file includes.
 
 ```c
 // Build context accessors
+#include <cccc/building.h>
 const char *BuildRoot(Builder *ctx);      // launch directory
 const char *BuildOutDir(Builder *ctx);    // output directory
 const char *BuildHost(Builder *ctx);      // "darwin" | "linux" | ...

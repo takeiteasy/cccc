@@ -4,6 +4,7 @@
 // constant form against the same operation with the count or mask in a
 // variable, and against a known value.
 
+#include <cccc/testing.h>
 volatile int           vsi = -12345;
 volatile unsigned      vui = 0xdeadbeefu;
 volatile long          vsl = -0x123456789abcdefL;

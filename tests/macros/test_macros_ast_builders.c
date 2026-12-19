@@ -5,6 +5,7 @@
 // ----------------------------------------------- Macro that returns an
 // assignment expression (target = value). Used as: int x; int y = set_var(x,
 // 99); After expansion: int y = (x = 99);  => y == 99, x == 99
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *set_var(Node *target, Node *value) {
     return __builtin_ast_assign(target, value);

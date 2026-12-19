@@ -3,6 +3,7 @@
 // CCCC_REJECT_STDOUT: #include <stddef\.h>
 // -m output does not force #include <stddef.h> on top of the program's own
 // size_t typedef.
+#pragma cccc comptime include <cccc/reflection.h>
 typedef unsigned long size_t;
 
 [[cccc::comptime]]

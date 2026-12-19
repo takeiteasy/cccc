@@ -1,6 +1,8 @@
 // CCCC_FLAGS: --testing
 // GetType, FindType and TypeExists with a tag keyword.
 
+#include <cccc/testing.h>
+#pragma cccc comptime include <cccc/reflection.h>
 struct Pair {
     int a, b;
 };

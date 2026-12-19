@@ -3,6 +3,7 @@
 // { emit JMP }` with no else, and a template goto never had unique_label set,
 // so it silently fell through.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *g(Node *unused) {
     return Quote("{ goto done; return 1; done: return 42; }");

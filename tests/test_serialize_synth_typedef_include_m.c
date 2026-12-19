@@ -1,6 +1,7 @@
 // CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: #include <stddef\.h>
 // -m output carries the synthesized #include <stddef.h>.
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void generate_typedef_wrappers_1057(void) {
     Obj *sz = MakeFunction("get_size_1057", GetType("size_t"));

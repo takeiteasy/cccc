@@ -1,6 +1,7 @@
 // Test #include [[cccc::comptime]]: locale.h is visible only during the
 // comptime pass. The runtime translation unit never sees struct lconv.
 
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc comptime begin
 #include <locale.h>
 #pragma cccc comptime end

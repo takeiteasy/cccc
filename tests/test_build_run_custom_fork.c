@@ -9,6 +9,7 @@
 //
 // Note: the OOM die() path is not unit-testable; this validates fork isolation.
 
+#include <cccc/building.h>
 #include <stdio.h>
 #include <string.h>
 

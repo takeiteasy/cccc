@@ -2,6 +2,7 @@
 // CCCC_EXPECT_STDERR: ^ok 2 - threads
 // CCCC_EXPECT_STDERR: ^not ok 1 - bad
 // A thread can be created and joined after an earlier test failed an Assert.
+#include <cccc/testing.h>
 #include <threads.h>
 
 static int worker(void *arg) {

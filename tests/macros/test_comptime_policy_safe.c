@@ -1,4 +1,5 @@
 // Comptime reaches string, snprintf and malloc without --comptime-allow.
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc comptime begin
 #include <stdio.h>
 #include <stdlib.h>

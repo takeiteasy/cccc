@@ -5,6 +5,7 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDERR: multiple default labels in one switch
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *make_dup_default_switch(void) {
     Type *int_ty = GetType("int");

@@ -2,6 +2,7 @@
 . "$(dirname "$0")/lib.sh"
 
 cat >head.h <<'C'
+#pragma cccc comptime include <cccc/reflection.h>
 struct pair {
     int a, b;
 };

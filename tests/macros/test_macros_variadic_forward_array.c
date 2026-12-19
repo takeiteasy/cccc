@@ -1,5 +1,6 @@
 // inline variadic macros can forward their tail as an array.
 
+#pragma cccc comptime include <cccc/reflection.h>
 int sum3(int a, int b, int c) {
     return a + b + c;
 }

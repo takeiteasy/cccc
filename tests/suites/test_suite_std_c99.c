@@ -19,6 +19,8 @@
 
 // File-scope helper used by test_std_c99_inline (inline is a file-scope
 // specifier)
+#include <cccc/testing.h>
+#pragma cccc comptime include <cccc/reflection.h>
 static inline int c99_add(int a, int b) {
     return a + b;
 }

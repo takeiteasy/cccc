@@ -4,6 +4,7 @@
 // raising it, and the request survives redeclaration. On a member it only
 // raises.
 
+#include <cccc/testing.h>
 typedef long long ll __attribute__((aligned(4)));
 typedef int i64 __attribute__((aligned(64)));
 

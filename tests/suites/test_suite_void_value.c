@@ -2,6 +2,7 @@
 // CCCC_NATIVE_SKIP: negative (error=) tests
 // Consolidated suite: using a void value where a value is required is rejected.
 
+#include <cccc/testing.h>
 #pragma cccc suite begin "void_value"
 
 static void f(void) {}

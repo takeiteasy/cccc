@@ -1,5 +1,6 @@
 // The lint from docs/macros-ast-walk.md accepts integer comparisons.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]] void check(Node *n);
 [[cccc::comptime]] void check(Node *n) {
     if (!n)

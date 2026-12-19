@@ -7,6 +7,7 @@
 // unchanged second Build() is up to date, and editing the object's source
 // rebuilds the object and relinks the consumer.
 
+#include <cccc/building.h>
 #include <stdio.h>
 #include <string.h>
 

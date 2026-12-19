@@ -1,5 +1,6 @@
 // variadic global-generation macros receive string tails.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void gen_funcs(...) {
     for (int i = 0; i < VarargCount(); i = i + 1) {

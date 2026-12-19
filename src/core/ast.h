@@ -42,6 +42,7 @@ typedef struct File {
 
     bool is_system_header;   // true when included via <...> from system search
                              // paths
+    bool is_cccc_api;        // one of cccc's own comptime headers (cccc/...)
     int  include_next_start; // search-path index where #include_next and
                              // __has_include_next begin; 0 searches all
 

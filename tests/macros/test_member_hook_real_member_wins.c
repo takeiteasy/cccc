@@ -1,5 +1,6 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDERR: not a function
+#pragma cccc comptime include <cccc/reflection.h>
 struct @vhooks V {
     int f;
 };

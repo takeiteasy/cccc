@@ -1,5 +1,6 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDERR: comptime call to 'fopen' denied \(class fs\); pass --comptime-allow=fs
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc comptime begin
 #include <stdio.h>
 #include <stdlib.h>

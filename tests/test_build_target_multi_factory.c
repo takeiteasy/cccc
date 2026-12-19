@@ -5,6 +5,7 @@
 //
 // Several factory names each run their factory; the others do not.
 
+#include <cccc/building.h>
 [[cccc::build]]
 BuildTarget *first(Builder *ctx) {
     BuildTarget *t = Executable(ctx, "first_app");

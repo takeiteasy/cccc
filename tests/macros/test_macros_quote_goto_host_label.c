@@ -3,6 +3,7 @@
 // reference that cc_resolve_body_label_refs() binds after macro expansion,
 // walking the assembled function body.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *jump_done(Node *unused) {
     return Quote("goto done;");

@@ -1,6 +1,8 @@
 // CCCC_FLAGS: --testing
 // User-defined operators, `^^` and `<=>`.
 
+#include <cccc/testing.h>
+#pragma cccc comptime include <cccc/reflection.h>
 #include <math.h>
 
 // Higher than `*`, right associative.

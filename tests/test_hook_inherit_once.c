@@ -3,6 +3,7 @@
 // Tests in "a" and "a/b" both see the once-counter == 1.
 // CCCC_FLAGS: --testing
 
+#include <cccc/testing.h>
 static int once_count = 0;
 
 [[cccc::test_setup(suite = "a", once, inherit)]]

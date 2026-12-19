@@ -5,6 +5,7 @@
 // matching gen_stmt() in src/core/codegen_stmt.c. Before, it reached codegen as a
 // bare expression node and failed with "unsupported expression node kind 34".
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *jump(Node *target) {
     return Quote("goto *$1;", target);

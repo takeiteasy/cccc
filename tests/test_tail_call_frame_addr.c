@@ -27,6 +27,7 @@
 // must have TCO suppressed. The global/pure-recursion cases are positive
 // controls that must both stay correct AND keep their tail call.
 
+#include <cccc/testing.h>
 #include <stddef.h>
 
 // Overwrite the top of the current frame with known-bad values. Inlined

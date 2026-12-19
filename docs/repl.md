@@ -51,9 +51,11 @@ header that fails ends the run with status 1.
 ## Comptime functions
 
 `[[cccc::comptime]]` functions and variables can be typed at the prompt,
-`:load`-ed or `#include`d, and later lines call them.
+`:load`-ed or `#include`d, and later lines call them. Include the API once per
+session first.
 
 ```
+cccc> #pragma cccc comptime include <cccc/reflection.h>
 cccc> struct P { int x, y; };
 cccc> [[cccc::comptime]] Node *members(void) { return MakeIntLiteral(StructMemberCount(GetType("P"))); }
 cccc> members()

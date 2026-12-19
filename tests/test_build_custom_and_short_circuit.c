@@ -11,6 +11,7 @@
 // trailing `echo` would succeed and the build would report success here —
 // so a failing build already proves the right-hand side never ran.)
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     BuildTarget *step =

@@ -3,6 +3,7 @@
 // with [[cccc::comptime]]) is a type declaration, not a comptime variable --
 // it must not be rejected by pointer/string-variable check.
 
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc comptime begin
 #include <dlfcn.h>
 

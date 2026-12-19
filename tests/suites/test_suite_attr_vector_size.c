@@ -1,4 +1,5 @@
 // CCCC_FLAGS: --testing
+#include <cccc/testing.h>
 #include <stddef.h>
 
 // Suite: __attribute__((vector_size(n))) gives a type its size, alignment and

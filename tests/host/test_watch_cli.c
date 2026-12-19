@@ -69,6 +69,8 @@ static void write_file(const char *dir, const char *name, const char *text) {
         perror(p);
         exit(2);
     }
+    if (strstr(text, "cccc::comptime"))
+        fputs("#pragma cccc comptime include <cccc/reflection.h>\n", f);
     fputs(text, f);
     fclose(f);
 }
@@ -527,7 +529,7 @@ static void test_build(const char *dir) {
                "#include <stdio.h>\n#include \"msg.h\"\n"
                "int main(void) { puts(MSG); return 0; }\n");
     write_file(dir, "build.c",
-               "#include <stdio.h>\n"
+               "#include <stdio.h>\n#include <cccc/building.h>\n"
                "int main(int argc, char **argv) {\n"
                "    Builder *ctx = BuildNew(argc, argv);\n"
                "    BuildTarget *app = Executable(ctx, \"app\");\n"

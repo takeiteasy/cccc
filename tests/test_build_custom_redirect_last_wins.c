@@ -6,6 +6,7 @@
 // empty -- matching real `sh`/`bash`. Previously command()'s outermost-wraps
 // nesting made the first-written redirect (o1) win.
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     RunCustom(ctx, "seed", "printf 'payload\\n' > c1326_in.txt");

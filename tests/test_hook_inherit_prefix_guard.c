@@ -3,6 +3,7 @@
 // Verifies the '/' boundary in suite_matches prevents false prefix matches.
 // CCCC_FLAGS: --testing
 
+#include <cccc/testing.h>
 static int math_count = 0;
 
 [[cccc::test_setup(suite = "math", inherit)]]

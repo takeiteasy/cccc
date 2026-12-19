@@ -18,7 +18,7 @@ This site documents the public headers. The user guides live in
 | @ref reflection.h "cccc/reflection.h" | Write comptime macros: inspect, build and quote AST nodes | [macros](https://github.com/takeiteasy/cccc/blob/trunk/docs/macros.md) |
 | @ref testing.h "cccc/testing.h" | Write `[[cccc::test]]` tests with the `Assert*` macros | [testing](https://github.com/takeiteasy/cccc/blob/trunk/docs/testing.md) |
 
-`testing.h` and `building.h` are injected automatically in their modes. `reflection.h` is available to comptime code without an include.
+A file includes the header it uses: `#include <cccc/testing.h>`, `#include <cccc/building.h>`, or `#pragma cccc comptime include <cccc/reflection.h>`.
 
 ## Build scripts
 

@@ -5,6 +5,7 @@
 // final summary.  We verify the summary is present; the test runner would
 // fail if the build itself errored out.
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     BuildTarget *app = Executable(ctx, "quiet_app");

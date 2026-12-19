@@ -1,5 +1,6 @@
 #ifndef COMPTIME_HEADER_1048_SMOKE_H
 #define COMPTIME_HEADER_1048_SMOKE_H
+#pragma cccc comptime include <cccc/reflection.h>
 typedef int (*plan_fn_1048)(int);
 static int          plan_value_1048;
 static plan_fn_1048 plan_ptr_1048;

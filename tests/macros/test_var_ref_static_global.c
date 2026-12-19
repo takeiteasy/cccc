@@ -1,6 +1,7 @@
 // Code built by a file-scope call binds to the program's static globals: what
 // the program writes, the generated function reads.
 
+#pragma cccc comptime include <cccc/reflection.h>
 struct Pair {
     int a, b;
 };

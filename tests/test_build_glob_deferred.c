@@ -9,6 +9,7 @@
 // Verified end-to-end (not dry-run, since the codegen step must actually
 // execute): the compile line for the generated source must appear.
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     BuildTarget *gen =

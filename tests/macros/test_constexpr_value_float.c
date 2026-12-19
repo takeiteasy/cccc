@@ -1,6 +1,7 @@
 // CCCC_FLAGS: --std=c23
 // float constexpr variable readable from a macro.
 
+#pragma cccc comptime include <cccc/reflection.h>
 constexpr double SCALE = 3.5;
 constexpr float  HALF  = 0.5f;
 

@@ -5,6 +5,7 @@
 // adds it to the target's compile list.  Verified via dry-run: the generated
 // path (containing "gen/generated.c") must appear in the cc command line.
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     BuildTarget *lib = StaticLib(ctx, "genlib");

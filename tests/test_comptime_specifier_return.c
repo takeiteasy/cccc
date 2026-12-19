@@ -1,3 +1,4 @@
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]] typeof(int) a(void);
 [[cccc::comptime]] typeof(int) a(void) {
     return 1;

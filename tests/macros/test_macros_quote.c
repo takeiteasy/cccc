@@ -2,6 +2,7 @@
 
 // ---- Expression splice: positional $N ------------------------------------
 // Produces: a + b * a  (reuses $1)
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *add_mul(Node *a, Node *b) {
     return __builtin_quote("$1 + $2 * $1", a, b);

@@ -1,6 +1,7 @@
 // An attribute handler reads the operation and width of the bit-manipulation
 // builtins and the operation and result pointer of checked arithmetic.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]] void expect(int line, int ok) {
     if (!ok)
         MacroErrorAt(0, "expectation failed at test line %d", line);

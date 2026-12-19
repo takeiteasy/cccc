@@ -3,6 +3,7 @@
 // cannot be evaluated via init_data; __builtin_comptime_init emits a compound-
 // literal assignment: dims = (struct Dims){ compute_width(), 480 };
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 int compute_width(void) {
     return 1920;

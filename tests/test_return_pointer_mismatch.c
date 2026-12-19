@@ -8,6 +8,7 @@
 // CCCC_EXPECT_STDERR: only NULL can be asserted for a pointer
 // CCCC_EXPECT_STDERR: expected return value = \(struct Node\)\{\.val != 1\}
 
+#include <cccc/testing.h>
 #include <stddef.h>
 
 struct Node {

@@ -3,6 +3,7 @@
 // CaptureCommand: run a shell command and return its stdout (trailing
 // whitespace stripped) as a NUL-terminated string.
 
+#include <cccc/building.h>
 #include <string.h>
 
 int main(int argc, char **argv) {

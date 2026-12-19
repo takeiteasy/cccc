@@ -5,6 +5,7 @@
 // Two @build("default") factories: a build that names no target runs both, so
 // both targets appear in the dry-run plan.
 
+#include <cccc/building.h>
 @build("default")
 BuildTarget *mt_a(Builder *ctx) {
     BuildTarget *t = Executable(ctx, "mt_a");

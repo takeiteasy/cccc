@@ -1,5 +1,6 @@
 // A switch built with MakeSwitch copies with its cases and default. Cases
 // are laid out in order and do not break, so case 2 is last.
+#pragma cccc comptime include <cccc/reflection.h>
 int g;
 
 [[cccc::comptime]]

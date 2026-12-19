@@ -2,6 +2,7 @@
 // Consolidated suite: loops and control flow
 // Source tests: test_break_continue, test_do_while, test_if_simple
 
+#include <cccc/testing.h>
 #pragma cccc suite begin "loops"
 
 // ── from test_if_simple ──

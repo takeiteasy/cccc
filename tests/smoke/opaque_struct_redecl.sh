@@ -4,6 +4,7 @@
 . "$(dirname "$0")/lib.sh"
 
 cat >a.c <<'SRC'
+#pragma cccc comptime include <cccc/reflection.h>
 struct S { int v; };
 struct S the_s = {42};
 [[cccc::comptime]]

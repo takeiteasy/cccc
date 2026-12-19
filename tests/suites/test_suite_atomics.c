@@ -2,6 +2,7 @@
 // Consolidated suite: C11 atomic operations
 // Source tests: test_atomic_fetch_ops, test_atomic_ops_functional
 
+#include <cccc/testing.h>
 #include <stdatomic.h>
 #include <stdio.h>
 

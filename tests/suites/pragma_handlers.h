@@ -1,3 +1,4 @@
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime(pragma("hdr", "answer"))]]
 Token *header_answer(TokCursor *args) {
     Token *name = TokExpectIdent(args);

@@ -1,5 +1,6 @@
 // A global initialized with a static function's address links to that
 // function's definition when comptime code names the global.
+#pragma cccc comptime include <cccc/reflection.h>
 static int tw(int a);
 static int tw(int a) {
     return 2 * a;

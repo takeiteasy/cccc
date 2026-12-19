@@ -4,6 +4,7 @@
 // Unlike HaveTool, FindTool returns the path string so the caller can embed
 // it in a define or pass it to RunCustom.
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     // "sh" exists on all supported platforms.

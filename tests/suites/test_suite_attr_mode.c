@@ -1,6 +1,7 @@
 // CCCC_FLAGS: --testing
 // Suite: __attribute__((mode(m))).
 
+#include <cccc/testing.h>
 typedef int          word_t __attribute__((__mode__(__word__)));
 typedef unsigned int u8 __attribute__((mode(QI)));
 typedef int __attribute__((mode(HI))) i16;

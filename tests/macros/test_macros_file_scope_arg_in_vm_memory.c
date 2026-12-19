@@ -1,4 +1,5 @@
 // A file-scope macro's string argument is readable by libc calls and loads.
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void mk(char *name) {
     int   n      = (int)strlen(name);

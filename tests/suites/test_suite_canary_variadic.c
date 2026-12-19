@@ -10,6 +10,7 @@
 // cannot update the literal already baked into the va_start expansion.
 // Source test: test_stack_canary_variadic.c
 
+#include <cccc/testing.h>
 #include <stdarg.h>
 
 static int sum(int count, ...) {

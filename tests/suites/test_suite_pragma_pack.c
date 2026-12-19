@@ -19,6 +19,7 @@
 // its own file for the same reason as test_suite_attributes_layout.c:
 // needs to round-trip cleanly through the `test_native` pass.
 
+#include <cccc/testing.h>
 #include "stddef.h"
 
 // --- The ticket's own repro: pack(1) fully packs, and the array stride

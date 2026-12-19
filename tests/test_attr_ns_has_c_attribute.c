@@ -1,5 +1,6 @@
 // __has_c_attribute reports a name only in the namespaces it has.
 
+#pragma cccc comptime include <cccc/reflection.h>
 #if !__has_c_attribute(nodiscard) || __has_c_attribute(gnu::nodiscard) ||      \
     __has_c_attribute(cccc::nodiscard)
 #error standard

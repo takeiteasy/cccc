@@ -5,6 +5,7 @@
 // runs. Each case keeps its counter in a register by looping over it.
 
 // Every test of `i` is decided: `i` is within [0, 4].
+#include <cccc/testing.h>
 [[cccc::test]] void counter_up(void) {
     int r = 0;
     for (int i = 0; i < 5; i++) {

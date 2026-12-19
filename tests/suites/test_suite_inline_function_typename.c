@@ -1,6 +1,7 @@
 // CCCC_FLAGS: --testing
 // A function type-name written inline as an operand (no typedef).
 
+#include <cccc/testing.h>
 [[cccc::test(return = 42)]]
 int test_inline_function_typename(void) {
     if (!__builtin_types_compatible_p(int(void), int(void)))

@@ -179,6 +179,7 @@ static const char ANSWER_C[] = "int main(void) {\n"
 
 // Reads /dev/null from comptime, which needs --comptime-allow=fs.
 static const char FS_C[] =
+    "#pragma cccc comptime include <cccc/reflection.h>\n"
     "#pragma cccc comptime begin\n#include <stdio.h>\n#pragma cccc comptime "
     "end\n"
     "[[cccc::comptime]]\n"

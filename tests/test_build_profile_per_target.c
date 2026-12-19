@@ -6,6 +6,7 @@
 // Global is debug (-g -O0) but the target is set to release (-O2 -DNDEBUG).
 // The dry-run must show -O2 and must NOT show -O0.
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     BuildTarget *t = Executable(ctx, "app");

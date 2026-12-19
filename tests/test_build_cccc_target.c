@@ -8,6 +8,7 @@
 // per-source .o). Builds a real binary from the build_demo sources and runs
 // it via a RunCustom step to prove the output executable actually works.
 
+#include <cccc/building.h>
 #include <stdio.h>
 
 int main(int argc, char **argv) {

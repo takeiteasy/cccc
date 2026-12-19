@@ -1,4 +1,5 @@
 // CCCC_FLAGS: --testing
+#include <cccc/testing.h>
 #include <stddef.h>
 
 // Suite: aligned(N) on a typedef sets the alignment, lowering it as well as

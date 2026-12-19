@@ -7,6 +7,7 @@
 // recursive preprocess2() call minted synthetic tokens under a fresh
 // File*, which the comptime auto-close check mistook for "the file that
 // opened the block has ended". This is the ticket's literal repro.
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc comptime begin
 #if defined(__APPLE__)
 #define AOT_X 1

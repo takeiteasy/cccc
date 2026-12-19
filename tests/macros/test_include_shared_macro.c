@@ -1,5 +1,6 @@
 // an include in a shared block makes header #defines visible to both runtime
 // and comptime. COMPTIME_SECRET must be usable inside a comptime function body.
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc shared begin
 #include "comptime_macro_header.h"
 #pragma cccc shared end

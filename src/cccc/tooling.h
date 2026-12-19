@@ -562,14 +562,6 @@ char *fetch_url_to_cache(VirtualMachine *vm, const char *url);
 // explicit VirtualMachine* parameter.
 extern VirtualMachine *__builtin_current_vm;
 
-// Preprocess include/cccc/testing.h and register CCCC_ASSERT* macros; see
-// cc_inject_test_header's definition (src/cccc/testing.c) for the full contract.
-Token *cc_inject_test_header(VirtualMachine *vm);
-
-// Preprocess include/cccc/building.h; see cc_inject_build_header's
-// definition (src/cccc/build.c) for the full contract.
-Token *cc_inject_build_header(VirtualMachine *vm);
-
 /* --watch: cc_watch_notify() requests a safe point (cc_request_safe_point)
    from the watcher's thread; the dispatch loop then runs cc_watch_apply()
    (src/cccc/reload.c) through the safe_point hook. */

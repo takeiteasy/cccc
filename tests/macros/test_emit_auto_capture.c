@@ -2,6 +2,7 @@
 // CCCC_EXPECT_STDOUT: #include <stddef.h>
 // Test: directives outside comptime are auto-captured into -c=generated output.
 
+#pragma cccc comptime include <cccc/reflection.h>
 #include <stddef.h>
 
 #pragma cccc comptime begin

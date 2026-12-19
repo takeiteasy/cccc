@@ -4,6 +4,7 @@
 // #include, inside a comptime block, still desynced begin/end tracking
 // before the fix (eval_const_expr's synthetic defined()-token substitution
 // ran under a fresh File*, tripping the comptime auto-close check).
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc comptime begin
 #if defined(__APPLE__)
 #endif

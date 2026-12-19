@@ -5,6 +5,7 @@
 // registration. Before the fix, FindGlobal("bump10") returned NULL here
 // because bump10 has no separate forward declaration, only a definition.
 
+#pragma cccc comptime include <cccc/reflection.h>
 void bump10(void) {}
 
 [[cccc::comptime]]

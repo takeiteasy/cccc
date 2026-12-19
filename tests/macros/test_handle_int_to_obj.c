@@ -2,6 +2,7 @@
 // CCCC_EXPECT_STDERR: this value is not an Obj \*
 // A number is not a handle.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *f(void) {
     Obj *o = NULL;

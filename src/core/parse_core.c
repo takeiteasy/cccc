@@ -1191,9 +1191,7 @@ void record_type_name(VirtualMachine *vm, Type *ty, char *name, int name_len,
     // already established for serialize_program.c's function passes.
     // __builtin_quote's Quote wrapper (reflection.c) tokenizes its
     // template string under the fixed pseudo-filename "<quote>" -- unlike
-    // tokenize_private_header()'s "<implicit-reflection.h>"/"<building.h>"/
-    // "<testing.h>" (a real on-disk header, just re-tokenized under a tag
-    // instead of resolved by path; genuinely from_include, must stay
+    // an included cccc/... header (genuinely from_include, must stay
     // suppressed here) there is no backing file at all for a Quote()d
     // template -- no downstream #include could ever supply this
     // definition. A struct/union/enum whose tag is only ever declared
@@ -1201,8 +1199,8 @@ void record_type_name(VirtualMachine *vm, Type *ty, char *name, int name_len,
     // macros.c) was wrongly treated as from_include and its definition
     // suppressed entirely, leaving every reference to the tag an
     // incomplete-type error. Matched by exact name, not a "<...>" prefix
-    // (tried first; wrongly caught tokenize_private_header's real headers
-    // too and undid AttrTarget/opaque-handle-collision fix).
+    // (a "<...>" prefix test wrongly caught real headers too and undid the
+    // AttrTarget/opaque-handle-collision fix).
     rec->from_include = token_is_from_include(vm, decl_tok);
     rec->file_path = decl_tok && decl_tok->file ? decl_tok->file->name : NULL;
     rec->in_system_header =

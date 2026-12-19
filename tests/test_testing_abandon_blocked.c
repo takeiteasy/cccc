@@ -6,6 +6,7 @@
 // CCCC_EXPECT_STDERR: ^ok 2 - after
 // A worker blocked for good on a condition does not hang the run; the harness
 // reports it and moves on.
+#include <cccc/testing.h>
 #include <threads.h>
 #include <time.h>
 

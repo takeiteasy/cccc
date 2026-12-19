@@ -1,5 +1,6 @@
 // ForeachMember host-side iteration over struct members.
 
+#pragma cccc comptime include <cccc/reflection.h>
 struct Point3D {
     int x;
     int y;

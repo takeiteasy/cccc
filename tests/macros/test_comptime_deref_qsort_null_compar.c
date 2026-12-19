@@ -1,6 +1,7 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDOUT: call to 'qsort' argument 3: function pointer is NULL
 // CCCC_EXPECT_STDERR: compile-time macro 'probe' aborted
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc comptime begin
 #include <stdlib.h>
 #include <string.h>

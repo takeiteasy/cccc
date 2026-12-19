@@ -2,6 +2,7 @@
 // CCCC_FLAGS: --testing
 // CCCC_EXPECT_STDERR: 'B' does not match the type of member 'in'
 
+#include <cccc/testing.h>
 typedef struct {
     int x;
 } A;

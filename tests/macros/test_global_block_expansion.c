@@ -1,6 +1,7 @@
 // ND_BLOCK returned from a file-scope macro call is unwrapped and
 // its declarations are spliced directly into global scope.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *emit_widget_helpers(void) {
     return Quote("{ struct Widget { int x; int y; }; void widget_init(struct "

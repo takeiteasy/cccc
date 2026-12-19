@@ -12,6 +12,7 @@
 // natively compilable, and must round-trip clean under `--native` on both
 // backends and under a real strict -std=c11 GCC (not just Apple clang).
 
+#include <cccc/testing.h>
 int asm_label_fn(void) asm("asm_label_fn_impl");
 int asm_label_fn(void) {
     return 42;

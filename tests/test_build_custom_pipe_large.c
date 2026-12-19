@@ -22,6 +22,7 @@
 // another test's scratch name is possible) and are removed by the final
 // `cleanup` step below on a passing run.
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     RunCustom(ctx, "seed",

@@ -2,6 +2,7 @@
 // CCCC_NATIVE_SKIP: negative (error=) tests
 // Suite: malformed statement assumptions are rejected.
 
+#include <cccc/testing.h>
 #pragma cccc suite begin "attr_assume_errors"
 
 [[cccc::test(error = "undefined variable 'nope'")]]

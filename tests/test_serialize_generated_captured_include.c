@@ -6,6 +6,7 @@
 // CCCC_HOST_CC: -Itests
 // -c=generated output for a GetType()d struct reached through a plain #include
 // has no duplicate definition.
+#pragma cccc comptime include <cccc/reflection.h>
 #include "fixtures/lobj_types.h"
 [[cccc::comptime]]
 void gen(void) {

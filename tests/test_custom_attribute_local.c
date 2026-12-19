@@ -2,6 +2,7 @@
 // CCCC_EXPECT_STDERR: custom attributes are only supported on file-scope
 // declarations
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime(attribute("local_only"))]] void
 local_only_attr(AttrTarget *target) {
     (void)target;

@@ -24,6 +24,7 @@
 //   test_constexpr_{function,missing_init,restrict,volatile,nonconstant_init,div_zero,mod_zero}_error,
 //   test_static_assert_no_message_error
 
+#include <cccc/testing.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <math.h>

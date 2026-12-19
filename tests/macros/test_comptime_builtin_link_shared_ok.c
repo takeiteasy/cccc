@@ -1,4 +1,5 @@
 // A node may be shared inside an expression DAG and a struct may point to itself.
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *probe(void) {
     Node *a     = MakeIntLiteral(21);

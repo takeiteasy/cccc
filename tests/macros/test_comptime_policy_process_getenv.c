@@ -1,5 +1,6 @@
 // CCCC_FLAGS: --comptime-allow=process
 // The process class admits getenv, which the safe set does not.
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc comptime begin
 #include <stdlib.h>
 #pragma cccc comptime end

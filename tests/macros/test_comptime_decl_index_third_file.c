@@ -2,6 +2,7 @@
 // comptime code of its own -- the residual gap file-identity filter
 // left behind. Point's typedef reaches the comptime body here purely on
 // demand: nothing forwards it up front, and the include needs no @shared.
+#pragma cccc comptime include <cccc/reflection.h>
 #include "comptime_decl_index_third.h"
 
 [[cccc::comptime]]

@@ -1,6 +1,8 @@
 // CCCC_FLAGS: --testing
 // Calls built with MakeFuncCall are converted like written calls.
 
+#include <cccc/testing.h>
+#pragma cccc comptime include <cccc/reflection.h>
 #include <stdio.h>
 #include <string.h>
 

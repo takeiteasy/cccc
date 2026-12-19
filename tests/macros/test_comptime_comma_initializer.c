@@ -1,6 +1,7 @@
 // comptime functions handle comma increments and zero
 // initializers.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void comma_increment_repro(void) {
     char  src_buf[2] = "a";

@@ -17,6 +17,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | Guide | Covers |
 |---|---|
 | [macros.md](macros.md) | *hub* — `[[cccc::comptime]]` functions, the return model, AST building and quoting |
+| [macros-headers.md](macros-headers.md) | The comptime headers (`<cccc/reflection.h>` and its parts) |
 | [macros-syntax.md](macros-syntax.md) | Syntax macros: pattern and cursor forms |
 | [macros-readers.md](macros-readers.md) | Readers: raw text or files to C |
 | [macros-pragmas.md](macros-pragmas.md) | Pragma handlers and the built-in pragmas |

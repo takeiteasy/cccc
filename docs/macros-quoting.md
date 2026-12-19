@@ -13,6 +13,7 @@ Build AST fragments and token lists from C source templates.
 `Node *` values into `$1`, `$2`, and later numbered holes.
 
 ```c
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *square(Node *x) {
     return Quote("($1) * ($1)", x);

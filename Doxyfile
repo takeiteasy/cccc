@@ -16,6 +16,13 @@ PROJECT_BRIEF            = "C bytecode compiler + VM interpreter"
 INPUT                   = include/cccc/building.h \
                            include/cccc/reflection.h \
                            include/cccc/testing.h \
+                           include/cccc/comptime/handles.h \
+                           include/cccc/comptime/tokens.h \
+                           include/cccc/comptime/diag.h \
+                           include/cccc/comptime/types.h \
+                           include/cccc/comptime/ast.h \
+                           include/cccc/comptime/gen.h \
+                           include/cccc/comptime/macro.h \
                            docs/doxygen/mainpage.dox
 
 OUTPUT_DIRECTORY        = build/docs

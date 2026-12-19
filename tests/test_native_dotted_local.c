@@ -5,6 +5,7 @@
 // local-hoist loop's existing empty-name rename now covers the dotted case too.
 // Asserts VM 42 -> native 42
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *doubled(Node *arg) {
     Type *ty_int = __builtin_ast_get_type("int");

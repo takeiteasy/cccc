@@ -5,6 +5,7 @@
 //
 // CCCC_FLAGS: tests/fixtures/comptime_cross_file_helper.c
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void gen(void) {
     int (*p)(int) = helper_double;

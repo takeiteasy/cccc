@@ -14,6 +14,7 @@
 // cannot leave an empty conditional shell. The REJECT pattern fails if the
 // same include is emitted twice; EXPECT_STDOUT alone would not, being a
 // presence match.
+#pragma cccc comptime include <cccc/reflection.h>
 #include <stdio.h>
 #include <stdio.h>
 

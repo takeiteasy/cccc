@@ -2,6 +2,7 @@
 // CCCC_NATIVE_SKIP: negative (error=) tests
 // Consolidated suite: a function declarator takes no initializer.
 
+#include <cccc/testing.h>
 #pragma cccc suite begin "fn_initializer_errors"
 
 static int successor(int x) {

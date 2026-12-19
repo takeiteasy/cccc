@@ -15,6 +15,8 @@
 // wrongly saw B as still defined.  If the bug regresses, one of the
 // #error directives below fires and the test fails to compile.
 
+#include <cccc/testing.h>
+#pragma cccc comptime include <cccc/reflection.h>
 #define MX_0   1
 #define MX_813 1
 #undef MX_0

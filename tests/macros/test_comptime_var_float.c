@@ -1,5 +1,6 @@
 // float comptime variable readable from a macro.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 double scale = 2.5;
 

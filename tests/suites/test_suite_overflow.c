@@ -10,6 +10,7 @@
 //    it was passing via exit 42, not via a runtime-error expectation —
 //    migrate it as a normal behavioral test instead.
 
+#include <cccc/testing.h>
 #include "limits.h"
 #include <stdint.h>
 

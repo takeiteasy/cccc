@@ -5,6 +5,7 @@
 // In "a/b": restored from inner snap (outer+inner effects).
 // After leaving "a/b" back to "a": inner closed; restored from outer snap only.
 
+#include <cccc/testing.h>
 static int outer_setup = 0;
 static int inner_setup = 0;
 

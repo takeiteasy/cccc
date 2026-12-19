@@ -3,6 +3,7 @@
 // CCCC_EXPECT_STDERR: ^ok 2 - after
 // A worker asleep when its test fails ends on waking; it never writes into a
 // later test's state.
+#include <cccc/testing.h>
 #include <threads.h>
 #include <time.h>
 

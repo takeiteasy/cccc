@@ -3,6 +3,7 @@
 // CCCC_EXPECT_STDERR: error: undefined variable 'nope'
 // CCCC_REJECT_STDERR: expanded from macro
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]] Node *f(void) {
     int x = nope;
     return MakeIntLiteral(x);

@@ -8,6 +8,7 @@
 //   test_typedef_simple, test_typedef_struct, test_typedef_enum_union,
 //   test_typedef_funcptr, test_typedef_comprehensive
 
+#include <cccc/testing.h>
 #include <complex.h>
 #include <stdint.h>
 

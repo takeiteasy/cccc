@@ -6,6 +6,7 @@
 // A CcccObject target is compiled by the running cccc into obj/<name>.o and a
 // plain Executable links it through LinkWith.
 
+#include <cccc/building.h>
 #include <stdio.h>
 
 int main(int argc, char **argv) {

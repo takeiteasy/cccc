@@ -1,5 +1,6 @@
 // A syntax macro's output binds to the program's static globals.
 
+#pragma cccc comptime include <cccc/reflection.h>
 static int s = 1;
 
 [[cccc::comptime(syntax("bump"))]]

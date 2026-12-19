@@ -1,4 +1,5 @@
 // A copied loop gets its own break/continue targets.
+#pragma cccc comptime include <cccc/reflection.h>
 int g, i;
 
 [[cccc::comptime]]

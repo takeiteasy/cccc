@@ -3,6 +3,7 @@
 // CCCC_EXPECT_STDOUT: Write of 4 byte\(s\) at .* is outside VM memory
 // CCCC_EXPECT_STDERR: compile-time macro 'poke' aborted
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *poke(void) {
     *(volatile int *)8 = 1;

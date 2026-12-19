@@ -1,3 +1,4 @@
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc shared begin
 #include "macro_context_local.h"
 #pragma cccc shared end

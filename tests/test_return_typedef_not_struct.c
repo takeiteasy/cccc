@@ -2,6 +2,7 @@
 // CCCC_FLAGS: --testing
 // CCCC_EXPECT_STDERR: 'I' is not a struct or union type
 
+#include <cccc/testing.h>
 typedef int I;
 typedef struct {
     int x;

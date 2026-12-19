@@ -6,6 +6,7 @@
 // command lines without spawning cc/ar/ld). Exercises topo-sort, all three
 // target kinds, dependency linking and define forwarding deterministically.
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     BuildTarget *core = StaticLib(ctx, "core");

@@ -6,6 +6,7 @@
 // Dry-run test for flag forwarding: add_undef, add_cflag, add_ldflag.
 // Each flag must appear verbatim in the printed command lines.
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     BuildTarget *t = Executable(ctx, "flagtest");

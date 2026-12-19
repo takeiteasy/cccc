@@ -3,6 +3,7 @@
 // Suite: the VM's <threads.h> turns bad handles away and checks lock use under
 // -fthread-safety.
 
+#include <cccc/testing.h>
 #include <threads.h>
 
 #pragma cccc suite begin "threads_vm"

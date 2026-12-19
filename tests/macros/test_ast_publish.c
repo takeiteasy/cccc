@@ -1,5 +1,6 @@
 // unified PublishNode API.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void publish_proto(void) {
     Type *int_ty = GetType("int");

@@ -1,5 +1,7 @@
 // CCCC_FLAGS: --testing
 
+#include <cccc/testing.h>
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc comptime include <locale.h>
 #pragma cccc shared include "include_one_line.h"
 #pragma cccc shared include < stdint.h >

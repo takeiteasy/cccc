@@ -26,6 +26,7 @@
 // test_builtin_return_address_notco.c instead, pinned to -O0 — see that
 // file's header for why.
 
+#include <cccc/testing.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>

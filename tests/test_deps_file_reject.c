@@ -6,6 +6,7 @@
 // -c=generated). In any other mode — here cccc build — it must hard-error
 // rather than be silently ignored.
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     return BuildDefault(ctx);

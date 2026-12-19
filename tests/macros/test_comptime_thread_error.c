@@ -1,6 +1,7 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_FLAGS: --comptime-allow=thread
 // CCCC_EXPECT_STDERR: GetType: unknown type name 'nope'
+#pragma cccc comptime include <cccc/reflection.h>
 #include <threads.h>
 
 [[cccc::comptime]]

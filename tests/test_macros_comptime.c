@@ -1,5 +1,6 @@
 // Test pragma macros calling explicit compile-time helper functions.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 int inc_int(int n) {
     return n + 1;

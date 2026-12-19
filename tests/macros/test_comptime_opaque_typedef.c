@@ -7,6 +7,7 @@
 // tests/test_serialize_opaque_handles_shared_m.c, since the serializer never
 // runs for a plain VM-executed program like this one.
 
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc shared begin
 #include "comptime_opaque_typedef.h"
 #pragma cccc shared end

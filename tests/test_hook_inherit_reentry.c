@@ -4,6 +4,7 @@
 // Verifies no-double-fire on re-entry: once_count stays 1 for all three tests.
 // CCCC_FLAGS: --testing
 
+#include <cccc/testing.h>
 static int once_count = 0;
 
 [[cccc::test_setup(suite = "a", once, inherit)]]

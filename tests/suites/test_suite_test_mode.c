@@ -5,6 +5,7 @@
 
 // [from test_mode_enum_attr.c]
 // [[cccc::test]] on an enum is attribute-stripped: enum compiled in all modes.
+#include <cccc/testing.h>
 #pragma cccc suite begin "test_mode/attr_strip"
 
 [[cccc::test]] enum ModeTestStatus {

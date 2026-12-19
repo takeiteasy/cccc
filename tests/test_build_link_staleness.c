@@ -10,6 +10,7 @@
 // unconditionally each call): the second must report the link step
 // "(up to date)" and must not touch the binary at all.
 
+#include <cccc/building.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <threads.h>

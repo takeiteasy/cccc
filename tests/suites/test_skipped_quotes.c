@@ -2,6 +2,7 @@
 // An unmatched quote is accepted in text the preprocessor drops.
 // clang-format off: it does not lex unmatched quotes.
 
+#include <cccc/testing.h>
 #if 0
  don't
  "abc

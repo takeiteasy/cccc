@@ -2,6 +2,7 @@
 // A VLA length expression runs exactly once, where its declarator is reached,
 // in the VM and under -c=native.
 
+#include <cccc/testing.h>
 #pragma cccc suite begin "vla_eval_once"
 
 static int calls;

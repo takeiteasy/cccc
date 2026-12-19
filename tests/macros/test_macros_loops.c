@@ -1,6 +1,7 @@
 // __builtin_ast_while / __builtin_ast_for / __builtin_ast_do_while. Loop nodes
 // are statements, so they are checked through DumpAstGenToString().
 
+#pragma cccc comptime include <cccc/reflection.h>
 #include <string.h>
 
 // Macro: builds a while node and returns its gen-dump string.

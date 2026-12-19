@@ -2,6 +2,7 @@
 . "$(dirname "$0")/lib.sh"
 
 cat >ct.h <<'H'
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]] Node *from_header(void) { return MakeStringLiteral("hi"); }
 H
 cat >session <<'C'
@@ -26,11 +27,13 @@ grep -q ':type takes an expression' err.txt || fail ":type took a definition"
 grep -q "undeclared function 'no'" err.txt || fail ":type kept a definition"
 
 # A variable declared before any comptime function.
-printf '%s\n' '[[cccc::comptime]] int knob = 5;' \
+printf '%s\n' '#pragma cccc comptime include <cccc/reflection.h>' \
+    '[[cccc::comptime]] int knob = 5;' \
     '[[cccc::comptime]] Node *rd(void) { return MakeIntLiteral(knob); }' \
     'rd()' >session
 "$CCCC" repl <session >out.txt 2>err.txt || fail "-r exited $?"
 grep -qxF '(long) 5' out.txt || fail "a variable declared first"
 
-printf '%s\n' '[[cccc::comptime]] Node *ct(void) { return MakeIntLiteral(1); }' >session
+printf '%s\n' '#pragma cccc comptime include <cccc/reflection.h>' \
+    '[[cccc::comptime]] Node *ct(void) { return MakeIntLiteral(1); }' >session
 "$CCCC" repl -fno-comptime <session >out.txt 2>err.txt || fail "repl -fno-comptime exited $?"

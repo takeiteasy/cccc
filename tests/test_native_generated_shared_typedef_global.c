@@ -1,4 +1,5 @@
 // A global of a shared header typedef round-trips under -c=native.
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc shared begin
 #include "fixtures/shared_typedef.h"
 #pragma cccc shared end

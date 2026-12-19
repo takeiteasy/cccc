@@ -5,6 +5,7 @@
 // attribute string — equivalent to the old
 // TestSetSuite/TestSetDisplayName/TestSetTimeout.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void gen_suite_test(void) {
     Obj *fn = MakeFunction("suite_test_fn", GetType("void"));

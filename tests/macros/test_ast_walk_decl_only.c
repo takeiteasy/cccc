@@ -1,6 +1,7 @@
 // A declaration has no body to walk; accessors given the wrong kind of input
 // answer NULL or 0 rather than failing.
 
+#pragma cccc comptime include <cccc/reflection.h>
 int proto(int a, int b);
 int a_global = 5;
 

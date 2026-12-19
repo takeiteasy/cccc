@@ -19,6 +19,9 @@ Targets **macOS** (aarch64) and **Linux** (aarch64/x86_64). Release builds: [git
 A `[[cccc::comptime]]` function is ordinary C that CCCC runs *during* compilation. It can fold constants, build AST fragments with `Quote(...)` templates (`$1` splices an argument in), emit whole declarations into the program. Tests and build recipes live in the same file.
 
 ```c
+#include <cccc/building.h>
+#include <cccc/testing.h>
+#pragma cccc comptime include <cccc/reflection.h>
 #include <stdio.h>
 
 typedef struct { int x, y; } Vec2;
@@ -189,6 +192,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | Guide | Covers |
 |---|---|
 | [macros.md](docs/macros.md) | *hub* — `[[cccc::comptime]]` functions, the return model, AST building and quoting |
+| [macros-headers.md](docs/macros-headers.md) | The comptime headers (`<cccc/reflection.h>` and its parts) |
 | [macros-syntax.md](docs/macros-syntax.md) | Syntax macros: pattern and cursor forms |
 | [macros-readers.md](docs/macros-readers.md) | Readers: raw text or files to C |
 | [macros-pragmas.md](docs/macros-pragmas.md) | Pragma handlers and the built-in pragmas |
@@ -204,7 +208,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 |---|---|
 | [testing.md](docs/testing.md) | *hub* — `[[cccc::test]]`, suites, assertions, hooks, filtering |
 | [build.md](docs/build.md) | *hub* — `cccc build` scripts: targets, profiles, cross-compilation |
-| [embedding.md](docs/embedding.md) | Linking the core into a host program: `cc_new`, `cc_compile_*`, `cc_call` |
+| [embedding.md](docs/embedding.md) | Linking the core into a host program: `cc_new`, `cc_compile_*`, `cc_call`, the minimal library |
 | [watch.md](docs/watch.md) | `--watch`: reload a program or rebuild when a file is saved |
 | [repl.md](docs/repl.md) | The interactive read-eval-print loop |
 | [debugger.md](docs/debugger.md) | *hub* — the source-level debugger, crash handling, the source-map API |

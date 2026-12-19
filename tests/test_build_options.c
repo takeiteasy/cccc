@@ -3,6 +3,7 @@
 // GetBuildOption / HaveBuildOption: query Zig-style typed build options
 // passed via --opt=key=value on the CLI.
 
+#include <cccc/building.h>
 #include <string.h>
 
 int main(int argc, char **argv) {

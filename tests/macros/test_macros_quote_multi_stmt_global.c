@@ -6,6 +6,7 @@
 // tests/macros/test_global_block_expansion.c, which covers the
 // already-braced form.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *emit_widget2_helpers(void) {
     return Quote("struct Widget2 { int x; int y; }; "

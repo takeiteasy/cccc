@@ -2,6 +2,8 @@
 // Cursor syntax macros, expanded before the parse.
 // clang-format off: it does not understand backtick text.
 
+#include <cccc/testing.h>
+#pragma cccc comptime include <cccc/reflection.h>
 #include <stddef.h>
 #include <string.h>
 

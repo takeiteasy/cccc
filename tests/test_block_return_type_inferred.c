@@ -8,6 +8,7 @@
 // from the body's own `return` statements now, matching clang's block
 // literal inference.
 
+#include <cccc/testing.h>
 [[cccc::test(return = 42)]]
 int test_block_return_type_inferred_double(void) {
     double (^d)(void) = ^{

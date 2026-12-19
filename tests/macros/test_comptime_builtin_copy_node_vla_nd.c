@@ -1,4 +1,5 @@
 // A copied 2-D VLA and a pointer to its rows keep their own sizes.
+#pragma cccc comptime include <cccc/reflection.h>
 int n = 2, k = 3, g;
 
 [[cccc::comptime]]

@@ -1,5 +1,6 @@
 // Test pragma macro with string literal generation
 
+#pragma cccc comptime include <cccc/reflection.h>
 #include <string.h>
 
 // Define a pragma macro that generates a string literal

@@ -2,6 +2,7 @@
 // continues the outer loop, including past a variable length array declared
 // in the outer body.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void gen(void) {
     Obj *fn = MakeFunction("f", GetType("int"));

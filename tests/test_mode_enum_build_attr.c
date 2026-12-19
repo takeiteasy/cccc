@@ -3,6 +3,7 @@
 // and accessible in build mode.
 // Note: 'BuildTarget' is a reserved name in building.h - use a distinct name.
 
+#include <cccc/building.h>
 [[cccc::build]] enum MyBuildKind {
     KIND_NATIVE   = 0,
     KIND_BYTECODE = 1,

@@ -5,6 +5,7 @@
 // its own _Thread_local, thrd_current(), tss value and stack locals again.
 // Handshakes force the interleaving; no assertion depends on timing.
 
+#include <cccc/testing.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <threads.h>

@@ -4,6 +4,7 @@
 // A @build("default") factory alongside main(): the build runs the factory and
 // leaves main() alone.
 
+#include <cccc/building.h>
 #include <stdio.h>
 
 int main(void) {

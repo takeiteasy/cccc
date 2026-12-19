@@ -35,6 +35,7 @@
 // Not covered here: cross-compiling for a 4th Colima profile or other
 // architectures not listed above.
 
+#include <cccc/building.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1167,6 +1168,13 @@ BuildTarget *docs(Builder *ctx) {
     AddInput(step, "include/cccc/building.h");
     AddInput(step, "include/cccc/reflection.h");
     AddInput(step, "include/cccc/testing.h");
+    AddInput(step, "include/cccc/comptime/handles.h");
+    AddInput(step, "include/cccc/comptime/tokens.h");
+    AddInput(step, "include/cccc/comptime/diag.h");
+    AddInput(step, "include/cccc/comptime/types.h");
+    AddInput(step, "include/cccc/comptime/ast.h");
+    AddInput(step, "include/cccc/comptime/gen.h");
+    AddInput(step, "include/cccc/comptime/macro.h");
     DeclareOutput(step, "build/docs/html/index.html");
     return step;
 }

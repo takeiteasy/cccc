@@ -1,6 +1,7 @@
 // A call can generate the definition of a prototyped function an earlier
 // call's block named.
 
+#pragma cccc comptime include <cccc/reflection.h>
 int base(void);
 
 [[cccc::comptime]]

@@ -4,6 +4,7 @@
 // with an attributed definition, that should be a clear diagnostic rather
 // than silently compiling nothing.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 int f(int n);
 

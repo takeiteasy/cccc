@@ -2,6 +2,7 @@
 // CCCC_FLAGS: --testing
 // CCCC_EXPECT_STDERR: member 'an' has no member named 'zz'
 
+#include <cccc/testing.h>
 typedef struct {
     struct {
         int a;

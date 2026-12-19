@@ -31,6 +31,7 @@
 // a bug, but it isn't; the real defect was the fd leak above. Kept here so
 // a future change can't silently flip this to the wrong behavior.
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     RunCustom(ctx, "seed", "printf 'hello\\n' > in.txt");

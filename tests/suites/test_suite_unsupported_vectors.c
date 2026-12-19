@@ -3,6 +3,7 @@
 // SIMD vector attributes other than vector_size are rejected, not silently
 // ignored.
 
+#include <cccc/testing.h>
 #pragma cccc suite begin "unsupported_vectors"
 
 [[cccc::test(error = "'ext_vector_type' is not supported")]]

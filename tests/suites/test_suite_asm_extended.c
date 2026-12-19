@@ -7,6 +7,7 @@
 // operand), so each test returns the same result both ways and the suite runs
 // under --native.
 
+#include <cccc/testing.h>
 #pragma cccc suite begin "asm_extended"
 
 struct AsmPair {

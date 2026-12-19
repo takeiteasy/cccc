@@ -1,5 +1,6 @@
 // Comptime returns keep working: recursion, tail calls, longjmp across frames
 // and a libc callback that re-enters the VM.
+#pragma cccc comptime include <cccc/reflection.h>
 #include <setjmp.h>
 #include <stdlib.h>
 

@@ -4,7 +4,7 @@ The `Assert*` family, and how asserts behave in threads and callbacks.
 
 ## Assertion Macros
 
-All assertion macros use the `$` prefix and are injected automatically under `cccc --testing`, or whenever the file itself carries a `[[cccc::test]]` attribute — see [Tests alongside `main()`](testing.md#tests-alongside-main).
+All assertion macros come from `#include <cccc/testing.h>` — see [Tests alongside `main()`](testing.md#tests-alongside-main).
 
 ### Basic Validity
 

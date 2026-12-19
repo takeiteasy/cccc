@@ -3,6 +3,8 @@
 // the first assertion that failed.
 // clang-format off: it does not understand backtick text.
 
+#include <cccc/testing.h>
+#pragma cccc comptime include <cccc/reflection.h>
 #include <string.h>
 
 #define CHECK(n, cond)                                                         \

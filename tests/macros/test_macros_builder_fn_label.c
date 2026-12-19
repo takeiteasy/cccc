@@ -5,6 +5,7 @@
 // a generated function too, not only for a host function walked by
 // cc_expand_macros.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void gen(void) {
     Obj *fn = MakeFunction("gen_labels", GetType("int"));

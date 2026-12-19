@@ -3,6 +3,7 @@
 // CCCC_EXPECT_STDERR: case of syntax macro 'swap' defined at .*test_syntax_no_match\.c
 // The name is keyword-like from its registration on.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime(syntax("swap"))]]
 Token *swap(TokCursor *c) {
     Token *a = TokExpectIdent(c);

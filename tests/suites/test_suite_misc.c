@@ -35,6 +35,7 @@
 //   is an inherent VM-vs-host divergence). test_realloc_calloc's
 //   realloc(p, 0) check relaxed to the implementation-defined contract.
 
+#include <cccc/testing.h>
 #include <iso646.h>
 #include <locale.h>
 #include <math.h>

@@ -3,6 +3,7 @@
 
 // Suite: aligned on a typedef of a type whose body is not yet known.
 
+#include <cccc/testing.h>
 struct later;
 enum fixed : long long;
 

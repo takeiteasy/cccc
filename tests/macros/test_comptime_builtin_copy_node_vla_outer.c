@@ -1,4 +1,5 @@
 // A copy that only reads an enclosing VLA keeps its size.
+#pragma cccc comptime include <cccc/reflection.h>
 int g;
 
 [[cccc::comptime]]

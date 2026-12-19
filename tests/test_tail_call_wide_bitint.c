@@ -24,6 +24,7 @@
 // in 64 bits (a scratch-buffer clobber from a hypothetical future CALLT
 // would show up as a wrong low/high word here, not a crash).
 
+#include <cccc/testing.h>
 #include <stddef.h>
 
 // A value that needs more than 64 bits: 0x1_0000_0000_0000_0007 (low word 7,

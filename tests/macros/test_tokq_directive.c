@@ -2,6 +2,7 @@
 // CCCC_EXPECT_STDERR: token quote: directives are not allowed
 // A directive line in a quote.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *f(void) {
     Token *t = ```

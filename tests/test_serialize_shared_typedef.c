@@ -14,6 +14,7 @@
 // declaration block runs, rather than interleaved with it. Asserts the
 // #include now precedes both forward declarations; the REJECT pattern
 // pins the original (broken) order so a regression is caught either way.
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc shared begin
 #include "test_serialize_shared_typedef.h"
 #pragma cccc shared end

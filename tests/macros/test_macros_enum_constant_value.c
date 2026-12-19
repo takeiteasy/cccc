@@ -7,6 +7,7 @@
 // include/cccc/reflection.h is now #include'd by both src/cccc/macros.c and
 // src/cccc/reflection.c, so that class of drift is a compile error instead.
 
+#pragma cccc comptime include <cccc/reflection.h>
 enum BigVal : long long {
     BV_BIG = 0x300000000LL, // > INT32_MAX, would truncate/wrap under `int`
     BV_NEG = -0x300000000LL,

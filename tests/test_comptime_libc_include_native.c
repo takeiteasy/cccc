@@ -8,6 +8,7 @@
 // `#include <string.h>` once, only if an emitted function calls a registered
 // Obj.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void generate_stdlib_wrappers_1050(void) {
     Obj *cpy = MakeFunction("wrap_memcpy_1050", MakePointer(GetType("void")));

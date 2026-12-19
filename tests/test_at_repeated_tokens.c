@@ -1,5 +1,6 @@
 // `@` in tokens that are preprocessed more than once: a macro argument used
 // twice, a shared include, and an emit block.
+#pragma cccc comptime include <cccc/reflection.h>
 #define TWICE(a)                                                               \
     a static int x;                                                            \
     a static int y;

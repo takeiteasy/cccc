@@ -1,5 +1,6 @@
 // A pass file for test_driver.c: main returns 42 whatever its body says.
 
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc comptime include <string.h>
 
 [[cccc::comptime]] Node *answer_pass(Obj *fn) {

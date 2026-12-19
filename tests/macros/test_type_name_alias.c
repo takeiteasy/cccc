@@ -1,6 +1,7 @@
 // TypeName() reports a tag or typedef name, the spelling of a plain builtin
 // scalar, and NULL for anything else, whatever variables were declared with
 // the type.
+#pragma cccc comptime include <cccc/reflection.h>
 #include <stdint.h>
 #include <string.h>
 

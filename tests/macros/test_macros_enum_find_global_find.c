@@ -2,6 +2,7 @@
 // EnumValue and FindGlobal -- all six are registered as FFI now, so their
 // convenience macros are reachable from comptime code.
 
+#pragma cccc comptime include <cccc/reflection.h>
 typedef enum { COLOR_RED, COLOR_GREEN = 5, COLOR_BLUE } Color;
 
 int the_global = 123;

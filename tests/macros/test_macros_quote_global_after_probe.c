@@ -1,6 +1,7 @@
 // Comptime code that reads a global gets a copy of its own; a Quote() built
 // afterwards still names the runtime global, not that copy.
 
+#pragma cccc comptime include <cccc/reflection.h>
 int gx = 1;
 
 [[cccc::comptime]]

@@ -1876,15 +1876,6 @@ void cc_load_build_runtime(VirtualMachine *vm) {
 }
 
 // ============================================================================
-// Header injection
-// ============================================================================
-
-Token *cc_inject_build_header(VirtualMachine *vm) {
-    Token *toks = tokenize_private_header(vm, "building.h", "<building.h>");
-    return preprocess(vm, toks);
-}
-
-// ============================================================================
 // Host-side runner: topo-sort + per-target cc/ar/ld
 // ============================================================================
 

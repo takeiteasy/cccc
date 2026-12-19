@@ -7,6 +7,7 @@ File-scope comptime calls that emit functions, globals and types, and comptime c
 A comptime function called at file scope runs before the main parse. CCCC forward-declares every generated function and `extern`-declares every generated global, so nothing needs publishing by hand.
 
 ```c
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]] void generate_answer(void) {
     Obj *fn = MakeFunction("answer", GetType("int"));
     FnSetBody(fn, MakeReturn(MakeIntLiteral(42)));
@@ -38,6 +39,7 @@ Fixed parameters past the eighth spill to the stack. Typical uses are enum-conve
 Returning a block unwraps it and splices its declarations into file scope:
 
 ```c
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]] Node *emit_widget_helpers(void) {
     return Quote("{ struct Widget { int x; int y; };"
                  "  void widget_init(struct Widget *w) { w->x = 0; w->y = 0; } }");

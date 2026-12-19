@@ -6,6 +6,7 @@
 // (src/core/parse_stmt.c) now names the fix when the unterminated expression was
 // a quote placeholder.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *bad(void) {
     Node *body = Quote("(void)0;");

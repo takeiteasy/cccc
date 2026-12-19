@@ -2,6 +2,7 @@
 // CCCC_EXPECT_STDERR: floating-point comparison is an error: use a tolerance
 // The lint from docs/macros-ast-walk.md rejects a floating-point `==`.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]] void check(Node *n);
 [[cccc::comptime]] void check(Node *n) {
     if (!n)

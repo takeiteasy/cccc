@@ -9,6 +9,7 @@
 // target reports "(up to date)", (3) after an *undeclared* header is
 // rewritten -> the target must recompile.
 
+#include <cccc/building.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <threads.h>

@@ -5,6 +5,7 @@
 // (par_sum and par_greet) build simultaneously, then the executable that
 // links both.  Uses build_demo sources to stay self-contained.
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     const char  *inc     = "examples/build_demo/include";

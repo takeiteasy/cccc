@@ -7,6 +7,12 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Changed: a file includes the cccc headers it uses; nothing is injected. A comptime file starts with `#pragma cccc comptime include <cccc/reflection.h>`, a test file includes `<cccc/testing.h>` and a build file `<cccc/building.h>`. A plain `#include <cccc/reflection.h>` outside comptime is an error that names the pragma.
+
+- Added: `<cccc/reflection.h>` is an umbrella over seven parts under `<cccc/comptime/>` (`handles`, `tokens`, `diag`, `types`, `ast`, `gen`, `macro`), each includable on its own. See `docs/macros-headers.md`.
+
+- Added: `<cccc/...>` headers resolve from disk and otherwise from the binary, so a copied `cccc` works anywhere. A source file's macros never expand inside them.
+
 - Added: a minimal core library for embedding (`make lib MINIMAL=1`, `core_lib_minimal`) that leaves out the serializer, VM safety detectors, the debugger engine and libbacktrace. `cc_new` returns NULL, with a message, for a flag the library was built without.
 
 - Added: `cc_call` calls a compiled function by name from an embedding host, with integer, floating and stack arguments (`CcArgs`). The core builds as a static library (`core_lib`, `make lib`) without the `src/cccc` headers, and `examples/embed/` shows a host that compiles C, registers a function and calls into it.

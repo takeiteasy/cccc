@@ -7,6 +7,7 @@
 // second must report the target "(up to date)" and must not touch the
 // binary. Mirrors test_build_link_staleness's double-Build pattern.
 
+#include <cccc/building.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <threads.h>

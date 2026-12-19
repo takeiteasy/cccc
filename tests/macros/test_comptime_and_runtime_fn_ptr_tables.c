@@ -1,6 +1,7 @@
 // a comptime function-pointer table must not pollute the
 // runtime program's own function-pointer table relocations.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 int chandler_a(void) {
     return 10;

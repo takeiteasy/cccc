@@ -8,6 +8,7 @@
 // test_struct_values, test_union_byval, test_union_byval_simple,
 // test_union_size
 
+#include <cccc/testing.h>
 #include <stdlib.h>
 
 // [from test_bitfields]

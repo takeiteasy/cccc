@@ -1,4 +1,5 @@
 // A struct-returning call copies with its own return buffer.
+#pragma cccc comptime include <cccc/reflection.h>
 typedef struct { int a, b; } Pair;
 Pair make(int a, int b) { return (Pair){a, b}; }
 int g;

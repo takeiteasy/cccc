@@ -2,6 +2,7 @@
 // CCCC_NATIVE_SKIP: negative (error=) tests
 // Consolidated suite: constraints on function declarators.
 
+#include <cccc/testing.h>
 #pragma cccc suite begin "mixed_declarators_errors"
 
 [[cccc::test(error = "invalid storage class for function 'g'")]]

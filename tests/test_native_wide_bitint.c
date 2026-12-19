@@ -21,6 +21,7 @@
 // multiply/Knuth division at scale). tests/suites/test_suite_c23.c already
 // covers 65535 (BITINT_MAXWIDTH); not repeated here.
 
+#include <cccc/testing.h>
 static unsigned _BitInt(256) pow2_256(int n) {
     unsigned _BitInt(256) r = 1;
     for (int i = 0; i < n; i++)

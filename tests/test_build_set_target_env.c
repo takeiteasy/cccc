@@ -9,6 +9,7 @@
 // shell-script "compiler" (wired in via SetToolchain) that echoes the
 // variable before delegating to the real cc.
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     WriteFile(ctx, "build/gen/echo_cc.sh",

@@ -1,6 +1,7 @@
 // CCCC_FLAGS: --testing
 // Tests exit_code= assertion in [[cccc::test]].
 
+#include <cccc/testing.h>
 #include <stdlib.h>
 
 [[cccc::test(exit_code = 0)]]

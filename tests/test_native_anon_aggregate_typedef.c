@@ -13,6 +13,7 @@
 // independently- parsed occurrences of an array member (e.g. `char n[8]`) never
 // shared pointer identity. Asserts VM 42 -> native 42
 
+#pragma cccc comptime include <cccc/reflection.h>
 typedef struct {
     int a[2];
 } P, *Pp;

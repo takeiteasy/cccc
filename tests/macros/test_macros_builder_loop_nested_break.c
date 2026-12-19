@@ -15,6 +15,7 @@
 // twice, which codegen rejects ("unsupported expression node kind") -- this
 // is a general builder-API rule, not specific to loops.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void gen(void) {
     GlobalVar("outer_hits", GetType("int"));

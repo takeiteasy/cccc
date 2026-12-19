@@ -16,6 +16,7 @@
 //   per-function by collect_errors until error_tok_recover() is adopted
 //   for warn→error paths.
 
+#include <cccc/testing.h>
 #pragma cccc suite begin "std_c89"
 
 // test_pedantic_long_long_warning: 'long long' warns in pedantic C89 but is

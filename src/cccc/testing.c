@@ -649,16 +649,6 @@ void cc_load_test_runtime(VirtualMachine *vm) {
                       (void *)impl_assert_bits_msg, 9, 0);
 }
 
-// Preprocess include/cccc/testing.h (loaded via the embedded std registry,
-// or from disk in stage0). As a side effect, registers all CCCC_ASSERT*
-// macros in vm->compiler.macros so they expand correctly when the test file
-// is preprocessed. Returns the processed declaration tokens to prepend to
-// the parse stream.
-Token *cc_inject_test_header(VirtualMachine *vm) {
-    Token *toks = tokenize_private_header(vm, "testing.h", "<testing.h>");
-    return preprocess(vm, toks);
-}
-
 // Returns the display name for a test (name = "..." or C function name).
 static const char *test_display_name(const TestFnRecord *r) {
     return r->display_name ? r->display_name : r->name;

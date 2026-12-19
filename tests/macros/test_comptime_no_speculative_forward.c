@@ -12,6 +12,7 @@
 // program must compile and f() must fold to 42 at compile time.
 //
 // CCCC_FLAGS: tests/macros/comptime_shared_rt.c
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc shared begin
 #include "comptime_shared_rt.h"
 #pragma cccc shared end

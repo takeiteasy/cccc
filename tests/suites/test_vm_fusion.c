@@ -2,6 +2,7 @@
 // Fused indexed load/store and integer multiply-add: values must match the
 // plain load/add/multiply sequence for every element type and index shape.
 
+#include <cccc/testing.h>
 typedef enum { E_A = -2, E_B = 5 } fz_enum;
 struct fz_s {
     int   pad;

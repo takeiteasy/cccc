@@ -10,6 +10,7 @@
 // Tests: Edge cases, arrays, pointers, struct members, globals, and complex
 // expressions Returns: 42
 
+#include <cccc/testing.h>
 int global = 100;
 
 struct tc_compound_assign_comprehensive_Point {

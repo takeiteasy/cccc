@@ -518,18 +518,10 @@ static const char *param_spec_token(const Type *p, int handle_kind) {
     }
 }
 
-static bool ends_with(const char *s, size_t len, const char *tail) {
-    size_t n = strlen(tail);
-    return len >= n && strcmp(s + len - n, tail) == 0;
-}
-
 // Only the bundled headers' prototypes count, so a user's own declaration of
 // a builtin name cannot weaken its checks.
 static bool is_reflection_header(const char *file) {
-    size_t len = file ? strlen(file) : 0;
-    return file && (strcmp(file, "<implicit-reflection.h>") == 0 ||
-                    ends_with(file, len, "cccc/reflection.h") ||
-                    ends_with(file, len, "cccc/driver.h"));
+    return cc_name_is_cccc_header(file);
 }
 
 void cccc_builtin_note_signature(const char *name, const Type *fn_ty,

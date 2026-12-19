@@ -8,6 +8,8 @@
 //   test_fallthrough_attribute, test_format_attribute_custom,
 //   test_has_attribute_builtin, test_noreturn, test_pragma_link
 
+#include <cccc/testing.h>
+#pragma cccc comptime include <cccc/reflection.h>
 #include "stdio.h"
 
 // [from test_alignof_alignas]

@@ -1,4 +1,5 @@
 // CCCC_FLAGS: --std=c17
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]] struct {
     char c[sizeof(int)];
     int x;

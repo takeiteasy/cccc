@@ -6,6 +6,7 @@
 // A CcccObject linked into a CcccExecutable reaches the host link line as
 // a word after --.
 
+#include <cccc/building.h>
 #include <stdio.h>
 
 int main(int argc, char **argv) {

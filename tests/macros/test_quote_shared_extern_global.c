@@ -12,6 +12,7 @@
 // Before the fix this failed with a hard "undefined variable
 // 'shared_base_1258'" at generation time. This is a shape assertion on the
 // serialized output; test_comptime_extern_global_preparse.c runs the pattern.
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc shared begin
 #include "quote_shared_extern_global.h"
 #pragma cccc shared end

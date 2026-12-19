@@ -10,6 +10,7 @@
 // (also copy_routed_directive_line, but through a different call site).
 // Must compile and pass under both the VM run and --native.
 
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc emit begin
 #include <stddef.h>
 #pragma cccc emit end

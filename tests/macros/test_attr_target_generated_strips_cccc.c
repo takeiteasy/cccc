@@ -3,6 +3,7 @@
 // CCCC_EXPECT_STDOUT: int generated_attr_target\(void\);
 // CCCC_REJECT_STDOUT: @emit
 // CCCC_REJECT_STDOUT: [[cccc::comptime]]
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc emit begin
 #include <stddef.h>
 #pragma cccc emit end

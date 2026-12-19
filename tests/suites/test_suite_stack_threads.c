@@ -4,6 +4,7 @@
 // layouts (plain and with stack canaries), thread safety runtime diagnostics,
 // large frames
 
+#include <cccc/testing.h>
 #include <threads.h>
 #include <setjmp.h>
 

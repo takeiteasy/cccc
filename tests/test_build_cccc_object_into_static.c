@@ -3,6 +3,7 @@
 //
 // A CcccObject linked into a StaticLib is added to the archive.
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     BuildTarget *obj = CcccObject(ctx, "cccc_object_ar_sum");

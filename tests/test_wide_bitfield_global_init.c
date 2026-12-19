@@ -19,6 +19,7 @@
 // silently held off the native corpus), plus a signed negative value and a
 // value that fits under 64 bits, to pin the three print arms (%lluu,
 // %lld, and the 128-bit hex literal) directly.
+#include <cccc/testing.h>
 struct WideBitfieldGlobalInit1126 {
     _BitInt(128) a          : 100; // bit_offset 0, value spans past bit 64
     _BitInt(128) b          : 20;  // bit_offset 100 -- fits under 64 bits

@@ -6,6 +6,7 @@
 // is rendered as a "notes" array on the diagnostic object rather than as
 // plain-text "note:" lines.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *inner(void) {
     return Quote("undefined_thing_inner");

@@ -4,6 +4,7 @@
 // CCCC_EXPECT_STDERR: compile-time macro 'probe' aborted
 
 // A store through a local's address overwrites the saved bp above it.
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void smash(void) {
     long long  slot = 0;

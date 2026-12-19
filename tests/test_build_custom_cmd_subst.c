@@ -10,6 +10,7 @@
 // "shell: execvp: No such file or directory". Covers: a plain
 // substitution, one nested inside another, and the parity-check shape.
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     RunCustom(ctx, "plain", "echo $(printf 'sub%s\\n' ok)");

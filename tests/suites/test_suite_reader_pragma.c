@@ -2,6 +2,8 @@
 // `#pragma cccc reader`: a block of raw text, or a whole file.
 // clang-format off: it does not understand backtick text.
 
+#include <cccc/testing.h>
+#pragma cccc comptime include <cccc/reflection.h>
 #include <string.h>
 
 // The text, byte for byte, as a string literal.

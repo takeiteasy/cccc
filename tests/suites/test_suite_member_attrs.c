@@ -1,6 +1,8 @@
 // CCCC_FLAGS: --testing
 // Suite: custom comptime attributes on struct members.
 
+#include <cccc/testing.h>
+#pragma cccc comptime include <cccc/reflection.h>
 #include <string.h>
 
 int member_log[32];

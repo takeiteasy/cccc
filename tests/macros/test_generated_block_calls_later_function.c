@@ -1,5 +1,6 @@
 // A generated block can call a function the program defines after the call.
 
+#pragma cccc comptime include <cccc/reflection.h>
 int base(void);
 
 [[cccc::comptime]]

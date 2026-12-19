@@ -2,6 +2,7 @@
 // DumpAstGen output is compilable: each `rebuilt_*` function below is a dump
 // pasted back in, and dumps to the same text.
 
+#pragma cccc comptime include <cccc/reflection.h>
 #include <string.h>
 
 struct S {

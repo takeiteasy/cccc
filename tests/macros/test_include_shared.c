@@ -1,5 +1,6 @@
 // an include in a shared block makes a header available in both runtime and
 // comptime. struct lconv must be usable in comptime AND in the runtime TU.
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc shared begin
 #include <locale.h>
 #pragma cccc shared end

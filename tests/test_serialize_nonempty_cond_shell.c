@@ -11,6 +11,7 @@
 // verbatim into `-c=generated` output. Companion to
 // test_serialize_empty_cond_shell.c.
 
+#pragma cccc comptime include <cccc/reflection.h>
 #ifndef LIVE_1263
 #define LIVE_1263 "on"
 #endif

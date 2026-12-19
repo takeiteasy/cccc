@@ -2,6 +2,7 @@
 // CCCC_FLAGS: --testing
 // CCCC_EXPECT_STDERR: 'struct B' does not match the type of the array element
 
+#include <cccc/testing.h>
 struct A {
     int x;
 };

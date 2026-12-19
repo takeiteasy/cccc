@@ -1,5 +1,6 @@
 // MakeTypedef() names an alias of a scalar without renaming the builtin type
 // it aliases.
+#pragma cccc comptime include <cccc/reflection.h>
 #include <string.h>
 
 [[cccc::comptime]] Node *check(void) {

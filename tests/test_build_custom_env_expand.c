@@ -9,6 +9,7 @@
 // the literal text -- confirmed with a name unlikely to ever be set in a
 // test environment.
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     // Unset var expands to empty: "pre" + "" + "post" == "prepost".

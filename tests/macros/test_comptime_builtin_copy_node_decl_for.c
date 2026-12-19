@@ -1,4 +1,5 @@
 // A copied loop with a declaration in its init clause keeps its own counter.
+#pragma cccc comptime include <cccc/reflection.h>
 int g;
 
 [[cccc::comptime]]

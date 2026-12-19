@@ -13,6 +13,7 @@
 // incompatible real compiler would. Verified via dry-run: this must fail
 // before compile_sources() ever spawns the (bogus) compiler for real.
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     BuildTarget *t = Executable(ctx, "app");

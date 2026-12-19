@@ -1,6 +1,7 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDERR: namespace 't' has handlers
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime(pragma("t", "line"))]]
 Token *line(TokCursor *args) { return NULL; }
 #pragma t other

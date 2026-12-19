@@ -31,6 +31,7 @@ gone() {
 
 # Two independent steps, so each runs in a target child of its own.
 cat >targets.c <<EOS
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     RunCustom(ctx, "a", "sh -c 'echo \$\$ > $TMP/a.pid; exec sleep 600'");
@@ -62,6 +63,7 @@ chmod +x slowcc
 echo 'int a(void) { return 1; }' >a.c
 echo 'int b(void) { return 2; }' >b.c
 cat >compile.c <<EOS
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     BuildTarget *t = StaticLib(ctx, "lib");

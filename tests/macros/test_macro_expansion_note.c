@@ -8,6 +8,7 @@
 // to compile. The note names `inner`, the macro whose generated token the
 // error is actually attached to.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *inner(void) {
     return Quote("undefined_thing_inner");

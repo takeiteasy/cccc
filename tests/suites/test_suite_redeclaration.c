@@ -1,6 +1,7 @@
 // CCCC_FLAGS: --testing
 // Consolidated suite: redeclarations that are valid.
 
+#include <cccc/testing.h>
 #pragma cccc suite begin "redeclaration"
 
 typedef int Same;

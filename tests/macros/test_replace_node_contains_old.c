@@ -2,6 +2,7 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDERR: would contain its parent
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]] Node *wrap_pass(Obj *fn) {
     Node *v = StripImplicit(NodeLhs(BlockAt(FnBody(fn), 0)));
     ReplaceNode(v, MakeBinary(NK_ADD, v, MakeIntLiteral(1)));

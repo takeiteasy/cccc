@@ -9,6 +9,7 @@
 // onto out_dir) -- a custom command can write anywhere, e.g. a generator
 // writing directly into src/, not under build/.
 
+#include <cccc/building.h>
 #include <stdio.h>
 
 int main(int argc, char **argv) {

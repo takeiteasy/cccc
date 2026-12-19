@@ -5,6 +5,7 @@
 // "1 + 2") and no top-level ';' to trigger multi-statement wrapping either --
 // "extra_junk" must be reported, not dropped.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *bad_expr(void) {
     return Quote("1 + 2 extra_junk");

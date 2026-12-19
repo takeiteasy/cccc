@@ -10,6 +10,7 @@
 // This file demonstrates all extern use cases
 
 // Definitions
+#include <cccc/testing.h>
 int global_counter = 0;
 int array[5]       = {1, 2, 3, 4, 5};
 

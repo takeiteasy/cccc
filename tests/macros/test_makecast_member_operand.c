@@ -1,5 +1,6 @@
 // MakeCast accepts a MakeMember operand.
 
+#pragma cccc comptime include <cccc/reflection.h>
 typedef struct { int id; } R;
 [[cccc::comptime]]
 void gen(void) {

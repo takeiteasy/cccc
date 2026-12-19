@@ -3,6 +3,7 @@
 // sweep the comptime declaration index resolved only runtimeadd's signature,
 // and the call failed at macro-bytecode patch time.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void gen(void) {
     Obj *fn = MakeFunction("f", GetType("int"));

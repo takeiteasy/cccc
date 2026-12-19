@@ -1,4 +1,5 @@
 // &&label and goto * in a copy target the copy's own label.
+#pragma cccc comptime include <cccc/reflection.h>
 int g;
 
 [[cccc::comptime]]

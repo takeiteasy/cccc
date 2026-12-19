@@ -7,6 +7,7 @@
 //
 // This is the literal ticket repro.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *g(Node *unused) {
     return Quote("{ void *p = &&done; goto *p; return 1; done: return 42; }");

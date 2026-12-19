@@ -21,6 +21,7 @@
 // tests/smoke/generated_block_links.sh), so this is a pure shape
 // assertion.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void gen(void) {
     Obj *fn = MakeFunction("use_block", GetType("int"));

@@ -7,6 +7,7 @@
 // test_nested_func_params, test_param_order, test_simple, test_simple_funcall,
 // test_static_assert
 
+#include <cccc/testing.h>
 #include <string.h>
 #include <stdarg.h>
 

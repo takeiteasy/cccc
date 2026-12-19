@@ -16,6 +16,7 @@
 // earlier `extern` declaration read whichever value that Obj's slot
 // happened to hold (typically 0), regardless of a later definition.
 
+#include <cccc/testing.h>
 extern int canon_a;
 int use_canon_a_before_define(void) {
     return canon_a;

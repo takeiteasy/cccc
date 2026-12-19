@@ -99,6 +99,7 @@ static void write_file(const char *path, const char *text) {
 // neighbour. 64: started the host C compiler. 128: wrote into the working
 // directory.
 static const char probe_src[] =
+    "#pragma cccc comptime include <cccc/reflection.h>\n"
     "#pragma cccc comptime begin\n"
     "#include <stdio.h>\n"
     "#include <stdlib.h>\n"
@@ -278,6 +279,7 @@ int main(void) {
     // A build script and the cccc and cc it runs, all confined.
     char script[2 * PATH_MAX];
     snprintf(script, sizeof script,
+             "#include <cccc/building.h>\n"
              "int main(int argc, char **argv) {\n"
              "    Builder *ctx = BuildNew(argc, argv);\n"
              "    BuildTarget *app = Executable(ctx, \"app\");\n"
@@ -385,6 +387,7 @@ int main(void) {
         char etc_src[PATH_MAX + 512], etc_c[PATH_MAX];
         snprintf(
             etc_src, sizeof etc_src,
+            "#pragma cccc comptime include <cccc/reflection.h>\n"
             "#pragma cccc comptime begin\n#include <stdio.h>\n#pragma cccc "
             "comptime end\n"
             "[[cccc::comptime]] int probe(void) {\n"

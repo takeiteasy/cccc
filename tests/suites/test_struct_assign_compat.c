@@ -2,6 +2,7 @@
 // A struct or union is assigned, initialized, returned, passed and cast only
 // from a compatible type.
 
+#include <cccc/testing.h>
 struct A {
     int x;
 };

@@ -7,6 +7,7 @@
 // with no dependency on it; with keep-going both are attempted and the final
 // summary lists the one failure.
 
+#include <cccc/building.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     // This step will fail; without -k the build stops here.

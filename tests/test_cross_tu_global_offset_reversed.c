@@ -11,6 +11,7 @@
 // directly via CaptureCommand, same technique as
 // tests/test_build_bytecode_link_ffi_shadow.c.
 
+#include <cccc/building.h>
 #include <stdio.h>
 
 int main(int argc, char **argv) {

@@ -5,6 +5,7 @@
 // another comptime function) must produce a clean compile error, not
 // execute the resulting ty_error-laden bytecode and crash the host.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 int helper(const char *s) {
     return (int)s[0];
