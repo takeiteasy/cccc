@@ -32,13 +32,13 @@
 // a large lazily committed stack. An error longjmps to a landing pad on that
 // thread and is re-raised after the join.
 //
-// Under AddressSanitizer a codegen frame is several times larger than the
-// parser's, so input the parser accepts can still overflow the stack there;
-// the stack is four times as large.
+// Under AddressSanitizer or UndefinedBehaviorSanitizer a codegen frame is
+// several times larger than the parser's, so input the parser accepts can
+// still overflow the stack there; the stack is four times as large.
 #if defined(__SANITIZE_ADDRESS__)
 #define LARGE_STACK_ASAN 1
 #elif defined(__has_feature)
-#if __has_feature(address_sanitizer)
+#if __has_feature(address_sanitizer) || __has_feature(undefined_behavior_sanitizer)
 #define LARGE_STACK_ASAN 1
 #endif
 #endif
