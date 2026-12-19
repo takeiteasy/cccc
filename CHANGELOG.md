@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Changed: a REPL expression or breakpoint condition that calls `atof`, `atol`, `atoll`, `fflush`, `fputc`, `fwrite`, `getenv`, `perror`, `putc` or `strnlen` gives its string literals and code back once it has run.
+
 - Added: `tools/cccc-cc` takes a gcc/clang command line and runs `cccc` and the host compiler, so a Makefile builds with `CC=tools/cccc-cc` (`-c` per file, `-E`, `-MMD -MF -MT -MP`, link-only and mixed object links, `-W` names cccc does not know dropped). See `docs/cc-driver.md` and `examples/make`.
 
 - Added: `--list-warnings` prints the `-W` names cccc accepts.

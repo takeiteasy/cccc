@@ -10,12 +10,17 @@
 #include "tooling.h"
 
 // FFI functions that keep none of the pointers or blocks they are given and
-// return nothing that aliases a stored one. Sorted for bsearch. TODO(#297): grow
-// on demand; an unlisted function only costs the wrapper its reclamation.
+// return nothing that aliases a stored one. A function qualifies when it only
+// reads its pointer arguments or writes them to a stream, takes no pointer to
+// store through (not strtol) and copies no bytes into memory (not memcpy).
+// Sorted for bsearch. TODO(#297): grow on demand; an unlisted function only
+// costs the wrapper its reclamation.
 static const char *const keeps_no_pointer[] = {
-    "atoi",    "fprintf", "fputs",   "memchr",  "memcmp",  "printf",
-    "putchar", "puts",    "strchr",  "strcmp",  "strcoll", "strcspn",
-    "strlen",  "strncmp", "strpbrk", "strrchr", "strspn",  "strstr",
+    "atof",    "atoi",    "atol",    "atoll",   "fflush",  "fprintf",
+    "fputc",   "fputs",   "fwrite",  "getenv",  "memchr",  "memcmp",
+    "perror",  "printf",  "putc",    "putchar", "puts",    "strchr",
+    "strcmp",  "strcoll", "strcspn", "strlen",  "strncmp", "strnlen",
+    "strpbrk", "strrchr", "strspn",  "strstr",
 };
 
 static int name_cmp(const void *a, const void *b) {

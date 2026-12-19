@@ -866,6 +866,44 @@ static void test_confined_data(void) {
     CHECK(vm.data_ptr > d0, "a store outside the wrapper keeps its data");
     eval("strtol(\"12\", 0, 10)");
     CHECK(vm.data_ptr > d0, "a pointer given to an unlisted FFI call is kept");
+
+    // Each listed call hands its literal back; a name missing from the sorted
+    // list would keep it.
+    decl("void *fopen(const char *, const char *);"
+         "int fputc(int, void *);"
+         "int putc(int, void *);"
+         "int fflush(void *);"
+         "unsigned long fwrite(const void *, unsigned long, unsigned long, "
+         "void *);"
+         "unsigned long strnlen(const char *, unsigned long);"
+         "double atof(const char *);"
+         "long atol(const char *);"
+         "long long atoll(const char *);"
+         "char *getenv(const char *);"
+         "void *cf_null;");
+    eval("(cf_null = fopen(\"/dev/null\", \"w\"), 0)");
+    static const struct {
+        const char *expr;
+        long long   want;
+    } listed[] = {
+        {"atol(\"12\")", 12},
+        {"atoll(\"13\")", 13},
+        {"(int)atof(\"2.5\")", 2},
+        {"strnlen(\"abc\", 2)", 2},
+        {"getenv(\"CCCC_NO_SUCH_VARIABLE\") == 0", 1},
+        {"fputc('x', cf_null)", 'x'},
+        {"putc('y', cf_null)", 'y'},
+        {"fwrite(\"zz\", 1, 2, cf_null)", 2},
+        {"fflush(cf_null)", 0},
+    };
+    for (size_t i = 0; i < sizeof listed / sizeof *listed; i++) {
+        Pc    lt = vm.text_ptr;
+        char *ld = vm.data_ptr;
+        CHECK(eval(listed[i].expr) == listed[i].want, "%s", listed[i].expr);
+        CHECK(vm.text_ptr == lt && vm.data_ptr == ld,
+              "%s is reclaimed: data %td, text %u", listed[i].expr,
+              vm.data_ptr - ld, vm.text_ptr - lt);
+    }
     d0               = vm.data_ptr;
     const char *back = (const char *)eval("\"kept\"");
     CHECK(vm.data_ptr > d0 && back && !strcmp(back, "kept"),
@@ -1159,6 +1197,12 @@ int main(void) {
     cc_register_cfunc(&vm, "strcmp", (void *)strcmp, 2, 0);
     cc_register_cfunc(&vm, "strlen", (void *)strlen, 1, 0);
     cc_register_cfunc(&vm, "strtol", (void *)strtol, 3, 0);
+    cc_register_cfunc(&vm, "strnlen", (void *)strnlen, 2, 0);
+    cc_register_cfunc(&vm, "fopen", (void *)fopen, 2, 0);
+    cc_register_cfunc(&vm, "fputc", (void *)fputc, 2, 0);
+    cc_register_cfunc(&vm, "putc", (void *)putc, 2, 0);
+    cc_register_cfunc(&vm, "fwrite", (void *)fwrite, 4, 0);
+    cc_register_cfunc(&vm, "fflush", (void *)fflush, 1, 0);
     cc_repl_init(&vm);
 
     test_holes();
