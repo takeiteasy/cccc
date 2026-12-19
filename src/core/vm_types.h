@@ -1,6 +1,7 @@
 #pragma once
 
 #include "compiler_types.h"
+#include "cccc_api.h"
 
 typedef struct VirtualMachine VirtualMachine;
 
@@ -53,18 +54,6 @@ struct SigFrames {
     AsyncRegSave saved[CCCC_SIG_FRAME_MAX];
     SigFrames   *prev, *next;
 };
-
-/*!
- @brief Callback invoked when an `asm("...")` statement is encountered
-           during code generation.
- @param vm The VM/compiler instance.
- @param asm_str The asm string literal content.
- @param user_data User-provided context pointer (set via cc_set_asm_callback).
- @details The callback may emit custom bytecode into the VM's text
-             segment, perform logging, or otherwise handle the asm string.
-*/
-typedef void (*AsmCallback)(VirtualMachine *vm, const char *asm_str,
-                            void *user_data);
 
 /*!
  @brief Represents a registered foreign (native C) function callable from VM
@@ -154,14 +143,6 @@ typedef struct {
     bool   placeholder; // extern from a -l library: addr is set by dlsym
     bool   referenced;  // codegen bound a use to this placeholder
 } HostData;
-
-// A static initialiser slot holding the address of a placeholder HostData.
-typedef struct {
-    int       cdata;
-    long long slot;
-    long long addend;
-    bool      tls;
-} HostDataReloc;
 
 typedef struct DynamicLibrary {
     void *handle;

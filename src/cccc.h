@@ -20,7 +20,7 @@
 #ifndef CCCC_H
 #define CCCC_H
 
+#include "cccc_flags.h"
 #include "cccc_api.h"
-#include "frontend.h"
 
 #endif

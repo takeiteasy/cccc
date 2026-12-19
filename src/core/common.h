@@ -23,6 +23,8 @@
 #pragma once
 
 #include "cccc.h"
+#include "vm.h"
+#include "frontend.h"
 #include "comptime_access.h"
 #include "float16.h"
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cccc_api.h"
+#include "vm.h"
 
 #ifdef __cplusplus
 extern "C" {

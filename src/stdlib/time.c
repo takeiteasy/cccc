@@ -1,5 +1,5 @@
 // time.h stdlib function registration
-#include "../cccc.h"
+#include "common.h"
 
 static long long wrap_timespec_get(long long ts, long long base) {
     if ((int)base != TIME_UTC)

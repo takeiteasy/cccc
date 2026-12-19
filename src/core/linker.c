@@ -41,24 +41,15 @@ static Token *append_tokens(Token *tok1, Token *tok2) {
     return tok1;
 }
 
-static Token *preprocess_file(VirtualMachine *vm, const char *path) {
+// Forced includes, then `input`, then the preprocessor.
+static Token *preprocess_input(VirtualMachine *vm, Token *input) {
     Token *tok = NULL;
-
     for (int i = 0; i < vm->compiler.forced_includes_count; i++)
         tok = append_tokens(tok, tokenize_string(vm, CCCC_PRELUDE_FILE,
                                                  vm->compiler.forced_includes[i]));
-
-    HashMap *outer_deps = cc_deps_begin(vm, path);
-    char     real[PATH_MAX];
-    if (vm->compiler.cur_input >= 0 && realpath(path, real))
-        hashmap_put(&vm->compiler.tu_inputs, real,
-                    (void *)(intptr_t)(vm->compiler.cur_input + 1));
-
-    // Tokenize and parse.
-    Token *tok2 = must_tokenize_file(vm, (char *)path);
-    if (!vm->compiler.primary_file && tok2)
-        vm->compiler.primary_file = tok2->file;
-    tok = append_tokens(tok, tok2);
+    if (!vm->compiler.primary_file && input)
+        vm->compiler.primary_file = input->file;
+    tok = append_tokens(tok, input);
     if (vm->compiler.skip_preprocess) {
         cc_finish_pp_tokens(vm, tok);
     } else {
@@ -67,7 +58,16 @@ static Token *preprocess_file(VirtualMachine *vm, const char *path) {
         vm->compiler.pp_records_syntax = false;
     }
     cc_warn_line_comments(vm);
+    return tok;
+}
 
+static Token *preprocess_file(VirtualMachine *vm, const char *path) {
+    HashMap *outer_deps = cc_deps_begin(vm, path);
+    char     real[PATH_MAX];
+    if (vm->compiler.cur_input >= 0 && realpath(path, real))
+        hashmap_put(&vm->compiler.tu_inputs, real,
+                    (void *)(intptr_t)(vm->compiler.cur_input + 1));
+    Token *tok = preprocess_input(vm, must_tokenize_file(vm, (char *)path));
     cc_deps_install(vm, path, outer_deps);
     return tok;
 }
@@ -87,6 +87,18 @@ Token *cc_preprocess(VirtualMachine *vm, const char *path) {
     PreprocessJob job = {vm, path, NULL};
     cc_on_large_stack(vm, preprocess_job, &job);
     return job.tok;
+}
+
+typedef struct {
+    VirtualMachine *vm;
+    const char     *name;
+    const char     *source;
+    Token          *tok;
+} PreprocessStringJob;
+
+static void preprocess_string_job(void *p) {
+    PreprocessStringJob *j = p;
+    j->tok = preprocess_input(j->vm, tokenize_string(j->vm, j->name, j->source));
 }
 
 typedef struct {
@@ -457,4 +469,24 @@ Obj *cc_link_progs(VirtualMachine *vm, Obj **progs, int count) {
     LinkJob job = {vm, progs, count, NULL};
     cc_on_large_stack(vm, link_job, &job);
     return job.merged;
+}
+
+static int compile_tokens(VirtualMachine *vm, Token *tok) {
+    if (cc_has_errors(vm))
+        return -1;
+    Obj *prog = cc_parse(vm, tok);
+    if (cc_has_errors(vm))
+        return -1;
+    cc_compile(vm, prog);
+    return cc_has_errors(vm) ? -1 : 0;
+}
+
+int cc_compile_file(VirtualMachine *vm, const char *path) {
+    return compile_tokens(vm, cc_preprocess(vm, path));
+}
+
+int cc_compile_string(VirtualMachine *vm, const char *name, const char *source) {
+    PreprocessStringJob job = {vm, name, source, NULL};
+    cc_on_large_stack(vm, preprocess_string_job, &job);
+    return compile_tokens(vm, job.tok);
 }

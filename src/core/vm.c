@@ -3314,3 +3314,17 @@ char *cccc_find_native_tool(const char *tool) {
         fprintf(stderr, "error: native tool '%s' not found in PATH\n", tool);
     return found;
 }
+
+VirtualMachine *cc_new(uint32_t flags) {
+    VirtualMachine *vm = calloc(1, sizeof *vm);
+    if (vm)
+        cc_init(vm, flags);
+    return vm;
+}
+
+void cc_free(VirtualMachine *vm) {
+    if (!vm)
+        return;
+    cc_destroy(vm);
+    free(vm);
+}

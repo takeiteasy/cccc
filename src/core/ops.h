@@ -1,6 +1,7 @@
 #pragma once
 
 #include "sysdeps.h"
+#include "cccc_api.h"
 
 #define OPS_X                                                                    \
     /* Control flow */                                                           \
@@ -375,7 +376,6 @@
     XS(CHKT3, 3)    /* Effective-type check, stamp or clear: [rs|mode] size|kind */
 
 typedef uint32_t InstrWord;
-typedef uint32_t Pc;
 #define CCCC_INVALID_PC UINT32_MAX
 
 /*!

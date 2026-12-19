@@ -1,6 +1,6 @@
 #pragma once
 
-#include "sysdeps.h"
+#include <stdint.h>
 
 /*!
  @brief Bitwise flags for CCCC runtime features.

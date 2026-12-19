@@ -1,10 +1,66 @@
 #pragma once
 
-#include "vm.h"
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "cccc_flags.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+// An embedded compiler and VM. Its layout is private: make one with cc_new,
+// free it with cc_free.
+typedef struct VirtualMachine VirtualMachine;
+
+// A position in the VM's code segment.
+typedef uint32_t Pc;
+
+/*!
+ @brief Callback invoked when an `asm("...")` statement is encountered
+           during code generation.
+ @param vm The VM/compiler instance.
+ @param asm_str The asm string literal content.
+ @param user_data User-provided context pointer (set via cc_set_asm_callback).
+ @details The callback may emit custom bytecode into the VM's text
+             segment, perform logging, or otherwise handle the asm string.
+*/
+typedef void (*AsmCallback)(VirtualMachine *vm, const char *asm_str,
+                            void *user_data);
+
+// A static initialiser slot holding the address of a placeholder HostData.
+typedef struct HostDataReloc {
+    int       cdata;
+    long long slot;
+    long long addend;
+    bool      tls;
+} HostDataReloc;
+
+/*!
+ @brief Make and initialise a VM on the heap.
+ @param flags Bitwise combination of CCCCFlags (0 for none).
+ @return The VM, or NULL when allocation fails. Release it with cc_free.
+*/
+VirtualMachine *cc_new(uint32_t flags);
+
+/*!
+ @brief Destroy a VM made by cc_new and free it.
+*/
+void cc_free(VirtualMachine *vm);
+
+/*!
+ @brief Preprocess, parse and compile one C source file into the VM.
+ @return 0, or -1 when errors were collected (see cc_print_all_errors).
+*/
+int cc_compile_file(VirtualMachine *vm, const char *path);
+
+/*!
+ @brief Preprocess, parse and compile C source held in memory.
+ @param name The name diagnostics report for the source.
+ @return 0, or -1 when errors were collected (see cc_print_all_errors).
+*/
+int cc_compile_string(VirtualMachine *vm, const char *name, const char *source);
 
 /*!
  @brief Initialize an CCCC instance.
