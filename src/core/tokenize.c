@@ -26,10 +26,21 @@
 #include <pthread.h>
 #include <strings.h> /* strncasecmp */
 
-// Reports an error and exit (or longjmp if error handling is enabled).
+// The VM an embedder's cc_compile_* call is running, so a fatal error() returns
+// to it instead of exiting the host.
+_Thread_local VirtualMachine *cc_embed_vm;
+
+// Reports an error and exits, or returns to the active cc_compile_* call.
 void error(char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
+    VirtualMachine *vm = cc_embed_vm;
+    if (vm && vm->error_jmp_buf) {
+        char text[1024];
+        vsnprintf(text, sizeof text, fmt, ap);
+        va_end(ap);
+        error_vm(vm, "%s", text);
+    }
     vfprintf(stderr, fmt, ap);
     fprintf(stderr, "\n");
     va_end(ap);

@@ -49,7 +49,6 @@
 |---|---|
 | Group the shared fields into named sub-structs ([#298](https://github.com/takeiteasy/cccc/issues/298)) | Cosmetic and it moves hot fields; `bench_compare` has not been run since the moves |
 | Core still embeds and injects `reflection.h`, `testing.h` and `building.h` ([#299](https://github.com/takeiteasy/cccc/issues/299)) | `std_table.c` holds their bytes and `preprocess.c` injects them; removing the edge needs injection hooks, which belong with the embeddable core ([#78](https://github.com/takeiteasy/cccc/issues/78)) |
-| `error()` exits the process ([#300](https://github.com/takeiteasy/cccc/issues/300)) | An embedder that hits a plain `error()` loses its host; #78 decides how embedding handles fatal errors |
 
 ## Outcome
 

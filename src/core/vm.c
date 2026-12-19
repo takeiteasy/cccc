@@ -1887,11 +1887,7 @@ void cc_destroy(VirtualMachine *vm) {
     vm->ffi_deny_list     = NULL;
     vm->ffi_deny_capacity = 0;
 
-    // Free error message buffer if set
-    if (vm->error_message) {
-        free(vm->error_message);
-        vm->error_message = NULL;
-    }
+    vm->error_message = NULL; // arena memory
 
     // Free include paths
     if (vm->compiler.include_paths.data) {

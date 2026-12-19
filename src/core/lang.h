@@ -8,6 +8,7 @@
 //
 
 noreturn void error(char *fmt, ...) __attribute__((cold, format(printf, 1, 2)));
+extern _Thread_local VirtualMachine *cc_embed_vm;
 uint64_t cccc_warning_mask_for_name(const char *name);
 bool cccc_warning_is_group_name(const char *name);
 noreturn void error_at(VirtualMachine *vm, char *loc, char *fmt, ...)

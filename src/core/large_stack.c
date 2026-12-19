@@ -54,6 +54,7 @@
 
 typedef struct {
     VirtualMachine *vm;
+    VirtualMachine *embed_vm;
     void          (*fn)(void *);
     void           *arg;
     volatile bool   failed;
@@ -67,6 +68,7 @@ static void *large_stack_thread(void *p) {
     LargeStackJob *job = p;
     jmp_buf        jb;
     t_on_large_stack = true;
+    cc_embed_vm      = job->embed_vm;
     if (job->vm->error_jmp_buf)
         job->vm->error_jmp_buf = &jb;
     if (setjmp(jb) == 0)
@@ -83,7 +85,7 @@ void cc_on_large_stack(VirtualMachine *vm, void (*fn)(void *), void *arg) {
         fn(arg);
         return;
     }
-    LargeStackJob  job   = {.vm = vm, .fn = fn, .arg = arg};
+    LargeStackJob  job   = {.vm = vm, .embed_vm = cc_embed_vm, .fn = fn, .arg = arg};
     jmp_buf       *saved = vm->error_jmp_buf;
     // A failed job can leave these pointing at scopes on its freed stack.
     Scope *scope      = vm->compiler.scope;

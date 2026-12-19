@@ -51,7 +51,8 @@ void cc_free(VirtualMachine *vm);
 
 /*!
  @brief Preprocess, parse and compile one C source file into the VM.
- @return 0, or -1 when errors were collected (see cc_print_all_errors).
+ @return 0, or -1 when errors were collected (see cc_print_all_errors). A
+         fatal error returns -1 too; the VM compiles nothing more after one.
 */
 int cc_compile_file(VirtualMachine *vm, const char *path);
 

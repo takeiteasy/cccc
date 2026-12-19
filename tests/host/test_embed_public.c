@@ -30,6 +30,19 @@ int main(void) {
         fprintf(stderr, "FAIL: guest returned %d, expected 42\n", ret);
         return 1;
     }
+    const char *bad[] = {
+        "int main(void) { return 1 +; }\n",
+        "int missing(void);\nint main(void) { return missing(); }\n",
+        "char big[0x7fffffff][0x7fffffff];\nint main(void) { return 0; }\n",
+    };
+    for (int i = 0; i < 3; i++) {
+        VirtualMachine *bvm = cc_new(0);
+        if (!bvm || cc_compile_string(bvm, "bad.c", bad[i]) != -1) {
+            fprintf(stderr, "FAIL: bad source %d did not return -1\n", i);
+            return 1;
+        }
+        cc_free(bvm);
+    }
     printf("PASS: compiled and ran a string through the public header\n");
     return 0;
 }

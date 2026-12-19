@@ -18,6 +18,7 @@
 */
 
 #include "bytecode.h"
+#include <setjmp.h>
 #include "lang.h"
 #include "vm_runtime.h"
 #include "host.h"
@@ -481,12 +482,41 @@ static int compile_tokens(VirtualMachine *vm, Token *tok) {
     return cc_has_errors(vm) ? -1 : 0;
 }
 
-int cc_compile_file(VirtualMachine *vm, const char *path) {
+// Runs `fn` so that a fatal error returns -1 instead of exiting the host.
+static int compile_guarded(VirtualMachine *vm, int (*fn)(VirtualMachine *, const void *, const void *), const void *a, const void *b) {
+    jmp_buf *outer = vm->error_jmp_buf;
+    if (outer)
+        return fn(vm, a, b);
+    jmp_buf                         jb;
+    VirtualMachine *volatile        saved_embed = cc_embed_vm;
+    volatile int                    rc;
+    if (setjmp(jb) == 0) {
+        vm->error_jmp_buf = &jb;
+        cc_embed_vm       = vm;
+        rc                = fn(vm, a, b);
+    } else {
+        rc = -1;
+    }
+    vm->error_jmp_buf = NULL;
+    cc_embed_vm       = saved_embed;
+    return rc;
+}
+
+static int compile_file_body(VirtualMachine *vm, const void *path, const void *unused) {
+    (void)unused;
     return compile_tokens(vm, cc_preprocess(vm, path));
 }
 
-int cc_compile_string(VirtualMachine *vm, const char *name, const char *source) {
+static int compile_string_body(VirtualMachine *vm, const void *name, const void *source) {
     PreprocessStringJob job = {vm, name, source, NULL};
     cc_on_large_stack(vm, preprocess_string_job, &job);
     return compile_tokens(vm, job.tok);
+}
+
+int cc_compile_file(VirtualMachine *vm, const char *path) {
+    return compile_guarded(vm, compile_file_body, path, NULL);
+}
+
+int cc_compile_string(VirtualMachine *vm, const char *name, const char *source) {
+    return compile_guarded(vm, compile_string_body, name, source);
 }
