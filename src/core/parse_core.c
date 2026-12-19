@@ -33,7 +33,7 @@ int align_to(int n, int align) {
 TestFnRecord *find_neg_test_record(VirtualMachine *vm, const char *name) {
     if (!name)
         return NULL;
-    for (TestFnRecord *r = vm->compiler.test_fns; r; r = r->next)
+    for (TestFnRecord *r = vm->compiler.test.test_fns; r; r = r->next)
         if ((r->error_pat || r->expect_compile_error) &&
             strcmp(r->name, name) == 0)
             return r;
@@ -232,7 +232,7 @@ static void check_ret_literal_type(VirtualMachine *vm, TestFnRecord *r,
 void resolve_test_returns(VirtualMachine *vm, const char *name,
                           Type *return_ty) {
     Scope *saved = vm->compiler.scope;
-    for (TestFnRecord *r = vm->compiler.test_fns; r; r = r->next) {
+    for (TestFnRecord *r = vm->compiler.test.test_fns; r; r = r->next) {
         if (r->ret_kind != RET_PENDING && r->ret_kind != RET_STRUCT)
             continue;
         if (strcmp(r->name, name) != 0)

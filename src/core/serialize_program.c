@@ -4450,8 +4450,8 @@ static const char *const CCCC_TEST_ASSERT_RUNTIME_SRC =
 // fork-per-test TAP harness. See cc_serialize_program's own
 // emit_test_harness gate for the CLI-side refusals (test_setup/teardown,
 // negative tests) that keep this function's own scope narrow -- by the
-// time this runs, vm->compiler.test_setups is guaranteed NULL and no
-// vm->compiler.test_fns record has error_pat/expect_compile_error set.
+// time this runs, vm->compiler.test.test_setups is guaranteed NULL and no
+// vm->compiler.test.test_fns record has error_pat/expect_compile_error set.
 // --testing=native struct/union return= check. The emitted C compares the
 // value the way testing.c's cmp_ret_aggregate does: a mismatch clears __eq and
 // the actual value is rendered into __got for the failure message. Keep the
@@ -4692,7 +4692,7 @@ static void emit_ret_aggregate(FILE *f, const char *path, Type *ty,
 }
 
 static void serialize_test_harness(FILE *f, VirtualMachine *vm, Obj *prog) {
-    if (!vm->compiler.test_fns)
+    if (!vm->compiler.test.test_fns)
         return;
 
     fputs("\n/* --testing=native generated test harness */\n", f);
@@ -4737,12 +4737,12 @@ static void serialize_test_harness(FILE *f, VirtualMachine *vm, Obj *prog) {
     // Reverse to declaration order (test_fns is built by prepending, same
     // as cc_run_tests, testing.c:1165).
     int n = 0;
-    for (TestFnRecord *r = vm->compiler.test_fns; r; r = r->next)
+    for (TestFnRecord *r = vm->compiler.test.test_fns; r; r = r->next)
         n++;
     TestFnRecord **ordered = malloc((size_t)n * sizeof(TestFnRecord *));
     {
         int i = n - 1;
-        for (TestFnRecord *r = vm->compiler.test_fns; r; r = r->next)
+        for (TestFnRecord *r = vm->compiler.test.test_fns; r; r = r->next)
             ordered[i--] = r;
     }
 
@@ -5083,7 +5083,7 @@ static void serialize_test_harness(FILE *f, VirtualMachine *vm, Obj *prog) {
           "}\n\n",
           f);
 
-    CcTestFormat fmt = vm->compiler.test_format;
+    CcTestFormat fmt = vm->compiler.test.test_format;
     const char  *header, *suite_line, *footer;
     if (fmt == TEST_FORMAT_PLAIN) {
         fputs("static void __cccc_report(int num, const char *name, const "
@@ -5351,7 +5351,7 @@ static void serialize_test_harness(FILE *f, VirtualMachine *vm, Obj *prog) {
 static bool obj_is_build_fn(VirtualMachine *vm, const Obj *o) {
     if (!o->is_function || !o->name)
         return false;
-    for (BuildTargetFnRecord *r = vm->compiler.build_target_fns; r; r = r->next)
+    for (BuildTargetFnRecord *r = vm->compiler.test.build_target_fns; r; r = r->next)
         if (!strcmp(r->name, o->name))
             return true;
     return false;
@@ -5361,7 +5361,7 @@ static bool obj_is_build_fn(VirtualMachine *vm, const Obj *o) {
 static bool obj_is_test_fn(VirtualMachine *vm, const Obj *o) {
     if (!o->is_function || !o->name)
         return false;
-    for (TestFnRecord *r = vm->compiler.test_fns; r; r = r->next)
+    for (TestFnRecord *r = vm->compiler.test.test_fns; r; r = r->next)
         if (!strcmp(r->name, o->name))
             return true;
     return false;

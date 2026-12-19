@@ -6,7 +6,7 @@
 // clean pass, so a mis-ordered multi-file invocation whose test file's
 // declarations never reached the parser looked identical to a genuinely
 // empty (but intentional) test run. Fixed by cc_run_tests (testing.c)
-// hard-erroring whenever vm->compiler.test_fns is NULL, before the TAP/
+// hard-erroring whenever vm->compiler.test.test_fns is NULL, before the TAP/
 // plain/JSON header is printed. A --test=GLOB/--test-suite filter that
 // matches nothing is unaffected -- this checks the pre-filter list, not
 // the post-filter count.

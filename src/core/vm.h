@@ -311,7 +311,42 @@ typedef struct {
         Obj *macro_globals; // Globals defined by inline macros (injected into
 } CompilerComptime;
 
+// test state shared by core and cccc.
+typedef struct {
+        TestFnRecord *test_fns; // Linked list of [[cccc::test]] function names
+        CcTestFormat  test_format; // --testing=native harness output format
+        TestSetupRecord
+            *test_setups; // Linked list of [[cccc::test_setup/teardown]] records
+        BuildTargetFnRecord *
+            build_target_fns; // Linked list of [[cccc::build]] factory names
+        bool  entry_optional; // The program needs no entry function (a build script)
+        bool  testing_mode;  // True when running under --testing (no main required)
+        char *current_suite; // Active suite path ("a/b/c") set by nested #pragma
+                             // cccc suite begin
+        struct SuiteLenEntry {
+            size_t prev_len; // strlen(current_suite) before this begin was pushed
+            Token *open_tok; // token of the #pragma cccc suite begin (for error
+                             // messages)
+        }  *suite_len_stack; // Stack entry per open suite begin block
+        int suite_stack_len; // Number of currently open suite begin blocks
+        int suite_stack_cap; // Allocated capacity of suite_len_stack
+} CompilerTest;
+
+// deps state shared by core and cccc.
+typedef struct {
+                                  // again (a reload) reuses its slot
+
+        // Include graph (--watch): root file realpath -> HashMap* (a set) of the
+        // realpaths of the non-system files its preprocessing read.
+        HashMap  tu_deps;
+        HashMap  tu_inputs;    // command-line input realpath -> its input + 1
+        HashMap *dep_set;      // set being filled by the running preprocess
+        HashMap *dep_replaced; // set the latest install replaced, for rollback
+} CompilerDeps;
+
 typedef struct Compiler {
+    CompilerDeps deps;
+    CompilerTest test;
     CompilerComptime comptime;
     // Preprocessor state
     bool         skip_preprocess; // Skip preprocessing step
@@ -334,23 +369,6 @@ typedef struct Compiler {
                                         // records, for native re-emission
     FileAsmRecord      *file_asms; // file-scope asm("..."), in source order
     FileAsmRecord      *file_asms_tail; // append point for file_asms
-    TestFnRecord *test_fns; // Linked list of [[cccc::test]] function names
-    CcTestFormat  test_format; // --testing=native harness output format
-    TestSetupRecord
-        *test_setups; // Linked list of [[cccc::test_setup/teardown]] records
-    BuildTargetFnRecord *
-        build_target_fns; // Linked list of [[cccc::build]] factory names
-    bool  entry_optional; // The program needs no entry function (a build script)
-    bool  testing_mode;  // True when running under --testing (no main required)
-    char *current_suite; // Active suite path ("a/b/c") set by nested #pragma
-                         // cccc suite begin
-    struct SuiteLenEntry {
-        size_t prev_len; // strlen(current_suite) before this begin was pushed
-        Token *open_tok; // token of the #pragma cccc suite begin (for error
-                         // messages)
-    }  *suite_len_stack; // Stack entry per open suite begin block
-    int suite_stack_len; // Number of currently open suite begin blocks
-    int suite_stack_cap; // Allocated capacity of suite_len_stack
     SyntaxReg  *syntax_regs;
     SyntaxReg  *pragma_regs;
     PragmaMiss *pragma_misses;
@@ -461,14 +479,6 @@ typedef struct Compiler {
                           // numbers); was a function-local static in
                           // tokenize_string
     HashMap input_file_slots; // path -> input_files index + 1; a path read
-                              // again (a reload) reuses its slot
-
-    // Include graph (--watch): root file realpath -> HashMap* (a set) of the
-    // realpaths of the non-system files its preprocessing read.
-    HashMap  tu_deps;
-    HashMap  tu_inputs;    // command-line input realpath -> its input + 1
-    HashMap *dep_set;      // set being filled by the running preprocess
-    HashMap *dep_replaced; // set the latest install replaced, for rollback
 
     // Parser state
     Obj   *locals;    // All local variable instances during parsing

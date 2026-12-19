@@ -170,7 +170,7 @@ static void native_fault_exit(VirtualMachine *vm, int sig, const char *name) {
 static bool host_signal_debug_active(VirtualMachine *vm) {
     return vm && (vm->flags & CCCC_ENABLE_DEBUGGER) &&
            !(vm->flags & CCCC_NO_DEBUG_ON_CRASH) &&
-           !vm->compiler.testing_mode && isatty(fileno(stdin)) &&
+           !vm->compiler.test.testing_mode && isatty(fileno(stdin)) &&
            isatty(fileno(stdout));
 }
 

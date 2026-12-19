@@ -1252,7 +1252,7 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
 
     // Reverse setup records to declaration order (built by prepending).
     TestSetupRecord *setups = NULL;
-    for (TestSetupRecord *s = vm->compiler.test_setups; s; s = s->next) {
+    for (TestSetupRecord *s = vm->compiler.test.test_setups; s; s = s->next) {
         TestSetupRecord *copy = malloc(sizeof(TestSetupRecord));
         *copy                 = *s;
         copy->next            = setups;
@@ -1276,7 +1276,7 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
     // Reverse test records to run in declaration order (test_fns is built by
     // prepending).
     TestListNode *ordered = NULL;
-    for (TestFnRecord *r = vm->compiler.test_fns; r; r = r->next) {
+    for (TestFnRecord *r = vm->compiler.test.test_fns; r; r = r->next) {
         TestListNode *node = malloc(sizeof(TestListNode));
         node->rec          = r;
         node->next         = ordered;
@@ -1341,10 +1341,10 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
     // use, and the shape most likely to indicate a --testing invocation
     // whose test file's declarations never reached the parser (e.g. the
     // multi-TU ordering bug this ticket also fixes). Keyed off the
-    // pre-filter vm->compiler.test_fns list, not the post-filter count n:
+    // pre-filter vm->compiler.test.test_fns list, not the post-filter count n:
     // a --test=GLOB/--test-suite filter matching nothing is a filter miss,
     // not a broken build, and keeps its existing exit-0 behavior.
-    if (!vm->compiler.test_fns) {
+    if (!vm->compiler.test.test_fns) {
         fprintf(stderr,
                 "error: --testing: no [[cccc::test]] functions found in "
                 "any input file\n");

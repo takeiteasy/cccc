@@ -402,7 +402,7 @@ static int reload_locked(VirtualMachine *vm, const char *path,
 
     Obj *old_head = vm->compiler.globals;
     if (!has_old_definition_in(old_head, resolved) &&
-        !hashmap_get(&vm->compiler.tu_deps, resolved)) {
+        !hashmap_get(&vm->compiler.deps.tu_deps, resolved)) {
         fprintf(stderr, "error: reload: '%s' is not a file of this program\n",
                 path);
         return -1;
@@ -414,7 +414,7 @@ static int reload_locked(VirtualMachine *vm, const char *path,
     Obj                *saved_locals = vm->compiler.locals;
     CcPreprocessorState pp           = cc_preprocessor_begin_reload(vm);
     volatile bool       pp_active    = true;
-    HashMap            *saved_deps   = vm->compiler.dep_set;
+    HashMap            *saved_deps   = vm->compiler.deps.dep_set;
     volatile bool       deps_changed = false;
     Scope *volatile fresh            = NULL;
     MacroFn      *old_fns            = vm->compiler.comptime.macro_fns;
@@ -644,7 +644,7 @@ void cc_watch_apply(VirtualMachine *vm) {
     ApplyPlan plan = {0};
     plan.changed   = cc_watch_take(&plan.n);
     plan.covered   = calloc((size_t)plan.n + 1, sizeof(bool));
-    hashmap_foreach(&vm->compiler.tu_deps, plan_root_iter, &plan);
+    hashmap_foreach(&vm->compiler.deps.tu_deps, plan_root_iter, &plan);
     for (int i = 0; i < plan.n; i++)
         if (!plan.covered[i] && access(plan.changed[i], R_OK) == 0 &&
             has_old_definition_in(vm->compiler.globals, plan.changed[i]))
@@ -666,7 +666,7 @@ void cc_watch_apply(VirtualMachine *vm) {
         if (cwd_len && !strncmp(shown, cwd, cwd_len) && shown[cwd_len] == '/')
             shown += cwd_len + 1;
         if (reload_file(vm, shown, true) == 0 && cc_watch_active()) {
-            HashMap *deps = hashmap_get(&vm->compiler.tu_deps, owners[i]);
+            HashMap *deps = hashmap_get(&vm->compiler.deps.tu_deps, owners[i]);
             if (deps)
                 hashmap_foreach(deps, watch_dep_iter, NULL);
         }

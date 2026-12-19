@@ -144,9 +144,9 @@ int cc_unit_parse(VirtualMachine *vm, CcUnit *u) {
 
     // After the comptime pass, so comptime code calling Assert is an
     // unresolved symbol rather than a jump through an unset jmp_buf.
-    if (u->testing || vm->compiler.test_fns)
+    if (u->testing || vm->compiler.test.test_fns)
         cc_load_test_runtime(vm);
-    if (u->building || vm->compiler.build_target_fns)
+    if (u->building || vm->compiler.test.build_target_fns)
         cc_load_build_runtime(vm);
     cc_load_symbolize_runtime(vm);
 

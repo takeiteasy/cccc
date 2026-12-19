@@ -1800,10 +1800,10 @@ void cc_destroy(VirtualMachine *vm) {
         free(vm->compiler.comptime.ctx_stack);
 
     // Free suite stack and any unconsumed current_suite (e.g. after longjmp)
-    if (vm->compiler.current_suite)
-        free(vm->compiler.current_suite);
-    if (vm->compiler.suite_len_stack)
-        free(vm->compiler.suite_len_stack);
+    if (vm->compiler.test.current_suite)
+        free(vm->compiler.test.current_suite);
+    if (vm->compiler.test.suite_len_stack)
+        free(vm->compiler.test.suite_len_stack);
 
     // Free macro-scope snapshot stack
     if (vm->compiler.comptime.macro_scope_stack)
@@ -2025,7 +2025,7 @@ void cc_destroy(VirtualMachine *vm) {
     }
 
     // Free test function records (test_fns linked list)
-    for (TestFnRecord *r = vm->compiler.test_fns, *nr; r; r = nr) {
+    for (TestFnRecord *r = vm->compiler.test.test_fns, *nr; r; r = nr) {
         nr = r->next;
         free(r->name);
         free(r->display_name);
@@ -2047,26 +2047,26 @@ void cc_destroy(VirtualMachine *vm) {
         free(r->test_ffi_allow);
         free(r);
     }
-    vm->compiler.test_fns = NULL;
+    vm->compiler.test.test_fns = NULL;
 
     // Free test setup/teardown records (test_setups linked list)
-    for (TestSetupRecord *s = vm->compiler.test_setups, *ns; s; s = ns) {
+    for (TestSetupRecord *s = vm->compiler.test.test_setups, *ns; s; s = ns) {
         ns = s->next;
         free(s->fn_name);
         free(s->name_pat);
         free(s->suite);
         free(s);
     }
-    vm->compiler.test_setups = NULL;
+    vm->compiler.test.test_setups = NULL;
 
     // Free build factory records
-    for (BuildTargetFnRecord *b = vm->compiler.build_target_fns, *nb; b;
+    for (BuildTargetFnRecord *b = vm->compiler.test.build_target_fns, *nb; b;
          b                      = nb) {
         nb = b->next;
         free(b->name);
         free(b);
     }
-    vm->compiler.build_target_fns = NULL;
+    vm->compiler.test.build_target_fns = NULL;
 
 
     // Destroy parser arena (frees all tokens, AST nodes, preprocessor state)

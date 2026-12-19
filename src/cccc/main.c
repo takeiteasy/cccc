@@ -1774,8 +1774,8 @@ int main(int argc, const char *argv[]) {
     cc_tooling(&vm)->no_comptime             = no_comptime;
     vm.compiler.emit_generated_only     = (bool)emit_generated_only;
     vm.compiler.entry_name       = (char *)entry_name;
-    vm.compiler.testing_mode     = (bool)testing_mode;
-    vm.compiler.entry_optional   = (bool)build_mode;
+    vm.compiler.test.testing_mode     = (bool)testing_mode;
+    vm.compiler.test.entry_optional   = (bool)build_mode;
     init_mode_macros(&vm, build_mode     ? "__CCCC_BUILD_MODE__"
                           : testing_mode ? "__CCCC_TEST_MODE__"
                                          : NULL);
@@ -2372,7 +2372,7 @@ int main(int argc, const char *argv[]) {
             // not something safe to hand to a real host compiler. Both are
             // narrow in practice (7 and 4 files respectively in this
             // repo's own suite corpus) and stay on --testing.
-            if (vm.compiler.test_setups) {
+            if (vm.compiler.test.test_setups) {
                 fprintf(stderr,
                         "error: --testing --native: [[cccc::test_setup]] / "
                         "[[cccc::test_teardown]] hooks are not supported "
@@ -2380,7 +2380,7 @@ int main(int argc, const char *argv[]) {
                 exit_code = 1;
                 goto BAIL;
             }
-            for (TestFnRecord *r = vm.compiler.test_fns; r; r = r->next) {
+            for (TestFnRecord *r = vm.compiler.test.test_fns; r; r = r->next) {
                 if (r->error_pat || r->expect_compile_error) {
                     fprintf(stderr,
                             "error: --testing --native: negative test '%s' "
@@ -2391,13 +2391,13 @@ int main(int argc, const char *argv[]) {
                     goto BAIL;
                 }
             }
-            if (!vm.compiler.test_fns) {
+            if (!vm.compiler.test.test_fns) {
                 fprintf(stderr, "error: --testing --native: no [[cccc::test]] "
                                 "functions found in any input file\n");
                 exit_code = 1;
                 goto BAIL;
             }
-            vm.compiler.test_format = test_format;
+            vm.compiler.test.test_format = test_format;
         }
         // a native build defaults out_file to "a.out" above, so exe_path is
         // always a non-NULL path here.

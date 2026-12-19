@@ -149,41 +149,41 @@ static void ctx_pop(VirtualMachine *vm) {
 // produce a useful "unclosed suite begin" error pointing at the pragma line.
 static void suite_push(VirtualMachine *vm, const char *name, Token *open_tok) {
     size_t prev =
-        vm->compiler.current_suite ? strlen(vm->compiler.current_suite) : 0;
+        vm->compiler.test.current_suite ? strlen(vm->compiler.test.current_suite) : 0;
     // Grow the entry-stack if needed.
-    if (vm->compiler.suite_stack_len == vm->compiler.suite_stack_cap) {
-        vm->compiler.suite_stack_cap =
-            vm->compiler.suite_stack_cap ? vm->compiler.suite_stack_cap * 2 : 4;
-        vm->compiler.suite_len_stack =
-            realloc(vm->compiler.suite_len_stack,
-                    vm->compiler.suite_stack_cap *
-                        sizeof(*vm->compiler.suite_len_stack));
+    if (vm->compiler.test.suite_stack_len == vm->compiler.test.suite_stack_cap) {
+        vm->compiler.test.suite_stack_cap =
+            vm->compiler.test.suite_stack_cap ? vm->compiler.test.suite_stack_cap * 2 : 4;
+        vm->compiler.test.suite_len_stack =
+            realloc(vm->compiler.test.suite_len_stack,
+                    vm->compiler.test.suite_stack_cap *
+                        sizeof(*vm->compiler.test.suite_len_stack));
     }
-    vm->compiler.suite_len_stack[vm->compiler.suite_stack_len++] =
+    vm->compiler.test.suite_len_stack[vm->compiler.test.suite_stack_len++] =
         (struct SuiteLenEntry){prev, open_tok};
     // Build new composite path: prev + "/" + name (or just name at depth 0).
     size_t namelen = strlen(name);
     size_t sep     = prev ? 1 : 0; // '/' separator needed when joining
     size_t need    = prev + sep + namelen + 1;
-    char  *buf     = realloc(vm->compiler.current_suite, need);
+    char  *buf     = realloc(vm->compiler.test.current_suite, need);
     if (sep)
         buf[prev] = '/';
     memcpy(buf + prev + sep, name, namelen + 1);
-    vm->compiler.current_suite = buf;
+    vm->compiler.test.current_suite = buf;
 }
 
 // Pop the innermost suite level, restoring current_suite to its previous path.
 // Must only be called when suite_stack_len > 0.
 static void suite_pop(VirtualMachine *vm) {
     size_t prev =
-        vm->compiler.suite_len_stack[--vm->compiler.suite_stack_len].prev_len;
+        vm->compiler.test.suite_len_stack[--vm->compiler.test.suite_stack_len].prev_len;
     if (prev == 0) {
         // Popped back to top-level: no active suite.
-        free(vm->compiler.current_suite);
-        vm->compiler.current_suite = NULL;
+        free(vm->compiler.test.current_suite);
+        vm->compiler.test.current_suite = NULL;
     } else {
         // Truncate the composite path at the saved length.
-        vm->compiler.current_suite[prev] = '\0';
+        vm->compiler.test.current_suite[prev] = '\0';
     }
 }
 
@@ -722,7 +722,7 @@ CcPreprocessorState cc_preprocessor_save(VirtualMachine *vm) {
         .guard_macros     = hashmap_snapshot(&vm->compiler.guard_macros),
         .cond_incl        = vm->compiler.cond_incl,
         .ctx_stack_len    = vm->compiler.comptime.ctx_stack_len,
-        .suite_stack_len  = vm->compiler.suite_stack_len,
+        .suite_stack_len  = vm->compiler.test.suite_stack_len,
     };
 }
 
@@ -734,7 +734,7 @@ void cc_preprocessor_restore(VirtualMachine *vm, CcPreprocessorState saved) {
     hashmap_restore(&vm->compiler.guard_macros, saved.guard_macros);
     vm->compiler.cond_incl       = saved.cond_incl;
     vm->compiler.comptime.ctx_stack_len   = saved.ctx_stack_len;
-    vm->compiler.suite_stack_len = saved.suite_stack_len;
+    vm->compiler.test.suite_stack_len = saved.suite_stack_len;
 }
 
 void cc_preprocessor_discard(CcPreprocessorState *saved) {
@@ -3402,28 +3402,28 @@ static int dep_free_iter(char *key, int keylen, void *val, void *user_data) {
 }
 
 void cc_deps_free_all(VirtualMachine *vm) {
-    hashmap_foreach(&vm->compiler.tu_deps, dep_free_iter, NULL);
-    hashmap_deinit(&vm->compiler.tu_deps);
-    hashmap_deinit(&vm->compiler.tu_inputs);
+    hashmap_foreach(&vm->compiler.deps.tu_deps, dep_free_iter, NULL);
+    hashmap_deinit(&vm->compiler.deps.tu_deps);
+    hashmap_deinit(&vm->compiler.deps.tu_inputs);
     cc_deps_commit(vm);
-    dep_free(vm->compiler.dep_set);
-    vm->compiler.dep_set = NULL;
+    dep_free(vm->compiler.deps.dep_set);
+    vm->compiler.deps.dep_set = NULL;
 }
 
 // Drops the set the latest install replaced; the new one stays.
 void cc_deps_commit(VirtualMachine *vm) {
-    dep_free(vm->compiler.dep_replaced);
-    vm->compiler.dep_replaced = NULL;
+    dep_free(vm->compiler.deps.dep_replaced);
+    vm->compiler.deps.dep_replaced = NULL;
 }
 
 // Puts the replaced set back and drops the one installed over it.
 void cc_deps_rollback(VirtualMachine *vm, const char *root) {
-    HashMap *nw = hashmap_get(&vm->compiler.tu_deps, root);
-    if (vm->compiler.dep_replaced)
-        hashmap_put(&vm->compiler.tu_deps, root, vm->compiler.dep_replaced);
+    HashMap *nw = hashmap_get(&vm->compiler.deps.tu_deps, root);
+    if (vm->compiler.deps.dep_replaced)
+        hashmap_put(&vm->compiler.deps.tu_deps, root, vm->compiler.deps.dep_replaced);
     else
-        hashmap_delete(&vm->compiler.tu_deps, root);
-    vm->compiler.dep_replaced = NULL;
+        hashmap_delete(&vm->compiler.deps.tu_deps, root);
+    vm->compiler.deps.dep_replaced = NULL;
     dep_free(nw);
     cc_deps_commit(vm);
 }
@@ -3431,37 +3431,37 @@ void cc_deps_rollback(VirtualMachine *vm, const char *root) {
 // Leaves a preprocess that was cut short by an error: its half-built set is
 // dropped and the enclosing one (if any) is current again.
 void cc_deps_abort(VirtualMachine *vm, HashMap *outer) {
-    if (vm->compiler.dep_set != outer)
-        dep_free(vm->compiler.dep_set);
-    vm->compiler.dep_set = outer;
+    if (vm->compiler.deps.dep_set != outer)
+        dep_free(vm->compiler.deps.dep_set);
+    vm->compiler.deps.dep_set = outer;
 }
 
 static void dep_record(VirtualMachine *vm, const char *path) {
     char resolved[PATH_MAX];
-    if (vm->compiler.dep_set && realpath(path, resolved))
-        hashmap_put(vm->compiler.dep_set, resolved, (void *)1);
+    if (vm->compiler.deps.dep_set && realpath(path, resolved))
+        hashmap_put(vm->compiler.deps.dep_set, resolved, (void *)1);
 }
 
 // Starts the set for a root file; returns the set it interrupts.
 HashMap *cc_deps_begin(VirtualMachine *vm, const char *root) {
-    HashMap *outer       = vm->compiler.dep_set;
-    vm->compiler.dep_set = calloc(1, sizeof(HashMap));
+    HashMap *outer       = vm->compiler.deps.dep_set;
+    vm->compiler.deps.dep_set = calloc(1, sizeof(HashMap));
     dep_record(vm, root);
     return outer;
 }
 
 // Files the root read become its entry in tu_deps.
 void cc_deps_install(VirtualMachine *vm, const char *root, HashMap *outer) {
-    HashMap *set         = vm->compiler.dep_set;
-    vm->compiler.dep_set = outer;
+    HashMap *set         = vm->compiler.deps.dep_set;
+    vm->compiler.deps.dep_set = outer;
     char key[PATH_MAX];
     if (!realpath(root, key)) {
         dep_free(set);
         return;
     }
     cc_deps_commit(vm);
-    vm->compiler.dep_replaced = hashmap_get(&vm->compiler.tu_deps, key);
-    hashmap_put(&vm->compiler.tu_deps, key, set);
+    vm->compiler.deps.dep_replaced = hashmap_get(&vm->compiler.deps.tu_deps, key);
+    hashmap_put(&vm->compiler.deps.tu_deps, key, set);
 }
 
 static Token *include_file(VirtualMachine *vm, Token *tok, char *path,
@@ -5278,7 +5278,7 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
             // Suite: explicit attribute arg takes priority, then active
             // pragma suite
             const char *s =
-                ta.suite_name ? ta.suite_name : vm->compiler.current_suite;
+                ta.suite_name ? ta.suite_name : vm->compiler.test.current_suite;
             rec->suite     = s ? strdup(s) : NULL;
             rec->error_pat = ta.error_pat ? strdup(ta.error_pat) : NULL;
             rec->error_pat_negate = ta.error_pat_negate;
@@ -5315,8 +5315,8 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
             rec->expect_exit_code = ta.exit_code_val;
             // Link into the list before cc_parse_test_flags so that
             // the VM cleanup loop frees the record if error_tok longjmps.
-            rec->next             = vm->compiler.test_fns;
-            vm->compiler.test_fns = rec;
+            rec->next             = vm->compiler.test.test_fns;
+            vm->compiler.test.test_fns = rec;
             if (ta.flags) {
                 rec->test_flags         = strdup(ta.flags);
                 CcTestFlagsDelta _delta = {0};
@@ -5371,8 +5371,8 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
             rec->once        = tsa.once;
             rec->is_teardown = is_teardown_kind;
             rec->inherit     = tsa.inherit;
-            rec->next        = vm->compiler.test_setups;
-            vm->compiler.test_setups = rec;
+            rec->next        = vm->compiler.test.test_setups;
+            vm->compiler.test.test_setups = rec;
         }
         *tok_ptr = attr_end;
         return true;
@@ -5387,8 +5387,8 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
             BuildTargetFnRecord *rec = calloc(1, sizeof(BuildTargetFnRecord));
             rec->name                = strndup(probe->loc, probe->len);
             rec->is_default          = build_is_default;
-            rec->next                = vm->compiler.build_target_fns;
-            vm->compiler.build_target_fns = rec;
+            rec->next                = vm->compiler.test.build_target_fns;
+            vm->compiler.test.build_target_fns = rec;
         }
         *tok_ptr = attr_end;
         return true;
@@ -6405,7 +6405,7 @@ static Token *pragma_end(VirtualMachine *vm, Token *tok, Token *name) {
     ComptimeCtxEntry *top = ctx_top(vm);
     if (top && top->type == CTX_COMPTIME && top->needs_end)
         ctx_pop(vm);
-    else if (vm->compiler.suite_stack_len > 0)
+    else if (vm->compiler.test.suite_stack_len > 0)
         suite_pop(vm);
     else
         error_tok(vm, tok, "stray #pragma cccc end without matching begin");
@@ -6428,7 +6428,7 @@ static Token *pragma_suite(VirtualMachine *vm, Token *tok, Token *name) {
     if (!equal(after, "end"))
         error_tok(vm, after && after->kind != TK_EOF ? after : name,
                   "expected 'begin' or 'end' after '#pragma cccc suite'");
-    if (vm->compiler.suite_stack_len == 0)
+    if (vm->compiler.test.suite_stack_len == 0)
         error_tok(vm, tok,
                   "stray #pragma cccc suite end without matching begin");
     suite_pop(vm);
@@ -8453,8 +8453,8 @@ Token *preprocess(VirtualMachine *vm, Token *tok) {
                       ? "unclosed #pragma cccc shared begin"
                       : "unclosed #pragma cccc comptime begin");
     }
-    if (vm->compiler.suite_stack_len > 0)
-        error_tok(vm, vm->compiler.suite_len_stack[0].open_tok,
+    if (vm->compiler.test.suite_stack_len > 0)
+        error_tok(vm, vm->compiler.test.suite_len_stack[0].open_tok,
                   "unclosed #pragma cccc suite begin");
     if (vm->compiler.cond_incl) {
         Token      *ci_tok = vm->compiler.cond_incl->tok;

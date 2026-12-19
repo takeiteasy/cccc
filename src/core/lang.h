@@ -596,7 +596,7 @@ void cc_parse_test_flags(VirtualMachine *vm, Token *src_tok,
                          CcTestFlagsDelta *out);
 
 // Include graph (src/core/preprocess.c): cc_preprocess records the files each
-// root reads in vm->compiler.tu_deps. A re-preprocess of the same root keeps
+// root reads in vm->compiler.deps.tu_deps. A re-preprocess of the same root keeps
 // the set it replaced until it is committed or rolled back.
 HashMap *cc_deps_begin(VirtualMachine *vm, const char *root);
 void cc_deps_install(VirtualMachine *vm, const char *root, HashMap *outer);

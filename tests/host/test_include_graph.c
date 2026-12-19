@@ -65,7 +65,7 @@ static bool depends(VirtualMachine *vm, const char *root, const char *name) {
     char rroot[PATH_MAX], rname[PATH_MAX];
     if (!realpath(path_of(root), rroot) || !realpath(path_of(name), rname))
         return false;
-    HashMap *deps = hashmap_get(&vm->compiler.tu_deps, rroot);
+    HashMap *deps = hashmap_get(&vm->compiler.deps.tu_deps, rroot);
     return deps && hashmap_get(deps, rname);
 }
 

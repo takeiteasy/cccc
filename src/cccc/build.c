@@ -4446,13 +4446,13 @@ int cc_run_build(VirtualMachine *vm, Obj *prog, const CcBuildOptions *opts) {
     // accessible from FFI impls (impl_target_count / impl_target_name) and for
     // the --list and factory-direct --target logic below.
     int factory_count = 0;
-    for (BuildTargetFnRecord *r = vm->compiler.build_target_fns; r; r = r->next)
+    for (BuildTargetFnRecord *r = vm->compiler.test.build_target_fns; r; r = r->next)
         factory_count++;
     const char **factory_names = NULL;
     if (factory_count > 0) {
         factory_names = calloc(factory_count, sizeof(*factory_names));
         int fi        = 0;
-        for (BuildTargetFnRecord *r = vm->compiler.build_target_fns; r;
+        for (BuildTargetFnRecord *r = vm->compiler.test.build_target_fns; r;
              r                      = r->next)
             factory_names[fi++] = r->name;
     }
@@ -4522,7 +4522,7 @@ int cc_run_build(VirtualMachine *vm, Obj *prog, const CcBuildOptions *opts) {
     // are named, and the graph is built (filtered by the names).
     if (factory_count > 0) {
         bool has_default = false;
-        for (BuildTargetFnRecord *r = vm->compiler.build_target_fns; r;
+        for (BuildTargetFnRecord *r = vm->compiler.test.build_target_fns; r;
              r                      = r->next)
             has_default |= r->is_default;
         if (!has_default && opts->target_count == 0) {
@@ -4538,7 +4538,7 @@ int cc_run_build(VirtualMachine *vm, Obj *prog, const CcBuildOptions *opts) {
         ctx.target_filter_count = opts->target_count;
 
         int failed_factory = 0;
-        for (BuildTargetFnRecord *r = vm->compiler.build_target_fns; r;
+        for (BuildTargetFnRecord *r = vm->compiler.test.build_target_fns; r;
              r                      = r->next) {
             if (has_default && !r->is_default)
                 continue;
