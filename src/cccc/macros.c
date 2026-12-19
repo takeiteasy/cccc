@@ -61,7 +61,7 @@ static Token *site_tok_at(VirtualMachine *vm, Token *call, Pc pc) {
 }
 
 Token *cc_comptime_site_tok(VirtualMachine *vm) {
-    return site_tok_at(vm, vm->compiler.macro_call_tok, vm->pc);
+    return site_tok_at(vm, vm->compiler.comptime.macro_call_tok, vm->pc);
 }
 
 Token *cc_comptime_fault_tok(VirtualMachine *vm, Token *call) {
@@ -71,7 +71,7 @@ Token *cc_comptime_fault_tok(VirtualMachine *vm, Token *call) {
 CC_BUILTIN(__builtin_ast_vararg_count, 0);
 int __builtin_ast_vararg_count(void) {
     VirtualMachine *vm = __builtin_current_vm;
-    return vm ? vm->compiler.macro_vararg_count : 0;
+    return vm ? vm->compiler.comptime.macro_vararg_count : 0;
 }
 
 CC_BUILTIN(__builtin_ast_vararg_at, 1);
@@ -82,10 +82,10 @@ Node *__builtin_ast_vararg_at(int index) {
     if (cc_tooling(vm)->macro_vararg_string_mode)
         error_tok(vm, cc_comptime_site_tok(vm),
                   "VarargAt is only valid for inline AST macros");
-    if (index < 0 || index >= vm->compiler.macro_vararg_count)
+    if (index < 0 || index >= vm->compiler.comptime.macro_vararg_count)
         error_tok(vm, cc_comptime_site_tok(vm),
                   "VarargAt index %d out of range (count %d)", index,
-                  vm->compiler.macro_vararg_count);
+                  vm->compiler.comptime.macro_vararg_count);
     return cc_tooling(vm)->macro_vararg_nodes[index];
 }
 
@@ -97,7 +97,7 @@ Node **__builtin_ast_varargs_as_array(void) {
     if (cc_tooling(vm)->macro_vararg_string_mode)
         error_tok(vm, cc_comptime_site_tok(vm),
                   "VarargAsArray is only valid for inline AST macros");
-    if (vm->compiler.macro_vararg_count == 0)
+    if (vm->compiler.comptime.macro_vararg_count == 0)
         return NULL;
     return cc_tooling(vm)->macro_vararg_nodes;
 }
@@ -111,10 +111,10 @@ const char *__builtin_ast_vararg_str_at(int index) {
         error_tok(
             vm, cc_comptime_site_tok(vm),
             "VarargStrAt is only valid for global-generation string macros");
-    if (index < 0 || index >= vm->compiler.macro_vararg_count)
+    if (index < 0 || index >= vm->compiler.comptime.macro_vararg_count)
         error_tok(vm, cc_comptime_site_tok(vm),
                   "VarargStrAt index %d out of range (count %d)", index,
-                  vm->compiler.macro_vararg_count);
+                  vm->compiler.comptime.macro_vararg_count);
     return cc_tooling(vm)->macro_vararg_strs[index];
 }
 
@@ -330,12 +330,12 @@ static bool comptime_ctx_file_allowed(VirtualMachine *vm,
     if (vm->compiler.primary_file &&
         strcmp(filename, vm->compiler.primary_file->display_name) == 0)
         return true;
-    for (MacroFn *pm = vm->compiler.macro_fns; pm; pm = pm->next) {
+    for (MacroFn *pm = vm->compiler.comptime.macro_fns; pm; pm = pm->next) {
         if (pm->body_tokens && pm->body_tokens->filename &&
             strcmp(filename, pm->body_tokens->filename) == 0)
             return true;
     }
-    for (ComptimeVar *cv = vm->compiler.comptime_vars; cv; cv = cv->next) {
+    for (ComptimeVar *cv = vm->compiler.comptime.comptime_vars; cv; cv = cv->next) {
         if (cv->decl_tokens && cv->decl_tokens->filename &&
             strcmp(filename, cv->decl_tokens->filename) == 0)
             return true;
@@ -704,7 +704,7 @@ static bool names_syntax_macro(VirtualMachine *vm, Token *from, Token *to) {
         if (t->kind == TK_IDENT)
             for (SyntaxReg *r = vm->compiler.syntax_regs; r; r = r->next)
                 if (!r->reader &&
-                    cc_syntax_reg_applies(r, vm->compiler.cur_input) &&
+                    cc_syntax_reg_applies(r, vm->compiler.comptime.cur_input) &&
                     equal(t, r->name))
                     return true;
     }
@@ -728,7 +728,7 @@ static void index_declaration(VirtualMachine *vm, Token *start, Token *semi,
                               bool is_definition, bool expanded) {
     if (!start->filename ||
         (!expanded && names_syntax_macro(vm, start, semi)) ||
-        hashmap_get_int(&vm->compiler.comptime_decl_ends,
+        hashmap_get_int(&vm->compiler.comptime.comptime_decl_ends,
                         (long long)(intptr_t)semi))
         return;
     File *file = start->file;
@@ -745,13 +745,13 @@ static void index_declaration(VirtualMachine *vm, Token *start, Token *semi,
 
     ComptimeDecl *decl =
         arena_alloc(&vm->compiler.parser_arena, sizeof(ComptimeDecl));
-    hashmap_put_int(&vm->compiler.comptime_decl_ends,
+    hashmap_put_int(&vm->compiler.comptime.comptime_decl_ends,
                     (long long)(intptr_t)semi, decl);
     decl->start            = start;
     decl->last             = semi;
     decl->file             = file;
     decl->filename         = start->filename;
-    decl->input            = vm->compiler.cur_input;
+    decl->input            = vm->compiler.comptime.cur_input;
     decl->has_top_level_eq = has_top_level_eq;
     decl->initializer_self_contained =
         has_top_level_eq && eq_tok &&
@@ -797,13 +797,13 @@ static void index_declaration(VirtualMachine *vm, Token *start, Token *semi,
                 if (after == semi || brace || equal(after, "*") ||
                     equal(after, ",") || (is_enum && equal(after, ":"))) {
                     register_comptime_decl_name(
-                        vm, &vm->compiler.comptime_tag_index, tagname, decl,
+                        vm, &vm->compiler.comptime.comptime_tag_index, tagname, decl,
                         CDK_TAG);
                     decl_list_start = brace ? brace : after;
                     if (brace) {
                         if (is_enum)
                             index_enum_constants(
-                                vm, &vm->compiler.comptime_decl_index, brace,
+                                vm, &vm->compiler.comptime.comptime_decl_index, brace,
                                 semi, decl);
                         Token *close    = find_matching_brace(brace);
                         decl_list_start = close ? close->next : brace;
@@ -818,7 +818,7 @@ static void index_declaration(VirtualMachine *vm, Token *start, Token *semi,
                 equal(t, "enum") && t->next && !(t->next->kind == TK_IDENT)) {
                 Token *brace = enum_body_brace(t->next, semi);
                 if (brace)
-                    index_enum_constants(vm, &vm->compiler.comptime_decl_index,
+                    index_enum_constants(vm, &vm->compiler.comptime.comptime_decl_index,
                                          brace, semi, decl);
             }
             if (equal(t, "("))
@@ -883,7 +883,7 @@ static void index_declaration(VirtualMachine *vm, Token *start, Token *semi,
                             ? CDK_TYPEDEF
                             : (is_simple_proto ? CDK_PROTO : CDK_OBJECT);
                     register_comptime_decl_name(
-                        vm, &vm->compiler.comptime_decl_index, name, decl,
+                        vm, &vm->compiler.comptime.comptime_decl_index, name, decl,
                         kind);
                 }
             }
@@ -1004,7 +1004,7 @@ static void cc_comptime_index_build(VirtualMachine *vm, Token **input_tokens,
     cc_tooling(vm)->has_comptime_decl_index = true;
 
     for (int fi = 0; fi < count; fi++) {
-        vm->compiler.cur_input = fi;
+        vm->compiler.comptime.cur_input = fi;
         index_input(vm, input_tokens[fi]);
     }
 }
@@ -1022,7 +1022,7 @@ static void link_pending_body(VirtualMachine *vm, ComptimePending *pd);
 // comptime program may already call it (it was compiled at an earlier use), so
 // the body is linked into the program now.
 void cc_comptime_index_body(VirtualMachine *vm, Token *brace, Token *close) {
-    ComptimeDecl *decl = hashmap_get_int(&vm->compiler.comptime_decl_ends,
+    ComptimeDecl *decl = hashmap_get_int(&vm->compiler.comptime.comptime_decl_ends,
                                          (long long)(intptr_t)brace);
     if (!decl || decl->def_last)
         return;
@@ -1086,7 +1086,7 @@ static bool has_internal_linkage(const ComptimeDecl *decl) {
 }
 
 bool cc_comptime_names_internal_object(VirtualMachine *vm, const char *name) {
-    for (ComptimeDeclName *r = hashmap_get2(&vm->compiler.comptime_decl_index,
+    for (ComptimeDeclName *r = hashmap_get2(&vm->compiler.comptime.comptime_decl_index,
                                             name, (int)strlen(name));
          r; r = r->next)
         if (r->kind == CDK_OBJECT && has_internal_linkage(r->decl))
@@ -1137,7 +1137,7 @@ static void demote_to_forward(VirtualMachine *vm, Obj *stop) {
 static bool comptime_index_splice(VirtualMachine *vm, HashMap *map,
                                   const char *loc, int len,
                                   unsigned kind_mask) {
-    // Note: NOT gated on vm->compiler.in_macro_mode here -- reflection.c's
+    // Note: NOT gated on vm->compiler.comptime.in_macro_mode here -- reflection.c's
     // callers (cc_comptime_resolve_type_name/_value_name) run at comptime
     // *execution* time, after compile_macro_program has already returned
     // and reset in_macro_mode to false. The CDK_OBJECT branch below applies
@@ -1152,7 +1152,7 @@ static bool comptime_index_splice(VirtualMachine *vm, HashMap *map,
 
     // A call at file scope declares what it names from its own input, then a
     // declaration in the primary file wins.
-    bool own = vm->compiler.in_preparse_calls && !vm->compiler.in_macro_mode;
+    bool own = vm->compiler.comptime.in_preparse_calls && !vm->compiler.comptime.in_macro_mode;
     ComptimeDeclName *pick   = NULL;
     ComptimeDeclName *prefer = NULL;
     for (ComptimeDeclName *r = chain; r; r = r->next) {
@@ -1160,14 +1160,14 @@ static bool comptime_index_splice(VirtualMachine *vm, HashMap *map,
             continue;
         if (!pick)
             pick = r;
-        if (own && r->decl->input == vm->compiler.cur_input) {
+        if (own && r->decl->input == vm->compiler.comptime.cur_input) {
             pick = r;
             break;
         }
         if (!prefer && decl_is_primary(vm, r->decl))
             prefer = r;
     }
-    if (prefer && !(own && pick->decl->input == vm->compiler.cur_input))
+    if (prefer && !(own && pick->decl->input == vm->compiler.comptime.cur_input))
         pick = prefer;
     if (!pick)
         return false;
@@ -1185,7 +1185,7 @@ static bool comptime_index_splice(VirtualMachine *vm, HashMap *map,
     if (decl->state != CD_NEW &&
         !(runtime_object && decl->state != CD_IN_PROGRESS))
         return false;
-    if (runtime_object && decl->input != vm->compiler.cur_input &&
+    if (runtime_object && decl->input != vm->compiler.comptime.cur_input &&
         has_internal_linkage(decl))
         return false;
 
@@ -1220,7 +1220,7 @@ static bool comptime_index_splice(VirtualMachine *vm, HashMap *map,
         // not transient, refusal: mark CD_FAILED rather than CD_NEW so nothing
         // retries it. Types, prototypes, and enum constants have no such
         // restriction and splice fine at any point (see below).
-        if (!vm->compiler.in_macro_mode) {
+        if (!vm->compiler.comptime.in_macro_mode) {
             decl->state = CD_FAILED;
             return false;
         }
@@ -1232,7 +1232,7 @@ static bool comptime_index_splice(VirtualMachine *vm, HashMap *map,
         if (!allowed) {
             decl->state = CD_FAILED;
             if (decl->has_top_level_eq)
-                arena_strarray_push(vm, &vm->compiler.comptime_dropped_globals,
+                arena_strarray_push(vm, &vm->compiler.comptime.comptime_dropped_globals,
                                     arena_strndup(vm, loc, len));
             return false;
         }
@@ -1264,10 +1264,10 @@ static bool comptime_index_splice(VirtualMachine *vm, HashMap *map,
     if (runtime_object)
         vm->compiler.global_decl_map = (HashMap){0};
 
-    bool          was_splicing   = vm->compiler.in_index_splice;
-    vm->compiler.in_index_splice = true;
+    bool          was_splicing   = vm->compiler.comptime.in_index_splice;
+    vm->compiler.comptime.in_index_splice = true;
     bool ok                      = cc_parse_splice_range(vm, materialized);
-    vm->compiler.in_index_splice = was_splicing;
+    vm->compiler.comptime.in_index_splice = was_splicing;
     decl->state                  = ok ? CD_DONE : CD_FAILED;
     if (runtime_object) {
         hashmap_deinit(&vm->compiler.global_decl_map);
@@ -1292,18 +1292,18 @@ static bool comptime_index_splice(VirtualMachine *vm, HashMap *map,
 }
 
 static bool comptime_resolve_tag(VirtualMachine *vm, Token *name_tok) {
-    return comptime_index_splice(vm, &vm->compiler.comptime_tag_index,
+    return comptime_index_splice(vm, &vm->compiler.comptime.comptime_tag_index,
                                  name_tok->loc, name_tok->len, 1u << CDK_TAG);
 }
 
 static bool comptime_resolve_var(VirtualMachine *vm, Token *name_tok) {
     return comptime_index_splice(
-        vm, &vm->compiler.comptime_decl_index, name_tok->loc, name_tok->len,
+        vm, &vm->compiler.comptime.comptime_decl_index, name_tok->loc, name_tok->len,
         (1u << CDK_OBJECT) | (1u << CDK_PROTO) | (1u << CDK_ENUM_CONST));
 }
 
 static bool comptime_resolve_typename(VirtualMachine *vm, Token *name_tok) {
-    return comptime_index_splice(vm, &vm->compiler.comptime_decl_index,
+    return comptime_index_splice(vm, &vm->compiler.comptime.comptime_decl_index,
                                  name_tok->loc, name_tok->len,
                                  1u << CDK_TYPEDEF);
 }
@@ -1322,10 +1322,10 @@ bool cc_comptime_resolve_type_name(VirtualMachine *vm, const char *name,
                                    int len) {
     if (!name || len <= 0)
         return false;
-    if (comptime_index_splice(vm, &vm->compiler.comptime_tag_index, name, len,
+    if (comptime_index_splice(vm, &vm->compiler.comptime.comptime_tag_index, name, len,
                               1u << CDK_TAG))
         return true;
-    return comptime_index_splice(vm, &vm->compiler.comptime_decl_index, name,
+    return comptime_index_splice(vm, &vm->compiler.comptime.comptime_decl_index, name,
                                  len, 1u << CDK_TYPEDEF);
 }
 
@@ -1334,7 +1334,7 @@ bool cc_comptime_resolve_value_name(VirtualMachine *vm, const char *name,
     if (!name || len <= 0)
         return false;
     return comptime_index_splice(
-        vm, &vm->compiler.comptime_decl_index, name, len,
+        vm, &vm->compiler.comptime.comptime_decl_index, name, len,
         (1u << CDK_OBJECT) | (1u << CDK_PROTO) | (1u << CDK_ENUM_CONST));
 }
 
@@ -1678,12 +1678,12 @@ static Token *build_combined_macro_tokens(VirtualMachine *vm,
 
     // Reverse comptime_vars to source order (list is prepended, so reversed).
     int nv = 0;
-    for (ComptimeVar *cv = vm->compiler.comptime_vars; cv; cv = cv->next)
+    for (ComptimeVar *cv = vm->compiler.comptime.comptime_vars; cv; cv = cv->next)
         nv++;
     ComptimeVar **vars = nv > 0 ? alloca(nv * sizeof(ComptimeVar *)) : NULL;
     if (nv > 0) {
         int idx = nv - 1;
-        for (ComptimeVar *cv = vm->compiler.comptime_vars; cv; cv = cv->next)
+        for (ComptimeVar *cv = vm->compiler.comptime.comptime_vars; cv; cv = cv->next)
             vars[idx--] = cv;
     }
 
@@ -1872,7 +1872,7 @@ static void run_comptime_var_initializers(VirtualMachine *vm, Obj *macro_prog) {
 }
 
 static void evaluate_comptime_vars(VirtualMachine *vm, Obj *macro_prog) {
-    for (ComptimeVar *cv = vm->compiler.comptime_vars; cv; cv = cv->next) {
+    for (ComptimeVar *cv = vm->compiler.comptime.comptime_vars; cv; cv = cv->next) {
         if (cv->is_evaluated)
             continue;
 
@@ -2043,7 +2043,7 @@ static bool same_macro_storage(Obj *a, Obj *b) {
 
 static ComptimeVar *find_comptime_var_named(VirtualMachine *vm,
                                             const char     *name) {
-    for (ComptimeVar *cv = vm->compiler.comptime_vars; cv; cv = cv->next)
+    for (ComptimeVar *cv = vm->compiler.comptime.comptime_vars; cv; cv = cv->next)
         if (!strcmp(cv->name, name))
             return cv;
     return NULL;
@@ -2321,7 +2321,7 @@ static void patch_macro_call_addresses(VirtualMachine *vm, Obj *macro_prog) {
 // its (unchanged) diagnostic, exactly as before this pass existed.
 static ComptimeDecl *find_comptime_fn_definition(VirtualMachine *vm,
                                                  const char     *name) {
-    ComptimeDeclName *chain = hashmap_get2(&vm->compiler.comptime_decl_index,
+    ComptimeDeclName *chain = hashmap_get2(&vm->compiler.comptime.comptime_decl_index,
                                            name, (int)strlen(name));
     ComptimeDecl     *pick  = NULL;
     // A session definition whose body is still to be expanded hides the
@@ -2491,7 +2491,7 @@ static bool splice_fn_body(VirtualMachine *vm, Obj *fn, ComptimeDecl *def,
 // A definition whose body waits for the expansion walk, preferring the
 // primary file as find_comptime_fn_definition does.
 static ComptimeDecl *find_pending_decl(VirtualMachine *vm, const char *name) {
-    ComptimeDeclName *chain = hashmap_get2(&vm->compiler.comptime_decl_index,
+    ComptimeDeclName *chain = hashmap_get2(&vm->compiler.comptime.comptime_decl_index,
                                            name, (int)strlen(name));
     ComptimeDecl     *pick  = NULL;
     for (ComptimeDeclName *r = chain; r; r = r->next) {
@@ -2558,7 +2558,7 @@ static int declare_outside_fn_iter(char *key, int keylen, void *val,
         return 0;
     hashmap_put_borrowed(w->ref_names, fn->name, (void *)1);
     w->spliced |= comptime_index_splice(
-        w->vm, &w->vm->compiler.comptime_decl_index, fn->name,
+        w->vm, &w->vm->compiler.comptime.comptime_decl_index, fn->name,
         (int)strlen(fn->name), 1u << CDK_PROTO);
     return 0;
 }
@@ -2697,9 +2697,9 @@ static void link_pending_body(VirtualMachine *vm, ComptimePending *pd) {
     Obj  *saved_globals               = vm->compiler.globals;
     int   saved_num_call_patches      = vm->compiler.num_call_patches;
     int   saved_num_func_addr_patches = vm->compiler.num_func_addr_patches;
-    bool  saved_in_macro_mode         = vm->compiler.in_macro_mode;
+    bool  saved_in_macro_mode         = vm->compiler.comptime.in_macro_mode;
     jmp_buf *saved_jb                 = vm->error_jmp_buf;
-    vm->compiler.in_macro_mode         = true;
+    vm->compiler.comptime.in_macro_mode         = true;
     vm->compiler.locals                = NULL;
     vm->compiler.current_fn            = NULL;
     vm->compiler.num_call_patches      = 0;
@@ -2715,7 +2715,7 @@ static void link_pending_body(VirtualMachine *vm, ComptimePending *pd) {
     hashmap_deinit_borrowed(&known);
 
     vm->error_jmp_buf                  = saved_jb;
-    vm->compiler.in_macro_mode         = saved_in_macro_mode;
+    vm->compiler.comptime.in_macro_mode         = saved_in_macro_mode;
     vm->compiler.locals                = saved_locals;
     vm->compiler.current_fn            = saved_current_fn;
     vm->compiler.globals               = saved_globals;
@@ -2869,10 +2869,10 @@ static void restore_macro_compile_state(VirtualMachine *vm, Obj *saved_locals,
         free_scope_maps(sc);
     }
     vm->compiler.scope                 = saved_scope;
-    vm->compiler.in_macro_mode         = false;
+    vm->compiler.comptime.in_macro_mode         = false;
     vm->compiler.num_call_patches      = saved_num_call_patches;
     vm->compiler.num_func_addr_patches = saved_num_func_addr_patches;
-    vm->compiler.has_macro_snapshot    = false;
+    vm->compiler.comptime.has_macro_snapshot    = false;
     hashmap_restore(&vm->compiler.macros, saved_macros);
 }
 
@@ -2906,7 +2906,7 @@ static Token *with_definition_note(VirtualMachine *vm, Token *tok,
     frame->name     = pm->name;
     frame->call_tok = pm->compiled_fn->tok;
     frame->parent   = tok_rare(tok)->expansion ? tok_rare(tok)->expansion
-                                               : vm->compiler.expansion_stack;
+                                               : vm->compiler.comptime.expansion_stack;
     Token *copy     = arena_alloc(&vm->compiler.parser_arena, sizeof(Token));
     token_assign(vm, copy, tok);
     copy->next                       = NULL;
@@ -2943,14 +2943,14 @@ static void check_attribute_handler(VirtualMachine *vm, MacroFn *pm) {
 static bool compile_macro_program_ex(VirtualMachine    *vm,
                                      CcComptimeReload *rl) {
     int count = 0;
-    for (MacroFn *pm = vm->compiler.macro_fns; pm; pm = pm->next)
+    for (MacroFn *pm = vm->compiler.comptime.macro_fns; pm; pm = pm->next)
         count++;
     if (count == 0)
         return true;
 
     MacroFn **macros = alloca(count * sizeof(MacroFn *));
     int       idx    = count - 1;
-    for (MacroFn *pm = vm->compiler.macro_fns; pm; pm = pm->next)
+    for (MacroFn *pm = vm->compiler.comptime.macro_fns; pm; pm = pm->next)
         macros[idx--] = pm;
 
     Obj   *saved_locals                = vm->compiler.locals;
@@ -2964,9 +2964,9 @@ static bool compile_macro_program_ex(VirtualMachine    *vm,
     // not persist into the runtime translation unit after this pass completes.
     // The snapshot is taken before isolation so the runtime TU always gets its
     // full original macro state back regardless of what the comptime pass does.
-    vm->compiler.macro_snapshot_backup = hashmap_snapshot(&vm->compiler.macros);
-    vm->compiler.has_macro_snapshot    = true;
-    HashMap saved_macros               = vm->compiler.macro_snapshot_backup;
+    vm->compiler.comptime.macro_snapshot_backup = hashmap_snapshot(&vm->compiler.macros);
+    vm->compiler.comptime.has_macro_snapshot    = true;
+    HashMap saved_macros               = vm->compiler.comptime.macro_snapshot_backup;
 
     // Suppress user-defined TK_*/NK_* macros for the ENTIRE comptime preprocess
     // pass (both implicit_reflection_tokens and the second preprocess below).
@@ -2977,7 +2977,7 @@ static bool compile_macro_program_ex(VirtualMachine    *vm,
     void *saved_enum_macros_cmp[REFLECTION_ENUM_NAMES_COUNT];
     reflection_enum_names_hide(vm, saved_enum_macros_cmp);
 
-    vm->compiler.in_macro_mode         = true;
+    vm->compiler.comptime.in_macro_mode         = true;
     vm->compiler.locals                = NULL;
     vm->compiler.globals               = NULL;
     vm->compiler.num_call_patches      = 0;
@@ -3037,7 +3037,7 @@ static bool compile_macro_program_ex(VirtualMachine    *vm,
             saved_num_call_patches, saved_num_func_addr_patches, saved_macros);
         return false;
     }
-    vm->compiler.macro_context_scope = vm->compiler.scope;
+    vm->compiler.comptime.macro_context_scope = vm->compiler.scope;
 
     for (int i = 0; i < count; i++) {
         Obj *func = find_macro_function(macro_prog, macros[i]->name);
@@ -3084,7 +3084,7 @@ static bool compile_macro_program_ex(VirtualMachine    *vm,
     if (rl) {
         old_slots = collect_fn_slots(vm, rl->prog, &n_slots);
         cc_code_mark_begin(vm, &rl->code);
-        vm->compiler.comptime_on_live_stack = true;
+        vm->compiler.comptime.comptime_on_live_stack = true;
     }
 
     // The RETBUF pool must exist before any comptime function body executes a
@@ -3135,7 +3135,7 @@ static bool compile_macro_program_ex(VirtualMachine    *vm,
         }
         cc_code_mark_end(vm, &rl->code, count, 0);
         rl->code.confined                   = true;
-        vm->compiler.comptime_on_live_stack = false;
+        vm->compiler.comptime.comptime_on_live_stack = false;
         cc_code_discard(vm, &rl->code);
         rl->code = (CcCodeMark){0};
     }
@@ -3144,16 +3144,16 @@ static bool compile_macro_program_ex(VirtualMachine    *vm,
     vm->compiler.current_fn            = saved_current_fn;
     vm->compiler.globals               = saved_globals;
     vm->compiler.scope                 = saved_scope;
-    vm->compiler.in_macro_mode         = false;
+    vm->compiler.comptime.in_macro_mode         = false;
     vm->compiler.num_call_patches      = saved_num_call_patches;
     vm->compiler.num_func_addr_patches = saved_num_func_addr_patches;
-    vm->compiler.has_macro_snapshot    = false;
+    vm->compiler.comptime.has_macro_snapshot    = false;
     hashmap_restore(&vm->compiler.macros, saved_macros);
     cc_tooling(vm)->macro_prog = macro_prog;
     if (rl) {
         // A new shadow reaches the runtime data with the definitions the
         // reload compiles.
-        for (ComptimeVar *cv = vm->compiler.comptime_vars; cv; cv = cv->next) {
+        for (ComptimeVar *cv = vm->compiler.comptime.comptime_vars; cv; cv = cv->next) {
             Obj *shadow = cv->ptr_obj;
             if (!shadow || shadow->next || !shadow->is_macro_generated)
                 continue;
@@ -3202,9 +3202,9 @@ static bool compile_macro_program(VirtualMachine *vm) {
 // otherwise a declared-but-unused, entirely bodyless comptime function would
 // never be checked at all).
 static void check_comptime_decls_defined(VirtualMachine *vm) {
-    for (ComptimeDeclRecord *d = vm->compiler.comptime_decls; d; d = d->next) {
+    for (ComptimeDeclRecord *d = vm->compiler.comptime.comptime_decls; d; d = d->next) {
         bool defined = false;
-        for (MacroFn *p = vm->compiler.macro_fns; p; p = p->next) {
+        for (MacroFn *p = vm->compiler.comptime.macro_fns; p; p = p->next) {
             if (p->is_macro_entry && strcmp(p->name, d->name) == 0) {
                 defined = true;
                 break;
@@ -3224,7 +3224,7 @@ static void compile_all_macros(VirtualMachine *vm) {
 
     check_comptime_decls_defined(vm);
 
-    if (!vm->compiler.macro_fns)
+    if (!vm->compiler.comptime.macro_fns)
         return;
     // Guard: compile once even if called from both the pre-parse inline phase
     // and the post-parse cc_expand_macros phase.
@@ -3235,7 +3235,7 @@ static void compile_all_macros(VirtualMachine *vm) {
     if (vm->debug_vm)
         printf("Compiling %d compile-time function(s)...\n", ({
                    int n = 0;
-                   for (MacroFn *p = vm->compiler.macro_fns; p; p = p->next)
+                   for (MacroFn *p = vm->compiler.comptime.macro_fns; p; p = p->next)
                        n++;
                    n;
                }));
@@ -3268,8 +3268,8 @@ static int regen_macro_program(VirtualMachine *vm, CcCodeMark *mark) {
     Obj   *saved_globals               = vm->compiler.globals;
     int    saved_num_call_patches      = vm->compiler.num_call_patches;
     int    saved_num_func_addr_patches = vm->compiler.num_func_addr_patches;
-    bool   saved_in_macro_mode         = vm->compiler.in_macro_mode;
-    vm->compiler.in_macro_mode         = true;
+    bool   saved_in_macro_mode         = vm->compiler.comptime.in_macro_mode;
+    vm->compiler.comptime.in_macro_mode         = true;
     vm->compiler.locals                = NULL;
     vm->compiler.globals               = NULL;
     vm->compiler.num_call_patches      = 0;
@@ -3296,7 +3296,7 @@ static int regen_macro_program(VirtualMachine *vm, CcCodeMark *mark) {
     // and the pointer slots above were moved with it.
     mark->confined                     = true;
 
-    vm->compiler.in_macro_mode         = saved_in_macro_mode;
+    vm->compiler.comptime.in_macro_mode         = saved_in_macro_mode;
     vm->compiler.locals                = saved_locals;
     vm->compiler.current_fn            = saved_current_fn;
     vm->compiler.globals               = saved_globals;
@@ -3308,15 +3308,15 @@ static int regen_macro_program(VirtualMachine *vm, CcCodeMark *mark) {
 static void session_comptime_ready(VirtualMachine *vm) {
     CcCodeMark *mark = &cc_tooling(vm)->session_comptime_mark;
     if (!mark->started && cc_tooling(vm)->macro_prog &&
-        vm->compiler.macro_code_stale)
+        vm->compiler.comptime.macro_code_stale)
         regen_macro_program(vm, mark);
-    vm->compiler.comptime_on_live_stack = true;
+    vm->compiler.comptime.comptime_on_live_stack = true;
 }
 
 static void session_comptime_drop(VirtualMachine *vm) {
     cc_code_discard(vm, &cc_tooling(vm)->session_comptime_mark);
     cc_tooling(vm)->session_comptime_mark  = (CcCodeMark){0};
-    vm->compiler.comptime_on_live_stack = false;
+    vm->compiler.comptime.comptime_on_live_stack = false;
 }
 
 void cc_session_comptime_begin(VirtualMachine *vm) {
@@ -3344,7 +3344,7 @@ static bool session_needs_expansion(VirtualMachine *vm, Obj *old_head) {
 }
 
 bool cc_session_expand_macros(VirtualMachine *vm, Obj *old_head, Node **expr) {
-    if (cc_tooling(vm)->no_comptime || !vm->compiler.macro_fns ||
+    if (cc_tooling(vm)->no_comptime || !vm->compiler.comptime.macro_fns ||
         (!expr && !session_needs_expansion(vm, old_head)))
         return true;
     if (!cc_tooling(vm)->macro_prog) {
@@ -3427,24 +3427,24 @@ typedef struct {
 } ComptimeIndex;
 
 static ComptimeIndex take_comptime_index(VirtualMachine *vm) {
-    ComptimeIndex ix = {vm->compiler.comptime_decl_index,
-                        vm->compiler.comptime_tag_index,
-                        vm->compiler.comptime_decl_ends,
+    ComptimeIndex ix = {vm->compiler.comptime.comptime_decl_index,
+                        vm->compiler.comptime.comptime_tag_index,
+                        vm->compiler.comptime.comptime_decl_ends,
                         cc_tooling(vm)->has_comptime_decl_index};
-    vm->compiler.comptime_decl_index     = (HashMap){0};
-    vm->compiler.comptime_tag_index      = (HashMap){0};
-    vm->compiler.comptime_decl_ends      = (HashMap){0};
+    vm->compiler.comptime.comptime_decl_index     = (HashMap){0};
+    vm->compiler.comptime.comptime_tag_index      = (HashMap){0};
+    vm->compiler.comptime.comptime_decl_ends      = (HashMap){0};
     cc_tooling(vm)->has_comptime_decl_index = false;
     return ix;
 }
 
 static void put_comptime_index(VirtualMachine *vm, ComptimeIndex ix) {
-    hashmap_deinit(&vm->compiler.comptime_decl_index);
-    hashmap_deinit(&vm->compiler.comptime_tag_index);
-    hashmap_deinit_borrowed(&vm->compiler.comptime_decl_ends);
-    vm->compiler.comptime_decl_index     = ix.decls;
-    vm->compiler.comptime_tag_index      = ix.tags;
-    vm->compiler.comptime_decl_ends      = ix.ends;
+    hashmap_deinit(&vm->compiler.comptime.comptime_decl_index);
+    hashmap_deinit(&vm->compiler.comptime.comptime_tag_index);
+    hashmap_deinit_borrowed(&vm->compiler.comptime.comptime_decl_ends);
+    vm->compiler.comptime.comptime_decl_index     = ix.decls;
+    vm->compiler.comptime.comptime_tag_index      = ix.tags;
+    vm->compiler.comptime.comptime_decl_ends      = ix.ends;
     cc_tooling(vm)->has_comptime_decl_index = ix.built;
 }
 
@@ -3507,10 +3507,10 @@ static void index_session(VirtualMachine *vm, Token *tok, int tok_input) {
     int n = cc_tooling(vm)->session_input_count;
     cc_tooling(vm)->indexing_session = true;
     for (int i = 0; i < n; i++) {
-        vm->compiler.cur_input = -2 - i;
+        vm->compiler.comptime.cur_input = -2 - i;
         index_input(vm, cc_tooling(vm)->session_inputs[i]);
     }
-    vm->compiler.cur_input = tok_input;
+    vm->compiler.comptime.cur_input = tok_input;
     index_input(vm, tok);
     cc_tooling(vm)->indexing_session        = false;
     cc_tooling(vm)->has_comptime_decl_index = true;
@@ -3524,13 +3524,13 @@ static void index_session(VirtualMachine *vm, Token *tok, int tok_input) {
 // splice state from the rebuild into the calls' parse.)
 static ComptimeIndex index_reloaded_file(VirtualMachine *vm, const char *path,
                                          Token *tok, bool with_session) {
-    IndexWalk     w    = {.vm = vm, .path = path, .input = vm->compiler.cur_input};
+    IndexWalk     w    = {.vm = vm, .path = path, .input = vm->compiler.comptime.cur_input};
     ComptimeIndex live = take_comptime_index(vm);
     if (path)
         hashmap_foreach(&live.decls, find_input_iter, &w);
     else
         w.input = -2 - cc_tooling(vm)->session_input_count;
-    vm->compiler.cur_input = w.input;
+    vm->compiler.comptime.cur_input = w.input;
 
     if (with_session && (!path || cc_tooling(vm)->session_input_count))
         index_session(vm, tok, w.input);
@@ -3538,9 +3538,9 @@ static ComptimeIndex index_reloaded_file(VirtualMachine *vm, const char *path,
         index_input(vm, tok);
     cc_tooling(vm)->has_comptime_decl_index = true;
 
-    w.into = &vm->compiler.comptime_decl_index;
+    w.into = &vm->compiler.comptime.comptime_decl_index;
     hashmap_foreach(&live.decls, carry_inputs_iter, &w);
-    w.into = &vm->compiler.comptime_tag_index;
+    w.into = &vm->compiler.comptime.comptime_tag_index;
     hashmap_foreach(&live.tags, carry_inputs_iter, &w);
     return live;
 }
@@ -3571,7 +3571,7 @@ int cc_reload_input(VirtualMachine *vm, const char *path, bool *root) {
     if (iw.input >= 0)
         return iw.input;
     IndexWalk w = {.vm = vm, .path = path, .input = CC_SESSION_INPUT};
-    hashmap_foreach(&vm->compiler.comptime_decl_index, find_input_iter, &w);
+    hashmap_foreach(&vm->compiler.comptime.comptime_decl_index, find_input_iter, &w);
     return w.input >= 0 ? w.input : CC_SESSION_INPUT;
 }
 
@@ -3634,12 +3634,12 @@ bool cc_comptime_reload(VirtualMachine *vm, MacroFn *old_fns,
     }
     st->var_count   = n_var;
     st->prog        = cc_tooling(vm)->macro_prog;
-    st->context_scope = vm->compiler.macro_context_scope;
+    st->context_scope = vm->compiler.comptime.macro_context_scope;
     st->data_ptr    = vm->data_ptr;
     st->pending_len = old_pending;
 
     bool changed = false;
-    for (MacroFn **link = &vm->compiler.macro_fns; *link != old_fns;) {
+    for (MacroFn **link = &vm->compiler.comptime.macro_fns; *link != old_fns;) {
         MacroFn *nw  = *link;
         MacroFn *old = NULL;
         for (MacroFn *m = old_fns; m && !old; m = m->next)
@@ -3667,7 +3667,7 @@ bool cc_comptime_reload(VirtualMachine *vm, MacroFn *old_fns,
     // With no earlier program (only variables so far), none has storage yet.
     for (ComptimeVar *c = old_vars; c; c = c->next)
         c->keep_value = st->prog != NULL;
-    for (ComptimeVar **link = &vm->compiler.comptime_vars; *link != old_vars;) {
+    for (ComptimeVar **link = &vm->compiler.comptime.comptime_vars; *link != old_vars;) {
         ComptimeVar *nw  = *link;
         ComptimeVar *old = NULL;
         for (ComptimeVar *c = old_vars; c && !old; c = c->next)
@@ -3723,13 +3723,13 @@ bool cc_comptime_reload(VirtualMachine *vm, MacroFn *old_fns,
     HashMap  saved_decls = hashmap_snapshot(&vm->compiler.global_decl_map);
     HashMap  saved_once   = vm->compiler.pragma_once;
     HashMap  saved_guards = vm->compiler.include_guards;
-    Scope   *saved_file_scope = vm->compiler.macro_file_scope;
+    Scope   *saved_file_scope = vm->compiler.comptime.macro_file_scope;
     // On the scope the old program sat on, never the live one: that is the last
     // input's. A first build sits on the file scope.
     Scope *base =
         st->context_scope ? st->context_scope->next : vm->compiler.scope;
     vm->compiler.scope = base;
-    int           saved_input = vm->compiler.cur_input;
+    int           saved_input = vm->compiler.comptime.cur_input;
     ComptimeIndex live_index  = {};
     bool          indexed     = tok != NULL;
     if (indexed)
@@ -3739,17 +3739,17 @@ bool cc_comptime_reload(VirtualMachine *vm, MacroFn *old_fns,
         bool ok    = compile_macro_program_ex(vm, st);
         if (indexed)
             put_comptime_index(vm, live_index);
-        vm->compiler.cur_input = saved_input;
+        vm->compiler.comptime.cur_input = saved_input;
         vm->error_jmp_buf  = saved_jb;
         vm->compiler.scope = saved_scope;
         hashmap_deinit(&saved_macros);
         hashmap_restore(&vm->compiler.global_decl_map, saved_decls);
-        vm->compiler.macro_file_scope = saved_file_scope;
+        vm->compiler.comptime.macro_file_scope = saved_file_scope;
         if (ok && vm->error_count == errors) {
             st->rebuilt                     = true;
             cc_tooling(vm)->macro_fns_compiled = true;
             // The rebuild gave its code back.
-            vm->compiler.macro_code_stale = true;
+            vm->compiler.comptime.macro_code_stale = true;
             vm->compiler.current_fn       = saved_fn;
             vm->compiler.locals     = saved_loc;
             return true;
@@ -3761,7 +3761,7 @@ bool cc_comptime_reload(VirtualMachine *vm, MacroFn *old_fns,
     }
     if (indexed)
         put_comptime_index(vm, live_index);
-    vm->compiler.cur_input = saved_input;
+    vm->compiler.comptime.cur_input = saved_input;
     for (Scope *sc = vm->compiler.scope; sc && sc != base; sc = sc->next) {
         free_scope_maps(sc);
     }
@@ -3782,13 +3782,13 @@ bool cc_comptime_reload(VirtualMachine *vm, MacroFn *old_fns,
         hashmap_deinit(&vm->compiler.include_guards);
         vm->compiler.include_guards = saved_guards;
     }
-    if (vm->compiler.has_macro_snapshot) {
-        hashmap_deinit(&vm->compiler.macro_snapshot_backup);
-        vm->compiler.has_macro_snapshot = false;
+    if (vm->compiler.comptime.has_macro_snapshot) {
+        hashmap_deinit(&vm->compiler.comptime.macro_snapshot_backup);
+        vm->compiler.comptime.has_macro_snapshot = false;
     }
     hashmap_restore(&vm->compiler.macros, saved_macros);
     hashmap_restore(&vm->compiler.global_decl_map, saved_decls);
-    vm->compiler.macro_file_scope = saved_file_scope;
+    vm->compiler.comptime.macro_file_scope = saved_file_scope;
     cc_comptime_reload_rollback(vm, st);
     cc_parse_transient_restore(vm, &saved_transient);
     vm->error_jmp_buf = saved_jb;
@@ -3810,20 +3810,20 @@ void cc_comptime_reload_rollback(VirtualMachine *vm, CcComptimeReload *st) {
         *st->fn_nodes[i] = st->fn_saved[i];
     for (int i = 0; i < st->var_count; i++)
         *st->var_nodes[i] = st->var_saved[i];
-    if (vm->compiler.macro_context_scope &&
-        vm->compiler.macro_context_scope != st->context_scope)
-        free_scope_maps(vm->compiler.macro_context_scope);
+    if (vm->compiler.comptime.macro_context_scope &&
+        vm->compiler.comptime.macro_context_scope != st->context_scope)
+        free_scope_maps(vm->compiler.comptime.macro_context_scope);
     cc_tooling(vm)->macro_prog          = st->prog;
-    vm->compiler.macro_context_scope = st->context_scope;
+    vm->compiler.comptime.macro_context_scope = st->context_scope;
     vm->data_ptr                     = st->data_ptr;
     cc_tooling(vm)->macro_fns_compiled  = st->compiled_before;
     vm->compiler.comptime_pending_includes.len = st->pending_len;
-    vm->compiler.comptime_on_live_stack        = false;
-    vm->compiler.in_macro_mode                 = false;
-    if (vm->compiler.has_macro_snapshot) {
+    vm->compiler.comptime.comptime_on_live_stack        = false;
+    vm->compiler.comptime.in_macro_mode                 = false;
+    if (vm->compiler.comptime.has_macro_snapshot) {
         hashmap_restore(&vm->compiler.macros,
-                        vm->compiler.macro_snapshot_backup);
-        vm->compiler.has_macro_snapshot = false;
+                        vm->compiler.comptime.macro_snapshot_backup);
+        vm->compiler.comptime.has_macro_snapshot = false;
     }
     st->fn_nodes = NULL;
 }
@@ -3866,7 +3866,7 @@ static void setup_macro_run(VirtualMachine *vm, void *data) {
         return;
     cc_tooling(vm)->macro_vararg_nodes = a->pm->is_variadic ? a->var_nodes : NULL;
     cc_tooling(vm)->macro_vararg_strs  = NULL;
-    vm->compiler.macro_vararg_count = a->pm->is_variadic ? a->var_count : 0;
+    vm->compiler.comptime.macro_vararg_count = a->pm->is_variadic ? a->var_count : 0;
     cc_tooling(vm)->macro_vararg_string_mode = false;
 }
 
@@ -3880,7 +3880,7 @@ static Node *execute_macro_fn_ex(VirtualMachine *vm, MacroFn *pm,
 
     if (cc_tooling(vm)->session_comptime)
         session_comptime_ready(vm);
-    if (vm->compiler.macro_code_stale && !vm->compiler.comptime_on_live_stack)
+    if (vm->compiler.comptime.macro_code_stale && !vm->compiler.comptime.comptime_on_live_stack)
         error_tok(vm, call_tok,
                   "comptime function '%s' cannot be expanded in a live "
                   "session here",
@@ -3900,10 +3900,10 @@ static Node *execute_macro_fn_ex(VirtualMachine *vm, MacroFn *pm,
     VirtualMachine *saved_current_vm = __builtin_current_vm;
     __builtin_current_vm             = vm;
 
-    Token *saved_macro_call_tok     = vm->compiler.macro_call_tok;
+    Token *saved_macro_call_tok     = vm->compiler.comptime.macro_call_tok;
     Node **saved_vararg_nodes       = cc_tooling(vm)->macro_vararg_nodes;
     char **saved_vararg_strs        = cc_tooling(vm)->macro_vararg_strs;
-    int    saved_vararg_count       = vm->compiler.macro_vararg_count;
+    int    saved_vararg_count       = vm->compiler.comptime.macro_vararg_count;
     bool   saved_vararg_string_mode = cc_tooling(vm)->macro_vararg_string_mode;
 
     // push an expansion frame and stamp macro_call_tok with a copy of
@@ -3911,7 +3911,7 @@ static Node *execute_macro_fn_ex(VirtualMachine *vm, MacroFn *pm,
     // produces (reflection.c:672 defaults new nodes' tok to macro_call_tok)
     // inherits an origin that survives past this function's return. Never
     // mutate the real call_tok -- it is shared with the un-expanded source.
-    ExpansionFrame *saved_expansion_stack = vm->compiler.expansion_stack;
+    ExpansionFrame *saved_expansion_stack = vm->compiler.comptime.expansion_stack;
     ExpansionFrame *frame =
         arena_alloc(&vm->compiler.parser_arena, sizeof(ExpansionFrame));
     frame->kind = hint ? hint->kind : EXPANSION_MACRO_CALL;
@@ -3920,7 +3920,7 @@ static Node *execute_macro_fn_ex(VirtualMachine *vm, MacroFn *pm,
     frame->target_desc           = hint ? hint->target_desc : NULL;
     frame->target_tok            = hint ? hint->target_tok : NULL;
     frame->parent                = saved_expansion_stack;
-    vm->compiler.expansion_stack = frame;
+    vm->compiler.comptime.expansion_stack = frame;
 
     Token *stamped_call_tok      = NULL;
     if (call_tok) {
@@ -3930,7 +3930,7 @@ static Node *execute_macro_fn_ex(VirtualMachine *vm, MacroFn *pm,
         stamped_call_tok->next      = NULL;
         tok_rare_mut(vm, stamped_call_tok)->expansion = frame;
     }
-    vm->compiler.macro_call_tok = stamped_call_tok;
+    vm->compiler.comptime.macro_call_tok = stamped_call_tok;
 
     cccc_comptime_handle_add_nodes(vm, args);
 
@@ -3990,18 +3990,18 @@ static Node *execute_macro_fn_ex(VirtualMachine *vm, MacroFn *pm,
     // compile).
     __builtin_current_vm = saved_current_vm;
 
-    vm->compiler.macro_call_tok           = saved_macro_call_tok;
-    vm->compiler.expansion_stack          = saved_expansion_stack;
+    vm->compiler.comptime.macro_call_tok           = saved_macro_call_tok;
+    vm->compiler.comptime.expansion_stack          = saved_expansion_stack;
     cc_tooling(vm)->macro_vararg_nodes       = saved_vararg_nodes;
     cc_tooling(vm)->macro_vararg_strs        = saved_vararg_strs;
-    vm->compiler.macro_vararg_count       = saved_vararg_count;
+    vm->compiler.comptime.macro_vararg_count       = saved_vararg_count;
     cc_tooling(vm)->macro_vararg_string_mode = saved_vararg_string_mode;
 
-    vm->compiler.macro_call_tok = stamped_call_tok;
+    vm->compiler.comptime.macro_call_tok = stamped_call_tok;
     cc_comptime_bodies_end(vm, bodies,
                            !failed && eval_rc != CCCC_HOST_SIGNAL_RC &&
                                !vm->runtime_fault);
-    vm->compiler.macro_call_tok = saved_macro_call_tok;
+    vm->compiler.comptime.macro_call_tok = saved_macro_call_tok;
 
     if (failed)
         longjmp(*vm->error_jmp_buf, 1);
@@ -4129,7 +4129,7 @@ MacroFn *cc_syntax_case_fn(VirtualMachine *vm, SyntaxReg *reg) {
     compile_all_macros(vm);
     vm->compiler.scope = scope;
 
-    MacroFn *pm = vm->compiler.macro_fns;
+    MacroFn *pm = vm->compiler.comptime.macro_fns;
     while (pm && strcmp(pm->name, reg->fn_name))
         pm = pm->next;
     if (!pm || !pm->is_compiled)
@@ -4199,7 +4199,7 @@ static void comptime_execute_attribute(VirtualMachine *vm, MacroFn *pm,
 
     Node **saved_vararg_nodes       = cc_tooling(vm)->macro_vararg_nodes;
     char **saved_vararg_strs        = cc_tooling(vm)->macro_vararg_strs;
-    int    saved_vararg_count       = vm->compiler.macro_vararg_count;
+    int    saved_vararg_count       = vm->compiler.comptime.macro_vararg_count;
     bool   saved_vararg_string_mode = cc_tooling(vm)->macro_vararg_string_mode;
 
     if (pm->is_variadic) {
@@ -4213,12 +4213,12 @@ static void comptime_execute_attribute(VirtualMachine *vm, MacroFn *pm,
         }
         cc_tooling(vm)->macro_vararg_nodes       = var_nodes;
         cc_tooling(vm)->macro_vararg_strs        = NULL;
-        vm->compiler.macro_vararg_count       = var_count;
+        vm->compiler.comptime.macro_vararg_count       = var_count;
         cc_tooling(vm)->macro_vararg_string_mode = false;
     } else {
         cc_tooling(vm)->macro_vararg_nodes       = NULL;
         cc_tooling(vm)->macro_vararg_strs        = NULL;
-        vm->compiler.macro_vararg_count       = 0;
+        vm->compiler.comptime.macro_vararg_count       = 0;
         cc_tooling(vm)->macro_vararg_string_mode = false;
     }
 
@@ -4270,13 +4270,13 @@ static void comptime_execute_attribute(VirtualMachine *vm, MacroFn *pm,
 
     cc_tooling(vm)->macro_vararg_nodes       = saved_vararg_nodes;
     cc_tooling(vm)->macro_vararg_strs        = saved_vararg_strs;
-    vm->compiler.macro_vararg_count       = saved_vararg_count;
+    vm->compiler.comptime.macro_vararg_count       = saved_vararg_count;
     cc_tooling(vm)->macro_vararg_string_mode = saved_vararg_string_mode;
 }
 
 // Find macro function by name
 static MacroFn *find_macro_fn_by_name(VirtualMachine *vm, const char *name) {
-    for (MacroFn *pm = vm->compiler.macro_fns; pm; pm = pm->next) {
+    for (MacroFn *pm = vm->compiler.comptime.macro_fns; pm; pm = pm->next) {
         if (pm->is_macro_entry && strlen(pm->name) == strlen(name) &&
             strncmp(pm->name, name, strlen(name)) == 0)
             return pm;
@@ -4341,7 +4341,7 @@ Node *__builtin_macroexpand(Node *node) {
     VirtualMachine *vm = __builtin_current_vm;
     if (!vm || !node)
         return node;
-    int   limit   = vm->compiler.macro_recursion_limit;
+    int   limit   = vm->compiler.comptime.macro_recursion_limit;
     int   depth   = 0;
     Node *current = node;
     while (current && current->kind == ND_MACRO_CALL) {
@@ -4416,7 +4416,7 @@ static Node *transform_node(VirtualMachine *vm, Node *node, int depth,
             return node;
         }
 
-        int limit = vm->compiler.macro_recursion_limit;
+        int limit = vm->compiler.comptime.macro_recursion_limit;
         if (limit > 0 && depth >= limit) {
             error_tok(vm, node->tok,
                       "macro recursion limit exceeded while expanding "
@@ -4898,7 +4898,7 @@ static Token *synthesize_global_decl_tokens(VirtualMachine *vm, Obj *var) {
 static bool is_comptime_entry_call(VirtualMachine *vm, const Token *tok) {
     if (tok->kind != TK_IDENT || !tok->next || !equal(tok->next, "("))
         return false;
-    for (MacroFn *m = vm->compiler.macro_fns; m; m = m->next)
+    for (MacroFn *m = vm->compiler.comptime.macro_fns; m; m = m->next)
         if (m->is_macro_entry && strlen(m->name) == (size_t)tok->len &&
             !strncmp(m->name, tok->loc, (size_t)tok->len))
             return true;
@@ -4918,9 +4918,9 @@ Token *cc_find_comptime_call(VirtualMachine *vm, Token *from, Token *to) {
 static void drain_object(VirtualMachine *vm, Obj *o, Token *site) {
     cc_record_emit_object(vm, o);
     obj_fn_mut(vm, o)->gen_site  = site;
-    obj_fn_mut(vm, o)->gen_input = vm->compiler.cur_input;
-    o->next                      = vm->compiler.macro_globals;
-    vm->compiler.macro_globals   = o;
+    obj_fn_mut(vm, o)->gen_input = vm->compiler.comptime.cur_input;
+    o->next                      = vm->compiler.comptime.macro_globals;
+    vm->compiler.comptime.macro_globals   = o;
 }
 
 // Moves what has been declared since `stop` into macro_globals.
@@ -4950,7 +4950,7 @@ static void discard_generated(VirtualMachine *vm, Obj *stop, Token *site) {
 
 // Scan a single token stream for file-scope calls to non-inline macros,
 // execute them, collect generated definitions, and remove the call tokens.
-// Newly generated Obj definitions are drained into vm->compiler.macro_globals
+// Newly generated Obj definitions are drained into vm->compiler.comptime.macro_globals
 // immediately after each execution using a saved-next walk, so globals is
 // always restored to its pre-call state and no cycle can form.
 // The function an operator attribute at `attr` (the `operator` identifier)
@@ -4979,7 +4979,7 @@ static Token *operator_attr_function(Token *attr) {
 static void preregister_operator(VirtualMachine *vm, Token *attr) {
     Token *fn = operator_attr_function(attr);
     if (fn)
-        comptime_index_splice(vm, &vm->compiler.comptime_decl_index, fn->loc,
+        comptime_index_splice(vm, &vm->compiler.comptime.comptime_decl_index, fn->loc,
                               fn->len, 1u << CDK_PROTO);
 }
 
@@ -5025,14 +5025,14 @@ static void scan_and_execute_global_calls(VirtualMachine *vm,
             continue;
         }
 
-        if (vm->compiler.in_preparse_calls && brace_depth == 0 &&
+        if (vm->compiler.comptime.in_preparse_calls && brace_depth == 0 &&
             paren_depth == 0 && tok->kind == TK_IDENT && tok->len == 8 &&
             strncmp(tok->loc, "operator", 8) == 0 && tok->next &&
             equal(tok->next, "(") && prev && equal(prev, ":"))
             preregister_operator(vm, tok);
 
         // An operator bound to a comptime function applies from here too.
-        if (vm->compiler.in_preparse_calls && brace_depth == 0 &&
+        if (vm->compiler.comptime.in_preparse_calls && brace_depth == 0 &&
             paren_depth == 0 && cc_is_operator_bind(tok))
             cc_parse_operator_bind(vm, tok);
 
@@ -5042,7 +5042,7 @@ static void scan_and_execute_global_calls(VirtualMachine *vm,
             tok->kind == TK_IDENT && tok->next && equal(tok->next, "(")) {
             // Check if this identifier is a macro
             MacroFn *pm = NULL;
-            for (MacroFn *m = vm->compiler.macro_fns; m; m = m->next) {
+            for (MacroFn *m = vm->compiler.comptime.macro_fns; m; m = m->next) {
                 // At a REPL prompt `f();` is an expression unless `f` returns
                 // void; a loaded file or header keeps the file rules.
                 if (m->is_macro_entry &&
@@ -5172,29 +5172,29 @@ static void scan_and_execute_global_calls(VirtualMachine *vm,
                         Scope *scope_before   = vm->compiler.scope;
                         Scope *saved_scope_next =
                             scope_before ? scope_before->next : NULL;
-                        if (scope_before && vm->compiler.macro_context_scope)
+                        if (scope_before && vm->compiler.comptime.macro_context_scope)
                             scope_before->next =
-                                vm->compiler.macro_context_scope;
+                                vm->compiler.comptime.macro_context_scope;
 
                         Node **saved_vararg_nodes =
                             cc_tooling(vm)->macro_vararg_nodes;
                         char **saved_vararg_strs =
                             cc_tooling(vm)->macro_vararg_strs;
                         int saved_vararg_count =
-                            vm->compiler.macro_vararg_count;
+                            vm->compiler.comptime.macro_vararg_count;
                         bool saved_vararg_string_mode =
                             cc_tooling(vm)->macro_vararg_string_mode;
                         if (pm->is_variadic) {
                             cc_tooling(vm)->macro_vararg_nodes = NULL;
                             cc_tooling(vm)->macro_vararg_strs =
                                 arg_strs + pm->fixed_param_count;
-                            vm->compiler.macro_vararg_count =
+                            vm->compiler.comptime.macro_vararg_count =
                                 arg_count - pm->fixed_param_count;
                             cc_tooling(vm)->macro_vararg_string_mode = true;
                         } else {
                             cc_tooling(vm)->macro_vararg_nodes       = NULL;
                             cc_tooling(vm)->macro_vararg_strs        = NULL;
-                            vm->compiler.macro_vararg_count       = 0;
+                            vm->compiler.comptime.macro_vararg_count       = 0;
                             cc_tooling(vm)->macro_vararg_string_mode = true;
                         }
 
@@ -5216,7 +5216,7 @@ static void scan_and_execute_global_calls(VirtualMachine *vm,
                             saved_emit_recording;
                         cc_tooling(vm)->macro_vararg_nodes = saved_vararg_nodes;
                         cc_tooling(vm)->macro_vararg_strs  = saved_vararg_strs;
-                        vm->compiler.macro_vararg_count = saved_vararg_count;
+                        vm->compiler.comptime.macro_vararg_count = saved_vararg_count;
                         cc_tooling(vm)->macro_vararg_string_mode =
                             saved_vararg_string_mode;
                         if (scope_before)
@@ -5322,7 +5322,7 @@ void cc_ensure_preparse_seeds(VirtualMachine *vm, int count) {
 static PreparseSeed *generation_seed(VirtualMachine *vm) {
     return cc_tooling(vm)->session_seed
                ? cc_tooling(vm)->session_seed
-               : &cc_tooling(vm)->preparse_seeds[vm->compiler.cur_input];
+               : &cc_tooling(vm)->preparse_seeds[vm->compiler.comptime.cur_input];
 }
 
 // Brackets one run of a syntax macro or reader, whose AST builders declare in
@@ -5334,11 +5334,11 @@ void cc_generation_begin(VirtualMachine *vm, CcGeneration *g) {
                         .recording = cc_tooling(vm)->macro_emit_recording};
     vm->compiler.scope                = seed->scope;
     vm->compiler.runtime_file_scope   = seed->scope;
-    vm->compiler.in_preparse_calls    = true;
+    vm->compiler.comptime.in_preparse_calls    = true;
     cc_tooling(vm)->macro_emit_recording = true;
-    if (vm->compiler.macro_context_scope &&
-        vm->compiler.macro_context_scope != cc_tooling(vm)->preparse_root)
-        seed->scope->next = vm->compiler.macro_context_scope;
+    if (vm->compiler.comptime.macro_context_scope &&
+        vm->compiler.comptime.macro_context_scope != cc_tooling(vm)->preparse_root)
+        seed->scope->next = vm->compiler.comptime.macro_context_scope;
 }
 
 // Returns the declarations of what the run defined, in the order it did, as a
@@ -5350,7 +5350,7 @@ Token *cc_generation_end(VirtualMachine *vm, const CcGeneration *g,
     // The declarations name types by what the input's scope knows them as.
     vm->compiler.scope                = seed->scope;
     vm->compiler.runtime_file_scope   = NULL;
-    vm->compiler.in_preparse_calls    = false;
+    vm->compiler.comptime.in_preparse_calls    = false;
     cc_tooling(vm)->macro_emit_recording = g->recording;
 
     Token *decls = NULL;
@@ -5397,7 +5397,7 @@ static void prepend_generated_decls(VirtualMachine *vm, Obj *generated,
 // untouched. cur_input stays on the file for the parse that follows.
 Obj *cc_run_file_scope_calls(VirtualMachine *vm, const char *path,
                              Token **tok) {
-    if (cc_tooling(vm)->no_comptime || !vm->compiler.macro_fns)
+    if (cc_tooling(vm)->no_comptime || !vm->compiler.comptime.macro_fns)
         return NULL;
     if (!cc_tooling(vm)->macro_prog)
         error("comptime functions are not compiled in this session");
@@ -5407,15 +5407,15 @@ Obj *cc_run_file_scope_calls(VirtualMachine *vm, const char *path,
     Scope *scope = vm->compiler.scope;
     Scope *temp                   = new_scope(vm);
     temp->next                    = scope;
-    Obj       *saved_globals_list = vm->compiler.macro_globals;
+    Obj       *saved_globals_list = vm->compiler.comptime.macro_globals;
     Node     **saved_nodes        = cc_tooling(vm)->macro_vararg_nodes;
     char     **saved_strs         = cc_tooling(vm)->macro_vararg_strs;
-    int        saved_count        = vm->compiler.macro_vararg_count;
+    int        saved_count        = vm->compiler.comptime.macro_vararg_count;
     bool       saved_string_mode  = cc_tooling(vm)->macro_vararg_string_mode;
     bool       saved_recording    = cc_tooling(vm)->macro_emit_recording;
     Obj       *saved_fn           = vm->compiler.current_fn;
     Obj       *saved_locals       = vm->compiler.locals;
-    bool       saved_preparse     = vm->compiler.in_preparse_calls;
+    bool       saved_preparse     = vm->compiler.comptime.in_preparse_calls;
     Scope     *saved_file_scope   = vm->compiler.runtime_file_scope;
     bool       saved_redefine     = vm->compiler.allow_fn_redefinition;
     ComptimeIndex live_index      = index_reloaded_file(vm, path, *tok, false);
@@ -5434,24 +5434,24 @@ Obj *cc_run_file_scope_calls(VirtualMachine *vm, const char *path,
     if (setjmp(jb) == 0) {
         session_comptime_ready(vm);
         cc_tooling(vm)->in_macro_expansion      = true;
-        vm->compiler.macro_globals           = NULL;
+        vm->compiler.comptime.macro_globals           = NULL;
         vm->compiler.scope                   = temp;
         cc_tooling(vm)->reload_file_scope_calls = true;
-        vm->compiler.in_preparse_calls       = true;
+        vm->compiler.comptime.in_preparse_calls       = true;
         vm->compiler.runtime_file_scope      = temp;
         // A definition the calls quote meets the one it is about to replace.
         vm->compiler.allow_fn_redefinition = true;
         scan_and_execute_global_calls(vm, tok);
         vm->compiler.allow_fn_redefinition = saved_redefine;
-        vm->compiler.in_preparse_calls       = saved_preparse;
+        vm->compiler.comptime.in_preparse_calls       = saved_preparse;
         vm->compiler.runtime_file_scope      = saved_file_scope;
         put_comptime_index(vm, live_index);
         cc_tooling(vm)->reload_file_scope_calls = false;
         vm->compiler.scope                   = scope;
         hashmap_deinit_borrowed(&temp->var_map);
         hashmap_deinit_borrowed(&temp->tag_map);
-        Obj *generated                      = vm->compiler.macro_globals;
-        vm->compiler.macro_globals          = saved_globals_list;
+        Obj *generated                      = vm->compiler.comptime.macro_globals;
+        vm->compiler.comptime.macro_globals          = saved_globals_list;
         cc_tooling(vm)->in_macro_expansion     = false;
         vm->compiler.current_fn             = saved_fn;
         vm->compiler.locals                 = saved_locals;
@@ -5464,10 +5464,10 @@ Obj *cc_run_file_scope_calls(VirtualMachine *vm, const char *path,
     vm->compiler.scope = scope;
     hashmap_deinit_borrowed(&temp->var_map);
     hashmap_deinit_borrowed(&temp->tag_map);
-    vm->compiler.macro_globals            = saved_globals_list;
+    vm->compiler.comptime.macro_globals            = saved_globals_list;
     cc_tooling(vm)->macro_vararg_nodes       = saved_nodes;
     cc_tooling(vm)->macro_vararg_strs        = saved_strs;
-    vm->compiler.macro_vararg_count       = saved_count;
+    vm->compiler.comptime.macro_vararg_count       = saved_count;
     cc_tooling(vm)->macro_vararg_string_mode = saved_string_mode;
     cc_tooling(vm)->macro_emit_recording     = saved_recording;
     vm->compiler.current_fn               = saved_fn;
@@ -5476,7 +5476,7 @@ Obj *cc_run_file_scope_calls(VirtualMachine *vm, const char *path,
     vm->compiler.allow_fn_redefinition    = saved_redefine;
     cc_tooling(vm)->in_macro_expansion       = false;
     cc_tooling(vm)->reload_file_scope_calls  = false;
-    vm->compiler.in_preparse_calls        = saved_preparse;
+    vm->compiler.comptime.in_preparse_calls        = saved_preparse;
     vm->compiler.runtime_file_scope       = saved_file_scope;
     put_comptime_index(vm, live_index);
     cc_parse_transient_restore(vm, &saved_transient);
@@ -5495,15 +5495,15 @@ Obj *cc_session_expand_syntax(VirtualMachine *vm, const char *path, int input,
     Scope           *scope           = vm->compiler.scope;
     Scope           *temp            = new_scope(vm);
     PreparseSeed     seed            = {.scope = temp};
-    Obj             *saved_globals   = vm->compiler.macro_globals;
+    Obj             *saved_globals   = vm->compiler.comptime.macro_globals;
     Scope           *saved_root      = cc_tooling(vm)->preparse_root;
     jmp_buf          jb;
     jmp_buf         *saved_jb        = vm->error_jmp_buf;
     CcParseTransient saved_transient = cc_parse_transient_save(vm);
     ComptimeIndex    live_index = index_reloaded_file(vm, path, *tok, false);
     temp->next                  = scope;
-    vm->compiler.cur_input      = input;
-    vm->compiler.macro_globals  = NULL;
+    vm->compiler.comptime.cur_input      = input;
+    vm->compiler.comptime.macro_globals  = NULL;
     cc_tooling(vm)->preparse_root  = scope;
     cc_tooling(vm)->session_seed   = &seed;
     vm->error_jmp_buf           = &jb;
@@ -5514,13 +5514,13 @@ Obj *cc_session_expand_syntax(VirtualMachine *vm, const char *path, int input,
     } else {
         failed = true;
     }
-    Obj *generated              = vm->compiler.macro_globals;
+    Obj *generated              = vm->compiler.comptime.macro_globals;
     vm->error_jmp_buf           = saved_jb;
     cc_tooling(vm)->session_seed   = NULL;
     cc_tooling(vm)->preparse_root  = saved_root;
-    vm->compiler.macro_globals  = saved_globals;
+    vm->compiler.comptime.macro_globals  = saved_globals;
     vm->compiler.scope          = scope;
-    vm->compiler.cur_input      = input;
+    vm->compiler.comptime.cur_input      = input;
     put_comptime_index(vm, live_index);
     hashmap_deinit_borrowed(&temp->var_map);
     hashmap_deinit_borrowed(&temp->tag_map);
@@ -5541,13 +5541,13 @@ PreparseSeed *cc_preparse_seed(VirtualMachine *vm, int fi) {
 //   1. Scan the preprocessed token stream for zero-arg calls to non-inline
 //      macros at file scope (brace depth 0, paren depth 0).
 //   2. Execute the macro (it calls __builtin_ast_function etc.).
-//   3. Drain newly-added Objs into vm->compiler.macro_globals immediately
+//   3. Drain newly-added Objs into vm->compiler.comptime.macro_globals immediately
 //      (safe saved-next walk; globals is restored to its pre-call state).
 //   4. Remove the call tokens so the parser never sees them.
 //   5. Synthesize forward-declaration token streams for each generated
 //      function/global and prepend them to every input_tokens[i].
 //
-// After this runs, vm->compiler.macro_globals contains the generated
+// After this runs, vm->compiler.comptime.macro_globals contains the generated
 // definitions. main.c appends them to the merged program before codegen.
 void cc_execute_inline_macros(VirtualMachine *vm, Token **input_tokens,
                               int count) {
@@ -5564,7 +5564,7 @@ void cc_execute_inline_macros(VirtualMachine *vm, Token **input_tokens,
         cc_expand_syntax_macros(vm, input_tokens, count);
     }
 
-    if (!vm->compiler.macro_fns) {
+    if (!vm->compiler.comptime.macro_fns) {
         for (int fi = 0; fi < count; fi++)
             if (input_tokens[fi])
                 scan_and_execute_global_calls(vm, &input_tokens[fi]);
@@ -5605,7 +5605,7 @@ void cc_execute_inline_macros(VirtualMachine *vm, Token **input_tokens,
                 in_init = true;
             if (bd == 0 && pd == 0 && !in_init && t->kind == TK_IDENT &&
                 t->next && equal(t->next, "(")) {
-                for (MacroFn *m = vm->compiler.macro_fns; m; m = m->next) {
+                for (MacroFn *m = vm->compiler.comptime.macro_fns; m; m = m->next) {
                     if (m->is_macro_entry && strlen(m->name) == t->len &&
                         strncmp(m->name, t->loc, t->len) == 0) {
                         // Check for ';' after matching ')'
@@ -5668,20 +5668,20 @@ void cc_execute_inline_macros(VirtualMachine *vm, Token **input_tokens,
     // of the others. The parse of that input adopts the scope.
     cc_ensure_preparse_seeds(vm, count);
     Scope *root                    = cc_tooling(vm)->preparse_root;
-    vm->compiler.in_preparse_calls = true;
+    vm->compiler.comptime.in_preparse_calls = true;
     for (int fi = 0; fi < count; fi++) {
         if (!input_tokens[fi])
             continue;
         PreparseSeed *seed = &cc_tooling(vm)->preparse_seeds[fi];
         vm->compiler.scope              = seed->scope;
         vm->compiler.runtime_file_scope = seed->scope;
-        vm->compiler.cur_input          = fi;
-        Obj *generated_before           = vm->compiler.macro_globals;
+        vm->compiler.comptime.cur_input          = fi;
+        Obj *generated_before           = vm->compiler.comptime.macro_globals;
         scan_and_execute_global_calls(vm, &input_tokens[fi]);
-        prepend_generated_decls(vm, vm->compiler.macro_globals,
+        prepend_generated_decls(vm, vm->compiler.comptime.macro_globals,
                                 generated_before, &input_tokens[fi], 1);
     }
-    vm->compiler.in_preparse_calls  = false;
+    vm->compiler.comptime.in_preparse_calls  = false;
     vm->compiler.runtime_file_scope = NULL;
     vm->compiler.scope              = root;
 
@@ -5897,7 +5897,7 @@ static void expand_macros(VirtualMachine *vm, Obj *prog) {
         return;
 
     // If no macro functions were captured, nothing to do
-    if (!vm->compiler.macro_fns)
+    if (!vm->compiler.comptime.macro_fns)
         return;
 
     if (vm->debug_vm)
@@ -5982,11 +5982,11 @@ static void expand_macros(VirtualMachine *vm, Obj *prog) {
     // cc_expand_macros runs at most once per vm (true of every current
     // caller, main.c and fuzzing.c, and enforced indirectly by the
     // macro_fns-empty early return above).
-    if (vm->compiler.comptime_vars) {
+    if (vm->compiler.comptime.comptime_vars) {
         Obj *tail = prog;
         while (tail->next)
             tail = tail->next;
-        for (ComptimeVar *cv = vm->compiler.comptime_vars; cv; cv = cv->next) {
+        for (ComptimeVar *cv = vm->compiler.comptime.comptime_vars; cv; cv = cv->next) {
             Obj *obj = cv->ptr_obj;
             if (!obj || obj->next)
                 continue;

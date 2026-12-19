@@ -1256,7 +1256,7 @@ static void reject_wrong_handle(VirtualMachine *vm, Node *expr, Type *to,
                                 Token *tok) {
     Type  *from = expr->ty;
     Token *at   = expr->tok ? expr->tok : tok;
-    if (!vm->compiler.in_macro_mode || is_dependent(from))
+    if (!vm->compiler.comptime.in_macro_mode || is_dependent(from))
         return;
     const char *src = handle_of(from);
     const char *dst = handle_of(to);

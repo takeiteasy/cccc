@@ -67,7 +67,7 @@ static noreturn void builtin_error(VirtualMachine *vm, const char *fmt, ...) {
     va_start(ap, fmt);
     vsnprintf(buf, sizeof(buf), fmt, ap);
     va_end(ap);
-    if (vm && vm->compiler.macro_call_tok)
+    if (vm && vm->compiler.comptime.macro_call_tok)
         error_tok(vm, cc_comptime_site_tok(vm), "%s", buf);
     error("%s", buf);
 }
@@ -76,7 +76,7 @@ static noreturn void builtin_error(VirtualMachine *vm, const char *fmt, ...) {
 // list; later compiler walks loop or recurse forever on such a cycle.
 static noreturn void reflect_link_error_at(VirtualMachine *vm, Token *fallback,
                                            const char *msg) {
-    Token *tok = vm->compiler.macro_call_tok ? cc_comptime_site_tok(vm)
+    Token *tok = vm->compiler.comptime.macro_call_tok ? cc_comptime_site_tok(vm)
                                              : fallback;
     if (tok)
         error_tok(vm, tok, "%s", msg);
@@ -239,7 +239,7 @@ const char *__builtin_plugin_option(const char *key) {
 CC_BUILTIN(__builtin_ast_current_token, 0);
 Token *__builtin_ast_current_token(void) {
     VirtualMachine *vm = __builtin_current_vm;
-    return vm ? cc_one_token_list(vm, vm->compiler.macro_call_tok) : NULL;
+    return vm ? cc_one_token_list(vm, vm->compiler.comptime.macro_call_tok) : NULL;
 }
 
 CC_BUILTIN(__builtin_ast_synthetic_token, 1);
@@ -267,7 +267,7 @@ Token *__builtin_ast_synthetic_token(const char *label) {
     // stamp the live expansion chain so a diagnostic against this
     // synthetic token (which otherwise carries no source position at all)
     // still gets an "in expansion of ..." backtrace.
-    tok_rare_mut(vm, tok)->expansion = vm->compiler.expansion_stack;
+    tok_rare_mut(vm, tok)->expansion = vm->compiler.comptime.expansion_stack;
     return cc_one_token_list(vm, tok);
 }
 
@@ -1003,7 +1003,7 @@ static bool generated_for_other_input(VirtualMachine *vm, const Obj *obj);
 // `index`th one, and sets *seen to the number passed.
 static Obj *walk_globals(VirtualMachine *vm, const char *name, int index,
                          int *seen) {
-    Obj *lists[] = {vm->compiler.globals, vm->compiler.macro_globals};
+    Obj *lists[] = {vm->compiler.globals, vm->compiler.comptime.macro_globals};
     Obj *found   = NULL;
     int  count   = 0;
     for (int i = 0; i < 2 && !found; i++) {
@@ -1791,7 +1791,7 @@ static Node *alloc_node(VirtualMachine *vm, NodeKind kind) {
     Node *node = arena_alloc(&vm->compiler.parser_arena, sizeof(Node));
     memset(node, 0, sizeof(Node));
     node->kind = kind;
-    node->tok  = vm ? vm->compiler.macro_call_tok : NULL;
+    node->tok  = vm ? vm->compiler.comptime.macro_call_tok : NULL;
     return node;
 }
 
@@ -1986,7 +1986,7 @@ static Node *scope_ref(VirtualMachine *vm, const char *name, size_t name_len) {
                         var->is_macro_program_global) {
                         if (var->is_definition)
                             continue;
-                        if (vm->compiler.in_preparse_calls &&
+                        if (vm->compiler.comptime.in_preparse_calls &&
                             vm->compiler.runtime_file_scope)
                             var = cc_declare_runtime_extern(vm, var);
                     }
@@ -2063,7 +2063,7 @@ Node *__builtin_ast_var_ref(const char *name) {
     if (n)
         return n;
 
-    if (vm->compiler.in_preparse_calls && vm->compiler.macro_call_tok &&
+    if (vm->compiler.comptime.in_preparse_calls && vm->compiler.comptime.macro_call_tok &&
         cc_comptime_names_internal_object(vm, name))
         error_tok(vm, cc_comptime_site_tok(vm),
                   "MakeVarRef: '%s' is static or constexpr in another input",
@@ -2503,7 +2503,7 @@ Node *__builtin_ast_funcall(Node *callee, Node **args, int n) {
     // another list holds it.
     reflect_check_no_null(vm, args, n, "MakeFuncCall: argument");
     Token *tok =
-        vm->compiler.macro_call_tok ? vm->compiler.macro_call_tok : callee->tok;
+        vm->compiler.comptime.macro_call_tok ? vm->compiler.comptime.macro_call_tok : callee->tok;
     CallCheck cc;
     call_check_begin(&cc, ty);
     Node  head = {};
@@ -2811,7 +2811,7 @@ Node *__builtin_ast_compound_literal(Type *ty, Node **inits, int n) {
         return NULL;
     reflect_require(vm, ty, "CompoundLiteral: type");
     reflect_check_no_null(vm, inits, n, "CompoundLiteral: initializer");
-    Token *tok = vm->compiler.macro_call_tok;
+    Token *tok = vm->compiler.comptime.macro_call_tok;
     Obj   *fn  = vm->compiler.current_fn;
     if (!fn)
         return make_gvar_compound_literal(vm, ty, inits, n);
@@ -3064,7 +3064,7 @@ static bool superseded_by_reload(VirtualMachine *vm, const Obj *obj) {
 // linker rejects a clash between external ones, and a static is private.
 static bool generated_for_other_input(VirtualMachine *vm, const Obj *obj) {
     return obj_fn(obj)->gen_site &&
-           obj_fn(obj)->gen_input != vm->compiler.cur_input;
+           obj_fn(obj)->gen_input != vm->compiler.comptime.cur_input;
 }
 
 CC_BUILTIN(__builtin_ast_function, 2);
@@ -3079,7 +3079,7 @@ Obj *__builtin_ast_function(const char *name, Type *return_type) {
     size_t name_len = strlen(name);
     Obj   *existing = NULL;
 
-    Obj   *lists[]  = {vm->compiler.globals, vm->compiler.macro_globals};
+    Obj   *lists[]  = {vm->compiler.globals, vm->compiler.comptime.macro_globals};
     for (int i = 0; i < 2 && !existing; i++) {
         for (Obj *obj = lists[i]; obj; obj = obj->next) {
             if (i == 0 && superseded_by_reload(vm, obj))
@@ -3584,7 +3584,7 @@ Obj *__builtin_ast_function_prototype(const char *name, Type *return_type) {
     size_t name_len = strlen(name);
 
     // If a forward-declaration or prototype already exists, return it.
-    Obj *lists[] = {vm->compiler.globals, vm->compiler.macro_globals};
+    Obj *lists[] = {vm->compiler.globals, vm->compiler.comptime.macro_globals};
     for (int i = 0; i < 2; i++) {
         for (Obj *obj = lists[i]; obj; obj = obj->next) {
             if (i == 1 && generated_for_other_input(vm, obj))
@@ -3627,7 +3627,7 @@ void __builtin_ast_add_attribute(Obj *fn, const char *attr_text) {
         return;
     reflect_require(vm, fn, "AddAttribute: function");
     reflect_require(vm, attr_text, "AddAttribute: attribute text");
-    cc_apply_attr_to_fn(vm, fn, attr_text, vm->compiler.macro_call_tok);
+    cc_apply_attr_to_fn(vm, fn, attr_text, vm->compiler.comptime.macro_call_tok);
 }
 
 // ============================================================================
@@ -3648,7 +3648,7 @@ Obj *__builtin_ast_global_var(const char *name, Type *ty) {
     size_t name_len = strlen(name);
 
     // An earlier call of this input already drained its globals.
-    for (Obj *obj = vm->compiler.macro_globals; obj; obj = obj->next) {
+    for (Obj *obj = vm->compiler.comptime.macro_globals; obj; obj = obj->next) {
         if (!obj->is_function && obj->is_definition &&
             !generated_for_other_input(vm, obj) && !strcmp(obj->name, name))
             builtin_error(vm, "expected unique generated global name, got existing "
@@ -3874,7 +3874,7 @@ Node *__builtin_ast_loop_set_body(Node *loop, Node *body) {
 // True when a macro-generated definition named `name` already exists, so a
 // generator can publish once per element type and ignore repeat calls.
 static bool generated_fn_defined(VirtualMachine *vm, const char *name) {
-    Obj *lists[] = {vm->compiler.globals, vm->compiler.macro_globals};
+    Obj *lists[] = {vm->compiler.globals, vm->compiler.comptime.macro_globals};
     for (int i = 0; i < 2; i++)
         for (Obj *obj = lists[i]; obj; obj = obj->next)
             if (obj->is_function && obj->is_definition &&
@@ -5092,8 +5092,8 @@ static Node *quote_core(VirtualMachine *vm, const char *tmpl, Node **nodes,
     // before this call -- forcing in_macro_mode itself was tried first and
     // broke exactly that case (a comptime-to-comptime call written inside a
     // quoted template).
-    bool saved_splice_active            = vm->compiler.comptime_splice_active;
-    vm->compiler.comptime_splice_active = true;
+    bool saved_splice_active            = vm->compiler.comptime.comptime_splice_active;
+    vm->compiler.comptime.comptime_splice_active = true;
 
     // Template labels/gotos are hygienic: they must be resolved against each
     // other here, not leak onto whichever function's goto/label worklists
@@ -5118,7 +5118,7 @@ static Node *quote_core(VirtualMachine *vm, const char *tmpl, Node **nodes,
     } else {
         result = cc_parse_expr(vm, &rest, toks);
     }
-    vm->compiler.comptime_splice_active = saved_splice_active;
+    vm->compiler.comptime.comptime_splice_active = saved_splice_active;
     vm->compiler.cur_cleanup_chain      = saved_clean_chain;
     vm->compiler.cleanup_scope_depth    = saved_clean_depth;
 
@@ -6064,7 +6064,7 @@ Type *__builtin_ast_make_typedef(const char *name, Type *underlying) {
 
 static ComptimeVar *find_comptime_var(VirtualMachine *vm, const char *name) {
     size_t len = strlen(name);
-    for (ComptimeVar *cv = vm->compiler.comptime_vars; cv; cv = cv->next) {
+    for (ComptimeVar *cv = vm->compiler.comptime.comptime_vars; cv; cv = cv->next) {
         if (strlen(cv->name) == len && strncmp(cv->name, name, len) == 0)
             return cv;
     }

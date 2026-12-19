@@ -441,7 +441,7 @@ static FpWidth fpclass_width(Node *arg) {
 static Obj *fpclass_function(VirtualMachine *vm, FpClass row, FpWidth width) {
     char *name = arena_format(vm, "__cccc_%s_%c", fpclass_builtin_name(row),
                               "fdl"[width]);
-    Scope *file = vm->compiler.in_macro_mode ? vm->compiler.macro_file_scope
+    Scope *file = vm->compiler.comptime.in_macro_mode ? vm->compiler.comptime.macro_file_scope
                                              : vm->compiler.runtime_file_scope;
     if (!file)
         file = vm->compiler.scope;
@@ -3398,7 +3398,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         // The ^^symbol reflection path (cc_reflect_name()) is deliberately exempt:
         // reaching into the runtime Obj table for its address is that path's
         // entire purpose.
-        if (vm->compiler.in_macro_mode && sc && sc->var && !sc->var->is_local &&
+        if (vm->compiler.comptime.in_macro_mode && sc && sc->var && !sc->var->is_local &&
             !sc->var->is_function) {
             bool in_macro_program = false;
             for (Obj *o = vm->compiler.globals; o; o = o->next) {
@@ -3427,7 +3427,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         // actual global, with no diagnostic at all. Hide it; before the parse
         // the lookup below declares the runtime global instead.
         bool hid_macro_program_global = false;
-        if (!vm->compiler.in_macro_mode && sc && sc->var &&
+        if (!vm->compiler.comptime.in_macro_mode && sc && sc->var &&
             !sc->var->is_local && !sc->var->is_function &&
             sc->var->is_macro_program_global && sc->var->is_definition) {
             // only hide a global the comptime program actually
@@ -3445,7 +3445,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
 
         // A call to a comptime function written in generated code is a macro
         // call, not a call of the comptime program's copy of the function.
-        if (!vm->compiler.in_macro_mode && sc && sc->var &&
+        if (!vm->compiler.comptime.in_macro_mode && sc && sc->var &&
             sc->var->is_function && sc->var->is_macro_program_global &&
             equal(tok->next, "(") && find_macro_fn(vm, tok))
             sc = NULL;
@@ -3453,7 +3453,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         // A declaration-only extern of the comptime program has no storage:
         // code generated before the parse needs a declaration in the runtime
         // unit, which the linker ties to the definition.
-        if (!vm->compiler.in_macro_mode && vm->compiler.in_preparse_calls &&
+        if (!vm->compiler.comptime.in_macro_mode && vm->compiler.comptime.in_preparse_calls &&
             vm->compiler.runtime_file_scope && sc && sc->var &&
             !sc->var->is_local && !sc->var->is_function &&
             sc->var->is_macro_program_global && !sc->var->is_definition)
@@ -3472,8 +3472,8 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         // -- needs no re-check: it is by construction part of
         // "in_macro_program".
         if (!sc &&
-            (vm->compiler.in_macro_mode ||
-             vm->compiler.comptime_splice_active) &&
+            (vm->compiler.comptime.in_macro_mode ||
+             vm->compiler.comptime.comptime_splice_active) &&
             cc_comptime_resolve_var(vm, tok))
             sc = find_var(vm, tok);
 
@@ -3560,7 +3560,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         // Check if this is a macro call. When parsing macro bytecode itself,
         // keep calls as ordinary C function calls so macros can call each
         // other directly.
-        if (!vm->compiler.in_macro_mode && equal(tok->next, "(")) {
+        if (!vm->compiler.comptime.in_macro_mode && equal(tok->next, "(")) {
             MacroFn *pm = find_macro_fn(vm, tok);
             if (pm) {
                 // Create ND_MACRO_CALL node
@@ -3653,7 +3653,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         }
 
         char *msg;
-        if (vm->compiler.in_macro_mode &&
+        if (vm->compiler.comptime.in_macro_mode &&
             cc_is_dropped_comptime_global(vm, tok->loc, tok->len)) {
             // an initialized global that the demand-driven declaration
             // index (src/cccc/macros.c) declined to splice in -- either

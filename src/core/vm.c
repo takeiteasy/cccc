@@ -1218,7 +1218,7 @@ void cc_init(VirtualMachine *vm, uint32_t flags) {
     // can_emit_tail_call().
     vm->compiler.tail_calls            = true;
 
-    vm->compiler.macro_recursion_limit = 256;
+    vm->compiler.comptime.macro_recursion_limit = 256;
     vm->compiler.warnings              = CCCC_WARN_ON_BY_DEFAULT;
     vm->compiler.warning_errors        = CCCC_WARN_ERROR_BY_DEFAULT;
     vm->compiler.warning_no_errors     = 0;
@@ -1679,9 +1679,9 @@ void cc_destroy(VirtualMachine *vm) {
     // so it doesn't leak.  All normal return paths clear has_macro_snapshot
     // before calling hashmap_restore, so this branch is only reached on the
     // longjmp error path.
-    if (vm->compiler.has_macro_snapshot) {
-        hashmap_deinit(&vm->compiler.macro_snapshot_backup);
-        vm->compiler.has_macro_snapshot = false;
+    if (vm->compiler.comptime.has_macro_snapshot) {
+        hashmap_deinit(&vm->compiler.comptime.macro_snapshot_backup);
+        vm->compiler.comptime.has_macro_snapshot = false;
     }
 
     // Before threads: a library thread may still be running a callback.
@@ -1796,8 +1796,8 @@ void cc_destroy(VirtualMachine *vm) {
     free(vm->compiler.gcc_opts_stack);
 
     // Free comptime/emit context stack
-    if (vm->compiler.ctx_stack)
-        free(vm->compiler.ctx_stack);
+    if (vm->compiler.comptime.ctx_stack)
+        free(vm->compiler.comptime.ctx_stack);
 
     // Free suite stack and any unconsumed current_suite (e.g. after longjmp)
     if (vm->compiler.current_suite)
@@ -1806,8 +1806,8 @@ void cc_destroy(VirtualMachine *vm) {
         free(vm->compiler.suite_len_stack);
 
     // Free macro-scope snapshot stack
-    if (vm->compiler.macro_scope_stack)
-        free(vm->compiler.macro_scope_stack);
+    if (vm->compiler.comptime.macro_scope_stack)
+        free(vm->compiler.comptime.macro_scope_stack);
 
     // Free pragma_once HashMap
     hashmap_deinit(&vm->compiler.pragma_once);
@@ -1966,15 +1966,15 @@ void cc_destroy(VirtualMachine *vm) {
     hashmap_deinit(&c->captured_include_targets);
     hashmap_deinit(&c->canon_path_memo);
     hashmap_deinit(&c->emit_include_paths);
-    hashmap_deinit(&c->comptime_decl_index);
-    hashmap_deinit(&c->comptime_tag_index);
-    hashmap_deinit_borrowed(&c->comptime_decl_ends);
+    hashmap_deinit(&c->comptime.comptime_decl_index);
+    hashmap_deinit(&c->comptime.comptime_tag_index);
+    hashmap_deinit_borrowed(&c->comptime.comptime_decl_ends);
     hashmap_deinit(&c->spliced_aggs);
     for (FileAsmRecord *a = c->file_asms, *next; a; a = next) {
         next = a->next;
         free(a);
     }
-    for (ComptimeDeclRecord *d = c->comptime_decls, *next; d; d = next) {
+    for (ComptimeDeclRecord *d = c->comptime.comptime_decls, *next; d; d = next) {
         next = d->next;
         free(d->name);
         free(d);
@@ -2019,9 +2019,9 @@ void cc_destroy(VirtualMachine *vm) {
     // into the scope chain during macro execution.  After cc_expand_macros
     // restores scope_before->next it is no longer reachable from the head of
     // the chain, so the main loop above misses it.
-    if (vm->compiler.macro_context_scope) {
-        hashmap_deinit_borrowed(&vm->compiler.macro_context_scope->var_map);
-        hashmap_deinit_borrowed(&vm->compiler.macro_context_scope->tag_map);
+    if (vm->compiler.comptime.macro_context_scope) {
+        hashmap_deinit_borrowed(&vm->compiler.comptime.macro_context_scope->var_map);
+        hashmap_deinit_borrowed(&vm->compiler.comptime.macro_context_scope->tag_map);
     }
 
     // Free test function records (test_fns linked list)
@@ -2708,7 +2708,7 @@ int cc_run_comptime(VirtualMachine *vm, Pc entry, CcRunSetup setup,
     vm->current_tls_seg      = vm->ct_tls_seg;
     vm->current_tls_size     = vm->ct_tls_live_size;
 
-    bool          live             = vm->compiler.comptime_on_live_stack;
+    bool          live             = vm->compiler.comptime.comptime_on_live_stack;
     LiveStackSave live_save;
     if (live)
         live_stack_enter(vm, &live_save);

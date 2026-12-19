@@ -794,7 +794,7 @@ static Type *func_params(VirtualMachine *vm, Token **rest, Token *tok,
         if (equal(tok, "...")) {
             if (cur == &head && vm->compiler.c_std < CCCC_STD_C23 &&
                 !vm->compiler.in_type_lookahead &&
-                !vm->compiler.in_macro_mode) {
+                !vm->compiler.comptime.in_macro_mode) {
                 error_tok(vm, tok,
                           "ISO C requires a named parameter before '...'");
             }
@@ -1697,7 +1697,7 @@ static Type *install_tag_definition(VirtualMachine *vm, Token *tag, Type *ty,
 // declaration (the same `{` token) installs that Type instead of a second one,
 // so an instance the call made over it is the file's own.
 static Type *spliced_aggregate(VirtualMachine *vm, Token *body, TypeKind kind) {
-    if (!body || vm->compiler.in_index_splice || vm->compiler.in_macro_mode ||
+    if (!body || vm->compiler.comptime.in_index_splice || vm->compiler.comptime.in_macro_mode ||
         !vm->compiler.spliced_aggs.capacity)
         return NULL;
     Type *ty = hashmap_get_int(&vm->compiler.spliced_aggs, (long long)body);
@@ -1727,7 +1727,7 @@ static Type *install_body_tag(VirtualMachine *vm, Token *body, Token *tag,
             : install_tag_definition(
                   vm, tag, spliced && !in_scope ? spliced : ty, kind_name);
     complete_type_copies(vm, result);
-    if (body && body->origin && vm->compiler.in_index_splice)
+    if (body && body->origin && vm->compiler.comptime.in_index_splice)
         hashmap_put_int(&vm->compiler.spliced_aggs, (long long)body->origin,
                         result);
     return result;
@@ -1741,8 +1741,8 @@ static Type *install_body_tag(VirtualMachine *vm, Token *body, Token *tag,
 // C23: optional ": integer-type" specifies the underlying type.
 // C23: "enum tag : underlying-type ;" is a forward declaration (complete type).
 static void mark_block_scope(VirtualMachine *vm, Type *ty) {
-    Scope *file_scope = vm->compiler.in_macro_mode
-                            ? vm->compiler.macro_file_scope
+    Scope *file_scope = vm->compiler.comptime.in_macro_mode
+                            ? vm->compiler.comptime.macro_file_scope
                             : vm->compiler.runtime_file_scope;
     if (!vm->compiler.scope->next || vm->compiler.scope == file_scope)
         return;

@@ -372,7 +372,7 @@ void warn_if_shadowing(VirtualMachine *vm, Token *tok) {
 
 // Find a macro function by name
 MacroFn *find_macro_fn(VirtualMachine *vm, Token *tok) {
-    for (MacroFn *pm = vm->compiler.macro_fns; pm; pm = pm->next) {
+    for (MacroFn *pm = vm->compiler.comptime.macro_fns; pm; pm = pm->next) {
         if (pm->is_macro_entry && strlen(pm->name) == tok->len &&
             strncmp(pm->name, tok->loc, tok->len) == 0) {
             return pm;
@@ -382,12 +382,12 @@ MacroFn *find_macro_fn(VirtualMachine *vm, Token *tok) {
 }
 
 MacroFn *find_attribute_macro(VirtualMachine *vm, Token *ns, Token *name) {
-    if (vm->compiler.in_macro_mode || !ns)
+    if (vm->compiler.comptime.in_macro_mode || !ns)
         return NULL;
     if (name->kind != TK_IDENT && name->kind != TK_KEYWORD)
         return NULL;
     bool cccc = equal(ns, "cccc");
-    for (MacroFn *pm = vm->compiler.macro_fns; pm; pm = pm->next) {
+    for (MacroFn *pm = vm->compiler.comptime.macro_fns; pm; pm = pm->next) {
         for (int i = 0; i < pm->attribute_names.len; i++) {
             const char *key = pm->attribute_names.data[i];
             if (!cccc) {
@@ -560,7 +560,7 @@ static void run_custom_attrs(VirtualMachine *vm, CustomAttrUse *attrs,
                              int param_index) {
     for (CustomAttrUse *use = attrs; use; use = use->next) {
         MacroFn *pm = NULL;
-        for (MacroFn *m = vm->compiler.macro_fns; m && !pm; m = m->next)
+        for (MacroFn *m = vm->compiler.comptime.macro_fns; m && !pm; m = m->next)
             for (int i = 0; i < m->attribute_names.len && !pm; i++)
                 if (!strcmp(m->attribute_names.data[i], use->name))
                     pm = m;
@@ -640,7 +640,7 @@ void queue_member_attrs(VirtualMachine *vm, Member *mem, Type *owner) {
 void run_pending_member_attrs(VirtualMachine *vm) {
     // A handler compiles the comptime program, whose own parse reaches this
     // again: only the outermost drain runs handlers.
-    if (vm->compiler.in_macro_mode || vm->compiler.draining_member_attrs)
+    if (vm->compiler.comptime.in_macro_mode || vm->compiler.draining_member_attrs)
         return;
     vm->compiler.draining_member_attrs = true;
     while (vm->compiler.pending_member_attrs) {
@@ -723,7 +723,7 @@ void claim_param_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty) {
 // Runs the handlers of the attributes written on `decl_ty`'s parameters, once
 // claim_param_attrs has merged them onto fn's canonical type.
 void run_param_custom_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty) {
-    if (vm->compiler.in_macro_mode || vm->compiler.draining_member_attrs)
+    if (vm->compiler.comptime.in_macro_mode || vm->compiler.draining_member_attrs)
         return;
     // A handler's comptime program parses declarations of its own.
     vm->compiler.draining_member_attrs = true;
@@ -867,7 +867,7 @@ Type *find_tag(VirtualMachine *vm, Token *tok) {
     // check -- is deliberately NOT hooked; splicing must never make a fresh
     // declaration look like a collision with something not actually there
     // yet.
-    if ((vm->compiler.in_macro_mode || vm->compiler.comptime_splice_active) &&
+    if ((vm->compiler.comptime.in_macro_mode || vm->compiler.comptime.comptime_splice_active) &&
         tok->kind == TK_IDENT && cc_comptime_resolve_tag(vm, tok))
         return find_tag_scan(vm, tok);
 
@@ -1396,7 +1396,7 @@ void link_gvar(VirtualMachine *vm, Obj *var) {
     // CDK_OBJECT branch, src/cccc/macros.c) lands storage in the comptime
     // program's own data segment, not the runtime translation unit's -- see
     // is_macro_program_global's comment, src/cccc.h.
-    var->is_macro_program_global = vm->compiler.in_macro_mode;
+    var->is_macro_program_global = vm->compiler.comptime.in_macro_mode;
     vm->compiler.globals         = var;
 }
 
@@ -1514,7 +1514,7 @@ bool node_is_stmt_kind(Node *n) {
 // under the scope its pre-parse calls declared into.
 void walk_to_file_scope(VirtualMachine *vm) {
     Scope *file =
-        vm->compiler.in_macro_mode ? NULL : vm->compiler.runtime_file_scope;
+        vm->compiler.comptime.in_macro_mode ? NULL : vm->compiler.runtime_file_scope;
     while (vm->compiler.scope->next && vm->compiler.scope != file)
         vm->compiler.scope = vm->compiler.scope->next;
 }

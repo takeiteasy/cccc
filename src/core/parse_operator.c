@@ -97,7 +97,7 @@ const OperatorDef *cc_operator_at(VirtualMachine *vm, Token *tok,
         for (const OperatorDef *d = sc->operators; d; d = d->next)
             CONSIDER(d);
         // The comptime program does not see the runtime file's definitions.
-        if (vm->compiler.in_macro_mode && sc == vm->compiler.macro_file_scope)
+        if (vm->compiler.comptime.in_macro_mode && sc == vm->compiler.comptime.macro_file_scope)
             break;
     }
     for (size_t i = 0; i < N_BUILTIN_OPERATORS; i++)
@@ -236,8 +236,8 @@ static bool check_conflicts(VirtualMachine *vm, Token *tok,
     const OperatorDef *d       = sc ? sc->operators : NULL;
     for (;;) {
         while (!d && sc) {
-            if (vm->compiler.in_macro_mode &&
-                sc == vm->compiler.macro_file_scope)
+            if (vm->compiler.comptime.in_macro_mode &&
+                sc == vm->compiler.comptime.macro_file_scope)
                 sc = NULL;
             else
                 sc = sc->next;
@@ -398,7 +398,7 @@ Token *cc_parse_operator_bind(VirtualMachine *vm, Token *tok) {
     tok              = skip(vm, name->next, ";");
 
     // The comptime program does not call comptime functions as operators.
-    if (vm->compiler.in_macro_mode || vm->compiler.comptime_splice_active)
+    if (vm->compiler.comptime.in_macro_mode || vm->compiler.comptime.comptime_splice_active)
         return tok;
     MacroFn *pm = find_macro_fn(vm, name);
     if (!pm)

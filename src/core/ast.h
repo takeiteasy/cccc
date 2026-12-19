@@ -1236,7 +1236,7 @@ struct Obj {
     bool is_macro_generated    : 1; // created by a #pragma macro via
                                     // MakeFunction/GlobalVar
     bool is_splice_placeholder : 1; // $@k var synthesised by quote_core
-    // Created by new_gvar() while vm->compiler.in_macro_mode is set: its
+    // Created by new_gvar() while vm->compiler.comptime.in_macro_mode is set: its
     // storage lives in the *comptime program's* data segment, so a Quote()
     // referencing the same name outside macro mode must not resolve to it.
     bool is_macro_program_global : 1;

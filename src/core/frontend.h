@@ -127,7 +127,7 @@ ReplUnitKind cc_parse_repl_unit(VirtualMachine *vm, Token *tok,
              function's name is a legacy misnomer — inline/call-site macros
              run during macro expansion, after parsing, not here). Each call
              runs at its position in the preprocessed token stream; side-effect
-             definitions are drained into vm->compiler.macro_globals and
+             definitions are drained into vm->compiler.comptime.macro_globals and
              synthetic forward declarations are prepended to every input token
              stream so the parser can resolve generated functions and globals
              without manual forward declarations. Must be called after all

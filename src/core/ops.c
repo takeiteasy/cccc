@@ -3838,7 +3838,7 @@ void *cc_builtin_result_to_vm(VirtualMachine *vm, CcBuiltinRet ret,
                               void *host) {
     size_t n = ret == CC_RET_CSTR
                    ? strlen(host) + 1
-                   : (size_t)vm->compiler.macro_vararg_count * sizeof(Node *);
+                   : (size_t)vm->compiler.comptime.macro_vararg_count * sizeof(Node *);
     void  *copy = cccc_vm_heap_malloc(vm, (long long)n);
     if (copy)
         memcpy(copy, host, n);

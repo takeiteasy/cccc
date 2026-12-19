@@ -209,7 +209,7 @@ static int tok_col_no(Token *tok);
 static ExpansionFrame *comptime_chain(VirtualMachine *vm, Token *tok) {
     if (tok && tok_rare(tok)->expansion)
         return tok_rare(tok)->expansion;
-    return vm ? vm->compiler.expansion_stack : NULL;
+    return vm ? vm->compiler.comptime.expansion_stack : NULL;
 }
 
 // The token's own spelling, mapped back to the source for a pasted token or a

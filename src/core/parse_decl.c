@@ -410,8 +410,8 @@ static FnDecl find_fn_decl(VirtualMachine *vm, char *name, int name_len,
             vs = scope_find_var(sc, name, name_len);
             // The comptime program declares its own copy of a runtime
             // function, never the runtime Obj.
-            if (vm->compiler.in_macro_mode &&
-                sc == vm->compiler.macro_file_scope)
+            if (vm->compiler.comptime.in_macro_mode &&
+                sc == vm->compiler.comptime.macro_file_scope)
                 break;
         }
     }
@@ -566,9 +566,9 @@ static Obj *generated_static_for_decl(VirtualMachine *vm, const Token *name,
                                       const char *synth_file) {
     if (!name->file || strcmp(name->file->name, synth_file))
         return NULL;
-    for (Obj *o = vm->compiler.macro_globals; o; o = o->next)
+    for (Obj *o = vm->compiler.comptime.macro_globals; o; o = o->next)
         if (o->is_static && o->is_function == is_function &&
-            obj_fn(o)->gen_input == vm->compiler.cur_input &&
+            obj_fn(o)->gen_input == vm->compiler.comptime.cur_input &&
             strlen(o->name) == (size_t)name->len &&
             !strncmp(o->name, name->loc, (size_t)name->len))
             return o;
@@ -581,10 +581,10 @@ static Obj *new_file_gvar(VirtualMachine *vm, Token *name, Type *ty) {
     Obj *var = new_gvar_at(vm, name, ty);
     if (!vm->compiler.runtime_forwards)
         return var;
-    for (Obj **p = &vm->compiler.macro_globals; *p; p = &(*p)->next) {
+    for (Obj **p = &vm->compiler.comptime.macro_globals; *p; p = &(*p)->next) {
         Obj *fwd = *p;
         if (!fwd->is_runtime_forward ||
-            obj_fn(fwd)->gen_input != vm->compiler.cur_input ||
+            obj_fn(fwd)->gen_input != vm->compiler.comptime.cur_input ||
             strcmp(fwd->name, var->name))
             continue;
         *p        = fwd->next;
@@ -995,7 +995,7 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
     // A file-scope call's definition is parsed again with the program, which
     // defines the input's own declaration then.
     if (fn && fn->is_input_splice && defines_body &&
-        vm->compiler.in_preparse_calls)
+        vm->compiler.comptime.in_preparse_calls)
         fn = NULL;
     bool adopted      = adopt_hidden_builtin(vm, fn, ty, dn.tok, attr);
     // Save prototype state before the if/else can mutate fn->is_implicit.
@@ -1477,7 +1477,7 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
         }
         obj_fn_mut(vm, fn)->locals = vm->compiler.locals;
         leave_scope(vm);
-        resolve_goto_labels(vm, vm->compiler.macro_fns != NULL);
+        resolve_goto_labels(vm, vm->compiler.comptime.macro_fns != NULL);
         resolve_objsize_queries(vm, obj_fn(fn)->body);
         mark_addr_escapes(obj_fn(fn)->body, fn);
         // mark this nested function's captures on whichever enclosing
@@ -1757,14 +1757,14 @@ Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
         bool synth_static =
             attr->is_static &&
             generated_static_for_decl(vm, dn.tok, false, "<inline-macro-gvar>");
-        if ((attr->is_extern || synth_static) && vm->compiler.macro_globals &&
+        if ((attr->is_extern || synth_static) && vm->compiler.comptime.macro_globals &&
             !hashmap_get(&vm->compiler.global_decl_map, var_name)) {
             // This input's own object, else any input's extern one.
             Obj *mg = NULL;
-            for (Obj *o = vm->compiler.macro_globals; o; o = o->next) {
+            for (Obj *o = vm->compiler.comptime.macro_globals; o; o = o->next) {
                 if (!o->is_function && (int)strlen(o->name) == var_name_len &&
                     strncmp(o->name, var_name, var_name_len) == 0) {
-                    if (obj_fn(o)->gen_input == vm->compiler.cur_input) {
+                    if (obj_fn(o)->gen_input == vm->compiler.comptime.cur_input) {
                         mg = o;
                         break;
                     }
@@ -2398,7 +2398,7 @@ static Token *parse_file_scope_decls(VirtualMachine *vm, Token *tok,
         // by cc_execute_inline_macros and their tokens are removed. If the
         // parser still sees one, it had arguments or was missed; skip it.
         // File-scope macro calls are executed pre-parse; skip any that remain.
-        if (!vm->compiler.in_macro_mode && tok->kind == TK_IDENT &&
+        if (!vm->compiler.comptime.in_macro_mode && tok->kind == TK_IDENT &&
             equal(tok->next, "(")) {
             MacroFn *pm = find_macro_fn(vm, tok);
             if (pm) {
@@ -2479,7 +2479,7 @@ static Token *parse_file_scope_decls(VirtualMachine *vm, Token *tok,
 // parse an already-materialized, EOF-terminated file-scope declaration
 // (produced by the comptime declaration index's splice path in macros.c)
 // into the comptime program's own file scope
-// (vm->compiler.macro_file_scope), regardless of where in the comptime
+// (vm->compiler.comptime.macro_file_scope), regardless of where in the comptime
 // parse the miss that triggered this happened.
 //
 // Contained: a malformed splice (most plausibly an exotic declaration cccc
@@ -2497,7 +2497,7 @@ bool cc_parse_splice_range(VirtualMachine *vm, Token *tok) {
     Scope   *saved_scope         = vm->compiler.scope;
     bool     saved_lookahead     = vm->compiler.in_type_lookahead;
     CcParseTransient saved_transient = cc_parse_transient_save(vm);
-    bool     saved_splice_active = vm->compiler.comptime_splice_active;
+    bool     saved_splice_active = vm->compiler.comptime.comptime_splice_active;
     uint64_t saved_warnings      = vm->compiler.warnings;
     uint64_t saved_werror        = vm->compiler.warning_errors;
     int      saved_error_count   = vm->error_count;
@@ -2506,11 +2506,11 @@ bool cc_parse_splice_range(VirtualMachine *vm, Token *tok) {
 
     vm->compiler.locals     = NULL;
     vm->compiler.current_fn = NULL;
-    if (vm->compiler.in_preparse_calls && !vm->compiler.in_macro_mode &&
+    if (vm->compiler.comptime.in_preparse_calls && !vm->compiler.comptime.in_macro_mode &&
         vm->compiler.runtime_file_scope)
         vm->compiler.scope = vm->compiler.runtime_file_scope;
-    else if (vm->compiler.macro_file_scope)
-        vm->compiler.scope = vm->compiler.macro_file_scope;
+    else if (vm->compiler.comptime.macro_file_scope)
+        vm->compiler.scope = vm->compiler.comptime.macro_file_scope;
     // a splice can be triggered two ways -- during the comptime
     // *parse* (is_typename/find_tag/primary()'s hooks, in_macro_mode
     // already true) or during comptime *execution*, well after
@@ -2521,7 +2521,7 @@ bool cc_parse_splice_range(VirtualMachine *vm, Token *tok) {
     // member naming another not-yet-spliced tag needs find_tag()'s own hook
     // to fire recursively. comptime_splice_active (not in_macro_mode itself
     // -- see its declaration, src/cccc.h) is what those hooks check.
-    vm->compiler.comptime_splice_active = true;
+    vm->compiler.comptime.comptime_splice_active = true;
     // Several is_typename() call sites probe in a lookahead-suppressed mode
     // (sizeof, cast, _Alignof, _Generic); a splice triggered from inside one
     // must not inherit that suppression, or the spliced declaration itself
@@ -2547,7 +2547,7 @@ bool cc_parse_splice_range(VirtualMachine *vm, Token *tok) {
     vm->compiler.warnings               = saved_warnings;
     vm->compiler.warning_errors         = saved_werror;
     vm->compiler.in_type_lookahead      = saved_lookahead;
-    vm->compiler.comptime_splice_active = saved_splice_active;
+    vm->compiler.comptime.comptime_splice_active = saved_splice_active;
     vm->compiler.scope                  = saved_scope;
     vm->compiler.current_fn             = saved_current_fn;
     vm->compiler.locals                 = saved_locals;
@@ -2579,7 +2579,7 @@ Obj *parse(VirtualMachine *vm, Token *tok) {
     // The file-scope calls that ran before this parse declared their names in
     // a scope of their own; the file scope sits under it.
     PreparseSeed *seed =
-        vm->compiler.in_macro_mode ? NULL : vm->compiler.parse_seed;
+        vm->compiler.comptime.in_macro_mode ? NULL : vm->compiler.comptime.parse_seed;
     if (seed && seed->scope)
         vm->compiler.scope = seed->scope;
 
@@ -2590,8 +2590,8 @@ Obj *parse(VirtualMachine *vm, Token *tok) {
     // demand-driven splice (splice_comptime_decl, below) can land its
     // declaration there even when the miss that triggered it happened deep
     // inside a comptime function body's block scope.
-    if (vm->compiler.in_macro_mode)
-        vm->compiler.macro_file_scope = vm->compiler.scope;
+    if (vm->compiler.comptime.in_macro_mode)
+        vm->compiler.comptime.macro_file_scope = vm->compiler.scope;
     else
         vm->compiler.runtime_file_scope = vm->compiler.scope;
 
@@ -2607,16 +2607,16 @@ Obj *parse(VirtualMachine *vm, Token *tok) {
     hashmap_deinit(&vm->compiler.global_decl_map);
     memset(&vm->compiler.global_decl_map, 0,
            sizeof(vm->compiler.global_decl_map));
-    vm->compiler.parse_seed = NULL;
+    vm->compiler.comptime.parse_seed = NULL;
 
     tok = parse_file_scope_decls(vm, tok, false);
 
     // An internal Obj left without its definition would link as an extern.
-    if (vm->compiler.runtime_forwards && !vm->compiler.in_macro_mode &&
+    if (vm->compiler.runtime_forwards && !vm->compiler.comptime.in_macro_mode &&
         !vm->error_count)
-        for (Obj *o = vm->compiler.macro_globals; o; o = o->next)
+        for (Obj *o = vm->compiler.comptime.macro_globals; o; o = o->next)
             if (o->is_runtime_forward &&
-                obj_fn(o)->gen_input == vm->compiler.cur_input)
+                obj_fn(o)->gen_input == vm->compiler.comptime.cur_input)
                 error_tok(vm, o->tok, "'%s' is never defined", o->name);
 
     for (Obj *var = vm->compiler.globals; var; var = var->next)

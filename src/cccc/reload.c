@@ -417,14 +417,14 @@ static int reload_locked(VirtualMachine *vm, const char *path,
     HashMap            *saved_deps   = vm->compiler.dep_set;
     volatile bool       deps_changed = false;
     Scope *volatile fresh            = NULL;
-    MacroFn      *old_fns            = vm->compiler.macro_fns;
+    MacroFn      *old_fns            = vm->compiler.comptime.macro_fns;
     int           old_pending        = vm->compiler.comptime_pending_includes.len;
     CcComptimeReload ctr             = {0};
-    ComptimeVar  *old_vars           = vm->compiler.comptime_vars;
-    Obj             *old_macro_globals  = vm->compiler.macro_globals;
+    ComptimeVar  *old_vars           = vm->compiler.comptime.comptime_vars;
+    Obj             *old_macro_globals  = vm->compiler.comptime.macro_globals;
     CompileError *err_tail           = vm->errors_tail;
     int           err_count          = vm->error_count;
-    int           old_input          = vm->compiler.cur_input;
+    int           old_input          = vm->compiler.comptime.cur_input;
     int           old_forwards       = vm->compiler.runtime_forwards;
     CcCodeMark    mark               = {0};
     size_t        old_tls            = vm->tls_template_size;
@@ -443,12 +443,12 @@ static int reload_locked(VirtualMachine *vm, const char *path,
 
     cc_session_comptime_begin(vm);
     if (setjmp(jb) == 0) {
-        vm->compiler.macro_fns_floor     = old_fns;
-        vm->compiler.comptime_vars_floor = old_vars;
-        vm->compiler.cur_input           = input;
+        vm->compiler.comptime.macro_fns_floor     = old_fns;
+        vm->compiler.comptime.comptime_vars_floor = old_vars;
+        vm->compiler.comptime.cur_input           = input;
         Token *tok                       = cc_preprocess(vm, resolved);
-        vm->compiler.macro_fns_floor     = NULL;
-        vm->compiler.comptime_vars_floor = NULL;
+        vm->compiler.comptime.macro_fns_floor     = NULL;
+        vm->compiler.comptime.comptime_vars_floor = NULL;
         deps_changed = true;
         if (!tok)
             error("failed to preprocess %s", path);
@@ -475,11 +475,11 @@ static int reload_locked(VirtualMachine *vm, const char *path,
             generated  = calls;
         }
         // The parse resolves the generated globals' extern declarations.
-        vm->compiler.macro_globals = generated;
+        vm->compiler.comptime.macro_globals = generated;
         fresh                      = cc_parse_file_isolated(vm, tok);
         // The parse takes over the statics the calls named.
-        generated                  = vm->compiler.macro_globals;
-        vm->compiler.macro_globals = old_macro_globals;
+        generated                  = vm->compiler.comptime.macro_globals;
+        vm->compiler.comptime.macro_globals = old_macro_globals;
         if (vm->error_count > err_count)
             goto refused;
         if (generated) {
@@ -534,8 +534,8 @@ static int reload_locked(VirtualMachine *vm, const char *path,
         fputs(vm->error_message, stderr);
         vm->error_message = NULL;
     }
-    vm->compiler.macro_fns_floor     = NULL;
-    vm->compiler.comptime_vars_floor = NULL;
+    vm->compiler.comptime.macro_fns_floor     = NULL;
+    vm->compiler.comptime.comptime_vars_floor = NULL;
     if (pp_active)
         cc_preprocessor_restore(vm, pp);
     if (mark.started)
@@ -551,16 +551,16 @@ refused:
     if (deps_changed)
         cc_deps_rollback(vm, resolved);
     vm->compiler.globals       = old_head;
-    vm->compiler.macro_fns     = old_fns;
-    vm->compiler.comptime_vars = old_vars;
-    vm->compiler.macro_globals = old_macro_globals;
+    vm->compiler.comptime.macro_fns     = old_fns;
+    vm->compiler.comptime.comptime_vars = old_vars;
+    vm->compiler.comptime.macro_globals = old_macro_globals;
 done:
     if (reread) {
         hashmap_deinit(reread);
         free(reread);
     }
     free(promoted.v);
-    vm->compiler.cur_input        = old_input;
+    vm->compiler.comptime.cur_input        = old_input;
     vm->compiler.runtime_forwards = old_forwards;
     flush_errors(vm, err_tail, err_count);
     vm->error_jmp_buf       = saved_jb;

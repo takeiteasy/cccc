@@ -160,7 +160,7 @@ Token *cc_one_token_list(VirtualMachine *vm, Token *tok) {
 
 // An error with no token of its own points at the macro call.
 static noreturn void fail(VirtualMachine *vm, Token *tok, const char *message) {
-    if (!tok && vm->compiler.macro_call_tok)
+    if (!tok && vm->compiler.comptime.macro_call_tok)
         tok = cc_comptime_site_tok(vm);
     if (tok)
         error_tok(vm, tok, "%s", message);
@@ -1725,7 +1725,7 @@ static void expand_input(VirtualMachine *vm, int input, Token **tok,
     for (; session && r && r != own; r = r->next)
         if (cc_syntax_reg_applies(r, input))
             activate(&x, r);
-    vm->compiler.cur_input = input;
+    vm->compiler.comptime.cur_input = input;
     Token dummy            = {.next = *tok};
     walk(&x, &dummy);
     *tok = dummy.next;

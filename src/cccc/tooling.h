@@ -197,7 +197,7 @@ Token *cc_find_comptime_call(VirtualMachine *vm, Token *from, Token *to);
  @brief Run the file-scope comptime calls of a token stream in a live session.
  @details Removes the calls from the stream and prepends declarations of what
           they generate. A call that fails longjmps to the caller's error
-          handler, which must restore vm->compiler.macro_globals.
+          handler, which must restore vm->compiler.comptime.macro_globals.
  @return The definitions the calls generate, or NULL.
 */
 Obj *cc_run_file_scope_calls(VirtualMachine *vm, const char *path,

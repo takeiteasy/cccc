@@ -519,7 +519,7 @@ void gen(VirtualMachine *vm, Obj *prog) {
     // Initialize text pointer - text_seg[0] is reserved for main entry point
     vm->text_ptr = 0;
     // The comptime code compiled before this point is about to be overwritten.
-    vm->compiler.macro_code_stale = true;
+    vm->compiler.comptime.macro_code_stale = true;
     if (!(vm->flags & CCCC_ENABLE_DEBUGGER)) {
         vm->dbg.source_map_count = 0; // only comptime entries, now stale
         vm->dbg.last_debug_file  = NULL;

@@ -140,7 +140,7 @@ static void fault_put_int(FaultLine *l, long v) {
 
 static void native_fault_exit(VirtualMachine *vm, int sig, const char *name) {
     FaultLine l   = {.len = 0};
-    Token    *tok = vm->compiler.macro_call_tok;
+    Token    *tok = vm->compiler.comptime.macro_call_tok;
     File     *file;
     int       line;
     // The comptime line that made the native call, else the call that began

@@ -1554,7 +1554,7 @@ static void hook_ffi_result(VirtualMachine *vm, const void *func_ptr,
     if (builtin) {
         if (builtin->ret == CC_RET_NODES && *result) {
             Node **nodes = (Node **)*result;
-            for (int i = 0; i < vm->compiler.macro_vararg_count; i++)
+            for (int i = 0; i < vm->compiler.comptime.macro_vararg_count; i++)
                 cccc_comptime_handle_add(vm, nodes[i], CC_H_NODE);
         } else {
             cccc_comptime_note_builtin_result(vm, builtin, *result);

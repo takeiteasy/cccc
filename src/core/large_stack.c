@@ -90,7 +90,7 @@ void cc_on_large_stack(VirtualMachine *vm, void (*fn)(void *), void *arg) {
     // A failed job can leave these pointing at scopes on its freed stack.
     Scope *scope      = vm->compiler.scope;
     Scope *file_scope = vm->compiler.runtime_file_scope;
-    Scope *macro_file = vm->compiler.macro_file_scope;
+    Scope *macro_file = vm->compiler.comptime.macro_file_scope;
     pthread_attr_t attr;
     pthread_t      tid;
     bool           ran = false;
@@ -108,7 +108,7 @@ void cc_on_large_stack(VirtualMachine *vm, void (*fn)(void *), void *arg) {
     if (job.failed) {
         vm->compiler.scope              = scope;
         vm->compiler.runtime_file_scope = file_scope;
-        vm->compiler.macro_file_scope   = macro_file;
+        vm->compiler.comptime.macro_file_scope   = macro_file;
         longjmp(*saved, 1);
     }
 }

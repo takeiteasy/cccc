@@ -121,26 +121,26 @@ static bool is_hash(Token *tok) {
 }
 
 static ComptimeCtxEntry *ctx_top(VirtualMachine *vm) {
-    return vm->compiler.ctx_stack_len
-               ? &vm->compiler.ctx_stack[vm->compiler.ctx_stack_len - 1]
+    return vm->compiler.comptime.ctx_stack_len
+               ? &vm->compiler.comptime.ctx_stack[vm->compiler.comptime.ctx_stack_len - 1]
                : NULL;
 }
 
 static void ctx_push(VirtualMachine *vm, ComptimeCtxType type, bool needs_end,
                      File *file, Token *open_tok) {
-    if (vm->compiler.ctx_stack_len == vm->compiler.ctx_stack_cap) {
-        vm->compiler.ctx_stack_cap =
-            vm->compiler.ctx_stack_cap ? vm->compiler.ctx_stack_cap * 2 : 4;
-        vm->compiler.ctx_stack =
-            realloc(vm->compiler.ctx_stack,
-                    vm->compiler.ctx_stack_cap * sizeof(ComptimeCtxEntry));
+    if (vm->compiler.comptime.ctx_stack_len == vm->compiler.comptime.ctx_stack_cap) {
+        vm->compiler.comptime.ctx_stack_cap =
+            vm->compiler.comptime.ctx_stack_cap ? vm->compiler.comptime.ctx_stack_cap * 2 : 4;
+        vm->compiler.comptime.ctx_stack =
+            realloc(vm->compiler.comptime.ctx_stack,
+                    vm->compiler.comptime.ctx_stack_cap * sizeof(ComptimeCtxEntry));
     }
-    vm->compiler.ctx_stack[vm->compiler.ctx_stack_len++] =
+    vm->compiler.comptime.ctx_stack[vm->compiler.comptime.ctx_stack_len++] =
         (ComptimeCtxEntry){type, needs_end, file, open_tok};
 }
 
 static void ctx_pop(VirtualMachine *vm) {
-    vm->compiler.ctx_stack_len--;
+    vm->compiler.comptime.ctx_stack_len--;
 }
 
 // Push a new suite component onto the hierarchical suite path.
@@ -192,17 +192,17 @@ static void suite_pop(VirtualMachine *vm) {
 // other. Pushed/popped by TK_MACRO_SCOPE_PUSH/POP marker tokens
 // synthesized in build_combined_macro_tokens.
 static void macro_scope_push(VirtualMachine *vm, HashMap snap) {
-    if (vm->compiler.macro_scope_stack_len ==
-        vm->compiler.macro_scope_stack_cap) {
-        vm->compiler.macro_scope_stack_cap =
-            vm->compiler.macro_scope_stack_cap
-                ? vm->compiler.macro_scope_stack_cap * 2
+    if (vm->compiler.comptime.macro_scope_stack_len ==
+        vm->compiler.comptime.macro_scope_stack_cap) {
+        vm->compiler.comptime.macro_scope_stack_cap =
+            vm->compiler.comptime.macro_scope_stack_cap
+                ? vm->compiler.comptime.macro_scope_stack_cap * 2
                 : 4;
-        vm->compiler.macro_scope_stack =
-            realloc(vm->compiler.macro_scope_stack,
-                    vm->compiler.macro_scope_stack_cap * sizeof(HashMap));
+        vm->compiler.comptime.macro_scope_stack =
+            realloc(vm->compiler.comptime.macro_scope_stack,
+                    vm->compiler.comptime.macro_scope_stack_cap * sizeof(HashMap));
     }
-    vm->compiler.macro_scope_stack[vm->compiler.macro_scope_stack_len++] = snap;
+    vm->compiler.comptime.macro_scope_stack[vm->compiler.comptime.macro_scope_stack_len++] = snap;
 }
 
 static HashMap macro_scope_pop(VirtualMachine *vm) {
@@ -211,9 +211,9 @@ static HashMap macro_scope_pop(VirtualMachine *vm) {
     // extraction pass over a PUSH marker. That bug is fixed at the source,
     // but this guard turns any future imbalance into a diagnostic instead
     // of a NULL-based read.
-    if (vm->compiler.macro_scope_stack_len == 0)
+    if (vm->compiler.comptime.macro_scope_stack_len == 0)
         error("internal error: unbalanced compile-time macro scope stack");
-    return vm->compiler.macro_scope_stack[--vm->compiler.macro_scope_stack_len];
+    return vm->compiler.comptime.macro_scope_stack[--vm->compiler.comptime.macro_scope_stack_len];
 }
 
 // Some preprocessor directives such as #include allow extraneous
@@ -721,7 +721,7 @@ CcPreprocessorState cc_preprocessor_save(VirtualMachine *vm) {
         .included_headers = hashmap_snapshot(&vm->compiler.included_headers),
         .guard_macros     = hashmap_snapshot(&vm->compiler.guard_macros),
         .cond_incl        = vm->compiler.cond_incl,
-        .ctx_stack_len    = vm->compiler.ctx_stack_len,
+        .ctx_stack_len    = vm->compiler.comptime.ctx_stack_len,
         .suite_stack_len  = vm->compiler.suite_stack_len,
     };
 }
@@ -733,7 +733,7 @@ void cc_preprocessor_restore(VirtualMachine *vm, CcPreprocessorState saved) {
     hashmap_restore(&vm->compiler.included_headers, saved.included_headers);
     hashmap_restore(&vm->compiler.guard_macros, saved.guard_macros);
     vm->compiler.cond_incl       = saved.cond_incl;
-    vm->compiler.ctx_stack_len   = saved.ctx_stack_len;
+    vm->compiler.comptime.ctx_stack_len   = saved.ctx_stack_len;
     vm->compiler.suite_stack_len = saved.suite_stack_len;
 }
 
@@ -1191,7 +1191,7 @@ static Token *extract_macro_function(VirtualMachine *vm, Token *tok,
         }
     }
 
-    for (MacroFn *e = vm->compiler.macro_fns; e != vm->compiler.macro_fns_floor;
+    for (MacroFn *e = vm->compiler.comptime.macro_fns; e != vm->compiler.comptime.macro_fns_floor;
          e          = e->next)
         if (comptime_capture_is_duplicate(vm, func_name_tok, "function", name,
                                           head.next, e->body_tokens,
@@ -1200,8 +1200,8 @@ static Token *extract_macro_function(VirtualMachine *vm, Token *tok,
 
     for (int i = 0; i < attribute_names.len; i++) {
         const char *key = attribute_names.data[i];
-        for (MacroFn *e = vm->compiler.macro_fns;
-             e != vm->compiler.macro_fns_floor; e = e->next)
+        for (MacroFn *e = vm->compiler.comptime.macro_fns;
+             e != vm->compiler.comptime.macro_fns_floor; e = e->next)
             for (int j = 0; j < e->attribute_names.len; j++)
                 if (strcmp(e->name, name) &&
                     !strcmp(e->attribute_names.data[j], key))
@@ -1223,8 +1223,8 @@ static Token *extract_macro_function(VirtualMachine *vm, Token *tok,
     pm->is_attribute_handler = attribute_names.len > 0;
     pm->attribute_names      = attribute_names;
     pm->fixed_param_count    = fixed_param_count;
-    pm->next                 = vm->compiler.macro_fns;
-    vm->compiler.macro_fns   = pm;
+    pm->next                 = vm->compiler.comptime.macro_fns;
+    vm->compiler.comptime.macro_fns   = pm;
 
     if (vm->debug_vm) {
         if (pm->is_attribute_handler)
@@ -1354,8 +1354,8 @@ static Token *extract_comptime_var(VirtualMachine *vm, Token *tok) {
     cur->next = new_eof(vm, body_end);
     convert_pp_tokens(vm, head.next);
 
-    for (ComptimeVar *e                           = vm->compiler.comptime_vars;
-         e != vm->compiler.comptime_vars_floor; e = e->next)
+    for (ComptimeVar *e                           = vm->compiler.comptime.comptime_vars;
+         e != vm->compiler.comptime.comptime_vars_floor; e = e->next)
         if (comptime_capture_is_duplicate(vm, start, "variable", name,
                                           head.next, e->decl_tokens,
                                           !strcmp(e->name, name)))
@@ -1366,8 +1366,8 @@ static Token *extract_comptime_var(VirtualMachine *vm, Token *tok) {
     memset(cv, 0, sizeof(ComptimeVar));
     cv->name                   = name;
     cv->decl_tokens            = head.next;
-    cv->next                   = vm->compiler.comptime_vars;
-    vm->compiler.comptime_vars = cv;
+    cv->next                   = vm->compiler.comptime.comptime_vars;
+    vm->compiler.comptime.comptime_vars = cv;
 
     if (vm->debug_vm)
         printf("Captured comptime var '%s'\n", name);
@@ -4945,7 +4945,7 @@ static void register_syntax_macro(VirtualMachine *vm, char *spec,
                   .fn_name = arena_strndup(vm, fn_tok->loc, fn_tok->len),
                   .def_tok = fn_tok,
                   .after   = vm->compiler.pp_out_last,
-                  .input   = vm->compiler.cur_input,
+                  .input   = vm->compiler.comptime.cur_input,
                   .reader  = reader,
     };
     // The passes after preprocessing join runs of literals into the first, so
@@ -4998,7 +4998,7 @@ static void register_pragmas(VirtualMachine *vm, SyntaxReg *reg,
         reg->next    = NULL;
         reg->fn_name = arena_strndup(vm, fn_tok->loc, fn_tok->len);
         reg->def_tok = fn_tok;
-        reg->input   = vm->compiler.cur_input;
+        reg->input   = vm->compiler.comptime.cur_input;
         reg->block   = params == 2;
 
         for (PragmaMiss *m = vm->compiler.pragma_misses; m; m = m->next)
@@ -5426,8 +5426,8 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
             rec->name                   = strndup(comptime_decl_name_tok->loc,
                                                   comptime_decl_name_tok->len);
             rec->tok                    = comptime_decl_name_tok;
-            rec->next                   = vm->compiler.comptime_decls;
-            vm->compiler.comptime_decls = rec;
+            rec->next                   = vm->compiler.comptime.comptime_decls;
+            vm->compiler.comptime.comptime_decls = rec;
         }
         Token *decl_end = attr_end;
         while (decl_end && decl_end->kind != TK_EOF && !equal(decl_end, ";")) {
@@ -6506,7 +6506,7 @@ static SyntaxReg *find_pragma_handler(VirtualMachine *vm, Token *tok) {
     if (tok->next->at_bol || tok->next->kind == TK_EOF)
         return NULL;
     for (SyntaxReg *r = vm->compiler.pragma_regs; r; r = r->next)
-        if (cc_syntax_reg_applies(r, vm->compiler.cur_input) &&
+        if (cc_syntax_reg_applies(r, vm->compiler.comptime.cur_input) &&
             equal(tok, r->ns) && equal(tok->next, r->pragma))
             return r;
     return NULL;
@@ -6516,7 +6516,7 @@ static SyntaxReg *find_pragma_handler(VirtualMachine *vm, Token *tok) {
 // `_Pragma` that spells it, NULL for a directive.
 static Token *mark_pragma_use(VirtualMachine *vm, Token *tok, Token *op,
                               SyntaxReg *reg, Token **out) {
-    if (vm->compiler.in_macro_mode) // handlers run in runtime code only
+    if (vm->compiler.comptime.in_macro_mode) // handlers run in runtime code only
         return pragma_ignored(vm, tok, tok);
     PragmaUse *use  = arena_alloc(&vm->compiler.parser_arena, sizeof(*use));
     Token     *args = tok->next->next;
@@ -6565,7 +6565,7 @@ static Token *unknown_pragma(VirtualMachine *vm, Token *tok) {
     if (tok->file && tok->file->is_system_header)
         return pragma_ignored(vm, tok, tok);
     for (SyntaxReg *r = vm->compiler.pragma_regs; r; r = r->next)
-        if (cc_syntax_reg_applies(r, vm->compiler.cur_input) &&
+        if (cc_syntax_reg_applies(r, vm->compiler.comptime.cur_input) &&
             equal(tok, r->ns))
             error_tok(vm, tok,
                       "no handler for this pragma is defined at this point, "
@@ -6574,7 +6574,7 @@ static Token *unknown_pragma(VirtualMachine *vm, Token *tok) {
     if (vm->compiler.pp_records_syntax) {
         PragmaMiss *miss =
             arena_alloc(&vm->compiler.parser_arena, sizeof(*miss));
-        *miss = (PragmaMiss){copy_token(vm, tok), vm->compiler.cur_input,
+        *miss = (PragmaMiss){copy_token(vm, tok), vm->compiler.comptime.cur_input,
                              vm->compiler.pragma_misses};
         vm->compiler.pragma_misses = miss;
     }
@@ -7040,7 +7040,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
             // must not widen to suppress it.
             bool _ac_in_function_include =
                 brace_depth > 0 && pp_directive(tok) == PP_INCLUDE;
-            if (!vm->compiler.in_macro_mode && !_ac_generated_nonprimary &&
+            if (!vm->compiler.comptime.in_macro_mode && !_ac_generated_nonprimary &&
                 !_ac_in_function_include &&
                 // a #warning was already reported (or silenced) here
                 pp_directive(tok) != PP_WARNING && start->file &&
@@ -7069,7 +7069,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                     cc_record_emit_source(vm, _ac_line);
                 if (pp_directive(tok) == PP_INCLUDE)
                     ac_include_line = _ac_line;
-            } else if (!vm->compiler.in_macro_mode &&
+            } else if (!vm->compiler.comptime.in_macro_mode &&
                        !_ac_in_function_include &&
                        pp_directive(tok) == PP_INCLUDE && start->file &&
                        !(_ac && _ac->type == CTX_COMPTIME) &&
@@ -8443,9 +8443,9 @@ Token *preprocess(VirtualMachine *vm, Token *tok) {
     tok = preprocess2(vm, tok);
     // Bare comptime entries (no begin/end, runs to EOF) are silently closed.
     // begin/end entries that reach EOF without an explicit close are errors.
-    while (vm->compiler.ctx_stack_len > 0 && !ctx_top(vm)->needs_end)
+    while (vm->compiler.comptime.ctx_stack_len > 0 && !ctx_top(vm)->needs_end)
         ctx_pop(vm);
-    if (vm->compiler.ctx_stack_len > 0) {
+    if (vm->compiler.comptime.ctx_stack_len > 0) {
         ComptimeCtxEntry *top = ctx_top(vm);
         error_tok(vm, top->open_tok,
                   top->type == CTX_EMIT ? "unclosed #pragma cccc emit begin"
@@ -8468,7 +8468,7 @@ Token *preprocess(VirtualMachine *vm, Token *tok) {
                   ci_tok->len, ci_tok->loc, hint);
     }
     if ((vm->compiler.warnings & CCCC_WARN_UNUSED_MACROS) &&
-        !vm->compiler.in_macro_mode)
+        !vm->compiler.comptime.in_macro_mode)
         hashmap_foreach(&vm->compiler.macros, warn_unused_macro_cb, vm);
     cc_finish_pp_tokens(vm, tok);
 

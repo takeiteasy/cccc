@@ -56,7 +56,7 @@ bool is_typename_ex(VirtualMachine *vm, Token *tok, bool allow_splice) {
     // call find_typedef() directly to reach into the *runtime*
     // Obj/Type tables, which must never be redirected through this index.
     if (allow_splice &&
-        (vm->compiler.in_macro_mode || vm->compiler.comptime_splice_active) &&
+        (vm->compiler.comptime.in_macro_mode || vm->compiler.comptime.comptime_splice_active) &&
         tok->kind == TK_IDENT && cc_comptime_resolve_typename(vm, tok) &&
         find_typedef(vm, tok))
         return true;
@@ -1176,7 +1176,7 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
             // wonder why a `break` inside what looks like a loop body is
             // "stray".
             const char *stray_break_msg =
-                vm->compiler.comptime_splice_active
+                vm->compiler.comptime.comptime_splice_active
                     ? "stray break (a break/continue inside a Quote() "
                       "template binds to the loop enclosing the Quote() "
                       "call, not one it is later spliced into -- use "
@@ -1207,7 +1207,7 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
         if (!vm->compiler.cont_label) {
             // see the matching comment on the "break" arm above.
             const char *stray_continue_msg =
-                vm->compiler.comptime_splice_active
+                vm->compiler.comptime.comptime_splice_active
                     ? "stray continue (a break/continue inside a Quote() "
                       "template binds to the loop enclosing the Quote() "
                       "call, not one it is later spliced into -- use "

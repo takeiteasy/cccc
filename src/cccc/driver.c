@@ -118,7 +118,7 @@ int cc_unit_preprocess(VirtualMachine *vm, CcUnit *u) {
             cc_reset_preprocessor_state_for_next_tu(vm);
         Token *decls = mode_header_decls(vm, u, u->inputs[i]);
 
-        vm->compiler.cur_input = i;
+        vm->compiler.comptime.cur_input = i;
         u->tokens[i]           = cc_preprocess(vm, u->inputs[i]);
         if (!u->tokens[i]) {
             fprintf(stderr, "error: failed to preprocess %s\n", u->inputs[i]);
@@ -156,13 +156,13 @@ int cc_unit_parse(VirtualMachine *vm, CcUnit *u) {
         // comptime expansion (see cc_leave_top_file_scope).
         if (i > 0)
             cc_leave_top_file_scope(vm);
-        vm->compiler.parse_seed = cc_preparse_seed(vm, i);
-        vm->compiler.cur_input  = i;
+        vm->compiler.comptime.parse_seed = cc_preparse_seed(vm, i);
+        vm->compiler.comptime.cur_input  = i;
         // NULL is an input with no definitions, not an error; errors are
         // checked below.
         u->progs[i] = cc_parse(vm, u->tokens[i]);
-        if (!u->progs[i] && vm->compiler.macro_globals && u->ninputs == 1)
-            u->progs[i] = vm->compiler.macro_globals;
+        if (!u->progs[i] && vm->compiler.comptime.macro_globals && u->ninputs == 1)
+            u->progs[i] = vm->compiler.comptime.macro_globals;
     }
     if (cc_has_errors(vm)) {
         cc_print_all_errors(vm);
@@ -183,7 +183,7 @@ int cc_unit_link(VirtualMachine *vm, CcUnit *u, bool allow_empty) {
     // With several inputs, or when they declare an object an input defines,
     // the generated definitions are linked as a program of their own, so the
     // linker rejects a second definition as it does between inputs.
-    Obj  *generated        = vm->compiler.macro_globals;
+    Obj  *generated        = vm->compiler.comptime.macro_globals;
     bool  generated_linked = generated &&
                             (u->ninputs > 1 || (generated != u->progs[0] &&
                                                 declares_object(generated)));
@@ -213,7 +213,7 @@ int cc_unit_link(VirtualMachine *vm, CcUnit *u, bool allow_empty) {
     }
 
     vm->compiler.globals       = prog;
-    vm->compiler.macro_globals = NULL;
+    vm->compiler.comptime.macro_globals = NULL;
     u->prog                    = prog;
 
     cc_expand_macros(vm, prog);

@@ -6159,11 +6159,11 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
             // an anonymous compiler-synthesized global (e.g. a
             // file-scope CompoundLiteral/InitArray temp) carries
             // no obj->tok at all -- fall back to the current macro
-            // invocation's own call-site token (vm->compiler.macro_call_tok)
+            // invocation's own call-site token (vm->compiler.comptime.macro_call_tok)
             // so the diagnostic still points somewhere real instead of
             // dereferencing NULL.
             if (uncaptured)
-                error_tok(vm, obj->tok ? obj->tok : vm->compiler.macro_call_tok,
+                error_tok(vm, obj->tok ? obj->tok : vm->compiler.comptime.macro_call_tok,
                           "generated global '%s' uses type '%.*s' from a "
                           "header that is not included in the generated "
                           "output; include the header inside "

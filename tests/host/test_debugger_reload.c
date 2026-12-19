@@ -1264,7 +1264,7 @@ static void test_file_scope_globals(bool by_arg, bool reloaded_first) {
     Token      *toks[2];
     Obj        *progs[3];
     for (int i = 0; i < 2; i++) {
-        vm.compiler.cur_input = i;
+        vm.compiler.comptime.cur_input = i;
         toks[i]               = cc_preprocess(&vm, paths[i]);
         CHECK(toks[i] != NULL, "preprocess %s", paths[i]);
     }
@@ -1272,11 +1272,11 @@ static void test_file_scope_globals(bool by_arg, bool reloaded_first) {
     for (int i = 0; i < 2; i++) {
         if (i)
             cc_leave_top_file_scope(&vm);
-        vm.compiler.parse_seed = cc_preparse_seed(&vm, i);
-        vm.compiler.cur_input  = i;
+        vm.compiler.comptime.parse_seed = cc_preparse_seed(&vm, i);
+        vm.compiler.comptime.cur_input  = i;
         progs[i]               = cc_parse(&vm, toks[i]);
     }
-    progs[2]    = vm.compiler.macro_globals;
+    progs[2]    = vm.compiler.comptime.macro_globals;
     Obj *merged = cc_link_progs(&vm, progs, progs[2] ? 3 : 2);
     cc_expand_macros(&vm, merged);
     cc_compile(&vm, merged);
@@ -1354,8 +1354,8 @@ static void test_spliced_definition(bool in_build) {
     Token *tok = cc_preprocess(&vm, sp_path);
     CHECK(tok != NULL, "preprocess");
     cc_execute_inline_macros(&vm, &tok, 1);
-    vm.compiler.parse_seed = cc_preparse_seed(&vm, 0);
-    Obj *progs[2]          = {cc_parse(&vm, tok), vm.compiler.macro_globals};
+    vm.compiler.comptime.parse_seed = cc_preparse_seed(&vm, 0);
+    Obj *progs[2]          = {cc_parse(&vm, tok), vm.compiler.comptime.macro_globals};
     Obj *merged = cc_link_progs(&vm, progs, progs[1] ? 2 : 1);
     cc_expand_macros(&vm, merged);
     cc_compile(&vm, merged);
@@ -1517,8 +1517,8 @@ static void test_syntax_reload_build(void) {
     CHECK(tok != NULL, "preprocess");
     cc_syntax_end_input(&vm, 0, tok);
     cc_execute_inline_macros(&vm, &tok, 1);
-    vm.compiler.parse_seed = cc_preparse_seed(&vm, 0);
-    Obj *progs[2]          = {cc_parse(&vm, tok), vm.compiler.macro_globals};
+    vm.compiler.comptime.parse_seed = cc_preparse_seed(&vm, 0);
+    Obj *progs[2]          = {cc_parse(&vm, tok), vm.compiler.comptime.macro_globals};
     Obj *merged = cc_link_progs(&vm, progs, progs[1] ? 2 : 1);
     cc_expand_macros(&vm, merged);
     cc_compile(&vm, merged);

@@ -231,18 +231,95 @@ typedef struct PreparseSeed {
     Scope *scope;
 } PreparseSeed;
 
+// comptime state shared by core and cccc.
+typedef struct {
+        bool              in_preparse_calls; // file-scope calls are running
+        bool              in_index_splice;   // a declaration is being spliced in
+        PreparseSeed    *parse_seed; // for the next runtime parse(), or NULL
+        int              cur_input;  // input whose calls run or whose text parses
+
+        // Compile-time macro state
+        MacroFn            *macro_fns; // Linked list of captured macro functions
+        MacroFn *macro_fns_floor; // A reload compares captures only against the
+                                  // entries newer than this (NULL: all)
+        ComptimeDeclRecord *comptime_decls; // Linked list of bodyless
+        ComptimeVar
+            *comptime_vars;     // Linked list of [[cccc::comptime]] variable decls
+        ComptimeVar  *comptime_vars_floor; // as macro_fns_floor
+
+        bool in_macro_mode;      // True when compiling/executing a macro function
+        ComptimeCtxEntry *ctx_stack;     // Stack of active comptime/emit contexts
+        int               ctx_stack_len; // Number of entries in ctx_stack
+        int               ctx_stack_cap; // Allocated capacity of ctx_stack
+        bool comptime_on_live_stack;     // Run comptime on top of the paused stack
+        bool macro_code_stale;           // gen() has overwritten the comptime code
+        // Holds a copy of the hashmap_snapshot taken by compile_macro_program.
+        // The snapshot is heap-allocated and must survive a longjmp exit.
+        // cc_destroy frees it when has_macro_snapshot is true; normal paths
+        // call hashmap_restore and clear the flag before returning.
+        bool    has_macro_snapshot;
+        HashMap macro_snapshot_backup;
+        HashMap *macro_scope_stack;   // Snapshot stack for per-comptime-fn macro
+                                      // isolation
+        int      macro_scope_stack_len;
+        int      macro_scope_stack_cap;
+                                        // initialized
+        int     macro_recursion_limit;  // 0 = unlimited, default = 256
+        Token  *macro_call_tok;         // Active macro invocation token
+        ExpansionFrame
+              *expansion_stack;         // Live comptime expansion backtrace;
+                                // pushed/popped by execute_macro_fn (src/cccc/macros.c)
+        int    macro_vararg_count;     // Number of active variadic args
+        Scope *macro_context_scope; // Parser scope produced by compiling the macro
+                                    // program
+        StringArray
+            comptime_dropped_globals; // names of initialized globals that the
+                                      // demand-driven declaration index (below)
+                                      // declined to splice into the comptime
+                                      // program (non-constant initializer, or not
+                                      // in the primary file); used to give the
+                                      // undefined-variable error at parse.c a
+                                      // targeted hint instead of a bare message
+        // demand-driven declaration index, replacing an earlier eager,
+        // file-scoped snapshot. Built once from the preprocessed runtime
+        // streams; entries are token ranges, resolved into the comptime program
+        // lazily on a lookup miss during the comptime parse (is_typename/
+        // find_tag/primary()'s hooks in src/parse.c, calling back into
+        // src/cccc/macros.c's cc_comptime_index_* / cc_comptime_resolve_* functions).
+        HashMap
+            comptime_decl_index; // name (ordinary namespace) -> ComptimeDecl* chain
+        HashMap comptime_tag_index; // name (tag namespace: struct/union/enum) ->
+        HashMap comptime_decl_ends; // last token of an indexed decl -> ComptimeDecl*
+                                         // for this compile
+        Scope *macro_file_scope; // the comptime program's own file scope, so
+                                 // a demand-driven splice lands its declaration
+                                 // there rather than in whatever scope the comptime
+                                 // parser happens to be in when the miss occurs
+        // true for the duration of a demand-driven splice's own reentrant
+        // parse (cc_parse_splice_range, src/parse.c) or a Quote()/QuoteN()
+        // template parse (quote_core, src/cccc/reflection.c) triggered from comptime
+        // *execution* -- i.e. after compile_macro_program already reset
+        // in_macro_mode to false. is_typename()/find_tag()/primary()'s splice
+        // hooks check (in_macro_mode || comptime_splice_active) so a name
+        // referenced only from inside such a reentrant parse can still trigger
+        // further splicing. Deliberately NOT folded into in_macro_mode itself:
+        // that flag also gates primary()'s macro-vs-ordinary-call dispatch and
+        // stale-global guard, and forcing it broadly during Quote
+        // was found (testing) to wrongly route macro-to-macro calls
+        // written inside a Quote() template through the ordinary-call path.
+        bool comptime_splice_active;
+        Obj *macro_globals; // Globals defined by inline macros (injected into
+} CompilerComptime;
+
 typedef struct Compiler {
+    CompilerComptime comptime;
     // Preprocessor state
     bool         skip_preprocess; // Skip preprocessing step
     char       **forced_includes; // #include lines ahead of each input;
     int          forced_includes_count; // borrowed
-    bool              in_preparse_calls; // file-scope calls are running
     int               runtime_forwards;  // Objs with is_runtime_forward
-    bool              in_index_splice;   // a declaration is being spliced in
     HashMap spliced_aggs; // `{` token of an aggregate spliced in -> its Type
     Token  *agg_body;     // `{` of the aggregate struct_union_decl just parsed
-    PreparseSeed    *parse_seed; // for the next runtime parse(), or NULL
-    int              cur_input;  // input whose calls run or whose text parses
     Scope       *runtime_file_scope;
     Scope       *all_scopes; // every new_scope(), whose maps cc_destroy frees
     HashMap      macros;          // Macro definitions
@@ -252,20 +329,11 @@ typedef struct Compiler {
     HashMap included_headers; // Track included headers for lazy stdlib loading
     HashMap include_guards;   // Header include guard cache (path -> guard name)
     HashMap guard_macros;     // Set of macro names used as include guards
-
-    // Compile-time macro state
-    MacroFn            *macro_fns; // Linked list of captured macro functions
-    MacroFn *macro_fns_floor; // A reload compares captures only against the
-                              // entries newer than this (NULL: all)
-    ComptimeDeclRecord *comptime_decls; // Linked list of bodyless
                                         // [[cccc::comptime]] decls
     StaticAssertRecord *static_asserts; // file-scope _Static_assert
                                         // records, for native re-emission
     FileAsmRecord      *file_asms; // file-scope asm("..."), in source order
     FileAsmRecord      *file_asms_tail; // append point for file_asms
-    ComptimeVar
-        *comptime_vars;     // Linked list of [[cccc::comptime]] variable decls
-    ComptimeVar  *comptime_vars_floor; // as macro_fns_floor
     TestFnRecord *test_fns; // Linked list of [[cccc::test]] function names
     CcTestFormat  test_format; // --testing=native harness output format
     TestSetupRecord
@@ -283,11 +351,6 @@ typedef struct Compiler {
     }  *suite_len_stack; // Stack entry per open suite begin block
     int suite_stack_len; // Number of currently open suite begin blocks
     int suite_stack_cap; // Allocated capacity of suite_len_stack
-
-    bool in_macro_mode;      // True when compiling/executing a macro function
-    ComptimeCtxEntry *ctx_stack;     // Stack of active comptime/emit contexts
-    int               ctx_stack_len; // Number of entries in ctx_stack
-    int               ctx_stack_cap; // Allocated capacity of ctx_stack
     SyntaxReg  *syntax_regs;
     SyntaxReg  *pragma_regs;
     PragmaMiss *pragma_misses;
@@ -297,19 +360,7 @@ typedef struct Compiler {
     HashMap    *input_macros; // each input's macros after preprocessing it, for
                               // handler output and debugger expressions
     int         input_macro_count;
-    bool comptime_on_live_stack;     // Run comptime on top of the paused stack
-    bool macro_code_stale;           // gen() has overwritten the comptime code
-    // Holds a copy of the hashmap_snapshot taken by compile_macro_program.
-    // The snapshot is heap-allocated and must survive a longjmp exit.
-    // cc_destroy frees it when has_macro_snapshot is true; normal paths
-    // call hashmap_restore and clear the flag before returning.
-    bool    has_macro_snapshot;
-    HashMap macro_snapshot_backup;
     bool    any_block_type; // Set by block_type(); never cleared
-    HashMap *macro_scope_stack;   // Snapshot stack for per-comptime-fn macro
-                                  // isolation
-    int      macro_scope_stack_len;
-    int      macro_scope_stack_cap;
     // depth counter incremented around the recursive preprocess2 call
     // eval_const_expr makes to evaluate a #if/#elif expression. defined(...)
     // and __has_include(...) splice in synthetic tokens minted via a fresh
@@ -322,55 +373,9 @@ typedef struct Compiler {
                                     // preprocessed; each later translation unit
                                     // starts from it
     bool    has_cli_macro_snapshot; // True once cli_macro_snapshot has been
-                                    // initialized
-    int     macro_recursion_limit;  // 0 = unlimited, default = 256
-    Token  *macro_call_tok;         // Active macro invocation token
-    ExpansionFrame
-          *expansion_stack;         // Live comptime expansion backtrace;
-                            // pushed/popped by execute_macro_fn (src/cccc/macros.c)
-    int    macro_vararg_count;     // Number of active variadic args
-    Scope *macro_context_scope; // Parser scope produced by compiling the macro
-                                // program
-    StringArray
-        comptime_dropped_globals; // names of initialized globals that the
-                                  // demand-driven declaration index (below)
-                                  // declined to splice into the comptime
-                                  // program (non-constant initializer, or not
-                                  // in the primary file); used to give the
-                                  // undefined-variable error at parse.c a
-                                  // targeted hint instead of a bare message
-    // demand-driven declaration index, replacing an earlier eager,
-    // file-scoped snapshot. Built once from the preprocessed runtime
-    // streams; entries are token ranges, resolved into the comptime program
-    // lazily on a lookup miss during the comptime parse (is_typename/
-    // find_tag/primary()'s hooks in src/parse.c, calling back into
-    // src/cccc/macros.c's cc_comptime_index_* / cc_comptime_resolve_* functions).
-    HashMap
-        comptime_decl_index; // name (ordinary namespace) -> ComptimeDecl* chain
-    HashMap comptime_tag_index; // name (tag namespace: struct/union/enum) ->
                                 // ComptimeDecl* chain
     bool    operator_first[256]; // first characters of user operator spellings
     struct OperatorDef *operator_attrs; // parsed, not yet bound to a function
-    HashMap comptime_decl_ends; // last token of an indexed decl -> ComptimeDecl*
-                                     // for this compile
-    Scope *macro_file_scope; // the comptime program's own file scope, so
-                             // a demand-driven splice lands its declaration
-                             // there rather than in whatever scope the comptime
-                             // parser happens to be in when the miss occurs
-    // true for the duration of a demand-driven splice's own reentrant
-    // parse (cc_parse_splice_range, src/parse.c) or a Quote()/QuoteN()
-    // template parse (quote_core, src/cccc/reflection.c) triggered from comptime
-    // *execution* -- i.e. after compile_macro_program already reset
-    // in_macro_mode to false. is_typename()/find_tag()/primary()'s splice
-    // hooks check (in_macro_mode || comptime_splice_active) so a name
-    // referenced only from inside such a reentrant parse can still trigger
-    // further splicing. Deliberately NOT folded into in_macro_mode itself:
-    // that flag also gates primary()'s macro-vs-ordinary-call dispatch and
-    // stale-global guard, and forcing it broadly during Quote
-    // was found (testing) to wrongly route macro-to-macro calls
-    // written inside a Quote() template through the ordinary-call path.
-    bool comptime_splice_active;
-    Obj *macro_globals; // Globals defined by inline macros (injected into
                         // the final program before codegen)
     EmitEvent *emit_events_head;  // Ordered generated-output events
     EmitEvent *emit_events_tail;

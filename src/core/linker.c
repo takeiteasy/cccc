@@ -65,9 +65,9 @@ static Token *preprocess_input(VirtualMachine *vm, Token *input) {
 static Token *preprocess_file(VirtualMachine *vm, const char *path) {
     HashMap *outer_deps = cc_deps_begin(vm, path);
     char     real[PATH_MAX];
-    if (vm->compiler.cur_input >= 0 && realpath(path, real))
+    if (vm->compiler.comptime.cur_input >= 0 && realpath(path, real))
         hashmap_put(&vm->compiler.tu_inputs, real,
-                    (void *)(intptr_t)(vm->compiler.cur_input + 1));
+                    (void *)(intptr_t)(vm->compiler.comptime.cur_input + 1));
     Token *tok = preprocess_input(vm, must_tokenize_file(vm, (char *)path));
     cc_deps_install(vm, path, outer_deps);
     return tok;

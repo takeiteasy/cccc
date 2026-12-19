@@ -1895,7 +1895,7 @@ int main(int argc, const char *argv[]) {
     }
 
     if (macro_recursion_limit >= 0)
-        vm.compiler.macro_recursion_limit = macro_recursion_limit;
+        vm.compiler.comptime.macro_recursion_limit = macro_recursion_limit;
 
     // Apply --std=<standard> if specified, then re-emit std macros
     if (std_arg) {
@@ -1999,7 +1999,7 @@ int main(int argc, const char *argv[]) {
         // Interactive read-eval-print loop: persistent VM, no input file.
         // See src/cccc/repl.c for the session driver.
         if (macro_recursion_limit >= 0)
-            vm.compiler.macro_recursion_limit = macro_recursion_limit;
+            vm.compiler.comptime.macro_recursion_limit = macro_recursion_limit;
         if (!skip_stdlib)
             cc_load_stdlib(&vm);
         cc_unit_apply_options(&vm, unit);

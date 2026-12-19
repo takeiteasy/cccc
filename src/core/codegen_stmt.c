@@ -24,7 +24,7 @@
 
 void emit_source_location(VirtualMachine *vm, Node *node) {
     bool debugger = vm->flags & CCCC_ENABLE_DEBUGGER;
-    if (!(debugger || vm->compiler.in_macro_mode) || !node || !node->tok)
+    if (!(debugger || vm->compiler.comptime.in_macro_mode) || !node || !node->tok)
         return;
     // Comptime code is mapped to where a diagnostic points, so a call through
     // a macro such as RegisterMemberHook maps to the user's line.

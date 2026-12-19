@@ -49,8 +49,8 @@ void cc_check_macro_arity(VirtualMachine *vm, MacroFn *pm, Token *tok,
 // initializer, or declared outside the primary file).
 bool cc_is_dropped_comptime_global(VirtualMachine *vm, const char *name,
                                    int len) {
-    for (int i = 0; i < vm->compiler.comptime_dropped_globals.len; i++) {
-        char *g = vm->compiler.comptime_dropped_globals.data[i];
+    for (int i = 0; i < vm->compiler.comptime.comptime_dropped_globals.len; i++) {
+        char *g = vm->compiler.comptime.comptime_dropped_globals.data[i];
         if (g && (int)strlen(g) == len && strncmp(g, name, len) == 0)
             return true;
     }
