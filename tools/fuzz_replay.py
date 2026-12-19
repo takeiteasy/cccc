@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fuzz regression corpus replay (#625).
+"""Fuzz regression corpus replay.
 
 Compile-only replay of tests/fuzz/corpus/*.c against a cccc binary. Each
 corpus file is a minimized reproducer for a crash a fuzzer found (or a

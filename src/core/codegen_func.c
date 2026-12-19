@@ -1095,7 +1095,7 @@ static void absorb_data_holes(VirtualMachine *vm) {
     }
 }
 
-// TODO: linear scan; fine for the few holes a debugging session leaves
+// TODO(#294): linear scan; fine for the few holes a debugging session leaves
 bool cc_data_hole_find(VirtualMachine *vm, size_t bytes, char **start,
                        char **end) {
     bool found = false;

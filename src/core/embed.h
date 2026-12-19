@@ -7,7 +7,7 @@
 // 0 byte. The path is resolved by the assembler against the working
 // directory, so the compiler must run from the repository root.
 //
-// TODO(#1497): replace with `#embed` once the toolchain floor (gcc 13 / clang 18
+// TODO(#287): replace with `#embed` once the toolchain floor (gcc 13 / clang 18
 // today) supports it.
 
 #ifndef CCCC_EMBED_H

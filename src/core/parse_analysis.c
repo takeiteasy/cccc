@@ -1340,7 +1340,7 @@ extern bool param_slot_holds_pointer(Type *ty); // codegen_emit.c
 // True for the `tmp = &A` store of an RMW desugar whose `A` is one of `fn`'s
 // own plain locals (or a member or array element of one): the access through
 // `tmp` is then a known frame-local one, so the address needs no recording.
-// TODO: var_in_fn_locals walks fn->locals, O(locals) per RMW; an owner field
+// TODO(#292): var_in_fn_locals walks fn->locals, O(locals) per RMW; an owner field
 // on Obj makes it O(1)
 static bool rmw_store_stays_in_frame(Node *assign, Obj *fn) {
     Node *addr = assign->rhs;

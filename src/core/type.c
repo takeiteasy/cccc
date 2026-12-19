@@ -618,7 +618,7 @@ Type *copy_type(VirtualMachine *vm, Type *ty) {
 
 // Gives the copies made while `ty` was incomplete (`const struct S`) its
 // layout. Their qualifiers and attributes stay.
-// TODO: linear in the pending copies per completed tag, index them by origin
+// TODO(#295): linear in the pending copies per completed tag, index them by origin
 // if headers with many make it show.
 void complete_type_copies(VirtualMachine *vm, Type *ty) {
     Compiler *c    = &vm->compiler;

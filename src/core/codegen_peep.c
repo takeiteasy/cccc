@@ -1871,7 +1871,7 @@ static void narrow_entry_facts(Peep *p, int rounds) {
 // seed as well. A conditional branch on a compare narrows the facts along each
 // of its edges; an edge back to an earlier block widens the intervals, and two
 // narrowing rounds then tighten them again.
-// TODO: each pass models every block again; a worklist would visit only those
+// TODO(#296): each pass models every block again; a worklist would visit only those
 // whose entry changed if compile time on very large functions shows it.
 static void compute_entry_facts(Peep *p) {
     for (int b = 0; b < p->nblocks; b++) {

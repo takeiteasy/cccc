@@ -30,7 +30,7 @@
 // has a record. `rec_at[g]` names the record of the live block starting at
 // granule g, and `starts` has a bit per such granule, so a pointer inside a
 // block finds it by scanning back to the nearest set bit.
-// TODO: an interior-pointer lookup scans the bitmap back to the block start,
+// TODO(#293): an interior-pointer lookup scans the bitmap back to the block start,
 // linear in the block's size in 64-granule words; a summary level makes it
 // constant if lookups of pointers into huge blocks become hot.
 

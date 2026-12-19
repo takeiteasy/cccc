@@ -1,7 +1,7 @@
 name: Release
 
 # Builds and publishes GitHub release artifacts for the three supported
-# platform quadrants on every `v*` tag push (#883). ci.yml's linux-aarch64/
+# platform quadrants on every `v*` tag push. ci.yml's linux-aarch64/
 # macos-arm64 jobs (and this workflow's linux-amd64 job)
 # share the same build shape; this workflow
 # additionally builds the `release` target (build.c, host -O2 -g -DNDEBUG)
@@ -50,8 +50,8 @@ jobs:
       # the SEPARATE probe (cccc_find_native_cc()) native build hands its
       # generated C to, which the native test pass
       # exercises. All three ignore each other entirely and otherwise try
-      # {cc, clang, gcc} on PATH in that order (#1198 split CCCC_BUILD_CC
-      # out of what CCCC_NATIVE_CC used to also cover).
+      # {cc, clang, gcc} on PATH in that order (CCCC_BUILD_CC is separate
+      # from CCCC_NATIVE_CC).
       CC: clang
       CCCC_BUILD_CC: clang
       CCCC_NATIVE_CC: clang

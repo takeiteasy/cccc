@@ -24,9 +24,7 @@ still resolves to the host function through FFI as usual; only a body wins.
 
 CCCC supports a subset of GCC's `__builtin_*` functions. These are parsed and
 lowered directly in the compiler — they do not require any header include and
-do not link against host libc. A catch-all ticket
- tracks remaining GNU builtins
-not yet implemented.
+do not link against host libc.
 
 #### Math Constants
 

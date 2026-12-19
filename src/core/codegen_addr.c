@@ -1093,7 +1093,7 @@ void emit_complex_store(VirtualMachine *vm, Type *ty, int real_reg,
 // A complex argument travels by address: the value is copied into a fresh
 // caller-frame slot and the slot's address goes in addr_reg, like a struct
 // argument (the callee copies it again in its prologue).
-// TODO: two copies per call, two FP registers would avoid them (#2114)
+// TODO(#289): two copies per call, two FP registers would avoid them
 void gen_complex_arg_ptr(VirtualMachine *vm, Node *arg, int addr_reg) {
     int br = alloc_temp_reg();
     int bi = alloc_temp_reg();

@@ -4472,7 +4472,7 @@ static bool ffi_shadow_clear_extent(VirtualMachine *vm, long long ptr,
         *out_len  = cc_data_left(vm, (char *)ptr);
         return true;
     }
-    // TODO(#1873): a stack object has no recoverable extent; the MSan
+    // TODO(#288): a stack object has no recoverable extent; the MSan
     // unpoisoning takes a fixed window.
     if (include_stack && (char *)ptr >= (char *)vm->sp &&
         (char *)ptr < (char *)vm->initial_bp) {

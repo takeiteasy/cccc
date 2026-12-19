@@ -20,7 +20,6 @@ static int hash(const char *s) {
 
 static int which(const char *s) {
     int h = hash(s);
-    // TODO(#1612): switch (hash(s)) selects the wrong case.
     switch (h) {
         case H("one"):
             return 1;

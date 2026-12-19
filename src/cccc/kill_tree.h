@@ -40,8 +40,8 @@
 // `reap_orphans` also takes the caller's own children on Linux, where a caller
 // that is a child subreaper (testcheck) inherits a descendant that daemonised.
 // A build driver has sibling children of its own and must not set it.
-// TODO(#2133): a descendant that daemonised before the timeout has left the
-// tree; a Linux subreaper would catch it, macOS has no equivalent.
+// A descendant that daemonised before the timeout has left the tree; macOS has
+// no child subreaper, so it survives there.
 static void cc_kill_tree(pid_t root, int reap_orphans) {
     pid_t self = getpid();
     kill(root, SIGSTOP);

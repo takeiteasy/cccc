@@ -6,8 +6,8 @@
 #include "./serialize_internal.h"
 
 // FFI functions that keep none of the pointers or blocks they are given and
-// return nothing that aliases a stored one. Sorted for bsearch. TODO: grow on
-// demand; an unlisted function only costs the wrapper its reclamation.
+// return nothing that aliases a stored one. Sorted for bsearch. TODO(#297): grow
+// on demand; an unlisted function only costs the wrapper its reclamation.
 static const char *const keeps_no_pointer[] = {
     "atoi",    "fprintf", "fputs",   "memchr",  "memcmp",  "printf",
     "putchar", "puts",    "strchr",  "strcmp",  "strcoll", "strcspn",

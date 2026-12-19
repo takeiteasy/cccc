@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Changed: compiler and test-harness messages no longer end in an old tracker number (`(#1081 residual)`, `(#1033 v1)`, `internal error (#1283)`); the wording is otherwise the same.
+
 - Changed: a comptime function that faults (a bad pointer, a failed bounds check) is reported at the line that faulted, with a note naming the call that ran it. A host signal in a native call, such as `abort()`, names the line that made the call.
 
 - Changed: an error from a comptime builtin such as `RegisterMemberHook`, `MakeFuncCall` or `BlockAddStmt` points at the line of comptime code that called it, not at the call that started the comptime run.

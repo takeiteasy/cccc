@@ -63,7 +63,7 @@ typedef enum {
 /* A constant `order` reaches a native build/-m as the host __atomic_* order (a */
 /* computed one is seq_cst); the VM runs every operation sequentially */
 /* consistent, which is never weaker than a requested order. */
-/* TODO #2167: clang rejects __atomic_*_n on an _Atomic object. */
+/* TODO(#291): clang rejects __atomic_*_n on an _Atomic object. */
 #define atomic_load_explicit(addr, order) __atomic_load_n((addr), (order))
 #define atomic_store_explicit(addr, val, order)                                \
     __atomic_store_n((addr), (val), (order))
