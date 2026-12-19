@@ -680,8 +680,8 @@ static void test_reclaim(void) {
     eval("rc_c(1)");
     eval("rc_d(1)");
     CHECK(vm.text_ptr > base, "conditions compiled");
-    CHECK(vm.dbg.num_conds == 4, "one wrapper per function and text: %d",
-          vm.dbg.num_conds);
+    CHECK(cc_tooling(&vm)->num_conds == 4, "one wrapper per function and text: %d",
+          cc_tooling(&vm)->num_conds);
     CHECK(vm.dbg.breakpoints[d1].cond_fn &&
               vm.dbg.breakpoints[d1].cond_fn == vm.dbg.breakpoints[d2].cond_fn,
           "the same condition in one function is shared");
@@ -689,12 +689,12 @@ static void test_reclaim(void) {
     cc_remove_breakpoint(&vm, a);
     cc_remove_breakpoint(&vm, c);
     cc_remove_breakpoint(&vm, d1);
-    CHECK(vm.dbg.num_conds == 2, "shared wrapper outlives one breakpoint: %d",
-          vm.dbg.num_conds);
+    CHECK(cc_tooling(&vm)->num_conds == 2, "shared wrapper outlives one breakpoint: %d",
+          cc_tooling(&vm)->num_conds);
     CHECK(eval("rc_d(1)") == 1, "condition still evaluates");
     cc_remove_breakpoint(&vm, d2);
     cc_remove_breakpoint(&vm, b);
-    CHECK(vm.dbg.num_conds == 0, "all conditions dropped");
+    CHECK(cc_tooling(&vm)->num_conds == 0, "all conditions dropped");
     CHECK(vm.text_ptr == base && vm.data_ptr == dbase,
           "segments back at the baseline: text %u -> %u", base, vm.text_ptr);
     CHECK(vm.compiler.num_dead_marks == dead0, "no wrapper left waiting: %d",

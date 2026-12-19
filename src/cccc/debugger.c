@@ -1007,7 +1007,7 @@ static void debugger_rewrite_local(Node *node, void *vctx) {
         // Referenced by Obj, not by name: a REPL session drops globals created
         // while a unit ran from its list, so a lookup could miss the variable
         // though its storage lives on.
-        Node *frame_ref = cc_ast_var_node(vm, vm->dbg.dbg_frame_var);
+        Node *frame_ref = cc_ast_var_node(vm, cc_tooling(vm)->dbg_frame_var);
         Node *char_ptr = __builtin_ast_cast(frame_ref, pointer_to(vm, ty_char));
         Node *idx      = __builtin_ast_int_literal((int64_t)var->offset *
                                                    (int64_t)sizeof(long long));
@@ -1218,10 +1218,10 @@ static void debugger_rewrite_locals(VirtualMachine *vm, Obj *current_fn,
 
 // Lazily declare and compile the single session-wide frame-pointer global
 // that every compiled condition wrapper dereferences. Cached on
-// vm->dbg.dbg_frame_var so this only runs once per VM session.
+// cc_tooling(vm)->dbg_frame_var so this only runs once per VM session.
 static Obj *debugger_frame_var(VirtualMachine *vm) {
-    if (vm->dbg.dbg_frame_var)
-        return vm->dbg.dbg_frame_var;
+    if (cc_tooling(vm)->dbg_frame_var)
+        return cc_tooling(vm)->dbg_frame_var;
 
     CcExprSnapshot snap = cc_expr_snapshot(vm);
     jmp_buf        jb;
@@ -1234,7 +1234,7 @@ static Obj *debugger_frame_var(VirtualMachine *vm) {
         cc_repl_compile_new(vm, snap.globals_head);
         vm->error_jmp_buf = saved_jmp_buf;
         cc_expr_snapshot_discard(&snap);
-        vm->dbg.dbg_frame_var = var;
+        cc_tooling(vm)->dbg_frame_var = var;
         return var;
     }
 
@@ -1428,8 +1428,8 @@ static void debugger_move_into_hole(VirtualMachine *vm, Breakpoint *bp,
 static bool debugger_compile_condition_once(VirtualMachine *vm,
                                             Breakpoint     *bp) {
     Obj *scope = cc_debug_function_at(vm, vm->pc);
-    for (int i = 0; i < vm->dbg.num_conds; i++) {
-        DbgCond *c = &vm->dbg.conds[i];
+    for (int i = 0; i < cc_tooling(vm)->num_conds; i++) {
+        DbgCond *c = &cc_tooling(vm)->conds[i];
         if (c->scope_fn == scope && !strcmp(c->text, bp->condition)) {
             c->refs++;
             bp->cond_fn             = c->wrapper;
@@ -1452,14 +1452,14 @@ static bool debugger_compile_condition_once(VirtualMachine *vm,
     if (!bp->cond_fn)
         return false;
 
-    if (vm->dbg.num_conds == vm->dbg.conds_cap) {
-        vm->dbg.conds_cap = vm->dbg.conds_cap ? vm->dbg.conds_cap * 2 : 8;
-        vm->dbg.conds =
-            realloc(vm->dbg.conds, (size_t)vm->dbg.conds_cap * sizeof(DbgCond));
-        if (!vm->dbg.conds)
+    if (cc_tooling(vm)->num_conds == cc_tooling(vm)->conds_cap) {
+        cc_tooling(vm)->conds_cap = cc_tooling(vm)->conds_cap ? cc_tooling(vm)->conds_cap * 2 : 8;
+        cc_tooling(vm)->conds =
+            realloc(cc_tooling(vm)->conds, (size_t)cc_tooling(vm)->conds_cap * sizeof(DbgCond));
+        if (!cc_tooling(vm)->conds)
             error("out of memory for breakpoint conditions");
     }
-    vm->dbg.conds[vm->dbg.num_conds++] =
+    cc_tooling(vm)->conds[cc_tooling(vm)->num_conds++] =
         (DbgCond){.text     = strdup(bp->condition),
                   .scope_fn = scope,
                   .wrapper  = bp->cond_fn,
@@ -1471,16 +1471,16 @@ static bool debugger_compile_condition_once(VirtualMachine *vm,
 // A breakpoint stopped using its compiled condition. A wrapper nobody uses is
 // given back: from the top, or as a hole that a later condition reuses.
 static void debugger_drop_condition(VirtualMachine *vm, Obj *wrapper) {
-    for (int i = 0; wrapper && i < vm->dbg.num_conds; i++) {
-        DbgCond *c = &vm->dbg.conds[i];
+    for (int i = 0; wrapper && i < cc_tooling(vm)->num_conds; i++) {
+        DbgCond *c = &cc_tooling(vm)->conds[i];
         if (c->wrapper != wrapper)
             continue;
         if (--c->refs > 0)
             return;
         DbgCond dead = *c;
         memmove(c, c + 1,
-                (size_t)(vm->dbg.num_conds - i - 1) * sizeof(DbgCond));
-        vm->dbg.num_conds--;
+                (size_t)(cc_tooling(vm)->num_conds - i - 1) * sizeof(DbgCond));
+        cc_tooling(vm)->num_conds--;
         cc_code_discard(vm, &dead.mark);
         free(dead.text);
         return;
@@ -1513,7 +1513,7 @@ static bool debugger_eval_condition(VirtualMachine *vm, Breakpoint *bp) {
     if (!bp->cond_fn && !debugger_compile_condition_once(vm, bp))
         return false;
 
-    Obj *frame_var                               = vm->dbg.dbg_frame_var;
+    Obj *frame_var                               = cc_tooling(vm)->dbg_frame_var;
     *(void **)(vm->data_seg + frame_var->offset) = (void *)vm->bp;
 
     Type *cond_ty                                = bp->cond_fn->ty->return_ty;
@@ -1552,7 +1552,7 @@ int cc_debug_return(VirtualMachine *vm, int frame, const char *expr,
                                   NULL);
         if (!wrapper)
             return -1;
-        Obj *frame_var = vm->dbg.dbg_frame_var;
+        Obj *frame_var = cc_tooling(vm)->dbg_frame_var;
         *(void **)(vm->data_seg + frame_var->offset) =
             (void *)(f.bp ? f.bp : vm->bp);
         int run_rc = cc_debug_run_wrapper(vm, wrapper, &ival, &fval, NULL);

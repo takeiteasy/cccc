@@ -1514,6 +1514,12 @@ static void hook_registry_free(VirtualMachine *vm) {
     if (__builtin_current_vm == vm)
         __builtin_current_vm = NULL;
     cccc_comptime_registry_free(vm);
+    if (vm->tooling) {
+        CcTooling *tl = vm->tooling;
+        for (int i = 0; i < tl->num_conds; i++)
+            free(tl->conds[i].text);
+        free(tl->conds);
+    }
     free(vm->tooling);
     vm->tooling = NULL;
 }

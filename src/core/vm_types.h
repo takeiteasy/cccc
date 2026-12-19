@@ -441,13 +441,3 @@ typedef struct CcCodeMark {
                       // is [data_first, data_end)
 } CcCodeMark;
 
-/*!
- @brief A compiled breakpoint condition shared by the breakpoints that use it.
-*/
-typedef struct DbgCond {
-    char       *text;
-    struct Obj *scope_fn;
-    struct Obj *wrapper;
-    CcCodeMark  mark;
-    int         refs;
-} DbgCond;

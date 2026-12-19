@@ -85,8 +85,6 @@ typedef struct DebuggerState {
     // Breakpoints
     Breakpoint breakpoints[MAX_BREAKPOINTS];
     int        num_breakpoints;
-    DbgCond   *conds; // compiled conditions, oldest first
-    int        num_conds, conds_cap;
 
     // Frame control (`restart` / `return`)
     bool         frame_records_on; // ENT3 snapshots frames (explicit -g only)
@@ -132,12 +130,6 @@ typedef struct DebuggerState {
     Watchpoint watchpoints[MAX_WATCHPOINTS];
     int        num_watchpoints;
 
-    // Compile-and-run conditional breakpoints (ticket 113): a single global
-    // pointer variable, lazily declared once per session, that each compiled
-    // condition wrapper dereferences to reach the paused frame's locals. Set
-    // to the live vm->bp immediately before each conditional-breakpoint hit
-    // runs its cached wrapper -- see debugger_eval_condition in debugger.c.
-    struct Obj *dbg_frame_var;
     int         cond_depth; // condition wrappers running; their code stays put
 } DebuggerState;
 

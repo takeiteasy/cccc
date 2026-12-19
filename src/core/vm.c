@@ -1993,9 +1993,6 @@ void cc_destroy(VirtualMachine *vm) {
     free(vm->compiler.text_holes);
     free(vm->dbg.source_map);
     free(vm->dbg.debug_symbols);
-    for (int i = 0; i < vm->dbg.num_conds; i++)
-        free(vm->dbg.conds[i].text);
-    free(vm->dbg.conds);
     free(vm->dbg.source_index);
     free(vm->dbg.frame_records.v);
     free(vm->comptime_frames.v);

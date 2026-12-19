@@ -8,7 +8,26 @@
 // cccc's per-VM compile state: comptime sessions, the REPL, reload, syntax
 // macros, passes and URL includes. Core holds it only as `vm->tooling`; the
 // registry hooks (comptime_args.c) make and free it.
+/*!
+ @brief A compiled breakpoint condition shared by the breakpoints that use it.
+*/
+typedef struct DbgCond {
+    char       *text;
+    struct Obj *scope_fn;
+    struct Obj *wrapper;
+    CcCodeMark  mark;
+    int         refs;
+} DbgCond;
+
 typedef struct CcTooling {
+    DbgCond *conds; // compiled conditions, oldest first
+    int      num_conds, conds_cap;
+    // Compile-and-run conditional breakpoints: a single global pointer
+    // variable, lazily declared once per session, that each compiled condition
+    // wrapper dereferences to reach the paused frame's locals. Set to the live
+    // vm->bp immediately before each conditional-breakpoint hit runs its cached
+    // wrapper -- see debugger_eval_condition in debugger.c.
+    struct Obj *dbg_frame_var;
     PreparseSeed
         *preparse_seeds;         // one per input; NULL without file-scope calls
     int  preparse_seed_count;

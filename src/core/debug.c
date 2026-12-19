@@ -197,7 +197,6 @@ void cc_debug_init(VirtualMachine *vm) {
     vm->dbg.step_over_return_addr = CCCC_INVALID_PC;
     vm->dbg.step_out_bp           = NULL;
     vm->dbg.debugger_attached     = 0;
-    vm->dbg.dbg_frame_var         = NULL;
 
     // Initialize all breakpoints
     for (int i = 0; i < MAX_BREAKPOINTS; i++) {
