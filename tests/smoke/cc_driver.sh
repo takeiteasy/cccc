@@ -18,6 +18,7 @@ grep -q '^worker.h:' main.d || fail "main.d lacks the -MP rule for worker.h"
 
 # Header changes rebuild through the dependency files.
 expect_exit 0 make -q CC="$DRIVER"
+sleep 1 # make needs worker.h strictly newer than main.o
 touch worker.h
 expect_fail make -q CC="$DRIVER"
 expect_exit 0 make CC="$DRIVER"
