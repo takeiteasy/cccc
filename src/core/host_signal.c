@@ -138,7 +138,17 @@ static void fault_put_int(FaultLine *l, long v) {
 static void native_fault_exit(VirtualMachine *vm, int sig, const char *name) {
     FaultLine l   = {.len = 0};
     Token    *tok = vm->compiler.macro_call_tok;
-    if (tok && tok->file && tok->file->name) {
+    File     *file;
+    int       line;
+    // The comptime line that made the native call, else the call that began
+    // the run. The source map lookup neither allocates nor takes a lock.
+    if (vm->pc > 0 && cc_get_source_location(vm, vm->pc - 1, &file, &line, NULL) &&
+        file && file->name) {
+        fault_put(&l, file->name);
+        fault_put(&l, ":");
+        fault_put_int(&l, line);
+        fault_put(&l, ": ");
+    } else if (tok && tok->file && tok->file->name) {
         fault_put(&l, tok->file->name);
         fault_put(&l, ":");
         fault_put_int(&l, tok->line_no);

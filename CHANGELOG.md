@@ -7,7 +7,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
-- Changed: a comptime function that faults (a bad pointer, a failed bounds check) is reported at the line that faulted, with a note naming the call that ran it.
+- Changed: a comptime function that faults (a bad pointer, a failed bounds check) is reported at the line that faulted, with a note naming the call that ran it. A host signal in a native call, such as `abort()`, names the line that made the call.
 
 - Changed: an error from a comptime builtin such as `RegisterMemberHook`, `MakeFuncCall` or `BlockAddStmt` points at the line of comptime code that called it, not at the call that started the comptime run.
 
