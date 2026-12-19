@@ -7,6 +7,14 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+## [0.38.2] - 2026-12-19
+
+v0.38.0 and v0.38.1 were tagged but their release builds failed, so neither was published; this release carries their changes (see 0.38.1 and 0.38.0 below).
+
+### Fixed
+
+- Fixed: `tests/smoke/cc_driver.sh` waits a clock tick before it touches a header, so a filesystem with one-second timestamps does not make `make -q` miss the change.
+
 ## [0.38.1] - 2026-12-19
 
 v0.38.0 was tagged but its release build failed, so it was never published; this release carries its changes (see 0.38.0 below).
