@@ -23,7 +23,7 @@ LinkWith(app, core);        // app gets -lcore
 
 Every step runs in its own process group, so the command and anything it
 spawned are handled as one. When a `StepTimeout` limit passes the step and
-every process below it is killed, including the steps of a nested `--build`
+every process below it is killed, including the steps of a nested `cccc build`
 that run in groups of their own, and the step fails. One wedged command cannot
 stall the build until the outer timeout — useful for a step that runs a test
 binary, where a hang is the failure being looked for.
@@ -40,11 +40,22 @@ BuildTarget *suite = RunCustom(ctx, "run-suite", "./app --selftest");
 StepTimeout(suite, 600);
 ```
 
-With at least one input and one output, the step is skipped (`(up to date)`) when every output is at least as new as every input. It does not depend on `--build-cache`. With no `AddInput` it runs every build; `DeclareOutput` alone only lets `TargetOutput()` resolve a path ([build-sources.md](build-sources.md)).
+With at least one input and one output, the step is skipped (`(up to date)`) when every output is at least as new as every input. It does not depend on `--cache`. With no `AddInput` it runs every build; `DeclareOutput` alone only lets `TargetOutput()` resolve a path ([build-sources.md](build-sources.md)).
+
+## Test steps
+
+`TestStep` runs `cccc --testing` on every file matching a glob, one step each, under an aggregate target other targets can depend on:
+
+```c
+BuildTarget *tests = TestStep(ctx, "tests", "tests/test_*.c", "-Iinclude");
+DependsOn(release, tests);              // release builds only after the tests pass
+```
+
+A file's own leading `// CCCC_FLAGS:` line adds to the flags (`--testing` is implied). `TestStepWith(ctx, tool, name, glob, flags)` runs the `cccc` that the `CcccExecutable` target `tool` builds, instead of the running one.
 
 ## The command shell
 
-Commands run through a built-in POSIX-like shell (`src/build_shell.c`).
+Commands run through a built-in POSIX-like shell (`src/cccc/build_shell.c`).
 
 | Supported | Notes |
 |---|---|

@@ -17,7 +17,7 @@
  along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-// Host-side test for the --watch file watcher (src/watch.c): which events
+// Host-side test for the --watch file watcher (src/cccc/watch.c): which events
 // reach the queue, and how bursts are debounced.
 
 #include "watch.h"

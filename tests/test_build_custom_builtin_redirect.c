@@ -1,15 +1,16 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 // CCCC_EXPECT_STDOUT: build succeeded
 //
-// #1325: a shell builtin (cd/pwd/exit) honours the stage's redirect and pipe
+// a shell builtin (cd/pwd/exit) honours the stage's redirect and pipe
 // fds and reports a real exit status, instead of always running in the parent
 // (writing to the shell's own stdout) and always "succeeding".
 //   - `pwd > f`      : f gets the working directory, not the shell's stdout.
 //   - `pwd | wc -c`  : the builtin's stdout reaches the pipe (subshell).
 //   - `cd <bad-dir>` : a failing builtin exits non-zero, so `||` fires.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+#include <cccc/building.h>
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     RunCustom(ctx, "pwd_redir", "pwd > c1325_p.txt");
     RunCustom(
         ctx, "check_p",

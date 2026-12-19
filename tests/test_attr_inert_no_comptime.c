@@ -13,6 +13,9 @@ int avail(void) {
     return 12;
 }
 
+// glibc's <libintl.h> spelling
+const char *translate(const char *s) __attribute__((__format_arg__(1)));
+
 __attribute__((__always_inline__)) static inline int inl(void) {
     return 10;
 }

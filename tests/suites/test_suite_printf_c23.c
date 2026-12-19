@@ -2,7 +2,7 @@
 // CCCC_NATIVE_SKIP: C23 %b/%B is missing from host libc printf/scanf
 // Consolidated suite: C23 binary format specifiers (%b/%B)
 // Source tests: test_printf_binary, test_scanf_binary, test_vprintf_binary
-//   (moved here from test_suite_misc.c, #1120)
+//   (moved here from test_suite_misc.c)
 //
 // Skipped by the native pass on every platform. CCCC's VM formats through its
 // own C23 formatter (src/stdlib/format_printf.c/format_scanf.c), so these pass
@@ -14,9 +14,10 @@
 // since the case only selects the 0b/0B prefix spelling on output, a
 // distinction that doesn't exist for scanf input), so Linux fails only
 // the one %B-via-scanf case rather than the whole file the way macOS
-// does. Permanent platform gap, same disposition as reallocarray (#1028)
-// and the fmaximum family (#1037) -- see native.md.
+// does. Permanent platform gap, same disposition as reallocarray
+// and the fmaximum family -- see native.md.
 
+#include <cccc/testing.h>
 #include <stdio.h>
 #include <stdarg.h>
 #include <string.h>

@@ -1,8 +1,8 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDERR: __builtin_pc_source_location cannot be serialized to C
 //
-// #969: __builtin_pc_source_location(pc, &file, &line) maps a VM bytecode
+// __builtin_pc_source_location(pc, &file, &line) maps a VM bytecode
 // offset to a source file/line by calling into the __cccc_pc_to_source FFI
 // shim (cc_load_symbolize_runtime, debugger.c). That shim, and the VM
 // source map it reads, exist only inside the VM -- under -m/-c=native the

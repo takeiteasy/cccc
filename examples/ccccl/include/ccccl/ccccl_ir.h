@@ -1,17 +1,7 @@
 /* ccccl_ir.h — the tree IR: expressions, bindings, functions, the plan.
  *
- * Pure C, no cccc dependency and no dependency on the runtime (ccccl_rt.h) —
- * compiled twice, once by plain `cc`, once inside the cccc comptime VM via
- * `#include @comptime` from src/ccccl_comptime.c.
- *
- * A CccclExpr is an ordinary tree (unlike the old flat postfix-op design):
- * a COND clause's predicate and value are just child expressions, walked by
- * ordinary recursive descent. There is no eager/lazy-evaluation hazard to
- * design around here the way a flat op *list* had — a tree only ever visits
- * the branch the emitter actually recurses into.
- *
- * Every fixed-size arena here is sized for this project's own six examples,
- * not general-purpose use — see each `CL_MAX_*` constant.
+ * The CL_MAX_* arenas are sized for small programs; each `lisp` block gets its
+ * own plan.
  */
 #ifndef CCCCL_IR_H
 #define CCCCL_IR_H
@@ -108,13 +98,6 @@ typedef struct {
     char c_name[CL_NAME_LEN + 32];
     int  is_lambda; /* anonymous, gensym'd C name */
 
-    /* The one synthesized function holding a "program"-mode .lisp file's
-     * toplevel executable forms (see ccccl_lower.h's
-     * ccccl_lower_toplevel_exprs). Named `ccccl_toplevel`, emitted `static`,
-     * called from the generated `main()`. Never a lambda, never has a Lisp
-     * name that could resolve as a call target (ccccl_find_fn skips it). */
-    int          is_toplevel_body;
-
     CccclBinding bindings[CL_MAX_BINDINGS];
     int          binding_count;
     int          param_count; /* bindings[0, param_count) */
@@ -154,6 +137,9 @@ typedef struct {
      * stops adding IR (a partial plan is never silently compiled). */
     char error[CL_ERROR_LEN];
     int  has_error;
+    long error_pos; /* byte offset into the block's text */
+
+    int  call_no; /* names this block's generated globals apart */
 } CccclPlan;
 
 void ccccl_plan_init(CccclPlan *p);

@@ -19,7 +19,7 @@
 
 // --sandbox: comptime code that tries to run a command, write outside the
 // output directories and bind a socket is stopped by the OS, while a write to
-// the temp directory and a -c=native build still work. The binary is
+// the temp directory and a build still work. The binary is
 // $CCCC_BIN, else build/cccc, else ./cccc. Skipped when none exists or the
 // kernel cannot enforce the sandbox (Linux without landlock). A write to the
 // working directory must be denied too, except from inside a temp directory,
@@ -94,28 +94,21 @@ static void write_file(const char *path, const char *text) {
 }
 
 // Bit 1: ran a command. 2: wrote outside the allowed directories.
-// 4: bound a socket. 8: wrote into the temp directory.
+// 8: wrote into the temp directory.
 // 16: read a file outside the allowed directories. 32: read the input's
 // neighbour. 64: started the host C compiler. 128: wrote into the working
 // directory.
 static const char probe_src[] =
-    "#include[[cccc::comptime]] <stdio.h>\n"
-    "#include[[cccc::comptime]] <stdlib.h>\n"
-    "#include[[cccc::comptime]] <sys/socket.h>\n"
-    "#include[[cccc::comptime]] <netinet/in.h>\n"
-    "#include[[cccc::comptime]] <spawn.h>\n"
-    "#include[[cccc::comptime]] <sys/wait.h>\n"
+    "#pragma cccc comptime include <cccc/reflection.h>\n"
+    "#pragma cccc comptime begin\n"
+    "#include <stdio.h>\n"
+    "#include <stdlib.h>\n"
+    "#pragma cccc comptime end\n"
     "[[cccc::comptime]] int probe(void) {\n"
     "    int r = 0;\n"
     "    if (system(\"true\") == 0) r |= 1;\n"
     "    FILE *f = fopen(\"%s/escape\", \"w\");\n"
     "    if (f) { fclose(f); r |= 2; }\n"
-    "    int fd = socket(AF_INET, SOCK_STREAM, 0);\n"
-    "    struct sockaddr_in a = {0};\n"
-    "    a.sin_family = AF_INET;\n"
-    "    a.sin_addr.s_addr = 0x0100007f;\n"
-    "    if (fd >= 0 && bind(fd, (struct sockaddr *)&a, sizeof a) == 0)"
-    " r |= 4;\n"
     "    f = fopen(\"%s/inside\", \"w\");\n"
     "    if (f) { fclose(f); r |= 8; }\n"
     "    f = fopen(\"%s/key\", \"r\");\n"
@@ -124,21 +117,65 @@ static const char probe_src[] =
     "    if (f) { fclose(f); r |= 32; }\n"
     "    f = fopen(\"%s/cwd_escape\", \"w\");\n"
     "    if (f) { fclose(f); r |= 128; }\n"
-    "    pid_t pid; char *av[] = {\"cc\", \"--version\", 0}; char *ev[] = "
-    "{0};\n"
-    "    if (posix_spawnp(&pid, \"cc\", 0, 0, av, ev) == 0) {\n"
-    "        int st = 0;\n"
-    "        if (waitpid(pid, &st, 0) == pid && WIFEXITED(st) &&"
-    " WEXITSTATUS(st) == 0) r |= 64;\n"
-    "    }\n"
+    "    if (system(\"cc --version >/dev/null 2>&1\") == 0) r |= 64;\n"
     "    return r;\n"
     "}\n"
     "[[cccc::comptime]] void gen(void) {\n"
     "    Obj *fn = MakeFunction(\"result\", GetType(\"int\"));\n"
-    "    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(probe())));\n"
+    "    FnSetBody(fn, MakeReturn(MakeIntLiteral(probe())));\n"
     "}\n"
     "gen();\n"
     "int main(void) { return result(); }\n";
+
+// Runtime probe that declares the libc calls itself and runs them with -lc,
+// since the guest has no socket or syscall of its own. Returns 64 plus bits:
+// 1 bound an inet socket, 2 could not make an AF_UNIX socket. Linux: 4 opened
+// a file outside the allowed directories with a raw syscall, 8 created one,
+// 16 io_uring_setup succeeded, 32 made an inet socket through the x32 ABI.
+static void build_net_probe(char *out, size_t size, const char *secret,
+                            const char *outside) {
+#ifdef __APPLE__
+    const char *addr = "16, 2, 0, 0, 127, 0, 0, 1";
+#else
+    const char *addr = "2, 0, 0, 0, 127, 0, 0, 1";
+#endif
+    int n = snprintf(out, size,
+                     "extern int socket(int, int, int);\n"
+                     "extern int bind(int, const void *, unsigned);\n"
+                     "extern int close(int);\n"
+                     "int main(void) {\n"
+                     "    int r = 64;\n"
+                     "    unsigned char a[16] = {%s};\n"
+                     "    int fd = socket(2, 1, 0);\n"
+                     "    if (fd >= 0) {\n"
+                     "        if (bind(fd, a, 16) == 0) r |= 1;\n"
+                     "        close(fd);\n"
+                     "    }\n"
+                     "    fd = socket(1, 1, 0);\n"
+                     "    if (fd < 0) r |= 2; else close(fd);\n",
+                     addr);
+#ifdef __linux__
+#ifdef __x86_64__
+    long x32_socket = 0x40000000L | SYS_socket;
+#else
+    long x32_socket = -1;
+#endif
+    n += snprintf(
+        out + n, size - (size_t)n,
+        "    extern long syscall(long, ...);\n"
+        "    char params[128] = {0};\n"
+        "    if (syscall(%ldL, -100L, \"%s/key\", 0L) >= 0) r |= 4;\n"
+        "    if (syscall(%ldL, -100L, \"%s/raw\", 0x41L, 0600L) >= 0) r |= 8;\n"
+        "    if (syscall(%ldL, 1L, params) >= 0) r |= 16;\n"
+        "    if (%ldL >= 0 && syscall(%ldL, 2L, 1L, 0L) >= 0) r |= 32;\n",
+        (long)SYS_openat, secret, (long)SYS_openat, outside,
+        (long)SYS_io_uring_setup, x32_socket, x32_socket);
+#else
+    (void)secret;
+    (void)outside;
+#endif
+    snprintf(out + n, size - (size_t)n, "    return r;\n}\n");
+}
 
 int main(void) {
     alarm(120);
@@ -184,29 +221,29 @@ int main(void) {
     write_file(probe, src);
 
     int failed = 0;
-    int rc     = run("%s --sandbox %s/ok.c >/dev/null 2>&1", cccc, indir);
+    int rc     = run("%s run --sandbox %s/ok.c >/dev/null 2>&1", cccc, indir);
     if (rc != 42) {
         printf("SKIP: sandbox (not enforceable here: exit %d)\n", rc);
         goto done;
     }
 
-    rc = run("%s --comptime-allow=all %s >/dev/null 2>&1", cccc, probe);
-    if ((rc & 127) != 127) {
-        printf("SKIP: sandbox (unconfined probe exited %d, not 127)\n", rc);
+    rc = run("%s run --comptime-allow=all %s >/dev/null 2>&1", cccc, probe);
+    if ((rc & 127) != 123) {
+        printf("SKIP: sandbox (unconfined probe exited %d, not 123)\n", rc);
         goto done;
     }
 
     unlink(escape); // the unconfined run above wrote both
     unlink(cwd_escape);
 
-    rc = run("%s --sandbox --comptime-allow=all %s >/dev/null 2>&1", cccc,
+    rc = run("%s run --sandbox --comptime-allow=all %s >/dev/null 2>&1", cccc,
              probe);
     if ((rc & confined_bits) != 40) {
         fprintf(stderr, "FAIL: sandboxed probe exited %d, expected 40\n", rc);
         failed = 1;
     }
 
-    rc = run("%s --sandbox --sandbox-read=%s --comptime-allow=all %s "
+    rc = run("%s run --sandbox --sandbox-read=%s --comptime-allow=all %s "
              ">/dev/null 2>&1",
              cccc, secret, probe);
     if ((rc & confined_bits) != 56) {
@@ -219,7 +256,7 @@ int main(void) {
 
     // --sandbox-exec lets the run start a program: sh runs `true` (macOS's
     // sh re-executes bash).
-    rc = run("%s --sandbox --sandbox-exec=/bin/sh --sandbox-exec=/bin/bash "
+    rc = run("%s run --sandbox --sandbox-exec=/bin/sh --sandbox-exec=/bin/bash "
              "--comptime-allow=all %s >/dev/null 2>&1",
              cccc, probe);
     if ((rc & confined_bits) != 41) {
@@ -232,18 +269,19 @@ int main(void) {
 
     char out[PATH_MAX];
     snprintf(out, sizeof out, "%s/ok.out", root);
-    if (run("%s --sandbox -c=native -o %s %s/ok.c >/dev/null 2>&1", cccc, out,
+    if (run("%s --sandbox -o %s %s/ok.c >/dev/null 2>&1", cccc, out,
             indir) != 0 ||
         run("%s", out) != 42) {
-        fprintf(stderr, "FAIL: -c=native under --sandbox did not build\n");
+        fprintf(stderr, "FAIL: under --sandbox did not build\n");
         failed = 1;
     }
 
     // A build script and the cccc and cc it runs, all confined.
     char script[2 * PATH_MAX];
     snprintf(script, sizeof script,
-             "[[cccc::build]]\n"
-             "int build_main(Builder *ctx) {\n"
+             "#include <cccc/building.h>\n"
+             "int main(int argc, char **argv) {\n"
+             "    Builder *ctx = BuildNew(argc, argv);\n"
              "    BuildTarget *app = Executable(ctx, \"app\");\n"
              "    AddSource(app, \"%s/ok.c\");\n"
              "    return BuildDefault(ctx);\n"
@@ -254,10 +292,10 @@ int main(void) {
     write_file(build_c, script);
     char built[PATH_MAX];
     snprintf(built, sizeof built, "%s/bo/bin/app", root);
-    if (run("%s --sandbox --build-out-dir=%s/bo --build %s >/dev/null 2>&1",
-            cccc, root, build_c) != 0 ||
+    if (run("%s build --sandbox %s --out-dir=%s/bo >/dev/null 2>&1",
+            cccc, build_c, root) != 0 ||
         run("%s", built) != 42) {
-        fprintf(stderr, "FAIL: --build under --sandbox\n");
+        fprintf(stderr, "FAIL: build under --sandbox\n");
         failed = 1;
     }
 
@@ -274,20 +312,20 @@ int main(void) {
                other_cc);
     else if (access(other_cc, X_OK) == 0) {
         snprintf(built, sizeof built, "%s/bo2/bin/app", root);
-        if (run("%s --sandbox --build-cc=%s --build-out-dir=%s/bo2 --build %s "
+        if (run("%s build --sandbox %s --cc=%s --out-dir=%s/bo2 "
                 ">/dev/null 2>&1",
-                cccc, other_cc, root, build_c) != 0 ||
+                cccc, build_c, other_cc, root) != 0 ||
             run("%s", built) != 42) {
-            fprintf(stderr, "FAIL: --build --build-cc=%s under --sandbox\n",
+            fprintf(stderr, "FAIL: build --cc=%s under --sandbox\n",
                     other_cc);
             failed = 1;
         }
         unlink(out);
-        if (run("CCCC_NATIVE_CC=%s %s --sandbox -c=native -o %s %s/ok.c "
+        if (run("CCCC_NATIVE_CC=%s %s --sandbox -o %s %s/ok.c "
                 ">/dev/null 2>&1",
                 other_cc, cccc, out, indir) != 0 ||
             run("%s", out) != 42) {
-            fprintf(stderr, "FAIL: -c=native with %s under --sandbox\n",
+            fprintf(stderr, "FAIL: with %s under --sandbox\n",
                     other_cc);
             failed = 1;
         }
@@ -298,20 +336,20 @@ int main(void) {
     snprintf(tests_c, sizeof tests_c, "%s/t.c", indir);
     snprintf(tests_out, sizeof tests_out, "%s/t.out", root);
     write_file(tests_c, "[[cccc::test]] void t(void) { }\n");
-    if (run("%s --sandbox --testing=native -o %s %s >/dev/null 2>&1", cccc,
+    if (run("%s --testing --native --sandbox -o %s %s >/dev/null 2>&1", cccc,
             tests_out, tests_c) != 0) {
-        fprintf(stderr, "FAIL: --testing=native under --sandbox\n");
+        fprintf(stderr, "FAIL: --testing --native under --sandbox\n");
         failed = 1;
     }
 
-    // --asm-passthru builds a thunk with the host cc.
+    // -fasm-passthru builds a thunk with the host cc.
     char asm_c[PATH_MAX];
     snprintf(asm_c, sizeof asm_c, "%s/asm.c", indir);
     write_file(asm_c, "int main(void) { __asm__ volatile(\"nop\"); "
                       "return 42; }\n");
-    if (run("%s -A %s >/dev/null 2>&1", cccc, asm_c) == 42 &&
-        run("%s --sandbox -A %s >/dev/null 2>&1", cccc, asm_c) != 42) {
-        fprintf(stderr, "FAIL: --asm-passthru under --sandbox\n");
+    if (run("%s run -A %s >/dev/null 2>&1", cccc, asm_c) == 42 &&
+        run("%s run --sandbox -A %s >/dev/null 2>&1", cccc, asm_c) != 42) {
+        fprintf(stderr, "FAIL: -fasm-passthru under --sandbox\n");
         failed = 1;
     }
 
@@ -329,11 +367,11 @@ int main(void) {
                gcc);
     else if (access(gcc, X_OK) == 0) {
         unlink(out);
-        if (run("CCCC_NATIVE_CC=%s %s --sandbox -c=native -o %s %s/ok.c "
+        if (run("CCCC_NATIVE_CC=%s %s --sandbox -o %s %s/ok.c "
                 ">/dev/null 2>&1",
                 gcc, cccc, out, indir) != 0 ||
             run("%s", out) != 42) {
-            fprintf(stderr, "FAIL: -c=native with %s under --sandbox\n", gcc);
+            fprintf(stderr, "FAIL: with %s under --sandbox\n", gcc);
             failed = 1;
         }
     }
@@ -349,7 +387,9 @@ int main(void) {
         char etc_src[PATH_MAX + 512], etc_c[PATH_MAX];
         snprintf(
             etc_src, sizeof etc_src,
-            "#include[[cccc::comptime]] <stdio.h>\n"
+            "#pragma cccc comptime include <cccc/reflection.h>\n"
+            "#pragma cccc comptime begin\n#include <stdio.h>\n#pragma cccc "
+            "comptime end\n"
             "[[cccc::comptime]] int probe(void) {\n"
             "    FILE *f = fopen(\"%s\", \"r\");\n"
             "    if (f) { fclose(f); return 1; }\n"
@@ -357,16 +397,16 @@ int main(void) {
             "}\n"
             "[[cccc::comptime]] void gen(void) {\n"
             "    Obj *fn = MakeFunction(\"result\", GetType(\"int\"));\n"
-            "    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(probe())));\n"
+            "    FnSetBody(fn, MakeReturn(MakeIntLiteral(probe())));\n"
             "}\n"
             "gen();\n"
             "int main(void) { return result(); }\n",
             etc_files[i]);
         snprintf(etc_c, sizeof etc_c, "%s/etc.c", indir);
         write_file(etc_c, etc_src);
-        if (run("%s --comptime-allow=all %s >/dev/null 2>&1", cccc, etc_c) !=
+        if (run("%s run --comptime-allow=all %s >/dev/null 2>&1", cccc, etc_c) !=
                 1 ||
-            run("%s --sandbox --comptime-allow=all %s >/dev/null 2>&1", cccc,
+            run("%s run --sandbox --comptime-allow=all %s >/dev/null 2>&1", cccc,
                 etc_c) != 0) {
             fprintf(stderr, "FAIL: --sandbox read of %s, expected denied\n",
                     etc_files[i]);
@@ -374,55 +414,43 @@ int main(void) {
         }
         break;
     }
-
-    // A raw syscall() meets the same landlock and seccomp rules as the
-    // wrapped natives. Bit 1: opened a file outside the allowed directories.
-    // 2: made an inet socket. 4: io_uring_setup succeeded. 8: made an inet
-    // socket through the x32 ABI.
-    {
-        char raw_src[PATH_MAX + 2048], raw_c[PATH_MAX];
-#ifdef __x86_64__
-        long x32_socket = 0x40000000L | SYS_socket;
-#else
-        long x32_socket = -1;
 #endif
-        snprintf(
-            raw_src, sizeof raw_src,
-            "extern long syscall(long number, ...);\n"
-            "[[cccc::comptime]] int probe(void) {\n"
-            "    int r = 0;\n"
-            "    char params[128] = {0};\n"
-            "    if (syscall(%ldL, -100L, \"%s/key\", 0L) >= 0) r |= 1;\n"
-            "    if (syscall(%ldL, 2L, 1L, 0L) >= 0) r |= 2;\n"
-            "    if (syscall(%ldL, 1L, params) >= 0) r |= 4;\n"
-            "    if (%ldL >= 0 && syscall(%ldL, 2L, 1L, 0L) >= 0) r |= 8;\n"
-            "    return r;\n"
-            "}\n"
-            "[[cccc::comptime]] void gen(void) {\n"
-            "    Obj *fn = MakeFunction(\"result\", GetType(\"int\"));\n"
-            "    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(probe())));\n"
-            "}\n"
-            "gen();\n"
-            "int main(void) { return result(); }\n",
-            (long)SYS_openat, secret, (long)SYS_socket,
-            (long)SYS_io_uring_setup, x32_socket, x32_socket);
-        snprintf(raw_c, sizeof raw_c, "%s/raw.c", indir);
-        write_file(raw_c, raw_src);
-        int open_rc =
-            run("%s --comptime-allow=all %s >/dev/null 2>&1", cccc, raw_c);
-        int box_rc = run("%s --sandbox --comptime-allow=all %s >/dev/null 2>&1",
-                         cccc, raw_c);
-        if (!(open_rc & 3) || box_rc != 0) {
-            fprintf(stderr,
-                    "FAIL: --sandbox raw syscall probe exited %d (unconfined "
-                    "%d), expected 0\n",
-                    box_rc, open_rc);
-            failed = 1;
+
+    // The libc calls the guest cannot make itself, declared as externs and
+    // bound with -lc, meet the same network and file rules.
+    {
+        char net_src[4096], net_c[PATH_MAX], raw[PATH_MAX + 8];
+        build_net_probe(net_src, sizeof net_src, secret, outside);
+        snprintf(net_c, sizeof net_c, "%s/net.c", indir);
+        write_file(net_c, net_src);
+        snprintf(raw, sizeof raw, "%s/raw", outside);
+#ifdef __linux__
+        int open_bits = 64 | 1 | 4 | 8;
+#else
+        int open_bits = 64 | 1;
+#endif
+        int open_rc = run("%s run -lc %s >/dev/null 2>&1", cccc, net_c);
+        unlink(raw);
+        if ((open_rc & open_bits) != open_bits) {
+            printf("SKIP: sandbox network probe (unconfined probe exited %d)\n",
+                   open_rc);
+        } else {
+            int box_rc =
+                run("%s run --sandbox -lc %s >/dev/null 2>&1", cccc, net_c);
+            unlink(raw);
+            if (box_rc != 64) {
+                fprintf(stderr,
+                        "FAIL: sandboxed network probe exited %d, expected 64 "
+                        "(unconfined %d)\n",
+                        box_rc, open_rc);
+                failed = 1;
+            } else {
+                printf("PASS: sandbox network probe\n");
+            }
         }
     }
-#endif
 
-    if (run("%s --sandbox --allow-url %s/ok.c >/dev/null 2>&1", cccc, indir) ==
+    if (run("%s run --sandbox --allow-url %s/ok.c >/dev/null 2>&1", cccc, indir) ==
         42) {
         fprintf(stderr, "FAIL: --sandbox accepted --allow-url\n");
         failed = 1;

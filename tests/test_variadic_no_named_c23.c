@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --std=c23 --compiler-family=clang
+// CCCC_FLAGS: --std=c23
 // CCCC_REJECT_STDERR: named parameter
 
 int f(...);

@@ -3,6 +3,7 @@
 // tests, calls and initializers. Expected bit patterns come from a host
 // compiler with a native _Float16.
 
+#include <cccc/testing.h>
 #include <float.h>
 #include <math.h>
 #include <string.h>

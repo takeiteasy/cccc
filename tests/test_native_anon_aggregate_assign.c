@@ -1,20 +1,17 @@
 // -c=native: assigning one element of a tagless-struct array to another builds
 // and runs
-typedef struct {
-    int pad;
-    struct {
-        int   loc;
-        void *fn;
-    }  *p;
-    int n;
-} C;
-typedef struct {
-    C c;
-} VM;
 static struct {
     int   loc;
     void *fn;
 } buf[4];
+typedef struct {
+    int                pad;
+    __typeof__(buf[0]) *p;
+    int                n;
+} C;
+typedef struct {
+    C c;
+} VM;
 int main(void) {
     VM  v          = {0};
     VM *vm         = &v;

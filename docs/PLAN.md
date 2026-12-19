@@ -1,112 +1,62 @@
-# Refocus plan: a leaner parser
+# Design: a C23 core with comptime on top
 
-**Status: open.** Direction agreed; no work started. Tracked by #2178 (label REWRITE).
+cccc is standard C23 plus comptime, built from a small core and a comptime layer. Features beyond that are libraries on the extension points, tracked as GitHub issues on `takeiteasy/cccc`.
 
-cccc keeps its compiler and cleans it up incrementally on trunk. Extensions that work on tokens alone move out of the parser into **syntax macros and readers**; `<=>` and other user operators move to **operator definitions**. Everything that needs types stays in the parser, cleaned up where it can be but not redesigned.
+## Shape
 
-## Direction
-
-| | Today | Refocus |
-|---|---|---|
-| Main job | Run any C program in the VM, emulating gcc/clang | Parse, run comptime, lower to C for the host compiler |
-| The VM | Full program runtime with broad POSIX emulation | Mainly the comptime engine; running whole programs stays |
-| Token-level extensions | Hand-written in the parser | Syntax macros and readers |
-| Type-level extensions | Hand-written in the parser | Stay in the parser |
-| Vendor attributes | Reimplemented or silently dropped | Understood when they change types; otherwise passed through |
-| Strategy | — | Incremental on trunk: no branch, no freeze |
-
-## Principles
-
-- **One change at a time.** Each move keeps its suites passing and deletes the parser code it replaces. Self-hosting (`ouroboros`) and the full suite stay green after every step.
-- **Tokens out, types in.** A feature leaves the parser only if it can be written without knowing types.
-- **"The VM is for comptime" steers new work; it is not a deletion list** ([VM scope](#vm-scope)).
-
-## Feature inventory
-
-| Feature | Destination | Why |
-|---|---|---|
-| `@name(args)` | Syntax macro | Tokens only |
-| Methods and operators written in a struct body | Syntax macro, rewritten to the free spelling (`[[cccc::method(T)]]`, `[[cccc::operator(+)]]`) after the declaration | Tokens only; the type name is in the text |
-| `a <=> b`, user infix operators | Operator definitions | Needs a precedence, not types |
-| Foreign syntax (SQL, Lisp, format strings) | Readers | Raw text |
-| `s.f()` method calls | Parser | Needs the receiver's type |
-| Operators on struct operands | Parser | Needs operand types |
-| `T.f()`, `T(args)`, `f(.name = v)`, `@ctor`, `@default` | Parser | Depends on whether `T` is a type, and on the parameter list |
-| Templates, `@specialize`, packs, deduction | Parser | Needs types |
-| Checked pointers | Parser | Needs types |
-| Overloading (`overloadable`, `enable_if`) | Parser | Changes which function is called; the macOS SDK's `tgmath.h` and `simd/*.h` use it |
-| Derive, `^^name`, quasi-quotes, `@test` | Comptime (already) | — |
-| Kernels, OpenCL | Frozen ([VM scope](#vm-scope)) | No host C compiler accepts them |
-| `_Decimal*`, `_BitInt(N>128)`, native shims, build system, REPL, watch, debugger | Stay | — |
-
-## Syntax macros, readers and operator definitions
-
-| Layer | Runs | Tickets |
-|---|---|---|
-| Syntax macros | During the parse, tokens in, tokens out | #1645, #1701, #1703, #1704 |
-| Readers | On raw text | #1702, #1705 |
-| Operator definitions | During the expression parse, with a precedence | — |
-
-```c
-@comptime(infix("<=>", RELATIONAL))
-Node *cmp3(Node *lhs, Node *rhs) { ... }
-```
-
-- A syntax macro defined in the same file runs mid-parse: comptime is interleaved with parsing, not a prior phase.
-- The file is tokenized before its own operator definitions run, so the expression parser matches adjacent punctuators (`<=` then `>` with no space) rather than retokenizing.
-- Struct-body methods follow the rules in [methods.md](methods.md#defining-in-the-struct): the function is named after the typedef (which comes after the body) or the tag, so the macro reads to the end of the declaration before writing the free functions.
-
-## VM scope
-
-The POSIX library (sockets, mqueue, termios, aio, …), OpenCL and kernel emulation are **frozen**: kept and tested, but no new work. Later they move to an **optional layer**, a separately built library of host functions or a `cccc-run` binary, so the core shrinks without losing them. The VM already registers host functions by name with capability classes, which is the seam.
-
-## Execute, understand, preserve
-
-Every construct gets one of three roles:
-
-| Role | Promise | Applies to |
-|---|---|---|
-| **Execute** | The VM runs it | Comptime code, and user code that comptime calls |
-| **Understand** | Types, layout and constant values are exact | Anything reflection, type checking or lowering depends on |
-| **Preserve** | Kept as written and passed through into the output | Everything else; the host compiler deals with it |
-
-| Construct | Role |
+| Layer | Contents |
 |---|---|
-| `packed`, `mode(DI)`, `vector_size`, `overloadable` | Understand: they change layout or which function is called |
-| `format(printf, 1, 2)`, `nonnull`, `hot`, `cold`, `target` | Preserve |
-| `__builtin_ia32_*` | Understand (a type signature) only; "not available at compile time" if comptime reaches it |
+| **Core** (`src/core/`, `src/stdlib/`) | Preprocessor, C23 parser and type checker, VM, codegen and optimiser, VM safety (detectors, `-0`..`-3`), lowering (`-c=native`, `-m`, `-c=generated`), standard runtime, debugger engine (breakpoints, watchpoints, stepping, frame operations, fault stops) behind hooks. Exposes seams; knows nothing about comptime features |
+| **cccc** (`src/cccc/`) | Comptime engine and builtins, test mode, tooling (REPL, watch, reload, debugger UI as `cccc debug`, config, sandbox, URL includes, fuzzing), the build runner |
 
-A construct that changes a type, a layout or a constant value is never passed through unmodelled: if cccc does not model it, that is an error.
+The core reaches comptime only through parse-site hooks and a "run this bytecode" entry; the debugger engine reports through a hook struct that cccc's UI registers, so conditions and `fix` keep macros and comptime. The core builds as its own static library without cccc's include path, and `tests/smoke/core_seam.sh` fails when a core object references a cccc symbol. A minimal build (`make lib MINIMAL=1`) leaves out the lowering serializer, VM safety, the debugger engine and libbacktrace.
 
-## Layout fixes
+## Language
 
-`mode`, `transparent_union`, `may_alias`, `weak` and `alias` are recognized and ignored today. `typedef int di __attribute__((mode(DI)))` gives `sizeof(di) == 4` under cccc and 8 under clang (#2177). Each is either modelled or rejected.
-
-## Pass-through
-
-Today unknown attributes are dropped from lowered output: `-m` loses `hot`, `ms_abi`, `frobnicate(1, x)` and `[[vendor::thing]]`. Unknown content is kept in **opaque slots**, places where C23 and GNU syntax already wrap a balanced run of tokens:
-
-| Slot | Example | Kept |
-|---|---|---|
-| GNU attribute | `__attribute__((ms_abi, foo(1, x)))` | Name and argument tokens |
-| C23 attribute | `[[vendor::thing(a, b)]]` | Namespace, name, argument tokens |
-| `__declspec` | `__declspec(dllexport)` | Name and argument tokens |
-| Asm label | `int f(void) __asm__("_f$v2");` | The string |
-| Pragma | `#pragma ...`, `_Pragma(...)` | The token line |
-
-- Each item is a record (namespace, name, placement, location, raw argument tokens) in a new lazily allocated AST group, attached to its owning node.
-- The serializer writes it back in the same place.
-- Lowering is silent; running in the VM warns once per name.
-- Lowered output carries `_Static_assert` checks of `sizeof`/`offsetof` for every type reflection relied on, so an unknown layout attribute fails the host build instead of desyncing.
-
-## Host persona probe
-
-`__has_attribute`, `__has_builtin` and the predefined macros under `--output-compiler` come from hand-written `cc` masks in `src/attr_registry.c` and `src/builtin_registry.c`. Replace them with a probe of the host compiler (`cc -dM -E` plus one batched file of `__has_attribute`/`__has_builtin` tests), cached per compiler path and version. Cross-compiling probes the target compiler; a fallback table answers when no compiler is installed. Running in the VM keeps cccc's own answers.
-
-## Open questions
-
-| Question | Options |
+| Feature | Status |
 |---|---|
-| Readers and the preprocessor | Readers run before preprocessing · after it; and how a reader's text ends |
-| Diagnostics on lowered output | Host warnings point at generated C, and cccc passes `-w` today; `#line` mapping, or keep cccc's own `-W` checks for preserved attributes |
-| OpenMP | Keep lowering onto cccc's runtime · preserve the pragma for `-fopenmp` |
+| C89–C23 | Supported |
+| Comptime, reflection, `Quote()` | Supported; the API is the `<cccc/reflection.h>` umbrella over `<cccc/comptime/*.h>` |
+| `@name` | Shorthand for `[[...]]`: standard attribute names stay unqualified, others become `[[cccc::name]]`, `@ns::x` is `[[ns::x]]` |
+| `^^name` | `__cccc_reflect(name)`, a prefix operator definition |
+| Token quotes, readers, syntax macros, operator, attribute and pragma definitions | Supported as comptime extension points |
+| Directive routes (`@comptime #include`, ...) | Not supported. Comptime-only includes go in `#pragma cccc comptime begin`/`end`, emitted ones in `#pragma cccc emit begin`/`end`, mode gates use `__CCCC_BUILD_MODE__`/`__CCCC_TEST_MODE__`. `#pragma cccc shared begin`/`end` sends an include or extra input to runtime code too |
+| `#pragma cccc` set | `comptime`, `emit`, `shared`, `suite`, `link`, `diagnostic`, `reader`, `config` built in; user pragma definitions on top |
+| Statement expressions, labels as values, inline asm, case ranges, `int a[0]`, empty structs | Supported; inline asm is a no-op with a warning in the VM unless `-A/--asm-passthru` compiles it with the host cc |
+| Nested functions, Apple blocks, the few MS extensions | Supported |
+| SIMD vectors | `vector_size` gives a layout and no operations; `ext_vector_type`, `neon_vector_type` and `neon_polyvector_type` are errors |
+| `__builtin_*`, `__atomic_*`, `__sync_*` | Only what the bundled headers and C23 need |
+| Attributes | C23 standard, layout, and the GNU ones cccc implements (`cleanup`, `constructor`/`destructor`, `format`, `nonnull`, `returns_nonnull`, `sentinel`, `warn_unused_result`, `alloc_size`, `malloc`, `error`/`warning`, `unavailable`, `designated_init`, `weak`, `alias`, `mode`, `transparent_union`, `may_alias`); the rest are recognized, kept in lowered C and ignored by the VM |
+| Templates, methods, `T.f()`, overloading, derive, checked pointers, kernels, OpenCL, OpenMP | Not supported |
+
+## Numeric types
+
+A type the VM does not run is understood and lowered: it parses, type-checks and lowers to C, and running it in the VM is a clear error.
+
+| Type | VM | Lowered |
+|---|---|---|
+| `_BitInt` ≤ 128, `__int128` | Runs (host `__int128`) | Yes |
+| `_BitInt` > 128 | Refused | Yes; the host computes |
+| `_Decimal32/64/128` | Refused | Yes (gcc on Linux only) |
+| `_Complex`, `_Float16` | Runs | Yes |
+
+Constant folding covers integers up to 128 bits. Wider and decimal constant expressions are lowered as written; an integer constant expression that needs such a value (array size, `case`, `static_assert`) is an error.
+
+## Runtime, backends and tooling
+
+| Area | Status |
+|---|---|
+| Whole programs in the VM | Standard C only |
+| POSIX library, `--posix-emulation` | Not supported; the `LC_*` locale translation stays |
+| `<threads.h>`, `<stdatomic.h>` | The guest sees C11 threads; the VM implements them on host pthreads |
+| Locale and wide characters | Forwarded to host libc |
+| Generic FFI to host libraries | Supported, including guest `<dlfcn.h>` (`dlopen`, `dlsym`, `dlclose`, `dlerror`) |
+| VM safety (`-0`..`-3`, `--safety=`, `--test-run`) | Built into the core VM; checks run in the VM only, `-c=native` output carries none |
+| VM heap (`-V`), `-fthread-safety`, `--trap-fp-divzero` | Supported |
+| `-c=native`, `-m`, `-c=generated` | One portable dialect (C23 plus the supported GNU subset). A bare `cccc file.c` builds natively, `cccc run` runs in the VM |
+| `--output-compiler`, `--emit-cccc`, `--use-system-headers`, `--sysroot`, `-F`/`--iframework`, `-i`/`--isystem` | Not supported |
+| Test mode (`[[cccc::test]]`), `cccc build` | Built into cccc as host natives |
+| Debugger, REPL, watch, reload, source maps | Supported |
+| Config and trust, sandbox and comptime policy, URL includes (`CCCC_HAS_CURL`), fuzzing, libbacktrace crash traces | Supported |
+| `-W` warnings, `--ffi-decls`, cc drop-in flags (`tools/cccc-cc`) | Supported |
+| Platforms | macOS arm64, Linux arm64 and x86_64 |

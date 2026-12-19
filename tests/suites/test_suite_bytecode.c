@@ -3,8 +3,11 @@
 // Source tests: test_bytecode_32bit_roundtrip, test_c4_abi_rehydrate,
 // test_include_route_build_skip
 
+#include <cccc/testing.h>
 #include "stdarg.h"
-#include[[cccc::build]] "fixtures/build_only.h"
+#ifdef __CCCC_BUILD_MODE__
+#include "fixtures/build_only.h"
+#endif
 
 // [from test_bytecode_32bit_roundtrip]
 static int callee(int x) {

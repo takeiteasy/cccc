@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -Wincompatible-pointer-types
+// CCCC_FLAGS: -Wno-error=incompatible-pointer-types
 // CCCC_EXPECT_STDERR: incompatible pointer
 // types.*\[-Wincompatible-pointer-types\]
 

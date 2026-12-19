@@ -1,9 +1,10 @@
-// CCCC_FLAGS: --testing -B
+// CCCC_FLAGS: --testing --safety=bounds
 // CCCC_NATIVE_SKIP: exercises the VM's bytecode clean-up
 // The same cases under bounds checks, where the clean-up is off.
 // runs. Each function keeps `a` in a register by looping over it.
 
 // Under `a < 5`, every test below is decided one way or the other.
+#include <cccc/testing.h>
 [[cccc::test]] void signed_below(void) {
     int total = 0;
     for (int a = -3; a < 5; a++) {

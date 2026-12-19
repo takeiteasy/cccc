@@ -95,17 +95,17 @@ Use `--test-suite=NAME` to run only tests whose suite matches `NAME`:
 ## Test-File Header Directives
 
 The `[[cccc::test]]` suites in `tests/suites/` are the main test framework:
-`./cccc --build build.c --build-target=test` runs each one in VM and
-`-c=native` mode. A suite's leading comment block takes two optional lines:
+`./cccc build build.c --target=test` runs each one in VM and
+native mode. A suite's leading comment block takes two optional lines:
 
 | Directive | Meaning |
 |---|---|
-| `// CCCC_FLAGS: <flags>` | Flags for this suite (default `--testing`). |
-| `// CCCC_NATIVE_SKIP: <reason>` | Leave the suite out of the `-c=native` pass. |
+| `// CCCC_FLAGS: <flags>` | Flags for this suite (default `--testing`, which the runner turns into `cccc --testing`). |
+| `// CCCC_NATIVE_SKIP: <reason>` | Leave the suite out of the native pass. |
 
 Single-file tests (`tests/test_*.c`, `tests/macros/test_*.c`) cover what a
-suite can't express: warnings, diagnostics, `-m` / `-c=generated` output,
-`--build` scripts. Each file is compiled with `cccc -I./include <flags> file.c`
+suite can't express: warnings, diagnostics, `--emit=expanded` / `--emit=lowered` output,
+`cccc build` scripts. Each file is compiled with `cccc run -I./include <flags> file.c`
 and passes when it exits 42, unless its header says otherwise. They run by
 area:
 
@@ -114,7 +114,6 @@ area:
 | `test_warnings` | `test_warning_*` |
 | `test_serialize` | `test_serialize_*`, `test_native_*` |
 | `test_build_mode` | `test_build_*` |
-| `test_safety` | `test_checked_*`, `test_dangling_*`, `test_heap_*` |
 | `test_parallel` | `test_kernel_*`, `test_opencl_*`, `test_openmp_*` |
 | `test_macros` | `tests/macros/` |
 | `test_misc` | everything else |
@@ -122,7 +121,7 @@ area:
 | `test_extra` | all of the above plus `test_smoke` |
 
 ```bash
-./cccc --build build.c --build-target=test_warnings --build-jobs=8
+./cccc build build.c --target=test_warnings -j8
 ```
 
 Directives, one per comment line, anchored as the first token:
@@ -130,15 +129,15 @@ Directives, one per comment line, anchored as the first token:
 | Directive | Meaning |
 |---|---|
 | `EXPECT_COMPILE_ERROR` | `cccc` must fail with a diagnostic (see [Negative Tests](testing-negative.md#negative-tests)). |
-| `EXPECT_RUNTIME_ERROR` | The program must exit 255 via the runtime-safety trap (see [Runtime Safety Violations](testing-negative.md#runtime-safety-violations)). |
-| `CCCC_FLAGS: <flags>` | Extra `cccc` flags. |
+| `EXPECT_RUNTIME_ERROR` | The program must exit 255 via a VM runtime-error trap (see [Runtime Errors](testing-negative.md#runtime-errors)). |
+| `CCCC_FLAGS: <flags>` | Extra `cccc` flags. A `build` word makes it a `cccc build` run: flags before it are cccc's, flags after it follow the file as build words. |
 | `CCCC_RUN_ARGS: <args>` | Arguments for the program, after `--`. |
 | `CCCC_EXPECT_STDOUT: <regex>` | stdout must match. |
 | `CCCC_REJECT_STDOUT: <regex>` | stdout must not match. |
 | `CCCC_EXPECT_STDERR: <regex>` | stdout + stderr must match. |
 | `CCCC_REJECT_STDERR: <regex>` | stdout + stderr must not match. |
-| `CCCC_NATIVE_SKIP: <reason>` | Left out of the `-c=native` pass. |
-| `CCCC_NATIVE_GCC_MACOS_SKIP: <reason>` | Left out of the `-c=native` pass when the host compiler is gcc on macOS. |
+| `CCCC_NATIVE_SKIP: <reason>` | Left out of the native pass. |
+| `CCCC_NATIVE_GCC_MACOS_SKIP: <reason>` | Left out of the native pass when the host compiler is gcc on macOS. |
 
 Example:
 
@@ -148,12 +147,12 @@ Example:
 ```
 
 A directive can repeat; every line applies. `EXPECT_*_ERROR` may share a line
-with one following directive (`// EXPECT_RUNTIME_ERROR CCCC_FLAGS: -2`). A
-`--testing` test also passes on exit 0, and a test with `CCCC_EXPECT_STDOUT`
-on exit 0 or 42. A `--testing` or `--build` test with `CCCC_EXPECT_STDERR`
+with one following directive (`// EXPECT_RUNTIME_ERROR CCCC_FLAGS: -ftrap-fp-divzero`). A
+test run under `cccc --testing` also passes on exit 0, and a test with `CCCC_EXPECT_STDOUT`
+on exit 0 or 42. A `cccc --testing` or `cccc build` test with `CCCC_EXPECT_STDERR`
 may exit non-zero.[^regex]
 
-Two rules keep a `--testing` file from passing on the wrong line:
+Two rules keep a `cccc --testing` file from passing on the wrong line:
 
 - An `ok` pattern is written `^ok 2 - name`. An unanchored `ok 2 - name` also
   matches inside `not ok 2 - name`, so `testcheck` rejects it.

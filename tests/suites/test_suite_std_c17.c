@@ -6,7 +6,7 @@
 //               test_c23_keywords_pre_c23_idents, test_std_c17_constexpr_ok,
 //               test_std_c17_attributes_error
 //
-// Migrated (#612): test_std_c17_binary_literal_error (CCCC_EXPECT_STDERR not
+// Migrated: test_std_c17_binary_literal_error (CCCC_EXPECT_STDERR not
 //   preserved — suite framework has no per-test stderr matching)
 //
 // Migrated:
@@ -17,6 +17,7 @@
 //   test_std_c17_digit_separator_error, test_std_c17_embed_error
 
 // C17: int foo() with no prototype — K&R style; must be defined at file scope
+#include <cccc/testing.h>
 int c17_kr_add();
 int c17_kr_add(int a, int b) {
     return a + b;
@@ -102,7 +103,7 @@ int test_std_c17_attributes(void) {
     return c17_nodiscard_fn();
 }
 
-// test_std_c17_binary_literal (#612): binary literals are a C23 extension;
+// test_std_c17_binary_literal: binary literals are a C23 extension;
 // should warn (not error) in --std=c17 -Wpedantic. Code returns 42.
 // CCCC_EXPECT_STDERR for the pedantic warning is not preserved in suite format.
 [[cccc::test(return = 42, flags = "-Wpedantic")]]
@@ -123,6 +124,18 @@ void test_c23_label_before_decl_error(void) {
             break;
     }
     (void)v;
+}
+
+
+// ?: of an unprototyped `()` and a prototyped function pointer
+int c17_cond_twice(int x) {
+    return x * 2;
+}
+
+[[cccc::test(return = 42)]]
+int test_c17_cond_unprototyped_composite(void) {
+    int (*fp)() = c17_cond_twice;
+    return (1 ? fp : c17_cond_twice)(21);
 }
 
 #pragma cccc suite end

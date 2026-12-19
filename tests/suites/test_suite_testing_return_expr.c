@@ -1,6 +1,7 @@
 // CCCC_FLAGS: --testing
 // Suite: return= operands that are names, macros and constant expressions.
 
+#include <cccc/testing.h>
 #include <stddef.h>
 
 #pragma cccc suite begin "return_expr"
@@ -179,6 +180,16 @@ int *test_pointer_return_non_null(void) {
 [[cccc::test(return = NULL)]]
 int *test_pointer_return_null(void) {
     return NULL;
+}
+
+[[cccc::test(return = (struct Inline){.x = 42})]] struct Inline {
+    int x;
+} test_inline_struct_return(void) {
+    return (struct Inline){42};
+}
+
+[[cccc::test(return = 42)]] typeof(int) test_typeof_return(void) {
+    return 42;
 }
 
 #pragma cccc suite end

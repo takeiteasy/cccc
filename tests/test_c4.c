@@ -11,9 +11,22 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
-#include <fcntl.h>
 #define int long long
+
+// open/read/close over <stdio.h>; the "descriptor" is a FILE pointer.
+static long long c4_open(char *path, long long flags) {
+    FILE *f = fopen(path, "rb");
+    (void)flags;
+    return f ? (long long)f : -1;
+}
+
+static long long c4_read(long long fd, char *buf, long long n) {
+    return (long long)fread(buf, 1, (size_t)n, (FILE *)fd);
+}
+
+static long long c4_close(long long fd) {
+    return fclose((FILE *)fd);
+}
 
 char *p, *lp, // current position in source code
     *data;    // data/bss pointer
@@ -796,7 +809,7 @@ int main(int argc, char **argv) {
         return -1;
     }
 
-    if ((fd = open(*argv, 0)) < 0) {
+    if ((fd = c4_open(*argv, 0)) < 0) {
         printf("could not open(%s)\n", *argv);
         return -1;
     }
@@ -846,12 +859,12 @@ int main(int argc, char **argv) {
         printf("could not malloc(%d) source area\n", poolsz);
         return -1;
     }
-    if ((i = read(fd, p, poolsz - 1)) <= 0) {
+    if ((i = c4_read(fd, p, poolsz - 1)) <= 0) {
         printf("read() returned %d\n", i);
         return -1;
     }
     p[i] = 0;
-    close(fd);
+    c4_close(fd);
 
     // parse declarations
     line = 1;
@@ -1110,11 +1123,11 @@ int main(int argc, char **argv) {
             a = *sp++ % a;
 
         else if (i == OPEN)
-            a = open((char *)sp[1], *sp);
+            a = c4_open((char *)sp[1], *sp);
         else if (i == READ)
-            a = read(sp[2], (char *)sp[1], *sp);
+            a = c4_read(sp[2], (char *)sp[1], *sp);
         else if (i == CLOS)
-            a = close(*sp);
+            a = c4_close(*sp);
         else if (i == PRTF) {
             t = sp + pc[1];
             a = printf((char *)t[-1], t[-2], t[-3], t[-4], t[-5], t[-6]);

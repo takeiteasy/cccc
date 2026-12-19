@@ -4,18 +4,19 @@ Comptime functions that run when a declaration carries a user-defined attribute.
 
 ## Custom Attributes
 
-Comptime macros can register declaration attributes for file-scope declarations:
+A comptime function registers a declaration attribute for file-scope
+declarations:
 
 ```c
-@comptime(attribute("serialize"))
+[[cccc::comptime(attribute("serialize"))]]
 void define_serializer(AttrTarget *target) {
     Type *ty = $ATTR_TARGET_TYPE(target);
     const char *name = AttrTargetName(target);
 
     Obj *fn = MakeFunction("serialize_Point", GetType("int"));
-    FunctionAddParam(fn, "p", MakePointer(ty));
+    FnAddParam(fn, "p", MakePointer(ty));
     WithFn(fn) {
-        FunctionSetBody(fn, Quote("return sizeof(struct Point);"));
+        FnSetBody(fn, Quote("return sizeof(struct Point);"));
     }
     PublishNode(fn);
 }
@@ -24,12 +25,49 @@ void define_serializer(AttrTarget *target) {
 struct Point { int x; int y; };
 ```
 
+### Namespaces
+
+`attribute("name")` defines `[[cccc::name]]`, written `@name`.
+`attribute("ns", "name")` defines `[[ns::name]]`, written `@ns::name`, so two
+libraries can each have a `tag`:
+
+```c
+[[cccc::comptime(attribute("liba", "tag"))]] void a_tag(AttrTarget *t) { ... }
+[[cccc::comptime(attribute("libb", "tag"))]] void b_tag(AttrTarget *t) { ... }
+
+@liba::tag
+int x;
+@libb::tag
+int y;
+```
+
+One function may handle several attributes of the same shape:
+
+```c
+[[cccc::comptime(attribute("column"), attribute("db", "column"))]]
+void column(AttrTarget *t, Node *name) {
+    if (!strcmp(AttrTargetNamespace(t), "db"))
+        ...
+}
+```
+
+A handler is reached only through its namespace: `[[name]]` and
+`__attribute__((name))` name built-in attributes. These definitions are errors:
+
+| Definition | Why |
+|---|---|
+| `attribute("gnu", ...)`, `attribute("clang", ...)`, `attribute("", ...)` | The namespace is reserved |
+| `attribute("operator")`, `attribute("test")` and other built-in `cccc` names | The name is taken |
+| `attribute("deprecated")` and other C23 standard names | `@deprecated` means `[[deprecated]]` |
+| A second function for the same namespace and name | One handler per attribute |
+
 The handler's first parameter is always `AttrTarget *`. Fixed parameters
-after that receive attribute arguments as `Node *` expression nodes, so
+after that receive attribute arguments as `Node *` expression nodes. A handler
+of another shape is a compile error at its definition, used or not.
 `@answer(123)` calls a handler shaped like:
 
 ```c
-@comptime(attribute("answer"))
+[[cccc::comptime(attribute("answer"))]]
 void answer_attr(AttrTarget *target, Node *value) { ... }
 ```
 
@@ -39,7 +77,7 @@ constant expression (`3`, `-1`, `N * 2`, an enum constant) and returns false for
 anything else:
 
 ```c
-@comptime(attribute("weight"))
+[[cccc::comptime(attribute("weight"))]]
 void weight_attr(AttrTarget *target, Node *value) {
     int64_t w;
     if (!ConstIntValue(value, &w))
@@ -52,11 +90,13 @@ macros. The target helpers are:
 
 | Helper | Description |
 |---|---|
-| `GetAttrTargetKind(target)` | `ATTR_TARGET_TYPE`, `ATTR_TARGET_FUNCTION`, `ATTR_TARGET_GLOBAL`, `ATTR_TARGET_TYPEDEF`, `ATTR_TARGET_MEMBER`, or `ATTR_TARGET_PARAM` |
+| `AttrTargetKind(target)` | `ATTR_TARGET_TYPE`, `ATTR_TARGET_FUNCTION`, `ATTR_TARGET_GLOBAL`, `ATTR_TARGET_TYPEDEF`, `ATTR_TARGET_MEMBER`, or `ATTR_TARGET_PARAM` |
 | `AttrTargetName(target)` | Source name when available |
+| `AttrTargetNamespace(target)` | Namespace of the attribute that reached the handler, `"cccc"` for `@name` |
+| `AttrTargetSpelling(target)` | Its name without the namespace, as `"column"` for `@db::column` |
 | `$ATTR_TARGET_TYPE(target)` | Target type (the member's or parameter's type for those targets) |
 | `AttrTargetObj(target)` | Function/global object, or `NULL` for type/typedef/member/parameter targets |
-| `AttrTargetToken(target)` | Source token for diagnostics |
+| `AttrTargetToken(target)` | Source token for diagnostics, as a one-token list |
 | `AttrTargetMember(target)` | The `Member *` of a member target, else `NULL` |
 | `AttrTargetOwner(target)` | The struct/union declaring a member target, or the function type of a parameter target, else `NULL` |
 | `AttrTargetParam(target)` | The parameter's `Type *` of a parameter target, else `NULL` |
@@ -94,7 +134,7 @@ struct/union member takes attributes from the declaration specifiers only.
 A struct-level handler reads the attributes while it walks the members:
 
 ```c
-@comptime(attribute("columns")) void columns(AttrTarget *target) {
+[[cccc::comptime(attribute("columns"))]] void columns(AttrTarget *target) {
     Type *ty = AttrTargetType(target);
     for (int i = 0; i < StructMemberCount(ty); i++) {
         Member *m = StructMemberAt(ty, i);
@@ -115,9 +155,10 @@ A struct-level handler reads the attributes while it walks the members:
 | `MemberAttrArgAt(m, i, j)` | Argument `j` of use `i`, or `NULL` |
 
 The name-based helpers see the first use when a name repeats; the `At` helpers
-walk every use. A member attribute needs a registered handler: a name with
-none is dropped silently, as on any declaration, so a misspelled name does not
-error. A member handler that has nothing to do can be an empty function.
+walk every use. A name is the attribute's own name in `cccc` and `"ns::name"`
+elsewhere. A member attribute needs a registered handler: a use with none is
+not recorded. A member handler that has nothing to do can be an empty
+function.
 
 Member attributes are not allowed on the members of a struct defined inside a
 function body.
@@ -128,7 +169,7 @@ A custom attribute can sit on a parameter of a function declared at file
 scope, before the type or after the declarator:
 
 ```c
-int area(int w @default(80), @weight("2") int h);
+int area(int w @fallback(80), @weight("2") int h);
 ```
 
 A handler registered for the name runs once per attributed parameter with an
@@ -136,7 +177,7 @@ A handler registered for the name runs once per attributed parameter with an
 handler reads the attributes by walking the function type:
 
 ```c
-@comptime(attribute("describe")) void describe(AttrTarget *target) {
+[[cccc::comptime(attribute("describe"))]] void describe(AttrTarget *target) {
     Type *fn = AttrTargetType(target);
     for (int i = 0; i < TypeParamCount(fn); i++)
         if (ParamHasAttr(TypeParamAt(fn, i), "weight"))
@@ -161,7 +202,7 @@ declarations of the function, including the definition, inherit it, and
 repeating the same attribute name on the same parameter is a compile error. A
 later declaration may add an attribute to a parameter that has none.
 
-`ParamAttrArg` on a `@default` that names an earlier parameter returns a node
+`ParamAttrArg` on an `@fallback` that names an earlier parameter returns a node
 that reads that parameter; use it to inspect the default, not to splice it into
 a body.
 

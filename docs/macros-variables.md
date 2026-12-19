@@ -100,15 +100,15 @@ constexpr double SCALE  = 1.5;
 
 [[cccc::comptime]]
 Node *make_buf_size(void) {
-    return GetConstexprValue("BUF_SIZE");
+    return ConstexprValue("BUF_SIZE");
 }
 ```
 
 | API | Returns | Description |
 |---|---|---|
-| `GetConstexprValue(name)` | `Node *` | Evaluated initializer of a global `constexpr` variable as an AST literal node (integer or float) |
+| `ConstexprValue(name)` | `Node *` | Evaluated initializer of a global `constexpr` variable as an AST literal node (integer or float) |
 
-`GetConstexprValue` errors at compile time if the name does not refer to
+`ConstexprValue` errors at compile time if the name does not refer to
 a visible global `constexpr` variable.
 
 **`constexpr` vs `comptime`** — these are distinct qualifiers. A `constexpr`

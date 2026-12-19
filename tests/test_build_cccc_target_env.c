@@ -1,18 +1,19 @@
-// CCCC_FLAGS: --build --build-out-dir=build/test_cccc_target_env_out
+// CCCC_FLAGS: build --out-dir=build/test_cccc_target_env_out
 // CCCC_EXPECT_STDOUT: saw CCCC_NATIVE_CC wrapper
 // CCCC_EXPECT_STDOUT: cccc_target_env_ok
 // CCCC_EXPECT_STDOUT: build succeeded
 //
-// #1133: SetTargetEnv on a CcccExecutable target reaches the child process,
+// SetTargetEnv on a CcccExecutable target reaches the child process,
 // which IS cccc — so SetTargetEnv(t, "CCCC_NATIVE_CC", ...) picks the host
 // compiler cccc uses to compile and link its emitted C. Verified with a
 // shell-script "compiler" that announces itself and delegates to the real
 // cc. Modelled on test_build_set_target_env.
 
+#include <cccc/building.h>
 #include <stdio.h>
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     WriteFile(ctx, "build/gen/cccc_env_cc.sh",
               "#!/bin/sh\n"
               "echo \"saw CCCC_NATIVE_CC wrapper\"\n"

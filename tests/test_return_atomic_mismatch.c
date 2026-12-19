@@ -3,6 +3,7 @@
 // CCCC_EXPECT_STDERR: 'struct Q' does not match the function's return type
 // CCCC_REJECT_STDERR: not an integer, floating
 
+#include <cccc/testing.h>
 struct P {
     int x;
 };

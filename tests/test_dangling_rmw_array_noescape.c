@@ -1,7 +1,7 @@
 // CCCC_NATIVE_SKIP: -c=native rejects VM bytecode options (-d)
 // CCCC_FLAGS: -3 -d
-// CCCC_EXPECT_STDOUT: LEA3 +26[0-9]
-// CCCC_REJECT_STDOUT: LEA3 +([0-9]{1,2}|1[0-9]{2}|2[0-4][0-9]|25[0-5])[^0-9]
+// CCCC_EXPECT_STDOUT: LEA3R +26[0-9]
+// CCCC_REJECT_STDOUT: LEA3R +([0-9]{1,2}|1[0-9]{2}|2[0-4][0-9]|25[0-5])[^0-9]
 // CCCC_REJECT_STDOUT: MARKP
 // CCCC_REJECT_STDOUT: STKTAG
 // ++, -- and op= on an element of a local array, or of an array member of a

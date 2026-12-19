@@ -1,12 +1,13 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 // CCCC_EXPECT_STDOUT: world
 //
-// #1311 follow-up: redirection order must not matter (`cmd > out < in` is
+// redirection order must not matter (`cmd > out < in` is
 // just as valid as `cmd < in > out`) -- command()'s fix loops over any
 // number/order of trailing '<'/'>' tokens rather than checking each once.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+#include <cccc/building.h>
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     RunCustom(ctx, "seed", "printf 'world\\n' > cccc_test_1311m_in.txt");
     RunCustom(ctx, "redirect",
               "cat > cccc_test_1311m_out.txt < cccc_test_1311m_in.txt");

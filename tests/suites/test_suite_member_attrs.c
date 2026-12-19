@@ -1,14 +1,17 @@
 // CCCC_FLAGS: --testing
 // Suite: custom comptime attributes on struct members.
 
+#include <cccc/testing.h>
+#pragma cccc comptime include <cccc/reflection.h>
 #include <string.h>
 
 int member_log[32];
 int member_log_n;
 
 // A member handler sees its member, owner and final layout.
-@comptime(attribute("track")) void track_member(AttrTarget *target, ...) {
-    if (GetAttrTargetKind(target) != ATTR_TARGET_MEMBER)
+[[cccc::comptime(attribute("track"))]] void track_member(AttrTarget *target,
+                                                         ...) {
+    if (AttrTargetKind(target) != ATTR_TARGET_MEMBER)
         MacroErrorAt(0, "track expected a member target");
     Member *m = AttrTargetMember(target);
     if (strcmp(AttrTargetName(target), MemberName(m)))
@@ -18,7 +21,8 @@ int member_log_n;
 }
 
 // A struct-level handler publishes a function reading member attributes.
-@comptime(attribute("describe")) void describe_struct(AttrTarget *target) {
+[[cccc::comptime(attribute("describe"))]] void
+describe_struct(AttrTarget *target) {
     Type *ty  = AttrTargetType(target);
     int   sum = 0, tracked = 0, uses = 0;
     for (int i = 0; i < StructMemberCount(ty); i++) {
@@ -35,22 +39,24 @@ int member_log_n;
     strcat(fname, AttrTargetName(target));
     Obj *fn = MakeFunction(fname, GetType("int"));
     WithFn(fn) {
-        FunctionSetBody(
+        FnSetBody(
             fn, MakeReturn(MakeIntLiteral(sum * 10000 + tracked * 100 + uses)));
     }
     PublishNode(fn);
 }
 
-@comptime(attribute("weight")) void weight_member(AttrTarget *target, Node *w) {
+[[cccc::comptime(attribute("weight"))]] void weight_member(AttrTarget *target,
+                                                           Node       *w) {
     if (!StringLiteralValue(w)[0])
         MacroErrorAt(0, "weight must be non-empty");
 }
 
 @describe struct Positions {
-    int        a @track;
-    int        b @weight("xxx") @track, c @weight("xxxx");
+    int a @track;
+    int b @weight("xxx") @track,
+        c @weight("xxxx");
     @track int d, e;
-    int        f : 3 @track;
+    int                        f : 3 @track;
 };
 
 [[cccc::test]]
@@ -82,7 +88,7 @@ void test_nested_typedef_and_plain(void) {
 }
 
 // A suffix attribute does not leak to a sibling or to later uses of the type.
-@comptime(attribute("probe")) void probe_attr(AttrTarget *target) {
+[[cccc::comptime(attribute("probe"))]] void probe_attr(AttrTarget *target) {
     Type *ty = AttrTargetType(target);
     if (!MemberHasAttr(StructMemberFind(ty, "marked"), "weight"))
         MacroErrorAt(0, "marked lost its attribute");
@@ -103,7 +109,8 @@ void test_attribute_stays_on_member(void) {
 }
 
 // Name-based queries find the first use; iteration sees every use.
-@comptime(attribute("check_repeat")) void check_repeat(AttrTarget *target) {
+[[cccc::comptime(attribute("check_repeat"))]] void
+check_repeat(AttrTarget *target) {
     Member *m = StructMemberFind(AttrTargetType(target), "v");
     if (MemberAttrCount(m) != 3)
         MacroErrorAt(0, "expected three uses");
@@ -120,7 +127,8 @@ void test_attribute_stays_on_member(void) {
 }
 
 @check_repeat struct Repeated {
-    int v @weight("first") @track @weight("last");
+    int v @weight("first") @track
+    @weight("last");
 };
 
 [[cccc::test]]

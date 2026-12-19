@@ -2,6 +2,7 @@
 // CCCC_FLAGS: --testing
 // CCCC_EXPECT_STDERR: 'union P' names a struct
 
+#include <cccc/testing.h>
 struct P {
     int x;
 };

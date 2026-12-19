@@ -8,6 +8,8 @@
 //   test_fallthrough_attribute, test_format_attribute_custom,
 //   test_has_attribute_builtin, test_noreturn, test_pragma_link
 
+#include <cccc/testing.h>
+#pragma cccc comptime include <cccc/reflection.h>
 #include "stdio.h"
 
 // [from test_alignof_alignas]
@@ -83,7 +85,7 @@ static int check_noreturn(void) {
 
 // [from test_pragma_link]
 // #pragma cccc link("name") queues a library for FFI resolution, the same
-// as -l/--library (#357).
+// as -l/--library.
 
 #pragma cccc link("m")
 
@@ -185,7 +187,7 @@ int test_fallthrough_attribute(void) {
 }
 
 // test_format_attribute_custom
-[[cccc::test(return = 42, flags = "--format-string-checks")]]
+[[cccc::test(return = 42, flags = "-Wformat")]]
 int test_format_attribute_custom(void) {
     // Valid calls — should pass without warning
     my_printf("Hello\n");
@@ -232,18 +234,18 @@ void test_enum_attribute_positions(void) {
 #pragma cccc suite end
 
 // [from test_at_attribute.c]
-// Tests for @identifier attribute syntax (ticket #234).
+// Tests for @identifier attribute syntax.
 #pragma cccc suite begin "attributes/at_syntax"
 
-@comptime int at_double_val(int x) {
+[[cccc::comptime]] int at_double_val(int x) {
     return x * 2;
 }
 
-@comptime Node *at_make_doubled_42(void) {
+[[cccc::comptime]] Node *at_make_doubled_42(void) {
     return MakeIntLiteral(at_double_val(21));
 }
 
-@comptime Node *at_add_one(Node *x) {
+[[cccc::comptime]] Node *at_add_one(Node *x) {
     return MakeBinary(NK_ADD, x, MakeIntLiteral(1));
 }
 
@@ -259,19 +261,19 @@ void test_at_macro_inline(void) {
     AssertEq(v, 11);
 }
 
-@test void test_at_test_bare(void) {
+[[cccc::test]] void test_at_test_bare(void) {
     AssertEq(1 + 1, 2);
 }
 
-@test(suite = "at_suite") void test_at_test_with_suite(void) {
+[[cccc::test(suite = "at_suite")]] void test_at_test_with_suite(void) {
     AssertEq(6 * 7, 42);
 }
 
 #pragma cccc suite end
 
 // [from test_attr_cleanup.c]
-// Tests for __attribute__((cleanup(fn))) scope-exit callbacks (tickets #218,
-// #480).
+// Tests for __attribute__((cleanup(fn))) scope-exit callbacks
+//).
 #include <stdbool.h>
 
 #pragma cccc suite begin "attributes/cleanup"
@@ -657,7 +659,7 @@ static void test_cleanup_after_pointer_star_applies_to_variable(void) {
 
 // [from test_attribute_test_gnu.c]
 // Tests for bare __attribute__((test)) / __attribute__((test_setup)) /
-// __attribute__((test_teardown)) forms (ticket #348).
+// __attribute__((test_teardown)) forms.
 #pragma cccc suite begin "attributes/gnu_test"
 
 static int gnu_setup_count    = 0;
@@ -720,16 +722,6 @@ test_gnu_once_setup_b(void) {
 #if !__has_c_attribute(cccc::test_teardown)
 #error "__has_c_attribute(cccc::test_teardown) should be 1"
 #endif
-// derive.h attributes report 1 without including derive.h
-#if __has_c_attribute(cccc::serialize) != 1 ||                                 \
-    __has_c_attribute(cccc::accessors) != 1 ||                                 \
-    __has_c_attribute(cccc::to_json) != 1 ||                                   \
-    __has_c_attribute(cccc::from_json) != 1
-#error "__has_c_attribute(cccc::<derive attribute>) should be 1"
-#endif
-#if !__has_attribute(accessors) || !__has_attribute(__to_json__)
-#error "__has_attribute(<derive attribute>) should be 1"
-#endif
 
 // [from test_attr_format_spellings]
 // Verify __attribute__((format(...))) accepts GNU/Clang alternate spellings.
@@ -782,7 +774,7 @@ int test_attr_format_spellings(void) {
 #error expected __has_attribute(noreturn)
 #endif
 
-// [ticket #681] These attributes are fully implemented in src/parse.c but
+// These attributes are fully implemented in src/parse.c but
 // were missing from known_attrs[], so __has_attribute wrongly reported 0.
 // Verified against real GCC/Clang, which return 1 for all of these.
 #if !__has_attribute(cleanup)
@@ -857,11 +849,11 @@ int test_attr_format_spellings(void) {
 #if !__has_builtin(__builtin_alloca)
 #error expected __has_builtin(__builtin_alloca)
 #endif
-#if __has_builtin(__builtin_offsetof)
-#error __builtin_offsetof should not be reported supported by CCCC
+#if !__has_builtin(__builtin_offsetof)
+#error expected __has_builtin(__builtin_offsetof)
 #endif
 
-// [ticket #682] These builtins are parser special forms with dedicated
+// These builtins are parser special forms with dedicated
 // codegen in src/parse.c but were missing from the __has_builtin table.
 #if !__has_builtin(__builtin_choose_expr)
 #error expected __has_builtin(__builtin_choose_expr)
@@ -874,9 +866,6 @@ int test_attr_format_spellings(void) {
 #endif
 #if !__has_builtin(__builtin_dynamic_object_size)
 #error expected __has_builtin(__builtin_dynamic_object_size)
-#endif
-#if !__has_builtin(__builtin_expect_with_probability)
-#error expected __has_builtin(__builtin_expect_with_probability)
 #endif
 #if !__has_builtin(__builtin_prefetch)
 #error expected __has_builtin(__builtin_prefetch)
@@ -932,8 +921,8 @@ int test_has_attribute_builtins(void) {
     return 42;
 }
 
-// [ticket #657] Architecturally inert GCC attributes (no ELF/linker/inliner/
-// TBAA/machine-mode in a bytecode VM) are still parsed-and-ignored and
+// Architecturally inert GCC attributes (no ELF/linker/inliner/
+// TBAA in a bytecode VM) are still parsed-and-ignored and
 // should report as recognized by __has_attribute, matching real GCC/Clang.
 #if !__has_attribute(visibility)
 #error expected __has_attribute(visibility)
@@ -967,15 +956,6 @@ int test_has_attribute_builtins(void) {
 #endif
 #if !__has_attribute(used)
 #error expected __has_attribute(used)
-#endif
-#if !__has_attribute(may_alias)
-#error expected __has_attribute(may_alias)
-#endif
-#if !__has_attribute(mode)
-#error expected __has_attribute(mode)
-#endif
-#if !__has_attribute(transparent_union)
-#error expected __has_attribute(transparent_union)
 #endif
 #if !__has_attribute(constructor)
 #error expected __has_attribute(constructor)

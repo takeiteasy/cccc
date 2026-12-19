@@ -4,7 +4,7 @@ The `Assert*` family, and how asserts behave in threads and callbacks.
 
 ## Assertion Macros
 
-All assertion macros use the `$` prefix and are injected automatically in `--testing` mode, or whenever the file itself carries a `[[cccc::test]]` attribute — see [Tests alongside `main()`](testing.md#tests-alongside-main).
+All assertion macros come from `#include <cccc/testing.h>` — see [Tests alongside `main()`](testing.md#tests-alongside-main).
 
 ### Basic Validity
 
@@ -97,37 +97,38 @@ A failed `Assert*` ends the test wherever it runs; later tests are unaffected.
 | Where the assert fails | Effect |
 |---|---|
 | Test function or a function it calls | Test stops at the assert and reports `not ok`. |
-| Callback invoked by a host function (a `qsort` comparator, `bsearch`, `scandir`) | Same. Debugger flags, GIL and VM state are restored for the next test. |
-| Thread started with `pthread_create` / `thrd_create` | That thread ends as if it called `pthread_exit` (its TSS destructors run). The test reports `not ok` once the test function returns. |
+| Callback invoked by a host function (a `qsort` comparator, `bsearch`) | Same. Debugger flags, GIL and VM state are restored for the next test. |
+| Thread started with `thrd_create` | That thread ends as if it called `thrd_exit` (its TSS destructors run). The test reports `not ok` once the test function returns. |
 | Threads still running when a test fails or times out | They end at their next instruction, or as soon as they wake from a blocking call, without running TSS destructors. See [Threads left behind](#threads-left-behind). |
-| Callback on such a thread (a `qsort` comparator) | The whole thread ends, not just the callback; code after the `qsort` call never runs. `pthread_exit` / `thrd_exit` inside a callback behaves the same. |
+| Callback on such a thread (a `qsort` comparator) | The whole thread ends, not just the callback; code after the `qsort` call never runs. `thrd_exit` inside a callback behaves the same. |
 | Body of an `exit_code =` test | Test reports `not ok` with the assert's message. |
 
 When several asserts fail in one test, the first message is the one
 reported:
 
 ```c
-static void *worker(void *arg) {
+static int worker(void *arg) {
     AssertMsg(0, "worker failed first");   // reported
-    return arg;
+    return 0;
 }
 
 [[cccc::test]]
 void both_fail(void) {
-    pthread_t t;
-    pthread_create(&t, 0, worker, 0);
-    pthread_join(t, 0);
+    thrd_t t;
+    thrd_create(&t, worker, 0);
+    thrd_join(t, 0);
     AssertMsg(0, "main failed second");    // ignored
 }
 ```
 
 ### Threads left behind
 
-A test that fails or times out stops the threads it started and did not join.
-They never run again, so they cannot write into later tests' state or hold the
-interpreter lock against them. A thread blocked for good (on a condition
-nobody signals) cannot be stopped; the harness waits up to 200 ms, prints
+When a test returns, passing or not, the harness stops the threads it started
+and did not join. They never run again, so they cannot write into later tests'
+state, rewrite the program under a recompile, or hold the interpreter lock
+against them. A thread blocked for good (on a condition nobody signals) cannot
+be stopped; the harness waits up to 200 ms, prints
 `# test N: K guest thread(s) still blocked; they end when they wake` and moves
-on. Threads of a passing test, and threads started by `once` setup hooks, are
-left alone: they keep running, and what they write to globals lands in the state
-of whichever test is running then. Join them before the test returns to avoid it.
+on. Threads started by `once` setup hooks are left alone: they keep running, and
+what they write to globals lands in the state of whichever test is running then.
+Join them before the hook returns to avoid it.

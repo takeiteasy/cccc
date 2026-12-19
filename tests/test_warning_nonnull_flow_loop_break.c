@@ -1,6 +1,6 @@
 // CCCC_FLAGS: -Wnonnull
 // CCCC_REJECT_STDERR: nonnull
-// #689: the mandatory no-false-positive test for `break`. This loop has no
+// the mandatory no-false-positive test for `break`. This loop has no
 // `cond` at all (an infinite `for (;;)`) and can only ever exit via the
 // break, which always assigns p a non-null value right before breaking --
 // the break's env must be joined into the loop's exit correctly, and there

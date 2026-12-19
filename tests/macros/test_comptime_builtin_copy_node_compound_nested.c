@@ -1,4 +1,5 @@
 // A copied compound assignment keeps a temporary of its own.
+#pragma cccc comptime include <cccc/reflection.h>
 int g;
 
 [[cccc::comptime]]

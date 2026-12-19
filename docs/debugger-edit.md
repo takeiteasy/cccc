@@ -28,7 +28,7 @@ With `$VISUAL` or `$EDITOR` set and a terminal on stdin and stdout, `fix` opens 
 | Source lines | The new body belongs to the file `<repl>`: `break <repl>:2` |
 | Breakpoints | `break <function>` follows the new body. A `file:line` breakpoint inside the old body is removed with a message; set it again on `<repl>:line` |
 | Macros | The last file's macros expand; `#` directives are rejected, and a macro the file later `#undef`s is unavailable |
-| Statics | A block-scope `static` keeps its storage when the new body declares one of the same name and type |
+| Statics | A block-scope `static`, `_Thread_local` included, keeps its storage when the new body declares one of the same name and type |
 
 ## Reloading a file
 
@@ -48,6 +48,7 @@ reloaded prog.c: 2 changed, 1 unchanged, 0 new
 | Unchanged function | Not recompiled; code, breakpoints and line numbers stay |
 | New function or global | Added and callable; a global runs its initializer |
 | Global, file-scope `static`, block-scope `static` | Keep storage and value; an edited initializer is ignored |
+| Global declared `extern`, now defined | The definition's initializer is stored in the declaration's storage, which unchanged functions already use |
 | Definition removed | Stays, with a note |
 
 A function counts as changed when its expanded tokens differ, so editing a macro or header it uses changes it too. Macros and include guards are read afresh from the file; the session's macros are unaffected.
@@ -59,6 +60,8 @@ The reload is refused, with nothing changed, if the file:
 - changes the layout of a struct, union, enum or typedef it defines, or the type of a global
 - changes the value of a `constexpr` object
 - has a comptime function or variable that does not compile[^comptime-reload]
+- has comptime code that reports an error when run
+- uses a function or global that is declared but never defined
 
 Embedders call `cc_debug_reload(vm, path)`. `cccc --watch` runs this reload on every save without the debugger ([watch.md](watch.md)).
 
@@ -72,8 +75,10 @@ A new or changed function may call a comptime function, in `reload` and `fix`; t
 | Changed function | Replaced; `static` locals matching by name and type keep their values |
 | Variable with an edited declaration | Initialized again |
 | Unchanged variable | Keeps its value |
+| Comptime code naming a global of the reloaded file | Reads its own copy, made from the initializer, as in a build ([macros-execution.md](macros-execution.md)) |
 | Function that calls comptime code, in the reloaded file | Expanded again, even if its own text is unchanged |
 | Same, in another file | Keeps its old expansion; reload that file |
+| [Syntax macro](macros-syntax.md) or [pragma handler](macros-pragmas.md) of the reloaded file | Replaced by the ones the new text defines, and the file's uses expanded again; one the file no longer defines stops applying to it |
 | Comptime code removed | Stays, with no note |
 | File-scope comptime call (`gen();`) | Runs again[^file-scope-calls] |
 

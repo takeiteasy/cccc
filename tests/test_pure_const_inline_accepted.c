@@ -1,9 +1,5 @@
-// The VM has no bytecode optimiser, so [[gnu::pure]] / [[gnu::const]] /
-// __attribute__((pure|const)) are parsed and then ignored (no dead-call
-// elimination or CSE), and `static inline` callees are always emitted as an
-// ordinary CALL. This test locks in that all three still parse without error
-// and compute correct results -- the semantics-only remainder of the old
-// test_suite_optimizer.c after the optimiser was removed.
+// [[gnu::pure]] / [[gnu::const]] / __attribute__((pure|const)) functions and
+// `static inline` callees compute correct results when their value is used.
 
 static __attribute__((pure)) int attr_pure(int x) {
     return x - 1;

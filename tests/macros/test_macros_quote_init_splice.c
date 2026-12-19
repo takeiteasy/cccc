@@ -1,6 +1,7 @@
-// Test ticket #195: $@k unquote-splicing in compound-literal initializer-list
+// $@k unquote-splicing in compound-literal initializer-list
 // position. main() returns 42 on success.
 
+#pragma cccc comptime include <cccc/reflection.h>
 struct Point {
     int x;
     int y;
@@ -66,6 +67,25 @@ int test_scalar_and_splice(void) {
     return (p.x == 21 && p.y == 21) ? 1 : 0;
 }
 
+// ---- Test 5: unnamed bit-fields take no spliced value ------------------------
+struct Padded {
+    int : 3;
+    int x;
+    int : 5;
+    int y;
+};
+
+[[cccc::comptime]]
+Node *make_padded(Node *px, Node *py) {
+    Node *chain = __builtin_node_list((Node *[]){px, py}, 2);
+    return Quote("(struct Padded){ $@1 }", chain);
+}
+
+int test_padded_splice(void) {
+    struct Padded p = make_padded(10, 32);
+    return (p.x == 10 && p.y == 32) ? 1 : 0;
+}
+
 // ---- main -------------------------------------------------------------------
 
 int main(void) {
@@ -77,6 +97,8 @@ int main(void) {
         return 3;
     if (!test_scalar_and_splice())
         return 4;
+    if (!test_padded_splice())
+        return 5;
 
     return 42;
 }

@@ -9,7 +9,7 @@ Map program counters to source locations, and export maps for IDEs and tools.
 | Raw file, line and column | `cc_get_source_location` |
 | Export everything as JSON | `cc_output_source_map_json` |
 
-File and line need `-g`; a function name does not.
+File and line need `cccc debug`; a function name does not.
 
 ## From a program
 
@@ -20,23 +20,23 @@ Both builtins compose with `__builtin_return_address`:
 
 void print_caller_info(void) {
     void *ra = __builtin_return_address(0);          // a VM bytecode offset, not a host address
-    const char *fn = __builtin_pc_function_name(ra); // no -g needed
+    const char *fn = __builtin_pc_function_name(ra); // no debugger needed
 
     const char *file = NULL;
     int line = 0;
-    __builtin_pc_source_location(ra, &file, &line);  // needs -g; NULL/0 without it
+    __builtin_pc_source_location(ra, &file, &line);  // needs cccc debug; NULL/0 without it
 
     if (file) printf("called from %s at %s:%d\n", fn ? fn : "?", file, line);
     else      printf("called from %s\n", fn ? fn : "?");
 }
 ```
 
-The two `__builtin_pc_*` builtins are VM only: both are a compile error under `-c=native`, `-m` and `-c=generated`. `__builtin_return_address` alone still works there, returning a real host address ([native-differences.md](native-differences.md#behaviour-differences)).
+The two `__builtin_pc_*` builtins are VM only: both are a compile error under a native build, `--emit=expanded` and `--emit=lowered`. `__builtin_return_address` alone still works there, returning a real host address ([native-differences.md](native-differences.md#behaviour-differences)).
 
 ## From an embedder
 
 ```c
-// Function name for a PC; no -g needed; NULL if not found.
+// Function name for a PC; no debugger needed; NULL if not found.
 const char *cc_pc_to_name(VirtualMachine *vm, Pc pc);
 
 // File and 1-based line; needs -g. Returns 1 on success, else 0 and zeroed outputs.
@@ -48,7 +48,7 @@ int line = 0;
 cc_pc_to_source(&vm, vm.pc, &file, &line);
 ```
 
-The low-level form also gives the column (needs `-g`):
+The low-level form also gives the column (needs `cccc debug`):
 
 ```c
 File *file = NULL;

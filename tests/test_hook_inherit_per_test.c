@@ -1,10 +1,11 @@
 // CCCC_NATIVE_SKIP: --testing=native has no setup/teardown hooks
-// Ticket #515: per-test hook inheritance to sub-suites.
+// per-test hook inheritance to sub-suites.
 // An inherit setup on "a" fires for tests in "a/b". A non-inherit setup on "a"
 // does NOT fire for tests in "a/b". Counters are checked within each test run
 // (the snapshot is restored before each test, so they start at 0 each time).
 // CCCC_FLAGS: --testing
 
+#include <cccc/testing.h>
 static int inherit_count = 0;
 static int exact_count   = 0;
 

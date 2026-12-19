@@ -2,6 +2,7 @@
 // Case labels keep all 64 bits and an unsigned 64-bit switch is ordered as
 // unsigned, in jump tables, compare trees and ranges.
 
+#include <cccc/testing.h>
 #include <limits.h>
 
 #pragma cccc suite begin "switch_wide"

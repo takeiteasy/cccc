@@ -5,6 +5,7 @@
 //   test_include_route_test, test_return_assertion, test_return_epsilon,
 //   test_return_struct, test_return_types.
 
+#include <cccc/testing.h>
 #include <stdlib.h>
 
 // [from test_framework.c]
@@ -389,7 +390,7 @@ void test_nested_no_suite(void) {
 }
 
 // [from test_error_count_ops.c]
-// error_count comparison operators (ticket #343).
+// error_count comparison operators.
 #pragma cccc suite begin "framework/error_count_ops"
 
 [[cccc::test(error = "undeclared", error_count = 1)]]
@@ -455,7 +456,9 @@ int test_segfault(void) {
 // #include [[cccc::test]] routes the include only in testing mode.
 #pragma cccc suite begin "framework/include_route"
 
-#include[[cccc::test]] "../fixtures/test_only.h"
+#ifdef __CCCC_TEST_MODE__
+#include "../fixtures/test_only.h"
+#endif
 
 [[cccc::test]]
 void test_include_loaded(void) {
@@ -468,7 +471,7 @@ void test_include_loaded(void) {
 #pragma cccc suite end
 
 // [from test_return_assertion.c]
-// Return value assertions (ticket #342).
+// Return value assertions.
 #pragma cccc suite begin "framework/return_assertion"
 
 [[cccc::test(return = 0)]]
@@ -517,7 +520,7 @@ int test_return_with_assert(void) {
 }
 
 // [from test_return_epsilon.c]
-// Configurable float tolerance (ticket #351).
+// Configurable float tolerance.
 #pragma cccc suite begin "framework/return_epsilon"
 
 [[cccc::test(return = 3.14159, return_epsilon = 1e-5)]]
@@ -543,7 +546,7 @@ double test_exact_one(void) {
 #pragma cccc suite end
 
 // [from test_return_struct.c]
-// Struct return-value assertion with compound-literal syntax (ticket #353).
+// Struct return-value assertion with compound-literal syntax.
 struct FwPoint {
     int x;
     int y;
@@ -637,7 +640,7 @@ union FwVal {
 }
 
 // Union arms alias the same storage, so an *omitted* arm must not be
-// treated as "expected zero" -- .f is never asserted on here. Before #489
+// treated as "expected zero" --.f is never asserted on here. Before
 // this bit pattern would fail: the comparator used to walk every member,
 // so the omitted .f arm was read back as ~1.0f and compared against an
 // implicit 0.0 expectation.
@@ -646,7 +649,7 @@ union FwVal {
     return (union FwVal){.i = 0x3f800000};
 }
 
-// Nested/aggregate return= fields (ticket #489, follow-up to #353): a
+// Nested/aggregate return= fields (follow-up to): a
 // struct/union field that is itself a struct, union, or array, plus
 // anonymous struct members. See docs/test-infrastructure.md's Struct/union section.
 struct FwInner {
@@ -800,7 +803,7 @@ struct FwAnonS {
     return (struct FwAnonS){.x = 1, .y = 2, .z = 3};
 }
 
-// Anonymous *union* member (ticket #960, a follow-up left over from #489):
+// Anonymous *union* member (a follow-up left over from):
 // dropped from the original coverage because a top-level designator into
 // an anonymous union member -- exactly what the compound literal below
 // does -- crashed the parser itself (struct_designator() only special-
@@ -822,7 +825,7 @@ struct FwAnonU {
 }
 
 // [from test_return_types.c]
-// Return value assertions: string, float, operator forms (tickets #346, #343).
+// Return value assertions: string, float, operator forms.
 #pragma cccc suite begin "framework/return_types"
 
 [[cccc::test(return = -1)]]

@@ -1,17 +1,17 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 // CCCC_EXPECT_STDERR: custom step 'mustfail' failed
 //
-// #544: A RunCustom step that exits with a non-zero code must fail the build.
+// A RunCustom step that exits with a non-zero code must fail the build.
 // Verified by checking that the expected diagnostic appears on stderr and that
 // the build exits with a non-zero code (treated as a negative_pass by the
-// test runner when CCCC_EXPECT_STDERR is set in --build mode).
+// test runner when CCCC_EXPECT_STDERR is set in cccc build mode).
 //
-// This test guards the exit-code patch in the vendored paul_shell.h — before
-// that patch, command_execute discarded the child exit status and the custom
-// step would spuriously report success.
+// This test guards that the shell reports a command's real exit status; a
+// discarded status would let a failing custom step report success.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+#include <cccc/building.h>
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *step = RunCustom(ctx, "mustfail", "false");
     return BuildDefault(ctx);
 }

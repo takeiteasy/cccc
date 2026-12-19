@@ -1,6 +1,6 @@
 // CCCC_NATIVE_SKIP: VM-only safety check
 // EXPECT_RUNTIME_ERROR CCCC_FLAGS: -2
-// #983: CHKBN mirror of test_ptr_one_past_end_deref_error.c. `p - n` with a
+// CHKBN mirror of test_ptr_one_past_end_deref_error.c. `p - n` with a
 // negative `n` computes CHKBN's `eff = base_off - scaled_offset` where
 // scaled_offset is itself negative (new_sub multiplies `n` by the element
 // size but does not take its absolute value), so `base_off - (-magnitude)`

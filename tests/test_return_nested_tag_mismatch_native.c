@@ -2,6 +2,7 @@
 // CCCC_FLAGS: --testing=native
 // CCCC_EXPECT_STDERR: 'struct B' does not match the type of member 'in'
 
+#include <cccc/testing.h>
 struct A {
     int x;
 };

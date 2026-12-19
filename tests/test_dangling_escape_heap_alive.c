@@ -1,5 +1,5 @@
 // CCCC_FLAGS: -3
-// Ticket #670: the new dereference-time dangling check (in CHKP3) must not
+// the new dereference-time dangling check (in CHKP3) must not
 // flag a &local that has "escaped" into heap storage as long as its frame is
 // still alive -- only derefs into an actually-dead frame (ptr < vm->sp) are
 // dangling. Here &n is stored into a heap box and read back, but n's frame

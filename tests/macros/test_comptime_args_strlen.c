@@ -1,6 +1,7 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDOUT: call to 'strlen' argument 0
 // CCCC_EXPECT_STDERR: compile-time macro 'probe' aborted
+#pragma cccc comptime include <cccc/reflection.h>
 #include <string.h>
 
 [[cccc::comptime]]

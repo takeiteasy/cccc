@@ -1,8 +1,8 @@
-// Regression test for #773: FDIV3/FDIV3_F32 used to abort the VM on any
+// FDIV3/FDIV3_F32 used to abort the VM on any
 // float division by zero. Unlike integer division by zero (genuinely UB),
 // IEEE-754 finite/0.0 is well-defined (a correctly-signed infinity,
 // raising FE_DIVBYZERO) and 0.0/0.0 is NaN (raising FE_INVALID) -- neither
-// is UB, so plain IEEE division is now the default (no --trap-fp-divzero).
+// is UB, so plain IEEE division is now the default (no -ftrap-fp-divzero).
 #include <fenv.h>
 
 int main(void) {
@@ -34,7 +34,7 @@ int main(void) {
         return 5;
 
     // The host division actually raises FE_DIVBYZERO -- observable now
-    // that #771 wired up the real host FE_* constants.
+    // that wired up the real host FE_* constants.
     feclearexcept(FE_ALL_EXCEPT);
     double r = 1.0 / pzero;
     (void)r;

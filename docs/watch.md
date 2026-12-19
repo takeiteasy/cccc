@@ -1,19 +1,20 @@
 # Watch mode (`--watch`)
 
 `--watch` reruns your work when a source file is saved. A program is hot-reloaded
-in place and keeps its state; a `--build` script is run again.
+in place and keeps its state; a `cccc build` script is run again.
 
 ```sh
-cccc --watch app.c            # edit app.c: changed functions are redefined
-cccc --watch build.c          # build.c has [[cccc::build]]: rebuild on every save
+cccc run --watch app.c            # edit app.c: changed functions are redefined
+cccc build --watch build.c          # rebuild on every save
 ```
 
 | You run | A save does |
 |---|---|
-| `cccc --watch app.c` | Reloads the changed functions into the running program |
-| `cccc --watch --watch-restart app.c` | Restarts the program |
-| `cccc --watch --build build.c` | Builds again |
-| `cccc --watch build.c` with `[[cccc::build]]` in the file | Builds again (`--build` is implied) |
+| `cccc run --watch app.c` | Reloads the changed functions into the running program |
+| `cccc run --watch --watch-restart app.c` | Restarts the program |
+| `cccc build --watch build.c` | Builds again |
+| `cccc run --testing --watch app.c` | Runs the tests, then reloads only if they pass ([below](#gating-on-tests)) |
+| `cccc --testing --watch suite.c` | Runs the tests again |
 
 ## Running a program
 
@@ -24,15 +25,15 @@ globals and statics keep their values, and a frame already inside an old body
 finishes in it.
 
 ```
-$ cccc --watch app.c
+$ cccc run --watch app.c
 count=1
 count=2
 reloaded app.c: 1 changed, 2 unchanged, 0 new
 count=20
 ```
 
-- **Refused reloads** (a parse error, a changed signature or struct layout) print
-  the error. The old code keeps running and the next save tries again.
+- **Refused reloads** (a parse error, a changed signature or struct layout, a use
+  of a function or global that is never defined) print the error. The old code keeps running and the next save tries again.
 - **Headers:** saving a header reloads the files that include it, directly or
   through another header; unchanged functions are skipped, so only the ones the
   edit touches are redefined. A header a reload starts to include is watched
@@ -40,22 +41,45 @@ count=20
 - **Program exit:** the process waits for the next save and then runs the
   program from the start.
 - **Compile errors** at startup print the error and wait for the fix.
+- **Comptime errors:** a save whose comptime code reports an error prints it;
+  the old code keeps running.
 - **Blocking calls:** a program inside `read`, `sleep` or another blocking call
   picks up a reload when the call returns.[^gil]
-- **Under `-g`:** a save made while the debugger is at its prompt is applied
+- **Under `cccc debug`:** a save made while the debugger is at its prompt is applied
   when the program resumes.
 
 Use `--watch-restart` when a change is outside what a reload accepts, or when
 the program should start fresh each time.
 
+## Gating on tests
+
+`--testing` with `run` or `debug` runs the suite before each reload. The tests run in a separate cccc process on the saved files, so the program keeps running meanwhile.
+
+```
+$ cccc run --testing --watch app.c
+count=1
+not ok 1 - t_count
+watch: tests failed; the running code is unchanged
+count=1
+reloaded app.c: 1 changed, 2 unchanged, 0 new
+count=20
+```
+
+- **A failing suite** skips the reload and prints the failures. The edit stays pending; the next save runs the suite again and reloads everything saved since.
+- **At startup** a failing suite waits for a save, as a compile error does, instead of exiting.
+- **With `build`, `--watch-restart` or a program that exits**, the suite runs again before each rebuild or restart.
+- **`cccc --testing --watch suite.c`** runs the suite on each save and builds nothing.
+
+The suite sees the same options as the command, minus `--watch` and the program's arguments. At startup a failing suite watches the input files but not their headers.
+
 ## In the REPL
 
-`cccc --repl --watch` reloads each file `:load` read when it is saved, as
+`cccc repl --watch` reloads each file `:load` read when it is saved, as
 `:reload` would. The message appears at the prompt without pressing Enter, and a
 half-typed line is redrawn below it.
 
 ```
-$ cccc --repl --watch
+$ cccc repl --watch
 cccc> :load f.c
 cccc> f()
 (int) 41
@@ -69,11 +93,11 @@ A file with statements at file scope cannot be reloaded, as with `:reload`.
 
 ## Building
 
-With `--build`, the build runs again from scratch on every save. Each run is a
+With `cccc build`, the build runs again from scratch on every save. Each run is a
 new `cccc` process, so edits to the build script itself apply too.
 
 ```
-$ cccc --watch build.c
+$ cccc build --watch build.c
 build succeeded (1 target, 0 errors)
 watch: 4 files; waiting for changes
 ```
@@ -96,10 +120,11 @@ build cannot trigger itself.
 tells the script whether it runs under `--watch`.
 
 ```c
-[[cccc::build]]
-int build_main(Builder *ctx) {
+#include <cccc/building.h>
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *app = Executable(ctx, "app");
-    AddSource(app, "src/main.c");
+    AddSource(app, "src/cccc/main.c");
 
     Watch(ctx, "config.toml");        // a file the build reads in its own way
     WatchGlob(ctx, "assets/*.png");   // also sees files created later
@@ -126,8 +151,8 @@ These calls do nothing without `--watch`.
 
 ## Limits
 
-`--watch` cannot be combined with `--testing`, `--test-run`, `-c`, `-d`, `-E`,
-`-m`, `-p`, `--ast`, `--vm-profile` or `-o`, and cannot read standard input.
+`--watch` cannot be combined with `cccc --testing --native`, `-c`, `-d`, `--emit=preprocessed`,
+`--emit=expanded`, `--emit=tokens`, `--emit=ast`, `--vm-profile` or `-o`, and cannot read standard input.
 
 A reload follows the rules in [debugger.md](debugger-edit.md#reloading-a-file): no
 layout changes. Edited comptime code is applied, the functions of the file that

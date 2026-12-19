@@ -1,4 +1,5 @@
 // A copied atomic compound assignment keeps its own temporaries.
+#pragma cccc comptime include <cccc/reflection.h>
 _Atomic int g;
 
 [[cccc::comptime]]

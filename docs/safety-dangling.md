@@ -1,74 +1,62 @@
-# Dangling Pointer Detection
+# Stack Safety
 
-`--dangling-pointers` (also on at `-3`) traps a dereference of a pointer into a stack frame that has already returned.
+Canaries, dangling pointers, stack use and control-flow integrity. All of them are checked when a function returns or when a pointer is used.
 
-## What it catches
+## Stack canaries
 
-| Case | Example | Caught |
-|---|---|---|
-| Returned address, used by the caller | `int *p = get_local(); return *p;` | Yes |
-| Used one or more calls deeper | `use(p)` where `use` dereferences `p` | Yes |
-| Interior pointer with a runtime offset | `&arr[i]` returned and dereferenced | Yes |
-| Result unused | `*p;`, `(void)*p` | Yes: the access is checked, not the value |
-| Block (not function) scope exited, frame alive | `{ int x; p = &x; } *p` | No: see [safety-pointers.md](safety-pointers.md) (`--stack-instrumentation`) |
-| Own local array or struct member in a live frame | `buf[i]`, `s.arr[i]`, `m[i][j]` | Never flagged |
-| Array whose address was taken | `char *q = buf; q[i]` | Not flagged while the frame lives |
-
-## Examples
+`--safety=stack-canaries` places a guard word below each frame's saved registers and checks it as the function returns.
 
 ```c
-int *get_local_address() {
-    int x = 42;
-    return &x;          // fine to take, fine to return
-}
-
-int main() {
-    int *ptr = get_local_address();
-    return *ptr;        // caught here
+void f(void) {
+    char buf[8];
+    memset(buf, 'A', 64);    // STACK OVERFLOW DETECTED when f returns
 }
 ```
 
-```
-$ ./cccc --dangling-pointers test_dangling_pointer.c
+The overrun is reported at the return, not at the write. `--safety=random-canaries` picks a new guard value for each run, so a program cannot hard-code it.
 
-========== DANGLING STACK POINTER ==========
-Dereferenced a pointer into a stack frame that has already returned
-Address:    0x15fffffc8
-Current SP: 0x15fffffe0 (address is below live stack -> frame is dead)
-Current PC: 0x14 (offset: 20)
-============================================
-```
+## Dangling pointers
 
-Passing the pointer deeper reuses the dead frame's memory, so the address looks live again; it is still caught:
+`--safety=dangling` reports a dereference of a pointer to a local whose frame has returned or whose block has ended.
 
 ```c
-int *get_local(void) { int x = 42; return &x; }
-void use(int *p)     { int y = *p; (void)y; }   // one frame deeper
-
-int main(void) { use(get_local()); return 0; }
+int *leak(void) {
+    int local = 1;
+    return &local;
+}
+int main(void) {
+    return *leak();    // DANGLING STACK POINTER
+}
 ```
-
-```
-Dereferenced a pointer into a stack frame that has already returned
-Address:    0x31fffffc8
-Creating frame's epoch is no longer live (dereferenced through a deeper call)
-```
-
-The same applies to an interior pointer such as `&arr[i]` with a non-constant `i`:
 
 ```c
-int *get_local(int i) { int arr[8]; arr[i] = 42; return &arr[i]; }
-void use(int *p)      { int pad[8]; pad[0] = 0; int y = *p; (void)y; (void)pad; }
+int main(void) {
+    int *p;
+    {
+        int x = 41;
+        p = &x;
+    }
+    return *p;         // DANGLING STACK POINTER
+}
 ```
 
-## How it decides
+A pointer to a local that may outlive its scope is tagged with the scope's epoch: the frame's, or the block's when the block declares the local. The check fails when that epoch is no longer live, even after a deeper call has reused the same stack addresses. Interior pointers into an array or struct are tracked through the ranges the scope registers. Each thread has its own epochs; a pointer passed to another thread is not tracked.
 
-| Layer | Check |
-|---|---|
-| Range | The address lies in the stack but below the stack pointer, so its frame has returned |
-| Frame liveness | The frame that created the address is no longer live, even if the address looks live again |
-| Interior ranges | An address inside a retained array or struct extent whose frame is dead, with no live extent covering it |
+A block ends the epoch of its locals at its closing brace, and a loop or `switch` ends those of the blocks inside it when it exits, so leaving with `break` or `continue` is caught. A `goto`, including a computed `goto *p`, ends the epochs of the blocks it leaves, so a pointer saved in them is reported after the jump.
 
-A live frame's own extent always wins over a stale one at the same address, so reused stack memory is not misreported.[^cost] `__builtin_dynamic_object_size` uses the same bookkeeping and enables it by itself ([stdlib.md](stdlib.md)).
+## Stack use
 
-[^cost]: Recording is pruned for addresses that provably never escape their function, and frames are only tracked in functions that need it, so the cost falls on the escaping case. Internals: [safety-impl.md](safety-impl.md#dangling-pointers).
+`--safety=stack` warns when stack use passes 75% of the stack. `--safety=stack-errors` makes the warning an error.
+
+## Control-flow integrity
+
+`--safety=cfi` records each function's return address on entry and compares it as the function leaves.
+
+```c
+void f(void) {
+    long long *fp = __builtin_frame_address(0);
+    fp[1] = 1;    // overwrites the return address
+}                 // CFI VIOLATION
+```
+
+It covers every function compiled with it, which is all of them under `-3`. Tail calls, `longjmp` and callbacks from host libraries need no special handling.

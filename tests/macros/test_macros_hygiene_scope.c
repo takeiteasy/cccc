@@ -1,5 +1,6 @@
 // Test macro hygiene: call-site variable and typedef lookup.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *read_value(void) {
     return MakeVarRef("value");

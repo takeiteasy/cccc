@@ -1,4 +1,4 @@
-// Ticket #1040: stdout/stderr accessor shims must not collide with
+// stdout/stderr accessor shims must not collide with
 // include/stdio.h's own extern declaration under -c=native/-c=generated --
 // confirmed with a minimal `fprintf(stdout, ...)` repro before the fix
 // (include/stdio.h's unconditional `extern FILE* __cccc_stdout(void);`

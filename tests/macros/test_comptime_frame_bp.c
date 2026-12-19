@@ -1,9 +1,10 @@
 // EXPECT_COMPILE_ERROR
-// CCCC_FLAGS: --disable-ffi
+// CCCC_FLAGS: -fno-ffi
 // CCCC_EXPECT_STDOUT: return through a corrupted frame
 // CCCC_EXPECT_STDERR: compile-time macro 'probe' aborted
 
 // A store through a local's address overwrites the saved bp above it.
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void smash(void) {
     long long  slot = 0;

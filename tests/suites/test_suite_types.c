@@ -6,6 +6,7 @@
 
 // [from test_serialize_typedef_roundtrip] — file-scope type aliases for -M
 // regression
+#include <cccc/testing.h>
 typedef int        SerTR_Int;
 typedef SerTR_Int *SerTR_IntPtr;
 typedef SerTR_Int  SerTR_IntArray[3];
@@ -211,6 +212,99 @@ void test_cast_expressions(void) {
     result     += cast_with_side_effects(); // 16 → 119
     result     += cast_in_call();           // 7  → 126
     AssertEq(result, 126);
+}
+
+static int sized_fn(void) {
+    return 0;
+}
+
+[[cccc::test]]
+void test_sizeof_function(void) {
+    int (*fp)(void) = sized_fn;
+    AssertEq((int)sizeof sized_fn, 1);
+    AssertEq((int)sizeof(sized_fn), 1);
+    AssertEq((int)sizeof *fp, 1);
+    AssertEq((int)sizeof(int(void)), 1);
+    AssertEq((int)sizeof(&sized_fn), (int)sizeof(fp));
+    AssertEq((int)sizeof(0, sized_fn), (int)sizeof(fp));
+#ifdef __x86_64__
+    int align = 1;
+#else
+    int align = 4;
+#endif
+    AssertEq((int)__alignof__(sized_fn), align);
+    AssertEq((int)__alignof__(*fp), align);
+    AssertEq((int)_Alignof(int(void)), align);
+}
+
+static int successor(int x) {
+    return x + 1;
+}
+
+static typeof(successor) *successor_table[1] = {successor};
+
+typedef int Unary(int);
+
+static typeof(successor) *pick_successor(void) {
+    return successor;
+}
+
+[[cccc::test]]
+void test_typeof_function(void) {
+    typeof(successor)       *p = successor;
+    typeof_unqual(successor) *q = successor;
+    typeof(successor) successor;
+    Unary successor;
+    AssertEq(p(1), 2);
+    AssertEq(q(2), 3);
+    AssertEq(successor(3), 4);
+    AssertEq(successor_table[0](4), 5);
+    AssertEq(pick_successor()(5), 6);
+    AssertEq((int)sizeof(typeof(successor)), 1);
+    AssertEq(
+        __builtin_types_compatible_p(typeof(successor), int(int)), 1);
+}
+
+[[gnu::aligned(16)]]
+static int raised_fn(void) {
+    return 0;
+}
+
+__attribute__((aligned(2))) static int lowered_fn(void) {
+    return 0;
+}
+
+static int redeclared_fn(void);
+static int redeclared_fn(void) __attribute__((aligned(32)));
+static int redeclared_fn(void) __attribute__((aligned(8)));
+static int redeclared_fn(void) {
+    return 0;
+}
+
+[[gnu::aligned(64)]]
+static int cache_line_fn(void) {
+    return 0;
+}
+
+static int low_bits(int (*fn)(void), int align) {
+    return (int)((__UINTPTR_TYPE__)fn % align);
+}
+
+[[cccc::test]]
+void test_aligned_function(void) {
+    AssertEq(low_bits(raised_fn, 16), 0);
+    AssertEq(low_bits(redeclared_fn, 32), 0);
+    AssertEq(low_bits(cache_line_fn, 64), 0);
+    AssertEq(cache_line_fn(), 0);
+    AssertEq((int)__alignof__(raised_fn), 16);
+    AssertEq((int)_Alignof(raised_fn), 16);
+    AssertEq((int)__alignof__(redeclared_fn), 32);
+    AssertEq(raised_fn() + lowered_fn() + redeclared_fn(), 0);
+#ifdef __x86_64__
+    AssertEq((int)__alignof__(lowered_fn), 2);
+#else
+    AssertEq((int)__alignof__(lowered_fn), 4);
+#endif
 }
 
 #pragma cccc suite end

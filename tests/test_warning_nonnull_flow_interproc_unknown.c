@@ -1,6 +1,6 @@
 // CCCC_FLAGS: -Wmaybe-nonnull
 // CCCC_REJECT_STDERR: nonnull
-// #688's key constraint: an unknown/external callee (no visible body in
+// key constraint: an unknown/external callee (no visible body in
 // this translation unit) must NOT be assumed may-return-null -- otherwise
 // every f(g()) call through an unannotated pointer-returning function
 // would warn. malloc() is only declared (via stdlib.h), never defined in

@@ -4,9 +4,6 @@ int g;
 
 _Static_assert(__builtin_constant_p("x"), "string literal");
 _Static_assert(__builtin_constant_p((const char *)"x"), "cast string literal");
-_Static_assert(__has_builtin(__builtin_os_log_format), "os_log_format");
-_Static_assert(__has_builtin(__builtin_os_log_format_buffer_size),
-               "os_log_format_buffer_size");
 
 int main(void) {
     if (!__builtin_constant_p("x"))

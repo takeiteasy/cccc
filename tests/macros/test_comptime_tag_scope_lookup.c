@@ -1,4 +1,5 @@
 // Tags declared by comptime calls in one function stay findable.
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *first(void) {
     Type *s = __builtin_ast_make_struct("TagA");

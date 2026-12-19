@@ -2,6 +2,7 @@
 // continues the outer loop, including past a variable length array declared
 // in the outer body.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void gen(void) {
     Obj *fn = MakeFunction("f", GetType("int"));
@@ -18,8 +19,8 @@ void gen(void) {
         LoopSetBody(outer,
                     Quote("{ $1++; $2; int v[$1]; $3 += 100; }", rounds,
                           inner, hits));
-        FunctionSetBody(fn, Quote("{ $1 = 0; $2 = 0; $3; return $1; }", hits,
-                                  rounds, outer));
+        FnSetBody(fn, Quote("{ $1 = 0; $2 = 0; $3; return $1; }", hits, rounds,
+                            outer));
     }
 }
 gen();

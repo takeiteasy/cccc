@@ -1,7 +1,8 @@
 // CCCC_FLAGS: --testing
 // CCCC_NATIVE_SKIP: negative (error=) tests
 // Consolidated suite: compile-error tests (parse-time, inside function bodies).
-// Ticket #615.
+//.
+#include <cccc/testing.h>
 #include <complex.h>
 
 #pragma cccc suite begin "compile_errors"
@@ -30,6 +31,274 @@ void test_bitfield_bool_too_wide(void) {
         _Bool x : 2;
     };
     (void)(struct S){0};
+}
+
+// --- struct and union members ---
+
+[[cccc::test(expect_compile_error = true, error = "field 'l' has incomplete type")]]
+void test_member_incomplete_struct(void) {
+    struct W {
+        struct nope l;
+    };
+}
+
+[[cccc::test(expect_compile_error = true, error = "field 'x' has incomplete type")]]
+void test_member_incomplete_union(void) {
+    union U {
+        struct nope x;
+    };
+}
+
+[[cccc::test(expect_compile_error = true, error = "field 'w' has incomplete type")]]
+void test_member_own_type(void) {
+    struct W {
+        struct W w;
+    };
+}
+
+[[cccc::test(expect_compile_error = true, error = "field 'n' has incomplete type")]]
+void test_member_completed_later(void) {
+    typedef struct N N;
+    struct W {
+        N n;
+    };
+}
+
+[[cccc::test(expect_compile_error = true, error = "array has incomplete element type")]]
+void test_member_flexible_incomplete_element(void) {
+    struct W {
+        int n;
+        struct nope a[];
+    };
+}
+
+[[cccc::test(expect_compile_error = true, error = "field 'v' declared void")]]
+void test_member_void(void) {
+    struct W {
+        void v;
+    };
+}
+
+[[cccc::test(expect_compile_error = true, error = "field 'f' declared as a function")]]
+void test_member_function(void) {
+    struct W {
+        int f(void);
+    };
+}
+
+[[cccc::test(expect_compile_error = true, error = "flexible array member not at end of struct")]]
+void test_flexible_array_not_last(void) {
+    struct W {
+        int a[];
+        int b;
+    };
+}
+
+[[cccc::test(expect_compile_error = true, error = "flexible array member not at end of struct")]]
+void test_flexible_array_before_anonymous(void) {
+    struct W {
+        int n;
+        int a[];
+        struct {
+            int b;
+        };
+    };
+}
+
+[[cccc::test(expect_compile_error = true, error = "expected member name")]]
+void test_member_without_name(void) {
+    struct W {
+        int[];
+        int b;
+    };
+}
+
+// --- array element types ---
+
+[[cccc::test(expect_compile_error = true, error = "array has incomplete element type")]]
+void test_array_of_incomplete_struct(void) {
+    struct N;
+    typedef struct N A[2];
+}
+
+[[cccc::test(expect_compile_error = true, error = "array has incomplete element type")]]
+void test_pointer_to_array_of_incomplete(void) {
+    struct N;
+    struct N (*p)[3];
+}
+
+[[cccc::test(expect_compile_error = true, error = "array has incomplete element type")]]
+void test_zero_length_array_of_incomplete(void) {
+    struct N;
+    struct N a[0];
+}
+
+[[cccc::test(expect_compile_error = true, error = "array has incomplete element type")]]
+void test_array_of_void(void) {
+    void v[3];
+}
+
+[[cccc::test(expect_compile_error = true, error = "array has incomplete element type")]]
+void test_array_of_unsized_arrays(void) {
+    int a[3][];
+}
+
+[[cccc::test(expect_compile_error = true, error = "array has incomplete element type")]]
+void test_array_parameter_of_incomplete(void) {
+    struct N;
+    void f(struct N a[]);
+}
+
+[[cccc::test(expect_compile_error = true, error = "array of functions")]]
+void test_array_of_functions(void) {
+    int f[3](void);
+}
+
+// --- offsetof ---
+
+[[cccc::test(expect_compile_error = true, error = "member 'a' of an incomplete type")]]
+void test_offsetof_incomplete(void) {
+    struct N;
+    int x = (long)&((struct N *)0)->a;
+}
+
+[[cccc::test(expect_compile_error = true, error = "no such member 'zz'")]]
+void test_offsetof_unknown_member(void) {
+    struct S {
+        int a;
+    };
+    int x = (long)&((struct S *)0)->zz;
+    (void)x;
+}
+
+// --- operations on incomplete types ---
+
+[[cccc::test(expect_compile_error = true, error = "'sizeof' of an incomplete type")]]
+void test_sizeof_incomplete(void) {
+    struct N;
+    (void)sizeof(struct N);
+}
+
+[[cccc::test(expect_compile_error = true, error = "'sizeof' of an incomplete type")]]
+void test_sizeof_incomplete_value(void) {
+    struct N;
+    struct N *p = 0;
+    (void)sizeof(*p);
+}
+
+[[cccc::test(expect_compile_error = true, error = "'sizeof' of an incomplete type")]]
+void test_sizeof_unsized_array(void) {
+    (void)sizeof(int[]);
+}
+
+[[cccc::test(expect_compile_error = true, error = "'_Alignof' of an incomplete type")]]
+void test_alignof_incomplete(void) {
+    struct N;
+    (void)_Alignof(struct N);
+}
+
+[[cccc::test(expect_compile_error = true, error = "arithmetic on a pointer to an incomplete type")]]
+void test_add_incomplete_pointer(void) {
+    struct N;
+    struct N *p = 0;
+    p = p + 1;
+}
+
+[[cccc::test(expect_compile_error = true, error = "arithmetic on a pointer to an incomplete type")]]
+void test_increment_incomplete_pointer(void) {
+    struct N;
+    struct N *p = 0;
+    p++;
+}
+
+[[cccc::test(expect_compile_error = true, error = "arithmetic on a pointer to an incomplete type")]]
+void test_subscript_incomplete_pointer(void) {
+    struct N;
+    struct N *p = 0;
+    (void)&p[0];
+}
+
+[[cccc::test(expect_compile_error = true, error = "arithmetic on a pointer to an incomplete type")]]
+void test_subtract_incomplete_pointers(void) {
+    struct N;
+    struct N *p = 0;
+    (void)(p - p);
+}
+
+[[cccc::test(expect_compile_error = true, error = "value of incomplete type")]]
+void test_discard_incomplete_value(void) {
+    struct N;
+    struct N *p = 0;
+    (void)*p;
+}
+
+[[cccc::test(expect_compile_error = true, error = "value of incomplete type")]]
+void test_statement_incomplete_value(void) {
+    struct N;
+    struct N *p = 0;
+    *p;
+}
+
+[[cccc::test(expect_compile_error = true, error = "value of incomplete type")]]
+void test_assign_incomplete_value(void) {
+    struct N;
+    struct N *p = 0;
+    *p = *p;
+}
+
+[[cccc::test(expect_compile_error = true, error = "value of incomplete type")]]
+void test_pass_incomplete_value(void) {
+    struct N;
+    struct N *p = 0;
+    void take_n(struct N);
+    take_n(*p);
+}
+
+[[cccc::test(expect_compile_error = true, error = "value of incomplete type")]]
+void test_return_incomplete_value(void) {
+    struct N;
+    struct N make_n(void);
+    make_n();
+}
+
+[[cccc::test(expect_compile_error = true, error = "compound literal of incomplete type")]]
+void test_compound_literal_incomplete(void) {
+    struct N;
+    (void)&(struct N){};
+}
+
+[[cccc::test(expect_compile_error = true, error = "'offsetof' of a bit-field")]]
+void test_offsetof_bitfield(void) {
+    struct S {
+        int  b : 3;
+        int *p;
+    };
+    (void)__builtin_offsetof(struct S, b);
+}
+
+[[cccc::test(expect_compile_error = true, error = "'offsetof' subscript needs an array member")]]
+void test_offsetof_pointer_subscript(void) {
+    struct S {
+        int  b : 3;
+        int *p;
+    };
+    (void)__builtin_offsetof(struct S, p[1]);
+}
+
+[[cccc::test(expect_compile_error = true, error = "no such member 'zz'")]]
+void test_offsetof_unknown_member_constant(void) {
+    struct S {
+        int a;
+    };
+    enum { E = __builtin_offsetof(struct S, zz) };
+}
+
+[[cccc::test(expect_compile_error = true, error = "no such member 'zz'")]]
+void test_offsetof_unknown_member_assert(void) {
+    struct S {
+        int a;
+    };
+    static_assert(__builtin_offsetof(struct S, zz) == 0);
 }
 
 // --- C23 auto ---
@@ -61,7 +330,7 @@ void test_complex_comparison_order(void) {
 }
 
 // --- Complex-integer (GNU extension) is unsupported ---
-// #1227: `_Complex long double` in any specifier order now parses, but a
+// `_Complex long double` in any specifier order now parses, but a
 // bare `_Complex long` with no `double` is GNU's complex-integer extension,
 // which cccc has no type for -- it must still be rejected, not silently
 // resolved as `long double _Complex`.
@@ -247,6 +516,13 @@ void test_enum_fwd_no_underlying(void) {
     enum NoBase;
 }
 
+[[cccc::test(expect_compile_error = true, error = "must repeat it")]]
+void test_enum_definition_drops_fixed_type(void) {
+    enum Fixed : int;
+    enum Fixed { FX_A = 1 };
+    (void)FX_A;
+}
+
 [[cccc::test(expect_compile_error = true)]]
 void test_enum_underlying_bool(void) {
     enum E : _Bool { EA = 0, EB = 1 };
@@ -270,7 +546,7 @@ void test_undefined_x_assign(void) {
     x = 5;
 }
 
-// --- Fuzz regression: invalid pointer arithmetic (#143) ---
+// --- Fuzz regression: invalid pointer arithmetic ---
 
 [[cccc::test(expect_compile_error = true)]]
 void test_fuzz_regr_invalid_arith(void) {
@@ -311,6 +587,28 @@ void test_parser_undefined_variable_error(void) {
 void test_constexpr_nonconstant_init_error(void) {
     int           x = 1;
     constexpr int n = x;
+    (void)n;
+}
+
+[[cccc::test(expect_compile_error = true,
+             error = "cannot assign to const-qualified variable")]]
+void test_constexpr_auto_assign_error(void) {
+    constexpr auto n = 3;
+    n                = 4;
+}
+
+[[cccc::test(expect_compile_error = true,
+             error = "cannot assign to const-qualified variable")]]
+void test_const_auto_assign_error(void) {
+    const auto n = 3;
+    n            = 4;
+}
+
+[[cccc::test(expect_compile_error = true,
+             error = "constexpr initializer is not a constant expression")]]
+void test_constexpr_auto_nonconstant_init_error(void) {
+    int              x = 1;
+    constexpr auto n = x;
     (void)n;
 }
 
@@ -433,3 +731,36 @@ void test_static_assert_no_message_error(void) {
 }
 
 #pragma cccc suite end
+
+// --- struct arguments must match the parameter type ---
+
+struct arg_a {
+    int x;
+};
+struct arg_b {
+    double y;
+};
+int takes_arg_b(struct arg_b b);
+
+[[cccc::test(expect_compile_error = true,
+             error                = "incompatible type for argument 1")]]
+int test_struct_argument_incompatible(void) {
+    struct arg_a a = {1};
+    return takes_arg_b(a);
+}
+
+[[cccc::test(error = "power of 2 between 8 and 2147483648 bits")]]
+void test_alloca_align_not_power_of_two(void) {
+    (void)__builtin_alloca_with_align(8, 12);
+}
+
+[[cccc::test(error = "power of 2 between 8 and 2147483648 bits")]]
+void test_alloca_align_below_a_byte(void) {
+    (void)__builtin_alloca_with_align(8, 4);
+}
+
+[[cccc::test(error = "power of 2 between 8 and 2147483648 bits")]]
+void test_alloca_align_not_constant(void) {
+    int bits = 64;
+    (void)__builtin_alloca_with_align(8, bits);
+}

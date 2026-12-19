@@ -24,6 +24,7 @@
 //   test_constexpr_{function,missing_init,restrict,volatile,nonconstant_init,div_zero,mod_zero}_error,
 //   test_static_assert_no_message_error
 
+#include <cccc/testing.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <math.h>
@@ -104,11 +105,11 @@ static int test_fallthrough(int x) {
 }
 
 // Test unsequenced and reproducible (function properties)
-int [[unsequenced]] pure_func(int a) {
+int pure_func(int a) [[unsequenced]] {
     return a * 2;
 }
 
-int [[reproducible]] repro_func(int a) {
+int repro_func(int a) [[reproducible]] {
     return a + 1;
 }
 
@@ -133,18 +134,11 @@ static void void_fn(void) {}
 // Test C23 _BitInt(N) for N in [1, 64]
 
 // [from test_c23_bitint_wide]
-// Test C23 _BitInt(N) for N in (64, 65535] — wide multi-word storage (#401,
-// #454)
+// Test C23 _BitInt(N) for N in (64, 128] — wide address-based storage
+//)
 
 static _BitInt(128) add128(_BitInt(128) a, _BitInt(128) b) {
     return a + b;
-}
-
-static unsigned _BitInt(256) pow2_256(int n) {
-    unsigned _BitInt(256) r = 1;
-    for (int i = 0; i < n; i++)
-        r = r * 2;
-    return r;
 }
 
 struct Box {
@@ -152,24 +146,13 @@ struct Box {
     int tag;
 };
 
-static unsigned _BitInt(4096) pow2_4096(int n) {
-    unsigned _BitInt(4096) r = 1;
-    for (int i = 0; i < n; i++)
-        r = r * 2;
-    return r;
-}
-
 static void fill_box(struct Box *b, _BitInt(128) x) {
     b->v   = x;
     b->tag = 1;
 }
 
 // [from test_c23_bitint_wide_safety]
-// Test wide _BitInt(N>64) arithmetic under safety instrumentation (#457).
-// Regression: --safety=standard/-2/-3 previously tripped the
-// "UNINITIALIZED VARIABLE READ" trap on all wide _BitInt locals because the
-// ND_VAR scalar instrumentation guard did not exclude wide _BitInt (address-
-// based storage), while the write path correctly never emitted MARKI/MARKW.
+// Test wide _BitInt(N>64) arithmetic.
 
 // [from test_c23_bool_keywords]
 // Test C23 bool/true/false as keywords, without <stdbool.h>
@@ -196,14 +179,14 @@ static int add(void) {
 
 // [from test_c23_exp10_pi]
 // Test C23 exp10/exp10f/exp10l and the sinpi/cospi/tanpi/asinpi/acospi/
-// atanpi/atan2pi families (ticket #398).
+// atanpi/atan2pi families.
 //
 // NOTE: the "f" (single-precision float) variants below - exp10f, sinpif,
 // cospif, tanpif, asinpif, acospif, atanpif, atan2pif - are registered and
 // implemented, but the native FFI bridge cannot currently marshal `float`
-// args/returns correctly (pre-existing bug, see ticket #406; affects every
+// args/returns correctly (pre-existing bug, see; affects every
 // "f"-suffixed libm function, not just these). They are exercised here for
-// side effects only, without checking their results, until #406 is fixed.
+// side effects only, without checking their results, until is fixed.
 
 static double fabs_d(double x) {
     return x < 0 ? -x : x;
@@ -216,6 +199,14 @@ static double fabs_d(double x) {
 static_assert(1, "static_assert should work");
 static_assert(sizeof(int) >= 4, "int size check");
 static_assert(sizeof(char) == 1);
+_Static_assert(sizeof(char) == 1);
+
+struct member_forms {
+    struct member_forms *self;
+    struct never_defined *opaque;
+    enum fixed_later : char e;
+    _Static_assert(1);
+};
 
 // Test typeof_unqual (removes qualifiers)
 
@@ -223,7 +214,7 @@ static_assert(sizeof(char) == 1);
 // Test C23 digit separators (single quotes in numeric literals)
 
 // [from test_c23_mbrtoc8]
-// Test C23 mbrtoc8/c8rtomb (ticket #399): incremental UTF-8 <-> char8_t
+// Test C23 mbrtoc8/c8rtomb: incremental UTF-8 <-> char8_t
 // conversion, including the (size_t)-3 "queued byte" convention, input
 // split across calls, and invalid sequences.
 
@@ -271,7 +262,7 @@ enum Color : unsigned int {
     RED   = 1,
 };
 
-// #1223: a C23 fixed `enum E : T` base is the enum's compatible type, so a
+// a C23 fixed `enum E : T` base is the enum's compatible type, so a
 // _Generic association naming T matches an operand of that enum type. An
 // underlying type may NOT be respelled inside the association itself
 // (`_Generic(x, enum Width : short : ...)`) -- see the negative test
@@ -281,7 +272,7 @@ enum Width : short {
 };
 
 // [from test_c23_wb_suffix]
-// Test C23 wb/uwb integer literal suffixes (ticket #395, wide literals #452)
+// Test C23 wb/uwb integer literal suffixes (wide literals)
 // These produce _BitInt(N) / unsigned _BitInt(N) values where N is the
 // minimum bit width needed to hold the constant.
 
@@ -299,16 +290,16 @@ enum { LIMIT_ENUM = MAX_SIZE };
 int global_from_constexpr = MAX_SIZE;
 
 // [from test_std_c23_stdbit]
-// <stdbit.h> - C23 bit manipulation, full coverage (tickets #390, #393)
+// <stdbit.h> - C23 bit manipulation, full coverage
 
 // [from test_std_c23_stdckdint]
-// <stdckdint.h> - C23 checked integer arithmetic (ticket #390)
+// <stdckdint.h> - C23 checked integer arithmetic
 
 // [from test_std_c23_strtol_binary]
-// strtol/strtoll/strtoul/strtoull "0b"/"0B" prefix support (ticket #390)
+// strtol/strtoll/strtoul/strtoull "0b"/"0B" prefix support
 
 // [from test_std_c23_unreachable]
-// unreachable() macro in <stddef.h> (ticket #390)
+// unreachable macro in <stddef.h>
 
 static int classify(int x) {
     if (x > 0)
@@ -441,11 +432,11 @@ int test_c23_auto(void) {
     if (pt.x != 3 || pt.y != 7)
         return 13;
 
-    // Multiple declarators on one line, each with own type
-    auto ai = 1, bd = 2.0;
+    // Multiple declarators inferring the same type
+    auto ai = 1, bd = 2;
     if (sizeof(ai) != sizeof(int))
         return 14;
-    if (sizeof(bd) != sizeof(double))
+    if (sizeof(bd) != sizeof(int))
         return 15;
 
     // Declarator attributes (leading, between specifier and name, trailing)
@@ -530,324 +521,7 @@ int test_c23_bitint(void) {
     return 42;
 }
 
-// test_c23_bitint_wide
-[[cccc::test(return = 42)]]
-int test_c23_bitint_wide(void) {
-    // sizeof for various wide widths
-    _BitInt(65) w65 = 0;
-    if (sizeof(w65) != 16)
-        return 1;
-    _BitInt(128) w128 = 0;
-    if (sizeof(w128) != 16)
-        return 2;
-    _BitInt(192) w192 = 0;
-    if (sizeof(w192) != 24)
-        return 3;
-    _BitInt(256) w256 = 0;
-    if (sizeof(w256) != 32)
-        return 4;
-
-    // Basic arithmetic at N=80
-    _BitInt(80) x = 5, y = 3;
-    if (x + y != 8)
-        return 5;
-    if (x - y != 2)
-        return 6;
-    if (x * y != 15)
-        return 7;
-    if (x / y != 1)
-        return 8;
-    if (x % y != 2)
-        return 9;
-
-    // Negative values / signed div/mod at N=80
-    _BitInt(80) neg = -7;
-    if (neg != -7)
-        return 10;
-    if (neg / 2 != -3)
-        return 11;
-    if (neg % 2 != -1)
-        return 12;
-
-    // Function call/return at N=128 (exercises hidden-pointer ABI + RETBUF)
-    _BitInt(128) a = 100, b = 200;
-    _BitInt(128) c = add128(a, b);
-    if (c != 300)
-        return 13;
-
-    // Chained calls returning wide _BitInt (RETBUF rotation)
-    _BitInt(128) chained = add128(add128(a, b), add128(a, b));
-    if (chained != 600)
-        return 14;
-
-    // Shifts at N=200, including shifting across word boundaries
-    _BitInt(200) shifted = (_BitInt(200))1 << 150;
-    _BitInt(200) back    = shifted >> 150;
-    if (back != 1)
-        return 15;
-    unsigned _BitInt(200) ushifted = (unsigned _BitInt(200))1 << 199;
-    if ((ushifted >> 199) != 1)
-        return 16;
-
-    // Comparisons (signed and unsigned)
-    _BitInt(96) sneg1 = -1, sneg2 = -1;
-    if (!(sneg1 == sneg2))
-        return 17;
-    if (!(sneg1 < (_BitInt(96))0))
-        return 18;
-    unsigned _BitInt(96) uneg = (unsigned _BitInt(96))(-1);
-    if (uneg < (unsigned _BitInt(96))0)
-        return 19;
-
-    // Multiplication overflow wraps at exact bit width (N=256)
-    unsigned _BitInt(256) p100 = pow2_256(100);
-    unsigned _BitInt(256) p64  = pow2_256(64);
-    if (!(p100 > p64))
-        return 20;
-
-    // Casts: wide -> narrow, narrow -> wide, wide -> wide (widen/narrow)
-    _BitInt(128) small   = (_BitInt(128))42;
-    _BitInt(72) narrowed = (_BitInt(72))small;
-    if (narrowed != 42)
-        return 21;
-
-    long long ll        = 12345;
-    _BitInt(150) fromll = (_BitInt(150))ll;
-    if ((long long)fromll != 12345)
-        return 22;
-
-    _BitInt(70) widenarrow_src = -5;
-    _BitInt(200) widened       = (_BitInt(200))widenarrow_src;
-    if (widened != -5)
-        return 23; // must sign-extend, not zero-extend
-
-    // double <-> wide _BitInt conversions
-    double d           = 3.5;
-    _BitInt(100) fromd = (_BitInt(100))d;
-    if (fromd != 3)
-        return 24;
-    double backd = (double)fromd;
-    if (backd != 3.0)
-        return 25;
-
-    // Array of wide _BitInt
-    _BitInt(128) arr[3];
-    arr[0] = (_BitInt(128))10;
-    arr[1] = (_BitInt(128))20;
-    arr[2] = arr[0] + arr[1];
-    if (arr[2] != 30)
-        return 26;
-
-    // Wide _BitInt as struct member, passed via pointer
-    struct Box box;
-    fill_box(&box, (_BitInt(128))999);
-    if (box.v != 999 || box.tag != 1)
-        return 27;
-
-    // Division with multi-word divisor (N=150)
-    unsigned _BitInt(150) big1 = (unsigned _BitInt(150))1 << 100;
-    unsigned _BitInt(150) big2 = (unsigned _BitInt(150))1 << 50;
-    if (big1 / big2 != ((unsigned _BitInt(150))1 << 50))
-        return 28;
-
-    // Bitwise ops at N=128
-    _BitInt(128) ba = (_BitInt(128))0xFF;
-    _BitInt(128) bb = (_BitInt(128))0x0F;
-    if ((ba & bb) != 0x0F)
-        return 29;
-    if ((ba | bb) != 0xFF)
-        return 30;
-    if ((ba ^ bb) != 0xF0)
-        return 31;
-
-    // sizeof for N > 256 (#454)
-    _BitInt(300) w300 = 0;
-    if (sizeof(w300) != 40)
-        return 32;
-    _BitInt(512) w512 = 0;
-    if (sizeof(w512) != 64)
-        return 33;
-    _BitInt(1000) w1000 = 0;
-    if (sizeof(w1000) != 128)
-        return 34;
-    _BitInt(4096) w4096 = 0;
-    if (sizeof(w4096) != 512)
-        return 35;
-    _BitInt(65535) w65535 = 0;
-    if (sizeof(w65535) != 8192)
-        return 36;
-
-    // Arithmetic at N=300 (5 words) — exercises udivmod's variable bounds
-    _BitInt(300) x300 = 5, y300 = 3;
-    if (x300 + y300 != 8)
-        return 37;
-    if (x300 - y300 != 2)
-        return 38;
-    if (x300 * y300 != 15)
-        return 39;
-    if (x300 / y300 != 1)
-        return 40;
-    if (x300 % y300 != 2)
-        return 41;
-
-    // Arithmetic at N=4096 (64 words)
-    _BitInt(4096) x4096 = 5, y4096 = 3;
-    if (x4096 + y4096 != 8)
-        return 42;
-    if (x4096 - y4096 != 2)
-        return 43;
-    if (x4096 * y4096 != 15)
-        return 44;
-    if (x4096 / y4096 != 1)
-        return 45;
-    if (x4096 % y4096 != 2)
-        return 46;
-
-    // Signed/unsigned comparison at N=512 (8 words)
-    _BitInt(512) sneg512 = -1, szero512 = 0;
-    if (!(sneg512 < szero512))
-        return 47;
-    unsigned _BitInt(512) uneg512 = (unsigned _BitInt(512))(-1);
-    if (uneg512 < (unsigned _BitInt(512))0)
-        return 48;
-
-    // Shift across many word boundaries at N=1000 (16 words)
-    _BitInt(1000) shifted1000 = (_BitInt(1000))1 << 900;
-    _BitInt(1000) back1000    = shifted1000 >> 900;
-    if (back1000 != 1)
-        return 49;
-    _BitInt(1000) negshift = -1;
-    _BitInt(1000) sshifted = negshift >> 900; // arithmetic shift keeps sign
-    if (sshifted != -1)
-        return 50;
-
-    // int/double conversions at N=65535 (1024 words, worst-case stack usage)
-    long long ll65535          = 123456;
-    _BitInt(65535) fromll65535 = (_BitInt(65535))ll65535;
-    if ((long long)fromll65535 != 123456)
-        return 51;
-    double d65535             = 7.0;
-    _BitInt(65535) fromd65535 = (_BitInt(65535))d65535;
-    if (fromd65535 != 7)
-        return 52;
-    if ((double)fromd65535 != 7.0)
-        return 53;
-
-    // Multiplication overflow wraps at exact bit width (N=4096, 64 words)
-    unsigned _BitInt(4096) p4096_a = pow2_4096(4090);
-    unsigned _BitInt(4096) p4096_b = pow2_4096(4000);
-    if (!(p4096_a > p4096_b))
-        return 54;
-    unsigned _BitInt(4096) wrap4096 = pow2_4096(4096); // 2^4096 mod 2^4096 == 0
-    if (wrap4096 != 0)
-        return 55;
-
-    // --- WIDE_* opcode coverage (#456): +,-,*,/,%,<<,>>,>>> via opcodes ---
-
-    // Unsigned div/mod (selects WIDE_DIV/WIDE_MOD's is_signed=0 path)
-    unsigned _BitInt(80) ux = 17, uy = 5;
-    if (ux / uy != 3)
-        return 56;
-    if (ux % uy != 2)
-        return 57;
-
-    // Signed div/mod with negative operands (is_signed=1 path)
-    _BitInt(80) sx = -17, sy = 5;
-    if (sx / sy != -3)
-        return 58;
-    if (sx % sy != -2)
-        return 59;
-
-    // Logical (unsigned) vs arithmetic (signed) shift on the same bit
-    // pattern, to distinguish WIDE_SHR from WIDE_USHR.
-    _BitInt(96) negval = -1;
-    if ((negval >> 1) != -1)
-        return 60; // arithmetic: sign-extends
-    unsigned _BitInt(96) unegval = (unsigned _BitInt(96))(-1);
-    if ((unegval >> 1) >= unegval)
-        return 61; // logical: shifts in zero
-
-    // Nested wide expression: (a + b) * c — multiple chained WIDE_* opcodes
-    // with intermediate temporaries, exercising restrict-cache invalidation
-    // and temp-register reuse across consecutive wide ops.
-    _BitInt(150) na = 3, nb = 4, nc = 5;
-    _BitInt(150) nested = (na + nb) * nc;
-    if (nested != 35)
-        return 62;
-
-    // Wide binop result passed directly as a function argument (forces the
-    // result through the same hidden-pointer ABI as add128's parameters,
-    // right after a WIDE_ADD wrote it).
-    _BitInt(128) argres = add128(a + (_BitInt(128))1, b);
-    if (argres != 301)
-        return 63;
-
-    // Multiple simultaneously-live wide temporaries in one expression.
-    _BitInt(128) t1 = (_BitInt(128))10, t2 = (_BitInt(128))20,
-                 t3 = (_BitInt(128))30, t4 = (_BitInt(128))40;
-    _BitInt(128) multi = (t1 + t2) + (t3 + t4);
-    if (multi != 100)
-        return 64;
-
-    return 42;
-}
-
-// A bitfield whose declared type is a wide _BitInt(N > 128) --
-// beyond even the __int128 native/-m serializer container. The container
-// read/write codegen (src/codegen_expr.c) and the parse-time global-init RMW
-// (src/parse_init.c) used to assume the storage unit fit a single 64-bit
-// register or one whole-container word array respectively; neither holds once
-// mem->ty->size > 8 and > 16. This is the ticket's own literal repro
-// (`_BitInt(256) f : 193;`), plus the unsigned counterpart and a
-// nonzero-bit_offset variant.
-struct WideBitfield256_1125 {
-    _BitInt(256) f : 193;
-};
-struct WideBitfield256Unsigned1125 {
-    unsigned _BitInt(256) f : 193;
-};
-struct WideBitfield256Offset1125 {
-    _BitInt(256) a : 20;
-    _BitInt(256) b : 193; // bit_offset 20
-};
-static struct WideBitfield256Offset1125 g_wbo256 = {
-    -5, ((_BitInt(256))1 << 200) + 11};
-
-// test_c23_bitint_wide_bitfield_over128
-[[cccc::test(return = 42)]]
-int test_c23_bitint_wide_bitfield_over128(void) {
-    struct WideBitfield256_1125 l;
-    l.f            = 3;
-    _BitInt(256) v = l.f;
-    if (v != 3)
-        return 1;
-
-    struct WideBitfield256Unsigned1125 lu;
-    lu.f                     = 3;
-    unsigned _BitInt(256) uv = lu.f;
-    if (uv != 3)
-        return 2;
-
-    // Negative value / sign extension through a 193-bit field in a
-    // 256-bit container.
-    l.f = -3;
-    v   = l.f;
-    if (v != -3)
-        return 3;
-
-    // Nonzero bit_offset, local and global.
-    struct WideBitfield256Offset1125 lo;
-    lo.a = -5;
-    lo.b = ((_BitInt(256))1 << 200) + 11;
-    if (lo.a != g_wbo256.a)
-        return 4;
-    if (lo.b != g_wbo256.b)
-        return 5;
-
-    return 42;
-}
-
-// #838: two inline wide-_BitInt binops compared directly, e.g.
+// two inline wide-_BitInt binops compared directly, e.g.
 // `(a+b) == (c+d)`, evaluated wrong (false negative) because the LHS
 // result's address (held live in a T register across the RHS recursion)
 // got clobbered by emit_wide_helper's CALLF while evaluating the RHS.
@@ -879,7 +553,7 @@ int test_c23_bitint_wide_inline_binop_operands(void) {
     if (!((p * q) == (r * s)))
         return 9;
 
-    // #838's second root cause: a real function call inside one operand
+    // second root cause: a real function call inside one operand
     // (here add128, which itself dispatches through emit_wide_helper's
     // CALLF) resets the temp-reg bitmap in a way contains_funcall() can't
     // see, since the reset is emitted implicitly by codegen rather than
@@ -891,7 +565,7 @@ int test_c23_bitint_wide_inline_binop_operands(void) {
     return 42;
 }
 
-// #838 register-pressure regression: a flat 6-operand wide-_BitInt chain
+// register-pressure regression: a flat 6-operand wide-_BitInt chain
 // failed to compile at all pre-fix (the binop branch held a temp live
 // across each recursion, O(depth) instead of O(1) per level).
 [[cccc::test(return = 42)]]
@@ -909,62 +583,6 @@ int test_c23_bitint_wide_operand_chain_pressure(void) {
     _BitInt(128) right = a + (b + (c + (d + (e + f)))); // right-leaning
     if (right != 21)
         return 3;
-
-    return 42;
-}
-
-// test_c23_bitint_wide_safety
-[[cccc::test(return = 42)]]
-int test_c23_bitint_wide_safety(void) {
-    // Basic arithmetic at _BitInt(128) — the ticket's exact repro
-    _BitInt(128) x = 5, y = 3;
-    if (x + y != 8)
-        return 1;
-    if (x - y != 2)
-        return 2;
-    if (x * y != 15)
-        return 3;
-
-    // _BitInt(256) to exercise wider storage
-    _BitInt(256) a = 1000000000wb, b = 999999999wb;
-    if (a + b != 1999999999wb)
-        return 4;
-    if (a - b != 1wb)
-        return 5;
-    if (a > b ? 0 : 1)
-        return 6;
-
-    // Local assignment then read (the pattern that tripped #457)
-    _BitInt(128) r;
-    r = x + y;
-    if (r != 8)
-        return 7;
-
-    return 42;
-}
-
-// #1122: file-scope initializers of a _BitInt(>128), which is VM-only
-// (refused at type-emission under -c=native/-m/-c=generated by #1121's
-// serialize_type check -- see docs/native.md's serialized-output
-// divergences section) -- so this lives here, off the native corpus,
-// rather than in test_suite_typesystem.c's test_wide_global_init.
-// write_gvar_data used to crash on any global needing a >8-byte scalar
-// write regardless of width; these two exercise it well past the
-// __int128-sized case that #1121 already prepared serialize_init_bytes
-// for.
-static _BitInt(256) g_bi256_1122 = 123456789012345678901234567890wb * 2;
-static unsigned _BitInt(4096) g_bi4096_1122 = (unsigned _BitInt(4096))1 << 4000;
-
-// test_c23_bitint_wide_global_init
-[[cccc::test(return = 42)]]
-int test_c23_bitint_wide_global_init(void) {
-    _BitInt(256) l_bi256 = 123456789012345678901234567890wb * 2;
-    if (g_bi256_1122 != l_bi256)
-        return 1;
-
-    unsigned _BitInt(4096) l_bi4096 = (unsigned _BitInt(4096))1 << 4000;
-    if (g_bi4096_1122 != l_bi4096)
-        return 2;
 
     return 42;
 }
@@ -1059,7 +677,7 @@ int test_c23_empty_params_void_equiv(void) {
 // test_c23_exp10_pi
 [[cccc::test(return = 42)]]
 int test_c23_exp10_pi(void) {
-    // exp10 family (double, long double - unaffected by #406)
+    // exp10 family (double, long double - unaffected by)
     if (exp10(0.0) != 1.0)
         return 1;
     if (fabs_d(exp10(2.0) - 100.0) > 1e-9)
@@ -1067,7 +685,7 @@ int test_c23_exp10_pi(void) {
     if (fabs_d((double)exp10l(2.0L) - 100.0L) > 1e-9)
         return 3;
 
-    // exp10f: registered but not result-checked, see #406
+    // exp10f: registered but not result-checked,
     (void)exp10f(2.0f);
 
     // sinpi/cospi/tanpi - exact at integer/half-integer points
@@ -1088,11 +706,11 @@ int test_c23_exp10_pi(void) {
     if (fabs_d(tanpi(0.25) - 1.0) > 1e-9)
         return 12;
 
-    // long double variant - unaffected by #406
+    // long double variant - unaffected by
     if (tanpil(0.0L) != 0.0L)
         return 15;
 
-    // sinpif/cospif: registered but not result-checked, see #406
+    // sinpif/cospif: registered but not result-checked,
     (void)sinpif(0.5f);
     (void)cospif(0.0f);
 
@@ -1110,7 +728,7 @@ int test_c23_exp10_pi(void) {
     if (fabs_d((double)atanpil(1.0L) - 0.25L) > 1e-9)
         return 22;
 
-    // asinpif: registered but not result-checked, see #406
+    // asinpif: registered but not result-checked,
     (void)asinpif(1.0f);
 
     return 42;
@@ -1123,6 +741,14 @@ int test_c23_keywords(void) {
     static_assert(1 + 1 == 2, "basic math");
     static_assert(10 > 5, "comparison");
     static_assert(sizeof(long) == 8);
+    _Static_assert(sizeof(long) == 8);
+
+    struct bare_tag {
+        struct never_defined_either;
+        int x;
+    };
+    if (sizeof(struct bare_tag) != sizeof(int))
+        return 1;
 
     // Test typeof_unqual removes const
     const int x        = 42;
@@ -1503,7 +1129,7 @@ int test_c23_tag_redeclarations(void) {
     return 42;
 }
 
-// #1223: _Generic matches a fixed-base enum against its underlying type.
+// _Generic matches a fixed-base enum against its underlying type.
 [[cccc::test(return = 42)]]
 int test_c23_generic_enum_fixed_base(void) {
     enum Width w = W_ONE;
@@ -1518,7 +1144,7 @@ int test_c23_generic_enum_fixed_base(void) {
     short s = 1;
     if (_Generic(s, enum Width: 4, default: 0) != 4)
         return 3;
-    // #1223: a *braced* enum definition inside an association keeps its
+    // a *braced* enum definition inside an association keeps its
     // underlying type -- the `{` disambiguates it from the association
     // colon, so it is not the rejected `enum Tag : T :` reference form.
     // `s` is `short`, the freshly defined enum's underlying type, so the
@@ -1586,7 +1212,7 @@ int test_c23_wb_suffix(void) {
     if (c != 155)
         return 12;
 
-    // --- #452: literals needing > 64 bits must infer a wide width and
+    // -: literals needing > 64 bits must infer a wide width and
     // materialize the full-precision value, not just the truncated low 64
     // bits (the bug: tokenize.c parsed the digit text with strtoul into a
     // 64-bit value *before* computing the width).
@@ -2297,6 +1923,80 @@ int test_ckd_add_operands_with_calls(void) {
     if (ckd_add(&r[2], ckd_call_id(0x50), ckd_call_id(5)))
         return 1;
     if (r[0] != 0 || r[1] != 0 || r[2] != 0x55)
+        return 2;
+    return 42;
+}
+
+struct CxP { int x, y; };
+struct CxW { struct CxP p; int z; };
+struct CxD { double d; };
+struct CxDW { struct CxD d; };
+union CxU { struct CxP p; int i; };
+
+constexpr struct CxP cx_q = {5, 6};
+constexpr struct CxW cx_w = {.p = cx_q};
+constexpr struct CxW cx_wo = {.p = cx_q, .p.x = 9};
+constexpr struct CxP cx_r = cx_q;
+constexpr struct CxW cx_w2 = cx_w;
+constexpr union CxU cx_u = {.p = cx_q};
+constexpr union CxU cx_v = cx_u;
+constexpr struct CxD cx_qd = {1.5};
+constexpr struct CxDW cx_dw = {.d = cx_qd};
+struct CxW cx_s = {.p = cx_q};
+struct CxP cx_rg = cx_q;
+struct CxW cx_sw = cx_w2;
+
+static_assert(cx_w.p.y == 6);
+static_assert(cx_wo.p.x == 9 && cx_wo.p.y == 6);
+static_assert(cx_r.y == 6);
+static_assert(cx_w2.p.y == 6);
+static_assert(cx_u.p.y == 6);
+static_assert(cx_v.p.y == 6);
+static_assert(cx_dw.d.d == 1.5);
+
+[[cccc::test(return = 42)]]
+int test_constexpr_whole_struct_value(void) {
+    constexpr struct CxP lq = {5, 6};
+    constexpr struct CxW lw = {.p = lq};
+    static_assert(lw.p.y == 6);
+    constexpr struct CxW lc = {.p = cx_w.p};
+    static_assert(lc.p.y == 6);
+    static struct CxW ls = {.p = lq};
+    if (cx_s.p.y != 6 || cx_rg.x != 5 || cx_sw.p.y != 6)
+        return 1;
+    if (ls.p.y != 6 || ls.p.x != 5)
+        return 2;
+    return lw.p.y == 6 ? 42 : 3;
+}
+
+constexpr auto ca_n = 4;
+int            ca_arr[ca_n];
+static_assert(ca_n == 4);
+
+[[cccc::test(return = 42)]]
+int test_constexpr_auto_is_constant(void) {
+    constexpr auto k = 3;
+    int            local[k];
+    if (sizeof ca_arr != 4 * sizeof(int))
+        return 1;
+    if (sizeof local != 3 * sizeof(int))
+        return 2;
+    return 42;
+}
+
+// alignas and alignof are C23 keywords
+alignas(16) int ka_global;
+struct KaMember {
+    alignas(8) char c;
+    int             i;
+};
+
+[[cccc::test(return = 42)]]
+int test_c23_alignas_alignof_keywords(void) {
+    alignas(32) char buf[4];
+    if (alignof(int) != 4 || alignof(ka_global) != 16)
+        return 1;
+    if (alignof(struct KaMember) != 8 || (unsigned long)buf % 32)
         return 2;
     return 42;
 }

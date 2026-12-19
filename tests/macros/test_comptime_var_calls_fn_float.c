@@ -1,5 +1,6 @@
-// Ticket #191: comptime float variable initializer calls a comptime function.
+// comptime float variable initializer calls a comptime function.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 double get_scale_factor(void) {
     return 1.5;

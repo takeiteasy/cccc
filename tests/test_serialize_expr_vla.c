@@ -1,9 +1,9 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: n = 4;[\s\S]*__cccc_tmp[0-9]+ = (\(long\))?n[\s\S]*int v\[__cccc_tmp[0-9]+\];
 // CCCC_REJECT_STDOUT: unsupported expr kind
 // CCCC_REJECT_STDOUT: \+ \(int \*\)
 //
-// #964: ND_VLA_PTR had no serializer case at all -- the `v = alloca(tmp)`
+// ND_VLA_PTR had no serializer case at all -- the `v = alloca(tmp)`
 // assignment declaration() lowers a VLA declarator to hit the default arm
 // and printed `/* unsupported expr kind 41 */` where the alloca call's
 // target belonged. Now it is replaced with a real `int v[__cccc_tmpN];`

@@ -1,12 +1,12 @@
 // CCCC_NATIVE_SKIP: VM-only safety check
-// EXPECT_RUNTIME_ERROR CCCC_FLAGS: --type-checks
+// EXPECT_RUNTIME_ERROR CCCC_FLAGS: --safety=types
 // The restrict-value cache is gone with the bytecode optimiser; this now
 // verifies the type-confusion below (a store through a restrict pointer at a
 // different pointee type, then a read at the original type) still traps via
 // the ordinary CHKT3 path.
 // Historical context:
-// Ticket #750: re-enabling the restrict-value cache under safety flags
-// (instead of disabling it wholesale per #654) means restrict_cache_handle_
+// re-enabling the restrict-value cache under safety flags
+// (instead of disabling it wholesale) means restrict_cache_handle_
 // deref's cache-hit path (src/codegen.c) must run its own CHKP3/CHKT3
 // checks, since a hit reuses the cached S-register value without re-running
 // emit_load_ex.

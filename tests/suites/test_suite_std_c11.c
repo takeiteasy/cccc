@@ -9,6 +9,7 @@
 
 // File-scope thread-local variables (required by standard — TLS must be
 // file/static scope)
+#include <cccc/testing.h>
 _Thread_local int c11_tls_var    = 0;
 __thread int      c11_thread_var = 0;
 

@@ -1,15 +1,16 @@
-// CCCC_FLAGS: --build --build-out-dir=build/test_cccc_object_exe_out
-// CCCC_EXPECT_STDOUT: --link-arg=.*cccc_object_exe_sum\.o
+// CCCC_FLAGS: build --out-dir=build/test_cccc_object_exe_out
+// CCCC_EXPECT_STDOUT: -- .*cccc_object_exe_sum\.o
 // CCCC_EXPECT_STDOUT: cccc_object_exe_ran: sum = 10
 // CCCC_EXPECT_STDOUT: build succeeded
 //
 // A CcccObject linked into a CcccExecutable reaches the host link line as
-// --link-arg.
+// a word after --.
 
+#include <cccc/building.h>
 #include <stdio.h>
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *obj = CcccObject(ctx, "cccc_object_exe_sum");
     AddSource(obj, "examples/build_demo/src/lib/sum.c");
     AddInclude(obj, "examples/build_demo/include");

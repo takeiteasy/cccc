@@ -2,6 +2,7 @@
 // Suite: struct and union return= assertions compare field by field, in the VM
 // and under --testing=native.
 
+#include <cccc/testing.h>
 #include <stddef.h>
 
 #pragma cccc suite begin "return_struct"

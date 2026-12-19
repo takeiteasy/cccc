@@ -1,5 +1,5 @@
-// Test inline assembly passthru with --asm-passthru flag
-// CCCC_FLAGS: --asm-passthru
+// Test inline assembly passthru with -fasm-passthru flag
+// CCCC_FLAGS: -fasm-passthru
 // Expected return: 42
 
 int main() {

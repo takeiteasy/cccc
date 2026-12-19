@@ -1,6 +1,6 @@
 // CCCC_FLAGS: -Woverride-init
 // CCCC_EXPECT_STDERR: initializer overrides prior initialization of
-// 'i'.*\[-Woverride-init\] #961: union members alias, so a designator to a
+// 'i'.*\[-Woverride-init\]: union members alias, so a designator to a
 // *different* member overrides whichever member was previously live, not just a
 // re-designator of the same member -- gcc/clang both warn on this shape too.
 // cccc had no union override check at all before this fix. The message names

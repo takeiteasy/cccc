@@ -1,6 +1,6 @@
 // CCCC_NATIVE_SKIP: VM-only safety check
-// EXPECT_RUNTIME_ERROR CCCC_FLAGS: --dangling-pointers
-// Ticket #675: retention correctness for reused stack addresses. Unlike
+// EXPECT_RUNTIME_ERROR CCCC_FLAGS: --safety=dangling
+// retention correctness for reused stack addresses. Unlike
 // sorted_allocs' bump-allocated heap bases, stack addresses ARE reused --
 // `holder`'s frame is sized (via `pad`) to reoccupy part of the same memory
 // `get_local`'s `arr` used. arr's retained interval must NOT be evicted or

@@ -1,4 +1,4 @@
-// Ticket #344: verify --test-suite= selects exactly a sub-suite.
+// verify --test-suite= selects exactly a sub-suite.
 // --test-suite=outer/inner should include only "outer/inner" tests,
 // NOT "outer" tests and NOT "unrelated" tests.
 // CCCC_FLAGS: --testing --list-tests --test-suite=outer/inner
@@ -10,6 +10,7 @@
 // match a suite named "outerspace".
 // (See test_nested_suite_prefix_guard.c for that case.)
 
+#include <cccc/testing.h>
 #pragma cccc suite begin "outer"
 
 [[cccc::test]]

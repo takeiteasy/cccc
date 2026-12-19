@@ -1,9 +1,10 @@
-// CCCC_FLAGS: --testing -B
+// CCCC_FLAGS: --testing --safety=bounds
 // CCCC_NATIVE_SKIP: exercises the VM's fused compare-and-branch opcodes
 // The same cases under bounds checks, where the branches stay unfused.
 // unsigned, must agree with the same comparison taken as a value, which is not
 // fused. The constants straddle the 24-bit and 56-bit immediate limits.
 
+#include <cccc/testing.h>
 #include <limits.h>
 
 // clang-format off

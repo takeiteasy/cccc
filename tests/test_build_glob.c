@@ -1,13 +1,14 @@
-// CCCC_FLAGS: --build --build-dry-run
+// CCCC_FLAGS: build --dry-run
 // CCCC_EXPECT_STDOUT: main\.c
 // CCCC_REJECT_STDOUT: greet\.c
 //
-// #542: AddSourcesGlob expands a glob pattern into the source list;
+// AddSourcesGlob expands a glob pattern into the source list;
 // ExcludeSource removes a matching file.  Verified via dry-run: the cc command
 // for main.c must appear but greet.c must be absent (excluded).
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+#include <cccc/building.h>
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *lib = StaticLib(ctx, "demo");
     // Glob matches both greet.c and main.c under src/
     AddSourcesGlob(lib, "examples/build_demo/src/*.c");

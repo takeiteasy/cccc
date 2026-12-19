@@ -1,62 +1,67 @@
-# Include Routing and Mode Directives
+# Include Blocks and Mode Macros
 
-Choose which context a header or directive reaches, and gate directives on `--build` or `--testing`.
+Choose which context a header reaches with `#pragma cccc` blocks, and gate directives on `cccc build` or `cccc --testing` with the mode macros.
 
-## Include scoping
+## Include blocks
 
-| Form | Runtime | Comptime |
+| Where the `#include` is | Runtime | Comptime |
 |---|---|---|
-| `#include <header>` | yes | declarations on demand; `#define`s no |
-| `#include @comptime <header>` | no | yes |
-| `#include @shared <header>` | yes | yes |
-| `#define NAME ...` | yes | no |
-| `#define @shared NAME ...` | yes | yes |
+| Plain | yes | declarations on demand; `#define`s from the file |
+| In a `comptime` block | no | yes |
+| In a `shared` block | yes | yes |
+| In an `emit` block | no (generated output only) | no |
 
-A plain `#include`'s types, tags, prototypes and enum constants already reach comptime on demand ([macros-execution.md](macros-execution.md#what-comptime-code-can-see)). Routing is needed for a header's `#define`s, and to keep a comptime-only header out of the runtime unit. The three spellings are interchangeable:
+A plain `#include`'s types, tags, prototypes and enum constants already reach comptime on demand ([macros-execution.md](macros-execution.md#what-comptime-code-can-see)), except from system headers. A block is needed for a system header, and to keep a comptime-only header out of the runtime unit.
 
-```c
-#include @shared <glob.h>
-#include [[cccc::shared]] <glob.h>
-#include __attribute__((shared)) <glob.h>
-```
+Nothing inside a `comptime` block reaches the runtime unit: not its includes, types, prototypes, `static_assert`s or `#define`s. A type both sides need goes in a `shared` block. A `#define` in a block is seen by the block's own `#if`s and by comptime code, and ends with the block.
 
-`-c=native` re-emits a plain `#include` line for the downstream compiler; a file using routing syntax is never re-emitted that way.
+a native build re-emits a plain `#include` line for the downstream compiler; a file that includes headers in a `comptime` or `shared` block is never re-emitted that way.
 
-### `@comptime`
+### `comptime` block
 
 The header and its types exist only in the comptime unit:
 
 ```c
-#include @comptime <glob.h>
+#include <cccc/reflection.h>
+#pragma cccc comptime begin
+#include <locale.h>
+#pragma cccc comptime end
 
-@comptime int glob_struct_nonempty(void) {
-    return (int)sizeof(glob_t) > 0;   // glob_t is available here
+[[cccc::comptime]]
+int lconv_nonempty(void) {
+    return (int)sizeof(struct lconv) > 0;   // struct lconv is available here
 }
 
-int main(void) {                      // glob_t is NOT defined here
-    return glob_struct_nonempty() ? 42 : 1;
+int main(void) {                      // struct lconv is NOT defined here
+    return lconv_nonempty() ? 42 : 1;
 }
 ```
 
-### `@shared`
+A block cannot nest, and must close in the file that opened it. A function or variable inside it that carries no attribute is comptime code; any other declaration goes to the comptime unit as written.
+
+### `shared` block
 
 The header is in both:
 
 ```c
-#include @shared <glob.h>
+#include <cccc/reflection.h>
+#pragma cccc shared begin
+#include <locale.h>
+#pragma cccc shared end
 
-@comptime int glob_struct_nonempty(void) { return (int)sizeof(glob_t) > 0; }
+[[cccc::comptime]]
+int lconv_nonempty(void) { return (int)sizeof(struct lconv) > 0; }
 
 int main(void) {
-    glob_t g;            // also available at runtime
-    (void)g;
-    return glob_struct_nonempty() ? 42 : 1;
+    struct lconv l;      // also available at runtime
+    (void)l;
+    return lconv_nonempty() ? 42 : 1;
 }
 ```
 
-`@shared` is valid only on `#include` and `#define` (per-macro semantics: [macros-execution.md](macros-execution.md#macro-isolation)). On `#define` it does not route the macro elsewhere: it opts that macro into the comptime macro table and leaves it in the runtime unit. On any other directive it is an error.
+An extra input file (a comptime-support module) contributes no directives to `--emit=lowered` output; a `shared` block opts its includes in.
 
-An opaque-handle idiom (`typedef struct Foo Foo;`) works in a `@shared` header, including alongside comptime functions:
+An opaque-handle idiom (`typedef struct Foo Foo;`) works in a `shared` header, including alongside comptime functions:
 
 ```c
 /* handle.h */
@@ -65,9 +70,13 @@ Foo *foo_make(void);
 ```
 
 ```c
-#include @shared "handle.h"
+#include <cccc/reflection.h>
+#pragma cccc shared begin
+#include "handle.h"
+#pragma cccc shared end
 
-@comptime Node *check(void) { return MakeIntLiteral(0); }
+[[cccc::comptime]]
+Node *check(void) { return MakeIntLiteral(0); }
 
 int main(void) {
     Foo *f = foo_make();
@@ -76,41 +85,57 @@ int main(void) {
 }
 ```
 
-### Other routes
+### Comptime blocks in a header
 
-| Route | Effect |
-|---|---|
-| `--comptime-include-all` | Widens declaration resolution to system headers and forwards every `#define` to comptime |
-| `#include [[cccc::emit]]` | Routes the include to serialized output only ([macros-emit.md](macros-emit.md#what--cgenerated-captures)) |
-| `@comptime` on `#define`, `#ifdef`, ... | Routes the directive to the comptime preprocessing context |
-
-## Mode-conditional directives
-
-`@build` and `@test` gate **any** directive on `--build` or `--testing` being active. When the mode is off the directive is silently skipped; when on, the route token is stripped and the directive runs.
+A header marks its comptime part with the same block, so one `#include` delivers runtime and comptime code. Position decides which is which:
 
 ```c
-#define @build BUILD_JOBS 8          // only with --build
-#define @test  TEST_TIMEOUT_MS 5000  // only with --testing
+// mixed.h
+#ifndef MIXED_H
+#define MIXED_H
+int lib_run(void) { return 40; }       // runtime (and comptime, see below)
 
-#ifdef @build BUILD_JOBS
-#  define JOBS BUILD_JOBS
-#endif                               // a plain #endif closes it
-```
-
-| Spelling |
-|---|
-| `#define @build BUILD_JOBS 8` |
-| `#define [[cccc::build]] BUILD_JOBS 8` |
-| `#define __attribute__((build)) BUILD_JOBS 8` |
-
-`#ifdef @build`, `#ifndef @build` and `#if @build` become `#if 0` when the mode is off, which keeps the conditional stack balanced, so a plain `#endif` closes them. The `#else` branch **runs** in that case:
-
-```c
-#ifdef @build BUILD_JOBS
-    /* skipped: build mode is off */
-#else
-    /* runs in compile and testing modes */
+#pragma cccc comptime begin
+#include <cccc/reflection.h>
+Node *lib_two(void) { return MakeIntLiteral(2); }   // comptime only
+#pragma cccc comptime end
 #endif
 ```
 
-`@build`/`@test` also work on `#undef`, `#include` and other directives. On `#else` and `#endif` the route is stripped and the directive is always processed. It is the first-class alternative to `#ifdef __CCCC_BUILD_MODE__` and `#ifdef __CCCC_TEST_MODE__` guards.
+A bare `#pragma cccc comptime` runs to the end of the file. The block's text, `#define`s and `#include`s never reach the runtime unit. The whole header is also read by the comptime pass, so its runtime part is visible to comptime code, as with a `shared` include. The bundled `<cccc/reflection.h>`, `<cccc/driver.h>` and `<cccc/comptime/*.h>` are bare comptime blocks, which is why a plain `#include` of them works.
+
+### One-line form
+
+A single include needs no `begin`/`end`:
+
+```c
+#include <cccc/reflection.h>
+#pragma cccc shared include "handle.h"
+```
+
+Each means the same as its block around one `#include`. There is no `emit`
+form: a plain `#include` already reaches generated output.
+
+### `emit` block
+
+Directives in an `emit` block go to serialized output only; see [macros-emit.md](macros-emit.md#emit-blocks).
+
+## Macros
+
+A file-scope `#define` is visible to comptime function bodies. A `#define` inside one comptime function body stays local to it ([macros-execution.md](macros-execution.md#macro-isolation)).
+
+## Mode macros
+
+`__CCCC_BUILD_MODE__` is defined under `cccc build` and `__CCCC_TEST_MODE__` under `cccc --testing`. Guard any directive on them:
+
+```c
+#ifdef __CCCC_BUILD_MODE__
+#  define BUILD_JOBS 8
+#endif
+
+#ifdef __CCCC_TEST_MODE__
+#  include "test_helpers.h"
+#endif
+```
+
+`__CCCC_COMP_MODE__` is defined under every other command.

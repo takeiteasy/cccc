@@ -1,6 +1,7 @@
 // GenerateSum/Map/Reduce/Filter publish once per element type; repeat calls,
 // from one function or several, do nothing.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void first(void) {
     Type *t = GetType("int");

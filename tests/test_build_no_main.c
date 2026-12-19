@@ -1,21 +1,20 @@
-// CCCC_FLAGS: --build --build-dry-run
+// CCCC_FLAGS: build --dry-run
 // CCCC_EXPECT_STDOUT: build succeeded
 // CCCC_REJECT_STDOUT: main\(\) ran
 //
-// #1272: a --build script MAY now define main() alongside its
-// [[cccc::build]] entry -- main() is simply ignored, not rejected. Proven
-// by giving main() an observable side effect (a stdout marker) and a
-// nonzero return: if cc_run_build() ever invoked it, either the marker
-// would show up (CCCC_REJECT_STDOUT catches it) or the nonzero exit would
-// turn this from a "passed" build into a "failed" one.
+// A script with @build factories may define main() alongside them: main() is
+// the program's, and the build never calls it. Proven by giving main() an
+// observable side effect (a stdout marker) and a nonzero return: if the runner
+// invoked it, the marker would show up or the build would fail.
 
+#include <cccc/building.h>
 #include <stdio.h>
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+@build("default")
+BuildTarget *no_main_demo(Builder *ctx) {
     BuildTarget *t = Executable(ctx, "no_main_demo");
     AddSourceStr(t, "no_main_demo.c", "int main(void) { return 0; }\n");
-    return BuildAll(ctx);
+    return t;
 }
 
 int main(void) {

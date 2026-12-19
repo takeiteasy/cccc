@@ -1,4 +1,5 @@
 // CopyNode lets one Quote statement sit in two Quote blocks.
+#pragma cccc comptime include <cccc/reflection.h>
 int g;
 
 [[cccc::comptime]]

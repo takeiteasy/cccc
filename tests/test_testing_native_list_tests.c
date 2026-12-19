@@ -4,6 +4,7 @@
 // CCCC_EXPECT_STDOUT: second
 // CCCC_REJECT_STDOUT: ok 1
 // --list-tests prints the tests without running them.
+#include <cccc/testing.h>
 [[cccc::test]]
 void first(void) {
     Assert(0);

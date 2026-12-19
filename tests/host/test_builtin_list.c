@@ -1,8 +1,10 @@
-// The builtin registry (src/builtin_registry.c) matches the names the parser
+// The builtin registry (src/core/builtin_registry.c) matches the names the parser
 // accepts: every builtin spelled in the parser is answered by __has_builtin,
 // and every registry row is spelled in the parser.
 
-#include "internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
 
 #include <glob.h>
 #include <stdio.h>
@@ -40,7 +42,8 @@ static char *slurp(const char *path) {
 }
 
 static const char *const prefixes[] = {"__builtin_", "__atomic_", "__sync_",
-                                       "__c11_atomic_"};
+                                       "__c11_atomic_", "__cccc_compare",
+                                       "__cccc_reflect"};
 
 // Spelled in the parser but not callable builtins.
 static const char *const not_builtins[] = {"__builtin_va_list"};
@@ -87,15 +90,15 @@ static void scrape(const char *src, NameSet *out) {
 
 int main(void) {
     glob_t g;
-    CHECK(!glob("src/parse*.c", 0, NULL, &g) && g.gl_pathc,
-          "no src/parse*.c (run from the repo root)");
+    glob("src/parse*.c", 0, NULL, &g);
+    glob("src/core/parse*.c", GLOB_APPEND, NULL, &g);
+    CHECK(g.gl_pathc, "no src/parse*.c (run from the repo root)");
     if (failed)
         return 1;
 
     NameSet spelled    = {0};
-    char    overload[] = "src/overload.c";
-    for (size_t i = 0; i <= g.gl_pathc; i++) {
-        const char *path = i < g.gl_pathc ? g.gl_pathv[i] : overload;
+    for (size_t i = 0; i < g.gl_pathc; i++) {
+        const char *path = g.gl_pathv[i];
         char       *src  = slurp(path);
         CHECK(src, "cannot read %s", path);
         if (src)
@@ -112,7 +115,7 @@ int main(void) {
         if (skip)
             continue;
         CHECK(cc_has_builtin(name, strlen(name)),
-              "the parser spells '%s' but src/builtin_registry.c has no row",
+              "the parser spells '%s' but src/core/builtin_registry.c has no row",
               name);
     }
 

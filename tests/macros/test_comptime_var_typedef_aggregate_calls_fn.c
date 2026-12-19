@@ -1,6 +1,7 @@
-// Ticket #193: typedef'd aggregate comptime vars with non-constant
+// typedef'd aggregate comptime vars with non-constant
 // initializers use the typedef name in the compound-literal assignment.
 
+#pragma cccc comptime include <cccc/reflection.h>
 typedef struct {
     int width;
     int height;

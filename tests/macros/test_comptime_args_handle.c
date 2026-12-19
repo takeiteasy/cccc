@@ -1,6 +1,7 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDOUT: call to 'fputs' argument 1
 // CCCC_EXPECT_STDERR: compile-time macro 'probe' aborted
+#pragma cccc comptime include <cccc/reflection.h>
 #include <stdio.h>
 
 [[cccc::comptime]]

@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --std=c23 -Wincompatible-pointer-types
+// CCCC_FLAGS: --std=c23 -Wno-error=incompatible-pointer-types
 // CCCC_EXPECT_STDERR: incompatible pointer types
 typedef long long i64;
 typedef long      L;

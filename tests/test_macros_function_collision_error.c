@@ -1,6 +1,7 @@
 // EXPECT_COMPILE_ERROR
 // Generated functions must not clobber existing definitions.
 
+#pragma cccc comptime include <cccc/reflection.h>
 int existing_function(void) {
     return 1;
 }
@@ -9,7 +10,7 @@ int existing_function(void) {
 Node *clobber_existing(void) {
     Type *int_ty = GetType("int");
     Obj  *fn     = MakeFunction("existing_function", int_ty);
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(42)));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(42)));
     return MakeIntLiteral(0);
 }
 

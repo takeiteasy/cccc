@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --dangling-pointers
+// CCCC_FLAGS: --safety=dangling
 // A dead frame's tag on a slot must not trip a later frame's VLA pointer slot.
 static int ln;
 static void recv(void *p) {

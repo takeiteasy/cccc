@@ -1,6 +1,7 @@
-// Test ^^identifier reflect operator: ^^SomeStruct yields a Type*
-// Verified by passing it to GetTypeKind and checking TK_STRUCT.
+// Test __cccc_reflect(identifier) reflect operator: __cccc_reflect(SomeStruct)
+// yields a Type* Verified by passing it to TypeKind and checking TK_STRUCT.
 
+#pragma cccc comptime include <cccc/reflection.h>
 typedef struct {
     int x;
     int y;
@@ -8,8 +9,8 @@ typedef struct {
 
 [[cccc::comptime]]
 Node *reflect_type_kind(void) {
-    Type *ty = ^^Point;
-    if (GetTypeKind(ty) != TK_STRUCT)
+    Type *ty = __cccc_reflect(Point);
+    if (TypeKind(ty) != TK_STRUCT)
         return MakeIntLiteral(1);
     return MakeIntLiteral(42);
 }

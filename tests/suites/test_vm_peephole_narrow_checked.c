@@ -1,8 +1,9 @@
-// CCCC_FLAGS: --testing -B
+// CCCC_FLAGS: --testing --safety=bounds
 // CCCC_NATIVE_SKIP: exercises the VM's bytecode clean-up
 // The same cases under bounds checks, where the clean-up is off.
 
 // Every test of `i` is decided: `i` is within [0, 4].
+#include <cccc/testing.h>
 [[cccc::test]] void counter_up(void) {
     int r = 0;
     for (int i = 0; i < 5; i++) {

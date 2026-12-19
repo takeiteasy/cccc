@@ -2,6 +2,7 @@
 // defines. The template's free label reference is bound after macro expansion,
 // the same as a plain `goto` in a template.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *skip_to_done(void) {
     return Quote("__asm__ goto(\"\" : : : : done);");

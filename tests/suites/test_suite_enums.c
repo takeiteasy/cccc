@@ -3,6 +3,7 @@
 // Source tests: test_c23_enum, test_enum_advanced, test_enum_demo,
 // test_enum_simple, test_enum_sizeof, test_enum_switch
 
+#include <cccc/testing.h>
 #include <stdint.h>
 
 // [from test_c23_enum]
@@ -29,7 +30,7 @@ enum BigVal : long long {
 
 // --- Forward declaration with underlying type, then definition ---
 enum Fwd : int;
-enum Fwd { FWD_A = 10, FWD_B = 20 };
+enum Fwd : int { FWD_A = 10, FWD_B = 20 };
 
 // --- Plain int-sized enum still works (no underlying type) ---
 enum Plain { P_X = 7, P_Y = 42 };
@@ -406,13 +407,13 @@ int test_enum_switch(void) {
     }
 }
 
-// #1175/#1205: an enum with no fixed `: type` underlying type now widens
+// an enum with no fixed `: type` underlying type now widens
 // past the plain-`int` default when an enumerator wouldn't fit in 32 bits
-// (#1175), and an all-non-negative enum that fits `int` becomes `unsigned
-// int` rather than staying signed (#1205) -- both match gcc-16/clang
+//, and an all-non-negative enum that fits `int` becomes `unsigned
+// int` rather than staying signed -- both match gcc-16/clang
 // exactly (both widen/unsign as an extension predating C23's own 6.7.2.2
 // "must be able to represent every enumerator" requirement). Values already
-// survived before #1175 (stored as int64_t) -- this pins the
+// survived before (stored as int64_t) -- this pins the
 // sizeof/_Alignof/signedness selection specifically. Verified against
 // gcc-16/clang for every shape below, `-std=c17` and default C23 alike.
 enum tc_1175_wide_unsigned { TC_1175_WU = 0x100000000LL };
@@ -422,26 +423,15 @@ enum tc_1175_narrow_unsigned { TC_1175_NU = 0x80000000ULL };
 // stored as int64_t (see the comment above and docs/coverage.md:185), a
 // separate, pre-existing representation limit that already loses
 // information for a value past INT64_MAX (e.g. 0xFFFFFFFFFFFFFFFFULL folds
-// to -1 before #1175's own underlying-type selection ever runs) -- out of
-// #1175's scope, not exercised here.
+// to -1 before own underlying-type selection ever runs) -- out of
+// scope, not exercised here.
 enum tc_1175_wide_unsigned64 { TC_1175_WU64 = 0x7FFFFFFF00000000ULL };
 enum tc_1175_small { TC_1175_SMALL = 1 };
 enum tc_1175_neg { TC_1175_NEG = -1 };
 
-// #1205 regression: a body with no `: type` of its own, completing a
-// forward declaration that HAD one, must adopt the forward declaration's
-// fixed base rather than let #1205's own selection guess from the
-// enumerator values -- gcc-16/clang both reject this exact program
-// outright (C23 6.7.2.2p4 requires a redeclaration to repeat the fixed
-// type), so CCCC's behavior here is unconstrained by the standard, but it
-// must not silently flip from signed to unsigned relative to what a
-// forward declaration already fixed (a real regression #1205 introduced
-// before this guard: `enum E : int;` then `enum E { A = 1 };` used to stay
-// signed by coincidence pre-#1205, since the default was signed `int`
-// too -- post-#1205 the body's own all-non-negative selection would have
-// silently made it unsigned instead, contradicting the declared `: int`).
+// A definition repeating the forward declaration's fixed type stays signed.
 enum tc_1205_fwd_decl : int;
-enum tc_1205_fwd_decl { TC_1205_FWD = 1 };
+enum tc_1205_fwd_decl : int { TC_1205_FWD = 1 };
 
 [[cccc::test(return = 42)]]
 int test_wide_enum_underlying_type(void) {
@@ -458,7 +448,7 @@ int test_wide_enum_underlying_type(void) {
     if (!((enum tc_1175_wide_mixed) - 1 < 0))
         return 2; // must be signed
     if ((TC_1175_WM >> 32) != 1)
-        return 3; // value itself already survived pre-#1175
+        return 3; // value itself already survived earlier
 
     // Fits in unsigned int (> INT32_MAX but <= UINT32_MAX) -- stays 4
     // bytes, becomes unsigned.
@@ -473,7 +463,7 @@ int test_wide_enum_underlying_type(void) {
     if ((enum tc_1175_wide_unsigned64) - 1 < 0)
         return 5; // must be unsigned
 
-    // #1205: a small all-non-negative enum -- gcc/clang give `unsigned int`
+    // a small all-non-negative enum -- gcc/clang give `unsigned int`
     // here, and cccc now matches (previously stayed plain signed `int`, see
     // git history for the old deliberate-divergence comment this replaced).
     // sizeof/_Alignof already agreed at 4/4 either way; the new part is the
@@ -483,7 +473,7 @@ int test_wide_enum_underlying_type(void) {
     if ((enum tc_1175_small) - 1 < 0)
         return 6; // must be unsigned
 
-    // #1205: the enumerator IDENTIFIER's own type is still plain `int` per
+    // the enumerator IDENTIFIER's own type is still plain `int` per
     // C17/C23 6.7.2.2p3 even though the enum type itself (above) is
     // `unsigned int` -- only a fixed `enum E : type` base changes the
     // enumerators' own type. `-1 < TC_1175_SMALL` must stay true (int vs.
@@ -493,14 +483,14 @@ int test_wide_enum_underlying_type(void) {
     if (!(-1 < TC_1175_SMALL))
         return 8;
 
-    // A small negative-only enum was already correct before #1175 --
+    // A small negative-only enum was already correct before
     // regression guard.
     _Static_assert(sizeof(enum tc_1175_neg) == 4, "cccc");
     _Static_assert(_Alignof(enum tc_1175_neg) == 4, "cccc");
     if (!((enum tc_1175_neg) - 1 < 0))
         return 7;
 
-    // #1205: a completed body must adopt a forward declaration's fixed
+    // a completed body must adopt a forward declaration's fixed
     // base rather than re-guess -- stays signed `int`, matching `: int`.
     _Static_assert(sizeof(enum tc_1205_fwd_decl) == 4, "cccc");
     _Static_assert(_Alignof(enum tc_1205_fwd_decl) == 4, "cccc");
@@ -573,6 +563,23 @@ void test_packed_enum_round_trip(void) {
     enum PkSignedByte n = PK_NEG;
     AssertEq(s, 40000);
     AssertEq(n, -1);
+}
+
+#define BODY_T(x)                                                              \
+    _Generic(x, int: 1, unsigned: 2, long: 3, unsigned long: 4, default: 0)
+enum BodyInt { BI_A = 0x7fffffff, BI_B, BI_TY = BODY_T(BI_B) * 10 + sizeof(BI_B) };
+enum BodyUnsigned { BU_A = 0xfffffffeu, BU_B, BU_TY = BODY_T(BU_B) * 10 + sizeof(BU_B) };
+enum BodyUnsignedWide { BW_A = 0xffffffffu, BW_B, BW_TY = BODY_T(BW_B) * 10 + sizeof(BW_B) };
+enum BodyUnsignedFits { BF_A = 5u, BF_TY = BODY_T(BF_A) * 10 + sizeof(BF_A) };
+enum BodyLong { BL_A = 0x80000000L, BL_TY = BODY_T(BL_A) * 10 + sizeof(BL_A) };
+
+[[cccc::test]]
+void test_enumerator_type_inside_body(void) {
+    AssertEq(BI_TY, 38);
+    AssertEq(BU_TY, 24);
+    AssertEq(BW_TY, 48);
+    AssertEq(BF_TY, 14);
+    AssertEq(BL_TY, 38);
 }
 
 #pragma cccc suite end

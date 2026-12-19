@@ -22,7 +22,10 @@
 // are reached by direct calls, function pointers, FFI callbacks and calls made
 // from inside running guest code.
 
-#include "internal.h"
+#include "bytecode.h"
+#include "vm_runtime.h"
+#include "tooling.h"
+#include "tooling.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -176,10 +179,24 @@ static void test_mid_recursion(void) {
     CHECK(eval("rec(2)") == 200, "new calls run the new body");
 }
 
+// A redefinition uses the session's syntax macros.
+static void test_syntax_macro(void) {
+    CHECK(cc_repl_eval(&vm, "#pragma cccc comptime include <cccc/reflection.h>",
+                       NULL) == 0,
+          "include");
+    CHECK(cc_repl_eval(&vm,
+                       "[[cccc::comptime(syntax(\"seven\"))]]\n"
+                       "Token *seven(TokCursor *c) { return `7`; }",
+                       NULL) == 0,
+          "handler");
+    decl("int sm(void) { return 1; }");
+    decl("int sm(void) { return seven; }");
+    CHECK(eval("sm()") == 7, "the redefinition expanded the use");
+}
+
 int main(void) {
     cc_init(&vm, 0);
-    vm.compiler.compiler_family = CCCC_COMPILER_FAMILY_GCC;
-    init_mode_macros(&vm);
+    init_mode_macros(&vm, NULL);
     register_stdlib_functions(&vm);
     cc_register_cfunc(&vm, "hook_reload_rec", (void *)hook_reload_rec, 0, 0);
     cc_repl_init(&vm);
@@ -193,6 +210,7 @@ int main(void) {
     test_rejections();
     test_static_inline();
     test_mid_recursion();
+    test_syntax_macro();
 
     cc_destroy(&vm);
     if (!failed)

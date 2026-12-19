@@ -22,7 +22,7 @@ typedef enum {
 } memory_order;
 
 /* C11 7.17.1: ATOMIC_FLAG_INIT is an object-like initializer macro, used as */
-/* `atomic_flag f = ATOMIC_FLAG_INIT;` -- no parentheses/argument. (#1188: */
+/* `atomic_flag f = ATOMIC_FLAG_INIT;` -- no parentheses/argument. (*/
 /* was previously defined function-like, `#define ATOMIC_FLAG_INIT(x) (x)`, */
 /* which is non-conforming; atomic_flag is _Atomic _Bool, so 0 is "clear".) */
 #define ATOMIC_FLAG_INIT       0
@@ -30,7 +30,7 @@ typedef enum {
 #define kill_dependency(x)     (x)
 /* C11 7.17.2p1: ATOMIC_VAR_INIT(value) initializes an _Atomic-qualified */
 /* object at declaration, e.g. `atomic_int x = ATOMIC_VAR_INIT(5);` -- */
-/* equivalent to a plain `= value` for any type this page supports (#1190). */
+/* equivalent to a plain `= value` for any type this page supports. */
 /* Deprecated in C17 (Annex 4), removed entirely in C23; gated the same way */
 /* glibc's and clang's own <stdatomic.h> gate it, so a C23 program using it */
 /* gets the same undefined-macro error a real C23 compiler gives, while a */
@@ -38,15 +38,15 @@ typedef enum {
 #if __STDC_VERSION__ <= 201710L
 #define ATOMIC_VAR_INIT(value) (value)
 #endif
-/* #1188: real fences, lowered via the new ND_FENCE node (parse_postfix.c, */
-/* type.c, codegen_expr.c, serialize_expr.c). Under -c=native this emits a */
+/* real fences, lowered via the new ND_FENCE node (parse_postfix.c, */
+/* type.c, codegen_expr.c, serialize_expr.c). Under a native build this emits a */
 /* genuine __atomic_thread_fence/__atomic_signal_fence with the requested */
 /* order (not a fixed __ATOMIC_SEQ_CST like every other operation on this */
 /* page -- a fence with no order does nothing at all, unlike seq_cst being */
 /* merely stronger than requested elsewhere here). Under the VM these are */
 /* no-ops: the GIL is held for the whole vm_eval and released only at */
 /* explicit blocking cfunc points (save_and_release_gil, */
-/* src/stdlib/pthread.c), never between bytecode instructions, so no */
+/* src/stdlib/threads.c), never between bytecode instructions, so no */
 /* cross-thread reordering of guest memory accesses is ever observable */
 /* there, and guest signal handlers dispatch at safe points */
 /* (cccc_call_guest_callback) rather than asynchronously -- see */
@@ -60,54 +60,49 @@ typedef enum {
 #endif
 #define atomic_is_lock_free(x)     1
 
-/* A constant `order` reaches -c=native/-m as the host __atomic_* order (a */
+/* A constant `order` reaches a native build/-m as the host __atomic_* order (a */
 /* computed one is seq_cst); the VM runs every operation sequentially */
 /* consistent, which is never weaker than a requested order. */
-/* TODO #2167: clang rejects __atomic_*_n on an _Atomic object. */
-#define atomic_load_explicit(addr, order) __atomic_load_n((addr), (order))
+/* The host __atomic_*_n builtins reject an _Atomic-qualified pointee under */
+/* clang, so every address operand is cast to the unqualified pointee type; */
+/* the comma operand drops the qualifiers without promoting (C11 6.3.2.1p2), */
+/* and every host accepts the spelling in every -std. */
+#define __CCCC_ATOMIC_PTR(obj) ((__typeof__(((void)0, *(obj))) *)(obj))
+#define atomic_load_explicit(addr, order)                                      \
+    __atomic_load_n(__CCCC_ATOMIC_PTR(addr), (order))
 #define atomic_store_explicit(addr, val, order)                                \
-    __atomic_store_n((addr), (val), (order))
+    __atomic_store_n(__CCCC_ATOMIC_PTR(addr), (val), (order))
 #define atomic_exchange_explicit(obj, val, order)                              \
-    __atomic_exchange_n((obj), (val), (order))
+    __atomic_exchange_n(__CCCC_ATOMIC_PTR(obj), (val), (order))
 
-/* Pointer operands scale by the pointee, as C11 requires (GCC's own */
-/* __atomic_fetch_add moves bytes). */
-#if __has_builtin(__c11_atomic_fetch_add)
-#define atomic_fetch_add_explicit(obj, val, order)                             \
-    __c11_atomic_fetch_add((obj), (val), (order))
-#define atomic_fetch_sub_explicit(obj, val, order)                             \
-    __c11_atomic_fetch_sub((obj), (val), (order))
-#define atomic_fetch_or_explicit(obj, val, order)                              \
-    __c11_atomic_fetch_or((obj), (val), (order))
-#define atomic_fetch_xor_explicit(obj, val, order)                             \
-    __c11_atomic_fetch_xor((obj), (val), (order))
-#define atomic_fetch_and_explicit(obj, val, order)                             \
-    __c11_atomic_fetch_and((obj), (val), (order))
-#else
-/* gcc has no __c11_atomic_*; its __atomic_fetch_add moves a pointer by bytes, */
-/* so the operand is scaled by the pointee size (1 for an integer). */
+/* __atomic_fetch_add moves a pointer by bytes, but C11 scales by the */
+/* pointee, so the operand is multiplied by the pointee size (1 for an */
+/* integer). */
 #define __CCCC_ATOMIC_SCALE(obj)                                               \
     ((__INTPTR_TYPE__)((__typeof__(*(obj) + 0))0 + 1))
 #define atomic_fetch_add_explicit(obj, val, order)                             \
-    __atomic_fetch_add((obj), (val) * __CCCC_ATOMIC_SCALE(obj), (order))
+    __atomic_fetch_add(__CCCC_ATOMIC_PTR(obj),                                 \
+                       (val) * __CCCC_ATOMIC_SCALE(obj), (order))
 #define atomic_fetch_sub_explicit(obj, val, order)                             \
-    __atomic_fetch_sub((obj), (val) * __CCCC_ATOMIC_SCALE(obj), (order))
+    __atomic_fetch_sub(__CCCC_ATOMIC_PTR(obj),                                 \
+                       (val) * __CCCC_ATOMIC_SCALE(obj), (order))
 #define atomic_fetch_or_explicit(obj, val, order)                              \
-    __atomic_fetch_or((obj), (val), (order))
+    __atomic_fetch_or(__CCCC_ATOMIC_PTR(obj), (val), (order))
 #define atomic_fetch_xor_explicit(obj, val, order)                             \
-    __atomic_fetch_xor((obj), (val), (order))
+    __atomic_fetch_xor(__CCCC_ATOMIC_PTR(obj), (val), (order))
 #define atomic_fetch_and_explicit(obj, val, order)                             \
-    __atomic_fetch_and((obj), (val), (order))
-#endif
+    __atomic_fetch_and(__CCCC_ATOMIC_PTR(obj), (val), (order))
 
 /* The VM's compare-exchange never fails spuriously, so weak behaves as */
-/* strong there; -c=native emits the weak flag. */
+/* strong there; a native build emits the weak flag. */
 #define atomic_compare_exchange_strong_explicit(obj, expected, desired, succ,  \
                                                 fail)                          \
-    __atomic_compare_exchange_n((obj), (expected), (desired), 0, (succ), (fail))
+    __atomic_compare_exchange_n(__CCCC_ATOMIC_PTR(obj), (expected), (desired), \
+                                0, (succ), (fail))
 #define atomic_compare_exchange_weak_explicit(obj, expected, desired, succ,    \
                                               fail)                            \
-    __atomic_compare_exchange_n((obj), (expected), (desired), 1, (succ), (fail))
+    __atomic_compare_exchange_n(__CCCC_ATOMIC_PTR(obj), (expected), (desired), \
+                                1, (succ), (fail))
 
 #define atomic_load(addr) atomic_load_explicit((addr), memory_order_seq_cst)
 #define atomic_store(addr, val)                                                \

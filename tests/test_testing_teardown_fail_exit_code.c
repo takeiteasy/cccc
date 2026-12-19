@@ -4,6 +4,7 @@
 // CCCC_EXPECT_STDERR: teardown said no
 // A failed Assert in a teardown hook fails an exit_code= test whose exit code
 // matched.
+#include <cccc/testing.h>
 [[cccc::test_teardown]]
 void teardown(void) {
     AssertMsg(0, "teardown said no");

@@ -1,6 +1,7 @@
 // An attribute handler reads the label name and jump kind of goto, break,
 // continue, labels and labels-as-values.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]] void expect(int line, int ok) {
     if (!ok)
         MacroErrorAt(0, "expectation failed at test line %d", line);
@@ -10,7 +11,7 @@
     if (!n || *nseen >= 256)
         return;
     seen[(*nseen)++] = n;
-    if (GetNodeKind(n) == NK_BLOCK || GetNodeKind(n) == NK_STMT_EXPR)
+    if (NodeKind(n) == NK_BLOCK || NodeKind(n) == NK_STMT_EXPR)
         for (int i = 0; i < BlockCount(n); i++)
             collect(BlockAt(n, i), seen, nseen);
     collect(NodeLhs(n), seen, nseen);
@@ -24,12 +25,12 @@
 
 [[cccc::comptime]] Node *nth(Node **seen, int nseen, int kind, int want) {
     for (int i = 0; i < nseen; i++)
-        if (GetNodeKind(seen[i]) == kind && want-- == 0)
+        if (NodeKind(seen[i]) == kind && want-- == 0)
             return seen[i];
     return 0;
 }
 
-@comptime(attribute("inspect")) void inspect(AttrTarget *target) {
+[[cccc::comptime(attribute("inspect"))]] void inspect(AttrTarget *target) {
     Node *seen[256];
     int   nseen = 0;
     collect(FnBody(AttrTargetObj(target)), seen, &nseen);
@@ -74,7 +75,7 @@
 
     Obj *r = MakeFunction("walk_result", GetType("int"));
     WithFn(r) {
-        FunctionSetBody(r, MakeReturn(MakeIntLiteral(42)));
+        FnSetBody(r, MakeReturn(MakeIntLiteral(42)));
     }
     PublishNode(r);
 }

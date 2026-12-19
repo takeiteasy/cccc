@@ -1,6 +1,6 @@
 // math.h stdlib function registration
 #include "../cccc.h"
-#include "../float16.h"
+#include "float16.h"
 #include <math.h>
 #include <string.h>
 #include <stdint.h>
@@ -8,7 +8,7 @@
 
 // nexttowardf(float, long double): CCCC promotes the long double arg to double
 // (the VM's long double width), so we need a wrapper that accepts (float,
-// double) and casts back to float before delegating to nextafterf (#498).
+// double) and casts back to float before delegating to nextafterf.
 static float cccc_nexttowardf(float x, double y) {
     return nextafterf(x, (float)y);
 }
@@ -73,7 +73,7 @@ static float cccc___nextafterf16(float a, float b) {
     return f16_out(cccc_f16_to_double(h));
 }
 
-// C23 functions shared with -c=native output (see c23_math/runtime.c). The
+// C23 functions shared with a native build output (see c23_math/runtime.c). The
 // VM passes pointers as long long, models long double as double and reads a
 // full 64-bit return, so pointer-taking and int-returning entries need these
 // adapters; the rest are registered directly.
@@ -130,22 +130,19 @@ static long long cccc_issignaling_f(float x) {
            !(u & __CCCC_C23_FLT_QUIET_BIT);
 }
 
-// iseqsig: an equality compare that raises FE_INVALID for a signaling NaN
-// operand (unlike ==, which only traps quiet-vs-quiet). x != x below is
-// used instead of isnan() so it composes with the signaling check without
-// an extra function call.
+// iseqsig: == that also raises FE_INVALID for a quiet NaN.
 static long long cccc_iseqsig_d(double x, double y) {
-    if (cccc_issignaling_d(x) || cccc_issignaling_d(y))
+    if (isnan(x) || isnan(y))
         feraiseexcept(FE_INVALID);
     return x == y;
 }
 static long long cccc_iseqsig_f(float x, float y) {
-    if (cccc_issignaling_f(x) || cccc_issignaling_f(y))
+    if (isnan(x) || isnan(y))
         feraiseexcept(FE_INVALID);
     return x == y;
 }
 
-// ==================== math.h classification macro fixes (#778) ==========
+// ==================== math.h classification macro fixes ==========
 //
 // isnan/isinf/isfinite/signbit/fpclassify/isnormal in include/math.h used
 // to be hand-written formulas referencing a bare `isnan`/`isinf` that was
@@ -248,6 +245,45 @@ CCCC_STRET_WRAP(__sincospif_stret, float, struct __float2)
 #endif
 
 // Register all math.h functions
+bool cc_is_fpclass_function(const char *name) {
+    static const char *const bases[] = {"isnan",      "isinf",
+                                        "signbit",    "fpclassify",
+                                        "issignaling", "iseqsig"};
+    if (!name || strncmp(name, "__cccc_", 7))
+        return false;
+    for (size_t i = 0; i < sizeof(bases) / sizeof(*bases); i++) {
+        size_t      len  = strlen(bases[i]);
+        const char *tail = name + 7 + len;
+        if (!strncmp(name + 7, bases[i], len) && tail[0] == '_' && tail[1] &&
+            strchr("fdl", tail[1]) && !tail[2])
+            return true;
+    }
+    return false;
+}
+
+// Behind __builtin_isnan and friends. long double is double in the VM.
+void register_fpclass_functions(VirtualMachine *vm) {
+#define CCCC_REG_FPCLASS(name)                                                 \
+    cc_register_cfunc_ex(vm, "__cccc_" #name "_f", (void *)cccc_##name##_f, 1, \
+                         0, 0b1);                                              \
+    cc_register_cfunc_ex(vm, "__cccc_" #name "_d", (void *)cccc_##name##_d, 1, \
+                         0, 0b1);                                              \
+    cc_register_cfunc_ex(vm, "__cccc_" #name "_l", (void *)cccc_##name##_d, 1, \
+                         0, 0b1);
+    CCCC_REG_FPCLASS(isnan)
+    CCCC_REG_FPCLASS(isinf)
+    CCCC_REG_FPCLASS(signbit)
+    CCCC_REG_FPCLASS(fpclassify)
+    CCCC_REG_FPCLASS(issignaling)
+#undef CCCC_REG_FPCLASS
+    cc_register_cfunc_ex(vm, "__cccc_iseqsig_f", (void *)cccc_iseqsig_f, 2, 0,
+                         0b11);
+    cc_register_cfunc_ex(vm, "__cccc_iseqsig_d", (void *)cccc_iseqsig_d, 2, 0,
+                         0b11);
+    cc_register_cfunc_ex(vm, "__cccc_iseqsig_l", (void *)cccc_iseqsig_d, 2, 0,
+                         0b11);
+}
+
 void register_math_functions(VirtualMachine *vm) {
     // Basic operations
     cc_register_cfunc_ex(vm, "fabs", (void *)fabs, 1, 1, 0b1);
@@ -368,7 +404,7 @@ void register_math_functions(VirtualMachine *vm) {
     cc_register_cfunc_ex(vm, "asinh", (void *)asinh, 1, 1, 0b1);
     cc_register_cfunc_ex(vm, "asinhf", (void *)asinhf, 1, 2, 0);
     cc_register_cfunc_ex(vm, "asinhl", (void *)asinh, 1, 1, 0b1);
-    // acosh/atanh (#777): declared in include/math.h but never registered.
+    // acosh/atanh: declared in include/math.h but never registered.
     cc_register_cfunc_ex(vm, "acosh", (void *)acosh, 1, 1, 0b1);
     cc_register_cfunc_ex(vm, "acoshf", (void *)acoshf, 1, 2, 0);
     cc_register_cfunc_ex(vm, "acoshl", (void *)acosh, 1, 1, 0b1);
@@ -455,11 +491,11 @@ void register_math_functions(VirtualMachine *vm) {
     // 2nd arg is long double which is 128-bit on Linux/aarch64.  The VM models
     // long double as 8 bytes, so we redirect to nextafter/nextafterf (same
     // return type, same double-ABI) to avoid the 128-bit host ABI mismatch
-    // (#491).  nexttowardl already redirects to nextafter below. nexttowardf
+    //. nexttowardl already redirects to nextafter below. nexttowardf
     // uses a wrapper (cccc_nexttowardf) instead of nextafterf directly: CCCC
     // inserts an implicit cast on the long double arg (→ double), so CALLF sees
     // arg1 as double.  Passing a double to nextafterf(float,float) via libffi
-    // gives the wrong low 32-bit interpretation on arm64 (#498).  The wrapper
+    // gives the wrong low 32-bit interpretation on arm64. The wrapper
     // accepts (float, double) and casts back to float before forwarding.
     cc_register_cfunc_ex(vm, "nexttoward", (void *)nextafter, 2, 1, 0b11);
     cc_register_cfunc_ex(vm, "nexttowardf", (void *)cccc_nexttowardf, 2, 2,
@@ -509,7 +545,7 @@ void register_math_functions(VirtualMachine *vm) {
     cc_register_cfunc_ex(vm, "atan2pil", (void *)__cccc_native_atan2pi, 2, 1,
                          0b11);
 
-    // C23 IEC 60559:2020 interchange functions (#774)
+    // C23 IEC 60559:2020 interchange functions
 #define CCCC_REG_FMAXIMUM_FAMILY(NAME)                                         \
     cc_register_cfunc_ex(vm, #NAME, (void *)__cccc_native_##NAME, 2, 1, 0b11); \
     cc_register_cfunc_ex(vm, #NAME "f", (void *)__cccc_native_##NAME##f, 2, 2, \
@@ -525,6 +561,70 @@ void register_math_functions(VirtualMachine *vm) {
     CCCC_REG_FMAXIMUM_FAMILY(fmaximum_mag_num)
     CCCC_REG_FMAXIMUM_FAMILY(fminimum_mag_num)
 #undef CCCC_REG_FMAXIMUM_FAMILY
+
+    // C23 exp2m1/log2p1/rsqrt/powr family and the integer-exponent pown,
+    // rootn and compoundn (long double is double here)
+#define CCCC_REG_C23_UNARY(NAME)                                               \
+    cc_register_cfunc_ex(vm, #NAME, (void *)__cccc_native_##NAME, 1, 1, 0b1);  \
+    cc_register_cfunc_ex(vm, #NAME "f", (void *)__cccc_native_##NAME##f, 1, 2, \
+                         0b1);                                                 \
+    cc_register_cfunc_ex(vm, #NAME "l", (void *)__cccc_native_##NAME, 1, 1,    \
+                         0b1);
+#define CCCC_REG_C23_POWN(NAME)                                                \
+    cc_register_cfunc_ex(vm, #NAME, (void *)__cccc_native_##NAME, 2, 1, 0b01); \
+    cc_register_cfunc_ex(vm, #NAME "f", (void *)__cccc_native_##NAME##f, 2, 2, \
+                         0);                                                   \
+    cc_register_cfunc_ex(vm, #NAME "l", (void *)__cccc_native_##NAME, 2, 1,    \
+                         0b01);
+    CCCC_REG_C23_UNARY(exp2m1)
+    CCCC_REG_C23_UNARY(exp10m1)
+    CCCC_REG_C23_UNARY(log2p1)
+    CCCC_REG_C23_UNARY(log10p1)
+    CCCC_REG_C23_UNARY(logp1)
+    CCCC_REG_C23_UNARY(rsqrt)
+    CCCC_REG_C23_POWN(pown)
+    CCCC_REG_C23_POWN(rootn)
+    CCCC_REG_C23_POWN(compoundn)
+    cc_register_cfunc_ex(vm, "powr", (void *)__cccc_native_powr, 2, 1, 0b11);
+    cc_register_cfunc_ex(vm, "powrf", (void *)__cccc_native_powrf, 2, 2, 0b11);
+    cc_register_cfunc_ex(vm, "powrl", (void *)__cccc_native_powr, 2, 1, 0b11);
+#undef CCCC_REG_C23_UNARY
+#undef CCCC_REG_C23_POWN
+
+    // roundeven, nextup, nextdown and the narrowing arithmetic (long double is
+    // double here)
+    cc_register_cfunc_ex(vm, "roundeven", (void *)__cccc_native_roundeven, 1, 1,
+                         0b0);
+    cc_register_cfunc_ex(vm, "roundevenf", (void *)__cccc_native_roundevenf, 1,
+                         2, 0b1);
+    cc_register_cfunc_ex(vm, "roundevenl", (void *)__cccc_native_roundeven, 1,
+                         1, 0b0);
+    cc_register_cfunc_ex(vm, "nextup", (void *)__cccc_native_nextup, 1, 1, 0b0);
+    cc_register_cfunc_ex(vm, "nextupf", (void *)__cccc_native_nextupf, 1, 2,
+                         0b1);
+    cc_register_cfunc_ex(vm, "nextupl", (void *)__cccc_native_nextup, 1, 1,
+                         0b0);
+    cc_register_cfunc_ex(vm, "nextdown", (void *)__cccc_native_nextdown, 1, 1,
+                         0b0);
+    cc_register_cfunc_ex(vm, "nextdownf", (void *)__cccc_native_nextdownf, 1, 2,
+                         0b1);
+    cc_register_cfunc_ex(vm, "nextdownl", (void *)__cccc_native_nextdown, 1, 1,
+                         0b0);
+#define CCCC_REG_NARROW2(F, D)                                                 \
+    cc_register_cfunc_ex(vm, #F, (void *)__cccc_native_##F, 2, 2, 0b00);       \
+    cc_register_cfunc_ex(vm, #F "l", (void *)__cccc_native_##F, 2, 2, 0b00);   \
+    cc_register_cfunc_ex(vm, #D "l", (void *)__cccc_c23_##D, 2, 1, 0b00);
+    CCCC_REG_NARROW2(fadd, dadd)
+    CCCC_REG_NARROW2(fsub, dsub)
+    CCCC_REG_NARROW2(fmul, dmul)
+    CCCC_REG_NARROW2(fdiv, ddiv)
+#undef CCCC_REG_NARROW2
+    cc_register_cfunc_ex(vm, "ffma", (void *)__cccc_native_ffma, 3, 2, 0b000);
+    cc_register_cfunc_ex(vm, "ffmal", (void *)__cccc_native_ffma, 3, 2, 0b000);
+    cc_register_cfunc_ex(vm, "dfmal", (void *)__cccc_c23_dfma, 3, 1, 0b000);
+    cc_register_cfunc_ex(vm, "fsqrt", (void *)__cccc_native_fsqrt, 1, 2, 0b0);
+    cc_register_cfunc_ex(vm, "fsqrtl", (void *)__cccc_native_fsqrt, 1, 2, 0b0);
+    cc_register_cfunc_ex(vm, "dsqrtl", (void *)__cccc_c23_dsqrt, 1, 1, 0b0);
 
     cc_register_cfunc_ex(vm, "totalorder", (void *)cccc_totalorder, 2, 0,
                          0b00); // const double*, const double*
@@ -584,28 +684,7 @@ void register_math_functions(VirtualMachine *vm) {
     CCCC_REG_FROMFP_FAMILY(ufromfpx)
 #undef CCCC_REG_FROMFP_FAMILY
 
-    cc_register_cfunc_ex(vm, "__cccc_issignaling_f", (void *)cccc_issignaling_f,
-                         1, 0, 0b1);
-    cc_register_cfunc_ex(vm, "__cccc_issignaling_d", (void *)cccc_issignaling_d,
-                         1, 0, 0b1);
-    cc_register_cfunc_ex(vm, "__cccc_iseqsig_f", (void *)cccc_iseqsig_f, 2, 0,
-                         0b11);
-    cc_register_cfunc_ex(vm, "__cccc_iseqsig_d", (void *)cccc_iseqsig_d, 2, 0,
-                         0b11);
-
-    // Classification macro backing functions (#778)
-    cc_register_cfunc_ex(vm, "__cccc_isnan_f", (void *)cccc_isnan_f, 1, 0, 0b1);
-    cc_register_cfunc_ex(vm, "__cccc_isnan_d", (void *)cccc_isnan_d, 1, 0, 0b1);
-    cc_register_cfunc_ex(vm, "__cccc_isinf_f", (void *)cccc_isinf_f, 1, 0, 0b1);
-    cc_register_cfunc_ex(vm, "__cccc_isinf_d", (void *)cccc_isinf_d, 1, 0, 0b1);
-    cc_register_cfunc_ex(vm, "__cccc_signbit_f", (void *)cccc_signbit_f, 1, 0,
-                         0b1);
-    cc_register_cfunc_ex(vm, "__cccc_signbit_d", (void *)cccc_signbit_d, 1, 0,
-                         0b1);
-    cc_register_cfunc_ex(vm, "__cccc_fpclassify_f", (void *)cccc_fpclassify_f,
-                         1, 0, 0b1);
-    cc_register_cfunc_ex(vm, "__cccc_fpclassify_d", (void *)cccc_fpclassify_d,
-                         1, 0, 0b1);
+    register_fpclass_functions(vm);
 #ifdef __APPLE__
     cc_register_cfunc_ex(vm, "__sincos_stret", (void *)wrap__sincos_stret, 1, 0,
                          0b1);

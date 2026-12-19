@@ -1,5 +1,5 @@
 // -E below C23 prints standard attributes by their GNU names.
-// CCCC_FLAGS: --std=c17 -E
+// CCCC_FLAGS: --std=c17 --emit=preprocessed
 // CCCC_EXPECT_STDOUT: __attribute__\(\(warn_unused_result\)\) int f\(void\);
 // CCCC_EXPECT_STDOUT: __attribute__\(\(warn_unused_result\)\) int g\(void\);
 // CCCC_EXPECT_STDOUT: __attribute__\(\(unused\)\) static int h;

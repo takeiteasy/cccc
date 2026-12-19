@@ -3,41 +3,22 @@
 #ifndef __DLFCN_H
 #define __DLFCN_H
 
-#ifdef _WIN32
-#error "<dlfcn.h> is only available on POSIX targets in CCCC"
-#endif
-
-/* #1152: see include/errno.h's matching comment -- this exact file is also
- * what a native/generated re-emission's replayed `#include <dlfcn.h>`
- * resolves to when a caller passes `-I` at CCCC's own bundled include dir
- * (a native round-trip test does exactly this; see docs/headers.md's "Passing
- * -I at CCCC's own bundled headers" section), but a real host compiler
- * reprocessing the CCCC-flavored content below has never heard of the
- * __CCCC_RTLD_*__ macros init_dlfcn_macros() (src/preprocess.c) injects.
- * __CCCC__ is absent only when a genuine host compiler is reading this
- * physical file, which only happens during serializer replay -- hand off to
- * #include_next for the host's own, self-contained <dlfcn.h> in that case.
- * The RTLD_* values below are already baked into the AST as plain integer
- * literals by the time any of this runs (CCCC's own guest-side parsing
- * constant-folds every use), so skipping their (re)definition here costs
- * nothing. */
-#ifdef __CCCC__
 
 /* RTLD_LAZY/RTLD_NOW/RTLD_LOCAL/RTLD_GLOBAL, and any of RTLD_NOLOAD/
  * RTLD_NODELETE/RTLD_FIRST/RTLD_DEEPBIND/RTLD_BINDING_MASK the host libdl
  * has, are derived from the real host <dlfcn.h> this cccc binary was built
- * against (init_dlfcn_macros(), src/preprocess.c) rather than hand-
- * transcribed here -- #1152 was exactly a hand-transcription bug: glibc's
+ * against (init_dlfcn_macros(), src/core/preprocess.c) rather than hand-
+ * transcribed here was exactly a hand-transcription bug: glibc's
  * RTLD_GLOBAL (0x100) was used unconditionally, but 0x100 is RTLD_FIRST on
  * macOS, a different flag entirely. A flag the host libdl doesn't have is
  * simply never injected, so using it here is a compile error rather than a
  * silently wrong integer.
  *
  * NOT provided: the dlsym() pseudo-handles (RTLD_NEXT/RTLD_DEFAULT/
- * RTLD_SELF/RTLD_MAIN_ONLY). cccc_rt_dlsym (src/vm.c) resolves its handle
+ * RTLD_SELF/RTLD_MAIN_ONLY). cccc_rt_dlsym (src/core/vm.c) resolves its handle
  * argument through the VM's own dynamic-library registry, not a raw host
  * handle, so a pseudo-handle would behave differently between the VM and
- * -c=native -- see docs/stdlib.md's <dlfcn.h> entry. */
+ * a native build -- see docs/stdlib.md's <dlfcn.h> entry. */
 #define RTLD_LAZY   __CCCC_RTLD_LAZY__
 #define RTLD_NOW    __CCCC_RTLD_NOW__
 #define RTLD_LOCAL  __CCCC_RTLD_LOCAL__
@@ -62,11 +43,5 @@ extern void *dlopen(const char *path, int mode);
 extern void *dlsym(void *handle, const char *symbol);
 extern int dlclose(void *handle);
 extern char *dlerror(void);
-
-#else /* !__CCCC__ */
-
-#include_next <dlfcn.h>
-
-#endif /* __CCCC__ */
 
 #endif /* __DLFCN_H */

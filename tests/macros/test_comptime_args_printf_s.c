@@ -1,6 +1,7 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDOUT: call to 'snprintf' argument 3
 // CCCC_EXPECT_STDERR: compile-time macro 'probe' aborted
+#pragma cccc comptime include <cccc/reflection.h>
 #include <stdio.h>
 
 [[cccc::comptime]]

@@ -3,6 +3,7 @@
 // Bit-field reads, writes and source-level shift-and-mask extracts, each
 // against a known value or the same operation with the count in a variable.
 
+#include <cccc/testing.h>
 typedef struct {
     unsigned a : 3;
     int      b : 5;
@@ -151,4 +152,73 @@ void test_shift_pair_sign_extends(void) {
     AssertEq((vsl << 44) >> 52, -16L);
     AssertEq((vsl << 44) >> 52, (vsl << n44) >> n52);
     AssertEq((unsigned long)(vsl << 44) >> 52, 0xff0ul);
+}
+
+typedef struct {
+    unsigned           a : 3;
+    unsigned long      d : 3;
+    unsigned long      w : 32;
+    unsigned           u : 32;
+    unsigned long long e : 33;
+    bool               flag : 1;
+    enum { PE_A, PE_B } en : 3;
+} PromoBits;
+
+#define IS_TYPE(x, T) _Generic((x), T: 1, default: 0)
+
+[[cccc::test]]
+void test_narrow_bitfield_promotes_to_int(void) {
+    PromoBits s = {.a = 7, .d = 7};
+    AssertEq((long long)(s.a - 8), -1LL);
+    AssertEq((s.a - 8) < 0, 1);
+    AssertEq(s.a > -1, 1);
+    AssertEq((long long)-s.a, -7LL);
+    AssertEq((long long)~s.a, -8LL);
+    AssertEq((1 ? s.a : -1) < 0, 0);
+    AssertEq((long long)(s.d - 8), -1LL);
+    AssertEq(IS_TYPE(s.a + 0, int), 1);
+    AssertEq(IS_TYPE(s.d + 0, int), 1);
+    AssertEq(IS_TYPE(s.a << 1, int), 1);
+    AssertEq(IS_TYPE(+s.a, int), 1);
+    AssertEq(IS_TYPE(s.flag + 0, int), 1);
+    AssertEq(IS_TYPE(s.en + 0, int), 1);
+}
+
+[[cccc::test]]
+void test_narrow_bitfield_compound_assign(void) {
+    PromoBits s = {.a = 6};
+    s.a /= -2;
+    AssertEq(s.a, 5u);
+}
+
+[[cccc::test]]
+void test_wide_bitfield_promotion(void) {
+    PromoBits s = {.w = 0, .u = 0, .e = 0};
+    AssertEq(IS_TYPE(s.w + 0, unsigned), 1);
+    AssertEq(IS_TYPE(s.u + 0, unsigned), 1);
+    AssertEq(IS_TYPE(s.e + 0, unsigned long long), 1);
+    AssertEq((unsigned long long)(s.e - 1), 0xffffffffffffffffull);
+}
+
+[[cccc::test]]
+void test_const_struct_bitfield_promotes(void) {
+    const PromoBits s = {.a = 7};
+    AssertEq((s.a - 8) < 0, 1);
+}
+
+typedef struct {
+    unsigned long long e : 33;
+    long long          h : 40;
+} WideBits;
+
+[[cccc::test]]
+void test_wide_bitfield_unary_and_shift_use_declared_type(void) {
+    WideBits s = {.e = 0x1ffffffffull, .h = (1ll << 39) - 1};
+    AssertEq((unsigned long long)~s.e, 0xfffffffe00000000ull);
+    AssertEq((unsigned long long)-s.e, 0xfffffffe00000001ull);
+    AssertEq((unsigned long long)(s.e << 1), 0x3fffffffeull);
+    AssertEq((unsigned long long)(s.e << 31), 0xffffffff80000000ull);
+    AssertEq((long long)~s.h, -549755813888ll);
+    AssertEq((long long)(s.h << 1), 1099511627774ll);
+    AssertEq(IS_TYPE(+s.e, unsigned long long), 1);
 }

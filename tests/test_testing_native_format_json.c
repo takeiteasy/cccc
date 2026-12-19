@@ -3,6 +3,7 @@
 // CCCC_EXPECT_STDERR: \{"name":"fails","suite":"math","status":"fail","message":"
 // CCCC_REJECT_STDERR: TAP version
 // --test-format=json prints the VM runner's JSON array.
+#include <cccc/testing.h>
 [[cccc::test]]
 void passes(void) {}
 

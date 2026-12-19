@@ -1,5 +1,6 @@
 // CCCC_FLAGS: --testing
 // Predefined target macros agree with the bundled headers and type model.
+#include <cccc/testing.h>
 #include <float.h>
 #include <limits.h>
 #include <stdint.h>

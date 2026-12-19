@@ -1,13 +1,14 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 // CCCC_RUN_ARGS: hello world
 //
 // BuildArgc / BuildArgv: user args forwarded to the build entry via the --
 // separator.
 
+#include <cccc/building.h>
 #include <string.h>
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     // Two args: "hello" and "world"
     if (BuildArgc(ctx) != 2)
         return 1;

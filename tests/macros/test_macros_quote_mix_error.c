@@ -2,6 +2,7 @@
 // Test ticket #1: mixing $N positional and $$ incremental in one template
 // should produce a compile-time error.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *bad_mix(Node *a, Node *b) {
     // $1 and $$ in the same template — must error

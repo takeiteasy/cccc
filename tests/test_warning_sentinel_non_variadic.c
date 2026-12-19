@@ -3,7 +3,7 @@
 // CCCC_REJECT_STDERR: not enough variable arguments
 // sentinel on a non-variadic function is misapplied; the declaration-time
 // warning fires and the per-call-site "not enough variable arguments" guard
-// must not also fire (#696).
+// must not also fire.
 void foo(int a) __attribute__((sentinel));
 void foo(int a) {}
 int main(void) {

@@ -5,7 +5,7 @@
 //
 // This suite deliberately never round-trips through -c=native (see CCCC_NATIVE_SKIP
 // above): the VM treats an ND_ASM
-// statement as a no-op by default (--asm-passthru/--asm_callback opt into VM
+// statement as a no-op by default (-fasm-passthru/--asm_callback opt into VM
 // execution), while -c=native/-m serialize the string verbatim into plain
 // `asm("...")` for the host assembler (src/serialize.c). There is no way to
 // evaluate host assembly inside the VM -- it would mean either compiling the
@@ -24,6 +24,7 @@
 // That does not make this file natively compilable -- the fakes above see to
 // that -- but it keeps the real-asm coverage honest about its target.
 
+#include <cccc/testing.h>
 [[cccc::test(return = 42)]]
 int test_asm(void) {
     int result = 10;

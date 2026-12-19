@@ -25,6 +25,7 @@ inline Node *double_it(Node *value) {
 ```
 
 ```c
+#include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *double_it(Node *value) {
     return MakeBinary(NK_ADD, value, value);
@@ -37,11 +38,12 @@ int main(void) {
 ```
 
 Macro arguments are `Node *` pointers to the original argument ASTs. A macro
-can reuse, inspect, wrap, or replace those nodes.
+can reuse, inspect, wrap, or replace those nodes. Every fixed parameter must be
+a `Node *`: a call to a function with another parameter type, such as
+`const char *` or `int`, is a compile error. Read a literal's value with
+`NodeIntValue` or `StringLiteralValue`; a [file-scope call](macros-global.md#arguments) passes strings instead.
 
-A call passes exactly one argument per parameter. A `@comptime` function takes
-no `@default` on a parameter and no keyed arguments (`f(.a = 1)`); both are
-errors.
+A call passes exactly one argument per parameter.
 
 Inline macros also support a trailing `...` parameter. Fixed arguments are
 passed as normal `Node *` parameters, and the variadic tail is available
@@ -128,6 +130,7 @@ Statement macros work the same way. Return a statement node such as
 `Quote(...)`.
 
 ```c
+#include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *return_if_zero(Node *value) {
     return Quote("if ($1 == 0) return 0;", value);

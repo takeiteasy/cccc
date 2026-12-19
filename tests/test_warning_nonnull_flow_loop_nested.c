@@ -1,6 +1,6 @@
 // CCCC_FLAGS: -Wnonnull -Wmaybe-nonnull
 // CCCC_EXPECT_STDERR: may be null
-// #689: three levels of nested loop fixpoints must still converge (a
+// three levels of nested loop fixpoints must still converge (a
 // termination/no-hang smoke test for the bounded back-edge fixpoint) and
 // correctly propagate the innermost conditional assignment out to the
 // outermost exit.

@@ -3,6 +3,7 @@
 // _Float16 arguments and results through registered host functions: the
 // half-precision math functions the macOS SDK's <math.h> declares.
 
+#include <cccc/testing.h>
 #include <string.h>
 
 extern _Float16 __sqrtf16(_Float16);

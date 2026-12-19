@@ -1,5 +1,6 @@
-// Test ticket #284: variadic comptime macros receive an unbounded AST tail.
+// variadic comptime macros receive an unbounded AST tail.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *sum_nodes(...) {
     int count = VarargCount();

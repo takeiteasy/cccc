@@ -1,12 +1,13 @@
-// CCCC_FLAGS: --build --build-dry-run --build-cc=cc
+// CCCC_FLAGS: build --dry-run --cc=cc
 // CCCC_EXPECT_STDOUT: cc
 //
-// --build-cc=COMPILER overrides the compiler binary for all targets.
+// --cc=COMPILER overrides the compiler binary for all targets.
 // "cc" is available on any CI host.  Verified via dry-run.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+#include <cccc/building.h>
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *t = Executable(ctx, "app");
-    AddSource(t, "src/main.c");
+    AddSource(t, "src/cccc/main.c");
     return BuildDefault(ctx);
 }

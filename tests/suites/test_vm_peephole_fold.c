@@ -5,6 +5,7 @@
 // cannot see. Only a local used in a loop lives in a register, so every
 // operation sits in a one-iteration loop over at most four scalars.
 
+#include <cccc/testing.h>
 #include <limits.h>
 
 typedef unsigned long long ull;

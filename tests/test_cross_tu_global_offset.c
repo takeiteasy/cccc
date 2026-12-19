@@ -1,7 +1,7 @@
-// CCCC_FLAGS: tests/fixtures/global_canon_957_defs.c
+// CCCC_FLAGS: tests/fixtures/global_canon_defs.c
 //
-// #957: an extern global declared in one translation unit and defined in
-// another (tests/fixtures/global_canon_957_defs.c, listed first via
+// an extern global declared in one translation unit and defined in
+// another (tests/fixtures/global_canon_defs.c, listed first via
 // CCCC_FLAGS) must read the real defining Obj's data-segment slot, not
 // whichever global happens to occupy the offset this TU's own
 // declaration-only Obj was never assigned. See

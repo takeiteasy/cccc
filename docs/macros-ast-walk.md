@@ -20,7 +20,7 @@ the tree.
 
 | Task | API |
 |------|-----|
-| Find a function | `FindGlobal(name)`, `^^name`, `AttrTargetObj(target)` |
+| Find a function | `FindGlobal(name)`, `__cccc_reflect(name)`, `AttrTargetObj(target)` |
 | Body block (`NULL` for a declaration) | `FnBody(fn)` |
 | Parameters, in declaration order | `FnParamCount(fn)`, `FnParamAt(fn, i)` |
 | Locals, in declaration order | `FnLocalCount(fn)`, `FnLocalAt(fn, i)` |
@@ -34,7 +34,7 @@ block; parameters and compiler temporaries are left out.
 
 | Task | API |
 |------|-----|
-| Kind and type | `GetNodeKind(n)` returns an `NK_*` value; `GetNodeType(n)` returns the resolved `Type *` |
+| Kind and type | `NodeKind(n)` returns an `NK_*` value; `NodeType(n)` returns the resolved `Type *` |
 | Statements of a block | `BlockCount(n)`, `BlockAt(n, i)`, or `NodeBody(n)` then `NodeNext` |
 | Operands | `NodeLhs`, `NodeRhs`, `NodeCond`, `NodeThen`, `NodeElse`, `NodeInit`, `NodeInc` |
 | Calls | `CallCallee(n)`, `CallArgCount(n)`, `CallArgAt(n, i)` |
@@ -42,7 +42,6 @@ block; parameters and compiler temporaries are left out.
 | Variables and members | `NodeVarObj(n)`, `NodeMember(n)` |
 | Switch | `SwitchCaseCount(n)`, `SwitchCaseAt(n, i)`, `SwitchDefault(n)`, `CaseBegin(c)`, `CaseEnd(c)`, `CaseBody(c)` |
 | Goto, break, continue, labels | `LabelName(n)`, `GotoJumpKind(n)` |
-| Inline asm | `AsmTemplate(n)`, `AsmOperandConstraint(n, i)`, `AsmClobberAt(n, i)` and more ([asm](#jumps-asm-atomics-and-bit-operations)) |
 | Atomics and fences | `AtomicOrder(n)`, `AtomicIsWeak(n)`, `CasAddr(n)`, `FenceIsSignal(n)` |
 | Bit operations, checked arithmetic | `BitopOp(n)`, `BitopWidth(n)`, `OverflowOp(n)`, `OverflowResultPtr(n)` |
 | Comptime calls not yet expanded | `MacroCallName(n)`, `MacroCallArgCount(n)`, `MacroCallArgAt(n, i)` |
@@ -68,12 +67,12 @@ Which operands each kind uses:
 | `NK_FUNCALL` | the call accessors |
 | `NK_BLOCK`, `NK_STMT_EXPR` | the block accessors |
 | `NK_VAR` | `NodeVarObj` |
-| `NK_NUM` | `NodeIntValue` or `NodeFloatValue`, by `GetNodeType` |
+| `NK_NUM` | `NodeIntValue` or `NodeFloatValue`, by `NodeType` |
 | `NK_GOTO` | `LabelName` (`NULL` for `break` and `continue`), `GotoJumpKind` |
 | `NK_LABEL` | `LabelName`, `NodeLhs` (the labelled statement) |
 | `NK_LABEL_VAL` (`&&name`) | `LabelName` |
 | `NK_GOTO_EXPR` (`goto *p`) | `NodeLhs` (the target address) |
-| `NK_ASM` | the asm accessors |
+| `NK_ASM` | none |
 | `NK_ALOAD`, `NK_ASTORE`, `NK_EXCH` | `NodeLhs` (the address), `NodeRhs` (the value, not for loads), `AtomicOrder` |
 | `NK_CAS` | `CasAddr`, `CasExpected`, `CasDesired`, `AtomicOrder`, `AtomicFailOrder`, `AtomicIsWeak` |
 | `NK_FENCE` | `NodeLhs` (the order), `FenceIsSignal` |
@@ -96,15 +95,14 @@ A walker sees the tree code generation sees, not the source text.
 | `for (int i = ...)` | the declaration inside the `NK_FOR` init |
 
 `StripImplicit(n)` peels the casts the compiler inserted and keeps a cast
-written in the source. It also unwraps a call whose arguments were hoisted
-into temporaries, so `CallCallee` and `CallArgAt` work on either form.[^wrap]
+written in the source.
 
-## Jumps, asm, atomics and bit operations
+## Jumps, atomics and bit operations
 
 `break` and `continue` are `NK_GOTO` nodes with no label name:
 
 ```c
-if (GetNodeKind(n) == NK_GOTO) {
+if (NodeKind(n) == NK_GOTO) {
     switch (GotoJumpKind(n)) {
         case AST_JUMP_GOTO:     /* LabelName(n) is the target */ break;
         case AST_JUMP_BREAK:    break;
@@ -112,17 +110,6 @@ if (GetNodeKind(n) == NK_GOTO) {
     }
 }
 ```
-
-Inline asm operands are numbered outputs first, then inputs. An output written
-`+r` counts as an output.
-
-| Task | API |
-|------|-----|
-| Template | `AsmTemplate(n)` |
-| Counts | `AsmOutputCount(n)`, `AsmInputCount(n)`, `AsmClobberCount(n)`, `AsmGotoLabelCount(n)` |
-| Operand `i` | `AsmOperandConstraint(n, i)`, `AsmOperandName(n, i)` (`NULL` when unnamed), `AsmOperandExpr(n, i)` |
-| Clobber `i`, `asm goto` label `i` | `AsmClobberAt(n, i)`, `AsmGotoLabelAt(n, i)` |
-| Qualifiers | `AsmIsVolatile(n)`, `AsmIsGoto(n)` |
 
 `AtomicOrder` and `AtomicFailOrder` return the `__ATOMIC_*` value, 0 (relaxed)
 to 5 (seq_cst). A memory order that is not a constant, and a builtin without
@@ -136,7 +123,7 @@ value; both return 0 for another kind.
 |-----------|--------------|
 | `AST_BITOP_CLZ`, `_CTZ`, `_FFS` | 32 for `__builtin_clz`, 64 for `__builtin_clzll` |
 | `AST_BITOP_BSWAP` | 16, 32 or 64 |
-| `AST_BITOP_POPCOUNT`, `_PARITY` | 0 (the width of the argument is `GetNodeType(NodeLhs(n))`) |
+| `AST_BITOP_POPCOUNT`, `_PARITY` | 0 (the width of the argument is `NodeType(NodeLhs(n))`) |
 
 `AST_OVERFLOW_ADD`, `_SUB` and `_MUL` are `__builtin_add_overflow` and its two
 siblings; the result pointer is the third argument.
@@ -148,10 +135,10 @@ comptime calls in it are expanded. Each such call is an `NK_MACRO_CALL` node
 with a name and arguments.
 
 ```c
-@comptime(attribute("inspect")) void inspect(AttrTarget *target) {
+[[cccc::comptime(attribute("inspect"))]] void inspect(AttrTarget *target) {
     Node *ret = BlockAt(FnBody(AttrTargetObj(target)), 0);
     Node *call = StripImplicit(NodeLhs(ret));   // answer(42)
-    // GetNodeKind(call) == NK_MACRO_CALL, MacroCallName(call) is "answer"
+    // NodeKind(call) == NK_MACRO_CALL, MacroCallName(call) is "answer"
 }
 ```
 
@@ -173,15 +160,15 @@ A handler that rejects `==` and `!=` on floating-point values:
 [[cccc::comptime]] void check(Node *n) {
     if (!n)
         return;
-    NodeKind k = GetNodeKind(n);
+    NodeKind k = NodeKind(n);
     if (k == NK_BLOCK || k == NK_STMT_EXPR) {
         for (int i = 0; i < BlockCount(n); i++)
             check(BlockAt(n, i));
         return;
     }
     if (k == NK_EQ || k == NK_NE) {
-        Type *t = GetNodeType(StripImplicit(NodeLhs(n)));
-        if (t && (GetTypeKind(t) == TK_DOUBLE || GetTypeKind(t) == TK_FLOAT))
+        Type *t = NodeType(StripImplicit(NodeLhs(n)));
+        if (t && (TypeKind(t) == TK_DOUBLE || TypeKind(t) == TK_FLOAT))
             MacroErrorAt(0, "floating-point comparison is an error: use a tolerance");
     }
     check(NodeCond(n));
@@ -191,7 +178,7 @@ A handler that rejects `==` and `!=` on floating-point values:
     check(NodeRhs(n));
 }
 
-@comptime(attribute("no_float_eq")) void no_float_eq(AttrTarget *target) {
+[[cccc::comptime(attribute("no_float_eq"))]] void no_float_eq(AttrTarget *target) {
     check(FnBody(AttrTargetObj(target)));
 }
 
@@ -201,8 +188,5 @@ A handler that rejects `==` and `!=` on floating-point values:
 ```
 
 The helper is a comptime function too, so it can name `Node`. A plain
-`#define` belongs to the runtime code; write `#define @comptime NAME` for a
-macro that comptime code uses ([routing directives](macros-emit.md#routing-directives)).
+`#define` is visible to comptime code too ([macros-includes.md](macros-includes.md#macros)).
 
-[^wrap]: With checked pointers, a call whose checked arguments need temporaries
-    is an `NK_COMMA` node holding the temporaries and the call.

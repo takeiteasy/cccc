@@ -26,13 +26,13 @@ static void sign_extend_top(uint64_t *a, int words, int width) {
 // ---------- truncation ----------
 
 // Mask dst to exactly width bits (zero-fill bits above bit_width-1).
-void __cccc_bitint_trunc(uint64_t *dst, int words, int width) {
+static void __cccc_bitint_trunc(uint64_t *dst, int words, int width) {
     dst[words - 1] &= top_word_mask(width);
 }
 
 // ---------- arithmetic ----------
 
-void __cccc_bitint_add(uint64_t *dst, const uint64_t *a, const uint64_t *b,
+static void __cccc_bitint_add(uint64_t *dst, const uint64_t *a, const uint64_t *b,
                        int words, int width) {
     uint64_t carry = 0;
     for (int i = 0; i < words; i++) {
@@ -43,7 +43,7 @@ void __cccc_bitint_add(uint64_t *dst, const uint64_t *a, const uint64_t *b,
     __cccc_bitint_trunc(dst, words, width);
 }
 
-void __cccc_bitint_sub(uint64_t *dst, const uint64_t *a, const uint64_t *b,
+static void __cccc_bitint_sub(uint64_t *dst, const uint64_t *a, const uint64_t *b,
                        int words, int width) {
     uint64_t borrow = 0;
     for (int i = 0; i < words; i++) {
@@ -54,7 +54,7 @@ void __cccc_bitint_sub(uint64_t *dst, const uint64_t *a, const uint64_t *b,
     __cccc_bitint_trunc(dst, words, width);
 }
 
-void __cccc_bitint_mul(uint64_t *dst, const uint64_t *a, const uint64_t *b,
+static void __cccc_bitint_mul(uint64_t *dst, const uint64_t *a, const uint64_t *b,
                        int words, int width) {
     uint64_t tmp[words];
     memset(tmp, 0, (size_t)words * 8);
@@ -199,14 +199,14 @@ static void udivmod(uint64_t *dst_q, uint64_t *dst_r, const uint64_t *a,
     }
 }
 
-void __cccc_bitint_udiv(uint64_t *dst, const uint64_t *a, const uint64_t *b,
+static void __cccc_bitint_udiv(uint64_t *dst, const uint64_t *a, const uint64_t *b,
                         int words, int width) {
     uint64_t r[words];
     udivmod(dst, r, a, b, words);
     __cccc_bitint_trunc(dst, words, width);
 }
 
-void __cccc_bitint_umod(uint64_t *dst, const uint64_t *a, const uint64_t *b,
+static void __cccc_bitint_umod(uint64_t *dst, const uint64_t *a, const uint64_t *b,
                         int words, int width) {
     uint64_t q[words];
     udivmod(q, dst, a, b, words);
@@ -231,7 +231,7 @@ static int is_negative(const uint64_t *a, int words, int width) {
     return (a[words - 1] >> top_bit) & 1;
 }
 
-void __cccc_bitint_sdiv(uint64_t *dst, const uint64_t *a, const uint64_t *b,
+static void __cccc_bitint_sdiv(uint64_t *dst, const uint64_t *a, const uint64_t *b,
                         int words, int width) {
     uint64_t ua[words], ub[words];
     memcpy(ua, a, (size_t)words * 8);
@@ -252,7 +252,7 @@ void __cccc_bitint_sdiv(uint64_t *dst, const uint64_t *a, const uint64_t *b,
     __cccc_bitint_trunc(dst, words, width);
 }
 
-void __cccc_bitint_smod(uint64_t *dst, const uint64_t *a, const uint64_t *b,
+static void __cccc_bitint_smod(uint64_t *dst, const uint64_t *a, const uint64_t *b,
                         int words, int width) {
     uint64_t ua[words], ub[words];
     memcpy(ua, a, (size_t)words * 8);
@@ -274,7 +274,7 @@ void __cccc_bitint_smod(uint64_t *dst, const uint64_t *a, const uint64_t *b,
 
 // ---------- shifts ----------
 
-void __cccc_bitint_shl(uint64_t *dst, const uint64_t *a, long long shift,
+static void __cccc_bitint_shl(uint64_t *dst, const uint64_t *a, long long shift,
                        int words, int width) {
     memset(dst, 0, (size_t)words * 8);
     if (shift < 0 || shift >= width) {
@@ -291,7 +291,7 @@ void __cccc_bitint_shl(uint64_t *dst, const uint64_t *a, long long shift,
 }
 
 // Logical (unsigned) right shift.
-void __cccc_bitint_ushr(uint64_t *dst, const uint64_t *a, long long shift,
+static void __cccc_bitint_ushr(uint64_t *dst, const uint64_t *a, long long shift,
                         int words, int width) {
     memset(dst, 0, (size_t)words * 8);
     if (shift < 0 || shift >= width) {
@@ -307,7 +307,7 @@ void __cccc_bitint_ushr(uint64_t *dst, const uint64_t *a, long long shift,
 }
 
 // Arithmetic (signed) right shift.
-void __cccc_bitint_sshr(uint64_t *dst, const uint64_t *a, long long shift,
+static void __cccc_bitint_sshr(uint64_t *dst, const uint64_t *a, long long shift,
                         int words, int width) {
     // Start with logical shift.
     __cccc_bitint_ushr(dst, a, shift, words, width);
@@ -333,7 +333,7 @@ void __cccc_bitint_sshr(uint64_t *dst, const uint64_t *a, long long shift,
 // ---------- comparison ----------
 
 // Returns -1, 0, or 1.  is_signed controls whether to treat values as signed.
-long long __cccc_bitint_cmp(const uint64_t *a, const uint64_t *b, int words,
+static long long __cccc_bitint_cmp(const uint64_t *a, const uint64_t *b, int words,
                             int width, int is_signed) {
     if (is_signed) {
         uint64_t sa[words], sb[words];
@@ -371,7 +371,7 @@ long long __cccc_bitint_cmp(const uint64_t *a, const uint64_t *b, int words,
 // ---------- conversions ----------
 
 // Convert int64 → wide _BitInt (sign-extend or zero-extend).
-void __cccc_bitint_from_i64(uint64_t *dst, long long val, int words,
+static void __cccc_bitint_from_i64(uint64_t *dst, long long val, int words,
                             int width) {
     dst[0]        = (uint64_t)val;
     uint64_t fill = (val < 0) ? ~(uint64_t)0 : 0;
@@ -381,7 +381,7 @@ void __cccc_bitint_from_i64(uint64_t *dst, long long val, int words,
 }
 
 // Convert uint64 → wide _BitInt (zero-extend).
-void __cccc_bitint_from_u64(uint64_t *dst, unsigned long long val, int words,
+static void __cccc_bitint_from_u64(uint64_t *dst, unsigned long long val, int words,
                             int width) {
     dst[0] = val;
     for (int i = 1; i < words; i++)
@@ -391,7 +391,7 @@ void __cccc_bitint_from_u64(uint64_t *dst, unsigned long long val, int words,
 
 // Convert wide _BitInt(width_src) → wide _BitInt(width_dst), sign- or
 // zero-extending (per is_signed_src) when growing, truncating when shrinking.
-void __cccc_bitint_extend(uint64_t *dst, const uint64_t *src, int words_src,
+static void __cccc_bitint_extend(uint64_t *dst, const uint64_t *src, int words_src,
                           int width_src, int words_dst, int width_dst,
                           int is_signed_src) {
     int copy_words = words_src < words_dst ? words_src : words_dst;
@@ -410,7 +410,7 @@ void __cccc_bitint_extend(uint64_t *dst, const uint64_t *src, int words_src,
 }
 
 // Convert wide _BitInt → int64 (truncate).
-long long __cccc_bitint_to_i64(const uint64_t *a, int words, int width,
+static long long __cccc_bitint_to_i64(const uint64_t *a, int words, int width,
                                int is_signed) {
     (void)words;
     (void)width;
@@ -420,7 +420,7 @@ long long __cccc_bitint_to_i64(const uint64_t *a, int words, int width,
 
 // Convert wide _BitInt → double, returned as raw IEEE-754 bit-pattern (long
 // long).
-long long __cccc_bitint_to_double(const uint64_t *a, int words, int width,
+static long long __cccc_bitint_to_double(const uint64_t *a, int words, int width,
                                   int is_signed) {
     double d;
     if (is_signed) {
@@ -464,7 +464,7 @@ long long __cccc_bitint_to_double(const uint64_t *a, int words, int width,
 
 // Convert double → wide _BitInt.  val_bits is the raw IEEE-754 bit pattern
 // passed as int64 (avoids float calling-convention complexity in the VM).
-void __cccc_bitint_from_double(uint64_t *dst, long long val_bits, int words,
+static void __cccc_bitint_from_double(uint64_t *dst, long long val_bits, int words,
                                int width, int is_signed) {
     double val;
     memcpy(&val, &val_bits, sizeof(val));
@@ -503,34 +503,34 @@ void __cccc_bitint_from_double(uint64_t *dst, long long val_bits, int words,
 
 // ---------- bitwise ops ----------
 
-void __cccc_bitint_and(uint64_t *dst, const uint64_t *a, const uint64_t *b,
+static void __cccc_bitint_and(uint64_t *dst, const uint64_t *a, const uint64_t *b,
                        int words, int width) {
     for (int i = 0; i < words; i++)
         dst[i] = a[i] & b[i];
     __cccc_bitint_trunc(dst, words, width);
 }
 
-void __cccc_bitint_or(uint64_t *dst, const uint64_t *a, const uint64_t *b,
+static void __cccc_bitint_or(uint64_t *dst, const uint64_t *a, const uint64_t *b,
                       int words, int width) {
     for (int i = 0; i < words; i++)
         dst[i] = a[i] | b[i];
     __cccc_bitint_trunc(dst, words, width);
 }
 
-void __cccc_bitint_xor(uint64_t *dst, const uint64_t *a, const uint64_t *b,
+static void __cccc_bitint_xor(uint64_t *dst, const uint64_t *a, const uint64_t *b,
                        int words, int width) {
     for (int i = 0; i < words; i++)
         dst[i] = a[i] ^ b[i];
     __cccc_bitint_trunc(dst, words, width);
 }
 
-void __cccc_bitint_not(uint64_t *dst, const uint64_t *a, int words, int width) {
+static void __cccc_bitint_not(uint64_t *dst, const uint64_t *a, int words, int width) {
     for (int i = 0; i < words; i++)
         dst[i] = ~a[i];
     __cccc_bitint_trunc(dst, words, width);
 }
 
-void __cccc_bitint_neg(uint64_t *dst, const uint64_t *a, int words, int width) {
+static void __cccc_bitint_neg(uint64_t *dst, const uint64_t *a, int words, int width) {
     memcpy(dst, a, (size_t)words * 8);
     negate(dst, words);
     __cccc_bitint_trunc(dst, words, width);
@@ -539,7 +539,7 @@ void __cccc_bitint_neg(uint64_t *dst, const uint64_t *a, int words, int width) {
 // Truth test: 1 if any word is non-zero, else 0. Used for boolean contexts
 // (if/while/for conditions, !, &&, ||, casts to _Bool), where the value is
 // kept in canonical (truncated) form so an OR over the words is sufficient.
-int __cccc_bitint_nonzero(const uint64_t *a, int words) {
+static int __cccc_bitint_nonzero(const uint64_t *a, int words) {
     uint64_t acc = 0;
     for (int i = 0; i < words; i++)
         acc |= a[i];
@@ -548,7 +548,7 @@ int __cccc_bitint_nonzero(const uint64_t *a, int words) {
 
 // Convert base-10/16/2/8 string → wide _BitInt (for wb literals > 64 bits).
 // str points to the digit string (no prefix), base is 2/8/10/16.
-void __cccc_bitint_from_str(uint64_t *dst, const char *str, int base, int words,
+static void __cccc_bitint_from_str(uint64_t *dst, const char *str, int base, int words,
                             int width) {
     memset(dst, 0, (size_t)words * 8);
     for (; *str && *str != '\''; str++) {
@@ -577,7 +577,7 @@ void __cccc_bitint_from_str(uint64_t *dst, const char *str, int base, int words,
     __cccc_bitint_trunc(dst, words, width);
 }
 
-// ---------- bitfield access (#1125) ----------
+// ---------- bitfield access ----------
 //
 // A bitfield whose declared type is a wide _BitInt is stored in the
 // enclosing struct/union exactly like any other bitfield -- packed at
@@ -585,7 +585,7 @@ void __cccc_bitint_from_str(uint64_t *dst, const char *str, int base, int words,
 // sizeof(declared type) bytes are even present (cccc lays bitfields out
 // compactly, so e.g. `_BitInt(256) f : 193;` occupies 25 bytes of its struct
 // even though _BitInt(256) itself is 32 -- a `packed` struct is exactly 25).
-// The scalar-register shift/mask idiom src/codegen_expr.c uses for narrow
+// The scalar-register shift/mask idiom src/core/codegen_expr.c uses for narrow
 // bitfields cannot represent such a value at all, and reading/writing the full
 // declared-type width would run past the object. These helpers instead walk the
 // exact ceil((bit_off%8 + width)/8) bytes the field occupies, one byte at a
@@ -597,7 +597,7 @@ void __cccc_bitint_from_str(uint64_t *dst, const char *str, int base, int words,
 // type's* word count (e.g. 4 for _BitInt(256)), which may exceed
 // ceil(width/64) -- the field's own bit_width may be narrower than its
 // declared type, same as any other bitfield.
-void __cccc_bitfield_extract(uint64_t *dst, const unsigned char *base,
+static void __cccc_bitfield_extract(uint64_t *dst, const unsigned char *base,
                              long long bit_off, int width, int words,
                              int is_signed) {
     memset(dst, 0, (size_t)words * 8);
@@ -636,7 +636,7 @@ void __cccc_bitfield_extract(uint64_t *dst, const unsigned char *base,
 // (relative to `base`), leaving every other bit in the spanned bytes intact
 // (the RMW proper -- surrounding bitfields packed into the same bytes must
 // survive).
-void __cccc_bitfield_insert(unsigned char *base, const uint64_t *src,
+static void __cccc_bitfield_insert(unsigned char *base, const uint64_t *src,
                             long long bit_off, int width) {
     long long byte_idx  = bit_off / 8;
     int       cur_shift = (int)(bit_off % 8);
@@ -670,18 +670,18 @@ void __cccc_bitfield_insert(unsigned char *base, const uint64_t *src,
 // VM by smuggling it through a `long long` bit pattern rather than a real
 // `double` parameter (the VM's own calling convention keeps float and
 // integer registers separate; matching that shape here means this file's
-// interface didn't have to change to add wide-_BitInt support, see #457).
-// The emitted `-c=native`/`-m`/`-c=generated` lowering (#1123) needs the same
+// interface didn't have to change to add wide-_BitInt support, see).
+// The emitted `a native build`/`-m`/`--lowered` lowering needs the same
 // bit-pattern exchange at its call sites but has no VM register file to
 // reason about, so these two are serializer-only: never called from VM
-// codegen (src/codegen_expr.c) and never registered as an FFI cfunc below.
-double __cccc_bits_to_double(long long bits) {
+// codegen (src/core/codegen_expr.c) and never registered as an FFI cfunc below.
+static double __cccc_bits_to_double(long long bits) {
     double d;
     memcpy(&d, &bits, sizeof(d));
     return d;
 }
 
-long long __cccc_double_to_bits(double d) {
+static long long __cccc_double_to_bits(double d) {
     long long bits;
     memcpy(&bits, &d, sizeof(bits));
     return bits;

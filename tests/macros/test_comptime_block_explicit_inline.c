@@ -1,7 +1,8 @@
-// Ticket #292: an explicit [[cccc::comptime]] annotation inside a
+// an explicit [[cccc::comptime]] annotation inside a
 // comptime begin...end block: explicit [[cccc::comptime]] annotation inside
 // a block takes precedence over the block extraction path.
 
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc comptime begin
 
 int helper(int n) {

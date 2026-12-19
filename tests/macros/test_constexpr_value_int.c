@@ -1,17 +1,18 @@
 // CCCC_FLAGS: --std=c23
-// Ticket #189: integer constexpr variable readable from a macro.
+// integer constexpr variable readable from a macro.
 
+#pragma cccc comptime include <cccc/reflection.h>
 constexpr int LIMIT = 100;
 constexpr int NEG   = -7;
 
 [[cccc::comptime]]
 Node *get_limit(void) {
-    return GetConstexprValue("LIMIT");
+    return ConstexprValue("LIMIT");
 }
 
 [[cccc::comptime]]
 Node *get_neg(void) {
-    return GetConstexprValue("NEG");
+    return ConstexprValue("NEG");
 }
 
 int main(void) {

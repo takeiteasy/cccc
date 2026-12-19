@@ -1,12 +1,12 @@
-// Regression test for #778: isnan/isinf were referenced by isfinite/
-// fpclassify but never defined anywhere (not as macros, not as registered
-// functions, not reachable via the bare name -- only __builtin_isnan/
-// __builtin_isinf existed), so isfinite/isnormal/fpclassify failed to
-// compile. signbit(x) ((x) < 0) compiled but was wrong for -0.0 and NaN.
-// fpclassify could never return FP_ZERO, and isnormal was true for
-// subnormals. Fixed with real bit-pattern functions dispatched via
-// _Generic, following the issignaling/iseqsig pattern added for #774.
+// The <math.h> classification macros and their builtins.
+#include <float.h>
 #include <math.h>
+
+static int calls;
+static double next(void) {
+    calls++;
+    return 1.0;
+}
 
 int main(void) {
     double nan_val = 0.0 / 0.0; // default quiet NaN, zero payload
@@ -66,7 +66,7 @@ int main(void) {
     if (isfinite(nan_val))
         return 21;
 
-    // float variants (dispatched via _Generic on the float type).
+    // float variants.
     float fnan = (float)nan_val;
     if (!isnan(fnan))
         return 22;
@@ -74,6 +74,38 @@ int main(void) {
         return 23;
     if (fpclassify(0.0f) != FP_ZERO)
         return 24;
+
+    // A float subnormal is a normal double.
+    volatile float fsub = 1e-40f;
+    if (fpclassify(fsub) != FP_SUBNORMAL)
+        return 25;
+    if (!__builtin_signbit(-0.0))
+        return 26;
+
+    // The argument is evaluated once.
+    if (!isfinite(next()) || !isnormal(next()) || isnan(next()) || calls != 3)
+        return 27;
+
+    // Codes other than <math.h>'s own.
+    if (__builtin_fpclassify(10, 11, 12, 13, 14, next()) != 12 || calls != 4)
+        return 28;
+    if (__builtin_fpclassify(10, 11, 12, 13, 14, 0.0) != 14)
+        return 29;
+
+    // The macros take an integer.
+    int one = 1;
+    if (isnan(one) || isinf(one) || signbit(one) || !isfinite(1) ||
+        !isnormal(one) || fpclassify(0) != FP_ZERO)
+        return 31;
+    volatile long double wide = -1.0L;
+    if (!signbit(wide) || !isnormal(wide) || isnan(wide) || isinf(wide))
+        return 32;
+
+    // Constants fold.
+    static_assert(__builtin_isinf(__builtin_inf()));
+    static int constant = isnan(1.0);
+    if (constant)
+        return 30;
 
     return 42;
 }

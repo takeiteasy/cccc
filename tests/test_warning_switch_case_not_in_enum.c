@@ -1,4 +1,4 @@
-// #817 (mined from clang's Sema/switch.c test coverage): a case label whose
+// (mined from clang's Sema/switch.c test coverage): a case label whose
 // value doesn't correspond to any enumerator of the switch's enum-typed
 // condition should be flagged -- the reverse of the existing "enumeration
 // value not handled in switch" check.

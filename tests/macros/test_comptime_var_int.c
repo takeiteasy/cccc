@@ -1,5 +1,6 @@
-// Ticket #188: integer comptime variable readable from a macro.
+// integer comptime variable readable from a macro.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 int magic = 42;
 

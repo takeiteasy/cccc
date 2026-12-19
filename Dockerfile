@@ -9,7 +9,6 @@ RUN apt-get update \
         libclang-rt-dev \
         llvm \
         file \
-        libffi-dev \
         libgdbm-compat-dev \
         make \
         pkg-config \
@@ -21,16 +20,14 @@ WORKDIR /workspace/cccc
 
 COPY . .
 
-# `make` builds ./cccc, the only compiler binary (see docs/install.md);
-# mirrors the `build` step in .builds/linux-amd64.yml.
+# `make` builds ./cccc, the only compiler binary (see docs/install.md).
 RUN make
 
 FROM build AS test
 
-# Suites in VM and -c=native mode in
-# one run -- mirrors .builds/linux-amd64.yml's `test` step.
-RUN ./cccc --build build.c --build-target=test --build-jobs=8 --build-keep-going
+# Suites in VM and -c=native mode in one run.
+RUN ./cccc build build.c test -j8 -k
 
 FROM build AS runtime
 
-CMD ["./cccc", "--build", "build.c", "--build-target=test", "--build-jobs=8"]
+CMD ["./cccc", "build", "build.c", "test", "-j8"]

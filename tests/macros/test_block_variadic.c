@@ -25,7 +25,7 @@ int main(void) {
     if (dsum(3, 1.5, 2.5f, 36.0) != 40.0)
         return 2;
 
-    int base = 2;
+    int base             = 2;
     int (^cap)(int, ...) = ^(int n, ...) {
       va_list ap, bp;
       va_start(ap, n);

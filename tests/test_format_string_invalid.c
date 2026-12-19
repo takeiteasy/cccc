@@ -1,9 +1,9 @@
-// CCCC_NATIVE_SKIP: --format-string-checks is VM-only
-// CCCC_FLAGS: --format-string-checks
+// CCCC_NATIVE_SKIP: -Wformat is VM-only
+// CCCC_FLAGS: -Wformat
 // CCCC_EXPECT_STDERR: format expects 2, call provides 1
 /*
  * Test format string validation - invalid format strings
- * This test should emit a warning with --format-string-checks enabled
+ * This test should emit a warning with -Wformat enabled
  * It should detect a format string mismatch
  */
 

@@ -17,7 +17,7 @@
 // clang-format off: keep the directive on one line (clang-format would
 // wrap it with backslash continuations).
 static const unsigned char url_bytes[] = {
-#embed "https://raw.githubusercontent.com/nothings/stb/master/stb_sprintf.h" limit(2)
+#embed "https://raw.githubusercontent.com/nothings/stb_sprintf/d9d1bb37d2ea313eb8a734452b178b2c27bbb951/stb_sprintf.h" limit(2)
 };
 
 int main() {

@@ -10,12 +10,13 @@
 //       stdbool_include}_error) remain as legacy tests — their errors fire at
 //       tokenise/preprocess time and cannot be caught per-function in the suite
 //       framework.
-// Kept legacy (#612): test_pedantic_compound_literal_error and
+// Kept legacy: test_pedantic_compound_literal_error and
 //   test_pedantic_line_comment_error — these use -Werror=pedantic, which
 //   promotes warn_tok() to non-recoverable error_tok(); cannot be caught
 //   per-function by collect_errors until error_tok_recover() is adopted
 //   for warn→error paths.
 
+#include <cccc/testing.h>
 #pragma cccc suite begin "std_c89"
 
 // test_pedantic_long_long_warning: 'long long' warns in pedantic C89 but is

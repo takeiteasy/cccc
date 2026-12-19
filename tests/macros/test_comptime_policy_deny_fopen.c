@@ -1,8 +1,11 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDERR: comptime call to 'fopen' denied \(class fs\); pass --comptime-allow=fs
-#include[[cccc::comptime]] <stdio.h>
-#include[[cccc::comptime]] <stdlib.h>
-#include[[cccc::comptime]] <string.h>
+#pragma cccc comptime include <cccc/reflection.h>
+#pragma cccc comptime begin
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#pragma cccc comptime end
 
 [[cccc::comptime]]
 int probe(void) {
@@ -15,7 +18,7 @@ int probe(void) {
 [[cccc::comptime]]
 void gen(void) {
     Obj *fn = MakeFunction("result", GetType("int"));
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(probe())));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(probe())));
 }
 
 gen();

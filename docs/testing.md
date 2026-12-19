@@ -1,6 +1,6 @@
 # Testing
 
-Write tests in C with `@test` and run them with `cccc --testing`.
+Write tests in C with `[[cccc::test]]` and run them with `cccc --testing`.
 
 CCCC includes a built-in test framework for writing tests directly in C,
 using the `[[cccc::test]]` attribute to mark test functions and `Assert*`
@@ -9,7 +9,7 @@ macros for assertions. This is a guide to writing and running them.
 ## Writing Tests
 
 Mark a function as a test with `[[cccc::test]]`, `__attribute__((test))`,
-`@test`, `__test`, or `__test__`. Test functions must take no arguments; they may return `void`, `int`,
+`[[cccc::test]]`, `__test`, or `__test__`. Test functions must take no arguments; they may return `void`, `int`,
 `double`, `float`, or `char *`:
 
 ```c
@@ -22,7 +22,7 @@ void test_addition(void) {
 __attribute__((test))
 void test_with_gnu_attr(void) { AssertEq(2 * 3, 6); }
 
-@test
+[[cccc::test]]
 void test_with_at_prefix(void) { AssertEq(10 - 8, 2); }
 ```
 
@@ -41,19 +41,17 @@ void test_pointers(void) {
 }
 ```
 
-No `#include` is required — the assertion macros and their backing declarations are injected automatically when running with `--testing`, or when the file's own source carries a `[[cccc::test]]`/`@test`/`__attribute__((test))` attribute even without `--testing` (see [Tests alongside `main()`](#tests-alongside-main) below). Outside `--testing` the test functions still compile, but nothing calls them.
+The assertion macros come from `<cccc/testing.h>`; a test file includes it. Outside `--testing` the test functions still compile, but nothing calls them (see [Tests alongside `main()`](#tests-alongside-main) below).
 
-### Multi-file `--testing` invocations
+### Multi-file `cccc --testing` invocations
 
 `cccc --testing a.c b.c` compiles both files as independent translation
-units, exactly like an ordinary multi-file build. The assertion macros and
-`__builtin_assert_*` declarations are injected into *every* input file's own
-parse stream, so `[[cccc::test]]` functions can live in any file regardless
-of its position on the command line — `cccc -t helper.c tests.c` and
-`cccc -t tests.c helper.c` behave identically.
+units, exactly like an ordinary multi-file build. Each file includes `<cccc/testing.h>` itself, so `[[cccc::test]]` functions can live in any file regardless
+of its position on the command line — `cccc --testing helper.c tests.c` and
+`cccc --testing tests.c helper.c` behave identically.
 
-A `--testing` run that collects zero `[[cccc::test]]` functions across every
-input file is a hard error (`error: --testing: no [[cccc::test]] functions
+A `cccc --testing` run that collects zero `[[cccc::test]]` functions across every
+input file is a hard error (`error: cccc --testing: no [[cccc::test]] functions
 found in any input file`, exit 1), not a silent `TAP version 13 / 1..0` pass
 — this catches an invocation whose test file's declarations never reached
 the parser. A `--test=GLOB`/`--test-suite=` filter that matches nothing is
@@ -61,20 +59,17 @@ unaffected and keeps exiting 0 (that's a filter miss, not a broken build).
 
 ### Tests alongside `main()`
 
-A file does not need `--testing` to compile a `[[cccc::test]]` function next
-to `main()` — `testing.h` (the `Assert*` macros and their
-`__builtin_assert_*` backing declarations) is injected automatically whenever
-the file's own source carries a `[[cccc::test]]`/`[[cccc::test_setup]]`/
-`[[cccc::test_teardown]]` attribute (`@test`, `[[cccc::test]]`, or
-`__attribute__((test))`, all recognized), the same way it always is under
-`--testing`:
+A file does not need `cccc --testing` to compile a `[[cccc::test]]` function next
+to `main()` — include `<cccc/testing.h>` for the `Assert*` macros, as under
+`cccc --testing`:
 
 ```c
+#include <cccc/testing.h>
 int main(void) {
     return 0;
 }
 
-@test void it_works(void) {
+[[cccc::test]] void it_works(void) {
     AssertEq(1 + 1, 2);
 }
 ```
@@ -83,17 +78,17 @@ What each invocation does with that file:
 
 | Command | Behaviour |
 |---|---|
-| `cccc demo.c` | Runs `main()` on the VM. `it_works` compiles but is never run. |
-| `cccc -c=native -o demo demo.c` | Native binary of `main()`. `it_works` is emitted (inert) alongside the assert runtime — see [native.md](native.md). |
+| `cccc run demo.c` | Runs `main()` on the VM. `it_works` compiles but is never run. |
+| `cccc -o demo demo.c` | Native binary of `main()`. `it_works` is left out of the output — see [native.md](native.md). |
 | `cccc --testing demo.c` | Discovers and runs `it_works`, exactly as if it were the whole file. |
 
-This is demand-driven, not unconditional: a file with no `@test`/
+This is demand-driven, not unconditional: a file with no `[[cccc::test]]`/
 `[[cccc::test...]]` attribute anywhere sees none of `testing.h`'s `Assert*`
 macros, so an ordinary program is free to define its own function named
 `Assert` (or any other assertion-macro name) without a collision. The scan
 only looks at the file's own text, so an attribute produced by macro
 expansion, or written only in an `#include`d header, is not enough by
-itself — pass `--testing` explicitly in that case, or
+itself — run it under `cccc --testing` in that case, or
 `#include <cccc/testing.h>` directly.
 
 ### Programmatic test generation via emit blocks
@@ -106,7 +101,7 @@ comptime macros to generate test functions programmatically:
 #pragma cccc comptime begin
 #pragma cccc emit begin
 [[cccc::test]]
-void generated_test(void) { }   // registered and run under --testing
+void generated_test(void) { }   // registered and run under cccc --testing
 #pragma cccc emit end
 #pragma cccc comptime end
 ```
@@ -126,7 +121,7 @@ in the attribute string — the same options available in `[[cccc::test(...)]]`:
 [[cccc::comptime]]
 void gen_tests(void) {
     Obj *fn = MakeFunction("my_generated_test", GetType("void"));
-    WithFn(fn) { FunctionSetBody(fn, Quote("return;")); }
+    WithFn(fn) { FnSetBody(fn, Quote("return;")); }
     PublishNode(fn);
 
     // All test options inline — same syntax as [[cccc::test(...)]]
@@ -174,17 +169,17 @@ void test_add_commutative(void) {
 - **`exit_code =` tests are skipped on non-POSIX platforms** where `fork(2)` is not available.
 - `--test-timeout` uses `SIGALRM`; test code that also uses `alarm()` or installs a `SIGALRM` handler will interfere with the timeout mechanism.
 - **`flags=` triggers a whole-program recompile.** The recompile is lazy (only when the required config changes), but setup/teardown hook once-snapshots taken before a recompile are discarded and re-taken under the new compile. If a once-setup hook leaves per-test state in global variables, that state may not survive across recompile boundaries.
-- **`flags=` supports safety and warning flags.** Flags that affect tokenisation, preprocessing, or output format (e.g. `--std=`, `--include`, `-D`) cannot be per-test and will be rejected as unknown flags.
+- **`flags=` supports VM runtime and warning flags.** Flags that affect tokenisation, preprocessing, or output format (e.g. `--std=`, `--include-path`, `-D`) cannot be per-test and will be rejected as unknown flags.
 
 ## Guide pages
 
 | Page | Covers |
 |---|---|
 | [testing-suites.md](testing-suites.md) | Suites and test-file header directives |
-| [testing-negative.md](testing-negative.md) | Negative tests, exit-code tests and runtime safety violations |
+| [testing-negative.md](testing-negative.md) | Negative tests, exit-code tests and runtime errors |
 | [testing-returns.md](testing-returns.md) | `return = value` assertions |
 | [testing-asserts.md](testing-asserts.md) | Assertion macros, and asserts in threads and callbacks |
 | [testing-hooks.md](testing-hooks.md) | Setup/teardown hooks and global state reset |
-| [testing-conditional.md](testing-conditional.md) | Mode macros, `@test` directives and the feature build matrix |
+| [testing-conditional.md](testing-conditional.md) | Mode macros |
 | [testing-running.md](testing-running.md) | Output formats, backends, filtering, timeouts |
 | [testing-flags.md](testing-flags.md) | Per-test compiler flags and output assertions |

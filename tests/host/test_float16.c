@@ -17,7 +17,7 @@
  along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-// The binary16 conversions in src/float16.h: every half pattern round-trips,
+// The binary16 conversions in src/core/float16.h: every half pattern round-trips,
 // the rounding boundaries are exact, and (where the host has `_Float16`) the
 // conversion agrees with the host's on a large pseudo-random sample.
 

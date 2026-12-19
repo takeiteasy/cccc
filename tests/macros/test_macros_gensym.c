@@ -1,5 +1,6 @@
 // Test __builtin_gensym and Gensym for collision-safe generated names.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *gensym_test(void) {
     const char *a    = Gensym("helper");
@@ -16,8 +17,8 @@ Node *gensym_test(void) {
     Type *int_ty = GetType("int");
     Obj  *fn_a   = MakeFunction(a, int_ty);
     Obj  *fn_b   = MakeFunction(b, int_ty);
-    FunctionSetBody(fn_a, MakeReturn(MakeIntLiteral(1)));
-    FunctionSetBody(fn_b, MakeReturn(MakeIntLiteral(2)));
+    FnSetBody(fn_a, MakeReturn(MakeIntLiteral(1)));
+    FnSetBody(fn_b, MakeReturn(MakeIntLiteral(2)));
 
     if (same || !fn_a || !fn_b || a[0] != 'h' || b[0] != 'h')
         return MakeIntLiteral(1);

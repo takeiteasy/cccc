@@ -4,6 +4,7 @@
 // again after each one. The condition runs exactly n + 1 times for n
 // iterations, and break, continue, goto and clean-up keep their meaning.
 
+#include <cccc/testing.h>
 int calls;
 
 static int lt(int i, int n) {

@@ -2,6 +2,7 @@
 // Loop locals live in callee-saved registers: values must match what the same
 // code computes through memory, across calls, longjmp, signals and tail calls.
 
+#include <cccc/testing.h>
 #include <setjmp.h>
 #include <signal.h>
 #include <stdckdint.h>
@@ -134,13 +135,13 @@ void test_longjmp_out_of_callback(void) {
 
 [[cccc::test]]
 void test_signal_handler_preserves_registers(void) {
-    signal(SIGUSR1, pm_on_sig);
+    signal(SIGTERM, pm_on_sig);
     pm_sig    = 0;
     long sum  = 0;
     int  last = 0;
     for (int i = 0; i < 5; i++) {
         sum += i;
-        raise(SIGUSR1);
+        raise(SIGTERM);
         last = i;
     }
     AssertEq(sum, 10);

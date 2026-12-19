@@ -1,6 +1,7 @@
-// Test ticket #194: $@N / $@ unquote-splicing in call-argument-list position.
+// $@N / $@ unquote-splicing in call-argument-list position.
 // main() returns 42 on success.
 
+#pragma cccc comptime include <cccc/reflection.h>
 #include "stdarg.h"
 
 // ---- Helper variadic functions

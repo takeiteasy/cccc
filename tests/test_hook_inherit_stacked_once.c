@@ -1,10 +1,11 @@
 // CCCC_NATIVE_SKIP: --testing=native has no setup/teardown hooks
 // CCCC_FLAGS: --testing
-// Ticket #515: stacked once+inherit hooks at two depths verify the snapshot
+// stacked once+inherit hooks at two depths verify the snapshot
 // stack model. Hook on "a" (outer) and "a/b" (inner) are both once+inherit.
 // In "a/b": restored from inner snap (outer+inner effects).
 // After leaving "a/b" back to "a": inner closed; restored from outer snap only.
 
+#include <cccc/testing.h>
 static int outer_setup = 0;
 static int inner_setup = 0;
 

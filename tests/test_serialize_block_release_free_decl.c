@@ -1,7 +1,7 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: extern void free\(void \*\);
 //
-// #990: Block_release(b) falls back to vm->compiler.builtin_free (#458)
+// Block_release(b) falls back to vm->compiler.builtin_free
 // when no free() prototype is in scope. That Obj has no obj->tok (it was
 // synthesized, not parsed), so the function-prototype pass's from_primary
 // filter silently dropped it -- the generated C called an undeclared

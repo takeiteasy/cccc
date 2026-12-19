@@ -46,8 +46,8 @@ int main(void) {
     r     += __alignof__(D + F) == 64;
     r     += __alignof__(F + F) == 32;
     r     += __alignof__(F + 1) == 32;
-    // Two requests on one type: gcc takes the right operand's.
-    r += __alignof__(x + g) == 64;
+    // Two requests on one type meet at the plain type.
+    r += __alignof__(x + g) == 4;
     r += __alignof__(g + x) == 4;
     // Qualifiers of the operand do not leak into the result type.
     __typeof__(CD + 1) q  = 0;
@@ -65,7 +65,7 @@ int main(void) {
     r += __alignof__(-S) == 4;
     r += __alignof__(~S) == 4;
     r += __alignof__(S << 1) == 4;
-    r += __alignof__((i64)x) == 4; // gcc
+    r += __alignof__((i64)x) == 64;
     // The qualifying expression's own alignment stays 64.
     r += __alignof__(S) == 64;
     return r == 40 ? 42 : r;

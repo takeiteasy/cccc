@@ -1,5 +1,5 @@
 // EXPECT_COMPILE_ERROR
-// CCCC_FLAGS: --asm-passthru
+// CCCC_FLAGS: -fasm-passthru
 // CCCC_EXPECT_STDERR: not addressable
 //
 // A member of a call result has no storage, so a memory constraint cannot name it.

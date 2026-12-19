@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 // CCCC_EXPECT_STDOUT: premidpost
 // CCCC_EXPECT_STDOUT: -DX="s"
 // CCCC_EXPECT_STDOUT: a"b
@@ -18,8 +18,9 @@
 // `exit`/`cd`/`pwd` are shell builtins), so its stdout is a direct readout
 // of what argv the child actually received.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+#include <cccc/building.h>
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     RunCustom(ctx, "quote1", "echo pre'mid'post");
     RunCustom(ctx, "quote2", "echo -DX='\"s\"'");
     RunCustom(ctx, "quote3", "echo \"a\\\"b\"");

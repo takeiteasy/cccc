@@ -2,12 +2,11 @@
 // originally by Jeff Roberts / RAD Game Tools, 2015/10/20
 // http://github.com/nothings/stb
 //
-// Vendored into cccc for the printf-family %b/%B (C23 binary integer)
-// formatting core (ticket #394). stb_sprintf already implements %b/%B
-// (see the 'b'/'B' case below) with full flag/width/# support, so no
-// functional changes were needed - only STB_SPRINTF_DECORATE is
-// overridden (to cccc_stbsp_*) by format_printf.c before inclusion to
-// avoid symbol collisions with any host-provided stb_sprintf.
+// Vendored into cccc as the printf-family formatting core. Local changes:
+// STB_SPRINTF_DECORATE is overridden (to cccc_stbsp_*) by format_printf.c to
+// avoid symbol collisions with a host stb_sprintf; inf/nan print as lowercase
+// (uppercase for %F/%E/%G/%A) ignoring precision and the 0 flag; %a without a
+// precision prints the exact value, and %A prefixes 0X.
 //
 // allowed types:  sc uidBboXx p AaGgEef n
 // lengths      :  hh h ll j z t I64 I32 I
@@ -283,7 +282,8 @@ static stbsp__int32 stbsp__real_to_str(char const **start, stbsp__uint32 *len,
                                        double value, stbsp__uint32 frac_digits);
 static stbsp__int32 stbsp__real_to_parts(stbsp__int64 *bits, stbsp__int32 *expo,
                                          double value);
-#define STBSP__SPECIAL 0x7000
+static char const *stbsp__special_str(double value, int upper,
+                                      stbsp__int32 *negative);
 #endif
 
 static char stbsp__period = '.';
@@ -319,7 +319,7 @@ STBSP__PUBLICDEF void STB_SPRINTF_DECORATE(set_separators)(char pcomma,
 // float conversion arms to fetch a real `long double` off the varargs
 // frame. CCCC's VM widens its 8-byte `long double` (modeled at `double`
 // precision, #491) to the host representation at the FFI boundary
-// (src/ops.c), and for -c=native glibc's own printf receives a genuine
+// (src/core/ops.c), and for a native build glibc's own printf receives a genuine
 // `long double` -- either way `%Lf` must pull the wider slot here or the
 // argument frame desyncs. The value is then narrowed back to the `double`
 // this engine formats in.
@@ -382,36 +382,6 @@ static STBSP__ASAN stbsp__uint32 stbsp__strlen_limited(char const   *s,
     return (stbsp__uint32)(sn - s);
 }
 
-// #829: render a _Decimal32/64/128 float conversion (%Hf/%Df/%DDf and
-// friends) into `buf`, translating stb_sprintf's own flag bits to
-// CCCC_DECFMT_* and setting *out_s/*out_l ready for the scopy tail at each
-// of the three call sites below (case 'f', case 'g'/'G', case 'e'/'E').
-// Pulled out to a standalone helper rather than repeating this at each site
-// since it doesn't touch any of vsprintfcb's own locals.
-static void cccc__dec_stb_render(stbsp__uint32 fl, stbsp__int32 fw,
-                                 stbsp__int32 pr, int dec_w, char conv,
-                                 void *decptr, char *buf, size_t bufsz,
-                                 char **out_s, stbsp__uint32 *out_l) {
-    unsigned decflags = 0;
-    if (fl & STBSP__LEFTJUST)
-        decflags |= CCCC_DECFMT_MINUS;
-    if (fl & STBSP__LEADINGPLUS)
-        decflags |= CCCC_DECFMT_PLUS;
-    if (fl & STBSP__LEADINGSPACE)
-        decflags |= CCCC_DECFMT_SPACE;
-    if (fl & STBSP__LEADING_0X)
-        decflags |= CCCC_DECFMT_ALT;
-    if (fl & STBSP__LEADINGZERO)
-        decflags |= CCCC_DECFMT_ZERO;
-    int declen =
-        cccc_dec_format_ex(buf, bufsz, decptr, dec_w, conv, decflags, fw, pr);
-    // cccc_dec_format_ex returns -1 only when built without CCCC_HAS_DECIMAL
-    // (the src/stdlib/decimal.c stub) -- mirrors this file's own
-    // STB_SPRINTF_NOFLOAT "No float" placeholder convention just above.
-    *out_s = (declen < 0) ? (char *)"(decimal unsupported)" : buf;
-    *out_l = (stbsp__uint32)strlen(*out_s);
-}
-
 STBSP__PUBLICDEF int STB_SPRINTF_DECORATE(vsprintfcb)(STBSP_SPRINTFCB *callback,
                                                       void *user, char *buf,
                                                       char const *fmt,
@@ -427,7 +397,6 @@ STBSP__PUBLICDEF int STB_SPRINTF_DECORATE(vsprintfcb)(STBSP_SPRINTFCB *callback,
     for (;;) {
         stbsp__int32  fw, pr, tz;
         stbsp__uint32 fl;
-        int dec_w; // #829: -1, or 0/1/2 for a _Decimal32/64/128 length modifier
         // #1230/#1232: which integer length modifier was parsed, so `%n`
         // stores the right width (#1230) and `%hd`/`%hhd` truncate (#1232).
         // `fl`'s STBSP__HALFWIDTH can't carry this (it collapses `h` and `hh`,
@@ -528,7 +497,6 @@ STBSP__PUBLICDEF int STB_SPRINTF_DECORATE(vsprintfcb)(STBSP_SPRINTFCB *callback,
         pr     = -1;
         fl     = 0;
         tz     = 0;
-        dec_w  = -1;
         lenmod = STBSP__LM_NONE;
 
         // flags
@@ -677,7 +645,7 @@ STBSP__PUBLICDEF int STB_SPRINTF_DECORATE(vsprintfcb)(STBSP_SPRINTFCB *callback,
             // so set STBSP__INTMAX too or `%Ld` would read a 32-bit slot and
             // desync every later argument. ISO C leaves this undefined and
             // BSD/Apple libc treats `L` as a no-op here, so following glibc
-            // is a deliberate VM/-c=native divergence on a non-glibc host --
+            // is a deliberate VM/a native build divergence on a non-glibc host --
             // tracked in #1231, documented in docs/native.md's serialized-
             // output table. The two flags are independent: the float arms
             // consult only LONGDOUBLE, the radixnum / u,i,d arms consult only
@@ -687,22 +655,6 @@ STBSP__PUBLICDEF int STB_SPRINTF_DECORATE(vsprintfcb)(STBSP_SPRINTFCB *callback,
                 fl     |= STBSP__LONGDOUBLE | STBSP__INTMAX;
                 lenmod  = STBSP__LM_L; // #1230 (== ll on an integer conversion)
                 ++f;
-                break;
-            // #829: _Decimal32/64/128 length modifiers. Only meaningful on a
-            // float conversion (f/F/e/E/g/G) -- see cccc__dec_stb_render's
-            // three call sites below; on any other conversion dec_w is simply
-            // never consulted, same as an 'L' modifier on %d.
-            case 'H':
-                dec_w = 0; // _Decimal32
-                ++f;
-                break;
-            case 'D':
-                dec_w = 1;     // _Decimal64
-                ++f;
-                if (f[0] == 'D') {
-                    dec_w = 2; // _Decimal128
-                    ++f;
-                }
                 break;
             default:
                 break;
@@ -723,13 +675,6 @@ STBSP__PUBLICDEF int STB_SPRINTF_DECORATE(vsprintfcb)(STBSP_SPRINTFCB *callback,
 #endif
             stbsp__int32 dp;
             char const  *sn;
-            // #829: cccc__dec_stb_render's output buffer, sized to match
-            // cccc_dec_format_ex's own DEC128_TRUE_MIN-worst-case margin. Lives
-            // on every vsprintfcb call's stack (decimal conversion or not) --
-            // performance placeholder, matches decimal.c's own performance
-            // note at the top of this file's #402 sibling; candidate for #831
-            // (decimal performance follow-up) if it ever shows up in a profile.
-            char decbuf[8320];
 
             case 's':
                 // get the string
@@ -765,7 +710,7 @@ STBSP__PUBLICDEF int STB_SPRINTF_DECORATE(vsprintfcb)(STBSP_SPRINTFCB *callback,
                 // src/stdlib/format_scanf.c so the printf and scanf %n stores
                 // agree. glibc and Apple libc both write exactly the modifier's
                 // width here; storing a plain 4-byte int (as this arm used to)
-                // both diverges from -c=native and clobbers 2/3 bytes past a
+                // both diverges from a native build and clobbers 2/3 bytes past a
                 // `signed char *`/`short *` the caller sized correctly.
                 void              *d = va_arg(va, void *);
                 unsigned long long v =
@@ -821,8 +766,8 @@ STBSP__PUBLICDEF int STB_SPRINTF_DECORATE(vsprintfcb)(STBSP_SPRINTFCB *callback,
             case 'a':                            // hex float
                 h  = (f[0] == 'A') ? hexu : hex;
                 fv = STBSP__FETCH_FLOAT(va, fl); // #1180
-                if (pr == -1)
-                    pr = 6;                      // default is 6
+                if ((sn = stbsp__special_str(fv, f[0] == 'A', &dp)) != NULL)
+                    goto dospecial;
                 // read the double into a string
                 if (stbsp__real_to_parts((stbsp__int64 *)&n64, &dp, fv))
                     fl |= STBSP__NEGATIVE;
@@ -836,6 +781,15 @@ STBSP__PUBLICDEF int STB_SPRINTF_DECORATE(vsprintfcb)(STBSP_SPRINTFCB *callback,
                 else
                     n64 |= (((stbsp__uint64)1) << 52);
                 n64 <<= (64 - 56);
+                if (pr == -1) {
+                    // no precision: every significant fraction digit
+                    stbsp__uint64 fr = n64 >> 8;
+                    pr               = 13;
+                    while (pr > 0 && (fr & 15) == 0) {
+                        fr >>= 4;
+                        --pr;
+                    }
+                }
                 if (pr < 15)
                     n64 += ((((stbsp__uint64)8) << 56) >> (pr * 4));
                 // add leading chars
@@ -845,7 +799,7 @@ STBSP__PUBLICDEF int STB_SPRINTF_DECORATE(vsprintfcb)(STBSP_SPRINTFCB *callback,
                 *s++ = 'x';
 #else
                 lead[1 + lead[0]]  = '0';
-                lead[2 + lead[0]]  = 'x';
+                lead[2 + lead[0]]  = h[16];
                 lead[0]           += 2;
 #endif
                 *s++   = h[(n64 >> 60) & 15];
@@ -891,21 +845,10 @@ STBSP__PUBLICDEF int STB_SPRINTF_DECORATE(vsprintfcb)(STBSP_SPRINTFCB *callback,
 
             case 'G': // float
             case 'g': // float
-                if (dec_w >= 0) {
-                    cccc__dec_stb_render(fl, fw, pr, dec_w, f[0],
-                                         va_arg(va, void *), decbuf,
-                                         sizeof decbuf, &s, &l);
-                    lead[0] = 0;
-                    tail[0] = 0;
-                    tz      = 0;
-                    cs      = 0;
-                    pr      = 0;
-                    fw      = 0;
-                    dp      = 0;
-                    goto scopy;
-                }
                 h  = (f[0] == 'G') ? hexu : hex;
                 fv = STBSP__FETCH_FLOAT(va, fl); // #1180
+                if ((sn = stbsp__special_str(fv, f[0] == 'G', &dp)) != NULL)
+                    goto dospecial;
                 if (pr == -1)
                     pr = 6;
                 else if (pr == 0)
@@ -944,21 +887,10 @@ STBSP__PUBLICDEF int STB_SPRINTF_DECORATE(vsprintfcb)(STBSP_SPRINTFCB *callback,
 
             case 'E': // float
             case 'e': // float
-                if (dec_w >= 0) {
-                    cccc__dec_stb_render(fl, fw, pr, dec_w, f[0],
-                                         va_arg(va, void *), decbuf,
-                                         sizeof decbuf, &s, &l);
-                    lead[0] = 0;
-                    tail[0] = 0;
-                    tz      = 0;
-                    cs      = 0;
-                    pr      = 0;
-                    fw      = 0;
-                    dp      = 0;
-                    goto scopy;
-                }
                 h  = (f[0] == 'E') ? hexu : hex;
                 fv = STBSP__FETCH_FLOAT(va, fl); // #1180
+                if ((sn = stbsp__special_str(fv, f[0] == 'E', &dp)) != NULL)
+                    goto dospecial;
                 if (pr == -1)
                     pr = 6;                      // default is 6
                 // read the double into a string
@@ -967,12 +899,6 @@ STBSP__PUBLICDEF int STB_SPRINTF_DECORATE(vsprintfcb)(STBSP_SPRINTFCB *callback,
             doexpfromg:
                 tail[0] = 0;
                 stbsp__lead_sign(fl, lead);
-                if (dp == STBSP__SPECIAL) {
-                    s  = (char *)sn;
-                    cs = 0;
-                    pr = 0;
-                    goto scopy;
-                }
                 s = num + 64;
                 // handle leading chars
                 *s++ = sn[0];
@@ -1012,32 +938,25 @@ STBSP__PUBLICDEF int STB_SPRINTF_DECORATE(vsprintfcb)(STBSP_SPRINTFCB *callback,
                 cs = 1 + (3 << 24); // how many tens
                 goto flt_lead;
 
-            // Pre-existing gap, unrelated to #829: this vendored fork had no
-            // 'F' case at all in the real (non-STB_SPRINTF_NOFLOAT) float path
-            // -- plain %F fell to the "unknown conversion" default: below and
-            // never consumed its argument. Folding it into 'f' here (matching
-            // how 'G'/ 'g' and 'E'/'e' already share a case) fixes that as a
-            // side effect; full C99 case-sensitivity (uppercase INF/NAN on the
-            // *binary* -- not decimal -- path) is still not implemented, since
-            // stbsp__real_to_str doesn't carry a case flag. Decimal's own
-            // INF/NAN casing is correct either way (cccc_dec_format_ex
-            // uppercases via `conv`).
+            dospecial:
+                // dp holds the sign. inf/nan have no digits: precision and
+                // the 0 flag do not apply
+                if (dp)
+                    fl |= STBSP__NEGATIVE;
+                fl &= ~STBSP__LEADINGZERO;
+                stbsp__lead_sign(fl, lead);
+                tail[0] = 0;
+                s       = (char *)sn;
+                l       = 3;
+                cs      = 0;
+                pr      = 0;
+                goto scopy;
+
             case 'F': // float
             case 'f': // float
-                if (dec_w >= 0) {
-                    cccc__dec_stb_render(fl, fw, pr, dec_w, f[0],
-                                         va_arg(va, void *), decbuf,
-                                         sizeof decbuf, &s, &l);
-                    lead[0] = 0;
-                    tail[0] = 0;
-                    tz      = 0;
-                    cs      = 0;
-                    pr      = 0;
-                    fw      = 0;
-                    dp      = 0;
-                    goto scopy;
-                }
                 fv = STBSP__FETCH_FLOAT(va, fl); // #1180
+                if ((sn = stbsp__special_str(fv, f[0] == 'F', &dp)) != NULL)
+                    goto dospecial;
             doafloat:
                 // do kilos
                 if (fl & STBSP__METRIC_SUFFIX) {
@@ -1060,12 +979,6 @@ STBSP__PUBLICDEF int STB_SPRINTF_DECORATE(vsprintfcb)(STBSP_SPRINTFCB *callback,
             dofloatfromg:
                 tail[0] = 0;
                 stbsp__lead_sign(fl, lead);
-                if (dp == STBSP__SPECIAL) {
-                    s  = (char *)sn;
-                    cs = 0;
-                    pr = 0;
-                    goto scopy;
-                }
                 s = num + 64;
 
                 // handle the three decimal varieties
@@ -1780,6 +1693,21 @@ static stbsp__int32 stbsp__real_to_parts(stbsp__int64 *bits, stbsp__int32 *expo,
     return (stbsp__int32)((stbsp__uint64)b >> 63);
 }
 
+// inf/nan spelled for the conversion's case, or NULL for a finite value;
+// *negative receives the sign bit.
+static char const *stbsp__special_str(double value, int upper,
+                                      stbsp__int32 *negative) {
+    stbsp__int64 bits = 0;
+    double       d    = value;
+    STBSP__COPYFP(bits, d);
+    if (((bits >> 52) & 2047) != 2047)
+        return NULL;
+    *negative = (stbsp__int32)((stbsp__uint64)bits >> 63);
+    if (bits & ((((stbsp__uint64)1) << 52) - 1))
+        return upper ? "NAN" : "nan";
+    return upper ? "INF" : "inf";
+}
+
 static double const stbsp__bot[23] = {
     1e+000, 1e+001, 1e+002, 1e+003, 1e+004, 1e+005, 1e+006, 1e+007,
     1e+008, 1e+009, 1e+010, 1e+011, 1e+012, 1e+013, 1e+014, 1e+015,
@@ -2001,14 +1929,6 @@ static stbsp__int32 stbsp__real_to_str(char const **start, stbsp__uint32 *len,
     if (ng)
         d = -d;
 
-    if (expo == 2047) // is nan or inf?
-    {
-        *start = (bits & ((((stbsp__uint64)1) << 52) - 1)) ? "NaN" : "Inf";
-        *decimal_pos = STBSP__SPECIAL;
-        *len         = 3;
-        return ng;
-    }
-
     if (expo == 0)                           // is zero or denormal
     {
         if (((stbsp__uint64)bits << 1) == 0) // do zero
@@ -2139,7 +2059,6 @@ static stbsp__int32 stbsp__real_to_str(char const **start, stbsp__uint32 *len,
 #undef stbsp__ddrenorm
 #undef stbsp__ddmultlo
 #undef stbsp__ddmultlos
-#undef STBSP__SPECIAL
 #undef STBSP__COPYFP
 
 #endif // STB_SPRINTF_NOFLOAT

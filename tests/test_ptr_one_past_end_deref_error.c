@@ -1,6 +1,6 @@
 // CCCC_NATIVE_SKIP: VM-only safety check
 // EXPECT_RUNTIME_ERROR CCCC_FLAGS: -2
-// #983: the load-bearing test for the formation-vs-dereference split.
+// the load-bearing test for the formation-vs-dereference split.
 // Forming `p + 4` (see test_ptr_one_past_end_form.c) is now legal, but
 // *dereferencing* it -- via a store, here -- must still trap: `CHKB` used
 // to be the only runtime check on a subscript at all (`a[i]` desugars to

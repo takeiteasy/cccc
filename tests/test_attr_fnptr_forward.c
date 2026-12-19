@@ -1,7 +1,7 @@
-// CCCC_NATIVE_SKIP: --format-string-checks is VM-only
+// CCCC_NATIVE_SKIP: -Wformat is VM-only
 // Function attributes on a function-pointer declarator apply to the pointee,
 // so calls through the pointer are checked like direct calls.
-// CCCC_FLAGS: --format-string-checks -Wnonnull -Wnodiscard
+// CCCC_FLAGS: -Wformat -Wnonnull -Wnodiscard
 // CCCC_EXPECT_STDERR: ((.|\n)*warning: format argument){2}
 // CCCC_EXPECT_STDERR: warning: null passed
 // CCCC_EXPECT_STDERR: warning: ignoring return value

@@ -4,19 +4,20 @@ Factory functions, target kinds and the core builder calls.
 
 ## Discoverable factory functions
 
-`[[cccc::build_target]]` tags a *factory function* — an alternative to putting
-everything inside `build_main`. Each factory is a self-contained, individually
-invocable target builder:
+`@build` tags a *factory function*: a self-contained, individually selectable
+target builder. A script with factories needs no `main`; `@build("default")`
+marks the factory a bare `cccc build` runs.
 
 ```c
-[[cccc::build_target]]                // kind=native is the default
+#include <cccc/building.h>
+@build("default")
 BuildTarget *app(Builder *ctx) {
     BuildTarget *t = Executable(ctx, "app");
-    AddSource(t, "src/main.c");
+    AddSource(t, "src/cccc/main.c");
     return t;
 }
 
-[[cccc::build_target(kind=native)]]   // explicit
+@build
 BuildTarget *lib(Builder *ctx) {
     BuildTarget *t = StaticLib(ctx, "core");
     AddSource(t, "src/lib.c");
@@ -24,46 +25,37 @@ BuildTarget *lib(Builder *ctx) {
 }
 ```
 
-**Factory-direct invocation:** when `--build-target=NAME` matches a factory name
-the runner calls that factory *directly* — `build_main` is skipped entirely.
-This avoids the DAG-dedup problem that would arise if the entry re-created the
-same targets the factories already made.
+| Command | Runs |
+|---|---|
+| `cccc build build.c` | Every `@build("default")` factory; with none marked, an error that lists the factories |
+| `cccc build build.c lib` | The factory `lib` only |
+| `cccc build build.c app lib` | Both, one after another, each in a process of its own; they stop at the first failure unless `--keep-going` is set |
+
+Several target names must all be factories or all be registered
+targets; mixing the two is an error. A name that is no factory selects among
+the targets the default factories register.
+
+`--list` prints the factory names and exits:
 
 ```sh
-cccc --build build.c --build-target=app   # calls app(ctx) directly; build_main not invoked
-```
-
-**Listing factories:** `--build-list-targets` prints all factory names and exits:
-
-```sh
-cccc --build build.c --build-list-targets
+cccc build build.c --list
 # app
 # lib
 ```
 
-**Programmatic enumeration** inside the build entry:
+A factory may return a `CcccExecutable` (compiled by `cccc` itself, see
+[Target kinds](#target-kinds)) just as it returns an `Executable`.
+
+The attribute accepts the C23, GNU and `@` forms: `@build`, `[[cccc::build]]`,
+`[[cccc::build("default")]]`, `__attribute__((build))`,
+`__attribute__((cccc::build))`.
+
+**Programmatic enumeration** from a script's `main`:
 
 ```c
 int n = BuildTargetCount(ctx);
 for (int i = 0; i < n; i++)
     printf("factory: %s\n", BuildTargetName(ctx, i));
-```
-
-`kind=native` is the only supported value (on-disk bytecode targets were
-removed) -- it exists mainly so the attribute has an explicit form to
-match its C23/GNU spellings below. It describes the *factory*, not the
-target the factory returns: a factory is free to return a `CcccExecutable`
-(compiled by `cccc` itself — see [Target kinds](#target-kinds)) just as it
-returns an `Executable`.
-
-The attribute accepts C23 and GNU forms:
-
-```c
-[[cccc::build_target]]
-[[cccc::build_target(kind=native)]]
-__attribute__((build_target))
-__attribute__((build_target(kind=native)))
-__attribute__((cccc::build_target))
 ```
 
 ## Target kinds
@@ -73,54 +65,52 @@ __attribute__((cccc::build_target))
 | Executable | `Executable(name)` | `bin/<name>` | system `cc` |
 | Static library | `StaticLib(name)` | `lib/lib<name>.a` | `ar rcs` |
 | Dynamic library | `DynamicLib(name)` | `lib/lib<name>.{so,dylib}` | `cc -shared` |
-| cccc executable | `CcccExecutable(name)` | `bin/<name>` | `cccc --compile=native` |
-| cccc object | `CcccObject(name)` | `obj/<name>.o` | `cccc --compile=object` |
+| cccc executable | `CcccExecutable(name)` | `bin/<name>` | bare `cccc` |
+| cccc object | `CcccObject(name)` | `obj/<name>.o` | `cccc -c` |
 | Custom step | `RunCustom(name, cmd)` | (none) | vendored shell |
 
 A **`CcccExecutable`** target is compiled by the running `cccc` itself, not a
-system `cc`: one whole-program `cccc --compile=native <sources...> -o
+system `cc`: one whole-program bare `cccc <sources...> -o
 bin/<name>` invocation, so its sources may contain `[[cccc::comptime]]`. It has
 no per-source object files — it caches per target, not per source (see
 [Incremental builds](build-incremental.md#ccccexecutable-and-ccccobject) below) — and
-accepts only the flags `cccc --compile=native` understands:
-`-I`/`--isystem`/`--iframework`/`--use-system-headers`/`-D`/`-U`/`-L`/`-l`/`--std=`/`--link-arg`.
-`AddSystemInclude`, `AddFrameworkPath` and `UseSystemHeaders` map onto those
-(`UseSystemHeaders` is an error on other kinds). `AddLdFlag` and
-`AddFramework` are sent as `--link-arg` to the host link line; add an object
+accepts only the flags a bare `cccc` understands:
+`-I`/`-D`/`-U`/`-L`/`-l`/`--std=`. `AddLdFlag` and
+`AddFramework` are sent to the host link line (as words after `--`); add an object
 passed that way with `AddInput` too, so the target rebuilds when it changes.
 `AddCFlag`, `SetProfile`, and `SetTargetTriple` are rejected on this kind;
 there is no compile-side host-`cc` flag pass-through. Use `SetTargetEnv(t, "CCCC_NATIVE_CC",
 "...")` to choose the host compiler that links the emitted C — e.g. `cosmocc`
 for a portable binary.
 
-A **`CcccObject`** target compiles its sources with one `cccc --compile=object`
+A **`CcccObject`** target compiles its sources with one `cccc -c`
 invocation and does not link, so the sources need no `main`. Other targets take
 the object with `LinkWith`:
 
 ```c
+#include <cccc/reflection.h>
 BuildTarget *core = CcccObject(ctx, "core");
 AddSource(core, "src/core.c");              // may use [[cccc::comptime]]
 
 BuildTarget *app = Executable(ctx, "app");
-AddSource(app, "src/main.c");
+AddSource(app, "src/cccc/main.c");
 LinkWith(app, core);                        // links obj/core.o
 ```
 
 An `Executable` or `DynamicLib` links the object, a `StaticLib` archives it,
-and a `CcccExecutable` passes it as `--link-arg`. Each consumer rebuilds when
-the object changes. `AddSource`, `AddInclude`, `AddSystemInclude`,
-`AddFrameworkPath`, `UseSystemHeaders`, `AddDefine`, `AddUndef`, `AddInput`, `DependsOn`, `SetOutput` and `SetTargetEnv` apply. Link options
+and a `CcccExecutable` passes it to the host link line. Each consumer rebuilds when
+the object changes. `AddSource`, `AddInclude`, `AddDefine`, `AddUndef`, `AddInput`, `DependsOn`, `SetOutput` and `SetTargetEnv` apply. Link options
 (`AddLdFlag`, `AddFramework`, `AddLib`, `AddLibPath`, `LinkWith`,
 `PkgConfig`) and `AddCFlag`, `SetProfile` and `SetTargetTriple` are errors;
 put link options on the consuming target. `InstallArtifact` does not accept it.
 
 ## Builder API
 
-All of the following are declared in the auto-injected `building.h`; do not
-include it directly.
+All of the following are declared in `<cccc/building.h>`, which a build file includes.
 
 ```c
 // Build context accessors
+#include <cccc/building.h>
 const char *BuildRoot(Builder *ctx);      // launch directory
 const char *BuildOutDir(Builder *ctx);    // output directory
 const char *BuildHost(Builder *ctx);      // "darwin" | "linux" | ...
@@ -151,9 +141,6 @@ void ExcludeSource(BuildTarget *t, const char *pattern);  // fnmatch or exact pa
 
 // Flags
 void AddInclude(BuildTarget *t, const char *path);
-void AddSystemInclude(BuildTarget *t, const char *path);  // -isystem (--isystem on cccc kinds)
-void AddFrameworkPath(BuildTarget *t, const char *path);  // macOS -F (--iframework on cccc kinds)
-void UseSystemHeaders(BuildTarget *t);                    // CcccExecutable/CcccObject: --use-system-headers
 void AddDefine(BuildTarget *t, const char *name, const char *value);
 void AddUndef(BuildTarget *t, const char *name);
 void AddCFlag(BuildTarget *t, const char *flag);
@@ -189,8 +176,8 @@ int          PkgConfig(BuildTarget *t, const char *pkg);     // run pkg-config, 
 void         AddFramework(BuildTarget *t, const char *name); // macOS -framework Name shorthand
 
 // Build options
-const char  *GetBuildOption(Builder *ctx, const char *name); // value of --build-option=key=value or NULL
-int          HaveBuildOption(Builder *ctx, const char *name); // 1 if --build-option=key[=...] was passed
+const char  *GetBuildOption(Builder *ctx, const char *name); // value of --opt=key=value or NULL
+int          HaveBuildOption(Builder *ctx, const char *name); // 1 if --opt=key[=...] was passed
 
 // User args — positional args after -- on the CLI
 int          BuildArgc(Builder *ctx);                // number of args after --
@@ -198,8 +185,8 @@ const char  *BuildArgv(Builder *ctx, int i);         // i-th arg (0-based), or N
 
 // Install
 void SetInstallPrefix(Builder *ctx, const char *path); // override install root (default: PREFIX or /usr/local)
-void InstallArtifact(Builder *ctx, BuildTarget *t);    // register t for installation (requires --build-install)
-int  BuildWantsInstall(Builder *ctx);                  // 1 if --build-install was passed
+void InstallArtifact(Builder *ctx, BuildTarget *t);    // register t for installation (requires --install)
+int  BuildWantsInstall(Builder *ctx);                  // 1 if --install was passed
 
 // Custom steps
 BuildTarget *RunCustom(Builder *ctx, const char *name, const char *cmd);
@@ -211,10 +198,10 @@ const char *BuildProfile(Builder *ctx);  // global profile name (or NULL)
 // Cross-compilation
 void        SetTargetTriple(BuildTarget *t, const char *triple); // --target=<triple> (clang-style)
 void        SetToolchain(BuildTarget *t, const char *cc);        // override CC binary per-target
-const char *BuildTargetTriple(Builder *ctx); // global triple from --build-triple (or NULL)
+const char *BuildTargetTriple(Builder *ctx); // global triple from --triple (or NULL)
 
 // Factory reflection
-int         BuildTargetCount(Builder *ctx);     // number of [[cccc::build_target]] factories
+int         BuildTargetCount(Builder *ctx);     // number of @build factories
 const char *BuildTargetName(Builder *ctx, int i); // name of factory i (0-based)
 
 // Run (synchronous; returns 0 on success)

@@ -1,8 +1,6 @@
 /* ccccl_rt_internal.h — the real LObj layout.
  *
- * Included only by ccccl_rt.c. Never reaches cccc's comptime pass and never
- * reaches a hand-written host TU — see the file comment in ccccl_rt.h for
- * why LObj is opaque everywhere else.
+ * Included only by ccccl_rt.c.
  */
 #ifndef CCCCL_RT_INTERNAL_H
 #define CCCCL_RT_INTERNAL_H

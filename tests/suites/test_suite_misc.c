@@ -24,17 +24,18 @@
 // Kept legacy: test_realc_simple (redeclares malloc/free, conflicts with
 // <stdlib.h>),
 //   test_mode_macro_comp (__CCCC_TEST_MODE__ is defined in --testing mode)
-// Moved out: test_asm -> tests/suites/test_suite_asm.c (#1119: this file
+// Moved out: test_asm -> tests/suites/test_suite_asm.c (this file
 //   round-trips through -c=native; the asm suite never can -- VM treats
 //   ND_ASM as a no-op, native hands the string verbatim to the host
 //   assembler)
-// Moved out (#1120): test_printf_binary/test_scanf_binary/test_vprintf_binary
+// Moved out: test_printf_binary/test_scanf_binary/test_vprintf_binary
 //   -> tests/suites/test_suite_printf_c23.c (macOS libc lacks C23 %b/%B;
 //   macOS-only native skip), and test_edge_empty_union_varargs ->
 //   tests/suites/test_suite_empty_union.c (zero-sized union through varargs
 //   is an inherent VM-vs-host divergence). test_realloc_calloc's
 //   realloc(p, 0) check relaxed to the implementation-defined contract.
 
+#include <cccc/testing.h>
 #include <iso646.h>
 #include <locale.h>
 #include <math.h>
@@ -177,8 +178,8 @@ static void misc_may_fail(int should_fail) {
 }
 
 // [from test_builtins]
-// Test GNU-style builtins implemented in the parser (ticket #220, #212, #213,
-// #513)
+// Test GNU-style builtins implemented in the parser
+//)
 
 // [from test_volatile]
 // Test volatile keyword parsing and semantics.
@@ -251,13 +252,6 @@ int test_builtins(void) {
     if (__builtin_expect(0, 1) != 0)
         return 22;
 
-    // __builtin_expect_with_probability (3-arg extension; hint discarded, expr
-    // returned)
-    if (__builtin_expect_with_probability(42, 0, 0.9) != 42)
-        return 26;
-    if (__builtin_expect_with_probability(0, 1, 0.1) != 0)
-        return 27;
-
     // __builtin_prefetch (cache hint no-op; addr IS evaluated for side effects)
     {
         int arr[3] = {0};
@@ -289,7 +283,7 @@ int test_builtins(void) {
     if (!p)
         return 25;
 
-    // ==== Bit manipulation (#212) ====
+    // ==== Bit manipulation ====
 
     // clz / clzll
     if (__builtin_clz(1u) != 31)
@@ -349,7 +343,7 @@ int test_builtins(void) {
     if (__builtin_bswap64(0x0102030405060708ull) != 0x0807060504030201ull)
         return 52;
 
-    // ==== Overflow arithmetic (#213) ====
+    // ==== Overflow arithmetic ====
 
     // add_overflow
     int r_add;
@@ -394,7 +388,7 @@ int test_builtins(void) {
     if (r_addl != 3ll)
         return 73;
 
-    // ==== Ticket #513: long-double constant builtins ====
+    // ====: long-double constant builtins ====
 
     // __builtin_huge_vall() -> long double positive infinity
     long double hvl = __builtin_huge_vall();
@@ -414,9 +408,9 @@ int test_builtins(void) {
         return 83; // NaN != NaN
 
     // ==== __builtin_alloca_with_align ====
-    // align arg is in bits; 128 = 16 bytes (VM minimum)
+    // align arg is in bits; 128 = 16 bytes
     char *awa = (char *)__builtin_alloca_with_align(16, 128);
-    if (!awa)
+    if (!awa || (uintptr_t)awa % 16)
         return 84;
     awa[0] = 'X';
     if (awa[0] != 'X')
@@ -439,6 +433,56 @@ int test_builtins(void) {
     if (__builtin_strlen("world") != 5)
         return 91;
 
+    return 42;
+}
+
+// Heap, alloca, VLA and __block storage is 16-byte aligned.
+[[cccc::test(return = 42)]]
+int test_allocation_alignment(void) {
+    for (int i = 1; i < 40; i++) {
+        char  vla[i];
+        void *m = malloc(i);
+        void *z = calloc(1, i);
+        void *a = __builtin_alloca(i);
+        void *g = aligned_alloc(8, 8 * i);
+        __block char box = 0;
+        if ((uintptr_t)m % 16 || (uintptr_t)z % 16)
+            return 1;
+        if ((uintptr_t)a % 16 || (uintptr_t)vla % 16 || (uintptr_t)g % 16)
+            return 2;
+        m = realloc(m, i * 3);
+        if ((uintptr_t)m % 16)
+            return 3;
+        free(m);
+        free(z);
+        free(g);
+        if ((uintptr_t)&box % 16)
+            return 4;
+    }
+    return 42;
+}
+
+[[cccc::test(return = 42)]]
+int test_max_align_t(void) {
+    max_align_t a = {0}, b[2] = {a, a};
+    b[1]          = b[0];
+    if (_Alignof(max_align_t) < _Alignof(long double) ||
+        _Alignof(max_align_t) < _Alignof(long long) ||
+        _Alignof(max_align_t) < _Alignof(void *))
+        return 1;
+    return 42;
+}
+
+[[cccc::test(return = 42)]]
+int test_alloca_with_align(void) {
+    for (int i = 1; i < 40; i++) {
+        char *a = __builtin_alloca_with_align(i, 512);
+        char *b = __builtin_alloca_with_align(i, 4096);
+        char *c = __builtin_alloca_with_align(i, 8);
+        if ((uintptr_t)a % 64 || (uintptr_t)b % 512)
+            return 1;
+        a[i - 1] = b[i - 1] = c[i - 1] = 1;
+    }
     return 42;
 }
 
@@ -642,7 +686,7 @@ int test_vm_profile_smoke(void) {
 }
 
 // [from test_deep_initializer_576]
-// Regression #576: large brace-initialiser must not overflow the host C stack.
+// large brace-initialiser must not overflow the host C stack.
 [[cccc::test(return = 42)]]
 int test_deep_initializer_576(void) {
     int a[1000] = {
@@ -719,7 +763,7 @@ int test_deep_initializer_576(void) {
 }
 
 // [from test_memzero_init]
-// Regression #464: partial aggregate initialiser must zero unspecified
+// partial aggregate initialiser must zero unspecified
 // elements.
 [[cccc::test(return = 42)]]
 int test_memzero_init(void) {
@@ -753,7 +797,7 @@ int test_memzero_init(void) {
 }
 
 // [from test_cond_pointer_type]
-// Regression #591: conditional operator must yield pointer type (not int).
+// conditional operator must yield pointer type (not int).
 [[cccc::test(return = 42)]]
 int test_cond_pointer_type(void) {
     static void *xmalloc(int n) {
@@ -806,9 +850,9 @@ int test_coalesce(void) {
 }
 
 // [from test_block_partial_init]
-// Regression #473: __block aggregate partial-init must zero unspecified
+// __block aggregate partial-init must zero unspecified
 // elements.
-[[cccc::test(return = 42, flags = "--memory-poisoning")]]
+[[cccc::test(return = 42)]]
 int test_block_partial_init(void) {
     struct BpS {
         int  a;
@@ -1026,7 +1070,7 @@ int test_stack_normal_recursion(void) {
 }
 
 // [from test_stack_overflow_recursion]
-// Deep recursion (100 000 frames) grows stack on demand (ticket #75).
+// Deep recursion (100 000 frames) grows stack on demand.
 [[cccc::test(return = 42)]]
 int test_stack_overflow_recursion(void) {
     return misc_recurse(100000) == 100000 ? 42 : 1;
@@ -1083,7 +1127,7 @@ int test_snprintf(void) {
     return 42;
 }
 
-// #1230: the printf `%n` conversion honours its length modifier -- it used
+// the printf `%n` conversion honours its length modifier -- it used
 // to store a plain 4-byte int for every spelling. Each modifier gets a
 // layout-guaranteed guard (a struct whose first member is the target and
 // whose trailing bytes are poisoned) so the "did not write past the object"
@@ -1160,9 +1204,9 @@ int test_printf_n_length_modifier(void) {
     return 42;
 }
 
-// #1232: `h`/`hh` on an integer conversion truncate the promoted argument
+// `h`/`hh` on an integer conversion truncate the promoted argument
 // (STBSP__HALFWIDTH was set but never consulted), matching glibc and Apple
-// libc. Found while fixing #1230's `%n` gap; fixed in the same change.
+// libc. Found while fixing `%n` gap; fixed in the same change.
 [[cccc::test(return = 42)]]
 int test_printf_h_integer_truncation(void) {
     char buf[32];
@@ -1223,16 +1267,16 @@ int test_signal(void) {
         return 3;
     misc_sig_handler_called = 0;
     misc_sig_handler_sig    = 0;
-    if (signal(SIGUSR1, misc_on_usr1) == SIG_ERR)
+    if (signal(SIGTERM, misc_on_usr1) == SIG_ERR)
         return 4;
-    if (raise(SIGUSR1) != 0)
+    if (raise(SIGTERM) != 0)
         return 5;
-    if (!misc_sig_handler_called || misc_sig_handler_sig != SIGUSR1)
+    if (!misc_sig_handler_called || misc_sig_handler_sig != SIGTERM)
         return 6;
     misc_sig_handler_called = 0;
-    if (signal(SIGUSR1, SIG_IGN) == SIG_ERR)
+    if (signal(SIGTERM, SIG_IGN) == SIG_ERR)
         return 7;
-    if (raise(SIGUSR1) != 0)
+    if (raise(SIGTERM) != 0)
         return 8;
     if (misc_sig_handler_called)
         return 9;
@@ -1546,8 +1590,8 @@ int test_realloc_calloc(void) {
     *arr5     = 999;
     // realloc(p, 0) is implementation-defined when no new memory is
     // allocated (C17/C23 7.22.3.5): the VM and glibc free and return NULL,
-    // while macOS libc returns a valid zero-size block (#1120 -- unmasked
-    // natively by #1118; same over-specification #1066 relaxed for fromfp).
+    // while macOS libc returns a valid zero-size block (unmasked
+    // natively; same over-specification relaxed for fromfp).
     // Assert only what both conforming behaviours share: never the old
     // pointer itself.
     int *result = (int *)realloc(arr5, 0);

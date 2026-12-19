@@ -2,6 +2,7 @@
 // CCCC_FLAGS: --testing
 // CCCC_EXPECT_STDERR: '!=' does not apply to a nested compound literal
 
+#include <cccc/testing.h>
 struct In {
     int a;
 };

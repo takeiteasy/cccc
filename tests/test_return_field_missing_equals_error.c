@@ -2,6 +2,7 @@
 // CCCC_FLAGS: --testing
 // CCCC_EXPECT_STDERR: expected '=' or '!=' after the field name 'b'
 
+#include <cccc/testing.h>
 struct P {
     int a;
     int b;

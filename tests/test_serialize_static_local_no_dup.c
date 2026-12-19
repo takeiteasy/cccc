@@ -1,12 +1,12 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: static struct Foo1011 __cccc_a_0;
 // CCCC_REJECT_STDOUT: __cccc_a_0;[\s]*static struct Foo1011 __cccc_a_0;
 //
-// #1011: a function-local `static` gets hoisted to a file-scope shadow
+// a function-local `static` gets hoisted to a file-scope shadow
 // global by rename_anon_globals() (src/serialize.c, e.g. `__cccc_a_0`
 // here), and serialize_global_var() used to emit an identical declaration
 // for it a second time, back to back, in both -m and -c=native output --
-// the #918/#928 forward-declaration pass (cc_serialize_program) already
+// forward-declaration pass (cc_serialize_program) already
 // prints `static struct Foo1011 __cccc_a_0;` ahead of every definition,
 // and serialize_global_var() printed the byte-identical text again since
 // the global has no initializer. Harmless (a redundant tentative

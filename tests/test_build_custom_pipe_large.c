@@ -1,7 +1,7 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 // CCCC_EXPECT_STDOUT: build succeeded
 //
-// #1322: eval_pipeline() forked and waited on one stage at a time --
+// eval_pipeline forked and waited on one stage at a time
 // command_execute() forks *and* waitpid()s before the next stage is even
 // forked. A stage writing more than one pipe buffer's worth of output
 // (~16KB macOS / 64KB Linux) blocks in write() with nobody yet forked to
@@ -22,8 +22,9 @@
 // another test's scratch name is possible) and are removed by the final
 // `cleanup` step below on a passing run.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+#include <cccc/building.h>
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     RunCustom(ctx, "seed",
               "head -c 300000 /dev/urandom > cccc_test_1322_big.txt");
     RunCustom(ctx, "pipe",

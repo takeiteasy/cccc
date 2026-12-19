@@ -1,3 +1,4 @@
+// CCCC_VM_SKIP: _BitInt wider than 128 bits runs only under -c=native
 // Casting an unsigned scalar to a wide _BitInt zero-extends; a signed one
 // sign-extends.
 #include <stdbool.h>

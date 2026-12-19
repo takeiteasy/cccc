@@ -3,7 +3,7 @@
 // count for a registered variadic FFI function from ff->num_args, which
 // for a variadic registration equals num_fixed_args -- the variadic tail
 // was silently dropped, and float_arg_mask/the fixed-vs-variadic register
-// split were ignored entirely (#874). This regression-tests the fix: call
+// split were ignored entirely. This regression-tests the fix: call
 // a variadic FFI function through a function pointer with (a) an integer
 // tail argument, (b) a double tail argument (the register-file case --
 // fixed flonum params live in FREG_A0+, but variadic-tail doubles are

@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --dangling-pointers
+// CCCC_FLAGS: --safety=dangling
 // Compound assignment, ++/-- and member RMW on a live frame's own arrays go
 // through to_assign()'s `*tmp` desugar; they must not read as dangling when a
 // dead frame's escaping scalar tag sits inside the array.

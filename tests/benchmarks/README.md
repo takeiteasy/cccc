@@ -15,12 +15,13 @@ Each C program is plain C99/C11, prints a single `result: …` line on stdout an
 | `binary_tree.c` | BST insert + inorder traversal | `N=100,000` |
 | `ackermann.c` | `ack(3, 8)` | `M=3, N=8` |
 | `dispatch.c` | Accumulator machine dispatched with computed goto | `N=1,000,000` |
+| `ffi_calls.c` | Host libc calls: `snprintf`, `strlen`, `sqrt` | `N=1,000,000` |
 
 ## Running
 
 ```sh
-./cccc --build build.c --build-target=bench_compare         # builds build/cccc-release, then runs everything
-./cccc --build build.c --build-target=bench_compare_quick   # 2 timed runs
+./cccc build build.c bench_compare         # builds build/cccc-release, then runs everything
+./cccc build build.c bench_compare_quick   # 2 timed runs
 python3 tools/bench.py --cccc build/cccc-release --filter fib.c   # one benchmark
 python3 tools/bench.py --cccc build/cccc-release --vm-profile     # also write VM opcode profiles
 ```

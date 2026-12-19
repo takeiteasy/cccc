@@ -1,4 +1,4 @@
-// #1042 side discovery: strspn/strcspn/strcoll are registered VM cfuncs
+// side discovery: strspn/strcspn/strcoll are registered VM cfuncs
 // (src/stdlib/string.c) but were never declared in include/string.h, so
 // under -c=native's -I./include forwarding the real host cc saw only an
 // implicit declaration (strspn/strcspn: a hard C99+ error) or nothing at

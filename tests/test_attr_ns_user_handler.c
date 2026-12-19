@@ -1,9 +1,13 @@
 // CCCC_REJECT_STDERR: is not a
-// A user handler takes a name the registry only ignores, in any namespace.
-@comptime(attribute("cold")) void cold_handler(AttrTarget *t) {
+// A handler owns its namespace and name, even one the registry knows elsewhere.
+#pragma cccc comptime include <cccc/reflection.h>
+[[cccc::comptime(attribute("cold"))]] void cccc_cold(AttrTarget *t) {
     (void)t;
 }
-[[cold]] int a;
+[[cccc::comptime(attribute("acme", "cold"))]] void acme_cold(AttrTarget *t) {
+    (void)t;
+}
+@cold int a;
 [[acme::cold]] int b;
 
 int main(void) {

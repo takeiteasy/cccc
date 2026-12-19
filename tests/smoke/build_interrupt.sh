@@ -1,4 +1,4 @@
-# Interrupting a --build run tears down the step's command with it: the step
+# Interrupting a cccc build run tears down the step's command with it: the step
 # runs in its own process group, so the driver forwards the signal there.
 . "$(dirname "$0")/lib.sh"
 
@@ -12,8 +12,9 @@ trap cleanup EXIT
 # The step records the command's own pid: a shell is free to exec the last
 # command of a -c string, so the command cannot be found by its arguments.
 cat >build.c <<EOS
-[[cccc::build]]
-int build_main(Builder *ctx) {
+#include <cccc/building.h>
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     RunCustom(ctx, "wedged", "sh -c 'echo \$\$ > $TMP/step.pid; exec sleep 600'");
     return BuildDefault(ctx);
 }
@@ -47,7 +48,7 @@ await() {
     return 1
 }
 
-./launch "$CCCC" --build build.c </dev/null >drv.txt 2>&1 &
+./launch "$CCCC" build build.c </dev/null >drv.txt 2>&1 &
 driver=$!
 
 await '[ -s "$TMP/step.pid" ]' || {

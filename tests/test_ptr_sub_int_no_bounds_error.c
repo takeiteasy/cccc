@@ -1,5 +1,5 @@
 // CCCC_FLAGS: -2
-// #982 (defect B): CHKB unconditionally added its scaled offset to the
+// CHKB unconditionally added its scaled offset to the
 // base pointer's own offset into its allocation -- correct for `p + n`,
 // but new_sub hands CHKB a *positive* scaled magnitude for `p - n` too, so
 // `p - n` was checked as `base_off + n` instead of `base_off - n`. Any
@@ -18,7 +18,7 @@ int main(void) {
         return 1;
     // Deliberately interior on both ends (not one-past-the-end) -- pointer
     // FORMATION landing exactly at the allocation's boundary is a separate,
-    // deliberately deferred issue (#982's defect C, a new follow-up
+    // deliberately deferred issue (defect C, a new follow-up
     // ticket), not what this test is about.
     char *q = p + 12;
     char *r = q - 8; // steps back to p+4, well inside the allocation

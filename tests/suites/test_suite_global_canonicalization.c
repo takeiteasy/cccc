@@ -1,5 +1,5 @@
 // CCCC_FLAGS: --testing
-// Consolidated suite: extern global redeclaration canonicalization (#957)
+// Consolidated suite: extern global redeclaration canonicalization
 // Source tests: test_global_canon_extern_then_define,
 // test_global_canon_define_then_extern,
 //   test_global_canon_tentative_then_init,
@@ -11,11 +11,12 @@
 // unit must canonicalize onto a single Obj (src/parse.c's global_variable(),
 // merge_global_decl()) so all references share one data-segment offset
 // (gen_addr bakes the offset in as an immediate -- see src/codegen.c).
-// Before #957 each redeclaration created its own Obj and only the first one
+// Before each redeclaration created its own Obj and only the first one
 // ever got initialized/used by codegen; a function compiled against an
 // earlier `extern` declaration read whichever value that Obj's slot
 // happened to hold (typically 0), regardless of a later definition.
 
+#include <cccc/testing.h>
 extern int canon_a;
 int use_canon_a_before_define(void) {
     return canon_a;

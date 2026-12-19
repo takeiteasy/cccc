@@ -1,5 +1,5 @@
 // CCCC_FLAGS: -3
-// Ticket #740: a local struct/union member access (t.a) always lowers
+// a local struct/union member access (t.a) always lowers
 // through gen_addr()+emit_load/emit_store, same as a genuine pointer
 // dereference, so CHKP3 used to run unconditionally on the computed
 // bp+offset address. dead()'s escaping local `s` gets an exact stack_ptr_epochs

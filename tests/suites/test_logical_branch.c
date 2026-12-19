@@ -3,6 +3,7 @@
 // &&, || and ! in a condition branch straight to the targets: every context
 // keeps the C short-circuit order and result.
 
+#include <cccc/testing.h>
 int calls;
 int order[16];
 int nord;
@@ -283,8 +284,8 @@ void test_pointer_operands(void) {
 
 [[cccc::test]]
 void test_wide_bitint_operands(void) {
-    unsigned _BitInt(200) big  = 1;
-    unsigned _BitInt(200) zero = 0;
+    unsigned _BitInt(120) big  = 1;
+    unsigned _BitInt(120) zero = 0;
     int hit                    = 0;
     if (big && !zero)
         hit |= 1;

@@ -26,6 +26,7 @@
 // CCCC_EXPECT_STDERR: expected return value = \(struct Bits\)\{\.a = -2, \.b = 9, \.c = 7\}, got \{\.a = -2, \.b = 8, \.c = 7\}
 // CCCC_EXPECT_STDERR: expected return value = \(struct Wide\)\{\.x = 1\.5, \.y = 3\}, got \{\.x = 2\.5, \.y = 3\}
 
+#include <cccc/testing.h>
 struct In {
     int  p;
     char c;

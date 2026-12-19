@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --dangling-pointers
+// CCCC_FLAGS: --safety=dangling
 // A live array reached through a pointer (alias, pointer walk, &buf[i] passed
 // to a callee, pointer held in a struct) is not reported as dangling when a
 // dead frame's escaping scalar tag sits inside it: forming the pointer makes

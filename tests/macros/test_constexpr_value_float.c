@@ -1,17 +1,18 @@
 // CCCC_FLAGS: --std=c23
-// Ticket #189: float constexpr variable readable from a macro.
+// float constexpr variable readable from a macro.
 
+#pragma cccc comptime include <cccc/reflection.h>
 constexpr double SCALE = 3.5;
 constexpr float  HALF  = 0.5f;
 
 [[cccc::comptime]]
 Node *get_scale(void) {
-    return GetConstexprValue("SCALE");
+    return ConstexprValue("SCALE");
 }
 
 [[cccc::comptime]]
 Node *get_half(void) {
-    return GetConstexprValue("HALF");
+    return ConstexprValue("HALF");
 }
 
 int main(void) {

@@ -4,6 +4,7 @@
 // copy propagation, dead definitions, redundant extensions) must compute what
 // the same code computes through variables.
 
+#include <cccc/testing.h>
 #include <limits.h>
 #include <setjmp.h>
 #include <stdint.h>

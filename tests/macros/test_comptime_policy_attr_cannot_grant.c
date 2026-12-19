@@ -2,6 +2,7 @@
 // CCCC_EXPECT_STDERR: --comptime-allow is only accepted on the command line
 // CCCC_FLAGS: --testing
 
+#include <cccc/testing.h>
 #include <stdio.h>
 
 [[cccc::test(flags = "--comptime-allow=fs")]]

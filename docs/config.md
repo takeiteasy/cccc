@@ -10,7 +10,7 @@ W = ["all", "error=format"]
 comptime-allow = ["fs"]
 ```
 
-Every top-level key is one option. `cccc prog.c` with the file above runs as `cccc --std=c17 -DDEBUG -DVERSION=3 -Wall -Werror=format --comptime-allow=fs prog.c`.
+Every top-level key is one option. `cccc run prog.c` with the file above runs as `cccc run --std=c17 -DDEBUG -DVERSION=3 -Wall -Werror=format --comptime-allow=fs prog.c`. The subcommand (`run`, `test`, `debug`, `build`, `repl`) stays first; the config options follow it.
 
 ## Where cccc looks
 
@@ -21,7 +21,7 @@ Every top-level key is one option. `cccc prog.c` with the file above runs as `cc
 
 The upward search stops after a directory that contains `.git`, and before your home directory. A project `.cccc.toml` that is a symlink or belongs to another user is ignored with a warning. Your user file may be a symlink (dotfile managers) or owned by someone else.
 
-Options apply in the order user, project, command line. A single-value option takes the last one given; a list option (`D`, `I`, `W`, `ffi-deny`, ...) collects all of them. `cccc --build` reads no config file: a build script is its own configuration.
+Options apply in the order user, project, command line. A single-value option takes the last one given; a list option (`D`, `I`, `W`, `ffi-deny`, ...) collects all of them. `cccc build` reads no config file: a build script is its own configuration.
 
 ## Syntax
 
@@ -29,33 +29,66 @@ Options apply in the order user, project, command line. A single-value option ta
 |---|---|
 | `key = "value"` | `--key=value`, or `-Kvalue` for a one-letter key |
 | `max-errors = 5` | an integer is passed as its decimal text |
-| `openmp = true` | a flag; `false` leaves it off |
+| `thread-safety = true` | a flag; `false` leaves it off. A `-f` flag is passed as `-fNAME` |
 | `D = ["A=1", "B(x,y)=2"]` | a list key takes an array, one option per item; `D` and `U` take function-like macros |
 | `D = "A=1"` | a list key also takes a single string |
-| `link-arg = ["-Wl,-rpath,x"]` | values are passed as written; commas and parentheses need no escaping |
+| `plugin-opt = ["k=a,b"]` | values are passed as written; commas and parentheses need no escaping |
 | `I = "include"` | a relative path is taken from the config file's directory, so it works from any subdirectory |
 | `# note` | comment |
 
-A key is any long option name, or a one-letter option such as `D`, `I`, `W`, `f`. List keys are `D`, `U`, `I`, `isystem`, `library`, `library-path`, `framework-path`, `iframework`, `W`, `f`, `comptime-allow`, `ffi-allow`, `ffi-deny`, `watch-path`, `watch-ignore`, `build-tool-allow`, `build-option` and `link-arg`. Any other key takes one value.
+A key is any long option name, a one-letter option such as `D`, `I`, `W`, or the name of a `-f` flag (`thread-safety = true` is `-fthread-safety`). List keys are `D`, `U`, `I`, `library`, `library-path`, `W`, `comptime-allow`, `ffi-allow`, `ffi-deny`, `watch-path`, `watch-ignore`, `plugin` and `plugin-opt`. Any other key takes one value.
 
-Relative values of `include`, `isystem`, `library-path`, `framework-path`, `iframework`, `out`, `deps-file`, `url-cache-dir`, `sysroot`, `build-out-dir` and `watch-path` are resolved against the file's directory; command-line paths stay relative to where you run cccc.
+Relative values of `include-path`, `library-path`, `out`, `deps-file`, `url-cache-dir` and `watch-path` are resolved against the file's directory; command-line paths stay relative to where you run cccc.
 
-Only strings, integers, booleans and arrays of strings are accepted. Tables (`[name]`, `a.b = 1`), floats, dates, a repeated key and control characters in any key or string are errors that name the file and line:[^1]
+Only strings, integers, booleans and arrays of strings are accepted. The one table is [`[commands]`](#project-commands); other tables (`[name]`, `a.b = 1`), floats, dates, a repeated key and control characters in any key or string are errors that name the file and line:[^1]
 
 ```
-error: /work/proj/.cccc.toml:2: 'repl' cannot be set in a config file
+error: /work/proj/.cccc.toml:2: unknown key 'repl'
 ```
+
+## Project commands
+
+A `[commands]` table names cccc command lines for the project:
+
+```toml
+[commands]
+bench = "run -2 bench.c -- 100"
+lib   = "-c --plugin=trace src/lib.c"
+```
+
+`cccc bench` runs `cccc run -2 bench.c -- 100`, with any further words appended. The value is split like a shell word list (spaces, `'...'`, `"..."`, backslash); nothing is expanded, so there is no `$`, glob or pipe. A command may start with a subcommand, as `bench` does, or be a plain compile. It cannot name another command or take a subcommand's name (`compile`, `run`, `debug`, `build`, `repl`), and `--no-config` and `cccc build` ignore commands.
+
+A project's commands are a [trust](#trust) grant, recorded as `commands.bench=run -2 bench.c -- 100`; an untrusted command is ignored with a warning and `cccc bench` then treats `bench` as a file. A command in the user config needs no grant, and a project command replaces a user command of the same name. `--show-config` lists each command.
+
+## Default command
+
+`command` sets what a bare `cccc file.c` means. It is `compile` unless a config says otherwise:
+
+```toml
+command = "run"        # cccc app.c now runs app.c on the VM
+```
+
+| Value | A bare `cccc file.c` |
+|---|---|
+| `compile` | builds an executable (the default) |
+| `run` | runs `main()` on the VM |
+| `debug` | runs under the debugger |
+
+A subcommand word overrides it (`cccc compile app.c` always builds), and so does a bare `--testing`, which runs the tests. `--no-config` ignores it. A project file's `command` is a [trust](#trust) grant, recorded as `command=run`, because it changes what `CC=cccc make` does; the user config needs none. `--show-config` prints it.
 
 ## Which options a config can set
 
 | Class | Options | Rule |
 |---|---|---|
-| Free | `std`, `D`, `U`, `I`, `isystem`, `W`, `f`, `O`, the safety and check flags, `ffi-deny`, `disable-ffi`, `sandbox`, `test-timeout`, `max-errors`, ... | always applied |
-| Trust | `comptime-allow`, `comptime-include-all`, `ffi-allow`, `asm-passthru`, `allow-url`, `library`, `library-path`, `framework-path`, `iframework`, `link-arg`, `out`, `deps-file`, `url-cache-dir`, `sysroot`, `use-system-headers`, `compile`, `build-cc`, `build-tool-allow`, `build-option`, `build-out-dir`, `build-cache`, `sandbox-read`, `sandbox-exec` | applied from the user file; from a project file only once approved |
+| Free | `std`, `D`, `U`, `I`, `W`, `thread-safety`, `ffi-deny`, `no-ffi`, `sandbox`, `test-timeout`, `max-errors`, ... | always applied |
+| Trust | `comptime-allow`, `ffi-allow`, `asm-passthru`, `allow-url`, `library`, `library-path`, `plugin`, `out`, `deps-file`, `url-cache-dir`, `assembly`, `sandbox-read`, `sandbox-exec` | applied from the user file; from a project file only once approved |
+| Trust key | `command` | the [default command](#default-command): applied from the user file; from a project file only once approved |
 | User config only | `trust-hash` | applied from the user file and the command line; an error in a project file |
-| Command line only | `help`, `version`, `repl`, `debug`, `build`, `test`, `watch`, `entry`, the dump modes (`ast`, `preprocess`, `json`, ...), `trust`, `untrust`, `show-config`, `no-config` | an error in a config |
+| Command line only | `help`, `version`, `watch`, `entry`, `emit`, `json`, `trust`, `untrust`, `show-config`, `no-config` | an error in a config |
 
 Trust options widen what runs on your machine or where cccc writes, so a cloned repository must not be able to switch them on by itself.
+
+The subcommands are not keys. A config file's VM-only options (`safety`, `vm-profile`, `trap-fp-divzero`, ...) apply under `cccc run`, `debug` and `--testing` and are skipped by a bare compile, so one `.cccc.toml` serves both; typed on the command line, the same option is an error on a bare compile ([cli.md](cli.md#vm-only-options)).
 
 ## Trust
 
@@ -81,7 +114,7 @@ warning: /work/proj/.cccc.toml: ignoring comptime-allow=fs (not trusted); run 'c
 | `cccc --trust=<file or dir>` | approve a specific file, or the `.cccc.toml` in a directory |
 | `cccc --untrust[=<file or dir>]` | remove the approval |
 
-The prompt reads the terminal, never standard input, so `cccc prog.c < data` keeps its input.
+The prompt reads the terminal, never standard input, so `cccc run prog.c < data` keeps its input.
 
 Parallel runs (`make -j`, a build driver) ask once. The first run prompts; runs started meanwhile wait, then use its answer, so a decline skips the grants everywhere without asking again.
 
@@ -136,11 +169,11 @@ comptime-allow = ["fs"]
 
 ```sh
 cccc --trust        # once per clone, after reading the file
-cccc prog.c         # comptime fopen/glob now work
+cccc run prog.c         # comptime fopen/glob now work
 ```
 
 See [comptime-policy.md](comptime-policy.md) for the capability classes.
 
-[^1]: TOML escapes such as `"\u001b"` are decoded before the control-character check, which also rejects DEL, NUL and the C1 range (`U+0080`–`U+009F`). A key or value that could rewrite the trust prompt or an error message never reaches the terminal. The parser is the vendored [tomlc17](https://github.com/cktan/tomlc17) in `src/tomlc17.c`.
+[^1]: TOML escapes such as `"\u001b"` are decoded before the control-character check, which also rejects DEL, NUL and the C1 range (`U+0080`–`U+009F`). A key or value that could rewrite the trust prompt or an error message never reaches the terminal. The parser is the vendored [tomlc17](https://github.com/cktan/tomlc17) in `src/cccc/tomlc17.c`.
 
 [^2]: A pin is one more line in the trusted list, `<path>` then a tab then `@sha256=<digest>`. The digest is taken from the same bytes cccc parses, so the file cannot change between the check and its use.

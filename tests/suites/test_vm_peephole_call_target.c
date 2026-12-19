@@ -1,6 +1,7 @@
 // CCCC_FLAGS: --testing
 // The register an indirect call jumps through is read by the call: the copy of
 // a promoted function pointer into it is not a dead definition.
+#include <cccc/testing.h>
 typedef int (*fn_t)(int);
 
 static int add_one(int x) {

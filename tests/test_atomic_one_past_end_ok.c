@@ -1,5 +1,5 @@
 // CCCC_FLAGS: -2
-// #985: positive control for the new atomic-op CHKD emissions -- an
+// positive control for the new atomic-op CHKD emissions -- an
 // in-bounds atomic access on the LAST valid element (p+3 of a 4-int
 // allocation), not p+0. p+0 would pass even if the access-size immediate
 // were mis-encoded too large (e.g. 8 instead of 4); p+3 makes

@@ -1,9 +1,10 @@
-// #1272: a @test function alongside main() with no --testing/--build flag.
-// The attribute-position scan auto-injects testing.h (Assert* + the
+// a [[cccc::test]] function alongside main with no --testing/cccc build
+// flag. The attribute-position scan auto-injects testing.h (Assert* + the
 // __builtin_assert_* runtime) so the file compiles, but the test itself is
-// never run -- only main() executes. Also exercised under -c=native by the
-// native sub-suite, proving the assert runtime is emitted (inert) and links.
+// never run -- only main() executes. Also exercised by the native sub-suite,
+// proving the test is left out of the native output and the program links.
 
+#include <cccc/testing.h>
 #include <stdio.h>
 
 int add(int a, int b) {
@@ -15,6 +16,6 @@ int main(void) {
     return 42;
 }
 
-@test void add_works(void) {
+[[cccc::test]] void add_works(void) {
     AssertEq(add(2, 3), 5);
 }

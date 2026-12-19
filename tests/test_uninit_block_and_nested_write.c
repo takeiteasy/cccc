@@ -1,6 +1,6 @@
-// CCCC_FLAGS: --safety=max
+// CCCC_FLAGS: -3
 // CCCC_REJECT_STDOUT: UNINITIALIZED VARIABLE READ
-// Two more shapes of the same #1008 class: a `__block` local written from
+// Two more shapes of the same class: a `__block` local written from
 // inside a block literal, and a plain local written from inside a nested
 // function -- both write through the static-link/block-box mechanism
 // rather than a syntactic `var = expr;` at the variable's own declaring

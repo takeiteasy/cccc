@@ -1,7 +1,7 @@
 // CCCC_FLAGS: -Wnonnull
 // CCCC_REJECT_STDERR: nonnull
 // Conservative design: a pointer that is only *maybe* null after a branch
-// must not warn -- only provably-null values do. See #679.
+// must not warn -- only provably-null values do. See.
 void foo(int *p) __attribute__((nonnull));
 void foo(int *p) {}
 int main(void) {

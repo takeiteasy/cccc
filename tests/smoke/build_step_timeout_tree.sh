@@ -10,22 +10,24 @@ cleanup() {
 trap cleanup EXIT
 
 cat >inner.c <<EOS
-[[cccc::build]]
-int build_main(Builder *ctx) {
+#include <cccc/building.h>
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     RunCustom(ctx, "inner", "sh -c 'echo \$\$ > $TMP/desc.pid; exec sleep 600'");
     return BuildDefault(ctx);
 }
 EOS
 cat >outer.c <<EOS
-[[cccc::build]]
-int build_main(Builder *ctx) {
-    BuildTarget *t = RunCustom(ctx, "outer", "$CCCC --build inner.c");
+#include <cccc/building.h>
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
+    BuildTarget *t = RunCustom(ctx, "outer", "$CCCC build inner.c");
     StepTimeout(t, 3);
     return BuildDefault(ctx);
 }
 EOS
 
-expect_fail "$CCCC" --build outer.c
+expect_fail "$CCCC" build outer.c
 grep -q "timed out" err.txt out.txt || fail "the step did not time out"
 DESC=$(cat desc.pid 2>/dev/null)
 [ -n "$DESC" ] || fail "the nested step never started"

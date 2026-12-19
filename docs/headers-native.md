@@ -1,6 +1,6 @@
 # Headers Under Native Output
 
-How `#include` behaves when `-c=native`, `-m` or `-c=generated` emit C for a host compiler.
+How `#include` behaves when a native build, `--emit=expanded` or `--emit=lowered` emit C for a host compiler.
 
 ## What gets replayed
 
@@ -8,24 +8,30 @@ CCCC re-emits the source's top-level `#include` lines into the generated C and f
 
 | Mode | Includes replayed from |
 |---|---|
-| `-c=native`, `-m` | Every input file |
-| `-c=generated` | The primary input only[^generated] |
+| a native build, `--emit=expanded` | Every input file |
+| `--emit=lowered` | The primary input only[^generated] |
 
 | Situation | Result |
 |---|---|
 | `#include` inside a function body | Stays in place; never hoisted to file scope |
-| User `-I`/`-isystem` directory that also holds CCCC's bundled headers | Demoted to `-idirafter`, so the host's real headers win |
+| User `-I` directory that holds CCCC's bundled headers | Left off the host compile line, so the host's real headers win |
 | `--std=` | Only probes the flag spelling; output is a fixed GNU C11 floor ([native.md](native.md)) |
 | Header reached through a chain of ordinary `#include`s | Treated as captured however long the chain |
 | `extern inline __attribute__((gnu_inline))` function called from a user header | Also gets a weak out-of-line definition |
 | Function an input declares before a replayed `#include`, called by that header's bodies | Prototyped ahead of the `#include` |
-| Header that uses the `@attribute` spelling, or includes `<cccc/derive.h>` or another CCCC-only header | Not replayed; its types and functions come from the generated C |
+| Header that includes a CCCC-only header or uses a comptime block | Not replayed; its types and functions come from the generated C |
 
-A comptime-generated declaration must use a type from a header that is captured into the output. `#include @shared` qualifies; `@comptime`, `@build` and `@test` do not, and `-c=generated` reports an error rather than write C nothing declares the type in. See [macros-global.md](macros-emit.md#what--cgenerated-captures).
+A comptime-generated declaration must use a type from a header that is captured into the output. An include in a `shared` block qualifies; one in a `comptime` block does not, and `--emit=lowered` reports an error rather than write C nothing declares the type in. See [macros-global.md](macros-emit.md#what---emitlowered-captures).
 
 ### Single-header libraries
 
 An included file that supplies function bodies (a `.c` amalgamation, or a header using an `#define FOO_IMPLEMENTATION` idiom) already provides them; nothing is serialized on top of the replayed `#include`. When several inputs include the same library, one line survives, placed so every input's configuration macro is in effect.[^impl]
+
+### Statics in a header
+
+Each input has its own copy of a header's `static` objects, as in the VM. The output keeps the replayed header's definition for one input and prints a renamed copy (`h__cccc_dup0`) for each other input, with the same initializer. A header `static` function that uses such an object, or has a `static` local, gets its own renamed copy per input too; one that uses no static state stays the single replayed copy.
+
+Two different headers that define a `static` of the same name can be included by different inputs. The output wraps the later header's replayed `#include` in `#define h h__cccc_dup0` and `#undef h`, so its definition takes the new name. A struct member, label or parameter of that name inside the header is renamed too, and a use of that member outside the header then fails in the host compiler.
 
 ## Headers that call back into your code
 
@@ -55,15 +61,26 @@ A URL `#include`/`#embed` needs a curl build ([install.md](install.md)) and `--a
 
 | Mode | What happens |
 |---|---|
-| `-c=native` | The cache directory is passed to the host compiler (`-idirafter`); a top-level URL include is rewritten to the cached absolute path |
-| `-m`, `-c=generated` | The output starts with a comment naming the `-idirafter <cache-dir>` flag to add |
+| a native build | The cache directory is passed to the host compiler (`-idirafter`); a top-level URL include is rewritten to the cached absolute path |
+| `--emit=expanded`, `--emit=lowered` | The output starts with a comment naming the `-idirafter <cache-dir>` flag to add |
 | `#embed` | Bytes are spliced in at parse time; the directive is dropped |
+
+A URL `#include` or `#embed` cannot be in an [emit block](macros-emit.md#emit-blocks).
 
 Saved output that includes a cached path only works while that cache entry exists, so it breaks across machines or after `--url-cache-clear`.
 
 ## Bundled headers
 
-`cccc/kernel.h` (see [kernels.md](kernels.md)) and `cccc/opencl.h` ([opencl.md](opencl.md)) resolve with no `-I`. `reflection.h`, `testing.h` and `building.h` are injected implicitly for comptime, test and build files; `#include <reflection.h>` in user code does not resolve, and the public spelling is `<cccc/reflection.h>`.
+cccc's own headers sit under `cccc/` and are included like any other header; a file includes the ones it uses.
 
-[^generated]: Other inputs under `-c=generated` are comptime-support modules whose runtime code never reaches the output. Route one directive with `@emit` or `@shared` to opt it in.
+| Header | For | Include with |
+|---|---|---|
+| `<cccc/reflection.h>` | comptime code (umbrella over the `<cccc/comptime/*.h>` parts) | `#include <cccc/reflection.h>` |
+| `<cccc/testing.h>` | `Assert*` macros | `#include <cccc/testing.h>` |
+| `<cccc/building.h>` | `Builder` and the build API | `#include <cccc/building.h>` |
+| `<cccc/driver.h>` | the driver API | `#include <cccc/driver.h>` |
+
+A header is read from disk (`-I`, then `./include`) and otherwise from the binary itself, so a copied `cccc` works anywhere. Editing a header on disk takes effect without a rebuild. A plain `#include <cccc/reflection.h>` outside comptime is an error, because its builtins only run at compile time. Macros from a source file never expand inside these headers.
+
+[^generated]: Other inputs under `--emit=lowered` are comptime-support modules whose runtime code never reaches the output. Put a directive in an emit block, or an include in a `shared` block, to opt it in.
 [^impl]: Details, and the host-layout rule for self-hosting: [native-impl.md](native-impl.md#replayed-includes).

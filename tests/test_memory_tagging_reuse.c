@@ -1,5 +1,5 @@
 // CCCC_NATIVE_SKIP: VM-only safety check
-// EXPECT_RUNTIME_ERROR CCCC_FLAGS: --memory-tagging
+// EXPECT_RUNTIME_ERROR CCCC_FLAGS: --safety=tagging
 // Test temporal memory tagging with explicit memory reuse: a stale pointer
 // into a freed-and-reallocated struct carries the old generation tag, so
 // dereferencing it after reuse is a temporal safety violation.
@@ -35,6 +35,6 @@ int main() {
     // N+1
     int bad_value = stale->value;
 
-    // unreachable: --memory-tagging aborts on the read above
+    // unreachable: --safety=tagging aborts on the read above
     return bad_value;
 }

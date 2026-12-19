@@ -1,11 +1,12 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 //
 // WriteFile: write a string to a file, creating parent directories as needed.
 
+#include <cccc/building.h>
 #include <string.h>
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     const char *tmp      = "/tmp/cccc_write_file_test_559/hello.txt";
     const char *expected = "hello from WriteFile";
 

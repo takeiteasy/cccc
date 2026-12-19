@@ -4,7 +4,7 @@
 // implementation of the conversions specified by C11/C23
 // (d i u o x X b B f e g a F E G A s c [ p n %), used by all scanf-family
 // wrappers so behavior is identical across fscanf/sscanf/scanf and their
-// v-variants. See #394.
+// v-variants. See.
 //
 // Known limitations (acceptable for this ticket's scope):
 //  - %ls/%lc/%l[ (wide-character variants) are treated like their narrow
@@ -81,13 +81,6 @@ enum {
     LEN_z,
     LEN_t,
     LEN_L,
-    // #829: _Decimal32/64/128 length modifiers (%Hf/%Df/%DDf), destination
-    // is a _Decimal32/64/128* rather than a float/double/long double*, so
-    // these are handled by their own branch in the 'f'/'e'/'g'/'a' case
-    // below (cccc_dec_from_string), not by store_float.
-    LEN_H,
-    LEN_D,
-    LEN_DD,
 };
 
 static void store_int(void *ptr, int lenmod, unsigned long long val) {
@@ -105,7 +98,7 @@ static void store_int(void *ptr, int lenmod, unsigned long long val) {
             *(unsigned long long *)ptr = (unsigned long long)val;
             break;
         case LEN_L:
-            // #1228: `%Ld`/`%Li`/`%Lu`/`%Lx` is the pre-C99 GNU spelling of
+            // `%Ld`/`%Li`/`%Lu`/`%Lx` is the pre-C99 GNU spelling of
             // `ll` on an integer conversion -- glibc's scanf writes a
             // `long long` here, so match it rather than falling to the
             // 4-byte default below.
@@ -128,9 +121,9 @@ static void store_int(void *ptr, int lenmod, unsigned long long val) {
 
 static void store_float(void *ptr, int lenmod, long double val) {
     if (lenmod == LEN_L)
-        // #1180: the guest's `long double` object is an 8-byte flat double
+        // the guest's `long double` object is an 8-byte flat double
         // (the VM reads it back with a plain FLDR; CCCC models long double
-        // arithmetic at double precision, #491). Storing a host `long
+        // arithmetic at double precision). Storing a host `long
         // double` here -- 80-bit x87 on Linux/x86-64, binary128 on
         // Linux/aarch64 -- would write a representation the VM cannot read.
         *(double *)ptr = (double)val;
@@ -260,15 +253,7 @@ static int scan_uint_value(ScanSource *src, int base, int width,
 // Floating-point conversion (f e g a F E G A)
 // ---------------------------------------------------------------------
 
-// `raw_out`/`raw_cap`, if raw_out is non-NULL, receive a copy of the exact
-// numeric token text (sign, digits, '.', exponent, or an inf/nan spelling)
-// alongside the strtold'd *out -- used by the %Hf/%Df/%DDf decimal path
-// (#829) so BID can parse the token directly via cccc_dec_from_string
-// instead of round-tripping through long double, which would round a value
-// like 0.1 to its nearest *binary* approximation before it ever reaches the
-// correctly-rounded decimal parser.
-static int scan_float_value_raw(ScanSource *src, int width, long double *out,
-                                char *raw_out, size_t raw_cap) {
+static int scan_float_value(ScanSource *src, int width, long double *out) {
     skip_ws_input(src);
 
     int  max = width > 0 ? width : INT_MAX;
@@ -331,8 +316,6 @@ static int scan_float_value_raw(ScanSource *src, int width, long double *out,
                 }
                 buf[n] = 0;
                 *out   = strtold(buf, NULL);
-                if (raw_out)
-                    snprintf(raw_out, raw_cap, "%s", buf);
                 return SCAN_OK;
             }
             // not a match: push back everything peeked, in reverse order
@@ -419,13 +402,7 @@ static int scan_float_value_raw(ScanSource *src, int width, long double *out,
 
     buf[n] = 0;
     *out   = strtold(buf, NULL);
-    if (raw_out)
-        snprintf(raw_out, raw_cap, "%s", buf);
     return SCAN_OK;
-}
-
-static int scan_float_value(ScanSource *src, int width, long double *out) {
-    return scan_float_value_raw(src, width, out, NULL, 0);
 }
 
 // ---------------------------------------------------------------------
@@ -550,18 +527,6 @@ static int cccc_vscan(ScanSource *src, const char *fmt, va_list ap) {
                 lenmod = LEN_L;
                 f++;
                 break;
-            case 'H':
-                lenmod = LEN_H;
-                f++;
-                break;
-            case 'D':
-                f++;
-                if (*f == 'D') {
-                    lenmod = LEN_DD;
-                    f++;
-                } else
-                    lenmod = LEN_D;
-                break;
             default:
                 break;
         }
@@ -622,32 +587,6 @@ static int cccc_vscan(ScanSource *src, const char *fmt, va_list ap) {
             case 'E':
             case 'G':
             case 'A': {
-                if (lenmod == LEN_H || lenmod == LEN_D || lenmod == LEN_DD) {
-                    // #829: decimal destination -- scan the raw token text and
-                    // hand it to BID directly (cccc_dec_from_string) rather
-                    // than going through long double, so the result is
-                    // correctly rounded per IEEE 754-2008 rather than
-                    // double-rounded through a binary intermediate.
-                    long double val;
-                    char        raw[256];
-                    int         r =
-                        scan_float_value_raw(src, width, &val, raw, sizeof raw);
-                    if (r == SCAN_EOF)
-                        goto eof_before;
-                    if (r == SCAN_NOMATCH)
-                        goto nomatch;
-                    if (!suppress) {
-                        int w = (lenmod == LEN_H)   ? 0
-                                : (lenmod == LEN_D) ? 1
-                                                    : 2;
-                        if (cccc_dec_from_string(w, va_arg(ap, void *), raw,
-                                                 CCCC_DEC_ENV_DYNAMIC))
-                            result++;
-                        else
-                            goto nomatch; // CCCC_HAS_DECIMAL not built in
-                    }
-                    break;
-                }
                 long double val;
                 int         r = scan_float_value(src, width, &val);
                 if (r == SCAN_EOF)
@@ -850,7 +789,7 @@ int cccc_sscanf(const char *str, const char *fmt, ...) {
 
 // V* variant wrappers — extract pointer args from cccc's va_list and
 // re-dispatch via ffi_prep_cif_var to the matching non-v* variadic function.
-// All scanf variadic args are output pointers (CCCC_VAARG_INT). (#407)
+// All scanf variadic args are output pointers (CCCC_VAARG_INT).
 #include "va_ffi_helper.h"
 
 long long wrap_cccc_vscanf(const char *fmt, long long va_ptr) {

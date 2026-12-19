@@ -1,4 +1,5 @@
 // NULL strings, literals in templates and ordinary tails are accepted.
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *probe(void) {
     int64_t     v        = 0;

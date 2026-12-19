@@ -2,6 +2,7 @@
 // CCCC_FLAGS: --testing
 // CCCC_EXPECT_STDERR: 'Nope' is not a typedef name
 
+#include <cccc/testing.h>
 typedef struct {
     int x;
 } P;

@@ -1,6 +1,7 @@
 // EXPECT_COMPILE_ERROR
-// Ticket #284: string vararg access is bounds checked.
+// string vararg access is bounds checked.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void bad_str(...) {
     VarargStrAt(VarargCount());

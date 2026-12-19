@@ -1,6 +1,7 @@
-// Ticket #188: multiple comptime variables of different types, declared in any
+// multiple comptime variables of different types, declared in any
 // order relative to macros that use them.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 int base = 20;
 

@@ -1,12 +1,13 @@
-// CCCC_FLAGS: --build --build-option=foo=bar --build-option=baz=1 --build-option=empty=
+// CCCC_FLAGS: build --option=foo=bar --option=baz=1 --option=empty=
 //
 // GetBuildOption / HaveBuildOption: query Zig-style typed build options
-// passed via --build-option=key=value on the CLI.
+// passed via --opt=key=value on the CLI.
 
+#include <cccc/building.h>
 #include <string.h>
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     // Known key → value
     const char *foo = GetBuildOption(ctx, "foo");
     if (!foo || strcmp(foo, "bar") != 0)

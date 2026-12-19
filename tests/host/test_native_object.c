@@ -17,7 +17,7 @@
  along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-// End-to-end test of `-c=object`: a main-less file compiles to an object that
+// End-to-end test of `-c`: a main-less file compiles to an object that
 // the host cc links into a program. The binary is $CCCC_BIN, else build/cccc,
 // else ./cccc; the test is skipped when none exists.
 
@@ -79,9 +79,9 @@ int main(void) {
                "int helper(void);\nint main(void) { return helper(); }\n");
 
     int failed = 0;
-    if (run("%s -c=object %s/helper.c -o %s/named.o >/dev/null 2>&1", cccc,
+    if (run("%s -c %s/helper.c -o %s/named.o >/dev/null 2>&1", cccc,
             root, root) != 0) {
-        fprintf(stderr, "FAIL: -c=object with -o failed\n");
+        fprintf(stderr, "FAIL: -c with -o failed\n");
         failed = 1;
     } else if (run("cc %s/main.c %s/named.o -o %s/app >/dev/null 2>&1", root,
                    root, root) != 0 ||
@@ -92,7 +92,7 @@ int main(void) {
     }
 
     // No -o: the object is named after the input, in the current directory.
-    if (!failed && (run("cd %s && %s -c=object helper.c >/dev/null 2>&1", root,
+    if (!failed && (run("cd %s && %s -c helper.c >/dev/null 2>&1", root,
                         cccc) != 0 ||
                     run("test -s %s/helper.o", root) != 0)) {
         fprintf(stderr, "FAIL: default output name was not helper.o\n");
@@ -100,7 +100,7 @@ int main(void) {
     }
 
     // Several inputs need an explicit -o.
-    if (!failed && run("%s -c=object %s/helper.c %s/main.c >/dev/null 2>&1",
+    if (!failed && run("%s -c %s/helper.c %s/main.c >/dev/null 2>&1",
                        cccc, root, root) == 0) {
         fprintf(stderr, "FAIL: several inputs without -o were accepted\n");
         failed = 1;
@@ -115,7 +115,7 @@ int main(void) {
         snprintf(path, sizeof path, "%s/main2.c", root);
         write_file(path,
                    "int call(void);\nint main(void) { return call(); }\n");
-        if (run("%s -c=object %s/table.c -o %s/table.o >/dev/null 2>&1", cccc,
+        if (run("%s -c %s/table.c -o %s/table.o >/dev/null 2>&1", cccc,
                 root, root) != 0 ||
             run("cc %s/main2.c %s/table.o %s/named.o -o %s/app2 >/dev/null "
                 "2>&1",

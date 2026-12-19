@@ -1,4 +1,4 @@
-// Test ticket #51: __builtin_ast_while / __builtin_ast_for /
+// __builtin_ast_while / __builtin_ast_for /
 // __builtin_ast_do_while — execution. Generates real functions containing loops
 // via __builtin_ast_function + set_body, then calls those functions and checks
 // the output values.
@@ -8,6 +8,7 @@
 // here.
 
 // ---- Globals modified by the generated loops ----
+#pragma cccc comptime include <cccc/reflection.h>
 int g_while_result;
 int g_for_result;
 int g_do_result;

@@ -1,4 +1,5 @@
 // A copied cleanup variable runs its handler once per copy.
+#pragma cccc comptime include <cccc/reflection.h>
 int cnt;
 void release(int *p) {
     (void)p;

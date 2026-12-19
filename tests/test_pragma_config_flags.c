@@ -3,12 +3,12 @@
 // CCCC_EXPECT_STDERR: INTEGER OVERFLOW
 // A bare key in #pragma cccc config(...) is shorthand for "key = true"
 
-#pragma cccc config(overflow_checks)
+#pragma cccc config(overflow)
 
 #include "limits.h"
 
 int main() {
     long long x      = LLONG_MAX;
-    long long result = x + 1; // overflow, caught by config(overflow_checks)
+    long long result = x + 1; // overflow, caught by config(overflow)
     return 42;
 }

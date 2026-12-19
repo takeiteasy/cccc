@@ -1,11 +1,12 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 //
-// #569: SetCwd / GetCwd build API helpers.
+// SetCwd / GetCwd build API helpers.
 
+#include <cccc/building.h>
 #include <string.h>
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     // GetCwd returns a non-NULL string.
     const char *orig = GetCwd(ctx);
     if (!orig || orig[0] == '\0')

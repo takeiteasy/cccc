@@ -1,6 +1,6 @@
-// CCCC_FLAGS: --asm-passthru
+// CCCC_FLAGS: -fasm-passthru
 //
-// A VLA element is an addressable asm memory operand under --asm-passthru.
+// A VLA element is an addressable asm memory operand under -fasm-passthru.
 
 #if defined(__aarch64__)
 #define LOADW "ldr %w0, %1"

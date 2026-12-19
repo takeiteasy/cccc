@@ -1,6 +1,6 @@
 // CCCC_NATIVE_SKIP: VM-only safety check
 // EXPECT_RUNTIME_ERROR CCCC_FLAGS: -2
-// #983: struct assignment lowers straight to an MCPY, bypassing
+// struct assignment lowers straight to an MCPY, bypassing
 // emit_load_ex/emit_store_ex entirely (see the ND_ASSIGN struct/union arm
 // in codegen.c) -- so it needs its own CHKD pair, not just the scalar
 // load/store sites. A struct pointer formed one past the end of its array

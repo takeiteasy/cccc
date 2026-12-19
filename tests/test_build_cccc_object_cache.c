@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --build --build-cache=build/test_cccc_object_cache_cache --build-out-dir=build/test_cccc_object_cache_out
+// CCCC_FLAGS: build --cache=build/test_cccc_object_cache_cache --out-dir=build/test_cccc_object_cache_out
 // CCCC_EXPECT_STDOUT: \(up to date\) cccc_obj_cache_sum
 // CCCC_EXPECT_STDOUT: \(up to date\) cccc_obj_cache_app
 // CCCC_EXPECT_STDOUT: cccc_object_cache_ok
@@ -7,11 +7,12 @@
 // unchanged second Build() is up to date, and editing the object's source
 // rebuilds the object and relinks the consumer.
 
+#include <cccc/building.h>
 #include <stdio.h>
 #include <string.h>
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     const char *src = "build/test_cccc_object_cache_src/val.c";
     WriteFile(ctx, src, "int val(void) { return 1; }\n");
     WriteFile(ctx, "build/test_cccc_object_cache_src/main.c",

@@ -2,6 +2,7 @@
 // This intentionally omits <reflection.h>; pragma macro compilation includes it
 // privately.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *forward_add_two(Node *x) {
     return add_two_later(x);

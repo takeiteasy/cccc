@@ -54,9 +54,6 @@ extern size_t strcspn(const char *s, const char *reject);
 extern size_t strxfrm(char *dest, const char *src, size_t n);
 extern int strcoll(const char *s1, const char *s2);
 extern char *strerror(int errnum);
-/* strsignal: printable description of a signal number, pointer into static
-   storage (like strerror). POSIX.1-2008; present on both Darwin and glibc. */
-extern char *strsignal(int sig);
 
 /* extern char* strcpy_s(char *dest, size_t destsz, const char *src); */
 /* extern char* strncpy_s(char *dest, size_t destsz, const char *src, size_t n);
@@ -68,10 +65,6 @@ extern char *strdup(const char *s);
 extern char *strndup(const char *s, size_t n);
 /* extern size_t strnlen_s(const char *s, size_t maxsize); */
 extern char *strtok(char *restrict str, const char *restrict delim);
-/* strtok_r: POSIX re-entrant strtok, caller-owned saveptr. Present on both
-   Darwin and glibc. */
-extern char *strtok_r(char *restrict str, const char *restrict delim,
-                      char **restrict saveptr);
 /* extern char* strtok_s(char *str, const char *delim, char **context); */
 extern void *memset_explicit(void *s, int c, size_t n);
 /* extern int memset_s(void *s, size_t smax, int c, size_t n); */
@@ -80,14 +73,6 @@ extern void *memset_explicit(void *s, int c, size_t n);
 /* extern void* memmove_s(void *dest, size_t destsz, const void *src, size_t n);
  */
 extern void *memccpy(void *dest, const void *src, int c, size_t n);
-/* BSD strlcpy/strlcat: Darwin and glibc >= 2.38 natively, older glibc via a
-   VM fallback with the same semantics. */
-extern size_t strlcpy(char *restrict dst, const char *restrict src, size_t n);
-extern size_t strlcat(char *restrict dst, const char *restrict src, size_t n);
-#ifdef __linux__
-/* glibc-only; Darwin has memset_explicit (C23). */
-extern void explicit_bzero(void *s, size_t n);
-#endif
 /* extern int strerror_s(char *buf, size_t bufsz, int errnum); */
 /* extern size_t strerrorlen_s(int errnum); */
 

@@ -2,6 +2,7 @@
 // CCCC_NATIVE_SKIP: negative (error=) tests
 // Uses of a _Float16 that C does not allow.
 
+#include <cccc/testing.h>
 #include <stdarg.h>
 
 _Float16 global_h;

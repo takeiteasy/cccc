@@ -1,7 +1,7 @@
 // CCCC_FLAGS: -Wnonnull
 // CCCC_REJECT_STDERR: nonnull
 // A statically-dead branch must not trigger a flow-sensitive nonnull
-// warning -- see #679.
+// warning -- see.
 void foo(int *p) __attribute__((nonnull));
 void foo(int *p) {}
 int main(void) {

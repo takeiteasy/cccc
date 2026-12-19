@@ -8,7 +8,7 @@
 //
 // Not a tail call (main calls touch via `int r = touch(p); return r;`,
 // not `return touch(p);`): a tail call combined with a nested call before
-// the UAF access hits an unrelated host-crash bug (#756) that would mask
+// the UAF access hits an unrelated host-crash bug that would mask
 // the safety check this test is for.
 #include <stdlib.h>
 

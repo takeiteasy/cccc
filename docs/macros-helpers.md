@@ -4,19 +4,20 @@ Helper functions and comptime blocks. Routing headers and mode-conditional direc
 
 ## Helpers
 
-Every `@comptime` function is callable from user code; a plain helper used only by other comptime functions takes the same attribute. All of them compile together, so they can call each other whatever the order. `__attribute__((comptime))` is the GNU spelling.
+Every `[[cccc::comptime]]` function is callable from user code; a plain helper used only by other comptime functions takes the same attribute. All of them compile together, so they can call each other whatever the order.[^inline-type] `__attribute__((comptime))` is the GNU spelling.
 
 ```c
-@comptime int plus_one(int n) { return n + 1; }
+#include <cccc/reflection.h>
+[[cccc::comptime]] int plus_one(int n) { return n + 1; }
 
-@comptime Node *make_value(void) {
+[[cccc::comptime]] Node *make_value(void) {
     return MakeIntLiteral(plus_one(41));
 }
 
 int main(void) { return make_value(); }
 ```
 
-The old `[[cccc::macro]]`, `__attribute__((macro))` and `@macro` are errors that point to `comptime`.
+The old `[[cccc::macro]]` and `__attribute__((macro))` are errors that point to `comptime`.
 
 ## Comptime blocks
 
@@ -24,13 +25,10 @@ The old `[[cccc::macro]]`, `__attribute__((macro))` and `@macro` are errors that
 
 ```c
 #pragma cccc comptime begin
-#include <glob.h>              // comptime-only inside the block
-int glob_count(const char *pat, int flags) {
-    glob_t g;
-    glob(pat, flags, NULL, &g);
-    int n = (int)g.gl_pathc;
-    globfree(&g);
-    return n;
+#include <locale.h>            // comptime-only inside the block
+int point_width(void) {
+    struct lconv *lc = localeconv();
+    return (int)__builtin_strlen(lc->decimal_point);
 }
 int helper = 7;                // a comptime variable
 #pragma cccc comptime end
@@ -38,18 +36,19 @@ int helper = 7;                // a comptime variable
 int main(void) { ... }         // back to runtime code
 ```
 
-The `glob` call reads the filesystem, so it needs `--comptime-allow=fs` ([comptime-policy.md](comptime-policy.md)).
+Calls that touch files, processes or the environment need a `--comptime-allow` class ([comptime-policy.md](comptime-policy.md)).
 
 | Inside a block | Treated as |
 |---|---|
 | Function definitions | `[[cccc::comptime]]` |
-| Variable and struct declarations | Comptime variables |
+| Variable declarations | Comptime variables |
+| Type definitions, typedefs and `static_assert` | Runtime code[^block-runtime] |
 | `#include` | Comptime-only, invisible to runtime code |
-| Directives marked `@emit` | Copied to generated output |
-| `#pragma cccc emit begin ... end` | A runtime escape sub-block; several allowed ([macros-emit.md](macros-emit.md#emit-blocks)) |
+| Directives in an emit block | Copied to generated output |
+| `#pragma cccc emit begin ... end` | A runtime escape block, at file scope or inside a comptime block ([macros-emit.md](macros-emit.md#emit-blocks)) |
 | Explicit `[[cccc::comptime]]` | Respected; explicit attributes win |
 
-Comptime and emit contexts may alternate, but a second `comptime begin` inside a comptime context (or `emit begin` inside emit) is an error, and an emit context needs an enclosing comptime one.
+Comptime and emit contexts may alternate, but a second `comptime begin` inside a comptime context (or `emit begin` inside emit) is an error.
 
 ### Bare form
 
@@ -57,16 +56,19 @@ Omit `begin` to make everything from the pragma to the end of the file comptime.
 
 ```c
 #include <stdio.h>
-#include [[cccc::comptime]] <glob.h>
+#pragma cccc comptime include <locale.h>
 
 #pragma cccc comptime       // comptime from here to EOF
 
-int glob_count(const char *pat, int flags) { ... }
+int point_width(void) { ... }
 int scale = 3;
 
-glob_count("include/*.h", 0);   // file-scope macro call
+point_width();                 // file-scope macro call
 ```
 
 ### Headers
 
 A `comptime begin` in a header with no `end` is closed when the header ends and reports `-Wcomptime-block-leak`. The bare form never does.
+
+[^inline-type]: A function whose return type defines a struct, union or enum (`struct S { int x; } f(void)`) is visible only after its definition, as in C.
+[^block-runtime]: These cannot name what only comptime code sees, such as a header the block includes or a comptime variable.

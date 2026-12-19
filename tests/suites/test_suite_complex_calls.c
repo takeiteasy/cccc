@@ -2,6 +2,7 @@
 // Complex values as call arguments and results, the C99 complex math
 // functions, and the complex arms of <tgmath.h>.
 
+#include <cccc/testing.h>
 #include <complex.h>
 #include <stdarg.h>
 #include <tgmath.h>

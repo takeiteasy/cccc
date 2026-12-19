@@ -2,11 +2,11 @@
 // `T (*)[N]`, not `T *`.
 // Expected return: 42
 //
-// #975: add_type()'s ND_ADDR case used to special-case TY_ARRAY, decaying
+// add_type's ND_ADDR case used to special-case TY_ARRAY, decaying
 // `&a` to `pointer_to(ty->base)` (element-pointer-typed, chibicc legacy) --
 // non-standard: real gcc/clang give `&a` type `int (*)[N]`, so `&a + 1`
 // strides the whole array, not one element. This mirrors the TY_VLA shape
-// #973 already established for `&v` on a variable-length array. Only the
+// already established for `&v` on a variable-length array. Only the
 // static *type* changed here; array-to-pointer decay (a bare array name
 // used as a value) is untouched -- see the ND_VAR case in codegen.c, not
 // this ND_ADDR case.

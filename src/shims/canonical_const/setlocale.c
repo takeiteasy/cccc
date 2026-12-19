@@ -12,8 +12,6 @@ static int __cccc_native_guest_to_host_lc(int guest_category) {
             return LC_NUMERIC;
         case 5:
             return LC_TIME;
-        case 6:
-            return LC_MESSAGES;
         default:
             return guest_category;
     }

@@ -2,6 +2,7 @@
 // Consolidated suite: expressions yield unqualified rvalue types, and
 // source-level comma / call results are not assignable.
 
+#include <cccc/testing.h>
 #pragma cccc suite begin "rvalue_qualifiers"
 
 typedef const int cint;

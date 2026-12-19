@@ -1,0 +1,107 @@
+# Typed passes
+
+A pass is a comptime function that runs after the whole unit is parsed and its comptime calls are expanded. A function pass rewrites the checked body of each function; a unit pass sees the whole program and can add functions.
+
+```c
+[[cccc::comptime]] Node *trace_pass(Obj *fn) {
+    if (strcmp(ObjName(fn), "work") != 0)
+        return NULL;                        // keep the body
+    return Quote("{ puts(\"enter\"); $1; }", FnBody(fn));
+}
+[[cccc::comptime]] void install(void) {
+    RegisterPass(PASS_FUNCTION, __cccc_reflect(trace_pass));
+}
+install();
+
+int work(void) { return 42; }
+```
+
+## Registering
+
+`RegisterPass(kind, pass)` takes `PASS_FUNCTION` or `PASS_UNIT` and a comptime function. Call it from a file-scope comptime call, as above, or from an attribute handler. Registering a function that is not comptime, an unknown kind or the same function twice for one kind is an error.
+
+## Function passes
+
+`Node *pass(Obj *fn)` runs once for every function that has a body.
+
+| Result | Effect |
+|---|---|
+| `NULL` | The body stays |
+| A statement or block | Becomes the body of `fn` |
+| An expression | Error |
+
+The new body is typed, its spliced labels are bound and its address-taken locals are marked, as for a parsed body. Locals the pass creates (`MakeLocalVarUnique`, a `Quote()` with declarations) belong to `fn`.
+
+Passes run in registration order, so a later pass sees what an earlier one returned. The tree a pass reads is the one [walking function bodies](macros-ast-walk.md) describes, with comptime calls already expanded. Embed the old body with `$1;` and `FnBody(fn)`.
+
+## Unit passes
+
+`void pass(void)` runs once, after every function pass. It reads the program with `GlobalCount()` and `GlobalAt(i)` and can generate functions and globals with the [builders](macros-builders.md).
+
+```c
+[[cccc::comptime]] void count_pass(void) {
+    int n = 0;
+    for (int i = 0; i < GlobalCount(); i++)
+        if (ObjIsDefinition(GlobalAt(i)))
+            n++;
+    Obj *fn = MakeFunction("function_count", GetType("int"));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(n)));
+    PublishNode(fn);
+}
+```
+
+Declare a generated function in the source so earlier code can call it (`int function_count(void);`).
+
+## Editing a body in place
+
+A function pass can change the body it reads instead of building a new one, then return `NULL`. The setters write one field of a node:
+
+| Setter | Writes |
+|---|---|
+| `NodeSetLhs`, `NodeSetRhs` | An operand |
+| `NodeSetCond`, `NodeSetThen`, `NodeSetElse`, `NodeSetInit`, `NodeSetInc` | A control-flow part; `NodeSetElse`, `NodeSetInit` and `NodeSetInc` take `NULL` to remove it |
+| `NodeSetBody` | The statement list of a block |
+| `NodeSetNext` | The node after this one in its list |
+| `CallSetArg(call, i, arg)` | An argument, checked and converted against the parameter as in a written call |
+| `ReplaceNode(old, new)` | Overwrites `old` with a copy of `new`, so every reference sees it |
+
+```c
+[[cccc::comptime]] Node *bump(Obj *fn) {
+    Node *ret = BlockAt(FnBody(fn), 0);
+    NodeSetRhs(StripImplicit(NodeLhs(ret)), MakeIntLiteral(41));
+    return NULL;
+}
+```
+
+After the pass the body is typed, its labels are bound and its address-taken locals are marked, as for a returned body. Types above a changed node are not recomputed, so replace a node with one of the same type. A new node that contains the node it goes into is an error; embed `CopyNode(old)` instead.
+
+## What passes see
+
+| Case | Result |
+|---|---|
+| Functions a pass generates | Join the program; function passes do not run on them |
+| `--emit=expanded`, `--emit=lowered`, a native build | The rewritten bodies are what is lowered |
+| Comptime functions | Not part of the program, so passes do not see them |
+| `GlobalCount()`, `GlobalAt(i)` | List the program's globals, not the compiler's string-literal globals (`.L..N`) |
+
+## Plugins
+
+`--plugin=NAME` loads a file of passes and attribute handlers into any compile, so a library ships a pass without the program naming it. A path is used as given; a bare name is the first `NAME.c` in the `-I` directories. The file compiles with the inputs, takes no part in naming the output and adds no code to the program.
+
+```sh
+cccc run --plugin=answer_pass prog.c
+cccc -Ilibs --plugin=trace --plugin-opt=level=2 prog.c
+```
+
+`--plugin-opt=key=value` repeats; `PluginOption("key")` returns the last value given for the key, or `NULL`:
+
+```c
+[[cccc::comptime]] Node *trace_pass(Obj *fn) {
+    const char *level = PluginOption("level");
+    if (!level)
+        return NULL;
+    // ...
+}
+```
+
+`plugin` is a [trust option](config.md#trust) because it runs code; `plugin-opt` is free. A plugin is the command-line form of [`UnitAddPassSource`](driver.md#units).

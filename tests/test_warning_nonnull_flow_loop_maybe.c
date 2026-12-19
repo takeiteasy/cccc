@@ -1,6 +1,6 @@
 // CCCC_FLAGS: -Wnonnull -Wmaybe-nonnull
 // CCCC_EXPECT_STDERR: may be null
-// #689: a maybe-null pattern inside a `for` loop's body now warns under
+// a maybe-null pattern inside a `for` loop's body now warns under
 // -Wmaybe-nonnull -- this is the ticket's own example.
 void foo(int *p) __attribute__((nonnull));
 void foo(int *p) {}

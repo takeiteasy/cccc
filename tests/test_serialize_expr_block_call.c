@@ -1,8 +1,8 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: __cccc_blk->__invoke\)\(__cccc_blk, 21\)
 // CCCC_REJECT_STDOUT: unsupported expr kind
 //
-// #965: ND_BLOCK_CALL (50) had no serializer case at all -- invoking a
+// ND_BLOCK_CALL (50) had no serializer case at all -- invoking a
 // block printed `/* unsupported expr kind 50 */` where the call belonged.
 // Lowered to a GNU statement expression: the descriptor is evaluated once
 // into a local, cast to a function pointer built from the block's own

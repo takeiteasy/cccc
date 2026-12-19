@@ -8,6 +8,7 @@
 // test_switch_codegen_optimized, test_switch_debug, test_switch_dense_100,
 // test_switch_edge, test_switch_minimal, test_switch_nobreak
 
+#include <cccc/testing.h>
 #include <stdio.h>
 #include <string.h>
 #include <setjmp.h>
@@ -131,21 +132,6 @@ static int     _ex_code;
 #define CATCH(e) else if (_ex_code == (e))
 #define THROW(e) longjmp(_ex_buf, (e))
 
-// sigsetjmp/siglongjmp: on the VM these alias the plain SETJMP/LONGJMP
-// opcodes and the savemask argument is evaluated for side effects only.
-static sigjmp_buf _sig_buf;
-static int        _sig_code;
-static int        _sig_savemask_calls;
-
-static int _sig_savemask(void) {
-    _sig_savemask_calls++;
-    return 0;
-}
-
-#define SIG_TRY if ((_sig_code = sigsetjmp(_sig_buf, _sig_savemask())) == 0)
-#define SIG_CATCH(e) else if (_sig_code == (e))
-#define SIG_THROW(e) siglongjmp(_sig_buf, (e))
-
 // [from test_edge_url_as_label_comment]
 // Tests: a URL literal in function body parses as a valid C statement —
 // "https:" is a goto label, "//git.sr.ht/..." is a C99 line comment.
@@ -222,7 +208,7 @@ skip_all:
 // [from test_label_value_static]
 // Test: &&label (labels-as-values / computed-goto) stored in a static/global
 // initialiser.  Previously "undefined relocation target: .L..N" at codegen
-// time (ticket #573).  apply_global_relocations() now falls back to the
+// time. apply_global_relocations now falls back to the
 // persistent label map when a relocation target is not a global object.
 
 // Basic static local label table: jump through static void* array.
@@ -244,7 +230,7 @@ static void init_gtab(void) {
     // Can't use &&label at file scope in an initialiser expression in C;
     // GNU C only allows &&label inside a function.  So we populate the global
     // at runtime from within a function.
-    // (File-scope static init with &&label is what #573 actually tests —
+    // (File-scope static init with &&label is what actually tests —
     //  the static-local case above exercises the same code path.)
     (void)g_tab_initialized;
 }
@@ -780,38 +766,6 @@ int test_edge_try_catch(void) {
     return 42;
 }
 
-// test_edge_sig_try_catch
-[[cccc::test(return = 42)]]
-int test_edge_sig_try_catch(void) {
-    _sig_savemask_calls = 0;
-
-    int caught          = 0;
-    SIG_TRY {
-        SIG_THROW(1);
-    }
-    SIG_CATCH(1) {
-        caught = 1;
-    }
-    if (caught != 1)
-        return 1;
-
-    int reached = 0;
-    SIG_TRY {
-        SIG_THROW(2);
-        reached = 1;
-    }
-    SIG_CATCH(2) { /* ok */ }
-    if (reached)
-        return 2;
-
-    // savemask argument must still be evaluated on every sigsetjmp expansion
-    // (two SIG_TRY blocks above -> at least two calls).
-    if (_sig_savemask_calls < 2)
-        return 3;
-
-    return 42;
-}
-
 // test_edge_url_as_label_comment
 [[cccc::test(return = 42)]]
 int test_edge_url_as_label_comment(void) {
@@ -1148,7 +1102,7 @@ int test_switch_nobreak(void) {
 }
 
 // [from test_logicop_void_context]
-// Regression test for #628: &&, ||, ?: side-effects in
+// &&, ||, ?: side-effects in
 // void/expression-statement context. Commit 4ff58d5 reworked
 // ND_LOGAND/ND_LOGOR/ND_COND to reuse dest_reg as the condition scratch, but
 // ND_EXPR_STMT passes REG_ZERO (hardwired zero), causing the condition to
@@ -1167,7 +1121,7 @@ void test_logicop_void_context(void) {
     argc ? _logicop_t("C") : _logicop_t("Y"); // truthy -> then branch -> C
 }
 
-// #949: GNU elvis `a ?: b`. conditional() has two desugar paths: a plain
+// GNU elvis `a ?: b`. conditional has two desugar paths: a plain
 // ND_VAR/ND_NUM, non-volatile/non-_Atomic condition skips the compiler temp
 // and builds `cond ? clone(cond) : b` directly (needed so a pure elvis
 // bounds expression like `count(n ?: 8)` stays side-effect-free); anything

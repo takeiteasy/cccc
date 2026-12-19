@@ -2,6 +2,7 @@
 // CCCC_NATIVE_SKIP: negative (error=) tests
 // Suite: malformed statement assumptions are rejected.
 
+#include <cccc/testing.h>
 #pragma cccc suite begin "attr_assume_errors"
 
 [[cccc::test(error = "undefined variable 'nope'")]]
@@ -18,12 +19,6 @@ void test_assume_needs_empty_statement(void) {
 [[cccc::test(error = "requires an expression argument")]]
 void test_assume_needs_argument(void) {
     [[clang::assume]];
-}
-
-[[cccc::test(error = "is cccc's bounds cast")]]
-void test_bare_assume_statement_hint(void) {
-    int x = 1;
-    [[assume(x)]];
 }
 
 [[cccc::test(error = "requires an expression argument")]]

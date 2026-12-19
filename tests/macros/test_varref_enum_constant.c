@@ -1,5 +1,6 @@
 // MakeVarRef() of an enum constant: anonymous, tagged, with a fixed underlying
 // type, and inside a typedef.
+#pragma cccc comptime include <cccc/reflection.h>
 enum { ANON = 10 };
 enum Tagged { TAG = 5 };
 enum Fixed : unsigned char { FIX = 200 };
@@ -9,11 +10,11 @@ static int pick(int a, int b, int c, int d) {
     return a + b + (c == 200 ? 20 : 0) + d - 10;
 }
 
-@comptime void gen(void) {
+[[cccc::comptime]] void gen(void) {
     Obj  *fn      = MakeFunction("made", GetType("int"));
     Node *args[4] = {MakeVarRef("ANON"), MakeVarRef("TAG"), MakeVarRef("FIX"),
                      MakeVarRef("TD_B")};
-    FunctionSetBody(fn, MakeReturn(MakeFuncCall(MakeVarRef("pick"), args, 4)));
+    FnSetBody(fn, MakeReturn(MakeFuncCall(MakeVarRef("pick"), args, 4)));
 }
 gen();
 

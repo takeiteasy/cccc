@@ -1,6 +1,8 @@
 # Warnings and Diagnostics
 
-gcc/clang-style warning categories. Everything is off by default except `-Wunknown-attributes`, `-Wopenmp`, `-Wchecked-regions` and `-Wtarget-compiler`.
+gcc/clang-style warning categories. Everything is off by default except `-Wattributes`, `-Wunknown-attributes`, `-Wdesignated-init`, `-Wtentative-definition-array`, the empty-declaration half of `-Wmissing-declarations`, `-Wdiscarded-qualifiers`, `-Wcompare-distinct-pointer-types` and `-Wincompatible-pointer-types`, which is an error (`-Wno-error=incompatible-pointer-types` makes it a warning).
+
+Warnings inside cccc's own headers, including `testing.h`, are not reported. Neither are `-Wpedantic` warnings for what their macros expand to in your code. Headers of your own warn as usual.
 
 ## Controls
 
@@ -12,6 +14,7 @@ gcc/clang-style warning categories. Everything is off by default except `-Wunkno
 | `-Werror`, `--Werror` | Promote every enabled warning to an error |
 | `-Werror=<name>` | Enable one category and make it an error |
 | `-Wno-error=<name>` | Keep one category a warning, even after `-Werror` |
+| `--list-warnings` | Print the accepted `<name>`s, one per line; a group name is followed by a tab and `group` |
 | `--json` | One JSON object per diagnostic on stderr ([below](#machine-readable-output)) |
 
 Options apply left to right. `-Werror=<name>` is sticky: a later `-Wno-error=<name>` has no effect, so use `-Wno-<name>` to remove the category and its promotion.
@@ -26,7 +29,7 @@ Options apply left to right. `-Werror=<name>` is sticky: a later `-Wno-error=<na
 #pragma cccc diagnostic error   "-Wunused"   // promote to an error
 ```
 
-`push` and `pop` nest; an unmatched `pop` reports `-Wcpp`. `#pragma GCC diagnostic` and `#pragma clang diagnostic` act the same, so existing headers work unchanged, and unlike the `cccc` form they are passed through to `-c=generated` output. State is per token and takes effect at the pragma's position, including for the implicit-return warning at the end of a function.
+`push` and `pop` nest; an unmatched `pop` reports `-Wcpp`. `#pragma GCC diagnostic` and `#pragma clang diagnostic` act the same, so existing headers work unchanged, and unlike the `cccc` form they are passed through to `--emit=lowered` output. State is per token and takes effect at the pragma's position, including for the implicit-return warning at the end of a function.
 
 ## Per-test flags
 
@@ -85,37 +88,33 @@ Group: **A** is in `-Wall`, **E** in `-Wextra`, **D** on by default, blank is st
 | `implicit-int` | A | Implicit `int` |
 | `return-type` | A | Missing or mismatched return |
 | `shadow` | A E | A declaration shadows another |
-| `format` | A | Format string problems (see also `--format-string-checks`) |
+| `format` | A | Format string problems in `printf`/`scanf`-family calls ([attributes-format.md](attributes-format.md)) |
 | `conversion` | A E | Narrowing integer conversion; umbrella for the next two |
 | `sign-conversion`, `float-conversion` | | Implied by `conversion` |
 | `sign-compare` | A E | Signed/unsigned comparison |
-| `pointer-arith` | A E | Suspicious pointer arithmetic |
-| `pedantic` | A | Non-ISO constructs, including `T(args)` as a constructor call ([derive.md](derive.md#calling-it-as-t)) |
+| `pointer-arith` | A E | Suspicious pointer arithmetic, and `sizeof`/`_Alignof` of a function |
+| `pedantic` | A | Non-ISO constructs, including `T(args)` as a constructor call. Before C99, `//` comments warn once per file, not counting skipped `#if` blocks |
 | `deprecated` | A | Use of a deprecated entity |
 | `cpp` | A | `#warning`, unmatched diagnostic `pop`, unknown `__has_*` operator |
 | `extra-tokens` | A | Extra tokens after a directive |
 | `large-file-embed` | A | A large `#embed` |
 | `cccc-macro` | A | CCCC comptime macro issues |
 | `comptime-block-leak` | E | A `#pragma cccc comptime begin` block in an included header is left unclosed at EOF and auto-closed |
-| `ignored-features` | A | A construct the VM does not honour: `_Atomic`, ignored attributes, file-scope `asm`, extended `asm` with outputs or `goto` labels (not raised under `-c=native`/`-m`/`-c=generated`, where the asm runs) |
-| `attributes` | A | Unknown attribute names (names `__has_attribute` knows are silent), misuse such as `sentinel` on a non-variadic function, and the messages of `warning("msg")` and `diagnose_if` |
-| `user-defined-warnings` | A | Alias of `attributes`, Clang's name for `diagnose_if` warnings ([attributes-overloadable-call-site.md](attributes-overloadable-call-site.md#diagnose_if)) |
-| `unknown-attributes` | D | An `@name` with no registered handler (`@json_skp`). `[[name]]` and `__attribute__((name))` report under `attributes`. Silence with `-Wno-unknown-attributes` |
-| `openmp` | D | An `ordered depend(sink: ...)` that waits on the current or a later iteration, or on one the loop never runs; the sink is ignored ([openmp.md](openmp.md#doacross-loops)). Silence with `-Wno-openmp` |
-| `checked-regions` | D | A [checked-region](safety-checked-regions.md#downgrading-to-warnings) violation. An error by default; `-Wno-error=checked-regions` makes it a warning. `-Wno-checked-regions` does not silence it |
-| `target-compiler` | D | `-E --output-compiler=gcc\|clang` prints an attribute, builtin, nested function or block that compiler lacks ([output-compiler.md](output-compiler.md)). An error by default; `-Wno-error=target-compiler` makes it a warning and `-Wno-target-compiler` silences it (an attribute is then dropped without a report) |
-| `checked-calls` | | A call from a [checked region](safety-checked-regions.md#call-boundaries) to a prototype with an unchecked pointer, or a checked pointer passed to a raw parameter. Header declarations and `[[cccc::trusted]]` prototypes are exempt |
+| `ignored-features` | A | A construct the VM does not honour: `_Atomic`, ignored attributes, file-scope `asm`, extended `asm` with outputs or `goto` labels, a function converted to `void *` and passed to a `-l` library function (not raised under a native build/`--emit=expanded`/`--emit=lowered`, where the asm runs) |
+| `attributes` | A D | Unknown unscoped or foreign-namespace attribute names and ignored ones `__has_attribute` does not report ([attributes-ignored.md](attributes-ignored.md)), misuse such as `sentinel` on a non-variadic function, and the messages of `warning("msg")` |
+| `user-defined-warnings` | A | Alias of `attributes`, Clang's name for user-defined warnings |
+| `unknown-attributes` | D | An unknown `[[cccc::name]]` with no registered handler. An unknown `[[name]]` reports under `attributes`; an unknown `__attribute__((name))` is an error. Silence with `-Wno-unknown-attributes` |
 | `nodiscard` | A | Discarding a `nodiscard` result |
 | `fallthrough` | E | Implicit switch fallthrough |
 | `strict-prototypes` | E | A function declared without a prototype |
 | `old-style-definition` | E | K&R function definition |
 | `redundant-decls` | E | Same name declared twice with the same linkage in one scope |
 | `static-array-size` | A | An array argument has fewer elements than the parameter's `static N` |
-| `discarded-qualifiers` | A | A pointer assignment drops a qualifier |
+| `discarded-qualifiers` | A D | A pointer assignment drops a qualifier, including an array element's (`const int (*)[3]` to `int (*)[3]`) |
 | `duplicated-branches` | | `then` and `else` are identical |
 | `duplicated-cond` | | A condition repeats in an `if`/`else if` chain |
 | `unused-value` | | A discarded expression has no side effects (`x + y;`) |
-| `multichar` | A | `'ab'`-style constants |
+| `multichar` | A | `'ab'`-style constants[^multichar] |
 | `main` | A | Suspicious `main()` signature |
 | `switch-default` | A | `switch` has no `default:` |
 | `switch-bool` | A | `switch` on a `bool` |
@@ -128,22 +127,27 @@ Group: **A** is in `-Wall`, **E** in `-Wextra`, **D** on by default, blank is st
 | `logical-op` | A | Constant operand of `&&` or `||` |
 | `tautological-compare` | A | Self-comparison or an always-true/false unsigned range check (neither fires inside `#if`/`#elif`) |
 | `sizeof-pointer-memaccess` | A | `sizeof(pointer)` as the size in `memset`/`memcpy`/`memmove`/`memcmp` |
-| `incompatible-pointer-types` | A | Implicit pointer conversion between incompatible pointee types (not `void *`) |
+| `incompatible-pointer-types` | A D | Implicit pointer conversion, or `?:` arms, between incompatible pointee types (not `void *`), including a nested qualifier (`char **` to `const char **`), a function pointer whose parameters differ in a qualifier, and `_Atomic T *` to `T *`; an error by default |
+| `compare-distinct-pointer-types` | A D | `==`, `!=`, `<`, `<=`, `>`, `>=` between pointers to unrelated types (not `void *`) |
+| `pointer-sign` | A | The same between integer types that differ only in signedness |
 | `int-conversion` | A | Integer to pointer or back without a cast, in assignment, initialization, `return` and prototyped arguments; the null constant `0` is exempt; file-scope initializers are not checked |
 | `cast-qual` | | A cast removes `const`, `volatile` or `restrict` |
 | `cast-align` | | A cast raises the pointer target's alignment |
 | `missing-prototypes` | | A non-static function is defined without a prior prototype |
-| `missing-declarations` | | A non-static, non-inline function is defined without any prior declaration |
-| `override-init` | A | A later designator overrides an earlier one (`{.x=1, .x=2}`); also a different union member, and fields through anonymous or named nested members. Also an assignment to a variable named like a member in place of a designator (`{.a = 1, b = 3}`); write `(b = 3)` to keep it |
-| `excess-init` | A | A brace initializer has more elements than the target holds (array, struct, vector, or an over-long string). Warns once per list. Flexible arrays and VLAs are never flagged |
-| `auto-declarator` | A | `auto *p = &x;` or several `auto` declarators; silent under `--compiler-family=clang` ([types.md](types.md#inferred-declarations)) |
+| `missing-declarations` | | A non-static, non-inline function is defined without any prior declaration. On by default: a declaration that declares nothing (`int;`, `typedef int;`, `static struct S { ... };`), and a member declaration that adds no member ([types.md](types.md#unnamed-struct-members)) |
+| `override-init` | A | An initializer replaces an earlier one: a repeated designator or index (`{[0]=1, [0]=2}`), an overlapping range, a positional value or whole list over a designated element, a different union member, or a member of a whole struct value (`{.p = sp, .p.x = 1}`). Warns once per override, so a range warns for each element it overrides. Also an assignment to a variable named like a member in place of a designator (`{.a = 1, b = 3}`); write `(b = 3)` to keep it |
+| `excess-init` | A | A brace initializer has more elements than the target holds (array, struct, or an over-long string). Warns once per list. Flexible arrays and VLAs are never flagged |
+| `auto-declarator` | A | `auto *p = &x;` or several `auto` declarators ([types.md](types.md#inferred-declarations)) |
 | `unused-macros` | | A non-system `#define` is never expanded |
 | `nonnull` | A | A null argument to a `nonnull` parameter, or null returned from `returns_nonnull` ([attributes-nonnull.md](attributes-nonnull.md)) |
 | `maybe-nonnull` | | The same, but only on some paths or via a function that may return null; higher false-positive rate |
 | `sentinel` | A | Missing or non-pointer-typed `NULL` sentinel ([attributes-gnu.md](attributes-gnu.md#sentinel)) |
-| `designated-init` | | Positional initializer for a `designated_init` struct ([attributes-gnu.md](attributes-gnu.md#designated_init)) |
-| `native-name-collision` | A | `-m`/`-c=native`/`-c=generated`: a header-exposed enumerator collides with a file-scope identifier in a unit that does not include that header. Points at the declaration and the header, since the host compiler's own message names a deleted temp file |
+| `tentative-definition-array` | D | A file-scope array is never given a size (`int a[];`), so it has one element |
+| `designated-init` | D | Positional initializer for a `designated_init` struct ([attributes-gnu.md](attributes-gnu.md#designated_init)) |
+| `native-name-collision` | A | `--emit=expanded`/a native build/`--emit=lowered`: a header-exposed enumerator collides with a file-scope identifier in a unit that does not include that header. Points at the declaration and the header, since the host compiler's own message names a deleted temp file |
 
-Registered but emitting no compile-time diagnostic (runtime `-2`/`-3` safety covers them): `null-dereference`, `restrict`, `array-bounds`, `stringop-overflow`, `stringop-truncation`.
+Registered but emitting no compile-time diagnostic (a later release adds passes for them): `null-dereference`, `restrict`, `array-bounds`, `stringop-overflow`, `stringop-truncation`.
 
-[^implicit]: A hard, unsuppressible error at `--std=c99` and later (and the `gnu` forms), as ISO C99 6.5.2.2p1 requires; `-Wno-implicit-function-declaration` only silences it at `--std=c89`/`gnu89`, where the call resolves as a variadic `int f(...)`. Under `-c=native` it is always a hard error, because the guessed signature is never emitted into the generated C.
+[^implicit]: A hard, unsuppressible error at `--std=c99` and later (and the `gnu` forms), as ISO C99 6.5.2.2p1 requires; `-Wno-implicit-function-declaration` only silences it at `--std=c89`/`gnu89`, where the call resolves as a variadic `int f(...)`. Under a native build it is always a hard error, because the guessed signature is never emitted into the generated C.
+
+[^multichar]: A plain constant is read as bytes, first byte highest: `'ab'` is `0x6162`, and a UTF-8 `'é'` is two bytes, `0xc3a9`. Past four bytes the last four are kept and the constant also warns as too long. More than one character in a `u8`, `u`, `U` or `L` constant is an error.

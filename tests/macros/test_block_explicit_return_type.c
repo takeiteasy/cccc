@@ -7,8 +7,8 @@ int main(void) {
     if (half(5) != 2.5)
         return 1;
 
-    int  v        = 42;
-    int *(^addr)(void) = ^int *(void) {
+    int v               = 42;
+    int * (^addr)(void) = ^int *(void) {
       return &v;
     };
     if (*addr() != 42)

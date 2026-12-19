@@ -4,6 +4,7 @@
 // CCCC_EXPECT_STDOUT: ^ok 2 - in_inner
 // CCCC_REJECT_STDOUT: in_beta
 // --test-suite=NAME selects the suite and its sub-suites.
+#include <cccc/testing.h>
 #pragma cccc suite begin "alpha"
 [[cccc::test]]
 void in_alpha(void) {}

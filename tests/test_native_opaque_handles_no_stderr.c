@@ -1,6 +1,9 @@
 // CCCC_REJECT_STDERR: .
 // A successful -c=native compile and run writes nothing to stderr.
-#include @shared "fixtures/opaque_handles.h"
+#pragma cccc comptime include <cccc/reflection.h>
+#pragma cccc shared begin
+#include "fixtures/opaque_handles.h"
+#pragma cccc shared end
 struct Alpha {
     int tag;
 };

@@ -21,10 +21,6 @@
 // code receives raw `Node::kind` numbers. AST_JUMP_* is JumpKind + 1.
 
 #define __CCCC_TAG(n)        n
-#define NodeKind             PublicNodeKind
-#define TypeKind             PublicTypeKind
-#define AttrTargetKind       PublicAttrTargetKind
-#define TemplateArgument     PublicTemplateArgument
 #define ATTR_TARGET_TYPEDEF  PUBLIC_ATTR_TARGET_TYPEDEF
 #define ATTR_TARGET_TYPE     PUBLIC_ATTR_TARGET_TYPE
 #define ATTR_TARGET_FUNCTION PUBLIC_ATTR_TARGET_FUNCTION
@@ -38,14 +34,21 @@
 #undef ATTR_TARGET_GLOBAL
 #undef ATTR_TARGET_MEMBER
 #undef ATTR_TARGET_PARAM
+// The public names are also accessor macros; drop those and rename the
+// internal enums, which share the public typedef names.
 #undef NodeKind
 #undef TypeKind
 #undef AttrTargetKind
-#undef TemplateArgument
+#define NodeKind       InternalNodeKind
+#define TypeKind       InternalTypeKind
+#define AttrTargetKind InternalAttrTargetKind
 
-#include "internal.h"
+#include "bytecode.h"
+#include "vm_runtime.h"
+#include "host.h"
 
 #include <stdio.h>
+#include <string.h>
 
 #define NODE_KINDS(X)                                                          \
     X(NULL_EXPR)                                                               \
@@ -109,11 +112,7 @@
     X(ASTORE)                                                                  \
     X(RETURN_ADDR)                                                             \
     X(DYNOBJ_SIZE)                                                             \
-    X(CONVERTVECTOR)                                                           \
-    X(DECIMAL_TO_CHARS)                                                        \
     X(FENCE)                                                                   \
-    X(QUOTE_LAZY)                                                              \
-    X(DYNAMIC_CHECK)                                                           \
     X(VA_NAMED_COUNT)
 
 int main(void) {
@@ -126,6 +125,15 @@ int main(void) {
     }
     NODE_KINDS(CHECK_KIND)
 #undef CHECK_KIND
+// DumpAstGen prints "NK_" followed by the dump name.
+#define CHECK_NAME(name)                                                       \
+    if (strcmp(cc_node_kind_name(ND_##name), #name) != 0) {                    \
+        fprintf(stderr, "FAIL: ND_" #name " is named %s\n",                    \
+                cc_node_kind_name(ND_##name));                                 \
+        failed = 1;                                                            \
+    }
+    NODE_KINDS(CHECK_NAME)
+#undef CHECK_NAME
 #define CHECK_JUMP(name)                                                       \
     if ((int)AST_JUMP_##name != (int)JUMP_##name + 1) {                        \
         fprintf(stderr,                                                        \

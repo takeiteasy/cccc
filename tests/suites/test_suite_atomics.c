@@ -2,6 +2,7 @@
 // Consolidated suite: C11 atomic operations
 // Source tests: test_atomic_fetch_ops, test_atomic_ops_functional
 
+#include <cccc/testing.h>
 #include <stdatomic.h>
 #include <stdio.h>
 
@@ -103,9 +104,9 @@ int test_atomic_ops_functional(void) {
         return 8;
 
     // atomic_flag -- atomic_flag_clear used to expand to a plain, untagged
-    // `*(obj) = 0` (non-atomic on both backends, invisible to #447 mixed-
+    // `*(obj) = 0` (non-atomic on both backends, invisible to mixed-
     // access detection); now routes through __builtin_atomic_store like
-    // atomic_flag_test_and_set already does (#1184).
+    // atomic_flag_test_and_set already does.
     atomic_flag f = ATOMIC_FLAG_INIT;
     if (atomic_flag_test_and_set(&f))
         return 9;  // first set should return 0 (was clear)
@@ -118,11 +119,11 @@ int test_atomic_ops_functional(void) {
     return 42;     // CCCC test convention: 42 = pass
 }
 
-// #1188: atomic_thread_fence/atomic_signal_fence. This is an *exercise*
+// atomic_thread_fence/atomic_signal_fence. This is an *exercise*
 // test, not a proof of correctness -- on x86-64's TSO memory model, and
 // under the VM's GIL, this would compile and return 42 even with the old
 // no-op fence macros. The actual proof that a real __atomic_*_fence is
-// emitted lives in tests/test_serialize_atomic_fence_1188_m.c, which greps the
+// emitted lives in tests/test_serialize_atomic_fence_m.c, which greps the
 // -m output. This test only confirms every memory_order value, plus a
 // non-constant order (C11 does not require order to be a constant
 // expression), compiles and runs on both backends.
@@ -156,23 +157,6 @@ int test_atomic_fence(void) {
         return 1;
 
     return 42;
-}
-
-// #985: re-run the two functional cases above at -2 here (pinned via the
-// per-test flags = "-2" attribute, not a header CCCC_FLAGS directive, so
-// only these two get bounds checks) as a
-// false-positive canary across the whole atomic surface -- proof that
-// adding CHKD to ALDR/ASTR/AXCHG/ACAS doesn't false-positive on any of
-// their legitimate, in-bounds uses (stack locals, atomic_flag, all four
-// fetch_* ops, both compare_exchange forms).
-[[cccc::test(return = 42, flags = "-2")]]
-int test_atomic_fetch_ops_bounds_checked(void) {
-    return test_atomic_fetch_ops();
-}
-
-[[cccc::test(return = 42, flags = "-2")]]
-int test_atomic_ops_functional_bounds_checked(void) {
-    return test_atomic_ops_functional();
 }
 
 // A call inside an operand of an atomic store/exchange/CAS must not clobber
@@ -285,96 +269,11 @@ int test_atomic_incdec_value_forms(void) {
     return 42;
 }
 
-// Legacy GCC __sync_* builtins: fetch/op, CAS, test_and_set, release, fence.
-[[cccc::test(return = 42)]]
-int test_sync_builtins(void) {
-    int x = 10;
-    if (__sync_fetch_and_add(&x, 5) != 10 || x != 15)
-        return 1;
-    if (__sync_add_and_fetch(&x, 5) != 20 || x != 20)
-        return 2;
-    if (__sync_fetch_and_sub(&x, 4) != 20 || __sync_sub_and_fetch(&x, 4) != 12)
-        return 3;
-    if (__sync_fetch_and_or(&x, 3) != 12 || x != 15)
-        return 4;
-    if (__sync_and_and_fetch(&x, 6) != 6 || __sync_xor_and_fetch(&x, 3) != 5)
-        return 5;
-    x = 6;
-    if (__sync_fetch_and_nand(&x, 3) != 6 || x != ~(6 & 3))
-        return 6;
-    x = 6;
-    if (__sync_nand_and_fetch(&x, 3) != ~(6 & 3))
-        return 7;
-
-    x = 1;
-    if (!__sync_bool_compare_and_swap(&x, 1, 2) || x != 2)
-        return 8;
-    if (__sync_bool_compare_and_swap(&x, 1, 3) || x != 2)
-        return 9;
-    if (__sync_val_compare_and_swap(&x, 2, 7) != 2 || x != 7)
-        return 10;
-    if (__sync_val_compare_and_swap(&x, 2, 9) != 7 || x != 7)
-        return 11;
-
-    x = 5;
-    if (__sync_lock_test_and_set(&x, 8) != 5 || x != 8)
-        return 12;
-    __sync_lock_release(&x);
-    if (x != 0)
-        return 13;
-    __sync_synchronize();
-    return 42;
-}
-
-static int sync_cell;
-static int sync_calls;
-static int *sync_target(void) {
-    sync_calls++;
-    return &sync_cell;
-}
-static int sync_value(void) {
-    sync_calls++;
-    return 2;
-}
-
-// The shapes src/dmon.h uses: a bool flag, a pointer pointee, and a trailing
-// (discarded) protected-variable argument.
-[[cccc::test(return = 42)]]
-int test_sync_builtins_operand_shapes(void) {
-    volatile bool quit = false;
-    if (!__sync_bool_compare_and_swap(&quit, false, false))
-        return 1;
-    (void)__sync_lock_test_and_set(&quit, true);
-    if (!quit)
-        return 2;
-
-    int  a = 1, b = 2;
-    int *p = &a;
-    if (!__sync_bool_compare_and_swap(&p, &a, &b) || p != &b)
-        return 3;
-    if (__sync_val_compare_and_swap(&p, &a, &a) != &b)
-        return 4;
-
-    long y = 0;
-    if (__sync_fetch_and_add(&y, 1, &a, &b) != 0 || y != 1)
-        return 5;
-
-    // Operands evaluate exactly once.
-    sync_calls = 0;
-    __sync_fetch_and_add(sync_target(), sync_value());
-    __sync_add_and_fetch(sync_target(), sync_value());
-    __sync_bool_compare_and_swap(sync_target(), sync_value(), sync_value());
-    if (sync_calls != 7 || sync_cell != 4)
-        return 6;
-    return 42;
-}
-
 [[cccc::test(return = 42)]]
 int test_has_builtin_atomics(void) {
-    if (!__has_builtin(__sync_fetch_and_add) ||
-        !__has_builtin(__sync_bool_compare_and_swap) ||
-        !__has_builtin(__atomic_load_n) ||
-        !__has_builtin(__atomic_compare_exchange_n))
+    if (!__has_builtin(__atomic_load_n) ||
+        !__has_builtin(__atomic_compare_exchange_n) ||
+        __has_builtin(__sync_fetch_and_add))
         return 1;
     return 42;
 }
@@ -390,11 +289,16 @@ int test_atomic_pointer_fetch_scaling(void) {
     if (old != a + 2 || p != a + 1)
         return 2;
 
+    long long        w[4] = {};
+    _Atomic(long long *) wp = w;
+    if (atomic_fetch_add(&wp, 3) != w || wp != w + 3)
+        return 5;
+
     // GCC's builtins move a pointer by bytes.
     int *q = a;
     if (__atomic_fetch_add(&q, 4, __ATOMIC_SEQ_CST) != a || q != a + 1)
         return 3;
-    if (__atomic_sub_fetch(&q, 4, __ATOMIC_SEQ_CST) != a || q != a)
+    if (__atomic_fetch_sub(&q, 4, __ATOMIC_SEQ_CST) != a + 1 || q != a)
         return 4;
     return 42;
 }
@@ -417,10 +321,6 @@ int test_atomic_fetch_op_types(void) {
         return 4;
     if (atomic_fetch_xor(&u, 1u) != 3u || u != 2u)
         return 5;
-    int n = 6;
-    if (__atomic_nand_fetch(&n, 3, __ATOMIC_SEQ_CST) != ~(6 & 3) ||
-        __atomic_fetch_nand(&n, 1, __ATOMIC_RELAXED) != ~(6 & 3))
-        return 6;
     atomic_bool b = 0;
     if (atomic_fetch_or(&b, 1) != 0 || !b)
         return 7;
@@ -514,6 +414,26 @@ int test_atomic_compound_ops(void) {
     x       += 1.5;
     return x == 42 && ch == -126 && p == arr + 3 && old == 39 && nw == 41 ? 42
                                                                           : 1;
+}
+
+
+// Atomic operations on a compound literal
+[[cccc::test(return = 42)]]
+int test_atomic_compound_literal(void) {
+    if (atomic_exchange(&(_Atomic int){7}, 9) != 7)
+        return 1;
+    if (atomic_load(&(_Atomic int){6}) != 6)
+        return 2;
+    if (atomic_fetch_add(&(_Atomic int){5}, 1) != 5)
+        return 3;
+    atomic_store(&(_Atomic int){1}, 2);
+    int expected = 4;
+    if (!atomic_compare_exchange_strong(&(_Atomic int){4}, &expected, 8))
+        return 4;
+    atomic_int *p = &(_Atomic int){3};
+    if (atomic_load(p) != 3)
+        return 5;
+    return 42;
 }
 
 #pragma cccc suite end

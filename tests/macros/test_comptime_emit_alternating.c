@@ -1,6 +1,7 @@
 // Test multiple emit begin/end sub-blocks within a single comptime begin/end
 // scope.
 
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc comptime begin
 
 int comptime_val(void) {

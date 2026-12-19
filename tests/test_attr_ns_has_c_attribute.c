@@ -1,5 +1,6 @@
 // __has_c_attribute reports a name only in the namespaces it has.
 
+#pragma cccc comptime include <cccc/reflection.h>
 #if !__has_c_attribute(nodiscard) || __has_c_attribute(gnu::nodiscard) ||      \
     __has_c_attribute(cccc::nodiscard)
 #error standard
@@ -7,6 +8,13 @@
 #if !__has_c_attribute(deprecated) || !__has_c_attribute(__deprecated__) ||    \
     __has_c_attribute(gnu::deprecated) != 1
 #error standard with a gnu:: twin
+#endif
+#if __has_c_attribute(unsequenced) != 202311L ||                               \
+    __has_c_attribute(reproducible) != 202311L ||                              \
+    __has_c_attribute(gnu::unsequenced) != 1 ||                                \
+    __has_c_attribute(clang::reproducible) ||                                  \
+    __has_c_attribute(cccc::unsequenced) || !__has_attribute(reproducible)
+#error function properties
 #endif
 #if !__has_c_attribute(gnu::unavailable) ||                                    \
     !__has_c_attribute(clang::unavailable) || !__has_c_attribute(gnu::optimize)
@@ -21,19 +29,10 @@
     __has_c_attribute(clang::packed)
 #error gnu
 #endif
-#if !__has_c_attribute(cccc::kernel) || !__has_c_attribute(kernel) ||          \
-    __has_c_attribute(gnu::kernel)
+#if !__has_c_attribute(cccc::comptime) || !__has_c_attribute(comptime) ||      \
+    __has_c_attribute(gnu::comptime)
 #error cccc
 #endif
-#if !__has_c_attribute(cccc::global) || __has_c_attribute(global)
-#error address space
-#endif
-#if !__has_c_attribute(clang::overloadable) ||                                 \
-    !__has_c_attribute(__clang__::overloadable) ||                             \
-    __has_c_attribute(gnu::overloadable) || __has_c_attribute(overloadable)
-#error clang
-#endif
-
 int main(void) {
     return 42;
 }

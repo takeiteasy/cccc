@@ -1,15 +1,16 @@
-// CCCC_FLAGS: --build --build-out-dir=build/test_parkg_out --build-jobs=2 --build-keep-going
+// CCCC_FLAGS: build --out-dir=build/test_parkg_out --jobs=2 --keep-going
 // CCCC_EXPECT_STDERR: target 'badbuild' failed, continuing
 // CCCC_EXPECT_STDOUT: build failed \(1 error\)
 // CCCC_EXPECT_STDOUT: skipped:
 //
-// Verify parallel keep-going behaviour (#557): a failed target's dependent is
+// Verify parallel keep-going behaviour: a failed target's dependent is
 // skipped (not attempted) and reported in the summary as "skipped:", while an
 // independent target still succeeds.  Failure count must reflect only the
 // directly-failed target, not the skipped dependents.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+#include <cccc/building.h>
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *bad = RunCustom(ctx, "badbuild", "false");
 
     BuildTarget *dep = Executable(ctx, "dep_on_bad");

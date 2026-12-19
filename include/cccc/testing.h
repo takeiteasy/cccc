@@ -3,8 +3,8 @@
  * @brief CCCC Test Framework — assertion API injected in --testing mode.
  *
  * This header provides macros and underlying FFI-callable builtins for writing
- * self-verifying test programs.  It is automatically injected when CCCC is
- * invoked with the @c --testing flag and should not be included directly.
+ * self-verifying test programs.  A test file includes it with
+ * `#include <cccc/testing.h>`.
  *
  * A test passes if it exits with code 42.
  *

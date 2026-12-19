@@ -1,9 +1,10 @@
-// CCCC_FLAGS: --build -c=native
+// CCCC_FLAGS: -c build
 // CCCC_EXPECT_STDERR: cannot be combined
 //
-// --build cannot be combined with VM/output options like -c=native.
+// cccc build cannot be combined with VM/output options like -c.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+#include <cccc/building.h>
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     return BuildAll(ctx);
 }

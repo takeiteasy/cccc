@@ -1,5 +1,6 @@
 // A return and a break inside a copied cleanup block unwind the copy's own
 // variable.
+#pragma cccc comptime include <cccc/reflection.h>
 int cnt, calls;
 void release(int *p) {
     (void)p;

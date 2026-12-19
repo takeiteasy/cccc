@@ -3,6 +3,7 @@
 // CCCC_EXPECT_STDERR: ^ok 2 - code3
 // CCCC_EXPECT_STDERR: ^not ok 1 - hangs # TIMEOUT
 // An exit_code= test still runs after an earlier test timed out.
+#include <cccc/testing.h>
 [[cccc::test]]
 void hangs(void) {
     volatile int spin = 1;

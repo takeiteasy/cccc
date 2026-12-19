@@ -1,7 +1,7 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_FLAGS: --std=c89 -Wimplicit-function-declaration
 // CCCC_EXPECT_STDERR: undefined function: missing
-// #1144: implicit function declaration is a hard error at C99+, which would
+// implicit function declaration is a hard error at C99+, which would
 // mask the codegen-level "undefined function" failure this test actually
 // targets (an implicit call that resolves to no FFI symbol at all) behind
 // the parser's own error instead -- --std=c89 keeps the implicit

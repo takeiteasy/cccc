@@ -2,6 +2,7 @@
 // CCCC_FLAGS: --testing
 // CCCC_EXPECT_STDERR: 'Q' does not match the function's return type
 
+#include <cccc/testing.h>
 typedef struct {
     int x;
 } P;

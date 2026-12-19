@@ -1,5 +1,5 @@
 // CCCC_NATIVE_SKIP: VM-only safety check
-// EXPECT_RUNTIME_ERROR CCCC_FLAGS: --memory-tagging
+// EXPECT_RUNTIME_ERROR CCCC_FLAGS: --safety=tagging
 // Test temporal memory tagging across multiple alloc/free/reallocate cycles:
 // a pointer tagged with an old generation is a temporal safety violation no
 // matter how many generations the underlying block has cycled through since.
@@ -34,5 +34,5 @@ int main() {
     // generation 3) This should trigger temporal safety violation
     int bad_value = *stale1;
 
-    return bad_value; // unreachable: --memory-tagging aborts on the read above
+    return bad_value; // unreachable: --safety=tagging aborts on the read above
 }

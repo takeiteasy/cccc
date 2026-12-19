@@ -2,7 +2,7 @@
 // CCCC_EXPECT_STDERR: argument may be null when passed to a parameter marked
 // nonnull \(parameter 1\) The test that justifies moving check_nonnull_flow()
 // to run post-parse
-// (#688): use() is defined *before* maybe_null(), so under the old
+//: use is defined *before* maybe_null, so under the old
 // per-function-at-parse-time scheme maybe_null()'s summary would not yet
 // exist when use() was checked. A prototype makes the forward reference
 // legal; the whole-TU summary pass (run after every function is parsed)

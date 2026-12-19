@@ -1,7 +1,7 @@
-// CCCC_FLAGS: --build --build-cache=build/test_header_dep_cache --build-out-dir=build/test_header_dep_out
+// CCCC_FLAGS: build --cache=build/test_header_dep_cache --out-dir=build/test_header_dep_out
 // CCCC_EXPECT_STDOUT: header_dep_ok
 //
-// #851: header-dependency (-MMD) tracking, and the CAS soundness rule that
+// header-dependency (-MMD) tracking, and the CAS soundness rule that
 // must accompany it. Runs three phases against the SAME target inside one
 // build_main, via direct Build(ctx, target) calls (the serial dispatch path
 // in run_graph() re-invokes build_target() unconditionally on each call, so
@@ -17,29 +17,32 @@
 //      keyed on unchanged header content); either way main.o's mtime must
 //      advance.
 //   3. Wipe the objdir (deleting its .d files) but keep the shared
-//      --build-cache, change the header's real CONTENT, and rebuild. A
+//      --cache, change the header's real CONTENT, and rebuild. A
 //      header-less cache key must never be looked up or stored -- otherwise
 //      this fresh objdir could restore the stale object from step 1/2. The
 //      resulting binary is actually executed and its exit code checked, so
 //      a regression here fails loudly rather than merely "recompiling
 //      unnecessarily often".
 
+#include <cccc/building.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <unistd.h>
-#include <sys/stat.h>
-#include <sys/wait.h>
-#include <utime.h>
-#include <time.h>
+#include <threads.h>
 
-#ifdef __APPLE__
-#define ST_MTIME(st) ((st).st_mtimespec.tv_sec)
-#else
-#define ST_MTIME(st) ((st).st_mtim.tv_sec)
-#endif
+// True when `a` is newer than `b` by file mtime.
+static int newer(const char *a, const char *b) {
+    char cmd[1200];
+    snprintf(cmd, sizeof cmd, "test \"%s\" -nt \"%s\"", a, b);
+    return system(cmd) == 0;
+}
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+static void wait_one_second(void) {
+    struct timespec ts = {1, 200000000};
+    thrd_sleep(&ts, 0);
+}
+
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     const char *outdir = BuildOutDir(ctx);
     char        objdir[512], objpath[512], binpath[512];
     snprintf(objdir, sizeof(objdir), "%s/obj/hdrdep_app", outdir);
@@ -57,34 +60,30 @@ int build_main(Builder *ctx) {
     // --- Phase 1: initial build ---
     if (Build(ctx, app) != 0)
         exit(1);
-    struct stat st1;
-    if (stat(objpath, &st1) != 0)
-        exit(1);
+    const char *ref = "build/test_header_dep_ref";
 
     // Real wall-clock gap: the feature's own mtime comparisons are
-    // second-granularity (plain time_t), so a same-second rebuild can't
-    // distinguish "detected stale" from "wrongly treated as current".
-    usleep(1200000);
+    // second-granularity, so a same-second rebuild can't distinguish
+    // "detected stale" from "wrongly treated as current".
+    wait_one_second();
+    if (system("touch build/test_header_dep_ref") != 0)
+        exit(1);
+    wait_one_second();
 
     // --- Phase 2: header mtime bump (content unchanged) must not be
     // silently ignored. ---
-    struct utimbuf future = {(time_t)(ST_MTIME(st1) + 120),
-                             (time_t)(ST_MTIME(st1) + 120)};
-    if (utime("build/test_header_dep_src/hdr.h", &future) != 0)
+    if (system("touch -t 203001010000 build/test_header_dep_src/hdr.h") != 0)
         exit(1);
 
     if (Build(ctx, app) != 0)
         exit(1);
-    struct stat st2;
-    if (stat(objpath, &st2) != 0)
-        exit(1);
-    if (ST_MTIME(st2) <= ST_MTIME(st1)) {
+    if (!newer(objpath, ref)) {
         printf("FAIL: object not refreshed after header mtime bump\n");
         exit(1);
     }
 
     // --- Phase 3: CAS soundness. Wipe the objdir (dropping its .d files)
-    // while keeping the shared --build-cache, change the header's real
+    // while keeping the shared --cache, change the header's real
     // content, and rebuild. ---
     if (DeleteDir(ctx, objdir) != 0)
         exit(1);
@@ -96,7 +95,7 @@ int build_main(Builder *ctx) {
     int rc = system(binpath);
     if (rc == -1)
         exit(1);
-    int exit_code = WEXITSTATUS(rc);
+    int exit_code = (rc >> 8) & 0xff;
     if (exit_code != 7) {
         printf(
             "FAIL: binary exited %d, expected 7 (stale cache leaked through)\n",

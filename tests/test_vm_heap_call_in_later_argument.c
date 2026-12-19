@@ -20,7 +20,7 @@ int main(void) {
     int *q = calloc(c, four());
     if (!q || q[0] != 0)
         return 3;
-    q = reallocarray(q, c, four() * 2);
+    q = realloc(q, c * four() * 2);
     if (!q)
         return 4;
     void *a = aligned_alloc(16, four() * 16);

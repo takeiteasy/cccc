@@ -1,6 +1,6 @@
 // CCCC_NATIVE_SKIP: VM-only safety check
-// EXPECT_RUNTIME_ERROR CCCC_FLAGS: --uaf-detection
-// Ticket #650: CHKP3 now resolves interior heap pointers (p + k) via
+// EXPECT_RUNTIME_ERROR CCCC_FLAGS: --safety=uaf
+// CHKP3 now resolves interior heap pointers (p + k) via
 // vm->sorted_allocs, not just exact base pointers. A use-after-free through
 // an interior pointer must be caught, not silently missed.
 #include <stdlib.h>

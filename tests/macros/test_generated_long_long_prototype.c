@@ -1,10 +1,11 @@
 // A generated function returning long long agrees with a later prototype.
-@comptime void gen(void) {
+#pragma cccc comptime include <cccc/reflection.h>
+[[cccc::comptime]] void gen(void) {
     Obj *fn = MakeFunction("big", GetType("unsigned long long"));
-    FunctionAddParam(fn, "x", GetType("double"));
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(41)));
+    FnAddParam(fn, "x", GetType("double"));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(41)));
     Obj *sn = MakeFunction("sbig", GetType("long long"));
-    FunctionSetBody(sn, MakeReturn(MakeIntLiteral(1)));
+    FnSetBody(sn, MakeReturn(MakeIntLiteral(1)));
 }
 gen();
 unsigned long long big(double);

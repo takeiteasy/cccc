@@ -1,4 +1,5 @@
 // A copied VLA inside a loop is not reclaimed while its block runs.
+#pragma cccc comptime include <cccc/reflection.h>
 int n = 3, g;
 
 [[cccc::comptime]]

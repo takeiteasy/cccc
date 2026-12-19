@@ -1,3 +1,4 @@
+// CCCC_VM_SKIP: _BitInt wider than 128 bits runs only under -c=native
 // Anonymous struct/union members of a struct/union with a _BitInt(N>128)
 // bit-field are reached at their own offsets, whether the anonymous member
 // sits in the opaque aggregate or contains it.

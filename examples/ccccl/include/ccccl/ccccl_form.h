@@ -1,19 +1,7 @@
-/* ccccl_form.h — S-expression reader, comptime-side (declarations).
+/* ccccl_form.h — S-expression reader.
  *
- * Pure C. The definitions live in src/ccccl_form.c, compiled twice: once by
- * plain `cc` (linked into the example binaries), once inside the cccc
- * comptime VM — src/ccccl_comptime.c pulls these declarations in with
- * `#include @comptime "ccccl_form.h"` and cccc forwards the bodies into the
- * comptime program on demand.
- *
- * This reader produces its own private form-tree representation (CccclForm);
- * it has nothing to do with the runtime's LObj, which exists only in the
- * generated program, not at compile time.
- *
- * Three form kinds: ATOM (a symbol, upper-cased -- `append` reads as
- * `APPEND`), PAIR (a cons cell), and INT (a fixnum literal: an optional
- * leading `-` followed by one or more digits, delimiter-terminated the
- * same way an atom is).
+ * Three form kinds: ATOM (a symbol, upper-cased), PAIR (a cons cell) and INT
+ * (an optional leading `-` and digits).
  */
 #ifndef CCCCL_FORM_H
 #define CCCCL_FORM_H
@@ -22,9 +10,8 @@
 extern "C" {
 #endif
 
-#define CL_READ_MAX_FORMS      4096
-#define CL_READ_MAX_ATOM_CHARS 65536
-#define CL_READ_MAX_LEN        64
+#define CL_READ_MAX_FORMS 4096
+#define CL_READ_MAX_LEN   64
 
 typedef enum CccclFormKind {
     CL_FORM_ATOM,
@@ -38,6 +25,7 @@ struct CccclForm {
     char          atom[CL_READ_MAX_LEN]; /* ATOM only, upper-cased */
     long long     ival;                  /* INT only */
     CccclForm    *car, *cdr; /* PAIR only; NULL cdr means the list end */
+    long          pos;       /* byte offset where the form starts */
 };
 
 typedef struct {
@@ -48,13 +36,14 @@ typedef struct {
 
     char       error[256];
     int        has_error;
+    long       error_pos;
 } CccclReader;
 
 void ccccl_reader_init(CccclReader *r);
 
-/* Reads every top-level form in `path` into `out[]` (capacity `cap`),
- * returning the count, or -1 with r->error set on failure to open. */
-int ccccl_read_file(CccclReader *r, const char *path, CccclForm **out, int cap);
+/* Reads every top-level form in `text` into `out[]` (capacity `cap`),
+ * returning the count, or -1 with r->error and r->error_pos set. */
+int ccccl_read_text(CccclReader *r, const char *text, CccclForm **out, int cap);
 
 #ifdef __cplusplus
 }

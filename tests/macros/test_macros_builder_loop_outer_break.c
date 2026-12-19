@@ -1,6 +1,7 @@
 // A break parsed under an outer loop and placed in an inner loop still leaves
 // the outer loop, in the VM and in native output.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void gen(void) {
     Obj *fn = MakeFunction("f", GetType("int"));
@@ -15,8 +16,7 @@ void gen(void) {
         LoopSetBody(inner, Quote("{ $1 += 10; $2; }", hits, leave_outer));
         LoopSetBody(outer,
                     Quote("{ $1 += 1; $2; $1 += 100; }", hits, inner));
-        FunctionSetBody(fn,
-                        Quote("{ $1 = 0; $2; return $1; }", hits, outer));
+        FnSetBody(fn, Quote("{ $1 = 0; $2; return $1; }", hits, outer));
     }
 }
 gen();

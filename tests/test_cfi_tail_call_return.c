@@ -1,17 +1,15 @@
-// CCCC_FLAGS: --control-flow-integrity
-// Regression coverage for #756's fix: a plain CALL -> CALLT -> CALLT chain
-// under --control-flow-integrity alone (no other safety flag) must still
-// return correctly. The suite had no CFI + tail-call coverage at all before
-// #756, which is why the shadow-stack desync in op_CALLT_fn went unnoticed.
+// CCCC_FLAGS: --safety=cfi
+// A call followed by chained tail calls returns correctly under CFI alone: a
+// tail call reuses its caller's frame and return address.
 static int c(int v) {
     return v + 1;
-} // reached via a tail call from b
+}
 static int b(int v) {
     return c(v);
-} // reached via a tail call from a
+}
 static int a(int v) {
     return b(v);
-} // a real CALL from main
+}
 
 int main(void) {
     int r = a(0);

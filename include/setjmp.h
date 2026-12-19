@@ -17,14 +17,13 @@
  * [0] - saved pc (program counter)
  * [1] - saved sp (stack pointer)
  * [2] - saved bp (base pointer)
- * [3] - CFI shadow-stack offset: (char*)shadow_sp - (char*)shadow_stack, or -1
- * if CFI disabled
+ * [3] - reserved
  * [4..11] - callee-saved registers S0-S7 (a promoted local may live in one)
  * [12..15] - callee-saved float registers FS0-FS3
  * [16..] - reserved for future use / native-backend headroom (see below)
  *
- * Sizing under -c=native (#1054/#1030):
- * Under -c=native, setjmp()/longjmp() are emitted as calls to the *real*
+ * Sizing under a native build:
+ * Under a native build, setjmp()/longjmp() are emitted as calls to the *real*
  * host libc setjmp()/longjmp() (setjmp.h is on is_compiler_owned_header's
  * list, but there is no VM-equivalent host ABI to translate to -- the VM's
  * own [0..3] layout above has no meaning outside VM bytecode). The host
@@ -38,16 +37,9 @@
  *   - glibc x86_64:    long[8] + int + sigset_t(128)    = 200 bytes
  *   - glibc aarch64:   ulonglong[22] + int + sigset_t   = 312 bytes  (max)
  * 40 long longs (320 bytes) covers the measured max with headroom. The VM
- * itself only ever indexes slots [0]-[15] (src/ops.c SETJMP/LONGJMP) --
- * the rest exists solely so a -c=native build's real host setjmp/longjmp
+ * itself only ever indexes slots [0]-[15] (src/core/ops.c SETJMP/LONGJMP) --
+ * the rest exists solely so a a native build build's real host setjmp/longjmp
  * has somewhere safe to write.
- *
- * sigjmp_buf (sigsetjmp/siglongjmp) uses the identical strategy and the
- * identical 320-byte size -- the real host's sigjmp_buf is the same size as
- * or slightly larger than its jmp_buf (it also stores the saved signal
- * mask): macOS arm64 int[49] = 196 bytes, glibc aarch64 320 bytes (the
- * max), glibc x86_64 200 bytes. On glibc the real callee is __sigsetjmp,
- * not sigsetjmp (a macro); the -c=native output handles that.
  *
  * Implementation Strategy:
  * setjmp and longjmp are implemented using dedicated VM instructions:
@@ -92,27 +84,9 @@
  * - Alignment: 8 bytes (natural alignment of long long)
  * - Size: 320 bytes total (40 * 8 bytes)
  * - Only [0]-[3] are VM state (see the file header comment above); the
- *   rest is headroom for -c=native's real host setjmp()/longjmp().
+ *   rest is headroom for a native build's real host setjmp()/longjmp().
  */
 typedef long long jmp_buf[40];
-
-/*
- * sigjmp_buf type: execution context buffer for sigsetjmp/siglongjmp
- *
- * Deliberately the same shape as jmp_buf above (40 long long, 320 bytes,
- * 8-byte aligned). On the VM, sigsetjmp/siglongjmp alias the plain
- * SETJMP/LONGJMP opcodes and only slots [0]-[3] carry meaning; the VM has
- * no signal mask, so the savemask argument is evaluated for side effects
- * then discarded. Under -c=native, sigsetjmp()/siglongjmp() are emitted as
- * calls to the real host sigsetjmp()/siglongjmp() (on glibc: __sigsetjmp)
- * against this same CCCC-sized storage, so the host's own, larger
- * sigjmp_buf write has room -- measured: macOS arm64 int[49] = 196 bytes,
- * glibc aarch64 320 bytes (the max), glibc x86_64 200 bytes. The buffer
- * stays CCCC's own type in serialized output, never the host's sigjmp_buf
- * alias, so a guest-folded sizeof(sigjmp_buf)/offsetof stays correct on
- * both paths (same strategy jmp_buf uses, #1054/#1030).
- */
-typedef long long sigjmp_buf[40];
 
 /*
  * setjmp(env) - Save execution context

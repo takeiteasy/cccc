@@ -1,6 +1,6 @@
 // CCCC_NATIVE_SKIP: VM-only safety check
-// EXPECT_RUNTIME_ERROR CCCC_FLAGS: --bounds-checks
-// Ticket #668: before this fix, aligned_alloc() bypassed the VM heap
+// EXPECT_RUNTIME_ERROR CCCC_FLAGS: --safety=bounds
+// before this fix, aligned_alloc() bypassed the VM heap
 // entirely and allocated via the host allocator through FFI, so its memory
 // carried no AllocHeader and CHKB's bounds check silently never applied to
 // it. Now that aligned_alloc is routed through MALCA (the same

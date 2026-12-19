@@ -1,7 +1,8 @@
-// Test ticket #77: __builtin_ast_local_var / __builtin_ast_local_var_unique
+// __builtin_ast_local_var / __builtin_ast_local_var_unique
 
 // Macro that creates a hygienic temporary, assigns arg*2 to it, and returns it.
 // Demonstrates that the gensym'd name doesn't collide with user locals.
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *doubled(Node *arg) {
 
@@ -29,7 +30,7 @@ Node *make_local_forty_two(void) {
     return __builtin_ast_assign(var, val);
 }
 
-// Ticket #305: MakeLocalVarUnique inside WithFn must land in the inner
+// MakeLocalVarUnique inside WithFn must land in the inner
 // function's locals, not the outer macro's locals (vm->compiler.locals fix).
 [[cccc::comptime]]
 Node *gen_add_fn(void) {
@@ -41,7 +42,7 @@ Node *gen_add_fn(void) {
         Node *read  = MakeLocalVarUnique(int_ty);
         Node *asgn2 = MakeAssign(read, MakeIntLiteral(4));
         Node *sum   = MakeBinary(NK_ADD, asgn, asgn2);
-        FunctionSetBody(fn, MakeReturn(sum));
+        FnSetBody(fn, MakeReturn(sum));
     }
     return MakeIntLiteral(0);
 }
@@ -62,7 +63,7 @@ int main(void) {
     if (v != 42)
         return 3;
 
-    // MakeLocalVarUnique inside WithFn (ticket #305)
+    // MakeLocalVarUnique inside WithFn
     if (local_var_add() != 7)
         return 4;
 

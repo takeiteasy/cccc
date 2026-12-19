@@ -4,6 +4,7 @@
 // CCCC_EXPECT_STDERR: setup said no
 // CCCC_REJECT_STDERR: Host C crash
 // A failed Assert in a setup hook fails an exit_code= test that runs first.
+#include <cccc/testing.h>
 [[cccc::test_setup]]
 void setup(void) {
     AssertMsg(0, "setup said no");

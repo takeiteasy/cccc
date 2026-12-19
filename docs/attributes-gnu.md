@@ -1,37 +1,60 @@
 # GNU Function and Allocation Attributes
 
-Purity, optimization, sentinel, allocation and designated-init attributes.
+Purity, optimization, sentinel, allocation, designated-init and unavailable attributes.
 
 | Attribute | VM effect | Native effect | Diagnostic |
 |---|---|---|---|
-| `pure` | Informational (no optimiser) | Forwarded to the host `cc` | |
-| `const` | Informational | Forwarded | |
-| `optimize(...)` | Ignored with `-Wignored-features` | Use `-c=native -O<n>` instead | |
+| `pure` | An unused call is skipped | Forwarded to the host `cc` | `-Wattributes` on a `void` function |
+| `const` | An unused call is skipped | Forwarded | `-Wattributes` on a `void` function |
+| `optimize(...)` | Ignored with `-Wignored-features` | Forwarded where the host has it (gcc); clang ignores it | |
 | `sentinel`, `sentinel(N)` | Call-site check | | `-Wsentinel` (in `-Wall`) |
 | `alloc_size(n)`, `alloc_size(n,m)` | Marks heap allocators for `__builtin_object_size` | | |
-| `malloc` | Informational | Forwarded | |
-| `designated_init` | Parse-time check | | `-Wdesignated-init` (opt-in) |
+| `malloc` | None | Forwarded | |
+| `designated_init` | Parse-time check | | `-Wdesignated-init` (on by default) |
+| `unavailable`, `unavailable("msg")` | A call is an error | | |
 
 `__has_attribute` returns 1 for `pure`/`__pure__` and `const`/`__const__`; for `optimize` both `__has_attribute` and `__has_c_attribute` return 1.
 
 ## `pure` and `const`
 
-`pure` allows reading global state but no side effects; `const` is stronger: the result depends only on the arguments. Both are parsed, stored on the function and visible to `__has_attribute` and reflection.
+`pure` promises no side effects but allows reading global state; `const` is stronger: the result depends only on the arguments. A function with an endless loop or an observable effect is neither.
+
+| Rule | Detail |
+|---|---|
+| Unused result | The VM skips the call, direct, through an attributed function pointer or into the host. Arguments are still evaluated |
+| `void` return | Ignored with `-Wattributes` |
+| Native output | a native build, `--emit=lowered` and `--emit=expanded` put `__pure__`/`__const__` on function declarations, not on function-pointer types or nested functions |
 
 | Spellings |
 |---|
 | `__attribute__((pure))`, `__attribute__((__pure__))`, `[[gnu::pure]]` |
 | `__attribute__((const))`, `__attribute__((__const__))`, `[[gnu::const]]` |
 
+## `unsequenced` and `reproducible`
+
+The C23 function-type attributes. cccc recognises them and changes nothing: every call runs. A native build output does not carry them.
+
+```c
+int square(int n) [[unsequenced]];
+int (*hash)(int) [[reproducible]];
+```
+
+| Spelling | Accepted |
+|---|---|
+| `[[unsequenced]]`, `[[gnu::unsequenced]]` | After a function declarator's parameter list. Anywhere else, `-Wattributes` |
+| `__attribute__((unsequenced))` | Anywhere |
+
+`__has_c_attribute` returns `202311L` for both.
+
 ## `optimize`
 
-Syntax-checked, then ignored with `-Wignored-features`, because there is no optimiser. A malformed argument is still an error.
+Syntax-checked, then ignored in the VM with `-Wignored-features`, because there is no optimiser. `--emit=expanded` and a native build forward it to hosts that have the attribute (gcc) and drop it on those that do not (clang). A malformed argument is still an error.
 
 | Spelling | Accepts |
 |---|---|
 | `__attribute__((optimize("O2")))` | `"O0"` to `"O4"`, optional leading `-` |
 | `[[cccc::optimize(3)]]` | Integer 0 to 4 |
-| `@optimize(2)` | Shorthand |
+| `[[cccc::optimize(2)]]` | Shorthand |
 
 ## `sentinel`
 
@@ -59,7 +82,7 @@ void run2(const char *path, ...) __attribute__((sentinel(1)));
 
 ## `alloc_size`
 
-Marks a function as returning an allocation whose byte size is argument `n` (1-based), or the product of `n` and `m` (a `calloc`-style `nmemb * size`). It is how `__builtin_object_size` and `__builtin_dynamic_object_size` recognise heap allocators, so any function, including your own arena allocator, takes part once annotated; a same-named function with no attribute stays untracked. libc's `malloc`, `calloc`, `realloc`, `aligned_alloc` and `reallocarray` carry it.
+Marks a function as returning an allocation whose byte size is argument `n` (1-based), or the product of `n` and `m` (a `calloc`-style `nmemb * size`). It is how `__builtin_object_size` and `__builtin_dynamic_object_size` recognise heap allocators, so any function, including your own arena allocator, takes part once annotated; a same-named function with no attribute stays untracked. libc's `malloc`, `calloc`, `realloc` and `aligned_alloc` carry it.
 
 ```c
 void *arena_alloc(size_t n) __attribute__((alloc_size(1)));
@@ -76,7 +99,7 @@ int main(void) {
 
 ## `malloc`
 
-Marks a function as returning a fresh, non-aliasing pointer. It is parsed and stored but not exploited by the VM, and it does not imply `nonnull` (an allocator may return `NULL`). Native output serializes it verbatim. libc's `malloc`, `calloc` and `aligned_alloc` carry it; `realloc` and `reallocarray` do not, since they may return their input block.
+Marks a function as returning a fresh, non-aliasing pointer. The VM does not use it, and it does not imply `nonnull` (an allocator may return `NULL`). A native build, `--emit=lowered` and `--emit=expanded` put `__malloc__` on function declarations. libc's `malloc`, `calloc` and `aligned_alloc` carry it; `realloc` does not, since it may return their input block.
 
 ## `designated_init`
 
@@ -92,4 +115,8 @@ struct point d = {0};               // warns
 struct point e = {};                // ok: no elements
 ```
 
-A braceless copy (`struct S a = b;`) is never flagged. Unlike GCC the warning is opt-in: pass `-Wdesignated-init`, or `-Werror=designated-init`.
+A braceless copy (`struct S a = b;`) is never flagged. The warning is on by default; `-Wno-designated-init` silences it and `-Werror=designated-init` makes it an error.
+
+## `unavailable`
+
+`__attribute__((unavailable))` or `unavailable("message")` makes a call to the function an error, unless the call is in a statically dead branch. The address of an unavailable function can be taken.

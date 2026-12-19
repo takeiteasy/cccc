@@ -1,16 +1,17 @@
-// CCCC_FLAGS: --build --build-out-dir=build/test_glob_deferred_out
+// CCCC_FLAGS: build --out-dir=build/test_glob_deferred_out
 // CCCC_EXPECT_STDOUT: gen_extra\.c
 // CCCC_EXPECT_STDOUT: build succeeded
 //
-// #851: AddSourcesGlobDeferred expands at build_target() time, after this
+// AddSourcesGlobDeferred expands at build_target time, after this
 // target's RunCustom codegen dependency has already run -- so it can pick up
 // a file the dependency creates during this same build. AddSourcesGlob (the
 // immediate variant) expands at declaration time and cannot see such a file.
 // Verified end-to-end (not dry-run, since the codegen step must actually
 // execute): the compile line for the generated source must appear.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+#include <cccc/building.h>
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *gen =
         RunCustom(ctx, "gen-extra",
                   "rm -rf build/test_glob_deferred_gen && mkdir -p "

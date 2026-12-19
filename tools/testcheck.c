@@ -9,13 +9,13 @@
 // --leaks reruns a passing test under `leaks -atExit` (macOS) or valgrind
 // (elsewhere) and fails on a leak in cccc itself; --testing children are not
 // followed. Guest malloc is made visible with -V unless the test needs the VM
-// heap (a safety flag, --testing, or CCCC_LEAKS_KEEP_VM_HEAP). An
+// heap (-V, --testing, or CCCC_LEAKS_KEEP_VM_HEAP). An
 // EXPECT_COMPILE_ERROR test is not rerun: error() exits without teardown.
 //
-// --native builds the test with -c=native and runs the binary (a --testing
+// --native builds the test as a native executable and runs the binary (a --testing
 // test runs as --testing=native). It skips tests that expect a compile error,
 // carry CCCC_NATIVE_SKIP, or pick their own output mode (-c, -m, -o, -E,
-// --build*, --watch, --emit-cccc).
+// --build*, --watch).
 //
 // The test's leading comment block carries the directives:
 //   CCCC_FLAGS: <flags>            extra cccc arguments (whitespace split)
@@ -36,7 +36,7 @@
 //                                  program (repeatable)
 //   CCCC_NO_INCLUDE_DIR            do not pass -I./include (headers come from
 //                                  the embedded table, as under --native)
-//   CCCC_HOST_CC[: flags]          the stdout (-m, -c=generated -o /dev/stdout)
+//   CCCC_HOST_CC[: flags]          the stdout (-m, --lowered -o /dev/stdout)
 //                                  must compile as C with $CC (default cc)
 //   CCCC_EXPECT_LEAK[: reason]     a leak found by --leaks is not a failure
 //   CCCC_LEAKS_KEEP_VM_HEAP        --leaks does not inject -V
@@ -69,7 +69,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "../src/kill_tree.h"
+#include "../src/cccc/kill_tree.h"
 
 #define MAX_PATTERNS 32
 #define MAX_ARGS     64
@@ -80,6 +80,10 @@ typedef struct {
     int   nflags;
     char *run_args[MAX_ARGS];
     int   nrun_args;
+    char *build_words[MAX_ARGS]; // flags after `build`: they follow the file
+    int   nbuild_words;
+    char *cc_words[MAX_ARGS]; // flags after `--`: host cc words, native only
+    int   ncc_words;
     char *expect_out[MAX_PATTERNS], *reject_out[MAX_PATTERNS];
     char *expect_err[MAX_PATTERNS], *reject_err[MAX_PATTERNS];
     int   nexpect_out, nreject_out, nexpect_err, nreject_err;
@@ -277,8 +281,19 @@ static char *apply_directive(Header *h, char *p, const char *file) {
 
 static int drives_output(const char *f) {
     static const char *const exact[] = {
-        "-c", "-m", "-o", "-E", "--dump-expanded", "--watch", "--emit-cccc"};
-    static const char *const prefix[] = {"-c=", "--build"};
+        "-c", "-o", "--watch"};
+    for (size_t i = 0; i < sizeof(exact) / sizeof(*exact); i++)
+        if (!strcmp(f, exact[i]))
+            return 1;
+    return !strncmp(f, "--emit", 6);
+}
+
+// A flag that only a bare invocation (compile, dump or build) accepts; every
+// other test runs under `cccc run` or `cccc test`.
+static int bare_only(const char *f) {
+    static const char *const exact[] = {"-o", "--out"};
+    static const char *const prefix[] = {"-c", "--compile", "--test-run",
+                                         "--deps-file", "--emit"};
     for (size_t i = 0; i < sizeof(exact) / sizeof(*exact); i++)
         if (!strcmp(f, exact[i]))
             return 1;
@@ -286,6 +301,57 @@ static int drives_output(const char *f) {
         if (!strncmp(f, prefix[i], strlen(prefix[i])))
             return 1;
     return 0;
+}
+
+// An option only the VM honours; a native build of the same test drops it.
+static int vm_only_flag(const char *f) {
+    static const char *const exact[] = {"-0", "-1", "-2", "-3",
+                                        "-fthread-safety", "-fno-vm-heap",
+                                        "-ftrap-fp-divzero", "--vm-profile"};
+    for (size_t i = 0; i < sizeof(exact) / sizeof(*exact); i++)
+        if (!strcmp(f, exact[i]))
+            return 1;
+    return !strncmp(f, "--safety=", 9);
+}
+
+static int flag_is(const char *f, const char *a, const char *b) {
+    return !strcmp(f, a) || (b && !strcmp(f, b));
+}
+
+// The subcommand a header's flags select, or NULL for a bare invocation.
+static const char *subcommand_for(const Header *h) {
+    if (h->build)
+        return "build";
+    if (h->testing)
+        return NULL;
+    for (int i = 0; i < h->nflags; i++) {
+        if (flag_is(h->flags[i], "--repl", "-r"))
+            return "repl";
+        if (flag_is(h->flags[i], "--debug", NULL))
+            return "debug";
+    }
+    for (int i = 0; i < h->nflags; i++)
+        if (bare_only(h->flags[i]))
+            return NULL;
+    return "run";
+}
+
+// A header flag that the subcommand replaces, and what it becomes (or NULL).
+static int replaced_flag(const char *f, const char **to) {
+    *to = NULL;
+    if (flag_is(f, "--testing", "-t") || !strcmp(f, "--testing=vm"))
+        return 1;
+    if (!strcmp(f, "--testing=native")) {
+        *to = "--native";
+        return 1;
+    }
+    return flag_is(f, "--repl", "-r") || flag_is(f, "--debug", NULL);
+}
+
+static int is_subcommand(const char *w) {
+    return w && (!strcmp(w, "run") ||
+                 !strcmp(w, "debug") || !strcmp(w, "build") ||
+                 !strcmp(w, "repl"));
 }
 
 static void parse_header(Header *h, const char *file) {
@@ -316,12 +382,29 @@ static void parse_header(Header *h, const char *file) {
         }
     }
     fclose(f);
+    for (int i = 0; i < h->nflags; i++)
+        if (!strcmp(h->flags[i], "build")) {
+            h->build = 1;
+            h->nbuild_words = h->nflags - i - 1;
+            memcpy(h->build_words, h->flags + i + 1,
+                   (size_t)h->nbuild_words * sizeof(char *));
+            h->nflags = i;
+            h->drives_output = 1;
+            break;
+        }
+    if (!h->build)
+        for (int i = 0; i < h->nflags; i++)
+            if (!strcmp(h->flags[i], "--")) {
+                h->ncc_words = h->nflags - i - 1;
+                memcpy(h->cc_words, h->flags + i + 1,
+                       (size_t)h->ncc_words * sizeof(char *));
+                h->nflags = i;
+                break;
+            }
     for (int i = 0; i < h->nflags; i++) {
         if (!strcmp(h->flags[i], "--testing") ||
             !strncmp(h->flags[i], "--testing=", 10))
             h->testing = 1;
-        if (!strcmp(h->flags[i], "--build"))
-            h->build = 1;
         if (drives_output(h->flags[i]))
             h->drives_output = 1;
     }
@@ -658,7 +741,7 @@ static void print_tail(const char *label, const Buf *b) {
 // Exit statuses that pass when no EXPECT_COMPILE_ERROR / EXPECT_RUNTIME_ERROR.
 // 42 always; 0 for --testing suites and tests that check stdout; and any
 // non-zero status for --testing / --build tests that EXPECT_STDERR a failure.
-// The compiler -c=native uses: $CCCC_NATIVE_CC, else cc.
+// The compiler a native build uses: $CCCC_NATIVE_CC, else cc.
 static int native_cc_is_gcc_on_macos(void) {
 #ifdef __APPLE__
     static int cached = -1;
@@ -815,23 +898,7 @@ static int lint(char **files, int n) {
 // ---- --leaks ---------------------------------------------------------------
 
 static int uses_vm_heap(const Header *h) {
-    static const char *const flags[] = {"--bounds-checks",
-                                        "-B",
-                                        "--uaf-detection",
-                                        "--type-checks",
-                                        "--heap-canaries",
-                                        "-M",
-                                        "--memory-leak-detection",
-                                        "--memory-tagging",
-                                        "-P",
-                                        "--pointer-sanitizer",
-                                        "-1",
-                                        "-2",
-                                        "-3",
-                                        "--safety=basic",
-                                        "--safety=standard",
-                                        "--safety=max",
-                                        "-V"};
+    static const char *const flags[] = {"-fno-vm-heap"};
     for (int i = 0; i < h->nflags; i++)
         for (size_t j = 0; j < sizeof(flags) / sizeof(*flags); j++)
             if (!strcmp(h->flags[i], flags[j]))
@@ -857,9 +924,12 @@ static int leak_pass(const Header *h, char *const *args, int timeout,
     argv[n++] = "--quiet";
 #endif
     argv[n++] = args[0];
+    int first = 1;
+    if (is_subcommand(args[1])) // -fno-vm-heap belongs after the subcommand
+        argv[n++] = args[first++];
     if (!h->testing && !h->leaks_keep_vm_heap && !uses_vm_heap(h))
-        argv[n++] = "-V";
-    for (int i = 1; args[i]; i++)
+        argv[n++] = "-fno-vm-heap";
+    for (int i = first; args[i]; i++)
         argv[n++] = args[i];
     argv[n]    = NULL;
 
@@ -990,20 +1060,44 @@ int main(int argc, char **argv) {
     char *args[MAX_ARGS * 2 + 8];
     int   n   = 0;
     args[n++] = (char *)cccc;
+    if (!build_bin) {
+        const char *sub = subcommand_for(&h);
+        if (sub)
+            args[n++] = (char *)sub;
+    }
+    if (h.testing && !build_bin)
+        args[n++] = "--testing";
     // The embedded headers resolve without it.
     if (!native && !h.no_include_dir)
         args[n++] = "-I./include";
-    for (int i = 0; i < h.nflags; i++)
-        args[n++] = native && !strcmp(h.flags[i], "--testing")
-                        ? "--testing=native"
-                        : h.flags[i];
+    for (int i = 0; i < h.nflags; i++) {
+        const char *to;
+        if (build_bin) {
+            if (!vm_only_flag(h.flags[i]))
+                args[n++] = h.flags[i];
+        } else if (replaced_flag(h.flags[i], &to)) {
+            if (to)
+                args[n++] = (char *)to;
+        } else {
+            args[n++] = h.flags[i];
+        }
+    }
+    if (native && h.testing && !build_bin)
+        args[n++] = "--native";
     if (build_bin) {
-        args[n++] = "-c=native";
         args[n++] = "-o";
         args[n++] = bin;
     }
     args[n++] = (char *)file;
-    if (h.nrun_args && !build_bin) {
+    for (int i = 0; i < h.nbuild_words; i++)
+        args[n++] = h.build_words[i];
+    // The host cc words only mean something to a native build.
+    if (h.ncc_words && (build_bin || (native && h.testing) ||
+                        (!h.testing && !subcommand_for(&h)))) {
+        args[n++] = "--";
+        for (int i = 0; i < h.ncc_words; i++)
+            args[n++] = h.cc_words[i];
+    } else if (h.nrun_args && !build_bin) {
         args[n++] = "--";
         for (int i = 0; i < h.nrun_args; i++)
             args[n++] = h.run_args[i];

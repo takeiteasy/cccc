@@ -1,17 +1,18 @@
-// CCCC_FLAGS: --build --build-out-dir=build/test_cccc_pragma_link_out
+// CCCC_FLAGS: build --out-dir=build/test_cccc_pragma_link_out
 // CCCC_EXPECT_STDOUT: cccc_pragma_link_ran: 3
 // CCCC_EXPECT_STDOUT: build succeeded
 //
-// #1133 / #1149: a source that queues a library via `#pragma cccc link(...)`
+// a source that queues a library via `#pragma cccc link(...)`
 // must still work when it reaches cccc through a CcccExecutable target.
 // build.c only lists the source files on the cccc command line; the pragma
-// is handled inside cccc exactly as for a direct `cccc --compile=native`
+// is handled inside cccc exactly as for a direct a bare `cccc`
 // invocation. Builds a program that calls a <math.h> function and runs it.
 
+#include <cccc/building.h>
 #include <stdio.h>
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     WriteFile(ctx, "build/gen/pragma_link_src.c",
               "#pragma cccc link(\"m\")\n"
               "#include <math.h>\n"

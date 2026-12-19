@@ -1,7 +1,7 @@
-// CCCC_FLAGS: tests/fixtures/multi_tu_unique_static_1002_a.c -m
+// CCCC_FLAGS: tests/fixtures/multi_tu_unique_static_a.c --emit=expanded
 // CCCC_EXPECT_STDOUT: static int test_1002_helper\(void\)
 //
-// Found investigating #1002 (not what that ticket itself reported, but it
+// Found investigating (not what that ticket itself reported, but it
 // blocks the ticket's own repro from being observable -- see CLAUDE.md):
 // function_is_header_supplied() (src/serialize.c) used to identify "was
 // this static function supplied by a replayed #include" by comparing

@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --asm-passthru
+// CCCC_FLAGS: -fasm-passthru
 //
 // A bit-field asm operand goes through a temporary: seeded for "+", passed by
 // address, then stored back into the bit-field once the asm has run.

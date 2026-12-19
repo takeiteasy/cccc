@@ -1,6 +1,7 @@
 // Test #pragma cccc emit captures raw preprocessor directives for serialized
 // output.
 
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc comptime begin
 #pragma cccc emit begin
 #ifdef __CCCC_TEST_EMIT_BLOCK__
@@ -12,7 +13,7 @@
 [[cccc::comptime]]
 void gen_answer(void) {
     Obj *fn = MakeFunction("emit_block_answer", GetType("int"));
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(42)));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(42)));
 }
 
 gen_answer();

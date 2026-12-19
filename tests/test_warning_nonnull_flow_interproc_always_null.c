@@ -1,6 +1,6 @@
 // CCCC_FLAGS: -Wnonnull -Wmaybe-nonnull
 // CCCC_EXPECT_STDERR: null value passed to a parameter marked nonnull
-// \(parameter 1\) Follow-up to #688/#690/#693 (#692): always_null() has no
+// \(parameter 1\) Follow-up to: always_null has no
 // non-null return path at all -- every reachable return is a literal null -- so
 // the whole-TU summary now flags it always_returns_null, and nn_state_of_expr()
 // promotes the call-site fact to NN_NULL instead of NN_MAYBE. This warns

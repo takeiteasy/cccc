@@ -1,4 +1,4 @@
-// Regression test for #712: floating-point argument marshalling clobbered a
+// floating-point argument marshalling clobbered a
 // live integer argument register.
 //
 // FREG_A0..A7 alias REG_A0..A7 by raw register number (regs[]/fregs[] are

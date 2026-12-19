@@ -12,6 +12,8 @@
 //   test_variadic_comprehensive, test_varargs_many, test_vm_variadic_simple,
 //   test_vm_variadic_comprehensive
 
+#include <cccc/testing.h>
+#pragma cccc comptime include <cccc/reflection.h>
 #include "stdarg.h"
 #include <stdarg.h>
 #include <stdio.h>
@@ -46,7 +48,7 @@ static int outer(int count, ...) {
 
 // [from test_varargs_builtin_va]
 /*
- * Test __builtin_va_* macros (ticket #513)
+ * Test __builtin_va_* macros
  *
  * These are aliases defined in <stdarg.h> that forward to the va_* macros.
  */
@@ -1081,7 +1083,7 @@ int test_varargs_struct(void) {
 
     // sum_all_types(4, 10, 100, 5.5, &a) - max 8 args for register-based
     // calling
-    // #1192: the 2nd vararg (type index 1) is read back with
+    // the 2nd vararg (type index 1) is read back with
     // va_arg(args, long) in sum_all_types below -- it must be passed as a
     // long, not an int. Apple's arm64 variadic ABI packs each slot to its
     // argument's own natural size rather than the VM's uniform 8-byte
@@ -1330,7 +1332,7 @@ int test_varargs_widening_cast_kept(void) {
     return 42;
 }
 
-@comptime Node *varargs_cast_arg(Node *buf, Node *v) {
+[[cccc::comptime]] Node *varargs_cast_arg(Node *buf, Node *v) {
     Node *args[4] = {buf, MakeStringLiteral("%lld"),
                      MakeCast(v, GetType("long long")), NULL};
     return MakeFuncCall(MakeVarRef("sprintf"), args, 3);
@@ -1346,23 +1348,99 @@ int test_varargs_comptime_cast_kept(void) {
     return 42;
 }
 
-static int varargs_vasprintf(char **out, const char *fmt, ...) {
+// A struct or union argument takes one slot holding its address, so va_arg
+// reads it through that pointer whatever its size.
+struct VaByVal8 {
+    long long a;
+};
+struct VaByVal24 {
+    long long a, b, c;
+};
+struct VaByValMixed {
+    char   c;
+    double d;
+    int    i;
+};
+struct VaByValFlex {
+    long long a, b, c;
+    int       tail[];
+};
+union VaByValUnion {
+    int       i;
+    long long l;
+    double    d;
+};
+
+struct VaByValFlex va_flex_g = {1, 2, 3, {4, 5, 6, 7}};
+
+static long long va_byval_sum(int n, ...) {
     va_list ap;
-    va_start(ap, fmt);
-    int n = vasprintf(out, fmt, ap);
+    va_start(ap, n);
+    long long s = 0;
+    for (int i = 0; i < n; i++) {
+        struct VaByVal8  a = va_arg(ap, struct VaByVal8);
+        struct VaByVal24 b = va_arg(ap, struct VaByVal24);
+        s += a.a + b.a + b.b + b.c;
+    }
     va_end(ap);
-    return n;
+    return s;
+}
+
+static int va_byval_mixed(int n, ...) {
+    va_list ap;
+    va_start(ap, n);
+    struct VaByValMixed m = va_arg(ap, struct VaByValMixed);
+    double              d = va_arg(ap, double);
+    union VaByValUnion  u = va_arg(ap, union VaByValUnion);
+    int                 k = va_arg(ap, int);
+    va_end(ap);
+    return (m.c == 'x' && m.d == 2.5 && m.i == 7 && d == 1.5 && u.l == 99 &&
+            k == 5 && n == 1)
+               ? 42
+               : 1;
+}
+
+static long long va_byval_direct(int n, ...) {
+    va_list ap;
+    va_start(ap, n);
+    long long r = va_arg(ap, struct VaByVal24).c + va_arg(ap, struct VaByVal8).a;
+    va_end(ap);
+    return r;
+}
+
+static long long va_byval_flex(int n, ...) {
+    va_list ap;
+    va_start(ap, n);
+    struct VaByValFlex f = va_arg(ap, struct VaByValFlex);
+    va_end(ap);
+    return f.a + f.b + f.c;
 }
 
 [[cccc::test(return = 42)]]
-int test_varargs_asprintf(void) {
-    char *p = NULL;
-    if (asprintf(&p, "%s/%s", "a", "b") != 3 || strcmp(p, "a/b") != 0)
+int test_varargs_struct_by_value(void) {
+    struct VaByVal8  a = {6};
+    struct VaByVal24 b = {1, 2, 3};
+    if (va_byval_sum(1, a, b) != 12)
         return 1;
-    free(p);
-    if (varargs_vasprintf(&p, "%d-%s", 7, "x") != 3 || strcmp(p, "7-x") != 0)
+    // Past the eight argument registers the slots are on the stack.
+    if (va_byval_sum(2, a, b, a, b) != 24)
         return 2;
-    free(p);
+    if (va_byval_direct(2, b, a) != 9)
+        return 3;
+    return 42;
+}
+
+[[cccc::test(return = 42)]]
+int test_varargs_struct_union_mixed(void) {
+    struct VaByValMixed m = {'x', 2.5, 7};
+    union VaByValUnion  u = {.l = 99};
+    return va_byval_mixed(1, m, 1.5, u, 5);
+}
+
+[[cccc::test(return = 42)]]
+int test_varargs_flexible_global_by_value(void) {
+    if (va_byval_flex(1, va_flex_g) != 6)
+        return 1;
     return 42;
 }
 

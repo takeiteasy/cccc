@@ -1,6 +1,6 @@
 // C23 memory functions absent from macOS and from glibc before 2.43:
 // memset_explicit, memalignment, free_sized and free_aligned_sized. Compiled
-// into the VM by src/stdlib/stdlib.c and emitted verbatim as -c=native/-m shim
+// into the VM by src/stdlib/stdlib.c and emitted verbatim as a native build/-m shim
 // text, so both run the same code. Guest calls are renamed to
 // __cccc_native_<name>.
 //

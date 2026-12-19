@@ -5,7 +5,7 @@
 //               test_std_c99_flexible_array_ok, test_std_c99_inline_ok,
 //               test_std_c99_line_comment_ok, test_std_c99_mixed_decl_ok,
 //               test_std_c99_restrict_ok, test_std_c99_vla_ok
-// Migrated (#612): test_pedantic_cccc_macro_silent (CCCC_REJECT_STDERR not
+// Migrated: test_pedantic_cccc_macro_silent (CCCC_REJECT_STDERR not
 // preserved),
 //   test_std_c99_anon_struct_error, test_std_c99_generic_error
 //   (CCCC_EXPECT_STDERR not preserved — suite framework has no per-test stderr
@@ -19,11 +19,13 @@
 
 // File-scope helper used by test_std_c99_inline (inline is a file-scope
 // specifier)
+#include <cccc/testing.h>
+#pragma cccc comptime include <cccc/reflection.h>
 static inline int c99_add(int a, int b) {
     return a + b;
 }
 
-// File-scope comptime helper for test_pedantic_cccc_macro_silent (#612).
+// File-scope comptime helper for test_pedantic_cccc_macro_silent.
 // [[cccc::comptime]] must be defined at file scope; the test verifies it does
 // not generate a [-Wpedantic] warning when compiled with --std=c99 -Wpedantic.
 [[cccc::comptime]]
@@ -31,7 +33,7 @@ Node *c99_get_42(void) {
     return MakeIntLiteral(42);
 }
 
-// File-scope _Generic macro for test_std_c99_generic (#612).
+// File-scope _Generic macro for test_std_c99_generic.
 #define c99_abs(x) _Generic((x), int: ((x) < 0 ? -(x) : (x)))
 
 #pragma cccc suite begin "std_c99"
@@ -121,7 +123,7 @@ int test_std_c99_vla(void) {
     return arr[2] == 20 ? 42 : 1;
 }
 
-// test_pedantic_cccc_macro_silent (#612): [[cccc::comptime]] does not generate
+// test_pedantic_cccc_macro_silent: [[cccc::comptime]] does not generate
 // a [-Wpedantic] warning in C99 pedantic mode. CCCC_REJECT_STDERR is not
 // preserved here — suite tests cannot check per-test stderr output.
 [[cccc::test(return = 42, flags = "-Wpedantic")]]
@@ -129,7 +131,7 @@ int test_pedantic_cccc_macro_silent(void) {
     return c99_get_42();
 }
 
-// test_std_c99_anon_struct (#612): anonymous structs are a C11 extension;
+// test_std_c99_anon_struct: anonymous structs are a C11 extension;
 // they should warn (not error) in --std=c99 -Wpedantic. Code returns 42.
 // CCCC_EXPECT_STDERR for the pedantic warning is not preserved in suite format.
 [[cccc::test(return = 42, flags = "-Wpedantic")]]
@@ -146,7 +148,7 @@ int test_std_c99_anon_struct(void) {
     return o.a + o.b;
 }
 
-// test_std_c99_generic (#612): _Generic is a C11 extension; warns (not errors)
+// test_std_c99_generic: _Generic is a C11 extension; warns (not errors)
 // in --std=c99 -Wpedantic. CCCC_EXPECT_STDERR not preserved in suite format.
 [[cccc::test(return = 42, flags = "-Wpedantic")]]
 int test_std_c99_generic(void) {

@@ -1,7 +1,7 @@
+// CCCC_FLAGS: -Wno-attributes
 // CCCC_REJECT_STDERR: unknown attribute
-// Only the @ spelling is reported by default.
+// -Wno-attributes silences an unscoped unknown name.
 int x [[no_such_handler]];
-int y __attribute__((no_such_handler));
 
 int main(void) {
     return 42;

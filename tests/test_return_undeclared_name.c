@@ -4,6 +4,7 @@
 
 // A name that is neither a macro nor a declared constant is a compile error,
 // not a skipped assertion.
+#include <cccc/testing.h>
 enum { GREEN = 1 };
 
 [[cccc::test(return = NOPE)]]

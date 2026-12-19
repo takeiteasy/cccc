@@ -20,9 +20,12 @@
 // Host-side test for the debugger's frame control: guest code calls a host
 // hook, which schedules cc_debug_return()/cc_debug_restart() on a frame of the
 // running program. Runs under CFI, stack canaries and dangling-pointer
-// detection so a desynced shadow stack, canary or frame epoch fails the test.
+// detection, so the frame checks see every restart and return.
 
-#include "internal.h"
+#include "bytecode.h"
+#include "vm_runtime.h"
+#include "tooling.h"
+#include "tooling.h"
 
 #include <stdbool.h>
 #include <stdio.h>
@@ -154,7 +157,7 @@ static void test_return(void) {
     arm(0, "-1");
     CHECK(eval("outer()") == 99, "negative return value");
 
-    // Later calls still pass CFI, canary and liveness checks.
+    // Later calls still work.
     plan.fire = 0;
     CHECK(eval("outer()") == 101, "state consistent afterwards");
 }
@@ -240,6 +243,46 @@ static void test_restart(void) {
     CHECK(eval("calls") == 2, "caller body entered twice");
     plan.fire = 0;
     CHECK(eval("caller(10)") == 11, "state consistent afterwards");
+}
+
+// Each thread keeps its own entry snapshots: frames another thread enters and
+// leaves meanwhile, on a stack above or below, do not discard them.
+static void test_restart_threads(void) {
+    decl("typedef void *thrd_t;");
+    decl("int thrd_create(thrd_t *t, int (*f)(void *), void *a);");
+    decl("int thrd_join(thrd_t t, int *res);");
+    decl("void thrd_yield(void);");
+    decl("thrd_t th;");
+
+    // A worker enters frames between the main thread's entry and its restart.
+    decl("volatile int a_ready, a_go; int a_entries;");
+    decl("int a_park(int n){ if (n) return a_park(n - 1) + 1; a_ready = 1; "
+         "while (!a_go) thrd_yield(); return 0; }");
+    decl("int a_child(void *p){ return a_park(3); }");
+    decl("int a_inner(int x){ x += 1000; if (++a_entries == 1) { "
+         "thrd_create(&th, a_child, 0); while (!a_ready) thrd_yield(); } "
+         "hook(); return x; }");
+    decl("int a_main(void){ int v = a_inner(5); a_go = 1; int r = 0; "
+         "thrd_join(th, &r); return v + r; }");
+    arm(0, NULL);
+    CHECK(eval("a_main()") == 1005 + 3, "main thread restart result");
+    CHECK(plan.rc == 0, "main thread frame keeps its snapshot");
+    CHECK(eval("a_entries") == 2, "main thread frame re-entered");
+
+    // The main thread enters frames between a worker's entry and its restart.
+    decl("volatile int b_ready, b_go; int b_entries;");
+    decl("int b_leaf(int x){ x += 1000; if (++b_entries == 1) { b_ready = 1; "
+         "while (!b_go) thrd_yield(); } hook(); return x; }");
+    decl("int b_child(void *p){ return b_leaf(5); }");
+    decl("int b_depth(int n){ return n ? b_depth(n - 1) + 1 : 0; }");
+    decl("int b_main(void){ thrd_create(&th, b_child, 0); "
+         "while (!b_ready) thrd_yield(); int d = b_depth(4); b_go = 1; "
+         "int r = 0; thrd_join(th, &r); return d + r; }");
+    arm(0, NULL);
+    CHECK(eval("b_main()") == 4 + 1005, "worker restart result");
+    CHECK(plan.rc == 0, "worker frame keeps its snapshot");
+    CHECK(eval("b_entries") == 2, "worker frame re-entered");
+    plan.fire = 0;
 }
 
 static void test_rejections(void) {
@@ -637,8 +680,8 @@ static void test_reclaim(void) {
     eval("rc_c(1)");
     eval("rc_d(1)");
     CHECK(vm.text_ptr > base, "conditions compiled");
-    CHECK(vm.dbg.num_conds == 4, "one wrapper per function and text: %d",
-          vm.dbg.num_conds);
+    CHECK(cc_tooling(&vm)->num_conds == 4, "one wrapper per function and text: %d",
+          cc_tooling(&vm)->num_conds);
     CHECK(vm.dbg.breakpoints[d1].cond_fn &&
               vm.dbg.breakpoints[d1].cond_fn == vm.dbg.breakpoints[d2].cond_fn,
           "the same condition in one function is shared");
@@ -646,12 +689,12 @@ static void test_reclaim(void) {
     cc_remove_breakpoint(&vm, a);
     cc_remove_breakpoint(&vm, c);
     cc_remove_breakpoint(&vm, d1);
-    CHECK(vm.dbg.num_conds == 2, "shared wrapper outlives one breakpoint: %d",
-          vm.dbg.num_conds);
+    CHECK(cc_tooling(&vm)->num_conds == 2, "shared wrapper outlives one breakpoint: %d",
+          cc_tooling(&vm)->num_conds);
     CHECK(eval("rc_d(1)") == 1, "condition still evaluates");
     cc_remove_breakpoint(&vm, d2);
     cc_remove_breakpoint(&vm, b);
-    CHECK(vm.dbg.num_conds == 0, "all conditions dropped");
+    CHECK(cc_tooling(&vm)->num_conds == 0, "all conditions dropped");
     CHECK(vm.text_ptr == base && vm.data_ptr == dbase,
           "segments back at the baseline: text %u -> %u", base, vm.text_ptr);
     CHECK(vm.compiler.num_dead_marks == dead0, "no wrapper left waiting: %d",
@@ -707,6 +750,94 @@ static void test_condition_trailing_tokens(void) {
     eval("tt_f(2)");
     CHECK(vm.dbg.breakpoints[ok].hit_count == 1, "the bare prefix fires");
     cc_remove_breakpoint(&vm, ok);
+
+    decl("int tt_nowhere(void);");
+    int undef = cond_bp(line3, "tt_nowhere()");
+    CHECK(eval("tt_f(2)") == 2, "the program runs on");
+    CHECK(vm.dbg.breakpoints[undef].cond_compile_failed,
+          "a condition calling an undefined function fails to compile");
+    cc_remove_breakpoint(&vm, undef);
+}
+
+// A condition's comptime calls expand in the paused frame's scope.
+static void test_condition_comptime(void) {
+    decl("#pragma cccc comptime include <cccc/reflection.h>");
+    decl("[[cccc::comptime]] Node *ct_four(void) {"
+         " return MakeIntLiteral(4); }");
+    decl("[[cccc::comptime]] Node *ct_same(Node *n) { return n; }");
+    decl("[[cccc::comptime]] Node *ct_fails(void) {"
+         " MacroErrorAt(NULL, \"no condition\"); return NULL; }");
+    Pc in;
+    decl_fn("ct_f", &in, NULL);
+
+    int b = cond_bp(in, "x == ct_four()");
+    CHECK(eval("ct_f(3)") == 3, "ct_f(3)");
+    CHECK(vm.dbg.breakpoints[b].hit_count == 0, "false comptime condition");
+    CHECK(eval("ct_f(4)") == 4, "ct_f(4)");
+    CHECK(vm.dbg.breakpoints[b].hit_count == 1, "true comptime condition: %d",
+          vm.dbg.breakpoints[b].hit_count);
+    cc_remove_breakpoint(&vm, b);
+
+    b = cond_bp(in, "ct_same(x) == 4");
+    eval("ct_f(4)");
+    CHECK(vm.dbg.breakpoints[b].hit_count == 1,
+          "a local passed to comptime code reads the frame: %d",
+          vm.dbg.breakpoints[b].hit_count);
+    cc_remove_breakpoint(&vm, b);
+
+    b = cond_bp(in, "ct_fails() == 1");
+    CHECK(eval("ct_f(4)") == 4, "the program runs on");
+    CHECK(vm.dbg.breakpoints[b].cond_compile_failed,
+          "a comptime error fails the condition");
+    cc_remove_breakpoint(&vm, b);
+
+    // Not compiled again into a hole: that would run the comptime code again.
+    int plain = cond_bp(in, "x == 99");
+    eval("ct_f(1)");
+    decl("int ct_live(void) { return 7; }");
+    Pc top = vm.text_ptr;
+    cc_remove_breakpoint(&vm, plain);
+    CHECK(vm.compiler.num_text_holes >= 1, "the plain wrapper left a hole");
+    b = cond_bp(in, "x == ct_four()");
+    eval("ct_f(4)");
+    CHECK(vm.dbg.breakpoints[b].hit_count == 1, "comptime condition above");
+    CHECK(obj_fn(vm.dbg.breakpoints[b].cond_fn)->code_addr >= top,
+          "a comptime condition stays above the live code");
+    cc_remove_breakpoint(&vm, b);
+    plain = cond_bp(in, "x == 4");
+    eval("ct_f(4)");
+    CHECK(obj_fn(vm.dbg.breakpoints[plain].cond_fn)->code_addr < top,
+          "a plain condition moves into the hole");
+    cc_remove_breakpoint(&vm, plain);
+    CHECK(eval("ct_live()") == 7, "live code untouched");
+}
+
+// A condition expands the session's macros and cannot change them.
+static void test_condition_macro(void) {
+    decl("#define CM_FOUR 4");
+    decl("#define CM_SQ(v) ((v) * (v))");
+    Pc in;
+    decl_fn("cm_f", &in, NULL);
+
+    int b = cond_bp(in, "x == CM_FOUR");
+    eval("cm_f(3)");
+    CHECK(vm.dbg.breakpoints[b].hit_count == 0, "false macro condition");
+    eval("cm_f(4)");
+    CHECK(vm.dbg.breakpoints[b].hit_count == 1, "object-like macro: %d",
+          vm.dbg.breakpoints[b].hit_count);
+    cc_remove_breakpoint(&vm, b);
+
+    b = cond_bp(in, "CM_SQ(x) == 16");
+    eval("cm_f(4)");
+    CHECK(vm.dbg.breakpoints[b].hit_count == 1, "function-like macro: %d",
+          vm.dbg.breakpoints[b].hit_count);
+    cc_remove_breakpoint(&vm, b);
+
+    b = cond_bp(in, "#define CM_FOUR 5");
+    CHECK(eval("cm_f(4)") == 4, "the program runs on");
+    CHECK(vm.dbg.breakpoints[b].cond_compile_failed, "a directive fails");
+    cc_remove_breakpoint(&vm, b);
+    CHECK(eval("CM_FOUR") == 4, "the directive left the table alone");
 }
 
 // A wrapper that only reads program state gives back its string literals; one
@@ -735,6 +866,44 @@ static void test_confined_data(void) {
     CHECK(vm.data_ptr > d0, "a store outside the wrapper keeps its data");
     eval("strtol(\"12\", 0, 10)");
     CHECK(vm.data_ptr > d0, "a pointer given to an unlisted FFI call is kept");
+
+    // Each listed call hands its literal back; a name missing from the sorted
+    // list would keep it.
+    decl("void *fopen(const char *, const char *);"
+         "int fputc(int, void *);"
+         "int putc(int, void *);"
+         "int fflush(void *);"
+         "unsigned long fwrite(const void *, unsigned long, unsigned long, "
+         "void *);"
+         "unsigned long strnlen(const char *, unsigned long);"
+         "double atof(const char *);"
+         "long atol(const char *);"
+         "long long atoll(const char *);"
+         "char *getenv(const char *);"
+         "void *cf_null;");
+    eval("(cf_null = fopen(\"/dev/null\", \"w\"), 0)");
+    static const struct {
+        const char *expr;
+        long long   want;
+    } listed[] = {
+        {"atol(\"12\")", 12},
+        {"atoll(\"13\")", 13},
+        {"(int)atof(\"2.5\")", 2},
+        {"strnlen(\"abc\", 2)", 2},
+        {"getenv(\"CCCC_NO_SUCH_VARIABLE\") == 0", 1},
+        {"fputc('x', cf_null)", 'x'},
+        {"putc('y', cf_null)", 'y'},
+        {"fwrite(\"zz\", 1, 2, cf_null)", 2},
+        {"fflush(cf_null)", 0},
+    };
+    for (size_t i = 0; i < sizeof listed / sizeof *listed; i++) {
+        Pc    lt = vm.text_ptr;
+        char *ld = vm.data_ptr;
+        CHECK(eval(listed[i].expr) == listed[i].want, "%s", listed[i].expr);
+        CHECK(vm.text_ptr == lt && vm.data_ptr == ld,
+              "%s is reclaimed: data %td, text %u", listed[i].expr,
+              vm.data_ptr - ld, vm.text_ptr - lt);
+    }
     d0               = vm.data_ptr;
     const char *back = (const char *)eval("\"kept\"");
     CHECK(vm.data_ptr > d0 && back && !strcmp(back, "kept"),
@@ -1017,9 +1186,9 @@ static void test_many_symbols(void) {
 int main(void) {
     cc_init(&vm, CCCC_ENABLE_DEBUGGER | CCCC_CFI | CCCC_STACK_CANARIES |
                      CCCC_DANGLING_DETECT);
-    vm.compiler.compiler_family = CCCC_COMPILER_FAMILY_GCC;
-    init_mode_macros(&vm);
+    init_mode_macros(&vm, NULL);
     register_stdlib_functions(&vm);
+    register_threads_functions(&vm);
     cc_register_cfunc(&vm, "hook", (void *)hook, 0, 0);
     cc_register_cfunc(&vm, "session_hook", (void *)session_hook, 0, 0);
     cc_register_cfunc(&vm, "fix_hook", (void *)fix_hook, 0, 0);
@@ -1028,6 +1197,12 @@ int main(void) {
     cc_register_cfunc(&vm, "strcmp", (void *)strcmp, 2, 0);
     cc_register_cfunc(&vm, "strlen", (void *)strlen, 1, 0);
     cc_register_cfunc(&vm, "strtol", (void *)strtol, 3, 0);
+    cc_register_cfunc(&vm, "strnlen", (void *)strnlen, 2, 0);
+    cc_register_cfunc(&vm, "fopen", (void *)fopen, 2, 0);
+    cc_register_cfunc(&vm, "fputc", (void *)fputc, 2, 0);
+    cc_register_cfunc(&vm, "putc", (void *)putc, 2, 0);
+    cc_register_cfunc(&vm, "fwrite", (void *)fwrite, 4, 0);
+    cc_register_cfunc(&vm, "fflush", (void *)fflush, 1, 0);
     cc_repl_init(&vm);
 
     test_holes();
@@ -1035,6 +1210,7 @@ int main(void) {
     test_return_locals();
     test_return_types();
     test_restart();
+    test_restart_threads();
     test_rejections();
     test_session();
     test_cleanup();
@@ -1043,6 +1219,8 @@ int main(void) {
     test_reclaim();
     test_condition_stale_tag();
     test_condition_trailing_tokens();
+    test_condition_macro();
+    test_condition_comptime();
     test_confined_data();
     test_confined_text();
     test_frame_locals();

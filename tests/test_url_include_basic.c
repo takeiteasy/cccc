@@ -17,7 +17,7 @@
 // probed -- the header's functions have no implementation behind them in
 // the VM (stb_sprintf's body lives in stb_sprintf.c).
 
-#include "https://raw.githubusercontent.com/nothings/stb/master/stb_sprintf.h"
+#include "https://raw.githubusercontent.com/nothings/stb_sprintf/d9d1bb37d2ea313eb8a734452b178b2c27bbb951/stb_sprintf.h"
 
 int main() {
     // If the include worked, the header's own macros are visible

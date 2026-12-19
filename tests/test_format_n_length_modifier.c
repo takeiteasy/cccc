@@ -1,11 +1,11 @@
-// CCCC_NATIVE_SKIP: --format-string-checks is VM-only
-// CCCC_FLAGS: --format-string-checks
+// CCCC_NATIVE_SKIP: -Wformat is VM-only
+// CCCC_FLAGS: -Wformat
 // CCCC_EXPECT_STDERR: expected type 'char \*'
 // CCCC_EXPECT_STDERR: expected type 'short \*'
 // CCCC_EXPECT_STDERR: expected type 'long \*'
 // CCCC_REJECT_STDERR: expected type 'unsigned long \*'
 /*
- * #1230: the --format-string-checks format checker's `case 'n'` arm hardcoded
+ * the -Wformat format checker's `case 'n'` arm hardcoded
  * FMT_EXPECT_INT_PTR for every length-modifier spelling, so `%ln` accepted `int
  * *` and `%hhn` accepted `int *`. It now mirrors the modifier-aware `%d`/`%u`
  * arms -- with one difference: `%n` has no signed/unsigned conversion split, so
@@ -14,7 +14,7 @@
  * gcc/clang `-Wformat`, which check `%n`'s argument for width only. The
  * CCCC_REJECT_STDERR line pins that: a well-typed `unsigned long *` passed
  * to `%ln` must never produce the "expected type 'unsigned long *'"
- * diagnostic the pre-#1230 %zn mapping would have.
+ * diagnostic the earlier %zn mapping would have.
  *
  * Both the printf and scanf sides of the checker are updated; this file
  * exercises the printf side.
@@ -31,7 +31,7 @@ int main(void) {
     printf("%hn", &i);  // wants short *
     printf("%ln", &i);  // wants long *
     printf("%lln", &i); // wants long * (checker doesn't split long/long long)
-    printf("%Ln", &i);  // wants long * (GNU L == ll, #1228 rule)
+    printf("%Ln", &i);  // wants long * (GNU L == ll, rule)
     printf("%jn", &i);  // wants long *
     printf("%zn", &i);  // wants long * (sign-agnostic 8-byte)
     printf("%tn", &i);  // wants long *

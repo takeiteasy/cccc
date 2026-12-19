@@ -1,9 +1,9 @@
 // CCCC_NATIVE_SKIP: VM-only safety check
-// EXPECT_RUNTIME_ERROR CCCC_FLAGS: --type-checks
+// EXPECT_RUNTIME_ERROR CCCC_FLAGS: --safety=types
 // The VM has no bytecode optimiser any more, so variable-index array access
 // no longer fuses into an LDR_INDEX_* opcode -- every load takes emit_load's
-// CHKT3 path. This verifies a --type-checks build catches type confusion on
-// a variable-index load, the shape #654's fusion bypass used to slip through.
+// CHKT3 path. This verifies a --safety=types build catches type confusion on
+// a variable-index load, the shape a fusion bypass used to slip through.
 #include <stdlib.h>
 
 int main(void) {

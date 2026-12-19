@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: \(char \*\)
 // CCCC_REJECT_STDOUT: /\* init data \*[/]
 // CCCC_REJECT_STDOUT: [+-]\s*\([A-Za-z_][\w ]*\*\)\(

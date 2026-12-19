@@ -1,11 +1,11 @@
 // CCCC_NATIVE_SKIP: #pragma cccc config safety checks are VM-only
-// EXPECT_RUNTIME_ERROR CCCC_FLAGS: --overflow-checks
+// EXPECT_RUNTIME_ERROR CCCC_FLAGS: --safety=overflow
 // CCCC_EXPECT_STDERR: INTEGER OVERFLOW
-// CLI flags win over #pragma cccc config(...) (#357): the pragma tries to
-// disable overflow checks, but --overflow-checks on the CLI takes priority,
+// CLI flags win over #pragma cccc config(...): the pragma tries to
+// disable overflow checks, but --safety=overflow on the CLI takes priority,
 // so the overflow below is still caught.
 
-#pragma cccc config(overflow_checks = false)
+#pragma cccc config(overflow = false)
 
 #include "limits.h"
 

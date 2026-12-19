@@ -1,9 +1,12 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: struct Alpha
 // CCCC_EXPECT_STDOUT: struct Beta
 // CCCC_REJECT_STDOUT: AttrTarget
 // -m output keeps Alpha and Beta distinct and never names AttrTarget.
-#include @shared "fixtures/opaque_handles.h"
+#pragma cccc comptime include <cccc/reflection.h>
+#pragma cccc shared begin
+#include "fixtures/opaque_handles.h"
+#pragma cccc shared end
 struct Alpha {
     int tag;
 };

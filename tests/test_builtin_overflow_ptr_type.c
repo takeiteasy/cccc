@@ -2,7 +2,7 @@
 // CCCC_EXPECT_STDERR: __builtin_\*_overflow: third argument must be a pointer
 // to a non-const integer type
 //
-// #964: __builtin_*_overflow's third-argument check used to only require
+// __builtin_*_overflow's third-argument check used to only require
 // TY_PTR, so a `float *` (or `const int *`) third argument was accepted by
 // the parser but would produce C the host compiler rejects once the
 // serializer emits the call verbatim under -m/-c=native (clang/gcc both

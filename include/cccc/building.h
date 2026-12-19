@@ -1,16 +1,15 @@
 /*!
  * @file building.h
- * @brief CCCC Build System — builder API injected in --build mode.
+ * @brief CCCC Build System — the builder API for cccc build scripts.
  *
- * This header is automatically injected when CCCC is invoked with the @c
- * --build flag and should not be included directly.  It declares the opaque
+ * A build file includes it with `#include <cccc/building.h>`.  It declares the opaque
  * build types, the underlying @c __builtin_build_* FFI-callable functions, and
  * PascalCase macro wrappers that forward an explicit build context parameter.
  *
- * A build script is an ordinary @c .c file containing a build entry — a
- * function tagged @c [[cccc::build]] (or named @c build_main).  The entry
- * receives the build context as its first parameter, uses it to create targets,
- * wires their dependencies, and calls one of the @c Build* functions.  The
+ * A build script is an ordinary @c .c file.  With no @c @build factories its
+ * @c main is the entry: it gets the build context from @c BuildNew, creates
+ * targets, wires their dependencies, and calls one of the @c Build* functions.
+ * A file with @c @build factories is run through them instead.  The
  * host-side runner then compiles and links the declared targets with the system
  * toolchain
  * (@c cc / @c ar / @c ld).
@@ -18,14 +17,14 @@
  * ## Usage
  *
  * @code
- * [[cccc::build]]
- * int build_main(Builder *ctx) {
+ * int main(int argc, char **argv) {
+ *     Builder *ctx = BuildNew(argc, argv);
  *     BuildTarget *core = StaticLib(ctx, "core");
  *     AddSource(core, "src/lib/sum.c");
  *     AddInclude(core, "include");
  *
  *     BuildTarget *app = Executable(ctx, "app");
- *     AddSource(app, "src/main.c");
+ *     AddSource(app, "src/cccc/main.c");
  *     LinkWith(app, core);
  *
  *     return BuildDefault(ctx);
@@ -52,6 +51,14 @@ typedef struct __cccc_BuildTarget BuildTarget;
 // ============================================================================
 
 /*!
+ * @brief The build context of a script whose entry is a plain @c main.
+ * @param argc The script's @c argc.
+ * @param argv The script's @c argv.
+ * @return The build context.
+ */
+Builder *__builtin_build_new(int argc, char **argv);
+
+/*!
  * @brief Absolute path of the directory the build was launched from.
  * @param ctx Build context.
  * @return The build root, as an interned string.
@@ -75,7 +82,7 @@ const char *__builtin_build_host(Builder *ctx);
 /*!
  * @brief Non-zero when verbose output was requested.
  * @param ctx Build context.
- * @return 1 if @c --build-verbose was passed, 0 otherwise.
+ * @return 1 if @c --verbose was passed, 0 otherwise.
  */
 int __builtin_build_verbose(Builder *ctx);
 
@@ -92,7 +99,7 @@ int __builtin_build_watching(Builder *ctx);
  * @brief Absolute path of the running @c cccc executable.
  * @details A @c CcccExecutable target uses this as its compiler automatically;
  *            this accessor exposes it to a @c RunCustom command that wants to
- *            invoke the same @c cccc (e.g. for @c -c=generated or @c -E).
+ *            invoke the same @c cccc (e.g. for @c --lowered or @c -E).
  * @param ctx Build context.
  * @return The @c cccc path, as an interned string (@c "" if unresolved).
  */
@@ -136,9 +143,9 @@ BuildTarget *__builtin_build_dynamic_lib(Builder *ctx, const char *name);
  *            Only @c AddSource / @c AddInclude / @c AddDefine / @c AddUndef /
  *            @c AddLib / @c AddLibPath / @c AddInput / @c LinkWith /
  *            @c DependsOn / @c SetOutput / @c SetTargetEnv apply, and
- *            @c AddLdFlag / @c AddFramework are sent as @c --link-arg.
+ *            @c AddLdFlag / @c AddFramework are sent to the host link line.
  *            @c AddCFlag / @c SetProfile / @c SetTargetTriple are rejected:
- *            @c cccc @c --compile=native takes only
+ *            @c cccc takes only
  *            @c -I/-D/-U/-L/-l/--std= and has no host-cc flag pass-through.
  * @param ctx Build context.
  * @param name Target name.
@@ -154,7 +161,7 @@ BuildTarget *__builtin_build_cccc_executable(Builder *ctx, const char *name);
  *            invocation: no link step. Other targets consume the object with
  *            @c LinkWith (an @c Executable, @c DynamicLib or @c StaticLib
  *            links or archives it; a @c CcccExecutable passes it as
- *            @c --link-arg), and rebuild when it changes.
+ *            as a link word), and rebuild when it changes.
  *
  *            Only @c AddSource / @c AddInclude / @c AddDefine / @c AddUndef /
  *            @c AddInput / @c DependsOn / @c SetOutput / @c SetTargetEnv apply.
@@ -239,6 +246,21 @@ void __builtin_build_add_input(BuildTarget *t, const char *path);
 void __builtin_build_step_timeout(BuildTarget *t, int secs);
 
 /*!
+ * @brief Add one @c cccc --testing step per file matching @c glob.
+ * @param tool The @c cccc to run (a @c CcccExecutable target), or NULL for
+ *            the running one.
+ * @param name Aggregate target; depend on it to gate other targets on the
+ *            tests.
+ * @param glob Test files.
+ * @param flags Extra words for @c cccc --testing; a file's own leading
+ *            @c "// CCCC_FLAGS:" line is added.
+ * @return The aggregate target.
+ */
+BuildTarget *__builtin_build_test_step(Builder *ctx, BuildTarget *tool,
+                                       const char *name, const char *glob,
+                                       const char *flags);
+
+/*!
  * @brief Add a C source file to the target.
  * @param t Target to add the source to.
  * @param path Source file path, relative to the build root.
@@ -292,14 +314,6 @@ void __builtin_build_exclude_source(BuildTarget *t, const char *pattern);
  * @param path Include search path.
  */
 void __builtin_build_add_include(BuildTarget *t, const char *path);
-
-/*!
- * @brief Add a system include search path (@c -isystem) to the target's
- * compiles.
- * @param t Target to modify.
- * @param path System include search path.
- */
-void __builtin_build_add_system_include(BuildTarget *t, const char *path);
 
 /*!
  * @brief Add a preprocessor define (-D).
@@ -437,7 +451,7 @@ BuildTarget *__builtin_build_run_custom(Builder *ctx, const char *name,
 
 /*!
  * @brief Set the build profile for target @c t, overriding any global
- *            @c --build-profile default.
+ *            @c --profile default.
  * @details Profile flags are prepended before the target's own @c AddCFlag
  *            entries, so per-target flags can override them:
  *
@@ -456,14 +470,14 @@ void __builtin_build_set_profile(BuildTarget *t, const char *profile);
 /*!
  * @brief Return the global build profile name.
  * @param ctx Build context.
- * @return The profile set via @c --build-profile, or @c NULL if none is set.
+ * @return The profile set via @c --profile, or @c NULL if none is set.
  */
 const char *__builtin_build_profile(Builder *ctx);
 
 /*!
  * @brief Override the compiler binary for @c t (e.g. @c
  * "aarch64-linux-gnu-gcc").
- * @details Takes precedence over @c --build-cc and the system default. Use
+ * @details Takes precedence over @c --cc and the system default. Use
  *            for GCC-style cross-compilers that are identified by a
  *            prefixed name.
  * @param t Target to modify.
@@ -484,22 +498,22 @@ void __builtin_build_set_target_triple(BuildTarget *t, const char *triple);
 /*!
  * @brief Return the global cross-compilation triple.
  * @param ctx Build context.
- * @return The triple set via @c --build-triple, or @c NULL if none is set.
+ * @return The triple set via @c --triple, or @c NULL if none is set.
  */
 const char *__builtin_build_target_triple(Builder *ctx);
 
 /*!
- * @brief Return the number of @c [[cccc::build_target]] factory functions
+ * @brief Return the number of @c @build factory functions
  *            declared in the current build script.
  * @details Useful for programmatic target enumeration from inside the
  *            build entry.
  * @param ctx Build context.
- * @return The number of declared @c [[cccc::build_target]] factories.
+ * @return The number of declared @c @build factories.
  */
 int __builtin_build_target_count(Builder *ctx);
 
 /*!
- * @brief Return the name of the @c i -th @c [[cccc::build_target]] factory.
+ * @brief Return the name of the @c i -th @c @build factory.
  * @param ctx Build context.
  * @param i Zero-based factory index.
  * @return The factory's name, or @c NULL if @c i is out of range.
@@ -517,7 +531,7 @@ const char *__builtin_build_target_name(Builder *ctx, int i);
 const char *__builtin_build_find_tool(Builder *ctx, const char *name);
 
 /*!
- * @brief Return the value of a @c --build-option=key=value option passed on
+ * @brief Return the value of a @c --opt=key=value option passed on
  *            the command line.
  * @param ctx Build context.
  * @param name Option key.
@@ -526,10 +540,10 @@ const char *__builtin_build_find_tool(Builder *ctx, const char *name);
 const char *__builtin_build_get_build_option(Builder *ctx, const char *name);
 
 /*!
- * @brief Check whether a @c --build-option was passed on the command line.
+ * @brief Check whether a @c --opt was passed on the command line.
  * @param ctx Build context.
  * @param name Option key.
- * @return 1 if @c --build-option=key (or @c --build-option=key=...) was
+ * @return 1 if @c --opt=key (or @c --opt=key=...) was
  *            passed, 0 otherwise.
  */
 int __builtin_build_have_build_option(Builder *ctx, const char *name);
@@ -541,21 +555,6 @@ int __builtin_build_have_build_option(Builder *ctx, const char *name);
  * @param name Framework name.
  */
 void __builtin_build_add_framework(BuildTarget *t, const char *name);
-
-/*!
- * @brief Add a macOS framework search path (@c -F, or @c --iframework for a
- * cccc-compiled target).
- * @param t Target to modify.
- * @param path Framework search path.
- */
-void __builtin_build_add_framework_path(BuildTarget *t, const char *path);
-
-/*!
- * @brief Compile a cccc-compiled target against the host's own system headers
- * (@c --use-system-headers).
- * @param t A @c CcccExecutable or @c CcccObject target.
- */
-void __builtin_build_use_system_headers(BuildTarget *t);
 
 /*!
  * @brief Number of positional arguments forwarded via @c -- on the CLI.
@@ -582,8 +581,8 @@ const char *__builtin_build_argv(Builder *ctx, int i);
 void __builtin_build_set_install_prefix(Builder *ctx, const char *path);
 
 /*!
- * @brief Register @c t for installation when @c --build-install is active.
- * @details A no-op if @c --build-install was not passed. The copy happens
+ * @brief Register @c t for installation when @c --install is active.
+ * @details A no-op if @c --install was not passed. The copy happens
  *            after the build entry returns and the build succeeded.
  * @param ctx Build context.
  * @param t Target to install.
@@ -593,7 +592,7 @@ void __builtin_build_install_artifact(Builder *ctx, BuildTarget *t);
 /*!
  * @brief Check whether install was requested.
  * @param ctx Build context.
- * @return 1 if @c --build-install was passed on the command line, 0 otherwise.
+ * @return 1 if @c --install was passed on the command line, 0 otherwise.
  */
 int __builtin_build_wants_install(Builder *ctx);
 
@@ -882,6 +881,22 @@ int __builtin_build_run_default(Builder *ctx);
  * @param p Input path the target reads. */
 #define AddInput(t, p) __builtin_build_add_input(t, p)
 
+/*! @def TestStep
+ * @brief Run @c cccc --testing on every file matching @c glob with the running
+ *            @c cccc. Returns the aggregate target named @c name.
+ * @param ctx Build context.
+ * @param name Aggregate target name.
+ * @param glob Test files.
+ * @param flags Extra words for @c cccc --testing, or "". */
+#define TestStep(ctx, name, glob, flags) \
+    __builtin_build_test_step(ctx, (BuildTarget *)0, name, glob, flags)
+
+/*! @def TestStepWith
+ * @brief As @c TestStep with the @c cccc built by @c tool, which each step
+ *            depends on. */
+#define TestStepWith(ctx, tool, name, glob, flags) \
+    __builtin_build_test_step(ctx, tool, name, glob, flags)
+
 /*! @def StepTimeout
  * @brief Wall-clock limit for a @c RunCustom target's command.
  * @param t Target to cap.
@@ -899,13 +914,6 @@ int __builtin_build_run_default(Builder *ctx);
  * @param t Target to modify.
  * @param p Include search path. */
 #define AddInclude(t, p) __builtin_build_add_include(t, p)
-
-/*! @def AddSystemInclude
- * @brief Add a system include search path (@c -isystem) to the target's
- * compiles.
- * @param t Target to modify.
- * @param p System include search path. */
-#define AddSystemInclude(t, p) __builtin_build_add_system_include(t, p)
 
 /*! @def AddDefine
  * @brief Add a preprocessor define (-D).
@@ -1080,14 +1088,14 @@ int __builtin_build_run_default(Builder *ctx);
 #define RunCustom(ctx, name, cmd) __builtin_build_run_custom(ctx, name, cmd)
 
 /*! @def GetBuildOption
- * @brief Return the value of a @c --build-option=key=value option passed
+ * @brief Return the value of a @c --opt=key=value option passed
  *            on the command line.
  * @param ctx Build context.
  * @param name Option key. */
 #define GetBuildOption(ctx, name) __builtin_build_get_build_option(ctx, name)
 
 /*! @def HaveBuildOption
- * @brief Check whether a @c --build-option was passed on the command line.
+ * @brief Check whether a @c --opt was passed on the command line.
  * @param ctx Build context.
  * @param name Option key. */
 #define HaveBuildOption(ctx, name) __builtin_build_have_build_option(ctx, name)
@@ -1098,18 +1106,11 @@ int __builtin_build_run_default(Builder *ctx);
  * @param name Framework name. */
 #define AddFramework(t, name) __builtin_build_add_framework(t, name)
 
-/*! @def AddFrameworkPath
- * @brief Add a macOS framework search path (@c -F, or @c --iframework for a
- * @c CcccExecutable / @c CcccObject target).
- * @param t Target to modify.
- * @param p Framework search path. */
-#define AddFrameworkPath(t, p) __builtin_build_add_framework_path(t, p)
-
-/*! @def UseSystemHeaders
- * @brief Compile a @c CcccExecutable / @c CcccObject target against the host's
- * own system headers (@c --use-system-headers); an error on other kinds.
- * @param t Target to modify. */
-#define UseSystemHeaders(t) __builtin_build_use_system_headers(t)
+/*! @def BuildNew
+ * @brief The build context, from a script's @c main.
+ * @param argc The script's @c argc.
+ * @param argv The script's @c argv. */
+#define BuildNew(argc, argv) __builtin_build_new(argc, argv)
 
 /*! @def BuildArgc
  * @brief Number of positional arguments forwarded via @c -- on the CLI.
@@ -1131,7 +1132,7 @@ int __builtin_build_run_default(Builder *ctx);
     __builtin_build_set_install_prefix(ctx, path)
 
 /*! @def InstallArtifact
- * @brief Register @c t for installation when @c --build-install is active.
+ * @brief Register @c t for installation when @c --install is active.
  * @param ctx Build context.
  * @param t Target to install. */
 #define InstallArtifact(ctx, t) __builtin_build_install_artifact(ctx, t)
@@ -1143,7 +1144,7 @@ int __builtin_build_run_default(Builder *ctx);
 
 /*! @def SetProfile
  * @brief Set the build profile for target @c t, overriding any global
- *            @c --build-profile default.
+ *            @c --profile default.
  * @param t Target to modify.
  * @param p Profile name: @c "debug", @c "release", @c "relwithdebinfo",
  *            or @c "minsizerel". */
@@ -1174,13 +1175,13 @@ int __builtin_build_run_default(Builder *ctx);
 #define BuildTargetTriple(ctx) __builtin_build_target_triple(ctx)
 
 /*! @def BuildTargetCount
- * @brief Return the number of @c [[cccc::build_target]] factory functions
+ * @brief Return the number of @c @build factory functions
  *            declared in the current build script.
  * @param ctx Build context. */
 #define BuildTargetCount(ctx) __builtin_build_target_count(ctx)
 
 /*! @def BuildTargetName
- * @brief Return the name of the @c i -th @c [[cccc::build_target]] factory.
+ * @brief Return the name of the @c i -th @c @build factory.
  * @param ctx Build context.
  * @param i Zero-based factory index. */
 #define BuildTargetName(ctx, i) __builtin_build_target_name(ctx, i)

@@ -6,7 +6,7 @@ static pthread_mutex_t *__cccc_ensure_mtx(mtx_t *mtx) {
     if (!host) return NULL;
     pthread_mutexattr_t attr;
     pthread_mutexattr_init(&attr);
-    if (mtx->__type == 1)
+    if (mtx->__type & 1)
         pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
     if (pthread_mutex_init(host, &attr) != 0) {
         pthread_mutexattr_destroy(&attr);

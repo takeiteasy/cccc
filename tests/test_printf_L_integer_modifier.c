@@ -6,16 +6,16 @@
 // docs/native-differences.md "behaviour differences". The VM formatter deliberately
 // follows glibc here.
 /*
- * #1228: the VM's formatter used to treat the `L` length modifier as
+ * the VM's formatter used to treat the `L` length modifier as
  * float-only, so `%Ld` read a 32-bit argument slot (and scanf `%Ld` stored
  * only 4 bytes), silently truncating and -- worse -- desyncing every later
  * conversion in the same call. `L` on d/i/u/o/x/X is now the same
  * wide-integer flag as `ll`, in both the printf and scanf directions,
  * matching glibc.
  *
- * #1230: the printf `%n` conversion had the same float-only blind spot, so
+ * the printf `%n` conversion had the same float-only blind spot, so
  * `%Ln` stored a 4-byte int. It now writes a `long long`, matching `%lln`
- * and glibc. (scanf `%Ln` already stored 8 bytes via store_int since #1228.)
+ * and glibc. (scanf `%Ln` already stored 8 bytes via store_int since.)
  */
 
 #include "stdio.h"

@@ -10,7 +10,7 @@ pathological input worth keeping as a regression guard).
 - Keep files minimal — trim to the smallest input that still reproduces the
   issue before committing.
 - Files are **never** run as tests or executed as guest programs —
-  `./cccc --build build.c --build-target=fuzz_replay` only compiles them.
+  `./cccc build build.c fuzz_replay` only compiles them.
 
 ## Adding a new reproducer
 

@@ -4,7 +4,7 @@
 // (unlike the one functions get), so it's suppressed, not deferred.
 // CCCC_EXPECT_STDERR: undefined global: g
 //
-// #957: a referenced extern global that is never defined anywhere must be
+// a referenced extern global that is never defined anywhere must be
 // a hard compile error, mirroring "undefined function: %s" for the
 // function case (tests/test_extern_undefined.c).
 extern int g;

@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: static void on_cb\(int v\);\nstatic int g_hits;\nstatic void note\(int v\);\n#include "native_impl_header_callback.h"
 // -m/-c=native: a replayed implementation-style header that calls the
 // includer's static function, takes its address and bumps its static counter

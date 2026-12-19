@@ -1,25 +1,24 @@
-// A user @comptime(attribute("tag")) name is a cccc attribute: -E drops it
-// whatever namespace it was written in.
-// CCCC_FLAGS: -E
+// -E drops a cccc handler's uses and keeps a namespaced handler's as written.
+// CCCC_FLAGS: --emit=preprocessed
 // CCCC_EXPECT_STDOUT: struct +A \{
-// CCCC_EXPECT_STDOUT: struct +B \{
-// CCCC_EXPECT_STDOUT: struct +C \{
+// CCCC_EXPECT_STDOUT: struct +\[\[acme::tag\]\] +B \{
 // CCCC_EXPECT_STDOUT: \[\[nodiscard\]\] int f\(void\);
-// CCCC_REJECT_STDOUT: tag
+// CCCC_REJECT_STDOUT: cccc
 // CCCC_REJECT_STDOUT: __attribute__
-@comptime(attribute("tag")) void tag_handler(AttrTarget *t) {
+#pragma cccc comptime include <cccc/reflection.h>
+[[cccc::comptime(attribute("tag"))]] void tag_handler(AttrTarget *t) {
     (void)t;
 }
-struct [[tag]] A {
+[[cccc::comptime(attribute("acme", "tag"))]] void acme_tag(AttrTarget *t) {
+    (void)t;
+}
+struct @tag A {
     int x;
 };
-struct [[gnu::tag]] B {
+struct [[acme::tag]] B {
     int x;
 };
-struct __attribute__((tag)) C {
-    int x;
-};
-[[nodiscard, tag]] int f(void);
+[[nodiscard, cccc::tag]] int f(void);
 int main(void) {
     return 42;
 }

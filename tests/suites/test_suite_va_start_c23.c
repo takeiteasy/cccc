@@ -2,6 +2,7 @@
 // C23 one-argument va_start(ap): the variadic tail is found from the named
 // parameter count, so `int f(...)` and an omitted `last` both work.
 
+#include <cccc/testing.h>
 #include <stdarg.h>
 
 static int sum_all(...) {

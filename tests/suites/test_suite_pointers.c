@@ -7,6 +7,8 @@
 // test_restrict_memcpy_loop, test_restrict_memcpy_types,
 // test_restrict_noalias_opt
 
+#include <cccc/testing.h>
+#include <stddef.h>
 #include <string.h>
 
 // [from test_const_comprehensive]
@@ -15,7 +17,7 @@
 int global_const = 100;
 
 // [from test_const_correct_search]
-// Test C23 const-correct search functions in <string.h> (ticket #396)
+// Test C23 const-correct search functions in <string.h>
 // strchr, strrchr, strstr, strpbrk, memchr preserve const-ness of their
 // pointer argument in the return type via _Generic dispatch macros.
 
@@ -124,7 +126,7 @@ static int _funcptr_simple_multiply(int a, int b) {
 }
 
 // [from test_restrict_derived_locals]
-// Test #269: restrict derived-local alias analysis.
+// restrict derived-local alias analysis.
 // Locals provably derived from restrict params (q = p + 1) inherit the
 // non-aliasing property so the deref cache can treat *q like p[1].
 
@@ -264,7 +266,7 @@ static void test_derived_multi_assign(void) {
 }
 
 // [from test_restrict_indexed_const]
-// Test p[const] restrict deref cache extension (#267 follow-on).
+// Test p[const] restrict deref cache extension (follow-on).
 // Cache key is (restrict_param, byte_offset); p[0], p[1], etc. get separate
 // slots.
 
@@ -428,7 +430,7 @@ static void test_plain_deref_still_works(void) {
 }
 
 // ------------------------------------------------------------------
-// Array parameter with restrict qualifier (post-#397 decay enables cache)
+// Array parameter with restrict qualifier (earlier decay enables cache)
 // ------------------------------------------------------------------
 
 static int sum_first_two(int n, int a[restrict n]) {
@@ -445,7 +447,7 @@ static void test_array_param_restrict_decay(void) {
 }
 
 // [from test_restrict_memcpy_loop]
-// Test #268: restrict memcpy loop lowering.
+// restrict memcpy loop lowering.
 // for (size_t i = 0; i < n; i++) dst[i] = src[i]
 // with restrict dst and src must be lowered to MCPY.
 
@@ -548,7 +550,7 @@ static void test_sizet_copy(void) {
 }
 
 // [from test_restrict_memcpy_types]
-// Test #268: restrict memcpy lowering for various element types.
+// restrict memcpy lowering for various element types.
 // Verifies correctness after lowering across common element widths.
 
 static int tc_restrict_memcpy_types_passed = 0;
@@ -619,7 +621,7 @@ static void test_ptr(void) {
 }
 
 // [from test_restrict_noalias_opt]
-// Test #267: restrict deref cache — store through *q must not invalidate *p
+// restrict deref cache — store through *q must not invalidate *p
 // cache. Both p and q are restrict-qualified scalar pointer params (different
 // objects).
 
@@ -1123,6 +1125,93 @@ int test_function_returning_function_pointer_declarators(void) {
     if (fp_ret_aliased(1) != fp_ret_target)
         return 3;
     return 42;
+}
+
+static int cond_fn(void) {
+    return 5;
+}
+
+[[cccc::test(return = 42)]]
+int test_cond_null_pointer_constant_arm(void) {
+    int  xs[] = {40, 2};
+    int  c    = 1;
+    int *p    = xs;
+    if ((c ? p : (void *)0)[0] != 40 || *(c ? p + 1 : NULL) != 2 ||
+        (c ? p : 0)[1] != 2 || (c ? p : (void *)(1 - 1))[0] != 40 ||
+        (c ? p : nullptr)[0] != 40)
+        return 1;
+    if (sizeof *(c ? p : NULL) != sizeof(int))
+        return 2;
+    int (*fp)(void) = c ? cond_fn : NULL;
+    if (fp() != 5 || (c ? fp : NULL) != fp || (!c ? fp : NULL) != NULL)
+        return 3;
+    return 42;
+}
+
+[[cccc::test(return = 42)]]
+int test_cond_pointer_arm_types(void) {
+    int          x = 0, c = 1;
+    int         *p   = &x;
+    void        *vp  = &x;
+    const int   *cp  = &x;
+    volatile int *vip = &x;
+    (void)p;
+    (void)vp;
+    (void)cp;
+    (void)vip;
+    _Static_assert(_Generic(c ? cp : (void *)0, const int *: 1, default: 0),
+                   "const arm with null");
+    _Static_assert(_Generic(c ? (const void *)0 : p, const void *: 1,
+                            default: 0),
+                   "(const void *)0 is not a null pointer constant");
+    _Static_assert(_Generic(c ? cp : vp, const void *: 1, default: 0),
+                   "void arm keeps qualifiers");
+    _Static_assert(_Generic(c ? cp : vip, const volatile int *: 1,
+                            default: 0),
+                   "both arms' qualifiers");
+    _Static_assert(_Generic(c ? p : p, int *: 1, default: 0), "same type");
+    return 42;
+}
+
+
+// ?: composite type of compatible pointees (C23 6.2.7p3)
+[[cccc::test(return = 42)]]
+int test_cond_composite_array(void) {
+    int  a[3];
+    int (*p)[]  = nullptr;
+    int (*q)[3] = &a;
+    if (sizeof *(1 ? p : q) != sizeof(int[3]))
+        return 1;
+    if (sizeof *(0 ? q : p) != sizeof(int[3]))
+        return 2;
+    int (*pp)[][3]  = nullptr;
+    int (*qq)[2][3] = nullptr;
+    if (sizeof *(1 ? pp : qq) != sizeof(int[2][3]))
+        return 3;
+    return 42;
+}
+
+[[cccc::test(return = 42)]]
+int test_cond_composite_vla(void) {
+    int n = 3;
+    int (*u)[]  = nullptr;
+    int (*v)[n] = nullptr;
+    return sizeof *(1 ? u : v) == 3 * sizeof(int) ? 42 : 1;
+}
+
+static int (*cond_ret_open(void))[] {
+    return nullptr;
+}
+
+static int (*cond_ret_sized(void))[3] {
+    return nullptr;
+}
+
+[[cccc::test(return = 42)]]
+int test_cond_composite_function_return(void) {
+    int (*(*f)(void))[] = cond_ret_open;
+    int (*(*g)(void))[3] = cond_ret_sized;
+    return sizeof *(1 ? f : g)() == sizeof(int[3]) ? 42 : 1;
 }
 
 #pragma cccc suite end

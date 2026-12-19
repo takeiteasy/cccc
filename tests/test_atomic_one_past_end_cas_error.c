@@ -1,7 +1,7 @@
 // CCCC_NATIVE_SKIP: VM-only safety check
 // EXPECT_RUNTIME_ERROR CCCC_FLAGS: -2
-// #985: ACAS mirror of test_atomic_one_past_end_load_error.c, checking the
-// object pointer (REG_A0). Same #497 reasoning as
+// ACAS mirror of test_atomic_one_past_end_load_error.c, checking the
+// object pointer (REG_A0). Same reasoning as
 // test_atomic_one_past_end_exchange_error.c -- ACAS's operand word carries
 // the same hazard, and this CHKD is emitted ahead of ACAS as a standalone
 // instruction that never touches it.

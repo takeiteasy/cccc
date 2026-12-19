@@ -1,6 +1,6 @@
 // CCCC_FLAGS: -Wnonnull -Wmaybe-nonnull
 // CCCC_REJECT_STDERR: nonnull
-// #689: Duff's device -- a case label reachable from inside a loop body
+// Duff's device -- a case label reachable from inside a loop body
 // without an intervening switch of its own. nn_precise_ok rejects the loop
 // (falls back to the barrier scheme) rather than trying to model a jump
 // straight into the middle of the fixpoint's body. Must compile and run to

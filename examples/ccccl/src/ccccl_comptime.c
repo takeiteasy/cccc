@@ -1,83 +1,35 @@
-/* ccccl_comptime.c — the only file in this repository ever passed to cccc.
+/* ccccl_comptime.c — the `lisp` reader.
  *
- * Reads a .lisp source file and lowers it to C, entirely inside the cccc
- * comptime VM, using the pure-C reader/IR/lowering headers pulled in below
- * via `#include @comptime` (ordinary static function bodies in an
- * @comptime-routed header are compiled into the comptime program and are
- * callable, including recursively). `ccccl_rt.h` is pulled in with
- * `#include @shared`, not `@comptime` — that is what lets generated code
- * reference `ccccl_nil`/`ccccl_t` directly (a bare extern var from a
- * plain `#include` is rejected by `Quote()`'s identifier resolver; a
- * `@shared` one is not).
+ * `#include` it, link runtime/ccccl_rt.c, and write Lisp in a lisp`...` block:
+ * each define becomes a C function.
  *
- * Invocation:
- *
- *   cccc -c=generated src/ccccl_comptime.c \
- *       -Iinclude/ccccl -Iruntime \
- *       -D CCCCL_LISP_PATH='"examples/append.lisp"' \
- *       -o build/append.gen.c
- *
- * `-D` rather than a source `#define` for the input path: comptime bodies
- * do not see ordinary source `#define`s (see docs/macros.md's
- * include-scoping section).
- *
- * `examples/NAME_main.c` (with `main()`) is never passed to cccc at all:
- * `-c=generated` only serializes macro-touched content, not the whole
- * runtime TU. It is plain C, compiled and linked by the system `cc`
- * alongside this file's generated output and runtime/ccccl_rt.c.
- *
- * Emission strategy: every function body is composed as nested `Quote()`
- * text, splicing sub-expression `Node*`s in with `$N` and variable-arity
- * argument lists with `$@N`+`NodeList` — never `WithBlock`/`BlockAddStmt`/
- * `MakeIf`. `continue`/`break` as bare `Quote("continue;")` text is
- * rejected ("stray continue") the moment that `Quote()` call is parsed,
- * before the resulting node is ever spliced anywhere — a *separately*
- * built statement node is parsed (and rejected, if unattached) in
- * isolation from wherever it later gets spliced, so neither keyword can
- * ever be made to work by embedding it inside a *later* template that
- * happens to also spell the enclosing loop. A self tail call is therefore
- * lowered as a repeat-flag loop instead (`ccccl_again`, set/tested by
- * ordinary assignments) rather than `continue` — see the self-tail branch
- * of `ccccl_emit_stmt` and the loop wrap in `ccccl_emit_function`.
- *
- * A `$N` splice is always parsed in *expression* position, even when the
- * `Node*` behind it is already a complete statement (an `if`, a `return`,
- * an assignment built by an earlier `Quote()` call) — so every statement
- * hole needs an explicit trailing `;` in the *template text itself*
- * (`"{ $1; $2; }"`, not `"{ $1 $2 }"`), or the parser desyncs one token
- * after the hole ("expected ';'"). Confirmed against a throwaway probe:
- * `Quote("{ $1 }", stmt)` fails, `Quote("{ $1; }", stmt)` succeeds, even
- * though `stmt` is already `;`-terminated on its own. `ccccl_emit_val`
- * builds a pure expression tree (leaf/primitive forms); `ccccl_emit_stmt`
- * is destination-passing (it assigns the expression's value into an
- * already-declared `dest`), used for the control-flow forms
- * (`IF`/`COND`/`LET`/`PROGN`) and for a self tail call, which becomes
- * parameter reassignment plus setting a repeat flag, inside a
- * `while (flag)` wrapping the whole function body, instead of a recursive
- * C call.
+ * Every body is composed as nested Quote() text. A `$N` splice is parsed as an
+ * expression even when the node is a statement, so each statement hole needs
+ * its own `;` in the template.
  */
-#include @shared "ccccl_rt.h"
-#include @comptime "ccccl_form.h"
-#include @comptime "ccccl_ir.h"
-#include @comptime "ccccl_lower.h"
-#include @comptime < stdio.h>
-#include @comptime < string.h>
+#pragma cccc comptime include <cccc/reflection.h>
+#pragma cccc shared begin
+#include "ccccl_rt.h"
+#pragma cccc shared end
+#pragma cccc comptime begin
+#include <stdio.h>
+#include <string.h>
+#include "ccccl_form.c"
+#include "ccccl_ir.c"
+#include "ccccl_lower.c"
+#pragma cccc comptime end
 
-#ifndef CCCCL_LISP_PATH
-#define CCCCL_LISP_PATH "examples/append.lisp"
-#endif
-
-/* One memoized `ccccl_sym_<n>()` per interned symbol/quoted-atom, backed by
- * a file-scope static cache — survives `-c=generated` and holds its value
- * across calls (GlobalVar + GlobalVarSetStatic). */
+/* One memoized `ccccl_sym_<call>_<n>()` per quoted symbol. */
 [[cccc::comptime]]
-void ccccl_gen_sym_fn(Type *lobj_ptr, int idx, const char *text) {
+void ccccl_gen_sym_fn(Type *lobj_ptr, int call_no, int idx,
+                      const char *text) {
     char  cache_name[32], fn_name[32];
     Obj  *cache_var, *fn;
     Node *cache_ref, *str_lit;
 
-    snprintf(cache_name, sizeof(cache_name), "ccccl_sym_cache_%d", idx);
-    snprintf(fn_name, sizeof(fn_name), "ccccl_sym_%d", idx);
+    snprintf(cache_name, sizeof(cache_name), "ccccl_sym_cache_%d_%d", call_no,
+             idx);
+    snprintf(fn_name, sizeof(fn_name), "ccccl_sym_%d_%d", call_no, idx);
 
     cache_var = GlobalVar(cache_name, lobj_ptr);
     GlobalVarSetStatic(cache_var, 1);
@@ -86,7 +38,7 @@ void ccccl_gen_sym_fn(Type *lobj_ptr, int idx, const char *text) {
     cache_ref = MakeVarRef(cache_name);
     str_lit   = MakeStringLiteral(text);
     WithFn(fn) {
-        FunctionSetBody(fn,
+        FnSetBody(fn,
                         Quote("{ if (!$1) $1 = ccccl_intern($2); return $1; }",
                               cache_ref, str_lit));
     }
@@ -187,7 +139,7 @@ Node *ccccl_emit_val(CccclPlan *plan, CccclPlanFn *fn, Node **bn,
             return Quote("ccccl_int($1)", MakeIntLiteral(e->ival));
         case CK_QUOTE_ATOM: {
             char buf[32];
-            snprintf(buf, sizeof(buf), "ccccl_sym_%d()", e->a);
+            snprintf(buf, sizeof(buf), "ccccl_sym_%d_%d()", plan->call_no, e->a);
             return Quote(buf);
         }
         case CK_VAR:
@@ -280,16 +232,9 @@ Node *ccccl_emit_stmt(CccclPlan *plan, CccclPlanFn *fn, Node **bn,
         }
         for (i = 0; i < e->child_count; i++)
             stmts[n++] = Quote("$1 = $2;", bn[i], tmp[i]);
-        /* No literal `continue;`/`break;` here: Quote() rejects either as
-         * "stray" unless it appears textually inside a real loop header
-         * spelled out in the SAME Quote() call -- a spliced statement node
-         * built by an earlier, separate Quote() call is parsed (and
-         * rejected) before it is ever attached anywhere. Setting `again`
-         * is an ordinary assignment instead, composes through ccccl_seq
-         * like any other statement, and is equivalent to `continue` here
-         * only because is_self_tail is set exclusively under is_tail (see
-         * ccccl_lower.h) -- nothing in this function ever runs after a
-         * self-tail-call site on its own path. */
+        /* Not `continue`: Quote() rejects it as stray, since this template is
+         * parsed before it sits in any loop. Setting `again` is equivalent
+         * because a self tail call is in tail position. */
         return ccccl_seq(stmts, n, Quote("$1 = 1;", again));
     }
 
@@ -338,15 +283,8 @@ Node *ccccl_emit_stmt(CccclPlan *plan, CccclPlanFn *fn, Node **bn,
                 CccclExprKind ck = plan->exprs[ci].kind;
                 if (ck == CK_IF || ck == CK_COND || ck == CK_LET ||
                     ck == CK_PROGN) {
-                    /* A control-flow form in non-tail position -- reachable
-                     * only from a toplevel PROGN (a define body's PROGN
-                     * never nests one non-last), and ccccl_emit_val has no
-                     * case for these four. Route it through emit_stmt
-                     * targeting `dest` itself: PROGN's value is its last
-                     * form's, so these earlier writes into `dest` are dead
-                     * stores the host compiler drops -- and reusing `dest`
-                     * (already live via the tail child and the `return`)
-                     * avoids a set-but-unused scratch local under -Wall. */
+                    /* ccccl_emit_val has no case for these four. The tail
+                     * form overwrites `dest`, so it serves as scratch. */
                     stmts[i] = ccccl_emit_stmt(plan, fn, bn, lobj_ptr, ci, dest,
                                                again);
                 } else {
@@ -365,14 +303,8 @@ Node *ccccl_emit_stmt(CccclPlan *plan, CccclPlanFn *fn, Node **bn,
     }
 }
 
-/* Whether `idx` (in tail position within `fn`) reaches a self tail call
- * anywhere along the paths lowering actually marks tail: IF's two
- * branches, COND's clause values, LET's body, PROGN's last form. Anywhere
- * else a CK_CALL_DIRECT node's is_self_tail is never set (lowering only
- * sets it under is_tail), so those paths need no separate check. Decides
- * whether ccccl_emit_function wraps the whole body in `for (;;) { ... }`
- * -- the `continue;` self-tail-call emission has no loop to continue
- * without it. */
+/* Whether a self tail call is reachable from `idx`, so that the body needs the
+ * repeat loop. */
 [[cccc::comptime]]
 int ccccl_has_tail_call(CccclPlan *plan, int idx) {
     CccclExpr *e = &plan->exprs[idx];
@@ -399,14 +331,8 @@ int ccccl_has_tail_call(CccclPlan *plan, int idx) {
     }
 }
 
-/* Creates the Obj for `pf` (real C params for a toplevel define; the
- * uniform `(captures, args)` closure entry point for a LAMBDA/LABEL) and,
- * for a toplevel define ever used as a value (CccclPlanFn::needs_thunk),
- * its `NAME__thunk` wrapper's Obj too. Both are PublishNode'd here, before
- * any body is set, so forward/mutually-recursive references resolve
- * regardless of plan.fns[] creation order (matches cccc's own
- * `-c=generated` forward-declaration scan of each function's body as it's
- * emitted). */
+/* Every Obj is published before any body is set, so forward references
+ * resolve. A define used as a value also gets a `NAME__thunk` closure entry. */
 [[cccc::comptime]]
 void ccccl_declare_fn_objs(CccclPlan *plan, Type *lobj_ptr, Obj **fn_objs,
                            Obj **thunk_objs) {
@@ -415,15 +341,13 @@ void ccccl_declare_fn_objs(CccclPlan *plan, Type *lobj_ptr, Obj **fn_objs,
         CccclPlanFn *pf  = &plan->fns[i];
         Obj         *obj = MakeFunction(pf->c_name, lobj_ptr);
         if (pf->is_lambda) {
-            FunctionAddParam(obj, "captures", lobj_ptr);
-            FunctionAddParam(obj, "args", lobj_ptr);
+            FnAddParam(obj, "captures", lobj_ptr);
+            FnAddParam(obj, "args", lobj_ptr);
         } else {
             int k;
             for (k = 0; k < pf->param_count; k++)
-                FunctionAddParam(obj, pf->bindings[k].c_name, lobj_ptr);
+                FnAddParam(obj, pf->bindings[k].c_name, lobj_ptr);
         }
-        if (pf->is_toplevel_body)
-            FunctionSetStatic(obj, 1);
         PublishNode(obj);
         fn_objs[i]    = obj;
 
@@ -433,20 +357,15 @@ void ccccl_declare_fn_objs(CccclPlan *plan, Type *lobj_ptr, Obj **fn_objs,
             Obj *thunk;
             snprintf(thunk_name, sizeof(thunk_name), "%s__thunk", pf->c_name);
             thunk = MakeFunction(thunk_name, lobj_ptr);
-            FunctionSetStatic(thunk, 1);
-            FunctionAddParam(thunk, "captures", lobj_ptr);
-            FunctionAddParam(thunk, "args", lobj_ptr);
+            FnSetStatic(thunk, 1);
+            FnAddParam(thunk, "captures", lobj_ptr);
+            FnAddParam(thunk, "args", lobj_ptr);
             PublishNode(thunk);
             thunk_objs[i] = thunk;
         }
     }
 }
 
-/* Fills in `fn_obj`'s body: entry prologue (real params need none; a
- * LAMBDA/LABEL unpacks its own params and captures into locals via
- * ccccl_nth), then the body expression via ccccl_emit_stmt into a `result`
- * local, wrapped in `for (;;) { ... }` only if a self tail call is
- * anywhere in tail position (ccccl_has_tail_call). */
 [[cccc::comptime]]
 void ccccl_emit_function(CccclPlan *plan, CccclPlanFn *pf, Obj *fn_obj,
                          Type *lobj_ptr) {
@@ -497,15 +416,11 @@ void ccccl_emit_function(CccclPlan *plan, CccclPlanFn *pf, Obj *fn_obj,
                                           again, body_stmt)
                                   : body_stmt;
             Node *full = ccccl_seq(prologue, prologue_n, loop);
-            FunctionSetBody(fn_obj, Quote("{ $1; return $2; }", full, result));
+            FnSetBody(fn_obj, Quote("{ $1; return $2; }", full, result));
         }
     }
 }
 
-/* A toplevel define's real C signature has no `(captures, args)` closure
- * entry point of its own -- the thunk unpacks `args` positionally and
- * calls the real function, so `ccccl_apply` can still call it when it's
- * used as a value (see CK_FN_VALUE). */
 [[cccc::comptime]]
 void ccccl_emit_thunk(CccclPlanFn *pf, Obj *thunk_obj, Type *lobj_ptr) {
     WithFn(thunk_obj) {
@@ -514,71 +429,51 @@ void ccccl_emit_thunk(CccclPlanFn *pf, Obj *thunk_obj, Type *lobj_ptr) {
         int   i;
         for (i = 0; i < pf->param_count; i++)
             argv[i] = Quote("ccccl_nth($1, $2)", args_ref, MakeIntLiteral(i));
-        FunctionSetBody(thunk_obj, MakeReturn(ccccl_call_direct(
+        FnSetBody(thunk_obj, MakeReturn(ccccl_call_direct(
                                        pf->c_name, argv, pf->param_count)));
     }
 }
 
-[[cccc::comptime]]
-void ccccl_compile(void) {
+[[cccc::comptime(reader("lisp"))]]
+Token *ccccl_lisp(const char *text, Reader *r) {
     static CccclReader reader;
     static CccclPlan   plan;
+    static int         calls;
     CccclForm         *forms[64];
     CccclPlanFn       *toplevel_fns[64];
     Obj               *fn_objs[CL_MAX_FNS];
     Obj               *thunk_objs[CL_MAX_FNS];
-    Type              *lobj_ty, *lobj_ptr;
-    CccclPlanFn       *prog_fn = NULL;
-    int                n, i, have_prog = 0;
+    Type              *lobj_ptr;
+    int                n, i;
 
     ccccl_reader_init(&reader);
     ccccl_plan_init(&plan);
+    plan.call_no = calls++;
 
-    n = ccccl_read_file(&reader, CCCCL_LISP_PATH, forms, 64);
-    if (n < 0) {
-        MacroErrorAt(NULL, "ccccl: %s", reader.error);
-        return;
-    }
-    for (i = 0; i < n; i++)
+    n = ccccl_read_text(&reader, text, forms, 64);
+    if (n < 0)
+        ReaderError(r, (int)reader.error_pos, reader.error);
+    for (i = 0; i < n; i++) {
+        if (!ccccl_form_is_define(forms[i]))
+            ReaderError(r, (int)forms[i]->pos,
+                        "ccccl: only (define ...) is allowed at toplevel");
         toplevel_fns[i] = ccccl_declare_toplevel(&plan, forms[i]);
+    }
     for (i = 0; i < n; i++)
         ccccl_lower_toplevel_body(&plan, forms[i], toplevel_fns[i]);
+    if (plan.has_error)
+        ReaderError(r, (int)plan.error_pos, plan.error);
 
-    /* "Program" mode: any toplevel form that isn't a `(define ...)` is an
-     * executable form. Collect them into one synthesized `ccccl_toplevel`
-     * function; a generated `main()` (emitted last, below) calls it. A file
-     * with only defines stays "library" mode -- no ccccl_toplevel, no main,
-     * driven by a hand-written host TU as before. */
-    for (i = 0; i < n; i++)
-        if (!ccccl_form_is_define(forms[i])) {
-            have_prog = 1;
-            break;
-        }
-    if (have_prog && !plan.has_error) {
-        prog_fn = ccccl_new_toplevel_fn(&plan);
-        ccccl_lower_toplevel_exprs(&plan, prog_fn, forms, n);
-    }
+    lobj_ptr = MakePointer(GetType("LObj"));
 
-    if (plan.has_error) {
-        MacroErrorAt(NULL, "ccccl: %s", plan.error);
-        return;
-    }
-
-    lobj_ty  = GetType("LObj");
-    lobj_ptr = MakePointer(lobj_ty);
-
-    /* Symbol cache accessors first -- every generated function body may
-     * call them, so they must all be forward-declared before any body is
-     * emitted (matches the old CL_OP_QUOTE forward-decl scheme). */
+    /* Prototypes first: any body may call a symbol accessor. */
     for (i = 0; i < plan.sym_count; i++) {
         char fn_name[32];
-        Obj *proto;
-        snprintf(fn_name, sizeof(fn_name), "ccccl_sym_%d", i);
-        proto = FunctionPrototype(fn_name, lobj_ptr);
-        PublishNode(proto);
+        snprintf(fn_name, sizeof(fn_name), "ccccl_sym_%d_%d", plan.call_no, i);
+        PublishNode(FnPrototype(fn_name, lobj_ptr));
     }
     for (i = 0; i < plan.sym_count; i++)
-        ccccl_gen_sym_fn(lobj_ptr, i, plan.syms[i].text);
+        ccccl_gen_sym_fn(lobj_ptr, plan.call_no, i, plan.syms[i].text);
 
     ccccl_declare_fn_objs(&plan, lobj_ptr, fn_objs, thunk_objs);
     for (i = 0; i < plan.fn_count; i++)
@@ -586,19 +481,5 @@ void ccccl_compile(void) {
     for (i = 0; i < plan.fn_count; i++)
         if (thunk_objs[i])
             ccccl_emit_thunk(&plan.fns[i], thunk_objs[i], lobj_ptr);
-
-    /* Emitted last, so `ccccl_toplevel`'s own definition already precedes it
-     * (no inserted forward declaration). `ccccl_rt_init` /
-     * `ccccl_newline_stdout` resolve because ccccl_rt.h is `#include @shared`
-     * -- the same reason PRINT can call `ccccl_print_stdout`. */
-    if (prog_fn) {
-        Obj *main_obj = MakeFunction("main", GetType("int"));
-        WithFn(main_obj) {
-            FunctionSetBody(main_obj,
-                            Quote("{ ccccl_rt_init(); ccccl_toplevel(); "
-                                  "ccccl_newline_stdout(); return 0; }"));
-        }
-    }
+    return NULL;
 }
-
-ccccl_compile();

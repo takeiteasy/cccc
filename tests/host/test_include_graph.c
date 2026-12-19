@@ -17,13 +17,14 @@
  along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-
-// Host-side test for the include graph --watch reloads by: cc_preprocess_ex
+// Host-side test for the include graph --watch reloads by: cc_preprocess
 // records the files each root reads (also those another root already pulled
 // in, and through a symlinked directory), and a re-preprocess can be rolled
 // back.
 
-#include "internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
 
 #include <limits.h>
 #include <stdio.h>
@@ -64,7 +65,7 @@ static bool depends(VirtualMachine *vm, const char *root, const char *name) {
     char rroot[PATH_MAX], rname[PATH_MAX];
     if (!realpath(path_of(root), rroot) || !realpath(path_of(name), rname))
         return false;
-    HashMap *deps = hashmap_get(&vm->compiler.tu_deps, rroot);
+    HashMap *deps = hashmap_get(&vm->compiler.deps.tu_deps, rroot);
     return deps && hashmap_get(deps, rname);
 }
 
@@ -86,8 +87,8 @@ int main(void) {
 
     VirtualMachine vm;
     cc_init(&vm, 0);
-    cc_preprocess_ex(&vm, path_of("a.c"), false);
-    cc_preprocess_ex(&vm, path_of("b.c"), false);
+    cc_preprocess(&vm, path_of("a.c"));
+    cc_preprocess(&vm, path_of("b.c"));
 
     CHECK(depends(&vm, "a.c", "a.c") && depends(&vm, "b.c", "b.c"),
           "a root depends on itself");
@@ -101,7 +102,7 @@ int main(void) {
 
     // A re-preprocess replaces the set; rolling back restores it.
     write_file("a.c", "#include \"inc/shared.h\"\nint fa(void) { return 1; }\n");
-    cc_preprocess_ex(&vm, path_of("a.c"), false);
+    cc_preprocess(&vm, path_of("a.c"));
     CHECK(!depends(&vm, "a.c", "a.h") && depends(&vm, "a.c", "real/shared.h"),
           "re-preprocess replaces the set");
     char rroot[PATH_MAX];

@@ -1,9 +1,9 @@
 // CCCC_FLAGS: -Woverride-init
 // CCCC_EXPECT_STDERR: initializer overrides prior initialization of
-// 'a'.*\[-Woverride-init\] Regression guard for the #961 refactor: a field
+// 'a'.*\[-Woverride-init\] Regression guard for refactor: a field
 // reached through an anonymous *struct* member already warned correctly before
-// #961 (the ticket's premise that anonymity itself was the gap was wrong -- see
-// test_warning_override_init_anon_member_960.c's comment). This pins that
+// (the ticket's premise that anonymity itself was the gap was wrong -- see
+// test_warning_override_init_anon_member.c's comment). This pins that
 // existing behaviour so the is_anon_aggregate_member()/warn_override_init_
 // member() factoring in src/parse.c doesn't regress it.
 

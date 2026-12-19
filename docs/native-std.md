@@ -7,7 +7,7 @@ The front end accepts C23, and the serializer lowers everything past C11:
 | C23 construct | Emitted as |
 |---|---|
 | `auto` | The resolved type |
-| One-argument `static_assert` | Two-argument `_Static_assert` |
+| One-argument `static_assert`/`_Static_assert` | Two-argument `_Static_assert` |
 | `nullptr` | `void *` |
 | `_BitInt(N)` | A fixed integer container |
 | `[[gnu::...]]` | `__attribute__` |
@@ -22,5 +22,5 @@ The front end accepts C23, and the serializer lowers everything past C11:
 | None | The newest rung the host accepts, descending to C11; nothing if none |
 
 - `gnuNN` is tried before strict `cNN`, because the output uses GNU constructs (statement expressions, `__int128`, `case A ... B`, `__asm__`) that strict mode rejects.
-- If an explicit `--std=` has no accepted spelling, `-c=native` fails naming the compiler and the spellings tried.
-- With no `--std=` and no usable spelling, the host's default dialect is checked against the C11 floor, and `-c=native` fails if it cannot parse the output.
+- If an explicit `--std=` has no accepted spelling, a native build fails naming the compiler and the spellings tried.
+- With no `--std=` and no usable spelling, the host's default dialect is checked against the C11 floor, and a native build fails if it cannot parse the output.

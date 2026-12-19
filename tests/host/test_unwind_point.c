@@ -23,7 +23,8 @@
 // debugger step state, and the run leaves cc_running_vm and the FFI vm set.
 // The restore never releases a GIL another thread owns.
 
-#include "internal.h"
+#include "bytecode.h"
+#include "vm_runtime.h"
 
 #include <pthread.h>
 #include <stdatomic.h>

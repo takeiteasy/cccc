@@ -6,15 +6,53 @@ A builder given a NULL required argument, a name it cannot find or an input of
 the wrong kind stops the compile with a message naming the builder
 (`MakeBinary: left operand is NULL`). `NULL` stays valid where it means
 "none": `MakeReturn(NULL)`, the else of `MakeIf`, and the parts of `MakeFor`.
-Lookups (`FindType`, `FindGlobal`, `MakeVarRef`) return `NULL` on a miss, so
-check their result before passing it on.
+Lookups (`FindType`, `FindGlobal`) return `NULL` on a miss, so check their
+result before passing it on. `MakeVarRef` stops the compile on an unknown name;
+probe an optional global with `FindGlobal`.
 
-The setters (`FunctionSetStatic`, `AddAttribute`, `GlobalVarSetInitData`,
-`EnumAddConstant`, `SwitchAddCase`), the `With*` contexts, `Quote*` and
-`Instantiate*` follow the same rule. `SwitchAddCase(value, body)`,
-`SwitchSetDefault(body)`, `EnumAddConstant(name, value)`, `BlockAddStmt(stmt)`
-and `StructAddField(name, type)` outside their `With*` block report the
-missing context.
+The setters (`FnSetStatic`, `AddAttribute`, `GlobalVarSetInitData`,
+`EnumAddConstant`, `SwitchAddCase`), `WithFn`, `WithLoop` and `Quote*` follow the same rule.
+
+## Runtime globals
+
+Code built by a file-scope call can name a global of the runtime unit, with
+`MakeVarRef` or in a `Quote` template, wherever the file declares it:
+
+```c
+int counter;
+
+[[cccc::comptime]]
+void make_reader(void) {
+    Obj *fn = MakeFunction("read_counter", GetType("int"));
+    WithFn(fn) {
+        FnSetBody(fn, Quote("return counter;"));
+    }
+}
+make_reader();
+```
+
+The built code reads and writes the real global. The comptime function itself
+sees only a [snapshot of the initial value](macros-execution.md).
+
+A `static` or `constexpr` global is named the same way from its own input file,
+and a `constexpr` one works in the built code's constant expressions
+(`int a[size];`, `case tag:`). Naming another input's is an error.
+
+## Calls
+
+`MakeFuncCall(callee, args, n)` checks a call the way the parser checks a
+written one. It converts each argument to its parameter type, promotes `float`
+through `...`, and rejects too many or too few arguments, a struct or union
+argument of another type, a `_Float16` passed through `...`, and a call to a
+function marked `error`. Diagnostics point at the macro call site.
+
+```c
+[[cccc::comptime]]
+Node *call_twice(Node *x) {
+    Node *args[2] = {x, MakeIntLiteral(2)};
+    return MakeFuncCall(MakeVarRef("pow"), args, 2);
+}
+```
 
 ## Function Generation
 
@@ -22,15 +60,16 @@ Generated functions are `Obj *` values. Create the object, add parameters,
 build a body, and install the body.
 
 ```c
+#include <cccc/reflection.h>
 [[cccc::comptime]]
 void generate_is_even(void) {
     Type *int_ty = GetType("int");
     Obj *fn = MakeFunction("is_even", int_ty);
-    FunctionAddParam(fn, "n", int_ty);
+    FnAddParam(fn, "n", int_ty);
 
     Node *n = MakeParamRef(fn, "n");
     WithFn(fn) {
-        FunctionSetBody(fn, Quote("return $1 % 2 == 0;", n));
+        FnSetBody(fn, Quote("return $1 % 2 == 0;", n));
     }
 }
 generate_is_even();
@@ -58,7 +97,7 @@ void make_helper(void) {
     const char *name = Gensym("helper");
     Type *int_ty = GetType("int");
     Obj *fn = MakeFunction(name, int_ty);
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(42)));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(42)));
 }
 make_helper();
 ```
@@ -74,6 +113,7 @@ size the type to match the data length; the codegen copies exactly `ty->size`
 bytes from the init data.
 
 ```c
+#include <cccc/reflection.h>
 [[cccc::comptime]]
 void embed_version(void) {
     Type *char_ty = GetType("char");
@@ -207,9 +247,9 @@ constants that can be folded by `cc_eval`. Passing a non-constant expression
 (e.g. a function call) in that context is a compile-time error.
 
 The file-scope anonymous global is given a real name and a full definition
-in `-m`/`-c=native`/`-c=generated` output alike: the serializer renames it
+in `--emit=expanded`/a native build/`--emit=lowered` output alike: the serializer renames it
 from its internal placeholder to a `static __cccc_<tag>_<N>` identifier and,
-under `-c=generated`, forward-declares it ahead of any generated function
+under `--emit=lowered`, forward-declares it ahead of any generated function
 body that references it (needed because a function created earlier in the
 same macro invocation can be emitted before the global it captures).
 
@@ -225,10 +265,11 @@ void gen_lookup(void) {
 
     Obj *fn = MakeFunction("lookup", int_ty);
     WithFn(fn) {
-        FunctionAddParam(fn, "i", int_ty);
-        FunctionSetBody(fn,
+        FnAddParam(fn, "i", int_ty);
+        FnSetBody(fn,
             MakeReturn(MakeSubscript(table, MakeParamRef(fn, "i"))));
     }
 }
 gen_lookup();
 ```
+

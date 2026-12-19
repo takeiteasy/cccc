@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --dangling-pointers
+// CCCC_FLAGS: --safety=dangling
 // A live frame indexing its own non-escaping array must not read as dangling
 // when a dead frame's escaping scalar tag lands inside the array.
 static int sink(void *p) {

@@ -1,4 +1,4 @@
-// Ticket V010 (#885): an indirect call whose callee EXPRESSION itself
+// Ticket V010: an indirect call whose callee EXPRESSION itself
 // contains a function call -- e.g. `((int(*)(int,int))dlsym(h,"f"))(a,b)` --
 // crashed/mis-executed. gen_expr's ND_FUNCALL case staged arguments into
 // REG_A0-A7 *before* evaluating the callee expression; if that expression

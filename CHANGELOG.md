@@ -7,41 +7,724 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
-- Fixed: `/` and `%` on unsigned vectors divide their lanes unsigned; they used to divide signed, so `0x80000000u / 2` in an `unsigned` vector gave a wrong lane.
+### Changed
 
-- Fixed: arithmetic, bitwise and comparison operators accept two vectors that differ only in signedness (`int4 + unsigned4`), as gcc and clang do; the result takes the left operand's type. A comparison runs unsigned under `--compiler-family=gcc` and in the left operand's type under `clang`, and `?:` accepts such arms under `clang`. OpenCL C still rejects the pair. See [attributes-kernel.md](docs/attributes-kernel.md#vector-operators).
+- `#include <cccc/reflection.h>` (and `<cccc/driver.h>`, `<cccc/comptime/*.h>`) works as a plain include; `#pragma cccc comptime include` still does. A comptime block in an included header keeps its text out of the runtime unit, so one header can hold runtime and comptime code. In a source file too, nothing in a `comptime` block reaches the runtime unit: types, prototypes, `static_assert`s and `#define`s stay on the comptime side, and a type both sides need goes in a `shared` block.
 
-- Fixed: `-c=native`, `-m` and `-c=generated` write the implicit scalar to vector conversion at an initializer, assignment, argument or return in OpenCL C (`float4 v = 2.0f;`) as an explicit splat, so the host compiler accepts the output.
+- Added: `--testing` works with `--watch`. `cccc run --testing --watch app.c` runs the suite on each save and reloads only if every test passes; a suite that fails at startup waits for a save; `cccc --testing --watch suite.c` runs the suite on each save.
 
-- Fixed: an implicit conversion between vectors is checked at initializers (including file-scope and `static` ones), assignments, arguments and returns, as gcc and clang do. `--compiler-family=gcc` (the default) needs compatible vectors, so `int4 k = float4q` and `v2 g = v4q` are errors; `--compiler-family=clang` also accepts any same-size pair except two ext vectors of different shape. A vector to scalar, or a scalar argument or return to a vector, is an error. In OpenCL C a scalar splats (`float4 v = 2.0f;`). Ext vectors of three and four lanes no longer count as compatible. See [attributes-kernel.md](docs/attributes-kernel.md#vector-conversions).
+- Added: `cccc compile` is a bare `cccc` by name, so `cccc compile --testing app.c` runs the tests and then builds `./a.out`.
 
-- Fixed: comparing a vector with a scalar (`v > 2`, `2 == v`) splats the scalar and gives the -1/0 mask, as gcc and clang do; it used to be rejected.
+- Added: the `command` key of a config (`compile`, `run` or `debug`) sets what a bare `cccc file.c` means; a project file's `command` needs a trust grant. A bare `--testing` and an explicit subcommand word override it, and `tools/cccc-cc` always compiles.
 
-- Added: clang's `ext_vector_type(N)`, `neon_vector_type(N)` and `neon_polyvector_type(N)` vectors. An ext vector takes `.xyzw`, `.rgba`, `.sN`, `.lo`, `.hi`, `.even` and `.odd` component selectors in C, reads and assigns several lanes at once, and splats a scalar operand; `__has_attribute` is 1 for all three, and they stay clang-only under `-E --output-compiler`. `matrix_type`, `address_space` and `noderef` are still ignored. See [attributes-kernel.md](docs/attributes-kernel.md#ext-vectors).
+- Changed: a REPL expression or breakpoint condition that calls `atof`, `atol`, `atoll`, `fflush`, `fputc`, `fwrite`, `getenv`, `perror`, `putc` or `strnlen` gives its string literals and code back once it has run.
 
-- Fixed: a scalar added to, or splatted into, a vector of another element type converts first, so `float4 + 1` adds 1 and `int4 + 2.9f` adds 2; it used to leave the vector unchanged. `-c=native` output for an explicit `(float4)x` splat builds with gcc and clang.
+- Added: `tools/cccc-cc` takes a gcc/clang command line and runs `cccc` and the host compiler, so a Makefile builds with `CC=tools/cccc-cc` (`-c` per file, `-E`, `-MMD -MF -MT -MP`, link-only and mixed object links, `-W` names cccc does not know dropped). See `docs/cc-driver.md` and `examples/make`.
 
-- Added: `vector_size` accepts any power-of-two size from the element size up to 64 bytes, so `float2`-style 8-byte and `char4`-style 4-byte vectors exist. OpenCL C gains `char2/3/4/8`, `uchar2/3/4/8`, `short2/3/4`, `ushort2/3/4`, `int2`, `uint2` and `float2`, and a swizzle such as `.xy` of a `float4` is a `float2`. Fixed: `&`, `|`, `^` and `~` on a 4-byte vector left the result zero. See [attributes-kernel.md](docs/attributes-kernel.md#vector-size) and [opencl.md](docs/opencl.md).
+- Added: `--list-warnings` prints the `-W` names cccc accepts.
 
-- Fixed: `__has_builtin` is 1 for every builtin cccc accepts, including `__builtin_nans`, `__builtin_setjmp`, `__builtin_atomic_thread_fence`, `__builtin_decimal_to_chars` and `__c11_atomic_fetch_add`; it was 0 for those. Under `--output-compiler`, a builtin that neither compiler has, such as `__builtin_quote`, or only one has, such as `__c11_atomic_fetch_add` under gcc, is a `-Wtarget-compiler` error and `__has_builtin` is 0 for it. A `<stdatomic.h>` dump uses `__atomic_thread_fence` and scaled `__atomic_fetch_add` under `--output-compiler=gcc`, so it builds with gcc. See [output-compiler.md](docs/output-compiler.md).
+- Fixed: objects built by separate `cccc -c` runs link together when they use `<threads.h>`, `<uchar.h>` or `_BitInt` wider than 128 bits; the native shims no longer define the same symbols in each object.
 
-- Fixed: `-E --output-compiler=gcc` reports `ext_vector_type`, `matrix_type`, `neon_vector_type`, `neon_polyvector_type`, `riscv_rvv_vector_bits`, `address_space` and `noderef`, which only clang has. cccc still ignores `matrix_type`, `riscv_rvv_vector_bits`, `address_space` and `noderef` with an `unknown attribute` warning.
+- Fixed: `va_arg(ap, struct T)` and `va_arg(ap, union U)` read the argument's address from its slot and return the wrong data in the VM.
 
-- Added: gcc's and clang's statement assumption, `[[gnu::assume(e)]];`, `[[clang::assume(e)]];` and `__attribute__((assume(e)));`. The expression is type-checked and not evaluated. `__attribute__((assume(e)))` was an error. The bare and `[[cccc::assume]]` spellings stay the bounds cast, `-E` prints the vendor spellings as written, and `assume` anywhere but an empty statement is ignored with a `-Wunknown-attributes` warning. See [attributes.md](docs/attributes.md).
+- Fixed: a native build under gcc no longer overruns the caller's stack when an initialised flexible-struct global larger than 16 bytes is passed by value.
 
-- Added: `--output-compiler=gcc|clang|any` checks `-E` output against a compiler. An attribute, builtin, nested function or block that compiler lacks, such as `overloadable` under gcc, `__builtin_shuffle` under clang or a block under gcc, is a `-Wtarget-compiler` error, on by default; `-Wno-error=target-compiler` makes it a warning and `-Wno-target-compiler` silences it. `__has_attribute`, `__has_c_attribute` and `__has_builtin` answer as that compiler, and `__has_builtin` knows `__builtin_shuffle`, `__builtin_convertvector` and the decimal `inf`/`nan` builtins. See [output-compiler.md](docs/output-compiler.md).
+- Fixed: `--emit=preprocessed` output that uses `<stdatomic.h>` compiles under both clang and gcc. The `atomic_*` macros cast each address to the unqualified pointee, and `atomic_fetch_*` no longer expands to `__c11_atomic_*`.
 
-- Fixed: `-E --attr-target=c23` prints Clang attributes as `[[clang::name]]` instead of `[[gnu::name]]`, which Clang ignored, and keeps `enable_if` and `diagnose_if`, which have no `[[ ]]` form, as `__attribute__`.
+- Changed: `__typeof__` and `__typeof` are keywords, so `--emit=preprocessed` keeps them instead of printing a bare `typeof`, which strict `-std=c11` and `-std=c17` reject.
+
+- Changed: a file includes the cccc headers it uses; nothing is injected. A comptime file starts with `#pragma cccc comptime include <cccc/reflection.h>`, a test file includes `<cccc/testing.h>` and a build file `<cccc/building.h>`. A plain `#include <cccc/reflection.h>` outside comptime is an error that names the pragma.
+
+- Added: `<cccc/reflection.h>` is an umbrella over seven parts under `<cccc/comptime/>` (`handles`, `tokens`, `diag`, `types`, `ast`, `gen`, `macro`), each includable on its own. See `docs/macros-headers.md`.
+
+- Added: `<cccc/...>` headers resolve from disk and otherwise from the binary, so a copied `cccc` works anywhere. A source file's macros never expand inside them.
+
+- Added: a minimal core library for embedding (`make lib MINIMAL=1`, `core_lib_minimal`) that leaves out the serializer, VM safety detectors, the debugger engine and libbacktrace. `cc_new` returns NULL, with a message, for a flag the library was built without.
+
+- Added: `cc_call` calls a compiled function by name from an embedding host, with integer, floating and stack arguments (`CcArgs`). The core builds as a static library (`core_lib`, `make lib`) without the `src/cccc` headers, and `examples/embed/` shows a host that compiles C, registers a function and calls into it.
+
+- Added: embedding through `cccc.h` alone. `VirtualMachine` is opaque there; `cc_new`/`cc_free` make and free one, and `cc_compile_file`/`cc_compile_string` compile into it; a fatal compile error returns -1 instead of exiting the host. `cc_init`/`cc_destroy` still work on a VM the caller allocates when the internal headers are included.
+
+- Changed: compiler and test-harness messages no longer end in an old tracker number (`(#1081 residual)`, `(#1033 v1)`, `internal error (#1283)`); the wording is otherwise the same.
+
+- Changed: a comptime function that faults (a bad pointer, a failed bounds check) is reported at the line that faulted, with a note naming the call that ran it. A host signal in a native call, such as `abort()`, names the line that made the call.
+
+- Changed: an error from a comptime builtin such as `RegisterMemberHook`, `MakeFuncCall` or `BlockAddStmt` points at the line of comptime code that called it, not at the call that started the comptime run.
+
+- Fixed: the host compiler's `-std` probe is killed with its process group after 10 seconds and counts as rejected, so a hanging compiler no longer hangs the build.
+
+- Changed: a `RegisterMemberHook` or `RegisterPass` error that concerns a registered function adds a note naming where that function is defined.
+
+- Fixed: a URL `#include` or `#embed` inside an emit block is an error at the directive, not a failure at lowering with no location.
+
+- Changed: the bundled headers hold the C23 surface. `<errno.h>` defines `EDOM`, `ERANGE` and `EILSEQ`, `<signal.h>` the six C signals (plus `SIGTRAP`, which enters the debugger), and `struct tm` has no `tm_gmtoff` or `tm_zone`. The `thrd_*` status codes are 0 to 4 in glibc's order, and no longer the host's `EBUSY`, `ETIMEDOUT` and `ENOMEM`.
+
+- Changed: a native build, and the host compile of a `cccc build` target, leave a `-I` directory that holds cccc's own headers off the compiler's command line, so the host compiles against its own headers.
+
+- Fixed: `fpos_t`, `BUFSIZ`, `FILENAME_MAX`, `FOPEN_MAX`, `L_tmpnam` and `TMP_MAX` take the host's sizes, so `fgetpos` on Linux and `tmpnam` on macOS stay inside the guest's object.
+
+- Added: `struct lconv` has the C99 `int_*` members. `<stdint.h>` has the least and fast types, the `_WIDTH` macros and the `_C` macros that match `int64_t`. `<inttypes.h>` has every `PRI*` and `SCN*` macro, `imaxabs`, `imaxdiv`, `strtoimax` and `strtoumax`.
+
+- Added: the C23 `<math.h>` functions `exp2m1`, `exp10m1`, `log2p1`, `log10p1`, `logp1`, `rsqrt`, `powr`, `pown`, `rootn` and `compoundn` (with `f` and `l` variants) and their `<tgmath.h>` macros.
+
+- Added: `<inttypes.h>` has `wcstoimax` and `wcstoumax`, and `strtoimax`, `strtoumax` and both wide forms are bounds-checked on their `endptr` like `strtol`.
+
+- Fixed: `wcstol`, `wcstoll`, `wcstoul`, `wcstoull`, `wcstoimax` and `wcstoumax` accept the C23 `0b` prefix for base 0 and 2, and a native build gives `strtoimax` and `strtoumax` the same `0b` handling as the VM.
+
+- Fixed: a test's unjoined threads are stopped when the test returns, not only when it fails. A detached thread left running by a passing test no longer races the next test's recompile, and a detached thread frees its record before it releases the interpreter lock.
+
+- Fixed: `mtx_init` with `mtx_recursive | mtx_timed` makes a recursive mutex, and `-fthread-safety` no longer reports a second lock of a recursive mutex as a double lock.
+
+- Changed: `mtx_init` rejects a type other than `mtx_plain`, `mtx_timed`, or either one or-ed with `mtx_recursive`, and `mtx_timedlock` is `thrd_error` on a mutex made without `mtx_timed`. `mtx_init` and `cnd_init` work on a `mtx_t` or `cnd_t` that was never cleared.
+
+- Fixed: `call_once` makes a thread that arrives while another runs the function wait for it, and `mtx_lock` returns `thrd_error`, not `EDEADLK`, when `-fthread-safety` stops a double lock.
+
+- Fixed: `thrd_join` and `thrd_detach` return `thrd_error` for a thread already joined or detached, where they read freed memory. `thrd_detach` while the thread runs its `tss` destructors no longer frees it under them.
+
+- Fixed: a signal handler's blocked-signal mask and nesting are per thread, so a thread switch inside a handler no longer ends another thread's handler or blocks its signal.
+- Added: `--safety=dangling` reports a pointer to a block's local used after the block ends (`p = &x;` inside `{ }`, `*p` after it), including when the block is left with `break`, `continue`, `goto` or computed `goto *p`.
+
+- Removed: `--safety=stack` no longer tracks local variable liveness or counts local reads and writes; it keeps the 75% stack-use warning (`stack-errors` makes it an error). Use `--safety=dangling` for use after scope.
+
+- Changed: `--safety=dangling` finds the frame behind an interior pointer with a binary search, so its cost no longer grows with the number of stack ranges a program has tagged.
+
+- Changed: `[[cccc::test]]` functions are left out of native, `-c`, `-S`, `--emit=lowered` and `--emit=expanded` output; only the `--testing --native` harness contains them. `--no-emit-tests` is removed.
+
+- Changed: `--testing` (`-t`) runs the `[[cccc::test]]` functions, and there is no `test` subcommand. Next to `compile`, `run`, `debug` or `build` it is a gate: the suite runs first and the mode starts only if every test passes (`cccc compile --testing app.c`, `cccc build --testing build.c`); a bare `cccc --testing app.c` only runs the tests, and with `-o`, `-c`, `-S` or `--emit` it gates that output. `--native`, `--test=`, `--test-suite=`, `--list-tests`, `--fail-fast`, `--test-timeout=` and `--test-format=` need `--testing`.
+
+- Changed: the output modes are one option, `--emit=KIND`: `preprocessed`, `expanded`, `tokens`, `ast`, `decls` and `lowered` replace `-E`, `-m`, `-p`, `-a`, `-J` and `--lowered` (and their long names). `--emit=lowered` writes `-o`, default `./a.gen.c`; the rest print to standard output. It belongs to a bare compile and cannot be combined with `-c` or `-S`.
+
+- Changed: words after `--` on a bare compile, `--test-run` and `cccc test --native` go last on the host compiler's command line (`cccc app.c -o app -- -O2 -g -framework Cocoa`). `CcccExecutable` targets pass their `AddLdFlag`, `AddFramework` and object words the same way.
+
+- Removed: `-O`/`--optimize` (and `__OPTIMIZE__` from the VM), `-g`/`--debug-info`, `-s`/`--strip`, `--link-arg`, `-x`, `-P` and `-C`; pass host flags after `--`.
+
+- Changed: boolean switches are `-fNAME` flags: `-fms-extensions`, `-fno-comptime`, `-fno-stdlib`, `-fno-preprocess`, `-fasm-passthru`, `-fno-vm-heap`, `-fthread-safety`, `-ftrap-fp-divzero` and `-fno-ffi` replace `--no-comptime`, `--no-stdlib`, `-X`/`--no-preprocess`, `-A`/`--asm-passthru`, `-V`/`--no-vm-heap`, `-T`/`--thread-safety`, `--trap-fp-divzero` and `--disable-ffi`. `.cccc.toml` keeps the bare names (`thread-safety = true`), `UnitOption` and a test's `flags=` take the `-f` spelling.
+
+- Changed: `cccc -h` lists the commands and the options of a bare compile, and `cccc run -h`, `test -h`, `debug -h`, `build -h` and `repl -h` list only the options that command takes. The URL options have a section of their own, and an option error prints a one-line hint instead of the whole help.
+
+- Removed: `--build`, `-b` and the `--build-NAME` options. `cccc build FILE [targets] [options]` is the only way to run a build script; `--build-target=app --build-jobs=8` is `app -j8` after the file, and `.cccc.toml` no longer takes `build-*` keys.
+
+- Changed: the words after the build file are the build's own. `cccc build build.c app lib -j8 -k --out-dir=out` names targets (bare words or `--target=`) and takes `-jN`, `-k`, `-n`, `-q`, `-v`, `--list`, `--profile=`, `--triple=`, `--cc=`, `--cache[=PATH]`, `--tool-allow=`, `--opt=K=V`, `--install` and `--` for `BuildArgv`; cccc's own options go before the file. An unknown build option is an error.
+
+- Added: `TestStep(ctx, name, glob, flags)` and `TestStepWith(ctx, tool, name, glob, flags)` run `cccc --testing` on every file matching `glob` (plus the file's own `// CCCC_FLAGS:` line) under one target, so other targets can `DependsOn` the tests.
+
+- Changed: the build entry. `cccc build` runs the file's `@build` factories (`[[cccc::build]]`; `@build("default")` marks the ones a bare build runs, and none marked is an error that lists them), and a file with no factories is a build script whose plain `int main(int argc, char **argv)` is the entry; it gets the build context from `BuildNew(argc, argv)`. `[[cccc::build_target]]` is now `[[cccc::build]]`; the entry-function meaning of `[[cccc::build]]`, the `build_main` name and `--build-entry` are removed. In a file with factories, `main` stays the program's and the build never calls it. See `docs/build-recipes.md`.
+
+- Changed: the command line is a `cc` drop-in. A bare `cccc file.c` builds a native executable (`./a.out`, or `-o`), `-c` writes an object file, `-S` assembly and `--emit=lowered` lowered C. `cccc run`, `debug`, `build` and `repl` are subcommands that own their arguments; program arguments follow `--`. `-c=native`, `-c=generated`, `-c=object`, `-r`/`--repl` and `--run` are removed. VM-only options (`-0`..`-3`, `--safety=`, `-V`, `-T`, `--trap-fp-divzero`, `--vm-profile`, `-d`, `--watch`) are errors on a bare compile that name `cccc run`; the same options in `.cccc.toml` are skipped by a compile and apply under `run`, `debug` and `test`. `-S`, `-w` and `-std=` have their `cc` meanings; the old `-g`, `-s` and `-w` meanings are the long options `--debug`, `--no-stdlib` and `--Werror`. `--plugin=NAME` loads a comptime add-on into any compile or run (a path, or `NAME.c` in the `-I` directories) and `--plugin-opt=key=value` configures it; the add-on reads the value with `PluginOption(key)`. `UnitOption(u, word)` gives a driver `Unit` a command-line word such as `-2` or `--safety=bounds`. A `[commands]` table in `.cccc.toml` names project commands, so `cccc bench` runs a stored cccc command line; each command is a trust grant. See `docs/cli.md`.
+
+- Added: VM safety checks. `-0` to `-3` pick a level and `--safety=LIST` adds or removes (`-name`) detectors: `overflow`, `format`, `stack-canaries`, `heap-canaries`, `leaks`, `bounds`, `uaf`, `types`, `uninit`, `poison`, `dangling`, `alignment`, `provenance`, `arith`, `stack`, `stack-errors`, `random-canaries`, `tagging` and `cfi`. `#pragma cccc config(...)` sets them from source, and a violation stops the debugger with the detector's name when a terminal is attached. The checks add nothing to a program run at `-0`.
+
+- Added: `--test-run[=LEVEL]` runs the program under the VM's safety checks and builds natively only if it ran clean.
+
+- Fixed: a program that cannot be lowered to C reports the error at its source location where it has one, through the usual diagnostics; a comptime `RunNative` returns a failure status instead of ending the compile.
+
+- Changed: `RunNative` builds the program `UnitCompile` produced instead of compiling its sources again, so comptime code runs once, pass sources apply, and `#pragma cccc link` libraries are linked. `UnitNative(u)` compiles a unit for `RunNative` only, so it may use `_Decimal` and `_BitInt` wider than 128. `RunNative` takes `RunOptions` like `RunVM`: with options it builds in a forked child that writes its output to `stdout_path`/`stderr_path` and stops at `timeout_ms`.
+
+- Changed: a comptime call in an expression, a case label or an initializer is a compile error when the function has a parameter that is not `Node *`; such a parameter used to receive the argument's node pointer. An attribute handler must take `AttrTarget *` and then `Node *` parameters, checked where it is defined, and a member hook only `Node *` parameters, checked by `RegisterMemberHook`.
+
+- Added: comptime code can compile other programs and run them through `<cccc/driver.h>`: `Unit`/`Program` handles, `RunVM` in a VM of their own (in-process, or forked with `isolate`, a timeout and captured output), `RunNative` and `Spawn`.
+
+- Changed: a URL that cannot be included because cccc was built without curl reports "URL includes and embeds require CCCC to be built with CCCC_HAS_CURL=1" for both `#include` and `#embed`.
+
+- Changed: `cc_add_breakpoint`, `cc_remove_breakpoint` and `cc_add_watchpoint` no longer print; `cc_remove_breakpoint` returns 0, or -1 for an index with no breakpoint, and `cc_add_breakpoint` returns the existing breakpoint at a PC that has one.
+
+- Changed: once a program has passed a callback to a library, each call into a `-l` or `dlsym` function costs about 12% less on macOS.
+
+- Fixed: `test_leaks` no longer reports, on some runs, the lock that cccc keeps for threads still running when a program or compile-time call ends.
+
+- Changed: calls into host functions skip looking the callee up in the compile-time builtin table on every call, so a loop of calls to a trivial library function runs about twice as fast.
+
+- Fixed: a program whose library-thread callback, or one of its own threads, starts running without blocking while the program ends exits after the short wait instead of hanging.
+
+- Added: when a host library's thread that called back into the program exits, the `tss_create` destructors of the values it set run, as they do for the program's own threads.
+
+- Fixed: a program whose callback is blocked on a library thread when it ends, in a library call or on a lock the program held, exits after a short wait instead of hanging.
+
+- Fixed: linking a library with `-l` no longer replaces cccc's own versions of standard functions with the ones the library depends on; on Linux a `-l` program using `thrd_create` crashed, and `thrd_yield` stopped letting other threads run.
+
+- Fixed: `thrd_yield` lets a thread waiting for its turn run before the caller continues, instead of often taking the turn straight back.
+
+- Added: a host library can call a callback from a thread of its own, such as a worker it starts and joins inside one call, or an event thread that fires later. The callback runs as a thread of the program with its own thread-local variables, and other threads run while the program waits in a call to the library.
+
+- Documented: callbacks made for a host library are kept for the life of the process, so a library may hold one indefinitely.
+
+- Added: `-Wignored-features` warns when a function converted to `void *` or another non-function type is passed to a `-l` library function, which receives a VM address it cannot call. Warnings raised while generating code are printed instead of dropped.
+
+- Added: a callback the host hands back, as a function-pointer return or through memory it fills, is callable from the program, and a function-pointer return compares equal to the function the program passed.
+
+- Added: a function from a `-l` library or `dlsym` can take one of the program's own functions as a callback, with any number of integer, pointer, `float` and `double` arguments and returns. A libc function passed as a callback reaches the host as its real address, and a callback the host calls after the program has ended stops the calling library thread, or, on the program's own thread, reports an error, instead of crashing.
+
+- Changed: calls into host functions reuse the libffi call description prepared for the first call of the same shape, so a loop of host calls runs about 10% faster.
+
+- Fixed: a file-scope call can generate the definition of a prototyped function that an earlier call's generated block named, instead of failing with "redefinition".
+
+- Fixed: a block that a file-scope call generates can call a function the program defines, or one an earlier call generated behind a prototype, instead of failing with "undefined function".
+
+- Fixed: a static initializer that takes the address of a thread-local, or of one's element or member, is refused as not a constant instead of pointing at the wrong memory, and a declaration of an object that disagrees with an earlier one about `thread_local` is an error.
+
+- Fixed: a thread started by comptime code that is still asleep when cccc exits is given a moment to stop and, if it has not, exits when it wakes, instead of resuming on freed memory and leaking the mutexes the program never destroyed.
+
+- Fixed: a debugger condition or `return <expr>` expands macros as the paused function's own file defines them, instead of the last file compiled, and a `reload` or `:reload` that changes a `#define` updates it instead of keeping the old definition.
+
+- Added: syntax macros and pragma handlers apply in a REPL session, to every line after the one that defines them and to `:load`-ed files, and a debugger `reload` or `--watch` save replaces a file's handlers and expands its uses again, instead of failing with "undefined variable".
+
+- Fixed: a `:load`-ed file whose declaration has its attributes on a line of their own loads, instead of failing with "expected a declaration", and its errors name the file's own lines instead of counting from each declaration.
+
+- Fixed: a debugger breakpoint condition and the value of `return <expr>` expand `#define` macros, instead of failing with "failed to compile expression".
+
+- Added: a debugger breakpoint condition and the value of `return <expr>` can call comptime functions, which run on top of the paused program when the expression compiles.
+
+- Fixed: a comptime global or `static` whose initializer names a function with no definition refuses the REPL line, `--watch` save or debugger `reload` instead of ending the session, and the error points at the global's declaration.
+
+- Fixed: a comptime function or variable refused by the REPL, `--watch` or debugger `reload` gives back the code it generated, instead of leaving it above the live program.
+
+- Fixed: comptime code that calls, or takes the address of, a function with no definition refuses the REPL line, `--watch` save or debugger `reload` instead of ending the session, and the error points at the function's declaration.
+
+- Fixed: REPL comptime code can name a global typed in the session, reading a copy made from its initializer as a build does, instead of failing with "undefined variable".
+
+- Fixed: REPL comptime code can call a function typed in the session, which it gets a copy of when the comptime program is built, instead of failing with "undefined function in macro bytecode".
+
+- Fixed: a program thread that runs while a `--watch` or debugger `reload`'s comptime code waits on a thread or lock runs as program code, instead of under the comptime capability classes and aborting with "return through a corrupted frame".
+
+- Changed: a comptime call's threads end when it returns, detached ones included, as returning from `main` ends a program's threads, so a comptime thread that never finishes no longer runs on beside the compiler.
+
+- Fixed: a compile error or fault in a thread started by comptime code fails the comptime call with that error, instead of hanging the build or going unreported.
+
+- Fixed: a `--watch` or debugger `reload` accepts comptime code that names a runtime global of the file, as a build does, whether the reload adds the global or the program already had it.
+
+- Fixed: comptime code run with `--comptime-allow=thread` can start, join and exit threads instead of aborting with "return through a corrupted frame" or hanging the program. Each comptime thread has its own copy of the comptime thread-locals.
+
+- Fixed: under `-g`, the debugger's `restart` and `return` find a frame's entry snapshot when other threads have called functions since the frame was entered.
+
+- Fixed: comptime code can read and write a `_Thread_local` variable. Comptime code has its own copy, apart from the program's, and it keeps its value between comptime calls and across a `--watch` or debugger `reload`.
+
+- Fixed: a `CopyNode` refused during a `--watch` or debugger `reload` frees its work tables instead of leaking them on every refused reload.
+
+- Fixed: a reload refused because a custom attribute handler rejected a member or parameter no longer stops later reloads from running attribute handlers, and a refused struct leaves no member attribute queued for the next declaration.
+
+- Fixed: after a reload or REPL line is refused for an error in a parameter list, later reloads keep honouring `[[gnu::weak]]` and `__attribute__((weak))` on declarations.
+
+- Fixed: reloading a changed function keeps the value of its `static _Thread_local` variables instead of resetting them and taking new thread-local storage each time.
+
+- Fixed: a reload that defines a variable the file declared `extern` stores the definition's initializer in the declaration's storage, so functions the reload leaves unchanged see it. A definition of another type is refused.
+
+- Fixed: comptime code can name a global declared with a trailing `__attribute__`, `[[...]]` attribute or asm label (`int x __attribute__((aligned(16)));`).
+
+- Fixed: naming a global whose initializer takes a `static` function's address (`int (*fp)(int) = tw;`) from comptime code no longer stops the build with `unsupported relocation to undefined function`.
+
+- Added: `alignas` and `alignof` are C23 keywords, spelled as `_Alignas` and `_Alignof` without `<stdalign.h>`. Below C23 they are ordinary identifiers.
+
+- Fixed: under `-c=native`, a block inside a nested function that is inside another nested function and a block can capture a variable (including a `__block` one) of an outer function, as in the VM. It was an undeclared identifier.
+
+- Fixed: under `-c=native`, two inputs may include different headers that define a `static` object or function of the same name. The later header's definition is renamed instead of failing as a redefinition.
+
+- Fixed: under `-c=native`, each input has its own copy of a `static` object defined in a shared header, as in the VM, instead of one object shared by every input. A header `static` function that uses one, or has a `static` local, is copied per input too.
+
+- Fixed: in the VM, a nested function reads and writes its parent's by-value struct, union or `_Complex` parameter and its `__block` variables instead of reading garbage or crashing. A block literal captures a `_Complex` parameter, and a `__block` variable reached through a block, a nested function and another block, the same way.
+
+- Fixed: `constexpr auto n = 4;` at file scope is a constant (`int a[n];` is a valid array), and `const auto` and `constexpr auto` objects, at file and block scope, keep their `const`, so assigning to one is an error.
+
+- Fixed: under `-c=native`, an array of `jmp_buf`, a pointer to one, or a cast to `jmp_buf *` compiles. It is spelled as `long long[40]`, so its size is the same 320 bytes as in the VM.
+
+- Fixed: under `-c=native` on Linux, `setpayloadl`, `setpayloadsigl`, `getpayloadl`, `totalorderl`, `totalordermagl` and `canonicalizel` work on the host's `long double` (binary128 on aarch64, x87 on x86_64) instead of reading it as a `double`. A failed `setpayloadl` stores zero, and `setpayloadsigl` makes a signaling NaN.
+
+- Fixed: a cccc built with gcc no longer segfaults at startup on Linux aarch64. `VirtualMachine` is about 20 KB instead of 500 KB because `--vm-profile` counts live on the heap, and the build warns about stack frames over 128 KB.
+
+- Fixed: every declarator of a declaration may initialize a const object. `const int a = 1, b = 2;` and `struct S s = {1}, t = {2};` (with a const member) were rejected as assignments to a const variable at the second declarator.
+
+- Fixed: assigning a whole struct or union that has a const member, at any depth (`t = s;` with `struct S { const int a; }`, a const array member, `*p = s`), is an error, as in gcc and clang. Initializing one (`struct S t = s;`) and a pointer-to-const member are unaffected.
+
+- Fixed: the VM's `printf` family prints `inf` and `nan` (`INF` and `NAN` for `%F`, `%E`, `%G` and `%A`) as C requires, instead of `Inf` and `NaN`. A precision no longer cuts them short (`%.1g` of infinity was `I`), the `0` flag no longer pads them, and `%a` of infinity or NaN prints `inf`/`nan` instead of `0x1.000000p+1024`. `%a` without a precision prints the exact value (`0.1` is `0x1.999999999999ap-4`, `1.0` is `0x1p+0`) and `%A` starts with `0X`.
+
+- Fixed: `-c=native` initializes a struct with a const member (`struct S s = {1, 2};`, `&(struct S){1, 2}`, a const bit-field, a const array member, a union) instead of failing in the host compiler. The struct definition in the output leaves member `const` off, as it already does for a local's own `const`.
+
+- Fixed: `c ? p : q` with compatible but different pointer arms has the composite type, as in gcc and clang: `int (*)[]` against `int (*)[3]` is `int (*)[3]` (so `sizeof *(c ? p : q)` is `12`), a VLA beats an unknown size, a prototype beats `()`, and function return and parameter types merge.
+
+- Fixed: a block-scope compound literal keeps its qualifiers. `&(const int){5}` is `const int *`, `&(_Atomic int){0}` is `_Atomic int *`, and a `const` literal accepts its own initializer. `atomic_exchange(&(_Atomic int){0}, 1)` and the other `atomic_*` calls on a compound literal compile under `-c=native`.
+
+- Fixed: `-c=native` evaluates the operands of `__atomic_*` builtins (a store's value before its address), the arguments of a block call and an array member of a returned struct (`take(f().a, g())`) in the VM's order under any host compiler. A local whose address is never taken, and that no other operand writes, is no longer copied to a temporary, and `-m` output for a long operator chain around a call is produced in linear time.
+
+- Fixed: `-c=native` output behaves as the VM where C leaves behaviour undefined. The host compile gets `-fwrapv` and `-fno-strict-aliasing`; a shift by a count outside the operand's width shifts 64 bits by `count & 63` and narrows (`1 << 33` is `0` for an `int`); integer `/` and `%` by zero stop with `DIVISION BY ZERO` (exit 255) and `INT_MIN / -1` wraps, on aarch64 and x86_64 alike. Pass `-fwrapv -fno-strict-aliasing` when compiling `-m` output by hand. In the VM, a signed `int` division narrows its result (`INT_MIN / -1 == INT_MIN` compares equal) and `LLONG_MIN % -1` is `0` on every host.
+
+- Fixed: `_Generic` rejects two `long` (or two `long long`) associations as compatible types, as gcc and clang do; `long:` next to `long long:` stays valid.
+
+- Fixed: `signed char` is a type of its own, distinct from plain `char` as in gcc and clang: `_Generic((char)0, char: 1, signed char: 2, unsigned char: 3)` selects `1`, `__builtin_types_compatible_p(char, signed char)` is `0`, `int8_t` selects the `signed char` arm, and `signed char *p = char_ptr;` warns with `-Wpointer-sign`.
+
+- Fixed: a `constexpr` struct or union initialized from another constexpr value (`constexpr struct W w = {.p = q};`, `constexpr struct P r = q;`) reads its members from that value in constant expressions, and a global or static initializer may copy one (`struct W s = {.p = q};`) at file scope and in a function. A designator after the whole value still overrides its own member.
+
+- Fixed: the pointer-mismatch checks apply to an array or function that converts to a pointer, so `int *p = long_array;`, `take(const_int_array)` and `char *a[2]` to `const char **` are diagnosed as in gcc and clang. A string literal still converts to `char *` without a warning.
+
+- Fixed: the VM places an object declared `aligned(N)` or `_Alignas(N)` at `N` up to a page (4096 bytes), where it used to place anything above 64 at 64: globals, thread-locals, locals and a by-value parameter's copy (`&x % 128` was `64` for an `aligned(128)` parameter).
+
+- Changed: a pointer conversion that discards a qualifier one level down or changes `_Atomic` is an `-Wincompatible-pointer-types` error, as in gcc: `char **` to `const char **` (and back), `_Atomic int *` to `int *`, and a function pointer whose parameters differ in a qualifier (`void (*)(const int *)` to `void (*)(int *)`). `-Wdiscarded-qualifiers` is on by default and sees through an array pointee (`const int (*)[3]` to `int (*)[3]`).
+
+- Added: `-Wcompare-distinct-pointer-types`, on by default and in `-Wall`, warns on `==`, `!=` and the ordered comparisons between pointers to unrelated types (not `void *`).
+
+- Fixed: the docs describe unnamed bit-field layout as the platform ABI (Linux aarch64 contributes, macOS arm64 and x86_64 match clang), the `_Alignof(x + g)` case of two `aligned` variants of one type, the `auto` declarations clang accepts, and the layout-guard failure of `-c=native` with gcc on macOS.
+
+- Fixed: `-Wimplicit-int` no longer fires on a parameter an identifier list names and a declaration list types (`int f(a) char a; {...}`); an unlisted one (`int f(a, b) char a; {...}`) warns at its name. A prototype followed by a K&R definition no longer warns `-Wredundant-decls`, a second K&R definition of the same function is a redefinition error, and `-Wold-style-definition` points at the definition. `int g(a);`, an identifier list with no body, is an error, as in gcc and clang.
+
+- Fixed: `__builtin_object_size` on a member of a `malloc`'d struct (`f->d`, `&f->d[3]`, `&f->n`) resolves to the allocation size minus the member's offset, as gcc and clang do, instead of `(size_t)-1`. A flexible array member of `malloc(sizeof *f + 20)` reports `20`; a subobject query on a non-trailing member is still bounded by the member.
+
+- Changed: `-Wattributes` is on by default, as in gcc and clang, so an ignored attribute is reported without a flag: `cleanup` on a `static` or `extern` declaration, an unfit `transparent_union`, `aligned` or `packed` after a closing brace, and an unknown unscoped attribute. `-Wno-attributes` silences it. `[[gnu::aligned]]` after a function declarator's suffix (`int (*fp)(void) [[gnu::aligned(16)]];`) and `cleanup` on an `extern` declaration now warn too.
+
+- Fixed: inside an enum body an enumerator has the type C23 gives it: `int` when the value fits, else the initializer's type (`A = 0xffffffffu` is `unsigned int`), and an enumerator without an initializer takes the previous one's type, widened when it overflows (`{A = 0xffffffffu, B}` makes `B` an `unsigned long`). They were `long` for any value above `INT_MAX`, which changed `sizeof` and `_Generic` in the body and in `-c=native` output.
+
+- Fixed: `enum E : int;` followed by `enum E { A };` is an error, as in gcc and clang; the definition must repeat the underlying type.
+
+- Changed: libffi is built from a copy in the source tree, so building cccc needs only a C compiler: no `libffi-dev`, Homebrew or `pkg-config`. The REPL has built-in line editing and history on a terminal (linenoise) instead of the optional GNU readline, and `make` no longer looks for readline. `Ctrl-C` at the prompt still raises SIGINT; `Ctrl-D` on an empty line exits.
+
+- Fixed: `#pragma STDC FP_CONTRACT`, `FENV_ACCESS` and `CX_LIMITED_RANGE`, and the loop hints `GCC unroll`, `clang loop`, `unroll` and `nounroll`, keep their place in `-m` and `-c=native` output (as `_Pragma`) instead of being hoisted to the top, out of their function. A loop hint at file scope and a bad `STDC` value are errors. `#pragma clang assume_nonnull` is dropped.
+
+- Fixed: `#pragma GCC optimize`, `target`, `push_options`, `pop_options` and `reset_options` apply to the functions defined in their region in `-m` and `-c=native` output, as attributes, instead of being replayed at the top where they did nothing. `__attribute__((optimize(...)))` is carried into that output too (through a guard, so clang hosts do not warn). `#pragma clang attribute` is an error in a user file.
+
+- Fixed: a comptime call inside a static array, struct or union initializer (`static int a[2] = {f(), 1};`), global or `static` local, expands like one in a scalar initializer. Before, it was rejected as "not a compile-time constant", and a comptime function returning a value got that message instead of the one about returning `Node*`.
+
+- Fixed: code generated by a file-scope comptime call sees the `[[cccc::operator]]` definitions written above the call (`Quote("20 <+> 22")`), and calling an operator's function from generated code no longer reports `operator "<+>" is already defined`. An operator on a comptime function (`[[cccc::comptime(operator(...))]]`) is seen too, and generated code can call a comptime function directly (`Quote("{ return join(20, 22); }")`); that call was reported as `undefined function`.
+
+- Fixed: a diagnostic on a source line over 256 bytes shows a window of the line around the error, with `...` where text is cut, and keeps its caret and message. Before, a line over 4 KB printed only the truncated line and `1 error generated.`; the caret was also misplaced past column 1024.
+
+- Fixed: a declarator or abstract declarator nested in parentheses parses in time proportional to its depth. It used to double at each level (`int ((((((((((((((((((((((x))))))))))))))))))))));` took seconds).
+
+- Fixed: a braced value under a range designator (`[0 ... 3] = {...}`) parses in linear time in its expressions instead of quadratic.
+
+- Fixed: `free` returns a block to the VM heap, so a `malloc`/`free` loop no longer runs out of memory (`malloc(64)` used to return `NULL` after about 600 000 iterations). Adjacent free blocks merge and a block splits to fit a smaller request. The allocator's records are outside the heap, so a write through a freed or overrun pointer cannot corrupt it. A `free` of a pointer that does not start a block is reported like a double free. `alloca` and VLA storage is freed at block or frame exit in every program, including ones that use `__builtin_dynamic_object_size` or threads.
+
+- Fixed: deeply nested input no longer crashes the compiler. Parentheses, `else if` chains, blocks, declarators, initializers and `#if` expressions nest tens of thousands of levels deep (a 4000-deep parenthesis used to segfault), and nesting beyond that is the error `nesting too deep`.
+
+- Fixed: a `--test-timeout` stops the test between two VM instructions instead of at an arbitrary point, so a timeout inside `malloc`, `stdio` or an FFI call no longer leaves a host lock held or a structure half written. A test blocked in a host call that never returns is still stopped, 200 ms after the timeout.
+
+- Fixed: `#pragma GCC visibility push(kind)` / `pop` scope the declarations between them in `-m` and `-c=native` output. Each external declaration prints `__attribute__((visibility("kind")))` instead of the pragmas being replayed together at the top. Other unknown pragmas are still replayed there.
+
+- Fixed: `--build-target` can be given more than once, and every named target is built (`--build-target=a --build-target=b`). Before, the last one replaced the rest. A name that matches no target fails the run before anything is built, and factory names cannot be mixed with other target names.
+
+- Fixed: unary `+`, `~` and a shift on an `aligned` enum typedef give the enum's integer type with its natural alignment (`__alignof__(+a)`), as in gcc and clang.
+
+- Fixed: a `vector_size` vector is copied whole, in an initializer and an assignment (`xmm b = a;`, `b = a;`, `{a, b}` in an array or struct), as in gcc and clang. A vector of another type, or a scalar, is an error, and a diagnostic names a vector as `__vector(4) float`.
+
+- Fixed: `aligned(N)` on a struct, union or enum typedef lowers the alignment as well as raising it, and `-c=native` keeps it for a tagged type (`typedef struct T T4 __attribute__((aligned(4)))` no longer fails the layout check). `aligned` on a typedef of a type with no body yet is an error, since gcc and clang disagree on it.
+
+- Fixed: `aligned(N)` on a variable lowers the alignment as well as raising it, like gcc and clang (`long long w __attribute__((aligned(2)))` has alignment 2), and a later declaration without it leaves the request alone. `-c=native` keeps it on every declaration. A function-local `static` variable's `aligned(N)` now places it at that alignment.
+
+- Added: `-c=native`, `-m` and `-c=generated` accept a `vector_size` type outside a system header, and print it as `elem __attribute__((vector_size(N)))`. A vector converted to a pointer, dereferenced or used as an index is an error, as in gcc and clang.
+
+- Fixed: `aligned(N)` on a typedef lowers the alignment as well as raising it, like gcc and clang (`typedef long long ll __attribute__((aligned(4)))` has alignment 4). `-c=native` keeps it on the typedef, and an `aligned(N)` on a vector member no longer lowers it.
+
+- Added: `roundeven`, `nextup`, `nextdown` and the narrowing functions `fadd`, `fsub`, `fmul`, `fdiv`, `ffma`, `fsqrt` (`fadd`, `faddl`) and `dadd`, `dsub`, `dmul`, `ddiv`, `dfma`, `dsqrt` (`daddl`) to `<math.h>`. The narrowing functions round the exact result once.
+
+- Fixed: the C23 functions of `<tgmath.h>` (`roundeven`, `nextup`, `nextdown`, `exp10`, the `*pi` functions, the `fmaximum` and `fromfp` families, `llogb`, and the narrowing `fadd` and `dadd` families) are type-generic.
+
+- Fixed: a `float` signaling NaN keeps its pattern through loads, stores, copies and calls in the VM, and `__builtin_nans`, `__builtin_nansf` and `__builtin_nansl` are signaling under `-c=native`. A `(float)` or `(double)` conversion quiets it, as C requires.
+
+- Added: `__builtin_issignaling`, `__builtin_iseqsig` and `__builtin_tgmath`.
+
+- Fixed: `issignaling`, `iseqsig` and the `<tgmath.h>` macros take a comptime call without a cast.
+
+- Fixed: every C99/C11 macro of `<tgmath.h>` is type-generic (`cbrt` of a `float` is a `float`), and an integer argument counts as `double` (`pow(int, float)` is a `double`).
+
+- Fixed: `iseqsig` compares in the wider type of its two arguments, and raises `FE_INVALID` for a quiet NaN too.
+
+- Fixed: a character constant such as `'\377'` is signed on aarch64 Linux, like every other `char`.
+
+- Fixed: the classification macros and builtins (`isnan` and relatives) work under `--disable-ffi`, `--ffi-allow` and `--ffi-deny`.
+
+- Added: `__builtin_isnormal` and `__builtin_fpclassify`.
+
+- Fixed: `isnan`, `isinf`, `isfinite`, `isnormal`, `signbit` and `fpclassify` take a comptime call without a cast.
+
+- Fixed: `__builtin_isnan`, `__builtin_isinf` and `__builtin_isfinite` evaluate their argument once, and `__builtin_signbit` is set for `-0.0` and negative NaN.
+
+- Changed: `__builtin_isnan` and its relatives reject an integer argument, as gcc and clang do; the `<math.h>` macros still take one.
+
+- Fixed: under `-c=native`, classifying a `long double` outside the range of `double` is right on Linux.
+
+- Fixed: assigning, initializing, returning, casting or passing a comptime call is checked after the call expands, so an incompatible type is a compile error instead of a garbage value, and `-Wconversion`, `-Wformat` and `-Wfloat-equal` apply to it.
+
+- Fixed: in a REPL session and `:reload`, comptime code that runs while a line is parsed (an array size, an enumerator, an attribute handler, a member hook) works instead of being refused.
+
+- Fixed: an expression holding a comptime call takes the type of what the call returns, instead of converting it as `long`: `half() + 1` is `3.5`, pointer arithmetic, `[]`, `.` and `->` work on a call, and a `float` result is promoted through `...`.
+
+- Changed: a comptime call where the type is needed while parsing (`sizeof`, `typeof`, `auto`, `_Generic`, `switch` and the like) is a compile error that asks for a cast.
+
+- Added: a REPL session defines and calls `[[cccc::comptime]]` functions and variables, typed at the prompt, `:load`-ed or `#include`d.
+
+- Changed: `:reload` adds comptime code to a program that had none, instead of refusing.
+
+- Added: `--prelude` and `--prelude-std` include a header ahead of every input file, not only a REPL session, and `-include <header>` is another spelling of `--prelude`.
+
+- Changed: the long form of `-I` is `--include-path`; `--include` is an error.
+
+- Fixed: in the VM, a variable-length array declaration reached again by `goto`, `switch` or `longjmp` frees the earlier array, instead of running out of memory.
+
+- Changed: the error for a `static` function declaration after a non-static one names the function.
+
+- Fixed: a `cleanup` variable declared directly after a label, `case` or `default` runs its handler. Under `-c=native`, `-m` and `-c=generated`, a `cleanup` variable or variable-length array declared there stays in scope to the end of its block.
+
+- Fixed: a label followed by a declaration as the body of an `if`, `switch` or loop is a compile error.
+
+- Fixed: a file-scope variable declared both with and without `static` is a compile error (`extern` after `static` stays valid).
+
+- Fixed: `typedef` and `extern` declarations work directly after a label or `case`, instead of failing to parse or declaring a local.
+
+- Fixed: a name given two meanings in one scope is a compile error, as are a repeated local or parameter name and a block-scope declaration that contradicts the file's object or function of that name. A REPL session may redo a file-scope declaration.
+
+- Fixed: `register` and `_Thread_local` on a function are compile errors.
+
+- Fixed: one declaration may name both functions and objects in either order (`int f(void), v;`, `int v, f(void);`), including in a `for` initialiser or after a label. A function declarator after an object used to become a variable that failed when called.
+
+- Fixed: a block-scope `static` function declaration is a compile error, instead of failing with `undefined function` at the call.
+
+- Fixed: `aligned(N)` on a function aligns its address in the VM (up to 64 bytes), as `-c=native` does.
+
+- Fixed: initialising a function declarator (`F p = f;`, `typeof(f) q = f;`, `int x, g(int) = f;`) is a compile error naming the function, instead of a misleading error or a silently built function-typed variable.
+
+- Fixed: `aligned(N)` on a function raises what `__alignof__` of it gives, and is kept in `-c=native`, `-m` and `-c=generated` output.
+
+- Fixed: `typeof` of a function name is the function type, not a pointer to it, so `typeof(f) *p = f;` compiles and `typeof(f) g;` declares a function.
+
+- Fixed: a REPL line may mix declarations and expressions (`int v; v = 42; v`), instead of reading everything after a first declaration as more declarations. Only the last expression's value prints.
+
+- Added: a file-scope array that is never given a size (`int a[];`) has one element and warns under `-Wtentative-definition-array`, on by default.
+
+- Fixed: `sizeof` of a function is 1 and `_Alignof` of one is the platform's function alignment, instead of the pointer's. Both warn under `-Wpointer-arith`.
+
+- Added: a declaration that declares nothing (`int;`, `typedef int;`, `static struct S { ... };`) warns under `-Wmissing-declarations`, on by default.
+
+- Added: `__builtin_offsetof`, which `offsetof` uses. A bit-field is an error, and a constant subscript folds in `_Static_assert` and array lengths.
+
+- Fixed: a global whose struct or union type is never completed is an error.
+
+- Fixed: `sizeof`, `_Alignof`, pointer arithmetic, compound literals, values and function definitions that need a complete type reject an incomplete one.
+
+- Fixed: `offsetof` of an unknown member, or on an incomplete struct, is an error instead of a crash.
+
+- Fixed: an array of incomplete, `void` or function type is an error.
+
+- Changed: a tagged or typedef-name struct or union with no member name no longer adds a member; it warns under `-Wmissing-declarations`. `-fms-extensions` makes it a member.
+
+- Fixed: a struct or union member of incomplete type, `void` or function type is an error, as is a flexible array member that is not last in a struct. A bare `struct tag;` member of an incomplete tag adds no member and warns.
+
+- Fixed: `_Static_assert` may omit its message, as `static_assert` may. Before C23 both are accepted and warn under `-Wpedantic`.
+
+- Fixed: `static_assert` inside a `#pragma cccc comptime` block compiles, and is checked with the runtime code.
+
+- Fixed: a comptime or test declaration may start with `typeof(...)`, `_Atomic(...)` or `_BitInt(N)`, and a comptime function may return a function pointer.
+
+- Fixed: a comptime or test function may define its struct, union or enum return type inline.
+
+- Fixed: `[[cccc::comptime]]` before a statement is an error, instead of dropping it.
+
+- Fixed: `[[cccc::comptime]]` before a block or punctuation is an error, instead of taking the declarations or statements after it.
+
+- Fixed: a multi-character constant takes every character (`'ab'` is `0x6162`), a non-ASCII character in a plain constant counts as its UTF-8 bytes, and a constant past four bytes warns under `-Wmultichar`. More than one character in a `u8`, `u`, `U` or `L` constant is an error.
+
+- Fixed: warnings are not reported inside cccc's own headers, and `-Wpedantic` is silent for what their macros expand to.
+
+- Fixed: a plain character constant, also in `#if`, and a stringized argument accept bytes that are not valid UTF-8.
+
+- Fixed: invalid UTF-8 in a `u8"..."` literal, or in a string joined to one, is an error, and `u8"a" u"b"` is rejected.
+
+- Fixed: before C99, the `-Wpedantic` warning for `//` comments appears once per file and not for comments in a skipped `#if` block or one of cccc's own headers. A `<...>` header of your own warns.
+
+- Fixed: invalid UTF-8 and stray characters are accepted in a skipped `#if` block or an unused `#define`.
+
+- Fixed: `-Wmultichar` is silent for constants that are never compiled, and `#pragma GCC diagnostic ignored` suppresses it.
+
+- Fixed: before C23, a `u8'x'` at the start of a line no longer joins the line above it.
+
+- Fixed: `_Pragma("")` no longer crashes.
+
+- Fixed: `-X`/`--no-preprocess` compiles programs with keywords, numbers and adjacent string literals.
+
+- Fixed: a `\x` escape with no digits is accepted in a skipped `#if` block, an unused `#define` or a stringized argument.
+
+- Fixed: an unmatched `'` or `"` in a skipped `#if` block or an unused `#define` is accepted, and `#error`/`#warning` text may hold an apostrophe. A character literal no longer searches past the end of its line for the closing quote.
+
+- Fixed: `cccc -r` applies `-W` and `-Werror`, and refuses `--max-errors`, which it has no use for.
+
+- Fixed: an unknown short option is reported as unknown, instead of as missing its argument, and a missing or unwanted argument names the option as typed.
+
+- The REPL runs the preprocessor, so `#include`, `#define` and `#if` work at the prompt and in `:load`-ed files, and `-I`, `-D` and `-U` apply. New `--prelude` and `--prelude-std` options include headers before the first prompt.
+
+- Fixed: `cccc -r` registers the standard library, so it can call C library functions; `-S` turns that off.
+
+- Fixed: a REPL session can run threads across lines, instead of crashing the host on the next line or on `thrd_join`. Ending the session stops the threads still running.
+
+- Fixed: the REPL and the debugger's `fix` refuse a variable redeclared with a conflicting type, instead of keeping its old storage under the new type and crashing.
+
+- Fixed: after a `--watch` or debugger `reload` added a function or variable, reloading an unrelated file could accept it as part of the program.
+
+- Fixed: a REPL variable declared `extern` or without an initializer takes the initializer of a later definition, and a refused declaration leaves its names free to declare again.
+
+- Fixed: a REPL or `:load` line can complete the type of an earlier incomplete variable (an array size or a struct), up to 1 MiB, instead of overwriting other variables. The variable keeps its address.
+
+- Fixed: a REPL session reads and writes `_Thread_local` variables instead of crashing, and a `reload` that adds one to a running program no longer writes past its thread-local storage. Adding one while another thread is running is refused.
+
+- Fixed: a `PublishNode` that conflicts with an earlier declaration during a `--watch` or debugger `reload` refuses the reload, instead of ending the program.
+
+- Fixed: a `--watch` or debugger `reload` runs file-scope calls outside any function, as a build does, and a call that quotes a function definition no longer fails a later reload with `redefinition of`.
+
+- Fixed: a refused REPL declaration, `:load` or debugger `fix` gives back the code and data it emitted, and a prototype it had defined is only a prototype again, so calling it reports an undefined function instead of hanging.
+
+- Fixed: a `--watch` or debugger `reload` that changes a comptime function or variable refuses a file-scope call that names another input's `static`, as a build does, instead of binding it.
+
+- Fixed: a function built from a file-scope call gets exactly the locals its body uses. A body quoted before `WithFn` no longer crashes the program, and quoting two bodies before `FnSetBody` no longer gives one function the other's locals (an undeclared identifier under `-c=native`).
+
+- Fixed: a `--watch` or debugger `reload` that changes a comptime function or variable passes file-scope calls their arguments, instead of refusing the reload over garbage pointers.
+
+- Fixed: a `--watch` or debugger `reload`, or a REPL line, that uses a function or global that is never defined is refused with an error at the use, instead of ending the process.
+
+- Fixed: `--watch` and the debugger `reload` accept a file whose file-scope call names a runtime global or function, `static` and `constexpr` ones and those added by the same edit included.
+
+- Fixed: an error from a comptime builtin during a `--watch` or debugger `reload` is reported and the program keeps running, instead of ending it with a comptime memory fault.
+
+- Fixed: code built by a file-scope call, reader or syntax macro can name a `static` or `constexpr` global of its own input file, including a `constexpr` one in constant expressions.
+
+- Fixed: comptime code can call, or take the address of, a runtime function whose body uses a syntax macro or reader once that body is expanded; a call made earlier reports `'f' is called before its body is expanded` instead of failing the build.
+
+- Fixed: functions from a `-l` library or `dlsym` take and return `float`, `_Float16`, `long double`, `float _Complex`, `double _Complex`, `__int128` and `_BitInt(65..128)` as the host ABI expects, including `__int128` arguments on Linux aarch64. `long double _Complex` values and a 128-bit integer through `...` are rejected instead of reaching the host as addresses.
+
+- Fixed: positional initializers skip unnamed bit-fields, so `struct { int : 3; int x; } s = {1};` sets `x`; this also holds for a union's first member and for `$@k` initializer splices.
+
+- Fixed: C23 empty braces initialize a union (`union { int a; char buf[64]; } u = {};`) and a scalar (`int a = {};`, `int *p[1] = {[0] = {}};`).
+
+- Fixed: zero initializers of host-owned types (`fenv_t`, `mbstate_t`, `max_align_t`) compile under `-c=native` as arrays, union members, compound literals and statics; a non-zero initializer of one is reported by cccc.
+
+- Fixed: `-c=native` output steps pointer arithmetic and global initializers over host-sized types (`max_align_t`, `mbstate_t`, `fpos_t`) by the host's `sizeof`, so arrays of them index correctly under gcc on macOS and with glibc.
+
+- Fixed: the build accepts gcc 13, which only knows `-std=c2x`.
+
+- Fixed: a by-value parameter aligned above 16 bytes is aligned in `-c=native` output under gcc, which copied the argument to only a 16-byte boundary.
+
+- Fixed: ccccl reports a form with the wrong number of operands, or a malformed `let`, `cond`, `lambda`, `label` or `define`, at the form instead of faulting; a parameter or `label` name must be a symbol, not `nil`, `t` or a dotted tail.
+
+- Fixed: an error in a comptime function body no longer carries a bogus `expanded from macro` note.
+
+- Fixed: `?:` with a null pointer constant arm (`0`, `NULL`, `(void *)0`, `nullptr`) has the other arm's type, so `(c ? p : NULL)[0]` compiles, and pointer arms keep both pointees' qualifiers.
+
+- Fixed: member access on a struct or union value from `?:`, a cast, an assignment or a statement expression, such as `(c ? a : b).x`.
+
+- Changed: `?:` arms pointing to incompatible types have type `void *` and are an error under `-Wincompatible-pointer-types`; arms differing only in signedness warn under `-Wpointer-sign`.
+
+- Fixed: compile time is linear in the length of an operator chain; 20,000 terms took 36 seconds and now take 0.1.
+
+- Fixed: unary `~`, `-` and shifts on a bit-field wider than 32 bits compute in its declared type in `-c=native` output under gcc, as in the VM.
+
+- Fixed: a bit-field narrower than 32 bits promotes to `int`, and a 32-bit one to `int` or `unsigned int`, whatever its declared type, so `s.small - 8` is negative for `unsigned small : 3`.
+
+- Fixed: `-m`, `-c=native` and `-c=generated` no longer crash on an expression with thousands of operators.
+
+- Fixed: `-c=native`, `-m` and `-c=generated` output evaluates operands in the VM's order under every host compiler: callee then arguments and binary operands left to right, and the value of `=` before its target.
+
+- Changed: `-c=native` and `-c=object` pass `-ffp-contract=off` to the host compiler, so `a*b+c` is never fused and floating-point results match the VM.
+
+- Changed: an implicit conversion between incompatible pointer types is an error by default; `-Wno-error=incompatible-pointer-types` makes it a warning. Targets differing only in signedness warn under the new `-Wpointer-sign`.
+
+- Fixed: `&function` has the function pointer type, and `int (*)()` is compatible with a prototyped function pointer.
+
+- Changed: `-Wdesignated-init` is on by default.
+
+- Changed: declarators of one `auto` declaration that infer different types are an error.
+
+- Added: `-Wold-style-definition` reports an identifier-list parameter whose promoted type does not match the prototype, and `-Wattributes` reports `[[gnu::aligned]]` or `[[gnu::packed]]` after a closing brace.
+
+- Changed: a designator into a whole struct or union value, as in `{[0] = s, [0].x = 1}`, keeps the other members, bit-fields included, instead of zeroing them. A union keeps its bytes.
+
+- Fixed: `-Woverride-init` warns once for each overridden initializer, including `{[0] = 1, [0] = 2}`, overlapping ranges and a positional value over a designated element.
+
+- Fixed: an initializer that overrides an earlier one, as in `{[0] = {7, 8}, [0] = {1}}`, drops the values it replaces, including those of a union member switched away from.
+
+- Fixed: the value under a range designator is evaluated once, as in `{[0 ... 2] = f()}`, and its errors and warnings are reported once.
+
+- Fixed: a flexible array member takes designators in more than one list, as in `{.a[1] = 1, .a[3] = 2}`.
+
+- Fixed: a positional initializer after a designator chain, as in `{[2].x = 1, 7}`, parses.
+
+- Fixed: values after a range designator fill only past the last index of the range.
+
+- Fixed: a braced string literal, as in `{"abc"}`, initializes the whole character array.
+
+- Fixed: a string literal initializing an array of another element width is an error, and `char *a[][1] = {"ab"}` compiles.
+
+- Added: pragma handlers. `[[cccc::comptime(pragma("ns", "name"))]]` on a comptime function handles `#pragma ns name`, as a line or a `begin`/`end` block. See `docs/macros-pragmas.md`.
+
+- Added: `#pragma cccc reader name` passes a reader a raw block, or with a quoted path a whole file.
+
+- Added: `#pragma cccc comptime include` and `#pragma cccc shared include`.
+
+- Changed: a pragma in a namespace that has handlers, with no handler at that point, is an error instead of an ignored-pragma warning.
+
+- Added: attribute handlers have namespaces. `[[cccc::comptime(attribute("ns", "name"))]]` defines `[[ns::name]]`, one function may handle several, and `AttrTargetNamespace`/`AttrTargetSpelling` say which was used. See `docs/macros-attributes.md`.
+
+- Added: `@name` is shorthand for `[[name]]` when `name` is a C23 standard attribute and `[[cccc::name]]` otherwise; `@ns::name` is `[[ns::name]]`. See `docs/attributes-syntax.md`.
+
+- Changed: a handler is reached only through its namespace. Write `@name` or `[[cccc::name]]` where `__attribute__((name))` or `[[name]]` was used.
+
+- Changed: a handler in the `gnu`, `clang` or empty namespace, one taking a built-in `cccc` or C23 standard name, or a second one for the same namespace and name is an error instead of being ignored.
+
+- Fixed: `[[noreturn]]` after `#include <stdnoreturn.h>` was an error.
+
+- Fixed: a test, setup, teardown or build function keeps its name when a later attribute takes arguments.
+
+- Fixed: a `const`, deprecated or otherwise annotated use of a struct or union declared before its definition stayed incomplete, so `sizeof` and copies of it were wrong.
+
+- Added: `__attribute__((mode(m)))`, `may_alias` and `transparent_union`, which were errors. System glibc headers using them compile with `-I`. See `docs/attributes-layout.md`.
+
+- Changed: pass-through attributes, `weak` and `alias` on a typedef, struct, union, member or pointer are ignored with a `-Wattributes` warning. `__declspec` is accepted after `struct` and `union`.
+
+- Added: `weak` and `alias`. A strong definition replaces a weak one, an undefined weak symbol has a null address, and an alias names its target. See `docs/attributes-ignored.md`.
+
+- Changed: `visibility`, `section`, `target`, `always_inline`, `noinline`, `flatten`, `cold`, `hot`, `used` and `__declspec(...)` are printed in `-m` and `-c=native` output instead of being dropped, so the host compiler may now reject a combination it did not see before.
+
+- Fixed: `-m` and `-c=native` keep the `asm("symbol")` label of a global variable.
+
+- Added: operator definitions. `[[cccc::operator("sp", infix, precedence, associativity)]]` on a function, and the `prefix` and `postfix` forms, bind a punctuator spelling to it; `[[cccc::comptime(operator(...))]]` does the same for a comptime function. See `docs/macros-operators.md`.
+
+- Added: `a <=> b` is -1, 0 or 1 for arithmetic and pointer operands, and `^^name` is `__cccc_reflect(name)`. Neither needs an include. See `docs/macros-operators.md`.
+
+- Fixed: a host function that returns `bool`, `char`, `short` or `int` no longer leaves junk in the upper bits of the result, so a false `bool` could test true on x86_64.
+
+- Changed: `MakeVarRef` stops the compile on an unknown name instead of returning `NULL`, which silently built an empty `return`. Use `FindGlobal` to probe.
+
+- Fixed: code built by a file-scope comptime call can name a runtime global with `MakeVarRef` or `Quote()`. `static` and `constexpr` globals cannot be named this way.
+
+- Fixed: `GetType`, `FindType` and `TypeExists` accept `"struct X"`, `"union X"` and `"enum X"`, which match only a tag of that kind.
+
+- Fixed: `FindGlobal`, `GlobalCount` and `GlobalAt` see definitions that earlier comptime calls, syntax macros and readers generated.
+
+- Fixed: comptime lookups see runtime declarations that use a syntax macro or reader, once expanded, including those made or hoisted by an expansion. Declarations that only use a macro's name as an ordinary identifier are visible too, and a hoisted declaration no longer becomes part of the one before it.
+
+- Changed: in comptime code, mixing up reflection handles (`Node *`, `Type *`, `Obj *`, `Member *`, `EnumConstant *`, `TokCursor *`, `Reader *`, `AttrTarget *`, `Token *`) is a compile error, as is converting a handle to a number or unrelated pointer, or the reverse. `void *`, `bool` and null constants are still allowed.
+
+- Changed: an unknown `__attribute__`, `gnu::` or `clang::` attribute is an error instead of a warning, so an unsupported layout attribute is never silently dropped. Unknown unscoped and other-namespace attributes still warn.
+
+- Fixed: `Quote()` splices a statement node written as `$1;`, such as a function body block, in any statement position; it failed with "unsupported expression node kind". A statement node used as an expression is an error naming the placeholder.
+
+- Added: functions from `-l` libraries and `dlsym` take and return structs by value; they used to receive garbage or crash. Unions, bit-fields, packed structs and a few other shapes are rejected.
+
+- Fixed: assigning, initializing, returning, passing or casting between incompatible struct, union and scalar types is an error. Some of these used to compile and copy the wrong bytes, and assigning a number to a struct crashed.
+
+- Fixed: `DumpAstGen` and `DumpAstGenToString` print `Make*` builder calls that compile, including node kinds as `NK_*`, cast types and string literals.
+
+- Added: `<stddef.h>` defines `max_align_t`.
+
+- Fixed: under `-c=native`, a program that defines its own `alloca` calls it, not the host compiler's builtin.
+
+- Fixed: `__builtin_alloca_with_align` honours its alignment, in the VM and in `-c=native`, `-c=generated` and `-m` output. An alignment that is not a constant power of two from 8 to 2147483648 bits is an error.
+
+- Fixed: in the VM, `malloc`, `calloc`, `realloc`, `alloca`, VLA and `__block` storage is aligned to 16 bytes instead of 8, as `__int128` needs.
+
+- Changed: `-c=native`, `-c=generated` and `-m` output carries `pure`, `const` and `malloc` on function declarations, so the host compiler may drop or merge calls to such functions.
+
+- Fixed: `pure` or `const` on a function returning `void` is ignored with a `-Wattributes` warning; its calls used to be skipped.
+
+- Added: the C23 `[[unsequenced]]` and `[[reproducible]]` attributes. They are recognised (`__has_c_attribute` is `202311L`) and have no effect; in `[[ ]]` form they go after a function declarator, with a `-Wattributes` warning anywhere else.
+
+- Changed: `alloca` is no longer declared implicitly, so calling it without a declaration is an error and the name is yours to define. Use `__builtin_alloca`.
+
+- Added: syntax macros. `[[cccc::comptime(syntax("name pattern..."))]]` (pattern form) and `syntax("name")` (cursor form, with a `TokCursor`) register a comptime function that rewrites the tokens after `name` before the parse. See `docs/macros-syntax.md`.
+
+- Added: readers. `[[cccc::comptime(reader("name"))]]` turns `` name`text` `` into tokens, with `ReaderError` for errors inside the text; backtick text is one line or triple-fenced. See `docs/macros-readers.md`.
+
+- Added: token quotes. Backtick text inside a comptime function is a `Token *` template with `${...}` splices, read and built with `Tokenize` and the `Tok*` cursor functions.
+
+- Changed: `examples/ccccl/`, a Lisp compiled to C, is a `lisp` reader written inline in a C file. Reading `.lisp` files through `CCCCL_LISP_PATH`, its `build.c` and the example programs, and top-level expressions with a synthesized `main` are removed.
+
+- Fixed: in the VM, a function built by a file-scope comptime call read and wrote the wrong memory for a global declared `extern` in a `shared` block.
+
+- Fixed: a file-scope comptime call, syntax macro or reader no longer fails with `unknown type name 'va_list'` when `<stdio.h>` is included in a `shared` block.
+
+- Changed: the comptime capability classes are `fs`, `process`, `dlopen` and `thread` (plus `all`). `process` holds `system`, `getenv`, `atexit` and `at_quick_exit`; `exec`, `env`, `signal`, `net` and `ipc` are unknown classes in `--comptime-allow` and `comptime-allow = [...]`. Comptime binds only the host data objects it lists, and the table of host ranges has a fixed size (an overflow is the error `too many comptime host data objects`).
+
+- Changed: a macro a user file defines does not expand inside `reflection.h`, so `#define Node ...` or `#define VM 1` no longer breaks comptime. File-scope macros still reach comptime code. `GlobalCount()` and `GlobalAt(i)` list the program's globals without the compiler's string-literal globals (`.L..N`).
+
+- Changed: the VM runs comptime through one hook table and one run entry instead of calling the comptime engine directly, and the core no longer knows the builtin list (`tests/smoke/core_macros_seam.sh` checks it).
+
+- Added: `RegisterPass(kind, pass)` and `RegisterMemberHook(ty, member, hook)` as the public registration calls, with a named `PassKind` enum.
+
+- Added: node setters for editing a body in place from a pass: `NodeSetLhs`, `NodeSetRhs`, `NodeSetBody`, `NodeSetNext`, `NodeSetCond`, `NodeSetThen`, `NodeSetElse`, `NodeSetInit`, `NodeSetInc`, `CallSetArg` and `ReplaceNode`. A pass that edits a body this way and returns `NULL` gets the body retyped, its labels bound and its address-taken locals marked. See `docs/macros-passes.md`.
+
+- Changed: `GetNodeKind`, `GetNodeType`, `GetTypeKind`, `GetAttrTargetKind` and `GetConstexprValue` are `NodeKind`, `NodeType`, `TypeKind`, `AttrTargetKind` and `ConstexprValue`; `FunctionAddParam`, `FunctionSetBody`, `FunctionSetStatic`, `FunctionSetInline`, `FunctionSetVariadic` and `FunctionPrototype` are `FnAddParam`, `FnSetBody`, `FnSetStatic`, `FnSetInline`, `FnSetVariadic` and `FnPrototype`.
+
+- Removed: `Serialize`, `Deserialize`, `EnumToString` and `EnumFromString`, and the `WithBlock`, `WithStruct`, `WithSwitch` and `WithEnum` contexts. `BlockAddStmt`, `StructAddField`, `SwitchAddCase`, `SwitchSetDefault` and `EnumAddConstant` take the block, type or switch as their first argument. `WithFn` and `WithLoop` stay because they carry parser state.
+
+- Added: typed passes. A comptime function registered with the internal `__builtin_register_pass` runs after the unit is parsed and expanded: a function pass `Node *pass(Obj *fn)` replaces a function's checked body with the body it returns (NULL keeps it), and a unit pass `void pass(void)` sees the whole program and can generate functions. The rewritten bodies are what `-m`, `-c=generated` and `-c=native` lower. See `docs/macros-passes.md`.
+
+- Changed: the parser reaches comptime through one handler (`src/core/parse_site.c`) instead of calling the macro engine directly. A comptime function can be registered as a hook for `v.f(args)` and `p->f(args)` on a struct or union with no member `f` (the internal `__builtin_register_member_hook`); the hook builds the call and its result is typed in the surrounding expression.
+
+- Changed: `MakeFuncCall` checks a call like a written one: too many or too few arguments, a struct or union argument of another type, `_Float16` through `...`, `error`/`warning` attributes and the format, `nonnull` and sentinel checks are reported at the macro call site. A callee declared `int f();` takes no arguments, as in C23 source.
+
+- Fixed: passing a struct or union argument whose type differs from the parameter's is an error (`incompatible type for argument N`); it used to compile and read the wrong bytes.
+
+- Removed: the `@name` attribute shorthand, the `^^name` reflect operator and backtick quasi-quote templates (backticks are token quotes and reader text). Write attributes as `[[cccc::name]]`, `[[name]]` or `__attribute__((name))`, reflect with the new `__cccc_reflect(name)` (a `Type *` for a typedef or tag, an `Obj *` for a variable or function) and quote with `Quote()`. An unknown `[[cccc::name]]` with no handler warns under `-Wunknown-attributes`; diagnostics name the attribute without an `@`.
+
+- Removed: directive routes (`#include @comptime`, `@shared`, `@emit`, `@build` and `@test`, in `@`, `[[cccc::...]]` and `__attribute__` spellings, and `#define @shared` and friends), `@define` and the other `@directive` forms, per-file macro isolation, and the options `--comptime-include-all`, `--allow-comptime-pp-bleed` and `--emit-only`. Use `#pragma cccc comptime begin`/`end` for comptime-only includes, the new `#pragma cccc shared begin`/`end` for includes that reach both contexts, `#pragma cccc emit begin`/`end` (now also at file scope) for output-only directives, and `#ifdef __CCCC_BUILD_MODE__`/`__CCCC_TEST_MODE__` for mode gates. A file-scope `#define` is visible to comptime bodies, a `#define` inside one comptime body stays local to it, and system headers reach comptime only through a `comptime` or `shared` block.
+
+- Removed: GPU kernels (`[[cccc::kernel]]`, `cccc_launch`, `<cccc/kernel.h>`, `--kernel-max-group-size`), the `[[cccc::global]]`/`local`/`constant`/`private`/`generic` address spaces, OpenCL C input (`.cl`, `-x cl`, `-cl-std=`, `<cccc/opencl.h>`), `cccc_visible_lanes`, and OpenMP (`-fopenmp`, `--openmp`, `<omp.h>`, `-Wopenmp`). `#pragma omp` is ignored, `-x` accepts only `c`, and `_Pragma` in a `Quote()` template is an error. The vector attributes are documented in [attributes-vectors.md](docs/attributes-vectors.md).
+
+- Removed: the derive attributes (`@serialize`, `@to_json`, `@to_string`, `@equals`, `@ctor`, `@compare`, `@clone`, `@destroy`, ...), the `<cccc/derive.h>`, `<cccc/json.h>` and `<cccc/text.h>` headers, their automatic load and `--no-implicit-derive`. A name that was a derive attribute is an unknown attribute, as any other unknown name.
+
+- Removed: struct methods and operator overloading (`[[cccc::method]]`, `[[cccc::static_method]]`, `[[cccc::operator]]`, methods and operators written in a struct body, `s.f()`, `T.f()`, `T(args)`, `RegisterMethod` and `RegisterStaticMethod`), the `<=>` operator, keyed arguments (`f(.name = v)`), `@default` on parameters and members, and member initializers in a struct body.
+
+- Removed: Clang function overloading (`overloadable`, Clang's ranking, Itanium-mangled names), `enable_if`, `diagnose_if` and `pass_object_size`. The attributes are ignored with an `unknown attribute` warning. A bare function template name still converts to a function pointer from its target type.
+
+- Removed: templates (`@template`, `@inst`, `@specialize`, `Name<T>`, parameter packs, `[[template]]`, `__template`, deduced function calls), the `InstantiateType`, `InstantiateFunction`, `InstantiateTypeWith` and `InstantiateFunctionWith` comptime builtins, and `-E` printing of the template markers.
+
+- Removed: checked pointers (`[[cccc::single]]`, `array`, `ntarray`, `count`, `byte_count`, `bounds`, the `assume` and `dynamic` bounds casts, `_Checked`/`_Nt_checked` arrays and regions, `[[cccc::checked]]`, `[[cccc::unchecked]]`, `[[cccc::trusted]]`, `#pragma cccc checked`, `#pragma CHECKED_SCOPE`, `_Dynamic_check`), `--checked-pointers`, `-Wchecked-regions`, `-Wchecked-calls`, the `checked_pointers` config key, the built-in libc bounds table and the `CHKR`, `CHKNT`, `CHKAB` and `CHKDC` opcode families. `[[gnu::assume(e)]]` stays.
+
+- Removed: the safety levels `-0` to `-3` and `--safety=`, the detectors (`--bounds-checks`, `--uaf-detection`, `--type-checks`, `--uninitialized-detection`, `--overflow-checks`, `--dangling-pointers`, `--alignment-checks`, `--provenance-tracking`, `--invalid-arithmetic`, `--stack-instrumentation`, `--stack-errors`, `--pointer-sanitizer`, `--memory-tagging`), stack and heap canaries (`--stack-canaries`, `--heap-canaries`, `--random-canaries`), `--memory-poisoning`, `--memory-leak-detection`, `--control-flow-integrity`, `--test-run`, `--format-string-checks`, `#pragma cccc config`, the `-C` and `-b` test-flag spellings and the `test_safety` test area. The VM heap (`-V`), `--thread-safety`, `--trap-fp-divzero`, double-free detection and `__builtin_*_overflow` stay. `__builtin_dynamic_object_size` answers only for heap and `alloca`/VLA storage; a stack object seen through an opaque pointer gives the conservative value.
+
+- Removed: SIMD vectors (`vector_size`, `ext_vector_type`, `neon_vector_type`, `neon_polyvector_type`, component selectors, `__builtin_shuffle`, `__builtin_convertvector`, the vector registers and opcodes, `-mavx`, `-mavx2`, `-mavx512f`). The four vector attributes are errors and `__has_attribute` is 0 for them.
+
+- Removed: decimal floating point in the VM (`CCCC_HAS_DECIMAL`, the Intel BID library and `tools/fetch_intel_bid.sh`, `<decimal_math.h>`, `strtod32/64/128`, `%Hf`/`%Df`/`%DDf` in `printf`/`scanf`, `__builtin_decimal_to_chars`, `__builtin_infd*`/`__builtin_nand*`, the `DEC*` macros and `__STDC_IEC_60559_DFP__`) and the multi-word `_BitInt` runtime in the VM. `_Decimal32/64/128` and `_BitInt(N>128)` parse, type-check and lower to `-c=native`/`-m`/`-c=generated` output; the VM refuses them with an error naming `-c=native`. The VM runs `_BitInt(N<=128)` and `__int128` on the host's `__int128`. Constants are folded up to 128 bits: a decimal is lowered as written and an integer constant expression that needs a wider value is an error. A `_BitInt(N>128)` static initializer must be a constant that fits in 128 bits.
+
+- Removed: reading the host's system headers (`--use-system-headers`, `--sysroot`, `--no-builtin-includes`, `-i`/`--isystem`, `-F`/`--framework-path`, `--iframework`, framework includes, `--no-layout-guards`), the `__cccc_host_*` passthroughs and `<Availability.h>`. Includes resolve through `-I` and the bundled headers. The `UseSystemHeaders`, `AddSystemInclude` and `AddFrameworkPath` build calls, the `ouroboros` and `bench_memory` build targets and `tools/bench.py --selfhost` are gone, so cccc no longer builds itself.
+
+- Removed: `--output-compiler`, `--compiler-family`, `--attr-target`, `--emit-cccc` and `-Wtarget-compiler`, and the gcc and clang columns of `__has_attribute`, `__has_c_attribute` and `__has_builtin`, which answer for what cccc supports. `-E` prints cccc attributes as nothing, standard attributes as `[[name]]` in C23 and as GNU attributes before it, and other attributes as `__attribute__`.
+
+- Changed: where gcc and clang disagree, cccc now takes one reading. `__builtin_types_compatible_p(_Atomic int, int)` and an `_Atomic` array element are `0`; a cast to an `aligned(N)` typedef keeps `N`; two `aligned(N)` variants meet at the plain type; `int f(...)` before C23 is an error. `__CCCC_COMPILER_FAMILY__` is gone.
+
+- Changed: `mode`, `transparent_union` and `may_alias` are errors, and `__has_attribute` reports 0 for them.
+
+- Removed: fortified libc support. `__builtin___*_chk` and the `__*_chk` entry points (`__memcpy_chk`, `__snprintf_chk`, `__fgets_chk`, ...) are gone, so `_FORTIFY_SOURCE` headers no longer route through cccc.
+
+- Removed: the legacy `__sync_*` builtins, the pointer forms of `__atomic_load`/`store`/`exchange`/`compare_exchange`, `__atomic_{add,sub,and,or,xor,nand}_fetch`, `__atomic_fetch_nand`, `__atomic_test_and_set`, `__atomic_clear`, `__atomic_is_lock_free`, `__atomic_always_lock_free`, `__builtin_atomic_exchange`, `__builtin_reg_class`, `__builtin_debugtrap`, `__builtin_expect_with_probability`, `__builtin_os_log_format`, `__builtin_os_log_format_buffer_size` and `__builtin_bzero`. Use `__atomic_*_n`, `__atomic_fetch_{add,sub,and,or,xor}` and `<stdatomic.h>`; `__builtin_trap()` enters the debugger as `__builtin_debugtrap()` did.
+
+- Removed: the POSIX headers and the guest POSIX runtime (`<unistd.h>`, `<pthread.h>`, `<fcntl.h>`, `<dirent.h>`, `<poll.h>`, `<termios.h>`, `<getopt.h>`, `<regex.h>`, `<glob.h>`, `<fts.h>`, `<spawn.h>`, `<aio.h>`, `<mqueue.h>`, `<sched.h>`, `<search.h>`, `<pwd.h>`, `<grp.h>`, `<iconv.h>`, `<ndbm.h>`, `<netdb.h>`, `<xlocale.h>`, `<sys/*.h>`, `<arpa/*.h>`, `<net/*.h>` and `<netinet/*.h>`), their natively registered functions, the canonical `_SC_*`/`_PC_*`/`SCHED_*`/`POLL*` numbering, obstack and the `SIGEV_THREAD`/aio/mqueue async delivery path. cccc offers the C23 library headers, `<dlfcn.h>` and `<cccc/...>`; a call to a removed function is an undeclared-function error. `<threads.h>` no longer includes `<pthread.h>` (`thrd_t` is a `void *`, `tss_t` an `unsigned int`) and still runs on host pthreads. Use `_Exit` for `_exit`, `timespec_get` and `thrd_sleep` for `clock_gettime` and `nanosleep`, and `<threads.h>` for pthreads.
+
+- Removed: the non-C23 extras from the kept headers and the predefined feature-test macros. `<stdio.h>` loses `asprintf`, `vasprintf`, `dprintf`, `vdprintf`, `fdopen`, `getline`, `getdelim`, `open_memstream`, `popen`, `pclose`, `fileno`, `fseeko`, `ftello`, the `flockfile` family, the `*_unlocked` functions, `ssize_t` and `off_t`; `<stdlib.h>` loses `setenv`, `unsetenv`, `putenv`, `realpath`, `ptsname_r`, `posix_memalign` and `reallocarray` (and the `PMEMA`/`REALCA` opcodes); `<string.h>` loses `strtok_r`, `strsignal`, `strlcpy`, `strlcat` and `explicit_bzero`; `<time.h>` loses `clock_gettime`, `clock_settime`, `clock_getres`, `clock_nanosleep`, `nanosleep`, `asctime_r`, `ctime_r`, `CLOCK_*` and `clockid_t`; `<signal.h>` keeps `signal`, `raise`, `sig_atomic_t` and the signal numbers, and loses `sigaction`, `sigset_t`, `siginfo_t`, `kill`, `sigprocmask` and `SA_*`; `<locale.h>` loses `locale_t`, `newlocale`, `duplocale`, `freelocale`, `uselocale`, `LC_*_MASK` and `LC_MESSAGES`; `<ctype.h>` loses the `_l` functions; `<wchar.h>` loses `wcpcpy`, `wcpncpy`, `wcslcpy`, `wcslcat`, `mbsnrtowcs`, `wcsnrtombs`, `wmempcpy` and `fgetws_unlocked`; `<setjmp.h>` loses `sigsetjmp` and `sigjmp_buf`. `_POSIX_C_SOURCE`, `_XOPEN_SOURCE`, `_DEFAULT_SOURCE` and `_DARWIN_C_SOURCE` are no longer predefined. Use standard C names; `gmtime_r`, `localtime_r` and `timegm` stay.
+
+- Removed: `--posix-emulation`, the `CCCC_HAS_NDBM` build option, the `-liconv` link under `-c=native` and the comptime capability classes `net` and `ipc` (`--comptime-allow` rejects them as unknown classes). The remaining classes are `safe`, `fs`, `exec`, `env`, `dlopen`, `thread` and `signal`, and comptime host data is `stdin`, `stdout` and `stderr`.
+
+- Changed: `printf`/`scanf` format checking, including the `format` attribute, follows `-Wformat` (and so `-Wall`).
+
+- Changed: `-P` is accepted and ignored (`-E` never prints line markers). The docs for `-V`, the VM heap and `--thread-safety` moved to [vm-heap.md](docs/vm-heap.md), [threading.md](docs/threading.md) and [ffi.md](docs/ffi.md).
+
+- Fixed: `__has_builtin` is 1 for every builtin cccc accepts, including `__builtin_nans`, `__builtin_atomic_thread_fence` and `__c11_atomic_fetch_add`; it was 0 for those.
+
+- Added: gcc's and clang's statement assumption, `[[gnu::assume(e)]];`, `[[clang::assume(e)]];` and `__attribute__((assume(e)));`. The expression is type-checked and not evaluated. `__attribute__((assume(e)))` was an error. `-E` prints the vendor spellings as written, and `assume` anywhere but an empty statement is ignored with a `-Wunknown-attributes` warning. See [attributes.md](docs/attributes.md).
 
 - Changed: a `[[ns::name]]` attribute applies only in the namespaces it has: standard ones unscoped or under `gnu::`, GNU ones under `gnu::`, cccc ones under `cccc::` or unscoped, and Clang ones under `clang::`. A known name elsewhere, such as `[[cccc::packed]]`, `[[acme::packed]]` or `[[aligned(16)]]`, is ignored with a `-Wunknown-attributes` warning, on by default, that names its spelling (`write [[gnu::packed]]`), and `-E` prints it as written. `__has_c_attribute(ns::name)` follows the same rule, so `__has_c_attribute(packed)` is 0. `__attribute__((name))` and `@name` are unchanged. See [attributes-syntax.md](docs/attributes-syntax.md#namespaces).
 
-- Fixed: attribute namespaces follow each compiler. `[[gnu::unavailable]]` and `[[gnu::optimize(...)]]` (gcc's spellings) and `[[clang::always_inline]]` and `[[clang::noinline]]` (Clang's) apply instead of being ignored, so `-E --attr-target=c23 --output-compiler=gcc` output reads back; `[[gnu::nodiscard]]`, `[[gnu::maybe_unused]]` and `[[gnu::no_unique_address]]`, which neither compiler has, are ignored with a warning. `__has_c_attribute(ns::name)` answers as the `--output-compiler` compiler, and `__deprecated__` is the standard attribute. See [attributes-syntax.md](docs/attributes-syntax.md#namespaces).
-
-- Added: Clang's `enable_if(cond, "msg")`, `diagnose_if(cond, "msg", "error"|"warning")`, `pass_object_size(type)` and `pass_dynamic_object_size(type)`. A condition is evaluated with each call's arguments: a failed `enable_if` takes the function out of the call's candidates, with `candidate disabled: msg` when none is left, and a `diagnose_if` that holds reports its message (warnings under `-Wuser-defined-warnings`, an alias of `-Wattributes`). A `pass_object_size` call passes each annotated argument's object size as a hidden `size_t`, which `__builtin_object_size` reads in the callee, with Clang's calling convention and Itanium names, so code built by Clang links either way. See [attributes-overloadable-call-site.md](docs/attributes-overloadable-call-site.md).
+- Fixed: attribute namespaces follow each compiler. `[[gnu::unavailable]]` and `[[gnu::optimize(...)]]` (gcc's spellings) and `[[clang::always_inline]]` and `[[clang::noinline]]` (Clang's) apply instead of being ignored; `[[gnu::nodiscard]]`, `[[gnu::maybe_unused]]` and `[[gnu::no_unique_address]]`, which neither compiler has, are ignored with a warning. `__deprecated__` is the standard attribute. See [attributes-syntax.md](docs/attributes-syntax.md#namespaces).
 
 - Fixed: a GNU attribute after a pointer qualifier, `void *const __attribute__((aligned(8))) p`, was `expected ','`.
 
 - Fixed: in a `--testing` file, a fatal error inside a declaration in one `error =` test could leave the next test's declaration-time checks off, so its expected error was not reported.
+
+- Removed: `PATH_MAX` from `<limits.h>` (`realpath` is gone), and the `-c=native` include fixups that only served the removed POSIX headers.
+
+- Removed: `QuoteLazy`, `QuoteLazyN` and the deferred-template machinery. Attach a loop body with `WithLoop(loop) { LoopSetBody(loop, Quote(...)); }` so its `break`/`continue` bind to the loop.
+
+- Removed: the `AsmTemplate`, `AsmOperandConstraint` and other `Asm*` inline-asm accessors, and `MarkAsBuildTarget` (use `AddAttribute(fn, "cccc::build_target(kind=native)")`).
+
+- Fixed: under `-c=native`, `tss_create` wrote the host's key into the `tss_t`, which overran it on macOS, where `pthread_key_t` is eight bytes and `tss_t` is four.
+
+- Fixed: an error inside the initializer of an array of unknown size was reported twice.
+
+- Fixed: a negative array designator index in an initializer crashed the compiler.
+
+- Fixed: a `--test-timeout` while a test used threads could crash or hang the test run.
 
 ## [0.37.1] - 2026-11-24
 
@@ -386,7 +1069,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - Added: `-c=native` stores a pointer in a union or packed slot of a wide-`_BitInt` bit-field aggregate from a startup constructor.
 - Fixed: postfix `++` and `--` on a `_Bool` yield the old value.
 - Fixed: the wide `printf` family copies the format's terminating NUL.
-- Fixed: `make` rebuilds `./cccc` after an edit to `src/ops.c` or a `src` header.
+- Fixed: `make` rebuilds `./cccc` after an edit to `src/core/ops.c` or a `src` header.
 - Fixed: `test_msan` no longer reports libffi's uninstrumented return, host-call out-parameters or callback arguments as uninitialised.
 
 ## [0.27.0] - 2026-10-28
@@ -1405,7 +2088,6 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
   statement-expression.
 - Fixed: `-c=native` emitted an invalid comparison between an `_Atomic`
   scalar load and a constant (`(_Atomic unsigned)7`).
-
 
 - Checked-pointer bounds casts: `[[cccc::assume]]`/`[[cccc::dynamic]]`, the
   entry point for converting an unchecked pointer into a checked one.

@@ -1,4 +1,4 @@
-// #815: duplicate case values in a switch must be a compile error, not
+// duplicate case values in a switch must be a compile error, not
 // silently-last-one-wins.
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDERR: duplicate case value '1'

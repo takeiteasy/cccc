@@ -40,6 +40,7 @@
 // [from test_inc_dec_simple]
 // Simple test for post-increment
 
+#include <cccc/testing.h>
 #pragma cccc suite begin "inc_dec"
 
 // test_inc_dec

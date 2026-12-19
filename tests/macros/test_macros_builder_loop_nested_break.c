@@ -1,7 +1,7 @@
-// Ticket #1249: a builder loop (MakeWhile) nested inside a Quote()-built
+// a builder loop (MakeWhile) nested inside a Quote-built
 // outer loop must keep its own break/continue targets distinct from the
 // outer loop's -- pushing/restoring vm->compiler.brk_label/cont_label around
-// the inner QuoteLazy() expansion must not leak into, or get clobbered by,
+// the inner WithLoop() body must not leak into, or get clobbered by,
 // the outer loop's own labels.
 //
 // The inner while(1) loop always breaks on its first (only) iteration, so
@@ -15,6 +15,7 @@
 // twice, which codegen rejects ("unsupported expression node kind") -- this
 // is a general builder-API rule, not specific to loops.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void gen(void) {
     GlobalVar("outer_hits", GetType("int"));
@@ -22,16 +23,17 @@ void gen(void) {
 
     Obj *fn = MakeFunction("f", GetType("int"));
     WithFn(fn) {
-        Node *inner = MakeWhile(
-            MakeIntLiteral(1),
-            QuoteLazy("$1++; break;", MakeVarRef("inner_hits")));
+        Node *inner = MakeWhile(MakeIntLiteral(1), NULL);
+        WithLoop(inner) {
+            LoopSetBody(inner,
+                        Quote("{ $1++; break; }", MakeVarRef("inner_hits")));
+        }
 
-        FunctionSetBody(
-            fn,
-            Quote("{ for (int i = 0; i < 10; i++) { "
-                  "$1++; $2; if ($3 == 5) break; } return $4 * 100 + $5; }",
-                  MakeVarRef("outer_hits"), inner, MakeVarRef("outer_hits"),
-                  MakeVarRef("outer_hits"), MakeVarRef("inner_hits")));
+        FnSetBody(
+            fn, Quote("{ for (int i = 0; i < 10; i++) { "
+                      "$1++; $2; if ($3 == 5) break; } return $4 * 100 + $5; }",
+                      MakeVarRef("outer_hits"), inner, MakeVarRef("outer_hits"),
+                      MakeVarRef("outer_hits"), MakeVarRef("inner_hits")));
     }
 }
 gen();

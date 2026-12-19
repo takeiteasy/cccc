@@ -1,94 +1,94 @@
-# Memory Safety
+# Safety
 
-Runtime detection of common C bugs, from zero overhead to maximum checking.
+Runtime detection of common C bugs in the VM, from no overhead to maximum checking.
 
 ```sh
-./cccc -2 program.c          # or --safety=standard
+./cccc run -2 program.c                       # a level
+./cccc run -1 --safety=cfi,uaf program.c      # a level plus detectors
+./cccc run --safety=bounds,-leaks program.c   # -name removes one
 ```
+
+The checks run in the VM only. A native build output carries none of them; the command prints a warning and drops the options.
 
 ## Levels
 
-Each level adds checks and cost. **`-2` is the recommended default for development and testing.**
+Each level adds detectors and cost. `-2` suits development and testing.
 
-| Level | Flags | Overhead | Use when |
+| Level | Overhead | Use when |
+|---|---|---|
+| `-0` | none | Validated code that needs full speed |
+| `-1` | small | A cheap safety net |
+| `-2` | moderate | Development and testing |
+| `-3` | high | Debugging corruption |
+
+`-1` and up also turn on the [VM heap](vm-heap.md). A level replaces the detectors chosen before it on the command line; `--safety=` adds to it.
+
+## Detectors
+
+| `--safety=` name | From | Catches | Page |
 |---|---|---|---|
-| 0 none | `-0`, `--safety=none` | about 0% | Validated code that needs full speed |
-| 1 basic | `-1`, `--safety=basic` | 5 to 10% | Production with a safety net |
-| 2 standard | `-2`, `--safety=standard` | 20 to 40% | Development and testing |
-| 3 max | `-3`, `--safety=max` | 60 to 100%+ | Debugging corruption, security-critical code |
+| `overflow` | `-1` | Signed integer overflow, division by zero | [safety-overflow.md](safety-overflow.md) |
+| `format` | `-1` | `printf`-family calls whose format and arguments disagree | [safety-overflow.md](safety-overflow.md#format-strings) |
+| `stack-canaries` | `-1` | A stack buffer overrun that reaches the frame's canary | [safety-dangling.md](safety-dangling.md#stack-canaries) |
+| `heap-canaries` | `-1` | A heap buffer overrun or underrun, found at `free` | [safety-memory.md](safety-memory.md#heap-canaries) |
+| `leaks` | `-1` | Heap blocks still allocated at exit | [safety-memory.md](safety-memory.md#leaks) |
+| `bounds` | `-2` | Array and pointer accesses past an object's size | [safety-bounds.md](safety-bounds.md) |
+| `uaf` | `-2` | Use after free, double free | [safety-memory.md](safety-memory.md#use-after-free) |
+| `types` | `-2` | Reading memory as a type other than the one stored | [safety-type-checks.md](safety-type-checks.md#effective-types) |
+| `uninit` | `-2` | Reading a local that was never written | [safety-type-checks.md](safety-type-checks.md#uninitialised-reads) |
+| `poison` | `-2` | Fills new heap memory with `0xCD` and freed memory with `0xDD` | [safety-memory.md](safety-memory.md#poisoning) |
+| `dangling` | `-3` | A pointer to a local used after its frame returned or its block ended | [safety-dangling.md](safety-dangling.md#dangling-pointers) |
+| `alignment` | `-3` | Misaligned loads and stores | [safety-bounds.md](safety-bounds.md#alignment) |
+| `provenance` | `-3` | Pointer arithmetic that leaves its origin object | [safety-bounds.md](safety-bounds.md#provenance) |
+| `arith` | `-3` | Invalid pointer arithmetic | [safety-bounds.md](safety-bounds.md#provenance) |
+| `stack` | `-3` | Stack use above 75% | [safety-dangling.md](safety-dangling.md#stack-use) |
+| `stack-errors` | `-3` | Makes the stack-use warning an error | [safety-dangling.md](safety-dangling.md#stack-use) |
+| `random-canaries` | `-3` | A fresh random canary value per run | [safety-dangling.md](safety-dangling.md#stack-canaries) |
+| `tagging` | `-3` | Use after free, with freed blocks never reused | [safety-memory.md](safety-memory.md#tagging) |
+| `cfi` | `-3` | An overwritten return address | [safety-dangling.md](safety-dangling.md#control-flow-integrity) |
+| `pointers` | | A group: `bounds`, `uaf` and `types` | |
 
-| Check | 0 | 1 | 2 | 3 |
-|---|---|---|---|---|
-| Stack canaries | | yes | yes | yes |
-| Heap canaries | | yes | yes | yes |
-| Memory leak detection | | yes | yes | yes |
-| Integer overflow checks | | yes | yes | yes |
-| Format string validation | | yes | yes | yes |
-| Pointer sanitizer (bounds, use-after-free, type checks) | | | yes | yes |
-| Uninitialized variable detection | | | yes | yes |
-| Memory poisoning (`0xCD` allocated, `0xDD` freed) | | | yes | yes |
-| Control flow integrity | | | | yes |
-| Memory tagging | | | | yes |
-| Dangling stack pointers | | | | yes |
-| Alignment, provenance, invalid arithmetic | | | | yes |
-| Stack instrumentation | | | | yes |
-| Random canaries | | | | yes |
-
-The VM heap is on at every level; `-V`/`--no-vm-heap` turns it off ([safety-vm-heap.md](safety-vm-heap.md)). Level 1 catches stack overruns that reach the canary or return address (reported when the function returns); level 3 also catches dereferences of pointers into returned frames, including interior pointers with runtime offsets ([safety-dangling.md](safety-dangling.md)). Checked pointers are opt-in at every level.
-
-### Adding single flags
-
-Levels are additive:
-
-```sh
-./cccc -2 --memory-tagging program.c        # level 2 plus temporal tagging
-./cccc -1 --control-flow-integrity program.c
-./cccc -3 program.c                          # already everything: extra flags are redundant
-```
+A violation prints a report and ends the program with status 255. With a terminal attached, [debug-on-crash](debugger-crash.md#auto-debug-on-crash) stops at the faulting instruction instead.
 
 ## Smoke-testing before a compile
 
-`--test-run[=LEVEL]` runs the program once under the VM's safety instrumentation and refuses to continue if it crashes or trips a check. `LEVEL` is `none`/`basic`/`standard`/`max` or `0` to `3`, default `max`. Use it as a cheap CI gate before a native build, for example `--test-run=1`, without writing a test suite ([testing-running.md](testing-running.md#--test-runlevel-smoke-test-the-program-itself-before-compiling)).
+`--test-run[=LEVEL]` runs the program once under the VM and compiles with a native build only if it ran clean. `LEVEL` is `none`, `basic`, `standard`, `max` or `0` to `3`, and defaults to `max`.
+
+```sh
+./cccc --test-run=2 -o app main.c
+```
+
+| Outcome | Result |
+|---|---|
+| Exit 255 (a violation), a signal, or a timeout | No binary; the command fails |
+| Any other exit status | The binary is built |
+
+The run is capped by `--test-timeout` (30 seconds by default). `--test-run` cannot be combined with `repl`, `build`, `--testing` or the output modes (`-d`, `--emit=preprocessed`, `--emit=expanded`, `--emit=ast`, `-j`, `--emit=decls`).
 
 ## Configuring from source
 
-`#pragma cccc config(key = value, ...)` sets safety options for a self-contained file:
+`#pragma cccc config(...)` sets safety options for a file:
 
 ```c
 #pragma cccc config(safety = 2)
-#pragma cccc config(bounds_checks = true, memory_tagging = false)
-#pragma cccc config(overflow_checks)     // a bare key means "= true"
+#pragma cccc config(bounds, tagging = false)
 ```
 
-| Key | Values | Same as |
-|---|---|---|
-| `safety` | `0` to `3` | `-0` to `-3` |
-| `bounds_checks`, `uaf_detection`, `type_checks`, `overflow_checks`, `stack_canaries`, `heap_canaries`, `memory_leak_detection`, `pointer_sanitizer`, `memory_tagging`, `checked_pointers` | `true`/`false` (or `1`/`0`) | `--` followed by the name with `-` |
-
-Several keys can share one pragma and the pragma can repeat; the last write to a key wins.
-
-| Precedence rule | |
+| Key | Value |
 |---|---|
-| Command-line flags win | An explicit `-N`, `--safety=` or individual flag silently overrides `config(...)` for that setting |
-| Native and serialized output | Under `-c=native`, `-m` and `-c=generated`, `config(...)` does not change VM flags (the C is built by `cc`, which has its own sanitizers) and prints a `-Wignored-features` warning. `checked_pointers` is the exception: `-c=native` and `-m` enforce it ([safety-checked-interfaces.md](safety-checked-interfaces.md#native-output)) |
-| Unknown keys, out-of-range values | Always hard errors, in every mode |
+| `safety` | `0` to `3` |
+| A detector name, with `_` for `-` (`stack_canaries`) | `true`, `false` or bare for `true` |
+
+The last write to a key wins. An explicit `-N` or `--safety=` on the command line overrides the pragma for that setting. Under a native build and `--emit=expanded` the pragma changes nothing and warns under `-Wignored-features`. An unknown key is an error.
 
 ## Pages
 
 | Page | Covers |
 |---|---|
-| [safety-memory.md](safety-memory.md) | Canaries, poisoning, leaks, use-after-free, double free |
-| [safety-bounds.md](safety-bounds.md) | Runtime array bounds checks |
-| [safety-type-checks.md](safety-type-checks.md) | Pointer type checks, uninitialized reads |
-| [safety-overflow.md](safety-overflow.md) | Signed integer overflow |
-| [safety-threads.md](safety-threads.md) | Thread safety, floating-point traps |
-| [safety-dangling.md](safety-dangling.md) | Dangling stack pointers |
-| [safety-pointers.md](safety-pointers.md) | Alignment, provenance, tagging, format strings, CFI |
-| [safety-checked-pointers.md](safety-checked-pointers.md) | Checked-pointer declarations and bounds |
-| [safety-checked-propagation.md](safety-checked-propagation.md) | Bounds following assignments |
-| [safety-checked-interfaces.md](safety-checked-interfaces.md) | Annotated parameters, bounds casts |
-| [safety-checked-types.md](safety-checked-types.md) | Terminator guard, checked arrays |
-| [safety-checked-regions.md](safety-checked-regions.md) | `_Checked` / `_Unchecked` regions |
-| [safety-vm-heap.md](safety-vm-heap.md) | The VM heap allocator |
-| [safety-ffi.md](safety-ffi.md) | FFI allow/deny lists and type checking |
-| [safety-impl.md](safety-impl.md) | Implementation notes for contributors |
+| [safety-memory.md](safety-memory.md) | Heap canaries, poisoning, leaks, use after free, tagging |
+| [safety-bounds.md](safety-bounds.md) | Bounds, alignment, provenance, invalid arithmetic |
+| [safety-type-checks.md](safety-type-checks.md) | Effective types, uninitialised reads |
+| [safety-overflow.md](safety-overflow.md) | Integer overflow, format strings |
+| [safety-dangling.md](safety-dangling.md) | Stack canaries, dangling pointers, stack use, CFI |
+| [safety-threads.md](safety-threads.md) | Safety with threads, `-fthread-safety`, floating-point traps |
+| [vm-opcodes-safety.md](vm-opcodes-safety.md) | The safety opcodes |

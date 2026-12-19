@@ -1,6 +1,6 @@
 // CCCC_FLAGS: -Wmaybe-nonnull
 // CCCC_EXPECT_STDERR: argument may be null when passed to a parameter marked
-// nonnull \(parameter 1\) #688's own motivating example verbatim: the null
+// nonnull \(parameter 1\) own motivating example verbatim: the null
 // literal is nested inside a ternary used as the return operand itself, not a
 // separate `return 0;` statement. This exercises nn_expr_may_be_null()'s
 // handling of ND_COND as a value-producing expression (distinct from

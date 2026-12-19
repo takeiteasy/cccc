@@ -1,5 +1,5 @@
 // CCCC_FLAGS: --testing --std=c11
-// Coverage for #1130: asm is a GNU alternate keyword GCC disables under a
+// Coverage for: asm is a GNU alternate keyword GCC disables under a
 // strict ISO -std=cNN, so the serializer's old bare `asm(...)` emission
 // became a syntax error on real GCC under `cccc --std=c11 -c=native` (Apple
 // clang is lenient and does not reproduce the failure -- verify on Linux).
@@ -7,11 +7,12 @@
 // now accepts asm/__asm__/__asm as statement-position spellings too.
 //
 // Unlike tests/suites/test_suite_asm.c (permanently CCCC_NATIVE_SKIP,
-// #1119: fake mnemonics that only the VM can "run"), every string here is
+// fake mnemonics that only the VM can "run"), every string here is
 // the empty asm(""), which every host assembler accepts -- this file IS
 // natively compilable, and must round-trip clean under `--native` on both
 // backends and under a real strict -std=c11 GCC (not just Apple clang).
 
+#include <cccc/testing.h>
 int asm_label_fn(void) asm("asm_label_fn_impl");
 int asm_label_fn(void) {
     return 42;

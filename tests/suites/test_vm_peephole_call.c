@@ -4,6 +4,7 @@
 // value narrowed from a wider one; a caller that assumed more than the callee
 // guarantees would see the wide value.
 
+#include <cccc/testing.h>
 #include <stdlib.h>
 
 enum E32 : int { E32_MIN = -2147483647 - 1, E32_MAX = 2147483647 };

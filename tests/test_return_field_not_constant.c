@@ -2,6 +2,7 @@
 // CCCC_FLAGS: --testing
 // CCCC_EXPECT_STDERR: return= operand is not an integer, floating or null pointer constant expression
 
+#include <cccc/testing.h>
 struct P {
     int x;
 };

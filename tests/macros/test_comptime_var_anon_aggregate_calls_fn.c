@@ -1,6 +1,7 @@
-// Ticket #193: anonymous aggregate comptime vars with non-constant
+// anonymous aggregate comptime vars with non-constant
 // initializers use a typeof(var) compound-literal assignment.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 int compute_width(void) {
     return 1024;

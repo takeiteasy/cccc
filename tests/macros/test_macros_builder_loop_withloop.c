@@ -1,12 +1,13 @@
-// Ticket #1249: this is the ticket's literal repro
+// this is the ticket's literal repro
 // (MakeWhile(cond, Quote("{ break; }"))), which no fix inside MakeWhile/
 // MakeFor/MakeDoWhile alone can make compile -- C evaluates a function
 // call's arguments before the call, so the eager Quote("{ break; }") is
 // always parsed before MakeWhile ever runs and assigns the loop's labels.
 // WithLoop(loop) { LoopSetBody(loop, Quote(...)); } instead builds the
 // (bodyless) loop node first, pushes its labels, and only then parses the
-// eager Quote() -- see docs/macros.md, "Deferred templates with QuoteLazy".
+// Quote().
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void gen(void) {
     Obj *fn = MakeFunction("f", GetType("int"));
@@ -15,7 +16,7 @@ void gen(void) {
         WithLoop(loop) {
             LoopSetBody(loop, Quote("{ break; }"));
         }
-        FunctionSetBody(fn, Quote("{ $1; return 0; }", loop));
+        FnSetBody(fn, Quote("{ $1; return 0; }", loop));
     }
 }
 gen();

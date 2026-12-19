@@ -1,57 +1,19 @@
 # Quasi-Quoting
 
-Build AST fragments from C source templates.
+Build AST fragments and token lists from C source templates.
+
+| Template | Gives | Holes |
+|----------|-------|-------|
+| `Quote("...", a)` | `Node *`, parsed C | `$1`, `$2` take `Node *` |
+| [`` `...` ``](#token-quotes) | `Token *`, a token list | `${expr}` takes `Token *` |
 
 ## Quasi-Quoting
-
-Backtick quasi-quotes embed a C expression or statement directly in a
-comptime function. `${...}` evaluates a comptime expression that returns a
-`Node *` and splices that node into the template:
-
-```c
-[[cccc::comptime]]
-Node *add_one(Node *x) {
-    return `return ${x} + 1;`;
-}
-
-int answer(void) {
-    add_one(41);
-}
-```
-
-Backticks are raw and may span lines, so C string quotes and ordinary
-backslashes do not need another layer of escaping. `\`` inserts a literal
-backtick; all other backslashes are preserved. Interpolation expressions use
-normal C parsing and preprocessing, including commas and nested braces:
-
-```c
-[[cccc::comptime]]
-Node *choose_second(Node *a, Node *b) {
-    return `return ${ ((Node *[]){ a, b })[1] };`;
-}
-```
-
-`^^identifier` is the reflect operator inside the generated template, so
-for example `` `return sizeof(^^Point);` `` reflects `Point` when the template
-is parsed. Backtick interpolation is scalar and uses the same variadic capacity
-as `Quote(...)` (up to 64 splice nodes). Use `Quote(...)` directly for `$N`,
-`$$`, or `$@` list splicing, and use `QuoteN(...)` when more splice nodes are
-required. Legacy `Quote` placeholders are rejected as backtick template tokens
-(text such as `"$1"` inside a C string literal remains ordinary text). Nested
-backtick quasi-quotes are not supported.
-
-The two forms use the same quote engine:
-
-| Backtick form | Equivalent `Quote` form |
-|---|---|
-| `` `return 42;` `` | `Quote("return 42;")` |
-| `` `return ${x} + 1;` `` | `Quote("return $1 + 1;", x)` |
-| Multiline raw template | Escaped C string template |
 
 `Quote(tmpl, ...)` parses a C expression or statement template and splices
 `Node *` values into `$1`, `$2`, and later numbered holes.
 
 ```c
+#include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *square(Node *x) {
     return Quote("($1) * ($1)", x);
@@ -95,6 +57,13 @@ A `$N`/`$@N` placeholder in **statement-list position** needs its own
 trailing `;`, exactly like any other statement: `"{ $1; }"`, not `"{ $1 }"`
 — the latter is invalid C for the same reason `{ x }` is, and is reported at
 the placeholder itself.
+
+A statement node, such as a block or a `return`, replaces the whole `$N;`
+statement. Anywhere else (`int x = $1;`, `f($1)`) it is an error.
+
+`$N` is one statement. A node with statements after it, such as `NodeBody(b)` or
+`BlockAt(b, 0)`, is an error: splice the list with `$@N;`, or pass `CopyNode` of
+the one statement.
 
 ### List splicing with `$@N` and `$@`
 
@@ -235,3 +204,58 @@ fine:
 ```c
 return Quote("(struct Point){ $@2 }", unused_scalar, chain);
 ```
+
+## Token quotes
+
+Inside a comptime function, backtick text is a `Token *` template. `${expr}`
+inserts the token list that `expr` gives.
+
+````c
+[[cccc::comptime]]
+Token *check(Token *cond) {
+    return ```
+        if (!(${cond}))
+            abort();
+    ```;
+}
+````
+
+| Form | Result |
+|------|--------|
+| `` `x = ${v};` `` | A quote on one line |
+| ```` ```...``` ```` | A quote over several lines; it may hold single backticks |
+| `` `return` `x;` `` | Adjacent quotes join into `return x;` |
+| `` ` ` `` | The empty list, `NULL` |
+
+Splicing:
+
+| Rule | Detail |
+|------|--------|
+| Inserted as written | No parentheses are added: write `(${x}) * 2`, as in a `#define` |
+| `NULL` | Inserts nothing |
+| `expr` | Ordinary C, which may itself hold a quote |
+| Macros in `expr` | The file's macros apply, not a `#define` inside the same function |
+| Inside literals | `${` in a string, character literal, comment or backtick text is text |
+| Pieces | A `${...}` opens and closes within one backtick piece |
+
+````c
+[[cccc::comptime]]
+Token *twice(Token *x, bool parens) {
+    return ```(${parens ? `(${x})` : x}) * 2```;
+}
+````
+
+Inside a one-line quote, a nested quote writes its backticks as `` \` ``.
+
+A quote cannot contain directives. Write `` \` `` for a backtick in the output.
+
+A splice takes only a `Token *`, so `${node}` or `${"x"}` is a compile error
+(see [handle conversions](macros-api.md#handle-conversions)). A `Token *` is not
+a `Node *`: use `Quote()` for that. Quotes are not available outside comptime
+functions.
+
+clang-format does not understand backtick text and can rewrite `${` as `$ {`.
+Put `// clang-format off` before code that uses it.
+
+Read a quote's tokens with the [token APIs](macros-api.md#token-apis). [Syntax macros](macros-syntax.md) and
+[readers](macros-readers.md) return quotes to rewrite runtime code.

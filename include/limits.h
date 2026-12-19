@@ -9,9 +9,9 @@
 #define SCHAR_MAX 127
 #define UCHAR_MAX 255
 
-/* Plain char is signed on every CCCC platform (ty_char, src/type.c), and */
-/* under -c=native the host cc is always given -fsigned-char unconditionally */
-/* (run_native_backend(), src/main.c, #1064) -- so CHAR_MIN/CHAR_MAX line up */
+/* Plain char is signed on every CCCC platform (ty_char, src/core/type.c), and */
+/* under a native build the host cc is always given -fsigned-char unconditionally */
+/* (run_native_backend, src/cccc/main.c) -- so CHAR_MIN/CHAR_MAX line up */
 /* with SCHAR_MIN/SCHAR_MAX on both the VM and native paths. Defining these */
 /* in terms of the signed macros (rather than restating the literals) makes */
 /* that invariant self-documenting; if CCCC's char signedness policy or the */
@@ -52,14 +52,5 @@
 
 /* C23: maximum supported _BitInt width */
 #define BITINT_MAXWIDTH 65535
-
-/* PATH_MAX - POSIX maximum byte length of a pathname (including the NUL). */
-/* realpath() (declared in <stdlib.h>) is a real host FFI passthrough -- a */
-/* guest `char buf[PATH_MAX]` is handed straight to the *host's* realpath, */
-/* which writes up to the host's own PATH_MAX bytes into it. Undersizing */
-/* this is therefore a guest buffer overrun, same soundness class as */
-/* MB_LEN_MAX above and jmp_buf's sizing (see include/setjmp.h); oversizing */
-/* is harmless. Host values: macOS 1024, glibc 4096. 4096 covers both. */
-#define PATH_MAX 4096
 
 #endif /* __LIMITS_H */

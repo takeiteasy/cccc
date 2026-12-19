@@ -1,12 +1,12 @@
 // build.c — self-hosting build script for CCCC.
 //
 // The main build is `make` (see Makefile), which produces ./cccc. This script
-// is the same build expressed through cccc's own --build API, and drives the
+// is the same build expressed through cccc's own cccc build API, and drives the
 // extra targets (tests, sanitizers, fuzzing, ...):
-//   ./cccc --build build.c [--build-target=NAME]
+//   ./cccc build build.c [NAME]
 // The default build produces build/cccc.
 //
-// Selective builds via --build-target=NAME:
+// Selective builds via --target=NAME:
 //   cccc_asan          AddressSanitizer + UBSan build  → cccc-asan
 //   cccc_ubsan         UndefinedBehaviourSanitizer      → cccc-ubsan
 //   cccc_tsan          ThreadSanitizer                  → cccc-tsan
@@ -15,85 +15,77 @@
 //   fuzz_harness       libFuzzer + ASan harness         → fuzz_harness
 //   afl / afl_asan     AFL++ builds (needs afl-clang-fast/afl-clang)
 //   bench              hyperfine benchmark
-//   bench_compare{,_quick,_json}, bench_memory, profile_cpu, profile_mem, dsym
+//   bench_compare{,_quick,_json}, profile_cpu, profile_mem, dsym
 //   clean, host_tests (also run by test), fuzz_replay, test_smoke,
 //   test_leaks,
 //   test / test_vm /
-//   test_native / test_ouroboros / test_release / test_msan / test_ubsan / test_asan /
-//   test_tsan; test_extra (the loose tests) =
-//   test_warnings / test_serialize / test_build_mode / test_safety /
-//   test_parallel / test_macros / test_misc / test_native_loose (the loose
-//   tests under -c=native) docs                Doxygen HTML
-//   API docs for include/cccc/*.h (needs doxygen) build_cache_toolchain_smoke
-//   #1198 regression guard (same-arch, different-compiler-family --build-cache
-//   reuse; skips if only one compiler family is on PATH) linux_amd64_build /
+//   test_native / test_release / test_msan / test_ubsan /
+//   test_asan / test_tsan; test_extra (the loose tests) = test_warnings /
+//   test_serialize / test_build_mode / test_macros / test_misc /
+//   test_native_loose (the loose tests as native builds) docs Doxygen HTML API
+//   docs for include/cccc/*.h (needs doxygen) build_cache_toolchain_smoke
+//   regression guard (same-arch, different-compiler-family --cache reuse;
+//   skips if only one compiler family is on PATH) linux_amd64_build /
 //   linux_aarch64_build    build the Colima container image linux_amd64_smoke /
 //   linux_aarch64_smoke    + container arch/exit-42 sanity check
 //   linux_amd64_test / linux_aarch64_test      + the suites
 //   linux_amd64_msan_test                      + cccc-msan build + the suites
-//   (#844 known-noise)
+//   (known-noise)
 //
 // Not covered here: cross-compiling for a 4th Colima profile or other
 // architectures not listed above.
 
+#include <cccc/building.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
-// ---- libffi probing -------------------------------------------------------
+// ---- libffi (vendor/libffi plus the src/ffi/ config) -----------------------
+// Built once as a static library that every cccc-family target links, with
+// its own flags (no -std=c23, warnings off). Sanitizer builds link the same
+// uninstrumented archive.
 
-// A libffi.pc can name an SDK that a toolchain update has removed (Homebrew
-// keys its .pc files on the macOS major version). A -I that does not hold
-// ffi.h means the file is stale, so pkg-config's answer is discarded rather
-// than trusted into a broken build.
-static bool libffi_pkg_config_usable(Builder *ctx) {
-    const char *out = CaptureCommand(ctx, "pkg-config --cflags-only-I libffi");
-    if (!out)
-        return false;
-    bool  usable = true;
-    char *copy   = strdup(out);
-    for (char *tok = strtok(copy, " \t\n\r"); tok;
-         tok       = strtok(NULL, " \t\n\r")) {
-        if (strncmp(tok, "-I", 2) != 0)
-            continue;
-        char hdr[1024];
-        snprintf(hdr, sizeof(hdr), "%s/ffi.h", tok + 2);
-        if (!FileExists(ctx, hdr))
-            usable = false;
-    }
-    free(copy);
-    return usable;
+#define LIBFFI_DIR "vendor/libffi"
+
+static const char *libffi_arch(Builder *ctx) {
+    const char *m = CaptureCommand(ctx, "uname -m");
+    return (m && (strstr(m, "x86_64") || strstr(m, "amd64"))) ? "x86"
+                                                              : "aarch64";
 }
 
-static void probe_libffi(Builder *ctx, BuildTarget *t) {
-    // On macOS the SDK's own ffi directory comes first, so the headers and
-    // the compiler's sysroot agree.
-    if (strcmp(BuildHost(ctx), "darwin") == 0) {
-        const char *sdk = CaptureCommand(ctx, "xcrun --show-sdk-path");
-        if (sdk && sdk[0]) {
-            char dir[1024], hdr[1024];
-            snprintf(dir, sizeof(dir), "%s/usr/include/ffi", sdk);
-            snprintf(hdr, sizeof(hdr), "%s/ffi.h", dir);
-            if (FileExists(ctx, hdr)) {
-                AddInclude(t, dir);
-                AddLib(t, "ffi");
-                return;
-            }
-        }
-    }
-    if (HaveTool(ctx, "pkg-config") && libffi_pkg_config_usable(ctx) &&
-        PkgConfig(t, "libffi") == 0)
-        return;
-    // pkg-config not available, stale or failed; fall back to well-known paths
-    if (strcmp(BuildHost(ctx), "darwin") == 0) {
-        AddInclude(t, "/opt/homebrew/opt/libffi/include");
-        AddInclude(t, "/usr/local/opt/libffi/include");
-        AddLibPath(t, "/opt/homebrew/opt/libffi/lib");
-        AddLibPath(t, "/usr/local/opt/libffi/lib");
+static BuildTarget *make_libffi(Builder *ctx) {
+    static BuildTarget *lib;
+    if (lib)
+        return lib;
+    const char *arch = libffi_arch(ctx);
+    lib              = StaticLib(ctx, "ffi");
+    AddCFlag(lib, "-O2");
+    AddCFlag(lib, "-g");
+    AddCFlag(lib, "-w");
+    if (strcmp(BuildHost(ctx), "linux") == 0)
+        AddDefine(lib, "_GNU_SOURCE", (const char *)0);
+    AddInclude(lib, "src/ffi");
+    AddInclude(lib, LIBFFI_DIR "/include");
+    char arch_dir[64];
+    snprintf(arch_dir, sizeof arch_dir, LIBFFI_DIR "/src/%s", arch);
+    AddInclude(lib, arch_dir);
+    AddSource(lib, LIBFFI_DIR "/src/prep_cif.c");
+    AddSource(lib, LIBFFI_DIR "/src/types.c");
+    AddSource(lib, LIBFFI_DIR "/src/raw_api.c");
+    AddSource(lib, LIBFFI_DIR "/src/java_raw_api.c");
+    AddSource(lib, LIBFFI_DIR "/src/closures.c");
+    AddSource(lib, LIBFFI_DIR "/src/tramp.c");
+    AddSource(lib, LIBFFI_DIR "/src/debug.c");
+    if (strcmp(arch, "x86") == 0) {
+        AddSource(lib, LIBFFI_DIR "/src/x86/ffi64.c");
+        AddSource(lib, LIBFFI_DIR "/src/x86/ffiw64.c");
+        AddSource(lib, LIBFFI_DIR "/src/x86/unix64.S");
+        AddSource(lib, LIBFFI_DIR "/src/x86/win64.S");
     } else {
-        AddInclude(t, "/usr/include");
-        AddInclude(t, "/usr/local/include");
+        AddSource(lib, LIBFFI_DIR "/src/aarch64/ffi.c");
+        AddSource(lib, LIBFFI_DIR "/src/aarch64/sysv.S");
     }
-    AddLib(t, "ffi");
+    return lib;
 }
 
 // ---- libcurl (optional; controlled by CCCC_HAS_CURL env var) -------------
@@ -119,52 +111,6 @@ static void maybe_add_curl(Builder *ctx, BuildTarget *t) {
     AddLib(t, "curl");
 }
 
-// ---- Intel BID decimal FP library (optional; controlled by CCCC_HAS_DECIMAL)
-// -- Never vendored (see tools/fetch_intel_bid.sh); fetched/built on demand
-// into a gitignored prefix. Mirrors the Makefile's CCCC_HAS_DECIMAL block,
-// one difference: a missing libbid.a here degrades to a non-decimal build with
-// a diagnostic rather than aborting the whole graph (add_cccc_flags(), which
-// calls this, has no way to fail its caller's target outright).
-
-static void maybe_add_decimal(Builder *ctx, BuildTarget *t) {
-    const char *v = GetEnv(ctx, "CCCC_HAS_DECIMAL");
-    if (!v || strcmp(v, "0") == 0)
-        return;
-    const char *prefix = GetEnv(ctx, "CCCC_BID_PREFIX");
-    if (!prefix || !*prefix)
-        prefix = "build/intel-bid";
-    char bid_a[512], bid_inc[512];
-    snprintf(bid_a, sizeof(bid_a), "%s/lib/libbid.a", prefix);
-    snprintf(bid_inc, sizeof(bid_inc), "%s/src", prefix);
-    if (!FileExists(ctx, bid_a)) {
-        fprintf(stderr,
-                "build: CCCC_HAS_DECIMAL=1 but %s is missing — run "
-                "tools/fetch_intel_bid.sh "
-                "first. Building without decimal FP support.\n",
-                bid_a);
-        return;
-    }
-    AddDefine(t, "CCCC_HAS_DECIMAL", "1");
-    AddInclude(t, bid_inc);
-    AddLdFlag(t, bid_a);
-}
-
-// ---- ndbm on Linux (optional; controlled by CCCC_HAS_NDBM env var) --------
-// <ndbm.h> is macOS/BSD-native; on Linux it's reachable only via
-// libgdbm-compat (real header, byte-identical to gdbm-ndbm.h, plus
-// libgdbm_compat.{so,a}) -- an extra dependency for a legacy interface, so
-// this stays opt-in rather than probed-for-and-silently-enabled like
-// maybe_add_curl above. macOS needs no extra lib (ndbm ships in libc).
-
-static void maybe_add_ndbm(Builder *ctx, BuildTarget *t) {
-    const char *v = GetEnv(ctx, "CCCC_HAS_NDBM");
-    if (!v || strcmp(v, "0") == 0)
-        return;
-    AddDefine(t, "CCCC_HAS_NDBM", "1");
-    if (strcmp(BuildHost(ctx), "linux") == 0)
-        AddLib(t, "gdbm_compat");
-}
-
 // ---- libbacktrace (vendor/libbacktrace submodule + src/backtrace/ overlay) --
 // Compiled with distinct flags: no -std=c23 (sources are C99/C11), separate
 // warning suppressions, and platform-specific format reader. The hand-written
@@ -172,17 +118,17 @@ static void maybe_add_ndbm(Builder *ctx, BuildTarget *t) {
 // from the submodule. An uninitialised submodule builds without libbacktrace,
 // like CCCC_HAS_BACKTRACE=0.
 //
-// CCCC_HAS_BACKTRACE=0 opt-out (#850): returns NULL instead of declaring the
+// CCCC_HAS_BACKTRACE=0 opt-out: returns NULL instead of declaring the
 // "backtrace" target at all. add_cccc_flags() already treats a NULL `bt` as
 // "no libbacktrace" (skips the CCCC_HAS_BACKTRACE define, the include path,
 // and the LinkWith) -- every one of the ~25 call sites that thread `bt`
-// through was already written against that contract from #842 onward, so
+// through was already written against that contract from onward, so
 // this opt-out needed no changes anywhere else.
 
 #define LIBBACKTRACE_DIR "vendor/libbacktrace"
 
-// Named variant (#850): lets a graph that needs two libbacktrace archives at
-// once avoid the duplicate-target-name check (#842 Step 1).
+// Named variant: lets a graph that needs two libbacktrace archives at
+// once avoid the duplicate-target-name check (Step 1).
 // make_libbacktrace(ctx) below is the common case: same body, fixed name.
 static BuildTarget *make_libbacktrace_named(Builder *ctx, const char *name) {
     const char *has_bt = GetEnv(ctx, "CCCC_HAS_BACKTRACE");
@@ -212,7 +158,7 @@ static BuildTarget *make_libbacktrace_named(Builder *ctx, const char *name) {
         // struct dl_phdr_info from <link.h>, only visible under
         // _GNU_SOURCE on glibc. Without this every build.c target that
         // links libbacktrace fails to compile on Linux (Makefile:176 has
-        // always had this; build.c never did until #842 Step 5 actually
+        // always had this; build.c never did until Step 5 actually
         // exercised a Linux build).
         AddDefine(bt, "_GNU_SOURCE", (const char *)0);
     AddInclude(bt, "src/backtrace");
@@ -246,7 +192,7 @@ static BuildTarget *make_libbacktrace(Builder *ctx) {
 // add_cccc_flags_opt() takes an explicit host-compiler optimization flag so
 // callers can pick a build mode:
 //   - "-O0" (debug, the default): safety checks + fast iteration, what every
-//     existing target used before build modes existed (#883).
+//     existing target used before build modes existed.
 //   - "-O2" (release): what tools/release.sh and the `release` target below
 //     build with, plus -DNDEBUG. This is the *host* compiler optimizing the
 //     cccc binary itself -- unrelated to CCCC's own guest-side `--optimize`
@@ -261,19 +207,53 @@ static BuildTarget *make_libbacktrace(Builder *ctx) {
 // packaging time (see tools/release.sh), not compile time, so a release
 // binary a user hands back a crash report from is still debuggable.
 
-// src/std_table.c and src/shim_table.c embed every bundled header and -c=native
-// shim chunk with `.incbin`, which the host compiler's depfile never reports,
-// so they get a library of their own whose inputs are those files: editing one
-// recompiles only these two files.
+// src/core/std_table.c, src/core/shim_table.c and src/cccc/std_headers.c embed
+// every bundled header and native build shim chunk with `.incbin`, which the
+// host compiler's depfile never reports, so they get a library of their own
+// whose inputs are those files: editing one recompiles only these files.
 static bool building_embed_lib;
+static bool building_core_lib;
 static BuildTarget *embed_lib(Builder *ctx, BuildTarget *bt);
+
+static const char *const cccc_source_globs[] = {
+    "src/*.c", "src/stdlib/*.c", "src/core/*.c", "src/cccc/*.c", "vendor/*.c",
+    NULL};
+
+static void add_cccc_includes(BuildTarget *t) {
+    AddInclude(t, "src");
+    AddInclude(t, "src/core");
+    if (!building_core_lib) // the core library never sees src/cccc headers
+        AddInclude(t, "src/cccc");
+    AddInclude(t, "vendor");
+}
+
+// gcc 13 only knows -std=c2x; the answer is kept per compiler.
+static const char *host_cstd(Builder *ctx) {
+    static char        cached[256];
+    static const char *answer;
+    const char        *cc = GetEnv(ctx, "CCCC_BUILD_CC");
+    if (!cc || !*cc)
+        cc = "cc";
+    if (answer && !strcmp(cached, cc))
+        return answer;
+    char cmd[512];
+    snprintf(cmd, sizeof cmd,
+             "%s -std=c23 -x c -E /dev/null >/dev/null 2>&1 && echo c23",
+             cc);
+    const char *out = CaptureCommand(ctx, cmd);
+    snprintf(cached, sizeof cached, "%s", cc);
+    answer = out && strstr(out, "c23") ? "-std=c23" : "-std=c2x";
+    return answer;
+}
 
 static void add_cccc_flags_opt(Builder *ctx, BuildTarget *t, BuildTarget *bt,
                                const char *opt_flag) {
+    add_cccc_includes(t);
     AddCFlag(t, "-Wall");
+    AddCFlag(t, "-Wframe-larger-than=131072");
     AddCFlag(t, opt_flag);
     AddCFlag(t, "-g");
-    AddCFlag(t, "-std=c23");
+    AddCFlag(t, host_cstd(ctx));
     AddCFlag(t, "-Wno-deprecated-declarations");
     AddCFlag(t, "-Wno-switch");
     AddCFlag(t, "-pthread");
@@ -282,48 +262,32 @@ static void add_cccc_flags_opt(Builder *ctx, BuildTarget *t, BuildTarget *bt,
         AddDefine(t, "_DEFAULT_SOURCE", (const char *)0);
         AddDefine(t, "_POSIX_C_SOURCE", "200809L");
         AddLib(t, "m");
-        // A -fgnu89-inline flag used to live here, worked around a
-        // "multiple definition" link failure at -O1+ for glibc's
-        // extern-inline pthread.h/wchar.h functions (pthread_equal, btowc,
-        // wctob, mbrlen) that was misdiagnosed as clang miscompiling them as
-        // strong symbols. The real cause (#1199/#1200) was src/internal.h's
-        // own #define __attribute__(x) strip: its #ifndef __attribute__
-        // guard was vacuous (__attribute__ is a keyword, never a predefined
-        // macro), so the strip fired unconditionally, including under
-        // clang, deleting the __gnu_inline__ out of glibc's own
-        // extern-inline machinery and leaving a bare extern inline -- a C99
-        // *external* definition. Fixed at the source by guarding the strip
-        // to !defined(__GNUC__) && !defined(__clang__); verified (#1200)
-        // that removing -fgnu89-inline no longer reproduces the failure --
-        // a full -O2 clang build of every real source file links clean
-        // without it.
     } else if (strcmp(BuildHost(ctx), "darwin") == 0) {
-        // iconv() is declared in libSystem's <iconv.h> but the symbols only
-        // resolve at link time via libiconv (Makefile:97-101, verified there:
-        // link fails without it, succeeds with it). glibc ships iconv in
-        // libc itself, so no extra flag is needed on Linux. Without this,
-        // every cccc-family target fails to link on macOS with undefined
-        // _iconv/_iconv_open/_iconv_close symbols from posix.c.
-        AddLib(t, "iconv");
-        // src/watch.c's dmon backend is FSEvents.
+        // src/cccc/watch.c's dmon backend is FSEvents.
         AddLdFlag(t, "-framework");
         AddLdFlag(t, "CoreServices");
     }
-    probe_libffi(ctx, t);
+    AddInclude(t, "src/ffi");
+    AddInclude(t, LIBFFI_DIR "/include");
+    {
+        char arch_dir[64];
+        snprintf(arch_dir, sizeof arch_dir, LIBFFI_DIR "/src/%s",
+                 libffi_arch(ctx));
+        AddInclude(t, arch_dir);
+    }
+    LinkWith(t, make_libffi(ctx));
     maybe_add_curl(ctx, t);
-    maybe_add_decimal(ctx, t);
-    maybe_add_ndbm(ctx, t);
     if (bt) {
         AddDefine(t, "CCCC_HAS_BACKTRACE", "1");
         AddInclude(t, "src/backtrace");
         AddInclude(t, LIBBACKTRACE_DIR);
         LinkWith(t, bt);
     }
-    if (!building_embed_lib)
+    if (!building_embed_lib && !building_core_lib)
         LinkWith(t, embed_lib(ctx, bt));
-    // Git describe stamping for --version (#883). Absent in release
+    // Git describe stamping for --version. Absent in release
     // tarballs (no .git) -- CCCC_GIT_DESC then falls back to "" (see
-    // src/internal.h) and --version shows CCCC_RELEASE_VERSION alone.
+    // src/core/version.h) and --version shows CCCC_RELEASE_VERSION alone.
     if (FileExists(ctx, ".git")) {
         const char *desc = CaptureCommand(
             ctx, "git describe --tags --always --dirty 2>/dev/null");
@@ -345,8 +309,9 @@ static BuildTarget *embed_lib(Builder *ctx, BuildTarget *bt) {
     if (lib)
         return lib;
     lib = StaticLib(ctx, "embedded");
-    AddSource(lib, "src/std_table.c");
-    AddSource(lib, "src/shim_table.c");
+    AddSource(lib, "src/core/std_table.c");
+    AddSource(lib, "src/core/shim_table.c");
+    AddSource(lib, "src/cccc/std_headers.c");
     AddCFlag(lib, "-fPIC");
     building_embed_lib = true;
     add_cccc_flags(ctx, lib, bt);
@@ -364,17 +329,98 @@ static BuildTarget *embed_lib(Builder *ctx, BuildTarget *bt) {
     AddInput(lib, "src/stdlib/c23_math/runtime.c");
     AddInput(lib, "src/stdlib/c23_mem/runtime.c");
     AddInput(lib, "src/stdlib/c23_strtol/runtime.c");
+    AddInput(lib, "src/stdlib/c23_wcstol/runtime.c");
     return lib;
 }
 
 // ---- Source glob shared by all cccc executable targets -------------------
 
 static void add_cccc_sources(Builder *ctx, BuildTarget *t) {
+    for (int i = 0; cccc_source_globs[i]; i++)
+        AddSourcesGlob(t, cccc_source_globs[i]);
+    ExcludeSource(t, "src/core/ops.c");
+    ExcludeSource(t, "src/core/std_table.c"); // linked via embed_lib()
+    ExcludeSource(t, "src/core/shim_table.c");
+    ExcludeSource(t, "src/core/minimal_stubs.c");
+    ExcludeSource(t, "src/cccc/std_headers.c");
+}
+
+// ---- The core library -------------------------------------------------------
+
+// src/core and src/stdlib as a static library, compiled without the
+// src/cccc include root: a core file that includes a cccc header fails here.
+// The std/shim tables come from embed_lib() at link time.
+// `san` is a sanitizer flag, or NULL; the library then carries it, so the
+// executable that links it is instrumented throughout. `minimal` builds the
+// embedding variant (CCCC_MINIMAL): no serializer, safety detectors, debugger
+// engine or libbacktrace, and src/core/minimal_stubs.c in their place.
+static void add_sanitizer(BuildTarget *t, const char *san) {
+    AddCFlag(t, san);
+    // Any UBSan report aborts, so a regression fails the target.
+    if (strstr(san, "undefined"))
+        AddCFlag(t, "-fno-sanitize-recover=undefined");
+}
+
+static BuildTarget *make_core_lib(Builder *ctx, BuildTarget *bt,
+                                  const char *opt_flag, bool ndebug,
+                                  const char *san, bool minimal) {
+    static BuildTarget *libs[16];
+    static const char  *flags[16], *sans[16];
+    static bool         mins[16];
+    int                 n = 0;
+    for (; n < 16 && libs[n]; n++)
+        if (!strcmp(flags[n], opt_flag) && mins[n] == minimal &&
+            !strcmp(sans[n] ? sans[n] : "", san ? san : ""))
+            return libs[n];
+    char name[64];
+    snprintf(name, sizeof name, "cccc_core%s%s%s%s",
+             minimal ? "_min" : "", strcmp(opt_flag, "-O0") ? opt_flag : "",
+             san ? "_" : "",
+             !san                                  ? ""
+             : strstr(san, "address")              ? "asan"
+             : strstr(san, "thread")               ? "tsan"
+             : strstr(san, "memory")               ? "msan"
+                                                   : "ubsan");
+    BuildTarget *lib = StaticLib(ctx, name);
+    AddSourcesGlob(lib, "src/core/*.c");
+    AddSourcesGlob(lib, "src/stdlib/*.c");
+    ExcludeSource(lib, "src/core/ops.c");
+    ExcludeSource(lib, "src/core/std_table.c");
+    ExcludeSource(lib, "src/core/shim_table.c");
+    if (minimal) {
+        const char **serializer = GlobFiles(ctx, "src/core/serialize_*.c");
+        for (int i = 0; serializer[i]; i++)
+            ExcludeSource(lib, serializer[i]);
+        ExcludeSource(lib, "src/core/safety_heap.c");
+        ExcludeSource(lib, "src/core/safety_stack.c");
+        ExcludeSource(lib, "src/core/debug.c");
+        AddDefine(lib, "CCCC_MINIMAL", "1");
+        bt = NULL;
+    } else {
+        ExcludeSource(lib, "src/core/minimal_stubs.c");
+    }
+    building_core_lib = true;
+    add_cccc_flags_opt(ctx, lib, bt, opt_flag);
+    building_core_lib = false;
+    if (ndebug)
+        AddDefine(lib, "NDEBUG", (const char *)0);
+    if (san)
+        add_sanitizer(lib, san);
+    if (n < 16) {
+        libs[n]  = lib;
+        flags[n] = opt_flag;
+        sans[n]  = san;
+        mins[n]  = minimal;
+    }
+    return lib;
+}
+
+// The sources that are not the core library.
+static void add_non_core_sources(BuildTarget *t) {
     AddSourcesGlob(t, "src/*.c");
-    AddSourcesGlob(t, "src/stdlib/*.c");
-    ExcludeSource(t, "src/ops.c");
-    ExcludeSource(t, "src/std_table.c"); // linked via embed_lib()
-    ExcludeSource(t, "src/shim_table.c");
+    AddSourcesGlob(t, "src/cccc/*.c");
+    AddSourcesGlob(t, "vendor/*.c");
+    ExcludeSource(t, "src/cccc/std_headers.c");
 }
 
 // ---- Reusable cccc executable factory ------------------------------------
@@ -386,7 +432,8 @@ static BuildTarget *make_cccc_exe_named_opt(Builder *ctx, BuildTarget *bt,
                                             const char *opt_flag, bool ndebug) {
     BuildTarget *t = Executable(ctx, name);
     SetOutput(t, name);
-    add_cccc_sources(ctx, t);
+    add_non_core_sources(t);
+    LinkWith(t, make_core_lib(ctx, bt, opt_flag, ndebug, NULL, false));
     add_cccc_flags_opt(ctx, t, bt, opt_flag);
     if (ndebug)
         AddDefine(t, "NDEBUG", (const char *)0);
@@ -398,13 +445,13 @@ static BuildTarget *make_cccc_exe_named(Builder *ctx, BuildTarget *bt,
     return make_cccc_exe_named_opt(ctx, bt, name, "-O0", false);
 }
 
-// ---- [[cccc::build_target]] factories (invoked via --build-target=NAME) --
+// ---- @build factories (invoked via --target=NAME) --
 
 // Shared by the four cccc_* sanitizer factories below and by sanitizers()
 // (which must build all four in ONE graph, so it passes in a single shared
 // `bt` -- calling make_libbacktrace() once per factory, as each did
 // standalone, would declare four "backtrace" targets in the same graph and
-// trip the duplicate-name check added in #842 Step 1).
+// trip the duplicate-name check added in Step 1).
 #define UBSAN_FLAG "-fsanitize=undefined"
 
 // Wall-clock cap per suite step under test_tsan, matching testcheck's own
@@ -418,85 +465,124 @@ static BuildTarget *make_sanitizer_variant(Builder *ctx, BuildTarget *bt,
                                            const char *sanitize_flag) {
     BuildTarget *t = Executable(ctx, name);
     SetOutput(t, name);
-    add_cccc_sources(ctx, t);
+    add_non_core_sources(t);
+    LinkWith(t, make_core_lib(ctx, bt, "-O0", false, sanitize_flag, false));
     add_cccc_flags(ctx, t, bt);
-    AddCFlag(t, sanitize_flag);
+    add_sanitizer(t, sanitize_flag);
     AddLdFlag(t, sanitize_flag);
-    // Any UBSan report aborts, so a regression fails the target.
-    if (strstr(sanitize_flag, "undefined"))
-        AddCFlag(t, "-fno-sanitize-recover=undefined");
     return t;
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *cccc_asan(Builder *ctx) {
     BuildTarget *bt = make_libbacktrace(ctx);
     return make_sanitizer_variant(ctx, bt, "cccc-asan",
                                   "-fsanitize=address,undefined");
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *cccc_ubsan(Builder *ctx) {
     BuildTarget *bt = make_libbacktrace(ctx);
     return make_sanitizer_variant(ctx, bt, "cccc-ubsan",
                                   UBSAN_FLAG);
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *cccc_tsan(Builder *ctx) {
     BuildTarget *bt = make_libbacktrace(ctx);
     return make_sanitizer_variant(ctx, bt, "cccc-tsan", "-fsanitize=thread");
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *cccc_msan(Builder *ctx) {
     // MemorySanitizer requires Linux + clang; will fail to link on macOS
     BuildTarget *bt = make_libbacktrace(ctx);
     return make_sanitizer_variant(ctx, bt, "cccc-msan", "-fsanitize=memory");
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *fuzz_harness(Builder *ctx) {
     BuildTarget *bt = make_libbacktrace(ctx);
     BuildTarget *t  = Executable(ctx, "fuzz_harness");
     SetOutput(t, "fuzz_harness");
     add_cccc_sources(ctx, t);
-    ExcludeSource(t, "src/main.c");
+    ExcludeSource(t, "src/cccc/main.c");
     add_cccc_flags(ctx, t, bt);
     AddCFlag(t, "-fsanitize=fuzzer,address");
     AddLdFlag(t, "-fsanitize=fuzzer,address");
     return t;
 }
 
-[[cccc::build_target]]
+// The embeddable core: link it with libffi (and libbacktrace) and the
+// tables in libembedded.a; examples/embed/ shows the link line.
+@build
+BuildTarget *core_lib(Builder *ctx) {
+    return make_core_lib(ctx, make_libbacktrace(ctx), "-O0", false, NULL,
+                         false);
+}
+
+// The embedding variant: parser and VM only (make lib MINIMAL=1).
+@build
+BuildTarget *core_lib_minimal(Builder *ctx) {
+    return make_core_lib(ctx, NULL, "-O0", false, NULL, true);
+}
+
+// A host program built against the public headers and the minimal library.
+static BuildTarget *minimal_host(Builder *ctx, const char *name,
+                                 const char *source) {
+    BuildTarget *t = Executable(ctx, name);
+    SetOutput(t, name);
+    AddSource(t, source);
+    LinkWith(t, make_core_lib(ctx, NULL, "-O0", false, NULL, true));
+    building_core_lib = true;
+    add_cccc_flags_opt(ctx, t, NULL, "-O0");
+    building_core_lib = false;
+    LinkWith(t, embed_lib(ctx, NULL));
+    return t;
+}
+
+// examples/embed: a host program built against the public headers only.
+@build
+BuildTarget *embed_example(Builder *ctx) {
+    return minimal_host(ctx, "embed_example", "examples/embed/main.c");
+}
+
+// tests/smoke/core_minimal.sh: what the minimal library refuses.
+@build
+BuildTarget *core_minimal_check(Builder *ctx) {
+    return minimal_host(ctx, "core_minimal_check",
+                        "tests/smoke/core_minimal_check.c");
+}
+
+@build
 BuildTarget *libcccc(Builder *ctx) {
     BuildTarget *bt = make_libbacktrace(ctx);
     BuildTarget *t  = DynamicLib(ctx, "cccc"); // -> lib/libcccc.{dylib,so}
     add_cccc_sources(ctx, t);
-    ExcludeSource(t, "src/main.c");            // no main() in a shared library
+    ExcludeSource(t, "src/cccc/main.c");       // no main() in a shared library
     add_cccc_flags(ctx, t, bt);
     AddCFlag(t, "-fPIC");
     return t;
 }
 
-// ---- release build mode (#883) ---------------------------------------------
+// ---- release build mode ---------------------------------------------
 // -O2 -g -DNDEBUG, as a first-class target rather than an ad-hoc flag
 // override -- what tools/release.sh builds and packages. Output is named
 // cccc-release (not cccc) so it never collides with a debug build sitting in
 // the same out_dir.
 
-[[cccc::build_target]]
+@build
 BuildTarget *release(Builder *ctx) {
     BuildTarget *bt = make_libbacktrace(ctx);
     return make_cccc_exe_named_opt(ctx, bt, "cccc-release", "-O2", true);
 }
 
 // ---- suite tests -----------------------------------------------------------
-// One RunCustom per tests/suites/test_*.c, so `--build-jobs=N` runs suites in
-// parallel and `--build-keep-going` reports every failing suite. A suite's
+// One RunCustom per tests/suites/test_*.c, so `-j=N` runs suites in
+// parallel and `-k` reports every failing suite. A suite's
 // flags come from a `// CCCC_FLAGS:` line in its leading comment block
 // (default `--testing`); `// CCCC_NATIVE_SKIP: <reason>` leaves it out of the
-// -c=native pass.
+// native build pass.
 
 static int suite_header_value(const char *path, const char *key, char *out,
                               size_t cap) {
@@ -526,19 +612,17 @@ static int suite_header_value(const char *path, const char *key, char *out,
     return found;
 }
 
-// `--testing` becomes `--testing=native` when native is set.
+// Every suite runs under `cccc --testing`; the header's `--testing` is dropped and native adds
+// `--native`.
 static void suite_command(char *cmd, size_t cap, const char *cccc_path,
                           const char *flags, const char *file, int native) {
-    int  n = snprintf(cmd, cap, "env CCCC_NO_CONFIG=1 \"%s\" -I./include",
-                      cccc_path);
+    int  n = snprintf(cmd, cap, "env CCCC_NO_CONFIG=1 \"%s\" --testing -I./include%s",
+                      cccc_path, native ? " --native" : "");
     char copy[512];
     snprintf(copy, sizeof(copy), "%s", flags);
-    for (char *tok = strtok(copy, " \t"); tok; tok = strtok(NULL, " \t")) {
-        const char *t  = (native && strcmp(tok, "--testing") == 0)
-                             ? "--testing=native"
-                             : tok;
-        n             += snprintf(cmd + n, cap - n, " %s", t);
-    }
+    for (char *tok = strtok(copy, " \t"); tok; tok = strtok(NULL, " \t"))
+        if (strcmp(tok, "--testing") != 0)
+            n += snprintf(cmd + n, cap - n, " %s", tok);
     snprintf(cmd + n, cap - n, " %s", file);
 }
 
@@ -547,6 +631,9 @@ static void suite_command(char *cmd, size_t cap, const char *cccc_path,
 static BuildTarget *suite_tests_timed(Builder *ctx, BuildTarget *cccc,
                                       const char *prefix, int native,
                                       int timeout) {
+    if (!native && timeout <= 0)
+        return TestStepWith(ctx, cccc, prefix, "tests/suites/test_*.c",
+                            "-I./include");
     char agg_name[64];
     snprintf(agg_name, sizeof(agg_name), "%s", prefix);
     BuildTarget *agg   = RunCustom(ctx, agg_name, "true");
@@ -597,7 +684,7 @@ static BuildTarget *make_test_step(Builder *ctx, BuildTarget *cccc,
     return make_test_step_timed(ctx, cccc, prefix, 0);
 }
 
-// ---- opt_test_O1 / O2 / O3 (#883) ------------------------------------------
+// ---- opt_test_O1 / O2 / O3 ------------------------------------------
 // Build cccc at a given host optimization level and run the full suite
 // against it. Not shipped -- these exist purely to catch UB the interpreter
 // gets away with at -O0 (aliasing, uninitialized reads, signed overflow)
@@ -615,17 +702,17 @@ static BuildTarget *make_opt_test(Builder *ctx, const char *level,
     return make_test_step(ctx, cccc, step_name);
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *opt_test_O1(Builder *ctx) {
     return make_opt_test(ctx, "O1", "-O1");
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *opt_test_O2(Builder *ctx) {
     return make_opt_test(ctx, "O2", "-O2");
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *opt_test_O3(Builder *ctx) {
     return make_opt_test(ctx, "O3", "-O3");
 }
@@ -635,7 +722,7 @@ BuildTarget *opt_test_O3(Builder *ctx) {
 // DependsOn's the four (three on macOS: msan needs Linux+clang) sanitizer
 // targets is the cheapest correct shape.
 
-[[cccc::build_target]]
+@build
 BuildTarget *sanitizers(Builder *ctx) {
     BuildTarget *bt   = make_libbacktrace(ctx);
     BuildTarget *asan = make_sanitizer_variant(ctx, bt, "cccc-asan",
@@ -663,7 +750,7 @@ BuildTarget *sanitizers(Builder *ctx) {
 // cleaned explicitly too. Deletions run as side effects of calling this
 // factory; the returned target is a no-op placeholder for run_graph.
 
-[[cccc::build_target]]
+@build
 BuildTarget *clean(Builder *ctx) {
     DeleteDir(ctx, BuildOutDir(ctx));
     DeleteDir(ctx, "fuzz/seeds");
@@ -678,7 +765,7 @@ BuildTarget *clean(Builder *ctx) {
     return RunCustom(ctx, "clean", "true");
 }
 
-// ---- host-tests (Makefile:261-279, #707) -----------------------------------
+// ---- host-tests (Makefile:261-279) -----------------------------------
 // Links the compiler sources directly into each tests/host/test_*.c,
 // bypassing the guest-.c suites, for tests that need
 // multiple VirtualMachines or threads in one host process.
@@ -709,9 +796,8 @@ static BuildTarget *make_host_tests(Builder *ctx, BuildTarget *bt,
         BuildTarget *t = Executable(ctx, name);
         SetOutput(t, name);
         AddSource(t, path);
-        AddInclude(t, "src");
         add_cccc_sources(ctx, t);
-        ExcludeSource(t, "src/main.c");
+        ExcludeSource(t, "src/cccc/main.c");
         add_cccc_flags(ctx, t, bt);
 
         if (n > 0)
@@ -734,7 +820,7 @@ static BuildTarget *make_host_tests(Builder *ctx, BuildTarget *bt,
     return step;
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *host_tests(Builder *ctx) {
     BuildTarget *bt = make_libbacktrace(ctx);
     return make_host_tests(ctx, bt, make_cccc_exe_named(ctx, bt, "cccc"));
@@ -743,7 +829,7 @@ BuildTarget *host_tests(Builder *ctx) {
 // ---- test / test-vm / test-native --
 
 // The suites in both passes, plus the host tests.
-[[cccc::build_target]]
+@build
 BuildTarget *test(Builder *ctx) {
     BuildTarget *bt   = make_libbacktrace(ctx);
     BuildTarget *cccc = make_cccc_exe_named(ctx, bt, "cccc");
@@ -754,7 +840,7 @@ BuildTarget *test(Builder *ctx) {
 
 // The suites against the -O2 release binary, and against the MSan build
 // (Linux + clang only).
-[[cccc::build_target]]
+@build
 BuildTarget *test_release(Builder *ctx) {
     BuildTarget *bt = make_libbacktrace(ctx);
     return make_test_step(
@@ -762,7 +848,7 @@ BuildTarget *test_release(Builder *ctx) {
         "test-release");
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *test_msan(Builder *ctx) {
     BuildTarget *bt = make_libbacktrace(ctx);
     return make_test_step(
@@ -770,7 +856,7 @@ BuildTarget *test_msan(Builder *ctx) {
         "test-msan");
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *test_ubsan(Builder *ctx) {
     BuildTarget *bt = make_libbacktrace(ctx);
     return make_test_step(
@@ -779,7 +865,7 @@ BuildTarget *test_ubsan(Builder *ctx) {
         "test-ubsan");
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *test_asan(Builder *ctx) {
     BuildTarget *bt = make_libbacktrace(ctx);
     return make_test_step(
@@ -789,7 +875,7 @@ BuildTarget *test_asan(Builder *ctx) {
         "test-asan");
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *test_tsan(Builder *ctx) {
     BuildTarget *bt = make_libbacktrace(ctx);
     return make_test_step_timed(
@@ -797,14 +883,14 @@ BuildTarget *test_tsan(Builder *ctx) {
         "test-tsan", TSAN_SUITE_TIMEOUT);
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *test_vm(Builder *ctx) {
     BuildTarget *bt   = make_libbacktrace(ctx);
     BuildTarget *cccc = make_cccc_exe_named(ctx, bt, "cccc");
     return suite_tests(ctx, cccc, "test-vm", 0);
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *test_native(Builder *ctx) {
     BuildTarget *bt   = make_libbacktrace(ctx);
     BuildTarget *cccc = make_cccc_exe_named(ctx, bt, "cccc");
@@ -814,7 +900,7 @@ BuildTarget *test_native(Builder *ctx) {
 // ---- fuzz_replay -----------------------------------------------------------
 // Replays tests/fuzz/corpus/*.c through the built cccc (compile-only).
 
-[[cccc::build_target]]
+@build
 BuildTarget *fuzz_replay(Builder *ctx) {
     BuildTarget *bt   = make_libbacktrace(ctx);
     BuildTarget *cccc = make_cccc_exe_named(ctx, bt, "cccc");
@@ -827,7 +913,7 @@ BuildTarget *fuzz_replay(Builder *ctx) {
 }
 
 // ---- test_smoke ------------------------------------------------------------
-// Multi-step checks of the -m / -c=generated / -c=native output that a single
+// Multi-step checks of the -m / --lowered / native build output that a single
 // testcheck run cannot express (host compiler argv, artifacts written or not,
 // linking generated output): one tests/smoke/*.sh script per step, each given
 // the cccc binary.
@@ -851,7 +937,7 @@ static BuildTarget *make_smoke(Builder *ctx, BuildTarget *cccc) {
     return agg;
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *test_smoke(Builder *ctx) {
     BuildTarget *bt = make_libbacktrace(ctx);
     return make_smoke(ctx, make_cccc_exe_named(ctx, bt, "cccc"));
@@ -872,8 +958,6 @@ static const Area AREAS[] = {
     {"test_warnings", "test_warning_"},
     {"test_serialize", "test_serialize_ test_native_"},
     {"test_build_mode", "test_build_"},
-    {"test_safety", "test_checked_ test_dangling_ test_heap_"},
-    {"test_parallel", "test_kernel_ test_opencl_ test_openmp_"},
     {"test_macros", NULL}, // tests/macros/
     {"test_misc", NULL},   // everything else
 };
@@ -901,7 +985,7 @@ static BuildTarget *make_testcheck(Builder *ctx) {
     return t;
 }
 
-// `native` runs each test through `testcheck --native` (-c=native); `leaks`
+// `native` runs each test through `testcheck --native` (native build); `leaks`
 // through `testcheck --leaks`.
 enum { LOOSE_VM, LOOSE_NATIVE, LOOSE_LEAKS };
 
@@ -962,7 +1046,7 @@ static BuildTarget *area_tests(Builder *ctx, int area) {
     return area_tests_with(ctx, cccc, make_testcheck(ctx), area, LOOSE_VM);
 }
 
-// Every area's loose tests built and run with -c=native.
+// Every area's loose tests built and run with native build.
 static BuildTarget *native_loose_tests(Builder *ctx, BuildTarget *cccc,
                                        BuildTarget *check) {
     BuildTarget *all = RunCustom(ctx, "test-native-loose", "true");
@@ -971,42 +1055,32 @@ static BuildTarget *native_loose_tests(Builder *ctx, BuildTarget *cccc,
     return all;
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *test_warnings(Builder *ctx) {
     return area_tests(ctx, 0);
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *test_serialize(Builder *ctx) {
     return area_tests(ctx, 1);
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *test_build_mode(Builder *ctx) {
     return area_tests(ctx, 2);
 }
 
-[[cccc::build_target]]
-BuildTarget *test_safety(Builder *ctx) {
+@build
+BuildTarget *test_macros(Builder *ctx) {
     return area_tests(ctx, 3);
 }
 
-[[cccc::build_target]]
-BuildTarget *test_parallel(Builder *ctx) {
+@build
+BuildTarget *test_misc(Builder *ctx) {
     return area_tests(ctx, 4);
 }
 
-[[cccc::build_target]]
-BuildTarget *test_macros(Builder *ctx) {
-    return area_tests(ctx, 5);
-}
-
-[[cccc::build_target]]
-BuildTarget *test_misc(Builder *ctx) {
-    return area_tests(ctx, 6);
-}
-
-[[cccc::build_target]]
+@build
 BuildTarget *test_extra(Builder *ctx) {
     BuildTarget *bt    = make_libbacktrace(ctx);
     BuildTarget *cccc  = make_cccc_exe_named(ctx, bt, "cccc");
@@ -1022,9 +1096,8 @@ BuildTarget *test_extra(Builder *ctx) {
 // ---- test_leaks ------------------------------------------------------------
 // Every suite and loose test under `leaks -atExit` (macOS) or valgrind. Only
 // cccc's own process is checked, not the children a --testing run forks; see
-// tools/testcheck.c. On macOS the binary is `cccc_leaks`, built with
-// CCCC_LEAK_PASS so the guest's wait calls continue a child that stopped at
-// exit (src/stdlib/posix_wait.c); every file in the pass runs against it.
+// tools/testcheck.c. On macOS the binary is `cccc_leaks`; every file in the
+// pass runs against it.
 
 static BuildTarget *leak_suite_tests(Builder *ctx, BuildTarget *cccc,
                                      BuildTarget *check) {
@@ -1048,7 +1121,7 @@ static BuildTarget *leak_suite_tests(Builder *ctx, BuildTarget *cccc,
     return agg;
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *test_leaks(Builder *ctx) {
     const char *tool =
         strcmp(BuildHost(ctx), "darwin") == 0 ? "leaks" : "valgrind";
@@ -1060,8 +1133,6 @@ BuildTarget *test_leaks(Builder *ctx) {
     BuildTarget *bt     = make_libbacktrace(ctx);
     BuildTarget *cccc =
         make_cccc_exe_named(ctx, bt, darwin ? "cccc_leaks" : "cccc");
-    if (darwin)
-        AddDefine(cccc, "CCCC_LEAK_PASS", (const char *)0);
     BuildTarget *check = make_testcheck(ctx);
     BuildTarget *all   = RunCustom(ctx, "test-leaks", "true");
     DependsOn(all, leak_suite_tests(ctx, cccc, check));
@@ -1070,7 +1141,7 @@ BuildTarget *test_leaks(Builder *ctx) {
     return all;
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *test_native_loose(Builder *ctx) {
     BuildTarget *bt   = make_libbacktrace(ctx);
     BuildTarget *cccc = make_cccc_exe_named(ctx, bt, "cccc");
@@ -1080,9 +1151,9 @@ BuildTarget *test_native_loose(Builder *ctx) {
 // Doxygen HTML API docs for the public headers.
 // Needs no cccc binary, but doxygen is an external dependency, so it's guarded with
 // HaveTool the way bench() guards on hyperfine. Output is gitignored
-// (build/docs/) and never committed; not part of build_main() so the
+// (build/docs/) and never committed; not part of the default target so the
 // default build stays dependency-free.
-[[cccc::build_target]]
+@build
 BuildTarget *docs(Builder *ctx) {
     if (!HaveTool(ctx, "doxygen")) {
         fprintf(
@@ -1097,6 +1168,13 @@ BuildTarget *docs(Builder *ctx) {
     AddInput(step, "include/cccc/building.h");
     AddInput(step, "include/cccc/reflection.h");
     AddInput(step, "include/cccc/testing.h");
+    AddInput(step, "include/cccc/comptime/handles.h");
+    AddInput(step, "include/cccc/comptime/tokens.h");
+    AddInput(step, "include/cccc/comptime/diag.h");
+    AddInput(step, "include/cccc/comptime/types.h");
+    AddInput(step, "include/cccc/comptime/ast.h");
+    AddInput(step, "include/cccc/comptime/gen.h");
+    AddInput(step, "include/cccc/comptime/macro.h");
     DeclareOutput(step, "build/docs/html/index.html");
     return step;
 }
@@ -1114,33 +1192,26 @@ static BuildTarget *make_bench_compare(Builder *ctx, const char *name,
     return step;
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *bench_compare(Builder *ctx) {
     return make_bench_compare(ctx, "bench-compare", "--runs 3 --warmup 1");
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *bench_compare_quick(Builder *ctx) {
     return make_bench_compare(ctx, "bench-compare-quick",
                               "--runs 2 --warmup 1");
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *bench_compare_json(Builder *ctx) {
     return make_bench_compare(ctx, "bench-compare-json",
                               "--format json --runs 3 --warmup 1");
 }
 
-// Peak memory per benchmark plus compiling cccc's own sources (cccc and gcc).
-[[cccc::build_target]]
-BuildTarget *bench_memory(Builder *ctx) {
-    return make_bench_compare(ctx, "bench-memory",
-                              "--runs 1 --warmup 0 --selfhost");
-}
-
 // ---- profile-cpu / profile-mem (Makefile:566-599) --------------------------
 
-[[cccc::build_target]]
+@build
 BuildTarget *profile_cpu(Builder *ctx) {
     BuildTarget *bt = make_libbacktrace(ctx);
     BuildTarget *t  = Executable(ctx, "cccc-prof");
@@ -1157,21 +1228,21 @@ BuildTarget *profile_cpu(Builder *ctx) {
     char cmd[512];
     snprintf(cmd, sizeof(cmd),
              "mkdir -p profile && env CPUPROFILE=profile/cpu.prof %s "
-             "-I./include tests/benchmarks/mandelbrot.c || true",
+             "run -I./include tests/benchmarks/mandelbrot.c || true",
              TargetOutput(t));
     BuildTarget *step = RunCustom(ctx, "profile-cpu", cmd);
     DependsOn(step, t);
     return step;
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *profile_mem(Builder *ctx) {
     BuildTarget *bt   = make_libbacktrace(ctx);
     BuildTarget *cccc = make_cccc_exe_named(ctx, bt, "cccc");
     char         cmd[512];
     if (strcmp(BuildHost(ctx), "darwin") == 0)
         snprintf(cmd, sizeof(cmd),
-                 "mkdir -p profile && leaks -atExit -- %s -I./include "
+                 "mkdir -p profile && leaks -atExit -- %s run -I./include "
                  "tests/benchmarks/mandelbrot.c "
                  "> profile/mem-leaks.txt 2>&1 || true",
                  TargetOutput(cccc));
@@ -1179,7 +1250,7 @@ BuildTarget *profile_mem(Builder *ctx) {
         snprintf(cmd, sizeof(cmd),
                  "mkdir -p profile && valgrind --tool=massif "
                  "--massif-out-file=profile/mem.massif "
-                 "%s -I./include tests/benchmarks/mandelbrot.c || true",
+                 "%s run -I./include tests/benchmarks/mandelbrot.c || true",
                  TargetOutput(cccc));
     BuildTarget *step = RunCustom(ctx, "profile-mem", cmd);
     DependsOn(step, cccc);
@@ -1188,7 +1259,7 @@ BuildTarget *profile_mem(Builder *ctx) {
 
 // ---- dsym (Makefile:608-617, macOS-only) -----------------------------------
 
-[[cccc::build_target]]
+@build
 BuildTarget *dsym(Builder *ctx) {
     BuildTarget *bt   = make_libbacktrace(ctx);
     BuildTarget *cccc = make_cccc_exe_named(ctx, bt, "cccc");
@@ -1208,7 +1279,7 @@ BuildTarget *dsym(Builder *ctx) {
 
 // ---- afl / afl-asan (Makefile:229-252) -------------------------------------
 // AFL++ compiler wrappers are found via FindTool (subject to
-// --build-tool-allow) rather than PATH-searched by the shell directly, so
+// --tool-allow) rather than PATH-searched by the shell directly, so
 // the tool-allowlist gate that already governs HaveTool/PkgConfig/
 // CaptureCommand applies here too.
 
@@ -1219,7 +1290,7 @@ static const char *find_afl_cc(Builder *ctx) {
     return FindTool(ctx, "afl-clang");
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *afl(Builder *ctx) {
     const char *afl_cc = find_afl_cc(ctx);
     if (!afl_cc) {
@@ -1236,7 +1307,7 @@ BuildTarget *afl(Builder *ctx) {
     return t;
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *afl_asan(Builder *ctx) {
     const char *afl_cc = find_afl_cc(ctx);
     if (!afl_cc) {
@@ -1254,16 +1325,16 @@ BuildTarget *afl_asan(Builder *ctx) {
     return t;
 }
 
-// #1198 regression guard: reusing the same --build-cache across two DIFFERENT
+// regression guard: reusing the same --cache across two DIFFERENT
 // COMPILER FAMILIES (not architectures) must not serve the wrong family's
 // objects to the link step off the Level 1 mtime fast path. Builds
-// tests/test_build_cache.c into a shared --build-cache dir three times --
+// tests/test_build_cache.c into a shared --cache dir three times --
 // default compiler, same compiler again (must cache-hit), then
-// --build-cc=<other family> (must NOT cache-hit, i.e. must actually
+// --cc=<other family> (must NOT cache-hit, i.e. must actually
 // recompile) -- via a single freshly-built "cccc" so the smoke isn't at the
 // mercy of a possibly-stale repo-root ./cccc. Skips cleanly (not a failure)
 // if only one compiler family is reachable on PATH.
-[[cccc::build_target]]
+@build
 BuildTarget *build_cache_toolchain_smoke(Builder *ctx) {
     const char *other_cc = CaptureCommand(
         ctx, "sh -c 'if cc --version 2>/dev/null | grep -qi clang; then "
@@ -1287,15 +1358,15 @@ BuildTarget *build_cache_toolchain_smoke(Builder *ctx) {
     char cmd[2048];
     snprintf(cmd, sizeof(cmd),
              "rm -rf build/build_cache_toolchain_smoke && "
-             "%s -I./include --build "
-             "--build-out-dir=build/build_cache_toolchain_smoke --build-cache "
-             "tests/test_build_cache.c >/dev/null && "
-             "%s -I./include --build "
-             "--build-out-dir=build/build_cache_toolchain_smoke --build-cache "
-             "tests/test_build_cache.c | grep -q '(cached)' && "
-             "%s -I./include --build "
-             "--build-out-dir=build/build_cache_toolchain_smoke --build-cache "
-             "--build-cc=%s tests/test_build_cache.c | grep -q -- '%s' && "
+             "%s build -I./include tests/test_build_cache.c "
+             "--out-dir=build/build_cache_toolchain_smoke --cache "
+             ">/dev/null && "
+             "%s build -I./include tests/test_build_cache.c "
+             "--out-dir=build/build_cache_toolchain_smoke --cache "
+             "| grep -q '(cached)' && "
+             "%s build -I./include tests/test_build_cache.c "
+             "--out-dir=build/build_cache_toolchain_smoke --cache "
+             "--cc=%s | grep -q -- '%s' && "
              "rm -rf build/build_cache_toolchain_smoke && "
              "echo 'build-cache-toolchain-smoke: OK'",
              TargetOutput(cccc), TargetOutput(cccc), TargetOutput(cccc),
@@ -1309,7 +1380,7 @@ BuildTarget *build_cache_toolchain_smoke(Builder *ctx) {
 // Orchestration around `colima -p <profile> nerdctl -- run ...`, run from
 // the host (these do not build anything themselves -- the container image
 // already has its own toolchain, built from the repo's own Dockerfile).
-// #850 splits the previous single-shot linux_amd64_test/linux_aarch64_test
+// splits the previous single-shot linux_amd64_test/linux_aarch64_test
 // into the Makefile's staged -build/-smoke/-test workflow, plus the MSan
 // in-container test target. The smoke recipe needs $(...) substitution and
 // $? capture, which the vendored build shell doesn't support, so the
@@ -1317,7 +1388,7 @@ BuildTarget *build_cache_toolchain_smoke(Builder *ctx) {
 // (tools/linux_container_smoke.sh, tools/linux_amd64_test.sh,
 // tools/linux_amd64_msan_test.sh) rather than inlined into RunCustom strings.
 
-[[cccc::build_target]]
+@build
 BuildTarget *linux_amd64_build(Builder *ctx) {
     return RunCustom(
         ctx, "linux-amd64-build",
@@ -1325,7 +1396,7 @@ BuildTarget *linux_amd64_build(Builder *ctx) {
         "-t cccc-linux-amd64 .");
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *linux_aarch64_build(Builder *ctx) {
     return RunCustom(
         ctx, "linux-aarch64-build",
@@ -1333,7 +1404,7 @@ BuildTarget *linux_aarch64_build(Builder *ctx) {
         "-t cccc-linux-arm64 .");
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *linux_amd64_smoke(Builder *ctx) {
     BuildTarget *step = RunCustom(
         ctx, "linux-amd64-smoke",
@@ -1343,7 +1414,7 @@ BuildTarget *linux_amd64_smoke(Builder *ctx) {
     return step;
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *linux_aarch64_smoke(Builder *ctx) {
     BuildTarget *step = RunCustom(
         ctx, "linux-aarch64-smoke",
@@ -1353,7 +1424,7 @@ BuildTarget *linux_aarch64_smoke(Builder *ctx) {
     return step;
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *linux_amd64_test(Builder *ctx) {
     BuildTarget *step = RunCustom(
         ctx, "linux-amd64-test",
@@ -1362,22 +1433,22 @@ BuildTarget *linux_amd64_test(Builder *ctx) {
     return step;
 }
 
-[[cccc::build_target]]
+@build
 BuildTarget *linux_aarch64_test(Builder *ctx) {
     BuildTarget *step = RunCustom(
         ctx, "linux-aarch64-test",
         "colima -p cccc-linux-arm64 nerdctl -- run --rm --platform linux/arm64 "
-        "cccc-linux-arm64 timeout 600 ./cccc --build build.c "
-        "--build-target=test --build-jobs=8 --build-keep-going");
+        "cccc-linux-arm64 timeout 600 ./cccc build build.c "
+        "--target=test -j8 -k");
     DependsOn(step, linux_aarch64_smoke(ctx));
     return step;
 }
 
 // MSan build + full in-container test run (Makefile:523-526). Expected to
 // report failures: an uninstrumented libc/libffi MSan blind spot
-// (documented in docs/test-infrastructure.md, #844) accounts for ~262/700 of them --
+// (documented in docs/test-infrastructure.md) accounts for ~262/700 of them
 // not a regression on its own, compare against that documented baseline.
-[[cccc::build_target]]
+@build
 BuildTarget *linux_amd64_msan_test(Builder *ctx) {
     BuildTarget *step = RunCustom(ctx, "linux-amd64-msan-test",
                                   "sh tools/linux_amd64_msan_test.sh "
@@ -1386,152 +1457,7 @@ BuildTarget *linux_amd64_msan_test(Builder *ctx) {
     return step;
 }
 
-// ---- ouroboros: cccc built by cccc ---------------------------------------
-// `ouroboros` compiles each source to its own object (`cccc --compile=object`,
-// 95 to 158 MB per file) and links them into a CcccExecutable that holds
-// src/main.c. `ouroboros_single` is the whole-program `cccc -c=native` build
-// of every source in one front end. See docs/selfhosting.md. Run from the
-// repository root: src/std_table.c's `.incbin` paths are cwd-relative.
-
-// Adds the -I/-L entries `pkg-config <flag> libffi` prints. CcccExecutable
-// takes no PkgConfig() or AddCFlag(), so the flags are split by hand.
-static void ouroboros_pkg_flags(Builder *ctx, BuildTarget *t, const char *cmd,
-                                bool include) {
-    const char *out = CaptureCommand(ctx, cmd);
-    if (!out)
-        return;
-    char *copy = strdup(out);
-    for (char *tok = strtok(copy, " \t\n\r"); tok;
-         tok       = strtok(NULL, " \t\n\r")) {
-        if (include && strncmp(tok, "-I", 2) == 0)
-            AddInclude(t, tok + 2);
-        else if (!include && strncmp(tok, "-L", 2) == 0)
-            AddLibPath(t, tok + 2);
-    }
-    free(copy);
-}
-
-// Include and header flags every ouroboros unit needs; a CcccObject takes
-// these but no link options.
-static void ouroboros_compile_flags(Builder *ctx, BuildTarget *t) {
-    AddInclude(t, "include");
-    AddInclude(t, "src");
-    if (strcmp(BuildHost(ctx), "darwin") == 0) {
-        // CoreServices' SDK headers cannot share a unit with cccc's bundled
-        // <signal.h> and <sys/*.h>.
-        UseSystemHeaders(t);
-        const char *sdk = CaptureCommand(ctx, "xcrun --show-sdk-path");
-        char        path[1024];
-        snprintf(path, sizeof(path), "%s/usr/include", sdk);
-        AddSystemInclude(t, path);
-        snprintf(path, sizeof(path), "%s/usr/include/ffi", sdk);
-        AddInclude(t, path);
-        snprintf(path, sizeof(path), "%s/System/Library/Frameworks", sdk);
-        AddFrameworkPath(t, path);
-    } else if (HaveTool(ctx, "pkg-config") && libffi_pkg_config_usable(ctx)) {
-        ouroboros_pkg_flags(ctx, t, "pkg-config --cflags-only-I libffi", true);
-    }
-    if (strcmp(BuildHost(ctx), "linux") == 0) {
-        // glibc's real headers, as on macOS: cccc's bundled ones lack POSIX
-        // functions its own sources call (strnlen, stpcpy, ...). The multiarch
-        // directory holds libffi's ffi.h and asm/*.h.
-        UseSystemHeaders(t);
-        const char **ffi = GlobFiles(ctx, "/usr/include/*/ffi.h");
-        if (ffi[0]) {
-            char dir[256];
-            snprintf(dir, sizeof(dir), "%s", ffi[0]);
-            *strrchr(dir, '/') = '\0';
-            AddSystemInclude(t, dir);
-        }
-        AddSystemInclude(t, "/usr/include");
-    }
-}
-
-// Link options of the executable: libraries and frameworks.
-static void ouroboros_link_flags(Builder *ctx, BuildTarget *t) {
-    AddLib(t, "pthread");
-    AddLib(t, "ffi");
-    if (strcmp(BuildHost(ctx), "darwin") == 0) {
-        AddFramework(t, "CoreServices");
-        AddLib(t, "iconv");
-        AddLibPath(t, "/opt/homebrew/opt/libffi/lib");
-        AddLibPath(t, "/usr/local/opt/libffi/lib");
-    } else if (HaveTool(ctx, "pkg-config")) {
-        ouroboros_pkg_flags(ctx, t, "pkg-config --libs-only-L libffi", false);
-    }
-}
-
-// Runs `<exe> --version` once the executable is built.
-static BuildTarget *ouroboros_smoke(Builder *ctx, BuildTarget *t,
-                                    const char *name) {
-    char cmd[1100];
-    snprintf(cmd, sizeof(cmd), "%s --version", TargetOutput(t));
-    BuildTarget *smoke = RunCustom(ctx, name, cmd);
-    DependsOn(smoke, t);
-    return smoke;
-}
-
-// "src/stdlib/ctype.c" -> "ouroboros-stdlib-ctype"
-static void ouroboros_object_name(const char *src, char *out, size_t cap) {
-    const char *rel = strncmp(src, "src/", 4) == 0 ? src + 4 : src;
-    snprintf(out, cap, "ouroboros-%s", rel);
-    char *dot = strrchr(out, '.');
-    if (dot)
-        *dot = '\0';
-    for (char *c = out; *c; c++)
-        if (*c == '/')
-            *c = '-';
-}
-
-static void ouroboros_link_objects(Builder *ctx, BuildTarget *exe,
-                                   const char *pattern) {
-    for (const char **f = GlobFiles(ctx, pattern); *f; f++) {
-        if (!strcmp(*f, "src/ops.c") || !strcmp(*f, "src/main.c"))
-            continue;
-        char name[256];
-        ouroboros_object_name(*f, name, sizeof(name));
-        BuildTarget *obj = CcccObject(ctx, name);
-        AddSource(obj, *f);
-        ouroboros_compile_flags(ctx, obj);
-        LinkWith(exe, obj);
-    }
-}
-
-static BuildTarget *ouroboros_exe(Builder *ctx) {
-    BuildTarget *t = CcccExecutable(ctx, "cccc-ouroboros");
-    SetOutput(t, "cccc-ouroboros");
-    AddSource(t, "src/main.c");
-    ouroboros_compile_flags(ctx, t);
-    ouroboros_link_flags(ctx, t);
-    ouroboros_link_objects(ctx, t, "src/*.c");
-    ouroboros_link_objects(ctx, t, "src/stdlib/*.c");
-    return t;
-}
-
-[[cccc::build_target]]
-BuildTarget *ouroboros(Builder *ctx) {
-    return ouroboros_smoke(ctx, ouroboros_exe(ctx), "ouroboros-smoke");
-}
-
-// The suites against the self-hosted binary.
-[[cccc::build_target]]
-BuildTarget *test_ouroboros(Builder *ctx) {
-    return make_test_step(ctx, ouroboros_exe(ctx), "test-ouroboros");
-}
-
-[[cccc::build_target]]
-BuildTarget *ouroboros_single(Builder *ctx) {
-    BuildTarget *t = CcccExecutable(ctx, "cccc-ouroboros-single");
-    SetOutput(t, "cccc-ouroboros-single");
-    AddSourcesGlob(t, "src/*.c");
-    AddSourcesGlob(t, "src/stdlib/*.c");
-    ExcludeSource(t, "src/ops.c");
-    ouroboros_compile_flags(ctx, t);
-    ouroboros_link_flags(ctx, t);
-    return ouroboros_smoke(ctx, t, "ouroboros-single-smoke");
-}
-
-[[cccc::build_target]]
+@build
 BuildTarget *bench(Builder *ctx) {
     BuildTarget *bt   = make_libbacktrace(ctx);
     BuildTarget *cccc = make_cccc_exe_named(ctx, bt, "cccc");
@@ -1544,7 +1470,7 @@ BuildTarget *bench(Builder *ctx) {
     char cmd[512];
     snprintf(cmd, sizeof(cmd),
              "mkdir -p profile && hyperfine --warmup 3 --ignore-failure "
-             "--export-json profile/bench.json '%s -I./include "
+             "--export-json profile/bench.json '%s run -I./include "
              "tests/benchmarks/mandelbrot.c'",
              TargetOutput(cccc));
     BuildTarget *step = RunCustom(ctx, "bench", cmd);
@@ -1552,13 +1478,12 @@ BuildTarget *bench(Builder *ctx) {
     return step;
 }
 
-// ---- Default build entry -------------------------------------------------
+// ---- Default target -------------------------------------------------------
 // Builds: libbacktrace (vendored) and the final build/cccc executable. All
-// other targets are available via --build-target=NAME.
+// other targets are available via --target=NAME.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+@build("default")
+BuildTarget *cccc(Builder *ctx) {
     BuildTarget *bt = make_libbacktrace(ctx);
-    make_cccc_exe_named(ctx, bt, "cccc");
-    return BuildAll(ctx);
+    return make_cccc_exe_named(ctx, bt, "cccc");
 }

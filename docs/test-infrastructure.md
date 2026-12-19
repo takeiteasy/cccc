@@ -10,13 +10,13 @@ Contributor notes: the test layout, suites, loose tests and harnesses.
 ## Gist
 
 The 72 `[[cccc::test]]` suites in `tests/suites/` are the main framework.
-`./cccc --build build.c --build-target=test` runs each suite once in VM mode
-and once in `-c=native` mode, one build target per suite. Loose single-file
+`./cccc build build.c --target=test` runs each suite once in VM mode
+and once in native mode, one build target per suite. Loose single-file
 tests run by area target and are secondary. Everything is driven by
 `build.c`; there is no Python test runner.
 
 ```bash
-./cccc --build build.c --build-target=test --build-jobs=8 --build-keep-going
+./cccc build build.c --target=test -j8 -k
 ```
 
 (`make` builds `./cccc`; `build.c` builds `build/cccc` and every test target
@@ -38,15 +38,15 @@ builds its own fresh copy, so `make` is not required first. See
 
 | Target | Runs |
 |---|---|
-| `test` | Every suite in VM mode, then in `-c=native` mode (`--testing=native`) |
+| `test` | Every suite in VM mode, then in native mode (`cccc --testing --native`) |
 | `test_vm` / `test_native` | One pass only |
 | `test_release` | `test` against the `-O2` `cccc-release` binary |
 | `test_msan` | `test` against an MSan build (Linux + clang) |
 | `test_ubsan` / `test_asan` / `test_tsan` | `test` against a UBSan, ASan+UBSan or TSan build; `test_ubsan` and `test_asan` abort on any UBSan report. `test_tsan` caps each suite step at 600s (`StepTimeout`), so a stall fails fast |
 | `opt_test_O1` / `_O2` / `_O3` | `test` against cccc built at that host `-O` level |
 
-Each suite is its own build target, so `--build-jobs=8` parallelises across
-suites and `--build-keep-going` reports every failing suite in one run.
+Each suite is its own build target, so `-j8` parallelises across
+suites and `-k` reports every failing suite in one run.
 
 `test_msan` marks host-call results, the bytes a host function writes through
 its pointer arguments and the host allocations it returns as initialised,
@@ -57,15 +57,15 @@ start-up on `personality(ADDR_NO_RANDOMIZE)`.
 A suite's leading comment takes two optional lines (full table in
 [testing.md](testing-suites.md#test-file-header-directives)):
 
-- `// CCCC_FLAGS: <flags>` — flags for the suite (default `--testing`); in the
-  native pass `--testing` becomes `--testing=native`.
+- `// CCCC_FLAGS: <flags>` — flags for the suite (default `--testing`, which the runner turns into `cccc --testing`); in the
+  native pass `--testing` becomes `cccc --testing --native`.
 - `// CCCC_NATIVE_SKIP: <reason>` — leave the suite out of the native pass.
 
 A suite has no platform or compiler-family keyed skips: it is either in the
 native pass or carries `CCCC_NATIVE_SKIP`. A loose test can skip itself under
 gcc on macOS with `CCCC_NATIVE_GCC_MACOS_SKIP` (below).
 
-`--testing=native` serializes a standalone TAP harness into the generated C
+`cccc --testing --native` serializes a standalone TAP harness into the generated C
 (a table of the program's `[[cccc::test]]` records and a `main()` that forks
 each test, giving per-test isolation, `exit_code=` support, stdout/stderr
 regex capture and timeouts). Not supported natively, refused by the compiler
@@ -81,7 +81,7 @@ To reproduce a native divergence against a specific host compiler, set
 `/opt/homebrew/bin/gcc-16`):
 
 ```bash
-CCCC_NATIVE_CC=/opt/homebrew/bin/gcc-16 ./cccc --build build.c --build-target=test_native
+CCCC_NATIVE_CC=/opt/homebrew/bin/gcc-16 ./cccc build build.c --target=test_native
 ```
 
 ## Loose tests (area targets)
@@ -91,7 +91,7 @@ Loose tests are checked by `tools/testcheck.c`, which `build.c` builds as
 
 ```bash
 build/testcheck <cccc> <test.c>      # run one test
-build/testcheck --native <cccc> <test.c>  # build it with -c=native, run the binary
+build/testcheck --native <cccc> <test.c>  # build it natively, run the binary
 build/testcheck --lint <files>       # check every directive pattern compiles
 ```
 
@@ -101,12 +101,12 @@ Directives (`EXPECT_COMPILE_ERROR`, `EXPECT_RUNTIME_ERROR`, `CCCC_FLAGS`,
 [testing.md](testing-suites.md#test-file-header-directives). Patterns are POSIX
 ERE and every line applies; an unknown `CCCC_*:` directive is an error. A test
 passes on exit 42 (also 0 for `--testing` or when `CCCC_EXPECT_STDOUT` is
-set; non-zero is accepted for `--testing`/`--build` with
+set; non-zero is accepted for `--testing`/`cccc build` with
 `CCCC_EXPECT_STDERR`). `ok` patterns must be anchored (`^ok 1 - name`), and a
 `--testing` run fails on any `not ok` / `✗` / JSON fail line that no expect
 pattern matches (`testcheck` reports `unexpected failure line`).
 
-A test that passes `--timeout` (600s by default) is killed together with every process below it, including descendants in a process group of their own, such as the steps of a `--build` test. On Linux that includes a descendant that daemonised first;[^daemon] macOS leaves such a process running.
+A test that passes `--timeout` (600s by default) is killed together with every process below it, including descendants in a process group of their own, such as the steps of a `cccc build` test. On Linux that includes a descendant that daemonised first;[^daemon] macOS leaves such a process running.
 
 [^daemon]: `testcheck` is a child subreaper (`PR_SET_CHILD_SUBREAPER`), so an orphan reparents to it and the process walk finds it. macOS has no equivalent.
 
@@ -115,27 +115,26 @@ A test that passes `--timeout` (600s by default) is killed together with every p
 | `test_warnings` | `test_warning_*` |
 | `test_serialize` | `test_serialize_*`, `test_native_*` |
 | `test_build_mode` | `test_build_*` |
-| `test_safety` | `test_checked_*`, `test_dangling_*`, `test_heap_*` |
 | `test_parallel` | `test_kernel_*`, `test_opencl_*`, `test_openmp_*` |
 | `test_macros` | `tests/macros/` |
 | `test_misc` | everything else |
-| `test_native_loose` | every loose test again, built with `-c=native` |
+| `test_native_loose` | every loose test again, built with a native build |
 | `test_smoke` | `tests/smoke/*.sh` multi-step checks |
 | `test_extra` | all of the above plus `test_smoke` |
 
 These are secondary: run the matching target when work touches that area, not
-on every push. No sharding — use `--build-jobs`.
+on every push. No sharding — use `-j`.
 
-The native pass (`testcheck --native`) compiles each test with `-c=native`
+The native pass (`testcheck --native`) compiles each test with a native build
 and runs the binary with `CCCC_RUN_ARGS`; a `--testing` test runs as
-`--testing=native`. Compile and run output are checked together against the
+`cccc --testing --native`. Compile and run output are checked together against the
 test's patterns. It skips (prints `SKIP`, passes) a test that:
 
 - carries `// CCCC_NATIVE_SKIP: <reason>` — VM-only semantics, or a native bug
   with its open ticket;
 - expects a compile error (the front end is shared, so it adds nothing);
-- picks its own output mode: `-c`, `-m`/`--dump-expanded`, `-o`, `-E`,
-  `--build*`, `--watch`, `--emit-cccc`.
+- picks its own output mode: `-c`, `--emit=expanded`/`--emit=expanded`, `-o`, `--emit=preprocessed`,
+  `cccc build*`, `--watch`.
 
 ### Leak pass
 
@@ -147,7 +146,7 @@ forks are not followed.
 On macOS `leaks -atExit` makes a process stop itself at exit, and the
 instrumentation is inherited by every forked child, so a child of cccc's own
 process stops for a tool that will only ever attach to the parent. cccc waits
-for a child through `cc_wait_resume` (`src/wait_stop.h`), which continues it.
+for a child through `cc_wait_resume` (`src/core/wait_stop.h`), which continues it.
 The leak pass runs a `cccc_leaks` build (`-DCCCC_LEAK_PASS`) whose guest
 `wait`/`waitpid`/`wait3`/`wait4`/`waitid` do the same for a child the guest
 forks, unless the guest asked for `WUNTRACED`/`WSTOPPED`. Each file is capped with `--timeout`, short on
@@ -156,15 +155,15 @@ report is read with NUL bytes blanked, and a
 valgrind error that is not a leak (an uninitialised read) is labelled
 `valgrind error (not a leak)`. Tests expecting a compile error are left out of
 the pass because `error()` exits without teardown. cccc frees its own
-exit-time state through `free_compiler_exit_state` in `src/main.c`.
+exit-time state through `free_compiler_exit_state` in `src/cccc/main.c`.
 
-Guest `malloc` is made visible to the tool with `-V`, except for tests that
-use `--testing`, a safety flag, or carry `CCCC_LEAKS_KEEP_VM_HEAP`.
+Guest `malloc` is made visible to the tool with `-fno-vm-heap`, except for tests that
+use `--testing`, `-fno-vm-heap`, or carry `CCCC_LEAKS_KEEP_VM_HEAP`.
 
 | Directive | Effect |
 |---|---|
 | `CCCC_EXPECT_LEAK[: reason]` | a leak is not a failure (a deliberate one, a known compiler leak, or one inside the host libc) |
-| `CCCC_LEAKS_KEEP_VM_HEAP` | do not inject `-V` (the test needs the VM heap) |
+| `CCCC_LEAKS_KEEP_VM_HEAP` | do not inject `-fno-vm-heap` (the test needs the VM heap) |
 | `CCCC_LEAKS_SKIP: reason` | left out of the pass; the reason cites the open ticket for a known compiler bug, or names what cccc cannot follow (a guest fork) or what the leak tool reports in the host libc |
 
 A suite takes `CCCC_LEAKS_SKIP` in its header like the other two lines.
@@ -181,13 +180,13 @@ A suite takes `CCCC_LEAKS_SKIP` in its header like the other two lines.
 `cccc`-compiled guest source file — for example, constructing multiple
 `VirtualMachine` instances (or threads) in one process to catch cross-instance
 static-state corruption. Each `tests/host/test_*.c` links directly against the
-compiler sources (`#include "internal.h"`, like `src/fuzzing.c`), builds with
+compiler sources (`#include "lang.h"`, like `src/cccc/fuzzing.c`), builds with
 the same flags as the main binary, and `return 0`s on success (not the guest
 exit-code-42 convention). They are chained `&&` in one command, so the first
 failure stops the run. The `test` target runs them too; to run only them:
 
 ```bash
-./cccc --build build.c --build-target=host_tests
+./cccc build build.c --target=host_tests
 ```
 
 `test_doc_attr_namespaces.c` checks every `[[ns::name]]` in `docs/`,
@@ -199,7 +198,7 @@ block.
 ## Fuzz replay
 
 ```bash
-./cccc --build build.c --build-target=fuzz_replay
+./cccc build build.c --target=fuzz_replay
 ```
 
 Runs `tools/fuzz_replay.py --binary PATH`, compiling every
@@ -208,13 +207,13 @@ Runs `tools/fuzz_replay.py --binary PATH`, compiling every
 ## Native-backend serializer tests
 
 The serializer that reconstructs a runtime translation unit only runs under
-`-m`/`-c=generated`/`-c=native`, so suites run through the VM never touch it.
+`--emit=expanded`/`--emit=lowered`/a native build, so suites run through the VM never touch it.
 Three kinds of loose test cover it:
 
 | Kind | Where | How |
 |---|---|---|
-| Round trip | `tests/test_native_*.c`, most `test_serialize_*.c` | plain exit-42 programs; the VM pass and the `-c=native` pass of `test_native_loose` both run them |
-| Output shape | `tests/test_serialize_*_m.c` | `CCCC_FLAGS: -m` (or `-c=generated -o /dev/stdout`) with `CCCC_EXPECT_STDOUT`/`CCCC_REJECT_STDOUT` on the text |
+| Round trip | `tests/test_native_*.c`, most `test_serialize_*.c` | plain exit-42 programs; the VM pass and the native pass of `test_native_loose` both run them |
+| Output shape | `tests/test_serialize_*_m.c` | `CCCC_FLAGS: --emit=expanded` (or `--emit=lowered -o /dev/stdout`) with `CCCC_EXPECT_STDOUT`/`CCCC_REJECT_STDOUT` on the text |
 | Multi-step | `tests/smoke/*.sh` | one script per scenario, run by `test_smoke` |
 
 Helper sources shared by several tests (headers, extra translation units)
@@ -240,8 +239,8 @@ sourced declarations must not get a serialized prototype (the replayed
 and helpers (`expect_exit`, `expect_fail`, `logging_wrapper`, `find_family`).
 The scripts cover what one `testcheck` run cannot: the argv handed to the host
 compiler through a `CCCC_NATIVE_CC` wrapper, artifacts written or refused by
-`--test-run`/`--testing`, default output names (`a.out`, `a.gen.c`), linking
-`-c=generated` output, and the width-0 bit-field layout guard against a real
+`--testing`, default output names (`a.out`, `a.gen.c`), linking
+`--emit=lowered` output, and the width-0 bit-field layout guard against a real
 clang and gcc. `find_family` skips a compiler that cannot build a program that
 includes `<stdio.h>`, such as a Homebrew llvm clang with no matching SDK.
 
@@ -249,5 +248,4 @@ includes `<stdio.h>`, such as a Homebrew llvm clang with no matching SDK.
 
 | Page | Covers |
 |---|---|
-| [selfhosting.md](selfhosting.md) | The self-hosting gate |
 | [ci.md](ci.md) | Per-architecture workflows and continuous integration |

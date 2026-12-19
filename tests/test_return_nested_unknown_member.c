@@ -2,6 +2,7 @@
 // CCCC_FLAGS: --testing
 // CCCC_EXPECT_STDERR: 'struct In' has no member named 'zz'
 
+#include <cccc/testing.h>
 struct In {
     int a;
 };

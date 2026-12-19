@@ -2,7 +2,7 @@
 // pins that the narrowing store-through-restrict shape below still computes
 // correct results through the ordinary codegen path.
 // Historical context:
-// Ticket #757: the restrict-value cache's write-through path
+// the restrict-value cache's write-through path
 // (restrict_cache_handle_store, src/codegen.c) fully replaced the cached
 // slot's contents and normalized to the *param's* declared pointee type,
 // with no notion of a partial-width store. A store through a

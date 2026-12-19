@@ -1,9 +1,9 @@
 // CCCC_NATIVE_SKIP: VM-only safety check
-// EXPECT_RUNTIME_ERROR CCCC_FLAGS: --type-checks
+// EXPECT_RUNTIME_ERROR CCCC_FLAGS: --safety=types
 // The VM has no bytecode optimiser (and no indexed-load fusion or
 // restrict-value cache) any more, so every deref takes the checked path.
-// This verifies a --type-checks build catches type confusion through a
-// repeated restrict-pointer deref -- the shape #654's fusion bypass used to
+// This verifies a --safety=types build catches type confusion through a
+// repeated restrict-pointer deref -- the shape a fusion bypass used to
 // slip through -- via the ordinary CHKT3 emission.
 #include <stdlib.h>
 

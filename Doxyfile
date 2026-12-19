@@ -1,12 +1,11 @@
 # Doxyfile for CCCC's public API headers.
 #
 # Scope is intentionally narrow: only the public headers under include/cccc/
-# (--build, --testing, the reflection/macro FFI, and the kernel/OpenCL model),
-# include/omp.h, and the front page in docs/doxygen/mainpage.dox. The rest of include/ is
+# (--build, --testing and the reflection/macro FFI) and the front page in docs/doxygen/mainpage.dox. The rest of include/ is
 # ~90 libc/POSIX polyfill headers that must not be swept into this
 # documentation.
 #
-# Run via `./cccc --build build.c --build-target=docs` (see build.c's `docs`
+# Run via `./cccc build build.c docs` (see build.c's `docs`
 # target) or directly with `doxygen Doxyfile` from the repo root. Output is
 # gitignored (build/docs/) and never committed -- see docs/install.md for the
 # build-target writeup.
@@ -17,9 +16,13 @@ PROJECT_BRIEF            = "C bytecode compiler + VM interpreter"
 INPUT                   = include/cccc/building.h \
                            include/cccc/reflection.h \
                            include/cccc/testing.h \
-                           include/cccc/kernel.h \
-                           include/cccc/opencl.h \
-                           include/omp.h \
+                           include/cccc/comptime/handles.h \
+                           include/cccc/comptime/tokens.h \
+                           include/cccc/comptime/diag.h \
+                           include/cccc/comptime/types.h \
+                           include/cccc/comptime/ast.h \
+                           include/cccc/comptime/gen.h \
+                           include/cccc/comptime/macro.h \
                            docs/doxygen/mainpage.dox
 
 OUTPUT_DIRECTORY        = build/docs

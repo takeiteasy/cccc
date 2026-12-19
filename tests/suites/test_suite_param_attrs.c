@@ -1,12 +1,14 @@
 // CCCC_FLAGS: --testing
 // Suite: custom comptime attributes on function parameters.
 
-#include <cccc/derive.h>
+#include <cccc/testing.h>
+#pragma cccc comptime include <cccc/reflection.h>
 #include <string.h>
 
 // A parameter handler sees its parameter, position and function type.
-@comptime(attribute("track")) void track_param(AttrTarget *target, ...) {
-    if (GetAttrTargetKind(target) != ATTR_TARGET_PARAM)
+[[cccc::comptime(attribute("track"))]] void track_param(AttrTarget *target,
+                                                        ...) {
+    if (AttrTargetKind(target) != ATTR_TARGET_PARAM)
         MacroErrorAt(0, "track expected a parameter target");
     Type *fn = AttrTargetOwner(target);
     int   i  = AttrTargetParamIndex(target);
@@ -19,7 +21,7 @@
 }
 
 // A function-level handler reads the parameter attributes.
-@comptime(attribute("describe")) void describe_fn(AttrTarget *target) {
+[[cccc::comptime(attribute("describe"))]] void describe_fn(AttrTarget *target) {
     Type *ty  = AttrTargetType(target);
     int   sum = 0, tracked = 0, uses = 0;
     for (int i = 0; i < TypeParamCount(ty); i++) {
@@ -36,20 +38,23 @@
     strcat(fname, AttrTargetName(target));
     Obj *fn = MakeFunction(fname, GetType("int"));
     WithFn(fn) {
-        FunctionSetBody(
+        FnSetBody(
             fn, MakeReturn(MakeIntLiteral(sum * 10000 + tracked * 100 + uses)));
     }
     PublishNode(fn);
 }
 
-@comptime(attribute("weight")) void weight_param(AttrTarget *target, Node *w) {
+[[cccc::comptime(attribute("weight"))]] void weight_param(AttrTarget *target,
+                                                          Node       *w) {
     if (!StringLiteralValue(w)[0])
         MacroErrorAt(0, "weight must be non-empty");
 }
 
 // Prefix and suffix positions, and an array parameter adjusted to a pointer.
-@describe int mixed(int a @weight("xxx") @track, @track int b, int c[] @track,
-                    int d) {
+@describe int mixed(int a @weight("xxx")
+                                    @track,
+                                    @track int b,
+                                    int c[] @track, int d) {
     return a + b + c[0] + d;
 }
 
@@ -94,7 +99,7 @@ void test_declarations_accumulate_attributes(void) {
 }
 
 // A suffix attribute does not leak onto a sibling parameter.
-@comptime(attribute("probe")) void probe_fn(AttrTarget *target) {
+[[cccc::comptime(attribute("probe"))]] void probe_fn(AttrTarget *target) {
     Type *ty = AttrTargetType(target);
     if (!ParamHasAttr(TypeParamAt(ty, 0), "weight"))
         MacroErrorAt(0, "a lost its attribute");
@@ -103,7 +108,8 @@ void test_declarations_accumulate_attributes(void) {
         MacroErrorAt(0, "attribute leaked onto a sibling parameter");
 }
 
-@probe int probed(int a @weight("xx"), int b, int c) {
+@probe int probed(int a @weight("xx"), int b,
+                                  int c) {
     return a + b + c;
 }
 
@@ -113,7 +119,8 @@ void test_attribute_stays_on_parameter(void) {
 }
 
 // Name-based queries find the first use; iteration sees every use.
-@comptime(attribute("check_repeat")) void check_repeat(AttrTarget *target) {
+[[cccc::comptime(attribute("check_repeat"))]] void
+check_repeat(AttrTarget *target) {
     Type *p = TypeParamAt(AttrTargetType(target), 0);
     if (ParamAttrCount(p) != 3)
         MacroErrorAt(0, "expected three uses");
@@ -129,47 +136,14 @@ void test_attribute_stays_on_parameter(void) {
         MacroErrorAt(0, "out of range should be NULL");
 }
 
-@check_repeat int repeated(int v @weight("first") @track @weight("last")) {
+@check_repeat int repeated(int v
+                                           @weight("first")
+                                           @track
+                                           @weight("last")) {
     return v;
 }
 
 [[cccc::test]]
 void test_repeated_attribute(void) {
     AssertEq(repeated(7), 7);
-}
-
-// @default on trailing parameters, read back through reflection.
-@comptime(attribute("defaults")) void defaults_fn(AttrTarget *target) {
-    Type *ty = AttrTargetType(target);
-    int   n  = 0;
-    for (int i = 0; i < TypeParamCount(ty); i++)
-        if (ParamHasAttr(TypeParamAt(ty, i), "default") &&
-            ParamAttrArgCount(TypeParamAt(ty, i), "default") == 1)
-            n++;
-    char fname[128];
-    strcpy(fname, "defaults_");
-    strcat(fname, AttrTargetName(target));
-    Obj *fn = MakeFunction(fname, GetType("int"));
-    WithFn(fn) {
-        FunctionSetBody(fn, MakeReturn(MakeIntLiteral(n)));
-    }
-    PublishNode(fn);
-}
-
-int area(int w @ default(80), int h @ default(24));
-
-@defaults int area(int w, int h) {
-    return w * h;
-}
-
-@defaults int offset(int base, int by @ default(2)) {
-    return base + by;
-}
-
-[[cccc::test]]
-void test_default_attribute_on_parameters(void) {
-    AssertEq(area(6, 7), 42);
-    AssertEq(defaults_area(), 2);
-    AssertEq(offset(40, 2), 42);
-    AssertEq(defaults_offset(), 1);
 }

@@ -1,5 +1,5 @@
 # A signal sent to the build driver alone (not its process group) reaches the
-# children it forked: the per-target children under --build-jobs, the compiler
+# children it forked: the per-target children under -j, the compiler
 # children of the compile pool and the serial path's compiler.
 . "$(dirname "$0")/lib.sh"
 
@@ -31,15 +31,16 @@ gone() {
 
 # Two independent steps, so each runs in a target child of its own.
 cat >targets.c <<EOS
-[[cccc::build]]
-int build_main(Builder *ctx) {
+#include <cccc/building.h>
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     RunCustom(ctx, "a", "sh -c 'echo \$\$ > $TMP/a.pid; exec sleep 600'");
     RunCustom(ctx, "b", "sh -c 'echo \$\$ > $TMP/b.pid; exec sleep 600'");
     return BuildDefault(ctx);
 }
 EOS
 
-"$CCCC" --build targets.c --build-jobs=2 </dev/null >drv.txt 2>&1 &
+"$CCCC" build targets.c -j2 </dev/null >drv.txt 2>&1 &
 driver=$!
 PIDS=$driver
 await '[ -s "$TMP/a.pid" ] && [ -s "$TMP/b.pid" ]' || {
@@ -62,8 +63,9 @@ chmod +x slowcc
 echo 'int a(void) { return 1; }' >a.c
 echo 'int b(void) { return 2; }' >b.c
 cat >compile.c <<EOS
-[[cccc::build]]
-int build_main(Builder *ctx) {
+#include <cccc/building.h>
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *t = StaticLib(ctx, "lib");
     AddSource(t, "a.c");
     AddSource(t, "b.c");
@@ -71,7 +73,7 @@ int build_main(Builder *ctx) {
 }
 EOS
 
-CCCC_BUILD_CC="$TMP/slowcc" "$CCCC" --build compile.c --build-jobs=2 \
+CCCC_BUILD_CC="$TMP/slowcc" "$CCCC" build compile.c -j2 \
     </dev/null >drv2.txt 2>&1 &
 driver=$!
 PIDS=$driver
@@ -88,7 +90,7 @@ wait "$driver" 2>/dev/null
 
 # The serial path: one compiler at a time.
 rm -f cc.pids
-CCCC_BUILD_CC="$TMP/slowcc" "$CCCC" --build compile.c --build-jobs=1 \
+CCCC_BUILD_CC="$TMP/slowcc" "$CCCC" build compile.c -j1 \
     </dev/null >drv3.txt 2>&1 &
 driver=$!
 PIDS=$driver

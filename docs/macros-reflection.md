@@ -13,16 +13,17 @@ inside comptime code.
 Macros can inspect types and global symbols that are visible at the macro
 execution point.
 
-### `^^identifier` — Compile-Time Reflect Operator
+### `__cccc_reflect(identifier)` — Compile-Time Reflect Operator
 
-The `^^identifier` expression resolves a name to a compile-time pointer at
-parse time:
+The `__cccc_reflect(identifier)` expression, also written `^^identifier`
+([macros-operators.md](macros-operators.md#built-in-operators)), resolves a name to a
+compile-time pointer at parse time:
 
 | Expression | Result type | Resolves to |
 |------------|-------------|-------------|
-| `^^TypeName` | `Type *` | The `Type *` for a typedef alias or struct/union/enum tag |
-| `^^varname` | `Obj *` | The `Obj *` for a global variable |
-| `^^fnname` | `Obj *` | The `Obj *` for a function |
+| `__cccc_reflect(TypeName)` | `Type *` | The `Type *` for a typedef alias or struct/union/enum tag |
+| `__cccc_reflect(varname)` | `Obj *` | The `Obj *` for a global variable |
+| `__cccc_reflect(fnname)` | `Obj *` | The `Obj *` for a function |
 
 The name must be visible in the current scope; an unknown name is a
 compile-time error.
@@ -36,31 +37,32 @@ int counter = 0;
 
 [[cccc::comptime]]
 Node *reflect_type_kind(void) {
-    Type *ty = ^^Point;                      // Type* for Point
-    return MakeIntLiteral(GetTypeKind(ty));  // TK_STRUCT
+    Type *ty = __cccc_reflect(Point);                      // Type* for Point
+    return MakeIntLiteral(TypeKind(ty));  // TK_STRUCT
 }
 
 [[cccc::comptime]]
 Node *reflect_var(void) {
-    Obj *obj = ^^counter;                    // Obj* for counter
+    Obj *obj = __cccc_reflect(counter);                    // Obj* for counter
     return MakeIntLiteral(obj ? 1 : 0);
 }
 ```
 
-`^^SomeType` can also be used directly as a call argument to a comptime inline
+`__cccc_reflect(SomeType)` can also be used directly as a call argument to a comptime inline
 macro, avoiding an intermediate variable:
 
 ```c
 [[cccc::comptime]]
 Node *describe(Type *ty) {
-    return MakeIntLiteral(GetTypeKind(ty));
+    return MakeIntLiteral(TypeKind(ty));
 }
 
 // At the call site:
-int kind = describe(^^Point);
+int kind = describe(__cccc_reflect(Point));
 ```
 
 ```c
+#include <cccc/reflection.h>
 typedef enum { RED, GREEN, BLUE } Color;
 
 [[cccc::comptime]]
@@ -97,6 +99,9 @@ It is the right call when the result feeds straight into
 error rather than a `NULL` that silently corrupts the generated declaration.
 Use `FindType(name)` or `TypeExists(name)` to probe for a type that may not
 exist.
+
+All three accept a tag with its keyword. `"struct Pair"`, `"union Value"` and
+`"enum Color"` match only a tag of that kind, never a typedef.
 
 For call-site macro expansion, `MakeVarRef(name)` and `FindType(name)`
 use the lexical scope where the macro call appears, including nested block

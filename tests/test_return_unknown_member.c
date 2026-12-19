@@ -2,6 +2,7 @@
 // CCCC_FLAGS: --testing
 // CCCC_EXPECT_STDERR: 'Pt' has no member named 'nope'
 
+#include <cccc/testing.h>
 typedef struct {
     int x;
 } Pt;

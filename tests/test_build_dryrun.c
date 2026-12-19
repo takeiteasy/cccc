@@ -1,13 +1,14 @@
-// CCCC_FLAGS: --build --build-dry-run
+// CCCC_FLAGS: build --dry-run
 // CCCC_EXPECT_STDOUT: build succeeded \(3 targets, 0 errors\)
 //
-// Smoke test for --build mode: declares a static lib, a dynamic lib, and an
+// Smoke test for cccc build mode: declares a static lib, a dynamic lib, and an
 // executable linking both, then dry-runs the host runner (prints the toolchain
 // command lines without spawning cc/ar/ld). Exercises topo-sort, all three
 // target kinds, dependency linking and define forwarding deterministically.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+#include <cccc/building.h>
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *core = StaticLib(ctx, "core");
     AddSource(core, "src/lib/sum.c");
     AddInclude(core, "include");
@@ -17,7 +18,7 @@ int build_main(Builder *ctx) {
     AddInclude(greet, "include");
 
     BuildTarget *app = Executable(ctx, "app");
-    AddSource(app, "src/main.c");
+    AddSource(app, "src/cccc/main.c");
     AddInclude(app, "include");
     AddDefine(app, "GREET_DEFAULT", "\"world\"");
     LinkWith(app, core);

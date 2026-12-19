@@ -1,47 +1,35 @@
-# Bounds Checks
+# Bounds and Pointer Checks
 
-`--bounds-checks` traps out-of-bounds array accesses, and `--pointer-sanitizer` turns on the main pointer checks together.
+Accesses past an object, misaligned accesses and pointer arithmetic that leaves its object.
 
-## `--bounds-checks`
+## Bounds
+
+`--safety=bounds` checks array indexing and pointer arithmetic against the size of the object.
+
+| Object | Checked |
+|---|---|
+| Heap block | `p + n` and `*p` against the block, through interior pointers; one past the end may be formed but not read |
+| Array with a fixed size (local, global, member) | The index against the array's size |
 
 ```c
-int main() {
-    char *arr = (char *)malloc(10);
-    char c = arr[10];   // out of bounds
-    return c;
-}
+int a[4];
+for (int i = 0; i <= 4; i++)
+    a[i] = i;      // ARRAY BOUNDS ERROR at i == 4
 ```
 
+A NULL dereference is also reported.
+
+## Alignment
+
+`--safety=alignment` traps a load or store through an address that is not a multiple of the type's alignment, such as a cast of `char *` to `int *` at an odd offset.
+
+## Provenance
+
+`--safety=provenance` records the object a pointer to a whole object points at (`&a`), and `--safety=arith` checks that arithmetic on that pointer stays inside the object. One past the end is allowed.
+
+```c
+int a[4];
+int *p = (int *)&a;
+int *q = p + 4;    // one past the end: fine
+p = p + 5;         // INVALID POINTER ARITHMETIC
 ```
-$ ./cccc --bounds-checks test_bounds.c
-
-========== ARRAY BOUNDS ERROR ==========
-Pointer is outside allocated region
-Address:       0x8c564003a
-Base:          0x8c5640030
-Offset:        10 bytes
-Requested size: 10 bytes
-Allocated size: 16 bytes (rounded)
-Allocated at PC offset: 11
-Current PC:    0x8c5400140 (offset: 40)
-=========================================
-```
-
-| Behaviour | Detail |
-|---|---|
-| Bound | Heap allocations, using the usable (aligned) size |
-| Forming a pointer | `p + n` may form a one-past-the-end pointer, which is legal C |
-| Dereferencing | The address actually read or written is checked at every load, store, struct or union copy, vector access and atomic operation, so `a[size]` traps |
-| Interior pointers | `p = q + k` resolves to its containing allocation; `p[-1]` is fine while it stays inside |
-| Pointer difference (`&a - &b`) | Never checked |
-| Fixed-size arrays | `buf[k]`, `m[i][j]`, `s.arr[k]` over a local or global array are checked at compile time, including a nonexistent row (`m[rows][0]`). `&a[size]` and `a + size` are allowed |
-| Not checked | An array reached through a pointer or passed as a parameter, and a struct's trailing array (`char data[1]`, treated as flexible) |
-| Stack and global arrays through a pointer | No bound to check against; use [checked pointers](safety-checked-pointers.md) |
-
-Under `-2` and `-3` a scalar heap access does two allocation lookups (formation and dereference) instead of one.[^ops]
-
-## `--pointer-sanitizer`
-
-Enables `--bounds-checks`, `--uaf-detection` and `--type-checks` together. Recommended for development and testing.
-
-[^ops]: Formation uses `CHKB`/`CHKBN`; dereference uses `CHKD`, also emitted ahead of the atomic opcodes (`ALDR`, `ASTR`, `AXCHG`, `ACAS`, the last with two for the object and `expected` pointers). Internals: [safety-impl.md](safety-impl.md#bounds-checks).

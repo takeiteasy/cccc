@@ -1,19 +1,13 @@
-/* ccccl_lower.c — form tree -> tree IR (ccccl_ir.h): definitions.
- *
- * Pure C. Compiled twice: once by plain `cc` (linked into the example
- * binaries), once inside the cccc comptime VM via src/ccccl_comptime.c's
- * `#include @comptime "ccccl_lower.h"` + on-demand body forwarding. See
- * ccccl_lower.h's file comment for the language surface and scoping model.
- */
 #include "ccccl_lower.h"
 
 #include <stdio.h>
 #include <string.h>
 
-static void ccccl_lower_error(CccclPlan *p, const char *what) {
+static void ccccl_lower_error(CccclPlan *p, CccclForm *at, const char *what) {
     if (!p->has_error) {
         snprintf(p->error, sizeof(p->error), "%s", what);
         p->has_error = 1;
+        p->error_pos = at ? at->pos : 0;
     }
 }
 
@@ -89,13 +83,14 @@ static void ccccl_mangle(const char *lisp_name, char *out, int out_cap) {
     out[oi] = '\0';
 }
 
-static int ccccl_intern_sym(CccclPlan *p, const char *name) {
+static int ccccl_intern_sym(CccclPlan *p, CccclForm *at) {
+    const char *name = at->atom;
     int i;
     for (i = 0; i < p->sym_count; i++)
         if (strcmp(p->syms[i].text, name) == 0)
             return i;
     if (p->sym_count >= CL_MAX_SYMS) {
-        ccccl_lower_error(p, "symbol table exhausted");
+        ccccl_lower_error(p, at, "symbol table exhausted");
         return 0;
     }
     {
@@ -108,17 +103,17 @@ static int ccccl_intern_sym(CccclPlan *p, const char *name) {
 static int ccccl_find_fn(CccclPlan *p, const char *lisp_name) {
     int i;
     for (i = 0; i < p->fn_count; i++)
-        if (!p->fns[i].is_lambda && !p->fns[i].is_toplevel_body &&
+        if (!p->fns[i].is_lambda &&
             strcmp(p->fns[i].lisp_name, lisp_name) == 0)
             return i;
     return -1;
 }
 
-static CccclPlanFn *ccccl_new_fn(CccclPlan *p, const char *lisp_name,
-                                 int is_lambda) {
+static CccclPlanFn *ccccl_new_fn(CccclPlan *p, CccclForm *at,
+                                 const char *lisp_name, int is_lambda) {
     CccclPlanFn *fn;
     if (p->fn_count >= CL_MAX_FNS) {
-        ccccl_lower_error(p, "function table exhausted");
+        ccccl_lower_error(p, at, "function table exhausted");
         return &p->fns[0];
     }
     fn                     = &p->fns[p->fn_count++];
@@ -128,7 +123,6 @@ static CccclPlanFn *ccccl_new_fn(CccclPlan *p, const char *lisp_name,
     fn->body               = -1;
     fn->is_lambda          = is_lambda;
     fn->needs_thunk        = 0;
-    fn->is_toplevel_body   = 0;
     if (lisp_name) {
         strncpy(fn->lisp_name, lisp_name, sizeof(fn->lisp_name) - 1);
         ccccl_mangle(lisp_name, fn->c_name, (int)sizeof(fn->c_name));
@@ -190,7 +184,7 @@ typedef struct Scope {
  * read at the closure's creation site. This is what makes an arbitrarily
  * (lexically) nested LAMBDA capture a grandparent's variable: each
  * intermediate scope gets its own capture binding, transitively, purely as
- * a side effect of this recursion -- see README.md's "Closures" section. */
+ * a side effect of this recursion. */
 static int resolve_symbol(CccclPlan *p, Scope *sc, const char *name) {
     int i;
     for (i = sc->active_len - 1; i >= 0; i--) {
@@ -219,7 +213,7 @@ static int resolve_symbol(CccclPlan *p, Scope *sc, const char *name) {
 static int ccccl_new_expr(CccclPlan *p, CccclExprKind kind) {
     CccclExpr *e;
     if (p->expr_count >= CL_MAX_EXPRS) {
-        ccccl_lower_error(p, "expression arena exhausted");
+        ccccl_lower_error(p, NULL, "expression arena exhausted");
         return 0;
     }
     e       = &p->exprs[p->expr_count];
@@ -252,7 +246,7 @@ static int ccccl_lower_quote(CccclPlan *p, CccclForm *form) {
             return ccccl_new_expr(p, CK_T);
         {
             int idx         = ccccl_new_expr(p, CK_QUOTE_ATOM);
-            p->exprs[idx].a = ccccl_intern_sym(p, form->atom);
+            p->exprs[idx].a = ccccl_intern_sym(p, form);
             return idx;
         }
     }
@@ -271,16 +265,45 @@ static int ccccl_form_is_atom(CccclForm *f, const char *text) {
     return f->kind == CL_FORM_ATOM && strcmp(f->atom, text) == 0;
 }
 
+/* A name a binding can introduce: not NIL, T or the reader's dot. */
+static int ccccl_form_is_symbol(CccclForm *f) {
+    return f->kind == CL_FORM_ATOM && strcmp(f->atom, "NIL") != 0 &&
+           strcmp(f->atom, "T") != 0 && strcmp(f->atom, ".") != 0;
+}
+
+/* Where to report `f`: the reader shares one position-less `()`, so it is
+ * reported at the enclosing form instead. */
+static CccclForm *ccccl_site(CccclForm *f, CccclForm *enclosing) {
+    return f->pos == 0 && ccccl_form_is_atom(f, "NIL") ? enclosing : f;
+}
+
+/* Elements in a proper list, or -1 for a dotted tail. */
+static int ccccl_list_len(CccclForm *f) {
+    int n = 0;
+    for (; f && f->kind == CL_FORM_PAIR; f = f->cdr)
+        n++;
+    return !f || ccccl_form_is_atom(f, "NIL") ? n : -1;
+}
+
+static int ccccl_check_args(CccclPlan *p, CccclForm *e, CccclForm *rest, int n,
+                            const char *name) {
+    char buf[64];
+    if (ccccl_list_len(rest) == n)
+        return 1;
+    snprintf(buf, sizeof(buf), "%s takes %d argument%s", name, n,
+             n == 1 ? "" : "s");
+    ccccl_lower_error(p, e, buf);
+    return 0;
+}
+
 int ccccl_form_is_define(CccclForm *form) {
     return form->kind == CL_FORM_PAIR &&
            ccccl_form_is_atom(form->car, "DEFINE");
 }
 
-/* Lowers a LAMBDA/LABEL form's params+body into `fn` (already created by
- * the caller via ccccl_new_fn), linked into the scope chain via `parent`.
- * `label_name`, if non-NULL, additionally binds that name to the closure
- * itself inside its own body (see README.md's "LABEL" section and
- * ccccl_rt.h's ccccl_capture_set). */
+/* Lowers a LAMBDA/LABEL's params and body into `fn`, linked into the scope
+ * chain via `parent`. `label_name`, if non-NULL, also binds that name to the
+ * closure inside its own body. */
 static void ccccl_lower_fn_body(CccclPlan *p, CccclPlanFn *fn, Scope *parent,
                                 CccclForm *params, CccclForm *body,
                                 const char *label_name) {
@@ -291,6 +314,17 @@ static void ccccl_lower_fn_body(CccclPlan *p, CccclPlanFn *fn, Scope *parent,
 
     {
         CccclForm *cur = params;
+        if (ccccl_list_len(params) < 0) {
+            ccccl_lower_error(p, params, "parameters must be a list");
+            return;
+        }
+        for (; cur->kind == CL_FORM_PAIR; cur = cur->cdr)
+            if (!ccccl_form_is_symbol(cur->car)) {
+                ccccl_lower_error(p, ccccl_site(cur->car, cur),
+                                  "parameter must be a symbol");
+                return;
+            }
+        cur = params;
         while (cur->kind == CL_FORM_PAIR) {
             int idx = ccccl_add_binding(fn, cur->car->atom, BIND_PARAM);
             sc.active[sc.active_len++] = idx;
@@ -312,7 +346,7 @@ static int ccccl_lower_args(CccclPlan *p, Scope *sc, CccclForm *args,
     CccclForm *cur = args;
     while (cur->kind == CL_FORM_PAIR) {
         if (n >= CL_MAX_CHILDREN) {
-            ccccl_lower_error(p, "too many arguments");
+            ccccl_lower_error(p, cur, "too many arguments");
             return n;
         }
         out_children[n++] = ccccl_lower_expr(p, sc, cur->car, 0);
@@ -361,7 +395,7 @@ static int ccccl_lower_expr(CccclPlan *p, Scope *sc, CccclForm *e,
         {
             char buf[128];
             snprintf(buf, sizeof(buf), "unbound variable: %s", e->atom);
-            ccccl_lower_error(p, buf);
+            ccccl_lower_error(p, e, buf);
         }
         return 0;
     }
@@ -376,22 +410,31 @@ static int ccccl_lower_expr(CccclPlan *p, Scope *sc, CccclForm *e,
 
 #define UNARY(NAME, KIND)                                                      \
     if (strcmp(head->atom, NAME) == 0) {                                       \
-        int idx         = ccccl_new_expr(p, KIND);                             \
+        int idx;                                                               \
+        if (!ccccl_check_args(p, e, rest, 1, NAME))                            \
+            return 0;                                                          \
+        idx             = ccccl_new_expr(p, KIND);                             \
         p->exprs[idx].a = ccccl_lower_expr(p, sc, rest->car, 0);               \
         return idx;                                                            \
     }
 #define BINARY(NAME, KIND)                                                     \
     if (strcmp(head->atom, NAME) == 0) {                                       \
-        int a           = ccccl_lower_expr(p, sc, rest->car, 0);               \
-        int b           = ccccl_lower_expr(p, sc, rest->cdr->car, 0);          \
-        int idx         = ccccl_new_expr(p, KIND);                             \
+        int a, b, idx;                                                         \
+        if (!ccccl_check_args(p, e, rest, 2, NAME))                            \
+            return 0;                                                          \
+        a               = ccccl_lower_expr(p, sc, rest->car, 0);               \
+        b               = ccccl_lower_expr(p, sc, rest->cdr->car, 0);          \
+        idx             = ccccl_new_expr(p, KIND);                             \
         p->exprs[idx].a = a;                                                   \
         p->exprs[idx].b = b;                                                   \
         return idx;                                                            \
     }
 
-        if (strcmp(head->atom, "QUOTE") == 0)
+        if (strcmp(head->atom, "QUOTE") == 0) {
+            if (!ccccl_check_args(p, e, rest, 1, "QUOTE"))
+                return 0;
             return ccccl_lower_quote(p, rest->car);
+        }
 
         UNARY("CAR", CK_CAR)
         UNARY("CDR", CK_CDR)
@@ -410,8 +453,11 @@ static int ccccl_lower_expr(CccclPlan *p, Scope *sc, CccclForm *e,
 #undef BINARY
 
         if (strcmp(head->atom, "IF") == 0) {
-            int idx = ccccl_new_expr(p, CK_IF);
+            int idx;
             int cond_e, then_e, else_e;
+            if (!ccccl_check_args(p, e, rest, 3, "IF"))
+                return 0;
+            idx    = ccccl_new_expr(p, CK_IF);
             cond_e = ccccl_lower_expr(p, sc, rest->car, 0);
             then_e = ccccl_lower_expr(p, sc, rest->cdr->car, is_tail);
             else_e = ccccl_lower_expr(p, sc, rest->cdr->cdr->car, is_tail);
@@ -428,8 +474,13 @@ static int ccccl_lower_expr(CccclPlan *p, Scope *sc, CccclForm *e,
             while (clause->kind == CL_FORM_PAIR) {
                 CccclForm *pair = clause->car;
                 int        pred_e, val_e;
+                if (ccccl_list_len(pair) != 2) {
+                    ccccl_lower_error(p, ccccl_site(pair, clause),
+                                      "COND clause must be (test value)");
+                    return idx;
+                }
                 if (n + 2 > CL_MAX_CHILDREN) {
-                    ccccl_lower_error(p, "too many COND clauses");
+                    ccccl_lower_error(p, clause, "too many COND clauses");
                     return idx;
                 }
                 pred_e = ccccl_lower_expr(p, sc, pair->car, 0);
@@ -443,11 +494,23 @@ static int ccccl_lower_expr(CccclPlan *p, Scope *sc, CccclForm *e,
         }
 
         if (strcmp(head->atom, "LET") == 0) {
-            CccclForm *bindings = rest->car;
-            CccclForm *body     = rest->cdr->car;
-            int        idx      = ccccl_new_expr(p, CK_LET);
+            CccclForm *bindings;
+            CccclForm *body;
+            int        idx;
             Scope      inner;
-            int        n     = 0;
+            int        n = 0;
+            if (!ccccl_check_args(p, e, rest, 2, "LET"))
+                return 0;
+            bindings = rest->car;
+            body     = rest->cdr->car;
+            if (ccccl_list_len(bindings) < 0 ||
+                (bindings->kind != CL_FORM_PAIR &&
+                 !ccccl_form_is_atom(bindings, "NIL"))) {
+                ccccl_lower_error(p, bindings,
+                                  "LET takes a list of (name init) bindings");
+                return 0;
+            }
+            idx      = ccccl_new_expr(p, CK_LET);
             inner.fn         = sc->fn;
             inner.parent     = sc->parent;
             inner.active_len = sc->active_len;
@@ -459,8 +522,13 @@ static int ccccl_lower_expr(CccclPlan *p, Scope *sc, CccclForm *e,
                     CccclForm *b = cur->car; /* (name init) */
                     int        init_e;
                     int        bidx;
+                    if (ccccl_list_len(b) != 2 || !ccccl_form_is_symbol(b->car)) {
+                        ccccl_lower_error(p, ccccl_site(b, cur),
+                                          "LET binding must be (name init)");
+                        return idx;
+                    }
                     if (n >= CL_MAX_CHILDREN) {
-                        ccccl_lower_error(p, "too many LET bindings");
+                        ccccl_lower_error(p, cur, "too many LET bindings");
                         return idx;
                     }
                     init_e = ccccl_lower_expr(p, sc, b->cdr->car, 0);
@@ -484,7 +552,7 @@ static int ccccl_lower_expr(CccclPlan *p, Scope *sc, CccclForm *e,
             int        n   = 0;
             while (cur->kind == CL_FORM_PAIR) {
                 if (n >= CL_MAX_CHILDREN) {
-                    ccccl_lower_error(p, "too many PROGN forms");
+                    ccccl_lower_error(p, cur, "too many PROGN forms");
                     return idx;
                 }
                 p->exprs[idx].children[n++] = ccccl_lower_expr(
@@ -496,10 +564,16 @@ static int ccccl_lower_expr(CccclPlan *p, Scope *sc, CccclForm *e,
         }
 
         if (strcmp(head->atom, "LAMBDA") == 0) {
-            CccclForm   *params = rest->car;
-            CccclForm   *body   = rest->cdr->car;
-            CccclPlanFn *lam    = ccccl_new_fn(p, NULL, 1);
-            int          lam_fi = (int)(lam - p->fns);
+            CccclForm   *params;
+            CccclForm   *body;
+            CccclPlanFn *lam;
+            int          lam_fi;
+            if (!ccccl_check_args(p, e, rest, 2, "LAMBDA"))
+                return 0;
+            params = rest->car;
+            body   = rest->cdr->car;
+            lam    = ccccl_new_fn(p, e, NULL, 1);
+            lam_fi = (int)(lam - p->fns);
             ccccl_lower_fn_body(p, lam, sc, params, body, NULL);
             {
                 int idx         = ccccl_new_expr(p, CK_LAMBDA);
@@ -508,13 +582,32 @@ static int ccccl_lower_expr(CccclPlan *p, Scope *sc, CccclForm *e,
             }
         }
         if (strcmp(head->atom, "LABEL") == 0) {
-            const char *label_name = rest->car->atom;
-            CccclForm  *lambda_form =
-                rest->cdr->car; /* (LAMBDA (params) body) */
-            CccclForm   *params = lambda_form->cdr->car;
-            CccclForm   *body   = lambda_form->cdr->cdr->car;
-            CccclPlanFn *lam    = ccccl_new_fn(p, NULL, 1);
-            int          lam_fi = (int)(lam - p->fns);
+            const char  *label_name;
+            CccclForm   *lambda_form;
+            CccclForm   *params;
+            CccclForm   *body;
+            CccclPlanFn *lam;
+            int          lam_fi;
+            if (!ccccl_check_args(p, e, rest, 2, "LABEL"))
+                return 0;
+            if (!ccccl_form_is_symbol(rest->car)) {
+                ccccl_lower_error(p, ccccl_site(rest->car, e),
+                                  "LABEL name must be a symbol");
+                return 0;
+            }
+            lambda_form = rest->cdr->car; /* (LAMBDA (params) body) */
+            if (lambda_form->kind != CL_FORM_PAIR ||
+                !ccccl_form_is_atom(lambda_form->car, "LAMBDA") ||
+                ccccl_list_len(lambda_form) != 3) {
+                ccccl_lower_error(p, ccccl_site(lambda_form, e),
+                                  "LABEL takes (LAMBDA (params) body)");
+                return 0;
+            }
+            label_name = rest->car->atom;
+            params     = lambda_form->cdr->car;
+            body       = lambda_form->cdr->cdr->car;
+            lam        = ccccl_new_fn(p, e, NULL, 1);
+            lam_fi     = (int)(lam - p->fns);
             ccccl_lower_fn_body(p, lam, sc, params, body, label_name);
             {
                 int idx         = ccccl_new_expr(p, CK_LAMBDA);
@@ -549,18 +642,8 @@ static int ccccl_lower_expr(CccclPlan *p, Scope *sc, CccclForm *e,
     }
 }
 
-/* Declares one toplevel `(define (f params...) body)` form: validates its
- * shape and creates its CccclPlanFn (so ccccl_find_fn resolves the name),
- * but does not lower its params/body yet. Split from lowering so
- * ccccl_compile can run this over every toplevel form first -- without
- * this, a body-lowering pass sees only the *earlier* defines' names via
- * ccccl_find_fn, so a forward reference (including true mutual recursion
- * between two defines) falls through to the generic runtime-apply path
- * instead of CL_OP_CALL_DIRECT.
- *
- * A toplevel form that is *not* a `(define ...)` is an executable form
- * (see ccccl_lower_toplevel_exprs) -- returns NULL without an error, and
- * ccccl_compile lowers it in a separate pass. */
+/* Lowering the bodies separately lets a define call a later one, mutual
+ * recursion included. */
 CccclPlanFn *ccccl_declare_toplevel(CccclPlan *p, CccclForm *form) {
     if (p->has_error)
         return NULL;
@@ -571,44 +654,22 @@ CccclPlanFn *ccccl_declare_toplevel(CccclPlan *p, CccclForm *form) {
         CccclForm *rest = form->cdr->kind == CL_FORM_PAIR ? form->cdr->cdr : 0;
         if (!sig || sig->kind != CL_FORM_PAIR ||
             sig->car->kind != CL_FORM_ATOM || !rest ||
-            rest->kind != CL_FORM_PAIR) {
+            ccccl_list_len(rest) != 1) {
             ccccl_lower_error(
-                p, "expected (define (name params...) body) at toplevel");
+                p, form, "expected (define (name params...) body) at toplevel");
             return NULL;
         }
         {
             const char *name = sig->car->atom;
             if (ccccl_find_fn(p, name) >= 0) {
-                ccccl_lower_error(p, "duplicate toplevel define");
+                ccccl_lower_error(p, form, "duplicate toplevel define");
                 return NULL;
             }
-            return ccccl_new_fn(p, name, 0);
+            return ccccl_new_fn(p, form, name, 0);
         }
     }
 }
 
-/* The one synthesized function that holds a "program"-mode file's toplevel
- * executable forms. `ccccl_new_fn` with a NULL name gives it a gensym'd
- * `ccccl_lambda_N` C name and marks it `is_lambda`; override both -- it is
- * emitted as `static LObj *ccccl_toplevel(void)` (a plain nullary function,
- * not the `(captures, args)` closure entry point; the generated `main()`
- * discards its return), and `is_toplevel_body` keeps ccccl_find_fn from
- * ever resolving a Lisp call to it. */
-CccclPlanFn *ccccl_new_toplevel_fn(CccclPlan *p) {
-    CccclPlanFn *fn = ccccl_new_fn(p, NULL, 0);
-    if (p->has_error)
-        return fn;
-    fn->is_lambda        = 0;
-    fn->is_toplevel_body = 1;
-    snprintf(fn->lisp_name, sizeof(fn->lisp_name), "<toplevel>");
-    snprintf(fn->c_name, sizeof(fn->c_name), "ccccl_toplevel");
-    return fn;
-}
-
-/* Lowers a toplevel define's params+body into the CccclPlanFn
- * ccccl_declare_toplevel already created for it. Must not call
- * ccccl_new_fn again -- it would reset fn's fields and orphan the declared
- * slot other defines may already reference by index. */
 void ccccl_lower_toplevel_body(CccclPlan *p, CccclForm *form, CccclPlanFn *fn) {
     if (p->has_error || !fn)
         return;
@@ -620,59 +681,3 @@ void ccccl_lower_toplevel_body(CccclPlan *p, CccclForm *form, CccclPlanFn *fn) {
     }
 }
 
-/* Folds `ex[0..n)` (n >= 1) into a CK_PROGN chain, packing
- * `CL_MAX_CHILDREN - 1` expression slots per node and reserving the last
- * slot for the nested continuation -- `(progn e0 .. e14 (progn e15 ..))` --
- * so order and the overall tail value are both preserved past
- * CL_MAX_CHILDREN forms. Built back to front so an earlier node can point
- * at an already-created later one. */
-static int ccccl_progn_chain(CccclPlan *p, int *ex, int n) {
-    int       tail  = -1;
-    const int chunk = CL_MAX_CHILDREN - 1;
-    int       start;
-    for (start = ((n - 1) / chunk) * chunk; start >= 0; start -= chunk) {
-        int idx = ccccl_new_expr(p, CK_PROGN);
-        int cnt = n - start;
-        int k;
-        if (cnt > chunk)
-            cnt = chunk;
-        for (k = 0; k < cnt; k++)
-            p->exprs[idx].children[k] = ex[start + k];
-        if (tail >= 0)
-            p->exprs[idx].children[cnt++] = tail;
-        p->exprs[idx].child_count = cnt;
-        tail                      = idx;
-    }
-    return tail;
-}
-
-/* "Program"-mode lowering: every toplevel form that is NOT a `(define ...)`
- * is an executable form, lowered here into the synthesized `ccccl_toplevel`
- * function (ccccl_new_toplevel_fn) as one CK_PROGN body, in file order. The
- * two-pass declare-then-lower in ccccl_compile means a `define` anywhere in
- * the file -- before or after -- is already visible to ccccl_find_fn, so an
- * executable form can call any of them. Forms are lowered with is_tail = 0:
- * nothing at toplevel is a self tail call. */
-void ccccl_lower_toplevel_exprs(CccclPlan *p, CccclPlanFn *fn,
-                                CccclForm **forms, int n) {
-    int   ex[64]; /* matches ccccl_read_file's own top-level form cap */
-    int   ne = 0, i;
-    Scope sc;
-    if (p->has_error || !fn)
-        return;
-    sc.fn         = fn;
-    sc.parent     = 0;
-    sc.active_len = 0;
-    for (i = 0; i < n; i++) {
-        if (ccccl_form_is_define(forms[i]))
-            continue;
-        if (ne >= (int)(sizeof(ex) / sizeof(ex[0]))) {
-            ccccl_lower_error(p, "too many toplevel forms");
-            return;
-        }
-        ex[ne++] = ccccl_lower_expr(p, &sc, forms[i], 0);
-        if (p->has_error)
-            return;
-    }
-    fn->body = (ne == 1) ? ex[0] : ccccl_progn_chain(p, ex, ne);
-}

@@ -1,5 +1,5 @@
 // CCCC_NATIVE_SKIP: VM-only safety check
-// EXPECT_RUNTIME_ERROR CCCC_FLAGS: --memory-tagging
+// EXPECT_RUNTIME_ERROR CCCC_FLAGS: --safety=tagging
 // Test basic temporal memory tagging - UAF with memory reuse.
 // A stale pointer carries the generation tag of the allocation it was taken
 // from; reading through it after the underlying block has been freed and
@@ -29,5 +29,5 @@ int main() {
     // generation 1 This should be caught as a temporal safety violation
     int value = *stale_ptr;
 
-    return value; // unreachable: --memory-tagging aborts on the read above
+    return value; // unreachable: --safety=tagging aborts on the read above
 }

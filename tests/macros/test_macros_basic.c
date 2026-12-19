@@ -2,6 +2,7 @@
 // A macro that returns a constant integer literal
 
 // Define a pragma macro that generates an integer literal
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *make_five(void) {
     return __builtin_ast_int_literal(5);

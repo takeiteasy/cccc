@@ -3,6 +3,7 @@
 // Fused FP multiply-add rounds twice, like the multiply and add it replaces.
 // The operands are chosen so a single-rounding fma gives a different answer.
 
+#include <cccc/testing.h>
 #include <math.h>
 
 volatile double fp_a, fp_b, fp_c, fp_d;

@@ -2,6 +2,7 @@
 // A macro that generates a simple function at compile time
 
 // Pragma macro that generates a function returning a constant
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *generate_const_func(Node *name_node, Node *value_node) {
 

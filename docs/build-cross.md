@@ -12,7 +12,7 @@ host.  They can be used independently or together.
 
 ```sh
 # Global: all targets get --target=aarch64-linux-gnu
-cccc --build build.c --build-triple=aarch64-linux-gnu
+cccc build build.c --triple=aarch64-linux-gnu
 
 # Or per-target from inside the script:
 SetTargetTriple(t, "aarch64-linux-gnu");
@@ -24,7 +24,7 @@ SetTargetTriple(t, "aarch64-linux-gnu");
 
 ```sh
 # Global: every target uses the prefixed compiler
-cccc --build build.c --build-cc=aarch64-linux-gnu-gcc
+cccc build build.c --cc=aarch64-linux-gnu-gcc
 
 # Or per-target from inside the script:
 SetToolchain(t, "aarch64-linux-gnu-gcc");
@@ -39,8 +39,8 @@ SetToolchain(t, "clang");
 SetTargetTriple(t, "aarch64-apple-macosx14.0");
 ```
 
-**Precedence** for CC binary: `SetToolchain(t, …)` > `--build-cc` > system CC.
-**Precedence** for triple: `SetTargetTriple(t, …)` > `--build-triple` (no triple = no `--target` flag).
+**Precedence** for CC binary: `SetToolchain(t, …)` > `--cc` > system CC.
+**Precedence** for triple: `SetTargetTriple(t, …)` > `--triple` (no triple = no `--target` flag).
 
 `SetToolchain` and `SetTargetTriple` apply to `Executable`/`StaticLib`/
 `DynamicLib` targets. To have a target compiled by `cccc` itself, use a
@@ -48,7 +48,7 @@ SetTargetTriple(t, "aarch64-apple-macosx14.0");
 `cccc` a host-`cc` command line it does not accept. `SetTargetTriple` is
 rejected on a `CcccExecutable` target.
 
-**`BuildTargetTriple(ctx)`** returns the global triple set by `--build-triple`,
+**`BuildTargetTriple(ctx)`** returns the global triple set by `--triple`,
 or `NULL` if none was passed.  Use it to conditionally add target-specific
 sources or defines:
 
@@ -58,5 +58,5 @@ if (triple && strstr(triple, "aarch64"))
     AddCFlag(t, "-march=armv8-a");
 ```
 
-> Cross-compilation tests use `--build-dry-run` to verify the correct flags
+> Cross-compilation tests use `--dry-run` to verify the correct flags
 > appear in output without requiring a cross-toolchain on the host.

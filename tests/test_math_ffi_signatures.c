@@ -1,4 +1,4 @@
-// Regression test for #777: several cc_register_cfunc/cc_register_cfunc_ex
+// several cc_register_cfunc/cc_register_cfunc_ex
 // calls in src/stdlib/math.c (and src/stdlib/stdlib.c, src/stdlib/wide.c)
 // had hand-typo'd num_args/returns_double/double_arg_mask for functions
 // with pointer out-params or float/int returns, silently producing

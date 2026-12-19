@@ -1,4 +1,5 @@
 // A function over an anonymous typedef round-trips under -c=native.
+#pragma cccc comptime include <cccc/reflection.h>
 typedef struct {
     int a;
     int b;
@@ -16,10 +17,9 @@ Pair mk_pair(Ctx *c) {
 [[cccc::comptime]]
 void generate_anon_typedef_wrapper_18(void) {
     Obj *fn = MakeFunction("wrap_pair_18", GetType("Pair"));
-    FunctionAddParam(fn, "c", MakePointer(GetType("Ctx")));
+    FnAddParam(fn, "c", MakePointer(GetType("Ctx")));
     WithFn(fn) {
-        FunctionSetBody(fn,
-                        Quote("return mk_pair($1);", MakeParamRef(fn, "c")));
+        FnSetBody(fn, Quote("return mk_pair($1);", MakeParamRef(fn, "c")));
     }
 }
 generate_anon_typedef_wrapper_18();

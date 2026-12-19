@@ -1,5 +1,5 @@
 // CCCC_NATIVE_SKIP: VM-only safety check
-// EXPECT_RUNTIME_ERROR CCCC_FLAGS: --dangling-pointers
+// EXPECT_RUNTIME_ERROR CCCC_FLAGS: --safety=dangling
 // A live array that covers a dead frame's escaped local must not hide a
 // dereference through the stale pointer: only accesses rooted at the array
 // itself skip the dangling check, so b[i] is fine and *p is still caught.

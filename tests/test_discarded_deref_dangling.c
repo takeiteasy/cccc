@@ -1,7 +1,7 @@
 // CCCC_NATIVE_SKIP: VM-only safety check
 // CCCC_FLAGS: -3
 // EXPECT_RUNTIME_ERROR
-// Ticket #916 follow-up: with the bogus-address bug fixed (see
+// with the bogus-address bug fixed (see
 // test_discarded_deref_safety.c), a discarded-value dereference through a
 // genuinely dangling pointer must now be caught as a dangling access by
 // -3's per-frame liveness check, instead of the pre-fix behaviour of either

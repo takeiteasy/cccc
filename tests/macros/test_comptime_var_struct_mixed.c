@@ -1,6 +1,7 @@
-// Ticket #192: struct comptime var with a mix of constant and function-call
+// struct comptime var with a mix of constant and function-call
 // members, plus a cross-var reference to a prior scalar comptime var.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 int base_width(void) {
     return 320;

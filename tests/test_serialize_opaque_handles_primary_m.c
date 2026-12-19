@@ -1,8 +1,9 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: struct Gamma
 // CCCC_EXPECT_STDOUT: struct Delta
 // CCCC_REJECT_STDOUT: AttrTarget
 // Two opaque typedefs in the primary file stay distinct in -m output.
+#pragma cccc comptime include <cccc/reflection.h>
 typedef struct Gamma Gamma;
 typedef struct Delta Delta;
 Gamma *mk_g(void);

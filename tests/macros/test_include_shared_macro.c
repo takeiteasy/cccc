@@ -1,6 +1,9 @@
-// #include @shared makes header #defines visible to both runtime and comptime.
-// COMPTIME_SECRET must be usable inside a comptime function body.
-#include @shared "comptime_macro_header.h"
+// an include in a shared block makes header #defines visible to both runtime
+// and comptime. COMPTIME_SECRET must be usable inside a comptime function body.
+#pragma cccc comptime include <cccc/reflection.h>
+#pragma cccc shared begin
+#include "comptime_macro_header.h"
+#pragma cccc shared end
 
 [[cccc::comptime]]
 int get_secret(void) {
@@ -10,7 +13,7 @@ int get_secret(void) {
 [[cccc::comptime]]
 void generate_result(void) {
     Obj *fn = MakeFunction("result", GetType("int"));
-    FunctionSetBody(fn, MakeReturn(MakeIntLiteral(get_secret())));
+    FnSetBody(fn, MakeReturn(MakeIntLiteral(get_secret())));
 }
 
 generate_result();

@@ -2,6 +2,7 @@
 // CCCC_FLAGS: --testing
 // CCCC_EXPECT_STDERR: 'struct Nope' is not declared
 
+#include <cccc/testing.h>
 struct P {
     int x;
 };

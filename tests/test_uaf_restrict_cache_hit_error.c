@@ -3,7 +3,7 @@
 // The restrict-value cache is gone with the bytecode optimiser, so every
 // deref re-emits the load and its CHKP3. This verifies that under -3,
 // calling free(p) between two derefs of the same restrict pointer is caught
-// as a use-after-free -- the shape #654's cache-hit path used to skip.
+// as a use-after-free -- the shape a cache-hit path used to skip.
 #include <stdlib.h>
 
 static int touch(int *restrict p) {

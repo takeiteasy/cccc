@@ -1,5 +1,5 @@
 // EXPECT_COMPILE_ERROR
-// Unknown keys in #pragma cccc config(...) are hard errors (#357).
+// CCCC_EXPECT_STDERR: unknown option 'frobnicate'
 #pragma cccc config(frobnicate = 1)
 
 int main(void) {

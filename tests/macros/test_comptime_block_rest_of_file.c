@@ -1,6 +1,7 @@
 // Bare #pragma cccc comptime (no 'begin') marks everything from the pragma to
 // EOF as comptime; it runs to the end of the file without a closing 'end'.
 
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc comptime begin
 
 int triple(int n) {

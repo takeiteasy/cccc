@@ -1,6 +1,7 @@
 // Test pragma macro with enum reflection
 // Generates an enum-to-string function at compile time
 
+#pragma cccc comptime include <cccc/reflection.h>
 #include <stdio.h>
 #include <string.h>
 

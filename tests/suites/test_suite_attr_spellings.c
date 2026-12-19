@@ -2,6 +2,8 @@
 // Suite: one attribute, every spelling: [[gnu::x]], [[__gnu__::x]],
 // __attribute__((x)), __attribute__((__x__)), @x.
 
+#include <cccc/testing.h>
+#pragma cccc comptime include <cccc/reflection.h>
 #include <stdint.h>
 
 // Layout: observable through _Alignof / sizeof.
@@ -14,7 +16,7 @@ struct [[__gnu__::aligned(16)]] AlignGnuU {
 struct __attribute__((aligned(16))) AlignAttr {
     char c;
 };
-struct @aligned(16) AlignAt {
+struct __attribute__((aligned(16))) AlignAt {
     char c;
 };
 struct __attribute__((__aligned__(16))) AlignAttrU {
@@ -33,7 +35,7 @@ struct __attribute__((packed)) PackAttr {
     char c;
     int  i;
 };
-struct @packed PackAt {
+struct __attribute__((packed)) PackAt {
     char c;
     int  i;
 };
@@ -41,38 +43,6 @@ struct __attribute__((__packed__)) PackAttrU {
     char c;
     int  i;
 };
-
-// Template markers: @template, [[template]], [[cccc::template]], __template.
-[[cccc::template(T)]] struct BoxCccc {
-    T v;
-};
-[[template(T)]] T add1(T a) {
-    return a + 1;
-}
-[[cccc::template(T)]] T add2(T a) {
-    return a + 2;
-}
-__attribute__((template(T, int N = 8))) struct Arr {
-    T v[N];
-};
-__template(T) T add3(T a) {
-    return a + 3;
-}
-__template__(T) T add4(T a) {
-    return a + 4;
-}
-@template(T) T add5(T a) {
-    return a + 5;
-}
-[[cccc::specialize(int)]] int add1(int a) {
-    return a + 100;
-}
-__specialize(long) long add3(long a) {
-    return a + 300;
-}
-@specialize(long) long add5(long a) {
-    return a + 500;
-}
 
 // Behaviour: cleanup runs code.
 static int cleaned;
@@ -106,35 +76,12 @@ void test_cleanup_spellings(void) {
     {
         [[gnu::cleanup(note_clean)]] int         a = 1;
         __attribute__((cleanup(note_clean))) int b = 2;
-        @cleanup(note_clean) int                 c = 4;
+        __attribute__((cleanup(note_clean))) int c = 4;
         (void)a;
         (void)b;
         (void)c;
     }
     AssertEq(cleaned, 7);
-}
-
-[[cccc::test]]
-void test_template_marker_spellings(void) {
-    __inst(int) BoxCccc b = {7};
-    AssertEq(b.v, 7);
-    AssertEq(__inst(char) add1(1), 2);
-    AssertEq(__inst(int) add1(1), 101);
-    AssertEq(__inst(int) add2(1), 3);
-    AssertEq(__inst(int) add3(1), 4);
-    AssertEq(__inst(long) add3(1L), 301);
-    AssertEq(__inst(int) add4(1), 5);
-    AssertEq(@inst(int) add5(1), 6);
-    AssertEq(@inst(long) add5(1L), 501);
-    AssertEq(__inst__(int) add5(1), 6);
-}
-
-[[cccc::test]]
-void test_template_marker_defaults(void) {
-    __inst(int) Arr    a;
-    __inst(int, 4) Arr c;
-    AssertEq(sizeof a, 32);
-    AssertEq(sizeof c, 16);
 }
 
 // Introspection: every spelling a registered attribute has reports it, and a
@@ -143,16 +90,16 @@ void test_template_marker_defaults(void) {
 void test_has_attribute_spellings(void) {
     AssertTrue(__has_attribute(aligned));
     AssertTrue(__has_attribute(__aligned__));
-    AssertTrue(__has_attribute(single));
+    AssertTrue(__has_attribute(comptime));
     AssertTrue(__has_c_attribute(gnu::aligned));
     AssertTrue(__has_c_attribute(__gnu__::aligned));
-    AssertTrue(__has_c_attribute(cccc::single));
+    AssertTrue(__has_c_attribute(cccc::comptime));
     AssertTrue(__has_c_attribute(deprecated));
-    AssertTrue(__has_c_attribute(single));
+    AssertTrue(__has_c_attribute(comptime));
     AssertFalse(__has_c_attribute(cccc::aligned));
     AssertFalse(__has_c_attribute(clang::aligned));
     AssertFalse(__has_c_attribute(aligned));
-    AssertFalse(__has_c_attribute(gnu::single));
+    AssertFalse(__has_c_attribute(gnu::comptime));
     AssertFalse(__has_c_attribute(cccc::no_such_attribute));
 }
 
@@ -162,11 +109,27 @@ void test_has_attribute_handled_names(void) {
     AssertTrue(__has_attribute(sentinel));
     AssertTrue(__has_attribute(alloc_size));
     AssertTrue(__has_attribute(malloc));
-    AssertTrue(__has_attribute(vector_size));
     AssertTrue(__has_attribute(designated_init));
     AssertTrue(__has_attribute(__malloc__));
-    AssertTrue(__has_c_attribute(cccc::operator));
-    AssertTrue(__has_c_attribute(cccc::method));
+}
+
+// Vectors are not supported, so feature tests report them absent.
+[[cccc::test]]
+void test_has_attribute_vectors_absent(void) {
+    AssertFalse(__has_attribute(vector_size));
+    AssertFalse(__has_attribute(ext_vector_type));
+    AssertFalse(__has_attribute(neon_vector_type));
+    AssertFalse(__has_attribute(neon_polyvector_type));
+    AssertFalse(__has_builtin(__builtin_shuffle));
+    AssertFalse(__has_builtin(__builtin_convertvector));
+}
+
+// Attributes that change a type's layout or representation and are not
+// modelled are errors, so feature tests report them absent.
+[[cccc::test]]
+void test_has_attribute_unmodelled_absent(void) {
+    AssertFalse(__has_attribute(vector_size));
+    AssertFalse(__has_c_attribute(gnu::vector_size));
 }
 
 // The three spellings of a handled name reach the same handler.

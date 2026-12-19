@@ -4,14 +4,39 @@ Lookup tables for the comptime API.
 
 ## API Reference
 
+### Handle Conversions
+
+`Token`, `Node`, `Type`, `Obj`, `Member`, `EnumConstant`, `TokCursor`, `Reader`
+and `AttrTarget` pointers are distinct handles. In comptime code a mix-up is a
+compile error:
+
+| Conversion | Allowed |
+|---|---|
+| `Node *` to `Node *`, `void *` or `bool` | yes |
+| `void *`, `NULL`, `0` or `nullptr` to `Node *` | yes |
+| `Type *` to `Node *` | no |
+| a number or other pointer to `Node *` | no |
+| `Node *` to a number or other pointer (`int`, `char *`) | no |
+
+````c
+[[cccc::comptime]]
+Node *or_zero(Node *x) {
+    bool present = x != NULL; // not `int present = x;`
+    return present ? x : MakeIntLiteral(0);
+}
+````
+
+An explicit cast converts anything; a wrong handle then fails in the builtin
+that receives it.
+
 ### Type APIs
 
 | Convenience macro | Description |
 |-------------------|-------------|
-| `FindType(name)` | Find a typedef, struct, union, or enum by name |
+| `FindType(name)` | Find a type by typedef name, tag, or `"struct X"`/`"union X"`/`"enum X"` |
 | `TypeExists(name)` | Test whether a type name exists |
 | `GetType(name)` | Get a base type (any spelling, e.g. `"unsigned char"`, `"long long"`), typedef, or tag; hard error if the name does not resolve |
-| `GetTypeKind(ty)` | Get `TypeKind` |
+| `TypeKind(ty)` | Get `TypeKind` |
 | `TypeSize(ty)` | Get size in bytes |
 | `TypeAlign(ty)` | Get alignment in bytes |
 | `TypeIsUnsigned(ty)` | Test unsigned integer type |
@@ -25,10 +50,6 @@ Lookup tables for the comptime API.
 | `TypeName(ty)` | Get a type name when available — for a tagged struct/union/enum, always the tag (never a typedef alias spelling, even when looked up by one); otherwise the typedef name (`mylong`), else the spelling of a builtin scalar (`unsigned long`), else `NULL` (pointers, arrays, untagged aggregates with no typedef) |
 | `MakePointer(base)` | Create pointer type |
 | `MakeArray(base, len)` | Create array type |
-| `InstantiateType(name, args)` | Instantiate a struct, union, enum or typedef [template](macros-templates.md#instantiating-from-a-handler); `args` is the text inside `@inst(...)` |
-| `InstantiateFunction(name, args)` | Instantiate a function template; returns the instance's `Obj *` |
-| `InstantiateTypeWith(name, args, n)` | Like `InstantiateType`, with an array of `TemplateArgument`: `TypeArg(type)` or `ValueArg(node)` per [parameter](macros-templates.md#from-type-handles) |
-| `InstantiateFunctionWith(name, args, n)` | Like `InstantiateFunction`, with `TemplateArgument`s |
 
 ### Enum APIs
 
@@ -80,21 +101,20 @@ Lookup tables for the comptime API.
 | `StringLiteralValue(node)` | Text of a string literal argument, or `NULL` |
 | `ConstIntValue(node, &out)` | Stores an integer constant expression argument in `out`; false if it is not one |
 | `ConstUIntValue(node, &out)` | Like `ConstIntValue` into a `uint64_t`; accepts values up to `UINT64_MAX`, false for a negative signed value |
-| `MakeVarRef(name)` | Variable reference |
+| `MakeVarRef(name)` | Variable reference; an unknown name stops the compile |
 | `MakeParamRef(fn, name)` | Generated function parameter reference |
 | `Gensym(prefix)` | Unique arena-allocated symbol name using `__builtin_gensym` |
+| `PluginOption(key)` | The value of `--plugin-opt=key=value`, or `NULL` ([plugins](macros-passes.md#plugins)) |
 | `MacroExpand1(node)` | Single-step macro expansion (identity if not a macro call) |
 | `MacroExpand(node)` | Full macro expansion — repeats until the top-level form is stable |
-| `CurrentToken()` | Opaque token for the active macro call site |
+| `CurrentToken()` | The active macro call site, as a one-token list |
 | `SyntheticToken(label)` | Opaque synthetic token for generated diagnostics |
-| `TokenFromNode(node)` | Opaque source token attached to a node |
+| `TokenFromNode(node)` | A node's source token, as a one-token list |
 | `SetToken(node, tok)` | Attach a token to a node and return the node |
 | `CopyLocation(dst, src)` | Copy source location from one node to another |
 | `CopyNode(node)` | Deep copy of an expression or statement tree (labels, `switch`, declarations, `cleanup` variables and VLAs included), for linking into a second list |
 | `Quote(tmpl, ...)` | Parse a C template string, splicing `$N`/`$@N` argument nodes, immediately |
 | `QuoteN(tmpl, nodes, count)` | Array-form `Quote`; validates the splice count; `nodes` may be NULL only when `count` is 0 |
-| `QuoteLazy(tmpl, ...)` | Capture a template and its splice arguments without parsing; parsed only once spliced in, at the splice site's own scope/loop context |
-| `QuoteLazyN(tmpl, nodes, count)` | Array-form `QuoteLazy`; `nodes` may be NULL only when `count` is 0 |
 | `NodeList(arr, count)` | Build a `->next`-linked node chain from an array for use as a `$@k` splice argument; none of the `count` nodes may be NULL |
 | `MakeBinary(op, l, r)` | Binary expression |
 | `MakeUnary(op, operand)` | Unary expression |
@@ -105,15 +125,15 @@ Lookup tables for the comptime API.
 | `CompoundLiteral(ty, ...)` | Positional compound literal; stack-local in function scope, static global outside `WithFn` |
 | `InitArray(elem_ty, ...)` | Array compound literal with explicit element type; length inferred from argument count |
 | `InitStruct(ty, fields, values, n)` | Designated struct/union init; unspecified members are zero |
-| `MakeFuncCall(callee, args, n)` | Function call expression; the callee must be a function and none of the `n` arguments may be NULL |
+| `MakeFuncCall(callee, args, n)` | Function call expression, checked like a written call: arity, argument conversions, struct and union compatibility, `error`/`warning` attributes and format, `nonnull` and sentinel checks. The callee must be a function and none of the `n` arguments may be NULL |
 | `VarargAsArray()` | Borrowed inline variadic argument array for forwarding |
 | `MakeReturn(expr)` | Return statement |
 | `MakeBlock(stmts, count)` | Compound statement; none of the `count` statements may be NULL |
-| `BlockAddStmt(block, stmt)` / `BlockAddStmt(stmt)` | Append a statement to a block; shorthand form uses `WithBlock` |
+| `BlockAddStmt(block, stmt)` | Append a statement to a block |
 | `MakeIf(cond, then_body, else_body)` | If statement |
 | `MakeSwitch(cond)` | Switch statement |
-| `SwitchAddCase(sw, value, body)` / `SwitchAddCase(value, body)` | Add switch case; shorthand form uses `WithSwitch` |
-| `SwitchSetDefault(sw, body)` / `SwitchSetDefault(body)` | Set switch default; shorthand form uses `WithSwitch` |
+| `SwitchAddCase(sw, value, body)` | Add switch case |
+| `SwitchSetDefault(sw, body)` | Set switch default |
 | `MakeExprStmt(expr)` | Expression statement |
 | `MakeLocalVar(name, ty)` | Named local variable |
 | `MakeLocalVarUnique(ty)` | Hygienic temporary local |
@@ -121,7 +141,7 @@ Lookup tables for the comptime API.
 | `MakeFor(init, cond, inc, body)` | For loop |
 | `MakeDoWhile(body, cond)` | Do-while loop |
 | `WithLoop(loop) { ... }` | Set `loop` as the current loop context for the block so a `Quote()` template built inside it resolves `break`/`continue` against `loop` |
-| `LoopSetBody(loop, body)` | Set `loop`'s body; expands a `QuoteLazy()` fragment under `loop`'s own `break`/`continue` targets |
+| `LoopSetBody(loop, body)` | Set `loop`'s body; use it inside `WithLoop(loop)` so a `Quote` body binds `break`/`continue` to `loop` |
 
 ### Function Builder APIs
 
@@ -130,53 +150,14 @@ Lookup tables for the comptime API.
 | `PublishNode(obj_or_type)` | Publish a generated function/global in current scope; accepted as a no-op for generated types |
 | `PublishNodeAt(obj_or_type, tok)` | Publish with an explicit diagnostic token |
 | `MakeFunction(name, ret_type)` | Create a function object |
-| `FunctionAddParam(fn, name, ty)` | Add function parameter |
-| `FunctionSetBody(fn, body)` | Set function body |
-| `FunctionSetStatic(fn, flag)` | Set static linkage |
-| `FunctionSetInline(fn, flag)` | Set inline flag |
-| `FunctionSetVariadic(fn, flag)` | Set variadic flag |
+| `FnAddParam(fn, name, ty)` | Add function parameter |
+| `FnSetBody(fn, body)` | Set function body |
+| `FnSetStatic(fn, flag)` | Set static linkage |
+| `FnSetInline(fn, flag)` | Set inline flag |
+| `FnSetVariadic(fn, flag)` | Set variadic flag |
 | `WithFn(fn) { ... }` | Set `fn` as the current function context for the block so `Quote("return x;")` applies the correct return-type cast |
-| `WithBlock(block) { ... }` | Set `block` as the current block context for `BlockAddStmt(stmt)` |
 
-### Aggregate And Switch Builder Contexts
-
-Scoped builder helpers let macros group child additions without repeating the
-parent pointer at every call site. The explicit forms remain available.
-
-```c
-[[cccc::comptime]]
-void generate_point(void) {
-    Type *int_ty = GetType("int");
-    Type *point = MakeStruct("Point");
-    WithStruct(point) {
-        StructAddField("x", int_ty);
-        StructAddField("y", int_ty);
-    }
-}
-generate_point();
-```
-
-```c
-[[cccc::comptime]]
-void generate_switch(void) {
-    Type *int_ty = GetType("int");
-    Obj *fn = MakeFunction("classify", int_ty);
-    FunctionAddParam(fn, "x", int_ty);
-
-    WithFn(fn) {
-        Node *sw = MakeSwitch(MakeParamRef(fn, "x"));
-        WithSwitch(sw) {
-            SwitchAddCase(MakeIntLiteral(0), MakeReturn(MakeIntLiteral(1)));
-            SwitchSetDefault(MakeReturn(MakeIntLiteral(-1)));
-        }
-        FunctionSetBody(fn, sw);
-    }
-}
-generate_switch();
-```
-
-`WithEnum(e)` similarly enables `EnumAddConstant(name, value)`, and
-`WithBlock(block)` enables `BlockAddStmt(stmt)`.
+### Switch Builder Rules
 
 `SwitchAddCase`'s `value` must be a compile-time constant expression (it is
 constant-folded the same way a hand-written `case` label is). A case value
@@ -184,6 +165,42 @@ that collides with one already added to the same switch, or a second
 `SwitchSetDefault` call on the same switch, is a compile error -- matching the
 diagnostics a hand-written `switch`/`case`/`default` gets for duplicate or
 overlapping case values and multiple default labels.
+
+### Token APIs
+
+A `Token *` is a token list, and `NULL` is the empty one. Write one with a [token quote](macros-quoting.md#token-quotes) or `Tokenize`. A token tree is one token or a balanced `(...)`, `[...]` or `{...}` group.
+
+| Convenience macro | Description |
+|-------------------|-------------|
+| `Tokenize(src)` | Source text to a token list; not preprocessed, directives are an error |
+| `TokOpen(t)` | `TokCursor *` at the start of a list |
+| `TokPeek(c)` / `TokNext(c)` | Look at / take one tree; `NULL` at the end |
+| `TokExpectIdent(c)` | Take an identifier (not a keyword) |
+| `TokExpectPunct(c, "p")` | Take one punctuator; a bracket steps into or out of its group |
+| `TokExpectList(c)` / `TokExpectBlock(c)` / `TokExpectArray(c)` | Take a whole `(...)` / `{...}` / `[...]` group |
+| `TokRest(c)` | Take the rest of the current group |
+| `TokUntil(c, "p")` | Take the trees before `p`, at least one; `p` stays |
+| `TokExpectExpr(c, "p")` | `TokUntil` for one expression: a `,` or `;` before `p` fails, and a `:` closing a `?` does not end it |
+| `TokAtEnd(c)` | The current group or list has no more tokens |
+| `TokError(c, msg)` | Fatal error at the cursor |
+| `TokToplevel(t)` | In a syntax macro or reader: emit `t` at file scope, before the declaration holding the use |
+| `ReaderError(r, offset, msg)` | In a reader: fatal error at the byte of its text at `offset` |
+| `TokText(t)` | Spelling of the first token, backtick delimiters included |
+| `TokKind(t)` | `TOKEN_IDENT`, `_KEYWORD`, `_PUNCT`, `_NUM`, `_STR`, `_CHAR`, `_RAW` or `_EOF` |
+| `TokIs(t, "x")` | The first token is spelled `x` (digraphs match their punctuator) |
+
+Taken trees are copies. A failed `TokExpect*` is a compile error, except in a syntax macro.
+
+Register functions that use these with `syntax(...)` ([syntax macros](macros-syntax.md)) or `reader(...)` ([readers](macros-readers.md)).
+
+```c
+// Inside a comptime function.
+TokCursor *c = TokOpen(Tokenize("(a, b) c"));
+TokExpectPunct(c, "(");          // now inside the group
+Token *inner = TokRest(c);       // a , b
+TokExpectPunct(c, ")");          // back out
+Token *last = TokExpectIdent(c); // c
+```
 
 ### Global Variable Builder APIs
 
@@ -193,9 +210,29 @@ overlapping case values and multiple default labels.
 | `GlobalVarSetInitData(var, data, len)` | Set raw initial data (`len` must equal `ty->size`) |
 | `GlobalVarSetStatic(var, flag)` | Set internal linkage (file-scope `static`) |
 
+### Registration APIs
+
+| Convenience macro | Description |
+|-------------------|-------------|
+| `RegisterPass(kind, pass)` | Add a function or unit pass ([passes](macros-passes.md)) |
+| `RegisterMemberHook(ty, member, hook)` | Answer `x.member` on a type that has no such member |
+
+### Node Setters
+
+| Convenience macro | Description |
+|-------------------|-------------|
+| `NodeSetLhs(n, c)` / `NodeSetRhs(n, c)` | Replace an operand |
+| `NodeSetCond(n, c)` / `NodeSetThen(n, c)` / `NodeSetElse(n, c)` | Replace a control-flow part |
+| `NodeSetInit(n, c)` / `NodeSetInc(n, c)` | Replace a `for` initialiser or increment |
+| `NodeSetBody(n, c)` / `NodeSetNext(n, c)` | Replace a block's statement list, or the following node |
+| `CallSetArg(call, i, arg)` | Replace argument `i`, checked against the parameter |
+| `ReplaceNode(old, new)` | Overwrite `old` with a copy of `new` |
+
+See [passes](macros-passes.md#editing-a-body-in-place).
+
 ### Node Kinds
 
-`NodeKind` has one `NK_*` constant per compiler node kind. `GetNodeKind(n)`
+`NodeKind` has one `NK_*` constant per compiler node kind. `NodeKind(n)`
 returns one when walking a function body
 ([macros-ast-walk.md](macros-ast-walk.md)); `MakeBinary()` and `MakeUnary()`
 take these:

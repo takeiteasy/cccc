@@ -1,5 +1,5 @@
 // CCCC_FLAGS: --testing
-// DCE-aware __attribute__((error)) suppression (#637, #644, #645, #646).
+// DCE-aware __attribute__((error)) suppression.
 //
 // All calls to __chk_fail() below sit in statically-dead branches; none should
 // trigger a compile-time error.  The test verifies:
@@ -9,17 +9,17 @@
 //   tier)
 //   - nested dead branches  (counter nesting)
 //   - dead else-branch  (always-true condition)
-//   - while(0) dead loop body  (#644)
-//   - for(;0;) dead loop body  (#644)
-//   - false && chk() short-circuit  (#644)
-//   - true || chk() short-circuit  (#644)
-//   - ternary dead then-branch  (#644)
-//   - ternary dead else-branch  (#644)
-//   - for(;0; chk()) dead increment expression  (#646)
-//   - GNU a ?: b dead b when a is statically truthy  (#645)
+//   - while(0) dead loop body
+//   - for(0;) dead loop body
+//   - false && chk short-circuit
+//   - true || chk short-circuit
+//   - ternary dead then-branch
+//   - ternary dead else-branch
+//   - for(0; chk) dead increment expression
+//   - GNU a ?: b dead b when a is statically truthy
 //
 // NOTE on types: __builtin_object_size returns ty_ulong (unsigned long).
-// size_t is typedef unsigned long (#643), so the FORTIFY idiom
+// size_t is typedef unsigned long, so the FORTIFY idiom
 // `len > __builtin_object_size(ptr, 0)` is a native unsigned-vs-unsigned
 // comparison.  The conservative return value SIZE_MAX (= (unsigned long)-1
 // = UINT64_MAX) means `len > UINT64_MAX` is always false for any valid
@@ -28,6 +28,7 @@
 // Live calls in a live branch still error; that is covered by the existing
 // test_attr_error.c and test_attr_error_live*.c (compile-error tests).
 
+#include <cccc/testing.h>
 #include <stddef.h>
 
 void __chk_fail(void) __attribute__((error("buffer overflow detected")));
@@ -123,7 +124,7 @@ void test_warning_unsigned_tautology_suppressed(void) {
         __chk_warn(); // len > UINT64_MAX → always false → suppressed
 }
 
-// --- #644: while(0) and for(;0;) dead loop bodies ---
+// -: while(0) and for(0;) dead loop bodies ---
 
 [[cccc::test]]
 void test_error_while_zero(void) {
@@ -151,7 +152,7 @@ void test_warning_for_zero_cond(void) {
         __chk_warn();
 }
 
-// --- #644: logical &&/|| short-circuit dead operand ---
+// -: logical &&/|| short-circuit dead operand ---
 
 [[cccc::test]]
 void test_error_logand_false_lhs(void) {
@@ -175,7 +176,7 @@ void test_warning_logor_true_lhs(void) {
     (void)(1 || __chk_warn_i());
 }
 
-// --- #644: ternary ?: dead branch ---
+// -: ternary ?: dead branch ---
 
 [[cccc::test]]
 void test_error_ternary_dead_then(void) {
@@ -199,7 +200,7 @@ void test_warning_ternary_dead_else(void) {
     (void)(1 ? 0 : __chk_warn_i());
 }
 
-// --- #646: for(;0; inc) dead increment expression ---
+// -: for(0; inc) dead increment expression ---
 
 [[cccc::test]]
 void test_error_for_dead_inc(void) {
@@ -214,7 +215,7 @@ void test_warning_for_dead_inc(void) {
         ;
 }
 
-// --- #645: GNU a ?: b — dead b when a is statically truthy ---
+// -: GNU a ?: b — dead b when a is statically truthy ---
 
 [[cccc::test]]
 void test_error_elvis_dead_b(void) {

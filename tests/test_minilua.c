@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -DLUA_USE_JUMPTABLE=0
+// CCCC_FLAGS: -DLUA_USE_JUMPTABLE=0 -DLUA_USE_C89
 // CCCC_RUN_ARGS: tests/test_hello.lua
 // CCCC_EXPECT_STDOUT: Hello from Lua!
 /*

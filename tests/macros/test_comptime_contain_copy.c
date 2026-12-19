@@ -1,8 +1,9 @@
 // EXPECT_COMPILE_ERROR
-// CCCC_FLAGS: --disable-ffi
+// CCCC_FLAGS: -fno-ffi
 // CCCC_EXPECT_STDOUT: Write of 24 byte\(s\) at .* is outside VM memory
 // CCCC_EXPECT_STDERR: compile-time macro 'clobber' aborted
 
+#pragma cccc comptime include <cccc/reflection.h>
 struct Big { long a, b, c; };
 
 [[cccc::comptime]]

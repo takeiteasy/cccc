@@ -22,7 +22,10 @@
 // the program wins, owned slots reset at each run start, and the FFI policy
 // applies to the load.
 
-#include "internal.h"
+#include "bytecode.h"
+#include "vm_runtime.h"
+#include "tooling.h"
+#include "tooling.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -55,8 +58,7 @@ static char *write_source(const char *src) {
 
 static void build(VirtualMachine *vm) {
     cc_init(vm, 0);
-    vm->compiler.compiler_family = CCCC_COMPILER_FAMILY_GCC;
-    init_mode_macros(vm);
+    init_mode_macros(vm, NULL);
     register_stdlib_functions(vm);
 }
 

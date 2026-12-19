@@ -1,8 +1,8 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: MyValue box\(MyValue t\)
 // CCCC_REJECT_STDOUT: unsigned long box
 //
-// #999: a scalar typedef's parameter/return types used to always spell as
+// a scalar typedef's parameter/return types used to always spell as
 // their canonical underlying type (`unsigned long`) instead of the
 // typedef name, dropping the alias entirely from serialized output. On
 // most platforms this is only cosmetic (the canonical spelling and the

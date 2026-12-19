@@ -1,6 +1,6 @@
 # Debugger
 
-A GDB-like source-level debugger, started with `-g` (or `--debug`).
+A GDB-like source-level debugger, started with `cccc debug`.
 
 It maps bytecode to source with UTF-8-aware columns, and also provides auto-debug-on-crash and a source-map API. For the read-eval-print loop see [repl.md](repl.md).
 
@@ -16,7 +16,7 @@ It maps bytecode to source with UTF-8-aware columns, and also provides auto-debu
 | Inspection | Registers, call stack, raw memory, locals and globals by name |
 | Edit and continue | [`fix` and `reload`](debugger-edit.md) |
 
-`print <variable>` resolves a live local or global and formats it like the [REPL](repl.md#result-formatting): scalars directly, structs, unions, arrays and vectors field by field in lldb-style braces. Every address is validated against the live text, data, heap and stack segments first, so a garbage member prints as a bare hex address rather than crashing the session.
+`print <variable>` resolves a live local or global and formats it like the [REPL](repl.md#result-formatting): scalars directly, structs, unions and arrays field by field in lldb-style braces. Every address is validated against the live text, data, heap and stack segments first, so a garbage member prints as a bare hex address rather than crashing the session.
 
 ### Conditions
 
@@ -32,6 +32,8 @@ break 22 if half(fx) > 2.0 && sum_point(pt) == 7
 | Type | The controlling expression must be scalar, as in an `if`; the whole text must be one expression (`x == 1 garbage` is an error) |
 | Blocks (`^{ ... }`) | May use the paused frame's locals, copied when evaluated; capturing an array or a `__block` local is an error |
 | `__block` locals, VLAs, struct or union parameters | Read as in the source |
+| Macros | `#define` macros expand as they stand at the end of the paused function's file, updated by a `reload` (`break 9 if i == SQ(LIMIT)`); a directive or `_Pragma` in the condition cannot change them[^macros] |
+| Comptime calls | Expanded each time the condition compiles (its first hit, and again after a `reload`), on top of the paused stack[^comptime] |
 
 ## Commands
 
@@ -80,9 +82,9 @@ t = (int) 5
 
 | Command | Effect |
 |---|---|
-| `return 7` | Pops the frame and every frame inside it; the caller sees `7`, converted to the return type. `expr` is evaluated in the frame's scope. |
+| `return 7` | Pops the frame and every frame inside it; the caller sees `7`, converted to the return type. `expr` is evaluated in the frame's scope and may use macros and call comptime functions, as a condition does. |
 | `return` | Pops the frame and leaves the return registers as they are |
-| `restart` | Pops the frames inside the selected one and re-enters its function with its original arguments. Needs an explicit `-g`[^snapshot] |
+| `restart` | Pops the frames inside the selected one and re-enters its function with its original arguments. Needs `cccc debug`[^snapshot] |
 | `return -n`, `restart -n` | As above, without running `cleanup` handlers |
 
 Popping frames runs the `cleanup` handlers they still owe, innermost frame first and latest declared first, as the frames' own exits would.[^cleanup] A variable owes its handler from the end of its initializer to scope exit; `restart` runs the restarted frame's handlers too. If a handler fails, the command is rejected and the program stays paused.
@@ -104,7 +106,6 @@ A function stopped at `break <function>` has no frame yet: `restart` jumps to it
 | Limit | |
 |---|---|
 | Side effects of popped frames (output, heap and global writes) | Stay |
-| Handlers | Run without dangling-pointer checks (`-3`) |
 | A frame that replaced its caller by a tail call | Appears once |
 | Frames | Stop at the root of the run: `main`, a host callback or a signal handler |
 | After a host signal | The debugger is inspection-only; both commands are rejected |
@@ -112,7 +113,7 @@ A function stopped at `break <function>` has no frame yet: `restart` jumps to it
 ## Example session
 
 ```
-$ ./cccc -g test_debugger_enhanced.c
+$ ./cccc debug test_debugger_enhanced.c
 (cccc-dbg) break 20            # breakpoint at line 20
 Breakpoint #0 set at test_debugger_enhanced.c:20
 
@@ -143,5 +144,7 @@ New value: 10
 | [debugger-crash.md](debugger-crash.md) | Programmatic break-in, auto-debug-on-crash and host backtraces |
 | [debugger-source-map.md](debugger-source-map.md) | The source-map API for IDEs and embedders |
 
-[^snapshot]: Under `-g` every function entry copies the argument registers (about 200 bytes), so `restart` never depends on parameters the body has since overwritten. Sessions that enabled the debugger only for crash trapping take no snapshots.
+[^snapshot]: Under `cccc debug` every function entry copies the argument registers (about 200 bytes), so `restart` never depends on parameters the body has since overwritten. Sessions that enabled the debugger only for crash trapping take no snapshots.
 [^cleanup]: The compiler records, per function, the code ranges in which each cleanup variable is live, and the debugger looks up the pc each popped frame resumes at. A frame paused inside one of its own handlers does not run that handler, or any that ran before it, again.
+[^macros]: A macro the file `#undef`s before its end is not available. A function typed in a REPL session sees the session's macros.
+[^comptime]: The comptime code is generated above the paused program, runs with the debugger off, and is given back before the wrapper is compiled. A condition that calls comptime code keeps its wrapper above the live code rather than moving it into a reclaimed gap, so the comptime code runs once per compile.

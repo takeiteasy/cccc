@@ -1,16 +1,17 @@
-// CCCC_FLAGS: --build --build-dry-run
+// CCCC_FLAGS: build --dry-run
 // CCCC_EXPECT_STDOUT: build succeeded \(4 targets, 0 errors\)
 // CCCC_EXPECT_STDOUT: ar rcs
 // CCCC_EXPECT_STDOUT: -shared
-// CCCC_EXPECT_STDOUT: --compile=native
+// CCCC_EXPECT_STDOUT: cccc .*-o .*/bin/
 //
 // Dry-run all four target kinds (exe, static, dynamic, cccc executable) in
 // one graph. Asserts `ar rcs` for the static lib, `-shared` for the dynamic
-// lib, and `--compile=native` for the CcccExecutable — confirming the
+// lib, and a bare `cccc` for the CcccExecutable — confirming the
 // correct backend per kind.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+#include <cccc/building.h>
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     BuildTarget *slib = StaticLib(ctx, "mystat");
     AddSource(slib, "examples/build_demo/src/lib/sum.c");
 

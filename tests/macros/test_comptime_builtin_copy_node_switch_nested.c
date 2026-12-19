@@ -1,4 +1,5 @@
 // Nested switches and a break inside the copy leave only the copy.
+#pragma cccc comptime include <cccc/reflection.h>
 int g, v;
 
 [[cccc::comptime]]

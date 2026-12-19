@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: static struct __cccc_anon[0-9]+ __cccc_buf_[0-9]+\[4\];
 // CCCC_REJECT_STDOUT: \(struct \{
 //

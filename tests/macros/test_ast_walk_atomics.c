@@ -1,6 +1,7 @@
 // An attribute handler reads the memory orders, weak flag and operands of
 // atomic operations and fences.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]] void expect(int line, int ok) {
     if (!ok)
         MacroErrorAt(0, "expectation failed at test line %d", line);
@@ -10,7 +11,7 @@
     if (!n || *nseen >= 256)
         return;
     seen[(*nseen)++] = n;
-    if (GetNodeKind(n) == NK_BLOCK || GetNodeKind(n) == NK_STMT_EXPR)
+    if (NodeKind(n) == NK_BLOCK || NodeKind(n) == NK_STMT_EXPR)
         for (int i = 0; i < BlockCount(n); i++)
             collect(BlockAt(n, i), seen, nseen);
     collect(NodeLhs(n), seen, nseen);
@@ -21,12 +22,12 @@
 
 [[cccc::comptime]] Node *nth(Node **seen, int nseen, int kind, int want) {
     for (int i = 0; i < nseen; i++)
-        if (GetNodeKind(seen[i]) == kind && want-- == 0)
+        if (NodeKind(seen[i]) == kind && want-- == 0)
             return seen[i];
     return 0;
 }
 
-@comptime(attribute("inspect")) void inspect(AttrTarget *target) {
+[[cccc::comptime(attribute("inspect"))]] void inspect(AttrTarget *target) {
     Node *seen[256];
     int   nseen = 0;
     collect(FnBody(AttrTargetObj(target)), seen, &nseen);
@@ -50,9 +51,9 @@
     expect(__LINE__, AtomicIsWeak(c0) && !AtomicIsWeak(c1));
     expect(__LINE__, AtomicOrder(c0) == 4 && AtomicFailOrder(c0) == 2);
     expect(__LINE__, AtomicOrder(c1) == 5 && AtomicFailOrder(c1) == 0);
-    expect(__LINE__, GetNodeKind(StripImplicit(CasAddr(c0))) == NK_VAR);
-    expect(__LINE__, GetNodeKind(StripImplicit(CasExpected(c0))) == NK_VAR);
-    expect(__LINE__, GetNodeKind(StripImplicit(CasDesired(c0))) == NK_VAR);
+    expect(__LINE__, NodeKind(StripImplicit(CasAddr(c0))) == NK_VAR);
+    expect(__LINE__, NodeKind(StripImplicit(CasExpected(c0))) == NK_VAR);
+    expect(__LINE__, NodeKind(StripImplicit(CasDesired(c0))) == NK_VAR);
     expect(__LINE__, CasAddr(c0) != CasExpected(c0));
 
     // Thread fence, then signal fence.
@@ -72,7 +73,7 @@
 
     Obj *r = MakeFunction("walk_result", GetType("int"));
     WithFn(r) {
-        FunctionSetBody(r, MakeReturn(MakeIntLiteral(42)));
+        FnSetBody(r, MakeReturn(MakeIntLiteral(42)));
     }
     PublishNode(r);
 }

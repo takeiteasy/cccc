@@ -1,11 +1,12 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 //
 // ReadFile: read a small file into a NUL-terminated string.
 
+#include <cccc/building.h>
 #include <string.h>
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     // Read a file that is known to exist — use this test file itself via
     // BuildRoot. Since the test is run from the repo root, tests/ is
     // accessible.

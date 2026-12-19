@@ -1,5 +1,5 @@
-// CCCC_FLAGS: --stack-canaries --testing
-// #445 / #606 — va_start must account for the reserved canary slot when
+// CCCC_FLAGS: --safety=stack-canaries --testing
+// va_start must account for the reserved canary slot when
 // counting register-spill slots (__CCCC_STACK_CANARIES__ correction in
 // stdarg.h).
 //
@@ -7,9 +7,10 @@
 // FILE level rather than as a per-test flag.  Per-test flags only affect
 // codegen from the already-parsed AST; __CCCC_STACK_CANARIES__ is a
 // preprocessor macro expanded at parse time, so a per-test lazy-recompile
-// cannot update the literal already baked into the va_start expansion (#606).
+// cannot update the literal already baked into the va_start expansion.
 // Source test: test_stack_canary_variadic.c
 
+#include <cccc/testing.h>
 #include <stdarg.h>
 
 static int sum(int count, ...) {

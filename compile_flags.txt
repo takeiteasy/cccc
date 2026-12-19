@@ -6,12 +6,14 @@
 -std=c23
 -DHAVE_READLINE
 -DCCCC_HAS_BACKTRACE=1
+-Isrc
+-Isrc/core
+-Isrc/cccc
 -Isrc/backtrace
 -Ivendor/libbacktrace
 -include
 include/cccc/testing.h
 -pthread
--I/Library/Developer/CommandLineTools/SDKs/MacOSX15.sdk/usr/include/ffi
 -I/opt/homebrew/opt/libffi/include
 -I/usr/local/opt/libffi/include
 -I/opt/homebrew/opt/readline/include

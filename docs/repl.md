@@ -5,12 +5,10 @@ declarations and expressions directly at a prompt, distinct from the
 breakpoint-time [interactive debugger](debugger.md) (which
 inspects an already-running program, not a persistent session of its own).
 
-**Enable with:** `-r` or `--repl` (takes no input file). Note that `-r` was
-previously the short form of `--macro-recursion-limit`; that option's short
-form has been removed and only the long form remains.
+**Start with:** `cccc repl` (takes no input file).
 
 ```bash
-$ ./cccc --repl
+$ ./cccc repl
 CCCC interactive REPL. Type :help for session commands, :quit to exit.
 cccc> int x = 40;
 cccc> x + 2
@@ -20,6 +18,79 @@ cccc> square(7)
 (int) 49
 cccc> :quit
 ```
+
+## Headers and macros
+
+The preprocessor runs on every line and `:load`-ed file, so `#include`,
+`#define` and `#if` work as in a source file. `-I`, `-D` and `-U` apply.
+
+```bash
+cccc> #include <stdio.h>
+cccc> #define N 3
+cccc> printf("%d\n", N)
+3
+(int) 2
+```
+
+A line stays open until its `#if` block reaches `#endif`, so a `:load`-ed file
+with an include guard is one unit: an error anywhere refuses the whole file. A
+line that holds only attributes stays open for the declaration below it, and a
+block [pragma](macros-pragmas.md) stays open until its `end`. Errors in a
+`:load`-ed file name its own lines.
+
+`:reload` reads a file on its own, so the file must include and define what it
+uses rather than rely on lines typed at the prompt. Its new `#define`s replace
+the ones it made before, and a macro it no longer defines is gone.
+
+The standard library's functions are registered at startup, so a prototype
+typed by hand works too. `-S` turns that off.
+
+[Prelude headers](headers.md#prelude-headers) run before the first prompt. A
+header that fails ends the run with status 1.
+
+## Comptime functions
+
+`[[cccc::comptime]]` functions and variables can be typed at the prompt,
+`:load`-ed or `#include`d, and later lines call them. Include the API once per
+session first.
+
+```
+cccc> #include <cccc/reflection.h>
+cccc> struct P { int x, y; };
+cccc> [[cccc::comptime]] Node *members(void) { return MakeIntLiteral(StructMemberCount(GetType("P"))); }
+cccc> members()
+(long) 2
+cccc> [[cccc::comptime]] void make(void) { Obj *f = MakeFunction("answer", GetType("int")); FnSetBody(f, MakeReturn(MakeIntLiteral(42))); }
+cccc> make();
+cccc> answer()
+(int) 42
+```
+
+| Case | Behavior |
+|---|---|
+| Comptime code naming a type | Sees types typed on earlier lines. |
+| Comptime code naming a global typed in the session | Reads a copy made from its initializer, as in a build: a later assignment at the prompt does not reach it. Only a constant initializer is copied. |
+| Comptime code calling a function typed in the session | Calls a copy taken when the comptime program is built. A later redefinition reaches comptime code once a comptime function or variable is added or changed. |
+| `name();` typed at the prompt, `void` function | A file-scope call that generates declarations. |
+| `name();` typed at the prompt, any other function | An expression; its value prints. |
+| `name();` in a `:load`-ed file or header | A file-scope call, as in a program. |
+| Redefinition | Later lines expand the new one; compiled code keeps its old expansion. |
+| `:type name()` | Runs the call and prints the type of its result. |
+| `int a[size()];`, an attribute handler, a member hook | Runs while the line is parsed, as in a program. |
+| A line that fails | Leaves the comptime program as it was. |
+| A [syntax macro](macros-syntax.md) or [pragma handler](macros-pragmas.md) typed or `:load`-ed | Applies from its line on, to every later line and `:load`-ed file. A line that fails takes back the ones it defined. |
+
+```bash
+cccc> [[cccc::comptime(syntax("forty"))]] Token *forty(TokCursor *c) { return `40`; }
+cccc> forty + 2
+(int) 42
+```
+
+## Warnings
+
+`-W` and `-Werror` apply to each entry and to preludes. `-Werror` refuses an
+entry that warns. An entry stops at its first error, so `--max-errors` is not
+accepted with `cccc repl`.
 
 ## How it works
 
@@ -37,18 +108,21 @@ session:
   the same incremental way, executed once on the VM, and their typed result
   is printed (reusing the same execute-on-the-VM approach the compiler uses
   for `[[cccc::comptime]]` macro bodies).
-- Each line is classified as a declaration or an expression by peeking its
-  first token against the live typedef/keyword table, so `a * b` parses as a
-  declaration when `a` is a typedef and as an expression otherwise.
+- Each declaration or expression is classified by its first token against the
+  live typedef/keyword table, so `a * b` parses as a declaration when `a` is a
+  typedef and as an expression otherwise.
+- **Several on one line** are separated by `;` and run in order. Only the last
+  expression's value prints, and a compile error anywhere refuses the whole
+  line: `int n = 6; n *= 7; n` prints `(int) 42`.
 - **Multi-line input**: an unterminated brace/paren/bracket (or a trailing
   `\`) prompts for more input (`  ... `) instead of erroring, similar to
   Python or GDB.
 - **Error recovery**: a line that fails to parse or type-check prints its
   error and rolls the session back to its state before that line -- it does
   not corrupt subsequent declarations or expressions.
-- **Line history/editing** is provided by linking against GNU readline when
-  available at build time (see [Optional readline support](#optional-readline-support)
-  below); otherwise input falls back to plain, non-editing line reads.
+- **Line history/editing** is built in on a terminal (arrow keys, `Ctrl-A`/`Ctrl-E`,
+  history with Up/Down, `Ctrl-D` on an empty line to exit). Piped input is read as
+  plain lines.
 
 ## Session commands
 
@@ -64,7 +138,7 @@ session:
 
 Integers, `enum` (printed by value), `bool`, `float`/`double`, pointers (hex),
 and `char *`/`char[]` (also printed as a string) are supported. Struct,
-union, array, and vector results are formatted recursively, field by field,
+union and array results are formatted recursively, field by field,
 in an lldb-style multi-line brace form:
 
 ```
@@ -89,7 +163,7 @@ Notes on the formatting rules:
   stopping at the first NUL byte (or the array length, whichever comes
   first).
 - To keep large results readable, nested aggregates stop expanding past 8
-  levels of depth (`{...}`), and arrays/vectors stop listing elements past
+  levels of depth (`{...}`), and arrays stop listing elements past
   32 (`...`).
 - Bitfield members print their extracted (sign-extended if signed) integer
   value.
@@ -103,6 +177,31 @@ Notes on the formatting rules:
   formatted; both print a placeholder. In practice a VLA-typed result cannot
   occur at the REPL's top level, since a variably modified type at file
   scope is a compile error (see below).
+
+## Defining a variable later
+
+A variable declared `extern`, or without an initializer, can be defined by a
+later line. The initializer takes effect when that line runs.
+
+```
+cccc> extern int x;
+cccc> int get(void) { return x; }
+cccc> int x = 5;
+cccc> get()
+(int) 5
+```
+
+A later line can also complete the type, whether an array size or a struct. The
+variable keeps its address.
+
+```
+cccc> extern int a[];
+cccc> int a[3] = {1, 2, 3};
+cccc> a[2]
+(int) 3
+```
+
+The completed variable may be up to 1 MiB.[^unsized]
 
 ## Redefining functions
 
@@ -125,7 +224,7 @@ cccc> p(1)
 |---|---|
 | Direct call, earlier-compiled caller | Runs the new body. |
 | Function pointer taken before the redefinition | Runs the new body; `p == f` stays true. |
-| Callback handed to the host (`qsort`, `atexit`, `sigaction`) | Runs the new body. |
+| Callback handed to the host (`qsort`, `atexit`, `signal`) | Runs the new body. |
 | Frame already executing the old body | Finishes in the old body. |
 | Block-scope `static` local | Keeps its value when the new body declares one with the same name and type; others start at their initializer. |
 | Different return type, parameters, variadic-ness or `static` | Error; the existing definition is untouched. |
@@ -136,7 +235,7 @@ session back like any other failing line.
 
 Each call to a redefined function costs one extra jump.[^jump]
 
-The debugger redefines functions of a program stopped under `-g` the same way:
+The debugger redefines functions of a program stopped under `cccc debug` the same way:
 see [Edit and continue](debugger-edit.md).
 
 ### Embedding
@@ -159,11 +258,30 @@ VM-only.
     how pointers and host callbacks stored earlier follow the redefinition.
     Old bodies stay in the text segment.
 
+[^repl-exit]: With a thread still running, `cc_run_repl` ends the process
+    instead of returning.
+
+[^unsized]: Limitation: a larger size is refused, as is completing a
+    `_Thread_local` variable or one that a compiled program, rather than a REPL
+    or `:load` line, declared incomplete. A redeclaration that gives the size is
+    refused on that line; a variable of a struct completed too large is refused
+    where it is used
+    ([#143](https://github.com/takeiteasy/cccc/issues/143)).
+
+## Threads
+
+Threads started with the `<threads.h>` functions last across the lines of a
+session. They run only while:
+
+- the prompt waits for input, or
+- an evaluation blocks (`thrd_join`, `thrd_sleep`, `thrd_yield`, a mutex or
+  condition wait).
+
+A thread that never blocks holds up the session until it ends. Ending the
+session stops the threads still running, as `exit()` does.[^repl-exit]
+
 ## Known limitations
 
-- The REPL does not run the full preprocessor: `#include`, `#define`, and
-  other directives are not available at the prompt (only tokenization and
-  semantic parsing/type-checking run on each line).
 - An evaluated *expression* compiles a one-shot wrapper whose code and data
   are given back afterwards, including its string literals, labels and block
   literals, when it only reads program state. It keeps them when it stores
@@ -173,26 +291,9 @@ VM-only.
   later condition breakpoints.
 - Only functions can be redefined; redefining a variable is an error (see
   [Redefining functions](#redefining-functions)).
-- Certain internal compiler errors outside of parsing/type-checking (for
-  example calling a forward-declared-but-never-defined function, or hitting
-  a hard resource limit like data-segment overflow) still terminate the
-  process rather than being caught and rolled back, matching the compiler's
-  general error-handling model everywhere else. Only parse-time and
-  type-checking diagnostics are recoverable in the REPL today.
-- `-r`/`--repl` is VM-only: it cannot be combined with `-c=native`, `--build`,
-  `--testing`, or any frontend/output mode
-  (`-c`, `-d`, `-E`, `-M`, `--ast`, `--vm-profile`).
-
-## Optional readline support
-
-Line history/editing is linked dynamically against GNU readline when it is
-available at build time (probed via `pkg-config`, with a Homebrew-path
-fallback on macOS since readline there is keg-only). When readline is not
-found, the build falls back to plain unbuffered line reads (no history, no
-in-line editing) rather than failing.
-
-```bash
-make                       # builds with readline if found, else falls back
-brew install readline      # macOS: make readline discoverable
-make clean && make
-```
+- A line cannot add a `_Thread_local` variable while another thread is running.
+- A refused line, a use of a never-defined function included, leaves nothing
+  behind: a function it defined from a prototype is only a prototype again.
+  Hitting a hard resource limit such as data-segment overflow ends the process.
+- `cccc repl` is VM-only: it takes no input file and no output mode
+  (`-c`, `-d`, `--emit=preprocessed`, `--emit=expanded`, `--emit=ast`, `--vm-profile`).

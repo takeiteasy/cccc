@@ -27,8 +27,6 @@ Options:
     --filter PATTERN    glob filter on benchmark source names
     --no-correctness    skip the stdout-equality check
     --vm-profile        collect VM opcode profile JSON for CCCC configs
-    --selfhost          also measure peak memory compiling cccc's own sources
-                        (cccc --ast and -m versus gcc -c per file)
     --keep-builds       keep compiled gcc binaries in build/ (default: clean)
     --quiet             suppress per-benchmark progress output
 """
@@ -177,7 +175,7 @@ def run_benchmark(src, args, root, build_dir, log):
 
         def make_cccc():
             profile_args = ["--vm-profile", "--json"] if profile_path else []
-            cmd = [args.cccc, args.include, *extra, *profile_args, str(src)]
+            cmd = [args.cccc, *args.run_words, args.include, *extra, *profile_args, str(src)]
             return run_cmd(cmd, root)
 
         r = time_runs(make_cccc, args.runs, args.warmup)
@@ -398,97 +396,6 @@ def render_speedup_table(records, cccc_configs, gcc_configs):
     return "\n".join(out)
 
 
-def selfhost_flags(root):
-    """The cccc flags and gcc include flags the ouroboros target uses."""
-    cccc = ["--use-system-headers", "-I", "include", "-I", "src"]
-    gcc = ["-I", "include", "-I", "src"]
-    if sys.platform == "darwin":
-        sdk = subprocess.run(
-            ["xcrun", "--show-sdk-path"], capture_output=True, text=True
-        ).stdout.strip()
-        cccc += [
-            "--isystem", f"{sdk}/usr/include", "-I", f"{sdk}/usr/include/ffi",
-            "-F", f"{sdk}/System/Library/Frameworks",
-        ]
-        gcc += ["-I", f"{sdk}/usr/include/ffi"]
-    else:
-        ffi = sorted(Path("/usr/include").glob("*/ffi.h"))
-        if ffi:
-            cccc += ["--isystem", str(ffi[0].parent)]
-            gcc += ["-I", str(ffi[0].parent)]
-        cccc += ["--isystem", "/usr/include"]
-    return cccc, gcc
-
-
-def peak_footprint_mb(cmd, cwd):
-    """Peak memory of cmd in MB: macOS reports the footprint (ru_maxrss leaves
-    out compressed pages), elsewhere the peak RSS. Returns (mb, returncode)."""
-    if sys.platform != "darwin":
-        r, _ = run_cmd(cmd, cwd)
-        return r.peak_rss_mb, r.returncode
-    r, _ = run_cmd(["/usr/bin/time", "-l", *cmd], cwd)
-    for line in r.stderr.splitlines():
-        if line.strip().endswith("peak memory footprint"):
-            return int(line.split()[0]) / (1024 * 1024), r.returncode
-    return r.peak_rss_mb, r.returncode
-
-
-def run_selfhost(args, root, log):
-    """Peak memory compiling cccc's own sources: the whole-program front end
-    (--ast) and front end plus serializer (-m) of cccc, and the largest single
-    translation unit of gcc -c."""
-    srcs = sorted(
-        str(p.relative_to(root))
-        for p in [*root.glob("src/*.c"), *root.glob("src/stdlib/*.c")]
-        if p.name != "ops.c"
-    )
-    cccc_flags, gcc_flags = selfhost_flags(root)
-    out = {"sources": len(srcs)}
-    for label, mode in (("cccc --ast", "--ast"), ("cccc -m", "-m")):
-        log(f"  {label} over {len(srcs)} sources...")
-        mb, code = peak_footprint_mb([args.cccc, *cccc_flags, mode, *srcs], root)
-        out[label] = {"peak_mb": mb, "exit_code": code}
-    log("  gcc -c per source...")
-    worst = (0.0, "")
-    for src in srcs:
-        # wait4's peak includes the driver's cc1 child; the footprint would not.
-        r, _ = run_cmd(
-            [args.gcc, "-c", "-w", *gcc_flags, "-o", os.devnull, src], root
-        )
-        if r.returncode == 0 and r.peak_rss_mb > worst[0]:
-            worst = (r.peak_rss_mb, src)
-    out["gcc -c"] = {"peak_mb": worst[0], "largest": worst[1]}
-    log("  cccc -c=object per source...")
-    worst = (0.0, "")
-    for src in srcs:
-        if src == "src/main.c":
-            continue
-        mb, code = peak_footprint_mb(
-            [args.cccc, *cccc_flags, "-c=object", "-o", os.devnull, src], root
-        )
-        if code == 0 and mb > worst[0]:
-            worst = (mb, src)
-    out["cccc -c=object"] = {"peak_mb": worst[0], "largest": worst[1]}
-    return out
-
-
-def render_selfhost(res):
-    lines = [f"Compiling cccc's {res['sources']} sources, peak memory in MB:"]
-    for label in ("cccc --ast", "cccc -m", "cccc -c=object", "gcc -c"):
-        r = res[label]
-        note = ""
-        if label in ("cccc -c=object", "gcc -c"):
-            note = f"  (largest single file: {r['largest']})"
-        elif r["exit_code"] != 0:
-            note = f"  (exit {r['exit_code']})"
-        lines.append(f"  {label:<14} {r['peak_mb']:>9.0f}{note}")
-    lines.append(
-        "cccc --ast and -m hold every file in one program; -c=object and gcc compile\n"
-        "one file per process."
-    )
-    return "\n".join(lines)
-
-
 def make_run_id():
     return datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%SZ")
 
@@ -511,7 +418,6 @@ def main():
         action="store_true",
         help="write VM opcode profile JSON for CCCC configs",
     )
-    p.add_argument("--selfhost", action="store_true")
     p.add_argument("--keep-builds", action="store_true")
     p.add_argument("--quiet", action="store_true")
     args = p.parse_args()
@@ -540,6 +446,9 @@ def main():
         print(f"error: cccc binary not found: {cccc_path}", file=sys.stderr)
         sys.exit(1)
     args.cccc = str(cccc_path)
+    # A binary from before the subcommands runs a file with no `run` word.
+    help_text = subprocess.run([args.cccc, "-h"], capture_output=True, text=True).stdout
+    args.run_words = ["run"] if "\nCommands:\n" in help_text else []
 
     if is_clang_disguised_as_gcc(args.gcc):
         real = find_real_gcc()
@@ -634,14 +543,6 @@ def main():
                 "Correctness: all benchmarks produce identical output across all configs"
             )
 
-    selfhost = None
-    if args.selfhost:
-        log("\n=== self-host compile memory ===")
-        selfhost = run_selfhost(args, root, log)
-        if args.format in ("table", "both"):
-            print()
-            print(render_selfhost(selfhost))
-
     if args.format in ("json", "both"):
         run_id = args.run_id
         if args.json_out:
@@ -669,7 +570,6 @@ def main():
             },
             "cccc_configs": [c[0] for c in CCCC_CONFIGS],
             "gcc_configs": [c[0] for c in GCC_CONFIGS],
-            "selfhost": selfhost,
             "benchmarks": [
                 {
                     "name": r["name"],

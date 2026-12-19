@@ -1,8 +1,9 @@
 // EXPECT_COMPILE_ERROR
-// CCCC_FLAGS: --disable-ffi
+// CCCC_FLAGS: -fno-ffi
 // CCCC_EXPECT_STDOUT: Read of 4 byte\(s\) at .* is outside VM memory
 // CCCC_EXPECT_STDERR: compile-time macro 'peek' aborted
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 Node *peek(void) {
     volatile int *p = (volatile int *)0;

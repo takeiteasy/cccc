@@ -1,4 +1,4 @@
-// #957: a declared-but-never-referenced extern global (ordinary or TLS)
+// a declared-but-never-referenced extern global (ordinary or TLS)
 // must still compile cleanly -- the undefined-global check only fires for
 // globals codegen actually materialized an address for (gen_addr), not
 // merely declared.

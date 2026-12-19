@@ -2,6 +2,7 @@
 // CCCC_FLAGS: --testing
 // CCCC_EXPECT_STDERR: compound-literal return= assertion nested too deeply
 
+#include <cccc/testing.h>
 struct FwD0 {
     int v;
 };

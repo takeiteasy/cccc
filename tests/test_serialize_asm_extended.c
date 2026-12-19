@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: __asm__ __volatile__ \("mov %w0, %w1" : \[dst\] "=r" \(y\) : "r" \(x\) : "memory", "cc"\);
 // CCCC_EXPECT_STDOUT: __asm__\("" : : : "memory"\);
 // CCCC_EXPECT_STDOUT: __asm__ __inline__ \(""\);

@@ -1,7 +1,7 @@
 // CCCC_FLAGS: -3
-// #1137: over-aligned locals under the full safety suite (dangling-pointer
+// over-aligned locals under the full safety suite (dangling-pointer
 // detection, uninit detection, stack instrumentation). One call shape only --
-// differently-shaped sequential calls trip the unrelated #1447.
+// differently-shaped sequential calls trip the unrelated problem.
 
 typedef float v4f32 __attribute__((vector_size(16)));
 

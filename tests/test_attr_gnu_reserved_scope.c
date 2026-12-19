@@ -31,8 +31,6 @@ static_assert(offsetof(struct B, x) == 32);
 static_assert(sizeof(struct P) == 5);
 static_assert(sizeof(struct Q) == 5);
 
-typedef int v4i [[__gnu__::vector_size(16)]];
-
 [[__gnu__::cold]] void cold_fn(void);
 void cold_fn(void) {}
 
@@ -45,7 +43,6 @@ void cold_fn(void) {}
 }
 
 int main(void) {
-    v4i v = {forty(), 0, 0, 0};
     cold_fn();
-    return v[0] + one() + 1;
+    return forty() + one() + 1;
 }

@@ -1,7 +1,7 @@
 // CCCC_FLAGS: -2
-// #983: forming a pointer exactly one past the end of its allocation is
+// forming a pointer exactly one past the end of its allocation is
 // legal C (only dereferencing it is undefined) -- e.g. `p + 4` on a
-// 4-element allocation. Before #983, CHKB's `eff >= header->size` bounds
+// 4-element allocation. Before, CHKB's `eff >= header->size` bounds
 // test rejected forming such a pointer at all, false-positiving on
 // perfectly legal C. Fixed by relaxing chkb_common's formation-time check
 // to `eff > header->size` and adding a separate CHKD check at the

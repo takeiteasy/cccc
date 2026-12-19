@@ -1,7 +1,8 @@
 // EXPECT_COMPILE_ERROR
-// Test ticket #286: $@k splice that expands to the wrong number of arguments
+// $@k splice that expands to the wrong number of arguments
 // for a fixed-arity callee must produce a compile-time error after expansion.
 
+#pragma cccc comptime include <cccc/reflection.h>
 int add3(int a, int b, int c) {
     return a + b + c;
 }

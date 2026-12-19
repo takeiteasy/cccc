@@ -6,17 +6,6 @@
 #include "stddef.h"
 #include "float.h"
 #include "limits.h"
-/* #1070: must be angle-bracket, not quoted -- stdint.h's own #else branch */
-/* hands off to the real system header via `#include_next <stdint.h>` under a */
-/* real host compiler, but real GCC (confirmed: 13.3.0) resumes that search */
-/* from position 0 of the -I list when the including file (this one) was */
-/* itself found via a *quoted* include whose directory is also an -I entry -- */
-/* so it re-finds this same include/ dir and loops back to CCCC's own */
-/* stdint.h, which the include guard then silently no-ops. intmax_t/uintmax_t */
-/* (used below by fromfp/ufromfp) end up undeclared. Angle-bracket sidesteps */
-/* GCC's ambiguity entirely (own repro confirmed); clang was never affected */
-/* either way. stdint.h is on is_compiler_owned_header, so this is behaviour- */
-/* neutral for CCCC itself -- force_cccc always wins regardless of spelling. */
 #include <stdint.h>
 
 /* Floating-point constants */
@@ -57,103 +46,14 @@
 #define islessgreater(x, y)  (((x) < (y)) || ((x) > (y)))
 #define isunordered(x, y)    (((x) != (x)) || ((y) != (y)))
 
-/* isnan/isinf/signbit/fpclassify (#778): real bit-pattern functions in
- * src/stdlib/math.c, dispatched by argument type like the issignaling/
- * iseqsig macros below (same _Generic pattern as include/tgmath.h). These
- * used to be formulas referencing a bare isnan/isinf that was never
- * defined anywhere, so isfinite/isnormal/fpclassify failed to compile;
- * signbit(x) ((x) < 0) compiled but was wrong for -0.0 and NaN.
- *
- * #1021: guarded on __CCCC__ (always defined while CCCC's own preprocessor
- * parses guest source, see include/fenv.h's matching comment) -- a
- * native/generated re-emission's replayed `#include <math.h>` reaches a
- * real host compiler with these as plain, unconditional `extern`
- * declarations otherwise, conflicting with the `static` definition
- * serialize.c's native_accessor_shims emits once one of these is actually
- * used ("static declaration follows non-static declaration", the same
- * #1023 bug class __cccc_errno_ptr had). Unlike fenv.h/errno.h, no
- * #include_next fallback is needed here: the shim's own `static` body
- * (emitted ahead of every use) is a complete definition that also serves
- * as its own prototype, so simply suppressing this redundant extern
- * declaration during replay is enough. */
-#ifdef __CCCC__
-int __cccc_isnan_f(float);
-int __cccc_isnan_d(double);
-
-int __cccc_isinf_f(float);
-int __cccc_isinf_d(double);
-
-int __cccc_signbit_f(float);
-int __cccc_signbit_d(double);
-
-int __cccc_fpclassify_f(float);
-int __cccc_fpclassify_d(double);
-#endif
-
-/* _Decimal32/64/128 arms (#828): include/decimal_math.h supplies
- * isnand32/64/128 etc as static inline definitions once CCCC_HAS_DECIMAL is
- * linked. Guarded on __STDC_IEC_60559_DFP__ so the default (decimal-off)
- * build never references a name that doesn't exist -- _Decimal32/64/128
- * are valid type names in every build, but decimal_math.h
- * itself is a compile error to include without the library. */
-#ifdef __STDC_IEC_60559_DFP__
-#include "decimal_math.h"
-
-#define isnan(x)                                                               \
-    _Generic((x),                                                              \
-        float: __cccc_isnan_f,                                                 \
-        _Decimal32: isnand32,                                                  \
-        _Decimal64: isnand64,                                                  \
-        _Decimal128: isnand128,                                                \
-        default: __cccc_isnan_d)(x)
-
-#define isinf(x)                                                               \
-    _Generic((x),                                                              \
-        float: __cccc_isinf_f,                                                 \
-        _Decimal32: isinfd32,                                                  \
-        _Decimal64: isinfd64,                                                  \
-        _Decimal128: isinfd128,                                                \
-        default: __cccc_isinf_d)(x)
-
-#define signbit(x)                                                             \
-    _Generic((x),                                                              \
-        float: __cccc_signbit_f,                                               \
-        _Decimal32: signbitd32,                                                \
-        _Decimal64: signbitd64,                                                \
-        _Decimal128: signbitd128,                                              \
-        default: __cccc_signbit_d)(x)
-
+#define isnan(x)    __builtin_isnan(__cccc_floating(x))
+#define isinf(x)    __builtin_isinf(__cccc_floating(x))
+#define signbit(x)  __builtin_signbit(__cccc_floating(x))
+#define isfinite(x) __builtin_isfinite(__cccc_floating(x))
+#define isnormal(x) __builtin_isnormal(__cccc_floating(x))
 #define fpclassify(x)                                                          \
-    _Generic((x),                                                              \
-        float: __cccc_fpclassify_f,                                            \
-        _Decimal32: fpclassifyd32,                                             \
-        _Decimal64: fpclassifyd64,                                             \
-        _Decimal128: fpclassifyd128,                                           \
-        default: __cccc_fpclassify_d)(x)
-
-#else
-#define isnan(x)                                                               \
-    _Generic((x), float: __cccc_isnan_f, default: __cccc_isnan_d)(x)
-#define isinf(x)                                                               \
-    _Generic((x), float: __cccc_isinf_f, default: __cccc_isinf_d)(x)
-#define signbit(x)                                                             \
-    _Generic((x), float: __cccc_signbit_f, default: __cccc_signbit_d)(x)
-#define fpclassify(x)                                                          \
-    _Generic((x), float: __cccc_fpclassify_f, default: __cccc_fpclassify_d)(x)
-#endif
-
-/* isnormal is deliberately NOT its own _Generic dispatch: fpclassify(x)
- * above already dispatches float/double/_Decimal32/64/128 correctly (and
- * fpclassifyd*() returns CCCC_FP_NORMAL == FP_NORMAL for the decimal
- * case), so composing on top of it covers every type for free. A parallel
- * per-type isnormal _Generic was tried and dropped: its `default` arm has
- * to be an expression rather than a bare function name, so the macro can't
- * end in a uniform `(x)` call like the other four -- the decimal arms
- * evaluated to an always-truthy function pointer instead of calling
- * anything. */
-#define isnormal(x) (fpclassify(x) == FP_NORMAL)
-
-#define isfinite(x) (!(isnan(x) || isinf(x)))
+    __builtin_fpclassify(FP_NAN, FP_INFINITE, FP_NORMAL, FP_SUBNORMAL,         \
+                         FP_ZERO, __cccc_floating(x))
 
 /* Basic arithmetic */
 double fabs(double);
@@ -303,6 +203,51 @@ double atan2pi(double, double);
 float atan2pif(float, float);
 long double atan2pil(long double, long double);
 
+/* exp2m1/exp10m1/log2p1/log10p1/logp1/rsqrt (C23). The m1 and p1 forms stay
+ * accurate for arguments near zero; logp1 is log1p. */
+double exp2m1(double);
+float exp2m1f(float);
+long double exp2m1l(long double);
+
+double exp10m1(double);
+float exp10m1f(float);
+long double exp10m1l(long double);
+
+double log2p1(double);
+float log2p1f(float);
+long double log2p1l(long double);
+
+double log10p1(double);
+float log10p1f(float);
+long double log10p1l(long double);
+
+double logp1(double);
+float logp1f(float);
+long double logp1l(long double);
+
+double rsqrt(double);
+float rsqrtf(float);
+long double rsqrtl(long double);
+
+/* powr(x, y) is exp(y * log(x)): NaN for x < 0, and for 0^0, inf^0, 1^inf. */
+double powr(double, double);
+float powrf(float, float);
+long double powrl(long double, long double);
+
+/* pown(x, n) is x^n, rootn(x, n) the n-th root (NaN for n == 0, or x < 0 with
+ * even n) and compoundn(x, n) is (1 + x)^n (NaN for x < -1). */
+double pown(double, long long);
+float pownf(float, long long);
+long double pownl(long double, long long);
+
+double rootn(double, long long);
+float rootnf(float, long long);
+long double rootnl(long double, long long);
+
+double compoundn(double, long long);
+float compoundnf(float, long long);
+long double compoundnl(long double, long long);
+
 /* Hyperbolic */
 double sinh(double);
 float sinhf(float);
@@ -431,7 +376,7 @@ double copysign(double, double);
 float copysignf(float, float);
 long double copysignl(long double, long double);
 
-/* C23 IEC 60559:2020 interchange/classification functions (#774). These are
+/* C23 IEC 60559:2020 interchange/classification functions. These are
  * implemented as software bit-pattern functions in src/stdlib/math.c rather
  * than FFI wrappers: several (totalorder, totalordermag, fromfp/ufromfp,
  * getpayload/setpayload, llogb) are not exported by Darwin's libm at all,
@@ -527,7 +472,7 @@ long llogbl(long double);
  * `rnd`, returned as intmax_t (fromfp/fromfpx) or uintmax_t (ufromfp/
  * ufromfpx) if it fits in `width` bits. If it doesn't fit, C23 7.12.9.6
  * only guarantees FE_INVALID is raised -- the returned value is
- * implementation-defined, NOT specifically 0 (#1066: CCCC's VM returns 0;
+ * implementation-defined, NOT specifically 0 (CCCC's VM returns 0;
  * real glibc instead saturates to the widest representable magnitude for
  * `width`). Don't rely on a specific out-of-range value across hosts.
  * The x variants also raise FE_INEXACT if the rounded value differs from
@@ -556,42 +501,47 @@ uintmax_t ufromfpx(double, int, unsigned int);
 uintmax_t ufromfpxf(float, int, unsigned int);
 uintmax_t ufromfpxl(long double, int, unsigned int);
 
-/* issignaling/iseqsig/iscanonical: macro-level classification (C23).
- * issignaling(x) tests the quiet bit directly on the raw bit pattern (a
- * signaling NaN would quiet itself if compared or arithmetic'd on, so this
- * cannot be implemented via isnan()). iseqsig(x, y) is an equality compare
- * that raises FE_INVALID for a signaling NaN operand (unlike ==, which
- * only does so for quiet-vs-quiet). iscanonical is always true for
- * IEEE-754 binary formats (see canonicalize above).
- *
- * #1063: same trap as the isnan_f/isinf_f/signbit_f/fpclassify_f block
- * above (:56-67) -- an unconditional extern here conflicts with the
- * `static` definition serialize.c's native_accessor_shims emits once the
- * issignaling/iseqsig shim functions are actually used ("static
- * declaration follows non-static declaration"). #1052 added these four
- * shim entries but missed guarding their declarations here; only found on
- * a real Linux run (-I./include forwarded to the native cc, so this
- * header wins the search over the real host <math.h>). Guarded on
- * __CCCC__ for the same reason as :68: the shim's own static body (always
- * emitted ahead of every use) is a complete definition that also serves
- * as its own prototype, so no #include_next fallback is needed either. */
-#ifdef __CCCC__
-int __cccc_issignaling_f(float);
-int __cccc_issignaling_d(double);
-#endif
-#define issignaling(x)                                                         \
-    _Generic((x), float: __cccc_issignaling_f, default: __cccc_issignaling_d)(x)
+/* roundeven rounds halfway cases to even whatever the rounding mode. nextup
+ * and nextdown give the next value toward +inf or -inf. */
+double roundeven(double);
+float roundevenf(float);
+long double roundevenl(long double);
 
-#ifdef __CCCC__
-int __cccc_iseqsig_f(float, float);
-int __cccc_iseqsig_d(double, double);
-#endif
-#define iseqsig(x, y)                                                          \
-    _Generic((x), float: __cccc_iseqsig_f, default: __cccc_iseqsig_d)((x), (y))
+double nextup(double);
+float nextupf(float);
+long double nextupl(long double);
 
+double nextdown(double);
+float nextdownf(float);
+long double nextdownl(long double);
+
+/* Narrowing arithmetic: the exact result rounded once to the narrower type.
+ * fadd is float from double operands, daddl double from long double. */
+float fadd(double, double);
+float faddl(long double, long double);
+double daddl(long double, long double);
+float fsub(double, double);
+float fsubl(long double, long double);
+double dsubl(long double, long double);
+float fmul(double, double);
+float fmull(long double, long double);
+double dmull(long double, long double);
+float fdiv(double, double);
+float fdivl(long double, long double);
+double ddivl(long double, long double);
+float ffma(double, double, double);
+float ffmal(long double, long double, long double);
+double dfmal(long double, long double, long double);
+float fsqrt(double);
+float fsqrtl(long double);
+double dsqrtl(long double);
+
+/* iscanonical is always true for IEEE-754 binary formats. */
+#define issignaling(x) __builtin_issignaling(__cccc_floating(x))
+#define iseqsig(x, y)  __cccc_iseqsig((x), (y))
 #define iscanonical(x) ((void)(x), 1)
 
-#if defined(__APPLE__) && defined(__CCCC__)
+#ifdef __APPLE__
 struct __float2 {
     float __sinval;
     float __cosval;

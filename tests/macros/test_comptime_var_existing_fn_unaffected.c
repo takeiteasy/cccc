@@ -1,6 +1,7 @@
-// Ticket #188: [[cccc::comptime]] function declarations still work alongside
+// [[cccc::comptime]] function declarations still work alongside
 // comptime variable declarations — regression guard.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 int double_it(int n) {
     return n * 2;

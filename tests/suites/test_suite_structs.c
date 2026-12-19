@@ -8,6 +8,7 @@
 // test_struct_values, test_union_byval, test_union_byval_simple,
 // test_union_size
 
+#include <cccc/testing.h>
 #include <stdlib.h>
 
 // [from test_bitfields]
@@ -30,12 +31,12 @@ struct tc_bitfields_mixed {
     unsigned int more : 7;
 };
 
-// #1127: a named bitfield member now reserves its declared type's full
+// a named bitfield member now reserves its declared type's full
 // storage unit (size/alignment), matching clang/gcc, instead of cccc's
 // previous compact-only layout (offsets/bit-packing within the container
 // were always correct; only this struct-level rounding was missing). Each
 // struct below pins one row of the divergence this fixed, verified against
-// real clang/gcc output. #1176 later reversed #1127's claim that an
+// real clang/gcc output. later reversed claim that an
 // *unnamed* bitfield never contributes -- see the tc_bf1176_* structs below.
 struct tc_bf1127_single {
     int f : 5;
@@ -61,12 +62,12 @@ struct tc_bf1127_after_array {
     int  f : 5;
 }; // clang: sizeof 8, _Alignof 4 (was 6/1)
 
-// #1176 follow-up: a nonzero-width *unnamed* bitfield's storage-unit
+// a nonzero-width *unnamed* bitfield's storage-unit
 // rounding is not a gcc-vs-clang split -- it is the real AAPCS64 rule
 // (true on AArch64 everywhere except Darwin, false on x86_64 and
 // Darwin/arm64 clang; macOS/arm64 gcc-16 is a WONT_FIX outlier that
 // still gives the "contributes" answer -- see CCCC_ALIGN_ANON_BITFIELDS,
-// src/parse_types.c). A *packed* struct still keeps cccc's compact layout
+// src/core/parse_types.c). A *packed* struct still keeps cccc's compact layout
 // regardless of target (verified both compiler families, all archs).
 struct tc_bf1176_unnamed {
     char c;
@@ -78,7 +79,7 @@ struct tc_bf1127_packed {
     int f : 5;
 } __attribute__((packed)); // clang/gcc: sizeof 1, _Alignof 1
 
-// #1176 follow-up: a width-0 unnamed bitfield is NOT the same rule as a
+// a width-0 unnamed bitfield is NOT the same rule as a
 // nonzero-width one above -- under real AAPCS64 it raises the struct's
 // alignment to its declared type's unconditionally, surviving BOTH
 // `packed` and `#pragma pack(N)`; under x86_64/Darwin-clang it never
@@ -146,11 +147,11 @@ union tc_bf1176_union_unnamed {
     int : 3;
 }; // AAPCS64: sizeof 4, _Alignof 4; x86_64/Darwin-clang: sizeof 1, _Alignof 1
 
-// #1135: every 16-byte _BitInt container (whether spelled _BitInt(65..128)
+// every 16-byte _BitInt container (whether spelled _BitInt(65..128)
 // or __int128) now gets _Alignof 16, matching the __int128 host container
 // -c=native/-m always lowers it to. This is deliberately NOT what clang's
 // own native _BitInt(65..128) does on x86_64 (align 8 there) -- see
-// bitint_type() (src/type.c) and docs/native.md's Serialized-output
+// bitint_type() (src/core/type.c) and docs/native.md's Serialized-output
 // divergences section for the cross-target rationale. __int128 itself is
 // aligned 16 on every target in clang/gcc, with no such divergence.
 struct tc_bi1135_i128_member {
@@ -167,7 +168,7 @@ struct tc_bi1135_bitint_member {
 struct tc_bi1135_bitfield {
     _BitInt(128) f : 100;
 }; // aarch64 clang: sizeof 16, _Alignof 16; x86_64 clang: 16/8 (cccc: 16/16
-   // everywhere -- the #1135 ticket's own repro, only reproduced on arm64)
+   // everywhere -- ticket's own repro, only reproduced on arm64)
 
 struct tc_bi1135_wide {
     char c;
@@ -1092,7 +1093,7 @@ int test_union_advanced(void) {
 }
 
 // test_bitfield_storage_unit_layout
-// #1127: bitfield struct size/alignment now match clang/gcc's storage-unit
+// bitfield struct size/alignment now match clang/gcc's storage-unit
 // rounding. See the tc_bf1127_* struct definitions above for the layout this
 // pins.
 [[cccc::test(return = 42)]]
@@ -1112,11 +1113,11 @@ int test_bitfield_storage_unit_layout(void) {
     _Static_assert(sizeof(struct tc_bf1127_after_array) == 8, "cccc");
     _Static_assert(_Alignof(struct tc_bf1127_after_array) == 4, "cccc");
 
-    // #1176 follow-up: whether an unnamed bit-field contributes alignment
-    // (and, for a union, size) is not a gcc-vs-clang split as #1176
+    // whether an unnamed bit-field contributes alignment
+    // (and, for a union, size) is not a gcc-vs-clang split as
     // originally concluded -- it is the real AAPCS64 rule, true on AArch64
     // everywhere except Darwin (see the CCCC_ALIGN_ANON_BITFIELDS comment,
-    // src/parse_types.c). macOS/arm64 gcc-16 is the one WONT_FIX outlier
+    // src/core/parse_types.c). macOS/arm64 gcc-16 is the one WONT_FIX outlier
     // that still gives the "contributes" answer despite being Darwin (gcc
     // never implemented Apple's AAPCS64 deviation) -- pinned here to
     // cccc's own target-ABI rule, which matches the real host `cc`
@@ -1213,7 +1214,7 @@ int test_bitfield_storage_unit_layout(void) {
 }
 
 // test_bitint128_alignment
-// #1135: 16-byte _BitInt containers (_BitInt(65..128) and __int128) are now
+// 16-byte _BitInt containers (_BitInt(65..128) and __int128) are now
 // aligned 16, matching the __int128 host container -c=native/-m always
 // lowers them to. See the tc_bi1135_* struct definitions above for the
 // layout this pins.
@@ -1349,6 +1350,52 @@ int test_static_assert_in_struct_body(void) {
         sizeof(union StructsAssertUnion) != 4 || sizeof loc != 8)
         return 1;
     return 39 + loc.c + loc.d;
+}
+
+struct RvInner {
+    int x;
+};
+
+struct RvVal {
+    int           x;
+    int           y[2];
+    double        d;
+    struct RvInner in;
+    unsigned      bits : 3;
+};
+
+union RvUnion {
+    int    i;
+    double d;
+};
+
+static struct RvVal rv_make(int x) {
+    struct RvVal v = {x, {x + 1, x + 2}, 1.5, {x + 3}, 5};
+    return v;
+}
+
+[[cccc::test(return = 42)]]
+int test_member_of_struct_rvalue(void) {
+    struct RvVal a = rv_make(10), b = rv_make(20), c = rv_make(30);
+    int          t = 1;
+    if ((t ? a : b).x != 10 || (t ? a : b).y[1] != 12 ||
+        (t ? a : b).in.x != 13 || (!t ? a : b).x != 20)
+        return 1;
+    if ((t ? a : b).d != 1.5 || (t ? a : b).bits != 5)
+        return 2;
+    if ((t ? rv_make(7) : a).x != 7 || ((struct RvVal)c).y[0] != 31)
+        return 3;
+    if (((struct RvVal)c).d != 1.5 || ((struct RvVal)c).bits != 5)
+        return 4;
+    if ((a = c).x != 30 || a.x != 30 || (a = b).in.x != 23)
+        return 5;
+    if (({ a; }).x != 20 || ({ struct RvVal u = rv_make(2); u; }).x != 2 ||
+        ({ struct RvVal u = rv_make(2); u; }).y[1] != 4)
+        return 6;
+    union RvUnion ua = {.i = 4}, ub = {.i = 8};
+    if ((t ? ua : ub).i != 4 || ((union RvUnion)ub).i != 8)
+        return 7;
+    return 42;
 }
 
 #pragma cccc suite end

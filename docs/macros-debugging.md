@@ -49,7 +49,13 @@ AST dump helpers are available while developing macros:
 | `DumpAstGen(node)` | Print builder calls for a node |
 | `DumpAstGenToString(node)` | Render builder calls into a string |
 
-The interactive VM debugger (`-g`) does not currently stop inside macro
+The builder calls compile as written. For the node of `1 + 2`:
+
+```c
+MakeBinary(NK_ADD, MakeIntLiteral(1), MakeIntLiteral(2))
+```
+
+The interactive VM debugger (`cccc debug`) does not currently stop inside macro
 execution. Macro bytecode runs during compilation, before the final program is
 started under the debugger, and CCCC suppresses VM debug tracing while invoking
 macro functions. Use the `DumpTree` / `DumpAstGen` helpers and source-located diagnostics for macro
@@ -68,12 +74,12 @@ not just point at an anonymous `<cccc macro: ...>` location:
 <quote>:1: undefined_thing
            ^ error: undefined variable 'undefined_thing'
   note: in expansion of macro 'inner' at foo.c:12:5
-  note: while handling attribute '@serialize' on 'struct Point' at foo.c:4:1
+  note: while handling attribute 'serialize' on 'struct Point' at foo.c:4:1
 ```
 
 Each frame names one of: an ordinary macro call (`in expansion of macro
-'NAME'`), an `@attr` handler running against its target decl (`while
-handling attribute '@NAME' on 'DESC'`), or pre-parse file-scope generation
+'NAME'`), an attribute handler running against its target decl (`while
+handling attribute 'NAME' on 'DESC'`), or pre-parse file-scope generation
 (`in file-scope generation by 'NAME'`) — reported innermost call first. The
 chain is capped at 8 frames; a deeper stack (e.g. one that hit
 `macro_recursion_limit`) prints a `... N more expansion frames` summary
@@ -132,16 +138,10 @@ Underlying functions: `__builtin_macroexpand_1(Node *node)` and
 ### Profiling comptime code
 
 `--vm-profile` counts the VM opcodes that comptime code executes and prints
-them as a separate section before the program's own profile. It works in
-every compile mode:
-
-| Mode | Report |
-|------|--------|
-| Default (compile and run) | Comptime section, then the run section |
-| `-c=native`, `-c=generated`, `-m` | Comptime section only |
+them as a separate section before the program's own profile. It is a VM option, so it belongs to `cccc run`, `debug` and `test`:
 
 ```sh
-cccc --vm-profile -c=native -o app app.c
+cccc run --vm-profile app.c
 ```
 
 ```text
@@ -155,8 +155,6 @@ CALLF                   1  14.29%
 
 With `--json`, the comptime profile is a nested `"comptime"` object.[^profile-json]
 
-[^profile-json]: In the default mode the JSON goes to stdout, with the run
-profile's keys at the top level. Under `-c=native`, `-c=generated` and `-m`,
-which may write C to stdout, the JSON replaces the text report on stderr and
-holds only `"comptime"`. `--json` also prints diagnostics as JSON on stderr, so
-a compile with warnings puts more than one document there.
+[^profile-json]: The JSON goes to stdout, with the run
+profile's keys at the top level. `--json` also prints diagnostics as JSON on
+stderr, so a compile with warnings puts more than one document there.

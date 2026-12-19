@@ -1,6 +1,7 @@
 // CCCC_FLAGS: --testing
 // Addresses of functions the VM lowers to opcodes: signal, raise, longjmp, dl*.
 
+#include <cccc/testing.h>
 #pragma cccc suite begin "intrinsic_addr"
 #include <dlfcn.h>
 #include <setjmp.h>
@@ -26,8 +27,8 @@ static char *(*g_dlerror)(void)               = dlerror;
 [[cccc::test(return = 42)]]
 int test_signal_raise_through_pointers(void) {
     hit = 0;
-    g_signal(SIGUSR1, on_signal);
-    if (g_raise(SIGUSR1) != 0 || hit != SIGUSR1)
+    g_signal(SIGTERM, on_signal);
+    if (g_raise(SIGTERM) != 0 || hit != SIGTERM)
         return 1;
     return 42;
 }
@@ -36,8 +37,8 @@ int test_signal_raise_through_pointers(void) {
 int test_signal_pointer_spelled_out(void) {
     void (*(*s)(int, void (*)(int)))(int) = signal;
     hit                                   = 0;
-    s(SIGUSR1, on_signal);
-    if (!s || raise(SIGUSR1) != 0 || hit != SIGUSR1)
+    s(SIGTERM, on_signal);
+    if (!s || raise(SIGTERM) != 0 || hit != SIGTERM)
         return 1;
     return 42;
 }
@@ -46,8 +47,8 @@ int test_signal_pointer_spelled_out(void) {
 int test_local_raise_pointer(void) {
     int (*lr)(int) = raise;
     hit            = 0;
-    signal(SIGUSR2, on_signal);
-    if (!lr || lr(SIGUSR2) != 0 || hit != SIGUSR2)
+    signal(SIGINT, on_signal);
+    if (!lr || lr(SIGINT) != 0 || hit != SIGINT)
         return 1;
     return 42;
 }

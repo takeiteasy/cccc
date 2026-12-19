@@ -1,6 +1,6 @@
 // EXPECT_COMPILE_ERROR
-// CCCC_FLAGS: --asm-passthru
-// CCCC_EXPECT_STDERR: asm operand type is not supported with --asm-passthru
+// CCCC_FLAGS: -fasm-passthru
+// CCCC_EXPECT_STDERR: asm operand type is not supported with -fasm-passthru
 //
 // long double has no thunk spelling.
 

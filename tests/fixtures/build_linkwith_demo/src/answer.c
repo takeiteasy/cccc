@@ -1,5 +1,5 @@
 // Minimal bytecode-LinkWith fixture: library source (no main).
-// Folded into the bytecode executable by the build system (#563).
+// Folded into the bytecode executable by the build system.
 #include "answer.h"
 
 int answer(void) {

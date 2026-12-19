@@ -33,7 +33,7 @@ DependsOn(gen, tool);
 
 ```c
 BuildTarget *table = StaticLib(ctx, "std_table");
-AddSource(table, "src/std_table.c");
+AddSource(table, "src/core/std_table.c");
 AddInput(table, "include/stdio.h");   // embedded via .incbin
 ```
 

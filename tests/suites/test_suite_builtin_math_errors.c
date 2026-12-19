@@ -3,6 +3,7 @@
 // A call that would raise an exception or set errno is not folded, so it is
 // not a constant initializer.
 
+#include <cccc/testing.h>
 [[cccc::test(error = "not a compile-time constant")]]
 int test_sqrt_negative(void) {
     static double g = __builtin_sqrt(-1.0);

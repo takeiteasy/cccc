@@ -2,6 +2,7 @@
 // C11 6.7.2.3p7: a lone `struct S;` / `union S;` declares S in the current
 // scope, shadowing an outer tag of any kind.
 
+#include <cccc/testing.h>
 #pragma cccc suite begin "c11_tag_forward_decl"
 
 union Outer {

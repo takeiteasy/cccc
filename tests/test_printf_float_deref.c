@@ -1,4 +1,4 @@
-// Direct regression test for the exact program reported in #712:
+// Direct regression test for the exact program reported in:
 // a float array element read via subscript, passed as a variadic printf
 // argument, produced no output because evaluating the float argument
 // clobbered printf's format-string pointer already sitting in REG_A0

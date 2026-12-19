@@ -3,6 +3,7 @@
 // CCCC_EXPECT_STDERR: the '_Atomic\(\.\.\.\)' specifier is not supported
 // CCCC_REJECT_STDERR: not an integer, floating
 
+#include <cccc/testing.h>
 struct P {
     int x;
 };

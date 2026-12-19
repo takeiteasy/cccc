@@ -1,9 +1,10 @@
-// CCCC_FLAGS: --build
+// CCCC_FLAGS: build
 //
 // DirExists: 1 if path exists and is a directory, 0 otherwise.
 
-[[cccc::build]]
-int build_main(Builder *ctx) {
+#include <cccc/building.h>
+int main(int argc, char **argv) {
+    Builder *ctx = BuildNew(argc, argv);
     // /tmp is a directory on both macOS and Linux.
     if (!DirExists(ctx, "/tmp"))
         return 1;

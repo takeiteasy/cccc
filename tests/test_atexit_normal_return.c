@@ -1,4 +1,4 @@
-// #738 regression: atexit() handlers used to be a raw passthrough to the
+// regression: atexit handlers used to be a raw passthrough to the
 // real host atexit(), which crashed the moment the host's real libc exit
 // sequence invoked a guest function-pointer value as machine code. Handlers
 // are now VM-owned and drained explicitly. ISO C requires them to run on
@@ -9,7 +9,6 @@
 // internal.h for why that context can't use the nested-reentry path
 // wrap_exit uses instead).
 #include <stdlib.h>
-#include <unistd.h>
 
 static int order[3];
 static int order_idx;
@@ -23,14 +22,14 @@ static void h3(void) {
 
 // Registered first, so LIFO means it must run LAST -- once h2/h3 have
 // already recorded their positions, so this is the one that can verify the
-// full order and calls _exit() directly: this file's own exit code is the
+// full order and calls _Exit() directly: this file's own exit code is the
 // only observable signal that this handler (and therefore the whole
 // atexit-drain-on-normal-return path) actually ran.
 static void h1_verify_and_exit(void) {
     order[order_idx++] = 1;
     if (order[0] == 3 && order[1] == 2 && order[2] == 1)
-        _exit(42);
-    _exit(1);
+        _Exit(42);
+    _Exit(1);
 }
 
 int main(void) {

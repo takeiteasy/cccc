@@ -1,6 +1,6 @@
 // CCCC_FLAGS: -Wnonnull -Wmaybe-nonnull
 // CCCC_EXPECT_STDERR: may be null
-// #689: `continue` skips the assignment on some iterations, so the
+// `continue` skips the assignment on some iterations, so the
 // continue's accumulated env (still null, from before the assignment) must
 // feed back into the loop header and ultimately the exit -- MAYBE.
 void foo(int *p) __attribute__((nonnull));

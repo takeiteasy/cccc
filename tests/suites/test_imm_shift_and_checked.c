@@ -1,8 +1,9 @@
-// CCCC_FLAGS: --testing -B
+// CCCC_FLAGS: --testing --safety=bounds
 
 // The bit-field, _BitInt and over-aligned-local sequences use the shift and
 // AND immediates under the safety flags too; the user-level fusions do not.
 
+#include <cccc/testing.h>
 volatile int           vsi = -12345;
 volatile unsigned      vui = 0xdeadbeefu;
 volatile long          vsl = -0x123456789abcdefL;

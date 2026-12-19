@@ -1,4 +1,4 @@
-// #981: a VLA declared inside a loop must not grow the VM heap without
+// a VLA declared inside a loop must not grow the VM heap without
 // bound. The VM heap's default reservation is 64 MiB (poolsize_max); this
 // program allocates a 4 MiB VLA on every one of 64 iterations (256 MiB
 // cumulative, 4x the reservation) all within one loop in one frame. Without

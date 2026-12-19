@@ -6,44 +6,40 @@ CCCC is a C23 compiler that runs programs on a built-in bytecode VM or lowers th
 
 | Feature | Details |
 |---|---|
-| **Compile-time macros** | `@comptime` functions run during compilation: rewrite call sites, generate functions, globals and types ([macros.md](macros.md)) |
-| **Derive attributes** | `@serialize`, `@to_json`, `@to_string`, `@equals`, ... generate code for a type ([derive.md](derive.md)) |
-| **Templates** | `@template(T, int N = 8)` structs, unions, enums, typedefs and functions, instantiated as `Name<Type, 16>` and specialised per argument list with `@specialize`, with parameter packs (`@template(Ts...)`) ([templates.md](templates.md)) |
+| **Compile-time macros** | `[[cccc::comptime]]` functions run during compilation: rewrite call sites, generate functions, globals and types ([macros.md](macros.md)) |
+| **Syntax macros and readers** | Comptime functions that rewrite tokens, or turn backtick text into C, before the parse ([macros-syntax.md](macros-syntax.md), [macros-readers.md](macros-readers.md)) |
+| **Operator definitions** | Infix, prefix and postfix operators bound to your functions, with `<=>` and `^^` built in ([macros-operators.md](macros-operators.md)) |
+| **Pragma handlers** | Comptime functions that handle your own `#pragma` lines and `begin`/`end` blocks ([macros-pragmas.md](macros-pragmas.md)) |
 | **Attributes** | GNU `__attribute__`, C23 `[[...]]` and the `@name` shorthand ([attributes.md](attributes.md)) |
-| **Function overloading** | Clang's `__attribute__((overloadable))` shares one name among functions that differ by parameter types, with Clang's ranking and Itanium names, plus `enable_if`, `diagnose_if` and `pass_object_size` ([attributes-overloadable.md](attributes-overloadable.md)) |
-| **Operators and methods** | `[[cccc::operator(+)]]` and `[[cccc::method(T)]]` bind operators and `s.f(x)` calls to functions on structs, written free or in the struct body ([operators.md](operators.md), [methods.md](methods.md)) |
-| **Syntax extensions** | `@name` attributes, struct-body methods and operators, `Name<T>` instances, `T.f()` static methods, `T(args)` constructor calls, `<=>`, `^^name` reflection, quasi-quotes ([syntax.md](syntax.md)) |
-| **C++ comparison** | How templates, operators, methods and comptime relate to their C++ counterparts ([cpp.md](cpp.md)) |
 | **C23 and extensions** | C89 through C23, GNU and MS extensions ([coverage.md](coverage.md)) |
-| **Decimal floating point** | `_Decimal32/64/128` via the Intel BID library, opt-in ([install.md](install.md)) |
-| **Kernels** | `[[cccc::kernel]]` and OpenCL C 1.2 over a grid of work-items; `-fopenmp` ([kernels.md](kernels.md), [opencl.md](opencl.md), [openmp.md](openmp.md)) |
+| **Decimal floating point** | `_Decimal32/64/128` parse, type-check and lower to a native build/`--emit=expanded` output; the VM does not run them |
 
 ## Tooling
 
 | Feature | Details |
 |---|---|
-| **Testing** | `@test` and `Assert*` in the same file as `main()`, TAP output ([testing.md](testing.md)) |
-| **Build system** | `--build` scripts written in C, with targets, profiles, cross-compilation and caching ([build.md](build.md)) |
+| **Testing** | `[[cccc::test]]` and `Assert*` in the same file as `main()`, TAP output ([testing.md](testing.md)) |
+| **Build system** | `cccc build` scripts written in C, with targets, profiles, cross-compilation and caching ([build.md](build.md)) |
 | **Debugger** | GDB-like breakpoints, watchpoints, edit-and-continue, debug-on-crash ([debugger.md](debugger.md)) |
 | **REPL** | Declarations persist across the session; expressions print a typed result ([repl.md](repl.md)) |
 | **Watch** | `--watch` reloads a program or rebuilds on save ([watch.md](watch.md)) |
 | **Config files** | `.cccc.toml` with a trust prompt ([config.md](config.md)) |
 | **Warnings** | gcc/clang-style `-W` categories and `-Werror` ([warnings.md](warnings.md)) |
 | **URL includes** | `#include <https://...>` and `#embed <https://...>`, opt-in ([headers-native.md](headers-native.md)) |
-| **JSON reflection** | `--ffi-decls` dumps declarations for FFI wrapper generators |
+| **JSON reflection** | `--emit=decls` dumps declarations for FFI wrapper generators |
 
-## Safety
+## Runtime
 
 | Feature | Details |
 |---|---|
-| **Safety levels** | `-0` to `-3`, from zero overhead to maximum checking ([safety.md](safety.md)) |
-| **Detectors** | Use-after-free, overflows, dangling pointers, uninitialized reads, integer overflow, CFI ([safety-memory.md](safety-memory.md), [safety-pointers.md](safety-pointers.md)) |
-| **Checked pointers** | Bounds carried by the pointer declaration ([safety-checked-pointers.md](safety-checked-pointers.md)) |
+| **VM heap** | `malloc`/`free` on a VM-managed heap with double-free detection and `alloca`/VLA reclamation ([vm-heap.md](vm-heap.md)) |
+| **VM safety** | `-0`..`-3` and `--safety=` turn on bounds, use-after-free, dangling-pointer, uninitialised-read, overflow, canary, leak, type and control-flow checks; `--test-run` smoke-tests a program before a native build ([safety.md](safety.md)) |
+| **Thread checks** | Double-lock, lock-order, data-race and mixed atomic access diagnostics with `-fthread-safety` ([threading.md](threading.md#race-and-deadlock-checks)) |
 | **Sandboxing** | `--sandbox` and comptime policy for untrusted code ([security.md](security.md), [comptime-policy.md](comptime-policy.md)) |
 
 ## Output
 
 | Feature | Details |
 |---|---|
-| **Lowering to C** | `-c=native` lowers the program to portable C and builds it with a host compiler; `-m` and `-c=generated` write the C out ([native.md](native.md)) |
+| **Lowering to C** | a native build lowers the program to portable C and builds it with a host compiler; `--emit=expanded` and `--emit=lowered` write the C out ([native.md](native.md)) |
 | **Source maps** | JSON export for IDE integrations ([debugger-source-map.md](debugger-source-map.md)) |

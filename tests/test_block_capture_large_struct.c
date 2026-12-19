@@ -1,4 +1,4 @@
-// #994: block capture of a by-value aggregate larger than 8 bytes was
+// block capture of a by-value aggregate larger than 8 bytes was
 // silently truncated to its first word -- the block descriptor was a flat
 // one-8-byte-slot-per-capture array and the capture-copy loop always did
 // exactly one 8-byte load+store regardless of the capture's real size.

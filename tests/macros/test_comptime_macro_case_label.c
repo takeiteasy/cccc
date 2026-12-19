@@ -1,8 +1,9 @@
 // A [[cccc::comptime]] Node* macro that returns an integer expression is a
 // constant in a case label (including a GNU range).
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
-Node *K(int unused_marker) {
+Node *K(Node *unused_marker) {
     return MakeIntLiteral(7);
 }
 

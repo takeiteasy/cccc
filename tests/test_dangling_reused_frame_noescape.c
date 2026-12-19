@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --dangling-pointers
+// CCCC_FLAGS: --safety=dangling
 // A dead frame's tagged local must not trip a live frame's non-escaping array
 // at the same address.
 static int sink(void *p) {

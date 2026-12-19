@@ -9,7 +9,7 @@
 // platforms (macOS) the real FE_DFL_ENV is an opaque host address
 // (&_FE_DFL_ENV), not representable as a portable guest-side constant.
 // Substitute the host's real FE_DFL_ENV whenever the sentinel comes through,
-// rather than dereferencing -1 (#771).
+// rather than dereferencing -1.
 static const fenv_t *resolve_envp(long long envp) {
     if (envp == -1)
         return FE_DFL_ENV;
@@ -58,7 +58,7 @@ static long long wrap_feupdateenv(long long envp) {
 // Named wrap_flt_rounds (not __cccc_flt_rounds, and static rather than
 // extern) since __cccc_flt_rounds is the guest-facing macro target declared
 // in include/float.h -- a host-side definition spelled and linked the same
-// way collides with that extern declaration under self-hosting (#1280).
+// way collides with that extern declaration under self-hosting.
 static long long wrap_flt_rounds(void) {
     switch (fegetround()) {
         case FE_TOWARDZERO:

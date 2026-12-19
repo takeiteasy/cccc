@@ -28,9 +28,9 @@ __typeof__(c) e;                         // no cleanup: not inherited
 int v[n] __attribute__((cleanup(rel)));  // VLA: rel(&v), a pointer to the array
 ```
 
-As in GCC, the attribute is ignored on a typedef, struct member, parameter,
-function, global or `static` local (`-Wattributes` warns `'cleanup' attribute
-ignored`). In a type-name (cast, compound literal, `sizeof`, `typeof`), or as
+The attribute is ignored on a typedef, struct member, parameter, function,
+global, `extern` declaration or `static` local (`-Wattributes` warns
+`'cleanup' attribute ignored`). In a type-name (cast, compound literal, `sizeof`, `typeof`), or as
 a C23 `[[gnu::cleanup(fn)]]` after the type specifier or a `*`, it applies to
 the type and is ignored (`'cleanup' attribute does not apply to types`).
 
@@ -45,6 +45,9 @@ for (int i = 0; i < n; i++) {
     int *buf __attribute__((cleanup(cleanup_free))) = malloc(64);
 }
 ```
+
+A variable declared directly after a label, `case` or `default` belongs to the
+enclosing block, and is cleaned up when that block is left.
 
 **Scope exit paths covered:**
 
@@ -64,7 +67,7 @@ calls, the return value is preserved across cleanup invocations. For integer or
 pointer returns, the value is saved via a stack push; for float/double returns,
 a dedicated stack slot is used.
 
-Under `-c=native`, `-m` and `-c=generated`, a cleanup variable is declared
+Under a native build, `--emit=expanded` and `--emit=lowered`, a cleanup variable is declared
 where it appears in the source with the host compiler's own `cleanup`
 attribute, so the native program runs the same cleanups.
 
@@ -125,13 +128,13 @@ semantics.
   `main()` or later destructors: each of these runs as an independent
   `cc_run_at` cycle with its own freshly-copied TLS segment. Non-TLS globals
   are unaffected — they live in the shared data segment.
-- Constructors/destructors only run around `main()` (`cc_run`). `-t`/
-  `--testing` mode (`[[cccc::test]]` discovery) invokes test functions
+- Constructors/destructors only run around `main()` (`cc_run`). `cccc --testing`
+  (`[[cccc::test]]` discovery) invokes test functions
   directly and does not go through `cc_run`, so they do not run in that mode.
 
 **`__has_attribute`:** returns `1` for `constructor` and `destructor`.
 
-**`-c=native`:** the attribute is lowered verbatim (as a prefix on the
+**a native build:** the attribute is lowered verbatim (as a prefix on the
 declarator, both on the forward declaration and the definition) — the real
 host `cc`'s own libc startup/exit machinery drives it there, not CCCC's own
 `cc_run_at` ordering code. The VM's documented ordering above was checked

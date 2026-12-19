@@ -1,3 +1,4 @@
+#pragma cccc comptime include <cccc/reflection.h>
 #pragma cccc comptime begin
 int comptime_helper(void) {
     return 1;

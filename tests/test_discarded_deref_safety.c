@@ -1,5 +1,5 @@
 // CCCC_FLAGS: -3
-// Ticket #916: a discarded-value dereference (`*p;`, `(void)*p`) evaluates
+// a discarded-value dereference (`*p;`, `(void)*p`) evaluates
 // its address with dest_reg == REG_ZERO. gen_expr's ND_DEREF/ND_MEMBER cases
 // used to reuse dest_reg as scratch for that address, and REG_ZERO is
 // hardwired to always read as 0 and discard writes -- so the address was

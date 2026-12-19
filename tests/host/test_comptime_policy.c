@@ -18,10 +18,13 @@
 */
 
 // Host-side check of the comptime capability classes: every natively
-// registered function must be listed in src/comptime_policy.c, and the class
+// registered function must be listed in src/cccc/comptime_policy.c, and the class
 // parsing/grant logic must behave.
 
-#include "internal.h"
+#include "bytecode.h"
+#include "lang.h"
+#include "vm_runtime.h"
+#include "comptime_policy.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -47,7 +50,7 @@ int main(void) {
         const char *name = vm.compiler.ffi_table[i].name;
         CHECK(cccc_comptime_class_of(name) >= 0,
               "'%s' is registered but has no comptime capability class "
-              "(add it to src/comptime_policy.c)",
+              "(add it to src/cccc/comptime_policy.c)",
               name);
     }
 
@@ -56,44 +59,44 @@ int main(void) {
         if (cccc_comptime_class_of(name) == CT_SAFE)
             CHECK(cccc_comptime_arg_spec(name) != NULL,
                   "safe '%s' has no pointer-argument spec "
-                  "(add it to src/comptime_args.c)",
+                  "(add it to src/cccc/comptime_args.c)",
                   name);
     }
     for (int i = 0; i < vm.compiler.cdata_count; i++) {
         const char *name = vm.compiler.cdata_table[i].name;
         CHECK(cccc_comptime_class_of(name) >= 0,
               "host data '%s' has no comptime capability class "
-              "(add it to src/comptime_policy.c)",
+              "(add it to src/cccc/comptime_policy.c)",
               name);
-        CHECK(cccc_comptime_data_spec(name) != NULL,
+        CHECK(cccc_comptime_is_host_data(name),
               "host data '%s' has no comptime view "
-              "(add it to HOST_DATA in src/comptime_args.c)",
+              "(add it to HOST_DATA in src/cccc/comptime_args.c)",
               name);
     }
-    CHECK(cccc_comptime_class_of("environ") == CT_ENV, "environ not env");
-    CHECK(cccc_comptime_class_of("optind") == CT_SAFE, "optind not safe");
+    CHECK(cccc_comptime_class_of("stdout") >= 0, "stdout unclassified");
 
     CHECK(cccc_comptime_arg_spec("fopen") == NULL, "fopen is not spec'd");
     CHECK(strcmp(cccc_comptime_arg_spec("sqrtf"), "") == 0, "sqrtf spec");
     CHECK(strcmp(cccc_comptime_arg_spec("modff"), "- w=4") == 0, "modff spec");
-    CHECK(strcmp(cccc_comptime_arg_spec("isalpha_l"), "") == 0, "isalpha_l");
+    CHECK(strcmp(cccc_comptime_arg_spec("isalpha"), "") == 0, "isalpha");
 
     CHECK(cccc_comptime_class_of("strlen") == CT_SAFE, "strlen not safe");
     CHECK(cccc_comptime_class_of("sqrtf") == CT_SAFE, "sqrtf not safe");
-    CHECK(cccc_comptime_class_of("isalpha_l") == CT_SAFE, "isalpha_l");
+    CHECK(cccc_comptime_class_of("isalpha") == CT_SAFE, "isalpha");
     CHECK(cccc_comptime_class_of("__builtin_gensym") == CT_SAFE, "builtin");
     CHECK(cccc_comptime_class_of("fopen") == CT_FS, "fopen not fs");
-    CHECK(cccc_comptime_class_of("system") == CT_EXEC, "system not exec");
-    CHECK(cccc_comptime_class_of("getenv") == CT_ENV, "getenv not env");
-    CHECK(cccc_comptime_class_of("socket") == CT_NET, "socket not net");
+    CHECK(cccc_comptime_class_of("system") == CT_PROCESS, "system not process");
+    CHECK(cccc_comptime_class_of("getenv") == CT_PROCESS, "getenv not process");
+    CHECK(cccc_comptime_class_of("thrd_create") == CT_THREAD, "thrd_create");
+    CHECK(cccc_comptime_class_of("atexit") == CT_PROCESS, "atexit not process");
     CHECK(cccc_comptime_class_of("dlopen") == CT_DLOPEN, "dlopen");
     CHECK(cccc_comptime_class_of("no_such_function") == -1, "unknown name");
 
     unsigned mask = 0;
     char     bad[32];
-    CHECK(cccc_comptime_parse_classes("fs, exec", &mask, bad, sizeof(bad)),
-          "parse fs,exec");
-    CHECK(mask == ((1u << CT_FS) | (1u << CT_EXEC)), "mask = %x", mask);
+    CHECK(cccc_comptime_parse_classes("fs, process", &mask, bad, sizeof(bad)),
+          "parse fs,process");
+    CHECK(mask == ((1u << CT_FS) | (1u << CT_PROCESS)), "mask = %x", mask);
     CHECK(!cccc_comptime_parse_classes("fs,bogus", &mask, bad, sizeof(bad)) &&
               strcmp(bad, "bogus") == 0,
           "bogus class accepted");
@@ -104,7 +107,7 @@ int main(void) {
     CHECK(!cccc_comptime_name_allowed(0, "fopen", NULL), "fopen allowed");
     CHECK(cccc_comptime_name_allowed(1u << CT_FS, "fopen", NULL), "fs grant");
     CHECK(!cccc_comptime_name_allowed(1u << CT_FS, "system", NULL),
-          "fs grants exec");
+          "fs grants process");
     CHECK(!cccc_comptime_name_allowed(1u << CT_FS, "no_such_function", NULL),
           "unclassified allowed without all");
     mask = 0;

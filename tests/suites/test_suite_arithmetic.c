@@ -4,6 +4,7 @@
 // test_arith_comprehensive,
 //               test_compound_assign
 
+#include <cccc/testing.h>
 #pragma cccc suite begin "arithmetic"
 
 // ── test_arith2 / test_arith3 / test_arithmetic / test_add_30 ──

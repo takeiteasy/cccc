@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -m
+// CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: static int get\(int n\);\n#include "native_impl_header_wrap.h"
 // -m/-c=native: the implementation header is reached through another header,
 // so the prototype is printed ahead of the #include that brings it in.

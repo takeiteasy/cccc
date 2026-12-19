@@ -1,6 +1,6 @@
 // CCCC_NATIVE_SKIP: VM-only safety check
 // EXPECT_RUNTIME_ERROR CCCC_FLAGS: -2
-// #985: the load-bearing ACAS test -- the OBJECT pointer is in bounds, but
+// the load-bearing ACAS test -- the OBJECT pointer is in bounds, but
 // the EXPECTED pointer is exactly one past the end of its own allocation.
 // ACAS reads (and, on failure, writes) through `expected`, so it needs its
 // own CHKD on REG_A1 independent of the REG_A0 check that

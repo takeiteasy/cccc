@@ -2,19 +2,20 @@
 // CCCC_EXPECT_STDERR: floating-point comparison is an error: use a tolerance
 // The lint from docs/macros-ast-walk.md rejects a floating-point `==`.
 
+#pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]] void check(Node *n);
 [[cccc::comptime]] void check(Node *n) {
     if (!n)
         return;
-    NodeKind k = GetNodeKind(n);
+    NodeKind k = NodeKind(n);
     if (k == NK_BLOCK || k == NK_STMT_EXPR) {
         for (int i = 0; i < BlockCount(n); i++)
             check(BlockAt(n, i));
         return;
     }
     if (k == NK_EQ || k == NK_NE) {
-        Type *t = GetNodeType(StripImplicit(NodeLhs(n)));
-        if (t && (GetTypeKind(t) == TK_DOUBLE || GetTypeKind(t) == TK_FLOAT))
+        Type *t = NodeType(StripImplicit(NodeLhs(n)));
+        if (t && (TypeKind(t) == TK_DOUBLE || TypeKind(t) == TK_FLOAT))
             MacroErrorAt(
                 0, "floating-point comparison is an error: use a tolerance");
     }
@@ -25,7 +26,8 @@
     check(NodeRhs(n));
 }
 
-@comptime(attribute("no_float_eq")) void no_float_eq(AttrTarget *target) {
+[[cccc::comptime(attribute("no_float_eq"))]] void
+no_float_eq(AttrTarget *target) {
     check(FnBody(AttrTargetObj(target)));
 }
 
