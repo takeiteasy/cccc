@@ -79,6 +79,13 @@ char *cccc_find_build_cc(
     void); // cccc build's own compiler, separate from a native build's
 void define_std_macros(VirtualMachine *vm);
 const char *get_std_header(const char *filename);
+// A tool's own headers, injected by name and not includable from user source.
+void        cc_register_private_header(const char *name, const char *src);
+const char *get_private_header(const char *name);
+const char *get_private_header_name(int i);
+// A tool's synthetic file tag; `own_header` is false for user code under a tag.
+void cc_register_private_tag(const char *tag, bool own_header);
+bool cc_private_tag(const char *tag, bool *own_header);
 const char *get_stdlib_reg_fn_name(const char *header);
 const char *get_std_header_name(int i);
 char *search_include_paths(VirtualMachine *vm, char *filename, int filename_len,

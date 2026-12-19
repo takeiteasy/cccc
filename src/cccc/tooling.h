@@ -68,7 +68,7 @@ typedef struct CcTooling {
     unsigned               comptime_allow;
 } CcTooling;
 
-static inline CcTooling *cc_tooling(VirtualMachine *vm) {
+static inline CcTooling *cc_tooling(const VirtualMachine *vm) {
     return vm->tooling;
 }
 
@@ -573,6 +573,9 @@ Token *cc_inject_build_header(VirtualMachine *vm);
 /* --watch: cc_watch_notify() requests a safe point (cc_request_safe_point)
    from the watcher's thread; the dispatch loop then runs cc_watch_apply()
    (src/cccc/reload.c) through the safe_point hook. */
+// Registers the embedded comptime headers and file tags with core.
+void cccc_register_private_headers(void);
+
 void cc_request_safe_point(void);
 void cc_watch_notify(void);
 void cc_watch_apply(VirtualMachine *vm);

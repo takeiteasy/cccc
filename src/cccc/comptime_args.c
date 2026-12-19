@@ -1579,4 +1579,5 @@ static const ComptimeVmHooks comptime_vm_hooks = {
 
 __attribute__((constructor)) static void install_comptime_vm_hooks(void) {
     cc_comptime_hooks_default = &comptime_vm_hooks;
+    cccc_register_private_headers();
 }

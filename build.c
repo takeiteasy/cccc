@@ -206,10 +206,10 @@ static BuildTarget *make_libbacktrace(Builder *ctx) {
 // packaging time (see tools/release.sh), not compile time, so a release
 // binary a user hands back a crash report from is still debuggable.
 
-// src/core/std_table.c and src/core/shim_table.c embed every bundled header and native build
-// shim chunk with `.incbin`, which the host compiler's depfile never reports,
-// so they get a library of their own whose inputs are those files: editing one
-// recompiles only these two files.
+// src/core/std_table.c, src/core/shim_table.c and src/cccc/std_headers.c embed
+// every bundled header and native build shim chunk with `.incbin`, which the
+// host compiler's depfile never reports, so they get a library of their own
+// whose inputs are those files: editing one recompiles only these files.
 static bool building_embed_lib;
 static BuildTarget *embed_lib(Builder *ctx, BuildTarget *bt);
 
@@ -308,6 +308,7 @@ static BuildTarget *embed_lib(Builder *ctx, BuildTarget *bt) {
     lib = StaticLib(ctx, "embedded");
     AddSource(lib, "src/core/std_table.c");
     AddSource(lib, "src/core/shim_table.c");
+    AddSource(lib, "src/cccc/std_headers.c");
     AddCFlag(lib, "-fPIC");
     building_embed_lib = true;
     add_cccc_flags(ctx, lib, bt);
@@ -337,6 +338,7 @@ static void add_cccc_sources(Builder *ctx, BuildTarget *t) {
     ExcludeSource(t, "src/core/ops.c");
     ExcludeSource(t, "src/core/std_table.c"); // linked via embed_lib()
     ExcludeSource(t, "src/core/shim_table.c");
+    ExcludeSource(t, "src/cccc/std_headers.c");
 }
 
 // ---- Reusable cccc executable factory ------------------------------------

@@ -118,7 +118,7 @@ Every place `src/core/` (and `src/stdlib/`) still reaches into `src/cccc/`, from
 
 | Seam | Edges | m1 item |
 |---|---|---|
-| Embedded comptime headers | `std_table.c` embeds `reflection.h`, `testing.h`, `building.h`, `driver.h`; `preprocess.c` injects the first three | step 18, Embeddable core |
+| None | | |
 
 Placed in core because core uses them: `wait_stop.h` (`exec.c`, `codegen_addr.c`) and `json.c` (`dump.c`; also serves `--ffi-decls`). `src/stdlib/`, `src/shims/` and `src/backtrace/` stay where they are and count as core.
 

@@ -441,42 +441,20 @@ static void push_emit_directive(VirtualMachine *vm, char *line, bool dedup) {
     strarray_push(arr, strdup(line));
 }
 
-// true for one of tokenize_private_header's own synthetic file
-// tags (reflection.h/testing.h/building.h, injected under
-// "<implicit-reflection.h>"/"<testing.h>"/"<building.h>" -- see
-// src/cccc/macros.c, src/cccc/testing.c, src/cccc/build.c) or reflect.c's own
-// "<quote>" pseudo-file (__builtin_quote's template tokenization). Neither is
-// ever reached through the ordinary #include auto-capture path
-// (emit_include_paths), so marking them cccc-only would never actually
-// suppress a real replayed #include -- but cc_file_is_cccc_only() also
-// gates record_type_name()'s from_include check (parse_core.c), where
-// marking would wrongly flip an internal reflection-API type (Obj, Node,
-// ...) to "must be re-derived", producing output that references
-// CCCC-internal comptime-only constructs with no host equivalent (the
-// exact regression this exact exclusion list was written to
-// prevent's own investigation found a broader "<...>"
-// prefix match caught these too). Exact match, matching that precedent,
-// not a prefix.
+// True for a tool's synthetic file tag (cc_register_private_tag). Such a file
+// is never reached through the #include auto-capture path, but
+// cc_file_is_cccc_only() also gates record_type_name()'s from_include check,
+// where marking it would flip an internal reflection-API type to "must be
+// re-derived". Exact match, not a prefix.
 static bool is_private_header_tag(const char *filename) {
-    if (!filename)
-        return false;
-    static const char *tags[] = {
-        "<implicit-reflection.h>",
-        "<building.h>",
-        "<testing.h>",
-        "<quote>",
-        NULL,
-    };
-    for (int i = 0; tags[i]; i++)
-        if (!strcmp(filename, tags[i]))
-            return true;
-    return false;
+    return filename && cc_private_tag(filename, NULL);
 }
 
 bool cc_file_is_own_header(VirtualMachine *vm, const char *filename) {
+    bool own = false;
     // A quote template is the user's own code.
     return cc_file_is_cccc_bundled(vm, filename) ||
-           (is_private_header_tag(filename) && strcmp(filename, "<quote>"));
+           (filename && cc_private_tag(filename, &own) && own);
 }
 
 // mark `filename` as containing cccc-only syntax (pragma blocks, comptime
@@ -643,9 +621,12 @@ bool cc_include_dir_is_cccc_bundled(VirtualMachine *vm, const char *dir) {
         return false;
     if (hashmap_get(&vm->compiler.cccc_bundled_include_dirs, dir))
         return true;
-    char *marker = format("%s/cccc/reflection.h", dir);
-    bool  own    = file_exists(marker);
-    free(marker);
+    bool own = false;
+    for (int i = 0; !own && get_private_header_name(i); i++) {
+        char *marker = format("%s/cccc/%s", dir, get_private_header_name(i));
+        own          = file_exists(marker);
+        free(marker);
+    }
     if (own)
         mark_cccc_bundled_include_dir(vm, dir);
     return own;
@@ -3534,10 +3515,6 @@ static Token *include_file(VirtualMachine *vm, Token *tok, char *path,
 // user-includable: `#include <cccc/reflection.h>` is the public spelling
 // (search_include_paths, disk-only). An ordinary `#include <reflection.h>`
 // must keep failing (see test_builtin_reflection_header_unavailable.c).
-static bool is_private_embedded_header(const char *name) {
-    return !strcmp(name, "reflection.h") || !strcmp(name, "testing.h") ||
-           !strcmp(name, "building.h") || !strcmp(name, "driver.h");
-}
 
 // the embedded src/core/std_table.c table's fallback for a standard
 // header not found on disk (foreign CWD with no ./include alongside the cccc
@@ -3548,7 +3525,7 @@ static bool is_private_embedded_header(const char *name) {
 // header.
 static const char *try_embedded_std_header(VirtualMachine *vm,
                                            char          *filename) {
-    if (is_private_embedded_header(filename))
+    if (get_private_header(filename))
         return NULL;
     const char *src = get_std_header(filename);
     if (!src)

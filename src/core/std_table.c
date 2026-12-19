@@ -5,9 +5,9 @@
 // include/ needs a row here or it is only found when run from the repository
 // root.
 //
-// Rows are sorted by name: get_std_header() binary-searches them. The private
-// headers (reflection.h, testing.h, building.h) are listed by bare name for
-// internal injection and are not includable by user source.
+// Rows are sorted by name: get_std_header() binary-searches them. A tool
+// registers private headers by bare name (cc_register_private_header) for
+// internal injection; user source cannot include them.
 
 #include "./embed.h"
 #include "bytecode.h"
@@ -18,12 +18,10 @@
 
 #define STD_HEADERS(X)                                                         \
     X(std_assert_h, "assert.h", "include/assert.h", 0)                         \
-    X(std_building_h, "building.h", "include/cccc/building.h", 0)              \
     X(std_complex_h, "complex.h", "include/complex.h",                         \
       "register_complex_functions")                                            \
     X(std_ctype_h, "ctype.h", "include/ctype.h", "register_ctype_functions")   \
     X(std_dlfcn_h, "dlfcn.h", "include/dlfcn.h", 0)                            \
-    X(std_driver_h, "driver.h", "include/cccc/driver.h", 0)                   \
     X(std_errno_h, "errno.h", "include/errno.h", "register_errno_functions")   \
     X(std_fenv_h, "fenv.h", "include/fenv.h", "register_fenv_functions")       \
     X(std_float_h, "float.h", "include/float.h", 0)                            \
@@ -33,7 +31,6 @@
     X(std_locale_h, "locale.h", "include/locale.h",                            \
       "register_locale_functions")                                             \
     X(std_math_h, "math.h", "include/math.h", "register_math_functions")       \
-    X(std_reflection_h, "reflection.h", "include/cccc/reflection.h", 0)        \
     X(std_setjmp_h, "setjmp.h", "include/setjmp.h", 0)                         \
     X(std_signal_h, "signal.h", "include/signal.h",                            \
       "register_signal_functions")                                             \
@@ -51,7 +48,6 @@
     X(std_stdnoreturn_h, "stdnoreturn.h", "include/stdnoreturn.h", 0)          \
     X(std_string_h, "string.h", "include/string.h",                            \
       "register_string_functions")                                             \
-    X(std_testing_h, "testing.h", "include/cccc/testing.h", 0)                 \
     X(std_tgmath_h, "tgmath.h", "include/tgmath.h", 0)                         \
     X(std_threads_h, "threads.h", "include/threads.h",                         \
       "register_threads_functions")                                            \
@@ -87,9 +83,56 @@ static const StdHeader *find_std_header(const char *name) {
                    std_header_cmp);
 }
 
+#define MAX_PRIVATE_HEADERS 8
+#define MAX_PRIVATE_TAGS    8
+
+static struct {
+    const char *name, *src;
+} private_headers[MAX_PRIVATE_HEADERS];
+static int private_header_count;
+
+static struct {
+    const char *tag;
+    bool        own_header;
+} private_tags[MAX_PRIVATE_TAGS];
+static int private_tag_count;
+
+void cc_register_private_header(const char *name, const char *src) {
+    if (private_header_count < MAX_PRIVATE_HEADERS)
+        private_headers[private_header_count++] =
+            (typeof(private_headers[0])){name, src};
+}
+
+void cc_register_private_tag(const char *tag, bool own_header) {
+    if (private_tag_count < MAX_PRIVATE_TAGS)
+        private_tags[private_tag_count++] =
+            (typeof(private_tags[0])){tag, own_header};
+}
+
+const char *get_private_header(const char *name) {
+    for (int i = 0; i < private_header_count; i++)
+        if (!strcmp(private_headers[i].name, name))
+            return private_headers[i].src;
+    return 0;
+}
+
+const char *get_private_header_name(int i) {
+    return i >= 0 && i < private_header_count ? private_headers[i].name : 0;
+}
+
+bool cc_private_tag(const char *tag, bool *own_header) {
+    for (int i = 0; i < private_tag_count; i++)
+        if (!strcmp(private_tags[i].tag, tag)) {
+            if (own_header)
+                *own_header = private_tags[i].own_header;
+            return true;
+        }
+    return false;
+}
+
 const char *get_std_header(const char *filename) {
     const StdHeader *h = find_std_header(filename);
-    return h ? h->src : 0;
+    return h ? h->src : get_private_header(filename);
 }
 
 const char *get_stdlib_reg_fn_name(const char *header) {
@@ -98,5 +141,7 @@ const char *get_stdlib_reg_fn_name(const char *header) {
 }
 
 const char *get_std_header_name(int i) {
-    return i >= 0 && i < STD_HEADER_COUNT ? std_headers[i].name : 0;
+    if (i >= STD_HEADER_COUNT)
+        return get_private_header_name(i - STD_HEADER_COUNT);
+    return i >= 0 ? std_headers[i].name : 0;
 }
