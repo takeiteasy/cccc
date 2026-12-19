@@ -1,6 +1,8 @@
 #ifndef CCCC_DRIVER_H
 #define CCCC_DRIVER_H
 
+#include "cccc.h"
+
 // A compile of one or more inputs, each its own translation unit. Options
 // are borrowed; the stages fill the results.
 typedef struct CcUnit {

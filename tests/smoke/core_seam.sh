@@ -1,6 +1,5 @@
 # The core (src/core, src/stdlib) depends on nothing in src/cccc: no core
-# object leaves a symbol undefined that a src/cccc file defines, bar the seams
-# docs/PLAN-m1.md still lists.
+# object leaves a symbol undefined that a src/cccc file defines.
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 . "$(dirname "$0")/lib.sh"
 
