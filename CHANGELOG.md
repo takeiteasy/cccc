@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Added: `--testing` works with `--watch`. `cccc run --testing --watch app.c` runs the suite on each save and reloads only if every test passes; a suite that fails at startup waits for a save; `cccc --testing --watch suite.c` runs the suite on each save.
+
 - Added: `cccc compile` is a bare `cccc` by name, so `cccc compile --testing app.c` runs the tests and then builds `./a.out`.
 
 - Added: the `command` key of a config (`compile`, `run` or `debug`) sets what a bare `cccc file.c` means; a project file's `command` needs a trust grant. A bare `--testing` and an explicit subcommand word override it, and `tools/cccc-cc` always compiles.

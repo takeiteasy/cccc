@@ -14,6 +14,9 @@ typedef struct {
     // Called on the watcher's own thread once a burst settles. Not called in
     // restart mode.
     void (*on_change)(void);
+    // Called on the watcher's thread before on_change; false drops this burst
+    // and leaves its paths queued for the next one. Not called in restart mode.
+    bool (*gate)(void);
 } CcWatchOptions;
 
 bool cc_watch_init(const CcWatchOptions *opt);

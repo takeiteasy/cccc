@@ -43,6 +43,8 @@
 #include <fnmatch.h>
 #include <strings.h> // host <strings.h>, for strcasecmp() in the -l/-L dedup below
 #include <unistd.h>
+#include <spawn.h>
+#include <fcntl.h>
 #include <sys/wait.h>
 #define CCCC_ISATTY isatty
 #define CCCC_FILENO fileno
@@ -222,6 +224,62 @@ static bool testing_requested(int argc, const char **argv) {
             i++;
     }
     return false;
+}
+
+extern char **environ;
+
+// The argv of the suite run that gates a hot reload (run/debug --testing
+// --watch): the command's own words minus the watch options and the program's
+// arguments, with the config already folded in.
+static char **watch_gate_argv;
+
+static void build_watch_gate_argv(int argc, const char **argv, int end) {
+    const char **v = malloc(sizeof *v * (size_t)(argc + 2));
+    int          n = 0;
+    if (!v)
+        error("out of memory");
+    v[n++] = argv[0];
+    v[n++] = "--no-config";
+    for (int i = 1; i < end; i++) {
+        const char *a = argv[i];
+        if (!strcmp(a, "--watch") || !strcmp(a, "--watch-clear") ||
+            !strcmp(a, "--watch-restart"))
+            continue;
+        if (!strncmp(a, "--watch-", 8)) {
+            if (!strchr(a, '=') && i + 1 < end)
+                i++; // the option's value is the next word
+            continue;
+        }
+        v[n++] = a;
+    }
+    v[n]            = NULL;
+    watch_gate_argv = (char **)v;
+}
+
+// Runs the suite for a saved edit; false keeps the reload from applying.
+static bool watch_gate(void) {
+    char self[PATH_MAX];
+    if (!cccc_self_path(self, sizeof self)) {
+        fprintf(stderr, "error: watch: cannot find the cccc executable\n");
+        return false;
+    }
+    fflush(NULL);
+    posix_spawn_file_actions_t fa;
+    posix_spawn_file_actions_init(&fa);
+    posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0); // the program's stdin stays its own
+    pid_t pid;
+    int   rc = posix_spawn(&pid, self, &fa, NULL, watch_gate_argv, environ);
+    posix_spawn_file_actions_destroy(&fa);
+    bool ok = false;
+    if (rc == 0) {
+        int st;
+        while (waitpid(pid, &st, 0) < 0 && errno == EINTR)
+            ;
+        ok = WIFEXITED(st) && WEXITSTATUS(st) == 0;
+    }
+    if (!ok)
+        fprintf(stderr, "watch: tests failed; the running code is unchanged\n");
+    return ok;
 }
 
 // The command whose options -h lists; set once the command word is known.
@@ -1460,6 +1518,7 @@ int main(int argc, const char *argv[]) {
             }
             if (pid == 0) {
                 testing_mode        = 1;
+                watch               = false; // the parent watches
                 sub                 = SUB_COMPILE;
                 compile_format      = COMPILE_NONE;
                 compile_only        = 0;
@@ -1479,8 +1538,34 @@ int main(int argc, const char *argv[]) {
                 int st;
                 while (waitpid(pid, &st, 0) < 0 && errno == EINTR)
                     ;
-                if (!WIFEXITED(st) || WEXITSTATUS(st))
-                    exit(WIFEXITED(st) ? WEXITSTATUS(st) : 1);
+                if (!WIFEXITED(st) || WEXITSTATUS(st)) {
+                    int code = WIFEXITED(st) ? WEXITSTATUS(st) : 1;
+                    if (!watch)
+                        exit(code);
+                    // Wait for a save, then run the gate again.
+                    CcWatchOptions wo = {
+                        .debounce_ms = watch_debounce,
+                        .clear       = watch_clear,
+                        .argv        = (char **)orig_argv,
+                    };
+                    if (!cc_watch_init(&wo)) {
+                        fprintf(stderr, "error: --watch: cannot start the "
+                                        "file watcher\n");
+                        exit(1);
+                    }
+                    for (int i = 0; i < input_files_count; i++)
+                        cc_watch_add(input_files[i]);
+                    for (int i = 0; i < watch_paths_count; i++)
+                        cc_watch_add(watch_paths[i]);
+                    for (int i = 0; i < watch_ignores_count; i++)
+                        cc_watch_ignore(watch_ignores[i]);
+                    cc_watch_arm();
+                    fflush(NULL);
+                    fprintf(stderr, "watch: tests failed with %d; waiting for "
+                                    "changes\n", code);
+                    cc_watch_wait();
+                    cc_watch_reexec();
+                }
                 testing_backend = TESTING_BACKEND_VM;
                 test_only_opt   = NULL;
             }
@@ -1601,13 +1686,14 @@ int main(int argc, const char *argv[]) {
                                           &wants_build);
             build_mode = wants_build;
         }
-        if (testing_mode || compile_format != COMPILE_NONE || disassemble ||
+        if ((testing_mode && testing_backend == TESTING_BACKEND_NATIVE) ||
+            compile_format != COMPILE_NONE || disassemble ||
             preprocess_only || dump_expanded_only || print_tokens ||
             output_json || output_ffi_decls || dump_ast || vm_profile ||
             out_file) {
             fprintf(stderr,
                     "error: --watch runs or builds the program; it cannot be "
-                    "combined with --testing, -c, -d, -E, -m, -p, "
+                    "combined with --testing --native, -c, -d, -E, -m, -p, "
                     "--ast, --vm-profile or -o\n");
             usage(argv[0], 1);
         }
@@ -2533,12 +2619,15 @@ int main(int argc, const char *argv[]) {
     char **prog_argv = build_source_argv(&prog_argc, argc, argv,
                                          sources_only ? argc : optind, dashdash);
     if (watch) {
+        if (testing_flag)
+            build_watch_gate_argv(argc, argv, getopt_argc);
         CcWatchOptions watch_opts = {
             .debounce_ms = watch_debounce,
             .restart     = watch_restart,
             .clear       = watch_clear,
             .argv        = (char **)orig_argv,
             .on_change   = cc_watch_notify,
+            .gate        = testing_flag ? watch_gate : NULL,
         };
         watch_begin(&vm, &watch_opts, watch_paths, watch_paths_count,
                     watch_ignores, watch_ignores_count);
@@ -2573,8 +2662,8 @@ BAIL:
             cc_watch_add(input_files[i]);
         cc_watch_arm();
         fflush(NULL);
-        fprintf(stderr, "watch: failed with %d; waiting for changes\n",
-                exit_code);
+        fprintf(stderr, "watch: %s with %d; waiting for changes\n",
+                testing_mode ? "tests finished" : "failed", exit_code);
         cc_watch_wait();
         cc_watch_reexec();
     }

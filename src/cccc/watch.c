@@ -228,7 +228,8 @@ static void *debounce_thread(void *arg) {
         }
         if (W.opt.on_change) {
             pthread_mutex_unlock(&W.mu);
-            W.opt.on_change();
+            if (!W.opt.gate || W.opt.gate())
+                W.opt.on_change();
             pthread_mutex_lock(&W.mu);
         }
     }

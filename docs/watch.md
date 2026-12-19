@@ -13,6 +13,8 @@ cccc build --watch build.c          # rebuild on every save
 | `cccc run --watch app.c` | Reloads the changed functions into the running program |
 | `cccc run --watch --watch-restart app.c` | Restarts the program |
 | `cccc build --watch build.c` | Builds again |
+| `cccc run --testing --watch app.c` | Runs the tests, then reloads only if they pass ([below](#gating-on-tests)) |
+| `cccc --testing --watch suite.c` | Runs the tests again |
 
 ## Running a program
 
@@ -48,6 +50,27 @@ count=20
 
 Use `--watch-restart` when a change is outside what a reload accepts, or when
 the program should start fresh each time.
+
+## Gating on tests
+
+`--testing` with `run` or `debug` runs the suite before each reload. The tests run in a separate cccc process on the saved files, so the program keeps running meanwhile.
+
+```
+$ cccc run --testing --watch app.c
+count=1
+not ok 1 - t_count
+watch: tests failed; the running code is unchanged
+count=1
+reloaded app.c: 1 changed, 2 unchanged, 0 new
+count=20
+```
+
+- **A failing suite** skips the reload and prints the failures. The edit stays pending; the next save runs the suite again and reloads everything saved since.
+- **At startup** a failing suite waits for a save, as a compile error does, instead of exiting.
+- **With `build`, `--watch-restart` or a program that exits**, the suite runs again before each rebuild or restart.
+- **`cccc --testing --watch suite.c`** runs the suite on each save and builds nothing.
+
+The suite sees the same options as the command, minus `--watch` and the program's arguments. At startup a failing suite watches the input files but not their headers.
 
 ## In the REPL
 
@@ -128,7 +151,7 @@ These calls do nothing without `--watch`.
 
 ## Limits
 
-`--watch` cannot be combined with `cccc --testing`, `-c`, `-d`, `--emit=preprocessed`,
+`--watch` cannot be combined with `cccc --testing --native`, `-c`, `-d`, `--emit=preprocessed`,
 `--emit=expanded`, `--emit=tokens`, `--emit=ast`, `--vm-profile` or `-o`, and cannot read standard input.
 
 A reload follows the rules in [debugger.md](debugger-edit.md#reloading-a-file): no

@@ -518,6 +518,75 @@ static void test_exit_waits(const char *dir) {
     reap(&c);
 }
 
+// A program with one test; `f` returns `v`, and the test passes below 5.
+static void write_gated(const char *dir, const char *name, int v) {
+    char src[2048];
+    snprintf(src, sizeof src,
+             "#include <cccc/testing.h>\n#include <stdio.h>\n"
+             "#include <threads.h>\n#include <time.h>\n"
+             "int f(void) { return %d; }\n"
+             "[[cccc::test(return = 42)]]\n"
+             "int t(void) { return f() < 5 ? 42 : 0; }\n"
+             "int main(void) {\n"
+             "    for (int i = 0; i < 400; i++) {\n"
+             "        printf(\"f=%%d\\n\", f());\n"
+             "        fflush(stdout);\n"
+             "        thrd_sleep(&(struct timespec){0, 50000000}, 0);\n"
+             "    }\n"
+             "    return 0;\n"
+             "}\n",
+             v);
+    write_file(dir, name, src);
+}
+
+// run --testing --watch: a save is reloaded only when the suite passes.
+static void test_gated_reload(const char *dir) {
+    write_gated(dir, "g.c", 1);
+    char *argv[] = {cccc, "run", "--testing", "--watch", "g.c", NULL};
+    Child c;
+    spawn(&c, dir, argv);
+    long at = EXPECT(&c, "f=1\n", 0, "gated reload: first run");
+    write_gated(dir, "g.c", 9);
+    at = EXPECT(&c, "the running code is unchanged", (size_t)at,
+                "gated reload: a failing suite blocks the reload");
+    at = EXPECT(&c, "f=1\n", (size_t)at, "gated reload: old code keeps running");
+    CHECK(!strstr(c.buf + at, "f=9"), "gated reload: the failing edit ran");
+    write_gated(dir, "g.c", 3);
+    at = EXPECT(&c, "1 changed", (size_t)at, "gated reload: green edit reloads");
+    EXPECT(&c, "f=3\n", (size_t)at, "gated reload: new code runs");
+    reap(&c);
+}
+
+// A suite that fails before the first run waits for a save instead of exiting.
+static void test_gated_start_waits(const char *dir) {
+    write_gated(dir, "gs.c", 9);
+    char *argv[] = {cccc, "run", "--testing", "--watch", "gs.c", NULL};
+    Child c;
+    spawn(&c, dir, argv);
+    long at = EXPECT(&c, "tests failed with 1; waiting", 0,
+                     "gated start: waits for a save");
+    write_gated(dir, "gs.c", 1);
+    EXPECT(&c, "f=1\n", (size_t)at, "gated start: runs once the suite passes");
+    reap(&c);
+}
+
+// A bare --testing --watch runs the suite again on every save.
+static void test_testing_watch(const char *dir) {
+    write_gated(dir, "ts.c", 1);
+    char *argv[] = {cccc, "--testing", "--watch", "ts.c", NULL};
+    Child c;
+    spawn(&c, dir, argv);
+    long at = EXPECT(&c, "tests finished with 0; waiting", 0,
+                     "testing watch: first run");
+    write_gated(dir, "ts.c", 9);
+    at = EXPECT(&c, "tests finished with 1; waiting", (size_t)at,
+                "testing watch: reruns on a save");
+    write_gated(dir, "ts.c", 2);
+    EXPECT(&c, "tests finished with 0; waiting", (size_t)at,
+           "testing watch: reruns after the fix");
+    reap(&c);
+}
+
 static void test_build(const char *dir) {
     char sub[PATH_MAX + 64];
     snprintf(sub, sizeof sub, "%s/src", dir);
@@ -621,6 +690,9 @@ int main(void) {
     test_repl_watch(root, true);
     test_restart(root);
     test_exit_waits(root);
+    test_gated_reload(root);
+    test_gated_start_waits(root);
+    test_testing_watch(root);
     test_build(root);
 
     remove_tree(root);
