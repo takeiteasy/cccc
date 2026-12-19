@@ -41,13 +41,12 @@
 |---|---|
 | Used only by `src/cccc/`: preparse seeds, session state, `syntax_try`, `macro_prog`, `macro_vararg_nodes`/`strs`/`string_mode`, `comptime_pending`, reload and emit-recording flags, passes, URL flags, `macro_gensym_counter`, `comptime_allow` | `CcTooling`, held as `vm->tooling` and made by the registry hooks |
 | Debugger UI: compiled breakpoint conditions (`DbgCond`, `conds`) and the frame variable | `CcTooling` |
-| Shared with core: macro mode, comptime tables, test mode (`test_fns`, `testing_mode`, ...), the include graph for `--watch`, `pending_*` frame-operation values | Stay: core reads them |
+| Shared with core: macro mode and comptime tables, test mode, the include graph for `--watch` | Stay in `Compiler`, grouped as `compiler.comptime`, `compiler.test` and `compiler.deps` |
+| Shared with core: `pending_*` frame-operation values, VM test-mode fields | Stay where they are |
 
 ## Left for later
 
-| Item | Why |
-|---|---|
-| Group the shared fields into named sub-structs ([#298](https://github.com/takeiteasy/cccc/issues/298)) | Cosmetic and it moves hot fields; `bench_compare` has not been run since the moves |
+Nothing; Linux `test` has not been run.
 
 ## Outcome
 
@@ -56,4 +55,5 @@
 | `test` | Pass, 3,070 tests |
 | `test_extra`, `test_native`, `make` (macOS) | Pass |
 | `tests/smoke/header_selfcontained.sh`, `core_seam.sh` | Pass |
-| Linux, `bench_compare` | Not run |
+| `bench_compare` after the grouping | Within noise (-5.4% to +2.2% per benchmark; `matrix_mul` +2.2%) |
+| Linux | Not run |
