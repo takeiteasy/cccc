@@ -400,7 +400,8 @@ static int      nconfig_opts; // options the last expand() spliced in
 
 // Keep in step with the table in main.c.
 bool cccc_is_subcommand(const char *word) {
-    static const char *const names[] = {"run", "debug", "build", "repl"};
+    static const char *const names[] = {"run", "debug", "build", "repl",
+                                        "compile"};
     for (size_t i = 0; i < sizeof names / sizeof *names; i++)
         if (!strcmp(word, names[i]))
             return true;
@@ -409,6 +410,45 @@ bool cccc_is_subcommand(const char *word) {
 
 static bool is_command_pair(const char *pair) {
     return pair && !strncmp(pair, "commands.", 9);
+}
+
+// `command = "run"` names what a bare `cccc file.c` means. It rides in Opts as
+// a trust grant "command=run", moved out by take_default_command().
+static char *default_command;
+
+static bool is_default_pair(const char *pair) {
+    return pair && !strncmp(pair, "command=", 8);
+}
+
+static void parse_default_command(Opts *o, toml_datum_t v) {
+    if (v.type != TOML_STRING)
+        cccc_toml_fail(v, "'command' must be a string, found %s",
+                       cccc_toml_type_name(v.type));
+    // build skips the config files, so it cannot be a default.
+    if (strcmp(v.u.s, "compile") && strcmp(v.u.s, "run") &&
+        strcmp(v.u.s, "debug"))
+        cccc_toml_fail(v, "'command' must be compile, run or debug, not '%s'",
+                       v.u.s);
+    opts_push(o, xstrdup(v.u.s), xasprintf("command=%s%s", v.u.s, ""));
+}
+
+static void take_default_command(Opts *o) {
+    int kept = 0;
+    for (int i = 0; i < o->n; i++) {
+        if (!is_default_pair(o->pair[i])) {
+            o->arg[kept]  = o->arg[i];
+            o->pair[kept] = o->pair[i];
+            kept++;
+            continue;
+        }
+        free(default_command);
+        default_command = xstrdup(o->arg[i]);
+    }
+    o->n = kept;
+}
+
+const char *cccc_config_default_command(void) {
+    return default_command;
 }
 
 // Splits like a shell word list: whitespace, '...', "..." and backslash
@@ -629,6 +669,10 @@ static void parse_file(const char *path, Opts *o, bool local, char *hex) {
         toml_datum_t v   = r.toptab.u.tab.value[i];
         if (v.type == TOML_TABLE && !strcmp(key, "commands")) {
             parse_commands(o, v);
+            continue;
+        }
+        if (!strcmp(key, "command")) {
+            parse_default_command(o, v);
             continue;
         }
         if (v.type == TOML_TABLE)
@@ -1113,6 +1157,8 @@ const char **cccc_config_expand(int *argc, const char **argv, bool no_config) {
     }
 
     Opts all = {0};
+    free(default_command);
+    default_command = NULL;
     if (!skip) {
         char *global = find_global();
         char *local  = find_local();
@@ -1136,10 +1182,16 @@ const char **cccc_config_expand(int *argc, const char **argv, bool no_config) {
                         true, show);
             for (int i = 0; i < lo.n; i++)
                 opts_push(&all, lo.arg[i],
-                          is_command_pair(lo.pair[i]) ? lo.pair[i] : NULL);
+                          is_command_pair(lo.pair[i]) ||
+                                  is_default_pair(lo.pair[i])
+                              ? lo.pair[i]
+                              : NULL);
         }
         take_commands(&all);
+        take_default_command(&all);
         if (show) {
+            if (default_command)
+                printf("command: %s\n", default_command);
             for (int i = 0; i < ncommands; i++) {
                 printf("command: %s =", commands[i].name);
                 for (int j = 0; j < commands[i].nwords; j++)

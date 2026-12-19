@@ -1,6 +1,6 @@
 # Command line
 
-`cccc` is a `cc` drop-in: a bare `cccc file.c` builds a native executable. Subcommands run, debug, build and repl; `--testing` runs the tests.
+`cccc` is a `cc` drop-in: a bare `cccc file.c` builds a native executable. Subcommands compile, run, debug, build and repl; `--testing` runs the tests.
 
 ## Subcommands
 
@@ -9,12 +9,13 @@ The first word may name one. It owns the rest of the command line.
 | Command | Does |
 |---|---|
 | `cccc file.c...` | Build a native executable: `./a.out`, or `-o` ([native.md](native.md)) |
+| `cccc compile file.c...` | The same as a bare `cccc`, named; a [config](config.md#default-command) can change what the bare form means |
 | `cccc run file.c... [-- args]` | Run `main()` on the VM; the words after `--` are the program's arguments |
 | `cccc debug file.c... [-- args]` | Run under the interactive debugger ([debugger.md](debugger.md)) |
 | `cccc build file.c` | Run a build script ([build.md](build.md)); `cccc build` is a synonym |
 | `cccc repl` | Interactive prompt, no input file ([repl.md](repl.md)) |
 
-`cccc -` compiles standard input; `cccc run -` runs it. `cccc --testing file.c...` runs the `[[cccc::test]]` functions ([testing.md](testing.md)); it is a flag, so it also gates the commands above.
+`cccc -` compiles standard input; `cccc run -` runs it. `cccc --testing file.c...` runs the `[[cccc::test]]` functions ([testing.md](testing.md)); next to a subcommand it gates that command.
 
 ```sh
 cccc hello.c && ./a.out
@@ -24,13 +25,16 @@ cccc --testing suite.c --fail-fast
 
 ## Gating a mode on tests
 
-`--testing` alone runs the suite. With a compile, `run`, `debug` or `build` it runs the suite first and stops if a test fails:
+A bare `cccc --testing` runs the suite and builds nothing. With `compile`, `run`, `debug` or `build` it runs the suite first and stops if a test fails:
 
 ```sh
-cccc --testing app.c -o app       # build app only if its tests pass
+cccc --testing app.c              # run the tests only
+cccc compile --testing app.c      # build ./a.out only if the tests pass
 cccc run --testing app.c          # run main() only if they pass
 cccc build --testing build.c -j8  # run the script's tests, then the build
 ```
+
+A bare `cccc --testing` with `-o`, `-c`, `-S` or `--emit` gates that output too (`cccc --testing app.c -o app`); `compile --testing` is the plain spelling.
 
 The tests are the ones in the command's own inputs; the exit status of a failed gate is the suite's. A file with no tests is an error. `--native` runs the native harness (`cccc --testing --native suite.c`); with `-o` and no `-c`/`-S`/`--emit` the `-o` names that harness. Inside a build script, `TestStep` makes a target depend on tests ([build-steps.md](build-steps.md#test-steps)).
 
@@ -44,7 +48,7 @@ The tests are the ones in the command's own inputs; the exit status of a failed 
 | `--emit=lowered` | The program as lowered C (`-o`, default `./a.gen.c`) |
 | `--emit=KIND` | Text to standard output; `KIND` is `preprocessed`, `expanded` (macro-expanded C), `tokens`, `ast` or `decls` (declarations as JSON) |
 
-`--emit` belongs to a bare `cccc`; under a subcommand it is an error naming the bare form, and it cannot be combined with `-c` or `-S`. `-d` (disassemble) belongs to `run` and `debug`.
+`--emit` belongs to a bare `cccc` or `cccc compile`; under a subcommand it is an error naming the bare form, and it cannot be combined with `-c` or `-S`. `-d` (disassemble) belongs to `run` and `debug`.
 
 ## Forwarding to the host compiler
 

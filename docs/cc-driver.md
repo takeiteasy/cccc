@@ -32,7 +32,7 @@ It needs Python 3.8 or newer. `examples/make` is a two-file project with `-MMD -
 | `--version` | `cccc --version` |
 | No input file (`-dumpmachine`, `-print-search-dirs`, `-dM -E -`) | The host compiler, unchanged |
 
-Objects compiled by `cccc` link together and with the host compiler's objects.
+Objects compiled by `cccc` link together and with the host compiler's objects. The driver runs `cccc compile`, so a [default command](config.md#default-command) in a config does not change it.
 
 ## Options
 

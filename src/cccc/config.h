@@ -29,12 +29,16 @@ typedef enum {
 // when the key has no class.
 int cccc_config_class(const char *key);
 
-// True when `word` names a subcommand (run, test, ...); a project command may
-// not take its name.
+// True when `word` names a subcommand (run, compile, ...); a project command
+// may not take its name.
 bool cccc_is_subcommand(const char *word);
 
 // True when the option word (`-I`, `--out`) takes its value as the next word.
 bool cccc_option_takes_value(const char *w);
+
+// The config's `command` key (compile, run or debug), or NULL when none
+// applies; valid after cccc_config_expand.
+const char *cccc_config_default_command(void);
 
 // How many options the last cccc_config_expand spliced in ahead of the command
 // line. A project command's words count as command line.

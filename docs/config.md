@@ -56,9 +56,25 @@ bench = "run -2 bench.c -- 100"
 lib   = "-c --plugin=trace src/lib.c"
 ```
 
-`cccc bench` runs `cccc run -2 bench.c -- 100`, with any further words appended. The value is split like a shell word list (spaces, `'...'`, `"..."`, backslash); nothing is expanded, so there is no `$`, glob or pipe. A command may start with a subcommand, as `bench` does, or be a plain compile. It cannot name another command or take a subcommand's name (`run`, `test`, `debug`, `build`, `repl`), and `--no-config` and `cccc build` ignore commands.
+`cccc bench` runs `cccc run -2 bench.c -- 100`, with any further words appended. The value is split like a shell word list (spaces, `'...'`, `"..."`, backslash); nothing is expanded, so there is no `$`, glob or pipe. A command may start with a subcommand, as `bench` does, or be a plain compile. It cannot name another command or take a subcommand's name (`compile`, `run`, `debug`, `build`, `repl`), and `--no-config` and `cccc build` ignore commands.
 
 A project's commands are a [trust](#trust) grant, recorded as `commands.bench=run -2 bench.c -- 100`; an untrusted command is ignored with a warning and `cccc bench` then treats `bench` as a file. A command in the user config needs no grant, and a project command replaces a user command of the same name. `--show-config` lists each command.
+
+## Default command
+
+`command` sets what a bare `cccc file.c` means. It is `compile` unless a config says otherwise:
+
+```toml
+command = "run"        # cccc app.c now runs app.c on the VM
+```
+
+| Value | A bare `cccc file.c` |
+|---|---|
+| `compile` | builds an executable (the default) |
+| `run` | runs `main()` on the VM |
+| `debug` | runs under the debugger |
+
+A subcommand word overrides it (`cccc compile app.c` always builds), and so does a bare `--testing`, which runs the tests. `--no-config` ignores it. A project file's `command` is a [trust](#trust) grant, recorded as `command=run`, because it changes what `CC=cccc make` does; the user config needs none. `--show-config` prints it.
 
 ## Which options a config can set
 
@@ -66,6 +82,7 @@ A project's commands are a [trust](#trust) grant, recorded as `commands.bench=ru
 |---|---|---|
 | Free | `std`, `D`, `U`, `I`, `W`, `thread-safety`, `ffi-deny`, `no-ffi`, `sandbox`, `test-timeout`, `max-errors`, ... | always applied |
 | Trust | `comptime-allow`, `ffi-allow`, `asm-passthru`, `allow-url`, `library`, `library-path`, `plugin`, `out`, `deps-file`, `url-cache-dir`, `assembly`, `sandbox-read`, `sandbox-exec` | applied from the user file; from a project file only once approved |
+| Trust key | `command` | the [default command](#default-command): applied from the user file; from a project file only once approved |
 | User config only | `trust-hash` | applied from the user file and the command line; an error in a project file |
 | Command line only | `help`, `version`, `watch`, `entry`, `emit`, `json`, `trust`, `untrust`, `show-config`, `no-config` | an error in a config |
 

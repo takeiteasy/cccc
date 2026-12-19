@@ -1,4 +1,4 @@
-# The first word may name a subcommand: run, debug, build, repl; --testing runs the suite.
+# The first word may name a subcommand: compile, run, debug, build, repl; --testing runs the suite.
 . "$(dirname "$0")/lib.sh"
 
 cat >plain.c <<'EOS'
@@ -80,6 +80,19 @@ EOS
 expect_exit 0 "$CCCC" build --testing gated_build.c
 grep -q ran-one out.txt || fail "build --testing: the target did not run"
 expect_fail "$CCCC" repl --testing
+
+# compile is a bare cccc by name; compile --testing tests, then builds ./a.out.
+rm -f a.out
+expect_exit 0 "$CCCC" --testing guard.c
+[ -e a.out ] && fail "bare --testing: built an executable"
+expect_exit 0 "$CCCC" compile --testing guard.c
+[ -x a.out ] || fail "compile --testing: no a.out"
+rm -f a.out
+expect_exit 1 "$CCCC" compile --testing guardfail.c
+[ -e a.out ] && fail "compile --testing: built after a failing test"
+expect_exit 0 "$CCCC" compile plain.c -o plain_c
+[ -x plain_c ] || fail "compile: no executable"
+expect_exit 0 "$CCCC" compile --emit=preprocessed plain.c
 
 # VM-only options belong to run; a bare compile names it.
 for opt in -2 --safety=bounds -fno-vm-heap -fthread-safety -ftrap-fp-divzero --vm-profile -d --watch; do

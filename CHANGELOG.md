@@ -7,6 +7,10 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Added: `cccc compile` is a bare `cccc` by name, so `cccc compile --testing app.c` runs the tests and then builds `./a.out`.
+
+- Added: the `command` key of a config (`compile`, `run` or `debug`) sets what a bare `cccc file.c` means; a project file's `command` needs a trust grant. A bare `--testing` and an explicit subcommand word override it, and `tools/cccc-cc` always compiles.
+
 - Changed: a REPL expression or breakpoint condition that calls `atof`, `atol`, `atoll`, `fflush`, `fputc`, `fwrite`, `getenv`, `perror`, `putc` or `strnlen` gives its string literals and code back once it has run.
 
 - Added: `tools/cccc-cc` takes a gcc/clang command line and runs `cccc` and the host compiler, so a Makefile builds with `CC=tools/cccc-cc` (`-c` per file, `-E`, `-MMD -MF -MT -MP`, link-only and mixed object links, `-W` names cccc does not know dropped). See `docs/cc-driver.md` and `examples/make`.
@@ -80,7 +84,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 - Changed: `[[cccc::test]]` functions are left out of native, `-c`, `-S`, `--emit=lowered` and `--emit=expanded` output; only the `--testing --native` harness contains them. `--no-emit-tests` is removed.
 
-- Changed: `--testing` (`-t`) runs the `[[cccc::test]]` functions, and there is no `test` subcommand. Next to a compile, `run`, `debug` or `build` it is a gate: the suite runs first and the mode starts only if every test passes (`cccc --testing app.c -o app`, `cccc build --testing build.c`). `--native`, `--test=`, `--test-suite=`, `--list-tests`, `--fail-fast`, `--test-timeout=` and `--test-format=` need `--testing`.
+- Changed: `--testing` (`-t`) runs the `[[cccc::test]]` functions, and there is no `test` subcommand. Next to `compile`, `run`, `debug` or `build` it is a gate: the suite runs first and the mode starts only if every test passes (`cccc compile --testing app.c`, `cccc build --testing build.c`); a bare `cccc --testing app.c` only runs the tests, and with `-o`, `-c`, `-S` or `--emit` it gates that output. `--native`, `--test=`, `--test-suite=`, `--list-tests`, `--fail-fast`, `--test-timeout=` and `--test-format=` need `--testing`.
 
 - Changed: the output modes are one option, `--emit=KIND`: `preprocessed`, `expanded`, `tokens`, `ast`, `decls` and `lowered` replace `-E`, `-m`, `-p`, `-a`, `-J` and `--lowered` (and their long names). `--emit=lowered` writes `-o`, default `./a.gen.c`; the rest print to standard output. It belongs to a bare compile and cannot be combined with `-c` or `-S`.
 

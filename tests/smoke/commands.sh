@@ -37,3 +37,38 @@ grep -q "not trusted\|changed since trusted" err.txt || fail "edited command sti
 printf '[commands]\nrun = "run prog.c"\n' >.cccc.toml
 expect_fail CFG "$CCCC" prog.c
 grep -q "would shadow" err.txt || fail "shadowing not rejected"
+
+# `command` sets what a bare `cccc file.c` means.
+rm -f .cccc.toml prog.o
+printf 'int main(void) { return 42; }\n' >def.c
+printf '#include <cccc/testing.h>\n[[cccc::test(return = 42)]] int t(void) { return 42; }\nint main(void) { return 42; }\n' >defsuite.c
+
+# User config: no grant needed.
+mkdir -p home/cccc
+printf 'command = "run"\n' >home/cccc/config.toml
+expect_exit 42 CFG "$CCCC" def.c
+rm -f a.out
+expect_exit 0 CFG "$CCCC" compile def.c
+[ -x a.out ] || fail "compile ignored by the default command"
+rm -f a.out
+expect_exit 0 CFG "$CCCC" --testing defsuite.c
+[ -e a.out ] && fail "bare --testing followed the default command"
+expect_exit 0 CFG "$CCCC" --show-config
+grep -q "^command: run" out.txt || fail "--show-config lists no default command"
+expect_exit 0 env CCCC_NO_CONFIG=1 "$CCCC" def.c
+[ -x a.out ] || fail "--no-config did not restore compile"
+rm -f a.out
+
+printf 'command = "build"\n' >home/cccc/config.toml
+expect_fail CFG "$CCCC" def.c
+grep -q "must be compile, run or debug" err.txt || fail "bad command not rejected"
+rm home/cccc/config.toml
+
+# Project file: a trust grant.
+printf 'command = "run"\n' >.cccc.toml
+expect_exit 0 CFG "$CCCC" def.c
+grep -q "ignoring command=run.*not trusted" err.txt || fail "untrusted command not reported"
+[ -x a.out ] || fail "untrusted command changed the default"
+rm -f a.out
+expect_exit 0 CFG "$CCCC" --trust=.cccc.toml
+expect_exit 42 CFG "$CCCC" def.c

@@ -202,6 +202,28 @@ static Subcommand subcommand_named(const char *word) {
     return SUB_COMPILE;
 }
 
+// Whether the words before `--` ask for --testing (--testing, --testing=X, -t,
+// or t inside a short-option bundle).
+static bool testing_requested(int argc, const char **argv) {
+    for (int i = 1; i < argc && strcmp(argv[i], "--"); i++) {
+        const char *a = argv[i];
+        if (!strcmp(a, "--testing") || !strncmp(a, "--testing=", 10))
+            return true;
+        if (a[0] == '-' && a[1] && a[1] != '-') {
+            for (const char *c = a + 1; *c; c++) {
+                if (*c == 't')
+                    return true;
+                const char *spec = strchr(cccc_optstring, *c);
+                if (spec && spec[1] == ':')
+                    break;
+            }
+        }
+        if (cccc_option_takes_value(a))
+            i++;
+    }
+    return false;
+}
+
 // The command whose options -h lists; set once the command word is known.
 static Subcommand usage_sub = SUB_COMPILE;
 
@@ -808,6 +830,7 @@ int main(int argc, const char *argv[]) {
     const struct option *long_options = cccc_long_options;
     const char         **orig_argv = argv; // watch restarts re-read the config
     Subcommand           sub       = subcommand_named(argv[1]);
+    bool                 compile_word = !strcmp(argv[1], "compile");
     // Drops the subcommand word, since the config splice inserts at argv[1].
     #define PEEL_SUBCOMMAND()                                                  \
         do {                                                                   \
@@ -820,18 +843,29 @@ int main(int argc, const char *argv[]) {
             argv = peeled;                                                     \
             argc--;                                                            \
         } while (0)
-    if (sub != SUB_COMPILE)
+    if (sub != SUB_COMPILE || compile_word)
         PEEL_SUBCOMMAND();
     usage_sub = sub;
     argv = cccc_config_expand(&argc, argv, sub == SUB_BUILD);
     // A project command expands to its own subcommand word.
-    if (sub == SUB_COMPILE && argc > 1 &&
-        subcommand_named(argv[1]) != SUB_COMPILE) {
-        sub = subcommand_named(argv[1]);
+    if (sub == SUB_COMPILE && !compile_word && argc > 1 &&
+        (subcommand_named(argv[1]) != SUB_COMPILE ||
+         !strcmp(argv[1], "compile"))) {
+        compile_word = !strcmp(argv[1], "compile");
+        sub          = subcommand_named(argv[1]);
         PEEL_SUBCOMMAND();
         usage_sub = sub;
     }
     #undef PEEL_SUBCOMMAND
+    // The config's default command stands in for a missing word; a bare
+    // --testing keeps meaning "run the tests".
+    if (sub == SUB_COMPILE && !compile_word) {
+        const char *def = cccc_config_default_command();
+        if (def && !testing_requested(argc, argv)) {
+            sub       = subcommand_named(def);
+            usage_sub = sub;
+        }
+    }
     // The config files' options come first, then the command line's.
     int first_cli_arg = 1 + cccc_config_option_count();
 
@@ -1409,7 +1443,7 @@ int main(int argc, const char *argv[]) {
             fprintf(stderr, "error: --testing cannot be combined with repl\n");
             usage(argv[0], 1);
         }
-        if (sub == SUB_COMPILE && !outputs) {
+        if (sub == SUB_COMPILE && !compile_word && !outputs) {
             testing_mode = 1;
         } else if (list_tests) {
             fprintf(stderr, "error: --list-tests cannot be combined with "

@@ -240,6 +240,9 @@ static const struct {
     {"build", "Run a build script",
      "build [options] file [targets] [build options]"},
     {"repl", "Start an interactive read-eval-print loop", "repl [options]"},
+    // Help only: it parses as a bare invocation.
+    {"compile", "Build a native executable; --testing tests first",
+     "compile [options] file... [-- cc-args]"},
 };
 
 // Prints `text` wrapped at WRAP, continuation lines indented by `indent`.
@@ -299,9 +302,10 @@ void cccc_print_help(const char *argv0, int sub) {
     printf("Usage: %s %s\n", argv0, commands[sub].usage);
     if (sub == 0) {
         printf("\nA bare invocation is a cc drop-in: it builds a native "
-               "executable; --testing runs the tests first.\n\nCommands:\n");
+               "executable; --testing alone runs the tests, 'compile --testing' tests "
+               "and then builds.\n\nCommands:\n");
         for (int i = 1; i < (int)(sizeof commands / sizeof *commands); i++)
-            printf("  %-6s  %s\n", commands[i].name, commands[i].summary);
+            printf("  %-7s  %s\n", commands[i].name, commands[i].summary);
     } else {
         printf("\n%s.\n", commands[sub].summary);
     }

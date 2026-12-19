@@ -110,7 +110,7 @@ Not supported natively (refused with a diagnostic): `test_setup`/`test_teardown`
 hooks and negative tests (`error=`, `expect_compile_error=`). A per-test
 `flags=` delta is `SKIP`ped in the TAP output.
 
-`--testing` on its own builds nothing. Next to `-c`, `-S`, `-o`, `--emit`, `run`, `debug` or `build` it is a gate: the suite runs first and the mode starts only if every test passes ([cli.md](cli.md#gating-a-mode-on-tests)). A script's `TestStep` runs suites inside a build.
+`--testing` on its own builds nothing. Next to `compile`, `-c`, `-S`, `-o`, `--emit`, `run`, `debug` or `build` it is a gate: the suite runs first and the mode starts only if every test passes ([cli.md](cli.md#gating-a-mode-on-tests)). A script's `TestStep` runs suites inside a build.
 
 ## Filtering Tests
 

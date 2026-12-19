@@ -264,13 +264,14 @@ https://github.com/takeiteasy/cccc
 
 Usage: ./cccc [options] file... [-- cc-args]
 
-A bare invocation is a cc drop-in: it builds a native executable; --testing runs the tests first.
+A bare invocation is a cc drop-in: it builds a native executable; --testing alone runs the tests, 'compile --testing' tests and then builds.
 
 Commands:
-  run     Run main() in the VM
-  debug   Run main() under the interactive debugger
-  build   Run a build script
-  repl    Start an interactive read-eval-print loop
+  run      Run main() in the VM
+  debug    Run main() under the interactive debugger
+  build    Run a build script
+  repl     Start an interactive read-eval-print loop
+  compile  Build a native executable; --testing tests first
 
 Options:
   -h, --help               Show this message

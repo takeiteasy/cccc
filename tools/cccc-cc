@@ -380,7 +380,7 @@ def run_preprocess(j, cccc, host):
     try:
         for kind, src in j.inputs:
             if kind == "c":
-                cmd = [cccc(), "--emit=preprocessed"] + j.fe + [src]
+                cmd = [cccc(), "compile", "--emit=preprocessed"] + j.fe + [src]
             else:
                 cmd = [host(), "-E"] + j.host_pp + j.host + [src]
             rc = call(j, cmd, stdout=out)
@@ -423,7 +423,7 @@ def run_deps_only(j, cccc, host):
 
 def compile_c(j, cccc, src, out, flag, collect):
     """cccc -c or -S; returns (status, prerequisites), the latter only when `collect`."""
-    cmd = [cccc(), flag] + j.fe + [src, "-o", out]
+    cmd = [cccc(), "compile", flag] + j.fe + [src, "-o", out]
     tmp = deps_tmp() if collect else None
     try:
         if tmp:
@@ -467,7 +467,7 @@ def run_link(j, cccc, host):
     if not j.inputs:
         return exec_last(j, [host()] + j.host + j.link + out_words + extra_libs(j))
     if len(c_srcs) == 1 and not host_srcs and not j.dep:
-        cmd = [cccc()] + j.fe + c_srcs + out_words
+        cmd = [cccc(), "compile"] + j.fe + c_srcs + out_words
         if j.host or j.link:
             cmd += ["--"] + j.host + j.link
         return exec_last(j, cmd)
