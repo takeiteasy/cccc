@@ -6,10 +6,10 @@
  * build types, the underlying @c __builtin_build_* FFI-callable functions, and
  * PascalCase macro wrappers that forward an explicit build context parameter.
  *
- * A build script is an ordinary @c .c file.  With no @c @build factories its
+ * A build script is an ordinary @c .c file.  With no @c \@build factories its
  * @c main is the entry: it gets the build context from @c BuildNew, creates
  * targets, wires their dependencies, and calls one of the @c Build* functions.
- * A file with @c @build factories is run through them instead.  The
+ * A file with @c \@build factories is run through them instead.  The
  * host-side runner then compiles and links the declared targets with the system
  * toolchain
  * (@c cc / @c ar / @c ld).
@@ -247,6 +247,7 @@ void __builtin_build_step_timeout(BuildTarget *t, int secs);
 
 /*!
  * @brief Add one @c cccc --testing step per file matching @c glob.
+ * @param ctx Build context.
  * @param tool The @c cccc to run (a @c CcccExecutable target), or NULL for
  *            the running one.
  * @param name Aggregate target; depend on it to gate other targets on the
@@ -503,17 +504,17 @@ void __builtin_build_set_target_triple(BuildTarget *t, const char *triple);
 const char *__builtin_build_target_triple(Builder *ctx);
 
 /*!
- * @brief Return the number of @c @build factory functions
+ * @brief Return the number of @c \@build factory functions
  *            declared in the current build script.
  * @details Useful for programmatic target enumeration from inside the
  *            build entry.
  * @param ctx Build context.
- * @return The number of declared @c @build factories.
+ * @return The number of declared @c \@build factories.
  */
 int __builtin_build_target_count(Builder *ctx);
 
 /*!
- * @brief Return the name of the @c i -th @c @build factory.
+ * @brief Return the name of the @c i -th @c \@build factory.
  * @param ctx Build context.
  * @param i Zero-based factory index.
  * @return The factory's name, or @c NULL if @c i is out of range.
@@ -1175,13 +1176,13 @@ int __builtin_build_run_default(Builder *ctx);
 #define BuildTargetTriple(ctx) __builtin_build_target_triple(ctx)
 
 /*! @def BuildTargetCount
- * @brief Return the number of @c @build factory functions
+ * @brief Return the number of @c \@build factory functions
  *            declared in the current build script.
  * @param ctx Build context. */
 #define BuildTargetCount(ctx) __builtin_build_target_count(ctx)
 
 /*! @def BuildTargetName
- * @brief Return the name of the @c i -th @c @build factory.
+ * @brief Return the name of the @c i -th @c \@build factory.
  * @param ctx Build context.
  * @param i Zero-based factory index. */
 #define BuildTargetName(ctx, i) __builtin_build_target_name(ctx, i)
